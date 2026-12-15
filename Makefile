@@ -873,6 +873,11 @@ sample-coco-cars: ## Fetch the public COCO car subset for the wheel example (60 
 		--classes car --per-class 60 --licenses by --seed 20260925 \
 		--manifest scripts/datasets/manifests/coco_car_60.json
 
+.PHONY: sample-coco-cars-train
+sample-coco-cars-train: ## Fetch the two pinned COCO car sets of the wheel example (200 train + 50 held-out photos, CC BY 2.0 images)
+	$(PYTHON) scripts/examples/wheel_example_live.py --fetch-only --container-dir unused \
+		--data-dir data/samples/coco_car_wheel
+
 .PHONY: sample-coco-import
 sample-coco-import: ## Fetch the public COCO import fixture (88 val2017 images, CC BY) and build the 4 dataset layouts
 	$(PYTHON) scripts/datasets/fetch_coco_subset.py --out data/samples/coco_import \
@@ -920,4 +925,4 @@ curation-seed: sample-coco ## Seed a demo curation dataset from the public COCO 
         clean clean-all clean-logs \
         info docs docs-build \
         dev-up dev-monitoring-up dev-down dev-restart dev-ps curation-up curation-down curation-logs curation-status curation-seed \
-        sample-coco sample-coco-readme sample-coco-cars sample-coco-import sample-plates sample-clean
+        sample-coco sample-coco-readme sample-coco-cars sample-coco-cars-train sample-coco-import sample-plates sample-clean

@@ -133,9 +133,11 @@ Public, license-filtered sample data. No dataset ships in the repo.
 
 `wheel_example_live.py` runs the cars and wheels example against a live stack:
 creates the project, activates the example region profile and prompt pack,
-ingests the images, waits for the detection worker and exports the wheel boxes.
-Flags: `--api`, `--project`, `--api-prefix`, `--container-dir`, `--host-dir`,
-`--drain-timeout`. See the example in [README.md](../README.md#example-cars-and-wheels).
+ingests 200 train photos, exports the wheel boxes, trains and promotes a model,
+compares it on 50 held-out photos and calls `/detect`; it writes one results file.
+Flags: `--api`, `--project`, `--api-prefix`, `--data-dir`, `--container-dir`, `--results`,
+`--gpu`, `--epochs`, `--model-name`, `--fetch-only`, `--drain-timeout`, `--train-timeout`,
+`--job-timeout`. See the example in [README.md](../README.md#example-cars-and-wheels).
 
 ## `scripts/docs/`
 

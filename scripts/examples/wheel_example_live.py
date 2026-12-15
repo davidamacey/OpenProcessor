@@ -1,29 +1,35 @@
 #!/usr/bin/env python3
-"""The wheel example against a LIVE stack (Triton, segmenter, VLM, GPU).
+"""The wheel example, end to end, against a LIVE stack: label, export, train, promote, compare, infer.
 
-The offline twin of this walk is ``tests/integration/test_wheel_example_e2e.py``:
-same steps, same routes, fakes at the boundary. This script runs it for real,
-so it needs everything the offline test fakes:
+A small public COCO subset of cars (CC BY) is labelled by the region stage (the segmenter,
+prompt "wheel", the teacher), exported as a single-class dataset, trained for a few epochs, promoted,
+compared with the teacher's boxes on held-out photos and called through ``POST /detect``. It proves
+that the chain runs and gives sane non-zero numbers. It is an example, not a benchmark: there is no
+accuracy target and no long run.
 
-* the stack up (API, Triton with the primary detector loaded,
-  the segmenter service, the ``curation`` compose profile's detection worker);
-* an activated VLM endpoint for the project (``POST .../vlm/endpoints/{name}/activate``),
-  unless you pass ``--no-vlm`` to accept segmenter boxes unverified;
-* ``make sample-coco-cars`` already run (public COCO car images, CC BY),
-  with ``data/samples/coco_car`` mounted into the API container (see "Mounting
-  your image source" in docs/CURATION.md) and passed as ``--container-dir``.
+Steps, in this order (``STEPS``):
 
-The primary detector (a COCO-class YOLO) proposes vehicles; a proposal's own
-label ("car") is kept as ``proposal_name`` and the wheel profile's
-``parent_classes`` selects items by that NAME, never by the detector's class
-index. COCO has no wheel labels: what this produces are machine-proposed wheel
-boxes for a human to review, which is the point of the example.
+1. ``fetch``    the two pinned COCO sets (200 train photos, 50 held-out photos), SHA-256 verified
+2. ``teacher``  create the project, activate the region profile and prompt pack, ingest the train
+                photos, wait for the region stage to drain
+3. ``export``   ``POST export/single_class`` (class ``wheel``, boxes from the region stage)
+4. ``train``    ``train/preflight``, ``train/start`` (YOLO26n, the ``probe`` profile), follow the job
+5. ``promote``  ``train/promote/{job_id}``, follow its job, the model listed ready by ``GET /models/``
+6. ``compare``  label the held-out photos in a second project (the export has no filter by source,
+                so one project would mix the train photos into the evaluation), export them, run
+                ``bakeoff/run`` with the promoted model, read mAP50, mAP50-95 and recall
+7. ``infer``    ``POST /detect`` with the promoted model on each held-out photo, timed
+8. ``results``  one results JSON: counts, times, metrics, model name, manifest hashes
+
+The offline twin that runs every step against a fake API is
+``tests/scripts/test_wheel_example_dry_run.py``. Needs the stack up with the ``curation``,
+``segmenter`` and ``trainer`` tiers, the evaluator service, and the two sets fetched
+(``make sample-coco-cars-train``) and mounted into the API container.
 
 Usage::
 
     .venv/bin/python scripts/examples/wheel_example_live.py \\
-        --api http://localhost:4603 --project wheels \\
-        --container-dir /data/source/coco_car/images
+        --api http://localhost:4603 --container-dir /data/source/coco_car_wheel
 
 Nothing here is run by CI.
 """
@@ -31,32 +37,106 @@ Nothing here is run by CI.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import sys
 import time
+from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-import requests
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from scripts.lib import api_auth
-
-
 EXAMPLES = REPO_ROOT / 'examples'
+MANIFESTS = REPO_ROOT / 'scripts' / 'datasets' / 'manifests'
+
+CLASS_NAME = 'wheel'
+PARENT_CLASS = 'car'
+STEPS = ('fetch', 'teacher', 'export', 'train', 'promote', 'compare', 'infer', 'results')
 TIMEOUT = 60
+POLL_SECONDS = 5.0
+BATCH = 16
+# The seeds are part of the pins: the same seed picks the same ids.
+SETS: dict[str, dict[str, Any]] = {
+    'train': {
+        'manifest': 'coco_car_train_200.json',
+        'dir': 'train',
+        'count': 200,
+        'seed': 20261215,
+        'scope': '--train-only',
+        'source': 'coco_car_train',
+    },
+    'heldout': {
+        'manifest': 'coco_car_heldout_50.json',
+        'dir': 'heldout',
+        'count': 50,
+        'seed': 20261216,
+        'scope': '--val-only',
+        'source': 'coco_car_heldout',
+    },
+}
+TRAIN_DONE = ('finished', 'failed', 'cancelled', 'skipped')
 
 
-def call(session: requests.Session, method: str, url: str, **kwargs: Any) -> Any:
-    response = session.request(method, url, timeout=TIMEOUT, **kwargs)
-    if response.status_code >= 400:
-        sys.exit(f'{method} {url} -> {response.status_code}: {response.text[:500]}')
-    return response.json() if response.content else None
+class WheelError(Exception):
+    """A step failed; the message says which route answered what."""
+
+
+@dataclass
+class Config:
+    api: str
+    project: str
+    prefix: str
+    data_dir: Path
+    container_dir: str
+    results: Path
+    gpu: str
+    epochs: int
+    drain_timeout: float
+    train_timeout: float
+    job_timeout: float
+    model_name: str
+    manifests_dir: Path = MANIFESTS
+
+    @property
+    def heldout_project(self) -> str:
+        return f'{self.project}-heldout'
+
+
+@dataclass
+class Runtime:
+    """The outside world of the walk: HTTP, the fetcher, the clock; the dry run replaces all three."""
+
+    session: Any
+    fetch: Callable[[Config], None]
+    sleep: Callable[[float], None] = time.sleep
+    clock: Callable[[], float] = time.monotonic
+    ran: list[str] = field(default_factory=list)
+
+    def call(self, method: str, url: str, **kwargs: Any) -> Any:
+        response = self.session.request(method, url, timeout=TIMEOUT, **kwargs)
+        if response.status_code >= 400:
+            raise WheelError(f'{method} {url} -> {response.status_code}: {response.text[:500]}')
+        return response.json() if response.content else None
+
+    def poll(self, what: str, timeout: float, probe: Callable[[], Any]) -> Any:
+        """Call ``probe`` until it returns something other than None; bounded by ``timeout``."""
+        deadline = self.clock() + timeout
+        while True:
+            value = probe()
+            if value is not None:
+                return value
+            if self.clock() >= deadline:
+                raise WheelError(f'{what} did not finish in {timeout:.0f} s')
+            self.sleep(POLL_SECONDS)
 
 
 def example_body(kind: str) -> dict[str, Any]:
@@ -64,7 +144,384 @@ def example_body(kind: str) -> dict[str, Any]:
     return {k: v for k, v in raw.items() if k not in ('_comment', 'name')}
 
 
+# --- step 1: fetch and pin ---------------------------------------------------------------------
+
+
+def sha256_of(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def pin_set(manifest: Path, images_dir: Path) -> dict[str, Any]:
+    """Verify a pinned set. Rows without a ``sha256`` get one on the first run (the pin is then
+    written back); later runs compare every file's SHA-256 with the pin and refuse a mismatch.
+
+    Returns the set's summary for the results file: ids count and the manifest's own SHA-256.
+    """
+    rows = json.loads(manifest.read_text(encoding='utf-8'))
+    changed = False
+    for row in rows:
+        path = images_dir / row['file_name']
+        if not path.is_file():
+            raise WheelError(f'{path}: missing; run `make sample-coco-cars-train`')
+        digest = sha256_of(path)
+        if 'sha256' not in row:
+            row['sha256'] = digest
+            changed = True
+        elif row['sha256'] != digest:
+            raise WheelError(f'{path}: sha256 differs from the pin in {manifest.name}')
+    if changed:
+        manifest.write_text(json.dumps(rows, indent=2, sort_keys=True) + '\n', encoding='utf-8')
+    return {
+        'images': len(rows),
+        'image_ids': [r['image_id'] for r in rows],
+        'manifest_sha256': sha256_of(manifest),
+    }
+
+
+def fetch_with_script(cfg: Config) -> None:
+    """Run the pinned COCO fetcher for both sets (it verifies the selected ids against the pin)."""
+    from scripts.datasets import fetch_coco_subset
+
+    for spec in SETS.values():
+        status = fetch_coco_subset.main(
+            [
+                '--out',
+                str(cfg.data_dir / spec['dir']),
+                '--classes',
+                PARENT_CLASS,
+                '--per-class',
+                str(spec['count']),
+                '--licenses',
+                'by',
+                '--seed',
+                str(spec['seed']),
+                spec['scope'],
+                '--manifest',
+                str(cfg.manifests_dir / spec['manifest']),
+            ]
+        )
+        if status != 0:
+            raise WheelError(f'the COCO fetcher failed for {spec["dir"]} (exit {status})')
+
+
+def step_fetch(cfg: Config, rt: Runtime, out: dict[str, Any]) -> None:
+    rt.fetch(cfg)
+    sets = {
+        name: pin_set(cfg.manifests_dir / spec['manifest'], cfg.data_dir / spec['dir'] / 'images')
+        for name, spec in SETS.items()
+    }
+    overlap = set(sets['train']['image_ids']) & set(sets['heldout']['image_ids'])
+    if overlap:
+        raise WheelError(
+            f'train and held-out sets share {len(overlap)} photos: {sorted(overlap)[:5]}'
+        )
+    for name, spec in SETS.items():
+        if sets[name]['images'] != spec['count']:
+            raise WheelError(
+                f'{name}: {sets[name]["images"]} photos pinned, expected {spec["count"]}'
+            )
+    out['manifests'] = {
+        name: {'images': s['images'], 'manifest_sha256': s['manifest_sha256']}
+        for name, s in sets.items()
+    }
+
+
+# --- step 2: the teacher -----------------------------------------------------------------------
+
+
+def prepare_project(cfg: Config, rt: Runtime, slug: str) -> str:
+    """Create the project, its classes, and activate the example profile and pack. Idempotent."""
+    base = f'{cfg.api}{cfg.prefix}'
+    scoped = f'{base}/projects/{slug}'
+    rt.session.post(
+        f'{base}/projects', json={'slug': slug, 'display_name': slug.title()}, timeout=TIMEOUT
+    )  # 409 when it exists: fine, the rest is idempotent
+    for name in (PARENT_CLASS, CLASS_NAME):
+        rt.session.post(f'{scoped}/classes', json={'name': name}, timeout=TIMEOUT)  # 409 = exists
+    for kind in ('region_profiles', 'prompt_packs'):
+        created = rt.session.post(
+            f'{scoped}/{kind}',
+            json={'name': 'wheel_example', 'body': example_body(kind)},
+            timeout=TIMEOUT,
+        )
+        if created.status_code not in (201, 409):  # 409: a previous run saved it
+            raise WheelError(f'POST {scoped}/{kind} -> {created.status_code}: {created.text[:500]}')
+        active = rt.call('GET', f'{scoped}/{kind}/active')['active']
+        if active['name'] != 'wheel_example':
+            rt.call(
+                'POST',
+                f'{scoped}/{kind}/wheel_example/activate',
+                json={'expected_active': active if active['name'] else None},
+            )
+    return scoped
+
+
+def ingest_and_drain(cfg: Config, rt: Runtime, scoped: str, which: str) -> float:
+    """Ingest one set into the project and wait for the region stage; returns the seconds taken."""
+    spec = SETS[which]
+    names = sorted(
+        r['file_name']
+        for r in json.loads((cfg.manifests_dir / spec['manifest']).read_text(encoding='utf-8'))
+    )
+    started = rt.clock()
+    for start in range(0, len(names), BATCH):
+        items = [
+            {'path': f'{cfg.container_dir}/{spec["dir"]}/images/{name}', 'source': spec['source']}
+            for name in names[start : start + BATCH]
+        ]
+        rt.call('POST', f'{scoped}/ingest/batch', json={'items': items})
+
+    def drained() -> Any:
+        return True if rt.call('GET', f'{scoped}/ingest/region_drain')['drained'] else None
+
+    rt.poll(f'the region queue of {scoped}', cfg.drain_timeout, drained)
+    return rt.clock() - started
+
+
+def step_teacher(cfg: Config, rt: Runtime, out: dict[str, Any]) -> None:
+    scoped = prepare_project(cfg, rt, cfg.project)
+    out['teacher_seconds'] = ingest_and_drain(cfg, rt, scoped, 'train')
+    out['teacher_photos'] = SETS['train']['count']
+
+
+# --- step 3: export ----------------------------------------------------------------------------
+
+
+def export_wheels(rt: Runtime, scoped: str, profile_name: str) -> dict[str, Any]:
+    body = {
+        'profile_name': profile_name,
+        'box_source': 'region',
+        'region_class_name': CLASS_NAME,
+        'image_mode': 'item_crop',
+        # The profile's parent_classes already kept the region stage to items proposed as "car".
+        'class_ids': [],
+    }
+    result = rt.call('POST', f'{scoped}/export/single_class', json=body)
+    if result['class_count'] != 1 or result['positive_images'] < 1:
+        raise WheelError(
+            f'export has {result["class_count"]} class(es), {result["positive_images"]} positives'
+        )
+    return dict(result)
+
+
+def step_export(cfg: Config, rt: Runtime, out: dict[str, Any]) -> None:
+    scoped = f'{cfg.api}{cfg.prefix}/projects/{cfg.project}'
+    result = export_wheels(rt, scoped, 'wheels')
+    out['export'] = {
+        k: result[k] for k in ('export_name', 'profile_name', 'positive_images', 'split_counts')
+    }
+
+
+# --- step 4: train -----------------------------------------------------------------------------
+
+
+def step_train(cfg: Config, rt: Runtime, out: dict[str, Any]) -> None:
+    scoped = f'{cfg.api}{cfg.prefix}/projects/{cfg.project}'
+    spec = {
+        'profile': 'probe',
+        'model_size': 'n',
+        'cuda_visible_devices': cfg.gpu,
+        'hyperparameters': {'epochs': cfg.epochs},
+        'single_cls': True,
+        'dataset_export': {
+            'export_name': out['export']['export_name'],
+            'profile_name': out['export']['profile_name'],
+        },
+        'submitted_by': 'wheel_example',
+    }
+    report = rt.call('POST', f'{scoped}/train/preflight', json=spec)
+    if report['blocked']:
+        raise WheelError(f'preflight blocked the run: {report.get("summary", "")}')
+    job_id = rt.call('POST', f'{scoped}/train/start', json=spec)['job_id']
+    started = rt.clock()
+
+    def finished() -> Any:
+        status = rt.call('GET', f'{scoped}/train/status/{job_id}')
+        return status if status['state'] in TRAIN_DONE else None
+
+    status = rt.poll(f'training {job_id}', cfg.train_timeout, finished)
+    if status['state'] != 'finished':
+        raise WheelError(f'training ended {status["state"]}: {status.get("error")}')
+    out['train'] = {
+        'job_id': job_id,
+        'seconds': rt.clock() - started,
+        'epochs': cfg.epochs,
+        'eval': status.get('eval'),
+    }
+
+
+# --- step 5: promote ---------------------------------------------------------------------------
+
+
+def step_promote(cfg: Config, rt: Runtime, out: dict[str, Any]) -> None:
+    scoped = f'{cfg.api}{cfg.prefix}/projects/{cfg.project}'
+    job_id = out['train']['job_id']
+    # force: the promote gate has an accuracy bar (mAP50 >= 0.65) and this example has none.
+    accepted = rt.call(
+        'POST',
+        f'{scoped}/train/promote/{job_id}',
+        params={'wait': 'false'},
+        json={'triton_name': cfg.model_name, 'force': True, 'overwrite': True},
+    )
+    promote_id = accepted['promote_id']
+
+    def promoted() -> Any:
+        status = rt.call('GET', f'{scoped}/train/promote/{job_id}/jobs/{promote_id}')
+        return status if status['status'] in ('done', 'failed') else None
+
+    status = rt.poll(f'promote {promote_id}', cfg.job_timeout, promoted)
+    if status['status'] != 'done':
+        raise WheelError(f'promote ended {status["status"]}: {status.get("error")}')
+    models = rt.call('GET', f'{cfg.api}/models/')['models']
+    entry = next((m for m in models if m['name'] == cfg.model_name), None)
+    if entry is None or str(entry['status']).upper() != 'READY':
+        raise WheelError(f'{cfg.model_name} is not listed ready by GET /models/')
+    if entry.get('num_classes') != 1:
+        raise WheelError(f'{cfg.model_name} has {entry.get("num_classes")} classes, expected 1')
+    out['promote'] = {'model': cfg.model_name, 'status': entry['status'], 'forced': True}
+
+
+# --- step 6: compare ---------------------------------------------------------------------------
+
+
+def eval_dataset_id(rt: Runtime, scoped: str, export_name: str) -> str:
+    datasets = rt.call('GET', f'{scoped}/bakeoff/eval_datasets')['datasets']
+    for entry in datasets:
+        if export_name in entry['id']:
+            return str(entry['id'])
+    raise WheelError(f'no eval dataset names the export {export_name}')
+
+
+def step_compare(cfg: Config, rt: Runtime, out: dict[str, Any]) -> None:
+    scoped = prepare_project(cfg, rt, cfg.heldout_project)
+    out['heldout_teacher_seconds'] = ingest_and_drain(cfg, rt, scoped, 'heldout')
+    export = export_wheels(rt, scoped, 'wheels_heldout')
+    dataset_id = eval_dataset_id(rt, scoped, export['export_name'])
+    accepted = rt.call(
+        'POST',
+        f'{scoped}/bakeoff/run',
+        json={
+            'models': [
+                {
+                    'source': 'custom',
+                    'name': cfg.model_name,
+                    'backend': 'triton',
+                    'triton_model': cfg.model_name,
+                }
+            ],
+            'datasets': [{'id': dataset_id}],
+        },
+    )
+    job_id = accepted['job_id']
+
+    def done() -> Any:
+        status = rt.call('GET', f'{scoped}/bakeoff/status/{job_id}')
+        return status if status['state'] in ('done', 'error') else None
+
+    status = rt.poll(f'bake-off {job_id}', cfg.job_timeout, done)
+    if status['state'] != 'done' or status['failed']:
+        raise WheelError(
+            f'bake-off ended {status["state"]}: {status.get("error")} {status["failed"]}'
+        )
+    comparison = rt.call('GET', f'{scoped}/bakeoff/results/{job_id}')
+    names = [c['name'] for c in comparison['eval_classes']]
+    if names != [CLASS_NAME]:
+        raise WheelError(f'the held-out classes are {names}, expected [{CLASS_NAME!r}]')
+    row = comparison['models'][0]
+    if [c['eval_class_id'] for c in row['per_class']] != [
+        c['eval_class_id'] for c in comparison['eval_classes']
+    ]:
+        raise WheelError('the model rows do not cover the held-out class')
+    overall = row['overall']
+    out['compare'] = {
+        'job_id': job_id,
+        'dataset': dataset_id,
+        'map_50': overall['map_50'],
+        'map_50_95': overall['map_50_95'],
+        'recall': overall['recall'],
+    }
+
+
+# --- step 7: infer -----------------------------------------------------------------------------
+
+
+def step_infer(cfg: Config, rt: Runtime, out: dict[str, Any]) -> None:
+    names = sorted(
+        r['file_name']
+        for r in json.loads(
+            (cfg.manifests_dir / SETS['heldout']['manifest']).read_text(encoding='utf-8')
+        )
+    )
+    with_wheel = 0
+    started = rt.clock()
+    for name in names:
+        image = (cfg.data_dir / SETS['heldout']['dir'] / 'images' / name).read_bytes()
+        result = rt.call(
+            'POST',
+            f'{cfg.api}/detect',
+            params={'model_name': cfg.model_name},
+            files={'image': (name, image, 'image/jpeg')},
+        )
+        with_wheel += 1 if result['num_detections'] > 0 else 0
+    seconds = rt.clock() - started
+    out['infer'] = {
+        'photos': len(names),
+        'photos_with_wheel': with_wheel,
+        'seconds': seconds,
+        'images_per_second': len(names) / seconds if seconds > 0 else None,
+    }
+
+
+# --- step 8: the results -----------------------------------------------------------------------
+
+
+def check_pass(out: dict[str, Any]) -> None:
+    """The pass bar: the chain finished, a wheel box came back, the metrics are above zero."""
+    if out['infer']['photos_with_wheel'] < 1:
+        raise WheelError('no held-out photo got a wheel box from the promoted model')
+    zero = [k for k in ('map_50', 'map_50_95', 'recall') if not (out['compare'][k] or 0) > 0]
+    if zero:
+        raise WheelError(f'metrics at zero or missing: {zero} (a wrong export or class mapping)')
+
+
+def step_results(cfg: Config, rt: Runtime, out: dict[str, Any]) -> None:
+    check_pass(out)
+    out['class_name'] = CLASS_NAME
+    out['steps'] = list(rt.ran)
+    cfg.results.parent.mkdir(parents=True, exist_ok=True)
+    cfg.results.write_text(json.dumps(out, indent=2, sort_keys=True) + '\n', encoding='utf-8')
+
+
+STEP_FUNCTIONS: dict[str, Callable[[Config, Runtime, dict[str, Any]], None]] = {
+    'fetch': step_fetch,
+    'teacher': step_teacher,
+    'export': step_export,
+    'train': step_train,
+    'promote': step_promote,
+    'compare': step_compare,
+    'infer': step_infer,
+    'results': step_results,
+}
+
+
+def run(cfg: Config, rt: Runtime) -> dict[str, Any]:
+    """Run every step in order; the first failure stops the walk with the step named."""
+    out: dict[str, Any] = {}
+    for name in STEPS:
+        rt.ran.append(name)
+        try:
+            STEP_FUNCTIONS[name](cfg, rt, out)
+        except WheelError as exc:
+            raise WheelError(f'step {name}: {exc}') from exc
+        print(f'{name}: ok', flush=True)
+    return out
+
+
 def main() -> int:
+    import requests
+
+    from scripts.lib import api_auth
+
     ap = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
@@ -73,75 +530,58 @@ def main() -> int:
     ap.add_argument('--project', default='wheels')
     ap.add_argument('--api-prefix', default=os.environ.get('OP_API_PREFIX', '/curation'))
     ap.add_argument(
-        '--container-dir', required=True, help='car images as the API container sees them'
+        '--data-dir',
+        type=Path,
+        default=Path('data/samples/coco_car_wheel'),
+        help='host folder that holds train/ and heldout/ (what `make sample-coco-cars-train` wrote)',
     )
-    ap.add_argument('--host-dir', type=Path, default=Path('data/samples/coco_car/images'))
-    ap.add_argument('--drain-timeout', type=float, default=1800.0)
+    ap.add_argument(
+        '--container-dir', required=True, help='the same folder as the API container sees it'
+    )
+    ap.add_argument(
+        '--results', type=Path, default=Path('data/samples/coco_car_wheel/results.json')
+    )
+    ap.add_argument('--gpu', default='0', help='CUDA_VISIBLE_DEVICES for the training job')
+    ap.add_argument('--epochs', type=int, default=5)
+    ap.add_argument('--model-name', default='wheel_example')
+    ap.add_argument(
+        '--fetch-only',
+        action='store_true',
+        help='step 1 only: fetch both sets and write or verify their pins (no stack needed)',
+    )
+    ap.add_argument('--drain-timeout', type=float, default=900.0)
+    ap.add_argument('--train-timeout', type=float, default=900.0)
+    ap.add_argument('--job-timeout', type=float, default=600.0)
     args = ap.parse_args()
+    cfg = Config(
+        api=args.api,
+        project=args.project,
+        prefix=args.api_prefix,
+        data_dir=args.data_dir,
+        container_dir=args.container_dir.rstrip('/'),
+        results=args.results,
+        gpu=args.gpu,
+        epochs=args.epochs,
+        drain_timeout=args.drain_timeout,
+        train_timeout=args.train_timeout,
+        job_timeout=args.job_timeout,
+        model_name=args.model_name,
+    )
+    if args.fetch_only:
+        try:
+            step_fetch(cfg, Runtime(session=None, fetch=fetch_with_script), {})
+        except WheelError as exc:
+            print(f'FAILED {exc}', file=sys.stderr)
+            return 1
+        return 0
     session = requests.Session()
     session.headers.update(api_auth.headers_for(args.api, args))
-    base = f'{args.api}{args.api_prefix}'
-    scoped = f'{base}/projects/{args.project}'
-
-    print(f'1. create project {args.project!r}')
-    session.post(
-        f'{base}/projects', json={'slug': args.project, 'display_name': 'Wheels'}, timeout=TIMEOUT
-    )  # 409 when it already exists: fine, the rest is idempotent
-    for name in ('car', 'wheel'):
-        session.post(f'{scoped}/classes', json={'name': name}, timeout=TIMEOUT)  # 409 = exists
-
-    print('2. activate the example region profile and prompt pack')
-    for kind in ('region_profiles', 'prompt_packs'):
-        created = session.post(
-            f'{scoped}/{kind}',
-            json={'name': 'wheel_example', 'body': example_body(kind)},
-            timeout=TIMEOUT,
-        )
-        if created.status_code not in (201, 409):  # 409: a previous run saved it
-            sys.exit(f'POST {scoped}/{kind} -> {created.status_code}: {created.text[:500]}')
-        active = call(session, 'GET', f'{scoped}/{kind}/active')['active']
-        if active['name'] != 'wheel_example':
-            call(
-                session,
-                'POST',
-                f'{scoped}/{kind}/wheel_example/activate',
-                json={'expected_active': active if active['name'] else None},
-            )
-
-    print('3. ingest the car images (the primary detector proposes the cars)')
-    files = sorted(p.name for p in args.host_dir.glob('*.jpg'))
-    if not files:
-        sys.exit(f'no images under {args.host_dir}; run `make sample-coco-cars` first')
-    for start in range(0, len(files), 16):
-        items = [
-            {'path': f'{args.container_dir}/{name}', 'source': 'coco_car'}
-            for name in files[start : start + 16]
-        ]
-        call(session, 'POST', f'{scoped}/ingest/batch', json={'items': items})
-
-    print('4. wait for the detection worker to drain the region queue')
-    deadline = time.time() + args.drain_timeout
-    while time.time() < deadline:
-        drain = call(session, 'GET', f'{scoped}/ingest/region_drain')
-        if drain['drained']:
-            break
-        time.sleep(5)
-    else:
-        sys.exit(f'region queue did not drain: {drain}')
-
-    print('5. export the wheel boxes cropped to their car')
-    body: dict[str, Any] = {
-        'profile_name': 'wheels',
-        'box_source': 'region',
-        'region_class_name': 'wheel',
-        'image_mode': 'item_crop',
-        # The primary detector's proposals are unlabeled (no registry car yet),
-        # so no parent-class id filter: the profile's parent_classes already
-        # kept the region stage to items proposed as "car".
-        'class_ids': [],
-    }
-    result = call(session, 'POST', f'{scoped}/export/single_class', json=body)
-    print(json.dumps({k: result[k] for k in ('export_name', 'positive_images', 'split_counts')}))
+    try:
+        run(cfg, Runtime(session=session, fetch=fetch_with_script))
+    except WheelError as exc:
+        print(f'FAILED {exc}', file=sys.stderr)
+        return 1
+    print(f'results: {cfg.results}')
     return 0
 
 

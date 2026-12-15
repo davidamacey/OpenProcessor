@@ -282,18 +282,20 @@ walkthrough, with the expected result after each step, is the
 detector finds cars, then the region stage finds the wheels on each car.
 
 ```bash
-make sample-coco-cars      # 60 CC BY car images into data/samples/coco_car
+make sample-coco-cars-train   # 200 train + 50 held-out CC BY car photos into data/samples/coco_car_wheel
 export OP_API_KEY=...      # your API key (Cropwright, Account, API keys); the script sends it as a bearer token
 .venv/bin/python scripts/examples/wheel_example_live.py \
   --api http://localhost:4603 --project wheels \
-  --container-dir /data/source/coco_car/images
+  --container-dir /data/source/coco_car_wheel
 ```
 
 The script creates the project, activates
 `examples/region_profiles/vehicle_wheel.json` and
-`examples/prompt_packs/vehicle_wheel.json`, ingests the images, waits for the
-detection worker and exports the wheel boxes. It needs the live stack with the
-segmenter and an activated VLM. Walkthrough:
+`examples/prompt_packs/vehicle_wheel.json`, ingests the train photos, waits for
+the region stage, exports the wheel boxes, trains and promotes a model, compares
+it with the segmenter's boxes on held-out photos and calls `/detect`. It needs
+the live stack with the `curation`, `segmenter` and `trainer` tiers and the
+evaluator. Walkthrough:
 [Wheel example](docs-site/docs/guides/wheel-example.mdx).
 
 ---
