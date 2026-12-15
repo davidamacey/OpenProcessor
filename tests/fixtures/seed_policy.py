@@ -332,6 +332,26 @@ def run_is_dead(
     return now - run.heartbeat_at > stale
 
 
+def prune_cap_bytes(
+    cap_bytes: float,
+    runs: Iterable[RunRow],
+    *,
+    on_start: bool,
+    now: datetime,
+    host: str,
+    pid_alive: Callable[[int], bool],
+    stale: timedelta = RUN_STALE,
+) -> float:
+    """The cap a prune applies. At a server start (``on_start``) with a live run in ``seed_runs`` only the age
+    rule applies (no cap): evicting a schema by size under a wave that is running would pull its seeds away.
+    ``make test-seed-prune`` keeps the cap."""
+    if on_start and any(
+        not run_is_dead(r, now=now, host=host, pid_alive=pid_alive, stale=stale) for r in runs
+    ):
+        return float('inf')
+    return cap_bytes
+
+
 def select_orphans(
     *,
     databases: Iterable[str],

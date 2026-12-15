@@ -384,3 +384,18 @@ def test_an_advisory_key_is_a_signed_64_bit_number_that_pg_locks_shows_in_two_ha
         assert 0 <= classid < 2**32
         assert 0 <= objid < 2**32
         assert (classid << 32 | objid) & (2**64 - 1) == key & (2**64 - 1)
+
+
+def test_the_cap_is_off_at_a_server_start_only_while_a_run_is_live() -> None:
+    def cap(runs: list[RunRow], *, on_start: bool) -> float:
+        return policy.prune_cap_bytes(
+            100.0, runs, on_start=on_start, now=NOW, host='host-1', pid_alive=lambda pid: pid == 100
+        )
+
+    live = RunRow('a', 'host-1', 100, NOW)
+    dead = RunRow('b', 'host-1', 101, NOW)
+    other = RunRow('c', 'host-2', 5, NOW - 3 * HOUR)
+    assert cap([live], on_start=True) == float('inf')
+    assert cap([dead, other], on_start=True) == 100.0
+    assert cap([], on_start=True) == 100.0
+    assert cap([live], on_start=False) == 100.0

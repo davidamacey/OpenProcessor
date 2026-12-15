@@ -5,6 +5,8 @@ What needs a server (the drops themselves) is the wave run of ``tests/db/test_se
 
 from __future__ import annotations
 
+import os
+import socket
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
@@ -77,6 +79,7 @@ def _janitor(
     entries: list[tuple[Any, ...]],
     *,
     busy: set[str] | None = None,
+    runs: list[tuple[Any, ...]] | None = None,
 ) -> tuple[CacheJanitor, list[str]]:
     log: list[str] = []
     janitor = CacheJanitor(lambda _db: '', 'run-x', cap_gb=100.0)
@@ -84,7 +87,7 @@ def _janitor(
     registry = {
         'SELECT now()': [(NOW,)],
         'FROM seed_cache_entries': entries,
-        'FROM seed_runs': [],
+        'FROM seed_runs': runs or [],
     }
     admin = {
         "LIKE 'op\\_seed\\_%'": [(e[0],) for e in entries],
@@ -133,6 +136,33 @@ def test_a_prune_over_the_cap_keeps_the_base_in_use_and_drops_the_older_one() ->
     )
     janitor._cap_gb = 1.0
     assert janitor.prune().entries == ['op_seed_a']
+
+
+def _over_cap(runs: list[tuple[Any, ...]]) -> CacheJanitor:
+    janitor, _log = _janitor(
+        [
+            _entry('op_seed_a', 'm:a', age=HOUR, used=3 * HOUR, base='a' * 64),
+            _entry('op_seed_b', 'm:b', age=HOUR, used=timedelta(minutes=1), base='c' * 64),
+        ],
+        runs=runs,
+    )
+    janitor._cap_gb = 1.0
+    return janitor
+
+
+def test_a_server_start_prune_keeps_the_cap_off_while_a_run_is_live() -> None:
+    live = [('run-live', socket.gethostname(), os.getpid(), NOW)]
+    assert _over_cap(live).prune(on_start=True).entries == []
+    assert _over_cap(live).prune().entries == ['op_seed_a']  # make test-seed-prune keeps the cap
+
+
+def test_a_server_start_prune_applies_the_cap_when_no_run_is_live() -> None:
+    assert _over_cap([]).prune(on_start=True).entries == ['op_seed_a']
+
+
+def test_a_blank_cap_variable_falls_back_to_the_default(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv('OP_TEST_SEED_CACHE_GB', '')
+    assert _over_cap([])._cap_bytes() == 1.0 * 2**30
 
 
 # --- an unclean stop ----------------------------------------------------------------------------------

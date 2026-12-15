@@ -273,7 +273,8 @@ class CacheJanitor:
         return now, rows
 
     def _cap_bytes(self) -> float:
-        return float(os.environ.get(CACHE_GB_ENV, self._cap_gb)) * 2**30
+        given = os.environ.get(CACHE_GB_ENV, '').strip()
+        return (float(given) if given else self._cap_gb) * 2**30
 
     def _drop_entries(self, names: list[str], rows: list[policy.EntryRow]) -> list[policy.EntryRow]:
         """Drop the named entries that no build or copy holds, each under its recipe's key; return them."""
@@ -297,17 +298,31 @@ class CacheJanitor:
         )
         self._drop_entries(names, rows)
 
-    def prune(self) -> PruneReport:
+    def prune(self, *, on_start: bool = False) -> PruneReport:
         """The clean-up between rounds (``make test-seed-prune``): the orphan sweep, the entries
         ``policy.select_prune`` names, then a checkpoint so the
         server recycles the WAL the drops left behind
-        (https://www.postgresql.org/docs/18/sql-checkpoint.html)."""
+        (https://www.postgresql.org/docs/18/sql-checkpoint.html). ``on_start`` (the server start) applies
+        only the age rule while a run is live (``policy.prune_cap_bytes``)."""
         with self._locks.hold('global'):
             self.sweep()
             now, rows = self._entries()
-            names = policy.select_prune(
-                rows, now=now, max_age=self._max_age, cap_bytes=self._cap_bytes()
+            with self._registry() as conn:
+                runs = [
+                    policy.RunRow(*r)
+                    for r in conn.execute(
+                        'SELECT run_id, host, pid, heartbeat_at FROM seed_runs'
+                    ).fetchall()
+                ]
+            cap = policy.prune_cap_bytes(
+                self._cap_bytes(),
+                runs,
+                on_start=on_start,
+                now=now,
+                host=socket.gethostname(),
+                pid_alive=pid_alive,
             )
+            names = policy.select_prune(rows, now=now, max_age=self._max_age, cap_bytes=cap)
             dropped = self._drop_entries(names, rows)
         with self._admin() as conn:
             conn.execute('CHECKPOINT')

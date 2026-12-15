@@ -130,7 +130,7 @@ def reset(connect: Connect = _connect) -> list[str]:
     return dropped
 
 
-def prune() -> str:
+def prune(*, on_start: bool = False) -> str:
     """The clean-up between rounds, through the janitor the runs use (the same locks, the same rules)."""
     janitor = CacheJanitor(
         lambda dbname: psycopg.conninfo.make_conninfo(
@@ -140,7 +140,7 @@ def prune() -> str:
         cap_gb=DEFAULT_CACHE_GB,
     )
     janitor.ensure_registry()
-    return janitor.prune().summary()
+    return janitor.prune(on_start=on_start).summary()
 
 
 DATA_DIR_NAME = 'test-seed-pg'
@@ -219,6 +219,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
     parser.add_argument('command', choices=('url', 'status', 'reset', 'prune', 'forget-unclean'))
     parser.add_argument(
+        '--on-start',
+        action='store_true',
+        help='prune: only the age rule while a run is live (the cap is for make test-seed-prune)',
+    )
+    parser.add_argument(
         'data_dir', nargs='?', type=Path, help='forget-unclean: the seed data folder'
     )
     args = parser.parse_args(argv)
@@ -228,7 +233,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         elif args.command == 'status':
             print(status())
         elif args.command == 'prune':
-            print(prune())
+            print(prune(on_start=args.on_start))
         elif args.command == 'forget-unclean':
             if args.data_dir is None:
                 parser.error('forget-unclean needs the data folder')

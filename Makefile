@@ -345,14 +345,14 @@ test-db: postgres-image ## Run the db tier (needs Docker for the test PostgreSQL
 	exit $$rc
 
 .PHONY: test-seed-server
-test-seed-server: postgres-image ## Start the persistent seed server (docker/test/compose.seed.yml, project op-test-seed, port 4620); a data folder whose server stopped without finishing its shutdown is cleared first; then prunes
+test-seed-server: postgres-image ## Start the persistent seed server (docker/test/compose.seed.yml, project op-test-seed, port 4620); a data folder whose server stopped without finishing its shutdown is cleared first; then prunes by age (by cap too when no run is live)
 	mkdir -p $(SEED_DATA_DIR)
 	@if [ "$$(docker inspect --format '{{.State.Running}}' $(SEED_SERVER_CONTAINER) 2>/dev/null)" != true ]; then \
 	  PYTHONPATH=tests $(V)/python -m fixtures.seed_server forget-unclean $(SEED_DATA_DIR); \
 	fi
 	OP_TEST_SEED_DATA_DIR=$(SEED_DATA_DIR) OP_TEST_SEED_UID=$$(id -u) OP_TEST_SEED_GID=$$(id -g) \
 	  $(SEED_COMPOSE) up -d --wait --wait-timeout 180 seed-pg
-	PYTHONPATH=tests $(V)/python -m fixtures.seed_server prune
+	PYTHONPATH=tests $(V)/python -m fixtures.seed_server prune --on-start
 	PYTHONPATH=tests $(V)/python -m fixtures.seed_server status
 
 .PHONY: test-seed-prune
