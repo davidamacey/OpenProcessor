@@ -267,11 +267,11 @@ def test_a_fresh_dir_needs_the_full_estimate(shimmed: Shimmed) -> None:
 def test_an_upgrade_gets_credit_for_what_the_install_already_holds(shimmed: Shimmed) -> None:
     assert configure(shimmed).returncode == 0
     shimmed.flag('free_kib', str(30 * 1024 * 1024))
-    # the du shim answers per directory; four install dirs exist (models, pytorch_models, data, cache)
+    # the du shim answers per directory; three install dirs exist (models, data, cache; the weights are in cache/ since 0.8.0)
     shimmed.flag('du_kib', str(2 * 1024 * 1024))
     low = dry(shimmed)
     assert low.returncode != 0
-    assert 'estimate 67 GB, already installed 8 GB' in low.stderr
+    assert 'estimate 67 GB, already installed 6 GB' in low.stderr
     shimmed.flag('du_kib', str(15 * 1024 * 1024))
     ok = dry(shimmed)
     assert ok.returncode == 0, ok.stderr

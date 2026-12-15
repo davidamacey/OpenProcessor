@@ -89,7 +89,7 @@ def test_the_engine_waits_for_its_models_and_a_rerun_starts_it(shimmed: Shimmed)
     assert 'detector models are missing' in first.stdout + first.stderr
     ups = (shimmed.state / 'up_env.log').read_text()
     assert '--scale video-engine-0=0' in ups
-    manifest = shimmed.root / 'inst' / 'pytorch_models' / 'video' / 'manifest.json'
+    manifest = shimmed.root / 'inst' / 'cache' / 'pytorch_models' / 'video' / 'manifest.json'
     manifest.parent.mkdir(parents=True)
     manifest.write_text('{"schema": "op-video-models-1"}')
     (shimmed.state / 'up_env.log').unlink()

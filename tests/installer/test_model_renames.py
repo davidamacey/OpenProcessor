@@ -39,7 +39,7 @@ def _sha(path: Path) -> str:
 
 
 def _supplied(root: Path, ext: str = 'pt', data: bytes = b'owner-detector') -> Path:
-    path = root / 'pytorch_models' / OLD_DET / f'{OLD_DET}.{ext}'
+    path = root / 'cache' / 'pytorch_models' / OLD_DET / f'{OLD_DET}.{ext}'
     path.parent.mkdir(parents=True)
     path.write_bytes(data)
     return path
@@ -57,7 +57,7 @@ def test_the_supplied_detector_is_copied_with_the_same_hash_and_the_old_copy_sta
     old = _supplied(tmp_path)
     done = _run(tmp_path)
     assert done.returncode == 0, done.stderr
-    new = tmp_path / 'pytorch_models' / NEW_DET / f'{NEW_DET}.pt'
+    new = tmp_path / 'cache' / 'pytorch_models' / NEW_DET / f'{NEW_DET}.pt'
     assert new.read_bytes() == b'owner-detector'
     assert _sha(new) == _sha(old)
     assert old.read_bytes() == b'owner-detector'
@@ -67,14 +67,16 @@ def test_the_supplied_detector_is_copied_with_the_same_hash_and_the_old_copy_sta
 def test_an_onnx_export_is_copied_too(tmp_path: Path) -> None:
     _supplied(tmp_path, 'onnx', b'onnx-bytes')
     assert _run(tmp_path).returncode == 0
-    assert (tmp_path / 'pytorch_models' / NEW_DET / f'{NEW_DET}.onnx').read_bytes() == b'onnx-bytes'
+    assert (
+        tmp_path / 'cache' / 'pytorch_models' / NEW_DET / f'{NEW_DET}.onnx'
+    ).read_bytes() == b'onnx-bytes'
 
 
 def test_a_different_file_at_the_new_path_is_refused_naming_both_and_nothing_is_touched(
     tmp_path: Path,
 ) -> None:
     old = _supplied(tmp_path)
-    new = tmp_path / 'pytorch_models' / NEW_DET / f'{NEW_DET}.pt'
+    new = tmp_path / 'cache' / 'pytorch_models' / NEW_DET / f'{NEW_DET}.pt'
     new.parent.mkdir(parents=True)
     new.write_bytes(b'something-else')
     done = _run(tmp_path)
@@ -87,7 +89,7 @@ def test_a_different_file_at_the_new_path_is_refused_naming_both_and_nothing_is_
 
 def test_the_same_file_at_the_new_path_is_left_alone(tmp_path: Path) -> None:
     _supplied(tmp_path)
-    new = tmp_path / 'pytorch_models' / NEW_DET / f'{NEW_DET}.pt'
+    new = tmp_path / 'cache' / 'pytorch_models' / NEW_DET / f'{NEW_DET}.pt'
     new.parent.mkdir(parents=True)
     new.write_bytes(b'owner-detector')
     assert _run(tmp_path).returncode == 0
@@ -176,7 +178,7 @@ def test_a_dry_run_prints_every_action_and_changes_nothing(tmp_path: Path) -> No
     done = _run(tmp_path, '--dry-run')
     assert done.returncode == 0, done.stderr
     assert 'DRY' in done.stderr
-    assert not (tmp_path / 'pytorch_models' / NEW_DET).exists()
+    assert not (tmp_path / 'cache' / 'pytorch_models' / NEW_DET).exists()
     assert (tmp_path / 'models' / OLD_RDR / '1').is_dir()
     assert env.read_text() == before
     assert not (tmp_path / '.env.pre-0.8.0').exists()
