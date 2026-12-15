@@ -299,7 +299,7 @@ class CacheJanitor:
 
     def prune(self) -> PruneReport:
         """The clean-up between rounds (``make test-seed-prune``): the orphan sweep, the entries
-        ``policy.select_prune`` names, the test copies nobody is connected to, then a checkpoint so the
+        ``policy.select_prune`` names, then a checkpoint so the
         server recycles the WAL the drops left behind
         (https://www.postgresql.org/docs/18/sql-checkpoint.html)."""
         with self._locks.hold('global'):
@@ -309,29 +309,13 @@ class CacheJanitor:
                 rows, now=now, max_age=self._max_age, cap_bytes=self._cap_bytes()
             )
             dropped = self._drop_entries(names, rows)
-            unused = self._drop_unused_test_copies()
         with self._admin() as conn:
             conn.execute('CHECKPOINT')
         return PruneReport(
             entries=[r.db_name for r in dropped],
             freed_bytes=sum(r.size_bytes for r in dropped),
             kept_bytes=sum(r.size_bytes for r in rows) - sum(r.size_bytes for r in dropped),
-            test_copies=unused,
         )
-
-    def _drop_unused_test_copies(self) -> list[str]:
-        """``op_t_*`` databases (a module's copy of a template) that no session is on."""
-        with self._admin() as conn:
-            names = [
-                r[0]
-                for r in conn.execute(
-                    r"SELECT d.datname FROM pg_database d WHERE d.datname LIKE 'op\_t\_%' AND NOT EXISTS "
-                    '(SELECT 1 FROM pg_stat_activity a WHERE a.datname = d.datname)'
-                ).fetchall()
-            ]
-        for name in names:
-            self._drop(name)
-        return names
 
 
 @dataclass(frozen=True)
@@ -340,11 +324,10 @@ class PruneReport:
     """The seed databases dropped."""
     freed_bytes: int
     kept_bytes: int
-    test_copies: list[str]
 
     def summary(self) -> str:
         gib = 2**30
         return (
             f'pruned {len(self.entries)} seed databases ({self.freed_bytes / gib:.1f} GiB), '
-            f'{len(self.test_copies)} unused test copies; {self.kept_bytes / gib:.1f} GiB kept'
+            f'{self.kept_bytes / gib:.1f} GiB kept'
         )

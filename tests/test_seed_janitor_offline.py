@@ -77,7 +77,6 @@ def _janitor(
     entries: list[tuple[Any, ...]],
     *,
     busy: set[str] | None = None,
-    test_copies: list[str] | None = None,
 ) -> tuple[CacheJanitor, list[str]]:
     log: list[str] = []
     janitor = CacheJanitor(lambda _db: '', 'run-x', cap_gb=100.0)
@@ -89,7 +88,6 @@ def _janitor(
     }
     admin = {
         "LIKE 'op\\_seed\\_%'": [(e[0],) for e in entries],
-        "LIKE 'op\\_t\\_%'": [(n,) for n in test_copies or []],
         'SELECT 1 FROM pg_database': [(1,)],
     }
     janitor._registry = lambda: _Conn(log, registry)
@@ -97,30 +95,25 @@ def _janitor(
     return janitor, log
 
 
-def test_a_prune_drops_the_old_entries_the_unused_test_copies_and_ends_with_a_checkpoint() -> None:
+def test_a_prune_drops_the_old_entries_and_never_a_test_copy_and_ends_with_a_checkpoint() -> None:
     janitor, log = _janitor(
         [
             _entry('op_seed_old', 'm:old', age=7 * HOUR),
             _entry('op_seed_new', 'm:new', age=HOUR),
-        ],
-        test_copies=['op_t_dead_gw0_1'],
+        ]
     )
     report = janitor.prune()
     assert report.entries == ['op_seed_old']
-    assert report.test_copies == ['op_t_dead_gw0_1']
     assert (report.freed_bytes, report.kept_bytes) == (GIB, GIB)
     drops = [s for s in log if s.startswith('DROP DATABASE')]
     assert drops == [
         'DROP DATABASE IF EXISTS "op_seed_old" WITH (FORCE)',
-        'DROP DATABASE IF EXISTS "op_t_dead_gw0_1" WITH (FORCE)',
     ]
     assert any(
         s.startswith('DELETE FROM seed_cache_entries WHERE') and 'op_seed_old' in s for s in log
     )
     assert log[-1] == 'CHECKPOINT'
-    assert (
-        report.summary() == 'pruned 1 seed databases (1.0 GiB), 1 unused test copies; 1.0 GiB kept'
-    )
+    assert report.summary() == 'pruned 1 seed databases (1.0 GiB), 1.0 GiB kept'
 
 
 def test_a_prune_leaves_an_entry_a_build_or_a_copy_holds() -> None:
