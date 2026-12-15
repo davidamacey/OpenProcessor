@@ -26,6 +26,7 @@ from _fake_project_registry import StaticProjectRegistry, default_project_record
 from _summary_session import SummarySession
 from prometheus_client import REGISTRY
 from prometheus_client.metrics import MetricWrapperBase
+from sqlalchemy.exc import OperationalError
 
 from curation.ingest_fakes import _jpeg_bytes, _make_service
 from curation.region_cascade_helpers import class_group_answer
@@ -299,7 +300,7 @@ def test_no_storage_or_embedding_gauge_is_registered() -> None:
 async def test_failed_read_keeps_the_previous_value_not_zero() -> None:
     record = _keyed_record('depth-keep')
     om.OP_QUEUE_DEPTH.labels(queue='segment', project=record.slug).set(42)
-    session = SummarySession(fail=ConnectionError('database down'))
+    session = SummarySession(fail=OperationalError('select', {}, OSError('database down')))
     await refresh.refresh_queues(session.session, [record])
     assert _sample('op_queue_depth', queue='segment', project=record.slug) == 42
 
