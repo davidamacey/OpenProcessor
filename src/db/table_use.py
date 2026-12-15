@@ -260,6 +260,11 @@ TABLE_USE: dict[str, tuple[str, str, str]] = {
         'the focus route and the blur cause (lane CQ13)',
         'plan 17, section 6',
     ),
+    'photo_machine_captions': (
+        'the library_captions job (src/services/library/captions.py), one row per photo it described',
+        'the photo detail, the word-search document (src/db/repos/search_copy.py) and the page of photos still to caption',
+        'plan 23, card F18a',
+    ),
     'photo_places': (
         'the place job (lane L-A6, src/services/library/places.py)',
         'the place filter, lists and facet, the photo detail and the alt text (lane L-A6)',

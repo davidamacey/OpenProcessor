@@ -124,6 +124,11 @@ def _seed_culling(conn: Any, project: uuid.UUID) -> None:
         'VALUES (%s, %s, %s, 2, 2, %s)',
         (photo, project, analysers['focus_grid'], b'\x00\x40\x80\xff'),
     )
+    conn.execute(
+        'INSERT INTO photo_machine_captions (project_id, photo_key, text, model_label) '
+        'VALUES (%s, %s, %s, %s)',
+        (project, photo, 'a dog on a beach', 'sweep-model'),
+    )
 
 
 def _seed_camera_clocks(conn: Any, project: uuid.UUID) -> None:

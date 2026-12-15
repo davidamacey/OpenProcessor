@@ -46,6 +46,7 @@ from src.db.repos.photo_refresh import (
     CLEAR_FOCUS_GRIDS_SQL,
     CLEAR_KEEP_OUT_SQL,
     CLEAR_LEDGER_SQL,
+    CLEAR_MACHINE_CAPTIONS_SQL,
     CLEAR_MOTION_CLIPS_SQL,
     CLEAR_MOTION_FILES_SQL,
     CLEAR_PHOTO_TEXT_SQL,
@@ -345,6 +346,7 @@ def test_the_contents_of_a_group_are_written_by_the_photo_primary_key(planner) -
         (CLEAR_CANDIDATES_SQL, ('ix_exclusion_candidates_photo',)),
         (CLEAR_FACE_TRAITS_SQL, ('pk_photo_face_traits',)),
         (CLEAR_FOCUS_GRIDS_SQL, ('pk_photo_focus_grids',)),
+        (CLEAR_MACHINE_CAPTIONS_SQL, ('ix_photo_machine_captions_photo_key',)),
         (CLEAR_LEDGER_SQL, ('pk_analysis_ledger',)),
     ],
     ids=[
@@ -355,6 +357,7 @@ def test_the_contents_of_a_group_are_written_by_the_photo_primary_key(planner) -
         'candidates',
         'face_traits',
         'focus_grids',
+        'machine_captions',
         'ledger',
     ],
 )

@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING
 import _accounts_plan as accounts
 import _backup_plan as backup
 import _camera_clock_plan as camera_clock
+import _captions_plan as captions
 import _colour_plan as colour
 import _culling_plan as culling
 import _db_audit_plan as db_audit
@@ -336,6 +337,14 @@ NAMED_CHECKS |= culling.NAMED_CHECKS
 POLICIES |= culling.POLICIES
 UNPROTECTED |= culling.UNPROTECTED
 FOREIGN_KEYS |= culling.FOREIGN_KEYS
+# 0102: the machine captions of a library's photos
+TABLES |= captions.TABLES
+PARTIAL_INDEXES |= captions.PARTIAL_INDEXES
+PLAIN_INDEXES |= captions.PLAIN_INDEXES
+NAMED_CHECKS |= captions.NAMED_CHECKS
+POLICIES |= captions.POLICIES
+UNPROTECTED |= captions.UNPROTECTED
+FOREIGN_KEYS |= captions.FOREIGN_KEYS
 # 0087: the camera clocks and the digest index of the photos' cameras
 TABLES |= camera_clock.TABLES
 PARTIAL_INDEXES |= camera_clock.PARTIAL_INDEXES
