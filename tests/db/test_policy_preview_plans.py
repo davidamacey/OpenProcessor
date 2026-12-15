@@ -16,8 +16,7 @@ from typing import TYPE_CHECKING, Any
 import psycopg
 import pytest
 from _site_plan import run
-from _vector_world import WORLD_TABLES, search_world_seed
-from fixtures.seed_cache import Seed
+from _vector_world import SEARCH_WORLD_SEED
 
 from src.db.repos.policy_preview_reads import preview_rows
 
@@ -32,11 +31,7 @@ pytest_plugins = ['_vector_world']
 pytestmark = pytest.mark.db
 
 
-def _seed(conn: psycopg.Connection[Any]) -> dict[str, Any]:
-    return search_world_seed(conn)
-
-
-PG_SEED = Seed(_seed, defer_foreign_keys=WORLD_TABLES)
+PG_SEED = SEARCH_WORLD_SEED
 
 
 SEED_PROJECT = os.environ.get('OP_CH2_SEED_PROJECT', '')

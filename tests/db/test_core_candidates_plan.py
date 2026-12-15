@@ -7,13 +7,12 @@ same shape (``subject_key`` plus ``embedding``), as the sibling plan tests of th
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 import psycopg
 import pytest
 from _site_plan import run_pg
-from _vector_world import WORLD_TABLES, _no_scan_of, search_world_seed
-from fixtures.seed_cache import Seed
+from _vector_world import SEARCH_WORLD_SEED, _no_scan_of
 
 from src.db.repos.vector_search import KNN_KEY_CHUNK, knn_by_keys
 from src.domain.embedding_spaces import Target
@@ -27,11 +26,7 @@ pytest_plugins = ['_vector_world']
 pytestmark = [pytest.mark.db, pytest.mark.usefixtures('bound_async_engine')]
 
 
-def _seed(conn: psycopg.Connection[Any]) -> dict[str, Any]:
-    return search_world_seed(conn)
-
-
-PG_SEED = Seed(_seed, defer_foreign_keys=WORLD_TABLES)
+PG_SEED = SEARCH_WORLD_SEED
 
 
 NEW_PHOTOS = 64

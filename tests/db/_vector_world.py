@@ -26,7 +26,7 @@ import pytest
 from _item_read_support import new_project as new_project_row, seed_items
 from _plan_seed import photos_only
 from fixtures.postgres import PgDatabase, PgServer, _settings_for
-from fixtures.seed_cache import declared_seed, seed_handle
+from fixtures.seed_cache import Seed, declared_seed, seed_handle
 from sqlalchemy.orm import Session
 
 from src.db import engine as db_engine
@@ -305,6 +305,14 @@ def late_world_seed(conn: psycopg.Connection[Any]) -> dict[str, Any]:
     """The recipe body of a module's ``late_world``."""
     with recipe_env(conn):
         return world_handle(_build_late(conn))
+
+
+SEARCH_WORLD_SEED = Seed(search_world_seed, defer_foreign_keys=WORLD_TABLES)
+"""The one seed of the search world: the cache keys a seed by its recipe, so every module that sets
+``PG_SEED = SEARCH_WORLD_SEED`` reads one stored database instead of building its own."""
+
+LATE_WORLD_SEED = Seed(late_world_seed, defer_foreign_keys=WORLD_TABLES)
+"""The one seed of the late world (see :data:`SEARCH_WORLD_SEED`)."""
 
 
 def _declared_world(request: pytest.FixtureRequest, pg: PgDatabase) -> World:

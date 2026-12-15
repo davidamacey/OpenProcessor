@@ -13,13 +13,12 @@ from __future__ import annotations
 
 import asyncio
 import uuid
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 import psycopg
 import pytest
 from _site_plan import connect, plan_of
-from _vector_world import WORLD_TABLES, search_world_seed
-from fixtures.seed_cache import Seed
+from _vector_world import SEARCH_WORLD_SEED
 from sqlalchemy import text
 
 from src.db.repos.region_fp_rows import CANDIDATE_PARAMS, CANDIDATE_WHERE
@@ -35,11 +34,7 @@ pytest_plugins = ['_vector_world']
 pytestmark = [pytest.mark.db, pytest.mark.usefixtures('bound_async_engine')]
 
 
-def _seed(conn: psycopg.Connection[Any]) -> dict[str, Any]:
-    return search_world_seed(conn)
-
-
-PG_SEED = Seed(_seed, defer_foreign_keys=WORLD_TABLES)
+PG_SEED = SEARCH_WORLD_SEED
 
 
 def _pool(project: uuid.UUID, world: World, *, candidates: bool) -> list[int]:
