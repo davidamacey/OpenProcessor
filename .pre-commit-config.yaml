@@ -347,7 +347,7 @@ repos:
         entry: python3 scripts/codegen/check_unreferenced_files.py
         language: system
         pass_filenames: false
-        files: ^(scripts|docs|docker|examples|deploy|monitoring|config_templates|tools|pytorch_models|data|benchmarks|export)/|^(Makefile|README\.md|CONTRIBUTING\.md|CLAUDE\.md|INSTALLATION\.md|pyproject\.toml|docker-compose[^/]*\.yml)$|^\.github/
+        files: ^(scripts|docs|docker|examples|deploy|monitoring|config_templates|tools|data|benchmarks|export)/|^(Makefile|README\.md|CONTRIBUTING\.md|CLAUDE\.md|INSTALLATION\.md|pyproject\.toml|docker-compose[^/]*\.yml)$|^\.github/
 
       # mypy runs from the project interpreter so numpy, fastapi and pydantic types are
       # real (the isolated mirror hook saw none of them and passed vacuously). It falls

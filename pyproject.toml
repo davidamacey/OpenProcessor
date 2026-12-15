@@ -207,7 +207,6 @@ exclude = [
     ".mypy_cache",
     ".ruff_cache",
     "reference_repos",
-    "pytorch_models",
     "cache",
     "benchmarks/results",
     "*.egg-info",
@@ -665,7 +664,6 @@ exclude_dirs = [
     ".venv",
     "venv",
     "reference_repos",
-    "pytorch_models",
     "cache",
 ]
 skips = [

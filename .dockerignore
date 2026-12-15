@@ -82,8 +82,6 @@ test_results/
 sample_data/
 benchmarks/
 
-# Large model files (mounted at runtime)
-pytorch_models/
 # Every pattern matches at any depth: a bare "*.onnx" only matches at the context root.
 **/*.plan
 **/*.plan.old
