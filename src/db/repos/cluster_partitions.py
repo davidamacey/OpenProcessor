@@ -14,21 +14,19 @@ from src.db.driver_cursor import driver_cursor
 
 if TYPE_CHECKING:
     import uuid
-    from collections.abc import Collection, Iterable, Mapping, Sequence
+    from collections.abc import Iterable, Mapping, Sequence
 
     from sqlalchemy.engine import Row
     from sqlalchemy.ext.asyncio import AsyncSession
 
 _PROTOTYPES = text(
-    'SELECT pc.cluster_uid, pc.prototypes, cal.body FROM partition_clusters pc '
-    'JOIN cluster_partitions cp ON cp.id = pc.partition_id '
-    'LEFT JOIN cluster_calibrations cal ON cal.id = cp.calibration_id '
-    'WHERE pc.partition_id = :id ORDER BY pc.display_no'
+    'SELECT cluster_uid, prototypes FROM partition_clusters '
+    'WHERE partition_id = :id ORDER BY display_no'
 )
 
 
 async def prototype_rows(session: AsyncSession, partition_id: uuid.UUID) -> Sequence[Row]:
-    """``(cluster_uid, prototypes, calibration body)`` of every cluster, in display order."""
+    """``(cluster_uid, prototypes)`` of every cluster, in display order."""
     return (await session.execute(_PROTOTYPES, {'id': partition_id})).all()
 
 
@@ -49,10 +47,6 @@ _MEMBERSHIPS = text(
     'SELECT cluster_uid, subject_key FROM cluster_memberships '
     'WHERE partition_id = :p AND cluster_uid IS NOT NULL'
 )
-_ANCHORED = text(
-    'SELECT cluster_uid FROM cluster_identities '
-    'WHERE cluster_uid = ANY(:uids) AND anchored_at IS NOT NULL'
-)
 _LABELS = text(
     'SELECT subject_key, cluster_uid FROM cluster_memberships '
     'WHERE partition_id = :p AND cluster_uid IS NOT NULL'
@@ -62,12 +56,6 @@ _LABELS = text(
 async def memberships(session: AsyncSession, partition_id: uuid.UUID) -> Sequence[Row]:
     """``(cluster_uid, subject_key)`` of every clustered member of the partition."""
     return (await session.execute(_MEMBERSHIPS, {'p': partition_id})).all()
-
-
-async def anchored_identities(session: AsyncSession, uids: Collection[uuid.UUID]) -> set[uuid.UUID]:
-    """The given cluster uids a person anchored."""
-    rows = await session.execute(_ANCHORED, {'uids': list(uids)})
-    return {row[0] for row in rows}
 
 
 async def member_labels(session: AsyncSession, partition_id: uuid.UUID) -> dict[int, uuid.UUID]:
@@ -96,11 +84,11 @@ MOVE_STAGING = (
 _INSERT_PARTITION = text(
     'INSERT INTO cluster_partitions (project_id, target, level, embedding_field, '
     'embedding_model, preprocess_id, method, method_version, profile_config_id, '
-    'profile_revision, params, calibration_id, pool_filter, input_digest, seed, backend, '
+    'profile_revision, params, pool_filter, input_digest, seed, backend, '
     'backend_detail, parent_partition_id, job_id, status, n_items, n_clusters, n_review, '
     'n_unassigned, metrics, diff, stage_durations, created_by) VALUES (:project, :target, '
     ':level, :field, :model, :preprocess, :method, :method_version, :config_id, :revision, '
-    'CAST(:params AS jsonb), :calibration, CAST(:pool_filter AS jsonb), :digest, :seed, '
+    'CAST(:params AS jsonb), CAST(:pool_filter AS jsonb), :digest, :seed, '
     ":backend, CAST(:backend_detail AS jsonb), :parent, :job, 'building', :n_items, "
     ':n_clusters, :n_review, :n_unassigned, CAST(:metrics AS jsonb), CAST(:diff AS jsonb), '
     'CAST(:durations AS jsonb), :created_by) RETURNING id'

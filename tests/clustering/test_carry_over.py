@@ -92,35 +92,3 @@ async def test_a_new_cluster_gets_a_new_uid_and_old_ones_stay(pg_env, project) -
     assert {b[k] for k in a} >= set(a.values())
     assert len(set(b.values())) == len(set(a.values())) + 1
     assert second.diff['new'] == 1
-
-
-async def test_anchored_members_are_pinned_and_counted(pg_env, pg, project) -> None:
-    keys, vectors, _ = _blobs()
-    async with async_session_factory()() as session, project_tx(session, project):
-        first = await _run(session, project, keys, vectors)
-        a = await _assignment(session, first.partition_id)
-    import psycopg
-
-    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
-        conn.execute(
-            "UPDATE cluster_identities SET anchored_at = now(), anchored_by = 'test' "
-            'WHERE cluster_uid = ANY(%s)',
-            (list(set(a.values())),),
-        )
-    # a run with fewer clusters would merge anchored clusters; the pin keeps them apart
-    async with async_session_factory()() as session, project_tx(session, project):
-        second = await run_partition(
-            session,
-            project=project,
-            target='item',
-            level='class',
-            space=SPACE,
-            method='ivf',
-            params={'n_clusters': 4, 'nredo': 10},
-            keys=keys,
-            vectors=vectors,
-            parent_partition_id=first.partition_id,
-        )
-        b = await _assignment(session, second.partition_id)
-    assert b == a  # every anchored identity keeps all of its members
-    assert second.anchored_moves > 0

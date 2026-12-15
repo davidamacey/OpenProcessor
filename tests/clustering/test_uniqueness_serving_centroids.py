@@ -8,7 +8,7 @@ from typing import Any
 import numpy as np
 import pytest
 from _config_fixtures import make_project
-from test_incremental_bands import SPACE, _data, forget_prototypes
+from test_incremental_placement import SPACE, _data, forget_prototypes
 
 from src.config.project_context import current_project
 from src.db.session import async_session_factory, project_tx
@@ -34,7 +34,6 @@ async def _serve(project: uuid.UUID) -> Any:
             params={'n_clusters': 4, 'nredo': 5},
             keys=keys,
             vectors=vectors,
-            bands=None,
         )
         await activate(
             session,

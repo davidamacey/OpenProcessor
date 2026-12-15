@@ -56,13 +56,13 @@ def auto_activation_allowed(
 ) -> bool:
     """A key with nothing serving takes its first partition whatever the profile says: there is
     no partition for a person to protect. A replacement is automatic only when the profile allows
-    it, no anchored or validated member moved and at least 95 percent of the parent's cluster
-    identities were inherited."""
+    it, no validated member moved and at least 95 percent of the parent's cluster identities were
+    inherited."""
     if not has_serving:
         return True
     if activation != 'auto_when_safe' or diff is None:
         return False
-    if int(diff.get('anchored_moves', 0)) or int(diff.get('validated_moves', 0)):
+    if int(diff.get('validated_moves', 0)):
         return False
     return float(diff.get('stability', 0.0)) >= MIN_AUTO_STABILITY
 

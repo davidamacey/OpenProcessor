@@ -35,7 +35,7 @@ class PartitionError(ValueError):
 
 @dataclass(frozen=True)
 class PartitionSpace:
-    """The vector space a partition was fitted in; a calibration is valid for exactly one."""
+    """The vector space a partition was fitted in."""
 
     embedding_field: str
     embedding_model: str
@@ -75,7 +75,6 @@ class PartitionRecord:
 
     method_version: str = '1'
     profile: tuple[uuid.UUID, int] | None = None
-    calibration_id: uuid.UUID | None = None
     pool_filter: Mapping[str, Any] = field(default_factory=dict)
     input_digest: str = ''
     seed: int = 0
@@ -156,7 +155,6 @@ async def _insert_partition(
             'config_id': config_id,
             'revision': revision,
             'params': json.dumps(params),
-            'calibration': record.calibration_id,
             'pool_filter': json.dumps(record.pool_filter),
             'digest': record.input_digest,
             'seed': record.seed,

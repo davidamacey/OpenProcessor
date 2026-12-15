@@ -233,14 +233,13 @@ def test_the_placement_of_a_batch_equals_the_placement_of_each_photo() -> None:
         partition_id=uuid.uuid4(),
         uids=uids,
         matrix=rng.normal(size=(4, 8)).astype(np.float32),
-        bands=assign.AssignBands(assign_min=0.1, review_min=-0.2, min_margin=0.05),
     )
     prototypes.matrix[:] /= np.linalg.norm(prototypes.matrix, axis=1, keepdims=True)
     vectors = rng.normal(size=(12, 8)).astype(np.float32)
     whole = assign.place_vectors(prototypes, vectors)
     each = [assign.place_vectors(prototypes, vectors[i : i + 1])[0] for i in range(12)]
-    # The same prototype and the same band for every vector; the scores agree to float32 noise (a
-    # matrix product rounds by block size).
+    # The same prototype for every vector; the scores agree to float32 noise (a matrix product
+    # rounds by block size).
     assert [w[0] for w in whole] == [e[0] for e in each]
     assert [x for w in whole for x in w[1:]] == pytest.approx(
         [x for e in each for x in e[1:]], abs=1e-6

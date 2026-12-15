@@ -1,4 +1,4 @@
-"""Auto-activation only when no anchored or validated member moved and identities are stable."""
+"""Auto-activation only when no validated member moved and identities are stable."""
 
 from __future__ import annotations
 
@@ -8,17 +8,11 @@ from src.services.clustering.activation import auto_activation_allowed
 
 
 def _diff(**kw):
-    return {'anchored_moves': 0, 'validated_moves': 0, 'stability': 1.0, **kw}
+    return {'validated_moves': 0, 'stability': 1.0, **kw}
 
 
 def test_stability_one_activates() -> None:
     assert auto_activation_allowed(_diff(), activation='auto_when_safe', has_serving=True)
-
-
-def test_a_run_that_moves_an_anchored_member_stays_ready() -> None:
-    assert not auto_activation_allowed(
-        _diff(anchored_moves=1), activation='auto_when_safe', has_serving=True
-    )
 
 
 def test_a_run_that_moves_a_validated_member_stays_ready() -> None:
