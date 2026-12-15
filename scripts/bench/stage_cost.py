@@ -25,7 +25,7 @@ running this; the row records the pass named on the command line.
     $PY scripts/bench/stage_cost.py run $COMMON --pass throughput
     $PY scripts/bench/stage_cost.py table --out-dir <same folder>     # writes stage_cost.json and stage_cost.md
 
-``run --cells full,off-faces`` runs only the cells named; ``cells`` prints the cells and the choice each sends. ``--repeats N`` overrides the repeats (3 for ``full`` and ``photo_library``, else 1).
+``--round ID`` suffixes every run tag (a retired project slug is refused, so use a new one per round). ``run --cells full,off-faces`` runs only the cells named; ``cells`` prints the cells and the choice each sends. ``--repeats N`` overrides the repeats (3 for ``full`` and ``photo_library``, else 1).
 """
 
 from __future__ import annotations
@@ -35,6 +35,7 @@ import json
 import statistics
 import sys
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -257,6 +258,12 @@ def block_argv(common: list[str], cell: Cell, tag: str, pass_name: str) -> list[
     return argv
 
 
+def run_tag(cell: str, pass_name: str, repeat: int, round_id: str) -> str:
+    """The block's run tag, with the round: the comparison project's slug comes from the tag and a retired slug
+    is refused (409 ``slug_retired``), so a second round must not reuse the first round's tags."""
+    return f'sc-{cell}-{pass_name[:4]}-r{repeat}-{round_id}'
+
+
 def run_cells(args: argparse.Namespace, common: list[str]) -> int:
     chosen = cells()
     names = args.cells.split(',') if args.cells else list(chosen)
@@ -269,7 +276,7 @@ def run_cells(args: argparse.Namespace, common: list[str]) -> int:
     for name in names:
         cell = chosen[name]
         for repeat in range(1, (args.repeats or cell.repeats) + 1):
-            tag = f'sc-{name}-{args.pass_name[:4]}-r{repeat}'
+            tag = run_tag(name, args.pass_name, repeat, args.round_id)
             block_args = op_cmp.build_parser().parse_args(
                 block_argv(common, cell, tag, args.pass_name)
             )
@@ -317,6 +324,13 @@ def main(argv: list[str] | None = None) -> int:
         'run', help='run the cells (the arguments after --out-dir go to op_cmp.py run)'
     )
     r.add_argument('--pass', dest='pass_name', required=True, choices=PASSES)
+    r.add_argument(
+        '--round',
+        dest='round_id',
+        default=datetime.now(UTC).strftime('%m%d%H%M'),
+        help='suffix of every run tag (default: the start time); use a new one per round and the same '
+        'one for both passes of a round',
+    )
     r.add_argument('--cells', help='comma list of cells (default: all)')
     r.add_argument(
         '--repeats',
