@@ -334,6 +334,16 @@ def test_run_val_only_never_tops_up_from_train(
     assert val_only['val_only'] is True
 
 
+def test_run_train_only_draws_nothing_from_val(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _stub_annotations(monkeypatch)
+    train_only = f.run(_args(tmp_path, '--train-only'))
+    assert train_only['n_selected'] == 5  # every eligible train image, none from val (6 with val)
+    with pytest.raises(SystemExit):
+        _args(tmp_path, '--train-only', '--val-only')
+
+
 def test_run_negatives_written_with_attribution_and_pinned(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

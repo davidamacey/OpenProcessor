@@ -152,10 +152,16 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument(
         '--manifest', type=Path, default=None, help='Pinned manifest path (verify or write)'
     )
-    p.add_argument(
+    split_scope = p.add_mutually_exclusive_group()
+    split_scope.add_argument(
         '--val-only',
         action='store_true',
         help='Select from val2017 only (small, fast; never tops up from train2017)',
+    )
+    split_scope.add_argument(
+        '--train-only',
+        action='store_true',
+        help='Select from train2017 only, so a val2017-only draw of the same class stays disjoint',
     )
     p.add_argument(
         '--negatives',
@@ -346,6 +352,8 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
         train_data['images'], train_primary, license_id_to_name, allowed_licenses, 'train2017'
     )
 
+    if args.train_only:
+        val_pool = []
     selected = select_per_class(val_pool, train_pool, classes, per_class, args.seed)
 
     side_selected = select_side_sets(
