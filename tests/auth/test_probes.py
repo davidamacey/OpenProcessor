@@ -8,9 +8,9 @@ not start. ``/health/pe_text`` and ``/connection_pool_info`` show internals and 
 from __future__ import annotations
 
 import pytest
+from _full_app import full_app
 from fastapi.testclient import TestClient
 
-from src.app.factory import create_app
 from src.domain.access import PROBE_ROUTES
 
 
@@ -19,7 +19,7 @@ pytestmark = pytest.mark.real_auth
 
 @pytest.fixture
 def client() -> TestClient:
-    return TestClient(create_app(), raise_server_exceptions=False)
+    return TestClient(full_app(), raise_server_exceptions=False)
 
 
 @pytest.mark.parametrize('path', PROBE_ROUTES)

@@ -6,12 +6,12 @@ from dataclasses import replace
 from typing import TYPE_CHECKING
 
 import pytest
+from _full_app import full_app
 from _world import World, install
 from argon2 import PasswordHasher
 from argon2.profiles import CHEAPEST
 from fastapi.testclient import TestClient
 
-from src.app.factory import create_app
 from src.config.accounts import AccountSettings, account_settings
 from src.core import client_ip
 from src.services.accounts import hash_limiter, passwords
@@ -56,5 +56,9 @@ def world(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[World]:
 
 @pytest.fixture
 def client(world: World) -> TestClient:
-    """No ``with``: the lifespan (pools, workers) is not started, only the app's own dependencies."""
-    return TestClient(create_app(), raise_server_exceptions=False)
+    """No ``with``: the lifespan (pools, workers) is not started, only the app's own dependencies.
+
+    The app is the worker's one built copy, reset for this test (``tests/_full_app.py``); the client
+    and its cookie jar are new. A test that adds a route or a middleware builds its own app.
+    """
+    return TestClient(full_app(), raise_server_exceptions=False)

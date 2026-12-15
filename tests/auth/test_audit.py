@@ -6,6 +6,7 @@ import uuid
 from typing import Any
 
 import pytest
+from _full_app import full_openapi
 
 from src.domain.access import AUDIT_KINDS, AUDIT_OUTCOMES
 from src.services.accounts import audit
@@ -133,8 +134,6 @@ async def test_record_opens_its_own_transaction(
 
 def test_the_audit_filter_by_person_is_described_as_the_rows_about_them() -> None:
     """The statement keeps the rows whose subject is the person (A12), not the rows they caused."""
-    from src.app.factory import create_app
-
-    parameters = create_app().openapi()['paths']['/curation/admin/audit']['get']['parameters']
+    parameters = full_openapi()['paths']['/curation/admin/audit']['get']['parameters']
     described = next(p for p in parameters if p['name'] == 'user_id')['description']
     assert described == 'Rows about this person.'
