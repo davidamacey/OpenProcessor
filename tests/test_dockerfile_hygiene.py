@@ -149,7 +149,9 @@ def test_postgres_holds_the_pgdg_packages_before_the_os_upgrade() -> None:
     assert hold[0] <= upgrade, 'the pgdg hold must come before the upgrade'
     run = runs[hold[0]]
     if hold[0] == upgrade:
-        assert run.index('apt-mark hold') < _UPGRADE_RE.search(run).start()  # type: ignore[union-attr]
+        upgrade_match = _UPGRADE_RE.search(run)
+        assert upgrade_match is not None
+        assert run.index('apt-mark hold') < upgrade_match.start()
     assert 'pgdg' in run, 'the hold must select the packages installed from the pgdg repository'
     # locales and libc-l10n are built from the glibc source package: a glibc CVE is fixed in them too
     # (CVE-2026-136270, fixed in 2.41-12+deb13u6), so they are upgraded with libc, never held at the base's build.

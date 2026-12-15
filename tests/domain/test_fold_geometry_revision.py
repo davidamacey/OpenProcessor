@@ -7,6 +7,8 @@ crop's pixels alone, so none of them may make an editor read stale.
 
 from __future__ import annotations
 
+from typing import Any
+
 from src.domain import claim_builders as cb, claim_builders_region as cbr
 from src.domain.claim_kinds import ClaimKind
 from src.domain.region_boxes import RegionBox
@@ -17,8 +19,8 @@ from tests.domain.fold_support import CROP, PHOTO, VIEW, Log, folded, inputs, t
 MOVED = (0.2, 0.2, 0.6, 0.6)
 
 
-def _revision(log: Log, **extra: object) -> int:
-    return folded(inputs(log.claims, **extra)).state.geometry_revision  # type: ignore[arg-type]
+def _revision(log: Log, **extra: Any) -> int:
+    return folded(inputs(log.claims, **extra)).state.geometry_revision
 
 
 def test_a_label_does_not_raise_it_and_a_move_does() -> None:

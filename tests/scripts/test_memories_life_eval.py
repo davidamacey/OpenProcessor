@@ -823,7 +823,9 @@ def test_photos_under_two_years_old_fail_the_age_row(
     assert _lie(life.row_rediscover(run))[life.REDISCOVER_YOUNG.name]['verdict'] == 'fail'
 
 
-def test_a_missing_beacon_route_is_exit_8(surface_stack: tuple[SurfaceStack, Path]) -> None:
+def test_a_missing_beacon_route_is_exit_8(
+    surface_stack: tuple[SurfaceStack, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
     fake, work = surface_stack
     served = fake.post
 
@@ -834,7 +836,7 @@ def test_a_missing_beacon_route_is_exit_8(surface_stack: tuple[SurfaceStack, Pat
         response = httpx.Response(404, json={'detail': 'Not Found'}, request=request)
         raise httpx.HTTPStatusError('x', request=request, response=response)
 
-    fake.post = gone  # type: ignore[method-assign]
+    monkeypatch.setattr(fake, 'post', gone)
     with pytest.raises(SystemExit) as exit_info:
         _run(fake, work)
     assert exit_info.value.code == 8

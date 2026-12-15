@@ -548,11 +548,12 @@ def test_a_video_frame_space_is_not_registered_by_hand() -> None:
 
     from src.domain.embedding_spaces import EmbeddingSpaceError
     from src.services.embedding_spaces import spaces
+    from tests._fake_args import fake_session
 
     with pytest.raises(EmbeddingSpaceError) as caught:
         asyncio.run(
             spaces.register_space(
-                None,  # type: ignore[arg-type]  # refused before the session is touched
+                fake_session(),
                 uuid.uuid4(),
                 model_key='x',
                 version=1,

@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 
 from PIL import Image
 
-from scripts.bench import _share_rows_privacy as privacy
+from scripts.bench import _share_planted as planted, _share_rows_privacy as privacy
 from tests.scripts.test_share_eval import make_run
 
 
@@ -21,10 +21,10 @@ def picture(colour: tuple[int, int, int]) -> bytes:
     return out.getvalue()
 
 
-def stage_planted(run_work: Path, manifest: object) -> dict[str, bytes]:
+def stage_planted(run_work: Path, manifest: planted.Manifest) -> dict[str, bytes]:
     """Write every never-shared planted file (a picture each, never the same twice) as the kit stages them."""
     staged = {}
-    for n, item in enumerate(i for i in manifest.items if not i.shared):  # type: ignore[attr-defined]
+    for n, item in enumerate(i for i in manifest.items if not i.shared):
         blob = picture((n % 256, (n * 7) % 256, (n * 13) % 256)) + n.to_bytes(2, 'big')
         (run_work / 'main').mkdir(parents=True, exist_ok=True)
         (run_work / 'main' / item.file).write_bytes(blob)

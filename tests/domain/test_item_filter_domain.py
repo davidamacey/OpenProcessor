@@ -42,5 +42,6 @@ def test_text_match_values() -> None:
 
 
 def test_filter_forbids_extra_fields() -> None:
+    extra: dict[str, typing.Any] = {'extra_field': 1}
     with pytest.raises(ValidationError):
-        ItemFilter(extra_field=1)  # type: ignore[call-arg]
+        ItemFilter(**extra)

@@ -194,7 +194,7 @@ class Engine:
 class World:
     def __init__(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
         self.row = _row()
-        self.key = outbound.VideoKey(DIGEST, STAMP, (FACE,), 0.5)
+        self.key: outbound.VideoKey | None = outbound.VideoKey(DIGEST, STAMP, (FACE,), 0.5)
         self.nvenc = True
         self.ended: list[tuple[str, dict[str, Any]]] = []
         self.deleted: list[int] = []
@@ -234,6 +234,10 @@ class World:
 
     async def _video(self, _s: Any, _p: Any, _image: Any) -> dict[str, Any]:
         return dict(VIDEO_ROW)
+
+    def change_key(self, **changes: Any) -> None:
+        assert self.key is not None
+        self.key = dataclasses.replace(self.key, **changes)
 
     async def _video_key(self, _s: Any, _p: Any, _photo: Any, styles: str) -> Any:
         assert styles == STYLES
@@ -331,9 +335,9 @@ async def test_a_moved_box_revision_or_ledger_stamp_supersedes_the_copy(
     world: World, field: str
 ) -> None:
     if field == 'digest':
-        world.key = dataclasses.replace(world.key, digest='e' * 64)
+        world.change_key(digest='e' * 64)
     else:
-        world.key = dataclasses.replace(world.key, stamp='e' * 64)
+        world.change_key(stamp='e' * 64)
     result = await world.run()
     assert world.deleted == [world.row.copy_key]
     assert world.engine.calls == []
@@ -342,7 +346,7 @@ async def test_a_moved_box_revision_or_ledger_stamp_supersedes_the_copy(
 
 
 async def test_an_unsettled_analysis_supersedes_the_copy(world: World) -> None:
-    world.key = None  # type: ignore[assignment]
+    world.key = None
     assert await world.run() == {'superseded': 1}
     assert world.deleted == [world.row.copy_key]
 
@@ -388,7 +392,7 @@ async def test_an_encoder_that_will_not_open_fails_the_copy(world: World) -> Non
 
 
 async def test_a_video_with_nothing_to_cover_is_copied(world: World) -> None:
-    world.key = dataclasses.replace(world.key, tracks=())
+    world.change_key(tracks=())
     await world.run()
     assert world.engine.calls == ['probe', 'copy']
     assert world.ended == [('ready', {'method': 'copy', 'fallback': None, 'size': 4})]

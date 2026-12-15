@@ -253,7 +253,9 @@ def test_a_second_run_sends_the_same_details_so_the_product_finds_nothing_to_cha
     assert first.batches
 
 
-def test_a_kept_change_is_the_products_answer_and_is_reported(tmp_path: Path) -> None:
+def test_a_kept_change_is_the_products_answer_and_is_reported(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     root = _copy(tmp_path / 'copy')
     product = Product(KIND)
     original = product.handler
@@ -275,7 +277,7 @@ def test_a_kept_change_is_the_products_answer_and_is_reported(tmp_path: Path) ->
             )
         return response
 
-    product.handler = handler  # type: ignore[method-assign]
+    monkeypatch.setattr(product, 'handler', handler)
     report = tmp_path / 'r.json'
     assert _run(product, '--icloud', str(root), report=report) == 0
     assert json.loads(report.read_text())['counts']['kept your change'] == 2

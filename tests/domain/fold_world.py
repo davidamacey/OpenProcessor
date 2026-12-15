@@ -37,8 +37,10 @@ from tests.domain.fold_support import (
 
 
 if TYPE_CHECKING:
+    from src.domain.claim_payloads import Box4
     from src.domain.claims import ClaimDraft
     from src.domain.fold_state import ItemFold
+    from src.domain.results import OpinionSource
     from tests.domain.world_acts import Act
 
 
@@ -106,7 +108,7 @@ class FoldWorld:
     def _add(self, drafts: list[ClaimDraft]) -> None:
         self.log.add(drafts)
 
-    def _opinion(self, source: str, cls: str | None, **kw: Any) -> None:
+    def _opinion(self, source: OpinionSource, cls: str | None, **kw: Any) -> None:
         kw.setdefault('analyser_id', self.fresh())
         new = opinion(source, cls, at=self.tick(), **kw)
         old = self.opinions.get(source)
@@ -271,8 +273,8 @@ class FoldWorld:
         edits[idx] = dataclasses.replace(edits[idx], **patch)
         return edits
 
-    def act_box_new(self, bbox: tuple[float, ...]) -> None:
-        self._put([*self._keep(), BoxEdit(bbox=bbox)])  # type: ignore[arg-type]
+    def act_box_new(self, bbox: Box4) -> None:
+        self._put([*self._keep(), BoxEdit(bbox=bbox)])
 
     def act_box_state(self, idx: int, state: str) -> None:
         self._put(self._element(idx, state=state))

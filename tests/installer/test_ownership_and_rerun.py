@@ -105,7 +105,9 @@ def test_force_existing_dir_backs_up_before_adopting(shimmed: Shimmed) -> None:
     backups = list((checkout / 'backups').glob('*-pre-install.tar.gz'))
     assert len(backups) == 1
     with tarfile.open(backups[0]) as tar:
-        saved = tar.extractfile('./docker-compose.yml').read().decode()  # type: ignore[union-attr]
+        member = tar.extractfile('./docker-compose.yml')
+        assert member is not None
+        saved = member.read().decode()
     assert "the developer's compose" in saved
     assert (checkout / 'src' / 'main.py').exists()
 

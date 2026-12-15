@@ -13,6 +13,7 @@ import datetime as dt
 import hashlib
 import logging
 import uuid
+from collections.abc import Set as AbstractSet
 from contextlib import asynccontextmanager
 from types import SimpleNamespace
 from typing import Any
@@ -233,7 +234,7 @@ async def _no_chosen(
     monkeypatch: pytest.MonkeyPatch,
     keys: dict[str, int],
     sendable: set[int],
-    videos: set[int] = frozenset(),  # type: ignore[assignment]
+    videos: AbstractSet[int] = frozenset(),
 ) -> None:
     async def resolve(project: uuid.UUID, selection: Any) -> Any:
         return SimpleNamespace(keys=tuple(sorted(sendable)), video_keys=tuple(sorted(videos)))

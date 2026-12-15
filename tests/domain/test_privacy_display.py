@@ -7,7 +7,7 @@ action outside the list, raises: no reader guesses ``show`` (fail closed).
 from __future__ import annotations
 
 import itertools
-from typing import get_args
+from typing import cast, get_args
 
 import pytest
 
@@ -84,11 +84,11 @@ def test_a_value_that_is_not_text_raises() -> None:
 
 def test_an_action_outside_the_list_never_reaches_the_reader() -> None:
     with pytest.raises(pd.PrivacyRowError):
-        pd.PrivacyValues(plate_in_app='cover')  # type: ignore[arg-type]
+        pd.PrivacyValues(plate_in_app=cast('pd.Action', 'cover'))
     with pytest.raises(pd.PrivacyRowError):
-        pd.effective_action(pd.PrivacyValues(), 'plate', 'screen')  # type: ignore[arg-type]
+        pd.effective_action(pd.PrivacyValues(), 'plate', cast('pd.Surface', 'screen'))
     with pytest.raises(pd.PrivacyRowError):
-        pd.effective_action(pd.PrivacyValues(), 'vehicle', 'in_app')  # type: ignore[arg-type]
+        pd.effective_action(pd.PrivacyValues(), cast('pd.Subject', 'vehicle'), 'in_app')
 
 
 @pytest.mark.parametrize(
@@ -144,4 +144,4 @@ def test_a_share_with_include_plate_text_true_still_hides_text_under_blur() -> N
 
 def test_a_switch_that_is_not_a_bool_raises() -> None:
     with pytest.raises(pd.PrivacyRowError):
-        pd.text_served('show', 1)  # type: ignore[arg-type]
+        pd.text_served('show', cast('bool', 1))

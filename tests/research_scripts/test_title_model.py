@@ -6,7 +6,7 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import json
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 import pytest
@@ -35,8 +35,8 @@ def _supers() -> dict[int, set[str]]:
     return {pid: {names[pid % 12], names[(pid + 5) % 12]} for pid in range(1, 2401)}
 
 
-def _sheet(**kw: object) -> fs.FactSheet:
-    base = {
+def _sheet(**kw: Any) -> fs.FactSheet:
+    base: dict[str, Any] = {
         'sheet_id': 0,
         'start': dt.date(2019, 5, 12),
         'end': dt.date(2019, 5, 15),
@@ -46,7 +46,7 @@ def _sheet(**kw: object) -> fs.FactSheet:
         'event': None,
         'scene_words': (),
     }
-    return fs.FactSheet(**{**base, **kw})  # type: ignore[arg-type]
+    return fs.FactSheet(**{**base, **kw})
 
 
 # --- the data ---------------------------------------------------------------------------------
@@ -469,7 +469,10 @@ def test_blind_scenes_skip_empty_arms_hide_the_arm_and_sum_the_wrong(
     arms = [k['arm'] for k in key]
     assert arms.count('b') == 30
     assert 0 < arms.count('a') < 30
-    assert all('arm' not in item and len(item['photos']) == 3 for item in items)  # type: ignore[arg-type]
+    assert all(
+        'arm' not in item and isinstance(item['photos'], list) and len(item['photos']) == 3
+        for item in items
+    )
     wrong = {int(str(k['item'])): ['dog'] for k in key if k['arm'] == 'b'}
     summary = score.scene_check_summary(key, {i: w for i, w in wrong.items() if i % 2 == 0})
     assert summary['a']['with_wrong_word'] == 0

@@ -12,11 +12,13 @@ from typing import TYPE_CHECKING, Any
 import httpx
 import pytest
 from _keys import add_key, bearer
+from sqlalchemy.orm import Session
 
 from src.config.job_kinds import KINDS
 from src.domain.access import JOB_KEY_MAX_TTL, SCOPES
 from src.services.curation.bulk_ingest.sender import JobKeyAuth, make_client
 from src.tasks.runtime import job_keys
+from tests._fake_args import fake_as
 
 
 if TYPE_CHECKING:
@@ -52,7 +54,7 @@ def repo(monkeypatch: pytest.MonkeyPatch) -> _Repo:
 
 def _mint(requested_by: int | None = 7, soft_limit_s: int = 24 * 3600) -> job_keys.JobKey:
     return job_keys.mint(
-        object(),  # type: ignore[arg-type]  # the fake repository ignores the session
+        fake_as(Session, object()),
         job_id=JOB,
         project_id=PROJECT,
         requested_by=requested_by,

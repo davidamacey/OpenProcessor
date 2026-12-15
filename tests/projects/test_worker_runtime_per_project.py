@@ -203,7 +203,9 @@ async def test_liveness_drops_to_idle_promptly_not_on_the_next_interval(
         fairness.liveness_loop(lambda: [alpha], lambda: counts, stop, interval_s=30.0, poll_s=0.01)
     )
     await asyncio.sleep(0.05)
-    assert read_liveness(alpha)['inflight'] == 3  # type: ignore[index]
+    first = read_liveness(alpha)
+    assert first is not None
+    assert first['inflight'] == 3
     counts['alpha'] = 0
     await asyncio.sleep(0.1)
     doc = read_liveness(alpha)

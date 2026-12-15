@@ -16,6 +16,7 @@ from src.clients import photo_path, photo_path_answers
 from src.clients.photo_path import (
     ExportCopyItem,
     KeptFile,
+    LandedObject,
     MotionAnswer,
     MotionItem,
     PhotoPathClient,
@@ -498,8 +499,9 @@ async def test_land_sends_the_object_refs_and_reads_the_landed_file() -> None:
         'version_id': None,
         'size': 4,
     }
-    assert got[0].landing_key == 'landing/12/h.u.0'  # type: ignore[union-attr]
-    assert got[0].content == ContentRef(4, 'a' * 32, SHA)  # type: ignore[union-attr]
+    assert isinstance(got[0], LandedObject)
+    assert got[0].landing_key == 'landing/12/h.u.0'
+    assert got[0].content == ContentRef(4, 'a' * 32, SHA)
     assert got[1] == PhotoPathError('s3://b/big.jpg', 'too_large', 'big')
 
 

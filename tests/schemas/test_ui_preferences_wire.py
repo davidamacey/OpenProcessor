@@ -3,6 +3,8 @@ that writes them and the answer that serves them (offline)."""
 
 from __future__ import annotations
 
+from typing import Any
+
 import pytest
 from pydantic import ValidationError
 
@@ -26,8 +28,10 @@ def test_the_default_document_is_a_valid_answer() -> None:
 
 
 def test_the_example_is_a_valid_answer_and_a_valid_change() -> None:
-    answer_example = UiPreferences.model_config['json_schema_extra']['examples'][0]  # type: ignore[index]
-    patch_example = UiPreferencesPatch.model_config['json_schema_extra']['examples'][0]  # type: ignore[index]
+    answer_extra: Any = UiPreferences.model_config['json_schema_extra']
+    patch_extra: Any = UiPreferencesPatch.model_config['json_schema_extra']
+    answer_example = answer_extra['examples'][0]
+    patch_example = patch_extra['examples'][0]
     assert isinstance(UiPreferences.model_validate(answer_example), UiPreferences)
     assert isinstance(UiPreferencesPatch.model_validate(patch_example), UiPreferencesPatch)
 

@@ -253,13 +253,14 @@ async def test_a_cancelled_import_resumes_as_a_new_job_without_a_rescan_in_the_r
     slug, _pid, root = _setup(app, pg, tmp_path)
     started = (await _start(client, slug, root)).json()
     await client.post(f'/curation/projects/{slug}/datasets/imports/{started["import_id"]}/cancel')
-    scans: list[Path] = []
+    scans: list[Any] = []
     real = runner.scan_dataset
-    monkeypatch.setattr(
-        runner,
-        'scan_dataset',
-        lambda source, **kw: scans.append(source) or real(source, **kw),  # type: ignore[func-returns-value]
-    )
+
+    def spy(source: Any, **kw: Any) -> Any:
+        scans.append(source)
+        return real(source, **kw)
+
+    monkeypatch.setattr(runner, 'scan_dataset', spy)
 
     reply = await client.post(
         f'/curation/projects/{slug}/datasets/imports/{started["import_id"]}/resume'

@@ -9,6 +9,7 @@ import imohash
 import pytest
 
 from src.domain.content_ref import ContentRef, PhotoFile, imohash_hex, sha256_hex
+from tests.domain.frozen import assign
 
 
 @pytest.mark.parametrize('size', [0, 1, 1000, 131_072, 400_000])
@@ -31,4 +32,4 @@ def test_a_photo_file_is_a_key_and_its_content() -> None:
     photo = PhotoFile(key='source/source_root/a.jpg', content=ref)
     assert photo.content is ref
     with pytest.raises(AttributeError):
-        photo.key = 'other'  # type: ignore[misc]
+        assign(photo, 'key', 'other')

@@ -18,7 +18,7 @@ import pytest
 from src.db.session import bind_user_actor, system_actor
 from src.services.events import publish, sse, stream_guard
 from src.services.events.cursor import START
-from src.services.events.listener import OVERFLOW, Subscription
+from src.services.events.listener import OVERFLOW, Subscription, _Stream
 from src.services.events.sse import Frame, event_stream
 from src.services.events.stream_guard import StreamGuard
 from tests._fake_args import fake_session
@@ -57,7 +57,7 @@ def _subscription(rows: list[Any]) -> Subscription:
     queue: asyncio.Queue[Any] = asyncio.Queue()
     for row in rows:
         queue.put_nowait(row)
-    return Subscription(None, None, START, queue, SimpleNamespace())  # type: ignore[arg-type]
+    return Subscription(None, None, START, queue, _Stream(None, None, START))
 
 
 async def _frames(sub: Subscription, **kwargs: Any) -> list[Frame]:

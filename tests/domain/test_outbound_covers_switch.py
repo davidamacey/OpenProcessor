@@ -4,12 +4,12 @@
 from __future__ import annotations
 
 import itertools
-from typing import get_args
+from typing import Literal, get_args
 
 import pytest
 
 from src.domain import redaction as r
-from src.domain.privacy_display import Action, PrivacyValues
+from src.domain.privacy_display import Action, PrivacyValues, Subject
 
 
 ACTIONS = get_args(Action)
@@ -47,17 +47,20 @@ def test_the_styles_of_the_row_apply_again_with_the_switch_on(
 @pytest.mark.parametrize('surface', ['shares', 'exports'])
 @pytest.mark.parametrize('stored', ACTIONS)
 def test_the_outbound_action_is_show_while_the_switch_is_off_whatever_the_row_says(
-    subject: str, surface: str, stored: Action
+    subject: Subject, surface: Literal['shares', 'exports'], stored: Action
 ) -> None:
     values = PrivacyValues(**{f'{subject}_{surface}': stored})
-    assert r.outbound_action(values, subject, surface) == 'show'  # type: ignore[arg-type]
+    assert r.outbound_action(values, subject, surface) == 'show'
 
 
 @pytest.mark.parametrize('subject', ['face', 'plate'])
 @pytest.mark.parametrize('surface', ['shares', 'exports'])
 @pytest.mark.parametrize('stored', ACTIONS)
 def test_the_outbound_action_is_the_stored_one_with_the_switch_on(
-    subject: str, surface: str, stored: Action, outbound_covers_on: None
+    subject: Subject,
+    surface: Literal['shares', 'exports'],
+    stored: Action,
+    outbound_covers_on: None,
 ) -> None:
     values = PrivacyValues(**{f'{subject}_{surface}': stored})
-    assert r.outbound_action(values, subject, surface) == stored  # type: ignore[arg-type]
+    assert r.outbound_action(values, subject, surface) == stored

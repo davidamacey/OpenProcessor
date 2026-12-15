@@ -119,7 +119,9 @@ def test_a_photo_of_another_identity_or_of_the_library_is_a_false_candidate() ->
     assert recall['k'] == 1  # only the photo of the rule's own identity is gained recall
 
 
-def test_the_scoring_turns_the_setting_on_for_the_sweep_and_off_again() -> None:
+def test_the_scoring_turns_the_setting_on_for_the_sweep_and_off_again(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     # 40 clean photos: the one-sided bound of 0 false in n photos is under 1 in 10 from n = 29 on
     photos = _photos(40)
     api = BodyApi(photos, {'a': [_tile(f'a-{j}', 'body') for j in range(40)]})
@@ -130,7 +132,7 @@ def test_the_scoring_turns_the_setting_on_for_the_sweep_and_off_again() -> None:
         seen.append(api.setting)  # the setting the sweep of this rule will read
         return original(path, body)
 
-    api.post = post  # type: ignore[method-assign]
+    monkeypatch.setattr(api, 'post', post)
     result, _ = ev.score_body_link(api, photos, 5.0)
     assert seen == [True]
     assert api.setting is False

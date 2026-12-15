@@ -87,7 +87,7 @@ async def test_a_video_track_space_is_not_registered_by_hand() -> None:
 
     with pytest.raises(EmbeddingSpaceError) as caught:
         await spaces.register_space(
-            None,  # type: ignore[arg-type]  # refused before the session is touched
+            fake_session(),
             uuid.uuid4(),
             model_key='x',
             version=1,

@@ -17,6 +17,7 @@ import psycopg
 import pytest
 from fixtures.job_rows import deployment_session, insert_row, make_project, sql
 from fixtures.reaper_support import Broker, environment, reaper, status
+from sqlalchemy.orm import Session
 
 from src.config.advisory_locks import GPU_ARBITER
 from src.config.footprint import sequencer_enabled
@@ -29,6 +30,7 @@ from src.services.models import idle_unload as rules
 from src.services.periodic import model_idle_unload
 from src.services.periodic.runner import run_periodic
 from src.tasks.runtime import gpu_claim
+from tests._fake_args import fake_as
 
 
 DETECTOR = 'yolov11_small_trt_end2end'
@@ -187,22 +189,25 @@ def _job(kind: str = 'library_places', queue: str = 'library') -> Any:
     return SimpleNamespace(kind=kind, queue=queue)
 
 
+_NO_SESSION = fake_as(Session, None)  # the hold rules read the module's fakes, never the session
+
+
 def _sequencer(*queues: str) -> dict[str, Any]:
     return {state.SEQUENCER: state.SequencerRecord(held_queues=queues).to_json()}
 
 
 def test_a_queue_is_held_by_a_person_or_by_the_sequencer(holds: SimpleNamespace) -> None:
-    assert not blockers.queue_is_held(None, _job())  # type: ignore[arg-type]
+    assert not blockers.queue_is_held(_NO_SESSION, _job())
     holds.person = True
-    assert blockers.queue_is_held(None, _job())  # type: ignore[arg-type]
+    assert blockers.queue_is_held(_NO_SESSION, _job())
     holds.person, holds.document = False, _sequencer('library')
-    assert blockers.queue_is_held(None, _job())  # type: ignore[arg-type]
-    assert not blockers.queue_is_held(None, _job(queue='media_render'))  # type: ignore[arg-type]
+    assert blockers.queue_is_held(_NO_SESSION, _job())
+    assert not blockers.queue_is_held(_NO_SESSION, _job(queue='media_render'))
 
 
 def test_an_erasure_runs_whoever_holds_the_queue(holds: SimpleNamespace) -> None:
     holds.person, holds.document = True, _sequencer('library')
-    assert not blockers.queue_is_held(None, _job('library_erasure'))  # type: ignore[arg-type]
+    assert not blockers.queue_is_held(_NO_SESSION, _job('library_erasure'))
 
 
 def test_every_statement_that_reads_a_hold_reads_both_sources() -> None:

@@ -14,10 +14,12 @@ from typing import Any
 
 import pytest
 
+from src.db.repos.projects import ProjectRow
 from src.services.erasure import purges, runner
+from tests._fake_args import fake_as
 
 
-PROJECT = SimpleNamespace(id=uuid.uuid4())
+PROJECT = fake_as(ProjectRow, SimpleNamespace(id=uuid.uuid4()))
 
 
 class _Calls:
@@ -86,7 +88,7 @@ async def test_a_chunk_deletes_the_counts_and_forgets_the_ledger_rows_of_their_p
     calls: _Calls,
 ) -> None:
     calls.faces, calls.traits = ['f1', 'f2'], [10, 11]
-    row, more = await purges._face_chunk(PROJECT, _row())  # type: ignore[arg-type]
+    row, more = await purges._face_chunk(PROJECT, _row())
     assert more
     assert calls.forgotten == [[10, 11]]
     assert row.counts == {'faces': 2, 'operations': 0, 'face_traits': 2}
@@ -95,7 +97,7 @@ async def test_a_chunk_deletes_the_counts_and_forgets_the_ledger_rows_of_their_p
 @pytest.mark.asyncio
 async def test_a_photo_with_no_face_still_loses_its_counts(calls: _Calls) -> None:
     calls.faces, calls.traits = [], [10]
-    row, more = await purges._face_chunk(PROJECT, _row())  # type: ignore[arg-type]
+    row, more = await purges._face_chunk(PROJECT, _row())
     assert more
     assert calls.taken == []
     assert row.counts['face_traits'] == 1
@@ -104,7 +106,7 @@ async def test_a_photo_with_no_face_still_loses_its_counts(calls: _Calls) -> Non
 
 @pytest.mark.asyncio
 async def test_nothing_left_ends_the_purge_of_faces(calls: _Calls) -> None:
-    row, more = await purges._face_chunk(PROJECT, _row())  # type: ignore[arg-type]
+    row, more = await purges._face_chunk(PROJECT, _row())
     assert not more
     assert calls.finished == []
     assert row.counts == {}

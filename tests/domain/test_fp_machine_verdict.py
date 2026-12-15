@@ -4,14 +4,20 @@ nobody judged is a false positive."""
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from fold_support import BOX, VIEW, Log, folded, inputs, machine_box
 
 from src.domain import claim_builders_region as cbr
 from src.domain.region_boxes import RegionBox
 
 
-def _state_of(fold: object, box_id: str) -> str:
-    (box,) = [b for b in fold.boxes if b.box_id == box_id]  # type: ignore[attr-defined]
+if TYPE_CHECKING:
+    from src.domain.fold_state import ItemFold
+
+
+def _state_of(fold: ItemFold, box_id: str) -> str:
+    (box,) = [b for b in fold.boxes if b.box_id == box_id]
     return box.state
 
 

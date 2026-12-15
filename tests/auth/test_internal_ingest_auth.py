@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from _client import HEADERS, cookie_header, set_cookies
 from _world import NOW, PASSWORD, World
+from fastapi import FastAPI
 
 from src.config.curation_accessors import base_curation_config
 from src.config.projects import ProjectRecord, resources_for_new
@@ -117,8 +118,9 @@ def stack(world: World, client: TestClient, monkeypatch: pytest.MonkeyPatch) -> 
     monkeypatch.setattr(ingest_router, 'ingest_uploaded', ingest_uploaded)
     monkeypatch.setattr(source_roots, 'limit_for', no_limit)
     monkeypatch.setattr('src.services.config_store.get_config_store', Store)
-    client.app.dependency_overrides[require_disk_space] = lambda: None  # type: ignore[attr-defined]
-    client.app.dependency_overrides[_common._registry_dep] = lambda: object()  # type: ignore[attr-defined]
+    assert isinstance(client.app, FastAPI)
+    client.app.dependency_overrides[require_disk_space] = lambda: None
+    client.app.dependency_overrides[_common._registry_dep] = lambda: object()
     return {'me': me, 'other': other, 'kept': kept}
 
 

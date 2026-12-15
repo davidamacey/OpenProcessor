@@ -14,6 +14,7 @@ import pytest
 
 from src.domain import graph_model as model
 from src.domain.graph_model import HomeModel, Relation, Residence, StageResult
+from tests.domain.frozen import assign
 
 
 A = (38.7, -9.1)
@@ -49,7 +50,7 @@ def test_a_relation_defaults_to_no_evidence() -> None:
 def test_a_relation_is_immutable_and_hashable() -> None:
     row = Relation(src_key=1, relation='at', dst_key=2, weight=1.0, support=(3, 4))
     with pytest.raises(dataclasses.FrozenInstanceError):
-        row.weight = 2.0  # type: ignore[misc]  # the point of the test
+        assign(row, 'weight', 2.0)
     assert hash(row) == hash(dataclasses.replace(row))
 
 
@@ -57,7 +58,7 @@ def test_a_stage_result_counts_what_a_diff_did() -> None:
     result = StageResult(written=3, deleted=1, unchanged=7)
     assert result == StageResult(3, 1, 7)
     with pytest.raises(dataclasses.FrozenInstanceError):
-        result.written = 4  # type: ignore[misc]  # the point of the test
+        assign(result, 'written', 4)
 
 
 def test_one_open_ended_residence_is_home_on_every_day() -> None:

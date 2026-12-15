@@ -27,6 +27,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 
+from src.config.projects import ProjectRecord
 from src.core import client_ip
 from src.core.auth import (
     AccessRules,
@@ -42,7 +43,7 @@ from src.db.repos.share_directory import LinkRecord, LinkSessionRecord
 from src.db.session import async_session_factory, project_tx
 from src.domain import share_roles
 from src.domain.access import RouteClass
-from src.domain.share_roles import VISITOR
+from src.domain.share_roles import VISITOR, ScopeRole
 from src.domain.share_words import (
     CONTRIBUTOR,
     EDITOR,
@@ -59,6 +60,7 @@ from src.routers._access import required_scope
 from src.services.accounts import AccountRefusalError, credentials as account_credentials
 from src.services.library.memories.eligibility import SharedEligibility
 from src.services.sharing import credentials, guard, link_sessions
+from tests._fake_args import fake_as
 
 
 NOT_FOUND = (404, {'error': 'share_not_found', 'message': SHARE_NOT_FOUND_WORDS})
@@ -279,12 +281,12 @@ def test_a_link_route_takes_no_key_scope_and_the_cookie_is_strict() -> None:
 # --- the roles --------------------------------------------------------------------------------------------
 
 
-def _scope(role: str) -> guard.ShareScope:
+def _scope(role: ScopeRole) -> guard.ShareScope:
     return guard.ShareScope(
-        project=SimpleNamespace(id=uuid.uuid4()),  # type: ignore[arg-type]
+        project=fake_as(ProjectRecord, SimpleNamespace(id=uuid.uuid4())),
         source=guard.LinkPhotos(1),
         principal_kind='link',
-        role=role,  # type: ignore[arg-type]
+        role=role,
         details='keep',
         allow_download=True,
         allow_upload=False,
@@ -794,7 +796,9 @@ async def test_a_link_is_found_by_its_key_or_its_address_and_nothing_else(
     assert found is not None
     assert found.link_id == by_key
     assert found.project_id == lib.project
-    assert (await credentials.link_by_slug(slug)).link_id == by_slug  # type: ignore[union-attr]
+    by_slug_record = await credentials.link_by_slug(slug)
+    assert by_slug_record is not None
+    assert by_slug_record.link_id == by_slug
     assert await credentials.link_by_key(secrets.token_urlsafe(32)) is None
     assert await credentials.link_by_key('') is None
     assert (
@@ -814,7 +818,8 @@ async def test_a_visitor_token_is_stored_only_as_its_hash_and_found_by_it(
     key = secrets.token_urlsafe(32)
     _link_row(super_conn, lib, key)
     record = await credentials.link_by_key(key)
-    issued = await link_sessions.issue(record, needs_password=False)  # type: ignore[arg-type]
+    assert record is not None
+    issued = await link_sessions.issue(record, needs_password=False)
     assert issued is not None
     stored = super_conn.execute(
         'SELECT token_hash, state FROM share_link_sessions WHERE session_key = %s',
@@ -864,7 +869,11 @@ async def test_a_link_keeps_the_newest_sessions_and_no_session_is_made_for_a_rev
     _link_row(super_conn, lib, key)
     record = await credentials.link_by_key(key)
     assert record is not None
-    tokens = [(await link_sessions.issue(record, needs_password=False)).token for _ in range(5)]  # type: ignore[union-attr]
+    tokens = []
+    for _ in range(5):
+        issued = await link_sessions.issue(record, needs_password=False)
+        assert issued is not None
+        tokens.append(issued.token)
     alive = [await link_sessions.read(t) for t in tokens]
     assert [a is not None for a in alive] == [False, False, True, True, True]
     assert await link_sessions.end_all(record.link_key) == 3

@@ -294,10 +294,12 @@ def test_the_container_health_check_asks_the_node_names_the_workers_run_as() -> 
     module = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = module
     spec.loader.exec_module(module)
-    nodes = {
-        re.search(r'--hostname (\S+)@%h', _celery_command(member)).group(1)  # type: ignore[union-attr]
+    matches = [
+        re.search(r'--hostname (\S+)@%h', _celery_command(member))
         for member in module.CELERY_MEMBERS
-    }
+    ]
+    assert None not in matches
+    nodes = {m.group(1) for m in matches if m}
     assert nodes == set(module.CELERY_MEMBERS) == {'worker', 'worker-fast'}
 
 

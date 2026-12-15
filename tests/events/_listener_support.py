@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from contextlib import asynccontextmanager
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from _events_support import FakeAsyncRedis
 
@@ -40,5 +40,6 @@ async def take(sub: Subscription, count: int, *, timeout: float = 6.0) -> list[E
 
 async def assert_quiet(sub: Subscription, *, wait: float = 0.5) -> None:
     await asyncio.sleep(wait)
-    pending = list(sub.queue._queue)  # type: ignore[attr-defined]  # asyncio.Queue keeps its items in _queue
+    queue: Any = sub.queue
+    pending = list(queue._queue)
     assert sub.queue.empty(), f'unexpected events: {pending}'

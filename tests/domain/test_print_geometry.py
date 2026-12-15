@@ -9,6 +9,7 @@ import pytest
 
 from src.domain import print_geometry as g
 from src.schemas.curation import library_prints as wire
+from tests.domain.frozen import assign
 
 
 def _catalogue() -> g.PrintCatalogue:
@@ -203,4 +204,4 @@ def test_the_text_and_slot_types_are_frozen() -> None:
         locked=False, ppi=300.0, ppi_level='ok', ladder_px=600,
     )  # fmt: skip
     with pytest.raises(AttributeError):
-        slot.ppi = 1.0  # type: ignore[misc]
+        assign(slot, 'ppi', 1.0)

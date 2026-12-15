@@ -38,6 +38,7 @@ from src.services.curation.ingest_index import commit_group
 from src.services.curation.ingest_library import LIBRARY_BRANCHES, library_answer
 from src.services.engine_faces import face_result
 from src.services.engine_inference import Engine
+from tests._fake_args import fake_session
 from tests.library.conftest import library_record
 from tests.library.test_library_ingest import (  # fixtures and builders of the library ingest tests
     H,
@@ -191,8 +192,11 @@ def _faces_engine(embedded: list[bool]) -> Engine:
         engine_out.FACE_EMBEDDINGS: np.ones((sum(embedded), 512), np.float32),
         engine_out.FACE_EMBEDDED: np.array(embedded, np.bool_),
     }
-    branches = {'faces': ('ok', ''), 'face_embed': ('ok', '')}
-    return Engine(frame_engine.EngineAnswer(wire.STATUS_OK, 'gpu', branches, outputs), W, H)  # type: ignore[arg-type]
+    branches: dict[str, tuple[wire.BranchState, str]] = {
+        'faces': ('ok', ''),
+        'face_embed': ('ok', ''),
+    }
+    return Engine(frame_engine.EngineAnswer(wire.STATUS_OK, 'gpu', branches, outputs), W, H)
 
 
 def test_the_face_result_gives_each_kept_face_its_sharpness() -> None:
@@ -274,7 +278,7 @@ def test_a_failed_signals_branch_keeps_the_faces_and_the_text() -> None:
 def test_the_signals_analyser_is_the_engine_protocol_with_r5s_constants() -> None:
     analysers._ANALYSER_IDS.clear()
     session = FakeSession(FakeResult(), FakeResult([9]))  # the select misses, the insert returns 9
-    assert asyncio.run(analysers.signals_analyser(session))  # type: ignore[arg-type]  # a recording session == 9
+    assert asyncio.run(analysers.signals_analyser(fake_session(session)))
     values = session.calls[1][0].compile().params
     assert (values['kind'], values['name']) == ('signals', 'frame_engine_signals')
     assert values['version'] == str(PROTOCOL_VERSION)

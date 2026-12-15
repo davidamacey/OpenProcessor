@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 import pytest
 
 from src.domain import derived_keys
@@ -34,9 +36,9 @@ def test_unsafe_ids_are_refused(image_id: str) -> None:
 
 
 @pytest.mark.parametrize('project_key', [0, -1, 1.5, True])
-def test_the_project_key_is_a_positive_int(project_key: object) -> None:
+def test_the_project_key_is_a_positive_int(project_key: Any) -> None:
     with pytest.raises(ValueError, match=UNSAFE):
-        crop_key(project_key, IMAGE, derived_keys.crop_name(BOX))  # type: ignore[arg-type]
+        crop_key(project_key, IMAGE, derived_keys.crop_name(BOX))
 
 
 @pytest.mark.parametrize('name', ['../x.jpg', 'a_0.jpg', 'grid_360.jpg', ''])
@@ -46,6 +48,6 @@ def test_the_name_must_be_a_crop_name(name: str) -> None:
 
 
 @pytest.mark.parametrize('max_side', [-1, 1.5, True, 8193])
-def test_max_side_must_be_a_non_negative_int(max_side: object) -> None:
+def test_max_side_must_be_a_non_negative_int(max_side: Any) -> None:
     with pytest.raises(ValueError, match='max_side'):
-        derived_keys.crop_name(BOX, 0.6, 320, max_side)  # type: ignore[arg-type]
+        derived_keys.crop_name(BOX, 0.6, 320, max_side)

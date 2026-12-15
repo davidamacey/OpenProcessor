@@ -16,8 +16,9 @@ import pytest
 
 from src.db import vector_ddl
 from src.db.repos import vectors
+from src.db.repos.embedding_spaces import SpaceRow
 from src.db.repos.vectors import VectorRow
-from tests._fake_args import fake_session
+from tests._fake_args import fake_as, fake_session
 
 
 PROJECT = uuid.uuid4()
@@ -101,7 +102,9 @@ class _Session:
 
 
 def _replace(rows: list[VectorRow], session: _Session) -> int:
-    return asyncio.run(vectors.replace_vectors(session, PROJECT, 7, SPACE, rows))  # type: ignore[arg-type]
+    return asyncio.run(
+        vectors.replace_vectors(fake_session(session), PROJECT, 7, fake_as(SpaceRow, SPACE), rows)
+    )
 
 
 def test_replace_stages_then_deletes_the_old_vectors_then_inserts_from_the_staging_table() -> None:

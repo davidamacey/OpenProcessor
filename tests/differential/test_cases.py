@@ -8,11 +8,16 @@ import subprocess
 import sys
 from functools import cache
 from pathlib import Path
+from typing import TYPE_CHECKING, Any
 
 import httpx
 import pytest
 
 from . import cases, families as fam
+
+
+if TYPE_CHECKING:
+    from schemathesis.schemas import APIOperation
 
 
 REPO = Path(__file__).resolve().parents[2]
@@ -21,22 +26,22 @@ SMALL = ['GET /curation/health', 'GET /curation/projects', 'POST /curation/proje
 
 
 @cache
-def schema_operations() -> dict[str, object]:
+def schema_operations() -> dict[str, APIOperation]:
     return {op.label: op for op in cases.operations_of(cases.load_schema(CURATION))}
 
 
-def build(label: str, *, seed: int = 1, n: int = 6, **extra: object) -> cases.Generated:
+def build(label: str, *, seed: int = 1, n: int = 6, **extra: Any) -> cases.Generated:
     return cases.generate(
-        schema_operations()[label],  # type: ignore[arg-type]
+        schema_operations()[label],
         'projects',
         seed_value=seed,
         max_examples=n,
-        **extra,  # type: ignore[arg-type]
+        **extra,
     )
 
 
-def fingerprints(label: str, **kwargs: object) -> list[str]:
-    return [c.fingerprint for c in build(label, **kwargs).cases]  # type: ignore[arg-type]
+def fingerprints(label: str, **kwargs: Any) -> list[str]:
+    return [c.fingerprint for c in build(label, **kwargs).cases]
 
 
 def test_every_operation_of_the_contract_loads_with_a_unique_operation_id() -> None:

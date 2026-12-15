@@ -9,13 +9,15 @@ import pytest
 from curation.autolabel_record_fakes import AutolabelRecord
 
 from src.db.queries.item_filter import FilterSql
+from src.domain.item_filter import ItemFilter
 from src.services.curation.autolabel import vlm_stage
 from src.services.curation.autolabel.progress import PauseRequestedError
 from src.services.curation.autolabel.run_state import Run
 from src.services.curation.autolabel.selection import SelectionCursor
+from src.services.curation.vlm_class_batch import VlmContext
 from src.tasks import trigger
 from src.tasks.runtime.context import Paused
-from tests._fake_args import fake_job_context
+from tests._fake_args import fake_as, fake_job_context
 
 
 class _Ctx:
@@ -129,7 +131,7 @@ class _Progress:
 def _run(progress: _Progress) -> Run:
     return Run(
         progress=progress, class_id=None, cluster_uid=None, item_filter=None,
-        scope_filter=None,  # type: ignore[arg-type]
+        scope_filter=fake_as(ItemFilter, None),
     )  # fmt: skip
 
 
@@ -185,7 +187,7 @@ async def test_a_pause_stops_taking_chunks_and_raises_after_the_ones_in_flight(m
     monkeypatch.setattr(vlm_stage, '_label_chunk', chunk)
     with pytest.raises(PauseRequestedError):
         await vlm_stage._label_all(
-            _run(progress), None, _cursor(monkeypatch, [f'{i:032x}' for i in range(40)]),  # type: ignore[arg-type]
+            _run(progress), fake_as(VlmContext, None), _cursor(monkeypatch, [f'{i:032x}' for i in range(40)]),
             total=40, batch_size=2, concurrency=1, meta=None,
         )  # fmt: skip
     assert len(done) == 2

@@ -14,6 +14,7 @@ import pytest
 
 from src.db.repos import model_uploads
 from src.domain.job_failure import JobFailedError
+from tests._fake_args import fake_job_context
 
 
 class _Session:
@@ -63,5 +64,5 @@ def test_a_refusal_deletes_the_unbuilt_version_then_fails_the_job(
     monkeypatch.setattr(export_tasks, '_sweep_staged_uploads', no_sweep)
     monkeypatch.setattr(export_tasks, 'build_model', refuse)
     with pytest.raises(JobFailedError):
-        asyncio.run(export_tasks.export_model(_Ctx()))  # type: ignore[arg-type]
+        asyncio.run(export_tasks.export_model(fake_job_context(_Ctx())))
     assert deleted == ['model-1']

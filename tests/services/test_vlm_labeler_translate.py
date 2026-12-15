@@ -6,7 +6,7 @@ from __future__ import annotations
 import asyncio
 import json
 import time
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import httpx
 import pytest
@@ -19,7 +19,11 @@ from src.services.labeling.vlm_labeler_translate import (
 )
 
 
-def _labeler(handler: Any, provider: str = 'vllm') -> VlmLabeler:
+if TYPE_CHECKING:
+    from src.services.labeling.vlm_endpoint_body import Provider
+
+
+def _labeler(handler: Any, provider: Provider = 'vllm') -> VlmLabeler:
     client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
     return VlmLabeler(
         base_url='http://vlm.invalid/v1',
@@ -27,7 +31,7 @@ def _labeler(handler: Any, provider: str = 'vllm') -> VlmLabeler:
         client=client,
         requests_per_second=1000.0,
         usage_source=None,
-        provider=provider,  # type: ignore[arg-type]
+        provider=provider,
     )
 
 

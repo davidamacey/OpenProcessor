@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any, Literal
+
 import pytest
 
 from src.domain.framing import ASPECT_TOLERANCE
@@ -9,6 +11,7 @@ from src.domain.memory_timeline import FULL_FRAME, Preset, Rect
 from src.services.library.render import ffmpeg_graph as g
 
 
+Transition = Literal['cut', 'dissolve', 'slide']
 FPS = 30
 LANDSCAPE: Preset = 'landscape_1080p'
 WIDE = 16 / 9
@@ -21,7 +24,7 @@ def _shot(
     name: str,
     start_s: float,
     duration_s: float,
-    transition: str = 'cut',
+    transition: Transition = 'cut',
     *,
     photo_aspect: float = WIDE,
     from_: Rect = FULL_FRAME,
@@ -32,7 +35,7 @@ def _shot(
         image=f'{name}.jpg',
         start_s=start_s,
         duration_s=duration_s,
-        transition=transition,  # type: ignore[arg-type]
+        transition=transition,
         transition_s=0.5 if transition != 'cut' else 0.0,
         from_=from_,
         to=to,
@@ -42,7 +45,7 @@ def _shot(
     )
 
 
-def _timeline() -> dict[str, object]:
+def _timeline() -> dict[str, Any]:
     """Title card (3 s), a dissolve into shot a, a cut to shot b, a dissolve into shot c, end card."""
     return {
         'preset': LANDSCAPE,
@@ -59,7 +62,7 @@ def _timeline() -> dict[str, object]:
 
 
 def test_inputs_are_the_cards_the_files_and_the_music_in_order() -> None:
-    built = g.build_graph(**_timeline())  # type: ignore[arg-type]
+    built = g.build_graph(**_timeline())
     assert built.inputs == (
         ('-i', 'title.png'),
         ('-i', 'a.jpg'),
@@ -74,7 +77,7 @@ def test_inputs_are_the_cards_the_files_and_the_music_in_order() -> None:
 
 
 def test_a_cut_joins_by_concat_and_a_dissolve_by_xfade_at_the_next_start() -> None:
-    graph = g.build_graph(**_timeline()).filter_complex  # type: ignore[arg-type]
+    graph = g.build_graph(**_timeline()).filter_complex
     assert graph.count('concat=n=2:v=1:a=0') == 2  # runs (a, b) and (c, end)
     assert graph.count('xfade=transition=fade') == 2
     assert 'xfade=transition=fade:duration=0.5:offset=3[' in graph  # title -> a at 3.0 s
@@ -83,7 +86,7 @@ def test_a_cut_joins_by_concat_and_a_dissolve_by_xfade_at_the_next_start() -> No
 
 def test_a_slide_is_an_xfade_that_slides_the_next_shot_in() -> None:
     timeline = _timeline()
-    shots = list(timeline['shots'])  # type: ignore[call-overload]
+    shots = list(timeline['shots'])
     shots[2] = _shot('c', 7.8, 3.0, 'slide', photo_aspect=FOUR_THREE, from_=CROP_43, to=CROP_43)
     graph = g.build_graph(**{**timeline, 'shots': shots}).filter_complex
     assert 'xfade=transition=slideleft:duration=0.5:offset=7.8[' in graph  # b -> c
@@ -91,7 +94,7 @@ def test_a_slide_is_an_xfade_that_slides_the_next_shot_in() -> None:
 
 
 def test_a_clip_lasts_until_the_next_start_plus_the_next_dissolve() -> None:
-    graph = g.build_graph(**_timeline()).filter_complex  # type: ignore[arg-type]
+    graph = g.build_graph(**_timeline()).filter_complex
     # title 90 + 15 (dissolve into a); a 72; b 72 + 15 (dissolve into c); c 90; end 90
     for frames in (105, 72, 87, 90):
         assert f':d={frames}:s=1920x1080:fps=30' in graph
@@ -99,7 +102,7 @@ def test_a_clip_lasts_until_the_next_start_plus_the_next_dissolve() -> None:
 
 
 def test_a_shot_whose_rectangle_is_not_a_crop_of_the_preset_is_a_blurred_fill() -> None:
-    graph = g.build_graph(**_timeline()).filter_complex  # type: ignore[arg-type]
+    graph = g.build_graph(**_timeline()).filter_complex
     assert graph.count('gblur=sigma=40') == 1  # shot b: the whole 4:3 photo on 16:9
     assert 'force_original_aspect_ratio=increase' in graph
     assert 'force_original_aspect_ratio=decrease' in graph
@@ -116,7 +119,7 @@ def test_the_fill_test_is_the_framing_tolerance_not_a_copy() -> None:
 
 
 def test_a_crop_moves_with_zoompan_inside_its_file() -> None:
-    graph = g.build_graph(**_timeline()).filter_complex  # type: ignore[arg-type]
+    graph = g.build_graph(**_timeline()).filter_complex
     # shot c: the 90-frame clip, window = the whole file (a 16:9 crop of a 4:3 photo), no pad
     assert (
         "zoompan=z='1/(1+(0)*on/89)':x='iw*(0+(0)*on/89)':y='ih*(0+(0)*on/89)'"
@@ -138,13 +141,13 @@ def test_a_file_that_is_not_of_the_preset_aspect_is_padded_never_stretched() -> 
 
 
 def test_an_overlay_is_laid_over_its_shot_only() -> None:
-    graph = g.build_graph(**_timeline()).filter_complex  # type: ignore[arg-type]
+    graph = g.build_graph(**_timeline()).filter_complex
     assert graph.count('overlay=x=0:y=0:format=auto') == 1
     assert '[3:v]' in graph
 
 
 def test_the_music_is_trimmed_to_the_video_and_faded() -> None:
-    graph = g.build_graph(**_timeline()).filter_complex  # type: ignore[arg-type]
+    graph = g.build_graph(**_timeline()).filter_complex
     assert '[6:a]atrim=duration=13.8,asetpts=PTS-STARTPTS,volume=-3dB' in graph
     assert 'afade=t=in:st=0:d=1' in graph
     assert 'afade=t=out:st=11.3:d=2.5[aout]' in graph
@@ -166,7 +169,7 @@ def test_the_crop_box_is_the_union_widened_outward_to_four_decimals() -> None:
 
 
 def test_the_encode_is_libx264_on_the_cpu_and_nvenc_with_a_card() -> None:
-    built = g.build_graph(**_timeline())  # type: ignore[arg-type]
+    built = g.build_graph(**_timeline())
     cpu = g.ffmpeg_arguments(built, graph_file='graph.txt', output='out.mp4', encoder='cpu')
     gpu = g.ffmpeg_arguments(built, graph_file='graph.txt', output='out.mp4', encoder='hardware')
     assert 'libx264' in cpu
@@ -181,7 +184,7 @@ def test_the_encode_is_libx264_on_the_cpu_and_nvenc_with_a_card() -> None:
 
 
 def test_the_arguments_hold_no_program_and_no_global_flag_the_runner_adds() -> None:
-    built = g.build_graph(**_timeline())  # type: ignore[arg-type]
+    built = g.build_graph(**_timeline())
     command = g.ffmpeg_arguments(built, graph_file='graph.txt', output='out.mp4', encoder='cpu')
     assert command[0] == '-y'
     for owned in ('ffmpeg', '-nostdin', '-hide_banner', '-loglevel', '-progress'):
@@ -189,7 +192,7 @@ def test_the_arguments_hold_no_program_and_no_global_flag_the_runner_adds() -> N
 
 
 def test_every_input_allows_only_the_file_protocol() -> None:
-    built = g.build_graph(**_timeline())  # type: ignore[arg-type]
+    built = g.build_graph(**_timeline())
     command = g.ffmpeg_arguments(built, graph_file='graph.txt', output='out.mp4', encoder='cpu')
     assert len(built.inputs) >= 2
     assert command.count('-protocol_whitelist') == command.count('-i') == len(built.inputs)

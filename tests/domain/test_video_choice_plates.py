@@ -34,9 +34,9 @@ FACTS = VideoFacts(
 )
 
 
-def _refusal(**kw: object) -> tuple[str, str | None]:
+def _refusal(**kw: Any) -> tuple[str, str | None]:
     with pytest.raises(ChoiceError) as err:
-        resolve_video_choice(allowed=ALL, facts=FACTS, **kw)  # type: ignore[arg-type]
+        resolve_video_choice(allowed=ALL, facts=FACTS, **kw)
     return err.value.reason, err.value.stage
 
 

@@ -21,8 +21,10 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 
-CENTRE = [0.4, 0.3, 0.6, 0.7]  # a bystander at the photo centre
-SIDE = [0.05, 0.05, 0.2, 0.3]  # the identity's own face
+CENTRE_BOX = (0.4, 0.3, 0.6, 0.7)  # a bystander at the photo centre
+SIDE_BOX = (0.05, 0.05, 0.2, 0.3)  # the identity's own face
+CENTRE = list(CENTRE_BOX)
+SIDE = list(SIDE_BOX)
 PER_IDENTITY = 4
 BYSTANDER = 15  # embedding axis of the bystander; identity i is axis i
 OWN_COLOUR = (255, 0, 0)
@@ -84,7 +86,7 @@ def _world(tmp_path: Path) -> tuple[Path, Path, dict[str, Any]]:
             entries.append(refs.Reference(who, None, None, 'me', '2026-12-01', None, 'a statue'))
         else:
             first = f'p{who.split()[1]}_0.jpg'
-            entries.append(refs.Reference(who, first, tuple(SIDE), 'me', '2026-12-01'))  # type: ignore[arg-type]
+            entries.append(refs.Reference(who, first, SIDE_BOX, 'me', '2026-12-01'))
     curated = tmp_path / 'refs.json'
     refs.dump(entries, curated)
     records = ev.photo_records(npz)
@@ -265,7 +267,7 @@ def test_a_filled_template_is_validated_and_written_as_a_truth_the_scoring_reads
     assert json.loads(capsys.readouterr().out)['by_status']['absent'] == 1
     truth = et.load_truth(truth_path, manifest['photos'], lambda f: et.oriented_size(work / f))
     second = manifest['photos'][first_excluded + 1]['file']
-    assert truth[second].box == pytest.approx(tuple(SIDE))
+    assert truth[second].box == pytest.approx(SIDE_BOX)
     assert truth[second].det_score == pytest.approx(0.95)
     assert truth[manifest['photos'][first_excluded]['file']].status == 'absent'
 
@@ -361,7 +363,7 @@ def test_the_reference_is_the_modal_person_not_the_face_at_the_centre(tmp_path: 
         name = f'{j}.jpg'
         Image.new('RGB', (100, 100), (j * 20, 0, 0)).save(work / name)
         photos.append({'file': name, 'main_box': CENTRE})
-        candidates[name] = [(tuple(CENTRE), 0.95)]  # type: ignore[list-item]
+        candidates[name] = [(CENTRE_BOX, 0.95)]
         # eight photos of one person, one of a bystander at the centre
         vectors[name] = (
             np.array([0.0, 1.0, 0.0])

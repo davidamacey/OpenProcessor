@@ -17,6 +17,7 @@ from test_album_roles import Roles, as_person, make_client
 
 from src.clients.photo_path import LandedCopy
 from src.clients.photo_path_errors import PhotoPathError
+from src.config.projects import ProjectRecord
 from src.core.exceptions import RequestRejectedError
 from src.db.session import current_actor, share_actor
 from src.domain.content_ref import ContentRef
@@ -33,6 +34,7 @@ from src.schemas.curation.sharing_reads import SharedCopy
 from src.services.accounts import AccountRefusalError
 from src.services.library.memories.eligibility import PHOTO_ONLY, SharedEligibility
 from src.services.sharing import copy, uploads
+from tests._fake_args import fake_as
 
 
 KEY = 41
@@ -629,12 +631,12 @@ async def test_only_a_policy_that_keeps_the_place_lets_the_original_be_copied(
     monkeypatch.setattr(copy, 'project_tx', tx)
     monkeypatch.setattr(copy.settings_repo, 'get_settings', get_settings)
     monkeypatch.setattr(copy, 'bind_user_actor', lambda _key: _Null())
-    record = types.SimpleNamespace(id=OWN)
+    record = fake_as(ProjectRecord, types.SimpleNamespace(id=OWN))
     if not refused:
-        await copy._require_keep(record, 5)  # type: ignore[arg-type]
+        await copy._require_keep(record, 5)
         return
     with pytest.raises(RequestRejectedError) as caught:
-        await copy._require_keep(record, 5)  # type: ignore[arg-type]
+        await copy._require_keep(record, 5)
     assert (caught.value.status_code, caught.value.detail['error']) == (409, 'location_forbidden')
 
 

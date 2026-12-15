@@ -13,8 +13,10 @@ from typing import Any
 import pytest
 
 from src.clients import engine_control, frame_engine, model_residency as residency
+from src.clients.model_pool import AsyncModelPool
 from src.domain import frame_engine_outputs as engine_out, frame_engine_wire as wire
 from src.services import engine_faces, engine_inference
+from tests._fake_args import fake_as
 
 
 class _Triton:
@@ -214,9 +216,9 @@ async def test_the_engine_call_site_retries_a_failed_face_branch_once_after_the_
     triton = _Triton().install(monkeypatch)
     good = _Answer({'faces': ('ok', '')})
     pools = _wire_the_call(monkeypatch, [_Answer({'faces': ('failed', 'no versions')}), good])
-    engine_pool = object()
+    engine_pool = fake_as(AsyncModelPool, object())
 
-    answer: Any = await engine_inference.process_reloading(engine_pool, b'jpeg', _plan())  # type: ignore[arg-type]
+    answer: Any = await engine_inference.process_reloading(engine_pool, b'jpeg', _plan())
 
     assert answer is good
     assert pools == [engine_pool, engine_pool]
@@ -234,7 +236,9 @@ async def test_an_overloaded_engine_is_not_taken_for_an_unload(
     pools = _wire_the_call(monkeypatch, [busy])
 
     with pytest.raises(frame_engine.EngineCallError):
-        await engine_inference.process_reloading(object(), b'jpeg', _plan())  # type: ignore[arg-type]
+        await engine_inference.process_reloading(
+            fake_as(AsyncModelPool, object()), b'jpeg', _plan()
+        )
 
     assert len(pools) == 1
     assert triton.asked == 0
@@ -259,7 +263,7 @@ async def test_run_loads_the_models_of_a_plan_through_the_repository_calls_not_t
     monkeypatch.setattr(engine_inference, 'fit_batches', fit_batches)
     monkeypatch.setattr(engine_inference, 'decode_input', decode_input)
 
-    await engine_inference.run(b'jpeg', _plan(), pool=engine_pool)  # type: ignore[arg-type]
+    await engine_inference.run(b'jpeg', _plan(), pool=fake_as(AsyncModelPool, engine_pool))
 
     assert sorted(triton.loads) == ['arcface_w600k_r50_uint8', 'scrfd_10g_bnkps_uint8']
     assert engine_pool.asked == 0
@@ -282,6 +286,8 @@ async def test_the_engine_is_called_as_it_was_before_the_retry_existed(
     monkeypatch.setattr(frame_engine, 'process', process)
     plan = _plan()
 
-    await engine_inference.process_reloading('pool', b'jpeg', plan, None, deadline_s=5.0)  # type: ignore[arg-type]
+    await engine_inference.process_reloading(
+        fake_as(AsyncModelPool, 'pool'), b'jpeg', plan, None, deadline_s=5.0
+    )
 
     assert seen == [('pool', b'jpeg', plan, None, 5.0)]

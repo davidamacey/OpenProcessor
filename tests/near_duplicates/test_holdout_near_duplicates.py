@@ -99,8 +99,10 @@ async def test_a_project_without_an_item_run_moves_nothing(project, pg_registry)
 
 def _make_freeze(pg, project):
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
-        return conn.execute(  # type: ignore[index]
+        row = conn.execute(
             'INSERT INTO holdout_freezes (project_id, is_current, source, item_count, frozen_by) '
             "VALUES (%s, true, 'manual', 3, 'test') RETURNING id",
             (project,),
-        ).fetchone()[0]
+        ).fetchone()
+    assert row is not None
+    return row[0]

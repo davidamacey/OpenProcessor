@@ -71,8 +71,7 @@ def test_the_score_stays_at_most_one() -> None:
 
 def test_a_score_without_people_is_what_it_was() -> None:
     assert cm.score_of(9, 10, 'Sintra') == cm.score_of(9, 10, 'Sintra', people=0, named=2)
-    assert cm.score_of(9, 10, None) is not None
-    assert cm.score_of(9, 10, None).reasons == [  # type: ignore[union-attr]
-        {'label': 'Photos inside the entry', 'value': '90%'}
-    ]
+    scored = cm.score_of(9, 10, None)
+    assert scored is not None
+    assert scored.reasons == [{'label': 'Photos inside the entry', 'value': '90%'}]
     assert cm.score_of(5, 10, None, people=1, named=1) is None

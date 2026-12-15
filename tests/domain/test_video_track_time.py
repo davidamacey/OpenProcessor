@@ -15,6 +15,7 @@ from src.domain.video_track_time import (
     GPX_POINT_MARGIN_S,
     VIDEO_TRACK_MAX_POINTS,
     VIDEO_TRACK_MIN_GAP_S,
+    Alignment,
     StoredPoint,
     TimedPoint,
     best_covering,
@@ -100,8 +101,8 @@ def test_no_start_and_no_sample_times_is_no_time() -> None:
         ([], 'none'),
     ],
 )
-def test_the_alignment_of_several_rows(rows: list[str], expected: str) -> None:
-    assert combine_alignment(rows) == expected  # type: ignore[arg-type]
+def test_the_alignment_of_several_rows(rows: list[Alignment], expected: str) -> None:
+    assert combine_alignment(rows) == expected
 
 
 # --- gaps and segments -----------------------------------------------------------------------

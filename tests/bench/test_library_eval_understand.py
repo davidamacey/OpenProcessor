@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import datetime as dt
 import json
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import httpx
@@ -17,11 +18,13 @@ from scripts.bench import (
     identity_references as refs,
     library_eval_understand as lu,
 )
+from tests._fake_args import fake_as
 
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
-    from pathlib import Path
+
+NO_WORK = fake_as(Path, None)  # the rows under test read no work directory
 
 VOCAB: dict[str, Any] = {
     'library_day': '2026-07-15',
@@ -317,7 +320,7 @@ def test_sentences_row_counts_right_silent_and_drop_failures() -> None:
         return answer([c for c in base['chips'] if c not in gone], ' '.join(fold_typed(gone)))
 
     api = FakeApi({lu.UNDERSTAND: understand})
-    ctx = lu.Ctx(api, 'p', None, sets, {}, names=names())  # type: ignore[arg-type]
+    ctx = lu.Ctx(api, 'p', NO_WORK, sets, {}, names=names())
     rows = {r['bar']: r for r in lu.row_sentences(ctx, lu.bars_by_name('sentences'))}
     # 2 sentences is below the 100 of the bar: not measurable, the rate of the servable ones is information
     assert rows['sentences_fully_right']['verdict'] == 'not_measured'
@@ -364,7 +367,7 @@ def timeline_api(
 
 def grounding(api: FakeApi) -> dict[str, Any]:
     sets = data.Sets(VOCAB, [EXPECTED], [], [])
-    ctx = lu.Ctx(api, 'p', None, sets, {}, names=names())  # type: ignore[arg-type]
+    ctx = lu.Ctx(api, 'p', NO_WORK, sets, {}, names=names())
     return lu.row_grounding(ctx, lu.bars_by_name('grounding'))[0]
 
 
@@ -866,7 +869,7 @@ def test_a_library_lacking_what_the_sets_need_lists_the_sentences_and_is_not_ref
     api.routes[lu.UNDERSTAND] = lambda q, **_: answer(
         [chip('date', 'x', 'yesterday', {'taken_from': '2026-12-02', 'taken_to': '2026-12-02'})]
     )
-    ctx = lu.Ctx(api, 'p', None, sets, {})  # type: ignore[arg-type]
+    ctx = lu.Ctx(api, 'p', NO_WORK, sets, {})
     lu.check_preconditions(ctx)
     assert ctx.not_in_library
     assert set(ctx.not_in_library) <= {r['id'] for r in sets.sentences}
@@ -1218,7 +1221,7 @@ def test_the_precondition_moves_the_sets_to_the_stacks_day_instead_of_refusing()
     sets = data.Sets(
         real_sets().vocabulary, [date_row('yesterday', '2026-07-14..2026-07-14')], [], []
     )
-    ctx = lu.Ctx(api, 'p', None, sets, {})  # type: ignore[arg-type]
+    ctx = lu.Ctx(api, 'p', NO_WORK, sets, {})
     lu.check_preconditions(ctx)
     assert ctx.sets.sentences[0]['chips'][0]['value'] == '2026-12-02..2026-12-02'
     assert ctx.day == {
@@ -1245,7 +1248,7 @@ def test_pinning_the_day_leaves_questions_without_expected_chips_alone() -> None
         }
     )
     sets = real_sets()
-    ctx = lu.Ctx(api, 'p', None, sets, {})  # type: ignore[arg-type]
+    ctx = lu.Ctx(api, 'p', NO_WORK, sets, {})
     lu.pin_day(ctx)
     assert ctx.sets.questions == sets.questions
     assert ctx.day['stack_day'] == '2026-12-03'
@@ -1268,7 +1271,7 @@ def test_the_question_truth_reads_its_date_spans_at_the_day_the_stack_serves(
         )
         + '\n'
     )
-    ctx = lu.Ctx(FakeApi({}), 'p', None, sets, {}, questions_expected=truth)  # type: ignore[arg-type]
+    ctx = lu.Ctx(FakeApi({}), 'p', NO_WORK, sets, {}, questions_expected=truth)
     ctx.day = {'stack_day': '2026-12-06'}
     chips = lu.question_truth_at_the_stack_day(ctx, truth)['QH006']['chips']
     assert {'kind': 'date', 'value': '2026-11-01..2026-11-30'} in chips

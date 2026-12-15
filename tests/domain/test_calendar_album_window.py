@@ -104,7 +104,9 @@ def test_the_day_the_clock_changes_is_read_on_the_wall_clock() -> None:
 def test_the_album_window_contains_the_match_window_and_leaves_its_score_alone(
     entry: Entry,
 ) -> None:
-    lo, hi = album_window(entry)  # type: ignore[misc]
+    window = album_window(entry)
+    assert window is not None
+    lo, hi = window
     match = window_of(entry.start_at, entry.end_at, entry.start_date, entry.end_date, 'UTC')
     assert match is not None
     assert lo <= match[0]

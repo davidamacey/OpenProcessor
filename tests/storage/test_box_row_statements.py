@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import re
 import uuid
+from typing import Any
 
 import pytest
 
@@ -25,9 +26,9 @@ from src.domain.item_filter import ItemFilter
 from src.domain.region_text import BoxTextQuery
 
 
-def _items(bf: BoxPageFilter, item_where: str = '', **kw: object) -> tuple[str, Binder]:
+def _items(bf: BoxPageFilter, item_where: str = '', **kw: Any) -> tuple[str, Binder]:
     b = Binder(prefix='bx')
-    return box_items_statement(bf, item_where, b, after=kw.get('after'), limit=51), b  # type: ignore[arg-type]
+    return box_items_statement(bf, item_where, b, after=kw.get('after'), limit=51), b
 
 
 def _rows(bf: BoxPageFilter) -> tuple[str, Binder]:

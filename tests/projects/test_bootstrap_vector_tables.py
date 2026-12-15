@@ -55,7 +55,8 @@ def _fake_db(monkeypatch: pytest.MonkeyPatch, *, taken: bool) -> list[Any]:
 @pytest.mark.asyncio
 async def test_the_create_branch_creates_the_vector_tables(monkeypatch: pytest.MonkeyPatch) -> None:
     tables = _fake_db(monkeypatch, taken=False)
-    assert await bootstrap.bootstrap_default_project() == 'record:row'  # type: ignore[comparison-overlap]
+    created: object = await bootstrap.bootstrap_default_project()
+    assert created == 'record:row'
     assert tables == ['record:row']
 
 
@@ -64,5 +65,6 @@ async def test_an_existing_default_project_is_given_no_tables(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     tables = _fake_db(monkeypatch, taken=True)
-    assert await bootstrap.bootstrap_default_project() == 'record:existing'  # type: ignore[comparison-overlap]
+    existing: object = await bootstrap.bootstrap_default_project()
+    assert existing == 'record:existing'
     assert tables == []

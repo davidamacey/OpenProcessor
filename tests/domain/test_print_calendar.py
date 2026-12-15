@@ -6,6 +6,7 @@ import calendar
 import random
 from collections.abc import Mapping, Sequence
 from pathlib import Path
+from typing import Any
 
 import pytest
 from PIL import ImageFont
@@ -51,7 +52,7 @@ def _calendar(
     profile: Profile = OFFICE,
     page_size: PageSize = A4,
     photos: Mapping[tuple[int, int], BookPhoto] | None = None,
-    **kw: object,
+    **kw: Any,
 ) -> pc.CalendarLayout:
     return pc.layout_calendar(
         year,
@@ -62,7 +63,7 @@ def _calendar(
         profile,
         page_size,
         title='Our year',
-        **kw,  # type: ignore[arg-type]
+        **kw,
     )
 
 

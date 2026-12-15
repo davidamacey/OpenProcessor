@@ -11,6 +11,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import time
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
@@ -77,8 +78,8 @@ class FakeProvider:
         document.update(self.document_changes)
         return {k: v for k, v in document.items() if v is not None}
 
-    def key_set(self) -> dict[str, Any]:
-        return KeySet(list(self.keys)).as_dict(private=False)  # type: ignore[return-value]
+    def key_set(self) -> Mapping[str, object]:
+        return KeySet(list(self.keys)).as_dict(private=False)
 
     def handler(self, request: httpx2.Request) -> httpx2.Response:
         path = request.url.path

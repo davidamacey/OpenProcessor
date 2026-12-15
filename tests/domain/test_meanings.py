@@ -3,6 +3,8 @@ phrase rejects, the threshold edge is inclusive, each guard, the group rule, and
 
 from __future__ import annotations
 
+from typing import Any
+
 import numpy as np
 import pytest
 from pydantic import ValidationError
@@ -75,14 +77,14 @@ def test_a_photo_that_fails_a_guard_does_not_match() -> None:
     assert matches(scores, 0.5, ok).tolist() == [True, False]
 
 
-def _facts(**given: object) -> PhotoFacts:
+def _facts(**given: Any) -> PhotoFacts:
     base: dict[str, object] = {
         'class_names': frozenset(),
         'camera_make_empty': False,
         'text_area': 0.0,
         'has_faces': False,
     }
-    return PhotoFacts(**{**base, **given})  # type: ignore[arg-type]
+    return PhotoFacts(**{**base, **given})
 
 
 def test_require_classes_needs_at_least_one_and_forbid_classes_none() -> None:
@@ -290,7 +292,7 @@ def test_a_meaning_with_no_entry_and_no_floor_is_not_scored() -> None:
 # --- the body model of the document ---------------------------------------------------------------
 
 
-def _entry(**changes: object) -> dict[str, object]:
+def _entry(**changes: Any) -> dict[str, object]:
     return {
         'name': 'beach',
         'kind': 'theme',

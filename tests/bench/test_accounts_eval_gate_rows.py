@@ -190,10 +190,9 @@ def _proxy_ctx(
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, json={'sessions': [{'ip': a} for a in sources.values()]})
 
-    ctx = make_ctx(tmp_path, handler, extra=extra)
+    ctx = make_ctx(tmp_path, handler, front_sessions=True, extra=extra)
     ctx.stack = Stack('op-ch13-gate', tmp_path, tmp_path, runner=runner)
     ctx.people = {'px1': Person('px1', 'px1@example.test', 'pw')}
-    ctx.session = lambda _name: front(handler)
     return ctx
 
 
@@ -284,12 +283,12 @@ def _restore_ctx(tmp_path: Path, calls: list[str], *, keeps: bool) -> Any:
     ctx = make_ctx(
         tmp_path,
         handler,
+        front_sessions=True,
+        quiet_remember=True,
         extra={'backup_cmd': 'backup', 'restore_cmd': 'restore', 'fresh_restore_cmd': 'fresh'},
     )
     ctx.stack = Stack('op-ch13-gate', tmp_path, tmp_path, runner=runner)
     ctx.people = {'a': Person('a', 'a@example.test', 'pw-a')}
-    ctx.session = lambda _name: front(handler)
-    ctx.remember = lambda _secret: None
     return ctx
 
 

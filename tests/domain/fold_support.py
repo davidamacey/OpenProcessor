@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from src.config.ingest_profiles import ingest_primary_name
 from src.domain.claim_builders import ItemView
@@ -29,6 +29,7 @@ if TYPE_CHECKING:
 
     from src.domain.claim_payloads import Box4
     from src.domain.fold_state import ItemFold
+    from src.domain.results import AnalyserKind, OpinionOutcome, OpinionSource
 
 BASE = datetime(2026, 1, 1, tzinfo=UTC)
 PRIMARY = ingest_primary_name()
@@ -66,13 +67,13 @@ def detection(
     *,
     bbox: Box4 = BOX,
     at: float = 0,
-    kind: str = 'detector',
+    kind: AnalyserKind = 'detector',
     class_name: str | None = 'car',
     import_id: str | None = None,
     analyser_id: int = 1,
 ) -> DetectionResult:
     return DetectionResult(
-        analyser_kind=kind,  # type: ignore[arg-type]
+        analyser_kind=kind,
         analyser_name=PRIMARY,
         analyser_version='1',
         bbox=bbox,
@@ -84,21 +85,21 @@ def detection(
 
 
 def opinion(
-    source: str,
+    source: OpinionSource,
     class_name: str | None,
     *,
     at: float = 1,
-    outcome: str = 'matched',
-    **extra: object,
+    outcome: OpinionOutcome = 'matched',
+    **extra: Any,
 ) -> ClassOpinion:
     extra.setdefault('analyser_id', SOURCE_ANALYSER[source])
     return ClassOpinion(
-        source=source,  # type: ignore[arg-type]
+        source=source,
         analyser_name=PRIMARY if source == 'classifier' else source,
-        outcome=outcome,  # type: ignore[arg-type]
+        outcome=outcome,
         created_at=t(at),
         class_name=class_name,
-        **extra,  # type: ignore[arg-type]
+        **extra,
     )
 
 
@@ -108,9 +109,9 @@ def machine_box(
     *,
     state: str = 'proposed',
     seq: int = 1,
-    **extra: object,
+    **extra: Any,
 ) -> MachineBox:
-    return MachineBox(box_id=box_id, bbox=bbox, state=state, region_seq=seq, **extra)  # type: ignore[arg-type]
+    return MachineBox(box_id=box_id, bbox=bbox, state=state, region_seq=seq, **extra)
 
 
 @dataclass

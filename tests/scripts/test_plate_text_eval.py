@@ -14,6 +14,7 @@ from scipy.stats import binomtest
 
 from scripts.bench import library_eval_plate_text as ev
 from scripts.research.plates import score
+from tests._fake_args import fake_as
 
 
 if TYPE_CHECKING:
@@ -647,7 +648,7 @@ def test_no_active_profile_is_a_route_refusal_not_a_key_error() -> None:
             return {'region_profile': None}
 
     with pytest.raises(ev.RouteRefusedError, match='no active region profile'):
-        ev.box_write_limit(NoProfile())  # type: ignore[arg-type]
+        ev.box_write_limit(fake_as(ev.HttpApi, NoProfile()))
 
 
 def test_a_region_stage_box_never_stands_in_for_a_truth_box(tmp_path: Path, data: Path) -> None:

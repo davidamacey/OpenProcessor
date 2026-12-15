@@ -38,6 +38,7 @@ from src.domain.processing_choice import (
 )
 from src.domain.processing_plan import ALLOWED, PlanRequest, RouteKey, resolve
 from src.domain.stage_choice import ChoiceError, ChoiceErrorReason, Switch
+from tests._fake_args import fake_as
 
 
 def _set(name: PresetName, kind: ChoiceKind) -> frozenset[ProcessingStage]:
@@ -161,8 +162,8 @@ class TestPresets:
         )
 
     def test_preset_named_matches_only_an_exact_set(self) -> None:
-        def named(stages: set[str]) -> str:
-            return preset_named('library', frozenset(stages))  # type: ignore[arg-type]
+        def named(stages: set[ProcessingStage]) -> str:
+            return preset_named('library', frozenset(stages))
 
         assert named({'detect', 'region'}) == 'detect_and_label'
         assert named({'detect'}) == 'custom'
@@ -470,7 +471,9 @@ class TestStoredChoice:
     @pytest.mark.parametrize('stored', [['detect'], 'full', 3, True])
     def test_a_document_that_is_not_an_object_is_refused(self, stored: object) -> None:
         with pytest.raises(ChoiceError) as err:
-            stored_choice('library', stored, allowed=faces_switch(True), on=faces_switch(True))  # type: ignore[arg-type]
+            stored_choice(
+                'library', fake_as(dict, stored), allowed=faces_switch(True), on=faces_switch(True)
+            )
         assert err.value.reason == 'stored_malformed'
 
     def test_a_non_bool_value_is_refused(self) -> None:

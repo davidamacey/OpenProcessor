@@ -288,12 +288,13 @@ class MemoryConfig:
             if ax != axis or pid not in self._visible() or ref.config_id is None:
                 continue
             doc = self.docs[ref.config_id]
+            assert ref.revision is not None
             out.append(
                 repo.ActiveBody(
                     self.slugs[pid],
                     doc.name,
                     ref.revision or 0,
-                    doc.revisions[ref.revision]['body'],  # type: ignore[index]
+                    doc.revisions[ref.revision]['body'],
                 )
             )
         return sorted(out, key=lambda a: a.slug)

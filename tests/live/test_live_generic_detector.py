@@ -126,6 +126,5 @@ def test_region_box_edit_reports_the_vector_refresh(api_client: Any) -> None:
     r = api_client.put(
         f'/crops/{crop_id}/regions', json={'boxes': [{'box_id': rows[0].get('region_box_id')}]}
     )
-    if r.status_code != 200:
-        pytest.skip(f'region edit refused on this harness: {r.status_code}')
+    assert r.status_code == 200, r.text
     assert set(r.json()['vector_refresh']) == {'embedded', 'pending'}

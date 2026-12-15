@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from typing import Any
+from typing import Any, get_args
 
 import pytest
 from pydantic import BaseModel, ValidationError
@@ -57,7 +57,7 @@ def test_the_settings_examples_show_raw_and_off() -> None:
 
 def test_the_settings_offer_off_and_raw_only() -> None:
     assert MODES_OFFERED == ('off', 'raw')
-    assert set(PlateTextMode.__args__) == set(MODES_OFFERED)  # type: ignore[attr-defined]
+    assert set(get_args(PlateTextMode)) == set(MODES_OFFERED)
     keyed = {**_example(PrivacySettings), 'plate_mode': 'keyed'}
     with pytest.raises(ValidationError):
         PrivacySettings.model_validate(keyed)

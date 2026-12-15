@@ -4,7 +4,7 @@ stored cues. Pure functions; the VTT is the shape OpenTranscribe's own renderer 
 
 from __future__ import annotations
 
-from typing import get_args
+from typing import Any, get_args
 
 import pytest
 from clients._fake_opentranscribe import VTT
@@ -14,7 +14,7 @@ from src.domain.webvtt import MAX_BYTES, MAX_CUES, CaptionRefusedError
 from src.schemas.curation.library_video_analysis import TranscriptState
 
 
-def facts(**kw: object) -> rules.TranscriptFacts:
+def facts(**kw: Any) -> rules.TranscriptFacts:
     base: dict[str, object] = {
         'switch_on': True,
         'configured': True,
@@ -24,7 +24,7 @@ def facts(**kw: object) -> rules.TranscriptFacts:
         'ledger_reason': None,
         'speech_row': False,
     }
-    return rules.TranscriptFacts(**{**base, **kw})  # type: ignore[arg-type]
+    return rules.TranscriptFacts(**{**base, **kw})
 
 
 # --- words ----------------------------------------------------------------------------------

@@ -19,8 +19,9 @@ from _sharing_rows import bulk_photos, library, link, link_session, partner
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from psycopg import errors
-from sqlalchemy import text
+from sqlalchemy import Connection, text
 from sqlalchemy.exc import DBAPIError, ProgrammingError
+from sqlalchemy.orm import Session
 
 from src.core.db_session import install_database_error_handlers
 from src.db import session as session_mod
@@ -37,6 +38,7 @@ from src.db.session import (
 )
 from src.domain.share_words import SHARE_NOT_FOUND_WORDS
 from src.schemas.curation.config_common import error_body
+from tests._fake_args import fake_as
 
 
 # --- the Python side ---------------------------------------------------------------------------------
@@ -57,7 +59,9 @@ def _begin_under(actor_cm: Any) -> dict[str, Any]:
         token = session_mod._scope.set(session_mod.Scope('project', str(uuid.uuid4())))
         try:
             with actor_cm():
-                session_mod._reapply_scope(None, None, recorder)  # type: ignore[arg-type]
+                session_mod._reapply_scope(
+                    fake_as(Session, None), None, fake_as(Connection, recorder)
+                )
         finally:
             session_mod._scope.reset(token)
 

@@ -11,6 +11,7 @@ from src.domain.region_text import (
     VARIANT_MAX_KEY,
     BoxTextQuery,
     FuzzyNotSupportedError,
+    TextMatch,
     box_text_query,
 )
 
@@ -49,9 +50,9 @@ def test_the_longest_and_shortest_keys_are_served() -> None:
 
 
 @pytest.mark.parametrize('match', ['exact', 'fragment'])
-def test_the_edit_budget_changes_only_the_fuzzy_form(match: str) -> None:
-    one = box_text_query('AB12CD', match, {}, '[A-Z0-9]')  # type: ignore[arg-type]
-    two = box_text_query('AB12CD', match, {}, '[A-Z0-9]', max_edits=2)  # type: ignore[arg-type]
+def test_the_edit_budget_changes_only_the_fuzzy_form(match: TextMatch) -> None:
+    one = box_text_query('AB12CD', match, {}, '[A-Z0-9]')
+    two = box_text_query('AB12CD', match, {}, '[A-Z0-9]', max_edits=2)
     assert one == two
 
 

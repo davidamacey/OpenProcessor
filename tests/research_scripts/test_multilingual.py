@@ -6,7 +6,7 @@ import csv
 import io
 import json
 import zipfile
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 import pytest
@@ -374,8 +374,8 @@ class _Client:
         self.chat = self
         self.completions = self
 
-    def create(self, **kw: object) -> object:
-        text = kw['messages'][1]['content']  # type: ignore[index]
+    def create(self, **kw: Any) -> object:
+        text = kw['messages'][1]['content']
         self.sent.append(text)
         msg = type('M', (), {'content': json.dumps({'english': f'en {text}'})})
         return type('R', (), {'choices': [type('C', (), {'message': msg})]})

@@ -71,7 +71,8 @@ def _register() -> dict[type, type]:
     common = sys.modules.setdefault('models.common', types.ModuleType('models.common'))
     yolo = sys.modules.setdefault('models.yolo', types.ModuleType('models.yolo'))
     models = sys.modules.setdefault('models', types.ModuleType('models'))
-    models.common, models.yolo = common, yolo  # type: ignore[attr-defined]
+    vars(models)['common'] = common
+    vars(models)['yolo'] = yolo
     subs: dict[type, type] = {}
     for base, name in _NAMES.items():
         sub = type(name, (base,), {'__module__': 'models.common'})
@@ -79,7 +80,8 @@ def _register() -> dict[type, type]:
         subs[base] = sub
     detect = type('Detect', (nn.Module,), {'__module__': 'models.yolo'})
     model = type('Model', (nn.Module,), {'__module__': 'models.yolo'})
-    yolo.Detect, yolo.Model = detect, model  # type: ignore[attr-defined]
+    vars(yolo)['Detect'] = detect
+    vars(yolo)['Model'] = model
     subs[nn.Module] = detect
     subs[nn.Sequential] = model
     return subs

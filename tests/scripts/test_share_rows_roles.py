@@ -10,6 +10,8 @@ import httpx
 
 from scripts.bench import _share_rows_roles as roles
 from scripts.bench._share_http import Answer
+from scripts.bench._share_run import Run
+from tests._fake_args import fake_as
 from tests.scripts.test_share_eval import stub_front
 
 
@@ -59,11 +61,12 @@ def test_the_trash_the_upload_row_reads_holds_every_page() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         if request.method == 'DELETE':
             return delete
-        return owner.transport.handle_request(request)  # type: ignore[union-attr]
+        assert owner.transport is not None
+        return owner.transport.handle_request(request)
 
     caller = stub_front(handler)
     run = SimpleNamespace(person=lambda _name: caller, world=SimpleNamespace(lib=lambda: '/lib'))
-    (check,) = roles.remove_link_uploads(run, {'link_id': 'link-1'}, uploaded)  # type: ignore[arg-type]
+    (check,) = roles.remove_link_uploads(fake_as(Run, run), {'link_id': 'link-1'}, uploaded)
     assert check.ok, check.measured
 
 
@@ -187,7 +190,7 @@ def test_the_copy_step_adds_the_job_error_only_when_the_copy_failed(
             projects={'faces_b': 'fb'},
         ),
     )
-    (check,) = roles.contributor_copy(run)  # type: ignore[arg-type]
+    (check,) = roles.contributor_copy(fake_as(Run, run))
     assert check.measured['job_error'] == {
         'answered': 200,
         'error_code': 'boom',

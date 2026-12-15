@@ -9,8 +9,9 @@ from typing import Any
 
 import pytest
 
+from src.db.repos.jobs import JobRow
 from src.services.jobs import service
-from tests._fake_args import fake_session
+from tests._fake_args import fake_as, fake_session
 
 
 PROJECT = uuid.uuid4()
@@ -45,7 +46,7 @@ async def test_send_wakes_once_and_dispatches_each_job_then_forgets_them(
     jobs = [SimpleNamespace(id=uuid.uuid4()) for _ in range(3)]
     outbox = service.Outbox()
     for job in jobs:
-        outbox.add(job)  # type: ignore[arg-type]
+        outbox.add(fake_as(JobRow, job))
     await outbox.send(fake_session(object()), PROJECT)
     await outbox.send(fake_session(object()), PROJECT)
     assert sent == jobs

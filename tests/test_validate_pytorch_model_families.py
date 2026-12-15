@@ -72,8 +72,8 @@ def test_an_original_yolov5_checkpoint_with_a_class_outside_the_list_is_refused_
     tmp_path: Path,
 ) -> None:
     pkg, mod = ModuleType('models'), ModuleType('models.common')
-    mod.Mystery = Mystery  # type: ignore[attr-defined]
-    pkg.common = mod  # type: ignore[attr-defined]
+    vars(mod)['Mystery'] = Mystery
+    vars(pkg)['common'] = mod
     sys.modules.update({'models': pkg, 'models.common': mod})
     ckpt = tmp_path / 'fork.pt'
     try:

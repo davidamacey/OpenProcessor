@@ -8,7 +8,7 @@ lock would not be safe to pool.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import pytest
 from sqlalchemy.pool import NullPool
@@ -32,8 +32,8 @@ def _db_env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
 
 def test_a_tick_runs_on_a_bounded_pool_that_fails_fast() -> None:
     async def body() -> tuple[type, int, int, int]:
-        pool = current_async_engine().sync_engine.pool
-        return type(pool), pool.size(), pool._max_overflow, pool.timeout()  # type: ignore[attr-defined]
+        pool: Any = current_async_engine().sync_engine.pool
+        return type(pool), pool.size(), pool._max_overflow, pool.timeout()
 
     probed = run_periodic('probe', body())
     assert probed is not None  # a tick is skipped only while the install is in maintenance

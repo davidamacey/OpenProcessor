@@ -144,7 +144,7 @@ async def test_circuit_recovers_after_60s_window() -> None:
 
 
 @pytest.mark.asyncio
-async def test_bounded_retry_on_read_timeout() -> None:
+async def test_bounded_retry_on_read_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
     """ReadTimeout then success on retry 2 — call succeeds + retry counter ticks."""
     from src.services.curation.metrics import OP_SEGMENTER_REQUEST_RETRIES_TOTAL
 
@@ -170,16 +170,12 @@ async def test_bounded_retry_on_read_timeout() -> None:
     # Patch asyncio.sleep to a no-op so the test doesn't actually wait 1s.
     import asyncio as _asyncio
 
-    real_sleep = _asyncio.sleep
-
     async def _no_sleep(_s: float) -> None:
         return None
 
-    _asyncio.sleep = _no_sleep  # type: ignore[assignment]
-    try:
+    with monkeypatch.context() as patch:
+        patch.setattr(_asyncio, 'sleep', _no_sleep)
         cand = await sam.segment(_CROP_BYTES)
-    finally:
-        _asyncio.sleep = real_sleep
 
     assert cand is not None
     assert seq['n'] == 2, 'expected 1 timeout + 1 retry-success = 2 calls'

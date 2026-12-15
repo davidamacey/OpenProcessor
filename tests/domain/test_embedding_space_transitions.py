@@ -4,7 +4,7 @@ refuses a retired space (so no existing route brings one back)."""
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
-from typing import Any
+from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
@@ -12,6 +12,10 @@ from src.domain.embedding_spaces import TRANSITIONS, EmbeddingSpaceError, Status
 from src.services.embedding_spaces import start
 from tests._fake_args import fake_session
 from tests.embedding_spaces._switch_world import KEY_CLIP, PROJECT, space
+
+
+if TYPE_CHECKING:
+    from src.services.embedding_spaces.capacity import SpaceCapacity
 
 
 def test_a_retired_space_can_only_become_pending() -> None:
@@ -41,7 +45,7 @@ async def test_the_generic_build_still_refuses_a_retired_space(
         await start.build_again(
             fake_session(object()),
             PROJECT,
-            object(),  # type: ignore[arg-type]
+            cast('SpaceCapacity', object()),
             target=Target.FRAME,
             key=KEY_CLIP,
             mode=start.ReindexMode.BUILD,

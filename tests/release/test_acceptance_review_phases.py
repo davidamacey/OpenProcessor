@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from typing import Any
 
 import pytest
 
@@ -162,7 +163,13 @@ def _label_ops_world(
                   'class_source': 'vlm', 'test_holdout': True}  # fmt: skip
     items['v'] = {'crop_id': 'v', 'class_id': 0, 'label_validated': True,
                   'class_source': 'human', 'test_holdout': False}  # fmt: skip
-    world = {'items': items, 'ops': [], 'undone': False, 'prior': {}, 'undo_result': {}}
+    world: dict[str, Any] = {
+        'items': items,
+        'ops': [],
+        'undone': False,
+        'prior': {},
+        'undo_result': {},
+    }
 
     def crops(_p, q):
         if q.get('ids'):
@@ -180,7 +187,7 @@ def _label_ops_world(
             items[i].update(class_id=body['class_id'], label_validated=True, class_source='human')
         if holdout_moves:
             items['h']['class_id'] = 5
-        world['ops'].append('op1')  # type: ignore[attr-defined]
+        world['ops'].append('op1')
         return 202, {'op_id': 'op1', 'job_id': 'jb', 'status': 'queued'}
 
     def listing(_p):
@@ -191,15 +198,19 @@ def _label_ops_world(
     def undo(payload):
         dry = json.loads(payload).get('dry_run', True)
         if dry and not dry_run_writes:
-            return 200, {'op_id': 'op1', 'dry_run': True, 'restored': len(world['prior']),  # type: ignore[arg-type]
-                         'matched': len(world['prior'])}  # type: ignore[arg-type]  # fmt: skip
+            return 200, {
+                'op_id': 'op1',
+                'dry_run': True,
+                'restored': len(world['prior']),
+                'matched': len(world['prior']),
+            }
         if world['undone']:
             return 409, {'detail': {'error': 'already_undone'}}
         world['undone'] = True
         if undo_works:
-            for i, old in world['prior'].items():  # type: ignore[attr-defined]
+            for i, old in world['prior'].items():
                 items[i].update(old)
-        world['undo_result'] = {'op_id': 'op1', 'dry_run': False, 'restored': len(world['prior']),  # type: ignore[arg-type]
+        world['undo_result'] = {'op_id': 'op1', 'dry_run': False, 'restored': len(world['prior']),
                                 'kept_changed': 0, 'kept_holdout': 0}  # fmt: skip
         return 202, {'op_id': 'op1', 'job_id': 'ju', 'status': 'queued'}
 
@@ -207,7 +218,7 @@ def _label_ops_world(
         return 200, {
             'job_id': 'jb',
             'status': 'completed',
-            'result': {'updated': len(world['prior'])},  # type: ignore[arg-type]
+            'result': {'updated': len(world['prior'])},
         }
 
     def undo_job_view(_p):

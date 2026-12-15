@@ -5,18 +5,25 @@ the precondition, and the row's place in EK10's script (own project, chosen by n
 from __future__ import annotations
 
 import json
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
-from scripts.bench import _eval_event_meanings as em, library_eval_understand as lu
+from scripts.bench import (
+    _eval_event_meanings as em,
+    _eval_understand_data as data,
+    library_eval_understand as lu,
+)
 from scripts.bench._eval_api import EXIT_TOO_FEW, exit_code
 from scripts.bench._eval_run_ch9 import UnregisteredBarError
+from tests._fake_args import fake_as
 
 
 if TYPE_CHECKING:
     import argparse
     from pathlib import Path
+
+    from scripts.bench._eval_api import Api
 
 BARS = {b.name: b for b in em.event_meaning_bars()}
 
@@ -335,7 +342,7 @@ def test_split_and_missing_groups_are_counted_apart(capsys: pytest.CaptureFixtur
 
 
 def test_without_the_manifest_the_row_is_not_measured(tmp_path: Path) -> None:
-    ctx = lu.Ctx(FakeApi(), 'p', tmp_path, None, {})  # type: ignore[arg-type]
+    ctx = lu.Ctx(FakeApi(), 'p', tmp_path, fake_as(data.Sets, None), {})
     (row,) = lu.row_event_meanings(ctx, BARS)
     assert (row['bar'], row['verdict']) == (em.RECALL, 'not_measured')
 
@@ -392,7 +399,7 @@ def test_with_no_adopted_cut_the_row_says_so_and_reads_nothing(
 ) -> None:
     monkeypatch.setattr(em, 'ADOPTED', ())
     manifest, _names = _scenario()
-    rows = em.row_event_meanings(NoCall(), BARS, manifest)  # type: ignore[arg-type]
+    rows = em.row_event_meanings(cast('Api', NoCall()), BARS, manifest)
     (row,) = rows
     assert row['verdict'] == 'ledger'
     assert row['reason'] == 'not applicable: no adopted event cut'

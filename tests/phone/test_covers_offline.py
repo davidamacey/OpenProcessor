@@ -104,7 +104,7 @@ def client(world: _World, monkeypatch: pytest.MonkeyPatch) -> TestClient:
     monkeypatch.setattr(phone_router, 'current_project_id', lambda: PROJECT)
     app = FastAPI()
     app.include_router(phone_router.router)
-    app.add_exception_handler(RequestRejectedError, request_rejected_response)  # type: ignore[arg-type]
+    app.exception_handler(RequestRejectedError)(request_rejected_response)
     app.dependency_overrides[phone_router.require_phone_library] = lambda: None
     app.dependency_overrides[get_db] = lambda: None
     return TestClient(app)

@@ -24,6 +24,7 @@ from src.db.repos import (
     phone_sync,
 )
 from src.services.backup import post_restore
+from tests._fake_args import fake_as
 
 
 if TYPE_CHECKING:
@@ -114,7 +115,7 @@ def _plain_job_rows(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_the_horizon_is_read_before_anything_is_written_and_events_are_emptied() -> None:
     session = RecordingSession()
-    settled = post_restore.settle(session, RUN_ID, KEPT)  # type: ignore[arg-type]
+    settled = post_restore.settle(fake_as(Session, session), RUN_ID, KEPT)
     assert session.index(runs_repo.SETTLED_XID_SQL) == 0
     assert session.index(runs_repo.TRUNCATE_EVENTS_SQL) == 1
     assert settled.settled_xid == '1200'
@@ -125,7 +126,7 @@ def test_both_added_xid_columns_are_settled_to_the_horizon_and_the_claims_trigge
     None
 ):
     session = RecordingSession()
-    post_restore.settle(session, RUN_ID, KEPT)  # type: ignore[arg-type]
+    post_restore.settle(fake_as(Session, session), RUN_ID, KEPT)
     photos = session.index(runs_repo.SETTLE_PHOTOS_SQL)
     off = session.index(runs_repo.CLAIMS_TRIGGER_OFF_SQL)
     claims = session.index(runs_repo.SETTLE_CLAIMS_SQL)
@@ -141,7 +142,7 @@ def test_the_phone_sync_is_settled_to_the_same_horizon_before_the_restore_row_cl
     """Chapter 16's part of step 6 (``services/phone/restore.py``): every mark, checkpoint and floor of
     every library, at the horizon the ``added_xid`` columns were settled to."""
     session = RecordingSession()
-    post_restore.settle(session, RUN_ID, KEPT)  # type: ignore[arg-type]
+    post_restore.settle(fake_as(Session, session), RUN_ID, KEPT)
     sqls = [sql for sql, _params in session.statements]
     phone = [
         sqls.index(sql)
@@ -158,7 +159,7 @@ def test_the_phone_sync_is_settled_to_the_same_horizon_before_the_restore_row_cl
 
 def test_every_restored_running_job_is_moved_by_the_reapers_rule_after_its_lease_ends() -> None:
     session = RecordingSession(live_jobs=2 * jobs_reaper.BATCH + 5)
-    settled = post_restore.settle(session, RUN_ID, KEPT)  # type: ignore[arg-type]
+    settled = post_restore.settle(fake_as(Session, session), RUN_ID, KEPT)
     expire = session.index(runs_repo.EXPIRE_LEASES_SQL)
     lose = session.index(jobs_reaper._LOSE)
     assert expire < lose
@@ -171,7 +172,7 @@ def test_the_gpu_reservations_of_the_jobs_just_interrupted_are_released_after_th
 ):
     """The arbiter's periodic task is opt-in, so step 6 itself frees the cards a restored job held."""
     session = RecordingSession(live_jobs=3)
-    post_restore.settle(session, RUN_ID, KEPT)  # type: ignore[arg-type]
+    post_restore.settle(fake_as(Session, session), RUN_ID, KEPT)
     release = session.index(gpu_arbiter._RELEASE_DEAD)
     assert release > session.index(jobs_reaper._LOSE)
     assert release < session.index(runs_repo.FINISH_RESTORE_SQL)
@@ -180,7 +181,7 @@ def test_the_gpu_reservations_of_the_jobs_just_interrupted_are_released_after_th
 
 def test_the_restore_row_is_closed_with_the_kept_database_and_the_size_restored() -> None:
     session = RecordingSession()
-    post_restore.settle(session, RUN_ID, KEPT)  # type: ignore[arg-type]
+    post_restore.settle(fake_as(Session, session), RUN_ID, KEPT)
     params = session.statements[session.index(runs_repo.FINISH_RESTORE_SQL)][1]
     assert params['run_id'] == RUN_ID
     assert params['detail'] == {
@@ -197,7 +198,7 @@ def test_the_restore_row_is_closed_with_the_kept_database_and_the_size_restored(
 def test_a_restored_database_without_the_restore_row_is_refused() -> None:
     session = RecordingSession(restore_row=False)
     with pytest.raises(post_restore.PostRestoreError, match=str(RUN_ID)):
-        post_restore.settle(session, RUN_ID, KEPT)  # type: ignore[arg-type]
+        post_restore.settle(fake_as(Session, session), RUN_ID, KEPT)
 
 
 # --- against PostgreSQL (pending the wave run) -------------------------------------------------------------

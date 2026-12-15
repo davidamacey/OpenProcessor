@@ -16,7 +16,7 @@ import dataclasses
 import io
 import uuid
 from contextlib import contextmanager
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, cast, get_args
 
 import numpy as np
 from _records_world import _create_vector_tables, make_project_row, project_lock_key
@@ -32,7 +32,7 @@ from psycopg.types.json import Jsonb
 from src.clients import photo_path
 from src.config.curation_accessors import base_curation_config
 from src.config.project_context import bind_project
-from src.config.projects import ProjectRecord, new_project_record
+from src.config.projects import ProjectRecord, ProjectStatus, new_project_record
 from src.services.classes import registry as class_registry
 from src.services.curation.image_item_write import create_drawn_item
 from src.services.curation.location_policy_store import get_location_policy
@@ -143,7 +143,10 @@ class RecordWorld:
     ) -> ProjectRecord:
         """A project with its row, default spaces, vector tables and ``classes`` (class ids in
         list order, so two projects can number one name differently)."""
-        record = new_project_record(slug, base_curation_config(), status=status)  # type: ignore[arg-type]
+        assert status in get_args(ProjectStatus), status
+        record = new_project_record(
+            slug, base_curation_config(), status=cast('ProjectStatus', status)
+        )
         data = self.tmp / 'projects_data' / slug
         resources = dataclasses.replace(
             record.resources,

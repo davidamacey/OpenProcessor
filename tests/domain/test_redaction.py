@@ -4,12 +4,16 @@ box revision (digest)."""
 from __future__ import annotations
 
 import itertools
-from typing import Any, get_args
+from typing import TYPE_CHECKING, Any, cast, get_args
 
 import pytest
 
 from src.domain import redaction as r
 from src.domain.privacy_display import Action, PrivacyRowError, PrivacyValues
+
+
+if TYPE_CHECKING:
+    from src.domain.redaction_track import Kind, Style
 
 
 pytestmark = pytest.mark.usefixtures('outbound_covers_on')
@@ -18,8 +22,8 @@ ACTIONS = get_args(Action)
 CONTENT = 'ab' * 32
 
 
-def _values(**changed: str) -> PrivacyValues:
-    return PrivacyValues(**changed)  # type: ignore[arg-type]
+def _values(**changed: Action) -> PrivacyValues:
+    return PrivacyValues(**changed)
 
 
 def _box(
@@ -27,10 +31,10 @@ def _box(
     y1: float = 0.2,
     x2: float = 0.3,
     y2: float = 0.4,
-    kind: str = 'face',
-    style: str = 'blur',
+    kind: Kind = 'face',
+    style: Style = 'blur',
 ) -> r.Covered:
-    return r.Covered(kind, style, (x1, y1, x2, y2))  # type: ignore[arg-type]
+    return r.Covered(kind, style, (x1, y1, x2, y2))
 
 
 def _digest(
@@ -52,7 +56,9 @@ def test_a_share_takes_its_own_action_a_share_file_the_stricter_and_an_export_it
 
 
 @pytest.mark.parametrize(('shares', 'exports'), list(itertools.product(ACTIONS, ACTIONS)))
-def test_a_share_file_is_never_less_covered_than_either_surface(shares: str, exports: str) -> None:
+def test_a_share_file_is_never_less_covered_than_either_surface(
+    shares: Action, exports: Action
+) -> None:
     values = _values(face_shares=shares, face_exports=exports)
     order = {a: i for i, a in enumerate(ACTIONS)}
     file_action = r.styles(values, 'share_file').face
@@ -67,12 +73,12 @@ def test_the_in_app_action_never_reaches_a_send() -> None:
 
 def test_an_unknown_send_raises() -> None:
     with pytest.raises(PrivacyRowError):
-        r.styles(PrivacyValues(), 'screen')  # type: ignore[arg-type]
+        r.styles(PrivacyValues(), cast('r.Send', 'screen'))
 
 
 @pytest.mark.parametrize(('face', 'plate'), list(itertools.product(ACTIONS, ACTIONS)))
-def test_the_canonical_text_round_trips_and_is_one_of_the_nine(face: str, plate: str) -> None:
-    styles = r.Styles(face, plate)  # type: ignore[arg-type]
+def test_the_canonical_text_round_trips_and_is_one_of_the_nine(face: Action, plate: Action) -> None:
+    styles = r.Styles(face, plate)
     assert styles.text == f'face={face};plate={plate}'
     assert r.parse_styles(styles.text) == styles
 

@@ -38,6 +38,7 @@ def test_clone_rejects_profile_paired_with_targets_own_stripped_pack(
     from src.config.projects import ProjectRecord, resources_for_new
     from src.services.config_store import get_config_store
     from src.services.config_store.store import reset_config_stores
+    from tests._fake_args import fake_as
 
     def _rec(slug):
         now = datetime.now(UTC).isoformat()
@@ -124,7 +125,7 @@ def test_clone_rejects_profile_paired_with_targets_own_stripped_pack(
             lm._resolve_existing = AsyncMock(return_value=source)
             lm._get_mutable_record = AsyncMock(return_value=target)
             store_mod.run_repo = AsyncMock(return_value=target)
-            records_mod.record_from_row = lambda row: row  # type: ignore[assignment,return-value]
+            records_mod.record_from_row = lambda row: fake_as(ProjectRecord, row)
             reg = MagicMock()
             reg.ensure_fresh = AsyncMock(return_value=None)
             rm.get_project_registry = lambda: reg

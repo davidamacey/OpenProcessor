@@ -6,7 +6,7 @@ from __future__ import annotations
 import uuid
 from contextlib import asynccontextmanager
 from types import SimpleNamespace
-from typing import Any
+from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
@@ -14,6 +14,10 @@ from src.domain.embedding_spaces import EmbeddingSpaceError, Status, Target
 from src.services.embedding_spaces import reindex
 from src.services.embedding_spaces.reindex import EmbeddingReindexParams, ReindexMode
 from tests.embedding_spaces._switch_world import KEY_CLIP, PROJECT, space
+
+
+if TYPE_CHECKING:
+    from src.services.embedding_spaces.reindex import Encoder, ReindexIndex
 
 
 class _Index:
@@ -72,7 +76,9 @@ async def test_a_relist_rebuilds_the_index_of_a_ready_space_and_nothing_else(
     finished = _with_space(monkeypatch, Status.READY)
     index = _Index()
 
-    result = await reindex.run_reindex(_ctx(), index, _Encoder())  # type: ignore[arg-type]
+    result = await reindex.run_reindex(
+        _ctx(), cast('ReindexIndex', index), cast('Encoder', _Encoder())
+    )
 
     assert result == {'mode': 'relist', 'space_key': KEY_CLIP}
     assert index.calls == [f'finish {KEY_CLIP}']
@@ -88,7 +94,7 @@ async def test_a_relist_of_a_space_that_is_not_ready_is_refused(
     index = _Index()
 
     with pytest.raises(EmbeddingSpaceError) as refused:
-        await reindex.run_reindex(_ctx(), index, _Encoder())  # type: ignore[arg-type]
+        await reindex.run_reindex(_ctx(), cast('ReindexIndex', index), cast('Encoder', _Encoder()))
 
     assert refused.value.code == 'embedding_space_state'
     assert index.calls == []

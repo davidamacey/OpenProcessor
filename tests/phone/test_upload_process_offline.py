@@ -264,9 +264,11 @@ async def test_a_stored_and_a_duplicate_photo_delete_their_rows_and_release_the_
     world: World,
 ) -> None:
     first, second = row(1), row(2)
+    assert first.image_id is not None
+    assert second.image_id is not None
     world.batches = [[first, second]]
     world.results[second.content_sha256.hex()] = IngestResult(status='duplicate')
-    world.finish_returns = [first.image_id, second.image_id]  # type: ignore[list-item]
+    world.finish_returns = [first.image_id, second.image_id]
     result = await upload_process.run_job(fake_job_context(Ctx(world)))
     assert result == {'processed': 2}
     names = [n for n, _ in world.calls]
@@ -377,11 +379,12 @@ async def test_a_photo_above_the_engines_limit_names_the_limit_and_a_full_allowa
 @pytest.mark.asyncio
 async def test_the_members_of_a_refused_original_fail_with_it(world: World) -> None:
     refused = row(1)
+    assert refused.image_id is not None
     world.batches = [[refused]]
     world.results[refused.content_sha256.hex()] = IngestResult(
         status='failed', error_kind='decode_failed'
     )
-    world.fail_returns = [refused.image_id]  # type: ignore[list-item]
+    world.fail_returns = [refused.image_id]
     await upload_process.run_job(fake_job_context(Ctx(world)))
     members = [c for c in calls(world, 'fail_members_of') if c[0]]
     assert members == [

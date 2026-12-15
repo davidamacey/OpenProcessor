@@ -124,11 +124,11 @@ def test_the_recipe_id_names_the_module_and_the_function() -> None:
 
 def test_a_declaration_that_is_not_a_seed_is_refused() -> None:
     module = types.ModuleType('m')
-    module.PG_SEED = {'x': 1}  # type: ignore[attr-defined]  # a stand-in module
+    vars(module)['PG_SEED'] = {'x': 1}
     with pytest.raises(TypeError, match='must be a Seed'):
         seed_cache.declared_seed(module, 'PG_SEED')
     assert seed_cache.declared_seed(module, 'PG_MODULE_OWN_SEED') is None
-    module.PG_SEED = Seed(_recipe)  # type: ignore[attr-defined]  # a stand-in module
+    vars(module)['PG_SEED'] = Seed(_recipe)
     assert seed_cache.declared_seed(module, 'PG_SEED') == Seed(_recipe)
 
 

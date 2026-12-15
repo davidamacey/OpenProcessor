@@ -27,11 +27,12 @@ from scripts.bench import (
     _accounts_rows_access as access,
     _accounts_wire as wire,
 )
-from scripts.bench._accounts_ctx import Person
+from scripts.bench._accounts_ctx import Ctx, Person
 from scripts.bench._accounts_http import Client, Reply
 from scripts.bench._accounts_rows_creds import retry_after_s, wait_out_limit
 from scripts.bench._accounts_rows_data import grant_source_roots
 from scripts.bench._accounts_stack import Stack, StackError
+from tests._fake_args import fake_as
 
 
 REPO = Path(__file__).resolve().parents[2]
@@ -358,7 +359,7 @@ def test_the_state_counter_ignores_the_disk_clock_and_sees_a_real_change() -> No
         return httpx.Response(200, json=[])
 
     ctx = SimpleNamespace(slugs={'a_lib': 'lib-a'})
-    read = access._counter(ctx, front(handler))  # type: ignore[arg-type]
+    read = access._counter(fake_as(Ctx, ctx), front(handler))
     assert read() == read()
     before = read()
     state['photos'] = 2
@@ -394,7 +395,7 @@ def test_the_csrf_collection_counts_before_and_after_and_flags_a_change() -> Non
 def test_the_live_project_name_and_odd_names_are_refused() -> None:
     for name in ('openprocessor', 'Op Gate', ''):
         with pytest.raises(SystemExit):
-            Stack(name, None, None)  # type: ignore[arg-type]
+            Stack(name, fake_as(Path, None), fake_as(Path, None))
 
 
 def test_a_command_that_runs_past_its_bound_is_a_stack_error() -> None:
@@ -406,7 +407,7 @@ def test_a_command_that_runs_past_its_bound_is_a_stack_error() -> None:
         calls.append(list(argv))
         return Result(1, '', 'boom')
 
-    stack = Stack('op-ch13-gate', None, None, runner)  # type: ignore[arg-type]
+    stack = Stack('op-ch13-gate', fake_as(Path, None), fake_as(Path, None), runner)
     with pytest.raises(StackError):
         stack.compose('ps')
     assert calls[0][:4] == ['docker', 'compose', '-p', 'op-ch13-gate']
@@ -582,7 +583,7 @@ def test_a_direct_call_runs_the_snippet_in_the_chosen_container_and_reads_its_an
         }
         return Result(0, 'noise\n' + json.dumps(answer) + '\n')
 
-    stack = Stack('op-ch13-gate', None, None, runner)  # type: ignore[arg-type]
+    stack = Stack('op-ch13-gate', fake_as(Path, None), fake_as(Path, None), runner)
     reply, ended = direct(
         stack,
         'api',
@@ -1010,18 +1011,34 @@ def test_a_key_call_carries_the_bearer_and_never_the_cookie() -> None:
     assert 'authorization' not in seen[2].headers
 
 
-def make_ctx(tmp_path: Path, handler: Any, **options: Any) -> Any:
-    from scripts.bench._accounts_ctx import Ctx, Options
+def make_ctx(
+    tmp_path: Path,
+    handler: Any,
+    *,
+    front_sessions: bool = False,
+    quiet_remember: bool = False,
+    **options: Any,
+) -> Ctx:
+    from scripts.bench._accounts_ctx import Options
 
-    ctx = Ctx(
+    class _HandlerCtx(Ctx):
+        def new_client(self) -> Client:
+            return front(handler)
+
+        def session(self, name: str) -> Client:
+            return front(handler) if front_sessions else super().session(name)
+
+        def remember(self, secret: str) -> None:
+            if not quiet_remember:
+                super().remember(secret)
+
+    return _HandlerCtx(
         Stack('op-ch13-gate', tmp_path, tmp_path),
         tmp_path,
         Options(tmp_path, 'https://app.test', 'https://app.test', **options),
         [],
         [],
     )
-    ctx.new_client = lambda: front(handler)  # type: ignore[method-assign]
-    return ctx
 
 
 def test_an_owner_who_is_set_up_signs_in_and_the_setup_link_is_not_used(tmp_path: Path) -> None:
@@ -1283,7 +1300,7 @@ def test_the_state_counter_ignores_the_read_clocks_of_sessions_and_keys() -> Non
             )
         return httpx.Response(200, json=[])
 
-    read = access._counter(SimpleNamespace(slugs={'a_lib': 'lib-a'}), front(handler))  # type: ignore[arg-type]
+    read = access._counter(fake_as(Ctx, SimpleNamespace(slugs={'a_lib': 'lib-a'})), front(handler))
     assert read() == read()
 
 
@@ -1297,7 +1314,7 @@ def test_the_state_counter_still_sees_a_key_revoked() -> None:
             )
         return httpx.Response(200, json={})
 
-    read = access._counter(SimpleNamespace(slugs={'a_lib': 'lib-a'}), front(handler))  # type: ignore[arg-type]
+    read = access._counter(fake_as(Ctx, SimpleNamespace(slugs={'a_lib': 'lib-a'})), front(handler))
     before = read()
     state['revoked'] = 'now'
     assert read() != before

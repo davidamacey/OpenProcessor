@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import pytest
 
@@ -25,7 +25,7 @@ def _memory_producer(monkeypatch: pytest.MonkeyPatch) -> Celery:
     return app
 
 
-def _drain(app: Celery, queue: str) -> list[dict[str, object]]:
+def _drain(app: Celery, queue: str) -> list[dict[str, Any]]:
     messages = []
     with app.connection_for_read() as connection, connection.SimpleQueue(queue) as simple:
         while True:
@@ -45,9 +45,9 @@ def test_one_message_with_task_id_equal_to_job_id_on_the_routed_queue(
     enqueue('op.infra.noop', job_id='job-1')
     sent = _drain(app, TaskQueues.JOBS)
     assert len(sent) == 1
-    assert sent[0]['headers']['id'] == 'job-1'  # type: ignore[index]
-    assert sent[0]['headers']['task'] == 'op.infra.noop'  # type: ignore[index]
-    assert sent[0]['body'][0] == ['job-1']  # type: ignore[index]
+    assert sent[0]['headers']['id'] == 'job-1'
+    assert sent[0]['headers']['task'] == 'op.infra.noop'
+    assert sent[0]['body'][0] == ['job-1']
     for other in TaskQueues.ALL:
         if other != TaskQueues.JOBS:
             assert _drain(app, other) == []

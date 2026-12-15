@@ -18,6 +18,7 @@ from sqlalchemy.dialects import postgresql
 
 from src.db.models.item_state import BoxStateRow
 from src.db.repos import upserts
+from tests._fake_args import fake_session
 
 
 class _Result:
@@ -54,7 +55,7 @@ def box_rows(count: int) -> list[dict[str, Any]]:
 async def send(rows: list[dict[str, Any]]) -> RecordingSession:
     session = RecordingSession()
     await upserts.upsert_returning(
-        session,  # type: ignore[arg-type]  # the recorder answers execute only
+        fake_session(session),
         BoxStateRow,
         rows,
         key=('item_key', 'box_id'),

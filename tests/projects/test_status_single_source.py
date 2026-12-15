@@ -26,7 +26,9 @@ async def _guard(slug: str) -> str:
     try:
         return (await _resolve_and_bind(slug)).status
     except HTTPException as exc:
-        return exc.detail['error']  # type: ignore[index]
+        detail = exc.detail
+        assert isinstance(detail, dict)
+        return detail['error']
 
 
 async def _get_route(slug: str) -> str:
@@ -37,7 +39,9 @@ async def _get_route(slug: str) -> str:
         async with async_session_factory()() as session:
             resp = await routes.get_project(slug, session=session)
     except HTTPException as exc:
-        return exc.detail['error']  # type: ignore[index]
+        detail = exc.detail
+        assert isinstance(detail, dict)
+        return detail['error']
     return resp.status
 
 

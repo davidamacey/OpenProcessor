@@ -10,7 +10,7 @@ from __future__ import annotations
 import inspect
 import uuid
 from contextlib import asynccontextmanager
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
@@ -99,7 +99,8 @@ def world(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
 async def test_a_plate_text_erasure_takes_the_lists_then_the_region_boxes_then_the_text_alerts(
     world: dict[str, Any],
 ) -> None:
-    assert await runner.erase_plate_text(JOB, PROJECT) == 'result'  # type: ignore[comparison-overlap]
+    # `_result` is stubbed to a string, so the served answer is that string
+    assert cast('object', await runner.erase_plate_text(JOB, PROJECT)) == 'result'
     assert world['left'] == dict.fromkeys(world['left'], 0)
     assert world['log'] == [
         'still_box_texts',

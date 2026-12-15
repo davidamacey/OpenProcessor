@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import dataclasses
 from fractions import Fraction
+from typing import Any
 
 import pytest
 
@@ -65,8 +66,8 @@ def _probed(video: tuple[Packet, ...], audio: tuple[Packet, ...]) -> Probed:
 SOURCE = _probed(_video(0, burned=False), _audio(0))
 
 
-def _output(**changes: object) -> Probed:
-    return dataclasses.replace(_probed(_video(0, burned=True), _audio(0)), **changes)  # type: ignore[arg-type]
+def _output(**changes: Any) -> Probed:
+    return dataclasses.replace(_probed(_video(0, burned=True), _audio(0)), **changes)
 
 
 def test_a_join_that_kept_the_source_passes() -> None:

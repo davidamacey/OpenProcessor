@@ -32,12 +32,12 @@ def world(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[World]:
     hashing limiter made the sign-in tests flake under host load. ``test_passwords`` proves the
     product profile.
     """
-    read = AccountSettings.from_env.__func__  # type: ignore[attr-defined]
+    read = AccountSettings.from_env
     monkeypatch.setattr(
         AccountSettings,
         'from_env',
         classmethod(
-            lambda cls: replace(read(cls), password_hasher=PasswordHasher.from_parameters(CHEAPEST))
+            lambda cls: replace(read(), password_hasher=PasswordHasher.from_parameters(CHEAPEST))
         ),
     )
     account_settings.cache_clear()

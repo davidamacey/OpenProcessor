@@ -14,9 +14,11 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
-from src.clients.restic import RestoreSummary, Snapshot
+from src.clients.restic import ResticClient, RestoreSummary, Snapshot
 from src.clients.storage.roots import RootedStore
+from src.domain.maintenance import RestoreJournal
 from src.services.backup import restore_files, verify
+from tests._fake_args import fake_as
 
 
 KEY_KEPT = 'store/projects/7/originals/aa/kept'
@@ -91,7 +93,7 @@ def test_a_bucket_store_restores_no_original_and_lists_every_missing_one(tmp_pat
     want = restore_files.wanted([KEY_LOST], None, [tmp_path / 'models' / 'cars'])
     assert want.paths == (str(tmp_path / 'models' / 'cars'),)
     client = FakeRestic(held={'aaaaaaaa': {}})
-    lost = restore_files.put_back(client, ['aaaaaaaa'], want, tmp_path)  # type: ignore[arg-type]
+    lost = restore_files.put_back(fake_as(ResticClient, client), ['aaaaaaaa'], want, tmp_path)
     assert lost == [KEY_LOST]
 
 
@@ -118,7 +120,7 @@ def test_missing_files_come_back_and_existing_ones_are_untouched(tmp_path: Path)
     scratch = tmp_path / 'scratch'
     scratch.mkdir()
 
-    lost = restore_files.put_back(client, ['bbbbbbbb'], want, scratch)  # type: ignore[arg-type]
+    lost = restore_files.put_back(fake_as(ResticClient, client), ['bbbbbbbb'], want, scratch)
 
     assert Path(lost_path).read_bytes() == b'lost then'
     assert (state / 'best.pt').read_bytes() == b'weights then'
@@ -146,20 +148,20 @@ def test_the_newest_snapshot_of_the_point_wins(tmp_path: Path) -> None:
             new: dt.datetime(2026, 11, 30, 3, 40, tzinfo=dt.UTC),
         },
     )
-    order = restore_files.newest_first(client, 'point-run')  # type: ignore[arg-type]
+    order = restore_files.newest_first(fake_as(ResticClient, client), 'point-run')
     assert order == [new, old]
     assert client.calls[0] == {'snapshots': ['op', 'run:point-run', 'files']}
     scratch = tmp_path / 'scratch'
     scratch.mkdir()
     want = restore_files.wanted([KEY_LOST], store, [])
-    assert restore_files.put_back(client, order, want, scratch) == []  # type: ignore[arg-type]
+    assert restore_files.put_back(fake_as(ResticClient, client), order, want, scratch) == []
     assert Path(lost_path).read_bytes() == b'pass B'
 
 
 def test_nothing_to_restore_calls_no_restore(tmp_path: Path) -> None:
     client = FakeRestic(held={'aaaaaaaa': {}})
     want = restore_files.wanted([], tmp_path / 'store', [])
-    assert restore_files.put_back(client, ['aaaaaaaa'], want, tmp_path) == []  # type: ignore[arg-type]
+    assert restore_files.put_back(fake_as(ResticClient, client), ['aaaaaaaa'], want, tmp_path) == []
     assert client.calls == []
 
 
@@ -245,7 +247,7 @@ def test_step_nine_asks_the_store_not_the_front_so_the_offline_restore_finishes(
     monkeypatch.setattr(restore_files.runs_repo, 'add_restore_detail', add_restore_detail)
 
     journal = SimpleNamespace(run_id='11111111-1111-4111-8111-111111111111')
-    asyncio.run(restore_files._restore_files(journal))  # type: ignore[arg-type]
+    asyncio.run(restore_files._restore_files(fake_as(RestoreJournal, journal)))
 
     assert Path(lost_path).read_bytes() == b'lost then'
     [detail] = recorded

@@ -130,7 +130,9 @@ def test_an_undecodable_document_is_failed_and_the_job_completes_with_errors(pg,
     assert sql(pg, 'SELECT status FROM jobs WHERE id = %s', job.id) == [('completed_with_errors',)]
 
 
-def test_a_failed_verify_marks_the_space_failed(pg, engine) -> None:
+def test_a_failed_verify_marks_the_space_failed(
+    pg, engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
     index, encoder = FakeIndex(10), CountingEncoder()
     real_write = index.write
 
@@ -139,7 +141,7 @@ def test_a_failed_verify_marks_the_space_failed(pg, engine) -> None:
         index.vectors[9] = [0.0, 0.0, 1.0]  # stored vector no longer matches a re-encode
         return out
 
-    index.write = corrupting  # type: ignore[method-assign]
+    monkeypatch.setattr(index, 'write', corrupting)
     _, space, job = _start(engine, pg)
     run_job(KINDS[KIND], _handler(index, encoder), {}, str(job.id))
     assert sql(pg, 'SELECT status FROM jobs WHERE id = %s', job.id) == [('failed',)]

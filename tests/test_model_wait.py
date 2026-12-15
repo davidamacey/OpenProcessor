@@ -6,6 +6,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from starlette.requests import Request
 
 from src.core.error_handlers import engine_unavailable_response
 from src.core.exceptions import EngineUnavailableError
@@ -22,6 +23,7 @@ from src.services.models.model_wait import (
     will_not_load,
 )
 from src.utils.upstream_errors import UpstreamError
+from tests._fake_args import fake_as
 
 
 def _loading(name: str = 'pe_image_encoder', state: str = 'LOADING', reason: str = '') -> dict:
@@ -277,7 +279,9 @@ async def test_the_503_of_a_request_names_the_models_still_loading(
         return LOADING
 
     monkeypatch.setattr(model_wait, 'read_models_state', state)
-    response = await engine_unavailable_response(_Request(), EngineUnavailableError('x'))  # type: ignore[arg-type]
+    response = await engine_unavailable_response(
+        fake_as(Request, _Request()), EngineUnavailableError('x')
+    )
     body = bytes(response.body).decode()
     assert response.status_code == 503
     assert response.headers['retry-after'] == '5'
@@ -294,7 +298,9 @@ async def test_the_503_stays_plain_when_the_models_are_ready(
         return READY
 
     monkeypatch.setattr(model_wait, 'read_models_state', state)
-    response = await engine_unavailable_response(_Request(), EngineUnavailableError('x'))  # type: ignore[arg-type]
+    response = await engine_unavailable_response(
+        fake_as(Request, _Request()), EngineUnavailableError('x')
+    )
     assert b'models' not in response.body
     assert b'temporarily unavailable' in response.body
 

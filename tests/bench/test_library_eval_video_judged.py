@@ -139,7 +139,8 @@ def test_prepare_highlight_writes_frames_loudness_and_the_excluded_flag(tmp_path
     assert rows[0]['loud_at_start'] == -20.0
     assert (rows[0]['in_excluded_span'], rows[1]['in_excluded_span']) == (True, False)
     assert 'subject_in_view' in (tmp_path / 'highlight_rubric.txt').read_text()
-    assert any('ebur128' in ' '.join(c) for c in ctx.run_ffmpeg.calls)  # type: ignore[union-attr]
+    assert isinstance(ctx.run_ffmpeg, fx.FakeFfmpeg)
+    assert any('ebur128' in ' '.join(c) for c in ctx.run_ffmpeg.calls)
 
 
 def test_a_highlight_of_a_clip_without_audio_has_its_frames_and_no_loudness(tmp_path: Path) -> None:
@@ -152,7 +153,8 @@ def test_a_highlight_of_a_clip_without_audio_has_its_frames_and_no_loudness(tmp_
     assert (silent['loud_at_start'], silent['loud_at_end']) == (None, None)
     assert silent['loud_note'] == 'no audio stream'
     assert (sound['loud_at_start'], sound['loud_note']) == (-20.0, None)
-    ebur = [c for c in ctx.run_ffmpeg.calls if 'ebur128' in ' '.join(c)]  # type: ignore[union-attr]
+    assert isinstance(ctx.run_ffmpeg, fx.FakeFfmpeg)
+    ebur = [c for c in ctx.run_ffmpeg.calls if 'ebur128' in ' '.join(c)]
     assert (
         len(ebur) == 2
     )  # the clip with sound: span ends and whole file; the silent clip got neither
@@ -568,9 +570,10 @@ def test_a_missing_poster_still_fails_a_clip_with_no_container_date(tmp_path: Pa
 def test_each_file_is_probed_once_and_the_answer_is_kept_in_the_work_dir(tmp_path: Path) -> None:
     ctx = _ingest_ctx(tmp_path, undated=('n0.mp4',))
     ve_rows_intake.row_ingest(ctx)
-    first = len(ctx.run_ffprobe.calls)  # type: ignore[union-attr]
+    assert isinstance(ctx.run_ffprobe, fx.FakeFfprobe)
+    first = len(ctx.run_ffprobe.calls)
     ve_rows_intake.row_ingest(ctx)
     assert first == 4
-    assert len(ctx.run_ffprobe.calls) == first  # type: ignore[union-attr]
+    assert len(ctx.run_ffprobe.calls) == first
     kept = json.loads((tmp_path / 'container_dates.json').read_text())
     assert kept == {'d0.mp4': True, 'd1.mp4': True, 'n0.mp4': False, 'n1.mp4': True}

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
@@ -19,6 +19,11 @@ class _Row:
         self, name: str, kind: str = 'local', repository: str = '/backup/local/repository'
     ):
         self.name, self.kind, self.repository = name, kind, repository
+
+
+def _as_gateway(stand_in: object) -> gateway.Gateway:
+    """A stand-in that has only the methods the command under test calls, as the gateway it declares."""
+    return cast('gateway.Gateway', stand_in)
 
 
 def _point(run_id: str) -> gateway.Point:
@@ -114,8 +119,8 @@ def test_several_targets_need_a_choice() -> None:
             return [gateway.Target('1', 'local'), gateway.Target('2', 'bucket')]
 
     with pytest.raises(cli.CliError, match='--target'):
-        cli._choose(Two(), None)  # type: ignore[arg-type]
-    assert cli._choose(Two(), 'bucket').target_id == '2'  # type: ignore[arg-type]
+        cli._choose(_as_gateway(Two()), None)
+    assert cli._choose(_as_gateway(Two()), 'bucket').target_id == '2'
 
 
 def test_a_failed_job_exits_one_with_its_reason(capsys: pytest.CaptureFixture[str]) -> None:
@@ -123,7 +128,7 @@ def test_a_failed_job_exits_one_with_its_reason(capsys: pytest.CaptureFixture[st
         def job(self, _id: str) -> gateway.JobState:
             return gateway.JobState('failed', '', 'target_missing', 'The disk is not there.', {})
 
-    assert cli._follow(Gate(), 'j', 'backup') == cli.EXIT_FAILED  # type: ignore[arg-type]
+    assert cli._follow(_as_gateway(Gate()), 'j', 'backup') == cli.EXIT_FAILED
     assert 'The disk is not there.' in capsys.readouterr().out
 
 

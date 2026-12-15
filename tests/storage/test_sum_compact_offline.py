@@ -11,11 +11,12 @@ from typing import Any
 
 import pytest
 from sqlalchemy.exc import DBAPIError
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from src.db.repos import sum_compact as repo
 from src.domain import tallies
 from src.services.periodic import sum_compact as service
-from tests._fake_args import fake_job_context
+from tests._fake_args import fake_as, fake_job_context
 
 
 PROJECT = uuid.UUID('00000000-0000-4000-8000-000000000001')
@@ -106,7 +107,11 @@ def test_the_review_truth_counts_only_the_tallied_tabs() -> None:
 
 def test_a_rebuild_of_an_unknown_kind_is_refused() -> None:
     with pytest.raises(ValueError, match='no summary of kind'):
-        asyncio.run(repo.rebuild_tallies(object(), PROJECT, kinds=[42]))  # type: ignore[arg-type]
+        asyncio.run(
+            repo.rebuild_tallies(
+                fake_as(async_sessionmaker[AsyncSession], object()), PROJECT, kinds=[42]
+            )
+        )
 
 
 class RecordingSession:
@@ -124,7 +129,9 @@ class RecordingSession:
         self.events.append(f'connection:{execution_options["isolation_level"]}')
 
     async def execute(self, statement: Any, _params: Any = None) -> Any:
-        self.events.append('execute:' + re.search(r'SELECT :p, (\d+)', str(statement)).group(1))  # type: ignore[union-attr]
+        tag = re.search(r'SELECT :p, (\d+)', str(statement))
+        assert tag is not None
+        self.events.append('execute:' + tag.group(1))
         return SimpleNamespace(rowcount=0)
 
     async def commit(self) -> None:
@@ -145,7 +152,9 @@ def test_every_kind_of_one_rebuild_is_read_in_one_repeatable_read_transaction() 
         opened.append(1)
         yield RecordingSession(events)
 
-    result = asyncio.run(repo.rebuild_tallies(factory, PROJECT))  # type: ignore[arg-type]
+    result = asyncio.run(
+        repo.rebuild_tallies(fake_as(async_sessionmaker[AsyncSession], factory), PROJECT)
+    )
     assert len(opened) == 1  # one session, so one connection and one snapshot
     kinds = [spec.kind for spec in repo.SPECS]
     assert events == ['connection:REPEATABLE READ', *(f'execute:{k}' for k in kinds), 'commit']
@@ -252,7 +261,7 @@ def test_a_cancelled_job_stops_at_the_next_boundary(
 def test_a_deadlock_between_two_compactors_is_retried_whole(
     monkeypatch: pytest.MonkeyPatch, clock: Clock
 ) -> None:
-    deadlock = DBAPIError('stmt', {}, SimpleNamespace(sqlstate='40P01'))  # type: ignore[arg-type]
+    deadlock = DBAPIError('stmt', {}, fake_as(BaseException, SimpleNamespace(sqlstate='40P01')))
     seen = scripted(monkeypatch, [deadlock, 7])
     result = asyncio.run(service.run(fake_job_context(Ctx())))
     assert result['moved'] == 7
@@ -260,7 +269,7 @@ def test_a_deadlock_between_two_compactors_is_retried_whole(
 
 
 def test_another_error_is_not_swallowed(monkeypatch: pytest.MonkeyPatch, clock: Clock) -> None:
-    other = DBAPIError('stmt', {}, SimpleNamespace(sqlstate='23505'))  # type: ignore[arg-type]
+    other = DBAPIError('stmt', {}, fake_as(BaseException, SimpleNamespace(sqlstate='23505')))
     scripted(monkeypatch, [other])
     with pytest.raises(DBAPIError):
         asyncio.run(service.run(fake_job_context(Ctx())))

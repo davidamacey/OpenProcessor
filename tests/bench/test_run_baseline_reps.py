@@ -11,6 +11,7 @@ import httpx
 import pytest
 
 from scripts.bench import baseline_report as rep, run_baseline as rb
+from tests._fake_args import fake_as
 from tests.bench.test_run_baseline import FakeStack, _args
 
 
@@ -209,8 +210,8 @@ def test_clients_post_batches_at_the_same_time(monkeypatch: pytest.MonkeyPatch) 
         return rb.BatchOutcome(len(paths), len(paths), 0, 0, 0, 0, 0.1)
 
     monkeypatch.setattr(rb, '_ingest_batch', batch)
-    out = rb._ingest_batches(None, 's', [['a'], ['b']], lambda: 0.0, 2)  # type: ignore[arg-type]
+    out = rb._ingest_batches(fake_as(httpx.Client, None), 's', [['a'], ['b']], lambda: 0.0, 2)
     assert [o.images for o in out] == [1, 1]
     both_in.reset()
     with pytest.raises(threading.BrokenBarrierError):
-        rb._ingest_batches(None, 's', [['a'], ['b']], lambda: 0.0, 1)  # type: ignore[arg-type]
+        rb._ingest_batches(fake_as(httpx.Client, None), 's', [['a'], ['b']], lambda: 0.0, 1)

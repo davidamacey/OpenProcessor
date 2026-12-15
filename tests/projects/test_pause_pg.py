@@ -85,7 +85,9 @@ def test_pause_makes_the_worker_skip_the_project_and_resume_clears_it(
     assert resp.status_code == 200, resp.text
     assert resp.json()['paused'] is False
     assert _worker_view(registry) == ['default', 'other']
-    assert not is_project_paused(registry.get('default'))  # type: ignore[arg-type]
+    default = registry.get('default')
+    assert default is not None
+    assert not is_project_paused(default)
 
 
 def test_pause_writes_no_flag_file(app_client: TestClient, registry: ProjectRegistry) -> None:

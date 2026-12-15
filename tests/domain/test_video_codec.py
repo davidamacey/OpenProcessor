@@ -7,6 +7,7 @@ sample entry). Probe members: W3C Media Capabilities `VideoConfiguration`.
 from __future__ import annotations
 
 from dataclasses import replace
+from typing import Any
 
 import pytest
 
@@ -37,8 +38,8 @@ FACTS = VideoFacts(
 )
 
 
-def _facts(**changes: object) -> VideoFacts:
-    return replace(FACTS, **changes)  # type: ignore[arg-type]
+def _facts(**changes: Any) -> VideoFacts:
+    return replace(FACTS, **changes)
 
 
 def _spec(facts: VideoFacts, key: str, transcode_on: bool = True):

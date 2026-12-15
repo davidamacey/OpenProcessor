@@ -143,7 +143,8 @@ async def test_a_failed_conversion_is_the_promotes_failure(
 async def test_a_promote_without_the_runs_checkpoint_is_refused(
     repo: Path, status: TrainJobStatus
 ) -> None:
-    Path(status.checkpoint_path).unlink()  # type: ignore[arg-type]
+    assert status.checkpoint_path is not None
+    Path(status.checkpoint_path).unlink()
     with pytest.raises(CheckpointNotFoundError):
         await _promote(repo, status, FakeConverter())
     assert not (repo / NAME).exists()

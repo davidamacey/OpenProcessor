@@ -12,6 +12,7 @@ from src.domain.training_choice import (
     choice_from_document,
     detector_ref,
 )
+from tests._fake_args import fake_as
 
 
 def test_a_versioned_id_names_its_version_and_a_bare_id_has_the_empty_one() -> None:
@@ -61,4 +62,4 @@ def test_a_document_that_does_not_parse_is_refused_never_read_as_every_detector(
     document: object,
 ) -> None:
     with pytest.raises(TrainingChoiceInvalidError):
-        choice_from_document(document, 1)  # type: ignore[arg-type]
+        choice_from_document(fake_as(dict, document), 1)

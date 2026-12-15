@@ -11,11 +11,13 @@ from __future__ import annotations
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
+import numpy as np
 import pytest
 
 from src.config.settings import TritonModelConfig
 from src.domain.embedding_spaces import EmbeddingSpaceError
 from src.services import core_encoder, core_search
+from tests._fake_args import fake_as, fake_session
 
 
 if TYPE_CHECKING:
@@ -78,5 +80,7 @@ async def test_a_search_refuses_before_any_vector_query_when_the_encoders_differ
     monkeypatch.setattr(core_search, 'search_space', must_not_search)
     monkeypatch.setattr(core_search, 'current_project_id', lambda: None)
     with pytest.raises(EmbeddingSpaceError) as refused:
-        await core_search._frame_matches(None, SimpleNamespace(tolist=lambda: [0.0]), 10)  # type: ignore[arg-type]
+        await core_search._frame_matches(
+            fake_session(), fake_as(np.ndarray, SimpleNamespace(tolist=lambda: [0.0])), 10
+        )
     assert refused.value.code == 'encoder_mismatch'

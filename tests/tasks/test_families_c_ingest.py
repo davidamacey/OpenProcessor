@@ -140,14 +140,14 @@ def start(
             return await start_source_run(session, pid, source, scan=scan)
 
     result = asyncio.run(go())
-    assert result is not False
+    assert isinstance(result, uuid.UUID)
     if poll:
         (job,) = sql(
             pg_of(),
             "SELECT id FROM jobs WHERE kind = 'source_poll' ORDER BY created_at DESC LIMIT 1",
         )[0]
         return job
-    return result  # type: ignore[return-value]
+    return result
 
 
 _PG: list[Any] = []

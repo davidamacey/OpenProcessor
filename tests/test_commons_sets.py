@@ -8,6 +8,7 @@ from __future__ import annotations
 import io
 import json
 import urllib.error
+from email.message import Message
 from pathlib import Path
 from typing import Any
 
@@ -155,7 +156,9 @@ class TestDownloadRetryAfter:
         def fake_open(req: object, timeout: int = 0) -> Resp:
             state['n'] += 1
             if state['n'] == 1:
-                raise urllib.error.HTTPError('u', 429, 'slow', {'Retry-After': '7'}, None)  # type: ignore[arg-type]
+                headers = Message()
+                headers['Retry-After'] = '7'
+                raise urllib.error.HTTPError('u', 429, 'slow', headers, None)
             return Resp(b'data')
 
         monkeypatch.setattr(_dl.urllib.request, 'urlopen', fake_open)

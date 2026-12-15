@@ -6,6 +6,7 @@ from __future__ import annotations
 import pytest
 
 from src.db.queries.keyset import (
+    Direction,
     SortKey,
     before_clause,
     before_segments,
@@ -15,10 +16,10 @@ from src.db.queries.keyset import (
 )
 
 
-def _spec(way: str):
+def _spec(way: Direction):
     return sort_spec(
         f'x:{way}',
-        [SortKey('s.v', 'real', way, nullable=True)],  # type: ignore[arg-type]
+        [SortKey('s.v', 'real', way, nullable=True)],
         tiebreak='s.item_key',
         tiebreak_kind='bigint',
         opposite=True,
@@ -35,7 +36,7 @@ def test_the_tiebreak_runs_against_the_key() -> None:
 
 
 @pytest.mark.parametrize(('way', 'key_op', 'tie_op'), [('desc', '<', '>'), ('asc', '>', '<')])
-def test_the_keyset_is_one_row_comparison_per_run(way: str, key_op: str, tie_op: str) -> None:
+def test_the_keyset_is_one_row_comparison_per_run(way: Direction, key_op: str, tie_op: str) -> None:
     sql = keyset_clause(_spec(way), [0.5, 7]).sql
     assert sql == (
         f's.v IS NOT NULL AND ((s.v {key_op} CAST(:ks0 AS real)) OR '

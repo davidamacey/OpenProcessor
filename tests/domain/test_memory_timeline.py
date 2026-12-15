@@ -215,7 +215,8 @@ def test_a_dropped_first_shot_leaves_a_dissolve_from_the_title_card() -> None:
     out = mt.drop_shots(_six(), [False, True, True, True, True, True])
     assert out.items[0].image_id == 'img-1'
     assert out.items[0].transition == 'dissolve'
-    assert out.items[0].start_s == pytest.approx(out.title_card.duration_s)  # type: ignore[union-attr]
+    assert out.title_card is not None
+    assert out.items[0].start_s == pytest.approx(out.title_card.duration_s)
     assert out.items[0].chapter_title == 'Part 0'
 
 

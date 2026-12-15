@@ -205,7 +205,9 @@ def test_the_config_of_a_crop_model_serves_a_bucket_its_recipe_converts(model: s
     """The size in ``config.pbtxt`` is a bucket of the manifest the recipe writes (the engine refuses a size the
     manifest does not list), and every size is a whole number of the variant's patches."""
     config = (ROOT / 'models' / model / 'config.pbtxt').read_text()
-    size = int(re.search(r'dims: \[ 3, (\d+), \d+ \]', config).group(1))  # type: ignore[union-attr]
+    dims = re.search(r'dims: \[ 3, (\d+), \d+ \]', config)
+    assert dims is not None
+    size = int(dims.group(1))
     _, variant, buckets = RECIPES[model]
     patch = 14 if variant == 'PE-Core-L14-336' else 16
     sizes = [int(b) for b in (buckets or '').split(',')]

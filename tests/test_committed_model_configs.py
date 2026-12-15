@@ -25,9 +25,13 @@ def signature(text: str) -> dict[str, Any]:
         ):
             dims = tuple(int(d) for d in entry.group(3).replace(' ', '').split(','))
             tensors.append((block, entry.group(1), entry.group(2), dims))
+    platform = re.search(r'^platform:\s*"(\w+)"', text, re.MULTILINE)
+    max_batch = re.search(r'^max_batch_size:\s*(\d+)', text, re.MULTILINE)
+    assert platform is not None
+    assert max_batch is not None
     return {
-        'platform': re.search(r'^platform:\s*"(\w+)"', text, re.MULTILINE).group(1),  # type: ignore[union-attr]
-        'max_batch': int(re.search(r'^max_batch_size:\s*(\d+)', text, re.MULTILINE).group(1)),  # type: ignore[union-attr]
+        'platform': platform.group(1),
+        'max_batch': int(max_batch.group(1)),
         'tensors': tensors,
     }
 
@@ -133,7 +137,9 @@ def test_the_committed_batch_caps_are_the_memory_sized_ones(
     """Triton's arena is linear in the max batch: ArcFace takes 32 faces a call, and the text towers
     embed one query (or a handful of memory themes) a call, so the cap is 8 and the profile keeps it."""
     text = (ROOT / 'models' / model / 'config.pbtxt').read_text()
-    assert int(re.search(r'^max_batch_size:\s*(\d+)', text, re.MULTILINE).group(1)) == max_batch  # type: ignore[union-attr]
+    cap = re.search(r'^max_batch_size:\s*(\d+)', text, re.MULTILINE)
+    assert cap is not None
+    assert int(cap.group(1)) == max_batch
     sizes = re.search(r'preferred_batch_size:\s*\[([^\]]*)\]', text)
     assert sizes is not None
     assert [int(s) for s in sizes.group(1).split(',')] == preferred

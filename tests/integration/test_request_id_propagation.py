@@ -24,13 +24,17 @@ curation async pipeline:
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pytest
 import structlog
 from fastapi.testclient import TestClient
 
 from src.core.logging import request_id_ctx
+
+
+if TYPE_CHECKING:
+    from structlog.typing import EventDict, WrappedLogger
 
 
 pytestmark = pytest.mark.integration
@@ -76,14 +80,14 @@ def test_worker_structlog_emits_request_id() -> None:
     # contextvars merge processor.
     captured: list[dict[str, Any]] = []
 
-    def _capture(_logger: Any, _name: str, event_dict: dict[str, Any]) -> dict[str, Any]:
+    def _capture(_logger: WrappedLogger, _name: str, event_dict: EventDict) -> EventDict:
         captured.append(dict(event_dict))
         return event_dict
 
     structlog.configure(
         processors=[
             structlog.contextvars.merge_contextvars,
-            _capture,  # type: ignore[list-item]
+            _capture,
             structlog.processors.JSONRenderer(),
         ],
         wrapper_class=structlog.BoundLogger,
@@ -117,14 +121,14 @@ def test_worker_unbind_clears_request_id() -> None:
     """
     captured: list[dict[str, Any]] = []
 
-    def _capture(_logger: Any, _name: str, event_dict: dict[str, Any]) -> dict[str, Any]:
+    def _capture(_logger: WrappedLogger, _name: str, event_dict: EventDict) -> EventDict:
         captured.append(dict(event_dict))
         return event_dict
 
     structlog.configure(
         processors=[
             structlog.contextvars.merge_contextvars,
-            _capture,  # type: ignore[list-item]
+            _capture,
             structlog.processors.JSONRenderer(),
         ],
         wrapper_class=structlog.BoundLogger,

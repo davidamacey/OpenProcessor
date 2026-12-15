@@ -9,15 +9,20 @@ from __future__ import annotations
 
 import dataclasses
 import uuid
-from typing import Any
+from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
 from src.domain.embedding_spaces import Status, Target
 from src.services.embedding_spaces import reindex
 from src.services.embedding_spaces.reindex import EmbeddingReindexParams, ReindexMode
+from tests._fake_args import fake_job_context
 from tests.embedding_spaces._reindex_fakes import FakeIndex
 from tests.embedding_spaces._switch_world import KEY_CLIP, PROJECT, space
+
+
+if TYPE_CHECKING:
+    from src.services.embedding_spaces.reindex import ReindexIndex
 
 
 class _Ctx:
@@ -58,7 +63,9 @@ async def test_a_full_build_empties_the_table_after_it_is_made(
     index = FakeIndex(3)
     index.vectors[99] = [1.0]  # what a revived or half-filled table still holds
     row = dataclasses.replace(space(Target.ITEM, KEY_CLIP), status=status)
-    await reindex._begin(_Ctx(), _params(ReindexMode.BUILD), row, index)  # type: ignore[arg-type]
+    await reindex._begin(
+        fake_job_context(_Ctx()), _params(ReindexMode.BUILD), row, cast('ReindexIndex', index)
+    )
     assert index.mapped == [row.vector_table]
     assert index.vectors == {}
 
@@ -69,5 +76,7 @@ async def test_a_backfill_keeps_the_vectors_it_has(monkeypatch: pytest.MonkeyPat
     index = FakeIndex(3)
     index.vectors[1] = [1.0]
     row = dataclasses.replace(space(Target.ITEM, KEY_CLIP), status=Status.FAILED)
-    await reindex._begin(_Ctx(), _params(ReindexMode.BACKFILL), row, index)  # type: ignore[arg-type]
+    await reindex._begin(
+        fake_job_context(_Ctx()), _params(ReindexMode.BACKFILL), row, cast('ReindexIndex', index)
+    )
     assert index.vectors == {1: [1.0]}

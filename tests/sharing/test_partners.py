@@ -11,7 +11,7 @@ person who is not the library's owner cannot make a share, and the email and aud
 from __future__ import annotations
 
 import uuid
-from typing import Any, Literal
+from typing import Any, Literal, cast
 
 import pytest
 from _exclusion_worlds import _sql, add_june_photo, create_person_rule
@@ -349,7 +349,7 @@ def test_the_list_of_libraries_shared_with_me_is_never_stored_by_a_browser(
 def test_a_job_or_service_key_is_no_recipient(
     recipient_client: TestClient, kind: Literal['job', 'service']
 ) -> None:
-    recipient_client.app.state.principal = Principal(  # type: ignore[attr-defined]
+    cast('FastAPI', recipient_client.app).state.principal = Principal(
         kind=kind,
         scopes=frozenset(),
     )

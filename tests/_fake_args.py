@@ -135,3 +135,8 @@ def blank_response() -> Response:
     response = Response()
     cast('Any', response).status_code = None
     return response
+
+
+def fake_as[T](kind: type[T], value: object) -> T:
+    """``value``, a stand-in object or ``None``, as the ``kind`` a function under test declares (``fake_as(Path, None)``)."""
+    return cast('T', value)

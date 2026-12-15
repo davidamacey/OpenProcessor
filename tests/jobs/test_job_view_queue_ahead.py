@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import datetime as dt
 import uuid
+from typing import Any
 
 from src.db.repos.jobs import JobRow
 from src.db.repos.jobs_listing import ListedJob
@@ -15,7 +16,7 @@ from src.services.jobs.status import to_view
 
 def _listed(status: str) -> ListedJob:
     now = dt.datetime(2026, 11, 12, tzinfo=dt.UTC)
-    fields = dict.fromkeys(JobRow.__dataclass_fields__)
+    fields: dict[str, Any] = dict.fromkeys(JobRow.__dataclass_fields__)
     fields.update(
         id=uuid.uuid4(),
         kind='label_op',
@@ -31,7 +32,7 @@ def _listed(status: str) -> ListedJob:
         queued_at=now,
         updated_at=now,
     )
-    return ListedJob(JobRow(**fields), 'default')  # type: ignore[arg-type]  # unused columns stay None
+    return ListedJob(JobRow(**fields), 'default')
 
 
 def test_the_view_carries_the_queue_ahead_count() -> None:

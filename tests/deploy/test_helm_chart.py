@@ -21,6 +21,7 @@ from typing import Any
 import pytest
 import yaml
 from compose._helpers import REPO_ROOT as COMPOSE_ROOT, _services
+from fastapi.routing import APIRoute
 
 from deploy._helm import CHART, HELM, named, of_kind, pod_spec, render
 from src.config.queue import QUEUE_PROFILE, TaskQueues
@@ -108,7 +109,9 @@ def test_worker_commands_follow_compose() -> None:
         ), kind
         assert w['maxTasksPerChild'] == _default(text, '--max-tasks-per-child'), kind
         grace = str(compose[w['queue']]['service'].get('stop_grace_period', ''))
-        compose_grace = int(re.search(r':-(\d+)\}?s', grace).group(1))  # type: ignore[union-attr]
+        grace_match = re.search(r':-(\d+)\}?s', grace)
+        assert grace_match is not None, kind
+        compose_grace = int(grace_match.group(1))
         assert w['graceSeconds'] >= compose_grace, (
             f'{kind}: grace {w["graceSeconds"]} < compose {compose_grace}'
         )
@@ -185,7 +188,7 @@ def test_every_pod_is_non_root_and_drops_capabilities() -> None:
 def test_long_running_containers_have_probes_on_routes_that_exist() -> None:
     from src.routers import health  # the routes the probes name
 
-    routes = {route.path for route in health.router.routes}  # type: ignore[attr-defined]
+    routes = {route.path for route in health.router.routes if isinstance(route, APIRoute)}
     docs = render()
     for name, container in _containers(docs):
         if name.endswith(('/db-migrate', '/volumes-init')):

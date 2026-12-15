@@ -6,6 +6,8 @@ cluster of 150, 23 for 50 members.
 
 from __future__ import annotations
 
+from typing import Any
+
 import numpy as np
 import pytest
 
@@ -43,12 +45,10 @@ def _halves(members: np.ndarray, _path: str) -> list[np.ndarray]:
     return [members[:mid], members[mid:]]
 
 
-def _loop(
-    truth: list[str], splitter: ls.Splitter, **kw: object
-) -> tuple[ls.Run, dict[str, object]]:
+def _loop(truth: list[str], splitter: ls.Splitter, **kw: Any) -> tuple[ls.Run, dict[str, object]]:
     codes = np.zeros(len(truth), dtype=np.int64)
-    seed = int(kw.pop('seed', 0))  # type: ignore[call-overload]
-    run = ls.run_loop(codes, truth, _vectors(len(truth)), splitter, seed=seed, **kw)  # type: ignore[arg-type]
+    seed = int(kw.pop('seed', 0))
+    run = ls.run_loop(codes, truth, _vectors(len(truth)), splitter, seed=seed, **kw)
     return run, ls.measure(run, truth)
 
 
@@ -265,10 +265,10 @@ def test_the_registered_loop_defaults_and_guard_percentile() -> None:
     assert ls.GUARD_PERCENTILE == 95.0
 
 
-def _pure_pool(n: int, **kw: object) -> tuple[ls.Run, list[str]]:
+def _pure_pool(n: int, **kw: Any) -> tuple[ls.Run, list[str]]:
     truth = ['car'] * n
     codes = np.zeros(n, dtype=np.int64)
-    run = ls.run_loop(codes, truth, _vectors(n), _must_not_split, seed=0, **kw)  # type: ignore[arg-type]
+    run = ls.run_loop(codes, truth, _vectors(n), _must_not_split, seed=0, **kw)
     return run, truth
 
 

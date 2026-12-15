@@ -8,6 +8,7 @@ from typing import Any
 import pytest
 
 from src.services.labeling.vlm_chunks import VLM_CHUNK_CONCURRENCY, run_chunks
+from src.services.labeling.vlm_client import RETRY_MAX_ATTEMPTS
 from src.services.labeling.vlm_labeler import VlmLabeler
 from src.services.labeling.vlm_models import RegionCrop
 
@@ -23,7 +24,13 @@ class _StubVlm(VlmLabeler):
         self.peak = 0
         self.calls = 0
 
-    async def _post_chat(self, _payload: dict[str, Any], **_: Any) -> dict[str, Any]:  # type: ignore[override]
+    async def _post_chat(
+        self,
+        payload: dict[str, Any],
+        *,
+        attempts: int = RETRY_MAX_ATTEMPTS,
+        record_usage: bool = True,
+    ) -> dict[str, Any]:
         self.live += 1
         self.calls += 1
         self.peak = max(self.peak, self.live)

@@ -15,7 +15,7 @@ import pytest
 from sqlalchemy.exc import IntegrityError
 
 from src.db.repos import phone_uploads as repo
-from tests._fake_args import fake_session
+from tests._fake_args import fake_as, fake_session
 
 
 PROJECT = uuid.UUID('00000000-0000-0000-0000-0000000000aa')
@@ -215,7 +215,7 @@ async def test_content_already_held_reads_the_first_row_and_reports_it_not_creat
 async def test_a_taken_image_id_is_a_typed_error_and_any_other_violation_passes_through() -> None:
     def violation(name: str) -> IntegrityError:
         orig = SimpleNamespace(diag=SimpleNamespace(constraint_name=name))
-        return IntegrityError('insert', {}, orig)  # type: ignore[arg-type]
+        return IntegrityError('insert', {}, fake_as(BaseException, orig))
 
     with pytest.raises(repo.ImageIdTakenError):
         await repo.accept(fake_session(_Session(violation(repo.UQ_ORIGINAL_ID))), PROJECT, _new())

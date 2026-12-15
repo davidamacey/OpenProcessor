@@ -6,7 +6,7 @@ from __future__ import annotations
 import io
 import json
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import numpy as np
 import pytest
@@ -21,8 +21,8 @@ PLAN_CASES = json.loads((REPO / 'contracts/json/frame_engine_plan_cases.json').r
 REAL = ('yolov11_small_trt_end2end', 'pe_image_encoder', 'pe_crop_encoder')
 
 
-def plan(kind: str) -> dict[str, Any]:
-    text = par.build_plan(kind, 'yolov11_small_trt_end2end', 640, 114)  # type: ignore[arg-type]
+def plan(kind: Literal['frame', 'ingest']) -> dict[str, Any]:
+    text = par.build_plan(kind, 'yolov11_small_trt_end2end', 640, 114)
     wire.parse_plan(text, has_boxes=False)  # the engine's own rule accepts it
     parsed: dict[str, Any] = json.loads(text)
     return parsed

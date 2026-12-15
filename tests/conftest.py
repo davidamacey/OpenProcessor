@@ -13,7 +13,7 @@ from __future__ import annotations
 import os
 import sys
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NoReturn
 
 import pytest
 from _default_record import DEFAULT_RECORD
@@ -460,16 +460,16 @@ def _requests_start_unbound(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     class _NoDatabaseSource:
         """A registry source that never reaches a database."""
 
-        def read_revision(self) -> int:
+        def read_revision(self) -> NoReturn:
             raise ConnectionError('no project registry in unit tests')
 
-        def read_all(self) -> tuple[list[object], frozenset[str]]:
+        def read_all(self) -> NoReturn:
             raise ConnectionError('no project registry in unit tests')
 
-        def read_one(self, _slug: str) -> object:
+        def read_one(self, _slug: str) -> NoReturn:
             raise ConnectionError('no project registry in unit tests')
 
-    stub = registry_mod.ProjectRegistry(_NoDatabaseSource())  # type: ignore[arg-type]
+    stub = registry_mod.ProjectRegistry(_NoDatabaseSource())
     stub._by_slug = {'default': DEFAULT_RECORD}
 
     # M2 made a stale registry (``.stale`` True after a failed
@@ -493,7 +493,7 @@ def _requests_start_unbound(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     from src.services.projects import script_binding
 
     async def _default_only_registry() -> object:
-        registry = registry_mod.ProjectRegistry(_NoDatabaseSource())  # type: ignore[arg-type]
+        registry = registry_mod.ProjectRegistry(_NoDatabaseSource())
         registry._by_slug = {'default': DEFAULT_RECORD}
         registry._refreshed = True
         return registry

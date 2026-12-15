@@ -115,6 +115,10 @@ def world(tmp_path, monkeypatch):
         def set_manifest(_s, _job_id, manifest, mlflow_run_id):
             stored.update(manifest=manifest, mlflow_run_id=mlflow_run_id)
 
+        @staticmethod
+        def set_gpu_uuids(_s, _job_id, uuids):
+            stored.update(gpu=uuids)
+
     held: dict[str, Any] = {'reserved': [], 'released': 0, 'while_fitting': None}
 
     class FakeReservations:
@@ -126,7 +130,6 @@ def world(tmp_path, monkeypatch):
         def release(_s, _job_id):
             held['released'] += 1
 
-    FakeRepo.set_gpu_uuids = staticmethod(lambda _s, _job_id, uuids: stored.update(gpu=uuids))  # type: ignore[attr-defined]
     monkeypatch.setattr(celery_tasks, 'runs_repo', FakeRepo)
     monkeypatch.setattr(celery_tasks, 'reservations', FakeReservations)
     stored['held'] = held

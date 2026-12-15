@@ -340,12 +340,13 @@ class _Calls:
         self.upserts: list[dict[str, Any]] = []
         self.deleted: list[uuid.UUID] = []
         self.order: list[str] = []
+        self.stored: dict[uuid.UUID, repo.DeviceRow] = {}
 
 
 @pytest.fixture
 def calls(monkeypatch: pytest.MonkeyPatch) -> _Calls:
     seen = _Calls()
-    stored: dict[uuid.UUID, repo.DeviceRow] = {}
+    stored = seen.stored
 
     async def upsert(_s: Any, _p: Any, device_id: uuid.UUID, credential: uuid.UUID, **fields: Any):
         seen.upserts.append({'device_id': device_id, 'credential': credential, **fields})
@@ -368,7 +369,6 @@ def calls(monkeypatch: pytest.MonkeyPatch) -> _Calls:
     monkeypatch.setattr(repo, 'device_by_id', by_id)
     monkeypatch.setattr(repo, 'delete_device', delete)
     monkeypatch.setattr(devices, 'project_tx', _tx)
-    seen.stored = stored  # type: ignore[attr-defined]
     return seen
 
 
@@ -886,7 +886,7 @@ def world(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> _World:
 def client(world: _World) -> TestClient:
     app = FastAPI()
     app.include_router(phone_router.router)
-    app.add_exception_handler(RequestRejectedError, request_rejected_response)  # type: ignore[arg-type]
+    app.exception_handler(RequestRejectedError)(request_rejected_response)
     app.dependency_overrides[phone_router.require_phone_library] = lambda: None
     app.dependency_overrides[get_db] = lambda: None
     return TestClient(app)

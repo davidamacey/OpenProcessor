@@ -118,14 +118,15 @@ def test_engine_recipe_maps_the_four_pairs_and_refuses_the_rest() -> None:
     assert ce.engine_recipe('letterbox', 'pil_bilinear', 'crop') == 'letterbox'
     assert ce.engine_recipe('short_edge_center_crop', 'bilinear', 'frame') == 'whole_frame_bilinear'
     assert ce.engine_recipe('short_edge_center_crop', 'bilinear', 'crop') == 'center_crop_bilinear'
-    for pair, target in [
+    cases: list[tuple[tuple[str, str], ce.Target]] = [
         (('stretch', 'bilinear'), 'frame'),
         (('letterbox', 'pil_bilinear'), 'frame'),
         (('short_edge_center_crop', 'pil_bilinear'), 'crop'),
         (('letterbox', 'area'), 'crop'),
-    ]:
+    ]
+    for pair, target in cases:
         with pytest.raises(ce.CoreEncoderError):
-            ce.engine_recipe(*pair, target)  # type: ignore[arg-type]
+            ce.engine_recipe(*pair, target)
 
 
 def test_a_model_with_no_available_row_is_an_error() -> None:

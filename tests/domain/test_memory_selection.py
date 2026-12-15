@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import datetime as dt
 import math
+from typing import Any
 
 import numpy as np
 
@@ -34,8 +35,8 @@ W = Weights(1, 1, 0.5, 1, 1, 1, 1)
 YEARS = (1, 2, 5, 10)
 
 
-def shot(key: int, minutes: float, q: float = 0.5, **kw: object) -> Shot:
-    return Shot(key, START + dt.timedelta(minutes=minutes), q, **kw)  # type: ignore[arg-type]
+def shot(key: int, minutes: float, q: float = 0.5, **kw: Any) -> Shot:
+    return Shot(key, START + dt.timedelta(minutes=minutes), q, **kw)
 
 
 def test_quotas_follow_the_square_root_of_the_chapter_size() -> None:

@@ -13,7 +13,9 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
+from src.db.repos.projects import ProjectRow
 from src.db.session import bind_user_actor, system_actor
+from tests._fake_args import fake_as, fake_session
 
 
 if TYPE_CHECKING:
@@ -55,13 +57,13 @@ async def test_an_erasure_run_for_a_person_walks_only_the_projects_they_own(
     monkeypatch.setattr(copies, '_projects', projects)
     monkeypatch.setattr(copies.kept, 'plan_kept_copies', plan)
     monkeypatch.setattr(copies.project_members, 'owned_project_ids', owned)
-    library_row = SimpleNamespace(slug='library', id=library)
+    library_row = fake_as(ProjectRow, SimpleNamespace(slug='library', id=library))
 
     with bind_user_actor(PERSON):
-        layers = await copies.plan_copies(None, library_row, [uuid.uuid4()])  # type: ignore[arg-type]
+        layers = await copies.plan_copies(fake_session(), library_row, [uuid.uuid4()])
     assert [c.project_id for layer in layers for c in layer.copies] == [mine]
     with system_actor('test'):
-        layers = await copies.plan_copies(None, library_row, [uuid.uuid4()])  # type: ignore[arg-type]
+        layers = await copies.plan_copies(fake_session(), library_row, [uuid.uuid4()])
     assert {c.project_id for layer in layers for c in layer.copies} == {mine, theirs}
 
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from typing import Any
 
 import pytest
 
@@ -44,7 +45,7 @@ def _gpu(memory_mib: int) -> CapabilityGpu:
     )
 
 
-def _facts(**over: object) -> Facts:
+def _facts(**over: Any) -> Facts:
     base = Facts(
         footprint='standard',
         tiers=None,
@@ -55,7 +56,7 @@ def _facts(**over: object) -> Facts:
         semantic_search_enabled=True,
         video_analyse=True,
     )
-    return replace(base, **over)  # type: ignore[arg-type]
+    return replace(base, **over)
 
 
 def _row(facts: Facts, name: str) -> CapabilityFeature:

@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING
 import pytest
 from fixtures.job_rows import insert_row, make_project, project_session, sql, start
 from fixtures.reaper_support import Broker, environment, reaper, row, status
+from sqlalchemy.orm import Session
 
 from src.config.job_kinds import KINDS
 from src.core.exceptions import RequestRejectedError
@@ -29,6 +30,7 @@ from src.services.jobs import blockers
 from src.services.jobs.service import resume_job
 from src.tasks.runtime import job_task
 from src.tasks.runtime.job_task import run_job
+from tests._fake_args import fake_as
 
 
 if TYPE_CHECKING:
@@ -86,7 +88,7 @@ def test_a_held_delivery_clears_its_marker_and_is_acknowledged(
     queue_hooks: FakeQueueHooks,
 ) -> None:
     head = repo.JobHead(uuid.uuid4(), None, 'library_places', None, None)
-    job_task._refused(None, head, repo.ClaimRefused('queue_paused', 'queued'))  # type: ignore[arg-type]
+    job_task._refused(NO_SESSION, head, repo.ClaimRefused('queue_paused', 'queued'))
     assert queue_hooks.calls == [('clear', str(head.id))]
 
 
@@ -187,8 +189,15 @@ def test_the_erasure_of_a_held_queue_is_still_sent_by_rule_c(env, broker) -> Non
 # --- a person's resume in a held queue --------------------------------------------------------
 
 
-def fake_job(kind: str = 'library_places', queue: str = LIBRARY) -> SimpleNamespace:
-    return SimpleNamespace(kind=kind, queue=queue, project_id=None, pause_reason='user')
+# The blockers read the job's fields and hand the session only to the repository calls the tests replace.
+NO_SESSION = fake_as(Session, None)
+
+
+def fake_job(kind: str = 'library_places', queue: str = LIBRARY) -> repo.JobRow:
+    return fake_as(
+        repo.JobRow,
+        SimpleNamespace(kind=kind, queue=queue, project_id=None, pause_reason='user'),
+    )
 
 
 def no_sequencer_hold(monkeypatch) -> None:
@@ -199,9 +208,9 @@ def no_sequencer_hold(monkeypatch) -> None:
 def test_a_resume_in_a_held_queue_is_refused_with_its_reason(monkeypatch) -> None:
     no_sequencer_hold(monkeypatch)
     monkeypatch.setattr(blockers.queue_controls, 'is_paused', lambda _s, queue: queue == LIBRARY)
-    assert blockers.resume_blocker(None, fake_job(), vlm_ok=True) == 'queue_paused'  # type: ignore[arg-type]
-    assert blockers.resume_blocker(None, fake_job(queue='media_render'), vlm_ok=True) is None  # type: ignore[arg-type]
-    assert blockers.resume_blocker(None, fake_job('library_erasure'), vlm_ok=True) is None  # type: ignore[arg-type]
+    assert blockers.resume_blocker(NO_SESSION, fake_job(), vlm_ok=True) == 'queue_paused'
+    assert blockers.resume_blocker(NO_SESSION, fake_job(queue='media_render'), vlm_ok=True) is None
+    assert blockers.resume_blocker(NO_SESSION, fake_job('library_erasure'), vlm_ok=True) is None
 
 
 def test_a_job_paused_for_its_queue_is_the_reapers_to_resume_once_the_queue_runs(
@@ -211,11 +220,11 @@ def test_a_job_paused_for_its_queue_is_the_reapers_to_resume_once_the_queue_runs
     held = {LIBRARY}
     no_sequencer_hold(monkeypatch)
     monkeypatch.setattr(blockers.queue_controls, 'is_paused', lambda _s, queue: queue in held)
-    assert blockers.queue_is_held(None, fake_job())  # type: ignore[arg-type]
-    assert not blockers.queue_is_held(None, fake_job(queue='media_render'))  # type: ignore[arg-type]
-    assert not blockers.queue_is_held(None, fake_job('library_erasure'))  # type: ignore[arg-type]
+    assert blockers.queue_is_held(NO_SESSION, fake_job())
+    assert not blockers.queue_is_held(NO_SESSION, fake_job(queue='media_render'))
+    assert not blockers.queue_is_held(NO_SESSION, fake_job('library_erasure'))
     held.clear()
-    assert not blockers.queue_is_held(None, fake_job())  # type: ignore[arg-type]
+    assert not blockers.queue_is_held(NO_SESSION, fake_job())
 
 
 @pytest.mark.db

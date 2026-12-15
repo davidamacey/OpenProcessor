@@ -15,8 +15,10 @@ import pytest
 from sqlalchemy.exc import DBAPIError
 
 from src.db import lock_retry
+from src.db.repos.embedding_spaces import SpaceRow
 from src.services.embedding_spaces import ddl
 from src.services.projects import lifecycle
+from tests._fake_args import fake_as
 
 
 if TYPE_CHECKING:
@@ -28,6 +30,10 @@ class _Space:
     space_key: str
     dim: int
     target: str = 'item'
+
+
+def _space(space_key: str, dim: int, target: str = 'item') -> SpaceRow:
+    return fake_as(SpaceRow, _Space(space_key, dim, target))
 
 
 class _Result:
@@ -101,13 +107,13 @@ def engine(monkeypatch: pytest.MonkeyPatch) -> _Engine:
     return fake
 
 
-_SPACES = [_Space('item_pe', 1024), _Space('frame_pe', 1024, 'frame')]
+_SPACES = [_space('item_pe', 1024), _space('frame_pe', 1024, 'frame')]
 
 
 def test_each_missing_table_is_made_whole_in_its_own_transaction_with_its_checks(
     engine: _Engine,
 ) -> None:
-    created = asyncio.run(ddl.create_space_tables(7, _SPACES))  # type: ignore[arg-type]
+    created = asyncio.run(ddl.create_space_tables(7, _SPACES))
     assert created == ['vec.v7_f_frame_pe', 'vec.v7_i_item_pe']
     assert engine.isolation == ['READ COMMITTED'] * 2
     assert len(engine.transactions) == 2
@@ -122,9 +128,9 @@ def test_each_missing_table_is_made_whole_in_its_own_transaction_with_its_checks
 
 
 def test_a_rerun_makes_nothing_and_checks_the_tables_again(engine: _Engine) -> None:
-    asyncio.run(ddl.create_space_tables(7, _SPACES))  # type: ignore[arg-type]
+    asyncio.run(ddl.create_space_tables(7, _SPACES))
     engine.transactions.clear()
-    assert asyncio.run(ddl.create_space_tables(7, _SPACES)) == []  # type: ignore[arg-type]
+    assert asyncio.run(ddl.create_space_tables(7, _SPACES)) == []
     assert [len(tx) for tx in engine.transactions] == [5, 5]
     assert not any(s.startswith('CREATE') for tx in engine.transactions for s in tx)
 
@@ -133,7 +139,7 @@ def test_a_create_that_waits_out_lock_timeout_is_retried_whole_and_made_once(
     engine: _Engine,
 ) -> None:
     engine.lock_waits_left = 2
-    assert asyncio.run(ddl.create_space_tables(7, [_Space('item_pe', 1024)])) == [  # type: ignore[list-item]
+    assert asyncio.run(ddl.create_space_tables(7, [_space('item_pe', 1024)])) == [
         'vec.v7_i_item_pe'
     ]
     assert len(engine.transactions) == 3
@@ -151,14 +157,14 @@ def test_a_create_that_never_gets_its_lock_fails_naming_the_table_and_closes_the
 ) -> None:
     engine.lock_waits_left = 10_000
     with pytest.raises(lock_retry.LockWaitExhaustedError, match=re.escape('vec.v7_i_item_pe')):
-        asyncio.run(ddl.create_space_tables(7, [_Space('item_pe', 1024)]))  # type: ignore[list-item]
+        asyncio.run(ddl.create_space_tables(7, [_space('item_pe', 1024)]))
     assert engine.disposed
     assert 'vec.v7_i_item_pe' not in engine.existing
 
 
 def test_a_table_made_before_the_size_counters_gets_its_triggers(engine: _Engine) -> None:
     engine.existing.add('vec.v7_i_item_pe')
-    assert asyncio.run(ddl.create_space_tables(7, [_Space('item_pe', 1024)])) == []  # type: ignore[list-item]
+    assert asyncio.run(ddl.create_space_tables(7, [_space('item_pe', 1024)])) == []
     (tx,) = engine.transactions
     assert tx[0] == "SET LOCAL lock_timeout = '5s'"
     assert sum(s.startswith('CREATE OR REPLACE TRIGGER size_counter_') for s in tx) == 4
@@ -171,7 +177,7 @@ def test_a_table_without_forced_row_security_is_refused_and_the_pool_is_closed(
     engine.existing.add('vec.v7_i_item_pe')
     engine.flags_off.add('vec.v7_i_item_pe')
     with pytest.raises(ddl.VectorTableError, match=re.escape('vec.v7_i_item_pe')):
-        asyncio.run(ddl.create_space_tables(7, [_Space('item_pe', 1024)]))  # type: ignore[list-item]
+        asyncio.run(ddl.create_space_tables(7, [_space('item_pe', 1024)]))
     assert engine.disposed
 
 
@@ -179,7 +185,7 @@ def test_a_project_create_makes_the_tables_of_the_spaces_its_row_stored(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     project_id = uuid.uuid4()
-    stored = [_Space('item_pe', 1024)]
+    stored = [_space('item_pe', 1024)]
     seen: dict[str, Any] = {}
 
     async def run_repo(_reason: str, fn: Any, *args: Any) -> Any:

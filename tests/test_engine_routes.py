@@ -133,7 +133,9 @@ def test_the_batch_route_asks_the_engine_the_same_for_every_image(
     files = [('images', ('a.jpg', jpeg, 'image/jpeg')), ('images', ('b.jpg', jpeg, 'image/jpeg'))]
     resp = client.post('/detect/batch?iou=0.3&confidence=0.5', files=files)
     assert resp.status_code == 200, resp.text
-    assert [_.detector.suppression for _ in (c[1] for c in engine.calls)] == [  # type: ignore[union-attr]
+    detectors = [c[1].detector for c in engine.calls]
+    assert all(d is not None for d in detectors)
+    assert [d.suppression for d in detectors if d is not None] == [
         SuppressionSettings(0.5, 0.3, True, 300)
     ] * 2
 
@@ -225,7 +227,9 @@ def test_the_model_test_route_answers_a_good_photo_and_refuses_an_unreadable_one
     ok = client.post('/models/mine/test', files={'file': ('a.jpg', jpeg, 'image/jpeg')})
     assert ok.status_code == 200
     assert ok.json()['num_detections'] == 1
-    assert engine.calls[0][1].detector.model == 'mine_trt_end2end'  # type: ignore[union-attr]
+    detector = engine.calls[0][1].detector
+    assert detector is not None
+    assert detector.model == 'mine_trt_end2end'
     engine.status = 'corrupt'
     bad = client.post('/models/mine/test', files={'file': ('a.jpg', jpeg, 'image/jpeg')})
     assert (bad.status_code, bad.json()['detail']) == (400, 'Invalid image file')
@@ -293,7 +297,8 @@ def test_embed_image_plan_and_answer_follow_the_core_encoder(
     assert body['encoder'] == engine_inference.encoder_space('frame')
     assert body['embedding_norm'] == pytest.approx(1.0, abs=1e-5)
     embed = engine.calls[0][1].embed
-    assert (embed.model, embed.size, embed.frame_recipe) == (model, size, recipe)  # type: ignore[union-attr]
+    assert embed is not None
+    assert (embed.model, embed.size, embed.frame_recipe) == (model, size, recipe)
 
 
 def test_embed_boxes_use_the_crop_encoder_and_name_its_space(
@@ -311,7 +316,8 @@ def test_embed_boxes_use_the_crop_encoder_and_name_its_space(
     assert body['num_boxes'] == 2
     assert body['encoder'] == engine_inference.encoder_space('crop')
     _, plan, boxes = engine.calls[0]
-    assert plan.crop_embed.crop_recipe == 'center_crop_bilinear'  # type: ignore[union-attr]
+    assert plan.crop_embed is not None
+    assert plan.crop_embed.crop_recipe == 'center_crop_bilinear'
     assert boxes is not None
     assert boxes.shape == (2, 4)
 

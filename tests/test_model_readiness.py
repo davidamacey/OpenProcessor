@@ -6,6 +6,7 @@ import pytest
 
 from src.config.settings import TritonModelConfig
 from src.services.models import model_readiness as mr
+from tests._fake_args import fake_as
 
 
 def _entry(name: str, state: str, reason: str = '', version: str = '1') -> dict[str, str]:
@@ -327,7 +328,7 @@ def test_the_rebuild_hint_is_a_command_that_exists() -> None:
     [None, {}, {'input': []}, _config(['3', '224', '224'], name='pixels'), _config(['3', '224'])],
 )
 def test_a_config_that_cannot_be_read_is_a_problem_not_a_pass(config: object) -> None:
-    assert mr.crop_input_problem(config, 'pe_crop_encoder', 224) is not None  # type: ignore[arg-type]
+    assert mr.crop_input_problem(fake_as(dict, config), 'pe_crop_encoder', 224) is not None
 
 
 @pytest.mark.asyncio
@@ -410,7 +411,7 @@ def _image_config(data_type: str, name: str = 'images') -> dict[str, object]:
 
 def test_a_uint8_mobileclip_build_passes() -> None:
     config = _image_config('TYPE_UINT8')
-    assert mr.encoder_input_problem(config, 'mobileclip2_s2_image_encoder') is None
+    assert mr.encoder_input_problem(fake_as(dict, config), 'mobileclip2_s2_image_encoder') is None
 
 
 def test_an_fp32_mobileclip_build_is_named_with_the_rebuild_command() -> None:
@@ -423,7 +424,9 @@ def test_an_fp32_mobileclip_build_is_named_with_the_rebuild_command() -> None:
 
 @pytest.mark.parametrize('config', [None, {}, {'input': []}, _image_config('TYPE_UINT8', 'pixels')])
 def test_a_config_without_an_images_input_is_a_problem(config: object) -> None:
-    assert mr.encoder_input_problem(config, 'mobileclip2_s2_image_encoder') is not None  # type: ignore[arg-type]
+    assert (
+        mr.encoder_input_problem(fake_as(dict, config), 'mobileclip2_s2_image_encoder') is not None
+    )
 
 
 # ---- the OCR models must take UINT8 ----
@@ -447,7 +450,7 @@ def test_an_fp32_ocr_build_is_named_with_its_input_type() -> None:
 
 @pytest.mark.parametrize('config', [None, {}, {'input': []}, _ocr_config('TYPE_UINT8', 'pixels')])
 def test_an_ocr_config_without_an_x_input_is_a_problem(config: object) -> None:
-    assert mr.ocr_input_problem(config, 'paddleocr_det_trt_uint8') is not None  # type: ignore[arg-type]
+    assert mr.ocr_input_problem(fake_as(dict, config), 'paddleocr_det_trt_uint8') is not None
 
 
 @pytest.mark.asyncio

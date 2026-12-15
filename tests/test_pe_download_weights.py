@@ -12,6 +12,7 @@ import hashlib
 import sys
 from pathlib import Path
 
+import huggingface_hub
 import pytest
 
 
@@ -37,9 +38,6 @@ def _pin_for_file(path: Path, *, size: bool = True) -> hub_pins.HubFilePin:
 @pytest.fixture
 def fake_hub(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> dict:
     """Replace ``huggingface_hub.hf_hub_download``; returns the recorded call."""
-    pytest.importorskip('huggingface_hub')
-    import huggingface_hub
-
     calls: dict = {}
     blob = tmp_path / 'blob.pt'
     blob.write_bytes(b'pe-weights')

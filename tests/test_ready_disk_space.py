@@ -108,7 +108,7 @@ def test_thresholds_come_from_the_environment(monkeypatch: pytest.MonkeyPatch) -
 
 def _guarded_app() -> FastAPI:
     app = FastAPI()
-    app.add_exception_handler(RequestRejectedError, request_rejected_response)  # type: ignore[arg-type]
+    app.exception_handler(RequestRejectedError)(request_rejected_response)
 
     @app.post('/start', dependencies=[disk_space.DISK_GUARD])
     async def start() -> dict[str, str]:
@@ -141,7 +141,7 @@ def test_every_start_route_carries_the_guard(module: str, path: str, method: str
     router = importlib.import_module(module).router
 
     def matches(r: object) -> bool:
-        if not isinstance(r, APIRoute) or method not in r.methods:  # type: ignore[operator]
+        if not isinstance(r, APIRoute) or r.methods is None or method not in r.methods:
             return False
         return r.path == router.prefix if path == '' else r.path.endswith(path)
 

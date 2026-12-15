@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import get_args
+
 import pytest
 
 from src.domain.memory_mood import DEFAULT_MOODS, Mood, mood_of
@@ -9,7 +11,7 @@ from src.schemas.curation.library_create import MemoryKind
 
 
 def test_every_memory_kind_has_a_mood() -> None:
-    kinds = set(MemoryKind.__args__)  # type: ignore[attr-defined]  # a Literal
+    kinds = set(get_args(MemoryKind))
     assert set(DEFAULT_MOODS) == kinds
     assert {mood_of(k) for k in kinds} <= {'calm', 'warm', 'upbeat'}
 

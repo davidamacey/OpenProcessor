@@ -122,7 +122,7 @@ def _stand_in_postgres(monkeypatch: pytest.MonkeyPatch, container: type[_Failing
     container.instances = []
     monkeypatch.setattr('fixtures.postgres.ensure_postgres_image', lambda: POSTGRES_IMAGE)
     module = types.ModuleType('testcontainers.community.postgres')
-    module.PostgresContainer = container  # type: ignore[attr-defined]  # a stand-in module
+    vars(module)['PostgresContainer'] = container
     monkeypatch.setitem(sys.modules, 'testcontainers.community.postgres', module)
 
 

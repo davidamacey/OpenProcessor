@@ -107,7 +107,9 @@ def test_the_spec_refuses_what_vchordrq_would_refuse() -> None:
 def test_the_migration_spells_the_four_target_codes_as_vector_ddl_does() -> None:
     source = Path('src/db/migrations/versions/0014_vector_cutover.py').read_text()
     case = dict(re.findall(r"WHEN '(\w+)' THEN '(\w)'", source))
-    case['item_text'] = re.search(r"ELSE '(\w)'", source).group(1)  # type: ignore[union-attr]
+    else_code = re.search(r"ELSE '(\w)'", source)
+    assert else_code is not None
+    case['item_text'] = else_code.group(1)
     # 0019 adds the face target (code x), chapter 14 the video-frame target (code v) and plan 14 the video-track
     # target (code k) after this revision: none makes a vector table in a migration
     later = (Target.FACE, Target.VIDEO_FRAME, Target.VIDEO_TRACK)

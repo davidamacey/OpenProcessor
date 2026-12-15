@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+from typing import Any
 
 import pytest
 from PIL import Image
@@ -32,10 +33,10 @@ def _members(n: int = 40, protos: int = 3) -> list[cs.SheetMember]:
     ]
 
 
-def _build(members: list[cs.SheetMember], **kw: object) -> cs.Sheet:
-    args: dict[str, object] = {'sheet_id': 's1', 'seed': 5, 'kind': 'object'}
+def _build(members: list[cs.SheetMember], **kw: Any) -> cs.Sheet:
+    args: dict[str, Any] = {'sheet_id': 's1', 'seed': 5, 'kind': 'object'}
     args.update(kw)
-    return cs.build_cluster_sheet(members, **args)  # type: ignore[arg-type]
+    return cs.build_cluster_sheet(members, **args)
 
 
 def test_building_twice_gives_byte_identical_png_and_manifest() -> None:

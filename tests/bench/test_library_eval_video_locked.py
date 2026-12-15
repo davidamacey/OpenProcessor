@@ -15,12 +15,14 @@ from scripts.bench import (
     _video_eval_rows_search as ve_rows_search,
 )
 from scripts.bench._accounts_ctx import Person
-from scripts.bench._accounts_http import Reply
+from scripts.bench._accounts_http import Client, Reply
+from tests._fake_args import fake_as
 from tests.bench import _video_eval_fakes as fx
 from tests.bench.test_library_eval_video import _exclusion_ctx
 
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
     from pathlib import Path
 
 LIB = wire.LIBRARY.format(project='p')
@@ -33,8 +35,11 @@ class FakeOwner:
     def __init__(self, locked_flag: bool = True) -> None:
         self.calls: list[tuple[str, str, Any]] = []
         self.locked_flag = locked_flag
+        self.before_send: Callable[[str], None] | None = None
 
     def send(self, method: str, path: str, *, json: Any = None, **kw: Any) -> Reply:
+        if self.before_send is not None:
+            self.before_send(path)
         self.calls.append((method, path, json))
         body = {'annotations': {'locked': self.locked_flag}} if path == f'{LIB}/photos/i1' else {}
         return Reply(200, httpx.Headers(), json_text.dumps(body))
@@ -68,17 +73,17 @@ def _ctx(tmp_path: Path, owner: FakeOwner | None, *, timeline_has_i1: bool = Fal
 
     api.gets['/library/timeline/photos'] = timeline
     if owner is not None:
-        real_send = owner.send
 
-        def send(method: str, path: str, **kw: Any) -> Reply:
+        def flip(path: str) -> None:
             if path.endswith('/locked/move_in'):
                 state['locked'] = True
             if path.endswith('/locked/move_out'):
                 state['locked'] = False
-            return real_send(method, path, **kw)
 
-        owner.send = send  # type: ignore[method-assign]
-        ctx.owner_session = lambda: locked.OwnerSession(owner, Person('owner', 'o@x.test', SECRET))  # type: ignore[arg-type]
+        owner.before_send = flip
+        ctx.owner_session = lambda: locked.OwnerSession(
+            fake_as(Client, owner), Person('owner', 'o@x.test', SECRET)
+        )
     return ctx
 
 

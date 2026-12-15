@@ -13,6 +13,7 @@ import pytest
 from src.domain import claim_builders_library_import as build, import_fields as f
 from src.domain.claim_builders_library_meta import place_corrected, text_set, time_corrected
 from src.domain.claim_builders_library_photo import archived_set, favourite_set
+from src.domain.claim_payloads import CaptureCorrected
 from src.domain.claims import Claim, ClaimDraft, commit
 
 
@@ -219,7 +220,9 @@ def test_a_field_the_source_changed_is_written_on_the_next_run() -> None:
     plan = f.plan_photo(changed, dict(first.fields or {}), served, owners)
     assert plan.written == (f.CAPTION,)
     assert plan.caption == 'Pastel de nata, second try'
-    assert plan.fields[f.CAPTION] != first.fields[f.CAPTION]  # type: ignore[index]
+    assert first.fields is not None
+    assert plan.fields is not None
+    assert plan.fields[f.CAPTION] != first.fields[f.CAPTION]
 
 
 def test_with_no_stored_hash_a_source_change_cannot_be_told_from_a_persons_edit() -> None:
@@ -264,7 +267,9 @@ def test_a_persons_edit_survives_a_rerun_in_which_the_source_also_changed() -> N
     assert plan.written == (f.PLACE,)
     assert plan.caption is None
     assert plan.kept == (f.CAPTION,)
-    assert plan.fields[f.CAPTION] == first.fields[f.CAPTION]  # type: ignore[index]  # reported the same way next run
+    assert first.fields is not None
+    assert plan.fields is not None
+    assert plan.fields[f.CAPTION] == first.fields[f.CAPTION]
 
 
 def test_an_empty_description_and_an_absent_flag_write_nothing() -> None:
@@ -294,8 +299,10 @@ def test_the_builders_make_one_capture_claim_for_time_and_place_together() -> No
         build.favourite(1, value=True, actor=ACTOR, op_id='op'),
         build.archived(1, value=True, actor=ACTOR, op_id='op'),
     ]
-    assert drafts[0].payload.taken_local == WALL  # type: ignore[attr-defined]
-    assert drafts[0].payload.lat == 1.0  # type: ignore[attr-defined]
+    capture = drafts[0].payload
+    assert isinstance(capture, CaptureCorrected)
+    assert capture.taken_local == WALL
+    assert capture.lat == 1.0
     assert all(d.actor == ACTOR and d.op_id == 'op' for d in drafts)
     # the places a person sets are human claims: they never carry the import actor
     assert place_corrected(1, lat=1.0, lon=2.0, op_id='x').actor != ACTOR

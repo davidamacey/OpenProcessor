@@ -258,12 +258,14 @@ class _Cuda:
         raise RuntimeError('cudaErrorStreamCaptureInvalidated')
 
 
-def test_the_real_session_times_the_enqueue_with_events_when_capture_fails() -> None:
+def test_the_real_session_times_the_enqueue_with_events_when_capture_fails(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     enqueued: list[int] = []
     session = object.__new__(trt_arm._TorchSession)
     session.torch = types.SimpleNamespace(cuda=_Cuda)
     session.ctx = type('Ctx', (), {'execute_async_v3': lambda _self, s: enqueued.append(s)})()
-    session._tensors = lambda batch, inputs: []  # type: ignore[method-assign]
+    monkeypatch.setattr(session, '_tensors', lambda batch, inputs: [])
     _Event.log = []
     timing = session.time(1, 4, 2, None)
     assert timing.method == 'enqueue_v3_no_graph'

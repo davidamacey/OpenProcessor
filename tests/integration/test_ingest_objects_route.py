@@ -16,6 +16,7 @@ from src.routers.curation import ingest_objects
 
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
     from pathlib import Path
 
     from _object_front_fake import ObjectFront
@@ -44,11 +45,11 @@ def front(store: FakeObjectStore, tmp_path: Path, monkeypatch: pytest.MonkeyPatc
 
 
 @pytest.fixture
-def client(  # type: ignore[misc]
+def client(
     store: FakeObjectStore,
     front: ObjectFront,
     monkeypatch: pytest.MonkeyPatch,
-) -> TestClient:
+) -> Iterator[TestClient]:
     monkeypatch.setenv('OP_S3_ALLOWED', 'imgs/in/')
     monkeypatch.setattr(ingest_objects, 'get_object_store', lambda: store)
     with curation_app(FakeTritonPool(), monkeypatch, pe_encoder=FakePEEncoder()) as c:

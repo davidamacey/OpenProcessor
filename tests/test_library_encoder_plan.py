@@ -27,10 +27,13 @@ from src.domain.embedding_spaces import EmbeddingSpaceError, ResolvedSpace, Targ
 from src.domain.processing_choice import resolve_choice
 from src.services import core_encoder as ce
 from src.services.curation import ingest_gpu_decode, reprocess_gpu_embed, semantic_search_image
+from src.services.curation.ingest import CurationIngestService
 from src.services.curation.ingest_recipe import curation_recipe
+from src.services.curation.reprocess_gpu_embed import GpuEmbedRoute
 from src.services.embedding_spaces.encoder_guard import require_encoder_for
 from src.services.library import encoder_choice
 from src.services.library.settings import LibraryValues
+from tests._fake_args import fake_as
 
 
 if TYPE_CHECKING:
@@ -123,24 +126,27 @@ def test_a_mobileclip_librarys_ingest_plan_names_the_mobileclip_encoders(
     from src.config import DetectionProfile
     from src.services.curation.ingest_policy import IngestPolicy
 
-    service = SimpleNamespace(
-        profile=DetectionProfile(
-            name='primary',
-            detector_model='det-a',
-            detector_version='1',
-            assigns_class=True,
-            input_size=640,
-            confidence_floor=0.25,
-        ),
-        later_profiles=(),
-        suppression={},
-        policy=IngestPolicy(),
-        recipe=curation_recipe(
-            ce.install_encoder(),
-            resolve_choice('library', preset='full', allowed=faces_switch(True)),
+    service = fake_as(
+        CurationIngestService,
+        SimpleNamespace(
+            profile=DetectionProfile(
+                name='primary',
+                detector_model='det-a',
+                detector_version='1',
+                assigns_class=True,
+                input_size=640,
+                confidence_floor=0.25,
+            ),
+            later_profiles=(),
+            suppression={},
+            policy=IngestPolicy(),
+            recipe=curation_recipe(
+                ce.install_encoder(),
+                resolve_choice('library', preset='full', allowed=faces_switch(True)),
+            ),
         ),
     )
-    plan = ingest_gpu_decode.ingest_engine_plan(service, library=True)  # type: ignore[arg-type]
+    plan = ingest_gpu_decode.ingest_engine_plan(service, library=True)
     assert plan.embed is not None
     assert (plan.embed.model, plan.embed.size, plan.embed.frame_recipe) == (
         'mobileclip2_s2_image_encoder',
@@ -169,9 +175,9 @@ async def test_a_box_edit_embeds_with_the_mobileclip_crop_spec_and_passes_the_gu
     monkeypatch.setattr(reprocess_gpu_embed, 'call_engine', call_engine)
     await require_encoder_for(Target.ITEM)
     await require_encoder_for(Target.BOX)
-    route = SimpleNamespace(frame_engine=object())
+    route = fake_as(GpuEmbedRoute, SimpleNamespace(frame_engine=object()))
     found = await reprocess_gpu_embed.embed_on_gpu(
-        route,  # type: ignore[arg-type]
+        route,
         b'jpeg',
         [BOX],
         frame=False,
@@ -190,7 +196,7 @@ async def test_a_call_whose_specs_lack_the_encoder_it_needs_is_refused() -> None
     )
     with pytest.raises(ValueError, match='do not name the encoder'):
         await reprocess_gpu_embed.embed_on_gpu(
-            SimpleNamespace(frame_engine=object()),  # type: ignore[arg-type]
+            fake_as(GpuEmbedRoute, SimpleNamespace(frame_engine=object())),
             b'jpeg',
             [],
             frame=True,

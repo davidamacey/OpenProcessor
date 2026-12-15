@@ -11,6 +11,7 @@ import io
 import uuid
 import zipfile
 from pathlib import Path
+from typing import Any
 
 import pytest
 from families_b.support import project
@@ -58,7 +59,12 @@ async def test_the_route_streams_to_storage_queues_one_job_and_does_not_extract(
     slug, pid = _project(app, pg, tmp_path)
     called: list[str] = []
     real = upload.safe_extract
-    monkeypatch.setattr(upload, 'safe_extract', lambda *a, **k: called.append('x') or real(*a, **k))  # type: ignore[func-returns-value]
+
+    def spy(*a: Any, **k: Any) -> Any:
+        called.append('x')
+        return real(*a, **k)
+
+    monkeypatch.setattr(upload, 'safe_extract', spy)
 
     reply = await _upload(client, slug, _zip({'ds/data.yaml': b'names: [a]'}))
 
@@ -92,7 +98,12 @@ async def test_the_task_extracts_once_records_the_result_and_removes_the_archive
     bind_worker_to(monkeypatch, app)
     calls: list[Path] = []
     real = upload.safe_extract
-    monkeypatch.setattr(upload, 'safe_extract', lambda a, d: calls.append(a) or real(a, d))  # type: ignore[func-returns-value]
+
+    def spy(a: Path, d: Path) -> Any:
+        calls.append(a)
+        return real(a, d)
+
+    monkeypatch.setattr(upload, 'safe_extract', spy)
     reply = (await _upload(client, slug, _zip({'ds/data.yaml': b'names: [a]'}))).json()
 
     outcome = await asyncio.to_thread(

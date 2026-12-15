@@ -36,7 +36,7 @@ from src.domain.job_failure import JobFailedError
 from src.schemas.curation.backup import BackupVerifyRequest, BackupVerifyResult
 from src.services.backup import dump_restore, targets, verify
 from src.services.backup.verify import SampleResult, Subject
-from tests._fake_args import fake_session
+from tests._fake_args import fake_as, fake_session
 
 
 FAKE = Path(__file__).with_name('fake_restic.py')
@@ -275,14 +275,16 @@ def test_the_samples_files_are_restored_from_both_file_snapshots_without_overwri
 
     destination = tmp_path / 'files'
     destination.mkdir()
-    verify.restore_files(Client(), _run(), STORE, [(_key(b'a'), None)], destination)  # type: ignore[arg-type]
+    verify.restore_files(
+        fake_as(ResticClient, Client()), _run(), STORE, [(_key(b'a'), None)], destination
+    )
     assert calls == [('f1f1f1f1', 'never'), ('f2f2f2f2', 'never')]
 
 
 def test_a_path_restic_would_read_as_a_pattern_is_refused(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match='pattern'):
         verify.restore_files(
-            object(),  # type: ignore[arg-type]
+            fake_as(ResticClient, object()),
             _run(),
             Path('/data/st*re'),
             [(_key(b'a'), None)],

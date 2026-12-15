@@ -7,7 +7,9 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
+from scripts.curation.bakeoff.metrics import CocoMetrics
 from scripts.research.bench3 import accuracy_equal as ae
+from tests._fake_args import fake_as
 
 
 if TYPE_CHECKING:
@@ -249,7 +251,7 @@ def test_a_scorer_with_no_map_is_refused_not_read_as_zero() -> None:
         map_50_95 = None
 
     with pytest.raises(ae.AccuracyError, match='no mAP'):
-        ae.map_of(_M(), 'A')  # type: ignore[arg-type]
+        ae.map_of(fake_as(CocoMetrics, _M()), 'A')
 
 
 def test_a_map_under_the_sanity_floor_is_refused() -> None:
@@ -257,7 +259,7 @@ def test_a_map_under_the_sanity_floor_is_refused() -> None:
         map_50_95 = 0.02
 
     with pytest.raises(ae.AccuracyError, match='sanity floor'):
-        ae.map_of(_M(), 'A')  # type: ignore[arg-type]
+        ae.map_of(fake_as(CocoMetrics, _M()), 'A')
 
 
 def test_the_map_is_scored_on_the_evaluated_photos_only() -> None:

@@ -2,14 +2,16 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 import pytest
 
 from src.config.job_kinds.kind import VLM_REQUEST_TIMEOUT_S, JobKind
 from src.config.queue import QUEUE_PROFILE, TaskQueues
 
 
-def _kind(**overrides: object) -> JobKind:
-    fields: dict[str, object] = {
+def _kind(**overrides: Any) -> JobKind:
+    fields: dict[str, Any] = {
         'name': 'probe',
         'task_name': 'op.probe.kind',
         'queue': TaskQueues.JOBS,
@@ -19,7 +21,7 @@ def _kind(**overrides: object) -> JobKind:
         'max_queue_wait_s': 86400,
     }
     fields.update(overrides)
-    return JobKind(**fields)  # type: ignore[arg-type]
+    return JobKind(**fields)
 
 
 def test_the_defaults_are_safe() -> None:

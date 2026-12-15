@@ -19,12 +19,15 @@ from tests.domain.fold_support import BOX, PRIMARY, VIEW, Log, detection, folded
 
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+    from src.domain.claims import Claim
     from src.domain.results import DetectionResult
 
 MOVED = (0.20, 0.20, 0.60, 0.60)
 
 
-def analyser(*detections: DetectionResult, claims: list = ()) -> int | None:  # type: ignore[assignment]
+def analyser(*detections: DetectionResult, claims: Sequence[Claim] = ()) -> int | None:
     return folded(inputs(claims, detections=detections)).state.detector_analyser_id
 
 

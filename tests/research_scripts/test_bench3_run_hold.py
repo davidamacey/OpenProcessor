@@ -239,7 +239,7 @@ def test_the_stack_summary_has_median_interval_and_clock(tmp_path: Path, out: Pa
 
 
 def test_a_command_that_fails_raises_and_names_the_stack_and_stderr(
-    tmp_path: Path, out: Path
+    tmp_path: Path, out: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     host = FakeHost(_values())
     original = host.run
@@ -249,7 +249,7 @@ def test_a_command_that_fails_raises_and_names_the_stack_and_stderr(
             return run_hold.RunResult(3, '', 'boom: model missing')
         return original(argv, timeout_s, warmup)
 
-    host.run = failing  # type: ignore[method-assign]
+    monkeypatch.setattr(host, 'run', failing)
     with pytest.raises(run_hold.PassFailedError, match=r'stack C.*boom'):
         _run(_plan(tmp_path), host, out)
 
@@ -265,9 +265,11 @@ def test_the_last_line_decides_and_its_unit_must_be_the_rows() -> None:
         run_hold.parse_result('\n', 'ms', 'A')
 
 
-def test_a_card_at_the_wrong_bus_id_stops_everything(tmp_path: Path, out: Path) -> None:
+def test_a_card_at_the_wrong_bus_id_stops_everything(
+    tmp_path: Path, out: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     host = FakeHost(_values())
-    host.gpu_bus_id = lambda index: '00000000:99:00.0'  # type: ignore[method-assign]
+    monkeypatch.setattr(host, 'gpu_bus_id', lambda index: '00000000:99:00.0')
     with pytest.raises(run_hold.PassFailedError, match='bus id'):
         _run(_plan(tmp_path), host, out)
     assert host.log == []

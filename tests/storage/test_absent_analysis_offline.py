@@ -4,12 +4,14 @@ The plans are ``tests/db/test_absent_analysis_plans.py`` (pending the wave run).
 
 from __future__ import annotations
 
+import uuid
 from typing import Any, get_args
 
 import pytest
 
 from src.db.repos import absent_analysis, pending_analysis
 from src.domain.staged_analysis import LEDGER_KIND, AbsentScope
+from tests._fake_args import fake_as, fake_session
 
 
 def test_the_kinds_are_the_ledger_kinds_of_the_absent_scopes() -> None:
@@ -69,5 +71,10 @@ class _Session:
 )
 async def test_waiting_among_picks_the_statement_of_its_kind(kind: str, statement: Any) -> None:
     session = _Session()
-    assert await pending_analysis.waiting_among(session, None, kind, [3, 1]) == set()  # type: ignore[arg-type]
+    assert (
+        await pending_analysis.waiting_among(
+            fake_session(session), fake_as(uuid.UUID, None), kind, [3, 1]
+        )
+        == set()
+    )
     assert session.statements == [statement]

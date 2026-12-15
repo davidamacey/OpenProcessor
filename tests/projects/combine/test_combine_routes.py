@@ -23,9 +23,17 @@ from .scenario import MAPPING, build
 
 
 if TYPE_CHECKING:
+    from collections.abc import AsyncIterator
+
     from .world import RecordWorld
 
 pytestmark = pytest.mark.db
+
+
+class _Api(httpx.AsyncClient):
+    """The test client with the calls the faked project lifecycle recorded."""
+
+    calls: dict[str, list[Any]]
 
 
 def _body(**extra: Any) -> dict[str, Any]:
@@ -38,7 +46,9 @@ def _body(**extra: Any) -> dict[str, Any]:
 
 
 @pytest_asyncio.fixture
-async def api(record_world: RecordWorld, pg_registry, job_env, producer, wakes, monkeypatch):
+async def api(
+    record_world: RecordWorld, pg_registry, job_env, producer, wakes, monkeypatch
+) -> AsyncIterator[_Api]:
     world = record_world
     await build(world)
     calls: dict[str, list[Any]] = {'create': [], 'build': [], 'finish': [], 'bound': []}
@@ -70,14 +80,12 @@ async def api(record_world: RecordWorld, pg_registry, job_env, producer, wakes, 
     app = FastAPI()
     app.include_router(global_router, prefix='/curation')
     install_project_exception_handlers(app)
-    async with httpx.AsyncClient(
-        transport=httpx.ASGITransport(app=app), base_url='http://test'
-    ) as client:
-        client.calls = calls  # type: ignore[attr-defined]
+    async with _Api(transport=httpx.ASGITransport(app=app), base_url='http://test') as client:
+        client.calls = calls
         yield client
 
 
-async def _start(api: httpx.AsyncClient) -> str:
+async def _start(api: _Api) -> str:
     preview = await api.post('/curation/projects/combine/preview', json=_body())
     assert preview.status_code == 200
     body = preview.json()
@@ -100,7 +108,7 @@ async def _run_task(worker_app: Any, job_id: str) -> None:
 
 @pytest.mark.asyncio
 async def test_start_inserts_one_queued_job_with_its_rows_and_sends_one_message(
-    api: httpx.AsyncClient, record_world: RecordWorld, pg, producer
+    api: _Api, record_world: RecordWorld, pg, producer
 ) -> None:
     job_id = await _start(api)
     assert producer.sent() == [job_id]
@@ -114,10 +122,10 @@ async def test_start_inserts_one_queued_job_with_its_rows_and_sends_one_message(
         (0, 'cars-a'),
         (1, 'cars-b'),
     ]
-    assert api.calls['create'][0]['origin']['kind'] == 'combine'  # type: ignore[attr-defined]
-    assert 'activate' not in api.calls['create'][0]  # type: ignore[attr-defined]
+    assert api.calls['create'][0]['origin']['kind'] == 'combine'
+    assert 'activate' not in api.calls['create'][0]
     # the API holds no op_vector credential: it claims the row and builds nothing
-    assert api.calls['build'] == []  # type: ignore[attr-defined]
+    assert api.calls['build'] == []
     status = (await api.get(f'/curation/projects/combine/{job_id}')).json()
     assert status['status'] == 'queued'
     assert status['sources'] == ['cars-a', 'cars-b']
@@ -125,9 +133,7 @@ async def test_start_inserts_one_queued_job_with_its_rows_and_sends_one_message(
 
 
 @pytest.mark.asyncio
-async def test_a_broker_failure_fails_the_row_and_the_target(
-    api: httpx.AsyncClient, pg, producer
-) -> None:
+async def test_a_broker_failure_fails_the_row_and_the_target(api: _Api, pg, producer) -> None:
     producer.fail_send = True
     preview = (await api.post('/curation/projects/combine/preview', json=_body())).json()
     reply = await api.post(
@@ -136,12 +142,12 @@ async def test_a_broker_failure_fails_the_row_and_the_target(
     assert reply.status_code == 503
     assert reply.json()['detail']['error'] == 'queue_unavailable'
     assert sql(pg, 'SELECT status FROM jobs') == [('failed',)]
-    assert api.calls['finish'] == [('combined', False)]  # type: ignore[attr-defined]
+    assert api.calls['finish'] == [('combined', False)]
 
 
 @pytest.mark.asyncio
 async def test_the_task_runs_in_the_target_scope_and_activates_it(
-    api: httpx.AsyncClient, record_world: RecordWorld, pg, producer, worker_app
+    api: _Api, record_world: RecordWorld, pg, producer, worker_app
 ) -> None:
     job_id = await _start(api)
     await _run_task(worker_app, job_id)
@@ -151,12 +157,12 @@ async def test_the_task_runs_in_the_target_scope_and_activates_it(
     assert job['done'] == job['total'] == 6  # every source image, the duplicate included
     assert job['report']['images_copied'] == 5
     assert job['next_steps'][0]['action'] == 'recluster'
-    assert set(api.calls['bound']) == {'combined'}  # type: ignore[attr-defined]
+    assert set(api.calls['bound']) == {'combined'}
     # the job builds the building target (no settings clone: none was asked for) before it fills it
-    assert api.calls['build'] == [  # type: ignore[attr-defined]
+    assert api.calls['build'] == [
         ('combined', {'clone_settings_from': None, 'clone_axes': None, 'activate': False})
     ]
-    assert api.calls['finish'] == [('combined', True)]  # type: ignore[attr-defined]
+    assert api.calls['finish'] == [('combined', True)]
     target = record_world.records['combined']
     assert sql(pg, 'SELECT count(*) FROM photos WHERE project_id = %s', target.id) == [(5,)]
     # the page enqueues the near-duplicate work itself: one row per photo and per item
@@ -172,7 +178,7 @@ async def test_the_task_runs_in_the_target_scope_and_activates_it(
 
 @pytest.mark.asyncio
 async def test_the_job_clones_the_settings_of_the_chosen_source_into_the_target(
-    api: httpx.AsyncClient, worker_app, producer
+    api: _Api, worker_app, producer
 ) -> None:
     body = _body(settings_from='cars-a')
     preview = (await api.post('/curation/projects/combine/preview', json=body)).json()
@@ -180,9 +186,9 @@ async def test_the_job_clones_the_settings_of_the_chosen_source_into_the_target(
         '/curation/projects/combine', json={**body, 'expected_preview_sha': preview['preview_sha']}
     )
     assert started.status_code == 202, started.text
-    assert api.calls['build'] == []  # type: ignore[attr-defined]
+    assert api.calls['build'] == []
     await _run_task(worker_app, started.json()['job_id'])
-    assert api.calls['build'] == [  # type: ignore[attr-defined]
+    assert api.calls['build'] == [
         (
             'combined',
             {
@@ -195,15 +201,15 @@ async def test_the_job_clones_the_settings_of_the_chosen_source_into_the_target(
 
 
 @pytest.mark.asyncio
-async def test_a_stale_preview_sha_is_409(api: httpx.AsyncClient) -> None:
+async def test_a_stale_preview_sha_is_409(api: _Api) -> None:
     r = await api.post('/curation/projects/combine', json=_body(expected_preview_sha='deadbeef'))
     assert r.status_code == 409
     assert r.json()['detail']['error'] == 'preview_stale'
-    assert api.calls['create'] == []  # type: ignore[attr-defined]
+    assert api.calls['create'] == []
 
 
 @pytest.mark.asyncio
-async def test_an_invalid_request_is_422_with_a_report(api: httpx.AsyncClient) -> None:
+async def test_an_invalid_request_is_422_with_a_report(api: _Api) -> None:
     body = _body(expected_preview_sha='x')
     body['class_mapping'] = {}
     r = await api.post('/curation/projects/combine', json=body)
@@ -214,7 +220,7 @@ async def test_an_invalid_request_is_422_with_a_report(api: httpx.AsyncClient) -
 
 
 @pytest.mark.asyncio
-async def test_a_to_or_drop_mapping_body_is_422(api: httpx.AsyncClient) -> None:
+async def test_a_to_or_drop_mapping_body_is_422(api: _Api) -> None:
     body = _body()
     body['class_mapping'] = {'cars-a': [{'dataset_class': 'car', 'to': 'vehicle'}]}
     assert (await api.post('/curation/projects/combine/preview', json=body)).status_code == 422
@@ -223,9 +229,7 @@ async def test_a_to_or_drop_mapping_body_is_422(api: httpx.AsyncClient) -> None:
 
 
 @pytest.mark.asyncio
-async def test_unknown_jobs_and_wrong_state_actions(
-    api: httpx.AsyncClient, worker_app, producer
-) -> None:
+async def test_unknown_jobs_and_wrong_state_actions(api: _Api, worker_app, producer) -> None:
     unknown = str(uuid.uuid4())
     assert (await api.get(f'/curation/projects/combine/{unknown}')).status_code == 404
     assert (await api.get('/curation/projects/combine/not-a-job-id')).status_code == 404
@@ -240,7 +244,7 @@ async def test_unknown_jobs_and_wrong_state_actions(
 
 
 @pytest.mark.asyncio
-async def test_cancel_while_queued_cancels_the_job(api: httpx.AsyncClient, producer) -> None:
+async def test_cancel_while_queued_cancels_the_job(api: _Api, producer) -> None:
     job_id = await _start(api)
     cancelled = await api.post(f'/curation/projects/combine/{job_id}/cancel')
     assert cancelled.status_code == 200, cancelled.text
@@ -258,9 +262,7 @@ async def _interrupt(pg, job_id: str) -> None:
 
 
 @pytest.mark.asyncio
-async def test_an_interrupted_combine_resumes_under_the_same_id(
-    api: httpx.AsyncClient, pg, producer
-) -> None:
+async def test_an_interrupted_combine_resumes_under_the_same_id(api: _Api, pg, producer) -> None:
     job_id = await _start(api)
     await _interrupt(pg, job_id)
     resumed = await api.post(f'/curation/projects/combine/{job_id}/resume')
@@ -271,7 +273,7 @@ async def test_an_interrupted_combine_resumes_under_the_same_id(
 
 @pytest.mark.asyncio
 async def test_resume_refuses_when_a_source_changed_since_the_preview(
-    api: httpx.AsyncClient, record_world: RecordWorld, pg, producer
+    api: _Api, record_world: RecordWorld, pg, producer
 ) -> None:
     job_id = await _start(api)
     await _interrupt(pg, job_id)
@@ -284,7 +286,7 @@ async def test_resume_refuses_when_a_source_changed_since_the_preview(
 
 @pytest.mark.asyncio
 async def test_resume_refuses_when_the_target_is_no_longer_building(
-    api: httpx.AsyncClient, record_world: RecordWorld, pg, producer
+    api: _Api, record_world: RecordWorld, pg, producer
 ) -> None:
     import dataclasses
 

@@ -207,7 +207,7 @@ def test_a_detail_answer_carries_meanings_and_an_empty_list_validates(
     model: type[BaseModel],
 ) -> None:
     assert 'meanings' in model.model_fields
-    assert model.model_validate({**_example(model), 'meanings': []}).meanings == []  # type: ignore[attr-defined]
+    assert model.model_validate({**_example(model), 'meanings': []}).model_dump()['meanings'] == []
 
 
 @pytest.mark.parametrize('model', [Event, Memory])

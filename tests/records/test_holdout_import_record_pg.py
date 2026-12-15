@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import json
 from typing import TYPE_CHECKING, Any
-from unittest.mock import AsyncMock
 
 import psycopg
 import pytest
@@ -119,20 +118,11 @@ def app_client(world):
     from src.routers.curation import router as curation_router
     from src.routers.curation.near_dup_gate import require_near_dup_freezable
 
-    fake = AsyncMock()
-    fake.indices = AsyncMock()
-    fake.indices.exists = AsyncMock(return_value=True)
-    fake.indices.create = AsyncMock(return_value={'acknowledged': True})
-    fake.indices.refresh = AsyncMock(return_value={'_shards': {}})
-    fake.indices.put_mapping = AsyncMock(return_value={'acknowledged': True})
-    fake.search = AsyncMock(return_value={'hits': {'hits': [], 'total': {'value': 0}}})
-    fake.bulk = AsyncMock(return_value={'errors': False, 'items': []})
     app = FastAPI()
     mount_curation_routers(app, curation_router)
     # a fresh near-duplicate state (the refusal itself is covered in tests/near_duplicates)
     app.dependency_overrides[require_near_dup_freezable] = lambda: None
     with TestClient(app) as client:
-        client.fake_os = fake  # type: ignore[attr-defined]
         yield client
 
 

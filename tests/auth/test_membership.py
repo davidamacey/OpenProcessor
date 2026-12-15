@@ -17,11 +17,11 @@ from fastapi.testclient import TestClient
 
 from src.app import factory
 from src.config.curation_accessors import base_curation_config
-from src.config.projects import ProjectRecord, resources_for_new
+from src.config.projects import ProjectRecord, ProjectStatus, resources_for_new
 from src.core.auth import Principal
 from src.core.db_session import get_db
 from src.db.session import bind_user_actor, system_actor
-from src.domain.access import SCOPES
+from src.domain.access import SCOPES, Role
 from src.services.projects import membership
 from src.services.projects.registry import ProjectRegistry, set_project_registry
 
@@ -41,13 +41,13 @@ OWNERS = {
 NOT_FOUND = 'project_not_found'
 
 
-def _record(slug: str, status: str = 'active') -> ProjectRecord:
+def _record(slug: str, status: ProjectStatus = 'active') -> ProjectRecord:
     now = datetime.now(UTC).isoformat()
     return ProjectRecord(
         slug=slug,
         display_name=slug,
         description='',
-        status=status,  # type: ignore[arg-type]
+        status=status,
         revision=1,
         created_at=now,
         updated_at=now,
@@ -94,12 +94,14 @@ def reads(monkeypatch: pytest.MonkeyPatch) -> list[tuple[uuid.UUID, int]]:
     return asked
 
 
-def _principal(user_key: int, *, role: str = 'user', project: uuid.UUID | None = None) -> Principal:
+def _principal(
+    user_key: int, *, role: Role = 'user', project: uuid.UUID | None = None
+) -> Principal:
     return Principal(
         kind='user',
         scopes=frozenset(SCOPES),
         user_key=user_key,
-        role=role,  # type: ignore[arg-type]
+        role=role,
         session_key=user_key,
         project_id=project,
     )
@@ -287,4 +289,6 @@ async def test_the_core_library_answers_404_to_everyone_but_its_owner(
     finally:
         del IDS['core'], OWNERS['core']
     assert refused.value.status_code == 404
-    assert refused.value.detail['error'] == NOT_FOUND  # type: ignore[index]
+    detail = refused.value.detail
+    assert isinstance(detail, dict)
+    assert detail['error'] == NOT_FOUND

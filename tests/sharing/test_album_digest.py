@@ -7,7 +7,7 @@ from __future__ import annotations
 import datetime as dt
 import types
 import uuid
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 import pytest
 
@@ -18,6 +18,7 @@ from src.db.session import bind_user_actor
 from src.services.library import album_members
 from src.services.sharing import audience, directory, uploads
 from src.services.sharing.email import outbox
+from tests._fake_args import fake_session
 
 
 if TYPE_CHECKING:
@@ -137,7 +138,7 @@ async def test_an_add_tells_the_audience_of_the_photos_new_to_the_album_only(
 ) -> None:
     told = audience.Audience(SHARE, (7, 8))
     make = album_members.builder_for(9, 'add', [1, 2, 3, 4], 0.0, told)
-    build = await make(object(), str(uuid.uuid4()))  # type: ignore[arg-type]
+    build = await make(fake_session(), str(uuid.uuid4()))
     seen: Any = types.SimpleNamespace(photos={1: 1, 2: 2, 3: 3, 4: 4})
     drafts = build(seen)
     assert chunk['told'] == [(SHARE, (7, 8), sorted([chunk['ids'][3], chunk['ids'][4]]))]
@@ -146,16 +147,18 @@ async def test_an_add_tells_the_audience_of_the_photos_new_to_the_album_only(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize('mode', ['remove'])
-async def test_a_removal_tells_no_one(chunk: dict[str, Any], mode: str) -> None:
-    make = album_members.builder_for(9, mode, [1, 2], 0.0, audience.Audience(SHARE, (7,)))  # type: ignore[arg-type]
-    await make(object(), str(uuid.uuid4()))  # type: ignore[arg-type]
+async def test_a_removal_tells_no_one(
+    chunk: dict[str, Any], mode: Literal['add', 'remove']
+) -> None:
+    make = album_members.builder_for(9, mode, [1, 2], 0.0, audience.Audience(SHARE, (7,)))
+    await make(fake_session(), str(uuid.uuid4()))
     assert chunk['told'] == []
 
 
 @pytest.mark.asyncio
 async def test_an_add_to_an_album_nobody_shares_writes_no_digest_row(chunk: dict[str, Any]) -> None:
     make = album_members.builder_for(9, 'add', [3, 4], 0.0)
-    await make(object(), str(uuid.uuid4()))  # type: ignore[arg-type]
+    await make(fake_session(), str(uuid.uuid4()))
     assert chunk['told'] == []
 
 

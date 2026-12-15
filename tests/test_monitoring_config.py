@@ -56,10 +56,16 @@ def _keep_rules(block: str) -> list[tuple[str, str]]:
         body = m.group('body')
         if 'action' not in body or '"keep"' not in body:
             continue
-        label = re.search(r'source_labels\s*=\s*\["([^"]+)"\]', body).group(1)  # type: ignore[union-attr]
+        label_match = re.search(r'source_labels\s*=\s*\["([^"]+)"\]', body)
+        assert label_match is not None
+        label = label_match.group(1)
         env = re.search(r'regex\s*=\s*sys\.env\("([A-Z_]+)"\)', body)
         lit = re.search(r'regex\s*=\s*"([^"]+)"', body)
-        rules.append((label, f'ENV:{env.group(1)}' if env else lit.group(1)))  # type: ignore[union-attr]
+        if env:
+            rules.append((label, f'ENV:{env.group(1)}'))
+        else:
+            assert lit is not None
+            rules.append((label, lit.group(1)))
     return rules
 
 

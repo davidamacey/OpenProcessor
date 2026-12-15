@@ -332,7 +332,6 @@ def edited_world(tmp_path: Path, stacks: dict[str, tuple[str, list[str]]]) -> An
         lambda b: {'status': 'success', 'image_id': 'I-' + b['path'].split('/')[-1][:-4]},
     )
     built: list[bool] = []
-    api.built = built  # type: ignore[attr-defined]  # the near-copy run has ended once this is set
 
     def start_run(body: dict[str, Any]) -> dict[str, Any]:
         assert body == wire.NEAR_DUP_BODY

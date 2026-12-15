@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -105,9 +106,9 @@ def test_the_rendition_table_is_the_contracts_three_names() -> None:
         lambda: dk.check_image_id('ABCDEF0123456789ABCDEF0123456789'),
     ],
 )
-def test_values_outside_the_rule_are_refused(bad: object) -> None:
+def test_values_outside_the_rule_are_refused(bad: Callable[[], object]) -> None:
     with pytest.raises(ValueError, match=r'.'):
-        bad()  # type: ignore[operator]
+        bad()
 
 
 def test_the_raw_preview_key_is_by_project_and_the_content_of_the_raw() -> None:

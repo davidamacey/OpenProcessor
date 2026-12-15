@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import logging
 import smtplib
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 import pytest
 
@@ -153,11 +153,13 @@ class FakeSmtp:
         self.calls.append('close')
 
 
-def _settings(security: str = 'starttls', host: str = 'mail.example.test') -> SmtpSettings:
+def _settings(
+    security: Literal['starttls', 'tls', 'none'] = 'starttls', host: str = 'mail.example.test'
+) -> SmtpSettings:
     return SmtpSettings(
         host=host,
         port=587,
-        security=security,  # type: ignore[arg-type]
+        security=security,
         username=None,
         sender='photos@example.test',
     )

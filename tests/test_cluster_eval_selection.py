@@ -68,7 +68,7 @@ def test_rarest_coco_classes_by_train_instances() -> None:
 
 def _rows() -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     coco = sel.coco_images(_coco_data(), {'Attribution License', 'Non-commercial'})
-    boxes = {
+    boxes: dict[str, list[dict[str, Any]]] = {
         f'oi{i}': [
             {
                 'name': 'cat' if i % 2 else 'lion',
@@ -84,7 +84,7 @@ def _rows() -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     meta = {
         k: {'split': 'test', 'license': 'by', 'author': 'a', 'original_url': 'u'} for k in boxes
     }
-    return coco, sel.openimages_images(boxes, meta)  # type: ignore[arg-type]
+    return coco, sel.openimages_images(boxes, meta)
 
 
 def test_selection_is_seeded_disjoint_and_grouped() -> None:

@@ -9,10 +9,12 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
+from psycopg import Connection
 
 from scripts.bench.vectordb import vchord_product as bench
 from src.domain.embedding_spaces import VectorIndexSpec
 from src.services.vector_index import paths
+from tests._fake_args import fake_as
 
 
 def _row(arm: str, percent: float, recall: float, p95: float, fraction: float = 0.0) -> bench.Row:
@@ -84,7 +86,7 @@ def test_the_vchordrq_build_is_the_products_spec_sized_for_the_rows() -> None:
             return (1234,)
 
     conn = _Conn()
-    built = bench._build(conn, 'vchordrq', rows=1_000_000, dim=1024)  # type: ignore[arg-type]
+    built = bench._build(fake_as(Connection, conn), 'vchordrq', rows=1_000_000, dim=1024)
     assert built['spec'] == VectorIndexSpec().sized(rows=1_000_000, dim=1024).model_dump()
     assert 'lists = [1024]' in conn.sql[1]
     assert built['index_bytes'] == 1234.0

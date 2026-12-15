@@ -11,7 +11,7 @@ import pytest
 from src.db.repos import privacy_policies
 from src.db.repos.redact_box_reads import TrackRow, VideoRow
 from src.domain.privacy_display import Action, PrivacyValues
-from src.domain.redaction_track import BestStill
+from src.domain.redaction_track import BestStill, Kind, Style
 from src.services.privacy import redact_boxes as service
 from tests._fake_args import fake_session
 
@@ -71,7 +71,7 @@ def reads(monkeypatch: pytest.MonkeyPatch) -> Reads:
     return Reads(monkeypatch)
 
 
-STYLES = {'face': 'blur', 'plate': 'cover'}
+STYLES: dict[Kind, Style] = {'face': 'blur', 'plate': 'cover'}
 
 
 @pytest.mark.asyncio
@@ -86,7 +86,7 @@ async def test_blur_and_hide_serve_boxes_grown_by_a_tenth_with_their_style(reads
     reads.states = {1: dict(DONE)}
     reads.faces = {1: [(0.40, 0.40, 0.60, 0.60)]}
     reads.plates = {1: [(0.40, 0.70, 0.50, 0.75)]}
-    got = (await service.redact_for_photos(None, PROJECT, [1], STYLES))[1]  # type: ignore[arg-type]
+    got = (await service.redact_for_photos(fake_session(), PROJECT, [1], STYLES))[1]
     assert not got.pending
     face, plate = got.boxes
     assert (face.kind, face.style) == ('face', 'blur')
@@ -110,7 +110,7 @@ async def test_a_photo_is_pending_while_a_ledger_row_is_not_done(
     reads: Reads, missing: str
 ) -> None:
     reads.states = {1: {**DONE, missing: 'pending'}}
-    got = (await service.redact_for_photos(None, PROJECT, [1], STYLES))[1]  # type: ignore[arg-type]
+    got = (await service.redact_for_photos(fake_session(), PROJECT, [1], STYLES))[1]
     assert got.pending
 
 
@@ -119,7 +119,7 @@ async def test_a_photo_with_no_ledger_row_at_all_is_pending_and_a_settled_empty_
     reads: Reads,
 ) -> None:
     reads.states = {2: {'face_detector': 'skipped', 'plate_boxes': 'done', 'plate_read': 'done'}}
-    got = await service.redact_for_photos(None, PROJECT, [1, 2], STYLES)  # type: ignore[arg-type]
+    got = await service.redact_for_photos(fake_session(), PROJECT, [1, 2], STYLES)
     assert got[1].pending
     assert got[2] == service.PhotoRedaction((), False)
 
@@ -134,7 +134,7 @@ async def test_a_video_tile_uses_its_poster_frame_and_the_plates_place_inside_th
     flat = (0.0, 0.2, 0.2, 0.6, 0.6, 2.0, 0.4, 0.2, 0.8, 0.6)
     reads.tracks = [TrackRow(7, 3, flat, 55)]
     reads.stills = {55: BestStill((0.2, 0.2, 0.6, 0.6), ((0.3, 0.5, 0.4, 0.55),))}
-    got = (await service.redact_for_photos(None, PROJECT, [7], STYLES))[7]  # type: ignore[arg-type]
+    got = (await service.redact_for_photos(fake_session(), PROJECT, [7], STYLES))[7]
     assert not got.pending
     face, plate = got.boxes
     assert face.kind == 'face'
@@ -179,7 +179,7 @@ async def test_a_video_whose_tracks_lack_their_sample_boxes_is_pending(reads: Re
 async def test_a_video_is_pending_until_its_object_reads_are_done(reads: Reads) -> None:
     reads.videos = {7: VideoRow(2.0, 2.0, None)}
     reads.states = {7: {'face_detector': 'done'}}
-    got = (await service.redact_for_photos(None, PROJECT, [7], STYLES))[7]  # type: ignore[arg-type]
+    got = (await service.redact_for_photos(fake_session(), PROJECT, [7], STYLES))[7]
     assert got.pending
 
 

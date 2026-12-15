@@ -30,7 +30,9 @@ PROFILES = REPO_ROOT / 'config_templates' / 'profiles'
 
 def _cli_gpu_mib(name: str) -> int:
     text = (REPO_ROOT / 'scripts' / 'lib' / 'cli_gpu.sh').read_text()
-    return int(re.search(rf'^{name}=(\d+)$', text, re.M).group(1))  # type: ignore[union-attr]
+    found = re.search(rf'^{name}=(\d+)$', text, re.M)
+    assert found is not None
+    return int(found.group(1))
 
 
 CONTEXT_MIB = _cli_gpu_mib('FRAME_ENGINE_CONTEXT_MIB')

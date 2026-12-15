@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 import pytest
 
 from src.config.api_pools import (
@@ -96,9 +98,9 @@ def test_no_size_times_its_worker_count_exceeds_its_total_beyond_the_floor(
 @pytest.mark.parametrize('sizer', [executor_threads, triton_channels, triton_inflight])
 @pytest.mark.parametrize('value', [None, '', '0', '-1', 'many'])
 def test_the_pool_sizers_fail_closed_without_a_positive_worker_count(
-    monkeypatch: pytest.MonkeyPatch, sizer: object, value: str | None
+    monkeypatch: pytest.MonkeyPatch, sizer: Callable[[], int], value: str | None
 ) -> None:
     if value is not None:
         monkeypatch.setenv('WEB_CONCURRENCY', value)
     with pytest.raises(ValueError, match='WEB_CONCURRENCY'):
-        sizer()  # type: ignore[operator]
+        sizer()

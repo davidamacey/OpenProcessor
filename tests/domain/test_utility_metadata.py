@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 import pytest
 
 from src.domain.utility_metadata import utility_by_metadata
 
 
-def _rule(**kw: object) -> str | None:
-    facts: dict[str, object] = {
+def _rule(**kw: Any) -> str | None:
+    facts: dict[str, Any] = {
         'camera_make': None,
         'camera_model': None,
         'software': None,
@@ -17,7 +19,7 @@ def _rule(**kw: object) -> str | None:
         'height': 3000,
     }
     facts.update(kw)
-    return utility_by_metadata(**facts)  # type: ignore[arg-type]
+    return utility_by_metadata(**facts)
 
 
 @pytest.mark.parametrize(
