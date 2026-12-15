@@ -309,14 +309,9 @@ def test_a_decision_the_queue_cannot_take_is_refused(bad) -> None:
 def test_one_decision_per_item_and_queue_in_a_batch() -> None:
     with pytest.raises(ValidationError, match='one decision per item'):
         _body(_decision(1), _decision(1, 'skip'))
-    assert (
-        len(
-            _body(
-                _decision(1), _decision(1, queue='blind_audit', name='car', decision='correct')
-            ).decisions
-        )
-        == 2
-    )
+    with pytest.raises(ValidationError, match='one decision per item'):
+        _body(_decision(1), _decision(1, queue='blind_audit', name='car', decision='correct'))
+    assert len(_body(_decision(1), _decision(2)).decisions) == 2
 
 
 # ------------------------------------------------------------------------------ the queues

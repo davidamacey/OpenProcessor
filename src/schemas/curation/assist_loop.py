@@ -482,10 +482,10 @@ class ReviewDecisionBody(BaseModel):
     decisions: list[ReviewDecisionIn] = Field(min_length=1, max_length=MAX_DECISIONS)
 
     @model_validator(mode='after')
-    def _one_decision_per_item_and_queue(self) -> Self:
-        seen = {(d.item_id, d.queue) for d in self.decisions}
+    def _one_decision_per_item(self) -> Self:
+        seen = {d.item_id for d in self.decisions}
         if len(seen) != len(self.decisions):
-            msg = 'a batch holds one decision per item and queue'
+            msg = 'a batch holds one decision per item'
             raise ValueError(msg)
         return self
 
