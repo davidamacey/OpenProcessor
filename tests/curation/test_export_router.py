@@ -81,7 +81,7 @@ async def test_export_yolo_handler_passes_version_tag_and_seed_to_service(
     )
 
     payload = ExportYoloRequest(version_tag='audit-smoke-v1', seed=1234, max_images=5)
-    response = await export_yolo_handler(payload, MagicMock(), MagicMock())
+    response = await export_yolo_handler(payload, MagicMock())
 
     assert captured.get('version_tag') == 'audit-smoke-v1'
     assert captured.get('seed') == 1234
@@ -117,9 +117,7 @@ async def test_export_yolo_handler_passes_the_export_name_to_the_service(
         _fake_export_dataset,
     )
 
-    response = await export_yolo_handler(
-        ExportYoloRequest(export_name='v7'), MagicMock(), MagicMock()
-    )
+    response = await export_yolo_handler(ExportYoloRequest(export_name='v7'), MagicMock())
 
     assert captured['export_name'] == 'v7'
     assert response['export_name'] == 'v7'
@@ -156,7 +154,7 @@ async def test_export_yolo_handler_passes_the_partial_frame_flag_and_reports_cou
     )
 
     payload = ExportYoloRequest(require_fully_labeled_images=True)
-    response = await export_yolo_handler(payload, MagicMock(), MagicMock())
+    response = await export_yolo_handler(payload, MagicMock())
 
     assert captured['require_fully_labeled_images'] is True
     assert response['image_count'] == 10
@@ -196,7 +194,7 @@ async def test_export_yolo_response_surfaces_skipped_items(
         _fake_export_dataset,
     )
 
-    response = await export_yolo_handler(ExportYoloRequest(), MagicMock(), MagicMock())
+    response = await export_yolo_handler(ExportYoloRequest(), MagicMock())
 
     assert response['skipped_items'].model_dump() == {
         'no_image_id': 3,

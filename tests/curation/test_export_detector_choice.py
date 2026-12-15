@@ -188,7 +188,6 @@ async def test_an_unknown_detector_id_is_a_422_that_lists_the_valid_ids(
         'export': lambda: export_routes.export_yolo(
             ExportYoloRequest(excluded_detectors=['ghost@9']),
             fake_session(),
-            None,  # type: ignore[arg-type]
         ),
         'preview': lambda: export_routes.preview_export_yolo(
             ExportYoloRequest(excluded_detectors=['ghost@9']),

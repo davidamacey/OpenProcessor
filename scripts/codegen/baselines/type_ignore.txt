@@ -140,7 +140,6 @@ tests/curation/test_detection_only_mode.py	1	suppressions recorded when the ratc
 tests/curation/test_detection_profile.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
 tests/curation/test_embed_missing_stage.py	4	suppressions recorded when the ratchet landed; fix or justify, then lower
 tests/curation/test_exiftool_spawn.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
-tests/curation/test_export_detector_choice.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
 tests/curation/test_export_from_manifest.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
 tests/curation/test_export_manifest_text_filter.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
 tests/curation/test_export_members.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
