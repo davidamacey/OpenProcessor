@@ -8,12 +8,11 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from _full_app import full_app
 from fastapi import FastAPI
 from fastapi.routing import APIRoute
 from pydantic import BaseModel
 from starlette.routing import Mount
-
-from src.app.factory import create_app
 
 
 if TYPE_CHECKING:
@@ -59,6 +58,6 @@ def mixed_routes(app: FastAPI) -> list[str]:
 
 
 def test_no_route_mixes_a_forbid_extra_query_model_with_other_query_parameters() -> None:
-    app = create_app()
+    app = full_app()
     assert len(_api_routes(list(app.routes))) > 100
     assert mixed_routes(app) == []

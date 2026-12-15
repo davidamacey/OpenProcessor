@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
+from _full_app import full_openapi
+
 
 def test_the_promote_route_has_no_wait_parameter() -> None:
-    from src.app.factory import create_app
-
-    schema = create_app().openapi()
+    schema = full_openapi()
     route = schema['paths']['/curation/projects/{project}/train/promote/{job_id}']['post']
     names = {p['name'] for p in route.get('parameters', [])}
     assert 'wait' not in names
@@ -16,9 +16,7 @@ def test_the_promote_route_has_no_wait_parameter() -> None:
 
 
 def test_the_status_poll_answers_a_job_id() -> None:
-    from src.app.factory import create_app
-
-    schema = create_app().openapi()
+    schema = full_openapi()
     route = schema['paths']['/curation/projects/{project}/train/promote/{job_id}/jobs/{promote_id}']
     [promote_id] = [p for p in route['get']['parameters'] if p['name'] == 'promote_id']
     assert promote_id['schema']['format'] == 'uuid'

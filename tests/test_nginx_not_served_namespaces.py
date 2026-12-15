@@ -13,7 +13,8 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from src.app.factory import create_app
+from _full_app import full_app
+
 from tests._route_helpers import api_routes
 
 
@@ -41,7 +42,7 @@ def _bookmark_pattern() -> re.Pattern[str]:
 def test_every_core_namespace_of_the_api_is_named_in_the_not_served_locations() -> None:
     served = _not_served_pattern()
     bookmarks = _bookmark_pattern()
-    segments = {(ctx.path or '').lstrip('/').split('/', 1)[0] for ctx in api_routes(create_app())}
+    segments = {(ctx.path or '').lstrip('/').split('/', 1)[0] for ctx in api_routes(full_app())}
     missing = sorted(
         s
         for s in segments - PROXIED_OR_SERVED - PROBES
@@ -51,5 +52,5 @@ def test_every_core_namespace_of_the_api_is_named_in_the_not_served_locations() 
 
 
 def test_the_route_table_walk_finds_the_core_namespaces() -> None:
-    segments = {(ctx.path or '').lstrip('/').split('/', 1)[0] for ctx in api_routes(create_app())}
+    segments = {(ctx.path or '').lstrip('/').split('/', 1)[0] for ctx in api_routes(full_app())}
     assert {'jobs', 'persons', 'internal', 'detect', 'v1'} <= segments
