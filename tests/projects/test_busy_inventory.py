@@ -152,3 +152,33 @@ def test_an_unreadable_liveness_file_nobody_wrote_for_a_window_is_not_busy(tmp_p
     os.utime(torn, (old, old))
 
     assert _detection_worker_inflight(record) == []
+
+
+def test_a_heartbeat_that_vanished_between_the_listing_and_the_read_is_not_busy(
+    tmp_path, monkeypatch
+) -> None:
+    """The worker removes its file on exit: that is a worker that is gone, not one mid-batch."""
+    from pathlib import Path
+
+    record = _record('alpha', tmp_path)
+    state_dir = record.resources.project_state_dir
+    state_dir.mkdir(parents=True)
+    (state_dir / 'runtime_detection_worker_gone.json').write_text('{}')
+
+    def vanished(_self: Path, *_a: object, **_k: object) -> str:
+        raise FileNotFoundError
+
+    monkeypatch.setattr(Path, 'read_text', vanished)
+
+    assert _detection_worker_inflight(record) == []
+
+
+def test_an_infinite_inflight_count_is_an_unreadable_heartbeat_not_a_crash(tmp_path) -> None:
+    record = _record('alpha', tmp_path)
+    state_dir = record.resources.project_state_dir
+    state_dir.mkdir(parents=True)
+    (state_dir / 'runtime_detection_worker_inf.json').write_text('{"inflight": Infinity}')
+
+    assert _detection_worker_inflight(record) == [
+        JobRef(kind='detection_worker', job_id='runtime_detection_worker_inf')
+    ]

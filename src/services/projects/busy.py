@@ -100,7 +100,9 @@ def _detection_worker_inflight(record: ProjectRecord) -> list[JobRef]:
         try:
             payload = json.loads(liveness_file.read_text(encoding='utf-8'))
             inflight = int(payload.get('inflight') or 0)
-        except (OSError, ValueError, TypeError, AttributeError):
+        except FileNotFoundError:
+            continue  # the worker removed its heartbeat between the listing and the read
+        except (OSError, ValueError, TypeError, AttributeError, OverflowError):
             # A heartbeat that cannot be read may be a worker mid-batch: busy, never idle, unless
             # the file itself has not been written for longer than a heartbeat window.
             if _unreadable_is_stale(liveness_file, DEFAULT_MAX_AGE_S):
