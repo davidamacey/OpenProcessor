@@ -22,24 +22,6 @@ def _sample_value(collector, **labels) -> float:
     return child._value.get()
 
 
-def test_counters_increment_by_exactly_one() -> None:
-    before_unlabeled = _sample_value(metrics.OP_VLM_CALL_COMBINED_COUNT)
-    metrics.OP_VLM_CALL_COMBINED_COUNT.inc()
-    after_unlabeled = _sample_value(metrics.OP_VLM_CALL_COMBINED_COUNT)
-    assert after_unlabeled == before_unlabeled + 1
-
-
-def test_worker_skip_human_won_tracks_per_writer_id() -> None:
-    before_a = _sample_value(metrics.OP_WORKER_SKIP_HUMAN_WON, writer_id='test-writer-a')
-    before_b = _sample_value(metrics.OP_WORKER_SKIP_HUMAN_WON, writer_id='test-writer-b')
-    metrics.OP_WORKER_SKIP_HUMAN_WON.labels(writer_id='test-writer-a').inc()
-    after_a = _sample_value(metrics.OP_WORKER_SKIP_HUMAN_WON, writer_id='test-writer-a')
-    after_b = _sample_value(metrics.OP_WORKER_SKIP_HUMAN_WON, writer_id='test-writer-b')
-    # Only the incremented label combination moved.
-    assert after_a == before_a + 1
-    assert after_b == before_b
-
-
 def _histogram_count_and_sum(collector) -> tuple[float, float]:
     """Read a labeled Histogram child's ``_count``/``_sum`` samples via
     its own ``collect()`` (the public API), not the internal buckets."""
@@ -61,24 +43,17 @@ def test_histogram_observe_updates_count_and_sum() -> None:
 
 def test_registry_sees_expected_metric_names_and_label_sets() -> None:
     expected_labeled = {
-        'op_worker_skip_human_won': ('writer_id',),
-    }
-    expected_unlabeled = {
-        'op_vlm_call_combined_count',
-        'op_vlm_call_separate_count',
-        'op_vlm_combined_parse_failure',
-        'op_source_image_prefetch_hits',
-        'op_source_image_prefetch_misses',
-        'op_source_image_decode_count',
+        'op_region_segmenter_calls_total': ('profile', 'class_name', 'outcome'),
+        'op_stage_a_segmenter_duration_seconds': ('outcome',),
+        'op_open_vocab_call_seconds': ('outcome',),
     }
 
     collected: set[str] = set()
     for collector in list(REGISTRY._collector_to_names.values()):
         collected.update(collector)
-    all_expected = set(expected_labeled) | expected_unlabeled
     missing = {
         name
-        for name in all_expected
+        for name in expected_labeled
         if not any(c == name or c.startswith(f'{name}_') for c in collected)
     }
     assert not missing, f'Missing from registry: {sorted(missing)}'
@@ -94,14 +69,14 @@ def test_registry_sees_expected_metric_names_and_label_sets() -> None:
         )
 
 
-def test_metrics_exposition_contains_curation_counters_after_increment() -> None:
+def test_metrics_exposition_contains_curation_histogram_after_observe() -> None:
     """The actual /metrics HTTP exposition — not just the in-process
     registry — contains a curation metric and its label after a real
-    increment, proving the whole collection -> render path works."""
+    observation, proving the whole collection -> render path works."""
     from src.main import app
 
-    metrics.OP_SOURCE_IMAGE_DECODE_COUNT.inc()
+    metrics.OP_OPEN_VOCAB_CALL_SECONDS.labels(outcome='test-exposition').observe(1.0)
 
     client = TestClient(app)
     body = client.get('/metrics').text
-    assert 'op_source_image_decode_count' in body
+    assert 'op_open_vocab_call_seconds_count{outcome="test-exposition"}' in body

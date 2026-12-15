@@ -114,13 +114,7 @@ _API_METRICS = frozenset(
         'op_pipeline_stage_seconds_sum',
         'op_pipeline_stage_seconds_bucket',
         'op_pipeline_stage_bytes_total',
-        'op_source_image_decode_count_total',
-        'op_source_image_prefetch_hits_total',
-        'op_source_image_prefetch_misses_total',
         'op_open_vocab_items_written_total',
-        'op_vlm_call_combined_count_total',
-        'op_vlm_call_separate_count_total',
-        'op_vlm_combined_parse_failure_total',
         # Issue #94 series. Defined in src/services/curation/ops_metrics.py and
         # pinned there (tests/curation/test_ops_metrics.py); not yet captured
         # from a live Prometheus -- confirm on the next deploy.

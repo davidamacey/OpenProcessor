@@ -1,10 +1,7 @@
-"""Prometheus metric registry for curation OCC + worker conflict + VLM combined-call paths.
+"""Prometheus metric registry for the curation stages, the segmenter and open-vocabulary calls.
 
-This module is import-only: it defines the :class:`Counter` and
-:class:`Histogram` objects for the curation subsystem and exposes them
-at module scope. It deliberately does NOT wire any of these metrics
-into the worker / OCC / VLM code paths — the owning services are
-responsible for incrementing / observing them where appropriate.
+This module defines the :class:`Counter` and :class:`Histogram` objects and exposes them at module
+scope; the workers under ``scripts/curation/worker/`` and the segmenter client update them.
 
 Metric names use the ``op_*`` prefix. See
 ``docs/design/curation_design_rationale.md`` §6 (known gaps).
@@ -16,54 +13,6 @@ from prometheus_client import Counter, Histogram
 
 from src.core.metrics import HTTP_REQUEST_DURATION_SECONDS  # re-exported below via __all__
 
-
-# ---------------------------------------------------------------------------
-# Worker conflict skips
-# ---------------------------------------------------------------------------
-
-OP_WORKER_SKIP_HUMAN_WON = Counter(
-    'op_worker_skip_human_won',
-    'Worker writes skipped because a human label (or higher-precedence writer) won.',
-    labelnames=('writer_id',),
-)
-
-# ---------------------------------------------------------------------------
-# VLM combined vs separate calls
-# ---------------------------------------------------------------------------
-
-OP_VLM_CALL_COMBINED_COUNT = Counter(
-    'op_vlm_call_combined_count',
-    'VLM calls made via the combined verify(+read) prompt path.',
-)
-
-OP_VLM_CALL_SEPARATE_COUNT = Counter(
-    'op_vlm_call_separate_count',
-    'VLM calls made via the legacy separate verify(+read) prompts.',
-)
-
-OP_VLM_COMBINED_PARSE_FAILURE = Counter(
-    'op_vlm_combined_parse_failure',
-    'Combined-call responses that failed to parse (fell back to separate calls).',
-)
-
-# ---------------------------------------------------------------------------
-# Source-image prefetch + decode counters
-# ---------------------------------------------------------------------------
-
-OP_SOURCE_IMAGE_PREFETCH_HITS = Counter(
-    'op_source_image_prefetch_hits',
-    'Source-image opens that found the file already in the page cache (prefetch landed).',
-)
-
-OP_SOURCE_IMAGE_PREFETCH_MISSES = Counter(
-    'op_source_image_prefetch_misses',
-    'Source-image opens that had to fault from disk despite prefetch.',
-)
-
-OP_SOURCE_IMAGE_DECODE_COUNT = Counter(
-    'op_source_image_decode_count',
-    'Total source-image decodes performed.',
-)
 
 # ---------------------------------------------------------------------------
 # HTTP request latency. Route label is the FastAPI route template
@@ -246,15 +195,8 @@ __all__ = [
     'OP_SEGMENTER_REQUEST_RESPONSE_SECONDS',
     'OP_SEGMENTER_REQUEST_RETRIES_TOTAL',
     'OP_SEGMENTER_REQUEST_WAIT_SECONDS',
-    'OP_SOURCE_IMAGE_DECODE_COUNT',
-    'OP_SOURCE_IMAGE_PREFETCH_HITS',
-    'OP_SOURCE_IMAGE_PREFETCH_MISSES',
     'OP_STAGE_A_SEGMENTER_DURATION_SECONDS',
     'OP_STAGE_A_VLM_VISIBLE_DURATION_SECONDS',
     'OP_STAGE_B_VLM_VERIFY_DURATION_SECONDS',
     'OP_STAGE_REGION_DETECTOR_DURATION_SECONDS',
-    'OP_VLM_CALL_COMBINED_COUNT',
-    'OP_VLM_CALL_SEPARATE_COUNT',
-    'OP_VLM_COMBINED_PARSE_FAILURE',
-    'OP_WORKER_SKIP_HUMAN_WON',
 ]

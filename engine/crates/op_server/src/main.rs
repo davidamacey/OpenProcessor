@@ -1,6 +1,5 @@
 //! The `op-server` binary and its roles. `api` runs the front on the API's port; `health` asks a
-//! running front whether it is up (the container's health check). The `worker`, `periodic` and
-//! `migrate` roles are added by the slices that build them.
+//! running front whether it is up (the container's health check). No other roles exist.
 #![forbid(unsafe_code)]
 
 mod api;

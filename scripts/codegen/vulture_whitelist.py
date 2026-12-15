@@ -182,12 +182,5 @@ _.score.recall_at  # scripts/research/multilingual/score.py; research harness, k
 _.lifecycle.create_project  # src/services/projects/lifecycle.py; the project factory 14 test files build projects through; moving it into tests/ is a follow-up
 _.records.list_holdout_freezes  # src/db/repos/records.py; the history read tests/records, tests/projects/combine and the query-plan test use to check what a freeze wrote; no screen lists the history yet
 _.registry.registered_backends  # scripts/curation/bakeoff/backends/registry.py; tests/examples/test_bakeoff_license_plate_example.py and tests/curation/bakeoff_harness/test_domain_neutral_core_guard.py check which plugins loaded
-_.OP_SOURCE_IMAGE_DECODE_COUNT  # src/services/curation/metrics.py; monitoring/dashboards/ingest-pipeline.json charts it; nothing increments it, so remove it together with the panels
-_.OP_SOURCE_IMAGE_PREFETCH_HITS  # src/services/curation/metrics.py; monitoring/dashboards/ingest-pipeline.json charts it; nothing increments it, so remove it together with the panels
-_.OP_SOURCE_IMAGE_PREFETCH_MISSES  # src/services/curation/metrics.py; monitoring/dashboards/ingest-pipeline.json charts it; nothing increments it, so remove it together with the panels
-_.OP_VLM_CALL_COMBINED_COUNT  # src/services/curation/metrics.py; monitoring/dashboards/api-curation.json charts it; nothing increments it, so remove it together with the panels
-_.OP_VLM_CALL_SEPARATE_COUNT  # src/services/curation/metrics.py; monitoring/dashboards/api-curation.json charts it; nothing increments it, so remove it together with the panels
-_.OP_VLM_COMBINED_PARSE_FAILURE  # src/services/curation/metrics.py; monitoring/dashboards/api-curation.json charts it; nothing increments it, so remove it together with the panels
-_.OP_WORKER_SKIP_HUMAN_WON  # src/services/curation/metrics.py; tests/curation/test_metrics.py increments it; nothing in the workers does
 _.user_groups.groups_of_stmt  # src/db/repos/user_groups.py; the groups-of-a-person subquery the members policy runs; tests/db/test_sharing_plans.py pins the index it reads
 _.frame_engine_branch_status.encode_branch_status  # src/domain/frame_engine_branch_status.py; the encoder of the branch-status text the engine sends; the engine fakes (tests/curation/engine_fakes.py) and the wire and native contract tests build the text with it
