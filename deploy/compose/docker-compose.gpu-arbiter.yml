@@ -25,7 +25,7 @@
 # Set OP_DOCKER_GID in .env (default 999): stat -c %g /var/run/docker.sock
 #
 # Usage:
-#   docker compose -f docker-compose.yml -f docker-compose.gpu-arbiter.yml \
+#   docker compose -f docker-compose.yml -f deploy/compose/docker-compose.gpu-arbiter.yml \
 #     --profile training up -d
 #
 # Then set in .env:

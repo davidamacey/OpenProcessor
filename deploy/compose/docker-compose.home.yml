@@ -42,7 +42,7 @@
 # s6-overlay README at v3.2.3.2 (S6_READ_ONLY_ROOT, S6_BEHAVIOUR_IF_STAGE2_FAILS, S6_KILL_GRACETIME,
 # S6_LOGGING).
 #
-# The PgBouncer overlay (docker-compose.pgbouncer.yml) is for the scale layout: the combined container
+# The PgBouncer overlay (deploy/compose/docker-compose.pgbouncer.yml) is for the scale layout: the combined container
 # talks to Postgres directly, and the beat's lock needs the direct host anyway.
 #
 # `shm_size: 256m` on Postgres stays as in docker-compose.yml: it is a cap, not an allocation, so it

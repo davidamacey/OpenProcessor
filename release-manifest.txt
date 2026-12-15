@@ -1,7 +1,7 @@
 release-manifest.txt
 setup-openprocessor.sh	exec
 docker-compose.yml
-docker-compose.gpu-arbiter.yml	optional
+deploy/compose/docker-compose.gpu-arbiter.yml	optional
 env.template
 images.lock
 openprocessor	exec
@@ -42,10 +42,10 @@ scripts/lib/setup_access.sh
 scripts/tls/make_self_signed.sh
 examples/vlm/catalog.tsv
 monitoring/**	optional
-docker-compose.data-dir.yml	optional
-docker-compose.home.yml	optional
-docker-compose.quarantine.yml	optional
-docker-compose.backup-nas.yml	optional
+deploy/compose/docker-compose.data-dir.yml	optional
+deploy/compose/docker-compose.home.yml	optional
+deploy/compose/docker-compose.quarantine.yml	optional
+deploy/compose/docker-compose.backup-nas.yml	optional
 scripts/lib/data_dir.sh
 scripts/lib/backup_nas.sh
 scripts/lib/compose_files.sh

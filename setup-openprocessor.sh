@@ -186,7 +186,13 @@ __op_define() {
         declare -F compose_file_args > /dev/null || die "internal error: dc() called before load_compose_files_lib"
         # The same file list the CLI uses (scripts/lib/compose_files.sh), read from the install's own
         # files and .env: a postgres started for a dump must sit on the install's data, not a new volume.
-        compose_file_args "$dir"
+        # The installed manifest says where this install's overlays are: a release from before the overlays moved
+        # to deploy/compose keeps them beside the base file. The upgrade's dump and its undo run this release's
+        # list on that install, and an undone upgrade still has the new release's deploy/compose files beside
+        # the old base file, so the folder cannot be told from what exists.
+        local overlay_dir=
+        grep -q '^deploy/compose/' "${dir}/release-manifest.txt" 2> /dev/null && overlay_dir=deploy/compose
+        COMPOSE_OVERLAY_DIR="$overlay_dir" compose_file_args "$dir"
         local -a cmd=(docker compose -p "$project" --env-file "${dir}/.env"
             --project-directory "$dir" "${COMPOSE_FILE_ARGS[@]}")
         cmd+=("$@")
@@ -697,7 +703,7 @@ __op_define() {
     # postgres_holds_data -- true when the install has a database, whatever happened to its container.
     # `openprocessor stop` runs `compose down`, which removes the container and keeps the data, so the
     # container's existence says nothing. The data is in the named volume `openprocessor-pg` of this
-    # compose project, or in ${OP_DATA_DIR}/postgres of a data-dir install (docker-compose.data-dir.yml).
+    # compose project, or in ${OP_DATA_DIR}/postgres of a data-dir install (deploy/compose/docker-compose.data-dir.yml).
     # The directory is checked for existing only: it is owned by the postgres uid and may be unreadable.
     postgres_holds_data() {
         local data_dir vols
@@ -861,6 +867,78 @@ __op_define() {
         UPGRADE_FROM_IMAGE_TAG="$tag"
         UPGRADE_BACKUP="$rel"
         log_info "an earlier upgrade from ${label} stopped before it finished; resuming it, keeping the backup taken at ${dir}"
+    }
+
+    # _path_has_symlink REL -> succeeds when REL, or a folder above it, under OP_DIR is a symlink: a removal
+    # through it would reach outside the install.
+    _path_has_symlink() {
+        local cur="" part
+        local -a parts=()
+        IFS=/ read -ra parts <<< "$1"
+        for part in "${parts[@]}"; do
+            cur="${cur:+${cur}/}${part}"
+            [[ -L "${OP_DIR}/${cur}" ]] && return 0
+        done
+        return 1
+    }
+
+    # prune_dropped_files OLD_MANIFEST NEW_MANIFEST -> remove the files OLD_MANIFEST (the manifest of the release
+    # that was installed) lists and NEW_MANIFEST (the release just installed) does not: a file a release dropped
+    # or moved. install_staged only adds, so without this an upgraded install keeps every dropped file. It runs
+    # after install_staged, so a stop in between leaves the old files in place beside the new ones, never neither.
+    # What goes: the regular files at the paths OLD_MANIFEST names (an edited copy too, unless it is flagged
+    # preserve) and every regular file under a `**` folder it names, unless NEW_MANIFEST still lists the path or a
+    # `**` folder above it. Never .env, release-manifest.txt, a file no manifest names, a symlink, a path with
+    # `..` or an absolute path, or anything below a symlinked folder. backup_install copied them all first, so
+    # --rollback and the undo put them back. A dry run prints the list.
+    prune_dropped_files() {
+        local old="$1" new="$2" path flags prefix rel f dir
+        local -A still_shipped=()
+        local -a new_prefixes=() dropped=() gone=()
+        [[ -f "$old" && -f "$new" ]] || return 0
+        while IFS=$'\t' read -r path flags; do
+            if [[ "$path" == *'**' ]]; then
+                new_prefixes+=("${path%'**'}")
+            else
+                still_shipped["$path"]=1
+            fi
+        done < <(manifest_entries "$new")
+        while IFS=$'\t' read -r path flags; do
+            [[ "$flags" == *preserve* ]] && continue
+            if [[ "$path" == *'**' ]]; then
+                prefix="${path%'**'}"
+                prefix="${prefix%/}"
+                [[ -n "$prefix" && "$prefix" != . && "$prefix" != /* && "$prefix" != *..* ]] || continue
+                [[ -d "${OP_DIR}/${prefix}" ]] && ! _path_has_symlink "$prefix" || continue
+                while IFS= read -r -d '' f; do
+                    dropped+=("${f#"${OP_DIR}"/}")
+                done < <(find -P "${OP_DIR}/${prefix}" -type f -print0)
+            else
+                dropped+=("$path")
+            fi
+        done < <(manifest_entries "$old")
+        for rel in "${dropped[@]}"; do
+            [[ -n "$rel" && "$rel" != /* && "$rel" != *..* && "$rel" != .env && "$rel" != release-manifest.txt ]] || continue
+            [[ -f "${OP_DIR}/${rel}" ]] && ! _path_has_symlink "$rel" || continue
+            [[ -z "${still_shipped[$rel]:-}" ]] || continue
+            for prefix in "${new_prefixes[@]}"; do
+                [[ "$rel" == "$prefix"* ]] && continue 2
+            done
+            gone+=("$rel")
+        done
+        ((${#gone[@]})) || return 0
+        if [[ "$OP_DRY_RUN" == 1 ]]; then
+            printf 'DRY: remove %s (the new release no longer ships it)\n' "${gone[@]}"
+            return 0
+        fi
+        log_info "removing ${#gone[@]} file(s) the new release no longer ships: ${gone[*]}"
+        for rel in "${gone[@]}"; do
+            rm -f -- "${OP_DIR}/${rel}"
+            dir="$(dirname "$rel")"
+            while [[ "$dir" != . ]] && rmdir -- "${OP_DIR}/${dir}" 2> /dev/null; do
+                dir="$(dirname "$dir")"
+            done
+        done
     }
 
     # install_staged STAGING -> copy verified files into OP_DIR (preserve-flagged
@@ -1908,7 +1986,7 @@ __op_define() {
                 core) ;;
                 monitoring) [[ "$OP_WITH_MONITORING" == 1 ]] || continue ;;
                 s3local) [[ "$STORAGE_MODE" == local-s3 ]] || continue ;;
-                docs) [[ -f "${OP_DIR}/docker-compose.docs.yml" ]] || continue ;;
+                docs) [[ -f "${OP_DIR}/deploy/compose/docker-compose.docs.yml" ]] || continue ;;
                 # The video engine's image is built from a checkout, never installed from a release.
                 video) [[ -f "${OP_DIR}/docker/video-engine/Dockerfile" ]] || continue ;;
                 *) _has_tier "$tier" || continue ;;
@@ -2120,7 +2198,7 @@ __op_define() {
         case "$FOOTPRINT" in
             tiny | small)
                 if [[ -n "${OP_GPU_ARBITER_CONTAINERS:-}$(read_env_var "$ENV_FILE" OP_GPU_ARBITER_CONTAINERS || true)" ]]; then
-                    die "OP_GPU_ARBITER_CONTAINERS is set and the ${FOOTPRINT} footprint uses the home GPU sequencer: the API would refuse to start. Remove OP_GPU_ARBITER_CONTAINERS and docker-compose.gpu-arbiter.yml, or choose --footprint standard" "$EXIT_GPU"
+                    die "OP_GPU_ARBITER_CONTAINERS is set and the ${FOOTPRINT} footprint uses the home GPU sequencer: the API would refuse to start. Remove OP_GPU_ARBITER_CONTAINERS and deploy/compose/docker-compose.gpu-arbiter.yml, or choose --footprint standard" "$EXIT_GPU"
                 fi
                 ;;
         esac
@@ -2170,7 +2248,7 @@ __op_define() {
         OP_LAYOUT="$LAYOUT"
     }
 
-    # _pgbouncer_requested: the PgBouncer overlay is in use (docker-compose.pgbouncer.yml in COMPOSE_FILE, or
+    # _pgbouncer_requested: the PgBouncer overlay is in use (deploy/compose/docker-compose.pgbouncer.yml in COMPOSE_FILE, or
     # OP_DB_POOLER=pgbouncer in the shell or .env).
     _pgbouncer_requested() {
         [[ "${OP_DB_POOLER:-$(read_env_var "$ENV_FILE" OP_DB_POOLER || true)}" == pgbouncer ]] && return 0
@@ -4554,7 +4632,15 @@ EOF
                 _OP_UNDO_DIR="$bdir"
             fi
         fi
+        # install_staged replaces the installed manifest and removes the staging folder, so both manifests the
+        # prune compares are copied first.
+        local old_manifest="${OP_DIR}/.install/old-manifest.txt" new_manifest="${OP_DIR}/.install/new-manifest.txt"
+        rm -f "$old_manifest" "$new_manifest"
+        [[ ! -f "${OP_DIR}/release-manifest.txt" ]] || cp -p "${OP_DIR}/release-manifest.txt" "$old_manifest"
+        cp -p "${OP_DIR}/.install/staging/release-manifest.txt" "$new_manifest"
         install_staged "${OP_DIR}/.install/staging"
+        prune_dropped_files "$old_manifest" "$new_manifest"
+        rm -f "$old_manifest" "$new_manifest"
 
         # Only now, from verified files, is any library sourced.
         # shellcheck source=scripts/lib/vlm_catalog.sh

@@ -35,17 +35,17 @@ the full list, including white-label, bind-address and upload-cap options.
 docker compose --profile cropwright up -d
 ```
 
-From a source checkout, `docker-compose.dev.yml` builds the image from `./frontend`:
+From a source checkout, `deploy/compose/docker-compose.dev.yml` builds the image from `./frontend`:
 
 ```bash
-docker compose -f docker-compose.yml -f docker-compose.dev.yml --profile cropwright up -d --build cropwright
+docker compose -f docker-compose.yml -f deploy/compose/docker-compose.dev.yml --profile cropwright up -d --build cropwright
 ```
 
 Open `http://localhost:5184` (or whatever `OP_CROPWRIGHT_PORT` you set). The
 image runs nginx as a non-root user (uid 101) listening on container port
 8080; Compose maps `OP_CROPWRIGHT_PORT` to it. The same origin also serves the backend's API
 reference (`/docs`, `/redoc`, `/openapi.json`) and, when the docs service is running
-(`docker-compose.docs.yml`), this documentation; the top-bar **Resources** menu links to them.
+(`deploy/compose/docker-compose.docs.yml`), this documentation; the top-bar **Resources** menu links to them.
 
 <Screenshot name="cropwright/resources-menu-1600.png" alt="Resources menu open in the top bar listing the bundled docs and the served service links" caption="Resources menu — the bundled docs, then exactly the links the backend serves" />
 

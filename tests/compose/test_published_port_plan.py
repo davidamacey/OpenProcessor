@@ -3,9 +3,8 @@
 from __future__ import annotations
 
 import re
-from pathlib import Path
 
-from compose._helpers import REPO_ROOT, _load_yaml
+from compose._helpers import REPO_ROOT, _load_yaml, compose_files
 
 
 # Cropwright's port has its own installer step (OP_CROPWRIGHT_PORT), outside the 46xx block.
@@ -23,9 +22,9 @@ def _planned() -> dict[str, str]:
 
 
 def _published() -> list[tuple[str, str, str | None, str]]:
-    """(file, service, env var or None, default host port) of every publish in the root compose files."""
+    """(file, service, env var or None, default host port) of every publish in the compose files."""
     rows: list[tuple[str, str, str | None, str]] = []
-    for path in sorted(Path(REPO_ROOT).glob('docker-compose*.yml')):
+    for path in compose_files():
         for service, spec in (_load_yaml(path).get('services') or {}).items():
             for entry in spec.get('ports') or []:
                 match = _HOST_PORT_RE.search(str(entry))

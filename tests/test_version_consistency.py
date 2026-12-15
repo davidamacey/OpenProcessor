@@ -10,6 +10,8 @@ from pathlib import Path
 
 import yaml
 
+from tests.compose._helpers import compose_files
+
 
 ROOT = Path(__file__).resolve().parents[1]
 VERSION = (ROOT / 'VERSION').read_text().strip()
@@ -66,8 +68,7 @@ def test_frontend_package_matches_version() -> None:
 def test_every_other_compose_file_defaults_to_the_same_image_tag() -> None:
     found = {
         path.name: set(re.findall(r'OP_IMAGE_TAG:-([^}]+)\}', path.read_text()))
-        for path in ROOT.glob('docker-compose*.yml')
-        if path.name != 'docker-compose.yml'
+        for path in compose_files(ROOT)[1:]
     }
     stale = {name: tags for name, tags in found.items() if tags - {VERSION}}
     assert stale == {}

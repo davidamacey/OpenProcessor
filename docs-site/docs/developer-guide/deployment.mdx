@@ -23,16 +23,16 @@ list of files is `compose_file_args` in `scripts/lib/compose_files.sh`; the CLI,
 
 | File | Added when | What it changes |
 |---|---|---|
-| `docker-compose.dev.yml` | `src/main.py` exists next to the compose file (a checkout) | Local builds and hot-reload mounts of `src/` and `scripts/` |
-| `docker-compose.home.yml` | `OP_LAYOUT` is `home` (a fresh install; 0.7.0 `tiny` and `small` installs) | The combined `api` container: image `openprocessor` under s6-overlay (`entrypoint: ["/init"]`) running the front, uvicorn, `worker`, `worker-fast`, `beat` and, with the curation tier, the two stream workers. `api-py`, `jobs-beat` and the stream workers move to profile `split-app`, the one-queue workers to `split-workers`, so none starts. `backup-worker` stays its own container. 8 always-on containers |
-| `docker-compose.home-dev.yml` | the home layout in a checkout | Builds `api` from the root `Dockerfile` target `api` and mounts `src/` and `scripts/`, so `./openprocessor reload <member>` applies an edit |
-| `docker-compose.data-dir.yml` | `OP_DATA_DIR` is set | PostgreSQL and Valkey data under one host directory on SSD/NVMe instead of a Docker volume |
-| `docker-compose.backup-nas.yml` | `OP_BACKUP_NAS_DIR` is set | A second backup place on `backup-worker`; refused unless the folder is a mounted share of its own |
-| `docker-compose.pgbouncer.yml` | `OP_DB_POOLER=pgbouncer` | PgBouncer in transaction mode for pooled connections; the beat lock, migrations and `db-migrate` keep a direct host |
-| `docker-compose.gpu-arbiter.yml` | opt in | `gpu-arbiter-worker`, the only service that mounts the Docker socket |
-| `docker-compose.gpu-clustering.yml` | opt in | A GPU for the auto-label worker so clustering can use cuML |
-| `docker-compose.quarantine.yml` | `./openprocessor quarantine on` | Makes one source folder writable by the front so the trash can move originals aside |
-| `docker-compose.docs.yml` | opt in | Serves this site locally |
+| `deploy/compose/docker-compose.dev.yml` | `src/main.py` exists next to the compose file (a checkout) | Local builds and hot-reload mounts of `src/` and `scripts/` |
+| `deploy/compose/docker-compose.home.yml` | `OP_LAYOUT` is `home` (a fresh install; 0.7.0 `tiny` and `small` installs) | The combined `api` container: image `openprocessor` under s6-overlay (`entrypoint: ["/init"]`) running the front, uvicorn, `worker`, `worker-fast`, `beat` and, with the curation tier, the two stream workers. `api-py`, `jobs-beat` and the stream workers move to profile `split-app`, the one-queue workers to `split-workers`, so none starts. `backup-worker` stays its own container. 8 always-on containers |
+| `deploy/compose/docker-compose.home-dev.yml` | the home layout in a checkout | Builds `api` from the root `Dockerfile` target `api` and mounts `src/` and `scripts/`, so `./openprocessor reload <member>` applies an edit |
+| `deploy/compose/docker-compose.data-dir.yml` | `OP_DATA_DIR` is set | PostgreSQL and Valkey data under one host directory on SSD/NVMe instead of a Docker volume |
+| `deploy/compose/docker-compose.backup-nas.yml` | `OP_BACKUP_NAS_DIR` is set | A second backup place on `backup-worker`; refused unless the folder is a mounted share of its own |
+| `deploy/compose/docker-compose.pgbouncer.yml` | `OP_DB_POOLER=pgbouncer` | PgBouncer in transaction mode for pooled connections; the beat lock, migrations and `db-migrate` keep a direct host |
+| `deploy/compose/docker-compose.gpu-arbiter.yml` | opt in | `gpu-arbiter-worker`, the only service that mounts the Docker socket |
+| `deploy/compose/docker-compose.gpu-clustering.yml` | opt in | A GPU for the auto-label worker so clustering can use cuML |
+| `deploy/compose/docker-compose.quarantine.yml` | `./openprocessor quarantine on` | Makes one source folder writable by the front so the trash can move originals aside |
+| `deploy/compose/docker-compose.docs.yml` | opt in | Serves this site locally |
 
 The **footprint** (`OP_FOOTPRINT`: `tiny`, `small`, `standard`) is one table of values (workers, PostgreSQL
 memory, Valkey memory, GPU residency) kept twice, `src/config/footprint.py` and `scripts/lib/footprint.sh`;
@@ -46,7 +46,7 @@ The **layout** (`OP_LAYOUT`) is the packaging, a setting of its own beside the f
 
 | | `home` | `scale` |
 |---|---|---|
-| Files | `docker-compose.yml` + `docker-compose.home.yml` | `docker-compose.yml` |
+| Files | `docker-compose.yml` + `deploy/compose/docker-compose.home.yml` | `docker-compose.yml` |
 | Always on | 8: `postgres`, `valkey`, `backup-verify-db`, `frame-engine`, `api`, `backup-worker`, `cropwright`, `phone-upload` | 19 with the default tiers |
 | Footprints | `tiny`, `small`, `standard` | `standard` only |
 | Default | a fresh install | an install from 0.7.0 that was `standard` |

@@ -1,4 +1,4 @@
-"""The home layout (``docker-compose.home.yml``): one combined ``api`` container, every queue read once.
+"""The home layout (``deploy/compose/docker-compose.home.yml``): one combined ``api`` container, every queue read once.
 
 Docs: https://docs.docker.com/compose/how-tos/profiles/ (the members' old services move into profiles),
 https://docs.docker.com/reference/compose-file/merge/ (``!override``, ``!reset``),
@@ -36,7 +36,7 @@ if TYPE_CHECKING:
 pytestmark = pytest.mark.skipif(shutil.which('docker') is None, reason='docker CLI not installed')
 
 BASE = 'docker-compose.yml'
-HOME = 'docker-compose.home.yml'
+HOME = 'deploy/compose/docker-compose.home.yml'
 GIB = 1024**3
 
 # The Celery members of the combined `api` and the queues each consumes (plan section 3.1), read from

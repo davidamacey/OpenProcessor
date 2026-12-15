@@ -9,7 +9,7 @@ import subprocess
 import pytest
 import yaml
 
-from compose._helpers import COMPOSE_PATH, REPO_ROOT, _load_yaml, _services
+from compose._helpers import COMPOSE_PATH, REPO_ROOT, _load_yaml, _services, overlay
 
 
 # =============================================================================
@@ -40,14 +40,16 @@ _BUILD_SHA_DOCKERFILES = (
 
 def test_build_sha_passed_as_a_build_arg_on_core_services() -> None:
     """Installer plan §1: every `build:` block (and its `args:`) moved from
-    docker-compose.yml to docker-compose.dev.yml -- the deploy-safe base
+    docker-compose.yml to deploy/compose/docker-compose.dev.yml -- the deploy-safe base
     file carries no `build:` at all, so this reads the overlay instead."""
     services = _services()
-    dev_services = _load_yaml(REPO_ROOT / 'docker-compose.dev.yml')['services']
+    dev_services = _load_yaml(overlay('dev'))['services']
     missing: list[str] = []
     for name in _BUILD_SHA_SERVICES:
         assert name in services, f'expected service {name!r} in docker-compose.yml'
-        assert name in dev_services, f'expected service {name!r} in docker-compose.dev.yml'
+        assert name in dev_services, (
+            f'expected service {name!r} in deploy/compose/docker-compose.dev.yml'
+        )
         args = (dev_services[name].get('build') or {}).get('args') or {}
         if 'OP_BUILD_SHA' not in args:
             missing.append(name)
@@ -78,7 +80,7 @@ def test_build_sha_baked_into_the_final_stage_of_every_dockerfile() -> None:
 
 # Source-code mounts that must never appear in the deploy-safe base file
 # (docker-compose.yml). Every one of these lives only in
-# docker-compose.dev.yml, which restores today's checkout hot-reload
+# deploy/compose/docker-compose.dev.yml, which restores today's checkout hot-reload
 # workflow (see the file's own header comment).
 _FORBIDDEN_BASE_MOUNT_PREFIXES = (
     './src',
@@ -118,7 +120,7 @@ def _version() -> str:
 
 def test_base_compose_has_no_build_blocks() -> None:
     """docker-compose.yml must be pull-only -- every `build:` block lives in
-    docker-compose.dev.yml instead (installer plan §1)."""
+    deploy/compose/docker-compose.dev.yml instead (installer plan §1)."""
     services = _services()
     with_build = [name for name, spec in services.items() if 'build' in spec]
     assert not with_build, f'docker-compose.yml still has build: blocks: {with_build}'
@@ -140,18 +142,20 @@ def test_base_compose_has_no_source_mounts() -> None:
 
 
 def test_dev_overlay_carries_every_build_block_and_source_mount() -> None:
-    """docker-compose.dev.yml must restore exactly what the base file gave
+    """deploy/compose/docker-compose.dev.yml must restore exactly what the base file gave
     up: a `build:` for every service that used to have one, and every
     forbidden source mount, so the checkout dev workflow is unchanged."""
-    dev_services = _load_yaml(REPO_ROOT / 'docker-compose.dev.yml')['services']
+    dev_services = _load_yaml(overlay('dev'))['services']
     for name in _CUSTOM_IMAGE_OVERRIDE_VARS:
-        assert name in dev_services, f'{name} missing from docker-compose.dev.yml'
-        assert 'build' in dev_services[name], f'{name} missing build: in docker-compose.dev.yml'
+        assert name in dev_services, f'{name} missing from deploy/compose/docker-compose.dev.yml'
+        assert 'build' in dev_services[name], (
+            f'{name} missing build: in deploy/compose/docker-compose.dev.yml'
+        )
     api_mounts = [str(v) for v in dev_services['api-py'].get('volumes') or []]
     # ./export is mounted into the export image's service only: the API image has no export/.
     for prefix in (p for p in _FORBIDDEN_BASE_MOUNT_PREFIXES if p != './export'):
         assert any(m.startswith(prefix + ':') for m in api_mounts), (
-            f'docker-compose.dev.yml/api missing a mount for {prefix}'
+            f'deploy/compose/docker-compose.dev.yml/api missing a mount for {prefix}'
         )
     assert not any(m.startswith('./export:') for m in api_mounts)
     export_mounts = [str(v) for v in dev_services['model-export'].get('volumes') or []]
@@ -195,12 +199,12 @@ def test_no_latest_in_any_custom_image_fallback() -> None:
 def test_gpu_arbiter_overlay_exists_and_mounts_docker_socket() -> None:
     """G-15: the docker socket must be opt-in (a separate overlay file), mounted into the
     arbiter worker alone, never a default mount on api."""
-    overlay_path = REPO_ROOT / 'docker-compose.gpu-arbiter.yml'
-    assert overlay_path.is_file(), 'expected docker-compose.gpu-arbiter.yml overlay'
+    overlay_path = overlay('gpu-arbiter')
+    assert overlay_path.is_file(), 'expected deploy/compose/docker-compose.gpu-arbiter.yml overlay'
     with overlay_path.open() as fh:
-        overlay = yaml.safe_load(fh)
-    assert list(overlay['services']) == ['gpu-arbiter-worker']
-    mounts = [str(v) for v in (overlay['services']['gpu-arbiter-worker'].get('volumes') or [])]
+        arbiter = yaml.safe_load(fh)
+    assert list(arbiter['services']) == ['gpu-arbiter-worker']
+    mounts = [str(v) for v in (arbiter['services']['gpu-arbiter-worker'].get('volumes') or [])]
     assert any('/var/run/docker.sock' in m for m in mounts), mounts
     # And the base compose must NOT already mount it (defeats the point of
     # an opt-in overlay).
@@ -208,14 +212,14 @@ def test_gpu_arbiter_overlay_exists_and_mounts_docker_socket() -> None:
     assert not any('docker.sock' in m for m in base_mounts), base_mounts
 
 
-GPU_CLUSTERING_OVERLAY = REPO_ROOT / 'docker-compose.gpu-clustering.yml'
+GPU_CLUSTERING_OVERLAY = overlay('gpu-clustering')
 
 
 def test_gpu_clustering_overlay_touches_only_the_auto_label_worker() -> None:
-    overlay = _load_yaml(GPU_CLUSTERING_OVERLAY)['services']
-    assert set(overlay) == {'curation-auto-label-worker'}
+    services = _load_yaml(GPU_CLUSTERING_OVERLAY)['services']
+    assert set(services) == {'curation-auto-label-worker'}
     assert 'curation-auto-label-worker' in _load_yaml(COMPOSE_PATH)['services']
-    worker = overlay['curation-auto-label-worker']
+    worker = services['curation-auto-label-worker']
     (device,) = worker['deploy']['resources']['reservations']['devices']
     assert device['device_ids'] == ['${OP_CLUSTER_GPU_DEVICE:-0}']
     assert 'NVIDIA_VISIBLE_DEVICES=${OP_CLUSTER_GPU_DEVICE:-0}' in worker['environment']
@@ -268,7 +272,7 @@ def test_cluster_make_targets_recreate_only_the_worker() -> None:
         ).stdout
 
     gpu, cpu = dry_run('cluster-gpu'), dry_run('cluster-cpu')
-    assert '-f docker-compose.gpu-clustering.yml' in gpu
-    assert 'docker-compose.gpu-clustering.yml' not in cpu
+    assert '-f deploy/compose/docker-compose.gpu-clustering.yml' in gpu
+    assert 'deploy/compose/docker-compose.gpu-clustering.yml' not in cpu
     for out in (gpu, cpu):
         assert '--no-deps --force-recreate curation-auto-label-worker' in out

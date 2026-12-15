@@ -11,16 +11,22 @@ SHELL := /bin/bash
 # Variables
 # Installer plan §1: docker-compose.yml is deploy-safe (no `build:`, no
 # source mounts); every `build:` block and source mount lives in
-# docker-compose.dev.yml instead. The Makefile only ever runs from a
-# checkout, so it always adds that overlay -- detected by src/main.py
-# existing next to the compose file (same check scripts/setup.sh and
-# scripts/openprocessor.sh use).
-# Recursive (=): OP_DATA_DIR comes from the `-include .env` further down.
-DEV_COMPOSE = docker compose -f docker-compose.yml -f docker-compose.dev.yml$(if $(OP_DATA_DIR), -f docker-compose.data-dir.yml) -f docker-compose.gpu-arbiter.yml --profile curation --profile segmenter --profile vlm --profile training
+# deploy/compose/docker-compose.dev.yml instead. The Makefile only ever runs from a
+# checkout, so compose_file_args adds that overlay (src/main.py exists next to the compose file).
+# The -f list is the one the CLI and the installer use (scripts/lib/compose_files.sh, compose_file_args:
+# the base file, the dev overlay, the layout, the overlays .env switches on, the user's own
+# docker-compose.local.yml), so `make up` recreates a service with the files `./openprocessor start` uses.
+# compose_file_args reads .env itself, so the list does not depend on the `-include .env` further down.
+COMPOSE_FILE_FLAGS := $(shell bash -c 'source scripts/lib/compose_files.sh && compose_file_args . && printf "%s " "$${COMPOSE_FILE_ARGS[@]}"')
+ifeq ($(strip $(COMPOSE_FILE_FLAGS)),)
+$(error scripts/lib/compose_files.sh listed no compose files: run make from the repository root)
+endif
+COMPOSE = docker compose $(COMPOSE_FILE_FLAGS)
+# The gpu-arbiter overlay goes before the user's own docker-compose.local.yml, which stays last so it wins.
+DEV_COMPOSE_FLAGS := $(if $(findstring -f ./docker-compose.local.yml,$(COMPOSE_FILE_FLAGS)),$(subst -f ./docker-compose.local.yml,-f deploy/compose/docker-compose.gpu-arbiter.yml -f ./docker-compose.local.yml,$(COMPOSE_FILE_FLAGS)),$(COMPOSE_FILE_FLAGS) -f deploy/compose/docker-compose.gpu-arbiter.yml)
+DEV_COMPOSE = docker compose $(DEV_COMPOSE_FLAGS) --profile curation --profile segmenter --profile vlm --profile training
 # The curation services `curation-up SERVICES=...` accepts (the evaluator is on demand).
 CURATION_SERVICES := curation-detection-worker curation-vlm-worker curation-auto-label-worker curation-assist-loop-worker curation-evaluator
-# Recursive (=): OP_DATA_DIR comes from the `-include .env` further down.
-COMPOSE = docker compose $(if $(wildcard src/main.py),-f docker-compose.yml -f docker-compose.dev.yml,-f docker-compose.yml)$(if $(OP_DATA_DIR), -f docker-compose.data-dir.yml)$(if $(wildcard docker-compose.local.yml), -f docker-compose.local.yml)
 V := .venv/bin
 # Prefer the project venv's interpreter when it exists; fall back to
 # system python3 for a fresh checkout that hasn't created .venv yet.
@@ -131,7 +137,7 @@ up: layout-guard ensure-host-bind-mount-dirs ## Start the core stack (frame engi
 
 .PHONY: cluster-gpu
 cluster-gpu: layout-guard ## Recreate the auto-label worker with one GPU (OP_CLUSTER_GPU_DEVICE, default 0) for cuML clustering
-	$(COMPOSE) -f docker-compose.gpu-clustering.yml --profile curation up -d --no-deps --force-recreate $(AUTO_LABEL_SERVICE)
+	$(COMPOSE) -f deploy/compose/docker-compose.gpu-clustering.yml --profile curation up -d --no-deps --force-recreate $(AUTO_LABEL_SERVICE)
 	@echo "Worker recreated with GPU passthrough. The next recluster probes free VRAM and reports backend gpu or cpu in the auto-label status."
 
 .PHONY: cluster-cpu

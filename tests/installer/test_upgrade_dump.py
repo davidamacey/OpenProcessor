@@ -154,7 +154,7 @@ def test_the_dump_of_a_data_dir_install_starts_postgres_with_the_data_dir_overla
     calls = _compose_calls(shimmed)
     up = next(c for c in calls if c.endswith(' up -d --wait postgres'))
     assert (
-        f'-f {inst.resolve()}/docker-compose.yml -f {inst.resolve()}/docker-compose.data-dir.yml'
+        f'-f {inst.resolve()}/docker-compose.yml -f {inst.resolve()}/deploy/compose/docker-compose.data-dir.yml'
         in up
     )
 

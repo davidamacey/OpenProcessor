@@ -176,7 +176,7 @@ build_cmd() {
     wt=$(worktree_of "$stack")
     mapfile -t base < <(compose_base "$stack")
     run timeout --kill-after=30s "$limit" "${base[@]}" \
-        -f "$wt/docker-compose.yml" -f "$wt/docker-compose.dev.yml" "$@"
+        -f "$wt/docker-compose.yml" -f "$wt/deploy/compose/docker-compose.dev.yml" "$@"
 }
 
 cmd_worktree() {

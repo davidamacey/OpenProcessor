@@ -23,7 +23,7 @@ import yaml
 from compose._helpers import REPO_ROOT
 
 
-OVERLAYS = ('docker-compose.data-dir.yml',)
+OVERLAYS = ('deploy/compose/docker-compose.data-dir.yml',)
 POSTGRES_FOLDER = '${OP_DATA_DIR:?set OP_DATA_DIR to an absolute host path}/postgres'
 
 

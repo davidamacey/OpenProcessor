@@ -130,7 +130,7 @@ def test_the_merged_home_workers_are_not_listed_because_no_layout_defines_them()
     service names (`api` among them), so a name nobody defines does not pile up."""
     defined = set(yaml.safe_load((REPO / 'docker-compose.yml').read_text())['services'])
     assert not {'worker', 'worker-fast'} & defined
-    home = (REPO / 'docker-compose.home.yml').read_text()
+    home = (REPO / 'deploy/compose/docker-compose.home.yml').read_text()
     assert not re.search(r'^  (worker|worker-fast):', home, re.M)
     assert not {'worker', 'worker-fast'} & DENIED_INTERNAL_SERVICES
     assert 'api' in DENIED_INTERNAL_SERVICES

@@ -114,11 +114,11 @@ def test_a_bundle_install_runs_no_build_and_ships_a_pull_only_compose_file(
 
     inst = shimmed.root / 'inst'
     assert compose_offenders(_load_yaml(inst / 'docker-compose.yml')) == []
-    assert not (inst / 'docker-compose.dev.yml').exists()
+    assert not (inst / 'deploy/compose/docker-compose.dev.yml').exists()
     compose_file = [
         ln for ln in (inst / '.env').read_text().splitlines() if ln.startswith('COMPOSE_FILE=')
     ]
-    assert not [ln for ln in compose_file if 'docker-compose.dev.yml' in ln]
+    assert not [ln for ln in compose_file if 'deploy/compose/docker-compose.dev.yml' in ln]
 
 
 def test_a_bundle_dry_run_plans_no_build_and_writes_no_folder(shimmed: Shimmed) -> None:

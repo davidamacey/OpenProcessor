@@ -1,4 +1,4 @@
-"""The NAS backup place (OP_BACKUP_NAS_DIR, docker-compose.backup-nas.yml): it fails closed.
+"""The NAS backup place (OP_BACKUP_NAS_DIR, deploy/compose/docker-compose.backup-nas.yml): it fails closed.
 
 A share that is not mounted leaves an empty folder on the install's own disk; a repository made there fills
 that disk and protects nothing. The start and `backup target add` therefore refuse unless the folder is on a
@@ -25,7 +25,7 @@ if TYPE_CHECKING:
 
 inst = test_cli_project.inst
 LIB = REPO_ROOT / 'scripts' / 'lib' / 'backup_nas.sh'
-OVERLAY = 'docker-compose.backup-nas.yml'
+OVERLAY = 'deploy/compose/docker-compose.backup-nas.yml'
 
 
 def _mounts(shimmed: Shimmed, *pairs: tuple[Path | str, str]) -> None:

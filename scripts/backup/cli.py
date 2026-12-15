@@ -46,7 +46,7 @@ DEFAULT_TARGET: Final = 'local'
 DEFAULT_REPOSITORY: Final = '/backup/local/repository'
 LOCAL_ROOT: Final = '/backup/local'
 NAS_ROOT: Final = '/backup/nas'
-"""Where docker-compose.backup-nas.yml mounts the NAS folder (OP_BACKUP_NAS_DIR) into the worker."""
+"""Where deploy/compose/docker-compose.backup-nas.yml mounts the NAS folder (OP_BACKUP_NAS_DIR) into the worker."""
 LOCAL_ROOTS: Final = (LOCAL_ROOT, NAS_ROOT)
 SECRETS_FOLDER: Final = 'secrets/backup'
 """Where the secrets are on the server, below the install folder (the worker sees them at ``BACKUP_SECRETS_DIR``)."""

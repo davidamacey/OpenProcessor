@@ -1,7 +1,7 @@
 """Quarantine: a folder original that leaves the library is moved aside, never deleted, and can come back.
 
 Off by default (the library setting ``quarantine``), and possible only for a source folder the person
-opened to the front through ``docker-compose.quarantine.yml``. When it is on, emptying the trash does
+opened to the front through ``deploy/compose/docker-compose.quarantine.yml``. When it is on, emptying the trash does
 not leave a folder original where it was: the erasure's file step (``services.erasure.files``) moves it
 with :func:`move_pending`, inside its own source root, to ``.op-quarantine/<project slug>/<path>``
 (one ``rename`` in the front, the SHA-256 checked before and after; never a copy and a delete), and the

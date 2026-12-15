@@ -8,12 +8,10 @@ from __future__ import annotations
 
 import pytest
 
-from compose._helpers import REPO_ROOT, _load_yaml
+from compose._helpers import REPO_ROOT, _load_yaml, compose_files
 
 
-FILES = sorted(
-    p for p in [*REPO_ROOT.glob('docker-compose*.yml'), *REPO_ROOT.glob('docker/test/*.yml')]
-)
+FILES = sorted(p for p in [*compose_files(), *REPO_ROOT.glob('docker/test/*.yml')])
 
 
 @pytest.mark.parametrize('path', FILES, ids=lambda p: p.name)

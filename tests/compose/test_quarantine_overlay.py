@@ -1,6 +1,6 @@
 """Chapter 9 (lane L-QR): the quarantine overlay opens the named source folder in the front alone.
 
-Every source mount of the shipped compose is read-only. ``docker-compose.quarantine.yml`` replaces the
+Every source mount of the shipped compose is read-only. ``deploy/compose/docker-compose.quarantine.yml`` replaces the
 front's mount of the folder the person names with a writable one and changes nothing else.
 
 Docs: https://docs.docker.com/reference/cli/docker/compose/config/ (the merged render),
@@ -14,7 +14,7 @@ from typing import Any
 from compose._helpers import REPO_ROOT, render
 
 
-OVERLAY = ('docker-compose.yml', 'docker-compose.quarantine.yml')
+OVERLAY = ('docker-compose.yml', 'deploy/compose/docker-compose.quarantine.yml')
 ROOT_TARGET = '/data/keys/source_root'
 PY_ROOT = '/data/source'
 """Where api-py and the workers read the same sources folder."""
@@ -122,7 +122,11 @@ def test_the_overlay_names_the_front_alone() -> None:
 def test_on_the_home_layout_the_combined_api_opens_only_the_named_target() -> None:
     """The combined `api` also reads the folder read-only at /data/source for its Python members; the
     overlay opens the front's target and leaves the Python one read-only."""
-    home = ('docker-compose.yml', 'docker-compose.home.yml', 'docker-compose.quarantine.yml')
+    home = (
+        'docker-compose.yml',
+        'deploy/compose/docker-compose.home.yml',
+        'deploy/compose/docker-compose.quarantine.yml',
+    )
     merged = render({'OP_QUARANTINE_SOURCE_HOST': HOST}, *home, profiles=())
     writable = {(s, t) for s, m in _source_mounts(merged).items() for t, rw in m.items() if rw}
     assert writable == {('api', ROOT_TARGET)}

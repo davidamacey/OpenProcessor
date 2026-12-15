@@ -130,7 +130,8 @@ def test_workers_show_and_set(tmp_path: Path) -> None:
 
 def test_workers_on_home_restart_the_combined_container(tmp_path: Path) -> None:
     home = 'OP_FOOTPRINT=tiny\nOP_LAYOUT=home\n'
-    (tmp_path / 'docker-compose.home.yml').write_text('services: {}\n')
+    (tmp_path / 'deploy' / 'compose').mkdir(parents=True, exist_ok=True)
+    (tmp_path / 'deploy/compose/docker-compose.home.yml').write_text('services: {}\n')
     done = _cli(tmp_path, home, 'cmd_config workers 3')
     assert done.returncode == 0, done.stderr
     assert 'restart api' in done.stdout

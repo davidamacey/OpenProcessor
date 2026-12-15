@@ -18,12 +18,12 @@
 # mounts, not a replacement for them.
 #
 # Usage (a checkout only — never in an installed deploy dir):
-#   docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d
+#   docker compose -f docker-compose.yml -f deploy/compose/docker-compose.dev.yml up -d
 #
 # The Makefile's $(COMPOSE) variable, scripts/setup.sh and
 # scripts/openprocessor.sh all add this overlay automatically whenever
 # they detect a checkout (src/main.py next to the compose file) — you do
-# not need to pass -f docker-compose.dev.yml by hand when using `make`,
+# not need to pass -f deploy/compose/docker-compose.dev.yml by hand when using `make`,
 # `./scripts/setup.sh` or `./scripts/openprocessor.sh`.
 # =============================================================================
 

@@ -14,12 +14,12 @@ from pathlib import Path
 
 import yaml
 
+from tests.compose._helpers import compose_files
+
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 NAME = re.compile(r'opensearch', re.IGNORECASE)
-COMPOSE_FILES = sorted(
-    [*REPO_ROOT.glob('docker-compose*.yml'), *(REPO_ROOT / 'docker' / 'test').glob('compose*.yml')]
-)
+COMPOSE_FILES = sorted([*compose_files(), *(REPO_ROOT / 'docker' / 'test').glob('compose*.yml')])
 SHELL_FILES = sorted(
     {
         REPO_ROOT / 'Makefile',

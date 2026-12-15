@@ -70,7 +70,7 @@ To bump a base (a Dependabot docker PR does the same edit):
 - **Unverified VLM catalog entries.** Kept, marked `unverified/experimental`; never auto-selected
   (explicit `--vlm-model-id` only).
 - **Docs hosting.** A public GitHub Pages site built from `docs-site/` by `.github/workflows/docs.yml`
-  and a local docs container (`docker compose -f docker-compose.yml -f docker-compose.docs.yml up -d
+  and a local docs container (`docker compose -f docker-compose.yml -f deploy/compose/docker-compose.docs.yml up -d
   --build docs`) for source checkouts. The workflow deploys only from `main`, so the release must reach
   `main` (step 9) before the site shows it.
 - **TensorRT security bulletins.** Trivy cannot see the TensorRT libraries of the frame-engine image (they come from a

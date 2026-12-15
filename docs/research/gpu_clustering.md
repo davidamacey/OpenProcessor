@@ -2,7 +2,7 @@
 
 Status: research snapshot (2026-05); measured on a single 49 GB workstation GPU shared with a segmentation model, plus a 12 GB consumer GPU as the "does not fit" reference; numbers will drift.
 
-Implemented in the public repo: partly. Runtime GPU/CPU backend detection, the cuML UMAP path and per-backend UMAP cache slots are implemented in `src/services/curation/clustering/backend.py` and `src/services/curation/clustering/embedding_reduce.py`; the cuML kNN graph for AHC and the per-cluster refine are not in the code. The compose overlay (`docker-compose.gpu-clustering.yml`) and the `make cluster-gpu` / `make cluster-cpu` targets described in section 6 are in the public repo. Note that the default clustering method is IVF k-means (see [clustering_methods.md](clustering_methods.md)), and UMAP is no longer a clustering pre-processor by default, so this document matters for the UMAP-based paths and for contributors reusing the GPU backend probe.
+Implemented in the public repo: partly. Runtime GPU/CPU backend detection, the cuML UMAP path and per-backend UMAP cache slots are implemented in `src/services/curation/clustering/backend.py` and `src/services/curation/clustering/embedding_reduce.py`; the cuML kNN graph for AHC and the per-cluster refine are not in the code. The compose overlay (`deploy/compose/docker-compose.gpu-clustering.yml`) and the `make cluster-gpu` / `make cluster-cpu` targets described in section 6 are in the public repo. Note that the default clustering method is IVF k-means (see [clustering_methods.md](clustering_methods.md)), and UMAP is no longer a clustering pre-processor by default, so this document matters for the UMAP-based paths and for contributors reusing the GPU backend probe.
 
 ## 1. Goal
 
@@ -62,7 +62,7 @@ VRAM budget on 90k x 1024:
 
 ## 6. Deployment
 
-`docker-compose.gpu-clustering.yml` gives only the auto-label worker (`curation-auto-label-worker`) GPU access: `runtime: nvidia` and one device, selected by `OP_CLUSTER_GPU_DEVICE` (host GPU index, default `0`; see `nvidia-smi -L`).
+`deploy/compose/docker-compose.gpu-clustering.yml` gives only the auto-label worker (`curation-auto-label-worker`) GPU access: `runtime: nvidia` and one device, selected by `OP_CLUSTER_GPU_DEVICE` (host GPU index, default `0`; see `nvidia-smi -L`).
 
 ```bash
 make cluster-gpu   # recreate the worker with the overlay

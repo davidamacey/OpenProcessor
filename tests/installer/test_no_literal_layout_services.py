@@ -118,7 +118,8 @@ def test_the_guard_sees_what_it_is_meant_to_see() -> None:
 
 def _helper(layout: str, call: str, tmp_path: Path) -> list[str]:
     (tmp_path / '.env').write_text(f'OP_LAYOUT={layout}\n')
-    (tmp_path / 'docker-compose.home.yml').write_text('services: {}\n')
+    (tmp_path / 'deploy' / 'compose').mkdir(parents=True, exist_ok=True)
+    (tmp_path / 'deploy/compose/docker-compose.home.yml').write_text('services: {}\n')
     script = (
         f'source "{REPO_ROOT}/scripts/lib/compose_files.sh"; '
         'dc() { printf "%s\\n" "$@"; }; '

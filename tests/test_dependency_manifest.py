@@ -71,7 +71,7 @@ _ALLOWLIST = {
     # image_serving.py imports it inside a try/except ImportError with a
     # small in-repo LRU stand-in as the fallback, by design.
     'cachetools': 'optional soft dependency with an in-repo fallback on ImportError',
-    # GPU-accelerated clustering overlay (see docker-compose.gpu-clustering.yml
+    # GPU-accelerated clustering overlay (see deploy/compose/docker-compose.gpu-clustering.yml
     # / `make cluster-gpu`): src/services/curation/clustering/backend.py's
     # _try_import_cuml() wraps it in a try/except and returns (None, None)
     # on failure, with every caller falling back to sklearn/umap on CPU.

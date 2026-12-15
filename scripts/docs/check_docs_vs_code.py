@@ -95,14 +95,12 @@ _CODE_ENV_ROOTS = (
     'frontend/e2e',
     'frontend/scripts',
 )
+# The base compose file stays at the root; every tracked overlay is in deploy/compose/.
+_COMPOSE_GLOBS = ('docker-compose*.yml', 'deploy/compose/docker-compose*.yml')
 _CODE_ENV_FILES = (
     'env.template',
     'setup-openprocessor.sh',
     'docker-compose.yml',
-    'docker-compose.dev.yml',
-    'docker-compose.gpu-arbiter.yml',
-    'docker-compose.quarantine.yml',
-    'docker-compose.home.yml',
     'Makefile',
     'Dockerfile',
 )
@@ -128,6 +126,10 @@ _TEST_ENV_FILES = (
 )
 
 _STATE: dict[str, list[Path] | None] = {'only': None}
+
+
+def _compose_files() -> list[Path]:
+    return sorted(p for pattern in _COMPOSE_GLOBS for p in REPO_ROOT.glob(pattern))
 
 
 def _rel(path: Path) -> Path:
@@ -248,10 +250,7 @@ def _env_corpus() -> str:
                 continue
             if p.suffix in {'.py', '.rs', '.sh', '.mjs', '.yml', '.yaml', '.json', '.toml', ''}:
                 parts.append(p.read_text(encoding='utf-8', errors='replace'))
-    parts.extend(
-        p.read_text(encoding='utf-8', errors='replace')
-        for p in REPO_ROOT.glob('docker-compose*.yml')
-    )
+    parts.extend(p.read_text(encoding='utf-8', errors='replace') for p in _compose_files())
     return '\n'.join(parts)
 
 
@@ -284,7 +283,7 @@ def _template_names() -> set[str]:
 def check_compose_vars() -> list[str]:
     documented = _template_names()
     errors: list[str] = []
-    for compose in sorted(REPO_ROOT.glob('docker-compose*.yml')):
+    for compose in _compose_files():
         text = compose.read_text(encoding='utf-8', errors='replace')
         errors.extend(
             f'{_rel(compose)}: ${{{var}}} is not in env.template (commented is fine)'

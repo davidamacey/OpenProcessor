@@ -90,7 +90,7 @@ queue. The server half of the commands is `scripts/backup/cli.py`; the shell hal
 Pools are sized from deployment totals per process, so more API workers do not
 mean more connections (`OP_DB_API_CONNECTIONS_TOTAL`, `OP_API_REPLICAS`; the
 formulas are in `INSTALLATION.md`). For many replicas the opt-in overlay
-`docker-compose.pgbouncer.yml` puts PgBouncer in front of PostgreSQL. The
+`deploy/compose/docker-compose.pgbouncer.yml` puts PgBouncer in front of PostgreSQL. The
 database settings are the `OP_DB_*` variables.
 
 ## Encrypted connections

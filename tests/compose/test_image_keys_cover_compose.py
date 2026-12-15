@@ -19,7 +19,7 @@ from typing import Any
 
 import pytest
 
-from compose._helpers import REPO_ROOT, _load_yaml
+from compose._helpers import REPO_ROOT, _load_yaml, compose_files
 
 
 IMAGE_KEYS = REPO_ROOT / 'scripts' / 'lib' / 'image_keys.sh'
@@ -38,11 +38,11 @@ _NOT_IN_THE_LOCK = {
         'video-engine-1',
     ): 'built on the user machine after the NVIDIA license; never published',
     (
-        'docker-compose.docs.yml',
+        'deploy/compose/docker-compose.docs.yml',
         'docs',
     ): 'the docs site, built from a checkout; not part of an install',
     (
-        'docker-compose.pgbouncer.yml',
+        'deploy/compose/docker-compose.pgbouncer.yml',
         'pgbouncer',
     ): 'opt-in scale overlay started by hand with `docker compose -f`, not by the installer',
 }
@@ -59,11 +59,12 @@ def _table() -> dict[str, tuple[str, str]]:
 
 def _compose_images() -> list[tuple[str, str, str]]:
     found: list[tuple[str, str, str]] = []
-    for path in sorted(REPO_ROOT.glob('docker-compose*.yml')):
+    for path in compose_files():
         services: dict[str, Any] = _load_yaml(path).get('services') or {}
         for name, spec in services.items():
-            if 'image' in spec and (path.name, name) not in _NOT_IN_THE_LOCK:
-                found.append((path.name, name, str(spec['image'])))
+            where = str(path.relative_to(REPO_ROOT))
+            if 'image' in spec and (where, name) not in _NOT_IN_THE_LOCK:
+                found.append((where, name, str(spec['image'])))
     return found
 
 

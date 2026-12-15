@@ -10,8 +10,9 @@
 # above OP_PG_MAX_CONNECTIONS - 13 and raising max_connections is not wanted, use this overlay.
 # One API replica and one jobs-worker replica never need it.
 #
-# Usage:
-#   docker compose -f docker-compose.yml -f docker-compose.pgbouncer.yml up -d
+# Usage: set OP_DB_POOLER=pgbouncer in .env, then `./openprocessor start` (or `make up`). compose_file_args
+# (scripts/lib/compose_files.sh) adds this file on the scale layout while that setting is there; a bare
+# `docker compose -f ... up -d` would be undone by the next start, which removes `pgbouncer` as an orphan.
 #
 # The image is pinned by the index digest of v1.26.1-p0 (docker buildx imagetools inspect
 # edoburu/pgbouncer:v1.26.1-p0); re-run that and update both tag and digest to upgrade.

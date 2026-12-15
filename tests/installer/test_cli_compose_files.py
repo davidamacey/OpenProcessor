@@ -21,7 +21,7 @@ inst = test_cli_project.inst
 def _make_checkout(inst: Path) -> None:
     (inst / 'src').mkdir()
     (inst / 'src' / 'main.py').write_text('')
-    (inst / 'docker-compose.dev.yml').write_text('services: {}\n')
+    (inst / 'deploy/compose/docker-compose.dev.yml').write_text('services: {}\n')
 
 
 def test_a_local_override_file_is_loaded_after_the_stock_files(

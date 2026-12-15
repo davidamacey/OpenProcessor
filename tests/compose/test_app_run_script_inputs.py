@@ -1,7 +1,7 @@
 """What the members' run scripts read and mount, against the rendered combined ``api`` service.
 
 The run scripts (docker/app/s6-rc.d) take settings from the container's environment and expect the
-mounts of the members they replace; the home overlay (docker-compose.home.yml) has to carry both.
+mounts of the members they replace; the home overlay (deploy/compose/docker-compose.home.yml) has to carry both.
 This renders ``docker compose config`` for the home layout and checks the container against the scripts,
 so a script that reads a name nobody passes, or a mount the front needs and the overlay dropped, fails
 here and not at the first start (plan 07 sections 3.1, 3.3 and 3.4).
@@ -24,7 +24,7 @@ from compose._members import longruns, run_environment, run_text
 pytestmark = pytest.mark.skipif(shutil.which('docker') is None, reason='docker CLI not installed')
 
 BASE = 'docker-compose.yml'
-HOME = 'docker-compose.home.yml'
+HOME = 'deploy/compose/docker-compose.home.yml'
 
 # The sizing keys of the footprint table: the installer writes them to `.env`, which the service loads
 # (env_file), so they reach the run scripts without an `environment:` entry. Each script has a default.

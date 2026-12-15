@@ -2,7 +2,7 @@
 # =============================================================================
 # The NAS backup place (OP_BACKUP_NAS_DIR)
 # =============================================================================
-# OP_BACKUP_NAS_DIR in .env names the host folder of a mounted NAS share; docker-compose.backup-nas.yml
+# OP_BACKUP_NAS_DIR in .env names the host folder of a mounted NAS share; deploy/compose/docker-compose.backup-nas.yml
 # mounts it into `backup-worker` at /backup/nas. A share that is not mounted leaves an EMPTY folder on the
 # install's own disk, and a repository made there would silently fill that disk and protect nothing. So
 # every start and `backup target add` goes through this library, which fails closed:

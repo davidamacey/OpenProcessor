@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 
-from compose._helpers import REPO_ROOT, _load_yaml, _services
+from compose._helpers import REPO_ROOT, _load_yaml, _services, compose_files, overlay
 from compose.test_store_volume import mounts
 
 
@@ -97,7 +97,7 @@ def test_the_front_gets_as_long_to_stop_as_uvicorn_gave_requests() -> None:
 
 
 def test_the_dev_overlay_builds_the_front_from_its_own_dockerfile() -> None:
-    dev = _load_yaml(REPO_ROOT / 'docker-compose.dev.yml')['services']
+    dev = _load_yaml(overlay('dev'))['services']
     build = dev['api']['build']
     assert build['dockerfile'] == 'docker/op-server/Dockerfile'
     assert build['additional_contexts'] == {'contracts_json': './contracts/json'}
@@ -187,7 +187,7 @@ def test_python_reaches_the_fronts_internal_listener(name: str) -> None:
 
 def test_the_internal_listener_is_never_published() -> None:
     for path in [
-        *REPO_ROOT.glob('docker-compose*.yml'),
+        *compose_files(),
         *(REPO_ROOT / 'docker').rglob('compose*.yml'),
     ]:
         for name, svc in (_load_yaml(path).get('services') or {}).items():

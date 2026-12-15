@@ -62,7 +62,7 @@ Notes:
   socket to tail every container, and `dcgm-exporter` reserves all GPUs.
   Grafana ships with `admin/admin`; change it before exposing it anywhere.
 - **Docker socket for the GPU arbiter** is a separate overlay file,
-  `docker-compose.gpu-arbiter.yml`, not a profile. It lets training jobs
+  `deploy/compose/docker-compose.gpu-arbiter.yml`, not a profile. It lets training jobs
   stop and restart named sibling containers around a run, at the cost of
   giving `api` root-equivalent control of the Docker host. See
   [Security](../deployment/security.mdx).

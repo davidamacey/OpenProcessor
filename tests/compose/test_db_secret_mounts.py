@@ -200,12 +200,15 @@ BUILT = 'docker/test/compose.built.yml'
 # in an overlay can drop a mount that the base file holds.
 MERGED_COMBINATIONS: dict[str, tuple[str, tuple[str, ...]]] = {
     'prod-base': ('docker-compose.yml', ()),
-    'prod-dev': ('docker-compose.yml', ('docker-compose.dev.yml',)),
+    'prod-dev': ('docker-compose.yml', ('deploy/compose/docker-compose.dev.yml',)),
     'prod-gpu-clustering': (
         'docker-compose.yml',
-        ('docker-compose.dev.yml', 'docker-compose.gpu-clustering.yml'),
+        (
+            'deploy/compose/docker-compose.dev.yml',
+            'deploy/compose/docker-compose.gpu-clustering.yml',
+        ),
     ),
-    'prod-pgbouncer': ('docker-compose.yml', ('docker-compose.pgbouncer.yml',)),
+    'prod-pgbouncer': ('docker-compose.yml', ('deploy/compose/docker-compose.pgbouncer.yml',)),
     'harness-base': (H, ()),
     'harness-built': (H, (BUILT,)),
     'harness-scale': (H, ('docker/test/compose.scale.yml',)),

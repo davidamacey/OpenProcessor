@@ -73,7 +73,10 @@ def test_valkey_runs_as_a_plain_user_with_no_capability() -> None:
 @pytest.mark.parametrize('name', ['gpu-arbiter-worker', 'pgbouncer'])
 def test_the_overlay_services_are_hardened_and_publish_no_port(name: str) -> None:
     svc = render(
-        {}, 'docker-compose.yml', 'docker-compose.gpu-arbiter.yml', 'docker-compose.pgbouncer.yml'
+        {},
+        'docker-compose.yml',
+        'deploy/compose/docker-compose.gpu-arbiter.yml',
+        'deploy/compose/docker-compose.pgbouncer.yml',
     )[name]
     assert 'no-new-privileges:true' in svc['security_opt']
     assert svc['cap_drop'] == ['ALL']

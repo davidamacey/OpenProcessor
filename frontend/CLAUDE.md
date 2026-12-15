@@ -370,7 +370,7 @@ A failed module chunk (flaky network, a deploy that replaced hashed chunks) is d
 The image needs the generated `contracts/ts` (outside the `frontend/` context), passed as the named build
 context `contracts` (`docker build --build-context contracts=contracts ...`, compose `additional_contexts`).
 The image is built from `frontend/Dockerfile` by the root compose `cropwright` profile
-(`docker-compose.dev.yml` builds from source) and published by the repository's
+(`deploy/compose/docker-compose.dev.yml` builds from source) and published by the repository's
 `scripts/release/build_and_publish.sh`. nginx proxies `PUBLIC_API_PREFIX/*` to
 `API_UPSTREAM`, runs as a non-root user and listens on 8080 inside the container. In
 gateway mode it proxies the sub-paths in `OP_GATEWAY_SUBPATHS`. Docs are served by the

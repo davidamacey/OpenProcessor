@@ -335,7 +335,7 @@ emptying the trash does. And the front (`api`, the one service that moves files)
 source folder. The shipped compose mounts every source read-only in every service, so turning the setting on
 is refused (`422 read_only`, with a plain sentence that asks whoever runs the server to turn it on) while any folder source of the library is
 read-only for the front. To open the sources folder (`OP_SOURCE_ROOT_HOST`), switch the overlay
-`docker-compose.quarantine.yml` on in `.env` (an install ships the file); nothing else needs setting:
+`deploy/compose/docker-compose.quarantine.yml` on in `.env` (an install ships the file); nothing else needs setting:
 
 ```bash
 ./openprocessor quarantine on       # writes OP_QUARANTINE_OVERLAY=true, recreates what changed

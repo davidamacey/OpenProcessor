@@ -11,7 +11,7 @@ from typing import Any
 
 import pytest
 
-from compose._helpers import _load_compose, _services
+from compose._helpers import _load_compose, _services, overlay
 
 
 NEW = (
@@ -281,16 +281,15 @@ DEV_PYTHON = (
 
 @pytest.mark.parametrize('name', DEV_PYTHON)
 def test_dev_overlay_builds_and_mounts_source_for_the_new_python_services(name: str) -> None:
-    svc = _overlay('docker-compose.dev.yml')['services'][name]
+    svc = _overlay('deploy/compose/docker-compose.dev.yml')['services'][name]
     assert svc['build']['target'] == 'api'
     assert './src:/app/src:ro' in svc['volumes']
     assert './scripts:/app/scripts:ro' in svc['volumes']
 
 
 def test_dev_overlay_says_celery_does_not_hot_reload() -> None:
-    from compose._helpers import REPO_ROOT
 
-    text = (REPO_ROOT / 'docker-compose.dev.yml').read_text()
+    text = (overlay('dev')).read_text()
     assert 'Celery does not hot-reload' in text
     assert 'restart jobs-worker' in text
 
@@ -321,7 +320,7 @@ def test_live_harness_postgres_is_built_from_the_products_dockerfile() -> None:
 
 
 def test_the_dev_overlay_builds_postgres_from_its_dockerfile() -> None:
-    assert _overlay('docker-compose.dev.yml')['services']['postgres']['build'] == {
+    assert _overlay('deploy/compose/docker-compose.dev.yml')['services']['postgres']['build'] == {
         'context': 'docker/postgres'
     }
 

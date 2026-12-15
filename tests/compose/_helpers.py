@@ -14,6 +14,28 @@ from yaml import CSafeLoader
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 COMPOSE_PATH = REPO_ROOT / 'docker-compose.yml'
+# The tracked overlays live here; only the base file stays at the root (docs/design/v080_rust/26_code_and_layout_audit.md, 3.1).
+OVERLAY_DIR = REPO_ROOT / 'deploy' / 'compose'
+# Written next to .env by the installer or by a person, never tracked (scripts/lib/source_roots.sh).
+_ROOT_OWNED = {'docker-compose.source-roots.yml', 'docker-compose.local.yml'}
+
+
+def overlay(name: str) -> Path:
+    """The tracked overlay ``docker-compose.<name>.yml`` (``name`` without the prefix and suffix)."""
+    return OVERLAY_DIR / f'docker-compose.{name}.yml'
+
+
+def compose_files(root: Path = REPO_ROOT) -> list[Path]:
+    """The base file, then every tracked overlay: the list a guard walks so none is left out."""
+    return [
+        root / 'docker-compose.yml',
+        *sorted((root / 'deploy' / 'compose').glob('docker-compose.*.yml')),
+    ]
+
+
+def stray_root_overlays(root: Path = REPO_ROOT) -> list[Path]:
+    """Compose files at ``root`` other than the base file: a tracked overlay belongs in deploy/compose/."""
+    return sorted(p for p in root.glob('docker-compose.*.yml') if p.name not in _ROOT_OWNED)
 
 
 class ComposeLoader(CSafeLoader):

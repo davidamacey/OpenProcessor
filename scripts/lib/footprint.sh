@@ -19,7 +19,7 @@
 #   OP_HOME_APP_MEM_LIMIT           the one cgroup limit of that container: the sum of its members
 #   OP_HOME_BACKUP_MEM_LIMIT        the backup runner, its own container on home (tiny 768m: with the 4352m combined
 #                                   container it keeps the 8 GiB worst case under the 7.5 GiB bar)
-#   OP_HOME_ENGINE_MEM_RESERVATION  the engine's host-memory reservation (docker-compose.home.yml)
+#   OP_HOME_ENGINE_MEM_RESERVATION  the engine's host-memory reservation (deploy/compose/docker-compose.home.yml)
 #   The OP_HOME_* cells are written only on the home layout; every footprint has one for the keys above except
 #   the engine reservation, which `standard` leaves to the compose default.
 #   OP_PG_*, OP_VALKEY_*            PostgreSQL and Valkey memory; `standard` equals the compose defaults

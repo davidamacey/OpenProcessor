@@ -464,7 +464,7 @@ repos:
         language: system
         pass_filenames: false
         stages: [pre-push]
-        files: \.md$|^contracts/|^env\.template$|^docker-compose.*\.yml$
+        files: \.md$|^contracts/|^env\.template$|^(docker-compose\.yml|deploy/compose/.*\.yml)$
 
       # The native frame engine (engine/, docs/design/v070_rebuild/17_native_engine_plan.md
       # section 3.1). Scoped to engine/ so a Python-only commit pays nothing. `cargo` and

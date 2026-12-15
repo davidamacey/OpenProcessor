@@ -43,6 +43,7 @@ htmlcov/
 # Docker files (avoid recursive inclusion)
 Dockerfile*
 docker-compose*.yml
+deploy/compose/
 .dockerignore
 
 # Local and sibling trees no root-context image reads (the frontend and the docs site build

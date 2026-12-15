@@ -84,12 +84,12 @@ forwards every other request to the FastAPI app (`api-py`, not published).
 ## Services and compose
 
 `docker-compose.yml` is deploy-safe on its own: no `build:` blocks and no
-source mounts. `docker-compose.dev.yml` adds local builds and hot-reload mounts
+source mounts. `deploy/compose/docker-compose.dev.yml` adds local builds and hot-reload mounts
 for a checkout. The Makefile, `scripts/setup.sh` and the `openprocessor` CLI
 add the dev overlay automatically when `src/main.py` exists next to the compose
-file. `docker-compose.gpu-arbiter.yml` is an opt-in overlay that adds the
+file. `deploy/compose/docker-compose.gpu-arbiter.yml` is an opt-in overlay that adds the
 one-process `gpu-arbiter-worker`, the only service that mounts the Docker
-socket (read its header first). `docker-compose.pgbouncer.yml` is an opt-in
+socket (read its header first). `deploy/compose/docker-compose.pgbouncer.yml` is an opt-in
 connection pooler for PostgreSQL.
 
 | Service | Profile | Port | Role |
@@ -126,7 +126,7 @@ downloads (hub cache, vLLM cache, source weights) live in `OP_MODEL_CACHE_DIR` (
 
 **Layouts.** `OP_LAYOUT` (`--layout auto|home|scale`; a fresh install is `home`; `./openprocessor layout set`
 changes it) chooses the packaging; the footprint chooses sizes. `docker-compose.yml` is `scale`: one container
-per queue (19 always on with the default tiers). `docker-compose.home.yml`, added by `compose_file_args` on home,
+per queue (19 always on with the default tiers). `deploy/compose/docker-compose.home.yml`, added by `compose_file_args` on home,
 makes `api` the combined container (8 always on: `postgres`, `valkey`, `backup-verify-db`, `frame-engine`, `api`,
 `backup-worker`, `cropwright`, `phone-upload`): the image `openprocessor` under s6-overlay (`entrypoint /init`)
 runs the members `front`, `api-py`, `worker`, `worker-fast`, `beat` and, with the curation tier,

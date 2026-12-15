@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 
-from compose._helpers import REPO_ROOT, _load_compose, _load_yaml, _services
+from compose._helpers import REPO_ROOT, _load_compose, _load_yaml, _services, overlay
 
 
 def test_evaluator_sees_exports_at_the_api_path() -> None:
@@ -140,7 +140,7 @@ def test_examples_reachable_on_api_and_detection_worker() -> None:
     met two ways instead of one base-compose mount:
     (a) the Dockerfile bakes examples/ into the image itself, so a plain
         `docker compose pull && up -d` deploy has it without any mount;
-    (b) docker-compose.dev.yml (checkout hot-reload only) still bind-mounts
+    (b) deploy/compose/docker-compose.dev.yml (checkout hot-reload only) still bind-mounts
         ./examples read-only on top, so local edits are picked up without
         a rebuild.
     """
@@ -150,7 +150,7 @@ def test_examples_reachable_on_api_and_detection_worker() -> None:
         'docker-compose.yml no longer bind-mounts it'
     )
 
-    dev_compose = _load_yaml(REPO_ROOT / 'docker-compose.dev.yml')
+    dev_compose = _load_yaml(overlay('dev'))
     dev_services = dev_compose['services']
     target = '/app/examples'
     for name in (
@@ -161,7 +161,7 @@ def test_examples_reachable_on_api_and_detection_worker() -> None:
     ):
         mounts = [str(v) for v in (dev_services.get(name, {}).get('volumes') or [])]
         assert any(m.endswith(f':{target}:ro') for m in mounts), (
-            f'{name} has no ./examples mount at {target} in docker-compose.dev.yml: {mounts}'
+            f'{name} has no ./examples mount at {target} in deploy/compose/docker-compose.dev.yml: {mounts}'
         )
 
 

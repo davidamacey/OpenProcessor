@@ -25,7 +25,9 @@ def _defined() -> set[str]:
     base = yaml.safe_load((REPO_ROOT / 'docker-compose.yml').read_text())['services']
     # the home overlay carries `!override` tags a safe loader cannot read: its service keys are two-space lines
     home = re.findall(
-        r'^  ([a-z][a-z0-9-]*):\s*$', (REPO_ROOT / 'docker-compose.home.yml').read_text(), re.M
+        r'^  ([a-z][a-z0-9-]*):\s*$',
+        (REPO_ROOT / 'deploy/compose/docker-compose.home.yml').read_text(),
+        re.M,
     )
     return set(base) | set(home)
 
