@@ -207,6 +207,82 @@ def test_between_two_commits_finds_what_a_range_deleted(scratch_repo: ScratchRep
     assert run(scratch_repo) == 0
 
 
+def test_deleting_an_e2e_test_without_a_row_fails(
+    scratch_repo: ScratchRepo, capsys: pytest.CaptureFixture[str]
+) -> None:
+    committed(scratch_repo, {'frontend/e2e/stubbed/test_page.py': OLD})
+    git(scratch_repo, 'rm', '-q', 'frontend/e2e/stubbed/test_page.py')
+
+    assert run(scratch_repo) == 1
+
+    assert 'frontend/e2e/stubbed/test_page.py::test_a' in capsys.readouterr().out
+
+
+def test_an_e2e_test_removed_with_a_row_passes(scratch_repo: ScratchRepo) -> None:
+    committed(scratch_repo, {'frontend/e2e/stubbed/test_page.py': 'def test_a():\n    pass\n'})
+    git(scratch_repo, 'rm', '-q', 'frontend/e2e/stubbed/test_page.py')
+    scratch_repo.write(LEDGER, 'frontend/e2e/stubbed/test_page.py::test_a\tgone: the page went\n')
+
+    assert run(scratch_repo) == 0
+
+
+def history_with_an_old_deletion(repo: ScratchRepo) -> None:
+    committed(repo, {'tests/test_old.py': OLD})
+    git(repo, 'rm', '-q', 'tests/test_old.py')
+    git(repo, 'commit', '-q', '-m', 'delete')
+    repo.write('README.md', 'later\n')
+    git(repo, 'commit', '-q', '-m', 'unrelated')
+
+
+def test_whole_repo_finds_a_deletion_made_commits_ago(
+    scratch_repo: ScratchRepo, capsys: pytest.CaptureFixture[str]
+) -> None:
+    history_with_an_old_deletion(scratch_repo)
+
+    assert run(scratch_repo) == 0  # the index holds nothing: only the history shows it
+    assert run(scratch_repo, '--whole-repo') == 1
+    assert 'tests/test_old.py::TestK::test_m' in capsys.readouterr().out
+
+
+def test_whole_repo_passes_once_every_removed_test_has_a_row(scratch_repo: ScratchRepo) -> None:
+    history_with_an_old_deletion(scratch_repo)
+    rows = ''.join(
+        f'tests/test_old.py::{name}\tgone: x\n' for name in ('test_a', 'test_b', 'TestK::test_m')
+    )
+    scratch_repo.write(LEDGER, rows)
+
+    assert run(scratch_repo, '--whole-repo') == 0
+
+
+def test_whole_repo_ignores_a_test_that_was_removed_and_came_back(
+    scratch_repo: ScratchRepo,
+) -> None:
+    history_with_an_old_deletion(scratch_repo)
+    scratch_repo.write('tests/test_old.py', OLD)
+    git(scratch_repo, 'commit', '-q', '-m', 'restore')
+
+    assert run(scratch_repo, '--whole-repo') == 0
+
+
+def test_whole_repo_since_skips_older_deletions(scratch_repo: ScratchRepo) -> None:
+    history_with_an_old_deletion(scratch_repo)
+
+    assert run(scratch_repo, '--whole-repo', '--since', 'HEAD') == 0
+
+
+def test_whole_repo_counts_a_function_dropped_from_a_file_that_stays(
+    scratch_repo: ScratchRepo, capsys: pytest.CaptureFixture[str]
+) -> None:
+    committed(scratch_repo, {'tests/test_old.py': OLD})
+    scratch_repo.write('tests/test_old.py', 'def test_a():\n    pass\n')
+    git(scratch_repo, 'commit', '-q', '-m', 'trim')
+
+    assert run(scratch_repo, '--whole-repo') == 1
+    out = capsys.readouterr().out
+    assert 'tests/test_old.py::test_b' in out
+    assert 'tests/test_old.py::test_a\t' not in out
+
+
 TIERS = """\
 [[tier]]
 name = "py-offline"
@@ -227,6 +303,15 @@ ci = "none: x"
 junit = "b.xml"
 
 [[tier]]
+name = "fe-e2e"
+kind = "playwright"
+select = "all"
+paths = ["frontend/e2e/stubbed/"]
+round = "cpu-d"
+ci = "none: x"
+junit = "d.xml"
+
+[[tier]]
 name = "rust-host"
 kind = "nextest"
 select = "profile=host features=op_a/on"
@@ -241,6 +326,7 @@ def tiered(repo: ScratchRepo) -> None:
     """A tree with a tier list, so the rows that name a test are checked against what the tiers run."""
     repo.write('pyproject.toml', '[tool.pytest.ini_options]\naddopts = ["-m", "not db"]\n')
     repo.write('scripts/test/tiers.toml', TIERS)
+    repo.write('frontend/e2e/pytest.ini', '[pytest]\naddopts = -m "not live and not writes"\n')
     repo.write(
         'engine/crates/op_a/Cargo.toml',
         '[package]\nname = "op_a"\n\n[features]\non = []\noff = []\n\n'
@@ -253,6 +339,27 @@ def ledger_problem(repo: ScratchRepo, row: str, capsys: pytest.CaptureFixture[st
     capsys.readouterr()
     assert run(repo, '--ledger-only') in {0, 1}
     return capsys.readouterr().out
+
+
+def test_a_row_naming_an_e2e_test_the_playwright_tier_runs_passes(
+    scratch_repo: ScratchRepo, capsys: pytest.CaptureFixture[str]
+) -> None:
+    tiered(scratch_repo)
+    scratch_repo.write('frontend/e2e/stubbed/test_page.py', 'def test_page():\n    pass\n')
+    row = 'tests/test_gone.py::test_a\tpython: frontend/e2e/stubbed/test_page.py::test_page'
+    assert ledger_problem(scratch_repo, row, capsys) == ''
+
+
+def test_a_row_naming_an_e2e_test_the_e2e_options_deselect_fails(
+    scratch_repo: ScratchRepo, capsys: pytest.CaptureFixture[str]
+) -> None:
+    tiered(scratch_repo)
+    scratch_repo.write(
+        'frontend/e2e/stubbed/test_page.py',
+        'import pytest\n\n\n@pytest.mark.live\ndef test_page():\n    pass\n',
+    )
+    row = 'tests/test_gone.py::test_a\tpython: frontend/e2e/stubbed/test_page.py::test_page'
+    assert 'which no tier' in ledger_problem(scratch_repo, row, capsys)
 
 
 def test_a_row_naming_a_rust_test_that_is_ignored_outside_a_card_file_fails(
