@@ -38,6 +38,7 @@ from __future__ import annotations
 import json
 import statistics
 from collections.abc import Iterator
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -60,9 +61,27 @@ SEED_ATTRIBUTES = ('PG_SEED', 'PG_MODULE_OWN_SEED')
 """The module attributes that declare a seed (``fixtures.seed_cache.Seed``): read by name, so this plugin\nneeds nothing of the cache but ``recipe_id`` and ``on``."""
 
 
+SPLIT_DEFAULT = '.test_durations'
+"""The file name of pytest-split's own default for ``--durations-path`` (``<cwd>/.test_durations``): the offline
+tier's file, never this tier's."""
+
+
+def _durations_path(config: pytest.Config) -> Path:
+    """``.test_durations_db``, or the file ``--durations-path`` names.
+
+    The option belongs to pytest-split and is copied to every xdist worker with the rest of
+    ``config.option`` (the workers' own ``invocation_params`` do not carry it). Its default is the offline
+    tier's file, so a path with that name counts as not given: ``make test-db`` passes the option,
+    and ``--store-durations --durations-path`` of the wave run writes the file this reads."""
+    given = getattr(config.option, 'durations_path', None)
+    if not given or Path(given).name == SPLIT_DEFAULT:
+        return config.rootpath / DURATIONS_FILE
+    return config.rootpath / given
+
+
 def _file_seconds(config: pytest.Config) -> dict[str, float]:
     """Seconds per test file from pytest-split's durations file; empty when there is none."""
-    path = config.rootpath / DURATIONS_FILE
+    path = _durations_path(config)
     if not path.is_file():
         return {}
     seconds: dict[str, float] = {}

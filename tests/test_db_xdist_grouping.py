@@ -245,3 +245,15 @@ def test_without_a_durations_file_the_first_file_of_each_recipe_still_goes_first
     result = _run(tmp_path, '-n', '1', '-m', 'db', '-q')
     assert result.returncode == 0, result.stdout + result.stderr
     assert _received_order(tmp_path) == ['db_a', 'db_c', 'db_b']
+
+
+def test_an_explicit_durations_path_names_the_file_the_order_comes_from(tmp_path: Path) -> None:
+    _plant(tmp_path, ('a', 'b', 'c'))
+    timings = {f'tests/test_db_c.py::test_{i}': 100.0 for i in range(TESTS_PER_MODULE)}
+    timings |= {f'tests/test_db_a.py::test_{i}': 1.0 for i in range(TESTS_PER_MODULE)}
+    (tmp_path / 'custom.json').write_text(json.dumps(timings))
+    for args in (('--durations-path', 'custom.json'), ('--durations-path=custom.json',)):
+        (tmp_path / 'seed.log').unlink(missing_ok=True)
+        result = _run(tmp_path, '-n', '1', '-m', 'db', '-q', *args)
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert _received_order(tmp_path) == ['db_c', 'db_b', 'db_a']  # b: the median file
