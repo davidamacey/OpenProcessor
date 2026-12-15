@@ -93,7 +93,6 @@ CASES = {
     'pgbouncer': (['OP_DB_POOLER=pgbouncer', 'OP_LAYOUT=scale'], ('pgbouncer',), ['pgbouncer']),
     'pgbouncer-unset': (['OP_LAYOUT=scale'], ('pgbouncer',), []),
     'pgbouncer-off': (['OP_DB_POOLER=none', 'OP_LAYOUT=scale'], ('pgbouncer',), []),
-    'pgbouncer-without-file': (['OP_DB_POOLER=pgbouncer', 'OP_LAYOUT=scale'], (), []),
     # the combined home container has no pooler (the overlay says so in its header)
     'pgbouncer-on-home': (
         ['OP_DB_POOLER=pgbouncer', 'OP_LAYOUT=home'],
@@ -324,3 +323,24 @@ def test_a_process_environment_value_beats_the_one_in_env(tmp_path: Path) -> Non
         overlays=('quarantine',),
     )
     assert 'quarantine' not in out.splitlines()[1]
+
+
+def test_pgbouncer_asked_for_without_its_overlay_file_fails_naming_the_setting(
+    tmp_path: Path,
+) -> None:
+    """The install bundle does not ship the overlay (checkout only): running on without a pooler would
+    hand every service the direct host the person asked to avoid, so the list refuses."""
+    (tmp_path / 'docker-compose.yml').write_text('services: {}\n')
+    (tmp_path / '.env').write_text('OP_DB_POOLER=pgbouncer\nOP_LAYOUT=scale\n')
+    lib = SCRIPT.parent / 'scripts' / 'lib' / 'compose_files.sh'
+    done = subprocess.run(
+        ['bash', '-c', f'source "{lib}"; compose_file_args "{tmp_path}"'],
+        check=False,
+        capture_output=True,
+        text=True,
+        env={'PATH': '/usr/bin:/bin'},
+        timeout=60,
+    )
+    assert done.returncode != 0
+    assert 'OP_DB_POOLER=pgbouncer' in done.stderr
+    assert 'docker-compose.pgbouncer.yml' in done.stderr

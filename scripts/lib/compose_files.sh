@@ -354,9 +354,13 @@ compose_file_args() {
     fi
     # PgBouncer in front of PostgreSQL (OP_DB_POOLER=pgbouncer): a scale-layout overlay, because the combined home
     # container talks to PostgreSQL directly and the overlay names the split services. A start that left it out
-    # would remove `pgbouncer` as an orphan and recreate the services without the pooled settings.
-    if [[ -f "$(compose_overlay "$dir" pgbouncer)" && "$(compose_setting "$dir" OP_DB_POOLER)" == pgbouncer ]] \
-        && ! compose_home_layout "$dir"; then
+    # would remove `pgbouncer` as an orphan and recreate the services without the pooled settings, and an install
+    # that does not ship the file (the bundle; it is checkout only) must refuse, not run without the pooler.
+    if [[ "$(compose_setting "$dir" OP_DB_POOLER)" == pgbouncer ]] && ! compose_home_layout "$dir"; then
+        if [[ ! -f "$(compose_overlay "$dir" pgbouncer)" ]]; then
+            echo "OP_DB_POOLER=pgbouncer needs $(compose_overlay "$dir" pgbouncer), which this install does not ship: use a source checkout, or set OP_DB_POOLER=none" >&2
+            return 1
+        fi
         COMPOSE_FILE_ARGS+=(-f "$(compose_overlay "$dir" pgbouncer)")
     fi
     # The extra source roots of OP_SOURCE_EXTRA_ROOTS, mounted into every service that reads sources
