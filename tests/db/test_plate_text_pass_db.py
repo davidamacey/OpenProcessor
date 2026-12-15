@@ -17,8 +17,8 @@ from typing import Any
 
 import psycopg
 import pytest
-from _fakes import as_job_context
 from _plate_text_world import ITEM_BOX, claim, seed_item
+from _typed_fakes import as_job_context
 from sqlalchemy import text
 
 from src.config.library_plates import VEHICLE_CLASSES

@@ -18,8 +18,8 @@ import _graph_plan as seed
 import psycopg
 import pytest
 from _app_plan import as_app
-from _fakes import as_async_session
 from _site_plan import Statement, check, compiled, conflict_filtered, plan_nodes, plan_trees
+from _typed_fakes import as_async_session
 
 from src.db.repos import graph_entities, graph_reads, graph_relations
 from src.domain.graph_model import Relation

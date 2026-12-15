@@ -73,3 +73,16 @@ def test_every_bare_helper_import_resolves_when_the_file_runs_alone() -> None:
     assert not unresolved, 'helpers outside the shared folders (tests/conftest.py):\n' + '\n'.join(
         unresolved
     )
+
+
+def test_no_helper_module_name_is_in_two_shared_folders() -> None:
+    """Every shared folder is on ``sys.path`` at once, so two ``_name.py`` files in them shadow each other:
+    the first folder on the path wins and every importer of the other module fails to import."""
+    owners: dict[str, list[str]] = {}
+    for folder in SHARED:
+        for path in folder.glob('_*.py'):
+            if path.stem.startswith('__'):
+                continue
+            owners.setdefault(path.stem, []).append(str(path.relative_to(TESTS)))
+    shadowed = {name: paths for name, paths in owners.items() if len(paths) > 1}
+    assert not shadowed, f'helper modules with one name in two shared folders: {shadowed}'

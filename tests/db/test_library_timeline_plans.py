@@ -20,9 +20,9 @@ from typing import Any
 import _library_query_seed as seed
 import psycopg
 import pytest
-from _fakes import as_async_session
 from _research_seed import make_profile, make_project
 from _site_plan import plan_of
+from _typed_fakes import as_async_session
 from fixtures.seed_cache import Seed, seed_handle
 
 from src.db.queries.keyset import before_clause, before_segments

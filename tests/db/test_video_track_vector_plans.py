@@ -16,9 +16,9 @@ from typing import Any
 
 import pytest
 from _app_plan import APP_ROLE
-from _fakes import as_async_session
 from _library9_frame import named, planner_frame, psycopg_style, seed_planner, seeded_registry
 from _site_plan import assert_statement_plan, explain
+from _typed_fakes import as_async_session
 from fixtures.seed_cache import Seed
 
 from src.db import vector_ddl

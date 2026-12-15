@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, Any
 
 import psycopg
 import pytest
-from _fakes import as_target_row
+from _typed_fakes import as_target_row
 
 from src.clients.restic import Snapshot
 from src.services.backup import reconcile, retention
