@@ -237,7 +237,11 @@ def _class_source_writes() -> list[tuple[str, int, ast.expr]]:
             rel = path.relative_to(REPO_ROOT).as_posix()
             if rel in _SCAN_EXCLUDED:
                 continue
-            tree = ast.parse(path.read_text())
+            text = path.read_text()
+            # every write it looks for spells the name (a key, a keyword, an attribute or a variable)
+            if 'class_source' not in text:
+                continue
+            tree = ast.parse(text)
             query_dicts: set[int] = set()
             for n in ast.walk(tree):
                 if isinstance(n, ast.Dict):
