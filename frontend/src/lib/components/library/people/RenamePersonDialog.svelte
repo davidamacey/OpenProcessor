@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   /**
    * "Name this person" / "Rename": one text field. The name is a label the person chooses; the
    * server holds the rules for it and its reason is shown when it refuses.
@@ -16,8 +17,7 @@
 
   // the field starts at the name and is the person's edit
 
-  // svelte-ignore state_referenced_locally
-  let value = $state(name ?? '');
+  let value = $state(untrack(() => name ?? ''));
   let busy = $state(false);
   const trimmed = $derived(value.trim());
 

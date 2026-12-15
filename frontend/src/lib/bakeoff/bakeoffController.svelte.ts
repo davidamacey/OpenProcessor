@@ -350,5 +350,3 @@ export function createBakeoffController(
     destroy,
   };
 }
-
-export type BakeoffController = ReturnType<typeof createBakeoffController>;

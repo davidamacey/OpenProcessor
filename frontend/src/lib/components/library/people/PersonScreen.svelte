@@ -5,7 +5,7 @@
    * waiting for a yes or a no open the "same person?" review. Who they are often with and the
    * groups they belong to sit above the photos. A change is written against the revision on screen.
    */
-  import { onMount, tick } from 'svelte';
+  import { onMount, tick, untrack } from 'svelte';
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
   import { page } from '$app/state';
@@ -41,8 +41,7 @@
 
   // the route keys this screen by the person
 
-  // svelte-ignore state_referenced_locally
-  const store = new PersonStore(personId);
+  const store = untrack(() => new PersonStore(personId));
   onMount(() => {
     void store.load();
     return () => store.dispose();

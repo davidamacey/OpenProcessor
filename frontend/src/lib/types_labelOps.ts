@@ -83,7 +83,8 @@ export interface LabelOpList {
   next_cursor: string | null;
 }
 
-/** `LabelOpUndoRequest`. */
+/** `LabelOpUndoRequest`.
+ *  @internal Read by the contract spec only. */
 export interface LabelOpUndoRequest {
   dry_run: boolean;
 }

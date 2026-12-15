@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   /**
    * Makes an album or edits one: its name, an optional description and the order its photos
    * show in. The server refuses an edit made on a stale revision; its sentence is shown as
@@ -26,12 +27,9 @@
     { value: 'taken_asc', label: 'Oldest first' },
   ];
 
-  // svelte-ignore state_referenced_locally
-  let title = $state(album?.title ?? '');
-  // svelte-ignore state_referenced_locally
-  let description = $state(album?.description ?? '');
-  // svelte-ignore state_referenced_locally
-  let sort = $state<AlbumSort>(album?.sort ?? 'position');
+  let title = $state(untrack(() => album?.title ?? ''));
+  let description = $state(untrack(() => album?.description ?? ''));
+  let sort = $state<AlbumSort>(untrack(() => album?.sort ?? 'position'));
   let busy = $state(false);
   let error = $state<string | null>(null);
 

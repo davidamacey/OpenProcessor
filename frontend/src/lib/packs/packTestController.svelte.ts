@@ -10,7 +10,7 @@
  * reply.
  */
 import { testPromptPack } from '$lib/api_configTest';
-import { ConfigTestRun, type TestSource } from '$lib/configTest/configTestRun.svelte';
+import { ConfigTestRun } from '$lib/configTest/configTestRun.svelte';
 import type { Crop } from '$lib/types';
 import type {
   PackTestCall,
@@ -18,8 +18,6 @@ import type {
   PackTestResponse,
 } from '$lib/types_configTest';
 import type { PromptPackBody } from '$lib/types_packs';
-
-export type PackTestSource = TestSource;
 
 export interface PackTestContext {
   name: string;

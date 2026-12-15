@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   /**
    * The people and groups an album is shared with: each with a role (the served roles and their
    * help), removable, and a picker to add more. A change applies at once and the server's answer
@@ -29,8 +30,7 @@
   }
   let { albumId, share, roles, onchange }: Props = $props();
 
-  /* svelte-ignore state_referenced_locally */
-  let newRole = $state<Role>(roles[0]?.value ?? 'viewer');
+  let newRole = $state<Role>(untrack(() => roles[0]?.value ?? 'viewer'));
   let busy = $state(false);
   let error = $state<string | null>(null);
 

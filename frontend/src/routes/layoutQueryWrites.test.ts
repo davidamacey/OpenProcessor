@@ -49,8 +49,7 @@ describe('layout loads and the query', () => {
   it('the root load tracks the route, not the URL', async () => {
     vi.spyOn(projectsStore, 'load').mockResolvedValue(undefined as never);
     const { event, tracked } = watched('/p/default/workspace?view=review');
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    await rootLoad(event as any);
+    await rootLoad(event as unknown as Parameters<typeof rootLoad>[0]);
     expect(tracked).toEqual([]);
   });
 
@@ -58,12 +57,11 @@ describe('layout loads and the query', () => {
     const project = testProject({ slug: 'default', prefix: API_PREFIX });
     projectsStore.list = [project];
     const { event, tracked } = watched('/p/default/workspace?view=review');
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    await (projectLoad as any)({
+    await projectLoad({
       ...event,
       params: { project: 'default' },
       parent: async () => ({ apiBase: '', projectsError: null }),
-    });
+    } as unknown as Parameters<typeof projectLoad>[0]);
     expect(tracked).toEqual([]);
   });
 });

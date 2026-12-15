@@ -130,5 +130,3 @@ export function createImageGalleryController(deps: ImageGalleryDeps) {
     loadMore: () => pager.loadMore(),
   };
 }
-
-export type ImageGalleryController = ReturnType<typeof createImageGalleryController>;

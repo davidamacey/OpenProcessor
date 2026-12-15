@@ -34,10 +34,8 @@
   let building = $state(false);
   let buildError = $state<string | null>(null);
   let attempt = $state(0);
-  // svelte-ignore state_referenced_locally
-  let days = $state(String(settings.quarantine_days));
-  // svelte-ignore state_referenced_locally
-  let template = $state(settings.storage_tree_template);
+  let days = $state(untrack(() => String(settings.quarantine_days)));
+  let template = $state(untrack(() => settings.storage_tree_template));
 
   // The served sentences and counts are read again whenever a write moves the settings revision.
   $effect(() => {

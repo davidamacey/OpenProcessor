@@ -51,11 +51,13 @@ export interface ModelRevisionConflictDetail {
   current_revision: number;
 }
 
-/** `{detail}` of the 409 (`ModelSharingConflictResponse`). */
+/** `{detail}` of the 409 (`ModelSharingConflictResponse`).
+ *  @internal Read by the contract spec only. */
 export type ModelSharingConflictDetail = ModelInUseDetail | ModelRevisionConflictDetail;
 
 /** 503 detail (`ModelSharingUnavailableDetail`): another project's config
- *  could not be read. */
+ *  could not be read.
+ *  @internal Read by the contract spec only. */
 export interface ModelSharingUnavailableDetail {
   error: 'config_store_unavailable';
   message: string;

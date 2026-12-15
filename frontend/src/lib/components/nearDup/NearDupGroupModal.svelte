@@ -8,7 +8,7 @@
   flow is untouched.
 -->
 <script lang="ts">
-  import { onMount, tick } from 'svelte';
+  import { onMount, tick, untrack } from 'svelte';
   import { resolve } from '$app/paths';
   import { projectHref } from '$lib/projectPaths';
   import ConfirmDialog from '$components/ConfirmDialog.svelte';
@@ -48,14 +48,11 @@
   } = $props();
 
   // The modal is mounted per group (`{#key}` in the page), so level and group are fixed here.
-  // svelte-ignore state_referenced_locally
-  const ctl = createNearDupGroupController(level, group.group_id);
-  // svelte-ignore state_referenced_locally
-  const resolver = keep
-    ? createDuplicateKeepController(group.group_id, keep.onkept)
-    : null;
-  // svelte-ignore state_referenced_locally
-  const radioName = `keep-${group.group_id}`;
+  const ctl = untrack(() => createNearDupGroupController(level, group.group_id));
+  const resolver = untrack(() =>
+    keep ? createDuplicateKeepController(group.group_id, keep.onkept) : null,
+  );
+  const radioName = untrack(() => `keep-${group.group_id}`);
 
   onMount(() => {
     void ctl.load();

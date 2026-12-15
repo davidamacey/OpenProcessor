@@ -27,7 +27,6 @@ import type {
   PasswordChange,
   PinSet,
   ReauthRequest,
-  ScopeOption,
   SessionInfo,
   SessionPage,
   SessionView,
@@ -35,7 +34,6 @@ import type {
   SetupPasskeyVerifyRequest,
   SetupPasswordRequest,
   UsageView,
-  UserSelf,
 } from '$contracts/ts/libraryWire';
 import { apiFetch, API_PREFIX, qs } from '$lib/api';
 
@@ -61,7 +59,6 @@ export type {
   PasswordChange,
   PinSet,
   ReauthRequest,
-  ScopeOption,
   SessionInfo,
   SessionPage,
   SessionView,
@@ -69,7 +66,6 @@ export type {
   SetupPasskeyVerifyRequest,
   SetupPasswordRequest,
   UsageView,
-  UserSelf,
 };
 
 /** A patch names only what changes (the generated type lists every field). */

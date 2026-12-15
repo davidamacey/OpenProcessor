@@ -28,21 +28,22 @@
   let { ws }: { ws: WorkspaceController } = $props();
 
   // The controller is created once per mount and never swapped.
-  // svelte-ignore state_referenced_locally
-  const list = createClusterListController({
-    get classFilter() {
-      return classFilter;
-    },
-    get isSlotFilter() {
-      return isSlotFilter;
-    },
-    get gridFilterKey() {
-      return gridFilterKey;
-    },
-    gridItemFilter,
-    initialUrlParams: ws.searchParams,
-    writeUrl: syncClusterListUrl,
-  });
+  const list = untrack(() =>
+    createClusterListController({
+      get classFilter() {
+        return classFilter;
+      },
+      get isSlotFilter() {
+        return isSlotFilter;
+      },
+      get gridFilterKey() {
+        return gridFilterKey;
+      },
+      gridItemFilter,
+      initialUrlParams: ws.searchParams,
+      writeUrl: syncClusterListUrl,
+    }),
+  );
   const modes = createClusterSearchModes({
     clusterPager: list.clusterPager,
     gridItemFilter,

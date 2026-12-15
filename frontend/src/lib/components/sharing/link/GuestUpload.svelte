@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   /**
    * A guest adds photos to the album behind a link. The name comes first, once: it is kept on the
    * visit and shown beside the photos. Then photos by choosing or dropping them; they go one at a
@@ -31,10 +32,8 @@
   };
 
   // The name starts from what the visit already holds; the form keeps it from there.
-  // svelte-ignore state_referenced_locally
-  let name = $state(view.guest_name ?? '');
-  // svelte-ignore state_referenced_locally
-  let named = $state(view.guest_name !== null);
+  let name = $state(untrack(() => view.guest_name ?? ''));
+  let named = $state(untrack(() => view.guest_name !== null));
   let savingName = $state(false);
   let nameError = $state<string | null>(null);
   let rows = $state<Row[]>([]);

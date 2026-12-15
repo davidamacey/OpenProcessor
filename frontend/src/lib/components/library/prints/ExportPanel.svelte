@@ -6,7 +6,7 @@
    * shows the export's progress, then its size, pages and download link, or the served reason it
    * failed. Every sentence about a photo or a refusal is the server's.
    */
-  import { onDestroy, onMount } from 'svelte';
+  import { onDestroy, onMount, untrack } from 'svelte';
   import Button from '$components/ui/Button.svelte';
   import type { PrintDocument, PrintProfile } from '$contracts/ts/libraryWire';
   import { getPrintProfiles } from '$lib/api_libraryPrints';
@@ -22,8 +22,7 @@
   let { doc, onjump }: Props = $props();
 
   // The route keys the editor by the document, so the id never changes under this panel.
-  // svelte-ignore state_referenced_locally
-  const run = new PrintExport(doc.print_id, doc.output);
+  const run = untrack(() => new PrintExport(doc.print_id, doc.output));
   onDestroy(() => run.close());
 
   let profile = $state.raw<PrintProfile | null>(null);

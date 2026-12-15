@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   /**
    * An editor changes the album's title and description. Only what changed is sent, with the
    * revision that was read; a stale revision is refused by the server in its own words and the
@@ -17,10 +18,8 @@
   }
   let { album, onclose, onsaved }: Props = $props();
 
-  /* svelte-ignore state_referenced_locally */
-  let title = $state(album.title);
-  /* svelte-ignore state_referenced_locally */
-  let description = $state(album.description ?? '');
+  let title = $state(untrack(() => album.title));
+  let description = $state(untrack(() => album.description ?? ''));
   let busy = $state(false);
   let error = $state<string | null>(null);
   const fieldId = $props.id();

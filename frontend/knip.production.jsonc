@@ -26,7 +26,6 @@
     "!src/lib/plateText/wordsFixture.ts!",
   ],
   "ignoreDependencies": ["axe-core", "jscpd"],
-  "exclude": ["types"],
   "ignore": ["static/runtime-config.js"],
   "ignoreIssues": {
     "src/lib/annotations/registeredSlots.ts": ["duplicates"],

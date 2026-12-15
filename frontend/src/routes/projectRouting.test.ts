@@ -42,9 +42,16 @@ async function outcome(
 
 const parent = async () => ({ apiBase: '', projectsError: null });
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-const call = (fn: any, event: Record<string, unknown>) =>
-  fn({ parent, route: { id: null }, untrack: <T>(f: () => T) => f(), ...event });
+const call = async (
+  fn: (event: never) => unknown,
+  event: Record<string, unknown>,
+): Promise<Record<string, unknown>> =>
+  (await fn({
+    parent,
+    route: { id: null },
+    untrack: <T>(f: () => T) => f(),
+    ...event,
+  } as never)) as Record<string, unknown>;
 
 beforeEach(() => {
   projectsStore.list = [DEFAULT, ALPHA, WIP, HOME];

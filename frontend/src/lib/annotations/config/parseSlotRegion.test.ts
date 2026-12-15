@@ -5,34 +5,32 @@
  * field — a message that doesn't say what's wrong isn't a usable
  * operator-facing diagnostic.
  *
- * `any` is used, deliberately and only in this file, to mutate deeply
- * nested fixture objects into DELIBERATELY malformed shapes (wrong
- * types, missing required fields, injected forbidden keys) — the exact
- * opposite of what a fully-typed fixture could express. The parser under
- * test is `unknown`-typed throughout and never trusts these shapes.
+ * `at` (from the shared fixtures) reaches into the nested fixture objects so
+ * a case can mutate them into DELIBERATELY malformed shapes (wrong types,
+ * missing required fields, injected forbidden keys) — the exact opposite of
+ * what a fully-typed fixture could express. The parser under test is
+ * `unknown`-typed throughout and never trusts these shapes.
  */
-
-/* eslint-disable @typescript-eslint/no-explicit-any */
 
 import { describe, expect, it } from 'vitest';
 import { parseSlotConfig } from './parseSlotConfig';
 import { RING_PRESETS } from './allowLists';
-import { expectRejected, fullSlot } from '$lib/test/fixtures/slotConfigInputs';
+import { at, expectRejected, fullSlot } from '$lib/test/fixtures/slotConfigInputs';
 
 describe('parseSlotConfig — subBox', () => {
   it('13. neither bboxField nor listField rejected; both rejected', () => {
     const s = fullSlot();
-    delete (s.capabilities as any).subBox.bboxField;
+    delete at(s, 'capabilities.subBox').bboxField;
     expectRejected(parseSlotConfig(s), /exactly one of listField/);
 
     const both = fullSlot();
-    (both.capabilities as any).subBox.listField = 'region_boxes';
+    at(both, 'capabilities.subBox').listField = 'region_boxes';
     expectRejected(parseSlotConfig(both), /exactly one of listField/);
   });
 
   it('13b. a multi-box slot declares listField (+ summary fields) and needs no storedFrame', () => {
     const s = fullSlot();
-    const sb = (s.capabilities as any).subBox;
+    const sb = at(s, 'capabilities.subBox');
     delete sb.bboxField;
     delete sb.storedFrame;
     sb.listField = 'region_boxes';
@@ -52,25 +50,25 @@ describe('parseSlotConfig — subBox', () => {
 
   it('13c. a summary field that is not a wire field is rejected', () => {
     const s = fullSlot();
-    (s.capabilities as any).subBox.revisionField = 7;
+    at(s, 'capabilities.subBox').revisionField = 7;
     expectRejected(parseSlotConfig(s), /revisionField/);
   });
 
   it('14. storedFrame: "image" rejected', () => {
     const s = fullSlot();
-    (s.capabilities as any).subBox.storedFrame = 'image';
+    at(s, 'capabilities.subBox').storedFrame = 'image';
     expectRejected(parseSlotConfig(s), /storedFrame/);
   });
 
   it('15. unknown ring preset rejected', () => {
     const s = fullSlot();
-    (s.capabilities as any).subBox.ring = 'rainbow';
+    at(s, 'capabilities.subBox').ring = 'rainbow';
     expectRejected(parseSlotConfig(s), /ring/);
   });
 
   it('16. non-allow-listed ring object rejected', () => {
     const s = fullSlot();
-    (s.capabilities as any).subBox.ring = {
+    at(s, 'capabilities.subBox').ring = {
       confirmed: 'border-red-500',
       proposed: 'border-red-400',
       rejected: 'border-red-300',
@@ -86,23 +84,23 @@ describe('parseSlotConfig — subBox', () => {
 
   it('22. malicious aspect string rejected', () => {
     const s = fullSlot();
-    (s.capabilities as any).subBox.thumbnail.aspect = 'url(javascript:alert(1))';
+    at(s, 'capabilities.subBox.thumbnail').aspect = 'url(javascript:alert(1))';
     expectRejected(parseSlotConfig(s), /aspect/);
   });
 
   it('23. editor.nudgeStep: 0 and editor.thumbSize: "512" rejected', () => {
     const s1 = fullSlot();
-    (s1.capabilities as any).subBox.editor.nudgeStep = 0;
+    at(s1, 'capabilities.subBox.editor').nudgeStep = 0;
     expectRejected(parseSlotConfig(s1), /nudgeStep/);
 
     const s2 = fullSlot();
-    (s2.capabilities as any).subBox.editor.thumbSize = '512';
+    at(s2, 'capabilities.subBox.editor').thumbSize = '512';
     expectRejected(parseSlotConfig(s2), /thumbSize/);
   });
 
   it('24. scoreField: a non-wire-field value rejected', () => {
     const s = fullSlot();
-    (s.capabilities as any).subBox.scoreField = 123;
+    at(s, 'capabilities.subBox').scoreField = 123;
     expectRejected(parseSlotConfig(s), /scoreField/);
   });
 });

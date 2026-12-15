@@ -149,5 +149,3 @@ export function createReviewQueueController(opts: ReviewQueueControllerOptions) 
 
   return { removeFromQueue, assign, skip, discard, keepLabel, undoLast };
 }
-
-export type ReviewQueueController = ReturnType<typeof createReviewQueueController>;

@@ -15,9 +15,7 @@ import type {
   ConfigDocBase,
   ValidationReport,
 } from './types_config';
-import type { OpenVocabStatus, ReprocessRequest } from './types_import';
-
-export type { OpenVocabStatus };
+import type { ReprocessRequest } from './types_import';
 
 export type OpenVocabTargetBody = {
   prompt?: string;
@@ -177,10 +175,12 @@ export interface OpenVocabActivateRequest {
   force?: boolean;
 }
 
+/** @internal Read by the contract spec only. */
 export interface OpenVocabRollbackRequest {
   expected_active?: ActiveRef | null;
 }
 
+/** @internal Read by the contract spec only. */
 export interface OpenVocabDeactivateRequest {
   expected_active?: ActiveRef | null;
 }

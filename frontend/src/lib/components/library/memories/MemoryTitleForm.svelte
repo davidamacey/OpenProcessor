@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   /**
    * The memory's title and subtitle, written against the revision on screen. The server refuses
    * a stale revision with its own sentence, which is shown as sent.
@@ -14,10 +15,8 @@
   }
   let { memory, onsaved }: Props = $props();
 
-  // svelte-ignore state_referenced_locally
-  let title = $state(memory.title);
-  // svelte-ignore state_referenced_locally
-  let subtitle = $state(memory.subtitle ?? '');
+  let title = $state(untrack(() => memory.title));
+  let subtitle = $state(untrack(() => memory.subtitle ?? ''));
   let busy = $state(false);
   let error = $state<string | null>(null);
 

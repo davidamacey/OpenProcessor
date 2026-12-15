@@ -166,6 +166,7 @@
       </p>
     {/if}
     {#if a.applied && a.applied.length > 0}
+      <!-- A scrolling table must take focus so a keyboard can scroll it. -->
       <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
       <div
         class="relative min-w-0 overflow-x-auto scroll-cue-x"

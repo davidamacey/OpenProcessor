@@ -11,8 +11,6 @@
  * validated-count number itself.
  */
 
-export type AdequacyLevel = 'block' | 'warn' | 'ok';
-
 /** Tailwind classes for an outlined chip showing the count. Unknown/absent
  *  levels (a stale backend that hasn't shipped `adequacy` yet) render as a
  *  neutral chip rather than guessing a color. */

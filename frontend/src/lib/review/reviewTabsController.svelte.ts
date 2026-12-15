@@ -4,6 +4,7 @@
  * It maps the queue to a slot tab when a slot reads it (the region queue), and reads the served
  * per-queue vocabulary: label, honoured filters and the queue-only filter values the URL carries.
  */
+import { untrack } from 'svelte';
 import { ITEM_FILTER_PARAMS } from '$lib/itemFilter/itemFilterControls';
 import { createReviewDefaultQueue } from '$lib/review/reviewDefaultQueue.svelte';
 import { REVIEW_TABS, tabForQueue } from '$lib/reviewTabs';
@@ -23,16 +24,14 @@ export function createReviewTabsController(ws: WorkspaceController) {
   const activeTabEndpointId = $derived(queue ?? '');
 
   // The item a deep link asks for, read once at mount: Review rewrites `focus` as it advances.
-  // svelte-ignore state_referenced_locally
   let pendingCropId = $state<string | null>(
-    ws.url.focus?.kind === 'item' ? ws.url.focus.id : null,
+    untrack(() => (ws.url.focus?.kind === 'item' ? ws.url.focus.id : null)),
   );
   // True from mount until that item is located (or the attempt gives up). While true the keys
   // register nothing, so a keypress cannot act on whatever item #1 of the first page is.
   let awaitingDeepLink = $state<boolean>(pendingCropId != null);
 
-  // svelte-ignore state_referenced_locally
-  const walksDetections = !queue && pendingCropId != null;
+  const walksDetections = untrack(() => !queue && pendingCropId != null);
   const defaultQueue = createReviewDefaultQueue(ws, () => queue, walksDetections);
 
   /** The queue-only filters this queue serves (region status, text, ...): every served spec the

@@ -493,5 +493,3 @@ export function createClusterActionController(opts: ClusterActionControllerOptio
     moveCropIds,
   };
 }
-
-export type ClusterActionController = ReturnType<typeof createClusterActionController>;

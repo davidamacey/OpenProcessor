@@ -9,11 +9,9 @@
  * box or judges a candidate.
  */
 import { testRegionProfile } from '$lib/api_configTest';
-import { ConfigTestRun, type TestSource } from '$lib/configTest/configTestRun.svelte';
+import { ConfigTestRun } from '$lib/configTest/configTestRun.svelte';
 import type { RegionProfileBody } from '$lib/types_profiles';
 import type { RegionTestRequest, RegionTestResponse } from '$lib/types_configTest';
-
-export type ProfileTestSource = TestSource;
 
 export interface ProfileTestContext {
   name: string;

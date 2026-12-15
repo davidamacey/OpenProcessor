@@ -29,8 +29,9 @@
 
   // The selection survives a view switch: seed the grid's own from it, then mirror it back.
   // `ws` is fixed for the life of the view, so reading it once is right.
-  // svelte-ignore state_referenced_locally
-  if (ws.selection.kind === 'items') sel.ids = new Set(ws.selection.cropIds);
+  untrack(() => {
+    if (ws.selection.kind === 'items') sel.ids = new Set(ws.selection.cropIds);
+  });
   $effect(() => {
     const ids = [...sel.ids];
     ws.select(ids.length > 0 ? { kind: 'items', cropIds: ids } : NO_SELECTION);

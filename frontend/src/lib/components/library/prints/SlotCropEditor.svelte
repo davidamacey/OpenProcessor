@@ -6,7 +6,7 @@
    * Save sends it as a rectangle. The crop keeps the shape of the box; whether the server accepts
    * it (a cut face, a shape off by too much) is its answer, shown as sent.
    */
-  import { onDestroy } from 'svelte';
+  import { onDestroy, untrack } from 'svelte';
   import Modal from '$components/Modal.svelte';
   import Button from '$components/ui/Button.svelte';
   import RedactLayer from '$components/privacy/RedactLayer.svelte';
@@ -35,10 +35,8 @@
     slot.fit === 'whole' ? naturalAspect : photoAspectOf(slot.crop, boxAspect),
   );
 
-  // svelte-ignore state_referenced_locally
-  let crop = $state<Crop>([...slot.crop] as Crop);
-  // svelte-ignore state_referenced_locally
-  let start = $state<Crop>([...slot.crop] as Crop);
+  let crop = $state<Crop>(untrack(() => [...slot.crop] as Crop));
+  let start = $state<Crop>(untrack(() => [...slot.crop] as Crop));
   let busy = $state(false);
   let error = $state<string | null>(null);
   let drag: { x: number; y: number; from: Crop; width: number; height: number } | null =

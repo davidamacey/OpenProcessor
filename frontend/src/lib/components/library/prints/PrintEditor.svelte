@@ -5,7 +5,7 @@
    * on a page is drawn from the geometry the server serves; the sentences (resolution levels,
    * warnings, refusals) are shown as sent.
    */
-  import { onDestroy } from 'svelte';
+  import { onDestroy, untrack } from 'svelte';
   import PhotoPickDialog, {
     type PickCandidate,
   } from '$components/library/PhotoPickDialog.svelte';
@@ -41,8 +41,9 @@
 
   const current = new PrintDocumentState();
   // The route keys this component by the document, so the id never changes under it.
-  // svelte-ignore state_referenced_locally
-  void current.open(printId);
+  untrack(() => {
+    void current.open(printId);
+  });
   onDestroy(() => current.close());
 
   // The width the pages have to share. Before the first measure (and where nothing measures)

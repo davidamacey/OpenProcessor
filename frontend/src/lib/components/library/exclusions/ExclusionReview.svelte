@@ -6,7 +6,7 @@
    * arrows to move). A decision applies at once with an Undo. The order and counts are served.
    */
   import RedactLayer from '$components/privacy/RedactLayer.svelte';
-  import { onMount } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import { resolve } from '$app/paths';
   import Button from '$components/ui/Button.svelte';
   import EmptyState from '$components/ui/EmptyState.svelte';
@@ -41,8 +41,7 @@
       items: res.photos,
     })),
   );
-  // svelte-ignore state_referenced_locally
-  const queue = new CandidateQueue(list, ruleId);
+  const queue = untrack(() => new CandidateQueue(list, ruleId));
   let rule = $state<ExclusionRule | null>(null);
 
   onMount(() => {

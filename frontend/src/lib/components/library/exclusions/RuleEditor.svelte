@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   /**
    * The new-rule form: what to exclude (a person, an object, text, dates, a date or holiday of
    * every year, a country or an album), how much (the level) and an optional note, with the
@@ -34,8 +35,7 @@
 
   // the form starts at the draft it was opened with and is the person's edit from then on
 
-  // svelte-ignore state_referenced_locally
-  let draft = $state<Draft>(initial);
+  let draft = $state<Draft>(untrack(() => initial));
   let busy = $state(false);
   let failure = $state('');
 

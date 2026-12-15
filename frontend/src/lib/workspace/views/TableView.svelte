@@ -28,29 +28,34 @@
   let { ws }: { ws: WorkspaceController } = $props();
 
   // `ws` is fixed for the life of the view.
-  // svelte-ignore state_referenced_locally
-  const ctl = createTableController({
-    initial: {
-      rows: ws.url.rows,
-      columns: ws.url.columns ?? [],
-      sort: ws.url.sort.table ?? null,
-    },
-    itemFilter: () => ws.itemQuery(),
-    nearDup: () => ws.url.nearDup,
-    writeUrl: (s: TableUrlState) =>
-      ws.patchUrl((params) =>
-        writeWorkspaceUrl(params, {
-          rows: s.rows,
-          columns: s.columns.length > 0 ? s.columns : null,
-          sort: { table: s.sort ?? undefined },
-        }),
-      ),
-  });
+  const ctl = untrack(() =>
+    createTableController({
+      initial: {
+        rows: ws.url.rows,
+        columns: ws.url.columns ?? [],
+        sort: ws.url.sort.table ?? null,
+      },
+      itemFilter: () => ws.itemQuery(),
+      nearDup: () => ws.url.nearDup,
+      writeUrl: (s: TableUrlState) =>
+        ws.patchUrl((params) =>
+          writeWorkspaceUrl(params, {
+            rows: s.rows,
+            columns: s.columns.length > 0 ? s.columns : null,
+            sort: { table: s.sort ?? undefined },
+          }),
+        ),
+    }),
+  );
 
   // The selection survives a view switch: seed the table's own from it, then mirror it back.
   // Without this the first mirror below sees no rows selected and clears the Workspace's.
-  // svelte-ignore state_referenced_locally
-  ctl.select(heldIds(ws.selection, ctl.rowsKind === 'images' ? 'images' : 'items'), true);
+  untrack(() => {
+    ctl.select(
+      heldIds(ws.selection, ctl.rowsKind === 'images' ? 'images' : 'items'),
+      true,
+    );
+  });
 
   let anchor: string | null = null;
 

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   /**
    * The culling profile in a drawer: the thresholds that decide a suggested reject and the
    * weights that rank a stack's photos, one row each as the server served them, with the
@@ -23,11 +24,12 @@
   }
   let { profile, saving, error, onsave, onclose }: Props = $props();
 
-  // svelte-ignore state_referenced_locally
-  let draft = $state({
-    thresholds: { ...profile.thresholds },
-    weights: { ...profile.weights },
-  });
+  let draft = $state(
+    untrack(() => ({
+      thresholds: { ...profile.thresholds },
+      weights: { ...profile.weights },
+    })),
+  );
   const rows = $derived(profileRows(profile));
   const dirty = $derived(profileChanged(profile, draft));
 

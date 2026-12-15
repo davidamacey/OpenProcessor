@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   /**
    * "Add birth date" / "Change birth date": a day, a month and an optional year. The server holds
    * the rules (a day the month lacks, a date in the future) and its own sentence is shown when it
@@ -22,12 +23,9 @@
 
   // the fields start at the date and are the person's edit
 
-  // svelte-ignore state_referenced_locally
-  let day = $state(birth?.day ? String(birth.day) : '');
-  // svelte-ignore state_referenced_locally
-  let month = $state(birth?.month ? String(birth.month) : '');
-  // svelte-ignore state_referenced_locally
-  let year = $state(birth?.year ? String(birth.year) : '');
+  let day = $state(untrack(() => (birth?.day ? String(birth.day) : '')));
+  let month = $state(untrack(() => (birth?.month ? String(birth.month) : '')));
+  let year = $state(untrack(() => (birth?.year ? String(birth.year) : '')));
   let busy = $state(false);
   let error = $state<string | null>(null);
   const has = $derived(birth !== null);

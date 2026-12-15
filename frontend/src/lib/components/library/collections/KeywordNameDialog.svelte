@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   /**
    * Asks for a keyword's name: a new top-level keyword, a child of one, or a rename. The
    * server's refusal (a name already taken, say) is shown as sent.
@@ -17,8 +18,7 @@
   }
   let { title, confirmLabel, initial = '', onsave, onclose }: Props = $props();
 
-  // svelte-ignore state_referenced_locally
-  let name = $state(initial);
+  let name = $state(untrack(() => initial));
   let busy = $state(false);
   let error = $state<string | null>(null);
 

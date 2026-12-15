@@ -163,5 +163,3 @@ export function createAcceptConfident(filter: () => ItemFilter) {
     dispose,
   };
 }
-
-export type AcceptConfident = ReturnType<typeof createAcceptConfident>;
