@@ -25,8 +25,8 @@ from src.config.env import env_path
 from src.db.repos import api_keys as repo
 from src.domain.api_key_secrets import new_secret
 from src.services.accounts import audit
-from src.services.accounts.api_keys import utc_now
 from src.services.accounts.credentials import credential_tx, lookup_key, parse_api_key
+from src.services.accounts.sessions import utc_now
 
 
 SERVICE_KEY_SCOPES: Final[dict[str, tuple[str, ...]]] = {

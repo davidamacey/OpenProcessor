@@ -16,6 +16,7 @@ foreign share is 0.
 from __future__ import annotations
 
 import argparse
+import itertools
 import json
 import statistics
 import sys
@@ -39,7 +40,6 @@ from scripts.bench.suite_probes import (
     PYTHON_API,
     Gauges,
     api_cpu_fields,
-    chunks,
     container_cpu_s,
     engine_snapshot,
 )
@@ -128,7 +128,7 @@ def main() -> None:
                 list(
                     pool.map(
                         lambda b: post_batch(client, base, 'batch', list(b), args.source_map),
-                        chunks(files, args.batch_size),
+                        itertools.batched(files, args.batch_size),
                     )
                 )
             runs.extend(

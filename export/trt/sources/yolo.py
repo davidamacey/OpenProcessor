@@ -29,6 +29,7 @@ import onnx
 from safetensors.numpy import load_file
 from weights import common, reference, yolo, yolo_numpy
 
+from src.utils.http_download import sha256_file
 from trt import onnx_cut
 from trt.onnx_cut import CutError, CutTensor, Prepared
 
@@ -146,7 +147,7 @@ def prepare(
             raise CutError(f'{c.tensor}: the cut tensor is {dtype}, the tail reads {FLOAT32}')
     rows = onnx_cut.outputs_to_rows(maps_path, cut_path, cuts, sigmoid_roles=SIGMOID_ROLES)
     prove_identity(cut_path, rows, folder, manifest.spec, size)
-    return Prepared(cut_path, input_name, tuple(rows), common.sha256_file(cut_path), size)
+    return Prepared(cut_path, input_name, tuple(rows), sha256_file(cut_path), size)
 
 
 def prove_identity(

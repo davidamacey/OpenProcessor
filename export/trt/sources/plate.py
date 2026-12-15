@@ -22,6 +22,7 @@ from onnx import TensorProto, helper, numpy_helper
 from safetensors.numpy import load_file
 from weights import common, plate_reader_numpy, public_images
 
+from src.utils.http_download import sha256_file
 from trt.onnx_cut import CutError, Prepared
 from trt.sources import single
 from trt.sources.single import IdentityError
@@ -126,7 +127,7 @@ def prepare(
         wrapped, cut_path, INPUT, SOURCE_PLATE_OUTPUT, role=ROLE, rows=slots, channels=classes
     )
     prove_identity(cut_path, folder, manifest.spec, (height, width))
-    return Prepared(cut_path, INPUT, (cut,), common.sha256_file(cut_path), width)
+    return Prepared(cut_path, INPUT, (cut,), sha256_file(cut_path), width)
 
 
 def output_rows(prepared: Prepared, output: CutTensor, shape: tuple[int, int]) -> int:

@@ -10,11 +10,12 @@ A cache filled from these pins is what ``HF_HUB_OFFLINE=1`` reads.
 
 from __future__ import annotations
 
-import hashlib
 import logging
 from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import quote
+
+from src.utils.http_download import sha256_file
 
 
 logger = logging.getLogger(__name__)
@@ -46,15 +47,6 @@ class HubFilePin:
 
 class ChecksumMismatchError(RuntimeError):
     """The file on disk is not the pinned file."""
-
-
-def sha256_file(path: Path, chunk_size: int = 16 * 1024 * 1024) -> str:
-    """Streaming SHA-256 of a (multi-GB) file."""
-    digest = hashlib.sha256()
-    with Path(path).open('rb') as handle:
-        while chunk := handle.read(chunk_size):
-            digest.update(chunk)
-    return digest.hexdigest()
 
 
 def verify_file(path: Path, pin: HubFilePin) -> None:

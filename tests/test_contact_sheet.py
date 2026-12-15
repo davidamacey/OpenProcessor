@@ -8,6 +8,7 @@ from typing import Any
 import pytest
 from PIL import Image
 
+from src.domain.content_ref import sha256_hex
 from src.services.labeling import contact_sheet as cs
 
 
@@ -43,7 +44,7 @@ def test_building_twice_gives_byte_identical_png_and_manifest() -> None:
     a, b = _build(_members()), _build(_members())
     assert a.png == b.png
     assert a.manifest == b.manifest
-    assert a.manifest['png_sha256'] == cs.sha256_hex(a.png)
+    assert a.manifest['png_sha256'] == sha256_hex(a.png)
     assert a.png.startswith(b'\x89PNG')
 
 
@@ -138,7 +139,7 @@ def test_manifest_maps_cells_back_to_items_and_hashes() -> None:
     sheet = _build(members)
     for c in sheet.manifest['cells']:
         m = by_id[c['item_id']]
-        assert c['content_hash'] == cs.sha256_hex(m.image)
+        assert c['content_hash'] == sha256_hex(m.image)
         assert c['box_id'] == 'b0'
         assert c['bbox_norm'] == [0.1, 0.1, 0.5, 0.6]
     meta = sheet.manifest

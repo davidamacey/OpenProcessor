@@ -37,6 +37,7 @@ import onnxruntime
 from google.protobuf.message import DecodeError
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
+from src.utils.http_download import sha256_file
 from weights import common
 from weights.common import ConversionError
 
@@ -203,7 +204,7 @@ def convert(
     model = _read(source)
     _input_of(model, size)
     width, batches = _run(source, size)
-    digest = common.sha256_file(source)
+    digest = sha256_file(source)
     try:
         manifest = ReidManifest(
             name=name,

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import itertools
 import statistics
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -16,7 +17,7 @@ if TYPE_CHECKING:
 
 from scripts.bench.baseline_report import metrics_delta, percentile
 from scripts.bench.suite_lib import engine_stats_delta, summarize_runs
-from scripts.bench.suite_probes import Gauges, chunks, engine_snapshot, label_batch_and_wait, scrape
+from scripts.bench.suite_probes import Gauges, engine_snapshot, label_batch_and_wait, scrape
 from scripts.curation._project_worker_utils import curation_api_prefix, scoped_url
 from scripts.datasets.bench_set import load_pin
 from scripts.lib import api_auth_httpx
@@ -134,7 +135,7 @@ def phase_vlm(args: argparse.Namespace, prior: dict[str, Any]) -> dict[str, Any]
                         errors += 1
 
                 with ThreadPoolExecutor(args.vlm_threads) as pool:
-                    list(pool.map(label, chunks(ids, args.vlm_batch)))
+                    list(pool.map(label, itertools.batched(ids, args.vlm_batch)))
                 wall = time.monotonic() - started
             if errors:
                 raise RuntimeError(f'{errors} label_batch requests failed')

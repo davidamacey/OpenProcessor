@@ -18,6 +18,8 @@ import onnxruntime as ort
 import pytest
 from onnx import TensorProto, helper, numpy_helper
 
+from src.utils.http_download import sha256_file
+
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'export'))
@@ -288,7 +290,7 @@ def test_a_detector_is_cut_at_the_head_convolutions_and_proved_to_carry_the_weig
     assert (name == 'yolo26n') == any(
         'one2one_cv2' in src for c in prepared.cut for src in c.sources
     )
-    assert prepared.onnx_sha256 == common.sha256_file(prepared.onnx_path)
+    assert prepared.onnx_sha256 == sha256_file(prepared.onnx_path)
 
 
 def test_a_cut_graph_with_one_changed_weight_is_refused_by_the_identity_proof(

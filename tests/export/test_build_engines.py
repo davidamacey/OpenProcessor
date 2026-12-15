@@ -23,6 +23,8 @@ import numpy as np
 import onnx
 import pytest
 
+from src.utils.http_download import sha256_file
+
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'export'))
@@ -488,7 +490,7 @@ def test_a_supplied_models_file_is_its_source_checkpoint(tmp_path: Path, name: s
     folder = tmp_path / 'plate_detector'
     folder.mkdir()
     (folder / name).write_bytes(b'the users detector')
-    digest = ek.sha256_file(folder / name)
+    digest = sha256_file(folder / name)
     assert be.source_checkpoint('plate_detector', tmp_path, digest) == folder / name
     with pytest.raises(be.BuildError, match='is not the'):
         be.source_checkpoint('plate_detector', tmp_path, 'b' * 64)
@@ -616,7 +618,7 @@ def test_a_converted_model_changed_since_makes_the_engine_stale_and_it_is_replac
     assert whole
     assert lines[0]['status'] == 'built'
     (only,) = engines(ctx)  # the same key: the old folder was replaced, not kept beside it
-    assert ek.read_engine_json(only).model_json_sha256 == ek.sha256_file(manifest)
+    assert ek.read_engine_json(only).model_json_sha256 == sha256_file(manifest)
 
 
 def test_another_trt_build_gets_its_own_key_and_prune_removes_the_old_one(ctx: be.Context) -> None:

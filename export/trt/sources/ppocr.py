@@ -27,6 +27,7 @@ import onnx
 from safetensors.numpy import load_file
 from weights import common, ppocr as ppocr_weights, ppocr_numpy
 
+from src.utils.http_download import sha256_file
 from trt.onnx_cut import CutError, Prepared
 from trt.sources import single
 from trt.sources.single import IdentityError
@@ -94,7 +95,7 @@ def prepare(
         cut_path,
         input_name,
         (cut,),
-        common.sha256_file(cut_path),
+        sha256_file(cut_path),
         size,
         mean,
         std,

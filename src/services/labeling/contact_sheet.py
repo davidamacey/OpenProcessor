@@ -16,7 +16,6 @@ or the PNG hash differs.
 
 from __future__ import annotations
 
-import hashlib
 import io
 import math
 import random
@@ -25,6 +24,8 @@ from typing import TYPE_CHECKING, Any
 
 import PIL
 from PIL import Image, ImageDraw
+
+from src.domain.content_ref import sha256_hex
 
 
 if TYPE_CHECKING:
@@ -81,10 +82,6 @@ class Sheet:
     sheet_id: str
     png: bytes
     manifest: dict[str, Any]
-
-
-def sha256_hex(data: bytes) -> str:
-    return hashlib.sha256(data).hexdigest()
 
 
 def member_key(item_id: str, box_id: str) -> str:

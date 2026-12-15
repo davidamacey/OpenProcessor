@@ -219,10 +219,6 @@ def label_batch_and_wait(
         time.sleep(1.0)
 
 
-def chunks(items: Sequence[Any], size: int) -> list[Sequence[Any]]:
-    return [items[i : i + size] for i in range(0, len(items), size)]
-
-
 # ---------------------------------------------------------------- env
 
 

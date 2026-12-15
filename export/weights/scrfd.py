@@ -46,6 +46,7 @@ import scrfd_constants
 from google.protobuf.message import DecodeError
 from safetensors import safe_open
 
+from src.utils.http_download import sha256_file
 from weights import common, face_onnx, public_images as public_images_module, reference, scrfd_numpy
 from weights.face_onnx import Net, attribute
 
@@ -327,7 +328,7 @@ def from_model(model: onnx.ModelProto, onnx_path: Path, url: str) -> Loaded:
         'folded_into': 'stem.0',
         'scale': _folded_input(tensors),
     }
-    source = common.SourceEntry(name=onnx_path.name, url=url, sha256=common.sha256_file(onnx_path))
+    source = common.SourceEntry(name=onnx_path.name, url=url, sha256=sha256_file(onnx_path))
     return Loaded(spec, tensors, source, onnx_path, cuts)
 
 

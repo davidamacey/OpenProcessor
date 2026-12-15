@@ -31,7 +31,6 @@ from src.db.repos import phone_connect, phone_pairing
 from src.db.session import async_session_factory, deployment_tx, system_actor
 from src.domain import phone_words
 from src.services.accounts import api_keys, audit, rate_limits
-from src.services.accounts.api_keys import utc_now
 from src.services.accounts.credentials import person_tx
 from src.services.accounts.device_connect import (
     CODE_TTL,
@@ -42,6 +41,7 @@ from src.services.accounts.device_connect import (
     make_device_key,
     new_code,
 )
+from src.services.accounts.sessions import utc_now
 from src.services.library.scope import refuse_reserved_library
 from src.services.rejections import rejection
 

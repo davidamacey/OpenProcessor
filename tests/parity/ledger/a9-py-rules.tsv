@@ -6,3 +6,5 @@ tests/curation/test_geometry.py::TestIou::test_partial_overlap	gone: the second 
 tests/curation/test_geometry.py::TestIou::test_touching_edges_no_overlap	gone: the second copy of iou is deleted; tests/domain/test_box_overlap.py::test_the_overlap_of_two_boxes[touching edges] holds the case
 tests/curation/test_region_eval.py::test_iou_basic	gone: the third copy of iou is deleted; tests/domain/test_box_overlap.py::test_the_overlap_of_two_boxes holds the cases
 tests/domain/test_face_draw_match.py::test_the_overlap_of_two_boxes_is_intersection_over_union	gone: the fourth copy of iou is deleted; tests/domain/test_box_overlap.py::test_the_overlap_of_two_boxes holds the cases
+tests/test_hub_pins.py::TestVerify::test_streaming_hash_matches_hashlib	gone: the hub_pins copy of the file digest is deleted; tests/test_retry_after_and_file_digests.py tests src.utils.http_download.sha256_file
+tests/bench/test_baseline_suite.py::test_chunks	gone: suite_probes.chunks is deleted; the suite uses itertools.batched (Python 3.12 library)

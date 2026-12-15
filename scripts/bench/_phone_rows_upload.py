@@ -8,6 +8,7 @@ the same 5,000-photo ingest on two scratch libraries, the mark triggers on, then
 from __future__ import annotations
 
 import hashlib
+import itertools
 import json
 import math
 import random
@@ -92,16 +93,12 @@ def item_state(item: Mapping[str, Any]) -> str:
     raise KeyError(f'an answer item with none of {RESULT_KEYS}: {sorted(item)}')
 
 
-def batched(items: Sequence[Mapping[str, Any]], size: int) -> list[Sequence[Mapping[str, Any]]]:
-    return [items[i : i + size] for i in range(0, len(items), size)]
-
-
 def asked(
     http: PhoneHttp, route: str, device: str, items: Sequence[Mapping[str, Any]], size: int
 ) -> dict[str, str]:
     """Ask a phone route about ``items`` in batches; the state of each ``ref``."""
     states: dict[str, str] = {}
-    for batch in batched(items, size):
+    for batch in itertools.batched(items, size):
         answer = http.send('POST', route, json={'device_id': device, 'items': list(batch)})
         answer.raise_for_status()
         states |= {i['ref']: item_state(i) for i in answer.json()['items']}
@@ -122,7 +119,7 @@ def verified(
     waited = 0.0
     while True:
         recheck = 0
-        for batch in batched(pending, BATCH_VERIFY):
+        for batch in itertools.batched(pending, BATCH_VERIFY):
             answer = http.send(
                 'POST', '/phone/backup/verify', json={'device_id': device, 'items': list(batch)}
             )

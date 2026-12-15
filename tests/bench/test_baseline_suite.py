@@ -22,10 +22,6 @@ def test_stage_table_joins_seconds_and_bytes() -> None:
     assert table['embed']['mean_ms'] == 1500.0
 
 
-def test_chunks() -> None:
-    assert [len(c) for c in suite_probes.chunks(list(range(10)), 4)] == [4, 4, 2]
-
-
 def test_skip_flags_default_off_and_parse() -> None:
     base = [
         '--manifest', 'm.json', '--images', 'i', '--out', 'o.json', '--project', 'p',

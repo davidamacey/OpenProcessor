@@ -24,8 +24,8 @@ RUNNER_HOME = 'scripts/lib/ffmpeg_run.py'
 ISOLATED = {
     'scripts/research/plates/train_plate_detector.py': 'mounted alone into the trainer image',
 }
-#: ``export/`` and ``docker/`` run in images that do not ship ``src/utils``.
-ISOLATED_TREES = ('export/', 'docker/')
+#: ``docker/`` side-car images do not all ship ``src/utils``; ``export/`` runs in the image that copies ``src/``.
+ISOLATED_TREES = ('docker/',)
 
 
 #: Only these words can start a copy, so a file without one is not parsed (the trees hold thousands of files).

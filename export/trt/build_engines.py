@@ -66,6 +66,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from src.utils.http_download import sha256_file
+
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # the repository root: src/
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # export/: weights, trt, model_sources
@@ -303,7 +305,7 @@ def expected_for(needed: Needed, folder: Path, backend: Backend, ctx: Context) -
         model=needed.model,
         version=needed.version,
         source_sha256=manifest.source.sha256,
-        model_json_sha256=ek.sha256_file(folder / common.MANIFEST_FILE),
+        model_json_sha256=sha256_file(folder / common.MANIFEST_FILE),
         safetensors_sha256=manifest.file.sha256,
         trt_version=trt.version,
         trt_lib_version=trt.lib_version,
@@ -341,7 +343,7 @@ def source_checkpoint(model: str, source_dir: Path, source_sha256: str) -> Path:
         raise BuildError(
             f'{model}: the source checkpoint is not in {source_dir}; run the weights step'
         )
-    actual = ek.sha256_file(found[0])
+    actual = sha256_file(found[0])
     if actual != source_sha256:
         raise BuildError(
             f'{found[0]}: SHA-256 {actual} is not the {source_sha256} that model.json was converted from'
@@ -623,7 +625,7 @@ def place(work: Path, trt_dir: Path, key: str) -> Path:
         if (
             plan.is_file()
             and not plan.is_symlink()
-            and ek.sha256_file(plan) == ek.sha256_file(work / ek.ENGINE_PLAN)
+            and sha256_file(plan) == sha256_file(work / ek.ENGINE_PLAN)
         ):
             atomic_write_bytes(target / ek.ENGINE_JSON, (work / ek.ENGINE_JSON).read_bytes())
             shutil.rmtree(work, ignore_errors=True)

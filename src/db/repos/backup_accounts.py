@@ -8,6 +8,7 @@ These run once per restore on the small account tables, so they are bounded by p
 
 from __future__ import annotations
 
+import itertools
 from typing import TYPE_CHECKING, Any, Final, cast
 
 from sqlalchemy import and_, bindparam, delete, func, insert, or_, select, text, update
@@ -101,8 +102,8 @@ def _paged(
 
 
 def _batches(rows: Sequence[Mapping[str, Any]]) -> Iterator[list[dict[str, Any]]]:
-    for start in range(0, len(rows), PAGE):
-        yield [dict(r) for r in rows[start : start + PAGE]]
+    for batch in itertools.batched(rows, PAGE):
+        yield [dict(r) for r in batch]
 
 
 # --- the live database (read) -------------------------------------------------------------------------------
