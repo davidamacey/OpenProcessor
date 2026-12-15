@@ -81,13 +81,14 @@ _INSERT = text(
 )
 
 # A decision counts its measured active time, or the time from serving to deciding when the client
-# sent none, and at most ``:cap`` (a person who walked away did not review that long). Agreement
-# of a blind-audit answer is its stored decision: the service stores ``accept`` exactly when the
+# sent none (the time of one page, shared by the decisions of its batch), and at most ``:cap`` (a
+# person who walked away did not review that long). Agreement of a blind-audit answer is its stored decision: the service stores ``accept`` exactly when the
 # class the person named is the machine's.
 _SUMS = text(
     'SELECT count(*) AS reviewed, '
     'coalesce(sum(LEAST(COALESCE(active_ms, '
-    "(extract(epoch FROM GREATEST(decided_at - served_at, interval '0')) * 1000)::bigint), "
+    "(extract(epoch FROM GREATEST(decided_at - served_at, interval '0')) * 1000 "
+    '/ GREATEST(COALESCE(batch_size, 1), 1))::bigint), '
     ':cap)), 0)::bigint AS counted_ms, '
     "count(*) FILTER (WHERE queue = 'blind_audit' AND decision IN ('accept', 'correct', 'reject')) "
     'AS blind_answered, '

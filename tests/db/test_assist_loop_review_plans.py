@@ -463,7 +463,7 @@ def test_the_sums_cap_a_decision_at_two_minutes_and_fall_back_to_the_serve_time(
             labelled[6002],
             active_ms=None,
             served_at=dt.datetime.now(dt.UTC) - dt.timedelta(seconds=40),
-        ),  # counts about 40 s
+        ),  # counts about 40 s shared by the 6 decisions of its batch
         _new(labelled[6003], decision='accept', **blind),
         _new(labelled[6004], decision='correct', human_class_name='truck', **blind),
         _new(labelled[6005], decision='skip', human_class_name=None, **blind),
@@ -476,7 +476,7 @@ def test_the_sums_cap_a_decision_at_two_minutes_and_fall_back_to_the_serve_time(
 
     (before, after), _ = run(conn, project, both, sync=True)
     added = after.counted_ms - before.counted_ms
-    assert 120_000 + 5_000 + 3 * 3_000 + 39_000 <= added <= 120_000 + 5_000 + 3 * 3_000 + 45_000
+    assert 120_000 + 5_000 + 3 * 3_000 + 6_000 <= added <= 120_000 + 5_000 + 3 * 3_000 + 8_000
     assert after.reviewed_items - before.reviewed_items == 6
     assert after.blind_answered - before.blind_answered == 2, 'a skip takes no position'
     assert after.blind_agreed - before.blind_agreed == 1
