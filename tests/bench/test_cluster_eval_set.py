@@ -55,7 +55,9 @@ def coco(tmp_path: Path) -> dict[str, Any]:
 def test_match_uses_the_best_overlapping_annotation_and_ignores_crowd(
     coco: dict[str, Any],
 ) -> None:
-    name, iou, side = ces.match_class(_crop('c', 'a.jpg', (105, 100, 300, 200)), coco, 0.5)  # type: ignore[misc]
+    matched = ces.match_class(_crop('c', 'a.jpg', (105, 100, 300, 200)), coco, 0.5)
+    assert matched is not None
+    name, iou, side = matched
     assert name == 'car'
     assert iou > 0.9
     assert side == pytest.approx(100.0)

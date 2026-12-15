@@ -97,7 +97,8 @@ def test_run_baseline_captures_the_engines_model_series() -> None:
 
 def test_prep_rows_take_the_median_over_repetitions() -> None:
     rows = {s: (ms, sh) for s, ms, sh in ipr.prep_stage_rows([_report(1), _report(2), _report(3)])}
-    assert rows['decode'] == (pytest.approx(60.0), 0.75)  # type: ignore[comparison-overlap]
+    assert rows['decode'][0] == pytest.approx(60.0)
+    assert rows['decode'][1] == 0.75
 
 
 def test_render_names_every_stage_and_the_headline() -> None:

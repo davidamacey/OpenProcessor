@@ -6,11 +6,13 @@ import argparse
 import json
 from typing import Any
 
+import httpx
 import pytest
 
 from scripts.bench._accounts_http import Reply
 from scripts.bench.live_checks import rows_about, rows_vchord, verdict as v
-from scripts.bench.live_checks.ctx import Ctx
+from scripts.bench.live_checks.ctx import Api, Ctx
+from tests._fake_args import fake_as
 
 
 def _seq(rel: str) -> dict[str, Any]:
@@ -218,7 +220,7 @@ class _FakeApi:
 
     def get(self, path: str, **_: Any) -> Reply:
         status, text = self._answers[path]
-        return Reply(status, None, text)  # type: ignore[arg-type]
+        return Reply(status, httpx.Headers(), text)
 
 
 def test_about_row_reads_the_three_routes() -> None:
@@ -230,7 +232,7 @@ def test_about_row_reads_the_three_routes() -> None:
             '/curation/about/notices': (200, 'y'),
         }
     )
-    ctx = Ctx(argparse.Namespace(image_tag='r:0.7.0'), api)  # type: ignore[arg-type]
+    ctx = Ctx(argparse.Namespace(image_tag='r:0.7.0'), fake_as(Api, api))
     row = rows_about.run(ctx)
     assert row.verdict == 'pass'
     assert json.loads(row.json_line())['row'] == 'about'
@@ -242,12 +244,14 @@ def test_vchord_route_timing_stops_on_a_refusal_and_drops_the_warm_up() -> None:
             self.status = status
 
         def get(self, path: str, **_: Any) -> Reply:
-            return Reply(self.status, None, '{}')  # type: ignore[arg-type]
+            return Reply(self.status, httpx.Headers(), '{}')
 
-    ok = rows_vchord.time_route(Ctx(None, Timed(200)), '/p', ['q'] * 10)  # type: ignore[arg-type]
+    ok = rows_vchord.time_route(
+        Ctx(argparse.Namespace(), fake_as(Api, Timed(200))), '/p', ['q'] * 10
+    )
     assert len(ok) == 10 - rows_vchord.WARM_UP
     with pytest.raises(RuntimeError, match='503'):
-        rows_vchord.time_route(Ctx(None, Timed(503)), '/p', ['q'])  # type: ignore[arg-type]
+        rows_vchord.time_route(Ctx(argparse.Namespace(), fake_as(Api, Timed(503))), '/p', ['q'])
 
 
 def test_worst() -> None:

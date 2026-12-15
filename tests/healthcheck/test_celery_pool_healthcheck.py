@@ -9,6 +9,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import socket
+from collections.abc import Sequence
 from pathlib import Path
 
 import pytest
@@ -79,8 +80,8 @@ def _reply(monkeypatch: pytest.MonkeyPatch, stdout: str, returncode: int = 0) ->
 def _serve(monkeypatch: pytest.MonkeyPatch, reply: object, calls: list[dict]) -> list[dict]:
     from src.tasks.runtime import gpu_app
 
-    def build(include: object) -> _FakeApp:
-        calls.append({'include': list(include)})  # type: ignore[call-overload]
+    def build(include: Sequence[str]) -> _FakeApp:
+        calls.append({'include': list(include)})
         return _FakeApp(reply, calls)
 
     monkeypatch.setattr(gpu_app, 'build_app', build)

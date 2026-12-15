@@ -8,7 +8,7 @@ import dataclasses
 import datetime as dt
 import uuid
 from types import SimpleNamespace
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pytest
 
@@ -20,6 +20,10 @@ from src.schemas.curation.privacy_display import RedactBox
 from src.services.privacy import outbound
 from src.services.privacy.redact_boxes import PhotoRedaction
 from tests._fake_args import fake_session
+
+
+if TYPE_CHECKING:
+    from src.domain.redaction import Send
 
 
 pytestmark = pytest.mark.usefixtures('outbound_covers_on')
@@ -86,7 +90,7 @@ class World:
         self.policy: Any = SimpleNamespace(
             actions=PrivacyValues(face_shares='blur'), revision=3, plate_mode='raw'
         )
-        self.redaction = PhotoRedaction((BOX,), pending=False)
+        self.redaction: PhotoRedaction | None = PhotoRedaction((BOX,), pending=False)
         self.started: list[dict[str, Any]] = []
         self.library = SimpleNamespace(faces_enabled=True)
         monkeypatch.setattr(outbound, 'copies', self.copies)
@@ -109,8 +113,8 @@ class World:
     async def _start(self, _s: Any, kind: str, _p: Any, **kw: Any) -> None:
         self.started.append({'kind': kind, **kw})
 
-    async def ask(self, sends: str = 'share', photo: PhotoSource = PHOTO) -> outbound.Copy:
-        return await outbound.copy_for(None, PROJECT, photo, sends, outbound.Outbox())  # type: ignore[arg-type]
+    async def ask(self, sends: Send = 'share', photo: PhotoSource = PHOTO) -> outbound.Copy:
+        return await outbound.copy_for(fake_session(), PROJECT, photo, sends, outbound.Outbox())
 
 
 @pytest.fixture
@@ -121,7 +125,7 @@ def world(monkeypatch: pytest.MonkeyPatch) -> World:
 @pytest.mark.asyncio
 async def test_every_style_show_sends_as_today_and_reads_no_box(world: World) -> None:
     world.policy.actions = PrivacyValues()
-    world.redaction = None  # type: ignore[assignment]  # asking for the boxes would raise
+    world.redaction = None
     assert await world.ask() == outbound.UNREDACTED
     assert world.copies.rows == {}
 
@@ -235,19 +239,19 @@ async def test_the_stricter_of_shares_and_exports_covers_a_share_download(world:
 @pytest.mark.asyncio
 @pytest.mark.parametrize('sends', ['share', 'share_file', 'export'])
 async def test_with_covering_parked_every_send_is_the_plain_picture_and_starts_no_job(
-    world: World, monkeypatch: pytest.MonkeyPatch, sends: str
+    world: World, monkeypatch: pytest.MonkeyPatch, sends: Send
 ) -> None:
     monkeypatch.setattr(redaction, 'OUTBOUND_COVERS_ENABLED', False)
     world.policy.actions = PrivacyValues(
         face_shares='blur', plate_shares='hide', face_exports='hide', plate_exports='blur'
     )
-    world.redaction = None  # type: ignore[assignment]  # asking for the boxes would raise
+    world.redaction = None
     assert await world.ask(sends) == outbound.UNREDACTED
     state = await outbound.page_state(
         fake_session(),
         PROJECT,
         [PHOTO.photo_key],
-        sends,  # type: ignore[arg-type]
+        sends,
         create=True,
     )
     assert state == outbound.PageState({}, {}, ())

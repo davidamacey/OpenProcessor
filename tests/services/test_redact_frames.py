@@ -9,14 +9,14 @@ from typing import Any
 import pytest
 
 from src.db.repos.redact_box_reads import TrackRow, VideoRow
-from src.domain.redaction_track import BestStill
+from src.domain.redaction_track import BestStill, Kind, Style
 from src.services.privacy import redact_boxes as service
 from tests._fake_args import fake_session
 
 
 PROJECT = uuid.uuid4()
 VIDEO_DONE = {'face_detector': 'done', 'video_object_reads': 'done'}
-STYLES = {'face': 'blur', 'plate': 'cover'}
+STYLES: dict[Kind, Style] = {'face': 'blur', 'plate': 'cover'}
 FLAT = (0.0, 0.2, 0.2, 0.6, 0.6, 2.0, 0.4, 0.2, 0.8, 0.6)
 
 
@@ -82,7 +82,7 @@ async def test_a_frame_carries_the_faces_on_it_and_the_plates_place_at_its_time(
     reads.faces = {(7, 2.0): [(0.4, 0.4, 0.6, 0.6)]}
     reads.tracks = {(7, 2.0): [TrackRow(7, 3, FLAT, 55)]}
     reads.stills = {55: BestStill((0.2, 0.2, 0.6, 0.6), ((0.3, 0.5, 0.4, 0.55),))}
-    got = (await service.redact_for_frames(None, PROJECT, [(7, 2.0)], STYLES))[(7, 2.0)]  # type: ignore[arg-type]
+    got = (await service.redact_for_frames(fake_session(), PROJECT, [(7, 2.0)], STYLES))[(7, 2.0)]
     assert not got.pending
     face, plate = got.boxes
     assert (face.kind, face.style) == ('face', 'blur')
@@ -99,7 +99,7 @@ async def test_a_page_of_frames_is_one_read_of_each_kind_whatever_the_number_of_
     for key in (7, 8):
         _video(reads, key)
     frames = [(7, 2.0), (7, 4.0), (8, 2.0), (7, 2.0)]
-    await service.redact_for_frames(None, PROJECT, frames, STYLES)  # type: ignore[arg-type]
+    await service.redact_for_frames(fake_session(), PROJECT, frames, STYLES)
     names = [n for n, _ in reads.asked]
     assert names.count('video_rows') == names.count('ledger_states') == 1
     assert names.count('frame_faces_at') == names.count('frame_tracks_at') == 1
@@ -108,7 +108,7 @@ async def test_a_page_of_frames_is_one_read_of_each_kind_whatever_the_number_of_
 
 @pytest.mark.asyncio
 async def test_a_frame_of_a_video_the_library_does_not_hold_is_pending(reads: Reads) -> None:
-    got = await service.redact_for_frames(None, PROJECT, [(9, 2.0)], STYLES)  # type: ignore[arg-type]
+    got = await service.redact_for_frames(fake_session(), PROJECT, [(9, 2.0)], STYLES)
     assert got[(9, 2.0)].pending
     assert not [n for n, _ in reads.asked if n.startswith('frame_')]
 
@@ -117,7 +117,7 @@ async def test_a_frame_of_a_video_the_library_does_not_hold_is_pending(reads: Re
 async def test_a_frame_is_pending_until_the_analyses_are_done(reads: Reads) -> None:
     _video(reads)
     reads.states[7] = {'face_detector': 'done'}
-    got = await service.redact_for_frames(None, PROJECT, [(7, 2.0)], STYLES)  # type: ignore[arg-type]
+    got = await service.redact_for_frames(fake_session(), PROJECT, [(7, 2.0)], STYLES)
     assert got[(7, 2.0)].pending
 
 

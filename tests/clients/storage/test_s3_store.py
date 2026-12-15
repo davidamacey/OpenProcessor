@@ -5,6 +5,7 @@ from __future__ import annotations
 import io
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 import pytest
 from botocore.response import StreamingBody
@@ -20,8 +21,8 @@ from src.clients.s3_client import (
 from src.clients.storage.s3 import BucketVersioningError, S3Store
 
 
-def _client(**overrides: object) -> object:
-    args: dict[str, object] = {
+def _client(**overrides: Any) -> Any:
+    args: dict[str, Any] = {
         'endpoint_url': 'http://127.0.0.1:9000',
         'region': 'us-east-1',
         'path_style': True,
@@ -29,23 +30,23 @@ def _client(**overrides: object) -> object:
         'access_key_id': 'id',
         'secret_access_key': 'secret',
     }
-    return make_s3_client(**{**args, **overrides})  # type: ignore[arg-type]
+    return make_s3_client(**{**args, **overrides})
 
 
 def test_the_client_signs_with_s3v4_for_presigned_posts() -> None:
     client = _client()
-    assert client.meta.config.signature_version == 's3v4'  # type: ignore[attr-defined]
-    fields = client.generate_presigned_post('bucket', 'incoming/a/b', ExpiresIn=60)  # type: ignore[attr-defined]
+    assert client.meta.config.signature_version == 's3v4'
+    fields = client.generate_presigned_post('bucket', 'incoming/a/b', ExpiresIn=60)
     assert fields['fields']['x-amz-algorithm'] == 'AWS4-HMAC-SHA256'
 
 
 def test_the_client_keeps_the_timeouts_retries_and_addressing_of_source_buckets() -> None:
-    config = _client(path_style=True, pool=12).meta.config  # type: ignore[attr-defined]
+    config = _client(path_style=True, pool=12).meta.config
     assert config.s3['addressing_style'] == 'path'
     assert config.max_pool_connections == 12
     assert (config.connect_timeout, config.read_timeout) == (10, 60)
     assert config.retries['mode'] == 'standard'
-    assert _client(path_style=False).meta.config.s3['addressing_style'] == 'auto'  # type: ignore[attr-defined]
+    assert _client(path_style=False).meta.config.s3['addressing_style'] == 'auto'
 
 
 def test_half_a_key_pair_is_refused() -> None:

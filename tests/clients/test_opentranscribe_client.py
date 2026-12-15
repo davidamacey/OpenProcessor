@@ -317,7 +317,8 @@ async def test_the_processing_gate_and_the_upload_limit_are_their_own_errors(
             filename='a.m4a', file_size=1, content_type='audio/mp4', file_hash='h', tag_names=[]
         )
     if flag == 'gate_closed':
-        assert raised.value.code == 'transcribe_not_allowed'  # type: ignore[attr-defined]
+        assert isinstance(raised.value, ot.TranscribeRefusedError)
+        assert raised.value.code == 'transcribe_not_allowed'
 
 
 @pytest.mark.asyncio

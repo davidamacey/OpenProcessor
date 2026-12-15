@@ -41,7 +41,8 @@ async def test_activating_a_registered_pack_stores_a_system_revision_the_wire_do
         expected_active=None,
         registered=Registered(body=body, description='built-in pack'),
     )
-    assert activated.ref == (name, activated.ref[1])  # type: ignore[index]
+    assert isinstance(activated.ref, tuple)
+    assert activated.ref == (name, activated.ref[1])
 
     async with documents.tx('inspect') as session:
         stored = await repo.get_config(

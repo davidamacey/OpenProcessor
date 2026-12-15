@@ -5,8 +5,11 @@ from __future__ import annotations
 import json
 from typing import TYPE_CHECKING, Any
 
+import psycopg
+
 from scripts.bench.live_checks import rows_db
 from scripts.bench.sqlaudit import budgets as bud, normalise as nm, report as rep, resolve as res
+from tests._fake_args import fake_as
 
 
 if TYPE_CHECKING:
@@ -259,7 +262,7 @@ def test_explain_all_imports_the_live_checks_explain_and_keeps_unresolved(
 
 
 def test_pgss_rows_of_one_text_merge_whatever_their_query_identifiers() -> None:
-    merged = res.pgss_by_key(FakeConn())  # type: ignore[arg-type]
+    merged = res.pgss_by_key(fake_as(psycopg.Connection, FakeConn()))
     (slot,) = merged.values()
     assert (slot['calls'], slot['rows'], slot['mean_ms']) == (4, 10, 2.0)
     assert slot['p95_ms'] is None

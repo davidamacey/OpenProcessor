@@ -131,7 +131,8 @@ class World:
 
     async def run(self, *keys: int) -> dict[str, int]:
         result = await redact_job.run_redact_job(self.ctx(*keys))
-        return dict(result.result)  # type: ignore[arg-type]
+        assert result.result is not None
+        return dict(result.result)
 
 
 @pytest.fixture

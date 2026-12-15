@@ -12,6 +12,7 @@ from typing import Any
 import pytest
 
 from src.clients import frame_engine
+from src.clients.model_pool import AsyncModelPool
 from src.core.exceptions import EngineUnavailableError
 from src.domain import frame_engine_outputs as engine_out, frame_engine_wire as wire
 from src.domain.content_ref import ContentRef, PhotoFile
@@ -25,6 +26,7 @@ from src.services.curation.ingest_models import (
     ERROR_KIND_TOO_LARGE,
     ERROR_KIND_UNDECODABLE_PICTURE,
 )
+from tests._fake_args import fake_as
 
 
 PLAN = wire.EnginePlan(branches=(), crops='none')
@@ -183,7 +185,7 @@ async def test_the_inference_call_hands_the_engine_the_picture_of_a_raw(
     _decode_gives(monkeypatch, PICTURE)
     monkeypatch.setattr(engine_inference, 'plan_models', lambda _plan: ())
 
-    engine = await engine_inference.run(RAW, PLAN, pool=object())  # type: ignore[arg-type]
+    engine = await engine_inference.run(RAW, PLAN, pool=fake_as(AsyncModelPool, object()))
 
     assert seen == [PICTURE]
     assert (engine.width, engine.height) == (4, 3)
@@ -199,7 +201,7 @@ async def test_the_inference_call_turns_a_refused_raw_into_a_rejected_picture_na
     _decode_gives(monkeypatch, raw_preview.RawPreviewError(raw_preview.NOT_A_RAW, detail))
 
     with pytest.raises(engine_inference.ImageRejectedError) as caught:
-        await engine_inference.run(RAW, PLAN, pool=object())  # type: ignore[arg-type]
+        await engine_inference.run(RAW, PLAN, pool=fake_as(AsyncModelPool, object()))
 
     assert detail in str(caught.value)
 
@@ -213,4 +215,4 @@ async def test_the_inference_call_reports_a_front_that_cannot_answer_as_an_outag
     _decode_gives(monkeypatch, raw_preview.RawPreviewError(raw_preview.UNAVAILABLE, 'busy'))
 
     with pytest.raises(EngineUnavailableError, match='busy'):
-        await engine_inference.run(RAW, PLAN, pool=object())  # type: ignore[arg-type]
+        await engine_inference.run(RAW, PLAN, pool=fake_as(AsyncModelPool, object()))

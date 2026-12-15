@@ -23,6 +23,7 @@ from sqlalchemy.util import greenlet_spawn
 
 from scripts.bench.sqlaudit import capture_plugin as cap
 from src.core.request_path import current_scope
+from tests._fake_args import fake_as
 
 
 if TYPE_CHECKING:
@@ -163,7 +164,7 @@ def test_an_unwritable_output_fails_the_session(tmp_path: Path) -> None:
         )
     )
     with pytest.raises(pytest.UsageError, match='cannot be written'):
-        cap.pytest_sessionfinish(session)  # type: ignore[arg-type]
+        cap.pytest_sessionfinish(fake_as(pytest.Session, session))
 
 
 def test_the_plugin_is_wired_end_to_end_under_pytest(tmp_path: Path) -> None:
