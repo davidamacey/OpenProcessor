@@ -51,6 +51,7 @@ from src.domain import frame_engine_outputs as engine_out, frame_engine_wire as 
 from src.domain.decode_route import UNREADABLE_PICTURE_STATUSES
 from src.domain.derived_keys import RENDITIONS, rendition_file_name
 from src.domain.quality_signals import exposure_shares
+from src.domain.raw_formats import PREVIEW_UNREADABLE
 from src.domain.suppression import SuppressionSettings
 from src.services.curation import raw_preview
 from src.services.curation.detector_vocabulary import detector_labels
@@ -65,7 +66,6 @@ from src.services.curation.ingest_models import (
     ERROR_KIND_DECODE_FAILED,
     ERROR_KIND_DETECTOR_INFER,
     ERROR_KIND_ENGINE_UNAVAILABLE,
-    ERROR_KIND_NO_EMBEDDED_JPEG,
     ERROR_KIND_NOT_A_RAW,
     ERROR_KIND_TOO_LARGE,
     ERROR_KIND_UNDECODABLE_PICTURE,
@@ -73,7 +73,12 @@ from src.services.curation.ingest_models import (
 )
 from src.services.curation.ingest_pose_items import PoseOrigin, pose_items, pose_origin
 from src.services.curation.ops_metrics import count_decode_route, count_engine_probe
-from src.services.curation.raw_preview import RawPreviewError, decode_input, is_raw_candidate_file
+from src.services.curation.raw_preview import (
+    DecodeInput,
+    RawPreviewError,
+    decode_input,
+    is_raw_candidate_file,
+)
 from src.services.detection.crop_quality import variance_from_sums
 from src.services.engine_faces import FACE_CONFIDENCE, expression_spec, face_spec
 from src.services.engine_inference import (
@@ -82,7 +87,7 @@ from src.services.engine_inference import (
     fit_batches,
     ocr_spec,
     pose_spec,
-    process_reloading,
+    process_decoded,
 )
 from src.services.library.people.face_switch import faces_on
 from src.services.models import model_wait
@@ -166,6 +171,11 @@ class GpuDecodeFrame:
     storage_key: str | None = None
     """The key the engine read the photo by (:class:`~src.domain.content_ref.PhotoFile`): the
     ``photos.storage_key`` of a new photo."""
+    full_size: tuple[int, int] | None = None
+    """The upright size a full decode of the photo yields, when the engine decoded something smaller: the JPEG
+    inside a camera RAW that served as its picture. Boxes and vectors are in the answered ``width`` x ``height``
+    (their normalised values hold for both pictures); the photo row stores this size, so zoom, print and export
+    ask the RAW for full-resolution pixels (:attr:`photo_size`)."""
     grid_key: str | None = None
     """The grid thumbnail's file name when the engine answered it among ``derived_names``."""
     thumbhash: bytes | None = None
@@ -173,6 +183,11 @@ class GpuDecodeFrame:
     make one (the photo is stored without it)."""
     library: LibraryAnswer | None = None
     """The faces and text of a photo of a library project; ``None`` for a workspace project."""
+
+    @property
+    def photo_size(self) -> tuple[int, int]:
+        """The ``(width, height)`` the photo row stores: the RAW's full size when the engine decoded its preview."""
+        return self.full_size or (self.width, self.height)
 
     def _row(self, item: DetectedItem) -> int:
         return self.det_of[id(item)]
@@ -230,11 +245,9 @@ class EngineFailure:
     """``stage=engine cause=... attempts=N waited_s=...`` when the caller's budget ended the call."""
 
 
-#: A camera RAW's refusals by the front, as the ingest error kinds they are.
-_RAW_REFUSAL_KINDS = {
-    raw_preview.NOT_A_RAW: ERROR_KIND_NOT_A_RAW,
-    raw_preview.NO_EMBEDDED_JPEG: ERROR_KIND_NO_EMBEDDED_JPEG,
-}
+#: A camera RAW's refusals by the front, as the ingest error kinds they are. A RAW with no usable picture inside is
+#: no refusal: the RAW itself is decoded (:func:`decode_input`).
+_RAW_REFUSAL_KINDS = {raw_preview.NOT_A_RAW: ERROR_KIND_NOT_A_RAW}
 
 
 def _raw_failure(error: RawPreviewError) -> EngineFailure:
@@ -248,11 +261,16 @@ def _raw_failure(error: RawPreviewError) -> EngineFailure:
     return EngineFailure(ERROR_KIND_DECODE_FAILED, error.detail)
 
 
-def _undecodable(original: PhotoFile, given: bytes | PhotoFile, status: str) -> EngineFailure:
-    """The engine could not read the picture of a RAW candidate: the JPEG inside a camera RAW
-    (``given`` is the bytes :func:`decode_input` took out of it) or the file itself (a TIFF). Named by
+def _undecodable(original: PhotoFile, decoded: DecodeInput, status: str) -> EngineFailure:
+    """The engine could not read the picture of a RAW candidate: the RAW's embedded JPEG and then the RAW itself
+    (:func:`call_engine` retries once), the RAW decoded in full from the start, or the file itself (a TIFF). Named by
     file, never guessed; the parity harness checks the claim with a second decoder."""
-    what = 'this file' if given is original else 'the JPEG inside this RAW'
+    if decoded.reason == PREVIEW_UNREADABLE:
+        what = 'the JPEG inside this RAW, nor the RAW itself'
+    elif decoded.is_full_decode:
+        what = 'this RAW'
+    else:
+        what = 'this file'
     return EngineFailure(
         ERROR_KIND_UNDECODABLE_PICTURE,
         f'{original.key}: the engine could not decode {what} ({status})',
@@ -452,6 +470,58 @@ def _call_failure(exc: frame_engine.EngineCallError, caller: str) -> EngineFailu
     )
 
 
+@dataclass(frozen=True)
+class EngineCall:
+    """One :func:`call_engine_decoded`: the answer or why not, and what the engine was given."""
+
+    outcome: frame_engine.EngineAnswer | EngineFailure
+    decoded: DecodeInput | None
+    """What :func:`decode_input` decided for the photo; ``None`` when it refused the photo."""
+
+
+async def call_engine_decoded(
+    pool: Any,
+    photo: bytes | PhotoFile,
+    plan: wire.EnginePlan,
+    boxes: np.ndarray | None = None,
+    *,
+    caller: str,
+    derived: wire.DerivedSpec | None = None,
+    tolerate: frozenset[str] = frozenset(),
+    deadline_s: float | None = None,
+) -> EngineCall:
+    """:func:`call_engine`, and with the answer what the engine was given: a caller that stores the photo needs
+    the RAW's full size (:attr:`DecodeInput.full_size`), which the preview's own answer does not hold."""
+    original = photo
+    try:
+        decoded = await decode_input(original, derived)
+    except RawPreviewError as exc:
+        return EngineCall(_raw_failure(exc), None)
+    try:
+        plan = await fit_batches(plan)
+    except UpstreamError as exc:  # sending a batch Triton may refuse would lose the photo's vectors
+        logger.warning('model_batch_limit_unreadable', caller=caller, error=str(exc))
+        return EngineCall(EngineFailure(CALL_FAILED, str(exc)), decoded)
+    try:
+        answer, decoded = await process_decoded(
+            pool, original, decoded, plan, boxes, derived, deadline_s=deadline_s
+        )
+    except frame_engine.EngineCallError as exc:
+        return EngineCall(_call_failure(exc, caller), decoded)
+    if answer.status != wire.STATUS_OK:
+        if answer.status in UNREADABLE_PICTURE_STATUSES and is_raw_candidate_file(original):
+            return EngineCall(_undecodable(original, decoded, answer.status), decoded)
+        why = _SIZE_REFUSALS.get(answer.status)
+        detail = f'the engine could not read the image: {answer.status}'
+        failure = EngineFailure(answer.status, f'{detail} ({why})' if why else detail)
+        return EngineCall(failure, decoded)
+    if any(state != 'ok' and name not in tolerate for name, (state, _) in answer.branches.items()):
+        logger.warning('frame_engine_branch_failed', caller=caller, branches=answer.branches)
+        failure = EngineFailure(BRANCH_FAILED, f'an engine branch failed: {answer.branches}')
+        return EngineCall(failure, decoded)
+    return EngineCall(answer, decoded)
+
+
 async def call_engine(
     pool: Any,
     photo: bytes | PhotoFile,
@@ -465,33 +535,21 @@ async def call_engine(
 ) -> frame_engine.EngineAnswer | EngineFailure:
     """One frame-engine request for ``photo`` (encoded bytes, or a file the engine reads by its
     key): the answer when the image was decoded and every branch ran, else why not. With
-    ``derived`` the engine also writes that photo's crops and thumbnails to the store. A branch
-    named in ``tolerate`` may fail: the caller reads its state from the answer. ``deadline_s`` is
-    the caller's whole budget for the engine (:func:`frame_engine.process`); a worker leaves it."""
-    original = photo
-    try:
-        photo = await decode_input(original)
-    except RawPreviewError as exc:
-        return _raw_failure(exc)
-    try:
-        plan = await fit_batches(plan)
-    except UpstreamError as exc:  # sending a batch Triton may refuse would lose the photo's vectors
-        logger.warning('model_batch_limit_unreadable', caller=caller, error=str(exc))
-        return EngineFailure(CALL_FAILED, str(exc))
-    try:
-        answer = await process_reloading(pool, photo, plan, boxes, derived, deadline_s=deadline_s)
-    except frame_engine.EngineCallError as exc:
-        return _call_failure(exc, caller)
-    if answer.status != wire.STATUS_OK:
-        if answer.status in UNREADABLE_PICTURE_STATUSES and is_raw_candidate_file(original):
-            return _undecodable(original, photo, answer.status)
-        why = _SIZE_REFUSALS.get(answer.status)
-        detail = f'the engine could not read the image: {answer.status}'
-        return EngineFailure(answer.status, f'{detail} ({why})' if why else detail)
-    if any(state != 'ok' and name not in tolerate for name, (state, _) in answer.branches.items()):
-        logger.warning('frame_engine_branch_failed', caller=caller, branches=answer.branches)
-        return EngineFailure(BRANCH_FAILED, f'an engine branch failed: {answer.branches}')
-    return answer
+    ``derived`` the engine also writes that photo's crops and thumbnails to the store, and
+    :func:`decode_input` reads its cuts to decide whether a camera RAW's embedded JPEG holds the pixels
+    they need. A branch named in ``tolerate`` may fail: the caller reads its state from the answer.
+    ``deadline_s`` is the caller's whole budget for the engine (:func:`frame_engine.process`); a worker leaves it."""
+    called = await call_engine_decoded(
+        pool,
+        photo,
+        plan,
+        boxes,
+        caller=caller,
+        derived=derived,
+        tolerate=tolerate,
+        deadline_s=deadline_s,
+    )
+    return called.outcome
 
 
 async def call_frame_engine(
@@ -653,7 +711,7 @@ async def run_engine_stage(
         pose = await pose_spec() if service.recipe.runs('pose') else None
     except UpstreamError as exc:  # the pose model is not served now: a later try can find it
         return EngineFailure(CALL_FAILED, str(exc))
-    answer = await call_engine(
+    called = await call_engine_decoded(
         service.frame_engine,
         photo,
         ingest_engine_plan(service, library=library, pose=pose),
@@ -666,8 +724,12 @@ async def run_engine_stage(
         tolerate=LIBRARY_BRANCHES if library else frozenset(),
         deadline_s=deadline_s,
     )
+    answer = called.outcome
     if isinstance(answer, EngineFailure):
         return answer
+    # only a preview is smaller than the photo: a RAW decoded in full answers its own size
+    decoded = called.decoded
+    preview_full_size = decoded.full_size if decoded is not None and decoded.is_preview else None
     if library and (outage := await face_outage(answer)) is not None:
         return outage
     plan_has_crops = engine_out.CROP_EMBEDDINGS in answer.outputs
@@ -702,6 +764,7 @@ async def run_engine_stage(
         embedded=embedded,
         frame=frame_code,
         storage_key=photo.key,
+        full_size=preview_full_size,
         grid_key=_grid_name(out),
         thumbhash=_thumbhash(out),
         library=library_answer(

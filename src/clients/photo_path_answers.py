@@ -52,11 +52,17 @@ class RawPreview:
     """The JPEG a camera RAW carries, kept in the store; ``key`` is in the Python form
     (``store/projects/<key>/derived/raw_previews/...``) and ``created`` says this call made it.
     A file with a RAW name that is a picture of its own (a JPEG, a PNG, ...) has no ``key``: the
-    file itself is what the engine decodes, and ``size`` is the file's."""
+    file itself is what the engine decodes, and ``size`` is the file's.
+
+    ``full_size`` is the upright ``(width, height)`` a full decode of the RAW yields (LibRaw, read from the
+    headers): what the photo is stored at when the preview serves, and what the hybrid rule compares the
+    preview against. ``None`` for a picture of its own and for a RAW LibRaw cannot read, which is a photo only
+    through its preview."""
 
     key: str | None
     size: int
     created: bool
+    full_size: tuple[int, int] | None
 
 
 # ---------------------------------------------------------------- wire parsing
@@ -80,8 +86,14 @@ def capture_from_document(document: Mapping[str, Any]) -> CaptureMetadata:
 
 def raw_preview_of(entry: Mapping[str, Any]) -> RawPreview:
     kept = entry['preview_key']
+    width, height = entry['full_width'], entry['full_height']
+    if (width is None) != (height is None):
+        raise PhotoPathCallError(f'a raw_preview answer has one full side only: {entry!r}')
     return RawPreview(
-        key=None if kept is None else python_key(kept), size=entry['size'], created=entry['created']
+        key=None if kept is None else python_key(kept),
+        size=entry['size'],
+        created=entry['created'],
+        full_size=None if width is None else (width, height),
     )
 
 

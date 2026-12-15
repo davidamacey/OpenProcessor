@@ -16,6 +16,7 @@ from src.clients import engine_control, frame_engine, model_residency as residen
 from src.clients.model_pool import AsyncModelPool
 from src.domain import frame_engine_outputs as engine_out, frame_engine_wire as wire
 from src.services import engine_faces, engine_inference
+from src.services.curation.raw_preview import DecodeInput
 from tests._fake_args import fake_as
 
 
@@ -256,8 +257,8 @@ async def test_run_loads_the_models_of_a_plan_through_the_repository_calls_not_t
     async def fit_batches(plan: Any) -> Any:
         return plan
 
-    async def decode_input(photo: Any) -> Any:
-        return photo
+    async def decode_input(photo: Any, _derived: Any = None) -> DecodeInput:
+        return DecodeInput(photo)
 
     _wire_the_call(monkeypatch, [_Answer({'faces': ('ok', '')})])
     monkeypatch.setattr(engine_inference, 'fit_batches', fit_batches)

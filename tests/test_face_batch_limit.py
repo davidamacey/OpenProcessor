@@ -22,6 +22,7 @@ from src.config.faces import FRAME_ENGINE_FACE_RECOGNISER
 from src.domain import frame_engine_outputs as engine_out, frame_engine_wire as wire
 from src.services import engine_faces, engine_inference
 from src.services.curation import ingest_gpu_decode
+from src.services.curation.raw_preview import DecodeInput
 from src.services.models import model_control
 from src.utils.upstream_errors import UpstreamError
 from tests._fake_args import fake_as
@@ -61,8 +62,8 @@ def _sent_plans(monkeypatch: pytest.MonkeyPatch) -> list[wire.EnginePlan]:
         sent.append(plan)
         return _Answer()
 
-    async def decode_input(photo: Any) -> Any:
-        return photo
+    async def decode_input(photo: Any, _derived: Any = None) -> DecodeInput:
+        return DecodeInput(photo)
 
     monkeypatch.setattr(frame_engine, 'process', process)
     monkeypatch.setattr(ingest_gpu_decode, 'decode_input', decode_input)

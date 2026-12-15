@@ -388,8 +388,10 @@ class PhotoPathClient:
         read) and kept in the project's derived folder, in input order.
 
         A file that ExifTool does not read as a camera RAW or a picture is a ``not_a_raw`` error
-        value and a RAW with no JPEG a ``no_embedded_jpeg`` one; the detail names the format and
-        the reason. A picture of its own (a JPEG with a RAW name) is a preview with no ``key``.
+        value; a RAW with no JPEG is a ``no_embedded_jpeg`` one and a listed JPEG that is none a ``not_a_jpeg`` one (the
+        engine then decodes the RAW itself); the detail names the format and the reason. A kept preview carries the
+        size a full decode of the RAW yields (``full_size``). A picture of its own (a JPEG with a RAW name) is a
+        preview with no ``key``.
         """
         entries = await self._results(
             'raw_preview',

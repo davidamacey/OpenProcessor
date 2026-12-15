@@ -15,6 +15,7 @@ and be writable before workers start).
 from prometheus_client import (
     CONTENT_TYPE_LATEST,
     CollectorRegistry,
+    Counter,
     Gauge,
     Histogram,
     generate_latest,
@@ -31,6 +32,19 @@ HTTP_REQUEST_DURATION_SECONDS = Histogram(
     'HTTP request latency by method, route template, and status code.',
     labelnames=('method', 'route', 'status'),
     buckets=(0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0, 30.0),
+)
+
+
+# Which picture a camera RAW was decoded from (plan 08 section 4.7): ``source="preview"`` with reason ``served``
+# (the JPEG inside it), or ``source="full"`` with the reason the RAW itself went to the engine
+# (``preview_small``, ``no_embedded_jpeg``, ``not_a_jpeg``, ``preview_aspect``, ``preview_unreadable``,
+# ``cut_too_large``). Closed label sets: a handful of values each.
+OP_RAW_DECODE_SOURCE_TOTAL = Counter(
+    'op_raw_decode_source_total',
+    'Camera RAW decodes by the picture they came from: the JPEG inside the RAW (source preview, reason served) '
+    'or the RAW itself decoded in full (source full, reason: preview_small, no_embedded_jpeg, not_a_jpeg, '
+    'preview_aspect, preview_unreadable, cut_too_large).',
+    labelnames=('source', 'reason'),
 )
 
 

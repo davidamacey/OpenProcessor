@@ -282,9 +282,23 @@ async def test_raw_preview_sends_rust_keys_and_answers_the_python_key_of_each_pi
             200,
             json={
                 'results': [
-                    {'key': a, 'preview_key': preview, 'size': 9, 'created': True},
+                    {
+                        'key': a,
+                        'preview_key': preview,
+                        'size': 9,
+                        'created': True,
+                        'full_width': 5792,
+                        'full_height': 4352,
+                    },
                     {'key': b, 'error': refusal},
-                    {'key': c, 'preview_key': None, 'size': 77, 'created': False},
+                    {
+                        'key': c,
+                        'preview_key': None,
+                        'size': 77,
+                        'created': False,
+                        'full_width': None,
+                        'full_height': None,
+                    },
                 ]
             },
         )
@@ -293,9 +307,9 @@ async def test_raw_preview_sends_rust_keys_and_answers_the_python_key_of_each_pi
 
     assert seen == [('/internal/photo-path/v1/raw_preview', {'project_key': 12, 'keys': [a, b, c]})]
     assert got == [
-        RawPreview(key=f'store/{preview}', size=9, created=True),
+        RawPreview(key=f'store/{preview}', size=9, created=True, full_size=(5792, 4352)),
         PhotoPathError(key=b, kind='no_embedded_jpeg', detail='this IIQ file carries none'),
-        RawPreview(key=None, size=77, created=False),
+        RawPreview(key=None, size=77, created=False, full_size=None),
     ]
 
 

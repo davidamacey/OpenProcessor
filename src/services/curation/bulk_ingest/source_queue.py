@@ -57,7 +57,6 @@ TERMINAL_ERROR_KINDS = frozenset(
         'decode_failed',
         'unservable_path',
         'not_a_raw',
-        'no_embedded_jpeg',
         ERROR_KIND_CONTENT_CHANGED_IN_PLACE,
         ERROR_KIND_PATH_HELD_TWICE,
     }

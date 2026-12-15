@@ -97,3 +97,17 @@ def frame_size(data: bytes | memoryview) -> tuple[int, int]:
             return width, height
     msg = 'no JPEG frame header'
     raise ValueError(msg)
+
+
+def jpeg_size(data: bytes | memoryview) -> tuple[int, int]:
+    """``(width, height)`` of the picture the frame engine decodes ``data`` to: the frame header's size with the
+    EXIF orientation applied (values 5 to 8 turn the picture by a quarter and swap the sides), header only, no decode.
+
+    Raises:
+        ValueError: the bytes hold no frame header before the first scan.
+    """
+    width, height = frame_size(data)
+    for marker, payload in header_segments(data):
+        if marker == 0xE1 and payload[:6] == b'Exif\x00\x00':
+            return (height, width) if exif_orientation(payload) >= 5 else (width, height)
+    return width, height

@@ -356,14 +356,15 @@ def _new_photo(p: PreparedImage) -> NewPhoto | None:
     ctx, frame = p.ctx, p.ctx.require_frame()
     if frame.frame is None or frame.storage_key is None or ctx.decode_route is None:
         return None
+    width, height = frame.photo_size
     return NewPhoto(
         image_id=ctx.image_id,
         imohash=bytes.fromhex(ctx.content.imohash),
         content_sha256=bytes.fromhex(ctx.content.sha256),
         storage_key=frame.storage_key,
         size_bytes=ctx.content.size,
-        width=ctx.width,
-        height=ctx.height,
+        width=width,
+        height=height,
         frame=frame.frame,
         decode_route=ctx.decode_route,
         source=ctx.source,
