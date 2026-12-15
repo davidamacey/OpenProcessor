@@ -3200,9 +3200,9 @@ image, and set P (about 21 MP) stayed at 10.5 to 11.9 images/s with the GPU 10 t
 the pass decoded every 21 MP photo in the API (0.52 CPU-s per image) while ingest sends the same photos to
 `gpu_image_prep`. The pass now takes the same route for large photos.
 
-**What runs.** When the ingest GPU decode is usable (`OP_INGEST_GPU_DECODE` on, the model loaded for the
+**What runs.** When the ingest GPU decode is usable (the ingest GPU decode switch on, the model loaded for the
 ingest profile, no secondary detector: the same readiness rule as ingest) and the loaded model files declare
-the new optional `boxes` input, a photo at or above `OP_INGEST_GPU_MIN_MEGAPIXELS` (3.0) is sent to
+the new optional `boxes` input, a photo at or above the GPU decode size gate (3.0 megapixels) is sent to
 `gpu_image_prep` as its stored bytes plus its stored boxes: the item's `bbox_norm` (part `crop`) and its
 embeddable region boxes (part `region`), as FP64 rows so the model cuts exactly the rectangle the CPU pass
 cuts. A box asked for both parts is sent once. In this stored-box mode the model decodes once (nvJPEG, EXIF
@@ -3279,7 +3279,7 @@ the same photos, E4, while doing more per photo), API CPU at most 0.047 CPU-s pe
 sends and writes only) and GPU busy above 50 percent. Then the vectors: crop and frame vectors after the pass
 against the same project's ingest vectors (median 0.99999 or better, p01 at least 0.995, as the GPU-decode
 ingest parity), and region vectors after the pass against those of a no-round-trip CPU pass on the same project (GPU decode
-off: the API restarted with `OP_INGEST_GPU_DECODE=0` for that run, on the build with the #360 fix; p01 at least
+off: the API restarted with the ingest GPU decode switched off for that run, on the build with the #360 fix; p01 at least
 0.99; a CPU pass from before the fix is not a valid reference). COCO must reproduce the E1 release/0.7.0 row
 (all photos counted `cpu_small`). If set P stays under 20 images/s with the GPU under 50 percent, the
 in-flight bound of the pass (16 photos, `_IMAGES_IN_FLIGHT` in `reprocess_embed.py`) or the 64-photo chunk
@@ -3330,7 +3330,7 @@ Built after the owner decisions on the GPU decode plan (`docs/design/gpu_decode_
 13 has the full A/B and the go / no-go). One isolated stack on GPU 2, `/ingest/batch`, 3 repetitions,
 median images/s; host CPU is the API plus Triton containers.
 
-| Set B photos (12-24 MP) | CPU path | CPU single decode + libjpeg-turbo | GPU decode (`OP_INGEST_GPU_DECODE`, on by default) |
+| Set B photos (12-24 MP) | CPU path | CPU single decode + libjpeg-turbo | GPU decode (the ingest GPU decode switch, on by default) |
 |---|---:|---:|---:|
 | detect + embed, batch 8 x 16 clients | 27.0 | 23.5 (26.8 without libjpeg-turbo) | **35.0** |
 | detect only, batch 8 x 16 | 28.3 | 31.0 | **44.0** |
@@ -3340,14 +3340,14 @@ median images/s; host CPU is the API plus Triton containers.
 
 COCO frames (0.3 MP) are faster on the CPU (forced onto the GPU decode: 22.7 against 29.0
 images/s with embedding, 63.6 against 124.5 detection only), so the GPU decode takes only images at
-or above `OP_INGEST_GPU_MIN_MEGAPIXELS` (3.0). The CPU single decode alone does not speed up bulk
+or above the GPU decode size gate (3.0). The CPU single decode alone does not speed up bulk
 ingest (the next binders are elsewhere); it is the CPU path the GPU decode falls back to.
 
 The GPU decode is the default, sized by hardware. It adds about 8.5 GB (8,704 MiB, loaded on first use)
 per model instance to the Triton card (every profile runs one instance, 8,704 MiB; two instances, #268, are 48.3 against 38.9 img/s
 but only fit next to the ingest load profile's three models), on top of the profile's own models (about 8, 12 and 17 GB for `minimal`,
 `standard` and `full`). Only `full` (48 GB+) has room, so the installer writes
-`OP_INGEST_GPU_DECODE=1` for it and `0` for `minimal` and `standard`; a 12 GB card does not hold
+the ingest GPU decode switch on for it and off for `minimal` and `standard`; a 12 GB card does not hold
 the full model set beside other projects' resident processes, let alone the GPU decode. A checkout
 whose `.env` has no such line gets the code default (on), and an explicit value always wins.
 `openprocessor gpu plan` prints whether it is on and why, and warns (never refuses) when it is on
@@ -3738,7 +3738,7 @@ leg's figures.
 - **The 20 MP run does not wait on the GPU.** `embed` is 35 worker-seconds, mean GPU utilization is 51 % (median 53),
   and the crop rate is 50 per second, a quarter of the small-image runs. The time sits in `opensearch_write`
   (49,432, 22.7 workers) and `admission_wait` (13,919, 6.4 workers). `admission_wait` is time spent waiting for
-  the in-flight bytes budget (`OP_INGEST_INFLIGHT_MB`): at 6.8 MB per photo and 16 images per request, a share of requests waited for
+  the in-flight bytes budget (since removed): at 6.8 MB per photo and 16 images per request, a share of requests waited for
   memory budget, about 0.28 s per image. At 21 images/s the runner moves about 143 MB/s of source files off the NAS.
 - **What the stage timers cannot say.** In the 20 MP run `decode` is 15 s and `embed` 35 s, which are not credible
   as the cost of the work, so on the GPU decode path these timers do not cover the work and its time shows up
@@ -3780,7 +3780,7 @@ leg's figures.
 4. **ortloom head-to-head against Triton on the ingest-path models (#231)**, since the small-image runs are bound by
    the embedding model's throughput.
 5. **The embed reprocess pass stops at about 58 percent GPU (#259)**, the same underuse the 20 MP ingest shows.
-6. **Raise or tune the in-flight bytes gate (`OP_INGEST_INFLIGHT_MB`)** for photo-sized sets and re-run hires-100k
+6. **Raise or tune the in-flight bytes gate** for photo-sized sets and re-run hires-100k
    with the sources on local storage, to split the NAS from the pipeline. Not run in 0.6.0.
 7. The 1M-image step follows once 1 to 5 land; at 36 images/s it would be about 7.7 hours of ingest and a
    cluster pass that grows faster than linearly (269 s at 64k crops, 2,042 s at 491k).

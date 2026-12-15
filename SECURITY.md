@@ -76,8 +76,7 @@ interface; `--local-only` always keeps it on `127.0.0.1`.
 Cropwright and the API ask who is calling on every route except the few public ones (the probes and the
 sign-in itself): people sign in with their own accounts, and an administrator adds people and gives each a
 one-time setup link. The shared basic-auth login of earlier releases is gone:
-`OP_CROPWRIGHT_BASIC_AUTH` and `OP_CROPWRIGHT_BASIC_AUTH_FILE` are refused at startup, the
-command that set that login no longer exists and the installer no longer creates
+the command that set that login no longer exists and the installer no longer creates
 `secrets/cropwright/`.
 
 - A password and a session cookie sent over plain HTTP cross the LAN in clear text. Mount

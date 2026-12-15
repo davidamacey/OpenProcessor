@@ -522,7 +522,7 @@ state:
 | GPU memory fallbacks (#392) | Counted as `cpu_gpu_memory` and `cpu_over_budget` |
 | Cluster pass that missed part of its pool (#357) | Reports `partial` and records no last run; an auto-label job fails on it |
 | Region profile with a detector that has no `output0` (#362) | Activation refused with `detector_model_unusable` |
-| Retired env vars, including `OP_BACKBONE_EMBEDDING_DIM` (#410) | Rejected at startup |
+| Retired env vars (#410) | Rejected at startup |
 
 Sources: [../CHANGELOG.md](../CHANGELOG.md), Unreleased.
 

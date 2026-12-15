@@ -10,8 +10,7 @@ who signs in with an account they were given can label, discard, ingest
 (including server-path ingest), export, freeze a test holdout, and start
 training in the projects they can reach.
 
-People sign in with their own accounts; the shared basic-auth login of earlier releases is gone and
-`OP_CROPWRIGHT_BASIC_AUTH` is refused at startup. See [Environment variables](../configuration/environment-variables.md)
+People sign in with their own accounts; the shared basic-auth login of earlier releases is gone. See [Environment variables](../configuration/environment-variables.md)
 for the https and proxy settings.
 
 - **Never expose Cropwright, or the OpenProcessor API it proxies, to the

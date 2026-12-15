@@ -22,7 +22,7 @@ acceptance run are done; nothing is pushed.**
   A `budget` stage counter shows the wait. The budget is reserved at load; a card that cannot hold it fails the load naming
   `DEVICE_BUDGET_MIB`. `DEVICE_BUDGET_MIB` above `POOL_MIB` is refused.
 - **Config.** `WORKERS` 32 to 16, `MAX_IN_FLIGHT` 96 to 32.
-- **Load profile (opt in).** `OP_LOAD_PROFILE=ingest` plus `docker-compose.ingest-focus.yml` (the CLI adds it): Triton preloads the
+- **Load profile (opt in).** the ingest load profile setting plus `docker-compose.ingest-focus.yml` (the CLI adds it): Triton preloads the
   detector and the PE encoders; `src/clients/model_residency.py` loads any other model on first use at the pool, the sync client, the
   face client and the embedding service, with `ocr_pipeline`'s two OCR models first. Default `full` is untouched.
 - **Tool.** `scripts/bench/gpu_prep_parity.py` (capture and compare model answers).

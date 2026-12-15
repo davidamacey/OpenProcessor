@@ -67,7 +67,7 @@ bound to 127.0.0.1. On a LAN bind people sign in to Cropwright with their own ac
 adds them). Pass `--local-only` to keep everything on 127.0.0.1.
 :::
 
-- The shared basic-auth login of earlier releases is gone (`OP_CROPWRIGHT_BASIC_AUTH` is refused at startup).
+- The shared basic-auth login of earlier releases is gone.
   Sign-in is per person. A password sent over plain HTTP is not encrypted on the LAN: mount a certificate at
   `secrets/tls` so Cropwright speaks https, or put a TLS-terminating proxy in front.
 - `--bind <ip>` publishes the API and backend ports on that address, after a warning and a typed `expose`.
