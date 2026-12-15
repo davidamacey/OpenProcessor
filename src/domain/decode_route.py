@@ -3,8 +3,10 @@
 ``gpu`` is the frame engine's nvJPEG decode (``engine/crates/frame_engine/``). Every other name starts with
 ``cpu_`` and says why the engine decoded the photo on a CPU, inside the engine
 (``engine/crates/frame_engine/src/host/``), for an image nvJPEG does not take: the reason is one of
-:data:`CPU_REASONS` (``engine/crates/frame_engine/src/jpeg_header.rs`` ``route``), and the engine's answer
-carries ``cpu_<reason>`` as its ``decode_route``. Python decodes no photo: one the engine cannot
+:data:`CPU_REASONS`, and the engine's answer carries ``cpu_<reason>`` as its ``decode_route``. Every
+reason but ``raw`` comes from the JPEG header route (``engine/crates/frame_engine/src/jpeg_header.rs``
+``route``); ``raw`` comes from the host container (``engine/crates/frame_engine/src/photo/source.rs``
+``decide``): a camera RAW is never a JPEG, so its route names LibRaw's container instead of ``not_jpeg``. Python decodes no photo: one the engine cannot
 answer fails (``engine_unavailable``, ``decode_failed``) and carries no route.
 
 The Prometheus counter ``op_decode_route_total``, the images document's ``decode_route`` and the
@@ -16,8 +18,8 @@ from __future__ import annotations
 
 GPU = 'gpu'
 
-#: Why the engine decodes an image on the host (the ``reason`` of a ``cpu`` route in
-#: ``engine/crates/frame_engine/src/jpeg_header.rs``).
+#: Why the engine decodes an image on the host: the ``reason`` of a ``cpu`` route in
+#: ``engine/crates/frame_engine/src/jpeg_header.rs``, and ``raw`` from ``photo/source.rs`` ``decide``.
 CPU_REASONS: tuple[str, ...] = (
     'not_jpeg',
     'precision',
@@ -26,6 +28,7 @@ CPU_REASONS: tuple[str, ...] = (
     'truncated',
     'small',
     'over_cap',
+    'raw',
 )
 
 #: What the engine answers instead of ``ok``: it decoded nothing.

@@ -12,7 +12,14 @@ from src.domain.decode_route import CPU_REASONS, DECODE_ROUTES, PREP_STATUSES, c
 
 ENGINE_SRC = Path(__file__).resolve().parents[1] / 'engine' / 'crates' / 'frame_engine' / 'src'
 #: The files whose non-test code gives a photo a status instead of pixels.
-STATUS_FILES = ('photo/mod.rs', 'photo/calls.rs', 'engine/gpu.rs', 'host/mod.rs', 'photo/source.rs')
+STATUS_FILES = (
+    'photo/mod.rs',
+    'photo/calls.rs',
+    'engine/gpu.rs',
+    'host/mod.rs',
+    'host/raw.rs',
+    'photo/source.rs',
+)
 
 
 def _production(rel: str) -> str:
@@ -29,6 +36,12 @@ def _route_reasons() -> tuple[set[str], set[str]]:
     return cpu, set(re.findall(r'Refused\("(\w+)"\)', text))
 
 
+def _container_reasons() -> set[str]:
+    """The reasons ``photo/source.rs`` ``decide`` gives a photo the JPEG route did not: the host container
+    names the route (``cpu_raw`` for a camera RAW)."""
+    return set(re.findall(r'"cpu_(\w+)"\.to_owned\(\)', _production('photo/source.rs')))
+
+
 def _engine_statuses() -> set[str]:
     """The literals the engine answers a photo with: ``Ok("..")``, ``Err("..")``, ``Status("..")``
     and ``refused(&plan, "..")`` in the files that decide a photo's outcome."""
@@ -37,6 +50,12 @@ def _engine_statuses() -> set[str]:
         text = _production(rel)
         found |= set(re.findall(r'(?:Ok|Err|Status)\("(\w+)"\)', text))
         found |= set(re.findall(r'refused\(&plan, "(\w+)"\)', text))
+        # a host refusal names its status (`status: "huge"`) and LibRaw's codes map to (status, reason)
+        if rel.startswith('host/'):
+            found |= set(re.findall(r'\bstatus: "(\w+)"', text))
+            found |= set(
+                re.findall(r'\("(\w+)", "(?:unsupported|corrupt|too_large|other)"\)', text)
+            )
     return found
 
 
@@ -51,13 +70,22 @@ def test_every_status_the_engine_answers_is_a_known_status() -> None:
 
 def test_every_reason_the_engine_decodes_on_the_host_has_a_route() -> None:
     cpu, _ = _route_reasons()
-    assert cpu == set(CPU_REASONS), (cpu, CPU_REASONS)
-    for reason in cpu:
+    named_by_container = _container_reasons()
+    assert named_by_container == {'raw'}, named_by_container
+    assert cpu | named_by_container == set(CPU_REASONS), (cpu, CPU_REASONS)
+    assert not cpu & named_by_container
+    for reason in cpu | named_by_container:
         assert f'cpu_{reason}' in DECODE_ROUTES
 
 
 def test_a_reason_the_engine_decodes_is_not_also_a_status_it_refuses_with() -> None:
     assert not set(CPU_REASONS) & set(PREP_STATUSES)
+
+
+def test_a_camera_raw_has_its_own_host_route_after_the_jpeg_ones() -> None:
+    assert 'cpu_raw' in DECODE_ROUTES
+    assert check_route('cpu_raw') == 'cpu_raw'
+    assert CPU_REASONS[-1] == 'raw'
 
 
 def test_an_over_cap_photo_has_its_own_host_route() -> None:

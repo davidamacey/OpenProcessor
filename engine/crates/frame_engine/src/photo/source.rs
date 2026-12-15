@@ -126,7 +126,12 @@ pub fn decide(
                 reserve: budget::host_reserve_bytes(need, admitted.size, &written(admitted.size)),
                 host_need: admitted.need,
                 reduced: (!admitted.scale.is_one()).then_some(admitted.container),
-                decode_route: format!("cpu_{reason}"),
+                // a camera RAW is never a JPEG, so the JPEG route's `not_jpeg` is replaced by the container
+                decode_route: if admitted.container == "raw" {
+                    "cpu_raw".to_owned()
+                } else {
+                    format!("cpu_{reason}")
+                },
                 icc: admitted.icc,
                 components: 3,
             })

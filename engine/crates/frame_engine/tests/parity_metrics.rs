@@ -7,7 +7,7 @@
 use std::collections::BTreeMap;
 
 use frame_engine::metrics::{
-    ByCode, ByContainer, ByImage, ByKind, ByModelCall, ByOutcome, Metrics,
+    ByCode, ByContainer, ByImage, ByKind, ByModelCall, ByOutcome, ByRefusal, Metrics,
 };
 use frame_engine::models::metrics::{ByExecutor, ByModel};
 use serde_json::Value;
@@ -43,6 +43,12 @@ fn used() -> std::sync::Arc<Metrics> {
     m.reduced_decodes
         .get_or_create(&ByContainer {
             container: "jpeg".into(),
+        })
+        .inc();
+    m.host_refusals
+        .get_or_create(&ByRefusal {
+            container: "raw".into(),
+            reason: "corrupt".into(),
         })
         .inc();
     let by_model = || ByModel {

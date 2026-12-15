@@ -12,6 +12,11 @@ fn corpus(name: &str) -> Bytes {
     Bytes::from(std::fs::read(format!("{CORPUS}/{name}")).expect("corpus file"))
 }
 
+fn raw_corpus(name: &str) -> Bytes {
+    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/golden/raw");
+    Bytes::from(std::fs::read(format!("{dir}/{name}")).expect("raw corpus file"))
+}
+
 fn size_of(a: &PhotoAnswer) -> Option<Vec<i32>> {
     match output(a, "size") {
         Some(Tensor::Int32 { data, .. }) => Some(data.clone()),
@@ -49,6 +54,53 @@ async fn host_route_photos_are_decoded_on_the_lane_and_answer_their_route_and_up
         );
     }
     assert_released(&b).await;
+}
+
+#[tokio::test]
+async fn a_camera_raw_is_decoded_on_the_lane_and_answers_the_cpu_raw_route_with_the_tag_it_applied()
+{
+    let b = bed();
+    // 32 x 24 stored; the tags that turn the picture by a quarter answer 24 x 32
+    for (file, size, frame) in [
+        ("rggb_o1.dng", [32, 24], 1),
+        ("rggb_o6.dng", [24, 32], 6),
+        ("rggb_o3.dng", [32, 24], 3),
+    ] {
+        let answer = b
+            .flow
+            .process(photo_of(raw_corpus(file), INGEST))
+            .await
+            .expect("answer");
+        assert_eq!(
+            (answer.status.as_str(), answer.decode_route.as_str()),
+            ("ok", "cpu_raw"),
+            "{file}"
+        );
+        assert_eq!(size_of(&answer), Some(size.to_vec()), "{file}");
+        assert_eq!(frame_of(&answer), Some(vec![frame]), "{file}");
+    }
+    assert_released(&b).await;
+}
+
+#[test]
+fn a_raw_decoded_reduced_is_counted_under_the_container_raw() {
+    let dng = raw_corpus("rggb_o1.dng");
+    let decide = |max_megapixels: f64| {
+        source::decide(
+            &dng,
+            route(&dng, 0.0, 100.0),
+            max_megapixels,
+            &op_config::formats::decoders_of_setting(None).unwrap(),
+            &[],
+            |_| vec![640],
+        )
+        .expect("decided")
+    };
+    assert_eq!(decide(100.0).reduced, None);
+    // 192 pixels is a half of the 32 x 24 file's sides
+    let reduced = decide(0.000_192);
+    assert_eq!(reduced.reduced, Some("raw"));
+    assert_eq!(reduced.decode_route, "cpu_raw");
 }
 
 fn frame_of(a: &PhotoAnswer) -> Option<Vec<i32>> {
@@ -288,6 +340,7 @@ fn every_decode_route_of_the_contract_is_one_the_source_decides() {
             "cpu_small" => decide(&corpus("jpeg_baseline_420_small.jpg"), 1.0, 100.0),
             // a cap of 0.0001 MP (100 pixels) is below the small file's header
             "cpu_over_cap" => decide(&corpus("jpeg_baseline_420_small.jpg"), 0.0, 0.0001),
+            "cpu_raw" => decide(&raw_corpus("rggb_o1.dng"), 0.0, 100.0),
             "none" => decide(&corpus("damaged_soi_only.jpg"), 0.0, 100.0)
                 .map_err(|_| ())
                 .err()

@@ -105,6 +105,8 @@ pub enum CpuReason {
     Small,
     /// A baseline JPEG larger than the frame cap, decoded reduced on the host.
     OverCap,
+    /// A camera RAW, developed by LibRaw on the host (`photo/source.rs` `decide`, from the container).
+    Raw,
 }
 
 /// `decode_route`: which decoder produced the pixels (`decode_routes` of the contract).
@@ -120,7 +122,7 @@ pub enum DecodeRoute {
 
 impl DecodeRoute {
     /// Every route, with the name the engine writes.
-    pub const ALL: [(Self, &'static str); 9] = [
+    pub const ALL: [(Self, &'static str); 10] = [
         (Self::Gpu, "gpu"),
         (Self::Cpu(CpuReason::NotJpeg), "cpu_not_jpeg"),
         (Self::Cpu(CpuReason::Precision), "cpu_precision"),
@@ -129,6 +131,7 @@ impl DecodeRoute {
         (Self::Cpu(CpuReason::Truncated), "cpu_truncated"),
         (Self::Cpu(CpuReason::Small), "cpu_small"),
         (Self::Cpu(CpuReason::OverCap), "cpu_over_cap"),
+        (Self::Cpu(CpuReason::Raw), "cpu_raw"),
         (Self::None, "none"),
     ];
 

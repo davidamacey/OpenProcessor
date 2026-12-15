@@ -135,6 +135,7 @@
     "cpu_truncated",
     "cpu_small",
     "cpu_over_cap",
+    "cpu_raw",
     "none"
   ],
   "derivatives": {

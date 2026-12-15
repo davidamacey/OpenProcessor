@@ -8,7 +8,7 @@
 use std::convert::Infallible;
 use std::future::Future;
 use std::sync::atomic::AtomicU64;
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, LazyLock, OnceLock};
 
 use bytes::Bytes;
 use http_body_util::Full;
@@ -65,6 +65,26 @@ pub struct ByCause {
 pub struct ByContainer {
     /// The container the photo was in: `jpeg`, `heif`, `png`, `jxl`, `jp2`, `psd`, `svg` or `image`.
     pub container: String,
+}
+
+/// Label set of a series split by the container of a refused photo and why it was refused.
+#[derive(Clone, Debug, Hash, PartialEq, Eq, EncodeLabelSet)]
+pub struct ByRefusal {
+    /// The container the photo was in (as [`ByContainer`]; `image` also holds a file no decoder named).
+    pub container: String,
+    /// `unsupported`, `corrupt`, `too_large` or `other`: one closed list for every container.
+    pub reason: String,
+}
+
+/// The host route's refusals. The route is called from the decode lanes and the admission step, which hold no
+/// handle to the metrics, so the counter is process-wide (one engine per process, one registry) and
+/// [`Metrics::new`] registers this same family.
+static HOST_REFUSALS: LazyLock<Family<ByRefusal, Counter>> = LazyLock::new(Family::default);
+
+/// The counter of photos the host route refused, by container and reason.
+#[must_use]
+pub fn host_refusals() -> &'static Family<ByRefusal, Counter> {
+    &HOST_REFUSALS
 }
 
 /// Label set of a series split by the kind of a memory lease.
@@ -131,6 +151,8 @@ pub struct Metrics {
     pub host_decode_in_use: Gauge,
     /// Photos decoded reduced because they were larger than the frame cap, by container.
     pub reduced_decodes: Family<ByContainer, Counter>,
+    /// Photos the host route refused in admission or decode, by container and reason.
+    pub host_refusals: Family<ByRefusal, Counter>,
     /// Failed model-server calls, by model, gRPC status and reason.
     pub triton_errors: Family<ByModelCall, Counter>,
     /// Requests answered `DEADLINE_EXCEEDED`, by the stage they were last in.
@@ -239,6 +261,12 @@ fn register_work_series(registry: &mut Registry, m: &Metrics) {
         "op_frame_engine_reduced_decodes",
         "Photos decoded reduced because they were larger than the frame cap, by container.",
         m.reduced_decodes.clone(),
+    );
+    register(
+        registry,
+        "op_frame_engine_host_refusals",
+        "Photos the host route refused in admission or decode, by container and reason (unsupported, corrupt, too_large or other).",
+        m.host_refusals.clone(),
     );
     register(
         registry,
@@ -353,6 +381,7 @@ impl Metrics {
             budget_waits: Family::default(),
             host_decode_in_use: Gauge::default(),
             reduced_decodes: Family::default(),
+            host_refusals: host_refusals().clone(),
             triton_errors: Family::default(),
             deadlines: Family::default(),
             outcomes: Family::default(),

@@ -62,7 +62,11 @@ def test_the_lists_the_code_reads_are_the_tables_kinds() -> None:
     ) == limits.MEMBER_EXTENSIONS
     assert set(TIFF_SUFFIXES) == {r.extension for r in table.ROWS if r.decoder == 'tiff'}
     assert CurationConfig().upload_accepted_extensions == upload_extensions()
-    assert upload_extensions() == (*photo_extensions(), *limits.VIDEO_EXTENSIONS)
+    assert upload_extensions() == (
+        *photo_extensions(),
+        *(r.extension for r in rows_of_kind('raw')),
+        *limits.VIDEO_EXTENSIONS,
+    )
 
 
 def test_the_raw_names_are_the_tables_raw_rows() -> None:
@@ -73,12 +77,21 @@ def test_the_raw_names_are_the_tables_raw_rows() -> None:
     assert set(RAW_CANDIDATE_SUFFIXES) == {*RAW_SUFFIXES, *TIFF_SUFFIXES}
 
 
+def test_a_camera_raw_is_uploadable_and_read_by_libraw_alone() -> None:
+    raw = tuple(r.extension for r in rows_of_kind('raw'))
+    assert set(raw) <= set(upload_extensions())
+    assert {r.decoder for r in rows_of_kind('raw')} == {'libraw'}
+    assert table.extensions_of_decoder('libraw') == raw
+
+
 def test_an_upload_setting_may_only_narrow_the_table(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv('OP_UPLOAD_ACCEPTED_EXTENSIONS', ' .PNG, .avif ,')
     assert CurationConfig.from_env().upload_accepted_extensions == ('.png', '.avif')
     monkeypatch.setenv('OP_UPLOAD_ACCEPTED_EXTENSIONS', '.mov,.mp4')
     assert CurationConfig.from_env().upload_accepted_extensions == ('.mov', '.mp4')
-    for widened in ('.jpg,.docx', '.mkv', '.cr2', ','):
+    monkeypatch.setenv('OP_UPLOAD_ACCEPTED_EXTENSIONS', '.cr2,.dng,.jpg')
+    assert CurationConfig.from_env().upload_accepted_extensions == ('.cr2', '.dng', '.jpg')
+    for widened in ('.jpg,.docx', '.mkv', '.xmp', ','):
         monkeypatch.setenv('OP_UPLOAD_ACCEPTED_EXTENSIONS', widened)
         with pytest.raises(ValueError, match='OP_UPLOAD_ACCEPTED_EXTENSIONS'):
             CurationConfig.from_env()

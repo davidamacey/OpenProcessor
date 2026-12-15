@@ -9,11 +9,17 @@
 //! `/proc/self/clear_refs`) over the decode, the file read included. A fresh process keeps the
 //! allocator's retained free memory from hiding the peak.
 //!
+//! Camera RAW is measured on DNG files written at test time (`raw_support`): an RGGB mosaic at full size and
+//! at half size (LibRaw's half-size mode), and a four-colour linear raw (the worst path of the floor).
+//!
 //! HEIF, JPEG XL and JPEG 2000 have no encoder in the tree, so their paths are not measured here.
 
 #[path = "large_jpeg_support/mod.rs"]
 #[expect(dead_code, reason = "the square helpers are the reduced-decode tests'")]
 mod large_jpeg_support;
+
+#[path = "raw_support/mod.rs"]
+mod raw_support;
 
 use std::fmt::Write as _;
 use std::io::Cursor;
@@ -195,6 +201,13 @@ fn cases() -> Vec<(&'static str, Vec<u8>, f64)> {
         ("gif", encode(&small, gw, gh, ImageFormat::Gif), 100.0),
         ("psd", psd(&mid, (w, h)), 100.0),
         ("svg", svg(), 100.0),
+        ("raw mosaic", raw_support::dng(4000, 3000, 1), 100.0),
+        ("raw mosaic 1/2", raw_support::dng(4000, 3000, 1), 3.0),
+        (
+            "raw 4-colour linear",
+            raw_support::dng(2000, 1500, 4),
+            100.0,
+        ),
     ]
 }
 

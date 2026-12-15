@@ -1,0 +1,143 @@
+{
+  "libraw": "0.22.3",
+  "generated_by": "scripts/codegen/frame_engine_raw_corpus.py",
+  "develop": "dcraw_emu -w -o 1 -g 2.4 12.92 -q 3 -H 0",
+  "cases": [
+    {
+      "file": "rggb_o1.dng",
+      "reference": "rggb_o1.rgb",
+      "width": 32,
+      "height": 24,
+      "stored_order": true,
+      "scale": [
+        1,
+        1
+      ]
+    },
+    {
+      "file": "rggb_o2.dng",
+      "reference": "rggb_o2.rgb",
+      "width": 32,
+      "height": 24,
+      "stored_order": false,
+      "scale": [
+        1,
+        1
+      ]
+    },
+    {
+      "file": "rggb_o3.dng",
+      "reference": "rggb_o3.rgb",
+      "width": 32,
+      "height": 24,
+      "stored_order": false,
+      "scale": [
+        1,
+        1
+      ]
+    },
+    {
+      "file": "rggb_o4.dng",
+      "reference": "rggb_o4.rgb",
+      "width": 32,
+      "height": 24,
+      "stored_order": false,
+      "scale": [
+        1,
+        1
+      ]
+    },
+    {
+      "file": "rggb_o5.dng",
+      "reference": "rggb_o5.rgb",
+      "width": 24,
+      "height": 32,
+      "stored_order": false,
+      "scale": [
+        1,
+        1
+      ]
+    },
+    {
+      "file": "rggb_o6.dng",
+      "reference": "rggb_o6.rgb",
+      "width": 24,
+      "height": 32,
+      "stored_order": false,
+      "scale": [
+        1,
+        1
+      ]
+    },
+    {
+      "file": "rggb_o7.dng",
+      "reference": "rggb_o7.rgb",
+      "width": 24,
+      "height": 32,
+      "stored_order": false,
+      "scale": [
+        1,
+        1
+      ]
+    },
+    {
+      "file": "rggb_o8.dng",
+      "reference": "rggb_o8.rgb",
+      "width": 24,
+      "height": 32,
+      "stored_order": false,
+      "scale": [
+        1,
+        1
+      ]
+    },
+    {
+      "file": "bggr_o1.dng",
+      "reference": "bggr_o1.rgb",
+      "width": 32,
+      "height": 24,
+      "stored_order": true,
+      "scale": [
+        1,
+        1
+      ]
+    },
+    {
+      "file": "linear4_o1.dng",
+      "reference": "linear4_o1.rgb",
+      "width": 32,
+      "height": 24,
+      "stored_order": true,
+      "scale": [
+        1,
+        1
+      ]
+    },
+    {
+      "file": "rggb_o1.dng",
+      "reference": "rggb_o1_half.rgb",
+      "width": 16,
+      "height": 12,
+      "stored_order": true,
+      "scale": [
+        1,
+        2
+      ]
+    }
+  ],
+  "refused": [
+    {
+      "file": "truncated.dng",
+      "statuses": [
+        "corrupt"
+      ]
+    },
+    {
+      "file": "bad_offset.dng",
+      "statuses": [
+        "corrupt",
+        "decoder"
+      ]
+    }
+  ]
+}

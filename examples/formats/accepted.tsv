@@ -2,7 +2,8 @@
 # start with # are comments. Python reads it as src/domain/accepted_formats.py, Rust as
 # engine/crates/op_config/src/formats.rs (embedded at build time); no other list of extensions exists.
 # kind: photo (decoded by the engine, by content), video, track, member (a sidecar of a photo) or raw
-# (a camera RAW candidate). decoder: the library that reads the content (none for non-photos).
+# (a camera RAW: decoded by LibRaw on the engine when the embedded JPEG does not serve, and paired by stem
+# with its JPEG). decoder: the library that reads the content (none for non-photos).
 # media_type is the IANA type, "-" where none exists.
 extension	media_type	kind	decoder	note
 .jpg	image/jpeg	photo	jpeg	JPEG by content; nvJPEG on the GPU, libjpeg-turbo on the CPU
@@ -18,9 +19,9 @@ extension	media_type	kind	decoder	note
 .gif	image/gif	photo	image	first frame
 .bmp	image/bmp	photo	image	BMP by content
 .webp	image/webp	photo	image	WebP by content
-.tif	image/tiff	photo	tiff	a TIFF may be a camera RAW: the front decides by content
-.tiff	image/tiff	photo	tiff	TIFF, the long suffix
-.sti	image/tiff	photo	tiff	Sinar back: a TIFF by content; refused by name when its sample sizes are unreadable
+.tif	image/tiff	photo	tiff	a TIFF whose content is a camera RAW is decoded as the RAW
+.tiff	image/tiff	photo	tiff	TIFF, the long suffix; a TIFF whose content is a camera RAW is decoded as the RAW
+.sti	image/tiff	photo	tiff	Sinar back: a TIFF by content (a TIFF whose content is a camera RAW is decoded as the RAW); refused by name when its sample sizes are unreadable
 .jxl	image/jxl	photo	jxl-oxide	JPEG XL, pure Rust, behind a panic guard
 .jp2	image/jp2	photo	jpeg2k	JPEG 2000 file format
 .j2k	image/j2c	photo	jpeg2k	JPEG 2000 raw codestream
@@ -35,32 +36,32 @@ extension	media_type	kind	decoder	note
 .xmp	application/rdf+xml	member	none	XMP sidecar: a member of its photo
 .srt	application/x-subrip	member	none	SubRip subtitles: a member of the video of the same name; read as WebVTT captions
 .vtt	text/vtt	member	none	WebVTT subtitles: a member of the video of the same name
-.3fr	-	raw	exiftool	camera RAW by ExifTool FileType; the front decides by content and reads the embedded JPEG
-.ari	-	raw	exiftool	camera RAW suffix
-.arw	-	raw	exiftool	camera RAW suffix
-.cr2	-	raw	exiftool	camera RAW suffix
-.cr3	-	raw	exiftool	camera RAW suffix
-.crw	-	raw	exiftool	camera RAW suffix
-.dcr	-	raw	exiftool	camera RAW suffix
-.dng	-	raw	exiftool	camera RAW suffix
-.erf	-	raw	exiftool	camera RAW suffix
-.fff	-	raw	exiftool	camera RAW suffix
-.gpr	-	raw	exiftool	camera RAW suffix
-.iiq	-	raw	exiftool	camera RAW suffix
-.kdc	-	raw	exiftool	camera RAW suffix
-.mef	-	raw	exiftool	camera RAW suffix
-.mos	-	raw	exiftool	camera RAW suffix
-.mrw	-	raw	exiftool	camera RAW suffix
-.nef	-	raw	exiftool	camera RAW suffix
-.nrw	-	raw	exiftool	camera RAW suffix
-.orf	-	raw	exiftool	camera RAW suffix
-.ori	-	raw	exiftool	camera RAW suffix
-.pef	-	raw	exiftool	camera RAW suffix
-.raf	-	raw	exiftool	camera RAW suffix
-.raw	-	raw	exiftool	camera RAW suffix
-.rw2	-	raw	exiftool	camera RAW suffix
-.rwl	-	raw	exiftool	camera RAW suffix
-.sr2	-	raw	exiftool	camera RAW suffix
-.srf	-	raw	exiftool	camera RAW suffix
-.srw	-	raw	exiftool	camera RAW suffix
-.x3f	-	raw	exiftool	camera RAW suffix
+.3fr	-	raw	libraw	camera RAW by ExifTool FileType: the embedded JPEG when its long side is at least 3,000 px, else decoded in full by LibRaw on the engine
+.ari	-	raw	libraw	camera RAW suffix
+.arw	-	raw	libraw	camera RAW suffix
+.cr2	-	raw	libraw	camera RAW suffix
+.cr3	-	raw	libraw	camera RAW suffix
+.crw	-	raw	libraw	camera RAW suffix
+.dcr	-	raw	libraw	camera RAW suffix
+.dng	-	raw	libraw	camera RAW suffix
+.erf	-	raw	libraw	camera RAW suffix
+.fff	-	raw	libraw	camera RAW suffix
+.gpr	-	raw	libraw	camera RAW suffix
+.iiq	-	raw	libraw	camera RAW suffix
+.kdc	-	raw	libraw	camera RAW suffix
+.mef	-	raw	libraw	camera RAW suffix
+.mos	-	raw	libraw	camera RAW suffix
+.mrw	-	raw	libraw	camera RAW suffix
+.nef	-	raw	libraw	camera RAW suffix
+.nrw	-	raw	libraw	camera RAW suffix
+.orf	-	raw	libraw	camera RAW suffix
+.ori	-	raw	libraw	camera RAW suffix
+.pef	-	raw	libraw	camera RAW suffix
+.raf	-	raw	libraw	camera RAW suffix
+.raw	-	raw	libraw	camera RAW suffix
+.rw2	-	raw	libraw	camera RAW suffix
+.rwl	-	raw	libraw	camera RAW suffix
+.sr2	-	raw	libraw	camera RAW suffix
+.srf	-	raw	libraw	camera RAW suffix
+.srw	-	raw	libraw	camera RAW suffix
+.x3f	-	raw	libraw	camera RAW suffix
