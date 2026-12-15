@@ -140,13 +140,14 @@ def start(
             return await start_source_run(session, pid, source, scan=scan)
 
     result = asyncio.run(go())
-    assert isinstance(result, uuid.UUID)
     if poll:
+        assert result is True  # start_poll answers whether it queued the poll, not the job
         (job,) = sql(
             pg_of(),
             "SELECT id FROM jobs WHERE kind = 'source_poll' ORDER BY created_at DESC LIMIT 1",
         )[0]
         return job
+    assert isinstance(result, uuid.UUID)
     return result
 
 
