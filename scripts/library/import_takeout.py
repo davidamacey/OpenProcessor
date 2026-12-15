@@ -47,7 +47,7 @@ import contextlib
 from scripts.lib import api_auth
 from scripts.library import _import_common as common, _takeout_pairing as pairing
 from scripts.library._import_common import EXIT_BAD_OPTION, EXIT_FAILED, EXIT_PRECONDITION
-from src.services.curation.bulk_ingest.limits import DEFAULT_EXTENSIONS
+from src.services.curation.bulk_ingest.limits import DEFAULT_EXTENSIONS, VIDEO_EXTENSIONS
 
 
 if TYPE_CHECKING:
@@ -59,7 +59,6 @@ DEFAULT_YEAR_PATTERN = r'^Photos from \d{4}$'
 SKIPPED_FOLDERS = frozenset({'Trash', 'Bin', 'Locked Folder'})
 PLAIN_FOLDERS = frozenset({'Archive'})
 """Folders that hold photos but are no album (a photo's ``archived`` flag is read from its metadata)."""
-VIDEO_EXTENSIONS = frozenset({'.mp4', '.mov', '.m4v', '.avi', '.mkv', '.3gp', '.webm', '.mpg'})
 ALBUM_FILE = 'metadata.json'
 ARCHIVE_NAME = re.compile(r'^(?P<stem>takeout-\d{8}T\d{6}Z)-(?P<n>\d{3})\.zip$')
 DEFAULT_MAX_UNPACKED_BYTES = 2 * 10**12
