@@ -46,6 +46,7 @@ import plate_reader_source as shipped
 from onnx import numpy_helper
 from safetensors import safe_open
 
+from src.utils.http_download import sha256_file
 from weights import common, plate_reader_numpy, reference
 
 
@@ -406,7 +407,7 @@ def from_model(
         raise common.ConversionError(
             f'weights of the source graph that nothing converts: {unused[:6]}'
         )
-    source = common.SourceEntry(name=onnx_path.name, url=url, sha256=common.sha256_file(onnx_path))
+    source = common.SourceEntry(name=onnx_path.name, url=url, sha256=sha256_file(onnx_path))
     return Loaded(spec, tensors, source, onnx_path, alphabet, cuts)
 
 

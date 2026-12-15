@@ -27,6 +27,7 @@ from typing import Any
 
 import numpy as np
 
+from src.utils.http_download import sha256_file
 from weights import clip_text, common, pe, reference
 
 
@@ -128,7 +129,7 @@ def load_checkpoint(
     """The text tower of a PE-Core ``.pt`` through ``perception_models``' own loader."""
     module = pe.import_pe(perception_models_path)
     model = module.CLIP.from_config(variant, pretrained=True, checkpoint_path=str(path))
-    source = common.SourceEntry(name=path.name, url=url, sha256=common.sha256_file(path))
+    source = common.SourceEntry(name=path.name, url=url, sha256=sha256_file(path))
     return from_model(model, source, variant.lower().removeprefix('pe-'))
 
 

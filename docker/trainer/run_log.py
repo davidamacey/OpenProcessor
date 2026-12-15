@@ -67,14 +67,15 @@ def tee_to_run_log(run_log_path: Path) -> Iterator[None]:
 
         def write(self, data: str) -> int:
             for s in self._streams:
-                with contextlib.suppress(Exception):
+                # A broken stream cannot be reported on a stream that is this tee: it would recurse.
+                with contextlib.suppress(OSError, ValueError):
                     s.write(data)
                     s.flush()
             return len(data)
 
         def flush(self) -> None:
             for s in self._streams:
-                with contextlib.suppress(Exception):
+                with contextlib.suppress(OSError, ValueError):
                     s.flush()
 
         def isatty(self) -> bool:
@@ -87,5 +88,5 @@ def tee_to_run_log(run_log_path: Path) -> Iterator[None]:
     finally:
         sys.stdout = orig_stdout
         sys.stderr = orig_stderr
-        with contextlib.suppress(Exception):
+        with contextlib.suppress(OSError):
             fp.close()

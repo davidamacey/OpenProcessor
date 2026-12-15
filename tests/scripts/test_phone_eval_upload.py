@@ -509,11 +509,6 @@ def test_the_answer_items_of_the_phone_routes_are_read_by_one_function() -> None
     assert rows.item_state({'ref': 'a', 'state': 'absent'}) == 'absent'
     with pytest.raises(KeyError):
         rows.item_state({'ref': 'a'})
-    assert [len(b) for b in rows.batched([{'ref': str(i)} for i in range(1_200)], 500)] == [
-        500,
-        500,
-        200,
-    ]
 
 
 # ------------------------------------------------------------------ trigger cost

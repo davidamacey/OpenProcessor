@@ -25,6 +25,8 @@ import pytest
 from onnx import TensorProto, helper, numpy_helper
 from safetensors.numpy import load_file, save_file
 
+from src.utils.http_download import sha256_file
+
 
 ROOT = Path(__file__).resolve().parents[2]
 for _dir in (ROOT / 'export', ROOT, Path(__file__).resolve().parent):
@@ -470,7 +472,7 @@ def test_the_real_export_hands_its_loader_the_source_url_model_json_records(
 
     def loader_of_the_real_entry(path: Path, *args: str, **_: Any) -> None:
         url = args[-1]
-        common.SourceEntry(name=path.name, url=url, sha256=common.sha256_file(path))
+        common.SourceEntry(name=path.name, url=url, sha256=sha256_file(path))
         seen.append(url)
         raise _LoaderReachedError
 

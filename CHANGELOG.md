@@ -140,6 +140,12 @@ This section is the content of 0.8.0 so far: the GPU work moves from NVIDIA Trit
 
 ### Fixed
 
+- **The two VLM vocabulary routes no longer serve an old state when the config store cannot be read.** `GET /regions/vocabulary` and `GET /config/vocabulary` answer 503 `config_store_unavailable` (logged) instead of swallowing the failure and showing the previous VLM endpoints as current.
+- **Project stats say "unknown" for bytes they cannot read.** `stats.disk.exports_bytes` and `uploads_bytes` are `null`, not 0, when a folder cannot be read, and that answer is not cached.
+- **An unreadable worker heartbeat counts as busy.** The delete and archive check no longer reads a project as idle when a fresh detection-worker liveness file cannot be read or parsed; a file nobody wrote for a heartbeat window is still stale, and one that vanished between the listing and the read is skipped.
+- **The trainer fails early when it cannot write `class_remap.json`.** A whole-export run stops before it trains, with an error that names the file, instead of training a model that promote then refuses.
+- **The Google Takeout importer lists the video types the server accepts.** `import_takeout.py` read its own list; it now reads the product's.
+- **`eval_regions_vs_gt.py` reads datasets through the importer.** It needs a `data.yaml` or a names file (`classes.txt`, `obj.names`, `names.txt`) beside `images/`, and its split key for `valid:` is `val`; a dataset with no split keys is `all`.
 - **The Android core builds in release again.** The workspace's release profile strips symbols, which removed the UniFFI metadata the bindings generator reads, so `build_core.sh` stopped with "No UniFFI metadata found". The library is built unstripped, read by the generator, and the copies that ship are stripped afterwards.
 - **The phone viewers draw the faces and plates you hid.** The detail the phone reads already named the blur and cover boxes (`redact`, `redact_pending`), but neither app drew them, so a face or plate hidden in the library showed on the phone. The viewer of both apps now draws the served boxes over the picture (blur or opaque fill), shows a placeholder while the boxes are unread or pending, plays no clip and runs no Live Text for a covered photo. The grids and the album covers draw them over their thumbnails too: the cells on screen ask `POST /library/phone/photos/redaction` for them (up to 200 photos), because the sync feed carries no boxes and a stored box would go stale when a privacy setting or an analysis changes.
 - **The open-vocabulary sweep and drain find the photos ingest marked pending.** The pending-photo read left out every row with no reason (`reason IS DISTINCT FROM NULL` is false for a NULL reason), so the sweep started no drain and a drain read nothing.
@@ -206,6 +212,7 @@ that need you.
   cluster representatives and dataset import entries page by `next_cursor`; the installer's `--gpu-plan triton=N` is
   `engine=N`; `./openprocessor identity-text purge` is `plate-text purge`, and `download status`,
   `make download-face-models` and `make download-paddleocr` are gone.
+- **Promote refuses a training run that has no `class_remap.json`, and `force` no longer bypasses it.** Who: anyone promoting a run trained before v0.4.0. What you see: 422 `class_remap_missing` with `force_allowed: false`. What to do: retrain the run on 0.8.0; the trainer has written the file for every run since v0.4.0 (commit `749a76894b`), so a recent run is unaffected.
 
 ## [0.7.0] - 2026-12-08
 

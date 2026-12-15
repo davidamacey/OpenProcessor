@@ -39,6 +39,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import itertools
 import json
 import os
 import statistics
@@ -172,10 +173,6 @@ def _load(images: Path, limit: int, repeat: int = 1) -> list[bytes]:
     if not files:
         sys.exit(f'no images in {images}')
     return [p.read_bytes() for p in files] * repeat
-
-
-def _batches(data: list[bytes], size: int) -> list[list[bytes]]:
-    return [data[i : i + size] for i in range(0, len(data), size)]
 
 
 def _frame_all(batch: list[bytes]) -> bytes:
@@ -341,7 +338,7 @@ def measure(name: str, data: list[bytes], batch_size: int, concurrency: int) -> 
     sp = psutil.Process(server.pid)
     me = psutil.Process()
     try:
-        batches = _batches(data, batch_size)
+        batches = [list(b) for b in itertools.batched(data, batch_size)]
         asyncio.run(_run_client(name, port, batches[: max(concurrency, 2)], concurrency))  # warm-up
         peak = _RssPeak(sp)
         peak.start()

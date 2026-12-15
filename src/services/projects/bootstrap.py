@@ -115,13 +115,17 @@ async def shutdown_project_registry(task: Any | None) -> None:
     """Cancel the poll task ``startup_bootstrap_project_registry``
     started, and swallow the resulting ``CancelledError``."""
     import asyncio
-    import contextlib
 
     if task is None:
         return
     task.cancel()
-    with contextlib.suppress(asyncio.CancelledError, Exception):
+    try:
         await task
+    except asyncio.CancelledError:
+        pass
+    except Exception:
+        # Shutdown goes on; a poll that had already died is reported with its traceback.
+        logger.exception('project_registry_poll_ended_with_error')
 
 
 _BOOTSTRAP_RETRY_INITIAL_S = 1.0

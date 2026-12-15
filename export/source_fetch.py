@@ -15,12 +15,13 @@ Hugging Face Hub file URLs (``resolve/<commit>/<file>``, https://huggingface.co/
 
 from __future__ import annotations
 
-import hashlib
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 from urllib.parse import urlparse
 
 import requests
+
+from src.utils.http_download import sha256_file
 
 
 if TYPE_CHECKING:
@@ -61,14 +62,6 @@ class SourceFile:
         return cls(name, tuple(p.url for p in pins), first.sha256, first.size_bytes)
 
 
-def sha256_of(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open('rb') as f:
-        for block in iter(lambda: f.read(BLOCK), b''):
-            digest.update(block)
-    return digest.hexdigest()
-
-
 def _stream(url: str, start: int) -> tuple[int, Iterator[bytes]]:
     """``(status, blocks)`` of ``url`` from byte ``start``; the one place that touches the network."""
     headers = {'Range': f'bytes={start}-'} if start else {}
@@ -107,7 +100,7 @@ def fetch(source: SourceFile, folder: Path) -> Path:
     """
     dest = folder / source.name
     if dest.is_file():
-        if sha256_of(dest) == source.sha256:
+        if sha256_file(dest) == source.sha256:
             return dest
         dest.unlink()
     folder.mkdir(parents=True, exist_ok=True)
@@ -119,7 +112,7 @@ def fetch(source: SourceFile, folder: Path) -> Path:
         except (requests.RequestException, OSError, SourceError) as exc:
             failures.append(f'{url}: {type(exc).__name__}: {exc}')
             continue
-        got = sha256_of(partial)
+        got = sha256_file(partial)
         if got == source.sha256:
             partial.replace(dest)
             return dest

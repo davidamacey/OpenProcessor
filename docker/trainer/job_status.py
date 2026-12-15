@@ -6,7 +6,6 @@ owns the heartbeat.
 
 from __future__ import annotations
 
-import contextlib
 import os
 import threading
 from dataclasses import dataclass, field
@@ -117,8 +116,10 @@ def _gpu_telemetry() -> list[dict[str, Any]]:
                 }
             )
     finally:
-        with contextlib.suppress(Exception):
+        try:
             pynvml.nvmlShutdown()
+        except pynvml.NVMLError as exc:
+            logger.warning('nvml: shutdown failed', error=str(exc))
     return out
 
 

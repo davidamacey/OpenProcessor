@@ -360,3 +360,23 @@ async def test_promote_copies_the_stored_class_remap_into_model_dir(
     assert remap_dest['original_to_new'] == {'12': 0, '81': 1}
     assert remap_dest['source'] == 'manifest'
     assert remap_dest['version'] == '1'
+
+
+@pytest.mark.parametrize(
+    'payload',
+    [{'12': 0, '81': 1}, {'mapping': {'12': 0, '81': 1}}],
+    ids=['flat', 'mapping-wrapper'],
+)
+def test_a_class_remap_that_is_not_the_trainers_document_is_unreadable(
+    tmp_path: Path, payload: dict[str, Any]
+) -> None:
+    """Class identity crosses by name: a bare ``{orig: new}`` guess is not read as a remap."""
+    from src.services.training.class_remap import resolve_class_remap
+    from src.services.training.promote_errors import ClassRemapUnreadableError
+
+    run_dir = tmp_path / 'job-flat'
+    run_dir.mkdir()
+    (run_dir / 'class_remap.json').write_text(json.dumps(payload))
+
+    with pytest.raises(ClassRemapUnreadableError):
+        resolve_class_remap(job_id='job-flat', checkpoint_path=run_dir / 'best.pt', manifest=None)

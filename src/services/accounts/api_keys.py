@@ -21,6 +21,7 @@ from src.domain.api_key_secrets import new_secret
 from src.domain.wire_ids import parse_dashed
 from src.services.accounts import audit
 from src.services.accounts.credentials import person_tx
+from src.services.accounts.sessions import utc_now
 from src.services.curation.list_cursor import CursorError, decode_cursor_state, split_rows
 
 
@@ -55,10 +56,6 @@ class KeyPage:
 class CreatedKey:
     key: KeyRow
     secret: str = field(repr=False)
-
-
-def utc_now() -> dt.datetime:
-    return dt.datetime.now(dt.UTC)
 
 
 def _expiry(raw: str | None, now: dt.datetime) -> dt.datetime | None:

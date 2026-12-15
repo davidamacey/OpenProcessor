@@ -34,6 +34,8 @@ import model_sources
 import source_fetch
 from weights import common
 
+from src.utils.http_download import sha256_file
+
 
 VERSION_DIR = '1'
 DEFAULT_SOURCE_DIR = Path('/app/pytorch_models')
@@ -126,7 +128,7 @@ def _sources(
     """The recipe's source files in ``source_dir`` (downloaded and checked) and the primary's SHA-256."""
     if recipe.supplied:
         path = _supplied_file(recipe, source_dir)
-        return {path.name: path}, source_fetch.sha256_of(path)
+        return {path.name: path}, sha256_file(path)
     paths: dict[str, Path] = {}
     for source in recipe.sources:
         try:

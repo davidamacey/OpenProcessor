@@ -69,9 +69,3 @@ class TestVerify:
         f = tmp_path / 'w.pt'
         f.write_bytes(b'anything')
         hub_pins.verify_file(f, hub_pins.HubFilePin('org/repo', 'w.pt', None, None))
-
-    def test_streaming_hash_matches_hashlib(self, tmp_path: Path) -> None:
-        f = tmp_path / 'w.pt'
-        data = bytes(range(256)) * 300
-        f.write_bytes(data)
-        assert hub_pins.sha256_file(f, chunk_size=1000) == hashlib.sha256(data).hexdigest()

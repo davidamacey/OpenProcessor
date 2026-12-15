@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Any
 
 from src.clients.photo_path_keys import originals_dir
 from src.config.project_context import current_project, current_project_id
+from src.core.logging import get_logger
 from src.db.repos import embedding_spaces, vector_state_counts
 from src.db.repos.project_counts import project_totals
 from src.db.session import deployment_tx, project_tx
@@ -27,6 +28,8 @@ if TYPE_CHECKING:
 
     from src.config.projects import ProjectRecord
 
+
+logger = get_logger(__name__)
 
 _DISK_CACHE_TTL_SECONDS = 300.0
 _disk_cache: dict[str, tuple[float, dict[str, Any]]] = {}
@@ -60,30 +63,38 @@ async def _items_embedded(session: AsyncSession, project_id: uuid.UUID) -> int |
     return counts.embedded
 
 
-def _dir_bytes(path: Any) -> int:
+def _dir_bytes(path: Any) -> int | None:
+    """Bytes under ``path`` (0 for a folder that does not exist); ``None`` when it cannot be read:
+    unknown is not zero."""
     try:
         if not path.exists():
             return 0
-        return sum(f.stat().st_size for f in path.rglob('*') if f.is_file())
-    except OSError:
-        return 0
+        total: int = sum(f.stat().st_size for f in path.rglob('*') if f.is_file())
+        return total
+    except OSError as exc:
+        logger.warning('project_dir_bytes_unreadable', path=str(path), error=str(exc))
+        return None
 
 
 def _disk_usage(record: ProjectRecord) -> dict[str, Any]:
-    """Bytes of the project's exports and uploads; uploads include its kept originals."""
+    """Bytes of the project's exports and uploads; uploads include its kept originals. A folder that
+    cannot be read makes its figure ``null`` and the answer is not cached."""
     slug, resources = record.slug, record.resources
     now = time.monotonic()
     cached = _disk_cache.get(slug)
     if cached is not None and now - cached[0] < _DISK_CACHE_TTL_SECONDS:
         return cached[1]
     originals = None if record.lock_key is None else originals_dir(record.lock_key)
+    uploads = [_dir_bytes(resources.upload_root)]
+    if originals is not None:
+        uploads.append(_dir_bytes(originals))
     result = {
         'exports_bytes': _dir_bytes(resources.export_root),
-        'uploads_bytes': _dir_bytes(resources.upload_root)
-        + (0 if originals is None else _dir_bytes(originals)),
+        'uploads_bytes': None if None in uploads else sum(n for n in uploads if n is not None),
         'computed_at': datetime.now(UTC).isoformat(),
     }
-    _disk_cache[slug] = (now, result)
+    if None not in result.values():
+        _disk_cache[slug] = (now, result)
     return result
 
 

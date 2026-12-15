@@ -38,13 +38,14 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from src.config.region_state import PENDING_STATUSES, RegionStatus
+from src.domain.box_overlap import iou
 from src.services.curation.region_eval_data import (
     CohortImage,
     RegionRecord,
     RegionSource,
     normalize_status,
 )
-from src.services.curation.region_eval_geometry import greedy_match, iou
+from src.services.curation.region_eval_geometry import greedy_match
 
 
 if TYPE_CHECKING:

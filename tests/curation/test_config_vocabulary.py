@@ -165,3 +165,18 @@ def test_a_model_without_classes_is_never_offered_as_a_detector(
     by_role = {row['role']: row for row in body['model_choices']}
     for role in ('detect_model', 'region_detector'):
         assert [c['id'] for c in by_role[role]['choices']] == ['my_detector'], role
+
+
+def test_an_unreadable_config_store_is_a_503_not_a_stale_vlm_block(
+    app_client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from src.routers.curation import _vlm_state
+    from src.services.config_store import ConfigStoreUnavailableError
+
+    async def unreadable() -> None:
+        raise ConfigStoreUnavailableError('the epoch read failed')
+
+    monkeypatch.setattr(_vlm_state, 'refresh_vlm_state', unreadable)
+    resp = app_client.get('/curation/projects/default/config/vocabulary')
+    assert resp.status_code == 503, resp.text
+    assert resp.json()['detail']['error'] == 'config_store_unavailable'

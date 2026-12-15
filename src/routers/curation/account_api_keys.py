@@ -30,6 +30,7 @@ from src.schemas.curation.accounts import (
     ScopeOption,
 )
 from src.services.accounts import api_keys
+from src.services.accounts.sessions import utc_now
 
 
 if TYPE_CHECKING:
@@ -69,7 +70,7 @@ def _state(row: KeyRow, now: dt.datetime) -> str:
 
 
 def key_view(row: KeyRow) -> ApiKeyView:
-    state = _state(row, api_keys.utc_now())
+    state = _state(row, utc_now())
     return ApiKeyView(
         key_id=str(row.id),
         name=row.name,

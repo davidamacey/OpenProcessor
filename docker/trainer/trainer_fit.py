@@ -112,10 +112,12 @@ def _train_with_oom_backoff(
             oom_attempt += 1
             new_batch = max(n_gpus, current // 2)
             new_batch -= new_batch % n_gpus
-            with contextlib.suppress(Exception):
-                import torch
+            import torch
 
+            try:
                 torch.cuda.empty_cache()
+            except RuntimeError as exc:
+                logger.warning('cuda empty_cache after OOM failed', error=str(exc))
             print(
                 f'[trainer] CUDA OOM at batch={current}; backing off to batch={new_batch} '
                 f'(attempt {oom_attempt}/{MAX_OOM_RETRIES})'

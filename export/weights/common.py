@@ -25,6 +25,8 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 from safetensors import safe_open
 from safetensors.numpy import save_file
 
+from src.utils.http_download import sha256_file
+
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -33,7 +35,6 @@ if TYPE_CHECKING:
 MODEL_FILE = 'model.safetensors'
 MANIFEST_FILE = 'model.json'
 _SHA256 = re.compile(r'^[0-9a-f]{64}$')
-_DTYPES = {'fp32': 'F32', 'fp16': 'F16'}
 _NUMPY = {'fp32': np.float32, 'fp16': np.float16}
 
 
@@ -165,14 +166,6 @@ class ModelSpec:
 def _canonical(value: Mapping[str, Any]) -> str:
     """Key-sorted JSON text, so tuples and lists compare as the file stores them."""
     return json.dumps(value, sort_keys=True)
-
-
-def sha256_file(path: Path) -> str:
-    h = hashlib.sha256()
-    with path.open('rb') as f:
-        for block in iter(lambda: f.read(1 << 20), b''):
-            h.update(block)
-    return h.hexdigest()
 
 
 def tensor_sha256(array: np.ndarray) -> str:

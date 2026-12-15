@@ -50,6 +50,7 @@ from src.domain.model_families import (
     is_original_yolov5,
     probe_decoder,
 )
+from src.utils.http_download import sha256_file
 from weights import (
     common,
     public_images as public_images_module,
@@ -121,7 +122,7 @@ def load_yolov5(path: Path, url: str) -> Loaded:
         spec=spec,
         tensors=tensors,
         class_names=yolov5_pt.class_names(model),
-        source=common.SourceEntry(name=path.name, url=url, sha256=common.sha256_file(path)),
+        source=common.SourceEntry(name=path.name, url=url, sha256=sha256_file(path)),
         imgsz=imgsz,
         scale=spec['scale'],
         family=spec['family'],
@@ -160,7 +161,7 @@ def load_pt(path: Path, url: str) -> Loaded:
         spec=spec,
         tensors=tensors,
         class_names=yolo_spec.class_names(model),
-        source=common.SourceEntry(name=path.name, url=url, sha256=common.sha256_file(path)),
+        source=common.SourceEntry(name=path.name, url=url, sha256=sha256_file(path)),
         imgsz=imgsz,
         scale=spec['scale'],
         family=spec['family'],
@@ -218,7 +219,7 @@ def load_onnx(path: Path, url: str) -> Loaded:
                 spec=spec,
                 tensors=weights,
                 class_names=names,
-                source=common.SourceEntry(name=path.name, url=url, sha256=common.sha256_file(path)),
+                source=common.SourceEntry(name=path.name, url=url, sha256=sha256_file(path)),
                 imgsz=imgsz,
                 scale=scale,
                 family=family,

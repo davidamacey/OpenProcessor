@@ -118,3 +118,67 @@ def test_a_crashed_detection_workers_stale_liveness_file_is_not_busy(tmp_path) -
     )
 
     assert _detection_worker_inflight(record) == [JobRef(kind='detection_worker', job_id='live')]
+
+
+def test_an_unreadable_fresh_liveness_file_counts_as_busy(tmp_path) -> None:
+    """A heartbeat the check cannot parse may belong to a worker mid-batch: the delete and archive
+    check must refuse, not read the project as idle."""
+    record = _record('alpha', tmp_path)
+    state_dir = record.resources.project_state_dir
+    state_dir.mkdir(parents=True)
+    (state_dir / 'runtime_detection_worker_torn.json').write_text('{"inflight": 3, "ho')
+    (state_dir / 'runtime_detection_worker_list.json').write_text('[1, 2]')
+    (state_dir / 'runtime_detection_worker_text.json').write_text('{"inflight": "many"}')
+
+    assert _detection_worker_inflight(record) == [
+        JobRef(kind='detection_worker', job_id='runtime_detection_worker_list'),
+        JobRef(kind='detection_worker', job_id='runtime_detection_worker_text'),
+        JobRef(kind='detection_worker', job_id='runtime_detection_worker_torn'),
+    ]
+
+
+def test_an_unreadable_liveness_file_nobody_wrote_for_a_window_is_not_busy(tmp_path) -> None:
+    """A dead worker's torn file would otherwise block the delete for ever."""
+    import os
+
+    from src.services.curation.worker_liveness import DEFAULT_MAX_AGE_S
+
+    record = _record('alpha', tmp_path)
+    state_dir = record.resources.project_state_dir
+    state_dir.mkdir(parents=True)
+    torn = state_dir / 'runtime_detection_worker_torn.json'
+    torn.write_text('{"inflight": 3, "ho')
+    old = time.time() - DEFAULT_MAX_AGE_S - 5
+    os.utime(torn, (old, old))
+
+    assert _detection_worker_inflight(record) == []
+
+
+def test_a_heartbeat_that_vanished_between_the_listing_and_the_read_is_not_busy(
+    tmp_path, monkeypatch
+) -> None:
+    """The worker removes its file on exit: that is a worker that is gone, not one mid-batch."""
+    from pathlib import Path
+
+    record = _record('alpha', tmp_path)
+    state_dir = record.resources.project_state_dir
+    state_dir.mkdir(parents=True)
+    (state_dir / 'runtime_detection_worker_gone.json').write_text('{}')
+
+    def vanished(_self: Path, *_a: object, **_k: object) -> str:
+        raise FileNotFoundError
+
+    monkeypatch.setattr(Path, 'read_text', vanished)
+
+    assert _detection_worker_inflight(record) == []
+
+
+def test_an_infinite_inflight_count_is_an_unreadable_heartbeat_not_a_crash(tmp_path) -> None:
+    record = _record('alpha', tmp_path)
+    state_dir = record.resources.project_state_dir
+    state_dir.mkdir(parents=True)
+    (state_dir / 'runtime_detection_worker_inf.json').write_text('{"inflight": Infinity}')
+
+    assert _detection_worker_inflight(record) == [
+        JobRef(kind='detection_worker', job_id='runtime_detection_worker_inf')
+    ]

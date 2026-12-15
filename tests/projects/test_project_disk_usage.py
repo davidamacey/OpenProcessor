@@ -54,3 +54,30 @@ def test_the_originals_folder_counts_as_uploaded_bytes(
     usage = _disk_usage(_record('disk-usage-originals', resources, lock_key=7))
 
     assert usage['uploads_bytes'] == 13
+
+
+class _Unreadable:
+    def exists(self) -> bool:
+        raise PermissionError('denied')
+
+
+def test_a_folder_that_cannot_be_read_is_unknown_not_zero_and_is_not_cached(
+    tmp_path: Path,
+) -> None:
+    uploads = tmp_path / 'uploads'
+    uploads.mkdir()
+    (uploads / 'a.jpg').write_bytes(b'abc')
+    resources = SimpleNamespace(export_root=_Unreadable(), upload_root=uploads)
+    record = _record('disk-usage-unreadable', resources)
+
+    usage = _disk_usage(record)
+
+    assert (usage['exports_bytes'], usage['uploads_bytes']) == (None, 3)
+    resources.export_root = tmp_path / 'none'
+    assert _disk_usage(record)['exports_bytes'] == 0
+
+
+def test_one_unreadable_uploads_folder_makes_the_uploads_total_unknown(tmp_path: Path) -> None:
+    resources = SimpleNamespace(export_root=tmp_path / 'none', upload_root=_Unreadable())
+
+    assert _disk_usage(_record('disk-usage-uploads', resources))['uploads_bytes'] is None

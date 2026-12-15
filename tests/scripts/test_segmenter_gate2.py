@@ -37,10 +37,7 @@ def _cand(score: float = 0.9, poly: Any = SQUARE, box: Any = (0.1, 0.1, 0.5, 0.5
     return parity.Cand(box, score, poly)
 
 
-def test_box_and_polygon_iou_are_the_areas_of_overlap_over_union() -> None:
-    assert parity.box_iou((0, 0, 1, 1), (0, 0, 1, 1)) == 1.0
-    assert parity.box_iou((0, 0, 0.5, 1), (0.5, 0, 1, 1)) == 0.0
-    assert parity.box_iou((0, 0, 1, 1), (0, 0, 0.5, 1)) == pytest.approx(0.5)
+def test_polygon_iou_is_the_area_of_overlap_over_union() -> None:
     assert parity.polygon_iou(SQUARE, SQUARE) == 1.0
     # shifted by a quarter of the width: intersection 0.3 x 0.4, union 0.5 x 0.4 + 0.1 x 0.4
     assert parity.polygon_iou(SQUARE, SHIFTED) == pytest.approx(0.6, abs=0.02)

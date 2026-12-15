@@ -15,8 +15,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
+from src.domain.box_overlap import iou as box_iou
 from src.services.detection.cascade_detect.candidate import RegionCandidate
-from src.services.detection.geometry import iou as box_iou
 
 
 if TYPE_CHECKING:

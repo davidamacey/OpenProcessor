@@ -30,7 +30,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
-from src.services.detection.geometry import box_area, iou
+from src.domain.box_overlap import iou
+from src.services.detection.geometry import box_area
 from src.services.detection.region_candidates import select_region_candidates
 from src.utils.class_names import normalize_class_name
 

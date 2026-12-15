@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from src.services.curation.dataset_import.box_norm import CLAMP_TOLERANCE_NORM, normalize_box
 from src.services.curation.dataset_import.issues import IssueCollector
 from src.services.curation.dataset_import.limits import MAX_COCO_JSON_BYTES, preview_max_files
 from src.services.curation.dataset_import.paths import (
@@ -47,18 +48,6 @@ def _infer_split(path: Path) -> str | None:
     if 'test' in name:
         return 'test'
     return None
-
-
-def _clamp_bbox(
-    x1: float, y1: float, x2: float, y2: float, *, tolerance: float = 1e-3
-) -> list[float] | None:
-    out = [x1, y1, x2, y2]
-    for i, v in enumerate(out):
-        if -tolerance <= v < 0.0 or 1.0 < v <= 1.0 + tolerance:
-            out[i] = max(0.0, min(1.0, v))
-        elif v < -tolerance or v > 1.0 + tolerance:
-            return None
-    return out
 
 
 def _load_json(f: CocoAnnotationFile, issues: IssueCollector) -> dict[str, Any] | None:
@@ -131,12 +120,12 @@ def _annotation_box(
         return None
     if cat_name is None or w <= 0 or h <= 0:
         return None
-    clamped = _clamp_bbox(bx / w, by / h, (bx + bw) / w, (by + bh) / h)
-    if clamped is None or clamped[2] <= clamped[0] or clamped[3] <= clamped[1]:
-        return None
-    return LabelBox(
-        dataset_class=cat_name, bbox_norm=(clamped[0], clamped[1], clamped[2], clamped[3])
+    norm = normalize_box(
+        bx / w, by / h, (bx + bw) / w, (by + bh) / h, tolerance=CLAMP_TOLERANCE_NORM
     )
+    if norm.box is None:
+        return None
+    return LabelBox(dataset_class=cat_name, bbox_norm=norm.box)
 
 
 def _annotations_by_image(data: dict[str, Any]) -> dict[Any, list[dict[str, Any]]]:

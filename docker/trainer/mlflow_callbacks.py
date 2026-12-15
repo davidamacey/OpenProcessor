@@ -19,7 +19,6 @@ metrics shipping hiccupped.
 
 from __future__ import annotations
 
-import contextlib
 import io
 import json
 import logging
@@ -91,12 +90,14 @@ def _count_labels(data_cfg: dict[str, Any], data_yaml_path: Path) -> dict[str, i
             for txt in label_dir.glob('*.txt'):
                 # Best-effort: a malformed label file shouldn't kill the whole
                 # class-distribution dump.
-                with contextlib.suppress(Exception):
+                try:
                     for line in txt.read_text().splitlines():
                         parts = line.split()
                         if not parts:
                             continue
                         counts[int(parts[0])] += 1
+                except (OSError, ValueError) as exc:
+                    log.warning('class distribution: skipped %s: %s', txt, exc)
             break
     return {names.get(i, f'class_{i}'): counts.get(i, 0) for i in sorted(names)}
 
@@ -212,6 +213,8 @@ class _RunHooks:
         mlflow = _safe_mlflow()
         if mlflow is None:
             return
+        from mlflow.exceptions import MlflowException
+
         try:
             self._tag_run(mlflow)
             class_dist = _count_labels(self.data_cfg, self.data_yaml_path)
@@ -222,8 +225,10 @@ class _RunHooks:
             for cname, count in class_dist.items():
                 # Param names must be safe -- Ultralytics may also log params.
                 # Params can't be re-logged with different values; suppress.
-                with contextlib.suppress(Exception):
+                try:
                     mlflow.log_param('count_' + _safe_name(cname), count)
+                except MlflowException as exc:
+                    log.warning('log_param count_%s failed: %s', cname, exc)
             montage = _augment_preview_montage(trainer)
             if montage:
                 tmp = Path(trainer.save_dir) / 'augment_preview.jpg'
@@ -237,6 +242,8 @@ class _RunHooks:
         mlflow = _safe_mlflow()
         if mlflow is None:
             return
+        from mlflow.exceptions import MlflowException
+
         try:
             box = _per_class_box(trainer)
             if box is None:
@@ -253,8 +260,10 @@ class _RunHooks:
                     if val is None or (isinstance(val, float) and math.isnan(val)):
                         continue
                     safe = _safe_name(names_by_id.get(idx, f'class_{idx}'))
-                    with contextlib.suppress(Exception):
+                    try:
                         mlflow.log_metric(f'class_{safe}_{metric_suffix}', float(val), step=epoch)
+                    except MlflowException as exc:
+                        log.warning('log_metric class_%s_%s failed: %s', safe, metric_suffix, exc)
         except Exception:  # never break the training loop
             log.warning('on_fit_epoch_end failed:\n%s', traceback.format_exc())
 

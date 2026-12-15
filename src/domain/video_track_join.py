@@ -16,6 +16,8 @@ from typing import TYPE_CHECKING, Final
 import numpy as np
 from scipy.optimize import linear_sum_assignment
 
+from src.domain.box_overlap import iou
+
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -33,17 +35,6 @@ class TrackedFace:
 
     track_no: int
     box: Box
-
-
-def iou(a: Box, b: Box) -> float:
-    """Intersection over union of two boxes; ``0.0`` for boxes that do not overlap or have no area."""
-    width = min(a[2], b[2]) - max(a[0], b[0])
-    height = min(a[3], b[3]) - max(a[1], b[1])
-    if width <= 0 or height <= 0:
-        return 0.0
-    inter = width * height
-    union = (a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - inter
-    return inter / union if union > 0 else 0.0
 
 
 def join_faces(engine_faces: Sequence[TrackedFace], photo_faces: Sequence[Box]) -> list[int | None]:

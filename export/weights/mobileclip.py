@@ -46,6 +46,7 @@ from typing import Any
 import numpy as np
 from safetensors import safe_open
 
+from src.utils.http_download import sha256_file
 from utils import reparameterize_model
 from weights import clip_text, common, mci_forward, pe, reference
 
@@ -322,7 +323,7 @@ def load_image(path: Path, url: str, mobileclip_path: Path | None = None) -> Ima
         if k.startswith('image_encoder.')
     }
     model.load_state_dict(own, strict=True)
-    source = common.SourceEntry(name=path.name, url=url, sha256=common.sha256_file(path))
+    source = common.SourceEntry(name=path.name, url=url, sha256=sha256_file(path))
     return image_from_model(model.model, source, 'mobileclip2-s2')
 
 
@@ -538,7 +539,7 @@ def load_text(path: Path, url: str, mobileclip_path: Path | None = None) -> clip
         if k.startswith('text_encoder.')
     }
     model.load_state_dict(own, strict=True)
-    source = common.SourceEntry(name=path.name, url=url, sha256=common.sha256_file(path))
+    source = common.SourceEntry(name=path.name, url=url, sha256=sha256_file(path))
     return text_from_model(model, source, 'mobileclip2-s2')
 
 

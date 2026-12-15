@@ -1,11 +1,8 @@
 """YOLO-format dataset reading.
 
-Discovery (``data.yaml`` / ``images/<split>`` tree) is a fresh
-implementation here rather than a straight move of
-``scripts/curation/yolo_dataset.py`` (which stays in place, still used by
-``scripts/curation/eval_regions_vs_gt.py``). The row-level rules (clamp
-tolerance, polygon-to-box, class-range checks) are new: the earlier per-image
-importer had none of them.
+Discovery (``data.yaml`` / names file with ``images/``), the label path rule and the row rules
+(clamp tolerance, polygon-to-box, class-range checks) live here; ``scripts/curation/eval_regions_vs_gt.py``
+reads datasets through this module.
 
 A dataset is untrusted input. Every path it names goes through
 :mod:`~src.services.curation.dataset_import.paths`, every text file is
@@ -22,6 +19,7 @@ from typing import Any
 import yaml
 
 from src.domain.accepted_formats import photo_extensions
+from src.services.curation.dataset_import.box_norm import CLAMP_TOLERANCE_NORM, normalize_box
 from src.services.curation.dataset_import.capped_io import read_text_capped
 from src.services.curation.dataset_import.issues import IssueCollector
 from src.services.curation.dataset_import.limits import (
@@ -44,7 +42,6 @@ from src.services.curation.dataset_import.scan import (
 IMAGE_EXTENSIONS = frozenset(photo_extensions())
 _SPLIT_KEYS = ('train', 'val', 'valid', 'test')
 _NAMES_FILES = ('classes.txt', 'obj.names', 'names.txt')
-_CLAMP_TOLERANCE = 1e-3
 
 
 def _scalar_name(value: Any) -> str:
@@ -292,19 +289,6 @@ def label_path_for(image: Path) -> Path:
     return image.with_suffix('.txt')
 
 
-def _clamp_bbox(bbox: list[float]) -> tuple[bool, bool]:
-    """Clamp near-edge coordinates in place; return ``(clamped, out_of_range)``."""
-    clamped = False
-    out_of_range = False
-    for i, v in enumerate(bbox):
-        if -_CLAMP_TOLERANCE <= v < 0.0 or 1.0 < v <= 1.0 + _CLAMP_TOLERANCE:
-            bbox[i] = max(0.0, min(1.0, v))
-            clamped = True
-        elif v < -_CLAMP_TOLERANCE or v > 1.0 + _CLAMP_TOLERANCE:
-            out_of_range = True
-    return clamped, out_of_range
-
-
 def _parse_label_row(
     parts: list[str], names: dict[int, str], rel_file: str, lineno: int, issues: IssueCollector
 ) -> LabelBox | None:
@@ -337,18 +321,17 @@ def _parse_label_row(
         cx, cy, bw, bh = coords
         bbox = [cx - bw / 2.0, cy - bh / 2.0, cx + bw / 2.0, cy + bh / 2.0]
 
-    clamped, out_of_range = _clamp_bbox(bbox)
-    if out_of_range:
+    norm = normalize_box(*bbox, tolerance=CLAMP_TOLERANCE_NORM)
+    if norm.problem == 'out_of_range':
         issues.add('label_coords_out_of_range', file=rel_file, line=lineno)
         return None
-    if clamped:
+    if norm.clamped:
         issues.add('label_coords_clamped', file=rel_file, line=lineno)
-
-    if bbox[2] <= bbox[0] or bbox[3] <= bbox[1]:
+    if norm.box is None:
         issues.add('label_box_degenerate', file=rel_file, line=lineno)
         return None
 
-    return LabelBox(dataset_class=class_name, bbox_norm=(bbox[0], bbox[1], bbox[2], bbox[3]))
+    return LabelBox(dataset_class=class_name, bbox_norm=norm.box)
 
 
 def read_yolo_labels(

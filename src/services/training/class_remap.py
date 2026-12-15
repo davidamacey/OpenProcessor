@@ -47,39 +47,20 @@ _NONE_REMAP = ClassRemapResult(
 
 
 def _parse_class_remap_payload(raw: Any, *, source: str) -> ClassRemapResult:
-    """Parse a class_remap payload, real shape first.
+    """Parse a class_remap payload: the ``{original_to_new, new_to_original, single_cls, names,
+    include_classes}`` document the trainer writes, and no other shape.
 
-    The trainer's subset-dataset builder writes ``{original_to_new,
-    new_to_original, single_cls, names, include_classes}`` — a previous
-    parser here only understood a flat ``{orig: new}`` dict or a
-    ``{'mapping': {...}}`` wrapper, so ``int(k)`` failed on every real key
-    and this always silently degraded to "no remap". Old flat/``mapping``
-    shapes are still accepted for backward compat with anything that wrote
-    them directly. Raises :class:`ClassRemapUnreadableError` — never
-    returns ``None`` — on anything unparseable or empty.
-    """
+    Raises :class:`ClassRemapUnreadableError`, never returns ``None``, on anything unparseable or
+    empty."""
     if not isinstance(raw, dict):
         raise ClassRemapUnreadableError(source, f'not a JSON object: {type(raw).__name__}')
 
-    if 'original_to_new' in raw:
-        raw_mapping = raw.get('original_to_new')
-        names = raw.get('names')
-        single_cls = bool(raw.get('single_cls', False))
-        include_classes = raw.get('include_classes')
-    elif isinstance(raw.get('mapping'), dict):
-        raw_mapping = raw['mapping']
-        names = raw.get('names')
-        single_cls = bool(raw.get('single_cls', False))
-        include_classes = raw.get('include_classes')
-    else:
-        # Legacy flat {orig: new} shape.
-        raw_mapping = raw
-        names = None
-        single_cls = False
-        include_classes = None
-
+    raw_mapping = raw.get('original_to_new')
     if not isinstance(raw_mapping, dict):
-        raise ClassRemapUnreadableError(source, "no 'original_to_new'/'mapping' dict found")
+        raise ClassRemapUnreadableError(source, "no 'original_to_new' dict found")
+    names = raw.get('names')
+    single_cls = bool(raw.get('single_cls', False))
+    include_classes = raw.get('include_classes')
 
     mapping: dict[int, int] = {}
     for k, v in raw_mapping.items():
@@ -116,8 +97,7 @@ def resolve_class_remap(
             this pre-``rmtree`` at manifest-write time.
         (b) ``<checkpoint_path's dir>/class_remap.json`` — written by the
             trainer directly into the weights dir for runs after this fix.
-        (c) neither present: :data:`_NONE_REMAP` (source='none') — legal
-            only for a full-class run; the caller enforces that.
+        (c) neither present: :data:`_NONE_REMAP` (source='none'); promote refuses such a run.
 
     A payload that exists but fails to parse is a loud failure
     (:class:`ClassRemapUnreadableError`), never a silent fall-through to
@@ -163,13 +143,10 @@ def build_class_id_to_name(
 ) -> dict[int, str]:
     """Resolve the **post-training** class_id → name map for ``labels.txt``.
 
-    For a full-class run (``remap.source == 'none'``), returns
-    ``full_registry`` as-is. For a subset run, applies the remap to
-    renumber to ``0..N-1``. ``single_cls`` collapses to a single-line
-    ``labels.txt``.
+    The remap renumbers the registry classes to the dense ids the model predicts, ``0..N-1``.
+    ``single_cls`` collapses to a single-line ``labels.txt``. A run with no remap never gets
+    here: promote refuses it.
     """
-    if remap.source == 'none':
-        return dict(full_registry)
     if remap.single_cls:
         # One source class: serve its own registry name, not the trainer's
         # generic collapsed name. Several collapsed into one keep the trainer's.

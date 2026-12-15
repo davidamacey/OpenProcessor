@@ -33,9 +33,11 @@ from tests._fake_args import stub_attr
 class _FakeTrainerObj:
     """Minimal stand-in for Ultralytics' ``BaseTrainer`` the callbacks read."""
 
-    def __init__(self, save_dir: Path) -> None:
+    def __init__(self, save_dir: Path, names: dict[int, str] | None = None) -> None:
         self.save_dir = str(save_dir)
         self.epoch = 0
+        self.model = None
+        self.names = names or {}
 
 
 class _FakeModel:
@@ -82,6 +84,23 @@ def lineage() -> dict[str, Any]:
     }
 
 
+class _FakeMlflowError(Exception):
+    """``mlflow.exceptions.MlflowException``: ``error_code`` is the ErrorCode name string."""
+
+    def __init__(self, message: str, error_code: str = 'INTERNAL_ERROR') -> None:
+        super().__init__(message)
+        self.error_code = error_code
+
+
+@pytest.fixture
+def mlflow_exceptions(monkeypatch: pytest.MonkeyPatch) -> None:
+    import types
+
+    fake_exceptions = types.ModuleType('mlflow.exceptions')
+    stub_attr(fake_exceptions, 'MlflowException', _FakeMlflowError)
+    monkeypatch.setitem(sys.modules, 'mlflow.exceptions', fake_exceptions)
+
+
 def _register(model: _FakeModel, tmp_path: Path, lineage: dict[str, Any]) -> None:
     data_yaml_path = tmp_path / 'data.yaml'
     data_yaml_path.write_text('names:\n  0: a\n')
@@ -96,6 +115,7 @@ def _register(model: _FakeModel, tmp_path: Path, lineage: dict[str, Any]) -> Non
     )
 
 
+@pytest.mark.usefixtures('mlflow_exceptions')
 def test_on_train_start_tags_are_byte_identical_to_lineage(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, lineage: dict[str, Any]
 ) -> None:
@@ -148,14 +168,6 @@ def test_on_train_end_registry_metadata_is_byte_identical_to_lineage(
     assert metadata['api_sha'] == lineage['api_sha']
     assert metadata['git_sha'] == lineage['trainer_sha']
     assert metadata['docker_digest_trainer'] == lineage['trainer_image_id']
-
-
-class _FakeMlflowError(Exception):
-    """``mlflow.exceptions.MlflowException``: ``error_code`` is the ErrorCode name string."""
-
-    def __init__(self, message: str, error_code: str = 'INTERNAL_ERROR') -> None:
-        super().__init__(message)
-        self.error_code = error_code
 
 
 class _FakeRegistryClient:
@@ -270,3 +282,32 @@ def test_a_bug_in_the_registry_push_is_not_swallowed(
     owner = _registry_owner(monkeypatch, tmp_path, lineage, KeyError('bug'))
     with pytest.raises(KeyError):
         owner._register_model('run-abc', {})
+
+
+@pytest.mark.usefixtures('mlflow_exceptions')
+def test_a_refused_class_count_param_is_logged_and_the_run_goes_on(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    lineage: dict[str, Any],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    fake_mlflow = _FakeMlflow()
+    log_param = fake_mlflow.log_param
+
+    def refuse_count(key: str, value: Any) -> None:
+        if key.startswith('count_'):
+            raise _FakeMlflowError('param already logged', 'INVALID_PARAMETER_VALUE')
+        log_param(key, value)
+
+    monkeypatch.setattr(fake_mlflow, 'log_param', refuse_count)
+    monkeypatch.setattr(mlflow_callbacks, '_safe_mlflow', lambda: fake_mlflow)
+    model = _FakeModel()
+    _register(model, tmp_path, lineage)
+    save_dir = tmp_path / 'run'
+    save_dir.mkdir()
+    trainer = _FakeTrainerObj(save_dir, names={0: 'a'})
+    with caplog.at_level('WARNING'):
+        for fn in model.callbacks['on_train_start']:
+            fn(trainer)
+    assert 'log_param count_a failed' in caplog.text
+    assert fake_mlflow.params['class_count'] == 1

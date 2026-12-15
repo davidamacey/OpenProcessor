@@ -53,6 +53,7 @@ from typing import Any
 import numpy as np
 from safetensors import safe_open
 
+from src.utils.http_download import sha256_file
 from weights import common, public_images, reference, tflite_graph
 from weights.face_landmarker_numpy import WEIGHT, GraphNumpy
 
@@ -289,7 +290,7 @@ def load_source(path: Path, model: str, url: str, pins: Pins | None = None) -> L
     kind = KINDS[model]
     members = read_bundle(path, pins)
     spec, tensors = read_graph(members[kind.member], kind)
-    source = common.SourceEntry(name=BUNDLE, url=url, sha256=common.sha256_file(path))
+    source = common.SourceEntry(name=BUNDLE, url=url, sha256=sha256_file(path))
     return Loaded(kind, spec, tensors, source, members)
 
 

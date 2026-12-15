@@ -52,6 +52,7 @@ import numpy as np
 from safetensors.numpy import load_file
 from weights import common, pe as pe_weights, pe_numpy
 
+from src.utils.http_download import sha256_file
 from trt.onnx_cut import CutError, Prepared
 from trt.sources import single
 from trt.sources.single import IdentityError
@@ -220,7 +221,7 @@ def prepare(
         channels=int(manifest.spec['output_dim']),
     )
     prove_identity(cut_path, folder, manifest.spec, size)
-    return Prepared(cut_path, INPUT, (cut,), common.sha256_file(cut_path), size, MEAN, STD)
+    return Prepared(cut_path, INPUT, (cut,), sha256_file(cut_path), size, MEAN, STD)
 
 
 def output_rows(prepared: Prepared, output: CutTensor, shape: tuple[int, int]) -> int:

@@ -9,6 +9,7 @@ in two groups are left alone. A stack holding two photos in one group is done.
 
 from __future__ import annotations
 
+import itertools
 import uuid
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final
@@ -22,15 +23,7 @@ from src.services.near_duplicates.vectors import fetch_members
 
 
 if TYPE_CHECKING:
-    from collections.abc import (
-        AsyncIterator,
-        Awaitable,
-        Callable,
-        Collection,
-        Iterator,
-        Mapping,
-        Sequence,
-    )
+    from collections.abc import AsyncIterator, Awaitable, Callable, Collection, Mapping
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -110,20 +103,14 @@ def plan_stacks(best: Mapping[int, tuple[int, float]], held: Mapping[int, repo.H
     return Plan(tuple(stacks), tuple(joins))
 
 
-def chunks(keys: Sequence[int]) -> Iterator[list[int]]:
-    """``keys`` in pages of :data:`KEYS_PER_PAGE`."""
-    for start in range(0, len(keys), KEYS_PER_PAGE):
-        yield list(keys[start : start + KEYS_PER_PAGE])
-
-
 async def page_keys(
     env: Env, touched: Collection[int] | None, full_page: KeysPage
 ) -> AsyncIterator[list[int]]:
     """The photos a pass looks at, a page at a time: ``touched`` (the photos an incremental run regrouped), or
     every photo ``full_page`` lists (a full run)."""
     if touched is not None:
-        for page in chunks(sorted(touched)):
-            yield page
+        for pending in itertools.batched(sorted(touched), KEYS_PER_PAGE):
+            yield list(pending)
         return
     after: int | None = None
     while True:

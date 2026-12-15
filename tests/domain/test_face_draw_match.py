@@ -5,12 +5,7 @@ from __future__ import annotations
 import pytest
 
 from src.domain import face_draw as fd
-
-
-def test_the_overlap_of_two_boxes_is_intersection_over_union() -> None:
-    assert fd.iou((0.0, 0.0, 0.5, 0.5), (0.0, 0.0, 0.5, 0.5)) == 1.0
-    assert fd.iou((0.0, 0.0, 0.5, 0.5), (0.5, 0.5, 1.0, 1.0)) == 0.0
-    assert fd.iou((0.0, 0.0, 0.2, 0.2), (0.1, 0.0, 0.3, 0.2)) == pytest.approx(1 / 3)
+from src.domain.box_overlap import iou
 
 
 def test_the_detection_that_overlaps_the_drawn_box_most_is_chosen() -> None:
@@ -28,9 +23,9 @@ def test_a_detection_that_overlaps_less_than_the_floor_is_none() -> None:
 
 def test_an_overlap_of_exactly_the_floor_counts() -> None:
     # intersection 0.3 of a union of 1.0
-    assert fd.iou((0.0, 0.0, 0.5, 1.0), (0.2, 0.0, 0.7, 1.0)) == pytest.approx(0.3 / 0.7)
+    assert iou((0.0, 0.0, 0.5, 1.0), (0.2, 0.0, 0.7, 1.0)) == pytest.approx(0.3 / 0.7)
     assert fd.best_match((0.0, 0.0, 1.0, 0.3), [(0.0, 0.0, 1.0, 1.0)]) == 0
-    assert fd.iou((0.0, 0.0, 1.0, 0.3), (0.0, 0.0, 1.0, 1.0)) == pytest.approx(fd.MIN_IOU)
+    assert iou((0.0, 0.0, 1.0, 0.3), (0.0, 0.0, 1.0, 1.0)) == pytest.approx(fd.MIN_IOU)
 
 
 def test_the_first_of_two_equal_overlaps_wins() -> None:

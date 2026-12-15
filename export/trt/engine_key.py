@@ -52,6 +52,8 @@ from pydantic import (
     model_validator,
 )
 
+from src.utils.http_download import sha256_file
+
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
@@ -301,14 +303,6 @@ def key_digest(engine: EngineJson) -> str:
 def key_name(engine: EngineJson) -> str:
     """The folder name of an engine: the first 16 hex digits of its digest."""
     return key_digest(engine)[:KEY_LENGTH]
-
-
-def sha256_file(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open('rb') as handle:
-        for block in iter(lambda: handle.read(1 << 20), b''):
-            digest.update(block)
-    return digest.hexdigest()
 
 
 def render(engine: EngineJson) -> str:

@@ -75,6 +75,25 @@ def _renamed_live_registry() -> InMemoryRegistry:
     return use_registry(registry)
 
 
+def _remap_checkpoint(tmp_path: Path, job_id: str) -> str:
+    """A checkpoint path whose weights dir holds the run's class_remap.json (registry id 5 is dense id 0)."""
+    weights = tmp_path / 'runs' / job_id / 'weights'
+    weights.mkdir(parents=True)
+    (weights / 'best.pt').write_bytes(b'not-a-real-checkpoint')
+    (weights / 'class_remap.json').write_text(
+        json.dumps(
+            {
+                'original_to_new': {'5': 0},
+                'new_to_original': {'0': 5},
+                'single_cls': False,
+                'names': ['x'],
+                'include_classes': None,
+            }
+        )
+    )
+    return str(weights / 'best.pt')
+
+
 @pytest.fixture
 def run_fakes(monkeypatch: pytest.MonkeyPatch):
     return install_run_fakes(monkeypatch)
@@ -121,7 +140,7 @@ def test_labels_txt_uses_pinned_registry_not_live(
     fake_status = TrainJobStatus(
         job_id=job_id,
         state='finished',
-        checkpoint_path=f'/jobs/{job_id}/best.pt',
+        checkpoint_path=_remap_checkpoint(tmp_path, job_id),
         eval={'map50': 0.90, 'per_class': []},
     )
 
@@ -134,19 +153,16 @@ def test_labels_txt_uses_pinned_registry_not_live(
 
     install_start_fake(monkeypatch, captured)
 
-    # No class_remap.json here either (older run) and the single pinned id
-    # (5) isn't contiguous from 0, so this also needs force -- the pin-vs-
-    # live distinction under test is orthogonal to that gate.
     r = app_client.post(
         f'/curation/projects/default/train/promote/{job_id}',
-        json={'triton_name': 'yolo26m_pin_test', 'force': True},
+        json={'triton_name': 'yolo26m_pin_test'},
     )
     assert r.status_code == 202, r.text
 
     class_id_to_name = captured['class_id_to_name']
-    assert class_id_to_name[5] == 'suv', (
+    assert class_id_to_name == {0: 'suv'}, (
         f'labels.txt must use the registry pinned at submit time (suv), '
-        f'got {class_id_to_name[5]!r} — followed the live rename instead'
+        f'got {class_id_to_name!r} — followed the live rename instead'
     )
 
 
@@ -169,7 +185,7 @@ def test_labels_txt_falls_back_to_live_registry_without_a_pin(
     fake_status = TrainJobStatus(
         job_id=job_id,
         state='finished',
-        checkpoint_path=f'/jobs/{job_id}/best.pt',
+        checkpoint_path=_remap_checkpoint(tmp_path, job_id),
         eval={'map50': 0.90, 'per_class': []},
     )
 
@@ -182,19 +198,9 @@ def test_labels_txt_falls_back_to_live_registry_without_a_pin(
 
     install_start_fake(monkeypatch, captured)
 
-    # No class_remap.json (older run) and the pinned/live registry's single
-    # id (5) is not contiguous from 0 -- the identity map is unprovable, so
-    # this now 422s unless forced (the class-remap correctness fix).
     r = app_client.post(
         f'/curation/projects/default/train/promote/{job_id}',
         json={'triton_name': 'yolo26m_no_pin'},
     )
-    assert r.status_code == 422, r.text
-    assert r.json()['detail']['failures'][0]['code'] == 'class_remap_missing_full_class'
-
-    r = app_client.post(
-        f'/curation/projects/default/train/promote/{job_id}',
-        json={'triton_name': 'yolo26m_no_pin', 'force': True},
-    )
     assert r.status_code == 202, r.text
-    assert captured['class_id_to_name'][5] == 'suv_renamed'
+    assert captured['class_id_to_name'] == {0: 'suv_renamed'}

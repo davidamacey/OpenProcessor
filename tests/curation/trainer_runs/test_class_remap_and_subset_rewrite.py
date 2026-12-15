@@ -118,20 +118,35 @@ def test_class_remap_copy_reports_failure_loudly_for_a_subset_run(
     assert (save_dir / 'weights' / 'class_remap.json').is_file()
 
 
-def test_class_remap_copy_is_a_no_op_for_a_whole_export_run_missing_the_remap(
+def test_class_remap_copy_reports_a_whole_export_run_missing_the_remap(
     export_dir: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """Without ``write_full_class_remap`` having run (this test parses the
-    spec directly, skipping ``prepare_dataset``), a full-class run has no
-    ``full_class_remap_path`` file yet -- that alone is not a failure; an
-    export that predates the dense-id remap hits this same path for real."""
+    """Promote refuses a run with no ``class_remap.json``, so a whole-export run whose
+    ``write_full_class_remap`` produced nothing (an export that predates the dense-id remap) is
+    reported as a failed copy like a subset run, never passed silently."""
     monkeypatch.setattr(job_spec, 'TMP_ROOT', tmp_path / 'tmp')
     spec = make_spec(dataset_export_dir=str(export_dir))
     save_dir = tmp_path / 'run'
     save_dir.mkdir()
 
-    assert dataset_prep.copy_class_remap_to_weights_dir(spec, save_dir) is True
+    assert dataset_prep.copy_class_remap_to_weights_dir(spec, save_dir) is False
     assert not (save_dir / 'weights' / 'class_remap.json').exists()
+
+
+def test_a_whole_export_run_that_cannot_write_its_class_remap_fails_before_training(
+    export_dir: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Promote refuses a run with no class_remap.json, so the trainer fails the run at the point
+    the file cannot be written, naming the file, instead of training a model nobody can promote."""
+    monkeypatch.setattr(job_spec, 'TMP_ROOT', tmp_path / 'tmp')
+    registry = export_dir / 'class_registry.json'
+    payload = json.loads(registry.read_text())
+    del payload['export_id_map']  # an export that predates the dense-id remap
+    registry.write_text(json.dumps(payload))
+    spec = make_spec(dataset_export_dir=str(export_dir))
+
+    with pytest.raises(dataset_prep.ClassRemapWriteError, match=r'class_remap\.json'):
+        dataset_prep.prepare_dataset(spec)
 
 
 def test_write_full_class_remap_for_a_whole_export_run_with_a_registry_gap(
@@ -144,8 +159,7 @@ def test_write_full_class_remap_for_a_whole_export_run_with_a_registry_gap(
 
     Before the fix, ``write_full_class_remap`` did not exist and a
     whole-export run left promote with only the (registry-id-keyed) live
-    registry -- ``build_class_id_to_name`` for ``remap.source == 'none'``
-    then wrote ``labels.txt`` line 0 as registry class 0's name (nothing,
+    registry, which wrote ``labels.txt`` line 0 as registry class 0's name (nothing,
     here) instead of dense id 0's real class (``widget``, registry id 5).
     """
     monkeypatch.setattr(job_spec, 'TMP_ROOT', tmp_path / 'tmp')

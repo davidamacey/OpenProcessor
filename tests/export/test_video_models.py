@@ -21,6 +21,8 @@ import onnx
 import pytest
 from onnx import TensorProto, helper, numpy_helper
 
+from src.utils.http_download import sha256_file
+
 
 EXPORT_DIR = Path(__file__).resolve().parents[2] / 'export'
 if str(EXPORT_DIR) not in sys.path:
@@ -208,7 +210,7 @@ def test_the_yolo26_entry_carries_hash_licence_and_the_weights_source(
     (entry,) = video_models.export_yolo26(folders.out, model=FakeYolo(folders.work))
 
     onnx_file = folders.out / 'yolo26_small' / 'model.fp32.onnx'
-    assert entry['sha256'] == video_models.sha256_file(onnx_file)
+    assert entry['sha256'] == sha256_file(onnx_file)
     assert 'AGPL' in entry['licence']
     assert 'yolo26s.pt' in entry['source']
     assert entry['onnx'] == 'yolo26_small/model.fp32.onnx'
@@ -245,7 +247,7 @@ def test_the_scrfd_export_writes_the_end_to_end_graph_with_a_face_label(
     assert fused_onnx.inspect_fused_output(graph) == ('output0', [300, 6])
     assert (scrfd_folders / 'scrfd_10g' / 'labels.txt').read_text() == 'face\n'
     assert entry['role'] == 'faces'
-    assert entry['sha256'] == video_models.sha256_file(graph)
+    assert entry['sha256'] == sha256_file(graph)
     assert 'non-commercial' in entry['licence']
     assert not (scrfd_folders / '.export').exists()
 
@@ -584,7 +586,7 @@ def test_the_int8_entry_lists_its_calibration_photos_beside_the_manifest(
     assert entry['precision'] == 'int8_qdq'
     assert entry['onnx'] == 'yolo26_small/model.int8_qdq.onnx'
     assert entry['labels'] == 'yolo26_small/labels.txt'
-    assert entry['sha256'] == video_models.sha256_file(folders.out / entry['onnx'])
+    assert entry['sha256'] == sha256_file(folders.out / entry['onnx'])
     assert 'calibration_yolo26_small.txt' in entry['source']
     video_models.write_manifest(folders.out, [entry])
 

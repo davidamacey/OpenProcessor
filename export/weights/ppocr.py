@@ -37,6 +37,7 @@ import numpy as np
 import onnx
 from safetensors import safe_open
 
+from src.utils.http_download import sha256_file
 from weights import common, ppocr_numpy, reference
 from weights.ppocr_graph import Graph
 from weights.ppocr_parse import parse_det, parse_rec
@@ -120,7 +121,7 @@ def from_model(
                 f'{spec["classes"]} classes in the graph, {len(names)} names (the dictionary and '
                 'the blank and space classes)'
             )
-    source = common.SourceEntry(name=onnx_path.name, url=url, sha256=common.sha256_file(onnx_path))
+    source = common.SourceEntry(name=onnx_path.name, url=url, sha256=sha256_file(onnx_path))
     return Loaded(kind, spec, parsed.tensors, source, onnx_path, parsed.cuts, names)
 
 

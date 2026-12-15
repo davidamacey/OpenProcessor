@@ -85,20 +85,18 @@ class ClassRemapUnreadableError(PromoteError):
 
 
 class ClassRemapMissingError(PromoteError):
-    """A subset/single_cls run has no resolvable class_remap from any source.
+    """A run has no resolvable class_remap from any source.
 
-    "None" is illegal for a subset run — falling back to the full
-    registry here has, historically, produced a ``labels.txt`` with all
-    classes for a model that was actually trained on a handful. Bypass
-    only via ``force=true``.
+    The trainer writes one for every run, so a run without it is not promoted: guessing the
+    classes from registry order has produced a ``labels.txt`` that names the wrong classes.
+    ``force=true`` does not bypass this.
     """
 
     def __init__(self, job_id: str) -> None:
         super().__init__(
-            f'job {job_id!r} was trained with include_classes/single_cls but no '
-            'class_remap could be resolved from the manifest or the checkpoint '
-            'weights dir; refusing to promote with a mislabeled labels.txt '
-            '(pass force=true to bypass — logged distinctly)',
+            f'job {job_id!r} has no class_remap in its manifest or the checkpoint weights dir; '
+            'refusing to promote, because class identity is the name and the model cannot be '
+            'labelled without it; retrain the run on 0.8.0 or later (force does not apply)',
             status_code=422,
         )
 

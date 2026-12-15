@@ -8,6 +8,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from src.domain.box_overlap import iou
+
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -24,17 +26,6 @@ MIN_IOU = 0.3
 
 DUPLICATE_IOU = 0.5
 """The overlap at which a drawn box is a face the photo already holds, not a new one."""
-
-
-def iou(a: Sequence[float], b: Sequence[float]) -> float:
-    """Intersection over union of two ``x1, y1, x2, y2`` boxes."""
-    width = min(a[2], b[2]) - max(a[0], b[0])
-    height = min(a[3], b[3]) - max(a[1], b[1])
-    if width <= 0 or height <= 0:
-        return 0.0
-    inside = width * height
-    union = (a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - inside
-    return inside / union
 
 
 def best_match(drawn: Sequence[float], found: Sequence[Sequence[float]]) -> int | None:

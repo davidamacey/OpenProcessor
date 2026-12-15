@@ -15,6 +15,7 @@ project's own ``erasure_jobs`` row.
 from __future__ import annotations
 
 import dataclasses
+import itertools
 import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
@@ -92,11 +93,6 @@ class Layer:
         return {g: sorted(k) for g, k in groups.items()}
 
 
-def _batches(items: Sequence[uuid.UUID], size: int) -> Iterable[list[uuid.UUID]]:
-    for start in range(0, len(items), size):
-        yield list(items[start : start + size])
-
-
 async def _projects(session: AsyncSession, ids: Iterable[uuid.UUID]) -> dict[uuid.UUID, ProjectRow]:
     """The few projects of one level, read once each (id to slug and lock key)."""
     found: dict[uuid.UUID, ProjectRow] = {}
@@ -124,7 +120,7 @@ async def plan_copies(
     while frontier:
         found: list[tuple[str, repo.CopyRow]] = []
         for slug, wanted in frontier.items():
-            for batch in _batches(sorted(wanted), LOOKUP):
+            for batch in itertools.batched(sorted(wanted), LOOKUP):
                 found += [
                     (slug, row)
                     for row in await repo.find_copies(session, slug, batch)

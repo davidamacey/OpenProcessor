@@ -35,13 +35,13 @@ from pathlib import Path
 from typing import Any
 
 import fused_onnx
-from hub_pins import sha256_file
 from scrfd_constants import DOWNLOAD_PINS, ONNX_FILENAME
 from scrfd_end2end import FACE_CLASS_NAMES, build_end2end
 from scrfd_onnx import download_onnx, make_batch_dynamic
 from video_quantize import CALIBRATION_COUNT, calibration_photos, photos_with_class, quantize_int8
 
 from src.domain.model_families import ONE2ONE
+from src.utils.http_download import sha256_file
 
 
 logging.basicConfig(

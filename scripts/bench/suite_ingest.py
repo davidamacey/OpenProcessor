@@ -3,6 +3,7 @@ auto-label, and one ingest repetition."""
 
 from __future__ import annotations
 
+import itertools
 import json
 import statistics
 import threading
@@ -27,7 +28,6 @@ from scripts.bench.suite_probes import (
     PYTHON_API,
     Gauges,
     api_cpu_fields,
-    chunks,
     container_cpu_s,
     engine_snapshot,
     scrape,
@@ -135,7 +135,7 @@ def ingest_rep(
             json={'slug': slug, 'display_name': slug},
         ).raise_for_status()
         set_skipped_stages(client, f'{base}/processing', getattr(args, 'skip', []))
-        batches = chunks(files, args.batch_size)
+        batches = list(itertools.batched(files, args.batch_size))
         before_t = engine_snapshot(client, args.engine_metrics_url)
         before_m = scrape(client, args.api_metrics_url)
         cpu0 = container_cpu_s(args.project)

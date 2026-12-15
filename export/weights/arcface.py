@@ -45,6 +45,7 @@ import onnx
 from google.protobuf.message import DecodeError
 from safetensors import safe_open
 
+from src.utils.http_download import sha256_file
 from weights import (
     arcface_numpy,
     common,
@@ -230,7 +231,7 @@ def from_model(model: onnx.ModelProto, onnx_path: Path, url: str) -> Loaded:
     scale = face_onnx.centred_scale(PIXEL_MEAN, PIXEL_STD)
     tensors['stem.weight'] = face_onnx.fold_scale(tensors['stem.weight'], scale)
     spec['normalize'] = {'mean': 127.5, 'std': 127.5, 'folded_into': 'stem', 'scale': scale}
-    source = common.SourceEntry(name=onnx_path.name, url=url, sha256=common.sha256_file(onnx_path))
+    source = common.SourceEntry(name=onnx_path.name, url=url, sha256=sha256_file(onnx_path))
     return Loaded(spec, tensors, source, onnx_path, cuts)
 
 

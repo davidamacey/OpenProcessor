@@ -23,7 +23,6 @@ from src.services.training.promote_gate import (
     PromoteGateFailedDetail,
     PromoteGateFailure,
     evaluate_promote_gate,
-    registry_ids_contiguous_from_zero,
     resolve_full_registry_for_promote,
 )
 
@@ -95,8 +94,8 @@ async def _read_promote_ready_status(job_id: str) -> TrainJobStatus:
     if job_status is None:
         raise RequestRejectedError(status_code=404, detail=f'job {job_id!r} not found')
     if job_status.state not in {'finished', 'exporting'}:
-        # force=true only bypasses the promote-gate score thresholds and a missing
-        # class_remap -- it cannot invent a finished run or an ONNX export never written.
+        # force=true only bypasses the promote-gate score thresholds -- it cannot invent a
+        # finished run, an ONNX export never written or a class map the trainer never wrote.
         raise _gate_refusal(
             f'job {job_id!r} is not in a promote-ready state',
             'job_not_promote_ready',
@@ -140,50 +139,6 @@ def _evaluate_gate(
     }, gate_failures
 
 
-def _require_remap_for_subset_run(job_id: str, *, force: bool) -> None:
-    from src.services.training.promote_errors import ClassRemapMissingError
-
-    if not force:
-        message = str(ClassRemapMissingError(job_id))
-        raise _gate_refusal(message, 'class_remap_missing', force_allowed=True)
-    logger.warning(
-        'curation_promote_class_remap_missing_force_bypass',
-        job_id=job_id,
-        note='subset/single_cls run promoted with force=true and no resolvable class_remap',
-    )
-
-
-def _check_full_class_identity(job_id: str, full_registry: dict[int, str], *, force: bool) -> None:
-    """A full-class run from before the trainer always wrote ``class_remap.json``. The
-    identity map (labels.txt line i = registry class i's name) is only correct when the
-    pinned registry snapshot has no gap or deprecation for ``_build_export_id_map`` to have
-    skipped -- provable from ``full_registry`` itself. Anything else is refused unless forced."""
-    if registry_ids_contiguous_from_zero(full_registry):
-        logger.info(
-            'curation_promote_full_class_identity_proven',
-            job_id=job_id,
-            note='no class_remap, but the pinned registry has no gaps -- identity map is correct',
-        )
-        return
-    if not force:
-        message = (
-            f'job {job_id!r} is a full-class run with no resolvable class_remap and its '
-            'pinned registry has a gap or deprecated class -- the identity map '
-            '(labels.txt line i = registry class i) is not provably correct for a '
-            'dense-id-trained model; refusing to promote (pass force=true to bypass -- '
-            'logged distinctly)'
-        )
-        raise _gate_refusal(message, 'class_remap_missing_full_class', force_allowed=True)
-    logger.warning(
-        'curation_promote_full_class_identity_unproven_force_bypass',
-        job_id=job_id,
-        note=(
-            'full-class run promoted with force=true; no class_remap and the pinned '
-            'registry has a gap/deprecation -- labels.txt may be mislabeled'
-        ),
-    )
-
-
 def _check_remap_against_registry(
     class_remap: ClassRemapResult,
     include_classes: list[int],
@@ -214,7 +169,7 @@ def _check_remap_against_registry(
 
 
 async def _resolve_class_names(
-    job_id: str, job_status: TrainJobStatus, *, force: bool
+    job_id: str, job_status: TrainJobStatus
 ) -> tuple[ClassRemapResult, dict[int, str]]:
     """The run's ``class_remap`` and the labels ``labels.txt`` will carry.
 
@@ -223,14 +178,14 @@ async def _resolve_class_names(
     resolved remap (manifest lineage first, then the weights-dir file).
     """
     from src.services.training.class_remap import build_class_id_to_name, resolve_class_remap
-    from src.services.training.promote_errors import ClassRemapUnreadableError
+    from src.services.training.promote_errors import (
+        ClassRemapMissingError,
+        ClassRemapUnreadableError,
+    )
 
     full_registry = await resolve_full_registry_for_promote(job_id)
     job_spec = await job_manifest.read_job_spec(job_id)
     manifest = await job_manifest.read_manifest(job_id)
-    is_subset_run = bool((job_spec or {}).get('include_classes')) or bool(
-        (job_spec or {}).get('single_cls')
-    )
     try:
         class_remap = resolve_class_remap(
             job_id=job_id,
@@ -241,10 +196,11 @@ async def _resolve_class_names(
         raise RequestRejectedError(status_code=exc.status_code, detail=str(exc)) from exc
 
     if class_remap.source == 'none':
-        if is_subset_run:
-            _require_remap_for_subset_run(job_id, force=force)
-        else:
-            _check_full_class_identity(job_id, full_registry, force=force)
+        # Class identity is the name: a run with no class_remap.json (the trainer has written one
+        # for every run since v0.4.0, commit 749a76894b) is never promoted by guessing registry-index order, forced or not.
+        raise _gate_refusal(
+            str(ClassRemapMissingError(job_id)), 'class_remap_missing', force_allowed=False
+        )
 
     include_classes = (job_spec or {}).get('include_classes') or []
     if class_remap.source != 'none' and not class_remap.single_cls and include_classes:
@@ -267,9 +223,7 @@ async def prepare_promote(job_id: str, payload: PromoteRequest) -> PromotePlan:
     triton_name = f'{get_curation_config().model_prefix}{payload.triton_name}'
     job_status = await _read_promote_ready_status(job_id)
     gate_report, gate_failures = _evaluate_gate(job_status, force=payload.force)
-    class_remap, class_id_to_name = await _resolve_class_names(
-        job_id, job_status, force=payload.force
-    )
+    class_remap, class_id_to_name = await _resolve_class_names(job_id, job_status)
     return PromotePlan(
         job_id=job_id,
         triton_name=triton_name,

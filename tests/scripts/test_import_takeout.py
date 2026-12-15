@@ -402,3 +402,18 @@ def test_the_utc_time_survives_the_round_trip_through_the_wire_model() -> None:
     assert dt.datetime.fromisoformat(item.taken_utc or '') == dt.datetime(
         2023, 8, 6, 18, 15, 30, tzinfo=dt.UTC
     )
+
+
+def test_a_video_is_what_the_product_calls_a_video(tmp_path: Path) -> None:
+    from scripts.library import _import_common as common
+    from src.domain.accepted_formats import extensions_of_kind
+
+    assert set(extensions_of_kind('video')) == set(takeout.VIDEO_EXTENSIONS)
+    folder = tmp_path / 'Photos from 2020'
+    folder.mkdir()
+    for name in ('a.mp4', 'b.MOV', 'c.mkv', 'd.jpg'):
+        (folder / name).write_bytes(b'x')
+    report = common.Report()
+    walked = list(takeout.walk(tmp_path, takeout.re.compile(takeout.DEFAULT_YEAR_PATTERN), report))
+    assert walked[0][2] == ['d.jpg']
+    assert report.counts == {'videos not imported': 2, 'other files ignored': 1}

@@ -40,6 +40,7 @@ from onnx import TensorProto, helper, numpy_helper
 from safetensors.numpy import load_file
 from weights import arcface, arcface_numpy, common, reference, scrfd, scrfd_numpy
 
+from src.utils.http_download import sha256_file
 from trt.onnx_cut import CutError, CutTensor, Prepared
 from trt.sources.yolo import IdentityError
 
@@ -159,7 +160,7 @@ def _prepare_detector(folder: Path, checkpoint: Path, work: Path, size: int) -> 
         cut_path,
         input_name,
         (cut,),
-        common.sha256_file(cut_path),
+        sha256_file(cut_path),
         int(manifest.input_shape[-1]),
         mean=SCRFD_MEAN,
         std=SCRFD_STD,
@@ -195,7 +196,7 @@ def _prepare_recogniser(folder: Path, checkpoint: Path, work: Path, size: int) -
         cut_path,
         input_name,
         (cut,),
-        common.sha256_file(cut_path),
+        sha256_file(cut_path),
         side,
         mean=ARCFACE_MEAN,
         std=ARCFACE_STD,

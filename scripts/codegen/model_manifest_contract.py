@@ -30,6 +30,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--check', action='store_true', help='fail if the schema file is stale')
     args = parser.parse_args()
+    sys.path.insert(0, str(ROOT))  # the converters import src.utils
     sys.path.insert(0, str(ROOT / 'export'))
     text = render()
     if args.check:

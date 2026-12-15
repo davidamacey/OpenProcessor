@@ -215,7 +215,7 @@ async def run(args: argparse.Namespace) -> int:
     # narrowed to ``--project`` when given, via ``only_project``) is the
     # single source of truth for which slugs to hold a runtime for --
     # never the process's own (often unbound) context.
-    from scripts.curation.worker.runtime import RuntimeHolder, maybe_hot_reload
+    from scripts.curation.worker.runtime import RuntimeHolder, aclose_logged, maybe_hot_reload
     from src.config.project_context import bind_project
     from src.services.config_store.global_store import get_global_config_store
     from src.services.config_store.store import get_config_store as _get_config_store
@@ -571,20 +571,17 @@ async def run(args: argparse.Namespace) -> int:
         with contextlib.suppress(asyncio.CancelledError):
             await liveness_task
         # Shut the /metrics HTTP server down cleanly.
-        with contextlib.suppress(Exception):
-            await metrics_server_runner.cleanup()
+        await aclose_logged(metrics_server_runner.cleanup, 'metrics_server', 'all')
     finally:
         # A cancelled run() ends with its stage tasks still alive; they would go on against the
         # clients closed below and their crash handler would take the process down.
         await _cancel_all(pipeline)
         # Close every project's own segmenter/VLM clients (B1: no
         # single process-wide pair to close anymore).
-        for _rt in runtime_holder.current.values():
-            with contextlib.suppress(Exception):
-                await _rt.segmenter.aclose()
+        for _slug, _rt in runtime_holder.current.items():
+            await aclose_logged(_rt.segmenter.aclose, 'segmenter', _slug)
             if _rt.vlm is not None:
-                with contextlib.suppress(Exception):
-                    await _rt.vlm.aclose()
+                await aclose_logged(_rt.vlm.aclose, 'vlm', _slug)
         await pool.close()
         if AppResources.frame_engine_pool is not None:
             await AppResources.frame_engine_pool.close()

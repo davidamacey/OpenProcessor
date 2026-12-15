@@ -39,6 +39,7 @@ import download_pe_weights
 import numpy as np
 from safetensors import safe_open
 
+from src.utils.http_download import sha256_file
 from weights import common, pe_numpy, public_images as public_images_module, reference
 
 
@@ -207,7 +208,7 @@ def load_checkpoint(
     """A PE-Core ``.pt`` (both towers in one state dict) through ``perception_models``' own loader."""
     pe = import_pe(perception_models_path)
     model = pe.VisionTransformer.from_config(variant, pretrained=True, checkpoint_path=str(path))
-    source = common.SourceEntry(name=path.name, url=url, sha256=common.sha256_file(path))
+    source = common.SourceEntry(name=path.name, url=url, sha256=sha256_file(path))
     return from_model(model, source, variant.lower().removeprefix('pe-'), buckets)
 
 
