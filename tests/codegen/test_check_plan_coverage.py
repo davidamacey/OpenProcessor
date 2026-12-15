@@ -129,3 +129,50 @@ def test_the_exemption_is_by_statement_kind_not_by_file(
 ) -> None:
     scratch_repo.write('src/db/repos/backup_runs.py', REPO)
     assert run(scratch_repo, baseline_file('')) == 1
+
+
+LOCAL_EXPLAIN = 'def _explain(conn, sql):\n    return conn.execute("EXPLAIN " + sql).fetchall()\n'
+
+
+@pytest.mark.parametrize(
+    'source',
+    [
+        LOCAL_EXPLAIN,
+        'def plan(c, q):\n    return c.execute(f"EXPLAIN (ANALYZE) {q}")\n',
+        'from _app_plan import app_explain\n\n\ndef plan(c, q):\n    return app_explain(c, "EXPLAIN " + q)\n',
+    ],
+)
+def test_a_db_module_with_its_own_explain_fails(
+    scratch_repo: ScratchRepo, baseline_file: Callable[[str], Path], source: str
+) -> None:
+    scratch_repo.write('tests/db/test_planted.py', source)
+    assert run(scratch_repo, baseline_file('')) == 1
+
+
+@pytest.mark.parametrize('name', ['tests/db/test_planted.py', 'tests/db/_planted_plan.py'])
+@pytest.mark.parametrize(
+    'imp', ['from _site_plan import plan_of', 'import _site_plan', 'from db import _site_plan']
+)
+def test_a_module_that_imports_the_plan_helper_passes(
+    scratch_repo: ScratchRepo, baseline_file: Callable[[str], Path], name: str, imp: str
+) -> None:
+    scratch_repo.write(name, f'{imp}\n\n{LOCAL_EXPLAIN}')
+    assert run(scratch_repo, baseline_file('')) == 0
+
+
+def test_the_helper_and_its_role_runner_are_exempt(
+    scratch_repo: ScratchRepo, baseline_file: Callable[[str], Path]
+) -> None:
+    scratch_repo.write('tests/db/_site_plan.py', LOCAL_EXPLAIN)
+    scratch_repo.write('tests/db/_app_plan.py', LOCAL_EXPLAIN)
+    assert run(scratch_repo, baseline_file('')) == 0
+
+
+def test_the_word_in_a_docstring_or_a_comment_is_not_an_explain(
+    scratch_repo: ScratchRepo, baseline_file: Callable[[str], Path]
+) -> None:
+    scratch_repo.write(
+        'tests/db/test_planted.py',
+        '"""Each case is EXPLAINed (EXPLAIN as the app)."""\n\n# EXPLAIN here\n\n\ndef test_x() -> None:\n    pass\n',
+    )
+    assert run(scratch_repo, baseline_file('')) == 0
