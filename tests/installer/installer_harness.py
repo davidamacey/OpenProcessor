@@ -11,12 +11,14 @@ from __future__ import annotations
 
 import contextlib
 import hashlib
+import json
 import os
 import shutil
 import signal
 import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any, cast
 
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -247,3 +249,59 @@ class Shimmed:
     def mutating_docker_calls(self) -> list[str]:
         f = self.state / 'mutations.log'
         return f.read_text().splitlines() if f.exists() else []
+
+
+BUNDLE = REPO_ROOT / 'scripts/release/build_deploy_bundle.sh'
+
+
+def install(shimmed: Shimmed, *extra: str, tiers: str = 'core', **env: str):
+    """A real, accepting run of the installer into ``inst`` (the default of most lifecycle tests)."""
+    shimmed.flag('allow_mutations')
+    env.setdefault('OP_HEALTH_TIMEOUT', '1')
+    return shimmed.run(
+        [
+            '--unattended',
+            '--dir',
+            'inst',
+            '--project',
+            PROJECT,
+            '--version',
+            RELEASE,
+            '--tiers',
+            tiers,
+            *extra,
+        ],
+        # the extras are environment variables (strings); mypy cannot tell them from `run`'s own keywords
+        **cast('dict[str, Any]', env),
+    )
+
+
+def reset_mutations(shimmed: Shimmed) -> None:
+    (shimmed.state / 'mutations.log').unlink(missing_ok=True)
+
+
+def private_release(shimmed: Shimmed, tmp_path: Path) -> Path:
+    """This test's own copy of the fake release (``shimmed.release`` points at it from now on): the shared
+    one is read by every other test and must never change."""
+    release = tmp_path / 'rel'
+    if not release.exists():
+        shutil.copytree(shimmed.release, release)
+        shimmed.release = release
+    return release
+
+
+def add_release(shimmed: Shimmed, tmp_path: Path, ref: str) -> None:
+    """A second fake release, same files, published under another tag."""
+    release = private_release(shimmed, tmp_path)
+    src = release / 'raw' / RELEASE
+    subprocess.run(
+        ['bash', str(BUNDLE), ref, str(src), str(release / 'assets' / ref)],
+        check=True,
+        capture_output=True,
+        env={**os.environ, 'ALLOW_UNPINNED_LOCK': '0'},
+    )
+    shutil.copytree(src, release / 'raw' / ref)
+
+
+def installed_version(inst: Path) -> str:
+    return json.loads((inst / '.install' / 'state.json').read_text())['version']

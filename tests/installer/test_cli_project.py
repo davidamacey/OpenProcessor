@@ -6,7 +6,6 @@ refuses every state-changing command when anything disagrees.
 
 from __future__ import annotations
 
-import shutil
 import stat
 import subprocess
 from typing import TYPE_CHECKING
@@ -19,30 +18,13 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from installer_harness import Shimmed
-
-
-def _move_root(tree: Path, old: Path, new: Path) -> None:
-    """Rewrite the root an install names itself under (its state records the directory it was made in)."""
-    spellings = {str(old): str(new), str(old.resolve()): str(new.resolve())}
-    for path in tree.rglob('*'):
-        if path.is_symlink() or not path.is_file():
-            continue
-        data = path.read_bytes()
-        moved = data
-        for was, now in spellings.items():
-            moved = moved.replace(was.encode(), now.encode())
-        if moved != data:
-            path.write_bytes(moved)
+    from installer_snapshots import Restore
 
 
 @pytest.fixture
-def inst(shimmed: Shimmed, installed: Path) -> Path:
-    """A copy of the install the installer made, in this test's own root."""
-    shutil.copytree(installed / 'inst', shimmed.root / 'inst', symlinks=True)
-    shutil.copytree(installed / 'state', shimmed.state, symlinks=True, dirs_exist_ok=True)
-    for tree in (shimmed.root / 'inst', shimmed.state):
-        _move_root(tree, installed, shimmed.root)
-    return (shimmed.root / 'inst').resolve()
+def inst(shimmed: Shimmed, restore: Restore) -> Path:
+    """The install the installer made, in this test's own root."""
+    return restore('clean_core', shimmed).resolve()
 
 
 def cli(shimmed: Shimmed, inst: Path, *args: str, **env: str) -> subprocess.CompletedProcess:

@@ -7,7 +7,8 @@ from __future__ import annotations
 import stat
 from typing import TYPE_CHECKING
 
-from test_lifecycle import index_of, install
+from installer_harness import install
+from test_lifecycle import index_of
 
 
 if TYPE_CHECKING:

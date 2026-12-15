@@ -12,9 +12,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from installer_harness import PROJECT
+from installer_harness import PROJECT, add_release, install, installed_version
 from test_image_tag_mode import _local_images
-from test_lifecycle import _add_release, _installed_version, install
 
 
 if TYPE_CHECKING:
@@ -44,7 +43,7 @@ def _tag_install(shimmed: Shimmed, tmp_path: Path):
     _local_images(shimmed, REPO, OLD_TAG)
     first = install(shimmed, '--image-tag', OLD_TAG, OP_IMAGE_REPO=REPO)
     assert first.returncode == 0, first.stderr[-1500:]
-    _add_release(shimmed, tmp_path, NEXT)
+    add_release(shimmed, tmp_path, NEXT)
     return shimmed.root / 'inst'
 
 
@@ -68,7 +67,7 @@ def test_a_failed_image_check_leaves_env_managed_env_and_state_untouched(
     for rel in ('.env', '.install/managed.env', '.install/state.json'):
         assert after[rel] == before[rel], rel
     assert after == before
-    assert _installed_version(inst) != NEXT
+    assert installed_version(inst) != NEXT
     assert 'put back' in text
     assert f'OP_IMAGE_TAG={OLD_TAG}' in (inst / '.env').read_text()
 
@@ -108,5 +107,5 @@ def test_the_next_run_backs_up_with_the_installed_images_and_upgrades(
     assert dumps
     # the file the backup worker ran with named the installed tag, not the one this upgrade installs
     assert dumps[0].endswith(f'envfile_tag={OLD_TAG}'), dumps
-    assert _installed_version(inst) == NEXT
+    assert installed_version(inst) == NEXT
     assert f'OP_IMAGE_TAG={NEW_TAG}' in (inst / '.env').read_text()

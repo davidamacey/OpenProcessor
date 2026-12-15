@@ -6,18 +6,14 @@ from __future__ import annotations
 import subprocess
 from typing import TYPE_CHECKING
 
-from _setup_dry_run_helpers import configure, dry
+from _setup_dry_run_helpers import dry
 
 
 if TYPE_CHECKING:
     from pathlib import Path
 
     from installer_harness import Shimmed
-
-
-def _install(shimmed: Shimmed) -> Path:
-    assert configure(shimmed).returncode == 0
-    return (shimmed.root / 'inst').resolve()
+    from installer_snapshots import Restore
 
 
 def _cli(shimmed: Shimmed, inst: Path, *args: str) -> subprocess.CompletedProcess:
@@ -33,8 +29,8 @@ def _cli(shimmed: Shimmed, inst: Path, *args: str) -> subprocess.CompletedProces
     )
 
 
-def test_cli_accepts_a_current_env(shimmed: Shimmed) -> None:
-    inst = _install(shimmed)
+def test_cli_accepts_a_current_env(shimmed: Shimmed, restore: Restore) -> None:
+    inst = restore('configured_core', shimmed).resolve()
     with (inst / '.env').open('a') as fh:
         fh.write('OP_CROPWRIGHT_PORT=5190\n')
     result = _cli(shimmed, inst, 'status')
@@ -43,8 +39,9 @@ def test_cli_accepts_a_current_env(shimmed: Shimmed) -> None:
 
 def test_cli_refuses_an_install_made_with_the_retired_control_plane_only_mode(
     shimmed: Shimmed,
+    restore: Restore,
 ) -> None:
-    inst = _install(shimmed)
+    inst = restore('configured_core', shimmed).resolve()
     (inst / 'docker-compose.cpu.yml').write_text('services: {}\n')
     result = _cli(shimmed, inst, 'status')
     assert result.returncode == 2, result.stderr
@@ -55,8 +52,8 @@ def test_cli_refuses_an_install_made_with_the_retired_control_plane_only_mode(
 REMOVED = 'OP_VIDEO_TRACKER'
 
 
-def test_installer_refuses_a_removed_name_in_env(shimmed: Shimmed) -> None:
-    inst = _install(shimmed)
+def test_installer_refuses_a_removed_name_in_env(shimmed: Shimmed, restore: Restore) -> None:
+    inst = restore('configured_core', shimmed).resolve()
     with (inst / '.env').open('a') as fh:
         fh.write(f'{REMOVED}=sort\n')
     result = dry(shimmed)
@@ -64,8 +61,8 @@ def test_installer_refuses_a_removed_name_in_env(shimmed: Shimmed) -> None:
     assert f'{REMOVED} was removed' in result.stderr
 
 
-def test_cli_refuses_a_removed_name_in_env(shimmed: Shimmed) -> None:
-    inst = _install(shimmed)
+def test_cli_refuses_a_removed_name_in_env(shimmed: Shimmed, restore: Restore) -> None:
+    inst = restore('configured_core', shimmed).resolve()
     with (inst / '.env').open('a') as fh:
         fh.write(f'{REMOVED}=sort\n')
     result = _cli(shimmed, inst, 'status')

@@ -4,19 +4,21 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from installer_harness import PROJECT
-from test_lifecycle import install, reset_mutations
+from installer_harness import PROJECT, install, reset_mutations
 
 
 if TYPE_CHECKING:
     from installer_harness import Shimmed
+    from installer_snapshots import Restore
 
 
-def test_rollback_to_a_release_whose_library_lacks_newer_functions(shimmed: Shimmed) -> None:
+def test_rollback_to_a_release_whose_library_lacks_newer_functions(
+    shimmed: Shimmed, restore: Restore
+) -> None:
     # The restored files include scripts/lib/image_keys.sh of the OLD release; a
     # rollback must keep using the running installer's own already-loaded
     # functions (compose_image_refs did not exist before the export image).
-    assert install(shimmed).returncode == 0
+    restore('installed', shimmed)
     assert install(shimmed, '--port-base', '4970').returncode == 0
     inst = shimmed.root / 'inst'
     backup = sorted((inst / 'backups').iterdir())[-1]

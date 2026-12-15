@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from _setup_dry_run_helpers import configure, env_file
-from test_lifecycle import install
+from installer_harness import install
 
 
 if TYPE_CHECKING:

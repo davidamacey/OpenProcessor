@@ -8,7 +8,6 @@ from typing import TYPE_CHECKING
 
 import pytest
 from _setup_dry_run_helpers import configure, dry, env_file
-from test_cli_network import _install
 from test_cli_project import cli
 
 
@@ -16,6 +15,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from installer_harness import Shimmed
+    from installer_snapshots import Restore
 
 URL = 'http://ot.example.test:5174'
 IN_CONTAINER = '/run/secrets/op_transcribe/token'
@@ -94,8 +94,10 @@ def test_a_rerun_without_the_flags_keeps_both_values(shimmed: Shimmed, tmp_path:
     assert (shimmed.root / 'inst' / 'secrets' / 'transcribe' / 'token').read_text() == TOKEN + '\n'
 
 
-def test_cli_connect_then_status_never_shows_the_token(shimmed: Shimmed, tmp_path: Path) -> None:
-    inst = _install(shimmed)
+def test_cli_connect_then_status_never_shows_the_token(
+    shimmed: Shimmed, restore: Restore, tmp_path: Path
+) -> None:
+    inst = restore('clean_lan', shimmed).resolve()
     src = _token_file(tmp_path)
     connected = cli(shimmed, inst, 'transcribe', 'connect', '--url', URL, '--token-file', str(src))
     assert connected.returncode == 0, connected.stderr
@@ -113,8 +115,10 @@ def test_cli_connect_then_status_never_shows_the_token(shimmed: Shimmed, tmp_pat
         assert TOKEN not in text
 
 
-def test_cli_connect_refuses_a_bad_address_and_writes_nothing(shimmed: Shimmed) -> None:
-    inst = _install(shimmed)
+def test_cli_connect_refuses_a_bad_address_and_writes_nothing(
+    shimmed: Shimmed, restore: Restore
+) -> None:
+    inst = restore('clean_lan', shimmed).resolve()
     result = cli(shimmed, inst, 'transcribe', 'connect', '--url', URL + '/api')
     assert result.returncode == 2
     assert 'OP_TRANSCRIBE_URL' not in (inst / '.env').read_text().replace('# OP_TRANSCRIBE_URL', '')

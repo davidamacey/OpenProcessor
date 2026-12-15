@@ -12,8 +12,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 from _setup_dry_run_helpers import configure, env_file
-from installer_harness import GPU_HOST, PROJECT, RELEASE
-from test_lifecycle import install
+from installer_harness import GPU_HOST, PROJECT, RELEASE, install
 from test_tty_prompts import run_with_tty
 
 

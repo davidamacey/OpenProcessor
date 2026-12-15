@@ -13,6 +13,7 @@ from test_ownership_and_rerun import install
 
 if TYPE_CHECKING:
     from installer_harness import Shimmed
+    from installer_snapshots import Restore
 
 inst = test_cli_project.inst
 
@@ -49,8 +50,8 @@ def test_a_move_between_two_060_versions_is_not_refused(shimmed: Shimmed) -> Non
     assert SENTENCE not in result.stdout + result.stderr
 
 
-def test_a_same_version_rerun_is_not_refused(shimmed: Shimmed) -> None:
-    assert install(shimmed).returncode == 0
+def test_a_same_version_rerun_is_not_refused(shimmed: Shimmed, restore: Restore) -> None:
+    restore('installed', shimmed)
     result = install(shimmed)
     assert result.returncode == 0
     assert SENTENCE not in result.stdout + result.stderr

@@ -19,6 +19,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from installer_harness import Shimmed
+    from installer_snapshots import Restore
 
 
 def install(
@@ -112,8 +113,8 @@ def test_force_existing_dir_backs_up_before_adopting(shimmed: Shimmed) -> None:
     assert (checkout / 'src' / 'main.py').exists()
 
 
-def test_a_missing_terminal_is_not_consent(shimmed: Shimmed) -> None:
-    assert install(shimmed).returncode == 0
+def test_a_missing_terminal_is_not_consent(shimmed: Shimmed, restore: Restore) -> None:
+    restore('installed', shimmed)
     reset(shimmed)
     for args in (['--uninstall'], ['--rollback']):
         result = shimmed.run([*args, '--dir', 'inst'])
@@ -127,8 +128,8 @@ def test_a_missing_terminal_is_not_consent(shimmed: Shimmed) -> None:
     assert [ln for ln in shimmed.mutating_docker_calls() if ln.endswith('down --remove-orphans')]
 
 
-def test_state_recorded_for_another_dir_is_refused(shimmed: Shimmed) -> None:
-    assert install(shimmed).returncode == 0
+def test_state_recorded_for_another_dir_is_refused(shimmed: Shimmed, restore: Restore) -> None:
+    restore('installed', shimmed)
     subprocess.run(['cp', '-a', str(shimmed.root / 'inst'), str(shimmed.root / 'copy')], check=True)
     reset(shimmed)
     for args in (

@@ -12,15 +12,15 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from installer_harness import RELEASE
+from installer_harness import RELEASE, add_release, install, installed_version, private_release
 from test_image_tag_mode import _local_images
-from test_lifecycle import _add_release, _installed_version, _private_release, install
 
 
 if TYPE_CHECKING:
     from pathlib import Path
 
     from installer_harness import Shimmed
+    from installer_snapshots import Restore
 
 NEXT = 'v9.9.10'
 
@@ -39,7 +39,7 @@ def _backups(shimmed: Shimmed) -> list[str]:
 
 
 def _upgrade(shimmed: Shimmed, tmp_path: Path):
-    _add_release(shimmed, tmp_path, NEXT)
+    add_release(shimmed, tmp_path, NEXT)
     assert install(shimmed).returncode == 0
     shimmed.log.write_text('')
     return install(shimmed, '--version', NEXT, '--yes')
@@ -88,7 +88,7 @@ def test_a_failed_dump_stops_the_upgrade_before_anything_changes(
     done = _upgrade(shimmed, tmp_path)
     assert done.returncode != 0
     assert 'files, .env and state were not changed' in done.stderr + done.stdout
-    assert _installed_version(shimmed.root / 'inst') == RELEASE
+    assert installed_version(shimmed.root / 'inst') == RELEASE
     assert any(c.endswith(' stop postgres') for c in _compose_calls(shimmed))
 
 
@@ -114,7 +114,7 @@ def test_a_stopped_stack_whose_container_was_removed_is_still_dumped(
 def test_a_data_dir_install_with_no_container_is_dumped(shimmed: Shimmed, tmp_path: Path) -> None:
     data = tmp_path / 'opdata'
     (data / 'postgres').mkdir(parents=True)
-    _add_release(shimmed, tmp_path, NEXT)
+    add_release(shimmed, tmp_path, NEXT)
     assert install(shimmed).returncode == 0
     with (shimmed.root / 'inst' / '.env').open('a') as fh:
         fh.write(f'OP_DATA_DIR={data}\n')
@@ -132,7 +132,7 @@ def test_a_failed_start_of_a_removed_postgres_stops_the_upgrade(
     done = _upgrade(shimmed, tmp_path)
     assert done.returncode != 0
     assert 'files, .env and state were not changed' in done.stderr + done.stdout
-    assert _installed_version(shimmed.root / 'inst') == RELEASE
+    assert installed_version(shimmed.root / 'inst') == RELEASE
     assert not _backups(shimmed)
     assert any(c.endswith(' rm -s -f postgres') for c in _compose_calls(shimmed))
 
@@ -143,7 +143,7 @@ def test_the_dump_of_a_data_dir_install_starts_postgres_with_the_data_dir_overla
     """Without the overlay postgres comes up on a new empty named volume and `pg_dump` finds no role."""
     data = tmp_path / 'opdata'
     (data / 'postgres').mkdir(parents=True)
-    _add_release(shimmed, tmp_path, NEXT)
+    add_release(shimmed, tmp_path, NEXT)
     assert install(shimmed).returncode == 0
     inst = shimmed.root / 'inst'
     with (inst / '.env').open('a') as fh:
@@ -227,7 +227,7 @@ def test_the_dump_uses_the_images_of_the_install_not_the_new_ones(
     exported the new tag."""
     shimmed.flag('postgres_container')
     _local_images(shimmed, 'newrepo', 'newtag')
-    _add_release(shimmed, tmp_path, NEXT)
+    add_release(shimmed, tmp_path, NEXT)
     assert install(shimmed).returncode == 0
     shimmed.log.write_text('')
     done = install(
@@ -262,13 +262,13 @@ def test_an_install_without_a_backup_place_is_upgraded_with_a_clear_warning(
     text = done.stderr + done.stdout
     assert 'no backup place' in text
     assert 'backup init' in text
-    assert _installed_version(shimmed.root / 'inst') == NEXT
+    assert installed_version(shimmed.root / 'inst') == NEXT
 
 
 def _mark_release_installer(shimmed: Shimmed, tmp_path: Path) -> None:
     """Make the installer of the release about to be built differ from the one that runs: it says so when it runs.
     Edits this test's own copy of the release, never the shared one."""
-    _private_release(shimmed, tmp_path)
+    private_release(shimmed, tmp_path)
     script = shimmed.release / 'raw' / RELEASE / 'setup-openprocessor.sh'
     text = script.read_text()
     assert '    parse_args "$@"\n' in text
@@ -287,12 +287,12 @@ def test_an_upgrade_is_run_by_the_release_installer_not_the_installed_copy(
     shimmed.flag('postgres_container')
     assert install(shimmed).returncode == 0
     _mark_release_installer(shimmed, tmp_path)
-    _add_release(shimmed, tmp_path, NEXT)
+    add_release(shimmed, tmp_path, NEXT)
     done = install(shimmed, '--version', NEXT, '--yes')
     assert done.returncode == 0, done.stderr[-2000:]
     assert done.stderr.count('RELEASE-INSTALLER-RAN') == 1
     assert 'handing the upgrade to the verified' in done.stderr + done.stdout
-    assert _installed_version(shimmed.root / 'inst') == NEXT
+    assert installed_version(shimmed.root / 'inst') == NEXT
     assert len(_backups(shimmed)) == 1
 
 
@@ -305,9 +305,10 @@ def _mark_install_unfinished(shimmed: Shimmed) -> None:
 
 def test_a_rerun_of_an_install_that_never_finished_resumes_without_a_backup(
     shimmed: Shimmed,
+    restore: Restore,
 ) -> None:
     """A half-installed dir has no data worth a restore point and no schema for the dump to read."""
-    assert install(shimmed).returncode == 0
+    restore('installed', shimmed)
     _mark_install_unfinished(shimmed)
     shimmed.flag('postgres_volume')
     shimmed.flag('backup_cli_fail')
@@ -320,8 +321,10 @@ def test_a_rerun_of_an_install_that_never_finished_resumes_without_a_backup(
     assert '"health": "ok"' in (shimmed.root / 'inst' / '.install' / 'state.json').read_text()
 
 
-def test_an_unfinished_upgrade_that_has_a_backup_is_still_backed_up(shimmed: Shimmed) -> None:
-    assert install(shimmed).returncode == 0
+def test_an_unfinished_upgrade_that_has_a_backup_is_still_backed_up(
+    shimmed: Shimmed, restore: Restore
+) -> None:
+    restore('installed', shimmed)
     _mark_install_unfinished(shimmed)
     (shimmed.root / 'inst' / 'backups' / '20260101T000000Z').mkdir(parents=True)
     shimmed.flag('postgres_volume')

@@ -14,8 +14,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 from _setup_dry_run_helpers import env_file
-from installer_harness import REPO_ROOT
-from test_lifecycle import install
+from installer_harness import REPO_ROOT, install
 
 
 if TYPE_CHECKING:
