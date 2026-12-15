@@ -12,7 +12,7 @@ These are read from the stack's `.env` (the repository root `env.template`). The
 
 | Variable | Purpose | Default |
 | --- | --- | --- |
-| `PUBLIC_TRITON_API_URL` | Points the dev server's browser bundle directly at a reachable OpenProcessor API origin, bypassing the nginx proxy. Leave unset for `docker compose up` — Compose passes it through to the browser bundle, which would then call this origin directly instead of the proxy. | empty |
+| `PUBLIC_API_URL` | Points the dev server's browser bundle directly at a reachable OpenProcessor API origin, bypassing the nginx proxy. Leave unset for `docker compose up` — Compose passes it through to the browser bundle, which would then call this origin directly instead of the proxy. | empty |
 
 ## Read by `npm run dev` and Docker Compose
 

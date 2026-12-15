@@ -57,6 +57,8 @@ RETIRED_ENV: dict[str, str] = {
     'OP_TRITON_IDLE_UNLOAD_S': 'OP_MODEL_IDLE_UNLOAD_S',
     'OP_TRITON_MODEL_REPO': 'OP_MODEL_REPO',
     'TRITON_GPU_ID': 'FRAME_ENGINE_GPU_ID',
+    # Cropwright's dev origin: it named a model server the frontend never called.
+    'PUBLIC_TRITON_API_URL': 'PUBLIC_API_URL',
     'OP_HOME_TRITON_MEM_RESERVATION': 'OP_HOME_ENGINE_MEM_RESERVATION',
     **dict.fromkeys(
         ('TRITON_URL', 'TRITON_METRICS_URL'),

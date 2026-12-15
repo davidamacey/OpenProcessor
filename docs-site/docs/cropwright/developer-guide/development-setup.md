@@ -7,7 +7,7 @@ title: Development setup
 
 ```bash
 npm install
-cp .env.example .env   # run from frontend/; point PUBLIC_TRITON_API_URL at your backend
+cp .env.example .env   # run from frontend/; point PUBLIC_API_URL at your backend
 npm run dev              # http://localhost:5173
 ```
 

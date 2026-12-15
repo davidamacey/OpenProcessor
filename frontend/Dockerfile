@@ -14,7 +14,7 @@ COPY . .
 # "contracts" is a build-time named context, not a FROM stage, so hadolint cannot see it.
 # hadolint ignore=DL3022
 COPY --from=contracts ts /contracts/ts
-ENV PUBLIC_TRITON_API_URL=__RUNTIME__
+ENV PUBLIC_API_URL=__RUNTIME__
 ENV PUBLIC_API_PREFIX=__API_PREFIX__
 RUN npm run build
 

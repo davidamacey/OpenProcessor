@@ -27,7 +27,7 @@ describe('docker-entrypoint.sh input validation', () => {
 
   it('control: an explicit http URL and prefix substitute', () => {
     const r = run({
-      PUBLIC_TRITON_API_URL: 'http://h:4603',
+      PUBLIC_API_URL: 'http://h:4603',
       PUBLIC_API_PREFIX: 'api/v1/',
     });
     expect(r.status).toBe(0);
@@ -122,10 +122,10 @@ describe('docker-entrypoint.sh input validation', () => {
   }
 
   for (const bad of ['http://h:1/a&b', 'http://h|x', 'ftp://h', 'http://h"x']) {
-    it(`rejects PUBLIC_TRITON_API_URL=${bad} with a clear message`, () => {
-      const r = run({ PUBLIC_TRITON_API_URL: bad });
+    it(`rejects PUBLIC_API_URL=${bad} with a clear message`, () => {
+      const r = run({ PUBLIC_API_URL: bad });
       expect(r.status).not.toBe(0);
-      expect(r.stderr).toContain('PUBLIC_TRITON_API_URL');
+      expect(r.stderr).toContain('PUBLIC_API_URL');
     });
   }
 

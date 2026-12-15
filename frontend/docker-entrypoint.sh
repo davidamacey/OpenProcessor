@@ -1,6 +1,6 @@
 #!/bin/sh
 # Replaces __RUNTIME__ placeholder in built JS files with the actual
-# PUBLIC_TRITON_API_URL at container start. Lets us bake one image and
+# PUBLIC_API_URL at container start. Lets us bake one image and
 # point it at any OpenProcessor URL via env var.
 #
 # Default is empty — that makes the JS issue *relative* fetches, which
@@ -16,12 +16,12 @@
 # `location`, so the two stay in lockstep. See API_PREFIX below.
 set -eu
 
-TARGET_URL="${PUBLIC_TRITON_API_URL-}"
+TARGET_URL="${PUBLIC_API_URL-}"
 # Empty is the default (relative URLs). Anything else is substituted into a
 # JS string literal through sed, so it is restricted to characters that are
 # inert in both (no `&`, `|`, quotes or whitespace).
 if [ -n "$TARGET_URL" ] && ! printf '%s' "$TARGET_URL" | grep -Eq '^https?://[][A-Za-z0-9.:/_-]+$'; then
-    echo "[entrypoint] PUBLIC_TRITON_API_URL must be empty or http(s)://host[:port][/path] using only A-Za-z0-9.:/_-[], got: $TARGET_URL" >&2
+    echo "[entrypoint] PUBLIC_API_URL must be empty or http(s)://host[:port][/path] using only A-Za-z0-9.:/_-[], got: $TARGET_URL" >&2
     exit 1
 fi
 
@@ -234,7 +234,7 @@ find /usr/share/nginx/html -type f \( -name '*.js' -o -name '*.html' -o -name 'r
 # /docker-entrypoint.d/40-runtime-config.sh, i.e. before nginx starts.
 sed -i "s|__API_PREFIX__|${API_PREFIX}|g; s|__API_UPSTREAM__|${API_UPSTREAM}|g; s|__DOCS_UPSTREAM__|${DOCS_UPSTREAM}|g; s|__INGEST_MAX_REQUEST_MB__|${INGEST_MAX_REQUEST_MB}|g; s|__DATASET_UPLOAD_MAX_MB__|${DATASET_UPLOAD_MAX_MB}|g" /etc/nginx/conf.d/default.conf
 
-echo "[entrypoint] PUBLIC_TRITON_API_URL=${TARGET_URL:-<empty - relative URLs via nginx proxy>}"
+echo "[entrypoint] PUBLIC_API_URL=${TARGET_URL:-<empty - relative URLs via nginx proxy>}"
 echo "[entrypoint] PUBLIC_API_PREFIX=${API_PREFIX}"
 echo "[entrypoint] API_UPSTREAM=${API_UPSTREAM}"
 echo "[entrypoint] DOCS_UPSTREAM=${DOCS_UPSTREAM}"
