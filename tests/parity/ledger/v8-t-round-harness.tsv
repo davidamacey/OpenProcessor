@@ -1,0 +1,2 @@
+# Lane v8-t-round-harness (plan 27, T5): a test that ran a whole-repo checker a pre-commit hook also runs on every file in the precommit tier is a second run of it.
+tests/codegen/test_check_parity_ledger.py::test_the_committed_ledger_directory_is_valid	hook: check-parity-ledger

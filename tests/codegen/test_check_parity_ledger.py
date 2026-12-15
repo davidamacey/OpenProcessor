@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import subprocess
-from pathlib import Path
 from typing import TYPE_CHECKING
 
 import check_parity_ledger as guard
@@ -208,11 +207,6 @@ def test_between_two_commits_finds_what_a_range_deleted(scratch_repo: ScratchRep
     assert run(scratch_repo) == 0
 
 
-def test_the_committed_ledger_directory_is_valid() -> None:
-    root = Path(__file__).resolve().parents[2]
-    assert guard.main(['--root', str(root), '--ledger-only']) == 0
-
-
 TIERS = """\
 [[tier]]
 name = "py-offline"
@@ -321,3 +315,76 @@ def test_a_row_naming_a_python_test_that_no_tier_selects_fails(
     out = ledger_problem(scratch_repo, row.format('tests/test_now.py::test_orphan'), capsys)
     assert 'no tier' in out
     assert 'orphan' in out
+
+
+HOOKS = """\
+repos:
+  - repo: local
+    hooks:
+      - id: check-a
+        entry: x
+      - id: check-manual
+        entry: x
+        stages: [manual]
+      - id: check-push
+        entry: x
+        stages: [pre-push]
+      - id: check-covered
+        entry: x
+"""
+PRECOMMIT_TIER = (
+    '\n[[tier]]\nname = "precommit"\nkind = "script"\nselect = "all"\npaths = [".pre-commit-config.yaml"]\n'
+    'round = "cpu-c"\nci = "none: x"\njunit = "p.xml"\ncovers_hooks = []\n'
+)
+
+
+def hooked(repo: ScratchRepo, tiers: str = TIERS + PRECOMMIT_TIER) -> None:
+    tiered(repo)
+    repo.write('.pre-commit-config.yaml', HOOKS)
+    repo.write('scripts/test/tiers.toml', tiers)
+
+
+def test_a_row_naming_a_hook_that_the_precommit_tier_runs_passes(
+    scratch_repo: ScratchRepo, capsys: pytest.CaptureFixture[str]
+) -> None:
+    hooked(scratch_repo)
+    row = 'tests/test_gone.py::test_a\thook: {}'
+    assert ledger_problem(scratch_repo, row.format('check-a'), capsys) == ''
+    assert ledger_problem(scratch_repo, row.format('check-push'), capsys) == ''
+
+
+def test_a_row_naming_an_unknown_hook_fails(
+    scratch_repo: ScratchRepo, capsys: pytest.CaptureFixture[str]
+) -> None:
+    hooked(scratch_repo)
+    out = ledger_problem(scratch_repo, 'tests/test_gone.py::test_a\thook: check-nope', capsys)
+    assert 'not a hook id' in out
+
+
+def test_a_row_naming_a_manual_stage_hook_fails(
+    scratch_repo: ScratchRepo, capsys: pytest.CaptureFixture[str]
+) -> None:
+    hooked(scratch_repo)
+    out = ledger_problem(scratch_repo, 'tests/test_gone.py::test_a\thook: check-manual', capsys)
+    assert 'runs only in manual' in out
+
+
+def test_a_row_naming_a_hook_the_round_skips_fails(
+    scratch_repo: ScratchRepo, capsys: pytest.CaptureFixture[str]
+) -> None:
+    hooked(
+        scratch_repo,
+        (TIERS + PRECOMMIT_TIER).replace(
+            'junit = "a.xml"', 'junit = "a.xml"\ncovers_hooks = ["check-covered"]'
+        ),
+    )
+    out = ledger_problem(scratch_repo, 'tests/test_gone.py::test_a\thook: check-covered', capsys)
+    assert 'skipped by the round' in out
+
+
+def test_a_row_naming_a_hook_needs_a_precommit_tier(
+    scratch_repo: ScratchRepo, capsys: pytest.CaptureFixture[str]
+) -> None:
+    hooked(scratch_repo, TIERS)
+    out = ledger_problem(scratch_repo, 'tests/test_gone.py::test_a\thook: check-a', capsys)
+    assert 'no tier "precommit"' in out
