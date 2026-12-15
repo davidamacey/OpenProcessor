@@ -32,7 +32,7 @@ GPU; the other tiers (see "Test tiers") add what their row names.
    cd OpenProcessor
    python3 -m venv .venv
    .venv/bin/pip install --index-url https://download.pytorch.org/whl/cpu torch==2.15.0 torchvision==0.29.1
-   .venv/bin/pip install -r requirements-test.txt pre-commit
+   .venv/bin/pip install -r requirements/requirements-test.txt pre-commit
    .venv/bin/python -c "import src.main"
    ```
 
@@ -250,7 +250,7 @@ OP_API=http://127.0.0.1:4603 OP_API_KEY=<key> OP_TEST_FACE_IMAGES=<dir of JPEGs 
 (not persisted across a recreate):
 
 ```bash
-docker compose -p openprocessor cp requirements-test.txt api:/tmp/requirements-test.txt
+docker compose -p openprocessor cp requirements/requirements-test.txt api:/tmp/requirements-test.txt
 docker compose -p openprocessor exec api-py pip install -r /tmp/requirements-test.txt
 docker compose -p openprocessor exec api-py python -m pytest tests/ -q --ignore=tests/live
 ```

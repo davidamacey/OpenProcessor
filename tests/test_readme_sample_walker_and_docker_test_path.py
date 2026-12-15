@@ -83,13 +83,13 @@ def test_readme_mentions_narrowing_with_the_ingest_policy() -> None:
 def test_requirements_test_txt_exists() -> None:
     """Sanity check: the file README now tells an operator to pip install
     into the container really exists."""
-    assert (REPO_ROOT / 'requirements-test.txt').exists()
+    assert (REPO_ROOT / 'requirements' / 'requirements-test.txt').exists()
 
 
 def test_readme_docker_only_test_path_installs_test_deps_first() -> None:
     section = CONTRIBUTING[CONTRIBUTING.index('Docker-only path') :][:700]
-    assert 'cp requirements-test.txt api:/tmp/requirements-test.txt' in section, (
-        f'CONTRIBUTING must copy requirements-test.txt into the container (the image does not ship it):\n{section}'
+    assert 'cp requirements/requirements-test.txt api:/tmp/requirements-test.txt' in section, (
+        f'CONTRIBUTING must copy requirements/requirements-test.txt into the container (the image does not ship it):\n{section}'
     )
     assert 'pip install -r /tmp/requirements-test.txt' in section, (
         f"F-31: CONTRIBUTING's Docker-only test path must install test deps into "

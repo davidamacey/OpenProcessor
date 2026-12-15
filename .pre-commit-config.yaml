@@ -358,7 +358,7 @@ repos:
         entry: bash -c 'py=python3; [ -x .venv/bin/python ] && py=.venv/bin/python; exec "$py" -m mypy'
         language: system
         pass_filenames: false
-        files: ^(src|scripts|docker|export|tests)/.*\.py$|^(pyproject\.toml|requirements-test\.txt)$
+        files: ^(src|scripts|docker|export|tests)/.*\.py$|^(pyproject\.toml|requirements/requirements-test\.txt)$
 
       - id: check-mypy-tests
         name: The list of test modules mypy still skips only shrinks
@@ -576,7 +576,7 @@ repos:
         additional_dependencies: ['pip-audit==2.10.1']
         pass_filenames: false
         stages: [pre-push]
-        files: ^(requirements[^/]*\.txt|docker/(library-render|trainer)/requirements\.txt|scripts/curation/bakeoff/requirements\.txt|frontend/e2e/requirements\.txt|scripts/release/pip-audit-allowlist\.txt|scripts/dev/audit_advisories\.sh)$
+        files: ^(requirements/requirements[^/]*\.txt|docker/(library-render|trainer)/requirements\.txt|scripts/curation/bakeoff/requirements\.txt|frontend/e2e/requirements\.txt|scripts/release/pip-audit-allowlist\.txt|scripts/dev/audit_advisories\.sh)$
       - id: advisories-npm
         name: npm audit of the lock files, high and above (needs network)
         entry: scripts/dev/audit_advisories.sh npm
@@ -653,7 +653,7 @@ repos:
         entry: bash -c 'py=python3; [ -x .venv/bin/python ] && py=.venv/bin/python; exec "$py" scripts/codegen/imohash_goldens.py --check'
         language: system
         pass_filenames: false
-        files: ^(engine/crates/op_media/tests/goldens/imohash\.json|scripts/codegen/imohash_goldens\.py|requirements\.txt|engine/crates/frame_engine/tests/golden/host/.*|tests/fixtures/.*|frontend/e2e/fixtures/ingest/.*)$
+        files: ^(engine/crates/op_media/tests/goldens/imohash\.json|scripts/codegen/imohash_goldens\.py|requirements/requirements\.txt|engine/crates/frame_engine/tests/golden/host/.*|tests/fixtures/.*|frontend/e2e/fixtures/ingest/.*)$
 
       # The linear-light rendition goldens (engine/crates/frame_engine) are held to the float64 reference.
       - id: frame-engine-pixel-goldens-drift
@@ -735,7 +735,7 @@ repos:
         entry: bash -c 'py=python3; [ -x .venv/bin/python ] && py=.venv/bin/python; exec "$py" scripts/codegen/cors_cases.py --check'
         language: system
         pass_filenames: false
-        files: ^(contracts/json/cors_cases\.json|scripts/codegen/cors_cases\.py|src/core/cors\.py|requirements(-test)?\.txt)$
+        files: ^(contracts/json/cors_cases\.json|scripts/codegen/cors_cases\.py|src/core/cors\.py|requirements/requirements(-test)?\.txt)$
 
       - id: csrf-cases-drift
         name: Cross-site request cases for the Rust front are in sync with src/core/csrf.py

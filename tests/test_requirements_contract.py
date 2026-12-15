@@ -18,7 +18,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def _requirement_lines() -> list[str]:
-    lines = (ROOT / 'requirements.txt').read_text(encoding='utf-8').splitlines()
+    lines = (ROOT / 'requirements' / 'requirements.txt').read_text(encoding='utf-8').splitlines()
     return [ln.split('#', 1)[0].strip() for ln in lines if ln.split('#', 1)[0].strip()]
 
 
@@ -40,14 +40,18 @@ def test_pe_encoder_runtime_deps_declared() -> None:
     names = {re.split(r'[<>=\[ ;@]', ln, maxsplit=1)[0].lower() for ln in _requirement_lines()}
     assert {'regex', 'ftfy', 'huggingface_hub', 'transformers'} <= names
     assert not {'einops', 'timm', 'open-clip-torch'} & names
-    assert {'einops', 'timm', 'open-clip-torch'} <= set(_file_specs('requirements-export.txt'))
+    assert {'einops', 'timm', 'open-clip-torch'} <= set(
+        _file_specs('requirements/requirements-export.txt')
+    )
 
 
 def test_the_image_pins_fastapi_as_the_tests_do() -> None:
     """The committed OpenAPI contract and the route warm-up's test (which reads FastAPI's
     included-router internals) are checked against the test pin; an unpinned image could
     serve another FastAPI where both differ unnoticed."""
-    test_lines = (ROOT / 'requirements-test.txt').read_text(encoding='utf-8').splitlines()
+    test_lines = (
+        (ROOT / 'requirements' / 'requirements-test.txt').read_text(encoding='utf-8').splitlines()
+    )
     (tested,) = [ln.split('#', 1)[0].strip() for ln in test_lines if ln.startswith('fastapi')]
     assert tested in _requirement_lines()
 
@@ -98,12 +102,14 @@ _ML_STACK = (
 def test_runtime_requirements_carry_no_ml_stack() -> None:
     """The API image imports no CUDA machine-learning library: the ML set lives in
     requirements-ml.txt and ships only in the ml and export images."""
-    runtime = set(_file_specs('requirements.txt'))
+    runtime = set(_file_specs('requirements/requirements.txt'))
     leaked = sorted(n for n in runtime if n.startswith(_ML_STACK))
     assert leaked == []
-    own = set(_file_specs('requirements-ml.txt')) | set(_file_specs('requirements-export.txt'))
+    own = set(_file_specs('requirements/requirements-ml.txt')) | set(
+        _file_specs('requirements/requirements-export.txt')
+    )
     assert sorted(runtime & own) == [], 'a package is in the runtime set and in an extra set'
-    ml = set(_file_specs('requirements-ml.txt'))
+    ml = set(_file_specs('requirements/requirements-ml.txt'))
     assert {'torch', 'torchvision', 'onnxruntime-gpu', 'opencv-python-headless'} <= ml
     assert any(n.startswith('ultralytics') for n in ml)
 
@@ -112,7 +118,7 @@ def test_bakeoff_requirements_repeat_no_package_of_their_parents() -> None:
     """builder-eval installs under the ML freeze: a package the runtime, ML or export sets pin
     must not be pinned a second time (a second pin can only disagree)."""
     parents: set[str] = set()
-    for path in ('requirements.txt', 'requirements-ml.txt'):
+    for path in ('requirements/requirements.txt', 'requirements/requirements-ml.txt'):
         parents |= set(_file_specs(path))
     own = set(_file_specs('scripts/curation/bakeoff/requirements.txt'))
     assert sorted(own & parents) == []
@@ -123,7 +129,7 @@ def _ultralytics_specs() -> dict[str, str]:
     distribution of the same release (``ultralytics-opencv-headless``: the plain one requires the
     GUI OpenCV wheel, which would sit beside ``opencv-python-headless`` and both own ``cv2/``)."""
     specs = {}
-    for path in ('requirements-ml.txt', 'requirements-test.txt'):
+    for path in ('requirements/requirements-ml.txt', 'requirements/requirements-test.txt'):
         for ln in (ROOT / path).read_text(encoding='utf-8').splitlines():
             spec = ln.split('#', 1)[0].strip()
             if spec.startswith('ultralytics'):
@@ -153,7 +159,11 @@ def test_ultralytics_is_one_exact_version_everywhere() -> None:
     changed inside 8.4.x without notice (#447). The ML, test and pyproject manifests carry the
     same ``==``; the trainer stage documents the same release next to the recipe commit."""
     specs = _ultralytics_specs()
-    assert set(specs) == {'requirements-ml.txt', 'requirements-test.txt', 'pyproject.toml'}
+    assert set(specs) == {
+        'requirements/requirements-ml.txt',
+        'requirements/requirements-test.txt',
+        'pyproject.toml',
+    }
     assert all(re.fullmatch(r'ultralytics==\d+\.\d+\.\d+', s) for s in specs.values()), specs
     assert len(set(specs.values())) == 1, specs
     trainer_version, trainer_shas = _trainer_ultralytics()
@@ -217,9 +227,9 @@ def _pyproject_specs(group: str | None = None) -> dict[str, str]:
 
 def _runtime_manifests() -> dict[str, dict[str, str]]:
     return {
-        'requirements.txt': _file_specs('requirements.txt'),
+        'requirements.txt': _file_specs('requirements/requirements.txt'),
         'pyproject.toml': _pyproject_specs(),
-        'requirements-test.txt': _file_specs('requirements-test.txt'),
+        'requirements-test.txt': _file_specs('requirements/requirements-test.txt'),
     }
 
 
@@ -227,9 +237,9 @@ def _pinned_manifests() -> dict[str, dict[str, str]]:
     """Every manifest whose exact pins must agree: the runtime ones, the ML set and the export set."""
     return {
         **_runtime_manifests(),
-        'requirements-ml.txt': _file_specs('requirements-ml.txt'),
+        'requirements-ml.txt': _file_specs('requirements/requirements-ml.txt'),
         'pyproject.toml[ml]': _pyproject_specs('ml'),
-        'requirements-export.txt': _file_specs('requirements-export.txt'),
+        'requirements-export.txt': _file_specs('requirements/requirements-export.txt'),
         'pyproject.toml[export]': _pyproject_specs('export'),
     }
 
@@ -250,7 +260,7 @@ def test_exact_pins_are_identical_across_runtime_manifests() -> None:
 
 def test_dev_tools_match_between_pyproject_and_the_test_requirements() -> None:
     dev = _pyproject_specs('dev')
-    tests = _file_specs('requirements-test.txt')
+    tests = _file_specs('requirements/requirements-test.txt')
     differing = {n: (s, tests[n]) for n, s in dev.items() if n in tests and s != tests[n]}
     assert not differing, differing
 
@@ -259,7 +269,7 @@ def test_ruff_pin_equals_the_pre_commit_rev() -> None:
     config = (ROOT / '.pre-commit-config.yaml').read_text(encoding='utf-8')
     (rev,) = re.findall(r'ruff-pre-commit\s*\n\s*rev:\s*v(\S+)', config)
     assert _pyproject_specs('dev')['ruff'] == f'=={rev}'
-    assert _file_specs('requirements-test.txt')['ruff'] == f'=={rev}'
+    assert _file_specs('requirements/requirements-test.txt')['ruff'] == f'=={rev}'
 
 
 def _loose_runtime_lines() -> set[str]:
@@ -270,8 +280,8 @@ def _loose_runtime_lines() -> set[str]:
         _pyproject_specs('dev'),
         _pyproject_specs('export'),
         _pyproject_specs('ml'),
-        _file_specs('requirements-export.txt'),
-        _file_specs('requirements-ml.txt'),
+        _file_specs('requirements/requirements-export.txt'),
+        _file_specs('requirements/requirements-ml.txt'),
         _file_specs('docker/trainer/requirements.txt'),
     ]
     for specs in groups:

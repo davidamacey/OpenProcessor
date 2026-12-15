@@ -1,12 +1,8 @@
 # Benchmark-only packages, installed into a bench venv on top of requirements-test.txt (never the API image):
-#   .venv/bin/pip install -r requirements-bench.txt   (a gate venv that reuses the shared .venv through a .pth line is fine)
+#   .venv/bin/pip install -r requirements/requirements-bench.txt   (a gate venv that reuses the shared .venv through a .pth line is fine)
 # pgvector: the Python adapter of the PostgreSQL pgvector extension, imported by scripts/bench/vectordb/adapters/pgvector.py
 # (and so by scripts/bench/final/vectors_10m.py, the 10M-vector row).
 pgvector==0.5.1
-# Locust: the load generator of the SQL and API speed audit (scripts/bench/sqlaudit/load/); 2.48.0 is the latest stable release
-#   (https://pypi.org/project/locust/2.48.0/, docs https://docs.locust.io/en/stable/, wait_time and constant_throughput in
-#   https://docs.locust.io/en/stable/writing-a-locustfile.html#wait-time). Python >= 3.11.
-locust==2.48.0
 # py-spy: the sampling CPU profiler of the API workers, run from the host (speedscope output, py-spy record --format speedscope);
 #   0.4.4 is the latest stable release (https://pypi.org/project/py-spy/0.4.4/, https://github.com/benfred/py-spy).
 py-spy==0.4.4

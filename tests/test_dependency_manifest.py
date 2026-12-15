@@ -123,7 +123,7 @@ def _pyproject_dependencies() -> set[str]:
 
 
 def _requirements_txt_dependencies() -> set[str]:
-    lines = (REPO_ROOT / 'requirements.txt').read_text().splitlines()
+    lines = (REPO_ROOT / 'requirements' / 'requirements.txt').read_text().splitlines()
     return {n for line in lines if (n := _normalize(line))}
 
 
@@ -134,7 +134,7 @@ def _pyproject_export_extra() -> set[str]:
 
 
 def _requirements_export_dependencies() -> set[str]:
-    lines = (REPO_ROOT / 'requirements-export.txt').read_text().splitlines()
+    lines = (REPO_ROOT / 'requirements' / 'requirements-export.txt').read_text().splitlines()
     return {n for line in lines if (n := _normalize(line))}
 
 
@@ -145,7 +145,7 @@ def _pyproject_ml_extra() -> set[str]:
 
 
 def _requirements_ml_dependencies() -> set[str]:
-    lines = (REPO_ROOT / 'requirements-ml.txt').read_text().splitlines()
+    lines = (REPO_ROOT / 'requirements' / 'requirements-ml.txt').read_text().splitlines()
     return {n for line in lines if (n := _normalize(line))}
 
 

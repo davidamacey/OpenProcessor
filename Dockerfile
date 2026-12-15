@@ -157,7 +157,7 @@ RUN echo "OS packages refresh: ${OS_PACKAGES_REFRESH}" \
     libpq-dev \
     && rm -rf /var/lib/apt/lists/*
 
-COPY requirements.txt .
+COPY requirements/requirements.txt .
 
 RUN --mount=type=cache,target=/root/.cache/pip pip install --user --no-warn-script-location \
         -r requirements.txt
@@ -183,7 +183,7 @@ FROM builder AS builder-ml
 
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
-COPY requirements-ml.txt ./
+COPY requirements/requirements-ml.txt ./
 
 # Under the runtime freeze nothing in the runtime set can move; the superset check and the
 # delta script fail the build if it did anyway. /tmp/ml.freeze is the constraint file of the
@@ -208,7 +208,7 @@ FROM builder-ml AS builder-export
 
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
-COPY requirements-export.txt ./
+COPY requirements/requirements-export.txt ./
 
 # perception_models (top-level `core`) is installed with --no-deps: its own requirements exact-pin
 # ~30 research packages (timm==1.0.15, numpy==2.1.2, ...) that conflict with open-clip-torch. Only

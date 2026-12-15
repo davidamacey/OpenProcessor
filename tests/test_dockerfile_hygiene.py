@@ -338,7 +338,7 @@ def test_export_target_puts_the_cudnn_wheel_on_the_loader_path() -> None:
     ]
     cudnn_lib = '/home/appuser/.local/lib/python3.13/site-packages/nvidia/cudnn/lib'
     assert cudnn_lib in paths[-1].strip('"').split(':')
-    exported = (REPO_ROOT / 'requirements-export.txt').read_text(encoding='utf-8')
+    exported = (REPO_ROOT / 'requirements' / 'requirements-export.txt').read_text(encoding='utf-8')
     assert re.search(r'^nvidia-cudnn-cu13==\d+(\.\d+)+', exported, re.M)
 
 
@@ -800,7 +800,7 @@ def _distribution_names(import_name: str) -> set[str]:
 
 
 _STORE_IMAGES = [
-    *[('Dockerfile', t, 'requirements.txt') for t in _TARGETS],
+    *[('Dockerfile', t, 'requirements/requirements.txt') for t in _TARGETS],
 ]
 
 
@@ -1015,7 +1015,7 @@ def _apt_packages(stage: str) -> set[str]:
 @pytest.mark.parametrize('target', ['export', 'ml'])
 def test_psycopg_c_has_a_compiler_and_libpq_in_the_image_chain(target: str) -> None:
     """psycopg[c] compiles in the builder and links libpq5 at run time (R-27)."""
-    text = (REPO_ROOT / 'requirements.txt').read_text(encoding='utf-8')
+    text = (REPO_ROOT / 'requirements' / 'requirements.txt').read_text(encoding='utf-8')
     requirement = re.search(r'^psycopg\[([^\]]+)\]', text, re.M)
     assert requirement is not None
     assert requirement.group(1) == 'c', 'requirements.txt must install psycopg[c]'

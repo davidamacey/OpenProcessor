@@ -50,7 +50,9 @@ def _lines(path: str) -> list[str]:
     return [ln.split('#', 1)[0].strip() for ln in text.splitlines() if ln.split('#', 1)[0].strip()]
 
 
-@pytest.mark.parametrize('path', ['requirements.txt', 'requirements-test.txt'])
+@pytest.mark.parametrize(
+    'path', ['requirements/requirements.txt', 'requirements/requirements-test.txt']
+)
 def test_each_manifest_pins_the_niquests_free_alpha_and_names_neither_package(path: str) -> None:
     lines = _lines(path)
     assert PIN in lines

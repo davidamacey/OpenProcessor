@@ -72,7 +72,7 @@ def test_the_runtime_set_pins_the_versions_a_scan_once_flagged() -> None:
     what has to hold is that the fixed copies come from the one pinned set (the root requirements.txt)."""
     text = (REPO_ROOT / 'Dockerfile').read_text()
     assert 'pytorch/pytorch' not in text
-    pins = (REPO_ROOT / 'requirements.txt').read_text()
+    pins = (REPO_ROOT / 'requirements' / 'requirements.txt').read_text()
     floors = {
         'fastapi': (0, 162, 0),
         'pillow': (13, 0, 0),

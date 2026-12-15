@@ -7,6 +7,7 @@ updates:
   - package-ecosystem: "pip"
     directories:
       - "/"
+      - "/requirements"
       - "/docker/trainer"
       - "/docker/library-render"
       - "/scripts/curation/bakeoff"

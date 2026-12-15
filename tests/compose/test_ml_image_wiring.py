@@ -146,7 +146,7 @@ def test_the_ci_scan_matrix_covers_every_built_image_and_filters_each() -> None:
     filter_keys = set(re.findall(r'^(\w+):', filters, re.MULTILINE))
     assert filter_keys == set(table) | {'root'}
     root = filters.split('api: *root')[0]
-    assert "'requirements-ml.txt'" in root
+    assert "'requirements/requirements-ml.txt'" in root
 
 
 def test_the_ci_scan_builds_the_named_contexts_the_rust_images_need() -> None:

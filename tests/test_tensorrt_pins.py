@@ -30,7 +30,7 @@ def _header_version() -> str:
 
 def test_frame_engine_export_and_header_name_one_tensorrt_version() -> None:
     libs = _pin(FRAME_ENGINE / 'cuda-pins.txt', 'tensorrt-cu13-libs')
-    builder = _pin(ROOT / 'requirements-export.txt', 'tensorrt-cu13')
+    builder = _pin(ROOT / 'requirements' / 'requirements-export.txt', 'tensorrt-cu13')
     assert libs == builder == _header_version() == '11.5.0.63'
 
 

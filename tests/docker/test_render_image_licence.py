@@ -22,7 +22,10 @@ import pytest
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DOCKERFILE = REPO_ROOT / 'Dockerfile'
 REQUIREMENTS = REPO_ROOT / 'docker' / 'library-render' / 'requirements.txt'
-PARENT_REQUIREMENTS = (REPO_ROOT / 'requirements.txt', REPO_ROOT / 'requirements-ml.txt')
+PARENT_REQUIREMENTS = (
+    REPO_ROOT / 'requirements' / 'requirements.txt',
+    REPO_ROOT / 'requirements' / 'requirements-ml.txt',
+)
 RENDER_IMAGE_VARIABLE = 'OP_LIBRARY_RENDER_IMAGE'
 needs_image = pytest.mark.image
 # The FFmpeg of the api and render images is one binary: both are checked for what it links.

@@ -64,13 +64,13 @@ jobs:
           python-version: "3.12"
           cache: "pip"
           cache-dependency-path: |
-            requirements-test.txt
+            requirements/requirements-test.txt
 
       - name: Install CPU torch/torchvision, then the rest of requirements-test.txt
         run: |
           python -m pip install --upgrade pip
           pip install --index-url https://download.pytorch.org/whl/cpu torch==2.15.0 torchvision==0.29.1
-          pip install -r requirements-test.txt
+          pip install -r requirements/requirements-test.txt
 
       - name: Docs vs code (routes, OP_* variables, links)
         run: python scripts/docs/check_docs_vs_code.py
@@ -107,7 +107,7 @@ jobs:
           python-version: "3.12"
           cache: "pip"
           cache-dependency-path: |
-            requirements-test.txt
+            requirements/requirements-test.txt
 
       # The pinned release the images ship (docker/buildlib/exiftool.pin), never the runner's distro
       # package: tests/test_exiftool_pin.py keeps every installer on the one pin.
@@ -130,7 +130,7 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install --index-url https://download.pytorch.org/whl/cpu torch==2.15.0 torchvision==0.29.1
-          pip install -r requirements-test.txt
+          pip install -r requirements/requirements-test.txt
 
       - name: Import sanity
         run: python -c "import src.main"
@@ -193,13 +193,13 @@ jobs:
           python-version: "3.12"
           cache: "pip"
           cache-dependency-path: |
-            requirements-test.txt
+            requirements/requirements-test.txt
 
       - name: Install CPU torch/torchvision, then the rest of requirements-test.txt
         run: |
           python -m pip install --upgrade pip
           pip install --index-url https://download.pytorch.org/whl/cpu torch==2.15.0 torchvision==0.29.1
-          pip install -r requirements-test.txt
+          pip install -r requirements/requirements-test.txt
 
       - name: Build the product's PostgreSQL image (docker/postgres) for the test fixture
         run: python -c "import sys; sys.path.insert(0, 'tests'); from fixtures.postgres import ensure_postgres_image; print(ensure_postgres_image())"
@@ -275,7 +275,7 @@ jobs:
           python-version: "3.12"
 
       - name: Install coverage (the pin requirements-test.txt carries)
-        run: pip install "$(grep -E '^coverage\[toml\]==' requirements-test.txt)"
+        run: pip install "$(grep -E '^coverage\[toml\]==' requirements/requirements-test.txt)"
 
       - uses: actions/download-artifact@v8
         with:
@@ -311,13 +311,13 @@ jobs:
           python-version: "3.12"
           cache: "pip"
           cache-dependency-path: |
-            requirements-test.txt
+            requirements/requirements-test.txt
 
       - name: Install CPU torch/torchvision, then the rest of requirements-test.txt
         run: |
           python -m pip install --upgrade pip
           pip install --index-url https://download.pytorch.org/whl/cpu torch==2.15.0 torchvision==0.29.1
-          pip install -r requirements-test.txt
+          pip install -r requirements/requirements-test.txt
           # export simplify=True needs it; the export image installs it from requirements-export.txt
           pip install "onnxslim>=0.1.71"
 
@@ -326,7 +326,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: ~/.cache/op-test-weights
-          key: op-test-weights-${{ hashFiles('requirements-test.txt', 'tests/_ultralytics_weights.py') }}-${{ env.YOLOV5_COMMIT }}
+          key: op-test-weights-${{ hashFiles('requirements/requirements-test.txt', 'tests/_ultralytics_weights.py') }}-${{ env.YOLOV5_COMMIT }}
 
       # The script imports src.utils.http_download; run as a file it has only tests/ on sys.path.
       - name: Fetch the weights (sha256-checked)
@@ -415,7 +415,7 @@ jobs:
           python-version: "3.12"
           cache: "pip"
           cache-dependency-path: |
-            requirements-test.txt
+            requirements/requirements-test.txt
 
       - name: Cache cargo registry, cargo-deny and build output
         uses: actions/cache@v6
@@ -484,7 +484,7 @@ jobs:
       # Path-wide, so a native-marked test outside tests/native/ is not left out (tier py-native).
       - name: Binary tests (marker native)
         run: |
-          pip install -r requirements-test.txt
+          pip install -r requirements/requirements-test.txt
           python -m pytest tests/ -q --no-cov -m "$(python scripts/test/tiers.py marker py-native)" --junitxml=py-native.xml
           python scripts/dev/gate_verdict.py --junit py-native.xml
 
@@ -605,7 +605,7 @@ jobs:
           python-version: "3.12"
           cache: "pip"
           cache-dependency-path: |
-            requirements-test.txt
+            requirements/requirements-test.txt
 
       # pre-commit builds the gitleaks and actionlint hooks from source and newer setup-go majors
       # set GOTOOLCHAIN=local, so this Go must satisfy the highest go.mod of those hooks
@@ -674,7 +674,7 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install --index-url https://download.pytorch.org/whl/cpu torch==2.15.0 torchvision==0.29.1
-          pip install -r requirements-test.txt
+          pip install -r requirements/requirements-test.txt
 
       - name: Install pre-commit
         run: pip install pre-commit
@@ -684,9 +684,9 @@ jobs:
         uses: actions/cache@v6
         with:
           path: .mypy_cache
-          key: mypy-${{ runner.os }}-${{ hashFiles('requirements-test.txt', 'pyproject.toml') }}-${{ github.sha }}
+          key: mypy-${{ runner.os }}-${{ hashFiles('requirements/requirements-test.txt', 'pyproject.toml') }}-${{ github.sha }}
           restore-keys: |
-            mypy-${{ runner.os }}-${{ hashFiles('requirements-test.txt', 'pyproject.toml') }}-
+            mypy-${{ runner.os }}-${{ hashFiles('requirements/requirements-test.txt', 'pyproject.toml') }}-
 
       # Both stages run on every file (https://pre-commit.com/#pre-commit-run: --all-files, --hook-stage), so CI
       # checks what a commit and a push check. A hook in SKIP runs in another job: the cargo hooks and the

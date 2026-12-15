@@ -43,7 +43,11 @@ def test_uvicorn_floor_supports_the_jitter_flag() -> None:
     """``--limit-max-requests-jitter`` exists from uvicorn 0.41.0; an older one rejects it."""
     from compose._helpers import REPO_ROOT
 
-    for name in ('requirements.txt', 'requirements-test.txt', 'pyproject.toml'):
+    for name in (
+        'requirements/requirements.txt',
+        'requirements/requirements-test.txt',
+        'pyproject.toml',
+    ):
         lines = (REPO_ROOT / name).read_text().splitlines()
         spec = [ln for ln in lines if 'uvicorn[standard]' in ln]
         assert spec, name

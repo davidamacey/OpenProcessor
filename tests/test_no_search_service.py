@@ -37,8 +37,8 @@ ALLOWED_TEXT = (
 BANNED_MODULES = ('opensearchpy', 'src.clients.opensearch')
 PIN_FILES = (
     'pyproject.toml',
-    'requirements.txt',
-    'requirements-test.txt',
+    'requirements/requirements.txt',
+    'requirements/requirements-test.txt',
     'scripts/curation/bakeoff/requirements.txt',
     'scripts/research/near_dup/requirements.lock',
 )
