@@ -144,15 +144,31 @@ _retired_env_move_value() {
 }
 
 # _retired_env_move_secret FILE NAME SECRET_FILE: write the value to secrets/SECRET_FILE next to FILE (mode 600,
-# quotes of the .env syntax removed), unless that file already holds something.
+# the quotes of the .env syntax removed). Docker Compose reads an env file with more rules than this strips: inline
+# " #" comments, $ interpolation, escapes in double quotes, trimmed unquoted whitespace
+# (https://docs.docker.com/compose/how-tos/environment-variables/variable-interpolation/ and the env_file syntax
+# rules). A value that uses any of them would be written as something Compose never passed, so it is refused, and so
+# is a secret file that holds another value than the .env line: both fail closed, naming the variable, never the value.
+# Returns 1 on a refusal and writes nothing.
 _retired_env_move_secret() {
-    local dir value
+    local dir value quoted=0
     dir="$(dirname "$1")/secrets"
-    [[ -s "$dir/$3" ]] && return 0
     value="$(_retired_env_value "$1" "$2")"
     case "$value" in
-        \"*\" | \'*\') value="${value:1:${#value}-2}" ;;
+        \"*\" | \'*\')
+            value="${value:1:${#value}-2}"
+            quoted=1
+            ;;
     esac
+    if [[ "$value" == *[\$\\\"\']* || "$value" == *[[:blank:]]\#* ]] || { ((quoted == 0)) && [[ "$value" == [[:blank:]]* || "$value" == *[[:blank:]] ]]; }; then
+        echo "[ERROR] ${2}: its value in .env uses a character Docker Compose reads specially (\$, a backslash, a quote, ' #' or edge whitespace): write the value Compose reads to secrets/${3}, then delete the line from .env" >&2
+        return 1
+    fi
+    if [[ -s "$dir/$3" ]]; then
+        [[ "$(< "$dir/$3")" == "$value" ]] && return 0
+        echo "[ERROR] ${2}: secrets/${3} already holds another value than the .env line: keep one, then delete the line from .env" >&2
+        return 1
+    fi
     (
         umask 077
         mkdir -p "$(dirname "$dir/$3")"
@@ -221,7 +237,10 @@ migrate_retired_env() {
         name="${entry%%|*}"
         _retired_env_has "$tmp" "$name" || continue
         rest="${entry#*|}"
-        _retired_env_move_secret "$tmp" "$name" "${rest%%|*}"
+        _retired_env_move_secret "$tmp" "$name" "${rest%%|*}" || {
+            rm -f "$tmp" "${tmp}.n"
+            return 1
+        }
         _retired_env_drop "$tmp" "$name"
         echo "[INFO] ${file}: ${name} is now the file secrets/${rest%%|*} (${rest#*|})" >&2
     done

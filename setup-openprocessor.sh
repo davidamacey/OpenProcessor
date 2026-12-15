@@ -4693,7 +4693,7 @@ EOF
         if [[ "${OP_DRY_RUN:-0}" == "1" ]]; then
             migrate_retired_env "$ENV_FILE" --dry-run
         else
-            migrate_retired_env "$ENV_FILE"
+            migrate_retired_env "$ENV_FILE" || die "the .env upgrade stopped: see the message above" "$EXIT_USAGE"
         fi
         # 0.7.0 kept the source weights in ./pytorch_models; with no OP_MODEL_CACHE_DIR they live in
         # ./cache/pytorch_models now. Move the folder first: the plate model rename below reads the new place.

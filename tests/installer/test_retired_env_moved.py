@@ -9,11 +9,9 @@ import os
 import stat
 import subprocess
 from pathlib import Path
-from typing import TYPE_CHECKING
 
+import pytest
 
-if TYPE_CHECKING:
-    import pytest
 
 LIB = Path(__file__).resolve().parents[2] / 'scripts' / 'lib' / 'retired_env.sh'
 MOVED = 'OP_TEST_MOVED|Settings > Server settings > Email'
@@ -102,11 +100,64 @@ def test_a_secret_goes_to_its_file_with_its_quotes_removed_and_is_never_printed(
 def test_a_secret_file_that_holds_something_is_not_overwritten(tmp_path: Path) -> None:
     secret = tmp_path / 'secrets' / 'test' / 'token'
     secret.parent.mkdir(parents=True)
-    secret.write_text('already-there')
+    secret.write_text(TOKEN)
     env = _env(tmp_path, f'OP_TEST_SECRET={TOKEN}\n')
     assert _migrate(env).returncode == 0
-    assert secret.read_text() == 'already-there'
+    assert secret.read_text() == TOKEN
     assert env.read_text() == ''
+
+
+@pytest.mark.parametrize(
+    'raw',
+    [
+        'pa$$word',
+        'pa${HOME}ss',
+        r'back\slash',
+        'token #comment',
+        'token\t#comment',
+        '"in"ner"',
+        "it's",
+        '"unterminated',
+        ' padded ',
+    ],
+    ids=[
+        'dollar',
+        'interpolation',
+        'backslash',
+        'inline-comment',
+        'tab-comment',
+        'inner-dq',
+        'inner-sq',
+        'open-quote',
+        'edge-space',
+    ],
+)
+def test_a_secret_that_compose_would_read_differently_is_refused_by_name(
+    tmp_path: Path, raw: str
+) -> None:
+    text = f'KEEP=1\nOP_TEST_SECRET={raw}\n'
+    env = _env(tmp_path, text)
+    done = _migrate(env)
+    assert done.returncode != 0
+    assert 'OP_TEST_SECRET' in done.stderr
+    assert raw.strip() not in done.stdout + done.stderr
+    assert env.read_text() == text, 'a refused upgrade leaves .env as it was'
+    assert not (tmp_path / 'secrets' / 'test' / 'token').exists()
+
+
+def test_a_secret_file_that_differs_from_the_env_value_is_refused_by_name(tmp_path: Path) -> None:
+    secret = tmp_path / 'secrets' / 'test' / 'token'
+    secret.parent.mkdir(parents=True)
+    secret.write_text('already-there')
+    text = f'OP_TEST_SECRET={TOKEN}\n'
+    env = _env(tmp_path, text)
+    done = _migrate(env)
+    assert done.returncode != 0
+    assert 'OP_TEST_SECRET' in done.stderr
+    assert TOKEN not in done.stdout + done.stderr
+    assert 'already-there' not in done.stdout + done.stderr
+    assert env.read_text() == text
+    assert secret.read_text() == 'already-there'
 
 
 def test_running_it_twice_changes_nothing_the_second_time(tmp_path: Path) -> None:
