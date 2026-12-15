@@ -115,7 +115,6 @@ class ClusterPartition(Base):
     diff: Mapped[Any | None] = mapped_column(JSONB)
     stage_durations: Mapped[Any] = mapped_column(JSONB, server_default=EMPTY_OBJECT)
     peak_rss_mb: Mapped[int | None] = mapped_column(Integer)
-    peak_vram_mb: Mapped[int | None] = mapped_column(Integer)
     created_at: Mapped[dt.datetime] = mapped_column(server_default=NOW)
     finished_at: Mapped[dt.datetime | None]
     created_by: Mapped[str]

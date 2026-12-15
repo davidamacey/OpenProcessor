@@ -5,4 +5,4 @@ from __future__ import annotations
 from typing import Final
 
 
-HEAD: Final = '0097_live_keys_active_jobs'
+HEAD: Final = '0098_drop_unused_schema'

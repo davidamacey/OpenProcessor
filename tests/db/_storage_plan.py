@@ -31,6 +31,7 @@ import _place_parents_plan as place_parents
 import _playable_attempts_plan as playable_attempts
 import _prints_plan as prints
 import _privacy_reads_plan as privacy_reads
+import _unused_schema_plan as unused
 import _video_plan as video14
 import _video_processing_plan as video_processing
 import _video_start_offset_plan as video_start_offset
@@ -471,6 +472,7 @@ def _after_0041(table: str, columns: tuple[str, ...]) -> tuple[str, ...]:
         *motion.DROPPED_COLUMNS.get(table, ()),
         *colour.DROPPED_COLUMNS.get(table, ()),  # 0047 moves the colours to their own table
         *culling.DROPPED_COLUMNS.get(table, ()),  # 0085 replaces eyes_open with two scores
+        *unused.DROPPED_COLUMNS.get(table, ()),  # 0098 drops what no code reads or writes
     )
     renamed_table, old, new = privacy_reads.RENAMED_COLUMN  # 0082 renames a column in place
     return tuple(

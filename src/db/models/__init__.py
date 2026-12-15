@@ -178,7 +178,7 @@ from src.db.models.near_dup import (
     NearDupPending,
     NearDupRun,
 )
-from src.db.models.ops import PrivacyPurge, UpgradeRun
+from src.db.models.ops import PrivacyPurge
 from src.db.models.outbound import OutboundCopy
 from src.db.models.phone import (
     MemoryTitleDraft,
@@ -443,7 +443,6 @@ __all__ = [
     'SumTimeline',
     'TextLine',
     'TrainingRun',
-    'UpgradeRun',
     'User',
     'UserGroup',
     'UserGroupMember',

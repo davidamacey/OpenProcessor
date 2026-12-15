@@ -48,7 +48,7 @@ def downgrade_sql() -> str:
 
 def test_the_revision_chains_on_0096_and_is_the_one_head() -> None:
     module = importlib.import_module(MODULE)
-    assert module.revision == '0097_live_keys_active_jobs' == HEAD
+    assert module.revision == '0097_live_keys_active_jobs'
     assert len(module.revision) <= 32, 'alembic_version.version_num is VARCHAR(32)'
     assert module.down_revision == '0096_audit_at_covers_subject'
     named = {
@@ -57,7 +57,7 @@ def test_the_revision_chains_on_0096_and_is_the_one_head() -> None:
         if (m := re.search(r"^revision = '(\w+)'", f.read_text(), flags=re.M))
     }
     assert module.down_revision in named
-    assert code_head() == HEAD
+    assert code_head() == HEAD != module.revision
 
 
 def test_both_indexes_are_built_without_blocking_writes() -> None:
