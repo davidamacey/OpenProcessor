@@ -1009,8 +1009,11 @@ touch is here; a lane never starts on a file while the lane before it in this ta
 | `docker/bench/three_stacks/up.sh`, `config.env` | F4 (wave 1), then DS1 (wave 3) |
 | `tests/curation/cross_project_leak/_route_tables.py`, `_route_bodies.py` | F14 (wave 1), then A1-1 (wave 2), then A1-2 (wave 3) |
 | `src/routers/curation/assist_loop.py` and the loop's wire models | F14 (wave 1); F15 (wave 2) reads the merged contract |
-| `src/routers/curation/config_vocabulary.py`, `src/services/curation/video_processing_facts.py` | PD2 (wave 1); A1 leaves both alone |
-| `src/domain/model_families.py`, `export/export_worker.py`, `src/services/models/native_export.py` | PD1 (wave 1) only |
+| `src/routers/curation/config_vocabulary.py`, `src/services/curation/video_processing_facts.py`, `src/schemas/curation/processing.py` (the video detectors), `src/db/repos/model_uploads.py` | PD2 (wave 1); A1 leaves them alone |
+| `src/domain/model_families.py`, `export/export_worker.py`, `export/export_tasks.py`, `export/weights/yolo.py`, `export/weights/yolo_onnx.py`, `src/services/models/native_export.py`, `src/services/models/model_export.py`, `engine/crates/yolors/src/arch/spec.rs` | PD1 (wave 1) only |
+| `src/routers/models_export.py`, `src/schemas/models.py`, `src/services/models/model_export_jobs.py` | PD1 (wave 1), then A1-2 (wave 3) for a model route A0 deletes |
+| `.pre-commit-config.yaml`, `scripts/codegen/generate_contracts.py` | PD1 (wave 1: one hook, one generator line); a later lane adds only its own lines |
+| `engine/crates/frame_engine/src/video/analysers.rs` and its video service tests | PD5 (wave 2) only |
 | `frontend/src/lib/api_models.ts`, `frontend/src/lib/types_models.ts`, `frontend/src/lib/contract/modelsContract.test.ts` | PD3 (wave 2); a model route A0 deletes goes to A1-2 |
 | `docs-site/docs/api-reference/core.mdx` | F19a, F19b and A1-1 in wave 2 (their own sections, hunk by hunk), then PD4 and A1-2 (wave 3, own sections) |
 | `docs-site/docs/developer-guide/image-engine.mdx` | F6 (wave 2), then Q8a (wave 3) only for DS1's sentences |
