@@ -45,7 +45,9 @@ def test_a_phone_route_of_the_reserved_library_answers_project_reserved(bind: An
     assert 'core' in refused.value.detail['message']
 
 
-def test_a_phone_route_of_a_persons_library_is_allowed(bind: Any) -> None:
+def test_a_phone_route_of_a_persons_library_is_allowed(
+    bind: Any,
+) -> None:  # smoke: a phone route of a persons library is allowed
     bind(reserved=False)
     scope.require_unreserved_library()
 

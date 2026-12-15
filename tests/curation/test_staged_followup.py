@@ -163,7 +163,7 @@ async def test_a_batch_that_stored_a_photo_on_a_staged_install_asks_for_the_foll
 
 
 @pytest.mark.asyncio
-async def test_a_follow_up_that_cannot_start_never_fails_the_batch(
+async def test_a_follow_up_that_cannot_start_never_fails_the_batch(  # smoke: a follow up that cannot start never fails the batch
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     async def broken(*_a: Any, **_k: Any) -> bool:

@@ -103,7 +103,7 @@ _COMPLETE_CASES = [
 
 @pytest.mark.parametrize(('model', 'index'), _CASES)
 def test_example_validates(model: type[BaseModel], index: int) -> None:
-    model.model_validate(_examples(model)[index])
+    assert isinstance(model.model_validate(_examples(model)[index]), model)
 
 
 @pytest.mark.parametrize(('model', 'index'), _COMPLETE_CASES)

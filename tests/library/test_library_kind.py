@@ -30,7 +30,7 @@ def test_a_workspace_is_refused_with_409_project_not_library(bound_workspace) ->
     assert body['project'] == 'cats'
 
 
-def test_a_library_passes(bound_library) -> None:
+def test_a_library_passes(bound_library) -> None:  # smoke: a library passes
     require_library()
 
 

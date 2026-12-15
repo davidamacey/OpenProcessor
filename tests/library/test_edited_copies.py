@@ -421,7 +421,9 @@ async def test_a_refused_pass_leaves_the_run_standing(
         raise EditedCopyCutMissingError('no cut')
 
     monkeypatch.setattr(service, 'stack_edited_copies', refuse)
-    await stack_chain.after_image_run(SimpleNamespace(), uuid.uuid4(), None)  # type: ignore[arg-type]
+    done = await stack_chain.after_image_run(SimpleNamespace(), uuid.uuid4(), None)  # type: ignore[arg-type]
+    assert done is not None
+    assert done.refused == 'no cut'
 
 
 @pytest.mark.asyncio

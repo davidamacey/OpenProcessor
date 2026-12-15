@@ -111,7 +111,7 @@ def test_a_photo_with_no_raw_time_is_not_moved() -> None:
 # --- the bounds ---------------------------------------------------------------------------------
 
 
-def test_segments_that_do_not_overlap_pass() -> None:
+def test_segments_that_do_not_overlap_pass() -> None:  # smoke: segments that do not overlap pass
     clock.check_segments([seg(60, None, T), seg(61, T, T + DAY), seg(62, T + DAY, None)])
     clock.check_segments([])
 

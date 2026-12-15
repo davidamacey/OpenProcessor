@@ -69,7 +69,7 @@ async def test_a_project_of_the_deployments_size_passes(
 
 
 @pytest.mark.asyncio
-async def test_the_frame_space_does_not_depend_on_the_crop_size(
+async def test_the_frame_space_does_not_depend_on_the_crop_size(  # smoke: the frame space does not depend on the crop size
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _deployment_runs(monkeypatch, 336)

@@ -33,17 +33,23 @@ def test_a_workspace_is_refused_with_the_sentence(monkeypatch: pytest.MonkeyPatc
     assert '--tiers core,curation,vlm,trainer,cropwright,render' in detail['message']
 
 
-def test_a_library_is_never_refused(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_library_is_never_refused(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:  # smoke: a library is never refused
     monkeypatch.setenv('OP_TIERS', LIBRARY_ONLY)
     _validate(kind='library')
 
 
-def test_an_unmanaged_install_refuses_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_an_unmanaged_install_refuses_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:  # smoke: an unmanaged install refuses nothing
     monkeypatch.delenv('OP_TIERS', raising=False)
     _validate()
 
 
-def test_the_wide_install_refuses_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_wide_install_refuses_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:  # smoke: the wide install refuses nothing
     monkeypatch.setenv('OP_TIERS', WIDE)
     _validate()
 

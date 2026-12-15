@@ -92,7 +92,7 @@ async def test_a_workspace_of_another_encoder_is_still_a_409(
 
 
 @pytest.mark.asyncio
-async def test_a_process_that_missed_the_flip_reads_the_spaces_again_before_refusing(
+async def test_a_process_that_missed_the_flip_reads_the_spaces_again_before_refusing(  # smoke: a process that missed the flip reads the spaces again before refusing
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The epoch poll has not reached this process, so its cache still holds the PE spaces after

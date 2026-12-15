@@ -202,7 +202,9 @@ def test_npz_files_are_byte_deterministic(tmp_path: Path) -> None:
     assert np.array_equal(back['b'], arrays['b'])
 
 
-def test_the_committed_reference_manifest_is_valid() -> None:
+def test_the_committed_reference_manifest_is_valid() -> (
+    None
+):  # smoke: the committed reference manifest is valid
     _common.validate_reference_manifest(json.loads(_common.MANIFEST_PATH.read_text()))
 
 

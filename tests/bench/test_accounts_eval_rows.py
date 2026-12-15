@@ -717,9 +717,8 @@ def test_dex_subject_is_the_base64url_protobuf_of_user_and_connector() -> None:
 
 
 def test_the_login_snippet_parses() -> None:
-    compile(
-        dex.SNIPPET, 'dex snippet', 'exec'
-    )  # it runs inside a container: at least it must parse
+    # it runs inside a container: at least it must parse
+    assert compile(dex.SNIPPET, 'dex snippet', 'exec').co_filename == 'dex snippet'
 
 
 def test_the_redirect_addresses_move_to_the_harness_origin() -> None:

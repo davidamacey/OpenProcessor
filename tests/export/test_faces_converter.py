@@ -163,9 +163,8 @@ def test_manifest_matches_the_schema(
 ) -> None:  # smoke: the schema validator raises on a manifest that does not match
     _scrfd_run(scrfd_src, tmp_path)
     text = (tmp_path / common.MANIFEST_FILE).read_text(encoding='utf-8')
-    jsonschema_rs.validator_for(json.loads(SCHEMA.read_text(encoding='utf-8'))).validate(
-        json.loads(text)
-    )
+    validator = jsonschema_rs.validator_for(json.loads(SCHEMA.read_text(encoding='utf-8')))
+    assert list(validator.iter_errors(json.loads(text))) == []
 
 
 def test_scrfd_numpy_forward_reproduces_onnx_runtime_per_stage(
@@ -327,9 +326,8 @@ def test_arcface_converts_and_verifies(arcface_src: arcface.Loaded, tmp_path: Pa
 def test_arcface_manifest_matches_the_schema(arcface_src: arcface.Loaded, tmp_path: Path) -> None:
     _arcface_run(arcface_src, tmp_path)
     text = (tmp_path / common.MANIFEST_FILE).read_text(encoding='utf-8')
-    jsonschema_rs.validator_for(json.loads(SCHEMA.read_text(encoding='utf-8'))).validate(
-        json.loads(text)
-    )
+    validator = jsonschema_rs.validator_for(json.loads(SCHEMA.read_text(encoding='utf-8')))
+    assert list(validator.iter_errors(json.loads(text))) == []
 
 
 def test_arcface_numpy_forward_reproduces_onnx_runtime_per_stage(

@@ -294,12 +294,13 @@ async def test_prompt_packs_plus_activations_axes_together() -> None:
     target = record('beta')
     saved = await save(client, source, 'prompt_pack', 'wheel', {'class_system': 'x'})
     await activate_config(client, source, 'prompt_pack', 'wheel', saved.revision)
-    await _apply_clone(
+    conflicts = await _apply_clone(
         target_record=target,
         source=source,
         axes=['prompt_packs', 'activations'],
         target_activations=None,
     )
+    assert conflicts == []
 
 
 async def _seed(client, source, *, edit_after_activate):

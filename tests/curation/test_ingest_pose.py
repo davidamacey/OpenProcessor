@@ -222,7 +222,7 @@ async def test_a_pose_model_that_is_not_installed_refuses_the_choice_at_ingest(
 
 
 @pytest.mark.asyncio
-async def test_an_installed_pose_model_lets_the_choice_through(
+async def test_an_installed_pose_model_lets_the_choice_through(  # smoke: an installed pose model lets the choice through
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from src.services.curation import pose_model

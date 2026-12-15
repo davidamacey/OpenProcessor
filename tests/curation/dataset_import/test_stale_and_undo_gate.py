@@ -34,7 +34,9 @@ def _view(status: str, *, mode: str = 'import', other: str | None = None) -> con
 
 
 @pytest.mark.parametrize('status', ['interrupted', 'failed', 'cancelled'])
-def test_an_interrupted_failed_or_cancelled_import_is_resumable_and_undoable(status) -> None:
+def test_an_interrupted_failed_or_cancelled_import_is_resumable_and_undoable(
+    status,
+) -> None:  # smoke: an interrupted failed or cancelled import is resumable and undoable
     control.check_resumable(_view(status))
     control.check_undoable(_view(status))
 

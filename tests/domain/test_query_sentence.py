@@ -505,10 +505,13 @@ def test_every_rule_this_builds_is_one_the_rule_validator_takes():
     from src.domain.library_rules import validate_rule
 
     cases = ('cats or dogs', 'dogs or Italy', 'not Italy', 'without 2019', 'cats or my Fuji')
+    checked = 0
     for text in (*cases, 'wedding or pizza', 'Anna not in the Wedding album'):
         for chip in parsed(text, album_vocabulary()).chips:
             if chip.rule is not None:
                 validate_rule(chip.rule, rule_fields(), kind='smart_album')
+                checked += 1
+    assert checked
 
 
 def test_a_removed_rule_chip_puts_all_its_words_back():

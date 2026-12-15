@@ -238,12 +238,16 @@ def test_no_act_but_the_lock_changes_a_locked_photo(act: photo_acts.PhotoAct) ->
     assert (refused.value.status, refused.value.code) == (409, 'photo_locked')
 
 
-def test_a_move_into_or_out_of_the_folder_may_name_a_locked_photo() -> None:
+def test_a_move_into_or_out_of_the_folder_may_name_a_locked_photo() -> (
+    None
+):  # smoke: a move into or out of the folder may name a locked photo
     photo_acts.refuse_locked(photo_acts.lock_act(value=True), {5: LOCKED_MARKS})
     photo_acts.refuse_locked(photo_acts.lock_act(value=False), {5: LOCKED_MARKS})
 
 
-def test_an_act_on_photos_that_are_not_locked_is_not_refused() -> None:
+def test_an_act_on_photos_that_are_not_locked_is_not_refused() -> (
+    None
+):  # smoke: an act on photos that are not locked is not refused
     photo_acts.refuse_locked(photo_acts.trash_act(), {5: PhotoMarks(), 6: PhotoMarks(hidden=True)})
 
 

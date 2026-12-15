@@ -106,7 +106,9 @@ def no_server(monkeypatch: pytest.MonkeyPatch) -> None:
 # ---- a dump of a newer schema is refused before anything is created ---------------------------------------
 
 
-def test_this_builds_own_head_is_a_known_revision() -> None:
+def test_this_builds_own_head_is_a_known_revision() -> (
+    None
+):  # smoke: this builds own head is a known revision
     dump_restore.require_known_revision(_head())
 
 

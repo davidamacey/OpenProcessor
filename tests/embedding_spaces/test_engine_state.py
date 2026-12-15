@@ -41,7 +41,9 @@ def _serve(monkeypatch: pytest.MonkeyPatch, answers: list[Any]) -> list[int]:
 
 
 @pytest.mark.asyncio
-async def test_ready_models_pass(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_ready_models_pass(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:  # smoke: ready models pass
     _serve(monkeypatch, [_index('READY', 'READY')])
     await engine_state.require_loaded(NAMES)
 

@@ -52,7 +52,7 @@ def test_a_box_query_of_another_space_raises() -> None:
         require_query_space(OTHER_BOX, 'pe_core_l14_336_v1')
 
 
-def test_a_matching_query_does_not_raise() -> None:
+def test_a_matching_query_does_not_raise() -> None:  # smoke: a matching query does not raise
     require_query_space(OTHER_ITEM, OTHER_ITEM.space_key)
 
 

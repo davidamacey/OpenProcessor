@@ -84,7 +84,9 @@ class TestPins:
 
 
 class TestVerify:
-    def test_unpinned_variant_verifies_nothing(self, tmp_path: Path) -> None:
+    def test_unpinned_variant_verifies_nothing(
+        self, tmp_path: Path
+    ) -> None:  # smoke: unpinned variant verifies nothing
         f = tmp_path / 'w.pt'
         f.write_bytes(b'anything')
         hub_pins.verify_file(f, dl.pin_for('PE-Core-G14-448'))

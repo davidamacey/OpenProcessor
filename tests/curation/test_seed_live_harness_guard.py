@@ -33,7 +33,9 @@ async def test_a_database_that_is_not_the_harness_is_refused(cluster_name: str) 
 
 
 @pytest.mark.asyncio
-async def test_the_harness_database_is_accepted() -> None:
+async def test_the_harness_database_is_accepted() -> (
+    None
+):  # smoke: the harness database is accepted
     await require_harness_database(_Session(HARNESS_CLUSTER_NAME))
 
 

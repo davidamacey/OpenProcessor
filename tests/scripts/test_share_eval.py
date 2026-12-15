@@ -1156,7 +1156,7 @@ def summary_front(done: int, pending: int) -> Caller:
     return stub_front(lambda request: httpx.Response(200, json=body))
 
 
-def test_waiting_for_photos_ignores_a_pending_count_that_holds_videos(
+def test_waiting_for_photos_ignores_a_pending_count_that_holds_videos(  # smoke: waiting for photos ignores a pending count that holds videos
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(sw.time, 'sleep', lambda s: None)

@@ -101,7 +101,7 @@ def test_worker_ready_refuses_a_routed_task_without_a_kind(
         gpu_app.validate_task_routes(app)
 
 
-def test_a_routed_task_with_a_kind_passes() -> None:
+def test_a_routed_task_with_a_kind_passes() -> None:  # smoke: a routed task with a kind passes
     app = Celery('probe', set_as_current=False)
 
     @app.task(name='op.infra.noop', shared=False)

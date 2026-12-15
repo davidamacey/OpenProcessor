@@ -157,7 +157,9 @@ def test_a_marker_naming_another_project_does_not_own_this_one(tmp_path: Path) -
         make_stack(tmp_path, running).ensure_owned(claim=False)
 
 
-def test_a_project_with_no_containers_needs_no_claim(tmp_path: Path) -> None:
+def test_a_project_with_no_containers_needs_no_claim(
+    tmp_path: Path,
+) -> None:  # smoke: a project with no containers needs no claim
     make_stack(tmp_path, FakeRunner()).ensure_owned(claim=False)
 
 

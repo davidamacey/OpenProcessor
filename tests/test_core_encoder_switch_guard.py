@@ -55,7 +55,9 @@ async def test_an_unreachable_triton_refuses_the_switch(monkeypatch: pytest.Monk
         await core_library._require_engines_ready(core_library.install_encoder())
 
 
-async def test_ready_engines_pass(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_ready_engines_pass(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:  # smoke: ready engines pass
     _index(monkeypatch, [{'name': n, 'version': '1', 'state': 'READY'} for n in MOBILECLIP])
     await core_library._require_engines_ready(core_library.install_encoder())
 
@@ -67,7 +69,9 @@ def _unloaded() -> list[dict[str, str]]:
     ]
 
 
-async def test_unloaded_engines_pass_when_on_demand_is_on(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_unloaded_engines_pass_when_on_demand_is_on(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:  # smoke: unloaded engines pass when on demand is on
     monkeypatch.setenv('OP_MODEL_ON_DEMAND', 'true')
     monkeypatch.setenv('OP_MODEL_PRELOAD', 'yolo11_small_trt_end2end')
     _index(monkeypatch, _unloaded())

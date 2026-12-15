@@ -48,7 +48,9 @@ async def test_the_per_hour_window_of_the_same_string_also_counts(world: World) 
 
 
 @pytest.mark.asyncio
-async def test_clear_forgets_the_failures(world: World) -> None:
+async def test_clear_forgets_the_failures(
+    world: World,
+) -> None:  # smoke: clear forgets the failures
     for _ in range(5):
         await rate_limits.record_failure('sign_in_account', 'k')
     await rate_limits.clear('sign_in_account', 'k')
@@ -67,7 +69,9 @@ async def test_a_flood_writes_one_audit_row_a_minute_for_a_limit_and_key(world: 
 
 
 @pytest.mark.asyncio
-async def test_different_keys_do_not_share_a_window(world: World) -> None:
+async def test_different_keys_do_not_share_a_window(
+    world: World,
+) -> None:  # smoke: different keys do not share a window
     for _ in range(5):
         await rate_limits.record_failure('sign_in_account', 'a')
     await rate_limits.ensure_room('sign_in_account', 'b', context=CONTEXT)

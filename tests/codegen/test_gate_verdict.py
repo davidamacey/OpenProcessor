@@ -171,7 +171,7 @@ def test_a_node_id_maps_to_the_name_junit_gives(node, expected):
 
 
 def test_the_committed_skip_list_parses():
-    gv.gate_skips.load_skip_list(DEV / 'gate_skips.txt')
+    assert gv.gate_skips.load_skip_list(DEV / 'gate_skips.txt')
 
 
 def test_collect_ids_records_the_tier_and_refuses_an_empty_selection(tmp_path):

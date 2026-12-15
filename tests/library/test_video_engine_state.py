@@ -69,7 +69,7 @@ async def test_a_valkey_that_does_not_answer_leaves_the_state_unknown_not_down(
 
 
 @pytest.mark.asyncio
-async def test_a_valkey_that_does_not_take_the_answer_does_not_stop_the_tick(
+async def test_a_valkey_that_does_not_take_the_answer_does_not_stop_the_tick(  # smoke: a valkey that does not take the answer does not stop the tick
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     class Broken:

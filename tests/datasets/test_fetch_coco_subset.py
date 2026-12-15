@@ -198,7 +198,9 @@ def test_verify_or_write_manifest_writes_pin_on_first_run(tmp_path: Path) -> Non
     assert [p['image_id'] for p in pinned] == [1, 2]
 
 
-def test_verify_or_write_manifest_passes_when_selection_matches_pin(tmp_path: Path) -> None:
+def test_verify_or_write_manifest_passes_when_selection_matches_pin(
+    tmp_path: Path,
+) -> None:  # smoke: verify or write manifest passes when selection matches pin
     manifest = tmp_path / 'pin.json'
     selected = _pool([1, 2], 'car', 'val2017')
     coco_selection.verify_or_write_manifest(manifest, selected)

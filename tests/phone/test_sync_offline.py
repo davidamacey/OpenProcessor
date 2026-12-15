@@ -480,7 +480,7 @@ def test_a_rule_write_that_cannot_queue_the_job_is_logged_not_raised(monkeypatch
 
     monkeypatch.setattr(marks_job, 'start_job', refuse)
     change = marks_job.change(uuid.uuid4(), None)
-    asyncio.run(marks_job.start_rule_marks(object(), PROJECT, [change]))  # type: ignore[arg-type]
+    assert asyncio.run(marks_job.start_rule_marks(object(), PROJECT, [change])) is None  # type: ignore[arg-type]
 
 
 def test_a_stream_or_a_reset_naming_an_unknown_kind_is_the_served_422_sync_type_unknown() -> None:

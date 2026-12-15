@@ -44,5 +44,7 @@ def test_verify_refuses_an_unsorted_or_short_list(tmp_path: Path) -> None:
         photo_list.verify(lst, sums, 2)
 
 
-def test_the_committed_list_matches_its_digest() -> None:
+def test_the_committed_list_matches_its_digest() -> (
+    None
+):  # smoke: the committed list matches its digest
     photo_list.verify()

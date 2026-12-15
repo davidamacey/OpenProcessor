@@ -29,7 +29,7 @@ def settings(monkeypatch: pytest.MonkeyPatch, tmp_path: object) -> None:
 
 
 def test_complete_settings_pass(settings: None) -> None:
-    REAL_REQUIRE_FRONT_SETTINGS()
+    assert REAL_REQUIRE_FRONT_SETTINGS() is None
 
 
 def test_a_missing_front_url_names_the_variable(
