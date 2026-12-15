@@ -171,11 +171,10 @@ def freeze(built: Shimmed, dest: Path) -> None:
     """Copy a finished build to ``dest`` with its root replaced by a token."""
     _refuse_links_into_the_root(built.root)
     dest.mkdir(parents=True)
-    _transfer(
-        built.root,
-        dest,
-        list(zip(_spellings(built.root), (ROOT_TOKEN, RESOLVED_TOKEN), strict=False)),
-    )
+    pairs = zip(_spellings(built.root), (ROOT_TOKEN, RESOLVED_TOKEN), strict=False)
+    # Longest spelling first: a resolved path that contains the plain one (/private/var holds /var)
+    # would otherwise be half tokenised by the plain replacement.
+    _transfer(built.root, dest, sorted(pairs, key=lambda pair: len(pair[0]), reverse=True))
 
 
 def thaw(frozen: Path, into: Shimmed) -> None:
