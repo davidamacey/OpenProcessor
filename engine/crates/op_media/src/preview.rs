@@ -234,6 +234,46 @@ mod tests {
         );
     }
 
+    /// The tags of a real file, as `exiftool -j -G1 -FileType -JpgFromRaw -PreviewImage -OtherImage` printed them
+    /// (`tests/fixtures/exiftool/<name>.json`: tags only, never the picture; raw.pixls.us, CC0).
+    fn recorded(name: &str) -> Tags {
+        let text = match name {
+            "panasonic_dc_gh6_rw2" => {
+                include_str!("../tests/fixtures/exiftool/panasonic_dc_gh6_rw2.json")
+            }
+            "phase_one_iq4_150mp" => {
+                include_str!("../tests/fixtures/exiftool/phase_one_iq4_150mp.json")
+            }
+            other => panic!("no recorded tags named {other}"),
+        };
+        let document: Value = serde_json::from_str(text).unwrap();
+        document["tags"].as_object().unwrap().clone()
+    }
+
+    #[test]
+    fn a_panasonic_gh6_gives_the_1920_px_jpeg_the_hybrid_decides_is_too_small() {
+        // The picture is picked; whether it serves is Python's `preview_serves` (long side under 3,000 px
+        // gives `preview_small`): the pick only has to name the one JPEG ExifTool lists.
+        assert_eq!(
+            pick(&recorded("panasonic_dc_gh6_rw2")),
+            Embedded::Largest {
+                file_type: "RW2".into(),
+                tag: "IFD0:JpgFromRaw".into(),
+                size: 1_006_657
+            }
+        );
+    }
+
+    #[test]
+    fn a_phase_one_iq4_150mp_lists_no_jpeg_so_the_raw_goes_to_the_full_decode() {
+        assert_eq!(
+            pick(&recorded("phase_one_iq4_150mp")),
+            Embedded::NoJpeg {
+                file_type: "IIQ".into()
+            }
+        );
+    }
+
     #[test]
     fn a_sigma_x3f_is_a_raw_with_a_jpeg_of_its_own() {
         let t = tags(json!({

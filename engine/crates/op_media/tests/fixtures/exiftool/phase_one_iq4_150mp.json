@@ -1,0 +1,16 @@
+{
+ "exiftool_version": "12.76",
+ "source": "raw.pixls.us data/Phase One/IQ4 150MP, CC0",
+ "args": [
+  "-j",
+  "-G1",
+  "-FileType",
+  "-JpgFromRaw",
+  "-PreviewImage",
+  "-OtherImage"
+ ],
+ "note": "tags only, never the picture; `-b` is not passed, so a binary tag is its size text",
+ "tags": {
+  "File:FileType": "IIQ"
+ }
+}

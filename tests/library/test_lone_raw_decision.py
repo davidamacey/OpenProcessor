@@ -81,5 +81,8 @@ def test_any_other_project_lists_what_its_source_names_and_skips_nothing() -> No
     assert skip is None
 
 
-def test_a_raw_that_gave_no_picture_is_a_terminal_failure_not_a_retry() -> None:
-    assert {'not_a_raw', 'no_embedded_jpeg'} <= TERMINAL_ERROR_KINDS
+def test_a_file_that_is_no_raw_is_a_terminal_failure_and_a_raw_with_no_jpeg_is_no_failure_at_all() -> (
+    None
+):
+    assert 'not_a_raw' in TERMINAL_ERROR_KINDS
+    assert 'no_embedded_jpeg' not in TERMINAL_ERROR_KINDS

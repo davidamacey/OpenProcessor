@@ -1,0 +1,17 @@
+{
+ "exiftool_version": "12.76",
+ "source": "raw.pixls.us data/Panasonic/DC-GH6, CC0",
+ "args": [
+  "-j",
+  "-G1",
+  "-FileType",
+  "-JpgFromRaw",
+  "-PreviewImage",
+  "-OtherImage"
+ ],
+ "note": "tags only, never the picture; `-b` is not passed, so a binary tag is its size text",
+ "tags": {
+  "File:FileType": "RW2",
+  "IFD0:JpgFromRaw": "(Binary data 1006657 bytes, use -b option to extract)"
+ }
+}

@@ -69,6 +69,8 @@ async fn a_jpeg_is_its_own_picture_a_text_file_is_no_raw_and_a_bad_key_and_a_mis
         assert_eq!(got[0]["preview_key"], Value::Null, "{}", got[0]);
         assert_eq!(got[0]["created"], false, "{}", got[0]);
         assert_eq!(got[0]["size"], jpeg.len(), "{}", got[0]);
+        assert_eq!(got[0]["full_width"], Value::Null, "{}", got[0]);
+        assert_eq!(got[0]["full_height"], Value::Null, "{}", got[0]);
         assert_eq!(kind(&got[1]), "not_a_raw", "{}", got[1]);
         assert!(
             got[1]["error"]["detail"].as_str().unwrap().contains("TXT"),
@@ -133,6 +135,14 @@ async fn a_real_raw_keeps_its_embedded_jpeg_under_its_content_once() {
             .unwrap();
         assert_eq!(stored[..3], [0xFF, 0xD8, 0xFF]);
         assert_eq!(first[0]["size"], stored.len());
+        // The size a full decode yields, from LibRaw's headers: a real number, at least the picture's size
+        // (every sample of the set is a camera RAW LibRaw reads).
+        let (width, height) = (&first[0]["full_width"], &first[0]["full_height"]);
+        assert!(
+            width.as_u64().is_some_and(|w| w > 0) && height.as_u64().is_some_and(|h| h > 0),
+            "{}",
+            first[0]
+        );
         assert!(
             stored.len() < raw.len(),
             "the picture is smaller than the RAW"
@@ -142,6 +152,8 @@ async fn a_real_raw_keeps_its_embedded_jpeg_under_its_content_once() {
         assert_eq!(again[0]["created"], false, "made once: {}", again[0]);
         assert_eq!(again[0]["preview_key"], first[0]["preview_key"]);
         assert_eq!(again[0]["size"], first[0]["size"]);
+        assert_eq!(again[0]["full_width"], first[0]["full_width"]);
+        assert_eq!(again[0]["full_height"], first[0]["full_height"]);
     })
     .await;
 }

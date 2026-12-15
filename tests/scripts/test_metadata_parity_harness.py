@@ -155,84 +155,24 @@ def test_a_lone_raw_is_compared_with_the_photo_the_product_serves_for_it() -> No
     assert par.compare_fields(reference, served, Path(ROOT))['parity'] < 1.0
 
 
-def test_a_raw_with_no_picture_inside_is_not_served_by_design_and_is_not_scored() -> None:
+def test_a_raw_with_no_picture_inside_is_scored_like_any_photo_because_the_product_decodes_it_in_full() -> (
+    None
+):
     from pathlib import Path
 
     reference = {
         f'{ROOT}/p0.jpg': _ref_row(0),
         f'{ROOT}/raw/g1.GPR': _raw_row('raw/g1.GPR', 1, preview=False, kind='GPR'),
         f'{ROOT}/raw/b2.TIF': _raw_row('raw/b2.TIF', 2, preview=False, kind='IIQ'),
-        f'{ROOT}/scan.tif': {
-            **_ref_row(3),
-            'SourceFile': f'{ROOT}/scan.tif',
-            'File:FileType': 'TIFF',
-        },
     }
-    served = {'p0.jpg': _served(0), 'scan.tif': _served(3)}
+    served = {'p0.jpg': _served(0), 'raw/g1.GPR': _served(1), 'raw/b2.TIF': _served(2)}
     res = par.compare_fields(reference, served, Path(ROOT))
-    assert res['not_served_by_design'] == {'.gpr': 1, '.tif': 1}
-    assert res['not_served_files'] == {}
-    assert res['parity'] == 1.0
-    assert (res['files'], res['reference_files']) == (2, 4)
-    # nothing names them in an ingest run: predicted by the reference's tags, not verified
-    assert res['verified_no_embedded_jpeg'] == 0
-    assert res['unverified_no_picture'] == ['raw/b2.TIF', 'raw/g1.GPR']
-
-
-def _orphans() -> dict[str, dict[str, object]]:
-    return {
-        f'{ROOT}/p0.jpg': _ref_row(0),
-        f'{ROOT}/raw/g1.GPR': _raw_row('raw/g1.GPR', 1, preview=False, kind='GPR'),
-        # ExifTool lists a PreviewImage of a CR3, but the bytes are no JPEG: the ingest said so
-        f'{ROOT}/raw/c1.CR3': _raw_row('raw/c1.CR3', 2, preview=True, kind='CR3'),
-    }
-
-
-def test_a_raw_the_ingest_run_names_no_embedded_jpeg_counts_toward_n_and_never_toward_parity() -> (
-    None
-):
-    from pathlib import Path
-
-    refused = frozenset({f'{ROOT}/raw/g1.GPR', f'{ROOT}/raw/c1.CR3'})
-    res = par.compare_fields(_orphans(), {'p0.jpg': _served(0)}, Path(ROOT), refused)
-    assert (res['files'], res['reference_files']) == (3, 3)
-    assert res['verified_no_embedded_jpeg'] == 2
-    assert res['models'] == 3
-    assert res['not_served_by_design'] == {'.gpr': 1, '.cr3': 1}
-    assert (res['fields_checked'], res['parity']) == (7, 1.0)  # only p0.jpg is scored: seven fields
-    assert res['unverified_no_picture'] == []
-
-
-def test_a_raw_with_no_picture_that_the_ingest_run_does_not_name_is_not_in_the_sample() -> None:
-    from pathlib import Path
-
-    refused = frozenset({f'{ROOT}/raw/c1.CR3'})  # g1.GPR is predicted but not named
-    res = par.compare_fields(_orphans(), {'p0.jpg': _served(0)}, Path(ROOT), refused)
-    assert (res['files'], res['verified_no_embedded_jpeg']) == (2, 1)
-    assert res['unverified_no_picture'] == ['raw/g1.GPR']
-
-
-def test_a_raw_the_run_refused_but_the_library_serves_is_scored_as_a_photo() -> None:
-    from pathlib import Path
-
-    refused = frozenset({f'{ROOT}/raw/c1.CR3'})
-    served = {'p0.jpg': _served(0), 'raw/c1.CR3': _served(9)}
-    res = par.compare_fields(_orphans(), served, Path(ROOT), refused)
-    assert res['verified_no_embedded_jpeg'] == 0
-    assert res['parity'] < 1.0  # served, so it is compared and the values differ
-
-
-def test_the_refused_files_are_those_the_failures_name_with_that_kind_by_host_path() -> None:
-    par.use_exiftool(par.ExifToolRunner(('exiftool',), (('/srv/set', '/data/source'),)))
-    try:
-        failures = [
-            {'path': '/data/source/raw/a.dng\x1f77:4', 'error_kind': 'no_embedded_jpeg'},
-            {'path': '/data/source/raw/b.raw\x1f78:4', 'error_kind': 'not_a_raw'},
-            {'path': '/data/source/raw/c.dng', 'error_kind': 'decode_failed'},
-        ]
-        assert par.refused_no_picture(failures) == {'/srv/set/raw/a.dng'}
-    finally:
-        par.use_exiftool(par.ExifToolRunner())
+    assert res['not_served_by_design'] == {}
+    assert (res['files'], res['reference_files'], res['parity']) == (3, 3, 1.0)
+    served.pop('raw/b2.TIF')  # a RAW the product did not serve is a failure now, never "by design"
+    lost = par.compare_fields(reference, served, Path(ROOT))
+    assert lost['not_served_files'] == {'.tif': 1}
+    assert lost['parity'] < 1.0
 
 
 def _args(**given: object) -> argparse.Namespace:
@@ -291,7 +231,6 @@ def test_a_raw_the_product_refused_as_undecodable_counts_only_when_a_second_deco
     assert (verified['files'], verified['verified_undecodable']) == (2, 1)
     assert verified['not_served_by_design'] == {'.mos': 1}
     assert (verified['not_served_files'], verified['parity']) == ({}, 1.0)
-    assert verified['verified_no_embedded_jpeg'] == 0
 
     # the product's word alone is not enough: with no verified refusal the RAW has a picture
     # ExifTool lists, so the file is one the product lost
@@ -307,7 +246,6 @@ def test_the_undecodable_failures_are_checked_with_the_second_decoder_by_host_pa
         failures = [
             {'path': '/data/source/raw/l1.MOS\x1f77:4', 'error_kind': 'undecodable_picture'},
             {'path': '/data/source/raw/l2.MOS\x1f78:4', 'error_kind': 'undecodable_picture'},
-            {'path': '/data/source/raw/a.dng', 'error_kind': 'no_embedded_jpeg'},
             {'path': '/data/source/raw/c.dng', 'error_kind': 'decode_failed'},
         ]
         reference = {'/srv/set/raw/l1.MOS': _leaf_row(), '/srv/set/raw/l2.MOS': _leaf_row()}
@@ -317,7 +255,7 @@ def test_the_undecodable_failures_are_checked_with_the_second_decoder_by_host_pa
             read.append((str(path), tag))
             return b'\xff\xd8\xff damaged' if path.name == 'l1.MOS' else _jpeg_bytes()
 
-        got = par.refused_undecodable(failures, reference, read_tag)
+        got = par.refused_undecodable(failures, reference, read_tag, lambda _path: False)
     finally:
         par.use_exiftool(par.ExifToolRunner())
     assert got == {'/srv/set/raw/l1.MOS'}, 'l2.MOS has a picture a second decoder reads'
@@ -703,3 +641,39 @@ def test_the_video_time_is_compared_with_the_first_fix() -> None:
     late = [{'t_utc': '2020-01-01T10:00:01.500000', 'lat': 1.0, 'lon': 2.0}]
     assert par.video_time_problem(entry, late) == 'capture time 1.5 s from its first fix'
     assert par.video_time_problem({'read': {}}, ref) == 'no served UTC capture time'
+
+
+def test_a_raw_a_second_raw_decoder_reads_stays_a_failure_though_its_picture_is_damaged() -> None:
+    from pathlib import Path
+
+    from scripts.bench.library_picture_check import verified_undecodable
+
+    reference = {'/srv/set/raw/l1.MOS': _leaf_row()}
+
+    def damaged(_path: Path, _tag: str) -> bytes:
+        return b'\xff\xd8\xff damaged'
+
+    named = [Path('/srv/set/raw/l1.MOS')]
+
+    assert verified_undecodable(named, reference, damaged, lambda _path: False) == {
+        '/srv/set/raw/l1.MOS'
+    }
+    assert verified_undecodable(named, reference, damaged, lambda _path: True) == frozenset()
+
+
+def test_a_raw_with_no_jpeg_inside_is_checked_by_the_raw_decoder_alone() -> None:
+    from pathlib import Path
+
+    from scripts.bench.library_picture_check import verified_undecodable
+
+    reference = {'/srv/set/raw/g1.GPR': _raw_row('raw/g1.GPR', 1, preview=False, kind='GPR')}
+
+    def never(_path: Path, _tag: str) -> bytes:
+        pytest.fail('no picture is listed, none is read')
+
+    named = [Path('/srv/set/raw/g1.GPR')]
+
+    assert verified_undecodable(named, reference, never, lambda _path: False) == {
+        '/srv/set/raw/g1.GPR'
+    }
+    assert verified_undecodable(named, reference, never, lambda _path: True) == frozenset()

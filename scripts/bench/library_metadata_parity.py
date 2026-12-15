@@ -6,17 +6,17 @@ moved). Plan: 00_photo_library_plan.md, phase P2a-0 exit bar items 1 to 4.
 
     fields     100 % of the capture fields ExifTool reports as present equal the served value,
                n >= MIN_FILES files over >= MIN_MODELS camera models; coordinates within
-               COORD_TOL_DEG, times and offsets exact. A lone camera RAW is served as a photo (made
-               from the JPEG inside it) and scored like any photo. A reference value the product's
+               COORD_TOL_DEG, times and offsets exact. A lone camera RAW is served as a photo (from the
+               JPEG inside it when that is at least 3,000 px, else decoded in full) and scored like any
+               photo, a RAW with no JPEG inside included. A reference value the product's
                own rule reads as none (a position that is void, out of range or exactly 0,0, a
                0000-00-00 time) is absent in the reference too: the harness imports the rule.
-               A RAW with no JPEG inside is an orphan by design (its ingest names it
-               ``no_embedded_jpeg``): it is reported apart as ``not_served_by_design``, never
+               A file the engine cannot decode (``undecodable_picture``: for a RAW, neither the JPEG
+               inside it nor the RAW itself) is reported apart as ``not_served_by_design``, never
                scored, and counts toward n only when ``--ingest-run`` (the saved ingest report) or
-               ``--run-id`` (the run status route) names it with that kind. A file whose picture the
-               engine cannot decode (``undecodable_picture``) is reported the same way only when
-               Pillow cannot decode that picture either (``library_picture_check.py``); a picture
-               Pillow reads stays a failure of the bar.
+               ``--run-id`` (the run status route) names it with that kind and a second decoder
+               cannot decode it either (``library_picture_check.py``: Pillow for the picture, rawpy
+               for a RAW); a file the second decoder reads stays a failure of the bar.
     tracks    on every video fixture that has a track: point count, first fix and last fix equal
                the ExifTool reference (``-j -n -G3:4 -ee3 -a``: every fix of every sample, thinned
                by the registered rule of one point per second and the last; coordinates within
@@ -111,13 +111,11 @@ from scripts.bench.library_parity_api import (
     SourceHosts,
     read_ingest_failures,
 )
-from scripts.bench.library_picture_check import verified_undecodable
+from scripts.bench.library_picture_check import raw_decodes, verified_undecodable
 from scripts.lib import api_auth
 from scripts.validation.ch4_live_api import ApiError, LiveApi
 from src.domain.capture_metadata import local_datetime, parse_location
-from src.domain.raw_formats import RAW_SUFFIXES
 from src.services.curation.ingest_models import ERROR_KIND_UNDECODABLE_PICTURE
-from src.services.curation.raw_preview import NO_EMBEDDED_JPEG
 
 
 if TYPE_CHECKING:
@@ -370,25 +368,6 @@ def _same(key: str, ref: Any, served: Any, tol: float) -> bool:
     return bool(served == ref)
 
 
-_RAW_FILE_TYPES = frozenset(s.removeprefix('.') for s in RAW_SUFFIXES)
-_PICTURE_TAGS = frozenset({'PreviewImage', 'JpgFromRaw', 'OtherImage'})
-
-
-def has_no_picture_inside(row: dict[str, Any]) -> bool:
-    """Whether ExifTool reads the file as a camera RAW (by its content: a ``.TIF`` of a Phase One back
-    is an ``IIQ``) that carries none of the JPEGs a lone RAW is made a photo from (``PreviewImage``,
-    ``JpgFromRaw``, ``OtherImage``). The product does not serve such a file, by design: its ingest
-    names it with the reason ``no_embedded_jpeg``."""
-    if str(row.get('File:FileType', '')).lower() not in _RAW_FILE_TYPES:
-        return False
-    return not any(
-        key.rsplit(':', 1)[-1] in _PICTURE_TAGS
-        and str(value).startswith('(Binary data ')
-        and not str(value).startswith('(Binary data 0 ')
-        for key, value in row.items()
-    )
-
-
 def _failed_with(failures: Sequence[dict[str, Any]], kind: str) -> frozenset[str]:
     """The host paths of the failures of ``kind`` (``path``, ``error_kind``). A failure's path is the
     stack's (``/data/source/...``) with the file's fingerprint after a unit separator;
@@ -400,44 +379,34 @@ def _failed_with(failures: Sequence[dict[str, Any]], kind: str) -> frozenset[str
     )
 
 
-def refused_no_picture(failures: Sequence[dict[str, Any]]) -> frozenset[str]:
-    """The host paths of the files an ingest run refused with ``no_embedded_jpeg``."""
-    return _failed_with(failures, NO_EMBEDDED_JPEG)
-
-
 def refused_undecodable(
     failures: Sequence[dict[str, Any]],
     reference: dict[str, dict[str, Any]],
     read_tag: Callable[[Path, str], bytes] = read_tag_bytes,
+    raw_decoder: Callable[[Path], bool] = raw_decodes,
 ) -> frozenset[str]:
-    """The host paths of the files an ingest run refused with ``undecodable_picture`` that a second
-    decoder (Pillow) cannot read either (:mod:`scripts.bench.library_picture_check`). The product's
-    word alone does not make a refusal by design: a picture Pillow decodes stays a failure of the bar."""
+    """The host paths of the files an ingest run refused with ``undecodable_picture`` that a second decoder
+    (Pillow for a picture, rawpy for a RAW) cannot read either (:mod:`scripts.bench.library_picture_check`). The
+    product's word alone does not make a refusal by design: a file a second decoder reads stays a failure of the bar."""
     named = sorted(_failed_with(failures, ERROR_KIND_UNDECODABLE_PICTURE))
-    return verified_undecodable([Path(p) for p in named], reference, read_tag)
+    return verified_undecodable([Path(p) for p in named], reference, read_tag, raw_decoder)
 
 
 def compare_fields(
     reference: dict[str, dict[str, Any]],
     served: dict[str, dict[str, Any]],
     root: Path,
-    refused: frozenset[str] = frozenset(),
     undecodable: frozenset[str] = frozenset(),
 ) -> dict[str, Any]:
     """Field-by-field parity over every file the product is meant to serve; a present reference
-    field with no served value fails. A lone camera RAW is served as a photo (made from the JPEG
-    inside it, its fields read from the RAW itself), so it is compared like any photo.
+    field with no served value fails. A lone camera RAW is served as a photo (from the JPEG inside it
+    when that is at least 3,000 px, else decoded in full; its fields read from the RAW itself), a RAW
+    with no JPEG inside included, so every RAW is compared like any photo.
 
-    A RAW with no JPEG inside is an orphan by design (its ingest names it ``no_embedded_jpeg``) and
-    never counts toward parity. It counts toward the sample (``files``, ``models``) only when it is
-    ``verified``: ``refused`` holds the host paths the ingest run's failure list names with that kind
-    (:func:`refused_no_picture`), so a RAW the product silently lost is not a sample. A file in
-    ``refused`` is by design whatever the reference's tags say (ExifTool can list a picture that is
-    no JPEG); a file only the reference's tags predict has no picture is ``unverified``: not in the
-    sample, not scored.
-
-    A file whose picture the engine cannot decode (``undecodable_picture``) is by design the same way
-    only in ``undecodable``, the host paths :func:`refused_undecodable` verified with a second decoder."""
+    A file the engine cannot decode (``undecodable_picture``: for a RAW, neither the JPEG inside it nor the
+    RAW itself) is by design only in ``undecodable``, the host paths :func:`refused_undecodable` verified with
+    a second decoder. It counts toward the sample (``files``, ``models``) but never toward parity, so a file
+    the product silently lost is not a sample."""
     checked = Counter[str]()
     failed = Counter[str]()
     not_served = Counter[str]()
@@ -445,25 +414,18 @@ def compare_fields(
     served_checked = served_failed = 0
     mismatches: list[dict[str, Any]] = []
     models: set[str] = set()
-    files = verified = verified_undecodable_files = 0
-    unverified: list[str] = []
+    files = verified_undecodable_files = 0
     for source, row in sorted(reference.items()):
         rel = Path(source).relative_to(root).as_posix()
         is_undecodable = source in undecodable and rel not in served
-        is_refused = (source in refused and rel not in served) or is_undecodable
-        no_picture = is_refused or has_no_picture_inside(row)
-        if no_picture:
+        if is_undecodable:
             by_design[Path(rel).suffix.lower() or '(none)'] += 1
-            if not is_refused:
-                unverified.append(rel)
-                continue
         ref = reference_fields(row)
         files += 1
-        verified += no_picture
         verified_undecodable_files += is_undecodable
         if 'camera_model' in ref:
             models.add(f'{ref.get("camera_make", "")}|{ref["camera_model"]}')
-        if no_picture:
+        if is_undecodable:
             continue
         if rel not in served:
             not_served[Path(rel).suffix.lower() or '(none)'] += 1
@@ -481,12 +443,9 @@ def compare_fields(
     total, bad = sum(checked.values()), sum(failed.values())
     return {
         'files': files,
-        'reference_files': files - verified + sum(by_design.values()),
+        'reference_files': files,
         'not_served_by_design': dict(by_design),
-        'verified_no_embedded_jpeg': verified - verified_undecodable_files,
         'verified_undecodable': verified_undecodable_files,
-        'unverified_no_picture': unverified[:50],
-        'unverified_no_picture_total': len(unverified),
         'models': len(models),
         'fields_checked': total,
         'fields_failed': bad,
@@ -907,7 +866,7 @@ def ingest_failures(args: argparse.Namespace) -> list[dict[str, Any]]:
     """The failures of the ingest run that made the library: from the saved run JSON
     (``--ingest-run``, the report of ``ch4_load_library.py``) or from the run status route
     (``--run-id`` with ``--api-base`` and ``--project``); none when neither is given, and then no
-    RAW without a picture can be verified."""
+    undecodable file can be verified."""
     if args.ingest_run and args.run_id:
         raise ParityError('give --ingest-run or --run-id, not both')
     if args.ingest_run:
@@ -950,7 +909,6 @@ def run(args: argparse.Namespace) -> int:
             reference,
             _served(args),
             root,
-            refused_no_picture(failures),
             refused_undecodable(failures, reference),
         )
         short = res['files'] < MIN_FILES or res['models'] < MIN_MODELS
@@ -967,7 +925,7 @@ def run(args: argparse.Namespace) -> int:
     res['exiftool_version'] = version
     if args.out:
         args.out.write_text(json.dumps(res, indent=2, sort_keys=True) + '\n', encoding='utf-8')
-    long_lists = {'mismatches', 'failures', 'unverified_no_picture'}
+    long_lists = {'mismatches', 'failures'}
     summary = {k: v for k, v in res.items() if k not in long_lists}
     print(json.dumps(summary, sort_keys=True))
     if short:
@@ -1019,8 +977,8 @@ def build_parser() -> argparse.ArgumentParser:
         '--ingest-run',
         type=Path,
         help='fields: the saved report of the ingest run that made the library (its "failures" '
-        'list); a RAW with no picture inside counts toward n only when it is named there with '
-        'the kind no_embedded_jpeg',
+        'list); a file the engine could not decode counts toward n only when it is named there with '
+        'the kind undecodable_picture and a second decoder cannot read it either',
     )
     p.add_argument(
         '--run-id',

@@ -45,11 +45,20 @@ from src.config.faces import faces_enabled
 from src.config.settings import TritonModelConfig
 from src.domain import frame_engine_outputs as engine_out, frame_engine_wire as wire
 from src.domain.content_ref import PhotoFile
+from src.domain.decode_route import UNREADABLE_PICTURE_STATUSES
 from src.domain.frame_engine_line_reader import LineReaderSpec
 from src.domain.processing_plan import BRANCHES, Branch, PlanRequest, RouteKey, resolve, unmet_need
+from src.domain.raw_formats import PREVIEW_UNREADABLE
 from src.domain.suppression import SuppressionSettings
 from src.services.core_encoder import CoreEncoder, EncoderUse, install_encoder
-from src.services.curation.raw_preview import UNAVAILABLE, RawPreviewError, decode_input
+from src.services.curation.raw_preview import (
+    UNAVAILABLE,
+    DecodeInput,
+    RawPreviewError,
+    decode_input,
+    full_decode,
+    is_raw_candidate_file,
+)
 from src.services.engine_faces import FACE_CONFIDENCE, face_result, face_spec
 from src.services.models.model_control import ModelControlService
 from src.services.near_duplicates.candidates import unit_rows
@@ -439,6 +448,34 @@ async def process_reloading(
     )
 
 
+async def process_decoded(
+    pool: AsyncModelPool,
+    original: Photo,
+    decoded: DecodeInput,
+    plan: wire.EnginePlan,
+    boxes: np.ndarray | None = None,
+    derived: wire.DerivedSpec | None = None,
+    *,
+    deadline_s: float | None = None,
+) -> tuple[frame_engine.EngineAnswer, DecodeInput]:
+    """:func:`process_reloading` for what :func:`decode_input` decided, with the one retry a damaged preview gets:
+    when the engine cannot read the JPEG inside a camera RAW (a Leaf ``.MOS`` preview), the same call is sent once
+    more with the RAW itself, reason ``preview_unreadable``. The input the answer came from is returned with it."""
+    answer = await process_reloading(
+        pool, decoded.photo, plan, boxes, derived, deadline_s=deadline_s
+    )
+    if (
+        answer.status in UNREADABLE_PICTURE_STATUSES
+        and decoded.is_preview
+        and is_raw_candidate_file(original)
+    ):
+        decoded = full_decode(original, PREVIEW_UNREADABLE, decoded.preview_size, decoded.full_size)
+        answer = await process_reloading(
+            pool, original, plan, boxes, derived, deadline_s=deadline_s
+        )
+    return answer, decoded
+
+
 #: The engine budget of a request a person waits on (the routes below and the route services that
 #: call :func:`run`); a worker's call keeps :func:`run`'s long default.
 REQUEST_DEADLINE_S = frame_engine.SYNC_DEADLINE_SECONDS
@@ -471,13 +508,15 @@ async def run(
     await load_unloaded(plan_models(plan))
     plan = await fit_batches(plan)
     try:
-        photo = await decode_input(photo)
+        decoded = await decode_input(photo)
     except RawPreviewError as exc:
         if exc.kind == UNAVAILABLE:
             raise EngineUnavailableError(exc.detail) from exc
         raise ImageRejectedError(exc.kind, exc.detail) from exc
     try:
-        answer = await process_reloading(pool, photo, plan, boxes, deadline_s=deadline_s)
+        answer, _decoded = await process_decoded(
+            pool, photo, decoded, plan, boxes, deadline_s=deadline_s
+        )
     except frame_engine.EngineCallError as exc:
         logger.warning(
             'frame_engine_call_failed', extra={'overloaded': exc.overloaded, 'code': exc.code}

@@ -31,7 +31,9 @@ SHA = 'ab' * 32
 CONTENT = ContentRef(size=900, imohash='cd' * 16, sha256=SHA)
 RAW = PhotoFile('source/photos/IMG_0001.CR2', CONTENT)
 PREVIEW = raw_preview_key(PROJECT_KEY, SHA)
-JPEG = b'\xff\xd8 the embedded jpeg \xff\xd9'
+# header only: SOI, SOF0 claiming 4,416 x 2,944, EOI (what the 3,000 px rule reads)
+JPEG = b'\xff\xd8\xff\xc0\x00\x0b\x08\x0b\x80\x11\x40\x01\x01\x11\x00\xff\xd9'
+FULL_SIZE = (7752, 5178)
 
 
 class Front:
@@ -46,7 +48,11 @@ class Front:
     ) -> list[photo_path_answers.RawPreview]:
         self.asked.append((project, list(keys)))
         self.client.put(PREVIEW.removeprefix('store/'), JPEG)  # the front writes it into the bucket
-        return [photo_path_answers.RawPreview(key=PREVIEW, size=len(JPEG), created=True)]
+        return [
+            photo_path_answers.RawPreview(
+                key=PREVIEW, size=len(JPEG), created=True, full_size=FULL_SIZE
+            )
+        ]
 
 
 @pytest.fixture
@@ -64,20 +70,26 @@ def decode() -> Any:
     return asyncio.run(raw_preview.decode_input(RAW))
 
 
-def test_a_kept_preview_is_read_from_the_bucket_and_the_front_is_not_asked(
+def test_a_preview_the_front_keeps_in_the_bucket_is_read_through_the_store_and_serves(
+    world: tuple[FakeBucketClient, Front],
+) -> None:
+    _, front = world
+    got = decode()
+    assert (got.photo, got.reason, got.preview_size, got.full_size) == (
+        JPEG,
+        'served',
+        (4416, 2944),
+        FULL_SIZE,
+    )
+    assert front.asked == [(PROJECT_KEY, [RAW.key])]
+
+
+def test_the_front_is_asked_again_for_a_preview_already_kept_because_the_rule_needs_the_full_size(
     world: tuple[FakeBucketClient, Front],
 ) -> None:
     client, front = world
     client.put(PREVIEW.removeprefix('store/'), JPEG)
-    assert decode() == JPEG
-    assert front.asked == []
-
-
-def test_a_missing_preview_is_made_by_the_front_with_the_raw_key_and_read_from_the_bucket(
-    world: tuple[FakeBucketClient, Front],
-) -> None:
-    _, front = world
-    assert decode() == JPEG
+    assert decode().photo == JPEG
     assert front.asked == [(PROJECT_KEY, [RAW.key])]
 
 

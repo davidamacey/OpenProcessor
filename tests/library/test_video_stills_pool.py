@@ -17,6 +17,7 @@ from src.clients import frame_engine
 from src.domain.video_choice import stored_video_choice
 from src.services import engine_inference
 from src.services.core_encoder import install_encoder
+from src.services.curation.raw_preview import DecodeInput
 from src.services.library.settings import LibraryValues
 from src.services.library.video import analyse_run, analyse_stills
 from src.services.library.video.analyse_stills import StillAnalyser, StillFailure
@@ -61,8 +62,8 @@ async def test_a_still_is_sent_through_the_pool_the_analyser_was_given(
     async def fit_batches(plan: Any) -> Any:
         return plan
 
-    async def decode_input(photo: Any) -> Any:
-        return photo
+    async def decode_input(photo: Any, _derived: Any = None) -> DecodeInput:
+        return DecodeInput(photo)
 
     async def process(pool: object, *_args: Any, **_kw: Any) -> Any:
         seen.append(pool)

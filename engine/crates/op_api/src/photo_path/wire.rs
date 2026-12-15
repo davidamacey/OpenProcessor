@@ -25,8 +25,10 @@ pub enum ErrorKind {
     Conflict,
     /// `raw_preview`: ExifTool does not find a camera RAW in the file's content.
     NotARaw,
-    /// `raw_preview`: the RAW carries no JPEG picture (or one that is not a JPEG of its stated size).
+    /// `raw_preview`: the RAW carries no JPEG picture.
     NoEmbeddedJpeg,
+    /// `raw_preview`: the RAW lists a JPEG, but what ExifTool extracts is not a JPEG of the stated size.
+    NotAJpeg,
     /// `quarantine_files`: the mount or the folder cannot be written (a read-only file system or a
     /// refused permission).
     ReadOnly,
@@ -127,6 +129,7 @@ mod tests {
             (ErrorKind::Conflict, "conflict"),
             (ErrorKind::NotARaw, "not_a_raw"),
             (ErrorKind::NoEmbeddedJpeg, "no_embedded_jpeg"),
+            (ErrorKind::NotAJpeg, "not_a_jpeg"),
             (ErrorKind::ReadOnly, "read_only"),
             (ErrorKind::CrossDevice, "cross_device"),
             (ErrorKind::DigestMismatch, "digest_mismatch"),

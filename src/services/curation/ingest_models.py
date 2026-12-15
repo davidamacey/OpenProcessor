@@ -25,11 +25,11 @@ ERROR_KIND_UNSUPPORTED_TYPE = 'unsupported_type'
 ERROR_KIND_TOO_LARGE = 'too_large'
 ERROR_KIND_DECODE_FAILED = 'decode_failed'
 ERROR_KIND_DETECTOR_INFER = 'detector_infer'
-# A camera RAW that gave no picture: ExifTool reads the file as no RAW, or the RAW carries no JPEG.
+# A file with a camera RAW's name that ExifTool reads as no RAW. (A RAW with no usable JPEG inside is no failure: the
+# engine decodes the RAW itself.)
 ERROR_KIND_NOT_A_RAW = 'not_a_raw'
-ERROR_KIND_NO_EMBEDDED_JPEG = 'no_embedded_jpeg'
-# A camera RAW (or a TIFF with a RAW's name) whose picture the engine read as damaged: the JPEG inside
-# the RAW, or the TIFF, is no picture any decoder opens. The file stays as it is; nothing is guessed.
+# A camera RAW (or a TIFF with a RAW's name) the engine read as damaged: neither the JPEG inside the RAW nor the RAW
+# itself, or the TIFF, opens in any decoder. The file stays as it is; nothing is guessed.
 ERROR_KIND_UNDECODABLE_PICTURE = 'undecodable_picture'
 ERROR_KIND_BULK_INDEX = 'bulk_index'
 # The owner's quota has no room for the stored original; the batch before it was within the quota.
