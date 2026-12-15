@@ -84,7 +84,7 @@ def create_app() -> FastAPI:
         description=(
             'High-performance visual AI service providing object detection, '
             'face recognition, image embeddings, visual search, and OCR. '
-            'All inference runs through NVIDIA Triton Inference Server.'
+            'All inference runs on the GPU frame engine, which decodes each photo once.'
         ),
         version=settings.api_version,
         lifespan=lifespan,

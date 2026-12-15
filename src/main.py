@@ -10,7 +10,7 @@ A high-performance FastAPI service providing comprehensive visual AI capabilitie
 - OCR text extraction (PP-OCRv6)
 - Clustering and album organization (FAISS IVF)
 
-All inference runs through NVIDIA Triton Inference Server for optimal GPU utilization.
+All inference runs on the GPU frame engine, which decodes each photo once and calls the Triton models.
 
 The application is assembled in ``src.app.factory``; this module only builds the
 instance that ``uvicorn src.main:app`` serves.
