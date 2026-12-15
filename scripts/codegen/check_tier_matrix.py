@@ -60,7 +60,7 @@ import tiers as tier_list
 
 
 REPO_ROOT: Final = Path(__file__).resolve().parents[2]
-DUMP_ENV: Final = 'OP_TIER_IDS_OUT'
+DUMP_ENV: Final = 'TIER_MATRIX_IDS_OUT'
 
 # Markers that qualify a test without choosing a tier: another marker or the folder already does that.
 MODIFIERS: Final = {
@@ -364,7 +364,7 @@ def static_errors(root: Path, tiers_path: Path | None = None) -> list[str]:
 
 
 def pytest_collection_finish(session: Any) -> None:
-    """The plugin hook of the collection run: write ``{node id: [marker names]}`` where ``OP_TIER_IDS_OUT`` says."""
+    """The plugin hook of the collection run: write ``{node id: [marker names]}`` where ``TIER_MATRIX_IDS_OUT`` says."""
     out = os.environ.get(DUMP_ENV)
     if out:
         Path(out).write_text(
