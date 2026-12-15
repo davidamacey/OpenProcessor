@@ -24,6 +24,7 @@ import shutil
 import sys
 import time
 import uuid
+from collections.abc import AsyncIterator
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -185,11 +186,11 @@ def _ctx(resume: dict[str, Any] | None, seen: list[dict[str, Any]]) -> Any:
 
 def _patch(src: Path, scratch: Path) -> None:
     @contextlib.asynccontextmanager
-    async def source_file(_store: Any, _path: str, _state: str) -> Any:
+    async def source_file(store: Any, path: str, source_state: str) -> AsyncIterator[Path]:
         yield src
 
     @contextlib.asynccontextmanager
-    async def scratch_folder(_kind: str) -> Any:
+    async def scratch_folder(kind: str) -> AsyncIterator[Path]:
         folder = scratch / uuid.uuid4().hex
         folder.mkdir(parents=True)
         try:
@@ -197,8 +198,8 @@ def _patch(src: Path, scratch: Path) -> None:
         finally:
             shutil.rmtree(folder, ignore_errors=True)
 
-    job.source_file = source_file  # type: ignore[assignment]
-    job.scratch_folder = scratch_folder  # type: ignore[assignment]
+    job.source_file = source_file
+    job.scratch_folder = scratch_folder
 
 
 def _make(

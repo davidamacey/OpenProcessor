@@ -87,11 +87,13 @@ def level_plan_of(space: SpaceRow, level: str) -> LevelPlan:
 
 def make_job(pg: Any, project: uuid.UUID | None, kind: str = 'noop') -> uuid.UUID:
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
-        return conn.execute(  # type: ignore[index]
+        row = conn.execute(
             'INSERT INTO jobs (project_id, kind, queue, status, max_queue_wait, requested_by) '
             "VALUES (%s, %s, 'jobs', 'queued', interval '1 hour', 'test') RETURNING id",
             (project, kind),
-        ).fetchone()[0]
+        ).fetchone()
+    assert row is not None
+    return row[0]
 
 
 async def _primary_space(project: uuid.UUID, target: Target) -> SpaceRow:

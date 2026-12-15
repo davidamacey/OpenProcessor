@@ -67,7 +67,10 @@ def _attempts(job_id: str) -> list[tuple[str, str]]:
         f"SELECT owner, coalesce(outcome, '') FROM job_attempts WHERE job_id = '{job_id}' "
         'ORDER BY attempt'
     )
-    return [tuple(line.split('|'))[:2] for line in rows.splitlines() if line]  # type: ignore[misc]
+    return [
+        (owner, outcome)
+        for owner, outcome, *_ in (line.split('|') for line in rows.splitlines() if line)
+    ]
 
 
 @pytest.fixture

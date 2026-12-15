@@ -61,7 +61,9 @@ def test_the_min_size_applies_to_the_shown_members() -> None:
 
 def test_a_hidden_representative_gives_way_to_the_closest_shown_member() -> None:
     keyed = [(1, True, 1.0), (2, False, 0.97), (3, False, 0.95)]
-    summary, members = library_view.shown_members(_row(LINEAGE, 3, 1), keyed, {1})  # type: ignore[misc]
+    shown = library_view.shown_members(_row(LINEAGE, 3, 1), keyed, {1})
+    assert shown is not None
+    summary, members = shown
     assert summary.member_count == 2
     assert summary.representative_id == 2
     assert members == [(2, True, 0.97), (3, False, 0.95)]

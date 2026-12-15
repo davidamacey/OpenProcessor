@@ -11,8 +11,10 @@ from typing import Any
 
 import pytest
 
+from src.clients.storage.roots import RootedStore
 from src.db.repos.erasure import JobRow
 from src.services.erasure import files, pending as pending_step
+from tests._fake_args import fake_as
 
 
 PROJECT = uuid.UUID(int=3)
@@ -84,7 +86,7 @@ def test_the_file_step_removes_the_folder_of_every_copy_of_the_photo_and_clears_
     store = Store()
     project = type('P', (), {'id': PROJECT, 'lock_key': KEY, 'slug': 'lib'})()
     row = JobRow(uuid.uuid4(), PROJECT, 'running', {}, tuple(pending))
-    after = asyncio.run(files.remove_pending(project, row, store=store))  # type: ignore[arg-type]
+    after = asyncio.run(files.remove_pending(project, row, store=fake_as(RootedStore, store)))
     assert store.removed == [
         f'store/projects/{KEY}/derived/exports/outbound/{IMAGE.hex}',
         f'store/projects/{KEY}/derived/exports/outbound/{OTHER.hex}',

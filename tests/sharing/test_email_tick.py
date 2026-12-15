@@ -249,7 +249,9 @@ async def test_a_setup_link_is_sent_to_a_person_still_pending_and_is_emptied_onc
     server = Server()
     await share_notify.tick(connector=server.connector)
     [message] = server.messages
-    assert 'https://photos.example.test/setup/abc' in message.get_body(('plain',)).get_content()  # type: ignore[union-attr]
+    body = message.get_body(('plain',))
+    assert body is not None
+    assert 'https://photos.example.test/setup/abc' in body.get_content()
     assert message['List-Unsubscribe'] is None
     state = _state(conn, key)
     assert state['sent_at'] is not None

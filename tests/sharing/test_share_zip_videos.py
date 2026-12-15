@@ -18,11 +18,13 @@ import pytest
 
 from src.core.exceptions import RequestRejectedError
 from src.db.repos import library_zip as zip_repo
+from src.db.repos.jobs import JobRow
 from src.domain import export_words as words
 from src.services.library import zip_redaction
+from src.services.library.memories.eligibility import SharedEligibility
 from src.services.sharing import share_zip
-from src.services.sharing.guard import LinkPhotos
-from tests._fake_args import fake_job_context
+from src.services.sharing.guard import LinkPhotos, ShareScope
+from tests._fake_args import fake_as, fake_job_context
 from tests.library._zip_world import PROJECT_KEY, Ctx, build_world, manifest_of, read_zip, res
 
 
@@ -167,7 +169,10 @@ async def test_a_covered_photo_is_the_burned_jpeg_named_by_its_number(job: Share
 # --- which items, at the start ------------------------------------------------------------------------
 
 
-RULE = SimpleNamespace(where_shared=('s.media_kind = photo',), where_media=('shown',), params={})
+RULE = fake_as(
+    SharedEligibility,
+    SimpleNamespace(where_shared=('s.media_kind = photo',), where_media=('shown',), params={}),
+)
 
 
 @pytest.mark.asyncio
@@ -181,7 +186,7 @@ async def test_the_zip_walks_a_link_under_the_rule_that_serves_videos(
         return [(7, 1), (8, 2)]
 
     monkeypatch.setattr(share_zip.share_reads, 'link_page', link_page)
-    keys, capped = await share_zip._walk_link(SESSION, PROJECT, 9, RULE)  # type: ignore[arg-type]
+    keys, capped = await share_zip._walk_link(SESSION, PROJECT, 9, RULE)
     assert (keys, capped) == ([7, 8], False)
     assert seen == [('shown',)]  # not the photo-only rule
 
@@ -195,9 +200,9 @@ async def test_the_withdrawal_check_reads_the_same_rule(monkeypatch: pytest.Monk
         return len(set(keys))
 
     monkeypatch.setattr(share_zip.repo, 'still_shared', still)
-    row = SimpleNamespace(result={'photo_keys': [1, 2, 4]})
-    scope = SimpleNamespace(project_id=PROJECT, rule=RULE)
-    await share_zip._refuse_if_stale(SESSION, scope, row)  # type: ignore[arg-type]
+    row = fake_as(JobRow, SimpleNamespace(result={'photo_keys': [1, 2, 4]}))
+    scope = fake_as(ShareScope, SimpleNamespace(project_id=PROJECT, rule=RULE))
+    await share_zip._refuse_if_stale(SESSION, scope, row)
     assert seen == [('shown',)]
 
 
@@ -246,11 +251,14 @@ def started(monkeypatch: pytest.MonkeyPatch) -> _Started:
 async def test_a_zip_with_a_video_still_being_prepared_starts_no_job_and_answers_409(
     started: _Started,
 ) -> None:
-    scope = SimpleNamespace(
-        allow_download=True, details='keep', project_id=PROJECT, rule=RULE, source=LinkPhotos(9)
+    scope = fake_as(
+        ShareScope,
+        SimpleNamespace(
+            allow_download=True, details='keep', project_id=PROJECT, rule=RULE, source=LinkPhotos(9)
+        ),
     )
     with pytest.raises(RequestRejectedError) as refused:
-        await share_zip.start(scope, LINK_ID)  # type: ignore[arg-type]
+        await share_zip.start(scope, LINK_ID)
     assert refused.value.status_code == 409
     assert refused.value.headers == {'Retry-After': str(words.ZIP_REDACTION_RETRY_AFTER_S)}
     assert started.refused == [(PROJECT, [5, 6, 7], 'share_file', True)]
@@ -290,7 +298,7 @@ async def test_a_finished_zip_says_how_many_videos_it_left_out(
     monkeypatch.setattr(share_zip.views, 'share_read', share_read)
     monkeypatch.setattr(share_zip.repo, 'still_shared', still)
     monkeypatch.setattr(share_zip, '_file_present', lambda _key: True)
-    scope = SimpleNamespace(project_id=PROJECT, rule=RULE, allow_download=True)
-    status = await share_zip.read_zip(scope, LINK_ID, str(row.id))  # type: ignore[arg-type]
+    scope = fake_as(ShareScope, SimpleNamespace(project_id=PROJECT, rule=RULE, allow_download=True))
+    status = await share_zip.read_zip(scope, LINK_ID, str(row.id))
     assert status.sentence.startswith('2 videos were still being prepared')
     assert status.sentence.endswith('The file is kept for 24 hours.')

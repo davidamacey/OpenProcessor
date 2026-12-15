@@ -175,6 +175,7 @@ def test_a_member_against_its_originals_close_ends_queued_exactly_once_in_either
     async def run() -> None:
         (original,) = await _accept(project, _new(1))
         assert original.image_id is not None
+        original_id = original.image_id
         async with _tx(project) as session:
             await repo.claim_due(session, project, JOB, 5)
         hook_locked = asyncio.Event()
@@ -182,7 +183,7 @@ def test_a_member_against_its_originals_close_ends_queued_exactly_once_in_either
 
         async def hook() -> None:
             async with _tx(project) as session:
-                found = await repo.lock_original(session, project, original.image_id)  # type: ignore[arg-type]
+                found = await repo.lock_original(session, project, original_id)
                 state = 'waiting' if found is not None else 'queued'
                 await repo.accept(session, project, _new(2, 'motion', original.image_id, state))
                 hook_locked.set()

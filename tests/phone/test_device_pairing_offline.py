@@ -5,6 +5,7 @@ classes. The database half (claims, verdicts, the key, the audit rows) is ``test
 from __future__ import annotations
 
 import datetime as dt
+from typing import Any
 
 import pytest
 
@@ -19,7 +20,7 @@ LATER = NOW + dt.timedelta(minutes=5)
 
 
 def _claimed(**over: object) -> phone_pairing.Claimed:
-    fields: dict[str, object] = {
+    fields: dict[str, Any] = {
         'user_key': 7,
         'device_name': "Anna's iPhone",
         'challenge': 'c' * 43,
@@ -29,11 +30,11 @@ def _claimed(**over: object) -> phone_pairing.Claimed:
         'expires_at': LATER,
     }
     fields.update(over)
-    return phone_pairing.Claimed(**fields)  # type: ignore[arg-type]
+    return phone_pairing.Claimed(**fields)
 
 
 def _status(**over: object) -> phone_pairing.Status:
-    fields: dict[str, object] = {
+    fields: dict[str, Any] = {
         'device_name': None,
         'platform': None,
         'claimed_at': None,
@@ -43,7 +44,7 @@ def _status(**over: object) -> phone_pairing.Status:
         'expires_at': LATER,
     }
     fields.update(over)
-    return phone_pairing.Status(**fields)  # type: ignore[arg-type]
+    return phone_pairing.Status(**fields)
 
 
 def test_the_phone_waits_until_the_computer_answers() -> None:

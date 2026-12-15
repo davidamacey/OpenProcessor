@@ -309,8 +309,12 @@ async def test_a_share_that_is_not_an_album_has_no_activity(seen: _Seen) -> None
 # --- the routes, over a faked service ---------------------------------------------------------------------------
 
 
+class _StatefulClient(TestClient):
+    state: SimpleNamespace
+
+
 @pytest.fixture
-def client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
+def client(monkeypatch: pytest.MonkeyPatch) -> _StatefulClient:
     from src.config import curation_accessors
 
     calls: list[Any] = []
@@ -360,13 +364,13 @@ def client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
     app.dependency_overrides[current_principal] = lambda: Principal(
         kind='user', scopes=frozenset(), user_key=ME, user_id=uuid.UUID(int=ME)
     )
-    test = TestClient(app)
-    test.state = state  # type: ignore[attr-defined]
+    test = _StatefulClient(app)
+    test.state = state
     return test
 
 
 def test_a_comment_is_201_and_a_like_is_201_then_200_when_it_was_already_there(
-    client: TestClient,
+    client: _StatefulClient,
 ) -> None:
     url = f'{BASE}/activity'
     made = client.post(url, json={'body': 'What a day!', 'image_id': IMAGE})
@@ -374,11 +378,11 @@ def test_a_comment_is_201_and_a_like_is_201_then_200_when_it_was_already_there(
     assert made.json()['kind'] == 'comment'
     liked = client.post(url, json={'image_id': IMAGE})
     assert liked.status_code == 201
-    client.state.created = False  # type: ignore[attr-defined]
+    client.state.created = False
     assert client.post(url, json={'image_id': IMAGE}).status_code == 200
-    kinds = [c[0] for c in client.state.calls]  # type: ignore[attr-defined]
+    kinds = [c[0] for c in client.state.calls]
     assert kinds == ['comment', 'like', 'like']
-    sent = client.state.calls[0][1]  # type: ignore[attr-defined]
+    sent = client.state.calls[0][1]
     assert (sent['person'], sent['body'], sent['image_id'], sent['share_id']) == (
         ME,
         'What a day!',
@@ -398,30 +402,30 @@ def test_a_comment_is_201_and_a_like_is_201_then_200_when_it_was_already_there(
     ],
 )
 def test_a_body_that_is_neither_a_comment_nor_a_like_is_refused_before_the_service(
-    client: TestClient, body: dict[str, Any]
+    client: _StatefulClient, body: dict[str, Any]
 ) -> None:
     assert client.post(f'{BASE}/activity', json=body).status_code == 422
-    assert client.state.calls == []  # type: ignore[attr-defined]
+    assert client.state.calls == []
 
 
 def test_the_length_of_a_comment_is_the_services_to_judge_not_the_wire_models(
-    client: TestClient,
+    client: _StatefulClient,
 ) -> None:
     decomposed = 'e\u0301' * 1_000 + 'a'  # 2,001 code points, 1,001 after NFC
     assert client.post(f'{BASE}/activity', json={'body': decomposed}).status_code == 201
     assert client.post(f'{BASE}/activity', json={'body': ''}).status_code == 201
-    assert [c[0] for c in client.state.calls] == ['comment', 'comment']  # type: ignore[attr-defined]
+    assert [c[0] for c in client.state.calls] == ['comment', 'comment']
     assert (
         activity.clean_comment(decomposed) == 'e\u0301'.replace('e\u0301', '\u00e9') * 1_000 + 'a'
     )
 
 
 def test_delete_is_204_and_the_list_passes_the_cursor_and_refuses_a_foreign_one(
-    client: TestClient,
+    client: _StatefulClient,
 ) -> None:
     assert client.delete(f'{BASE}/activity/{uuid.UUID(int=10).hex}').status_code == 204
     assert client.get(f'{BASE}/activity').json()['comment_max_length'] == MAX_COMMENT
-    page = client.state.calls[-1][1]  # type: ignore[attr-defined]
+    page = client.state.calls[-1][1]
     assert (page['person'], page['after'], page['limit']) == (ME, None, 50)
     bad = client.get(f'{BASE}/activity', params={'cursor': 'garbage'})
     assert (bad.status_code, bad.json()['detail']['error']) == (400, 'cursor_invalid')

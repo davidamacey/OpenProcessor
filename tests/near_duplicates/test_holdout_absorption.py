@@ -35,12 +35,13 @@ def _rows(pg, project):
             'WHERE project_id = %s ORDER BY item_id',
             (project,),
         ).fetchall()
-        events = conn.execute(  # type: ignore[index]
+        counted = conn.execute(
             "SELECT count(*) FROM events WHERE type = 'holdout.near_dup_absorbed' "
             'AND project_id = %s',
             (project,),
-        ).fetchone()[0]
-    return moves, events
+        ).fetchone()
+    assert counted is not None
+    return moves, counted[0]
 
 
 def _held(pg, project, lib: Library) -> set[str]:

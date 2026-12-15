@@ -40,11 +40,13 @@ async def test_one_row_per_member_and_the_newest_reason_wins(pg, project) -> Non
 async def test_a_change_during_a_rescore_releases_the_claim(pg, project) -> None:
     await _enqueue(project, 'item', [1], 'added')
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as c:
-        job = c.execute(  # type: ignore[index]
+        made = c.execute(
             'INSERT INTO jobs (project_id, kind, queue, status, max_queue_wait, requested_by) '
             "VALUES (%s, 'noop', 'jobs', 'queued', interval '1 hour', 'test') RETURNING id",
             (project,),
-        ).fetchone()[0]
+        ).fetchone()
+        assert made is not None
+        job = made[0]
         c.execute(
             'UPDATE near_dup_pending SET claimed_by_job_id = %s WHERE project_id = %s',
             (job, project),

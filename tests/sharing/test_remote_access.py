@@ -6,7 +6,7 @@ on its own), a name goes through a patched resolver.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import pytest
 from fastapi import FastAPI
@@ -32,14 +32,14 @@ ALL_CHECKS: tuple[RemoteCheckId, ...] = (
 
 
 def facts(**over: object) -> Facts:
-    base: dict[str, object] = {
+    base: dict[str, Any] = {
         'bind_address': '127.0.0.1',
         'public_url': PUBLIC,
         'public_locality': 'external',
         'request_https': True,
         'mail_account_set': True,
     }
-    return Facts(**{**base, **over})  # type: ignore[arg-type]
+    return Facts(**{**base, **over})
 
 
 def states(answer) -> dict[str, str]:

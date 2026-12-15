@@ -57,9 +57,11 @@ def bound(project: uuid.UUID, pg_registry: Any) -> Iterator[None]:
     spaces of the current project (the OCC vector excludes) and names the project to the engine
     by its ``lock_key``, as a record read from the registry does."""
     with psycopg.connect(pg_registry.conninfo('super'), autocommit=True) as conn:
-        slug, lock_key = conn.execute(
+        row = conn.execute(
             'SELECT slug, lock_key FROM projects WHERE id = %s', (project,)
-        ).fetchone()  # type: ignore[misc]
+        ).fetchone()
+    assert row is not None
+    slug, lock_key = row
     record = replace(new_project_record(slug, base_curation_config()), lock_key=lock_key)
     with bind_project(record):
         yield

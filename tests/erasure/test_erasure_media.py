@@ -14,6 +14,7 @@ import asyncio
 import datetime as dt
 import sys
 import uuid
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
@@ -80,7 +81,7 @@ def _job(world: MediaWorld) -> uuid.UUID:
     return job
 
 
-def _trash(world: MediaWorld, videos: list[int] = (), tracks: list[int] = ()) -> None:  # type: ignore[assignment]
+def _trash(world: MediaWorld, videos: Sequence[int] = (), tracks: Sequence[int] = ()) -> None:
     if videos:
         trash_photos(world.project, [world.photo_keys[i] for i in videos])
 

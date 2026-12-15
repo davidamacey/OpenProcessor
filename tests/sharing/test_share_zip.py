@@ -16,6 +16,7 @@ from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 import pytest
+from sqlalchemy.orm import Session
 
 from src.core.exceptions import RequestRejectedError
 from src.db.repos import library_zip as zip_repo
@@ -23,7 +24,7 @@ from src.domain import export_words as words
 from src.services.library import zip_export
 from src.services.sharing import share_zip
 from src.services.sharing.guard import LinkAlbum, LinkPhotos
-from tests._fake_args import fake_job_context
+from tests._fake_args import fake_as, fake_job_context
 from tests.library._zip_world import (
     PROJECT_KEY,
     SOURCE_BYTES,
@@ -520,6 +521,7 @@ def test_the_zip_is_written_where_the_owners_zip_is_so_one_expiry_tick_reaches_b
 class _Front:
     def __init__(self) -> None:
         self.forgotten: list[Any] = []
+        self.asked: list[Any] = []
 
     async def forget_derived(self, project_key: int, *, paths: list[str]) -> int:
         self.forgotten.append((project_key, list(paths)))
@@ -530,17 +532,15 @@ class _Front:
 def front(monkeypatch: pytest.MonkeyPatch) -> _Front:
     f = _Front()
     jobs = [uuid.UUID(int=1), uuid.UUID(int=2)]
-    asked: list[Any] = []
 
     async def share_zip_files(_s: Any, project: Any, *, before: Any) -> list[uuid.UUID]:
-        asked.append(before)
+        f.asked.append(before)
         return jobs
 
     monkeypatch.setattr(share_zip.repo, 'share_zip_files', share_zip_files)
     monkeypatch.setattr(share_zip, 'async_session_factory', lambda: lambda: _tx())
     monkeypatch.setattr(share_zip, 'project_tx', _tx)
     monkeypatch.setattr(share_zip, 'get_photo_path_client', lambda: f)
-    f.asked = asked  # type: ignore[attr-defined]
     return f
 
 
@@ -558,7 +558,7 @@ async def test_the_files_of_a_librarys_share_zips_are_removed_through_the_front(
         f'exports/library_zip/{uuid.UUID(int=2)}.zip',
         f'exports/library_zip/{uuid.UUID(int=2)}.zip.part',
     ]
-    assert front.asked == [None]  # type: ignore[attr-defined]  # an erasure takes every one, not only the old
+    assert front.asked == [None]
 
 
 @pytest.mark.asyncio
@@ -567,7 +567,7 @@ async def test_the_sweep_takes_the_zips_older_than_24_hours_and_a_library_with_n
 ) -> None:
     before = NOW - dt.timedelta(hours=24)
     await share_zip.delete_files(PROJECT, PROJECT_KEY, before=before)
-    assert front.asked == [before]  # type: ignore[attr-defined]
+    assert front.asked == [before]
 
     async def none(_s: Any, _p: Any, *, before: Any) -> list[uuid.UUID]:
         return []
@@ -594,7 +594,7 @@ def test_a_restore_deletes_every_visitor_session() -> None:
     from tests.backup.test_post_restore import KEPT as KEPT_FACTS, RUN_ID, RecordingSession
 
     session = RecordingSession()
-    post_restore.settle(session, RUN_ID, KEPT_FACTS)  # type: ignore[arg-type]
+    post_restore.settle(fake_as(Session, session), RUN_ID, KEPT_FACTS)
     deleted = [
         sql for sql, _p in session.statements if sql.startswith('DELETE FROM share_link_sessions')
     ]

@@ -7,6 +7,7 @@ these two functions, so none of them needs its own check.
 
 from __future__ import annotations
 
+import uuid
 from types import SimpleNamespace
 from typing import Any
 
@@ -14,6 +15,10 @@ import pytest
 
 from src.domain.processing_choice import FAMILIES, STAGES
 from src.services.near_duplicates import pending
+from tests._fake_args import fake_session
+
+
+PROJECT = uuid.UUID(int=1)
 
 
 @pytest.fixture
@@ -66,7 +71,7 @@ async def test_a_project_that_never_stored_a_choice_marks_its_photos(
     marks: list[tuple[str, list[int]]], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _row(monkeypatch, None)
-    assert await pending.enqueue_pending(object(), 'p', 'image', ['a', 'b'], 'added') == 2  # type: ignore[arg-type]
+    assert await pending.enqueue_pending(fake_session(), PROJECT, 'image', ['a', 'b'], 'added') == 2
     assert marks == [('image', [1, 2])]
 
 
@@ -75,7 +80,7 @@ async def test_near_duplicates_off_marks_no_photo_by_image_id(
     marks: list[tuple[str, list[int]]], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _row(monkeypatch, _stages(near_duplicates=False))
-    assert await pending.enqueue_pending(object(), 'p', 'image', ['a', 'b'], 'added') == 0  # type: ignore[arg-type]
+    assert await pending.enqueue_pending(fake_session(), PROJECT, 'image', ['a', 'b'], 'added') == 0
     assert marks == []
 
 
@@ -84,7 +89,9 @@ async def test_near_duplicates_off_marks_no_photo_by_key(
     marks: list[tuple[str, list[int]]], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _row(monkeypatch, _stages(near_duplicates=False))
-    assert await pending.enqueue_keys(object(), 'p', 'image', [4, 5], 'vector_changed') == 0  # type: ignore[arg-type]
+    assert (
+        await pending.enqueue_keys(fake_session(), PROJECT, 'image', [4, 5], 'vector_changed') == 0
+    )
     assert marks == []
 
 
@@ -95,8 +102,8 @@ async def test_near_duplicates_off_marks_no_item(
     """The item level groups inside the image level's leak groups: with the stage off no image run is
     ever built, so an item mark could never be rescored and would stay open for good."""
     _row(monkeypatch, _stages(near_duplicates=False))
-    assert await pending.enqueue_keys(object(), 'p', 'item', [7], 'added') == 0  # type: ignore[arg-type]
-    assert await pending.enqueue_pending(object(), 'p', 'item', ['a'], 'added') == 0  # type: ignore[arg-type]
+    assert await pending.enqueue_keys(fake_session(), PROJECT, 'item', [7], 'added') == 0
+    assert await pending.enqueue_pending(fake_session(), PROJECT, 'item', ['a'], 'added') == 0
     assert marks == []
 
 
@@ -108,9 +115,9 @@ async def test_crop_vectors_off_marks_no_new_item_but_still_marks_photos(
     for it until it expires. The photos of the same project are still marked (frame vectors), and an
     item that was removed or decided on (it has a vector from before) still is."""
     _row(monkeypatch, _stages(embed_crops=False, clustering=False))
-    assert await pending.enqueue_keys(object(), 'p', 'item', [7], 'added') == 0  # type: ignore[arg-type]
-    assert await pending.enqueue_keys(object(), 'p', 'item', [8], 'deleted') == 1  # type: ignore[arg-type]
-    assert await pending.enqueue_keys(object(), 'p', 'image', [4], 'added') == 1  # type: ignore[arg-type]
+    assert await pending.enqueue_keys(fake_session(), PROJECT, 'item', [7], 'added') == 0
+    assert await pending.enqueue_keys(fake_session(), PROJECT, 'item', [8], 'deleted') == 1
+    assert await pending.enqueue_keys(fake_session(), PROJECT, 'image', [4], 'added') == 1
     assert marks == [('item', [8]), ('image', [4])]
 
 
@@ -119,7 +126,7 @@ async def test_item_marks_stay_while_both_stages_run(
     marks: list[tuple[str, list[int]]], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _row(monkeypatch, _stages())
-    assert await pending.enqueue_keys(object(), 'p', 'item', [7], 'added') == 1  # type: ignore[arg-type]
+    assert await pending.enqueue_keys(fake_session(), PROJECT, 'item', [7], 'added') == 1
     assert marks == [('item', [7])]
 
 
@@ -129,5 +136,5 @@ async def test_a_stored_choice_that_breaks_the_rules_still_marks(
 ) -> None:
     """A mark costs one idempotent rescore and a missing one loses a change; the refused ingest tells the person."""
     _row(monkeypatch, {'preset': 'full'})  # no ``stages``: malformed
-    assert await pending.enqueue_keys(object(), 'p', 'image', [4], 'added') == 1  # type: ignore[arg-type]
+    assert await pending.enqueue_keys(fake_session(), PROJECT, 'image', [4], 'added') == 1
     assert marks == [('image', [4])]

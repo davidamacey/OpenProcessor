@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import datetime as dt
 import uuid
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, Literal, cast
 
 import pytest
 from _accounts_rows import person
@@ -315,7 +315,11 @@ async def test_the_writer_cannot_read_the_row_it_wrote_for_someone_else(
 @pytest.mark.asyncio
 @pytest.mark.parametrize(('channel', 'rows'), [('admin', 0), ('email', 1)])
 async def test_a_setup_link_is_queued_in_the_transaction_that_makes_it_only_by_email(
-    super_conn: Any, bound_async_engine: Any, mail_on: None, channel: str, rows: int
+    super_conn: Any,
+    bound_async_engine: Any,
+    mail_on: None,
+    channel: Literal['admin', 'email'],
+    rows: int,
 ) -> None:
     from src.services.accounts import audit, sessions, setup_links
     from src.services.accounts.credentials import credential_tx
@@ -327,7 +331,7 @@ async def test_a_setup_link_is_queued_in_the_transaction_that_makes_it_only_by_e
             user_key=friend,
             context=audit.AuditContext(),
             now=sessions.utc_now(),
-            channel=channel,  # type: ignore[arg-type]
+            channel=channel,
         )
     assert link.queued is (rows == 1)
     found = _rows(super_conn, friend)

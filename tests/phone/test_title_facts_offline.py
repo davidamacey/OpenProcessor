@@ -13,7 +13,9 @@ import pytest
 
 from src.db.repos import library_memory_title_facts as reads, phone_hints as repo
 from src.domain.seasons import season_of
+from src.services.library.memories.eligibility import Eligibility
 from src.services.phone import title_facts
+from tests._fake_args import fake_as, fake_session
 
 
 def _memory(key: int, start: dt.date, end: dt.date, event: int | None = None) -> repo.WantingMemory:
@@ -106,8 +108,8 @@ def test_a_page_of_memories_is_read_with_one_statement_of_each_kind(
         _memory(2, dt.date(2026, 6, 10), dt.date(2026, 6, 14)),
         _memory(3, dt.date(2026, 7, 1), dt.date(2026, 7, 2)),
     ]
-    eligible = SimpleNamespace(where=('s.x',), params={})
-    found = asyncio.run(title_facts.read(object(), uuid.uuid4(), page, eligible))  # type: ignore[arg-type]
+    eligible = fake_as(Eligibility, SimpleNamespace(where=('s.x',), params={}))
+    found = asyncio.run(title_facts.read(fake_session(), uuid.uuid4(), page, eligible))
     assert sorted(calls) == [
         'meanings',
         'people',
@@ -142,9 +144,9 @@ def test_the_location_policy_drop_serves_no_place(monkeypatch: pytest.MonkeyPatc
     monkeypatch.setattr(title_facts.meaning_reads, 'meanings_of_events', no_meanings)
     monkeypatch.setattr(title_facts.settings_repo, 'get_settings', settings)
     monkeypatch.setattr(title_facts, '_language', language)
-    eligible = SimpleNamespace(where=(), params={})
+    eligible = fake_as(Eligibility, SimpleNamespace(where=(), params={}))
     page = [_memory(1, dt.date(2026, 6, 10), dt.date(2026, 6, 14))]
-    found = asyncio.run(title_facts.read(object(), uuid.uuid4(), page, eligible))  # type: ignore[arg-type]
+    found = asyncio.run(title_facts.read(fake_session(), uuid.uuid4(), page, eligible))
     assert found[1].places == []
 
 

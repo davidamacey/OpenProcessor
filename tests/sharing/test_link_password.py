@@ -74,6 +74,10 @@ class Recorder:
         self.issued: list[str] = []
         self.touched = 0
 
+    def gate_session(self, state: str = 'gate') -> LinkSessionRecord:
+        assert self.link is not None
+        return _gate_session(self.link, state)
+
 
 @pytest.fixture
 def rec(monkeypatch: pytest.MonkeyPatch) -> Recorder:
@@ -201,7 +205,7 @@ async def test_open_is_limited_per_address(rec: Recorder) -> None:
 
 @pytest.mark.asyncio
 async def test_the_right_password_opens_the_session_under_a_new_token(rec: Recorder) -> None:
-    rec.session = _gate_session(rec.link)  # type: ignore[arg-type]
+    rec.session = rec.gate_session()
     visit = await _password(PASSWORD)
     assert visit.gate.needs_password is False
     assert visit.gate.title == 'Portugal'
@@ -216,7 +220,7 @@ async def test_the_right_password_opens_the_session_under_a_new_token(rec: Recor
 
 @pytest.mark.asyncio
 async def test_a_wrong_password_is_refused_audited_and_opens_nothing(rec: Recorder) -> None:
-    rec.session = _gate_session(rec.link)  # type: ignore[arg-type]
+    rec.session = rec.gate_session()
     with pytest.raises(link_access.WrongPasswordError):
         await _password('not it')
     assert rec.opened == []
@@ -227,7 +231,7 @@ async def test_a_wrong_password_is_refused_audited_and_opens_nothing(rec: Record
 async def test_ten_wrong_passwords_lock_the_link_for_that_address_and_the_right_one_is_refused(
     rec: Recorder,
 ) -> None:
-    rec.session = _gate_session(rec.link)  # type: ignore[arg-type]
+    rec.session = rec.gate_session()
     for _ in range(10):
         with pytest.raises(link_access.WrongPasswordError):
             await _password('not it', address='203.0.113.7')
@@ -245,7 +249,7 @@ async def test_ten_wrong_passwords_lock_the_link_for_that_address_and_the_right_
 async def test_a_hundred_failures_from_many_addresses_lock_the_link_for_everyone(
     rec: Recorder,
 ) -> None:
-    rec.session = _gate_session(rec.link)  # type: ignore[arg-type]
+    rec.session = rec.gate_session()
     for host in range(10):
         for _ in range(10):
             with pytest.raises(link_access.WrongPasswordError):
@@ -265,7 +269,7 @@ async def test_a_limiter_that_cannot_be_reached_answers_503_and_lets_no_password
         hit = clear = test
 
     monkeypatch.setattr(rate_limits, '_limiter', lambda: Down())
-    rec.session = _gate_session(rec.link)  # type: ignore[arg-type]
+    rec.session = rec.gate_session()
     with pytest.raises(AccountRefusalError) as down:
         await _password(PASSWORD)
     assert (down.value.status, down.value.code) == (503, 'rate_limiter_unavailable')
@@ -294,7 +298,7 @@ async def test_no_cookie_a_cookie_of_another_link_or_a_revoked_link_is_the_one_4
 @pytest.mark.asyncio
 async def test_an_expired_link_answers_410_to_a_visitor_with_a_session(rec: Recorder) -> None:
     rec.link = _link(expires_at=NOW - dt.timedelta(seconds=1))
-    rec.session = _gate_session(rec.link)
+    rec.session = rec.gate_session()
     with pytest.raises(RequestRejectedError) as gone:
         await _password(PASSWORD)
     assert gone.value.status_code == 410
@@ -304,7 +308,7 @@ async def test_an_expired_link_answers_410_to_a_visitor_with_a_session(rec: Reco
 async def test_a_password_is_checked_in_a_worker_thread_under_the_hashing_limit(
     rec: Recorder, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    rec.session = _gate_session(rec.link)  # type: ignore[arg-type]
+    rec.session = rec.gate_session()
     monkeypatch.setattr(hash_limiter, 'HASH_WAIT_SECONDS', 0.05)
     slots = anyio.CapacityLimiter(1)
     hash_limiter._Slots.limiter = slots
@@ -325,7 +329,7 @@ async def test_a_password_is_checked_in_a_worker_thread_under_the_hashing_limit(
 async def test_no_password_or_token_is_in_a_log_record(
     rec: Recorder, caplog: pytest.LogCaptureFixture
 ) -> None:
-    rec.session = _gate_session(rec.link)  # type: ignore[arg-type]
+    rec.session = rec.gate_session()
     with caplog.at_level(logging.DEBUG):
         with pytest.raises(link_access.WrongPasswordError):
             await _password('a wrong secret phrase')
@@ -340,7 +344,7 @@ async def test_no_password_or_token_is_in_a_log_record(
 
 @pytest.mark.asyncio
 async def test_giving_the_password_again_on_an_open_session_changes_nothing(rec: Recorder) -> None:
-    rec.session = _gate_session(rec.link, state='open')  # type: ignore[arg-type]
+    rec.session = rec.gate_session(state='open')
     visit = await _password('anything at all')
     assert visit.token is None
     assert rec.opened == []

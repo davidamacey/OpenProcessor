@@ -81,9 +81,9 @@ def use(monkeypatch: pytest.MonkeyPatch):
             return store.ref()
 
         async def save_config(_s: Any, **k: Any) -> Any:
-            if store.conflict is RevisionConflictError:
-                raise RevisionConflictError(store.doc.current_revision)  # type: ignore[union-attr]
             assert store.doc is not None
+            if store.conflict is RevisionConflictError:
+                raise RevisionConflictError(store.doc.current_revision)
             assert k['expected_revision'] == store.doc.current_revision
             store.doc.current_revision += 1
             store.doc.body = k['body']

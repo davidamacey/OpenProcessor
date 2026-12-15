@@ -16,10 +16,10 @@ import datetime as dt
 import uuid
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pytest
-from fastapi import HTTPException
+from fastapi import HTTPException, Request
 
 from src.core.exceptions import RequestRejectedError
 from src.db.repos.outbound_copies import CopyRow
@@ -33,7 +33,11 @@ from src.domain.wire_ids import to_wire
 from src.routers.curation.sharing import _videos
 from src.services.privacy import outbound
 from src.services.sharing import videos
-from tests._fake_args import fake_session
+from tests._fake_args import fake_as, fake_session
+
+
+if TYPE_CHECKING:
+    from src.domain.redaction import Send
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -48,6 +52,9 @@ PLAIN = VideoFacts(
     'mp4', 'avc1', 'avc1.640028', 'mp4a.40.2', 8, 'bt709', 1920, 1080, 0, 30.0, 10, 42.5
 )
 HEVC = dataclasses.replace(PLAIN, codec='hvc1', codec_string='hvc1.1.6.L120')
+
+
+NO_REQUEST = fake_as(Request, None)
 
 
 def _scope(**over: Any) -> Any:
@@ -155,13 +162,13 @@ class Check:
             outbound, 'copies', SimpleNamespace(by_copy_id=by_id, ledger_rows=ledger)
         )
 
-    async def ok(self, copy_id: uuid.UUID = COPY, sends: str = 'share') -> bool:
+    async def ok(self, copy_id: uuid.UUID = COPY, sends: Send = 'share') -> bool:
         return await outbound.video_file_current(
             fake_session(),
             PROJECT,
             VIDEO.photo_key,
             copy_id,
-            sends,  # type: ignore[arg-type]
+            sends,
         )
 
 
@@ -213,9 +220,9 @@ async def test_a_copy_of_another_video_or_an_unknown_id_is_refused(check: Check)
 @pytest.mark.asyncio
 async def test_the_original_is_named_only_while_every_style_is_show(check: Check) -> None:
     allowed = outbound.original_allowed
-    assert not await allowed(None, PROJECT, 'share')  # type: ignore[arg-type]
+    assert not await allowed(fake_session(), PROJECT, 'share')
     check.policy.actions = PrivacyValues()
-    assert await allowed(None, PROJECT, 'share')  # type: ignore[arg-type]
+    assert await allowed(fake_session(), PROJECT, 'share')
 
 
 # --- the routes' answers ----------------------------------------------------------------------------------------
@@ -254,7 +261,7 @@ FILE = f'projects/5/derived/exports/outbound/{VIDEO.image_id}/{COPY.hex}/video.m
 
 @pytest.mark.asyncio
 async def test_the_file_route_names_the_copy_in_the_store_for_the_front(routes: Routes) -> None:
-    answer = await _videos.send_file(None, _scope(), VIDEO.image_id, to_wire(COPY))  # type: ignore[arg-type]
+    answer = await _videos.send_file(NO_REQUEST, _scope(), VIDEO.image_id, to_wire(COPY))
     assert answer.headers['x-op-store-key'] == FILE
     assert answer.media_type == 'video/mp4'
     assert routes.checked == [(to_wire(COPY), 'share')]
@@ -266,15 +273,17 @@ async def test_the_file_route_answers_409_with_retry_after_and_no_byte_when_the_
 ) -> None:
     routes.current = False
     with pytest.raises(HTTPException) as caught:
-        await _videos.send_file(None, _scope(), VIDEO.image_id, to_wire(COPY))  # type: ignore[arg-type]
+        await _videos.send_file(NO_REQUEST, _scope(), VIDEO.image_id, to_wire(COPY))
     assert caught.value.status_code == 409
-    assert caught.value.detail['error'] == 'redaction_pending'  # type: ignore[index]
+    detail = caught.value.detail
+    assert isinstance(detail, dict)
+    assert detail['error'] == 'redaction_pending'
     assert caught.value.headers == {'Retry-After': '5'}
 
 
 @pytest.mark.asyncio
 async def test_a_download_names_the_copy_under_a_numbered_name(routes: Routes) -> None:
-    answer = await _videos.send_download(None, _scope(), VIDEO.image_id)  # type: ignore[arg-type]
+    answer = await _videos.send_download(NO_REQUEST, _scope(), VIDEO.image_id)
     assert answer.headers['x-op-store-key'] == FILE
     assert answer.headers['content-disposition'].endswith(f'video-{VIDEO.image_id[:8]}.mp4"')
     assert routes.checked == [('file', 'share_file')]
@@ -285,7 +294,7 @@ async def test_a_download_the_share_does_not_allow_is_the_one_404_before_anythin
     routes: Routes,
 ) -> None:
     with pytest.raises(RequestRejectedError) as caught:
-        await _videos.send_download(None, _scope(allow_download=False), VIDEO.image_id)  # type: ignore[arg-type]
+        await _videos.send_download(NO_REQUEST, _scope(allow_download=False), VIDEO.image_id)
     assert caught.value.status_code == 404
     assert routes.checked == []
 
@@ -304,9 +313,11 @@ async def test_a_download_of_a_copy_that_is_not_ready_is_a_409_and_never_the_fil
 ) -> None:
     routes.sent = sent
     with pytest.raises(HTTPException) as caught:
-        await _videos.send_download(None, _scope(), VIDEO.image_id)  # type: ignore[arg-type]
+        await _videos.send_download(NO_REQUEST, _scope(), VIDEO.image_id)
     assert caught.value.status_code == 409
-    assert caught.value.detail['error'] == error  # type: ignore[index]
+    detail = caught.value.detail
+    assert isinstance(detail, dict)
+    assert detail['error'] == error
     assert 'Retry-After' in (caught.value.headers or {})
 
 

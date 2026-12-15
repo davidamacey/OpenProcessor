@@ -32,6 +32,7 @@ from src.schemas.curation.sharing import (
 )
 from src.schemas.curation.sharing_reads import SharedPhotoDetail
 from src.services.sharing import guard, views
+from tests._fake_args import fake_as, fake_session
 
 
 READING = 'AB 12 CD'
@@ -105,7 +106,9 @@ async def test_a_share_serves_plate_text_only_with_its_switch_on_and_the_library
     monkeypatch.setattr(views.share_reads, 'plate_texts', texts)
     monkeypatch.setattr(views.privacy_policies, 'read_policy', no_row)
     scope = SimpleNamespace(include_plate_text=switch, project_id=uuid.UUID(int=3))
-    assert await views.shared_plate_text(None, scope, 7) == served  # type: ignore[arg-type]
+    assert (
+        await views.shared_plate_text(fake_session(), fake_as(guard.ShareScope, scope), 7) == served
+    )
 
 
 # --- the database world ---------------------------------------------------------------------------------------

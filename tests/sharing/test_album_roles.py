@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import AsyncIterator
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 import pytest
 from _accounts_rows import person
@@ -55,13 +55,13 @@ async def _sign_in(request: Request) -> AsyncIterator[None]:
     key = request.headers.get(KEY)
     scopes = frozenset(SCOPES if key is None else key.split(',')[0].split('+'))
     limited = None if key is None or ',' not in key else uuid.UUID(key.split(',')[1])
-    role = 'admin' if request.headers.get('x-test-admin') else 'user'
+    role: Literal['admin', 'user'] = 'admin' if request.headers.get('x-test-admin') else 'user'
     principal = Principal(
         kind='user',
         scopes=scopes,
         user_key=int(named),
         user_id=uuid.uuid4(),
-        role=role,  # type: ignore[arg-type]  # one of the two
+        role=role,
         session_key=1 if key is None else None,
         project_id=limited,
     )

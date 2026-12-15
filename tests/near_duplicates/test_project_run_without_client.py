@@ -15,8 +15,10 @@ import pytest
 from src.db.repos import duplicate_verdicts, near_dup as repo
 from src.services.near_duplicates import build, runs
 from src.services.near_duplicates.plan import LevelPlan
+from src.services.near_duplicates.profiles import ActiveProfile
 from src.services.near_duplicates.runs import Env
 from src.services.near_duplicates.vectors import MemberDoc
+from tests._fake_args import fake_as
 
 
 if TYPE_CHECKING:
@@ -141,11 +143,11 @@ def _env() -> Env:
         max_group_size=100,
         same_detector_class=False,
     )
-    profile = SimpleNamespace(config_id=uuid.uuid4(), revision=1)
+    profile = fake_as(ActiveProfile, SimpleNamespace(config_id=uuid.uuid4(), revision=1))
     return Env(
         scope=_scope,
         project_id=PROJECT,
-        profile=profile,  # type: ignore[arg-type]  # only the pair a run records is read
+        profile=profile,
         plan=plan,
         job_id=None,
     )

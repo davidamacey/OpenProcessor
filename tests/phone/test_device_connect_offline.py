@@ -93,7 +93,7 @@ def test_one_sentence_serves_every_refusal_of_the_token_route() -> None:
 def app() -> FastAPI:
     """The two routes on a bare app: the service, the step-up and the transport check are replaced."""
     app = FastAPI()
-    app.add_exception_handler(RequestRejectedError, request_rejected_response)  # type: ignore[arg-type]
+    app.exception_handler(RequestRejectedError)(request_rejected_response)
     app.include_router(global_router, prefix='/curation')
     app.dependency_overrides[require_reauth] = lambda: Principal(
         kind='user', scopes=frozenset(), user_key=7, session_key=1

@@ -13,9 +13,12 @@ from typing import Any
 
 import pytest
 
+from src.config.projects import ProjectRecord
 from src.db.repos import notifications
 from src.services.library.memories.eligibility import PHOTO_ONLY, SharedEligibility
 from src.services.periodic import share_notify
+from src.services.periodic.share_notify import Facts, Unit
+from tests._fake_args import fake_as
 
 
 SHARE = uuid.uuid4()
@@ -55,8 +58,8 @@ async def test_the_digest_count_is_taken_under_the_rule_that_serves_videos(
     )
     facts = SimpleNamespace(shares={SHARE: notifications.ShareFact(SHARE, PROJECT, 7, 'Holiday')})
     unit = SimpleNamespace(head=row, rows=(row,))
-    records = {PROJECT: object()}
+    records = fake_as(dict[uuid.UUID, ProjectRecord], {PROJECT: object()})
 
-    assert await share_notify._count(unit, facts, records) == 3  # type: ignore[arg-type]
+    assert await share_notify._count(fake_as(Unit, unit), fake_as(Facts, facts), records) == 3
     assert PHOTO_ONLY not in asked['where_shared']
     assert tuple(asked['where_shared']) == ('visible', 'processed')
