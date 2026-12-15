@@ -48,7 +48,7 @@ the pinned Commons photos (12 to 24 MP). Ranges and the host conditions are in t
 0. [Summary of the optimization milestone](#summary-of-the-optimization-milestone)
 1. [Overview](#overview)
 2. [FastAPI Optimizations](#fastapi-optimizations)
-3. [gRPC Connection Management](#history-the-06-and-07-model-server)
+3. [History: the 0.6 and 0.7 model server](#history-the-06-and-07-model-server)
 4. [Benchmarking](#benchmarking)
 5. [Profiling](#profiling)
 6. [Tuning Parameters](#tuning-parameters)
