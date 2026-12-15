@@ -105,9 +105,10 @@ tier_video_engine_ctest() {
 }
 
 track_build() {
-    local item
+    local item needed
+    needed=$(needed_items)
     for item in "${BUILD_ITEMS[@]}"; do
-        needed_items | grep -qx "$item" && item_run "$item"
+        grep -qx "$item" <<< "$needed" && item_run "$item"
     done
     tier_run video-engine-ctest
 }
