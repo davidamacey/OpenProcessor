@@ -34,8 +34,6 @@ from src.db.models.classes import ClassRegistry, ProjectClass
 from src.db.models.clustering import (
     ClusterActivation,
     ClusterActivationEvent,
-    ClusterBackendValidation,
-    ClusterCalibration,
     ClusterIdentity,
     ClusterMembership,
     ClusterPartition,
@@ -64,12 +62,7 @@ from src.db.models.datasets import (
     IngestSourceFile,
     LabelOperation,
 )
-from src.db.models.embeddings import (
-    EmbeddingEvaluationRun,
-    EmbeddingModelVersion,
-    EmbeddingReindexRun,
-    EmbeddingSpace,
-)
+from src.db.models.embeddings import EmbeddingModelVersion, EmbeddingReindexRun, EmbeddingSpace
 from src.db.models.following import FollowingAlert, FollowingAlertSighting, FollowingKnown
 from src.db.models.gallery import (
     Entity,
@@ -273,8 +266,6 @@ __all__ = [
     'ClassRegistry',
     'ClusterActivation',
     'ClusterActivationEvent',
-    'ClusterBackendValidation',
-    'ClusterCalibration',
     'ClusterIdentity',
     'ClusterMembership',
     'ClusterPartition',
@@ -293,7 +284,6 @@ __all__ = [
     'DeploymentCounter',
     'DeploymentSetting',
     'Detection',
-    'EmbeddingEvaluationRun',
     'EmbeddingModelVersion',
     'EmbeddingReindexRun',
     'EmbeddingSpace',

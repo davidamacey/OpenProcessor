@@ -1,4 +1,4 @@
-"""Embedding model catalog, per-project embedding spaces, reindex runs and evaluation runs."""
+"""Embedding model catalog, per-project embedding spaces and reindex runs."""
 
 import datetime as dt
 import uuid
@@ -21,8 +21,6 @@ SPACE_TARGETS = ('item', 'box', 'frame', 'item_text', 'face', 'video_frame', 'vi
 SPACE_ROLES = ('primary', 'optional', 'candidate')
 SPACE_STATUSES = ('pending', 'building', 'ready', 'retiring', 'retired', 'failed')
 REINDEX_MODES = ('build', 'backfill', 'clear', 'relist')
-EVALUATION_PROTOCOLS = ('label_consistency_v1', 'query_set_v1')
-EVALUATION_VERDICTS = ('better', 'tie', 'worse', 'inconclusive')
 
 
 class EmbeddingModelVersion(Base):
@@ -146,45 +144,8 @@ class EmbeddingReindexRun(Base):
     finished_at: Mapped[dt.datetime | None]
 
 
-class EmbeddingEvaluationRun(Base):
-    __tablename__ = 'embedding_evaluation_runs'
-    __table_args__ = (
-        check('protocol', in_list('protocol', EVALUATION_PROTOCOLS)),
-        check('verdict', in_list('verdict', EVALUATION_VERDICTS)),
-        check('distinct_spaces', 'baseline_space_id <> candidate_space_id'),
-    )
-
-    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, server_default=UUIDV7)
-    project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey('projects.id', ondelete='CASCADE'))
-    job_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey('jobs.id', ondelete='SET NULL'))
-    baseline_space_id: Mapped[uuid.UUID] = mapped_column(
-        ForeignKey(
-            'embedding_spaces.id',
-            ondelete='CASCADE',
-            name='fk_embedding_evaluation_runs_baseline_space',
-        )
-    )
-    candidate_space_id: Mapped[uuid.UUID] = mapped_column(
-        ForeignKey(
-            'embedding_spaces.id',
-            ondelete='CASCADE',
-            name='fk_embedding_evaluation_runs_candidate_space',
-        )
-    )
-    protocol: Mapped[str]
-    sample_spec: Mapped[Any] = mapped_column(JSONB)
-    metrics: Mapped[Any] = mapped_column(JSONB)
-    verdict: Mapped[str]
-    created_at: Mapped[dt.datetime] = mapped_column(server_default=NOW)
-    created_by: Mapped[str]
-
-
 # revision 0055: the foreign keys a delete of the referenced row (a job, a project, a partition) looks
 # up, each by its own index instead of a scan of this table
 fk_index_on(EmbeddingSpace.built_by_job_id, partial=True)
-fk_index_on(EmbeddingEvaluationRun.job_id, partial=True)
-fk_index_on(EmbeddingEvaluationRun.project_id)
-fk_index_on(EmbeddingEvaluationRun.baseline_space_id)
-fk_index_on(EmbeddingEvaluationRun.candidate_space_id)
 fk_index_on(EmbeddingReindexRun.project_id)
 fk_index_on(EmbeddingReindexRun.space_id)

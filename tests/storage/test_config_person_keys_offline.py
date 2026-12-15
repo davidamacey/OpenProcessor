@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import importlib
 
+import _unused_schema_plan as unused  # tests/db is put on the path by tests/conftest.py
+
 from src.db.migrations.schema_0036.seams import UPDATED_BY_SQL
 from src.db.models.config import (
     ConfigActivation,
@@ -33,6 +35,9 @@ def test_every_migrated_column_is_a_model_column_with_the_database_default() -> 
     }
     assert {t for t, _ in module.COLUMNS} == set(models)
     for table, column in module.COLUMNS:
+        if column in unused.DROPPED_COLUMNS_0099.get(table, ()):
+            assert column not in models[table].__table__.c, 'revision 0099 drops it'
+            continue
         mapped = models[table].__table__.c[column]
         assert mapped.nullable
         assert 'op_scope_user()' in str(mapped.server_default.arg)

@@ -14,3 +14,12 @@ tests/embedding_spaces/test_space_wire_offline.py::test_an_unknown_space_is_404_
 tests/embedding_spaces/test_space_routes.py::test_evaluations_list_the_runs_and_mark_the_one_against_the_primary	gone: the evaluations route is removed
 tests/embedding_spaces/test_space_routes.py::test_another_projects_space_evaluations_are_404	gone: the evaluations route is removed
 tests/db/test_embedding_registry_schema.py::test_an_evaluation_of_a_space_against_itself_is_refused	gone: revision 0099 drops embedding_evaluation_runs
+tests/db/test_cluster_calibration_scope.py::test_a_project_scope_reads_its_own_calibration_only	gone: revision 0099 drops cluster_calibrations (nothing ever wrote a calibration)
+tests/db/test_cluster_calibration_scope.py::test_the_deployment_scope_reads_everything	gone: revision 0099 drops cluster_calibrations (nothing ever wrote a calibration)
+tests/db/test_cluster_calibration_scope.py::test_a_calibration_without_a_project_is_refused_in_every_scope	gone: revision 0099 drops cluster_calibrations (nothing ever wrote a calibration)
+tests/db/test_cluster_calibration_scope.py::test_a_project_scope_cannot_write_another_projects_calibration	gone: revision 0099 drops cluster_calibrations (nothing ever wrote a calibration)
+tests/db/test_cluster_calibration_scope.py::test_the_deployment_scope_writes_a_project_calibration	gone: revision 0099 drops cluster_calibrations (nothing ever wrote a calibration)
+tests/db/test_cluster_calibration_scope.py::test_a_calibration_never_changes	gone: revision 0099 drops cluster_calibrations (nothing ever wrote a calibration)
+tests/db/test_assist_loop_schema.py::test_a_run_needs_both_preset_columns_or_neither	gone: revision 0099 drops assist_loop_runs.preset_config_id and preset_revision (loop presets were never built)
+tests/storage/test_migration_0098_drop_unused_schema_offline.py::test_the_revision_chains_on_0097_and_is_the_one_head	python: tests/storage/test_migration_0098_drop_unused_schema_offline.py::test_the_revision_chains_on_0097
+tests/storage/test_table_use_offline.py::test_a_table_use_entry_with_no_writer_or_reader_is_on_the_drop_list	python: tests/storage/test_table_use_offline.py::test_a_table_use_entry_with_no_writer_or_reader_is_kept_for_a_stated_reason

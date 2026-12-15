@@ -88,9 +88,9 @@ async def test_a_person_s_save_and_activation_name_the_person(pg, pg_env, world)
     ) == [('user', user)]
     assert _rows(
         pg,
-        'SELECT by, by_user_key FROM config_activation_events WHERE project_id = %s',
+        'SELECT by FROM config_activation_events WHERE project_id = %s',
         project,
-    ) == [('user', user)]
+    ) == [('user',)]
     assert await public_ids([user]) == {user: str(public)}
 
 

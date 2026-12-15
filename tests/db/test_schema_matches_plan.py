@@ -506,6 +506,17 @@ UNPROTECTED -= unused.DROPPED_TABLES
 PARTIAL_INDEXES -= unused.DROPPED_INDEXES
 FOREIGN_KEYS -= unused.DROPPED_FOREIGN_KEYS
 
+# 0099: the research seams no feature was built on, with their indexes, checks, keys, trigger and policies
+TABLES -= unused.DROPPED_TABLES_0099
+UNPROTECTED -= unused.DEPLOYMENT_TABLES_0099
+PARTIAL_INDEXES -= unused.DROPPED_INDEXES_0099
+PLAIN_INDEXES -= unused.DROPPED_INDEXES_0099
+NAMED_CHECKS -= unused.DROPPED_CHECKS_0099
+FUNCTIONS -= unused.DROPPED_FUNCTIONS_0099
+TRIGGERS -= unused.DROPPED_TRIGGERS_0099
+POLICIES -= unused.DROPPED_POLICIES_0099
+FOREIGN_KEYS -= unused.DROPPED_FOREIGN_KEYS_0099
+
 
 @pytest.fixture(scope='module')
 def catalog(pg: PgDatabase):

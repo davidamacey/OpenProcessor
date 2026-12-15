@@ -2,7 +2,8 @@
 
 The expectations are in ``_research_plan.py``, written by hand from the plan. The exact
 comparisons (no extra table, constraint, trigger or policy) live in ``test_schema_matches_plan.py``,
-which merges those sets with 02a's; this file adds what only 02d states.
+which merges those sets with 02a's; this file adds what only 02d states. Revision 0099 dropped the seams no feature
+was built on (``_unused_schema_plan``), so they are taken out of the plan here.
 """
 
 from __future__ import annotations
@@ -10,6 +11,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 import _research_plan as plan
+import _unused_schema_plan as unused
 import psycopg
 import pytest
 
@@ -18,6 +20,15 @@ if TYPE_CHECKING:
     from fixtures.postgres import PgDatabase
 
 pytestmark = pytest.mark.db
+
+TABLES = plan.TABLES - unused.DROPPED_TABLES_0099
+UNPROTECTED = plan.UNPROTECTED - unused.DEPLOYMENT_TABLES_0099
+NAMED_CHECKS = plan.NAMED_CHECKS - unused.DROPPED_CHECKS_0099
+INDEXES = plan.PARTIAL_INDEXES | plan.PLAIN_INDEXES
+FOREIGN_KEYS = plan.FOREIGN_KEYS - unused.DROPPED_FOREIGN_KEYS_0099
+TRIGGERS = plan.TRIGGERS - unused.DROPPED_TRIGGERS_0099
+FUNCTIONS = plan.FUNCTIONS - unused.DROPPED_FUNCTIONS_0099
+POLICIES = plan.POLICIES - unused.DROPPED_POLICIES_0099
 
 
 @pytest.fixture(scope='module')
@@ -32,15 +43,16 @@ def _set(conn, query: str, *params) -> set:
 
 def test_every_planned_table_exists(catalog) -> None:
     found = _set(catalog, "SELECT tablename FROM pg_tables WHERE schemaname = 'public'")
-    assert found >= plan.TABLES
+    assert found >= TABLES
+    assert not found & unused.DROPPED_TABLES_0099
 
 
 def test_constraints_indexes_and_names(catalog) -> None:
     constraints = _set(catalog, 'SELECT conname FROM pg_constraint')
     assert constraints >= plan.UNIQUE_CONSTRAINTS
-    assert constraints >= plan.NAMED_CHECKS
+    assert constraints >= NAMED_CHECKS
     indexes = _set(catalog, 'SELECT indexname FROM pg_indexes')
-    assert indexes >= plan.PARTIAL_INDEXES | plan.PLAIN_INDEXES
+    assert indexes >= INDEXES
     nulls = _set(
         catalog,
         'SELECT i.relname FROM pg_index x JOIN pg_class i ON i.oid = x.indexrelid '
@@ -64,7 +76,7 @@ def test_foreign_keys_and_their_delete_rules(catalog) -> None:
         'FROM pg_constraint c JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = c.conkey[1] '
         "WHERE c.contype = 'f'",
     )
-    assert found >= plan.FOREIGN_KEYS
+    assert found >= FOREIGN_KEYS
 
 
 @pytest.mark.parametrize(
@@ -73,8 +85,6 @@ def test_foreign_keys_and_their_delete_rules(catalog) -> None:
         ('cluster_memberships', ['partition_id', 'project_id'], 'cluster_partitions'),
         ('partition_clusters', ['partition_id', 'project_id'], 'cluster_partitions'),
         ('cluster_partitions', ['profile_config_id', 'profile_revision'], 'config_revisions'),
-        ('assist_loop_runs', ['preset_config_id', 'preset_revision'], 'config_revisions'),
-        ('cluster_identities', ['project_id', 'promoted_class_id'], 'project_classes'),
     ],
 )
 def test_composite_references_name_both_columns(catalog, table, columns, target) -> None:
@@ -93,12 +103,12 @@ def test_triggers_functions_and_policies(catalog) -> None:
     triggers = _set(
         catalog, 'SELECT tgrelid::regclass::text, tgname FROM pg_trigger WHERE NOT tgisinternal'
     )
-    assert triggers >= plan.TRIGGERS
+    assert triggers >= TRIGGERS
     functions = _set(
         catalog, "SELECT proname FROM pg_proc WHERE pronamespace = 'public'::regnamespace"
     )
-    assert functions >= plan.FUNCTIONS
-    assert _set(catalog, 'SELECT tablename, policyname FROM pg_policies') >= plan.POLICIES
+    assert functions >= FUNCTIONS
+    assert _set(catalog, 'SELECT tablename, policyname FROM pg_policies') >= POLICIES
 
 
 def test_the_triggers_fire_before_the_events_the_plan_names(catalog) -> None:
@@ -125,7 +135,6 @@ def test_the_triggers_that_read_a_protected_table_are_security_definer(catalog) 
         "SELECT proname FROM pg_proc WHERE prosecdef AND proname LIKE 'cluster\\_%%'",
     )
     assert definer == {
-        'cluster_calibrations_immutable',
         'cluster_partitions_ready_immutable',
         'cluster_children_ready_immutable',
         'cluster_children_project_from_parent',
@@ -137,9 +146,9 @@ def test_row_level_security_is_forced_where_the_plan_says(catalog) -> None:
         catalog,
         "SELECT relname FROM pg_class WHERE relnamespace = 'public'::regnamespace "
         "AND relkind = 'r' AND relrowsecurity AND relforcerowsecurity AND relname = ANY(%s)",
-        sorted(plan.TABLES),
+        sorted(TABLES),
     )
-    assert protected == plan.TABLES - plan.UNPROTECTED
+    assert protected == TABLES - UNPROTECTED
 
 
 def test_entity_keys_default_to_uuidv7(catalog) -> None:
@@ -149,16 +158,17 @@ def test_entity_keys_default_to_uuidv7(catalog) -> None:
         "AND column_name = 'id' AND data_type = 'uuid' AND column_default = 'uuidv7()'",
     )
     assert {
-        'cluster_calibrations', 'cluster_partitions', 'cluster_activations', 'assist_loop_runs',
+        'cluster_partitions', 'cluster_activations', 'assist_loop_runs',
         'embedding_model_versions', 'embedding_spaces', 'embedding_reindex_runs',
-        'embedding_evaluation_runs', 'cluster_backend_validations', 'assist_loop_reviews',
+        'assist_loop_reviews',
     } <= keyed  # fmt: skip
 
 
 def test_every_table_of_a_research_revision_has_a_stated_writer_and_reader(catalog) -> None:
     from src.db.table_use import TABLE_USE
 
-    created = plan.TABLES  # revision 0002; 0003 and 0004 add their own entries with their tables
+    # revision 0002 less 0099; 0003 and 0004 add their own entries with their tables
+    created = TABLES
     assert created - set(TABLE_USE) == set(), 'tables without a TABLE_USE entry'
     assert set(TABLE_USE) - created == set() or set(TABLE_USE) <= _all_tables(catalog)
     assert all(len(use) == 3 and all(use) for use in TABLE_USE.values())

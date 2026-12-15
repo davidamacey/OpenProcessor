@@ -236,11 +236,11 @@ tests/test_similarity_clamp.py::test_exact_edges_clamped	gone: the OpenSearch cl
 tests/test_similarity_clamp.py::test_search_result_accepts_identical_vector_score	gone: the OpenSearch client, its serializer and the routes that used it are deleted (lane K3a)
 # Ruling M20: the core row-security scope leaves; the scope tests are rewritten on the deployment scope.
 tests/db/test_children_project_from_parent.py::test_a_core_partition_keeps_its_null_project_and_stays_in_core_scope	gone: a partition always has a project since 0019h; the core scope is gone
-tests/db/test_cluster_calibration_scope.py::test_a_project_scope_cannot_write_a_default_calibration	python: tests/db/test_cluster_calibration_scope.py::test_a_calibration_without_a_project_is_refused_in_every_scope
-tests/db/test_cluster_calibration_scope.py::test_a_project_scope_reads_the_default_and_its_own_calibration_only	python: tests/db/test_cluster_calibration_scope.py::test_a_project_scope_reads_its_own_calibration_only
+tests/db/test_cluster_calibration_scope.py::test_a_project_scope_cannot_write_a_default_calibration	gone: revision 0099 drops cluster_calibrations (nothing ever wrote a calibration), and its scope tests with it
+tests/db/test_cluster_calibration_scope.py::test_a_project_scope_reads_the_default_and_its_own_calibration_only	gone: revision 0099 drops cluster_calibrations (nothing ever wrote a calibration), and its scope tests with it
 tests/db/test_cluster_calibration_scope.py::test_a_project_scoped_partition_run_can_pin_the_default_calibration	gone: there is no deployment default calibration (project_id is NOT NULL since 0019h)
 tests/db/test_cluster_calibration_scope.py::test_the_core_scope_reads_the_default_but_no_project_row	gone: the core scope and the default calibration are gone (ruling M20)
-tests/db/test_cluster_calibration_scope.py::test_the_deployment_and_core_scopes_write_a_default	python: tests/db/test_cluster_calibration_scope.py::test_the_deployment_scope_writes_a_project_calibration
+tests/db/test_cluster_calibration_scope.py::test_the_deployment_and_core_scopes_write_a_default	gone: revision 0099 drops cluster_calibrations (nothing ever wrote a calibration), and its scope tests with it
 tests/db/test_cluster_memberships_fk_null_project.py::test_a_core_membership_of_a_missing_partition_is_refused	python: tests/db/test_cluster_memberships_fk_null_project.py::test_a_membership_of_a_missing_partition_is_refused
 tests/db/test_cluster_memberships_fk_null_project.py::test_a_core_membership_of_a_real_core_partition_is_accepted	python: tests/db/test_cluster_memberships_fk_null_project.py::test_a_membership_of_a_real_partition_is_accepted
 tests/db/test_cluster_partition_immutable.py::test_a_core_ready_partition_is_never_deleted_directly	python: tests/db/test_cluster_partition_immutable.py::test_a_ready_partition_is_never_deleted_directly

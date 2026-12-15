@@ -45,16 +45,6 @@ def make_profile(conn: Any, project: uuid.UUID, kind: str = 'prompt_pack') -> tu
     return doc, 1
 
 
-def make_calibration(conn: Any, project: uuid.UUID, target: str = 'item') -> uuid.UUID:
-    return conn.execute(
-        'INSERT INTO cluster_calibrations (project_id, target, level, embedding_field, '
-        'embedding_model, preprocess_id, kind, fitted_on, body, dev_metrics, created_by) '
-        "VALUES (%s, %s, 'class', 'f', 'm', 'p', 'assign_bands', 'pin:x', '{}', '{}', 'test') "
-        'RETURNING id',
-        (project, target),
-    ).fetchone()[0]
-
-
 def make_partition(
     conn: Any,
     project: uuid.UUID,
@@ -62,7 +52,6 @@ def make_partition(
     status: str = 'building',
     job: uuid.UUID | None = None,
     parent: uuid.UUID | None = None,
-    calibration: uuid.UUID | None = None,
     profile: tuple[uuid.UUID, int] | None = None,
     target: str = 'item',
 ) -> uuid.UUID:
@@ -70,11 +59,11 @@ def make_partition(
     return conn.execute(
         'INSERT INTO cluster_partitions (project_id, target, level, embedding_field, '
         'embedding_model, preprocess_id, method, method_version, profile_config_id, '
-        'profile_revision, params, calibration_id, pool_filter, input_digest, seed, backend, '
+        'profile_revision, params, pool_filter, input_digest, seed, backend, '
         'backend_detail, parent_partition_id, job_id, status, created_by) '
-        "VALUES (%s, %s, 'class', 'f', 'm', 'p', 'ivf', '1', %s, %s, '{}', %s, '{}', 'd', 1, "
+        "VALUES (%s, %s, 'class', 'f', 'm', 'p', 'ivf', '1', %s, %s, '{}', '{}', 'd', 1, "
         "'cpu', '{}', %s, %s, %s, 'test') RETURNING id",
-        (project, target, config_id, revision, calibration, parent, job, status),
+        (project, target, config_id, revision, parent, job, status),
     ).fetchone()[0]
 
 

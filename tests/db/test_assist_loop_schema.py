@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 
 import psycopg
 import pytest
-from _research_seed import bind_scope, make_job, make_loop_run, make_profile, make_project
+from _research_seed import bind_scope, make_job, make_loop_run, make_project
 from psycopg import errors
 
 
@@ -157,24 +157,6 @@ def test_a_proposal_that_answered_names_a_class(conn, world) -> None:
         conn.execute(insert, (run, 'i1', 'primary', 'vlm', 'c:1', uuid.uuid4(), 'answered', None))
     conn.execute(insert, (run, 'i1', 'primary', 'vlm', 'c:1', uuid.uuid4(), 'answered', 'car'))
     conn.execute(insert, (run, 'i2', 'primary', 'vlm', 'c:1', uuid.uuid4(), 'failed', None))
-
-
-def test_a_run_needs_both_preset_columns_or_neither(conn) -> None:
-    project = make_project(conn, 'loop-preset')
-    doc, revision = make_profile(conn, project, 'assist_loop_preset')
-    insert = (
-        'INSERT INTO assist_loop_runs (project_id, job_id, preset_config_id, preset_revision, '
-        "request, strategy, seed, pinned, created_by) VALUES (%s, %s, %s, %s, '{}', "
-        "'cluster_sampled', 1, '{}', 'test')"
-    )
-    with pytest.raises(errors.CheckViolation, match='preset_pair'):
-        conn.execute(insert, (project, make_job(conn, project), doc, None))
-    with pytest.raises(errors.ForeignKeyViolation):
-        conn.execute(insert, (project, make_job(conn, project), doc, revision + 5))
-    conn.execute(insert, (project, make_job(conn, project), doc, revision))
-    # the profile revision a run pinned cannot be deleted under it
-    with pytest.raises(errors.ForeignKeyViolation):
-        conn.execute('DELETE FROM config_documents WHERE id = %s', (doc,))
 
 
 def test_deleting_a_run_removes_its_children_and_a_job_with_a_run_is_kept(conn) -> None:

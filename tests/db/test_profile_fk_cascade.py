@@ -18,7 +18,6 @@ from _research_seed import (
     add_cluster,
     add_membership,
     bind_scope,
-    make_calibration,
     make_job,
     make_model_version,
     make_partition,
@@ -71,20 +70,14 @@ def _populate_class_merge(conn, project: uuid.UUID) -> None:
 def _populate_research_pairs(conn, project: uuid.UUID) -> None:
     """Every non-cascade reference between two tables of revision 0002 (and into 0001)."""
     profile = make_profile(conn, project, 'prompt_pack')
-    calibration = make_calibration(conn, project)
     job = make_job(conn, project, 'cluster_run')
     parent = make_partition(conn, project, status='ready', job=job, profile=profile)
-    partition = make_partition(
-        conn, project, status='ready', parent=parent, calibration=calibration, profile=profile
-    )
-    class_name = conn.execute(
-        'SELECT class_id FROM project_classes WHERE project_id = %s LIMIT 1', (project,)
-    ).fetchone()[0]
+    partition = make_partition(conn, project, status='ready', parent=parent, profile=profile)
     uid = conn.execute(
-        'INSERT INTO cluster_identities (project_id, target, level, promoted_class_id, '
-        "first_partition_id, last_partition_id) VALUES (%s, 'item', 'class', %s, %s, %s) "
+        'INSERT INTO cluster_identities (project_id, target, level, '
+        "first_partition_id, last_partition_id) VALUES (%s, 'item', 'class', %s, %s) "
         'RETURNING cluster_uid',
-        (project, class_name, parent, partition),
+        (project, parent, partition),
     ).fetchone()[0]
     add_cluster(conn, partition, uid)
     add_membership(conn, partition, 1, uid)
@@ -113,12 +106,11 @@ def _populate_research_pairs(conn, project: uuid.UUID) -> None:
         (project, *near_dup_profile),
     )
     run_job = make_job(conn, project, 'assist_loop')
-    preset = make_profile(conn, project, 'assist_loop_preset')
     conn.execute(
-        'INSERT INTO assist_loop_runs (project_id, job_id, preset_config_id, preset_revision, '
-        "request, strategy, seed, pinned, created_by) VALUES (%s, %s, %s, %s, '{}', "
+        'INSERT INTO assist_loop_runs (project_id, job_id, '
+        "request, strategy, seed, pinned, created_by) VALUES (%s, %s, '{}', "
         "'cluster_sampled', 1, '{}', 'test')",
-        (project, run_job, *preset),
+        (project, run_job),
     )
     text_profile = make_profile(conn, project, 'region_profile')
     conn.execute(
@@ -152,8 +144,7 @@ def _unpopulated(conn) -> list[str]:
 def test_the_pairs_are_found_from_the_catalog_and_include_the_research_tables(conn) -> None:
     pairs = {(row[1], row[2]) for row in conn.execute(_PAIRS_SQL).fetchall()}
     assert ('cluster_partitions', 'config_revisions') in pairs
-    assert ('cluster_partitions', 'cluster_calibrations') in pairs
-    assert ('assist_loop_runs', 'config_revisions') in pairs
+    assert ('assist_loop_runs', 'jobs') in pairs
     assert ('embedding_reindex_runs', 'jobs') in pairs
 
 

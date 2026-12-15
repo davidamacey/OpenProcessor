@@ -1,4 +1,4 @@
-"""Clustering partitions, stable cluster identities, memberships, calibrations and activations.
+"""Clustering partitions, stable cluster identities, memberships and activations.
 
 Every row has a project (``0019h_drop_core_globals``). The immutability and project-copy triggers are in revision ``0002_research_seams``.
 """
@@ -9,7 +9,6 @@ from typing import Any
 
 from sqlalchemy import (
     BigInteger,
-    Boolean,
     ForeignKey,
     ForeignKeyConstraint,
     Identity,
@@ -31,29 +30,6 @@ from src.domain import clustering_vocab as vocab
 
 def _project_fk() -> ForeignKey:
     return ForeignKey('projects.id', ondelete='CASCADE')
-
-
-class ClusterCalibration(Base):
-    __tablename__ = 'cluster_calibrations'
-    __table_args__ = (
-        check('target', in_list('target', vocab.TARGETS)),
-        check('level', in_list('level', vocab.LEVELS)),
-        check('kind', in_list('kind', vocab.CALIBRATION_KINDS)),
-    )
-
-    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, server_default=UUIDV7)
-    project_id: Mapped[uuid.UUID] = mapped_column(_project_fk())
-    target: Mapped[str]
-    level: Mapped[str]
-    embedding_field: Mapped[str]
-    embedding_model: Mapped[str]
-    preprocess_id: Mapped[str]
-    kind: Mapped[str]
-    fitted_on: Mapped[str]
-    body: Mapped[Any] = mapped_column(JSONB)
-    dev_metrics: Mapped[Any] = mapped_column(JSONB)
-    created_at: Mapped[dt.datetime] = mapped_column(server_default=NOW)
-    created_by: Mapped[str]
 
 
 class ClusterPartition(Base):
@@ -92,7 +68,6 @@ class ClusterPartition(Base):
     profile_config_id: Mapped[uuid.UUID | None]
     profile_revision: Mapped[int | None] = mapped_column(Integer)
     params: Mapped[Any] = mapped_column(JSONB)
-    calibration_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey('cluster_calibrations.id'))
     pool_filter: Mapped[Any] = mapped_column(JSONB)
     input_digest: Mapped[str]
     seed: Mapped[int] = mapped_column(BigInteger)
@@ -123,15 +98,8 @@ class ClusterPartition(Base):
 class ClusterIdentity(Base):
     __tablename__ = 'cluster_identities'
     __table_args__ = (
-        ForeignKeyConstraint(
-            ['project_id', 'promoted_class_id'],
-            ['project_classes.project_id', 'project_classes.class_id'],
-            name='fk_cluster_identities_promoted_class',
-        ),
         check('target', in_list('target', vocab.TARGETS)),
         check('level', in_list('level', vocab.IDENTITY_LEVELS)),
-        check('name_source', in_list('name_source', vocab.NAME_SOURCES)),
-        check('anchored_pair', '(anchored_at IS NULL) = (anchored_by IS NULL)'),
     )
 
     cluster_uid: Mapped[uuid.UUID] = mapped_column(primary_key=True, server_default=UUIDV7)
@@ -139,10 +107,6 @@ class ClusterIdentity(Base):
     target: Mapped[str]
     level: Mapped[str]
     name: Mapped[str | None]
-    name_source: Mapped[str | None]
-    anchored_at: Mapped[dt.datetime | None]
-    anchored_by: Mapped[str | None]
-    promoted_class_id: Mapped[int | None] = mapped_column(Integer)
     first_partition_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey(
             'cluster_partitions.id',
@@ -273,27 +237,9 @@ class ClusterActivationEvent(Base):
     by: Mapped[str]
 
 
-class ClusterBackendValidation(Base):
-    __tablename__ = 'cluster_backend_validations'
-
-    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, server_default=UUIDV7)
-    method: Mapped[str]
-    backend_versions: Mapped[Any] = mapped_column(JSONB)
-    embedding_field: Mapped[str]
-    dataset_pin: Mapped[str]
-    ari_vs_cpu: Mapped[float] = mapped_column(REAL)
-    purity_delta: Mapped[float] = mapped_column(REAL)
-    graph_recall: Mapped[float | None] = mapped_column(REAL)
-    passed: Mapped[bool] = mapped_column(Boolean)
-    validated_at: Mapped[dt.datetime] = mapped_column(server_default=NOW)
-    validated_by: Mapped[str]
-
-
 # revision 0055: the foreign keys a delete of the referenced row (a job, a project, a partition) looks
 # up, each by its own index instead of a scan of this table
 fk_index_on(ClusterActivationEvent.project_id)
-fk_index_on(ClusterCalibration.project_id)
-fk_index_on(ClusterPartition.calibration_id, partial=True)
 fk_index_on(ClusterPartition.job_id, partial=True)
 fk_index_on(ClusterPartition.profile_config_id, partial=True)
 fk_index_on(ClusterPartition.parent_partition_id, partial=True)
