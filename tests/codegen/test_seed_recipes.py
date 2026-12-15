@@ -10,11 +10,17 @@ runs, and the tests must read nothing the first run alone knew:
   it moves into the recipe and comes back through the handle), and the recipe reads no environment itself;
 * the module does not import ``_pg_client_tools`` or ``subprocess``: the PostgreSQL client tools run in
   the test server's container, which a seed server does not have.
+
+A module may take its seed from a shared helper: ``PG_SEED = LIBRARY_SEED`` or ``PG_SEED = module.PG_SEED``
+(the cache reads the same ``Seed`` object), or ``Seed(recipe)`` with a recipe imported from one. The rules
+are then checked on the helper module that defines the recipe, in the same way as for a local one. A name
+that no module of the shared helper folders defines is refused.
 """
 
 from __future__ import annotations
 
 import ast
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -25,6 +31,7 @@ DECLARATIONS = ('PG_SEED', 'PG_MODULE_OWN_SEED')
 RANDOM_NAMES = frozenset({'secrets', 'random', 'uuid4', 'uuid1', 'environ', 'getenv'})
 FORBIDDEN_IMPORTS = frozenset({'_pg_client_tools', 'subprocess'})
 ENVIRONMENT = frozenset({'environ', 'getenv'})
+HELPER_FOLDERS = (TESTS, TESTS / 'db', TESTS / 'library', TESTS / 'storage')
 
 
 def _function_defs(tree: ast.Module) -> dict[str, ast.FunctionDef | ast.AsyncFunctionDef]:
@@ -84,73 +91,168 @@ def _imported_names(tree: ast.Module) -> set[str]:
     return names
 
 
-def _declared(tree: ast.Module) -> list[tuple[str, ast.expr | None, int]]:
-    """``(declaration name, the recipe argument of Seed(...), line)`` for each seed declaration."""
-    found: list[tuple[str, ast.expr | None, int]] = []
+def _assigned(tree: ast.Module, names: tuple[str, ...]) -> list[tuple[str, ast.expr, int]]:
+    """``(name, value, line)`` of each module-level assignment to one of ``names``."""
+    return [
+        (target.id, node.value, node.lineno)
+        for node in tree.body
+        if isinstance(node, ast.Assign)
+        for target in node.targets
+        if isinstance(target, ast.Name) and target.id in names
+    ]
+
+
+def _declared(tree: ast.Module) -> list[tuple[str, ast.expr, int]]:
+    """``(declaration name, its value, line)`` for each seed declaration."""
+    return _assigned(tree, DECLARATIONS)
+
+
+def _is_seed_call(value: ast.expr) -> bool:
+    return (
+        isinstance(value, ast.Call) and isinstance(value.func, ast.Name) and value.func.id == 'Seed'
+    )
+
+
+def _recipe_argument(call: ast.Call) -> ast.expr | None:
+    recipe = call.args[0] if call.args else None
+    for keyword in call.keywords:
+        if keyword.arg == 'recipe':
+            recipe = keyword.value
+    return recipe
+
+
+def _imported_from(tree: ast.Module, name: str) -> tuple[str, str] | None:
+    """``(module, name there)`` when ``name`` comes from ``from module import ...`` or ``import module``."""
     for node in tree.body:
-        if not isinstance(node, ast.Assign):
-            continue
-        for target in node.targets:
-            if not (isinstance(target, ast.Name) and target.id in DECLARATIONS):
-                continue
-            value = node.value
-            is_seed = (
-                isinstance(value, ast.Call)
-                and isinstance(value.func, ast.Name)
-                and value.func.id == 'Seed'
+        if isinstance(node, ast.ImportFrom) and node.module and not node.level:
+            for alias in node.names:
+                if (alias.asname or alias.name) == name:
+                    return node.module, alias.name
+        elif isinstance(node, ast.Import):
+            for alias in node.names:
+                if (alias.asname or alias.name) == name:
+                    return alias.name, ''
+    return None
+
+
+def _helper_source(module: str) -> str | None:
+    for folder in HELPER_FOLDERS:
+        candidate = folder / f'{module}.py'
+        if candidate.is_file():
+            return candidate.read_text(encoding='utf-8')
+    return None
+
+
+def _check_recipe(tree: ast.Module, recipe_arg: ast.expr | None, where: str) -> list[str]:
+    """The rules for one recipe, read in the module ``tree`` that defines it."""
+    functions = _function_defs(tree)
+    if not isinstance(recipe_arg, ast.Name) or recipe_arg.id not in functions:
+        return [f'{where}: Seed(...) must name a module-level function as its recipe']
+    problems: list[str] = []
+    recipe = functions[recipe_arg.id]
+    args = recipe.args
+    if len(args.posonlyargs) + len(args.args) != 1 or args.vararg or args.kwonlyargs:
+        problems.append(
+            f'{where}: the recipe {recipe.name} takes exactly one parameter, the connection'
+        )
+    closure = _recipe_closure(recipe, functions)
+    used = {
+        node.id
+        for part in closure
+        for node in ast.walk(part)
+        if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load)
+    }
+    problems += [
+        f'{where}: the recipe uses {name}, a module-level value made from secrets, random, '
+        'uuid4 or the environment; make it inside the recipe and return it in the handle'
+        for name in sorted(used & _random_module_names(tree))
+    ]
+    reads_environment = any(
+        (isinstance(node, ast.Attribute) and node.attr in ENVIRONMENT)
+        or (isinstance(node, ast.Name) and node.id in ENVIRONMENT)
+        for part in closure
+        for node in ast.walk(part)
+    )
+    if reads_environment:
+        problems.append(f'{where}: the recipe reads the environment')
+    return problems
+
+
+def _forbidden_imports(tree: ast.Module) -> list[str]:
+    return [
+        f'imports {name}, which a seed server cannot serve'
+        for name in sorted(FORBIDDEN_IMPORTS & _imported_names(tree))
+    ]
+
+
+HelperSource = Callable[[str], str | None]
+MAX_HOPS = 4
+
+
+def _helper(
+    tree: ast.Module, name: str, where: str, helper_source: HelperSource
+) -> tuple[str, str, ast.Module, list[str]] | str:
+    """``(module, name there, its tree, its forbidden imports)`` for an imported name, else the problem."""
+    origin = _imported_from(tree, name)
+    text = helper_source(origin[0]) if origin else None
+    if origin is None or text is None:
+        return f'{where}: {name} is not defined in a module of the shared helper folders'
+    helper_tree = ast.parse(text)
+    return origin[0], origin[1], helper_tree, _forbidden_imports(helper_tree)
+
+
+def _check_value(
+    tree: ast.Module, value: ast.expr, where: str, helper_source: HelperSource, hops: int = 0
+) -> list[str]:
+    """The rules for what a declaration is set to: a ``Seed(...)`` of a recipe defined here or in a shared
+    helper, or a name (``LIBRARY_SEED``, ``module.PG_SEED``) of a seed a shared helper module declares. The
+    rules are read in the module that defines the recipe, wherever the declaration points."""
+    if hops > MAX_HOPS:
+        return [f'{where}: the seed is passed on through too many modules']
+    if _is_seed_call(value):
+        assert isinstance(value, ast.Call)
+        recipe_arg = _recipe_argument(value)
+        if isinstance(recipe_arg, ast.Name) and recipe_arg.id not in _function_defs(tree):
+            found = _helper(tree, recipe_arg.id, where, helper_source)
+            if isinstance(found, str):
+                return [found]
+            module, there, helper_tree, forbidden = found
+            via = f'{where} via {module}.{there}'
+            return [f'{via}: {p}' for p in forbidden] + _check_recipe(
+                helper_tree, ast.Name(id=there), via
             )
-            recipe = None
-            if is_seed and isinstance(value, ast.Call):
-                recipe = value.args[0] if value.args else None
-                for keyword in value.keywords:
-                    if keyword.arg == 'recipe':
-                        recipe = keyword.value
-            found.append((target.id, recipe if is_seed else None, node.lineno))
-    return found
+        return _check_recipe(tree, recipe_arg, where)
+    if isinstance(value, ast.Name):
+        name, holder = value.id, value.id
+    elif isinstance(value, ast.Attribute) and isinstance(value.value, ast.Name):
+        name, holder = value.attr, value.value.id
+    else:
+        return [f'{where}: Seed(...) must name a module-level function as its recipe']
+    found = _helper(tree, holder, where, helper_source)
+    if isinstance(found, str):
+        return [found]
+    module, there, helper_tree, forbidden = found
+    wanted = name if isinstance(value, ast.Attribute) else there
+    defined = _assigned(helper_tree, (wanted,))
+    via = f'{where} via {module}.{wanted}'
+    if not defined:
+        return [f'{via}: {module} does not declare {wanted}']
+    return [f'{via}: {p}' for p in forbidden] + _check_value(
+        helper_tree, defined[0][1], via, helper_source, hops + 1
+    )
 
 
-def violations(source: str) -> list[str]:
-    """What is wrong with the seed declarations of one module's source; empty when it declares none."""
+def violations(source: str, helper_source: HelperSource = _helper_source) -> list[str]:
+    """What is wrong with the seed declarations of one module's source; empty when it declares none.
+
+    ``helper_source`` gives the source of a helper module by name (``None`` when it has none)."""
     tree = ast.parse(source)
     declared = _declared(tree)
     if not declared:
         return []
-    problems: list[str] = []
-    forbidden = FORBIDDEN_IMPORTS & _imported_names(tree)
-    problems += [f'imports {name}, which a seed server cannot serve' for name in sorted(forbidden)]
-    functions = _function_defs(tree)
-    random_names = _random_module_names(tree)
-    for declaration, recipe_arg, line in declared:
-        where = f'{declaration} (line {line})'
-        if not isinstance(recipe_arg, ast.Name) or recipe_arg.id not in functions:
-            problems.append(f'{where}: Seed(...) must name a module-level function as its recipe')
-            continue
-        recipe = functions[recipe_arg.id]
-        args = recipe.args
-        if len(args.posonlyargs) + len(args.args) != 1 or args.vararg or args.kwonlyargs:
-            problems.append(
-                f'{where}: the recipe {recipe.name} takes exactly one parameter, the connection'
-            )
-        closure = _recipe_closure(recipe, functions)
-        used = {
-            node.id
-            for part in closure
-            for node in ast.walk(part)
-            if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load)
-        }
-        problems += [
-            f'{where}: the recipe uses {name}, a module-level value made from secrets, random, '
-            'uuid4 or the environment; make it inside the recipe and return it in the handle'
-            for name in sorted(used & random_names)
-        ]
-        reads_environment = any(
-            (isinstance(node, ast.Attribute) and node.attr in ENVIRONMENT)
-            or (isinstance(node, ast.Name) and node.id in ENVIRONMENT)
-            for part in closure
-            for node in ast.walk(part)
-        )
-        if reads_environment:
-            problems.append(f'{where}: the recipe reads the environment')
+    problems = _forbidden_imports(tree)
+    for declaration, value, line in declared:
+        problems += _check_value(tree, value, f'{declaration} (line {line})', helper_source)
     return problems
 
 
@@ -244,6 +346,66 @@ def test_a_module_that_needs_the_servers_container_tools_is_refused(line: str) -
 def test_a_declaration_that_is_not_a_seed_of_a_module_function_is_refused() -> None:
     assert violations('PG_SEED = {"x": 1}\n')
     assert violations('PG_SEED = Seed(lambda conn: {"a": 1})\n')
+
+
+_NO_HELPERS: dict[str, str] = {}
+ALIAS = 'from _shared import WORLD\nPG_SEED = WORLD\n'
+MODULE_ALIAS = 'import _shared as shared\nPG_SEED = shared.WORLD\n'
+IMPORTED_RECIPE = 'from _shared import seed_world\nPG_SEED = Seed(seed_world)\n'
+SHARED_OK = 'def seed_world(conn):\n    return {"k": 1}\nWORLD = Seed(seed_world)\n'
+SHARED_ENV_VALUE = (
+    'import os\nKEY = os.environ.get("X")\ndef seed_world(conn):\n    return {"k": KEY}\n'
+    'WORLD = Seed(seed_world)\n'
+)
+SHARED_ENV_READ = (
+    'import os\ndef seed_world(conn):\n    return {"k": os.getenv("X")}\nWORLD = Seed(seed_world)\n'
+)
+SHARED_SUBPROCESS = 'import subprocess\n' + SHARED_OK
+SHARED_TWO_PARAMS = 'def seed_world(conn, n):\n    return {"k": 1}\nWORLD = Seed(seed_world)\n'
+SHARED_PASSED_ON = 'from _other import WORLD\nWORLD2 = WORLD\n'
+OTHER_RANDOM = (
+    'import random\nBASE = random.random()\ndef seed_world(conn):\n    return {"k": BASE}\n'
+    'WORLD = Seed(seed_world)\n'
+)
+
+
+@pytest.mark.parametrize('source', [ALIAS, MODULE_ALIAS, IMPORTED_RECIPE])
+def test_a_seed_or_recipe_from_a_compliant_shared_helper_is_allowed(source: str) -> None:
+    assert violations(source, {'_shared': SHARED_OK}.get) == []
+
+
+@pytest.mark.parametrize('source', [ALIAS, MODULE_ALIAS, IMPORTED_RECIPE])
+@pytest.mark.parametrize(
+    ('helper', 'message'),
+    [
+        (SHARED_ENV_VALUE, 'KEY'),
+        (SHARED_ENV_READ, 'reads the environment'),
+        (SHARED_SUBPROCESS, 'seed server cannot serve'),
+        (SHARED_TWO_PARAMS, 'exactly one parameter'),
+    ],
+)
+def test_a_shared_helper_whose_recipe_breaks_a_rule_is_refused_wherever_it_is_used(
+    source: str, helper: str, message: str
+) -> None:
+    problems = violations(source, {'_shared': helper}.get)
+    assert any(message in p and '_shared' in p for p in problems), problems
+
+
+def test_a_seed_passed_on_through_helpers_is_checked_where_the_recipe_is_defined() -> None:
+    helpers = {'_shared': SHARED_PASSED_ON, '_other': OTHER_RANDOM}
+    source = 'from _shared import WORLD2\nPG_SEED = WORLD2\n'
+    assert any('BASE' in p for p in violations(source, helpers.get))
+    helpers['_other'] = SHARED_OK
+    assert violations(source, helpers.get) == []
+
+
+def test_a_name_that_no_helper_defines_as_a_seed_is_refused() -> None:
+    assert violations(ALIAS, _NO_HELPERS.get)
+    assert violations(ALIAS, {'_shared': 'WORLD = 1\n'}.get)
+    assert violations(ALIAS, {'_shared': 'X = 1\n'}.get)
+    assert violations(MODULE_ALIAS, {'_shared': 'X = 1\n'}.get)
+    assert violations(IMPORTED_RECIPE, {'_shared': 'X = 1\n'}.get)
+    assert violations('PG_SEED = WORLD\n', _NO_HELPERS.get)
 
 
 def test_every_seed_declaration_in_the_tests_follows_the_rules() -> None:

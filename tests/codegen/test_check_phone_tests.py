@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-import _source_mask
 import check_phone_tests as guard
 import pytest
 
@@ -30,12 +29,12 @@ def swift(body: str, header: str = 'final class ATests: XCTestCase {\n') -> str:
 
 def test_the_mask_blanks_comments_and_strings_and_keeps_code_and_offsets() -> None:
     source = 'func a() { let x = "a { \\(f("}")) b" // } c\n /* { */ XCTAssert(x) }\n'
-    masked = _source_mask.mask(source, kotlin=False)
+    masked = guard._source_mask.mask(source, kotlin=False)
     assert len(masked) == len(source)
     assert masked.count('{') == 1
     assert masked.count('}') == 1
     assert 'XCTAssert(x)' in masked
-    kotlin = _source_mask.mask('fun a() { val s = "x ${f("}")} }" ; \'}\' }', kotlin=True)
+    kotlin = guard._source_mask.mask('fun a() { val s = "x ${f("}")} }" ; \'}\' }', kotlin=True)
     assert kotlin.count('{') == 2
     assert kotlin.count('}') == 2
 
