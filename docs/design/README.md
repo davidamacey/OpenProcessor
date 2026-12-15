@@ -48,7 +48,8 @@ takes stock of the video frame path and cards the open speed lanes;
 [`22_plugin_detectors_plan.md`](v080_rust/22_plugin_detectors_plan.md) (your own YOLO detector as a pipeline stage),
 [`23_feature_lane_cards.md`](v080_rust/23_feature_lane_cards.md) (the feature lanes) and
 [`24_repo_quality_plan.md`](v080_rust/24_repo_quality_plan.md) (database queries, baselines, whole-repo hooks, docs,
-the little details). This folder replaces four earlier Rust plans, deleted on 8 Dec 2026 (readable at `efdbd4835`).
+the little details); [`25_env_minimal_plan.md`](v080_rust/25_env_minimal_plan.md) cuts the env file to the settings
+needed to start and moves product choices into the app. This folder replaces four earlier Rust plans, deleted on 8 Dec 2026 (readable at `efdbd4835`).
 
 ## Reference docs
 
