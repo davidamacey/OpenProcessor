@@ -63,4 +63,3 @@ tests/test_compose_gateway.py	1	compose gateway: skips when: docker CLI not inst
 tests/test_compose_ui_bind.py	1	compose ui bind: skips when: docker CLI not installed
 tests/test_job_kinds_contract.py	1	job kinds contract: skips when: an OP_JOB_* variable is set; the hook runs the generator with a clean env
 tests/test_monitoring_config.py	2	monitoring config: skips when: docker CLI not installed; docker compose plugin unavailable
-tests/test_pe_download_weights.py	1	pe download weights: skips when: huggingface_hub
