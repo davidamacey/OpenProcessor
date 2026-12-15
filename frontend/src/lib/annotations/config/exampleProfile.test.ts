@@ -24,7 +24,6 @@ import {
 import { buildReviewTabs } from '../../reviewTabs';
 import { buildSlotKeymap } from '../../review/slotKeymap';
 import { reservedHotkeyLetters } from '../../classHotkey';
-import { cohortsForClass } from '../cohorts';
 import { readSlot } from '../readSlot';
 import { slotIsPresent } from '../types';
 
@@ -149,19 +148,6 @@ describe('the shipped annotation-profiles.example.json — integration gate', ()
     for (const letter of ['r', 'f', 'e', 'b']) {
       expect(reserved.has(letter)).toBe(true);
     }
-  });
-
-  it('8. cohortsForClass includes the declared cohort with a compiled query', () => {
-    const classesById = new Map([[42, 'pallet_label']]);
-    const cohorts = cohortsForClass(42, 'pallet_label', registry, classesById, false);
-    const validated = cohorts.find((c) => c.id === 'validated_labels');
-    expect(validated).toBeDefined();
-    expect(validated!.query).toMatchObject({
-      kind: 'endpoint',
-      params: { class_id: '42' },
-    });
-    // The 4 CORE_COHORTS are still present alongside the slot's own.
-    expect(cohorts.length).toBeGreaterThanOrEqual(5);
   });
 
   it('9. readSlot() renders the SlotCard-consumed data shape correctly', () => {

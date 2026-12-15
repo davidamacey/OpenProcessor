@@ -32,8 +32,5 @@
     // Wrappers of served sharing routes whose screens are not mounted yet (link edit, link
     // uploads, unsubscribe page); reviewed with the three unmounted screens above.
     "src/lib/api_sharing.ts": ["exports"],
-    // The cohort resolution rule, read by five spec files; no screen resolves cohorts on the
-    // client any more. Deleting it cascades through this module and those specs.
-    "src/lib/annotations/cohorts.ts": ["exports"],
   },
 }

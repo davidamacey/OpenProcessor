@@ -20,8 +20,8 @@ import type { SubBoxRing } from '../types';
  *  field access." */
 export const PATH_PLACEHOLDERS: readonly string[] = ['cropId', 'boxId', 'size'];
 
-/** Placeholders legal in a training-cohort endpoint query. Same closed
- *  set `compileCohortQuery` (`../cohorts.ts:253-261`) substitutes. */
+/** Placeholders legal in a training-cohort endpoint query. The closed
+ *  set a cohort path or param may interpolate. */
 export const COHORT_PLACEHOLDERS: readonly string[] = ['classId', 'slotKey'];
 
 /**
