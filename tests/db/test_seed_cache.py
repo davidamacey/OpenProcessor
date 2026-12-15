@@ -11,7 +11,9 @@ crash cannot reach another module's seed. The recipes here are small; their numb
 5. concurrent lookups build once (take the exclusive lock out of ``_copy_into``);
 6. a stale base is caught (skip the fingerprint check of an existing base);
 7. an orphan is swept (skip ``_sweep``);
-8. a crash is detected (skip ``_boot_check``).
+8. a crash is detected (skip ``_boot_check``);
+9. a layered seed starts from its parent's rows and builds the parent once (create the build from the base);
+10. a layered entry is as old as its parent and goes with it (insert ``now()`` as its age).
 """
 
 from __future__ import annotations
@@ -70,7 +72,7 @@ class Scratch:
 
     def copy(self, host: postgres._SeedHost, seed: Seed) -> tuple[str, dict[str, Any]]:
         name = seed_policy.copy_name(host.cache._s.run_id, 'tst', next(_COUNTER))
-        return name, host.cache.copy_into(seed, name)
+        return name, host.cache.copy_into(seed, name).handle
 
     def connect(self, database: str) -> psycopg.Connection[Any]:
         return psycopg.connect(self.server.conninfo(database), autocommit=True)
@@ -403,6 +405,78 @@ def test_an_orphan_of_a_dead_run_and_an_old_build_are_swept_on_first_use(scratch
         assert recent_build in remaining  # a build in progress is not touched
     finally:
         scratch.drop(recent_build)
+
+
+def _ten_rows_more(conn: psycopg.Connection[Any], parent: Any) -> dict[str, Any]:
+    BUILDS.append('layer')
+    conn.execute(
+        'INSERT INTO seed_rows SELECT g FROM generate_series(%s, %s) g', (ROWS + 1, ROWS + 10)
+    )
+    return {**parent, 'layer': 10}
+
+
+def _layered_pair() -> tuple[Seed, Seed]:
+    parent = Seed(_thousand_rows_named_world)
+    return parent, Seed(_ten_rows_more, on=parent)
+
+
+def _thousand_rows_named_world(conn: psycopg.Connection[Any]) -> dict[str, Any]:
+    return _thousand_rows_named(conn, 'world')
+
+
+def test_a_layered_seed_starts_from_its_parents_rows_and_builds_the_parent_once(
+    scratch: Scratch,
+) -> None:
+    parent, child = _layered_pair()
+    host = scratch.cache()
+    BUILDS.clear()
+    first, handle = scratch.copy(host, child)
+    second, _ = scratch.copy(host, child)
+    plain, plain_handle = scratch.copy(
+        scratch.cache(), parent
+    )  # a later process asks for the parent
+    try:
+        assert BUILDS == ['world', 'layer']
+        assert handle == {'rows': ROWS, 'layer': 10}
+        assert plain_handle == {'rows': ROWS}
+        assert (_count(scratch, first), _count(scratch, second)) == (ROWS + 10, ROWS + 10)
+        assert _count(scratch, plain) == ROWS  # the parent's copies never see the child's rows
+        [child_entry] = scratch.entries(child.recipe_id)
+        [parent_entry] = scratch.entries(parent.recipe_id)
+        with scratch.connect(seed_policy.REGISTRY_DB) as conn:
+            row = conn.execute(
+                'SELECT c.parent_db, c.built_at = p.built_at FROM seed_cache_entries c, '
+                'seed_cache_entries p WHERE c.db_name = %s AND p.db_name = %s',
+                (child_entry, parent_entry),
+            ).fetchone()
+        assert row == (parent_entry, True)
+    finally:
+        for name in (first, second, plain):
+            scratch.drop(name)
+
+
+def test_a_layered_entry_is_as_old_as_its_parent_and_goes_with_it(scratch: Scratch) -> None:
+    parent, child = _layered_pair()
+    host = scratch.cache()
+    name, _ = scratch.copy(host, child)
+    scratch.drop(name)
+    [parent_entry] = scratch.entries(parent.recipe_id)
+    [child_entry] = scratch.entries(child.recipe_id)
+    with scratch.connect(seed_policy.REGISTRY_DB) as conn:
+        conn.execute(
+            "UPDATE seed_cache_entries SET built_at = now() - interval '7 hours' WHERE db_name = %s",
+            (parent_entry,),
+        )
+    host.cache._evict()
+    assert scratch.entries(parent.recipe_id) == []
+    assert (
+        scratch.entries(child.recipe_id) == []
+    )  # younger rows of its own, but built on the parent's
+    assert not {parent_entry, child_entry} & set(scratch.names('op_seed\\_%'))
+    BUILDS.clear()
+    again, _ = scratch.copy(host, child)  # asked for again, both are built again
+    scratch.drop(again)
+    assert BUILDS == ['world', 'layer']
 
 
 def _thousand_rows_for_a_sweep(conn: psycopg.Connection[Any]) -> dict[str, Any]:

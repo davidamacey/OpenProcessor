@@ -50,9 +50,9 @@ class _Cache:
     def __init__(self) -> None:
         self.asked: list[tuple[Any, str]] = []
 
-    def copy_into(self, seed: Any, name: str) -> dict[str, Any]:
+    def copy_into(self, seed: Any, name: str) -> seed_cache.Copied:
         self.asked.append((seed, name))
-        return {'project': 'p-1'}
+        return seed_cache.Copied({'project': 'p-1'}, seed_cache.CopyTiming())
 
 
 def _request(

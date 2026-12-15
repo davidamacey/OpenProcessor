@@ -107,6 +107,15 @@ def test_the_seed_names_follow_the_recipe_the_base_and_the_files() -> None:
     assert policy.base_name('a' * 64) == 'op_seed_base_' + 'a' * 16
 
 
+def test_a_layered_seed_is_named_by_its_parent_too_and_a_plain_one_keeps_its_name() -> None:
+    plain = policy.seed_name('m:r', 'k', 'f1')
+    assert policy.seed_name('m:r', 'k', 'f1', parent='') == plain
+    on_a = policy.seed_name('m:r', 'k', 'f1', parent='op_seed_' + 'a' * 20)
+    on_b = policy.seed_name('m:r', 'k', 'f1', parent='op_seed_' + 'b' * 20)
+    assert len({plain, on_a, on_b}) == 3
+    assert on_a.startswith('op_seed_')
+
+
 # --- the handle --------------------------------------------------------------------------------------
 
 
@@ -163,6 +172,64 @@ def test_entries_over_the_age_limit_go_first_then_the_least_recently_used_until_
 def test_nothing_is_evicted_while_the_working_set_fits() -> None:
     rows = [_entry(f'e{i}', age=HOUR, used=HOUR, size=100) for i in range(5)]
     assert policy.select_evictions(rows, now=NOW, max_age=policy.SEED_MAX_AGE, cap_bytes=500) == []
+
+
+def _row(
+    name: str, parent: str = '', *, base: str = 'k', age: timedelta = HOUR, **kw: object
+) -> EntryRow:
+    used = kw.get('used', HOUR)
+    assert isinstance(used, timedelta)
+    return EntryRow(name, 'm:r', base, NOW - age, NOW - used, 10, parent_db=parent)
+
+
+def test_a_layered_entry_goes_with_its_parent_and_when_its_parent_is_gone() -> None:
+    rows = [
+        _row('parent', age=7 * HOUR),
+        _row('child', 'parent'),
+        _row('grandchild', 'child'),
+        _row('lonely_child', 'a_parent_that_is_not_in_the_registry'),
+        _row('plain'),
+    ]
+    dropped = policy.select_evictions(rows, now=NOW, max_age=policy.SEED_MAX_AGE, cap_bytes=1000)
+    assert dropped == ['parent', 'child', 'grandchild', 'lonely_child']
+
+
+def test_the_cap_eviction_takes_the_dependents_of_the_entry_it_drops() -> None:
+    rows = [
+        _row('parent', used=3 * HOUR),
+        _row('child', 'parent', used=timedelta(minutes=1)),
+        _row('other', used=2 * HOUR),
+    ]
+    dropped = policy.select_evictions(rows, now=NOW, max_age=policy.SEED_MAX_AGE, cap_bytes=15)
+    assert dropped == ['parent', 'child']
+
+
+def test_a_prune_keeps_every_entry_inside_the_age_and_cap_and_drops_what_is_past_the_age() -> None:
+    rows = [_row('old', age=7 * HOUR), _row('a'), _row('b', base='other_base')]
+    assert policy.select_prune(rows, now=NOW, max_age=policy.SEED_MAX_AGE, cap_bytes=1000) == [
+        'old'
+    ]
+
+
+def test_a_prune_over_the_cap_drops_the_older_bases_before_the_least_recently_used() -> None:
+    rows = [
+        _row('on_old_base', base='old_base', used=3 * HOUR),
+        _row('on_old_base_too', base='old_base', used=2 * HOUR),
+        _row('new_a', base='new_base', used=timedelta(minutes=2)),
+        _row('new_b', base='new_base', used=timedelta(minutes=1)),
+    ]
+    dropped = policy.select_prune(rows, now=NOW, max_age=policy.SEED_MAX_AGE, cap_bytes=25)
+    assert dropped == ['on_old_base', 'on_old_base_too']
+    tighter = policy.select_prune(rows, now=NOW, max_age=policy.SEED_MAX_AGE, cap_bytes=15)
+    assert tighter == ['on_old_base', 'on_old_base_too', 'new_a']
+
+
+def test_a_prune_that_drops_a_parent_drops_its_children() -> None:
+    rows = [_row('parent', age=7 * HOUR), _row('child', 'parent')]
+    assert policy.select_prune(rows, now=NOW, max_age=policy.SEED_MAX_AGE, cap_bytes=1000) == [
+        'parent',
+        'child',
+    ]
 
 
 # --- the orphan sweep --------------------------------------------------------------------------------

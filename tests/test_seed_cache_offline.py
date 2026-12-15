@@ -118,6 +118,86 @@ def test_a_recipe_that_raises_adds_nothing_back_and_the_error_comes_through() ->
     assert not any('ADD CONSTRAINT' in s for s in conn.statements)
 
 
+def _layer(conn: Any, parent: Any) -> dict[str, Any]:
+    conn.execute(f'INSERT INTO items VALUES (2) -- after {parent["project"]}')
+    return {**parent, 'child': True}
+
+
+def test_a_layered_recipe_gets_the_connection_and_its_parents_handle() -> None:
+    conn = _Conn()
+    parent = Seed(_recipe)
+    handle, _files = run_recipe(conn, Seed(_layer, on=parent), {'project': 'p'})
+    assert handle == {'project': 'p', 'child': True}
+    assert conn.statements == ['INSERT INTO items VALUES (2) -- after p']
+
+
+def test_a_layered_seeds_foreign_keys_are_its_own_tables_only() -> None:
+    conn = _Conn()
+    run_recipe(
+        conn, Seed(_layer, defer_foreign_keys=('items',), on=Seed(_recipe)), {'project': 'p'}
+    )
+    dropped = [s for s in conn.statements if 'DROP CONSTRAINT' in s]
+    assert len(dropped) == 2  # the keys of the child's own tables, as for any seed
+    assert conn.statements.index(dropped[0]) < conn.statements.index(
+        'INSERT INTO items VALUES (2) -- after p'
+    )
+
+
+def test_a_layered_recipe_without_the_parents_handle_is_refused() -> None:
+    with pytest.raises(TypeError, match='parent_handle'):
+        run_recipe(_Conn(), Seed(_layer, on=Seed(_recipe)))
+
+
+def test_a_recipe_that_does_not_fit_its_declaration_is_refused_when_it_is_declared() -> None:
+    with pytest.raises(TypeError, match='a layered recipe takes'):
+        Seed(_recipe, on=Seed(_recipe))
+    with pytest.raises(TypeError, match='a recipe takes'):
+        Seed(_layer)
+
+
+def test_the_chain_of_a_layered_seed_is_its_ancestors_root_first_then_itself() -> None:
+    root = Seed(_recipe)
+    middle = Seed(_layer, on=root)
+    leaf = Seed(_layer, on=middle)
+    assert root.chain() == (root,)
+    assert leaf.chain() == (root, middle, leaf)
+
+
+def test_the_gates_database_gets_the_whole_chain_run_on_it_when_the_cache_is_off(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ran: list[str] = []
+
+    def root(conn: Any) -> dict[str, Any]:
+        ran.append('root')
+        return {'project': 'p'}
+
+    def leaf(conn: Any, parent: Any) -> dict[str, Any]:
+        ran.append(f'leaf after {parent["project"]}')
+        return {**parent, 'leaf': 1}
+
+    class _Connection:
+        def __enter__(self) -> _Connection:
+            return self
+
+        def __exit__(self, *_exc: object) -> None:
+            return None
+
+    monkeypatch.setattr(psycopg, 'connect', lambda *_a, **_k: _Connection())
+
+    class _Database:
+        seed: dict[str, Any] = {}
+
+        def conninfo(self, _role: str = 'app') -> str:
+            return 'dbname=x'
+
+    assert seed_cache.seed_handle(_Database(), Seed(leaf, on=Seed(root))) == {
+        'project': 'p',
+        'leaf': 1,
+    }
+    assert ran == ['root', 'leaf after p']
+
+
 def test_the_recipe_id_names_the_module_and_the_function() -> None:
     assert Seed(_recipe).recipe_id == f'{__name__}:_recipe'
 
@@ -248,4 +328,33 @@ def test_each_database_adds_one_json_line_to_the_size_log(tmp_path: Path) -> Non
     assert lines == [
         {'module': 'test_a', 'database': 'op_seed_copy_x_gw0_1', 'bytes': 1234},
         {'module': 'test_b', 'database': 'op_t_x_gw1_2', 'bytes': 99},
+    ]
+
+
+def test_a_seeded_module_adds_whether_it_hit_and_where_the_seconds_went(tmp_path: Path) -> None:
+    log = tmp_path / 'sizes.jsonl'
+    seed_cache.append_size_line(
+        str(log), 'test_a', 'op_seed_copy_x_gw0_1', 1234, seed_cache.CopyTiming(True, 0.0, 0.4321)
+    )
+    seed_cache.append_size_line(
+        str(log), 'test_b', 'op_seed_copy_x_gw1_1', 99, seed_cache.CopyTiming(False, 71.234, 2.0)
+    )
+    lines = [json.loads(line) for line in log.read_text().splitlines()]
+    assert lines == [
+        {
+            'module': 'test_a',
+            'database': 'op_seed_copy_x_gw0_1',
+            'bytes': 1234,
+            'result': 'hit',
+            'build_s': 0.0,
+            'copy_s': 0.43,
+        },
+        {
+            'module': 'test_b',
+            'database': 'op_seed_copy_x_gw1_1',
+            'bytes': 99,
+            'result': 'miss',
+            'build_s': 71.23,
+            'copy_s': 2.0,
+        },
     ]
