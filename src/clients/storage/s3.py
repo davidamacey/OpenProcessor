@@ -16,7 +16,7 @@ from concurrent.futures import ThreadPoolExecutor
 from functools import partial
 from itertools import batched
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, BinaryIO
+from typing import TYPE_CHECKING, Any, BinaryIO, NamedTuple
 
 from boto3.s3.transfer import TransferConfig
 from botocore.exceptions import BotoCoreError, ClientError
@@ -28,7 +28,7 @@ from src.clients.storage.scratch import require_inside
 
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Collection, Iterable, Iterator, Sequence
+    from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 
     from src.config.storage import S3StoreSettings
 
@@ -43,6 +43,13 @@ TREE_WORKERS = 8
 TREE_TRANSFER = TransferConfig(max_concurrency=4)
 # Transfers queued at once: a folder of 100,000 files never holds 100,000 pending calls.
 TREE_WINDOW = 4 * TREE_WORKERS
+
+
+class ObjectHead(NamedTuple):
+    """What a ``HeadObject`` answers about one object: its size and the user metadata it was stored with."""
+
+    size: int
+    metadata: dict[str, str]
 
 
 class NoLocalPathError(RuntimeError):
@@ -190,10 +197,31 @@ class S3Store:
         self._upload(path, final_key)
         path.unlink(missing_ok=True)
 
-    def _upload(self, path: Path, key: str, config: TransferConfig | None = None) -> None:
+    def _upload(
+        self,
+        path: Path,
+        key: str,
+        config: TransferConfig | None = None,
+        extra_args: Mapping[str, Any] | None = None,
+    ) -> None:
         """The one upload: boto3's managed ``upload_file`` (multipart above its threshold)."""
-        options = {} if config is None else {'Config': config}
+        options: dict[str, Any] = {} if config is None else {'Config': config}
+        if extra_args:
+            options['ExtraArgs'] = dict(extra_args)
         self._client.upload_file(str(path), self._bucket, self._s3_key(key), **options)
+
+    def put_file(self, path: Path, key: str, metadata: Mapping[str, str] | None = None) -> None:
+        """Upload the file at ``path`` to ``key`` in one managed transfer, with ``metadata`` stored as the
+        object's user metadata (``ExtraArgs['Metadata']``, sent as ``x-amz-meta-*``). The caller's file is
+        left in place."""
+        extra = {'Metadata': dict(metadata)} if metadata else None
+        self._upload(path, key, TREE_TRANSFER, extra)
+
+    def head(self, key: str) -> ObjectHead:
+        """The size and user metadata of ``key`` (one ``HeadObject``); ``FileNotFoundError`` when absent.
+        S3 gives user-metadata names back in lower case."""
+        head = self._head(key)
+        return ObjectHead(size=int(head['ContentLength']), metadata=dict(head.get('Metadata', {})))
 
     def fetch(self, key: str, dest_file: Path) -> None:
         """Download ``key`` into ``dest_file``, a file under the scratch root (boto3's managed
@@ -223,7 +251,7 @@ class S3Store:
         if last is not None and last not in files:
             raise FileNotFoundError(f'the tree {str(folder)!r} holds no file {last!r} to send last')
         ordered = [name for name in sorted(files) if name != last]
-        _run_bounded(
+        run_bounded(
             partial(self._upload, files[name], f'{prefix}/{name}', TREE_TRANSFER)
             for name in ordered
         )
@@ -248,7 +276,7 @@ class S3Store:
             raise FileNotFoundError(f'no objects under {prefix!r}')
         for name in names:
             _segments(name)
-        _run_bounded(
+        run_bounded(
             partial(
                 self._download, f'{prefix}/{name}', dest.joinpath(*name.split('/')), TREE_TRANSFER
             )
@@ -325,7 +353,7 @@ class S3Store:
         return error
 
 
-def _run_bounded(calls: Iterable[Callable[[], None]]) -> None:
+def run_bounded(calls: Iterable[Callable[[], None]]) -> None:
     """Run ``calls`` on at most ``TREE_WORKERS`` threads, ``TREE_WINDOW`` at a time. The first
     failure cancels the calls of its window that have not started and is raised; no later
     window starts."""
