@@ -8,7 +8,6 @@ import uuid
 from typing import Any
 
 import pytest
-from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from src.db.queries.item_filter import FilterScope
@@ -25,13 +24,12 @@ P = f'{_common.config.api_prefix}/projects/default'
 
 @pytest.fixture
 def client(monkeypatch: pytest.MonkeyPatch) -> Any:
-    from _curation_app import mount_curation_routers
+    from _curation_app import shared_curation_app
 
     from src.core.db_session import get_db
     from src.routers.curation import router as curation_router
 
-    app = FastAPI()
-    mount_curation_routers(app, curation_router)
+    app = shared_curation_app(curation_router)
 
     async def no_database() -> Any:  # a dry run enqueues no job, so it opens no session
         yield None

@@ -12,8 +12,7 @@ import uuid
 from unittest.mock import AsyncMock
 
 import pytest
-from _curation_app import SCOPED, mount_curation_routers
-from fastapi import FastAPI
+from _curation_app import SCOPED, shared_curation_app
 from fastapi.testclient import TestClient
 
 from src.db.repos import config as repo
@@ -68,8 +67,7 @@ def world(monkeypatch: pytest.MonkeyPatch) -> dict:
 
 @pytest.fixture
 def client(world: dict) -> TestClient:
-    app = FastAPI()
-    mount_curation_routers(app, curation_router)
+    app = shared_curation_app(curation_router)
     return TestClient(app)
 
 

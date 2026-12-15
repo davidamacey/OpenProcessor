@@ -12,7 +12,6 @@ import uuid
 from typing import TYPE_CHECKING, Any
 
 import pytest
-from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy.dialects import postgresql
 
@@ -119,7 +118,7 @@ def test_a_cursor_this_list_did_not_serve_is_refused(
 def test_the_route_serves_a_page_and_refuses_a_foreign_cursor(
     queue: Callable[[int], _Queue], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from _curation_app import mount_curation_routers
+    from _curation_app import shared_curation_app
 
     from src.routers.curation import ingest_sources, router as curation_router
 
@@ -129,8 +128,7 @@ def test_the_route_serves_a_page_and_refuses_a_foreign_cursor(
         return object()
 
     monkeypatch.setattr(ingest_sources, '_load', load)
-    app = FastAPI()
-    mount_curation_routers(app, curation_router)
+    app = shared_curation_app(curation_router)
     client = TestClient(app)
     base = '/curation/projects/default/ingest/sources/s1/errors'
     first = client.get(base, params={'limit': 10})

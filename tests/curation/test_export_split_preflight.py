@@ -14,7 +14,6 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from _class_registry_fake import InMemoryRegistry
 from _train_run_fakes import install_run_fakes
-from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from src.services.curation import dataset_thresholds as thresholds
@@ -123,13 +122,12 @@ def train_client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
     monkeypatch.setattr('src.services.training.preflight_run.get_class_registry', _registry)
 
     monkeypatch.setattr('src.services.training.preflight_checks.get_class_registry', _registry)
+    from _curation_app import shared_curation_app
+
     from src.core.db_session import get_db
     from src.routers.curation.train import router as train_router
 
-    app = FastAPI()
-    from _curation_app import mount_curation_routers
-
-    mount_curation_routers(app, train_router)
+    app = shared_curation_app(train_router)
     app.dependency_overrides[get_db] = lambda: None  # the item counts are fakes
     return TestClient(app)
 

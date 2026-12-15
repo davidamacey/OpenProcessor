@@ -13,7 +13,6 @@ from typing import Any
 
 import numpy as np
 import pytest
-from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from curation.config_test_stack import record_of
@@ -117,10 +116,9 @@ def _client(docs: dict[str, dict[str, Any]] | None = None) -> TestClient:
 
     _DOCS.clear()
     _DOCS.update(docs or {})
-    app = FastAPI()
-    from _curation_app import mount_curation_routers
+    from _curation_app import shared_curation_app
 
-    mount_curation_routers(app, curation_router)
+    app = shared_curation_app(curation_router)
 
     async def no_session() -> object:
         return object()

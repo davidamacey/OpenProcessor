@@ -10,8 +10,7 @@ import uuid
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
-from _curation_app import mount_curation_routers
-from fastapi import FastAPI
+from _curation_app import shared_curation_app
 from fastapi.testclient import TestClient
 
 from src.core.db_session import get_db
@@ -86,8 +85,7 @@ async def _plates_shown(*_args: Any) -> bool:
 def picture_client(world: PictureWorld, monkeypatch: pytest.MonkeyPatch) -> TestClient:
     from src.routers.curation import images as images_mod
 
-    app = FastAPI()
-    mount_curation_routers(app, images_mod.router, images_mod.crops_router)
+    app = shared_curation_app(images_mod.router, images_mod.crops_router)
     app.state.world = world
     app.dependency_overrides[get_db] = lambda: object()
     monkeypatch.setattr(images_mod, 'project_tx', _no_transaction)

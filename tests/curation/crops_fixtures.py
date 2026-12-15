@@ -56,13 +56,10 @@ def crops(monkeypatch: pytest.MonkeyPatch, registry: InMemoryRegistry):
 
 @pytest.fixture
 def label_client() -> TestClient:
-    from fastapi import FastAPI
+    from _curation_app import shared_curation_app
     from fastapi.testclient import TestClient
 
     from src.routers.curation import router as curation_router
 
-    app = FastAPI()
-    from _curation_app import mount_curation_routers
-
-    mount_curation_routers(app, curation_router)
+    app = shared_curation_app(curation_router)
     return TestClient(app)

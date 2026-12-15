@@ -182,15 +182,12 @@ def test_baselines_file_validates() -> None:
 
 def test_api_default_profile_from_example_path(monkeypatch: pytest.MonkeyPatch) -> None:
     """``OP_BAKEOFF_PROFILE=<example path>`` makes it the (configured) API default."""
-    from fastapi import FastAPI
+    from _curation_app import shared_curation_app
     from fastapi.testclient import TestClient
 
     from src.routers.curation import router as curation_router
 
-    app = FastAPI()
-    from _curation_app import mount_curation_routers
-
-    mount_curation_routers(app, curation_router)
+    app = shared_curation_app(curation_router)
     # The profile rows resolve class names through the registry document; the autouse
     # in-memory registry answers, the client is never used.
     monkeypatch.setenv('OP_BAKEOFF_PROFILE', str(PROFILE))

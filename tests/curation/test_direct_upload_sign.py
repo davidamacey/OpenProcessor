@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, Any
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
-from _curation_app import SCOPED, curation_test_app
+from _curation_app import SCOPED, shared_curation_app
 from botocore.stub import ANY, Stubber
 from fastapi.testclient import TestClient
 
@@ -95,7 +95,7 @@ def signed_params(direct_on: None, monkeypatch: pytest.MonkeyPatch) -> list[dict
 
 
 def _sign_client() -> TestClient:
-    return TestClient(curation_test_app(router))
+    return TestClient(shared_curation_app(router))
 
 
 def _file(name: str = 'a.JPG', size: int = 10 * MIB, content_type: str = 'image/jpeg') -> dict:

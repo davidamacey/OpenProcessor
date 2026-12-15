@@ -13,7 +13,6 @@ from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
-from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from structlog.testing import capture_logs
 
@@ -138,12 +137,11 @@ def test_an_undo_of_a_move_that_dropped_nothing_leaves_later_region_edits_alone(
 
 @pytest.fixture
 def client() -> TestClient:
-    from _curation_app import mount_curation_routers
+    from _curation_app import shared_curation_app
 
     from src.routers.curation import router as curation_router
 
-    app = FastAPI()
-    mount_curation_routers(app, curation_router)
+    app = shared_curation_app(curation_router)
     return TestClient(app)
 
 

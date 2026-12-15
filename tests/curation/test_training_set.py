@@ -12,7 +12,6 @@ from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 import pytest
-from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from src.db.repos.config import RevisionConflictError
@@ -87,7 +86,7 @@ def store(monkeypatch: pytest.MonkeyPatch) -> FakeStore:
 
 @pytest.fixture
 def client(store: FakeStore) -> TestClient:
-    from _curation_app import mount_curation_routers
+    from _curation_app import shared_curation_app
 
     from src.core.db_session import get_db
     from src.routers.curation import router as curation_router
@@ -95,8 +94,7 @@ def client(store: FakeStore) -> TestClient:
     async def no_database() -> AsyncIterator[None]:
         yield None
 
-    app = FastAPI()
-    mount_curation_routers(app, curation_router)
+    app = shared_curation_app(curation_router)
     app.dependency_overrides[get_db] = no_database
     return TestClient(app)
 

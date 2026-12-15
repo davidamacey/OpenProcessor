@@ -16,7 +16,6 @@ from typing import Any, cast
 import numpy as np
 import pytest
 from curation.ingest_fakes import bound_recipe
-from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import text
 
@@ -143,12 +142,11 @@ def world(monkeypatch: pytest.MonkeyPatch) -> Any:
 
 
 def _get(project_slug: str, route: str) -> Any:
-    from _curation_app import mount_curation_routers
+    from _curation_app import shared_curation_app
 
     from src.routers.curation import crops_list, images_view
 
-    app = FastAPI()
-    mount_curation_routers(app, crops_list.router, images_view.router)
+    app = shared_curation_app(crops_list.router, images_view.router)
     with TestClient(app) as client:
         return client.get(f'/curation/projects/{project_slug}/{route}')
 

@@ -148,8 +148,7 @@ async def cards_by_id(
 
 def curation_client(monkeypatch: Any, record: Record) -> Any:
     """The real curation routers over ``record`` (no database: the session dependency yields ``None``)."""
-    from _curation_app import mount_curation_routers
-    from fastapi import FastAPI
+    from _curation_app import shared_curation_app
     from fastapi.testclient import TestClient
 
     from src.core.db_session import get_db
@@ -165,8 +164,7 @@ def curation_client(monkeypatch: Any, record: Record) -> Any:
         'src.routers.curation.clusters.read_partition_state',
         AsyncMock(return_value=PartitionState(serving=True, pending=None)),
     )
-    app = FastAPI()
-    mount_curation_routers(app, curation_router)
+    app = shared_curation_app(curation_router)
     app.dependency_overrides[get_db] = no_database
     return TestClient(app)
 

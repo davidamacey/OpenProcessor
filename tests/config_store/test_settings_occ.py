@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import pytest
 from _config_fixtures import make_project
-from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from fixtures.job_rows import create_default_vector_tables, seed_default_spaces
 
@@ -25,15 +24,14 @@ def _default_project(pg):
 
 @pytest.fixture
 def client(pg_env, _default_project, monkeypatch: pytest.MonkeyPatch) -> TestClient:
-    from _curation_app import mount_curation_routers
+    from _curation_app import shared_curation_app
 
     from src.config.project_context import current_project
     from src.routers.curation import router as curation_router
 
     # the strategy registry counts the fields' coverage on the record, under the bound project's id
     monkeypatch.setattr(current_project().record, 'id', _default_project, raising=False)
-    app = FastAPI()
-    mount_curation_routers(app, curation_router)
+    app = shared_curation_app(curation_router)
     return TestClient(app)
 
 

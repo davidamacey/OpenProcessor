@@ -6,8 +6,7 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
-from _curation_app import mount_curation_routers
-from fastapi import FastAPI
+from _curation_app import shared_curation_app
 from fastapi.testclient import TestClient
 
 
@@ -43,8 +42,7 @@ def client(monkeypatch: pytest.MonkeyPatch, segmenter: dict[str, Any]) -> TestCl
     from src.routers.curation import router as curation_router
 
     monkeypatch.delenv('OP_INGEST_PRIMARY_DETECTOR_MODEL', raising=False)
-    app = FastAPI()
-    mount_curation_routers(app, curation_router)
+    app = shared_curation_app(curation_router)
     return TestClient(app)
 
 

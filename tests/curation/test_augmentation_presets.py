@@ -22,7 +22,6 @@ from unittest.mock import AsyncMock
 import pytest
 from _export_refs import named_export
 from _train_run_fakes import install_run_fakes
-from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from src.services.training import augmentation_presets as catalog
@@ -64,13 +63,12 @@ def app_client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
     fake.search = AsyncMock(return_value={'hits': {'hits': [], 'total': {'value': 0}}})
     fake.count = AsyncMock(return_value={'count': 0})
 
+    from _curation_app import shared_curation_app
+
     from src.core.db_session import get_db
     from src.routers.curation.train import router as train_router
 
-    app = FastAPI()
-    from _curation_app import mount_curation_routers
-
-    mount_curation_routers(app, train_router)
+    app = shared_curation_app(train_router)
     app.dependency_overrides[get_db] = lambda: None  # the run fakes never touch a session
     with _RunsClient(app) as client:
         client.runs = runs

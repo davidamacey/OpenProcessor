@@ -17,7 +17,6 @@ from unittest.mock import AsyncMock
 import psycopg
 import pytest
 from _curation_app import SCOPED
-from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from tests.db._review_seed import SeededClient, seed_items
@@ -141,12 +140,11 @@ async def _write_probe(project: uuid.UUID, crops: dict[str, uuid.UUID]) -> None:
 
 @pytest.fixture
 def client(world, pg_env):
-    from _curation_app import mount_curation_routers
+    from _curation_app import shared_curation_app
 
     from src.routers.curation import router as curation_router
 
-    app = FastAPI()
-    mount_curation_routers(app, curation_router)
+    app = shared_curation_app(curation_router)
     # the sort catalogue still asks the index which sort fields exist (lane S9a removes that)
     fake = AsyncMock()
     fake.search = AsyncMock(side_effect=lambda **kw: _coverage_search(**kw))

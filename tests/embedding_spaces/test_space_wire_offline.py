@@ -13,8 +13,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
-from _curation_app import SCOPED, mount_curation_routers
-from fastapi import FastAPI
+from _curation_app import SCOPED, shared_curation_app
 from fastapi.testclient import TestClient
 
 from src.core.db_session import get_db
@@ -62,8 +61,7 @@ def client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
     monkeypatch.setattr('src.routers.curation.embedding_spaces.current_project_id', uuid.uuid4)
     monkeypatch.setattr(spaces, 'list_project_spaces', list_project_spaces)
     monkeypatch.setattr(views, 'with_models', with_models)
-    app = FastAPI()
-    mount_curation_routers(app, curation_router)
+    app = shared_curation_app(curation_router)
 
     async def no_session():
         yield object()

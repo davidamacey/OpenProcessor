@@ -23,7 +23,6 @@ from unittest.mock import AsyncMock
 import pytest
 from _class_registry_fake import InMemoryRegistry, use_registry
 from _train_run_fakes import install_run_fakes
-from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from curation._promote_start_fake import install as install_start_fake
@@ -56,12 +55,11 @@ def app_client(
     monkeypatch: pytest.MonkeyPatch,
 ):
 
+    from _curation_app import shared_curation_app
+
     from src.routers.curation.train import router as curation_train_router
 
-    app = FastAPI()
-    from _curation_app import mount_curation_routers
-
-    mount_curation_routers(app, curation_train_router)
+    app = shared_curation_app(curation_train_router)
 
     with TestClient(app) as client:
         yield client

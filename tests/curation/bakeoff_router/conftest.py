@@ -8,7 +8,6 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 from _train_run_fakes import install_run_fakes
-from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 
@@ -72,12 +71,11 @@ def env(
 
 @pytest.fixture
 def client() -> TestClient:
+    from _curation_app import shared_curation_app
+
     from src.routers.curation import router as curation_router
 
-    app = FastAPI()
-    from _curation_app import mount_curation_routers
-
-    mount_curation_routers(app, curation_router)
+    app = shared_curation_app(curation_router)
     # The registry-reading routes take the OpenSearch dependency; the in-memory registry
     # needs no cluster behind it.
 

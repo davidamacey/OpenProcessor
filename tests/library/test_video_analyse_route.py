@@ -11,7 +11,6 @@ from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 import pytest
-from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from src.core.exceptions import RequestRejectedError
@@ -28,7 +27,7 @@ SELECTION = {'selection': {'image_ids': ['a' * 32]}}
 
 @pytest.fixture
 def api(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
-    from _curation_app import mount_curation_routers
+    from _curation_app import shared_curation_app
 
     from src.core.db_session import get_db
     from src.routers.curation import (
@@ -59,8 +58,7 @@ def api(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     async def no_database() -> AsyncIterator[None]:
         yield None
 
-    app = FastAPI()
-    mount_curation_routers(app, curation_router)
+    app = shared_curation_app(curation_router)
     app.dependency_overrides[get_db] = no_database
     return SimpleNamespace(client=TestClient(app), calls=seen)
 

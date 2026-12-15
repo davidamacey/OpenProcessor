@@ -17,7 +17,6 @@ from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 from _class_registry_fake import InMemoryRegistry
-from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from curation.proposal_docs import proposal_ids_stand_in
@@ -42,7 +41,7 @@ def _ids(count: int) -> list[str]:
 
 
 def _client(count: int, monkeypatch: pytest.MonkeyPatch) -> tuple[TestClient, dict[str, Any]]:
-    from _curation_app import mount_curation_routers
+    from _curation_app import shared_curation_app
 
     from src.core.db_session import get_db
     from src.routers.curation import router as curation_router
@@ -72,8 +71,7 @@ def _client(count: int, monkeypatch: pytest.MonkeyPatch) -> tuple[TestClient, di
     monkeypatch.setattr(review_resolve, 'current_project_id', lambda: uuid.UUID(int=1))
     monkeypatch.setattr(review_resolve, 'resolve_items', resolve)
     monkeypatch.setattr(review_resolve, 'queue_resolve_job', queue)
-    app = FastAPI()
-    mount_curation_routers(app, curation_router)
+    app = shared_curation_app(curation_router)
     app.dependency_overrides[get_db] = lambda: None
     monkeypatch.setattr(review_resolve, '_pending_crop_ids', proposal_ids_stand_in(docs))
     return TestClient(app), {'widget': registry.load().classes[0].class_id, **seen}

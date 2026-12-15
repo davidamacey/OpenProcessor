@@ -5,8 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
-from _curation_app import mount_curation_routers
-from fastapi import FastAPI
+from _curation_app import shared_curation_app
 from fastapi.testclient import TestClient
 
 from src.core.db_session import get_db
@@ -30,8 +29,7 @@ def seen(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
 
     monkeypatch.setattr(health_report, 'read_report', read_report)
     monkeypatch.setattr(library_running, 'current_project_id', lambda: 1)
-    got['_app'] = app = FastAPI()
-    mount_curation_routers(app, library_running.router)
+    got['_app'] = app = shared_curation_app(library_running.router)
     app.dependency_overrides[get_db] = no_session
     app.dependency_overrides[require_library] = lambda: None
     return got

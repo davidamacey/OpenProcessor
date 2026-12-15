@@ -7,7 +7,6 @@ from types import SimpleNamespace
 from typing import TYPE_CHECKING
 from unittest.mock import AsyncMock
 
-from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 
@@ -16,13 +15,12 @@ if TYPE_CHECKING:
 
 
 def _client() -> TestClient:
+    from _curation_app import shared_curation_app
+
     from src.core.db_session import get_db
     from src.routers.curation import router as curation_router
 
-    app = FastAPI()
-    from _curation_app import mount_curation_routers
-
-    mount_curation_routers(app, curation_router)
+    app = shared_curation_app(curation_router)
 
     async def no_database():  # the refusals under test come before any job row
         yield None

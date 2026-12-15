@@ -7,7 +7,6 @@ from typing import Any
 
 import pytest
 from config_store.memory_settings import current
-from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 
@@ -17,12 +16,11 @@ INGEST_URL = '/curation/projects/default/ingest/policy'
 
 @pytest.fixture
 def client(monkeypatch: pytest.MonkeyPatch):
-    from _curation_app import mount_curation_routers
+    from _curation_app import shared_curation_app
 
     from src.routers.curation import router as curation_router
 
-    app = FastAPI()
-    mount_curation_routers(app, curation_router)
+    app = shared_curation_app(curation_router)
     with TestClient(app) as c:
         yield c
 

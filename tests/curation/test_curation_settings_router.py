@@ -13,7 +13,6 @@ from typing import TYPE_CHECKING
 
 import pytest
 from config_store.memory_settings import install, revision_aware
-from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from tests.curation.field_coverage_fakes import bind_app
@@ -25,12 +24,11 @@ if TYPE_CHECKING:
 
 @pytest.fixture
 def app_client(monkeypatch: pytest.MonkeyPatch, memory_settings) -> TestClient:
+    from _curation_app import shared_curation_app
+
     from src.routers.curation import router as curation_router
 
-    app = FastAPI()
-    from _curation_app import mount_curation_routers
-
-    mount_curation_routers(app, curation_router)
+    app = shared_curation_app(curation_router)
     bind_app(
         app, monkeypatch
     )  # no field is counted: every coverage is unknown, which the PUT lets through
@@ -173,10 +171,9 @@ def app_client_config_store(monkeypatch: pytest.MonkeyPatch) -> TestClient:
         ModelControlService, 'get_repository_index', lambda _self: _fake_repo_index()
     )
 
-    app = FastAPI()
-    from _curation_app import mount_curation_routers
+    from _curation_app import shared_curation_app
 
-    mount_curation_routers(app, curation_router)
+    app = shared_curation_app(curation_router)
     bind_app(app, monkeypatch)
     install(monkeypatch)
     return revision_aware(TestClient(app))

@@ -13,7 +13,6 @@ from unittest.mock import AsyncMock, MagicMock
 from urllib.parse import parse_qs
 
 import pytest
-from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from src.db.repos.dataset_exports import ExportRecord
@@ -489,7 +488,7 @@ def test_coverage_rows_name_each_active_class_with_zeros_for_one_without_items()
 
 
 def test_the_route_serves_the_checklist(monkeypatch: pytest.MonkeyPatch) -> None:
-    from _curation_app import mount_curation_routers
+    from _curation_app import shared_curation_app
 
     from src.core.db_session import get_db
     from src.routers.curation import _common, quality, router as curation_router
@@ -511,8 +510,7 @@ def test_the_route_serves_the_checklist(monkeypatch: pytest.MonkeyPatch) -> None
     monkeypatch.setattr(quality, 'gather_facts', facts)
     monkeypatch.setattr(quality, 'near_dup_status', near)
     monkeypatch.setattr(quality, 'current_project_id', lambda: 'p')
-    app = FastAPI()
-    mount_curation_routers(app, curation_router)
+    app = shared_curation_app(curation_router)
     app.dependency_overrides[_common._registry_dep] = lambda: _Snapshot()
     app.dependency_overrides[get_db] = no_database
     resp = TestClient(app).get('/curation/projects/default/quality/readiness')

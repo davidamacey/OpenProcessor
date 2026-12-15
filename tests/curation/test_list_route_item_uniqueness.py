@@ -30,13 +30,11 @@ PREFIX = '/curation/projects/{project}'
 
 
 def _app() -> FastAPI:
-    from _curation_app import mount_curation_routers
+    from _curation_app import shared_curation_app
 
     from src.routers.curation import router as curation_router
 
-    app = FastAPI()
-    mount_curation_routers(app, curation_router)
-    return app
+    return shared_curation_app(curation_router)
 
 
 def _list_routes(schema: dict[str, Any]) -> dict[str, dict[str, Any]]:

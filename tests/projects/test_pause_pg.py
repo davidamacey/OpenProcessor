@@ -7,7 +7,6 @@ import asyncio
 from typing import TYPE_CHECKING
 
 import pytest
-from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from psycopg.types.json import Jsonb
 
@@ -42,12 +41,11 @@ def registry() -> ProjectRegistry:
 
 @pytest.fixture
 def app_client(registry: ProjectRegistry):
+    from _curation_app import shared_curation_app
+
     import src.routers.curation._project_pause as pause_mod
 
-    app = FastAPI()
-    from _curation_app import mount_curation_routers
-
-    mount_curation_routers(app, pause_mod.router)
+    app = shared_curation_app(pause_mod.router)
     with TestClient(app) as client:
         yield client
 

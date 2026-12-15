@@ -18,7 +18,6 @@ import uuid
 
 import pytest
 from config_store.memory_settings import revision_aware
-from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from tests._fake_args import fake_session
@@ -27,12 +26,11 @@ from tests.curation.field_coverage_fakes import bind_app
 
 @pytest.fixture
 def app_client(monkeypatch: pytest.MonkeyPatch, memory_settings) -> TestClient:
+    from _curation_app import shared_curation_app
+
     from src.routers.curation import router as curation_router
 
-    app = FastAPI()
-    from _curation_app import mount_curation_routers
-
-    mount_curation_routers(app, curation_router)
+    app = shared_curation_app(curation_router)
     bind_app(app, monkeypatch)
     return revision_aware(TestClient(app))
 

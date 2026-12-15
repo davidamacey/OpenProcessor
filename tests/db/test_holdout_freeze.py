@@ -17,7 +17,6 @@ import psycopg
 import pytest
 from _item_read_support import fill_item_summary, new_project, seed_item_rows, seed_photos
 from _site_plan import plan_of
-from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from fixtures.seed_cache import Seed, seed_handle
 from test_audit_reads import _machine_label
@@ -51,13 +50,12 @@ def cohort(seeded: Seeded) -> Seeded:
 
 @pytest.fixture
 def client(world: uuid.UUID) -> Iterator[TestClient]:
-    from _curation_app import mount_curation_routers
+    from _curation_app import shared_curation_app
 
     from src.routers.curation import router as curation_router
     from src.routers.curation.near_dup_gate import require_near_dup_freezable
 
-    app = FastAPI()
-    mount_curation_routers(app, curation_router)
+    app = shared_curation_app(curation_router)
     # a fresh near-duplicate state (the refusal itself is covered in tests/near_duplicates)
     app.dependency_overrides[require_near_dup_freezable] = lambda: None
     with TestClient(app) as test_client:

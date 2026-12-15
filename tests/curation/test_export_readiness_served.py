@@ -9,7 +9,6 @@ from typing import TYPE_CHECKING
 from unittest.mock import AsyncMock
 
 import pytest
-from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from src.core.db_session import get_db
@@ -52,7 +51,7 @@ def count(monkeypatch: pytest.MonkeyPatch, choice: AsyncMock) -> AsyncMock:
 
 @pytest.fixture
 def client(monkeypatch: pytest.MonkeyPatch, count: AsyncMock) -> TestClient:
-    from _curation_app import mount_curation_routers
+    from _curation_app import shared_curation_app
 
     from src.routers.curation import router as curation_router
 
@@ -61,8 +60,7 @@ def client(monkeypatch: pytest.MonkeyPatch, count: AsyncMock) -> TestClient:
         'src.routers.curation.export._resolve_current_export_dir',
         lambda: (_ for _ in ()).throw(FileNotFoundError()),
     )
-    app = FastAPI()
-    mount_curation_routers(app, curation_router)
+    app = shared_curation_app(curation_router)
     app.dependency_overrides[get_db] = lambda: None  # the count is a fake; it reads no session
     return TestClient(app)
 

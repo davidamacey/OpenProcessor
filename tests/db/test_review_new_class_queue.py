@@ -16,7 +16,6 @@ from unittest.mock import AsyncMock
 
 import pytest
 from _curation_app import SCOPED
-from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from tests.db._review_seed import seed_items
@@ -48,10 +47,9 @@ def served(world):
 
     fake = AsyncMock()
     fake.search = AsyncMock(return_value={'hits': {'hits': [], 'total': {'value': 1}}})
-    app = FastAPI()
-    from _curation_app import mount_curation_routers
+    from _curation_app import shared_curation_app
 
-    mount_curation_routers(app, curation_router)
+    app = shared_curation_app(curation_router)
     with TestClient(app) as client:
         crops = seed_items(world, SPECS)
         names = {v.hex: k for k, v in crops.items()}

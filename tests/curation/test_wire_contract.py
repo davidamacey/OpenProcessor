@@ -11,7 +11,6 @@ from typing import Any
 
 import pytest
 from _embedding_registry_fake import default_space
-from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from src.config.project_context import project_api_base
@@ -30,12 +29,11 @@ ITEM_WIRE_KEYS = frozenset(ItemDoc.model_fields)
 
 
 def _client() -> TestClient:
+    from _curation_app import shared_curation_app
+
     from src.routers.curation import router as curation_router
 
-    app = FastAPI()
-    from _curation_app import mount_curation_routers
-
-    mount_curation_routers(app, curation_router)
+    app = shared_curation_app(curation_router)
     return TestClient(app)
 
 
@@ -106,10 +104,9 @@ def test_region_write_responses_use_wire_names(monkeypatch: pytest.MonkeyPatch) 
         return region_writes.OneWrite(wire_item, {'embedded': 1, 'pending': 0})
 
     monkeypatch.setattr(regions_boxes_edit, 'write_one', write_one)
-    app = FastAPI()
-    from _curation_app import mount_curation_routers
+    from _curation_app import shared_curation_app
 
-    mount_curation_routers(app, curation_router)
+    app = shared_curation_app(curation_router)
     with TestClient(app) as client:
         r = client.put(
             f'{_common.config.api_prefix}/projects/default/crops/crop-1/regions',
@@ -213,14 +210,13 @@ async def test_worker_region_events_reach_subscribers_with_status(
 ) -> None:
     """End to end: the SAM worker reads the status under the storage name,
     POSTs it, and the published event still carries ``region_status``."""
+    from _curation_app import shared_curation_app
+
     from scripts.curation.worker import bulk_writer
     from scripts.curation.worker.state import _ItemTask
     from src.routers.curation import router as curation_router
 
-    app = FastAPI()
-    from _curation_app import mount_curation_routers
-
-    mount_curation_routers(app, curation_router)
+    app = shared_curation_app(curation_router)
     api = TestClient(app)
 
     class _ForwardingClient:

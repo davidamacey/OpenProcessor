@@ -8,7 +8,6 @@ from typing import Any
 
 import pytest
 from _class_registry_fake import InMemoryRegistry
-from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from curation._ingest_profile_world import Pool, body
@@ -53,12 +52,11 @@ def world(monkeypatch: pytest.MonkeyPatch, tmp_path: Any, labels: str) -> Any:
     pool = Pool()
     monkeypatch.setattr('src.app.resources.get_async_triton_pool', lambda: pool)
     monkeypatch.setattr('src.app.resources.get_frame_engine_pool', lambda: pool)
-    from _curation_app import mount_curation_routers
+    from _curation_app import shared_curation_app
 
     from src.routers.curation import router as curation_router
 
-    app = FastAPI()
-    mount_curation_routers(app, curation_router)
+    app = shared_curation_app(curation_router)
     with TestClient(app) as client:
         yield client, fake, pool, registry
 

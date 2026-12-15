@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import pytest
 from _curation_app import SCOPED
-from fastapi import FastAPI
 
 from src.domain.wire_ids import to_wire
 from tests.db._review_seed import SeededClient, seed_items
@@ -22,12 +21,11 @@ CHECK_MACHINE = {'filter': {'review_tab': 'check_machine'}}
 
 @pytest.fixture
 def client(world):
-    from _curation_app import mount_curation_routers
+    from _curation_app import shared_curation_app
 
     from src.routers.curation import router as curation_router
 
-    app = FastAPI()
-    mount_curation_routers(app, curation_router)
+    app = shared_curation_app(curation_router)
     with SeededClient(app) as c:
         c.crops = seed_items(world, _states())
         yield c

@@ -27,7 +27,6 @@ from unittest.mock import AsyncMock
 
 import numpy as np
 import pytest
-from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from src.schemas.jobs import JobView
@@ -299,10 +298,9 @@ def crops_app_client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
     from src.routers.curation import router as curation_router
 
     fake_os = AsyncMock()
-    app = FastAPI()
-    from _curation_app import mount_curation_routers
+    from _curation_app import shared_curation_app
 
-    mount_curation_routers(app, curation_router)
+    app = shared_curation_app(curation_router)
 
     async def no_database():
         yield None
@@ -428,10 +426,9 @@ def select_app_client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
     monkeypatch.setattr('src.routers.curation.select.current_project_id', lambda: 'project-id')
     monkeypatch.setenv('OP_SELECT_DIVERSE_ENABLED', '1')
 
-    app = FastAPI()
-    from _curation_app import mount_curation_routers
+    from _curation_app import shared_curation_app
 
-    mount_curation_routers(app, curation_router)
+    app = shared_curation_app(curation_router)
     fake_os = AsyncMock()
 
     async def no_database():

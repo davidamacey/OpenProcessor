@@ -15,7 +15,6 @@ from typing import Any
 from unittest.mock import AsyncMock
 
 import pytest
-from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.pool import NullPool
@@ -31,13 +30,12 @@ CROP = '00000000000000000000000000000001'
 
 
 def _client(session: Any = None) -> TestClient:
+    from _curation_app import shared_curation_app
+
     from src.core.db_session import install_database_error_handlers
     from src.routers.curation import router as curation_router
 
-    app = FastAPI()
-    from _curation_app import mount_curation_routers
-
-    mount_curation_routers(app, curation_router)
+    app = shared_curation_app(curation_router)
     install_database_error_handlers(app)
     if session is not None:
         from src.core.db_session import get_db

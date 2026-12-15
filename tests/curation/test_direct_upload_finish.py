@@ -10,7 +10,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 import pytest
-from _curation_app import SCOPED, curation_test_app
+from _curation_app import SCOPED, shared_curation_app
 from botocore.stub import Stubber
 from fastapi.testclient import TestClient
 
@@ -91,7 +91,7 @@ def ingested(monkeypatch: pytest.MonkeyPatch) -> list[list[ObjectRef]]:
 
 def _finish(*files: dict[str, Any], **extra: Any) -> Any:
     body = {'files': list(files), **extra}
-    return TestClient(curation_test_app(router)).post(FINISH_URL, json=body)
+    return TestClient(shared_curation_app(router)).post(FINISH_URL, json=body)
 
 
 def _post_file(index: int, name: str = 'a.jpg', identifier: str | None = None) -> dict[str, Any]:
@@ -530,14 +530,14 @@ def test_the_photos_own_names_reach_the_ingest_in_the_order_of_the_refs(
     ],
 )
 def test_a_malformed_request_is_422(store: Stubber, body: dict[str, Any]) -> None:
-    resp = TestClient(curation_test_app(router)).post(FINISH_URL, json=body)
+    resp = TestClient(shared_curation_app(router)).post(FINISH_URL, json=body)
     assert resp.status_code == 422
     store.assert_no_pending_responses()
 
 
 @pytest.mark.parametrize('upload_id', ['0123', UPLOAD_ID.upper(), UPLOAD_ID + '0', 'g' * 32])
 def test_an_upload_id_that_is_not_32_lowercase_hex_is_422(store: Stubber, upload_id: str) -> None:
-    resp = TestClient(curation_test_app(router)).post(
+    resp = TestClient(shared_curation_app(router)).post(
         f'{SCOPED}/uploads/direct/{upload_id}/finish', json={'files': [_post_file(0)]}
     )
     assert resp.status_code == 422

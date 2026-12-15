@@ -11,8 +11,7 @@ from typing import Any
 
 import pytest
 from _class_registry_fake import InMemoryRegistry, use_registry
-from _curation_app import mount_curation_routers
-from fastapi import FastAPI
+from _curation_app import shared_curation_app
 from fastapi.testclient import TestClient
 
 from src.domain.class_registry import RegistryClassEntry
@@ -37,8 +36,7 @@ def client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
         validated_test_holdout={0: 1},
         validated_excluded={0: 0},
     )
-    app = FastAPI()
-    mount_curation_routers(app, router)
+    app = shared_curation_app(router)
     serve_class_counts(app, monkeypatch, lambda: (0, 0, 0), listing=lambda: counts)
     return TestClient(app)
 

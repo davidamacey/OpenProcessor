@@ -6,7 +6,6 @@ from types import SimpleNamespace
 from typing import TYPE_CHECKING
 from unittest.mock import AsyncMock
 
-from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from src.services.curation.class_counts import ClassCounts
@@ -22,7 +21,7 @@ URL = '/curation/projects/default/next_steps'
 
 
 def _client(monkeypatch: pytest.MonkeyPatch, facts: WorkflowFacts) -> TestClient:
-    from _curation_app import mount_curation_routers
+    from _curation_app import shared_curation_app
 
     from src.core.db_session import get_db
     from src.routers.curation import router as curation_router, workflow_steps
@@ -37,8 +36,7 @@ def _client(monkeypatch: pytest.MonkeyPatch, facts: WorkflowFacts) -> TestClient
     async def no_database() -> AsyncIterator[None]:
         yield None
 
-    app = FastAPI()
-    mount_curation_routers(app, curation_router)
+    app = shared_curation_app(curation_router)
     app.dependency_overrides[get_db] = no_database
     return TestClient(app)
 

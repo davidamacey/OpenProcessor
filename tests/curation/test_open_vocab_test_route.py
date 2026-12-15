@@ -7,9 +7,8 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from _curation_app import mount_curation_routers
+from _curation_app import shared_curation_app
 from _engine_fake import HEIGHT, WIDTH, FakeEngine, install as install_fake_engine
-from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from curation.open_vocab_fixtures import BOX, FakeSegmenter, cand, install_cutting_engine
@@ -41,8 +40,7 @@ def env(tmp_path: Any, monkeypatch: pytest.MonkeyPatch, photo_front: Any) -> dic
     monkeypatch.setattr('src.routers.curation.open_vocab_test.segment_image_prompts_http', seg)
     monkeypatch.delenv('OP_INGEST_PRIMARY_DETECTOR_MODEL', raising=False)
     monkeypatch.delenv('OP_SEGMENTER_URL', raising=False)
-    app = FastAPI()
-    mount_curation_routers(app, curation_router)
+    app = shared_curation_app(curation_router)
     return {
         'client': TestClient(app),
         'seg': seg,

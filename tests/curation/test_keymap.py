@@ -8,8 +8,7 @@ from typing import Any
 
 import pytest
 from _class_registry_fake import InMemoryRegistry
-from _curation_app import mount_curation_routers
-from fastapi import FastAPI
+from _curation_app import shared_curation_app
 from fastapi.testclient import TestClient
 
 from curation._cropwright_action_ids import CROPWRIGHT_ACTION_IDS
@@ -292,8 +291,7 @@ def client(registry: InMemoryRegistry, monkeypatch: pytest.MonkeyPatch):
 
     from src.routers.curation import router as curation_router
 
-    app = FastAPI()
-    mount_curation_routers(app, curation_router)
+    app = shared_curation_app(curation_router)
     serve_class_counts(app, monkeypatch, lambda: (0, 0, 0))
     with TestClient(app) as c:
         yield c
@@ -485,8 +483,7 @@ def test_keymap_save_failure_is_a_500_and_the_class_hotkey_survives(
     monkeypatch.setattr('src.routers.curation.get_class_registry', lambda: registry)
     from src.routers.curation import router as curation_router
 
-    app = FastAPI()
-    mount_curation_routers(app, curation_router)
+    app = shared_curation_app(curation_router)
     with TestClient(app, raise_server_exceptions=False) as c:
         response = c.put(
             f'{PREFIX}/keymap',

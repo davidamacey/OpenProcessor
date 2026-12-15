@@ -6,9 +6,8 @@ from __future__ import annotations
 from unittest.mock import AsyncMock
 
 import pytest
-from _curation_app import mount_curation_routers
+from _curation_app import shared_curation_app
 from config_store.memory_settings import revision_aware
-from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from curation.region_profile_app import scripted_impact
@@ -34,8 +33,7 @@ def app_client(monkeypatch):
         AsyncMock(return_value=None),
     )
 
-    app = FastAPI()
-    mount_curation_routers(app, curation_router)
+    app = shared_curation_app(curation_router)
     from src.core.db_session import get_db
 
     app.dependency_overrides[get_db] = lambda: None

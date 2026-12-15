@@ -161,12 +161,12 @@ def test_requested_name_with_reserved_separator_is_rejected(
     del not_stale_registry
     no_database(monkeypatch)
 
-    from _curation_app import SCOPED, curation_test_app
+    from _curation_app import SCOPED, shared_curation_app
     from fastapi.testclient import TestClient
 
     from src.routers.curation.train import router as curation_train_router
 
-    app = curation_test_app(curation_train_router)
+    app = shared_curation_app(curation_train_router)
 
     with TestClient(app) as client:
         resp = client.post(

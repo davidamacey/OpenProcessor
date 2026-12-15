@@ -7,8 +7,7 @@ import uuid
 from typing import TYPE_CHECKING, Any
 
 import pytest
-from _curation_app import SCOPED, mount_curation_routers
-from fastapi import FastAPI
+from _curation_app import SCOPED, shared_curation_app
 from fastapi.testclient import TestClient
 
 from scripts.curation._project_worker_utils import REGION_STAGE_PAUSED_FLAG_NAME
@@ -36,8 +35,7 @@ def env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     monkeypatch.setattr(region_stage_control, 'pending_region_counts', record.pending)
     monkeypatch.setattr(region_stage_control, 'count_items', record.count)
     monkeypatch.setattr(region_stage_control, 'project_tx', _no_tx)
-    app = FastAPI()
-    mount_curation_routers(app, curation_router)
+    app = shared_curation_app(curation_router)
 
     async def no_session() -> Any:
         yield object()

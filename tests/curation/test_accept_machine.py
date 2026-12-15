@@ -11,7 +11,6 @@ from typing import TYPE_CHECKING, Any, cast
 from unittest.mock import AsyncMock
 
 import pytest
-from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from curation.seen_fakes import seen
@@ -321,7 +320,7 @@ URL = '/curation/projects/default/label_ops/accept_machine'
 
 
 def _client(monkeypatch: pytest.MonkeyPatch, db: sqlite3.Connection) -> TestClient:
-    from _curation_app import mount_curation_routers
+    from _curation_app import shared_curation_app
 
     from src.routers.curation import _common, label_ops as router_module, router as curation_router
 
@@ -333,8 +332,7 @@ def _client(monkeypatch: pytest.MonkeyPatch, db: sqlite3.Connection) -> TestClie
         async def snapshot(self) -> Any:
             return SimpleNamespace(classes=REGISTRY)
 
-    app = FastAPI()
-    mount_curation_routers(app, curation_router)
+    app = shared_curation_app(curation_router)
     app.dependency_overrides[_common._registry_dep] = lambda: _Snapshot()
     bind(app, monkeypatch, db, router_module, accept_machine_module)
     return TestClient(app)

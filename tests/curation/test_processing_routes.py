@@ -13,7 +13,6 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 from _switch_sets import faces_switch
-from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from curation._processing_fakes import PROJECT, FakeSettings, _no_tx
@@ -62,7 +61,7 @@ def fake(monkeypatch: pytest.MonkeyPatch) -> FakeSettings:
 
 
 def _client(monkeypatch: pytest.MonkeyPatch, kind: str) -> TestClient:
-    from _curation_app import mount_curation_routers
+    from _curation_app import shared_curation_app
 
     from src.core.db_session import get_db
     from src.routers.curation import processing as router_module, router as curation_router
@@ -75,8 +74,7 @@ def _client(monkeypatch: pytest.MonkeyPatch, kind: str) -> TestClient:
     async def no_database() -> Any:
         yield None
 
-    app = FastAPI()
-    mount_curation_routers(app, curation_router)
+    app = shared_curation_app(curation_router)
     app.dependency_overrides[get_db] = no_database
     return TestClient(app)
 

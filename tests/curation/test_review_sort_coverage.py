@@ -15,7 +15,6 @@ from unittest.mock import AsyncMock
 
 import pytest
 from config_store.memory_settings import install as install_settings, revision_aware
-from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from tests._fake_args import fake_session
@@ -137,13 +136,12 @@ async def test_explicit_sort_is_honored_even_at_zero_coverage(probe: Probe) -> N
 
 
 def _settings_client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
-    from _curation_app import mount_curation_routers
+    from _curation_app import shared_curation_app
 
     from src.core.db_session import get_db
     from src.routers.curation import router as curation_router, settings
 
-    app = FastAPI()
-    mount_curation_routers(app, curation_router)
+    app = shared_curation_app(curation_router)
 
     async def no_database() -> Any:
         yield None

@@ -19,11 +19,10 @@ from typing import TYPE_CHECKING, Any
 
 import psycopg
 import pytest
-from _curation_app import SCOPED, mount_curation_routers
+from _curation_app import SCOPED, shared_curation_app
 from _exclusion_worlds import _sql
 from _memories_world import bound, meanings_off
 from _today_world import TERMS, seed_memory
-from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
@@ -236,8 +235,7 @@ def test_the_ranking_modules_name_no_exclusion() -> None:
 
 @pytest.mark.parametrize('method', ['put', 'post', 'patch', 'delete'])
 def test_no_generic_config_route_serves_the_ranking_document(method: str) -> None:
-    app = FastAPI()
-    mount_curation_routers(app, curation_router)
+    app = shared_curation_app(curation_router)
     client = TestClient(app)
     for path in (
         f'{SCOPED}/memories_rankings/default',

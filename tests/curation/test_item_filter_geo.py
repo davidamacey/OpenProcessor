@@ -6,7 +6,6 @@ import uuid
 from typing import Any
 
 import pytest
-from fastapi import FastAPI
 from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 
@@ -47,13 +46,12 @@ def _policy(monkeypatch: pytest.MonkeyPatch, policy: str = 'store') -> None:
 
 
 def _client(monkeypatch: pytest.MonkeyPatch, policy: str = 'store') -> TestClient:
-    from _curation_app import mount_curation_routers
+    from _curation_app import shared_curation_app
 
     from src.core.db_session import get_db
 
     _policy(monkeypatch, policy)
-    app = FastAPI()
-    mount_curation_routers(app, curation_router)
+    app = shared_curation_app(curation_router)
 
     async def no_database() -> Any:
         yield None

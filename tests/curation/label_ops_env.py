@@ -7,7 +7,6 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from _class_registry_fake import InMemoryRegistry
-from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from src.config.project_context import current_project_id
@@ -133,7 +132,7 @@ class OpsEnv:
 
 
 def build_env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> OpsEnv:
-    from _curation_app import SCOPED, mount_curation_routers
+    from _curation_app import SCOPED, shared_curation_app
 
     import src.config.curation_accessors as accessors
     from src.routers.curation import _common, crops_write, router
@@ -143,6 +142,6 @@ def build_env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> OpsEnv:
     registry = InMemoryRegistry()
     class_ids = {name: registry.add(name) for name in ('widget', 'gadget', 'gizmo')}
     monkeypatch.setattr(crops_write, 'get_class_registry', lambda: registry)
-    app = mount_curation_routers(FastAPI(), router)
+    app = shared_curation_app(router)
     app.dependency_overrides[_common._registry_dep] = lambda: registry
     return OpsEnv(TestClient(app, raise_server_exceptions=False), registry, class_ids, SCOPED)
