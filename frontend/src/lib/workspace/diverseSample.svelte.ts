@@ -137,5 +137,3 @@ export function createDiverseSample(host: Host) {
     },
   };
 }
-
-export type DiverseSample = ReturnType<typeof createDiverseSample>;

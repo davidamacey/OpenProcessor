@@ -167,5 +167,3 @@ export function createClassPicker(opts: ClassPickerOptions) {
     onKeydown,
   };
 }
-
-export type ClassPickerController = ReturnType<typeof createClassPicker>;

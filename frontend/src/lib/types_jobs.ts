@@ -66,8 +66,3 @@ export interface JobPage {
   items: JobView[];
   next_cursor?: string | null;
 }
-
-/** The 202 body of a route that starts a job (`job_id` is the `JobView.id`). */
-export interface JobStarted {
-  job_id: string;
-}

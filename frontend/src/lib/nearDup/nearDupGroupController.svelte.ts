@@ -92,5 +92,3 @@ export function createNearDupGroupController(level: NearDupLevel, groupId: strin
     dispose,
   };
 }
-
-export type NearDupGroupController = ReturnType<typeof createNearDupGroupController>;

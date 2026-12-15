@@ -307,22 +307,6 @@ export function subscribeLibraryEvents(
 // dashboard now updates on push without burning CPU when nothing is
 // happening on the pipeline.
 
-export interface PipelineSnapshotEvent {
-  type: 'snapshot';
-  state: Record<string, unknown>;
-  stats: Record<string, unknown>;
-}
-
-export interface PipelineStateEvent {
-  type: 'state';
-  state: Record<string, unknown>;
-}
-
-export interface PipelineStatsEvent {
-  type: 'stats';
-  stats: Record<string, unknown>;
-}
-
 export interface PipelineSubscribeOptions {
   onSnapshot?: (state: Record<string, unknown>, stats: Record<string, unknown>) => void;
   onState?: (state: Record<string, unknown>) => void;

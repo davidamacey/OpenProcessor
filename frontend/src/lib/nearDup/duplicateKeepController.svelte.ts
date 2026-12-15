@@ -107,5 +107,3 @@ export function createDuplicateKeepController(groupId: string, onkept: () => voi
     dispose,
   };
 }
-
-export type DuplicateKeepController = ReturnType<typeof createDuplicateKeepController>;

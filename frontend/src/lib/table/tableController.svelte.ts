@@ -182,5 +182,3 @@ export function createTableController(deps: TableDeps) {
     },
   };
 }
-
-export type TableController = ReturnType<typeof createTableController>;
