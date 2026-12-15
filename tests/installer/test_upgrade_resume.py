@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING
 import pytest
 from installer_harness import PROJECT, RELEASE, add_release, install, installed_version
 from installer_snapshots import LATER, NEXT
+from test_cli_project import cli
 
 
 if TYPE_CHECKING:
@@ -196,3 +197,30 @@ def test_rollback_after_an_interrupted_upgrade_restores_the_old_install_and_the_
     state = _state(inst)
     assert state['version'] == RELEASE
     assert not any(k in state for k in RECORD)
+
+
+def test_start_after_a_no_start_upgrade_clears_the_record_once_the_api_is_ready(
+    shimmed: Shimmed, restore: Restore
+) -> None:
+    """`--no-start` leaves the record (nothing was migrated or probed); the first `start` that passes the
+    readiness wait is the health check that ends the upgrade, the rule of the installer's own run."""
+    inst = restore('interrupted_upgrade', shimmed)
+    assert all(k in _state(inst) for k in RECORD)
+    (backup,) = (inst / 'backups').iterdir()
+    shimmed.flag('allow_mutations')
+    done = cli(shimmed, inst, 'start')
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert not any(k in _state(inst) for k in RECORD)
+    assert backup.is_dir()
+    assert 'the upgrade is done' in done.stdout + done.stderr
+
+
+def test_start_that_is_still_loading_keeps_the_upgrade_record(
+    shimmed: Shimmed, restore: Restore
+) -> None:
+    inst = restore('interrupted_upgrade', shimmed)
+    shimmed.flag('allow_mutations')
+    shimmed.flag('api_not_ready')
+    done = cli(shimmed, inst, 'start', OP_READY_TIMEOUT='1')
+    assert done.returncode == 2, done.stdout + done.stderr
+    assert all(k in _state(inst) for k in RECORD)

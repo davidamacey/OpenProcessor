@@ -35,6 +35,7 @@ source "${SCRIPT_DIR}/lib/vlm_catalog.sh"
 source "${SCRIPT_DIR}/lib/vlm_switch.sh"
 source "${SCRIPT_DIR}/lib/retired_env.sh"
 source "${SCRIPT_DIR}/lib/api_ready.sh"
+source "${SCRIPT_DIR}/lib/install_state.sh"
 
 # Installer plan section 5.1: every compose call goes through dc(), which
 # always passes -p, --env-file and --project-directory. Section 5.5:
@@ -252,6 +253,11 @@ cmd_start() {
     # them is bounded (OP_READY_TIMEOUT) and ends in "still loading", never in "unhealthy".
     local ready_rc=0
     api_ready_wait "localhost:${API_PORT}" "${OP_READY_TIMEOUT:-$API_READY_DEFAULT_TIMEOUT_S}" || ready_rc=$?
+    # An upgrade run with --no-start is finished by this start: `up` waited for db-migrate and the API answered
+    # ready, the two conditions under which the installer's own run ends the upgrade (state_clear_upgrade).
+    if [[ "$ready_rc" == 0 && -n "$(state_drop_upgrade_record "$PROJECT_DIR/.install/state.json")" ]]; then
+        log_info "the upgrade is done: the database was migrated and the health check passed; the backup taken before it stays in ${PROJECT_DIR}/backups"
+    fi
     echo ""
     cmd_status
     return "$ready_rc"
