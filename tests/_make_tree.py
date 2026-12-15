@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import subprocess
 from pathlib import Path
 
@@ -20,7 +21,7 @@ def make_tree(root: Path, env: str = '') -> Path:
     return root
 
 
-def dry_run(cwd: Path, *args: str) -> str:
+def dry_run(cwd: Path, *args: str, env: dict[str, str] | None = None) -> str:
     done = subprocess.run(
         ['make', '-n', '-s', *args],
         cwd=cwd,
@@ -28,6 +29,7 @@ def dry_run(cwd: Path, *args: str) -> str:
         capture_output=True,
         text=True,
         timeout=30,
+        env=None if env is None else {**os.environ, **env},
     )
     assert done.returncode == 0, done.stderr
     return done.stdout

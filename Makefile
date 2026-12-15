@@ -22,7 +22,9 @@ ifeq ($(strip $(COMPOSE_FILE_FLAGS)),)
 $(error scripts/lib/compose_files.sh listed no compose files: run make from the repository root)
 endif
 COMPOSE = docker compose $(COMPOSE_FILE_FLAGS)
-DEV_COMPOSE = $(COMPOSE) -f deploy/compose/docker-compose.gpu-arbiter.yml --profile curation --profile segmenter --profile vlm --profile training
+# The gpu-arbiter overlay goes before the user's own docker-compose.local.yml, which stays last so it wins.
+DEV_COMPOSE_FLAGS := $(if $(findstring -f ./docker-compose.local.yml,$(COMPOSE_FILE_FLAGS)),$(subst -f ./docker-compose.local.yml,-f deploy/compose/docker-compose.gpu-arbiter.yml -f ./docker-compose.local.yml,$(COMPOSE_FILE_FLAGS)),$(COMPOSE_FILE_FLAGS) -f deploy/compose/docker-compose.gpu-arbiter.yml)
+DEV_COMPOSE = docker compose $(DEV_COMPOSE_FLAGS) --profile curation --profile segmenter --profile vlm --profile training
 # The curation services `curation-up SERVICES=...` accepts (the evaluator is on demand).
 CURATION_SERVICES := curation-detection-worker curation-vlm-worker curation-auto-label-worker curation-assist-loop-worker curation-evaluator
 V := .venv/bin

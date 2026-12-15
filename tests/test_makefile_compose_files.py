@@ -5,8 +5,10 @@ recreated ``api`` without the quarantine mount and ``backup-worker`` without the
 
 from __future__ import annotations
 
+import re
 from typing import TYPE_CHECKING
 
+import pytest
 from _make_tree import dry_run, make_tree
 
 
@@ -35,3 +37,29 @@ def test_up_adds_the_quarantine_overlay_when_env_switches_it_on(tmp_path: Path) 
 def test_up_adds_the_nas_backup_overlay_when_env_names_the_folder(tmp_path: Path) -> None:
     line = _up_line(dry_run(make_tree(tmp_path, 'OP_BACKUP_NAS_DIR=/srv/backup-share/op\n'), 'up'))
     assert '-f ./deploy/compose/docker-compose.backup-nas.yml' in line
+
+
+@pytest.mark.parametrize(
+    ('variable', 'value', 'overlay'),
+    [
+        ('OP_DATA_DIR', '/srv/x', 'data-dir'),
+        ('OP_QUARANTINE_OVERLAY', 'true', 'quarantine'),
+        ('OP_BACKUP_NAS_DIR', '/srv/backup-share/op', 'backup-nas'),
+    ],
+)
+def test_a_switch_in_the_shell_environment_works_like_one_in_env(
+    tmp_path: Path, variable: str, value: str, overlay: str
+) -> None:
+    """`OP_DATA_DIR=/x make up` worked before the list came from compose_file_args: Compose reads the
+    process environment before .env (https://docs.docker.com/compose/how-tos/environment-variables/envvars-precedence/)."""
+    line = _up_line(dry_run(make_tree(tmp_path), 'up', env={variable: value}))
+    assert f'-f ./deploy/compose/docker-compose.{overlay}.yml' in line
+
+
+def test_the_dev_targets_keep_the_users_local_override_last(tmp_path: Path) -> None:
+    make_tree(tmp_path)
+    (tmp_path / 'docker-compose.local.yml').write_text('services: {}\n')
+    out = dry_run(tmp_path, 'dev-down')
+    files = re.findall(r' -f (\S+)', next(ln for ln in out.splitlines() if ln.endswith(' down')))
+    assert files[-1] == './docker-compose.local.yml'
+    assert 'deploy/compose/docker-compose.gpu-arbiter.yml' in files
