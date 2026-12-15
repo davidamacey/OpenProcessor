@@ -3,7 +3,7 @@
 # (plan docs/design/v080_rust/05_video_and_detector_speed_plan.md section 5.2). A is the Python frame engine plus Triton
 # at the baseline tag, B is v0.7.0, C is the native engine on int/v080.
 #
-# Usage: up.sh [--dry-run] [--project NAME] COMMAND STACK [--video]
+# Usage: up.sh [--dry-run] [--project NAME] [--models default|full] COMMAND STACK [--video]
 #   worktree  create .claude/worktrees/bench-<stack> detached at the stack's ref
 #   env       write the stack's .env (ports, card, image tags, model subset; no secrets)
 #   secrets   throwaway secrets by the stack's own scripts/lib/secrets_control_plane.sh
@@ -21,7 +21,8 @@
 #   remove    remove the stack's worktree (refused while containers exist)
 #   digests   (no STACK) fill config.env's BENCH_DIGEST_B_* from `docker buildx imagetools inspect` of the 0.7.0 images
 # STACK is a, b or c. Every compose call carries -p opbench-<stack>; the default project name is refused, so a bed
-# command can never act on the live stack. --dry-run prints each command and runs nothing. Every wait is bounded.
+# command can never act on the live stack. --models full (env, overlay) preloads BENCH_MODELS_FULL, the set the format
+# sweep needs, instead of BENCH_MODELS (detector and faces). --dry-run prints each command and runs nothing. Every wait is bounded.
 # The coordinator runs this inside a booked window; the build and the start are not part of any lane.
 
 set -euo pipefail
@@ -30,6 +31,7 @@ HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 SCRIPT=$(basename "$0")
 DRY_RUN=0
 PROJECT_OVERRIDE=""
+MODEL_SET=default
 COMPOSE_TIMEOUT_S=${COMPOSE_TIMEOUT_S:-900}
 PULL_TIMEOUT_S=${PULL_TIMEOUT_S:-1800}
 BUILD_TIMEOUT_S=${BUILD_TIMEOUT_S:-3600}
@@ -187,6 +189,13 @@ cmd_worktree() {
     run git -C "$(repo_root)" worktree add --detach "$wt" "$ref"
 }
 
+model_list() {
+    case "$MODEL_SET" in
+        full) printf '%s' "$BENCH_MODELS_FULL" ;;
+        *) printf '%s' "$BENCH_MODELS" ;;
+    esac
+}
+
 cmd_env() {
     local stack=$1 wt base tag lines secrets
     wt=$(worktree_of "$stack")
@@ -210,8 +219,8 @@ cmd_env() {
         "API_PORT=$((base + 3))"
         "FRAME_ENGINE_METRICS_PORT=$((base + 13))"
         "OPENSEARCH_PORT=$((base + 7))"
-        "OP_TRITON_PRELOAD=$BENCH_MODELS"
-        "OP_MODEL_PRELOAD=$BENCH_MODELS"
+        "OP_TRITON_PRELOAD=$(model_list)"
+        "OP_MODEL_PRELOAD=$(model_list)"
         "OP_TRITON_IMAGE=opbench-$stack/triton:$tag"
         "OP_FRAME_ENGINE_IMAGE=opbench-$stack/frame-engine:$tag"
         "OP_API_IMAGE=opbench-$stack/api:$tag"
@@ -260,7 +269,7 @@ cmd_overlay() {
     ((DRY_RUN)) || [[ -d "$wt" ]] || die "no worktree $wt: run '$SCRIPT worktree $stack' first"
     ((DRY_RUN)) || [[ -d "$datasets" ]] || die "no datasets folder $datasets"
     run env -i PATH="$PATH" HOME="$HOME" PYTHONPATH="$root" "$py" -m scripts.research.bench3.overlay \
-        --stack "$stack" --base-port "$(stack_port "$stack")" --models "$BENCH_MODELS" \
+        --stack "$stack" --base-port "$(stack_port "$stack")" --models "$(model_list)" \
         --datasets-dir "$datasets" --out "$out"
 }
 
@@ -457,6 +466,12 @@ main() {
             --project)
                 (($# >= 2)) || die '--project needs a name'
                 PROJECT_OVERRIDE=$2
+                shift
+                ;;
+            --models)
+                (($# >= 2)) || die '--models needs default or full'
+                [[ "$2" == default || "$2" == full ]] || die "--models takes default or full, not '$2'"
+                MODEL_SET=$2
                 shift
                 ;;
             --video) video=1 ;;
