@@ -132,7 +132,8 @@ async def heartbeat_loop(
             # 5 s timeout, and src.core pulls in the whole services package.
             from src.core.logging import get_logger
 
-            get_logger(__name__).warning('heartbeat_write_failed', worker=name, error=str(exc))
+            logger = get_logger(__name__)
+            logger.warning('heartbeat_write_failed', worker=name, error=str(exc), exc_info=True)
         try:
             await asyncio.wait_for(stop.wait(), timeout=interval_s)
         except TimeoutError:

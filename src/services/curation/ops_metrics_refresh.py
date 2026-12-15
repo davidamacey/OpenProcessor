@@ -25,6 +25,9 @@ from collections import defaultdict
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from sqlalchemy.exc import SQLAlchemyError
+
+from src.config.database import DatabaseConfigError
 from src.config.env import env_float, env_optional_str
 from src.core.logging import get_logger
 from src.db.repos.project_counts import project_totals
@@ -58,7 +61,7 @@ async def refresh_queues(session: AsyncSession, records: Iterable[ProjectRecord]
     try:
         async with deployment_tx(session, 'ops metrics queue depth'):
             totals = await project_totals(session, list(named))
-    except Exception as exc:
+    except (SQLAlchemyError, DatabaseConfigError) as exc:
         logger.warning('ops_metrics_queue_snapshot_failed', error=str(exc))
         return
     depth: dict[tuple[str, str], int] = defaultdict(int)
@@ -127,5 +130,5 @@ async def refresh_loop() -> None:
                 async with async_session_factory()() as session:
                     await refresh_once(session, registry.active_projects())
         except Exception as exc:
-            logger.warning('ops_metrics_refresh_failed', error=str(exc))
+            logger.warning('ops_metrics_refresh_failed', error=str(exc), exc_info=True)
         await asyncio.sleep(interval)

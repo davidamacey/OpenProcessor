@@ -126,7 +126,7 @@ async def embed_image_chunk(
     except (EmbeddingSpaceError, EngineUnavailableError):
         raise
     except Exception as exc:
-        logger.warning('reprocess_embed_failed', error=str(exc))
+        logger.warning('reprocess_embed_failed', error=str(exc), exc_info=True)
         res.failed += len(photos)
         return
     res.queued += counts['images']
@@ -163,7 +163,9 @@ async def _detect_chunk(
         except EngineUnavailableError:
             raise
         except Exception as exc:
-            logger.warning('reprocess_detect_failed', image_id=photo.image_id, error=str(exc))
+            logger.warning(
+                'reprocess_detect_failed', image_id=photo.image_id, error=str(exc), exc_info=True
+            )
             res.failed += 1
             continue
         res.queued += 1

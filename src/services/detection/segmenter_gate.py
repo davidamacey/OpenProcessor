@@ -135,7 +135,7 @@ async def decide(
             visible = await vlm_visible()
         except Exception as exc:
             # An error is not a "no": the call runs.
-            logger.warning('segmenter_gate_vlm_failed', error=str(exc))
+            logger.warning('segmenter_gate_vlm_failed', error=str(exc), exc_info=True)
             visible = None
         if visible is False:
             return GateDecision(run=False, tier=2, reason='vlm_no')

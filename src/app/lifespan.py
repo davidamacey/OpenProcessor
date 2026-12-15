@@ -10,6 +10,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from sqlalchemy.exc import SQLAlchemyError
+from starlette.types import Message, Scope
 
 from src.app import startup_gate
 from src.app.resources import AppResources
@@ -187,15 +188,13 @@ async def _start_background_tasks() -> None:
 
 
 async def _start_event_listener() -> None:
-    # One Valkey subscription per process; a Valkey outage leaves its 2 s database tick running.
-    try:
-        from src.services.events.listener import start_listener
+    # One Valkey subscription per process. ``start_listener`` only creates the two loop tasks: a Valkey
+    # outage is handled inside them (the 2 s database tick keeps running), so nothing here is swallowed.
+    from src.services.events.listener import start_listener
 
-        await start_listener()
-        AppResources.event_bus_started = True
-        logger.info('event_listener_started')
-    except Exception as exc:
-        logger.warning('event_listener_start_skipped', error=str(exc))
+    await start_listener()
+    AppResources.event_bus_started = True
+    logger.info('event_listener_started')
 
 
 def _warm_pe_encoder(app: FastAPI) -> None:
@@ -227,14 +226,14 @@ async def _warm_routes(app: FastAPI) -> None:
     """
     status: list[int] = []
 
-    async def receive() -> dict[str, object]:
+    async def receive() -> Message:
         return {'type': 'http.request', 'body': b'', 'more_body': False}
 
-    async def send(message: dict[str, object]) -> None:
+    async def send(message: Message) -> None:
         if message['type'] == 'http.response.start':
             status.append(int(str(message['status'])))
 
-    scope = {
+    scope: Scope = {
         'type': 'http',
         'asgi': {'version': '3.0'},
         'http_version': '1.1',
@@ -250,7 +249,7 @@ async def _warm_routes(app: FastAPI) -> None:
         'app': app,
     }
     try:
-        await app(scope, receive, send)  # type: ignore[arg-type]
+        await app(scope, receive, send)
         logger.info('route_state_warmed', status=status[0] if status else None)
     except (RuntimeError, OSError, ValueError) as exc:
         logger.warning('route_state_warm_skipped', error=str(exc))
@@ -264,8 +263,8 @@ async def _shutdown_step(step: str, run: Callable[[], Awaitable[None] | None]) -
         result = run()
         if inspect.isawaitable(result):
             await result
-    except Exception as exc:
-        logger.warning('shutdown_step_failed', step=step, error=str(exc))
+    except Exception:  # shutdown boundary: one failing step never stops the ones after it
+        logger.warning('shutdown_step_failed', step=step, exc_info=True)
 
 
 async def _stop_ops_metrics() -> None:

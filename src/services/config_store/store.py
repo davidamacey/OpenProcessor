@@ -132,8 +132,10 @@ class ConfigStore:
     async def _refresh_locked(self) -> ConfigSnapshot:
         try:
             epoch = await self._epoch()
-        except Exception as exc:
-            logger.warning('config_store_refresh_failed', store=self.label, error=str(exc))
+        except Exception as exc:  # refresh boundary: the last good snapshot stays, marked stale so readers refuse it
+            logger.warning(
+                'config_store_refresh_failed', store=self.label, error=str(exc), exc_info=True
+            )
             self.current = replace(self.current, stale=True)
             return self.current
 
@@ -145,8 +147,10 @@ class ConfigStore:
 
         try:
             snapshot = await self._load()
-        except Exception as exc:
-            logger.warning('config_store_refresh_failed', store=self.label, error=str(exc))
+        except Exception as exc:  # refresh boundary: the last good snapshot stays, marked stale so readers refuse it
+            logger.warning(
+                'config_store_refresh_failed', store=self.label, error=str(exc), exc_info=True
+            )
             self.current = replace(self.current, stale=True)
             return self.current
 

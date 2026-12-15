@@ -29,14 +29,6 @@ _STATUS = {
 }
 
 
-async def _refresh() -> None:
-
-    try:
-        await refresh_vlm_state()
-    except Exception as exc:
-        logger.warning('models_status_vlm_refresh_failed', error=str(exc))
-
-
 async def _live_health(endpoint: VlmEndpoint) -> tuple[str, str | None]:
     from src.services.labeling.vlm_factory import assert_may_connect, labeler_for
     from src.services.labeling.vlm_prompts import active_prompt_pack
@@ -44,7 +36,9 @@ async def _live_health(endpoint: VlmEndpoint) -> tuple[str, str | None]:
     try:
         await assert_may_connect(endpoint)
         health = await labeler_for(endpoint, active_prompt_pack(), usage_source=None).health()
-    except Exception as exc:
+    except (VlmEndpointUnavailableError, ValueError) as exc:
+        # the egress policy refused the endpoint, or its URL or the pack is not usable; ``health()`` itself
+        # reports an endpoint that does not answer as ``reachable=False``
         return 'unavailable', str(exc)
     return ('ready' if health.reachable else 'unavailable'), health.last_error
 
@@ -85,7 +79,7 @@ def _row(
 async def vlm_status_rows() -> list[dict[str, Any]]:
     """One row per endpoint (active first). Only the active endpoint gets a
     live health call; the rest report their last probe."""
-    await _refresh()
+    await refresh_vlm_state()
     try:
         active = active_vlm_endpoint()
     except VlmEndpointUnavailableError as exc:
@@ -98,8 +92,8 @@ async def vlm_status_rows() -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
     for endpoint in available_vlm_endpoints():
         is_active = active is not None and endpoint.name == active.name
-        if is_active:
-            status, error = await _live_health(active)  # type: ignore[arg-type]
+        if active is not None and is_active:
+            status, error = await _live_health(active)
         else:
             status, error = _STATUS[endpoint.status], None
         rows.append(

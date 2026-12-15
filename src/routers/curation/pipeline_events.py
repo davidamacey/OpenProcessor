@@ -21,9 +21,12 @@ from typing import Any
 from fastapi import Depends
 from fastapi.sse import EventSourceResponse, ServerSentEvent
 
+from src.core.logging import get_logger
 from src.routers.curation._common import router
 from src.routers.curation._event_streams import stream_guard
 
+
+logger = get_logger(__name__)
 
 # The dataset-stats aggregation used to re-run once per SSE client
 # every STATS_REFRESH_SECONDS (15s) -- N open dashboard tabs meant N
@@ -60,7 +63,10 @@ async def _aggregate_stats(slug: str) -> dict[str, Any]:
 
     try:
         payload = await stats_dataset()
-    except Exception as exc:
+    except (
+        Exception
+    ) as exc:  # stream boundary: the failure is the stats frame of every viewer for the TTL
+        logger.warning('pipeline_stats_failed', slug=slug, exc_info=True)
         payload = {'error': f'{type(exc).__name__}: {exc}'}
     _stats_cache_payload[slug] = payload
     _stats_cache_expires_at[slug] = time.monotonic() + _STATS_CACHE_TTL_SECONDS

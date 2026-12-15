@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING, Any
 
 from src.config.region_source import CANDIDATE_DETECTOR, CANDIDATE_SEGMENTER
 from src.config.region_state import RegionStatus
+from src.core.logging import get_logger
 from src.domain.region_boxes import read_boxes
 from src.services.curation.region_box_pass import (
     box_pass_update,
@@ -50,6 +51,8 @@ if TYPE_CHECKING:
     from src.db.repos.item_records import ItemRecord
     from src.services.labeling.vlm_labeler import VlmLabeler
     from src.services.labeling.vlm_probe import ProbeResult
+
+logger = get_logger(__name__)
 
 
 @dataclass
@@ -103,7 +106,10 @@ async def _detector_leg(source: dict[str, Any], profile: DetectionProfile, jpeg:
     started = time.perf_counter()
     try:
         found = await RegionDetector(profile).detect_multi(jpeg)
-    except Exception as exc:
+    except (
+        Exception
+    ) as exc:  # test-run leg boundary: any detector failure is this leg's visible status ``error``
+        logger.warning('region_test_detector_leg_failed', exc_info=True)
         leg.status, leg.reason, leg.elapsed_ms = (
             'error',
             f'{type(exc).__name__}: {exc}',

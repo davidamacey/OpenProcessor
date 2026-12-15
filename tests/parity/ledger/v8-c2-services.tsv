@@ -18,3 +18,4 @@ tests/curation/test_class_sources.py::test_unvalidated_vlm_label_is_a_suggestion
 tests/curation/test_class_sources.py::test_new_class_proposal_has_name_but_no_id	gone: class_sources.vlm_suggestion is deleted: the fold reads the suggestion (domain/fold_class.py)
 tests/curation/test_class_sources.py::test_no_suggestion	gone: class_sources.vlm_suggestion is deleted: the fold reads the suggestion (domain/fold_class.py)
 tests/test_triton_sync_deadline.py::test_the_async_twin_raises_the_deadline_error	gone: ainfer_with_deadline is deleted: only the deleted EmbeddingService called it
+tests/test_app_lifespan.py::test_a_failing_event_listener_start_is_skipped_and_its_stop_is_not_attempted	gone: start_listener only creates the loop tasks, so a failure of it is no longer swallowed; replaced by test_a_failing_event_listener_start_stops_startup

@@ -14,7 +14,6 @@ src/services/curation/axis_copy.py	1	in axis_copy.py: F401 import triggers the c
 src/services/curation/bulk_ingest/sender.py	1	in sender.py: ARG002 interface method; this implementation does not need the argument
 src/services/curation/item_scores/mistakenness.py	2	in mistakenness.py: ARG002 protocol uniformity; not embedding-based; ARG002 protocol uniformity
 src/services/curation/item_scores/uniqueness.py	2	in uniqueness.py: ARG002 protocol uniformity
-src/services/curation/strategy_defaults.py	2	in strategy_defaults.py: F401 registers the profile
 src/services/curation/worker_liveness.py	1	in worker_liveness.py: TID251 stdlib-only healthcheck CLI
 src/services/detection/profile_registry.py	3	in profile_registry.py: PLW0603 module-level registry, mirrors CurationConfig's singleton pattern; PLW0603 module-level cache set lazily
 src/services/labeling/vlm_pinning.py	3	in vlm_pinning.py: ARG002 protocol signature

@@ -121,7 +121,7 @@ def _start_close(close: Callable[[], Awaitable[None]]) -> None:
         try:
             await close()
         except Exception as exc:
-            logger.warning('vlm_labeler_close_failed', error=str(exc))
+            logger.warning('vlm_labeler_close_failed', error=str(exc), exc_info=True)
 
     task = asyncio.get_running_loop().create_task(_run())
     _CLOSING.add(task)

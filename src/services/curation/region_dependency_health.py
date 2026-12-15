@@ -33,6 +33,7 @@ from src.config.env import env_str
 from src.config.project_context import current_project_id
 from src.db.repos.records import get_project_state, modify_project_state
 from src.db.session import project_tx
+from src.utils.upstream_errors import UpstreamError
 
 
 if TYPE_CHECKING:
@@ -156,9 +157,10 @@ async def check_region_dependencies(
         model = profile.detector_model
         try:
             repo_index = await get_repository_index()
-        except Exception as exc:
-            # Triton itself unreachable from the API -- unknown-unavailable,
-            # not silently "ready".
+        except UpstreamError as exc:
+            # The engine itself unreachable from the API (the one failure
+            # ``ModelControlService.get_repository_index`` documents) --
+            # unknown-unavailable, not silently "ready".
             since = tracked.setdefault(model, epoch)
             results.append(
                 RegionDependencyStatus(
@@ -205,10 +207,7 @@ async def check_region_dependencies(
     if profile.segmenter_name:
         model = profile.segmenter_name
         checker = check_segmenter_health or _default_check_segmenter_health
-        try:
-            ready, detail = await checker()
-        except Exception as exc:  # a broken checker must not 500 the caller
-            ready, detail = False, f'segmenter health check raised: {exc}'
+        ready, detail = await checker()
         if ready:
             tracked.pop(model, None)
             results.append(

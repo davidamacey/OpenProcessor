@@ -291,7 +291,7 @@ async def run_import_job(
             outcome.error_code = refusal.code
             return outcome
         except Exception as exc:
-            logger.error('dataset_import_chunk_failed', chunk=number, error=str(exc))
+            logger.error('dataset_import_chunk_failed', chunk=number, error=str(exc), exc_info=True)
             outcome.issues.append(
                 {'code': 'chunk_failed', 'chunk': number, 'error': str(exc)[:300]}
             )

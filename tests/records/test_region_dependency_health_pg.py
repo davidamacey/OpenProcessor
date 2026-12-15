@@ -14,6 +14,7 @@ import pytest
 
 from src.config import DetectionProfile
 from src.services.curation import region_dependency_health as rdh
+from src.utils.upstream_errors import UpstreamError
 
 
 pytest_plugins = ['_records_world']
@@ -141,8 +142,7 @@ class TestUnavailableDependencies:
         segmenter failure via the wrong subsystem."""
 
         async def _boom() -> list[dict[str, str]]:
-            msg = 'connection refused'
-            raise ConnectionError(msg)
+            raise UpstreamError('frame_engine', 'engine_unavailable')
 
         async def _segmenter_ok() -> tuple[bool, str]:
             return True, 'loaded=true'

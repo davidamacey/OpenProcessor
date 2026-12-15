@@ -40,6 +40,9 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+from sqlalchemy.exc import SQLAlchemyError
+
+from src.config.database import DatabaseConfigError
 from src.core.logging import get_logger
 from src.services.curation.axis_copy import axis_copy, detection_profile_strategies
 from src.services.curation.field_coverage import coverage_total, field_coverage
@@ -70,6 +73,18 @@ if TYPE_CHECKING:
 logger = get_logger(__name__)
 
 
+async def _settings_doc_or_none() -> dict[str, Any] | None:
+    """The bound project's settings envelope; ``None`` when the database cannot be read, which makes every
+    axis answer its built-in default (``resolve_effective_default``)."""
+    from src.services.curation.settings_store import get_curation_settings
+
+    try:
+        return await get_curation_settings()
+    except (SQLAlchemyError, DatabaseConfigError) as exc:
+        logger.warning('curation_methods_settings_lookup_failed', error=str(exc))
+        return None
+
+
 async def get_registry(session: AsyncSession, project_id: uuid.UUID) -> dict[str, Any]:
     """Full ``/curation/methods`` payload: every strategy across every axis.
 
@@ -81,14 +96,7 @@ async def get_registry(session: AsyncSession, project_id: uuid.UUID) -> dict[str
     """
     # Fetched once per request so every axis's 'default' flag below reflects a single consistent
     # settings-doc snapshot, and this endpoint issues one settings lookup total rather than one per axis.
-    settings_doc: dict[str, Any] | None
-    try:
-        from src.services.curation.settings_store import get_curation_settings
-
-        settings_doc = await get_curation_settings()
-    except Exception as exc:
-        logger.warning('curation_methods_settings_lookup_failed', error=str(exc))
-        settings_doc = None
+    settings_doc = await _settings_doc_or_none()
 
     sort_default = await resolve_effective_default('sort', settings_doc=settings_doc)
     detection_profile_default = await resolve_effective_default(

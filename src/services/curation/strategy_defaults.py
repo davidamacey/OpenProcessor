@@ -22,6 +22,9 @@ from __future__ import annotations
 
 from typing import Any
 
+from sqlalchemy.exc import SQLAlchemyError
+
+from src.config.database import DatabaseConfigError
 from src.core.logging import get_logger
 
 
@@ -39,14 +42,13 @@ def _hardcoded_default_for_axis(axis: str) -> str | None:
 
     ``'sort'`` deliberately returns ``None`` -- there has never been one
     hardcoded default sort id for the whole axis, only a per-tab mapping
-    (:func:`~src.services.curation.review_sorts.default_sort_for_tab`).
+    (``_TAB_DEFAULTS`` in :mod:`src.services.curation.review_sorts`).
     The per-tab defaults are untouched; a shared-settings override for
     ``'sort'`` is an *additional*, opt-in global choice layered on top
     (see :mod:`src.services.curation.review_sorts`'s ``build_sort``),
     not a replacement for them.
     """
     if axis == 'detection_profile':
-        from src.services.detection import cascade_detect  # noqa: F401 - registers the profile
         from src.services.detection.profile_registry import get_active_region_profile
 
         active = get_active_region_profile()
@@ -78,7 +80,6 @@ def _advertised_ids_for_axis(axis: str) -> frozenset[str]:
             if sort_id != 'default' and rs.status in ('stable', 'experimental')
         )
     if axis == 'detection_profile':
-        from src.services.detection import cascade_detect  # noqa: F401 - registers the profile
         from src.services.detection.profile_registry import get_profiles
 
         return frozenset(get_profiles())
@@ -156,7 +157,8 @@ async def resolve_effective_default(
             from src.services.curation.settings_store import get_curation_settings
 
             settings_doc = await get_curation_settings()
-        except Exception as exc:
+        except (SQLAlchemyError, DatabaseConfigError) as exc:
+            # The settings read is the database's: its outage degrades the advertised default to the built-in one.
             logger.warning('curation_settings_resolve_default_failed', axis=axis, error=str(exc))
             return hardcoded
 

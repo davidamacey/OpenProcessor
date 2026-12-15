@@ -74,8 +74,10 @@ async def _poll_all_active_projects(
             )
             try:
                 snapshot = await store.refresh()
-            except Exception as exc:
-                logger.warning('config_store_poll_failed', store=key, error=str(exc))
+            except (
+                Exception
+            ) as exc:  # poll-loop boundary: one store's failure never stops the others
+                logger.warning('config_store_poll_failed', store=key, error=str(exc), exc_info=True)
                 continue
             if not snapshot.stale:
                 known[key] = epoch

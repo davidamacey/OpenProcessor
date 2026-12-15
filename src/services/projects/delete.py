@@ -155,7 +155,8 @@ async def dry_run_delete(*, slug: str) -> dict[str, Any]:
     try:
         shared = await _shared_model_users(record)
         referenced_by = await model_dependents(record.slug, [m.name for m in shared])
-    except Exception:
+    except Exception:  # fail closed: an unreadable model-user list blocks the delete
+        logger.warning('project_delete_model_users_unreadable', project=record.slug, exc_info=True)
         blocking.append(
             {
                 'code': 'config_store_unavailable',

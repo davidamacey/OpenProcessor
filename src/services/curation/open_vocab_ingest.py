@@ -17,6 +17,10 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from sqlalchemy.exc import SQLAlchemyError
+
+from src.clients.task_queue import QueueUnavailableError
+from src.config.database import DatabaseConfigError
 from src.config.project_context import current_project_id
 from src.core.exceptions import RequestRejectedError
 from src.core.logging import get_logger
@@ -108,7 +112,8 @@ async def schedule_open_vocab_after_ingest(
     """Mark ``image_ids`` pending and start the drain when the ingest's choice runs the stage
     (``stage_on``); with the stage off mark them ``skipped`` for ``stage_off`` and start nothing.
     ``False`` (no drain started) when there are no images, no active set, or the stage is off. A
-    failure here is logged and never fails the ingest that just succeeded.
+    database, broker or job refusal here is logged and never fails the ingest that just succeeded; any other
+    failure is a bug and surfaces.
 
     ``resent`` are the ``duplicate`` answers of a batch of ingest run ``run_id``: this step runs
     after the request that stored a photo, so a request killed after its commit never reached it,
@@ -130,8 +135,15 @@ async def schedule_open_vocab_after_ingest(
             return False
         await _mark(image_ids, origin, 'pending')
         await start_drain()
-    except Exception as exc:
-        logger.warning('open_vocab_ingest_schedule_failed', error=str(exc))
+    except (
+        SQLAlchemyError,
+        DatabaseConfigError,
+        QueueUnavailableError,
+        RequestRejectedError,
+    ) as exc:
+        # The database or the broker failed after the photos were stored: the stamps stay ``pending`` and a
+        # later start loses nothing (``start_drain``).
+        logger.warning('open_vocab_ingest_schedule_failed', error=str(exc), exc_info=True)
         return False
     return True
 

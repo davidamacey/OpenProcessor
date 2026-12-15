@@ -22,12 +22,17 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from src.config import get_curation_config
 from src.core.dependencies import AsyncTritonDep
+from src.core.logging import get_logger
 from src.db.schema_check import ProbeFailedError, database_probe
 from src.routers.curation._common import get_class_registry, router
 from src.routers.curation._health_models import HealthResponse
 from src.services.classes.registry import ClassRegistryError
 from src.services.labeling.run_labeler import get_vlm_labeler
+from src.services.labeling.vlm_endpoints import VlmEndpointUnavailableError
 from src.services.resource_links import service_url
+
+
+logger = get_logger(__name__)
 
 
 async def _registry_status() -> dict[str, Any]:
@@ -69,7 +74,8 @@ async def triton_status(triton: Any) -> dict[str, Any]:
         else:
             ok = False
         status['reachable'] = bool(ok)
-    except Exception as exc:
+    except Exception as exc:  # health boundary: an unreachable server is the answer, not a 500
+        logger.warning('triton_status_probe_failed', exc_info=True)
         status['detail'] = str(exc)
     return status
 
@@ -140,7 +146,9 @@ async def _probe_vlm(*, scoped: bool) -> dict[str, Any]:
         status['model'] = h.model
         if h.last_error:
             status['last_error'] = h.last_error
-    except Exception as exc:
+    except (VlmEndpointUnavailableError, ValueError) as exc:
+        # the egress policy refused the endpoint or no endpoint resolves, or a URL or the pack is not usable;
+        # ``health()`` reports an endpoint that does not answer as ``reachable=False``
         status['detail'] = str(exc)
     return status
 
