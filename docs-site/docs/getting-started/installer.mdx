@@ -94,6 +94,7 @@ that names the tiers and the installer command to run.
 
 **One folder for the model files.** `--model-cache DIR` (or `OP_MODEL_CACHE_DIR`) holds the Hugging Face
 hub cache (`DIR/huggingface`), the vLLM cache (`DIR/vllm`) and the source weights (`DIR/pytorch_models`);
+with no setting `DIR` is `./cache`, and an upgrade from 0.7.0 moves the old `./pytorch_models` into it once;
 installs that name the same folder share one copy, and it may sit on a NAS. The model files (`./models`)
 and the data (`./data`) stay per install. Models are pinned to a commit; with all of them cached,
 `--offline-models` starts the stack with no call to the Hugging Face hub. Details:

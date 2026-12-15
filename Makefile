@@ -634,8 +634,8 @@ api-test-quick: ## Quick API test (no export, just endpoint verification)
 # ==================================================================================
 
 .PHONY: download-models
-download-models: ## Download every default model's pinned publisher file into pytorch_models/ (no conversion; `models install` converts)
-	@echo "Downloading the publishers' files into pytorch_models/ (inside the model-export image)..."
+download-models: ## Download every default model's pinned publisher file into the model cache, cache/pytorch_models (or OP_MODEL_CACHE_DIR; no conversion; `models install` converts)
+	@echo "Downloading the publishers' files into the model cache, cache/pytorch_models (inside the model-export image)..."
 	$(EXPORT_RUN) python /app/export/install_weights.py --sources-only --all
 
 # The video engine's detectors (export/video_models.py): FP32 ONNX that nvinfer builds as FP16, and
@@ -643,7 +643,7 @@ download-models: ## Download every default model's pinned publisher file into py
 VIDEO_CALIBRATION_DIR ?=
 VIDEO_CALIBRATION_LIST ?= manifests/coco2k.txt
 .PHONY: export-video-models
-export-video-models: ## Export the video engine's detectors (YOLO26 small, SCRFD 10G; FP32 + INT8 Q/DQ ONNX and manifest.json) into pytorch_models/video/ (usage: make export-video-models VIDEO_CALIBRATION_DIR=/path/to/public/photos)
+export-video-models: ## Export the video engine's detectors (YOLO26 small, SCRFD 10G; FP32 + INT8 Q/DQ ONNX and manifest.json) into the model cache, cache/pytorch_models/video/ (usage: make export-video-models VIDEO_CALIBRATION_DIR=/path/to/public/photos)
 	@if [ -z "$(VIDEO_CALIBRATION_DIR)" ]; then \
 		echo "Usage: make export-video-models VIDEO_CALIBRATION_DIR=/path/to/public/photos [VIDEO_CALIBRATION_LIST=manifests/coco2k.txt]"; \
 		echo "  the list file holds one photo path per line, relative to VIDEO_CALIBRATION_DIR"; \

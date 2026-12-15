@@ -19,7 +19,7 @@ The scripts here do two jobs.
   `source_fetch.py` resumes a stopped transfer and never keeps a wrong file), converts it with the family's
   converter on this machine, and places the pair only when it passes the converter's own check and records the
   pinned source. A second run changes nothing. The plate detector is the one model with no public source: you
-  supply it (`pytorch_models/plate_detector/plate_detector.pt` or `.onnx`).
+  supply it (`<model cache>/pytorch_models/plate_detector/plate_detector.pt` or `.onnx`).
 
 ## Where these scripts run
 
@@ -82,7 +82,7 @@ docker compose -p openprocessor run --rm --no-deps -T model-export bash -c \
 ```
 
 Every converter has the same two commands, `convert` and `verify`; their module docstrings give the arguments.
-`make download-models` downloads the publishers' pinned files into `pytorch_models/` without converting them.
+`make download-models` downloads the publishers' pinned files into the model cache (`cache/pytorch_models/`, or `OP_MODEL_CACHE_DIR`) without converting them.
 
 ### PE-Core encoders
 
@@ -100,7 +100,7 @@ make export-video-models VIDEO_CALIBRATION_DIR=/path/to/public/photos
 
 `video_models.py` writes the FP32 ONNX of YOLO26 small (through `fused_onnx.py`) and SCRFD 10G (with the decode
 and NMS in the graph, `scrfd_end2end.py`) and the INT8 Q/DQ graphs (`video_quantize.py`, ModelOpt), calibrated
-on public photos, with a `manifest.json` into `pytorch_models/video/`. These files, ModelOpt in the export
+on public photos, with a `manifest.json` into `<model cache>/pytorch_models/video/`. These files, ModelOpt in the export
 image and the image's cuDNN path are what P7.5 deletes with the tier.
 
 ## Model specifications
@@ -124,7 +124,7 @@ older card such as sm_75); the weight pair is always FP32.
 
 ### "Model file not found"
 
-Put the checkpoint in `pytorch_models/` (the export and API containers mount it) or run `make download-models`.
+Put the checkpoint in the model cache's `pytorch_models/` (`cache/pytorch_models/` by default; the export and API containers mount it) or run `make download-models`.
 
 ### A conversion ends with `FAILED:`
 

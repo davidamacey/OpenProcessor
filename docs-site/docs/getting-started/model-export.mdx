@@ -19,7 +19,7 @@ holds the converters, PyTorch and the ONNX tools, and the API image holds none
 of them. It needs no running stack. On an installed directory, use
 `./openprocessor models install [--only GROUP]` instead of these targets
 (groups: `preflight`, `base`, `yolo`, `mobileclip`, `faces`, `ocr`, `pe`).
-Weights you download land in `pytorch_models/`, which both the export and the API containers mount.
+Weights you download land in the model cache, `cache/pytorch_models/` (or `OP_MODEL_CACHE_DIR`), which both the export and the API containers mount.
 
 ## What the frame engine loads by default
 
@@ -44,7 +44,7 @@ in `docker-compose.yml` (the models loaded at start; the CLI leaves out the face
 
 | Group | Command | What it installs |
 |---|---|---|
-| Source files | `make download-models` or `./openprocessor download` | Downloads the publishers' pinned files (checked against their SHA-256) into `pytorch_models/` without converting them; `models install` downloads and converts, so you need this only to fetch ahead |
+| Source files | `make download-models` or `./openprocessor download` | Downloads the publishers' pinned files (checked against their SHA-256) into the model cache (`cache/pytorch_models/`) without converting them; `models install` downloads and converts, so you need this only to fetch ahead |
 | `yolo` | `./openprocessor models install --only yolo` | The verified weights pairs of the YOLO11 small and YOLO26 small detectors (fused `[300, 6]` output, boxes in letterboxed input pixels), its `labels.txt` and `config.pbtxt` |
 | `faces` | `./openprocessor models install --only faces` | The verified SCRFD-10G and ArcFace pairs |
 | `mobileclip` | `./openprocessor models install --only mobileclip` | MobileCLIP's image and text encoders (Apple's research license, see `ATTRIBUTION.md`). A core install installs them only with `OP_CORE_ENCODER=mobileclip`; the default core encoder is PE. Until their weights pair is published the group reports `unavailable` (exit code 3) |
