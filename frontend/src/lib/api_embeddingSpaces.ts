@@ -2,10 +2,8 @@
 import { apiFetch, globalApi, qs, scoped } from '$lib/api';
 import type {
   EmbeddingBuildRequest,
-  EmbeddingEvaluationList,
   EmbeddingModelEntry,
   EmbeddingModelListResponse,
-  EmbeddingPromoteRequest,
   EmbeddingPromoteResponse,
   EmbeddingReindexRun,
   EmbeddingRunCancelResponse,
@@ -69,17 +67,15 @@ export function buildEmbeddingSpace(
   );
 }
 
-/** `POST /embedding/spaces/{key}/promote?target=`: 409 `embedding_space_not_ready` or `embedding_evaluation_missing`. */
+/** `POST /embedding/spaces/{key}/promote?target=`: 409 `embedding_space_not_ready`. */
 export function promoteEmbeddingSpace(
   key: string,
   target: EmbeddingTarget,
-  req: EmbeddingPromoteRequest,
 ): Promise<EmbeddingPromoteResponse> {
   return apiFetch<EmbeddingPromoteResponse>(
     `${scoped()}/embedding/spaces/${encodeURIComponent(key)}/promote${qs({ target })}`,
     {
       method: 'POST',
-      body: JSON.stringify(req),
     },
   );
 }
@@ -94,19 +90,6 @@ export function retireEmbeddingSpace(
     {
       method: 'POST',
     },
-  );
-}
-
-/** `GET /embedding/spaces/{key}/evaluations?target=`: the evaluation runs of a space, newest first. */
-export function getEmbeddingEvaluations(
-  key: string,
-  target: EmbeddingTarget,
-  signal?: AbortSignal,
-): Promise<EmbeddingEvaluationList> {
-  return apiFetch<EmbeddingEvaluationList>(
-    `${scoped()}/embedding/spaces/${encodeURIComponent(key)}/evaluations${qs({ target })}`,
-    {},
-    signal,
   );
 }
 

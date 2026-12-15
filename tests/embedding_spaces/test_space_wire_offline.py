@@ -1,8 +1,8 @@
-"""The wire of the space list and the evaluation route, with the registry replaced by fakes.
+"""The wire of the space list and of the promote route, with the registry replaced by fakes.
 
 The SQL behind them is proven against a real PostgreSQL in ``test_space_routes.py``; this file pins
-what the routes do with what the services return: the run fields on the list, the evaluation
-summary, and the 404 of an unknown space.
+what the routes do with what the services return: the run fields on the list, and the promote that
+takes no body (no evaluation gate to waive).
 """
 
 from __future__ import annotations
@@ -119,70 +119,10 @@ def test_the_list_serves_the_words_for_a_space_its_encoder_and_its_states(
     assert primary['run_status_label'] is None
 
 
-def _evaluations(found: views.SpaceEvaluations | None):
-    async def space_evaluations(_s: Any, _p: Any, _target: Any, _key: str):
-        return found
-
-    return space_evaluations
-
-
-def _row(verdict: str, against_primary: bool) -> views.EvaluationRow:
-    return views.EvaluationRow(
-        id=uuid.uuid4(),
-        baseline_space_key='mobileclip_v1',
-        candidate_space_key='pe_core_v1',
-        protocol='label_consistency_v1',
-        verdict=verdict,
-        metrics={'recall_at_10': {'baseline': 0.71, 'candidate': 0.78}},
-        sample_spec={'seed': 7, 'n': 2000},
-        job_id=None,
-        created_at=NOW,
-        created_by='api',
-        against_primary=against_primary,
-    )
-
-
-def test_the_evaluation_route_serves_the_runs_with_the_verdict_and_what_promote_needs(
-    client: TestClient, monkeypatch: pytest.MonkeyPatch
+def test_the_promote_takes_no_body_and_no_evaluation_route_is_served(
+    client: TestClient,
 ) -> None:
-    found = views.SpaceEvaluations(
-        space=CANDIDATE,
-        primary_space_key='mobileclip_v1',
-        evaluations=[_row('better', True), _row('tie', False)],
-    )
-    monkeypatch.setattr(views, 'space_evaluations', _evaluations(found))
-    r = client.get(f'{SCOPED}/embedding/spaces/pe_core_v1/evaluations?target=item')
-    assert r.status_code == 200, r.text
-    body = r.json()
-    assert (body['space_key'], body['target'], body['primary_space_key']) == (
-        'pe_core_v1',
-        'item',
-        'mobileclip_v1',
-    )
-    assert body['evaluated_against_primary'] is True
-    assert [e['verdict'] for e in body['evaluations']] == ['better', 'tie']
-    assert [e['counts_for_promote'] for e in body['evaluations']] == [True, False]
-    assert body['evaluations'][0]['metrics'] == {
-        'recall_at_10': {'baseline': 0.71, 'candidate': 0.78}
-    }
-    assert body['evaluations'][0]['created_at'].startswith('2026-11-12')
-
-
-def test_a_space_with_no_evaluation_is_an_empty_list_not_evaluated_against_primary(
-    client: TestClient, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    found = views.SpaceEvaluations(
-        space=CANDIDATE, primary_space_key='mobileclip_v1', evaluations=[]
-    )
-    monkeypatch.setattr(views, 'space_evaluations', _evaluations(found))
-    body = client.get(f'{SCOPED}/embedding/spaces/pe_core_v1/evaluations?target=item').json()
-    assert (body['evaluations'], body['evaluated_against_primary']) == ([], False)
-
-
-def test_an_unknown_space_is_404_with_the_registry_code(
-    client: TestClient, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(views, 'space_evaluations', _evaluations(None))
-    r = client.get(f'{SCOPED}/embedding/spaces/nope/evaluations?target=item')
-    assert r.status_code == 404
-    assert r.json()['detail']['error'] == 'embedding_space_not_found'
+    routes = client.get('/openapi.json').json()['paths']
+    [promote] = [v['post'] for k, v in routes.items() if k.endswith('/spaces/{space_key}/promote')]
+    assert 'requestBody' not in promote
+    assert not [path for path in routes if path.endswith('/evaluations')]

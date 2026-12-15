@@ -64,7 +64,6 @@ async def promote_and_queue(
     project_id: uuid.UUID,
     keys: Sequence[tuple[Target, str]],
     *,
-    force: bool,
     retire_previous: bool,
     requested_by: str,
 ) -> list[flip.FlipResult]:
@@ -113,7 +112,6 @@ async def promote_and_queue(
         session,
         project_id,
         keys,
-        force=force,
         retire_previous=retire_previous,
         in_transaction=queue,
     )

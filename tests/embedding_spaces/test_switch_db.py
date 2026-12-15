@@ -123,7 +123,7 @@ async def test_the_three_spaces_flip_in_one_transaction_with_one_epoch_bump(
         for target in TARGETS:
             await _ready(session, project, target)
         before = await _epoch(session, project)
-        flipped = await promote_all(session, project, [(t, KEY) for t in TARGETS], force=True)
+        flipped = await promote_all(session, project, [(t, KEY) for t in TARGETS])
         assert {r.config_epoch for r in flipped} == {before + 1}
         assert await _epoch(session, project) == before + 1
         assert await _primaries(session, project) == dict.fromkeys(TARGETS, KEY)
@@ -147,7 +147,7 @@ async def test_a_space_that_is_not_ready_rolls_the_whole_flip_back(pg_env, catal
         )  # pending: never built
         before = await _epoch(session, project)
         with pytest.raises(EmbeddingSpaceError) as err:
-            await promote_all(session, project, [(t, KEY) for t in TARGETS], force=True)
+            await promote_all(session, project, [(t, KEY) for t in TARGETS])
         assert err.value.code == 'embedding_space_not_ready'
         assert await _epoch(session, project) == before
         assert set((await _primaries(session, project)).values()) == {'pe_core_l14_336_v1'}
@@ -175,7 +175,6 @@ async def test_two_finishers_flip_once_and_the_other_changes_nothing(pg_env, cat
                         session,
                         project,
                         [(t, KEY) for t in TARGETS],
-                        force=True,
                         retire_previous=True,
                     )
                 )
@@ -214,7 +213,7 @@ async def test_pe_mobileclip_pe_round_trip(pg_env, catalog) -> None:
         before = await _epoch(session, project)
 
         there = await promote_all(
-            session, project, [(t, KEY) for t in TARGETS], force=True, retire_previous=True
+            session, project, [(t, KEY) for t in TARGETS], retire_previous=True
         )
         assert {r.config_epoch for r in there} == {before + 1}
         assert all(r.previous is not None and r.previous.status is Status.RETIRING for r in there)
@@ -239,7 +238,7 @@ async def test_pe_mobileclip_pe_round_trip(pg_env, catalog) -> None:
                 assert await repo.count_live_spaces(session, project, target) <= 3
 
         back = await promote_all(
-            session, project, [(t, pe_key) for t in TARGETS], force=True, retire_previous=True
+            session, project, [(t, pe_key) for t in TARGETS], retire_previous=True
         )
         assert {r.config_epoch for r in back} == {before + 2}
         assert await _epoch(session, project) == before + 2
@@ -264,9 +263,7 @@ async def test_a_flip_that_fails_leaves_the_old_primaries_ready_not_retiring(
             ready_engines=ENGINES,
         )  # pending: never built, so the third flip is refused
         with pytest.raises(EmbeddingSpaceError):
-            await promote_all(
-                session, project, [(t, KEY) for t in TARGETS], force=True, retire_previous=True
-            )
+            await promote_all(session, project, [(t, KEY) for t in TARGETS], retire_previous=True)
         rows = await _rows(session, project)
         old = [s for (t, k), s in rows.items() if k == 'pe_core_l14_336_v1']
         assert {(s.role, s.status) for s in old} == {(Role.PRIMARY, Status.READY)}
@@ -275,7 +272,7 @@ async def test_a_flip_that_fails_leaves_the_old_primaries_ready_not_retiring(
 async def _retired_pe_frame(session: Any, project: uuid.UUID) -> None:
     await _pe_primaries(session, project)
     await _ready(session, project, Target.FRAME)
-    await promote_all(session, project, [(Target.FRAME, KEY)], force=True, retire_previous=True)
+    await promote_all(session, project, [(Target.FRAME, KEY)], retire_previous=True)
     await spaces.finish_retire(session, project, target=Target.FRAME, key='pe_core_l14_336_v1')
 
 

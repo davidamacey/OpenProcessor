@@ -44,11 +44,10 @@ class _World:
             project: Any,
             keys: Any,
             *,
-            force: bool,
             retire_previous: bool,
             in_transaction: Any,
         ) -> list[flip.FlipResult]:
-            self.events.append(f'flip force={force} retire={retire_previous}')
+            self.events.append(f'flip retire={retire_previous}')
             if self.flip_error is not None:
                 raise self.flip_error
             flipped = [
@@ -105,7 +104,6 @@ async def _promote(*, retire_previous: bool = True, keys: Any = KEYS) -> list[fl
         fake_session(object()),
         PROJECT,
         keys,
-        force=True,
         retire_previous=retire_previous,
         requested_by='req',
     )
@@ -121,7 +119,7 @@ async def test_the_jobs_are_queued_inside_the_flip_and_sent_only_after_its_commi
     assert world.events[commit:] == ['commit', 'send'], 'nothing is sent before the commit'
     assert world.events[:commit] == [
         'load_set',
-        'flip force=True retire=True',
+        'flip retire=True',
         *(f'clear {t.value}' for t in TARGETS),
         *(f'dependents {t.value}' for t in TARGETS),
     ]
@@ -145,7 +143,7 @@ async def test_a_refused_flip_queues_and_sends_nothing(world: _World) -> None:
     world.flip_error = EmbeddingSpaceError('embedding_space_not_ready', 'x')
     with _bound(), pytest.raises(EmbeddingSpaceError):
         await _promote()
-    assert world.events == ['load_set', 'flip force=True retire=True']
+    assert world.events == ['load_set', 'flip retire=True']
 
 
 @pytest.mark.asyncio
@@ -172,7 +170,7 @@ async def test_a_hand_promote_queues_dependents_but_no_clears(world: _World) -> 
     with _bound():
         await _promote(retire_previous=False, keys=[(Target.ITEM, KEY_CLIP)])
     assert world.events == [
-        'flip force=True retire=False',
+        'flip retire=False',
         'dependents item',
         'commit',
         'send',

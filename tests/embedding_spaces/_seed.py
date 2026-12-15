@@ -39,9 +39,7 @@ def make_project(conninfo: str, slug: str | None = None) -> tuple[uuid.UUID, str
     return project, slug
 
 
-async def promote(
-    session: Any, project: uuid.UUID, *, target: Target, key: str, force: bool = False
-) -> FlipResult:
+async def promote(session: Any, project: uuid.UUID, *, target: Target, key: str) -> FlipResult:
     """The flip of one target alone: no job is queued (``promotion.promote_and_queue`` does that)."""
-    (result,) = await promote_all(session, project, [(target, key)], force=force)
+    (result,) = await promote_all(session, project, [(target, key)])
     return result

@@ -21,17 +21,9 @@
     targetLabel: string;
     spaces: EmbeddingSpaceView[];
     onaction: (action: SpaceAction, space: EmbeddingSpaceView) => void;
-    onevaluation: (space: EmbeddingSpaceView) => void;
   }
 
-  let {
-    state: st,
-    target,
-    targetLabel,
-    spaces,
-    onaction,
-    onevaluation,
-  }: Props = $props();
+  let { state: st, target, targetLabel, spaces, onaction }: Props = $props();
 
   // The same minimum widths in every target's table, so the columns of the item, box and frame
   // tables start at the same place.
@@ -159,15 +151,6 @@
             </button>
           {/if}
           {#if s.role !== 'primary'}
-            <button
-              type="button"
-              class="btn btn-sm"
-              data-testid="space-evaluation-open"
-              aria-label="Evaluation, {s.display_name}"
-              onclick={() => onevaluation(s)}
-            >
-              Evaluation
-            </button>
             <button
               type="button"
               class="btn btn-sm"

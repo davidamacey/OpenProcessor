@@ -41,7 +41,7 @@ async def _flip(project, target=Target.ITEM):
     async with async_session_factory()() as session:
         await _default_primary(session, project, target)
         row = await _ready(session, project, target=target)
-        result = await promote(session, project, target=target, key=row.space_key, force=True)
+        result = await promote(session, project, target=target, key=row.space_key)
         return await _queue(session, project, result.primary)
 
 

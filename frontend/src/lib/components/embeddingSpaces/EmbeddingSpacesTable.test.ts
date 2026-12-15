@@ -35,7 +35,6 @@ const render = (spaces: EmbeddingSpaceView[]): HTMLElement =>
     targetLabel: 'Item',
     spaces,
     onaction: () => {},
-    onevaluation: () => {},
   });
 
 describe('EmbeddingSpacesTable', () => {

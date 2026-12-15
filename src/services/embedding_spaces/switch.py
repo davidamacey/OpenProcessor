@@ -363,7 +363,6 @@ async def promote_when_built(project_id: uuid.UUID) -> bool:
                 session,
                 project_id,
                 keys,
-                force=True,
                 retire_previous=True,
                 requested_by=REQUESTER,
             )
