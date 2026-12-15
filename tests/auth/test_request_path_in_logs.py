@@ -12,6 +12,7 @@ from typing import Any
 
 import pytest
 import structlog
+from _full_app import full_app
 from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
 
@@ -24,9 +25,7 @@ TOKEN = 'setuptoken-' + 'xy' * 20
 
 @pytest.fixture
 def client(world: object) -> TestClient:
-    from src.app.factory import create_app
-
-    return TestClient(create_app(), raise_server_exceptions=False)
+    return TestClient(full_app(), raise_server_exceptions=False)
 
 
 def _events(client: TestClient, method: str, path: str) -> list[MutableMapping[str, Any]]:

@@ -104,9 +104,9 @@ def test_a_request_without_the_header_gets_a_generated_id(
 
 
 def test_an_unsafe_request_id_is_replaced() -> None:
-    from src.app.factory import create_app
+    from _full_app import full_app
 
-    response = TestClient(create_app()).get('/live', headers={'X-Request-ID': 'a b\tc'})
+    response = TestClient(full_app()).get('/live', headers={'X-Request-ID': 'a b\tc'})
     assert response.headers['X-Request-ID'] not in {'a b\tc', ''}
 
 

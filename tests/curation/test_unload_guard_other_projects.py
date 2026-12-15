@@ -6,9 +6,9 @@ from __future__ import annotations
 from unittest.mock import AsyncMock
 
 import pytest
+from _full_app import full_app
 from fastapi.testclient import TestClient
 
-from src.app.factory import create_app
 from src.services.models import model_unload_guard
 from src.services.models.model_unload_guard import (
     UnloadRefusedError,
@@ -81,7 +81,7 @@ def test_the_public_routes_refuse_it_and_remove_nothing(
     monkeypatch.setattr(public.ModelControlService, 'unload_model', unload)
     monkeypatch.setattr(public, 'TRITON_MODELS_DIR', tmp_path / 'models')
     (tmp_path / 'models' / 'birds').mkdir(parents=True)
-    app = create_app()
+    app = full_app()
     resp = TestClient(app).request(method, path, params={'force': str(force).lower()})
 
     assert resp.status_code == 403, resp.text

@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 import pytest
+from _full_app import full_app
 from fastapi.testclient import TestClient
 
 from src.services.models import model_export, model_export_jobs
@@ -16,11 +17,9 @@ if TYPE_CHECKING:
 
 @pytest.fixture
 def client(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> TestClient:
-    from src.app.factory import create_app
-
     monkeypatch.setattr(model_export_jobs, '_consumer_listens', lambda: True)
     monkeypatch.setattr(model_export, 'PYTORCH_MODELS_DIR', tmp_path / 'pytorch_models')
-    return TestClient(create_app(), raise_server_exceptions=False)
+    return TestClient(full_app(), raise_server_exceptions=False)
 
 
 def _pt(name: str = 'car.pt') -> dict[str, tuple[str, bytes, str]]:

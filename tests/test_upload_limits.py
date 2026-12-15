@@ -5,6 +5,7 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 import pytest
+from _full_app import full_app
 from fastapi.testclient import TestClient
 
 import src.core.upload_limits as limits
@@ -15,8 +16,6 @@ MIB = 1024 * 1024
 
 @pytest.fixture
 def client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
-    from src.app.factory import create_app
-
     monkeypatch.setattr(
         limits,
         'get_settings',
@@ -27,7 +26,7 @@ def client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
         'get_curation_config',
         lambda: SimpleNamespace(upload_max_bytes_per_request=4 * MIB),
     )
-    return TestClient(create_app(), raise_server_exceptions=False)
+    return TestClient(full_app(), raise_server_exceptions=False)
 
 
 def _jpeg(size: int) -> tuple[str, bytes, str]:

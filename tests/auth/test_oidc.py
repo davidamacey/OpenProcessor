@@ -16,12 +16,12 @@ from urllib.parse import parse_qs, urlsplit
 
 import httpx2
 import pytest
+from _full_app import full_app
 from _oidc_fakes import OidcWorld, install_oidc
 from _oidc_provider import CLIENT_ID, CLIENT_SECRET, ISSUER, FakeProvider, other_rsa_key
 from _world import PASSWORD
 from fastapi.testclient import TestClient
 
-from src.app.factory import create_app
 from src.config.accounts import account_settings
 from src.domain.access import SESSION_COOKIE
 from src.services.accounts import oidc, oidc_provider
@@ -122,7 +122,7 @@ def sso(world: World, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterat
     monkeypatch.setattr(
         oidc_provider, '_http_options', lambda: {'transport': httpx2.MockTransport(fake.handler)}
     )
-    yield Sso(state, fake, TestClient(create_app(), raise_server_exceptions=False))
+    yield Sso(state, fake, TestClient(full_app(), raise_server_exceptions=False))
     account_settings.cache_clear()
     oidc_provider.clear_cache()
 

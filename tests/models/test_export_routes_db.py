@@ -13,6 +13,7 @@ import zipfile
 from typing import TYPE_CHECKING
 
 import pytest
+from _full_app import full_app
 from fastapi.testclient import TestClient
 from fixtures.job_rows import deployment_session, sql
 
@@ -43,9 +44,7 @@ def weights(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
 
 @pytest.fixture
 def client() -> TestClient:
-    from src.app.factory import create_app
-
-    return TestClient(create_app(), raise_server_exceptions=False)
+    return TestClient(full_app(), raise_server_exceptions=False)
 
 
 def _checkpoint(marker: bytes) -> bytes:

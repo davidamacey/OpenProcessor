@@ -6,9 +6,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from _full_app import full_app
 from _route_helpers import api_routes
-
-from src.app.factory import create_app
 
 
 def test_activate_and_impact_routes_declare_a_response_model() -> None:
@@ -17,7 +16,7 @@ def test_activate_and_impact_routes_declare_a_response_model() -> None:
         '/region_profiles/{name}/activate',
         '/region_profiles/active/impact',
     )
-    routes = api_routes(create_app())
+    routes = api_routes(full_app())
     untyped = [
         r.path
         for r in routes

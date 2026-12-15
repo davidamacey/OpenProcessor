@@ -9,6 +9,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+from _full_app import full_app
 from fastapi.testclient import TestClient
 from fixtures.job_rows import sql
 
@@ -152,9 +153,7 @@ class TestStartInTheDatabase:
 
 @pytest.fixture
 def client() -> TestClient:
-    from src.app.factory import create_app
-
-    return TestClient(create_app(), raise_server_exceptions=False)
+    return TestClient(full_app(), raise_server_exceptions=False)
 
 
 def _pt() -> dict[str, tuple[str, bytes, str]]:

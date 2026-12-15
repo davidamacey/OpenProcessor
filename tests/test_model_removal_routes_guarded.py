@@ -7,10 +7,10 @@ from __future__ import annotations
 from unittest.mock import AsyncMock
 
 import pytest
+from _full_app import full_app
 from _route_helpers import api_routes
 from fastapi.testclient import TestClient
 
-from src.app.factory import create_app
 from src.main import app as served_app
 
 
@@ -57,7 +57,7 @@ def test_route_refuses_an_ocr_model_and_removes_nothing(
     removers.append(curation_unload)
 
     url = path.replace('{project}', 'default').replace('{model_name}', 'paddleocr_det_trt_uint8')
-    app = create_app()
+    app = full_app()
     # The project delete also reads the ingest policy; the OCR guard refuses
     # before that, so no OpenSearch is needed (or reachable) here.
     resp = TestClient(app).request(method, url, params={'force': str(force).lower()})
