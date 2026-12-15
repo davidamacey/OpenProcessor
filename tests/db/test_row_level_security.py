@@ -208,11 +208,13 @@ def test_the_owner_of_a_model_can_share_it(pg, world) -> None:
     b_model = ids(world['b'], 'a')['model']
     with _app(pg) as conn:
         _scope(conn, world['b'])
-        conn.execute(
-            "INSERT INTO model_shares (model_id, consumer_project_id, created_by) VALUES (%s, %s, 'b')",
+        shared = conn.execute(
+            "INSERT INTO model_shares (model_id, consumer_project_id, created_by) VALUES (%s, %s, 'b') "
+            'RETURNING model_id, consumer_project_id',
             (b_model, world['c']),
-        )
+        ).fetchone()
         conn.rollback()
+    assert shared == (b_model, world['c'])
 
 
 def test_the_owning_project_sees_its_rows(pg, world) -> None:

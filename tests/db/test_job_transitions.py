@@ -44,21 +44,22 @@ def conn(pg: PgDatabase):
         yield c
 
 
-def _move(conn, source: str, target: str) -> None:
+def _move(conn, source: str, target: str) -> str:
+    """The status the row holds after a job of ``source`` is moved to ``target``."""
     conn.execute('BEGIN')
     try:
         job_id = conn.execute(_INSERT, {'s': source}).fetchone()[0]
-        conn.execute(
-            f'UPDATE jobs SET status = %(to)s, {_COMPANIONS} WHERE id = %(id)s',
+        return conn.execute(
+            f'UPDATE jobs SET status = %(to)s, {_COMPANIONS} WHERE id = %(id)s RETURNING status',
             {'to': target, 'id': job_id},
-        )
+        ).fetchone()[0]
     finally:
         conn.execute('ROLLBACK')
 
 
 @pytest.mark.parametrize(('source', 'target'), sorted(js.TRANSITIONS))
 def test_a_listed_transition_succeeds(conn, source: str, target: str) -> None:
-    _move(conn, source, target)
+    assert _move(conn, source, target) == target
 
 
 @pytest.mark.parametrize(('source', 'target'), [p for p in _ALL_PAIRS if p not in js.TRANSITIONS])
@@ -71,8 +72,11 @@ def test_a_write_that_does_not_change_the_status_is_not_checked(conn) -> None:
     conn.execute('BEGIN')
     try:
         job_id = conn.execute(_INSERT, {'s': 'completed'}).fetchone()[0]
-        conn.execute(
-            "UPDATE jobs SET status = 'completed', error_code = 'x' WHERE id = %s", (job_id,)
-        )
+        changed = conn.execute(
+            "UPDATE jobs SET status = 'completed', error_code = 'x' WHERE id = %s "
+            'RETURNING status, error_code',
+            (job_id,),
+        ).fetchone()
     finally:
         conn.execute('ROLLBACK')
+    assert changed == ('completed', 'x')

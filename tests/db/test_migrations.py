@@ -56,6 +56,9 @@ def test_0022_op_simple_ignores_accents_in_a_document_and_in_a_query(pg) -> None
 
 
 def test_alembic_check_finds_no_difference_between_models_and_database(pg) -> None:
+    from fixtures.job_rows import sql
+
+    assert sql(pg, 'SELECT version_num FROM alembic_version') == [(HEAD,)]
     migrate.check(pg.settings)
 
 

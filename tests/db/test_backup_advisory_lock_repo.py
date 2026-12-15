@@ -11,7 +11,17 @@ from src.db.repos import backup_databases
 pytestmark = pytest.mark.db
 
 
+_HELD = (
+    "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND pid = pg_backend_pid() "
+    'AND classid = %s AND objid = %s'
+)
+
+
 def test_the_lock_is_taken_and_released(pg) -> None:
+    key = (987_655, 1)
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
-        backup_databases.advisory_lock(conn, (987_655, 1))
-        backup_databases.advisory_unlock(conn, (987_655, 1))
+        assert conn.execute(_HELD, key).fetchone() == (0,)
+        backup_databases.advisory_lock(conn, key)
+        assert conn.execute(_HELD, key).fetchone() == (1,)
+        backup_databases.advisory_unlock(conn, key)
+        assert conn.execute(_HELD, key).fetchone() == (0,)

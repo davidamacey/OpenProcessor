@@ -50,11 +50,15 @@ def test_the_second_start_is_busy_and_names_the_active_job(pg, engine) -> None:
 
 def test_another_scope_or_group_is_not_busy(pg, engine) -> None:
     project = make_project(pg)
-    start(engine, project, exclusive_group='g', scope='a')
-    start(engine, project, exclusive_group='g', scope='b')
-    start(engine, project, exclusive_group='h', scope='a')
-    start(engine, project)
-    start(engine, project)
+    jobs = [
+        start(engine, project, exclusive_group='g', scope='a'),
+        start(engine, project, exclusive_group='g', scope='b'),
+        start(engine, project, exclusive_group='h', scope='a'),
+        start(engine, project),
+        start(engine, project),
+    ]
+    assert len({job.id for job in jobs}) == len(jobs)
+    assert {job.status for job in jobs} == {'queued'}
 
 
 def test_a_finished_job_frees_the_group(pg, engine) -> None:

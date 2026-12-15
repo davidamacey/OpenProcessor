@@ -124,11 +124,12 @@ def test_a_birth_date_the_checks_refuse_is_refused(conn, world, month, day, year
 def test_a_birth_date_with_or_without_a_year_and_a_missing_one_are_stored(conn, world) -> None:
     for month, day, year in ((2, 29, None), (12, 31, 2200), (1, 1, 1850), (None, None, None)):
         person = _entity(conn, world['a'], 'person')
-        conn.execute(
+        stored = conn.execute(
             'INSERT INTO person_details (entity_key, project_id, birth_month, birth_day, birth_year) '
-            'VALUES (%s, %s, %s, %s, %s)',
+            'VALUES (%s, %s, %s, %s, %s) RETURNING birth_month, birth_day, birth_year',
             (person, world['a'], month, day, year),
-        )
+        ).fetchone()
+        assert stored == (month, day, year)
 
 
 def test_a_score_below_one_half_for_the_auto_accept_is_refused(conn, world) -> None:

@@ -194,12 +194,13 @@ def test_an_engine_row_without_an_input_contract_is_refused(pg, world) -> None:
 
 def test_a_job_attempt_may_end_yielded(pg, world) -> None:
     with psycopg.connect(pg.conninfo('super')) as conn:
-        conn.execute(
+        stored = conn.execute(
             'INSERT INTO job_attempts (job_id, attempt, fencing_token, owner, outcome) '
-            "VALUES (%s, 7, 1, 'w', 'yielded')",
+            "VALUES (%s, 7, 1, 'w', 'yielded') RETURNING outcome",
             (world['deployment_job'],),
-        )
+        ).fetchone()
         conn.rollback()
+    assert stored == ('yielded',)
 
 
 @pytest.mark.parametrize(

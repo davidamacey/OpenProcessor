@@ -29,6 +29,8 @@ def _as_super(pg):
 
 
 def test_a_database_at_head_passes(pg_env) -> None:
+    with _as_super(pg_env) as conn:
+        assert conn.execute('SELECT version_num FROM alembic_version').fetchone() == (HEAD,)
     check_control_plane()
 
 
@@ -60,6 +62,8 @@ def test_a_database_that_was_never_migrated_refuses_too(pg_env) -> None:
 
 
 def test_the_database_probe_passes_when_the_application_role_connects(pg_env) -> None:
+    with psycopg.connect(pg_env.conninfo('app')) as app:
+        assert app.execute('SELECT 1').fetchone() == (1,)
     database_probe()
 
 
