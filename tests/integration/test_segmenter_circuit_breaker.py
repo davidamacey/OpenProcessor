@@ -8,7 +8,7 @@ Pins:
   success closes the circuit again.
 * ``httpx.ReadTimeout`` triggers up to 2 retries with backoff before
   the call counts as a circuit-breaker failure.
-* When every base URL is UNHEALTHY, :class:`SegmenterAllHostsDown` is
+* When every base URL is UNHEALTHY, :class:`SegmenterAllHostsDownError` is
   raised so the worker can park the crop in ``pending_detection``
   rather than terminating it on infra noise.
 """
@@ -22,10 +22,10 @@ import pytest
 from fake_clock import ManualClock
 
 from scripts.curation.worker.client import (
-    SegmenterAllHostsDown,
+    SegmenterAllHostsDownError,
     SegmenterClient,
-    SegmenterRequestFailed,
-    SegmenterUnavailable,
+    SegmenterRequestFailedError,
+    SegmenterUnavailableError,
 )
 
 
@@ -87,13 +87,13 @@ async def test_three_failures_open_circuit() -> None:
 
     # 3 failures (each one HTTP 500, no retries — 5xx is not retried).
     for _ in range(3):
-        with pytest.raises(SegmenterRequestFailed):
+        with pytest.raises(SegmenterRequestFailedError):
             await sam.segment(_CROP_BYTES)
         clock.advance(0.5)
 
-    # 4th call must short-circuit — SegmenterAllHostsDown (single host).
+    # 4th call must short-circuit — SegmenterAllHostsDownError (single host).
     n_before_fourth = call_count['n']
-    with pytest.raises(SegmenterAllHostsDown):
+    with pytest.raises(SegmenterAllHostsDownError):
         await sam.segment(_CROP_BYTES)
     assert call_count['n'] == n_before_fourth, 'expected zero httpx calls past open circuit'
 
@@ -122,10 +122,10 @@ async def test_circuit_recovers_after_60s_window() -> None:
 
     # Open the circuit.
     for _ in range(3):
-        with pytest.raises(SegmenterRequestFailed):
+        with pytest.raises(SegmenterRequestFailedError):
             await sam.segment(_CROP_BYTES)
         clock.advance(0.1)
-    with pytest.raises(SegmenterAllHostsDown):
+    with pytest.raises(SegmenterAllHostsDownError):
         await sam.segment(_CROP_BYTES)
 
     # Advance past the 60s open window, flip mock to success.
@@ -194,7 +194,7 @@ async def test_bounded_retry_on_read_timeout() -> None:
 
 @pytest.mark.asyncio
 async def test_all_hosts_down_raises() -> None:
-    """Two base URLs both UNHEALTHY → SegmenterAllHostsDown."""
+    """Two base URLs both UNHEALTHY → SegmenterAllHostsDownError."""
     clock = ManualClock(1000.0)
 
     sam = _build_client(
@@ -205,11 +205,11 @@ async def test_all_hosts_down_raises() -> None:
 
     # 6 failures total (3 per host) trip both circuits.
     for _ in range(6):
-        with pytest.raises(SegmenterRequestFailed):
+        with pytest.raises(SegmenterRequestFailedError):
             await sam.segment(_CROP_BYTES)
         clock.advance(0.05)
 
-    with pytest.raises(SegmenterAllHostsDown):
+    with pytest.raises(SegmenterAllHostsDownError):
         await sam.segment(_CROP_BYTES)
 
     await sam.aclose()
@@ -223,7 +223,7 @@ async def test_segment_multi_failed_request_is_not_an_empty_result() -> None:
     sam = _build_client(
         base_urls='http://sam3-fake-5:7000', handler=_fail_response, now_func=ManualClock(1000.0)
     )
-    with pytest.raises(SegmenterUnavailable):
+    with pytest.raises(SegmenterUnavailableError):
         await sam.segment_multi(_CROP_BYTES)
 
     def _bad_json(request: httpx.Request) -> httpx.Response:
@@ -232,7 +232,7 @@ async def test_segment_multi_failed_request_is_not_an_empty_result() -> None:
     sam = _build_client(
         base_urls='http://sam3-fake-6:7000', handler=_bad_json, now_func=ManualClock(1000.0)
     )
-    with pytest.raises(SegmenterUnavailable):
+    with pytest.raises(SegmenterUnavailableError):
         await sam.segment_multi(_CROP_BYTES)
 
     def _empty(request: httpx.Request) -> httpx.Response:
@@ -253,7 +253,7 @@ async def test_segment_failed_request_is_not_a_no_candidate_miss() -> None:
     sam = _build_client(
         base_urls='http://sam3-fake-8:7000', handler=_fail_response, now_func=ManualClock(1000.0)
     )
-    with pytest.raises(SegmenterRequestFailed):
+    with pytest.raises(SegmenterRequestFailedError):
         await sam.segment(_CROP_BYTES)
 
     def _bad_json(request: httpx.Request) -> httpx.Response:
@@ -262,7 +262,7 @@ async def test_segment_failed_request_is_not_a_no_candidate_miss() -> None:
     sam = _build_client(
         base_urls='http://sam3-fake-9:7000', handler=_bad_json, now_func=ManualClock(1000.0)
     )
-    with pytest.raises(SegmenterRequestFailed):
+    with pytest.raises(SegmenterRequestFailedError):
         await sam.segment(_CROP_BYTES)
 
     def _empty(request: httpx.Request) -> httpx.Response:

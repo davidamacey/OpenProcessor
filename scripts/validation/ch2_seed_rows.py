@@ -243,11 +243,12 @@ def _analyser(conn: Any, name: str) -> int:
         'ON CONFLICT DO NOTHING',
         (name, ANALYSER_DIGEST),
     )
-    return conn.execute(  # type: ignore[no-any-return]  # a psycopg row
+    analyser_id: int = conn.execute(
         "SELECT analyser_id FROM analysers WHERE kind = 'detector' AND name = %s AND version = '1' "
         'AND config_sha256 = %s',
         (name, ANALYSER_DIGEST),
     ).fetchone()[0]
+    return analyser_id
 
 
 ClassRowTuple = tuple[int, str, bool, int | None, str | None]

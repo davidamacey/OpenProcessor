@@ -47,7 +47,7 @@ import sys
 import threading
 import time
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any
 
 import psutil
 from fastapi import FastAPI, File, Response, UploadFile
@@ -92,7 +92,7 @@ def serve_http(port: int) -> None:
     app = FastAPI()
 
     @app.post('/ingest')
-    async def ingest(images: list[UploadFile] = File(...)) -> Response:  # noqa: B008  # FastAPI File() default
+    async def ingest(images: Annotated[list[UploadFile], File()]) -> Response:
         for upload in images:
             imohash_hex(await upload.read())
         return Response(_result_payload(len(images)), media_type='application/json')

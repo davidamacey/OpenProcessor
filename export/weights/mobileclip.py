@@ -298,13 +298,15 @@ def image_from_model(
 def _checkpoint(path: Path) -> dict[str, Any]:
     import torch
 
-    return torch.load(path, map_location='cpu', weights_only=True)  # type: ignore[no-any-return]
+    checkpoint: dict[str, Any] = torch.load(path, map_location='cpu', weights_only=True)
+    return checkpoint
 
 
 def _library_config(path: Path | None) -> dict[str, Any]:
     package = import_mobileclip(path)
     config = Path(package.__file__).parent / 'configs' / 'mobileclip_s2.json'
-    return json.loads(config.read_text(encoding='utf-8'))  # type: ignore[no-any-return]
+    loaded: dict[str, Any] = json.loads(config.read_text(encoding='utf-8'))
+    return loaded
 
 
 def load_image(path: Path, url: str, mobileclip_path: Path | None = None) -> ImageLoaded:

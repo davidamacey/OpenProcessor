@@ -4,7 +4,7 @@ a decoded uint8 frame tensor that can stay on the GPU.
 Each function names the product function it stands in for and how close it is:
 
 * ``letterbox_u8``  ``scripts/bench/letterbox.letterbox_to_square``: identical geometry, pad value and box
-  un-map; Pillow's antialiased bilinear resampling is reproduced by ``F.interpolate(...,
+  un-map; Pillow's antialiased bilinear resampling is reproduced by ``functional.interpolate(...,
   antialias=True)`` in float (Pillow rounds in fixed point), so pixels differ by about one
   grey level (gate T).
 * ``pe_square_u8``  the whole-frame square: OpenCV's ``INTER_LINEAR`` (fixed point, no
@@ -22,7 +22,7 @@ from __future__ import annotations
 from typing import Any
 
 import torch
-import torch.nn.functional as F  # noqa: N812  # conventional alias
+from torch.nn import functional
 
 from scripts.bench import gpu_decode_lib as lib
 from src.domain.image_geometry import letterbox_geometry
@@ -42,7 +42,7 @@ def letterbox_u8(
     """HWC uint8 frame -> ``(1, 3, target, target)`` uint8, scale, ``(pad_w, pad_h)``."""
     h, w = int(frame.shape[0]), int(frame.shape[1])
     g = letterbox_geometry(w, h, target)
-    resized = F.interpolate(
+    resized = functional.interpolate(
         _nchw_float(frame), size=(g.new_h, g.new_w), mode='bilinear', antialias=True
     )
     canvas = torch.full((1, 3, target, target), fill, dtype=torch.uint8, device=frame.device)
@@ -56,7 +56,7 @@ def pe_square_u8(rgb: torch.Tensor, target: int = 336) -> torch.Tensor:
     if h == 0 or w == 0:
         return torch.zeros((target, target, 3), dtype=torch.uint8, device=rgb.device)
     g = lib.pe_square_geometry(w, h, target)
-    resized = F.interpolate(
+    resized = functional.interpolate(
         _nchw_float(rgb), size=(g.new_h, g.new_w), mode='bilinear', align_corners=False
     )
     out = resized[0, :, g.top : g.top + target, g.left : g.left + target]
@@ -106,12 +106,12 @@ def whole_frame_u8(frame: torch.Tensor, target: int = 336, mode: str = 'antialia
     """The PE whole-frame square from the full decoded frame (one decode for everything).
 
     ``antialias``: antialiased bilinear straight to the shorter-edge size; ``area``: box
-    average (``F.interpolate`` ``area``); ``dct8``: emulates the product's 1/8 DCT decode (an
+    average (``functional.interpolate`` ``area``); ``dct8``: emulates the product's 1/8 DCT decode (an
     8 x 8 block mean is what a 1/8-scaled IDCT keeps, the DC term), then OpenCV's
     ``INTER_LINEAR`` from that thumbnail, as ``whole_frame_rgb`` does.
     """
     if mode == 'dct8':
-        thumb = F.avg_pool2d(_nchw_float(frame), 8, stride=8, ceil_mode=True)
+        thumb = functional.avg_pool2d(_nchw_float(frame), 8, stride=8, ceil_mode=True)
         thumb_hwc = _to_u8(thumb[0]).permute(1, 2, 0)
         return pe_square_u8(thumb_hwc, target)
     if mode not in ('antialias', 'area'):
@@ -121,8 +121,8 @@ def whole_frame_u8(frame: torch.Tensor, target: int = 336, mode: str = 'antialia
     g = lib.pe_square_geometry(w, h, target)
     x = _nchw_float(frame)
     if mode == 'antialias':
-        r = F.interpolate(x, size=(g.new_h, g.new_w), mode='bilinear', antialias=True)
+        r = functional.interpolate(x, size=(g.new_h, g.new_w), mode='bilinear', antialias=True)
     else:
-        r = F.interpolate(x, size=(g.new_h, g.new_w), mode='area')
+        r = functional.interpolate(x, size=(g.new_h, g.new_w), mode='area')
     out = r[0, :, g.top : g.top + target, g.left : g.left + target]
     return _to_u8(out).permute(1, 2, 0).contiguous()

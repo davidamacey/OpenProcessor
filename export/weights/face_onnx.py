@@ -83,8 +83,9 @@ class Net:
         return node
 
     def done(self) -> None:
-        if self.peek() is not None:
-            raise ConversionError(f'nodes after the architecture ends: {self.peek().name!r}')  # type: ignore[union-attr]
+        extra = self.peek()
+        if extra is not None:
+            raise ConversionError(f'nodes after the architecture ends: {extra.name!r}')
 
     def tensor(self, name: str) -> np.ndarray:
         """The initialiser ``name``, FP32 only, marked as used."""

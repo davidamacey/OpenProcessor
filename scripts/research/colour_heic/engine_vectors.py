@@ -38,10 +38,11 @@ async def arm_vectors(
 ) -> np.ndarray:
     """One vector per name; any photo the front or the engine refuses stops the run."""
     keys = [file_key(str(folder / n)) for n in names]
-    contents = await front.fingerprint(keys)
-    for c in contents:
+    contents: list[ContentRef] = []
+    for c in await front.fingerprint(keys):
         if isinstance(c, PhotoPathError):
             raise RuntimeError(f'front refused a photo: {c}')
+        contents.append(c)
     sem = asyncio.Semaphore(4)
 
     async def one(key: str, content: ContentRef) -> np.ndarray:
@@ -51,7 +52,7 @@ async def arm_vectors(
             raise RuntimeError(f'engine answer {answer.status} for {key}')
         return np.asarray(answer.outputs[engine_out.WHOLE_EMBEDDING], np.float32).reshape(-1)
 
-    rows = await run_all([one(k, c) for k, c in zip(keys, contents, strict=True)])  # type: ignore[arg-type]
+    rows = await run_all([one(k, c) for k, c in zip(keys, contents, strict=True)])
     return np.stack(rows)
 
 

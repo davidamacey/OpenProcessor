@@ -19,6 +19,7 @@ import sys
 from collections import defaultdict
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
+from typing import Any, cast
 
 import numpy as np
 from PIL import Image
@@ -306,7 +307,9 @@ def main(argv: list[str] | None = None) -> int:
             hs = dict(np.load(args.hash_cache))
         else:
             hs = compute_hashes([r['path'] for r in rows], args.workers)
-            np.savez(args.hash_cache, **hs)  # type: ignore[arg-type]
+            np.savez(
+                args.hash_cache, **cast('dict[str, Any]', hs)
+            )  # numpy types **kwds as the allow_pickle flag
         p1 = json.loads(args.p1.read_text())
         result = perceptual(x, rows, hs, p1, args.seeds, {'pdq': 64, 'phash': 32, 'dhash': 32})
         result['pdq_quality_median'] = float(np.median(hs['quality']))

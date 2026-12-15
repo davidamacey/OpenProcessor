@@ -15,7 +15,7 @@ import pytest
 import structlog
 
 from scripts.curation.worker import stage_sam, verify_choice
-from scripts.curation.worker.client import SegmenterUnavailable
+from scripts.curation.worker.client import SegmenterUnavailableError
 from scripts.curation.worker.no_verdict import NoVerdictCounter
 from scripts.curation.worker.pipeline import PipelineContext
 from scripts.curation.worker.state import _ItemTask
@@ -227,7 +227,7 @@ async def test_disabled_segmenter_skips_the_gate_and_the_observation(h: Harness)
 
 @pytest.mark.asyncio
 async def test_segmenter_outage_leaves_the_task_pending_and_backs_off(h: Harness) -> None:
-    h.segmenter.segment_multi = AsyncMock(side_effect=SegmenterUnavailable('all hosts down'))
+    h.segmenter.segment_multi = AsyncMock(side_effect=SegmenterUnavailableError('all hosts down'))
     t = _task()
     await h.run(t)
     assert h.out() == []
@@ -433,7 +433,7 @@ async def test_text_hint_resegment_outage_leaves_the_task_pending(h: Harness) ->
     h.rt.text_hint_on = True
     h.ocr.detect_regions = AsyncMock(return_value=['region'])
     h.ocr.pick_best_text_region = MagicMock(return_value=_hint_pick())
-    h.resegment = SegmenterUnavailable('down')
+    h.resegment = SegmenterUnavailableError('down')
     t = _task()
     await h.run(t)
     assert h.out() == []

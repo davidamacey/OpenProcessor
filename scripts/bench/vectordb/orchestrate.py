@@ -14,6 +14,7 @@ import subprocess
 import sys
 import time
 import urllib.request
+from http.client import HTTPException
 from pathlib import Path
 
 
@@ -48,14 +49,14 @@ def compose(*args: str) -> None:
 
 
 def wait_ready(store: str, url: str, endpoint: str) -> None:
+    import psycopg
+
     deadline = time.time() + 300
     while time.time() < deadline:
         try:
             if url:
                 urllib.request.urlopen(url, timeout=5).read()  # nosec B310  URL is a loopback health endpoint from the SERVICES table
             else:
-                import psycopg
-
                 host, _, port = endpoint.partition(':')
                 psycopg.connect(
                     host=host,
@@ -66,7 +67,11 @@ def wait_ready(store: str, url: str, endpoint: str) -> None:
                 ).close()
             time.sleep(5)
             return
-        except Exception:
+        except (
+            OSError,
+            HTTPException,
+            psycopg.Error,
+        ):  # not up yet: refused, reset, or still starting
             time.sleep(3)
     msg = f'{store} did not become ready'
     raise RuntimeError(msg)

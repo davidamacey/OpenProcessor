@@ -1,14 +1,5 @@
-docker/test/fake_vlm.py	1	in fake_vlm.py: A002 overrides BaseHTTPRequestHandler.log_message
-docker/trainer/augment.py	1	in augment.py: N812 conventional alias
-export/preflight.py	1	in preflight.py: F401 availability probe only
 frontend/e2e/stubbed/test_bulk_ingest.py	1	in test_bulk_ingest.py: F401 shared stub set
-scripts/bench/gpu_decode_kernels.py	1	in gpu_decode_kernels.py: N812 conventional alias
-scripts/bench/ingest_transport_bench.py	1	in ingest_transport_bench.py: B008 FastAPI File() default
 scripts/bench/vectordb/adapters/base.py	2	in base.py: B027 optional hook, empty by design
-scripts/bench/vectordb/adapters/faiss_flat.py	4	in faiss_flat.py: ARG002 interface method; this implementation does not need the argument
-scripts/bench/vectordb/adapters/lancedb.py	1	in lancedb.py: ARG002 interface method; this implementation does not need the argument
-scripts/curation/bakeoff/backends/registry.py	1	in registry.py: F401 import registers the built-in backends
-scripts/curation/worker/client.py	1	in client.py: N818 named for the state, not as an error class
 src/app/factory.py	1	in factory.py: F401 import registers the metrics on the default registry
 src/clients/pe_encoder.py	1	in pe_encoder.py: N818 names the state, not an error class
 src/clients/task_queue.py	1	in task_queue.py: N818 name fixed by the job plan (02b section 2.2)

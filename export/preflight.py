@@ -22,7 +22,7 @@ MODEL_REPO_SEED = Path('/opt/openprocessor/model_repo_seed')
 
 def check_core_import() -> str | None:
     try:
-        import core  # noqa: F401  # availability probe only
+        importlib.import_module('core')  # availability probe only
     except ImportError as exc:
         return f'import core (perception_models) failed: {exc}'
     return None

@@ -3,7 +3,7 @@
 Split out of :mod:`scripts.curation.worker.cascade` to keep
 ``cascade.py`` under the 700-LOC project ceiling. Public surface
 re-exports unchanged via :mod:`scripts.curation.worker.cascade`
-(``SegmenterAllHostsDown``, ``SegmenterClient``).
+(``SegmenterAllHostsDownError``, ``SegmenterClient``).
 
 Failure model:
 
@@ -12,9 +12,9 @@ Failure model:
 - Round-robin picks healthy hosts only. After 60s a host enters
   HALF_OPEN — the next caller probes it; success closes the circuit,
   failure re-opens for another 60s.
-- ``SegmenterRequestFailed`` (``segment_multi``) is raised for a request that
-  failed before the breaker opened, and ``SegmenterAllHostsDown`` when every
-  host is UNHEALTHY; both are :class:`SegmenterUnavailable`, so the
+- ``SegmenterRequestFailedError`` (``segment_multi``) is raised for a request that
+  failed before the breaker opened, and ``SegmenterAllHostsDownError`` when every
+  host is UNHEALTHY; both are :class:`SegmenterUnavailableError`, so the
   caller can park the crop in ``pending_detection`` rather than
   promoting it to a terminal status on infrastructure noise.
 - ``httpx.ReadTimeout`` and ``httpx.ConnectTimeout`` retry up to 2
@@ -60,17 +60,17 @@ from src.services.detection.segmenter_http import DEFAULT_MAX_CANDIDATES
 logger = get_logger('curation_worker')
 
 
-class SegmenterUnavailable(RuntimeError):  # noqa: N818  # named for the state, not as an error class
+class SegmenterUnavailableError(RuntimeError):
     """The segmenter could not answer. Never a "found nothing" result: a crop
     that hit this stays in ``pending_detection`` for a later pass."""
 
 
-class SegmenterRequestFailed(SegmenterUnavailable):
+class SegmenterRequestFailedError(SegmenterUnavailableError):
     """One request failed (transport error, 5xx, undecodable body) before the
     circuit breaker had opened."""
 
 
-class SegmenterAllHostsDown(SegmenterUnavailable):
+class SegmenterAllHostsDownError(SegmenterUnavailableError):
     """Raised when every SAM3 host is marked UNHEALTHY by the circuit breaker.
 
     Distinct from "SAM3 returned no candidate" — this is an
@@ -176,7 +176,7 @@ class SegmenterClient:
         return self.base_urls[0] if self.base_urls else ''
 
     async def _pick_healthy_url(self) -> str:
-        """Round-robin a healthy host. Raises :class:`SegmenterAllHostsDown`.
+        """Round-robin a healthy host. Raises :class:`SegmenterAllHostsDownError`.
 
         Half-open semantics: when a host's ``open_until`` has passed,
         one caller probes the host (latches ``half_open_in_flight``);
@@ -197,7 +197,7 @@ class SegmenterClient:
                         # Another caller is already probing — keep skipping.
                         continue
                     return url
-        raise SegmenterAllHostsDown(f'all segmenter hosts unhealthy ({self.base_urls})')
+        raise SegmenterAllHostsDownError(f'all segmenter hosts unhealthy ({self.base_urls})')
 
     async def _on_success(self, url: str) -> None:
         async with self._cb_lock:
@@ -352,7 +352,7 @@ class SegmenterClient:
         ``None`` when the segmenter answered with no usable candidate (or
         this client is disabled and never attempts an HTTP call).
 
-        Raises :class:`SegmenterUnavailable` exactly like :meth:`segment_multi`
+        Raises :class:`SegmenterUnavailableError` exactly like :meth:`segment_multi`
         (the one request path): a failed request or every host UNHEALTHY is
         never reported as "no candidate".
         """
@@ -396,7 +396,7 @@ class SegmenterClient:
         if resp is None:
             self._record_timings(url, t0, timing, outcome='error', t_end=None)
             await self._on_failure(url)
-            raise SegmenterRequestFailed(f'segmenter request to {url} failed')
+            raise SegmenterRequestFailedError(f'segmenter request to {url} failed')
 
         try:
             body = resp.json()
@@ -405,7 +405,7 @@ class SegmenterClient:
             self._record_timings(url, t0, timing, outcome='error', t_end=t_end)
             logger.warning('segmenter_bad_json')
             await self._on_failure(url)
-            raise SegmenterRequestFailed(
+            raise SegmenterRequestFailedError(
                 f'segmenter at {url} returned an undecodable body'
             ) from None
 
@@ -436,8 +436,8 @@ class SegmenterClient:
 
 
 __all__ = [
-    'SegmenterAllHostsDown',
+    'SegmenterAllHostsDownError',
     'SegmenterClient',
-    'SegmenterRequestFailed',
-    'SegmenterUnavailable',
+    'SegmenterRequestFailedError',
+    'SegmenterUnavailableError',
 ]

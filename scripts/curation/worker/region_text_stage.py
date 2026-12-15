@@ -118,7 +118,7 @@ def _drop_region_text(doc: dict[str, Any]) -> None:
 async def apply_region_text(
     doc: dict[str, Any],
     *,
-    ocr: PaddleOcrTextRecognizer,
+    ocr: PaddleOcrTextRecognizer | None,
     cuts: ItemCuts | None,
     region_in_crop: Box,
     profile: DetectionProfile,
@@ -153,6 +153,8 @@ async def apply_region_text(
         profile.text_reader, vlm_text=vlm_usable, vlm_available=vlm_available
     ):
         try:
+            if ocr is None:
+                raise OcrUnavailableError('no OCR reader is configured for this worker')
             reading = await read_region_text(ocr, cuts, region_in_crop, profile)
         except OcrUnavailableError as exc:
             logger.warning('region_text_ocr_failed', crop_id=crop_id, error=str(exc))

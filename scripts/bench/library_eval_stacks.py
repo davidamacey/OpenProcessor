@@ -178,7 +178,8 @@ def image_run(api: Api) -> dict[str, Any] | None:
     """The image-level ``current_run`` of ``GET /near_duplicates/status`` (``None`` when no run exists)."""
     for level in api.get('/near_duplicates/status')['levels']:
         if level['level'] == 'image':
-            return level['current_run']  # type: ignore[no-any-return]
+            run: dict[str, Any] | None = level['current_run']
+            return run
     return None
 
 

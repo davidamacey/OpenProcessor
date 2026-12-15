@@ -98,6 +98,14 @@ def person_pair_share(truth: Any, mask: Mask) -> float | None:
     return n_person * (n_person - 1) // 2 / total if total else None
 
 
+def number(block: Mapping[str, float | int | None], field: str) -> float:
+    """One score of a block as a number; a block that did not score it (too few crops) is an error."""
+    value = block[field]
+    if value is None:
+        raise ValueError(f'the block has no {field} score')
+    return float(value)
+
+
 def views(
     truth: Any, part: Ints, scored: Mask, strata: Mapping[str, Mask]
 ) -> dict[str, dict[str, float | int | None]]:

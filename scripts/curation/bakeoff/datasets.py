@@ -228,10 +228,9 @@ def parse_voc_xml(text: str) -> tuple[tuple[int, int] | None, list[tuple[str | N
         if bb is None:
             continue
         try:
-            x1 = float(bb.findtext('xmin'))  # type: ignore[arg-type]
-            y1 = float(bb.findtext('ymin'))  # type: ignore[arg-type]
-            x2 = float(bb.findtext('xmax'))  # type: ignore[arg-type]
-            y2 = float(bb.findtext('ymax'))  # type: ignore[arg-type]
+            x1, y1, x2, y2 = (
+                float(bb.findtext(side) or '') for side in ('xmin', 'ymin', 'xmax', 'ymax')
+            )
         except (TypeError, ValueError):
             continue
         boxes.append((obj.findtext('name'), (x1, y1, x2, y2)))

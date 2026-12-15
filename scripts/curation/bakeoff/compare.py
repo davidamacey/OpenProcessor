@@ -83,8 +83,8 @@ def _rank_key(value: float | None) -> float | None:
 def _assign_ranks(rows: list[dict[str, Any]], scope: str, rank_by: str) -> list[dict[str, Any]]:
     keyed = [(_rank_key(r[scope][rank_by]), r) for r in rows]
     ranked = sorted(
-        (kr for kr in keyed if kr[0] is not None),
-        key=lambda kr: (-kr[0], str(kr[1]['display_name'])),  # type: ignore[operator]
+        ((k, r) for k, r in keyed if k is not None),
+        key=lambda kr: (-kr[0], str(kr[1]['display_name'])),
     )
     unranked = sorted(
         (kr for kr in keyed if kr[0] is None), key=lambda kr: str(kr[1]['display_name'])
@@ -216,14 +216,16 @@ def build_matrix(
             cells.setdefault(key, {})[ds_id] = _cell(row, comp['rank_scope'])
         for metric in MATRIX_METRICS:
             scored = [
-                (m, _rank_key(c[ds_id][metric]))
+                (m, v)
                 for m, c in cells.items()
-                if ds_id in c and isinstance(c[ds_id].get(metric), (int, float))
+                if ds_id in c
+                and isinstance(c[ds_id].get(metric), (int, float))
+                and (v := _rank_key(c[ds_id][metric])) is not None
             ]
             if not scored:
                 continue
             values = [v for _, v in scored]
-            target = min(values) if metric in _LOWER_IS_BETTER else max(values)  # type: ignore[type-var]
+            target = min(values) if metric in _LOWER_IS_BETTER else max(values)
             best[ds_id][metric] = [m for m, v in scored if v == target]
     return {
         'schema_version': SCHEMA_VERSION,

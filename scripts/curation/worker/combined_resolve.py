@@ -220,7 +220,7 @@ async def resolve_combined_reply(
         text_doc: dict[str, Any] = {}
         await apply_region_text(
             text_doc,
-            ocr=ocr,  # type: ignore[arg-type]  # only read when the profile reads text
+            ocr=ocr,
             cuts=cuts,
             region_in_crop=cand.bbox_in_crop,
             profile=profile,

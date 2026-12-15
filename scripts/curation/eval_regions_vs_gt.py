@@ -163,7 +163,8 @@ def fetch_import_entries(
         api.rstrip('/'), curation_api_prefix(), project, f'/datasets/imports/{import_id}/entries'
     )
     out: list[dict[str, Any]] = []
-    for split in splits or [None]:  # type: ignore[list-item]
+    split_filters: list[str | None] = list(splits) if splits else [None]
+    for split in split_filters:
         params: dict[str, Any] = {'page_size': IMPORT_ENTRY_PAGE_SIZE}
         if split is not None:
             params['split'] = split

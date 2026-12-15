@@ -28,6 +28,7 @@ import time
 import urllib.error
 import urllib.request
 from pathlib import Path
+from typing import Any
 
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -128,7 +129,7 @@ REGISTRY: dict[str, list[tuple[str, str]]] = {
 }
 
 
-def _open(url: str, start: int = 0, timeout: int = 60):  # type: ignore[no-untyped-def]
+def _open(url: str, start: int = 0, timeout: int = 60) -> Any:
     headers = {'User-Agent': USER_AGENT, 'Range': f'bytes={start}-'}
     return urllib.request.urlopen(  # nosec B310  https dataset URLs from REGISTRY
         urllib.request.Request(url, headers=headers), timeout=timeout

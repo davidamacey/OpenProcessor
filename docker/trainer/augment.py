@@ -15,7 +15,7 @@ Public API:
   copies to ``out_dir/{images,labels}``.
 * :func:`compute_auto_balance` -- compute per-class multipliers to lift
   under-represented classes toward a target count.
-* :data:`PRESETS` -- dict of preset name -> factory ``(hflip) -> A.Compose``,
+* :data:`PRESETS` -- dict of preset name -> factory ``(hflip) -> alb.Compose``,
   built from the preset catalog (``augmentation_presets``: a flat copy of
   ``src/services/training/augmentation_presets.py``, the one list of preset
   ids the API validates and serves). Each catalog id needs a
@@ -41,9 +41,7 @@ from typing import TYPE_CHECKING, Any
 # makes a broken install show up when the augmentation leg is first touched
 # rather than mid-run. ``trainer.py`` imports this module lazily so the watcher
 # still boots (and unit-tests still import) without the wheel present.
-# Lower-case alias 'A' is the upstream project's documented convention; ruff
-# N812 is silenced.
-import albumentations as A  # noqa: N812  # conventional alias
+import albumentations as alb
 import cv2
 from augmentation_presets import (
     AUGMENTATION_PRESETS,
@@ -103,76 +101,76 @@ class AugResult:
 # ---------------------------------------------------------------------------
 
 
-def _bbox_params() -> A.BboxParams:
+def _bbox_params() -> alb.BboxParams:
     """YOLO-format BboxParams with ``min_visibility=0.3``."""
-    return A.BboxParams(format='yolo', min_visibility=0.3, label_fields=['class_labels'])
+    return alb.BboxParams(format='yolo', min_visibility=0.3, label_fields=['class_labels'])
 
 
-def preset_none(hflip: bool = True) -> A.Compose:
+def preset_none(hflip: bool = True) -> alb.Compose:
     """Identity transform (still re-encodes through Albumentations for
     consistency, but doesn't modify pixels or boxes)."""
     _ = hflip
-    return A.Compose([A.NoOp()], bbox_params=_bbox_params())
+    return alb.Compose([alb.NoOp()], bbox_params=_bbox_params())
 
 
-def preset_balanced_default(hflip: bool = True) -> A.Compose:
+def preset_balanced_default(hflip: bool = True) -> alb.Compose:
     """Broad, mild coverage suitable as a default."""
     transforms: list[Any] = [
-        A.Rotate(limit=10, p=0.5, border_mode=cv2.BORDER_CONSTANT),
-        A.Affine(scale=(0.92, 1.08), translate_percent=(-0.05, 0.05), shear=(-3, 3), p=0.4),
-        A.RandomBrightnessContrast(brightness_limit=0.3, contrast_limit=0.3, p=0.5),
-        A.HueSaturationValue(hue_shift_limit=10, sat_shift_limit=20, val_shift_limit=15, p=0.4),
-        A.RandomShadow(p=0.2),
+        alb.Rotate(limit=10, p=0.5, border_mode=cv2.BORDER_CONSTANT),
+        alb.Affine(scale=(0.92, 1.08), translate_percent=(-0.05, 0.05), shear=(-3, 3), p=0.4),
+        alb.RandomBrightnessContrast(brightness_limit=0.3, contrast_limit=0.3, p=0.5),
+        alb.HueSaturationValue(hue_shift_limit=10, sat_shift_limit=20, val_shift_limit=15, p=0.4),
+        alb.RandomShadow(p=0.2),
     ]
     if hflip:
-        transforms.append(A.HorizontalFlip(p=0.3))
-    return A.Compose(transforms, bbox_params=_bbox_params())
+        transforms.append(alb.HorizontalFlip(p=0.3))
+    return alb.Compose(transforms, bbox_params=_bbox_params())
 
 
-def preset_outdoor_scene(hflip: bool = True) -> A.Compose:
+def preset_outdoor_scene(hflip: bool = True) -> alb.Compose:
     """Outdoor daytime capture -- weather and glare emphasis."""
     transforms: list[Any] = [
-        A.Rotate(limit=5, p=0.4, border_mode=cv2.BORDER_CONSTANT),
-        A.Perspective(scale=(0.02, 0.05), p=0.3),
-        A.RandomBrightnessContrast(brightness_limit=0.4, contrast_limit=0.4, p=0.6),
-        A.RandomRain(p=0.2),
-        A.RandomFog(p=0.15),
-        A.RandomSunFlare(p=0.15),
+        alb.Rotate(limit=5, p=0.4, border_mode=cv2.BORDER_CONSTANT),
+        alb.Perspective(scale=(0.02, 0.05), p=0.3),
+        alb.RandomBrightnessContrast(brightness_limit=0.4, contrast_limit=0.4, p=0.6),
+        alb.RandomRain(p=0.2),
+        alb.RandomFog(p=0.15),
+        alb.RandomSunFlare(p=0.15),
     ]
     if hflip:
-        transforms.append(A.HorizontalFlip(p=0.3))
-    return A.Compose(transforms, bbox_params=_bbox_params())
+        transforms.append(alb.HorizontalFlip(p=0.3))
+    return alb.Compose(transforms, bbox_params=_bbox_params())
 
 
-def preset_heavy_tilt(hflip: bool = True) -> A.Compose:
+def preset_heavy_tilt(hflip: bool = True) -> alb.Compose:
     """Heavy rotation/shear for subjects that routinely appear off-axis."""
     transforms: list[Any] = [
-        A.Rotate(limit=25, p=0.7, border_mode=cv2.BORDER_CONSTANT),
-        A.Affine(scale=(0.85, 1.15), shear=(-10, 10), p=0.5),
-        A.HueSaturationValue(hue_shift_limit=10, sat_shift_limit=20, val_shift_limit=15, p=0.4),
-        A.RandomBrightnessContrast(p=0.4),
-        A.RandomShadow(p=0.3),
+        alb.Rotate(limit=25, p=0.7, border_mode=cv2.BORDER_CONSTANT),
+        alb.Affine(scale=(0.85, 1.15), shear=(-10, 10), p=0.5),
+        alb.HueSaturationValue(hue_shift_limit=10, sat_shift_limit=20, val_shift_limit=15, p=0.4),
+        alb.RandomBrightnessContrast(p=0.4),
+        alb.RandomShadow(p=0.3),
     ]
     if hflip:
-        transforms.append(A.HorizontalFlip(p=0.3))
-    return A.Compose(transforms, bbox_params=_bbox_params())
+        transforms.append(alb.HorizontalFlip(p=0.3))
+    return alb.Compose(transforms, bbox_params=_bbox_params())
 
 
-def preset_low_light(hflip: bool = True) -> A.Compose:
+def preset_low_light(hflip: bool = True) -> alb.Compose:
     """Night / low-light camera datasets."""
     transforms: list[Any] = [
-        A.Rotate(limit=5, p=0.3, border_mode=cv2.BORDER_CONSTANT),
-        A.RandomGamma(gamma_limit=(50, 150), p=0.6),
-        A.ISONoise(color_shift=(0.01, 0.05), intensity=(0.1, 0.5), p=0.5),
-        A.ImageCompression(quality_range=(50, 80), p=0.4),
-        A.RandomBrightnessContrast(brightness_limit=(-0.4, 0.1), contrast_limit=0.3, p=0.6),
+        alb.Rotate(limit=5, p=0.3, border_mode=cv2.BORDER_CONSTANT),
+        alb.RandomGamma(gamma_limit=(50, 150), p=0.6),
+        alb.ISONoise(color_shift=(0.01, 0.05), intensity=(0.1, 0.5), p=0.5),
+        alb.ImageCompression(quality_range=(50, 80), p=0.4),
+        alb.RandomBrightnessContrast(brightness_limit=(-0.4, 0.1), contrast_limit=0.3, p=0.6),
     ]
     if hflip:
-        transforms.append(A.HorizontalFlip(p=0.3))
-    return A.Compose(transforms, bbox_params=_bbox_params())
+        transforms.append(alb.HorizontalFlip(p=0.3))
+    return alb.Compose(transforms, bbox_params=_bbox_params())
 
 
-def preset_text_targets(hflip: bool = False) -> A.Compose:
+def preset_text_targets(hflip: bool = False) -> alb.Compose:
     """Small, text-bearing targets (plates, signage, labels, serials).
 
     ``hflip`` is accepted for signature symmetry and always ignored: mirroring
@@ -180,42 +178,42 @@ def preset_text_targets(hflip: bool = False) -> A.Compose:
     """
     _ = hflip
     transforms: list[Any] = [
-        A.Perspective(scale=(0.05, 0.10), p=0.4),
-        A.Rotate(limit=8, p=0.4, border_mode=cv2.BORDER_CONSTANT),
-        A.MotionBlur(blur_limit=7, p=0.3),
-        A.ImageCompression(quality_range=(60, 90), p=0.4),
-        A.CoarseDropout(
+        alb.Perspective(scale=(0.05, 0.10), p=0.4),
+        alb.Rotate(limit=8, p=0.4, border_mode=cv2.BORDER_CONSTANT),
+        alb.MotionBlur(blur_limit=7, p=0.3),
+        alb.ImageCompression(quality_range=(60, 90), p=0.4),
+        alb.CoarseDropout(
             num_holes_range=(1, 4),
             hole_height_range=(0.05, 0.15),
             hole_width_range=(0.05, 0.15),
             p=0.3,
         ),
     ]
-    return A.Compose(transforms, bbox_params=_bbox_params())
+    return alb.Compose(transforms, bbox_params=_bbox_params())
 
 
-def preset_text_targets_aggressive(hflip: bool = False) -> A.Compose:
+def preset_text_targets_aggressive(hflip: bool = False) -> alb.Compose:
     """Aggressive variant of :func:`preset_text_targets`, for single-class runs."""
     _ = hflip
     transforms: list[Any] = [
-        A.Perspective(scale=(0.10, 0.15), p=0.5),
-        A.Affine(rotate=(-20, 20), scale=(0.85, 1.15), p=0.6),
-        A.MotionBlur(blur_limit=9, p=0.4),
-        A.ISONoise(p=0.4),
-        A.ImageCompression(quality_range=(50, 85), p=0.5),
-        A.CoarseDropout(
+        alb.Perspective(scale=(0.10, 0.15), p=0.5),
+        alb.Affine(rotate=(-20, 20), scale=(0.85, 1.15), p=0.6),
+        alb.MotionBlur(blur_limit=9, p=0.4),
+        alb.ISONoise(p=0.4),
+        alb.ImageCompression(quality_range=(50, 85), p=0.5),
+        alb.CoarseDropout(
             num_holes_range=(1, 6),
             hole_height_range=(0.05, 0.20),
             hole_width_range=(0.05, 0.20),
             p=0.4,
         ),
     ]
-    return A.Compose(transforms, bbox_params=_bbox_params())
+    return alb.Compose(transforms, bbox_params=_bbox_params())
 
 
 # A catalog id with no ``preset_<id>`` factory fails here, at import, rather
 # than mid-run.
-PRESETS: dict[str, Callable[[bool], A.Compose]] = {
+PRESETS: dict[str, Callable[[bool], alb.Compose]] = {
     p.id: globals()[f'preset_{p.id}'] for p in AUGMENTATION_PRESETS
 }
 
@@ -274,7 +272,7 @@ def _multiplier_for_image(
     return max([default_multiplier, *relevant])
 
 
-def _resolve_pipeline(config: AugConfig) -> A.Compose:
+def _resolve_pipeline(config: AugConfig) -> alb.Compose:
     """Build the Compose pipeline from preset + overrides.
 
     Overrides take the form ``{TransformName: {kwarg: val}}`` and *add* that
@@ -295,7 +293,7 @@ def _resolve_pipeline(config: AugConfig) -> A.Compose:
 
     extra: list[Any] = []
     for name, kwargs in config.overrides.items():
-        cls = getattr(A, name, None)
+        cls = getattr(alb, name, None)
         if cls is None:
             log.warning('augment: unknown override transform %r -- skipping', name)
             continue
@@ -305,7 +303,7 @@ def _resolve_pipeline(config: AugConfig) -> A.Compose:
             log.warning('augment: bad kwargs for %s (%r): %s -- skipping', name, kwargs, exc)
     if not extra:
         return pipeline
-    return A.Compose([*pipeline.transforms, *extra], bbox_params=_bbox_params())
+    return alb.Compose([*pipeline.transforms, *extra], bbox_params=_bbox_params())
 
 
 # ---------------------------------------------------------------------------

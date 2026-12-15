@@ -7,9 +7,10 @@ trees calls it; dead code is deleted instead.
 """
 
 from types import SimpleNamespace
+from typing import Any
 
 
-_ = SimpleNamespace()
+_: Any = SimpleNamespace()  # Any: mypy rejects reading a dunder such as __getattr__ off a namespace
 
 # Framework hooks and protocols (called by name from outside this repo)
 _.do_GET  # http.server.BaseHTTPRequestHandler dispatches do_<VERB> by name
@@ -96,7 +97,7 @@ _.StreamingResponse  # src/app/factory.py; named only in the string cast cast('S
 _.put_one  # src/routers/curation/research_configs.py; route handler (PUT /{kind}/{name}) registered by decorator inside the factory
 _.delete_one  # src/routers/curation/research_configs.py; route handler (DELETE /{kind}/{name}) registered by decorator inside the factory
 _.get_schema  # src/routers/curation/research_configs.py; route handler (GET /{kind}/schema) registered by decorator inside the factory
-_.__getattr__  # type: ignore[attr-defined]  # src/clients/__init__.py; PEP 562 module attribute hook
+_.__getattr__  # src/clients/__init__.py; PEP 562 module attribute hook
 _.__qualname__  # src/tasks/runtime/register.py; assigned so Celery names the task by it
 _.trust_env  # src/services/library/calendar/caldav.py; a requests.Session attribute the session reads: the system's proxy variables are ignored for a CalDAV server
 _.max_redirects  # src/services/library/calendar/caldav.py; a requests.Session attribute the session reads: caps the redirects it follows itself

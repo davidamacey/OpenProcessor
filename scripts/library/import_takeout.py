@@ -130,8 +130,9 @@ def unpack_archives(
     found = sorted(p for p in zips.iterdir() if ARCHIVE_NAME.match(p.name))
     if not found:
         return [f'no takeout-<time>-NNN.zip archive in {zips}']
-    stems = {ARCHIVE_NAME.match(p.name)['stem'] for p in found}  # type: ignore[index]
-    numbers = sorted(int(ARCHIVE_NAME.match(p.name)['n']) for p in found)  # type: ignore[index]
+    matches = [m for p in found if (m := ARCHIVE_NAME.match(p.name))]
+    stems = {m['stem'] for m in matches}
+    numbers = sorted(int(m['n']) for m in matches)
     if len(stems) != 1:
         return [f'archives of more than one export in {zips}: {sorted(stems)}']
     if numbers != list(range(1, len(numbers) + 1)):
@@ -260,7 +261,7 @@ def _timestamp(body: dict[str, Any], key: str) -> int | None:
     value = body.get(key)
     raw = value.get('timestamp') if isinstance(value, dict) else None
     try:
-        return int(raw)  # type: ignore[arg-type]
+        return int(str(raw))
     except (TypeError, ValueError):
         return None
 

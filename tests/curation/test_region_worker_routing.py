@@ -16,7 +16,7 @@ from curation.region_cascade_helpers import (
     _profile,
     class_group_answer,
 )
-from scripts.curation.worker.client import SegmenterRequestFailed
+from scripts.curation.worker.client import SegmenterRequestFailedError
 from src.services.detection.cascade_detect.candidate import RegionCandidate
 from src.services.detection.cascade_detect.sanity import crop_norm_to_source_norm
 
@@ -286,7 +286,7 @@ class TestRouting:
             monkeypatch,
             record=record,
             ocr_pick=ocr_pick,
-            sub_sam_cand=SegmenterRequestFailed('sub-crop request failed'),
+            sub_sam_cand=SegmenterRequestFailedError('sub-crop request failed'),
             reply=_accept(),
         )
         assert mocks['seg'].segment.await_count >= 1

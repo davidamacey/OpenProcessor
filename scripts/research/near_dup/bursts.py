@@ -94,17 +94,16 @@ def chain_by_time(
     """
     labels = np.full(len(times), -1, dtype=np.int64)
     placed = sorted(
-        (i for i, t in enumerate(times) if t is not None),
-        key=lambda i: (cameras[i], times[i]),
+        ((i, t) for i, t in enumerate(times) if t is not None),
+        key=lambda it: (cameras[it[0]], it[1]),
     )
     chain = -1
-    previous = None
-    for i in placed:
-        t = times[i]
-        if previous is None or cameras[i] != cameras[previous] or t - times[previous] > window:  # type: ignore[operator]
+    previous: tuple[int, float] | None = None
+    for i, t in placed:
+        if previous is None or cameras[i] != cameras[previous[0]] or t - previous[1] > window:
             chain += 1
         labels[i] = chain
-        previous = i
+        previous = (i, t)
     unplaced = np.flatnonzero(labels < 0)
     labels[unplaced] = chain + 1 + np.arange(len(unplaced))
     return labels, len(unplaced)

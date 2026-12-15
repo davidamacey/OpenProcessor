@@ -353,14 +353,15 @@ def cmd_blind_scenes(args: argparse.Namespace) -> dict[str, object]:
 def cmd_scene_ratings(args: argparse.Namespace) -> dict[str, object]:
     """``file``: ``key`` and ``wrong`` (item id -> the words the checker found wrong, possibly empty)."""
     data = json.loads(Path(args.file).read_text())
-    return scene_check_summary(data['key'], {int(k): v for k, v in data['wrong'].items()})  # type: ignore[return-value]
+    return {**scene_check_summary(data['key'], {int(k): v for k, v in data['wrong'].items()})}
 
 
 def cmd_timing(args: argparse.Namespace) -> dict[str, object]:
     """A saved timing file (it holds ``summary``) is reported as saved; a raw one is summarised."""
     data = json.loads(Path(args.file).read_text())
     if 'summary' in data:
-        return data['summary']  # type: ignore[no-any-return]
+        saved: dict[str, object] = data['summary']
+        return saved
     return timing_summary(
         data['seconds'], data['p95_bar_s'], data.get('rss_mb'), data.get('rss_bar_mb')
     )

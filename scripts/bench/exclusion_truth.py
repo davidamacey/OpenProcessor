@@ -33,7 +33,7 @@ from typing import TYPE_CHECKING, Any
 
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Iterable
     from pathlib import Path
 
 
@@ -102,6 +102,12 @@ def oriented_size(path: Path) -> tuple[int, int]:
         if image.getexif().get(0x0112) in (5, 6, 7, 8):
             width, height = height, width
     return width, height
+
+
+def corners(values: Iterable[float]) -> Box:
+    """Four numbers (a row of a stored extraction or a JSON list) as an ``x1, y1, x2, y2`` box."""
+    x1, y1, x2, y2 = (float(v) for v in values)
+    return (x1, y1, x2, y2)
 
 
 def _box(value: Any) -> Box | None:

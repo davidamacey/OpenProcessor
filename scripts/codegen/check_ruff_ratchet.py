@@ -21,6 +21,7 @@ import re
 import subprocess
 import sys
 from pathlib import Path
+from typing import cast
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -82,7 +83,7 @@ def complexity_violations(root: Path) -> dict[str, int]:
         '--config',
         f'lint.mccabe.max-complexity={MAX_COMPLEXITY}',
     )
-    rows.sort(key=lambda d: (str(d['filename']), d['location']['row']))  # type: ignore[index]
+    rows.sort(key=lambda d: (str(d['filename']), cast('dict[str, int]', d['location'])['row']))
     for d in rows:
         match = _SCORE.search(str(d['message']))
         if match is None:

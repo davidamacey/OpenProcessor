@@ -262,10 +262,10 @@ def _reply_for(
 class Handler(BaseHTTPRequestHandler):
     protocol_version = 'HTTP/1.1'
 
-    def log_message(self, format: str, *args: Any) -> None:  # noqa: A002  # overrides BaseHTTPRequestHandler.log_message
+    def log_message(self, fmt: str, *args: Any) -> None:
         # One compact line per request; the default logger is too chatty
         # for a container whose logs are read during a failing test.
-        print(f'fake-vlm {self.command} {self.path} {format % args}')
+        print(f'fake-vlm {self.command} {self.path} {fmt % args}')
 
     def _send(self, status: int, payload: dict[str, Any]) -> None:
         body = json.dumps(payload).encode()

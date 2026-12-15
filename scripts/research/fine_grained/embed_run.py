@@ -18,7 +18,7 @@ import json
 import os
 import time
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import numpy as np
 from PIL import Image, ImageOps
@@ -209,7 +209,7 @@ class Extractor:
 
         t0 = time.time()
         loader: DataLoader[Any] = DataLoader(
-            Frames(self.paths),  # type: ignore[arg-type]  # map-style dataset, not a Dataset subclass
+            cast('Any', Frames(self.paths)),  # map-style dataset, not a Dataset subclass
             batch_size=16,
             num_workers=self.args.workers,
             collate_fn=_collate,

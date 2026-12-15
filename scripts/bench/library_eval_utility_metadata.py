@@ -56,8 +56,8 @@ def measure(rows: list[dict[str, object]]) -> Counter[str]:
             camera_model=str(r['Model']) if r.get('Model') else None,
             software=str(r['Software']) if r.get('Software') else None,
             file_name=str(r.get('FileName') or ''),
-            width=int(r.get('ImageWidth') or 0),  # type: ignore[call-overload]
-            height=int(r.get('ImageHeight') or 0),  # type: ignore[call-overload]
+            width=int(str(r.get('ImageWidth') or 0)),
+            height=int(str(r.get('ImageHeight') or 0)),
         )
         count[f'rule_{rule}' if rule else 'no_rule'] += 1
     return count

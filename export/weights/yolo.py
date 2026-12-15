@@ -37,7 +37,7 @@ from dataclasses import dataclass
 from importlib import metadata
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 
 import numpy as np
 from safetensors import safe_open
@@ -599,7 +599,7 @@ def numeric_checks(
             if src.torch_reference is not None
             else _torch_reference(src.model, src.spec, x)
             if src.model is not None
-            else _ort_reference(src.onnx_path, src.spec, x)  # type: ignore[arg-type]
+            else _ort_reference(cast('Path', src.onnx_path), src.spec, x)
         )
         if 'head.decoded' in ref:
             mine = {
