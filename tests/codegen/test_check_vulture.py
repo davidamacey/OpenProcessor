@@ -116,3 +116,73 @@ def test_a_whitelisted_attribute_name_is_a_use(
         'from types import SimpleNamespace\n\n_ = SimpleNamespace()\n_.do_GET  # http.server dispatch\n',
     )
     assert run(scratch_repo, baseline_file('')) == 0
+
+
+def test_a_name_only_in_all_and_a_package_reexport_is_dead(
+    scratch_repo: ScratchRepo, baseline_file: Callable[[str], Path]
+) -> None:
+    scratch_repo.write(
+        'src/pkg/mod.py', '__all__ = ["only_exported"]\n\n\ndef only_exported():\n    return 1\n'
+    )
+    scratch_repo.write(
+        'src/pkg/__init__.py',
+        'from src.pkg.mod import only_exported\n\n__all__ = ["only_exported"]\n',
+    )
+    assert run(scratch_repo, baseline_file('')) == 1
+
+
+def test_a_name_another_symbol_also_carries_is_still_dead(
+    scratch_repo: ScratchRepo, baseline_file: Callable[[str], Path]
+) -> None:
+    scratch_repo.write('src/a.py', 'def original_key():\n    return 1\n')
+    scratch_repo.write(
+        'src/b.py', 'def use(original_key):\n    return original_key\n\n\nprint(use(2))\n'
+    )
+    assert run(scratch_repo, baseline_file('')) == 1
+
+
+def test_a_module_constant_with_one_mention_is_dead(
+    scratch_repo: ScratchRepo, baseline_file: Callable[[str], Path]
+) -> None:
+    scratch_repo.write('src/a.py', '_LIMIT = 3\n\n\ndef f():\n    return 1\n\n\nprint(f())\n')
+    assert run(scratch_repo, baseline_file('')) == 1
+
+
+def test_a_name_imported_from_its_module_is_alive(
+    scratch_repo: ScratchRepo, baseline_file: Callable[[str], Path]
+) -> None:
+    scratch_repo.write('src/pkg/mod.py', 'def helper():\n    return 1\n')
+    scratch_repo.write('src/pkg/__init__.py', '')
+    scratch_repo.write('src/use.py', 'from src.pkg.mod import helper\n\nprint(helper())\n')
+    assert run(scratch_repo, baseline_file('')) == 0
+
+
+def test_a_name_read_through_a_module_alias_is_alive(
+    scratch_repo: ScratchRepo, baseline_file: Callable[[str], Path]
+) -> None:
+    scratch_repo.write('src/pkg/mod.py', 'def helper():\n    return 1\n')
+    scratch_repo.write('src/pkg/__init__.py', '')
+    scratch_repo.write('src/use.py', 'from src.pkg import mod\n\nprint(mod.helper())\n')
+    assert run(scratch_repo, baseline_file('')) == 0
+
+
+def test_a_name_in_a_dispatch_string_is_alive(scratch_repo: ScratchRepo) -> None:
+    scratch_repo.write('src/a.py', 'def by_name():\n    return 1\n')
+    scratch_repo.write('src/b.py', 'TABLE = {"x": "src.a:by_name"}\n\nprint(TABLE)\n')
+    assert 'src/a.py::unreferenced by_name' not in guard.findings(scratch_repo.root)
+
+
+def test_a_name_read_through_a_facade_module_is_alive_and_one_only_listed_there_is_dead(
+    scratch_repo: ScratchRepo,
+) -> None:
+    scratch_repo.write(
+        'src/impl.py', 'def used():\n    return 1\n\n\ndef listed():\n    return 2\n'
+    )
+    scratch_repo.write(
+        'src/facade.py',
+        'from src.impl import listed, used\n\n__all__ = ["listed", "used"]\n',
+    )
+    scratch_repo.write('src/use.py', 'from src.facade import used\n\nprint(used())\n')
+    found = guard.findings(scratch_repo.root)
+    assert 'src/impl.py::unreferenced listed' in found
+    assert not [key for key in found if key.endswith(' used')]

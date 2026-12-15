@@ -21,9 +21,6 @@ from src.services.backup import schedule
 from src.services.periodic.runner import start_job_or_busy, tick_lock
 
 
-TASK = 'op.periodic.backup'
-
-
 @dataclass
 class BackupTickReport:
     planned: int = 0

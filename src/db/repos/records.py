@@ -100,20 +100,6 @@ class HoldoutFreezeRow:
     frozen_by: str
 
 
-@dataclass(frozen=True)
-class HoldoutFreezeLoad:
-    """One 0.6.0 freeze, ids and times kept. The history is oldest first; one may be current."""
-
-    id: uuid.UUID
-    is_current: bool
-    source: str
-    item_count: int
-    frozen_at: dt.datetime
-    frozen_by: str
-    seed: int | None = None
-    snapshot_storage_key: str | None = None
-
-
 def _freeze_row(row: HoldoutFreeze) -> HoldoutFreezeRow:
     return HoldoutFreezeRow(
         id=row.id,
@@ -226,34 +212,6 @@ async def forget_holdout_freeze(
         )
     )
     return bool(rows_affected(result))
-
-
-async def load_holdout_freezes(
-    session: AsyncSession, project_id: uuid.UUID, rows: Sequence[HoldoutFreezeLoad]
-) -> None:
-    """The 0.6.0 upgrade's write: ids and times kept, an existing id or a second current raises."""
-    if sum(1 for r in rows if r.is_current) > 1:
-        msg = 'a project has at most one current holdout freeze'
-        raise ValueError(msg)
-    session.add_all(
-        HoldoutFreeze(
-            id=r.id,
-            project_id=project_id,
-            is_current=r.is_current,
-            source=r.source,
-            item_count=r.item_count,
-            seed=r.seed,
-            snapshot_storage_key=(
-                make_key(*r.snapshot_storage_key.split('/'))
-                if r.snapshot_storage_key is not None
-                else None
-            ),
-            frozen_at=r.frozen_at,
-            frozen_by=r.frozen_by,
-        )
-        for r in rows
-    )
-    await session.flush()
 
 
 # --- label operations -------------------------------------------------------------------------
@@ -647,21 +605,8 @@ async def modify_project_state(
     raise RecordRevisionConflictError(msg)
 
 
-async def load_project_state(
-    session: AsyncSession, project_id: uuid.UUID, key: str, body: Any, *, revision: int
-) -> None:
-    """The 0.6.0 upgrade's write: the marker at the given revision; an existing one raises."""
-    _check_key(key)
-    if revision < 1:
-        msg = 'revision starts at 1'
-        raise ValueError(msg)
-    session.add(ProjectState(project_id=project_id, key=key, value=body, revision=revision))
-    await session.flush()
-
-
 __all__ = [
     'LABEL_OPERATION_KINDS',
-    'HoldoutFreezeLoad',
     'HoldoutFreezeRow',
     'LabelOperationRow',
     'ProjectStateRow',
@@ -679,8 +624,6 @@ __all__ = [
     'kinds_of_operations',
     'list_holdout_freezes',
     'list_label_operations',
-    'load_holdout_freezes',
-    'load_project_state',
     'lock_label_operation_status',
     'modify_project_state',
     'new_label_operation_id',

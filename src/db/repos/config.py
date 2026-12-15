@@ -43,21 +43,17 @@ from src.db.repos.config_activations import (
     list_activation_events,
     list_active_bodies,
     list_axis_state,
-    load_activation_events,
 )
 from src.db.repos.config_base import (
     AXIS_KIND,
     DEFAULT_ACTOR,
     GLOBAL_EPOCH_COUNTER,
     ActivationEvent,
-    ActivationEventLoad,
     ActiveConflictError,
     ActiveRef,
     AxisKindError,
     ConfigDoc,
-    ConfigDocumentLoad,
     ConfigInUseError,
-    ConfigRevisionLoad,
     ConfigScopeError,
     Probe,
     RevisionConflictError,
@@ -82,15 +78,12 @@ __all__ = [
     'DEFAULT_ACTOR',
     'GLOBAL_EPOCH_COUNTER',
     'ActivationEvent',
-    'ActivationEventLoad',
     'ActiveBody',
     'ActiveConflictError',
     'ActiveRef',
     'AxisKindError',
     'ConfigDoc',
-    'ConfigDocumentLoad',
     'ConfigInUseError',
-    'ConfigRevisionLoad',
     'ConfigScopeError',
     'DeploymentSettingRow',
     'Probe',
@@ -117,8 +110,6 @@ __all__ = [
     'list_probes',
     'list_revisions',
     'list_runtime_reports',
-    'load_activation_events',
-    'load_config_document',
     'put_deployment_setting',
     'record_probe',
     'rollback',
@@ -555,50 +546,3 @@ async def put_deployment_setting(
         msg = f'deployment setting {key!r} vanished inside its own transaction'
         raise RuntimeError(msg)
     return row
-
-
-async def load_config_document(session: AsyncSession, doc: ConfigDocumentLoad) -> uuid.UUID:
-    """Insert a document with every revision, preserving ids and timestamps. Raises on a conflict.
-
-    No epoch bump and no event: the upgrade runs before any process polls. The caller owns the
-    transaction.
-    """
-    check_scope(doc.kind, doc.project_id)
-    revisions = sorted(doc.revisions, key=lambda r: r.revision)
-    if not revisions:
-        msg = f'{doc.kind} {doc.name!r} has no revision to load'
-        raise ValueError(msg)
-    current = revisions[-1]
-    values: dict[str, Any] = {
-        'project_id': doc.project_id,
-        'kind': doc.kind,
-        'name': doc.name,
-        'current_revision': current.revision,
-        'description': current.description,
-        'cloned_from_id': doc.cloned_from_id,
-        'cloned_from_revision': doc.cloned_from_revision,
-        'updated_by': doc.updated_by,
-        'created_at': doc.created_at or revisions[0].created_at,
-        'updated_at': doc.updated_at or current.created_at,
-    }
-    if doc.id is not None:
-        values['id'] = doc.id
-    config_id = (
-        await session.execute(insert(ConfigDocument).values(**values).returning(ConfigDocument.id))
-    ).scalar_one()
-    await session.execute(
-        insert(ConfigRevision),
-        [
-            {
-                'config_id': config_id,
-                'revision': r.revision,
-                'body': r.body,
-                'body_sha256': body_sha256(r.body),
-                'description': r.description,
-                'created_at': r.created_at,
-                'created_by': r.created_by,
-            }
-            for r in revisions
-        ],
-    )
-    return config_id

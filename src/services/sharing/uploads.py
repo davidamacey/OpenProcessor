@@ -68,8 +68,6 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-REFUSED_KIND = 'refused'
-
 
 @dataclass(frozen=True, slots=True)
 class Uploader:

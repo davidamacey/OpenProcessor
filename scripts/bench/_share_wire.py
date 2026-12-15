@@ -81,7 +81,6 @@ HTTP_UNAVAILABLE: Final = 503
 SERVER_ERROR: Final = 500
 
 DETAILS: Final = ('keep', 'coarse', 'drop', 'strip')
-ROLES: Final = ('viewer', 'contributor', 'editor')
 ROLE_RANK: Final = {'viewer': 1, 'contributor': 2, 'editor': 3, 'owner': 4}
 # INTERFACE section 10: the optional detail fields of a served photo, by choice.
 DETAIL_OPTIONAL: Final = (

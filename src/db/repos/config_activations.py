@@ -25,7 +25,6 @@ from src.db.models.projects import Project
 from src.db.repos.config_base import (
     AXIS_KIND,
     ActivationEvent,
-    ActivationEventLoad,
     ActiveConflictError,
     ActiveRef,
     AxisKindError,
@@ -37,7 +36,6 @@ from src.db.rowcount import rows_affected
 
 if TYPE_CHECKING:
     import uuid
-    from collections.abc import Sequence
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -272,51 +270,6 @@ async def list_activation_events(
         .limit(limit)
     )
     return [_event(r, from_name) for r, from_name in rows.all()]
-
-
-async def load_activation_events(
-    session: AsyncSession, project_id: uuid.UUID | None, events: Sequence[ActivationEventLoad]
-) -> None:
-    """Insert the events in order; the last event of each axis becomes that axis's activation.
-
-    ``project_id`` is required (``None`` is accepted only for an empty list). A last event that
-    with no target leaves the axis off: an event and no activation row.
-    """
-    if not events:
-        return
-    if project_id is None:
-        msg = 'activation events belong to a project'
-        raise ValueError(msg)
-    last: dict[str, ActivationEventLoad] = {}
-    for event in events:
-        await session.execute(
-            insert(ConfigActivationEvent).values(
-                project_id=project_id,
-                axis=event.axis,
-                from_config_id=event.from_config_id,
-                from_revision=event.from_revision,
-                to_config_id=event.to_config_id,
-                to_revision=event.to_revision,
-                reason=event.reason,
-                at=event.at,
-                by=event.by,
-            )
-        )
-        last[event.axis] = event
-    for axis_name, event in last.items():
-        if event.to_config_id is None or event.to_revision is None:
-            continue
-        await session.execute(
-            insert(ConfigActivation).values(
-                project_id=project_id,
-                axis=axis_name,
-                kind=AXIS_KIND[axis_name],
-                config_id=event.to_config_id,
-                revision=event.to_revision,
-                activated_at=event.at,
-                activated_by=event.by,
-            )
-        )
 
 
 @dataclass(frozen=True)

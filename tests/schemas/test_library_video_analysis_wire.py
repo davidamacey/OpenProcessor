@@ -19,7 +19,7 @@ from src.schemas.curation import (
     library_storage as storage_wire,
     library_video_analysis as wire,
 )
-from src.schemas.curation.library_organise import LibraryResponse, MediaKind, PhotoTile, sample
+from src.schemas.curation.library_organise import LibraryResponse, PhotoTile, sample
 from src.schemas.curation.library_search import SearchTile
 from src.schemas.curation.library_timeline import TimelineClip, TimelineShot
 from src.schemas.curation.library_video import MotionPlayback, PlaybackPlan, VideoDetail
@@ -57,7 +57,6 @@ WORDS = {
     'MomentWhy': video_words.MOMENT_WHY_WORDS,
     'CaptionSource': video_words.CAPTION_SOURCE_WORDS,
     'TranscriptState': video_words.TRANSCRIPT_STATE_WORDS,
-    'ClipSource': video_words.CLIP_SOURCE_WORDS,
     'ClipState': video_words.CLIP_STATE_WORDS,
     'StorageKind': video_words.STORAGE_KIND_WORDS,
     'StorageRootKind': video_words.STORAGE_ROOT_WORDS,
@@ -114,7 +113,9 @@ def test_no_field_holds_an_integer_key() -> None:
 
 def test_every_literal_is_listed_with_its_words() -> None:
     found = {n for module in MODULES for n in _literals(module)}
-    assert found - {'FaceState'} == set(WORDS)  # FaceState is the people's own vocabulary, reused
+    # FaceState is the people's own vocabulary, reused; ClipSource and MediaKind are named by the
+    # clip request and the tile, and no route serves a sentence for them
+    assert found - {'FaceState', 'ClipSource'} == set(WORDS)
 
 
 @pytest.mark.parametrize('name', sorted(WORDS))
@@ -237,10 +238,6 @@ def test_the_export_lists_both_modules() -> None:
 
 def _without(body: dict[str, Any], *names: str) -> dict[str, Any]:
     return {k: v for k, v in body.items() if k not in names}
-
-
-def test_every_media_kind_has_a_served_sentence() -> None:
-    assert set(video_words.MEDIA_KIND_WORDS) == set(get_args(MediaKind))
 
 
 def test_a_tile_written_before_video_is_a_photo_with_no_length() -> None:

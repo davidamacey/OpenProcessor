@@ -109,10 +109,6 @@ CAPTION_REFUSAL_WORDS: Final[dict[str, str]] = {
     'caption_too_many_tracks': 'This video has more subtitle tracks than are kept (the limit is 20).',
 }
 
-CLIP_SOURCE_WORDS: Final[dict[str, str]] = {
-    'trim': 'The part you kept',
-    'highlight': 'The highlight',
-}
 
 CLIP_NOTHING_WORDS: Final[dict[str, str]] = {
     'trim': 'There is no trim to save a copy of. Trim the video first.',
@@ -170,7 +166,6 @@ STORAGE_STORE_LABEL: Final = 'Where this library keeps its files'
 STORAGE_FOLDER_LABEL: Final = 'Watched folder {name}'
 STORAGE_NOT_COUNTED_WORDS: Final = 'Storage is not counted yet. Refresh the statistics to count it.'
 
-MEDIA_KIND_WORDS: Final[dict[str, str]] = {'photo': 'Photos', 'video': 'Videos'}
 
 _MINUTE_S: Final = 60
 _HOUR_S: Final = 3600

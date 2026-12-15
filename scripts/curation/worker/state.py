@@ -144,9 +144,6 @@ class _ItemTask:
     cuts: ItemCuts | None = None
     # Two-stage pipeline state — Stage A (primary/secondary/OCR-det)
     # writes these, Stage B (VLM verify) consumes them.
-    candidate_source: str = (
-        ''  # 'detector' / 'detector_existing' / 'segmenter' / 'segmenter_text_hint' / ''
-    )
     # every selected candidate for this item (select_region_candidates
     # output, wrapped as TaskBoxInput -- box_id set only when read back
     # from an existing pending_verification box). Drives the multi-box

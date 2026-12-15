@@ -15,7 +15,7 @@ It also derives the VLM class suggestion carried on every wire item
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Literal, get_args
+from typing import TYPE_CHECKING, Any, Literal
 
 from src.config.ingest_profiles import ingest_secondary_name
 from src.domain.fold_locks import is_locked_class
@@ -50,7 +50,6 @@ CLASS_MERGE_CLASS_SOURCE = 'class_merge'
 # bulk-resolved a VLM new-class proposal), never make a human write look
 # machine-made.
 HumanLabelSource = Literal['human', 'human_confirmed', 'new_class_proposal']
-HUMAN_LABEL_SOURCES: tuple[str, ...] = get_args(HumanLabelSource)
 
 # Sources where the VLM picked a registry class that is still only a
 # machine suggestion (until class_validated flips).
@@ -222,7 +221,6 @@ def unmatched_class_clear(current: dict[str, Any]) -> dict[str, Any]:
 __all__ = [
     'CLASS_MERGE_CLASS_SOURCE',
     'CLASS_SOURCE_ROLES',
-    'HUMAN_LABEL_SOURCES',
     'HUMAN_MOVE_CLASS_SOURCE',
     'VLM_CATEGORY_SCORE',
     'VLM_CLASS_SOURCES',

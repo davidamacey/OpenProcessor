@@ -12,7 +12,6 @@ from typing import Literal
 
 
 ValueKind = Literal['bool', 'number', 'string_list', 'date_range', 'text']
-VALUE_KINDS: tuple[ValueKind, ...] = ('bool', 'number', 'string_list', 'date_range', 'text')
 
 
 @dataclass(frozen=True)
@@ -45,4 +44,4 @@ class FacetSpec:
     distinct: bool = False
 
 
-__all__ = ['VALUE_KINDS', 'FacetSpec', 'RuleFieldSpecRow', 'ValueKind']
+__all__ = ['FacetSpec', 'RuleFieldSpecRow', 'ValueKind']

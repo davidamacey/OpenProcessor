@@ -83,11 +83,6 @@ class PipelineContext:
         return rt
 
 
-# How long the producer remembers a released crop. Only has to outlive the
-# slowest single pending search.
-_RELEASED_AT_TTL_S = 300.0
-
-
 def _should_classify(t: _ItemTask, *, registry_loaded: bool) -> bool:
     """Whether the combined prompt asks the VLM for this task's item class
     (:func:`~scripts.curation.worker.combined_resolve.should_classify` over
@@ -194,19 +189,6 @@ def _box_list_doc(
     if extra:
         doc.update(extra)
     return doc
-
-
-def _sync_singular_candidate(t: _ItemTask) -> None:
-    """Point ``t.candidate_source`` at ``t.candidates[0]``'s source.
-
-    Kept for the one remaining deliberately single-box consumer:
-    ``accept_without_vlm`` (no VLM configured -- nothing can adjudicate
-    between multiple candidates, so only the best one is ever written),
-    which resolves its detector provenance from it. A no-op when
-    ``t.candidates`` is empty.
-    """
-    if t.candidates:
-        t.candidate_source = t.candidates[0].source
 
 
 async def _drain_chunk(

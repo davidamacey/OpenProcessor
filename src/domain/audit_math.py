@@ -25,9 +25,6 @@ OUTCOMES: tuple[AuditOutcome, ...] = ('agree', 'detector_wrong', 'vlm_wrong', 'b
 
 _Z95 = 1.96
 
-# The item field that marks a crop drawn into the audit.
-AUDIT_SAMPLE = 'audit_sample'
-
 
 def audit_outcome(*, detector: str, label: str, human: str) -> AuditOutcome:
     """Who was right: the detector, the machine label (``label``, the VLM's in the

@@ -3,7 +3,7 @@
 
 Runs jscpd (https://github.com/kucherenko/jscpd, the maintained multi-language clone
 detector; the Python and the Svelte/TypeScript code are scanned in one pass) over
-``src scripts native frontend/src`` and keys each clone group by its sorted file pair.
+``src scripts engine frontend/src`` and keys each clone group by its sorted file pair.
 The value is the duplicated line count of that pair, in ``baselines/duplication.txt``.
 A clone between two files that is not in the baseline, or a baselined pair whose
 duplicated lines grew, fails. Baselines can only shrink (see ``_baseline.py``).

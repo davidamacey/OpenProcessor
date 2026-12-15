@@ -186,7 +186,7 @@ stop in order, up to 260 s). A task edit needs `reload worker` (or `worker-fast`
 Coordinates are normalized `0.0-1.0`. A face `box` is a flat `[x1, y1, x2, y2]`
 list and its landmarks a flat list of 10 floats; the embeddings come in a
 separate list, one per face (`FaceRecognizeResponse` in
-`src/schemas/visual_search.py`):
+`src/routers/faces.py`):
 
 ```json
 {

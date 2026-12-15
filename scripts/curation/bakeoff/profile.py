@@ -21,8 +21,7 @@ Resolution order for :func:`resolve_profile` (``spec`` is a CLI
 1. ``None`` -> the ``OP_BAKEOFF_PROFILE`` env var if set (re-resolved as
    a spec), else :meth:`BakeoffProfile.from_env` -- the neutral
    :data:`GENERIC_PROFILE` plus any ``OP_BAKEOFF_PROFILE_*`` overrides.
-2. A registered profile name (``generic``, or anything registered via
-   :func:`register_profile`).
+2. A registered profile name (``generic``).
 3. A path to a profile JSON file (e.g. an opt-in example profile under the
    repo's ``examples/`` tree; in containers it must be mounted there).
 """
@@ -182,13 +181,6 @@ GENERIC_PROFILE = BakeoffProfile(name='generic', description=GENERIC_DESCRIPTION
 _REGISTRY: dict[str, BakeoffProfile] = {GENERIC_PROFILE.name: GENERIC_PROFILE}
 
 
-def register_profile(profile: BakeoffProfile, *, replace: bool = False) -> None:
-    """Register ``profile`` under its name (error on a clash unless ``replace``)."""
-    if profile.name in _REGISTRY and not replace:
-        raise ValueError(f'bake-off profile {profile.name!r} already registered')
-    _REGISTRY[profile.name] = profile
-
-
 def registered_profiles() -> dict[str, BakeoffProfile]:
     return dict(_REGISTRY)
 
@@ -238,7 +230,6 @@ __all__ = [
     'RANKABLE_METRICS',
     'BakeoffProfile',
     'load_converter_plugins',
-    'register_profile',
     'registered_profiles',
     'resolve_baselines_path',
     'resolve_profile',

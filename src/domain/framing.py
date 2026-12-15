@@ -66,8 +66,6 @@ HEIGHT_RATIO: Final = (0.85, 1.18)
 """... and the subject's height in the frame changes by a ratio inside this range."""
 OBJECT_SHARE: Final = 0.5
 """An object box counts as one of the largest when its area is at least this share of the largest."""
-SAME_RECT: Final = 1e-6
-"""Two rectangles this close, on every side, are the same (a client may round what it saves)."""
 ANIMAL_MIN_AREA: Final = 0.01
 """An animal box smaller than this share of the photo (a bird far off) does not steer the crop."""
 EDGE_TOUCH: Final = 0.005

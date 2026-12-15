@@ -76,7 +76,6 @@ __all__ = [
     'photos_by_sha256',
     'photos_by_sha256_statement',
     'repoint_photos',
-    'set_content_sha256',
     'set_source_state',
     'set_source_versions',
 ]
@@ -343,17 +342,6 @@ async def lock_original_hashes(
     if not keys:
         return
     await session.execute(_LOCK_ORIGINALS, {'project_key': project_lock_key, 'keys': keys})
-
-
-async def set_content_sha256(session: AsyncSession, photo_key: int, sha256: bytes) -> bool:
-    """Record the SHA-256 once an imohash match made the full comparison necessary; a photo that
-    has one keeps it."""
-    result = await session.execute(
-        update(Photo)
-        .where(Photo.photo_key == photo_key, Photo.content_sha256.is_(None))
-        .values(content_sha256=sha256)
-    )
-    return bool(rows_affected(result))
 
 
 SET_SOURCE_VERSIONS_SQL = text(

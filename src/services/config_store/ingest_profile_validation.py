@@ -199,7 +199,8 @@ async def _servable_issues(
                 'detector_model_unusable',
                 'error',
                 f'{model!r} declares {FUSED_OUTPUT!r} as {list(shape)}, not the fused '
-                '[300, 6] detection tensor; export the model again (./openprocessor export)',
+                '[300, 6] detection tensor; upload the model again (a stock detector: '
+                './openprocessor models install --only yolo)',
                 field=field,
             )
         ]

@@ -11,12 +11,7 @@ import structlog
 from scripts.curation.worker.cascade import _resegment_from_text_hint
 from scripts.curation.worker.client import SegmenterUnavailableError
 from scripts.curation.worker.fairness import is_region_stage_paused
-from scripts.curation.worker.pipeline import (
-    PipelineContext,
-    _box_list_doc,
-    _select_candidates,
-    _sync_singular_candidate,
-)
+from scripts.curation.worker.pipeline import PipelineContext, _box_list_doc, _select_candidates
 from scripts.curation.worker.region_cuts import cuts_of
 from scripts.curation.worker.region_text_stage import _box_with_resolved_text, apply_region_text
 from scripts.curation.worker.state import _ItemTask, bind_task_project, unreadable_crop_update
@@ -260,7 +255,6 @@ async def _route_hits(
     # a combined VLM call.
     t.detection_trace.append(f'{rt.profile.segmenter_name}:hit')
     t.candidates = sam_selected
-    _sync_singular_candidate(t)
     await _queue_for_verification(ctx, rt, t)
     ctx.sam_q.task_done()
 
@@ -311,7 +305,6 @@ async def _text_hint_pass(
             hint_text_confidence=ocr_pick.rec_score,
         )
     ]
-    _sync_singular_candidate(t)
     await _queue_for_verification(ctx, rt, t)
     ctx.sam_q.task_done()
     return True

@@ -118,11 +118,6 @@ async def _entry(slug: str) -> _Entry:
     return entry
 
 
-async def live_spaces() -> tuple[ResolvedSpace, ...]:
-    """Every live space of the bound project, every target (the vector-field exclusion lists)."""
-    return (await _entry(current_project().record.slug)).spaces
-
-
 async def primary_spaces(slug: str) -> tuple[ResolvedSpace, ...]:
     """The primary, ready space of each target of the project ``slug`` (any project, bound or
     not: the project record reads it for the list), through the same cache as the readers."""

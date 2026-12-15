@@ -36,7 +36,6 @@ WATERMARK_OVERLAP_S = 120.0
 SCAN_META = 'scan'
 WATERMARK_META = 'watermark'
 LAST_SCAN_META = 'last_scan'
-_ROOT = ''
 _DONE = 'done'
 
 

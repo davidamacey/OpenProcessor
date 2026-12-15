@@ -97,7 +97,7 @@ class Pending:
 
 @dataclass(frozen=True)
 class Failed:
-    """The copy could not be made (``reason`` is one of :data:`~src.domain.redaction.FAILURES`)."""
+    """The copy could not be made (``reason`` is one of the ``FAILURE_*`` values of :mod:`src.domain.redaction`)."""
 
     reason: str
 

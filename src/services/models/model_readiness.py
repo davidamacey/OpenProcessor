@@ -125,7 +125,7 @@ def encoder_input_problem(config: dict[str, Any] | None, model: str) -> str | No
         return None
     return (
         f"{model}: its 'images' input is {kind or 'not in the configuration'}, the engine sends "
-        'TYPE_UINT8; rebuild it: `make export-mobileclip`'
+        'TYPE_UINT8; rebuild it: `./openprocessor models install --only mobileclip`'
     )
 
 
@@ -143,7 +143,7 @@ def ocr_input_problem(config: dict[str, Any] | None, model: str) -> str | None:
         return None
     return (
         f"{model}: its 'x' input is {kind or 'not in the configuration'}, the engine sends "
-        'TYPE_UINT8; use a model built by `make export-paddleocr`'
+        'TYPE_UINT8; rebuild it: `./openprocessor models install --only ocr`'
     )
 
 

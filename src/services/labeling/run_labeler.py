@@ -53,11 +53,3 @@ def get_vlm_labeler(
     if resolved is None:
         raise VlmEndpointUnavailableError(NO_VLM_MESSAGE)
     return labeler_for(resolved, pack, usage_source=usage_source)
-
-
-def vlm_stamp(labeler: Any) -> dict[str, str]:
-    """Provenance of a VLM-derived write: which endpoint/model answered."""
-    return {
-        'vlm_endpoint': labeler.identity.endpoint_ref,
-        'vlm_model': labeler.identity.model,
-    }

@@ -30,7 +30,6 @@ RunStatus = Literal[
     'cancelled',
     'interrupted',
 ]
-ACTIVE_STATUSES = frozenset({'queued', 'running', 'waiting_region'})
 MAX_BOX_REFS = 1000
 
 
@@ -283,7 +282,6 @@ class AssistRunList(BaseModel):
 
 
 __all__ = [
-    'ACTIVE_STATUSES',
     'MAX_ASSIST_ITEMS',
     'AssistAction',
     'AssistContext',

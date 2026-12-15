@@ -65,7 +65,6 @@ from __future__ import annotations
 
 import asyncio
 import io
-import math
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -344,26 +343,6 @@ async def count_probe_candidates(
             else await probe_analyser(session, version=skip_version, architecture=architecture)
         )
         return await score_reads.count_probe_candidates(session, project_id, skip_analyser=skip)
-
-
-def _entropy(probs: list[float]) -> float:
-    """Shannon entropy of a vector (treated as probabilities, normalized).
-
-    Kept for callers that only have a list of scores (not a torch tensor)
-    to normalize — e.g. ad-hoc scripts/tests. Production
-    :func:`_summarize_prediction_raw` computes entropy directly on the
-    normalized torch tensor instead.
-    """
-    s = sum(p for p in probs if p > 0)
-    if s <= 0:
-        return 0.0
-    e = 0.0
-    for p in probs:
-        if p <= 0:
-            continue
-        q = p / s
-        e -= q * math.log(q + 1e-12)
-    return e
 
 
 def _resolve_image(storage_key: str) -> str | None:

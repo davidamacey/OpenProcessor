@@ -18,9 +18,6 @@ from typing import Any
 import numpy as np
 
 
-_MIN_STAGES = 2
-
-
 def stage_names(spec: dict[str, Any]) -> list[str]:
     """The comparison points, in forward order."""
     names = ['stem']

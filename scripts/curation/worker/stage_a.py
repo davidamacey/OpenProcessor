@@ -14,7 +14,6 @@ from scripts.curation.worker.pipeline import (
     _box_list_doc,
     _drain_chunk,
     _select_candidates,
-    _sync_singular_candidate,
 )
 from scripts.curation.worker.region_text_stage import item_text_fields, read_item_lines
 from scripts.curation.worker.state import (
@@ -153,7 +152,6 @@ async def stage_a_consumer(ctx: PipelineContext, consumer_id: int) -> None:
                 # reads this to resolve the candidate as `rejected` (keeping its id)
                 # instead of writing an empty box list.
                 t.reverify = True
-                _sync_singular_candidate(t)
                 if t.candidates:
                     await dispatch_verification(ctx, rt, t)
                 else:
@@ -211,7 +209,6 @@ async def stage_a_consumer(ctx: PipelineContext, consumer_id: int) -> None:
                         source=CANDIDATE_DETECTOR,
                         min_score=rt.detector.confidence_floor,
                     )
-                    _sync_singular_candidate(t)
                 else:
                     # Recorded so the blind-spot training cohort
                     # (``<detector>:miss`` + segmenter hit) can find it.

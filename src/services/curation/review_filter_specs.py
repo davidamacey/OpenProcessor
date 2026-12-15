@@ -43,9 +43,6 @@ REGION_STATUS_FILTER_OPTIONS: tuple[dict[str, str], ...] = (
     },
     {'value': HAS_REJECTED_BOX, 'label': 'Items with any rejected box'},
 )
-REGION_STATUS_FILTER_VALUES: frozenset[str] = frozenset(
-    o['value'] for o in REGION_STATUS_FILTER_OPTIONS
-)
 ON_NEGATIVE_FRAME_FILTER_OPTIONS: tuple[dict[str, str], ...] = (
     {'value': 'true', 'label': 'Only items on a reviewed-negative frame'},
     {'value': 'false', 'label': 'Hide items on a reviewed-negative frame'},
@@ -196,6 +193,5 @@ __all__ = [
     'ON_NEGATIVE_FRAME_FILTER_OPTIONS',
     'REGION_STATUS_DEFAULT',
     'REGION_STATUS_FILTER_OPTIONS',
-    'REGION_STATUS_FILTER_VALUES',
     'UNSET_OPTION',
 ]

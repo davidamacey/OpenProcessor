@@ -55,13 +55,13 @@ CASES: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
         'faces of the persons of a page',
         'ix_face_state_person_entity_key',
         ('face_state',),
-        _psycopg(reads._FACE_COUNTS),
+        _psycopg(reads.face_counts_statement()),
     ),
     (
         'the faces of one person',
         'ix_face_state_person_entity_key',
         ('face_state', 'faces', 'photos'),
-        _psycopg(reads._PERSON_FACES),
+        _psycopg(reads.person_faces_statement()),
     ),
     (
         'persons with a photo',

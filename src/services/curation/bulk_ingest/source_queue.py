@@ -45,7 +45,6 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session
 
-MAX_ATTEMPTS = repo.MAX_ATTEMPTS
 VERSION_SEP = '\x1f'
 SET_SEP = '\x1e'
 # Failures that retrying cannot fix.
@@ -63,7 +62,6 @@ TERMINAL_ERROR_KINDS = frozenset(
         ERROR_KIND_PATH_HELD_TWICE,
     }
 )
-STATES = ('pending', 'claimed', 'done', 'failed', 'dead')
 
 # How long a file waits after a transient failure (``TRANSIENT_ERROR_KINDS``), in seconds. The
 # kind decides because the causes clear at different speeds:
@@ -246,11 +244,9 @@ def _scoped(project_id: uuid.UUID) -> Iterator[Session]:
 
 
 __all__ = [
-    'MAX_ATTEMPTS',
     'MAX_RETRY_PAUSE_S',
     'RETRY_PAUSE_S',
     'SET_SEP',
-    'STATES',
     'TERMINAL_ERROR_KINDS',
     'VERSION_SEP',
     'QueueEntry',

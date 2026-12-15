@@ -21,8 +21,6 @@ if TYPE_CHECKING:
 
 logger = get_logger(__name__)
 
-TASK = 'op.periodic.accounts_delete'
-
 
 async def tick(*, now: dt.datetime | None = None) -> deletion.DeleteReport:
     async with tick_lock(ACCOUNT_DELETE) as held:

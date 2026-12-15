@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import datetime as dt
 import uuid
 
 import psycopg
@@ -12,7 +11,6 @@ from _research_seed import make_project
 
 from src.db.repos import classes as repo
 from src.db.repos.classes import (
-    ClassLoad,
     ClassNameInvalidError,
     ClassNameTakenError,
     ClassRegistryError,
@@ -231,90 +229,6 @@ async def test_a_rolled_back_rename_leaves_the_name(project) -> None:
 
 
 @pytest.mark.asyncio
-async def test_load_registry_preserves_ids_timestamps_and_the_counter(project) -> None:
-    t0 = dt.datetime(2026, 1, 2, 3, 4, 5, tzinfo=dt.UTC)
-    t1 = dt.datetime(2026, 2, 3, 4, 5, 6, tzinfo=dt.UTC)
-    loads = [
-        ClassLoad(class_id=7, name='Car', class_group='veh', hotkey_letter='c', added_at=t0),
-        ClassLoad(
-            class_id=3,
-            name='Truck',
-            deprecated=True,
-            merged_into=7,
-            notes='n',
-            added_at=t0,
-            updated_at=t1,
-        ),
-        ClassLoad(class_id=9, name='truck', added_at=t1),  # reuses a deprecated name
-    ]
-
-    async def run(s):
-        await repo.load_registry(
-            s,
-            project,
-            loads,
-            revision=12,
-            next_class_id=20,
-            migrated_from='class_registry_file',
-            migrated_at=t1,
-        )
-
-    await _in_tx(project, run)
-    rows = await _in_tx(project, lambda s: repo.read_registry(s, project))
-    assert (rows.revision, rows.next_class_id) == (12, 20)
-    by_id = {c.class_id: c for c in rows.classes}
-    assert sorted(by_id) == [3, 7, 9]
-    assert by_id[3].merged_into == 7
-    assert by_id[3].deprecated
-    assert by_id[3].updated_at == t1
-    assert by_id[7].added_at == t0
-    assert by_id[7].hotkey_letter == 'c'
-    assert by_id[9].name_key == 'truck'
-    # the normal write path continues from the loaded counter
-    new = await _in_tx(project, lambda s: repo.add_class(s, project, 'van'))
-    assert new.class_id == 20
-    found = await _in_tx(project, lambda s: repo.find_by_name(s, project, 'TRUCK'))
-    assert found.class_id == 9
-
-
-@pytest.mark.asyncio
-async def test_load_registry_raises_on_a_conflict_and_on_a_second_load(project) -> None:
-    async def twice(s):
-        await repo.load_registry(s, project, [ClassLoad(class_id=0, name='a')], revision=1)
-        with pytest.raises(ClassRegistryError, match='already has'):
-            await repo.load_registry(s, project, [ClassLoad(class_id=0, name='a')], revision=1)
-
-    await _in_tx(project, twice)
-
-
-@pytest.mark.asyncio
-async def test_load_registry_refuses_two_active_classes_with_one_name_key(pg, pg_env) -> None:
-    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
-        project = make_project(conn, f'p{uuid.uuid4().hex[:8]}')
-    loads = [ClassLoad(class_id=0, name='Car'), ClassLoad(class_id=1, name='car')]
-
-    async def load(s):
-        await repo.load_registry(s, project, loads, revision=1)
-
-    with pytest.raises(Exception, match='uq_project_classes_active_name'):
-        await _in_tx(project, load)
-
-
-@pytest.mark.asyncio
-async def test_no_cap_on_the_number_of_classes(project) -> None:
-    loads = [ClassLoad(class_id=i, name=f'class {i}') for i in range(10_001)]
-
-    async def run(s):
-        await repo.load_registry(s, project, loads, revision=1)
-        return await repo.add_class(s, project, 'one more')
-
-    added = await _in_tx(project, run)
-    assert added.class_id == 10_001
-    rows = await _in_tx(project, lambda s: repo.read_registry(s, project))
-    assert len(rows.classes) == 10_002
-
-
-@pytest.mark.asyncio
 async def test_copy_registry_replaces_the_target_with_the_source(pg, pg_env) -> None:
     from src.db.session import deployment_tx
 
@@ -329,39 +243,6 @@ async def test_copy_registry_replaces_the_target_with_the_source(pg, pg_env) -> 
     rows = await _in_tx(dst, lambda s: repo.read_registry(s, dst))
     assert [c.name for c in rows.classes] == ['car']
     assert rows.next_class_id == 1
-
-
-@pytest.mark.asyncio
-async def test_load_registry_fills_the_empty_row_that_project_create_wrote(project) -> None:
-    t0 = dt.datetime(2026, 1, 2, 3, 4, 5, tzinfo=dt.UTC)
-
-    async def run(s):
-        await repo.ensure_registry(s, project)
-        await repo.load_registry(
-            s,
-            project,
-            [ClassLoad(class_id=4, name='Car', added_at=t0)],
-            revision=9,
-            next_class_id=12,
-            migrated_from='class_registry_file',
-            migrated_at=t0,
-        )
-        return await repo.read_registry(s, project)
-
-    rows = await _in_tx(project, run)
-    assert (rows.revision, rows.next_class_id) == (9, 12)
-    assert [(c.class_id, c.name) for c in rows.classes] == [(4, 'Car')]
-
-
-@pytest.mark.asyncio
-async def test_load_registry_refuses_an_empty_row_that_has_been_written_to(project) -> None:
-    async def run(s):
-        await repo.add_class(s, project, 'a')
-        await repo.set_deprecated(s, project, 0, True)  # revision moved; still one class
-        with pytest.raises(ClassRegistryError, match='already has'):
-            await repo.load_registry(s, project, [ClassLoad(class_id=0, name='b')], revision=1)
-
-    await _in_tx(project, run)
 
 
 @pytest.mark.asyncio
@@ -395,3 +276,39 @@ async def test_ensure_entries_adds_the_missing_names_in_one_call_and_is_idempote
     assert {e.class_id for e, _ in first} == {e.class_id for e, _ in again}
     rows = await _in_tx(project, lambda s: repo.read_registry(s, project))
     assert rows.revision == 2  # one bump per class created, none for the repeats
+
+
+@pytest.mark.asyncio
+async def test_find_by_name_prefers_the_active_class_and_ignores_case_and_unknown_names(
+    project,
+) -> None:
+    async def run(s):
+        old = (await repo.add_class(s, project, 'truck')).class_id
+        await repo.set_deprecated(s, project, old, True)
+        new = (await repo.add_class(s, project, 'Truck')).class_id
+        found = await repo.find_by_name(s, project, 'TRUCK')
+        return (
+            old,
+            new,
+            found,
+            await repo.find_by_name(s, project, 'nothing'),
+            (await repo.find_by_name(s, project, '!!!')),
+        )
+
+    old, new, found, missing, no_key = await _in_tx(project, run)
+    assert found is not None
+    assert (found.class_id, found.deprecated) == (new, False)
+    assert new != old
+    assert missing is None
+    assert no_key is None
+
+
+@pytest.mark.asyncio
+async def test_ensure_registry_is_idempotent_and_leaves_an_empty_registry(project) -> None:
+    async def run(s):
+        await repo.ensure_registry(s, project)
+        await repo.ensure_registry(s, project)
+        return await repo.read_registry(s, project)
+
+    rows = await _in_tx(project, run)
+    assert (rows.revision, rows.next_class_id, rows.classes) == (0, 0, [])

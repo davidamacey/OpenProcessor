@@ -119,7 +119,7 @@ def test_activation_requires_a_servable_model_and_force_does_not_bypass(
     assert _codes(r) == ['detector_model_unusable']
 
 
-def test_a_primary_whose_output0_is_not_the_fused_tensor_is_refused_with_the_export_command(
+def test_a_primary_whose_output0_is_not_the_fused_tensor_is_refused_with_the_upload_again_message(
     client: TestClient, pool: Pool
 ) -> None:
     client.post(PREFIX, json={'name': 'birds', 'body': body()})
@@ -127,7 +127,9 @@ def test_a_primary_whose_output0_is_not_the_fused_tensor_is_refused_with_the_exp
     r = client.post(f'{PREFIX}/birds/activate', json={'force': True})
     assert r.status_code == 422
     assert _codes(r) == ['detector_model_unusable']
-    assert 'export' in r.json()['detail']['report']['errors'][0]['message']
+    message = r.json()['detail']['report']['errors'][0]['message']
+    assert 'upload the model again' in message
+    assert './openprocessor export' not in message
     assert client.get(f'{PREFIX}/active').json()['active']['name'] is None
 
 

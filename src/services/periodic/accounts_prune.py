@@ -29,7 +29,6 @@ if TYPE_CHECKING:
 
 logger = get_logger(__name__)
 
-TASK = 'op.periodic.accounts_prune'
 SESSION_HISTORY = dt.timedelta(days=30)
 FLOW_HISTORY = dt.timedelta(days=1)
 JOB_KEY_HISTORY = dt.timedelta(days=30)

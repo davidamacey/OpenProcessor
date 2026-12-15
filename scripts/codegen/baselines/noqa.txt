@@ -23,7 +23,6 @@ tests/conftest.py	1	in conftest.py: F401 bind the real functions first
 tests/curation/assist_queue.py	1	in assist_queue.py: B010 read by the usage test
 tests/curation/dataset_import/test_op_export.py	1	in test_op_export.py: B018 lock written above stays; now break a label
 tests/curation/test_probe_predictions.py	2	in test_probe_predictions.py: B010 the attribute is deliberately undeclared; see the comment above; B009 same undeclared attribute, read dynamically
-tests/db/test_config_repo.py	1	in test_config_repo.py: B017,PT011 the unique constraint, whichever driver class wraps it
 tests/fixtures/postgres.py	1	in postgres.py: N818 named for the condition, not as an error class
 tests/projects/test_no_frozen_project_config.py	1	in test_no_frozen_project_config.py: PERF401 the append sits inside a multi-condition AST walk, not a plain filter
 tests/projects/test_project_delete_batched.py	1	in test_project_delete_batched.py: N818 a test double for a worker that dies mid-table

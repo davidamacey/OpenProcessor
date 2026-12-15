@@ -5,7 +5,9 @@ Runs vulture over ``src scripts export docker`` (tests are not scanned, so code
 used only by tests is reported: production code with no production caller is dead).
 Route handlers and validators are registered by decorator and are ignored; fields
 declared in a class body (pydantic and dataclass fields, enum members) are data and
-are dropped from the report. A reviewed false positive goes into
+are dropped from the report. A second pass (``_unreferenced_names.py``) reports what vulture's
+global name match hides: a name only ``__all__`` or a package re-export mentions, and a name
+that an unrelated symbol (a parameter, an attribute) also carries. A reviewed false positive goes into
 ``scripts/codegen/vulture_whitelist.py`` with a reason on its line.
 
 Findings that existed when the guard landed live in ``baselines/vulture.txt`` as
@@ -24,6 +26,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import _baseline
+import _unreferenced_names
 
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -91,6 +94,10 @@ def findings(root: Path) -> dict[str, int]:
                 continue
         key = f'{path}::{kind} {name}'
         found[key] = found.get(key, 0) + 1
+    reported = {key.partition('::')[0] + '::' + key.rpartition(' ')[2] for key in found}
+    for key in _unreferenced_names.unreferenced(root, tuple(targets), GENERATED_PATHS):
+        if key.partition('::')[0] + '::' + key.rpartition(' ')[2] not in reported:
+            found[key] = 1
     return found
 
 

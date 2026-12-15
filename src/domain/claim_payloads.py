@@ -34,9 +34,7 @@ Box4 = tuple[float, float, float, float]
 NOTE_MAX_CHARS = 2000
 BIRTH_YEAR_MIN, BIRTH_YEAR_MAX = 1850, 2200
 
-# The strings a person's class write can carry (class_sources.HUMAN_LABEL_SOURCES plus the bulk
-# accept's and the import's). The services module keeps its own copy until the claim-writing lane
-# makes it import this one.
+# The strings a person's class write can carry (the human ones, the bulk accept's and the import's).
 HUMAN_LABEL_SOURCES: tuple[str, ...] = ('human', 'human_confirmed', 'new_class_proposal')
 CLASS_LABEL_SOURCES: tuple[str, ...] = (*HUMAN_LABEL_SOURCES, 'human_bulk_accept', 'import')
 CLASS_SET_VIA = Literal['single', 'batch', 'bulk_accept', 'resolve', 'import', 'combine']

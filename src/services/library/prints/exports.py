@@ -36,7 +36,6 @@ if TYPE_CHECKING:
 
 JOB_KIND: Final = 'library_print_export'
 _MEDIA_TYPES: Final = {'pdf': 'application/pdf', 'zip': 'application/zip'}
-_ACTIVE: Final = ('queued', 'running')
 
 
 def _wanted(print_id: str) -> uuid.UUID:

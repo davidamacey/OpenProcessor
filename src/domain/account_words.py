@@ -172,15 +172,6 @@ SESSION_STATE_LABELS: Final[dict[str, str]] = {
     'revoked': 'Signed out',
 }
 
-SESSION_REVOKED_LABELS: Final[dict[str, str]] = {
-    'sign_out': 'Signed out',
-    'revoked': 'Ended from another device',
-    'password_changed': 'Ended when the password changed',  # nosec B105
-    'user_disabled': 'Ended when the account was disabled',
-    'user_deleted': 'Ended when the account was deleted',
-    'restore': 'Ended when the server was restored from a backup',
-    'expired': 'Expired',
-}
 
 KEY_STATE_LABELS: Final[dict[str, str]] = {
     'active': 'In use',

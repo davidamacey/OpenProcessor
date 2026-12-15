@@ -112,7 +112,6 @@ class Harness:
         m.setattr(stage_sam, 'apply_region_text', self._apply_region_text)
         m.setattr(stage_sam, '_box_with_resolved_text', lambda box, _doc: box)
         m.setattr(verify_choice, 'accept_without_vlm', self._accept_without_vlm)
-        m.setattr(stage_sam, '_sync_singular_candidate', lambda t: self.calls.append(('sync', t)))
         m.setattr(
             stage_sam,
             '_box_list_doc',
@@ -302,7 +301,6 @@ async def test_other_hits_go_to_the_combined_vlm_queue(
     assert h.out() == []
     assert t.candidates == cands
     assert t.detection_trace == [f'{SEG}:hit']
-    assert ('sync', t) in h.calls
     # The task stays in flight: Stage B owns it now.
     assert h.ctx.in_flight == {'c1'}
 

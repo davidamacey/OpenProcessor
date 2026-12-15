@@ -98,7 +98,7 @@ def test_every_forty_eight_hours_skips_the_next_night() -> None:
 
 def test_a_six_hour_period_gives_four_slots_a_day() -> None:
     t = target(every_hours=6)
-    slots = {schedule.slot_of(at(2, h), t) for h in range(24)}
+    slots = {schedule.hour_index(at(2, h), t) // t.every_hours for h in range(24)}
     assert len(slots) == 5  # the 00:00-02:59 hours still belong to the day before's last slot
 
 

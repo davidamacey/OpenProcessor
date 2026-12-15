@@ -20,7 +20,6 @@ BUDGET: Final = 'assist_loop.budget'
 AUDIT: Final = 'assist_loop.audit'
 ITERATION: Final = 'assist_loop.iteration'
 WARNING: Final = 'assist_loop.warning'
-TYPES: Final = (NODES, BUDGET, AUDIT, ITERATION, WARNING)
 
 MAX_PAYLOAD_BYTES: Final = 7000
 NODES_PER_EVENT: Final = 40
@@ -139,7 +138,6 @@ __all__ = [
     'NODES',
     'NODES_PER_EVENT',
     'NODE_MIN_INTERVAL_S',
-    'TYPES',
     'WARNING',
     'WARNING_CODES',
     'WARNING_MIN_INTERVAL_S',

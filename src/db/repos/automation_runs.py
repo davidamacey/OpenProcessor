@@ -42,7 +42,6 @@ if TYPE_CHECKING:
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
-OPERATION_KIND: Final = 'automation_run'
 
 _LIVE = (
     '(SELECT 1 FROM claims {a} WHERE {a}.photo_key = s.photo_key AND {a}.kind = {kind} '

@@ -10,8 +10,7 @@ Two mismatches:
    with ``loc: ['query', 'text'], msg: 'Field required'``.
 2. README's and CLAUDE.md's Face Recognition Response example showed
    ``landmarks`` as 5 ``[x, y]`` pairs. The wire model
-   (``src.routers.faces.FaceBox.landmarks`` /
-   ``src.schemas.visual_search.FaceDetection.landmarks``) is
+   (``src.routers.faces.FaceBox.landmarks``) is
    ``list[float]``: a flat 10-element list.
 
 This introspects the real route signature and the real Pydantic field
