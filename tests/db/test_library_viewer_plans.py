@@ -19,6 +19,7 @@ import pytest
 import test_redact_box_plans as plans
 from _app_plan import rows_read
 from _item_read_support import new_project, seed_items
+from _site_plan import plan_tree
 
 from src.db.repos import (
     library_compare_reads as compare_reads,
@@ -94,8 +95,11 @@ def world(
 
 def test_the_faces_of_a_compare_are_read_by_the_photo_key_index(world: Any) -> None:
     conn, project, keys, _ids = world
-    plan = plans._plan(
-        conn, focus_reads.FOCUS_FACES_SQL, {'project': project, 'keys': keys}, project
+    plan = plan_tree(
+        conn,
+        plans._psycopg(focus_reads.FOCUS_FACES_SQL),
+        {'project': project, 'keys': keys},
+        project=project,
     )
     plans._uses(plan, 'ix_faces_photo_key', 'faces')
     assert rows_read(plan, 'faces') <= SMALL
@@ -103,8 +107,11 @@ def test_the_faces_of_a_compare_are_read_by_the_photo_key_index(world: Any) -> N
 
 def test_the_main_subjects_of_a_compare_are_read_by_the_photo_key_index(world: Any) -> None:
     conn, project, keys, _ids = world
-    plan = plans._plan(
-        conn, focus_reads.MAIN_SUBJECT_SQL, {'project': project, 'keys': keys}, project
+    plan = plan_tree(
+        conn,
+        plans._psycopg(focus_reads.MAIN_SUBJECT_SQL),
+        {'project': project, 'keys': keys},
+        project=project,
     )
     plans._uses(plan, 'ix_detections_photo_key', 'detections')
     assert rows_read(plan, 'detections') <= SMALL
@@ -112,8 +119,11 @@ def test_the_main_subjects_of_a_compare_are_read_by_the_photo_key_index(world: A
 
 def test_the_state_and_signals_of_a_compare_are_read_by_their_primary_keys(world: Any) -> None:
     conn, project, keys, _ids = world
-    plan = plans._plan(
-        conn, compare_reads.COMPARE_STATE_SQL, {'project': project, 'keys': keys}, project
+    plan = plan_tree(
+        conn,
+        plans._psycopg(compare_reads.COMPARE_STATE_SQL),
+        {'project': project, 'keys': keys},
+        project=project,
     )
     plans._uses(plan, 'pk_photo_state|photo_state_pkey', 'photo_state')
     plans._uses(plan, 'pk_photo_signals|photo_signals_pkey', 'photo_signals')
@@ -122,8 +132,11 @@ def test_the_state_and_signals_of_a_compare_are_read_by_their_primary_keys(world
 
 def test_the_photos_of_a_compare_are_read_by_the_public_id_index(world: Any) -> None:
     conn, project, _keys, ids = world
-    plan = plans._plan(
-        conn, photo_reads.PHOTO_SOURCES_SQL, {'project': project, 'ids': ids}, project
+    plan = plan_tree(
+        conn,
+        plans._psycopg(photo_reads.PHOTO_SOURCES_SQL),
+        {'project': project, 'ids': ids},
+        project=project,
     )
     plans._uses(plan, 'uq_photos_image_id', 'photos')
     assert rows_read(plan, 'photos') <= SMALL
