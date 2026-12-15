@@ -255,6 +255,34 @@ pub struct Layer {
     pub c_out: usize,
 }
 
+/// The detector families this crate builds, each with the text of its template. The list of
+/// [`ARCHITECTURES`] is this table's names, so the families the crate serves and the ones
+/// [`Template::builtin`] builds cannot differ.
+const TEMPLATES: [(&str, &str); 9] = [
+    ("yolo26", include_str!("templates/yolo26.json")),
+    ("yolo11", include_str!("templates/yolo11.json")),
+    ("yolov8", include_str!("templates/yolov8.json")),
+    ("yolov8-p6", include_str!("templates/yolov8_p6.json")),
+    ("yolov5u", include_str!("templates/yolov5u.json")),
+    ("yolov5u-p6", include_str!("templates/yolov5u_p6.json")),
+    ("yolov5", include_str!("templates/yolov5.json")),
+    ("yolov5-p6", include_str!("templates/yolov5_p6.json")),
+    ("yolov5-v5", include_str!("templates/yolov5_v5.json")),
+];
+
+/// The `architecture` names of a manifest this crate builds a box detector for, in the order of
+/// `SERVED_ARCHITECTURES` in `src/domain/model_families.py` (`contracts/json/yolo_architectures.json`
+/// is rendered from that constant; `tests/served_architectures.rs` holds the two together).
+pub const ARCHITECTURES: [&str; TEMPLATES.len()] = {
+    let mut names = [""; TEMPLATES.len()];
+    let mut i = 0;
+    while i < TEMPLATES.len() {
+        names[i] = TEMPLATES[i].0;
+        i += 1;
+    }
+    names
+};
+
 /// The rows of a family's yaml, before scale and class count.
 #[derive(Debug, Clone, Deserialize)]
 pub struct Template {
@@ -280,16 +308,11 @@ impl Template {
     pub fn builtin(architecture: &str, task: Task) -> Result<Self, SpecError> {
         let text = match (architecture, task) {
             ("yolo26" | "yolo11", Task::Classify) => include_str!("templates/cls.json"),
-            ("yolo26", _) => include_str!("templates/yolo26.json"),
-            ("yolov8", _) => include_str!("templates/yolov8.json"),
-            ("yolov8-p6", _) => include_str!("templates/yolov8_p6.json"),
-            ("yolov5u-p6", _) => include_str!("templates/yolov5u_p6.json"),
-            ("yolov5-p6", _) => include_str!("templates/yolov5_p6.json"),
-            ("yolov5-v5", _) => include_str!("templates/yolov5_v5.json"),
-            ("yolov5u", _) => include_str!("templates/yolov5u.json"),
-            ("yolov5", _) => include_str!("templates/yolov5.json"),
-            ("yolo11", _) => include_str!("templates/yolo11.json"),
-            (other, _) => return Err(SpecError::UnknownArchitecture(other.to_owned())),
+            _ => TEMPLATES
+                .iter()
+                .find(|(name, _)| *name == architecture)
+                .map(|(_, text)| *text)
+                .ok_or_else(|| SpecError::UnknownArchitecture(architecture.to_owned()))?,
         };
         let mut template = Self::parse(text)?;
         if task == Task::Classify {

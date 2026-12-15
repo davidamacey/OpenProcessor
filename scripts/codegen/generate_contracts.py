@@ -12,6 +12,7 @@ Runs, in order:
   ``contracts/json/frame_engine_source_cases.json``
 * ``derived_key_cases.py``          -> ``contracts/json/derived_key_cases.json``
 * ``retired_env_contract.py``       -> ``contracts/json/retired_env.json``
+* ``yolo_architectures_contract.py`` -> ``contracts/json/yolo_architectures.json``
 * ``front_routes_contract.py``      -> ``contracts/json/front_routes.json``
 * ``maintenance_contract.py``       -> ``contracts/json/maintenance_file.json``
 * ``precision_accuracy_contract.py`` -> ``contracts/json/precision_accuracy.json``
@@ -64,6 +65,7 @@ def main(argv: list[str] | None = None) -> int:
     front_rc = _load('front_routes_contract').main(flag)
     maintenance_rc = _load('maintenance_contract').main(flag)
     precision_rc = _load('precision_accuracy_contract').main(flag)
+    yolo_rc = _load('yolo_architectures_contract').main(flag)
     stubs_rc = _load('video_engine_stubs').main(flag)
     failed = (
         region_rc
@@ -73,6 +75,7 @@ def main(argv: list[str] | None = None) -> int:
         or front_rc
         or maintenance_rc
         or precision_rc
+        or yolo_rc
         or stubs_rc
     )
     return 1 if failed else 0

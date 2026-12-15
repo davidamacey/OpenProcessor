@@ -1,0 +1,15 @@
+{
+  "generated_by": "scripts/codegen/yolo_architectures_contract.py",
+  "source": "src/domain/model_families.py",
+  "architectures": [
+    "yolo26",
+    "yolo11",
+    "yolov8",
+    "yolov8-p6",
+    "yolov5u",
+    "yolov5u-p6",
+    "yolov5",
+    "yolov5-p6",
+    "yolov5-v5"
+  ]
+}

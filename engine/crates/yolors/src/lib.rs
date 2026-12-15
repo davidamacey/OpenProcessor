@@ -9,6 +9,9 @@
 //! are built; the one-to-many heads of YOLO11 (detect, segment, pose) wait for the axis-aligned
 //! suppression and are refused with a typed error.
 //!
+//! The box-detector families it builds are `arch::spec::ARCHITECTURES`; the Python side refuses an upload
+//! whose architecture is not in the same list (`contracts/json/yolo_architectures.json`).
+//!
 //! The crate names no driver and no kernel: it lowers to a `gpu_nn::net::Program` and
 //! `gpu_nn` runs it (plan section 4.2).
 

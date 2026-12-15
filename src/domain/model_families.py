@@ -23,21 +23,34 @@ if TYPE_CHECKING:
 
 ONE2ONE = 'one2one'
 NMS = 'nms'
-ONNX_OBJECTNESS = 'onnx_objectness'
 
-# ``onnx_objectness`` is the original YOLOv5 ONNX, which is probed and decoded but never converted.
 MAX_DET = 300
 NMS_IOU = 0.7
 NMS_CONF = 0.25
 
 
+# The ``architecture`` names a converted detector's manifest carries that the native engine builds a
+# template for (``engine/crates/yolors/src/arch/spec.rs``, ``ARCHITECTURES``). An upload whose architecture
+# is not here is refused ``family_not_served``. ``scripts/codegen/yolo_architectures_contract.py`` renders this
+# tuple to ``contracts/json/yolo_architectures.json``; a Rust test holds the two lists equal.
+SERVED_ARCHITECTURES: tuple[str, ...] = (
+    'yolo26',
+    'yolo11',
+    'yolov8',
+    'yolov8-p6',
+    'yolov5u',
+    'yolov5u-p6',
+    'yolov5',
+    'yolov5-p6',
+    'yolov5-v5',
+)
+
+
 @dataclass(frozen=True)
 class FamilySpec:
-    """One detection family: its head, whether a ``.pt`` loads, how it is probed and decoded."""
+    """One detection family: how it is probed and decoded."""
 
     name: str
-    head_kind: str
-    pt_supported: bool
     # The ``architecture`` a probe request names for this family; ``None`` when it is not
     # selectable there (the Ultralytics loader dispatches on the checkpoint, so the named
     # architectures are the ones the probe has always accepted).
@@ -47,16 +60,14 @@ class FamilySpec:
     decoder: str
 
 
-# ``yolov5_original`` is last so ``PROBE_ARCHITECTURES`` keeps its documented order.
+# ``yolov5_original`` is last so ``PROBE_ARCHITECTURES`` keeps its documented order. It is the original
+# YOLOv5 ONNX, which is probed and decoded but never converted.
 FAMILIES: tuple[FamilySpec, ...] = (
-    FamilySpec('yolov5u', NMS, True, None, 'fused'),
-    FamilySpec('yolov8', NMS, True, None, 'fused'),
-    FamilySpec('yolov9', NMS, True, None, 'fused'),
-    FamilySpec('yolov10', ONE2ONE, True, None, 'fused'),
-    FamilySpec('yolo11', NMS, True, 'yolo11', 'fused'),
-    FamilySpec('yolo12', NMS, True, None, 'fused'),
-    FamilySpec('yolo26', ONE2ONE, True, 'yolo26', 'fused'),
-    FamilySpec('yolov5_original', ONNX_OBJECTNESS, False, 'yolov5_objectness', 'objectness'),
+    FamilySpec('yolov5u', None, 'fused'),
+    FamilySpec('yolov8', None, 'fused'),
+    FamilySpec('yolo11', 'yolo11', 'fused'),
+    FamilySpec('yolo26', 'yolo26', 'fused'),
+    FamilySpec('yolov5_original', 'yolov5_objectness', 'objectness'),
 )
 
 PROBE_ARCHITECTURES: tuple[str, ...] = tuple(
