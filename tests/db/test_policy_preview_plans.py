@@ -23,6 +23,8 @@ from src.db.repos.policy_preview_reads import preview_rows
 
 
 if TYPE_CHECKING:
+    from collections.abc import Awaitable, Callable
+
     from _vector_world import World
     from fixtures.postgres import PgDatabase
 
@@ -61,21 +63,16 @@ def planner(pg: PgDatabase, request: pytest.FixtureRequest) -> Any:
         yield conn, world.project, world.item_space.id, world.item_space.vector_table
 
 
-def _read(conn: psycopg.Connection[Any], project: Any, space: Any, table: Any, n: int) -> Any:
-    return run(
-        conn,
-        project,
-        lambda session: preview_rows(
-            session, project, max_items=n, space_id=space, vector_table=table
-        ),
-        entities=True,
+def _preview_read(project: Any, space: Any, table: Any, n: int) -> Callable[[Any], Awaitable[Any]]:
+    return lambda session: preview_rows(
+        session, project, max_items=n, space_id=space, vector_table=table
     )
 
 
 @pytest.mark.parametrize('n', [50, MAX_ITEMS])
 def test_the_preview_walks_photos_by_key_and_reads_no_table_in_full(planner: Any, n: int) -> None:
     conn, project, space, table = planner
-    rows, plans = _read(conn, project, space, table, n)
+    rows, plans = run(conn, project, _preview_read(project, space, table, n), entities=True)
     if not SEED_PROJECT:
         assert len(rows) == n
     plan = plans[0]

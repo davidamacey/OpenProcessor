@@ -18,12 +18,11 @@ from __future__ import annotations
 
 import datetime as dt
 import uuid
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import psycopg
 import pytest
 from _accounts_rows import person
-from _app_plan import app_explain, app_plan_with_bodies
 from _plan_seed import analyse
 from _sharing_rows import (
     Library,
@@ -38,10 +37,9 @@ from _sharing_rows import (
     link_session,
     partner,
 )  # fmt: skip
-from _site_plan import assert_plan, run_real
+from _site_plan import assert_plan, explain, plan_of, run_real
 from fixtures.seed_cache import Seed, seed_handle
 from sqlalchemy import text, update
-from sqlalchemy.dialects import postgresql
 
 from src.db.models.sharing import ShareActivity
 from src.db.queries.library_filter import LibraryScope, summary_buckets_sql
@@ -61,6 +59,10 @@ from src.db.repos import (
 )
 from src.domain.library_filter import LibraryFilterSpec
 from src.services.library import query
+
+
+if TYPE_CHECKING:
+    from src.db.queries.keyset import Segment
 
 
 pytestmark = [pytest.mark.db]
@@ -209,41 +211,37 @@ def world(pg):
         }  # fmt: skip
 
 
-def _plan(
-    world: dict[str, Any], statement: str, params: dict[str, Any], project: Any = None
-) -> str:
-    rows = app_explain(world['conn'], 'EXPLAIN ' + statement, params, project=project)
-    return '\n'.join(r[0] for r in rows.fetchall())
-
-
 def _no_scan(found: str, *tables: str) -> None:
     for table in tables:
         assert f'Seq Scan on {table}' not in found, found
 
 
 def test_s1_a_link_by_its_key_hash_or_its_slug_reads_a_unique_index(world) -> None:
-    key = _plan(
-        world,
+    key = explain(
+        world['conn'],
         "SELECT link_key, project_id, expires_at FROM share_links WHERE key_hash = sha256(convert_to('k77', 'UTF8'))",
         {},
+        project=None,
     )
     assert 'uq_share_links_key' in key, key
     _no_scan(key, 'share_links')
-    slug = _plan(
-        world,
+    slug = explain(
+        world['conn'],
         'SELECT link_key, project_id, expires_at FROM share_links WHERE slug = %(s)s',
         {'s': 'slug-00000077'},
+        project=None,
     )
     assert 'uq_share_links_slug' in slug, slug
     _no_scan(slug, 'share_links')
 
 
 def test_s2_a_visitor_session_by_its_token_hash_reads_a_unique_index(world) -> None:
-    found = _plan(
-        world,
+    found = explain(
+        world['conn'],
         'SELECT session_key, link_key, state, expires_at FROM share_link_sessions '
         "WHERE token_hash = sha256(convert_to('s77', 'UTF8'))",
         {},
+        project=None,
     )
     assert 'uq_share_link_sessions_token' in found, found
     _no_scan(found, 'share_link_sessions')
@@ -251,14 +249,15 @@ def test_s2_a_visitor_session_by_its_token_hash_reads_a_unique_index(world) -> N
 
 def test_s4_s5_an_album_share_by_its_id_and_by_its_album(world) -> None:
     lib: Library = world['lib']
-    by_id = _plan(
-        world,
+    by_id = explain(
+        world['conn'],
         'SELECT * FROM album_shares WHERE share_id = (SELECT share_id FROM album_shares WHERE share_key = %(k)s)',
         {'k': lib.share},
+        project=None,
     )
     assert 'uq_album_shares_share_id' in by_id, by_id
-    by_album = _plan(
-        world,
+    by_album = explain(
+        world['conn'],
         'SELECT * FROM album_shares WHERE project_id = %(p)s AND album_entity_key = %(a)s',
         {'p': lib.project, 'a': lib.album},
         project=lib.project,
@@ -267,28 +266,37 @@ def test_s4_s5_an_album_share_by_its_id_and_by_its_album(world) -> None:
     assert 'uq_album_shares_album' in by_album or 'ix_album_shares_album_entity_key' in by_album, (
         by_album
     )
-    grants = _plan(world, 'SELECT * FROM share_grants WHERE share_key = %(k)s', {'k': lib.share})
+    grants = explain(
+        world['conn'],
+        'SELECT * FROM share_grants WHERE share_key = %(k)s',
+        {'k': lib.share},
+        project=None,
+    )
     assert 'ix_share_grants_share' in grants or 'uq_share_grants_' in grants, grants
     _no_scan(by_id + by_album + grants, 'album_shares', 'share_grants')
 
 
 def test_s14_a_partner_share_by_its_id_by_its_library_and_by_its_partner(world) -> None:
     lib: Library = world['lib']
-    by_id = _plan(
-        world,
+    by_id = explain(
+        world['conn'],
         'SELECT * FROM partner_shares WHERE partner_id = (SELECT partner_id FROM partner_shares WHERE partner_key = %(k)s)',
         {'k': world['partner']},
+        project=None,
     )
     assert 'uq_partner_shares_partner_id' in by_id, by_id
-    mine = _plan(
-        world,
+    mine = explain(
+        world['conn'],
         'SELECT * FROM partner_shares WHERE project_id = %(p)s AND partner_user_key = %(u)s',
         {'p': lib.project, 'u': world['friend']},
         project=lib.project,
     )
     assert 'uq_partner_shares_library' in mine, mine
-    of_partner = _plan(
-        world, 'SELECT * FROM partner_shares WHERE partner_user_key = %(u)s', {'u': world['friend']}
+    of_partner = explain(
+        world['conn'],
+        'SELECT * FROM partner_shares WHERE partner_user_key = %(u)s',
+        {'u': world['friend']},
+        project=None,
     )
     assert 'ix_partner_shares_partner' in of_partner or 'uq_partner_shares_library' in of_partner, (
         of_partner
@@ -297,23 +305,24 @@ def test_s14_a_partner_share_by_its_id_by_its_library_and_by_its_partner(world) 
 
 
 def test_s20_a_preference_by_its_unsubscribe_hash_reads_a_unique_index(world) -> None:
-    found = _plan(
-        world,
+    found = explain(
+        world['conn'],
         "SELECT user_key, kind FROM notification_prefs WHERE unsubscribe_hash = sha256(convert_to('u77', 'UTF8'))",
         {},
+        project=None,
     )
     assert 'uq_notification_prefs_unsubscribe' in found, found
     _no_scan(found, 'notification_prefs')
 
 
-def _bodies(world: dict[str, Any], statement: str, params: dict[str, Any]) -> str:
-    return app_plan_with_bodies(world['conn'], statement, params, project=world['lib'].project)
-
-
 def test_s21_the_role_rule_reads_keys_and_indexes_only(world) -> None:
     lib: Library = world['lib']
-    found = _bodies(
-        world, 'SELECT op_share_role(%(s)s, %(u)s)', {'s': lib.share, 'u': world['alice']}
+    found = explain(
+        world['conn'],
+        'SELECT op_share_role(%(s)s, %(u)s)',
+        {'s': lib.share, 'u': world['alice']},
+        project=world['lib'].project,
+        bodies=True,
     )
     _no_scan(
         found,
@@ -339,10 +348,12 @@ def test_s21_each_share_binding_reads_keys_and_indexes_only(world, form: str) ->
         'link': (f'link:{world["session"]}', None),
         'partner': (f'partner:{world["partner"]}', world['friend']),
     }[form]
-    found = _bodies(
-        world,
+    found = explain(
+        world['conn'],
         "SELECT op_bind_scope('project', %(p)s, 'share', %(u)s, %(r)s)",
         {'p': lib.project, 'u': user, 'r': ref},
+        project=world['lib'].project,
+        bodies=True,
     )
     _no_scan(
         found,
@@ -357,42 +368,34 @@ def test_s21_each_share_binding_reads_keys_and_indexes_only(world, form: str) ->
     )
 
 
-def _system_plan(world: dict[str, Any], statement: Any) -> str:
-    """The plan of a repository statement as the application runs it: compiled for psycopg, the system actor in
-    a deployment transaction (the credentials module's)."""
-    compiled = statement.compile(
-        dialect=postgresql.psycopg.dialect(), compile_kwargs={'render_postcompile': True}
-    )
-    rows = app_explain(world['conn'], 'EXPLAIN ' + str(compiled), dict(compiled.params))
-    return '\n'.join(r[0] for r in rows.fetchall())
-
-
 def test_s1_the_link_lookups_of_the_repository_read_a_unique_index_and_the_library_by_key(
     world,
 ) -> None:
-    by_key = _system_plan(world, directory.link_by_key_hash_stmt(b'\x01' * 32))
+    by_key = plan_of(world['conn'], directory.link_by_key_hash_stmt(b'\x01' * 32))
     assert 'uq_share_links_key' in by_key, by_key
-    by_slug = _system_plan(world, directory.link_by_slug_stmt('slug-00000077'))
+    by_slug = plan_of(world['conn'], directory.link_by_slug_stmt('slug-00000077'))
     assert 'uq_share_links_slug' in by_slug, by_slug
     for found in (by_key, by_slug):
         _no_scan(found, 'share_links', 'projects')
 
 
 def test_s2_the_session_lookup_of_the_repository_reads_the_token_index_then_keys(world) -> None:
-    found = _system_plan(world, directory.session_by_token_hash_stmt(b'\x02' * 32))
+    found = plan_of(world['conn'], directory.session_by_token_hash_stmt(b'\x02' * 32))
     assert 'uq_share_link_sessions_token' in found, found
     _no_scan(found, 'share_link_sessions', 'share_links', 'projects')
 
 
 def test_s3_the_shares_of_a_person_read_the_grant_and_membership_indexes(world) -> None:
-    found = _system_plan(
-        world, directory.shares_of_person_stmt(world['alice'], after=None, limit=50)
+    found = plan_of(
+        world['conn'], directory.shares_of_person_stmt(world['alice'], after=None, limit=50)
     )
     assert 'ix_share_grants_user' in found or 'uq_share_grants_user' in found, found
     assert 'ix_share_grants_group' in found or 'uq_share_grants_group' in found, found
     assert 'ix_user_group_members_user' in found or 'pk_user_group_members' in found, found
     _no_scan(found, 'share_grants', 'user_group_members', 'album_shares')
-    paged = _system_plan(world, directory.shares_of_person_stmt(world['alice'], after=10, limit=50))
+    paged = plan_of(
+        world['conn'], directory.shares_of_person_stmt(world['alice'], after=10, limit=50)
+    )
     _no_scan(paged, 'share_grants', 'user_group_members', 'album_shares')
 
 
@@ -400,18 +403,18 @@ def test_s22_the_audience_of_a_share_reads_its_grants_and_their_groups_by_index(
     """The people an upload or an owner's add tells: one page of candidates by key, each judged by ``op_share_role``
     (whose own plan S21 reads), among 100,000 people and 20,000 shares."""
     share = world['lib'].share
-    first = _system_plan(world, directory.grantees_of_share_stmt(share, after=0, limit=500))
+    first = plan_of(world['conn'], directory.grantees_of_share_stmt(share, after=0, limit=500))
     assert 'ix_share_grants_share' in first or 'uq_share_grants_' in first, first
     assert 'pk_user_group_members' in first or 'ix_user_group_members' in first, first
     _no_scan(first, 'share_grants', 'user_group_members', 'users')
-    paged = _system_plan(world, directory.grantees_of_share_stmt(share, after=10, limit=500))
+    paged = plan_of(world['conn'], directory.grantees_of_share_stmt(share, after=10, limit=500))
     _no_scan(paged, 'share_grants', 'user_group_members', 'users')
 
 
 def test_s4_s14_the_wire_id_lookups_of_the_repository_read_a_unique_index(world) -> None:
-    album = _system_plan(world, directory.album_share_by_id_stmt(world['lib'].project))
+    album = plan_of(world['conn'], directory.album_share_by_id_stmt(world['lib'].project))
     assert 'uq_album_shares_share_id' in album, album
-    partner_plan = _system_plan(world, directory.partner_by_id_stmt(world['lib'].project))
+    partner_plan = plan_of(world['conn'], directory.partner_by_id_stmt(world['lib'].project))
     assert 'uq_partner_shares_partner_id' in partner_plan, partner_plan
     _no_scan(album + partner_plan, 'album_shares', 'partner_shares', 'projects')
 
@@ -513,11 +516,6 @@ def people_world(world):
     return {**world, 'owner': owner, 'asked': asked, 'keys': keys, 'album': album}
 
 
-def _scoped_plan(world: dict[str, Any], statement: Any, project: Any) -> str:
-    compiled = statement.compile(dialect=postgresql.psycopg.dialect())
-    return _plan(world, str(compiled), dict(compiled.params), project=project)
-
-
 def test_s17_the_names_of_linked_persons_read_the_link_index_of_the_other_library(
     people_world,
 ) -> None:
@@ -525,7 +523,7 @@ def test_s17_the_names_of_linked_persons_read_the_link_index_of_the_other_librar
     statement = person_links.NAMES_OF_LINKED.bindparams(
         p=lib.project, other=people_world['owner'].project, ids=people_world['asked']
     )
-    found = _scoped_plan(people_world, statement, lib.project)
+    found = plan_of(people_world['conn'], statement, project=lib.project)
     assert 'ix_person_links_other' in found, found
     _no_scan(found, 'person_links', 'entity_state')
 
@@ -535,7 +533,7 @@ def test_s17_the_persons_nobody_kept_out_are_read_by_key_and_by_the_opt_out_inde
 ) -> None:
     owner: Library = people_world['owner']
     statement = person_links._SHAREABLE.bindparams(p=owner.project, keys=people_world['keys'])
-    found = _scoped_plan(people_world, statement, owner.project)
+    found = plan_of(people_world['conn'], statement, project=owner.project)
     assert 'pk_entities' in found, found
     assert 'pk_person_share_optouts' in found or 'ix_person_share_optouts_person' in found, found
     _no_scan(found, 'entities', 'person_share_optouts')
@@ -546,7 +544,7 @@ def test_s17_the_links_of_a_person_read_the_person_index(people_world) -> None:
     statement = person_links.LINKS_OF_PERSON.bindparams(
         p=lib.project, person=people_world['keys'][0]
     )
-    found = _scoped_plan(people_world, statement, lib.project)
+    found = plan_of(people_world['conn'], statement, project=lib.project)
     assert 'ix_person_links_person' in found, found
     _no_scan(found, 'person_links')
 
@@ -564,7 +562,7 @@ def test_s17_a_link_is_found_by_its_wire_id_through_an_index(people_world) -> No
     statement = person_links.LINK_OF_PERSON.bindparams(
         p=lib.project, person=person, link_id=link_id
     )
-    found = _scoped_plan(people_world, statement, lib.project)
+    found = plan_of(people_world['conn'], statement, project=lib.project)
     assert 'uq_person_links_link_id' in found or 'ix_person_links_person' in found, found
     _no_scan(found, 'person_links')
 
@@ -579,7 +577,7 @@ def test_s17_the_persons_of_a_shared_album_are_read_by_the_album_members_and_the
     statement = person_links.persons_in_albums_stmt(rule).bindparams(
         p=owner.project, albums=[people_world['album']], states=['assigned', 'confirmed']
     )
-    found = _scoped_plan(people_world, statement, owner.project)
+    found = plan_of(people_world['conn'], statement, project=owner.project)
     assert 'Index Scan using ix_membership_state' in found or 'pk_membership_state' in found, found
     _no_scan(found, 'membership_state', 'photo_state', 'faces', 'face_state')
 
@@ -587,13 +585,15 @@ def test_s17_the_persons_of_a_shared_album_are_read_by_the_album_members_and_the
 def test_s17_a_persons_of_wire_ids_and_a_decision_read_the_person_keys(people_world) -> None:
     lib: Library = people_world['lib']
     ids = people_world['asked']
-    found = _scoped_plan(
-        people_world, person_links._PERSON_KEYS.bindparams(p=lib.project, ids=ids), lib.project
+    found = plan_of(
+        people_world['conn'],
+        person_links._PERSON_KEYS.bindparams(p=lib.project, ids=ids),
+        project=lib.project,
     )
     assert 'uq_entities_entity_id' in found, found
     _no_scan(found, 'entities')
-    decide = _scoped_plan(
-        people_world,
+    decide = plan_of(
+        people_world['conn'],
         person_links._DECIDE.bindparams(
             p=lib.project,
             person=people_world['keys'][0],
@@ -601,7 +601,7 @@ def test_s17_a_persons_of_wire_ids_and_a_decision_read_the_person_keys(people_wo
             to='accepted',
             from_states=['proposed'],
         ),
-        lib.project,
+        project=lib.project,
     )
     assert 'ix_person_links_person' in decide, decide
     _no_scan(decide, 'person_links')
@@ -621,7 +621,7 @@ def test_s17_a_shared_photo_that_shows_a_person_is_found_by_the_album_members(pe
     statement = person_links.photo_of_person_stmt(rule).bindparams(
         p=owner.project, albums=[people_world['album']], person=person, states=['assigned']
     )
-    found = _scoped_plan(people_world, statement, owner.project)
+    found = plan_of(people_world['conn'], statement, project=owner.project)
     _no_scan(found, 'membership_state', 'photo_state', 'faces', 'face_state', 'photos')
 
 
@@ -635,7 +635,7 @@ def test_s17_the_persons_of_a_whole_library_are_probed_one_by_one_through_the_fa
     statement = person_links.persons_in_library_stmt(SHARE_RULE).bindparams(
         p=owner.project, states=['assigned', 'confirmed']
     )
-    found = _scoped_plan(people_world, statement, owner.project)
+    found = plan_of(people_world['conn'], statement, project=owner.project)
     assert 'ix_face_state_person_entity_key' in found, found
     _no_scan(found, 'photo_state', 'faces', 'face_state')
 
@@ -655,7 +655,7 @@ def test_s17_a_photo_of_the_whole_library_that_shows_a_person_is_found_by_the_pe
     statement = person_links.photo_of_person_in_library_stmt(SHARE_RULE).bindparams(
         p=owner.project, person=person, states=['assigned', 'confirmed']
     )
-    found = _scoped_plan(people_world, statement, owner.project)
+    found = plan_of(people_world['conn'], statement, project=owner.project)
     assert 'ix_face_state_person_entity_key' in found, found
     _no_scan(found, 'photo_state', 'faces', 'face_state', 'photos')
 
@@ -732,11 +732,11 @@ def read_world(people_world):
     return {**people_world, 'link_key': mine}
 
 
-def _page_plan(world: dict[str, Any], spec: query.ListSpec, seg: str, after: Any) -> str:
+def _page_statement(world: dict[str, Any], spec: query.ListSpec, seg: Segment, after: Any) -> Any:
     owner: Library = world['owner']
     built = query.build(LibraryScope(project_id=owner.project, location_policy='store'), spec)
-    sql, params = built.statement(seg, after, 51)  # type: ignore[arg-type]
-    return _scoped_plan(world, text(sql).bindparams(**params), owner.project)
+    sql, params = built.statement(seg, after, 51)
+    return text(sql).bindparams(**params)
 
 
 def test_s6_a_page_of_an_albums_photos_in_its_order_reads_the_position_index(read_world) -> None:
@@ -746,8 +746,16 @@ def test_s6_a_page_of_an_albums_photos_in_its_order_reads_the_position_index(rea
         order_key=read_world['album'],
         also=query.Also(SHARE_RULE),
     )
-    first = _page_plan(read_world, spec, 'v', None)
-    later = _page_plan(read_world, spec, 'v', [500, read_world['album'] + 500])
+    first = plan_of(
+        read_world['conn'],
+        _page_statement(read_world, spec, 'v', None),
+        project=read_world['owner'].project,
+    )
+    later = plan_of(
+        read_world['conn'],
+        _page_statement(read_world, spec, 'v', [500, read_world['album'] + 500]),
+        project=read_world['owner'].project,
+    )
     for found in (first, later):
         assert 'ix_membership_state_position' in found, found
         _no_scan(found, 'membership_state', 'photo_state')
@@ -760,13 +768,13 @@ def test_s7_a_page_of_a_links_photos_by_position_reads_the_position_index(read_w
             p=owner.project, link=read_world['link_key'], limit=51,
             **({'after_position': 100, 'after_key': 1} if after else {}),
         )  # fmt: skip
-        found = _scoped_plan(read_world, statement, owner.project)
+        found = plan_of(read_world['conn'], statement, project=owner.project)
         assert 'ix_share_link_photos_position' in found, found
         _no_scan(found, 'share_link_photos', 'photo_state')
     count = share_reads.link_count_stmt(SHARE_RULE).bindparams(
         p=owner.project, link=read_world['link_key'], cap=2001
     )
-    found = _scoped_plan(read_world, count, owner.project)
+    found = plan_of(read_world['conn'], count, project=owner.project)
     assert 'pk_share_link_photos' in found or 'ix_share_link_photos_position' in found, found
     _no_scan(found, 'share_link_photos', 'photo_state')
 
@@ -783,19 +791,27 @@ def test_q19_the_share_lists_with_videos_read_the_same_indexes_as_the_photo_list
         order_key=read_world['album'],
         also=query.Also(SHARE_MEDIA_RULE),
     )
-    found = _page_plan(read_world, spec, 'v', None)
+    found = plan_of(
+        read_world['conn'],
+        _page_statement(read_world, spec, 'v', None),
+        project=read_world['owner'].project,
+    )
     assert 'ix_membership_state_position' in found, found
     _no_scan(found, 'membership_state', 'photo_state')
     page = share_reads.link_page_stmt(SHARE_MEDIA_RULE, after=False).bindparams(
         p=owner.project, link=read_world['link_key'], limit=51
     )
-    found = _scoped_plan(read_world, page, owner.project)
+    found = plan_of(read_world['conn'], page, project=owner.project)
     assert 'ix_share_link_photos_position' in found, found
     _no_scan(found, 'share_link_photos', 'photo_state')
     count = share_reads.link_count_stmt(SHARE_MEDIA_RULE).bindparams(
         p=owner.project, link=read_world['link_key'], cap=2001
     )
-    _no_scan(_scoped_plan(read_world, count, owner.project), 'share_link_photos', 'photo_state')
+    _no_scan(
+        plan_of(read_world['conn'], count, project=owner.project),
+        'share_link_photos',
+        'photo_state',
+    )
     one = (
         read_world['conn']
         .execute(
@@ -806,7 +822,7 @@ def test_q19_the_share_lists_with_videos_read_the_same_indexes_as_the_photo_list
     inside = share_reads.photo_in_share_stmt('link', SHARE_MEDIA_RULE).bindparams(
         p=owner.project, image_id=one, link=read_world['link_key']
     )
-    found = _scoped_plan(read_world, inside, owner.project)
+    found = plan_of(read_world['conn'], inside, project=owner.project)
     assert 'uq_photos_image_id' in found, found
     _no_scan(found, 'photos', 'photo_state', 'share_link_photos')
 
@@ -848,16 +864,16 @@ def test_s8_the_months_of_a_partners_library_read_the_summary_and_only_the_photo
     statement, params = share_reads.left_out_months_stmt(
         (), LibraryScope(project_id=owner.project, location_policy='store'), SHARE_RULE, {}
     )
-    found = _scoped_plan(months_world, statement.bindparams(**params), owner.project)
+    found = plan_of(months_world['conn'], statement.bindparams(**params), project=owner.project)
     assert 'ix_photo_state_videos' in found, found
     assert 'ix_analysis_ledger_open' in found, found
     assert 'pk_photo_state' in found, found
     _no_scan(found, 'photo_state', 'analysis_ledger')
     assert 'JIT' not in found, found
-    summary = _scoped_plan(
-        months_world,
+    summary = plan_of(
+        months_world['conn'],
         text(summary_buckets_sql('vis')).bindparams(sum_project=owner.project, vis=[0]),
-        owner.project,
+        project=owner.project,
     )
     assert 'Seq Scan on photo_state' not in summary, summary
 
@@ -866,8 +882,16 @@ def test_s8_a_page_of_a_partners_library_reads_the_taken_index_dated_then_undate
     read_world,
 ) -> None:
     spec = query.ListSpec(LibraryFilterSpec(), 'taken', also=query.Also(SHARE_RULE))
-    dated = _page_plan(read_world, spec, 'v', None)
-    undated = _page_plan(read_world, spec, 'n', None)
+    dated = plan_of(
+        read_world['conn'],
+        _page_statement(read_world, spec, 'v', None),
+        project=read_world['owner'].project,
+    )
+    undated = plan_of(
+        read_world['conn'],
+        _page_statement(read_world, spec, 'n', None),
+        project=read_world['owner'].project,
+    )
     for found in (dated, undated):
         assert 'ix_photo_state_taken' in found, found
         _no_scan(found, 'photo_state')
@@ -892,7 +916,7 @@ def test_s9_is_this_photo_in_this_share_reads_primary_keys_and_the_image_index(r
         statement = share_reads.photo_in_share_stmt(source, SHARE_RULE).bindparams(
             p=owner.project, image_id=one, **bound
         )
-        found = _scoped_plan(read_world, statement, owner.project)
+        found = plan_of(read_world['conn'], statement, project=owner.project)
         assert 'uq_photos_image_id' in found, (source, found)
         _no_scan(found, 'photos', 'photo_state', 'membership_state', 'share_link_photos')
 
@@ -902,7 +926,7 @@ def test_s10_what_an_album_leaves_out_reads_the_albums_members_by_key(read_world
     statement = share_reads.not_shared_stmt(
         SHARE_RULE[0], 'TRUE', 'TRUE', ' AND '.join(SHARE_RULE)
     ).bindparams(p=owner.project, album=read_world['album'])
-    found = _scoped_plan(read_world, statement, owner.project)
+    found = plan_of(read_world['conn'], statement, project=owner.project)
     assert 'ix_membership_state_' in found or 'pk_membership_state' in found, found
     assert 'ix_photo_state_added' in found or 'pk_photo_state' in found, found
     _no_scan(found, 'membership_state', 'photo_state')
@@ -918,10 +942,10 @@ def test_s10_the_tiles_of_a_page_and_the_names_read_primary_keys(read_world) -> 
         )
         .fetchall()
     ]
-    found = _scoped_plan(
-        read_world,
+    found = plan_of(
+        read_world['conn'],
         share_reads._TILES.bindparams(keys=keys, p=owner.project, share=1),
-        owner.project,
+        project=owner.project,
     )
     assert 'ix_photo_state_added' in found or 'pk_photo_state' in found, found
     _no_scan(
@@ -930,20 +954,8 @@ def test_s10_the_tiles_of_a_page_and_the_names_read_primary_keys(read_world) -> 
     users = [
         r[0] for r in read_world['conn'].execute('SELECT user_key FROM users LIMIT 20').fetchall()
     ]
-    names = _system_plan(read_world, directory.display_names_stmt(users))
+    names = plan_of(read_world['conn'], directory.display_names_stmt(users))
     assert 'users_pkey' in names or 'pk_users' in names, names
-
-
-def _person_plan(world: dict[str, Any], statement: Any, actor: int) -> str:
-    """The plan of a repository statement under the person's own actor in a deployment transaction (the groups
-    service's)."""
-    compiled = statement.compile(
-        dialect=postgresql.psycopg.dialect(), compile_kwargs={'render_postcompile': True}
-    )
-    rows = app_explain(
-        world['conn'], 'EXPLAIN ' + str(compiled), dict(compiled.params), actor=actor
-    )
-    return '\n'.join(r[0] for r in rows.fetchall())
 
 
 def test_s19_a_persons_groups_their_members_and_their_memberships_read_indexes(world) -> None:
@@ -952,11 +964,13 @@ def test_s19_a_persons_groups_their_members_and_their_memberships_read_indexes(w
     that small table; the fixture also holds one group for each of twenty thousand other people (as a server
     has), so the planner expects few groups per owner and reads an index led by the owner (``uq_user_groups_name``)."""
     owner = world['lib'].owner
-    owned = _person_plan(world, user_groups.owned_groups_stmt(owner), owner)
+    owned = plan_of(world['conn'], user_groups.owned_groups_stmt(owner), actor=owner)
     assert 'uq_user_groups_name' in owned, owned
-    members = _person_plan(world, user_groups.members_of_groups_stmt([1, 2, 3]), owner)
+    members = plan_of(world['conn'], user_groups.members_of_groups_stmt([1, 2, 3]), actor=owner)
     assert 'pk_user_group_members' in members, members
-    belongs = _person_plan(world, user_groups.groups_of_stmt(world['alice']), world['alice'])
+    belongs = plan_of(
+        world['conn'], user_groups.groups_of_stmt(world['alice']), actor=world['alice']
+    )
     assert 'ix_user_group_members_user' in belongs, belongs
     _no_scan(owned + members, 'user_groups')
     assert 'uq_user_groups_name' in members or 'ix_user_groups_owner' in members, members
@@ -968,15 +982,17 @@ def test_s19_the_people_directory_reads_by_key_and_public_id_and_stops_at_its_li
     Operator Families": a ``LIKE 'x%'`` prefix match on a non-C collation needs ``text_pattern_ops``)."""
     import uuid
 
-    by_key = _system_plan(world, people_directory.people_of_stmt([world['alice'], world['friend']]))
+    by_key = plan_of(
+        world['conn'], people_directory.people_of_stmt([world['alice'], world['friend']])
+    )
     assert 'users_pkey' in by_key or 'pk_users' in by_key, by_key
-    by_id = _system_plan(world, people_directory.active_by_public_id_stmt([uuid.uuid4()]))
+    by_id = plan_of(world['conn'], people_directory.active_by_public_id_stmt([uuid.uuid4()]))
     assert 'users_id_key' in by_id or 'uq_users_id' in by_id, by_id
     _no_scan(by_key + by_id, 'users')
-    search = _system_plan(world, people_directory.search_active_stmt('al', 20))
+    search = plan_of(world['conn'], people_directory.search_active_stmt('al', 20))
     assert 'op_people_by_name' in search, search
-    body = app_plan_with_bodies(
-        world['conn'], "SELECT op_people_by_name('al%%', 20)", {}, project=None
+    body = explain(
+        world['conn'], "SELECT op_people_by_name('al%%', 20)", {}, project=None, bodies=True
     )
     assert 'ix_users_active_name' in body, body
     _no_scan(body, 'users')
@@ -995,11 +1011,11 @@ def test_the_statements_that_forget_a_person_are_planned_without_jit(world) -> N
         ),
         strict=True,
     ):
-        found = _system_plan(world, statement)
+        found = plan_of(world['conn'], statement)
         assert found.startswith('Update on'), found
         assert index in found, found
-    activity = _system_plan(
-        world,
+    activity = plan_of(
+        world['conn'],
         update(ShareActivity)
         .where(ShareActivity.author_user_key == world['alice'])
         .values(author_user_key=None),
@@ -1031,13 +1047,13 @@ def test_s18_the_due_rows_read_the_partial_index_and_the_person_by_key(world) ->
     conn.execute('RESET session_replication_role')
     analyse(conn, 'notification_outbox')
     now = dt.datetime.now(dt.UTC)
-    found = _system_plan(world, notifications.due_rows_stmt(now, 200))
+    found = plan_of(world['conn'], notifications.due_rows_stmt(now, 200))
     assert 'ix_notification_outbox_due' in found, found
     _no_scan(found, 'notification_outbox', 'users')
 
 
 def test_s20_the_unsubscribe_lookup_of_the_repository_reads_a_unique_index(world) -> None:
-    found = _system_plan(world, notifications.kind_by_hash_stmt(b'\x03' * 32))
+    found = plan_of(world['conn'], notifications.kind_by_hash_stmt(b'\x03' * 32))
     assert 'uq_notification_prefs_unsubscribe' in found, found
     _no_scan(found, 'notification_prefs')
 
@@ -1080,7 +1096,7 @@ def test_s15_a_shares_activity_reads_its_index_and_its_photos_by_key(read_world)
             bound = statement.bindparams(
                 p=owner.project, share=owner.share, album=read_world['album'], limit=51, **params
             )
-            found = _scoped_plan(read_world, bound, owner.project)
+            found = plan_of(read_world['conn'], bound, project=owner.project)
             if build is share_activity.activity_stmt:
                 assert 'ix_share_activity_share' in found, found
                 _no_scan(found, 'share_activity', 'photo_state', 'membership_state', 'photos')
@@ -1098,20 +1114,24 @@ def test_s14_the_partner_statements_of_the_repository_read_the_library_and_partn
     import uuid
 
     lib: Library = world['lib']
-    mine = _scoped_plan(
-        world, partner_shares.partners_of_library_stmt(lib.project, 100), lib.project
+    mine = plan_of(
+        world['conn'],
+        partner_shares.partners_of_library_stmt(lib.project, 100),
+        project=lib.project,
     )
     assert 'uq_partner_shares_library' in mine, mine
-    one = _scoped_plan(
-        world, partner_shares.partner_of_library_stmt(lib.project, uuid.uuid4()), lib.project
+    one = plan_of(
+        world['conn'],
+        partner_shares.partner_of_library_stmt(lib.project, uuid.uuid4()),
+        project=lib.project,
     )
     assert 'uq_partner_shares_partner_id' in one, one
-    of_person = _system_plan(
-        world, partner_shares.partners_of_person_stmt(world['friend'], after=None, limit=20)
+    of_person = plan_of(
+        world['conn'], partner_shares.partners_of_person_stmt(world['friend'], after=None, limit=20)
     )
     assert 'ix_partner_shares_partner' in of_person, of_person
-    paged = _system_plan(
-        world, partner_shares.partners_of_person_stmt(world['friend'], after=10, limit=20)
+    paged = plan_of(
+        world['conn'], partner_shares.partners_of_person_stmt(world['friend'], after=10, limit=20)
     )
     _no_scan(mine + one + of_person + paged, 'partner_shares', 'projects')
     assert 'JIT' not in mine + one + of_person + paged
@@ -1155,23 +1175,23 @@ def test_s11_s12_a_librarys_links_read_the_recent_index_and_an_albums_links_the_
 ) -> None:
     world = link_world
     lib: Library = world['lib']
-    newest = _scoped_plan(
-        world,
+    newest = plan_of(
+        world['conn'],
         share_links.links_page_stmt(lib.project, share_key=None, after=None, limit=51),
-        lib.project,
+        project=lib.project,
     )
-    paged = _scoped_plan(
-        world,
+    paged = plan_of(
+        world['conn'],
         share_links.links_page_stmt(lib.project, share_key=None, after=10**9, limit=51),
-        lib.project,
+        project=lib.project,
     )
     for found in (newest, paged):
         assert 'ix_share_links_recent' in found, found
         _no_scan(found, 'share_links')
-    shared = _scoped_plan(
-        world,
+    shared = plan_of(
+        world['conn'],
         share_links.links_page_stmt(lib.project, share_key=lib.share, after=None, limit=51),
-        lib.project,
+        project=lib.project,
     )
     assert 'ix_share_links_share' in shared, shared
     _no_scan(shared, 'share_links')
@@ -1180,7 +1200,9 @@ def test_s11_s12_a_librarys_links_read_the_recent_index_and_an_albums_links_the_
 def test_a_link_by_its_wire_id_reads_a_unique_index(link_world) -> None:
     world = link_world
     lib: Library = world['lib']
-    found = _scoped_plan(world, share_links.link_by_id_stmt(lib.project, uuid.uuid4()), lib.project)
+    found = plan_of(
+        world['conn'], share_links.link_by_id_stmt(lib.project, uuid.uuid4()), project=lib.project
+    )
     assert 'uq_share_links_link_id' in found, found
     _no_scan(found, 'share_links')
 
@@ -1192,20 +1214,20 @@ def test_the_photos_a_page_of_links_serve_are_counted_by_the_link_and_photo_keys
     on_links = share_links.photo_counts_stmt(SHARE_RULE).bindparams(
         p=owner.project, links=[read_world['link_key']]
     )
-    found = _scoped_plan(read_world, on_links, owner.project)
+    found = plan_of(read_world['conn'], on_links, project=owner.project)
     assert 'ix_share_link_photos_position' in found or 'pk_share_link_photos' in found, found
     assert 'pk_photo_state' in found or 'ix_photo_state_added' in found, found
     _no_scan(found, 'share_link_photos', 'photo_state')
     on_albums = share_links.album_counts_stmt(SHARE_RULE).bindparams(
         p=owner.project, shares=[owner.share], cap=10_001
     )
-    found = _scoped_plan(read_world, on_albums, owner.project)
+    found = plan_of(read_world['conn'], on_albums, project=owner.project)
     assert 'ix_membership_state_' in found or 'pk_membership_state' in found, found
     _no_scan(found, 'membership_state', 'photo_state')
-    found = _scoped_plan(
-        read_world,
+    found = plan_of(
+        read_world['conn'],
         share_links.still_shared_stmt(SHARE_RULE).bindparams(p=owner.project, keys=[1, 2, 3]),
-        owner.project,
+        project=owner.project,
     )
     assert 'pk_photo_state' in found or 'ix_photo_state_added' in found, found
     _no_scan(found, 'photo_state')
@@ -1241,10 +1263,10 @@ def test_the_zips_a_link_made_today_are_counted_by_the_library_kind_and_time_ind
 ) -> None:
     lib: Library = jobs_world['lib']
     since = dt.datetime.now(dt.UTC)
-    found = _scoped_plan(
-        jobs_world,
+    found = plan_of(
+        jobs_world['conn'],
         share_links.zips_made_stmt(lib.project, uuid.uuid4(), since),
-        lib.project,
+        project=lib.project,
     )
     assert 'ix_jobs_project_recent' in found, found
     _no_scan(found, 'jobs')
@@ -1254,27 +1276,26 @@ def test_s13_the_sessions_to_delete_read_the_expiry_index_and_the_revoked_ones_t
     world,
 ) -> None:
     now = dt.datetime.now(dt.UTC)
-    expired = _system_plan(world, share_links.delete_expired_sessions_stmt(now, 500))
+    expired = plan_of(world['conn'], share_links.delete_expired_sessions_stmt(now, 500))
     assert 'ix_share_link_sessions_expires' in expired, expired
     _no_scan(expired, 'share_link_sessions')
-    revoked = _system_plan(world, share_links.delete_revoked_link_sessions_stmt(500))
+    revoked = plan_of(world['conn'], share_links.delete_revoked_link_sessions_stmt(500))
     assert 'ix_share_link_sessions_link_key' in revoked, revoked
     _no_scan(revoked, 'share_link_sessions')
 
 
 def test_opening_a_gate_session_and_touching_a_link_read_primary_keys(world) -> None:
     now = dt.datetime.now(dt.UTC)
-    opened = _system_plan(
-        world,
+    opened = plan_of(
+        world['conn'],
         share_links.open_link_session_stmt(
             world['session'], token_hash=b'\x04' * 32, expires_at=now, now=now
         ),
     )
     assert 'pk_share_link_sessions' in opened, opened
     _no_scan(opened, 'share_link_sessions', 'share_links')
-    touched = _system_plan(
-        world,
-        share_links.touch_link_stmt(world['link'], now, dt.timedelta(minutes=1)),
+    touched = plan_of(
+        world['conn'], share_links.touch_link_stmt(world['link'], now, dt.timedelta(minutes=1))
     )
     assert 'pk_share_links' in touched, touched
     _no_scan(touched, 'share_links')
@@ -1284,8 +1305,10 @@ def test_the_share_zip_files_of_a_library_read_the_library_kind_and_time_index(j
     lib: Library = jobs_world['lib']
     now = dt.datetime.now(dt.UTC)
     for before in (now - dt.timedelta(hours=24), None):
-        found = _scoped_plan(
-            jobs_world, share_links.share_zip_files_stmt(lib.project, before), lib.project
+        found = plan_of(
+            jobs_world['conn'],
+            share_links.share_zip_files_stmt(lib.project, before),
+            project=lib.project,
         )
         assert 'ix_jobs_project_recent' in found, found
         _no_scan(found, 'jobs')
@@ -1293,13 +1316,17 @@ def test_the_share_zip_files_of_a_library_read_the_library_kind_and_time_index(j
 
 def test_s4_s5_the_album_share_of_an_album_and_its_grants_read_their_indexes(read_world) -> None:
     owner: Library = read_world['owner']
-    by_album = _scoped_plan(
-        read_world, album_shares.share_of_album_stmt(owner.project, owner.album), owner.project
+    by_album = plan_of(
+        read_world['conn'],
+        album_shares.share_of_album_stmt(owner.project, owner.album),
+        project=owner.project,
     )
     assert 'uq_album_shares_album' in by_album or 'ix_album_shares_album_entity_key' in by_album, (
         by_album
     )
-    grants = _scoped_plan(read_world, album_shares.grants_of_share_stmt(owner.share), owner.project)
+    grants = plan_of(
+        read_world['conn'], album_shares.grants_of_share_stmt(owner.share), project=owner.project
+    )
     assert 'ix_share_grants_share' in grants or 'uq_share_grants_' in grants, grants
     _no_scan(by_album + grants, 'album_shares', 'share_grants', 'user_groups')
 
@@ -1329,7 +1356,7 @@ def test_s4_the_photos_a_person_may_take_out_of_an_album_read_primary_keys_and_t
         if only_mine:
             bound.update(share=owner.share, user=owner.owner)
         statement = album_shares.removable_stmt(SHARE_RULE, only_mine=only_mine).bindparams(**bound)
-        found = _scoped_plan(read_world, statement, owner.project)
+        found = plan_of(read_world['conn'], statement, project=owner.project)
         assert 'uq_photos_image_id' in found, (only_mine, found)
         _no_scan(found, 'photos', 'photo_state', 'membership_state', 'share_contributions')
 
@@ -1375,13 +1402,17 @@ def upload_world(world):
 def test_s16_the_guests_of_a_link_and_its_photos_read_the_link_index(upload_world) -> None:
     lib: Library = upload_world['lib']
     key = upload_world['link']
-    guests = _scoped_plan(
-        upload_world, share_uploads.guests_of_link_stmt(lib.project, key, 100), lib.project
+    guests = plan_of(
+        upload_world['conn'],
+        share_uploads.guests_of_link_stmt(lib.project, key, 100),
+        project=lib.project,
     )
     assert 'ix_share_contributions_link' in guests, guests
     _no_scan(guests, 'share_contributions')
-    page = _scoped_plan(
-        upload_world, share_uploads.photo_keys_of_link_stmt(lib.project, key, 0, 2000), lib.project
+    page = plan_of(
+        upload_world['conn'],
+        share_uploads.photo_keys_of_link_stmt(lib.project, key, 0, 2000),
+        project=lib.project,
     )
     assert 'ix_share_contributions_link' in page, page
     _no_scan(page, 'share_contributions')
@@ -1398,7 +1429,7 @@ def test_the_counted_update_of_a_links_uploads_and_its_reads_use_the_primary_key
         share_uploads.counters_stmt(lib.project, key),
         share_uploads.album_of_link_stmt(lib.project, key),
     ):
-        found = _scoped_plan(upload_world, statement, lib.project)
+        found = plan_of(upload_world['conn'], statement, project=lib.project)
         # one row by its key: the primary key, or ``ix_share_links_recent`` whose (project_id, link_key)
         # equals both bound values
         assert any(
@@ -1414,7 +1445,7 @@ def test_the_photos_that_pass_the_share_rule_are_read_by_the_primary_key_of_phot
     statement = share_uploads.passing_stmt(SHARE_RULE).bindparams(
         p=lib.project, keys=upload_world['photos']
     )
-    found = _scoped_plan(upload_world, statement, lib.project)
+    found = plan_of(upload_world['conn'], statement, project=lib.project)
     # a row by its key: the primary key, or ``ix_photo_state_added`` whose (project_id, photo_key) equals
     # both bound values; never the timeline index, which would skip across the photos' dates
     assert any(

@@ -14,9 +14,8 @@ from typing import Any
 
 import psycopg
 import pytest
-from _app_plan import app_explain, app_plan_with_bodies
 from _item_read_support import seed_item_rows, sorted_rows
-from _site_plan import bulk_projects, capturing, check_captured, undone_session
+from _site_plan import bulk_projects, capturing, check_captured, explain, undone_session
 
 from src.db.queries.item_filter.photos import PhotoBinder, in_box
 from src.db.queries.keyset import SortKey, SortSpec
@@ -203,10 +202,6 @@ def world(pg):
         yield conn, _seed(conn)
 
 
-def _plan(conn, sql: str, params) -> str:
-    return '\n'.join(r[0] for r in app_explain(conn, 'EXPLAIN ' + _pg(sql), params))
-
-
 @pytest.mark.parametrize('name', sorted(SEGMENTS))
 def test_a_photo_page_reads_its_sort_index(world, name: str) -> None:
     conn, project = world
@@ -214,7 +209,7 @@ def test_a_photo_page_reads_its_sort_index(world, name: str) -> None:
     sql, params = page_statement(
         segment, PageFilter(), project_id=project, limit=61, include_test=False
     )
-    plan = _plan(conn, sql, params)
+    plan = explain(conn, _pg(sql), params)
     indexes = (index,) if isinstance(index, str) else index
     assert any(i in plan for i in indexes), plan
     assert 'Seq Scan on photos' not in plan, plan
@@ -228,7 +223,7 @@ def test_the_card_counts_and_the_boxes_read_by_photo_key(world) -> None:
     sql, params = page_statement(
         segment, PageFilter(), project_id=project, limit=61, include_test=False
     )
-    plan = _plan(conn, sql, params)
+    plan = explain(conn, _pg(sql), params)
     assert 'Index Scan using' in plan, plan
     assert 'on photo_counts' in plan, plan
     assert 'Seq Scan on photo_counts' not in plan, plan
@@ -242,7 +237,7 @@ def test_the_map_grid_uses_the_position_index(world) -> None:
     box = in_box(GeoBox(west=20.0, south=10.0, east=22.0, north=12.0), binder, 'c', 'photo_capture')
     sql = map_grid_statement(box_sql='TRUE', where=[box], coarse=False, with_pin=False)
     params = {**binder.params, 'project': project, 'z': 8, 'cells': 5001}
-    plan = app_plan_with_bodies(conn, _pg(sql), params, project=project)
+    plan = explain(conn, _pg(sql), params, project=project, bodies=True)
     assert 'ix_photo_capture_location' in plan, plan
     assert 'Seq Scan on photo_capture' not in plan, plan
 
@@ -256,7 +251,7 @@ def test_the_oldest_capture_of_a_project_reads_the_first_row_of_the_taken_index(
     statement = library_calendar.earliest_capture_statement(project).compile(
         dialect=postgresql.dialect(), compile_kwargs={'literal_binds': True}
     )
-    plan = _plan(conn, str(statement), {})
+    plan = explain(conn, _pg(str(statement)), {})
     assert 'ix_photo_capture_taken' in plan, plan
     assert 'Seq Scan on photo_capture' not in plan, plan
     assert sorted_rows(plan) <= 1, plan
@@ -264,14 +259,10 @@ def test_the_oldest_capture_of_a_project_reads_the_first_row_of_the_taken_index(
 
 def test_the_analyser_names_read_the_primary_key(world) -> None:
     conn, _ = world
-    plan = '\n'.join(
-        r[0]
-        for r in app_explain(
-            conn,
-            'EXPLAIN SELECT analyser_id, name, version FROM analysers '
-            'WHERE analyser_id = ANY(%(ids)s)',
-            {'ids': [1, 2, 3]},
-        )
+    plan = explain(
+        conn,
+        'SELECT analyser_id, name, version FROM analysers WHERE analyser_id = ANY(%(ids)s)',
+        {'ids': [1, 2, 3]},
     )
     assert 'Seq Scan' not in plan, plan
     assert 'analysers' in plan, plan
@@ -285,7 +276,7 @@ def test_the_cover_pictures_read_the_primary_key(world) -> None:
             'SELECT photo_key FROM photos WHERE project_id = %s LIMIT 3', (project,)
         )
     ]
-    plan = _plan(conn, str(photo_reads.PIN_PICTURES_SQL), {'keys': keys})
+    plan = explain(conn, _pg(str(photo_reads.PIN_PICTURES_SQL)), {'keys': keys})
     assert 'pk_photos' in plan, plan
     assert 'Seq Scan on photos' not in plan, plan
 
@@ -298,15 +289,15 @@ def test_the_pictures_of_wire_ids_read_the_unique_image_index(world) -> None:
             'SELECT image_id FROM photos WHERE project_id = %s LIMIT 3', (project,)
         )
     ]
-    plan = _plan(conn, str(photo_reads.PICTURES_BY_ID_SQL), {'project': project, 'ids': ids})
+    plan = explain(conn, _pg(str(photo_reads.PICTURES_BY_ID_SQL)), {'project': project, 'ids': ids})
     assert 'uq_photos_image_id' in plan, plan
     assert 'Seq Scan on photos' not in plan, plan
 
 
 def test_the_cache_keys_of_crops_read_the_unique_crop_index(world) -> None:
     conn, project = world
-    plan = _plan(
-        conn, str(photo_reads.CROP_PICTURES_SQL), {'project': project, 'ids': [uuid.uuid4()]}
+    plan = explain(
+        conn, _pg(str(photo_reads.CROP_PICTURES_SQL)), {'project': project, 'ids': [uuid.uuid4()]}
     )
     assert 'uq_items_crop_id' in plan, plan
     assert 'Seq Scan on items' not in plan, plan
@@ -318,9 +309,9 @@ def test_a_filtered_total_counts_photos_by_the_project_walk(world) -> None:
     inner = (
         f'SELECT 1 FROM photos p WHERE {" AND ".join(photo_reads._conditions(flt))} LIMIT :cap_plus'
     )
-    plan = _plan(
+    plan = explain(
         conn,
-        f'SELECT count(*) FROM ({inner}) t',
+        _pg(f'SELECT count(*) FROM ({inner}) t'),
         {**flt.params, 'project': project, 'cap_plus': 10_001},
     )
     assert 'Seq Scan on photos' not in plan, plan
@@ -345,7 +336,7 @@ def test_a_filtered_total_counts_photos_by_the_project_walk(world) -> None:
 )
 def test_the_file_routes_look_up_by_a_unique_index(world, sql: str, index: str) -> None:
     conn, project = world
-    plan = _plan(conn, sql, {'project': project, 'id': project, 'item': 1, 'box': 'b1'})
+    plan = explain(conn, _pg(sql), {'project': project, 'id': project, 'item': 1, 'box': 'b1'})
     assert index in plan, plan
 
 

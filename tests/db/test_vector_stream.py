@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 import psycopg
 import pytest
-from _site_plan import connect, plan_of
+from _site_plan import connect, plan_of, plan_pg
 from _vector_world import WORLD_TABLES, fill_vectors, search_world_seed, service_env
 from fixtures.seed_cache import Seed
 from sqlalchemy import text
@@ -143,17 +143,17 @@ def test_under_another_projects_scope_nothing_arrives(search_world: World) -> No
     assert _read(new_project(), search_world) == []
 
 
-def _item_plan(pg: PgDatabase, search_world: World, where: str) -> str:
+def _item_select(search_world: World, where: str) -> str:
     sql = item_stream_sql(search_world.item_space.vector_table, where=where, limit=False)
-    inner = sql[len('COPY (') : sql.rindex(') TO STDOUT')]
-    with connect(pg) as conn:
-        return plan_of(conn, text(inner), {'stream_project': search_world.project})
+    return sql[len('COPY (') : sql.rindex(') TO STDOUT')]
 
 
 def test_the_statement_walks_the_vector_key_and_holds_no_sort(
     pg: PgDatabase, search_world: World
 ) -> None:
-    plan = _item_plan(pg, search_world, '')
+    plan = plan_pg(
+        pg, text(_item_select(search_world, '')), {'stream_project': search_world.project}
+    )
     table = search_world.item_space.vector_table.split('.', 1)[1]
     assert f'Index Scan using {table}_pkey on {table}' in plan, plan
     assert f'Seq Scan on {table}' not in plan, plan
@@ -167,7 +167,9 @@ def test_a_selective_filter_may_drive_from_item_state_but_never_sorts_the_vector
     of the join, so the planner sorts that subset by key (its size is the filter's, not the pool's)
     and probes the vector table by its primary key. What must never appear is a sort or a scan of
     the vector table itself: that is what a pool of ten million vectors must not pay."""
-    plan = _item_plan(pg, search_world, FILTER)
+    plan = plan_pg(
+        pg, text(_item_select(search_world, FILTER)), {'stream_project': search_world.project}
+    )
     table = search_world.item_space.vector_table.split('.', 1)[1]
     assert f'Index Scan using {table}_pkey on {table}' in plan, plan
     assert f'Seq Scan on {table}' not in plan, plan

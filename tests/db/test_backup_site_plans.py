@@ -15,8 +15,7 @@ from typing import Any
 
 import pytest
 import test_backup_plans as world
-from _app_plan import app_explain
-from _site_plan import assert_plan, plan_of, plan_of_call, queued_backlog
+from _site_plan import assert_plan, explain, plan_of, plan_of_call, queued_backlog
 from psycopg.types.json import Jsonb
 
 from src.db.repos import backup_databases, backup_runs as runs, backup_targets as targets
@@ -158,7 +157,7 @@ def test_the_catalogue_reads_of_a_database_are_by_name(planner) -> None:
         runs.DATABASE_GRANTS_SQL,
         runs.DATABASE_ROLE_SETTINGS_SQL,
     ):
-        assert app_explain(conn, 'EXPLAIN ' + statement, ('op',)).fetchall()
+        assert explain(conn, statement, ('op',))
 
 
 TARGETS_FUNCTIONS = frozenset(

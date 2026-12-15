@@ -17,10 +17,9 @@ from typing import TYPE_CHECKING, Any, cast
 
 import _library_query_seed as seed
 import pytest
-from _app_plan import app_explain
 from _plan_seed import analyse
 from _research_seed import make_project
-from _site_plan import compiled, connect, plan_of
+from _site_plan import compiled, connect, explain, plan_of
 from fixtures.seed_cache import Seed, seed_handle
 from sqlalchemy import ARRAY, Text, and_, func, literal
 
@@ -289,11 +288,11 @@ def calendars(planner):
     return conn, project, [low + 40, low + 41, low + 42], source, albums
 
 
-def _plan_of(conn: Any, recorded: _Recorder) -> str:
+def _recorded_statement(recorded: _Recorder) -> tuple[Any, dict[str, Any] | None]:
     statement = recorded.statement
     if hasattr(statement, 'compile') and not hasattr(statement, 'text'):
-        return plan_of(conn, statement)
-    return plan_of(conn, str(statement), recorded.params)
+        return statement, None
+    return str(statement), recorded.params
 
 
 def _by_entry_key(plan: str) -> bool:
@@ -312,7 +311,7 @@ def test_the_suggestion_candidates_are_read_by_key_and_probe_the_album_by_its_un
     conn, project, keys, *_ = calendars
     recorded = _Recorder()
     asyncio.run(repo.candidates(recorded.session, project, keys))
-    plan = _plan_of(conn, recorded)
+    plan = plan_of(conn, *_recorded_statement(recorded))
     assert 'calendar_events_pkey' in plan or 'pk_calendar_events' in plan, plan
     assert _by_entry_key(plan), plan
     _no_scan(plan, 'calendar_events', 'smart_albums')
@@ -328,7 +327,7 @@ def test_the_freeze_read_walks_the_entries_of_a_calendar_and_their_albums_by_the
         CalendarEvent.external_id == func.any(literal(['e-40', 'e-41'], type_=ARRAY(Text()))),
     )
     asyncio.run(repo.albums_of_entries(recorded.session, project, where))
-    plan = _plan_of(conn, recorded)
+    plan = plan_of(conn, *_recorded_statement(recorded))
     assert 'uq_calendar_events_source_external' in plan, plan
     assert _by_entry_key(plan), plan
     _no_scan(plan, 'calendar_events', 'smart_albums')
@@ -338,7 +337,7 @@ def test_the_add_only_albums_of_entries_use_the_albums_unique_index(calendars) -
     conn, project, keys, *_ = calendars
     recorded = _Recorder()
     asyncio.run(repo.add_only_albums(recorded.session, project, keys))
-    plan = _plan_of(conn, recorded)
+    plan = plan_of(conn, *_recorded_statement(recorded))
     assert _by_entry_key(plan), plan
     _no_scan(plan, 'smart_albums')
 
@@ -347,7 +346,7 @@ def test_the_override_counts_of_a_page_of_albums_read_the_primary_key(calendars)
     conn, _, _, _, albums = calendars
     recorded = _Recorder()
     asyncio.run(repo.override_counts(recorded.session, albums))
-    plan = _plan_of(conn, recorded)
+    plan = plan_of(conn, *_recorded_statement(recorded))
     assert 'smart_album_overrides_pkey' in plan or 'pk_smart_album_overrides' in plan, plan
     _no_scan(plan, 'smart_album_overrides')
 
@@ -356,7 +355,7 @@ def test_the_override_upsert_arbitrates_on_the_primary_key(calendars) -> None:
     conn, project, _, _, albums = calendars
     recorded = _Recorder()
     asyncio.run(repo.set_overrides(recorded.session, project, albums[0], [1, 2, 3], 'added'))
-    plan = _plan_of(conn, recorded)
+    plan = plan_of(conn, *_recorded_statement(recorded))
     assert 'smart_album_overrides_pkey' in plan or 'pk_smart_album_overrides' in plan, plan
 
 
@@ -367,7 +366,7 @@ def test_the_pin_statement_never_scans_photo_state_and_arbitrates_on_the_primary
     where, params = _album_where(project, album)
     recorded = _Recorder()
     asyncio.run(repo.pin_photos(recorded.session, project, album, where, params))
-    plan = _plan_of(conn, recorded)
+    plan = plan_of(conn, *_recorded_statement(recorded))
     assert 'smart_album_overrides_pkey' in plan or 'pk_smart_album_overrides' in plan, plan
     _no_scan(plan, 'photo_state')
 
@@ -378,7 +377,7 @@ def test_dropping_the_albums_of_hidden_entries_walks_the_entries_of_a_calendar_b
     conn, project, _, source, _ = calendars
     recorded = _Recorder()
     asyncio.run(repo.drop_hidden_albums(recorded.session, project, source, ['e-40', 'e-41']))
-    plan = _plan_of(conn, recorded)
+    plan = plan_of(conn, *_recorded_statement(recorded))
     assert 'uq_calendar_events_source_external' in plan, plan
     assert _by_entry_key(plan), plan
     _no_scan(plan, 'calendar_events', 'smart_albums')
@@ -485,13 +484,8 @@ def page(planner):
     return conn, project, sql, params
 
 
-def _page_plan(page_) -> str:
-    conn, project, sql, params = page_
-    return plan_of(conn, sql, params, project=project)
-
-
 def test_the_counts_and_covers_of_a_page_of_albums_read_no_photo_outside_the_albums(page) -> None:
-    plan = _page_plan(page)
+    plan = plan_of(page[0], page[2], page[3], project=page[1])
     assert 'Seq Scan on photo_state' not in plan, plan
     assert 'ix_photo_state_taken' in plan, plan
     assert 'smart_album_overrides_pkey' in plan or 'pk_smart_album_overrides' in plan, plan
@@ -501,10 +495,6 @@ def test_a_page_of_albums_is_counted_and_covered_inside_the_budget_as_the_applic
     page,
 ) -> None:
     conn, project, sql, params = page
-    text, values = compiled(sql, params)
-    rows = app_explain(
-        conn, 'EXPLAIN (ANALYZE, TIMING OFF) ' + text, values, project=project
-    ).fetchall()
-    plan = '\n'.join(r[0] for r in rows)
+    plan = explain(conn, *compiled(sql, params), project=project, analyze=True, timing=False)
     took = sum(float(m) for m in re.findall(r'(?:Planning|Execution) Time: ([0-9.]+) ms', plan))
     assert took < SMART_ALBUM_PAGE_BUDGET_MS / 2, f'{took} ms\n{plan}'

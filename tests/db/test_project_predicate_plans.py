@@ -154,10 +154,6 @@ def _clause(statement: Any) -> Any:
     return statement if hasattr(statement, 'compile') else text(statement)
 
 
-def _plans(conn: Any, project: uuid.UUID, call: Any) -> list[str]:
-    return run(conn, None, lambda session: call(session, project))[1]
-
-
 def test_the_filtered_summary_joins_read_the_project_alone(world) -> None:
     conn, project = world
     params = {'flt_project': project}
@@ -176,15 +172,15 @@ def test_the_filtered_summary_joins_read_the_project_alone(world) -> None:
 
 def test_the_proposed_names_read_the_project_alone(world) -> None:
     conn, project = world
-    plans = _plans(
+    plans = run(
         conn,
-        project,
-        lambda s, p: raw_labels.proposal_groups(s, p, FilterSql('', {}), size=10, samples=3),
-    )
+        None,
+        lambda s: raw_labels.proposal_groups(s, project, FilterSql('', {}), size=10, samples=3),
+    )[1]
     assert_names_the_project(plans[0], project, 'class_opinions', 'item_state')
-    plans = _plans(
-        conn, project, lambda s, p: raw_labels.proposal_named_count(s, p, FilterSql('', {}))
-    )
+    plans = run(
+        conn, None, lambda s: raw_labels.proposal_named_count(s, project, FilterSql('', {}))
+    )[1]
     assert_names_the_project(plans[0], project, 'class_opinions', 'item_state')
 
 
@@ -202,9 +198,9 @@ def test_the_unmatched_answers_read_the_project_alone(world) -> None:
 def test_the_rerun_cohort_counts_read_the_project_alone(world) -> None:
     conn, project = world
     where = FilterSql('', {})
-    count = _plans(conn, project, lambda s, p: rerun_reads.count_cohort(s, p, where))
+    count = run(conn, None, lambda s: rerun_reads.count_cohort(s, project, where))[1]
     assert_names_the_project(count[0], project, 'item_state', 'box_state')
-    split = _plans(conn, project, lambda s, p: rerun_reads.cohort_breakdown(s, p, where))
+    split = run(conn, None, lambda s: rerun_reads.cohort_breakdown(s, project, where))[1]
     assert_names_the_project(split[0], project, 'item_state', 'box_state')
 
 

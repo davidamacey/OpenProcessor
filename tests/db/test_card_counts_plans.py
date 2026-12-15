@@ -43,15 +43,11 @@ def world(pg: Any) -> Any:
         yield conn, project
 
 
-def _plan(conn: Any, project: Any, *, include_test: bool) -> str:
-    sql, params = page_statement(
-        SEGMENT, PageFilter(), project_id=project, limit=LIMIT, include_test=include_test
-    )
-    return plan_of(conn, sql, params)
-
-
 def test_the_counts_of_a_page_with_the_test_set_probe_the_photo_index(world: Any) -> None:
     conn, project = world
-    plan = _plan(conn, project, include_test=True)
+    plan = plan_of(
+        conn,
+        *page_statement(SEGMENT, PageFilter(), project_id=project, limit=LIMIT, include_test=True),
+    )
     assert_plan(plan, ('ix_item_state_photo_rank',), never_scanned=('item_state', 'photos'))
     assert sorted_rows(plan) <= LIMIT, plan

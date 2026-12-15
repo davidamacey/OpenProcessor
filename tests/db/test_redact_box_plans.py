@@ -177,12 +177,6 @@ def _psycopg(statement: Any) -> str:
     return re.sub(r'(?<!:):(\w+)', r'%(\1)s', str(statement))
 
 
-def _plan(
-    conn: psycopg.Connection[Any], statement: Any, params: dict[str, Any], project: uuid.UUID
-) -> dict[str, Any]:
-    return plan_tree(conn, _psycopg(statement), params, project=project)
-
-
 def _nodes(node: dict[str, Any]) -> Iterator[dict[str, Any]]:
     yield node
     for child in node.get('Plans', []):
@@ -200,11 +194,11 @@ def _uses(plan: dict[str, Any], index: str, table: str) -> None:
 
 def test_the_ledger_rows_of_a_page_are_read_by_the_primary_key(world: Any) -> None:
     conn, w = world
-    plan = _plan(
+    plan = plan_tree(
         conn,
-        reads.LEDGER_SQL,
+        _psycopg(reads.LEDGER_SQL),
         {'project': w.a, 'keys': w.photos, 'kinds': ['face_detector', 'plate_boxes', 'plate_read']},
-        w.a,
+        project=w.a,
     )
     _uses(plan, 'analysis_ledger_pkey|pk_analysis_ledger', 'analysis_ledger')
     assert rows_read(plan, 'analysis_ledger') <= SMALL
@@ -213,18 +207,20 @@ def test_the_ledger_rows_of_a_page_are_read_by_the_primary_key(world: Any) -> No
 def test_q18_a_videos_ledger_stamp_reads_its_rows_by_the_primary_key(world: Any) -> None:
     """Q18 (plan 15 section 4.10): one video's ledger rows, the stamp a video copy is checked against."""
     conn, w = world
-    plan = _plan(conn, copies.LEDGER_SQL, {'project': w.a, 'photo': w.photos[0]}, w.a)
+    plan = plan_tree(
+        conn, _psycopg(copies.LEDGER_SQL), {'project': w.a, 'photo': w.photos[0]}, project=w.a
+    )
     _uses(plan, 'analysis_ledger_pkey|pk_analysis_ledger', 'analysis_ledger')
     assert rows_read(plan, 'analysis_ledger') <= 10
 
 
 def test_the_videos_among_a_page_are_read_by_their_photo_key(world: Any) -> None:
     conn, w = world
-    plan = _plan(
+    plan = plan_tree(
         conn,
-        reads.VIDEOS_SQL,
+        _psycopg(reads.VIDEOS_SQL),
         {'project': w.a, 'keys': w.photos + w.videos[:20], 'default_step': 2.0},
-        w.a,
+        project=w.a,
     )
     _uses(plan, 'uq_library_videos_photo', 'library_videos')
     assert rows_read(plan, 'library_videos') <= SMALL
@@ -232,18 +228,20 @@ def test_the_videos_among_a_page_are_read_by_their_photo_key(world: Any) -> None
 
 def test_a_pages_faces_are_read_by_the_photo_key_index(world: Any) -> None:
     conn, w = world
-    plan = _plan(conn, reads.PHOTO_FACES_SQL, {'project': w.a, 'keys': w.photos}, w.a)
+    plan = plan_tree(
+        conn, _psycopg(reads.PHOTO_FACES_SQL), {'project': w.a, 'keys': w.photos}, project=w.a
+    )
     _uses(plan, 'ix_faces_photo_key', 'faces')
     assert rows_read(plan, 'faces') <= SMALL
 
 
 def test_a_pages_plate_boxes_are_read_by_the_items_of_its_photos(world: Any) -> None:
     conn, w = world
-    plan = _plan(
+    plan = plan_tree(
         conn,
-        reads.PHOTO_PLATES_SQL,
+        _psycopg(reads.PHOTO_PLATES_SQL),
         {'project': w.a, 'keys': w.photos, 'classes': list(VEHICLE_CLASSES)},
-        w.a,
+        project=w.a,
     )
     _uses(plan, 'ix_item_state_photo_rank', 'item_state')
     _uses(plan, 'uq_box_state_item_box', 'box_state')
@@ -252,18 +250,23 @@ def test_a_pages_plate_boxes_are_read_by_the_items_of_its_photos(world: Any) -> 
 
 def test_the_poster_faces_of_a_page_of_videos_are_read_by_frame(world: Any) -> None:
     conn, w = world
-    plan = _plan(conn, reads.POSTER_FACES_SQL, {'project': w.a, 'keys': w.videos[:PAGE]}, w.a)
+    plan = plan_tree(
+        conn,
+        _psycopg(reads.POSTER_FACES_SQL),
+        {'project': w.a, 'keys': w.videos[:PAGE]},
+        project=w.a,
+    )
     _uses(plan, 'uq_video_frames_time', 'video_frames')
     assert rows_read(plan, 'faces') <= SMALL
 
 
 def test_the_tracks_over_a_posters_time_are_read_by_the_primary_key(world: Any) -> None:
     conn, w = world
-    plan = _plan(
+    plan = plan_tree(
         conn,
-        reads.POSTER_TRACKS_SQL,
+        _psycopg(reads.POSTER_TRACKS_SQL),
         {'project': w.a, 'keys': w.videos[:PAGE], 'classes': list(VEHICLE_CLASSES), 'tol': 0.001},
-        w.a,
+        project=w.a,
     )
     _uses(plan, TRACK_INDEXES, 'video_object_tracks')
     assert rows_read(plan, 'video_object_tracks') <= 2 * TRACKS + SMALL
@@ -273,7 +276,9 @@ def test_the_best_stills_and_their_plate_boxes_are_read_by_key_and_the_parent_in
     world: Any,
 ) -> None:
     conn, w = world
-    plan = _plan(conn, reads.BEST_STILLS_SQL, {'project': w.a, 'keys': [w.still]}, w.a)
+    plan = plan_tree(
+        conn, _psycopg(reads.BEST_STILLS_SQL), {'project': w.a, 'keys': [w.still]}, project=w.a
+    )
     _uses(
         plan,
         'video_still_boxes_pkey|pk_video_still_boxes|ix_video_still_boxes_parent',
@@ -284,11 +289,11 @@ def test_the_best_stills_and_their_plate_boxes_are_read_by_key_and_the_parent_in
 
 def test_a_videos_frames_from_a_time_are_read_in_order_by_the_unique_time_index(world: Any) -> None:
     conn, w = world
-    plan = _plan(
+    plan = plan_tree(
         conn,
-        reads.FRAMES_SQL,
+        _psycopg(reads.FRAMES_SQL),
         {'project': w.a, 'key': w.clip, 'from_s': 600.0, 'cap': reads.FRAMES_PER_PAGE + 1},
-        w.a,
+        project=w.a,
     )
     _uses(plan, 'uq_video_frames_time', 'video_frames')
     assert rows_read(plan, 'video_frames') <= reads.FRAMES_PER_PAGE + 1
@@ -296,9 +301,9 @@ def test_a_videos_frames_from_a_time_are_read_in_order_by_the_unique_time_index(
 
 def test_the_faces_of_a_range_of_frames_are_read_through_the_frame_key(world: Any) -> None:
     conn, w = world
-    plan = _plan(
+    plan = plan_tree(
         conn,
-        reads.FRAME_FACES_SQL,
+        _psycopg(reads.FRAME_FACES_SQL),
         {
             'project': w.a,
             'key': w.clip,
@@ -306,7 +311,7 @@ def test_the_faces_of_a_range_of_frames_are_read_through_the_frame_key(world: An
             'to_s': 1798.0,
             'cap': reads.FACE_ROWS_CAP + 1,
         },
-        w.a,
+        project=w.a,
     )
     _uses(plan, 'uq_video_frames_time', 'video_frames')
     assert rows_read(plan, 'faces') <= FRAMES * FACES_PER_FRAME + SMALL
@@ -314,9 +319,9 @@ def test_the_faces_of_a_range_of_frames_are_read_through_the_frame_key(world: An
 
 def test_the_tracks_that_overlap_a_page_are_the_videos_own_rows(world: Any) -> None:
     conn, w = world
-    plan = _plan(
+    plan = plan_tree(
         conn,
-        reads.VIDEO_TRACKS_SQL,
+        _psycopg(reads.VIDEO_TRACKS_SQL),
         {
             'project': w.a,
             'key': w.clip,
@@ -324,7 +329,7 @@ def test_the_tracks_that_overlap_a_page_are_the_videos_own_rows(world: Any) -> N
             'from_s': 0.0,
             'to_s': 1798.0,
         },
-        w.a,
+        project=w.a,
     )
     _uses(plan, TRACK_INDEXES, 'video_object_tracks')
     assert rows_read(plan, 'video_object_tracks') <= TRACKS + 10
@@ -354,11 +359,8 @@ def test_q11f_the_faces_of_a_page_of_frames_are_read_per_frame_by_the_unique_tim
 ) -> None:
     conn, w = world
     keys, times = _frames(w)
-    plan = _plan(
-        conn,
-        reads.FRAME_FACES_AT_SQL,
-        _frame_params(w, keys, times),
-        w.a,
+    plan = plan_tree(
+        conn, _psycopg(reads.FRAME_FACES_AT_SQL), _frame_params(w, keys, times), project=w.a
     )
     _uses(plan, 'uq_video_frames_time', 'video_frames')
     assert rows_read(plan, 'video_frames') <= 2 * len(keys)
@@ -370,11 +372,11 @@ def test_q11f_the_tracks_over_the_time_of_a_page_of_frames_are_the_videos_own_ro
 ) -> None:
     conn, w = world
     keys, times = _frames(w)
-    plan = _plan(
+    plan = plan_tree(
         conn,
-        reads.FRAME_TRACKS_AT_SQL,
+        _psycopg(reads.FRAME_TRACKS_AT_SQL),
         {**_frame_params(w, keys, times), 'classes': list(VEHICLE_CLASSES)},
-        w.a,
+        project=w.a,
     )
     _uses(plan, TRACK_INDEXES, 'video_object_tracks')
     assert rows_read(plan, 'video_object_tracks') <= 3 * TRACKS + SMALL
@@ -387,11 +389,11 @@ def test_q13m_the_frames_of_a_slice_of_videos_are_read_per_key_by_the_unique_tim
     world: Any,
 ) -> None:
     conn, w = world
-    plan = _plan(
+    plan = plan_tree(
         conn,
-        reads.FRAMES_MANY_SQL,
+        _psycopg(reads.FRAMES_MANY_SQL),
         {'project': w.a, 'keys': w.videos[: reads.VIDEO_SLICE], 'cap': reads.FRAMES_PER_PAGE + 1},
-        w.a,
+        project=w.a,
     )
     _uses(plan, 'uq_video_frames_time', 'video_frames')
     assert rows_read(plan, 'video_frames') <= FRAMES + SMALL
@@ -401,11 +403,11 @@ def test_q13m_the_faces_of_a_slice_of_videos_are_read_per_key_through_the_frame_
     world: Any,
 ) -> None:
     conn, w = world
-    plan = _plan(
+    plan = plan_tree(
         conn,
-        reads.FRAME_FACES_MANY_SQL,
+        _psycopg(reads.FRAME_FACES_MANY_SQL),
         {'project': w.a, 'keys': w.videos[: reads.VIDEO_SLICE], 'cap': reads.FACE_ROWS_CAP + 1},
-        w.a,
+        project=w.a,
     )
     _uses(plan, 'uq_video_frames_time', 'video_frames')
     assert rows_read(plan, 'faces') <= FRAMES * FACES_PER_FRAME + SMALL
@@ -415,15 +417,15 @@ def test_q13m_the_tracks_of_a_slice_of_videos_are_their_own_rows_by_the_primary_
     world: Any,
 ) -> None:
     conn, w = world
-    plan = _plan(
+    plan = plan_tree(
         conn,
-        reads.VIDEO_TRACKS_MANY_SQL,
+        _psycopg(reads.VIDEO_TRACKS_MANY_SQL),
         {
             'project': w.a,
             'keys': w.videos[: reads.VIDEO_SLICE],
             'classes': list(VEHICLE_CLASSES),
         },
-        w.a,
+        project=w.a,
     )
     _uses(plan, TRACK_INDEXES, 'video_object_tracks')
     assert rows_read(plan, 'video_object_tracks') <= TRACKS + SMALL
@@ -431,11 +433,11 @@ def test_q13m_the_tracks_of_a_slice_of_videos_are_their_own_rows_by_the_primary_
 
 def test_q18m_the_ledger_rows_of_a_slice_of_videos_are_read_by_the_primary_key(world: Any) -> None:
     conn, w = world
-    plan = _plan(
+    plan = plan_tree(
         conn,
-        copies.LEDGER_MANY_SQL,
+        _psycopg(copies.LEDGER_MANY_SQL),
         {'project': w.a, 'keys': w.videos[: copies.CHUNK]},
-        w.a,
+        project=w.a,
     )
     _uses(plan, 'analysis_ledger_pkey|pk_analysis_ledger', 'analysis_ledger')
     assert rows_read(plan, 'analysis_ledger') <= SMALL

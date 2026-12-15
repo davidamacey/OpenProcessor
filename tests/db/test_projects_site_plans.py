@@ -40,18 +40,18 @@ def deployment(pg):
         yield conn
 
 
-def _plan(conn, **kwargs) -> str:
+def _page(**kwargs) -> tuple[str, dict]:
     stmt = list_page_stmt(statuses=['active'], q=None, limit=LIMIT, **kwargs)
     compiled = stmt.compile(
         dialect=postgresql.dialect(), compile_kwargs={'render_postcompile': True}
     )
-    return plan_of(conn, str(compiled), compiled.params, project=None)
+    return str(compiled), compiled.params
 
 
 @pytest.mark.parametrize('after', [None, 'cursor'])
 def test_a_page_by_recency_reads_the_recency_index(deployment, after) -> None:
     cursor = (dt.datetime.now(dt.UTC) - dt.timedelta(minutes=5000), 'p005000') if after else None
-    plan = _plan(deployment, sort='updated_at:desc', after=cursor)
+    plan = plan_of(deployment, *_page(sort='updated_at:desc', after=cursor))
     assert 'ix_projects_updated_at_slug' in plan, plan
     assert 'Seq Scan on projects' not in plan, plan
     assert 'Sort' not in plan, plan
@@ -59,6 +59,6 @@ def test_a_page_by_recency_reads_the_recency_index(deployment, after) -> None:
 
 @pytest.mark.parametrize('after', [None, 'cursor'])
 def test_a_page_by_name_reads_the_slug_key(deployment, after) -> None:
-    plan = _plan(deployment, sort='name:asc', after=(None, 'p005000') if after else None)
+    plan = plan_of(deployment, *_page(sort='name:asc', after=(None, 'p005000') if after else None))
     assert 'Seq Scan on projects' not in plan, plan
     assert 'Sort' not in plan, plan

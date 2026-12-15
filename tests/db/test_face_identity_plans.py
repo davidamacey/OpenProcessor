@@ -15,9 +15,9 @@ from typing import TYPE_CHECKING, Any
 
 import _library_people_seed as seed
 import pytest
-from _app_plan import APP_ROLE, app_explain, scanned
+from _app_plan import APP_ROLE, scanned
 from _people_handle import PEOPLE_TABLES, people_from_handle, people_handle
-from _site_plan import assert_plan, compiled, connect, plan_of
+from _site_plan import assert_plan, compiled, connect, plan_of, plan_tree
 from fixtures.seed_cache import Seed, seed_handle
 
 from src.db.repos import person_faces as repo
@@ -96,11 +96,10 @@ def test_each_people_statement_uses_its_index_and_never_scans_its_table(
 def test_the_work_list_reads_the_pending_rows_and_never_the_done_ones(planner) -> None:
     conn, params, _table = planner
     sql, values = compiled(str(repo._PENDING), params)
-    rows = app_explain(conn, 'EXPLAIN (ANALYZE, FORMAT JSON) ' + sql, values).fetchone()[0]
+    top = plan_tree(conn, sql, values)
     done = conn.execute("SELECT count(*) FROM analysis_ledger WHERE state = 'done'").fetchone()[0]
     assert done > 1_000_000
 
-    top = rows[0]['Plan']
     assert int(top['Actual Rows']) == params['n']
     assert scanned(top) <= 2 * seed.LIBRARY_FACES // seed.PENDING_EVERY, top
 

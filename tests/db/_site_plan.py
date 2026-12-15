@@ -85,7 +85,7 @@ from src.services.library import query
 
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator, Iterator, Mapping
+    from collections.abc import AsyncIterator, Iterator, Mapping, Sequence
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -134,12 +134,13 @@ def _plan_text(
 def explain(
     conn: Any,
     statement: str,
-    params: dict[str, Any] | None = None,
+    params: Mapping[str, Any] | Sequence[Any] | None = None,
     *,
     project: uuid.UUID | str | None = None,
     actor: int | None = None,
     role: str = APP_ROLE,
     analyze: bool = False,
+    timing: bool = True,
     settings: Mapping[str, str] | None = None,
     bodies: bool | None = None,
 ) -> str:
@@ -148,7 +149,8 @@ def explain(
 
     ``role`` takes another role with the application role's session settings (``TEXT_OWNER`` for a
     ``DO`` block or a definer's own statement); ``analyze`` runs the statement, rolled back
-    (https://www.postgresql.org/docs/18/sql-explain.html); ``settings`` are set for the transaction last (a
+    (https://www.postgresql.org/docs/18/sql-explain.html), ``timing=False`` without the per-node timing (a run
+    judged by its planning and execution time); ``settings`` are set for the transaction last (a
     planner cost constant: a plan that holds on a server not tuned like the product's). A statement that calls
     a definer function (``public.op_...``, whose body reads past row security) carries the plans of its bodies
     (``app_plan_with_bodies``: an analysed run, the application role only); ``bodies`` forces or refuses that."""
@@ -157,7 +159,12 @@ def explain(
         assert role == APP_ROLE, "the plans of function bodies are the application role's"
         assert not analyze, 'the plans of function bodies are already an analysed run'
         return app_plan_with_bodies(conn, statement, params, project=project, settings=settings)
-    head = 'EXPLAIN (ANALYZE) ' if analyze else 'EXPLAIN '
+    assert analyze or timing, 'TIMING OFF is an option of an analysed run'
+    head = (
+        ('EXPLAIN (ANALYZE) ' if timing else 'EXPLAIN (ANALYZE, TIMING OFF) ')
+        if analyze
+        else 'EXPLAIN '
+    )
     rows = app_explain(
         conn, head + statement, params, project=project, actor=actor, role=role, settings=settings
     )
@@ -186,12 +193,15 @@ def plan_trees(
     actor: int | None = None,
     runs: int = 1,
     buffers: bool = False,
+    analyze: bool = True,
 ) -> list[dict[str, Any]]:
     """The root node of ``EXPLAIN (ANALYZE, FORMAT JSON)`` of ``statement`` (the driver's ``%(name)s`` style), once
     for each of ``runs`` runs in one rolled-back transaction as the application role. A second run of an upsert
     sees the rows the first wrote: its ``Rows Removed by Conflict Filter`` counts what was not rewritten
-    (:func:`conflict_filtered`). ``buffers`` adds the buffer counts."""
-    options = 'ANALYZE, BUFFERS, FORMAT JSON' if buffers else 'ANALYZE, FORMAT JSON'
+    (:func:`conflict_filtered`). ``buffers`` adds the buffer counts; ``analyze=False`` plans without running."""
+    options = ', '.join(
+        [*(['ANALYZE'] if analyze else []), *(['BUFFERS'] if buffers else []), 'FORMAT JSON']
+    )
     found: list[dict[str, Any]] = []
     with as_app(conn, project, actor=actor) as app:
         for _ in range(runs):
@@ -373,6 +383,22 @@ def plan_of(
     return _plan_text(
         conn, Statement(*compiled(statement, params)), project, actor, small=small, analyze=analyze
     )
+
+
+def plan_pg(
+    pg: Any,
+    statement: Any,
+    params: dict[str, Any] | None = None,
+    *,
+    setup: Sequence[str] = (),
+    **options: Any,
+) -> str:
+    """:func:`plan_of` on a connection of the database's superuser (closed after), for a module whose tests hold the
+    database and no connection; ``setup`` statements (an ``ANALYZE``) run first; ``options`` are those of ``plan_of``."""
+    with connect(pg) as conn:
+        for command in setup:
+            conn.execute(command)
+        return plan_of(conn, statement, params, **options)
 
 
 def plan_of_call(
@@ -675,8 +701,9 @@ class _Mappings:
         return self._maps[0]
 
 
-class Session:
-    """Explains each statement as the application role bound to ``project``, then runs it."""
+class _PlanningSession:
+    """What the async and the blocking session share: each statement is explained as the application role bound to
+    ``project``, then run."""
 
     def __init__(
         self,
@@ -692,6 +719,27 @@ class Session:
         self._entities = entities
         self.plans: list[str] = []
         self.statements: list[str] = []
+
+    def _send(self, statement: Any, params: Any) -> Rows:
+        if isinstance(params, list):  # an executemany: the first set is explained, every set is run
+            rows = [self._send(statement, one) for one in params]
+            return rows[-1]
+        sql, values = compiled(statement, params)
+        if not sql.startswith(('SET LOCAL', 'EXPLAIN', 'SAVEPOINT', 'RELEASE')):
+            self.statements.append(sql)
+            self.plans.append(
+                _plan_text(self._conn, Statement(sql, values), self._project, self._actor)
+            )
+        return Rows(self._conn.execute(sql, values))
+
+    def _entity(self, found: Rows) -> bool:
+        """``entities``: a select of a mapped entity (several columns) answers its rows, each read by
+        attribute, as the ORM answers the entity; one column answers its value."""
+        return self._entities and found.width > 1
+
+
+class Session(_PlanningSession):
+    """The asynchronous session of the application: explains each statement, then runs it."""
 
     def begin_nested(self) -> Any:
         conn = self._conn
@@ -713,18 +761,6 @@ class Session:
     async def flush(self) -> None:
         return None
 
-    def _send(self, statement: Any, params: Any) -> Rows:
-        if isinstance(params, list):  # an executemany: the first set is explained, every set is run
-            rows = [self._send(statement, one) for one in params]
-            return rows[-1]
-        sql, values = compiled(statement, params)
-        if not sql.startswith(('SET LOCAL', 'EXPLAIN', 'SAVEPOINT', 'RELEASE')):
-            self.statements.append(sql)
-            self.plans.append(
-                _plan_text(self._conn, Statement(sql, values), self._project, self._actor)
-            )
-        return Rows(self._conn.execute(sql, values))
-
     async def execute(self, statement: Any, params: Any = None) -> Rows:
         return self._send(statement, params)
 
@@ -736,25 +772,20 @@ class Session:
         found = self._send(statement, params)
         return found.all() if self._entity(found) else _Column(found)
 
-    def _entity(self, found: Rows) -> bool:
-        """``entities``: a select of a mapped entity (several columns) answers its rows, each read by
-        attribute, as the ORM answers the entity; one column answers its value."""
-        return self._entities and found.width > 1
 
-
-class SyncSession(Session):
+class SyncSession(_PlanningSession):
     """The synchronous ``Session`` of a worker task."""
 
-    def execute(self, statement: Any, params: Any = None) -> Rows:  # type: ignore[override]
+    def execute(self, statement: Any, params: Any = None) -> Rows:
         return self._send(statement, params)
 
     def scalar(self, statement: Any, params: Any = None) -> Any:
         return self._send(statement, params).scalar()
 
-    def scalars(self, statement: Any, params: Any = None) -> _Column:  # type: ignore[override]
+    def scalars(self, statement: Any, params: Any = None) -> _Column:
         return _Column(self._send(statement, params))
 
-    def flush(self) -> None:  # type: ignore[override]
+    def flush(self) -> None:
         return None
 
 
@@ -778,7 +809,7 @@ def run(
 
     The rows it wrote are rolled back. ``entities``: ``scalar`` and ``scalars`` of a select of an entity answer
     its rows (see ``Session``), for a repository function that reads an entity of the ORM."""
-    session: Session = (SyncSession if sync else Session)(conn, project, actor, entities)
+    session: _PlanningSession = (SyncSession if sync else Session)(conn, project, actor, entities)
     try:
         found = read(session) if sync else asyncio.run(_await(read, session))
     finally:
@@ -801,7 +832,7 @@ def run_pg(
         return run(conn, project, read, actor=actor, entities=entities)
 
 
-async def _await(read: Any, session: Session) -> Any:
+async def _await(read: Any, session: _PlanningSession) -> Any:
     found = read(session)
     return await found if inspect.isawaitable(found) else found
 

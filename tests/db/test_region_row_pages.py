@@ -17,10 +17,10 @@ from typing import Any
 
 import psycopg
 import pytest
-from _app_plan import TEXT_OWNER, app_explain
+from _app_plan import TEXT_OWNER
 from _box_text_world import PROFILE, copy_texts, seed_box_world
 from _item_read_support import new_project, seed_items, seeded_project
-from _site_plan import plan_of
+from _site_plan import explain, plan_of
 from fixtures.seed_cache import Seed, seed_handle
 
 from src.db.queries.item_filter.boxes import BoxPageFilter, box_items_statement, box_rows_statement
@@ -352,15 +352,12 @@ def test_the_second_statement_reads_the_boxes_of_the_page_items_by_key(plans: An
 
 def test_the_fragment_probe_uses_the_trigram_index_x7(plans: Any) -> None:
     conn, project, _keys = plans
-    plan = '\n'.join(
-        r[0]
-        for r in app_explain(
-            conn,
-            'EXPLAIN SELECT t.item_key FROM txt.item_box_text AS t '
-            "WHERE t.project_id = %s AND t.folds LIKE '%%' || %s || '%%' LIMIT 10001",
-            (project, 'BC12'),
-            role=TEXT_OWNER,  # the body of a ``txt`` definer function runs as the schema's owner
-        )
+    plan = explain(
+        conn,
+        'SELECT t.item_key FROM txt.item_box_text AS t '
+        "WHERE t.project_id = %s AND t.folds LIKE '%%' || %s || '%%' LIMIT 10001",
+        (project, 'BC12'),
+        role=TEXT_OWNER,  # the body of a ``txt`` definer function runs as the schema's owner
     )
 
     assert 'ix_item_box_text_trgm' in plan, plan

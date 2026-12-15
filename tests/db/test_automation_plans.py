@@ -15,9 +15,9 @@ from typing import Any
 
 import psycopg
 import pytest
-from _app_plan import app_explain
 from _library_seed import vacuum
 from _research_seed import make_project
+from _site_plan import explain
 from fixtures.seed_cache import Seed, seed_handle
 
 
@@ -260,16 +260,9 @@ def _automation_params(conn: Any, project: uuid.UUID, keys: list[int]) -> dict[s
     }
 
 
-def _automation_plan(
-    planner: Any, sql: Any, keys: list[int] | None = None, extra: dict[str, Any] | None = None
-) -> str:
+def _automation_binds(planner: Any, keys: list[int] | None = None) -> dict[str, Any]:
     conn, params = planner
-    project = params['p']
-    bound = _automation_params(conn, project, keys or list(range(50_001, 51_001)))
-    found = app_explain(
-        conn, 'EXPLAIN ' + _psycopg(sql), {**bound, **(extra or {})}, project=project
-    )
-    return '\n'.join(r[0] for r in found.fetchall())
+    return _automation_params(conn, params['p'], keys or list(range(50_001, 51_001)))
 
 
 def _no_scan(plan: str, *tables: str) -> None:
@@ -302,7 +295,12 @@ def test_a1_the_candidates_probe_the_acted_rows_by_the_primary_key(planner) -> N
     sql = repo.candidate_statement(
         ('s.project_id = :project',), trigger='text_read', action='set_favourite', entity_param=None
     )
-    plan = _automation_plan(planner, sql)
+    plan = explain(
+        planner[0],
+        _psycopg(sql),
+        _automation_binds(planner),
+        project=planner[1]['p'],
+    )
     assert 'pk_automation_runs' in plan, plan
     for table in ('automation_runs', 'photo_state', 'analysis_ledger'):
         assert f'Seq Scan on {table}' not in plan, plan
@@ -311,7 +309,12 @@ def test_a1_the_candidates_probe_the_acted_rows_by_the_primary_key(planner) -> N
 def test_a2_the_cursor_is_read_by_its_primary_key(planner) -> None:
     from src.db.repos import automation_runs as repo
 
-    plan = _automation_plan(planner, repo.READ_CURSOR_SQL.text)
+    plan = explain(
+        planner[0],
+        _psycopg(repo.READ_CURSOR_SQL.text),
+        _automation_binds(planner),
+        project=planner[1]['p'],
+    )
     assert 'pk_automation_cursors' in plan, plan
 
 
@@ -322,7 +325,12 @@ def test_a3_the_window_walks_the_photos_by_transaction_and_key_and_stops_at_its_
     ``ix_photos_added_xid`` in index order (no sort), below the snapshot horizon."""
     from src.db.repos import automation_runs as repo
 
-    plan = _automation_plan(planner, repo.KEYS_AFTER_SQL.text)
+    plan = explain(
+        planner[0],
+        _psycopg(repo.KEYS_AFTER_SQL.text),
+        _automation_binds(planner),
+        project=planner[1]['p'],
+    )
     assert 'ix_photos_added_xid' in plan, plan
     assert 'Limit' in plan, plan
     assert 'Seq Scan on photos' not in plan, plan
@@ -335,7 +343,12 @@ def test_a3_the_window_reads_each_photos_ledger_row_by_its_primary_key(planner) 
     ledger, while it walks ``ix_photos_added_xid``."""
     from src.db.repos import automation_runs as repo
 
-    plan = _automation_plan(planner, repo.LEDGER_AFTER_SQL.text)
+    plan = explain(
+        planner[0],
+        _psycopg(repo.LEDGER_AFTER_SQL.text),
+        _automation_binds(planner),
+        project=planner[1]['p'],
+    )
     assert 'pk_analysis_ledger' in plan, plan
     assert 'ix_photos_added_xid' in plan, plan
     assert 'Limit' in plan, plan
@@ -348,7 +361,12 @@ def test_a3_the_confirmed_faces_walk_their_partial_index_in_order(planner) -> No
     index in its order."""
     from src.db.repos import automation_runs as repo
 
-    plan = _automation_plan(planner, repo.CONFIRMED_AFTER_SQL.text)
+    plan = explain(
+        planner[0],
+        _psycopg(repo.CONFIRMED_AFTER_SQL.text),
+        _automation_binds(planner),
+        project=planner[1]['p'],
+    )
     assert 'ix_claims_face_confirmed' in plan, plan
     assert 'Limit' in plan, plan
     assert 'Seq Scan on claims' not in plan, plan
@@ -358,7 +376,12 @@ def test_a3_the_confirmed_faces_walk_their_partial_index_in_order(planner) -> No
 def test_ru_the_runs_of_a_rule_walk_the_recent_operations_index(planner) -> None:
     from src.db.repos import automation_runs as repo
 
-    plan = _automation_plan(planner, repo.RUNS_SQL.text)
+    plan = explain(
+        planner[0],
+        _psycopg(repo.RUNS_SQL.text),
+        _automation_binds(planner),
+        project=planner[1]['p'],
+    )
     assert 'ix_label_operations_recent' in plan or 'ix_label_operations_project_kind' in plan, plan
     assert 'Seq Scan on label_operations' not in plan, plan
 
@@ -394,7 +417,12 @@ def test_a1_the_candidates_of_each_lock_with_the_exclusion_rules_probe_by_index(
         entity_param=automation_run.ENTITY_PARAM if entity else None,
     )
     extra = {**elig.params, automation_run.ENTITY_PARAM: entity}
-    plan = _automation_plan(planner, sql, extra=extra)
+    plan = explain(
+        planner[0],
+        _psycopg(sql),
+        {**_automation_binds(planner), **(extra or {})},
+        project=planner[1]['p'],
+    )
     assert 'pk_automation_runs' in plan, plan
     assert 'ix_item_state_photo_rank' in plan, plan  # the holdout probe
     if entity is not None:
@@ -426,7 +454,12 @@ def test_ru_the_preview_counts_to_its_cap_with_an_index_probe_per_action(planner
     ]
     branches, bound = automations.preview_branches(acting)
     sql = repo.preview_statement(elig.where, trigger='text_read', branches=branches)
-    plan = _automation_plan(planner, sql, extra={**elig.params, **bound, 'cap': 10_001})
+    plan = explain(
+        planner[0],
+        _psycopg(sql),
+        {**_automation_binds(planner), **elig.params, **bound, 'cap': 10_001},
+        project=planner[1]['p'],
+    )
     assert 'Limit' in plan, plan
     assert 'pk_automation_runs' in plan, plan
     assert 'ix_item_state_photo_rank' in plan, plan
@@ -437,7 +470,12 @@ def test_ru_the_tick_finds_an_enabled_rule_by_the_kind_index_and_the_revision_ke
     """Audit F6: ``ANY_ENABLED_SQL`` runs for every library every five minutes."""
     from src.db.repos import automation_runs as repo
 
-    plan = _automation_plan(planner, repo.ANY_ENABLED_SQL.text)
+    plan = explain(
+        planner[0],
+        _psycopg(repo.ANY_ENABLED_SQL.text),
+        _automation_binds(planner),
+        project=planner[1]['p'],
+    )
     assert 'uq_config_documents_project_id_kind_name' in plan, plan
     assert 'pk_config_revisions' in plan, plan
     _no_scan(plan, 'config_documents', 'config_revisions')
@@ -448,7 +486,12 @@ def test_ru_the_next_page_and_the_count_of_a_rules_runs_use_the_operations_index
 
     extra = {'at': '2026-11-29T00:00:00+00:00', 'op': str(uuid.UUID(int=0)), 'n': 50}
     for statement in (repo.RUNS_AFTER_SQL, repo.RUNS_COUNT_SQL):
-        plan = _automation_plan(planner, statement.text, extra=extra)
+        plan = explain(
+            planner[0],
+            _psycopg(statement.text),
+            {**_automation_binds(planner), **(extra or {})},
+            project=planner[1]['p'],
+        )
         assert re.search(r'ix_label_operations_(recent|project_kind)', plan), plan
         _no_scan(plan, 'label_operations')
 
@@ -457,7 +500,12 @@ def test_a2_the_cursor_is_written_by_its_primary_key(planner) -> None:
     from src.db.repos import automation_runs as repo
 
     extra = {'revision': 1}
-    plan = _automation_plan(planner, repo.WRITE_CURSOR_SQL.text, extra=extra)
+    plan = explain(
+        planner[0],
+        _psycopg(repo.WRITE_CURSOR_SQL.text),
+        {**_automation_binds(planner), **(extra or {})},
+        project=planner[1]['p'],
+    )
     assert 'Conflict Arbiter Indexes: pk_automation_cursors' in plan, plan
 
 
@@ -465,7 +513,12 @@ def test_a1_the_acted_rows_are_inserted_against_the_primary_key(planner) -> None
     from src.db.repos import automation_runs as repo
 
     extra = {'action': 'set_favourite', 'op': str(uuid.UUID(int=1))}
-    plan = _automation_plan(planner, repo.RECORD_SQL.text, extra=extra)
+    plan = explain(
+        planner[0],
+        _psycopg(repo.RECORD_SQL.text),
+        {**_automation_binds(planner), **(extra or {})},
+        project=planner[1]['p'],
+    )
     assert 'Conflict Arbiter Indexes: pk_automation_runs' in plan, plan
 
 
@@ -487,7 +540,12 @@ def test_a1_each_clause_of_a_candidate_probes_its_own_table_by_index(planner) ->
             'SELECT s.photo_key FROM photo_state s WHERE s.project_id = :project '
             f'AND s.photo_key = ANY(CAST(:keys AS bigint[])) AND {clause} ORDER BY s.photo_key LIMIT :lim'
         )
-        plan = _automation_plan(planner, sql, extra={'entity': ALBUM})
+        plan = explain(
+            planner[0],
+            _psycopg(sql),
+            {**_automation_binds(planner), 'entity': ALBUM},
+            project=planner[1]['p'],
+        )
         assert re.search(rf'{index}|pk_membership_state', plan), f'{name}:\n{plan}'
         _no_scan(plan, 'photo_state', 'automation_runs', 'analysis_ledger', 'item_state', 'claims')
 

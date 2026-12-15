@@ -138,7 +138,7 @@ def planner(pg):
         yield conn, uuid.UUID(handle['project'])
 
 
-def _page_plan(conn: Any, project: uuid.UUID, tab: str, order: str) -> str:
+def _page_statement(project: uuid.UUID, tab: str, order: str) -> tuple[Any, dict[str, Any]]:
     from sqlalchemy import text
 
     predicate = tab_sql(tab, Binder())
@@ -146,7 +146,7 @@ def _page_plan(conn: Any, project: uuid.UUID, tab: str, order: str) -> str:
         f'SELECT s.item_key, s.crop_id FROM item_state s WHERE s.project_id = :project AND '
         f'{predicate} ORDER BY {order} LIMIT {PAGE}'
     )
-    return plan_of(conn, statement, {'project': project})
+    return statement, {'project': project}
 
 
 @pytest.mark.parametrize('tab', ['check_machine'])
@@ -154,7 +154,7 @@ async def test_a_tab_page_on_the_confidence_sort_reads_x4_and_no_sequential_scan
     planner, tab: str
 ) -> None:
     conn, project = planner
-    plan = _page_plan(conn, project, tab, 's.class_confidence ASC, s.crop_id ASC')
+    plan = plan_of(conn, *_page_statement(project, tab, 's.class_confidence ASC, s.crop_id ASC'))
     assert 'ix_item_state_review_confidence' in plan, plan
     assert 'Seq Scan' not in plan, plan
 
@@ -163,7 +163,9 @@ async def test_the_review_default_literal_lets_the_partial_index_prove_its_predi
     planner,
 ) -> None:
     conn, project = planner
-    plan = _page_plan(conn, project, 'to_label', 's.class_confidence ASC, s.crop_id ASC')
+    plan = plan_of(
+        conn, *_page_statement(project, 'to_label', 's.class_confidence ASC, s.crop_id ASC')
+    )
     assert 'ix_item_state_review_confidence' in plan, plan
 
 
@@ -192,7 +194,9 @@ async def test_the_class_counts_read_the_item_summary_and_never_item_state(plann
 async def test_the_to_label_default_sort_reads_the_detector_confidence_index(planner) -> None:
     """Needs ``ix_item_state_detector_confidence`` of migration 0014 (lane S3): red until S3 is merged."""
     conn, project = planner
-    plan = _page_plan(conn, project, 'to_label', 's.detector_confidence DESC, s.item_key DESC')
+    plan = plan_of(
+        conn, *_page_statement(project, 'to_label', 's.detector_confidence DESC, s.item_key DESC')
+    )
     assert 'ix_item_state_detector_confidence' in plan, plan
     assert 'Seq Scan' not in plan, plan
 

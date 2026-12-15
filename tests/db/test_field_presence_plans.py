@@ -41,7 +41,7 @@ from src.domain.embedding_spaces import Target
 
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Awaitable, Callable, Mapping
 
     from _vector_world import World
     from fixtures.postgres import PgDatabase
@@ -215,27 +215,22 @@ FIELDS = [
 ]
 
 
-def _run(conn: psycopg.Connection[Any], ctx: Ctx) -> tuple[dict[str, bool | None], list[str]]:
+def _fields_read(ctx: Ctx) -> Callable[[Any], Awaitable[dict[str, bool | None]]]:
     fields = [*FIELDS, *([ctx.vector_field] if ctx.vector_field else [])]
-    return run(
-        conn,
+    return lambda session: fields_present(
+        session,
         ctx.project,
-        lambda session: fields_present(
-            session,
-            ctx.project,
-            fields,
-            partition_id=ctx.partition,
-            vector_field=ctx.vector_field,
-            vector_table=ctx.vector_table,
-        ),
-        entities=True,
+        fields,
+        partition_id=ctx.partition,
+        vector_field=ctx.vector_field,
+        vector_table=ctx.vector_table,
     )
 
 
 def test_no_probe_reads_a_large_table_in_full_and_each_names_its_index(planner: Any) -> None:
     conn, contexts = planner
     for ctx in contexts:
-        found, plans = _run(conn, ctx)
+        found, plans = run(conn, ctx.project, _fields_read(ctx), entities=True)
         if not SEED_PROJECT:
             assert set(found.values()) == {ctx.carries}, found
         statement = plans[0]
@@ -267,7 +262,7 @@ def test_a_project_without_the_fields_answers_false_from_the_same_probes(planner
     if SEED_PROJECT:
         pytest.skip('the gate reads one project as it is')
     absent = contexts[1]
-    found, _ = _run(conn, absent)
+    found, _ = run(conn, absent.project, _fields_read(absent), entities=True)
     assert set(found.values()) == {False}, found
 
 

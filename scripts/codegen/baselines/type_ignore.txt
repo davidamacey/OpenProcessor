@@ -272,7 +272,6 @@ tests/curation/test_vlm_work_selection_text.py	1	suppressions recorded when the 
 tests/curation/test_vlm_worker_run_loop.py	2	suppressions recorded when the ratchet landed; fix or justify, then lower
 tests/curation/test_worker_writer_keeps_running.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
 tests/curation/trainer_runs/test_run_job_lifecycle.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
-tests/db/_site_plan.py	3	suppressions recorded when the ratchet landed; fix or justify, then lower
 tests/db/repos/test_storage_apply.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
 tests/db/test_backup_plans.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
 tests/db/test_backup_restore_seed_db.py	3	suppressions recorded when the ratchet landed; fix or justify, then lower
@@ -306,7 +305,6 @@ tests/db/test_review_disagreements.py	3	suppressions recorded when the ratchet l
 tests/db/test_review_routes.py	3	suppressions recorded when the ratchet landed; fix or justify, then lower
 tests/db/test_row_level_security.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
 tests/db/test_selection_routes.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
-tests/db/test_sharing_plans.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
 tests/db/test_training_set_export.py	3	suppressions recorded when the ratchet landed; fix or justify, then lower
 tests/db/test_training_set_export_plans.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
 tests/db/test_vehicle_analyst_plans.py	2	suppressions recorded when the ratchet landed; fix or justify, then lower

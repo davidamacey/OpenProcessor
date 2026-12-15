@@ -17,9 +17,10 @@ from typing import Any
 
 import psycopg
 import pytest
-from _app_plan import app_plan_with_bodies, as_app
+from _app_plan import as_app
 from _plan_seed import analyse
 from _research_seed import make_project
+from _site_plan import explain
 
 from src.db.repos import entity_words
 
@@ -77,16 +78,15 @@ def planner(pg):
         yield conn, {'project': project, 'words': 'lisbon', 'limit': entity_words.COLLECTION_LIMIT}
 
 
-def _plan(conn: Any, params: dict[str, Any]) -> str:
-    """The plan as the application role, then the plan of the body of the definer function it calls."""
-    return app_plan_with_bodies(
-        conn, _sql(entity_words.FIND_COLLECTIONS), params, project=params['project']
-    )
-
-
 def test_n1_the_collections_of_typed_words_use_the_word_index(planner) -> None:
     conn, params = planner
-    found = _plan(conn, params)
+    found = explain(
+        conn,
+        _sql(entity_words.FIND_COLLECTIONS),
+        params,
+        project=params['project'],
+        bodies=True,
+    )
     assert 'op_collections_matching' in found, found
     assert 'ix_entity_state_words' in found, found
     assert 'Seq Scan on entity_state' not in found, found

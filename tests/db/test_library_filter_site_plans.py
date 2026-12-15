@@ -18,7 +18,7 @@ import _library_query_seed as seed
 import pytest
 import test_library_timeline_plans as timeline
 from _plan_seed import analyse
-from _site_plan import capturing, check_captured, explain, undone_session
+from _site_plan import capturing, check_captured, explain, plan_of, undone_session
 
 from src.db.queries.cover_ready import COVER_READY
 from src.db.queries.item_filter.scope import Binder
@@ -56,16 +56,6 @@ def _scope(project: uuid.UUID) -> LibraryScope:
     return LibraryScope(project_id=project, location_policy='store', blur_max=seed.BLUR_MAX)
 
 
-def _run(conn: Any, project: uuid.UUID, terms: list[str], b: Binder, base: list[str] = BASE) -> str:
-    sql = page_sql([*base, *terms], SORT, limit_param='lim')
-    return explain(
-        conn,
-        re.sub(r'(?<!:):(\w+)', r'%(\1)s', sql),
-        {**b.params, 'project': project, 'lim': 101},
-        project=project,
-    )
-
-
 def _check(plan: str, uses: str, never: tuple[str, ...] = LARGE) -> None:
     assert any(i in plan for i in uses.split('|')), f'none of {uses} is read:\n{plan}'
     for table in never:
@@ -87,7 +77,15 @@ def test_the_capture_term_probes_the_capture_row_of_each_photo(planner) -> None:
         capture.condition('camera_model', 'in', ['Model3', 'Model4'], scope, b),
         capture.condition('lens_model', 'not_in', ['Lens1'], scope, b),
     ]
-    _check(_run(conn, project, terms, b), 'ix_photo_state_taken')
+    _check(
+        plan_of(
+            conn,
+            page_sql([*BASE, *terms], SORT, limit_param='lim'),
+            {**b.params, 'project': project, 'lim': 101},
+            project=project,
+        ),
+        'ix_photo_state_taken',
+    )
 
 
 def test_the_media_term_reads_the_serial_index(planner) -> None:
@@ -95,7 +93,12 @@ def test_the_media_term_reads_the_serial_index(planner) -> None:
     b = Binder()
     term = media.condition('serial_suffix', 'is', 'SN12', _scope(project), b)
     _check(
-        _run(conn, project, [term], b),
+        plan_of(
+            conn,
+            page_sql([*BASE, *[term]], SORT, limit_param='lim'),
+            {**b.params, 'project': project, 'lim': 101},
+            project=project,
+        ),
         'ix_photo_capture_serial|ix_photo_capture_project_key|pk_photo_capture',
     )
 
@@ -104,21 +107,42 @@ def test_the_quality_term_probes_the_sharpness_of_each_photo(planner) -> None:
     conn, project, _ = planner
     b = Binder()
     low = quality.condition('quality', 'is', 'low', _scope(project), b)
-    _check(_run(conn, project, [low], b), 'ix_photo_signals_blur|pk_photo_signals')
+    _check(
+        plan_of(
+            conn,
+            page_sql([*BASE, *[low]], SORT, limit_param='lim'),
+            {**b.params, 'project': project, 'lim': 101},
+            project=project,
+        ),
+        'ix_photo_signals_blur|pk_photo_signals',
+    )
 
 
 def test_the_event_term_reads_the_membership_of_the_events(planner) -> None:
     conn, project, _ = planner
     b = Binder()
     term = events.condition('event', 'in', [str(seed.EVENT_ID)], _scope(project), b)
-    _check(_run(conn, project, [term], b), 'pk_membership_state|ix_membership_state')
+    _check(
+        plan_of(
+            conn,
+            page_sql([*BASE, *[term]], SORT, limit_param='lim'),
+            {**b.params, 'project': project, 'lim': 101},
+            project=project,
+        ),
+        'pk_membership_state|ix_membership_state',
+    )
 
 
 def test_the_text_term_reads_the_search_copy_through_its_function(planner) -> None:
     conn, project, _ = planner
     b = Binder()
     term = text.matches('word42', b)
-    plan = _run(conn, project, [term], b)
+    plan = plan_of(
+        conn,
+        page_sql([*BASE, *[term]], SORT, limit_param='lim'),
+        {**b.params, 'project': project, 'lim': 101},
+        project=project,
+    )
     _check(plan, 'ix_photo_search_doc', ('photo_state', 'photo_search'))
 
 
@@ -127,7 +151,12 @@ def test_the_folder_term_reads_the_storage_key_index(planner) -> None:
     b = Binder()
     term = folders.condition('folder', 'is', _folder(conn, project), _scope(project), b)
     _check(
-        _run(conn, project, [term], b),
+        plan_of(
+            conn,
+            page_sql([*BASE, *[term]], SORT, limit_param='lim'),
+            {**b.params, 'project': project, 'lim': 101},
+            project=project,
+        ),
         'ix_photos_storage_key_c|ix_photo_state_taken',
         ('photos', 'photo_state'),
     )
@@ -145,7 +174,15 @@ def test_the_colour_term_reads_the_colour_index(planner) -> None:
         analyse(conn, 'photo_colours')
         b = Binder()
         term = colour.condition('colour', 'in', ['red', 'blue'], _scope(project), b)
-        _check(_run(conn, project, [term], b), 'ix_photo_colours_strength|pk_photo_colours')
+        _check(
+            plan_of(
+                conn,
+                page_sql([*BASE, *[term]], SORT, limit_param='lim'),
+                {**b.params, 'project': project, 'lim': 101},
+                project=project,
+            ),
+            'ix_photo_colours_strength|pk_photo_colours',
+        )
 
 
 def test_the_album_term_reads_the_membership_of_the_album(planner) -> None:
@@ -157,7 +194,15 @@ def test_the_album_term_reads_the_membership_of_the_album(planner) -> None:
     ).fetchall()
     b = Binder()
     term = collections.in_album(str(album), _scope(project), b)
-    _check(_run(conn, project, [term], b), 'pk_membership_state|ix_membership_state')
+    _check(
+        plan_of(
+            conn,
+            page_sql([*BASE, *[term]], SORT, limit_param='lim'),
+            {**b.params, 'project': project, 'lim': 101},
+            project=project,
+        ),
+        'pk_membership_state|ix_membership_state',
+    )
 
 
 def test_the_meaning_term_probes_the_membership_primary_key(planner) -> None:
@@ -168,7 +213,12 @@ def test_the_meaning_term_probes_the_membership_primary_key(planner) -> None:
     ).fetchall()
     b = Binder()
     _check(
-        _run(conn, project, [meanings.meaning_clause(entity, b)], b),
+        plan_of(
+            conn,
+            page_sql([*BASE, *[meanings.meaning_clause(entity, b)]], SORT, limit_param='lim'),
+            {**b.params, 'project': project, 'lim': 101},
+            project=project,
+        ),
         'ix_photo_state_taken|pk_membership_state',
     )
 
@@ -183,7 +233,12 @@ def test_the_utility_rule_of_a_created_output_reads_the_meaning_tables_by_key(pl
     ]
     for term in terms:
         _check(
-            _run(conn, project, [term], Binder()),
+            plan_of(
+                conn,
+                page_sql([*BASE, *[term]], SORT, limit_param='lim'),
+                {**Binder().params, 'project': project, 'lim': 101},
+                project=project,
+            ),
             'ix_photo_state_taken|pk_photo_state',
             ('photo_state',),
         )
@@ -191,14 +246,24 @@ def test_the_utility_rule_of_a_created_output_reads_the_meaning_tables_by_key(pl
 
 def test_the_cover_test_probes_the_video_facts_of_a_video_by_its_photo_key(planner) -> None:
     conn, project, _ = planner
-    plan = _run(conn, project, [COVER_READY], Binder())
+    plan = plan_of(
+        conn,
+        page_sql([*BASE, *[COVER_READY]], SORT, limit_param='lim'),
+        {**Binder().params, 'project': project, 'lim': 101},
+        project=project,
+    )
     # the videos are few beside the photos (2,000 of 100,000 here): the test reads their table once
     _check(plan, 'ix_photo_state_taken', ('photo_state',))
 
 
 def test_the_page_and_its_capped_count_walk_the_timeline_index(planner) -> None:
     conn, project, _ = planner
-    plan = _run(conn, project, [], Binder())
+    plan = plan_of(
+        conn,
+        page_sql([*BASE, *[]], SORT, limit_param='lim'),
+        {**Binder().params, 'project': project, 'lim': 101},
+        project=project,
+    )
     _check(plan, 'ix_photo_state_taken', ('photo_state',))
     count = capped_count_sql(BASE, cap_param='cap')
     plan = explain(

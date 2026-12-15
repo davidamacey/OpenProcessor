@@ -15,9 +15,10 @@ from typing import Any
 
 import psycopg
 import pytest
-from _app_plan import app_plan_with_bodies, as_app
+from _app_plan import as_app
 from _plan_seed import library, neighbour
 from _research_seed import make_project
+from _site_plan import explain
 from fixtures.seed_cache import Seed, seed_handle
 
 
@@ -66,11 +67,12 @@ def planner(pg: Any) -> Any:
 
 def test_the_count_of_a_chunks_items_probes_the_copys_primary_key(planner: Any) -> None:
     conn, project, _empty, keys = planner
-    plan = app_plan_with_bodies(
+    plan = explain(
         conn,
         'SELECT txt.box_text_count(%(keys)s::bigint[], 100000)',
         {'keys': keys},
         project=project,
+        bodies=True,
     )
     assert 'item_box_text_pkey' in plan, plan
     assert 'Seq Scan on item_box_text' not in plan, plan
@@ -78,8 +80,8 @@ def test_the_count_of_a_chunks_items_probes_the_copys_primary_key(planner: Any) 
 
 def test_the_question_of_the_check_stops_at_one_row(planner: Any) -> None:
     conn, project, _empty, _keys = planner
-    plan = app_plan_with_bodies(
-        conn, 'SELECT txt.box_text_count(NULL::bigint[], 1)', {}, project=project
+    plan = explain(
+        conn, 'SELECT txt.box_text_count(NULL::bigint[], 1)', {}, project=project, bodies=True
     )
     assert 'Limit' in plan, plan
 
@@ -88,8 +90,8 @@ def test_the_question_of_the_check_does_not_read_the_table_for_a_project_with_no
     planner: Any,
 ) -> None:
     conn, _project, empty, _keys = planner
-    plan = app_plan_with_bodies(
-        conn, 'SELECT txt.box_text_count(NULL::bigint[], 1)', {}, project=empty
+    plan = explain(
+        conn, 'SELECT txt.box_text_count(NULL::bigint[], 1)', {}, project=empty, bodies=True
     )
     assert 'Seq Scan on item_box_text' not in plan, plan
     assert 'ix_item_box_text' in plan, plan

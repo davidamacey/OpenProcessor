@@ -15,8 +15,7 @@ from typing import Any
 import _library_seed as seed
 import pytest
 import test_library_index_plans as library_plans
-from _app_plan import app_explain
-from _site_plan import assert_plan, plan_of_call
+from _site_plan import assert_plan, explain, plan_of_call
 
 from src.db.repos import library_video_reads, video_highlight_reads as reads
 
@@ -51,13 +50,12 @@ def test_the_start_of_a_highlight_is_read_by_the_primary_keys_of_both_tables(pla
             'SELECT photo_key FROM library_videos WHERE project_id = %s ORDER BY photo_key LIMIT 1',
             (project,),
         ).fetchone()[0]
-        rows = app_explain(
+        plan = explain(
             conn,
-            'EXPLAIN ' + sql_of(reads.START_SQL),
+            sql_of(reads.START_SQL),
             {'photo_key': photo_key, 'project': project},
             project=project,
-        ).fetchall()
-    plan = '\n'.join(r[0] for r in rows)
+        )
     assert HIGHLIGHT_PK in plan, plan
     assert 'Seq Scan on video_highlights' not in plan, plan
     # the facts of the same video are read by its photo key: the highlight's start no longer joins them

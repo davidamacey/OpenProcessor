@@ -63,9 +63,8 @@ def _psycopg(sql: str) -> str:
     return re.sub(r'(?<!:):(\w+)', r'%(\1)s', sql)
 
 
-def _plan(conn: Any, project: Any, sql: Any, params: dict[str, Any]) -> dict[str, Any]:
-    statement = _psycopg(str(sql.text if hasattr(sql, 'text') else sql))
-    return plan_tree(conn, statement, params, project=project, buffers=True)
+def _statement_text(sql: Any) -> str:
+    return _psycopg(str(sql.text if hasattr(sql, 'text') else sql))
 
 
 def _where(project: Any) -> tuple[list[str], dict[str, Any]]:
@@ -105,7 +104,13 @@ def test_a_fold_page_walks_the_fold_index_in_order_and_stops_by_its_limit(
     conn, project, _other, _video = world
     where, params = _where(project)
     sql = library_vehicle_reads.fold_page_sql(kind, where, after=True)  # type: ignore[arg-type]
-    plan = _plan(conn, project, sql, {**params, 'project': project, 'after': 'AB0100', 'lim': 51})
+    plan = plan_tree(
+        conn,
+        _statement_text(sql),
+        {**params, 'project': project, 'after': 'AB0100', 'lim': 51},
+        project=project,
+        buffers=True,
+    )
     assert index in json.dumps(plan)
     assert rows_read(plan, 'box_state' if kind == 'photo' else 'video_still_boxes') <= SMALL * 5
 
@@ -117,7 +122,13 @@ def test_the_statistics_of_a_page_read_the_rows_of_its_folds_only(world: Any, ki
     folds = _folds(conn, project)
     selector = 'bx.text_fold = ANY(:folds)' if kind == 'photo' else 'r.text_fold = ANY(:folds)'
     sql = library_vehicle_reads.stats_sql(kind, where, selector)  # type: ignore[arg-type]
-    plan = _plan(conn, project, sql, {**params, 'folds': folds, 'lim': 51})
+    plan = plan_tree(
+        conn,
+        _statement_text(sql),
+        {**params, 'folds': folds, 'lim': 51},
+        project=project,
+        buffers=True,
+    )
     table = 'box_state' if kind == 'photo' else 'video_still_boxes'
     assert rows_read(plan, table) <= len(folds) * SMALL
     assert rows_read(plan, 'photo_state') <= len(folds) * SMALL
@@ -127,7 +138,13 @@ def test_the_statistics_of_a_search_by_key_read_the_video_key_index(world: Any) 
     conn, project, _other, _video = world
     where, params = _where(project)
     sql = library_vehicle_reads.stats_sql('video', where, 'r.text_key = ANY(:keys)')
-    plan = _plan(conn, project, sql, {**params, 'keys': [lookalike_key(LOOK)], 'lim': 201})
+    plan = plan_tree(
+        conn,
+        _statement_text(sql),
+        {**params, 'keys': [lookalike_key(LOOK)], 'lim': 201},
+        project=project,
+        buffers=True,
+    )
     assert 'ix_video_still_boxes_key' in json.dumps(plan)
     assert rows_read(plan, 'video_still_boxes') <= SMALL
 
@@ -139,7 +156,13 @@ def test_the_photos_of_a_key_are_an_index_condition_of_the_stored_key(world: Any
     conn, project, _other, _video = world
     where, params = _where(project)
     sql = library_vehicle_reads.stats_sql('photo', where, 'bx.text_key = ANY(:keys)')
-    plan = _plan(conn, project, sql, {**params, 'keys': [lookalike_key(LOOK)], 'lim': 201})
+    plan = plan_tree(
+        conn,
+        _statement_text(sql),
+        {**params, 'keys': [lookalike_key(LOOK)], 'lim': 201},
+        project=project,
+        buffers=True,
+    )
     assert 'ix_box_state_text_key' in json.dumps(plan)
     assert rows_read(plan, 'box_state') <= SMALL
 
@@ -173,11 +196,19 @@ def test_a_fragment_of_the_readings_of_videos_reads_the_trigram_index(world: Any
 
 def test_the_repository_probes_of_the_video_keys_go_through_their_functions(world: Any) -> None:
     conn, project, _other, _video = world
-    near = _plan(
-        conn, project, text_search._VIDEO_NEAR_KEYS, {'key': 'AB0007', 'edits': 2, 'cap': 10001}
+    near = plan_tree(
+        conn,
+        _statement_text(text_search._VIDEO_NEAR_KEYS),
+        {'key': 'AB0007', 'edits': 2, 'cap': 10001},
+        project=project,
+        buffers=True,
     )
-    fragment = _plan(
-        conn, project, text_search._VIDEO_FRAGMENT_KEYS, {'frag': 'B000', 'cap': 10001}
+    fragment = plan_tree(
+        conn,
+        _statement_text(text_search._VIDEO_FRAGMENT_KEYS),
+        {'frag': 'B000', 'cap': 10001},
+        project=project,
+        buffers=True,
     )
     assert 'op_video_plate_near_keys' in json.dumps(near)
     assert 'op_video_plate_fragment_keys' in json.dumps(fragment)
@@ -190,11 +221,12 @@ def test_the_plate_filter_holds_a_video_by_the_key_index_beside_the_photo_test(w
         BoxTextQuery(folds=(LOOK,)), None, project, binder, (lookalike_key(LOOK),)
     )
     sql = f's.project_id = CAST(:p AS uuid) AND {holds}'
-    plan = _plan(
+    plan = plan_tree(
         conn,
-        project,
-        f'SELECT s.photo_key FROM photo_state s WHERE {sql.replace(":p", ":pp")}',
+        _statement_text(f'SELECT s.photo_key FROM photo_state s WHERE {sql.replace(":p", ":pp")}'),
         {**binder.params, 'pp': project},
+        project=project,
+        buffers=True,
     )
     text = json.dumps(plan)
     assert 'ix_video_still_boxes_key' in text
@@ -217,10 +249,9 @@ def test_the_sightings_of_one_vehicle_are_the_rows_of_its_fold(
     sql = sighting_reads.sightings_sql(
         kind, where, newest=newest, after=True, seen_from=True, seen_to=True
     )
-    plan = _plan(
+    plan = plan_tree(
         conn,
-        project,
-        sql,
+        _statement_text(sql),
         {
             **params,
             'project': project,
@@ -233,6 +264,8 @@ def test_the_sightings_of_one_vehicle_are_the_rows_of_its_fold(
             'seen_from': datetime.fromisoformat('2000-01-01'),
             'seen_to': datetime.fromisoformat('2040-01-01'),
         },
+        project=project,
+        buffers=True,
     )
     assert index in json.dumps(plan)
     assert rows_read(plan, 'box_state' if kind == 'p' else 'video_still_boxes') <= SMALL
@@ -252,11 +285,12 @@ def test_the_positioned_sightings_for_the_map_skip_the_readers_texts(world: Any,
         positioned=True,
         texts=False,
     )
-    plan = _plan(
+    plan = plan_tree(
         conn,
-        project,
-        sql,
+        _statement_text(sql),
         {**params, 'project': project, 'vehicle': LOOK, 'lim': 20_001, 'kind': kind},
+        project=project,
+        buffers=True,
     )
     assert 'box_texts' not in json.dumps(plan)
     assert 'still_box_texts' not in json.dumps(plan)
@@ -268,11 +302,12 @@ def test_the_count_of_the_bound_stops_at_its_limit(world: Any, kind: str) -> Non
     conn, project, _other, _video = world
     where, params = _where(project)
     sql = sighting_reads.count_sql(kind, where, seen_from=False, seen_to=False)
-    plan = _plan(
+    plan = plan_tree(
         conn,
-        project,
-        sql,
+        _statement_text(sql),
         {**params, 'project': project, 'vehicle': LOOK, 'lim': 20_001, 'kind': kind},
+        project=project,
+        buffers=True,
     )
     assert rows_read(plan, 'box_state' if kind == 'p' else 'video_still_boxes') <= SMALL
 
@@ -296,10 +331,9 @@ def test_the_plates_in_the_photos_of_the_latest_sightings_are_read_by_the_item_i
 ) -> None:
     conn, project, _other, _video = world
     pairs = _sightings(conn, project)
-    plan = _plan(
+    plan = plan_tree(
         conn,
-        project,
-        library_vehicle_reads.TOGETHER_PHOTOS,
+        _statement_text(library_vehicle_reads.TOGETHER_PHOTOS),
         {
             'project': project,
             'vehicle': LOOK,
@@ -307,6 +341,8 @@ def test_the_plates_in_the_photos_of_the_latest_sightings_are_read_by_the_item_i
             'refs': [r for _, r in pairs],
             'seens': [datetime.fromisoformat('2024-01-01')] * len(pairs),
         },
+        project=project,
+        buffers=True,
     )
     text = json.dumps(plan)
     assert 'ix_items_photo_key' in text
@@ -318,10 +354,9 @@ def test_the_plates_of_the_same_video_at_the_same_time_are_read_by_the_track_and
     world: Any,
 ) -> None:
     conn, project, _other, video = world
-    plan = _plan(
+    plan = plan_tree(
         conn,
-        project,
-        library_vehicle_reads.TOGETHER_VIDEOS,
+        _statement_text(library_vehicle_reads.TOGETHER_VIDEOS),
         {
             'project': project,
             'vehicle': LOOK,
@@ -332,6 +367,8 @@ def test_the_plates_of_the_same_video_at_the_same_time_are_read_by_the_track_and
             'seens': [datetime.fromisoformat('2024-01-01')],
             'window': 60.0,
         },
+        project=project,
+        buffers=True,
     )
     text = json.dumps(plan)
     assert 'ix_video_still_boxes_parent' in text
@@ -388,11 +425,12 @@ def test_the_places_near_a_vehicle_are_read_through_the_definer_probes_of_the_tw
 
 def test_the_plates_of_a_video_are_read_by_its_tracks_and_their_best_stills(world: Any) -> None:
     conn, project, _other, video = world
-    plan = _plan(
+    plan = plan_tree(
         conn,
-        project,
-        video_plate_view_reads._PLATES,
+        _statement_text(video_plate_view_reads._PLATES),
         {'project': project, 'photo': video, 'cap': video_plate_view_reads.PLATES_MAX},
+        project=project,
+        buffers=True,
     )
     assert 'ix_video_still_boxes_parent' in json.dumps(plan)
     assert rows_read(plan, 'video_object_tracks') <= 10
@@ -401,11 +439,12 @@ def test_the_plates_of_a_video_are_read_by_its_tracks_and_their_best_stills(worl
 
 def test_the_kept_still_of_a_frame_is_read_by_the_time_index(world: Any) -> None:
     conn, project, _other, video = world
-    plan = _plan(
+    plan = plan_tree(
         conn,
-        project,
-        video_plate_view_reads._STILL_KEY,
+        _statement_text(video_plate_view_reads._STILL_KEY),
         {'project': project, 'photo': video, 'low': 1.9995, 'high': 2.0005},
+        project=project,
+        buffers=True,
     )
     assert 'uq_video_frames_time' in json.dumps(plan)
     assert rows_read(plan, 'video_frames') <= 5

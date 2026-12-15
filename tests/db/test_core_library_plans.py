@@ -18,10 +18,10 @@ from typing import TYPE_CHECKING, Any, cast
 
 import _library_people_seed as seed
 import pytest
-from _app_plan import APP_ROLE, app_plan_with_bodies
+from _app_plan import APP_ROLE
 from _people_handle import people_from_handle, people_handle
 from _research_seed import make_project
-from _site_plan import connect, plan_of
+from _site_plan import connect, explain, plan_of
 from fixtures.seed_cache import Seed, seed_handle
 
 from src.db.repos import core_reads, project_sizes, vector_search
@@ -307,7 +307,7 @@ def test_each_core_read_uses_its_index_and_never_scans_a_large_table(planner, ca
     sql, bound = _prepared(statement, values)
     if 'public.op_' in sql:
         # the word search's matches come from a definer function: its body's plan is read too
-        plan = app_plan_with_bodies(conn, sql, bound, project=people.project)
+        plan = explain(conn, sql, bound, project=people.project, bodies=True)
     else:
         plan = plan_of(conn, sql, bound)
     assert any(i in plan for i in index.split('|')), f'{name}: none of {index} is used:\n{plan}'

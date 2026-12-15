@@ -12,7 +12,9 @@ day, as a year and a half of picks is: a day's pick is a handful of rows, not ev
 from __future__ import annotations
 
 import datetime as dt
-from typing import Any
+import uuid
+from contextlib import contextmanager
+from typing import TYPE_CHECKING, Any
 
 import _library_seed as seed
 import pytest
@@ -23,14 +25,19 @@ from src.db.repos import video_prepare_reads as reads
 from src.domain.video_analysis import STORYBOARD_VERSION
 
 
+if TYPE_CHECKING:
+    from collections.abc import Iterator
+
+
 pytestmark = pytest.mark.db
 
 planner = library_plans.planner  # the fixture that builds (or reads) the library of the gate
 
 
-def _seeded_plan(
-    planner: Any, statement: Any, extra: dict[str, Any], *, analysed: bool = False
-) -> str:
+@contextmanager
+def _seeded(planner: Any, *, analysed: bool = False) -> Iterator[tuple[Any, uuid.UUID]]:
+    """The library's videos made as the nightly one has them (featured, highlighted, optionally analysed), in a
+    transaction rolled back after."""
     conn, base = planner
     project = base['p']
     with conn.transaction(force_rollback=True):
@@ -61,16 +68,21 @@ def _seeded_plan(
                     (STORYBOARD_VERSION, project),
                 )
         conn.execute('ANALYZE featured_log, video_highlights, photo_state, photos, library_videos')
-        return plan_of(
-            conn,
-            statement.text,
-            {'project': project, 'n': 50, 'version': STORYBOARD_VERSION, **extra},
-            project=project,
-        )
+        yield conn, project
+
+
+def _binds(project: uuid.UUID, **extra: Any) -> dict[str, Any]:
+    return {'project': project, 'n': 50, 'version': STORYBOARD_VERSION, **extra}
 
 
 def test_todays_pick_is_read_by_the_primary_key_of_the_featured_log(planner) -> None:
-    plan = _seeded_plan(planner, reads.TODAYS_PICK_SQL, {'day': dt.datetime.now(dt.UTC).date()})
+    with _seeded(planner) as (conn, project):
+        plan = plan_of(
+            conn,
+            reads.TODAYS_PICK_SQL.text,
+            _binds(project, day=dt.datetime.now(dt.UTC).date()),
+            project=project,
+        )
     assert 'pk_featured_log' in plan, plan
     assert 'Seq Scan on featured_log' not in plan, plan
     assert 'Seq Scan on library_videos' not in plan, plan
@@ -79,7 +91,8 @@ def test_todays_pick_is_read_by_the_primary_key_of_the_featured_log(planner) -> 
 def test_the_best_highlights_are_read_in_score_order_from_their_index_and_stop_at_the_limit(
     planner,
 ) -> None:
-    plan = _seeded_plan(planner, reads.BEST_HIGHLIGHTS_SQL, {})
+    with _seeded(planner) as (conn, project):
+        plan = plan_of(conn, reads.BEST_HIGHLIGHTS_SQL.text, _binds(project), project=project)
     assert 'ix_video_highlights_score' in plan, plan
     assert 'Seq Scan on video_highlights' not in plan, plan
     assert 'Seq Scan on library_videos' not in plan, plan
@@ -91,7 +104,8 @@ def test_the_modes_made_are_read_by_the_photo_mode_key_never_by_a_scan(planner) 
         (reads.TODAYS_PICK_SQL, {'day': dt.datetime.now(dt.UTC).date()}),
         (reads.BEST_HIGHLIGHTS_SQL, {}),
     ):
-        plan = _seeded_plan(planner, statement, extra)
+        with _seeded(planner) as (conn, project):
+            plan = plan_of(conn, statement.text, _binds(project, **extra), project=project)
         assert 'uq_video_playables_photo_mode' in plan, plan
         assert 'Seq Scan on video_playables' not in plan, plan
 
@@ -135,7 +149,10 @@ def test_the_analysed_videos_with_no_storyboard_are_read_by_their_unique_photo_k
 ) -> None:
     """The nightly check's list (no storyboard or one of another version, a filter on the row read): the project's videos by ``uq_library_videos_photo`` after the last page, each photo
     and state by its primary key, at most ``n`` rows, never a scan of the videos or a sort."""
-    plan = _seeded_plan(planner, reads.OUTDATED_STORYBOARD_SQL, {'after': 0}, analysed=True)
+    with _seeded(planner, analysed=True) as (conn, project):
+        plan = plan_of(
+            conn, reads.OUTDATED_STORYBOARD_SQL.text, _binds(project, after=0), project=project
+        )
     assert 'uq_library_videos_photo' in plan, plan
     assert 'pk_photos' in plan, plan
     assert 'Seq Scan on library_videos' not in plan, plan

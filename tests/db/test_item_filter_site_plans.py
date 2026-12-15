@@ -65,19 +65,18 @@ def _scope(world: World, **kw: Any) -> FilterScope:
     )
 
 
-def _items(conn: Any, world: World, terms: list[str], b: Binder) -> str:
-    """The item page ``items_only_statement`` writes over ``terms``, as the application role."""
-    sql = boxes.items_only_statement(' AND '.join(terms), b, after=None, limit=50)
-    return plan_of(conn, sql, {**b.params, 'flt_project': world.project}, project=world.project)
-
-
 def test_the_embedding_state_term_probes_the_vector_table_by_key_for_every_state(
     conn, search_world
 ) -> None:
     for states in (['embedded'], ['not_selected'], ['failed'], ['embedded', 'deferred']):
         b = Binder()
         terms = vectors.clauses(ItemFilter(embedding_state=states), _scope(search_world), b)
-        plan = _items(conn, search_world, terms, b)
+        plan = plan_of(
+            conn,
+            boxes.items_only_statement(' AND '.join(terms), b, after=None, limit=50),
+            {**b.params, 'flt_project': search_world.project},
+            project=search_world.project,
+        )
         table = search_world.item_space.vector_table.split('.', 1)[1]
         assert_plan(plan, (), never_scanned=(table, 'item_state'))
         assert f'on {table}' in plan or 'vector_gaps' in plan, plan
@@ -97,7 +96,12 @@ def test_the_box_text_and_gate_terms_probe_the_box_and_region_tables_per_item(
         scope = _scope(search_world, box_text=BoxTextQuery(keys=('abc',)))
         b = Binder()
         terms = boxes.clauses(ItemFilter(region_text='abc', region_gate_skipped=True), scope, b)
-        plan = _items(conn, search_world, terms, b)
+        plan = plan_of(
+            conn,
+            boxes.items_only_statement(' AND '.join(terms), b, after=None, limit=50),
+            {**b.params, 'flt_project': search_world.project},
+            project=search_world.project,
+        )
         assert_plan(
             plan,
             ('ix_box_state_text_key|uq_box_state_item_box', 'item_region_results'),
@@ -140,7 +144,12 @@ def test_the_count_of_boxes_and_of_items_with_a_box_stop_at_the_cap(conn, search
         bf = boxes.BoxPageFilter(states=('accepted',), min_score=0.2)
         b = Binder()
         where = boxes.box_count_where(bf, b)
-        plan = _items(conn, search_world, [where], b)
+        plan = plan_of(
+            conn,
+            boxes.items_only_statement(' AND '.join([where]), b, after=None, limit=50),
+            {**b.params, 'flt_project': search_world.project},
+            project=search_world.project,
+        )
         assert_plan(plan, ('uq_box_state_item_box',), never_scanned=('box_state', 'item_state'))
         b = Binder()
         sql = boxes.box_rows_count_statement(bf, 's.class_validated', b, cap=1_000)
@@ -161,7 +170,12 @@ def test_the_viz_box_term_probes_the_projection_of_each_item_by_key(conn, search
         terms = projections.clauses(
             ItemFilter(viz_box=(-2.0, -2.0, 2.0, 2.0)), _scope(search_world), b
         )
-        plan = _items(conn, search_world, terms, b)
+        plan = plan_of(
+            conn,
+            boxes.items_only_statement(' AND '.join(terms), b, after=None, limit=50),
+            {**b.params, 'flt_project': search_world.project},
+            project=search_world.project,
+        )
         assert_plan(
             plan,
             ('pk_item_projections|item_projections_pkey',),
@@ -197,7 +211,12 @@ def test_the_cluster_terms_read_the_serving_partition_once_and_its_memberships_b
         member = cluster.clauses(ItemFilter(cluster_uids=[uid]), _scope(search_world), b)
         fit = [cluster.member_score_at_most(0.1, b)]
         for terms in (member, fit):
-            plan = _items(conn, search_world, terms, b)
+            plan = plan_of(
+                conn,
+                boxes.items_only_statement(' AND '.join(terms), b, after=None, limit=50),
+                {**b.params, 'flt_project': search_world.project},
+                project=search_world.project,
+            )
             assert_plan(
                 plan,
                 ('pk_cluster_memberships|cluster_memberships_pkey|ix_cluster_memberships_cluster',),
