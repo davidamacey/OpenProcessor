@@ -64,10 +64,10 @@ def test_a_core_body_that_is_not_json_is_sent_as_it_came() -> None:
 
 
 def test_a_failure_that_is_not_a_parse_failure_surfaces(monkeypatch: pytest.MonkeyPatch) -> None:
-    def boom(_data: Any) -> bytes:
+    def boom(_data: Any, **_options: Any) -> bytes:
         raise RuntimeError('encoder bug')
 
-    monkeypatch.setattr(factory.orjson, 'dumps', boom)
+    monkeypatch.setattr(factory, 'to_json', boom)
 
     with pytest.raises(RuntimeError, match='encoder bug'):
         _client_with_core_route(b'{"a": 1}').get('/detect/probe-body')

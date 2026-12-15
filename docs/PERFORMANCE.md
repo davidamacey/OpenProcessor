@@ -87,19 +87,19 @@ Estimates from the first API-layer tuning pass (January 2026); they were not re-
 
 ## FastAPI Optimizations
 
-### 1. High-Performance JSON Serialization (orjson)
+### 1. High-Performance JSON Serialization
 
 **Implementation**:
 
 - Routes with a response model return that model; FastAPI serializes it through Pydantic
   straight to JSON bytes (no `default_response_class`, which FastAPI now deprecates for orjson).
 - The curation routes that return a hand-built wire dict (`response_model=None`) use
-  `WireRoute` (`src/core/wire_json.py`), which renders with `orjson` and skips
-  `jsonable_encoder`.
+  `WireRoute` (`src/core/wire_json.py`), which renders with `pydantic_core.to_json` and skips
+  `jsonable_encoder` (orjson was dropped on 15 Dec 2026: four advisories with no fixed release).
 - `scripts/bench/serialization_bench.py` compares the old and new paths offline.
 
 **Benchmark** (`.venv/bin/python -m scripts.bench.serialization_bench`, median ms per
-in-process request, 30 runs; the old path is the former orjson response class):
+in-process request, 30 runs; the old path is the former response class; the figures below were taken with orjson as the encoder, rerun the benchmark for `to_json`):
 
 | Case | Old | New |
 |---|---|---|
@@ -107,7 +107,7 @@ in-process request, 30 runs; the old path is the former orjson response class):
 | `/embed/boxes`, 1000 boxes x 512 dims | 88.6 | 65.7 |
 | `/ingest/batch`, 1000 detail rows | 6.0 | 5.9 |
 
-Bodies are byte-identical in every case.
+Bodies are the same document in every case.
 
 ### 2. Image Processing
 

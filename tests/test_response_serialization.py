@@ -1,11 +1,13 @@
 """#153: FastAPI deprecates its orjson response class. Nothing in ``src/`` may use
-it, no request may emit a ``FastAPIDeprecationWarning``, and the bytes on the wire
-must be identical to what the old serializer produced.
+it, no request may emit a ``FastAPIDeprecationWarning``, and the JSON on the wire
+must be the document the old serializer produced.
 
-The old serializer lives here only as the reference: ``_old_model_bytes`` (validate
-against the response model, dump in JSON mode, render with orjson) and
-``_old_dict_bytes`` (``jsonable_encoder`` then orjson, the path of a route with
-``response_model=None``), both with the options the old response class used.
+orjson itself is gone from the product (four unfixed advisories on the dumps and loads
+paths we use), so the reference is the standard library: ``_old_model_bytes`` (validate
+against the response model, dump in JSON mode) and ``_old_dict_bytes``
+(``jsonable_encoder``, the path of a route with ``response_model=None``), both
+rendered compact with NaN as ``null``. Bodies are compared as parsed documents:
+the Pydantic encoder spells ``1e-05`` as ``0.00001``, the same number.
 """
 
 from __future__ import annotations
@@ -13,6 +15,7 @@ from __future__ import annotations
 import datetime as dt
 import decimal
 import enum
+import json
 import math
 import pathlib
 import re
@@ -20,7 +23,6 @@ import uuid
 from typing import Any
 
 import numpy as np
-import orjson
 import pytest
 from fastapi import APIRouter, FastAPI
 from fastapi.datastructures import DefaultPlaceholder
@@ -38,20 +40,28 @@ from src.schemas.embed import BoxEmbeddingsResponse
 
 
 SRC = pathlib.Path(__file__).resolve().parents[1] / 'src'
-OLD_OPTIONS = orjson.OPT_NON_STR_KEYS | orjson.OPT_SERIALIZE_NUMPY
 NO_DEPRECATION = pytest.mark.filterwarnings('error::fastapi.exceptions.FastAPIDeprecationWarning')
 
 
-def _old_model_bytes(model: Any, payload: Any) -> bytes:
+def _nan_to_none(value: Any) -> Any:
+    if isinstance(value, float) and not math.isfinite(value):
+        return None
+    if isinstance(value, dict):
+        return {str(k): _nan_to_none(v) for k, v in value.items()}
+    if isinstance(value, list | tuple):
+        return [_nan_to_none(v) for v in value]
+    return value
+
+
+def _old_model_document(model: Any, payload: Any) -> Any:
     adapter = TypeAdapter(model)
-    return orjson.dumps(
-        adapter.dump_python(adapter.validate_python(payload), mode='json', by_alias=True),
-        option=OLD_OPTIONS,
+    return _nan_to_none(
+        adapter.dump_python(adapter.validate_python(payload), mode='json', by_alias=True)
     )
 
 
-def _old_dict_bytes(payload: Any) -> bytes:
-    return orjson.dumps(jsonable_encoder(payload), option=OLD_OPTIONS)
+def _old_dict_document(payload: Any) -> Any:
+    return _nan_to_none(jsonable_encoder(payload))
 
 
 def _iter_routes(routes: Any) -> Any:
@@ -70,6 +80,15 @@ def test_src_has_no_orjson_response() -> None:
         str(path.relative_to(SRC))
         for path in SRC.rglob('*.py')
         if re.search(r'\bORJSONResponse\b', path.read_text())
+    ]
+    assert offenders == []
+
+
+def test_nothing_in_src_imports_orjson() -> None:
+    offenders = [
+        str(path.relative_to(SRC))
+        for path in SRC.rglob('*.py')
+        if re.search(r'^\s*(import|from)\s+orjson\b', path.read_text(), re.MULTILINE)
     ]
     assert offenders == []
 
@@ -177,7 +196,7 @@ def test_model_route_body_matches_old_serializer(
     response = TestClient(mini).get('/m')
     assert response.status_code == 200, response.text
     assert response.headers['content-type'] == 'application/json'
-    assert response.content == _old_model_bytes(model, payload)
+    assert json.loads(response.content) == _old_model_document(model, payload)
 
 
 # --- golden bodies: wire-dict routes --------------------------------------------
@@ -250,7 +269,17 @@ def test_wire_route_body_matches_old_serializer(name: str) -> None:
     response = TestClient(mini).get('/w')
     assert response.status_code == 200, response.text
     assert response.headers['content-type'] == 'application/json'
-    assert response.content == _old_dict_bytes(payload)
+    body = json.loads(response.content)
+    expected = _old_dict_document(payload)
+    if name == 'edge_types':
+        # Pydantic's serializer spells these two its own way (UTC as "Z", a Decimal as a string);
+        # no wire dict carries a Decimal and both datetime spellings parse to the same instant.
+        assert body.pop('when') == '2026-01-02T03:04:05.000600Z'
+        assert dt.datetime.fromisoformat(expected.pop('when')) == dt.datetime(
+            2026, 1, 2, 3, 4, 5, 600, tzinfo=dt.UTC
+        )
+        assert (body.pop('dec'), expected.pop('dec')) == ('1.50', 1.5)
+    assert body == expected
 
 
 def test_wire_response_keeps_numpy_non_str_keys_and_nan() -> None:
@@ -261,7 +290,6 @@ def test_wire_response_keeps_numpy_non_str_keys_and_nan() -> None:
         'nan': math.nan,
     }
     response = WireJSONResponse(payload)
-    assert response.body == orjson.dumps(payload, option=OLD_OPTIONS)
     assert response.body == b'{"vec":[0.25,0.5],"arr":[0,1,2],"by_id":{"1":"a"},"nan":null}'
 
 

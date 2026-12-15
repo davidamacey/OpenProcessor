@@ -1059,7 +1059,6 @@ pins; `tests/release/test_attribution_covers_pins.py` fails when a row here diff
 | `joblib` (Python) | 1.6.0 | BSD-3-Clause | parallel and cached numeric work |
 | `lingua-language-detector` (Python) | 2.2.0 | Apache-2.0 | language of a search sentence |
 | `oauthlib` (Python) | 4.0.1 | BSD-3-Clause | OAuth flows of single sign-on and Google Calendar |
-| `orjson` (Python) | 3.13.0 | MPL-2.0 AND (Apache-2.0 OR MIT) | fast JSON, used unmodified |
 | `prometheus-client` (Python) | 0.26.0 | Apache-2.0 AND BSD-2-Clause | metrics endpoint |
 | `protobuf` (Python) | 6.33.6 | BSD-3-Clause | the Triton and video-engine messages |
 | `psutil` (Python) | 7.2.2 | BSD-3-Clause | host memory and CPU readings for sizing |

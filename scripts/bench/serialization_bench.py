@@ -1,20 +1,20 @@
-"""Response serialization micro-benchmark (#153): the orjson response class path
-against the path that replaced it.
+"""Response serialization micro-benchmark (#153): the former response-class path
+(``jsonable_encoder`` or ``dump_python`` then the standard library encoder) against the
+path that replaced it.
 
 Offline and in-process: each case mounts the same handler twice on a bare app
 (the old response-class route and the new route) and times full requests through
 ``TestClient``, so request overhead is a constant on both sides. The legacy
-class below is a local stand-in for FastAPI's deprecated orjson class (same
-``render``); it exists only to give the comparison a reference.
+class below is a local stand-in for the response class the routes used to declare; it
+exists only to give the comparison a reference. Bodies are compared as parsed documents.
 
 Cases:
 
 * ``review_page``: a 100-item ``GET /review/{tab}`` page (a wire dict).
-  Old: ``jsonable_encoder`` then orjson. New: ``WireRoute`` (orjson with a
-  ``jsonable_encoder`` fallback only for non-JSON values). ``stdlib`` is what
-  dropping the class and changing nothing else would have cost.
+  Old: ``jsonable_encoder`` then the standard library encoder. New: ``WireRoute``
+  (``pydantic_core.to_json`` with a ``jsonable_encoder`` fallback only for non-JSON values).
 * ``box_embeddings_1000``: a 1000-box ``/embed/boxes`` response (512-dim vectors).
-  Old: validate, dump to Python, orjson. New: validate, Pydantic to bytes.
+  Old: validate, dump to Python, standard library encoder. New: validate, Pydantic to bytes.
 
 Usage: ``.venv/bin/python -m scripts.bench.serialization_bench [--iterations N]``
 """
@@ -22,13 +22,14 @@ Usage: ``.venv/bin/python -m scripts.bench.serialization_bench [--iterations N]`
 from __future__ import annotations
 
 import argparse
+import json
 import statistics
 import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-import orjson
 from fastapi import APIRouter, FastAPI
+from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse
 from fastapi.testclient import TestClient
 
@@ -36,12 +37,12 @@ from fastapi.testclient import TestClient
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-_LEGACY_OPTIONS = orjson.OPT_NON_STR_KEYS | orjson.OPT_SERIALIZE_NUMPY
 
-
-class _LegacyOrjsonResponse(JSONResponse):
+class _LegacyJsonResponse(JSONResponse):
     def render(self, content: Any) -> bytes:
-        return orjson.dumps(content, option=_LEGACY_OPTIONS)
+        return json.dumps(
+            jsonable_encoder(content), ensure_ascii=False, separators=(',', ':')
+        ).encode()
 
 
 @dataclass(frozen=True)
@@ -120,12 +121,7 @@ def _wire_dict_case(payload: dict[str, Any]) -> dict[str, Callable[[FastAPI], No
     from src.core.wire_json import WireRoute
 
     def legacy(app: FastAPI) -> None:
-        @app.get('/p', response_model=None, response_class=_LegacyOrjsonResponse)
-        async def _p() -> dict[str, Any]:
-            return payload
-
-    def stdlib(app: FastAPI) -> None:
-        @app.get('/p', response_model=None)
+        @app.get('/p', response_model=None, response_class=_LegacyJsonResponse)
         async def _p() -> dict[str, Any]:
             return payload
 
@@ -139,15 +135,14 @@ def _wire_dict_case(payload: dict[str, Any]) -> dict[str, Callable[[FastAPI], No
         app.include_router(router)
 
     return {
-        'old (jsonable_encoder + orjson)': legacy,
-        'stdlib (jsonable_encoder + json)': stdlib,
+        'old (jsonable_encoder + json)': legacy,
         'new (WireRoute)': new,
     }
 
 
 def _model_case(model: type, payload: dict[str, Any]) -> dict[str, Callable[[FastAPI], None]]:
     def legacy(app: FastAPI) -> None:
-        @app.get('/p', response_model=model, response_class=_LegacyOrjsonResponse)
+        @app.get('/p', response_model=model, response_class=_LegacyJsonResponse)
         async def _p() -> Any:
             return payload
 
@@ -156,7 +151,7 @@ def _model_case(model: type, payload: dict[str, Any]) -> dict[str, Callable[[Fas
         async def _p() -> Any:
             return payload
 
-    return {'old (validate + dump_python + orjson)': legacy, 'new (validate + Pydantic bytes)': new}
+    return {'old (validate + dump_python + json)': legacy, 'new (validate + Pydantic bytes)': new}
 
 
 def run(
@@ -170,13 +165,15 @@ def run(
     }
     rows: list[Row] = []
     for case, paths in cases.items():
-        reference: bytes | None = None
+        reference: Any = None
         for path, add in paths.items():
             samples, body = _time(_app(add), '/p', iterations)
             if path.startswith('old'):
-                reference = body
+                reference = json.loads(body)
             elif path.startswith('new'):
-                assert body == reference, f'{case}: new body differs from the old serializer'
+                assert json.loads(body) == reference, (
+                    f'{case}: new body differs from the old serializer'
+                )
             rows.append(Row(case, path, statistics.median(samples), min(samples), len(body)))
     return rows
 

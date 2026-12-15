@@ -76,10 +76,10 @@ _RESULT_ROW = {
 
 def _result_payload(count: int) -> bytes:
     """A response of the same shape and size class as a BatchIngestResponse."""
-    import orjson
+    from pydantic_core import to_json
 
     rows = [dict(_RESULT_ROW) for _ in range(count)]
-    return orjson.dumps({'results': rows, 'summary': {'successful': count, 'failed': 0}})
+    return to_json({'results': rows, 'summary': {'successful': count, 'failed': 0}})
 
 
 # --- servers ---------------------------------------------------------------------------------
