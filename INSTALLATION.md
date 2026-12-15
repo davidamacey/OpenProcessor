@@ -461,12 +461,10 @@ its share of `OP_DB_API_CONNECTIONS_TOTAL`, see [API worker count](#api-worker-c
 Celery child process of every worker replica plus the beat and the migrate step. Size the
 setting above that sum; when raising it is not wanted, add the PgBouncer overlay (in a source checkout; the install bundle does not ship it, and it pulls a third-party image that `images.lock` does not pin):
 
-```bash
-docker compose -f docker-compose.yml -f deploy/compose/docker-compose.pgbouncer.yml up -d
-```
-
-It puts PgBouncer in transaction mode in front of every pooled connection
-(`OP_DB_POOLER=pgbouncer`); the beat lock and `db-migrate` keep a direct connection because
+Set `OP_DB_POOLER=pgbouncer` in `.env`, then run `./openprocessor start` (or `make up`): the
+overlay `deploy/compose/docker-compose.pgbouncer.yml` joins the compose file list on the scale
+layout, so every later start keeps it. It puts PgBouncer in transaction mode in front of every
+pooled connection; the beat lock and `db-migrate` keep a direct connection because
 session advisory locks need a session.
 
 **Encrypted database connections.** `OP_DB_SSLMODE` takes libpq's six values

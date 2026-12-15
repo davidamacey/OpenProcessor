@@ -29,13 +29,14 @@ OVERLAYS = (
     'home',
     'data-dir',
     'backup-nas',
+    'pgbouncer',
     'source-roots',
     'quarantine',
     'local',
 )
 # The shipped overlays live in deploy/compose; the generated source-roots file and the user's own
 # docker-compose.local.yml sit beside .env.
-TRACKED = {'home', 'data-dir', 'backup-nas', 'quarantine'}
+TRACKED = {'home', 'data-dir', 'backup-nas', 'pgbouncer', 'quarantine'}
 
 
 def _overlay_path(root: Path | str, name: str) -> Path:
@@ -87,6 +88,22 @@ CASES = {
         ['OP_LAYOUT=home', 'OP_BACKUP_NAS_DIR=/srv/backup-share/op'],
         ('home', 'backup-nas'),
         ['home', 'backup-nas'],
+    ),
+    # the PgBouncer pooler: OP_DB_POOLER=pgbouncer in .env adds it on the scale layout, so a restart keeps it
+    'pgbouncer': (['OP_DB_POOLER=pgbouncer', 'OP_LAYOUT=scale'], ('pgbouncer',), ['pgbouncer']),
+    'pgbouncer-unset': (['OP_LAYOUT=scale'], ('pgbouncer',), []),
+    'pgbouncer-off': (['OP_DB_POOLER=none', 'OP_LAYOUT=scale'], ('pgbouncer',), []),
+    'pgbouncer-without-file': (['OP_DB_POOLER=pgbouncer', 'OP_LAYOUT=scale'], (), []),
+    # the combined home container has no pooler (the overlay says so in its header)
+    'pgbouncer-on-home': (
+        ['OP_DB_POOLER=pgbouncer', 'OP_LAYOUT=home'],
+        ('home', 'pgbouncer'),
+        ['home'],
+    ),
+    'pgbouncer-after-nas-before-source-roots': (
+        ['OP_DB_POOLER=pgbouncer', 'OP_BACKUP_NAS_DIR=/srv/backup-share/op', 'OP_LAYOUT=scale'],
+        ('backup-nas', 'pgbouncer', 'source-roots'),
+        ['backup-nas', 'pgbouncer', 'source-roots'],
     ),
     'everything': (
         ['OP_DATA_DIR=/srv/opdata', 'OP_FACES_ENABLED=off', 'OP_QUARANTINE_OVERLAY=on'],
