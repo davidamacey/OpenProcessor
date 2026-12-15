@@ -2,7 +2,7 @@
 
 Status: research snapshot (2026-05); measured on a single 49 GB workstation GPU shared with a segmentation model, plus a 12 GB consumer GPU as the "does not fit" reference; numbers will drift.
 
-Implemented in the public repo: partly. Runtime GPU/CPU backend detection, the cuML UMAP path, per-backend UMAP cache slots and cuML kNN graph construction for AHC are implemented in `src/services/curation/clustering/backend.py`, `src/services/curation/clustering/embedding_reduce.py` and `src/services/curation/clustering/methods/ahc.py`. The compose overlay (`docker-compose.gpu-clustering.yml`) and the `make cluster-gpu` / `make cluster-cpu` targets described in section 6 are in the public repo. Note that the default clustering method is IVF k-means (see [clustering_methods.md](clustering_methods.md)), and UMAP is no longer a clustering pre-processor by default, so this document matters for the UMAP-based paths and for contributors reusing the GPU backend probe.
+Implemented in the public repo: partly. Runtime GPU/CPU backend detection, the cuML UMAP path and per-backend UMAP cache slots are implemented in `src/services/curation/clustering/backend.py` and `src/services/curation/clustering/embedding_reduce.py`; the cuML kNN graph for AHC and the per-cluster refine are not in the code. The compose overlay (`docker-compose.gpu-clustering.yml`) and the `make cluster-gpu` / `make cluster-cpu` targets described in section 6 are in the public repo. Note that the default clustering method is IVF k-means (see [clustering_methods.md](clustering_methods.md)), and UMAP is no longer a clustering pre-processor by default, so this document matters for the UMAP-based paths and for contributors reusing the GPU backend probe.
 
 ## 1. Goal
 
@@ -46,7 +46,7 @@ VRAM budget on 90k x 1024:
 3. `memGetInfo()` free VRAM below 3 GB (`MIN_FREE_VRAM_GB_NN_DESCENT`) means CPU.
 4. Otherwise GPU. At 12 GB or more free (`MIN_FREE_VRAM_GB_BRUTE_FORCE`) the deterministic `brute_force_knn` build is chosen, else `nn_descent`.
 
-`free_gpu_blocks()` drains the memory pool after each fit; `gpu_used_vram_mb()` feeds peak-VRAM telemetry.
+`free_gpu_blocks()` drains the memory pool after each fit. Peak VRAM is not measured or reported.
 
 ## 4. UMAP cache isolation
 
@@ -57,7 +57,7 @@ VRAM budget on 90k x 1024:
 - Pass the job's progress object into the clustering function and add `raise_if_cancelled()` plus a counter update inside the embedding-fetch scroll loop (a scroll page is roughly 1000 documents and 50 ms, so cancel is sub-second).
 - Stages that wrap one long synchronous database call (id normalize, finalize) get a sibling ticker coroutine reporting elapsed seconds instead of `0/0`.
 - Auto-promote reports a per-cluster counter.
-- The job result carries per-stage durations and peak VRAM (GPU runs only), and the dashboard shows a backend chip (`gpu` or `cpu` with library versions).
+- The job result carries per-stage durations, and the dashboard shows a backend chip (`gpu` or `cpu` with library versions).
 - The per-cluster refine endpoint runs sklearn AHC inside `asyncio.to_thread` so a large refine cannot block the API event loop.
 
 ## 6. Deployment
@@ -73,7 +73,9 @@ Both targets recreate only the worker, so an in-flight recluster is interrupted.
 
 The stock image does not include `cuml` / `cupy` (roughly 1.5 GB). Set `OP_API_IMAGE` to an image that has `cuml-cu13` and the matching `cupy` wheel, or the GPU is passed through and the probe still reports `cpu`. Splitting a worker-only image is an option if the size becomes painful.
 
-The auto-label status reports the path that ran: `backend` (`gpu` or `cpu`), `backend_detail`, `stage_durations` (seconds per stage) and `peak_vram_mb` (GPU runs only).
+The UMAP rebuild (`POST /curation/projects/{project}/cluster/umap/rebuild`) answers with the path that ran (`backend`, `gpu` or `cpu`, and `backend_detail`), and the auto-label status reports `stage_durations` (seconds per stage). Peak VRAM is reported nowhere.
+
+**No agreement gate.** The 0.6.0 plan was to let the GPU path run only after a validation showed it agrees with the CPU path on a pinned dataset (adjusted Rand index, purity), recorded per method and library version. That gate was never built, and its table (`cluster_backend_validations`) was dropped in revision 0099. The GPU path stays available and runs unchecked: when the probe picks `gpu`, nothing compares its output with a CPU run. Section 7 lists the checks to do by hand before relying on it.
 
 ## 7. Validation plan
 

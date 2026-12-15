@@ -652,12 +652,11 @@ async def _serve_partition(docs: list[dict[str, Any]]) -> int:
         members = []
         for doc in docs:
             cohort = by_prefix[doc['cohort']]
-            if cohort.excluded:
-                continue
             uid = uids.get(cohort.prefix)
-            members.append(
-                PartitionMember(item_keys[doc['crop_id']], uid, 'assigned' if uid else 'unassigned')
-            )
+            # an unplaced cohort is in no cluster: a run writes a member only into a cluster
+            if cohort.excluded or uid is None:
+                continue
+            members.append(PartitionMember(item_keys[doc['crop_id']], uid))
         partition = await record_partition(
             session,
             project=project,

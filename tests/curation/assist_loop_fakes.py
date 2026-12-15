@@ -55,7 +55,6 @@ from src.services.curation.assist_loop.driver import (
 from src.services.curation.assist_loop.evaluate import VlmAsker
 from src.services.curation.assist_loop.node_step import RunControl
 from src.services.curation.assist_loop.partition import (
-    ASSIGNED,
     MemberState,
     PartitionScope,
     RootReader,
@@ -279,14 +278,13 @@ class World:
                 )
             with conn.cursor() as cur:
                 cur.executemany(
-                    'INSERT INTO cluster_memberships (partition_id, subject_key, cluster_uid, state) '
-                    'VALUES (%s, %s, %s, %s)',
+                    'INSERT INTO cluster_memberships (partition_id, subject_key, cluster_uid) '
+                    'VALUES (%s, %s, %s)',
                     [
                         (
                             partition,
                             subject_key,  # a stand-in: the fake world has no item keys
                             self.uids[n],
-                            self.doc(key).get('cluster_state', 'assigned'),
                         )
                         for subject_key, (key, n) in enumerate(self.number_of.items(), start=1)
                     ],
@@ -310,7 +308,6 @@ class World:
             doc.update(
                 cluster_partition_id=str(partition),
                 cluster_uid=str(self.uids[number]),
-                cluster_state=doc.get('cluster_state', 'assigned'),
                 cluster_assigned_by='run',
             )
 
@@ -360,14 +357,11 @@ class WorldReader:
         return {str(uid): number for number, uid in self.world.uids.items()}
 
     def _served(self) -> dict[str, list[str]]:
-        """Crop ids of the assigned members of the pinned partition, by cluster uid."""
+        """Crop ids of the members of the pinned partition, by cluster uid."""
         assert self.partition_id is not None, 'the reader has no pinned partition'
         by_uid: dict[str, list[str]] = {}
         for crop_id, doc in self.world.items.docs(ITEMS).items():
-            if (
-                doc.get('cluster_partition_id') == str(self.partition_id)
-                and doc.get('cluster_state') == ASSIGNED
-            ):
+            if doc.get('cluster_partition_id') == str(self.partition_id):
                 by_uid.setdefault(str(doc['cluster_uid']), []).append(crop_id)
         return by_uid
 

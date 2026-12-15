@@ -82,12 +82,12 @@ def _seed(pg: PgDatabase, world: World) -> tuple[uuid.UUID, uuid.UUID]:
         for key, uid, score in placed:
             conn.execute(
                 'INSERT INTO cluster_memberships (partition_id, project_id, subject_key, '
-                "cluster_uid, state, score) VALUES (%s, %s, %s, %s, 'assigned', %s)",
+                'cluster_uid, score) VALUES (%s, %s, %s, %s, %s)',
                 (part, project, key, uid, score),
             )
         conn.execute(
-            'INSERT INTO cluster_memberships (partition_id, project_id, subject_key, cluster_uid, '
-            "state) VALUES (%s, %s, %s, NULL, 'unassigned')",
+            'INSERT INTO cluster_memberships (partition_id, project_id, subject_key, cluster_uid) '
+            'VALUES (%s, %s, %s, NULL)',
             (part, project, boxes[7]),
         )
         conn.execute(

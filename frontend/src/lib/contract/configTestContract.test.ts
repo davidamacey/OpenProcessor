@@ -128,7 +128,6 @@ const CASES: [string, string[]][] = [
       cluster_margin: true,
       cluster_partition_id: true,
       cluster_score: true,
-      cluster_state: true,
       cluster_uid: true,
       confidence: true,
       detected_at: true,

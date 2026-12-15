@@ -76,7 +76,8 @@ def test_a_nullable_foreign_key_is_a_partial_index_and_a_not_null_one_is_plain()
 
 
 def test_the_partial_flag_is_the_column_nullability_of_the_model() -> None:
-    for table, column, nullable in plan.FOREIGN_KEY_INDEXES - unused.DROPPED_FOREIGN_KEY_INDEXES:
+    dropped = unused.DROPPED_FOREIGN_KEY_INDEXES | unused.DROPPED_FOREIGN_KEY_INDEXES_0099
+    for table, column, nullable in plan.FOREIGN_KEY_INDEXES - dropped:
         assert Base.metadata.tables[table].columns[column].nullable == nullable, (table, column)
 
 
@@ -103,8 +104,9 @@ def test_the_downgrade_drops_every_index_and_restores_the_replaced_one() -> None
 
 def test_the_models_declare_every_planned_index_and_not_the_replaced_one() -> None:
     declared = {i.name for t in Base.metadata.tables.values() for i in t.indexes}
-    assert declared >= (plan.PARTIAL_INDEXES | plan.PLAIN_INDEXES) - unused.DROPPED_INDEXES
-    assert not (plan.DROPPED_INDEXES | unused.DROPPED_INDEXES) & declared
+    dropped = unused.DROPPED_INDEXES | unused.DROPPED_INDEXES_0099
+    assert declared >= (plan.PARTIAL_INDEXES | plan.PLAIN_INDEXES) - dropped
+    assert not (plan.DROPPED_INDEXES | dropped) & declared
 
 
 def _leading(table) -> set[str]:

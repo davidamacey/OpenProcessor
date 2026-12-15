@@ -206,7 +206,6 @@ _EXPLICIT: dict[str, Any] = {
     'cluster': {
         'partition_id': 'part-fixture-1',
         'uid': 'cl-fixture-0017',
-        'state': 'assigned',
         'score': 0.81,
         'margin': 0.12,
     },
@@ -447,7 +446,6 @@ def make_box(box_id: str = 'b1', **over: Any) -> dict[str, Any]:
         'text_vote_id': None,
         'cluster_partition_id': None,
         'cluster_uid': None,
-        'cluster_state': None,
         'cluster_score': None,
         'cluster_margin': None,
         'cluster_assigned_by': None,

@@ -110,20 +110,6 @@ def test_a_model_version_in_use_cannot_be_deleted(conn, project, version) -> Non
         conn.execute('DELETE FROM embedding_model_versions WHERE id = %s', (version,))
 
 
-def test_an_evaluation_of_a_space_against_itself_is_refused(conn, project, version) -> None:
-    """The table has no 0.7.0 writer; this schema test stands in for its reader."""
-    base = make_space(conn, project, version, 'base_v1')
-    cand = make_space(conn, project, version, 'cand_v1', role='candidate', status='building')
-    insert = (
-        'INSERT INTO embedding_evaluation_runs (project_id, baseline_space_id, candidate_space_id, '
-        'protocol, sample_spec, metrics, verdict, created_by) VALUES (%s, %s, %s, '
-        "'label_consistency_v1', '{}', '{}', 'tie', 'test')"
-    )
-    conn.execute(insert, (project, base, cand))
-    with pytest.raises(errors.CheckViolation, match='distinct_spaces'):
-        conn.execute(insert, (project, base, base))
-
-
 def test_a_space_has_no_search_index_columns(conn) -> None:
     columns = {
         r[0]

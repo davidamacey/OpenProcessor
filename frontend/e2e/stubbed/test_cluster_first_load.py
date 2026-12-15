@@ -60,8 +60,6 @@ def _pending_partition_view(serving: bool = False) -> dict:
         serving=serving,
         n_clusters=9,
         n_items=120,
-        n_review=0,
-        n_unassigned=4,
         created_at='2026-11-11T10:00:00Z',
     )
 

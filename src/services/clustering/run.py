@@ -21,7 +21,6 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 from src.db.repos import cluster_partitions
-from src.services.clustering.assign import AssignBands, band_state
 from src.services.clustering.carry_over import carry_over
 from src.services.clustering.partitions import (
     PartitionMember,
@@ -68,7 +67,6 @@ class RunOutcome:
     n_clusters: int
     diff: dict[str, Any]
     stability: float
-    anchored_moves: int
     validated_moves: int
     metrics: dict[str, Any] = field(default_factory=dict)
 
@@ -206,7 +204,6 @@ def _diff(
     uid_of_key: Mapping[int, uuid.UUID | None],
     counts: Mapping[str, int],
     protected: Collection[int],
-    pinned: Mapping[int, Any],
 ) -> dict[str, Any]:
     moved = [k for k in keys if k in parent_labels and parent_labels[k] != uid_of_key.get(k)]
     return {
@@ -214,7 +211,6 @@ def _diff(
         'moved_items': len(moved),
         'new_items': sum(1 for k in keys if k not in parent_labels),
         'removed_items': sum(1 for k in parent_labels if k not in uid_of_key),
-        'anchored_moves': len(pinned),
         'validated_moves': sum(1 for k in moved if k in protected),
     }
 
@@ -231,7 +227,6 @@ async def run_partition(
     keys: Sequence[int],
     vectors: np.ndarray,
     parent_partition_id: uuid.UUID | None = None,
-    bands: tuple[uuid.UUID, AssignBands] | None = None,
     profile: tuple[uuid.UUID, int] | None = None,
     protected_keys: Collection[int] = frozenset(),
     seed: int = DEFAULT_SEED,
@@ -253,31 +248,19 @@ async def run_partition(
         parent_partition_id=parent_partition_id,
     )
     protos, dispersion = await asyncio.to_thread(_prototypes, pool_keys, fit.labels, scores, fit)
-    band_body = bands[1] if bands else None
-    members: list[PartitionMember] = []
-    uid_of_key: dict[int, uuid.UUID | None] = {}
-    for i, key in enumerate(pool_keys):
-        uid = carry.pinned.get(key) or carry.uid_of_label[int(fit.labels[i])]
-        state = (
-            'assigned'
-            if key in carry.pinned
-            else band_state(float(scores[i]), float(margins[i]), band_body)
+    members = [
+        PartitionMember(
+            key, carry.uid_of_label[int(fit.labels[i])], float(scores[i]), float(margins[i])
         )
-        if state == 'unassigned':
-            members.append(
-                PartitionMember(key, None, 'unassigned', float(scores[i]), float(margins[i]))
-            )
-            uid_of_key[key] = None
-            continue
-        members.append(PartitionMember(key, uid, state, float(scores[i]), float(margins[i])))
-        uid_of_key[key] = uid
+        for i, key in enumerate(pool_keys)
+    ]
+    uid_of_key: dict[int, uuid.UUID | None] = {m.subject_key: m.cluster_uid for m in members}
     parent_labels = await _parent_labels(session, parent_partition_id)
-    diff = _diff(parent_labels, pool_keys, uid_of_key, carry.counts, protected_keys, carry.pinned)
+    diff = _diff(parent_labels, pool_keys, uid_of_key, carry.counts, protected_keys)
     diff['stability'] = carry.stability
     record = PartitionRecord(
         method_version=METHOD_VERSION,
         profile=profile,
-        calibration_id=bands[0] if bands else None,
         input_digest=input_digest(sorted(pool_keys), method, params, seed),
         seed=seed,
         backend='cpu',
@@ -312,7 +295,6 @@ async def run_partition(
         n_clusters=len(carry.uid_of_label),
         diff=diff,
         stability=carry.stability,
-        anchored_moves=int(diff['anchored_moves']),
         validated_moves=int(diff['validated_moves']),
         metrics=dict(record.metrics),
     )

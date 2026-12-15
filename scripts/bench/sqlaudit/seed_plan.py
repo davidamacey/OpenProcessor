@@ -45,8 +45,6 @@ CLASS_EXPONENT: Final = 1.0
 HOLDOUT_PERCENT: Final = 5.0
 CLUSTERS_P1: Final = 20_000
 CLUSTER_EXPONENT: Final = 0.9
-REVIEW_CLUSTER_SHARE: Final = 0.30
-UNASSIGNED_SHARE: Final = 0.01
 PARTITION_ROLES: Final = ('retired', 'serving', 'pending')
 """Three partitions per space, written in this order: the first is replaced by the second, which serves
 once filled; the third is activated and not filled (pending)."""
@@ -99,7 +97,7 @@ def unit(*parts: int) -> float:
     return (mix(*parts) >> 11) / float(1 << 53)
 
 
-S_PHOTO_ITEMS, S_CLASS, S_HUMAN_CLASS, S_CLUSTER, S_MOVE, S_REVIEW, S_UNASSIGNED = range(1, 8)
+S_PHOTO_ITEMS, S_CLASS, S_HUMAN_CLASS, S_CLUSTER, S_MOVE = range(1, 6)
 S_BASE, S_GROUP_BLOCK, S_GROUP_SIZE, S_SCORE, S_JOB, S_EVENT, S_OP = range(8, 15)
 
 
@@ -274,33 +272,22 @@ def clusters_for(items: int) -> int:
     return max(2, round(items * CLUSTERS_P1 / (P1_PHOTOS * MEAN_ITEMS_PER_PHOTO)))
 
 
-def cluster_of(shape: ClusterShape, role: str, base: int) -> int | None:
-    """The cluster (rank, 0 the largest) that the real vector ``base`` falls in for partition ``role``; ``None``: unassigned.
+def cluster_of(shape: ClusterShape, role: str, base: int) -> int:
+    """The cluster (rank, 0 the largest) that the real vector ``base`` falls in for partition ``role``.
 
     Items that are copies of one real vector share a cluster. A partition other than the serving one moves
     :data:`PARTITION_MOVE_SHARE` of the vectors to another cluster."""
-    if unit(S_UNASSIGNED, base) < UNASSIGNED_SHARE:
-        return None
     number = PARTITION_ROLES.index(role) + 1
     moved = unit(S_MOVE, number, base) < PARTITION_MOVE_SHARE[role]
     return shape.pick(unit(S_CLUSTER, base, number if moved else 0))
 
 
-def cluster_in_review(rank: int) -> bool:
-    return unit(S_REVIEW, rank) < REVIEW_CLUSTER_SHARE
-
-
-def membership(
-    shape: ClusterShape, role: str, base: int, item: int
-) -> tuple[int | None, str, float | None, float | None]:
-    """``(cluster rank, state, score, margin)`` of item ``item`` (a copy of vector ``base``) in partition ``role``."""
+def membership(shape: ClusterShape, role: str, base: int, item: int) -> tuple[int, float, float]:
+    """``(cluster rank, score, margin)`` of item ``item`` (a copy of vector ``base``) in partition ``role``;
+    a run places every member, as the product's does."""
     rank = cluster_of(shape, role, base)
-    if rank is None:
-        return None, 'unassigned', None, None
     score = 0.55 + 0.45 * unit(S_SCORE, item)
-    if cluster_in_review(rank):
-        return rank, 'review', round(score * 0.8, 4), round(0.02 + 0.05 * unit(S_SCORE, item, 1), 4)
-    return rank, 'assigned', round(score, 4), round(0.1 + 0.3 * unit(S_SCORE, item, 1), 4)
+    return rank, round(score, 4), round(0.1 + 0.3 * unit(S_SCORE, item, 1), 4)
 
 
 # ---------------------------------------------------------------- the plan of a project

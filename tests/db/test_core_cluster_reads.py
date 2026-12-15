@@ -92,7 +92,7 @@ def _members_world(pg_env) -> tuple[cw.ClusterWorld, uuid.UUID, uuid.UUID]:
         add_cluster(conn, run, uid, 1)
         conn.cursor().executemany(
             'INSERT INTO cluster_memberships (partition_id, project_id, subject_key, cluster_uid, '
-            "state, score) VALUES (%s, %s, %s, %s, 'assigned', %s)",
+            'score) VALUES (%s, %s, %s, %s, %s)',
             [(run, project, k, uid, sc) for k, sc in zip(keys, SCORES, strict=True)],
         )
     return world, run, uid

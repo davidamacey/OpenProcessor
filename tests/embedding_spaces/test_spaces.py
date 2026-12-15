@@ -117,9 +117,7 @@ async def test_promote_of_a_building_space_answers_409(pg_env, catalog) -> None:
     assert (err.value.code, err.value.status) == ('embedding_space_not_ready', 409)
 
 
-async def test_promote_needs_an_evaluation_unless_forced_and_bumps_the_epoch(
-    pg_env, catalog
-) -> None:
+async def test_promote_flips_a_ready_space_and_bumps_the_epoch(pg_env, catalog) -> None:
     project, _ = make_project(pg_env.conninfo('super'))
     async with async_session_factory()() as session:
         await _default_primary(session, project)
@@ -128,10 +126,7 @@ async def test_promote_needs_an_evaluation_unless_forced_and_bumps_the_epoch(
             before = await session.scalar(
                 text('SELECT config_epoch FROM projects WHERE id = :p'), {'p': project}
             )
-        with pytest.raises(EmbeddingSpaceError) as err:
-            await promote(session, project, target=Target.ITEM, key=row.space_key)
-        assert err.value.code == 'embedding_evaluation_missing'
-        result = await promote(session, project, target=Target.ITEM, key=row.space_key, force=True)
+        result = await promote(session, project, target=Target.ITEM, key=row.space_key)
         assert result.primary.role is Role.PRIMARY
         assert result.previous is not None
         assert (result.previous.space_key, result.previous.role) == (
@@ -143,26 +138,6 @@ async def test_promote_needs_an_evaluation_unless_forced_and_bumps_the_epoch(
             primary = await repo.get_primary_space(session, project, Target.ITEM)
         assert primary is not None
         assert primary.space_key == 'mobileclip2_s2_v2'
-
-
-async def test_an_evaluation_run_lets_the_flip_through_without_force(pg_env, catalog) -> None:
-    project, _ = make_project(pg_env.conninfo('super'))
-    async with async_session_factory()() as session:
-        await _default_primary(session, project)
-        row = await _ready(session, project)
-        async with project_tx(session, project):
-            old = await repo.get_primary_space(session, project, Target.ITEM)
-            assert old is not None
-            await session.execute(
-                text(
-                    'INSERT INTO embedding_evaluation_runs (project_id, baseline_space_id, '
-                    'candidate_space_id, protocol, sample_spec, metrics, verdict, created_by) '
-                    "VALUES (:p, :b, :c, 'query_set_v1', '{}', '{}', 'better', 'test')"
-                ),
-                {'p': project, 'b': old.id, 'c': row.id},
-            )
-        result = await promote(session, project, target=Target.ITEM, key=row.space_key)
-    assert result.primary.space_key == row.space_key
 
 
 async def test_at_most_three_live_spaces_per_target(pg_env, catalog) -> None:

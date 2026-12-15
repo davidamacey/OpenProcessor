@@ -4,7 +4,6 @@ import { API_PREFIX, setScopedPrefix } from '$lib/api';
 import {
   buildEmbeddingSpace,
   cancelEmbeddingReindexRun,
-  getEmbeddingEvaluations,
   getEmbeddingModels,
   getEmbeddingReindexRun,
   promoteEmbeddingSpace,
@@ -49,16 +48,6 @@ describe('embedding space wrappers', () => {
     });
   });
 
-  it('the evaluation of a space is read in the project, with the target and the key encoded', async () => {
-    setScopedPrefix(PROJECT);
-    const call = capture({ space_key: 'a/b', evaluations: [] });
-    await getEmbeddingEvaluations('a/b', 'box');
-    expect(call()).toMatchObject({
-      url: `${PROJECT}/embedding/spaces/a%2Fb/evaluations?target=box`,
-      method: 'GET',
-    });
-  });
-
   it('register posts the request with its Idempotency-Key', async () => {
     setScopedPrefix(PROJECT);
     const call = capture();
@@ -85,11 +74,12 @@ describe('embedding space wrappers', () => {
       body: { mode: 'backfill', batch_size: 64 },
     });
     const promote = capture();
-    await promoteEmbeddingSpace('k', 'item', { force: true });
+    await promoteEmbeddingSpace('k', 'item');
     expect(promote()).toMatchObject({
       url: `${PROJECT}/embedding/spaces/k/promote?target=item`,
-      body: { force: true },
+      method: 'POST',
     });
+    expect(promote().body).toBeUndefined();
     const retire = capture();
     await retireEmbeddingSpace('k', 'frame');
     expect(retire()).toMatchObject({

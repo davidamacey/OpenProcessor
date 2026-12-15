@@ -33,7 +33,6 @@ const DEFAULT_ITEM: Required<RawCrop> = {
   cluster: {
     uid: '0b9f9a38-0000-4000-8000-000000000017',
     partition_id: '5e1c0000-0000-4000-8000-000000000001',
-    state: 'assigned',
     score: 0.81,
     margin: 0.12,
     display_no: 17,

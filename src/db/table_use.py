@@ -31,8 +31,8 @@ TABLE_USE: dict[str, tuple[str, str, str]] = {
         'W2.3a',
     ),
     'assist_loop_reviews': (
-        'none: the review routes of issue #512 are not built (drop list Q6)',
-        'none: the blind-audit CHECK is pinned by tests/db/test_assist_loop_schema.py only',
+        'none: the review queue of card F14 (issue #512) is not built yet (kept for it, Q6)',
+        'none: the review queue and metrics routes of card F14; the blind-audit CHECK is pinned by tests',
         'W2.1',
     ),
     'assist_loop_runs': (
@@ -57,7 +57,7 @@ TABLE_USE: dict[str, tuple[str, str, str]] = {
     ),
     'cluster_activation_events': (
         '4F activation transaction (one row per activation, rollback or edit)',
-        'none: an append-only record of activations no route reads yet (drop list Q6)',
+        'none: the audit record an operator reads in SQL to see which partition served when (kept, Q6)',
         'W2.3a',
     ),
     'cluster_activations': (
@@ -65,19 +65,9 @@ TABLE_USE: dict[str, tuple[str, str, str]] = {
         'the cluster serving routes, cluster_fill, the assist loop',
         'W2.3a',
     ),
-    'cluster_backend_validations': (
-        'none: the GPU agreement validation tool is not built (drop list Q6)',
-        'none: cluster_run does not gate the gpu backend on it (drop list Q6)',
-        'W2.3a',
-    ),
-    'cluster_calibrations': (
-        'none: no run passes assignment bands to cluster_run (drop list Q6)',
-        'cluster_partitions.prototype_rows (the band body of a partition, never set)',
-        'W2.3a',
-    ),
     'cluster_identities': (
-        '4F (a new identity per new cluster, a name on human or import anchoring)',
-        'the cluster routes and promotion to a class',
+        'cluster_run (record_partition: a new identity per new cluster, the last partition of a kept one)',
+        'the keys of partition_clusters.cluster_uid and entities.cluster_uid (the uid a cluster keeps across runs)',
         'W2.3a',
     ),
     'cluster_memberships': (
@@ -89,11 +79,6 @@ TABLE_USE: dict[str, tuple[str, str, str]] = {
         'cluster_run (record_partition, 4F)',
         'the cluster routes, the activation transaction, cluster_fill, the assist loop (pinned.partition)',
         'W2.3a',
-    ),
-    'embedding_evaluation_runs': (
-        'none: the evaluation job is not built (drop list Q6)',
-        'the promote gate of a space (flip: refused without a run unless forced) and the evaluations route',
-        'W2.1',
     ),
     'embedding_model_versions': (
         'the catalog sync in db-migrate; the W3 gate G7 writes engine_parity_min_cos once',

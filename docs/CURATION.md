@@ -929,11 +929,10 @@ the space from cannot be read (`embedding_capacity_unknown`); a space that is no
 A clustering run produces a **partition**, a versioned result that never overwrites the serving
 one. `POST /curation/projects/{project}/clusters/runs` starts a run (202) for a target and level
 with a `cluster_profile` (the method, the parameters, CPU or GPU); each cluster has a stable
-`cluster_uid` that survives re-runs, and a member is `assigned`, `review` or `unassigned`.
+`cluster_uid` that survives re-runs, and every member belongs to one cluster.
 Read the result and compare it to the serving one with `GET .../clusters/partitions` and
 `GET .../clusters/partitions/{partition_id}`, then `PUT .../clusters/activation` (202) to serve it;
-a stale activation answers `409 partition_conflict`. Clusters you named or anchored keep their
-members in a later run. New items are placed on the serving partition as they are ingested, and a
+a stale activation answers `409 partition_conflict`. New items are placed on the serving partition as they are ingested, and a
 periodic refresh starts a full run when the project has grown enough (the profile's refresh
 rule; a running auto-label loop holds it). `GET .../clusters` pages the served clusters with
 server-side sort and filters, and `.../clusters/{cluster_uid}/facets` counts one cluster's members.

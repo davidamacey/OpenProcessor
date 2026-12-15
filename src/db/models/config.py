@@ -180,7 +180,6 @@ class ConfigActivationEvent(Base):
     reason: Mapped[str]
     at: Mapped[dt.datetime] = mapped_column(server_default=NOW)
     by: Mapped[str]
-    by_user_key: Mapped[int | None] = user_key_column()
 
 
 class VlmEndpointProbe(Base):

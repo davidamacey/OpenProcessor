@@ -19,20 +19,15 @@ pytestmark = pytest.mark.db
 # (table, constraint, the list it must equal)
 CASES = [
     ('cluster_partitions', 'target', vocab.TARGETS),
-    ('cluster_calibrations', 'target', vocab.TARGETS),
     ('cluster_identities', 'target', vocab.TARGETS),
     ('cluster_activations', 'target', vocab.TARGETS),
     ('cluster_partitions', 'level', vocab.LEVELS),
-    ('cluster_calibrations', 'level', vocab.LEVELS),
     ('cluster_activations', 'level', vocab.LEVELS),
     ('cluster_identities', 'level', vocab.IDENTITY_LEVELS),
     ('cluster_partitions', 'method', vocab.METHODS),
     ('cluster_partitions', 'backend', vocab.BACKENDS),
     ('cluster_partitions', 'status', vocab.PARTITION_STATUSES),
-    ('cluster_memberships', 'state', vocab.MEMBERSHIP_STATES),
     ('partition_clusters', 'transition', vocab.TRANSITIONS),
-    ('cluster_calibrations', 'kind', vocab.CALIBRATION_KINDS),
-    ('cluster_identities', 'name_source', vocab.NAME_SOURCES),
     ('cluster_activation_events', 'reason', vocab.ACTIVATION_REASONS),
 ]
 

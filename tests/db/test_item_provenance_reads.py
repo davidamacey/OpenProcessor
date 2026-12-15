@@ -206,12 +206,12 @@ def _serve_partition(
     add_cluster(conn, serving, moved_to, 8)
     conn.execute(
         'INSERT INTO cluster_memberships (partition_id, project_id, subject_key, cluster_uid, '
-        "state, score, margin) VALUES (%s, %s, %s, %s, 'assigned', 0.8, 0.1)",
+        'score, margin) VALUES (%s, %s, %s, %s, 0.8, 0.1)',
         (serving, project, key['placed'][0], here),
     )
     conn.execute(
-        'INSERT INTO cluster_memberships (partition_id, project_id, subject_key, cluster_uid, '
-        "state) VALUES (%s, %s, %s, NULL, 'unassigned')",
+        'INSERT INTO cluster_memberships (partition_id, project_id, subject_key, cluster_uid) '
+        'VALUES (%s, %s, %s, NULL)',
         (serving, project, key['plain'][0]),
     )
     conn.execute(
@@ -293,20 +293,18 @@ def test_an_item_serves_its_place_in_the_serving_partition(served) -> None:
     assert placed == {
         'uid': str(ids['here']),
         'partition_id': str(ids['serving']),
-        'state': 'assigned',
         'score': pytest.approx(0.8),
         'margin': pytest.approx(0.1),
         'display_no': 3,
     }
     assert detail('plain')['cluster']['uid'] is None
-    assert detail('plain')['cluster']['state'] == 'unassigned'
 
 
 def test_a_move_shows_while_its_partition_serves_and_not_after(served) -> None:
     detail, _, _, ids = served
     moved = detail('moved')['cluster']
     assert moved['uid'] == str(ids['moved_to'])
-    assert (moved['display_no'], moved['state']) == (8, 'assigned')
+    assert moved['display_no'] == 8
     assert detail('elsewhere')['cluster'] is None
     assert detail('machine')['cluster'] is None
 

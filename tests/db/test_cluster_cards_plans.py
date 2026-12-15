@@ -63,10 +63,10 @@ def seeded(pg):
         )
         conn.execute(
             'INSERT INTO cluster_memberships (partition_id, project_id, subject_key, cluster_uid, '
-            'state, score) '
-            'SELECT %s, %s, %s + g, md5((g %% %s)::text)::uuid, %s, (g %% 1000) / 1000.0 '
+            'score) '
+            'SELECT %s, %s, %s + g, md5((g %% %s)::text)::uuid, (g %% 1000) / 1000.0 '
             'FROM generate_series(1, %s) g',
-            (partition, project, first, CLUSTERS, 'assigned', MEMBERS),
+            (partition, project, first, CLUSTERS, MEMBERS),
         )
         conn.execute(
             'INSERT INTO cluster_activations (project_id, target, level, embedding_field, '

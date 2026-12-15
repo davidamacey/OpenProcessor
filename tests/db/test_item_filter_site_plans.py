@@ -192,8 +192,8 @@ def test_the_cluster_terms_read_the_serving_partition_once_and_its_memberships_b
         uid = make_identity(conn, project)
         add_cluster(conn, partition, uid, 1)
         conn.execute(
-            'INSERT INTO cluster_memberships (partition_id, project_id, subject_key, cluster_uid, state, score) '
-            "SELECT %s, project_id, item_key, %s, 'assigned', (item_key %% 100) / 100.0 FROM item_state "
+            'INSERT INTO cluster_memberships (partition_id, project_id, subject_key, cluster_uid, score) '
+            'SELECT %s, project_id, item_key, %s, (item_key %% 100) / 100.0 FROM item_state '
             'WHERE project_id = %s',
             (partition, uid, project),
         )

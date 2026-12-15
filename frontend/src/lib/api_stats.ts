@@ -114,7 +114,6 @@ export interface DatasetStats {
     /** How many clusters the last auto-label run itself made (null: no run). */
     last_run_cluster_count?: number | null;
     residual_count: number;
-    noise_count: number;
     method: string | null;
   };
   /** v0.4.0: items with and without a vector, and the served per-state

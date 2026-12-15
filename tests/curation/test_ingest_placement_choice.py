@@ -31,10 +31,7 @@ def written(monkeypatch: pytest.MonkeyPatch) -> list[Any]:
     rows: list[Any] = []
 
     async def place_new(*_a: Any, item_ids: list[str], **_k: Any) -> list[Placement]:
-        return [
-            Placement(item_id, PARTITION, uuid.uuid4(), 'assigned', 0.9, 0.2)
-            for item_id in item_ids
-        ]
+        return [Placement(item_id, PARTITION, uuid.uuid4(), 0.9, 0.2) for item_id in item_ids]
 
     async def insert_memberships(_session: Any, _project: Any, new: list[Any]) -> int:
         rows.extend(new)

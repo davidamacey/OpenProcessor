@@ -239,23 +239,6 @@
             "default": null,
             "title": "Score"
           },
-          "state": {
-            "anyOf": [
-              {
-                "enum": [
-                  "assigned",
-                  "review",
-                  "unassigned"
-                ],
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "State"
-          },
           "uid": {
             "anyOf": [
               {

@@ -195,16 +195,12 @@ async def place_created(
     if not placements:
         return
     new = [
-        NewMembership(p.partition_id, key, p.cluster_uid, p.state, p.score, p.margin)
+        NewMembership(p.partition_id, key, p.cluster_uid, p.score, p.margin)
         for key, p in zip(keys, placements, strict=True)
     ]
     await insert_memberships(session, project, new)
     await tally_placements(
         session,
         project,
-        {
-            m.item_key: [Membership(m.partition_id, m.cluster_uid, m.score)]
-            for m in new
-            if m.cluster_uid is not None
-        },
+        {m.item_key: [Membership(m.partition_id, m.cluster_uid, m.score)] for m in new},
     )

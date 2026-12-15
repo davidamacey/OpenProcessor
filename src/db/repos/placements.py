@@ -28,8 +28,7 @@ if TYPE_CHECKING:
 class NewMembership:
     partition_id: uuid.UUID
     item_key: int
-    cluster_uid: uuid.UUID | None
-    state: str
+    cluster_uid: uuid.UUID
     score: float
     margin: float
 
@@ -49,7 +48,6 @@ async def insert_memberships(
                     'project_id': project_id,
                     'subject_key': r.item_key,
                     'cluster_uid': r.cluster_uid,
-                    'state': r.state,
                     'score': r.score,
                     'margin': r.margin,
                 }

@@ -28,7 +28,6 @@ export function crop(id: string, extra: Partial<Crop> = {}): Crop {
     cluster: {
       uid: 'cluster-uid-42',
       partition_id: 'partition-1',
-      state: 'assigned',
       score: null,
       margin: null,
     },

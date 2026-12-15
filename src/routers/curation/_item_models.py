@@ -22,7 +22,6 @@ class ClusterRef(BaseModel):
 
     uid: str | None = None
     partition_id: str
-    state: Literal['assigned', 'review', 'unassigned'] | None = None
     score: float | None = None
     margin: float | None = None
     display_no: int | None = Field(

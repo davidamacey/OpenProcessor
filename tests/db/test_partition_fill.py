@@ -87,16 +87,14 @@ async def test_a_filling_partition_answers_filling_and_never_a_partial_count(
     assert filling is not None
     assert filling.filling is True
     assert filling.serving is first_activation
-    assert (filling.n_items, filling.n_clusters, filling.n_review, filling.n_unassigned) == (
-        None, None, None, None,
-    )  # fmt: skip
+    assert (filling.n_items, filling.n_clusters) == (None, None)
     served = await fill.fill_and_serve(async_session_factory(), w.project, w.pending, timeout_s=30)
     assert served == fill.SERVING
     done = await _view(w.project, w.pending)
     assert done is not None
     assert done.filling is False
     assert done.serving is True
-    assert (done.n_items, done.n_clusters, done.n_review, done.n_unassigned) == (6, 2, 3, 1)
+    assert (done.n_items, done.n_clusters) == (6, 2)
 
 
 @pytest.mark.asyncio
@@ -131,7 +129,7 @@ def test_the_fill_reads_one_partition_by_an_index_at_size(pg_env) -> None:
             add_cluster(conn, partition, uid, 1)
             conn.execute(
                 'INSERT INTO cluster_memberships (partition_id, project_id, subject_key, cluster_uid, '
-                "state, score) SELECT %s, %s, g, %s, 'assigned', 0.5 FROM generate_series(1, 4000) g",
+                'score) SELECT %s, %s, g, %s, 0.5 FROM generate_series(1, 4000) g',
                 (partition, project, uid),
             )
             target = target or partition

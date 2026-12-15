@@ -4,13 +4,11 @@
  * build is followed through the served re-index run until its job leaves the active statuses: the
  * ones started here (the 202 names its `run_id`) and, because the served space list names each
  * space's newest run and its status, the ones started anywhere else. Every refusal is the server's:
- * the controller keeps its code and message and decides nothing (a promote that lacks an evaluation
- * is `embedding_evaluation_missing`, and only that code offers `force`).
+ * the controller keeps its code and message and decides nothing.
  */
 import {
   buildEmbeddingSpace,
   cancelEmbeddingReindexRun,
-  getEmbeddingEvaluations,
   getEmbeddingModels,
   getEmbeddingReindexRun,
   getEmbeddingSpaces,
@@ -24,7 +22,6 @@ import { pollWhile } from '$lib/jobs/followJob';
 import { jobPhase } from '$lib/jobs/jobPhase';
 import type {
   EmbeddingBuildMode,
-  EmbeddingEvaluationList,
   EmbeddingModelEntry,
   EmbeddingReindexRun,
   EmbeddingSpaceRegisterRequest,
@@ -36,7 +33,6 @@ import type {
 export interface EmbeddingSpacesDeps {
   getEmbeddingSpaces: typeof getEmbeddingSpaces;
   getEmbeddingModels: typeof getEmbeddingModels;
-  getEmbeddingEvaluations: typeof getEmbeddingEvaluations;
   registerEmbeddingSpace: typeof registerEmbeddingSpace;
   buildEmbeddingSpace: typeof buildEmbeddingSpace;
   promoteEmbeddingSpace: typeof promoteEmbeddingSpace;
@@ -69,9 +65,6 @@ export class EmbeddingSpacesState {
   runs = $state<Record<string, EmbeddingReindexRun>>({});
   /** The run being followed for each space, until its job ends. */
   following = $state<Record<string, string>>({});
-  /** The served evaluation of each space whose evaluation was opened, by `spaceRunKey`. */
-  evaluations = $state<Record<string, EmbeddingEvaluationList>>({});
-  evaluationErrors = $state<Record<string, string>>({});
   busy = $state(false);
   /** The refusal of the last write; null after a success. */
   refusal = $state<Refusal | null>(null);
@@ -136,31 +129,6 @@ export class EmbeddingSpacesState {
     return spaceRunKey(space) in this.following;
   }
 
-  evaluationOf(space: SpaceId): EmbeddingEvaluationList | null {
-    return this.evaluations[spaceRunKey(space)] ?? null;
-  }
-
-  evaluationErrorOf(space: SpaceId): string | null {
-    return this.evaluationErrors[spaceRunKey(space)] ?? null;
-  }
-
-  /** Reads the served evaluation of a space; a failed read is kept as served for the dialog. */
-  async loadEvaluation(space: SpaceId): Promise<void> {
-    const key = spaceRunKey(space);
-    try {
-      const read = this.#deps.getEmbeddingEvaluations ?? getEmbeddingEvaluations;
-      this.evaluations = {
-        ...this.evaluations,
-        [key]: await read(space.space_key, space.target),
-      };
-      const { [key]: _gone, ...rest } = this.evaluationErrors;
-      this.evaluationErrors = rest;
-    } catch (e) {
-      if ((e as Error)?.name === 'AbortError') return;
-      this.evaluationErrors = { ...this.evaluationErrors, [key]: apiErrorText(e) };
-    }
-  }
-
   clearRefusal(): void {
     this.refusal = null;
   }
@@ -194,12 +162,11 @@ export class EmbeddingSpacesState {
     );
   }
 
-  promote(space: EmbeddingSpaceView, force: boolean): Promise<boolean> {
+  promote(space: EmbeddingSpaceView): Promise<boolean> {
     return this.#write(async () => {
       await (this.#deps.promoteEmbeddingSpace ?? promoteEmbeddingSpace)(
         space.space_key,
         space.target,
-        { force },
       );
       await this.loadSpaces();
     });

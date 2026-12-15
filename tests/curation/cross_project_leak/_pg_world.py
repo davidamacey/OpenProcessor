@@ -80,9 +80,9 @@ def _partition(conn: Any, project: uuid.UUID) -> uuid.UUID:
     )
     for key, owner in ((1, uid), (2, None)):
         conn.execute(
-            'INSERT INTO cluster_memberships (partition_id, subject_key, cluster_uid, state) '
-            'VALUES (%s, %s, %s, %s)',
-            (partition, key, owner, 'assigned' if owner else 'unassigned'),
+            'INSERT INTO cluster_memberships (partition_id, subject_key, cluster_uid) '
+            'VALUES (%s, %s, %s)',
+            (partition, key, owner),
         )
     conn.execute("UPDATE cluster_partitions SET status = 'ready' WHERE id = %s", (partition,))
     return partition

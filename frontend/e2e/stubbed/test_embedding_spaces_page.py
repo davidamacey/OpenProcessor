@@ -4,13 +4,12 @@
      encoder catalog with the reason an unavailable one cannot be used.
   2. `test_register_follows_the_served_run_to_its_end` — Register posts the chosen encoder with an
      Idempotency-Key; the run's job status and counts are the served ones, then the list re-reads.
-  3. `test_promote_refusals_are_served_and_force_waives_only_a_missing_evaluation`.
+  3. `test_a_promote_refusal_is_served_and_a_retry_promotes` — no body is sent; the refusal is the server's.
   4. `test_restart_retire_and_cancel` — the build mode, the target in the query, abandon.
   5. `test_primary_offers_neither_promote_nor_retire`.
   6. `test_page_fits_430`.
   7. `test_a_build_started_elsewhere_is_followed_from_the_list` — the list names the running run; the
      page follows it, offers Cancel build and re-reads the list when the job ends.
-  8. `test_the_served_evaluation_is_shown_on_the_row_and_in_the_promote_step`.
 
 Set OP_E2E_SHOT_DIR to also save full-page screenshots (1600 and 430 px).
 """
@@ -137,10 +136,7 @@ def start(**over: Any) -> dict[str, Any]:
 
 
 def serve_spaces(stub: Any, spaces: list[dict[str, Any]] | None = None) -> dict[str, Any]:
-    state: dict[str, Any] = {
-        'spaces': spaces or [PRIMARY, CANDIDATE, BOX_PRIMARY],
-        'evaluations': {},
-    }
+    state: dict[str, Any] = {'spaces': spaces or [PRIMARY, CANDIDATE, BOX_PRIMARY]}
     stub.on('GET', r'(?<!/stats)/classes(\?|$)', {'classes': []})
     stub.on(
         'GET',
@@ -148,40 +144,7 @@ def serve_spaces(stub: Any, spaces: list[dict[str, Any]] | None = None) -> dict[
         lambda _r, _m: (200, fill('EmbeddingSpaceListResponse', spaces=state['spaces'])),
     )
     stub.on('GET', r'/embedding/models$', MODELS)
-
-    def evaluations(request: Any, _m: Any):
-        key = request.url.split('/embedding/spaces/')[1].split('/')[0]
-        return (200, state['evaluations'].get(key) or evaluation_list(key, []))
-
-    stub.on('GET', r'/embedding/spaces/[^/]+/evaluations(\?|$)', evaluations)
     return state
-
-
-def evaluation_list(key: str, runs: list[dict[str, Any]]) -> dict[str, Any]:
-    return fill(
-        'EmbeddingEvaluationListResponse',
-        space_key=key,
-        target='item',
-        primary_space_key='pe_core_v1_1024',
-        evaluated_against_primary=any(r['counts_for_promote'] for r in runs),
-        evaluations=runs,
-    )
-
-
-def evaluation_run(verdict: str, against_primary: bool = True) -> dict[str, Any]:
-    return fill(
-        'EmbeddingEvaluationView',
-        id=f'ev-{verdict}',
-        baseline_space_key='pe_core_v1_1024' if against_primary else 'older_v1',
-        candidate_space_key='mobileclip2_s2_v1_512',
-        protocol='label_consistency_v1',
-        verdict=verdict,
-        metrics={'recall_at_10': {'baseline': 0.7123, 'candidate': 0.78}, 'mrr': 0.41},
-        sample_spec={'seed': 7, 'n': 2000},
-        counts_for_promote=against_primary,
-        created_at='2026-11-11T09:00:00Z',
-        created_by='api',
-    )
 
 
 def open_page(page: Any, app_url: str) -> None:
@@ -271,15 +234,12 @@ def test_register_follows_the_served_run_to_its_end(stub, page, app_url):
     expect(new_row.get_by_test_id('space-status')).to_have_text('Ready')
 
 
-def test_promote_refusals_are_served_and_force_waives_only_a_missing_evaluation(
-    stub, page, app_url
-):
+def test_a_promote_refusal_is_served_and_a_retry_promotes(stub, page, app_url):
     serve_spaces(stub, [PRIMARY, {**CANDIDATE, 'status': 'building', 'ready_at': None}])
     promotes: list[Any] = []
 
     def promote(request: Any, _m: Any):
-        body = request.post_data_json
-        promotes.append((request.url, body))
+        promotes.append((request.url, request.post_data))
         if len(promotes) == 1:
             return (
                 409,
@@ -287,16 +247,6 @@ def test_promote_refusals_are_served_and_force_waives_only_a_missing_evaluation(
                     'detail': {
                         'error': 'embedding_space_not_ready',
                         'message': 'mobileclip2_s2_v1_512 is building, not ready',
-                    }
-                },
-            )
-        if not body['force']:
-            return (
-                409,
-                {
-                    'detail': {
-                        'error': 'embedding_evaluation_missing',
-                        'message': 'no evaluation of mobileclip2_s2_v1_512 against pe_core_v1_1024; run one or pass force',
                     }
                 },
             )
@@ -319,21 +269,12 @@ def test_promote_refusals_are_served_and_force_waives_only_a_missing_evaluation(
     refusal = dialog.get_by_test_id('space-refusal')
     expect(refusal).to_contain_text('is building, not ready')
     expect(refusal).to_have_attribute('data-code', 'embedding_space_not_ready')
-    expect(dialog.get_by_test_id('promote-force')).to_have_count(
-        0
-    )  # force never waives "not ready"
     shot(page, 'embedding-promote-not-ready', widths=SHOT_WIDTHS)
 
-    dialog.get_by_role('button', name='Promote', exact=True).click()
-    refusal = dialog.get_by_test_id('space-refusal')
-    expect(refusal).to_have_attribute('data-code', 'embedding_evaluation_missing')
-    expect(refusal).to_contain_text('run one or pass force')
-    shot(page, 'embedding-promote-evaluation-missing', widths=SHOT_WIDTHS)
-    dialog.get_by_test_id('promote-force').check()
     with expect_handled(page, lambda r: r.method == 'POST'):
-        dialog.get_by_role('button', name='Promote without an evaluation').click()
+        dialog.get_by_role('button', name='Promote', exact=True).click()
     assert promotes[0][0].endswith('/promote?target=item')
-    assert [p[1] for p in promotes] == [{'force': False}, {'force': False}, {'force': True}]
+    assert [p[1] for p in promotes] == [None, None]
     expect(page.get_by_role('dialog')).to_have_count(0)
 
 
@@ -478,40 +419,6 @@ def test_a_build_started_elsewhere_is_followed_from_the_list(stub, page, app_url
     expect(fresh.get_by_test_id('last-run-status')).to_have_text('completed')
     expect(fresh.get_by_test_id('run-status')).to_have_count(0)
     assert reads['n'] == 2
-
-
-def test_the_served_evaluation_is_shown_on_the_row_and_in_the_promote_step(stub, page, app_url):
-    state = serve_spaces(stub, [PRIMARY, CANDIDATE])
-    open_page(page, app_url)
-
-    # nothing recorded: said as served, no verdict is made up
-    row(page, 'mobileclip2_s2_v1_512').get_by_test_id('space-evaluation-open').click()
-    dialog = page.get_by_role('dialog')
-    expect(dialog.get_by_test_id('evaluation-summary')).to_contain_text('No evaluation of')
-    expect(dialog.get_by_test_id('evaluation-run')).to_have_count(0)
-    dialog.get_by_role('button', name='Close').click()
-
-    state['evaluations']['mobileclip2_s2_v1_512'] = evaluation_list(
-        'mobileclip2_s2_v1_512', [evaluation_run('better'), evaluation_run('tie', False)]
-    )
-    row(page, 'mobileclip2_s2_v1_512').get_by_test_id('space-evaluation-open').click()
-    dialog = page.get_by_role('dialog')
-    runs = dialog.get_by_test_id('evaluation-run')
-    expect(runs).to_have_count(2)
-    expect(runs.first.get_by_test_id('evaluation-verdict')).to_have_text('better')
-    expect(runs.first.get_by_test_id('evaluation-counts')).to_be_visible()
-    expect(runs.nth(1).get_by_test_id('evaluation-counts')).to_have_count(0)
-    expect(runs.first.get_by_test_id('evaluation-metric')).to_have_text(['0.7123', '0.78', '0.41'])
-    expect(dialog.get_by_test_id('evaluation-summary')).to_contain_text(
-        'One is against the current primary'
-    )
-    shot(page, 'embedding-evaluation', widths=SHOT_WIDTHS)
-    dialog.get_by_role('button', name='Close').click()
-
-    row(page, 'mobileclip2_s2_v1_512').get_by_role('button', name='Promote').click()
-    promote = page.get_by_role('dialog')
-    expect(promote.get_by_test_id('evaluation-run')).to_have_count(2)
-    shot(page, 'embedding-promote-with-evaluation', widths=SHOT_WIDTHS)
 
 
 def test_a_missing_count_or_size_is_said_in_words_not_a_dash(stub, page, app_url):

@@ -50,9 +50,9 @@ def downgrade_sql() -> str:
     return _render('downgrade')
 
 
-def test_the_revision_chains_on_0097_and_is_the_one_head() -> None:
+def test_the_revision_chains_on_0097() -> None:
     module = importlib.import_module(MODULE)
-    assert module.revision == '0098_drop_unused_schema' == HEAD
+    assert module.revision == '0098_drop_unused_schema'
     assert len(module.revision) <= 32, 'alembic_version.version_num is VARCHAR(32)'
     assert module.down_revision == '0097_live_keys_active_jobs'
     named = {
@@ -61,7 +61,7 @@ def test_the_revision_chains_on_0097_and_is_the_one_head() -> None:
         if (m := re.search(r"^revision = '(\w+)'", f.read_text(), flags=re.M))
     }
     assert module.down_revision in named
-    assert code_head() == HEAD
+    assert code_head() == HEAD != module.revision
 
 
 def test_the_upgrade_drops_exactly_the_planned_table_and_columns_and_may_be_replayed() -> None:

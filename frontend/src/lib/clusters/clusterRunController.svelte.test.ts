@@ -20,8 +20,6 @@ function partition(over: Partial<ClusterPartitionView> = {}): ClusterPartitionVi
     parent_partition_id: null,
     n_clusters: 12,
     n_items: 900,
-    n_review: 0,
-    n_unassigned: 3,
     metrics: {},
     diff: null,
     created_at: '2026-11-08T10:00:00Z',

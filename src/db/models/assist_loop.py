@@ -69,14 +69,8 @@ _RUN_FK = 'assist_loop_runs.id'
 class AssistLoopRun(Base):
     __tablename__ = 'assist_loop_runs'
     __table_args__ = (
-        ForeignKeyConstraint(
-            ['preset_config_id', 'preset_revision'],
-            ['config_revisions.config_id', 'config_revisions.revision'],
-            name='fk_assist_loop_runs_preset',
-        ),
         check('strategy', in_list('strategy', STRATEGIES)),
         check('stop_reason', in_list('stop_reason', STOP_REASONS)),
-        check('preset_pair', '(preset_config_id IS NULL) = (preset_revision IS NULL)'),
         Index('ix_assist_loop_runs_project', 'project_id', text('created_at DESC')),
     )
 
@@ -84,8 +78,6 @@ class AssistLoopRun(Base):
     project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey('projects.id', ondelete='CASCADE'))
     # No ON DELETE rule: a job that a run still references is never pruned.
     job_id: Mapped[uuid.UUID] = mapped_column(ForeignKey('jobs.id'), unique=True)
-    preset_config_id: Mapped[uuid.UUID | None]
-    preset_revision: Mapped[int | None] = mapped_column(Integer)
     request: Mapped[Any] = mapped_column(JSONB)
     strategy: Mapped[str]
     seed: Mapped[int] = mapped_column(BigInteger)
@@ -317,6 +309,5 @@ class VlmUsageHourly(Base):
 # revision 0055: the foreign keys a delete of the referenced row (a job, a project, a partition) looks
 # up, each by its own index instead of a scan of this table
 fk_index_on(VlmUsageHourly.endpoint_config_id)
-fk_index_on(AssistLoopRun.preset_config_id, partial=True)
 fk_index_on(AssistLoopNode.label_op_id, partial=True)
 fk_index_on(AssistLoopReview.label_op_id, partial=True)

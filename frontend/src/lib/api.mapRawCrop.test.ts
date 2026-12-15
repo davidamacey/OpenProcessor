@@ -101,7 +101,6 @@ describe('mapRawCrop full field mapping', () => {
       cluster: {
         uid: 'u',
         partition_id: 'p',
-        state: 'assigned',
         score: 0,
         margin: 0,
         display_no: null,

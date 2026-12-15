@@ -37,7 +37,6 @@ MemberStateName = Literal['eligible', 'locked', 'holdout', 'excluded']
 type SessionFactory = Callable[[], AbstractAsyncContextManager[AsyncSession]]
 """Opens a session scoped to the run's project (the job's ``ctx.session``, or a route's
 ``project_tx``)."""
-ASSIGNED = reads.ASSIGNED
 PINNED_KIND = 'serving_partition'
 
 
@@ -287,7 +286,6 @@ class PartitionReader:
 
 
 __all__ = [
-    'ASSIGNED',
     'PINNED_KIND',
     'ClusterRoot',
     'MemberState',

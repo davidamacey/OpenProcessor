@@ -119,7 +119,6 @@ def test_dashboard_labeled_breakdown_shows_the_served_rows_with_imports(stub, pa
             'last_run_at': None,
             'cluster_count': 0,
             'residual_count': 0,
-            'noise_count': 0,
             'method': None,
         },
     }

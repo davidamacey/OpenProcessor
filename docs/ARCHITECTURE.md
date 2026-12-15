@@ -519,22 +519,23 @@ immutable result (`cluster_partitions`) for a target (`item`, `region_box`, `fac
 a level (`class`, `identity`, `scene`), made by a method (IVF k-means, mini-batch k-means,
 union-find, detector class, or a human `edit`) on a named embedding field, with its parameters,
 seed, input digest, backend (`cpu` or `gpu`), counts and stage durations. Memberships
-(`cluster_memberships`) carry a state per member: `assigned`, `review` or `unassigned`, with a
-score and a margin from the calibration (`cluster_calibrations`) of that partition.
+(`cluster_memberships`) put each member in one cluster with its score (cosine to the cluster's
+prototype) and margin (to the nearest other prototype); a clustering run and the ingest placement
+place every member.
 
 - **Stable identity.** A cluster has a `cluster_uid` (`cluster_identities`) that survives re-runs:
   a new run matches its clusters to the parent partition's by member overlap (Hungarian
   assignment on Jaccard) and a matched cluster keeps its uid, with a transition recorded
-  (`new`, `survived`, `split`, `merged`, `absorbed`). A cluster a person named or anchored is
-  pinned: its members stay, and a run that had to override pins is kept out of auto-activation.
+  (`new`, `survived`, `split`, `merged`, `absorbed`). A run that moved a validated member is kept
+  out of auto-activation.
 - **The assigner.** New items are placed incrementally at the serving partition's nearest
-  prototype with the calibrated bands (`cluster_assigned_by: incremental`); a periodic refresh
+  prototype (`cluster_assigned_by: incremental`); a periodic refresh
   (`op.periodic.cluster_refresh`) starts a full run when enough has changed. A running
   auto-label loop holds the refresh.
 - **Activation.** A finished partition is pending; `PUT /curation/projects/{project}/clusters/activation`
   (202) moves it to serving in one transaction (409 `partition_conflict` if the caller did not
   see the current serving partition) and a fenced projection writes the served assignment onto
-  items and boxes (`cluster_partition_id`, `cluster_uid`, `cluster_state`, `cluster_score`,
+  items and boxes (`cluster_partition_id`, `cluster_uid`, `cluster_score`,
   `cluster_margin`, `cluster_assigned_by`). `GET .../clusters`, `.../clusters/{cluster_uid}/facets`,
   `.../clusters/partitions` and `.../clusters/partitions/{partition_id}` read it.
   `POST .../clusters/runs` starts a run; profiles are `cluster_profiles` documents.
@@ -708,7 +709,7 @@ write time.
 
 Cluster projection (the served partition written onto items and boxes) and the
 near-duplicate projection are written beside the folded state, never over a claim; a run that finished after a human moved a box or set a class cannot
-overwrite it. A cluster a person named or anchored keeps its members in a re-run.
+overwrite it.
 
 ---
 

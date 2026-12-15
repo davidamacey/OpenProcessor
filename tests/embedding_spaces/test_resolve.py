@@ -85,9 +85,7 @@ async def test_a_flip_is_seen_after_one_epoch_poll(pg_env, catalog) -> None:
                 session, project, target=Target.ITEM, key=row.space_key, prepare=_noop
             )
             await spaces.mark_ready(session, project, target=Target.ITEM, key=row.space_key)
-            flipped = await promote(
-                session, project, target=Target.ITEM, key=row.space_key, force=True
-            )
+            flipped = await promote(session, project, target=Target.ITEM, key=row.space_key)
         # the poll reports the old epoch: the cache is still valid
         resolve.note_config_epoch(slug, flipped.config_epoch - 1)
         assert (await resolve.embedding_space(Target.ITEM)).space_key == 'pe_core_l14_336_v1'
@@ -117,7 +115,7 @@ async def test_without_a_poll_the_epoch_is_read_each_call(pg_env, catalog) -> No
                 session, project, target=Target.ITEM, key=row.space_key, prepare=_noop
             )
             await spaces.mark_ready(session, project, target=Target.ITEM, key=row.space_key)
-            await promote(session, project, target=Target.ITEM, key=row.space_key, force=True)
+            await promote(session, project, target=Target.ITEM, key=row.space_key)
         assert (await resolve.embedding_space(Target.ITEM)).space_key == 'mobileclip2_s2_v2'
 
 

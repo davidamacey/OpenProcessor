@@ -86,33 +86,6 @@ class EmbeddingSpaceView(BaseModel):
     run_status_label: str | None = Field(default=None, description='Words for `run_status`.')
 
 
-class EmbeddingEvaluationView(BaseModel):
-    id: str
-    baseline_space_key: str
-    candidate_space_key: str
-    protocol: str
-    verdict: str = Field(description='better, tie, worse or inconclusive.')
-    metrics: dict[str, Any] = Field(description='Stored as written by the evaluation protocol.')
-    sample_spec: dict[str, Any] = Field(description='Seed, strata and size of the sample.')
-    counts_for_promote: bool = Field(
-        description='The baseline is the current primary: the run a promote asks for.'
-    )
-    job_id: str | None
-    created_at: dt.datetime
-    created_by: str
-
-
-class EmbeddingEvaluationListResponse(BaseModel):
-    space_key: str
-    target: Target
-    primary_space_key: str | None = Field(description="The target's primary space now.")
-    evaluated_against_primary: bool = Field(
-        description='A run compares this space with the current primary; a promote does not '
-        'answer embedding_evaluation_missing.'
-    )
-    evaluations: list[EmbeddingEvaluationView] = Field(description='Newest first.')
-
-
 class EmbeddingSpaceListResponse(BaseModel):
     spaces: list[EmbeddingSpaceView]
 
@@ -131,12 +104,6 @@ class EmbeddingBuildRequest(BaseModel):
 
     mode: Literal['build', 'backfill'] = 'backfill'
     batch_size: int = Field(default=64, ge=1, le=512)
-
-
-class EmbeddingPromoteRequest(BaseModel):
-    model_config = ConfigDict(extra='forbid')
-
-    force: bool = Field(default=False, description='Waive the evaluation requirement (owner call).')
 
 
 class EmbeddingSpaceStartResponse(BaseModel):

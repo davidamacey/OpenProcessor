@@ -1,2 +1,1 @@
 # A Python test with no assertion of its own (plan 20, G2); each line is one test and its own reason; only shrinks.
-tests/db/test_cluster_calibration_scope.py::test_the_deployment_scope_writes_a_project_calibration#no-assertion	1	"the deployment scope writes a project calibration": the statements run against the database raise if a constraint, trigger or policy refuses them, and no row is read back

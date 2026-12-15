@@ -1,7 +1,7 @@
 """Incremental placement of a new item by the serving partition (plan 5.2, 7.1; L1c).
 
 Incremental assignment is not a job: the ingest commit places each new item at the serving
-partition's nearest prototype with the calibrated bands and writes its ``cluster_memberships`` row
+partition's nearest prototype and writes its ``cluster_memberships`` row
 (``src.services.curation.ingest_index``). Prototypes are read from PostgreSQL once per
 partition (an immutable row set, so a cached copy can never be stale) and kept in a small
 in-process cache.
@@ -12,10 +12,9 @@ from __future__ import annotations
 import uuid
 from collections import OrderedDict
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 import numpy as np
-from pydantic import BaseModel, ConfigDict, Field
 
 from src.core.logging import get_logger
 from src.db.repos import cluster_activations, cluster_partitions
@@ -33,35 +32,11 @@ PROTOTYPE_CACHE_SIZE = 8
 SIM_CHUNK = 20_000
 
 
-class AssignBands(BaseModel):
-    """Body of a ``cluster_calibrations`` row of kind ``assign_bands``."""
-
-    model_config = ConfigDict(extra='forbid')
-
-    assign_min: float = Field(ge=-1.0, le=1.0)
-    """Score at or above which (with the margin) an item is ``assigned``."""
-    review_min: float = Field(ge=-1.0, le=1.0)
-    """Score at or above which a weaker item is ``review``; below it ``unassigned``."""
-    min_margin: float = Field(default=0.0, ge=0.0, le=2.0)
-
-
-def band_state(score: float, margin: float, bands: AssignBands | None) -> str:
-    """``assigned`` without a calibration (today's behaviour); else by the calibrated bands."""
-    if bands is None:
-        return 'assigned'
-    if score >= bands.assign_min and margin >= bands.min_margin:
-        return 'assigned'
-    if score >= bands.review_min:
-        return 'review'
-    return 'unassigned'
-
-
 @dataclass(frozen=True)
 class Placement:
     item_id: str
     partition_id: uuid.UUID
-    cluster_uid: uuid.UUID | None
-    state: str
+    cluster_uid: uuid.UUID
     score: float
     margin: float
     assigned_by: str = ASSIGNED_BY
@@ -73,7 +48,6 @@ class PrototypeSet:
     uids: tuple[uuid.UUID, ...]
     matrix: np.ndarray
     """One unit-norm row per prototype; ``uids[i]`` is the owner of row ``i``."""
-    bands: AssignBands | None
 
 
 _cache: OrderedDict[uuid.UUID, PrototypeSet] = OrderedDict()
@@ -100,7 +74,7 @@ async def load_prototypes(session: AsyncSession, partition_id: uuid.UUID) -> Pro
     rows = await cluster_partitions.prototype_rows(session, partition_id)
     uids: list[uuid.UUID] = []
     vectors: list[list[float]] = []
-    for uid, prototypes, _ in rows:
+    for uid, prototypes in rows:
         for prototype in prototypes or ():
             vector = prototype.get('vector')
             if vector:
@@ -110,9 +84,7 @@ async def load_prototypes(session: AsyncSession, partition_id: uuid.UUID) -> Pro
         return None
     matrix = np.asarray(vectors, dtype=np.float32)
     matrix /= np.maximum(np.linalg.norm(matrix, axis=1, keepdims=True), 1e-12)
-    body: Any = rows[0][2]
-    bands = AssignBands.model_validate(body) if body else None
-    found = PrototypeSet(partition_id, tuple(uids), matrix, bands)
+    found = PrototypeSet(partition_id, tuple(uids), matrix)
     _cache[partition_id] = found
     while len(_cache) > PROTOTYPE_CACHE_SIZE:
         _cache.popitem(last=False)
@@ -159,7 +131,7 @@ async def place_new(
     item_ids: Sequence[str],
     vectors: np.ndarray,
 ) -> list[Placement]:
-    """Place new items by the serving partition's prototypes with its calibrated bands.
+    """Place each new item in the cluster of the serving partition's nearest prototype.
 
     Empty when the project has no serving partition for ``target``: nothing to place into, and
     the caller writes no cluster field (an unclustered project behaves as it does today).
@@ -184,20 +156,16 @@ async def place_new(
             prototype_dim=int(prototypes.matrix.shape[1]),
         )
         return []
-    placements = []
-    for item_id, (row, score, margin) in zip(
-        item_ids, place_vectors(prototypes, vectors), strict=True
-    ):
-        state = band_state(score, margin, prototypes.bands)
-        uid = None if state == 'unassigned' else prototypes.uids[row]
-        placements.append(Placement(item_id, partition_id, uid, state, score, margin))
-    return placements
+    return [
+        Placement(item_id, partition_id, prototypes.uids[row], score, margin)
+        for item_id, (row, score, margin) in zip(
+            item_ids, place_vectors(prototypes, vectors), strict=True
+        )
+    ]
 
 
 __all__ = [
-    'AssignBands',
     'Placement',
-    'band_state',
     'forget_prototypes',
     'place_new',
     'place_vectors',

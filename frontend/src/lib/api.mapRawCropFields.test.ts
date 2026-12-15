@@ -75,7 +75,6 @@ describe('mapRawCrop, the fields the Workspace reads', () => {
         margin: 0.12,
         partition_id: '5e1c0000-0000-4000-8000-000000000001',
         score: 0.81,
-        state: 'assigned',
         uid: '0b9f9a38-0000-4000-8000-000000000017',
       },
       geometry_locked: true,

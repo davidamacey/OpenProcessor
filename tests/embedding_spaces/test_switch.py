@@ -73,11 +73,9 @@ class _Registry:
             _p: Any,
             keys: Any,
             *,
-            force: bool,
             retire_previous: bool,
             requested_by: str,
         ) -> list[flip.FlipResult]:
-            assert force is True
             assert requested_by == switch.REQUESTER
             if self.flip_error is not None:
                 self.lost = True

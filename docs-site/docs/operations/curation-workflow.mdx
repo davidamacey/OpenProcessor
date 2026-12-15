@@ -93,7 +93,7 @@ curl -s "$API/curation/projects/$P/clusters" | jq '.clusters[0]'
 
 Clustering groups items by embedding. A run writes a **partition**; one partition per
 target and level is serving, and every cluster has a stable `cluster_uid` that later runs keep
-when its members mostly stay together. A member is `assigned`, `review` or `unassigned`. Each
+when its members mostly stay together. Every member belongs to one cluster. Each
 card carries `cluster_uid`, dominant class, `label_agreement`, validated count, quality flags
 and representatives. A run starts when the project has grown (the cluster refresh tick, see
 [Pipeline modes](../guides/pipeline-modes.mdx#b-detection-embedding-and-clustering)) or when you

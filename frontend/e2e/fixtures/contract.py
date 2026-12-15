@@ -196,7 +196,6 @@ def item_cluster(uid: str, **over: Any) -> dict[str, Any]:
     """An item's nested ``cluster`` (``ClusterRef``): the serving partition's assignment."""
     base = {
         'partition_id': 'part-fixture-1',
-        'state': 'assigned',
         'score': 0.9,
         'margin': 0.1,
     }

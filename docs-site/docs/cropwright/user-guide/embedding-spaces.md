@@ -26,15 +26,9 @@ retires spaces. The routes and refusals are in the
   ready space lacks.
 - **Cancel build** stops a running build. Without "abandon" the space stays building and can
   be restarted as a backfill; with it, the space is marked failed and its partial vectors are cleared.
-- **Evaluation** shows the evaluation runs the server has recorded for the space: the verdict,
-  the protocol, who ran it and when, the metrics and the sample as stored, and which run compares
-  it with the current primary (the one a promote asks for). When none has been recorded it says
-  so.
-- **Promote** makes a space the primary and shows the same evaluation. The server refuses until the build is complete
-  ("not ready") and until an evaluation against the current primary exists. After that second
-  refusal only, the dialog offers **Promote without an evaluation**, which waives just that.
+- **Promote** makes a space the primary. The server refuses until the build is complete
+  ("not ready").
 - **Retire** removes a space that is not the primary, and queues the run that clears its vectors.
 
-The page computes no comparison between spaces: the evaluation is what the server recorded.
-Nothing records evaluations yet (the evaluate route is not built), so until it is the list is empty
-and a promote needs **Promote without an evaluation**.
+Neither the page nor the server compares two spaces: try the candidate's search results against the
+primary's before you promote it.

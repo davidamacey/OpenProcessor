@@ -94,8 +94,8 @@ def _score_the_world(conn: psycopg.Connection[Any], world: World) -> uuid.UUID:
     partition = make_partition(conn, project)
     conn.execute('SET session_replication_role = replica')  # members of a partition built by a seed
     conn.execute(
-        'INSERT INTO cluster_memberships (partition_id, project_id, subject_key, cluster_uid, state, '
-        "score) SELECT %s, %s, item_key, md5((item_key %% 300)::text)::uuid, 'assigned', random() "
+        'INSERT INTO cluster_memberships (partition_id, project_id, subject_key, cluster_uid, '
+        'score) SELECT %s, %s, item_key, md5((item_key %% 300)::text)::uuid, random() '
         'FROM item_state WHERE project_id = %s ORDER BY item_key',
         (partition, project, project),
     )

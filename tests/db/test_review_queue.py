@@ -94,8 +94,8 @@ def _seed_project(conn: Any) -> uuid.UUID:
     )
     conn.execute(
         'INSERT INTO cluster_memberships (partition_id, project_id, subject_key, cluster_uid, '
-        'state, score) SELECT %s, project_id, item_key, md5((item_key %% 500)::text)::uuid, '
-        "'assigned', random() FROM item_state WHERE project_id = %s",
+        'score) SELECT %s, project_id, item_key, md5((item_key %% 500)::text)::uuid, '
+        'random() FROM item_state WHERE project_id = %s',
         (PARTITION, project),
     )
     return project

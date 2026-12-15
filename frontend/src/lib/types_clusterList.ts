@@ -92,8 +92,6 @@ export interface ClusterPartitionView {
   parent_partition_id: string | null;
   n_clusters: number | null;
   n_items: number | null;
-  n_review: number | null;
-  n_unassigned: number | null;
   metrics: Record<string, unknown>;
   diff: Record<string, unknown> | null;
   created_at: string;

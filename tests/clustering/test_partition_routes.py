@@ -43,7 +43,7 @@ async def _partition(project) -> uuid.UUID:
             space=SPACE,
             method='ivf',
             params={},
-            members=[PartitionMember(1, uid), PartitionMember(2, None, 'unassigned')],
+            members=[PartitionMember(1, uid), PartitionMember(2, uid)],
         )
 
 
@@ -57,7 +57,7 @@ async def test_partitions_list_newest_first_with_counts_and_scope(pg_env, pg) ->
         foreign = await get_partition(session, uuid.uuid4())
     assert [r.id for r in rows] == [second, first]
     assert one is not None
-    assert (one.n_items, one.n_clusters, one.n_unassigned, one.serving) == (2, 1, 1, False)
+    assert (one.n_items, one.n_clusters, one.serving) == (2, 1, False)
     assert foreign is None
 
 

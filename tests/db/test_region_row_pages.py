@@ -114,7 +114,7 @@ def _serve_box_cluster(pg: Any, project: uuid.UUID, item: int, box_id: str) -> u
         add_cluster(conn, partition, uid)
         conn.execute(
             'INSERT INTO cluster_memberships (partition_id, project_id, subject_key, cluster_uid, '
-            "state, score) VALUES (%s, %s, %s, %s, 'assigned', 0.9)",
+            'score) VALUES (%s, %s, %s, %s, 0.9)',
             (partition, project, box_keys[box_id], uid),
         )
         conn.execute(

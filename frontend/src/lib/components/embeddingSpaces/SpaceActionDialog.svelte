@@ -1,12 +1,9 @@
 <script lang="ts">
   /**
    * The confirm step of a space write: restart or backfill a build, promote, retire, or cancel a
-   * running build. A refusal stays in the dialog as the server worded it, with its code. `force` is
-   * offered only after the server refused a promote with `embedding_evaluation_missing`, and waives
-   * only that.
+   * running build. A refusal stays in the dialog as the server worded it, with its code.
    */
   import ConfirmDialog from '$components/ConfirmDialog.svelte';
-  import EmbeddingEvaluation from '$components/embeddingSpaces/EmbeddingEvaluation.svelte';
   import type {
     EmbeddingSpacesState,
     SpaceAction,
@@ -29,7 +26,6 @@
 
   let mode = $state<EmbeddingBuildMode>('backfill');
   let batch = $state('');
-  let force = $state(false);
   let abandon = $state(false);
 
   const title = $derived(
@@ -45,20 +41,12 @@
       action
     ],
   );
-  const offerForce = $derived(
-    action === 'promote' && spaces.refusal?.code === 'embedding_evaluation_missing',
-  );
-
-  $effect(() => {
-    if (action === 'promote') void spaces.loadEvaluation(space);
-  });
-
   async function run(): Promise<void> {
     const ok =
       action === 'build'
         ? await spaces.build(space, mode, batch.trim() === '' ? null : Number(batch))
         : action === 'promote'
-          ? await spaces.promote(space, force)
+          ? await spaces.promote(space)
           : action === 'retire'
             ? await spaces.retire(space)
             : await spaces.cancel(space, abandon);
@@ -68,8 +56,8 @@
 
 <ConfirmDialog
   {title}
-  confirmLabel={force && action === 'promote' ? 'Promote without an evaluation' : label}
-  danger={action === 'retire' || (action === 'cancel' && abandon) || force}
+  confirmLabel={label}
+  danger={action === 'retire' || (action === 'cancel' && abandon)}
   busy={spaces.busy}
   onconfirm={() => void run()}
   oncancel={() => {
@@ -98,13 +86,8 @@
     </label>
   {:else if action === 'promote'}
     <p class="text-meta text-fg-2">
-      Make this the primary {space.target} space. The server refuses until the build is complete
-      and an evaluation against the current primary exists.
+      Make this the primary {space.target} space. The server refuses until the build is complete.
     </p>
-    <EmbeddingEvaluation
-      evaluation={spaces.evaluationOf(space)}
-      error={spaces.evaluationErrorOf(space)}
-    />
   {:else if action === 'retire'}
     <p class="text-meta text-fg-2">
       Retire this space and queue the run that clears its vectors. The primary space
@@ -128,11 +111,5 @@
       {spaces.refusal.message}
       <code class="ml-1 text-caption opacity-70">{spaces.refusal.code}</code>
     </p>
-  {/if}
-  {#if offerForce}
-    <label class="flex items-center gap-2 text-meta text-warn-text">
-      <input type="checkbox" bind:checked={force} data-testid="promote-force" />
-      Promote without an evaluation (waives only the missing evaluation)
-    </label>
   {/if}
 </ConfirmDialog>
