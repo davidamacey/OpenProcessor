@@ -4,7 +4,7 @@
    * status and play the finished file in the app's player. A render the server calls stale (a
    * photo is no longer eligible) is shown as unavailable and offers a new one.
    */
-  import { onDestroy } from 'svelte';
+  import { onDestroy, untrack } from 'svelte';
   import Modal from '$components/Modal.svelte';
   import Button from '$components/ui/Button.svelte';
   import ErrorState from '$components/ui/ErrorState.svelte';
@@ -32,8 +32,9 @@
   }
   let { memoryId, title, preset, onclose }: Props = $props();
 
-  // svelte-ignore state_referenced_locally
-  let chosen = $state(presetFacts(preset) ? preset : Object.keys(PRESETS)[0]!);
+  let chosen = $state(
+    untrack(() => (presetFacts(preset) ? preset : Object.keys(PRESETS)[0]!)),
+  );
   let render = $state<Render | null>(null);
   let starting = $state(false);
   let error = $state<unknown>(null);

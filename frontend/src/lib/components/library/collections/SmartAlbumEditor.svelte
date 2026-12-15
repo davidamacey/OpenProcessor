@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   /**
    * Makes or edits a smart album (or a saved search): a name, the rule builder on the served
    * schema, and a live preview of what the rule matches now (the served count and first
@@ -46,14 +47,10 @@
   let schemaStatus = $state<'loading' | 'ready' | 'failed'>('loading');
   let schemaError = $state<unknown>(null);
   let schema = $state<RuleSchema | null>(null);
-  // svelte-ignore state_referenced_locally
-  let title = $state(smartAlbum?.title ?? '');
-  // svelte-ignore state_referenced_locally
-  let kind = $state<SmartAlbumKind>(smartAlbum?.kind ?? 'smart_album');
-  // svelte-ignore state_referenced_locally
-  let pinned = $state(smartAlbum?.pinned ?? false);
-  // svelte-ignore state_referenced_locally
-  let rule = $state<LibraryRule | null>(smartAlbum?.rule ?? null);
+  let title = $state(untrack(() => smartAlbum?.title ?? ''));
+  let kind = $state<SmartAlbumKind>(untrack(() => smartAlbum?.kind ?? 'smart_album'));
+  let pinned = $state(untrack(() => smartAlbum?.pinned ?? false));
+  let rule = $state<LibraryRule | null>(untrack(() => smartAlbum?.rule ?? null));
   let preview = $state<RulePreview | null>(null);
   let previewError = $state<string | null>(null);
   let previewing = $state(false);

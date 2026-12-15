@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   /**
    * The grouped filter of a search: the rule builder on the served schema (all, any or none of
    * tests, groups inside groups, within the served limits) in a dialog. Apply sends the rule
@@ -25,9 +26,8 @@
   let status = $state<'loading' | 'ready' | 'failed'>('loading');
   let loadError = $state<unknown>(null);
   let schema = $state<RuleSchema | null>(null);
-  // svelte-ignore state_referenced_locally
   let rule = $state<LibraryRule | null>(
-    current ? (JSON.parse(current) as LibraryRule) : null,
+    untrack(() => (current ? (JSON.parse(current) as LibraryRule) : null)),
   );
 
   async function load(signal?: AbortSignal): Promise<void> {

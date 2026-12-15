@@ -26,7 +26,7 @@
   import PageHeader from '$components/ui/PageHeader.svelte';
   import Popover from '$components/ui/Popover.svelte';
   import PageShell from '$components/ui/PageShell.svelte';
-  import { onDestroy, type Snippet } from 'svelte';
+  import { onDestroy, type Snippet, untrack } from 'svelte';
   import { MediaQuery } from 'svelte/reactivity';
   import type {
     LibraryFilter,
@@ -98,8 +98,7 @@
   }: Props = $props();
 
   const zoom = $derived(zoomOf(page.url.searchParams));
-  // svelte-ignore state_referenced_locally
-  const store = new TimelineStore(filter, order, zoom);
+  const store = untrack(() => new TimelineStore(filter, order, zoom));
   const selection = new LibrarySelection(store);
   // A refusal (a 4xx) names what the server will not do; asking again changes nothing.
   const refused = $derived(

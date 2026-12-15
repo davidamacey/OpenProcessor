@@ -7,7 +7,7 @@
    * four photos, the ones ticked or else the four best, open side by side in the compare view.
    */
   import RedactLayer from '$components/privacy/RedactLayer.svelte';
-  import { onMount } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
   import { page } from '$app/state';
@@ -30,8 +30,7 @@
 
   let { groupId }: { groupId: string } = $props();
 
-  // svelte-ignore state_referenced_locally
-  const store = new StackStore(groupId);
+  const store = untrack(() => new StackStore(groupId));
   let adjusting = $state(false);
   let decided = $state(false);
   let busy = $state<'keep' | 'break' | null>(null);

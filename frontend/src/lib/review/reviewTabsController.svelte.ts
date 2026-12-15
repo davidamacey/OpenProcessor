@@ -1,3 +1,4 @@
+import { untrack } from 'svelte';
 /**
  * The Review view's queue state. The queue is `ws.url.queue` (a served queue id, or none to walk
  * the Workspace query on `/crops`) and the item to land on is `ws.url.focus`; this writes neither.
@@ -23,16 +24,14 @@ export function createReviewTabsController(ws: WorkspaceController) {
   const activeTabEndpointId = $derived(queue ?? '');
 
   // The item a deep link asks for, read once at mount: Review rewrites `focus` as it advances.
-  // svelte-ignore state_referenced_locally
   let pendingCropId = $state<string | null>(
-    ws.url.focus?.kind === 'item' ? ws.url.focus.id : null,
+    untrack(() => (ws.url.focus?.kind === 'item' ? ws.url.focus.id : null)),
   );
   // True from mount until that item is located (or the attempt gives up). While true the keys
   // register nothing, so a keypress cannot act on whatever item #1 of the first page is.
-  let awaitingDeepLink = $state<boolean>(pendingCropId != null);
+  let awaitingDeepLink = $state<boolean>(untrack(() => pendingCropId != null));
 
-  // svelte-ignore state_referenced_locally
-  const walksDetections = !queue && pendingCropId != null;
+  const walksDetections = untrack(() => !queue && pendingCropId != null);
   const defaultQueue = createReviewDefaultQueue(ws, () => queue, walksDetections);
 
   /** The queue-only filters this queue serves (region status, text, ...): every served spec the

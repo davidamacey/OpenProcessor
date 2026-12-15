@@ -18,10 +18,8 @@
   let { ws }: { ws: WorkspaceController } = $props();
 
   // `ws` is fixed for the life of the view.
-  // svelte-ignore state_referenced_locally
-  const ctl = new MapController(ws);
-  // svelte-ignore state_referenced_locally
-  const area = new AreaTools(ws);
+  const ctl = untrack(() => new MapController(ws));
+  const area = untrack(() => new AreaTools(ws));
 
   $effect(() => {
     const ac = new AbortController();

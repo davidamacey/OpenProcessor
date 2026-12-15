@@ -5,7 +5,7 @@
    * The photos page by page with the server's cursor; counts, tiles' addresses and every sentence
    * are served.
    */
-  import { onDestroy, onMount } from 'svelte';
+  import { onDestroy, onMount, untrack } from 'svelte';
   import Button from '$components/ui/Button.svelte';
   import InfiniteFooter from '$components/ui/InfiniteFooter.svelte';
   import EmptyState from '$components/ui/EmptyState.svelte';
@@ -33,8 +33,7 @@
   let { linkId, view: first }: Props = $props();
 
   // The visit's first read; `refresh` replaces it after an upload.
-  // svelte-ignore state_referenced_locally
-  let view = $state.raw<LinkView>(first);
+  let view = $state.raw<LinkView>(untrack(() => first));
   let photos = $state.raw<SharedPhoto[]>([]);
   let cursor = $state<string | null>(null);
   let total = $state({ n: 0, capped: false, unknown: false });

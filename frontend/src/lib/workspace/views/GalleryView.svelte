@@ -26,8 +26,9 @@
 
   // The selection survives a view switch: seed the grid's own from it, then mirror it back.
   // `ws` is fixed for the life of the view, so reading it once is right.
-  // svelte-ignore state_referenced_locally
-  if (ws.selection.kind === 'images') gallery.replaceSelection(ws.selection.imageIds);
+  untrack(() => {
+    if (ws.selection.kind === 'images') gallery.replaceSelection(ws.selection.imageIds);
+  });
   $effect(() => {
     ws.select(gallery.workspaceSelection);
   });

@@ -47,8 +47,7 @@
 
   // the route keys this screen by the person
 
-  // svelte-ignore state_referenced_locally
-  const person = new PersonStore(personId);
+  const person = untrack(() => new PersonStore(personId));
   const suggestions = new CursorList<FaceCard>((cursor, signal) =>
     getPersonSuggestions(personId, { cursor, limit: FACES_PAGE_LIMIT }, signal).then(
       (res) => ({ ...res, items: res.faces }),
@@ -65,11 +64,8 @@
     return { ...res, items: res.faces };
   });
   // the route keys this screen by the person
-  // svelte-ignore state_referenced_locally
-  const queue = new SuggestionQueue(
-    suggestions,
-    personId,
-    () => person.person?.name ?? null,
+  const queue = untrack(
+    () => new SuggestionQueue(suggestions, personId, () => person.person?.name ?? null),
   );
 
   onMount(() => {

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   /**
    * Makes a link to an album. Every choice, default and limit is served (`ShareChoices`): the
    * expiries, what visitors see (a refused choice is off, with its reason), and the upload
@@ -26,15 +27,19 @@
   const limits = $derived(choices.limits);
 
   /* The form starts from the served defaults, once. */
-  /* svelte-ignore state_referenced_locally */
   let days = $state(
-    choices.expiries.find((e) => e.default)?.days ?? choices.expiries[0]?.days ?? 30,
+    untrack(
+      () =>
+        choices.expiries.find((e) => e.default)?.days ?? choices.expiries[0]?.days ?? 30,
+    ),
   );
-  /* svelte-ignore state_referenced_locally */
   let details = $state(
-    choices.details.find((d) => d.default && d.allowed)?.value ??
-      choices.details.find((d) => d.allowed)?.value ??
-      '',
+    untrack(
+      () =>
+        choices.details.find((d) => d.default && d.allowed)?.value ??
+        choices.details.find((d) => d.allowed)?.value ??
+        '',
+    ),
   );
   let title = $state('');
   let password = $state('');
@@ -42,10 +47,8 @@
   let allowDownload = $state(true);
   let includePlateText = $state(false);
   let allowUpload = $state(false);
-  /* svelte-ignore state_referenced_locally */
-  let maxFiles = $state(choices.limits.upload_files_default);
-  /* svelte-ignore state_referenced_locally */
-  let maxGib = $state(choices.limits.upload_bytes_default / GIB);
+  let maxFiles = $state(untrack(() => choices.limits.upload_files_default));
+  let maxGib = $state(untrack(() => choices.limits.upload_bytes_default / GIB));
   let busy = $state(false);
   let error = $state<string | null>(null);
 

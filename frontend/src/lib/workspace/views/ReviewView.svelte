@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   /**
    * Review: the two panes of the old Review page over the Workspace's own query and order. The
    * items come from the served queue (no queue opens the served default one; a focused item from
@@ -32,10 +33,8 @@
   let { ws }: { ws: WorkspaceController } = $props();
 
   // `ws` is fixed for the life of the view, so reading it once is right.
-  // svelte-ignore state_referenced_locally
-  const tabs = createReviewTabsController(ws);
-  // svelte-ignore state_referenced_locally
-  const loader = createReviewQueueLoader({ ws, tabs });
+  const tabs = untrack(() => createReviewTabsController(ws));
+  const loader = untrack(() => createReviewQueueLoader({ ws, tabs }));
   const live = createReviewLiveUpdates(() => void loader.loadFirst());
   const actions = createReviewItemActions(loader);
   const dismissed = createReviewDismissedController();

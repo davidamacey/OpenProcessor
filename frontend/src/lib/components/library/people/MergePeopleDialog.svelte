@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   /**
    * "Merge people": the chosen people become one. The person to keep is picked here (the first
    * named person to start with); the others' faces move to them. A merge has no Undo, so this
@@ -20,8 +21,7 @@
 
   // the dialog opens on a fixed choice of people
 
-  // svelte-ignore state_referenced_locally
-  let keep = $state((people.find((p) => p.name) ?? people[0]!).person_id);
+  let keep = $state(untrack(() => (people.find((p) => p.name) ?? people[0]!).person_id));
   let busy = $state(false);
 
   const kept = $derived(people.find((p) => p.person_id === keep));
