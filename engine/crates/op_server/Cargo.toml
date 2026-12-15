@@ -1,6 +1,6 @@
 [package]
 name = "op_server"
-description = "The `op-server` binary and its roles: `api`, `worker`, `periodic` and `migrate`."
+description = "The `op-server` binary and its roles: `api` and `health`."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
