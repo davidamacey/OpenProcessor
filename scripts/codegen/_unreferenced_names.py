@@ -5,10 +5,10 @@ only ``__all__`` or a package re-export mentions (both count as a use), and a na
 that another, unrelated symbol also carries (a parameter, an attribute). This pass
 resolves each reference to the module that defines the name:
 
-* ``from <module> import name`` in a file that is not an ``__init__.py`` and uses the imported
-  name (a re-export in ``__init__.py``, a facade that only lists it in ``__all__`` and an
-  ``__all__`` entry are not uses; the module path must be the
-  defining module, its package, or a sibling import by bare name);
+* ``from <module> import name`` in a file that uses the imported name (a facade or
+  ``__init__.py`` that only re-exports it, and an ``__all__`` entry, are not uses); the module
+  path must be the defining module, its package, a facade that re-exports the name, or a
+  sys.path import by file stem;
 * ``<module alias>.name`` where the alias is an imported module;
 * a load of ``name`` inside the defining module, outside the definition itself;
 * a string that holds ``name`` as a word (string dispatch, dotted task names), but not
@@ -175,8 +175,7 @@ def _scan(path: str, source: str) -> _Module | None:
             for alias in node.names:
                 if (alias.asname or alias.name) in exported:
                     module.reexports.append((target, alias.name))
-                if not module.is_init:
-                    module._imported.append((target, alias.name, alias.asname or alias.name))
+                module._imported.append((target, alias.name, alias.asname or alias.name))
                 aliases[alias.asname or alias.name] = f'{target}.{alias.name}'
         elif isinstance(node, ast.Import):
             for alias in node.names:

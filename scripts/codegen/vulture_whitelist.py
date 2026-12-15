@@ -149,3 +149,49 @@ _.read_vector  # src/db/repos/video_track_vectors.py: the one-track vector read 
 # Plan 15 cores whose first callers are later lanes of the same plan (delete each line when its caller lands)
 
 _.residency_for  # src/config/footprint.py: the Python twin of residency_lines in scripts/lib/footprint.sh, which the installer calls; tests/installer/test_footprint_choice.py keeps the two equal (vulture scans without tests)
+
+# Names the second pass of check_vulture reports (nothing in src, scripts, export or docker reads them). Each stays for the reason on its line. A name is `_.name` for any module, `_.module.name` for the one defined in module.py.
+_.FAMILY  # export/trt/sources/*.py; export/trt/build_engines.py builds SOURCES from each family module (m.FAMILY) and reads calibration_input, output_rows and AUTOCAST_EXCLUDE_WHY off the module of the family
+_.calibration_input  # export/trt/sources/*.py; read off the family module by export/trt/build_engines.py (source.calibration_input)
+_.output_rows  # export/trt/sources/*.py; read off the family module by export/trt/build_engines.py (SOURCES[family].output_rows)
+_.AUTOCAST_EXCLUDE_WHY  # export/trt/sources/pe.py; read off the family module by export/trt/build_engines.py (source.AUTOCAST_EXCLUDE_WHY)
+_.oidc_provider.clear_cache  # src/services/accounts/oidc_provider.py; resets module state only the module can reach; called by tests/auth/test_oidc.py (test reset hook)
+_.eval_datasets.clear_cache  # src/services/curation/eval_datasets.py; resets module state; called by tests/curation/bakeoff_router/conftest.py (test reset hook)
+_.resolve.clear_cache  # src/services/embedding_spaces/resolve.py; resets the space registry cache; called by tests/_embedding_registry_fake.py and others (test reset hook)
+_.global_store.reset_global_config_store  # src/services/config_store/global_store.py; drops the process-wide store; called by tests/conftest.py and the store tests (test reset hook)
+_.store.reset_config_stores  # src/services/config_store/store.py; drops the per-project stores; called by tests/conftest.py and the store tests (test reset hook)
+_.vlm_factory.reset_labeler_cache  # src/services/labeling/vlm_factory.py; resets the labeler cache; called by tests/curation/test_vlm_factory.py (test reset hook)
+_.vlm_url_policy.reset_policy_caches  # src/services/labeling/vlm_url_policy.py; resets the DNS-pin and policy caches; called by tests/conftest.py and the fetch tests (test reset hook)
+_.class_names.clear_class_name_cache  # src/utils/class_names.py; resets the cache; called by tests/test_class_names.py (test reset hook)
+_.verify_policy.reset_cache  # scripts/curation/worker/verify_policy.py; resets the cache; called by tests/curation/test_region_run_verify.py (test reset hook)
+_.assign.forget_prototypes  # src/services/clustering/assign.py; resets the prototype cache; called by tests/clustering/test_incremental_placement.py (test reset hook)
+_.engine.dispose_inherited_engines  # src/db/engine.py; src/tasks/runtime/gpu_app.py reads it off sys.modules['src.db.engine'] (no import, so a parent that never opened a database loads nothing)
+_.region_rejection.REJECTION_REASON_KINDS  # src/config/region_rejection.py; the closed list tests/curation/test_region_vocabulary.py compares with the vocabulary (contract table)
+_.access.SESSION_STATES  # src/domain/access.py; tests/domain/test_account_words.py checks that every state has a served word (contract table)
+_.assist_loop_metrics.loop_metrics  # src/domain/assist_loop_metrics.py; plan 23 wires it into the loop screen; tests/domain/test_assist_loop_events.py pins it
+_.memory_titles.VARIANTS  # src/domain/memory_titles.py; tests/domain/test_memory_titles.py checks the variant count of every title (contract table)
+_.phone_words.REFUSAL_CODES  # src/domain/phone_words.py; tests/schemas/test_phone_wire.py checks it against the wire refusals (contract table)
+_.processing_choice.PRESETS  # src/domain/processing_choice.py; tests/test_processing_choice.py walks every preset (contract table)
+_.processing_choice.effects  # src/domain/processing_choice.py; tests/test_processing_choice.py checks what a choice switches on; the routes use the same table through resolve_choice
+_.processing_choice.needed_by  # src/domain/processing_choice.py; tests/test_processing_choice.py checks the stage dependencies
+_.processing_choice.preset_named  # src/domain/processing_choice.py; tests/test_processing_choice.py and test_processing_expressions.py map a stage set back to its preset
+_.processing_choice.preset_stages  # src/domain/processing_choice.py; tests/test_processing_choice.py and test_processing_expressions.py list the stages of a preset
+_.video_burn.BURN_FALLBACKS  # src/domain/video_burn.py; tests/domain/test_video_burn_plan.py walks every fallback in order (contract table)
+_.webvtt.REFUSALS  # src/domain/webvtt.py; tests/domain/test_webvtt.py checks every refusal has a served sentence (contract table)
+_.registry.known_fields  # src/db/queries/item_filter/registry.py; tests/storage/test_item_filter_sql.py checks the registry against ItemFilter (registry guard)
+_.library_filter.known_fields  # src/db/queries/library_filter/__init__.py; tests/domain/test_library_filter_registry.py and the filter tests check every field is registered (registry guard)
+_.make_twins.has_icc  # scripts/research/colour_heic/make_twins.py; research harness, kept whole (owner decision); tests/research_scripts/test_colour_heic.py pins it
+_.methods.ahc_cuts  # scripts/research/fine_grained/methods.py; research harness, kept whole (owner decision); tests/research/test_fine_grained_metrics.py pins it
+_.score.recall_at  # scripts/research/multilingual/score.py; research harness, kept whole (owner decision); tests/research_scripts/test_multilingual.py pins it
+_.lifecycle.create_project  # src/services/projects/lifecycle.py; the project factory 14 test files build projects through; moving it into tests/ is a follow-up
+_.records.list_holdout_freezes  # src/db/repos/records.py; the history read tests/records, tests/projects/combine and the query-plan test use to check what a freeze wrote; no screen lists the history yet
+_.registry.registered_backends  # scripts/curation/bakeoff/backends/registry.py; tests/examples/test_bakeoff_license_plate_example.py and tests/curation/bakeoff_harness/test_domain_neutral_core_guard.py check which plugins loaded
+_.OP_SOURCE_IMAGE_DECODE_COUNT  # src/services/curation/metrics.py; monitoring/dashboards/ingest-pipeline.json charts it; nothing increments it, so remove it together with the panels
+_.OP_SOURCE_IMAGE_PREFETCH_HITS  # src/services/curation/metrics.py; monitoring/dashboards/ingest-pipeline.json charts it; nothing increments it, so remove it together with the panels
+_.OP_SOURCE_IMAGE_PREFETCH_MISSES  # src/services/curation/metrics.py; monitoring/dashboards/ingest-pipeline.json charts it; nothing increments it, so remove it together with the panels
+_.OP_VLM_CALL_COMBINED_COUNT  # src/services/curation/metrics.py; monitoring/dashboards/api-curation.json charts it; nothing increments it, so remove it together with the panels
+_.OP_VLM_CALL_SEPARATE_COUNT  # src/services/curation/metrics.py; monitoring/dashboards/api-curation.json charts it; nothing increments it, so remove it together with the panels
+_.OP_VLM_COMBINED_PARSE_FAILURE  # src/services/curation/metrics.py; monitoring/dashboards/api-curation.json charts it; nothing increments it, so remove it together with the panels
+_.OP_WORKER_SKIP_HUMAN_WON  # src/services/curation/metrics.py; tests/curation/test_metrics.py increments it; nothing in the workers does
+_.user_groups.groups_of_stmt  # src/db/repos/user_groups.py; the groups-of-a-person subquery the members policy runs; tests/db/test_sharing_plans.py pins the index it reads
+_.frame_engine_branch_status.encode_branch_status  # src/domain/frame_engine_branch_status.py; the encoder of the branch-status text the engine sends; the engine fakes (tests/curation/engine_fakes.py) and the wire and native contract tests build the text with it
