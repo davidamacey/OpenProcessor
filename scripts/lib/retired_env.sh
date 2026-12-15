@@ -125,20 +125,22 @@ _retired_env_drop() {
     awk -v k="$2" '{ i = index($0, "=") } !(i > 1 && substr($0, 1, i - 1) == k)' "$1" > "$1.n" && mv -f "$1.n" "$1"
 }
 
-# _retired_env_move_value FILE NAME: append NAME=value to the settings import file next to FILE (mode 600), unless it
-# already holds NAME.
+# _retired_env_move_value FILE NAME: write NAME=value to the settings import file next to FILE (mode 600). An entry for
+# NAME already there is replaced: after a refused import and a corrected .env, the corrected value is the one to import.
 _retired_env_move_value() {
-    local dir
+    local dir imp
     dir="$(dirname "$1")/.install"
+    imp="$dir/settings-import.env"
     (
         umask 077
         mkdir -p "$dir"
-        _retired_env_has "$dir/settings-import.env" "$2" 2> /dev/null || {
+        [[ -f "$imp" ]] && _retired_env_drop "$imp" "$2"
+        {
             printf '%s=' "$2"
             _retired_env_value "$1" "$2"
-        } >> "$dir/settings-import.env"
+        } >> "$imp"
     )
-    chmod 600 "$dir/settings-import.env"
+    chmod 600 "$imp"
 }
 
 # _retired_env_move_secret FILE NAME SECRET_FILE: write the value to secrets/SECRET_FILE next to FILE (mode 600,

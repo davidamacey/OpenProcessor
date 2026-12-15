@@ -116,11 +116,19 @@ def test_running_it_twice_changes_nothing_the_second_time(tmp_path: Path) -> Non
     before = (env.read_text(), imported.read_text())
     _migrate(env)
     assert (env.read_text(), imported.read_text()) == before
-    env.write_text('OP_TEST_MOVED=other\nKEEP=1\n')
+
+
+def test_a_rerun_with_a_corrected_value_replaces_the_value_already_imported(
+    tmp_path: Path,
+) -> None:
+    env = _env(tmp_path, f'OP_TEST_MOVED={VALUE}\nKEEP=1\n')
     _migrate(env)
-    assert imported.read_text() == f'OP_TEST_MOVED={VALUE}\n', (
-        'a name already imported is not written twice'
-    )
+    imported = tmp_path / '.install' / 'settings-import.env'
+    imported.write_text(imported.read_text() + 'OP_OTHER=kept\n')
+    env.write_text('OP_TEST_MOVED=corrected\nKEEP=1\n')
+    assert _migrate(env).returncode == 0
+    assert imported.read_text() == 'OP_OTHER=kept\nOP_TEST_MOVED=corrected\n'
+    assert _mode(imported) == 0o600
 
 
 def test_a_dry_run_changes_nothing(tmp_path: Path) -> None:
