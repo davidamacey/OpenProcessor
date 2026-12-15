@@ -465,7 +465,7 @@ def make_world(monkeypatch: pytest.MonkeyPatch) -> World:
                 class_name=label.class_name,
                 class_source='assist_propagated',
                 class_validated=False,
-                class_detector_version=label.run_id,
+                class_detector_version=label.writer.partition(':')[2],
             )
             landed.append(crop_id)
         # the node row's label_op_id is a foreign key: the double records the operation's row too
