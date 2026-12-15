@@ -24,8 +24,6 @@ scripts/download_ocr_test_images.py	1	CLI boundary: any download error other tha
 scripts/resize_images.py	1	CLI boundary: a failed image is printed and skipped, the others continue
 src/app/factory.py	1	middleware boundary: a response body that does not parse as a JSON object is returned unchanged
 src/app/lifespan.py	2	lifespan boundary: the event-listener start and each shutdown step are best-effort; failures are logged
-src/clients/model_client_manager.py	2	shutdown cleanup: a failing client close is logged and must not stop the remaining closes
-src/clients/model_pool.py	2	retry loop keeps the last error and re-raises it after the attempts; pool shutdown logs a failed client close and closes the rest
 src/routers/analyze.py	1	batch route boundary: a failed file becomes an entry in failures with its error text and the other files go on
 src/routers/curation/_models_vlm.py	2	status boundary: a failed VLM state refresh is logged and a failed probe is reported as unavailable with the error text
 src/routers/curation/health.py	2	health boundary: a Triton or VLM probe failure leaves reachable false and returns the error text as detail

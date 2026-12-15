@@ -21,6 +21,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
+import grpc
 import tritonclient.grpc.aio as grpcclient_aio
 from tritonclient.utils import InferenceServerException
 
@@ -34,6 +35,10 @@ logger = logging.getLogger(__name__)
 # How long a model's metadata (input size, datatype, adapter) is trusted before it is re-read,
 # so a model re-promoted under the same name is picked up.
 MODEL_INFO_TTL_S = 30.0
+# What closing a Triton gRPC client can raise: a transport failure (``grpc.RpcError``, an ``OSError``), a
+# server-side ``InferenceServerException`` from the stream stop, and ``RuntimeError`` from a closed event
+# loop. Shutdown logs one of these and closes the next client; any other error is a bug and propagates.
+CLOSE_ERRORS = (InferenceServerException, grpc.RpcError, OSError, RuntimeError)
 
 
 # =============================================================================
@@ -271,7 +276,7 @@ class AsyncModelPool:
             try:
                 await client.close()
                 logger.debug(f'Closed pool client {server_url}/{i}')
-            except Exception as e:
+            except CLOSE_ERRORS as e:
                 logger.warning(f'Error closing pool client {server_url}/{i}: {e}')
 
     def _channel_key(self, server_url: str, index: int) -> int | str:
@@ -382,7 +387,7 @@ class AsyncModelPool:
 
                     return result
 
-                except Exception as e:
+                except InferenceServerException as e:
                     last_error = e
                     if not is_retryable_error(e):
                         break
@@ -391,6 +396,9 @@ class AsyncModelPool:
                         await asyncio.sleep(0.01 * (2**attempt))
                         logger.debug(f'Retry {attempt + 1}/{retries} for {model_name}: {e}')
                     continue
+                except Exception:
+                    self._stats.failed_requests += 1
+                    raise
 
             # All retries failed
             self._stats.failed_requests += 1
