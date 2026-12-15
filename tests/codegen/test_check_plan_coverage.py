@@ -176,3 +176,101 @@ def test_the_word_in_a_docstring_or_a_comment_is_not_an_explain(
         '"""Each case is EXPLAINed (EXPLAIN as the app)."""\n\n# EXPLAIN here\n\n\ndef test_x() -> None:\n    pass\n',
     )
     assert run(scratch_repo, baseline_file('')) == 0
+
+
+SITE_IMPORT = 'from _site_plan import {names}\n\n\n'
+WRAPPERS = [
+    SITE_IMPORT.format(names='plan_of')
+    + 'def _plan(conn, statement):\n    return plan_of(conn, statement)\n',
+    SITE_IMPORT.format(names='explain')
+    + 'def _explained(conn, sql, params, project):\n    return explain(conn, sql, params, project=project)\n',
+    SITE_IMPORT.format(names='explain as _explain')
+    + 'def _plan(conn, sql):\n    return _explain(conn, sql, {})\n',
+    'import _site_plan\n\n\ndef _plan(conn, sql):\n    return _site_plan.plan_of(conn, sql)\n',
+    'from db import _site_plan\n\n\ndef _plan(conn, sql):\n    return _site_plan.plan_tree(conn, sql)\n',
+    SITE_IMPORT.format(names='plan_trees')
+    + 'async def _plan(conn, sql):\n    return plan_trees(conn, sql)[0]\n',
+    SITE_IMPORT.format(names='run')
+    + 'def _plans(conn, project, read):\n    return run(conn, project, read)[1]\n',
+    SITE_IMPORT.format(names='run_pg') + 'def _read(pg, read):\n    return run_pg(pg, read)\n',
+    SITE_IMPORT.format(names='plan_of')
+    + 'def _plan(conn, sql, project):\n    found = plan_of(conn, sql, project=project)\n    return found\n',
+]
+
+
+@pytest.mark.parametrize('source', WRAPPERS)
+def test_a_local_wrapper_of_a_plan_helper_fails(
+    scratch_repo: ScratchRepo, baseline_file: Callable[[str], Path], source: str
+) -> None:
+    scratch_repo.write('tests/db/test_planted.py', source)
+    assert run(scratch_repo, baseline_file('')) == 1
+
+
+@pytest.mark.parametrize(
+    'source',
+    [
+        'from _app_plan import app_explain\n\n\ndef test_x(conn):\n    app_explain(conn, "EXPLAIN SELECT 1")\n',
+        'import _app_plan\n\n\ndef test_x(conn):\n    _app_plan.app_explain(conn, "EXPLAIN SELECT 1")\n',
+        'from _app_plan import app_plan_with_bodies\n\n\ndef test_x(conn):\n    app_plan_with_bodies(conn, "SELECT 1", {}, project=None)\n',
+        'from _app_plan import app_explain as ae\n\n\ndef test_x(conn):\n    ae(conn, "EXPLAIN SELECT 1")\n',
+    ],
+)
+def test_a_direct_call_of_the_role_runner_fails(
+    scratch_repo: ScratchRepo, baseline_file: Callable[[str], Path], source: str
+) -> None:
+    scratch_repo.write('tests/db/test_planted.py', source)
+    assert run(scratch_repo, baseline_file('')) == 1
+
+
+ALLOWED = [
+    # a test, a fixture and a statement builder call the helper or build for it
+    SITE_IMPORT.format(names='plan_of')
+    + 'def test_x(conn):\n    assert plan_of(conn, "SELECT 1")\n',
+    SITE_IMPORT.format(names='plan_of')
+    + 'import pytest\n\n\n@pytest.fixture\ndef planned(conn):\n    return plan_of(conn, "SELECT 1")\n',
+    SITE_IMPORT.format(names='plan_of')
+    + 'def _checked(conn, sql):\n    plan = plan_of(conn, sql)\n    assert "Seq Scan" not in plan\n    return plan\n',
+    SITE_IMPORT.format(names='plan_of')
+    + 'def _checks(conn, sql):\n    assert "x" in plan_of(conn, sql)\n',
+    SITE_IMPORT.format(names='plan_of')
+    + 'def _world(conn):\n    return {"plan": plan_of(conn, "SELECT 1")}\n',
+    'def _statement(project):\n    return "SELECT 1", {"p": project}\n',
+    'def plan_of(conn, sql):\n    return sql\n\n\ndef _plan(conn, sql):\n    return plan_of(conn, sql)\n',
+    'from other import explain\n\n\ndef _plan(conn, sql):\n    return explain(conn, sql)\n',
+]
+
+
+@pytest.mark.parametrize('source', ALLOWED)
+def test_a_test_a_fixture_a_builder_and_a_name_of_another_module_are_not_wrappers(
+    scratch_repo: ScratchRepo, baseline_file: Callable[[str], Path], source: str
+) -> None:
+    scratch_repo.write('tests/db/test_planted.py', source)
+    assert run(scratch_repo, baseline_file('')) == 0
+
+
+def test_the_helper_modules_may_wrap_and_call_the_role_runner(
+    scratch_repo: ScratchRepo, baseline_file: Callable[[str], Path]
+) -> None:
+    source = 'from _app_plan import app_explain\n\n\ndef plan_of(conn, sql):\n    return app_explain(conn, sql)\n'
+    scratch_repo.write('tests/db/_site_plan.py', source)
+    scratch_repo.write('tests/db/_app_plan.py', source)
+    assert run(scratch_repo, baseline_file('')) == 0
+
+
+def test_a_baselined_wrapper_passes_and_a_second_one_fails(
+    scratch_repo: ScratchRepo, baseline_file: Callable[[str], Path]
+) -> None:
+    one = (
+        SITE_IMPORT.format(names='plan_of')
+        + 'def _plan(conn, sql):\n    return plan_of(conn, sql)\n'
+    )
+    scratch_repo.write('tests/db/test_planted.py', one)
+    baseline = baseline_file(
+        'tests/db/test_planted.py\t1\ta wrapper kept until its call sites move\n'
+    )
+    assert run(scratch_repo, baseline) == 0
+    scratch_repo.write(
+        'tests/db/test_planted.py',
+        one + '\n\ndef _again(conn, sql):\n    return plan_of(conn, sql)\n',
+    )
+    assert run(scratch_repo, baseline) == 1
