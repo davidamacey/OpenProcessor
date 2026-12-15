@@ -1,8 +1,8 @@
 # OpenProcessor Helm chart (scale-out)
 
-`deploy/helm/openprocessor` runs the stack on Kubernetes: the API (the Rust front and the Python API), one Deployment per Celery queue group scaled on queue length by [KEDA](https://keda.sh/), Triton with the frame engine in one GPU pod, Postgres (our vchord image) and Valkey, and Cropwright behind an ingress. The user page is `docs-site/docs/deployment/kubernetes.mdx`.
+`deploy/helm/openprocessor` runs the stack on Kubernetes: the API (the Rust front and the Python API), one Deployment per Celery queue group scaled on queue length by [KEDA](https://keda.sh/), the frame engine in its own GPU pod, Postgres (our vchord image) and Valkey, and Cropwright behind an ingress. The user page is `docs-site/docs/deployment/kubernetes.mdx`.
 
-Status: the chart is **validated by rendering** (`scripts/deploy/validate_helm_chart.sh`: `helm lint --strict`, `helm template`, kubeconform) and by `tests/deploy/`. It has not run on a cluster. The cluster run (a `kind` cluster with KEDA, Valkey and the fake Triton of `docker/test/`) is a wave step of the deployment plan, and the items under "Not proven yet" wait for it.
+Status: the chart is **validated by rendering** (`scripts/deploy/validate_helm_chart.sh`: `helm lint --strict`, `helm template`, kubeconform) and by `tests/deploy/`. It has not run on a cluster. The cluster run (a `kind` cluster with KEDA, Valkey and the fake engine of `docker/test/`) is a wave step of the deployment plan, and the items under "Not proven yet" wait for it.
 
 ## Install
 

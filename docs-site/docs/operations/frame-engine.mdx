@@ -81,6 +81,12 @@ While it waits the engine is up but not ready: `./openprocessor status` shows it
 answer carries `frame engine is waiting to restart after a failed run (<reason>); the next start is in <n> s`.
 A stop (`docker stop`, `./openprocessor stop`) ends the wait at once.
 
+**Which back-off applies where.** Under Docker Compose the record above is what spaces the restarts. Under
+Kubernetes (the [Helm chart](../deployment/kubernetes.mdx)) a restarted container starts from a fresh writable
+layer, so it has no record, and the chart mounts no volume at `/tmp` on purpose: the kubelet's own
+CrashLoopBackOff (10 s, doubling, at most 5 minutes) is the only back-off, and the engine's delay is not stacked
+on it. A test of the chart keeps it that way.
+
 ## What a 503 `engine_unavailable` means
 
 An ingest request answers **503** with `Retry-After` (5 seconds) and `"code": "engine_unavailable"`
