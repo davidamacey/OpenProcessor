@@ -106,8 +106,13 @@ def test_the_secret_file_rows_get_a_section_of_their_own() -> None:
 
 
 def test_braces_and_angle_brackets_outside_code_spans_cannot_start_jsx() -> None:
-    escaped = generator._escape_prose('POST /p/{project}/x, a <name>, and `{kept}` <b>')
-    assert escaped == 'POST /p/\\{project\\}/x, a &lt;name&gt;, and `{kept}` &lt;b&gt;'
+    escaped = generator._escape_prose('a {value}, a <name>, and `{kept}` <b>')
+    assert escaped == 'a \\{value\\}, a &lt;name&gt;, and `{kept}` &lt;b&gt;'
+
+
+def test_a_route_goes_into_a_code_span_with_its_braces_intact() -> None:
+    escaped = generator._escape_prose('served on GET /curation/projects/{project}/ingest/config.')
+    assert escaped == 'served on `GET /curation/projects/{project}/ingest/config`.'
 
 
 def test_a_pipe_in_a_default_does_not_break_the_table() -> None:

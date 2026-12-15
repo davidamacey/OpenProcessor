@@ -773,7 +773,7 @@ default = "10"
 summary = "Seconds between polls of the region drain's stability check."
 detail = """
 /ingest/region_drain's server-computed stability verdict parameters (also served on GET
-/curation/ingest/config). The streak (zero_since / how many consecutive zero-reading polls) is the project's
+/curation/projects/{project}/ingest/config). The streak (zero_since / how many consecutive zero-reading polls) is the project's
 region_drain row in the database, so every api worker sees the same one.
 """
 service = "api"
@@ -1901,7 +1901,7 @@ kind = "tuning"
 default = ""
 summary = "JSON file of extra class-subset presets for the training screen."
 detail = """
-Deployment-specific class-subset presets appended to GET /curation/train/presets (a JSON list of {name,
+Deployment-specific class-subset presets appended to GET /curation/projects/{project}/train/presets (a JSON list of {name,
 label, description, selector, [single_cls_default]}).
 """
 service = "api"
@@ -2107,7 +2107,7 @@ default = "128"
 summary = "Most images one upload request may carry."
 detail = """
 byte-upload ingest (POST /ingest/upload) persistence + request limits, served typed on GET
-/curation/ingest/config.
+/curation/projects/{project}/ingest/config.
 """
 service = "api"
 
@@ -2930,7 +2930,7 @@ kind = "managed"
 default = "0=RTX A6000,1=RTX 3080 Ti,2=RTX A6000"
 summary = "Human-readable GPU names for the training screen's GPU choices."
 detail = """
-Human-readable GPU card names for GET /curation/train/gpus option labels. Comma-separated id=label pairs.
+Human-readable GPU card names for GET /curation/projects/{project}/train/gpus option labels. Comma-separated id=label pairs.
 Unset ids just render as "GPU {id}".
 """
 service = "api"
@@ -4921,7 +4921,7 @@ kind = "developer"
 default = ""
 summary = "Registry file of external baseline models for the bake-off."
 detail = """
-Registry of external baseline models served by GET /curation/bakeoff/baseline_models (default: the empty
+Registry of external baseline models served by GET /curation/projects/{project}/bakeoff/baseline_models (default: the empty
 scripts/curation/bakeoff/baselines.json; previous training runs are the usual baselines).
 """
 service = "api"

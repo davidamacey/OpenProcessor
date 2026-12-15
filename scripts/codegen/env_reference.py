@@ -177,8 +177,16 @@ def load(path: Path = CATALOG) -> Catalog:
     return parse(path.read_text(encoding='utf-8'))
 
 
+_ROUTE_RE = re.compile(r'\b((?:GET|POST|PUT|PATCH|DELETE) /[^\s,;)`]*[^\s,;).`])')
+
+
 def _escape_prose(text: str) -> str:
-    """Prose for MDX: braces and angle brackets outside a code span would start JSX."""
+    """Prose for MDX: braces and angle brackets outside a code span would start JSX. A route
+    (``GET /curation/projects/{project}/x``) goes into a code span first, so its braces stay a
+    path the docs check can read."""
+    parts = re.split(r'(`[^`]*`)', text)
+    parts = [p if i % 2 else _ROUTE_RE.sub(r'`\1`', p) for i, p in enumerate(parts)]
+    text = ''.join(parts)
     parts = re.split(r'(`[^`]*`)', text)
     out = []
     for i, part in enumerate(parts):

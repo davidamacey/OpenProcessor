@@ -136,7 +136,7 @@ The one host folder for the model files that are downloaded: the Hugging Face hu
 
 **`OP_CORE_ENCODER`**
 
-Image encoder of the library side: the built-in core library (/embed, /analyze, /search, core /ingest, core duplicates) and the default of every library project, each of which may choose the other one (PUT /curation/projects/\{project\}/library/encoder, a re-embed, no restart) when it is built. pe (default, permissive weights) or mobileclip (Apple's research license, built when you choose it: ATTRIBUTION.md). The installer writes it from --encoder pe|mobileclip|both (both builds the two, so libraries can use either). Workspaces (curation projects) are always PE. A library that never chose follows this value: after a change it needs a re-embed (POST /curation/projects/\{project\}/library/encoder/re_embed), not a re-ingest; the core library refuses the start while it holds photos, until you set it back or erase core's photos and send them again. A value set in the shell of `docker compose up` reaches the services too; empty means pe.
+Image encoder of the library side: the built-in core library (/embed, /analyze, /search, core /ingest, core duplicates) and the default of every library project, each of which may choose the other one (`PUT /curation/projects/{project}/library/encoder`, a re-embed, no restart) when it is built. pe (default, permissive weights) or mobileclip (Apple's research license, built when you choose it: ATTRIBUTION.md). The installer writes it from --encoder pe|mobileclip|both (both builds the two, so libraries can use either). Workspaces (curation projects) are always PE. A library that never chose follows this value: after a change it needs a re-embed (`POST /curation/projects/{project}/library/encoder/re_embed`), not a re-ingest; the core library refuses the start while it holds photos, until you set it back or erase core's photos and send them again. A value set in the shell of `docker compose up` reaches the services too; empty means pe.
 
 **`OP_FACES_ENABLED`**
 
@@ -284,11 +284,11 @@ A project turns automatic clustering off with the ingest policy field clustering
 
 **`OP_REGION_DRAIN_POLL_INTERVAL_S`**
 
-/ingest/region_drain's server-computed stability verdict parameters (also served on GET /curation/ingest/config). The streak (zero_since / how many consecutive zero-reading polls) is the project's region_drain row in the database, so every api worker sees the same one.
+/ingest/region_drain's server-computed stability verdict parameters (also served on `GET /curation/projects/{project}/ingest/config`). The streak (zero_since / how many consecutive zero-reading polls) is the project's region_drain row in the database, so every api worker sees the same one.
 
 **`OP_REGION_EMBED_ENABLED`**
 
-Region embeddings written live by the detection worker at flush time (scripts/curation/worker/region_embed_stage.py) -- region-FP clustering and GET /regions/suspected_false_positives both key off this field. Default on; the worker auto-disables it (with a warning, once at startup) if pe_crop_encoder isn't ready in the engine. Items written before this stage existed (or while it was disabled) still need scripts/curation/backfill_region_embeddings.py.
+Region embeddings written live by the detection worker at flush time (scripts/curation/worker/region_embed_stage.py) -- region-FP clustering and `GET /regions/suspected_false_positives` both key off this field. Default on; the worker auto-disables it (with a warning, once at startup) if pe_crop_encoder isn't ready in the engine. Items written before this stage existed (or while it was disabled) still need scripts/curation/backfill_region_embeddings.py.
 
 **`OP_REGION_MAX_BOXES_PER_WRITE`**
 
@@ -304,7 +304,7 @@ Detection worker (scripts/curation/worker): stage concurrency. The worker uses e
 
 **`OP_SEARCH_IMAGE_MAX_BYTES`**
 
-POST /curation/projects/\{project\}/search/image (query by picture): largest accepted picture in bytes (checked before the engine sees it). Over it is 413; the engine's own size limit answers the 413 for a picture with too many pixels.
+`POST /curation/projects/{project}/search/image` (query by picture): largest accepted picture in bytes (checked before the engine sees it). Over it is 413; the engine's own size limit answers the 413 for a picture with too many pixels.
 
 ### Database
 
@@ -576,7 +576,7 @@ MLflow 3 rejects requests whose Host header is not in its allowed list. The comp
 
 **`OP_MLFLOW_PUBLIC_URL`**
 
-Browser-reachable base URL for the MLflow UI (e.g. a reverse-proxied https://mlflow.example.com). MLFLOW_TRACKING_URI above is a container hostname the trainer uses internally and a browser can never resolve -- the API rewrites the served train/status + train/manifest ``mlflow_run_url`` to use this base instead, and GET /curation/health serves it directly as mlflow_public_url. Unset = derived from the request host + OP_MLFLOW_PORT (see resource_links below).
+Browser-reachable base URL for the MLflow UI (e.g. a reverse-proxied https://mlflow.example.com). MLFLOW_TRACKING_URI above is a container hostname the trainer uses internally and a browser can never resolve -- the API rewrites the served train/status + train/manifest ``mlflow_run_url`` to use this base instead, and `GET /curation/health` serves it directly as mlflow_public_url. Unset = derived from the request host + OP_MLFLOW_PORT (see resource_links below).
 
 **`OP_TRAIN_DEFAULT_GPUS`**
 
@@ -588,7 +588,7 @@ Models to compare a finished run against, in preference order; the first one the
 
 **`OP_TRAIN_PRESETS_PATH`**
 
-Deployment-specific class-subset presets appended to GET /curation/train/presets (a JSON list of \{name, label, description, selector, [single_cls_default]\}).
+Deployment-specific class-subset presets appended to `GET /curation/projects/{project}/train/presets` (a JSON list of \{name, label, description, selector, [single_cls_default]\}).
 
 **`OP_TRAIN_TEXT_CLASS_NAMES`**
 
@@ -647,11 +647,11 @@ Seconds the front waits for Python to commit an upload before it answers an erro
 
 **`OP_UPLOAD_DIRECT`**
 
-The phone's connect code carries OP_PUBLIC_URL (set under "Accounts and sign-in"); unset, Cropwright on loopback. With OP_STORAGE_URL=s3://bucket, true lets the browser and the upload tool send photos straight to the bucket (POST /uploads/direct signs; the bytes skip the API host). Off by default; true with a file:// store stops the start. The bucket's CORS must allow the frontend's origin.
+The phone's connect code carries OP_PUBLIC_URL (set under "Accounts and sign-in"); unset, Cropwright on loopback. With OP_STORAGE_URL=s3://bucket, true lets the browser and the upload tool send photos straight to the bucket (`POST /uploads/direct` signs; the bytes skip the API host). Off by default; true with a file:// store stops the start. The bucket's CORS must allow the frontend's origin.
 
 **`OP_UPLOAD_MAX_IMAGES_PER_REQUEST`**
 
-byte-upload ingest (POST /ingest/upload) persistence + request limits, served typed on GET /curation/ingest/config.
+byte-upload ingest (`POST /ingest/upload`) persistence + request limits, served typed on `GET /curation/projects/{project}/ingest/config`.
 
 **`OP_UPLOAD_PHOTOS_IN_WORK`**
 
@@ -956,7 +956,7 @@ Worker threads (photos processed at once), nvJPEG lanes and JPEG encode threads.
 
 **`OP_GPU_LABELS`**
 
-Human-readable GPU card names for GET /curation/train/gpus option labels. Comma-separated id=label pairs. Unset ids just render as "GPU \{id\}".
+Human-readable GPU card names for `GET /curation/projects/{project}/train/gpus` option labels. Comma-separated id=label pairs. Unset ids just render as "GPU \{id\}".
 
 **`OP_HOME_APP_MEM_LIMIT`**
 
@@ -1234,7 +1234,7 @@ The frame engine (service frame-engine, below) decodes every photo once (nvJPEG 
 
 **`OP_GRAFANA_PORT`**
 
-Served resource_links (GET /curation/projects/\{project\}/settings). Service links default to &lt;the host the browser used&gt;:&lt;published port&gt;, so LAN clients get their own host. The ports follow OP_&lt;X&gt;_PORT (compose defaults; 0 disables; `make dev-up` passes the stack's *_PORT values). Set OP_&lt;X&gt;_URL only to override verbatim, e.g. behind a reverse proxy. API docs links are path-relative, and with OP_GATEWAY_SUBPATHS=true so are the three service links.
+Served resource_links (`GET /curation/projects/{project}/settings`). Service links default to &lt;the host the browser used&gt;:&lt;published port&gt;, so LAN clients get their own host. The ports follow OP_&lt;X&gt;_PORT (compose defaults; 0 disables; `make dev-up` passes the stack's *_PORT values). Set OP_&lt;X&gt;_URL only to override verbatim, e.g. behind a reverse proxy. API docs links are path-relative, and with OP_GATEWAY_SUBPATHS=true so are the three service links.
 
 **`OP_HEARTBEAT_DIR`**
 
@@ -1505,7 +1505,7 @@ The API key the command-line scripts (scripts/curation, scripts/bench) send when
 
 **`OP_BAKEOFF_BASELINES_PATH`**
 
-Registry of external baseline models served by GET /curation/bakeoff/baseline_models (default: the empty scripts/curation/bakeoff/baselines.json; previous training runs are the usual baselines).
+Registry of external baseline models served by `GET /curation/projects/{project}/bakeoff/baseline_models` (default: the empty scripts/curation/bakeoff/baselines.json; previous training runs are the usual baselines).
 
 **`OP_BAKEOFF_CONCURRENCY`**
 
@@ -1531,7 +1531,7 @@ Baked into api / curation-trainer / curation-evaluator at BUILD time (docker-com
 
 **`OP_BUILD_VERSION`**
 
-The release and the build time About shows (GET /curation/about). The release script bakes both into the api image; unset, About reports the VERSION file and no build time.
+The release and the build time About shows (`GET /curation/about`). The release script bakes both into the api image; unset, About reports the VERSION file and no build time.
 
 **`OP_CLUSTER_GPU_DEVICE`**
 
@@ -1547,7 +1547,7 @@ The optional docs-site overlay (deploy/compose/docker-compose.docs.yml).
 
 **`OP_EVENT_API_URL`**
 
-explicit override for where the detection worker POSTs crop.region_verified events (POST /events/publish). If unset, scripts/curation/worker/bulk_writer.py falls back to OP_API_BASE_URL, then OP_API — usually already set to the same host, so most deployments never need this var at all.
+explicit override for where the detection worker POSTs crop.region_verified events (`POST /events/publish`). If unset, scripts/curation/worker/bulk_writer.py falls back to OP_API_BASE_URL, then OP_API — usually already set to the same host, so most deployments never need this var at all.
 
 **`OP_GATE_STRICT`**
 
