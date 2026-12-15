@@ -7,6 +7,7 @@ import pytest
 from src.config.job_kinds import KINDS
 from src.config.task_routes import ROUTES
 from src.tasks import infra
+from tests._fake_args import fake_job_context
 
 
 class _Ctx:
@@ -40,7 +41,7 @@ def test_the_kind_and_its_route_exist_and_outlast_the_longest_sleep() -> None:
 @pytest.mark.asyncio
 async def test_it_reports_progress_each_second_and_returns() -> None:
     ctx = _Ctx(3)
-    result = await infra.sleep_noop(ctx)  # type: ignore[arg-type]
+    result = await infra.sleep_noop(fake_job_context(ctx))
     assert ctx.progress_calls == [(1, 3, 'sleeping'), (2, 3, 'sleeping'), (3, 3, 'sleeping')]
     assert result == {'slept': 3, 'cancelled': False}
 
@@ -48,7 +49,7 @@ async def test_it_reports_progress_each_second_and_returns() -> None:
 @pytest.mark.asyncio
 async def test_it_stops_early_when_cancelled() -> None:
     ctx = _Ctx(100, cancel_after=2)
-    result = await infra.sleep_noop(ctx)  # type: ignore[arg-type]
+    result = await infra.sleep_noop(fake_job_context(ctx))
     assert len(ctx.progress_calls) == 2
     assert result == {'slept': 2, 'cancelled': True}
 
@@ -57,4 +58,4 @@ async def test_it_stops_early_when_cancelled() -> None:
 @pytest.mark.parametrize('seconds', [0, -1, 601, '5', None, True, 1.5])
 async def test_seconds_outside_one_to_six_hundred_is_refused(seconds: object) -> None:
     with pytest.raises(ValueError, match='seconds'):
-        await infra.sleep_noop(_Ctx(seconds))  # type: ignore[arg-type]
+        await infra.sleep_noop(fake_job_context(_Ctx(seconds)))

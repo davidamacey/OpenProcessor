@@ -16,6 +16,7 @@ from src.core.db_session import get_db
 from src.db.repos import near_dup as repo
 from src.routers.core_binding import bind_core
 from src.services import core_duplicates
+from tests._fake_args import fake_session
 
 
 GROUP = uuid.UUID(int=77)
@@ -112,5 +113,5 @@ def test_a_run_of_the_other_encoder_space_is_not_served(
 
     monkeypatch.setattr(core_duplicates, 'embedding_space', space)
     monkeypatch.setattr(repo, 'current_run', current)
-    run = asyncio.run(core_duplicates._current_run(None, uuid.UUID(int=3)))  # type: ignore[arg-type]
+    run = asyncio.run(core_duplicates._current_run(fake_session(), uuid.UUID(int=3)))
     assert (run is not None) is served

@@ -87,7 +87,9 @@ def test_the_arbiter_overlay_starts_under_standard(monkeypatch: pytest.MonkeyPat
     reject_arbiter_on_home_footprint()
 
 
-def test_a_home_footprint_without_arbiter_services_starts(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_home_footprint_without_arbiter_services_starts(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:  # smoke: a home footprint without arbiter services starts
     monkeypatch.setenv('OP_FOOTPRINT', 'tiny')
     monkeypatch.delenv('OP_GPU_ARBITER_CONTAINERS', raising=False)
     reject_arbiter_on_home_footprint()

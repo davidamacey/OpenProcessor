@@ -13,6 +13,7 @@ import uuid
 from typing import TYPE_CHECKING, Any
 
 from src.services.library import exclusions
+from tests._fake_args import fake_session
 
 
 if TYPE_CHECKING:
@@ -46,5 +47,5 @@ def test_the_room_for_a_rule_is_read_under_the_rule_lock(monkeypatch: pytest.Mon
         calls.append('lock')
 
     monkeypatch.setattr(exclusions, 'lock_rules', lock)
-    asyncio.run(exclusions._check_room(_Session(calls), PROJECT))  # type: ignore[arg-type]
+    asyncio.run(exclusions._check_room(fake_session(_Session(calls)), PROJECT))
     assert calls == ['lock', 'count']

@@ -11,6 +11,7 @@ from config_store.memory_settings import current
 from curation import viz_read_fakes
 from src.domain.item_filter import ItemFilter
 from src.services.curation import embedding_viz_read
+from tests._fake_args import fake_session
 
 
 PROJECT = viz_read_fakes.PROJECT
@@ -23,7 +24,9 @@ def _projection_state() -> None:
 
 async def _served(monkeypatch: pytest.MonkeyPatch, *points) -> dict:
     viz_read_fakes.Reads(monkeypatch, list(points), items=4)
-    return await embedding_viz_read.get_cached_projection(object(), PROJECT, ItemFilter())  # type: ignore[arg-type]
+    return await embedding_viz_read.get_cached_projection(
+        fake_session(object()), PROJECT, ItemFilter()
+    )
 
 
 @pytest.mark.asyncio

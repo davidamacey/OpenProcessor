@@ -17,6 +17,7 @@ from src.db.repos.photo_reads import PhotoDetail
 from src.services.curation import image_detail
 from src.services.curation.image_boxes import detectors_of, record_box_views
 from src.services.curation.image_facts import served_location
+from tests._fake_args import fake_session
 
 
 if TYPE_CHECKING:
@@ -91,7 +92,7 @@ def world(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
 
 
 async def _page(policy: str = 'store') -> dict[str, Any] | None:
-    return await image_detail.image_detail(object(), PROJECT, IMAGE.hex, policy)  # type: ignore[arg-type]
+    return await image_detail.image_detail(fake_session(object()), PROJECT, IMAGE.hex, policy)
 
 
 @pytest.mark.asyncio
@@ -149,7 +150,7 @@ async def test_a_photo_in_no_group_serves_no_near_duplicate_block(world: dict[st
 async def test_an_unknown_or_malformed_id_is_none(world: dict[str, Any]) -> None:
     world['detail'] = None
     assert await _page() is None
-    assert await image_detail.image_detail(object(), PROJECT, 'nope', 'store') is None  # type: ignore[arg-type]
+    assert await image_detail.image_detail(fake_session(object()), PROJECT, 'nope', 'store') is None
 
 
 @pytest.mark.asyncio

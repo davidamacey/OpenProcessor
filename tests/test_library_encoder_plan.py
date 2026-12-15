@@ -199,14 +199,14 @@ async def test_a_call_whose_specs_lack_the_encoder_it_needs_is_refused() -> None
 
 
 @pytest.mark.asyncio
-async def test_a_mobileclip_library_passes_the_guard_for_every_target(
+async def test_a_mobileclip_library_passes_the_guard_for_every_target(  # smoke: a mobileclip library passes the guard for every target
     mobileclip: None, library: None, mobile_spaces: None
 ) -> None:
     await require_encoder_for(Target.ITEM, Target.BOX, Target.FRAME)
 
 
 @pytest.mark.asyncio
-async def test_core_under_mobileclip_passes_the_guard_finish_photos_makes(
+async def test_core_under_mobileclip_passes_the_guard_finish_photos_makes(  # smoke: core under mobileclip passes the guard finish photos makes
     mobileclip: None, mobile_spaces: None, embedding_registry: Any
 ) -> None:
     """``finish_photos`` asks ``require_encoder_for(*encoder_targets())``. On the base commit this
@@ -239,7 +239,7 @@ async def test_a_pe_library_under_mobileclip_is_refused_with_the_re_embed_senten
 
 
 @pytest.mark.asyncio
-async def test_a_workspace_under_mobileclip_passes_the_guard_on_its_pe_spaces(
+async def test_a_workspace_under_mobileclip_passes_the_guard_on_its_pe_spaces(  # smoke: a workspace under mobileclip passes the guard on its pe spaces
     mobileclip: None,
 ) -> None:
     await require_encoder_for(Target.ITEM, Target.BOX, Target.FRAME)
@@ -302,7 +302,7 @@ async def test_the_project_record_reads_the_projects_kind_once(
     assert len(seen) == reads
 
 
-def test_search_by_picture_on_a_mobileclip_library_passes_its_guard(
+def test_search_by_picture_on_a_mobileclip_library_passes_its_guard(  # smoke: search by picture on a mobileclip library passes its guard
     mobileclip: None, library: None
 ) -> None:
     semantic_search_image.require_crop_encoder(

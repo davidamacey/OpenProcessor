@@ -21,6 +21,7 @@ from src.domain.photo_refresh import file_version
 from src.services.curation.bulk_ingest.source_runs import BulkBusyError
 from src.services.curation.bulk_ingest.sources import IngestSource
 from src.services.library import source_edits
+from tests._fake_args import fake_job_context
 
 
 if TYPE_CHECKING:
@@ -104,7 +105,9 @@ class _World:
 
     async def scan(self, keys: list[str], ctx: _Ctx | None = None) -> source_edits.EditTally:
         source = IngestSource(name='photos', backend='folder', source_id=str(uuid.uuid4()))
-        return await source_edits.queue_edited_files(ctx or _Ctx(), PROJECT, source, keys)  # type: ignore[arg-type]
+        return await source_edits.queue_edited_files(
+            fake_job_context(ctx or _Ctx()), PROJECT, source, keys
+        )
 
 
 class _Factory:

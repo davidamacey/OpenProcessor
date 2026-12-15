@@ -382,7 +382,6 @@ def test_hold_repetition_records_rate_and_load(monkeypatch: pytest.MonkeyPatch) 
 
 
 def test_dry_run_bodies_need_no_model(tmp_path: Path) -> None:
-    pytest.importorskip('PIL')
     from PIL import Image
 
     paths = []

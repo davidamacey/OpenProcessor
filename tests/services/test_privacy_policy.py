@@ -21,6 +21,7 @@ from src.domain.privacy_display import PrivacyValues
 from src.schemas.curation.privacy import PrivacyUpdate, SurfaceActions
 from src.services.curation import privacy_policy as service
 from src.services.system_capabilities import PlateTextStatus
+from tests._fake_args import fake_session
 
 
 PROJECT = uuid.UUID(int=1)
@@ -121,7 +122,7 @@ def update(
 @pytest.mark.asyncio
 async def test_a_project_with_no_row_reads_as_raw(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv('OP_PLATE_TEXT_MAX_MODE', 'raw')
-    policy = await service.get_policy(None, PROJECT)  # type: ignore[arg-type]
+    policy = await service.get_policy(fake_session(), PROJECT)
     assert (policy.plate_mode, policy.effective_mode, policy.revision) == ('raw', 'raw', 0)
     assert policy.modes_offered == ['off', 'raw']
 
@@ -130,9 +131,9 @@ async def test_a_project_with_no_row_reads_as_raw(monkeypatch: pytest.MonkeyPatc
 async def test_the_settings_say_whether_this_build_covers_what_leaves_the_account(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    assert (await service.get_policy(None, PROJECT)).outbound_covers is False  # type: ignore[arg-type]
+    assert (await service.get_policy(fake_session(), PROJECT)).outbound_covers is False
     monkeypatch.setattr(redaction, 'OUTBOUND_COVERS_ENABLED', True)
-    assert (await service.get_policy(None, PROJECT)).outbound_covers is True  # type: ignore[arg-type]
+    assert (await service.get_policy(fake_session(), PROJECT)).outbound_covers is True
 
 
 @pytest.mark.asyncio
@@ -140,7 +141,7 @@ async def test_a_project_with_no_row_under_an_off_ceiling_is_effectively_off(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setenv('OP_PLATE_TEXT_MAX_MODE', 'off')
-    policy = await service.get_policy(None, PROJECT)  # type: ignore[arg-type]
+    policy = await service.get_policy(fake_session(), PROJECT)
     assert (policy.plate_mode, policy.effective_mode, policy.revision) == ('raw', 'off', 0)
 
 
@@ -158,7 +159,7 @@ async def test_the_effective_mode_is_the_lower_of_mode_and_ceiling(
 ) -> None:
     monkeypatch.setenv('OP_PLATE_TEXT_MAX_MODE', ceiling)
     stand_ins['row'] = PolicyRow(mode, None, 4)
-    policy = await service.get_policy(None, PROJECT)  # type: ignore[arg-type]
+    policy = await service.get_policy(fake_session(), PROJECT)
     assert (policy.plate_mode, policy.ceiling, policy.effective_mode) == (mode, ceiling, effective)
 
 
@@ -168,7 +169,7 @@ async def test_a_stored_raw_under_an_off_ceiling_is_effectively_off(
 ) -> None:
     monkeypatch.setenv('OP_PLATE_TEXT_MAX_MODE', 'off')
     stand_ins['row'] = PolicyRow('raw', None, 2)
-    policy = await service.get_policy(None, PROJECT)  # type: ignore[arg-type]
+    policy = await service.get_policy(fake_session(), PROJECT)
     assert policy.plate_mode == 'raw'
     assert policy.effective_mode == 'off'
 
@@ -179,7 +180,7 @@ async def test_a_mode_above_the_ceiling_is_refused_and_writes_nothing(
 ) -> None:
     monkeypatch.setenv('OP_PLATE_TEXT_MAX_MODE', 'off')
     with pytest.raises(service.PolicyRefusedError) as raised:
-        await service.change_policy(None, PROJECT, update('raw'))  # type: ignore[arg-type]
+        await service.change_policy(fake_session(), PROJECT, update('raw'))
     assert (raised.value.status, raised.value.code) == (422, 'plate_text_mode_above_ceiling')
     assert stand_ins['puts'] == []
 
@@ -189,7 +190,7 @@ async def test_raw_to_off_is_one_write_that_carries_the_revision(
     monkeypatch: pytest.MonkeyPatch, stand_ins: dict[str, Any]
 ) -> None:
     monkeypatch.setenv('OP_PLATE_TEXT_MAX_MODE', 'raw')
-    policy = await service.change_policy(None, PROJECT, update('off', revision=3))  # type: ignore[arg-type]
+    policy = await service.change_policy(fake_session(), PROJECT, update('off', revision=3))
     assert policy.plate_mode == 'off'
     assert policy.revision == 4
     assert [p['expected_revision'] for p in stand_ins['puts']] == [3]
@@ -202,7 +203,7 @@ async def test_a_stale_revision_is_a_409_naming_the_current_one(
     monkeypatch.setenv('OP_PLATE_TEXT_MAX_MODE', 'raw')
     stand_ins['conflict'] = 7
     with pytest.raises(service.PolicyRefusedError) as raised:
-        await service.change_policy(None, PROJECT, update('raw', revision=2))  # type: ignore[arg-type]
+        await service.change_policy(fake_session(), PROJECT, update('raw', revision=2))
     assert (raised.value.status, raised.value.code) == (409, 'revision_conflict')
     assert '7' in str(raised.value)
 
@@ -215,7 +216,7 @@ async def test_a_library_turned_off_queues_its_purge_and_names_the_job(
     monkeypatch.setenv('OP_PLATE_TEXT_MAX_MODE', 'raw')
     stand_ins['row'] = before
     policy = await service.change_policy(
-        None,  # type: ignore[arg-type]
+        fake_session(),
         PROJECT,
         update('off', revision=0 if before is None else before.revision),
     )
@@ -232,7 +233,7 @@ async def test_turning_plates_back_on_starts_the_video_pass_too_with_the_same_re
 ) -> None:
     monkeypatch.setenv('OP_PLATE_TEXT_MAX_MODE', 'raw')
     stand_ins['row'] = PolicyRow('off', None, 4)
-    await service.change_policy(None, PROJECT, update('raw', revision=4))  # type: ignore[arg-type]
+    await service.change_policy(fake_session(), PROJECT, update('raw', revision=4))
     assert stand_ins['video_passes'] == [(PROJECT, 5)]
 
 
@@ -243,7 +244,7 @@ async def test_a_plate_pass_that_cannot_start_does_not_stop_the_video_pass(
     monkeypatch.setenv('OP_PLATE_TEXT_MAX_MODE', 'raw')
     stand_ins['row'] = PolicyRow('off', None, 4)
     stand_ins['pass_error'] = RequestRejectedError(503, {'error': 'queue_unavailable'})
-    await service.change_policy(None, PROJECT, update('raw', revision=4))  # type: ignore[arg-type]
+    await service.change_policy(fake_session(), PROJECT, update('raw', revision=4))
     assert stand_ins['video_passes'] == [(PROJECT, 5)]
 
 
@@ -254,7 +255,7 @@ async def test_a_video_pass_that_cannot_start_leaves_the_write_in_place(
     monkeypatch.setenv('OP_PLATE_TEXT_MAX_MODE', 'raw')
     stand_ins['row'] = PolicyRow('off', None, 4)
     stand_ins['video_pass_error'] = RequestRejectedError(503, {'error': 'queue_unavailable'})
-    policy = await service.change_policy(None, PROJECT, update('raw', revision=4))  # type: ignore[arg-type]
+    policy = await service.change_policy(fake_session(), PROJECT, update('raw', revision=4))
     assert policy.plate_mode == 'raw'
     assert stand_ins['passes'] == [(PROJECT, 5)]
 
@@ -280,7 +281,7 @@ async def test_nothing_is_queued_unless_a_library_turns_to_off(
 ) -> None:
     monkeypatch.setenv('OP_PLATE_TEXT_MAX_MODE', ceiling)
     stand_ins['row'], stand_ins['library'] = before, library
-    policy = await service.change_policy(None, PROJECT, update(mode, revision=1))  # type: ignore[arg-type]
+    policy = await service.change_policy(fake_session(), PROJECT, update(mode, revision=1))
     assert stand_ins['starts'] == []
     assert policy.purge_job_id is None
 
@@ -291,7 +292,7 @@ async def test_a_busy_text_job_leaves_the_write_in_place_and_no_job_named(
 ) -> None:
     monkeypatch.setenv('OP_PLATE_TEXT_MAX_MODE', 'raw')
     stand_ins['busy'] = True
-    policy = await service.change_policy(None, PROJECT, update('off'))  # type: ignore[arg-type]
+    policy = await service.change_policy(fake_session(), PROJECT, update('off'))
     assert policy.plate_mode == 'off'
     assert policy.purge_job_id is None
     assert len(stand_ins['puts']) == 1
@@ -305,7 +306,7 @@ async def test_a_refused_write_queues_nothing(
     monkeypatch.setenv('OP_PLATE_TEXT_MAX_MODE', 'raw')
     stand_ins['conflict'] = 7
     with pytest.raises(service.PolicyRefusedError):
-        await service.change_policy(None, PROJECT, update('off', revision=2))  # type: ignore[arg-type]
+        await service.change_policy(fake_session(), PROJECT, update('off', revision=2))
     assert stand_ins['starts'] == []
 
 
@@ -317,7 +318,7 @@ async def test_a_clone_copies_the_mode_and_the_retention_to_a_target_with_no_row
     stand_ins: dict[str, Any],
 ) -> None:
     stand_ins['rows'][SOURCE] = PolicyRow('raw', 90, 5)
-    assert await service.clone_policy(None, SOURCE, TARGET) is True  # type: ignore[arg-type]
+    assert await service.clone_policy(fake_session(), SOURCE, TARGET) is True
     (put,) = stand_ins['puts']
     assert (put['project'], put['plate_mode'], put['raw_retention_days']) == (TARGET, 'raw', 90)
     assert put['expected_revision'] == 0
@@ -329,7 +330,7 @@ async def test_a_clone_over_a_target_row_carries_the_targets_revision(
 ) -> None:
     stand_ins['rows'][SOURCE] = PolicyRow('off', None, 2)
     stand_ins['rows'][TARGET] = PolicyRow('raw', 30, 6)
-    await service.clone_policy(None, SOURCE, TARGET)  # type: ignore[arg-type]
+    await service.clone_policy(fake_session(), SOURCE, TARGET)
     assert stand_ins['puts'][0]['expected_revision'] == 6
 
 
@@ -337,7 +338,7 @@ async def test_a_clone_over_a_target_row_carries_the_targets_revision(
 async def test_a_source_with_no_row_leaves_the_target_without_one(
     stand_ins: dict[str, Any],
 ) -> None:
-    assert await service.clone_policy(None, SOURCE, TARGET) is False  # type: ignore[arg-type]
+    assert await service.clone_policy(fake_session(), SOURCE, TARGET) is False
     assert stand_ins['puts'] == []
 
 
@@ -354,7 +355,7 @@ async def test_a_library_cannot_turn_plate_reading_on_without_the_detector(
     monkeypatch.setenv('OP_PLATE_TEXT_MAX_MODE', 'raw')
     stand_ins['available'] = False
     with pytest.raises(service.PolicyRefusedError) as raised:
-        await service.change_policy(None, PROJECT, update('raw'))  # type: ignore[arg-type]
+        await service.change_policy(fake_session(), PROJECT, update('raw'))
     assert (raised.value.status, raised.value.code) == (409, 'plate_text_unavailable')
     assert str(raised.value) == 'install it'
     assert stand_ins['puts'] == []
@@ -366,7 +367,7 @@ async def test_turning_plate_reading_off_never_needs_the_detector(
 ) -> None:
     monkeypatch.setenv('OP_PLATE_TEXT_MAX_MODE', 'raw')
     stand_ins['available'] = False
-    policy = await service.change_policy(None, PROJECT, update('off'))  # type: ignore[arg-type]
+    policy = await service.change_policy(fake_session(), PROJECT, update('off'))
     assert policy.plate_mode == 'off'
     assert stand_ins.get('status_reads', 0) == 0
 
@@ -377,7 +378,7 @@ async def test_a_workspace_brings_its_own_detector_so_it_is_not_refused(
 ) -> None:
     monkeypatch.setenv('OP_PLATE_TEXT_MAX_MODE', 'raw')
     stand_ins.update(available=False, library=False)
-    policy = await service.change_policy(None, PROJECT, update('raw'))  # type: ignore[arg-type]
+    policy = await service.change_policy(fake_session(), PROJECT, update('raw'))
     assert policy.plate_mode == 'raw'
     assert stand_ins.get('status_reads', 0) == 0
 
@@ -387,7 +388,7 @@ async def test_a_library_may_turn_it_on_when_the_detector_is_installed(
     monkeypatch: pytest.MonkeyPatch, stand_ins: dict[str, Any]
 ) -> None:
     monkeypatch.setenv('OP_PLATE_TEXT_MAX_MODE', 'raw')
-    policy = await service.change_policy(None, PROJECT, update('raw'))  # type: ignore[arg-type]
+    policy = await service.change_policy(fake_session(), PROJECT, update('raw'))
     assert policy.plate_mode == 'raw'
     assert stand_ins['status_reads'] == 1
 
@@ -396,18 +397,18 @@ async def test_a_library_may_turn_it_on_when_the_detector_is_installed(
 async def test_a_project_with_no_row_shows_every_action_and_its_face_switch(
     stand_ins: dict[str, Any],
 ) -> None:
-    policy = await service.get_policy(None, PROJECT)  # type: ignore[arg-type]
+    policy = await service.get_policy(fake_session(), PROJECT)
     assert policy.faces == SHOW
     assert policy.plates == SHOW
     assert policy.faces_enabled is True
     stand_ins['faces_enabled'] = False
-    assert (await service.get_policy(None, PROJECT)).faces_enabled is False  # type: ignore[arg-type]
+    assert (await service.get_policy(fake_session(), PROJECT)).faces_enabled is False
 
 
 @pytest.mark.asyncio
 async def test_a_workspace_has_no_face_switch_to_report(stand_ins: dict[str, Any]) -> None:
     stand_ins['library'] = False
-    policy = await service.get_policy(None, PROJECT)  # type: ignore[arg-type]
+    policy = await service.get_policy(fake_session(), PROJECT)
     assert policy.faces_enabled is None
 
 
@@ -418,7 +419,7 @@ async def test_a_stored_row_serves_its_actions_by_subject_and_surface(
     stand_ins['row'] = PolicyRow(
         'raw', None, 2, PrivacyValues(face_in_app='blur', plate_shares='hide', plate_exports='blur')
     )
-    policy = await service.get_policy(None, PROJECT)  # type: ignore[arg-type]
+    policy = await service.get_policy(fake_session(), PROJECT)
     assert policy.faces == SurfaceActions(in_app='blur', shares='show', exports='show')
     assert policy.plates == SurfaceActions(in_app='show', shares='hide', exports='blur')
 
@@ -433,7 +434,7 @@ async def test_the_write_carries_all_six_actions_by_column(
         faces=SurfaceActions(in_app='blur', shares='hide', exports='show'),
         plates=SurfaceActions(in_app='show', shares='blur', exports='hide'),
     )
-    policy = await service.change_policy(None, PROJECT, body)  # type: ignore[arg-type]
+    policy = await service.change_policy(fake_session(), PROJECT, body)
     (put,) = stand_ins['puts']
     assert put['actions'] == PrivacyValues(
         face_in_app='blur',
@@ -453,7 +454,7 @@ async def test_turning_plates_back_on_starts_the_plate_pass_with_the_new_revisio
 ) -> None:
     monkeypatch.setenv('OP_PLATE_TEXT_MAX_MODE', 'raw')
     stand_ins['row'] = PolicyRow('off', None, 4)
-    await service.change_policy(None, PROJECT, update('raw', revision=4))  # type: ignore[arg-type]
+    await service.change_policy(fake_session(), PROJECT, update('raw', revision=4))
     assert stand_ins['passes'] == [(PROJECT, 5)]
     assert stand_ins['starts'] == []
 
@@ -480,7 +481,7 @@ async def test_the_plate_pass_starts_only_when_a_library_goes_from_off_to_on(
 ) -> None:
     monkeypatch.setenv('OP_PLATE_TEXT_MAX_MODE', ceiling)
     stand_ins['row'], stand_ins['library'] = before, library
-    await service.change_policy(None, PROJECT, update(mode, revision=1))  # type: ignore[arg-type]
+    await service.change_policy(fake_session(), PROJECT, update(mode, revision=1))
     assert stand_ins['passes'] == []
     assert stand_ins['video_passes'] == []
 
@@ -492,7 +493,7 @@ async def test_a_pass_that_cannot_start_leaves_the_write_in_place(
     monkeypatch.setenv('OP_PLATE_TEXT_MAX_MODE', 'raw')
     stand_ins['row'] = PolicyRow('off', None, 1)
     stand_ins['pass_error'] = RequestRejectedError(503, {'error': 'queue_unavailable'})
-    policy = await service.change_policy(None, PROJECT, update('raw', revision=1))  # type: ignore[arg-type]
+    policy = await service.change_policy(fake_session(), PROJECT, update('raw', revision=1))
     assert policy.plate_mode == 'raw'
     assert len(stand_ins['puts']) == 1
 
@@ -501,7 +502,7 @@ async def test_a_pass_that_cannot_start_leaves_the_write_in_place(
 async def test_a_clone_copies_the_display_actions_with_the_mode(stand_ins: dict[str, Any]) -> None:
     actions = PrivacyValues(face_shares='blur', plate_exports='hide')
     stand_ins['rows'][SOURCE] = PolicyRow('raw', 30, 5, actions)
-    await service.clone_policy(None, SOURCE, TARGET)  # type: ignore[arg-type]
+    await service.clone_policy(fake_session(), SOURCE, TARGET)
     assert stand_ins['puts'][0]['actions'] == actions
 
 
@@ -531,7 +532,7 @@ async def test_a_changed_display_action_starts_the_sweep_of_the_burned_copies(
 ) -> None:
     monkeypatch.setenv('OP_PLATE_TEXT_MAX_MODE', 'raw')
     stand_ins['row'] = PolicyRow('raw', None, 3, PrivacyValues())
-    await service.change_policy(None, PROJECT, update('raw', 3, faces=BLUR_SHARES))  # type: ignore[arg-type]
+    await service.change_policy(fake_session(), PROJECT, update('raw', 3, faces=BLUR_SHARES))
     (start,) = stand_ins['starts']
     assert start[:2] == ('outbound_sweep', PROJECT)
     assert start[2]['idempotency_key'] == f'outbound_sweep:{PROJECT}:revision:4'
@@ -542,7 +543,7 @@ async def test_the_first_row_with_an_action_that_is_not_show_starts_it_too(
     monkeypatch: pytest.MonkeyPatch, stand_ins: dict[str, Any]
 ) -> None:
     monkeypatch.setenv('OP_PLATE_TEXT_MAX_MODE', 'raw')
-    await service.change_policy(None, PROJECT, update('raw', 0, plates=BLUR_SHARES))  # type: ignore[arg-type]
+    await service.change_policy(fake_session(), PROJECT, update('raw', 0, plates=BLUR_SHARES))
     assert [s[0] for s in stand_ins['starts']] == ['outbound_sweep']
 
 
@@ -552,7 +553,7 @@ async def test_a_write_that_changes_no_action_starts_no_sweep(
 ) -> None:
     monkeypatch.setenv('OP_PLATE_TEXT_MAX_MODE', 'raw')
     stand_ins['row'] = PolicyRow('raw', None, 3, PrivacyValues(face_shares='blur'))
-    await service.change_policy(None, PROJECT, update('raw', 3, faces=BLUR_SHARES))  # type: ignore[arg-type]
+    await service.change_policy(fake_session(), PROJECT, update('raw', 3, faces=BLUR_SHARES))
     assert stand_ins['starts'] == []
 
 
@@ -562,7 +563,7 @@ async def test_a_workspace_has_no_burned_copies_to_sweep(
 ) -> None:
     monkeypatch.setenv('OP_PLATE_TEXT_MAX_MODE', 'raw')
     stand_ins['library'] = False
-    await service.change_policy(None, PROJECT, update('raw', 0, faces=BLUR_SHARES))  # type: ignore[arg-type]
+    await service.change_policy(fake_session(), PROJECT, update('raw', 0, faces=BLUR_SHARES))
     assert stand_ins['starts'] == []
 
 
@@ -579,5 +580,7 @@ async def test_a_sweep_that_cannot_start_leaves_the_write_in_place(
             raise OSError('queue down')
 
         monkeypatch.setattr(service, 'start_job', broken)
-    policy = await service.change_policy(None, PROJECT, update('raw', 0, faces=BLUR_SHARES))  # type: ignore[arg-type]
+    policy = await service.change_policy(
+        fake_session(), PROJECT, update('raw', 0, faces=BLUR_SHARES)
+    )
     assert policy.faces.shares == 'blur'

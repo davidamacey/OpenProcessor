@@ -37,6 +37,7 @@ from src.services.embedding_spaces.text_towers import text_tower_for
 from src.services.library import encoder, encoder_choice
 from src.services.library.settings import LibraryValues
 from src.utils.upstream_errors import UpstreamError
+from tests._fake_args import fake_session
 from tests.embedding_spaces._switch_world import KEY_CLIP, TARGETS, pe_primaries, snapshot, space
 
 
@@ -282,7 +283,7 @@ async def test_choosing_a_built_encoder_loads_it_once_saves_it_and_starts_the_sw
     _triton(monkeypatch, _index())
     choice = LibraryEncoderChoice(encoder='mobileclip', expected_revision=4)
     with bind_project(_record(TRIPS)):
-        answer, queued = await encoder.choose(object(), TRIPS, choice, 'key-12345')  # type: ignore[arg-type]
+        answer, queued = await encoder.choose(fake_session(object()), TRIPS, choice, 'key-12345')
     assert cast('object', answer) == 'answer'
     assert queued is True
     assert calls.loaded == [list(ce.encoder_models(ce.encoder_of('mobileclip')))]
@@ -297,7 +298,7 @@ async def test_an_encoder_this_install_has_not_built_is_refused_and_nothing_is_s
     _triton(monkeypatch, _index(TritonModelConfig.CLIP_TEXT_MODEL))
     choice = LibraryEncoderChoice(encoder='mobileclip', expected_revision=4)
     with bind_project(_record(TRIPS)), pytest.raises(EmbeddingSpaceError) as err:
-        await encoder.choose(object(), TRIPS, choice, None)  # type: ignore[arg-type]
+        await encoder.choose(fake_session(object()), TRIPS, choice, None)
     assert (err.value.code, err.value.status) == ('encoder_not_built', 409)
     assert TritonModelConfig.CLIP_TEXT_MODEL in err.value.detail
     assert './openprocessor models install --only mobileclip' in err.value.detail
@@ -311,7 +312,7 @@ async def test_a_model_server_that_cannot_be_asked_refuses_the_choice(
     _triton(monkeypatch, None)
     choice = LibraryEncoderChoice(encoder='pe', expected_revision=0)
     with bind_project(_record(CARS)), pytest.raises(EmbeddingSpaceError) as err:
-        await encoder.choose(object(), CARS, choice, None)  # type: ignore[arg-type]
+        await encoder.choose(fake_session(object()), CARS, choice, None)
     assert (err.value.code, err.value.status) == ('embedding_model_unavailable', 503)
     assert calls.saved == []
 
@@ -323,7 +324,7 @@ async def test_the_built_in_library_keeps_the_install_encoder(
     _triton(monkeypatch, _index())
     choice = LibraryEncoderChoice(encoder='mobileclip', expected_revision=0)
     with bind_project(_record(TRIPS, reserved=True)), pytest.raises(EmbeddingSpaceError) as err:
-        await encoder.choose(object(), TRIPS, choice, None)  # type: ignore[arg-type]
+        await encoder.choose(fake_session(object()), TRIPS, choice, None)
     assert (err.value.code, err.value.status) == ('encoder_fixed', 409)
     assert calls.saved == []
 
@@ -351,7 +352,7 @@ async def test_the_put_is_the_owner_only_and_answers_202_then_200(
     body = LibraryEncoderChoice(encoder='mobileclip', expected_revision=1)
     first, second = Response(), Response()
     first.status_code = second.status_code = None  # type: ignore[assignment]  # FastAPI's sub-response
-    await routes.choose_library_encoder(object(), body, first, None)  # type: ignore[arg-type]
-    await routes.choose_library_encoder(object(), body, second, None)  # type: ignore[arg-type]
+    await routes.choose_library_encoder(fake_session(object()), body, first, None)
+    await routes.choose_library_encoder(fake_session(object()), body, second, None)
     assert first.status_code is None  # the route's own 202
     assert second.status_code == 200

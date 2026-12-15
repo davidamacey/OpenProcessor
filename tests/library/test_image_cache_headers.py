@@ -11,6 +11,7 @@ import pytest
 
 from src.routers.curation import images
 from src.services.curation.derived_files import DerivedPhoto
+from tests._fake_args import fake_session
 
 
 IMAGE = 'ab' * 16
@@ -38,18 +39,18 @@ def world(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.mark.asyncio
 async def test_a_thumbnail_url_with_its_content_key_is_immutable() -> None:
-    got = await images.image_thumbnail(IMAGE, None, size=256, c='3f9a1c04d2b7')  # type: ignore[arg-type]
+    got = await images.image_thumbnail(IMAGE, fake_session(), size=256, c='3f9a1c04d2b7')
     assert got.headers['cache-control'] == KEYED
 
 
 @pytest.mark.asyncio
 async def test_a_thumbnail_url_without_a_key_keeps_the_short_cache() -> None:
-    got = await images.image_thumbnail(IMAGE, None, size=256, c=None)  # type: ignore[arg-type]
+    got = await images.image_thumbnail(IMAGE, fake_session(), size=256, c=None)
     assert got.headers['cache-control'] == UNKEYED
 
 
 @pytest.mark.asyncio
 async def test_a_resized_file_url_with_its_content_key_is_immutable() -> None:
     kwargs: dict[str, Any] = {'max_dim': 800, 'c': '3f9a1c04d2b7'}
-    got = await images.image_file(IMAGE, None, **kwargs)  # type: ignore[arg-type]
+    got = await images.image_file(IMAGE, fake_session(), **kwargs)
     assert got.headers['cache-control'] == KEYED

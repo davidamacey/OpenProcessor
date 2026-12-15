@@ -16,6 +16,7 @@ from src.db.repos.photo_reads import PictureRef
 from src.schemas.curation.library_create import MemoriesQuery
 from src.services.library.memories import detail
 from src.services.library.memories.eligibility import Eligibility
+from tests._fake_args import fake_session
 
 
 PROJECT = uuid.UUID(int=9)
@@ -93,7 +94,7 @@ def marked(monkeypatch: pytest.MonkeyPatch) -> list[list[int]]:
 
 
 def _list(query: MemoriesQuery) -> Any:
-    return asyncio.run(detail.list_memories(None, PROJECT, query))  # type: ignore[arg-type]
+    return asyncio.run(detail.list_memories(fake_session(), PROJECT, query))
 
 
 def test_the_list_marks_what_it_returns_as_seen_by_default(marked: list[list[int]]) -> None:

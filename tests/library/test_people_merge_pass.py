@@ -24,6 +24,7 @@ from src.db.repos import person_faces as repo
 from src.db.repos.analysers import FACE_GROUPING_CONFIG
 from src.db.session import async_session_factory, project_tx
 from src.services.face_identity.grouping import Plan, World, plan_people, run_grouping
+from tests._fake_args import fake_job_context
 
 
 if TYPE_CHECKING:
@@ -187,7 +188,7 @@ def test_a_full_run_writes_one_person_of_a_pose_split_and_records_its_digest(
 
     async def go() -> dict[str, Any]:
         with w.bound():
-            return await run_grouping(_Ctx(w), w.project, w.record.lock_key)  # type: ignore[arg-type]
+            return await run_grouping(fake_job_context(_Ctx(w)), w.project, w.record.lock_key)
 
     result = asyncio.run(go())
     assert result['persons'] == 1

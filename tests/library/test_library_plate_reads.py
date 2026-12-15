@@ -18,6 +18,7 @@ from src.routers.curation import library_plate_text as routes
 from src.schemas.curation.library_photo_plate_text import PlateTextCorrection, PlateTextDraw
 from src.services.curation.plate_text_mode import PlateTextOffError
 from src.services.library import plate_readings as served
+from tests._fake_args import fake_session
 
 
 IMAGE_ID = uuid.UUID(int=7).hex
@@ -137,7 +138,7 @@ async def test_a_library_with_no_policy_row_serves_its_readings(
     stubbed: dict[str, Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     with bound_library(monkeypatch, PROJECT):
-        got = await routes.get_photo_plate_text(IMAGE_ID, SimpleNamespace())  # type: ignore[arg-type]
+        got = await routes.get_photo_plate_text(IMAGE_ID, fake_session(SimpleNamespace()))
     assert got.image_id == IMAGE_ID
     assert [r.text for r in got.readings] == ['AB-123-CD']
 
@@ -148,11 +149,11 @@ async def test_no_reading_is_served_while_the_in_app_action_of_plates_is_not_sho
 ) -> None:
     stubbed['styles'] = {'plate': 'blur'}
     with bound_library(monkeypatch, PROJECT):
-        got = await routes.get_photo_plate_text(IMAGE_ID, SimpleNamespace())  # type: ignore[arg-type]
+        got = await routes.get_photo_plate_text(IMAGE_ID, fake_session(SimpleNamespace()))
     assert (got.readings, got.hidden) == ([], True)
     stubbed['styles'] = {'face': 'blur'}
     with bound_library(monkeypatch, PROJECT):
-        got = await routes.get_photo_plate_text(IMAGE_ID, SimpleNamespace())  # type: ignore[arg-type]
+        got = await routes.get_photo_plate_text(IMAGE_ID, fake_session(SimpleNamespace()))
     assert [r.text for r in got.readings] == ['AB-123-CD']
     assert not got.hidden
 
@@ -197,7 +198,7 @@ async def test_a_correction_is_one_typed_claim_of_the_trimmed_text(
             'b1',
             VEHICLE,
             PlateTextCorrection(text=' ab-123-cd '),
-            SimpleNamespace(),  # type: ignore[arg-type]
+            fake_session(SimpleNamespace()),
         )
     ((crop, writer, params, builder),) = stubbed['writes']
     assert (crop, writer, params['box_id']) == (VEHICLE, served.WRITER, 'b1')
@@ -216,7 +217,7 @@ async def test_a_text_the_rules_refuse_is_422_and_writes_nothing(
                 'b1',
                 VEHICLE,
                 PlateTextCorrection(text=text),
-                SimpleNamespace(),  # type: ignore[arg-type]
+                fake_session(SimpleNamespace()),
             )
         )
     assert (refused.status_code, refused.detail['error']) == (422, code)  # type: ignore[index]
@@ -235,9 +236,11 @@ async def test_a_box_the_vehicle_does_not_hold_is_404_reading_not_found(
                 'b9',
                 VEHICLE,
                 PlateTextCorrection(text='AB123'),
-                SimpleNamespace(),  # type: ignore[arg-type]
+                fake_session(SimpleNamespace()),
             ),
-            routes.delete_photo_plate_text(IMAGE_ID, 'b9', VEHICLE, SimpleNamespace()),  # type: ignore[arg-type]
+            routes.delete_photo_plate_text(
+                IMAGE_ID, 'b9', VEHICLE, fake_session(SimpleNamespace())
+            ),
         ):
             refused = await _refused(call)
             assert (refused.status_code, refused.detail['error']) == (404, 'reading_not_found')  # type: ignore[index]
@@ -249,7 +252,9 @@ async def test_not_a_plate_rejects_the_box_with_the_person_as_writer(
     stubbed: dict[str, Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     with bound_library(monkeypatch, PROJECT):
-        await routes.delete_photo_plate_text(IMAGE_ID, 'b1', VEHICLE, SimpleNamespace())  # type: ignore[arg-type]
+        await routes.delete_photo_plate_text(
+            IMAGE_ID, 'b1', VEHICLE, fake_session(SimpleNamespace())
+        )
     ((_crop, writer, params, _builder),) = stubbed['writes']
     assert writer.startswith('human:')
     assert params['box_id'] == 'b1'
@@ -261,7 +266,7 @@ async def test_a_drawn_plate_inside_its_vehicle_is_one_created_box(
 ) -> None:
     body = PlateTextDraw(bbox_norm=[0.45, 0.6, 0.55, 0.65], text='ZZ 99')
     with bound_library(monkeypatch, PROJECT):
-        await routes.post_photo_plate_text(IMAGE_ID, body, SimpleNamespace())  # type: ignore[arg-type]
+        await routes.post_photo_plate_text(IMAGE_ID, body, fake_session(SimpleNamespace()))
     assert [(w[0], w[2]) for w in stubbed['writes']] == [(VEHICLE, {'selected': 1, 'drawn': 1})]
 
 
@@ -271,7 +276,9 @@ async def test_a_drawn_plate_outside_its_vehicle_is_422_and_writes_nothing(
 ) -> None:
     body = PlateTextDraw(bbox_norm=[0.0, 0.0, 0.1, 0.1], text='ZZ99')
     with bound_library(monkeypatch, PROJECT):
-        refused = await _refused(routes.post_photo_plate_text(IMAGE_ID, body, SimpleNamespace()))  # type: ignore[arg-type]
+        refused = await _refused(
+            routes.post_photo_plate_text(IMAGE_ID, body, fake_session(SimpleNamespace()))
+        )
     assert (refused.status_code, refused.detail['error']) == (422, 'box_outside_vehicle')  # type: ignore[index]
     assert stubbed['writes'] == []
 
@@ -283,7 +290,9 @@ async def test_a_photo_with_no_vehicle_takes_no_drawn_plate(
     stubbed['vehicles'] = []
     body = PlateTextDraw(bbox_norm=[0.45, 0.6, 0.55, 0.65], text='ZZ99')
     with bound_library(monkeypatch, PROJECT):
-        refused = await _refused(routes.post_photo_plate_text(IMAGE_ID, body, SimpleNamespace()))  # type: ignore[arg-type]
+        refused = await _refused(
+            routes.post_photo_plate_text(IMAGE_ID, body, fake_session(SimpleNamespace()))
+        )
     assert (refused.status_code, refused.detail['error']) == (422, 'box_outside_vehicle')  # type: ignore[index]
     assert stubbed['writes'] == []
 
@@ -296,7 +305,7 @@ async def test_a_drawn_plate_goes_to_the_smallest_vehicle_it_lies_inside(
     stubbed['vehicles'] = [(inner, [0.4, 0.5, 0.7, 0.8]), (CROP, [0.3, 0.4, 0.8, 0.9])]
     body = PlateTextDraw(bbox_norm=[0.45, 0.6, 0.55, 0.65], text='ZZ99')
     with bound_library(monkeypatch, PROJECT):
-        await routes.post_photo_plate_text(IMAGE_ID, body, SimpleNamespace())  # type: ignore[arg-type]
+        await routes.post_photo_plate_text(IMAGE_ID, body, fake_session(SimpleNamespace()))
     assert [w[0] for w in stubbed['writes']] == [inner.hex]
 
 
@@ -318,7 +327,7 @@ async def test_the_summary_line_follows_the_mode_the_counts_and_the_ledger(
     with bound_library(monkeypatch, PROJECT) as library:
 
         async def line() -> tuple[str, int, int]:
-            got = await served.photo_summary(None, PROJECT, 11)  # type: ignore[arg-type]
+            got = await served.photo_summary(fake_session(), PROJECT, 11)
             return got.state, got.count, got.to_check
 
         assert await line() == ('pending', 0, 0)
@@ -328,7 +337,7 @@ async def test_the_summary_line_follows_the_mode_the_counts_and_the_ledger(
         assert await line() == ('none_found', 0, 0)
         counts['n'] = (2, 1)
         assert await line() == ('done', 2, 1)
-        hidden = await served.photo_summary(None, PROJECT, 11, hidden=True)  # type: ignore[arg-type]
+        hidden = await served.photo_summary(fake_session(), PROJECT, 11, hidden=True)
         assert (hidden.state, hidden.count, hidden.to_check, hidden.hidden) == ('done', 0, 0, True)
         library['row'] = 'off'
         assert await line() == ('off', 0, 0)

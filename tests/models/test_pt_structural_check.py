@@ -31,7 +31,8 @@ def _checkpoint(path: Path) -> Path:
 
 
 def test_a_torch_save_file_passes(tmp_path: Path) -> None:
-    torch = pytest.importorskip('torch')
+    import torch
+
     path = tmp_path / 'real.pt'
     torch.save({'w': torch.zeros(2000)}, path)
 

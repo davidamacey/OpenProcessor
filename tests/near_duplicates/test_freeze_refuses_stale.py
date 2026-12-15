@@ -73,14 +73,16 @@ async def test_pending_rows_refuse(pg, project) -> None:
     ]
 
 
-async def test_a_fresh_project_passes(pg, project) -> None:
+async def test_a_fresh_project_passes(pg, project) -> None:  # smoke: a fresh project passes
     await _build_both_levels(pg, project)
     _make_freeze(pg, project)
     async with async_session_factory()() as session:
         await holdout.require_fresh_when_frozen(session, project)
 
 
-async def test_before_any_freeze_an_export_is_never_refused(project) -> None:
+async def test_before_any_freeze_an_export_is_never_refused(
+    project,
+) -> None:  # smoke: before any freeze an export is never refused
     async with async_session_factory()() as session:
         await holdout.require_fresh_when_frozen(session, project)
 
@@ -92,7 +94,9 @@ async def test_the_first_freeze_needs_a_current_item_run(project) -> None:
     assert detail['levels'][0]['stale_reasons'] == ['no_run']
 
 
-async def test_the_first_freeze_runs_on_stale_but_present_groups(pg, project) -> None:
+async def test_the_first_freeze_runs_on_stale_but_present_groups(
+    pg, project
+) -> None:  # smoke: the first freeze runs on stale but present groups
     await _build_both_levels(pg, project)
     await _enqueue_pending(pg, project)
     async with async_session_factory()() as session:

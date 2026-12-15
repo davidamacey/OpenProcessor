@@ -32,6 +32,7 @@ from src.services.library import settings
 from src.services.library.people import chain, face_purge, face_switch
 from src.services.periodic import library_person_assign as assign_tick
 from src.services.system_capabilities import PlateTextStatus
+from tests._fake_args import fake_job_context, fake_session
 
 
 if TYPE_CHECKING:
@@ -98,12 +99,12 @@ async def test_the_guard_answers_409_faces_off_with_the_sentence(
     monkeypatch.setenv('OP_FACES_ENABLED', 'true')
     _values(monkeypatch, face_switch, OFF)
     with pytest.raises(RequestRejectedError) as raised:
-        await face_switch.require_faces_on(object(), PROJECT)  # type: ignore[arg-type]
+        await face_switch.require_faces_on(fake_session(object()), PROJECT)
     assert raised.value.status_code == 409
     assert raised.value.detail['error'] == 'faces_off'
     assert raised.value.detail['message'] == words.FACES_OFF_LIBRARY
     _values(monkeypatch, face_switch, ON)
-    await face_switch.require_faces_on(object(), PROJECT)  # type: ignore[arg-type]
+    await face_switch.require_faces_on(fake_session(object()), PROJECT)
 
 
 def _guarded(path: str, method: str) -> bool:
@@ -677,7 +678,7 @@ async def test_the_assign_job_of_a_library_that_is_off_places_nothing(
     monkeypatch.setattr(face_switch, 'library_values', read)
     monkeypatch.setattr(assignment.repo, 'pending_photos', never)
     ctx = SimpleNamespace(cancelled=lambda: False, session=never)
-    totals = await assignment.run_assign_job(ctx)  # type: ignore[arg-type]
+    totals = await assignment.run_assign_job(fake_job_context(ctx))
     assert totals == {'photos': 0, 'faces': 0, 'accepted': 0, 'questioned': 0, 'skipped': 0}
 
 
@@ -797,7 +798,7 @@ async def test_the_library_purge_job_carries_the_guard_and_the_deployment_purge_
         {'subject': 'faces_all'},
     ):
         ctx = SimpleNamespace(project_id=PROJECT, job_id=uuid.UUID(int=2), params=params)
-        await runner.run(ctx)  # type: ignore[arg-type]
+        await runner.run(fake_job_context(ctx))
     assert seen == [purges.library_faces_on, None]
 
 
@@ -850,12 +851,12 @@ async def test_faces_cannot_be_turned_on_while_a_purge_of_this_library_runs(
     _settings_write(monkeypatch, purging=True)
     patch = LibrarySettingsPatch.model_validate({'expected_revision': 1, 'faces_enabled': True})
     with pytest.raises(RequestRejectedError) as refused:
-        await settings.patch_settings(None, PROJECT, patch)  # type: ignore[arg-type]
+        await settings.patch_settings(fake_session(), PROJECT, patch)
     assert refused.value.status_code == 409
     assert refused.value.detail['message'] == words.PURGE_RUNNING
     other = LibrarySettingsPatch.model_validate({'expected_revision': 1, 'quarantine_days': 9})
     with pytest.raises(_ReachedError):  # a patch that leaves the switch alone is not held up
-        await settings.patch_settings(None, PROJECT, other)  # type: ignore[arg-type]
+        await settings.patch_settings(fake_session(), PROJECT, other)
 
 
 @pytest.mark.asyncio
@@ -865,4 +866,4 @@ async def test_faces_can_be_turned_on_when_no_purge_runs(monkeypatch: pytest.Mon
     _settings_write(monkeypatch, purging=False)
     patch = LibrarySettingsPatch.model_validate({'expected_revision': 1, 'faces_enabled': True})
     with pytest.raises(_ReachedError):
-        await settings.patch_settings(None, PROJECT, patch)  # type: ignore[arg-type]
+        await settings.patch_settings(fake_session(), PROJECT, patch)

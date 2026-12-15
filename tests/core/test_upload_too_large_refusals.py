@@ -22,6 +22,7 @@ from src.core.upload_limits import (
 )
 from src.routers import models_export
 from src.routers.curation import library_tracks
+from tests._fake_args import fake_session
 
 
 def _upload(size: int, name: str) -> UploadFile:
@@ -50,7 +51,7 @@ async def test_a_gpx_file_over_its_cap_is_refused_as_too_large_not_invalid() -> 
     files = [_upload(10, 'ok.gpx'), _upload(GPX_MAX_BYTES + 1, 'big.gpx')]
 
     with pytest.raises(UploadTooLargeError) as refused:
-        await library_tracks.upload_gpx_route(session=object(), files=files)  # type: ignore[arg-type]
+        await library_tracks.upload_gpx_route(session=fake_session(object()), files=files)
 
     assert refused.value.cap_mb == GPX_MAX_MB == 20
 

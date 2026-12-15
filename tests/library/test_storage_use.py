@@ -20,6 +20,7 @@ from src.db.repos import library_statistics as stats_repo, library_storage_use a
 from src.domain import video_words
 from src.schemas.curation.library_storage import StorageUse
 from src.services.library import statistics, storage_use
+from tests._fake_args import fake_job_context, fake_session
 
 
 if TYPE_CHECKING:
@@ -271,7 +272,7 @@ async def test_the_job_walks_outside_a_session_and_writes_the_storage_part(
     monkeypatch.setattr(statistics.storage_use, 'measure', measure)
     monkeypatch.setattr(statistics.storage_use, 'open_store', lambda: (object(), object()))
     monkeypatch.setattr(stats_repo, 'write_snapshot', write)
-    result = await statistics.run_statistics_job(Ctx())  # type: ignore[arg-type]
+    result = await statistics.run_statistics_job(fake_job_context(Ctx()))
     assert written['storage'] == {'roots': [], 'resume_from': None}
     assert result == {'n_photos': 3, 'n_videos': 1}
     # the walk runs between two sessions, never inside one
@@ -390,7 +391,7 @@ async def test_the_route_reads_the_snapshot_only_and_never_a_store(
     monkeypatch.setattr(storage_use, 'open_store', refuse)
     monkeypatch.setattr(storage_use, 'measure', refuse)
     monkeypatch.setattr(os, 'statvfs', refuse)
-    served = await storage_use.get_storage(None, PROJECT, show_free=True)  # type: ignore[arg-type]
+    served = await storage_use.get_storage(fake_session(), PROJECT, show_free=True)
     assert isinstance(served, StorageUse)
     assert len(served.roots) == 3
 

@@ -10,6 +10,7 @@ import pytest
 from src.schemas.curation.privacy_display import RedactBox
 from src.services.privacy import cover_redaction as covers
 from src.services.privacy.redact_boxes import PhotoRedaction
+from tests._fake_args import fake_session
 
 
 PROJECT = uuid.uuid4()
@@ -51,7 +52,7 @@ async def test_a_page_of_covers_is_one_styles_read_and_one_batched_box_read(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     world = World(monkeypatch, {'face': 'blur'})
-    got = await covers.covers_by_key(None, PROJECT, [3, 1, None, 3, 2])  # type: ignore[arg-type]
+    got = await covers.covers_by_key(fake_session(), PROJECT, [3, 1, None, 3, 2])
     assert (world.style_reads, world.box_reads) == (1, [[1, 2, 3]])
     assert got[1] == PhotoRedaction((FACE,))
     assert got[2].pending
@@ -60,8 +61,8 @@ async def test_a_page_of_covers_is_one_styles_read_and_one_batched_box_read(
 @pytest.mark.asyncio
 async def test_a_page_with_no_cover_reads_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
     world = World(monkeypatch, {'face': 'blur'})
-    assert await covers.covers_by_key(None, PROJECT, [None, None]) == {}  # type: ignore[arg-type]
-    assert await covers.covers_by_image_id(None, PROJECT, [None]) == {}  # type: ignore[arg-type]
+    assert await covers.covers_by_key(fake_session(), PROJECT, [None, None]) == {}
+    assert await covers.covers_by_image_id(fake_session(), PROJECT, [None]) == {}
     assert (world.style_reads, world.box_reads, world.key_reads) == (0, [], [])
 
 
@@ -70,7 +71,7 @@ async def test_under_show_a_cover_carries_nothing_and_no_key_is_looked_up(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     world = World(monkeypatch, {})
-    by_id = await covers.covers_by_image_id(None, PROJECT, ['a', 'b'])  # type: ignore[arg-type]
+    by_id = await covers.covers_by_image_id(fake_session(), PROJECT, ['a', 'b'])
     assert by_id == {'a': PhotoRedaction(), 'b': PhotoRedaction()}
     assert world.key_reads == []
     assert world.box_reads == []
@@ -81,7 +82,7 @@ async def test_covers_named_by_image_id_are_mapped_to_keys_in_one_read(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     world = World(monkeypatch, {'plate': 'cover'})
-    got = await covers.covers_by_image_id(None, PROJECT, ['b', 'a', 'a'])  # type: ignore[arg-type]
+    got = await covers.covers_by_image_id(fake_session(), PROJECT, ['b', 'a', 'a'])
     assert world.key_reads == [['a', 'b']]
     assert len(world.box_reads) == 1
     assert got['a'] == PhotoRedaction((FACE,))
@@ -93,7 +94,7 @@ async def test_a_cover_whose_photo_is_not_in_the_library_stays_covered(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     World(monkeypatch, {'face': 'cover'})
-    got = await covers.covers_by_image_id(None, PROJECT, ['a', 'gone'])  # type: ignore[arg-type]
+    got = await covers.covers_by_image_id(fake_session(), PROJECT, ['a', 'gone'])
     assert got['gone'] == covers.NOT_FOUND
     assert got['gone'].pending
 
@@ -107,7 +108,7 @@ async def test_faces_are_covered_only_while_their_action_draws_something(
     monkeypatch: pytest.MonkeyPatch, styles: dict[str, str], expected: bool
 ) -> None:
     World(monkeypatch, styles)
-    assert await covers.faces_covered(None, PROJECT) is expected  # type: ignore[arg-type]
+    assert await covers.faces_covered(fake_session(), PROJECT) is expected
 
 
 def test_a_card_with_no_cover_has_nothing_to_draw_and_an_unasked_cover_raises() -> None:
@@ -134,8 +135,8 @@ async def test_covers_of_frames_are_one_styles_read_and_one_batched_frame_read(
         return {f: PhotoRedaction((FACE,)) for f in wanted}
 
     monkeypatch.setattr(covers, 'redact_for_frames', frames)
-    got = await covers.covers_by_frame(None, PROJECT, [(2, 4.0), (1, 2.0), (2, 4.0)])  # type: ignore[arg-type]
+    got = await covers.covers_by_frame(fake_session(), PROJECT, [(2, 4.0), (1, 2.0), (2, 4.0)])
     assert (world.style_reads, asked) == (1, [[(1, 2.0), (2, 4.0)]])
     assert got[(1, 2.0)] == PhotoRedaction((FACE,))
-    assert await covers.covers_by_frame(None, PROJECT, []) == {}  # type: ignore[arg-type]
+    assert await covers.covers_by_frame(fake_session(), PROJECT, []) == {}
     assert world.style_reads == 1

@@ -25,6 +25,7 @@ from src.services.accounts import locked_access
 from src.services.curation import item_embed_inline
 from src.services.library import annotations as photo_acts, photo_detail
 from src.services.near_duplicates.content_key import content_image_id
+from tests._fake_args import fake_session
 
 
 def _session(*, open_folder: bool) -> SessionRecord:
@@ -62,7 +63,9 @@ def test_a_locked_photo_is_present_by_content_only_while_the_folder_is_open(
     monkeypatch.setattr(reads, 'image_present', present)
     record = None if folder is None else _session(open_folder=folder)
     with locked_access.bound(record):
-        found = asyncio.run(photo_detail.library_holds(None, uuid.uuid4(), uuid.UUID(int=3).hex))  # type: ignore[arg-type]
+        found = asyncio.run(
+            photo_detail.library_holds(fake_session(), uuid.uuid4(), uuid.UUID(int=3).hex)
+        )
     assert found is True
     assert seen == [asked]
 

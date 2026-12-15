@@ -14,7 +14,8 @@ from src.services.library.video.analyse_window import Pick
 
 
 def test_a_new_state_is_strict_json() -> None:
-    json.dumps(State().wire(), allow_nan=False)
+    wire = State().wire()
+    assert json.loads(json.dumps(wire, allow_nan=False)) == wire
 
 
 def test_an_empty_pick_round_trips_as_empty() -> None:

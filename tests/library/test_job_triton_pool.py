@@ -19,6 +19,7 @@ from src.services.library.video import analyse_run
 from src.services.models import job_pool
 from src.services.models.job_pool import TRITON_CLIENT
 from src.tasks import region_text
+from tests._fake_args import fake_job_context
 
 
 class _Pool:
@@ -50,7 +51,7 @@ async def test_with_on_demand_the_job_asks_for_its_triton_pool(
     monkeypatch.setenv('OP_MODEL_ON_DEMAND', 'true')
     ctx = _Ctx()
 
-    pool = await job_pool.triton_pool_for_job(ctx)  # type: ignore[arg-type]
+    pool = await job_pool.triton_pool_for_job(fake_job_context(ctx))
 
     assert cast('Any', pool) is ctx.pool
     assert ctx.asked == [TRITON]
@@ -67,7 +68,7 @@ async def test_without_on_demand_the_job_still_asks_for_its_pool(
     monkeypatch.setenv('OP_MODEL_ON_DEMAND', 'false')
     ctx = _Ctx()
 
-    pool = await job_pool.triton_pool_for_job(ctx)  # type: ignore[arg-type]
+    pool = await job_pool.triton_pool_for_job(fake_job_context(ctx))
 
     assert cast('Any', pool) is ctx.pool
     assert ctx.asked == [TRITON]
@@ -133,7 +134,7 @@ async def test_the_video_job_runs_its_analysis_with_the_job_pool_in_place(
     monkeypatch.setattr(analyse_run, 'open_ports', open_ports)
     monkeypatch.setattr(analyse_run, 'analyse', analyse)
 
-    result: Any = await analyse_run.run_job(ctx)  # type: ignore[arg-type]
+    result: Any = await analyse_run.run_job(fake_job_context(ctx))
 
     assert result == 'done'
     assert seen == [ctx.pool]
@@ -161,7 +162,7 @@ async def test_the_video_job_asks_for_the_triton_pool_without_on_demand_too(
     monkeypatch.setattr(analyse_run, 'bound_job_project', lambda _ctx: _Bound())
     monkeypatch.setattr(analyse_run, 'open_db', open_db)
 
-    await analyse_run.run_job(ctx)  # type: ignore[arg-type]
+    await analyse_run.run_job(fake_job_context(ctx))
 
     assert TRITON in ctx.asked
 
@@ -223,7 +224,7 @@ async def test_a_choice_with_pose_gives_the_ports_and_the_boxes_the_pose_model_o
     monkeypatch.setattr(analyse_run, 'analyse', analyse)
     monkeypatch.setattr(analyse_run.engine_inference, 'pose_spec', pose_spec)
 
-    await analyse_run.run_job(_Ctx())  # type: ignore[arg-type]
+    await analyse_run.run_job(fake_job_context(_Ctx()))
 
     assert given == {'boxes': spec, 'ports': spec}
 

@@ -110,6 +110,7 @@ def test_two_installs_on_one_server_hold_their_own_beat_lock(settings) -> None:
     first = beat_lock.acquire(settings)
     try:
         other = beat_lock.acquire(replace(settings, name=f'{settings.name}_other_install'))
+        assert other is not first
         other.close()
     finally:
         first.close()

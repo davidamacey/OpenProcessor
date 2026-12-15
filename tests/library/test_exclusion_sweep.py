@@ -24,6 +24,7 @@ from src.domain.exclusion_thresholds import FITTED
 from src.domain.job_failure import JobFailedError
 from src.schemas.curation.library_curate import ExclusionRuleCreate, PersonSubject
 from src.services.library import exclusion_sweep as sweep
+from tests._fake_args import fake_job_context, fake_session
 
 
 if TYPE_CHECKING:
@@ -62,7 +63,7 @@ def test_a_face_model_with_no_fitted_thresholds_fails_the_sweep_by_name(
 ) -> None:
     failed = _spy(monkeypatch, 'a_model_nobody_fitted')
     with pytest.raises(JobFailedError) as refused:
-        asyncio.run(sweep.sweep_rule(None, PROJECT, RULE))  # type: ignore[arg-type]
+        asyncio.run(sweep.sweep_rule(fake_job_context(None), PROJECT, RULE))
     assert refused.value.code == 'exclusion_thresholds_missing'
     assert 'a_model_nobody_fitted' in str(refused.value)
     assert failed == ['a_model_nobody_fitted']
@@ -73,7 +74,7 @@ def test_a_library_with_no_face_space_fails_the_sweep_with_its_code(
 ) -> None:
     failed = _spy(monkeypatch, EmbeddingSpaceError('embedding_space_not_found', 'no face space'))
     with pytest.raises(JobFailedError) as refused:
-        asyncio.run(sweep.sweep_rule(None, PROJECT, RULE))  # type: ignore[arg-type]
+        asyncio.run(sweep.sweep_rule(fake_job_context(None), PROJECT, RULE))
     assert refused.value.code == 'no_face_space'
     assert failed == [None]
 
@@ -87,7 +88,9 @@ def test_a_rule_deleted_before_the_sweep_ends_it_without_a_failed_row(
         return None
 
     monkeypatch.setattr(sweep, '_target', no_rule)
-    assert asyncio.run(sweep.sweep_rule(None, PROJECT, RULE)) == {'status': 'gone'}  # type: ignore[arg-type]
+    assert asyncio.run(sweep.sweep_rule(fake_job_context(None), PROJECT, RULE)) == {
+        'status': 'gone'
+    }
     assert failed == []
 
 
@@ -103,7 +106,7 @@ def test_a_sweep_that_dies_midway_records_a_failed_row(monkeypatch: pytest.Monke
     monkeypatch.setattr(sweep, '_target', target)
     monkeypatch.setattr(sweep, '_sweep', broken)
     with pytest.raises(OSError, match='unreachable'):
-        asyncio.run(sweep.sweep_rule(None, PROJECT, RULE))  # type: ignore[arg-type]
+        asyncio.run(sweep.sweep_rule(fake_job_context(None), PROJECT, RULE))
     assert failed == [FACE_MODEL]
 
 
@@ -124,7 +127,7 @@ def test_a_rule_is_swept_again_when_it_never_ran_failed_or_its_person_changed(
 
 def test_a_malformed_rule_id_is_a_404_not_a_server_error() -> None:
     with pytest.raises(RequestRejectedError) as refused:
-        asyncio.run(sweep.start_sweep(None, PROJECT, 'not-a-uuid'))  # type: ignore[arg-type]
+        asyncio.run(sweep.start_sweep(fake_session(), PROJECT, 'not-a-uuid'))
     assert refused.value.status_code == 404
 
 
@@ -210,7 +213,7 @@ def _swept(w: PeopleWorld, monkeypatch: pytest.MonkeyPatch, rule_id: str) -> dic
 
     async def go() -> dict[str, Any]:
         with w.bound():
-            return await sweep.sweep_rule(_Job(), w.project, uuid.UUID(rule_id))  # type: ignore[arg-type]
+            return await sweep.sweep_rule(fake_job_context(_Job()), w.project, uuid.UUID(rule_id))
 
     return asyncio.run(go())
 

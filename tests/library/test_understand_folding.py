@@ -19,6 +19,7 @@ from src.db.repos import library_search_reads as search_reads, library_vocabular
 from src.domain import query_sentence as qs
 from src.domain.understand_words import WORDS
 from src.services.library import understand
+from tests._fake_args import fake_session
 
 
 UNACCENT = str.maketrans(
@@ -71,9 +72,11 @@ def _the_database_as_the_sql_fold(monkeypatch: pytest.MonkeyPatch) -> None:
 
 async def chips(sentence: str) -> list[tuple[str, str]]:
     words = qs.load_words('en')
-    by_key = await understand._by_key(None, qs.candidate_names(sentence, words))  # type: ignore[arg-type]
+    by_key = await understand._by_key(fake_session(), qs.candidate_names(sentence, words))
     view = search_reads.NO_VIEW
-    found = await understand._vocabulary(None, uuid.uuid4(), by_key, view, [], WORDS['en'])  # type: ignore[arg-type]
+    found = await understand._vocabulary(
+        fake_session(), uuid.uuid4(), by_key, view, [], WORDS['en']
+    )
     ctx = qs.Context(understand.dt.date(2026, 7, 15), words, first_year=1998)
     parsed = qs.parse(sentence, qs.Vocabulary(found), ctx)
     return [(c.kind, c.readings[0].label) for c in parsed.chips]

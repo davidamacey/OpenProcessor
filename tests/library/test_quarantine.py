@@ -34,6 +34,7 @@ from src.domain.storage_keys import QUARANTINE_DIR, is_quarantinable, quarantine
 from src.services.curation.bulk_ingest.walk import iter_image_paths
 from src.services.erasure import files, runner
 from src.services.library import quarantine, trash
+from tests._fake_args import fake_session
 
 
 if TYPE_CHECKING:
@@ -714,10 +715,10 @@ async def test_a_root_the_front_did_not_answer_for_is_not_taken_as_writable(
 
     monkeypatch.setattr(quarantine, '_folders', folders)
     monkeypatch.setattr(quarantine, 'get_photo_path_client', lambda: Front({'photos': None}))
-    await quarantine.require_writable(None, uuid.uuid4())  # type: ignore[arg-type]
+    await quarantine.require_writable(fake_session(), uuid.uuid4())
     monkeypatch.setattr(quarantine, 'get_photo_path_client', lambda: Front({}))
     with pytest.raises(RequestRejectedError) as refused:
-        await quarantine.require_writable(None, uuid.uuid4())  # type: ignore[arg-type]
+        await quarantine.require_writable(fake_session(), uuid.uuid4())
     assert refused.value.status_code == 422
 
 

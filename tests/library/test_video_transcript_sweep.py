@@ -93,6 +93,7 @@ async def test_a_private_or_loopback_address_is_accepted(url: str) -> None:
     client = await link.open_client(
         settings(url=url), MemoryCache(), transport=FakeOpenTranscribe().transport()
     )
+    assert isinstance(client, ot.OpenTranscribeClient)
     await client.aclose()
 
 

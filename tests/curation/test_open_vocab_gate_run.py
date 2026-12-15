@@ -47,7 +47,9 @@ TWO = [
 
 
 @pytest.mark.asyncio
-async def test_a_failed_stats_write_never_fails_the_pass(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_a_failed_stats_write_never_fails_the_pass(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:  # smoke: a failed stats write never fails the pass
     from sqlalchemy.exc import OperationalError
 
     async def down() -> None:

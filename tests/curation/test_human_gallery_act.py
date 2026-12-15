@@ -28,6 +28,7 @@ from src.domain.claims import ClaimDraft, Subject
 from src.domain.fold_gallery_state import FaceRef
 from src.services.record import human
 from src.services.record.apply import GalleryOutcome, GalleryScope, gallery_scope
+from tests._fake_args import fake_session
 
 
 PROJECT = uuid.UUID('00000000-0000-4000-8000-000000000001')
@@ -215,7 +216,7 @@ def test_locks_come_entities_then_photos_then_faces_ascending_before_any_read(
 ) -> None:
     rec = Recorder(monkeypatch)
     subjects = human.GallerySubjects(photo_keys=(9, 2, 5), entity_keys=(4, 3), face_keys=(71, 70))
-    seen = run(human.lock_gallery(object(), PROJECT, subjects))  # type: ignore[arg-type]
+    seen = run(human.lock_gallery(fake_session(object()), PROJECT, subjects))
     assert rec.calls[:3] == ['lock_entities', 'lock_photos', 'lock_faces']
     assert rec.locked == [
         ('lock_entities', [3, 4]),
@@ -231,7 +232,7 @@ def test_locks_come_entities_then_photos_then_faces_ascending_before_any_read(
 def test_subjects_gone_meanwhile_are_reported_missing(monkeypatch: pytest.MonkeyPatch) -> None:
     Recorder(monkeypatch, photos=(2,), entities=(), faces=())
     subjects = human.GallerySubjects(photo_keys=(2, 5), entity_keys=(3,), face_keys=(70,))
-    seen = run(human.lock_gallery(object(), PROJECT, subjects))  # type: ignore[arg-type]
+    seen = run(human.lock_gallery(fake_session(object()), PROJECT, subjects))
     assert seen.missing == human.GallerySubjects((5,), (3,), (70,))
 
 
@@ -360,7 +361,7 @@ def test_a_chunk_of_more_than_a_thousand_photos_is_refused_before_any_lock(
     rec = Recorder(monkeypatch)
     subjects = human.GallerySubjects(photo_keys=tuple(range(1, 1002)))
     with pytest.raises(ValueError, match='at most 1000'):
-        run(human.write_gallery_chunk(object(), PROJECT, subjects, lambda seen: []))  # type: ignore[arg-type]
+        run(human.write_gallery_chunk(fake_session(object()), PROJECT, subjects, lambda seen: []))
     assert rec.calls == []
 
 
@@ -445,7 +446,7 @@ def test_a_resumed_act_with_a_creating_builder_creates_nothing_new(
     table = _EntityTable()
 
     async def new_album_for(_session: Any, op_id: str) -> human.GalleryBuilder:
-        album = await entities.create_entity(table, PROJECT, 'album', op_id=op_id)  # type: ignore[arg-type]
+        album = await entities.create_entity(fake_session(table), PROJECT, 'album', op_id=op_id)
         return lambda seen: [
             entity.member_added(album.entity_key, photo_key=k, photo_id=IMAGE, op_id=op_id)
             for k in sorted(seen.photos)

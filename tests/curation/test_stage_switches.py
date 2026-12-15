@@ -10,6 +10,7 @@ import pytest
 
 from src.services.curation import stage_switches
 from src.services.library.settings import LibraryValues
+from tests._fake_args import fake_session
 
 
 PROJECT = uuid.uuid4()
@@ -17,7 +18,7 @@ PROJECT = uuid.uuid4()
 
 async def _switches(values: LibraryValues | None) -> stage_switches.Switches:
     # the privacy-row read is stubbed, so no session is used
-    return await stage_switches.switches(None, PROJECT, values)  # type: ignore[arg-type]
+    return await stage_switches.switches(fake_session(), PROJECT, values)
 
 
 @pytest.fixture

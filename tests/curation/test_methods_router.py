@@ -125,7 +125,7 @@ def test_every_advertised_id_resolves(app_client: _Client) -> None:
     body = r.json()
     for entry in body['strategies']:
         if entry['axis'] == 'score':
-            get_scorer(entry['id'])  # raises ValueError if unknown
+            assert get_scorer(entry['id']) is not None  # raises ValueError if unknown
 
 
 def test_diverse_overlay_entry_present_and_disabled_by_default(app_client: _Client) -> None:

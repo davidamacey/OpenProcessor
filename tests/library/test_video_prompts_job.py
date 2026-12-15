@@ -21,6 +21,7 @@ from src.services.detection.cascade_detect.candidate import RegionCandidate
 from src.services.detection.open_vocab_set import OpenVocabSet, OpenVocabTarget
 from src.services.detection.segmenter_http import SegmenterCallError
 from src.services.library.video import prompts_job
+from tests._fake_args import fake_job_context
 
 
 if TYPE_CHECKING:
@@ -265,7 +266,7 @@ async def test_no_active_set_is_a_no_op_that_says_why(monkeypatch: pytest.Monkey
         return None
 
     monkeypatch.setattr(prompts_job, 'current_active_set', none)
-    done = await prompts_job.run_job(_Ctx())  # type: ignore[arg-type]
+    done = await prompts_job.run_job(fake_job_context(_Ctx()))
     assert done.result == {'skipped': prompts_job.NO_SET}
     assert not done.with_errors
 
@@ -279,7 +280,7 @@ async def test_a_set_with_nothing_enabled_is_a_no_op_that_says_why(
         return _ov(OpenVocabTarget(prompt='forklift', class_name='forklift', enabled=False)), 3
 
     monkeypatch.setattr(prompts_job, 'current_active_set', active)
-    done = await prompts_job.run_job(_Ctx())  # type: ignore[arg-type]
+    done = await prompts_job.run_job(fake_job_context(_Ctx()))
     assert done.result == {'skipped': prompts_job.NO_TARGETS}
 
 

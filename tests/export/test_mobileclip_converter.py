@@ -107,9 +107,8 @@ def test_image_tower_converts_and_verifies(image: mobileclip.ImageLoaded, tmp_pa
 def test_image_manifest_matches_the_schema(image: mobileclip.ImageLoaded, tmp_path: Path) -> None:
     _verify_image(image, tmp_path)
     text = (tmp_path / common.MANIFEST_FILE).read_text(encoding='utf-8')
-    jsonschema_rs.validator_for(json.loads(SCHEMA.read_text(encoding='utf-8'))).validate(
-        json.loads(text)
-    )
+    validator = jsonschema_rs.validator_for(json.loads(SCHEMA.read_text(encoding='utf-8')))
+    assert list(validator.iter_errors(json.loads(text))) == []
 
 
 def test_folded_forward_reproduces_the_unfolded_model_per_stage(

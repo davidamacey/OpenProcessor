@@ -34,6 +34,7 @@ from src.services.library.prints.calendar_marks import CalendarMarks, DayMark
 from src.services.library.prints.captions import PhotoWords, PrintWords
 from src.services.library.prints.picks import PrintPick
 from src.services.privacy.redact_boxes import PhotoRedaction
+from tests._fake_args import fake_job_context, fake_session
 
 
 # --- the list card -------------------------------------------------------------------------------------
@@ -209,7 +210,7 @@ def _body(**over: Any) -> PrintCreate:
 
 
 def _create(body: PrintCreate) -> Any:
-    return asyncio.run(documents.create(None, PROJECT, body))  # type: ignore[arg-type]
+    return asyncio.run(documents.create(fake_session(), PROJECT, body))
 
 
 def _refused(body: PrintCreate) -> RequestRejectedError:
@@ -403,7 +404,7 @@ def _lay_out(kind: PrintKind, options: dict[str, Any], **over: Any) -> layout_jo
     body = _body(kind=kind, options=options, **over)
     return asyncio.run(
         layout_job.lay_out(
-            None,  # type: ignore[arg-type]
+            fake_session(),
             PROJECT,
             kind=kind,
             source=body.source,
@@ -677,7 +678,7 @@ def stored(monkeypatch: pytest.MonkeyPatch, laying: Laying) -> Stored:
 
 def _run() -> Any:
     ctx = _Ctx({'print_id': str(uuid.UUID(int=5)), 'keep_edited': False})
-    return asyncio.run(layout_job.run(ctx))  # type: ignore[arg-type]
+    return asyncio.run(layout_job.run(fake_job_context(ctx)))
 
 
 def test_the_job_stores_the_layout_the_members_and_the_title_in_one_pass(
@@ -862,7 +863,7 @@ def shelf(monkeypatch: pytest.MonkeyPatch, laying: Laying) -> Shelf:
 
 
 def _get() -> Any:
-    return asyncio.run(documents.get(None, PROJECT, PRINT_ID))  # type: ignore[arg-type]
+    return asyncio.run(documents.get(fake_session(), PROJECT, PRINT_ID))
 
 
 def _slots(doc: Any) -> list[Any]:
@@ -1010,7 +1011,7 @@ def test_an_output_of_a_document_that_lost_a_photo_reads_stale_as_the_output_rou
 @pytest.mark.parametrize('wanted', ['not-a-uuid', str(uuid.UUID(int=5))])
 def test_a_document_the_library_does_not_hold_is_404(shelf: Shelf, wanted: str) -> None:
     with pytest.raises(RequestRejectedError) as caught:
-        asyncio.run(documents.get(None, PROJECT, wanted))  # type: ignore[arg-type]
+        asyncio.run(documents.get(fake_session(), PROJECT, wanted))
     assert caught.value.status_code == 404
     assert caught.value.detail['error'] == 'not_found'
 
@@ -1035,7 +1036,7 @@ def _card(key: int, cover: int | None) -> Any:
 
 
 def _list(cursor: str | None = None, limit: int = 2) -> Any:
-    return asyncio.run(documents.list_prints(None, PROJECT, cursor, limit))  # type: ignore[arg-type]
+    return asyncio.run(documents.list_prints(fake_session(), PROJECT, cursor, limit))
 
 
 def test_the_list_pages_by_a_cursor_of_the_last_key_and_never_by_offset(shelf: Shelf) -> None:
@@ -1098,7 +1099,7 @@ def test_a_delete_removes_the_files_of_its_outputs_before_the_document(shelf: Sh
         'projects/1/derived/exports/prints/a.pdf',
         'projects/1/derived/exports/prints/b.zip',
     ]
-    asyncio.run(documents.delete(None, PROJECT, PRINT_ID))  # type: ignore[arg-type]
+    asyncio.run(documents.delete(fake_session(), PROJECT, PRINT_ID))
     assert shelf.calls == ['files', 'file', 'file', 'delete']
     assert shelf.deleted_prefixes == shelf.files
 
@@ -1106,10 +1107,10 @@ def test_a_delete_removes_the_files_of_its_outputs_before_the_document(shelf: Sh
 def test_a_delete_of_a_document_with_no_output_touches_no_store_and_an_unknown_one_is_404(
     shelf: Shelf,
 ) -> None:
-    asyncio.run(documents.delete(None, PROJECT, PRINT_ID))  # type: ignore[arg-type]
+    asyncio.run(documents.delete(fake_session(), PROJECT, PRINT_ID))
     assert shelf.calls == ['files', 'delete']
     with pytest.raises(RequestRejectedError) as caught:
-        asyncio.run(documents.delete(None, PROJECT, str(uuid.UUID(int=5))))  # type: ignore[arg-type]
+        asyncio.run(documents.delete(fake_session(), PROJECT, str(uuid.UUID(int=5))))
     assert caught.value.status_code == 404
 
 
@@ -1127,11 +1128,23 @@ def test_a_relayout_that_keeps_edits_hands_the_old_layout_to_the_layout_and_a_ne
         return await real(*args, **kw)
 
     monkeypatch.setattr(layout_job, 'lay_out', spy)
-    asyncio.run(layout_job.run(_Ctx({'print_id': str(uuid.UUID(int=5)), 'keep_edited': True})))  # type: ignore[arg-type]
-    asyncio.run(layout_job.run(_Ctx({'print_id': str(uuid.UUID(int=5)), 'keep_edited': False})))  # type: ignore[arg-type]
+    asyncio.run(
+        layout_job.run(
+            fake_job_context(_Ctx({'print_id': str(uuid.UUID(int=5)), 'keep_edited': True}))
+        )
+    )
+    asyncio.run(
+        layout_job.run(
+            fake_job_context(_Ctx({'print_id': str(uuid.UUID(int=5)), 'keep_edited': False}))
+        )
+    )
     assert seen == [old, None]
     stored.row.layout = {}
-    asyncio.run(layout_job.run(_Ctx({'print_id': str(uuid.UUID(int=5)), 'keep_edited': True})))  # type: ignore[arg-type]
+    asyncio.run(
+        layout_job.run(
+            fake_job_context(_Ctx({'print_id': str(uuid.UUID(int=5)), 'keep_edited': True}))
+        )
+    )
     assert seen[-1] is None  # a document that never had a layout has nothing to keep
 
 

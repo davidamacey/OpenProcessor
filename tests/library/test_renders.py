@@ -22,6 +22,7 @@ from src.main import app
 from src.schemas.curation.library_create import Render, RenderRequest, RenderStarted
 from src.services.library import renders as service
 from src.services.library.scope import require_library
+from tests._fake_args import fake_session
 
 
 PROJECT = uuid.UUID(int=8)
@@ -148,7 +149,7 @@ def world(monkeypatch: pytest.MonkeyPatch, tmp_path: Any) -> World:
 
 def _start(length: str | None = None) -> RenderStarted:
     body = RenderRequest.model_validate({'preset': 'portrait_1080p', 'length': length})
-    return asyncio.run(service.start(None, PROJECT, MEMORY, body))  # type: ignore[arg-type]
+    return asyncio.run(service.start(fake_session(), PROJECT, MEMORY, body))
 
 
 def _frozen(world: World) -> dict[str, Any]:
@@ -250,7 +251,7 @@ def _view(**changed: Any) -> repo.RenderView:
 
 
 def _get() -> Render:
-    return asyncio.run(service.get(None, PROJECT, str(RENDER)))  # type: ignore[arg-type]
+    return asyncio.run(service.get(fake_session(), PROJECT, str(RENDER)))
 
 
 def test_a_done_render_serves_its_file_and_the_encoder_that_ran(world: World) -> None:
@@ -288,7 +289,7 @@ def test_a_render_that_has_not_started_has_no_encoder_and_no_file(world: World) 
 def test_a_render_the_library_does_not_hold_is_404(world: World, render_id: str) -> None:
     world.view = None
     with pytest.raises(RequestRejectedError) as refused:
-        asyncio.run(service.get(None, PROJECT, render_id))  # type: ignore[arg-type]
+        asyncio.run(service.get(fake_session(), PROJECT, render_id))
     assert refused.value.status_code == 404
 
 
@@ -296,7 +297,7 @@ def test_a_render_the_library_does_not_hold_is_404(world: World, render_id: str)
 
 
 def _file() -> Any:
-    return asyncio.run(service.file_of(None, PROJECT, str(RENDER)))  # type: ignore[arg-type]
+    return asyncio.run(service.file_of(fake_session(), PROJECT, str(RENDER)))
 
 
 def test_the_file_of_a_render_with_all_its_photos_allowed_is_served(

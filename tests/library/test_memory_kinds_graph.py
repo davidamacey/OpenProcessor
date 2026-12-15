@@ -15,6 +15,7 @@ from src.schemas.curation.memories_profile import MemoriesProfileBody
 from src.services.library.memories import kinds_graph
 from src.services.library.memories.candidate_types import BuildContext
 from src.services.library.memories.eligibility import Eligibility
+from tests._fake_args import fake_session
 
 
 if TYPE_CHECKING:
@@ -78,10 +79,10 @@ class _Reads:
         monkeypatch.setattr(person_reads, 'person_photos_at', person_photos_at)
 
     def groups_of(self, ctx: BuildContext) -> list[Any]:
-        return asyncio.run(kinds_graph.groups(SimpleNamespace(), ctx))  # type: ignore[arg-type]
+        return asyncio.run(kinds_graph.groups(fake_session(SimpleNamespace()), ctx))
 
     def last_seen_of(self, ctx: BuildContext) -> list[Any]:
-        return asyncio.run(kinds_graph.last_seen(SimpleNamespace(), ctx))  # type: ignore[arg-type]
+        return asyncio.run(kinds_graph.last_seen(fake_session(SimpleNamespace()), ctx))
 
 
 def _group(n_days: int = 6) -> graph.GroupSummary:

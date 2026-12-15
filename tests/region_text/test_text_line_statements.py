@@ -20,6 +20,7 @@ from sqlalchemy.sql.dml import Insert
 from src.db.models.boxes import TextLine
 from src.db.repos import video_frames
 from src.db.repos.text_search import LINE_INSERT_CHUNK, put_photo_text, replace_item_lines
+from tests._fake_args import fake_session
 
 
 PROJECT = uuid.uuid4()
@@ -70,7 +71,7 @@ def _lines(n: int) -> dict[int, list[dict[str, Any]]]:
 @pytest.mark.asyncio
 async def test_photo_lines_are_one_insert_for_a_hundred_lines() -> None:
     session = RecordingSession()
-    await put_photo_text(session, PROJECT, 7, _lines(100))  # type: ignore[arg-type]
+    await put_photo_text(fake_session(session), PROJECT, 7, _lines(100))
     inserts = session.text_line_inserts()
     assert len(inserts) == 1
     statement, params = inserts[0]
@@ -82,7 +83,7 @@ async def test_photo_lines_are_one_insert_for_a_hundred_lines() -> None:
 async def test_photo_lines_beyond_a_chunk_are_one_insert_per_chunk() -> None:
     session = RecordingSession()
     total = LINE_INSERT_CHUNK * 2 + 5
-    await put_photo_text(session, PROJECT, 7, _lines(total))  # type: ignore[arg-type]
+    await put_photo_text(fake_session(session), PROJECT, 7, _lines(total))
     inserts = session.text_line_inserts()
     assert len(inserts) == 3
     assert all(params is None for _s, params in inserts)
@@ -92,7 +93,7 @@ async def test_photo_lines_beyond_a_chunk_are_one_insert_per_chunk() -> None:
 @pytest.mark.asyncio
 async def test_item_lines_are_one_insert_for_a_hundred_lines() -> None:
     session = RecordingSession(photos={1: 11})
-    await replace_item_lines(session, PROJECT, 7, _lines(100))  # type: ignore[arg-type]
+    await replace_item_lines(fake_session(session), PROJECT, 7, _lines(100))
     inserts = session.text_line_inserts()
     assert len(inserts) == 1
     assert inserts[0][1] is None
@@ -102,7 +103,7 @@ async def test_item_lines_are_one_insert_for_a_hundred_lines() -> None:
 @pytest.mark.asyncio
 async def test_no_lines_write_no_insert() -> None:
     session = RecordingSession()
-    await put_photo_text(session, PROJECT, 7, {1: []})  # type: ignore[arg-type]
+    await put_photo_text(fake_session(session), PROJECT, 7, {1: []})
     assert session.text_line_inserts() == []
 
 
@@ -122,7 +123,7 @@ async def test_video_frame_lines_are_one_insert_for_a_hundred_lines() -> None:
         )
     ]
     await video_frames._store_text(
-        session,  # type: ignore[arg-type]
+        fake_session(session),
         PROJECT,
         3,
         7,

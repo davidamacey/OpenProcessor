@@ -123,15 +123,16 @@ def test_ssim_of_a_dark_poster_does_not_depend_on_the_range_the_pictures_are_rea
     """A poster is a full-range JPEG and its source frame a PNG of the same pixels. Read as raw full-range
     samples a dark picture scored 0.93 against itself (w32: 0.84 on real posters whose frames matched);
     the pictures are now both brought to limited range before ``ssim``, where it scores 0.97."""
-    np = pytest.importorskip('numpy')
-    pil = pytest.importorskip('PIL.Image')
+    import numpy as np
+    from PIL import Image
+
     rng = np.random.default_rng(1)
     rows, cols = np.mgrid[0:270, 0:360]
     luma = 4 + 6 * np.sin(cols / 17.0) * np.cos(rows / 11.0) + rng.normal(0, 5, (270, 360))
     dark = np.clip(np.stack([luma] * 3, -1), 0, 255).astype(np.uint8)
     poster, frame = tmp_path / 'poster.jpg', tmp_path / 'frame.png'
-    pil.fromarray(dark).save(poster, quality=85)
-    pil.fromarray(dark).save(frame)
+    Image.fromarray(dark).save(poster, quality=85)
+    Image.fromarray(dark).save(frame)
     stats = tmp_path / 'ssim.txt'
     rub.run_ffmpeg('ffmpeg', rub.ssim_argv(poster, frame, stats))
     assert (rub.parse_ssim_all(stats.read_text()) or 0.0) >= 0.95

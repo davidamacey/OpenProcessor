@@ -15,6 +15,7 @@ from src.config.project_context import bind_project
 from src.config.projects import ProjectKind, new_project_record
 from src.db.repos.privacy_policies import PolicyRow
 from src.services.curation import plate_text_mode as hook
+from tests._fake_args import fake_session
 
 
 PROJECT = uuid.UUID(int=5)
@@ -39,7 +40,7 @@ async def test_the_project_mode_is_read_from_its_policy_row(
     monkeypatch: pytest.MonkeyPatch, row: str | None, expected: str
 ) -> None:
     _policy(monkeypatch, row)
-    assert await hook.project_mode(object(), PROJECT) == expected  # type: ignore[arg-type]
+    assert await hook.project_mode(fake_session(object()), PROJECT) == expected
 
 
 @pytest.mark.asyncio
@@ -49,7 +50,7 @@ async def test_the_ceiling_off_forces_off_with_a_raw_row_or_none(
 ) -> None:
     _policy(monkeypatch, row)
     monkeypatch.setenv('OP_PLATE_TEXT_MAX_MODE', 'off')
-    assert await hook.project_mode(object(), PROJECT) == 'off'  # type: ignore[arg-type]
+    assert await hook.project_mode(fake_session(object()), PROJECT) == 'off'
 
 
 def test_the_hook_refuses_to_store_while_the_mode_is_off_for_plate_text() -> None:
@@ -109,7 +110,7 @@ async def test_a_bound_library_is_marked_by_its_kind_with_no_profile_or_kind_rea
     profiles = _profile(monkeypatch, None)
     kinds = _kind_read(monkeypatch, library=False)
     with bind_project(_record('library')):
-        assert await hook.region_text_marked(object(), PROJECT) is True  # type: ignore[arg-type]
+        assert await hook.region_text_marked(fake_session(object()), PROJECT) is True
     assert (profiles, kinds) == ([], [])
 
 
@@ -123,7 +124,7 @@ async def test_a_bound_workspace_is_marked_by_its_active_profile_only(
     profiles = _profile(monkeypatch, profile)
     kinds = _kind_read(monkeypatch, library=True)
     with bind_project(_record('workspace')):
-        assert await hook.region_text_marked(object(), PROJECT) is expected  # type: ignore[arg-type]
+        assert await hook.region_text_marked(fake_session(object()), PROJECT) is expected
     assert (profiles, kinds) == ([PROJECT], [])
 
 
@@ -136,6 +137,6 @@ async def test_a_project_that_is_not_the_bound_one_has_its_kind_read_by_id(
     profiles = _profile(monkeypatch, None)
     kinds = _kind_read(monkeypatch, library=library)
     with bind_project(_record('workspace')):
-        assert await hook.region_text_marked(object(), other) is library  # type: ignore[arg-type]
+        assert await hook.region_text_marked(fake_session(object()), other) is library
     assert kinds == [other]
     assert profiles == ([] if library else [other])

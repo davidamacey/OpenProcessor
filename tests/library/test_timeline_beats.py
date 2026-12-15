@@ -15,6 +15,7 @@ from src.db.repos import music_tracks
 from src.domain.memory_timeline import Music, Timeline
 from src.services.library import timelines
 from src.services.library.render import music
+from tests._fake_args import fake_session
 
 
 if TYPE_CHECKING:
@@ -78,7 +79,7 @@ def _beats_key(
         return known.get(track)
 
     monkeypatch.setattr(music_tracks, 'beats_key_of', beats_key_of)
-    found = asyncio.run(timelines._beats_key(None, PROJECT, timeline))  # type: ignore[arg-type]
+    found = asyncio.run(timelines._beats_key(fake_session(), PROJECT, timeline))
     return found, asked
 
 

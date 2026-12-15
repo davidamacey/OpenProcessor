@@ -21,7 +21,7 @@ def _model_config(**over: Any) -> dict[str, Any]:
 
 
 def test_a_config_equal_to_the_plan_constants_is_accepted() -> None:
-    exp.check_config(_model_config())
+    assert exp.check_config(_model_config()) is None
 
 
 @pytest.mark.parametrize(

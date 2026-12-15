@@ -100,7 +100,9 @@ def test_require_workspace_refuses_a_library_with_409_project_is_library(bound_l
     assert caught.value.detail['project'] == 'memories'
 
 
-def test_require_workspace_lets_a_workspace_through(bound_workspace) -> None:
+def test_require_workspace_lets_a_workspace_through(
+    bound_workspace,
+) -> None:  # smoke: require workspace lets a workspace through
     require_workspace()
 
 

@@ -21,6 +21,7 @@ from src.db.queries.library_filter.objects import LibraryScope
 from src.db.session import async_session_factory, project_tx
 from src.domain.library_visibility import ActiveRule
 from src.services.library.memories import eligibility as elig
+from tests._fake_args import fake_session
 
 
 def _shared_unit(
@@ -38,7 +39,7 @@ def _shared_unit(
     monkeypatch.setattr(elig.query, 'library_scope', fake_scope)
     monkeypatch.setattr(elig, 'meanings_on', meanings_must_not_be_read)
     monkeypatch.setattr(elig, 'project_tx', lambda *_a: contextlib.nullcontext())
-    return asyncio.run(elig.shared_eligibility(None, PROJECT))  # type: ignore[arg-type]
+    return asyncio.run(elig.shared_eligibility(fake_session(), PROJECT))
 
 
 def test_where_shared_is_where_added_without_the_capture_time_test_and_with_the_photo_test(

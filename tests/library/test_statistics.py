@@ -20,6 +20,7 @@ from src.domain.storage_keys import make_key
 from src.domain.tallies import UNDATED_BUCKET
 from src.services.library import statistics
 from src.services.rejections import rejection
+from tests._fake_args import fake_session
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'db'))
@@ -57,7 +58,7 @@ async def test_before_the_first_run_every_figure_is_zero_and_the_time_is_null(
 
     monkeypatch.setattr(statistics, 'project_tx', _Tx)
     monkeypatch.setattr(repo, 'read_snapshot', none)
-    served = await statistics.get_statistics(None, PROJECT)  # type: ignore[arg-type]
+    served = await statistics.get_statistics(fake_session(), PROJECT)
     assert served.computed_at is None
     assert (served.n_photos, served.n_videos, served.days, served.photos_by_year) == (0, 0, [], {})
     assert served.sentence == statistics.NOT_YET
@@ -87,7 +88,7 @@ async def test_a_snapshot_is_served_with_its_time_and_its_figures(
     monkeypatch.setattr(repo, 'read_snapshot', read)
     monkeypatch.setattr(repo, 'shown_photos_per_month', months)
     monkeypatch.setattr(repo, 'shown_video_count', no_videos)
-    served = await statistics.get_statistics(None, PROJECT)  # type: ignore[arg-type]
+    served = await statistics.get_statistics(fake_session(), PROJECT)
     assert served.computed_at == '2026-11-28T04:15:00Z'
     assert served.model_dump(exclude={'computed_at', 'sentence'}) == {
         **body,
@@ -106,7 +107,7 @@ async def test_a_refresh_while_one_runs_answers_the_running_job(
         )
 
     monkeypatch.setattr(statistics, 'start_job', busy)
-    ref = await statistics.start_refresh(None, PROJECT)  # type: ignore[arg-type]
+    ref = await statistics.start_refresh(fake_session(), PROJECT)
     assert (ref.id, ref.kind) == ('running-job-id', 'library_statistics')
 
 
@@ -117,7 +118,7 @@ async def test_any_other_refusal_of_the_start_stands(monkeypatch: pytest.MonkeyP
 
     monkeypatch.setattr(statistics, 'start_job', refused)
     with pytest.raises(RequestRejectedError):
-        await statistics.start_refresh(None, PROJECT)  # type: ignore[arg-type]
+        await statistics.start_refresh(fake_session(), PROJECT)
 
 
 def test_the_statistics_route_only_reads_the_snapshot() -> None:
@@ -165,7 +166,7 @@ async def test_the_days_are_the_librarys_days_not_the_servers(
     monkeypatch.setattr(repo, 'video_totals', zero)
     monkeypatch.setattr(repo, 'shown_video_count', zero_count)
     monkeypatch.setattr(repo, 'added_per_day', days)
-    await statistics.compute(None, PROJECT)  # type: ignore[arg-type]
+    await statistics.compute(fake_session(), PROJECT)
     assert seen['zone'] == 'America/Los_Angeles'
 
 
@@ -317,7 +318,7 @@ async def test_the_photo_count_and_the_years_are_read_live_from_the_sidebars_tal
     monkeypatch.setattr(repo, 'read_snapshot', read)
     monkeypatch.setattr(repo, 'shown_photos_per_month', months)
     monkeypatch.setattr(repo, 'shown_video_count', no_videos)
-    served = await statistics.get_statistics(None, PROJECT)  # type: ignore[arg-type]
+    served = await statistics.get_statistics(fake_session(), PROJECT)
     assert served.n_photos == 5288
     assert served.photos_by_year == {'2019': 1803, '2020': 1805, '2023': 1680}
 

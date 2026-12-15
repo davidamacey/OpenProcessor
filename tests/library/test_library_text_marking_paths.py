@@ -32,6 +32,7 @@ from src.services.curation import (
     wire_record,
 )
 from src.services.curation.plate_text_mode import PlateTextOffError, require_search_allowed
+from tests._fake_args import fake_session
 
 
 PROJECT = uuid.UUID(int=7)
@@ -72,7 +73,7 @@ async def test_the_vote_plans_nothing_for_a_library_whose_mode_is_off(
 
     monkeypatch.setattr(vote, 'active_region_profile', profile)
 
-    planned = await vote._plan_now(None, PROJECT)  # type: ignore[arg-type]
+    planned = await vote._plan_now(fake_session(), PROJECT)
 
     assert (planned is None) is (kind == 'library')
 
@@ -111,7 +112,7 @@ async def test_a_search_of_text_is_refused_for_a_library_whose_mode_is_off(
         return resolved
 
     monkeypatch.setattr(search, 'read_candidates', candidates)
-    call = search.resolve_box_text(None, PROJECT, 'ABC123', 'exact', PLAIN)  # type: ignore[arg-type]
+    call = search.resolve_box_text(fake_session(), PROJECT, 'ABC123', 'exact', PLAIN)
 
     if kind == 'library':
         with pytest.raises(PlateTextOffError):
@@ -130,7 +131,7 @@ async def test_the_text_search_gate_refuses_a_library_whose_mode_is_off(
 
     monkeypatch.setattr(mode_module, 'project_tx', tx)
 
-    call = require_search_allowed(None, PROJECT)  # type: ignore[arg-type]
+    call = require_search_allowed(fake_session(), PROJECT)
 
     if kind == 'library':
         with pytest.raises(PlateTextOffError):
@@ -145,7 +146,7 @@ async def test_the_detection_worker_stores_no_reading_for_a_library_whose_mode_i
 ) -> None:
     monkeypatch.setattr(bulk_writer, 'get_active_region_profile', lambda: PLAIN)
 
-    gate = await bulk_writer._text_gate(None, PROJECT, [])  # type: ignore[arg-type]
+    gate = await bulk_writer._text_gate(fake_session(), PROJECT, [])
 
     assert gate.admit([{'text': 'ABC123'}]) == ([] if kind == 'library' else [{'text': 'ABC123'}])
 
@@ -180,7 +181,7 @@ async def test_the_groups_are_not_read_for_a_library_whose_mode_is_off(
     monkeypatch.setattr(groups.photo_reads, 'crop_cache_keys', keys)
     monkeypatch.setattr(groups, 'project_api_base', lambda: '/p')
 
-    page = await groups.list_groups(None, PROJECT, None, 3)  # type: ignore[arg-type]
+    page = await groups.list_groups(fake_session(), PROJECT, None, 3)
 
     assert page.effective_mode == 'off'
     assert (read == []) is (kind == 'library')

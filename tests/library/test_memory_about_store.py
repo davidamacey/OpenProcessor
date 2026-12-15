@@ -13,6 +13,7 @@ from src.db.repos import graph_relations, graph_trigger_reads
 from src.domain.graph_model import StageResult
 from src.services.library.memories import store
 from src.services.library.memories.about import Subject
+from tests._fake_args import fake_session
 
 
 if TYPE_CHECKING:
@@ -45,7 +46,9 @@ def _write(monkeypatch: pytest.MonkeyPatch, subjects: tuple[Subject, ...]) -> di
     monkeypatch.setattr(graph_trigger_reads, 'about_of_memories', stored)
     monkeypatch.setattr(store, 'lock_entities', lock)
     monkeypatch.setattr(graph_relations, 'write_diff', diff)
-    asyncio.run(store.write_about(SimpleNamespace(), uuid.uuid4(), MEMORY, 3, DAY, subjects))  # type: ignore[arg-type]
+    asyncio.run(
+        store.write_about(fake_session(SimpleNamespace()), uuid.uuid4(), MEMORY, 3, DAY, subjects)
+    )
     return seen
 
 

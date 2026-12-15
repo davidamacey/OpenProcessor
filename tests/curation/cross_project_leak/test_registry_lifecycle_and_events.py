@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 from curation.cross_project_leak._constants import API, SCOPED
 from curation.cross_project_leak._row_witness import changed_tables, scoped_tables, snapshot
 from curation.cross_project_leak.test_every_scoped_route_sweep import _dir_digest
+from tests._fake_args import fake_session
 
 
 if TYPE_CHECKING:
@@ -176,8 +177,8 @@ async def test_field_coverage_answers_each_project_from_its_own_record(
     monkeypatch.setattr(field_coverage_mod, 'fields_present', by_project)
     fields = frozenset({'cluster_score'})
     for first, second in ((alpha, beta), (beta, alpha)):
-        one = await field_coverage_mod.field_coverage(None, first, fields)  # type: ignore[arg-type]
-        two = await field_coverage_mod.field_coverage(None, second, fields)  # type: ignore[arg-type]
+        one = await field_coverage_mod.field_coverage(fake_session(), first, fields)
+        two = await field_coverage_mod.field_coverage(fake_session(), second, fields)
         assert one == {'cluster_score': None if first == beta else 0}
         assert two == {'cluster_score': None if second == beta else 0}
     assert asked == [alpha, beta, beta, alpha]

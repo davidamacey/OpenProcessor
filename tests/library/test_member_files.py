@@ -17,6 +17,7 @@ from src.routers.curation import library_photos
 from src.schemas.curation.library_organise import FileRole
 from src.services.library import member_files
 from src.services.library.member_files import find_member_file, media_type_of
+from tests._fake_args import fake_session
 
 
 class _Store:
@@ -47,7 +48,7 @@ def keys(monkeypatch: pytest.MonkeyPatch) -> dict[str, list[str]]:
 @pytest.mark.parametrize('role', get_args(FileRole))
 async def test_every_role_opens(keys: dict[str, list[str]], role: str) -> None:
     keys[role] = [f'store/projects/1/originals/ab/IMG_0042.{role}']
-    found = await find_member_file(None, uuid.uuid4(), 1, role, 0)  # type: ignore[arg-type]
+    found = await find_member_file(fake_session(), uuid.uuid4(), 1, role, 0)
     assert found.key == f'store/projects/1/originals/ab/IMG_0042.{role}'
     assert found.path is None  # a file of the store is named by its key, never opened here
     assert found.display_name == f'IMG_0042.{role}'
@@ -56,27 +57,27 @@ async def test_every_role_opens(keys: dict[str, list[str]], role: str) -> None:
 @pytest.mark.asyncio
 async def test_a_file_read_in_place_has_its_path(keys: dict[str, list[str]]) -> None:
     keys['edited'] = ['source/source_root/IMG_E1.JPG']
-    found = await find_member_file(None, uuid.uuid4(), 1, 'edited', 0)  # type: ignore[arg-type]
+    found = await find_member_file(fake_session(), uuid.uuid4(), 1, 'edited', 0)
     assert found.path == Path('/data/source/source_root/IMG_E1.JPG')
 
 
 @pytest.mark.asyncio
 async def test_n_picks_among_two_files_and_past_the_end_is_404(keys: dict[str, list[str]]) -> None:
     keys['raw'] = ['store/projects/1/a.RAF', 'store/projects/1/b.RAF']
-    second = await find_member_file(None, uuid.uuid4(), 1, 'raw', 1)  # type: ignore[arg-type]
+    second = await find_member_file(fake_session(), uuid.uuid4(), 1, 'raw', 1)
     assert second.display_name == 'b.RAF'
     with pytest.raises(RequestRejectedError) as caught:
-        await find_member_file(None, uuid.uuid4(), 1, 'raw', 2)  # type: ignore[arg-type]
+        await find_member_file(fake_session(), uuid.uuid4(), 1, 'raw', 2)
     assert caught.value.status_code == 404
     with pytest.raises(RequestRejectedError):
-        await find_member_file(None, uuid.uuid4(), 1, 'motion', 0)  # type: ignore[arg-type]
+        await find_member_file(fake_session(), uuid.uuid4(), 1, 'motion', 0)
 
 
 @pytest.mark.asyncio
 async def test_a_key_outside_the_configured_roots_is_refused(keys: dict[str, list[str]]) -> None:
     keys['sidecar'] = ['/etc/passwd']
     with pytest.raises(RequestRejectedError) as caught:
-        await find_member_file(None, uuid.uuid4(), 1, 'sidecar', 0)  # type: ignore[arg-type]
+        await find_member_file(fake_session(), uuid.uuid4(), 1, 'sidecar', 0)
     assert caught.value.status_code == 404
 
 

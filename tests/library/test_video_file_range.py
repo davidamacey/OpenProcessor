@@ -25,6 +25,7 @@ from src.routers.curation import _accel_send, library_videos
 from src.routers.curation._range_send import SingleRangeFileResponse, first_range_scope
 from src.services.library.video import files
 from src.services.library.video.files import VideoFile, find_video_file, media_type_of
+from tests._fake_args import fake_session
 
 
 if TYPE_CHECKING:
@@ -282,7 +283,7 @@ def row(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
 
 @pytest.mark.asyncio
 async def test_the_path_comes_from_the_rooted_store(row: dict[str, Any]) -> None:
-    found = await find_video_file(None, uuid.uuid4(), uuid.uuid4())  # type: ignore[arg-type]
+    found = await find_video_file(fake_session(), uuid.uuid4(), uuid.uuid4())
     assert found == VideoFile(
         Path('/data/source/phone/IMG_0001.MOV'),
         'source/phone/IMG_0001.MOV',
@@ -291,7 +292,7 @@ async def test_the_path_comes_from_the_rooted_store(row: dict[str, Any]) -> None
         present=True,
     )
     row['source_state'] = 'missing'
-    gone = await find_video_file(None, uuid.uuid4(), uuid.uuid4())  # type: ignore[arg-type]
+    gone = await find_video_file(fake_session(), uuid.uuid4(), uuid.uuid4())
     assert gone is not None
     assert not gone.present
 
@@ -302,7 +303,7 @@ async def test_an_uploaded_video_is_sent_under_the_name_its_owner_gave_it(
 ) -> None:
     row['path'] = 'source/ab/cd/ab12cd34ef56.mp4'
     row['source_identifier'] = 'Holiday/Beach day.MP4'
-    found = await find_video_file(None, uuid.uuid4(), uuid.uuid4())  # type: ignore[arg-type]
+    found = await find_video_file(fake_session(), uuid.uuid4(), uuid.uuid4())
     assert found is not None
     assert (found.file_name, found.media_type) == ('Beach day.MP4', 'video/mp4')
 
@@ -311,7 +312,7 @@ async def test_an_uploaded_video_is_sent_under_the_name_its_owner_gave_it(
 async def test_a_key_outside_the_configured_roots_is_refused(row: dict[str, Any]) -> None:
     row['path'] = '/etc/passwd'
     with pytest.raises(RequestRejectedError) as caught:
-        await find_video_file(None, uuid.uuid4(), uuid.uuid4())  # type: ignore[arg-type]
+        await find_video_file(fake_session(), uuid.uuid4(), uuid.uuid4())
     assert caught.value.status_code == 404
 
 

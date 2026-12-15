@@ -275,7 +275,6 @@ def test_dateparser_confidence_filter(phrase, ok):
 
 
 def test_dateparser_finds_a_phrase_our_rules_do_not_have(ix):
-    pytest.importorskip('dateparser')
     assert chips(sp.parse('Anna next tuesday', ix)) == [
         ('person', 'P1')
     ]  # own rules alone: no date
@@ -284,7 +283,6 @@ def test_dateparser_finds_a_phrase_our_rules_do_not_have(ix):
 
 
 def test_dateparser_phrase_is_trimmed_of_little_words_and_gets_its_period(ix):
-    pytest.importorskip('dateparser')
     r = sp.parse('Anna dec 25 with the Fuji', ix, use_dateparser=True)
     assert chips(r) == [
         ('person', 'P1'),
@@ -299,5 +297,4 @@ def test_dateparser_phrase_is_trimmed_of_little_words_and_gets_its_period(ix):
 
 
 def test_dateparser_time_of_day_is_refused(ix):
-    pytest.importorskip('dateparser')
     assert sp.parse('dinner at 5pm', ix, use_dateparser=True)['chips'] == []

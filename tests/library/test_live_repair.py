@@ -22,6 +22,7 @@ from src.domain.gps_track import AudioStreamFacts, FileTracks, StreamFacts, Vide
 from src.services.library.metadata import scan
 from src.services.library.metadata.bundles import Linked
 from src.services.library.metadata.scan import MediaEntry, ScanCounts, VideoRead
+from tests._fake_args import fake_job_context
 
 
 if TYPE_CHECKING:
@@ -103,7 +104,7 @@ class _World:
         file.write_bytes(b'x' * 900)
         entry = MediaEntry(file, 900, file.stat().st_mtime_ns)
         await scan._scan_videos(
-            SimpleNamespace(session=_session, job_id=JOB),  # type: ignore[arg-type]
+            fake_job_context(SimpleNamespace(session=_session, job_id=JOB)),
             object(),  # type: ignore[arg-type]
             uuid.uuid4(),
             1,
@@ -210,6 +211,6 @@ async def test_each_sources_clips_are_paired_before_the_next_source_is_read(
 
     ctx = SimpleNamespace(resume_from=None, checkpoint=checkpoint)
     with pytest.raises(RuntimeError, match='second source'):
-        await scan.run(ctx)  # type: ignore[arg-type]
+        await scan.run(fake_job_context(ctx))
 
     assert order == ['media:first', 'relink:first', 'media:second']

@@ -15,6 +15,7 @@ import pytest
 from sqlalchemy.exc import IntegrityError
 
 from src.db.repos import phone_uploads as repo
+from tests._fake_args import fake_session
 
 
 PROJECT = uuid.UUID('00000000-0000-0000-0000-0000000000aa')
@@ -194,7 +195,7 @@ def test_a_dead_drains_rows_count_a_crash_and_fail_at_the_limit_with_the_served_
 @pytest.mark.asyncio
 async def test_a_new_content_is_inserted_in_a_savepoint_and_reported_created() -> None:
     session = _Session(_Rows([_record()]))
-    accepted = await repo.accept(session, PROJECT, _new())  # type: ignore[arg-type]
+    accepted = await repo.accept(fake_session(session), PROJECT, _new())
     assert accepted.created
     assert session.savepoints == 1
     assert len(session.calls) == 1
@@ -204,7 +205,7 @@ async def test_a_new_content_is_inserted_in_a_savepoint_and_reported_created() -
 async def test_content_already_held_reads_the_first_row_and_reports_it_not_created() -> None:
     first = _record(upload_key=9, state='processing')
     session = _Session(_Rows([]), _Rows([first]))
-    accepted = await repo.accept(session, PROJECT, _new())  # type: ignore[arg-type]
+    accepted = await repo.accept(fake_session(session), PROJECT, _new())
     assert not accepted.created
     assert accepted.row.upload_key == 9
     assert 'content_sha256 = ANY(CAST(:shas AS bytea[]))' in session.calls[1][0]
@@ -217,9 +218,11 @@ async def test_a_taken_image_id_is_a_typed_error_and_any_other_violation_passes_
         return IntegrityError('insert', {}, orig)  # type: ignore[arg-type]
 
     with pytest.raises(repo.ImageIdTakenError):
-        await repo.accept(_Session(violation(repo.UQ_ORIGINAL_ID)), PROJECT, _new())  # type: ignore[arg-type]
+        await repo.accept(fake_session(_Session(violation(repo.UQ_ORIGINAL_ID))), PROJECT, _new())
     with pytest.raises(IntegrityError):
-        await repo.accept(_Session(violation('ck_phone_uploads_role')), PROJECT, _new())  # type: ignore[arg-type]
+        await repo.accept(
+            fake_session(_Session(violation('ck_phone_uploads_role'))), PROJECT, _new()
+        )
 
 
 @pytest.mark.asyncio
@@ -227,7 +230,7 @@ async def test_content_that_vanished_between_the_conflict_and_the_read_is_refuse
     None
 ):
     with pytest.raises(LookupError):
-        await repo.accept(_Session(_Rows([]), _Rows([])), PROJECT, _new())  # type: ignore[arg-type]
+        await repo.accept(fake_session(_Session(_Rows([]), _Rows([]))), PROJECT, _new())
 
 
 @pytest.mark.asyncio
@@ -242,11 +245,11 @@ async def test_by_content_is_one_read_for_any_number_of_hashes_and_groups_roles_
             ]
         )
     )
-    held = await repo.by_content(session, PROJECT, [SHA, other])  # type: ignore[arg-type]
+    held = await repo.by_content(fake_session(session), PROJECT, [SHA, other])
     assert len(session.calls) == 1
     assert {r.role for r in held[SHA]} == {'original', 'motion'}
     assert len(held[other]) == 1
-    assert await repo.by_content(session, PROJECT, []) == {}  # type: ignore[arg-type]
+    assert await repo.by_content(fake_session(session), PROJECT, []) == {}
     assert len(session.calls) == 1
 
 
@@ -262,7 +265,7 @@ async def test_reset_dead_claims_returns_the_originals_that_ran_out_of_claims() 
             ]
         )
     )
-    reset = await repo.reset_dead_claims(session, PROJECT)  # type: ignore[arg-type]
+    reset = await repo.reset_dead_claims(fake_session(session), PROJECT)
     assert reset == repo.Reset(requeued=1, failed_originals=(gone,))
     params = session.calls[0][1]
     assert params['max_crashes'] == 3
@@ -276,7 +279,7 @@ async def test_the_claim_returns_rows_oldest_first_whatever_order_the_database_g
         _record(upload_key=1, due_at=NOW - dt.timedelta(hours=1)),
     )
     session = _Session(_Rows([late, early]))
-    claimed = await repo.claim_due(session, PROJECT, JOB, 4)  # type: ignore[arg-type]
+    claimed = await repo.claim_due(fake_session(session), PROJECT, JOB, 4)
     assert [r.upload_key for r in claimed] == [1, 2]
     assert session.calls[0][1] == {'project': PROJECT, 'job': JOB, 'n': 4}
 
@@ -292,7 +295,7 @@ async def test_finish_stored_returns_only_the_image_ids_of_originals() -> None:
             ]
         )
     )
-    assert await repo.finish_stored(session, PROJECT, JOB, [3, 3, 4]) == [original]  # type: ignore[arg-type]
+    assert await repo.finish_stored(fake_session(session), PROJECT, JOB, [3, 3, 4]) == [original]
     assert session.calls[0][1]['keys'] == [3, 4]
 
 
@@ -327,7 +330,7 @@ async def test_a_page_of_devices_is_two_reads_whatever_its_size() -> None:
             ]
         ),
     )
-    found = await repo.device_summaries(session, PROJECT, [2, 1, 2])  # type: ignore[arg-type]
+    found = await repo.device_summaries(fake_session(session), PROJECT, [2, 1, 2])
     assert len(session.calls) == 2
     assert found[1] == repo.DeviceUploads(processing=3, processing_note='engine down')
     assert found[2] == repo.DeviceUploads(not_stored=4, not_stored_note='unreadable')
@@ -336,14 +339,14 @@ async def test_a_page_of_devices_is_two_reads_whatever_its_size() -> None:
 @pytest.mark.asyncio
 async def test_a_failed_row_requeued_that_is_not_failed_is_refused() -> None:
     with pytest.raises(LookupError):
-        await repo.requeue_failed(_Session(_Rows([])), PROJECT, 7)  # type: ignore[arg-type]
+        await repo.requeue_failed(fake_session(_Session(_Rows([]))), PROJECT, 7)
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize('state', ['queued', 'waiting'])
 async def test_a_failed_row_is_requeued_into_the_state_the_caller_names(state: str) -> None:
     session = _Session(_Rows([_record(state=state)]))
-    row = await repo.requeue_failed(session, PROJECT, 7, state)  # type: ignore[arg-type]
+    row = await repo.requeue_failed(fake_session(session), PROJECT, 7, state)
     assert row.state == state
     ((statement, params),) = session.calls
     assert 'SET state = :state' in statement
@@ -353,7 +356,7 @@ async def test_a_failed_row_is_requeued_into_the_state_the_caller_names(state: s
 @pytest.mark.asyncio
 async def test_a_row_is_requeued_queued_unless_told_otherwise() -> None:
     session = _Session(_Rows([_record()]))
-    await repo.requeue_failed(session, PROJECT, 7)  # type: ignore[arg-type]
+    await repo.requeue_failed(fake_session(session), PROJECT, 7)
     assert session.calls[0][1]['state'] == 'queued'
 
 

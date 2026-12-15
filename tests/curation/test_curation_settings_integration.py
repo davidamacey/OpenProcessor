@@ -21,6 +21,7 @@ from config_store.memory_settings import revision_aware
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from tests._fake_args import fake_session
 from tests.curation.field_coverage_fakes import bind_app
 
 
@@ -59,14 +60,14 @@ async def test_put_new_sort_default_flips_methods_but_never_overrides_a_tab_defa
     _clause, applied, _ = await review_sorts.build_sort(
         None,
         tab='to_label',
-        session=None,  # type: ignore[arg-type]
+        session=fake_session(),
         project_id=uuid.uuid4(),
     )
     assert applied == 'detector_confidence:desc'
     _clause, applied, _ = await review_sorts.build_sort(
         None,
         tab='new_class_proposals',
-        session=None,  # type: ignore[arg-type]
+        session=fake_session(),
         project_id=uuid.uuid4(),
     )
     assert applied == 'uncertainty_entropy'

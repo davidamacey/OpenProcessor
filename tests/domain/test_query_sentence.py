@@ -24,10 +24,8 @@ CTX = qs.Context(TODAY, WORDS, southern=False, first_year=1998)
 @pytest.fixture(autouse=True)
 def _own_rules_only(monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest) -> None:
     """The date phrases beyond our own rules come from ``dateparser``; a test that needs them asks
-    for ``real_dates`` and runs the real one (skipped where the package is not installed)."""
-    if 'real_dates' in request.fixturenames:
-        pytest.importorskip('dateparser')
-    else:
+    for ``real_dates`` and runs the real one."""
+    if 'real_dates' not in request.fixturenames:
         monkeypatch.setattr(qs, 'dateparser_dates', lambda _text, _ctx: [])
 
 
@@ -505,10 +503,13 @@ def test_every_rule_this_builds_is_one_the_rule_validator_takes():
     from src.domain.library_rules import validate_rule
 
     cases = ('cats or dogs', 'dogs or Italy', 'not Italy', 'without 2019', 'cats or my Fuji')
+    checked = 0
     for text in (*cases, 'wedding or pizza', 'Anna not in the Wedding album'):
         for chip in parsed(text, album_vocabulary()).chips:
             if chip.rule is not None:
                 validate_rule(chip.rule, rule_fields(), kind='smart_album')
+                checked += 1
+    assert checked
 
 
 def test_a_removed_rule_chip_puts_all_its_words_back():

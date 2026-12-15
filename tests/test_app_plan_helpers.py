@@ -55,7 +55,7 @@ def test_a_plan_that_spilled_is_refused(rows: list[Any]) -> None:
     ],
 )
 def test_an_in_memory_plan_passes(rows: list[Any]) -> None:
-    _app_plan.refuses_spill(rows)
+    assert _app_plan.refuses_spill(rows) is None
 
 
 def test_buffers_are_hits_plus_reads_of_the_root() -> None:

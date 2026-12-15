@@ -38,6 +38,7 @@ from src.schemas.curation.memories_profile import MemoriesProfileBody, Surfacing
 from src.schemas.curation.memories_ranking import MemoriesRankingBody
 from src.services.library import settings as library_settings
 from src.services.library.memories import builder, eligibility, ranking, surfacing
+from tests._fake_args import fake_session
 
 
 if TYPE_CHECKING:
@@ -137,7 +138,7 @@ async def test_the_persons_edit_of_the_profile_wins_over_the_fit_they_made_befor
 
     async def used(**edited: float) -> dict[str, float]:
         profile = MemoriesProfileBody(weights={**DEFAULTS, **edited})
-        return (await ranking.effective_weights(None, uuid.uuid4(), profile)).model_dump()  # type: ignore[arg-type]
+        return (await ranking.effective_weights(fake_session(), uuid.uuid4(), profile)).model_dump()
 
     assert (await used())['people'] == DEFAULTS['people'] * 1.5
     after = await used(recently_shown=3.0, size=1.4)
@@ -176,7 +177,7 @@ async def test_the_fit_is_queued_once_a_day_of_the_libraries_own_day(
     monkeypatch.setattr(ranking.reads, 'count_decisions', count)
     monkeypatch.setattr(ranking, 'start_job', start)
     monkeypatch.setattr(ranking, 'project_tx', in_tx)
-    assert await ranking.start_after_pick(None, uuid.uuid4(), 'holiday')  # type: ignore[arg-type]
+    assert await ranking.start_after_pick(fake_session(), uuid.uuid4(), 'holiday')
     assert keys == [f'{ranking.JOB_KIND}:holiday:2026-06-19']
 
 
@@ -208,7 +209,7 @@ async def test_the_walk_of_decided_memories_stops_at_its_bound(
         ]
 
     monkeypatch.setattr(ranking.reads, 'decision_page', page)
-    kept = await ranking._newest_decisions(None, uuid.uuid4())  # type: ignore[arg-type]
+    kept = await ranking._newest_decisions(fake_session(), uuid.uuid4())
     assert sum(asked) == ranking.MAX_WALK
     assert len(asked) == ranking.MAX_WALK // ranking.reads.PAGE
     assert len(kept) == rules.MAX_DECISIONS

@@ -27,6 +27,7 @@ from src.domain.video_codec import VideoFacts
 from src.services.library import job_scratch
 from src.services.library.video import ffmpeg, job_common, remux, transcode
 from src.services.library.video.hls_publish import HlsPublisher
+from tests._fake_args import fake_job_context
 
 
 if TYPE_CHECKING:
@@ -113,7 +114,13 @@ def remux_once(
     store: RootedStore, run: Callable[..., ffmpeg.RunResult], **kw: Any
 ) -> dict[str, Any]:
     return asyncio.run(
-        remux._convert(Ctx(), kw.get('playable') or playable(), folder_of('remux'), store, run)  # type: ignore[arg-type]
+        remux._convert(
+            fake_job_context(Ctx()),
+            kw.get('playable') or playable(),
+            folder_of('remux'),
+            store,
+            run,
+        )
     )
 
 
@@ -264,7 +271,9 @@ class Hls:
 
 def transcode_once(store: RootedStore, run: Hls) -> dict[str, Any]:
     return asyncio.run(
-        transcode._convert(Ctx(), playable(), folder_of('transcode'), store, run, False)  # type: ignore[arg-type]
+        transcode._convert(
+            fake_job_context(Ctx()), playable(), folder_of('transcode'), store, run, False
+        )
     )
 
 

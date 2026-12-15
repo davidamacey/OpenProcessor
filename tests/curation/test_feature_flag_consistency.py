@@ -19,6 +19,7 @@ import pytest
 
 from src.routers.curation import _search_params, viz as viz_router
 from src.services.curation.strategy_registry import get_registry
+from tests._fake_args import fake_session
 from tests.curation.field_coverage_fakes import install
 
 
@@ -61,7 +62,7 @@ async def test_flag_enabled_agrees_between_router_and_methods(
 
     assert router_gate() is True
 
-    registry = await get_registry(None, uuid.uuid4())  # type: ignore[arg-type]
+    registry = await get_registry(fake_session(), uuid.uuid4())
     assert _entry_status(registry, capability_id) in enabled_statuses, (
         f'router gate for {capability_id!r} reads {env_var}=1 as enabled, but '
         f'GET /curation/methods still reports status={_entry_status(registry, capability_id)!r} '
@@ -83,7 +84,7 @@ async def test_flag_disabled_agrees_between_router_and_methods(
 
     assert router_gate() is False
 
-    registry = await get_registry(None, uuid.uuid4())  # type: ignore[arg-type]
+    registry = await get_registry(fake_session(), uuid.uuid4())
     assert _entry_status(registry, capability_id) == 'disabled', (
         f'router gate for {capability_id!r} reads {env_var}=0 as disabled, but '
         f'GET /curation/methods reports status={_entry_status(registry, capability_id)!r} '

@@ -35,6 +35,7 @@ from src.services.curation.ingest_library import (
 )
 from src.services.library import stack_chain
 from src.services.near_duplicates import pending
+from tests._fake_args import fake_session
 
 
 if TYPE_CHECKING:
@@ -121,7 +122,7 @@ async def test_a_mark_is_written_only_when_its_level_can_close_it(
     _settings(monkeypatch, stages)
     asked = [(level, reason) for level in rules.LEVELS for reason in rules.PENDING_REASONS]
     for level, reason in asked:
-        await pending.enqueue_keys(object(), PROJECT, level, [1], reason)  # type: ignore[arg-type]
+        await pending.enqueue_keys(fake_session(object()), PROJECT, level, [1], reason)
     expected = [(lv, rs) for lv, rs in asked if _can_close(stages, lv, rs)]
     assert written == expected, f'{kind}: marks that no run of the choice can close'
 

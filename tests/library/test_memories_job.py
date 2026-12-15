@@ -21,6 +21,7 @@ from src.services.library.memories.builder import KindResult
 from src.services.library.memories.cleanup import Cleaned
 from src.services.periodic import library_memories as tick_module
 from src.services.periodic.runner import TickProject, TickReport
+from tests._fake_args import fake_session
 
 
 if TYPE_CHECKING:
@@ -108,7 +109,7 @@ def _builds(monkeypatch: pytest.MonkeyPatch, counts: tuple[int, int, int] = (3, 
 def test_the_route_refuses_while_memories_are_off(monkeypatch: pytest.MonkeyPatch) -> None:
     _enabled(monkeypatch, False)
     with pytest.raises(RequestRejectedError) as refused:
-        asyncio.run(job.start_build(None, PROJECT, None))  # type: ignore[arg-type]
+        asyncio.run(job.start_build(fake_session(), PROJECT, None))
     assert refused.value.status_code == 409
     assert 'memories_disabled' in str(refused.value.detail)
 
@@ -116,7 +117,7 @@ def test_the_route_refuses_while_memories_are_off(monkeypatch: pytest.MonkeyPatc
 def test_a_kind_no_producer_makes_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
     _enabled(monkeypatch, True)
     with pytest.raises(RequestRejectedError) as refused:
-        asyncio.run(job.start_build(None, PROJECT, ['prompt']))  # type: ignore[arg-type]
+        asyncio.run(job.start_build(fake_session(), PROJECT, ['prompt']))
     assert refused.value.status_code == 422
 
 
@@ -129,7 +130,7 @@ def test_the_route_queues_the_job_for_the_kinds_asked(monkeypatch: pytest.Monkey
         return SimpleNamespace(job=SimpleNamespace(id=uuid.UUID(int=9)))
 
     monkeypatch.setattr(job, 'start_job', start)
-    got = asyncio.run(job.start_build(None, PROJECT, ['period']))  # type: ignore[arg-type]
+    got = asyncio.run(job.start_build(fake_session(), PROJECT, ['period']))
     assert got == str(uuid.UUID(int=9))
     assert (asked['kind'], asked['params']) == ('library_memories_build', {'kinds': ['period']})
 

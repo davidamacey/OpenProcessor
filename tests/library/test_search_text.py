@@ -16,6 +16,7 @@ import pytest
 from src.domain.query_language import Detected
 from src.services.library import search_language as sl
 from src.services.library.settings import LibraryValues
+from tests._fake_args import fake_session
 
 
 PROJECT = uuid.uuid4()
@@ -87,7 +88,7 @@ class World:
         self.clock = 0.0
 
     async def run(self, words: str, language: str | None = None) -> sl.SearchText:
-        return await sl.search_text(self.session, PROJECT, words, language)  # type: ignore[arg-type]
+        return await sl.search_text(fake_session(self.session), PROJECT, words, language)
 
 
 @pytest.fixture
@@ -359,7 +360,6 @@ async def test_no_log_line_holds_the_words_the_leftover_or_the_english(
 async def test_short_queries_reach_the_translator_by_the_real_detector(
     world: World, monkeypatch: pytest.MonkeyPatch, words: str, sent: bool
 ) -> None:
-    pytest.importorskip('lingua')
     from src.domain import query_language as ql
 
     monkeypatch.setattr(sl, 'query_language', ql.query_language)

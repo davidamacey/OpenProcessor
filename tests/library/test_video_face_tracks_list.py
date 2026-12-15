@@ -25,6 +25,7 @@ from src.routers.curation import library_video_analysis as routes
 from src.schemas.curation.library_video_analysis import MAX_FACE_TRACKS_PER_PAGE
 from src.services.curation.list_cursor import CursorError, encode_cursor
 from src.services.library.video import face_track_list as service
+from tests._fake_args import fake_session
 
 
 if TYPE_CHECKING:
@@ -93,7 +94,9 @@ def world(monkeypatch: pytest.MonkeyPatch) -> World:
 
 def _read(cursor: str | None = None, limit: int = 50) -> Any:
     return asyncio.run(
-        service.read_video_face_tracks(None, PROJECT, IMAGE_ID, cursor=cursor, limit=limit)  # type: ignore[arg-type]
+        service.read_video_face_tracks(
+            fake_session(), PROJECT, IMAGE_ID, cursor=cursor, limit=limit
+        )
     )
 
 

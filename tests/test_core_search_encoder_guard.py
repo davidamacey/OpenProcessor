@@ -36,7 +36,9 @@ def _mobileclip_space() -> str:
     return core_encoder._use(core_encoder._row(core_encoder.MOBILECLIP_KEY), 'm', 'frame').space
 
 
-def test_the_stored_space_of_the_served_encoder_passes(serve: Callable[[str], None]) -> None:
+def test_the_stored_space_of_the_served_encoder_passes(
+    serve: Callable[[str], None],
+) -> None:  # smoke: the stored space of the served encoder passes
     serve('pe')
     core_encoder.require_frame_space(PE_SPACE)
     serve('mobileclip')

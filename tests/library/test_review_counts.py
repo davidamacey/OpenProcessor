@@ -22,6 +22,7 @@ from src.main import app
 from src.schemas.curation.library_people import PeopleQuery, ReviewCounts
 from src.services.library.exclusion_filters import ViewFilter
 from src.services.library.people import grouping, listing, review_counts
+from tests._fake_args import fake_session
 
 
 if TYPE_CHECKING:
@@ -88,7 +89,7 @@ async def test_each_count_asks_for_the_list_it_opens_and_keeps_its_cap_and_unkno
     view = ViewFilter(where=('s.favourite',), params={'a': 1}, hidden_persons=frozenset({4}))
     asked = _stub(monkeypatch, view)
 
-    got = await review_counts.review_counts(object(), PROJECT)  # type: ignore[arg-type]
+    got = await review_counts.review_counts(fake_session(object()), PROJECT)
 
     left_out = listing.people_view(view)
     assert asked['unnamed'] == {'include_hidden': False, 'named': False, 'view': left_out}

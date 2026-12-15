@@ -22,6 +22,7 @@ from src.schemas.curation.library_organise import MAX_REACH, NeighboursQuery
 from src.schemas.curation.privacy_display import RedactBox
 from src.services.library import neighbours, search, timeline
 from src.services.privacy.redact_boxes import PhotoRedaction
+from tests._fake_args import fake_session
 
 
 if TYPE_CHECKING:
@@ -375,7 +376,9 @@ def _built() -> Any:
 @pytest.mark.asyncio
 async def test_the_photos_before_a_dated_one_are_one_statement_with_the_reach_as_limit() -> None:
     session = _RecordingSession([[5, 4, 3]])
-    got = await timeline._before(session, _built(), [dt.datetime(2020, 1, 1, tzinfo=dt.UTC), 99], 3)  # type: ignore[arg-type]
+    got = await timeline._before(
+        fake_session(session), _built(), [dt.datetime(2020, 1, 1, tzinfo=dt.UTC), 99], 3
+    )
     assert got == [5, 4, 3]
     assert len(session.sql) == 1
     assert session.params[0]['reach'] == 3
@@ -385,7 +388,7 @@ async def test_the_photos_before_a_dated_one_are_one_statement_with_the_reach_as
 @pytest.mark.asyncio
 async def test_the_photos_before_an_undated_one_continue_into_the_dated_segment() -> None:
     session = _RecordingSession([[9, 8], [7, 6, 5]])
-    got = await timeline._before(session, _built(), [None, 99], 4)  # type: ignore[arg-type]
+    got = await timeline._before(fake_session(session), _built(), [None, 99], 4)
     assert got == [9, 8, 7, 6]
     assert [p['reach'] for p in session.params] == [4, 2]  # the second read takes only what is left
 
@@ -393,7 +396,7 @@ async def test_the_photos_before_an_undated_one_continue_into_the_dated_segment(
 @pytest.mark.asyncio
 async def test_a_full_undated_read_stops_before_the_dated_segment() -> None:
     session = _RecordingSession([[9, 8, 7]])
-    got = await timeline._before(session, _built(), [None, 99], 3)  # type: ignore[arg-type]
+    got = await timeline._before(fake_session(session), _built(), [None, 99], 3)
     assert got == [9, 8, 7]
     assert len(session.sql) == 1
 

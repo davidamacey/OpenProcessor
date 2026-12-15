@@ -24,7 +24,9 @@ def _refuse(**changes: Any) -> RequestRejectedError:
     return refused.value
 
 
-def test_the_defaults_are_what_a_directory_run_does() -> None:
+def test_the_defaults_are_what_a_directory_run_does() -> (
+    None
+):  # smoke: the defaults are what a directory run does
     directory.refuse_unsupported(
         recursive=True,
         max_images=None,

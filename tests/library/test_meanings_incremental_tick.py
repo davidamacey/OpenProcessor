@@ -21,6 +21,7 @@ from src.config.projects import new_project_record
 from src.services.library.meanings import build
 from src.services.periodic import library_meanings
 from src.services.periodic.runner import TickProject
+from tests._fake_args import fake_session
 
 
 if TYPE_CHECKING:
@@ -188,7 +189,7 @@ async def test_the_short_read_looks_at_the_newest_photos_only_never_the_full_wor
 ) -> None:
     reads['newest'] = True
 
-    assert await build.wants_incremental_run(_Session(), uuid.uuid4())  # type: ignore[arg-type]
+    assert await build.wants_incremental_run(fake_session(_Session()), uuid.uuid4())
     assert reads['window'] == build.NEWEST_WINDOW
     assert reads['table'] == 'vec.v1_f_plan'
     assert reads['full_scans'] == 0
@@ -213,4 +214,4 @@ async def test_the_short_read_is_false_with_meanings_off_no_document_or_nothing_
 async def test_an_event_waiting_to_be_judged_also_starts_a_build(reads: dict[str, Any]) -> None:
     reads['events'] = True
 
-    assert await build.wants_incremental_run(_Session(), uuid.uuid4())  # type: ignore[arg-type]
+    assert await build.wants_incremental_run(fake_session(_Session()), uuid.uuid4())

@@ -12,6 +12,7 @@ import pytest
 
 from src.domain import video_keys
 from src.services.library.video import analyse_ports, lifecycle
+from tests._fake_args import fake_job_context
 
 
 if TYPE_CHECKING:
@@ -70,7 +71,7 @@ class World:
         monkeypatch.setattr(analyse_ports.playables, 'delete', delete)
         monkeypatch.setattr(analyse_ports, 'async_session_factory', lambda: None)
         self.db = analyse_ports._Db(
-            SimpleNamespace(session=session),  # type: ignore[arg-type]
+            fake_job_context(SimpleNamespace(session=session)),
             PROJECT, IMAGE, 1, PROJECT_KEY, store,
         )  # fmt: skip
         self.db._facts = SimpleNamespace(  # type: ignore[assignment]

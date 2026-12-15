@@ -314,7 +314,6 @@ def test_the_k_rule_is_todays() -> None:
 
 
 def test_the_replay_kmeans_equals_the_products_ivf_fit() -> None:
-    pytest.importorskip('tritonclient')
     from src.services.clustering import run as product
 
     assert (gr.IVF_CLUSTERS, gr.IVF_MIN_PER_CLUSTER, gr.IVF_TRAIN_CAP, gr.IVF_NITER) == (

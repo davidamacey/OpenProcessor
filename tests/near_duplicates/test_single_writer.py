@@ -41,7 +41,7 @@ async def test_the_other_level_and_another_project_are_independent(
     pg, job_env, bound_async_engine, producer, wakes
 ) -> None:
     project = make_project(pg)
-    await _start('near_dup_score', project, 'image')
-    await _start('near_dup_score', project, 'item')
+    assert await _start('near_dup_score', project, 'image') is not None
+    assert await _start('near_dup_score', project, 'item') is not None
     other = make_project(pg)
-    await _start('near_dup_score', other, 'image')
+    assert await _start('near_dup_score', other, 'image') is not None

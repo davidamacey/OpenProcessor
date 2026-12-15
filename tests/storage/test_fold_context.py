@@ -29,6 +29,7 @@ from src.services.record.context import (
     build_text_consensus,
     fold_context,
 )
+from tests._fake_args import fake_session
 
 
 PROJECT = uuid.UUID('00000000-0000-0000-0000-0000000000a1')
@@ -154,7 +155,7 @@ async def test_settings_come_from_the_profile_and_the_deployment(
         monkeypatch,
         {'detection_profile': {**PROFILE_BODY, 'text_confusables': {'O': '0', 'I': '1'}}},
     )
-    ctx = await fold_context(object(), PROJECT)  # type: ignore[arg-type]
+    ctx = await fold_context(fake_session(object()), PROJECT)
     assert ctx.settings.primary_detector_name == ingest_primary_name()
     assert ctx.settings.precedence == DEFAULT_PRECEDENCE
     assert ctx.settings.confusables == (('I', '1'), ('O', '0'))
@@ -166,7 +167,7 @@ async def test_the_consensus_follows_the_profile_text_mode(
     monkeypatch: pytest.MonkeyPatch, mode: str
 ) -> None:
     _use(monkeypatch, {'detection_profile': {**PROFILE_BODY, 'text_reader': mode}})
-    ctx = await fold_context(object(), PROJECT)  # type: ignore[arg-type]
+    ctx = await fold_context(fake_session(object()), PROJECT)
     got = ctx.text_consensus(
         [_reading('vlm', 'AB1', 'AB1', 0.9), _reading('ocr', 'AB2', 'AB2', 0.8)]
     )
@@ -178,7 +179,7 @@ async def test_the_consensus_follows_the_profile_text_mode(
 @pytest.mark.asyncio
 async def test_a_text_free_profile_has_no_consensus(monkeypatch: pytest.MonkeyPatch) -> None:
     _use(monkeypatch, {'detection_profile': {**PROFILE_BODY, 'text_reader': 'none'}})
-    ctx = await fold_context(object(), PROJECT)  # type: ignore[arg-type]
+    ctx = await fold_context(fake_session(object()), PROJECT)
     assert ctx.text_consensus([_reading('vlm', 'AB1', 'AB1', 0.9)]) is None
 
 
@@ -188,7 +189,7 @@ async def test_the_active_prompt_packs_examples_are_placeholders(
 ) -> None:
     pack = {**GENERIC_ITEM_PACK.to_dict(), 'class_system': 'Say {"text": "ZZ9"} when unsure.'}
     _use(monkeypatch, {'detection_profile': PROFILE_BODY, 'prompt_pack': pack})
-    ctx = await fold_context(object(), PROJECT)  # type: ignore[arg-type]
+    ctx = await fold_context(fake_session(object()), PROJECT)
     got = ctx.text_consensus(
         [_reading('vlm', 'ZZ9', 'ZZ9', 0.9), _reading('ocr', 'AB2', 'AB2', 0.8)]
     )
@@ -216,7 +217,7 @@ async def test_a_library_with_no_active_profile_folds_readings_under_the_plate_p
     monkeypatch.setattr(record_context, '_is_library', library)
     _use(monkeypatch, {'detection_profile': None})
 
-    ctx = await fold_context(object(), PROJECT)  # type: ignore[arg-type]
+    ctx = await fold_context(fake_session(object()), PROJECT)
 
     line, general = _row('line_reader', 'AB123'), _row('ocr', 'ab-123')
     got = ctx.text_consensus([line, general])
@@ -229,7 +230,7 @@ async def test_no_active_profile_folds_items_without_readings(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _use(monkeypatch, {'detection_profile': None})
-    ctx = await fold_context(object(), PROJECT)  # type: ignore[arg-type]
+    ctx = await fold_context(fake_session(object()), PROJECT)
     assert ctx.settings.confusables == ()
     assert ctx.text_consensus([]) is None
 
@@ -237,7 +238,7 @@ async def test_no_active_profile_folds_items_without_readings(
 @pytest.mark.asyncio
 async def test_no_active_profile_refuses(monkeypatch: pytest.MonkeyPatch) -> None:
     _use(monkeypatch, {'detection_profile': None})
-    ctx = await fold_context(object(), PROJECT)  # type: ignore[arg-type]
+    ctx = await fold_context(fake_session(object()), PROJECT)
     with pytest.raises(NoActiveRegionProfileError, match=str(PROJECT)):
         ctx.text_consensus([_reading('vlm', 'AB1', 'AB1', 0.9)])
 
@@ -246,14 +247,14 @@ async def test_no_active_profile_refuses(monkeypatch: pytest.MonkeyPatch) -> Non
 async def test_an_unreadable_profile_refuses(monkeypatch: pytest.MonkeyPatch) -> None:
     _use(monkeypatch, {'detection_profile': {'a_retired_field': 1}})
     with pytest.raises(UnreadableRegionProfileError, match='cannot be read'):
-        await fold_context(object(), PROJECT)  # type: ignore[arg-type]
+        await fold_context(fake_session(object()), PROJECT)
 
 
 @pytest.mark.asyncio
 async def test_an_unreadable_prompt_pack_refuses(monkeypatch: pytest.MonkeyPatch) -> None:
     _use(monkeypatch, {'detection_profile': PROFILE_BODY, 'prompt_pack': {'name': 'broken'}})
     with pytest.raises(UnreadablePromptPackError, match='cannot be read'):
-        await fold_context(object(), PROJECT)  # type: ignore[arg-type]
+        await fold_context(fake_session(object()), PROJECT)
 
 
 # ------------------------------------------------------------- two readers on one cut

@@ -19,6 +19,7 @@ from src.domain.library_visibility import ActiveRule
 from src.schemas.curation.library_search import SuggestQuery
 from src.services.library import search
 from src.services.library.exclusion_filters import ViewFilter, view_filter_of
+from tests._fake_args import fake_session
 
 
 if TYPE_CHECKING:
@@ -90,7 +91,7 @@ def _suggested(monkeypatch: pytest.MonkeyPatch, typed: str) -> tuple[list[Any], 
         monkeypatch.setattr(reads, name, none)
     monkeypatch.setattr(reads, 'suggest_keywords', keywords)
     monkeypatch.setattr(reads, 'suggest_classes', classes)
-    said = asyncio.run(search.suggest(None, uuid.UUID(int=3), SuggestQuery(q=typed)))  # type: ignore[arg-type]
+    said = asyncio.run(search.suggest(fake_session(), uuid.UUID(int=3), SuggestQuery(q=typed)))
     return said.items, asked
 
 

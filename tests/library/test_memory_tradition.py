@@ -23,6 +23,7 @@ from src.schemas.curation.memories_profile import MemoriesProfileBody
 from src.services.library.memories import builder, title_sources, traditions
 from src.services.library.memories.candidate_types import BuildContext
 from src.services.library.memories.eligibility import Eligibility
+from tests._fake_args import fake_session
 
 
 PROJECT = uuid.UUID(int=5)
@@ -116,7 +117,7 @@ def fake(monkeypatch: pytest.MonkeyPatch) -> World:
 
 def _produce() -> list[Any]:
     ctx = BuildContext(PROJECT, MemoriesProfileBody(), TODAY, ELIGIBILITY)
-    return asyncio.run(traditions.traditions(None, ctx))  # type: ignore[arg-type]
+    return asyncio.run(traditions.traditions(fake_session(), ctx))
 
 
 def _years(*years: int, **kw: Any) -> list[series_reads.Occurrence]:

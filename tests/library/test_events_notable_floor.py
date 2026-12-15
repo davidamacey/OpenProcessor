@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any
 from src.db.repos import library_memory_person_reads as person_reads, library_memory_reads as reads
 from src.schemas.curation.memories_profile import MemoriesProfileBody
 from src.services.library import event_lists, event_standout
+from tests._fake_args import fake_session
 
 
 if TYPE_CHECKING:
@@ -51,7 +52,9 @@ def _keys(monkeypatch: pytest.MonkeyPatch, body: MemoriesProfileBody) -> list[in
 
     monkeypatch.setattr(event_lists, 'load_profile', profile)
     monkeypatch.setattr(event_standout, 'graph_of', no_graph)
-    return asyncio.run(event_lists._notable_keys(SimpleNamespace(), uuid.uuid4(), frozenset()))  # type: ignore[arg-type]
+    return asyncio.run(
+        event_lists._notable_keys(fake_session(SimpleNamespace()), uuid.uuid4(), frozenset())
+    )
 
 
 def test_the_list_holds_no_outing_of_fewer_photos_than_the_moments_floor(

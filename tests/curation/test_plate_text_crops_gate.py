@@ -14,6 +14,7 @@ from src.domain.item_filter import ItemFilter
 from src.routers.curation import _crop_params
 from src.routers.curation._crop_params import CropBrowse, resolved_crop_filter
 from src.services.curation import plate_text_mode
+from tests._fake_args import fake_session
 
 
 PROJECT = uuid.UUID(int=77)
@@ -75,7 +76,7 @@ async def test_a_text_search_is_refused_while_off_for_plate_text(
     _mode(monkeypatch, spy, 'off', marked=True)
 
     with pytest.raises(HTTPException) as caught:
-        await resolved_crop_filter(object(), item_filter, browse)  # type: ignore[arg-type]
+        await resolved_crop_filter(fake_session(object()), item_filter, browse)
 
     assert caught.value.status_code == 400
     assert isinstance(caught.value.detail, dict)
@@ -87,7 +88,9 @@ async def test_a_text_search_is_refused_while_off_for_plate_text(
 async def test_a_text_search_runs_while_raw(monkeypatch: pytest.MonkeyPatch, spy: _Spy) -> None:
     _mode(monkeypatch, spy, 'raw', marked=True)
 
-    found = await resolved_crop_filter(object(), ItemFilter(), CropBrowse(same_text_as=REF))  # type: ignore[arg-type]
+    found = await resolved_crop_filter(
+        fake_session(object()), ItemFilter(), CropBrowse(same_text_as=REF)
+    )
 
     assert (found.region_text, found.region_text_match) == ('QW3RT7YU1OP9', 'exact')
 
@@ -98,7 +101,9 @@ async def test_a_profile_that_is_not_plate_text_is_searched_whatever_the_mode(
 ) -> None:
     _mode(monkeypatch, spy, 'off', marked=False)
 
-    found = await resolved_crop_filter(object(), ItemFilter(), CropBrowse(region_text='AB-12'))  # type: ignore[arg-type]
+    found = await resolved_crop_filter(
+        fake_session(object()), ItemFilter(), CropBrowse(region_text='AB-12')
+    )
 
     assert found.region_text == 'AB-12'
 
@@ -109,6 +114,6 @@ async def test_a_list_with_no_text_filter_reads_no_mode(
 ) -> None:
     _mode(monkeypatch, spy, 'off', marked=True)
 
-    await resolved_crop_filter(object(), ItemFilter(), CropBrowse())  # type: ignore[arg-type]
+    await resolved_crop_filter(fake_session(object()), ItemFilter(), CropBrowse())
 
     assert spy.mode_reads == 0

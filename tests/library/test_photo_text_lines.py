@@ -21,6 +21,7 @@ from src.routers.curation import library_photos
 from src.schemas.curation.library_organise import PhotoTextLines
 from src.services.library import photo_text
 from src.services.library.photo_text import text_line_wire
+from tests._fake_args import fake_session
 
 
 IMAGE_ID = uuid.UUID(int=7).hex
@@ -106,7 +107,7 @@ async def test_lines_come_in_reading_order_as_the_repository_gives_them(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     fake = _fake(monkeypatch, [_row(0, text='A'), _row(1, text='B')])
-    served = await photo_text.photo_text_lines(None, uuid.uuid4(), IMAGE_ID, 11)  # type: ignore[arg-type]
+    served = await photo_text.photo_text_lines(fake_session(), uuid.uuid4(), IMAGE_ID, 11)
     assert [ln.text for ln in served.lines] == ['A', 'B']
     assert served.image_id == IMAGE_ID
     assert fake.asked == [11]
@@ -125,9 +126,9 @@ async def test_every_line_is_served_whatever_the_plate_row_or_ceiling(
     library = uuid.uuid4()
     with bound_library(monkeypatch, library) as state:
         state['row'] = row
-        await photo_text.photo_text_lines(None, library, IMAGE_ID, 11)  # type: ignore[arg-type]
+        await photo_text.photo_text_lines(fake_session(), library, IMAGE_ID, 11)
         monkeypatch.setenv('OP_PLATE_TEXT_MAX_MODE', 'off')
-        await photo_text.photo_text_lines(None, library, IMAGE_ID, 12)  # type: ignore[arg-type]
+        await photo_text.photo_text_lines(fake_session(), library, IMAGE_ID, 12)
     assert fake.asked == [11, 12]
     assert state['profile_reads'] == 0
     assert not hasattr(photo_text, 'lines_hidden')
@@ -138,7 +139,7 @@ async def test_the_info_panels_text_and_flag_read_the_same_rows_as_the_route(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     fake = _fake(monkeypatch, [_row(0, text='A'), _row(1, text='B')])
-    joined, has_lines = await photo_text.info_text(None, uuid.uuid4(), 11)  # type: ignore[arg-type]
+    joined, has_lines = await photo_text.info_text(fake_session(), uuid.uuid4(), 11)
     assert fake.asked == [11]  # the same one read as the route's
     assert (joined, has_lines) == ('A\nB', True)
 
@@ -148,15 +149,15 @@ async def test_a_line_with_no_area_is_text_but_not_a_line_to_pick(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _fake(monkeypatch, [_row(0, text='flat', box_norm=[0.3, 0.3, 0.3, 0.3])])
-    assert await photo_text.info_text(None, uuid.uuid4(), 11) == ('flat', False)  # type: ignore[arg-type]
+    assert await photo_text.info_text(fake_session(), uuid.uuid4(), 11) == ('flat', False)
     _fake(monkeypatch, [])
-    assert await photo_text.info_text(None, uuid.uuid4(), 11) == ('', False)  # type: ignore[arg-type]
+    assert await photo_text.info_text(fake_session(), uuid.uuid4(), 11) == ('', False)
 
 
 @pytest.mark.asyncio
 async def test_a_photo_with_no_text_answers_an_empty_list(monkeypatch: pytest.MonkeyPatch) -> None:
     _fake(monkeypatch, [])
-    served = await photo_text.photo_text_lines(None, uuid.uuid4(), IMAGE_ID, 11)  # type: ignore[arg-type]
+    served = await photo_text.photo_text_lines(fake_session(), uuid.uuid4(), IMAGE_ID, 11)
     assert served == PhotoTextLines(image_id=IMAGE_ID, lines=[])
 
 
@@ -183,10 +184,12 @@ async def test_the_route_is_one_service_call_and_an_unknown_id_is_404(
     monkeypatch.setattr(library_photos, 'current_project_id', uuid.uuid4)
     monkeypatch.setattr(library_photos, 'find_photo', found)
     monkeypatch.setattr(library_photos, 'photo_text_lines', served)
-    got = await library_photos.get_photo_text_lines(IMAGE_ID, SimpleNamespace())  # type: ignore[arg-type]
+    got = await library_photos.get_photo_text_lines(IMAGE_ID, fake_session(SimpleNamespace()))
     assert got.lines == []
     with pytest.raises(RequestRejectedError) as caught:
-        await library_photos.get_photo_text_lines(uuid.UUID(int=8).hex, SimpleNamespace())  # type: ignore[arg-type]
+        await library_photos.get_photo_text_lines(
+            uuid.UUID(int=8).hex, fake_session(SimpleNamespace())
+        )
     assert caught.value.status_code == 404
 
 

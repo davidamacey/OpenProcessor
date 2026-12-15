@@ -25,6 +25,7 @@ from src.db.session import async_session_factory
 from src.domain import queue_words as words
 from src.services.jobs import queue_controls as service
 from src.services.library import stage_runs
+from tests._fake_args import fake_session
 
 
 # --- the closed lists -------------------------------------------------------------------------
@@ -181,7 +182,7 @@ async def test_a_hold_asks_the_running_jobs_that_can_pause_and_counts_the_ones_t
         _running('library_erasure'),
         _running(pausable, 'cancelling'),
     ]
-    await service.pause_queue(_Session(), uuid.uuid4(), 'library')  # type: ignore[arg-type]
+    await service.pause_queue(fake_session(_Session()), uuid.uuid4(), 'library')
     assert [(job, project, reason) for job, project, reason in hold_calls.asked] == [
         (hold_calls.running[0].id, hold_calls.running[0].project_id, 'queue_paused')
     ]  # only a running job of a pausable kind, never an erasure, never one being cancelled
@@ -197,7 +198,7 @@ async def test_a_job_that_finished_while_the_hold_was_written_does_not_stop_the_
     gone, kept = _running(pausable), _running(pausable)
     hold_calls.running = [gone, kept]
     hold_calls.refuse = {gone.id}
-    await service.pause_queue(_Session(), uuid.uuid4(), 'library')  # type: ignore[arg-type]
+    await service.pause_queue(fake_session(_Session()), uuid.uuid4(), 'library')
     assert [a[0] for a in hold_calls.asked] == [gone.id, kept.id]
     assert '1 running job will pause at its next step' in hold_calls.sentence
     assert 'will finish' not in hold_calls.sentence  # the one that was gone is not running
@@ -205,7 +206,7 @@ async def test_a_job_that_finished_while_the_hold_was_written_does_not_stop_the_
 
 @pytest.mark.asyncio
 async def test_a_release_takes_back_the_asks_of_the_hold_and_only_those(hold_calls) -> None:
-    await service.resume_queue(_Session(), uuid.uuid4(), 'library')  # type: ignore[arg-type]
+    await service.resume_queue(fake_session(_Session()), uuid.uuid4(), 'library')
     assert hold_calls.cleared == ['library']
 
 
@@ -214,7 +215,7 @@ async def test_a_resume_of_a_queue_that_was_not_held_takes_back_nothing(
     hold_calls, monkeypatch
 ) -> None:
     monkeypatch.setattr(service.repo, 'resume', lambda _s, _q: False)
-    await service.resume_queue(_Session(), uuid.uuid4(), 'library')  # type: ignore[arg-type]
+    await service.resume_queue(fake_session(_Session()), uuid.uuid4(), 'library')
     assert hold_calls.cleared == []
 
 
@@ -257,7 +258,7 @@ async def test_a_retry_names_the_project_it_reads_the_job_in(monkeypatch) -> Non
     monkeypatch.setattr(service, 'project_tx', _Tx)
     project, job = uuid.uuid4(), uuid.uuid4()
     with pytest.raises(RequestRejectedError) as refused:
-        await service.retry_job(_Session(), project, job)  # type: ignore[arg-type]
+        await service.retry_job(fake_session(_Session()), project, job)
     assert refused.value.status_code == 404
     assert asked == {'job': job, 'project': project}
 
@@ -591,7 +592,7 @@ async def test_clear_failed_with_a_stale_count_removes_nothing(env) -> None:
 @pytest.mark.asyncio
 async def test_an_unknown_stage_is_not_found() -> None:
     with pytest.raises(RequestRejectedError) as refused:
-        await stage_runs.run_stage(None, uuid.uuid4(), 'signals')  # type: ignore[arg-type]
+        await stage_runs.run_stage(fake_session(), uuid.uuid4(), 'signals')
     assert refused.value.status_code == 404
 
 

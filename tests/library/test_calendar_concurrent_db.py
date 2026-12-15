@@ -21,6 +21,7 @@ from fixtures.fake_valkey import FakeValkey
 from src.db.repos import library_calendar as repo
 from src.db.session import async_session_factory
 from src.services.library.calendar import accounts, google_auth
+from tests._fake_args import fake_session
 
 
 if TYPE_CHECKING:
@@ -48,7 +49,9 @@ def test_two_completes_at_once_make_one_account(
     real = repo.upsert_google_account
 
     async def go() -> list[str]:
-        started = [await accounts.start_google(None, w.project, slug, None) for _ in range(2)]  # type: ignore[arg-type]
+        started = [
+            await accounts.start_google(fake_session(), w.project, slug, None) for _ in range(2)
+        ]
         meeting = asyncio.Barrier(2)
 
         async def meet(*args, **kwargs):

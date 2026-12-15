@@ -18,6 +18,7 @@ from config_store.memory_settings import install as install_settings, revision_a
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from tests._fake_args import fake_session
 from tests.curation.field_coverage_fakes import Probe, install
 
 
@@ -43,7 +44,7 @@ def _absent(*fields: str) -> dict[str, bool]:
 async def _build(sort: str | None, tab: str) -> tuple[str, str, str | None]:
     from src.services.curation import review_sorts
 
-    return await review_sorts.build_sort(sort, tab=tab, session=None, project_id=PROJECT)  # type: ignore[arg-type]
+    return await review_sorts.build_sort(sort, tab=tab, session=fake_session(), project_id=PROJECT)
 
 
 @pytest.mark.asyncio

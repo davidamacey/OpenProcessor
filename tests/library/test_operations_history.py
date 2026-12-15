@@ -16,6 +16,7 @@ from src.domain.library_operations import LISTED_OPERATION_KINDS, LOCKED_MOVE
 from src.schemas.curation.library_metadata import OperationDetail, OperationsQuery
 from src.services.curation.list_cursor import CursorError, encode_cursor
 from src.services.library import operations
+from tests._fake_args import fake_session
 
 
 def _sql(statement: Any) -> str:
@@ -148,7 +149,9 @@ def test_the_detail_serves_no_face_score() -> None:
 def test_an_id_that_is_no_operation_id_is_not_found_before_any_read() -> None:
     with pytest.raises(operations.OperationNotFoundError):
         asyncio.run(
-            operations.operation_detail(None, uuid.uuid4(), 'not-a-uuid', cursor=None, limit=5)  # type: ignore[arg-type]
+            operations.operation_detail(
+                fake_session(), uuid.uuid4(), 'not-a-uuid', cursor=None, limit=5
+            )
         )
 
 
@@ -229,7 +232,7 @@ async def test_the_detail_reads_its_photos_through_the_list_rules_of_the_library
     monkeypatch.setattr(operations, 'operation_photo_keys', keys)
     monkeypatch.setattr(operations, 'keyed_tiles_for', tiles)
     detail = await operations.operation_detail(
-        None,  # type: ignore[arg-type]
+        fake_session(),
         project,
         str(uuid.uuid4()),
         cursor=None,

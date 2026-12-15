@@ -23,6 +23,7 @@ from src.domain import backup_words as words
 from src.schemas.curation import backup as wire
 from src.schemas.curation.backup import BackupTargetPatch
 from src.services.backup import targets
+from tests._fake_args import fake_session
 
 
 REPO = Path(__file__).resolve().parents[2]
@@ -751,7 +752,7 @@ def test_a_second_backup_now_answers_the_running_backup_run(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _busy_start(monkeypatch, kind=targets.JOB_KIND, readable=True)
-    ref = asyncio.run(targets.start_run(object(), str(TARGET_ID)))  # type: ignore[arg-type]
+    ref = asyncio.run(targets.start_run(fake_session(object()), str(TARGET_ID)))
     assert ref.id == str(ACTIVE_JOB)
 
 
@@ -761,5 +762,5 @@ def test_a_busy_job_the_caller_cannot_poll_is_a_409_not_a_dead_id(
 ) -> None:
     _busy_start(monkeypatch, kind=kind, readable=readable)
     with pytest.raises(RequestRejectedError) as raised:
-        asyncio.run(targets.start_run(object(), str(TARGET_ID)))  # type: ignore[arg-type]
+        asyncio.run(targets.start_run(fake_session(object()), str(TARGET_ID)))
     assert raised.value.status_code == 409

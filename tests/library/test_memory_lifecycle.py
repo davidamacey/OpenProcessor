@@ -22,6 +22,7 @@ from src.services.library.memories import builder, detail, refresh
 from src.services.library.memories.candidates import BuildContext, Candidate, Producer
 from src.services.library.memories.store import MemoryPlan
 from src.services.library.settings import LibraryValues
+from tests._fake_args import fake_session
 
 
 if TYPE_CHECKING:
@@ -101,7 +102,7 @@ def test_finish_now_answers_404_for_an_id_that_is_not_a_memory(
     monkeypatch.setattr(refresh, 'served_row', none)
     for given in ('not-an-id', str(uuid.uuid4())):
         with pytest.raises(RequestRejectedError) as refused:
-            asyncio.run(refresh.finish_now(None, uuid.UUID(int=1), given))  # type: ignore[arg-type]
+            asyncio.run(refresh.finish_now(fake_session(), uuid.UUID(int=1), given))
         assert refused.value.status_code == 404
 
 
@@ -163,7 +164,7 @@ def test_the_list_shows_ready_memories_unless_it_is_asked_for_drafts(
     monkeypatch.setattr(detail.library_settings, 'read_values', values)
     monkeypatch.setattr(detail.memory_surfaced, 'picks_of_days', picks)
     for q in (MemoriesQuery(limit=10), MemoriesQuery(limit=10, stage='draft')):
-        asyncio.run(detail.list_memories(None, uuid.UUID(int=1), q))  # type: ignore[arg-type]
+        asyncio.run(detail.list_memories(fake_session(), uuid.UUID(int=1), q))
     assert seen == seen_kinds == ['ready', 'draft']  # the kinds are counted for the same stage
 
 

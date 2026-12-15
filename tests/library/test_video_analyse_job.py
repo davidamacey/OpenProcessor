@@ -38,6 +38,7 @@ from src.domain.wire_ids import to_wire
 from src.services.library.video import analyse_job, analyse_ports, storyboard_job
 from src.services.library.video.analyse_stills import StillFailure
 from src.tasks.runtime.context import JobResult, Paused, Yield
+from tests._fake_args import fake_job_context
 
 
 FACE = (0.30, 0.30, 0.50, 0.55)
@@ -725,7 +726,7 @@ async def _finish(monkeypatch: pytest.MonkeyPatch, *, faces: bool) -> list[Any]:
         monkeypatch.setattr(analyse_ports, name, analyser)
     monkeypatch.setattr(analyse_ports.repo, 'finish_video', no_finish)
     monkeypatch.setattr(analyse_ports, 'record_ledger', record)
-    db = analyse_ports._Db(ctx, PROJECT, IMAGE, 1, 1, object())  # type: ignore[arg-type]
+    db = analyse_ports._Db(fake_job_context(ctx), PROJECT, IMAGE, 1, 1, object())
     await db.finish_video(42, None, None, 'gpu', faces=faces)
     return ctx.ledger
 

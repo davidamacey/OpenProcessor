@@ -25,6 +25,7 @@ from src.db.repos.video_frames import (
     usable_appearance,
 )
 from src.services.library.video.analyse_job import _ended
+from tests._fake_args import fake_session
 
 
 PROJECT = uuid.uuid4()
@@ -77,7 +78,7 @@ def _track(no: int, vector: list[float] | None, model: str | None = MODEL) -> Tr
 def _store(tracks: list[TrackWrite], spaces: WindowSpaces) -> StoredWindow:
     return asyncio.run(
         store_window(
-            _Session([]),  # type: ignore[arg-type]
+            fake_session(_Session([])),
             PROJECT,
             7,
             PHOTO,
@@ -164,7 +165,7 @@ def test_a_reset_deletes_the_track_vectors_before_the_tracks(
 
     asyncio.run(
         video_frames.reset_for_analysis(
-            Session([]),  # type: ignore[arg-type]
+            fake_session(Session([])),
             7,
             [5, 5, 6],
             _spaces(),
@@ -182,7 +183,7 @@ def test_a_reset_of_a_library_with_no_track_space_deletes_no_track_vectors(
     monkeypatch.setattr(video_frames, 'delete_for_videos', boom)
     asyncio.run(
         video_frames.reset_for_analysis(
-            _Session([]),  # type: ignore[arg-type]
+            fake_session(_Session([])),
             7,
             [5],
             _spaces(None, track=None),

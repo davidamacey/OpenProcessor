@@ -30,6 +30,7 @@ from src.services.curation.ingest_models import (
 from src.services.models.model_wait import ModelWaitCancelledError
 from src.services.phone import upload_outcome, upload_process, upload_tracks
 from src.tasks.runtime.context import Paused, Yield
+from tests._fake_args import fake_job_context
 
 
 PROJECT = uuid.UUID('00000000-0000-0000-0000-0000000000aa')
@@ -266,7 +267,7 @@ async def test_a_stored_and_a_duplicate_photo_delete_their_rows_and_release_the_
     world.batches = [[first, second]]
     world.results[second.content_sha256.hex()] = IngestResult(status='duplicate')
     world.finish_returns = [first.image_id, second.image_id]  # type: ignore[list-item]
-    result = await upload_process.run_job(Ctx(world))  # type: ignore[arg-type]
+    result = await upload_process.run_job(fake_job_context(Ctx(world)))
     assert result == {'processed': 2}
     names = [n for n, _ in world.calls]
     assert names == [
@@ -286,7 +287,7 @@ async def test_the_close_is_one_transaction_after_the_ingest_and_the_ingest_runs
     world: World,
 ) -> None:
     world.batches = [[row(1)]]
-    await upload_process.run_job(Ctx(world))  # type: ignore[arg-type]
+    await upload_process.run_job(fake_job_context(Ctx(world)))
     assert world.outside == [('ingest', 0)]
     # a session for the start of the delivery, one claim, one close; the ingest ran between claim and close
     assert world.sessions_opened == 4  # reset, claim (twice: the batch and the empty one), close
@@ -295,7 +296,7 @@ async def test_the_close_is_one_transaction_after_the_ingest_and_the_ingest_runs
 @pytest.mark.asyncio
 async def test_no_session_is_open_while_a_clip_is_read_by_the_front(world: World) -> None:
     world.batches = [[row(1, 'motion')]]
-    await upload_process.run_job(Ctx(world))  # type: ignore[arg-type]
+    await upload_process.run_job(fake_job_context(Ctx(world)))
     assert world.outside == [('tracks', 0)]
     assert [kind for kind, _ in world.recorded] == ['motion']
 
@@ -308,7 +309,7 @@ async def test_a_transient_failure_holds_the_row_with_its_note_and_spends_no_att
     first = row(1)
     world.batches = [[first]]
     world.results[first.content_sha256.hex()] = IngestResult(status='failed', error_kind=kind)
-    await upload_process.run_job(Ctx(world))  # type: ignore[arg-type]
+    await upload_process.run_job(fake_job_context(Ctx(world)))
     assert calls(world, 'defer') == [
         (JOB, [1], pause, kind, phone_processing.TRANSIENT_NOTES[kind])
     ]
@@ -322,7 +323,7 @@ async def test_the_engine_not_ready_after_the_model_wait_holds_every_row_of_the_
 ) -> None:
     world.batches = [[row(1), row(2)]]
     world.engine_error = EngineUnavailableError('down')
-    await upload_process.run_job(Ctx(world))  # type: ignore[arg-type]
+    await upload_process.run_job(fake_job_context(Ctx(world)))
     ((_, keys, pause, code, message),) = calls(world, 'defer')
     assert (keys, pause, code) == ([1, 2], 30.0, 'engine_unavailable')
     assert 'photo engine is not running' in message
@@ -334,7 +335,7 @@ async def test_a_wait_that_was_cancelled_gives_the_rows_back_at_once_with_no_not
 ) -> None:
     world.batches = [[row(1)]]
     world.engine_error = ModelWaitCancelledError()
-    await upload_process.run_job(Ctx(world))  # type: ignore[arg-type]
+    await upload_process.run_job(fake_job_context(Ctx(world)))
     assert calls(world, 'defer') == [(JOB, [1], 0.0, None, None)]
 
 
@@ -348,7 +349,7 @@ async def test_an_unreadable_photo_and_an_unreadable_video_are_refused_in_their_
         world.results[r.content_sha256.hex()] = IngestResult(
             status='failed', error_kind='decode_failed'
         )
-    await upload_process.run_job(Ctx(world))  # type: ignore[arg-type]
+    await upload_process.run_job(fake_job_context(Ctx(world)))
     ((_, refused),) = calls(world, 'fail')
     assert refused == [
         (1, 'format_undetected', phone_words.UPLOAD_UNREADABLE_WORDS),
@@ -367,7 +368,7 @@ async def test_a_photo_above_the_engines_limit_names_the_limit_and_a_full_allowa
     world.results[full.content_sha256.hex()] = IngestResult(
         status='failed', error_kind='quota_exceeded'
     )
-    await upload_process.run_job(Ctx(world))  # type: ignore[arg-type]
+    await upload_process.run_job(fake_job_context(Ctx(world)))
     ((_, refused),) = calls(world, 'fail')
     assert refused[0] == (1, 'photo_too_large', phone_words.photo_too_large_words(64))
     assert refused[1] == (2, 'quota_exceeded', phone_words.REFUSAL_WORDS['quota_exceeded'])
@@ -381,7 +382,7 @@ async def test_the_members_of_a_refused_original_fail_with_it(world: World) -> N
         status='failed', error_kind='decode_failed'
     )
     world.fail_returns = [refused.image_id]  # type: ignore[list-item]
-    await upload_process.run_job(Ctx(world))  # type: ignore[arg-type]
+    await upload_process.run_job(fake_job_context(Ctx(world)))
     members = [c for c in calls(world, 'fail_members_of') if c[0]]
     assert members == [
         (
@@ -398,7 +399,7 @@ async def test_the_originals_of_a_batch_are_one_ingest_call_with_their_client_na
 ) -> None:
     named = row(1, client_name='IMG_0001.HEIC')
     world.batches = [[named, row(2)]]
-    await upload_process.run_job(Ctx(world))  # type: ignore[arg-type]
+    await upload_process.run_job(fake_job_context(Ctx(world)))
     ((hashes, kept, metadata),) = calls(world, 'ingest')
     assert hashes == [named.content_sha256.hex(), bytes([2]).hex() * 32]
     assert [k.key for k in kept] == [named.kept_key, row(2).kept_key]
@@ -413,7 +414,7 @@ async def test_an_edited_render_and_a_recipe_are_recorded_on_their_photo_and_clo
     world: World,
 ) -> None:
     world.batches = [[row(1, 'edited'), row(2, 'recipe')]]
-    await upload_process.run_job(Ctx(world))  # type: ignore[arg-type]
+    await upload_process.run_job(fake_job_context(Ctx(world)))
     ((kind, files), (_, recipe_files)) = world.recorded
     assert kind == 'files'
     assert (files[0].photo_key, files[0].role) == (99, 'edited')
@@ -430,7 +431,7 @@ async def test_a_clip_whose_tracks_stay_busy_past_the_wait_is_held_up_and_a_fail
     monkeypatch.setattr(upload_tracks, 'TRACKS_RETRY_MAX_S', 0.01)
     world.batches = [[row(1, 'motion')]]
     world.tracks = PhotoPathError(key='k', kind='failed', detail='busy')
-    await upload_process.run_job(Ctx(world))  # type: ignore[arg-type]
+    await upload_process.run_job(fake_job_context(Ctx(world)))
     ((_, keys, pause, code, _note),) = calls(world, 'defer')
     assert (keys, pause, code) == ([1], 60.0, 'busy')
     assert world.recorded == []
@@ -439,7 +440,7 @@ async def test_a_clip_whose_tracks_stay_busy_past_the_wait_is_held_up_and_a_fail
     world.calls.clear()
     world.batches = [[row(2, 'motion')]]
     world.tracks = PhotoPathError(key='k', kind='failed', detail='not a media file')
-    await upload_process.run_job(Ctx(world))  # type: ignore[arg-type]
+    await upload_process.run_job(fake_job_context(Ctx(world)))
     ((_, refused),) = calls(world, 'fail')
     assert refused == [(2, 'format_undetected', phone_words.UPLOAD_UNREADABLE_VIDEO_WORDS)]
 
@@ -448,7 +449,7 @@ async def test_a_clip_whose_tracks_stay_busy_past_the_wait_is_held_up_and_a_fail
 async def test_a_front_that_cannot_be_reached_holds_a_clip_up(world: World) -> None:
     world.batches = [[row(1, 'motion')]]
     world.tracks = PhotoPathUnavailableError('down')
-    await upload_process.run_job(Ctx(world))  # type: ignore[arg-type]
+    await upload_process.run_job(fake_job_context(Ctx(world)))
     assert [c[3] for c in calls(world, 'defer')] == ['busy']
 
 
@@ -458,7 +459,7 @@ async def test_a_member_whose_photo_was_erased_meanwhile_is_refused_not_guessed(
 ) -> None:
     world.photo_key = None
     world.batches = [[row(1, 'edited')]]
-    await upload_process.run_job(Ctx(world))  # type: ignore[arg-type]
+    await upload_process.run_job(fake_job_context(Ctx(world)))
     ((_, refused),) = calls(world, 'fail')
     assert refused == [
         (1, 'upload_original_unknown', phone_words.REFUSAL_WORDS['upload_original_unknown'])
@@ -474,7 +475,7 @@ async def test_a_lost_lease_writes_nothing(world: World) -> None:
     ctx = Ctx(world)
     ctx.lease_lost = True
     world.batches = [[row(1)]]
-    result = await upload_process.run_job(ctx)  # type: ignore[arg-type]
+    result = await upload_process.run_job(fake_job_context(ctx))
     assert result == {'processed': 0, 'stopped': True}
     assert [
         n for n, _ in world.calls if n in ('finish_stored', 'defer', 'fail', 'release_members')
@@ -486,25 +487,29 @@ async def test_a_cancel_stops_before_claiming_and_a_pause_returns_paused(world: 
     ctx = Ctx(world)
     ctx.cancel = True
     world.batches = [[row(1)]]
-    assert await upload_process.run_job(ctx) == {'processed': 0, 'stopped': True}  # type: ignore[arg-type]
+    assert await upload_process.run_job(fake_job_context(ctx)) == {'processed': 0, 'stopped': True}
     assert world.limits == []
     ctx = Ctx(world)
     ctx.pause = True
-    assert isinstance(await upload_process.run_job(ctx), Paused)  # type: ignore[arg-type]
+    assert isinstance(await upload_process.run_job(fake_job_context(ctx)), Paused)
 
 
 @pytest.mark.asyncio
 async def test_the_slice_ends_with_a_yield_when_rows_are_still_due(world: World) -> None:
     world.due_left = True
     world.batches = [[row(1)]]
-    assert isinstance(await upload_process.run_job(Ctx(world, slice_due=True)), Yield)  # type: ignore[arg-type]
+    assert isinstance(
+        await upload_process.run_job(fake_job_context(Ctx(world, slice_due=True))), Yield
+    )
     assert world.limits == [], 'nothing was claimed after the slice'
 
 
 @pytest.mark.asyncio
 async def test_a_slice_with_nothing_left_ends_as_a_finished_drain(world: World) -> None:
     world.due_left = False
-    assert await upload_process.run_job(Ctx(world, slice_due=True)) == {'processed': 0}  # type: ignore[arg-type]
+    assert await upload_process.run_job(fake_job_context(Ctx(world, slice_due=True))) == {
+        'processed': 0
+    }
 
 
 @pytest.mark.asyncio
@@ -512,7 +517,7 @@ async def test_a_batch_is_bounded_by_the_ingests_own_concurrency(world: World) -
     from src.services.curation.ingest_helpers import MAX_INGEST_CONCURRENCY
 
     world.batches = [[row(1)], [row(2)]]
-    await upload_process.run_job(Ctx(world))  # type: ignore[arg-type]
+    await upload_process.run_job(fake_job_context(Ctx(world)))
     assert set(world.limits) == {MAX_INGEST_CONCURRENCY}
     assert len(world.limits) == 3, 'two batches and the empty claim that ends the drain'
 
@@ -523,7 +528,7 @@ async def test_progress_counts_done_and_what_is_left_and_the_client_is_built_onc
 ) -> None:
     ctx = Ctx(world)
     world.batches = [[row(1)], [row(2)]]
-    await upload_process.run_job(ctx)  # type: ignore[arg-type]
+    await upload_process.run_job(fake_job_context(ctx))
     assert ctx.progress_calls == [(0, 7, 'processing'), (1, 8, 'processing')]
     assert ctx.built == 1
 
@@ -531,7 +536,7 @@ async def test_progress_counts_done_and_what_is_left_and_the_client_is_built_onc
 @pytest.mark.asyncio
 async def test_a_drain_with_no_rows_builds_no_ingest_client(world: World) -> None:
     ctx = Ctx(world)
-    assert await upload_process.run_job(ctx) == {'processed': 0}  # type: ignore[arg-type]
+    assert await upload_process.run_job(fake_job_context(ctx)) == {'processed': 0}
     assert ctx.built == 0
 
 
@@ -541,7 +546,7 @@ async def test_rows_a_dead_attempt_left_are_given_back_and_the_members_of_an_exh
 ) -> None:
     gone = uuid.uuid4()
     world.reset = repo.Reset(requeued=2, failed_originals=(gone,))
-    await upload_process.run_job(Ctx(world))  # type: ignore[arg-type]
+    await upload_process.run_job(fake_job_context(Ctx(world)))
     assert calls(world, 'fail_members_of') == [
         ([gone], 'upload_original_not_stored', phone_processing.ORIGINAL_NOT_STORED_WORDS)
     ]

@@ -13,6 +13,7 @@ import pytest
 
 from src.services.curation import review_sorts
 from src.services.curation.field_coverage import field_coverage
+from tests._fake_args import fake_session
 from tests.curation.field_coverage_fakes import Probe, install
 
 
@@ -29,7 +30,7 @@ def _ids(options: list[Any]) -> set[str]:
 
 
 async def _options(tab: str) -> set[str]:
-    return _ids(await review_sorts.sort_options(tab, None, PROJECT))  # type: ignore[arg-type]
+    return _ids(await review_sorts.sort_options(tab, fake_session(), PROJECT))
 
 
 @pytest.mark.asyncio
@@ -48,7 +49,7 @@ async def test_the_sort_fallback_follows_the_data_at_once(probe: Probe) -> None:
     _, applied, reason = await review_sorts.build_sort(
         None,
         tab='disagreements',
-        session=None,  # type: ignore[arg-type]
+        session=fake_session(),
         project_id=PROJECT,
     )
     assert applied != 'disagreement_entropy_asc'
@@ -57,7 +58,7 @@ async def test_the_sort_fallback_follows_the_data_at_once(probe: Probe) -> None:
     _, applied, reason = await review_sorts.build_sort(
         None,
         tab='disagreements',
-        session=None,  # type: ignore[arg-type]
+        session=fake_session(),
         project_id=PROJECT,
     )
     assert (applied, reason) == ('disagreement_entropy_asc', None)
@@ -67,7 +68,7 @@ async def test_the_sort_fallback_follows_the_data_at_once(probe: Probe) -> None:
 async def test_the_coverage_is_asked_again_on_every_call(probe: Probe) -> None:
     fields = frozenset({'cluster_score'})
     probe.present = {'cluster_score': True}
-    assert (await field_coverage(None, PROJECT, fields))['cluster_score'] is None  # type: ignore[arg-type]
+    assert (await field_coverage(fake_session(), PROJECT, fields))['cluster_score'] is None
     probe.present = {'cluster_score': False}
-    assert (await field_coverage(None, PROJECT, fields))['cluster_score'] == 0  # type: ignore[arg-type]
+    assert (await field_coverage(fake_session(), PROJECT, fields))['cluster_score'] == 0
     assert len(probe.asked) == 2

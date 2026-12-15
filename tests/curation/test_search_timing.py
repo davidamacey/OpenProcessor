@@ -60,9 +60,10 @@ def test_unknown_stage_raises():
         pass
 
 
-def test_helpers_are_noops_without_a_timer():
+def test_helpers_are_noops_without_a_timer():  # smoke: helpers are noops without a timer
     with search_span('encode'):
-        pass
+        ran = True
+    assert ran
     search_annotate('encode_cache_hit', 1)
 
 

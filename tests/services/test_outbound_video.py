@@ -24,6 +24,7 @@ from src.domain.redaction_track import FaceBox
 from src.domain.video_burn import BURN_RECIPE, ledger_stamp
 from src.domain.wire_ids import to_wire
 from src.services.privacy import outbound
+from tests._fake_args import fake_session
 
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.usefixtures('outbound_covers_on')]
@@ -120,7 +121,7 @@ class World:
 
     async def send(self, *, original_may_go: bool) -> outbound.Copy | outbound.Original:
         return await outbound.video_send_for(
-            None,  # type: ignore[arg-type]
+            fake_session(),
             PROJECT,
             VIDEO,
             'share',
@@ -129,7 +130,9 @@ class World:
         )
 
     async def ask(self) -> outbound.Copy:
-        return await outbound.video_copy_for(None, PROJECT, VIDEO, 'share', outbound.Outbox())  # type: ignore[arg-type]
+        return await outbound.video_copy_for(
+            fake_session(), PROJECT, VIDEO, 'share', outbound.Outbox()
+        )
 
 
 @pytest.fixture
@@ -174,7 +177,7 @@ async def test_the_key_holds_the_faces_of_every_page(world: World) -> None:
     world.times = [i * 0.5 for i in range(FRAMES_PER_PAGE + 10)]
     late = FaceBox(world.times[FRAMES_PER_PAGE + 5], (0.1, 0.1, 0.2, 0.2), 3, None)
     world.faces = [*world.faces, late]
-    key = await outbound.video_key(None, PROJECT, VIDEO, 'face=blur;plate=show')  # type: ignore[arg-type]
+    key = await outbound.video_key(fake_session(), PROJECT, VIDEO, 'face=blur;plate=show')
     assert key is not None
     assert sorted(len(t.samples) for t in key.tracks) == [1, 2]
 
@@ -187,7 +190,9 @@ async def test_the_byte_range_check_holds_the_row_the_revision_the_styles_and_th
     world.rows[k] = row = dataclasses.replace(row, state='ready')
 
     async def check(photo_key: int = VIDEO.photo_key, copy_id: uuid.UUID = row.copy_id) -> bool:
-        return await outbound.video_file_current(None, PROJECT, photo_key, copy_id, 'share')  # type: ignore[arg-type]
+        return await outbound.video_file_current(
+            fake_session(), PROJECT, photo_key, copy_id, 'share'
+        )
 
     assert await check()
     assert not await check(photo_key=VIDEO.photo_key + 1)
@@ -236,7 +241,7 @@ async def test_with_covering_parked_a_video_is_the_original_or_a_share_copy_with
     world: World, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(redaction, 'OUTBOUND_COVERS_ENABLED', False)
-    assert await outbound.original_allowed(None, PROJECT, 'share')  # type: ignore[arg-type]
+    assert await outbound.original_allowed(fake_session(), PROJECT, 'share')
     assert await world.send(original_may_go=True) is outbound.ORIGINAL
     assert world.rows == {}
     assert await world.send(original_may_go=False) == outbound.Pending('rendering')

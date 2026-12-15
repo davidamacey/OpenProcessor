@@ -25,6 +25,7 @@ from src.schemas.curation.library_organise import LibrarySelection
 from src.schemas.curation.library_tidy import ZipExportRequest
 from src.services.library import zip_export, zip_job, zip_tags
 from src.services.library.zip_writer import UniqueNames, ZipWriter, entry_name
+from tests._fake_args import fake_job_context, fake_session
 from tests.library._zip_world import (
     PROJECT_KEY,
     SOURCE_BYTES,
@@ -136,7 +137,9 @@ def world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
 async def test_a_library_zip_result_holds_no_photo_keys_only_a_shares_does(
     world: SimpleNamespace,
 ) -> None:
-    result = await zip_job.run_zip_job(Ctx({'location': 'keep', 'sidecars': False}))  # type: ignore[arg-type]
+    result = await zip_job.run_zip_job(
+        fake_job_context(Ctx({'location': 'keep', 'sidecars': False}))
+    )
     assert 'photo_keys' not in res(result)
     assert res(result)['n_photos'] == 3
 
@@ -147,7 +150,7 @@ async def test_keep_packs_the_originals_byte_for_byte_in_capture_order(
 ) -> None:
     before = {k: hashlib.sha256(v).digest() for k, v in SOURCE_BYTES.items()}
     ctx = Ctx({'location': 'keep', 'sidecars': False})
-    result = await zip_job.run_zip_job(ctx)  # type: ignore[arg-type]
+    result = await zip_job.run_zip_job(fake_job_context(ctx))
     z = read_zip(world, result)
     assert [i.filename for i in z.infolist()] == [
         'IMG_1.jpg',
@@ -173,7 +176,7 @@ async def test_a_rewritten_zip_holds_the_copies_and_never_the_original_bytes(
     world: SimpleNamespace, choice: str
 ) -> None:
     ctx = Ctx({'location': choice, 'sidecars': False})
-    result = await zip_job.run_zip_job(ctx)  # type: ignore[arg-type]
+    result = await zip_job.run_zip_job(fake_job_context(ctx))
     z = read_zip(world, result)
     for info in z.infolist():
         if info.filename != 'manifest.json':
@@ -192,7 +195,7 @@ async def test_a_photo_whose_copy_failed_is_left_out_and_named_never_packed_unch
 ) -> None:
     world.front.fail = {world.files[1].storage_key}
     ctx = Ctx({'location': 'drop', 'sidecars': False})
-    result = await zip_job.run_zip_job(ctx)  # type: ignore[arg-type]
+    result = await zip_job.run_zip_job(fake_job_context(ctx))
     z = read_zip(world, result)
     assert result.with_errors
     assert res(result)['left_out'] == 1
@@ -223,7 +226,7 @@ async def test_sidecars_sit_beside_their_photos_and_the_manifest_names_them(
     monkeypatch.setattr(zip_tags.sidecar_repo, 'sidecar_rows', rows)
     monkeypatch.setattr(zip_tags.metadata_repo, 'keyword_paths', paths)
     ctx = Ctx({'location': 'keep', 'sidecars': True})
-    result = await zip_job.run_zip_job(ctx)  # type: ignore[arg-type]
+    result = await zip_job.run_zip_job(fake_job_context(ctx))
     z = read_zip(world, result)
     assert sorted(z.namelist()) == sorted(
         [
@@ -251,7 +254,7 @@ async def test_sidecars_sit_beside_their_photos_and_the_manifest_names_them(
 async def test_the_job_refuses_a_choice_the_policy_no_longer_allows(world: SimpleNamespace) -> None:
     world.policy = 'store_coarse'
     with pytest.raises(zip_job.ZipRefusedError):
-        await zip_job.run_zip_job(Ctx({'location': 'keep', 'sidecars': False}))  # type: ignore[arg-type]
+        await zip_job.run_zip_job(fake_job_context(Ctx({'location': 'keep', 'sidecars': False})))
     assert world.store.list_prefix(f'store/projects/{PROJECT_KEY}') == [
         f'store/projects/{PROJECT_KEY}/originals/ab/{k:064x}' for k in SOURCE_BYTES
     ]
@@ -264,7 +267,7 @@ async def test_a_cancel_stops_between_slices_and_leaves_no_file(
     monkeypatch.setattr(words, 'ZIP_PROGRESS_EVERY', 1)
     ctx = Ctx({'location': 'keep', 'sidecars': False})
     ctx.cancel_after = 1
-    result = await zip_job.run_zip_job(ctx)  # type: ignore[arg-type]
+    result = await zip_job.run_zip_job(fake_job_context(ctx))
     assert res(result)['cancelled'] is True
     assert not any(
         'library_zip' in k for k in world.store.list_prefix(f'store/projects/{PROJECT_KEY}')
@@ -290,7 +293,7 @@ async def test_a_choice_the_policy_does_not_allow_is_refused_before_anything_sta
         parts=[LibrarySelection(image_ids=[str(uuid.uuid4())])], location='keep'
     )
     with pytest.raises(RequestRejectedError) as refused:
-        await zip_export.start_zip(object(), uuid.uuid4(), body)  # type: ignore[arg-type]
+        await zip_export.start_zip(fake_session(object()), uuid.uuid4(), body)
     assert refused.value.status_code == 422
     assert refused.value.detail['error'] == 'zip_location_not_allowed'
 
@@ -337,13 +340,13 @@ async def test_a_finished_zip_serves_its_size_expiry_and_link(
     status_world: SimpleNamespace,
 ) -> None:
     status_world.row = _row('completed', finished_hours_ago=2, key='store/k.zip')
-    got = await zip_export.read_export(object(), uuid.uuid4(), 'x', now=NOW)  # type: ignore[arg-type]
+    got = await zip_export.read_export(fake_session(object()), uuid.uuid4(), 'x', now=NOW)
     assert (got.state, got.size_bytes, got.progress_photos) == ('completed', 77, 3)
     assert got.expires_at == '2026-12-01T10:00:00Z'  # finished 10:00 on the 28th, plus 72 hours
     assert got.file_url == f'/curation/projects/home/library/exports/{status_world.row.id}/file'
     assert got.export_id == str(status_world.row.id)
     assert got.sentence == 'The zip is ready (77 B). It is kept for 72 hours.'
-    file = await zip_export.export_file(object(), uuid.uuid4(), 'x', now=NOW)  # type: ignore[arg-type]
+    file = await zip_export.export_file(fake_session(object()), uuid.uuid4(), 'x', now=NOW)
     assert file.key == 'store/k.zip'
     assert 'attachment' in file.headers['content-disposition']
 
@@ -355,7 +358,7 @@ async def test_a_zip_past_its_72_hours_or_removed_is_expired_and_its_route_answe
 ) -> None:
     status_world.row = _row('completed', finished_hours_ago=age, key='store/k.zip')
     status_world.present = present
-    got = await zip_export.read_export(object(), uuid.uuid4(), 'x', now=NOW)  # type: ignore[arg-type]
+    got = await zip_export.read_export(fake_session(object()), uuid.uuid4(), 'x', now=NOW)
     assert (got.state, got.state_label, got.file_url, got.size_bytes) == (
         'expired',
         'Expired',
@@ -364,7 +367,7 @@ async def test_a_zip_past_its_72_hours_or_removed_is_expired_and_its_route_answe
     )
     assert 'Make it again' in got.sentence
     with pytest.raises(RequestRejectedError) as gone:
-        await zip_export.export_file(object(), uuid.uuid4(), 'x', now=NOW)  # type: ignore[arg-type]
+        await zip_export.export_file(fake_session(object()), uuid.uuid4(), 'x', now=NOW)
     assert gone.value.status_code == 410
     assert gone.value.detail['error'] == 'zip_expired'
 
@@ -374,7 +377,7 @@ async def test_a_running_zip_serves_its_progress_and_has_no_file_yet(
     status_world: SimpleNamespace,
 ) -> None:
     status_world.row = _row('running', finished_hours_ago=None, key=None)
-    got = await zip_export.read_export(object(), uuid.uuid4(), 'x', now=NOW)  # type: ignore[arg-type]
+    got = await zip_export.read_export(fake_session(object()), uuid.uuid4(), 'x', now=NOW)
     assert (got.state, got.progress_photos, got.file_url, got.expires_at) == (
         'running',
         1,
@@ -383,7 +386,7 @@ async def test_a_running_zip_serves_its_progress_and_has_no_file_yet(
     )
     assert got.sentence == 'Writing 1 of 3 photos.'
     with pytest.raises(RequestRejectedError) as early:
-        await zip_export.export_file(object(), uuid.uuid4(), 'x', now=NOW)  # type: ignore[arg-type]
+        await zip_export.export_file(fake_session(object()), uuid.uuid4(), 'x', now=NOW)
     assert early.value.status_code == 404
 
 

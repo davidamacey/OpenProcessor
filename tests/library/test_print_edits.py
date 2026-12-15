@@ -26,6 +26,7 @@ from src.schemas.curation.library_prints import PrintEdit
 from src.services.curation.list_cursor import CursorError, encode_cursor
 from src.services.library.memories.eligibility import Eligibility
 from src.services.library.prints import edits, kept, layout_job, picks as picks_module
+from tests._fake_args import fake_session
 
 
 if TYPE_CHECKING:
@@ -557,7 +558,7 @@ def shelf(monkeypatch: pytest.MonkeyPatch) -> Shelf:
 
 
 def _edit(body: PrintEdit) -> Any:
-    return asyncio.run(edits.edit(None, PROJECT, PRINT_ID, body))  # type: ignore[arg-type]
+    return asyncio.run(edits.edit(fake_session(), PROJECT, PRINT_ID, body))
 
 
 def _refused(body: PrintEdit) -> RequestRejectedError:
@@ -638,7 +639,7 @@ def test_a_document_that_has_no_pages_to_edit_is_409(
 
 def test_an_unknown_document_is_404_and_a_refused_edit_writes_nothing(shelf: Shelf) -> None:
     with pytest.raises(RequestRejectedError) as caught:
-        asyncio.run(edits.edit(None, PROJECT, str(uuid.UUID(int=5)), put()))  # type: ignore[arg-type]
+        asyncio.run(edits.edit(fake_session(), PROJECT, str(uuid.UUID(int=5)), put()))
     assert caught.value.status_code == 404
     slot = slot_of(shelf.row.layout, 'page-0003', 0)
     body = put(on('page-0003', slots=[{'slot_id': slot['slot_id'], 'crop': [0.0, 0.0, 0.5, 1.0]}]))
@@ -807,7 +808,7 @@ def test_a_locked_photo_the_choice_left_out_is_put_back_in_time_order_and_in_its
         _pick(1, taken=dt.datetime(2019, 6, 2, tzinfo=dt.UTC), chapter=0, title='Day 1'),
         _pick(2, taken=dt.datetime(2019, 6, 10, tzinfo=dt.UTC), chapter=1, title='Day 2'),
     ]
-    got = asyncio.run(kept.with_locked(None, PROJECT, chosen, _old_with_locked(4)))  # type: ignore[arg-type]
+    got = asyncio.run(kept.with_locked(fake_session(), PROJECT, chosen, _old_with_locked(4)))
     assert [p.photo_key for p in got] == [1, 4, 2]  # taken on June 5: between the two
     assert (got[1].chapter, got[1].chapter_title) == (0, 'Day 1')  # the chapter of the pick before
     assert kept_world.asked == [[4]]
@@ -818,14 +819,14 @@ def test_a_locked_photo_that_may_no_longer_be_printed_is_dropped_and_an_unlocked
 ) -> None:
     kept_world.allowed = set()
     chosen = [_pick(1, taken=dt.datetime(2019, 6, 2, tzinfo=dt.UTC))]
-    got = asyncio.run(kept.with_locked(None, PROJECT, chosen, _old_with_locked(20)))  # type: ignore[arg-type]
+    got = asyncio.run(kept.with_locked(fake_session(), PROJECT, chosen, _old_with_locked(20)))
     assert [p.photo_key for p in got] == [1]
     assert kept_world.asked == [[20]]  # 99 is not locked: it was not asked about
 
 
 def test_a_locked_photo_the_choice_kept_is_not_read_again(kept_world: KeptWorld) -> None:
     chosen = [_pick(20, taken=dt.datetime(2019, 6, 2, tzinfo=dt.UTC))]
-    got = asyncio.run(kept.with_locked(None, PROJECT, chosen, _old_with_locked(20)))  # type: ignore[arg-type]
+    got = asyncio.run(kept.with_locked(fake_session(), PROJECT, chosen, _old_with_locked(20)))
     assert got == chosen
     assert kept_world.asked == []
 
@@ -834,9 +835,7 @@ def test_a_locked_photo_the_choice_kept_is_not_read_again(kept_world: KeptWorld)
 
 
 def _relayout(keep: bool = True, print_id: str = PRINT_ID) -> Any:
-    return asyncio.run(
-        edits.relayout(None, PROJECT, print_id, keep_edited=keep)  # type: ignore[arg-type]
-    )
+    return asyncio.run(edits.relayout(fake_session(), PROJECT, print_id, keep_edited=keep))
 
 
 @pytest.fixture
@@ -968,7 +967,7 @@ def _row(key: int, day: int) -> Any:
 
 def _candidates(page: str, slot: str, cursor: str | None = None, limit: int = 2) -> Any:
     return asyncio.run(
-        edits.candidates(None, PROJECT, PRINT_ID, page, slot, cursor, limit)  # type: ignore[arg-type]
+        edits.candidates(fake_session(), PROJECT, PRINT_ID, page, slot, cursor, limit)
     )
 
 
@@ -1024,7 +1023,7 @@ def test_a_cursor_this_list_did_not_serve_is_refused_and_a_missing_page_or_place
         assert caught.value.status_code == 404
     with pytest.raises(RequestRejectedError) as unknown:
         asyncio.run(
-            edits.candidates(None, PROJECT, str(uuid.UUID(int=5)), 'p', 's', None, 2)  # type: ignore[arg-type]
+            edits.candidates(fake_session(), PROJECT, str(uuid.UUID(int=5)), 'p', 's', None, 2)
         )
     assert unknown.value.status_code == 404
 

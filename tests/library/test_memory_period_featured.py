@@ -17,6 +17,7 @@ from src.services.library import event_standout
 from src.services.library.memories import candidates, shots
 from src.services.library.memories.candidate_types import BuildContext, Candidate
 from src.services.library.memories.eligibility import Eligibility
+from tests._fake_args import fake_session
 
 
 if TYPE_CHECKING:
@@ -62,7 +63,7 @@ def _candidates(monkeypatch: pytest.MonkeyPatch, rows: list[reads.EventRow]) -> 
     monkeypatch.setattr(person_reads, 'people_of_events', nothing)
     monkeypatch.setattr(reads, 'utility_counts', nothing)
     ctx = BuildContext(uuid.uuid4(), MemoriesProfileBody(), TODAY, Eligibility(('s.x',), {}))
-    return asyncio.run(candidates.period_candidates(SimpleNamespace(), ctx))  # type: ignore[arg-type]
+    return asyncio.run(candidates.period_candidates(fake_session(SimpleNamespace()), ctx))
 
 
 def test_a_month_names_its_standout_events_and_a_quiet_month_names_none(

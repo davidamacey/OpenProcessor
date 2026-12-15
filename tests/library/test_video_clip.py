@@ -24,6 +24,7 @@ from src.domain.video_codec import VideoFacts
 from src.schemas.curation.library_video_analysis import VideoClipRequest
 from src.services.library.video import clip_job, ffmpeg
 from src.services.library.video.gpu_media import render_args
+from tests._fake_args import fake_job_context
 
 
 if TYPE_CHECKING:
@@ -235,7 +236,7 @@ def _execute(w: World, params: dict[str, Any] | None = None) -> Any:
         return result
 
     return clip_job.execute(
-        Ctx(params or _params()),  # type: ignore[arg-type]
+        fake_job_context(Ctx(params or _params())),
         project=PROJECT,
         project_key=PROJECT_KEY,
         store=w.store,  # type: ignore[arg-type]

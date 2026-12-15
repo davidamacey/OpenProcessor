@@ -17,6 +17,7 @@ from src.services.library.event_graph_facts import GraphFacts
 from src.services.library.memories import candidates, shots
 from src.services.library.memories.candidate_types import BuildContext, Candidate
 from src.services.library.memories.eligibility import Eligibility
+from tests._fake_args import fake_session
 
 
 if TYPE_CHECKING:
@@ -69,7 +70,7 @@ def _candidates(
     monkeypatch.setattr(person_reads, 'people_of_events', named)
     monkeypatch.setattr(reads, 'utility_counts', utility_of)
     ctx = BuildContext(uuid.uuid4(), profile, dt.date(2026, 7, 1), Eligibility(('s.x',), {}))
-    return asyncio.run(candidates.events(SimpleNamespace(), ctx))  # type: ignore[arg-type]
+    return asyncio.run(candidates.events(fake_session(SimpleNamespace()), ctx))
 
 
 def _run(
@@ -111,7 +112,7 @@ def test_the_pool_of_a_joined_memory_reads_every_event_of_the_stay(
     monkeypatch.setattr(shots.reads, 'eligible_members', members)
     c = Candidate('event', 'event:1', DAY0.date(), DAY0.date(), 3, entity_key=1, joined=(2, 3))
     found = asyncio.run(
-        shots.pool_keys(SimpleNamespace(), uuid.uuid4(), c, Eligibility(('s.x',), {}))  # type: ignore[arg-type]
+        shots.pool_keys(fake_session(SimpleNamespace()), uuid.uuid4(), c, Eligibility(('s.x',), {}))
     )
     assert asked == [1, 2, 3]
     assert found == [5, 6, 7]
@@ -195,7 +196,7 @@ def test_a_trip_with_no_away_event_is_no_candidate_and_one_with_some_spans_them(
     away = candidates._away_days([_child(1, 50, 5, away=True), _child(2, 50, 7, away=True)])
     found = asyncio.run(
         candidates._from_entities(
-            SimpleNamespace(),  # type: ignore[arg-type]
+            fake_session(SimpleNamespace()),
             ctx,
             'trip',
             [[t] for t in trips],

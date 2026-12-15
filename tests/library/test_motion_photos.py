@@ -27,6 +27,7 @@ from src.schemas.curation.library_video import PlaybackQuery, PlaybackRequest
 from src.services.library.metadata import motion_photos
 from src.services.library.video import lifecycle, motion_play, playback
 from src.services.library.video.files import media_type_of
+from tests._fake_args import fake_job_context
 
 
 KEEP = 'store/projects/7/derived/thumbs/' + 'a' * 32 + '/motion.mp4'
@@ -189,7 +190,9 @@ async def test_a_library_photo_run_starts_the_motion_job_with_the_run_as_its_par
         monkeypatch.setattr(chain, 'start_after_run', nothing)
     monkeypatch.setattr(motion_photos, 'start_after_run', record)
     project, run = uuid.uuid4(), uuid.uuid4()
-    await jobs_c._start_after_library_run(SimpleNamespace(project_id=project, job_id=run))  # type: ignore[arg-type]
+    await jobs_c._start_after_library_run(
+        fake_job_context(SimpleNamespace(project_id=project, job_id=run))
+    )
     assert started == [(project, run)]
 
 

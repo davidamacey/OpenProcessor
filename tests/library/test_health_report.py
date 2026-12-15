@@ -28,6 +28,7 @@ from src.domain.content_ref import ContentRef
 from src.schemas.curation.library_running import HealthFinding
 from src.services.curation.bulk_ingest.folder_scan import SETTLE_S
 from src.services.library import health_report as hr
+from tests._fake_args import fake_job_context
 
 
 if TYPE_CHECKING:
@@ -291,7 +292,7 @@ async def _run(
     unmounted: tuple[str, ...] = (),
 ) -> Any:
     return await hr.check_library(
-        Ctx(),  # type: ignore[arg-type]
+        fake_job_context(Ctx()),
         front,  # type: ignore[arg-type]
         store,
         PROJECT,
@@ -430,7 +431,9 @@ async def test_the_unmounted_prefixes_are_the_folders_of_the_open_root_unmounted
     monkeypatch.setattr(repo, 'open_paths', open_paths)
     monkeypatch.setattr(hr, 'list_sources', sources)
     monkeypatch.setattr(hr, 'file_key', key_of)
-    assert await hr._unmounted_prefixes(Ctx(), PROJECT) == ['source/archive/Trips/']  # type: ignore[arg-type]
+    assert await hr._unmounted_prefixes(fake_job_context(Ctx()), PROJECT) == [
+        'source/archive/Trips/'
+    ]
 
 
 @pytest.mark.asyncio
@@ -571,7 +574,7 @@ async def test_unknown_files_leave_out_what_a_photo_or_the_ingest_or_the_quarant
     rec.known = {f'{stat[n]}\x1f{stat[n].stat().st_mtime_ns}:1' for n in ('dup.jpg', 'failed.jpg')}
     rec.held = {'source/photos/moved.jpg'}  # repointed by the scan
 
-    await hr.record_scan_findings(Ctx(), PROJECT, [_root(tmp_path, names)], [])  # type: ignore[arg-type]
+    await hr.record_scan_findings(fake_job_context(Ctx()), PROJECT, [_root(tmp_path, names)], [])
 
     assert [(f.kind, f.path) for f in rec.upserts] == [
         ('unknown_file', 'source/photos/planted.jpg')
@@ -596,7 +599,7 @@ async def test_a_file_still_being_copied_in_is_waiting_to_be_imported_not_unknow
     os.utime(settled, (old, old))
 
     await hr.record_scan_findings(
-        Ctx(),  # type: ignore[arg-type]
+        fake_job_context(Ctx()),
         PROJECT,
         [_root(tmp_path, ['copying.jpg', 'settled.jpg'])],
         [],
@@ -619,7 +622,9 @@ async def test_a_photo_the_scan_found_gone_is_a_missing_finding_with_its_name(
     rec = Recorder([])
     rec.install(monkeypatch)
     gone = hr.MissingPhoto(9, 'source/photos/Trips/IMG_9.JPG')
-    await hr.record_scan_findings(Ctx(), PROJECT, [_root(tmp_path, [], [gone])], [])  # type: ignore[arg-type]
+    await hr.record_scan_findings(
+        fake_job_context(Ctx()), PROJECT, [_root(tmp_path, [], [gone])], []
+    )
     (finding,) = rec.upserts
     assert (finding.kind, finding.photo_key, finding.path) == ('missing_original', 9, gone.key)
     assert finding.detail == {'name': 'IMG_9.JPG', 'where': 'folder'}
@@ -631,7 +636,7 @@ async def test_an_unmounted_root_is_one_finding_and_leaves_the_other_findings_al
 ) -> None:
     rec = Recorder([])
     rec.install(monkeypatch)
-    await hr.record_scan_findings(Ctx(), PROJECT, [], ['nas'])  # type: ignore[arg-type]
+    await hr.record_scan_findings(fake_job_context(Ctx()), PROJECT, [], ['nas'])
     assert [(f.kind, f.path, f.photo_key) for f in rec.upserts] == [('root_unmounted', 'nas', None)]
     assert rec.unseen == []
 
@@ -689,7 +694,7 @@ def _db_run(w: PeopleWorld, front: Front, store: Store | None = None, share: flo
 
     async def go() -> Any:
         return await hr.check_library(
-            DbCtx(w),  # type: ignore[arg-type]
+            fake_job_context(DbCtx(w)),
             front,  # type: ignore[arg-type]
             store or Store(),
             w.project,
@@ -838,7 +843,9 @@ def test_the_scan_step_reports_each_kind_once_resolves_the_fixed_and_spares_an_u
             {'source/photos/' + u for u in unknown}, missing,
         )  # fmt: skip
         asyncio.run(
-            hr.record_scan_findings(DbCtx(w), w.project, [] if unmounted else [root], unmounted)  # type: ignore[arg-type]
+            hr.record_scan_findings(
+                fake_job_context(DbCtx(w)), w.project, [] if unmounted else [root], unmounted
+            )
         )
 
     lost = [hr.MissingPhoto(gone, 'source/photos/lost.jpg')]

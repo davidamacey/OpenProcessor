@@ -28,6 +28,7 @@ from src.domain.results import (
 from src.services.record import apply as apply_module, rebuild as rebuild_module
 from src.services.record.apply import FoldContext
 from src.services.record.rebuild import CHUNK_ITEMS, RebuildOutcome, rebuild_states
+from tests._fake_args import fake_job_context
 
 
 if TYPE_CHECKING:
@@ -289,7 +290,7 @@ def run_job(world: World, job: FakeJob, monkeypatch: pytest.MonkeyPatch) -> Any:
 
     monkeypatch.setattr(rebuild_module, 'fold_context', fold_context)
     monkeypatch.setattr(rebuild_module, 'rebuild_person_counts', rebuild_person_counts)
-    result = asyncio.run(asyncio.wait_for(rebuild_module.run(job), 30))  # type: ignore[arg-type]
+    result = asyncio.run(asyncio.wait_for(rebuild_module.run(fake_job_context(job)), 30))
     assert built == [PROJECT]  # the context is built once per job
     return result
 

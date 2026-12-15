@@ -10,6 +10,7 @@ from typing import Any
 import pytest
 
 from src.services.jobs import service
+from tests._fake_args import fake_session
 
 
 PROJECT = uuid.uuid4()
@@ -19,7 +20,7 @@ PROJECT = uuid.uuid4()
 async def test_an_outbox_start_needs_a_project() -> None:
     with pytest.raises(ValueError, match='outbox'):
         await service.start_job(
-            object(),  # type: ignore[arg-type]
+            fake_session(object()),
             'cluster_run',
             None,
             outbox=service.Outbox(),
@@ -45,8 +46,8 @@ async def test_send_wakes_once_and_dispatches_each_job_then_forgets_them(
     outbox = service.Outbox()
     for job in jobs:
         outbox.add(job)  # type: ignore[arg-type]
-    await outbox.send(object(), PROJECT)  # type: ignore[arg-type]
-    await outbox.send(object(), PROJECT)  # type: ignore[arg-type]
+    await outbox.send(fake_session(object()), PROJECT)
+    await outbox.send(fake_session(object()), PROJECT)
     assert sent == jobs
     assert woken == [PROJECT]
 
@@ -55,5 +56,5 @@ async def test_send_wakes_once_and_dispatches_each_job_then_forgets_them(
 async def test_an_empty_outbox_sends_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
     woken: list[Any] = []
     monkeypatch.setattr(service, 'wake', woken.append)
-    await service.Outbox().send(object(), PROJECT)  # type: ignore[arg-type]
+    await service.Outbox().send(fake_session(object()), PROJECT)
     assert woken == []

@@ -26,10 +26,10 @@ def test_the_default_document_is_a_valid_answer() -> None:
 
 
 def test_the_example_is_a_valid_answer_and_a_valid_change() -> None:
-    UiPreferences.model_validate(UiPreferences.model_config['json_schema_extra']['examples'][0])  # type: ignore[index]
-    UiPreferencesPatch.model_validate(
-        UiPreferencesPatch.model_config['json_schema_extra']['examples'][0]  # type: ignore[index]
-    )
+    answer_example = UiPreferences.model_config['json_schema_extra']['examples'][0]  # type: ignore[index]
+    patch_example = UiPreferencesPatch.model_config['json_schema_extra']['examples'][0]  # type: ignore[index]
+    assert isinstance(UiPreferences.model_validate(answer_example), UiPreferences)
+    assert isinstance(UiPreferencesPatch.model_validate(patch_example), UiPreferencesPatch)
 
 
 @pytest.mark.parametrize(
@@ -43,7 +43,8 @@ def test_the_example_is_a_valid_answer_and_a_valid_change() -> None:
     ],
 )
 def test_a_change_inside_the_list_is_accepted(body: dict[str, object]) -> None:
-    UiPreferencesPatch.model_validate(body)
+    patch = UiPreferencesPatch.model_validate(body)
+    assert patch.model_dump(mode='json', exclude_unset=True) == body
 
 
 @pytest.mark.parametrize(

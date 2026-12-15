@@ -96,9 +96,8 @@ def test_pt_converts_and_verifies(pt_path: Path, tmp_path: Path) -> None:
 def test_manifest_with_spec_and_task_matches_the_schema(pt_path: Path, tmp_path: Path) -> None:
     _convert_and_verify(yolo.load_pt(pt_path, URL), tmp_path)
     text = (tmp_path / common.MANIFEST_FILE).read_text(encoding='utf-8')
-    jsonschema_rs.validator_for(json.loads(SCHEMA.read_text(encoding='utf-8'))).validate(
-        json.loads(text)
-    )
+    validator = jsonschema_rs.validator_for(json.loads(SCHEMA.read_text(encoding='utf-8')))
+    assert list(validator.iter_errors(json.loads(text))) == []
     assert json.loads(
         common.ModelManifest.model_validate_json(text).model_dump_json()
     ) == json.loads(text)
@@ -537,9 +536,8 @@ def test_manifest_of_every_task_matches_the_schema(
 ) -> None:
     _convert_and_verify(yolo.load_pt(task_pt[0], URL), tmp_path)
     text = (tmp_path / common.MANIFEST_FILE).read_text(encoding='utf-8')
-    jsonschema_rs.validator_for(json.loads(SCHEMA.read_text(encoding='utf-8'))).validate(
-        json.loads(text)
-    )
+    validator = jsonschema_rs.validator_for(json.loads(SCHEMA.read_text(encoding='utf-8')))
+    assert list(validator.iter_errors(json.loads(text))) == []
 
 
 @pytest.mark.parametrize(
@@ -964,9 +962,8 @@ def test_segment_and_pose_manifests_match_the_schema(
 ) -> None:
     _convert_and_verify(yolo.load_pt(head_pt[0], URL), tmp_path)
     text = (tmp_path / common.MANIFEST_FILE).read_text(encoding='utf-8')
-    jsonschema_rs.validator_for(json.loads(SCHEMA.read_text(encoding='utf-8'))).validate(
-        json.loads(text)
-    )
+    validator = jsonschema_rs.validator_for(json.loads(SCHEMA.read_text(encoding='utf-8')))
+    assert list(validator.iter_errors(json.loads(text))) == []
 
 
 def test_the_served_rows_of_segment_and_pose_carry_their_extras(

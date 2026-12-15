@@ -8,6 +8,7 @@ import pytest
 
 from src.services.library.memories import featured, job, surfacing
 from src.tasks import library_memories
+from tests._fake_args import fake_job_context
 
 
 pytestmark = pytest.mark.asyncio
@@ -47,7 +48,7 @@ async def test_the_pick_runs_between_the_build_and_the_featured_photos(
         return 3
 
     monkeypatch.setattr(surfacing, 'pick_after_build', pick)
-    result = await library_memories.build_then_feature(Ctx())  # type: ignore[arg-type]
+    result = await library_memories.build_then_feature(fake_job_context(Ctx()))
     assert order == ['build', 'pick', 'fit', 'featured']
     assert result['surfaced'] == 3
     assert result['ranking_fit_started'] is True
@@ -61,7 +62,7 @@ async def test_a_build_that_did_not_pick_adds_nothing_to_its_result(
         return None
 
     monkeypatch.setattr(surfacing, 'pick_after_build', pick)
-    result = await library_memories.build_then_feature(Ctx())  # type: ignore[arg-type]
+    result = await library_memories.build_then_feature(fake_job_context(Ctx()))
     assert order == ['build', 'pick', 'featured']  # no pick, no fit
     assert 'surfaced' not in result
     assert 'ranking_fit_started' not in result

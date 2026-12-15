@@ -22,6 +22,7 @@ from src.services.library import query
 from src.services.library.exclusion_filters import ViewFilter
 from src.services.library.metadata import tracks as tracks_service
 from src.services.library.video import track as video_track
+from tests._fake_args import fake_session
 
 
 if TYPE_CHECKING:
@@ -43,7 +44,7 @@ async def _named(monkeypatch: pytest.MonkeyPatch, image_id: str) -> list[str]:
 
     monkeypatch.setattr(query, 'photo_keys_by_image_id', photo_keys_by_image_id)
     selection = LibrarySelection(image_ids=[image_id])
-    await query._named_keys(None, PROJECT, selection.image_ids)  # type: ignore[arg-type]
+    await query._named_keys(fake_session(), PROJECT, selection.image_ids)
     return asked
 
 
@@ -78,7 +79,7 @@ async def test_a_video_of_the_scan_list_can_be_named_in_a_selection(
     monkeypatch.setattr(tracks_service, 'view_filter', view_filter)
     monkeypatch.setattr(tracks_service, 'video_total', video_total)
     monkeypatch.setattr(tracks_service, 'videos_page', videos_page)
-    listed = await tracks_service.list_videos(None, PROJECT, PageQuery())  # type: ignore[arg-type]
+    listed = await tracks_service.list_videos(fake_session(), PROJECT, PageQuery())
     served = listed.videos[0].image_id
     assert await _named(monkeypatch, served) == [served]
 
@@ -113,7 +114,7 @@ async def test_a_video_along_a_track_can_be_named_in_a_selection(
     monkeypatch.setattr(reads, 'videos_along', videos_along)
     monkeypatch.setattr(reads, 'videos_along_total', videos_along_total)
     along = await video_track.read_track_videos(
-        None,  # type: ignore[arg-type]
+        fake_session(),
         PROJECT,
         uuid.UUID(int=30),
         TrackVideosQuery(),

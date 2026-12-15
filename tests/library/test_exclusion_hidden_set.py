@@ -20,6 +20,7 @@ from src.db.queries.library_filter.objects import LibraryScope
 from src.domain.library_filter import UNDATED_BUCKET
 from src.domain.library_visibility import ActiveRule
 from src.services.library import timeline
+from tests._fake_args import fake_session
 
 
 SCOPE = LibraryScope(project_id=uuid.UUID(int=3), location_policy='store')
@@ -65,7 +66,7 @@ def test_the_undated_count_never_goes_below_zero() -> None:
     session = _Session([(UNDATED_BUCKET, 1)])
     rows, undated = asyncio.run(
         timeline._summary_rows(
-            session,  # type: ignore[arg-type]
+            fake_session(session),
             uuid.UUID(int=3),
             None,  # type: ignore[arg-type]
             [0],

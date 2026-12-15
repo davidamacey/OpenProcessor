@@ -15,6 +15,7 @@ from src.core.exceptions import RequestRejectedError
 from src.db.repos import claims, duplicate_verdicts as verdicts, items, photo_locks, photos
 from src.schemas.curation import near_duplicates as wire
 from src.services.near_duplicates import status as service
+from tests._fake_args import fake_session
 
 
 if TYPE_CHECKING:
@@ -71,7 +72,7 @@ async def test_decide_locks_the_pair_before_it_reads_the_live_verdict(
 ) -> None:
     monkeypatch.setattr(verdicts, 'find_verdict', calls.record('find_verdict', _row(level)))
     body = wire.NearDupDecisionIn(level=level, a_id=Z, b_id=A, decision='same')
-    await service.decide(object(), PROJECT, body)  # type: ignore[arg-type]
+    await service.decide(fake_session(object()), PROJECT, body)
     assert calls.index(lock) < calls.index('verdicts_of_pair') < calls.index('append_claims')
 
 
@@ -88,7 +89,7 @@ async def test_decide_marks_the_pair_pending_by_the_keys_it_locked(
 
     monkeypatch.setattr(service.pending, 'enqueue_keys', enqueue)
     body = wire.NearDupDecisionIn(level=level, a_id=Z, b_id=A, decision='same')
-    await service.decide(object(), PROJECT, body)  # type: ignore[arg-type]
+    await service.decide(fake_session(object()), PROJECT, body)
     assert marked == [(level, keys)]
     assert sum(c.endswith(('_keys_by_image_id', '_by_crop_id')) for c in calls) == 1
 
@@ -99,7 +100,7 @@ async def test_decide_refuses_a_member_the_project_does_not_hold(
     monkeypatch.setattr(photo_locks, 'lock_photos', calls.record('lock_photos', [1]))
     body = wire.NearDupDecisionIn(level='image', a_id=Z, b_id=A, decision='same')
     with pytest.raises(RequestRejectedError) as gone:
-        await service.decide(object(), PROJECT, body)  # type: ignore[arg-type]
+        await service.decide(fake_session(object()), PROJECT, body)
     assert gone.value.status_code == 404
     assert 'append_claims' not in calls
 
@@ -115,6 +116,6 @@ async def test_undecide_reads_the_verdict_again_once_the_pair_is_locked(
 
     monkeypatch.setattr(verdicts, 'find_verdict', find)
     with pytest.raises(RequestRejectedError) as gone:
-        await service.undecide(object(), PROJECT, uuid.uuid4())  # type: ignore[arg-type]
+        await service.undecide(fake_session(object()), PROJECT, uuid.uuid4())
     assert gone.value.status_code == 404
     assert calls == ['find_verdict', 'item_keys_by_crop_id', 'lock_items', 'find_verdict']

@@ -29,6 +29,7 @@ from src.domain.results import (
 )
 from src.services.record import human
 from src.services.record.apply import ApplyOutcome, FoldContext
+from tests._fake_args import fake_session
 
 
 PROJECT = uuid.UUID('00000000-0000-4000-8000-000000000001')
@@ -129,7 +130,9 @@ def _label(only: set[int] | None = None) -> human.Builder:
 
 
 def run(keys: list[int], build: human.Builder, **kwargs: Any) -> human.ChunkOutcome:
-    return asyncio.run(human.write_chunk(object(), PROJECT, keys, build, context=CONTEXT, **kwargs))  # type: ignore[arg-type]
+    return asyncio.run(
+        human.write_chunk(fake_session(object()), PROJECT, keys, build, context=CONTEXT, **kwargs)
+    )
 
 
 def test_chunks_are_ascending_deduplicated_and_at_most_the_plans_size() -> None:

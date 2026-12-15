@@ -19,6 +19,7 @@ from src.domain.privacy_display import PrivacyValues
 from src.schemas.curation.privacy_display import RedactBox
 from src.services.privacy import outbound
 from src.services.privacy.redact_boxes import PhotoRedaction
+from tests._fake_args import fake_session
 
 
 pytestmark = pytest.mark.usefixtures('outbound_covers_on')
@@ -243,7 +244,7 @@ async def test_with_covering_parked_every_send_is_the_plain_picture_and_starts_n
     world.redaction = None  # type: ignore[assignment]  # asking for the boxes would raise
     assert await world.ask(sends) == outbound.UNREDACTED
     state = await outbound.page_state(
-        None,  # type: ignore[arg-type]
+        fake_session(),
         PROJECT,
         [PHOTO.photo_key],
         sends,  # type: ignore[arg-type]

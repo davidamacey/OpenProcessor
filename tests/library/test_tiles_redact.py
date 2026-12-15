@@ -12,6 +12,7 @@ from src.db.queries.item_filter.scope import FilterScope
 from src.schemas.curation.privacy_display import RedactBox
 from src.services.library import tiles
 from src.services.privacy.redact_boxes import PhotoRedaction
+from tests._fake_args import fake_session
 
 
 if TYPE_CHECKING:
@@ -97,7 +98,7 @@ async def test_a_covered_page_carries_the_boxes_pending_flag_and_no_motion_clip(
     redactor = _Redactor(monkeypatch, {'face': 'blur'})
     redactor.pending = {2}
     session = _Session([_row(1, live=True), _row(2)])
-    got = await tiles.tiles_for(session, SCOPE, [2, 1])  # type: ignore[arg-type]
+    got = await tiles.tiles_for(fake_session(session), SCOPE, [2, 1])
     assert [t.image_id for t in got] == [uuid.UUID(int=2).hex, uuid.UUID(int=1).hex]
     assert [t.redact_pending for t in got] == [True, False]
     assert all(t.redact[0].style == 'blur' for t in got)
@@ -110,7 +111,7 @@ async def test_under_show_the_motion_clip_is_served_and_no_box(
     bound_library: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     redactor = _Redactor(monkeypatch, {})
-    (tile,) = await tiles.tiles_for(_Session([_row(1, live=True)]), SCOPE, [1])  # type: ignore[arg-type]
+    (tile,) = await tiles.tiles_for(fake_session(_Session([_row(1, live=True)])), SCOPE, [1])
     assert tile.motion_url is not None
     assert (tile.redact, tile.redact_pending) == ([], False)
     assert redactor.asked == []
@@ -121,5 +122,5 @@ async def test_a_scope_with_no_project_reads_nothing(
     bound_library: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     redactor = _Redactor(monkeypatch, {'face': 'blur'})
-    assert await tiles.tiles_for(_Session([_row(1)]), FilterScope(), [1]) == []  # type: ignore[arg-type]
+    assert await tiles.tiles_for(fake_session(_Session([_row(1)])), FilterScope(), [1]) == []
     assert redactor.asked == []

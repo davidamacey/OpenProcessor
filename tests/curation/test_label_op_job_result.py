@@ -11,6 +11,7 @@ from typing import Any
 import pytest
 
 from src.services.curation.label_ops import record as ops
+from tests._fake_args import fake_job_context
 
 
 class _Ctx:
@@ -58,6 +59,6 @@ def patched(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
 
 
 def test_the_job_result_counts_the_crops_it_did_not_write(patched: SimpleNamespace) -> None:
-    result = asyncio.run(ops.run_relabel(_Ctx()))  # type: ignore[arg-type]
+    result = asyncio.run(ops.run_relabel(fake_job_context(_Ctx())))
     assert result == {'op_id': 'op-1', 'updated': 3, 'conflicts': 2, 'complete': True}
     assert patched.record.count == 3

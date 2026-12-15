@@ -20,6 +20,7 @@ from src.domain.embedding_spaces import (
     Target,
 )
 from src.services.embedding_spaces import spaces
+from tests._fake_args import fake_session
 from tests.embedding_spaces._switch_world import KEY_CLIP, PROJECT, space
 
 
@@ -65,7 +66,7 @@ class _Repo:
 
 async def _revive(world: _Repo) -> Any:
     return await spaces.revive_space(
-        object(),  # type: ignore[arg-type]
+        fake_session(object()),
         PROJECT,
         target=Target.FRAME,
         key=KEY_CLIP,

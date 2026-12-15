@@ -7,6 +7,7 @@ from types import SimpleNamespace
 
 import numpy as np
 import pytest
+import torch
 from sklearn.metrics import average_precision_score, roc_auc_score
 
 from scripts.research.video import reid_screen as rs
@@ -294,7 +295,6 @@ def test_text_to_crop_hit_at_k() -> None:
 
 
 def test_merging_conserves_size_weighted_mass_and_keeps_the_class_token_first() -> None:
-    torch = pytest.importorskip('torch')
     g = torch.Generator().manual_seed(0)
     x = torch.randn(2, 17, 8, generator=g)
     size = torch.ones(2, 17, 1)
@@ -311,7 +311,6 @@ def test_merging_conserves_size_weighted_mass_and_keeps_the_class_token_first() 
 
 
 def test_identical_tokens_merge_first() -> None:
-    torch = pytest.importorskip('torch')
     x = torch.randn(1, 9, 4)
     x[0, 2] = x[0, 3]  # tokens 2 (a side) and 3 (b side) are the same vector
     size = torch.ones(1, 9, 1)
@@ -323,7 +322,6 @@ def test_identical_tokens_merge_first() -> None:
 
 
 def test_merge_count_is_clamped_and_never_removes_the_class_token() -> None:
-    torch = pytest.importorskip('torch')
     x = torch.randn(1, 5, 4)
     out = rs.merge_tokens(x, x, torch.ones(1, 5, 1), torch.arange(5)[None], r=99)
     assert out.x.shape[1] == 3  # a side = 3 tokens, the class token among them, so at most 2 merge
@@ -366,7 +364,6 @@ def test_report_is_json_and_names_the_non_commercial_terms() -> None:
 
 
 def test_token_merging_patches_every_block_and_restores_them() -> None:
-    torch = pytest.importorskip('torch')
     from torch import nn
 
     class Attn(nn.Module):
@@ -411,7 +408,6 @@ def test_token_merging_patches_every_block_and_restores_them() -> None:
 
 
 def test_two_head_readout_returns_the_pool_and_its_projection() -> None:
-    torch = pytest.importorskip('torch')
 
     class Visual:
         proj = torch.randn(4, 3)

@@ -35,6 +35,7 @@ async def test_the_retired_cluster_axis_resolves_to_nothing_even_with_a_stored_o
     await memory_settings.update_curation_settings(
         {'cluster': 'ivf'}, expected_revision=memory_settings.revision
     )
+    assert await resolve_effective_default('cluster') is None
 
 
 @pytest.mark.asyncio

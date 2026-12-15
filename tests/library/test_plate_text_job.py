@@ -16,6 +16,7 @@ from src.config.job_kinds import KINDS
 from src.domain.queue_words import STAGES
 from src.services.library import plate_job as job, plate_pass as passes
 from src.tasks.runtime.context import JobResult, Paused, Yield
+from tests._fake_args import fake_job_context
 
 
 PROJECT = uuid.uuid4()
@@ -152,7 +153,7 @@ async def test_with_the_plates_stage_off_the_job_does_nothing(world: _World) -> 
     world.plates = False
     world.lists['plate_boxes'] = [[1, 2]]
 
-    assert await job.run_job(_Ctx()) == {'skipped': 1, 'stage_off': 1}  # type: ignore[arg-type]
+    assert await job.run_job(fake_job_context(_Ctx())) == {'skipped': 1, 'stage_off': 1}
     assert world.found == []
     assert world.opened == []
 
@@ -164,7 +165,7 @@ async def test_the_work_lists_leave_out_the_photos_stored_with_detection_off(
     world.lists['plate_boxes'] = [[1]]
     world.lists['plate_read'] = [[1]]
 
-    await job.run_job(_Ctx())  # type: ignore[arg-type]
+    await job.run_job(fake_job_context(_Ctx()))
 
     assert world.detected_only
     assert all(world.detected_only)
@@ -175,7 +176,7 @@ async def test_without_the_plate_detector_the_job_stores_no_nothing(world: _Worl
     world.installed = False
     world.lists['plate_boxes'] = [[1, 2]]
 
-    assert await job.run_job(_Ctx()) == {'skipped': 1, 'detector_missing': 1}  # type: ignore[arg-type]
+    assert await job.run_job(fake_job_context(_Ctx())) == {'skipped': 1, 'detector_missing': 1}
     assert world.found == []
     assert world.opened == []
 
@@ -187,7 +188,7 @@ async def test_the_boxes_are_searched_before_the_stored_ones_are_read_and_the_ru
     world.lists['plate_boxes'] = [[1, 2], [3]]
     world.lists['plate_read'] = [[1, 3]]
 
-    counts = await job.run_job(_Ctx())  # type: ignore[arg-type]
+    counts = await job.run_job(fake_job_context(_Ctx()))
 
     assert isinstance(counts, dict)
     assert (world.found, world.read) == ([[1, 2], [3]], [[1, 3]])
@@ -200,7 +201,7 @@ async def test_the_boxes_are_searched_before_the_stored_ones_are_read_and_the_ru
 async def test_a_job_with_no_stored_plate_to_read_opens_no_run(world: _World) -> None:
     world.lists['plate_boxes'] = [[1]]
 
-    await job.run_job(_Ctx())  # type: ignore[arg-type]
+    await job.run_job(fake_job_context(_Ctx()))
 
     assert world.read == []
     assert world.opened == []
@@ -211,13 +212,13 @@ async def test_a_sliced_job_resumes_after_the_last_page_it_closed(world: _World)
     world.lists['plate_boxes'] = [[1, 2], [3, 4], [5]]
     first = _Ctx(slices_left=1)
 
-    outcome = await job.run_job(first)  # type: ignore[arg-type]
+    outcome = await job.run_job(fake_job_context(first))
 
     assert isinstance(outcome, Yield)
     assert world.found == [[1, 2]]
     saved = first.checkpoints[-1]
     assert (saved['phase'], saved['after']) == ('boxes', 2)
-    await job.run_job(_Ctx(resume_from=saved))  # type: ignore[arg-type]
+    await job.run_job(fake_job_context(_Ctx(resume_from=saved)))
     assert world.found == [[1, 2], [3, 4], [5]]
 
 
@@ -225,8 +226,8 @@ async def test_a_sliced_job_resumes_after_the_last_page_it_closed(world: _World)
 async def test_a_pause_and_a_cancel_end_the_delivery_at_a_page_boundary(world: _World) -> None:
     world.lists['plate_boxes'] = [[1]]
 
-    assert isinstance(await job.run_job(_Ctx(pause=True)), Paused)  # type: ignore[arg-type]
-    cancelled = await job.run_job(_Ctx(cancel=True))  # type: ignore[arg-type]
+    assert isinstance(await job.run_job(fake_job_context(_Ctx(pause=True))), Paused)
+    cancelled = await job.run_job(fake_job_context(_Ctx(cancel=True)))
     assert isinstance(cancelled, JobResult)
     assert world.found == []
 

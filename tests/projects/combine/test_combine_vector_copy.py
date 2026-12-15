@@ -22,6 +22,7 @@ from src.services.projects.combine.vector_copy import (
     select_vectors,
     vector_plan,
 )
+from tests._fake_args import fake_session
 
 
 def _space(target: Target, key: str, role: Role = Role.PRIMARY) -> Any:
@@ -113,7 +114,7 @@ async def test_the_vectors_are_written_with_the_targets_revisions(
         boxes={(101, 'b1'): _vec(3), (101, 'b9'): _vec(4)},
         dropped=2,
     )
-    dropped = await copy_vectors(None, uuid.uuid4(), 7, plan, picked, {101: (6, 8)})  # type: ignore[arg-type]
+    dropped = await copy_vectors(fake_session(), uuid.uuid4(), 7, plan, picked, {101: (6, 8)})
     assert written == [('t_pe@1', [(101, 6)]), ('t_clip@1', [(110, 0)]), ('t_pe@1', [(900, 8)])]
     assert dropped == 3
     assert picked.copied_spaces == {'pe@1', 'clip@1'}

@@ -10,6 +10,7 @@ import pytest
 from src.config.curation_accessors import base_curation_config
 from src.config.projects import ProjectRecord, resources_for_new
 from src.schemas.curation.projects import ProjectCounts
+from tests._fake_args import fake_session
 
 
 def _record(slug: str) -> ProjectRecord:
@@ -51,7 +52,7 @@ async def test_one_project_serves_the_counts_of_the_summaries(
     monkeypatch.setattr(router, 'get_project_registry', lambda: _Registry(record))
     monkeypatch.setattr(router, 'project_counts', counts)
 
-    response = await router.get_project('alpha', session=None)  # type: ignore[arg-type]
+    response = await router.get_project('alpha', session=fake_session())
 
     assert seen == [['alpha']]
     assert (response.counts.images, response.counts.items, response.counts.validated) == (

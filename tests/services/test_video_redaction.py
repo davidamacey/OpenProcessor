@@ -10,6 +10,7 @@ import pytest
 from src.db.repos.redact_box_reads import TrackRow, VideoRow
 from src.domain.redaction_track import BestStill, FaceBox
 from src.services.privacy import video_redaction as service
+from tests._fake_args import fake_session
 
 
 PROJECT = uuid.uuid4()
@@ -65,7 +66,7 @@ def world(monkeypatch: pytest.MonkeyPatch) -> World:
 
 
 async def _read(world: World, styles: Any = STYLES, **kw: Any) -> Any:
-    return await service.read_video_redaction(None, PROJECT, KEY, styles, **kw)  # type: ignore[arg-type]
+    return await service.read_video_redaction(fake_session(), PROJECT, KEY, styles, **kw)
 
 
 @pytest.mark.asyncio

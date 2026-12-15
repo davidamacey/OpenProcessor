@@ -20,6 +20,7 @@ from src.services.library.memories import builder, shots
 from src.services.library.memories.candidate_types import BuildContext
 from src.services.library.memories.candidates import Candidate
 from src.services.library.memories.eligibility import Eligibility
+from tests._fake_args import fake_session
 
 
 if TYPE_CHECKING:
@@ -79,7 +80,7 @@ def _plan(
     monkeypatch.setattr(builder.about, 'subjects_of', no_subjects)
     return asyncio.run(
         builder._plan(
-            None,  # type: ignore[arg-type]
+            fake_session(),
             CTX,
             c,
             existing,

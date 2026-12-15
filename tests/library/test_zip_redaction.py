@@ -27,6 +27,7 @@ from src.domain.redaction import PENDING_ANALYSIS, PENDING_RENDER
 from src.domain.wire_ids import to_wire
 from src.services.library import zip_job, zip_redaction
 from src.services.privacy import outbound
+from tests._fake_args import fake_job_context, fake_session
 from tests.library._zip_world import (
     PROJECT_KEY,
     SOURCE_BYTES,
@@ -90,7 +91,9 @@ class Job:
         return zip_redaction.Burned(stored, extension)
 
     async def run(self, location: str = 'keep') -> Any:
-        return await zip_job.run_zip_job(Ctx({'location': location, 'sidecars': False}))  # type: ignore[arg-type]
+        return await zip_job.run_zip_job(
+            fake_job_context(Ctx({'location': location, 'sidecars': False}))
+        )
 
 
 @pytest.fixture
@@ -506,7 +509,7 @@ async def test_the_library_zip_start_refuses_before_a_job_exists_and_the_answer_
         parts=[LibrarySelection(image_ids=[str(uuid.uuid4())])], location='keep'
     )
     with pytest.raises(RequestRejectedError) as refused:
-        await zip_export.start_zip(object(), PROJECT, body)  # type: ignore[arg-type]
+        await zip_export.start_zip(fake_session(object()), PROJECT, body)
     assert seen == [(PROJECT, [1, 2, 3], 'export', True)]
     request: Any = SimpleNamespace(url=SimpleNamespace(path='/x'), headers={}, method='POST')
     answer = await request_rejected_response(request, refused.value)

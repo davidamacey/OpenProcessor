@@ -20,6 +20,7 @@ from src.domain.claim_kinds import ActorKind, ClaimKind
 from src.domain.claim_payloads import CaptureCorrected, TextSet
 from src.domain.library_operations import LIBRARY_OPERATION_KINDS, OPERATION_SENTENCES
 from src.services.library.metadata import sidecar_import
+from tests._fake_args import fake_session
 
 
 ORIGIN = '6f1d0c1e-2b0a-4c53-9a53-0d5f4b7c9e11'
@@ -251,8 +252,8 @@ def test_only_the_photos_with_edits_from_another_library_get_a_pending_mark(
 
     monkeypatch.setattr(sidecar_import, 'sidecar_import_analyser', analyser)
     edits = {1: dict(EDITS), 2: {**EDITS, 'origin': str(PROJECT)}}
-    marks = asyncio.run(sidecar_import.pending_marks(object(), PROJECT, edits))  # type: ignore[arg-type]
+    marks = asyncio.run(sidecar_import.pending_marks(fake_session(object()), PROJECT, edits))
     assert [(m.photo_key, m.kind, m.analyser_id, m.state) for m in marks] == [
         (1, 'sidecar_import', 77, 'pending')
     ]
-    assert asyncio.run(sidecar_import.pending_marks(object(), PROJECT, {})) == []  # type: ignore[arg-type]
+    assert asyncio.run(sidecar_import.pending_marks(fake_session(object()), PROJECT, {})) == []

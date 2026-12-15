@@ -619,7 +619,9 @@ class TestClone:
             check_clone(self._source('library', 'full'), 'workspace')
         assert (err.value.reason, err.value.stage) == ('stage_not_supported', 'expressions')
 
-    def test_a_choice_both_kinds_can_run_clones_across_kinds(self) -> None:
+    def test_a_choice_both_kinds_can_run_clones_across_kinds(
+        self,
+    ) -> None:  # smoke: a choice both kinds can run clones across kinds
         from src.services.curation.processing_store import check_clone
 
         check_clone(self._source('library', 'detect_cluster_label'), 'workspace')

@@ -17,6 +17,7 @@ from src.db.queries.library_filter.meanings import UTILITY_SQL
 from src.db.repos import library_memory_reads as reads
 from src.services.library import timelines
 from src.services.library.memories.eligibility import Eligibility
+from tests._fake_args import fake_session
 
 
 if TYPE_CHECKING:
@@ -47,7 +48,9 @@ class FakeSession:
 def test_the_timeline_passes_the_engines_conjuncts_to_the_statement() -> None:
     e = Eligibility(('s.first_rule', 's.second_rule'), {'xe_1': 7})
     session = FakeSession([1, 4])
-    kept = asyncio.run(timelines.eligible_photo_keys(session, PROJECT, e, [4, 3, 2, 1, 1]))  # type: ignore[arg-type]
+    kept = asyncio.run(
+        timelines.eligible_photo_keys(fake_session(session), PROJECT, e, [4, 3, 2, 1, 1])
+    )
     assert kept == {1, 4}
     ((sql, params),) = session.statements
     assert 'AND s.first_rule AND s.second_rule' in sql
@@ -58,7 +61,7 @@ def test_the_timeline_passes_the_engines_conjuncts_to_the_statement() -> None:
 
 def test_no_photo_asks_no_question() -> None:
     session = FakeSession([])
-    assert asyncio.run(reads.eligible_among(session, PROJECT, [], (), {})) == set()  # type: ignore[arg-type]
+    assert asyncio.run(reads.eligible_among(fake_session(session), PROJECT, [], (), {})) == set()
     assert session.statements == []
 
 
@@ -67,7 +70,7 @@ def test_the_statement_holds_the_utility_archive_stack_and_blur_rules_of_the_mem
 ) -> None:
     e = build(monkeypatch, on=True)
     session = FakeSession([])
-    asyncio.run(timelines.eligible_photo_keys(session, PROJECT, e, [1, 2]))  # type: ignore[arg-type]
+    asyncio.run(timelines.eligible_photo_keys(fake_session(session), PROJECT, e, [1, 2]))
     ((sql, _params),) = session.statements
     assert UTILITY_SQL in sql
     assert 'NOT s.archived' in sql
@@ -84,7 +87,7 @@ def test_the_timeline_module_has_no_rule_set_of_its_own() -> None:
 def test_read_as_a_memorys_members_a_photo_a_person_added_is_judged_by_the_shorter_rule() -> None:
     e = Eligibility(('s.first_rule',), {}, where_added=('s.shown',))
     session = FakeSession([1])
-    asyncio.run(timelines.eligible_photo_keys(session, PROJECT, e, [1, 2], 9))  # type: ignore[arg-type]
+    asyncio.run(timelines.eligible_photo_keys(fake_session(session), PROJECT, e, [1, 2], 9))
     ((sql, params),) = session.statements
     assert 'LEFT JOIN membership_state m ON m.entity_key = :memory_key' in sql
     assert "m.source = 'human' AND s.shown" in sql

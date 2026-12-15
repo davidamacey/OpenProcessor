@@ -10,11 +10,9 @@ from __future__ import annotations
 import cv2
 import numpy as np
 import pytest
+import torch
 
 from scripts.bench import gpu_decode_kernels as k
-
-
-torch = pytest.importorskip('torch')
 
 
 def _photo(h: int, w: int, seed: int = 0) -> np.ndarray:

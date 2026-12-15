@@ -24,6 +24,7 @@ from src.schemas.curation.memories_profile import CandidateMinimums, MemoriesPro
 from src.services.library.memories import builder, rediscover
 from src.services.library.memories.candidate_types import BuildContext
 from src.services.library.memories.eligibility import Eligibility
+from tests._fake_args import fake_session
 
 
 def _local(year: int, month: int, day: int, hour: int = 0) -> dt.datetime:
@@ -92,7 +93,7 @@ def _ctx(today: dt.date = TODAY, **rediscover_settings: int) -> BuildContext:
 
 
 def _candidates(ctx: BuildContext) -> list[Any]:
-    return asyncio.run(rediscover.rediscover(None, ctx))  # type: ignore[arg-type]
+    return asyncio.run(rediscover.rediscover(fake_session(), ctx))
 
 
 def test_the_statement_is_asked_for_photos_older_than_two_years_unseen_for_a_year(

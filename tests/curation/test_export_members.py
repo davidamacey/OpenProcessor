@@ -24,6 +24,7 @@ from src.services.curation.export_support import export_path, export_store, expo
 from src.services.training import job_campaigns, jobs, lineage
 from src.services.training.job_models import CampaignRunSpec, TrainCampaignSpec, TrainJobSpec
 from src.services.training.jobs import ResolvedDataset
+from tests._fake_args import fake_session
 
 
 if TYPE_CHECKING:
@@ -57,7 +58,7 @@ class _RecordingSession:
 
 async def _insert(session: _RecordingSession, keys: list[int], export_id: uuid.UUID) -> int:
     return await repo.insert_export(
-        session,  # type: ignore[arg-type]
+        fake_session(session),
         PROJECT,
         export_id,
         kind='yolo',
@@ -230,7 +231,7 @@ async def test_a_run_started_from_an_export_with_an_id_records_it(
 ) -> None:
     export_id = uuid.uuid4()
     run_link.identity = lineage.ExportIdentity('ds', 'frozen', 'labels', 'v1', export_id)
-    await jobs.start_run(None, _spec())  # type: ignore[arg-type]
+    await jobs.start_run(fake_session(), _spec())
     [inserted] = run_link.inserted
     assert inserted['dataset_export_id'] == export_id
 
@@ -242,7 +243,7 @@ async def test_the_id_is_kept_when_the_request_carries_all_three_lineage_shas(
     export_id = uuid.uuid4()
     run_link.identity = lineage.ExportIdentity(None, None, None, None, export_id)
     await jobs.start_run(
-        None,  # type: ignore[arg-type]
+        fake_session(),
         _spec(dataset_sha='a', frozen_test_sha='b', test_label_sha='c'),
     )
     [inserted] = run_link.inserted
@@ -251,7 +252,7 @@ async def test_the_id_is_kept_when_the_request_carries_all_three_lineage_shas(
 
 @pytest.mark.asyncio
 async def test_a_manifest_with_no_id_gives_none(run_link: SimpleNamespace) -> None:
-    await jobs.start_run(None, _spec())  # type: ignore[arg-type]
+    await jobs.start_run(fake_session(), _spec())
     [inserted] = run_link.inserted
     assert inserted['dataset_export_id'] is None
 
@@ -267,5 +268,5 @@ async def test_every_run_of_a_campaign_records_the_export(run_link: SimpleNamesp
             CampaignRunSpec(profile='custom', model_size='s'),
         ],
     )
-    await job_campaigns.write_campaign(None, campaign, _E1)  # type: ignore[arg-type]
+    await job_campaigns.write_campaign(fake_session(), campaign, _E1)
     assert [i['dataset_export_id'] for i in run_link.inserted] == [export_id, export_id]

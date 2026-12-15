@@ -15,6 +15,7 @@ from sqlalchemy.exc import DBAPIError
 from src.db.repos import sum_compact as repo
 from src.domain import tallies
 from src.services.periodic import sum_compact as service
+from tests._fake_args import fake_job_context
 
 
 PROJECT = uuid.UUID('00000000-0000-4000-8000-000000000001')
@@ -214,7 +215,7 @@ def test_the_job_exits_when_a_pass_finds_no_deltas_for_the_idle_time(
     monkeypatch: pytest.MonkeyPatch, clock: Clock
 ) -> None:
     scripted(monkeypatch, [40, 25])
-    result = asyncio.run(service.run(Ctx()))  # type: ignore[arg-type]
+    result = asyncio.run(service.run(fake_job_context(Ctx())))
     assert result == {'moved': 65, 'batches': 2}
     quiet = clock.now - 2 * service.PASS_PAUSE_S  # the two busy passes each paused once
     assert service.IDLE_EXIT_S <= quiet < service.IDLE_EXIT_S + 2 * service.PASS_PAUSE_S
@@ -224,7 +225,7 @@ def test_a_full_batch_is_followed_at_once_by_the_next_with_no_pause(
     monkeypatch: pytest.MonkeyPatch, clock: Clock
 ) -> None:
     scripted(monkeypatch, [repo.BATCH, repo.BATCH, 3])
-    asyncio.run(service.run(Ctx()))  # type: ignore[arg-type]
+    asyncio.run(service.run(fake_job_context(Ctx())))
     # the two full batches did not sleep; the 3-row batch slept once, then each idle pass
     assert len(clock.sleeps) == 1 + round(service.IDLE_EXIT_S / service.PASS_PAUSE_S)
 
@@ -233,7 +234,7 @@ def test_a_busy_project_stops_the_job_before_the_soft_limit(
     monkeypatch: pytest.MonkeyPatch, clock: Clock
 ) -> None:
     scripted(monkeypatch, [1] * 100_000)
-    asyncio.run(service.run(Ctx()))  # type: ignore[arg-type]
+    asyncio.run(service.run(fake_job_context(Ctx())))
     assert service.MAX_RUN_S <= clock.now < service.MAX_RUN_S + 1
     from src.config.job_kinds import KINDS
 
@@ -244,7 +245,7 @@ def test_a_cancelled_job_stops_at_the_next_boundary(
     monkeypatch: pytest.MonkeyPatch, clock: Clock
 ) -> None:
     seen = scripted(monkeypatch, [1] * 50)
-    asyncio.run(service.run(Ctx(cancel_after=3)))  # type: ignore[arg-type]
+    asyncio.run(service.run(fake_job_context(Ctx(cancel_after=3))))
     assert len(seen) == 3
 
 
@@ -253,7 +254,7 @@ def test_a_deadlock_between_two_compactors_is_retried_whole(
 ) -> None:
     deadlock = DBAPIError('stmt', {}, SimpleNamespace(sqlstate='40P01'))  # type: ignore[arg-type]
     seen = scripted(monkeypatch, [deadlock, 7])
-    result = asyncio.run(service.run(Ctx()))  # type: ignore[arg-type]
+    result = asyncio.run(service.run(fake_job_context(Ctx())))
     assert result['moved'] == 7
     assert len(seen) >= 2
 
@@ -262,14 +263,14 @@ def test_another_error_is_not_swallowed(monkeypatch: pytest.MonkeyPatch, clock: 
     other = DBAPIError('stmt', {}, SimpleNamespace(sqlstate='23505'))  # type: ignore[arg-type]
     scripted(monkeypatch, [other])
     with pytest.raises(DBAPIError):
-        asyncio.run(service.run(Ctx()))  # type: ignore[arg-type]
+        asyncio.run(service.run(fake_job_context(Ctx())))
 
 
 def test_the_job_needs_a_project(clock: Clock) -> None:
     ctx = Ctx()
     ctx.project_id = None
     with pytest.raises(ValueError, match='one project'):
-        asyncio.run(service.run(ctx))  # type: ignore[arg-type]
+        asyncio.run(service.run(fake_job_context(ctx)))
 
 
 def test_the_timeline_is_kind_11_with_its_own_table_and_view() -> None:

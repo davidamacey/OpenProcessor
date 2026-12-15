@@ -105,7 +105,7 @@ def test_a_failed_load_fails_the_call_and_is_retried_next_time(
     assert client.loads == ['paddleocr_det_trt_uint8', 'paddleocr_det_trt_uint8']
 
 
-def test_a_load_that_raced_another_process_counts_when_the_model_became_ready(
+def test_a_load_that_raced_another_process_counts_when_the_model_became_ready(  # smoke: a load that raced another process counts when the model became ready
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setenv('OP_MODEL_ON_DEMAND', 'true')

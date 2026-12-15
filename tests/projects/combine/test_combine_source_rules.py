@@ -20,6 +20,7 @@ from src.services.projects.combine.source import (
     kept_items,
     split_and_negatives,
 )
+from tests._fake_args import fake_session
 
 
 def _item(n: int, *, validated: bool) -> SourceItem:
@@ -102,7 +103,7 @@ async def test_a_photo_without_a_content_hash_refuses_the_page(
 
     monkeypatch.setattr(source.combine_reads, 'source_photo_rows', fake_rows)
     with pytest.raises(CombineSourceError) as caught:
-        await source._read(None, uuid.uuid4(), 'alpha', (0, 10), 'all', False, None)  # type: ignore[arg-type]
+        await source._read(fake_session(), uuid.uuid4(), 'alpha', (0, 10), 'all', False, None)
     assert caught.value.code == 'combine_source_photo_unhashed'
 
 

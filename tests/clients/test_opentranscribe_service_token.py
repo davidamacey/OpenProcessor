@@ -156,7 +156,9 @@ async def test_the_service_token_is_in_no_log_record_and_no_error_text(
     assert SERVICE_TOKEN not in caplog.text + str(raised.value) + repr(raised.value)
 
 
-def test_a_docker_host_address_counts_as_this_server() -> None:
+def test_a_docker_host_address_counts_as_this_server() -> (
+    None
+):  # smoke: a docker host address counts as this server
     from src.services.library.video.transcript_link import check_local
 
     check_local('http://host.docker.internal:5174')

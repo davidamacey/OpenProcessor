@@ -24,6 +24,7 @@ from src.db.repos import (
 from src.db.session import async_session_factory, project_tx
 from src.services.erasure import kept
 from src.services.library import media_trash, operations, trash
+from tests._fake_args import fake_session
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'db'))
@@ -98,7 +99,7 @@ async def test_the_route_answers_422_embedded_track(monkeypatch: pytest.MonkeyPa
     monkeypatch.setattr(routes.media_trash, 'move_tracks', refuse)
     monkeypatch.setattr(routes, 'current_project_id', uuid.uuid4)
     with pytest.raises(HTTPException) as caught:
-        await routes.trash_tracks_route(None, routes.MediaTrashRequest(ids=['x']))  # type: ignore[arg-type]
+        await routes.trash_tracks_route(fake_session(), routes.MediaTrashRequest(ids=['x']))
     assert caught.value.status_code == 422
     assert caught.value.detail['error'] == 'embedded_track'  # type: ignore[index]
 

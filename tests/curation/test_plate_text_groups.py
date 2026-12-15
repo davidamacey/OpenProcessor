@@ -13,6 +13,7 @@ import pytest
 from src.db.repos.plate_text_groups import GroupRow, RepresentativeRow
 from src.services.curation import plate_text_groups as svc
 from src.services.curation.list_cursor import CursorError
+from tests._fake_args import fake_session
 
 
 PROJECT = uuid.UUID(int=77)
@@ -83,7 +84,7 @@ def repo(monkeypatch: pytest.MonkeyPatch) -> _Repo:
 async def test_a_page_lists_the_folded_texts_in_order_with_their_representative(
     repo: _Repo,
 ) -> None:
-    page = await svc.list_groups(object(), PROJECT, None, 3)  # type: ignore[arg-type]
+    page = await svc.list_groups(fake_session(object()), PROJECT, None, 3)
 
     assert [g.text for g in page.groups] == ['AB-12', 'MN8BV5CX2ZL4', 'QW3RT7YU1OP9']
     assert page.effective_mode == 'raw'
@@ -100,8 +101,8 @@ async def test_a_page_lists_the_folded_texts_in_order_with_their_representative(
 
 @pytest.mark.asyncio
 async def test_the_next_page_resumes_after_the_last_text_and_counts_once(repo: _Repo) -> None:
-    first = await svc.list_groups(object(), PROJECT, None, 3)  # type: ignore[arg-type]
-    second = await svc.list_groups(object(), PROJECT, first.next_cursor, 3)  # type: ignore[arg-type]
+    first = await svc.list_groups(fake_session(object()), PROJECT, None, 3)
+    second = await svc.list_groups(fake_session(object()), PROJECT, first.next_cursor, 3)
 
     assert repo.after_seen == [None, 'QW3RT7YU1OP9']
     assert [g.text for g in second.groups] == ['ZZ-98X', 'ZZ-99']
@@ -114,7 +115,7 @@ async def test_the_next_page_resumes_after_the_last_text_and_counts_once(repo: _
 @pytest.mark.parametrize('cursor', ['not-a-cursor', 'e30='])
 async def test_a_cursor_this_route_did_not_serve_is_refused(repo: _Repo, cursor: str) -> None:
     with pytest.raises(CursorError):
-        await svc.list_groups(object(), PROJECT, cursor, 3)  # type: ignore[arg-type]
+        await svc.list_groups(fake_session(object()), PROJECT, cursor, 3)
 
 
 @pytest.mark.asyncio
@@ -126,7 +127,7 @@ async def test_no_group_is_served_while_the_mode_is_off(
 
     monkeypatch.setattr(svc, 'project_mode', off)
 
-    page = await svc.list_groups(object(), PROJECT, None, 3)  # type: ignore[arg-type]
+    page = await svc.list_groups(fake_session(object()), PROJECT, None, 3)
 
     assert (page.effective_mode, page.groups, page.total, page.next_cursor) == ('off', [], 0, None)
     assert repo.after_seen == []

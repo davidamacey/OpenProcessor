@@ -27,6 +27,7 @@ from src.services.detection.cascade_detect.ocr_recognizer import OcrUnavailableE
 from src.services.detection.region_text_read import PairReading
 from src.services.models.job_pool import TRITON_CLIENT
 from src.tasks.runtime.context import JobResult, Paused, Yield
+from tests._fake_args import fake_job_context, fake_session
 
 
 PROJECT = uuid.uuid4()
@@ -53,7 +54,7 @@ def test_the_selection_guard_still_refuses_an_empty_filter() -> None:
 
 @pytest.mark.asyncio
 async def test_an_empty_filter_has_a_where_that_keeps_hold_out_items_out() -> None:
-    where = await filter_where(_Session(), PROJECT, ItemFilter())  # type: ignore[arg-type]
+    where = await filter_where(fake_session(_Session()), PROJECT, ItemFilter())
     assert where.where, 'the hold-out and human-ignored clauses are the lock rule'
     assert item_selection.filter_where is filter_where
 
@@ -253,7 +254,7 @@ async def test_a_validated_sets_stored_box_is_read_and_only_a_reading_is_written
     world.pages = [_page(_item(_box()))]
     ctx = _Ctx()
 
-    counts = await job.run_reread_job(ctx)  # type: ignore[arg-type]
+    counts = await job.run_reread_job(fake_job_context(ctx))
 
     [row] = _rows(world)
     assert (row['item_key'], row['box_id'], row['reader'], row['text']) == (
@@ -277,7 +278,7 @@ async def test_the_reread_job_runs_with_an_empty_filter(world: _World) -> None:
     """A re-read of the whole library (an empty filter) pages every item; it is not refused."""
     world.pages = [_page(_item(_box()))]
 
-    counts = await job.run_reread_job(_Ctx(params={'filter': None}))  # type: ignore[arg-type]
+    counts = await job.run_reread_job(fake_job_context(_Ctx(params={'filter': None})))
 
     assert counts != {'skipped': 1}
     assert isinstance(counts, dict)
@@ -295,7 +296,7 @@ async def test_typed_and_claim_only_boxes_are_counted_and_not_read(world: _World
     world.pages = [_page(typed=2, claim_only=3, seen=5)]
     world.pages[0] = ReadPage((), 5, 9, 2, 3)
 
-    counts = await job.run_reread_job(_Ctx())  # type: ignore[arg-type]
+    counts = await job.run_reread_job(fake_job_context(_Ctx()))
 
     assert isinstance(counts, dict)
     assert (counts['typed_skipped'], counts['claim_only'], counts['boxes_read']) == (2, 3, 0)
@@ -310,7 +311,7 @@ async def test_a_box_that_changed_between_the_read_and_the_write_is_not_written(
     world.pages = [_page(_item(_box(1), _box(2)))]
     world.still = {(1, 'box-2')}
 
-    counts = await job.run_reread_job(_Ctx())  # type: ignore[arg-type]
+    counts = await job.run_reread_job(fake_job_context(_Ctx()))
 
     assert isinstance(counts, dict)
     assert [r['box_id'] for r in _rows(world)] == ['box-2']
@@ -323,7 +324,7 @@ async def test_a_reading_with_no_valid_text_writes_no_row_and_counts_none(world:
     world.reading = SimpleNamespace(text=None, raw='', confidence=None, char_min=None)
     world.pages = [_page(_item(_box()))]
 
-    counts = await job.run_reread_job(_Ctx())  # type: ignore[arg-type]
+    counts = await job.run_reread_job(fake_job_context(_Ctx()))
 
     assert isinstance(counts, dict)
     assert world.applied == []
@@ -340,7 +341,7 @@ async def test_a_cut_that_cannot_be_made_counts_unreadable(
     monkeypatch.setattr(job, 'read_region_text', nothing)
     world.pages = [_page(_item(_box()))]
 
-    counts = await job.run_reread_job(_Ctx())  # type: ignore[arg-type]
+    counts = await job.run_reread_job(fake_job_context(_Ctx()))
 
     assert isinstance(counts, dict)
     assert (counts['unreadable'], counts['boxes_read']) == (1, 0)
@@ -356,7 +357,7 @@ async def test_an_engine_outage_fails_the_job_instead_of_finishing_with_no_reads
     world.raises = outage
 
     with pytest.raises(type(outage)):
-        await job.run_reread_job(_Ctx())  # type: ignore[arg-type]
+        await job.run_reread_job(fake_job_context(_Ctx()))
 
     assert world.finished == []
     assert world.applied == []
@@ -368,7 +369,7 @@ async def test_the_job_sets_the_engine_pool_for_its_reads_and_resets_it(world: _
     world.pages = [_page(_item(_box()))]
     ctx = _Ctx()
 
-    await job.run_reread_job(ctx)  # type: ignore[arg-type]
+    await job.run_reread_job(fake_job_context(ctx))
 
     assert world.pool_seen == [ctx.pool]
     assert world.triton_seen == [ctx.triton], 'the job loads models through its own Triton pool'
@@ -381,14 +382,14 @@ async def test_a_profile_that_reads_no_text_is_refused(world: _World) -> None:
     world.profile = DetectionProfile(name='t', text_reader='none')
     world.pages = [_page(_item(_box()))]
 
-    assert await job.run_reread_job(_Ctx()) == {'skipped': 1}  # type: ignore[arg-type]
+    assert await job.run_reread_job(fake_job_context(_Ctx())) == {'skipped': 1}
     assert world.opened == []
 
 
 @pytest.mark.asyncio
 async def test_a_filter_with_text_is_refused(world: _World) -> None:
     ctx = _Ctx(params={'filter': {'region_text': CANARY}})
-    assert await job.run_reread_job(ctx) == {'skipped': 1}  # type: ignore[arg-type]
+    assert await job.run_reread_job(fake_job_context(ctx)) == {'skipped': 1}
     assert world.opened == []
 
 
@@ -398,7 +399,7 @@ async def test_the_box_is_cut_where_it_is_in_the_photo(world: _World) -> None:
     item crop's frame and the engine cut is the stored box again."""
     world.pages = [_page(_item(_box()))]
 
-    await job.run_reread_job(_Ctx())  # type: ignore[arg-type]
+    await job.run_reread_job(fake_job_context(_Ctx()))
 
     assert world.reads == [pytest.approx((0.25, 0.5, 0.75, 1.0))]
     assert world.cut_asked == [pytest.approx(BOX_BBOX)]
@@ -411,7 +412,7 @@ async def test_a_slice_ends_with_a_checkpoint_and_the_next_delivery_adds_to_the_
     world.pages = [_page(_item(_box(1, 1), key=1)), _page(_item(_box(1, 2), key=2))]
     first = _Ctx(slices_left=1)
 
-    outcome = await job.run_reread_job(first)  # type: ignore[arg-type]
+    outcome = await job.run_reread_job(fake_job_context(first))
 
     assert isinstance(outcome, Yield)
     assert world.finished == []
@@ -419,7 +420,7 @@ async def test_a_slice_ends_with_a_checkpoint_and_the_next_delivery_adds_to_the_
     assert (saved['run_id'], saved['after'], saved['counts']['boxes_read']) == (str(RUN), 1, 1)
 
     second = _Ctx(resume_from=saved)
-    counts = await job.run_reread_job(second)  # type: ignore[arg-type]
+    counts = await job.run_reread_job(fake_job_context(second))
 
     assert len(world.opened) == 1
     assert isinstance(counts, dict)
@@ -435,11 +436,11 @@ async def test_a_delivery_that_fails_before_its_first_page_leaves_the_run_in_the
     world.raises = OcrUnavailableError('down')
     first = _Ctx()
     with pytest.raises(OcrUnavailableError):
-        await job.run_reread_job(first)  # type: ignore[arg-type]
+        await job.run_reread_job(fake_job_context(first))
     assert first.checkpoints[0]['run_id'] == str(RUN)
 
     world.raises = None
-    await job.run_reread_job(_Ctx(resume_from=first.checkpoints[0]))  # type: ignore[arg-type]
+    await job.run_reread_job(fake_job_context(_Ctx(resume_from=first.checkpoints[0])))
 
     assert len(world.opened) == 1
 
@@ -447,8 +448,8 @@ async def test_a_delivery_that_fails_before_its_first_page_leaves_the_run_in_the
 @pytest.mark.asyncio
 async def test_a_pause_or_a_cancel_does_not_close_the_run(world: _World) -> None:
     world.pages = [_page(_item(_box()))]
-    assert isinstance(await job.run_reread_job(_Ctx(pause=True)), Paused)  # type: ignore[arg-type]
-    cancelled = await job.run_reread_job(_Ctx(cancel=True))  # type: ignore[arg-type]
+    assert isinstance(await job.run_reread_job(fake_job_context(_Ctx(pause=True))), Paused)
+    cancelled = await job.run_reread_job(fake_job_context(_Ctx(cancel=True)))
     assert isinstance(cancelled, JobResult)
     assert cancelled.result is not None
     assert cancelled.result['cancelled'] is True
@@ -483,7 +484,7 @@ async def test_a_pair_profile_stores_a_row_for_each_reader(
     world.reading = PairReading(_read_as(CANARY), _read_as(ocr_text))
     world.pages = [_page(_item(_box()))]
 
-    counts = await job.run_reread_job(_Ctx())  # type: ignore[arg-type]
+    counts = await job.run_reread_job(fake_job_context(_Ctx()))
 
     rows = {r['reader']: r for r in _rows(world)}
     assert set(rows) == {'line_reader', 'ocr'}
@@ -502,7 +503,7 @@ async def test_a_pair_profile_whose_line_reader_is_missing_stores_the_ocr_row_al
     world.reading = PairReading(None, _read_as(CANARY))
     world.pages = [_page(_item(_box()))]
 
-    await job.run_reread_job(_Ctx())  # type: ignore[arg-type]
+    await job.run_reread_job(fake_job_context(_Ctx()))
 
     assert [(r['reader'], r['tier']) for r in _rows(world)] == [('ocr', 'partial')]
 
@@ -511,6 +512,6 @@ async def test_a_pair_profile_whose_line_reader_is_missing_stores_the_ocr_row_al
 async def test_a_single_reader_profile_still_stores_one_ocr_row(world: _World) -> None:
     world.pages = [_page(_item(_box()))]
 
-    await job.run_reread_job(_Ctx())  # type: ignore[arg-type]
+    await job.run_reread_job(fake_job_context(_Ctx()))
 
     assert [r['reader'] for r in _rows(world)] == ['ocr']

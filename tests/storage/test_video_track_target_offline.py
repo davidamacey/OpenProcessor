@@ -23,6 +23,7 @@ from src.services.embedding_spaces import spaces, switch
 from src.services.embedding_spaces.encoder_guard import served_build_for
 from src.services.erasure import catalogue, runner
 from src.services.library import encoder as library_encoder
+from tests._fake_args import fake_session
 
 
 def test_the_target_is_in_every_vocabulary_that_lists_the_video_frame_target() -> None:
@@ -100,11 +101,11 @@ def test_a_build_finds_no_subject_for_a_target_the_analysis_fills() -> None:
     import asyncio
 
     for target in ANALYSIS_TARGETS:
-        assert asyncio.run(reindex_reads.count_subjects(None, uuid.uuid4(), target)) == 0  # type: ignore[arg-type]
+        assert asyncio.run(reindex_reads.count_subjects(fake_session(), uuid.uuid4(), target)) == 0
         assert (
             asyncio.run(
                 reindex_reads.page_docs(
-                    None,  # type: ignore[arg-type]
+                    fake_session(),
                     uuid.uuid4(),
                     target,
                     'vec.v1_k_x',

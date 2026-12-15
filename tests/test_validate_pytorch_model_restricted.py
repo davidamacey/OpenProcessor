@@ -3,14 +3,15 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import TYPE_CHECKING
 
-import pytest
-
-
-torch = pytest.importorskip('torch')
-pytest.importorskip('ultralytics')
+import torch
 
 from src.services.models.model_export import validate_pytorch_model
+
+
+if TYPE_CHECKING:
+    import pytest
 
 
 def _write_marker(path: str) -> None:

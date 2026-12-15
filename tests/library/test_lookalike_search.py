@@ -17,6 +17,7 @@ from src.db.queries.library_filter import plate_text
 from src.domain.region_text import BoxTextQuery, box_text_query, kept_folds, lookalike_key
 from src.services.curation import region_text_search as search
 from src.services.library import plate_text_filter as served
+from tests._fake_args import fake_session
 
 
 PROJECT = uuid.UUID(int=9)
@@ -87,7 +88,7 @@ def library(monkeypatch: pytest.MonkeyPatch) -> Any:
 async def test_an_exact_search_is_the_stored_key_of_photos_and_of_videos(
     library: Any,
 ) -> None:
-    found = await served.resolve(None, PROJECT, 'AB0123', 'exact')  # type: ignore[arg-type]
+    found = await served.resolve(fake_session(), PROJECT, 'AB0123', 'exact')
     assert found.query == BoxTextQuery(keys=(KEY,)), (
         'one key finds the three stored folds, never merges them'
     )
@@ -96,14 +97,14 @@ async def test_an_exact_search_is_the_stored_key_of_photos_and_of_videos(
 
 @pytest.mark.asyncio
 async def test_a_near_search_reads_the_keys_of_photos_and_videos(library: Any) -> None:
-    found = await served.resolve(None, PROJECT, 'ABD123', 'fuzzy')  # type: ignore[arg-type]
+    found = await served.resolve(fake_session(), PROJECT, 'ABD123', 'fuzzy')
     assert found.keys == (KEY, 'A80124')
     assert library['asked']['video'] == [('near', KEY, 2)]
 
 
 @pytest.mark.asyncio
 async def test_a_fragment_searches_the_keys_of_videos_too(library: Any) -> None:
-    found = await served.resolve(None, PROJECT, 'ABD1', 'fragment')  # type: ignore[arg-type]
+    found = await served.resolve(fake_session(), PROJECT, 'ABD1', 'fragment')
     assert found.item_keys == (1,)
     assert found.keys == (KEY,)
     assert library['asked']['video'] == [('fragment', 'A801')]
@@ -118,7 +119,7 @@ async def test_a_capped_video_probe_says_to_narrow_the_search(
 
     monkeypatch.setattr(served, 'video_near_keys', capped)
     with pytest.raises(RequestRejectedError) as caught:
-        await served.resolve(None, PROJECT, 'ABD123', 'fuzzy')  # type: ignore[arg-type]
+        await served.resolve(fake_session(), PROJECT, 'ABD123', 'fuzzy')
     assert caught.value.detail['error'] == 'plate_text_too_many'
 
 

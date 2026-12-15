@@ -20,6 +20,7 @@ from src.services.library.meanings.document import LoadedSet
 from src.services.library.memories import builder, shots, themes
 from src.services.library.memories.candidate_types import BuildContext, Candidate, Scope
 from src.services.library.memories.eligibility import Eligibility
+from tests._fake_args import fake_session
 
 
 PROJECT = uuid.uuid4()
@@ -101,7 +102,7 @@ def run() -> list[Candidate]:
     ctx = BuildContext(
         PROJECT, MemoriesProfileBody(), dt.date(2026, 6, 4), Eligibility(('s.x',), {})
     )
-    return asyncio.run(themes.theme_candidates(SimpleNamespace(), ctx))  # type: ignore[arg-type]
+    return asyncio.run(themes.theme_candidates(fake_session(SimpleNamespace()), ctx))
 
 
 def test_a_generic_theme_memory_spans_the_dates_of_its_matches(world: World) -> None:
@@ -180,7 +181,7 @@ def test_the_builder_takes_a_theme_memorys_mood_and_title_row_from_its_meaning()
         entity_key=SNOW,
     )
     view = asyncio.run(
-        builder._meaning_view(SimpleNamespace(), loaded, c, 'en', ThemeEvidence())  # type: ignore[arg-type]
+        builder._meaning_view(fake_session(SimpleNamespace()), loaded, c, 'en', ThemeEvidence())
     )
     assert view.event_kind == 'snow'
     assert view.moods == ((1.0, 'calm'),)
@@ -206,7 +207,7 @@ def test_a_scoped_candidate_is_read_through_its_scope_not_its_meanings_photos(
         entity_key=SNOW,
         scope=Scope('person', person_key=8),
     )
-    assert asyncio.run(shots.pool_keys(SimpleNamespace(), PROJECT, c, e)) == [4, 5]  # type: ignore[arg-type]
+    assert asyncio.run(shots.pool_keys(fake_session(SimpleNamespace()), PROJECT, c, e)) == [4, 5]
     assert (seen['meaning'], seen['person_key'], seen['place'], seen['where']) == (
         SNOW,
         8,
@@ -256,7 +257,7 @@ def _event_view(
     monkeypatch.setattr(builder.meaning_reads, 'meanings_of_events', of_events)
     c = Candidate('event', 'event:5', FIRST.date(), FIRST.date(), 40, entity_key=5)
     return asyncio.run(
-        builder._meaning_view(SimpleNamespace(), loaded, c, 'en', ThemeEvidence())  # type: ignore[arg-type]
+        builder._meaning_view(fake_session(SimpleNamespace()), loaded, c, 'en', ThemeEvidence())
     )
 
 

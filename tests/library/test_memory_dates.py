@@ -28,6 +28,7 @@ from src.schemas.curation.library_create import LibrarySettingsPatch
 from src.services.library import query, settings
 from src.services.periodic import library_exclusion, library_meanings, library_memories
 from src.services.periodic.runner import TickProject, TickReport
+from tests._fake_args import fake_session
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'db'))
@@ -80,7 +81,7 @@ def test_local_today_is_the_date_in_the_libraries_zone(monkeypatch: pytest.Monke
     monkeypatch.setattr(settings, 'read_values', read)
 
     def today() -> dt.date:
-        return asyncio.run(settings.local_today(None, uuid.UUID(int=1), EARLY))  # type: ignore[arg-type]
+        return asyncio.run(settings.local_today(fake_session(), uuid.UUID(int=1), EARLY))
 
     assert today() == dt.date(2026, 6, 15)
     zone['name'] = 'Pacific/Honolulu'

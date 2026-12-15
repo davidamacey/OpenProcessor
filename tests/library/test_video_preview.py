@@ -19,6 +19,7 @@ import pytest
 from src.domain import video_keys
 from src.domain.video_codec import PREVIEW_LONG_SIDE_PX, PREVIEW_SECONDS, VideoFacts, preview_size
 from src.services.library.video import ffmpeg, preview_copy, transcode
+from tests._fake_args import fake_job_context
 
 
 def facts(**overrides: Any) -> VideoFacts:
@@ -224,5 +225,5 @@ async def test_the_transcode_kind_hands_a_preview_to_its_own_job(
     monkeypatch.setattr(library_video.preview_copy, 'run', preview_run)
     monkeypatch.setattr(library_video.transcode, 'run', transcode_run)
     for mode in ('preview', 'transcode'):
-        await library_video._transcode(SimpleNamespace(params={'mode': mode}))  # type: ignore[arg-type]
+        await library_video._transcode(fake_job_context(SimpleNamespace(params={'mode': mode})))
     assert called == ['preview', 'transcode']

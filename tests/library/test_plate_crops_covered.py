@@ -17,6 +17,7 @@ from src.db.repos.plate_text_groups import GroupRow, RepresentativeRow
 from src.routers.curation import images
 from src.services.curation import plate_text_groups
 from src.services.privacy import cover_redaction as covers
+from tests._fake_args import fake_session
 
 
 PROJECT = uuid.UUID(int=8)
@@ -58,7 +59,7 @@ async def test_plate_crops_are_covered_only_for_plate_text_while_the_plate_actio
 ) -> None:
     """A workspace is training data and is never blurred, even one whose profile marks its text as plate text."""
     _stub_world(monkeypatch, styles, library=library)
-    assert await covers.plate_crops_covered(None, PROJECT) is expected  # type: ignore[arg-type]
+    assert await covers.plate_crops_covered(fake_session(), PROJECT) is expected
 
 
 @pytest.mark.asyncio
@@ -66,7 +67,7 @@ async def test_nothing_is_asked_about_the_project_while_plates_are_shown(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     asked = _stub_world(monkeypatch, {}, library=True)
-    await covers.plate_crops_covered(None, PROJECT)  # type: ignore[arg-type]
+    await covers.plate_crops_covered(fake_session(), PROJECT)
     assert asked == ['styles']
 
 
@@ -116,7 +117,7 @@ async def test_the_crop_route_refuses_a_plate_crop_before_it_looks_for_the_crop(
     looked = _route_world(monkeypatch, covered=True)
     request: Any = SimpleNamespace(headers={})
     with pytest.raises(RequestRejectedError) as refused:
-        await images.crop_region_thumbnail(CROP.hex, request, None, box_id='b0')  # type: ignore[arg-type]
+        await images.crop_region_thumbnail(CROP.hex, request, fake_session(), box_id='b0')
     assert refused.value.status_code == 404
     assert looked == []
 
@@ -128,7 +129,7 @@ async def test_the_crop_route_goes_on_to_the_crop_while_plates_are_shown(
     looked = _route_world(monkeypatch, covered=False)
     request: Any = SimpleNamespace(headers={})
     with pytest.raises(LookupError):
-        await images.crop_region_thumbnail(CROP.hex, request, None, box_id='b0')  # type: ignore[arg-type]
+        await images.crop_region_thumbnail(CROP.hex, request, fake_session(), box_id='b0')
     assert looked == ['crop']
 
 
@@ -141,7 +142,7 @@ async def test_a_workspace_crop_is_served_and_its_group_keeps_its_thumbnail_unde
     looked = _route_world(monkeypatch, covered=None)
     request: Any = SimpleNamespace(headers={})
     with pytest.raises(LookupError):
-        await images.crop_region_thumbnail(CROP.hex, request, None, box_id='b0')  # type: ignore[arg-type]
+        await images.crop_region_thumbnail(CROP.hex, request, fake_session(), box_id='b0')
     assert looked == ['crop']
-    covered = await covers.plate_crops_covered(None, PROJECT)  # type: ignore[arg-type]
+    covered = await covers.plate_crops_covered(fake_session(), PROJECT)
     assert _group(covered=covered).representative.thumbnail_url is not None

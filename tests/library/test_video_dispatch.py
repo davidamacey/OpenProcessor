@@ -20,6 +20,7 @@ from src.db.repos import video_dispatch_reads as reads
 from src.domain.wire_ids import to_wire
 from src.services.library.video import dispatch
 from src.services.periodic import video_dispatch as tick_module
+from tests._fake_args import fake_session
 
 
 NOW = dt.datetime(2026, 12, 2, 12, 0, tzinfo=dt.UTC)
@@ -318,7 +319,7 @@ async def test_the_backlog_line_counts_what_is_done_and_rates_the_time_left_by_t
 
     monkeypatch.setattr(dispatch.reads, 'counts', counts)
     monkeypatch.setattr(dispatch.reads, 'rate', rate)
-    backlog = await dispatch.video_backlog(object(), uuid.uuid4())  # type: ignore[arg-type]
+    backlog = await dispatch.video_backlog(fake_session(object()), uuid.uuid4())
     assert backlog is not None
     assert (backlog.videos_done, backlog.videos_total) == (1240, 9800)
     assert backlog.eta_s == round(8560 * 3600 / 1426)
@@ -339,8 +340,8 @@ async def test_the_backlog_has_no_estimate_before_a_job_finished_and_no_line_whe
 
     monkeypatch.setattr(dispatch.reads, 'counts', counts)
     monkeypatch.setattr(dispatch.reads, 'rate', rate)
-    backlog = await dispatch.video_backlog(object(), uuid.uuid4())  # type: ignore[arg-type]
+    backlog = await dispatch.video_backlog(fake_session(object()), uuid.uuid4())
     assert backlog is not None
     assert (backlog.eta_s, backlog.words) == (None, '4 of 9 videos')
     waiting['pending'] = 0
-    assert await dispatch.video_backlog(object(), uuid.uuid4()) is None  # type: ignore[arg-type]
+    assert await dispatch.video_backlog(fake_session(object()), uuid.uuid4()) is None

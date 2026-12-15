@@ -21,6 +21,7 @@ from src.db.repos import deployment_counters as counters
 from src.db.repos.projects import PROJECTS_REVISION
 from src.services.library import settings
 from src.services.projects.counter_watch import CounterWatch
+from tests._fake_args import fake_session
 
 
 PROJECT = uuid.uuid4()
@@ -67,7 +68,7 @@ def world(monkeypatch: pytest.MonkeyPatch) -> Iterator[Database]:
 
 
 def _read(session: Session) -> Any:
-    return asyncio.run(settings.read_values(session, PROJECT))  # type: ignore[arg-type]
+    return asyncio.run(settings.read_values(fake_session(session), PROJECT))
 
 
 def test_a_second_read_issues_no_statement(world: Database) -> None:

@@ -78,7 +78,7 @@ def test_stack_library_photo_in_the_training_half_is_refused():
         fit.check_training_half(rows, ['n0', 's2'])
 
 
-def test_a_clean_training_half_passes():
+def test_a_clean_training_half_passes():  # smoke: a clean training half passes
     rows = {r.id: r for r in _rows()}
     fit.check_training_half(rows, ['p0', 'n0'])
 

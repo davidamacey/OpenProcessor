@@ -26,6 +26,7 @@ from src.schemas.curation.library_people import PeopleQuery, PersonPatch
 from src.services.library.exclusion_filters import ViewFilter
 from src.services.library.people import edits, listing
 from src.services.record.human import undo_gallery_operation
+from tests._fake_args import fake_session
 
 
 if TYPE_CHECKING:
@@ -112,7 +113,9 @@ async def test_pinned_people_come_first_in_pin_order_under_every_sort(
         pinned=[_row(7, pinned=True), _row(3, pinned=True)],
         page=[_row(1, photos=9), _row(2, photos=4)],
     )
-    got = await listing.list_people(object(), PROJECT, PeopleQuery(sort=sort, limit=10))  # type: ignore[arg-type]
+    got = await listing.list_people(
+        fake_session(object()), PROJECT, PeopleQuery(sort=sort, limit=10)
+    )
     assert [c.person_id for c in got.people] == [_wire(7), _wire(3), _wire(1), _wire(2)]
     assert [c.pinned for c in got.people] == [True, True, False, False]
 
@@ -128,7 +131,7 @@ async def test_the_page_never_lists_a_pinned_person_again_and_the_total_counts_e
         page=[_row(1)],
         view=view,
     )
-    await listing.list_people(object(), PROJECT, PeopleQuery(limit=10, named=True))  # type: ignore[arg-type]
+    await listing.list_people(fake_session(object()), PROJECT, PeopleQuery(limit=10, named=True))
     left_out = listing.people_view(view)
     assert sorted(asked.page['view'].exclude_keys) == [3, 4, 7]
     assert asked.page['view'].where == left_out.where
@@ -147,11 +150,11 @@ async def test_a_later_page_has_no_pinned_block_but_still_leaves_the_pinned_out(
         pinned=[_row(7, pinned=True)],
         page=[_row(1), _row(2)],
     )
-    first = await listing.list_people(object(), PROJECT, PeopleQuery(limit=1))  # type: ignore[arg-type]
+    first = await listing.list_people(fake_session(object()), PROJECT, PeopleQuery(limit=1))
     assert [c.person_id for c in first.people] == [_wire(7), _wire(1)]
     assert first.next_cursor is not None
     again = await listing.list_people(
-        object(),  # type: ignore[arg-type]
+        fake_session(object()),
         PROJECT,
         PeopleQuery(limit=1, cursor=first.next_cursor),
     )

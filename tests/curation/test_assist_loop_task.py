@@ -19,6 +19,7 @@ from src.services.curation.assist_loop.partition import PartitionScope
 from src.services.curation.assist_loop.vlm_failure import VlmFailedError
 from src.tasks import assist_loop
 from src.tasks.runtime.context import Paused, Yield
+from tests._fake_args import fake_job_context
 
 
 if TYPE_CHECKING:
@@ -134,7 +135,7 @@ async def _deliver(env: LoopEnv, ref: RunRef, **flags: Any) -> tuple[Any, Ctx]:
             # the handler reads the run's request and pins itself
             await session.run_sync(lambda s: s.execute(__import__('sqlalchemy').text('SELECT 1')))
         with env.bound(engine):
-            result = await assist_loop.assist_loop(ctx)  # type: ignore[arg-type]
+            result = await assist_loop.assist_loop(fake_job_context(ctx))
         return result, ctx
     finally:
         await engine.dispose()

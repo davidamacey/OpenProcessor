@@ -42,7 +42,7 @@ class TestUrl:
 
 
 class TestVerify:
-    def test_matching_file_passes(self, tmp_path: Path) -> None:
+    def test_matching_file_passes(self, tmp_path: Path) -> None:  # smoke: matching file passes
         f = tmp_path / 'w.pt'
         f.write_bytes(b'x' * 1000)
         hub_pins.verify_file(f, _pin_for_file(f))
@@ -63,7 +63,9 @@ class TestVerify:
         with pytest.raises(hub_pins.ChecksumMismatchError, match='truncated'):
             hub_pins.verify_file(f, pin)
 
-    def test_a_pin_without_a_checksum_verifies_nothing(self, tmp_path: Path) -> None:
+    def test_a_pin_without_a_checksum_verifies_nothing(
+        self, tmp_path: Path
+    ) -> None:  # smoke: a pin without a checksum verifies nothing
         f = tmp_path / 'w.pt'
         f.write_bytes(b'anything')
         hub_pins.verify_file(f, hub_pins.HubFilePin('org/repo', 'w.pt', None, None))

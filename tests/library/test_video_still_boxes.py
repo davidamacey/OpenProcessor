@@ -32,6 +32,7 @@ from src.services.library.video import analyse_job, analyse_ports
 from src.services.library.video.analyse_choice import ChoiceInputs, RunChoice, plan_for
 from src.services.library.video.analyse_stills import StillAnalysis, StillBox, StillFailure
 from src.services.library.video.analyse_window import Carry, EngineStill, Pick, assemble_window
+from tests._fake_args import fake_job_context, fake_session
 
 
 if TYPE_CHECKING:
@@ -257,7 +258,7 @@ def _db(monkeypatch: pytest.MonkeyPatch) -> tuple[analyse_ports._Db, list[tuple[
     monkeypatch.setattr(analyse_ports, 'video_object_analyser', video_object_analyser)
     monkeypatch.setattr(analyse_ports, 'get_or_create_analyser', get_or_create_analyser)
     ctx = SimpleNamespace(session=_Session)
-    db = analyse_ports._Db(ctx, uuid.uuid4(), uuid.uuid4(), 1, 5, object())  # type: ignore[arg-type]
+    db = analyse_ports._Db(fake_job_context(ctx), uuid.uuid4(), uuid.uuid4(), 1, 5, object())
     return db, made
 
 
@@ -341,6 +342,6 @@ async def test_the_object_analyser_is_of_the_kind_the_closed_list_holds_and_name
         return 5
 
     monkeypatch.setattr(analysers, 'get_or_create_analyser', get_or_create)
-    assert await analysers.video_object_analyser(object(), 'plate_det') == 5  # type: ignore[arg-type]
+    assert await analysers.video_object_analyser(fake_session(object()), 'plate_det') == 5
     assert (seen['kind'], seen['name'], seen['version']) == ('video_objects', 'plate_det', '')
     assert seen['kind'] in ANALYSER_KINDS

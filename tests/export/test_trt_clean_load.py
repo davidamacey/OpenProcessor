@@ -27,7 +27,9 @@ def test_a_tf32_variable_in_the_builder_refuses_the_build(monkeypatch: pytest.Mo
         bk.refuse_build_environment()
 
 
-def test_a_clean_environment_builds(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_clean_environment_builds(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:  # smoke: a clean environment builds
     monkeypatch.delenv('NVIDIA_TF32_OVERRIDE', raising=False)
     bk.refuse_build_environment()
 

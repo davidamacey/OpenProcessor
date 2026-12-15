@@ -32,7 +32,9 @@ from src.services.embedding_spaces.encoder_guard import require_encoder_for, ser
 CROP = EncoderBuild(PE_CROP_MODEL, PE_CROP_SIZE)
 
 
-def test_a_space_of_the_serving_encoder_passes() -> None:
+def test_a_space_of_the_serving_encoder_passes() -> (
+    None
+):  # smoke: a space of the serving encoder passes
     require_encoder(
         project='p',
         space_key='k',
@@ -70,7 +72,9 @@ def test_a_space_with_no_registered_model_is_refused() -> None:
 
 
 @pytest.mark.asyncio
-async def test_the_default_spaces_of_a_new_project_pass_for_every_target() -> None:
+async def test_the_default_spaces_of_a_new_project_pass_for_every_target() -> (
+    None
+):  # smoke: the default spaces of a new project pass for every target
     await require_encoder_for(Target.ITEM, Target.BOX, Target.FRAME)
 
 
@@ -167,7 +171,7 @@ def test_workspaces_and_face_stay_pe_under_mobileclip(
 
 
 @pytest.mark.asyncio
-async def test_a_workspace_keeps_its_pe_spaces_under_mobileclip(
+async def test_a_workspace_keeps_its_pe_spaces_under_mobileclip(  # smoke: a workspace keeps its pe spaces under mobileclip
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(TritonModelConfig, 'CORE_ENCODER', 'mobileclip')

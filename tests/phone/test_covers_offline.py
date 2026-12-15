@@ -20,6 +20,7 @@ from src.schemas.curation.phone_covers import MAX_COVER_IDS, PhoneCoverRequest
 from src.schemas.curation.privacy_display import RedactBox
 from src.services.phone import covers
 from src.services.privacy.redact_boxes import PhotoRedaction
+from tests._fake_args import fake_session
 
 
 PROJECT = uuid.uuid4()
@@ -68,7 +69,9 @@ def world(monkeypatch: pytest.MonkeyPatch) -> _World:
 def _read(*ids: str) -> dict[str, tuple[int, bool]]:
     import asyncio
 
-    answer = asyncio.run(covers.read(None, PROJECT, PhoneCoverRequest(image_ids=list(ids))))  # type: ignore[arg-type]
+    answer = asyncio.run(
+        covers.read(fake_session(), PROJECT, PhoneCoverRequest(image_ids=list(ids)))
+    )
     return {c.image_id: (len(c.redact), c.redact_pending) for c in answer.items}
 
 

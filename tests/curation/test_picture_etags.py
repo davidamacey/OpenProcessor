@@ -12,6 +12,7 @@ import pytest
 
 from src.routers.curation import images
 from src.services.curation.derived_files import DerivedPhoto
+from tests._fake_args import fake_session
 
 
 BOX = [0.1, 0.2, 0.5, 0.6]
@@ -67,10 +68,10 @@ def scene(monkeypatch: pytest.MonkeyPatch) -> Scene:
 @pytest.mark.asyncio
 async def test_a_preview_has_a_new_etag_once_the_photo_is_edited_in_place(scene: Scene) -> None:
     request: Any = SimpleNamespace(headers={})
-    await images.crop_context_preview('c', request, None)  # type: ignore[arg-type]
-    await images.crop_context_preview('c', request, None)  # type: ignore[arg-type]
+    await images.crop_context_preview('c', request, fake_session())
+    await images.crop_context_preview('c', request, fake_session())
     scene.edit()
-    await images.crop_context_preview('c', request, None)  # type: ignore[arg-type]
+    await images.crop_context_preview('c', request, fake_session())
     before, again, after = scene.etags
     assert before == again
     assert after != before
@@ -81,8 +82,8 @@ async def test_a_region_thumbnail_has_a_new_etag_once_the_photo_is_edited_in_pla
     scene: Scene,
 ) -> None:
     request: Any = SimpleNamespace(headers={})
-    await images.crop_region_thumbnail('c', request, None, box_id='b1')  # type: ignore[arg-type]
+    await images.crop_region_thumbnail('c', request, fake_session(), box_id='b1')
     scene.edit()
-    await images.crop_region_thumbnail('c', request, None, box_id='b1')  # type: ignore[arg-type]
+    await images.crop_region_thumbnail('c', request, fake_session(), box_id='b1')
     before, after = scene.etags
     assert after != before

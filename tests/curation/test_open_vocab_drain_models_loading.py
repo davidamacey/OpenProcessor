@@ -12,6 +12,7 @@ from src.core.exceptions import EngineUnavailableError
 from src.services.curation import open_vocab_ingest
 from src.services.models import model_wait
 from src.tasks import jobs_c
+from tests._fake_args import fake_job_context
 
 
 LOADING = model_wait.ModelsState(
@@ -65,6 +66,9 @@ async def test_the_drain_waits_while_the_models_load_and_then_drains(
     monkeypatch.setattr(open_vocab_ingest, 'drain_pending', drain)
     monkeypatch.setattr(model_wait, 'read_models_state', read)
     ctx = Ctx()
-    assert await jobs_c.open_vocab_drain(ctx) == {'drained': 5, 'segmenter_down': 0}  # type: ignore[arg-type]
+    assert await jobs_c.open_vocab_drain(fake_job_context(ctx)) == {
+        'drained': 5,
+        'segmenter_down': 0,
+    }
     assert calls.n == 3
     assert any(stage == 'waiting_for_models' for _d, stage, _c in ctx.progresses)

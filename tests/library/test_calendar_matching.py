@@ -16,6 +16,7 @@ from src.core.exceptions import RequestRejectedError
 from src.db.repos import calendar_matches as repo
 from src.domain import calendar_matching as cm
 from src.services.library.calendar import matching
+from tests._fake_args import fake_session
 
 
 D = dt.date
@@ -477,7 +478,7 @@ def test_a_decision_records_that_the_person_made_it_and_when() -> None:
     from sqlalchemy.dialects import postgresql
 
     recorder = _Recorder()
-    asyncio.run(repo.set_state(recorder, PROJECT, uuid.uuid4(), 'accepted'))  # type: ignore[arg-type]
+    asyncio.run(repo.set_state(fake_session(recorder), PROJECT, uuid.uuid4(), 'accepted'))
     (statement,) = recorder.statements
     compiled = statement.compile(dialect=postgresql.dialect())
     assert compiled.params['decided_by'] == 'person'

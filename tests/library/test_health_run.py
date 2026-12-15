@@ -20,6 +20,7 @@ from src.config.job_kinds.library_source_scan import KINDS as SCAN_KINDS
 from src.services.jobs import front_outage
 from src.services.library import health_run
 from src.tasks.runtime.context import JobResult
+from tests._fake_args import fake_job_context
 
 
 if TYPE_CHECKING:
@@ -78,7 +79,7 @@ async def test_the_folder_sources_are_read_before_the_checks_and_only_the_folder
 ) -> None:
     world = World(JobResult({'missing': 0}))
     _install(monkeypatch, world)
-    done = await health_run.run(object())  # type: ignore[arg-type]
+    done = await health_run.run(fake_job_context(object()))
     assert world.calls == ['scan', 'check']
     assert world.scanned == ['photos']
     assert done.result == {'checked': 3}
@@ -90,7 +91,7 @@ async def test_a_cancelled_scan_ends_the_job_before_the_checks(
 ) -> None:
     world = World(JobResult({'cancelled': True}))
     _install(monkeypatch, world)
-    done = await health_run.run(object())  # type: ignore[arg-type]
+    done = await health_run.run(fake_job_context(object()))
     assert world.calls == ['scan']
     assert done.result == {'cancelled': True}
 
@@ -110,6 +111,6 @@ async def test_the_health_job_waits_out_a_front_restart(monkeypatch: pytest.Monk
 
     world.scan_sources = flaky  # type: ignore[assignment]
     _install(monkeypatch, world)
-    result = await health_run.run(SimpleNamespace(project_slug='p'))  # type: ignore[arg-type]
+    result = await health_run.run(fake_job_context(SimpleNamespace(project_slug='p')))
     assert result.result == {'checked': 3}
     assert failures['n'] == 0

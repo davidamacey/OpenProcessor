@@ -34,6 +34,7 @@ from src.schemas.curation.memories_profile import MemoriesProfileBody
 from src.services.library.memories.eligibility import Eligibility
 from src.services.library.memories.shots import Pool
 from src.services.library.prints import captions, picks
+from tests._fake_args import fake_session
 
 
 PROJECT = uuid.UUID(int=12)
@@ -538,7 +539,9 @@ def test_the_towns_of_a_set_of_photos_are_read_by_one_statement() -> None:
             SimpleNamespace(photo_key=9, locality='Sintra'),
         ]
     )
-    found = asyncio.run(library_place_reads.photo_towns(session, PROJECT, [9, 3, 3, 12]))  # type: ignore[arg-type]
+    found = asyncio.run(
+        library_place_reads.photo_towns(fake_session(session), PROJECT, [9, 3, 3, 12])
+    )
     assert found == {3: 'Lisbon', 9: 'Sintra'}
     ((statement, params),) = session.asked
     assert statement is library_place_reads.PHOTO_TOWNS_SQL
@@ -547,7 +550,7 @@ def test_the_towns_of_a_set_of_photos_are_read_by_one_statement() -> None:
 
 def test_no_photos_ask_nothing() -> None:
     session = _Session([])
-    assert asyncio.run(library_place_reads.photo_towns(session, PROJECT, [])) == {}  # type: ignore[arg-type]
+    assert asyncio.run(library_place_reads.photo_towns(fake_session(session), PROJECT, [])) == {}
     assert session.asked == []
 
 
@@ -647,7 +650,7 @@ def _words(
     source: PrintSource, given: list[picks.PrintPick] | None = None, **kw: Any
 ) -> captions.PrintWords:
     return asyncio.run(
-        captions.words_for(None, PROJECT, source, PICKS if given is None else given, **kw)  # type: ignore[arg-type]
+        captions.words_for(fake_session(), PROJECT, source, PICKS if given is None else given, **kw)
     )
 
 

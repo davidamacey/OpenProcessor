@@ -48,7 +48,7 @@ def test_the_stack_and_quality_fields_are_answered_by_their_families() -> None:
 
 
 def test_a_list_that_sends_neither_stack_nor_quality_never_refuses() -> None:
-    build(SCOPE, ListSpec(LibraryFilterSpec()))
+    assert build(SCOPE, ListSpec(LibraryFilterSpec())).where
 
 
 def test_an_empty_filter_builds_the_shown_list_of_the_project() -> None:

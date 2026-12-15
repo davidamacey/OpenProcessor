@@ -33,6 +33,7 @@ from src.services.library.video.analyse_window import (
     TrackBox,
     assemble_window,
 )
+from tests._fake_args import fake_session
 
 
 CAR = (0.1, 0.2, 0.4, 0.6)
@@ -199,7 +200,7 @@ def _store(tracks: list[TrackWrite], monkeypatch: pytest.MonkeyPatch) -> list[di
     monkeypatch.setattr(video_frames, 'upsert_distinct', upsert_distinct)
     asyncio.run(
         store_window(
-            _Session(),  # type: ignore[arg-type]
+            fake_session(_Session()),
             uuid.uuid4(),
             7,
             41,

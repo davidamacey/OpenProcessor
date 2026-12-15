@@ -9,6 +9,7 @@ import pytest
 from sqlalchemy.dialects import postgresql
 
 from src.db.repos.classes import ClassItemCounts, class_item_counts
+from tests._fake_args import fake_session
 
 
 class _Session:
@@ -34,7 +35,7 @@ async def test_the_counts_are_the_holdout_the_relabelled_and_the_validated_items
     project = uuid.uuid4()
     session = _Session([2, 7, 3])
 
-    counts = await class_item_counts(session, project, 5)  # type: ignore[arg-type]
+    counts = await class_item_counts(fake_session(session), project, 5)
 
     assert counts == ClassItemCounts(holdout=2, relabel=7, validated=3)
     assert counts.total == 9

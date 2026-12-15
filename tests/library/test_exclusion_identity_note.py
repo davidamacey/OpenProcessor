@@ -14,6 +14,7 @@ from src.db.repos import exclusion_review as review, exclusion_sweep as sweep_re
 from src.domain.embedding_spaces import EmbeddingSpaceError
 from src.domain.exclusion_identity import LOW_IDENTITY_NOTE, IdentityRule
 from src.services.library import exclusion_identity as svc
+from tests._fake_args import fake_session
 
 
 if TYPE_CHECKING:
@@ -57,7 +58,7 @@ def _world(
 
 
 def _note() -> str | None:
-    return asyncio.run(svc.identity_note(None, PROJECT, RULE))  # type: ignore[arg-type]
+    return asyncio.run(svc.identity_note(fake_session(), PROJECT, RULE))
 
 
 def test_a_person_of_masked_looking_faces_is_named_in_the_rules_answer(

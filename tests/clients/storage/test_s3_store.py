@@ -260,7 +260,9 @@ def test_a_versioned_bucket_is_refused(status: str) -> None:
         store.check_unversioned()
 
 
-def test_a_bucket_that_never_had_versioning_is_accepted() -> None:
+def test_a_bucket_that_never_had_versioning_is_accepted() -> (
+    None
+):  # smoke: a bucket that never had versioning is accepted
     store, stubber = _stubbed()
     stubber.add_response('get_bucket_versioning', {}, {'Bucket': BUCKET})
     store.check_unversioned()

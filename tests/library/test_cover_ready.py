@@ -22,6 +22,7 @@ from src.db.repos import (
     library_place_reads as place_reads,
     meaning_reads,
 )
+from tests._fake_args import fake_session
 
 
 class _Capture:
@@ -50,7 +51,9 @@ def test_a_place_cover_is_the_newest_ready_photo_of_the_group(level: Any) -> Non
 
 def test_an_event_cover_is_the_first_ready_photo_by_time() -> None:
     session = _Capture()
-    asyncio.run(library_event_reads.member_summaries(session, [1], ['s.project_id = :p'], {}))  # type: ignore[arg-type]
+    asyncio.run(
+        library_event_reads.member_summaries(fake_session(session), [1], ['s.project_id = :p'], {})
+    )
     [sql] = session.statements
     assert f'FILTER (WHERE {COVER_READY})' in sql
     assert sql.index('FILTER') < sql.index('AS cover')
@@ -59,7 +62,9 @@ def test_an_event_cover_is_the_first_ready_photo_by_time() -> None:
 def test_a_memory_cover_prefers_a_ready_photo_before_any_other_rule() -> None:
     session = _Capture()
     asyncio.run(
-        library_memory_views.eligible_covers(session, _PROJECT, [1], ['s.project_id = :p'], {})  # type: ignore[arg-type]
+        library_memory_views.eligible_covers(
+            fake_session(session), _PROJECT, [1], ['s.project_id = :p'], {}
+        )
     )
     [sql] = session.statements
     order = sql[sql.index('ORDER BY m.entity_key') :]
@@ -74,7 +79,9 @@ def test_an_album_first_photo_cover_is_a_ready_photo() -> None:
 
 def test_a_thing_cover_is_a_ready_photo() -> None:
     session = _Capture()
-    asyncio.run(meaning_reads.cover_photos(session, _PROJECT, [1], ['s.hidden IS FALSE'], {}))  # type: ignore[arg-type]
+    asyncio.run(
+        meaning_reads.cover_photos(fake_session(session), _PROJECT, [1], ['s.hidden IS FALSE'], {})
+    )
     [sql] = session.statements
     assert f'AND {COVER_READY}' in sql
 

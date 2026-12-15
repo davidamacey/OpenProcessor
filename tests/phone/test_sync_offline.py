@@ -14,6 +14,7 @@ from typing import Any
 from src.db.queries.library_filter.objects import LibraryScope
 from src.domain.library_visibility import ARCHIVED, SHOWN, VISIBILITY_SQL, ActiveRule
 from src.services.phone import view
+from tests._fake_args import fake_session
 
 
 PROJECT = uuid.UUID(int=3)
@@ -67,7 +68,7 @@ def test_a_hide_rule_adds_the_view_clauses_and_a_show_less_rule_adds_none() -> N
 
 def test_the_keys_are_read_in_one_statement_by_the_primary_key() -> None:
     session = _Session([5, 3])
-    kept = asyncio.run(view.phone_view_keys(session, _scope(PERSON), [3, 5, 9, 3]))  # type: ignore[arg-type]
+    kept = asyncio.run(view.phone_view_keys(fake_session(session), _scope(PERSON), [3, 5, 9, 3]))
     assert kept == {3, 5}
     ((sql, params),) = session.asked
     assert 's.photo_key = ANY(CAST(:keys AS bigint[]))' in sql
@@ -77,7 +78,7 @@ def test_the_keys_are_read_in_one_statement_by_the_primary_key() -> None:
 
 def test_no_keys_reads_nothing() -> None:
     session = _Session([1])
-    assert asyncio.run(view.phone_view_keys(session, _scope(), [])) == set()  # type: ignore[arg-type]
+    assert asyncio.run(view.phone_view_keys(fake_session(session), _scope(), [])) == set()
     assert session.asked == []
 
 
@@ -480,7 +481,9 @@ def test_a_rule_write_that_cannot_queue_the_job_is_logged_not_raised(monkeypatch
 
     monkeypatch.setattr(marks_job, 'start_job', refuse)
     change = marks_job.change(uuid.uuid4(), None)
-    asyncio.run(marks_job.start_rule_marks(object(), PROJECT, [change]))  # type: ignore[arg-type]
+    assert (
+        asyncio.run(marks_job.start_rule_marks(fake_session(object()), PROJECT, [change])) is None
+    )
 
 
 def test_a_stream_or_a_reset_naming_an_unknown_kind_is_the_served_422_sync_type_unknown() -> None:

@@ -16,6 +16,7 @@ from src.domain.graph_model import Residence
 from src.domain.graph_places import FREQUENT, HOME, INFERRED, SETTING, PlaceFact, StoredPlace
 from src.domain.library_events import Interpolation
 from src.services.library import events, settings
+from tests._fake_args import fake_session
 
 
 if TYPE_CHECKING:
@@ -68,7 +69,7 @@ def world(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
 
 
 async def _model(policy: str = 'store'):
-    return await events.home_model(_Session(), PROJECT, policy)  # type: ignore[arg-type]
+    return await events.home_model(fake_session(_Session()), PROJECT, policy)
 
 
 @pytest.mark.asyncio

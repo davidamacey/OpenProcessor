@@ -33,6 +33,7 @@ from src.services.erasure import files
 from src.services.library import export_tags
 from src.services.library.metadata import sidecars
 from src.tasks.runtime.context import JobResult, Paused
+from tests._fake_args import fake_job_context
 
 
 def _naive(year: int, month: int, day: int, hour: int, minute: int, second: int) -> dt.datetime:
@@ -307,7 +308,7 @@ async def test_the_job_walks_every_edited_photo_in_lists_of_512_and_checkpoints_
     job_world: SimpleNamespace,
 ) -> None:
     ctx = _Ctx({'selection': None, 'max_key': 1200})
-    result = await sidecars.run_job(ctx)  # type: ignore[arg-type]
+    result = await sidecars.run_job(fake_job_context(ctx))
     assert isinstance(result, JobResult)
     assert result.result == {'written': 1200, 'skipped': 0, 'failed': 0}
     assert [len(c) for c in job_world.front.calls] == [512, 512, 176]
@@ -320,10 +321,10 @@ async def test_a_pause_stops_after_a_list_and_a_resume_continues_after_the_check
 ) -> None:
     first = _Ctx({'selection': None, 'max_key': None})
     first.pause_after = 1
-    assert isinstance(await sidecars.run_job(first), Paused)  # type: ignore[arg-type]
+    assert isinstance(await sidecars.run_job(fake_job_context(first)), Paused)
     assert len(job_world.front.calls) == 1
     again = _Ctx({'selection': None, 'max_key': None}, resume=first.checkpoints[-1])
-    result = await sidecars.run_job(again)  # type: ignore[arg-type]
+    result = await sidecars.run_job(fake_job_context(again))
     assert isinstance(result, JobResult)
     assert result.result == {'written': 1200, 'skipped': 0, 'failed': 0}
     assert job_world.front.calls[1][0] == 'source/photos/513.jpg'
@@ -336,7 +337,7 @@ async def test_a_photo_the_front_refused_is_counted_failed_and_the_job_ends_with
 ) -> None:
     job_world.front.fail = {'source/photos/3.jpg'}
     job_world.edited = [1, 2, 3]
-    result = await sidecars.run_job(_Ctx({'selection': None, 'max_key': None}))  # type: ignore[arg-type]
+    result = await sidecars.run_job(fake_job_context(_Ctx({'selection': None, 'max_key': None})))
     assert isinstance(result, JobResult)
     assert result.result == {'written': 2, 'skipped': 0, 'failed': 1}
     assert result.with_errors is True
@@ -346,7 +347,7 @@ async def test_a_photo_the_front_refused_is_counted_failed_and_the_job_ends_with
 async def test_a_photo_ingested_after_the_job_started_is_not_exported(
     job_world: SimpleNamespace,
 ) -> None:
-    result = await sidecars.run_job(_Ctx({'selection': None, 'max_key': 600}))  # type: ignore[arg-type]
+    result = await sidecars.run_job(fake_job_context(_Ctx({'selection': None, 'max_key': 600})))
     assert isinstance(result, JobResult)
     assert result.result == {'written': 600, 'skipped': 0, 'failed': 0}
 
@@ -376,7 +377,7 @@ async def test_with_the_export_on_a_named_face_alone_gets_a_sidecar_with_its_reg
     faces_world: SimpleNamespace,
 ) -> None:
     faces_world.export = True
-    result = await sidecars.run_job(_Ctx({'selection': None, 'max_key': None}))  # type: ignore[arg-type]
+    result = await sidecars.run_job(fake_job_context(_Ctx({'selection': None, 'max_key': None})))
     assert isinstance(result, JobResult)
     assert faces_world.front.calls == [['source/photos/1.jpg', 'source/photos/2.jpg']]
     by_key = {i.key: i.tags for i in faces_world.front.items}
@@ -390,7 +391,7 @@ async def test_with_the_export_on_a_named_face_alone_gets_a_sidecar_with_its_reg
 async def test_with_the_export_off_no_region_is_written_and_a_named_face_alone_is_not_walked(
     faces_world: SimpleNamespace,
 ) -> None:
-    result = await sidecars.run_job(_Ctx({'selection': None, 'max_key': None}))  # type: ignore[arg-type]
+    result = await sidecars.run_job(fake_job_context(_Ctx({'selection': None, 'max_key': None})))
     assert isinstance(result, JobResult)
     assert faces_world.front.calls == [['source/photos/1.jpg']]
     assert all(REGION_TAG not in i.tags for i in faces_world.front.items)

@@ -18,6 +18,7 @@ from src.db.repos import vlm_work
 from src.db.repos.vlm_work import PendingCrop
 from src.services.curation.vlm_policy import VlmPolicy
 from src.services.curation.vlm_scope import scope_filter
+from tests._fake_args import fake_session
 
 
 PROJECT = uuid.UUID('00000000-0000-4000-8000-000000000001')
@@ -50,7 +51,7 @@ async def _statement(**over: Any) -> tuple[str, dict[str, Any]]:
         'retry_cutoff': CUTOFF,
         **over,
     }
-    await vlm_work.pending_ids(session, PROJECT, **args)  # type: ignore[arg-type]
+    await vlm_work.pending_ids(fake_session(session), PROJECT, **args)
     return session.sql[0], session.params[0]
 
 

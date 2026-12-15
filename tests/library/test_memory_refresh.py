@@ -26,6 +26,7 @@ from src.schemas.curation.library_create import (
 )
 from src.services.library.memories import builder, detail, edits, refresh
 from src.services.library.memories.candidates import BuildContext, Candidate, Producer
+from tests._fake_args import fake_job_context, fake_session
 
 
 DAY = dt.date(2026, 11, 27)
@@ -186,9 +187,7 @@ def _memory(kind: str = 'trip', subject: str | None = 'trip:7') -> Any:
 
 
 def _start(memory_id: str | None = None) -> str:
-    return asyncio.run(
-        refresh.start(None, PROJECT, memory_id or str(uuid.uuid4()))  # type: ignore[arg-type]
-    )
+    return asyncio.run(refresh.start(fake_session(), PROJECT, memory_id or str(uuid.uuid4())))
 
 
 def test_the_refresh_queues_one_job_for_the_memory_by_its_subject(
@@ -291,9 +290,12 @@ def test_the_job_rebuilds_the_one_memory_and_reports_a_candidate_that_went_away(
     monkeypatch.setattr(refresh.builder, 'refresh_one', one)
     monkeypatch.setattr(refresh.document, 'load_set', none)
     ctx = SimpleNamespace(params={'kind': 'trip', 'subject': 'trip:7'})
-    assert asyncio.run(refresh.run_refresh_job(ctx)) == {'refreshed': 1, 'skipped': None}  # type: ignore[arg-type]
+    assert asyncio.run(refresh.run_refresh_job(fake_job_context(ctx))) == {
+        'refreshed': 1,
+        'skipped': None,
+    }
     found['done'] = False
-    assert asyncio.run(refresh.run_refresh_job(ctx)) == {  # type: ignore[arg-type]
+    assert asyncio.run(refresh.run_refresh_job(fake_job_context(ctx))) == {
         'refreshed': 0,
         'skipped': 'candidate_gone',
     }

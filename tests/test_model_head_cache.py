@@ -97,7 +97,9 @@ async def test_a_stored_iou_on_a_model_that_became_a_top_k_head_is_refused_namin
 
 
 @pytest.mark.asyncio
-async def test_the_settings_a_head_can_take_and_a_model_not_served_pass(repo: Path) -> None:
+async def test_the_settings_a_head_can_take_and_a_model_not_served_pass(
+    repo: Path,
+) -> None:  # smoke: the settings a head can take and a model not served pass
     write_model(repo, 'top_k', TOPK)
     await service.refuse_stored_unusable(
         {

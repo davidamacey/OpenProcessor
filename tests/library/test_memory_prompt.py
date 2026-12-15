@@ -27,6 +27,7 @@ from src.services.library.memories import from_prompt as fp
 from src.services.library.memories.eligibility import Eligibility
 from src.services.library.memories.shots import Pool
 from src.services.library.query import BuiltList
+from tests._fake_args import fake_session
 
 
 if TYPE_CHECKING:
@@ -439,7 +440,7 @@ def test_the_route_queues_the_job_with_the_words_and_the_length(
 ) -> None:
     asked = _start(monkeypatch, on=True)
     body = MemoryFromPromptRequest(prompt='  the   beach\nin summer ', length='long')
-    got = asyncio.run(fp.start(None, PROJECT, body))  # type: ignore[arg-type]
+    got = asyncio.run(fp.start(fake_session(), PROJECT, body))
     assert got == str(uuid.UUID(int=9))
     assert asked['kind'] == 'library_memory_from_prompt'
     assert asked['params'] == {'prompt': 'the beach in summer', 'length': 'long'}
@@ -450,11 +451,15 @@ def test_the_route_refuses_while_memories_are_off_and_for_blank_words(
 ) -> None:
     asked = _start(monkeypatch, on=False)
     with pytest.raises(RequestRejectedError) as off:
-        asyncio.run(fp.start(None, PROJECT, MemoryFromPromptRequest(prompt='x', length='short')))  # type: ignore[arg-type]
+        asyncio.run(
+            fp.start(fake_session(), PROJECT, MemoryFromPromptRequest(prompt='x', length='short'))
+        )
     assert off.value.status_code == 409
     _start(monkeypatch, on=True)
     with pytest.raises(RequestRejectedError) as blank:
-        asyncio.run(fp.start(None, PROJECT, MemoryFromPromptRequest(prompt='   ', length='short')))  # type: ignore[arg-type]
+        asyncio.run(
+            fp.start(fake_session(), PROJECT, MemoryFromPromptRequest(prompt='   ', length='short'))
+        )
     assert blank.value.status_code == 422
     assert asked == {}
 

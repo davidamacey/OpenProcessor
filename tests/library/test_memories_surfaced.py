@@ -18,6 +18,7 @@ from src.schemas.curation.library_create import MemoriesQuery
 from src.services.library.memories import detail
 from src.services.library.memories.eligibility import Eligibility
 from src.services.privacy.redact_boxes import PhotoRedaction
+from tests._fake_args import fake_session
 
 
 if TYPE_CHECKING:
@@ -95,7 +96,7 @@ def test_the_list_sets_surfaced_only_for_a_memory_picked_on_the_librarys_day(
     monkeypatch.setattr(detail.library_settings, 'day_of', lambda _values: DAY)
     monkeypatch.setattr(detail.memory_surfaced, 'picks_of_days', picks)
 
-    answer = asyncio.run(detail.list_memories(None, PROJECT, MemoriesQuery(limit=10)))  # type: ignore[arg-type]
+    answer = asyncio.run(detail.list_memories(fake_session(), PROJECT, MemoriesQuery(limit=10)))
 
     assert asked == [[DAY]]  # one read for the page, for the library's day
     by_title = {m.title: m.surfaced for m in answer.memories}

@@ -34,6 +34,7 @@ from src.services.face_identity.grouping import (
     read_world,
     write_chunk,
 )
+from tests._fake_args import fake_session
 
 
 DIM = 32
@@ -408,11 +409,11 @@ def test_a_person_an_exclusion_rule_names_anchors_its_faces_at_its_chain_end(
     monkeypatch.setattr(repo, 'persons', persons)
     monkeypatch.setattr(repo, 'persons_under_forget', none)
     monkeypatch.setattr(repo, 'persons_named_by_rules', ruled)
-    decisions = asyncio.run(read_decisions(None, uuid.UUID(int=1)))  # type: ignore[arg-type]
+    decisions = asyncio.run(read_decisions(fake_session(), uuid.UUID(int=1)))
     assert decisions.anchored_persons == {2}
     monkeypatch.setattr(repo, 'persons', lambda _s, _p: none(_s, _p))
     monkeypatch.setattr(repo, 'persons_named_by_rules', lambda _s, _p: none(_s, _p))
-    assert asyncio.run(read_decisions(None, uuid.UUID(int=1))).anchored_persons == set()  # type: ignore[arg-type]
+    assert asyncio.run(read_decisions(fake_session(), uuid.UUID(int=1))).anchored_persons == set()
 
 
 @pytest.mark.db

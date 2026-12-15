@@ -13,6 +13,7 @@ import pytest
 
 from src.db.repos import photo_reads
 from src.services.curation.assist_loop import views
+from tests._fake_args import fake_session
 
 
 RUN = uuid.UUID(int=1)
@@ -50,7 +51,7 @@ async def test_members_serve_their_thumbnail_with_the_content_cache_key(
 
     node = SimpleNamespace(level=1, snapshot_storage_key='k')
     page = await views.member_page(
-        object(),  # type: ignore[arg-type]
+        fake_session(object()),
         node,  # type: ignore[arg-type]
         RUN,
         'slug',

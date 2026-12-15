@@ -20,6 +20,7 @@ from src.services.curation.derived_files import CropCut, DerivedBusyError, Deriv
 from src.services.face_identity import assignment, grouping
 from src.services.library.people import face_thumbs, faces
 from src.tasks.runtime.context import Paused, Yield
+from tests._fake_args import fake_job_context
 
 
 if TYPE_CHECKING:
@@ -226,7 +227,7 @@ def test_a_grouping_run_starts_the_face_thumbnail_job_after_it(
     monkeypatch.setattr(grouping, 'current_project_key', lambda: 1)
     monkeypatch.setattr(grouping, 'start_people_build', build)
     monkeypatch.setattr(grouping.face_thumbs, 'start_after_job', start)
-    asyncio.run(grouping.run_group_job(_Ctx()))  # type: ignore[arg-type]
+    asyncio.run(grouping.run_group_job(fake_job_context(_Ctx())))
     assert started == [(uuid.UUID(int=7), _Ctx.job_id)]
     assert len(built) == builds
 
@@ -257,7 +258,7 @@ def test_an_assignment_that_placed_faces_starts_the_face_thumbnail_job(
     monkeypatch.setattr(assignment.repo, 'pending_photos', pending)
     monkeypatch.setattr(assignment, 'assign_new_faces', assign)
     monkeypatch.setattr(assignment.face_thumbs, 'start_after_job', start)
-    asyncio.run(assignment.run_assign_job(_Ctx()))  # type: ignore[arg-type]
+    asyncio.run(assignment.run_assign_job(fake_job_context(_Ctx())))
     assert len(started) == starts
 
 
@@ -331,7 +332,7 @@ def test_a_run_opens_one_engine_pool_and_every_cut_of_it_uses_that_pool(
     from src.app.resources import AppResources
 
     ctx = _RunCtx()
-    result = asyncio.run(face_thumbs.run_job(ctx))  # type: ignore[arg-type]
+    result = asyncio.run(face_thumbs.run_job(fake_job_context(ctx)))
     assert ctx.clients == [face_thumbs.ENGINE_CLIENT]
     assert [pool for _, pool in run['cuts']] == [POOL] * 4
     assert AppResources.frame_engine_pool is None
@@ -342,7 +343,7 @@ def test_a_run_yields_after_its_slice_with_its_cursor_and_the_next_delivery_goes
     run: dict[str, Any],
 ) -> None:
     first = _RunCtx(slice_after=2)
-    outcome = asyncio.run(face_thumbs.run_job(first))  # type: ignore[arg-type]
+    outcome = asyncio.run(face_thumbs.run_job(fake_job_context(first)))
     assert isinstance(outcome, Yield)
     assert first.checkpoints[-1] == {
         'after': 4,
@@ -350,7 +351,7 @@ def test_a_run_yields_after_its_slice_with_its_cursor_and_the_next_delivery_goes
     }
     run['after'].clear()
     second = _RunCtx(resume_from=first.checkpoints[-1])
-    result = asyncio.run(face_thumbs.run_job(second))  # type: ignore[arg-type]
+    result = asyncio.run(face_thumbs.run_job(fake_job_context(second)))
     assert run['after'][0] == 4
     assert result == {'faces': 8, 'photos': 8, 'skipped': 0, 'face_key_max': 8}
 
@@ -358,7 +359,7 @@ def test_a_run_yields_after_its_slice_with_its_cursor_and_the_next_delivery_goes
 def test_a_pause_returns_at_a_page_boundary_and_keeps_the_cursor(run: dict[str, Any]) -> None:
     ctx = _RunCtx()
     ctx.pause = True
-    assert isinstance(asyncio.run(face_thumbs.run_job(ctx)), Paused)  # type: ignore[arg-type]
+    assert isinstance(asyncio.run(face_thumbs.run_job(fake_job_context(ctx))), Paused)
     assert run['cuts'] == []
 
 

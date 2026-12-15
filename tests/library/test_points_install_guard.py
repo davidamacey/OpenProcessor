@@ -17,6 +17,7 @@ from src.domain import points_of_interest as poi
 from src.schemas.curation.library_points import PointsInstallRequest
 from src.services import points_fetch
 from src.services.library import points_job
+from tests._fake_args import fake_job_context, fake_session
 
 
 WORLD = poi.version_of(points_fetch.RELEASE, None)
@@ -75,7 +76,7 @@ def _loaded(
 
 
 def _start(countries: list[str] | None) -> Any:
-    return asyncio.run(points_job.start(None, PointsInstallRequest(countries=countries)))  # type: ignore[arg-type]
+    return asyncio.run(points_job.start(fake_session(), PointsInstallRequest(countries=countries)))
 
 
 @pytest.mark.parametrize(
@@ -137,5 +138,5 @@ def test_the_job_of_a_version_already_loaded_downloads_and_loads_nothing(
     monkeypatch.setattr(points_job.points_fetch, 'main', fetch)
     monkeypatch.setattr(points_job.points_load, 'load', load)
     ctx = SimpleNamespace(params={'countries': ['FR']})
-    done = asyncio.run(points_job.run_points_job(ctx))  # type: ignore[arg-type]
+    done = asyncio.run(points_job.run_points_job(fake_job_context(ctx)))
     assert done == {'version': FRANCE, 'already_loaded': True}

@@ -76,7 +76,7 @@ async def test_the_seed_exits_on_a_store_of_another_database(
 
 
 @pytest.mark.asyncio
-async def test_the_seed_accepts_a_store_of_its_own_projects(
+async def test_the_seed_accepts_a_store_of_its_own_projects(  # smoke: the seed accepts a store of its own projects
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _folder(tmp_path, 1, with_file=True)

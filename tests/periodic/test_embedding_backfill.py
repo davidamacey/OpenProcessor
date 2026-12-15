@@ -19,6 +19,7 @@ from src.domain import vector_index as tick_vector_index
 from src.domain.embedding_spaces import EmbeddingSpaceError, Role, Status, Target, VectorIndexSpec
 from src.services.embedding_spaces.reindex import ReindexMode
 from src.services.periodic import embedding_backfill as tick
+from tests._fake_args import fake_session
 
 
 PROJECT = uuid.UUID(int=9)
@@ -357,7 +358,7 @@ async def test_a_subject_with_a_gap_row_is_not_a_hole_the_beat_starts_a_job_for(
     monkeypatch.setattr(tick.reads, 'page_docs', pages.page_docs)
     one = space('second-frame')
 
-    assert await tick.has_hole_to_fill(object(), PROJECT, one) is expected  # type: ignore[arg-type]
+    assert await tick.has_hole_to_fill(fake_session(object()), PROJECT, one) is expected
     assert pages.asked[0]['skip_gapped_in'] == one.id
 
 

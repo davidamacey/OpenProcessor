@@ -15,6 +15,7 @@ from unittest.mock import AsyncMock
 from src.db.repos import cluster_card_reads as reads
 from src.services.curation import cluster_cards
 from src.services.curation.cluster_cards import ClusterListParams, list_cluster_cards
+from tests._fake_args import fake_session
 
 
 if TYPE_CHECKING:
@@ -135,7 +136,7 @@ def params(**over: Any) -> ClusterListParams:
 async def list_cards(monkeypatch: Any, rows: list[reads.CardRow], **over: Any) -> dict[str, Any]:
     """The response as the wire dict, over a record holding ``rows``."""
     patch_record(monkeypatch, Record(rows))
-    return dict(await list_cluster_cards(None, params(**over)))  # type: ignore[arg-type]
+    return dict(await list_cluster_cards(fake_session(), params(**over)))
 
 
 async def cards_by_id(

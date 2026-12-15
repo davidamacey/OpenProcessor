@@ -20,6 +20,7 @@ from src.db.repos import library_zip as zip_repo
 from src.db.repos.library_sidecars import SidecarRow
 from src.domain.sidecar_tags import ExportTemplate
 from src.services.library import export_tags, zip_job, zip_redaction, zip_tags
+from tests._fake_args import fake_job_context
 from tests.library._zip_world import (
     PROJECT_KEY,
     SOURCE_BYTES,
@@ -110,7 +111,9 @@ class World:
         return zip_redaction.Burned(stored, '.jpg')
 
     async def run(self, location: str = 'keep', **params: Any) -> Any:
-        return await zip_job.run_zip_job(Ctx({'location': location, 'sidecars': False, **params}))  # type: ignore[arg-type]
+        return await zip_job.run_zip_job(
+            fake_job_context(Ctx({'location': location, 'sidecars': False, **params}))
+        )
 
     def asked_for(self, photo: int) -> Any:
         found = [i for i in self.front.asked if i.key.endswith(self._tail(photo))]
@@ -396,9 +399,9 @@ async def test_a_share_zip_holds_no_person_name_and_no_keyword_in_any_entry(
     world.paths = {1: ['Travel/Portugal'], 2: ['Travel/Portugal']}
     world.sources = {2: world.burned(2)}
     ctx = Ctx({'location': choice, 'sidecars': True, 'embed_tags': True})
-    order = await zip_job._ordered(ctx, uuid.uuid4())  # type: ignore[arg-type]
+    order = await zip_job._ordered(fake_job_context(ctx), uuid.uuid4())
     result = await zip_job._write_zip(
-        ctx,  # type: ignore[arg-type]
+        fake_job_context(ctx),
         uuid.uuid4(),
         PROJECT_KEY,
         order,

@@ -104,7 +104,9 @@ def test_the_allow_list_refuses_every_key_of_the_store_bucket(key: str) -> None:
     config.check('imgs', key)
 
 
-def test_a_local_store_names_no_bucket(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_local_store_names_no_bucket(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:  # smoke: a local store names no bucket
     monkeypatch.setenv('OP_STORAGE_URL', 'file:///data/store')
     S3Config.from_env().check(STORE_BUCKET, PENDING)
 

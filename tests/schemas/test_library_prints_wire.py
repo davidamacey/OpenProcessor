@@ -143,7 +143,8 @@ def test_a_source_with_two_forms_or_none_is_refused(body: dict[str, Any]) -> Non
     ],
 )
 def test_each_one_form_of_a_source_is_accepted(body: dict[str, Any]) -> None:
-    wire.PrintSource.model_validate(body)
+    source = wire.PrintSource.model_validate(body)
+    assert source.model_dump(mode='json', exclude_unset=True) == body
 
 
 def test_a_range_that_ends_before_it_starts_is_refused() -> None:
@@ -259,7 +260,10 @@ def test_a_box_with_its_corners_reversed_is_refused() -> None:
 
 
 def test_a_slot_in_the_bleed_may_start_below_zero() -> None:
-    wire.PrintSlot.model_validate({**sample(wire.PrintSlot), 'box_mm': [-3.0, -3.0, 213.0, 100.0]})
+    slot = wire.PrintSlot.model_validate(
+        {**sample(wire.PrintSlot), 'box_mm': [-3.0, -3.0, 213.0, 100.0]}
+    )
+    assert list(slot.box_mm) == [-3.0, -3.0, 213.0, 100.0]
 
 
 def test_a_stale_slot_has_no_photo_and_no_resolution() -> None:

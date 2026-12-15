@@ -21,6 +21,7 @@ from src.domain.region_text import BoxTextQuery
 from src.schemas.curation.library_organise import LibraryFilter
 from src.services.curation.region_text_search import ResolvedBoxText
 from src.services.library import plate_text_filter as served, query, search
+from tests._fake_args import fake_session
 
 
 PROJECT = uuid.UUID(int=5)
@@ -182,13 +183,13 @@ async def _refusal(call: Any) -> dict[str, str]:
 async def test_a_plate_is_folded_as_stored_so_a_hyphen_and_a_confusable_do_not_matter(
     library: Any,
 ) -> None:
-    await served.resolve(None, PROJECT, 'AB-O12', 'exact')  # type: ignore[arg-type]
+    await served.resolve(fake_session(), PROJECT, 'AB-O12', 'exact')
     assert library['seen'] == [BoxTextQuery(keys=('A8012',))], 'the key of the fold: B reads as 8'
 
 
 @pytest.mark.asyncio
 async def test_fuzzy_asks_the_two_edit_probe_with_the_folded_key(library: Any) -> None:
-    await served.resolve(None, PROJECT, 'ab 12 cd', 'fuzzy')  # type: ignore[arg-type]
+    await served.resolve(fake_session(), PROJECT, 'ab 12 cd', 'fuzzy')
     assert library['seen'] == [BoxTextQuery(near=('A812C0', 2))]
 
 
@@ -201,7 +202,7 @@ async def test_a_plate_filter_is_400_plate_text_off_while_the_mode_is_off(
         library['row'] = 'off'
     else:
         monkeypatch.setenv('OP_PLATE_TEXT_MAX_MODE', 'off')
-    detail = await _refusal(served.resolve(None, PROJECT, 'ABC123', 'exact'))  # type: ignore[arg-type]
+    detail = await _refusal(served.resolve(fake_session(), PROJECT, 'ABC123', 'exact'))
     assert detail['error'] == 'plate_text_off'
     assert library['seen'] == []
 
@@ -219,7 +220,7 @@ async def test_a_plate_filter_is_400_plate_text_off_while_the_mode_is_off(
 async def test_a_text_the_search_cannot_take_is_a_coded_400(
     library: Any, text: str, match: Any, code: str
 ) -> None:
-    assert (await _refusal(served.resolve(None, PROJECT, text, match)))['error'] == code  # type: ignore[arg-type]
+    assert (await _refusal(served.resolve(fake_session(), PROJECT, text, match)))['error'] == code
 
 
 @pytest.mark.asyncio
@@ -230,25 +231,25 @@ async def test_a_search_that_reaches_its_cap_says_to_narrow_it(
         return ResolvedBoxText(BoxTextQuery(folds=()), total_unknown=True)
 
     monkeypatch.setattr(served, 'read_candidates', capped)
-    detail = await _refusal(served.resolve(None, PROJECT, 'ABC123', 'fuzzy'))  # type: ignore[arg-type]
+    detail = await _refusal(served.resolve(fake_session(), PROJECT, 'ABC123', 'fuzzy'))
     assert detail == {'error': 'plate_text_too_many', 'message': served.TOO_MANY_SENTENCE}
 
 
 @pytest.mark.asyncio
 async def test_a_typed_query_names_the_whole_text_and_each_word_as_plates(library: Any) -> None:
-    folds = await served.typed_folds(None, PROJECT, 'my ABC-123 car')  # type: ignore[arg-type]
+    folds = await served.typed_folds(fake_session(), PROJECT, 'my ABC-123 car')
     assert folds == ('MYABC123CAR', 'ABC123', 'CAR')
 
 
 @pytest.mark.asyncio
 async def test_a_word_under_three_characters_names_no_plate(library: Any) -> None:
-    assert await served.typed_folds(None, PROJECT, 'a1') == ()  # type: ignore[arg-type]
+    assert await served.typed_folds(fake_session(), PROJECT, 'a1') == ()
 
 
 @pytest.mark.asyncio
 async def test_a_typed_query_names_no_plate_while_the_mode_is_off(library: Any) -> None:
     library['row'] = 'off'
-    assert await served.typed_folds(None, PROJECT, 'ABC-123') == ()  # type: ignore[arg-type]
+    assert await served.typed_folds(fake_session(), PROJECT, 'ABC-123') == ()
 
 
 @pytest.mark.asyncio
