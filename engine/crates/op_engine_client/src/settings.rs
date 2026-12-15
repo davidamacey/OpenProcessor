@@ -73,23 +73,3 @@ impl EngineSettings {
         Ok(())
     }
 }
-
-/// Where the model server is.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ModelServerSettings {
-    /// `host:port` or a URI.
-    pub url: String,
-}
-
-impl ModelServerSettings {
-    /// `OP_FRAME_ENGINE_URL` (default [`DEFAULT_ENGINE_URL`]): the engine is the model server.
-    ///
-    /// # Errors
-    ///
-    /// [`EnvError`] naming the key when the value is not Unicode.
-    pub fn from_env(env: &Env) -> Result<Self, EnvError> {
-        Ok(Self {
-            url: address(env, "OP_FRAME_ENGINE_URL", DEFAULT_ENGINE_URL)?,
-        })
-    }
-}

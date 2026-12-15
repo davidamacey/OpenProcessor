@@ -526,6 +526,7 @@ pub struct PhoneConfig {
 }
 
 /// What `GET .../phone/connect` serves for the QR code.
+#[cfg(test)]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
@@ -540,6 +541,7 @@ pub struct PhoneConnect {
 }
 
 /// The answer of the web page's device-connect call: where the page sends the person.
+#[cfg(test)]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
@@ -550,6 +552,7 @@ pub struct DeviceConnectAnswer {
 
 /// What the web page posts to `POST /curation/account/devices/connect` (the app builds the query
 /// of the connect page from the same fields, so it holds the type).
+#[cfg(test)]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
@@ -715,6 +718,7 @@ pub struct PhoneDevice {
 }
 
 /// The sentences the Phones page and its two dialogs show beyond a phone's own state words.
+#[cfg(test)]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
@@ -728,6 +732,7 @@ pub struct PhoneScreenWords {
 }
 
 /// What `GET .../phone/devices` answers.
+#[cfg(test)]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]

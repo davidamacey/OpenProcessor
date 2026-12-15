@@ -122,6 +122,7 @@ pub const ALL: [&str; 31] = [
 /// (a test pins the two). `crop_copy` and `crop_jpeg` are also the stages of a request's own
 /// crop cuts, counted under `detect` with the detection crops; `blur` is the detection boxes'
 /// sharpness.
+#[cfg(test)]
 pub const STAGE_BRANCH: [(&str, &str); 31] = [
     (QUEUE, "always"),
     (BUDGET, "always"),

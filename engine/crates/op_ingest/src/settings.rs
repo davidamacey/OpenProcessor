@@ -17,9 +17,6 @@ use crate::disk_space::DiskThresholds;
 pub const MAX_IMAGES_KEY: &str = "OP_UPLOAD_MAX_IMAGES_PER_REQUEST";
 /// Largest accepted bytes per request (default 512 MiB).
 pub const MAX_BYTES_KEY: &str = "OP_UPLOAD_MAX_BYTES_PER_REQUEST";
-/// The accepted extensions, comma separated (default: the photo types of the table of accepted
-/// formats, `examples/formats/accepted.tsv`; the setting may only narrow it).
-pub const EXTENSIONS_KEY: &str = "OP_UPLOAD_ACCEPTED_EXTENSIONS";
 /// Largest single file in MB (default 50). Python's name has no `OP_` prefix.
 pub const MAX_FILE_MB_KEY: &str = "MAX_FILE_SIZE_MB";
 /// Photos being received or worked on at once, in the whole process. The route's sink keeps a photo's
@@ -188,11 +185,11 @@ where
 /// accepted formats lacks would widen it, so both are refused here.
 fn extensions(env: &Env) -> Result<Vec<String>, SettingsError> {
     let raw: Option<String> = env
-        .is_set(EXTENSIONS_KEY)
-        .then(|| env.get(EXTENSIONS_KEY, String::new()))
+        .is_set(formats::UPLOAD_ACCEPTED_EXTENSIONS_KEY)
+        .then(|| env.get(formats::UPLOAD_ACCEPTED_EXTENSIONS_KEY, String::new()))
         .transpose()?;
     formats::parse_upload_extensions(raw.as_deref()).map_err(|reason| SettingsError::Invalid {
-        key: EXTENSIONS_KEY,
+        key: formats::UPLOAD_ACCEPTED_EXTENSIONS_KEY,
         reason,
     })
 }
@@ -226,19 +223,19 @@ mod tests {
 
     #[test]
     fn extensions_are_trimmed_lower_cased_and_empty_entries_dropped() {
-        let s = read(&[(EXTENSIONS_KEY, " .JPG , ,.Png ")]).unwrap();
+        let s = read(&[(formats::UPLOAD_ACCEPTED_EXTENSIONS_KEY, " .JPG , ,.Png ")]).unwrap();
         assert_eq!(s.accepted_extensions, [".jpg", ".png"]);
     }
 
     #[test]
     fn a_setting_may_narrow_the_table_and_a_type_it_lacks_is_refused() {
-        let s = read(&[(EXTENSIONS_KEY, ".avif,.jxl")]).unwrap();
+        let s = read(&[(formats::UPLOAD_ACCEPTED_EXTENSIONS_KEY, ".avif,.jxl")]).unwrap();
         assert_eq!(s.accepted_extensions, [".avif", ".jxl"]);
-        let message = read(&[(EXTENSIONS_KEY, ".jpg,.docx")])
+        let message = read(&[(formats::UPLOAD_ACCEPTED_EXTENSIONS_KEY, ".jpg,.docx")])
             .unwrap_err()
             .to_string();
         assert!(
-            message.contains(EXTENSIONS_KEY) && message.contains(".docx"),
+            message.contains(formats::UPLOAD_ACCEPTED_EXTENSIONS_KEY) && message.contains(".docx"),
             "{message}"
         );
     }
@@ -255,7 +252,7 @@ mod tests {
             (BODY_IDLE_KEY, "0"),
             (MAX_IMAGES_KEY, "-1"),
             (MAX_BYTES_KEY, "lots"),
-            (EXTENSIONS_KEY, " , "),
+            (formats::UPLOAD_ACCEPTED_EXTENSIONS_KEY, " , "),
             (DISK_CRITICAL_KEY, "20"),
         ] {
             let message = read(&[(key, value)]).unwrap_err().to_string();

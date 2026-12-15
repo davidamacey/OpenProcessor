@@ -9,12 +9,14 @@ index (``cargo-workspace-unused-pub``) or unmaintained (``warnalyzer``), so this
 name-based scan they use, without a build.
 
 An item is dead when its name is written nowhere else under ``engine/`` (comments removed, strings
-kept so ``serde(default = "name")`` counts) and, for the UniFFI surface of the phone core, nowhere
+kept so ``serde(default = "name")`` counts; test code does not count: a file under ``tests/`` or
+named ``tests.rs`` / ``*_tests.rs``, a file declared as ``#[cfg(test)] mod name;``, and any item
+under ``#[cfg(test)]``) and, for the UniFFI surface of the phone core, nowhere
 in ``phone/`` Kotlin or Swift (as snake_case, lowerCamelCase or UpperCamelCase). The scan checks
 ``pub`` free functions, methods, constants, statics, structs, enums, traits and type aliases, not
 fields or variants. A same-named item elsewhere keeps both alive: the scan errs towards silence,
-never towards a false alarm. Code only tests use is not reported here; narrowing it to a private
-item hands it to rustc's ``dead_code``.
+never towards a false alarm. Code only tests use is reported: it belongs behind ``#[cfg(test)]`` or in
+the test.
 
 Not scanned, with the reason:
 
@@ -79,6 +81,46 @@ def _strip(source: str) -> str:
     return _COMMENT_OR_STRING.sub(keep_strings, source)
 
 
+_CFG_TEST = re.compile(r'#\[cfg\(test\)\]')
+
+
+def _is_test_file(rel: str) -> bool:
+    name = rel.rsplit('/', 1)[-1]
+    return '/tests/' in rel or name == 'tests.rs' or name.endswith('_tests.rs')
+
+
+_CFG_TEST_MOD_FILE = re.compile(r'#\[cfg\(test\)\]\s*(?:pub(?:\([^)]*\))?\s+)?mod\s+(\w+)\s*;')
+
+
+def _cfg_test_module_files(rel: str, text: str) -> set[str]:
+    """Files that ``text`` (the module file ``rel``) declares as ``#[cfg(test)] mod name;``."""
+    directory, _, name = rel.rpartition('/')
+    stem = name.removesuffix('.rs')
+    base = directory if stem in ('mod', 'lib', 'main') else f'{directory}/{stem}'
+    found: set[str] = set()
+    for match in _CFG_TEST_MOD_FILE.finditer(text):
+        found.update((f'{base}/{match[1]}.rs', f'{base}/{match[1]}/mod.rs'))
+    return found
+
+
+def _drop_cfg_test(text: str) -> str:
+    """Remove every item marked ``#[cfg(test)]``: up to its closing brace or its ``;``."""
+    while match := _CFG_TEST.search(text):
+        depth = 0
+        end = match.end()
+        while end < len(text):
+            char = text[end]
+            if char == '{':
+                depth += 1
+            elif char == '}':
+                depth -= 1
+            if (char == '}' and depth == 0) or (char == ';' and depth == 0):
+                break
+            end += 1
+        text = text[: match.start()] + text[end + 1 :]
+    return text
+
+
 def _variants(name: str) -> set[str]:
     """``snake_case``, ``lowerCamelCase`` and ``UpperCamelCase``: how UniFFI names a Rust item in Kotlin and Swift."""
     parts = name.split('_')
@@ -98,7 +140,14 @@ def scan(root: Path) -> tuple[dict[str, int], list[str]]:
     foreign_counts: Counter[str] = Counter()
     definitions: list[tuple[str, str, str]] = []
     broken: list[str] = []
-    for rel in _tracked(root):
+    tracked = _tracked(root)
+    test_modules: set[str] = set()
+    for rel in tracked:
+        if rel.startswith(RUST_ROOT) and rel.endswith('.rs'):
+            source = _read(root / rel)
+            if source is not None:
+                test_modules |= _cfg_test_module_files(rel, _strip(source))
+    for rel in tracked:
         is_rust = rel.startswith(RUST_ROOT) and rel.endswith('.rs')
         is_foreign = rel.startswith(FOREIGN_CALLERS) and rel.endswith(FOREIGN_SUFFIXES)
         if not (is_rust or is_foreign) or rel.startswith(NOT_SCANNED):
@@ -107,7 +156,11 @@ def scan(root: Path) -> tuple[dict[str, int], list[str]]:
         if text is None:
             broken.append(rel)
             continue
+        if is_rust and (_is_test_file(rel) or rel in test_modules):
+            continue
         text = _strip(text)
+        if is_rust:
+            text = _drop_cfg_test(text)
         (rust_counts if is_rust else foreign_counts).update(_IDENTIFIER.findall(text))
         if is_rust:
             definitions.extend(

@@ -69,10 +69,3 @@ pub(crate) fn engine_channel(url: &str) -> Result<Client, ConfigError> {
         .http2_adaptive_window(false);
     Ok(wrap(endpoint.connect_lazy()))
 }
-
-/// A channel for the model server's small calls (readiness, load).
-///
-/// Must be called inside a tokio runtime.
-pub(crate) fn model_server_channel(url: &str) -> Result<Client, ConfigError> {
-    Ok(wrap(endpoint(url)?.connect_lazy()))
-}

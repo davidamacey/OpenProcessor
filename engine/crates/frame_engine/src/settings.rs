@@ -43,9 +43,6 @@ impl fmt::Display for SettingsError {
 
 impl std::error::Error for SettingsError {}
 
-/// The setting the upload receiver reads its extensions from; the engine reads the same one.
-const UPLOAD_EXTENSIONS_KEY: &str = "OP_UPLOAD_ACCEPTED_EXTENSIONS";
-
 const MIB: u64 = 1 << 20;
 /// The range of `OP_FRAME_ENGINE_HOST_DECODE_MIB`, MiB (up to 1 TiB).
 const HOST_DECODE_MIB_RANGE: (i64, i64) = (256, 1_048_576);
@@ -255,8 +252,13 @@ impl Settings {
                 0.0,
                 10_000.0,
             )?,
-            decoders: formats::decoders_of_setting(env.raw(UPLOAD_EXTENSIONS_KEY).as_deref())
-                .or_else(|why| refuse(format!("{UPLOAD_EXTENSIONS_KEY}: {why}")))?,
+            decoders: formats::decoders_of_setting(
+                env.raw(formats::UPLOAD_ACCEPTED_EXTENSIONS_KEY).as_deref(),
+            )
+            .or_else(|why| {
+                let key = formats::UPLOAD_ACCEPTED_EXTENSIONS_KEY;
+                refuse(format!("{key}: {why}"))
+            })?,
             jpeg_quality: env.int("OP_FRAME_ENGINE_JPEG_QUALITY", d.jpeg_quality, 1, 100)?,
             crop_max_side: env.int("OP_FRAME_ENGINE_CROP_MAX_SIDE", d.crop_max_side, 0, 65_535)?,
             stage_sync: env.boolean("OP_FRAME_ENGINE_STAGE_SYNC", d.stage_sync)?,

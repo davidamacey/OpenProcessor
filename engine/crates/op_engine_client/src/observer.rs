@@ -27,12 +27,10 @@ impl ProbeOutcome {
 }
 
 /// Counters the client updates as it works; the server's metrics registry implements it
-/// (`op_engine_call_failures_total{code, outcome}` and the probe counter).
+/// (`op_engine_call_failures_total{code, outcome}`).
 pub trait CallObserver: Send + Sync {
     /// A failed call is being sent again; `code` is the status name (`UNAVAILABLE`, ...).
     fn retried(&self, code: &str);
     /// A failed call was not sent again and the photo failed.
     fn exhausted(&self, code: &str);
-    /// A readiness probe ended.
-    fn probed(&self, outcome: ProbeOutcome);
 }

@@ -106,6 +106,7 @@ impl PlanFile {
     }
 
     /// Whether the plan embeds crops, so the models-alone mode needs each photo's crop count.
+    #[cfg(test)]
     pub fn runs_crops(&self) -> bool {
         self.branches.iter().any(|b| b == "embed_crops")
     }

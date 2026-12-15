@@ -235,6 +235,7 @@ pub fn grid_of(w: u32, h: u32, lap: &[[i64; 2]]) -> Result<Grid, String> {
 /// # Errors
 ///
 /// As [`host_sums`].
+#[cfg(test)]
 pub fn host_grid(rgb: &[u8], w: usize, h: usize) -> Result<Grid, String> {
     host_sums(rgb, w, h)?;
     let (wu, hu) = (

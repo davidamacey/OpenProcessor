@@ -171,6 +171,7 @@ impl<D: DeviceBackend> YoloBuilder<D> {
     ///
     /// [`YoloError::Spec`] when the manifest has no input size or `spec` cannot be lowered;
     /// [`YoloError::Task`] when it is neither a box detector nor a pose network.
+    #[cfg(test)]
     pub fn with_spec(
         manifest: &Manifest,
         spec: &Spec,
@@ -179,11 +180,11 @@ impl<D: DeviceBackend> YoloBuilder<D> {
         Self::with_spec_at(manifest, spec, wiring, Precision::Fp32)
     }
 
-    /// [`Self::with_spec`] for a detector the session serves at `precision`.
+    /// `Self::with_spec` for a detector the session serves at `precision`.
     ///
     /// # Errors
     ///
-    /// As [`Self::with_spec`].
+    /// As `Self::with_spec`.
     pub fn with_spec_at(
         manifest: &Manifest,
         spec: &Spec,

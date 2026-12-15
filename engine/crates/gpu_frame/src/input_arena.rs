@@ -146,11 +146,6 @@ impl InputArena {
     pub fn usage(&self) -> SlabUsage {
         self.mem.slab.usage()
     }
-
-    /// Whether `slice` is a slice of this region.
-    pub fn owns(&self, slice: &InputSlot) -> bool {
-        Arc::ptr_eq(&self.mem, &slice.mem)
-    }
 }
 
 /// `len` bytes of the region at `offset`, given back to the slab when dropped.

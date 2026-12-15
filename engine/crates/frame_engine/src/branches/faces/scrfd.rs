@@ -151,6 +151,7 @@ pub fn decode(
 pub const CELL_FLOATS: usize = 15 * NUM_ANCHORS;
 
 /// The cells of the three levels of an input of `net_h` x `net_w`: the rows of the session's output.
+#[cfg(test)]
 pub fn cells_in(net_h: usize, net_w: usize) -> usize {
     FPN_STRIDES.iter().map(|s| (net_h / s) * (net_w / s)).sum()
 }
