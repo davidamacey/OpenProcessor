@@ -2839,6 +2839,18 @@
             ],
             "title": "Error"
           },
+          "error_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Stable code of a refused or failed export (`model_refused`, `family_not_served`, `class_names_invalid`, ...): what a client acts on; `error` is the words",
+            "title": "Error Code"
+          },
           "export_duration_seconds": {
             "anyOf": [
               {
@@ -2850,6 +2862,18 @@
             ],
             "description": "Total export duration in seconds",
             "title": "Export Duration Seconds"
+          },
+          "load_message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The engine's answer when the automatic load of the finished model was refused (for example a `tensorrt` setting with no engine for it); the model stays in the repository",
+            "title": "Load Message"
           },
           "message": {
             "title": "Message",

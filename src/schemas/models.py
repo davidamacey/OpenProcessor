@@ -51,9 +51,19 @@ class ExportTaskStatus(BaseModel):
     started_at: datetime | None = None
     completed_at: datetime | None = None
     error: str | None = None
+    error_code: str | None = Field(
+        default=None,
+        description='Stable code of a refused or failed export (`model_refused`, `family_not_served`, '
+        '`class_names_invalid`, ...): what a client acts on; `error` is the words',
+    )
     num_classes: int | None = None
     class_names: list[str] | None = None
     triton_loaded: bool = False
+    load_message: str | None = Field(
+        default=None,
+        description="The engine's answer when the automatic load of the finished model was refused "
+        '(for example a `tensorrt` setting with no engine for it); the model stays in the repository',
+    )
     # Timing information
     export_duration_seconds: float | None = Field(
         default=None, description='Total export duration in seconds'

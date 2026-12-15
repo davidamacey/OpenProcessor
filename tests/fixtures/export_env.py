@@ -36,6 +36,7 @@ class ExportEnv:
     crash: str | None = None
     cancel_during_build: bool = False
     load_ok: bool = True
+    load_message: str = 'Load refused: no engine for it'
     converted: ConvertedModel = CONVERTED
     running: Any = None
 
@@ -112,9 +113,9 @@ def export_env(
             return None
         return BuiltModel(1, env.converted)
 
-    async def load(name: str) -> bool:
+    async def load(name: str) -> tuple[bool, str]:
         env.loads.append(name)
-        return env.load_ok
+        return env.load_ok, ('loaded' if env.load_ok else env.load_message)
 
     monkeypatch.setattr(export_tasks, 'build_model', build)
     monkeypatch.setattr(export_tasks, '_load', load)

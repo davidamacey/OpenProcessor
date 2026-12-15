@@ -119,13 +119,14 @@ async def _sweep_staged_uploads(ctx: JobContext) -> None:
         logger.info('[%s] removed the leftover staged upload %s', ctx.job_id, path.name)
 
 
-async def _load(name: str) -> bool:
-    """Load ``name`` into the engine (a loaded model is unloaded first); False when it refused
-    or could not be reached, which leaves the placed model in the repository."""
+async def _load(name: str) -> tuple[bool, str]:
+    """Load ``name`` into the engine (a loaded model is unloaded first): whether it loaded, and the
+    engine's sentence. A refusal or an unreachable engine leaves the placed model in the repository; the
+    sentence is kept in the job's result for the page (``load_message``)."""
     ok, message = await ModelControlService().load_model(name)
     if not ok:
         logger.warning('could not load %s into the frame engine: %s', name, message)
-    return ok
+    return ok, message
 
 
 async def export_model(ctx: JobContext) -> dict[str, Any]:
@@ -151,15 +152,18 @@ async def export_model(ctx: JobContext) -> dict[str, Any]:
     step_times['convert'] = round(perf_counter() - started, 2)
     await _set_labels(ctx, list(built.converted.class_names))
     loaded = False
+    load_message: str | None = None
     if job.get('auto_load'):
         await _stage(ctx, 'loading', step_times=step_times)
         t0 = perf_counter()
-        loaded = await _load(name)
+        loaded, message = await _load(name)
+        load_message = None if loaded else message
         step_times['engine_load'] = round(perf_counter() - t0, 2)
     total = round(perf_counter() - started, 2)
     logger.info('[%s] export completed in %.1fs; step times: %s', ctx.job_id, total, step_times)
     return {
         'triton_loaded': loaded,
+        'load_message': load_message,
         'export_duration_seconds': total,
         'step_times': step_times,
         'version': built.version,
