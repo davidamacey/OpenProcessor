@@ -384,7 +384,17 @@ def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
-    p.add_argument('--dataset', required=True, type=Path, help='data.yaml or dataset root')
+    p.add_argument(
+        '--dataset',
+        required=True,
+        type=Path,
+        help=(
+            'data.yaml, or a dataset root that holds one or a names file (classes.txt, obj.names, '
+            'names.txt) beside images/; read by the importer, so a root with neither is refused. '
+            '--splits names the importer split keys: a data.yaml `valid:` is `val`, a dataset with '
+            'no split keys is `all`'
+        ),
+    )
     p.add_argument('--splits', default=None, help='Comma-separated subset (default: all)')
     p.add_argument(
         '--import-id',
