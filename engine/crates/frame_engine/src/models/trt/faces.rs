@@ -133,6 +133,7 @@ impl FaceTails {
     }
 
     /// Whether this is the detector.
+    #[cfg(test)]
     #[must_use]
     pub fn is_detector(&self) -> bool {
         matches!(self.network, Network::Detector { .. })

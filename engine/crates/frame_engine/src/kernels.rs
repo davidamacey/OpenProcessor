@@ -41,6 +41,7 @@ pub use rect_sums::RectSums;
 /// Python engine, which compiles the same file.
 pub const PREP_SOURCE: &str = include_str!("../kernels/prep.cu");
 /// CUDA source of the EXIF re-orientation kernel (see [`PREP_SOURCE`]).
+#[cfg(test)]
 pub const ORIENT_SOURCE: &str = include_str!("../kernels/orient.cu");
 /// `icc_gather`: threads per block and the most blocks (`ColourStep.apply`).
 const COLOUR_THREADS: u32 = 256;

@@ -374,6 +374,7 @@ impl Stream {
     ///
     /// [`CudaError::Invalid`] when a row is wider than `pitch` or the rectangle leaves `dst`;
     /// [`CudaError::Driver`] when the driver refuses the memset.
+    #[cfg(test)]
     pub fn memset_2d(
         &self,
         dst: &dyn DeviceRange,

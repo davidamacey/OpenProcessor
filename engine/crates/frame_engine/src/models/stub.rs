@@ -157,6 +157,7 @@ impl StubFamilies {
 
     /// The same, each model leasing `bytes` from the ledger while loaded, so a card too small for
     /// it refuses the load as the real families do.
+    #[cfg(test)]
     #[must_use]
     pub fn leasing(mut self, bytes: u64) -> Self {
         self.workspace_bytes = bytes;

@@ -95,6 +95,7 @@ impl GpuBudget {
     }
 
     /// Worker slots held now.
+    #[cfg(test)]
     pub fn workers_in_use(&self) -> u64 {
         self.admission.count_in_use()
     }

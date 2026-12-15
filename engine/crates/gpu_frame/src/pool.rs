@@ -93,7 +93,7 @@ impl<E: fmt::Display> fmt::Display for PoolError<E> {
 impl<E: fmt::Debug + fmt::Display> std::error::Error for PoolError<E> {}
 
 /// The answer of one job; await it ([`JobHandle::wait`]) or block on it
-/// ([`JobHandle::wait_blocking`], never on the network runtime). Dropping it tells the pool the
+/// (`JobHandle::wait_blocking`, a test helper, never on the network runtime). Dropping it tells the pool the
 /// answer is no longer wanted.
 #[derive(Debug)]
 pub struct JobHandle<T> {
@@ -115,6 +115,7 @@ impl<T> JobHandle<T> {
     /// # Errors
     ///
     /// [`JobError`] when the job was cancelled, panicked, or the pool shut down before it answered.
+    #[cfg(test)]
     pub fn wait_blocking(self) -> Result<T, JobError> {
         self.rx.blocking_recv().unwrap_or(Err(JobError::Closed))
     }

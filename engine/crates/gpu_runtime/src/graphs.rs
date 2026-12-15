@@ -10,7 +10,6 @@
 //! device memory without limit.
 
 use std::collections::BTreeMap;
-use std::collections::btree_map::Entry;
 use std::fmt;
 use std::sync::Arc;
 
@@ -83,11 +82,13 @@ impl<K: Ord, G> GraphCache<K, G> {
     ///
     /// [`GraphError::Full`] for a new key when the cache is at its limit (nothing is evicted: a
     /// graph in use must keep its buffers); [`GraphError::Capture`] with the closure's error.
+    #[cfg(test)]
     pub fn get_or_capture<E: std::error::Error + 'static>(
         &mut self,
         key: K,
         capture: impl FnOnce() -> Result<G, E>,
     ) -> Result<&G, GraphError<E>> {
+        use std::collections::btree_map::Entry;
         let full = self.graphs.len() >= self.limit;
         match self.graphs.entry(key) {
             Entry::Occupied(held) => Ok(held.into_mut()),

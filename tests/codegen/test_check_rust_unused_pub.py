@@ -113,3 +113,40 @@ def test_a_baselined_finding_passes_and_a_stale_line_fails(
     assert run(scratch_repo, baseline_file(f'{key}\t1\tpending\n')) == 0
     scratch_repo.write('engine/crates/a/src/lib.rs', 'fn private() {}\n')
     assert run(scratch_repo, baseline_file(f'{key}\t1\tpending\n')) == 1
+
+
+@pytest.mark.parametrize(
+    ('path', 'body'),
+    [
+        ('engine/crates/b/tests/use_it.rs', 'fn t() { a::helper(); }\n'),
+        ('engine/crates/b/src/tests.rs', 'fn t() { a::helper(); }\n'),
+        ('engine/crates/b/src/lib_tests.rs', 'fn t() { a::helper(); }\n'),
+        (
+            'engine/crates/b/src/lib.rs',
+            '#[cfg(test)]\nmod tests {\n    fn t() { if true { a::helper(); } }\n}\n',
+        ),
+    ],
+)
+def test_a_use_only_in_test_code_does_not_count(
+    scratch_repo: ScratchRepo, baseline_file: Callable[[str], Path], path: str, body: str
+) -> None:
+    scratch_repo.write('engine/crates/a/src/lib.rs', 'pub fn helper() {}\n')
+    scratch_repo.write(path, body)
+    assert run(scratch_repo, baseline_file('')) == 1
+
+
+def test_a_pub_item_inside_cfg_test_is_not_a_finding(
+    scratch_repo: ScratchRepo, baseline_file: Callable[[str], Path]
+) -> None:
+    scratch_repo.write(
+        'engine/crates/a/src/lib.rs', '#[cfg(test)]\nmod tests {\n    pub fn helper() {}\n}\n'
+    )
+    assert run(scratch_repo, baseline_file('')) == 0
+
+
+def test_a_file_declared_as_a_cfg_test_module_is_test_code(
+    scratch_repo: ScratchRepo, baseline_file: Callable[[str], Path]
+) -> None:
+    scratch_repo.write('engine/crates/a/src/lib.rs', '#[cfg(test)]\npub mod support;\n')
+    scratch_repo.write('engine/crates/a/src/support.rs', 'pub fn helper() {}\n')
+    assert run(scratch_repo, baseline_file('')) == 0

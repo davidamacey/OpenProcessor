@@ -4,8 +4,8 @@
 //! coordinate space: [`to_photo`] maps the pixel-unit outputs once, where the outputs are put in
 //! the wire's order.
 //!
-//! Every output of the wire contract is in exactly one of three classes ([`PIXEL_UNIT`],
-//! [`UNIT_FREE`], [`BYTES`]); a test walks the contract and fails on a name in none or in two.
+//! Every output of the wire contract is in exactly one of three classes (`PIXEL_UNIT`,
+//! `UNIT_FREE`, [`BYTES`]); a test walks the contract and fails on a name in none or in two.
 //! At `photo == frame` nothing is touched, so the answer of a photo at or under the cap is
 //! byte-identical to what it was.
 
@@ -25,6 +25,7 @@ pub enum Mapping {
 }
 
 /// Outputs in pixel units, and how each reaches the photo's pixels.
+#[cfg(test)]
 pub const PIXEL_UNIT: [(&str, Mapping); 7] = [
     ("size", Mapping::PhotoSize),
     ("face_boxes", Mapping::Axes),
@@ -36,6 +37,7 @@ pub const PIXEL_UNIT: [(&str, Mapping); 7] = [
 ];
 
 /// Tensors with no unit, or normalised to something that does not change with the frame.
+#[cfg(test)]
 pub const UNIT_FREE: [&str; 31] = [
     "frame",
     "det_scores",
