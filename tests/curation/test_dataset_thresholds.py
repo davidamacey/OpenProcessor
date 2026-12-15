@@ -13,7 +13,6 @@ from typing import Any
 from unittest.mock import AsyncMock
 
 import pytest
-from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from src.db.repos.class_counts import ClassCountRow
@@ -95,10 +94,9 @@ def _stats_client(monkeypatch: pytest.MonkeyPatch, counts: ClassCounts) -> TestC
     monkeypatch.setattr(
         'src.services.curation.stats_classes.current_project_id', lambda: uuid.uuid4()
     )
-    app = FastAPI()
-    from _curation_app import mount_curation_routers
+    from _curation_app import shared_curation_app
 
-    mount_curation_routers(app, curation_router)
+    app = shared_curation_app(curation_router)
     app.dependency_overrides[get_db] = no_session
     return TestClient(app)
 
@@ -110,10 +108,9 @@ def _classes_client(monkeypatch: pytest.MonkeyPatch, counts: ClassCounts) -> Tes
     from src.routers.curation import router as curation_router
 
     monkeypatch.setattr('src.routers.curation.get_class_registry', _Reg)
-    app = FastAPI()
-    from _curation_app import mount_curation_routers
+    from _curation_app import shared_curation_app
 
-    mount_curation_routers(app, curation_router)
+    app = shared_curation_app(curation_router)
     serve_class_counts(app, monkeypatch, lambda: (0, 0, 0), listing=lambda: counts)
     return TestClient(app)
 
@@ -141,10 +138,9 @@ def _holdout_client(
     monkeypatch.setattr(holdout_freeze, 'project_tx', no_tx)
     monkeypatch.setattr(holdout_freeze, 'holdout_total', AsyncMock(return_value=total))
     monkeypatch.setattr(holdout_freeze, 'class_count_rows', AsyncMock(return_value=rows))
-    app = FastAPI()
-    from _curation_app import mount_curation_routers
+    from _curation_app import shared_curation_app
 
-    mount_curation_routers(app, curation_router)
+    app = shared_curation_app(curation_router)
     app.dependency_overrides[get_db] = no_session
     return TestClient(app)
 

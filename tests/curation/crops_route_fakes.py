@@ -105,14 +105,12 @@ def script_services(monkeypatch: pytest.MonkeyPatch, script: Scripted) -> None:
 
 def crops_client() -> TestClient:
     """The curation routers mounted on an app; the caller scripts the services and the session."""
-    from _curation_app import mount_curation_routers
-    from fastapi import FastAPI
+    from _curation_app import shared_curation_app
     from fastapi.testclient import TestClient
 
     from src.routers.curation import router as curation_router
 
-    app = FastAPI()
-    mount_curation_routers(app, curation_router)
+    app = shared_curation_app(curation_router)
     return TestClient(app)
 
 

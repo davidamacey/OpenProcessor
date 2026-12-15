@@ -14,7 +14,6 @@ from unittest.mock import AsyncMock
 
 import pytest
 from _class_registry_fake import InMemoryRegistry, serve_class_counts
-from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from src.services.classes.registry import ClassRegistryError
@@ -57,12 +56,11 @@ def client(
     monkeypatch: pytest.MonkeyPatch,
 ):
     monkeypatch.setattr('src.routers.curation.get_class_registry', lambda: registry)
+    from _curation_app import shared_curation_app
+
     from src.routers.curation import router as curation_router
 
-    app = FastAPI()
-    from _curation_app import mount_curation_routers
-
-    mount_curation_routers(app, curation_router)
+    app = shared_curation_app(curation_router)
     serve_class_counts(app, monkeypatch, lambda: counts['value'])
     with TestClient(app) as c:
         yield c

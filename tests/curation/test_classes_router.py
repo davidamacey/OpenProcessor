@@ -17,7 +17,6 @@ from typing import Any
 
 import pytest
 from _class_registry_fake import InMemoryRegistry, serve_class_counts
-from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from curation._keymap_expectations import DEFAULT_RESERVED_HOTKEYS
@@ -47,12 +46,11 @@ def app_client(
 ):
     monkeypatch.setattr('src.routers.curation.get_class_registry', lambda: registry)
 
+    from _curation_app import shared_curation_app
+
     from src.routers.curation import router as curation_router
 
-    app = FastAPI()
-    from _curation_app import mount_curation_routers
-
-    mount_curation_routers(app, curation_router)
+    app = shared_curation_app(curation_router)
     serve_class_counts(app, monkeypatch, lambda: (0, 0, 0), lambda: item_counts['value'])
 
     with TestClient(app) as client:
@@ -272,12 +270,11 @@ def merge_app(registry: InMemoryRegistry, monkeypatch: pytest.MonkeyPatch):
     """``(client, asked, counts)``: the app with its summary read answered by ``counts['value']``;
     ``asked`` lists the class ids the route read, and no search client is wired at all."""
     monkeypatch.setattr('src.routers.curation.get_class_registry', lambda: registry)
-    from _curation_app import mount_curation_routers
+    from _curation_app import shared_curation_app
 
     from src.routers.curation import router as curation_router
 
-    app = FastAPI()
-    mount_curation_routers(app, curation_router)
+    app = shared_curation_app(curation_router)
     counts = {'value': (0, 0, 0)}
     asked = serve_class_counts(app, monkeypatch, lambda: counts['value'])
     with TestClient(app) as client:

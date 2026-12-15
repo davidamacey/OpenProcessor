@@ -18,7 +18,6 @@ from __future__ import annotations
 from unittest.mock import AsyncMock
 
 import pytest
-from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from src.services.models.model_unload_guard import (
@@ -36,12 +35,11 @@ pytestmark = pytest.mark.usefixtures('vlm_env_active')
 @pytest.fixture
 def app_client():
     """Mount models.py's routes."""
+    from _curation_app import shared_curation_app
+
     import src.routers.curation.models as models_mod
 
-    app = FastAPI()
-    from _curation_app import mount_curation_routers
-
-    mount_curation_routers(app, models_mod.router)
+    app = shared_curation_app(models_mod.router)
     with TestClient(app) as client:
         yield client
 

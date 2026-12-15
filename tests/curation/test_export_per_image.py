@@ -23,7 +23,6 @@ from typing import Any
 import pytest
 from _class_registry_fake import InMemoryRegistry
 from _export_source_fake import FakeExportSource, install_exportable_count, rows_from_docs
-from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from PIL import Image
 
@@ -421,13 +420,12 @@ async def test_max_images_caps_images_and_keeps_every_object_on_them(tmp_path: P
 
 @pytest.fixture
 def status_client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
+    from _curation_app import shared_curation_app
+
     from src.routers.curation import router as curation_router
     from src.routers.curation.near_dup_gate import require_near_dup_fresh
 
-    app = FastAPI()
-    from _curation_app import mount_curation_routers
-
-    mount_curation_routers(app, curation_router)
+    app = shared_curation_app(curation_router)
     install_exportable_count(monkeypatch, app)
     app.dependency_overrides[require_near_dup_fresh] = lambda: None  # the gate reads PostgreSQL
     return TestClient(app)

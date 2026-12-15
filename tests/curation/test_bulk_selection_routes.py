@@ -7,7 +7,6 @@ from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
-from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from curation.doc_store import DocStore
@@ -102,12 +101,11 @@ def exclusions(monkeypatch: pytest.MonkeyPatch, fake: DocStore) -> _Exclusions:
 @pytest.fixture
 def client(monkeypatch: pytest.MonkeyPatch, fake: DocStore, exclusions: _Exclusions) -> Any:
     monkeypatch.setattr('src.routers.curation.crops_write.get_class_registry', _Registry)
-    from _curation_app import mount_curation_routers
+    from _curation_app import shared_curation_app
 
     from src.routers.curation import router as curation_router
 
-    app = FastAPI()
-    mount_curation_routers(app, curation_router)
+    app = shared_curation_app(curation_router)
     app.dependency_overrides[get_db] = lambda: MagicMock()  # explicit ids read no row
     with TestClient(app) as c:
         yield c

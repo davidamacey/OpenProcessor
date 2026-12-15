@@ -12,7 +12,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 import pytest
-from _curation_app import SCOPED, curation_test_app
+from _curation_app import SCOPED, shared_curation_app
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
@@ -79,7 +79,7 @@ def ingested(monkeypatch: pytest.MonkeyPatch) -> list[list[ObjectRef]]:
 
 
 def _client() -> TestClient:
-    app = curation_test_app(router)
+    app = shared_curation_app(router)
     app.dependency_overrides[_registry_dep] = object
     return TestClient(app)
 

@@ -11,7 +11,7 @@ import types
 import uuid
 from typing import TYPE_CHECKING, Any
 
-from _curation_app import curation_test_app
+from _curation_app import shared_curation_app
 from fastapi.testclient import TestClient
 
 from src.routers.curation.train import router as train_router, runs as runs_router
@@ -60,7 +60,7 @@ def _client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
         jobs, 'to_status', lambda r: TrainJobStatus(job_id=str(r.job_id), state='queued')
     )
     monkeypatch.setattr(runs_router, 'current_project_id', lambda: uuid.UUID(int=7))
-    return TestClient(curation_test_app(train_router))
+    return TestClient(shared_curation_app(train_router))
 
 
 def test_pages_by_cursor_see_every_run_once(monkeypatch: pytest.MonkeyPatch) -> None:

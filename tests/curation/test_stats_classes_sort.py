@@ -9,7 +9,6 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
-from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from src.core.db_session import get_db
@@ -35,7 +34,7 @@ TEST_COUNTS = {1: 4, 2: 1, 3: 9}
 
 @pytest.fixture
 def client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
-    from _curation_app import mount_curation_routers
+    from _curation_app import shared_curation_app
 
     from src.routers.curation import router as curation_router
 
@@ -63,8 +62,7 @@ def client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
         )
     )
     monkeypatch.setattr('src.routers.curation.stats.get_class_registry', lambda: registry)
-    app = FastAPI()
-    mount_curation_routers(app, curation_router)
+    app = shared_curation_app(curation_router)
     app.dependency_overrides[get_db] = _no_session
     return TestClient(app)
 

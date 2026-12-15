@@ -39,7 +39,6 @@ def fake_opensearch() -> AsyncMock:
 
 @pytest.fixture
 def app_client(fake_opensearch: AsyncMock) -> Any:
-    from fastapi import FastAPI
     from fastapi.testclient import TestClient
 
     from src.core.dependencies import get_async_triton
@@ -48,10 +47,9 @@ def app_client(fake_opensearch: AsyncMock) -> Any:
     fake_model_pool = AsyncMock()
     fake_model_pool.health_check = AsyncMock(return_value=True)
 
-    app = FastAPI()
-    from _curation_app import mount_curation_routers
+    from _curation_app import shared_curation_app
 
-    mount_curation_routers(app, curation_router)
+    app = shared_curation_app(curation_router)
     from src.core.db_session import get_db
 
     app.dependency_overrides[get_db] = lambda: None

@@ -10,7 +10,6 @@ from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, cast
 
 import pytest
-from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from src.domain.item_filter import ItemFilter
@@ -199,13 +198,12 @@ class _CallsClient(TestClient):
 
 @pytest.fixture
 def client(monkeypatch: pytest.MonkeyPatch) -> Any:
+    from _curation_app import shared_curation_app
+
     from src.core.db_session import get_db
     from src.routers.curation import _common, cohorts, router as curation_router
 
-    app = FastAPI()
-    from _curation_app import mount_curation_routers
-
-    mount_curation_routers(app, curation_router)
+    app = shared_curation_app(curation_router)
 
     class _Registry:
         async def snapshot(self) -> Any:

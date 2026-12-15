@@ -7,7 +7,6 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 import pytest
-from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from PIL import Image
 
@@ -41,7 +40,7 @@ def _image(size=(40, 20), mode='RGB') -> bytes:
 
 @pytest.fixture
 def client(monkeypatch: pytest.MonkeyPatch):
-    from _curation_app import mount_curation_routers
+    from _curation_app import shared_curation_app
 
     import src.config.curation_accessors as accessors
     from src.core.db_session import get_db
@@ -69,8 +68,7 @@ def client(monkeypatch: pytest.MonkeyPatch):
     async def no_database() -> AsyncIterator[None]:
         yield None
 
-    app = FastAPI()
-    mount_curation_routers(app, curation_router)
+    app = shared_curation_app(curation_router)
     app.dependency_overrides[get_db] = no_database
     c = TestClient(app)
     stub_attr(c, 'calls', calls)

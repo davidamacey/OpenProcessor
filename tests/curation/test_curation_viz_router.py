@@ -16,7 +16,6 @@ from unittest.mock import AsyncMock
 
 import pytest
 from config_store.memory_settings import current
-from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from curation import viz_read_fakes
@@ -29,10 +28,9 @@ def app_client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
 
     monkeypatch.setattr('src.routers.curation.viz.current_project_id', lambda: 'project-id')
 
-    app = FastAPI()
-    from _curation_app import mount_curation_routers
+    from _curation_app import shared_curation_app
 
-    mount_curation_routers(app, curation_router)
+    app = shared_curation_app(curation_router)
 
     async def no_database():
         yield None

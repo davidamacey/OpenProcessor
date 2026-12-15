@@ -13,8 +13,7 @@ import re
 from typing import Any
 
 import pytest
-from _curation_app import mount_curation_routers
-from fastapi import FastAPI
+from _curation_app import shared_curation_app
 from fastapi.testclient import TestClient
 
 from tests.curation.field_coverage_fakes import bind_app
@@ -48,8 +47,7 @@ def app_client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
         'src.services.models.model_control.ModelControlService.get_repository_index',
         empty_repository_index,
     )
-    app = FastAPI()
-    mount_curation_routers(app, curation_router)
+    app = shared_curation_app(curation_router)
     bind_app(app, monkeypatch)
     return TestClient(app)
 

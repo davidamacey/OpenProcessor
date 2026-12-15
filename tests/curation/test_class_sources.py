@@ -13,7 +13,6 @@ import os
 from pathlib import Path
 
 import pytest
-from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from src.routers.curation import _common
@@ -135,12 +134,11 @@ def test_class_sources_endpoint(clean_env: pytest.MonkeyPatch) -> None:
     clean_env.setenv('OP_INGEST_PRIMARY_NAME', 'coco_yolo11')
     clean_env.setenv('OP_INGEST_SECONDARY_NAME', 'classifier')
     clean_env.setenv('OP_INGEST_SECONDARY_DETECTOR_MODEL', 'item_classifier_trt')
+    from _curation_app import shared_curation_app
+
     from src.routers.curation import router as curation_router
 
-    app = FastAPI()
-    from _curation_app import mount_curation_routers
-
-    mount_curation_routers(app, curation_router)
+    app = shared_curation_app(curation_router)
     with TestClient(app) as client:
         r = client.get(f'{_common.config.api_prefix}/projects/default/class_sources')
     assert r.status_code == 200, r.text

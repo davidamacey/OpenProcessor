@@ -7,8 +7,7 @@ from __future__ import annotations
 from unittest.mock import AsyncMock
 
 import pytest
-from _curation_app import mount_curation_routers
-from fastapi import FastAPI
+from _curation_app import shared_curation_app
 from fastapi.testclient import TestClient
 from projects.clone_flow_fakes import target_docs
 
@@ -30,8 +29,7 @@ def app_client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
     from src.routers.curation import router as curation_router
 
     fake_os = object()
-    app = FastAPI()
-    mount_curation_routers(app, curation_router)
+    app = shared_curation_app(curation_router)
     client = TestClient(app)
     stub_attr(client, 'fake_os', fake_os)
     return client

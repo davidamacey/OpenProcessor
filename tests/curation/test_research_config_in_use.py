@@ -3,8 +3,7 @@
 from __future__ import annotations
 
 import pytest
-from _curation_app import SCOPED, mount_curation_routers
-from fastapi import FastAPI
+from _curation_app import SCOPED, shared_curation_app
 from fastapi.testclient import TestClient
 
 from src.db.repos.config import ConfigInUseError
@@ -17,8 +16,7 @@ def client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
         raise ConfigInUseError('strict')
 
     monkeypatch.setattr(research_configs, 'delete_document', _refused)
-    app = FastAPI()
-    mount_curation_routers(app, curation_router)
+    app = shared_curation_app(curation_router)
     return TestClient(app, raise_server_exceptions=False)
 
 

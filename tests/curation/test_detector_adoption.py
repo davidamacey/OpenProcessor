@@ -8,7 +8,6 @@ from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, cast
 from unittest.mock import AsyncMock
 
-from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from curation.seen_fakes import BOX, T0, seen
@@ -120,7 +119,7 @@ DETECTOR_NAMES = ['car', 'okapi', 'zebra']  # okapi: every item that carries it 
 
 
 def _client(monkeypatch: pytest.MonkeyPatch) -> tuple[TestClient, Any, list[dict[str, Any]]]:
-    from _curation_app import mount_curation_routers
+    from _curation_app import shared_curation_app
 
     from curation.sqlite_record import bind, make_db
     from src.routers.curation import _common, label_ops as router_module, router as curation_router
@@ -149,8 +148,7 @@ def _client(monkeypatch: pytest.MonkeyPatch) -> tuple[TestClient, Any, list[dict
         async def snapshot(self) -> Any:
             return registry
 
-    app = FastAPI()
-    mount_curation_routers(app, curation_router)
+    app = shared_curation_app(curation_router)
     app.dependency_overrides[_common._registry_dep] = lambda: _Snapshot()
     bind(app, monkeypatch, db, router_module, service)
     return TestClient(app), db, queued

@@ -8,7 +8,7 @@ https://docs.pytest.org/en/stable/how-to/writing_plugins.html).
 from __future__ import annotations
 
 import pytest
-from _curation_app import mount_curation_routers
+from _curation_app import shared_curation_app
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -64,7 +64,6 @@ def app_client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
         ModelControlService, 'get_repository_index', lambda _self: _fake_repo_index()
     )
 
-    app = FastAPI()
-    mount_curation_routers(app, curation_router)
+    app = shared_curation_app(curation_router)
     scripted_impact(app, monkeypatch)
     return TestClient(app)

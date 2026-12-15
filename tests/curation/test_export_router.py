@@ -13,7 +13,6 @@ from unittest.mock import MagicMock
 
 import pytest
 from _route_helpers import api_routes
-from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from fixtures.fake_bucket import use_bucket_store
 
@@ -210,13 +209,12 @@ async def test_export_yolo_response_surfaces_skipped_items(
 
 @pytest.fixture
 def app_client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
+    from _curation_app import shared_curation_app
+
     from src.core.db_session import get_db
     from src.routers.curation import router as curation_router
 
-    app = FastAPI()
-    from _curation_app import mount_curation_routers
-
-    mount_curation_routers(app, curation_router)
+    app = shared_curation_app(curation_router)
     # a fresh near-duplicate state (the refusal itself is covered in tests/near_duplicates)
     app.dependency_overrides[require_near_dup_fresh] = lambda: None
     app.dependency_overrides[get_db] = lambda: None  # the services are fakes; none reads it

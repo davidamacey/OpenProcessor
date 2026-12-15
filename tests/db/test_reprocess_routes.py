@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import pytest
 import test_rerun_record_reads as shared
-from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 
@@ -23,11 +22,11 @@ _vlm_answer = shared._vlm_answer
 
 
 def _client(arranged: shared.Arranged) -> TestClient:
-    from _curation_app import mount_curation_routers
+    from _curation_app import shared_curation_app
 
     from src.routers.curation import reprocess
 
-    return TestClient(mount_curation_routers(FastAPI(), reprocess.router))
+    return TestClient(shared_curation_app(reprocess.router))
 
 
 def _route(arranged: shared.Arranged, path: str) -> str:

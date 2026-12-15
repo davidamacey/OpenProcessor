@@ -11,7 +11,6 @@ from typing import Any
 import pytest
 from _class_registry_fake import InMemoryRegistry
 from config_store.memory_settings import current
-from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from curation.sqlite_record import passthrough_tx
@@ -64,7 +63,7 @@ def client(tmp_path: Any, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr('src.routers.curation.get_class_registry', lambda: registry)
     monkeypatch.setattr('src.routers.curation.ingest_policy.get_class_registry', lambda: registry)
 
-    from _curation_app import mount_curation_routers
+    from _curation_app import shared_curation_app
 
     from src.core.db_session import get_db
     from src.routers.curation import router as curation_router
@@ -72,8 +71,7 @@ def client(tmp_path: Any, monkeypatch: pytest.MonkeyPatch):
     async def no_database() -> Any:
         yield None
 
-    app = FastAPI()
-    mount_curation_routers(app, curation_router)
+    app = shared_curation_app(curation_router)
     app.dependency_overrides[get_db] = no_database
     with TestClient(app) as c:
         yield c

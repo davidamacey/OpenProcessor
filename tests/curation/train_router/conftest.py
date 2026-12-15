@@ -12,7 +12,6 @@ from unittest.mock import AsyncMock
 
 import pytest
 from _train_run_fakes import install_run_fakes
-from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 
@@ -54,12 +53,11 @@ def app_client(
         'src.services.training.preflight_run.arbiter_consumer_live', AsyncMock(return_value=True)
     )
 
+    from _curation_app import shared_curation_app
+
     from src.routers.curation.train import router as curation_train_router
 
-    app = FastAPI()
-    from _curation_app import mount_curation_routers
-
-    mount_curation_routers(app, curation_train_router)
+    app = shared_curation_app(curation_train_router)
 
     from src.core.db_session import get_db
 

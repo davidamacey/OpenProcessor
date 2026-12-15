@@ -3,8 +3,7 @@
 from __future__ import annotations
 
 import pytest
-from _curation_app import mount_curation_routers
-from fastapi import FastAPI
+from _curation_app import shared_curation_app
 from fastapi.testclient import TestClient
 
 from src.routers.curation.config_vocabulary import CHOICE_SOURCES
@@ -39,8 +38,7 @@ def app_client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
         ModelControlService, 'get_repository_index', lambda _self: _fake_repo_index()
     )
 
-    app = FastAPI()
-    mount_curation_routers(app, curation_router)
+    app = shared_curation_app(curation_router)
     return TestClient(app)
 
 

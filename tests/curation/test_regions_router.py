@@ -15,7 +15,6 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
-from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 
@@ -27,12 +26,11 @@ pytestmark = pytest.mark.usefixtures('reference_region_profile')
 
 @pytest.fixture
 def app_client() -> Any:
+    from _curation_app import shared_curation_app
+
     from src.routers.curation import router as curation_router
 
-    app = FastAPI()
-    from _curation_app import mount_curation_routers
-
-    mount_curation_routers(app, curation_router)
+    app = shared_curation_app(curation_router)
 
     with TestClient(app) as client:
         yield client

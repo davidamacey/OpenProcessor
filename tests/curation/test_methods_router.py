@@ -14,7 +14,6 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 import pytest
-from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from tests._fake_args import fastapi_app
@@ -41,10 +40,9 @@ def app_client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
     monkeypatch.delenv('OP_VIZ_PROJECTION_ENABLED', raising=False)
     monkeypatch.delenv('OP_SEMANTIC_SEARCH_ENABLED', raising=False)
 
-    app = FastAPI()
-    from _curation_app import mount_curation_routers
+    from _curation_app import shared_curation_app
 
-    mount_curation_routers(app, curation_router)
+    app = shared_curation_app(curation_router)
 
     client = _Client(app)
     client.probe = bind_app(app, monkeypatch)

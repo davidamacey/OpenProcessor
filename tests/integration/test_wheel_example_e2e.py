@@ -31,7 +31,6 @@ import httpx
 import pytest
 from curation.config_test_stack import SEGMENTER_URL, Upstream
 from curation.open_vocab_fixtures import install_cutting_engine
-from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from fixtures.job_rows import sql
 from PIL import Image
@@ -80,7 +79,7 @@ class Stack:
 
 @pytest.fixture
 def stack(pg_registry: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Stack]:
-    from _curation_app import mount_curation_routers
+    from _curation_app import shared_curation_app
 
     from src.services.config_store.store import reset_config_stores
 
@@ -100,7 +99,7 @@ def stack(pg_registry: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
     monkeypatch.setenv('OP_SEGMENTER_URL', SEGMENTER_URL)
     world = RecordWorld(tmp_path, monkeypatch, pg_registry)
     reset_config_stores()
-    with TestClient(mount_curation_routers(FastAPI())) as client:
+    with TestClient(shared_curation_app()) as client:
         yield Stack(world, client)
     reset_config_stores()
 

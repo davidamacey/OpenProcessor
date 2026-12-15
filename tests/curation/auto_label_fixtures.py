@@ -12,7 +12,6 @@ from typing import TYPE_CHECKING, Any
 from unittest.mock import AsyncMock
 
 import pytest
-from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from curation.test_pipeline import install_registry
@@ -61,10 +60,9 @@ def client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
     fake_os = AsyncMock()
     # No settings doc -> every axis resolves to its process default.
     fake_os.get = AsyncMock(side_effect=RuntimeError('no settings index'))
-    app = FastAPI()
-    from _curation_app import mount_curation_routers
+    from _curation_app import shared_curation_app
 
-    mount_curation_routers(app, curation_router)
+    app = shared_curation_app(curation_router)
     from src.core.db_session import get_db
 
     app.dependency_overrides[get_db] = lambda: None

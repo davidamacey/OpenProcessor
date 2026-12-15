@@ -22,7 +22,6 @@ from typing import Any
 import pytest
 from _class_registry_fake import InMemoryRegistry
 from _export_source_fake import FakeExportSource, install_exportable_count, rows_from_docs
-from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from src.config import CurationConfig
@@ -274,12 +273,11 @@ def test_zero_ratio_split_is_never_forced() -> None:
 
 @pytest.fixture
 def status_client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
+    from _curation_app import shared_curation_app
+
     from src.routers.curation import router as curation_router
 
-    app = FastAPI()
-    from _curation_app import mount_curation_routers
-
-    mount_curation_routers(app, curation_router)
+    app = shared_curation_app(curation_router)
     install_exportable_count(monkeypatch, app)
     return TestClient(app)
 

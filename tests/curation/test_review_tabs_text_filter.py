@@ -8,7 +8,6 @@ from unittest.mock import AsyncMock
 
 import pytest
 from _msearch_fake import install_msearch
-from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from src.services.curation.review_tabs import tab_filters
@@ -16,13 +15,12 @@ from src.services.curation.review_tabs import tab_filters
 
 @pytest.fixture
 def client(monkeypatch: pytest.MonkeyPatch) -> Any:
+    from _curation_app import shared_curation_app
+
     from curation.review_rail_fakes import serve_review_rail
     from src.routers.curation import router as curation_router
 
-    app = FastAPI()
-    from _curation_app import mount_curation_routers
-
-    mount_curation_routers(app, curation_router)
+    app = shared_curation_app(curation_router)
     fake = install_msearch(AsyncMock())
     fake.count = AsyncMock(return_value={'count': 0})
     serve_review_rail(app, monkeypatch)

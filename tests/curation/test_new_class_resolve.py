@@ -13,7 +13,6 @@ from typing import Any
 
 import pytest
 from _class_registry_fake import InMemoryRegistry
-from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from curation.proposal_docs import proposal_ids_stand_in
@@ -68,10 +67,9 @@ def _client(
     from src.routers.curation import router as curation_router
 
     monkeypatch.setattr('src.routers.curation.get_class_registry', lambda: registry)
-    app = FastAPI()
-    from _curation_app import mount_curation_routers
+    from _curation_app import shared_curation_app
 
-    mount_curation_routers(app, curation_router)
+    app = shared_curation_app(curation_router)
     app.dependency_overrides[get_db] = lambda: None  # no job is queued below 500 ids
     monkeypatch.setattr(review_resolve, '_pending_crop_ids', proposal_ids_stand_in(docs))
     return TestClient(app)

@@ -17,7 +17,6 @@ from datetime import UTC, datetime
 from typing import Any
 
 import pytest
-from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from curation.seen_fakes import BOX, REGISTRY, SETTINGS, T0, seen
@@ -346,12 +345,11 @@ def spy(monkeypatch: pytest.MonkeyPatch) -> _Spy:
 
 @pytest.fixture
 def client(spy: _Spy, reference_region_profile: Any) -> TestClient:
-    from _curation_app import mount_curation_routers
+    from _curation_app import shared_curation_app
 
     from src.routers.curation import router as curation_router
 
-    app = FastAPI()
-    mount_curation_routers(app, curation_router)
+    app = shared_curation_app(curation_router)
     return TestClient(app)
 
 

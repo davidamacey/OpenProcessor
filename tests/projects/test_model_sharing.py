@@ -12,7 +12,6 @@ from types import SimpleNamespace
 from typing import TYPE_CHECKING
 
 import pytest
-from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 
@@ -47,10 +46,9 @@ def app_client(monkeypatch: pytest.MonkeyPatch):
 
     monkeypatch.setattr(sharing_mod, 'current_project_id', lambda: OWNER_ID)
     monkeypatch.setattr(sharing_mod, 'get_project_registry', _Registry)
-    app = FastAPI()
-    from _curation_app import mount_curation_routers
+    from _curation_app import shared_curation_app
 
-    mount_curation_routers(app, models_mod.router)
+    app = shared_curation_app(models_mod.router)
     with TestClient(app) as client:
         yield client
 

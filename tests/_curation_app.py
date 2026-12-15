@@ -35,11 +35,6 @@ def mount_curation_routers(app: FastAPI, *routers: APIRouter) -> FastAPI:
     return app
 
 
-def curation_test_app(*routers: APIRouter) -> FastAPI:
-    """A new app with ``routers`` mounted (see :func:`mount_curation_routers`)."""
-    return mount_curation_routers(FastAPI(), *routers)
-
-
 # An ``APIRouter`` is not hashable: the apps are keyed by the identity of their routers, which the
 # entry keeps alive so an identity is never reused.
 _APPS: dict[

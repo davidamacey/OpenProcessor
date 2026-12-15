@@ -7,7 +7,6 @@ from __future__ import annotations
 from typing import Any, get_args
 
 import pytest
-from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from src.domain.exclude_reasons import ExcludeReason
@@ -20,7 +19,7 @@ BASE = '/curation/projects/default'
 
 
 def _client() -> TestClient:
-    from _curation_app import mount_curation_routers
+    from _curation_app import shared_curation_app
 
     from src.core.db_session import get_db
     from src.routers.curation import router as curation_router
@@ -28,8 +27,7 @@ def _client() -> TestClient:
     async def no_session() -> Any:
         yield None  # explicit crop_ids resolve without a statement
 
-    app = FastAPI()
-    mount_curation_routers(app, curation_router)
+    app = shared_curation_app(curation_router)
     app.dependency_overrides[get_db] = no_session
     return TestClient(app)
 

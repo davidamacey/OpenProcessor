@@ -14,7 +14,6 @@ from typing import Any
 
 import pytest
 from _class_registry_fake import InMemoryRegistry
-from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from curation._keymap_expectations import DEFAULT_RESERVED_HOTKEYS
@@ -50,13 +49,11 @@ def client(
 ):
     monkeypatch.setattr('src.routers.curation.get_class_registry', lambda: registry)
     from _class_registry_fake import serve_class_counts
+    from _curation_app import shared_curation_app
 
     from src.routers.curation import router as curation_router
 
-    app = FastAPI()
-    from _curation_app import mount_curation_routers
-
-    mount_curation_routers(app, curation_router)
+    app = shared_curation_app(curation_router)
 
     serve_class_counts(app, monkeypatch, lambda: merge_counts[0])
     with TestClient(app) as c:

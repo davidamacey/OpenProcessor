@@ -5,8 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 import pytest
-from _curation_app import mount_curation_routers
-from fastapi import FastAPI
+from _curation_app import shared_curation_app
 from fastapi.testclient import TestClient
 
 from src.config.ingest_profiles import load_label_names
@@ -90,8 +89,7 @@ def test_the_detector_spec_rejects_bad_paths_and_accepts_a_good_one(
 @pytest.fixture
 def ingest_profile_client(repo: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
 
-    app = FastAPI()
-    mount_curation_routers(app, curation_router)
+    app = shared_curation_app(curation_router)
     return TestClient(app)
 
 
@@ -109,8 +107,7 @@ def test_ingest_profile_answers_422_for_an_outside_labels_path(
 @pytest.fixture
 def profile_client(repo: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
 
-    app = FastAPI()
-    mount_curation_routers(app, curation_router)
+    app = shared_curation_app(curation_router)
     return TestClient(app)
 
 

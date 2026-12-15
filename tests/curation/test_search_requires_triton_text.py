@@ -14,7 +14,6 @@ from pathlib import Path
 from unittest.mock import AsyncMock
 
 import pytest
-from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from src.clients.pe_encoder import PEEncoder
@@ -35,14 +34,13 @@ def _opensearch() -> AsyncMock:
 
 @pytest.fixture
 def client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
-    from _curation_app import mount_curation_routers
+    from _curation_app import shared_curation_app
 
     from src.core.db_session import get_db
     from src.routers.curation import router as curation_router
 
     monkeypatch.setenv('OP_SEMANTIC_SEARCH_ENABLED', 'true')
-    app = FastAPI()
-    mount_curation_routers(app, curation_router)
+    app = shared_curation_app(curation_router)
     app.state.pe_encoder = PEEncoder(triton_client_factory=_NotReadyClient)
     app.dependency_overrides[get_db] = no_database
     return TestClient(app)

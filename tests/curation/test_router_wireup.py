@@ -50,7 +50,6 @@ def fake_model_pool() -> AsyncMock:
 @pytest.fixture
 def app_client(fake_model_pool: AsyncMock, monkeypatch: pytest.MonkeyPatch):
     """Build a minimal FastAPI app with just the curation router + DI overrides."""
-    from fastapi import FastAPI
     from fastapi.testclient import TestClient
 
     from src.core.dependencies import get_async_triton
@@ -60,10 +59,9 @@ def app_client(fake_model_pool: AsyncMock, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(
         'src.routers.curation.health.database_reachable', AsyncMock(return_value=True)
     )
-    app = FastAPI()
-    from _curation_app import mount_curation_routers
+    from _curation_app import shared_curation_app
 
-    mount_curation_routers(app, curation_router)
+    app = shared_curation_app(curation_router)
     app.dependency_overrides[get_async_triton] = lambda: fake_model_pool
     # The near-duplicate freshness gate is covered in tests/records; these tests are about the
     # freeze route's own refusals.

@@ -17,7 +17,6 @@ from _region_profile_fixture import (
     EXAMPLE_LICENSE_PLATE_PROFILE_PATH,
     REFERENCE_REGION_DETECTOR_MODEL,
 )
-from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from src.config.region_source import CANDIDATE_SOURCES
@@ -31,13 +30,12 @@ VEHICLE_WHEEL_PROFILE_PATH = str(
 
 @pytest.fixture
 def client(monkeypatch: pytest.MonkeyPatch) -> Any:
+    from _curation_app import shared_curation_app
+
     from curation.review_rail_fakes import serve_review_rail
     from src.routers.curation import router as curation_router
 
-    app = FastAPI()
-    from _curation_app import mount_curation_routers
-
-    mount_curation_routers(app, curation_router)
+    app = shared_curation_app(curation_router)
     serve_review_rail(app, monkeypatch)
     with TestClient(app) as c:
         yield c

@@ -14,9 +14,8 @@ from typing import Any
 
 import psycopg
 import pytest
-from _curation_app import SCOPED, mount_curation_routers
+from _curation_app import SCOPED, shared_curation_app
 from _research_seed import add_cluster, make_identity, make_partition, primary_field
-from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from tests.db._review_seed import seed_items
@@ -238,7 +237,7 @@ def _serve_partition(
 def served(world, pg_env):
     from src.routers.curation import router as curation_router
 
-    app = mount_curation_routers(FastAPI(), curation_router)
+    app = shared_curation_app(curation_router)
     crops = seed_items(world, SPECS)
     with psycopg.connect(pg_env.conninfo('super'), autocommit=True) as conn:
         ids = _seed(conn, world, crops, uuid.uuid4())

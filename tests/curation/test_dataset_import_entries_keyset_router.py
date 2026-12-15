@@ -10,7 +10,7 @@ import types
 import uuid
 from typing import TYPE_CHECKING, Any
 
-from _curation_app import curation_test_app
+from _curation_app import shared_curation_app
 from fastapi.testclient import TestClient
 
 from src.db.repos import dataset_import_rows as repo
@@ -61,7 +61,7 @@ def _client(monkeypatch: pytest.MonkeyPatch) -> tuple[TestClient, list[str]]:
     monkeypatch.setattr(repo, 'entry_total', entry_total)
     monkeypatch.setattr(control, 'ledger_of', lambda view: rows.Ledger(sessions, view.import_id))
     monkeypatch.setattr(datasets, '_open', open_import)
-    return TestClient(curation_test_app(datasets.router)), counts
+    return TestClient(shared_curation_app(datasets.router)), counts
 
 
 def test_pages_by_cursor_see_every_entry_once_and_count_once(

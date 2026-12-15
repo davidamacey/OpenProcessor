@@ -9,7 +9,7 @@ import types
 import uuid
 from typing import TYPE_CHECKING, Any
 
-from _curation_app import curation_test_app
+from _curation_app import shared_curation_app
 from fastapi.testclient import TestClient
 
 from src.routers.curation import ingest_bulk
@@ -48,7 +48,7 @@ def _client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
     monkeypatch.setattr(runs.repo, 'failures', failures)
     monkeypatch.setattr(ingest_bulk, 'open_run', open_run)
     monkeypatch.setattr(ingest_bulk, 'current_project_id', lambda: uuid.UUID(int=7))
-    app = curation_test_app(ingest_bulk.router)
+    app = shared_curation_app(ingest_bulk.router)
 
     from src.core.db_session import get_db
 

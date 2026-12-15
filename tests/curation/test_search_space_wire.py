@@ -13,7 +13,6 @@ from unittest.mock import MagicMock
 import numpy as np
 import pytest
 from _embedding_registry_fake import default_space, new_space
-from fastapi import FastAPI
 
 from src.db.repos.vector_search import Hit
 from src.domain.embedding_spaces import EmbeddingSpaceError, Target
@@ -141,12 +140,11 @@ async def test_a_space_this_api_cannot_encode_is_refused_not_searched(
 
 
 def test_the_three_routes_document_space_and_fuse_and_the_echo() -> None:
-    from _curation_app import mount_curation_routers
+    from _curation_app import shared_curation_app
 
     from src.routers.curation import router as curation_router
 
-    app = FastAPI()
-    mount_curation_routers(app, curation_router)
+    app = shared_curation_app(curation_router)
     schema = app.openapi()
     for path in ('search/text', 'search/similar'):
         op = schema['paths'][f'/curation/projects/{{project}}/{path}']['get']

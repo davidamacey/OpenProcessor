@@ -78,13 +78,11 @@ def fake_os() -> _RecordingOS:
 
 
 def _mounted_app(monkeypatch: pytest.MonkeyPatch, fake_os: _RecordingOS) -> FastAPI:
-    from _curation_app import mount_curation_routers
+    from _curation_app import shared_curation_app
 
     from src.routers.curation import router as curation_router
 
-    app = FastAPI()
-    mount_curation_routers(app, curation_router)
-    return app
+    return shared_curation_app(curation_router)
 
 
 @pytest.fixture
@@ -120,11 +118,11 @@ def statements() -> Iterator[list[str]]:
 def served_openapi() -> dict[str, Any]:
     """The OpenAPI document of the mounted curation routes. Building it walks every route and is the same
     for every path below; the stand-ins of ``app`` change how a request is answered, not the document."""
-    from _curation_app import mount_curation_routers
+    from _curation_app import shared_curation_app
 
     from src.routers.curation import router as curation_router
 
-    return mount_curation_routers(FastAPI(), curation_router).openapi()
+    return shared_curation_app(curation_router).openapi()
 
 
 @pytest.mark.parametrize('path', FILTERED_ROUTES)

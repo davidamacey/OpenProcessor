@@ -11,7 +11,6 @@ from typing import Any
 
 import pytest
 from _embedding_registry_fake import new_space
-from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from src.domain.embedding_spaces import Target
@@ -43,12 +42,12 @@ def fake_os() -> _RecordingOS:
 
 @pytest.fixture
 def client(monkeypatch: pytest.MonkeyPatch, fake_os: _RecordingOS, embedding_registry: Any) -> Any:
-    from _curation_app import mount_curation_routers
+    from _curation_app import shared_curation_app
 
     from src.routers.curation import router as curation_router
 
     embedding_registry.add(new_space(Target.ITEM, 'mobileclip2_s2'), primary=True)
-    app = mount_curation_routers(FastAPI(), curation_router)
+    app = shared_curation_app(curation_router)
     bind_app(app, monkeypatch)
     with TestClient(app) as c:
         yield c
