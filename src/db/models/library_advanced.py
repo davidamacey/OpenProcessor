@@ -428,6 +428,11 @@ class CalendarEvent(Base):
         fk_index('calendar_events', 'person_entity_key', partial=True),
         Index('ix_calendar_events_start', 'project_id', 'start_at'),
         Index(
+            'ix_calendar_events_described',
+            'project_id',
+            postgresql_where=text('description IS NOT NULL'),
+        ),
+        Index(
             'ix_calendar_events_instances',
             'source_key',
             'recurring_event_id',

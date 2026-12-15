@@ -1,4 +1,4 @@
--- alembic revision: 0099_drop_unbuilt_research
+-- alembic revision: 0100_calendar_described
 --
 -- PostgreSQL database dump
 --
@@ -11062,6 +11062,13 @@ CREATE INDEX ix_box_texts_vote ON public.box_texts USING btree (project_id, vote
 --
 
 CREATE INDEX ix_calendar_events_date ON public.calendar_events USING btree (project_id, start_date) WHERE (start_date IS NOT NULL);
+
+
+--
+-- Name: ix_calendar_events_described; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_calendar_events_described ON public.calendar_events USING btree (project_id) WHERE (description IS NOT NULL);
 
 
 --
