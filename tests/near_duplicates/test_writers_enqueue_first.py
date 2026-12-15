@@ -19,6 +19,7 @@ async def test_the_region_worker_marks_changed_boxes_before_its_bulk_write(
 
     from scripts.curation.worker import bulk_writer
     from scripts.curation.worker.state import _ItemTask
+    from src.config.region_state import RegionStatus
 
     pending = {'region_status': 'pending_detection'}
     record = RecordStandIn({'moved': pending, 'status': pending})
@@ -42,7 +43,12 @@ async def test_the_region_worker_marks_changed_boxes_before_its_bulk_write(
             **kw,
         )
 
-    boxes = task('moved', update_doc={'region_status': 'detected'}, pending_boxes=[])
+    boxes = task(
+        'moved',
+        update_doc={'region_status': 'detected'},
+        pending_boxes=[],
+        pending_empty_status=RegionStatus.NO_REGION_BOX,
+    )
     status_only = task('status', update_doc={'region_status': 'detected'})
     await bulk_writer._bulk_update_one_project([boxes, status_only])
 
