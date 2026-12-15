@@ -195,11 +195,12 @@ def scan_s3(
         ]
         error: BaseException | None = None
         for future in futures:
-            try:
-                future.result()
-            except BaseException as exc:
+            # ``exception()`` waits for the partition and returns what it raised (cancellation and
+            # interrupts included) instead of raising it here, so every thread is joined first.
+            failure = future.exception()
+            if failure is not None:
                 run.failed.set()
-                error = error or exc
+                error = error or failure
         if error is not None:
             raise error
     queue.meta_set(WATERMARK_META, state['pass_started_at'] - WATERMARK_OVERLAP_S)

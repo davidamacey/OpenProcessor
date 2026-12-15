@@ -11,18 +11,13 @@ from __future__ import annotations
 import ast
 import os
 from pathlib import Path
-from typing import Any
 
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from src.routers.curation import _common
-from src.services.curation.class_sources import (
-    CLASS_SOURCE_ROLES,
-    class_source_catalog,
-    vlm_suggestion,
-)
+from src.services.curation.class_sources import CLASS_SOURCE_ROLES, class_source_catalog
 
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -339,44 +334,6 @@ def test_every_written_class_source_is_in_the_catalog(clean_env: pytest.MonkeyPa
             elif (target := _DYNAMIC_WRITES[text]) is not None and target not in ids:
                 problems.append(f'{where}: {text} writes {target!r}, not in catalog')
     assert not problems, '\n'.join(problems)
-
-
-# ---------------------------------------------------------------------------
-# VLM suggestion
-# ---------------------------------------------------------------------------
-
-
-def _doc(**kw: Any) -> dict[str, Any]:
-    return {'class_id': 4, 'class_name': 'widget', 'class_validated': False, **kw}
-
-
-@pytest.mark.parametrize('source', ['vlm', 'vlm_reclassified'])
-def test_unvalidated_vlm_label_is_a_suggestion(source: str) -> None:
-    assert vlm_suggestion(_doc(class_source=source)) == (4, 'widget')
-
-
-def test_new_class_proposal_has_name_but_no_id() -> None:
-    doc = _doc(class_source='vlm_new_class_pending', vlm_proposed_class='gizmo')
-    assert vlm_suggestion(doc) == (None, 'gizmo')
-
-
-@pytest.mark.parametrize(
-    'doc',
-    [
-        _doc(class_source='vlm', class_validated=True),
-        _doc(class_source='human', class_validated=True),
-        _doc(class_source='vlm_unmatched', vlm_raw_class='mystery'),
-        _doc(class_source='sec_model_low_conf'),
-        _doc(class_source='sec_model'),
-        _doc(class_source='vlm', class_id=None),
-        # Stale proposal field left over from an earlier pass.
-        _doc(class_source='human', class_validated=True, vlm_proposed_class='gizmo'),
-        _doc(class_source='vlm_new_class_pending'),
-        {},
-    ],
-)
-def test_no_suggestion(doc: dict[str, Any]) -> None:
-    assert vlm_suggestion(doc) == (None, None)
 
 
 def test_every_catalog_entry_has_a_short_badge_label() -> None:

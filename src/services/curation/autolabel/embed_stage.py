@@ -77,7 +77,7 @@ async def run_embed_missing_stage(
     except asyncio.CancelledError:
         raise
     except Exception as exc:
-        logger.warning('pipeline_embed_missing_failed', error=str(exc))
+        logger.warning('pipeline_embed_missing_failed', error=str(exc), exc_info=True)
         return {'status': 'error', 'error': str(exc)}
 
 

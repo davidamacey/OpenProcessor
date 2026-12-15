@@ -10,12 +10,12 @@ from src.services.curation.assist.scope import filter_members, membership_overla
 def _label(request: AssistRunRequest) -> str:
     target = request.target
     if isinstance(target, ClusterTarget):
-        scope = target
+        cluster_uid = target.cluster_uid
     elif isinstance(target, CropsTarget) and target.context is not None:
-        scope = target.context  # type: ignore[assignment]
+        cluster_uid = target.context.cluster_uid
     else:
         return 'the scope'
-    return f'cluster {scope.cluster_uid}'
+    return f'cluster {cluster_uid}'
 
 
 async def current_members(request: AssistRunRequest) -> list[str] | None:

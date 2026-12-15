@@ -200,7 +200,10 @@ async def detect_batch(
                     )
                     continue
                 images_data.append((image_bytes, filename, idx))
-            except Exception as e:
+            except (
+                OSError,
+                ValueError,
+            ) as e:  # UploadFile.read: a failed spool read, or a closed file
                 logger.warning(f'Failed to read {filename}: {e}')
                 failed_images.append(
                     {
@@ -237,8 +240,10 @@ async def detect_batch(
                     }
                 )
 
-            except Exception as e:
-                logger.warning(f'Detection failed for {filename}: {e}')
+            except (
+                Exception
+            ) as e:  # batch boundary: a failed image is a failed_images entry, the rest go on
+                logger.warning(f'Detection failed for {filename}: {e}', exc_info=True)
                 failed_images.append(
                     {
                         'filename': filename,

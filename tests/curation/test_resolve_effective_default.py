@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 from config_store.memory_settings import MemorySettings
+from sqlalchemy.exc import OperationalError
 
 from src.services.curation.strategy_defaults import resolve_effective_default
 
@@ -83,11 +84,13 @@ async def test_sort_override_naming_a_shadow_id_falls_back_to_none(
 async def test_detection_profile_and_prompt_pack_resolve_their_single_entry(
     memory_settings: MemorySettings,
 ) -> None:
-    from src.services.detection import cascade_detect  # noqa: F401 - registers the profile
-    from src.services.detection.profile_registry import get_default_profile_name
+    from src.services.detection.profile_registry import get_active_region_profile
     from src.services.labeling.vlm_prompts import resolve_prompt_pack
 
-    assert await resolve_effective_default('detection_profile') == get_default_profile_name()
+    active = get_active_region_profile()
+    assert await resolve_effective_default('detection_profile') == (
+        None if active is None else active.name
+    )
     assert await resolve_effective_default('prompt_pack') == resolve_prompt_pack().name
 
 
@@ -96,7 +99,7 @@ async def test_a_failing_settings_lookup_falls_back_rather_than_raising(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     async def broken(*_args: object, **_kwargs: object) -> None:
-        raise RuntimeError('settings unreachable')
+        raise OperationalError('SELECT 1', {}, Exception('settings unreachable'))
 
     monkeypatch.setattr('src.services.curation.settings_store.get_curation_settings', broken)
     assert await resolve_effective_default('sort') is None

@@ -69,8 +69,9 @@ class PreflightCheck(BaseModel):
     message: str
     detail: dict[str, Any] | None = None
 
-    @computed_field  # type: ignore[prop-decorator]  # pydantic documents decorating a property
-    @property
+    # A plain method: computed_field wraps it in the property itself, and mypy rejects any decorator above an
+    # explicit @property (mypy issue 14461). Read it through model_dump.
+    @computed_field
     def label(self) -> str:
         """What the form shows for ``name``; a ``KeyError`` for a row nobody named."""
         return CHECK_LABELS[self.name]

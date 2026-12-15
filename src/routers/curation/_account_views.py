@@ -37,11 +37,6 @@ if TYPE_CHECKING:
     from src.services.accounts.account import Page
 
 
-def stamp(moment: object) -> str:
-    text = iso(moment)  # type: ignore[arg-type]
-    return text or ''
-
-
 def session_page(page: Page[SessionRow], current_id: uuid.UUID | None) -> SessionPage:
     """The sessions of a person; ``current_id`` marks the one this request is made on (none for an admin)."""
     views = []
@@ -58,9 +53,9 @@ def session_page(page: Page[SessionRow], current_id: uuid.UUID | None) -> Sessio
                 auth_method_label=AUTH_METHOD_LABELS[row.auth_method],
                 device=device_label(row.user_agent),
                 address=row.ip,
-                created_at=stamp(row.created_at),
-                last_seen_at=stamp(row.last_seen_at),
-                expires_at=stamp(row.expires_at),
+                created_at=iso(row.created_at),
+                last_seen_at=iso(row.last_seen_at),
+                expires_at=iso(row.expires_at),
                 revoked_at=None,
                 revoked_label=None,
             )
@@ -88,7 +83,7 @@ def audit_page(page: Page[AuditRow], *, name_subject: bool) -> AuditPage:
         events.append(
             AuditEventView(
                 event_id=str(row.id),
-                at=stamp(row.at),
+                at=iso(row.at),
                 kind=row.kind,
                 kind_label=label,
                 outcome=row.outcome,

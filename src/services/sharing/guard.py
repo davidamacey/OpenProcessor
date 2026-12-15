@@ -211,7 +211,7 @@ async def album_binding(
             project=record,
             source=AlbumSource(share.share_key, share.album_entity_key),
             principal_kind='user',
-            role=role,  # type: ignore[arg-type]  # op_share_role answers one of the three album roles
+            role=role,
             details=share.details,
             allow_download=share.allow_download,
             allow_upload=False,

@@ -19,6 +19,7 @@ from typing import Any
 
 import docker.errors
 import requests
+from docker.client import DockerClient
 
 from src.config.env import env_str
 
@@ -38,7 +39,7 @@ class ArbiterDockerError(RuntimeError):
 def docker_client() -> Any:
     """A client over the mounted socket (``DOCKER_HOST`` or ``/var/run/docker.sock``)."""
     try:
-        client = docker.from_env()  # type: ignore[attr-defined]
+        client = DockerClient.from_env()
         client.ping()
     except DOCKER_ERRORS as exc:
         raise ArbiterDockerError(f'the Docker daemon is not reachable: {exc}') from exc

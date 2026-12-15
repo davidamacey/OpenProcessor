@@ -188,8 +188,8 @@ async def analyze_batch(
                 )
             )
 
-        except Exception as e:
-            logger.warning(f'Analysis failed for {filename}: {e}')
+        except Exception as e:  # batch boundary: a failed file is a failures entry, the rest go on
+            logger.warning(f'Analysis failed for {filename}: {e}', exc_info=True)
             failures.append(
                 {
                     'filename': filename,

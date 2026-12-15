@@ -1,45 +1,25 @@
-"""Per-box region embeddings (``region_box_embeddings``).
+"""Which region boxes still need an embedding.
 
-One vector per embeddable box, stored in a sibling nested field of the box
-list -- ``[{box_id, bbox_norm, embedding}]`` (``bbox_norm`` is the geometry
-the vector was computed from) -- not inside ``region_boxes``: every item
-read that feeds the wire excludes vectors, and a human edit that read the
-list without them and wrote it back would otherwise delete every embedding.
-Box writers therefore never touch this field. The vectors of a record-backed project live in
-the box vector table (``src/db/repos/vectors.py``); what is left here is the search-index side.
-
-Readers join the two lists by ``box_id`` (:func:`join_box_vectors`); an
-entry whose box is gone, or whose box moved since the vector was computed,
-is ignored there (:func:`merge_box_embeddings` drops it when the vectors are rewritten).
-
-Which boxes are embedded: ``accepted`` (the clustering pool) and
-``false_positive`` (the FP matcher's input); never ``rejected`` or
-``proposed``.
+An embedding is wanted for each embeddable box: ``accepted`` (the clustering pool) and
+``false_positive`` (the FP matcher's input); never ``rejected`` or ``proposed``. The box vectors
+themselves live in the box vector table (``src/db/repos/vectors.py``). The reprocess read hands
+:func:`missing_boxes` the item as a document whose ``region_box_embeddings`` list names the boxes
+that already have a vector (``[{box_id, bbox_norm, ...}]``; ``bbox_norm`` is the geometry the vector
+was computed from), so a box a human moved since is recognised as stale.
 """
 
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from src.config.region_state import RegionStatus
-from src.core.logging import get_logger
+from src.db.repos.reindex_reads import EMBEDDED_BOX_STATES
 from src.domain.embedding_spaces import LEGACY_BOX_NESTED_PATH
 from src.domain.region_boxes import RegionBox, read_boxes
 from src.services.curation.region_box_edits import same_box
-from src.utils.vectors import float_list
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Sequence
-
-    import numpy as np
-
-logger = get_logger(__name__)
-
-EMBEDDED_BOX_STATES: tuple[str, ...] = (
-    'accepted',
-    RegionStatus.FALSE_POSITIVE.value,
-)
+    from collections.abc import Iterable
 
 
 def embeddable(boxes: Iterable[RegionBox]) -> list[RegionBox]:
@@ -47,82 +27,26 @@ def embeddable(boxes: Iterable[RegionBox]) -> list[RegionBox]:
     return [b for b in boxes if b.state in EMBEDDED_BOX_STATES]
 
 
-def entry_for(box: RegionBox, vector: Sequence[float] | np.ndarray) -> dict[str, Any]:
-    """The stored entry for ``box``'s vector. It records the geometry the
-    vector was computed from, so a box a human later moves is recognised as
-    having a stale vector (:func:`current_vectors`)."""
-    return {'box_id': box.box_id, 'bbox_norm': list(box.bbox_norm), 'embedding': float_list(vector)}
-
-
-def is_current(entry: dict[str, Any], box: RegionBox) -> bool:
-    """True when ``entry`` is ``box``'s vector, computed from the box's
-    present geometry: the one staleness rule for readers and writers."""
-    return entry.get('box_id') == box.box_id and same_box(entry.get('bbox_norm'), box.bbox_norm)
-
-
-def current_vectors(src: dict[str, Any]) -> dict[str, list[float]]:
-    """``{box_id: vector}`` for every box of ``src`` whose stored vector is
-    still valid: the entry exists and was computed from the box's present
-    geometry. An orphan entry (no such box) and a stale one (the box moved)
-    are skipped. ``src`` may carry the entries without their vectors (an
-    ``_source`` include of ``box_id`` / ``bbox_norm`` only) when the caller
-    just needs the ids."""
+def _current_box_ids(src: dict[str, Any]) -> set[str]:
+    """The ids of the boxes of ``src`` whose stored entry was computed from the box's present geometry. An
+    orphan entry (no such box) and a stale one (the box moved) do not count."""
     entries = {
         e['box_id']: e
         for e in src.get(LEGACY_BOX_NESTED_PATH) or []
         if isinstance(e, dict) and e.get('box_id')
     }
-    out: dict[str, list[float]] = {}
-    for box in read_boxes(src):
-        entry = entries.get(box.box_id)
-        if entry is not None and is_current(entry, box):
-            out[box.box_id] = entry.get('embedding')  # type: ignore[assignment]
-    return out
+    return {
+        box.box_id
+        for box in read_boxes(src)
+        if (entry := entries.get(box.box_id)) is not None
+        and same_box(entry.get('bbox_norm'), box.bbox_norm)
+    }
 
 
 def missing_boxes(src: dict[str, Any]) -> list[RegionBox]:
     """The embeddable boxes of ``src`` with no valid stored vector."""
-    have = current_vectors(src)
+    have = _current_box_ids(src)
     return [b for b in embeddable(read_boxes(src)) if b.box_id not in have]
 
 
-def merge_box_embeddings(
-    existing: Sequence[dict[str, Any]] | None,
-    new: Sequence[dict[str, Any]],
-    live: Iterable[RegionBox],
-) -> list[dict[str, Any]]:
-    """The stored list after writing ``new`` entries against the ``live``
-    boxes: an entry for a box id in ``new`` is replaced; an entry whose box
-    is gone or has moved since its vector was computed (:func:`is_current`)
-    is dropped; the rest are kept, in order. A new entry for a box that is
-    gone or moved is dropped too."""
-    boxes = {b.box_id: b for b in live}
-
-    def valid(entry: Any) -> bool:
-        if not isinstance(entry, dict):
-            return False
-        box = boxes.get(str(entry.get('box_id')))
-        return box is not None and is_current(entry, box)
-
-    replaced = {e['box_id'] for e in new}
-    kept = [e for e in existing or [] if valid(e) and e['box_id'] not in replaced]
-    return [*kept, *(e for e in new if valid(e))]
-
-
-def join_box_vectors(src: dict[str, Any]) -> list[tuple[RegionBox, list[float]]]:
-    """``(box, vector)`` for every box of ``src`` with a valid stored
-    vector (:func:`current_vectors`), in box order."""
-    vectors = current_vectors(src)
-    return [(b, vectors[b.box_id]) for b in read_boxes(src) if vectors.get(b.box_id) is not None]
-
-
-__all__ = [
-    'EMBEDDED_BOX_STATES',
-    'current_vectors',
-    'embeddable',
-    'entry_for',
-    'is_current',
-    'join_box_vectors',
-    'merge_box_embeddings',
-    'missing_boxes',
-]
+__all__ = ['embeddable', 'missing_boxes']

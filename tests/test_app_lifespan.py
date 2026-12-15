@@ -254,14 +254,13 @@ def test_an_incomplete_core_library_is_logged_and_does_not_stop_the_start(
     assert ('core_library_not_ready', {'reason': reason}) in logged
 
 
-def test_a_failing_event_listener_start_is_skipped_and_its_stop_is_not_attempted(
-    world: World,
-) -> None:
+def test_a_failing_event_listener_start_stops_startup(world: World) -> None:
+    """``start_listener`` only creates the loop tasks (a Valkey outage is handled inside them), so a
+    failure of it is a bug and surfaces like any other startup failure."""
     world.fail = {'event_listener_start'}
-    _run_lifespan()
-    assert 'event_listener_start' in world.events
+    with pytest.raises(RuntimeError, match='event_listener_start failed'):
+        _run_lifespan()
     assert 'event_listener_stop' not in world.events
-    assert 'pe_encoder_warm' in world.events
 
 
 def test_a_failing_event_listener_stop_does_not_stop_the_rest_of_shutdown(world: World) -> None:
@@ -307,7 +306,7 @@ def test_a_failing_cpu_pool_shutdown_is_logged_by_step_and_skips_nothing(
     assert _normalized(world.events)[len(EXPECTED_STARTUP) :] == EXPECTED_SHUTDOWN
     assert (
         'shutdown_step_failed',
-        {'step': 'cpu_executor', 'error': 'cpu_executor_shutdown failed'},
+        {'step': 'cpu_executor', 'exc_info': True},
     ) in logged
 
 

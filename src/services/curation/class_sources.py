@@ -15,7 +15,7 @@ It also derives the VLM class suggestion carried on every wire item
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Final, Literal, get_args
+from typing import TYPE_CHECKING, Any, Literal, get_args
 
 from src.config.ingest_profiles import ingest_secondary_name
 from src.domain.fold_locks import is_locked_class
@@ -181,41 +181,6 @@ def class_source_catalog() -> list[dict[str, str]]:
     return out
 
 
-VLM_SUGGESTION_FIELDS: Final = (
-    'class_id',
-    'class_name',
-    'class_source',
-    'class_validated',
-    'vlm_proposed_class',
-    'vlm_dismissed_class_id',
-    'vlm_dismissed_class_name',
-)
-"""The stored fields :func:`vlm_suggestion` and :func:`vlm_suggestion_dismissed` read."""
-
-
-def _raw_vlm_suggestion(src: dict[str, Any]) -> tuple[int | None, str | None]:
-    if src.get('class_validated'):
-        return None, None
-    source = src.get('class_source')
-    if source in (VLM_NEW_CLASS_PENDING_CLASS_SOURCE, OPEN_VOCAB_TARGET_CLASS_SOURCE):
-        # Name only: the target's own class stays, the VLM's answer is advice.
-        return None, (src.get('vlm_proposed_class') or None)
-    if source in VLM_SUGGESTION_CLASS_SOURCES:
-        class_id = src.get('class_id')
-        if isinstance(class_id, int) and not isinstance(class_id, bool):
-            return class_id, (src.get('class_name') or None)
-    return None, None
-
-
-def vlm_suggestion_dismissed(src: dict[str, Any]) -> bool:
-    """True when the operator rejected exactly the VLM's current suggestion
-    (``POST /crops/{id}/vlm_dismiss``); a different later one is live again."""
-    class_id, name = _raw_vlm_suggestion(src)
-    if class_id is not None:
-        return src.get('vlm_dismissed_class_id') == class_id
-    return name is not None and src.get('vlm_dismissed_class_name') == name
-
-
 def class_write_locked(source: dict[str, Any]) -> bool:
     """True when no automated class write may touch the item: a person owns its class, a validated
     import set it, it is held out (:func:`src.domain.fold_locks.is_locked_class`), or any writer
@@ -254,20 +219,6 @@ def unmatched_class_clear(current: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
-def vlm_suggestion(src: dict[str, Any]) -> tuple[int | None, str | None]:
-    """``(class_id, class_name)`` the VLM suggests for a stored item.
-
-    * ``vlm`` / ``vlm_reclassified`` and not ``class_validated``: the
-      registry class the VLM chose (the item's current class).
-    * ``vlm_new_class_pending``: ``(None, <proposed new class name>)``.
-    * anything else, a human-validated class, or a suggestion the operator
-      dismissed: ``(None, None)``.
-    """
-    if vlm_suggestion_dismissed(src):
-        return None, None
-    return _raw_vlm_suggestion(src)
-
-
 __all__ = [
     'CLASS_MERGE_CLASS_SOURCE',
     'CLASS_SOURCE_ROLES',
@@ -278,12 +229,9 @@ __all__ = [
     'VLM_NEW_CLASS_PENDING_CLASS_SOURCE',
     'VLM_RECLASSIFIED_CLASS_SOURCE',
     'VLM_SUGGESTION_CLASS_SOURCES',
-    'VLM_SUGGESTION_FIELDS',
     'VLM_UNMATCHED_CLASS_SOURCE',
     'HumanLabelSource',
     'class_source_catalog',
     'class_write_locked',
     'unmatched_class_clear',
-    'vlm_suggestion',
-    'vlm_suggestion_dismissed',
 ]

@@ -15,7 +15,6 @@ from src.services.detection.profile_registry import get_active_region_profile
 
 if TYPE_CHECKING:
     from src.services.clustering.assign import Placement
-    from src.services.curation.class_label import ItemLabel
 
 
 # ``class_labeler`` recorded on every ingest-written class.
@@ -80,10 +79,6 @@ class DetectedItem:
     # class/proposal (primary, or a secondary that overrode it).
     class_detector: str | None = None
     class_detector_version: str | None = None
-    # set for a labeled object from a dataset import (or, in
-    # principle, any other first-write labeler); its class comes from the label, not from the
-    # detector class fields above.
-    label: ItemLabel | None = None
     # Provenance/split fields a labeler stamps on the new item (a dataset
     # import's ``import_ids``, ``dataset_split``, ...).
     extra_fields: dict[str, Any] = field(default_factory=dict)

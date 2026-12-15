@@ -24,11 +24,10 @@ from src.config.region_state import RegionStatus
 from src.domain.training_choice import TrainingChoiceInvalidError
 from src.routers.curation import export as export_routes, export_single_class as single_routes
 from src.routers.curation._export_models import ExportSingleClassRequest, ExportYoloRequest
-from src.services.classes.registry import ClassRegistry
 from src.services.curation.export import GenericYoloExportService
 from src.services.curation.export_models import SingleClassExportProfile
 from src.services.curation.training_set import UnknownDetectorError
-from tests._fake_args import fake_as, fake_session
+from tests._fake_args import fake_session
 
 
 pytestmark = pytest.mark.usefixtures('export_store')
@@ -189,7 +188,6 @@ async def test_an_unknown_detector_id_is_a_422_that_lists_the_valid_ids(
         'export': lambda: export_routes.export_yolo(
             ExportYoloRequest(excluded_detectors=['ghost@9']),
             fake_session(),
-            fake_as(ClassRegistry, None),
         ),
         'preview': lambda: export_routes.preview_export_yolo(
             ExportYoloRequest(excluded_detectors=['ghost@9']),

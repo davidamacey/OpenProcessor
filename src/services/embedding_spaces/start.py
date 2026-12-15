@@ -24,6 +24,7 @@ if TYPE_CHECKING:
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
+    from src.db.repos.jobs import JobRow
     from src.services.jobs.service import Outbox
 
 KIND = 'embedding_reindex'
@@ -60,13 +61,13 @@ async def _start(
     ).model_dump(mode='json')
     run_ids: list[uuid.UUID] = []
 
-    async def rows(inner: AsyncSession, job: object) -> None:
+    async def rows(inner: AsyncSession, job: JobRow) -> None:
         run_ids.append(
             await reindex_runs.create_run(
                 inner,
                 project_id=project_id,
                 space_id=space.id,
-                job_id=job.id,  # type: ignore[attr-defined]
+                job_id=job.id,
                 mode=mode.value,
                 bytes_estimate=estimate,
             )

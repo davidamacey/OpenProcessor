@@ -23,6 +23,8 @@ if TYPE_CHECKING:
 
     from fixtures.postgres import PgDatabase
 
+    from src.db.repos.ingest_sources import IngestSourceKind
+
 pytestmark = [pytest.mark.db, pytest.mark.usefixtures('pg_env')]
 
 EXT = ('.jpg', '.png')
@@ -39,7 +41,7 @@ def _filled(store: FakeObjectStore, n_dirs: int = 3, per_dir: int = 5) -> int:
     return n_dirs * per_dir + 1
 
 
-def _new_queue(pg: PgDatabase, backend: str = 's3') -> SourceQueue:
+def _new_queue(pg: PgDatabase, backend: IngestSourceKind = 's3') -> SourceQueue:
     project = make_project(pg)
     with project_session(pg.engine('app'), project) as session:
         row = repo.insert(

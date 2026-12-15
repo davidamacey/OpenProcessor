@@ -2,7 +2,7 @@
 
 ``tritonclient`` ``infer(..., client_timeout=None)`` waits forever, so a hung Triton would hold
 the caller's worker thread or request for good. The async pool already passes
-``client_timeout``; these wrappers give the sync clients and the aio embedding calls the same.
+``client_timeout``; this wrapper gives the sync clients the same.
 A gRPC DEADLINE_EXCEEDED becomes :class:`TritonDeadlineError`, which the API answers with 504.
 """
 
@@ -36,22 +36,6 @@ def infer_with_deadline(client: Any, model_name: str, inputs: list, outputs: lis
     """``client.infer`` with ``client_timeout``; a missed deadline raises ``TritonDeadlineError``."""
     try:
         return client.infer(
-            model_name,
-            inputs,
-            outputs=outputs,
-            client_timeout=TRITON_SYNC_CLIENT_TIMEOUT_S,
-        )
-    except InferenceServerException as exc:
-        deadline = _as_deadline(model_name, exc)
-        if deadline is None:
-            raise
-        raise deadline from exc
-
-
-async def ainfer_with_deadline(client: Any, model_name: str, inputs: list, outputs: list) -> Any:
-    """Async twin of :func:`infer_with_deadline` for a ``tritonclient.grpc.aio`` client."""
-    try:
-        return await client.infer(
             model_name,
             inputs,
             outputs=outputs,

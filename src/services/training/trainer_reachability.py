@@ -38,7 +38,11 @@ BROKER_ERRORS = (task_queue.QueueUnavailableError, KombuError, redis.RedisError,
 
 def _inspect_active_queues() -> dict[str, list[dict[str, Any]]] | None:
     app = task_queue.producer_app()
-    return app.control.inspect(timeout=INSPECT_TIMEOUT_S).active_queues()  # type: ignore[no-any-return]
+    # Celery's Inspect is untyped; its documented reply is {hostname: [queue declarations]} or None for no reply.
+    replies: dict[str, list[dict[str, Any]]] | None = app.control.inspect(
+        timeout=INSPECT_TIMEOUT_S
+    ).active_queues()
+    return replies
 
 
 async def consumer_hosts(queue: str = TaskQueues.GPU_TRAIN) -> set[str]:

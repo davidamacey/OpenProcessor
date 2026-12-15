@@ -12,6 +12,7 @@ from typing import Any
 import pytest
 from pydantic import ValidationError
 
+from src.config.projects import ProjectKind
 from src.core.exceptions import RequestRejectedError
 from src.db.repos.projects import NewProject, ProjectRow
 from src.routers.curation._project_views import summarize
@@ -42,7 +43,7 @@ def test_the_default_project_every_offline_test_binds_is_a_workspace() -> None:
     assert caught.value.detail['error'] == 'project_not_library'
 
 
-def _row(kind: str, reserved: bool) -> ProjectRow:
+def _row(kind: ProjectKind, reserved: bool) -> ProjectRow:
     now = dt.datetime(2026, 11, 22, tzinfo=dt.UTC)
     return ProjectRow(
         id=uuid.uuid4(),
@@ -71,7 +72,9 @@ def _row(kind: str, reserved: bool) -> ProjectRow:
 @pytest.mark.parametrize(
     ('kind', 'reserved'), [('library', False), ('workspace', False), ('library', True)]
 )
-def test_the_record_carries_the_kind_and_reserved_of_its_row(kind: str, reserved: bool) -> None:
+def test_the_record_carries_the_kind_and_reserved_of_its_row(
+    kind: ProjectKind, reserved: bool
+) -> None:
     record = record_from_row(_row(kind, reserved))
     assert (record.kind, record.reserved) == (kind, reserved)
 

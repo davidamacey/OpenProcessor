@@ -93,7 +93,7 @@ audits and can roll back; the older **auto-label run** is `src/services/curation
 
 Review tabs, cluster cards and counts are served from the summary tables, not recomputed
 (`src/services/curation/cluster_cards.py`, `cohort_counts.py`, routers `review.py`, `clusters.py`). A
-human label writes a claim through `src/services/curation/class_label.py` and `record/human.py`; a new
+human label writes a claim through `src/services/record/human.py`; a new
 class goes through `new_class_resolve.py` and the registry (class identity is the **name**: a class is
 never carried across import, combine, export, train or promote by index).
 

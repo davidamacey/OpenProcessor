@@ -876,8 +876,6 @@ async def test_a_link_keeps_the_newest_sessions_and_no_session_is_made_for_a_rev
         tokens.append(issued.token)
     alive = [await link_sessions.read(t) for t in tokens]
     assert [a is not None for a in alive] == [False, False, True, True, True]
-    assert await link_sessions.end_all(record.link_key) == 3
-    assert await link_sessions.read(tokens[-1]) is None
     super_conn.execute(
         'UPDATE share_links SET revoked_at = now() WHERE link_key = %s', (record.link_key,)
     )

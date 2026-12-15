@@ -387,7 +387,9 @@ class BulkIngestRun:
             try:
                 await self._process(batch)
             except Exception as exc:  # one bad batch never stops the run
-                logger.error('bulk_ingest_batch_crashed', error=str(exc), n=len(batch))
+                logger.error(
+                    'bulk_ingest_batch_crashed', error=str(exc), n=len(batch), exc_info=True
+                )
                 await self._record_failures(batch, str(exc), ERROR_KIND_BATCH)
             finally:
                 self.in_flight -= len(batch)

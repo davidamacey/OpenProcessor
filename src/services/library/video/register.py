@@ -135,14 +135,16 @@ async def register_videos(
     ``source`` is the ingest source's tag, ``policy`` the project's location policy (a capture's position is
     kept only as it allows). The ledger gets ``video_analysis`` ``pending`` for each video stored, beside the
     two face rows :func:`store_new_photos` writes."""
-    sizes = {v.key: displayed_size(v.row) for v in videos}
-    answers: dict[str, Registered] = {
-        v.key: Registered(v.key, 'refused', reason=UNREADABLE)
-        for v in videos
-        if sizes[v.key] is None
-    }
-    ready = [v for v in videos if sizes[v.key] is not None]
-    every = [new_photo(v, sizes[v.key], source) for v in ready]  # type: ignore[arg-type]  # sizes checked above
+    answers: dict[str, Registered] = {}
+    ready: list[VideoToRegister] = []
+    every: list[NewPhoto] = []
+    for v in videos:
+        size = displayed_size(v.row)
+        if size is None:
+            answers[v.key] = Registered(v.key, 'refused', reason=UNREADABLE)
+        else:
+            ready.append(v)
+            every.append(new_photo(v, size, source))
     # one photo per image id: a second copy of the bytes in the call has no row of its own
     first: dict[str, tuple[VideoToRegister, NewPhoto]] = {}
     repeats: list[tuple[VideoToRegister, NewPhoto]] = []

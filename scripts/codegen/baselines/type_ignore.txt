@@ -8,41 +8,6 @@ frontend/e2e/live/conftest.py	1	suppressions recorded when the ratchet landed; f
 frontend/e2e/live/test_ui_label_train.py	2	suppressions recorded when the ratchet landed; fix or justify, then lower
 frontend/e2e/stubbed/library/people_stub.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
 frontend/e2e/stubbed/sharing/sharing_stub.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
-src/app/lifespan.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
 src/clients/exiftool_client.py	1	PyExifTool types _process as always set; its own run clears it the same way (third-party typing)
 src/db/migrations/vector_owner.py	1	released revisions 0054 and 0057 import this module; a released revision and every module it imports never change (scripts/db/released_revisions.py)
-src/routers/curation/_account_views.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
-src/routers/curation/_ingest_policy_models.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
-src/routers/curation/_models_vlm.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
-src/routers/curation/ingest_profiles.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
-src/routers/curation/open_vocab.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
-src/routers/curation/region_profiles.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
-src/routers/curation/vlm_endpoints.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
-src/schemas/curation/library_organise.py	1	mypy rejects a decorator above @property; pydantic's computed_field docs show exactly this form
-src/schemas/curation/quality.py	2	mypy rejects a decorator above @property; pydantic's computed_field docs show exactly this form
-src/services/accounts/oidc_provider.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
-src/services/curation/assist/models.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
-src/services/curation/assist/runner.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
-src/services/curation/assist/scope_now.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
-src/services/curation/bulk_ingest/sources.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
-src/services/curation/probe_models.py	5	suppressions recorded when the ratchet landed; fix or justify, then lower
-src/services/curation/region_box_embeddings.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
-src/services/detection/open_vocab_set.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
-src/services/detection/profile_registry.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
-src/services/embedding_spaces/start.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
-src/services/labeling/vlm_endpoint_probe.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
-src/services/library/calendar/google_api.py	2	suppressions recorded when the ratchet landed; fix or justify, then lower
-src/services/library/calendar/ics.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
 src/services/library/calendar/secrets.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
-src/services/library/metadata/scan.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
-src/services/library/vehicles.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
-src/services/library/video/analyse_stills.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
-src/services/library/video/clip_job.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
-src/services/library/video/lifecycle.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
-src/services/library/video/register.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
-src/services/periodic/gpu_arbiter_docker.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
-src/services/projects/combine/mapping.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
-src/services/projects/records.py	2	suppressions recorded when the ratchet landed; fix or justify, then lower
-src/services/sharing/guard.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
-src/services/training/preflight_checks.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
-src/services/training/trainer_reachability.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower

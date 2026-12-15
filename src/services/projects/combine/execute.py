@@ -253,7 +253,7 @@ async def _settle_quietly(settle: Callable[[bool], Awaitable[None]], ok: bool) -
     try:
         await settle(ok)
     except Exception as exc:
-        logger.error('combine_settle_failed', error=str(exc))
+        logger.error('combine_settle_failed', error=str(exc), exc_info=True)
 
 
 def _ints(raw: Mapping[str, Any] | None) -> dict[int, int]:

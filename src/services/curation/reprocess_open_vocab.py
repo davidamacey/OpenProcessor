@@ -217,7 +217,9 @@ class OpenVocabPass:
         except EngineUnavailableError:
             raise
         except Exception as exc:
-            logger.warning('open_vocab_image_failed', image_id=photo.image_id, error=str(exc))
+            logger.warning(
+                'open_vocab_image_failed', image_id=photo.image_id, error=str(exc), exc_info=True
+            )
             self.result.failed += 1
             await self._stamp(photo, 'failed', str(exc)[:200])
             return

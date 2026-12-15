@@ -233,10 +233,7 @@ async def _check_segmenter(
         ]
     if segmenter_health is None:
         return []
-    try:
-        status, last_error = await segmenter_health()
-    except Exception as exc:
-        status, last_error = 'unavailable', str(exc)
+    status, last_error = await segmenter_health()
     if status == 'ready':
         return []
     return [_issue('segmenter_unreachable', severity, last_error or 'segmenter is unreachable')]

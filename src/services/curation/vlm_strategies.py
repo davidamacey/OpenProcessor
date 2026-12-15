@@ -13,7 +13,6 @@ from __future__ import annotations
 
 from typing import Any
 
-from src.core.logging import get_logger
 from src.services.labeling.vlm_endpoints import (
     STATUS_LABELS,
     VlmEndpointUnavailableError,
@@ -24,8 +23,6 @@ from src.services.labeling.vlm_endpoints import (
 )
 from src.services.labeling.vlm_url_policy import acompute_locality
 
-
-logger = get_logger(__name__)
 
 #: ``endpoint_status`` -> ``MethodInfo.status`` (whose Literal is fixed).
 _METHOD_STATUS = {
@@ -66,10 +63,7 @@ async def vlm_strategies() -> list[dict[str, Any]]:
     project's activation first (they are per-process snapshots)."""
     from src.services.config_store.vlm_gate import project_vlm_state
 
-    try:
-        await refresh_vlm_state()
-    except Exception as exc:
-        logger.warning('curation_methods_vlm_refresh_failed', error=str(exc))
+    await refresh_vlm_state()
     endpoints = available_vlm_endpoints()
     if not endpoints:
         return []

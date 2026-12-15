@@ -41,8 +41,8 @@ NO_KEY_HELP = (
 )
 
 
-def probe_wire(record: VlmProbeRecord | None) -> VlmProbeResult | None:
-    return None if record is None else VlmProbeResult.model_validate(record.model_dump())
+def probe_wire(record: VlmProbeRecord) -> VlmProbeResult:
+    return VlmProbeResult.model_validate(record.model_dump())
 
 
 async def locality_of(endpoint: VlmEndpoint, *, cached: bool = True) -> Locality | None:
@@ -115,7 +115,7 @@ async def doc_of(
         locality=locality,
         sends_images_externally=sends,
         warning=external_warning(endpoint.body.base_url, locality) if locality else None,
-        last_probe=probe_wire(endpoint.last_probe),
+        last_probe=None if endpoint.last_probe is None else probe_wire(endpoint.last_probe),
         created_at=endpoint.created_at,
         updated_at=endpoint.updated_at,
         updated_by=endpoint.updated_by,

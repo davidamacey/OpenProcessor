@@ -436,8 +436,9 @@ class ObjectCount(LibraryResponse):
     class_name: str
     count: int
 
-    @computed_field(description='The name to show; `class_name` is the id.')  # type: ignore[prop-decorator]  # mypy rejects any decorator above @property; pydantic's computed_field docs show this form
-    @property
+    # A plain method: computed_field wraps it in the property itself, and mypy rejects any decorator above an
+    # explicit @property (mypy issue 14461). Read it through model_dump.
+    @computed_field(description='The name to show; `class_name` is the id.')
     def display_name(self) -> str:
         return class_display_name(self.class_name)
 

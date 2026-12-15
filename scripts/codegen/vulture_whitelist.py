@@ -135,7 +135,6 @@ _.FACE_CROPS_PER_FRAME  # src/domain/video_analysis.py: the Python side of a lim
 _.FACE_CROP_WIDTH_PX  # src/domain/video_analysis.py: the Python side of a limit the native video engine enforces; tests/schemas/test_library_video_analysis_wire.py pins it
 _.trigger_tables  # src/db/phone_marks.py: the marked tables, read by the guard test tests/phone/test_marks_cover_view_tables.py (vulture scans without tests)
 _.READ_TIME_ONLY  # src/db/phone_marks.py: the reasoned read-time tables, read by the guard test tests/phone/test_marks_cover_view_tables.py
-_.end_all  # src/services/sharing/link_sessions.py: ends every session of a link; the revoke and password-change paths of the sharing service do not call it yet, tests/sharing/test_guard.py does
 _.text_det_max_side_limit  # scripts/research/copy_text_ocr/arms.py: PaddleX's OCR pipeline reads this attribute (set from the arm's long-side cap); kept while the harness exists
 _.execution_mode  # scripts/native_parity/oracle_ort.py: onnxruntime SessionOptions field, read by the runtime (the frozen golden's session policy)
 _.graph_optimization_level  # scripts/native_parity/oracle_ort.py: onnxruntime SessionOptions field, read by the runtime (ORT_DISABLE_ALL)

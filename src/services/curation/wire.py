@@ -13,14 +13,9 @@ See ``docs/design/curation_api_contract.md``.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Final
+from typing import TYPE_CHECKING, Any
 
 from src.domain.region_boxes import RegionBox, is_locked_box, read_boxes, region_box_display_name
-from src.services.curation.class_sources import (
-    VLM_SUGGESTION_FIELDS,
-    vlm_suggestion,
-    vlm_suggestion_dismissed,
-)
 from src.services.curation.image_facts import region_thumbnail_url
 from src.services.detection.cascade_detect.sanity import source_norm_to_crop_norm
 
@@ -79,30 +74,6 @@ def _source_to_parent(src: dict[str, Any], region: tuple[float, float, float, fl
 DEFAULT_SLOT_LABEL = 'Region'
 
 
-def _proposed_class(
-    src: dict[str, Any], vlm_class_id: int | None, vlm_class_name: str | None
-) -> dict[str, Any]:
-    if vlm_class_name is not None:
-        return {'proposed_class_id': vlm_class_id, 'proposed_class_name': vlm_class_name}
-    if vlm_suggestion_dismissed(src):
-        # The current class *is* the rejected VLM pick; confirming must not apply it.
-        return {'proposed_class_id': None, 'proposed_class_name': ''}
-    return {
-        'proposed_class_id': src.get('class_id'),
-        'proposed_class_name': src.get('vlm_raw_class') or src.get('class_name') or '',
-    }
-
-
-DISPLAY_NAME_FIELDS: Final = (
-    *VLM_SUGGESTION_FIELDS,
-    'vlm_raw_class',
-    'proposal_name',
-    'detector_class_name',
-)
-"""The stored fields :func:`item_display_name` reads: a query that fetches items only to name
-them (a card's boxes) asks for these."""
-
-
 def display_name_of(src: dict[str, Any], proposed_name: str) -> dict[str, str]:
     """The one name a page shows for the item and where it came from, so no page picks its own.
 
@@ -117,13 +88,6 @@ def display_name_of(src: dict[str, Any], proposed_name: str) -> dict[str, str]:
     if detector:
         return {'display_name': detector, 'display_name_kind': 'detector'}
     return {'display_name': '', 'display_name_kind': 'none'}
-
-
-def item_display_name(src: dict[str, Any]) -> dict[str, str]:
-    """``display_name_of`` for a stored item, deriving the proposed class the wire would serve."""
-    vlm_class_id, vlm_class_name = vlm_suggestion(src)
-    proposed = _proposed_class(src, vlm_class_id, vlm_class_name)
-    return display_name_of(src, proposed['proposed_class_name'])
 
 
 def slot_label() -> str:
@@ -286,7 +250,6 @@ def region_event_payload(
 
 __all__ = [
     'DEFAULT_SLOT_LABEL',
-    'DISPLAY_NAME_FIELDS',
     'REGION_ROW_EXTRA_KEYS',
     'REGION_STATUS_WIRE_KEY',
     'REGION_WIRE_KEYS',
@@ -294,7 +257,6 @@ __all__ = [
     'SEARCH_EXTRA_KEYS',
     'TRAINING_CANDIDATE_EXTRA_KEYS',
     'display_name_of',
-    'item_display_name',
     'region_box_name',
     'region_box_to_wire',
     'region_boxes_to_wire',

@@ -164,33 +164,32 @@ def create_app() -> FastAPI:
             body = b''.join(c.encode() if isinstance(c, str) else bytes(c) for c in body_chunks)
 
             try:
-                # Parse and inject timing + request ID
                 data = orjson.loads(body)
-                if isinstance(data, dict):
-                    data['total_time_ms'] = round(duration_ms, 2)
-                    data['request_id'] = req_id
-                body = orjson.dumps(data)
-
-                # Build new headers without content-length (will be recalculated)
-                new_headers = {
-                    k: v for k, v in response.headers.items() if k.lower() != 'content-length'
-                }
-
-                # Create new response with modified body
-                return Response(
-                    content=body,
-                    status_code=response.status_code,
-                    headers=new_headers,
-                    media_type='application/json',
-                )
-            except Exception:
-                # If parsing fails, return original response
+            except orjson.JSONDecodeError:
+                # Not JSON after all (orjson.loads raises only this for a bad document): sent as it came.
                 return Response(
                     content=body,
                     status_code=response.status_code,
                     headers=dict(response.headers),
                     media_type=content_type,
                 )
+            if isinstance(data, dict):
+                data['total_time_ms'] = round(duration_ms, 2)
+                data['request_id'] = req_id
+            body = orjson.dumps(data)
+
+            # Build new headers without content-length (will be recalculated)
+            new_headers = {
+                k: v for k, v in response.headers.items() if k.lower() != 'content-length'
+            }
+
+            # Create new response with modified body
+            return Response(
+                content=body,
+                status_code=response.status_code,
+                headers=new_headers,
+                media_type='application/json',
+            )
 
         # Log slow requests with request ID for correlation
         if duration_ms > settings.slow_request_threshold_ms:

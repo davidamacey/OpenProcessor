@@ -133,7 +133,7 @@ def _present(row: repo.PlayableRow | None) -> PlayableView:
     if row.state == 'failed':
         return PlayableView('failed', row.playable_key, row.failure, None, 0, False, can_retry)
     return PlayableView(
-        row.state,  # type: ignore[arg-type]  # the table's CHECK keeps it to preparing and ready
+        row.state,
         row.playable_key,
         None,
         row.ready_s,

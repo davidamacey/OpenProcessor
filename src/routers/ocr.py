@@ -289,7 +289,7 @@ async def ocr_batch(
                 )
                 continue
             images_data.append((image_bytes, filename, idx))
-        except Exception as e:
+        except (OSError, ValueError) as e:  # UploadFile.read: a failed spool read, or a closed file
             failures.append(
                 {
                     'filename': filename,

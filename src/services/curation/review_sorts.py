@@ -4,7 +4,7 @@ A ``get_method``/``available_methods``-style registry for the *sort* axis — a 
 to a cluster or mutates any doc; it only names the record sort
 (:func:`src.db.repos.item_reads.object_sort`) ``GET /curation/review/{tab}`` orders its page by.
 
-``default_sort_for_tab`` is the single source of truth for the sort each queue opens with
+``_TAB_DEFAULTS`` is the single source of truth for the sort each queue opens with
 (``tests/curation/test_review_sorts.py`` pins them).
 
 Selection semantics: ``?sort`` absent or literal
@@ -121,7 +121,7 @@ def _build_review_sorts() -> dict[str, ReviewSort]:
             status='stable',
             description=(
                 "Delegates to this tab's built-in legacy default sort — see "
-                'default_sort_for_tab(). Equivalent to omitting ?sort entirely.'
+                'the queue default. Equivalent to omitting ?sort entirely.'
             ),
         ),
         ReviewSort(
@@ -358,17 +358,6 @@ async def sort_options(
     ]
 
 
-def default_sort_for_tab(tab: str) -> str:
-    """The default sort id for the queue ``tab``. Raises :class:`ValueError`
-    for a tab this registry doesn't know about (should never happen in
-    practice — the review-queries module validates ``tab`` against its own known
-    set before this is ever called)."""
-    try:
-        return _TAB_DEFAULTS[tab]
-    except KeyError as exc:
-        raise ValueError(f'no default review sort registered for tab {tab!r}') from exc
-
-
 async def build_sort(
     sort_id: str | None, *, tab: str, session: AsyncSession, project_id: uuid.UUID
 ) -> tuple[str, str, str | None]:
@@ -378,7 +367,7 @@ async def build_sort(
     :func:`src.db.repos.item_reads.object_sort` reads):
 
     * ``sort_id`` is ``None`` or ``'default'`` → the tab's own default
-      (:func:`default_sort_for_tab`) when it has one; otherwise the
+      (``_TAB_DEFAULTS``) when it has one; otherwise the
       shared-settings override for the ``'sort'`` axis (see
       ``src.services.curation.strategy_registry.resolve_effective_default``);
       otherwise ``'recent'``. A deployment default never overrides a
@@ -430,7 +419,6 @@ async def build_sort(
 __all__ = [
     'ReviewSort',
     'build_sort',
-    'default_sort_for_tab',
     'get_review_sorts',
     'sort_options',
 ]

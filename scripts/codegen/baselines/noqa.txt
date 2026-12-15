@@ -1,34 +1,28 @@
 frontend/e2e/stubbed/test_bulk_ingest.py	1	in test_bulk_ingest.py: F401 shared stub set
 scripts/bench/vectordb/adapters/base.py	2	in base.py: B027 optional hook, empty by design
-src/app/factory.py	1	in factory.py: F401 import registers the metrics on the default registry
-src/routers/curation/__init__.py	1	in __init__.py: F401 side-effect import
-src/routers/curation/_mounting.py	1	in _mounting.py: F401 registers /vlm/endpoints* on global_router
-src/routers/curation/export.py	1	in export.py: ARG001 kept for call-site parity with the reference handler
-src/routers/curation/ingest_profiles.py	1	in ingest_profiles.py: E402,F401 bottom-of-module import breaks a circular import; imported for its side effect
-src/routers/curation/models.py	1	in models.py: E402,F401 bottom-of-module import breaks a circular import; imported for its side effect
-src/routers/curation/open_vocab.py	1	in open_vocab.py: E402,F401 bottom-of-module import breaks a circular import; imported for its side effect
-src/routers/curation/region_profiles.py	1	in region_profiles.py: E402,F401 bottom-of-module import breaks a circular import; imported for its side effect
-src/routers/curation/train/catalog.py	1	in catalog.py: RUF001 intentional display glyph
-src/routers/embed.py	1	in embed.py: ARG001 parameter kept for the documented signature
-src/routers/search/__init__.py	4	in __init__.py: F401 importing the module registers its routes
-src/services/curation/axis_copy.py	1	in axis_copy.py: F401 import triggers the cascade detector env resolution
-src/services/curation/bulk_ingest/sender.py	1	in sender.py: ARG002 interface method; this implementation does not need the argument
-src/services/curation/edit_history.py	1	in edit_history.py: UP042 (str, Enum) keeps str() and format() as Class.MEMBER; StrEnum would change both
-src/services/curation/item_scores/mistakenness.py	2	in mistakenness.py: ARG002 protocol uniformity; not embedding-based; ARG002 protocol uniformity
-src/services/curation/item_scores/uniqueness.py	2	in uniqueness.py: ARG002 protocol uniformity
-src/services/curation/strategy_defaults.py	2	in strategy_defaults.py: F401 registers the profile
-src/services/curation/worker_liveness.py	1	in worker_liveness.py: TID251 stdlib-only healthcheck CLI
-src/services/detection/profile_registry.py	3	in profile_registry.py: PLW0603 module-level registry, mirrors CurationConfig's singleton pattern; PLW0603 module-level cache set lazily
-src/services/labeling/vlm_pinning.py	3	in vlm_pinning.py: ARG002 protocol signature
-src/services/labeling/vlm_prompts.py	1	in vlm_prompts.py: E402 bottom-of-module import breaks a circular import
-src/services/projects/lifecycle.py	1	in lifecycle.py: E402 cycle with clone.py
-src/services/projects/registry.py	2	in registry.py: PLW0603 lazily-built module singleton
+src/app/factory.py	1	F401: `import src.services.curation.metrics` registers the curation metrics on the default Prometheus registry; nothing is read from the module
+src/routers/curation/__init__.py	1	F401: importing `workflow_steps` registers its routes on the shared curation router (the module exports nothing the package uses)
+src/routers/curation/_mounting.py	1	F401: importing `vlm_endpoints` registers /vlm/endpoints* on global_router
+src/routers/curation/ingest_profiles.py	1	E402,F401: the bottom-of-module import of `_ingest_profile_clone` registers its routes and would be circular at the top (it imports this module)
+src/routers/curation/models.py	1	E402,F401: the bottom-of-module import of `_models_sharing` registers its routes and would be circular at the top (it imports this module)
+src/routers/curation/open_vocab.py	1	E402,F401: the bottom-of-module import registers its routes and would be circular at the top (it imports this module)
+src/routers/curation/region_profiles.py	1	E402,F401: the bottom-of-module import registers its routes and would be circular at the top (it imports this module)
+src/routers/curation/train/catalog.py	1	RUF001: the multiplication sign in the GPU count sentence is the display glyph on purpose
+src/routers/search/__init__.py	4	F401: each import registers that module's routes on the search router; the package exports none of them
+src/services/curation/bulk_ingest/sender.py	1	ARG002: `_answer` is the base class hook (the S3 sender overrides it and reads `paths`); the other senders return the body as it is
+src/services/curation/item_scores/mistakenness.py	2	ARG002: `score` is the shared scorer protocol (embeddings, open_session, progress); this scorer reads probe rows, not embeddings
+src/services/curation/item_scores/uniqueness.py	2	ARG002: `score` is the shared scorer protocol; the uniqueness scorer opens no session and reports no progress
+src/services/curation/worker_liveness.py	1	TID251: the healthcheck CLI runs this file by path under a 5 s timeout and must stay stdlib-only (os.environ, not src.config.env)
+src/services/detection/profile_registry.py	3	PLW0603: the registry and its env-resolved flag are per-process module state set lazily under a lock; tests swap `_DEFAULT_NAME` and `_ENV_RESOLVED` by name, so they are not wrapped in an object
+src/services/labeling/vlm_pinning.py	3	ARG002: `connect_unix_socket` is the httpcore AsyncNetworkBackend protocol; a pinned TCP backend refuses unix sockets and reads none of the arguments
+src/services/labeling/vlm_prompts.py	1	E402: the bottom-of-module import breaks a circular import with vlm_prompt_resolution
+src/services/projects/lifecycle.py	1	E402: the bottom-of-module import of `clone_settings` breaks a circular import with clone.py
+src/services/projects/registry.py	2	PLW0603: the registry singleton is built on first use per process; tests swap `_REGISTRY` by name
 tests/bench/test_run_baseline.py	1	in test_run_baseline.py: PLR0911 a fake HTTP handler: one return per route
 tests/conftest.py	1	in conftest.py: F401 bind the real functions first
 tests/curation/assist_queue.py	1	in assist_queue.py: B010 read by the usage test
 tests/curation/dataset_import/test_op_export.py	1	in test_op_export.py: B018 lock written above stays; now break a label
 tests/curation/test_probe_predictions.py	2	in test_probe_predictions.py: B010 the attribute is deliberately undeclared; see the comment above; B009 same undeclared attribute, read dynamically
-tests/curation/test_resolve_effective_default.py	1	in test_resolve_effective_default.py: F401 registers the profile
 tests/db/test_config_repo.py	1	in test_config_repo.py: B017,PT011 the unique constraint, whichever driver class wraps it
 tests/fixtures/postgres.py	1	in postgres.py: N818 named for the condition, not as an error class
 tests/projects/test_no_frozen_project_config.py	1	in test_no_frozen_project_config.py: PERF401 the append sits inside a multi-condition AST walk, not a plain filter

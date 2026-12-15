@@ -385,7 +385,7 @@ async def save_ingest_profile(name: str, body: IngestProfileSaveRequest) -> Inge
 
 
 @router.delete('/ingest_profiles/{name}', status_code=204)
-async def delete_ingest_profile(name: str, expected_revision: int) -> None:
+async def delete_ingest_profile(name: str, expected_revision: int) -> Response:
     store = get_config_store()
     await store.refresh()
     record = build_record(name)
@@ -400,7 +400,7 @@ async def delete_ingest_profile(name: str, expected_revision: int) -> None:
         await delete_profile(name=name, expected_revision=expected_revision)
     except RevisionConflictError as exc:
         raise revision_conflict_error(name, exc.current_revision) from exc
-    return Response(status_code=204)  # type: ignore[return-value]
+    return Response(status_code=204)
 
 
 @router.post('/ingest_profiles/{name}/activate', response_model=IngestProfileActivateResponse)

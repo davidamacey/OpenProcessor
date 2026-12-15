@@ -155,7 +155,7 @@ import src.routers.curation.training_set
 import src.routers.curation.viz
 import src.routers.curation.vlm_activation
 import src.routers.curation.vlm_policy
-import src.routers.curation.workflow_steps  # noqa: F401 - side-effect import
+import src.routers.curation.workflow_steps  # noqa: F401 - importing the module registers its routes on the shared curation router
 from src.routers.curation._common import router
 from src.routers.curation.images import crops_router as images_crops_router, router as images_router
 from src.services.classes.registry import get_class_registry

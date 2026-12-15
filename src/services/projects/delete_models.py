@@ -93,6 +93,7 @@ async def _unload_owned_models(record: ProjectRecord) -> list[str]:
                 project=record.slug,
                 model=name,
                 error=str(exc),
+                exc_info=True,
             )
             failed.append(name)
     return failed

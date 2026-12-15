@@ -78,8 +78,8 @@ async def _bounded_probe(name: str, check: Callable[[], Awaitable[str]]) -> tupl
         return False, str(exc)
     except TimeoutError:
         return False, f'timeout after {_READY_PROBE_TIMEOUT_S}s'
-    except Exception as exc:
-        logger.warning('readiness probe %s could not run: %s', name, exc)
+    except Exception as exc:  # readiness boundary: a probe that cannot run is a not-ready entry
+        logger.warning('readiness probe %s could not run: %s', name, exc, exc_info=True)
         return False, type(exc).__name__
 
 

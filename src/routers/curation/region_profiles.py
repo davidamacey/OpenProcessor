@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import Query
+from fastapi import Query, Response
 
 from src.config import get_curation_config
 from src.core.db_session import DbSessionDep
@@ -420,9 +420,7 @@ async def save_region_profile(name: str, body: RegionProfileSaveRequest) -> Regi
 
 
 @router.delete('/region_profiles/{name}', status_code=204)
-async def delete_region_profile_route(name: str, expected_revision: int) -> None:
-    from fastapi import Response
-
+async def delete_region_profile_route(name: str, expected_revision: int) -> Response:
     store = get_config_store()
     await store.refresh()
     record = build_record(name)
@@ -437,7 +435,7 @@ async def delete_region_profile_route(name: str, expected_revision: int) -> None
         await delete_profile(name=name, expected_revision=expected_revision)
     except RevisionConflictError as exc:
         raise revision_conflict_error(name, exc.current_revision) from exc
-    return Response(status_code=204)  # type: ignore[return-value]
+    return Response(status_code=204)
 
 
 # =============================================================================

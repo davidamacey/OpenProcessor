@@ -35,6 +35,7 @@ if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
 
     from src.config.projects import ProjectRecord
+    from src.schemas.curation.sharing import ShareRole
     from src.services.projects.registry import ProjectRegistry
 
 MAX_SECRET_LENGTH = 256
@@ -113,7 +114,7 @@ async def partner_share(partner_id: uuid.UUID) -> directory.PartnerRecord | None
         return await directory.partner_by_id(session, partner_id)
 
 
-async def role_of(share_key: int, user_key: int) -> str | None:
+async def role_of(share_key: int, user_key: int) -> ShareRole | None:
     """The person's role in an album share (the database's ``op_share_role``, the one grant rule), or ``None``."""
     async with _tx('share role') as session:
         return await directory.share_role(session, share_key, user_key)
@@ -183,12 +184,6 @@ async def issue_session(
         )
         await directory.trim_link_sessions(session, link.link_key, keep)
         return key
-
-
-async def end_sessions(link_key: int) -> int:
-    """End every session of a link; how many there were."""
-    async with _tx('link sessions end') as session:
-        return await directory.delete_link_sessions(session, link_key)
 
 
 async def open_gate_session(

@@ -12,10 +12,14 @@ mode (the hit is stored as an unlabeled proposal named by its prompt).
 from __future__ import annotations
 
 from dataclasses import dataclass, field, fields
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from src.services.detection.open_vocab_select import TargetRules
 from src.utils.class_names import normalize_class_name
+
+
+if TYPE_CHECKING:
+    from _typeshed import DataclassInstance
 
 
 DEFAULT_MIN_SCORE = 0.5
@@ -106,11 +110,11 @@ def _string_list(value: Any, path: str) -> tuple[str, ...]:
     return tuple(value)
 
 
-def _build[T](cls: type[T], data: Any, path: str) -> T:
+def _build[T: DataclassInstance](cls: type[T], data: Any, path: str) -> T:
     if not isinstance(data, dict):
         msg = f'{path}: expected an object'
         raise ValueError(msg)
-    by_name = {f.name: f for f in fields(cls)}  # type: ignore[arg-type]
+    by_name = {f.name: f for f in fields(cls)}
     unknown = sorted(set(data) - set(by_name))
     if unknown:
         msg = f'{path}: unknown field {unknown[0]!r}'

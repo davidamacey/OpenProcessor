@@ -147,11 +147,6 @@ def effective_keys(action: KeymapAction, overrides: dict[str, list[str]]) -> lis
     return list(action.default)
 
 
-def effective_map(overrides: dict[str, list[str]]) -> dict[str, list[str]]:
-    registry = load_registry()
-    return {aid: effective_keys(a, overrides) for aid, a in registry.actions.items()}
-
-
 def is_single_char(combo: str) -> str | None:
     """The bare letter if ``combo`` is an unmodified single character,
     else ``None`` (CW-K §3.4: only unmodified single-character combos
@@ -287,7 +282,6 @@ __all__ = [
     'RevisionConflictError',
     'combo_grammar_error',
     'effective_keys',
-    'effective_map',
     'get_keymap_doc',
     'is_single_char',
     'load_registry',

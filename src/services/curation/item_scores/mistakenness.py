@@ -7,15 +7,8 @@ published formulation behind the existing (hand-rolled) "sort
 model_disagreements by entropy ascending" heuristic — that tab is untouched here; this scorer
 feeds the *new* additive ``/curation/scores/*`` surface instead.
 
-Two layers, because of a real persistence constraint:
-
-* :func:`compute_mistakenness_from_posterior` — the canonical formula, given
-  a full ``(n, nc)`` class-posterior matrix. This is what
-  ``tests/curation/test_mistakenness.py`` exercises (synthetic label-flip,
-  AUROC acceptance bar) — it needs the true posterior to be a fair test of
-  the *math*, independent of what we happen to persist per-crop today.
-* :func:`compute_mistakenness_from_margin` — the **production** path. We
-  persist only scalar probe summaries per crop
+:func:`compute_mistakenness_from_margin` is the production path, because of a real
+persistence constraint. We persist only scalar probe summaries per crop
   (``probe_pred_confidence`` = p(ŷ), ``probe_pred_margin`` = p(ŷ) - p(second))
   — not the full ``nc``-length posterior (would bloat the index). When the
   probe agrees with the stored label,
@@ -48,33 +41,6 @@ if TYPE_CHECKING:
 MISTAKENNESS_VERSION = 'v1'
 SIGNAL_CHUNK = 1_000
 """Items whose probe rows are read per statement."""
-
-
-def compute_mistakenness_from_posterior(
-    probs: np.ndarray,
-    stored_label_idx: np.ndarray,
-) -> np.ndarray:
-    """Canonical confident-learning margin: ``p(argmax) - p(stored)``.
-
-    Args:
-        probs: ``(n, nc)`` float, each row a class-posterior (need not be
-            pre-normalized; this function does not assume it sums to 1 —
-            callers should pass an already-normalized posterior for the
-            score to be meaningful as a probability difference).
-        stored_label_idx: ``(n,)`` int, column index of the stored label
-            per row.
-
-    Returns:
-        ``(n,)`` float32. 0 when the stored label already IS the top-1
-        prediction (probe and stored label agree — p(argmax) == p(stored));
-        positive when they disagree, larger when the probe is more
-        confident in a different class than the one recorded.
-    """
-    n = probs.shape[0]
-    top1 = probs.max(axis=1)
-    stored_p = probs[np.arange(n), stored_label_idx]
-    typed: np.ndarray = (top1 - stored_p).astype(np.float32)
-    return typed
 
 
 def compute_mistakenness_from_margin(
@@ -172,5 +138,4 @@ __all__ = [
     'MISTAKENNESS_VERSION',
     'MistakennessScorer',
     'compute_mistakenness_from_margin',
-    'compute_mistakenness_from_posterior',
 ]

@@ -108,7 +108,7 @@ async def _seed_region_classes() -> None:
         try:
             await ensure_region_class()
         except Exception as exc:
-            logger.warning('region_class_seed_failed', project=slug, error=str(exc))
+            logger.warning('region_class_seed_failed', project=slug, error=str(exc), exc_info=True)
 
 
 async def shutdown_project_registry(task: Any | None) -> None:
@@ -138,7 +138,7 @@ async def startup_bootstrap_project_registry_safe() -> Any | None:
     try:
         return await startup_bootstrap_project_registry()
     except Exception as exc:
-        logger.warning('project_registry_bootstrap_deferred', error=str(exc))
+        logger.warning('project_registry_bootstrap_deferred', error=str(exc), exc_info=True)
 
     async def _retry_then_poll() -> None:
         delay = _BOOTSTRAP_RETRY_INITIAL_S
@@ -147,7 +147,9 @@ async def startup_bootstrap_project_registry_safe() -> Any | None:
             try:
                 registry = await _bootstrap_once()
             except Exception as exc:
-                logger.warning('project_registry_bootstrap_retry_failed', error=str(exc))
+                logger.warning(
+                    'project_registry_bootstrap_retry_failed', error=str(exc), exc_info=True
+                )
                 delay = min(delay * 2, _BOOTSTRAP_RETRY_MAX_S)
                 continue
             logger.info('project_registry_bootstrap_recovered')

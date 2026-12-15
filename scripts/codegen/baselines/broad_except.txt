@@ -19,37 +19,3 @@ scripts/curation/worker/runtime.py	1	per-project boundary: a failed region-class
 scripts/curation/worker/stage_a.py	2	per-task boundary: a failed task is logged and released for re-fetch; a failed VLM visibility call is metered, logged and every region counted visible (documented fail-open: a flaky VLM must not drop a real region)
 scripts/curation/worker/stage_b.py	1	per-task boundary: a failed combined VLM call is metered, logged and the chunk is released for re-fetch without writes
 scripts/curation/worker/stage_sam.py	1	per-task boundary: a failed segmenter task is logged and released for re-fetch
-src/app/factory.py	1	middleware boundary: a response body that does not parse as a JSON object is returned unchanged
-src/app/lifespan.py	2	lifespan boundary: the event-listener start and each shutdown step are best-effort; failures are logged
-src/routers/analyze.py	1	batch route boundary: a failed file becomes an entry in failures with its error text and the other files go on
-src/routers/curation/_models_vlm.py	2	status boundary: a failed VLM state refresh is logged and a failed probe is reported as unavailable with the error text
-src/routers/curation/health.py	2	health boundary: a Triton or VLM probe failure leaves reachable false and returns the error text as detail
-src/routers/curation/pipeline_events.py	1	stats boundary: a failed stats query is cached for the TTL and sent as an error payload on the stream
-src/routers/detect.py	2	batch route boundary: a file that cannot be read or detected becomes a failed_images entry with its error text
-src/routers/embed.py	1	batch route boundary: a failed file becomes a status=error result with its error text
-src/routers/health.py	1	readiness boundary: a probe that raises anything but ProbeFailed or a timeout reports not ready with the exception type, logged
-src/routers/ocr.py	1	batch route boundary: a file that cannot be read becomes a failures entry with its error text
-src/services/config_store/open_vocab_validation.py	1	injected segmenter probe: any failure is reported as an unavailable-segmenter validation issue (an error when activating)
-src/services/config_store/store.py	2	refresh boundary: a failed epoch or snapshot read is logged, the last good snapshot is kept and marked stale
-src/services/config_store/store_poll.py	1	poll-loop boundary: one failed store refresh is logged and the loop continues
-src/services/curation/autolabel/embed_stage.py	1	stage boundary: a failure is logged and returned as status=error; cancellation propagates
-src/services/curation/bulk_ingest/runner.py	1	worker boundary: one bad batch is logged and recorded as failed items and never stops the run
-src/services/curation/bulk_ingest/s3_listing.py	1	collects the first error of every listing thread (incl. cancellation) and re-raises it after the pool joins
-src/services/curation/clustering/backend.py	2	optional GPU probe/cleanup: a failed cupy device-name probe reports -1/"GPU" and a failed pool free is logged; neither blocks clustering
-src/services/curation/dataset_import/runner.py	1	chunk boundary: a failed chunk is recorded as a chunk_failed issue and the import continues
-src/services/curation/open_vocab_ingest.py	1	best-effort scheduling: any failure (config, store, drain start) must not fail the ingest, logged and returns False
-src/services/curation/ops_metrics_refresh.py	2	metrics refresh boundary: one bad project, chunk or tick is logged and must not stop the loop
-src/services/curation/region_dependency_health.py	2	status endpoint boundary: an unreachable Triton or a raising segmenter checker is reported as unavailable, never a 500
-src/services/curation/region_test_run.py	1	test-run leg boundary: a detector failure of any kind is reported as leg status error
-src/services/curation/reprocess_images.py	2	per-scope and per-image boundary: any failure is counted as failed and the batch continues
-src/services/curation/reprocess_open_vocab.py	1	per-image boundary after a segmenter outage is handled: any other failure marks the image failed and the run continues
-src/services/curation/strategy_defaults.py	1	GET methods must never fail: any settings lookup failure falls back to the hardcoded defaults, logged
-src/services/curation/strategy_registry.py	1	GET /curation/methods must never fail: a failed settings lookup degrades to the default settings, logged
-src/services/curation/vlm_strategies.py	1	GET methods boundary: a failed VLM state refresh degrades to the cached endpoint state, logged
-src/services/curation/worker_liveness.py	1	heartbeat loop boundary: one failed write is logged and must not stop the worker
-src/services/detection/segmenter_gate.py	1	caller-supplied visibility probe: any failure means unknown so the segmenter call runs (an error is not a no), logged
-src/services/labeling/vlm_factory.py	1	cleanup: a failing close of a retired labeler client is logged and must not mask the caller
-src/services/projects/bootstrap.py	3	startup boundary: a failed region-class seed or registry bootstrap is logged and retried with backoff
-src/services/projects/combine/execute.py	1	cleanup that must not mask the original error: a failed settle after a failed combine is logged
-src/services/projects/delete.py	1	fail closed: an unreadable model-user list blocks the delete as config_store_unavailable; a failed index delete is logged and the index listed in failed
-src/services/projects/delete_models.py	1	per-model boundary: a failed unload is logged and the model is listed in failed

@@ -24,9 +24,10 @@ from src.domain.stored_file import StoredFile
 from src.routers._errors import server_error
 from src.routers._read_only import READ_ONLY_POST
 from src.routers.curation._api_error import api_error
-from src.routers.curation._common import RegistryDep, logger, router
+from src.routers.curation._common import logger, router
 from src.routers.curation._export_models import ExportYoloRequest
 from src.routers.curation.near_dup_gate import require_near_dup_fresh
+from src.services.classes.registry import get_class_registry
 from src.services.curation.export import GenericYoloExportService, resolve_current_export_dir
 from src.services.curation.export_current import ArtifactMissingError, current_artifact_key
 from src.services.curation.export_datasets import (
@@ -145,12 +146,12 @@ async def preview_export_yolo(
 @router.post(
     '/export/yolo',
     response_model=ExportYoloResponse,
-    dependencies=[Depends(require_near_dup_fresh)],
+    # The registry lookup is wanted for its fail-closed refusal of an unbound project, not for its value.
+    dependencies=[Depends(require_near_dup_fresh), Depends(get_class_registry)],
 )
 async def export_yolo(
     payload: ExportYoloRequest,
     session: DbSessionDep,
-    registry: RegistryDep,  # noqa: ARG001 - the dependency is wanted for its fail-closed lookup of the bound project's registry, not its value
 ) -> dict[str, Any]:
     """Kick off a YOLO export job.
 

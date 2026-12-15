@@ -229,7 +229,8 @@ async def _key_set(
     if entry.keys is not None and refetch and age < KEYS_REFETCH_COOLDOWN:
         raise ProviderError('key set fetched a moment ago')
     document = await _get_json(client, metadata.jwks_uri)
-    entry.keys = KeySet.import_key_set(document)  # type: ignore[arg-type]  # a parsed JWK Set
+    # The document is the provider's JWK Set (RFC 7517 section 5, the ``keys`` member); joserfc takes a KeySetSerialization.
+    entry.keys = KeySet.import_key_set({'keys': document['keys']})
     entry.keys_at = _clock()
     return entry.keys
 

@@ -23,7 +23,6 @@ from src.domain.wire_ids import to_wire
 from src.services.clustering.region_fp import Match, Matches
 from src.services.curation import region_fp_clusters
 from src.services.curation.clustering.pool_snapshot import GOOD_BOX_STATES
-from src.services.curation.region_box_embeddings import entry_for
 from src.services.curation.region_rows import as_row
 from src.services.curation.wire import serialize_record
 from tests._fake_args import fastapi_app
@@ -63,7 +62,11 @@ def _item(
         'region_status': 'detected',
         **extra,
     }
-    doc['region_box_embeddings'] = [entry_for(b, _vec(*v)) for b, v in boxes if v is not None]
+    doc['region_box_embeddings'] = [
+        {'box_id': b.box_id, 'bbox_norm': list(b.bbox_norm), 'embedding': _vec(*v)}
+        for b, v in boxes
+        if v is not None
+    ]
     return doc
 
 

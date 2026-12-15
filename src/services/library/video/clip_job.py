@@ -379,7 +379,8 @@ async def _wanted(
 
 
 def _asked(job: video_clip_reads.ClipJob, state: str, key: str | None = None) -> Copy:
-    return Copy(state, job.source, job.start_s, job.end_s, key)  # type: ignore[arg-type]
+    source = next((s for s in SOURCES if s == job.source), None)
+    return Copy(state, source, job.start_s, job.end_s, key)
 
 
 async def _copy_of(

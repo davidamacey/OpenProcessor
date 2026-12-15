@@ -53,7 +53,13 @@ if TYPE_CHECKING:
 NOT_FOUND: Final = 'vehicle_not_found'
 NARROW_MAX: Final = 200
 """The most vehicles one search lists."""
-AGGREGATE_SORTS: Final = ('plate', 'count', 'last_seen', 'first_seen', 'confidence')
+AGGREGATE_SORTS: Final[tuple[VehicleSort, ...]] = (
+    'plate',
+    'count',
+    'last_seen',
+    'first_seen',
+    'confidence',
+)
 SORT_LABELS: Final[Mapping[str, str]] = {
     'plate': 'Plate',
     'count': 'Most sightings',
@@ -308,7 +314,9 @@ async def list_vehicles(session: AsyncSession, project: uuid.UUID, q: VehiclesQu
             sorts: list[VehicleSort] = ['plate']
         else:
             kept, more, cursors = await _search_page(session, project, built, q, q.q, after)
-            sorts = [*AGGREGATE_SORTS, *(['closest'] if q.match == 'fuzzy' else [])]  # type: ignore[list-item]
+            sorts = [*AGGREGATE_SORTS]
+            if q.match == 'fuzzy':
+                sorts.append('closest')
         redactions = await covers_by_key(session, project, [e.cover_key for e in kept])
     next_cursor = encode_cursor(_sort_id(q.sort), cursors[-1]) if more and kept else None
     return VehiclePage(

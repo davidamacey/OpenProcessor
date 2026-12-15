@@ -3,11 +3,10 @@
 Previously ``label_import.py`` wrote a second, parallel
 ``class_validated: True`` body (raw ``opensearch.bulk`` on the items
 index, no OCC, no restorable snapshot). Every human AND dataset-import
-class-label write now goes through ``src/services/curation/class_label.py``
-(``class_label_fields``).
+class-label write is now a claim in the claim log (``src/services/record``), and the old
+dict-building writer is deleted.
 
-Scope note: the rule is "no dict literal sets class_validated: True
-outside class_label.py". The allowlist can name a specific ``(file, function)`` pair, not
+Scope note: the rule is "no dict literal sets class_validated: True anywhere". The allowlist can name a specific ``(file, function)`` pair, not
 a whole file, so a second writer added next to an allowed one is still caught. The scan is also literal-only (a subscript assignment
 like ``update['class_validated'] = True`` or a variable value like
 ``{'class_validated': validated}`` is not detected) -- documented, not
@@ -25,10 +24,8 @@ import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
-# The one legitimate writer (see module docstring).
-_ALLOWED_CLASS_VALIDATED_TRUE_FILES = {
-    'src/services/curation/class_label.py',
-}
+# No file may build such a body: a class label is a claim in the claim log (see module docstring).
+_ALLOWED_CLASS_VALIDATED_TRUE_FILES: set[str] = set()
 _ALLOWED_CLASS_VALIDATED_TRUE_FUNCTIONS: set[tuple[str, str | None]] = set()
 
 _SCAN_ROOTS = ('src', 'scripts')
@@ -91,8 +88,7 @@ def _enclosing_function_names(tree: ast.AST) -> dict[int, str]:
 
 
 def test_no_second_class_validated_writer() -> None:
-    """No dict literal outside class_label.py (+ the documented,
-    function-scoped allowlist) sets ``class_validated: True`` — the
+    """No dict literal (outside the documented, function-scoped allowlist) sets ``class_validated: True`` — the
     "second write body" shape ``label_import.py`` used before this wave.
 
     Excludes OpenSearch query-DSL dicts (``{'term': {'class_validated':
@@ -116,9 +112,7 @@ def test_no_second_class_validated_writer() -> None:
             if (rel, fn_names.get(id(node))) in _ALLOWED_CLASS_VALIDATED_TRUE_FUNCTIONS:
                 continue
             violations.append(f'{rel}:{node.lineno}')
-    assert not violations, (
-        'dict literal(s) set class_validated: True outside class_label.py: ' + ', '.join(violations)
-    )
+    assert not violations, 'dict literal(s) set class_validated: True: ' + ', '.join(violations)
 
 
 def test_label_import_module_removed() -> None:

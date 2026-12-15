@@ -9,11 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 from tritonclient.utils import InferenceServerException
 
-from src.clients.model_deadline import (
-    TRITON_SYNC_CLIENT_TIMEOUT_S,
-    ainfer_with_deadline,
-    infer_with_deadline,
-)
+from src.clients.model_deadline import TRITON_SYNC_CLIENT_TIMEOUT_S, infer_with_deadline
 from src.utils.retry import TritonDeadlineError, retry_sync
 
 
@@ -48,19 +44,6 @@ def test_a_hung_call_raises_the_deadline_error_without_retrying() -> None:
 
 def test_a_fast_call_succeeds() -> None:
     assert infer_with_deadline(_Fast(), 'm', [], []) == 'ok'
-
-
-@pytest.mark.asyncio
-async def test_the_async_twin_raises_the_deadline_error() -> None:
-    class Aio:
-        async def infer(self, *_args, **kwargs):
-            assert kwargs['client_timeout'] == TRITON_SYNC_CLIENT_TIMEOUT_S
-            raise InferenceServerException(
-                msg='Deadline Exceeded', status=str(grpc.StatusCode.DEADLINE_EXCEEDED)
-            )
-
-    with pytest.raises(TritonDeadlineError):
-        await ainfer_with_deadline(Aio(), 'm', [], [])
 
 
 def test_the_route_answers_504(monkeypatch: pytest.MonkeyPatch) -> None:

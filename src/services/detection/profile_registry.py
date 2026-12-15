@@ -130,7 +130,7 @@ def region_profile_from_dict(data: dict[str, Any], *, source: str = 'file') -> D
         raise ValueError(msg)
 
     field_by_name = {f.name: f for f in dc_fields(DetectionProfile)}
-    kwargs: dict[str, object] = {}
+    kwargs: dict[str, Any] = {}
     for key, value in values.items():
         f = field_by_name.get(key)
         if f is None:
@@ -145,7 +145,7 @@ def region_profile_from_dict(data: dict[str, Any], *, source: str = 'file') -> D
             kwargs[key] = dict(value)
         else:
             kwargs[key] = value
-    return DetectionProfile(**kwargs)  # type: ignore[arg-type]
+    return DetectionProfile(**kwargs)
 
 
 def region_profile_from_file(path: str) -> DetectionProfile:
@@ -253,12 +253,6 @@ def resolve_region_profile(profile_name: str | None) -> DetectionProfile | None:
     if profile_name is None:
         return get_active_region_profile()
     return get_profiles().get(profile_name)
-
-
-def get_default_profile_name() -> str | None:
-    """The ``name`` of the default profile, or ``None`` if none registered."""
-    ensure_env_region_profile()
-    return _DEFAULT_NAME
 
 
 def get_active_region_profile() -> DetectionProfile | None:
@@ -371,7 +365,6 @@ __all__ = [
     'confirmed_active_region_profile',
     'ensure_env_region_profile',
     'get_active_region_profile',
-    'get_default_profile_name',
     'get_profile',
     'get_profiles',
     'region_profile_from_dict',

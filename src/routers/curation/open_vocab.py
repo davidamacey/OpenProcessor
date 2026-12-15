@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import Query
+from fastapi import Query, Response
 
 from src.core.wire_json import WireJSONResponse
 from src.domain.display_names import pack_display_name
@@ -282,9 +282,7 @@ async def save_open_vocab(name: str, body: OpenVocabSaveRequest) -> OpenVocabDoc
 
 
 @router.delete('/open_vocab/{name}', status_code=204)
-async def delete_open_vocab(name: str, expected_revision: int) -> None:
-    from fastapi import Response
-
+async def delete_open_vocab(name: str, expected_revision: int) -> Response:
     store = get_config_store()
     await store.refresh()
     record = build_record(name)
@@ -299,7 +297,7 @@ async def delete_open_vocab(name: str, expected_revision: int) -> None:
         await delete_set(name=name, expected_revision=expected_revision)
     except RevisionConflictError as exc:
         raise revision_conflict_error(name, exc.current_revision) from exc
-    return Response(status_code=204)  # type: ignore[return-value]
+    return Response(status_code=204)
 
 
 @router.post('/open_vocab/{name}/activate', response_model=OpenVocabActivateResponse)

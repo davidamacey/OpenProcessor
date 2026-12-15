@@ -89,7 +89,9 @@ def _gpu_device_name(cupy: Any) -> tuple[int, str]:
         else:
             name = 'GPU'
         return device_id, name or 'GPU'
-    except Exception:
+    except (
+        RuntimeError
+    ):  # cupy's CUDARuntimeError (cupy_backends.cuda.api.runtime) is a RuntimeError
         return -1, 'GPU'
 
 
@@ -193,7 +195,7 @@ def free_gpu_blocks() -> None:
         return
     try:
         cupy.get_default_memory_pool().free_all_blocks()
-    except Exception as exc:
+    except RuntimeError as exc:  # cupy's CUDARuntimeError is a RuntimeError
         logger.debug('curation_cluster_backend_free_blocks_failed', error=str(exc))
 
 

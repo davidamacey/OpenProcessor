@@ -24,7 +24,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, NamedTuple
+from typing import TYPE_CHECKING, Any, Literal, NamedTuple, cast
 
 from sqlalchemy import and_, delete, func, or_, select, text, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
@@ -65,12 +65,16 @@ class SourceNameTakenError(Exception):
     """The project already has a source of this name."""
 
 
+IngestSourceKind = Literal['s3', 'folder', 'manifest']
+"""Where a source lists its files from. The column has no CHECK: ``insert`` is the only writer and takes this type."""
+
+
 @dataclass(frozen=True)
 class SourceRow:
     id: uuid.UUID
     project_id: uuid.UUID
     name: str
-    kind: str
+    kind: IngestSourceKind
     config: dict[str, Any]
     schedule: dict[str, Any]
     enabled: bool
@@ -103,7 +107,7 @@ def _row(model: IngestSource) -> SourceRow:
         id=model.id,
         project_id=model.project_id,
         name=model.name,
-        kind=model.kind,
+        kind=cast('IngestSourceKind', model.kind),
         config=dict(model.config),
         schedule=dict(model.schedule),
         enabled=model.enabled,
@@ -144,7 +148,7 @@ def insert(
     project_id: uuid.UUID,
     *,
     name: str,
-    kind: str,
+    kind: IngestSourceKind,
     config: Mapping[str, Any],
     schedule: Mapping[str, Any],
     enabled: bool = True,

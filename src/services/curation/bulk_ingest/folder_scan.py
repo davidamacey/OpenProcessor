@@ -29,7 +29,7 @@ from src.services.curation.bulk_ingest.walk import WalkStats, iter_image_paths
 
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable, Iterator
+    from collections.abc import Callable, Generator, Iterable
 
     from src.services.curation.bulk_ingest.source_queue import SourceQueue
 
@@ -139,7 +139,7 @@ def scan_library_media(
     now: float | None = None,
     workers: int = 8,
     stats: WalkStats | None = None,
-) -> Iterator[MediaEntry]:
+) -> Generator[MediaEntry]:
     """Every settled file of ``root`` the media pass can read, one at a time: the walk of
     :func:`scan_folder` over :data:`LIBRARY_MEDIA_EXTENSIONS` with its settle delay. The listing is
     whole whatever the files' times: a file copied in with its old time kept (``cp -p``, ``rsync -t``,
