@@ -18,8 +18,8 @@ import psycopg
 import pytest
 from _plan_seed import analyse, projection_rows
 from _research_seed import add_cluster, make_identity, make_partition
-from _site_plan import assert_plan, plan_of, plan_of_call
-from _vector_world import WORLD_TABLES, World, _plan_run, search_world_seed
+from _site_plan import assert_plan, plan_of, plan_of_call, run_pg
+from _vector_world import WORLD_TABLES, World, search_world_seed
 from fixtures.seed_cache import Seed
 
 from src.db.queries import rerun_locks, totals
@@ -221,7 +221,7 @@ def test_the_exact_total_of_a_summary_filter_reads_the_item_summary_by_project(
             session, f, scope, project_id=search_world.project, holdout=False, excluded=False
         )
 
-    total, plans = _plan_run(pg, run)
+    total, plans = run_pg(pg, run)
     assert total is not None
     assert 'sum_items' in plans[-1], plans[-1]
     assert 'Seq Scan on item_state' not in plans[-1], plans[-1]
@@ -294,7 +294,7 @@ def test_the_box_lock_of_a_rerun_probes_the_boxes_of_each_item_by_the_unique_key
         await rerun_locks.count_locked_on_photos(session, keys, rerun_locks.BOX_LOCKED)
         return await rerun_locks.count_locked_on_photos(session, keys)
 
-    _, plans = _plan_run(pg, run)
+    _, plans = run_pg(pg, run)
     for plan in plans[-2:]:
         assert 'uq_box_state_item_box' in plan or 'box_state' in plan, plan
         assert 'Seq Scan on box_state' not in plan, plan

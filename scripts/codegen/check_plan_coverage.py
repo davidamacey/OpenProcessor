@@ -16,7 +16,11 @@ accepts only ``SELECT``, ``INSERT``, ``UPDATE``, ``DELETE``, ``MERGE``, ``VALUES
 by the file it is in, and a site that holds only utility statements is not a site; one that also holds a plannable
 statement (a ``CREATE ... AS SELECT``, a ``SELECT`` next to a ``GRANT``) still is.
 
-Uncovered sites per module live in ``baselines/plan_coverage.txt`` (``path<TAB>count<TAB>reason``)
+A second rule keeps the plans one kind: a ``tests/db`` module (a test file or a helper module) that runs ``EXPLAIN`` (a
+string of its code holds the word; docstrings do not count) imports ``_site_plan``, the one helper that explains as the
+application role. ``_site_plan.py`` and ``_app_plan.py`` (the role runner under it) are the two exceptions.
+
+Findings per module live in ``baselines/plan_coverage.txt`` (``path<TAB>count<TAB>reason``)
 and only shrink (see ``_baseline.py``).
 """
 
@@ -43,6 +47,9 @@ _BUILDERS = frozenset({'select', 'insert', 'update', 'delete', 'text'})
 _UTILITY_START = re.compile(r'\s*(?:CREATE|ALTER|DROP|TRUNCATE|GRANT|REVOKE)\b', re.IGNORECASE)
 _PLANNABLE = re.compile(r'\b(?:SELECT|INSERT\s+INTO|UPDATE|DELETE\s+FROM|MERGE|VALUES)\b')
 _MAX_HOPS = 5
+_EXPLAIN_WORD = re.compile(r'\bEXPLAIN\b')
+PLAN_HELPER = '_site_plan'
+PLAN_HELPER_FILES = frozenset({'tests/db/_site_plan.py', 'tests/db/_app_plan.py'})
 
 
 def module_name(rel: str) -> str:
@@ -126,6 +133,30 @@ def _references(source: str, rel: str) -> set[str]:
     return refs
 
 
+def runs_explain_without_helper(source: str, rel: str) -> bool:
+    """Whether a ``tests/db`` module holds an ``EXPLAIN`` string and does not import ``_site_plan``."""
+    if rel in PLAN_HELPER_FILES:
+        return False
+    tree = ast.parse(source, filename=rel)
+    skip = _ast_scan.docstring_ids(tree)
+    explains = False
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import | ast.ImportFrom):
+            modules = (
+                [a.name for a in node.names]
+                if isinstance(node, ast.Import)
+                else [node.module or '']
+            )
+            if isinstance(node, ast.ImportFrom):
+                modules += [f'{node.module}.{a.name}' for a in node.names]
+            if any(m.split('.')[-1] == PLAN_HELPER for m in modules):
+                return False
+        elif isinstance(node, ast.Constant | ast.JoinedStr) and id(node) not in skip:
+            text = _ast_scan.string_text(node)
+            explains = explains or bool(text and _EXPLAIN_WORD.search(text))
+    return explains
+
+
 def _resolve(ref: str, reexports: dict[str, dict[str, str]]) -> str:
     """Follow ``module.name`` through modules that re-export ``name`` until a defining one."""
     for _ in range(_MAX_HOPS):
@@ -143,6 +174,7 @@ def scan(repo_root: Path, files: list[str] | None = None) -> tuple[dict[str, int
     sites: dict[str, list[str]] = {}
     reexports: dict[str, dict[str, str]] = {}
     refs: set[str] = set()
+    plain: list[str] = []
     for rel in files if files is not None else _ast_scan.tracked_files(repo_root):
         if not rel.endswith('.py'):
             continue
@@ -159,6 +191,8 @@ def scan(repo_root: Path, files: list[str] | None = None) -> tuple[dict[str, int
                 reexports[module_name(rel)] = _bindings(source, rel)
             if in_tests:
                 refs |= _references(source, rel)
+                if runs_explain_without_helper(source, rel):
+                    plain.append(rel)
         except (SyntaxError, UnicodeDecodeError, OSError):
             broken.append(rel)
     named = {_resolve(r, reexports) for r in refs}
@@ -167,6 +201,7 @@ def scan(repo_root: Path, files: list[str] | None = None) -> tuple[dict[str, int
         missing = [s for s in names if s.replace(':', '.') not in named]
         if missing:
             found[rel] = len(missing)
+    found.update(dict.fromkeys(plain, 1))
     return found, broken
 
 
@@ -178,13 +213,14 @@ def main(argv: list[str] | None = None) -> int:
             baseline_path=BASELINE_PATH,
             repo_root=REPO_ROOT,
             scan=scan,
-            unit='uncovered site(s)',
+            unit='finding(s)',
             unreadable='cannot be parsed, so its coverage is unchecked',
             failure=(
                 'a SQL site of src/db that no test under tests/db names. Every statement has a '
                 'plan test run as the application role (tests/db/_app_plan.py, app_explain); '
                 'add one that imports the function or constant, never a line to '
-                'baselines/plan_coverage.txt.'
+                'baselines/plan_coverage.txt. A tests/db module that runs EXPLAIN imports tests/db/_site_plan.py '
+                '(it explains as the application role), never its own explain helper.'
             ),
         )
     )

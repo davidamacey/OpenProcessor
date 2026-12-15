@@ -21,7 +21,8 @@ from typing import Any
 import _query_audit_world as audit
 import psycopg
 import pytest
-from _app_plan import app_explain, app_plan_with_bodies, rows_read, scanned
+from _app_plan import app_plan_with_bodies, rows_read, scanned
+from _site_plan import plan_tree
 from fixtures.seed_cache import Seed, seed_handle
 from sqlalchemy.dialects import postgresql
 
@@ -97,12 +98,7 @@ def _plan(
     project: uuid.UUID | None,
 ) -> dict[str, Any]:
     """The root node of ``EXPLAIN (ANALYZE, FORMAT JSON)`` of ``statement`` as the application role."""
-    rows = app_explain(
-        conn, 'EXPLAIN (ANALYZE, FORMAT JSON) ' + statement, params, project=project
-    ).fetchall()
-    plan = rows[0][0]
-    plan = plan if isinstance(plan, list) else json.loads(plan)
-    return plan[0]['Plan']
+    return plan_tree(conn, statement, params, project=project)
 
 
 def _nodes(node: dict[str, Any]) -> Iterator[dict[str, Any]]:

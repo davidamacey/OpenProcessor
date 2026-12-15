@@ -17,8 +17,6 @@ import pytest
 from _library9_frame import (
     LIBRARY_TABLES,
     SEED_PROJECT,
-    explain,
-    explain_sql as _explain,
     library_frame,
     named as _named,
     planner_frame,
@@ -27,7 +25,7 @@ from _library9_frame import (
     seeded_registry,
 )
 from _plan_seed import analyse
-from _site_plan import assert_statement_plan
+from _site_plan import assert_statement_plan, explain, explain_sql as _explain
 from fixtures.seed_cache import Seed
 
 from src.db.queries.library_filter import LibraryScope, filter_conjuncts

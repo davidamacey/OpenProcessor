@@ -16,8 +16,7 @@ from typing import Any
 import _library_photos_seed as seed
 import psycopg
 import pytest
-from _app_plan import app_explain, app_plan_with_bodies
-from _site_plan import capturing, check_captured, undone_session
+from _site_plan import capturing, check_captured, explain, undone_session
 from fixtures.seed_cache import Seed, seed_handle
 
 from src.db.repos import library_photo_reads as reads, photo_provenance
@@ -129,21 +128,14 @@ def planner(pg):
         )
 
 
-def explain(conn: Any, statement: Any, params: dict[str, Any]) -> str:
-    plan = app_explain(conn, 'EXPLAIN ' + _psycopg(statement), params)
-    return '\n'.join(r[0] for r in plan.fetchall())
-
-
 @pytest.mark.parametrize(('name', 'statement', 'index', 'no_seq'), CASES, ids=[c[0] for c in CASES])
 def test_each_read_uses_its_index_and_never_scans_its_large_table(
     planner, name: str, statement: Any, index: str | None, no_seq: tuple[str, ...]
 ) -> None:
     conn, params = planner
-    if 'public.op_' in str(statement):
-        # a definer function reads the index for the bound project: its body's plan is read too
-        plan = app_plan_with_bodies(conn, _psycopg(statement), params, project=params['project'])
-    else:
-        plan = explain(conn, statement, params)
+    # a definer function reads the index for the bound project: its body's plan is read too
+    bound = params['project'] if 'public.op_' in str(statement) else None
+    plan = explain(conn, _psycopg(statement), params, project=bound)
     if index is not None:
         assert index in plan, f'{index} is not used:\n{plan}'
     for table in no_seq:

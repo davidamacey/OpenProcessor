@@ -18,17 +18,8 @@ from typing import TYPE_CHECKING, Any
 
 import psycopg
 import pytest
-from _site_plan import connect, plan_of
-from _vector_world import (
-    WORLD_TABLES,
-    World,
-    _bare,
-    _no_scan_of,
-    _plan_run,
-    _Session,
-    new_project,
-    search_world_seed,
-)
+from _site_plan import Session, connect, plan_of, run_pg
+from _vector_world import WORLD_TABLES, World, _bare, _no_scan_of, new_project, search_world_seed
 from fixtures.seed_cache import Seed
 from sqlalchemy import text
 
@@ -63,7 +54,7 @@ def test_the_exact_path_reads_the_filtered_rows_by_key_and_sorts_by_distance(
 ) -> None:
     table = search_world.item_space.vector_table
     query = vector_literal([0.5] * search_world.dim)
-    hits, plans = _plan_run(
+    hits, plans = run_pg(
         pg,
         lambda s: vector_search.search_exact(
             s,
@@ -90,7 +81,7 @@ def test_the_exact_path_of_a_box_space_joins_box_state_and_reads_the_box_table_b
     pg: PgDatabase, search_world: World
 ) -> None:
     table = search_world.box_space.vector_table
-    hits, plans = _plan_run(
+    hits, plans = run_pg(
         pg,
         lambda s: vector_search.search_exact(
             s,
@@ -116,7 +107,7 @@ def test_the_counts_probe_the_vector_table_by_key_and_stop_at_their_cap(
 ) -> None:
     table = search_world.item_space.vector_table
 
-    async def run(session: _Session) -> tuple[int, int]:
+    async def run(session: Session) -> tuple[int, int]:
         kept = await vector_search.count_filtered(
             session,
             search_world.project,
@@ -137,7 +128,7 @@ def test_the_counts_probe_the_vector_table_by_key_and_stop_at_their_cap(
         )
         return kept, missing
 
-    (kept, missing), plans = _plan_run(pg, run)
+    (kept, missing), plans = run_pg(pg, run)
     _no_scan_of(plans, table)
     for plan in plans:
         assert 'Limit' in plan, plan  # the cap is a LIMIT inside the count
@@ -153,7 +144,7 @@ def test_the_box_space_unembedded_count_probes_boxes_and_vectors_by_key(
     stops at its cap."""
     table = search_world.box_space.vector_table
 
-    async def run(session: _Session) -> int:
+    async def run(session: Session) -> int:
         return await vector_search.count_unembedded(
             session,
             search_world.project,
@@ -164,7 +155,7 @@ def test_the_box_space_unembedded_count_probes_boxes_and_vectors_by_key(
             cap=100,
         )
 
-    missing, plans = _plan_run(pg, run)
+    missing, plans = run_pg(pg, run)
     _no_scan_of(plans, table)
     _no_scan_of(plans, 'public.box_state')
     for plan in plans:
@@ -178,7 +169,7 @@ def test_a_stored_vector_and_a_subject_are_read_by_their_unique_keys(
 ) -> None:
     table = search_world.item_space.vector_table
 
-    async def run(session: _Session) -> Any:
+    async def run(session: Session) -> Any:
         crop = (
             await session.execute(
                 text(
@@ -192,7 +183,7 @@ def test_a_stored_vector_and_a_subject_are_read_by_their_unique_keys(
         stored = await vector_search.stored_vector(session, table, subject.item_key)
         return subject, stored
 
-    (subject, stored), plans = _plan_run(pg, run)
+    (subject, stored), plans = run_pg(pg, run)
     assert stored is not None
     assert subject.box_key is not None
     assert len(subject.cache_key) == 12  # the photo's content key rides on the same read
@@ -208,7 +199,7 @@ def test_the_embedding_state_filter_probes_the_vector_table_by_key(
     scope = FilterScope(item_vector_table=table, item_space_id=search_world.item_space.id)
     sql = item_filter_sql(ItemFilter(embedding_state=['embedded', 'deferred']), scope)
 
-    async def run(session: _Session) -> Any:
+    async def run(session: Session) -> Any:
         return await session.execute(
             text(
                 'SELECT s.item_key FROM item_state s WHERE s.project_id = :search_project '
@@ -217,7 +208,7 @@ def test_the_embedding_state_filter_probes_the_vector_table_by_key(
             {**sql.params, 'search_project': search_world.project},
         )
 
-    _, plans = _plan_run(pg, run)
+    _, plans = run_pg(pg, run)
     _no_scan_of(plans, table)
     assert f'on {_bare(table)}' in plans[-1], plans[-1]
 
@@ -269,7 +260,7 @@ def test_the_writers_probe_and_delete_the_vector_table_by_its_primary_key(
     space = search_world.item_space
     lock_key = int(table.split('.', 1)[1].split('_')[0].removeprefix('v'))
 
-    _, plans = _plan_run(pg, lambda s: vectors.has_current_vector(s, lock_key, space, 3, 0))
+    _, plans = run_pg(pg, lambda s: vectors.has_current_vector(s, lock_key, space, 3, 0))
     assert f'Index Scan using {_bare(table)}_pkey' in plans[-1], plans[-1]
     with connect(pg) as conn:
         delete = plan_of(
@@ -293,12 +284,12 @@ def test_the_box_revision_read_probes_box_state_and_item_state_by_key(
 ) -> None:
     """The read of ``replace_box_vectors`` follows the keys it is given: no scan of ``box_state``."""
 
-    async def run(session: _Session) -> Any:
+    async def run(session: Session) -> Any:
         return await session.execute(
             text(vectors.box_revisions_sql()), {'keys': [1, 2, 3], 'project': search_world.project}
         )
 
-    _, plans = _plan_run(pg, run)
+    _, plans = run_pg(pg, run)
     assert 'Seq Scan on box_state' not in plans[-1], plans[-1]
     assert 'Seq Scan on item_state' not in plans[-1], plans[-1]
     assert 'pk_item_state' in plans[-1], plans[-1]
@@ -355,10 +346,10 @@ def test_a_reindex_page_walks_the_subject_keys_by_index_and_a_backfill_probes_th
     if target is Target.BOX:
         params['states'] = list(reindex_reads.EMBEDDED_BOX_STATES)
 
-    async def run(session: _Session) -> Any:
+    async def run(session: Session) -> Any:
         return await session.execute(text(sql), params)
 
-    _, plans = _plan_run(pg, run)
+    _, plans = run_pg(pg, run)
     plan = plans[-1]
     assert f'Index Scan using {index}' in plan or f'Index Only Scan using {index}' in plan, plan
     assert 'Sort' not in plan, plan  # key order comes from the index
@@ -371,7 +362,7 @@ def test_a_reindex_page_walks_the_subject_keys_by_index_and_a_backfill_probes_th
 def test_the_reindex_guards_and_totals_read_by_key_and_summary(
     pg: PgDatabase, search_world: World
 ) -> None:
-    async def run(session: _Session) -> Any:
+    async def run(session: Session) -> Any:
         for target in (Target.ITEM, Target.BOX, Target.FRAME):
             params: dict[str, Any] = {'project': search_world.project, 'keys': [1, 2, 3]}
             if target is Target.BOX:
@@ -384,7 +375,7 @@ def test_the_reindex_guards_and_totals_read_by_key_and_summary(
             {'project': search_world.project, 'keys': [1, 2, 3]},
         )
 
-    _, plans = _plan_run(pg, run)
+    _, plans = run_pg(pg, run)
     for plan in plans:
         assert 'Seq Scan on item_state' not in plan, plan
         assert 'Seq Scan on box_state' not in plan, plan
@@ -408,7 +399,7 @@ def test_a_box_space_counts_the_items_with_no_searchable_box(
         assert row is not None
         return int(row[0])
 
-    async def count(session: _Session) -> int:
+    async def count(session: Session) -> int:
         return await vector_search.count_unembedded(
             session,
             scratch_world.project,
@@ -431,6 +422,6 @@ def test_a_box_space_counts_the_items_with_no_searchable_box(
         after = expected(conn)
         assert after == before + 1
 
-    counted, plans = _plan_run(pg, count)
+    counted, plans = run_pg(pg, count)
     assert counted == after
     assert 'Seq Scan on box_state' not in plans[-1], plans[-1]

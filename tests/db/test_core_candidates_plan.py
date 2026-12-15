@@ -11,7 +11,8 @@ from typing import TYPE_CHECKING, Any
 
 import psycopg
 import pytest
-from _vector_world import WORLD_TABLES, _no_scan_of, _plan_run, search_world_seed
+from _site_plan import run_pg
+from _vector_world import WORLD_TABLES, _no_scan_of, search_world_seed
 from fixtures.seed_cache import Seed
 
 from src.db.repos.vector_search import KNN_KEY_CHUNK, knn_by_keys
@@ -56,7 +57,7 @@ def test_the_candidates_of_a_request_are_one_statement_that_never_scans_the_vect
         ]
     assert 1 < len(keys) <= KNN_KEY_CHUNK
 
-    neighbours, plans = _plan_run(
+    neighbours, plans = run_pg(
         pg,
         lambda s: knn_by_keys(
             s, search_world.project, table=table, keys=keys, k=10, target=Target.FRAME

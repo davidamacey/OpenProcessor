@@ -11,8 +11,8 @@ from typing import Any
 
 import pytest
 import test_video_plans as video_plans
-from _library9_frame import explain, named
-from _site_plan import assert_statement_plan
+from _library9_frame import named
+from _site_plan import assert_statement_plan, explain
 from fixtures.seed_cache import Seed
 
 from src.db.repos import analysers, video_track_places as places

@@ -17,9 +17,10 @@ from typing import Any
 import psycopg
 import pytest
 import pytest_asyncio
-from _app_plan import TEXT_OWNER, app_explain
+from _app_plan import TEXT_OWNER
 from _plan_seed import library, neighbour
 from _research_seed import make_project
+from _site_plan import explain
 from _storage_seed import analyser, item, photo
 from fixtures.seed_cache import Seed, seed_handle
 from sqlalchemy import text
@@ -184,8 +185,7 @@ def planner(pg: Any) -> Any:
 
 def _plan(conn: Any, sql: str, params: dict[str, Any]) -> str:
     # the bodies of the ``txt`` definer functions run as the schema's owner
-    rows = app_explain(conn, 'EXPLAIN ' + sql, params, role=TEXT_OWNER).fetchall()
-    return '\n'.join(r[0] for r in rows)
+    return explain(conn, sql, params, role=TEXT_OWNER, bodies=False)
 
 
 def test_the_word_probe_reads_x25(planner: Any) -> None:

@@ -16,7 +16,8 @@ import uuid
 from typing import Any
 
 import pytest
-from _library9_frame import explain_sql, named, planner_frame, seed_planner, seeded_registry
+from _library9_frame import named, planner_frame, seed_planner, seeded_registry
+from _site_plan import explain_sql
 from fixtures.seed_cache import Seed
 
 from src.db.repos import backup_runs as runs_repo, backup_targets as targets_repo

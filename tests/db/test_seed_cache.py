@@ -27,6 +27,7 @@ import psycopg.errors
 import pytest
 from _plan_seed import library
 from _research_seed import make_project
+from _site_plan import explain
 from fixtures import postgres, seed_cache, seed_policy
 from fixtures.postgres import PgServer
 from fixtures.seed_cache import Seed, SeedBuildError
@@ -178,12 +179,13 @@ def _library_plan(conn: psycopg.Connection[Any]) -> dict[str, Any]:
 
 
 def _plan(conn: Any, project: str) -> str:
-    rows = conn.execute(
-        'EXPLAIN SELECT photo_key FROM photos WHERE project_id = %s AND photo_key > 99000 '
+    return explain(
+        conn,
+        'SELECT photo_key FROM photos WHERE project_id = %(project)s AND photo_key > 99000 '
         'ORDER BY photo_key LIMIT 5',
-        (project,),
-    ).fetchall()
-    return '\n'.join(r[0] for r in rows)
+        {'project': project},
+        project=project,
+    )
 
 
 def _item_without_photo(conn: psycopg.Connection[Any]) -> dict[str, Any]:

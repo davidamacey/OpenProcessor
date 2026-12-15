@@ -16,7 +16,8 @@ from typing import TYPE_CHECKING, Any
 
 import psycopg
 import pytest
-from _vector_world import WORLD_TABLES, World, _bare, _plan_run, late_world_seed
+from _site_plan import run_pg
+from _vector_world import WORLD_TABLES, World, _bare, late_world_seed
 from fixtures.seed_cache import Seed
 
 from src.db.queries.cluster_pool import residual_pool_where
@@ -55,7 +56,7 @@ def _count(pg: PgDatabase, world: World) -> tuple[int, list[str]]:
             cap=POOL_COUNT_CAP,
         )
 
-    found, plans = _plan_run(pg, run)
+    found, plans = run_pg(pg, run)
     return found, plans
 
 

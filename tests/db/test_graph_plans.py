@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import asyncio
 import datetime as dt
-import json
 from types import SimpleNamespace
 from typing import Any
 
@@ -19,7 +18,7 @@ import _graph_plan as seed
 import psycopg
 import pytest
 from _app_plan import as_app
-from _site_plan import Statement, check, compiled, plan_nodes
+from _site_plan import Statement, check, compiled, conflict_filtered, plan_nodes, plan_trees
 
 from src.db.repos import graph_entities, graph_reads, graph_relations
 from src.domain.graph_model import Relation
@@ -159,16 +158,12 @@ def _upsert_statement(mine: Any, rows: int) -> Any:
 def test_g3_the_upsert_resolves_by_the_primary_key_and_a_repeat_writes_no_row(seeded) -> None:
     conn, mine, _theirs = seeded
     sql, params = compiled(_upsert_statement(mine, 500))
-    with as_app(conn, mine.project) as app:
-        first = app.execute('EXPLAIN (ANALYZE, FORMAT JSON) ' + sql, params).fetchone()[0]
-        second = app.execute('EXPLAIN (ANALYZE, FORMAT JSON) ' + sql, params).fetchone()[0]
-    for raw in (first, second):
-        plan = (raw if isinstance(raw, list) else json.loads(raw))[0]['Plan']
+    first, again = plan_trees(conn, sql, params, project=mine.project, runs=2)
+    for plan in (first, again):
         assert plan['Node Type'] == 'ModifyTable', plan
         assert plan['Conflict Resolution'] == 'UPDATE', plan
         assert plan['Conflict Arbiter Indexes'] == ['pk_entity_relations'], plan
-    again = (second if isinstance(second, list) else json.loads(second))[0]['Plan']
-    assert again['Rows Removed by Conflict Filter'] >= 1, (
+    assert conflict_filtered(again) >= 1, (
         'a row that holds the same values is filtered, not rewritten'
     )
 

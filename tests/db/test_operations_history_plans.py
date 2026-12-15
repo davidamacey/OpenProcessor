@@ -15,7 +15,8 @@ import uuid
 from typing import Any
 
 import pytest
-from _library9_frame import explain, planner_frame, seed_planner, seeded_registry
+from _library9_frame import planner_frame, seed_planner, seeded_registry
+from _site_plan import explain
 from fixtures.seed_cache import Seed
 from sqlalchemy.dialects import postgresql
 

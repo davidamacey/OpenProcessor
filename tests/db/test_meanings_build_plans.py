@@ -18,9 +18,8 @@ from typing import Any
 import _library_query_seed as seed
 import psycopg
 import pytest
-from _app_plan import app_explain
 from _plan_seed import analyse
-from _site_plan import assert_plan, plan_of_call
+from _site_plan import assert_plan, explain, plan_of_call
 from _storage_seed import analyser
 
 from scripts.bench import _eval_keep_out as keep_out_eval
@@ -220,10 +219,6 @@ def planner(pg):
             },
             table,
         )
-
-
-def explain(conn: Any, statement: str, params: dict[str, Any]) -> str:
-    return '\n'.join(r[0] for r in app_explain(conn, 'EXPLAIN ' + statement, params).fetchall())
 
 
 def _cases(table: str) -> tuple[tuple[str, str, tuple[str, ...], str], ...]:

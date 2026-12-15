@@ -13,6 +13,7 @@ import psycopg
 import pytest
 from _app_plan import as_app
 from _research_seed import make_partition, make_project
+from _site_plan import plan_in
 
 from src.db.repos import cluster_partitions
 from src.db.session import async_session_factory, project_tx
@@ -61,6 +62,5 @@ def test_the_membership_move_reads_only_the_staging_table(seeded) -> None:
     )
     with as_app(conn, project) as app:
         app.execute(cluster_partitions.CREATE_STAGING)
-        plan = app.execute('EXPLAIN ' + move, {'partition': partition, 'project': project})
-        text = '\n'.join(r[0] for r in plan.fetchall())
+        text = plan_in(app, move, {'partition': partition, 'project': project})
     assert 'Seq Scan on cluster_memberships ' not in text, text

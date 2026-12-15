@@ -15,12 +15,12 @@ from typing import TYPE_CHECKING, Any
 import psycopg
 import pytest
 from _item_read_support import seed_items
+from _site_plan import run_pg
 from _vector_world import (
     ROWS,
     SCRATCH_ROWS,
     WORLD_TABLES,
     World,
-    _plan_run,
     _space,
     fill_vectors,
     new_project,
@@ -85,7 +85,7 @@ def _count(pg: PgDatabase, world: World, where: Any = None) -> tuple[Any, list[s
             where=where,
         )
 
-    return _plan_run(pg, run)
+    return run_pg(pg, run)
 
 
 def test_each_item_is_in_exactly_one_state_and_a_stale_gap_counts_as_embedded(
@@ -121,7 +121,7 @@ def test_the_counts_equal_the_rows_of_the_embedding_state_filter(
             )
             return rows.scalar_one()
 
-        found, _ = _plan_run(pg, run)
+        found, _ = run_pg(pg, run)
         assert found == expected, state
 
 
@@ -188,7 +188,7 @@ def _by_label(pg: PgDatabase, world: World, limit: int = 10, where: Any = None) 
             limit=limit,
         )
 
-    return _plan_run(pg, run)
+    return run_pg(pg, run)
 
 
 def test_the_label_counts_sum_to_the_state_counts(pg: PgDatabase, scratch_world: World) -> None:

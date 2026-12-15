@@ -13,7 +13,8 @@ from typing import TYPE_CHECKING, Any
 
 import psycopg
 import pytest
-from _vector_world import WORLD_TABLES, World, _no_scan_of, _plan_run, search_world_seed
+from _site_plan import run_pg
+from _vector_world import WORLD_TABLES, World, _no_scan_of, search_world_seed
 from fixtures.seed_cache import Seed
 
 from src.db.repos.item_vector_states import ItemSpace, states_in_spaces
@@ -58,7 +59,7 @@ def test_a_page_is_probed_by_the_vector_and_gap_keys_in_one_statement(
             (search_world.item_space.id, search_world.project),
         )
         conn.execute('ANALYZE vector_gaps')
-    states, plans = _plan_run(
+    states, plans = run_pg(
         pg,
         lambda session: states_in_spaces(
             session,

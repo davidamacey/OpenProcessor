@@ -16,7 +16,8 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 import pytest
-from _vector_world import WORLD_TABLES, _no_scan_of, _plan_run, search_world_seed
+from _site_plan import run_pg
+from _vector_world import WORLD_TABLES, _no_scan_of, search_world_seed
 from fixtures.seed_cache import Seed, seed_handle
 from test_near_dup_filter import _keys, _pair_groups, _run
 
@@ -129,7 +130,7 @@ def test_the_shown_members_of_a_page_of_groups_are_read_by_the_group_index(
 ) -> None:
     run = sized.image_run if level == 'image' else sized.item_run
     lineages = sized.image_lineages if level == 'image' else sized.item_lineages
-    found, plans = _plan_run(
+    found, plans = run_pg(
         pg, lambda s: near_dup_visibility.group_visibility(s, run, level, 'dedup', lineages)
     )
     assert len(plans) == 1, plans
@@ -147,7 +148,7 @@ def test_the_hidden_keys_of_a_page_are_read_by_the_photo_and_item_keys(
     pg: PgDatabase, sized: Sized, level: str
 ) -> None:
     keys = sized.photos if level == 'image' else sized.items
-    _, plans = _plan_run(
+    _, plans = run_pg(
         pg, lambda s: library_hidden.hidden_member_keys(s, sized.project, level, keys)
     )
     assert len(plans) == 1, plans
@@ -160,7 +161,7 @@ def test_the_hidden_wire_ids_of_a_page_are_read_by_their_unique_ids(
     pg: PgDatabase, sized: Sized, level: str
 ) -> None:
     ids = sized.image_ids if level == 'image' else sized.crop_ids
-    _, plans = _plan_run(pg, lambda s: library_hidden.hidden_wire_ids(s, sized.project, level, ids))
+    _, plans = run_pg(pg, lambda s: library_hidden.hidden_wire_ids(s, sized.project, level, ids))
     assert len(plans) == 1, plans
     for table in (*LARGE, 'public.item_state', 'public.photos', 'public.items'):
         _no_scan_of(plans, table)

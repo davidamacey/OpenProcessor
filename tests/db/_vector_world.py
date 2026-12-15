@@ -23,7 +23,7 @@ from typing import TYPE_CHECKING, Any
 
 import psycopg
 import pytest
-from _item_read_support import PlanSession, new_project as new_project_row, seed_items
+from _item_read_support import new_project as new_project_row, seed_items
 from _plan_seed import photos_only
 from fixtures.postgres import PgDatabase, PgServer, _settings_for
 from fixtures.seed_cache import declared_seed, seed_handle
@@ -39,7 +39,7 @@ from src.services.projects.store import run_repo
 
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Coroutine, Iterator, Mapping
+    from collections.abc import Iterator, Mapping
 
 ROWS = 100_000
 NEIGHBOUR_ROWS = 50_000
@@ -341,63 +341,8 @@ def scratch_world(pg: PgDatabase, bound_async_engine: object) -> World:
         return _fill_world(conn, new_project(), SCRATCH_ROWS)
 
 
-# --- the plan runner of the vector plan tests ------------------------------------------------------
-
-
-class _More:
-    """The result methods ``PlanSession``'s rows lack and the repository calls."""
-
-    def __init__(self, rows: Any) -> None:
-        self._rows = rows
-
-    def __iter__(self) -> Any:
-        return iter(self._rows)
-
-    def all(self) -> list[Any]:
-        return self._rows.all()
-
-    def scalar_one(self) -> Any:
-        return self._rows.scalar_one()
-
-    def one(self) -> tuple[Any, ...]:
-        """The only row, as a tuple of its values (what a SQLAlchemy ``Row`` unpacks to)."""
-        [found] = self._rows.tuples
-        return tuple(found)
-
-    def one_or_none(self) -> Any:
-        found = self._rows.all()
-        return found[0] if found else None
-
-    def scalar_one_or_none(self) -> Any:
-        found = self.one_or_none()
-        return None if found is None else next(iter(found._mapping.values()))
-
-
-class _Session(PlanSession):
-    async def execute(self, statement: Any, params: Any = None) -> Any:
-        return _More(await super().execute(statement, params))
-
-    async def scalar(self, statement: Any, params: Any = None) -> Any:
-        """``AsyncSession.scalar`` of an entity select: the first row, or ``None``."""
-        return next(iter(await super().execute(statement, params)), None)
-
-    async def scalars(self, statement: Any, params: Any = None) -> Any:
-        """``AsyncSession.scalars``: the rows of an entity select (every column) as they are."""
-        return list(await super().execute(statement, params))
-
-
 def _bare(table: str) -> str:
     return table.split('.', 1)[1]
-
-
-def _plan_run(
-    pg: PgDatabase, call: Callable[[_Session], Coroutine[Any, Any, Any]]
-) -> tuple[Any, list[str]]:
-    """Run ``call`` on a session that EXPLAINs every statement; the planner is left as it is."""
-    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
-        session = _Session(conn)
-        result = asyncio.run(call(session))
-        return result, session.plans
 
 
 def _no_scan_of(plans: list[str], table: str) -> None:
