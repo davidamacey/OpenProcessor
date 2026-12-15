@@ -99,7 +99,11 @@ def test_no_second_class_validated_writer() -> None:
         rel = path.relative_to(REPO_ROOT).as_posix()
         if rel in _ALLOWED_CLASS_VALIDATED_TRUE_FILES:
             continue
-        tree = ast.parse(path.read_text(encoding='utf-8'), filename=rel)
+        text = path.read_text(encoding='utf-8')
+        # a dict literal with the key spells it in the source: parse only the files that do (seconds, not minutes)
+        if 'class_validated' not in text:
+            continue
+        tree = ast.parse(text, filename=rel)
         query_ids = _query_dict_ids(tree)
         fn_names = _enclosing_function_names(tree)
         for node in ast.walk(tree):
@@ -135,7 +139,10 @@ def test_is_human_owned_class_symbol_removed() -> None:
     — no symbol of that name remains anywhere (docstrings/comments only
     reference it as history)."""
     for path in _iter_py_files():
-        tree = ast.parse(path.read_text(encoding='utf-8'), filename=str(path))
+        text = path.read_text(encoding='utf-8')
+        if 'is_human_owned_class' not in text:
+            continue
+        tree = ast.parse(text, filename=str(path))
         for node in ast.walk(tree):
             if isinstance(node, ast.Name) and node.id == 'is_human_owned_class':
                 raise AssertionError(f'{path}:{node.lineno} still references is_human_owned_class')
