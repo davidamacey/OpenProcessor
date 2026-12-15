@@ -79,7 +79,7 @@ cluster sorting, filtering, facets and the loop plan are all computed on the ser
 ## 2. The GPU image-prep and ingest pipeline
 
 Sources: [research/v070_measurement_log.md](research/v070_measurement_log.md) (sections SP0, SP0.7, SPF,
-E1, E4, F3), [design/sp_gpu_prep_concurrency.md](design/sp_gpu_prep_concurrency.md),
+E1, E4, F3), [benchmarks/v070/sp0/gpu_prep_concurrency_matrix.md](benchmarks/v070/sp0/gpu_prep_concurrency_matrix.md),
 [reviews/sp0_review.md](reviews/sp0_review.md), [reviews/sp_fixes_review.md](reviews/sp_fixes_review.md),
 [PERFORMANCE.md](PERFORMANCE.md) ("0.7.0 stage profile", "GPU memory and the ingest load profile").
 
@@ -124,7 +124,7 @@ The first reading of the SP0 profile was that throughput fell past about four co
 of host-side CUDA-call overhead. The image-handling stages grew 11 to 33 times for the same work
 ([research/v070_measurement_log.md](research/v070_measurement_log.md), SP0.3 finding 2). The design review
 re-read the per-repetition route counters and found something else
-([design/sp_gpu_prep_concurrency.md](design/sp_gpu_prep_concurrency.md), section 1):
+([research/v070_measurement_log.md](research/v070_measurement_log.md), SP0.7.1):
 
 - Every failed call was an exception raised inside the model, and only at the stages that allocate GPU
   memory (letterbox, crop copy, frame and crop embedding squares), never in detect or the PE call. The
@@ -132,7 +132,7 @@ re-read the per-repetition route counters and found something else
 - Failed calls fell back silently to the API's CPU decode. API CPU per image tracked the fallback fraction
   almost exactly, and the fallback share grew with the time since the stack started, not only with load.
 - On set B, freshly started stacks fell back 0 to 2.8 percent at four batches
-  ([design/sp_gpu_prep_concurrency.md](design/sp_gpu_prep_concurrency.md), section 1, item 4).
+  ([research/v070_measurement_log.md](research/v070_measurement_log.md), SP0.7.1, "Fresh-stack fallback").
 
 **Where the memory goes.** These figures are measured model residency, independent of any image set. With
 the default load list, Triton held 36.5 GB of a 48 GB A6000 before any photo arrived. Unloading the models

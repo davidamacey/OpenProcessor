@@ -122,7 +122,7 @@ every later gate. Gates by kind of change:
 | VLM | **P-vlm**: label agreement >= 97 % on the same crops; every disagreement listed for a human |
 | benchmark | at the target concurrency, throughput gain beats 2x spread (M-5), p99 not worse than +10 %, no CPU fallback lines, peak GPU memory within budget |
 
-Source of the thresholds: `docs/design/triton_pipeline_optimization_plan.md` section 7 and
+Source of the thresholds: `docs/PERFORMANCE.md` ("Wave 0 parity and FP16 gates") and
 `scripts/bench/parity_gates.json`.
 
 ## 7. Libraries and documented patterns to evaluate before custom code

@@ -1028,6 +1028,9 @@ demo model); "full" = the default load list. Fallback = `cpu_decoder` + `cpu_cal
   Triton `BackendMemory::Create ... failed to allocate GPU memory: out of memory` lines. With headroom: none of these, in either row.
 - Session age: on the full set the fallback share grows within one fresh stack (0.6, 3.1, 17.3 percent; 1.4, 6.6, 22.9) and the rate
   falls with it (43 to 30, 32 to 23 img/s). With headroom the repetitions are flat (47.3, 48.5, 48.7).
+- Fresh-stack fallback (design review of the retired GPU prep concurrency plan, finding 4): within one stack session set P at 4
+  batches went 2.3, 18.1, 24.4 percent; set B at 4 batches on freshly started stacks fell back 0 to 2.8 percent. The 8-batch row had
+  never run on a fresh stack, so "throughput falls past 4 batches" was confounded by session age; E1 above removes the confound.
 - The "fall past 4 batches" of SP0 is the session-age effect plus the full card, not a property of 8 batches: with headroom 8 batches is
   faster than 4 (48.5 against 38.5 to 41.6), GPU 96 percent. API CPU is 0.06 CPU-s per image with no fallbacks, and rises with the
   fallback fraction (0.88 at 70 percent): the API-side growth of #392 is the CPU decode of the fallen-back photos, nothing else.
