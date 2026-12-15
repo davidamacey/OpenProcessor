@@ -945,6 +945,94 @@ OpenAI-style paths) or `benchmarks/`; the `/v1` callers are tests and three docs
   hour), then the rest.
 - **Done when:** the list is committed in this file and the coordinator has confirmed it.
 
+#### A0 list, part 1: the `/v1` twins and the routes F19 changes (lane `v8-api-audit`, on `int/v080` at `86d7d4db35`)
+
+Counts at `86d7d4db35` [E]: `contracts/openapi/core.json` 102 paths, 110 operations; `curation.json` 757 paths, 874
+operations (one fewer than at `430cd60681`: the evaluations route went with `v8-c2-schema`);
+`contracts/openapi/library_models.json` 0 paths; `front_routes.json` 8 routes.
+
+**How the twins exist.** `src/routers/v1.py` builds `APIRouter(prefix='/v1')` and calls `include_router` once more on
+eleven routers the app already mounts at the root (`src/app/factory.py:290`). FastAPI documents this as including
+"the *same* router using different prefixes" (https://fastapi.tiangolo.com/tutorial/bigger-applications/, section
+"Include the same router multiple times with different `prefix`"): each inclusion adds its own path operations to
+routing and OpenAPI, and the handlers are shared. So deleting the second inclusion removes exactly the 47 `/v1` paths
+(51 operations) from routing and from `core.json` and deletes **no handler, wire model or service**: every `/v1`
+twin answers through the same function as its unversioned path, which stays (or goes) on its own verdict in part 2.
+
+**The 47 Python twins (51 operations), deleted by A1-1.** The twin of every path of these eleven routers (path
+templates as in `core.json`):
+
+| Router (`src/routers/__init__.py` name) | Handler file | `/v1` paths (operations) |
+|---|---|---|
+| `detect_router` | `src/routers/detect.py` | `/v1/detect`, `/v1/detect/batch` (2) |
+| `faces_router` | `src/routers/faces.py` | `/v1/faces/detect`, `/recognize`, `/verify`, `/search`, `/identify` (5) |
+| `persons_router` | `src/routers/persons.py` | `/v1/persons`, `/v1/persons/cluster` (GET, POST), `/v1/persons/merge`, `/v1/persons/{person_id}` (GET, DELETE), `/v1/persons/{person_id}/name` (5 paths, 7) |
+| `embed_router` | `src/routers/embed.py` | `/v1/embed/image`, `/text`, `/batch`, `/boxes` (4) |
+| `search_router` | `src/routers/search/` | `/v1/search/image`, `/text`, `/face`, `/object`, `/ocr` (5) |
+| `ingest_router` | `src/routers/ingest/directory.py` | `/v1/ingest/directory`, `/v1/ingest/directory/{job_id}`, `/v1/ingest/directory/{job_id}/cancel` (3) |
+| `analyze_router` | `src/routers/analyze.py` | `/v1/analyze`, `/v1/analyze/batch` (2) |
+| `clusters_router` | `src/routers/clusters.py` | `/v1/clusters/stats/{index}`, `/v1/clusters/balance/{index}`, `/v1/clusters/{index}/{cluster_id}` (3) |
+| `query_router` | `src/routers/query.py`, `query_duplicates.py` | `/v1/query/stats`, `/v1/query/image/{image_id}` (GET, DELETE), `/v1/query/duplicates`, `/v1/query/duplicates/stats`, `/v1/query/duplicates/{group_id}` (5 paths, 6) |
+| `ocr_router` | `src/routers/ocr.py` | `/v1/ocr/predict`, `/v1/ocr/batch` (2) |
+| `models_router` | `src/routers/models.py`, `models_export.py`, `models_lifecycle.py`, `models_suppression.py` | `/v1/models/`, `/v1/models/exports`, `/v1/models/export/{task_id}`, `/v1/models/upload`, `/v1/models/{model_name}` (DELETE), `.../export`, `.../load`, `.../unload`, `.../status`, `.../suppression` (GET, PUT), `.../test` (11 paths, 12) |
+
+`health_router` and `jobs_router` have no twin. No client calls a `/v1` core path [E: `rg` over `frontend/src`,
+`phone/`, `engine/crates/op_phone_core`, `engine/crates/op_phone_ffi`, `openprocessor`, `scripts/lib/`,
+`scripts/bench/`, `scripts/examples/`; the `/v1/models` hits in `setup-openprocessor.sh:3144`,
+`scripts/lib/install_summary.sh:43`, `scripts/lib/vlm_switch.sh:194` and `scripts/bench/_eval_fake_endpoint.py:34`
+are the VLM server's own OpenAI-style route, not ours, and stay]. The one non-test, non-docs sender is the example
+target `Makefile:261` (`/v1/faces/recognize`).
+
+**What A1-1 changes with them** (each line read with `rg` at `86d7d4db35`):
+
+- Code: delete `src/routers/v1.py`; `src/routers/__init__.py` (the `v1_router` import line 32, `__all__` entry line
+  48, the docstring line 17); `src/app/factory.py` (the `v1_router` import line 55, the mount and its comment lines
+  289-290, and "and no /v1 twin" in the timing comment line 144); `src/routers/_access.py` (the `_v1` helper lines
+  29-31 goes; each `*_v1(...)` at lines 71, 110, 125, 136, 147, 377 and in `PREFIX_ACCESS` lines 398-402 becomes the
+  plain path list, so no `/v1` access entry is left); `src/routers/health.py` `GET /` (lines 346-361: the
+  `api_versions` block names a version scheme that no longer exists and goes; each "(or /v1/...)" text goes);
+  `scripts/codegen/export_api_contracts.py:16` docstring ("`/v1` twins included"); `scripts/bench/sqlaudit/load/exclusions.toml:35-36`
+  (the `* /v1` row matches nothing after); `frontend/nginx.conf:492` drops `v1` from the not-proxied namespaces
+  (before E10 edits that file in wave 3) with `frontend/src/lib/nginxEdge.test.ts:393` and `NOT_PROXIED` in
+  `scripts/bench/_accounts_wire.py:82` (its test `tests/bench/test_accounts_eval_rows.py:178-188` compares the two).
+- Contracts: `make contracts` (`core.json` loses the 47 paths; no TypeScript type names a `/v1` path [E: `rg /v1/
+  contracts/ts frontend/src/lib/types*.ts`]).
+- Tests that name a twin (each case removed or re-pointed at the unversioned path; a removed case gets a row in the
+  lane's parity ledger): `tests/auth/test_route_access.py:85,88`; `tests/test_faces_disabled_routes.py:17`;
+  `tests/test_model_suppression_routes.py:42`; `tests/test_timing_middleware_scope.py:70-73,100` (its own probe
+  app; the `/v1/detect/probe` case proves nothing once the prefix is gone); `tests/curation/test_activation_response_models.py:23`
+  (the `removeprefix('/v1')` goes); `tests/bench/test_sqlaudit_load_plan.py:104` (an input of the family function:
+  use a served core path); `tests/bench/test_accounts_eval_rows.py:169,188`; `tests/test_endpoints.sh:182-337` (every
+  `$API_URL/v1/...` call to the unversioned path); `tests/differential/families.toml:265-301` (the `/v1/*` entries
+  go; the v0.7 install is asked on its unversioned paths). The removed-routes test
+  `tests/routers/test_removed_routes.py` (A1's card) lists the 47 twins as one generated tuple from this table.
+- Docs: `docs-site/docs/api-reference/core.mdx:8-9`, `docs-site/docs/getting-started/introduction.mdx:43`,
+  `README.md:44,303,347`, `docs/ARCHITECTURE.md:76-78`, `docs/WHITEPAPER.md:48`, `docs/FACE_RECOGNITION_IMPLEMENTATION.md:113-149`,
+  `docs/research/cluster_types.md:27`, `CLAUDE.md:49-51` (the sentence "All but `/health` and `/jobs` are also served
+  under `/v1`" and "no `/v1` twin"). `docs/CURATION.md:36` ("no `/v1` twin") is left to Q8b (F6 owns that file in
+  wave 2).
+- Not A1-1's: `Makefile:261` is in F19c's `Makefile` hunk in wave 2 (section 4: F19c owns the `Makefile` in that
+  wave); F19c changes it to `/faces/recognize`.
+
+**The Rust front's two twins, deleted by F19b** (as its card says): `POST /v1/ingest`, `POST /v1/ingest/batch`
+(`CORE_V1_INGEST_ROUTE`, `CORE_V1_BATCH_ROUTE` and their two `.route(...)` lines in
+`engine/crates/op_ingest/src/upload/mod.rs:93-96,162-164`); the `/v1` path of the loop in
+`engine/crates/op_api/tests/front/core_ingest.rs:89`; `contracts/json/front_routes.json` regenerated by
+`scripts/codegen/front_routes_contract.py`; `tests/test_front_routes_contract.py:39-40`.
+
+**The routes F19 changes** (A1 deletes none of them; part 2 deletes none of them):
+
+| Route | Served by | Lane | Change |
+|---|---|---|---|
+| `POST /analyze`, `POST /analyze/batch` | `src/routers/analyze.py` | F19a | flags `include_embedding`, `include_face_embeddings`, `enable_ocr` go; `plan` comes; per-branch `status` |
+| `POST /ingest`, `POST /ingest/batch` | Rust front, `engine/crates/op_ingest/src/upload/core.rs` | F19b | form flags go; form field `stages` comes |
+| `POST /ingest/directory` | `src/routers/ingest/directory.py` | F19b | query flags go; `stages` comes |
+| `POST /internal/ingest/v1/uploaded` (not in OpenAPI) | `src/routers/internal/ingest.py`, wire `CoreOptions` in `src/schemas/curation/internal_ingest.py` | F19b | the core `options` the front carries follow `stages` |
+
+Read by F19 and kept unchanged: `GET /ingest/directory/{job_id}` and `POST /ingest/directory/{job_id}/cancel` (the
+directory job's status and cancel; F19b's file, no wire change). `GET /query/image/{image_id}` keeps
+`include_embedding` (a response option) unless part 2 deletes the route.
+
 ### A1-1 and A1-2 API surface cleanup [`v8-api-cleanup-1`, `v8-api-cleanup-2`] (Sonnet, effort high; A1-1 wave 2 after A0, 4 to 5 h, no Rust build; A1-2 wave 3 after the lanes that owned its files, 3 h)
 
 - **Starts after:** A1-1 after A0's list is confirmed and F14 has merged (both edit the cross-project route tables);
