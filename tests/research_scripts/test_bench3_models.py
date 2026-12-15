@@ -89,9 +89,9 @@ def test_stack_c_gets_the_onnx_where_its_export_container_reads_them_and_no_onnx
     wt = tmp_path / 'c'
     wt.mkdir()
     models.seed(_set(tmp_path), wt, 'c')
-    assert sorted(f.name for f in (wt / 'pytorch_models' / 'bench_onnx').iterdir()) == sorted(
-        f'{n}.onnx' for n in models.ONNX_PATHS
-    )
+    assert sorted(
+        f.name for f in (wt / 'cache' / 'pytorch_models' / 'bench_onnx').iterdir()
+    ) == sorted(f'{n}.onnx' for n in models.ONNX_PATHS)
     assert not (wt / 'onnx_assets').exists()  # v0.8 retired the mount
 
 

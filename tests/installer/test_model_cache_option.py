@@ -68,7 +68,7 @@ def test_no_option_leaves_the_default_layout(shimmed: Shimmed) -> None:
     root = shimmed.root / 'inst'
     assert (root / 'cache' / 'huggingface').is_dir()
     assert (root / 'cache' / 'vllm').is_dir()
-    assert (root / 'pytorch_models').is_dir()
+    assert (root / 'cache' / 'pytorch_models').is_dir()
 
 
 def test_a_later_run_without_the_option_keeps_the_folder(shimmed: Shimmed, tmp_path: Path) -> None:
@@ -144,8 +144,8 @@ def test_start_makes_the_folders_of_the_setting_as_the_invoking_user(
 @pytest.mark.parametrize(
     ('env_line', 'expect_hf', 'expect_weights'),
     [
-        ('', 'ROOT/cache/huggingface', 'ROOT/pytorch_models'),
-        ('OP_MODEL_CACHE_DIR=', 'ROOT/cache/huggingface', 'ROOT/pytorch_models'),
+        ('', 'ROOT/cache/huggingface', 'ROOT/cache/pytorch_models'),
+        ('OP_MODEL_CACHE_DIR=', 'ROOT/cache/huggingface', 'ROOT/cache/pytorch_models'),
         ('OP_MODEL_CACHE_DIR=/srv/m', '/srv/m/huggingface', '/srv/m/pytorch_models'),
         ('OP_MODEL_CACHE_DIR=rel', 'ROOT/rel/huggingface', 'ROOT/rel/pytorch_models'),
     ],

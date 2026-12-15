@@ -69,8 +69,9 @@
 #                                    every service that reads sources (docker-compose.source-roots.yml)
 #   OP_MODEL_CACHE_DIR / --model-cache DIR   the one host folder for the downloaded model files: the
 #                                    Hugging Face hub cache, the vLLM cache and the source weights
-#                                    (absolute or relative to the install dir; default ./cache and
-#                                    ./pytorch_models). Installs that name the same folder share one
+#                                    (absolute or relative to the install dir; default ./cache, so
+#                                    ./cache/pytorch_models; an upgrade moves 0.7.0's ./pytorch_models
+#                                    there once). Installs that name the same folder share one
 #                                    copy; the TensorRT engines (./models) and ./data stay per install.
 #   --offline-models                 set HF_HUB_OFFLINE=1 for the stack: no model call reaches the hub
 #                                    (every pinned revision must already be in the cache)
@@ -2940,6 +2941,7 @@ WORDS
 
     # installed_gb <install dir>: whole GB already held by the install's model, data and cache
     # dirs (and a database volume kept under it). A slow or failed du counts as 0: no credit.
+    # pytorch_models is 0.7.0's weights folder, still there until the upgrade moves it into cache/.
     installed_gb() {
         local d total_kib=0 kib
         for d in models pytorch_models data cache db pgdata; do
@@ -3231,8 +3233,9 @@ sys.exit(1)
     }
 
     # purge_data_paths INSTALL_DIR -> the real paths --purge-data deletes. Only
-    # models/ pytorch_models/ cache/ data/ that are real directories inside the
-    # install dir; a symlink or anything resolving outside is never listed.
+    # models/ pytorch_models/ (0.7.0's weights folder, until an upgrade moves it into cache/)
+    # cache/ data/ that are real directories inside the install dir; a symlink or anything
+    # resolving outside is never listed.
     # OP_SOURCE_ROOT_HOST is read from the install's .env, resolved against the
     # install dir, and reported as kept when it points outside the purged dirs.
     purge_data_paths() {
@@ -4692,6 +4695,14 @@ EOF
         else
             migrate_retired_env "$ENV_FILE"
         fi
+        # 0.7.0 kept the source weights in ./pytorch_models; with no OP_MODEL_CACHE_DIR they live in
+        # ./cache/pytorch_models now. Move the folder first: the plate model rename below reads the new place.
+        # (OP_REAL_DIR, not OP_DIR: a dry run works on a scratch copy that holds no weights.)
+        if [[ "${OP_DRY_RUN:-0}" == "1" ]]; then
+            model_cache_move_weights "$OP_REAL_DIR" --dry-run || die "weights folder move: see the message above" "$EXIT_USAGE"
+        else
+            model_cache_move_weights "$OP_REAL_DIR" || die "weights folder move: see the message above" "$EXIT_USAGE"
+        fi
         # The plate models changed names in 0.8.0: carry the supplied detector, the converted model folders
         # and the preload names over (copies the detector, never deletes it).
         if [[ "${OP_DRY_RUN:-0}" == "1" ]]; then
@@ -5046,7 +5057,7 @@ EOF
             local -a own_dirs=(/w/models /w/data)
             local cache_root
             cache_root="$(model_cache_resolved)"
-            [[ -n "$cache_root" ]] || own_dirs+=(/w/pytorch_models /w/cache)
+            [[ -n "$cache_root" ]] || own_dirs+=(/w/cache)
             docker_mut run --rm --user 0 --entrypoint chown -v "${OP_DIR}:/w" "$api_img" \
                 -R 1000:1000 "${own_dirs[@]}" \
                 || die "could not hand models/ data/ cache/ to the container user (uid 1000)"

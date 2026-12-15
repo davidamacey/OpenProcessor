@@ -407,7 +407,7 @@ cmd_plate_text() {
 }
 
 # cmd_download [all|essential|ocr|<model>]: download the publishers' pinned source files into
-# pytorch_models/ (export/install_weights.py --sources-only, in the export image), without converting them.
+# the model cache's pytorch_models/ (export/install_weights.py --sources-only, in the export image), without converting them.
 # `models install` downloads and converts; this is for fetching the files ahead, or for the video export.
 cmd_download() {
     local target="${1:-all}" models
@@ -420,7 +420,7 @@ cmd_download() {
     log_step "Downloading the publishers' files (${target})..."
     # shellcheck disable=SC2086  # a list of model names, or --all
     if dc run --rm --no-deps -T model-export python /app/export/install_weights.py --sources-only $models; then
-        log_success "Downloaded into pytorch_models/"
+        log_success "Downloaded into the model cache (pytorch_models/)"
         return 0
     fi
     log_error "download failed; the message above names the file"

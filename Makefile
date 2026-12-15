@@ -117,10 +117,11 @@ help: ## Show this help message
 .PHONY: ensure-host-bind-mount-dirs
 ensure-host-bind-mount-dirs: ## Pre-create bind-mount source dirs as the invoking (host) user, before compose ever runs. Docker auto-creates a missing bind-mount source root-owned on first 'up', which then blocks any host-user write into it (e.g. 'make download-test-images') -- and, if a tracked placeholder file is ever shipped inside one of these, blocks 'git pull' too. Run before every 'up' target instead of shipping a tracked file inside them.
 	@mkdir -p test_images data/source cache/huggingface cache/vllm library-backup
+	@bash -c 'source scripts/lib/colors.sh && source scripts/lib/bind_dirs.sh && model_cache_move_weights . && model_cache_make_dirs .'
 	@(umask 077; mkdir -p secrets/vlm)
 	@bash -c 'source scripts/lib/secrets_control_plane.sh && ensure_control_plane_secrets .'
 	@bash -c 'source scripts/lib/colors.sh && source scripts/lib/data_dir.sh && dc() { $(COMPOSE) "$$@"; } && data_dir_prepare . "$(or $(COMPOSE_PROJECT_NAME),$(notdir $(CURDIR)))" && storage_check_data_location .'
-	@for d in test_images data/source cache/huggingface cache/vllm library-backup secrets/vlm; do \
+	@for d in test_images data/source cache/huggingface cache/vllm cache/pytorch_models library-backup secrets/vlm; do \
 		owner="$$(stat -c '%U' "$$d" 2>/dev/null || echo unknown)"; \
 		if [ "$$owner" != "$$(id -un)" ] && [ "$$(stat -c '%u' "$$d" 2>/dev/null)" = "0" ]; then \
 			echo "WARNING: $$d is root-owned (likely from a Docker auto-create before this fix)."; \
@@ -629,8 +630,8 @@ api-test-quick: ## Quick API test (no export, just endpoint verification)
 # ==================================================================================
 
 .PHONY: download-models
-download-models: ## Download every default model's pinned publisher file into pytorch_models/ (no conversion; `models install` converts)
-	@echo "Downloading the publishers' files into pytorch_models/ (inside the model-export image)..."
+download-models: ## Download every default model's pinned publisher file into the model cache, cache/pytorch_models (or OP_MODEL_CACHE_DIR; no conversion; `models install` converts)
+	@echo "Downloading the publishers' files into the model cache, cache/pytorch_models (inside the model-export image)..."
 	$(EXPORT_RUN) python /app/export/install_weights.py --sources-only --all
 
 # The video engine's detectors (export/video_models.py): FP32 ONNX that nvinfer builds as FP16, and
@@ -638,7 +639,7 @@ download-models: ## Download every default model's pinned publisher file into py
 VIDEO_CALIBRATION_DIR ?=
 VIDEO_CALIBRATION_LIST ?= manifests/coco2k.txt
 .PHONY: export-video-models
-export-video-models: ## Export the video engine's detectors (YOLO26 small, SCRFD 10G; FP32 + INT8 Q/DQ ONNX and manifest.json) into pytorch_models/video/ (usage: make export-video-models VIDEO_CALIBRATION_DIR=/path/to/public/photos)
+export-video-models: ## Export the video engine's detectors (YOLO26 small, SCRFD 10G; FP32 + INT8 Q/DQ ONNX and manifest.json) into the model cache, cache/pytorch_models/video/ (usage: make export-video-models VIDEO_CALIBRATION_DIR=/path/to/public/photos)
 	@if [ -z "$(VIDEO_CALIBRATION_DIR)" ]; then \
 		echo "Usage: make export-video-models VIDEO_CALIBRATION_DIR=/path/to/public/photos [VIDEO_CALIBRATION_LIST=manifests/coco2k.txt]"; \
 		echo "  the list file holds one photo path per line, relative to VIDEO_CALIBRATION_DIR"; \

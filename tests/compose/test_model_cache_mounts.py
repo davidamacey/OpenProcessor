@@ -1,8 +1,9 @@
 """The model cache plan: one host folder (OP_MODEL_CACHE_DIR) for the downloaded model files.
 
 Chapter 6 card P4 (decision MC1). The Hugging Face hub cache, the vLLM cache and the source weights
-come from the setting; the model repository and the data
-folder stay beside the install. A folder with no setting renders exactly the paths it had before.
+come from the setting; the model repository and the data folder stay beside the install. With no
+setting all three are under ./cache (the weights were ./pytorch_models before 0.8.0; the installer
+moves that folder once).
 """
 
 from __future__ import annotations
@@ -52,13 +53,15 @@ def test_the_vllm_cache_follows_the_setting_and_defaults_to_the_old_path() -> No
 
 
 @pytest.mark.parametrize('service', SERVICES_WITH_WEIGHTS)
-def test_the_source_weights_follow_the_setting_and_default_to_the_old_path(service: str) -> None:
+def test_the_source_weights_follow_the_setting_and_default_to_the_cache_folder(
+    service: str,
+) -> None:
     target = '/app/pytorch_models'
     assert _mount(service, target, {'OP_MODEL_CACHE_DIR': '/srv/models'}) == (
         '/srv/models/pytorch_models'
     )
-    assert _mount(service, target, {}) == './pytorch_models'
-    assert _mount(service, target, {'OP_MODEL_CACHE_DIR': ''}) == './pytorch_models'
+    assert _mount(service, target, {}) == './cache/pytorch_models'
+    assert _mount(service, target, {'OP_MODEL_CACHE_DIR': ''}) == './cache/pytorch_models'
 
 
 @pytest.mark.parametrize(
@@ -82,6 +85,28 @@ def test_no_compose_file_names_a_cache_folder_without_the_setting(name: str) -> 
             host = item.split(':')[0] if isinstance(item, str) else ''
             if host.startswith(('./cache/', './pytorch_models')):
                 pytest.fail(f'{name}: {service} mounts {host} without OP_MODEL_CACHE_DIR')
+
+
+WEIGHTS_FILES = [*COMPOSE_FILES, 'docker/test/compose.yml']
+
+
+def _weights_sources(doc: dict) -> list[str]:
+    sources = []
+    for body in (doc.get('services') or {}).values():
+        for item in (body or {}).get('volumes') or []:
+            # A short-form entry is kept whole: its ${VAR:-default} holds a colon.
+            host = item.get('source', '') if isinstance(item, dict) else item
+            if 'pytorch_models' in host:
+                sources.append(host)
+    return sources
+
+
+@pytest.mark.parametrize('name', WEIGHTS_FILES)
+def test_every_weights_mount_uses_the_one_cache_default(name: str) -> None:
+    """One default prefix, so no overlay or harness reads a second weights folder."""
+    root = '../../cache' if name.startswith('docker/test/') else './cache'
+    for host in _weights_sources(_load_yaml(REPO_ROOT / name)):
+        assert host.startswith(f'${{OP_MODEL_CACHE_DIR:-{root}}}/pytorch_models'), (name, host)
 
 
 def _environment(service: str, env: dict[str, str]) -> dict[str, str]:

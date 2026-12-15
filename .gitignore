@@ -31,12 +31,9 @@ models/*/1/*.dali
 # Triton model repository dynamic files
 models/*/1/warmup/
 
-# PyTorch models (download via scripts)
-pytorch_models/*.pt
-pytorch_models/*.onnx
-pytorch_models/*.task
-# The video engine's exported graphs and manifest (export/video_models.py)
-pytorch_models/video/
+# The 0.7.0 weights folder, until the upgrade moves it into cache/ (a refused move or an OP_MODEL_CACHE_DIR
+# install keeps it for the 0.8.x series): never tracked, never committed.
+pytorch_models/
 
 # Ultralytics cache and runs
 .ultralytics/

@@ -74,6 +74,9 @@ docs/
 !ATTRIBUTION.md
 CLAUDE.md
 
+# The 0.7.0 weights folder (the model cache holds them since 0.8.0): never in the build context
+pytorch_models/
+
 # Test files and data
 tests/
 test_images/
@@ -82,8 +85,6 @@ test_results/
 sample_data/
 benchmarks/
 
-# Large model files (mounted at runtime)
-pytorch_models/
 # Every pattern matches at any depth: a bare "*.onnx" only matches at the context root.
 **/*.plan
 **/*.plan.old

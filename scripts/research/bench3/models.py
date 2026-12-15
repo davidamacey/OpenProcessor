@@ -48,8 +48,8 @@ PLAN_SOURCES: dict[str, tuple[str, str]] = {
     FRAME_ENGINE_FACE_RECOGNISER: (ARCFACE, 'fp16'),
 }
 MANIFEST = 'models_manifest.json'
-#: Where stack C's export container finds the pinned ONNX (its compose mounts ``./pytorch_models`` at /app/pytorch_models).
-C_ONNX_DIR = 'pytorch_models/bench_onnx'
+#: Where stack C's export container finds the pinned ONNX (its compose, int/v080, mounts ``./cache/pytorch_models`` at /app/pytorch_models).
+C_ONNX_DIR = 'cache/pytorch_models/bench_onnx'
 #: Stack C's converters on the pinned ONNX: (``weights.<family>`` module, plan model, ONNX asset). Every converter in
 #: ``export/weights/`` takes an ONNX source: ``yolo`` an Ultralytics export, ``scrfd`` and ``arcface`` the InsightFace graphs.
 C_CONVERSIONS: tuple[tuple[str, str, str], ...] = (

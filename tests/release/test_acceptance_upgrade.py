@@ -48,7 +48,7 @@ def _upgrade_script(inst: Path) -> str:
     return f"""cd {inst}
 echo "$*" >> cli.log
 convert() {{ touch models/$1/1/model.json models/$1/1/model.safetensors; }}
-has_source() {{ [[ -f pytorch_models/$1.pt ]]; }}
+has_source() {{ [[ -f cache/pytorch_models/$1.pt ]]; }}
 case "$1" in
   upgrade)
     [[ -n "$FAKE_UPGRADE_LOSES" && "$FAKE_UPGRADE_LOSES" == env ]] || cp -p .env .env.pre-0.8.0
@@ -56,8 +56,9 @@ case "$1" in
       -e '/^OP_INGEST_SECONDARY_DETECTOR_OUTPUT=/d' -e '/^OP_TRT_WORKSPACE_GB=/d' \\
       -e 's/^OP_REGION_DETECTION_IDENTITY_TEXT=/OP_REGION_DETECTION_PLATE_TEXT=/' .env
     echo OP_LAYOUT=home >> .env
-    mkdir -p pytorch_models/plate_detector
-    cp pytorch_models/identity_text_detector/identity_text_detector.onnx pytorch_models/plate_detector/plate_detector.onnx
+    mkdir -p cache && mv pytorch_models cache/pytorch_models
+    mkdir -p cache/pytorch_models/plate_detector
+    cp cache/pytorch_models/identity_text_detector/identity_text_detector.onnx cache/pytorch_models/plate_detector/plate_detector.onnx
     for m in acc_legacy_up acc_legacy_pr; do convert $m; done
     sed -i -E 's/,acc_legacy_gone//' .env
     [[ "$FAKE_UPGRADE_LOSES" == preload ]] && sed -i -E 's/,acc_legacy_pr//' .env

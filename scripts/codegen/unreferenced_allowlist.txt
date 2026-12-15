@@ -1,5 +1,5 @@
 # Files a tool or a loader reaches without writing their name (see check_unreferenced_files.py). glob<TAB>reason. Only shrinks.
-*/.gitkeep	keeps an empty folder in the checkout that a compose mount or a download target needs (data/, pytorch_models/)
+*/.gitkeep	keeps an empty folder in the checkout that a compose mount or a download target needs (data/)
 scripts/bench/ingest_go/.golangci.yml	golangci-lint reads the config of the folder it runs in
 deploy/cloud/*/config.pkr.hcl	the Packer plugin file of each cloud image template, read by `packer init` from its folder (the packer-templates hook validates it)
 deploy/helm/openprocessor/*	the Helm chart: helm reads templates/, values.schema.json and .helmignore by the chart layout (the helm-chart hook lints and renders it)

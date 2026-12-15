@@ -1016,7 +1016,7 @@ services:
   # no GPU). The analysis worker's live tests ask it over gRPC at video-engine-0:50051. It reads
   # videos from the same folders as production, read-only, and builds its TensorRT engines into
   # a harness volume on first start. Needs pytorch_models/video (the model files) under
-  # OP_MODEL_CACHE_DIR, the one model cache that docker-compose.yml reads; unset means the checkout.
+  # OP_MODEL_CACHE_DIR, the one model cache that docker-compose.yml reads; unset means the checkout's cache/.
   video-engine-0:
     profiles: ["video"]
     build:
@@ -1042,7 +1042,7 @@ services:
       - ${VERIFY_DATA_DIR:-./verify-data}/images:/data/source:ro
       - ${VERIFY_DATA_DIR:-./verify-data}/state:/var/lib/openprocessor:ro
       - type: bind
-        source: ${OP_MODEL_CACHE_DIR:-../..}/pytorch_models/video
+        source: ${OP_MODEL_CACHE_DIR:-../../cache}/pytorch_models/video
         target: /models/video
         read_only: true
         bind:

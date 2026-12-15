@@ -127,8 +127,8 @@ cmd_clean() {
             log_warn "This will remove downloaded PyTorch models."
             read -r -p "Continue? [y/N]: " reply
             if [[ "$reply" =~ ^[Yy]$ ]]; then
-                rm -rf "$PROJECT_DIR/pytorch_models"/*.pt
-                rm -rf "$PROJECT_DIR/pytorch_models"/*.onnx
+                rm -rf "$(model_cache_weights_dir "$PROJECT_DIR")"/*.pt
+                rm -rf "$(model_cache_weights_dir "$PROJECT_DIR")"/*.onnx
                 log_success "Models cleaned"
             fi
             ;;

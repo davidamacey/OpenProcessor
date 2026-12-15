@@ -8,6 +8,9 @@
 [[ -n "${_SETUP_PREREQ_SH_LOADED:-}" ]] && return 0
 _SETUP_PREREQ_SH_LOADED=1
 
+# shellcheck source=bind_dirs.sh
+source "$(dirname "${BASH_SOURCE[0]}")/bind_dirs.sh"
+
 # =============================================================================
 # Prerequisites Check
 # =============================================================================
@@ -161,10 +164,15 @@ detect_and_select_gpu() {
 create_directories() {
     print_section "Setting Up Directories"
 
+    # A checkout from before 0.8.0 holds the weights in ./pytorch_models: move them under the model cache first.
+    model_cache_move_weights "$PROJECT_DIR" || return 1
+
+    local weights
+    weights="$(model_cache_weights_dir "$PROJECT_DIR")"
     local dirs=(
-        "$PROJECT_DIR/pytorch_models"
-        "$PROJECT_DIR/pytorch_models/paddleocr"
-        "$PROJECT_DIR/pytorch_models/mobileclip2_s2"
+        "$weights"
+        "$weights/paddleocr"
+        "$weights/mobileclip2_s2"
         "$PROJECT_DIR/cache/huggingface"
         "$PROJECT_DIR/test_results"
     )

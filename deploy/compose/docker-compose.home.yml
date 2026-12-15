@@ -191,7 +191,7 @@ services:
       - ${OP_SECRETS_DIR:-./secrets}/service_keys/vlm-worker:/run/secrets/op_service_keys/vlm-worker:ro
       - ./models:/app/models
       - ./models:/models:ro
-      - ${OP_MODEL_CACHE_DIR:-.}/pytorch_models:/app/pytorch_models
+      - ${OP_MODEL_CACHE_DIR:-./cache}/pytorch_models:/app/pytorch_models
       - ./data:/app/data
       - openprocessor-state:/var/lib/openprocessor
       - openprocessor-cuda-cache:/home/appuser/.nv/ComputeCache

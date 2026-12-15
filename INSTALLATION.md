@@ -181,7 +181,7 @@ followed by the exact list to pass for your install.
 the source weights) are large and the same for every install. Name one folder once with
 `--model-cache DIR` (or `OP_MODEL_CACHE_DIR` in `.env`) and every install that names the same folder shares
 one copy: the hub cache goes to `DIR/huggingface`, the vLLM cache to `DIR/vllm` and the weights to
-`DIR/pytorch_models`. The folder may be on a NAS; it must be writable by the user who runs the installer.
+`DIR/pytorch_models`. With no setting `DIR` is `./cache`, so the weights are in `./cache/pytorch_models`; an upgrade from 0.7.0 moves the old `./pytorch_models` there once. The folder may be on a NAS; it must be writable by the user who runs the installer.
 What stays beside each install: the model files (`./models`, one `model.safetensors` and `model.json` per model) and the data (`./data`). Every downloaded model has a pinned revision (a
 commit, never a branch; the VLM catalog column is `revision`), so two installs get the same bytes. When
 every pinned model is already in the cache, `--offline-models` (`HF_HUB_OFFLINE=1`) starts the stack with no
@@ -219,7 +219,7 @@ Every flag also has an environment variable (the flag wins).
 | `--data-dir DIR` | `OP_DATA_DIR` | keep the database, queue and upload-store data under `DIR` (absolute path, ideally an SSD): written to `.env`, the folders created if missing with the store owned by uid 1000 |
 | `--source-root DIR` | `OP_SOURCE_ROOT_HOST` | the host folder your photos are read from, mounted read-only at `/data/source` (absolute path; default `./data`) |
 | `--extra-source-root ALIAS=DIR` | `OP_SOURCE_EXTRA_ROOTS` | one more photo folder (a second drive, a share), mounted read-only into every service that reads sources; repeat the flag for each folder, or list `alias=/host/folder,...` in the variable (see [More than one source root](#more-than-one-source-root-and-your-own-compose-overrides)) |
-| `--model-cache DIR` | `OP_MODEL_CACHE_DIR` | one host folder for the downloaded model files: the Hugging Face hub cache (`DIR/huggingface`), the vLLM cache (`DIR/vllm`) and the source weights (`DIR/pytorch_models`); installs that name the same folder share one copy (absolute, or relative to the install folder; default `./cache` and `./pytorch_models`). The built TensorRT engines (`./models`) and `./data` stay per install. Refused when it is a file or the folder is not writable by you |
+| `--model-cache DIR` | `OP_MODEL_CACHE_DIR` | one host folder for the downloaded model files: the Hugging Face hub cache (`DIR/huggingface`), the vLLM cache (`DIR/vllm`) and the source weights (`DIR/pytorch_models`); installs that name the same folder share one copy (absolute, or relative to the install folder; default `./cache`, so `./cache/pytorch_models`). The built TensorRT engines (`./models`) and `./data` stay per install. Refused when it is a file or the folder is not writable by you |
 | `--offline-models` | `HF_HUB_OFFLINE` | the API, the segmenter and the VLM make no call to the Hugging Face hub and read the cache only; every pinned model revision must already be cached |
 | `--storage local\|bucket\|local-s3` | | where the product keeps its own files, chosen once (see [Where the product keeps its own files](#where-the-product-keeps-its-own-files)); default local folders |
 | `--storage-url s3://NAME` | `OP_STORAGE_URL` | the bucket, with `--storage bucket` (the name only, no path) |
@@ -976,7 +976,7 @@ another stack that uses the default name.
 To run the steps yourself instead of `setup.sh`:
 
 1. Clone the repository and create the directories:
-   `mkdir -p pytorch_models logs cache/huggingface outputs test_results`.
+   `mkdir -p logs cache/huggingface cache/pytorch_models outputs test_results`.
 2. `./openprocessor download all` (or `essential`) fetches the publishers' pinned files; `models install` does it too.
 3. `cp env.template .env` and edit it.
 4. `./openprocessor start` (or `make up`): this starts the core stack, including the
@@ -1131,7 +1131,7 @@ Use your own project name in place of `openprocessor` if you set
 `.env` or the directory name, which may be a different stack. To clean up files:
 
 ```bash
-rm -rf pytorch_models/*.pt pytorch_models/*.onnx
+rm -rf cache/pytorch_models/*.pt cache/pytorch_models/*.onnx
 rm -rf models/*/*/model.safetensors
 rm -rf .env docker-compose.local.yml
 rm -rf cache/ logs/ outputs/ test_results/

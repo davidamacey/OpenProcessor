@@ -10,13 +10,15 @@
 
 # shellcheck source=secrets_control_plane.sh
 source "$(dirname "${BASH_SOURCE[0]}")/secrets_control_plane.sh"
+# shellcheck source=weights_move.sh
+source "$(dirname "${BASH_SOURCE[0]}")/weights_move.sh"
 
 # --- The model cache: OP_MODEL_CACHE_DIR --------------------------------------
-# One host folder holds the Hugging Face hub cache (<dir>/huggingface), the vLLM cache (<dir>/vllm)
+# One host folder holds the Hugging Face hub cache (<dir>/huggingface), the vLLM cache (<dir>/vllm),
 # the source weights (<dir>/pytorch_models) and the TensorRT timing caches (<dir>/tensorrt_timing); installs that name the same folder share one copy.
 # docker-compose.yml mounts the same paths (tests/compose/test_model_cache_mounts.py): with no
-# setting the hub and vLLM caches are ./cache/huggingface and ./cache/vllm and the weights are
-# ./pytorch_models, so an installed folder keeps its paths. The SAM 3 files of the segmenter tier are
+# setting <dir> is ./cache, so the weights are ./cache/pytorch_models (0.7.0 kept them in
+# ./pytorch_models: model_cache_move_weights moves that folder once). The SAM 3 files of the segmenter tier are
 # <dir>/sam3 (fetched by the installer, mounted read-only). The model repository (./models) and ./data
 # never move.
 
@@ -52,7 +54,7 @@ model_cache_vllm_dir() {
 model_cache_weights_dir() {
     local set
     set="$(model_cache_setting "$1")"
-    _model_cache_path "$1" "${set:-.}/pytorch_models"
+    _model_cache_path "$1" "${set:-cache}/pytorch_models"
 }
 
 model_cache_sam3_dir() {
@@ -85,6 +87,7 @@ ensure_bind_mount_dirs() {
         mkdir -p "$root/secrets/vlm"
     )
     ensure_control_plane_secrets "$root" || return 1
+    model_cache_move_weights "$root" || return 1
     mkdir -p "$root/data/source" "$root/library-backup"
     model_cache_make_dirs "$root" || return 1
     # test_images is only mounted by the checkout (dev) overlay.
