@@ -11,7 +11,7 @@ The class serves the text tower; the image encoders run in the frame engine:
   called synchronously through :class:`~src.clients.pe_text_backends.TritonTextBackend` and
   LRU-cached so the same phrase typed twice is never re-encoded. There is no in-process
   fallback: with the text model not ready :meth:`PEEncoder.warm_text_encoder` raises
-  :class:`TextModelNotReady` (before the tokenizer, and so any ``torch`` import, is loaded) and
+  :class:`PETextModelNotReadyError` (before the tokenizer, and so any ``torch`` import, is loaded) and
   semantic search answers 503 naming that model.
 
 Tokenization stays in Python with the Transformers ``CLIPTokenizer`` (the same BPE as PE's
@@ -106,7 +106,7 @@ def _l2_normalize(matrix: np.ndarray) -> np.ndarray:
     return (matrix / norms).astype(np.float32, copy=False)
 
 
-class TextModelNotReady(RuntimeError):  # noqa: N818 - names the state, not an error class
+class PETextModelNotReadyError(RuntimeError):
     """Triton's PE text model is not ready; nothing else can answer a text query."""
 
 
@@ -149,7 +149,7 @@ class PEEncoder:
     def warm_text_encoder(self) -> None:
         """Bind the Triton text backend and load the tokenizer (idempotent).
 
-        Raises :class:`TextModelNotReady` when Triton does not report the text model ready; the
+        Raises :class:`PETextModelNotReadyError` when Triton does not report the text model ready; the
         tokenizer (and whatever it imports) is loaded only after that check passes.
         """
         if self._text_ready:
@@ -176,7 +176,7 @@ class PEEncoder:
         """
         try:
             self.warm_text_encoder()
-        except TextModelNotReady as exc:
+        except PETextModelNotReadyError as exc:
             logger.info('pe_text_model_not_ready', error=str(exc))
             return False
         return True
@@ -234,12 +234,12 @@ class PEEncoder:
                 client.is_model_ready, self._text_triton_model, max_retries=UNAVAILABLE_RETRIES
             )
         except Exception as exc:
-            raise TextModelNotReady(
+            raise PETextModelNotReadyError(
                 f'the model server is unreachable, so its text model {self._text_triton_model!r} is not '
                 f'ready: {exc}'
             ) from exc
         if not ready:
-            raise TextModelNotReady(f'text model {self._text_triton_model!r} is not ready')
+            raise PETextModelNotReadyError(f'text model {self._text_triton_model!r} is not ready')
         return TritonTextBackend(self._make_triton_client, self._text_triton_model)
 
     def _make_triton_client(self) -> Any:

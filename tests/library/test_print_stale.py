@@ -201,7 +201,7 @@ def swept(world: World, monkeypatch: pytest.MonkeyPatch, job_registry: Any) -> W
 
     async def eligibility(_session: Any, project: uuid.UUID) -> Eligibility:
         assert project == PROJECT
-        current_project()  # the real one reads the bound project's config: ProjectNotBound if unbound
+        current_project()  # the real one reads the bound project's config: ProjectNotBoundError if unbound
         return ELIGIBILITY
 
     monkeypatch.setattr(sweep, 'build_rooted_store', lambda _paths: FakeStore(world))

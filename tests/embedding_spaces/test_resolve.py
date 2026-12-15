@@ -7,7 +7,7 @@ from typing import Any, cast
 
 import pytest
 
-from src.config.project_context import ProjectNotBound, bind_project
+from src.config.project_context import ProjectNotBoundError, bind_project
 from src.db.repos import embedding_spaces as repo
 from src.db.session import async_session_factory, project_tx
 from src.domain.embedding_spaces import EmbeddingSpaceError, Target
@@ -117,7 +117,7 @@ async def test_without_a_poll_the_epoch_is_read_each_call(pg_env, catalog) -> No
 
 @pytest.mark.unbound
 async def test_an_unbound_call_raises(pg_env, catalog) -> None:
-    with pytest.raises(ProjectNotBound):
+    with pytest.raises(ProjectNotBoundError):
         await resolve.embedding_space(Target.ITEM)
 
 

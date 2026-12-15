@@ -11,7 +11,7 @@ import pytest
 
 from src.config.curation_accessors import base_curation_config
 from src.config.project_context import (
-    ProjectNotBound,
+    ProjectNotBoundError,
     bind_project,
     current_project,
     run_in_executor_bound,
@@ -39,14 +39,14 @@ def _record(slug: str) -> ProjectRecord:
 
 
 def test_unbound_raises() -> None:
-    with pytest.raises(ProjectNotBound):
+    with pytest.raises(ProjectNotBoundError):
         current_project()
 
 
 def test_bind_and_read() -> None:
     with bind_project(_record('alpha')):
         assert current_project().record.slug == 'alpha'
-    with pytest.raises(ProjectNotBound):
+    with pytest.raises(ProjectNotBoundError):
         current_project()
 
 
@@ -92,7 +92,7 @@ def test_bare_run_in_executor_does_not_inherit_binding() -> None:
             loop = asyncio.get_running_loop()
             return await loop.run_in_executor(pool, _inner)
 
-    with pytest.raises(ProjectNotBound):
+    with pytest.raises(ProjectNotBoundError):
         asyncio.run(_run())
 
 

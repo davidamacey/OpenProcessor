@@ -255,7 +255,7 @@ def require_encoder(
         raise EmbeddingSpaceError(code, msg, status=status, retry_after=retry_after)
 
 
-class EmbeddingSpaceMismatch(Exception):  # noqa: N818 - names the broken invariant, like the plan
+class EmbeddingSpaceMismatchError(Exception):
     """A query vector of one space was aimed at another space's field.
 
     A programming error, not a user error (the readers derive both from the same registry
@@ -266,4 +266,4 @@ def require_query_space(space: ResolvedSpace, vector_space_key: str) -> None:
     """Refuse a kNN query whose vector was made in another space than the one it searches."""
     if vector_space_key != space.space_key:
         msg = f'a vector of space {vector_space_key!r} cannot query space {space.space_key!r}'
-        raise EmbeddingSpaceMismatch(msg)
+        raise EmbeddingSpaceMismatchError(msg)

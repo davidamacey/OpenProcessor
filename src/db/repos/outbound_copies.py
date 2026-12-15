@@ -34,6 +34,7 @@ from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.types import BigInteger, Text
 
 from src.db.queries.keyset import range_after
+from src.db.rowcount import rows_affected
 from src.domain.wire_ids import to_wire
 
 
@@ -467,7 +468,7 @@ async def read_copies(
 async def delete_copies(session: AsyncSession, project: uuid.UUID, copy_keys: Sequence[int]) -> int:
     """Delete the rows among ``copy_keys`` (their files are removed first by the caller)."""
     result = await session.execute(DELETE_SQL, {'project': project, 'keys': list(copy_keys)})
-    return int(result.rowcount)  # type: ignore[attr-defined]
+    return rows_affected(result)
 
 
 def _sweep_rows(rows: Sequence[Mapping[Any, Any]]) -> list[SweepRow]:

@@ -14,7 +14,7 @@ from src.config.curation_accessors import (
     base_curation_config,
     get_curation_config,
 )
-from src.config.project_context import ProjectNotBound, bind_project
+from src.config.project_context import ProjectNotBoundError, bind_project
 from src.config.projects import ProjectRecord, resources_for_new
 
 
@@ -64,7 +64,7 @@ def test_global_field_works_unbound() -> None:
 def test_unbound_scoped_field_fails_closed(field: str) -> None:
     """§0 principle 3: no silent fallback to `default` -- every scoped
     field raises when nothing is bound."""
-    with pytest.raises(ProjectNotBound):
+    with pytest.raises(ProjectNotBoundError):
         getattr(get_curation_config(), field)
 
 
@@ -74,5 +74,5 @@ def test_module_level_captured_view_follows_a_later_binding() -> None:
         assert config.project_state_dir.name == 'alpha'
     with bind_project(_record('beta')):
         assert config.project_state_dir.name == 'beta'
-    with pytest.raises(ProjectNotBound):
+    with pytest.raises(ProjectNotBoundError):
         _ = config.project_state_dir

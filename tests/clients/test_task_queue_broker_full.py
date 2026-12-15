@@ -4,7 +4,7 @@
 ``--maxmemory`` to 128 MB on ``tiny``. With ``noeviction`` the server answers a write command with
 ``-OOM command not allowed when used memory > 'maxmemory'`` once the limit is reached; it never drops a
 queued message (Redis docs, "Key eviction": https://redis.io/docs/latest/develop/reference/eviction/,
-which Valkey keeps). The producer must turn that answer into ``QueueUnavailable`` (the job service then
+which Valkey keeps). The producer must turn that answer into ``QueueUnavailableError`` (the job service then
 fails the row and answers 503 ``queue_unavailable``), never a silent loss and never an ignored error.
 
 The server below is a few lines of RESP over a real socket, so the real redis client and kombu's Redis
@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from src.clients import task_queue
-from src.clients.task_queue import QueueUnavailable, enqueue
+from src.clients.task_queue import QueueUnavailableError, enqueue
 
 
 if TYPE_CHECKING:
@@ -81,6 +81,6 @@ def full_broker(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[str
 
 
 def test_a_full_noeviction_broker_fails_the_enqueue_loudly(full_broker: str) -> None:
-    with pytest.raises(QueueUnavailable) as raised:
+    with pytest.raises(QueueUnavailableError) as raised:
         enqueue('op.infra.noop', job_id='job-full')
     assert 'maxmemory' in str(raised.value), 'the refusal names what the broker said'

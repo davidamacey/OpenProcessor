@@ -60,7 +60,7 @@ class CurationConfigView:
     attribute access on that same captured object.
 
     Fail closed (§0 principle 3): reading a project-scoped field with no
-    project bound raises :class:`~src.config.project_context.ProjectNotBound`;
+    project bound raises :class:`~src.config.project_context.ProjectNotBoundError`;
     it never falls back to ``default``. Global fields work unbound.
     """
 

@@ -157,8 +157,8 @@ def _run_claimed(
         if ran is None:  # something outside the handler's own failures ended the delivery
             _write_interrupted(claim)
     moved = _finalize(kind, claim, beat, ran, time.monotonic() - started)
-    if ran.how == 'exit':
-        raise ran.error  # type: ignore[misc]  # a SystemExit: Celery requeues the message
+    if ran.how == 'exit' and ran.error is not None:  # a SystemExit: Celery requeues the message
+        raise ran.error
     if moved is None:
         return None
     return Ended(moved.id, moved.project_id, claim.head.project_slug, kind.name, moved.status)

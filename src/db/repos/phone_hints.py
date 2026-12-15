@@ -28,6 +28,8 @@ from typing import TYPE_CHECKING, Any, Final
 
 from sqlalchemy import text
 
+from src.db.rowcount import rows_affected
+
 
 if TYPE_CHECKING:
     import datetime as dt
@@ -162,7 +164,7 @@ async def delete_kinds(
     done = await session.execute(
         text(DELETE_KINDS_CHUNK), {'project': project, 'kinds': sorted(kinds), 'limit': limit}
     )
-    return int(done.rowcount)  # type: ignore[attr-defined]  # a DELETE's CursorResult
+    return rows_affected(done)
 
 
 async def projects_holding(session: AsyncSession, kinds: Collection[str]) -> list[uuid.UUID]:

@@ -8,7 +8,7 @@ The answer is cached per process and per project slug together with the ``config
 read at. The configuration poll (the epoch poll of the config store) reports the current epoch
 with ``note_config_epoch``; a cached entry is used only while its epoch equals the reported one.
 Until a poll has reported for a slug, the epoch is read from the projects row on every call, so
-a flip is never missed. An unbound call raises ``ProjectNotBound`` (fail closed).
+a flip is never missed. An unbound call raises ``ProjectNotBoundError`` (fail closed).
 """
 
 from __future__ import annotations

@@ -10,7 +10,7 @@ A process the restore's swap needs to finish (the backup worker that runs the ex
 periodic worker and beat that send it again) starts on the cluster alone while the maintenance
 file holds an open swap journal: see :func:`require_current_schema`.
 
-A probe is a callable that returns when its service answers and raises :class:`ProbeFailed`
+A probe is a callable that returns when its service answers and raises :class:`ProbeFailedError`
 when it does not. Each probe converts only the errors of its own client, so a bug in a probe
 is not mistaken for an outage.
 """
@@ -45,7 +45,7 @@ DEPENDENCY_WAIT_INTERVAL_S = 2.0
 MIGRATIONS_DIR = Path(__file__).resolve().parent / 'migrations'
 
 
-class ProbeFailed(Exception):  # noqa: N818  # a probe's verdict, not an error class
+class ProbeFailedError(Exception):
     """The probed service did not answer."""
 
 
@@ -87,7 +87,7 @@ def wait_for_dependencies(
         for name, probe in list(pending.items()):
             try:
                 probe()
-            except ProbeFailed as exc:
+            except ProbeFailedError as exc:
                 reasons[name] = str(exc)
             else:
                 del pending[name]
@@ -105,7 +105,7 @@ def database_probe() -> None:
         with one_off_connection(direct=False, application_name='op-startup') as conn:
             conn.execute(text('SELECT 1'))
     except (SQLAlchemyError, OSError) as exc:
-        raise ProbeFailed(type(exc).__name__) from exc
+        raise ProbeFailedError(type(exc).__name__) from exc
 
 
 def cluster_probe() -> None:
@@ -117,7 +117,7 @@ def cluster_probe() -> None:
         ) as conn:
             conn.execute(text('SELECT 1'))
     except (SQLAlchemyError, OSError) as exc:
-        raise ProbeFailed(type(exc).__name__) from exc
+        raise ProbeFailedError(type(exc).__name__) from exc
 
 
 def swap_journal_open() -> bool:
@@ -189,7 +189,7 @@ __all__ = [
     'DEPENDENCY_WAIT_BUDGET_S',
     'Clock',
     'DependencyUnavailableError',
-    'ProbeFailed',
+    'ProbeFailedError',
     'SchemaNotCurrentError',
     'check_control_plane',
     'cluster_probe',

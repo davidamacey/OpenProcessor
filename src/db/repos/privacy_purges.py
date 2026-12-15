@@ -21,11 +21,17 @@ if TYPE_CHECKING:
 
 
 def check_counts(counts: Mapping[str, object]) -> dict[str, int | float | bool]:
-    bad = [k for k, v in counts.items() if not isinstance(v, int | float | bool)]
+    checked: dict[str, int | float | bool] = {}
+    bad: list[str] = []
+    for key, value in counts.items():
+        if isinstance(value, int | float | bool):
+            checked[key] = value
+        else:
+            bad.append(key)
     if bad:
         msg = f'counts must be numbers or flags; refused keys: {sorted(bad)}'
         raise ValueError(msg)
-    return dict(counts)  # type: ignore[arg-type]  # narrowed by the check above
+    return checked
 
 
 async def record(

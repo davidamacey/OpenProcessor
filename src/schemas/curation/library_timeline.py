@@ -30,6 +30,13 @@ MotionKind = Literal['still', 'pan', 'push_in', 'pull_out']
 MAX_CELLS = 3
 MAX_TIMELINE_SHOTS = 500
 _RECT = Annotated[list[float], Field(min_length=4, max_length=4)]
+
+
+def _corners(rect: list[float]) -> tuple[float, float, float, float]:
+    x0, y0, x1, y1 = rect
+    return x0, y0, x1, y1
+
+
 _PREVIEW = f'/curation/projects/holiday/library/photos/{IMAGE_ID}/preview'
 
 
@@ -67,7 +74,7 @@ class TimelineMotion(LibraryWire):
                 raise ValueError(
                     'a rectangle is [x0, y0, x1, y1] with 0 <= x0 < x1 <= 1, same for y'
                 )
-        kind = move_of(Motion(tuple(self.from_), tuple(self.to)))  # type: ignore[arg-type]
+        kind = move_of(Motion(_corners(self.from_), _corners(self.to)))
         if self.kind is not None and self.kind != kind:
             raise ValueError(f'the rectangles make a {kind}, not a {self.kind}')
         self.kind = kind
@@ -140,7 +147,7 @@ class TimelineShot(LibraryWire):
         duration_s=2.4,
         transition='dissolve',
         transition_s=0.5,
-        motion=TimelineMotion.model_config['json_schema_extra']['examples'][0],  # type: ignore[index]
+        motion=sample(TimelineMotion),
         chapter_title=None,
         chapter_card_s=None,
         caption=None,

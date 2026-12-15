@@ -3,7 +3,7 @@ the project-isolation design §3.3).
 
 A project is *always* bound while curation code runs -- there is no
 ``if project is None`` branch anywhere. Unbound access raises
-:class:`ProjectNotBound` so a forgotten bind fails loudly instead of
+:class:`ProjectNotBoundError` so a forgotten bind fails loudly instead of
 silently falling back to ``default``.
 """
 
@@ -31,7 +31,7 @@ class BoundProject:
     read_only: bool = False
 
 
-class ProjectNotBound(RuntimeError):  # noqa: N818 - name fixed by the projects plan (§2.4/§3.3)
+class ProjectNotBoundError(RuntimeError):
     """Curation code ran outside any bound project."""
 
     def __init__(self) -> None:
@@ -62,11 +62,11 @@ _PROCESS = _ProcessBinding()
 
 def current_project() -> BoundProject:
     """The bound project for this context (or, in a script process, the
-    project its entry point bound). Raises :class:`ProjectNotBound` when
+    project its entry point bound). Raises :class:`ProjectNotBoundError` when
     nothing has bound one -- there is deliberately no default fallback."""
     bound = _BOUND.get() or _PROCESS.bound
     if bound is None:
-        raise ProjectNotBound
+        raise ProjectNotBoundError
     return bound
 
 
@@ -77,7 +77,7 @@ class ProjectHasNoIdError(RuntimeError):
 def current_project_id() -> uuid.UUID:
     """``projects.id`` of the bound project: what ``project_tx`` and the repositories take.
 
-    Raises :class:`ProjectNotBound` when nothing is bound and :class:`ProjectHasNoIdError` for a
+    Raises :class:`ProjectNotBoundError` when nothing is bound and :class:`ProjectHasNoIdError` for a
     record built without a database behind it (never the case for a registry record).
     """
     project_id = current_project().record.id
@@ -94,7 +94,7 @@ class ProjectHasNoKeyError(RuntimeError):
 def current_project_key() -> int:
     """``projects.lock_key`` of the bound project: the integer the native services name it by.
 
-    Raises :class:`ProjectNotBound` when nothing is bound and :class:`ProjectHasNoKeyError` for a
+    Raises :class:`ProjectNotBoundError` when nothing is bound and :class:`ProjectHasNoKeyError` for a
     record built without a database behind it (never the case for a registry record).
     """
     record = current_project().record
@@ -109,7 +109,7 @@ def try_current_project() -> BoundProject | None:
     sites where "nothing bound" is a legitimate state rather than a bug --
     the event hub, which publishes an unbound event as a global
     (``project: null``) one. Project-scoped config never uses this: an
-    unbound read there raises :class:`ProjectNotBound`."""
+    unbound read there raises :class:`ProjectNotBoundError`."""
     return _BOUND.get() or _PROCESS.bound
 
 
@@ -196,7 +196,7 @@ async def run_in_executor_bound[T](
     """``loop.run_in_executor`` does not copy the current ``contextvars``
     context into the worker thread, so a plain ``run_in_executor`` call
     silently loses the bound project (the callee then raises
-    ``ProjectNotBound``). Wrap the callable with the calling context so
+    ``ProjectNotBoundError``). Wrap the callable with the calling context so
     the binding survives the thread hop.
 
     A ``ProcessPoolExecutor`` cannot carry a context (nor pickle the

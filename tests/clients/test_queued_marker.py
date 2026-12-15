@@ -59,7 +59,7 @@ def test_clear_removes_only_that_job(store: dict) -> None:
 def test_a_connection_error_is_unknown_never_absent(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(task_queue, '_client', lambda: _FakeRedis({}, down=True))
     assert task_queue.queued_state('a') is QueuedState.UNKNOWN
-    with pytest.raises(task_queue.QueueUnavailable):
+    with pytest.raises(task_queue.QueueUnavailableError):
         task_queue.mark_queued('a', ttl_s=60)
-    with pytest.raises(task_queue.QueueUnavailable):
+    with pytest.raises(task_queue.QueueUnavailableError):
         task_queue.clear_queued('a')

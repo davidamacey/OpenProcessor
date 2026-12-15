@@ -14,7 +14,7 @@ from __future__ import annotations
 import ssl
 from enum import StrEnum
 from functools import cache
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import redis
 from celery import Celery
@@ -26,7 +26,7 @@ from src.tasks.runtime.log_context import install_log_context
 
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, MutableMapping
 
 MARKER_PREFIX = 'op:queued:'
 _PING_TIMEOUT_S = 1.0
@@ -35,7 +35,7 @@ _PUBLISH_RETRY = {'max_retries': 1, 'interval_start': 0, 'interval_step': 0.2, '
 _BROKER_ERRORS = (KombuError, redis.RedisError, OSError)
 
 
-class QueueUnavailable(Exception):  # noqa: N818 - name fixed by the job plan (02b section 2.2)
+class QueueUnavailableError(Exception):
     """The broker could not be reached or refused the message; the caller maps it to a 503."""
 
 
@@ -82,11 +82,11 @@ def _build_producer(broker_url: str | None) -> Celery:
     return app
 
 
-def _apply_broker(source: object, **_: object) -> None:
+def _apply_broker(source: MutableMapping[str, Any], **_: object) -> None:
     settings = QueueSettings.from_env()
-    source['broker_url'] = settings.broker_url  # type: ignore[index]
+    source['broker_url'] = settings.broker_url
     if settings.uses_tls:
-        source['broker_use_ssl'] = {'ssl_cert_reqs': ssl.CERT_REQUIRED}  # type: ignore[index]
+        source['broker_use_ssl'] = {'ssl_cert_reqs': ssl.CERT_REQUIRED}
 
 
 def enqueue(task_name: str, *, job_id: str) -> None:
@@ -98,7 +98,7 @@ def enqueue(task_name: str, *, job_id: str) -> None:
     try:
         producer_app().send_task(task_name, args=[job_id], task_id=job_id)
     except _BROKER_ERRORS as exc:
-        raise QueueUnavailable(f'cannot publish {task_name}: {exc}') from exc
+        raise QueueUnavailableError(f'cannot publish {task_name}: {exc}') from exc
 
 
 def _client() -> redis.Redis:
@@ -139,14 +139,14 @@ def mark_queued(job_id: str, *, ttl_s: int) -> None:
     try:
         _with_client(lambda c: c.set(MARKER_PREFIX + job_id, '1', ex=ttl_s))
     except _BROKER_ERRORS as exc:
-        raise QueueUnavailable(f'cannot set the queued marker: {exc}') from exc
+        raise QueueUnavailableError(f'cannot set the queued marker: {exc}') from exc
 
 
 def clear_queued(job_id: str) -> None:
     try:
         _with_client(lambda c: c.delete(MARKER_PREFIX + job_id))
     except _BROKER_ERRORS as exc:
-        raise QueueUnavailable(f'cannot clear the queued marker: {exc}') from exc
+        raise QueueUnavailableError(f'cannot clear the queued marker: {exc}') from exc
 
 
 def queued_state(job_id: str) -> QueuedState:

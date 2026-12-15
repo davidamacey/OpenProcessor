@@ -11,7 +11,7 @@ from typing import Any
 import pytest
 
 from src.config.curation_accessors import base_curation_config
-from src.config.project_context import ProjectNotBound, bind_project
+from src.config.project_context import ProjectNotBoundError, bind_project
 from src.config.projects import ProjectRecord, resources_for_new
 from src.services.events import publish as publish_module
 from src.services.events.publish import GLOBAL, apublish_crops_created, apublish_global_event
@@ -53,7 +53,7 @@ async def test_a_project_event_is_stamped_with_the_bound_project(
 def test_an_unbound_publish_is_refused(captured_events: list[dict[str, Any]]) -> None:
     """No implicit global fallback: a project event published from a context that lost its
     binding raises instead of broadcasting."""
-    with pytest.raises(ProjectNotBound):
+    with pytest.raises(ProjectNotBoundError):
         publish_module.publish('crop.created', {'crop_id': 'x'})
     assert captured_events == []
 

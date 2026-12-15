@@ -7,11 +7,11 @@ Connection across one or more programmatic migration commands") instead of openi
 
 from __future__ import annotations
 
+import importlib
 from typing import TYPE_CHECKING
 
 from alembic import context
 
-import src.db.models  # noqa: F401  # registers every table on Base.metadata
 from src.db.base import Base
 
 
@@ -19,6 +19,7 @@ if TYPE_CHECKING:
     from sqlalchemy.engine import Connection
 
 
+importlib.import_module('src.db.models')  # registers every table on Base.metadata
 config = context.config
 target_metadata = Base.metadata
 

@@ -37,7 +37,7 @@ class ReadinessClassRow(BaseModel):
     ci_low: float | None = Field(default=None, description='Wilson 95% interval, lower bound.')
     ci_high: float | None = Field(default=None, description='Wilson 95% interval, upper bound.')
 
-    @computed_field(description='The name to show; `class_name` is the id.')  # type: ignore[prop-decorator]  # pydantic documents decorating a property
+    @computed_field(description='The name to show; `class_name` is the id.')  # type: ignore[prop-decorator]  # mypy rejects any decorator above @property; pydantic's computed_field docs show this form
     @property
     def display_name(self) -> str:
         return class_display_name(self.class_name)
@@ -73,7 +73,7 @@ class ClassCoverage(BaseModel):
         'many when the count stopped at the counting cap.'
     )
 
-    @computed_field(description='The name to show; `class_name` is the id.')  # type: ignore[prop-decorator]  # pydantic documents decorating a property
+    @computed_field(description='The name to show; `class_name` is the id.')  # type: ignore[prop-decorator]  # mypy rejects any decorator above @property; pydantic's computed_field docs show this form
     @property
     def display_name(self) -> str:
         return class_display_name(self.class_name)

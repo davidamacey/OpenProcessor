@@ -419,7 +419,7 @@ async def items_with_boxes(session: AsyncSession, photo_keys: Sequence[int]) -> 
             r.item_key,
             to_wire(r.crop_id),
             r.photo_key,
-            tuple(float(v) for v in r.bbox),
+            _box4(r.bbox),
             tuple(boxes.get(r.item_key, ())),
         )
         for r in items
@@ -493,6 +493,11 @@ _ITEMS_OF_PHOTO = (
 )
 
 
+def _box4(values: Sequence[float]) -> tuple[float, float, float, float]:
+    x0, y0, x1, y1 = (float(v) for v in values)
+    return x0, y0, x1, y1
+
+
 async def photo_items(session: AsyncSession, photo_key: int, set_name: str) -> list[PhotoItem]:
     """The items of one photo for an open-vocabulary pass of the set ``set_name`` (the photo's items
     by ``ix_item_state_photo_rank``, each item's detections by ``uq_detections_item_analyser``)."""
@@ -500,10 +505,10 @@ async def photo_items(session: AsyncSession, photo_key: int, set_name: str) -> l
     return [
         PhotoItem(
             to_wire(r.crop_id),
-            tuple(float(v) for v in r.bbox),  # type: ignore[arg-type]
+            _box4(r.bbox),
             r.class_name,
             bool(r.locked),
-            None if r.detector_bbox is None else tuple(float(v) for v in r.detector_bbox),  # type: ignore[arg-type]
+            None if r.detector_bbox is None else _box4(r.detector_bbox),
             r.own_prompt,
         )
         for r in rows

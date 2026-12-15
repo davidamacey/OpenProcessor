@@ -214,7 +214,7 @@ async def read_standalone_items(
 
 
 # The serving partition is read once, in this statement, by the filter's own expression; an item's
-# moved cluster counts only while that partition serves (``fold.moved_placement``, M21). The cluster's
+# moved cluster counts only while that partition serves (M21). The cluster's
 # row is read by two joins of plain column equalities (the moved cluster, the member's cluster) and the
 # CASE picks one: under row-level security a join qual of ``cluster_uid = coalesce(...)`` is not
 # leakproof, cannot be an index condition below the policy, and was a sequential scan of

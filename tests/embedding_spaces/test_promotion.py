@@ -14,7 +14,7 @@ from typing import Any
 
 import pytest
 
-from src.config.project_context import ProjectNotBound, bind_project
+from src.config.project_context import ProjectNotBoundError, bind_project
 from src.core.exceptions import RequestRejectedError
 from src.domain.embedding_spaces import EmbeddingSpaceError, Status, Target
 from src.services.embedding_spaces import flip, promotion
@@ -183,7 +183,7 @@ async def test_a_hand_promote_queues_dependents_but_no_clears(world: _World) -> 
 async def test_an_unbound_context_refuses_before_anything_is_read_or_written(
     world: _World,
 ) -> None:
-    with pytest.raises(ProjectNotBound):
+    with pytest.raises(ProjectNotBoundError):
         await _promote()
     assert world.events == []
 

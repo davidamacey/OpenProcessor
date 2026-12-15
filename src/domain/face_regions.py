@@ -132,6 +132,14 @@ def _space(applied: tuple[int, int] | None, stored: tuple[int, int], frame: int)
     return None
 
 
+def _number(value: object) -> float:
+    """``value`` as a float; a region value that is not a number or a numeric string is a ``TypeError``."""
+    if not isinstance(value, int | float | str):
+        msg = f'not a number: {value!r}'
+        raise TypeError(msg)
+    return float(value)
+
+
 def region_box(
     region: Mapping[str, object], *, width: int, height: int, frame: int
 ) -> RegionBox | None:
@@ -143,14 +151,14 @@ def region_box(
     stored = stored_size(width, height, frame)
     applied_w, applied_h = region.get('applied_w'), region.get('applied_h')
     applied = (
-        (int(applied_w), int(applied_h))  # type: ignore[call-overload]
+        (int(_number(applied_w)), int(_number(applied_h)))
         if applied_w is not None and applied_h is not None
         else None
     )
     space = _space(applied, stored, frame)
     if space is None:
         return None
-    x, y, w, h = (float(region[k]) for k in ('x', 'y', 'w', 'h'))  # type: ignore[arg-type]
+    x, y, w, h = (_number(region[k]) for k in ('x', 'y', 'w', 'h'))
     if space == 'stored':
         x, y, w, h = to_displayed(x, y, w, h, frame)
     return RegionBox(str(region['name']), _corners(x, y, w, h))

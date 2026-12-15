@@ -20,7 +20,11 @@ from src.clients.photo_path_keys import originals_dir
 from src.clients.storage.roots import RootNotConfiguredError, build_rooted_store
 from src.clients.storage.s3 import NoLocalPathError
 from src.config import CurationConfig, get_curation_config
-from src.config.project_context import ProjectHasNoKeyError, ProjectNotBound, current_project_key
+from src.config.project_context import (
+    ProjectHasNoKeyError,
+    ProjectNotBoundError,
+    current_project_key,
+)
 from src.config.storage import allowed_source_roots, storage_root_paths
 from src.core.exceptions import RequestRejectedError
 from src.db.repos import photo_reads
@@ -103,7 +107,7 @@ def _bound_originals_dir() -> Path | None:
     a project without a key, or a store that is not a local folder."""
     try:
         return originals_dir(current_project_key())
-    except (ProjectNotBound, ProjectHasNoKeyError):
+    except (ProjectNotBoundError, ProjectHasNoKeyError):
         return None
 
 

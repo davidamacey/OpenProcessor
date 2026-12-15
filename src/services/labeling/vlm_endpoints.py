@@ -457,7 +457,7 @@ def _registry() -> ConfigSnapshot:
 
 
 def _project() -> ConfigSnapshot:
-    """The BOUND project's snapshot (raises ``ProjectNotBound`` unbound)."""
+    """The BOUND project's snapshot (raises ``ProjectNotBoundError`` unbound)."""
     from src.services.config_store import get_config_store
 
     return get_config_store().current

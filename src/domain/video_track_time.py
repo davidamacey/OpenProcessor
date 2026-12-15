@@ -70,11 +70,13 @@ def media_times(
 ) -> tuple[Alignment, Segment]:
     """The points of one ``media_tracks`` row on the video's timeline: by their own sample times when
     every point has one, else by UTC against ``start_utc``, else not at all (``'none'``)."""
-    if points and all(p.t_media_s is not None for p in points):
-        return 'sample_time', [
-            TimedPoint(p.t_media_s, p.lat, p.lon, p.alt_m, p.speed_mps, p.heading_deg)  # type: ignore[arg-type]
-            for p in points
-        ]
+    sampled = [
+        TimedPoint(p.t_media_s, p.lat, p.lon, p.alt_m, p.speed_mps, p.heading_deg)
+        for p in points
+        if p.t_media_s is not None
+    ]
+    if points and len(sampled) == len(points):
+        return 'sample_time', sampled
     if not points or start_utc is None:
         return 'none', []
     return 'utc', [

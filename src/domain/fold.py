@@ -35,7 +35,7 @@ from src.domain.fold_locks import (
     is_locked_geometry,
     is_locked_item,
 )
-from src.domain.fold_state import Conflict, ItemFold, ItemState
+from src.domain.fold_state import Conflict, GeometrySource, ItemFold, ItemState
 from src.domain.item_geometry import NOT_AN_OBJECT, box_area_norm
 
 
@@ -166,7 +166,7 @@ def _updated_at(inp: ItemInputs) -> datetime:
     return max([inp.item.created_at, *(c.at for c in inp.claims)])
 
 
-def _detector_analyser(inp: ItemInputs, geometry_source: str) -> int | None:
+def _detector_analyser(inp: ItemInputs, geometry_source: GeometrySource) -> int | None:
     """The analyser of the item's newest ``detector`` detection while the box is a detector's. The
     newest detector row, not the box a label pinned: a pin keeps the box the person saw, the column
     says which detector the object currently comes from (chapter 2 interface, section 10.9)."""
@@ -222,6 +222,7 @@ def fold_item(
         import_ids=import_ids, class_source=decision.class_source, class_validated=validated
     )
     human_geom = geometry_actor is ActorKind.HUMAN or deleted_by_human
+    geometry_source: GeometrySource
     if human_geom:
         geometry_source = 'human'
     elif geometry_actor is not None or import_geom:
@@ -283,7 +284,7 @@ def fold_item(
         bbox=bbox,
         area=box_area_norm(bbox),
         rank=1,
-        geometry_source=geometry_source,  # type: ignore[arg-type]
+        geometry_source=geometry_source,
         geometry_revision=geometry_revision,
         class_id=None if ref is None else ref.class_id,
         class_name=None if ref is None else ref.name,
@@ -370,16 +371,3 @@ def rank_items(folds: Sequence[ItemFold]) -> list[ItemFold]:
     ordered = sorted(folds, key=lambda f: (-f.state.area, f.state.crop_id))
     ranks = {f.state.crop_id: n for n, f in enumerate(ordered, start=1)}
     return [replace(f, state=replace(f.state, rank=ranks[f.state.crop_id])) for f in folds]
-
-
-def moved_placement(state: ItemState, serving_partition_id: str | None) -> tuple[str, str] | None:
-    """The cluster a person moved the item into, only while that partition is the serving one
-    (M21): an old move never shows a cluster the serving partition does not have, and its class
-    effect stays. ``None`` leaves the placement to the serving partition's membership."""
-    if (
-        state.moved_partition_id is None
-        or state.moved_cluster_uid is None
-        or state.moved_partition_id != serving_partition_id
-    ):
-        return None
-    return state.moved_partition_id, state.moved_cluster_uid

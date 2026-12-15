@@ -110,7 +110,8 @@ def _cells(
 
     def crops(run: Sequence[int]) -> list[Rect] | None:
         found = [cell_crop(subjects[items[j].image_id], preset, len(run)) for j in run]
-        return None if any(c is None for c in found) else found  # type: ignore[return-value]
+        rects = [c for c in found if c is not None]
+        return rects if len(rects) == len(found) else None
 
     out: dict[int, _Cell] = {}
     i, in_row = 0, 0

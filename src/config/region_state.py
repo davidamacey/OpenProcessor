@@ -37,11 +37,11 @@ one-off ``update_by_query`` to rewrite those two status strings.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from enum import Enum
+from enum import StrEnum
 from typing import Any
 
 
-class RegionStatus(str, Enum):  # noqa: UP042  # (str, Enum) keeps str() and format() as Class.MEMBER; StrEnum would change both
+class RegionStatus(StrEnum):
     """Canonical region-status values written by the curation pipeline."""
 
     PENDING_DETECTION = 'pending_detection'

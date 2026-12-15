@@ -40,5 +40,5 @@ async def project_id_for(slug: str) -> uuid.UUID:
 
 
 async def bound_project_id() -> uuid.UUID:
-    """The id of the bound project; ``ProjectNotBound`` when nothing is bound."""
+    """The id of the bound project; ``ProjectNotBoundError`` when nothing is bound."""
     return await project_id_for(current_project().record.slug)

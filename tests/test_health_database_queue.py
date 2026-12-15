@@ -10,7 +10,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from src.config.database import DatabaseConfigError
-from src.db.schema_check import ProbeFailed
+from src.db.schema_check import ProbeFailedError
 
 
 if TYPE_CHECKING:
@@ -23,7 +23,7 @@ def _ok() -> None:
 
 def _down(reason: str) -> Callable[[], None]:
     def probe() -> None:
-        raise ProbeFailed(reason)
+        raise ProbeFailedError(reason)
 
     return probe
 

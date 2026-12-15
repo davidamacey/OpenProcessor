@@ -22,7 +22,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from src.config import get_curation_config
 from src.core.dependencies import AsyncTritonDep
-from src.db.schema_check import ProbeFailed, database_probe
+from src.db.schema_check import ProbeFailedError, database_probe
 from src.routers.curation._common import get_class_registry, router
 from src.routers.curation._health_models import HealthResponse
 from src.services.classes.registry import ClassRegistryError
@@ -51,7 +51,7 @@ async def database_reachable() -> bool:
     """Whether the database answers, bounded; the datastore every other answer depends on."""
     try:
         await asyncio.wait_for(asyncio.to_thread(database_probe), timeout=_DATABASE_PROBE_TIMEOUT_S)
-    except (ProbeFailed, TimeoutError):
+    except (ProbeFailedError, TimeoutError):
         return False
     return True
 

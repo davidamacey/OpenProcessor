@@ -8,13 +8,13 @@ Defines request/response models for:
 """
 
 from datetime import datetime
-from enum import Enum
+from enum import StrEnum
 from typing import Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
-class ExportStatus(str, Enum):  # noqa: UP042  # (str, Enum) keeps str() and format() as Class.MEMBER; StrEnum would change both
+class ExportStatus(StrEnum):
     """Export task status."""
 
     PENDING = 'pending'

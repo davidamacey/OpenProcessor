@@ -1,7 +1,7 @@
 """The PE text encoder is Triton only.
 
 :class:`src.clients.pe_encoder.PEEncoder` binds Triton's shared ``pe_text_encoder`` at warm-up,
-and when that model is not ready it refuses (``TextModelNotReady``) instead of loading an
+and when that model is not ready it refuses (``PETextModelNotReadyError``) instead of loading an
 in-process backend: no ONNX Runtime session, no PyTorch checkpoint. The tokenizer and the Triton
 client are fakes, so everything here runs without weights, a GPU or ``perception_models``.
 """
@@ -13,7 +13,7 @@ from typing import Any
 import numpy as np
 import pytest
 
-from src.clients.pe_encoder import PE_EMBEDDING_DIM, PEEncoder, TextModelNotReady
+from src.clients.pe_encoder import PE_EMBEDDING_DIM, PEEncoder, PETextModelNotReadyError
 from src.clients.pe_text_backends import (
     PE_TEXT_INPUT,
     PE_TEXT_OUTPUT,
@@ -139,20 +139,20 @@ class TestWarmUp:
 
     def test_a_text_model_that_is_not_ready_refuses_and_names_it(self, monkeypatch) -> None:
         enc = _encoder(_FakeTritonClient(ready=False), monkeypatch)
-        with pytest.raises(TextModelNotReady, match=PE_TEXT_TRITON_MODEL):
+        with pytest.raises(PETextModelNotReadyError, match=PE_TEXT_TRITON_MODEL):
             enc.warm_text_encoder()
         assert enc.text_status()['ready'] is False
 
     def test_an_unreachable_triton_refuses_the_same_way(self, monkeypatch) -> None:
         enc = _encoder(ConnectionError('refused'), monkeypatch)
-        with pytest.raises(TextModelNotReady, match=PE_TEXT_TRITON_MODEL):
+        with pytest.raises(PETextModelNotReadyError, match=PE_TEXT_TRITON_MODEL):
             enc.warm_text_encoder()
 
     def test_the_tokenizer_is_not_loaded_while_the_model_is_not_ready(self, monkeypatch) -> None:
         enc = _encoder(_FakeTritonClient(ready=False), monkeypatch)
         loaded: list[bool] = []
         monkeypatch.setattr(enc, '_load_tokenizer', lambda: loaded.append(True))
-        with pytest.raises(TextModelNotReady):
+        with pytest.raises(PETextModelNotReadyError):
             enc.warm_text_encoder()
         assert loaded == []
 

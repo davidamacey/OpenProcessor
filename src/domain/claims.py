@@ -7,7 +7,6 @@ every machine result was rebuilt. Time and ids are inputs: nothing here reads a 
 
 from __future__ import annotations
 
-from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
@@ -187,33 +186,3 @@ def commit(draft: ClaimDraft, *, claim_id: int, at: datetime) -> Claim:
         draft.withdraws_claim_id,
         draft.carried_actor_kind,
     )
-
-
-def operation_key(claim: Claim | ClaimDraft) -> tuple[object, ...]:
-    """The identity ``uq_claims_op_subject`` gives a claim: operation, kind and the whole subject,
-    in the index's column order. A chunk replayed after a crash meets the same keys and writes
-    nothing twice (M4)."""
-    s = claim.subject
-    return (
-        claim.op_id,
-        claim.kind,
-        s.photo_key,
-        s.crop_id,
-        s.box_id,
-        s.face_id,
-        s.pair_id,
-        s.entity_key,
-    )
-
-
-def without_replays(existing: Iterable[Claim], drafts: Iterable[ClaimDraft]) -> list[ClaimDraft]:
-    """The drafts whose operation key no live row of the log holds yet: what an
-    ``INSERT ... ON CONFLICT DO NOTHING`` of the chunk would add."""
-    held = {operation_key(c) for c in existing if c.kind is not ClaimKind.WITHDRAW and c.op_id}
-    fresh: list[ClaimDraft] = []
-    for draft in drafts:
-        key = operation_key(draft)
-        if draft.kind is ClaimKind.WITHDRAW or draft.op_id is None or key not in held:
-            fresh.append(draft)
-            held.add(key)
-    return fresh

@@ -103,8 +103,6 @@ _.max_redirects  # src/services/library/calendar/caldav.py; a requests.Session a
 _.registry_sha  # src/services/training/jobs.py; stored in training_runs.spec, read by name in docker/trainer/job_manifest.py
 
 # Called by tests only, or generated: still without a production caller. Each stays for the reason on its line; delete it when that reason ends.
-_.moved_placement  # src/domain/fold.py: the cluster a moved item counts under (M21); called only by tests/domain/test_fold_properties.py until the cluster-move reader lands
-_.without_replays  # src/domain/claims.py: drops the drafts a stored log already holds (replay safety); called only by tests/domain until a writer uses it
 _.import_item  # src/domain/claim_builders_import.py: the import item claim; called only by tests/domain until the import writers (storage step 4) use it
 _.profile_lanes  # scripts/codegen/frame_engine_lane_budget.py: the installer profile lane arithmetic the recorded lane_budget.json and tests/test_frame_engine_profile_sizes.py are held to; its generator was deleted with the Python engine (lane A1, chapter 1)
 _.sized_megapixels  # scripts/codegen/frame_engine_lane_budget.py: the sizing arithmetic the recorded lane_budget.json is held to; its generator was deleted with the Python engine (lane A1, chapter 1)
@@ -118,6 +116,9 @@ _.boxes_removed  # serialised to the wire or the job file by asdict/model_dump
 _.boxes_kept_human_edited  # serialised to the wire or the job file by asdict/model_dump
 _.holdout_flags_cleared  # serialised to the wire or the job file by asdict/model_dump
 
+_.SESSION_REVOKED_LABELS  # src/domain/account_words.py: the served words of each session end reason; tests/domain/test_account_words.py checks that every reason has one (vulture scans without tests)
+_.CLIP_SOURCE_WORDS  # src/domain/video_words.py: the words of each clip source; tests/schemas/test_library_video_analysis_wire.py checks that every `ClipSource` has one (vulture scans without tests)
+_.MEDIA_KIND_WORDS  # src/domain/video_words.py: the words of each media kind; tests/schemas/test_library_video_analysis_wire.py checks that every `MediaKind` has one (vulture scans without tests)
 _.is_trained  # src/services/curation/item_scores/uniqueness.py: set on a faiss index, which reads it so add() skips k-means
 
 _.RenderStaleDetail  # src/schemas/curation/library_create.py: the documented wire model of the 410 `render_stale` answer (docs/design/curation_api_contract.md); no route declares it in `responses` yet, tests/schemas/test_library_create_wire.py pins it
@@ -125,11 +126,8 @@ _.named_modules  # src/domain/outbound.py: the registry's module list, read by t
 _.CLIENT_CALLS  # src/domain/outbound.py: the client calls the registry test looks for, read by tests/domain/test_outbound_registry.py
 _.CLASS_SCOPES  # src/domain/access.py: the scope rule of each route class; read by tests/domain/test_access_catalogue.py (vulture scans without tests)
 _.ROUTE_CLASSES  # src/domain/access.py: the closed list of route classes; read by tests/domain/test_access_catalogue.py and tests/auth/test_route_access.py (vulture scans without tests)
-_.SESSION_REVOKED_LABELS  # src/domain/account_words.py: the served words of each session end reason; tests/domain/test_account_words.py checks that every reason has one (vulture scans without tests)
 _.pytest_collection_finish  # scripts/codegen/check_tier_matrix.py: the pytest plugin hook of its --ids collection; pytest calls it by name (-p check_tier_matrix)
 _.auth_flow  # src/services/curation/bulk_ingest/sender.py: httpx.Auth hook the HTTP client calls by name
-_.CLIP_SOURCE_WORDS  # src/domain/video_words.py: the words of each clip source; tests/schemas/test_library_video_analysis_wire.py checks that every `ClipSource` has one (vulture scans without tests)
-_.MEDIA_KIND_WORDS  # src/domain/video_words.py: the words of each media kind; tests/schemas/test_library_video_analysis_wire.py checks that every `MediaKind` has one (vulture scans without tests)
 _.WINDOW_MAX_FRAMES  # src/domain/video_analysis.py: the Python side of a limit the native video engine enforces (engine/video_engine/src/core/events.hpp names it); tests/schemas/test_library_video_analysis_wire.py pins both
 _.CORRUPT_WINDOW_SHARE  # src/domain/video_analysis.py: the Python side of a limit the native video engine enforces; tests/schemas/test_library_video_analysis_wire.py pins it
 _.FACE_CROPS_PER_FRAME  # src/domain/video_analysis.py: the Python side of a limit the native video engine enforces; tests/schemas/test_library_video_analysis_wire.py pins it

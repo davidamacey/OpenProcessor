@@ -31,7 +31,7 @@ class Broker:
 
     def dispatch(self, kind: str, job_id: uuid.UUID) -> None:
         if self.down:
-            raise task_queue.QueueUnavailable('broker down')
+            raise task_queue.QueueUnavailableError('broker down')
         with self.lock:
             self.sent.append((kind, job_id))
 

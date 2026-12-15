@@ -145,7 +145,7 @@ def create_run(
 ) -> uuid.UUID:
     """The run of a freshly queued job: its budgets and its first iteration, in the caller's
     transaction (``start_job``'s ``with_rows``)."""
-    run_id = session.execute(
+    run_id: uuid.UUID = session.execute(
         text(
             'INSERT INTO assist_loop_runs (project_id, job_id, request, strategy, seed, pinned, '
             'created_by) VALUES (:project, :job, CAST(:request AS jsonb), :strategy, :seed, '
@@ -168,7 +168,7 @@ def create_run(
         ),
         {'run': run_id},
     )
-    return run_id  # type: ignore[no-any-return]
+    return run_id
 
 
 def _run(row: Any) -> RunRow:

@@ -29,8 +29,10 @@ def sample(model: type[BaseModel], index: int = 0) -> dict[str, Any]:
     extra = model.model_config.get('json_schema_extra')
     if not isinstance(extra, dict):
         raise TypeError(f'{model.__name__} has no example')
-    found: list[dict[str, Any]] = extra['examples']  # type: ignore[assignment]
-    return copy.deepcopy(found[index])
+    found = extra['examples']
+    if not isinstance(found, list) or not isinstance(entry := found[index], dict):
+        raise TypeError(f'{model.__name__} has no example {index}')
+    return copy.deepcopy(entry)
 
 
 class LibraryWire(BaseModel):

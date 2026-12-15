@@ -72,7 +72,7 @@ class _ExifToolHelper(ExifToolHelper):
         )
         self._process = process
         if process.poll() is not None:
-            self._process = None  # type: ignore[assignment]  # PyExifTool types it as always set
+            self._process = None  # type: ignore[assignment]  # PyExifTool types _process as always set; its own run clears it the same way
             msg = 'exiftool did not execute successfully'
             raise RuntimeError(msg)
         self._running = True

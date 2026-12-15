@@ -24,7 +24,7 @@ missing and no statement runs per video. Statements and the index each uses (pla
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 from sqlalchemy import text
 
@@ -37,6 +37,7 @@ if TYPE_CHECKING:
     import datetime as dt
     import uuid
 
+    from sqlalchemy import Row
     from sqlalchemy.ext.asyncio import AsyncSession
 
 
@@ -106,8 +107,8 @@ BEST_HIGHLIGHTS_SQL = text(
 )
 
 
-def _candidate(row: object, kind: Literal['video', 'motion'] = 'video') -> Candidate:
-    r = row._mapping  # type: ignore[attr-defined]
+def _candidate(row: Row[Any], kind: Literal['video', 'motion'] = 'video') -> Candidate:
+    r = row._mapping
     made = r['made']
     failed = {
         m['mode']: FailedMode(m['attempts'], m['digest'], m['failure'], float(m['since_s']))
