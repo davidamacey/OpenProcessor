@@ -261,7 +261,7 @@ services:
       # The model files and their manifest; a missing folder fails the start instead of
       # creating an empty one.
       - type: bind
-        source: ${OP_MODEL_CACHE_DIR:-.}/pytorch_models/video
+        source: ${OP_MODEL_CACHE_DIR:-./cache}/pytorch_models/video
         target: /models/video
         read_only: true
         bind:
@@ -432,7 +432,7 @@ services:
       - ${OP_SECRETS_DIR:-./secrets}/postgres/app_password:/run/secrets/op_pg/app_password:ro
       - ${OP_SECRETS_DIR:-./secrets}/valkey/password:/run/secrets/op_valkey/password:ro
       - ./models:/app/models
-      - ${OP_MODEL_CACHE_DIR:-.}/pytorch_models:/app/pytorch_models
+      - ${OP_MODEL_CACHE_DIR:-./cache}/pytorch_models:/app/pytorch_models
       - ./data:/app/data
       - openprocessor-state:/var/lib/openprocessor
       - openprocessor-store:/data/store
@@ -2119,7 +2119,7 @@ services:
       - HF_HUB_CACHE=/home/appuser/.cache/huggingface/hub
     volumes:
       - ./models:/app/models
-      - ${OP_MODEL_CACHE_DIR:-.}/pytorch_models:/app/pytorch_models
+      - ${OP_MODEL_CACHE_DIR:-./cache}/pytorch_models:/app/pytorch_models
       - ./data:/app/data
       - ${OP_MODEL_CACHE_DIR:-./cache}/huggingface:/home/appuser/.cache/huggingface
     shm_size: 8g
@@ -2162,7 +2162,7 @@ services:
     volumes:
       - ./models:/app/models
       - ${OP_MODEL_CACHE_DIR:-./cache}/tensorrt_timing:/app/cache/tensorrt_timing
-      - ${OP_MODEL_CACHE_DIR:-.}/pytorch_models:/app/pytorch_models
+      - ${OP_MODEL_CACHE_DIR:-./cache}/pytorch_models:/app/pytorch_models
     shm_size: 8g
     ulimits:
       memlock: -1
@@ -2218,7 +2218,7 @@ services:
       - ${OP_SECRETS_DIR:-./secrets}/postgres/app_password:/run/secrets/op_pg/app_password:ro
       - ${OP_SECRETS_DIR:-./secrets}/valkey/password:/run/secrets/op_valkey/password:ro
       - ./models:/app/models
-      - ${OP_MODEL_CACHE_DIR:-.}/pytorch_models:/app/pytorch_models
+      - ${OP_MODEL_CACHE_DIR:-./cache}/pytorch_models:/app/pytorch_models
       - ${OP_MODEL_CACHE_DIR:-./cache}/huggingface:/home/appuser/.cache/huggingface
       # A promote reads the run's best.onnx at the `checkpoint_path` the trainer recorded, so the
       # run outputs are mounted at the trainer's path (read-only: the build works on a copy).

@@ -228,7 +228,7 @@ OP_TEST_MODEL_GRPC=127.0.0.1:<engine port> OP_TEST_FRAME_ENGINE_GRPC=127.0.0.1:<
 ```
 
 The `video` profile (`video-engine-0`) mounts the source weights from
-`${OP_MODEL_CACHE_DIR:-<checkout>}/pytorch_models/video`, the same variable and folder layout as
+`${OP_MODEL_CACHE_DIR:-<checkout>/cache}/pytorch_models/video`, the same variable and folder layout as
 `docker-compose.yml`, so the harness and the stack share one model cache.
 
 The engine's pure-geometry and pipeline checks (`tests/frame_engine_tests/`) stay in the offline

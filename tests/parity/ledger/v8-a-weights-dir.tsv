@@ -1,0 +1,2 @@
+# Lane v8-a-weights-dir (plan 26, A3): the weights default moves from ./pytorch_models to ./cache/pytorch_models; the test is renamed with it.
+tests/compose/test_model_cache_mounts.py::test_the_source_weights_follow_the_setting_and_default_to_the_old_path	python: tests/compose/test_model_cache_mounts.py::test_the_source_weights_follow_the_setting_and_default_to_the_cache_folder
