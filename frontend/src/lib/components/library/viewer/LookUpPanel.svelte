@@ -167,6 +167,7 @@
 {/snippet}
 
 {#if beside}
+  <!-- The pane takes focus and handles Escape. -->
   <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
   <aside
     class="flex w-96 shrink-0 flex-col border-l border-line bg-surface-1"

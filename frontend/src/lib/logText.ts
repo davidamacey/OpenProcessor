@@ -8,7 +8,7 @@
 
 // CSI (`ESC [ … final`) and OSC (`ESC ] … BEL|ST`) sequences, plus any
 // other two-byte `ESC x` escape.
-// eslint-disable-next-line no-control-regex
+// eslint-disable-next-line no-control-regex -- matching the ESC control character is the whole point of this pattern
 const ANSI = /\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[@-Z\\-_]/g;
 
 /** What a terminal would show for one served log line. */

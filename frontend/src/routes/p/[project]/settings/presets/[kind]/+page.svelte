@@ -81,6 +81,7 @@
       <p class="text-body text-fg-3">Loading…</p>
     {:else}
       {@const items = list.list.items}
+      <!-- A scrolling table must take focus so a keyboard can scroll it. -->
       <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
       <section
         class="surface relative min-w-0 overflow-x-auto scroll-cue-x p-4"

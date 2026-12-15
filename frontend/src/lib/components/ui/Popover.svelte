@@ -83,6 +83,7 @@
     attrs: { 'aria-haspopup': 'true', 'aria-expanded': open, onclick: toggle, onkeydown },
   })}
   {#if open}
+    <!-- The panel is a role=group that handles Escape and focus. -->
     <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
     <div
       bind:this={panel}
