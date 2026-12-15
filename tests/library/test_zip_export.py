@@ -276,6 +276,22 @@ async def test_a_cancel_stops_between_slices_and_leaves_no_file(
     )
 
 
+@pytest.mark.asyncio
+async def test_a_writer_that_cannot_close_leaves_the_original_failure_and_no_file(
+    world: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def broken_close(_self: object) -> None:
+        raise zipfile.BadZipFile('central directory unreadable')
+
+    monkeypatch.setattr(zip_job.ZipWriter, 'close', broken_close)
+    ctx = Ctx({'location': 'keep', 'sidecars': False})
+    with pytest.raises(zipfile.BadZipFile):
+        await zip_job.run_zip_job(fake_job_context(ctx))
+    assert not any(
+        'library_zip' in k for k in world.store.list_prefix(f'store/projects/{PROJECT_KEY}')
+    )
+
+
 # --- the requests ----------------------------------------------------------------------------------
 
 

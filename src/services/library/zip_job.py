@@ -31,6 +31,7 @@ import itertools
 import logging
 import posixpath
 import re
+import zipfile
 from dataclasses import asdict, dataclass, field, replace
 from typing import TYPE_CHECKING, Any, Final
 
@@ -497,7 +498,7 @@ async def _write_zip(
     except BaseException:
         try:
             await asyncio.to_thread(writer.close)
-        except (OSError, ValueError):
+        except (OSError, ValueError, zipfile.BadZipFile, zipfile.LargeZipFile):
             _LOG.warning('zip_export_writer_close_failed', exc_info=True)
         await _discard(store, part, work_dir)
         raise
