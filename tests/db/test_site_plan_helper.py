@@ -20,6 +20,8 @@ from _site_plan import conflict_filtered, explain, plan_in, plan_tree, plan_tree
 pytestmark = pytest.mark.db
 
 LOOKUP = 'SELECT 1 FROM projects WHERE id = %(id)s'
+# a table of the ``txt`` schema, which the text owner reads; it holds no right on ``projects``
+TEXT_LOOKUP = 'SELECT 1 FROM txt.item_box_text WHERE item_key = %(key)s'
 
 
 @pytest.fixture(scope='module')
@@ -43,14 +45,19 @@ def test_settings_reach_the_planner(world: Any) -> None:
 def test_the_plan_is_taken_as_another_role_when_one_is_given(world: Any) -> None:
     conn, project = world
     assert 'Index' in explain(
-        conn, LOOKUP, {'id': project}, role=TEXT_OWNER, settings={'enable_seqscan': 'off'}
+        conn,
+        TEXT_LOOKUP,
+        {'key': 1},
+        project=project,
+        role=TEXT_OWNER,
+        settings={'enable_seqscan': 'off'},
     )
 
 
 def test_the_plans_of_function_bodies_are_the_application_roles_only(world: Any) -> None:
     conn, project = world
     with pytest.raises(AssertionError, match='application role'):
-        explain(conn, LOOKUP, {'id': project}, role=TEXT_OWNER, bodies=True)
+        explain(conn, TEXT_LOOKUP, {'key': 1}, project=project, role=TEXT_OWNER, bodies=True)
 
 
 def test_plan_in_reads_a_table_made_inside_the_transaction(world: Any) -> None:
