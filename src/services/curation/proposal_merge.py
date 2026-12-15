@@ -27,7 +27,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
-from src.services.detection.geometry import iou
+from src.domain.box_overlap import iou
 
 
 if TYPE_CHECKING:

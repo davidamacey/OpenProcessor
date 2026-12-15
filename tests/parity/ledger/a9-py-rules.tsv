@@ -1,0 +1,8 @@
+# Lane A9 (plan 26): one copy of each rule; the six `iou` copies become src/domain/box_overlap.iou.
+tests/curation/test_geometry.py::TestIou::test_degenerate_box_is_zero_area_not_error	gone: the second copy of iou is deleted; tests/domain/test_box_overlap.py::test_the_overlap_of_two_boxes[zero area first] holds the case
+tests/curation/test_geometry.py::TestIou::test_identical_boxes	gone: the second copy of iou is deleted; tests/domain/test_box_overlap.py::test_the_overlap_of_two_boxes[identical] holds the case
+tests/curation/test_geometry.py::TestIou::test_no_overlap	gone: the second copy of iou is deleted; tests/domain/test_box_overlap.py::test_the_overlap_of_two_boxes[disjoint] holds the case
+tests/curation/test_geometry.py::TestIou::test_partial_overlap	gone: the second copy of iou is deleted; tests/domain/test_box_overlap.py::test_the_overlap_of_two_boxes[corner overlap] holds the case
+tests/curation/test_geometry.py::TestIou::test_touching_edges_no_overlap	gone: the second copy of iou is deleted; tests/domain/test_box_overlap.py::test_the_overlap_of_two_boxes[touching edges] holds the case
+tests/curation/test_region_eval.py::test_iou_basic	gone: the third copy of iou is deleted; tests/domain/test_box_overlap.py::test_the_overlap_of_two_boxes holds the cases
+tests/domain/test_face_draw_match.py::test_the_overlap_of_two_boxes_is_intersection_over_union	gone: the fourth copy of iou is deleted; tests/domain/test_box_overlap.py::test_the_overlap_of_two_boxes holds the cases

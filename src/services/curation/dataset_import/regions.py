@@ -10,6 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Literal
 
+from src.domain.box_overlap import iou
 from src.services.detection.geometry import box_area
 
 
@@ -37,15 +38,6 @@ def containment(box: BBox, parent: BBox) -> float:
     if inter is None:
         return 0.0
     return box_area(inter) / own_area
-
-
-def iou(a: BBox, b: BBox) -> float:
-    inter = _intersection(a, b)
-    if inter is None:
-        return 0.0
-    inter_area = box_area(inter)
-    union = box_area(a) + box_area(b) - inter_area
-    return inter_area / union if union > 0 else 0.0
 
 
 @dataclass(frozen=True)

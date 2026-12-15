@@ -42,6 +42,7 @@ from src.db.repos.records import (
 from src.db.repos.vectors import VectorRow, insert_vectors
 from src.db.session import async_session_factory, project_tx
 from src.domain import face_draw, people_words as words
+from src.domain.box_overlap import iou
 from src.domain.claim_builders import withdraw_claim
 from src.domain.claim_builders_entity import entity_created, entity_named
 from src.domain.claim_builders_face import face_confirmed
@@ -248,7 +249,7 @@ async def _refuse_a_duplicate(project: uuid.UUID, source: PhotoSource, box: list
     async with async_session_factory()() as session, project_tx(session, project):
         stored = await photo_reads.photo_faces(session, project, source.photo_key)
         for face in stored:
-            if face_draw.iou(box, face['bbox']) < face_draw.DUPLICATE_IOU:
+            if iou(box, face['bbox']) < face_draw.DUPLICATE_IOU:
                 continue
             key = face['person_entity_key']
             name = None

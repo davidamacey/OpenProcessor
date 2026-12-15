@@ -17,9 +17,10 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from src.db.repos.results import ResultWrite
 from src.domain import claim_builders_import
+from src.domain.box_overlap import iou
 from src.domain.fold_locks import is_human_marker
 from src.domain.ingest_class_sources import LABEL_IMPORT_CLASS_SOURCE
-from src.services.detection.geometry import crop_id as make_crop_id, iou
+from src.services.detection.geometry import crop_id as make_crop_id
 from src.services.record.human import Act
 
 

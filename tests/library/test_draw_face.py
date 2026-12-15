@@ -22,6 +22,7 @@ from pydantic import ValidationError
 
 from src.db.repos import faces_drawn as repo
 from src.domain import face_draw, people_words as words
+from src.domain.box_overlap import iou
 from src.domain.content_ref import ContentRef, PhotoFile
 from src.domain.library_operations import (
     FACE_DRAW,
@@ -227,7 +228,7 @@ def test_a_box_at_half_overlap_is_a_duplicate_and_just_under_it_is_not(
     from src.core.exceptions import RequestRejectedError
 
     _stored(monkeypatch, [0.0, 0.0, 0.5, 0.5], None)
-    assert face_draw.iou([0.0, 0.0, 0.5, 0.5], [0.0, 0.0, 0.5, 1.0]) == 0.5  # exact in binary
+    assert iou([0.0, 0.0, 0.5, 0.5], [0.0, 0.0, 0.5, 1.0]) == 0.5  # exact in binary
     with pytest.raises(RequestRejectedError) as refused:
         _refuse([0.0, 0.0, 0.5, 1.0])
     assert refused.value.detail['message'] == words.face_exists(None)

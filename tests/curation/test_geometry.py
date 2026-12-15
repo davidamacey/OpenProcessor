@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from src.services.detection.geometry import bbox_norm, box_area, crop_id, iou
+from src.services.detection.geometry import bbox_norm, box_area, crop_id
 
 
 class TestBoxArea:
@@ -43,24 +43,3 @@ class TestCropId:
 
     def test_matches_across_list_and_tuple_input(self) -> None:
         assert crop_id('img1', [0.1, 0.2, 0.3, 0.4]) == crop_id('img1', (0.1, 0.2, 0.3, 0.4))
-
-
-class TestIou:
-    def test_identical_boxes(self) -> None:
-        box = (0.0, 0.0, 10.0, 10.0)
-        assert iou(box, box) == pytest.approx(1.0)
-
-    def test_no_overlap(self) -> None:
-        assert iou((0.0, 0.0, 10.0, 10.0), (20.0, 20.0, 30.0, 30.0)) == 0.0
-
-    def test_partial_overlap(self) -> None:
-        a = (0.0, 0.0, 10.0, 10.0)
-        b = (5.0, 5.0, 15.0, 15.0)
-        # intersection = 5x5=25, union = 100+100-25=175
-        assert iou(a, b) == pytest.approx(25.0 / 175.0)
-
-    def test_degenerate_box_is_zero_area_not_error(self) -> None:
-        assert iou((0.0, 0.0, 0.0, 0.0), (0.0, 0.0, 10.0, 10.0)) == 0.0
-
-    def test_touching_edges_no_overlap(self) -> None:
-        assert iou((0.0, 0.0, 10.0, 10.0), (10.0, 0.0, 20.0, 10.0)) == 0.0

@@ -20,6 +20,7 @@ import pytest
 
 from src.config import RegionStatus
 from src.db.repos.item_records import BoxRecord, ItemRecord, ItemStateRecord
+from src.domain.box_overlap import iou
 from src.domain.wire_ids import to_wire
 from src.services.curation.region_eval import evaluate, run_eval
 from src.services.curation.region_eval_data import (
@@ -28,12 +29,7 @@ from src.services.curation.region_eval_data import (
     RegionRecord,
     region_records,
 )
-from src.services.curation.region_eval_geometry import (
-    greedy_match,
-    iou,
-    parse_yolo_labels,
-    yolo_to_xyxy,
-)
+from src.services.curation.region_eval_geometry import greedy_match, parse_yolo_labels, yolo_to_xyxy
 
 
 if TYPE_CHECKING:
@@ -110,12 +106,6 @@ def test_parse_yolo_labels_rows_segments_and_class_filter() -> None:
     assert boxes[2] == pytest.approx((0.1, 0.2, 0.3, 0.4))
     assert parse_yolo_labels(text, [1]) == [pytest.approx((0.05, 0.05, 0.15, 0.15))]
     assert parse_yolo_labels('') == []
-
-
-def test_iou_basic() -> None:
-    assert iou((0, 0, 1, 1), (0, 0, 1, 1)) == pytest.approx(1.0)
-    assert iou((0, 0, 0.5, 1), (0.5, 0, 1, 1)) == 0.0
-    assert iou((0, 0, 0.5, 0.5), (0.25, 0.25, 0.75, 0.75)) == pytest.approx(1 / 7)
 
 
 def test_greedy_match_is_one_to_one_highest_iou_first() -> None:
