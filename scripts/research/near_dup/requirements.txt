@@ -1,7 +1,7 @@
 # Near-duplicate research (nd:P0..P2). Not part of the product. Install into a venv outside the repo:
 #   python3.12 -m venv $SCRATCH/venvs/op-near-dup
 #   $SCRATCH/venvs/op-near-dup/bin/pip install torch==2.15.0 torchvision==0.29.2
-#   $SCRATCH/venvs/op-near-dup/bin/pip install -r requirements-test.txt
+#   $SCRATCH/venvs/op-near-dup/bin/pip install -r requirements/requirements-test.txt
 #   $SCRATCH/venvs/op-near-dup/bin/pip install -r scripts/research/near_dup/requirements.txt
 # The exact resolved set is committed as requirements.lock.
 numpy==2.5.4

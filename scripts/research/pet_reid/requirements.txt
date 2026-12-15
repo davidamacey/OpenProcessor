@@ -1,6 +1,6 @@
 # Pet re-identification run (RQ3 of chapter 10). Not part of the product. Install into a venv outside the repo:
 #   python3.12 -m venv $SCRATCH/venvs/pet-reid
-#   $SCRATCH/venvs/pet-reid/bin/pip install -r requirements-test.txt -r scripts/research/pet_reid/requirements.txt
+#   $SCRATCH/venvs/pet-reid/bin/pip install -r requirements/requirements-test.txt -r scripts/research/pet_reid/requirements.txt
 # requirements-test.txt first: heldout.py (reused for the split and the Wilson interval) imports the product's
 # src.domain and faiss. CPU torch is not enough for the run: use the CUDA build of torch 2.15.0 for the GPU arms.
 # The unit tests need only numpy, scipy, pillow, scikit-learn and faiss (the project .venv has them).
