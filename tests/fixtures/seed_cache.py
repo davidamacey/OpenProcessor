@@ -18,12 +18,9 @@ from __future__ import annotations
 import hashlib
 import inspect
 import json
-import os
-import socket
 import subprocess
 import time
 from collections import defaultdict
-from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol
@@ -31,18 +28,18 @@ from typing import TYPE_CHECKING, Any, Protocol
 import psycopg
 import psycopg.errors
 from fixtures import seed_policy as policy
+from fixtures.seed_janitor import CacheJanitor, raw, scalar, seed_lock_name
 from fixtures.seed_recorder import FileRecord, Recorder, files_hash, files_unchanged
 from psycopg import sql
 from psycopg.types.json import Jsonb
 
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator, Mapping, Sequence
+    from collections.abc import Callable, Mapping, Sequence
     from datetime import timedelta
     from types import ModuleType
 
 SERVER_URL_ENV = 'OP_TEST_SEED_SERVER_URL'
-CACHE_GB_ENV = 'OP_TEST_SEED_CACHE_GB'
 SIZE_LOG_ENV = 'OP_TEST_DB_SIZE_LOG'
 DEFAULT_CACHE_GB = 110.0
 """1.25 times the working set of one run after plan 27's lane D2 (about 86 GiB: 105 seeds, the identical
@@ -70,23 +67,6 @@ _END_SESSION_WAIT_MS = 5_000
 _PROBE_TIMEOUT_S = 3
 _PARENT_TRIES = 3
 
-_REGISTRY_DDL = (
-    (
-        'CREATE TABLE IF NOT EXISTS seed_cache_entries (db_name text PRIMARY KEY, recipe_id text NOT NULL, '
-        'base_key text NOT NULL, files_hash text NOT NULL, files jsonb NOT NULL, handle jsonb NOT NULL, '
-        'size_bytes bigint NOT NULL, built_at timestamptz NOT NULL DEFAULT now(), '
-        'last_used_at timestamptz NOT NULL DEFAULT now())'
-    ),
-    ("ALTER TABLE seed_cache_entries ADD COLUMN IF NOT EXISTS parent_db text NOT NULL DEFAULT ''"),
-    (
-        'CREATE TABLE IF NOT EXISTS seed_runs (run_id text PRIMARY KEY, host text NOT NULL, pid int NOT NULL, '
-        'started_at timestamptz NOT NULL DEFAULT now(), heartbeat_at timestamptz NOT NULL DEFAULT now())'
-    ),
-    (
-        'CREATE TABLE IF NOT EXISTS seed_server_boots (postmaster_start timestamptz PRIMARY KEY, '
-        'recovered boolean NOT NULL)'
-    ),
-)
 _FOREIGN_KEYS = (
     'SELECT n.nspname, r.relname, c.conname, pg_get_constraintdef(c.oid) FROM pg_constraint c '
     'JOIN pg_class r ON r.oid = c.conrelid JOIN pg_namespace n ON n.oid = r.relnamespace '
@@ -98,10 +78,6 @@ _FOREIGN_KEY_COUNT = (
     "SELECT count(*) FROM pg_constraint c WHERE c.contype = 'f' "
     'AND (c.conrelid::regclass::text = ANY(%(t)s) OR c.confrelid::regclass::text = ANY(%(t)s))'
 )
-
-
-class SeedBuildBusyError(RuntimeError):
-    """A lock another process holds was not released within the deadline."""
 
 
 class SeedBuildError(RuntimeError):
@@ -178,11 +154,6 @@ class Seed:
         return (*(self.on.chain() if self.on else ()), self)
 
 
-def _raw(text: str) -> sql.SQL:
-    """A statement the server produced or a constant of this module: ``psycopg`` types ``sql.SQL`` as literal."""
-    return sql.SQL(text)
-
-
 def declared_seed(module: ModuleType, attribute: str) -> Seed | None:
     seed = getattr(module, attribute, None)
     if seed is not None and not isinstance(seed, Seed):
@@ -199,13 +170,13 @@ def fingerprint_parts(conn: psycopg.Connection[Any]) -> dict[str, str]:
     time columns."""
     parts: dict[str, str] = {}
     for name, query in policy.STRUCTURE_QUERIES:
-        rows = conn.execute(_raw(query)).fetchall()
+        rows = conn.execute(raw(query)).fetchall()
         parts[name] = hashlib.sha256(json.dumps(rows, default=str).encode()).hexdigest()
     columns: dict[str, list[tuple[str, str]]] = defaultdict(list)
-    for table, column, type_name in conn.execute(_raw(policy.TABLE_COLUMNS_QUERY)).fetchall():
+    for table, column, type_name in conn.execute(raw(policy.TABLE_COLUMNS_QUERY)).fetchall():
         columns[table].append((column, type_name))
     for table, cols in columns.items():
-        row = conn.execute(_raw(policy.row_hash_sql(table, cols))).fetchone()
+        row = conn.execute(raw(policy.row_hash_sql(table, cols))).fetchone()
         parts[f'rows:{table}'] = str(row[0] if row else '')
     return parts
 
@@ -228,7 +199,7 @@ def recipe_connection(conninfo: str) -> psycopg.Connection[Any]:
 
 
 def _foreign_key_count(conn: psycopg.Connection[Any], tables: Sequence[str]) -> int:
-    row = conn.execute(_raw(_FOREIGN_KEY_COUNT), {'t': list(tables)}).fetchone()
+    row = conn.execute(raw(_FOREIGN_KEY_COUNT), {'t': list(tables)}).fetchone()
     return int(row[0]) if row else 0
 
 
@@ -248,7 +219,7 @@ def run_recipe(
     before = 0
     if tables:
         before = _foreign_key_count(conn, tables)
-        found = conn.execute(_raw(_FOREIGN_KEYS), {'t': list(tables)}).fetchall()
+        found = conn.execute(raw(_FOREIGN_KEYS), {'t': list(tables)}).fetchall()
         saved = [(r[0], r[1], r[2], r[3]) for r in found]
         for schema, relation, name, _definition in saved:
             conn.execute(
@@ -269,74 +240,13 @@ def run_recipe(
     for schema, relation, name, definition in saved:
         conn.execute(
             sql.SQL('ALTER TABLE {} ADD CONSTRAINT {} {}').format(
-                sql.Identifier(schema, relation), sql.Identifier(name), _raw(definition)
+                sql.Identifier(schema, relation), sql.Identifier(name), raw(definition)
             )
         )
     if tables and (after := _foreign_key_count(conn, tables)) != before:
         msg = f'{seed.recipe_id}: {before} foreign keys before the recipe, {after} after it'
         raise SeedBuildError(msg)
     return policy.normalise_handle(handle), recorder.files()
-
-
-class _Locks:
-    """Session advisory locks on the maintenance database, each on a connection of its own.
-
-    Advisory locks are per database, so every lock goes through ``postgres``. A lock is released when its
-    connection closes (https://www.postgresql.org/docs/18/explicit-locking.html#ADVISORY-LOCKS). A wait
-    ends at the deadline with the holder named."""
-
-    def __init__(
-        self,
-        conninfo: Callable[[str], str],
-        run_id: str,
-        deadline_s: float = policy.LOCK_DEADLINE_S,
-    ) -> None:
-        self._conninfo = conninfo
-        self._run_id = run_id
-        self._deadline_s = deadline_s
-
-    @contextmanager
-    def hold(self, name: str, *, shared: bool = False, wait: bool = True) -> Iterator[bool]:
-        """Hold the lock ``name`` for the block. With ``wait=False`` the block gets whether it was taken."""
-        key = policy.advisory_key(name)
-        label = f'op-seed:{self._run_id}:{name}'[:63]
-        conninfo = psycopg.conninfo.make_conninfo(
-            self._conninfo('postgres'), application_name=label
-        )
-        query = (
-            'SELECT pg_try_advisory_lock_shared(%s)'
-            if shared
-            else 'SELECT pg_try_advisory_lock(%s)'
-        )
-        with psycopg.connect(conninfo, autocommit=True) as conn:
-
-            def attempt() -> bool:
-                row = conn.execute(query, (key,)).fetchone()
-                return bool(row and row[0])
-
-            if wait:
-                if not policy.acquire(attempt, deadline_s=self._deadline_s):
-                    raise SeedBuildBusyError(self._busy_message(conn, name, key))
-                got = True
-            else:
-                got = attempt()
-            yield got
-
-    def _busy_message(self, conn: psycopg.Connection[Any], name: str, key: int) -> str:
-        classid, objid = policy.lock_parts(key)
-        holders = [
-            r[0]
-            for r in conn.execute(
-                'SELECT a.application_name FROM pg_locks l JOIN pg_stat_activity a ON a.pid = l.pid '
-                "WHERE l.locktype = 'advisory' AND l.classid::bigint = %s AND l.objid::bigint = %s "
-                'AND l.objsubid = 1 AND l.granted',
-                (classid, objid),
-            ).fetchall()
-        ]
-        return (
-            f'the lock {name!r} was not free within {self._deadline_s:.0f} s; held by '
-            f'{holders or "an unknown session"}'
-        )
 
 
 @dataclass(frozen=True)
@@ -364,15 +274,15 @@ class _Entry:
     handle: dict[str, Any]
 
 
-class SeedCache:
+class SeedCache(CacheJanitor):
     """The cache on one server: the registry, the bases, the seeds and the copies handed to modules."""
 
     def __init__(self, setup: CacheSetup) -> None:
         if setup.strategy not in STRATEGIES:
             msg = f'the copy strategy is one of {sorted(STRATEGIES)}, not {setup.strategy!r}'
             raise ValueError(msg)
+        super().__init__(setup.conninfo, setup.run_id, setup.max_age, setup.cap_gb)
         self._s = setup
-        self._locks = _Locks(setup.conninfo, setup.run_id)
         self._started = False
         self._verified: set[str] = set()
         self._template: dict[str, str] | None = None
@@ -380,22 +290,9 @@ class SeedCache:
 
     # --- connections ---------------------------------------------------------------------------------
 
-    def _admin(self) -> psycopg.Connection[Any]:
-        return psycopg.connect(self._s.conninfo('postgres'), autocommit=True)
-
-    def _registry(self) -> psycopg.Connection[Any]:
-        return psycopg.connect(self._s.conninfo(policy.REGISTRY_DB), autocommit=True)
-
-    def _exists(self, name: str) -> bool:
-        with self._admin() as conn:
-            return (
-                conn.execute('SELECT 1 FROM pg_database WHERE datname = %s', (name,)).fetchone()
-                is not None
-            )
-
     def _create(self, name: str, template: str) -> None:
         statement = sql.SQL('CREATE DATABASE {} TEMPLATE {} STRATEGY {}').format(
-            sql.Identifier(name), sql.Identifier(template), _raw(self._s.strategy)
+            sql.Identifier(name), sql.Identifier(template), raw(self._s.strategy)
         )
 
         def run() -> None:
@@ -404,135 +301,21 @@ class SeedCache:
 
         policy.retry_in_use(run)
 
-    def _drop(self, name: str) -> None:
-        with self._admin() as conn:
-            if conn.execute('SELECT 1 FROM pg_database WHERE datname = %s', (name,)).fetchone():
-                conn.execute(
-                    sql.SQL('ALTER DATABASE {} WITH IS_TEMPLATE false').format(sql.Identifier(name))
-                )
-            conn.execute(
-                sql.SQL('DROP DATABASE IF EXISTS {} WITH (FORCE)').format(sql.Identifier(name))
-            )
-
     # --- the first use in a process ------------------------------------------------------------------
 
     def _start(self) -> None:
         if self._started:
             return
-        with self._locks.hold('registry-init'):
-            with self._admin() as conn:
-                if not conn.execute(
-                    'SELECT 1 FROM pg_database WHERE datname = %s', (policy.REGISTRY_DB,)
-                ).fetchone():
-                    conn.execute(
-                        sql.SQL('CREATE DATABASE {}').format(sql.Identifier(policy.REGISTRY_DB))
-                    )
-            with (
-                self._registry() as conn
-            ):  # one process at a time: ALTER TABLE takes an exclusive lock
-                for statement in _REGISTRY_DDL:
-                    conn.execute(_raw(statement))
-        with self._registry() as conn:
-            conn.execute(
-                'INSERT INTO seed_runs (run_id, host, pid) VALUES (%s, %s, %s) ON CONFLICT (run_id) '
-                'DO UPDATE SET host = excluded.host, pid = excluded.pid, heartbeat_at = now()',
-                (self._s.run_id, socket.gethostname(), os.getpid()),
-            )
+        self.ensure_registry()
+        self.register_run()
         with self._locks.hold('global', wait=False) as got:
             if got:
-                self._boot_check()
-                self._sweep()
-                self._evict()
+                self.boot_check()
+                self.sweep()
+                self.evict()
         self._started = True
 
-    def _boot_check(self) -> None:
-        """Drop every entry when the server recovered from a crash (plan 5.4, "Boot check")."""
-        with self._registry() as conn:
-            start = _scalar(conn, 'SELECT pg_postmaster_start_time()')
-            if conn.execute(
-                'SELECT 1 FROM seed_server_boots WHERE postmaster_start = %s', (start,)
-            ).fetchone():
-                return
-            reset = _scalar(conn, 'SELECT stats_reset FROM pg_stat_checkpointer')
-            has_entries = bool(_scalar(conn, 'SELECT EXISTS (SELECT 1 FROM seed_cache_entries)'))
-            recovered = policy.crash_recovered(
-                postmaster_start=start, stats_reset=reset, has_entries=has_entries
-            )
-            if recovered:
-                for (name,) in conn.execute('SELECT db_name FROM seed_cache_entries').fetchall():
-                    self._drop(name)
-                conn.execute('DELETE FROM seed_cache_entries')
-            conn.execute(
-                'INSERT INTO seed_server_boots (postmaster_start, recovered) VALUES (%s, %s) '
-                'ON CONFLICT DO NOTHING',
-                (start, recovered),
-            )
-
-    def _sweep(self) -> None:
-        """Drop what a dead or unknown run left, and the rows and databases that no longer match."""
-        with self._admin() as admin:
-            databases = [
-                r[0]
-                for r in admin.execute(
-                    r"SELECT datname FROM pg_database WHERE datname LIKE 'op\_seed\_%'"
-                ).fetchall()
-            ]
-        with self._registry() as conn:
-            now = _scalar(conn, 'SELECT now()')
-            entries = conn.execute('SELECT db_name, base_key FROM seed_cache_entries').fetchall()
-            runs = {
-                r[0]: policy.RunRow(*r)
-                for r in conn.execute(
-                    'SELECT run_id, host, pid, heartbeat_at FROM seed_runs'
-                ).fetchall()
-            }
-        plan = policy.select_orphans(
-            databases=databases,
-            entries=[e[0] for e in entries],
-            base_keys=[e[1] for e in entries],
-            runs=runs,
-            now=now,
-            host=socket.gethostname(),
-            pid_alive=_pid_alive,
-        )
-        for name in (*plan.copies, *plan.builds, *plan.seeds):
-            self._drop(name)
-        for name in plan.bases:
-            with self._locks.hold(f'base:{name.rsplit("_", 1)[1]}', wait=False) as got:
-                if got:
-                    self._drop(name)
-        with self._registry() as conn:
-            for name in plan.rows_without_database:
-                conn.execute('DELETE FROM seed_cache_entries WHERE db_name = %s', (name,))
-            for run_id in plan.dead_runs:
-                conn.execute('DELETE FROM seed_runs WHERE run_id = %s', (run_id,))
-
-    def _evict(self) -> None:
-        with self._registry() as conn:
-            now = _scalar(conn, 'SELECT now()')
-            rows = [
-                policy.EntryRow(*r)
-                for r in conn.execute(
-                    'SELECT db_name, recipe_id, base_key, built_at, last_used_at, size_bytes, parent_db '
-                    'FROM seed_cache_entries'
-                ).fetchall()
-            ]
-        by_name = {r.db_name: r for r in rows}
-        cap = float(os.environ.get(CACHE_GB_ENV, self._s.cap_gb)) * 2**30
-        for name in policy.select_evictions(rows, now=now, max_age=self._s.max_age, cap_bytes=cap):
-            row = by_name[name]
-            with self._locks.hold(self._seed_lock(row.recipe_id, row.base_key), wait=False) as got:
-                if not got:
-                    continue  # a build or a copy of it is running
-                self._drop(name)
-                with self._registry() as conn:
-                    conn.execute('DELETE FROM seed_cache_entries WHERE db_name = %s', (name,))
-
     # --- the base ------------------------------------------------------------------------------------
-
-    @staticmethod
-    def _seed_lock(recipe_id: str, key: str) -> str:
-        return f'seed:{recipe_id}:{key[:16]}'
 
     def _ensure_base(self) -> tuple[str, str]:
         """The migrated base of this run's schema: ``(database name, base key)``.
@@ -542,7 +325,7 @@ class SeedCache:
         if self._template is None:
             self._template = self._s.template_parts()
             with self._admin() as conn:
-                self._version = str(_scalar(conn, 'SELECT version()'))
+                self._version = str(scalar(conn, 'SELECT version()'))
         fingerprint = policy.combine_parts(self._template)
         key = policy.base_key(
             fingerprint=fingerprint,
@@ -648,7 +431,7 @@ class SeedCache:
             else None
         )
         parent_db = parent.db_name if parent else ''
-        lock = self._seed_lock(seed.recipe_id, key)
+        lock = seed_lock_name(seed.recipe_id, key)
         with self._locks.hold(lock, shared=True):
             if hit := self._lookup(seed, key, parent_db):
                 use(hit)
@@ -708,7 +491,7 @@ class SeedCache:
                     self._create(build, base)
             else:
                 assert seed.on is not None  # a parent entry exists only for a layered seed
-                with self._locks.hold(self._seed_lock(seed.on.recipe_id, key), shared=True):
+                with self._locks.hold(seed_lock_name(seed.on.recipe_id, key), shared=True):
                     if not self._registered(parent.db_name):
                         raise _ParentGoneError
                     self._create(build, parent.db_name)
@@ -773,7 +556,7 @@ class SeedCache:
         parent_db: str,
     ) -> None:
         with self._admin() as admin:
-            size = int(_scalar(admin, 'SELECT pg_database_size(%s)', (name,)))
+            size = int(scalar(admin, 'SELECT pg_database_size(%s)', (name,)))
         with self._registry() as conn:
             # A layered entry is as old as the parent it was copied from: its rows are as old as theirs,
             # and the age limit is about the rows (``SEED_MAX_AGE``).
@@ -796,23 +579,6 @@ class SeedCache:
                     parent_db,
                 ),
             )
-
-
-def _scalar(
-    conn: psycopg.Connection[Any], query: str, params: tuple[Any, ...] | None = None
-) -> Any:
-    row = conn.execute(_raw(query), params).fetchone()
-    return row[0] if row else None
-
-
-def _pid_alive(pid: int) -> bool:
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    except PermissionError:
-        return True
-    return True
 
 
 # --- the server a run caches on ---------------------------------------------------------------------

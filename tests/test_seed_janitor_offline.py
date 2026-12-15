@@ -1,0 +1,186 @@
+"""The seed cache's upkeep (``fixtures.seed_janitor``) and the seed server's prune and unclean-stop rules,
+offline: a recorded fake connection for the janitor, a temporary folder for the data directory.
+
+What needs a server (the drops themselves) is the wave run of ``tests/db/test_seed_cache.py``."""
+
+from __future__ import annotations
+
+from contextlib import contextmanager
+from datetime import UTC, datetime, timedelta
+from typing import TYPE_CHECKING, Any
+
+import pytest
+from fixtures import seed_server
+from fixtures.seed_janitor import CacheJanitor
+
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
+    from pathlib import Path
+
+NOW = datetime(2026, 12, 15, 12, 0, tzinfo=UTC)
+HOUR = timedelta(hours=1)
+GIB = 2**30
+
+
+class _Cursor:
+    def __init__(self, rows: list[tuple[Any, ...]]) -> None:
+        self._rows = rows
+
+    def fetchall(self) -> list[tuple[Any, ...]]:
+        return self._rows
+
+    def fetchone(self) -> tuple[Any, ...] | None:
+        return self._rows[0] if self._rows else None
+
+
+class _Conn:
+    """Records each statement; answers a query from ``answers`` by a fragment of its text."""
+
+    def __init__(self, log: list[str], answers: dict[str, list[tuple[Any, ...]]]) -> None:
+        self.log, self.answers = log, answers
+
+    def __enter__(self) -> _Conn:
+        return self
+
+    def __exit__(self, *_exc: object) -> None:
+        return None
+
+    def execute(self, query: Any, params: Any = None) -> _Cursor:
+        text = query if isinstance(query, str) else query.as_string(None)
+        self.log.append(text if params is None else f'{text} {params}')
+        for fragment, rows in self.answers.items():
+            if fragment in text:
+                return _Cursor(rows)
+        return _Cursor([])
+
+
+class _Locks:
+    """Every lock is free except the named ones."""
+
+    def __init__(self, busy: set[str]) -> None:
+        self.busy = busy
+        self.held: list[str] = []
+
+    @contextmanager
+    def hold(self, name: str, *, shared: bool = False, wait: bool = True) -> Iterator[bool]:
+        free = name not in self.busy
+        self.held.append(name)
+        yield free
+
+
+def _entry(name: str, recipe: str, *, age: timedelta, used: timedelta = HOUR, base: str = 'b' * 64):
+    return (name, recipe, base, NOW - age, NOW - used, GIB, '')
+
+
+def _janitor(
+    entries: list[tuple[Any, ...]],
+    *,
+    busy: set[str] | None = None,
+    test_copies: list[str] | None = None,
+) -> tuple[CacheJanitor, list[str]]:
+    log: list[str] = []
+    janitor = CacheJanitor(lambda _db: '', 'run-x', cap_gb=100.0)
+    janitor._locks = _Locks(busy or set())
+    registry = {
+        'SELECT now()': [(NOW,)],
+        'FROM seed_cache_entries': entries,
+        'FROM seed_runs': [],
+    }
+    admin = {
+        "LIKE 'op\\_seed\\_%'": [(e[0],) for e in entries],
+        "LIKE 'op\\_t\\_%'": [(n,) for n in test_copies or []],
+        'SELECT 1 FROM pg_database': [(1,)],
+    }
+    janitor._registry = lambda: _Conn(log, registry)
+    janitor._admin = lambda: _Conn(log, admin)
+    return janitor, log
+
+
+def test_a_prune_drops_the_old_entries_the_unused_test_copies_and_ends_with_a_checkpoint() -> None:
+    janitor, log = _janitor(
+        [
+            _entry('op_seed_old', 'm:old', age=7 * HOUR),
+            _entry('op_seed_new', 'm:new', age=HOUR),
+        ],
+        test_copies=['op_t_dead_gw0_1'],
+    )
+    report = janitor.prune()
+    assert report.entries == ['op_seed_old']
+    assert report.test_copies == ['op_t_dead_gw0_1']
+    assert (report.freed_bytes, report.kept_bytes) == (GIB, GIB)
+    drops = [s for s in log if s.startswith('DROP DATABASE')]
+    assert drops == [
+        'DROP DATABASE IF EXISTS "op_seed_old" WITH (FORCE)',
+        'DROP DATABASE IF EXISTS "op_t_dead_gw0_1" WITH (FORCE)',
+    ]
+    assert any(
+        s.startswith('DELETE FROM seed_cache_entries WHERE') and 'op_seed_old' in s for s in log
+    )
+    assert log[-1] == 'CHECKPOINT'
+    assert (
+        report.summary() == 'pruned 1 seed databases (1.0 GiB), 1 unused test copies; 1.0 GiB kept'
+    )
+
+
+def test_a_prune_leaves_an_entry_a_build_or_a_copy_holds() -> None:
+    janitor, log = _janitor(
+        [_entry('op_seed_old', 'm:old', age=7 * HOUR)], busy={'seed:m:old:' + 'b' * 16}
+    )
+    assert janitor.prune().entries == []
+    assert not any(s.startswith('DROP DATABASE IF EXISTS "op_seed_old"') for s in log)
+
+
+def test_a_prune_over_the_cap_keeps_the_base_in_use_and_drops_the_older_one() -> None:
+    janitor, _log = _janitor(
+        [
+            _entry('op_seed_a', 'm:a', age=HOUR, used=3 * HOUR, base='a' * 64),
+            _entry('op_seed_b', 'm:b', age=HOUR, used=timedelta(minutes=1), base='c' * 64),
+        ]
+    )
+    janitor._cap_gb = 1.0
+    assert janitor.prune().entries == ['op_seed_a']
+
+
+# --- an unclean stop ----------------------------------------------------------------------------------
+
+
+def _folder(root: Path, *, pid_file: bool) -> Path:
+    data = root / seed_server.DATA_DIR_NAME
+    (data / '18' / 'docker' / 'base').mkdir(parents=True)
+    (data / '18' / 'docker' / 'base' / 'rel').write_text('x')
+    (data / 'stray').write_text('x')
+    if pid_file:
+        (data / '18' / 'docker' / 'postmaster.pid').write_text('1')
+    return data
+
+
+def test_a_folder_whose_server_left_its_pid_file_and_does_not_answer_is_emptied(
+    tmp_path: Path,
+) -> None:
+    data = _folder(tmp_path, pid_file=True)
+    found = seed_server.forget_unclean(data, reachable=lambda _url: False)
+    assert [f.rsplit('/', 3)[-1] for f in found] == ['postmaster.pid']
+    assert data.is_dir()
+    assert list(data.iterdir()) == []
+
+
+def test_a_folder_after_a_clean_shutdown_is_kept(tmp_path: Path) -> None:
+    data = _folder(tmp_path, pid_file=False)
+    assert seed_server.forget_unclean(data, reachable=lambda _url: False) == []
+    assert (data / '18' / 'docker' / 'base' / 'rel').is_file()
+
+
+def test_a_server_that_answers_is_never_touched(tmp_path: Path) -> None:
+    data = _folder(tmp_path, pid_file=True)
+    assert seed_server.forget_unclean(data, reachable=lambda _url: True) == []
+    assert (data / '18' / 'docker' / 'postmaster.pid').is_file()
+
+
+def test_only_a_folder_named_for_the_seed_cache_is_ever_emptied(tmp_path: Path) -> None:
+    other = tmp_path / 'home'
+    (other / 'docker').mkdir(parents=True)
+    (other / 'postmaster.pid').write_text('1')
+    with pytest.raises(ValueError, match='test-seed-pg'):
+        seed_server.forget_unclean(other, reachable=lambda _url: False)
+    assert (other / 'postmaster.pid').is_file()

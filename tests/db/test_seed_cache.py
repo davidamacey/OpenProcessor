@@ -467,7 +467,7 @@ def test_a_layered_entry_is_as_old_as_its_parent_and_goes_with_it(scratch: Scrat
             "UPDATE seed_cache_entries SET built_at = now() - interval '7 hours' WHERE db_name = %s",
             (parent_entry,),
         )
-    host.cache._evict()
+    host.cache.evict()
     assert scratch.entries(parent.recipe_id) == []
     assert (
         scratch.entries(child.recipe_id) == []

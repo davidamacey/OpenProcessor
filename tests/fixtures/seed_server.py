@@ -5,20 +5,31 @@ test-seed-server``, always under ``docker compose -p op-test-seed``). It holds t
 the db tier copies (plan ``docs/design/db_test_speed_plan.md``, sections 5.3 and 5.4). Nothing here starts
 a container; ``reset`` deletes no file, it only drops databases and empties the registry through SQL.
 
-    PYTHONPATH=tests python -m fixtures.seed_server url | status | reset
+    PYTHONPATH=tests python -m fixtures.seed_server url | status | reset | prune | forget-unclean DATA_DIR
+
+``prune`` is ``make test-seed-prune``: it drops what is past the age limit (and, over the cap, what the next
+run will not use), sweeps the orphans and checkpoints. ``forget-unclean`` is the first step of ``make
+test-seed-server``: the server runs without ``fsync`` and ``full_page_writes``, which is safe against a crash
+of PostgreSQL but not of the operating system
+(https://www.postgresql.org/docs/18/non-durability.html), so a data folder whose server stopped without
+finishing its shutdown is emptied, never reused.
 """
 
 from __future__ import annotations
 
 import argparse
 import os
+import shutil
 import sys
+import uuid
 from collections.abc import Callable
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import psycopg
 from fixtures.postgres import _PASSWORDS, POSTGRES_IMAGE
-from fixtures.seed_cache import SEED_CONTAINER, docker_image_ids
+from fixtures.seed_cache import DEFAULT_CACHE_GB, SEED_CONTAINER, docker_image_ids, server_reachable
+from fixtures.seed_janitor import CacheJanitor
 from psycopg import sql
 
 
@@ -117,15 +128,71 @@ def reset(connect: Connect = _connect) -> list[str]:
     return dropped
 
 
+def prune() -> str:
+    """The clean-up between rounds, through the janitor the runs use (the same locks, the same rules)."""
+    janitor = CacheJanitor(
+        lambda dbname: psycopg.conninfo.make_conninfo(
+            url(), dbname=dbname, connect_timeout=_CONNECT_TIMEOUT_S
+        ),
+        f'prune-{uuid.uuid4().hex[:8]}',
+        cap_gb=DEFAULT_CACHE_GB,
+    )
+    janitor.ensure_registry()
+    return janitor.prune().summary()
+
+
+DATA_DIR_NAME = 'test-seed-pg'
+_PID_FILES = ('postmaster.pid', '*/postmaster.pid', '*/*/postmaster.pid')
+"""Where the image's data directory keeps its pid file under the bind mount (``<version>/docker`` for 18)."""
+
+
+def forget_unclean(
+    data_dir: Path, *, reachable: Callable[[str], bool] = server_reachable
+) -> list[str]:
+    """Empty the data folder when its server stopped without finishing its shutdown; return what it found.
+
+    PostgreSQL removes ``postmaster.pid`` at the end of a shutdown, so one left in the folder of a server
+    that does not answer means a kill, a crash or a power loss. Callers run this only for a stopped
+    container; a server that answers is never touched. The folder itself stays (it is a bind mount)."""
+    if data_dir.name != DATA_DIR_NAME:
+        msg = f'refusing to empty {data_dir}: the seed data folder is named {DATA_DIR_NAME}'
+        raise ValueError(msg)
+    if not data_dir.is_dir() or reachable(url()):
+        return []
+    found = sorted({str(f) for pattern in _PID_FILES for f in data_dir.glob(pattern)})
+    if not found:
+        return []
+    for child in data_dir.iterdir():
+        if child.is_dir() and not child.is_symlink():
+            shutil.rmtree(child)
+        else:
+            child.unlink()
+    return found
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
-    parser.add_argument('command', choices=('url', 'status', 'reset'))
+    parser.add_argument('command', choices=('url', 'status', 'reset', 'prune', 'forget-unclean'))
+    parser.add_argument(
+        'data_dir', nargs='?', type=Path, help='forget-unclean: the seed data folder'
+    )
     args = parser.parse_args(argv)
     try:
         if args.command == 'url':
             print(url())
         elif args.command == 'status':
             print(status())
+        elif args.command == 'prune':
+            print(prune())
+        elif args.command == 'forget-unclean':
+            if args.data_dir is None:
+                parser.error('forget-unclean needs the data folder')
+            found = forget_unclean(args.data_dir)
+            print(
+                f'the server stopped without finishing its shutdown ({found[0]}): emptied {args.data_dir}'
+                if found
+                else 'the seed data folder is clean'
+            )
         else:
             dropped = reset()
             print(f'dropped {len(dropped)} databases, registry emptied')
