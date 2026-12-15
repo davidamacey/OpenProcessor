@@ -21,10 +21,8 @@ members = [
     "crates/libraw_sys",
     "crates/op_api",
     "crates/op_config",
-    "crates/op_db",
     "crates/op_engine_client",
     "crates/op_ingest",
-    "crates/op_jobs",
     "crates/op_local_file",
     "crates/op_media",
     "crates/op_print",
@@ -71,7 +69,6 @@ crc32fast = "=1.5.6"
 cudakit = { version = "=0.3.0", default-features = false }
 # The offline kernel toolchain the xtask calls (https://docs.rs/cudakit-build/0.3.0).
 cudakit-build = "=0.3.0"
-deadpool-postgres = { version = "=0.14.2", default-features = false, features = ["rt_tokio_1"] }
 fastrand = "=2.5.0"
 futures-util = { version = "=0.3.34", default-features = false }
 # The IEEE binary16 type of the parity crate (the standard `f16` is still unstable).
@@ -128,14 +125,11 @@ serde = "=1.0.230"
 serde_json = { version = "=1.0.157", features = ["float_roundtrip"] }
 sha2 = "=0.11.3"
 tempfile = "=3.27.0"
-testcontainers-modules = { version = "=0.15.0", features = ["postgres"] }
 thiserror = "=2.0.21"
 # Evan Wallace's ThumbHash port: `frame_engine` encodes the placeholders, the phone core decodes them.
 thumbhash = "=0.1.0"
 tiff = "=0.11.3"
 tokio = { version = "=1.54.1", default-features = false }
-tokio-postgres = "=0.7.18"
-tokio-postgres-rustls = { version = "=0.14.0", default-features = false }
 tokio-rustls = { version = "=0.26.6", default-features = false }
 tokio-stream = "=0.1.19"
 tokio-util = { version = "=0.7.20", default-features = false }
@@ -212,7 +206,7 @@ cast_precision_loss = "allow"
 cast_sign_loss = "allow"
 # Hundreds of small public functions; an unused return value is rarely the bug here.
 must_use_candidate = "allow"
-# `module::ModuleThing` is the idiom of the crates (`op_db::Pool`, `config::ConfigError`).
+# `module::ModuleThing` is the idiom of the crates (`op_storage::StoredStream`, `config::ConfigError`).
 module_name_repetitions = "allow"
 # Colour, matrix and geometry code names its values x, y, w, h, r, g, b on purpose.
 many_single_char_names = "allow"

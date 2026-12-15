@@ -138,10 +138,10 @@ def test_every_pytest_and_nextest_tier_records_its_ids_for_the_verdict(full_plan
 
 
 def test_only_runs_the_tier_and_the_builds_it_needs(sandbox: Path) -> None:
-    done = run_round(sandbox, '--dry-run', '--only', 'rust-db', check_returncode=True)
-    assert tier_headers(done.stdout) == ['rust-db']
+    done = run_round(sandbox, '--dry-run', '--only', 'rust-host', check_returncode=True)
+    assert tier_headers(done.stdout) == ['rust-host']
     built = [ln.split()[-1] for ln in done.stdout.splitlines() if ln.startswith('== build item ')]
-    assert sorted(built) == ['archive-cpu', 'archive-postgres-image', 'images']
+    assert sorted(built) == ['archive-cpu']
 
 
 def test_only_a_tier_with_no_build_has_no_phase_0(sandbox: Path) -> None:
@@ -301,7 +301,7 @@ def test_steps_are_appended_to_a_nextest_file_and_its_totals_stay_right(tmp_path
     base = tmp_path / 'nextest.xml'
     base.write_text(
         '<testsuites name="nextest-run" tests="2" failures="1" errors="0">'
-        '<testsuite name="op_db" tests="2" failures="1"><testcase name="a"/>'
+        '<testsuite name="op_storage" tests="2" failures="1"><testcase name="a"/>'
         '<testcase name="b"><failure message="x"/></testcase></testsuite></testsuites>'
     )
     out = tmp_path / 'tier.xml'
@@ -371,7 +371,7 @@ def test_the_rust_ids_are_listed_with_the_profile_and_the_extract_folder_of_the_
 
 def test_the_rust_run_unpacks_into_the_round_folder_and_reports_every_test(full_plan: str) -> None:
     """S12: nextest unpacks into /tmp (the root disk) unless told; --no-fail-fast lets every test report."""
-    for tier in ('rust-db', 'rust-host', 'rust-host-data', 'rust-s3'):
+    for tier in ('rust-host', 'rust-host-data', 'rust-s3'):
         run = next(ln for ln in plan_lines(full_plan, tier) if '] nextest:' in ln)
         assert '--extract-to' in run
         assert '--no-fail-fast' in run
@@ -486,7 +486,7 @@ def test_db_scale_runs_on_its_own_track_within_the_sum_of_the_gates_part_bounds(
     found = re.search(r'--kill-after=60 (\d+) ', line)
     assert found is not None
     bound = int(found.group(1))
-    parts = (7200, 14400, 3600, 7200, 300)
+    parts = (7200, 14400, 3600, 7200)
     assert bound >= sum(parts)
     core = (SCRIPTS / 'lib' / 'round_core.sh').read_text(encoding='utf-8')
     assert re.search(r'^DETACHED_TRACKS=\(scale mac\)', core, re.MULTILINE)
@@ -540,7 +540,7 @@ def test_rust_stack_writes_the_python_answers_from_its_own_engine(full_plan: str
 def test_the_gate_script_bounds_are_the_ones_the_round_sums() -> None:
     gate = (REPO / 'scripts' / 'validation' / 'ch2_gate.sh').read_text(encoding='utf-8')
     found = re.search(
-        r'DEFAULT_TIMEOUT=\(\[seed\]=(\d+) \[rebuild\]=(\d+) \[load\]=(\d+) \[plans\]=(\d+) \[schema\]=(\d+)\)',
+        r'DEFAULT_TIMEOUT=\(\[seed\]=(\d+) \[rebuild\]=(\d+) \[load\]=(\d+) \[plans\]=(\d+)\)',
         gate,
     )
     assert found

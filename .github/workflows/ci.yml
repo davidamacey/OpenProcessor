@@ -488,50 +488,6 @@ jobs:
           python -m pytest tests/ -q --no-cov -m "$(python scripts/test/tiers.py marker py-native)" --junitxml=py-native.xml
           python scripts/dev/gate_verdict.py --junit py-native.xml
 
-  # The `db` feature of op_db and op_jobs (tier rust-db): the tests start the product's PostgreSQL image through
-  # testcontainers-modules, one server per test, so the profile `db` runs one test at a time
-  # (engine/.config/nextest.toml). nextest runs every test as its own process and keeps `--features` per package:
-  # https://nexte.st/docs/configuration/ and https://nexte.st/docs/running/
-  rust-db:
-    name: rust-db (op_db and op_jobs against the product's PostgreSQL)
-    needs: changes
-    if: needs.changes.outputs.native == 'true' || github.event_name == 'push'
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    env:
-      CARGO_TERM_COLOR: always
-    steps:
-      - uses: actions/checkout@v7
-
-      - name: Install the pinned toolchain
-        working-directory: engine
-        run: rustup show active-toolchain || rustup toolchain install
-
-      - uses: taiki-e/install-action@v2
-        with:
-          tool: nextest
-
-      - name: Cache cargo registry and build output
-        uses: actions/cache@v6
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            engine/target
-          key: rust-db-${{ runner.os }}-${{ hashFiles('engine/Cargo.lock', 'engine/rust-toolchain.toml') }}
-          restore-keys: |
-            rust-db-${{ runner.os }}-
-
-      # The tag the harness starts (engine/crates/op_db/src/testing.rs), built from the same context
-      # as `ensure_postgres_image` in tests/fixtures/postgres.py (`make postgres-image`).
-      - name: Build the product's PostgreSQL image (docker/postgres)
-        run: docker build -t openprocessor-postgres:test docker/postgres
-
-      - name: Database tests of op_db and op_jobs
-        working-directory: engine
-        run: >-
-          cargo nextest run -p op_db -p op_jobs --features op_db/db,op_jobs/db --profile db --locked
-
   # The `s3-tests` feature of op_storage (tier rust-s3): the object store against a real S3-compatible
   # server, the same Silo image the live harness uses (docker/test/compose.s3.yml, read from there so the two
   # cannot drift). A GitHub service container cannot pass the `server /data` command, so the step runs it.

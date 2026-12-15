@@ -37,8 +37,8 @@ def test_a_python_test_job_runs_strict(job: str) -> None:
     assert str(jobs[job]['env']['OP_GATE_STRICT']) == '1'
 
 
-@pytest.mark.parametrize('job', ['rust-db', 'rust-s3'])
-def test_a_rust_tier_job_runs_nextest_with_its_profile(job: str) -> None:
+def test_a_rust_tier_job_runs_nextest_with_its_profile() -> None:
+    job = 'rust-s3'
     jobs = yaml.safe_load((WORKFLOWS / 'ci.yml').read_text())['jobs']
     runs = ' '.join(step.get('run', '') for step in jobs[job]['steps'])
     tier = next(t for t in TIERS if t.ci == f'ci.yml#{job}')

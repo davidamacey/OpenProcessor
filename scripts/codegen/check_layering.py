@@ -32,8 +32,8 @@ function bodies). Contracts:
    CUDA crates name ``cudakit``, nobody names upstream ``cudarc``, the CUDA-free crates reach no
    ``tonic``/``axum``/``prost``/CUDA crate even transitively, the model-family crates hold no
    ``extern "C"`` and no ``libloading``, and among the ``gpu_*`` crates only those that open a
-   library at run time (:data:`_LIBLOADING_CRATES`) name ``libloading``; only ``op_db`` names
-   ``tokio-postgres``, ``tokio-postgres-rustls`` or ``deadpool-postgres`` (plan 18 section 3.3).
+   library at run time (:data:`_LIBLOADING_CRATES`) name ``libloading``; no crate names
+   ``tokio-postgres``, ``tokio-postgres-rustls`` or ``deadpool-postgres``.
 
 10. ``src/services/sharing/`` must not import a graph repository (``src.db.repos.graph_*``, also as
    ``from src.db.repos import graph_x``): a share never reads the knowledge graph, whose relations name people
@@ -165,8 +165,6 @@ CRATE_DEPENDENCIES: dict[str, frozenset[str]] = {
     # The phone app's core (chapter 16): the content key through the one imohash port, no server crate.
     'op_phone_core': frozenset({'op_local_file'}),
     'op_phone_ffi': frozenset({'op_phone_core'}),
-    'op_db': frozenset({'op_config'}),
-    'op_jobs': frozenset({'op_db', 'op_config'}),
     # `op_config` for the settings (R1u reads its limits through `op_config::Env`); the load
     # generator's multipart writer builds the browser-shaped request bodies of R1u's tests.
     'op_ingest': frozenset(
@@ -175,7 +173,6 @@ CRATE_DEPENDENCIES: dict[str, frozenset[str]] = {
             'op_storage',
             'op_media',
             'op_engine_client',
-            'op_jobs',
             'op_store',
             'op_upload_loadgen',
         }
@@ -185,12 +182,10 @@ CRATE_DEPENDENCIES: dict[str, frozenset[str]] = {
     'op_api': frozenset(
         {
             'op_config',
-            'op_db',
             'op_storage',
             'op_media',
             'op_local_file',
             'op_ingest',
-            'op_jobs',
             'op_store',
             'gpu_parity',
         }
@@ -201,8 +196,6 @@ CRATE_DEPENDENCIES: dict[str, frozenset[str]] = {
             'op_storage',
             'op_media',
             'op_engine_client',
-            'op_db',
-            'op_jobs',
             'op_ingest',
             'op_api',
             'op_domain',
@@ -211,7 +204,7 @@ CRATE_DEPENDENCIES: dict[str, frozenset[str]] = {
     ),
     'op_upload_loadgen': frozenset({'frame_engine_loadgen'}),
     'op_domain': frozenset(),
-    'op_store': frozenset({'op_db', 'op_domain'}),
+    'op_store': frozenset({'op_domain'}),
     # v0.8.0 plan section 4.2: the native GPU crates replacing Triton. Each lane that creates one
     # of them adds it to the workspace; until then the row is a planned one.
     'gpu_parity': frozenset(),
@@ -378,9 +371,8 @@ _FAMILY_CRATES = frozenset({'yolors', 'faces_rs', 'vit_rs', 'ppocr_rs'})
 # (``gpu_video``) and TensorRT's libnvinfer (``gpu_trt``, plan 09 section 3.6). No other ``gpu_*``
 # crate names ``libloading``.
 _LIBLOADING_CRATES = frozenset({'gpu_frame', 'gpu_video', 'gpu_trt'})
-# The one Rust PostgreSQL client crate: only ``op_db`` names a PostgreSQL driver or its pool, so the
-# connection layer, its pool bounds and its timeouts exist once (plan 18 section 3.3).
-_POSTGRES_CLIENT_CRATE = 'op_db'
+# No Rust crate names a PostgreSQL driver or its pool: the Python API owns every database connection
+# (the Rust database client and job runner are parked on the branch ``parked/rust-jobs-db``).
 _POSTGRES_CLIENT_DEPS = frozenset({'tokio-postgres', 'tokio-postgres-rustls', 'deadpool-postgres'})
 _EXTERN_C = re.compile(r'\bextern\s+"C"')
 
@@ -431,7 +423,7 @@ def _banned_for(name: str, shipped: set[str]) -> list[str]:
             and (name.startswith('gpu_') or name in _FAMILY_CRATES or name == 'op_segment')
         ):
             banned.add(dep)
-        if dep in _POSTGRES_CLIENT_DEPS and name != _POSTGRES_CLIENT_CRATE:
+        if dep in _POSTGRES_CLIENT_DEPS:
             banned.add(dep)
         if dep == 'libloading' and (
             name in _FAMILY_CRATES or (name.startswith('gpu_') and name not in _LIBLOADING_CRATES)

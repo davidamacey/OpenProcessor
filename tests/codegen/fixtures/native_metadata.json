@@ -90,16 +90,6 @@
    ]
   },
   {
-   "name": "op_db",
-   "dependencies": [
-    {
-     "name": "op_config",
-     "kind": null,
-     "path": "/w/engine/crates/op_config"
-    }
-   ]
-  },
-  {
    "name": "op_ingest",
    "dependencies": [
     {
@@ -141,21 +131,6 @@
      "name": "frame_engine_loadgen",
      "kind": null,
      "path": "/w/engine/crates/frame_engine_loadgen"
-    }
-   ]
-  },
-  {
-   "name": "op_jobs",
-   "dependencies": [
-    {
-     "name": "op_config",
-     "kind": null,
-     "path": "/w/engine/crates/op_config"
-    },
-    {
-     "name": "op_db",
-     "kind": null,
-     "path": "/w/engine/crates/op_db"
     }
    ]
   },
