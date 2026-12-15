@@ -483,7 +483,9 @@ def test_db_scale_runs_on_its_own_track_within_the_sum_of_the_gates_part_bounds(
     """S7: eight hours on the database track held phase 2 for the whole run, and 28,800 s is below 32,700 s."""
     assert next(t for t in TIERS if t['name'] == 'db-scale')['round'] == 'scale'
     line = next(ln for ln in command_lines(full_plan) if ln.startswith('[db-scale] gate:'))
-    bound = int(re.search(r'--kill-after=60 (\d+) ', line).group(1))  # type: ignore[union-attr]
+    found = re.search(r'--kill-after=60 (\d+) ', line)
+    assert found is not None
+    bound = int(found.group(1))
     parts = (7200, 14400, 3600, 7200, 300)
     assert bound >= sum(parts)
     core = (SCRIPTS / 'lib' / 'round_core.sh').read_text(encoding='utf-8')

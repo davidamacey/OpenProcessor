@@ -7,6 +7,8 @@ from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 from scripts.bench import _share_wire as w
+from scripts.bench._share_run import Run
+from tests._fake_args import fake_as
 
 
 if TYPE_CHECKING:
@@ -62,7 +64,7 @@ def test_the_retry_row_counts_only_the_mail_of_its_own_new_album(
     monkeypatch.setattr(roles.time, 'sleep', lambda _s: None)
     ticks = iter(range(10_000))
     monkeypatch.setattr(roles.time, 'monotonic', lambda: next(ticks) * 10.0)
-    checks = {c.name: c for c in roles.chaos_checks(run)}  # type: ignore[arg-type]
+    checks = {c.name: c for c in roles.chaos_checks(fake_as(Run, run))}
     assert checks['retry_with_backoff'].ok
     assert checks['retry_with_backoff'].measured == (0, 1)
 
@@ -123,7 +125,7 @@ def test_the_digest_row_uploads_as_a_guest_and_reads_the_owners_one_digest(
     monkeypatch.setattr(roles.time, 'sleep', lambda _s: None)
     ticks = iter(range(10_000))
     monkeypatch.setattr(roles.time, 'monotonic', lambda: next(ticks) * 10.0)
-    (check,) = roles.digest_check(run)  # type: ignore[arg-type]
+    (check,) = roles.digest_check(fake_as(Run, run))
     assert check.name == 'one_digest'
     assert check.ok
     assert check.measured[:3] == (3, 1, 1)

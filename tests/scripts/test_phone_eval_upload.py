@@ -20,6 +20,7 @@ from scripts.bench import (
     _phone_upload as up,
     phone_eval,
 )
+from tests._fake_args import fake_as
 from tests.scripts._phone_fakes_upload import FakeBackup, FakeTusClient, FakeTusd, FakeTusError
 
 
@@ -430,7 +431,9 @@ def test_the_plan_has_as_many_files_as_asked_each_time_the_count_changes(
 ) -> None:
     monkeypatch.setattr(rows, 'plan_sizes', small_sizes)
     opts = {'data_root': public_data_root(tmp_path)}
-    kit = kit_mod.Kit(None, 'p', sets.WorkTree(tmp_path / 'work'), 0, opts, timeout=5)  # type: ignore[arg-type]
+    kit = kit_mod.Kit(
+        fake_as(api.PhoneHttp, None), 'p', sets.WorkTree(tmp_path / 'work'), 0, opts, timeout=5
+    )
     for files in (5, 3, 6):
         paths = rows.plan_files(kit, files)
         assert [p.stat().st_size for p in paths] == small_sizes(files, 0)
@@ -443,7 +446,9 @@ def test_a_plan_of_the_same_sizes_is_reused_not_made_again(
 ) -> None:
     monkeypatch.setattr(rows, 'plan_sizes', small_sizes)
     opts = {'data_root': public_data_root(tmp_path)}
-    kit = kit_mod.Kit(None, 'p', sets.WorkTree(tmp_path / 'work'), 0, opts, timeout=5)  # type: ignore[arg-type]
+    kit = kit_mod.Kit(
+        fake_as(api.PhoneHttp, None), 'p', sets.WorkTree(tmp_path / 'work'), 0, opts, timeout=5
+    )
     first = [p.read_bytes() for p in rows.plan_files(kit, 4)]
     monkeypatch.setattr(live, 'make_upload_plan', lambda *a: pytest.fail('made again'))
     assert [p.read_bytes() for p in rows.plan_files(kit, 4)] == first

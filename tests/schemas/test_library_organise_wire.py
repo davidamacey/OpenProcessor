@@ -6,7 +6,7 @@ import json
 import re
 import uuid
 from pathlib import Path
-from typing import Any
+from typing import Any, get_args
 
 import pytest
 from pydantic import BaseModel, ValidationError
@@ -65,7 +65,8 @@ FORBIDDEN_WORDS = ('opensearch', 'projection', 'drain', 'search_after', 'estimat
 def _all_examples(model: type[BaseModel]) -> list[dict[str, Any]]:
     extra = model.model_config.get('json_schema_extra')
     assert isinstance(extra, dict), f'{model.__name__} has no example'
-    return list(extra['examples'])  # type: ignore[arg-type]
+    examples: Any = extra['examples']
+    return list(examples)
 
 
 @MODELS
@@ -209,8 +210,8 @@ def test_a_tile_names_its_stack_and_a_detail_the_rules_that_exclude_it() -> None
 
 
 def test_the_wire_words_match_the_stored_vocabularies() -> None:
-    assert set(wire.FileRole.__args__) == set(FILE_ROLES)  # type: ignore[attr-defined]
-    assert set(wire.SourceState.__args__) == set(SOURCE_STATES)  # type: ignore[attr-defined]
+    assert set(get_args(wire.FileRole)) == set(FILE_ROLES)
+    assert set(get_args(wire.SourceState)) == set(SOURCE_STATES)
 
 
 #: The one field the wire names differently: the full serial is never served, only its end.

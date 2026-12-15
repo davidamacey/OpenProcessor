@@ -146,7 +146,9 @@ class World:
         if folded:
             return lib['folded'][folded.group(1)]
         if sql.startswith('SELECT coalesce(md5'):
-            table = re.search(r'FROM "(\w+)" t', sql).group(1)  # type: ignore[union-attr]
+            table_match = re.search(r'FROM "(\w+)" t', sql)
+            assert table_match is not None
+            table = table_match.group(1)
             kind = re.search(r"kind = '(\w+)'", sql)
             names = {'album': 'albums', 'person': 'people'}
             group = (

@@ -18,7 +18,9 @@ import psycopg
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from sqlalchemy import Connection
 from sqlalchemy.exc import ProgrammingError
+from sqlalchemy.orm import Session
 
 from src.core.db_session import install_database_error_handlers
 from src.db import session as session_mod
@@ -31,6 +33,7 @@ from src.db.session import (
     current_actor,
     system_actor,
 )
+from tests._fake_args import fake_as
 
 
 def _system_from(module_name: str, filename: str, reason: str = 'probe') -> Any:
@@ -68,7 +71,7 @@ def test_a_person_is_bound_for_the_block_and_unbound_after(no_actor: contextvars
 @pytest.mark.parametrize('bad', [0, -1, True, '7', None, 1.0])
 def test_a_person_needs_a_positive_integer_key(bad: object) -> None:
     with pytest.raises(ScopeError, match='user key'):
-        bind_user_actor(bad)  # type: ignore[arg-type]
+        bind_user_actor(fake_as(int, bad))
 
 
 @pytest.mark.parametrize(
@@ -149,6 +152,10 @@ class _Recorder:
         self.calls.append((str(statement), params))
 
 
+def _reapply(recorder: _Recorder) -> None:
+    session_mod._reapply_scope(fake_as(Session, None), None, fake_as(Connection, recorder))
+
+
 def _begin_under(scope: session_mod.Scope, actor_cm: Any) -> list[tuple[str, dict[str, Any]]]:
     recorder = _Recorder()
 
@@ -156,10 +163,10 @@ def _begin_under(scope: session_mod.Scope, actor_cm: Any) -> list[tuple[str, dic
         token = session_mod._scope.set(scope)
         try:
             if actor_cm is None:
-                session_mod._reapply_scope(None, None, recorder)  # type: ignore[arg-type]
+                _reapply(recorder)
             else:
                 with actor_cm():
-                    session_mod._reapply_scope(None, None, recorder)  # type: ignore[arg-type]
+                    _reapply(recorder)
         finally:
             session_mod._scope.reset(token)
 
@@ -200,7 +207,7 @@ def test_a_begin_with_no_actor_still_calls_the_binding_so_the_database_refuses_i
 
 def test_a_begin_outside_any_scope_binds_nothing() -> None:
     recorder = _Recorder()
-    contextvars.Context().run(session_mod._reapply_scope, None, None, recorder)  # type: ignore[arg-type]
+    contextvars.Context().run(_reapply, recorder)
     assert recorder.calls == []
 
 

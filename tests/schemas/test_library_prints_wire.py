@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any, get_args
 
 import pytest
+from fastapi.routing import APIRoute
 from pydantic import BaseModel, ValidationError
 
 from scripts.codegen import export_api_contracts as export
@@ -69,7 +70,8 @@ EXPECTED = STEP_1 | STEP_2 | STEP_3
 def _examples(model: type[BaseModel]) -> list[dict[str, Any]]:
     extra = model.model_config.get('json_schema_extra')
     assert isinstance(extra, dict), model.__name__
-    return extra['examples']  # type: ignore[return-value]
+    examples: Any = extra['examples']
+    return examples
 
 
 def _wire_names(model: type[BaseModel]) -> set[str]:
@@ -390,13 +392,13 @@ def test_an_output_may_read_stale_and_says_which_revision_it_was_made_from() -> 
 
 def test_the_router_module_exists_with_its_tag_and_every_print_route_is_tagged() -> None:
     assert prints_router.TAG == 'Library prints'
-    found = [r for r in router.routes if '/prints' in getattr(r, 'path', '')]
-    assert {r.path for r in found} >= {  # type: ignore[attr-defined]
+    found = [r for r in router.routes if isinstance(r, APIRoute) and '/prints' in r.path]
+    assert {r.path for r in found} >= {
         '/library/prints/{print_id}/export',
         '/library/prints/{print_id}/output',
         '/library/prints/{print_id}/output/file',
     }
-    assert all(prints_router.TAG in r.tags for r in found)  # type: ignore[attr-defined]
+    assert all(prints_router.TAG in r.tags for r in found)
 
 
 def test_the_plan_test_frame_is_marked_for_the_database_suite() -> None:

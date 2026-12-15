@@ -8,6 +8,8 @@ from typing import Any
 
 import pytest
 
+from tests._fake_args import fake_as
+
 from . import conftest as guard, families as fam
 
 
@@ -45,7 +47,7 @@ def collect(expression: str | None) -> tuple[list[Item], list[Item]]:
     hook = SimpleNamespace(pytest_deselected=lambda items: deselected.extend(items))
     config: Any = SimpleNamespace(getoption=lambda _name: expression, hook=hook)
     items = [Item(False), Item(True), Item(False)]
-    guard.pytest_collection_modifyitems(config, items)  # type: ignore[arg-type]
+    guard.pytest_collection_modifyitems(config, fake_as(list[pytest.Item], items))
     return items, deselected
 
 

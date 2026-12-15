@@ -6,8 +6,8 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 import httpx
-from schemathesis.checks import CHECKS, load_all_checks
 from schemathesis.core.failures import FailureGroup
+from schemathesis.specs.openapi.checks import response_schema_conformance
 
 from .compare import Observed
 
@@ -84,9 +84,8 @@ def schema_failures(case: DiffCase, response: httpx.Response) -> list[dict[str, 
     Runs only Schemathesis's ``response_schema_conformance`` check, by passing it as the explicit
     ``checks`` list of ``Case.validate_response`` (the other built-in checks stay off).
     """
-    load_all_checks()
     try:
-        case.source.validate_response(response, checks=[CHECKS.get_one(SCHEMA_CHECK)])  # type: ignore[list-item]
+        case.source.validate_response(response, checks=[response_schema_conformance])
     except FailureGroup as group:
         return [describe(failure) for failure in group.exceptions]
     return []

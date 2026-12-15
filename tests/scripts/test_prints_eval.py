@@ -28,6 +28,7 @@ from scripts.bench import (
     library_eval_prints as kit,
 )
 from scripts.bench._eval_api import EXIT_PRECONDITION, exit_code
+from tests._fake_args import fake_as
 from tests.scripts.prints_eval_fakes import (
     BOOK_SHOP,
     PRINTS_LIST_MAX,
@@ -51,7 +52,7 @@ from tests.scripts.prints_eval_fakes import (
 def test_every_bar_is_registered_once_and_frozen() -> None:
     assert len(kit_mod.BARS) == len(kit_mod._BARS)
     with pytest.raises(TypeError):
-        kit_mod.BARS['x'] = None  # type: ignore[index]
+        fake_as(dict, kit_mod.BARS)['x'] = None
 
 
 def test_the_chapters_bars_are_the_registered_ones() -> None:
@@ -209,7 +210,9 @@ def test_the_disk_bars_are_not_measured_without_a_derived_root(tmp_path: Path) -
 
 
 @needs_font
-def test_a_ladder_crop_left_after_the_export_fails_the_disk_bar(tmp_path: Path) -> None:
+def test_a_ladder_crop_left_after_the_export_fails_the_disk_bar(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     from src.domain.derived_keys import variant
 
     derived = tmp_path / 'derived'
@@ -222,7 +225,7 @@ def test_a_ladder_crop_left_after_the_export_fails_the_disk_bar(tmp_path: Path) 
         (derived / f'{"c" * 16}_{variant(0.0, 0, 3000)}.jpg').write_bytes(b'left behind')
         return original(body)
 
-    api.create = create_and_leave_a_crop  # type: ignore[method-assign]
+    monkeypatch.setattr(api, 'create', create_and_leave_a_crop)
     rows = {r['bar']: r for r in rows_book.row_book(k)}
     assert rows['book_disk_ladder_left']['k'] == 1
     assert rows['book_disk_earlier_changed']['k'] == 0

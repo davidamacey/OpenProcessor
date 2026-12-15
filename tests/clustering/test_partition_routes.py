@@ -80,6 +80,10 @@ def _record(project: uuid.UUID, slug: str) -> ProjectRecord:
     return dataclasses.replace(record, id=project)
 
 
+class _Client(httpx.AsyncClient):
+    records: dict[str, ProjectRecord]
+
+
 @pytest_asyncio.fixture
 async def http(pg, pg_env, job_env, producer, wakes, monkeypatch):
     from src.db.engine import dispose_engines
@@ -106,8 +110,8 @@ async def http(pg, pg_env, job_env, producer, wakes, monkeypatch):
     install_database_error_handlers(app)
     install_project_exception_handlers(app)
     app.state.records = records
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url='http://t') as c:
-        c.records = records  # type: ignore[attr-defined]
+    async with _Client(transport=httpx.ASGITransport(app=app), base_url='http://t') as c:
+        c.records = records
         yield c
     await dispose_engines()
 

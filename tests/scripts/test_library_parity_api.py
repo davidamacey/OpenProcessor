@@ -20,6 +20,7 @@ from scripts.bench.library_parity_api import (
     match_local,
     read_ingest_failures,
 )
+from scripts.validation.ch4_live_api import LiveApi
 
 
 if TYPE_CHECKING:
@@ -30,18 +31,23 @@ REPO = Path(__file__).resolve().parents[2]
 LIB = '/curation/projects/lib/library'
 
 
-class FakeApi:
-    def __init__(self, answers: dict[str, dict[str, Any]]) -> None:
+class FakeApi(LiveApi):
+    def __init__(
+        self, answers: dict[str, dict[str, Any]], pages: Iterator[dict[str, Any]] | None = None
+    ) -> None:
         self.answers = answers
+        self.pages = pages  # answers every get in order, whatever its path
         self.asked: list[str] = []
         self.posted: list[tuple[str, dict[str, Any]]] = []
 
     def get(self, path: str) -> dict[str, Any]:
         self.asked.append(path)
+        if self.pages is not None:
+            return next(self.pages)
         key = path.split('&cursor=', maxsplit=1)[0]
         return self.answers[key]
 
-    def post(self, path: str, body: dict[str, Any]) -> dict[str, Any]:
+    def post(self, path: str, body: Any = None, headers: dict[str, str] | None = None) -> Any:
         self.posted.append((path, body))
         return self.answers[path]
 
@@ -84,7 +90,7 @@ ROOT = Path('/host/data/testset')
 
 def test_photo_media_ids_are_found_through_the_timeline_and_matched_by_path() -> None:
     api = _photo_api()
-    source = ApiSource(api, 'lib', [], HOSTS, Path('/host/data'))  # type: ignore[arg-type]
+    source = ApiSource(api, 'lib', [], HOSTS, Path('/host/data'))
     served = source.photos()
     assert sorted(served) == ['other/y.jpg', 'testset/d1/x.jpg']
     assert served['other/y.jpg']['read'] == {'camera_model': 'X'}
@@ -120,7 +126,7 @@ def test_a_video_is_read_from_the_tracks_list_its_detail_and_every_points_page()
             },
         }
     )
-    served = ApiSource(api, 'lib', ['sub/clip.mp4'], HOSTS, ROOT).videos()  # type: ignore[arg-type]
+    served = ApiSource(api, 'lib', ['sub/clip.mp4'], HOSTS, ROOT).videos()
     assert served['sub/clip.mp4']['read'] == {'taken_utc': '2019-11-18T23:42:08Z'}
     assert [p['t_utc'] for p in served['sub/clip.mp4']['track']] == ['a', 'b']
 
@@ -136,14 +142,8 @@ def test_the_failures_of_an_ingest_run_are_read_page_by_page_until_the_last_curs
             {'total': 3, 'items': [third], 'next_cursor': None},
         ]
     )
-    api = FakeApi({})
-
-    def get(path: str) -> dict[str, Any]:
-        api.asked.append(path)
-        return next(pages)
-
-    api.get = get  # type: ignore[method-assign]
-    assert read_ingest_failures(api, 'lib', 'r1') == [first, second, third]  # type: ignore[arg-type]
+    api = FakeApi({}, pages)
+    assert read_ingest_failures(api, 'lib', 'r1') == [first, second, third]
     assert api.asked == [f'{url}?limit=500', f'{url}?limit=500&cursor=c2']
 
 
@@ -188,7 +188,7 @@ def _gpx_api(geotag: dict[str, Any]) -> FakeApi:
 
 def test_a_gpx_beside_the_photos_is_applied_to_the_unplaced_photos_of_its_time_window() -> None:
     api = _gpx_api({'n_media': 3, 'job_id': None, 'op_id': 'op1', 'dry_run': False, 'samples': []})
-    source = ApiSource(api, 'lib', [], HOSTS, ROOT)  # type: ignore[arg-type]
+    source = ApiSource(api, 'lib', [], HOSTS, ROOT)
     placed = source.apply_gpx_geotag('track.gpx', '2019-11-18T23:42:09', '2019-11-18T23:42:20')
     assert placed == 3
     assert api.posted == [
@@ -211,7 +211,7 @@ def test_a_gpx_beside_the_photos_is_applied_to_the_unplaced_photos_of_its_time_w
 
 def test_a_gpx_the_library_does_not_hold_stops_the_run_with_its_name() -> None:
     api = _gpx_api({})
-    source = ApiSource(api, 'lib', [], HOSTS, ROOT)  # type: ignore[arg-type]
+    source = ApiSource(api, 'lib', [], HOSTS, ROOT)
     with pytest.raises(ApiParityError, match=r"no track from a file named 'gone.gpx'"):
         source.apply_gpx_geotag('gone.gpx', '2019-11-18T23:42:09', '2019-11-18T23:42:20')
     assert api.posted == []
@@ -219,7 +219,7 @@ def test_a_gpx_the_library_does_not_hold_stops_the_run_with_its_name() -> None:
 
 def test_a_geotag_that_is_queued_as_a_job_stops_the_run() -> None:
     api = _gpx_api({'n_media': 900, 'job_id': 'j1', 'op_id': None, 'dry_run': False, 'samples': []})
-    source = ApiSource(api, 'lib', [], HOSTS, ROOT)  # type: ignore[arg-type]
+    source = ApiSource(api, 'lib', [], HOSTS, ROOT)
     with pytest.raises(ApiParityError, match='job j1'):
         source.apply_gpx_geotag('track.gpx', '2019-11-18T23:42:09', '2019-11-18T23:42:20')
 
@@ -239,7 +239,7 @@ def test_the_script_runs_with_isolated_python_from_any_directory(tmp_path: Path)
 
 def test_a_served_photo_outside_root_is_left_out_and_counted() -> None:
     api = _photo_api()  # serves testset/d1/x.jpg and other/y.jpg; only the first is under --root
-    source = ApiSource(api, 'lib', [], HOSTS, ROOT)  # type: ignore[arg-type]
+    source = ApiSource(api, 'lib', [], HOSTS, ROOT)
     served = source.photos()
     assert sorted(served) == ['d1/x.jpg']
     assert source.left_out == 1

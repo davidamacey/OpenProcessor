@@ -19,6 +19,8 @@ from scripts.bench import (
     _share_world as sw,
 )
 from scripts.bench._share_http import Caller
+from scripts.bench._share_run import Run
+from tests._fake_args import fake_as
 from tests.scripts._share_fakes import FakeFront
 from tests.scripts.test_share_eval import ORIGIN, sources, stub_front
 
@@ -109,8 +111,8 @@ def test_a_face_that_stays_with_another_person_after_the_confirm_stops_prepare()
         sw.confirm_planted_faces(photo_front([other]), '/lib', one(), 'person_block', 'p1')
 
 
-def row_run(ids: dict[str, object], m: planted.Manifest) -> SimpleNamespace:
-    return SimpleNamespace(world=SimpleNamespace(ids=ids), manifest=m)
+def row_run(ids: dict[str, object], m: planted.Manifest) -> Run:
+    return fake_as(Run, SimpleNamespace(world=SimpleNamespace(ids=ids), manifest=m))
 
 
 def recorded(m: planted.Manifest, **change: int) -> dict[str, object]:
@@ -134,18 +136,18 @@ def full_manifest() -> planted.Manifest:
 
 def test_the_privacy_row_shows_that_every_planted_face_was_confirmed() -> None:
     m = full_manifest()
-    (check,) = privacy.confirmed_faces_check(row_run(recorded(m), m))  # type: ignore[arg-type]
+    (check,) = privacy.confirmed_faces_check(row_run(recorded(m), m))
     assert check.ok
 
 
 def test_the_privacy_row_fails_when_a_planted_face_was_not_confirmed() -> None:
     m = full_manifest()
-    (check,) = privacy.confirmed_faces_check(row_run(recorded(m, person_hide=2), m))  # type: ignore[arg-type]
+    (check,) = privacy.confirmed_faces_check(row_run(recorded(m, person_hide=2), m))
     assert not check.ok
 
 
 def test_the_privacy_row_asks_for_a_new_prepare_when_the_world_has_no_record() -> None:
     m = full_manifest()
-    (check,) = privacy.confirmed_faces_check(row_run({}, m))  # type: ignore[arg-type]
+    (check,) = privacy.confirmed_faces_check(row_run({}, m))
     assert not check.ok
     assert 'prepare' in str(check.measured)

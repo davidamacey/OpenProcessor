@@ -269,13 +269,13 @@ def test_fold_report_chooses_on_one_half_and_scores_the_other() -> None:
 
 
 def test_detector_keys_use_the_product_name_rule_and_mark_a_missing_class() -> None:
-    meta = [
+    meta: list[dict[str, Any]] = [
         {'detector_class_name': 'Traffic Light'},
         {'detector_class_name': 'traffic_light'},
         {'detector_class_name': None},
         {},
     ]
-    assert detector_keys(meta).tolist() == ['traffic_light', 'traffic_light', 'none', 'none']  # type: ignore[arg-type]
+    assert detector_keys(meta).tolist() == ['traffic_light', 'traffic_light', 'none', 'none']
 
 
 def test_load_bundle_reads_the_protected_flag(tmp_path: Path) -> None:

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Any
+from typing import Any, get_args
 
 import pytest
 from pydantic import BaseModel, ValidationError
@@ -102,8 +102,8 @@ def test_no_integer_key_is_served_and_no_wire_id_is_a_number() -> None:
 
 
 def test_the_levels_and_subject_kinds_are_the_interface_vocabulary() -> None:
-    assert set(ExclusionLevel.__args__) == {'show_less', 'block', 'hide'}  # type: ignore[attr-defined]
-    assert set(wire.ExclusionSubjectKind.__args__) == {  # type: ignore[attr-defined]
+    assert set(get_args(ExclusionLevel)) == {'show_less', 'block', 'hide'}
+    assert set(get_args(wire.ExclusionSubjectKind)) == {
         'person',
         'class',
         'text',
@@ -112,7 +112,7 @@ def test_the_levels_and_subject_kinds_are_the_interface_vocabulary() -> None:
         'place',
         'album',
     }
-    assert set(SUBJECT_MODELS) == set(wire.ExclusionSubjectKind.__args__)  # type: ignore[attr-defined]
+    assert set(SUBJECT_MODELS) == set(get_args(wire.ExclusionSubjectKind))
 
 
 @pytest.mark.parametrize(
@@ -238,7 +238,9 @@ def test_a_decision_is_forced_or_released_for_named_photos() -> None:
 def test_a_candidate_is_a_photo_tile_with_its_evidence() -> None:
     assert issubclass(ExclusionCandidatePhoto, PhotoTile)
     assert set(ExclusionCandidatePhoto.model_fields) == set(PhotoTile.model_fields) | {'evidence'}
-    kinds = set(wire.CandidateEvidence.model_fields['kind'].annotation.__args__)  # type: ignore[union-attr]
+    annotation = wire.CandidateEvidence.model_fields['kind'].annotation
+    assert annotation is not None
+    kinds = set(get_args(annotation))
     assert kinds == {'face', 'context', 'body'}
 
 

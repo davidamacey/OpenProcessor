@@ -6,6 +6,7 @@ import json
 from typing import TYPE_CHECKING, Any
 
 from scripts.research.sentence_parser import rekey_places as rk
+from tests._fake_args import fake_as
 
 
 if TYPE_CHECKING:
@@ -44,7 +45,7 @@ def test_the_library_lists_the_town_and_understand_agrees_or_reads_a_region_firs
             'Berlin': [chip('place:admin1:DE.16', 'place:locality:2950159')],
         },
     )
-    keys, problems = rk.resolve(stack, ['Rome', 'Berlin', 'Reykjavik'])  # type: ignore[arg-type]
+    keys, problems = rk.resolve(fake_as(rk.Stack, stack), ['Rome', 'Berlin', 'Reykjavik'])
     assert problems == []
     assert keys == {
         'Rome': 'locality:3169070',
@@ -58,7 +59,7 @@ def test_a_missing_an_ambiguous_and_a_disagreeing_name_do_not_resolve():
         {'Paris': ['locality:1', 'locality:2'], 'Rome': ['locality:3169070']},
         {'Rome': [chip('place:locality:999')]},
     )
-    keys, problems = rk.resolve(stack, ['Tokyo', 'Paris', 'Rome'])  # type: ignore[arg-type]
+    keys, problems = rk.resolve(fake_as(rk.Stack, stack), ['Tokyo', 'Paris', 'Rome'])
     assert keys == {}
     assert [p.split(':')[0] for p in problems] == ["'Tokyo'", "'Paris'", "'Rome'"]
 
@@ -87,10 +88,10 @@ def test_a_name_with_no_town_takes_its_region_only_behind_the_flag():
             'Paris': [chip('place:admin1:FR.11', 'place:locality:1')],
         },
     )
-    keys, problems = rk.resolve(stack, ['Prague'])  # type: ignore[arg-type]
+    keys, problems = rk.resolve(fake_as(rk.Stack, stack), ['Prague'])
     assert keys == {}
     assert len(problems) == 1
-    keys, problems = rk.resolve(stack, ['Prague'], region_fallback=True)  # type: ignore[arg-type]
+    keys, problems = rk.resolve(fake_as(rk.Stack, stack), ['Prague'], region_fallback=True)
     assert (keys, problems) == ({'Prague': 'admin1:CZ.52'}, [])
 
 
@@ -102,7 +103,9 @@ def test_the_region_fallback_refuses_a_name_the_product_reads_two_ways_or_not_as
             'Anna': [{'kind': 'person', 'chip_id': 'person:1', 'alternatives': []}],
         },
     )
-    keys, problems = rk.resolve(stack, ['Paris', 'Anna', 'Nowhere'], region_fallback=True)  # type: ignore[arg-type]
+    keys, problems = rk.resolve(
+        fake_as(rk.Stack, stack), ['Paris', 'Anna', 'Nowhere'], region_fallback=True
+    )
     assert keys == {}
     assert len(problems) == 3
 
@@ -136,7 +139,7 @@ def test_a_region_takes_the_key_the_product_serves_for_its_name_in_the_same_coun
         {'key': 'admin1:CH.BE', 'kind': 'admin1', 'name': 'Bern'},
         {'key': 'country:JP', 'kind': 'country', 'name': 'Japan'},
     ]
-    keys, problems = rk.resolve_regions(stack, places)  # type: ignore[arg-type]
+    keys, problems = rk.resolve_regions(fake_as(rk.Stack, stack), places)
     assert problems == []
     assert keys == {
         'admin1:JP.01': 'admin1:JP.12',
@@ -149,7 +152,7 @@ def test_a_region_read_first_as_its_same_named_town_resolves_through_the_alterna
     # town-first ranking (lane c10-town): "Bern" is the town, the canton is its alternative
     stack = FakeStack({}, {'Bern': [chip('place:locality:2661552', 'place:admin1:CH.BE')]})
     places = [{'key': 'admin1:CH.BE', 'kind': 'admin1', 'name': 'Bern'}]
-    keys, problems = rk.resolve_regions(stack, places)  # type: ignore[arg-type]
+    keys, problems = rk.resolve_regions(fake_as(rk.Stack, stack), places)
     assert (keys, problems) == ({'admin1:CH.BE': 'admin1:CH.BE'}, [])
 
 
@@ -159,7 +162,7 @@ def test_a_region_the_product_does_not_read_or_reads_in_another_country_does_not
         {'key': 'admin1:AT.05', 'kind': 'admin1', 'name': 'Tyrol'},
         {'key': 'admin1:FR.93', 'kind': 'admin1', 'name': 'Provence'},
     ]
-    keys, problems = rk.resolve_regions(stack, places)  # type: ignore[arg-type]
+    keys, problems = rk.resolve_regions(fake_as(rk.Stack, stack), places)
     assert keys == {}
     assert len(problems) == 2
 

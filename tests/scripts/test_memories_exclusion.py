@@ -39,7 +39,11 @@ def _identity_photos(n: int, who: str = 'a') -> list[dict[str, Any]]:
 
 def _own_faces(photos: list[dict[str, Any]], box: list[float] = MAIN_BOX) -> dict[str, Truth]:
     """The truth of the excluded photos: the identity's own face sits at ``box`` in each."""
-    return {p['file']: Truth('face', tuple(box), 90.0, 0.9) for p in photos if p['excluded']}  # type: ignore[arg-type]
+    return {
+        p['file']: Truth('face', (box[0], box[1], box[2], box[3]), 90.0, 0.9)
+        for p in photos
+        if p['excluded']
+    }
 
 
 def _truth_jsonl(work: Path, photos: list[dict[str, Any]]) -> Path:

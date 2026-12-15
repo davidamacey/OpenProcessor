@@ -9,6 +9,12 @@ import pytest
 from scripts.research.bench3 import stats
 
 
+def _num(row: dict[str, object], key: str) -> float:
+    value = row[key]
+    assert isinstance(value, float)
+    return value
+
+
 def test_four_passes_give_min_max_at_87_5_percent_coverage() -> None:
     ci = stats.median_interval([100.0, 103.0, 101.0, 102.0])
     assert (ci['lo'], ci['hi']) == (100.0, 103.0)
@@ -67,7 +73,7 @@ def test_the_bootstrap_interval_brackets_the_ratio_and_is_deterministic() -> Non
     assert a == b
     assert a['status'] == 'compared'
     assert a['blocks'] == 6
-    assert a['lo'] <= a['ratio'] <= a['hi']  # type: ignore[operator]
+    assert _num(a, 'lo') <= _num(a, 'ratio') <= _num(a, 'hi')
     assert a['excludes_one'] is True
 
 
@@ -87,7 +93,7 @@ def test_between_restart_variation_widens_the_interval() -> None:
     }
     y2 = {k: [5.0, 5.0] for k in shifted}
     wide = stats.paired_ratio(shifted, y2)
-    assert wide['hi'] - wide['lo'] > tight['hi'] - tight['lo']  # type: ignore[operator]
+    assert _num(wide, 'hi') - _num(wide, 'lo') > _num(tight, 'hi') - _num(tight, 'lo')
 
 
 def test_bootstrap_of_one_value_is_that_value() -> None:

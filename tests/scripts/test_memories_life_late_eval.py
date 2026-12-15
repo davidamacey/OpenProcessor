@@ -125,7 +125,7 @@ def test_a_late_photo_missing_from_its_album_is_unverified_until_the_judge_rules
     ],
 )
 def test_the_judged_truth_decides_whether_a_missing_late_photo_leaves_the_expected_set(
-    late_stack: tuple[LateStack, Path], question: str, ruling: object, verdict: str
+    late_stack: tuple[LateStack, Path], question: str, ruling: str | bool, verdict: str
 ) -> None:
     fake, work = late_stack
     gone = _miss(fake, _over_the_recall_bar(fake))
@@ -134,7 +134,7 @@ def test_the_judged_truth_decides_whether_a_missing_late_photo_leaves_the_expect
             fake._id(p['file']) for p in gone
         }  # the judge sees them on the excluded sheet
     truth = {(p['file'], question): ruling for p in gone}
-    rows = _late(fake, work, truth=truth)  # type: ignore[arg-type]
+    rows = _late(fake, work, truth=truth)
     assert rows[life.LATE_IN_ALBUM.name]['verdict'] == verdict
 
 
@@ -277,7 +277,7 @@ def test_a_saved_memory_that_counts_a_manifest_utility_photo_sends_it_to_the_jud
 
 
 def test_a_saved_memory_whose_new_count_is_not_the_products_fails_the_saved_row(
-    late_stack: tuple[LateStack, Path],
+    late_stack: tuple[LateStack, Path], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     fake, work = late_stack
     k = _saved_series(fake)
@@ -294,7 +294,7 @@ def test_a_saved_memory_whose_new_count_is_not_the_products_fails_the_saved_row(
         if fake.memories[mid]['k'] == k and fake.memories[mid]['state'] == 'saved':
             fake.memories[mid]['n_new'] += 1
 
-    fake._rebuild = count_marked  # type: ignore[method-assign]
+    monkeypatch.setattr(fake, '_rebuild', count_marked)
     assert _late(fake, work)[life.LATE_SAVED.name]['verdict'] == 'fail'
 
 
@@ -424,11 +424,12 @@ def test_a_build_that_ends_before_the_memory_checks_is_waited_for_again(
     fake = LateStack(stack[1])
     waits: list[int] = []
     real = life.wait_meanings_built
-    monkeypatch.setattr(
-        life,
-        'wait_meanings_built',
-        lambda *a: waits.append(1) or real(*a),  # type: ignore[func-returns-value]
-    )
+
+    def counted(*a: Any) -> bool:
+        waits.append(1)
+        return real(*a)
+
+    monkeypatch.setattr(life, 'wait_meanings_built', counted)
     _late(fake, stack[1])
     assert len(waits) == 2
 

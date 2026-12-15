@@ -76,7 +76,9 @@ def test_a_traceback_with_a_database_detail_is_masked_after_it_is_formatted(
 ) -> None:
     log = logging.getLogger('canary.stdlib')
     try:
-        raise _violation().orig  # type: ignore[misc]
+        origin = _violation().orig
+        assert origin is not None
+        raise origin
     except psycopg.errors.UniqueViolation:
         log.exception('write failed')
     out = rendered.getvalue()

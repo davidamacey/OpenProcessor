@@ -77,7 +77,9 @@ def test_the_overlay_renders_with_the_harness_base_and_both_readers_carry_the_se
 
 def test_minio_joins_the_harness_network(tmp_path: Path) -> None:
     minio = _render(tmp_path)['minio']
-    assert list(minio['networks']) == ['verify_net']  # type: ignore[call-overload]
+    networks = minio['networks']
+    assert isinstance(networks, dict)
+    assert list(networks) == ['verify_net']
 
 
 def test_the_s3_server_is_the_pinned_silo_image() -> None:

@@ -41,7 +41,9 @@ def _examples(model: type[BaseModel]) -> list[dict[str, Any]]:
     if not isinstance(extra, dict):
         return []
     found = extra.get('examples') or []
-    return [item for item in found if isinstance(item, dict)]  # type: ignore[union-attr]
+    if not isinstance(found, list):
+        return []
+    return [item for item in found if isinstance(item, dict)]
 
 
 _CASES = [

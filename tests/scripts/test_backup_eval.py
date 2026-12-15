@@ -781,7 +781,7 @@ def test_an_album_an_earlier_run_left_under_the_same_title_is_not_this_runs_albu
 
 
 def test_a_wrong_count_after_undo_and_a_kept_database_after_discard_fail(
-    stub_probe: type[StubProbe], tmp_path: Path
+    stub_probe: type[StubProbe], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     world = Rollback()
 
@@ -789,7 +789,7 @@ def test_a_wrong_count_after_undo_and_a_kept_database_after_discard_fail(
         lib['counts'].update(photos=1)
         lib['folded'].update(sum_box_now='other')
 
-    world.tamper_undo = wrong_after_undo  # type: ignore[method-assign]
+    monkeypatch.setattr(world, 'tamper_undo', wrong_after_undo)
     world.kept_dbs = ['openprocessor_before_20261130']
     ctx = world.ctx(tmp_path)
     rows_restore.row_rollback(ctx)

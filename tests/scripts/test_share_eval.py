@@ -29,6 +29,7 @@ from scripts.bench._share_http import Caller
 from scripts.bench._share_rows import ROW_HELP, ROWS
 from scripts.bench._share_run import Run
 from scripts.bench._share_stack import Stack
+from tests._fake_args import fake_as
 from tests.scripts._share_fakes import FakeFront, FakeShareFront
 
 
@@ -1278,7 +1279,7 @@ def test_the_email_row_is_skipped_when_mailpit_cannot_be_reached() -> None:
         raise RuntimeError('http://mailpit:8025/api/v1/messages exited 127')
 
     run = SimpleNamespace(stack=Stack('op-live', runner=runner))
-    result = ROWS['email'](run)  # type: ignore[arg-type]
+    result = ROWS['email'](fake_as(Run, run))
     assert result.skipped
     assert 'Mailpit' in result.skipped
 
@@ -1380,9 +1381,9 @@ def test_a_row_waits_out_a_lock_an_earlier_run_left_on_the_link(
     probe = SimpleNamespace(send=lambda *_a, **_k: next(answers))
     run = SimpleNamespace(open_gate=lambda _link: probe)
     link = {'link_id': 'l1', 'password': 'pw'}
-    assert access.wait_out_lock(run, link) is True  # type: ignore[arg-type]
+    assert access.wait_out_lock(fake_as(Run, run), link) is True
     assert waits == [602.0]
-    assert access.wait_out_lock(run, link) is False  # type: ignore[arg-type]
+    assert access.wait_out_lock(fake_as(Run, run), link) is False
     assert waits == [602.0]
 
 

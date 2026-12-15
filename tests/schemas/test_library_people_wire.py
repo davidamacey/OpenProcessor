@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import re
 from pathlib import Path
-from typing import Any
+from typing import Any, get_args
 
 import pytest
 from pydantic import BaseModel, ValidationError
@@ -71,7 +71,7 @@ def test_every_list_answer_carries_a_cursor_and_the_totals() -> None:
 
 
 def test_the_face_states_are_the_stored_person_states() -> None:
-    assert set(wire.FaceState.__args__) == set(PERSON_STATES)  # type: ignore[attr-defined]
+    assert set(get_args(wire.FaceState)) == set(PERSON_STATES)
 
 
 # --- writes -----------------------------------------------------------------

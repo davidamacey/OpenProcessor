@@ -30,6 +30,7 @@ from scripts.bench import (
     phone_eval,
 )
 from src.utils import http_download
+from tests._fake_args import fake_as
 from tests.scripts._phone_fakes import FakePhoneServer
 from tests.scripts._phone_fakes_library import FakeLibrary
 
@@ -344,7 +345,9 @@ def test_the_files_option_sets_how_many_sdr_photos_the_hdr_row_sends(tmp_path: P
     for i in range(6):
         (val / f'{i:06d}.jpg').write_bytes(b'x')
     opts: dict[str, Any] = {'data_root': tmp_path / 'data', 'files': 3}
-    kit = kit_mod.Kit(None, 'p', sets.WorkTree(tmp_path / 'work'), 0, opts, timeout=5)  # type: ignore[arg-type]
+    kit = kit_mod.Kit(
+        fake_as(api.PhoneHttp, None), 'p', sets.WorkTree(tmp_path / 'work'), 0, opts, timeout=5
+    )
     assert len(hdr_rows.sdr_photos(kit)) == 3
     with pytest.raises(kit_mod.SetupError, match='the row needs 200'):
         hdr_rows.sdr_photos(replace(kit, options={**opts, 'files': None}))
@@ -846,8 +849,8 @@ def test_the_group_of_the_group_case_has_a_name_of_its_own_on_every_run() -> Non
 
     for _ in range(2):
         shared_rows.group_case(
-            Owner(),  # type: ignore[arg-type]
-            SimpleNamespace(user_id='u2'),  # type: ignore[arg-type]
+            fake_as(shared_rows.Person, Owner()),
+            fake_as(shared_rows.Person, SimpleNamespace(user_id='u2')),
             'al',
             'gr',
             lambda: 0,
