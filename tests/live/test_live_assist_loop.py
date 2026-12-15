@@ -365,6 +365,105 @@ def test_a_loop_propagates_within_budget_leaves_locks_alone_and_rolls_back(
     assert nothing.json()['matched'] == 0
 
 
+def _review_page(api: Any, loop_id: str, queue: str, limit: int = 50) -> dict[str, Any]:
+    resp = api.get(
+        f'{PREFIX}/assist/loops/{loop_id}/review', params={'queue': queue, 'limit': limit}
+    )
+    assert resp.status_code == 200, resp.text
+    return resp.json()
+
+
+def _decision(item: dict[str, Any], queue: str, decision: str, name: str | None = None) -> dict:
+    return {
+        'item_id': item['crop_id'],
+        'queue': queue,
+        'decision': decision,
+        'class_name': name,
+        'served_at': item['served_at'],
+        'active_ms': 2500,
+    }
+
+
+def test_a_review_round_labels_what_a_person_accepts_and_measures_the_loop(
+    api: Any, loop_project: dict[str, Any], fake_vlm: Any
+) -> None:
+    fake_vlm.post('/__reset')
+    start = api.post(f'{PREFIX}/assist/loops', json=_request(loop_project, seed=21))
+    assert start.status_code == 200, start.text
+    loop_id = start.json()['loop_id']
+    state = _wait_terminal(api, loop_id)
+    assert state['status'] == 'completed', state
+    labelled = state['totals']['items_propagated'] + state['totals']['items_direct']
+    assert labelled > 0
+
+    verify = _review_page(api, loop_id, 'verify')
+    blind = _review_page(api, loop_id, 'blind_audit')
+    assert verify['items']
+    assert blind['items']
+    assert {i['proposed_class_name'] for i in verify['items']} == {'box'}
+    assert {i['proposed_class_name'] for i in blind['items']} == {None}, (
+        'the blind audit shows none'
+    )
+    assert verify['pending']['verify'] > 0
+    assert blind['pending']['blind_audit'] > 0
+    assert all(i['served_at'] and i['thumbnail_url'] for i in verify['items'] + blind['items'])
+
+    accepted, rejected, skipped = verify['items'][:3], verify['items'][3], verify['items'][4]
+    owned = blind['items'][0]
+    body = {
+        'decisions': [
+            *(_decision(i, 'verify', 'accept') for i in accepted),
+            _decision(rejected, 'verify', 'reject'),
+            _decision(skipped, 'verify', 'skip'),
+            _decision(owned, 'blind_audit', 'correct', 'box'),
+        ]
+    }
+    resp = api.post(f'{PREFIX}/assist/loops/{loop_id}/review', json=body)
+    assert resp.status_code == 200, resp.text
+    answer = resp.json()
+    op_id = answer['op_id']
+    assert op_id, 'the accepted items are one label operation'
+    assert answer['recorded'] + answer['refused'] == len(body['decisions']), answer
+    by_item = {r['item_id']: r for r in answer['results']}
+    for item in accepted:
+        assert by_item[item['crop_id']]['status'] in ('recorded', 'refused'), by_item
+    recorded = [i for i in accepted if by_item[i['crop_id']]['status'] == 'recorded']
+    assert recorded, answer
+    after = _items(api)
+    for item in recorded:
+        assert after[item['crop_id']]['class_source'] == 'human', 'a person accepted it'
+        assert after[item['crop_id']]['class_name'] == 'box'
+    assert after[rejected['crop_id']].get('class_source') != 'human', 'a reject labels nothing'
+    assert after[skipped['crop_id']].get('class_source') != 'human'
+
+    # The same batch again answers the stored decisions and writes nothing.
+    again = api.post(f'{PREFIX}/assist/loops/{loop_id}/review', json=body).json()
+    assert again['op_id'] is None
+    assert again['repeated'] == answer['recorded']
+    # An item a person now owns is refused in the other queue, never overwritten.
+    other = _decision(recorded[0], 'blind_audit', 'correct', 'box')
+    locked = api.post(f'{PREFIX}/assist/loops/{loop_id}/review', json={'decisions': [other]})
+    assert locked.json()['results'][0]['reason'] == 'item_locked', locked.text
+
+    metrics = api.get(f'{PREFIX}/assist/loops/{loop_id}/metrics')
+    assert metrics.status_code == 200, metrics.text
+    got = metrics.json()
+    assert got['items_labeled'] == labelled
+    assert got['reviewed_items'] == answer['recorded']
+    blind_taken = by_item[owned['crop_id']]['status'] == 'recorded'
+    assert (got['precision_vs_human'] is not None) == blind_taken
+    assert got['review_minutes_per_100_labels'] is not None
+    print(f'LOOP-METRICS {loop_id}: {got}')
+
+    # Undo the review and the loop so the next tests start from the seeded labels.
+    undo = api.post(f'{PREFIX}/label_ops/{op_id}/undo')
+    assert undo.status_code in (200, 202), undo.text
+    done = api.post(
+        f'{PREFIX}/assist/loops/{loop_id}/rollback', json={'node_paths': None, 'dry_run': False}
+    )
+    assert done.status_code == 200, done.text
+
+
 def test_a_cluster_that_fails_the_gate_is_split_then_left_for_review(
     api: Any, loop_project: dict[str, Any], fake_vlm: Any
 ) -> None:
