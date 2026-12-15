@@ -168,7 +168,12 @@ def _check_recipe(tree: ast.Module, recipe_arg: ast.expr | None, where: str) -> 
         for name in sorted(used & _random_module_names(tree))
     ]
     reads_environment = any(
-        (isinstance(node, ast.Attribute) and node.attr in ENVIRONMENT)
+        (
+            isinstance(node, ast.Attribute)
+            and node.attr in ENVIRONMENT
+            and isinstance(node.value, ast.Name)
+            and node.value.id == 'os'
+        )
         or (isinstance(node, ast.Name) and node.id in ENVIRONMENT)
         for part in closure
         for node in ast.walk(part)
@@ -334,6 +339,16 @@ def test_randomness_made_inside_the_recipe_is_allowed_and_an_environment_read_is
         'import os\ndef _seed(conn):\n    return {"k": os.environ["X"]}\nPG_SEED = Seed(_seed)\n'
     )
     assert any('reads the environment' in p for p in violations(reading))
+
+
+def test_a_method_named_environ_on_another_object_is_not_an_environment_read() -> None:
+    """``pg.environ()`` gives the settings of a database (the recipe sets them for the code it calls); only
+    ``os.environ`` and ``os.getenv`` read the process environment."""
+    setting = (
+        'def _seed(conn):\n    for k, v in conn.environ().items():\n        print(k, v)\n'
+        '    return {"k": 1}\nPG_SEED = Seed(_seed)\n'
+    )
+    assert violations(setting) == []
 
 
 @pytest.mark.parametrize(
