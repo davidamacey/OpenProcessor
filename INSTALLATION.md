@@ -933,8 +933,7 @@ git clone https://github.com/davidamacey/OpenProcessor.git && cd OpenProcessor &
 | `--yes`, `-y` | skip confirmation prompts and accept the defaults |
 | `--profile=NAME` | force a GPU profile: `minimal`, `small`, `standard` or `full` (see [GPU profiles](docs-site/docs/deployment/gpu-sizing.mdx#gpu-profiles)) |
 | `--gpu=ID` | use this GPU (default 0) |
-| `--skip-export` | skip the model export step (models already in place) |
-| `--skip-download` | skip the model download |
+| `--skip-models` | skip the model install step (models already in place) |
 | `--skip-start` | do not start the services |
 | `--force` | overwrite an existing `.env` (otherwise setup never touches one) |
 | `--curation` | print the curation next steps at the end |

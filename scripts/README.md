@@ -38,8 +38,7 @@ services and runs smoke tests. Not for installed directories.
 | `--yes`, `-y` | accept defaults |
 | `--profile=NAME` | `minimal`, `small`, `standard` or `full` |
 | `--gpu=ID` | GPU to use (default 0) |
-| `--skip-export` | keep existing TensorRT engines |
-| `--skip-download` | keep existing weights |
+| `--skip-models` | skip the model install step (keep existing engines and weights) |
 | `--skip-start` | configure only |
 | `--force` | overwrite an existing `.env` (it is never touched otherwise) |
 | `--curation` | print the curation next steps at the end |
