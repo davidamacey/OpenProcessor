@@ -254,6 +254,11 @@ def test_a_checkout_on_scale_has_no_home_dev_overlay(tmp_path: Path) -> None:
     assert 'home' not in out.splitlines()[1]
 
 
+OLD_RELEASE_MANIFEST = (
+    'docker-compose.yml\ndocker-compose.data-dir.yml\tR optional\nsetup-openprocessor.sh\texec\n'
+)
+
+
 def test_an_install_from_before_the_overlays_moved_is_listed_from_where_it_keeps_them(
     shimmed: Shimmed, inst: Path
 ) -> None:
@@ -261,7 +266,24 @@ def test_an_install_from_before_the_overlays_moved_is_listed_from_where_it_keeps
     still sit beside the base file: a data-dir install must be dumped from its own data, not a new volume."""
     _prepare(inst, ['OP_DATA_DIR=/srv/opdata'], ())
     shutil.rmtree(inst / 'deploy' / 'compose')
+    (inst / 'release-manifest.txt').write_text(OLD_RELEASE_MANIFEST)
     (inst / 'docker-compose.data-dir.yml').write_text('services: {}\n')
+    assert _installer_files(shimmed, inst) == [
+        f'{inst}/docker-compose.yml',
+        f'{inst}/docker-compose.data-dir.yml',
+    ]
+
+
+def test_the_undo_of_an_upgrade_lists_the_old_files_while_the_new_overlays_are_still_there(
+    shimmed: Shimmed, inst: Path
+) -> None:
+    """undo_changed_install puts the old release's files back and leaves the files only the new release has
+    (deploy/compose/*): the install is the old release, so its list is the old one, not the new overlays on the
+    old base file. The installed manifest says which release the files are."""
+    _prepare(inst, ['OP_DATA_DIR=/srv/opdata'], ('data-dir',))
+    (inst / 'release-manifest.txt').write_text(OLD_RELEASE_MANIFEST)
+    (inst / 'docker-compose.data-dir.yml').write_text('services: {}\n')
+    assert (inst / 'deploy' / 'compose' / 'docker-compose.data-dir.yml').is_file()
     assert _installer_files(shimmed, inst) == [
         f'{inst}/docker-compose.yml',
         f'{inst}/docker-compose.data-dir.yml',

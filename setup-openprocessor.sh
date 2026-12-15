@@ -186,10 +186,12 @@ __op_define() {
         declare -F compose_file_args > /dev/null || die "internal error: dc() called before load_compose_files_lib"
         # The same file list the CLI uses (scripts/lib/compose_files.sh), read from the install's own
         # files and .env: a postgres started for a dump must sit on the install's data, not a new volume.
-        # An install from before the overlays moved to deploy/compose keeps them beside the base file until an
-        # upgrade replaces them, and the upgrade's dump and its undo run this release's list on that install.
-        local overlay_dir=deploy/compose
-        [[ -d "${dir}/deploy/compose" ]] || overlay_dir=
+        # The installed manifest says where this install's overlays are: a release from before the overlays moved
+        # to deploy/compose keeps them beside the base file. The upgrade's dump and its undo run this release's
+        # list on that install, and an undone upgrade still has the new release's deploy/compose files beside
+        # the old base file, so the folder cannot be told from what exists.
+        local overlay_dir=
+        grep -q '^deploy/compose/' "${dir}/release-manifest.txt" 2> /dev/null && overlay_dir=deploy/compose
         COMPOSE_OVERLAY_DIR="$overlay_dir" compose_file_args "$dir"
         local -a cmd=(docker compose -p "$project" --env-file "${dir}/.env"
             --project-directory "$dir" "${COMPOSE_FILE_ARGS[@]}")
