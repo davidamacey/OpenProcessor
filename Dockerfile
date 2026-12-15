@@ -740,6 +740,8 @@ COPY --chown=appuser:appuser scripts/flower/ ./scripts/flower/
 COPY --chown=appuser:appuser alembic.ini ./alembic.ini
 # `./openprocessor backup restore --offline` runs scripts.backup.restore in backup-worker.
 COPY --chown=appuser:appuser scripts/backup/ ./scripts/backup/
+# `openprocessor storage move` runs this in the image.
+COPY --chown=appuser:appuser scripts/storage/ ./scripts/storage/
 COPY --chown=appuser:appuser scripts/datasets/ ./scripts/datasets/
 # The set-V crafted-file builder in scripts/datasets imports the evaluation file writers (tests/test_dockerfile_hygiene.py
 # derives this from the imports).

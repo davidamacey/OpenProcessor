@@ -28,6 +28,7 @@ ISOLATED = frozenset(
         'test_live_s3_library',
         'test_live_s3_sources',
         'test_live_search',
+        'test_live_storage_move',
         'test_live_training_set_export',
         'test_queue_delivery',
     }
@@ -99,6 +100,7 @@ NEEDS_S3_OVERLAY = frozenset(
         'test_live_s3_combine',
         'test_live_s3_library',
         'test_live_s3_sources',
+        'test_live_storage_move',
     }
 )
 
