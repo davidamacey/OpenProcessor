@@ -80,22 +80,24 @@ DROPPED = {
 
 
 def _tree(tmp_path: Path) -> tuple[Path, Path]:
+    """The install, and the two manifests the prune compares (the installer copies them before install_staged)."""
     inst = tmp_path / 'inst'
-    staging = tmp_path / 'staging'
+    manifests = tmp_path / 'manifests'
     inst.mkdir()
-    staging.mkdir()
-    (inst / 'release-manifest.txt').write_text(OLD_MANIFEST)
-    (staging / 'release-manifest.txt').write_text(NEW_MANIFEST)
+    manifests.mkdir()
+    (inst / 'release-manifest.txt').write_text(NEW_MANIFEST)
+    (manifests / 'old.txt').write_text(OLD_MANIFEST)
+    (manifests / 'new.txt').write_text(NEW_MANIFEST)
     for rel in OLD_FILES:
         (inst / rel).parent.mkdir(parents=True, exist_ok=True)
         (inst / rel).write_text(rel)
-    return inst, staging
+    return inst, manifests
 
 
-def _prune(shimmed: Shimmed, inst: Path, staging: Path, *, dry_run: bool = False):
+def _prune(shimmed: Shimmed, inst: Path, manifests: Path, *, dry_run: bool = False):
     script = (
         f'OP_SOURCE_ONLY=1 source "{SCRIPT}"; OP_DIR="{inst}"; OP_DRY_RUN={int(dry_run)}; '
-        f'prune_dropped_files "{staging}"'
+        f'prune_dropped_files "{manifests}/old.txt" "{manifests}/new.txt"'
     )
     return subprocess.run(
         ['bash', '-c', script],
@@ -116,24 +118,24 @@ def _present(inst: Path) -> set[str]:
 def test_exactly_the_files_the_new_manifest_drops_are_removed(
     shimmed: Shimmed, tmp_path: Path
 ) -> None:
-    inst, staging = _tree(tmp_path)
-    done = _prune(shimmed, inst, staging)
+    inst, manifests = _tree(tmp_path)
+    done = _prune(shimmed, inst, manifests)
     assert done.returncode == 0, done.stderr
     expected = (set(OLD_FILES) - DROPPED) | {'release-manifest.txt'}
     assert _present(inst) == expected
 
 
 def test_a_folder_the_removal_emptied_goes_too(shimmed: Shimmed, tmp_path: Path) -> None:
-    inst, staging = _tree(tmp_path)
-    _prune(shimmed, inst, staging)
+    inst, manifests = _tree(tmp_path)
+    _prune(shimmed, inst, manifests)
     assert not (inst / 'onnx_assets').exists()
     assert not (inst / 'export').exists()
     assert (inst / 'scripts' / 'lib').is_dir()
 
 
 def test_a_dry_run_lists_the_files_and_removes_none(shimmed: Shimmed, tmp_path: Path) -> None:
-    inst, staging = _tree(tmp_path)
-    done = _prune(shimmed, inst, staging, dry_run=True)
+    inst, manifests = _tree(tmp_path)
+    done = _prune(shimmed, inst, manifests, dry_run=True)
     assert done.returncode == 0, done.stderr
     assert _present(inst) == set(OLD_FILES) | {'release-manifest.txt'}
     for rel in DROPPED:
@@ -141,21 +143,54 @@ def test_a_dry_run_lists_the_files_and_removes_none(shimmed: Shimmed, tmp_path: 
 
 
 def test_an_install_without_a_manifest_loses_nothing(shimmed: Shimmed, tmp_path: Path) -> None:
-    inst, staging = _tree(tmp_path)
-    (inst / 'release-manifest.txt').unlink()
-    assert _prune(shimmed, inst, staging).returncode == 0
-    assert _present(inst) == set(OLD_FILES)
+    inst, manifests = _tree(tmp_path)
+    (manifests / 'old.txt').unlink()
+    assert _prune(shimmed, inst, manifests).returncode == 0
+    assert _present(inst) == set(OLD_FILES) | {'release-manifest.txt'}
 
 
 def test_a_manifest_path_that_leaves_the_install_is_never_followed(
     shimmed: Shimmed, tmp_path: Path
 ) -> None:
-    inst, staging = _tree(tmp_path)
+    inst, manifests = _tree(tmp_path)
     outside = tmp_path / 'outside.txt'
     outside.write_text('keep')
     (inst / 'release-manifest.txt').write_text(
         OLD_MANIFEST + '../outside.txt\n/etc/hostname\n.env\n'
     )
-    assert _prune(shimmed, inst, staging).returncode == 0
+    assert _prune(shimmed, inst, manifests).returncode == 0
     assert outside.read_text() == 'keep'
     assert (inst / '.env').is_file()
+
+
+def test_a_glob_with_no_folder_never_reaches_the_whole_install(
+    shimmed: Shimmed, tmp_path: Path
+) -> None:
+    """A manifest line `**` has an empty prefix: `find` of the install itself would list every file in it."""
+    inst, manifests = _tree(tmp_path)
+    for line in ('**', './**', '/**'):
+        (manifests / 'old.txt').write_text(OLD_MANIFEST + f'{line}\toptional\n')
+        assert _prune(shimmed, inst, manifests).returncode == 0
+        assert {'docker-compose.local.yml', 'scripts/lib/my_own_helper.sh', '.env'} <= _present(
+            inst
+        )
+        assert 'docker-compose.yml' in _present(inst)
+
+
+def test_nothing_below_a_symlinked_folder_is_removed(shimmed: Shimmed, tmp_path: Path) -> None:
+    inst, manifests = _tree(tmp_path)
+    outside = tmp_path / 'outside'
+    (outside / 'a').mkdir(parents=True)
+    (outside / 'a' / 'keep.txt').write_text('keep')
+    (outside / 'listed.txt').write_text('keep')
+    (inst / 'linked').symlink_to(outside)
+    (inst / 'onnx_assets' / 'deep').symlink_to(outside / 'a')
+    (inst / 'file-link').symlink_to(outside / 'listed.txt')
+    (manifests / 'old.txt').write_text(
+        OLD_MANIFEST + 'linked/listed.txt\nlinked/a/keep.txt\nlinked/**\nfile-link\n'
+    )
+    assert _prune(shimmed, inst, manifests).returncode == 0
+    assert (outside / 'a' / 'keep.txt').read_text() == 'keep'
+    assert (outside / 'listed.txt').read_text() == 'keep'
+    assert (inst / 'file-link').is_symlink()
+    assert not (inst / 'onnx_assets' / 'a').exists()

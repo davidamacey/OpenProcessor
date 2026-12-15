@@ -869,39 +869,57 @@ __op_define() {
         log_info "an earlier upgrade from ${label} stopped before it finished; resuming it, keeping the backup taken at ${dir}"
     }
 
-    # prune_dropped_files STAGING -> remove the files the installed release's manifest lists and the staged
-    # release's manifest does not (a file a release dropped or moved). install_staged only adds, so without this an
-    # upgraded install keeps every dropped file. Only files the installed manifest names: never .env, never a
-    # preserve-flagged file, never a path that leaves OP_DIR, never a file of the person's own. The backup
-    # (backup_install) already holds them, so --rollback and the undo put them back. A dry run prints the list.
+    # _path_has_symlink REL -> succeeds when REL, or a folder above it, under OP_DIR is a symlink: a removal
+    # through it would reach outside the install.
+    _path_has_symlink() {
+        local cur="" part
+        local -a parts=()
+        IFS=/ read -ra parts <<< "$1"
+        for part in "${parts[@]}"; do
+            cur="${cur:+${cur}/}${part}"
+            [[ -L "${OP_DIR}/${cur}" ]] && return 0
+        done
+        return 1
+    }
+
+    # prune_dropped_files OLD_MANIFEST NEW_MANIFEST -> remove the files OLD_MANIFEST (the manifest of the release
+    # that was installed) lists and NEW_MANIFEST (the release just installed) does not: a file a release dropped
+    # or moved. install_staged only adds, so without this an upgraded install keeps every dropped file. It runs
+    # after install_staged, so a stop in between leaves the old files in place beside the new ones, never neither.
+    # What goes: the regular files at the paths OLD_MANIFEST names (an edited copy too, unless it is flagged
+    # preserve) and every regular file under a `**` folder it names, unless NEW_MANIFEST still lists the path or a
+    # `**` folder above it. Never .env, release-manifest.txt, a file no manifest names, a symlink, a path with
+    # `..` or an absolute path, or anything below a symlinked folder. backup_install copied them all first, so
+    # --rollback and the undo put them back. A dry run prints the list.
     prune_dropped_files() {
-        local staging="$1" old="${OP_DIR}/release-manifest.txt" path flags prefix rel f dir
+        local old="$1" new="$2" path flags prefix rel f dir
         local -A still_shipped=()
-        local -a new_prefixes=() dropped=()
-        [[ -f "$old" ]] || return 0
+        local -a new_prefixes=() dropped=() gone=()
+        [[ -f "$old" && -f "$new" ]] || return 0
         while IFS=$'\t' read -r path flags; do
             if [[ "$path" == *'**' ]]; then
                 new_prefixes+=("${path%'**'}")
             else
                 still_shipped["$path"]=1
             fi
-        done < <(manifest_entries "${staging}/release-manifest.txt")
+        done < <(manifest_entries "$new")
         while IFS=$'\t' read -r path flags; do
             [[ "$flags" == *preserve* ]] && continue
             if [[ "$path" == *'**' ]]; then
                 prefix="${path%'**'}"
-                [[ "$prefix" != /* && "$prefix" != *..* && -d "${OP_DIR}/${prefix}" ]] || continue
+                prefix="${prefix%/}"
+                [[ -n "$prefix" && "$prefix" != . && "$prefix" != /* && "$prefix" != *..* ]] || continue
+                [[ -d "${OP_DIR}/${prefix}" ]] && ! _path_has_symlink "$prefix" || continue
                 while IFS= read -r -d '' f; do
                     dropped+=("${f#"${OP_DIR}"/}")
-                done < <(find "${OP_DIR}/${prefix}" -type f -print0)
+                done < <(find -P "${OP_DIR}/${prefix}" -type f -print0)
             else
                 dropped+=("$path")
             fi
         done < <(manifest_entries "$old")
-        local -a gone=()
         for rel in "${dropped[@]}"; do
-            [[ "$rel" == /* || "$rel" == *..* || "$rel" == .env || "$rel" == release-manifest.txt ]] && continue
-            [[ -f "${OP_DIR}/${rel}" && ! -L "${OP_DIR}/${rel}" ]] || continue
+            [[ -n "$rel" && "$rel" != /* && "$rel" != *..* && "$rel" != .env && "$rel" != release-manifest.txt ]] || continue
+            [[ -f "${OP_DIR}/${rel}" ]] && ! _path_has_symlink "$rel" || continue
             [[ -z "${still_shipped[$rel]:-}" ]] || continue
             for prefix in "${new_prefixes[@]}"; do
                 [[ "$rel" == "$prefix"* ]] && continue 2
@@ -4614,8 +4632,15 @@ EOF
                 _OP_UNDO_DIR="$bdir"
             fi
         fi
-        prune_dropped_files "${OP_DIR}/.install/staging"
+        # install_staged replaces the installed manifest and removes the staging folder, so both manifests the
+        # prune compares are copied first.
+        local old_manifest="${OP_DIR}/.install/old-manifest.txt" new_manifest="${OP_DIR}/.install/new-manifest.txt"
+        rm -f "$old_manifest" "$new_manifest"
+        [[ ! -f "${OP_DIR}/release-manifest.txt" ]] || cp -p "${OP_DIR}/release-manifest.txt" "$old_manifest"
+        cp -p "${OP_DIR}/.install/staging/release-manifest.txt" "$new_manifest"
         install_staged "${OP_DIR}/.install/staging"
+        prune_dropped_files "$old_manifest" "$new_manifest"
+        rm -f "$old_manifest" "$new_manifest"
 
         # Only now, from verified files, is any library sourced.
         # shellcheck source=scripts/lib/vlm_catalog.sh
