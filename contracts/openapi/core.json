@@ -7817,7 +7817,7 @@
             "description": "Successful Response"
           },
           "409": {
-            "description": "An export of this model name is already active, the name belongs to a model no upload created, or a home footprint runs no export worker (`feature_off`)"
+            "description": "An export of this model name is already active, the name belongs to a model no upload created"
           },
           "422": {
             "content": {
@@ -7931,7 +7931,7 @@
             "description": "Successful Response"
           },
           "409": {
-            "description": "An export of this model name is already active, the name belongs to a model no upload created, or a home footprint runs no export worker (`feature_off`)"
+            "description": "An export of this model name is already active, the name belongs to a model no upload created"
           },
           "422": {
             "content": {
@@ -11169,7 +11169,7 @@
             "description": "Successful Response"
           },
           "409": {
-            "description": "An export of this model name is already active, the name belongs to a model no upload created, or a home footprint runs no export worker (`feature_off`)"
+            "description": "An export of this model name is already active, the name belongs to a model no upload created"
           },
           "422": {
             "content": {
@@ -11285,7 +11285,7 @@
             "description": "Successful Response"
           },
           "409": {
-            "description": "An export of this model name is already active, the name belongs to a model no upload created, or a home footprint runs no export worker (`feature_off`)"
+            "description": "An export of this model name is already active, the name belongs to a model no upload created"
           },
           "422": {
             "content": {

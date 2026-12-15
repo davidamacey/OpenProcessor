@@ -1,4 +1,4 @@
-"""``GET {api_prefix}/system/capabilities`` and the ``feature_off`` refusal of the export routes."""
+"""``GET {api_prefix}/system/capabilities`` and the export routes' refusal when no worker listens."""
 
 from __future__ import annotations
 
@@ -67,19 +67,10 @@ def _export_app(monkeypatch: pytest.MonkeyPatch, footprint: str) -> TestClient:
     return TestClient(app)
 
 
-@pytest.mark.parametrize('footprint', ['tiny', 'small'])
-def test_an_export_on_a_home_footprint_without_a_worker_is_a_409_feature_off(
+@pytest.mark.parametrize('footprint', ['tiny', 'small', 'standard'])
+def test_an_export_without_a_worker_is_a_503_on_every_footprint(
     monkeypatch: pytest.MonkeyPatch, footprint: str
 ) -> None:
     response = _export_app(monkeypatch, footprint).post('/models/my_model/export', json={})
-    assert response.status_code == 409
-    detail = response.json()['detail']
-    assert (detail['error'], detail['reason']) == ('feature_off', 'footprint_off')
-    assert '--profile export' in detail['message']
-
-
-def test_an_export_on_the_standard_footprint_without_a_worker_stays_a_503(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    response = _export_app(monkeypatch, 'standard').post('/models/my_model/export', json={})
     assert response.status_code == 503
+    assert 'no consumer' in response.json()['detail']

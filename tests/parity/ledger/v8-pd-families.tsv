@@ -1,0 +1,4 @@
+# Lane v8-pd-families (plan 22 PD1): uploads are allowed on every footprint, so the home-footprint refusal tests become the every-footprint ones.
+tests/routers/test_capabilities_route.py::test_an_export_on_a_home_footprint_without_a_worker_is_a_409_feature_off	python: tests/routers/test_capabilities_route.py::test_an_export_without_a_worker_is_a_503_on_every_footprint
+tests/routers/test_capabilities_route.py::test_an_export_on_the_standard_footprint_without_a_worker_stays_a_503	python: tests/routers/test_capabilities_route.py::test_an_export_without_a_worker_is_a_503_on_every_footprint
+tests/services/test_system_capabilities.py::test_model_upload_is_off_on_home_footprints_and_names_the_command	python: tests/services/test_system_capabilities.py::test_model_upload_is_on_for_every_footprint

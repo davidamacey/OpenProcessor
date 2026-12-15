@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING, Final, Literal
 from src.config import get_settings
 from src.config.env import env_bool, env_optional_str
 from src.config.faces import FRAME_ENGINE_FACE_DETECTOR, FRAME_ENGINE_FACE_RECOGNISER, faces_enabled
-from src.config.footprint import HOME_FOOTPRINTS, footprint, value
+from src.config.footprint import footprint, value
 from src.config.installed_tiers import TIER_ORDER, installed_tiers
 from src.config.plate_text import PLATE_DETECTOR_MODEL, PLATE_READER_MODEL
 from src.config.video_engine import VideoEngineSettings
@@ -43,7 +43,6 @@ if TYPE_CHECKING:
 LOCAL_VLM_MIN_MEMORY_MIB: Final = 15 * 1024
 _BUILT_STATES: Final = frozenset({'ready', 'loading', 'unloading'})
 _ON_DEMAND_BUILT_STATE: Final = 'unavailable'
-_ENABLE_EXPORT_COMMAND: Final = 'docker compose --profile export up -d model-export-worker'
 
 
 @dataclass(frozen=True)
@@ -312,20 +311,8 @@ def _phone_upload(_facts: Facts) -> CapabilityFeature:
     return _on('phone_upload', 'The phone app can back up photos to this server.')
 
 
-def _model_upload(facts: Facts) -> CapabilityFeature:
-    name: CapabilityFeatureName = 'model_upload'
-    if facts.footprint in HOME_FOOTPRINTS:
-        return _off(name, 'footprint_off', export_off_words(facts.footprint))
-    return _on(name, 'A detector can be uploaded and built into an engine.')
-
-
-def export_off_words(footprint_name: str) -> str:
-    """The sentence of the refusal of a model upload or export when a home footprint has no
-    export worker running; it names the command that starts one."""
-    return (
-        f'Uploading and building models is off on the {footprint_name} footprint, which runs no '
-        f'export worker. Start one with: {_ENABLE_EXPORT_COMMAND}'
-    )
+def _model_upload(_facts: Facts) -> CapabilityFeature:
+    return _on('model_upload', 'A detector can be uploaded and built into an engine.')
 
 
 _RULES: Final[tuple[Callable[[Facts], CapabilityFeature], ...]] = (
@@ -429,7 +416,6 @@ __all__ = [
     'PlateTextStatus',
     'SystemCapabilities',
     'built_models',
-    'export_off_words',
     'features',
     'plate_text_status',
     'plate_text_status_of',
