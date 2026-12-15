@@ -29,7 +29,6 @@ services:
       - ./src:/app/src
       - ./scripts:/app/scripts
       - ./tests:/app/tests
-      - ./benchmarks:/app/benchmarks
       - ./test_images:/app/test_images
       - ./VERSION:/app/VERSION:ro
       - ./examples:/app/examples:ro

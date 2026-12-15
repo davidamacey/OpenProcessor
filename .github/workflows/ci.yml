@@ -609,14 +609,14 @@ jobs:
 
       # pre-commit builds the gitleaks and actionlint hooks from source and newer setup-go majors
       # set GOTOOLCHAIN=local, so this Go must satisfy the highest go.mod of those hooks
-      # (actionlint v1.7.12 needs 1.25+). A newer Go still builds benchmarks/ (its go.mod
+      # (actionlint v1.7.12 needs 1.25+). A newer Go still builds scripts/bench/ingest_go/ (its go.mod
       # declares 1.21 as the minimum).
       - uses: actions/setup-go@v7
         with:
           go-version: "1.25"
-          cache-dependency-path: benchmarks/go.mod
+          cache-dependency-path: scripts/bench/ingest_go/go.mod
 
-      - name: "Install golangci-lint (benchmarks/*.go hooks are `language: system`)"
+      - name: "Install golangci-lint (scripts/bench/ingest_go/*.go hooks are `language: system`)"
         run: |
           curl -sSfL https://raw.githubusercontent.com/golangci/golangci-lint/master/install.sh | \
             sh -s -- -b "$(go env GOPATH)/bin" v1.64.8

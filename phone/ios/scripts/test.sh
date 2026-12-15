@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The iOS app's checks, run on the Mac build host through tools/mac_build.sh:
+# The iOS app's checks, run on the Mac build host through scripts/dev/mac_build.sh:
 #
 #   phone/ios/scripts/test.sh [--probe] [--lint-only] [--dead-code-only] [--unit-only] [--skip-screens | --screens-only] [--ui-class <Name>]... [--only <state prefix>] [--device-udid <udid> --team <id>]
 #

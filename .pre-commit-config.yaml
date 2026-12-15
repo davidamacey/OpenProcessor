@@ -176,15 +176,15 @@ repos:
     hooks:
       - id: golangci-lint
         name: golangci-lint
-        entry: bash -c 'export PATH="$HOME/go/bin:$PATH" && cd benchmarks && for f in "$@"; do fname=$(basename "$f"); if [[ "$fname" == *"_batch"* ]]; then tag="batch"; else tag="single"; fi; golangci-lint run --build-tags "$tag" --config .golangci.yml "$fname" || exit 1; done' --
+        entry: bash -c 'export PATH="$HOME/go/bin:$PATH" && cd scripts/bench/ingest_go && for f in "$@"; do fname=$(basename "$f"); if [[ "$fname" == *"_batch"* ]]; then tag="batch"; else tag="single"; fi; golangci-lint run --build-tags "$tag" --config .golangci.yml "$fname" || exit 1; done' --
         language: system
-        files: ^benchmarks/.*\.go$
+        files: ^scripts/bench/ingest_go/.*\.go$
         types: [go]
       - id: go-build
         name: go-build
-        entry: bash -c 'cd benchmarks && for f in "$@"; do fname=$(basename "$f"); if [[ "$fname" == *"_batch"* ]]; then tag="batch"; else tag="single"; fi; go build -tags "$tag" -o /dev/null "$fname" || exit 1; done' --
+        entry: bash -c 'cd scripts/bench/ingest_go && for f in "$@"; do fname=$(basename "$f"); if [[ "$fname" == *"_batch"* ]]; then tag="batch"; else tag="single"; fi; go build -tags "$tag" -o /dev/null "$fname" || exit 1; done' --
         language: system
-        files: ^benchmarks/.*\.go$
+        files: ^scripts/bench/ingest_go/.*\.go$
         types: [go]
       - id: max-file-size
         name: File size (warn 700, fail 1000 unless cohesive; CLAUDE.md 400)
@@ -347,7 +347,7 @@ repos:
         entry: python3 scripts/codegen/check_unreferenced_files.py
         language: system
         pass_filenames: false
-        files: ^(scripts|docs|docker|examples|deploy|monitoring|config_templates|tools|pytorch_models|data|benchmarks|export)/|^(Makefile|README\.md|CONTRIBUTING\.md|CLAUDE\.md|INSTALLATION\.md|pyproject\.toml|docker-compose[^/]*\.yml)$|^\.github/
+        files: ^(scripts|docs|docker|examples|deploy|monitoring|config_templates|pytorch_models|data|export)/|^(Makefile|README\.md|CONTRIBUTING\.md|CLAUDE\.md|INSTALLATION\.md|pyproject\.toml|docker-compose[^/]*\.yml)$|^\.github/
 
       # mypy runs from the project interpreter so numpy, fastapi and pydantic types are
       # real (the isolated mirror hook saw none of them and passed vacuously). It falls
@@ -839,6 +839,5 @@ exclude: |
       pytorch_models/|
       models/.*\.(plan|onnx|engine|bin|pt)$|
       cache/|
-      benchmarks/results/|
       .*\.egg-info/
   )

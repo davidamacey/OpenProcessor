@@ -1,8 +1,8 @@
 #!/bin/bash
 # Build and test the iOS app on the Mac build host over ssh, and leave the Mac exactly as it was found.
 #
-#   tools/mac_build.sh [--dry-run] [--host <ssh host>] [--timeout <seconds>] [--results <dir>] <name> [command [args...]]
-#   tools/mac_build.sh --help
+#   scripts/dev/mac_build.sh [--dry-run] [--host <ssh host>] [--timeout <seconds>] [--results <dir>] <name> [command [args...]]
+#   scripts/dev/mac_build.sh --help
 #
 # <name>      a short name for this run (lower-case letters, digits, dashes; a branch name with its slash turned
 #             into a dash is fine). It names the scratch folder ~/op-build/<name> on the Mac, the simulators
@@ -41,7 +41,7 @@ HOST=${OP_MAC_HOST:-macstudio}
 TIMEOUT_S=${OP_MAC_TIMEOUT_S:-3000}
 RESULTS=""
 DRY=0
-REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 SHIP_PATHS=(phone engine contracts)
 SSH=(ssh -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=30 -o ServerAliveCountMax=4)
 

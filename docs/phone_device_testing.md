@@ -114,11 +114,11 @@ repository yet: you make the App Store Connect record yourself.
 
 ### Install from a build Mac without opening Xcode
 
-`tools/mac_build.sh` builds on a Mac over ssh and cleans up after itself (its header says how). With the phone on a cable,
+`scripts/dev/mac_build.sh` builds on a Mac over ssh and cleans up after itself (its header says how). With the phone on a cable,
 unlocked, Developer Mode on:
 
 ```bash
-tools/mac_build.sh <name> phone/ios/scripts/install_device.sh --device-udid <udid> --team <team id>
+scripts/dev/mac_build.sh <name> phone/ios/scripts/install_device.sh --device-udid <udid> --team <team id>
 ```
 
 `<udid>` is the phone's in `xcrun devicectl list devices`; `<team id>` is your Apple development team. It builds the
@@ -134,7 +134,7 @@ the signing key and Xcode stops with `errSecInternalComponent`. No password is t
 The UI tests run on the same phone in stub mode (bundled public samples, nothing of the phone's library is read):
 
 ```bash
-tools/mac_build.sh <name> phone/ios/scripts/test.sh --device-udid <udid> --team <team id> --ui-class HdrUITests --ui-class LiveTextUITests
+scripts/dev/mac_build.sh <name> phone/ios/scripts/test.sh --device-udid <udid> --team <team id> --ui-class HdrUITests --ui-class LiveTextUITests
 ```
 
 The phone must stay unlocked and awake for the whole run (a few minutes); Xcode waits when it locks. The app and the
@@ -193,7 +193,7 @@ Open items for a session with the owner's iPhone on a cable (an iPhone 14 Pro on
 1. Plug in, unlock, and under Settings > Display & Brightness > Auto-Lock choose Never for the session (put it back
    after). Developer Mode stays on. The Mac's login keychain must have been unlocked once (see above).
 2. Device UI rows, from the repository root:
-   `tools/mac_build.sh c-device phone/ios/scripts/test.sh --device-udid <udid> --team <team id> --ui-class HdrUITests --ui-class LiveTextUITests`.
+   `scripts/dev/mac_build.sh c-device phone/ios/scripts/test.sh --device-udid <udid> --team <team id> --ui-class HdrUITests --ui-class LiveTextUITests`.
    Last result (6 Dec, iPhone 14 Pro, iOS 27.2): the Live Text test passes. The HDR badge failures were the sample: a probe
    with `UIImageReader` (`prefersHighDynamicRange`, the app's own setting) read the real gain-map files as HDR
    (`apple_gainmap_v1.jpg`, `seine_sdr_gainmap_srgb.jpg`, both AVIFs) and the 16x16 `gainmap_hevc_16x16.heic` as standard

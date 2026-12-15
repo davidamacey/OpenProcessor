@@ -3,7 +3,7 @@
 // Ingest Benchmark - High-performance parallel image ingestion benchmark
 //
 // Usage:
-//   go run ingest_benchmark.go -dir /path/to/images -workers 64 -clear
+//   go run ingest_benchmark.go -dir /path/to/images -workers 64
 //
 // This script:
 // - Recursively finds all images in a directory
@@ -38,8 +38,9 @@ type Config struct {
 	APIPort         int
 	Workers         int
 	Timeout         time.Duration
-	ClearIndex      bool
 	ReportEvery     int
+	APIKey          string
+	OutDir          string
 	LogFile         string
 	EnableDetection bool
 	EnableFaces     bool
@@ -189,6 +190,7 @@ func ingestImage(client *http.Client, url string, imagePath string, config *Conf
 		return 0, err
 	}
 	req.Header.Set("Content-Type", writer.FormDataContentType())
+	req.Header.Set("Authorization", "Bearer "+config.APIKey)
 
 	start := time.Now()
 	resp, err := client.Do(req)
@@ -206,132 +208,6 @@ func ingestImage(client *http.Client, url string, imagePath string, config *Conf
 	}
 
 	return latency, nil
-}
-
-func clearIndexes(opensearchPort int) error {
-	osURL := fmt.Sprintf("http://localhost:%d", opensearchPort)
-	indexes := []string{"visual_search_global", "visual_search_faces", "visual_search_vehicles", "visual_search_people"}
-	client := &http.Client{Timeout: 30 * time.Second}
-
-	// Delete existing indexes
-	for _, index := range indexes {
-		req, _ := http.NewRequest("DELETE", osURL+"/"+index, nil)
-		resp, err := client.Do(req)
-		if err != nil {
-			continue
-		}
-		resp.Body.Close()
-	}
-	logger.Println("[SETUP] Deleted OpenSearch indexes")
-
-	// Create indexes with proper k-NN mappings
-	logger.Println("[SETUP] Creating indexes with k-NN vector mappings...")
-
-	// Global index (CLIP embeddings)
-	globalMapping := `{
-		"settings": {
-			"index": {
-				"number_of_shards": 1,
-				"number_of_replicas": 0,
-				"knn": true,
-				"refresh_interval": "-1"
-			}
-		},
-		"mappings": {
-			"properties": {
-				"image_id": { "type": "keyword" },
-				"image_path": { "type": "keyword" },
-				"global_embedding": {
-					"type": "knn_vector",
-					"dimension": 512,
-					"method": {
-						"name": "hnsw",
-						"space_type": "cosinesimil",
-						"engine": "faiss",
-						"parameters": { "ef_construction": 512, "m": 16 }
-					}
-				},
-				"imohash": { "type": "keyword" },
-				"file_size_bytes": { "type": "long" },
-				"width": { "type": "integer" },
-				"height": { "type": "integer" },
-				"duplicate_group_id": { "type": "keyword" },
-				"metadata": { "type": "object", "enabled": true },
-				"indexed_at": { "type": "date" }
-			}
-		}
-	}`
-
-	// Faces index (ArcFace embeddings)
-	facesMapping := `{
-		"settings": {
-			"index": {
-				"number_of_shards": 1,
-				"number_of_replicas": 0,
-				"knn": true,
-				"refresh_interval": "-1"
-			}
-		},
-		"mappings": {
-			"properties": {
-				"face_id": { "type": "keyword" },
-				"image_id": { "type": "keyword" },
-				"image_path": { "type": "keyword" },
-				"embedding": {
-					"type": "knn_vector",
-					"dimension": 512,
-					"method": {
-						"name": "hnsw",
-						"space_type": "cosinesimil",
-						"engine": "faiss",
-						"parameters": { "ef_construction": 512, "m": 16 }
-					}
-				},
-				"box": { "type": "float" },
-				"landmarks": {
-					"type": "object",
-					"properties": {
-						"left_eye": { "type": "float" },
-						"right_eye": { "type": "float" },
-						"nose": { "type": "float" },
-						"left_mouth": { "type": "float" },
-						"right_mouth": { "type": "float" }
-					}
-				},
-				"confidence": { "type": "float" },
-				"quality_score": { "type": "float" },
-				"person_id": { "type": "keyword" },
-				"person_name": { "type": "keyword" },
-				"indexed_at": { "type": "date" }
-			}
-		}
-	}`
-
-	// Create global index
-	req, _ := http.NewRequest("PUT", osURL+"/visual_search_global", strings.NewReader(globalMapping))
-	req.Header.Set("Content-Type", "application/json")
-	resp, err := client.Do(req)
-	if err != nil {
-		logger.Printf("[SETUP] Warning: failed to create global index: %v\n", err)
-	} else {
-		resp.Body.Close()
-		logger.Println("[SETUP] Created visual_search_global with k-NN mapping")
-	}
-
-	// Create faces index
-	req, _ = http.NewRequest("PUT", osURL+"/visual_search_faces", strings.NewReader(facesMapping))
-	req.Header.Set("Content-Type", "application/json")
-	resp, err = client.Do(req)
-	if err != nil {
-		logger.Printf("[SETUP] Warning: failed to create faces index: %v\n", err)
-	} else {
-		resp.Body.Close()
-		logger.Println("[SETUP] Created visual_search_faces with k-NN mapping")
-	}
-
-	time.Sleep(1 * time.Second)
-	logger.Println("[SETUP] Indexes ready for ingestion")
-	return nil
 }
 
 func worker(_ int, jobs <-chan string, stats *Stats, config *Config, wg *sync.WaitGroup) {
@@ -487,11 +363,6 @@ func runBenchmark(config *Config) (*Result, error) {
 	}
 
 	logger.Printf("[SCAN] Found %d images in %.2f seconds\n", len(images), scanTime)
-
-	// Clear indexes if requested
-	if config.ClearIndex {
-		_ = clearIndexes(4607)
-	}
 
 	// Initialize stats
 	stats := &Stats{
@@ -667,9 +538,8 @@ func main() {
 	flag.IntVar(&config.APIPort, "port", 4603, "API port")
 	flag.IntVar(&config.Workers, "workers", 64, "Number of concurrent workers")
 	flag.DurationVar(&config.Timeout, "timeout", 120*time.Second, "Request timeout")
-	flag.BoolVar(&config.ClearIndex, "clear", false, "Clear OpenSearch indexes before starting")
 	flag.IntVar(&config.ReportEvery, "report", 10, "Report progress every N seconds")
-	flag.StringVar(&config.LogFile, "log", "", "Log file path (default: benchmarks/results/ingest_<timestamp>.log)")
+	flag.StringVar(&config.LogFile, "log", "", "Log file path (default: <out>/ingest_<timestamp>.log)")
 
 	// Pipeline control flags
 	flag.BoolVar(&config.EnableDetection, "detection", true, "Enable YOLO object detection")
@@ -677,6 +547,8 @@ func main() {
 	flag.BoolVar(&config.EnableClip, "clip", true, "Enable CLIP image embedding (MobileCLIP)")
 	flag.BoolVar(&config.EnableOCR, "ocr", false, "Enable OCR text extraction (disabled by default)")
 
+	flag.StringVar(&config.APIKey, "api-key", os.Getenv("OP_API_KEY"), "API key sent as a bearer token (default: $OP_API_KEY; a flag value shows in the process list)")
+	flag.StringVar(&config.OutDir, "out", ".claude/tmp/bench_results", "Folder for the log and the result JSON")
 	flag.Parse()
 
 	if config.Directory == "" {
@@ -685,10 +557,19 @@ func main() {
 		os.Exit(1)
 	}
 
+	if config.APIKey == "" {
+		fmt.Fprintln(os.Stderr, "set OP_API_KEY (or -api-key): every route but the probes needs a key")
+		os.Exit(2)
+	}
+	if err := os.MkdirAll(config.OutDir, 0o755); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+
 	// Setup logging
 	timestamp := time.Now().Format("20060102_150405")
 	if config.LogFile == "" {
-		config.LogFile = fmt.Sprintf("benchmarks/results/ingest_%s.log", timestamp)
+		config.LogFile = fmt.Sprintf("%s/ingest_%s.log", config.OutDir, timestamp)
 	}
 	setupLogging(config.LogFile)
 	defer closeLogging()
@@ -702,7 +583,7 @@ func main() {
 	printResult(result)
 
 	// Save JSON results
-	resultFile := fmt.Sprintf("benchmarks/results/ingest_%s.json", timestamp)
+	resultFile := fmt.Sprintf("%s/ingest_%s.json", config.OutDir, timestamp)
 	jsonBytes, err := json.MarshalIndent(result, "", "  ")
 	if err != nil {
 		logger.Printf("[ERROR] Failed to marshal results: %v\n", err)

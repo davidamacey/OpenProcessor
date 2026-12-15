@@ -26,7 +26,7 @@ COMPOSE = docker compose $(COMPOSE_FILE_FLAGS)
 DEV_COMPOSE_FLAGS := $(if $(findstring -f ./docker-compose.local.yml,$(COMPOSE_FILE_FLAGS)),$(subst -f ./docker-compose.local.yml,-f deploy/compose/docker-compose.gpu-arbiter.yml -f ./docker-compose.local.yml,$(COMPOSE_FILE_FLAGS)),$(COMPOSE_FILE_FLAGS) -f deploy/compose/docker-compose.gpu-arbiter.yml)
 DEV_COMPOSE = docker compose $(DEV_COMPOSE_FLAGS) --profile curation --profile segmenter --profile vlm --profile training
 # The curation services `curation-up SERVICES=...` accepts (the evaluator is on demand).
-CURATION_SERVICES := curation-detection-worker curation-vlm-worker curation-auto-label-worker curation-assist-loop-worker curation-evaluator
+CURATION_SERVICES := curation-detection-worker curation-vlm-worker curation-auto-label-worker curation-assist-loop-worker curation-probe-worker curation-evaluator
 V := .venv/bin
 # Prefer the project venv's interpreter when it exists; fall back to
 # system python3 for a fresh checkout that hasn't created .venv yet.
@@ -37,7 +37,9 @@ API_SERVICE := api-py
 # One-shot export-image container: the converters and the export scripts are not in the API image.
 EXPORT_RUN = $(COMPOSE) run --rm --no-deps -T model-export
 AUTO_LABEL_SERVICE := curation-auto-label-worker
-BENCHMARK_DIR := benchmarks
+# The key goes to curl on stdin as a header file (curl -H @-, https://curl.se/docs/manpage.html#-H), so it never
+# shows in the process list; ab has no such option and takes the header on its command line.
+API_CURL = printf 'Authorization: Bearer %s\n' "$$OP_API_KEY" | curl -H @-
 SCRIPTS_DIR := scripts
 
 # Load ports (and any other overrides) from .env if present, so a shared
@@ -245,52 +247,56 @@ download-test-images: ## Download the two public COCO val2017 sample images into
 	@mkdir -p test_images
 	@$(PYTHON) scripts/datasets/fetch_test_images.py
 
+.PHONY: require-api-key
+require-api-key:
+	@test -n "$$OP_API_KEY" || { echo "set OP_API_KEY to your API key (Cropwright, Account, API keys): every route but the probes needs one"; exit 1; }
+
 .PHONY: test-detect
-test-detect: ## Test object detection endpoint
-	curl -X POST http://localhost:$(API_PORT)/detect -F "image=@test_images/coco/000000001584.jpg" | jq
+test-detect: require-api-key ## Test object detection endpoint
+	$(API_CURL) -X POST http://localhost:$(API_PORT)/detect -F "image=@test_images/coco/000000001584.jpg" | jq
 
 .PHONY: test-faces-quick
-test-faces-quick: ## Quick face recognition test (single image)
-	curl -X POST http://localhost:$(API_PORT)/v1/faces/recognize -F "image=@test_images/coco/000000011051.jpg" | jq
+test-faces-quick: require-api-key ## Quick face recognition test (single image)
+	$(API_CURL) -X POST http://localhost:$(API_PORT)/v1/faces/recognize -F "image=@test_images/coco/000000011051.jpg" | jq
 
 .PHONY: test-embed
-test-embed: ## Test embedding endpoints
-	curl -X POST http://localhost:$(API_PORT)/embed/image -F "image=@test_images/coco/000000001584.jpg" | jq
+test-embed: require-api-key ## Test embedding endpoints
+	$(API_CURL) -X POST http://localhost:$(API_PORT)/embed/image -F "image=@test_images/coco/000000001584.jpg" | jq
 
 .PHONY: test-ocr
-test-ocr: ## Test OCR endpoint
-	curl -X POST http://localhost:$(API_PORT)/ocr/predict -F "image=@test_images/ocr-synthetic/caution_sign.jpg" | jq
+test-ocr: require-api-key ## Test OCR endpoint
+	$(API_CURL) -X POST http://localhost:$(API_PORT)/ocr/predict -F "image=@test_images/ocr-synthetic/caution_sign.jpg" | jq
 
 .PHONY: test-analyze
-test-analyze: ## Test combined analysis
-	curl -X POST http://localhost:$(API_PORT)/analyze -F "image=@test_images/coco/000000011051.jpg" | jq
+test-analyze: require-api-key ## Test combined analysis
+	$(API_CURL) -X POST http://localhost:$(API_PORT)/analyze -F "image=@test_images/coco/000000011051.jpg" | jq
 
 .PHONY: test-search
-test-search: ## Test image search
-	curl -X POST http://localhost:$(API_PORT)/search/image -F "image=@test_images/coco/000000001584.jpg" | jq
+test-search: require-api-key ## Test image search
+	$(API_CURL) -X POST http://localhost:$(API_PORT)/search/image -F "image=@test_images/coco/000000001584.jpg" | jq
 
 .PHONY: test-ingest
-test-ingest: ## Test image ingestion
-	curl -X POST http://localhost:$(API_PORT)/ingest -F "image=@test_images/coco/000000001584.jpg" | jq
+test-ingest: require-api-key ## Test image ingestion
+	$(API_CURL) -X POST http://localhost:$(API_PORT)/ingest -F "image=@test_images/coco/000000001584.jpg" | jq
 
 .PHONY: test-verify
-test-verify: ## Test face verification (1:1 comparison)
-	curl -X POST http://localhost:$(API_PORT)/faces/verify -F "image1=@test_images/coco/000000011051.jpg" -F "image2=@test_images/coco/000000011051.jpg" | jq
+test-verify: require-api-key ## Test face verification (1:1 comparison)
+	$(API_CURL) -X POST http://localhost:$(API_PORT)/faces/verify -F "image1=@test_images/coco/000000011051.jpg" -F "image2=@test_images/coco/000000011051.jpg" | jq
 
 .PHONY: test-embed-text
-test-embed-text: ## Test text embedding
-	curl -X POST http://localhost:$(API_PORT)/embed/text -H "Content-Type: application/json" -d '{"text": "a red double-decker bus"}' | jq
+test-embed-text: require-api-key ## Test text embedding
+	$(API_CURL) -X POST http://localhost:$(API_PORT)/embed/text -H "Content-Type: application/json" -d '{"text": "a red double-decker bus"}' | jq
 
 .PHONY: test-embed-boxes
-test-embed-boxes: ## Test bounding box crop embeddings
-	curl -X POST http://localhost:$(API_PORT)/embed/boxes -F "image=@test_images/coco/000000011051.jpg" -F 'boxes=[[0.09,0.27,0.87,0.98],[0.57,0.05,0.89,0.98]]' | jq '{num_boxes: .num_boxes, status: .status, embedding_dims: (.boxes[0].embedding | length), total_time_ms: .total_time_ms}'
+test-embed-boxes: require-api-key ## Test bounding box crop embeddings
+	$(API_CURL) -X POST http://localhost:$(API_PORT)/embed/boxes -F "image=@test_images/coco/000000011051.jpg" -F 'boxes=[[0.09,0.27,0.87,0.98],[0.57,0.05,0.89,0.98]]' | jq '{num_boxes: .num_boxes, status: .status, embedding_dims: (.boxes[0].embedding | length), total_time_ms: .total_time_ms}'
 
 .PHONY: test-analyze-full
-test-analyze-full: ## Test combined analysis with all embeddings
-	curl -X POST "http://localhost:$(API_PORT)/analyze?include_embedding=true&include_face_embeddings=true" -F "image=@test_images/coco/000000011051.jpg" | jq '{status, image, num_detections, num_faces, global_embedding_dims: (.global_embedding | length), embedding_norm, detection_embeddings: [.detections[] | {class_name, confidence, embedding_dims: (.embedding | length)}], face_embeddings: [.faces[] | {score, embedding_dims: (.embedding | length)}], ocr_texts: .ocr.num_texts, total_time_ms}'
+test-analyze-full: require-api-key ## Test combined analysis with all embeddings
+	$(API_CURL) -X POST "http://localhost:$(API_PORT)/analyze?include_embedding=true&include_face_embeddings=true" -F "image=@test_images/coco/000000011051.jpg" | jq '{status, image, num_detections, num_faces, global_embedding_dims: (.global_embedding | length), embedding_norm, detection_embeddings: [.detections[] | {class_name, confidence, embedding_dims: (.embedding | length)}], face_embeddings: [.faces[] | {score, embedding_dims: (.embedding | length)}], ocr_texts: .ocr.num_texts, total_time_ms}'
 
 .PHONY: test-all
-test-all: ## Run all endpoint tests
+test-all: require-api-key ## Run all endpoint tests
 	@echo "Testing all endpoints..."
 	$(MAKE) test-detect
 	$(MAKE) test-faces
@@ -399,69 +405,59 @@ BENCH_REQUESTS := 1000
 TEST_IMAGE := test_images/coco/000000001584.jpg
 
 .PHONY: bench-detect
-bench-detect: ## Benchmark detection endpoint with wrk
+bench-detect: require-api-key ## Benchmark detection endpoint with wrk
 	@echo "Benchmarking /detect ($(BENCH_DURATION), $(BENCH_CLIENTS) clients)..."
 	@which wrk > /dev/null 2>&1 || (echo "Install wrk: apt install wrk"; exit 1)
-	@echo "POST http://localhost:$(API_PORT)/detect" > /tmp/bench_detect.lua
-	@echo 'wrk.method = "POST"' >> /tmp/bench_detect.lua
-	@echo 'wrk.body = ""' >> /tmp/bench_detect.lua
-	@echo 'wrk.headers["Content-Type"] = "multipart/form-data"' >> /tmp/bench_detect.lua
-	wrk -t4 -c$(BENCH_CLIENTS) -d$(BENCH_DURATION) -s $(BENCHMARK_DIR)/scripts/detect.lua http://localhost:$(API_PORT)/detect
+	wrk -t4 -c$(BENCH_CLIENTS) -d$(BENCH_DURATION) -s scripts/bench/wrk/detect.lua http://localhost:$(API_PORT)/detect
 
 .PHONY: bench-faces
-bench-faces: ## Benchmark face recognition with ab
+bench-faces: require-api-key ## Benchmark face recognition with ab
 	@echo "Benchmarking /faces/recognize ($(BENCH_REQUESTS) requests, $(BENCH_CLIENTS) concurrent)..."
 	@which ab > /dev/null 2>&1 || (echo "Install ab: apt install apache2-utils"; exit 1)
 	ab -n $(BENCH_REQUESTS) -c $(BENCH_CLIENTS) -p $(TEST_IMAGE) -T "image/jpeg" \
+		-H "Authorization: Bearer $$OP_API_KEY" \
 		http://localhost:$(API_PORT)/faces/recognize
 
 .PHONY: bench-embed
-bench-embed: ## Benchmark image embedding with ab
+bench-embed: require-api-key ## Benchmark image embedding with ab
 	@echo "Benchmarking /embed/image ($(BENCH_REQUESTS) requests, $(BENCH_CLIENTS) concurrent)..."
 	ab -n $(BENCH_REQUESTS) -c $(BENCH_CLIENTS) -p $(TEST_IMAGE) -T "image/jpeg" \
+		-H "Authorization: Bearer $$OP_API_KEY" \
 		http://localhost:$(API_PORT)/embed/image
 
 .PHONY: bench-ingest
-bench-ingest: ## Benchmark image ingestion with ab
+bench-ingest: require-api-key ## Benchmark image ingestion with ab
 	@echo "Benchmarking /ingest ($(BENCH_REQUESTS) requests, $(BENCH_CLIENTS) concurrent)..."
 	ab -n $(BENCH_REQUESTS) -c $(BENCH_CLIENTS) -p $(TEST_IMAGE) -T "image/jpeg" \
+		-H "Authorization: Bearer $$OP_API_KEY" \
 		http://localhost:$(API_PORT)/ingest
 
 .PHONY: bench-search
-bench-search: ## Benchmark image search with ab
+bench-search: require-api-key ## Benchmark image search with ab
 	@echo "Benchmarking /search/image ($(BENCH_REQUESTS) requests, $(BENCH_CLIENTS) concurrent)..."
 	ab -n $(BENCH_REQUESTS) -c $(BENCH_CLIENTS) -p $(TEST_IMAGE) -T "image/jpeg" \
+		-H "Authorization: Bearer $$OP_API_KEY" \
 		http://localhost:$(API_PORT)/search/image
 
 .PHONY: bench-quick
-bench-quick: ## Quick benchmark of all endpoints (1000 requests each)
+bench-quick: require-api-key ## Quick benchmark of all endpoints (1000 requests each)
 	@echo "==================================================================================="
 	@echo "Quick Benchmark - All Endpoints"
 	@echo "==================================================================================="
 	@echo ""
 	@echo "--- /detect ---"
-	@curl -s -w "Time: %{time_total}s\n" -o /dev/null -X POST http://localhost:$(API_PORT)/detect -F "image=@$(TEST_IMAGE)"
+	@$(API_CURL) -s -w "Time: %{time_total}s\n" -o /dev/null -X POST http://localhost:$(API_PORT)/detect -F "image=@$(TEST_IMAGE)"
 	@echo ""
 	@echo "--- /faces/recognize ---"
-	@curl -s -w "Time: %{time_total}s\n" -o /dev/null -X POST http://localhost:$(API_PORT)/faces/recognize -F "image=@$(TEST_IMAGE)"
+	@$(API_CURL) -s -w "Time: %{time_total}s\n" -o /dev/null -X POST http://localhost:$(API_PORT)/faces/recognize -F "image=@$(TEST_IMAGE)"
 	@echo ""
 	@echo "--- /embed/image ---"
-	@curl -s -w "Time: %{time_total}s\n" -o /dev/null -X POST http://localhost:$(API_PORT)/embed/image -F "image=@$(TEST_IMAGE)"
+	@$(API_CURL) -s -w "Time: %{time_total}s\n" -o /dev/null -X POST http://localhost:$(API_PORT)/embed/image -F "image=@$(TEST_IMAGE)"
 	@echo ""
 	@echo "--- /ocr/predict ---"
-	@curl -s -w "Time: %{time_total}s\n" -o /dev/null -X POST http://localhost:$(API_PORT)/ocr/predict -F "image=@$(TEST_IMAGE)"
+	@$(API_CURL) -s -w "Time: %{time_total}s\n" -o /dev/null -X POST http://localhost:$(API_PORT)/ocr/predict -F "image=@$(TEST_IMAGE)"
 	@echo ""
 	@echo "Quick benchmark complete."
-
-.PHONY: bench-results
-bench-results: ## Show recent benchmark results
-	@echo "Recent benchmark results:"
-	@ls -lt $(BENCHMARK_DIR)/results/ 2>/dev/null | head -n 10 || echo "No results yet"
-
-.PHONY: bench-python
-bench-python: layout-guard ## Run Python benchmark script with httpx
-	@echo "Running Python benchmark..."
-	$(COMPOSE) exec $(API_SERVICE) python /app/benchmarks/scripts/benchmark.py
 
 # ==================================================================================
 # Model Management
@@ -507,8 +503,7 @@ profile-api: layout-guard ## Profile API with py-spy (DURATION=30, OUTPUT=profil
 .PHONY: resize-images
 resize-images: ## Resize images for testing (SOURCE_DIR, OUTPUT_DIR, SIZE)
 	@echo "Resizing images..."
-	@. .venv/bin/activate && python scripts/resize_images.py \
-		--source $${SOURCE_DIR:-test_images} \
+	@$(PYTHON) scripts/resize_images.py $${SOURCE_DIR:-test_images} \
 		--output $${OUTPUT_DIR:-test_images_resized} \
 		--size $${SIZE:-640}
 
@@ -684,11 +679,11 @@ download-face-test-data: ## Download LFW and WIDER Face test datasets
 # ==================================================================================
 
 .PHONY: test-faces
-test-faces: ## Test face detection + recognition (SCRFD + ArcFace)
+test-faces: require-api-key ## Test face detection + recognition (SCRFD + ArcFace)
 	@./tests/test_endpoints.sh faces
 
 .PHONY: test-endpoints
-test-endpoints: download-test-images ## Run ALL endpoint integration tests
+test-endpoints: require-api-key download-test-images ## Run ALL endpoint integration tests
 	@./tests/test_endpoints.sh all
 
 .PHONY: test-models
@@ -778,12 +773,6 @@ clean-logs: ## Clear Docker logs
 	$(COMPOSE) down
 	@docker system prune -f
 
-.PHONY: clean-bench
-clean-bench: ## Remove benchmark results
-	@echo "Removing benchmark results..."
-	@rm -rf $(BENCHMARK_DIR)/results/*
-	@echo "Benchmark results cleared."
-
 # ==================================================================================
 # Documentation
 # ==================================================================================
@@ -832,41 +821,6 @@ docs-screenshots: ## Capture the Cropwright docs screenshots (OP_CROPWRIGHT_URL=
 
 .PHONY: docs
 docs: info ## Alias for info
-
-# ==================================================================================
-# Reference Repositories (for attribution and development)
-# ==================================================================================
-
-.PHONY: clone-refs-essential
-clone-refs-essential: ## Clone essential reference repos (ultralytics-end2end, ml-mobileclip)
-	@echo "Cloning essential reference repositories..."
-	@bash $(SCRIPTS_DIR)/clone_reference_repos.sh --essential
-
-.PHONY: clone-refs-recommended
-clone-refs-recommended: ## Clone essential + recommended reference repos
-	@echo "Cloning recommended reference repositories..."
-	@bash $(SCRIPTS_DIR)/clone_reference_repos.sh --recommended
-
-.PHONY: clone-refs-all
-clone-refs-all: ## Clone all reference repositories
-	@echo "Cloning all reference repositories..."
-	@bash $(SCRIPTS_DIR)/clone_reference_repos.sh --all
-
-.PHONY: clone-refs-list
-clone-refs-list: ## List available reference repos and their status
-	@bash $(SCRIPTS_DIR)/clone_reference_repos.sh --list
-
-.PHONY: clone-ref
-clone-ref: ## Clone a specific reference repo (usage: make clone-ref REPO=ultralytics-end2end)
-	@if [ -z "$(REPO)" ]; then \
-		echo "Error: REPO parameter required"; \
-		echo "Usage: make clone-ref REPO=repo_name"; \
-		echo ""; \
-		echo "Available repos:"; \
-		bash $(SCRIPTS_DIR)/clone_reference_repos.sh --list; \
-		exit 1; \
-	fi
-	@bash $(SCRIPTS_DIR)/clone_reference_repos.sh --repo $(REPO)
 
 # ==================================================================================
 # Curation subsystem — EXPERIMENTAL, opt-in compose profile
@@ -953,7 +907,7 @@ curation-seed: sample-coco ## Seed a demo curation dataset from the public COCO 
         logs logs-api status health ps \
         test-detect test-faces test-verify test-embed test-embed-text test-embed-boxes test-ocr test-analyze test-analyze-full test-search test-ingest test-all \
         test-api-health test \
-        bench-quick bench-detect bench-faces bench-embed bench-ingest bench-search bench-results bench-python \
+        bench-quick bench-detect bench-faces bench-embed bench-ingest bench-search \
         models-list models-status \
         shell-api profile-api resize-images test-create-images \
         api-upload-model api-export-status api-exports api-models \
@@ -962,8 +916,7 @@ curation-seed: sample-coco ## Seed a demo curation dataset from the public COCO 
         download-face-test-data download-test-images \
         open-grafana open-prometheus gpu gpu-watch \
         check-all \
-        clean clean-all clean-logs clean-bench \
+        clean clean-all clean-logs \
         info docs docs-build \
-        clone-refs-essential clone-refs-recommended clone-refs-all clone-refs-list clone-ref \
         dev-up dev-monitoring-up dev-down dev-restart dev-ps curation-up curation-down curation-logs curation-status curation-seed \
         sample-coco sample-coco-readme sample-coco-cars sample-coco-import sample-plates sample-clean

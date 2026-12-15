@@ -1,5 +1,5 @@
 # Shared by test.sh and screens.sh (sourced, never run): the environment, the Gradle call, and the counts.
-# On the Mac build host tools/mac_build.sh sets OP_BUILD_ROOT, OP_RESULTS_DIR, TMPDIR and CARGO_TARGET_DIR; the
+# On the Mac build host scripts/dev/mac_build.sh sets OP_BUILD_ROOT, OP_RESULTS_DIR, TMPDIR and CARGO_TARGET_DIR; the
 # Gradle home and the emulator's home go inside OP_BUILD_ROOT, so the build host's cleanup removes them.
 # shellcheck shell=bash
 

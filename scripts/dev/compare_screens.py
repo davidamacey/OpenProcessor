@@ -3,7 +3,7 @@
 
 ``phone/ios/scripts/screens.sh`` and ``test.sh`` leave one PNG per screen, state, text size and orientation in
 ``$OP_RESULTS_DIR/screens/<device>/`` together with ``simulator.json`` (the device and runtime that took them);
-``tools/mac_build.sh`` copies that folder back to the Linux host, where this script runs (the Mac needs nothing
+``scripts/dev/mac_build.sh`` copies that folder back to the Linux host, where this script runs (the Mac needs nothing
 installed). The references are ``phone/ios/screens/reference/<device>/``: the same file names, and ``reference.json``
 naming the one device and runtime they were taken on. Pictures from another device or runtime are not comparable
 (layout and text rendering differ), and a run that cannot be compared fails, it never passes by default.

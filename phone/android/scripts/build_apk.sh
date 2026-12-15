@@ -9,7 +9,7 @@
 # (https://developer.android.com/studio/publish/app-signing#debug-mode), so it installs with `adb install`
 # or by opening the file on the phone, and it is the build that trusts the certificate authority an install
 # made for itself (app/src/main/res/xml/network_security_config.xml). Runs on the Linux host or the Mac;
-# through tools/mac_build.sh the file comes back to .claude/tmp/mac_build-<name>/.
+# through scripts/dev/mac_build.sh the file comes back to .claude/tmp/mac_build-<name>/.
 # Needs what test.sh needs: a JDK 21, the Android SDK and NDK (lib.sh), cargo-ndk and the Rust targets.
 set -euo pipefail
 # shellcheck source=lib.sh

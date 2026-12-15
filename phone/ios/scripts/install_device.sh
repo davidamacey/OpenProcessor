@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build the iOS app signed for a cabled phone and install it, on the Mac build host through tools/mac_build.sh:
+# Build the iOS app signed for a cabled phone and install it, on the Mac build host through scripts/dev/mac_build.sh:
 #
 #   phone/ios/scripts/install_device.sh --device-udid <udid> --team <id> [--debug]
 #

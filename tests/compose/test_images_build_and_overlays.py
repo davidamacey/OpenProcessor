@@ -87,7 +87,6 @@ _FORBIDDEN_BASE_MOUNT_PREFIXES = (
     './scripts',
     './export',
     './tests',
-    './benchmarks',
     './test_images',
     './VERSION',
     './examples',

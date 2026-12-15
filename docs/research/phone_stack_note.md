@@ -133,7 +133,7 @@ server needs the tus 1.0 creation or the header set by the app (a decision for t
 
 ## 8. The Mac build tool (written in the hub, not in this repository)
 
-`artifacts_local/plan_hub/tools/mac_build.sh` (with `mac_build_remote.sh` and its offline test `test_mac_build.sh`), as INTERFACE sections 14 and 18 require:
+`artifacts_local/plan_hub/scripts/dev/mac_build.sh` (with `mac_build_remote.sh` and its offline test `test_mac_build.sh`), as INTERFACE sections 14 and 18 require:
 `mac_build.sh [--dry-run] <lane> <command>` sends the worktree's tracked files of `phone/`, `engine/` and `contracts/` (tar over ssh) to the **build user's** home
 on the Mac, runs `phone/ios/scripts/test.sh` or `screens.sh` there (timeout 1,800 s, the most allowed), copies the results to
 `artifacts_local/reports/lanes/<lane>/mac/`, and cleans in a trap on both ends: the clone, the lane's simulators, its locks, and (when no other lane builds) every simulator and its data,
@@ -321,7 +321,7 @@ None ran. Spike code goes under `.claude/tmp/rn17/` (Linux) and the build user's
 | S5 | the owner's iPhone, the public test album only | A spike extension: `xcodegen`, `xcodebuild`, install; `setUploadJobExtensionEnabled(true)`; jobs for 3 public photos to the tusd with `-enable-experimental-protocol`; record in the logging stub or tusd's hook log: **whether `OPTIONS` carries `Upload-Draft-Interop-Version`** (and which value), the `POST` headers (`Upload-Incomplete` or `Upload-Complete`, `Upload-Draft-Interop-Version`, `Content-Type`), whether the `104` arrived, whether jobs ran with the app closed and after a restart, `PHAssetResourceUploadJob.jobLimit`'s value, `responseHeaderFields`, the time from adding a photo to the first request with and without Developer Mode; then `setUploadJobExtensionEnabled(false)` and remove the app. **Stop rule: no interop header on `OPTIONS` or a version outside 3 to 6: report; IOS7 is not run** |
 | S6 | Docker host | Re-read section 14 with the image's ExifTool: `docker run --rm -v <samples>:/s:ro --entrypoint exiftool <op-server image> -ver`, then the section 14 dump on each sample; time `-ee3` against no `-ee3` over 2,000 files in the `-stay_open` pool; the HLG sample if one exists (`avifenc --cicp 9/18/9 -d 10 in.png hlg.avif`, an encode the lane may do) |
 | S7 | an iPhone with Apple Intelligence | The section 16 snippet in a one-screen app; record `availability`, `variant`, `contextSize`, time per draft over 20 memories' facts (`ContinuousClock`), and which facts trip `guardrailViolation` |
-| S8 | the Mac | `phone/android/scripts/test.sh --device` through `tools/mac_build.sh`: the emulator boots headless under the build user (`emulator -avd ... -no-window`), the screenshot suite on the host JVM instead (section 10), and the cleanup trap removes AVDs and Gradle caches |
+| S8 | the Mac | `phone/android/scripts/test.sh --device` through `scripts/dev/mac_build.sh`: the emulator boots headless under the build user (`emulator -avd ... -no-window`), the screenshot suite on the host JVM instead (section 10), and the cleanup trap removes AVDs and Gradle caches |
 
 ## 18. Open points (named, not hidden)
 
