@@ -16,6 +16,7 @@ from typing import Any
 import _library_seed as seed
 from _plan_seed import analyse
 from _storage_seed import analyser
+from fixtures.seed_cache import Seed
 
 from src.domain.library_visibility import VISIBILITY_SQL
 
@@ -96,10 +97,26 @@ def seed_library_query(conn: Any) -> uuid.UUID:
     return project
 
 
+def library_query_recipe(conn: Any) -> dict[str, str]:
+    """The recipe body of :data:`LIBRARY_QUERY_SEED`: the handle is the project id."""
+    return {'project': str(seed_library_query(conn))}
+
+
+LIBRARY_QUERY_SEED = Seed(
+    library_query_recipe,
+    defer_foreign_keys=(
+        'photos', 'items', 'item_state', 'photo_state', 'entities', 'entity_state', 'membership_state',
+    ),
+)  # fmt: skip
+"""The one seed of the library world: the cache keys a seed by its recipe, so the modules that read it set
+``PG_SEED = LIBRARY_QUERY_SEED`` and share one stored database."""
+
+
 __all__ = [
     'BLUR_MAX',
     'CLOSED_EVERY',
     'EVENT_ID',
+    'LIBRARY_QUERY_SEED',
     'SMILING_EVERY',
     'UNDATED_EVERY',
     'events_and_sharpness',
