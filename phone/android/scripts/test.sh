@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The Android app's checks:
 #
-#   phone/android/scripts/test.sh [--lint-only] [--unit-only] [--device] [--apk-only]
+#   phone/android/scripts/test.sh [--lint-only] [--unit-only] [--device] [--apk-only] [--references DIR]
 #
 # Default (any host, Linux included): ktlint, Android Lint, then the JVM unit tests of the app and of the core
 # (`:core`, against the host build of the Rust core) and the screen states against their references. --device adds the instrumented tests of both (Compose UI tests
@@ -12,25 +12,33 @@
 #   --lint-only   ktlint and Android Lint, no tests
 #   --unit-only   no instrumented tests (the default; named for symmetry with the iOS script)
 #   --device      the instrumented tests too
+#   --references DIR  the folder of the screen references (default $OP_PHONE_REFS_ANDROID): a test input, not in git;
+#                 checked against screens_reference.sha256, copied into the git-ignored source set folder for the
+#                 screenshot task and removed afterwards
 #   --apk-only    no checks: build the debug APK for a phone (build_apk.sh), so the build host's one sanctioned
 #                 command can make it; the file comes back in the results folder as cropwright-debug.apk
 set -euo pipefail
 # shellcheck source=lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
-LINT_ONLY=0 DEVICE=0 APK_ONLY=0
-for arg in "$@"; do
-    case "$arg" in
+LINT_ONLY=0 DEVICE=0 APK_ONLY=0 REFERENCES=""
+while [[ $# -gt 0 ]]; do
+    case "$1" in
         --lint-only) LINT_ONLY=1 ;;
         --unit-only) DEVICE=0 ;;
         --device) DEVICE=1 ;;
         --apk-only) APK_ONLY=1 ;;
+        --references)
+            REFERENCES=${2:?--references needs a folder}
+            shift
+            ;;
         -h | --help)
             sed -n '2,/^set -euo/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'
             exit 0
             ;;
-        *) die "unknown argument: $arg" 2 ;;
+        *) die "unknown argument: $1" 2 ;;
     esac
+    shift
 done
 : > "$OP_RESULTS_DIR/summary.txt"
 if [[ $APK_ONLY == 1 ]]; then
@@ -54,15 +62,18 @@ summarise core-unit "$ANDROID_DIR/core/build/test-results/testDebugUnitTest"
 
 # The screen states against their committed references (the AGP test-suite task of suite `screenshotTest`, target
 # Default, variant debug; it renders on the JVM with Layoutlib, no emulator). A picture that differs, or a preview with no
-# reference, fails the task; `scripts/screens.sh` rewrites the references after a change of look meant to be.
+# reference, fails the task; `scripts/screens.sh` makes new references after a change of look meant to be.
 # https://developer.android.com/studio/preview/compose-screenshot-testing-with-testsuites
 say "screenshot tests"
+stage_references "$REFERENCES"
+trap drop_references EXIT
 gradle :app:testDebugScreenshotTestDefaultTestSuite
+drop_references
 # The suite task writes its JUnit XML under intermediates (its test-results folder holds only Gradle's binary results).
 summarise screenshots "$ANDROID_DIR/app/build/intermediates/debug/testDebugScreenshotTestDefaultTestSuite/results"
 
 if [[ $DEVICE == 1 ]]; then
-    trap 'gradle cleanManagedDevices >/dev/null 2>&1 || true' EXIT
+    trap 'drop_references; gradle cleanManagedDevices >/dev/null 2>&1 || true' EXIT
     say "instrumented tests"
     gradle :app:pixel6api36DebugAndroidTest :core:pixel6api36DebugAndroidTest
     summarise instrumented "$ANDROID_DIR/app/build/outputs/androidTest-results/managedDevice/debug/pixel6api36"

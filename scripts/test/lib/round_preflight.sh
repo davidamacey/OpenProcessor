@@ -115,6 +115,21 @@ pf_inputs() {
     done < <(tier_names)
 }
 
+# The phone screen references are inputs outside git: each must match its committed checksum list before a tier uses it.
+pf_phone_refs() {
+    local dir
+    if tier_selected ios-screens; then
+        dir=$(input_value OP_PHONE_REFS_IOS)
+        [[ -z $dir ]] || "$PY" scripts/dev/compare_screens.py --verify --references-root "$dir" > /dev/null \
+            || pf_fail "OP_PHONE_REFS_IOS ($dir) does not match phone/ios/screens/reference.sha256"
+    fi
+    if tier_selected android-screens; then
+        dir=$(input_value OP_PHONE_REFS_ANDROID)
+        [[ -z $dir || ! -d $dir ]] || (cd "$dir" && sha256sum --check --quiet "$OLDPWD/phone/android/screens_reference.sha256" > /dev/null 2>&1) \
+            || pf_fail "OP_PHONE_REFS_ANDROID ($dir) does not match phone/android/screens_reference.sha256"
+    fi
+}
+
 pf_disk() {
     local floor=${ROUND_MIN_FREE_GB:-250} root_floor=${ROUND_MIN_FREE_ROOT_GB:-15} free
     mkdir -p "$(dirname "$OUT")" 2> /dev/null || true
@@ -319,6 +334,7 @@ preflight() {
     PREFLIGHT_FAILS=0
     pf_tools
     pf_inputs
+    pf_phone_refs
     pf_disk
     pf_secrets_dir
     pf_link_shared

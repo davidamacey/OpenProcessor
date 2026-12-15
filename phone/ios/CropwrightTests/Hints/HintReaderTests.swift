@@ -79,7 +79,7 @@ import UIKit
       "HELLO WORLD".draw(at: CGPoint(x: 40, y: 60), withAttributes: attributes)
     }
     let image = try #require(picture.cgImage)
-    let readout = await HintReader(osVersion: "test").read(image, imageId: "p1")
+    let readout = await HintReader(osVersion: "test", kinds: [.text]).read(image, imageId: "p1")
     let text = readout.readings.first { $0.kind == .text }
     #expect(text?.model == "Vision, iOS test")
     guard case .text(let lines)? = text?.payload else {
@@ -88,5 +88,17 @@ import UIKit
     }
     #expect(lines.contains { $0.text.uppercased().contains("HELLO") })
     #expect(lines.allSatisfy { $0.x1 < $0.x2 && $0.y1 < $0.y2 && $0.y2 <= 1 })
+  }
+
+  @Test func aKindTheServerDoesNotKeepIsNeitherReadNorReportedUnread() async throws {
+    let size = CGSize(width: 600, height: 200)
+    let picture = UIGraphicsImageRenderer(size: size).image { context in
+      UIColor.white.setFill()
+      context.fill(CGRect(origin: .zero, size: size))
+    }
+    let image = try #require(picture.cgImage)
+    let readout = await HintReader(osVersion: "test", kinds: [.aesthetics]).read(image, imageId: "p1")
+    #expect(readout.readings.allSatisfy { $0.kind == .aesthetics })
+    #expect(!readout.unread.contains(.text) && !readout.unread.contains(.labels) && !readout.unread.contains(.quality))
   }
 }

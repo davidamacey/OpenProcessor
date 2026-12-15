@@ -216,7 +216,7 @@ select = "screens"
 paths = ["phone/ios/"]
 round = "mac"
 ci = "phone-ios.yml#screens"
-needs = ["mac"]
+needs = ["mac", "input:OP_PHONE_REFS_IOS"]
 junit = "ios-screens.xml"
 covers_hooks = []
 
@@ -249,7 +249,7 @@ select = "screens"
 paths = ["phone/android/"]
 round = "mac"
 ci = "phone-android.yml#test"
-needs = ["mac"]
+needs = ["mac", "input:OP_PHONE_REFS_ANDROID"]
 junit = "android-screens.xml"
 covers_hooks = []
 

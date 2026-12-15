@@ -28,6 +28,7 @@ from src.core.error_handlers import request_rejected_response
 from src.core.exceptions import RequestRejectedError
 from src.db.repos import phone_devices as repo, phone_uploads as uploads
 from src.domain import phone_processing, phone_words as words
+from src.domain.phone_hint_kinds import kept_kinds
 from src.routers.curation import phone as phone_router
 from src.schemas.curation.phone import DeviceReport
 from src.schemas.curation.phone_backup import (
@@ -991,7 +992,18 @@ def served(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> TestClient:
         'current_project',
         lambda: SimpleNamespace(record=SimpleNamespace(slug='holiday')),
     )
+    monkeypatch.setattr(phone_router, 'current_project_id', lambda: uuid.uuid4())
+    _kept_kinds(monkeypatch, faces_on=True)
     return client
+
+
+def _kept_kinds(monkeypatch: pytest.MonkeyPatch, *, faces_on: bool) -> None:
+    """The library's face switch, as the config route reads it through the hints service."""
+
+    async def kept(_session: object, _project: uuid.UUID) -> frozenset[str]:
+        return kept_kinds(faces_on=faces_on)
+
+    monkeypatch.setattr(phone_router.hints, 'kept_kinds', kept)
 
 
 def test_the_config_names_the_upload_address_from_settings_never_from_the_host_header(
@@ -1043,6 +1055,26 @@ def test_the_config_serves_whether_hints_and_title_drafts_are_taken(
     monkeypatch.setenv('OP_PHONE_TITLE_DRAFTS', 'false')
     body = served.get('/library/phone/config').json()
     assert (body['hints'], body['title_drafts']) == (False, False)
+
+
+def test_the_config_names_only_the_hint_kinds_the_library_keeps(
+    served: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv('OP_PHONE_HINTS', raising=False)
+    assert served.get('/library/phone/config').json()['hint_kinds'] == [
+        'text',
+        'labels',
+        'quality',
+        'aesthetics',
+    ]
+    _kept_kinds(monkeypatch, faces_on=False)  # the face switch is off: the server drops `quality`
+    assert served.get('/library/phone/config').json()['hint_kinds'] == [
+        'text',
+        'labels',
+        'aesthetics',
+    ]
+    monkeypatch.setenv('OP_PHONE_HINTS', 'false')  # no hints at all: no kind
+    assert served.get('/library/phone/config').json()['hint_kinds'] == []
 
 
 def test_the_connect_payload_is_the_address_and_the_library_and_nothing_else(

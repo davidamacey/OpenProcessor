@@ -26,8 +26,11 @@ if TYPE_CHECKING:
     from src.config.phone import PhoneSettings
 
 
-def phone_config(settings: PhoneSettings) -> PhoneConfig:
-    """The configuration the app needs after it is connected."""
+def phone_config(
+    settings: PhoneSettings, kept_hint_kinds: frozenset[words.HintKind]
+) -> PhoneConfig:
+    """The configuration the app needs after it is connected; ``kept_hint_kinds`` are the reading kinds the
+    library keeps now (``hints.kept_kinds``), served in the words module's order."""
     return PhoneConfig(
         upload_base_url=settings.upload_base_url,
         upload_max_bytes=settings.upload_max_bytes,
@@ -38,6 +41,9 @@ def phone_config(settings: PhoneSettings) -> PhoneConfig:
         cache_cap_default_bytes=CACHE_CAP_DEFAULT_BYTES,
         refusals=dict(words.REFUSAL_WORDS),
         hints=settings.hints,
+        hint_kinds=[
+            kind for kind in get_args(words.HintKind) if settings.hints and kind in kept_hint_kinds
+        ],
         title_drafts=settings.title_drafts,
     )
 

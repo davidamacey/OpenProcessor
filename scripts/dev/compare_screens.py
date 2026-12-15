@@ -1,21 +1,26 @@
 #!/usr/bin/env python3
-"""Compare the iOS screen sweep's pictures with the committed references, or write the references.
+"""Compare the iOS screen sweep's pictures with the reference pictures, or write the references.
 
 ``phone/ios/scripts/screens.sh`` and ``test.sh`` leave one PNG per screen, state, text size and orientation in
 ``$OP_RESULTS_DIR/screens/<device>/`` together with ``simulator.json`` (the device and runtime that took them);
 ``scripts/dev/mac_build.sh`` copies that folder back to the Linux host, where this script runs (the Mac needs nothing
-installed). The references are ``phone/ios/screens/reference/<device>/``: the same file names, and ``reference.json``
-naming the one device and runtime they were taken on. Pictures from another device or runtime are not comparable
+installed). The references are not in git (about 62 MB of PNGs with the Android ones): they are a test input, the folder
+named by ``$OP_PHONE_REFS_IOS`` (``--references-root``) holding ``<device>/`` with the same file names and
+``reference.json`` naming the one device and runtime they were taken on. Only their checksums are committed
+(``phone/ios/screens/reference.sha256``, ``sha256sum`` format); the script checks the whole folder against that list
+before it compares anything and fails closed when the variable is unset, or a file is missing, changed or extra. Pictures from another device or runtime are not comparable
 (layout and text rendering differ), and a run that cannot be compared fails, it never passes by default.
 ``reference.json`` may also list ``scroll_dependent``: name prefixes of states the test reaches by scrolling a list
 (XCUITest swipes land a few points apart from run to run, so two runs differ by that offset); such a picture is
 checked for existence and size only, and ``--update`` keeps the list.
 
-    compare_screens.py --run DIR [--reference DIR] [--only PREFIX] [--diff-dir DIR]
-    compare_screens.py --run DIR --reference DIR --update      write the references from a run
+    compare_screens.py --run DIR [--references-root DIR] [--only PREFIX] [--diff-dir DIR]
+    compare_screens.py --run DIR --update      write the references from a run, and the checksum list
+    compare_screens.py --verify                only check the references folder against the checksum list
 
 Exit codes: 0 every picture is within tolerance; 1 a picture differs, is missing or has no reference; 2 the run
-cannot be compared (no ``simulator.json``, another device or runtime, no reference folder); 3 misuse.
+cannot be compared (no ``simulator.json``, another device or runtime, no reference folder, the references do not
+match the checksum list); 3 misuse.
 
 A picture is compared pixel by pixel (Pillow ``ImageChops.difference``, the documented way to subtract two images,
 https://pillow.readthedocs.io/en/stable/reference/ImageChops.html). A pixel differs when its largest channel
@@ -29,7 +34,9 @@ picture the pixels that differ are written in red over the run's picture to ``--
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
+import os
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -39,8 +46,9 @@ import numpy as np
 from PIL import Image, ImageChops
 
 
-DEFAULT_REFERENCES: Final = (
-    Path(__file__).resolve().parents[2] / 'phone' / 'ios' / 'screens' / 'reference'
+REFERENCES_ENV: Final = 'OP_PHONE_REFS_IOS'
+DEFAULT_CHECKSUMS: Final = (
+    Path(__file__).resolve().parents[2] / 'phone' / 'ios' / 'screens' / 'reference.sha256'
 )
 DEFAULT_CHANNEL_TOLERANCE: Final = 16
 DEFAULT_MAX_DIFF_FRACTION: Final = 0.002
@@ -64,6 +72,54 @@ class Verdict:
     @property
     def ok(self) -> bool:
         return not (self.differing or self.resized or self.missing or self.unreferenced)
+
+
+def _digest(path: Path) -> str:
+    with path.open('rb') as handle:
+        return hashlib.file_digest(handle, 'sha256').hexdigest()
+
+
+def _tree(root: Path) -> dict[str, str]:
+    return {
+        str(path.relative_to(root)): _digest(path)
+        for path in sorted(root.rglob('*'))
+        if path.is_file()
+    }
+
+
+def _listed(listing: Path) -> dict[str, str]:
+    if not listing.is_file():
+        raise NotComparableError(f'the checksum list {listing} is missing')
+    listed: dict[str, str] = {}
+    for line in listing.read_text().splitlines():
+        digest, _, name = line.partition('  ')
+        if not digest or not name:
+            raise NotComparableError(f'{listing}: not a "<sha256>  <path>" line: {line!r}')
+        listed[name] = digest
+    return listed
+
+
+def verify_checksums(root: Path, listing: Path) -> int:
+    """Check every file under ``root`` against the committed list; return how many files it names."""
+    if not root.is_dir():
+        raise NotComparableError(f'the references folder {root} is not there')
+    listed, found = _listed(listing), _tree(root)
+    missing = sorted(listed.keys() - found.keys())
+    extra = sorted(found.keys() - listed.keys())
+    changed = sorted(name for name in listed.keys() & found.keys() if listed[name] != found[name])
+    if missing or extra or changed:
+        raise NotComparableError(
+            f'the references in {root} do not match {listing}: {len(missing)} missing '
+            f'({", ".join(missing[:3])}), {len(changed)} changed ({", ".join(changed[:3])}), '
+            f'{len(extra)} not listed ({", ".join(extra[:3])})'
+        )
+    return len(listed)
+
+
+def write_checksums(root: Path, listing: Path) -> int:
+    tree = _tree(root)
+    listing.write_text(''.join(f'{digest}  {name}\n' for name, digest in sorted(tree.items())))
+    return len(tree)
 
 
 def _scroll_dependent(reference: Path) -> tuple[str, ...]:
@@ -186,10 +242,19 @@ def _report(verdict: Verdict) -> None:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
     parser.add_argument(
-        '--run', type=Path, required=True, help='the sweep folder: PNGs and simulator.json'
+        '--run', type=Path, help='the sweep folder: PNGs and simulator.json (not with --verify)'
+    )
+    parser.add_argument('--verify', action='store_true', help='only check the references')
+    parser.add_argument(
+        '--references-root',
+        type=Path,
+        help=f'the references input, <device>/ folders (default: ${REFERENCES_ENV})',
     )
     parser.add_argument(
-        '--reference', type=Path, help='default: phone/ios/screens/reference/<name of --run>'
+        '--checksums',
+        type=Path,
+        default=DEFAULT_CHECKSUMS,
+        help='the committed checksum list of the references folder',
     )
     parser.add_argument('--only', default='', help='only the pictures whose name starts with this')
     parser.add_argument(
@@ -201,11 +266,29 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument('--max-diff-fraction', type=float, default=DEFAULT_MAX_DIFF_FRACTION)
     parser.add_argument('--update', action='store_true', help='write the references from the run')
     args = parser.parse_args(argv)
-    reference = args.reference or DEFAULT_REFERENCES / args.run.resolve().name
+    root = args.references_root or (
+        Path(os.environ[REFERENCES_ENV]) if os.environ.get(REFERENCES_ENV) else None
+    )
+    if root is None:
+        print(
+            f'NOT COMPARABLE: {REFERENCES_ENV} is not set (the folder of the reference pictures)',
+            file=sys.stderr,
+        )
+        return 2
+    if args.run is None and not args.verify:
+        parser.error('--run is required unless --verify')
     try:
-        if args.update:
-            print(f'wrote {update(args.run, reference, only=args.only)} references to {reference}')
+        if args.verify:
+            print(f'{verify_checksums(root, args.checksums)} references match {args.checksums}')
             return 0
+        reference = root / args.run.resolve().name
+        if args.update:
+            count = update(args.run, reference, only=args.only)
+            print(
+                f'wrote {count} references to {reference} and {write_checksums(root, args.checksums)} checksums to {args.checksums}'
+            )
+            return 0
+        verify_checksums(root, args.checksums)
         verdict = compare(
             args.run,
             reference,

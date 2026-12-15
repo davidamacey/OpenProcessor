@@ -10,7 +10,9 @@
 # viewer of an HDR photo and `SpaceScreenshotTests` for the status card, free up space and the deleting review.
 # Output: $OP_RESULTS_DIR/screens/<device>/<state>_<text size>_<orientation>.png, simulator.json (the device and runtime
 # the pictures came from) and a count per device. `python3 scripts/dev/compare_screens.py` compares a device's folder
-# with phone/ios/screens/reference/ on the Linux host once mac_build.sh copied the results back.
+# with the reference pictures (the folder named by OP_PHONE_REFS_IOS, not in git; checksums in
+# phone/ios/screens/reference.sha256) on the Linux host once mac_build.sh copied the results back; `--update` makes
+# new references and the new checksum list from a run.
 #   --device <name>   one simulator (its Xcode device name) instead of all three
 #   --only <prefix>   only the states whose name starts with it (for example `settings`)
 set -euo pipefail

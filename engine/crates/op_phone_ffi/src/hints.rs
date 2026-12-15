@@ -31,6 +31,17 @@ pub enum HintKind {
     Aesthetics,
 }
 
+impl From<CoreKind> for HintKind {
+    fn from(kind: CoreKind) -> Self {
+        match kind {
+            CoreKind::Text => Self::Text,
+            CoreKind::Labels => Self::Labels,
+            CoreKind::Quality => Self::Quality,
+            CoreKind::Aesthetics => Self::Aesthetics,
+        }
+    }
+}
+
 impl From<HintKind> for CoreKind {
     fn from(kind: HintKind) -> Self {
         match kind {

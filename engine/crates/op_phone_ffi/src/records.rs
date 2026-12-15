@@ -131,6 +131,8 @@ pub struct ServerConfig {
     pub refusals: HashMap<String, String>,
     /// Whether the server keeps what a phone read in its photos; false: read and send nothing.
     pub hints: bool,
+    /// The kinds of reading the library keeps now; the app reads and sends only these.
+    pub hint_kinds: Vec<crate::hints::HintKind>,
     /// Whether the server takes title drafts from phones; false: draft nothing.
     pub title_drafts: bool,
 }
@@ -147,6 +149,7 @@ impl From<PhoneConfig> for ServerConfig {
             cache_cap_default_bytes: c.cache_cap_default_bytes,
             refusals: c.refusals.into_iter().collect(),
             hints: c.hints,
+            hint_kinds: c.hint_kinds.into_iter().map(Into::into).collect(),
             title_drafts: c.title_drafts,
         }
     }

@@ -119,19 +119,106 @@ def test_a_run_with_no_simulator_info_is_not_comparable(pair: tuple[Path, Path])
         cs.compare(run, reference)
 
 
+def _root(tmp_path: Path, reference: Path) -> tuple[Path, Path]:
+    """A references root holding the device folder, and its checksum list (what the committed list is)."""
+    root = tmp_path / 'root'
+    root.mkdir()
+    reference.rename(root / 'run')
+    listing = tmp_path / 'reference.sha256'
+    cs.write_checksums(root, listing)
+    return root, listing
+
+
+def _main(run: Path, root: Path | None, listing: Path) -> int:
+    args = ['--run', str(run), '--checksums', str(listing)]
+    return cs.main(args + (['--references-root', str(root)] if root else []))
+
+
 def test_main_exit_codes(pair: tuple[Path, Path], tmp_path: Path) -> None:
     run, reference = pair
-    args = ['--run', str(run), '--reference', str(reference)]
-    assert cs.main(args) == 0
+    root, listing = _root(tmp_path, reference)
+    assert _main(run, root, listing) == 0
     _picture(run, 'b_portrait.png', (0, 0, 0))
-    assert cs.main(args) == 1
-    assert cs.main(['--run', str(run), '--reference', str(tmp_path / 'nowhere')]) == 2
+    assert _main(run, root, listing) == 1
+    assert _main(run, tmp_path / 'nowhere', listing) == 2
+
+
+def test_the_unset_variable_fails_and_names_it(
+    pair: tuple[Path, Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys
+) -> None:
+    run, reference = pair
+    _, listing = _root(tmp_path, reference)
+    monkeypatch.delenv(cs.REFERENCES_ENV, raising=False)
+    assert _main(run, None, listing) == 2
+    assert cs.REFERENCES_ENV in capsys.readouterr().err
+
+
+def test_the_variable_names_the_references_root(
+    pair: tuple[Path, Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run, reference = pair
+    root, listing = _root(tmp_path, reference)
+    monkeypatch.setenv(cs.REFERENCES_ENV, str(root))
+    assert _main(run, None, listing) == 0
+
+
+def test_one_changed_reference_byte_fails_on_the_checksum(
+    pair: tuple[Path, Path], tmp_path: Path, capsys
+) -> None:
+    run, reference = pair
+    root, listing = _root(tmp_path, reference)
+    picture = root / 'run' / 'a_portrait.png'
+    picture.write_bytes(picture.read_bytes() + b'\0')  # still the same picture, one byte longer
+    assert _main(run, root, listing) == 2
+    assert 'a_portrait.png' in capsys.readouterr().err
+
+
+def test_a_missing_and_an_extra_reference_fail_on_the_checksum_list(
+    pair: tuple[Path, Path], tmp_path: Path
+) -> None:
+    run, reference = pair
+    root, listing = _root(tmp_path, reference)
+    (root / 'run' / 'b_portrait.png').unlink()
+    assert _main(run, root, listing) == 2
+    _picture(root / 'run', 'b_portrait.png', (200, 200, 200))
+    _picture(root / 'run', 'c_portrait.png', (1, 2, 3))
+    assert _main(run, root, listing) == 2
+
+
+def test_a_missing_checksum_list_fails(pair: tuple[Path, Path], tmp_path: Path) -> None:
+    run, reference = pair
+    root, listing = _root(tmp_path, reference)
+    listing.unlink()
+    assert _main(run, root, listing) == 2
+
+
+def test_update_writes_the_checksum_list(pair: tuple[Path, Path], tmp_path: Path) -> None:
+    run, reference = pair
+    root, listing = _root(tmp_path, reference)
+    _picture(run, 'a_portrait.png', (99, 99, 99))
+    assert (
+        cs.main(
+            [
+                '--run',
+                str(run),
+                '--references-root',
+                str(root),
+                '--checksums',
+                str(listing),
+                '--update',
+            ]
+        )
+        == 0
+    )
+    assert cs.verify_checksums(root, listing) == 3  # two pictures and reference.json
+    assert _main(run, root, listing) == 0
 
 
 def test_nothing_compared_is_not_measured(tmp_path: Path) -> None:
     run = _folder(tmp_path, 'run', cs.SIM_INFO)
     reference = _folder(tmp_path, 'reference', cs.REFERENCE_INFO)
-    assert cs.main(['--run', str(run), '--reference', str(reference)]) == 2
+    root, listing = _root(tmp_path, reference)
+    assert _main(run, root, listing) == 2
 
 
 def test_update_writes_the_references_and_replaces_the_old_ones(pair: tuple[Path, Path]) -> None:
@@ -183,3 +270,12 @@ def test_update_keeps_the_scroll_dependent_list(pair: tuple[Path, Path]) -> None
     _scroll_dependent(reference, 'b_')
     cs.update(run, reference)
     assert json.loads((reference / cs.REFERENCE_INFO).read_text())['scroll_dependent'] == ['b_']
+
+
+def test_verify_checks_only_the_references(pair: tuple[Path, Path], tmp_path: Path) -> None:
+    _, reference = pair
+    root, listing = _root(tmp_path, reference)
+    args = ['--verify', '--references-root', str(root), '--checksums', str(listing)]
+    assert cs.main(args) == 0
+    (root / 'run' / 'a_portrait.png').write_bytes(b'x')
+    assert cs.main(args) == 2
