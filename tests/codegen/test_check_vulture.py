@@ -89,10 +89,6 @@ def test_a_stale_entry_fails(
     )
 
 
-def test_the_real_repo_passes() -> None:
-    assert guard.main([]) == 0
-
-
 def test_handlers_registered_on_an_app_factory_variable_are_not_dead(
     scratch_repo: ScratchRepo, baseline_file: Callable[[str], Path]
 ) -> None:

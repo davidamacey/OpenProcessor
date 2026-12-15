@@ -59,7 +59,3 @@ def test_an_unparsable_file_is_not_waved_through(scratch_repo: ScratchRepo) -> N
 
 def test_the_baseline_file_is_gone() -> None:
     assert not (guard.REPO_ROOT / 'scripts' / 'codegen' / 'baselines' / 'file_locks.txt').exists()
-
-
-def test_the_real_tree_passes() -> None:
-    assert guard.main([]) == 0

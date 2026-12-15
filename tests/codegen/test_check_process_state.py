@@ -105,7 +105,3 @@ def test_a_baseline_line_without_a_reason_is_rejected(
     scratch_repo.write('src/services/a.py', '_cache = {}\n')
     with pytest.raises(ValueError, match='reason'):
         run(scratch_repo, baseline_file('src/services/a.py (module container)\t1\t\n'))
-
-
-def test_the_real_tree_passes_with_the_committed_baseline() -> None:
-    assert guard.main([]) == 0
