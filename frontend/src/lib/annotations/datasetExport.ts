@@ -4,9 +4,8 @@
  *
  * `SlotSpec.extras` is deliberately typed `Record<string, unknown>` — a
  * profile-private bag, not an extension point (`./types.ts:262`). This
- * module is the single place that narrows one well-known key out of it,
- * the same way `cohortsForClass` is the single place cohort specs are
- * resolved. Every field is validated at the boundary, so a profile (or,
+ * module is the single place that narrows one well-known key out of it.
+ * Every field is validated at the boundary, so a profile (or,
  * once tier-2 JSON profile loading lands, a deployment config file) that
  * declares a malformed `datasetExport` yields `undefined` and the panel
  * simply does not render — never a half-built form pointing at a

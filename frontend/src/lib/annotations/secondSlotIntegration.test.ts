@@ -4,11 +4,11 @@
  * throwaway second slot in a TEST-ONLY registry — reusing
  * `aircraftTailNumberSlot`, which already exists and is deliberately
  * NOT in `registeredSlots.ts` — and asserts the full derived surface
- * end to end: review tab, keymap, and training cohorts.
+ * end to end: review tab and keymap.
  *
  * This never touches `registeredSlots.ts` itself (that would make the
  * throwaway slot live in the real app) — it calls `buildReviewTabs` /
- * `cohortsForClass` / `resolveSlotRegistry` directly with a
+ * `resolveSlotRegistry` directly with a
  * locally-built slot list, exactly like `profiles.falsification.test.ts`
  * does for the capability-model layer.
  */
@@ -27,7 +27,6 @@ import {
   statusWantsRejectionReason,
 } from '../review/slotPanel';
 import { reservedHotkeyLetters } from '../classHotkey';
-import { cohortsForClass } from './cohorts';
 import { vi } from 'vitest';
 
 describe('P3.6: registering a second capable slot works with zero production code change', () => {
@@ -82,17 +81,6 @@ describe('P3.6: registering a second capable slot works with zero production cod
     expect(reserved.has('e')).toBe(true);
     expect(reserved.has('d')).toBe(true);
     expect(reserved.has('f')).toBe(false);
-  });
-
-  it("cohortsForClass() for the tail-number's class returns 4 core + 3 derived cohorts, each with a compiled query and a rowKind", () => {
-    const { registry } = resolveSlotRegistry({ builtins: [aircraftTailNumberSlot] });
-    const classesById = new Map([[21, 'aircraft']]);
-    const cohorts = cohortsForClass(21, 'aircraft', registry, classesById, true);
-    expect(cohorts).toHaveLength(7); // 4 core + blind_spots/low_conf/disagreement
-    for (const c of cohorts) {
-      expect(c.query).toBeDefined();
-      expect(['slot', 'crop']).toContain(c.rowKind);
-    }
   });
 
   // C6 (Finding D, slot-generic crop mapping plan §6): /review's inline panel body — not just the tab shell/keymap —

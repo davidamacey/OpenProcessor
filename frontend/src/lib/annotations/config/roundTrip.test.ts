@@ -12,7 +12,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { parseSlotConfig } from './parseSlotConfig';
 import { aircraftTailNumberSlot } from '$lib/test/fixtures/aircraftTailNumberSlot';
-import { derivedCohorts } from '../cohorts';
 import { buildSlotKeymap } from '../../review/slotKeymap';
 import type { SlotSpec } from '../types';
 import { readExampleDocument } from '$lib/test/fixtures/exampleProfiles';
@@ -66,16 +65,7 @@ describe('round-trip: JSON aircraftTailNumber profile === hand-written TypeScrip
     expect(parsed.capabilities.text!.pattern!.test('123')).toBe(false);
   });
 
-  it('the derived surface (cohorts, keymap) is behaviorally identical', () => {
-    expect(
-      derivedCohorts(parsed)
-        .map((c) => c.id)
-        .sort(),
-    ).toEqual(
-      derivedCohorts(aircraftTailNumberSlot)
-        .map((c) => c.id)
-        .sort(),
-    );
+  it('the derived keymap is behaviorally identical', () => {
     const handlers = {
       confirm: vi.fn(),
       reject: vi.fn(),
