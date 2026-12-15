@@ -78,3 +78,40 @@ summarise() {
     echo "$label: total $total, failed $failed, skipped $skipped" | tee -a "$OP_RESULTS_DIR/summary.txt"
     [[ $total -gt 0 && $failed -eq 0 && $skipped -eq 0 ]]
 }
+
+# The screen references are not in git: they are a test input (a folder named by OP_PHONE_REFS_ANDROID, or the
+# --references argument) and git keeps their checksum list. The screenshot plugin reads its references from the
+# fixed source set folder app/src/screenshotTestDefaultDebug/reference (the folder of the variant and the test suite
+# `Default`), so stage_references checks the input against the list and copies it there (git-ignored), and
+# drop_references removes it again.
+REFS_LIST="$ANDROID_DIR/screens_reference.sha256"
+REFS_DIR="$ANDROID_DIR/app/src/screenshotTestDefaultDebug/reference"
+REFS_STAGED=0
+
+# verify_references <dir>: every file of the folder is in the list with its hash, and every listed file is there.
+verify_references() {
+    local dir=$1 found listed
+    [[ -d $dir ]] || die "the references folder $dir is not there (OP_PHONE_REFS_ANDROID)" 4
+    [[ -f $REFS_LIST ]] || die "the checksum list $REFS_LIST is missing" 4
+    (cd "$dir" && shasum -a 256 -c --quiet "$REFS_LIST") || die "the references in $dir do not match $REFS_LIST" 4
+    found=$(cd "$dir" && find . -type f | wc -l | tr -d ' ')
+    listed=$(wc -l < "$REFS_LIST" | tr -d ' ')
+    [[ $found == "$listed" ]] || die "the references in $dir hold $found files, the list names $listed" 4
+}
+
+# stage_references [dir]: dir, else $OP_PHONE_REFS_ANDROID; fails closed when neither is set.
+stage_references() {
+    local dir=${1:-${OP_PHONE_REFS_ANDROID:-}}
+    [[ -n $dir ]] || die "OP_PHONE_REFS_ANDROID is not set (the folder of the Android screen references; or pass --references DIR)" 4
+    verify_references "$dir"
+    rm -rf "$REFS_DIR"
+    mkdir -p "$REFS_DIR"
+    cp -R "$dir"/. "$REFS_DIR"/
+    REFS_STAGED=1
+}
+
+drop_references() {
+    [[ $REFS_STAGED == 1 ]] && rm -rf "$REFS_DIR"
+    REFS_STAGED=0
+    return 0
+}

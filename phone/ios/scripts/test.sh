@@ -13,7 +13,8 @@
 # gate_skips.txt); a device run allows none.
 # The screen sweep (every `*ScreenshotTests` class) writes its pictures to $OP_RESULTS_DIR/screens/<device>/ on a
 # simulator run, with simulator.json (device and runtime); `python3 scripts/dev/compare_screens.py` compares them with
-# phone/ios/screens/reference/ on the Linux host, after mac_build.sh copied them back.
+# the reference pictures (the folder named by OP_PHONE_REFS_IOS, not in git; checksums in
+# phone/ios/screens/reference.sha256) on the Linux host, after mac_build.sh copied them back.
 # Every test is bounded: xcodebuild runs with test timeouts on, so a test that stalls fails by name after
 # $OP_TEST_ALLOWANCE_S seconds (default 300; a class may ask for more with `executionTimeAllowance`, up to
 # $OP_TEST_MAX_ALLOWANCE_S, default 1800). The log of each group is streamed one line per test while it runs and kept

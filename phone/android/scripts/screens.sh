@@ -6,9 +6,12 @@
 #
 # Each `@PreviewTest @ScreenMatrix` function in app/src/screenshotTest renders at 360, 411 and 600 dp, at the
 # default font scale and at 200 percent (chapter 17 INTERFACE section 13, rules 2 and 5).
-# This script WRITES the references (app/src/screenshotTestDefaultDebug/reference, committed): run it after a change of
-# look that was meant, and commit the pictures with the change. `scripts/test.sh` compares against them.
-# Output: $OP_RESULTS_DIR/screens/<state>_<size>.png and a count in $OP_RESULTS_DIR/screens-summary.txt.
+# This script MAKES new references after a change of look that was meant. The references are not in git (a test
+# input, OP_PHONE_REFS_ANDROID): the new ones come back in $OP_RESULTS_DIR/reference with their checksum list
+# $OP_RESULTS_DIR/screens_reference.sha256. Copy the folder over the input, commit the list as
+# phone/android/screens_reference.sha256 with the change. `scripts/test.sh` compares against them.
+# Output: $OP_RESULTS_DIR/screens/<state>_<size>.png, the reference folder and list, and a count in
+# $OP_RESULTS_DIR/screens-summary.txt.
 #   --only <prefix>   keep only the files whose state name starts with the prefix (for example `Settings`, `Timeline`,
 #                     `Albums`, `Viewer`, `Info`, `Space`, `Deleting` or `BackupStatus`)
 set -euo pipefail
@@ -33,7 +36,9 @@ done
 ensure_core
 
 say "screenshots"
-# The update task renders every preview and writes the images; a render error fails the task.
+# The update task renders every preview and writes the images into the (git-ignored) reference folder; a render error
+# fails the task. Stale pictures of an earlier run would pass for new ones, so start from an empty folder.
+rm -rf "$REFS_DIR"
 gradle :app:updateDebugScreenshotTestDefaultTestSuite
 
 OUT="$OP_RESULTS_DIR/screens"
@@ -47,6 +52,11 @@ while IFS= read -r -d '' png; do
     clean=$(echo "$name" | sed -E 's/_[0-9a-f]{8}_[0-9]+\.png$/.png/')
     cp "$png" "$OUT/$clean"
     count=$((count + 1))
-done < <(find "$ANDROID_DIR/app/src/screenshotTestDefaultDebug/reference" -name '*.png' -print0)
+done < <(find "$REFS_DIR" -name '*.png' -print0)
+rm -rf "$OP_RESULTS_DIR/reference"
+mkdir -p "$OP_RESULTS_DIR/reference"
+cp -R "$REFS_DIR"/. "$OP_RESULTS_DIR/reference"/
+(cd "$OP_RESULTS_DIR/reference" && find . -type f | sed 's#^\./##' | LC_ALL=C sort | xargs shasum -a 256) > "$OP_RESULTS_DIR/screens_reference.sha256"
+rm -rf "$REFS_DIR"
 echo "screenshots: $count" | tee "$OP_RESULTS_DIR/screens-summary.txt"
 [[ $count -gt 0 ]] || die "no screenshots were made" 7

@@ -397,3 +397,8 @@ phone/ios/Generated/
 
 # The host's real paths for the test round and the device tests (scripts/test/test_inputs.env.example names each).
 scripts/test/test_inputs.env
+
+# The phone screen references are a test input (OP_PHONE_REFS_IOS, OP_PHONE_REFS_ANDROID); git keeps only their checksum
+# lists (phone/ios/screens/reference.sha256, phone/android/screens_reference.sha256).
+/phone/ios/screens/reference/
+/phone/android/app/src/screenshotTestDefaultDebug/reference/

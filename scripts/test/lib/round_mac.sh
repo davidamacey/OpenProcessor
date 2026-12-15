@@ -23,15 +23,16 @@ tier_ios_unit_ui() {
     _ios_junit "$(tier_get ios-unit-ui junit)"
 }
 
-# The screens as PNG files, compared with the committed references (compare_screens.py).
+# The screens as PNG files, compared with the reference pictures (compare_screens.py reads the folder named by
+# OP_PHONE_REFS_IOS and checks it against the committed phone/ios/screens/reference.sha256 first).
 tier_ios_screens() {
     _mac r3-ios-screens 7200 phone/ios/scripts/test.sh --screens-only
-    step compare 1800 "$PY" scripts/dev/compare_screens.py --actual "$OUT/ios-screens.d" \
-        --references phone/ios/screens/reference --junit "$OUT/ios-screens.compare.xml"
+    step compare 1800 "$PY" scripts/dev/compare_screens.py --run "$OUT/ios-screens.d/screens/iPhone-17" \
+        --references-root "$(input_value OP_PHONE_REFS_IOS)"
     if [[ $DRY != 1 ]]; then
         "$PY" scripts/dev/junit_from_xcresult.py --results "$OUT/ios-screens.d" --out "$OUT/ios-screens.tests.xml"
         "$PY" scripts/test/lib/round_junit.py --out "$OUT/$(tier_get ios-screens junit)" --suite ios-screens \
-            --merge "$OUT/ios-screens.tests.xml" "$OUT/ios-screens.compare.xml"
+            --merge "$OUT/ios-screens.tests.xml"
     fi
 }
 
@@ -62,8 +63,10 @@ tier_android_unit_core_device() {
     _gradle_junit "$(tier_get android-unit-core-device junit)"
 }
 
+# The references are the input OP_PHONE_REFS_ANDROID, at the same path on this host and on the Mac; test.sh checks them
+# against screens_reference.sha256 before the screenshot task.
 tier_android_screens() {
-    _mac r3-android-screens 7200 phone/android/scripts/test.sh --screens-only
+    _mac r3-android-screens 7200 phone/android/scripts/test.sh --screens-only --references "$(input_value OP_PHONE_REFS_ANDROID)"
     _gradle_junit "$(tier_get android-screens junit)"
 }
 
