@@ -5,8 +5,7 @@ Complete guide for optimizing FastAPI and Triton Inference Server performance.
 > **Status:** the measurements in this guide were taken on 0.6.0 and earlier builds, and on 0.7.0 development builds,
 > while OpenSearch was the datastore (0.7.0 uses PostgreSQL, so an OpenSearch figure below is history, kept for the
 > record). This guide covers the API-layer tuning, the measured results of the GPU and
-> Triton pipeline optimization milestone (summary table below; plan in
-> [`design/triton_pipeline_optimization_plan.md`](design/triton_pipeline_optimization_plan.md)),
+> Triton pipeline optimization milestone (summary table below),
 > and the benchmark protocol. The scale ladder at 10k and 100k images is in
 > [Scale ladder: 10k and 100k](#scale-ladder-10k-and-100k); the 1M step is a goal, not a result.
 > Later measurements (the 0.7.0 work) are in sections further down and in
@@ -385,7 +384,7 @@ request). The continuous VLM worker sustained a similar 9.8 crops/s average over
 
 ## Baseline protocol
 
-Wave 0 of `docs/design/triton_pipeline_optimization_plan.md`: two fixed seeded
+Wave 0 of the Triton pipeline optimization plan: two fixed seeded
 image sets, one command each, and a per-stage report. Run on a quiet host with
 a dedicated GPU, three interleaved rounds per comparison (median and range),
 and keep the raw JSON outside the repo. All paths below are arguments; nothing
@@ -486,7 +485,7 @@ A second baseline on a set of real high-resolution (about 20 MP) photos was meas
 
 ### 0.5.0 baseline (set A, public COCO, 2,000 images)
 
-The Wave 0 baseline of `docs/design/triton_pipeline_optimization_plan.md`, measured on the
+The Wave 0 baseline of the Triton pipeline optimization plan, measured on the
 published 0.5.0 images before any optimization (issues #45 and #40). Raw JSON:
 `docs/benchmarks/v050_baseline.json` (environment, ingest, Triton statistics,
 perf_analyzer points, endpoints, VLM) and `docs/benchmarks/v050_storage.json` (the
@@ -718,7 +717,7 @@ already seen is much faster (27 to 31 crops/s) because of vLLM's multimodal cach
 
 ### 0.6.0 Wave 1: FP16 PE engine (set A, public COCO, 2,000 images)
 
-The first change of `docs/design/triton_pipeline_optimization_plan.md` after the baseline above:
+The first change of the Triton pipeline optimization plan after the baseline above:
 the PE image encoder is built as a real FP16 engine. Same pinned set, same harness
 (`scripts/bench/baseline_suite.py --phases env,ingest`), same host and GPU 0, same published 0.5.0
 images; the only difference is the engine behind `pe_image_encoder`. Raw JSON:
@@ -977,7 +976,7 @@ as in the gates section below.
 
 Every 0.6.0 change is gated by `scripts/bench/parity.py` (WP-0.1, #208): it captures the per-stage
 outputs of one ingest of the pinned set and compares two captures against the accuracy gates of
-`docs/design/triton_pipeline_optimization_plan.md` section 7 and the cluster-agreement metric of
+the gate table below and the cluster-agreement metric of
 the cluster-agreement metric defined below. This section holds the benchmark protocol, the parity
 chain and the gate table, then describes the tool and records the gate run that accepts the FP16 PE
 engine of the section above.
@@ -1009,7 +1008,7 @@ the new S outputs:
 
 | Stage changed | Gate at the stage | Downstream gates that must also pass |
 |---|---|---|
-| Detection input (decode, letterbox, uint8) | P-box, P-item (`docs/design/triton_pipeline_optimization_plan.md` section 7), class **names** identical per item | crop boxes identical (integer pixel rect per item) => crops and everything below unchanged; if any crop box differs, run all gates below |
+| Detection input (decode, letterbox, uint8) | P-box, P-item (defined in the gate table below), class **names** identical per item | crop boxes identical (integer pixel rect per item) => crops and everything below unchanged; if any crop box differs, run all gates below |
 | PE precision or input (FP16, INT8, uint8, GPU resize) | P-pe (crop), P-pew (whole frame): cosine against the reference capture | kNN neighbour overlap@10 >= 0.95 on 1,000 query items; IVF agreement (below); near-duplicate decisions at 0.98 identical on >= 99.5 % of pairs; VLM label agreement only if the VLM consumes vectors (it does not today: skip) |
 | Clustering implementation | IVF agreement and objective (below) | auto-promote outcome per item (class, `class_validated`) identical on >= 99 %; review-queue membership per tab identical on >= 99 % |
 | Work crop size (VLM, segmenter, region) | P-vlm, P-sam, P-region, P-ocr (parent plan) | export manifest equality (class names, boxes within 1 px) |

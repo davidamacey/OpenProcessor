@@ -96,9 +96,7 @@ code, tests or other docs still cite them (the "Kept because" column).
 | [phone_async_ingest_plan.md](phone_async_ingest_plan.md) | built and merged; wave run and owner phone check open | n/a | tests and code cite it |
 | [large_photo_decode_plan.md](large_photo_decode_plan.md) | built and merged; its stack check waits for the test round | n/a | the owed check |
 | [changed_file_same_photo_plan.md](changed_file_same_photo_plan.md) | built and merged; the repair `--apply` on the owner's library waits for his word | n/a | `CLAUDE.md` cites it |
-| [triton_pipeline_optimization_plan.md](triton_pipeline_optimization_plan.md) | superseded by the native engine in 0.8.0 | #40 | `docs/PERFORMANCE.md` cites its gates and numbers; delete after they are repointed (plan 21 OQ9) |
-| [gpu_decode_plan.md](gpu_decode_plan.md) | superseded by the native engine in 0.8.0 | #217 | same |
-| [sp_gpu_prep_concurrency.md](sp_gpu_prep_concurrency.md) | superseded by the native engine in 0.8.0 | #392, #40, #337, #219, #42 | `docs/WHITEPAPER.md` cites it; same |
+| [gpu_decode_plan.md](gpu_decode_plan.md) | research record of the decode-once technique; sections 9 and 10 describe the retired Triton path | #217 | kept by the owner (OQ9): sections 5 and 6 exist nowhere else |
 
 ## Plans for after 0.8.0
 

@@ -1,4 +1,4 @@
-> Status: research snapshot dated 2026-09-26, written against the repository as it was then. Findings about the current code path may have been fixed since; the actionable plan derived from it is [`docs/design/triton_pipeline_optimization_plan.md`](../design/triton_pipeline_optimization_plan.md) (tracked in #40). Treat external references and case studies as the durable part.
+> Status: research snapshot dated 2026-09-26, written against the repository as it was then. Findings about the current code path may have been fixed since; the actionable plan derived from it (the Triton pipeline optimization plan, tracked in #40) has since been retired. Treat external references and case studies as the durable part.
 
 # NVIDIA Triton Inference Server + OpenProcessor
 ## Deep Research, External Reference Implementations, Production Lessons, Performance Architecture, and Improvement Roadmap

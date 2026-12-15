@@ -1,8 +1,8 @@
 # GPU decode once and a GPU-resident ingest GPU decode (#217, WP-2.4)
 
-Status: **Superseded by the native engine in 0.8.0** (checked 14 Dec 2026, `int/v080` at `b426208575`): Triton, the TensorRT builds and the Python `gpu_image_prep` path this plan designs are retired (CHANGELOG 0.8.0, Removed), and the files `v070_rebuild/06a_b5_baseline.md` to `07d` and `06b_b5_decode_once.md` it names no longer exist (`v070_rebuild/06_b5_overview.md` does). Its numbers and gates stay cited by `docs/PERFORMANCE.md`, `docs/WHITEPAPER.md` and code comments, so the file is kept as the research record until those citations are repointed, then deleted (owner question OQ9, plan 21). It was implemented on the Triton path (v0.7.0); the 0.8.0 engine decodes once on the GPU in Rust. Built and on by default above 3 MP (section 13 records the build and the A/B; the settings are in `src/config/curation.py`). The text before section 13 is the plan as written, when nothing in `src/` had changed. Issue #217 (WP-2.4 of
+Status: research record: the measurements behind the native engine's decode-once design; sections 9 and 10 describe the retired Triton implementation. It was implemented on the Triton path (v0.7.0); the 0.8.0 engine decodes once on the GPU in Rust. Built and on by default above 3 MP (section 13 records the build and the A/B; the settings are in `src/config/curation.py`). The text before section 13 is the plan as written, when nothing in `src/` had changed. Issue #217 (WP-2.4 of
 the retired 0.6.0 wave plan), parent design Waves 6 and 7 of
-[triton_pipeline_optimization_plan.md](triton_pipeline_optimization_plan.md), related #67
+the Triton pipeline optimization plan (retired), related #67
 (request-driven plans), #219 (work crops, WP-4.1), #220 (faces and OCR, WP-2.5). Written
 2026-10-12 against `origin/main` `54fcfc89`; measured with the PE plan of `ref-u8fp16`, before the
 rotary-layout engine of #227 (17-25 % faster PE), which lowers the PE share of section 7.5 and so
