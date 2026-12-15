@@ -36,7 +36,7 @@ from psycopg.types.json import Jsonb
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
-    from datetime import timedelta
+    from datetime import datetime, timedelta
     from types import ModuleType
 
 SERVER_URL_ENV = 'OP_TEST_SEED_SERVER_URL'
@@ -272,6 +272,8 @@ class CacheSetup:
 class _Entry:
     db_name: str
     handle: dict[str, Any]
+    built_at: datetime
+    """When its rows were built; a layered entry copies it from its parent."""
 
 
 class SeedCache(CacheJanitor):
@@ -446,15 +448,15 @@ class SeedCache(CacheJanitor):
     def _lookup(self, seed: Seed, key: str, parent_db: str) -> _Entry | None:
         with self._registry() as conn:
             rows = conn.execute(
-                'SELECT db_name, files, handle FROM seed_cache_entries '
+                'SELECT db_name, files, handle, built_at FROM seed_cache_entries '
                 'WHERE recipe_id = %s AND base_key = %s AND parent_db = %s AND built_at > now() - %s '
                 'ORDER BY built_at DESC',
                 (seed.recipe_id, key, parent_db, self._s.max_age),
             ).fetchall()
-        for db_name, files, handle in rows:
+        for db_name, files, handle, built_at in rows:
             records = [FileRecord.from_json(f) for f in files]
             if files_unchanged(records) and self._exists(db_name):
-                return _Entry(db_name, handle)
+                return _Entry(db_name, handle, built_at)
         return None
 
     def _touch(self, db_name: str) -> None:
@@ -501,12 +503,12 @@ class SeedCache(CacheJanitor):
             final = policy.seed_name(seed.recipe_id, key, files_hash(records), parent_db)
             with self._locks.hold('global', shared=True):
                 policy.retry_in_use(lambda: self._rename(build, final))
-                self._insert(final, seed, key, records, handle, parent_db)
+                built_at = self._insert(final, seed, key, records, handle, parent)
         except BaseException:
             self._drop(build)
             raise
         timing.build_s += time.perf_counter() - started
-        return _Entry(final, handle)
+        return _Entry(final, handle, built_at)
 
     def _registered(self, db_name: str) -> bool:
         with self._registry() as conn:
@@ -553,20 +555,20 @@ class SeedCache(CacheJanitor):
         key: str,
         records: list[FileRecord],
         handle: dict[str, Any],
-        parent_db: str,
-    ) -> None:
+        parent: _Entry | None,
+    ) -> datetime:
         with self._admin() as admin:
             size = int(scalar(admin, 'SELECT pg_database_size(%s)', (name,)))
         with self._registry() as conn:
             # A layered entry is as old as the parent it was copied from: its rows are as old as theirs,
             # and the age limit is about the rows (``SEED_MAX_AGE``).
-            conn.execute(
+            row = conn.execute(
                 'INSERT INTO seed_cache_entries (db_name, recipe_id, base_key, files_hash, files, handle, '
                 'size_bytes, parent_db, built_at) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, '
-                "coalesce((SELECT built_at FROM seed_cache_entries WHERE db_name = NULLIF(%s, '')), now())) "
+                'coalesce(%s, now())) '
                 'ON CONFLICT (db_name) DO UPDATE SET '
                 'files = excluded.files, handle = excluded.handle, size_bytes = excluded.size_bytes, '
-                'built_at = excluded.built_at, last_used_at = now()',
+                'built_at = excluded.built_at, last_used_at = now() RETURNING built_at',
                 (
                     name,
                     seed.recipe_id,
@@ -575,10 +577,12 @@ class SeedCache(CacheJanitor):
                     Jsonb([r.to_json() for r in records]),
                     Jsonb(handle),
                     size,
-                    parent_db,
-                    parent_db,
+                    parent.db_name if parent else '',
+                    parent.built_at if parent else None,
                 ),
-            )
+            ).fetchone()
+        assert row is not None
+        return row[0]
 
 
 # --- the server a run caches on ---------------------------------------------------------------------
