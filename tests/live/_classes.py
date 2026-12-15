@@ -18,6 +18,7 @@ ISOLATED = frozenset(
         'test_live_combine',
         'test_live_crop_space',
         'test_live_derived_files',
+        'test_live_detector_catalogue',
         'test_live_detector_class',
         'test_live_direct_upload',
         'test_live_ingest',

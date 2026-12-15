@@ -128,6 +128,8 @@ class VideoFacts:
     """The models a person may name that are installed but do another task."""
     pose_installed: bool
     segmenter_configured: bool
+    more_detectors_not_listed: bool = False
+    """More detectors are allowed than ``detectors`` holds: the offer is cut at its bound."""
 
 
 @dataclass(frozen=True)

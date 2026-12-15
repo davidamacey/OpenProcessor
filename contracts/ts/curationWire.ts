@@ -626,6 +626,7 @@ export interface VideoChoiceView {
   presets: VideoPresetOption[];
   effects: VideoFeatureEffect[];
   detectors: DetectorOption[];
+  more_not_listed: boolean;
   intervals: number[];
   not_followed: string[];
   waiting: VideoWaiting[];

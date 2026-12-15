@@ -420,6 +420,10 @@ class VideoChoiceView(_Wire):
     presets: list[VideoPresetOption]
     effects: list[VideoFeatureEffect]
     detectors: list[DetectorOption]
+    more_not_listed: bool = Field(
+        default=False,
+        description='More detectors are allowed than `detectors` lists: the offer is cut at its bound.',
+    )
     intervals: list[float] = Field(
         description='The still intervals, in seconds, a video may be sampled at.'
     )
