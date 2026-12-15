@@ -359,7 +359,7 @@ onnx_dir() { printf '%s' "${BENCH_ONNX_DIR:-$(repo_root)/artifacts_local/onnx_as
 manifest_of() { printf '%s/.claude/tmp/models_manifest.json' "$(worktree_of "$1")"; }
 
 # convert_c WT: stack C's converters on the pinned ONNX, in its export image (compose service model-export, which mounts
-# ./models and ./pytorch_models), as the invoking user so the files are ours; then the verified pairs are placed.
+# ./models and ./cache/pytorch_models), as the invoking user so the files are ours; then the verified pairs are placed.
 convert_c() {
     local wt=$1 family model asset url line
     while read -r line; do
