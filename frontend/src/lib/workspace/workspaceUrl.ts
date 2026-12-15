@@ -18,7 +18,7 @@ export type ViewId = (typeof VIEW_IDS)[number];
 
 const SCOPE_KINDS = ['cluster', 'near_dup', 'image'] as const;
 const FOCUS_KINDS = ['item', 'image', 'cluster', 'cell'] as const;
-const TABLE_ROWS = ['detections', 'images'] as const;
+export const TABLE_ROWS = ['detections', 'images'] as const;
 
 export type ScopeRef = { kind: (typeof SCOPE_KINDS)[number]; id: string };
 export type FocusRef = { kind: (typeof FOCUS_KINDS)[number]; id: string };
