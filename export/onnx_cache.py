@@ -25,6 +25,7 @@ from typing import TYPE_CHECKING
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from src.utils.atomic_write import atomic_write_json
+from src.utils.http_download import sha256_file
 
 
 if TYPE_CHECKING:
@@ -33,19 +34,10 @@ if TYPE_CHECKING:
 STAMP_SUFFIX = '.stamp'
 # The libraries whose version changes what an export writes.
 _WRITER_LIBRARIES = ('onnx', 'torch', 'numpy')
-_CHUNK = 1 << 20
 
 
 def stamp_path(output: Path) -> Path:
     return output.with_name(output.name + STAMP_SUFFIX)
-
-
-def _file_sha256(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open('rb') as handle:
-        while chunk := handle.read(_CHUNK):
-            digest.update(chunk)
-    return digest.hexdigest()
 
 
 def _library_version(name: str) -> str:
@@ -74,7 +66,7 @@ def build_key(inputs: Iterable[Path], params: str) -> str:
     digest.update(_recipe_digest().encode())
     digest.update(params.encode())
     for path in inputs:
-        digest.update(_file_sha256(Path(path)).encode())
+        digest.update(sha256_file(Path(path)).encode())
     return digest.hexdigest()
 
 

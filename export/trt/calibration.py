@@ -19,6 +19,8 @@ import os
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from src.utils.http_download import sha256_file
+
 
 if TYPE_CHECKING:
     import numpy as np
@@ -60,7 +62,7 @@ def default_files() -> list[Path]:
             raise CalibrationError(
                 f'{path}: the calibration photo is missing; the export image fetches them when it is built'
             )
-        if _file_sha256(path) != digest:
+        if sha256_file(path) != digest:
             raise CalibrationError(
                 f'{path}: SHA-256 is not the {digest} that {PHOTO_LIST.name} pins'
             )
@@ -84,7 +86,7 @@ def calibration_files(directory: Path | None = None, limit: int = MAX_PHOTOS) ->
 
 def calibration_sha256(files: list[Path]) -> str:
     """SHA-256 of the list: one ``<sha256 of the file>  <name>`` line per photo, in order."""
-    lines = ''.join(f'{_file_sha256(p)}  {p.name}\n' for p in files)
+    lines = ''.join(f'{sha256_file(p)}  {p.name}\n' for p in files)
     return hashlib.sha256(lines.encode()).hexdigest()
 
 
@@ -99,7 +101,3 @@ def load_bgr(files: list[Path]) -> list[np.ndarray]:
             raise CalibrationError(f'calibration photo {path} cannot be read')
         out.append(photo)
     return out
-
-
-def _file_sha256(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
