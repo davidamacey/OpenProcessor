@@ -2299,13 +2299,6 @@ services:
       - OP_TLS_HSTS=${OP_TLS_HSTS:-false}
       - OP_TRUSTED_PROXIES=${OP_TRUSTED_PROXIES:-}
       - OP_MAP_TILE_URL=${OP_MAP_TILE_URL:-}
-      # Retired names (renamed to OP_CROPWRIGHT_*): passed through only so the entrypoint
-      # can refuse to start while a .env still sets one.
-      - CROPWRIGHT_IMAGE=${CROPWRIGHT_IMAGE:-}
-      - CROPWRIGHT_BIND_ADDRESS=${CROPWRIGHT_BIND_ADDRESS:-}
-      - CROPWRIGHT_PORT=${CROPWRIGHT_PORT:-}
-      - CROPWRIGHT_INGEST_MAX_REQUEST_MB=${CROPWRIGHT_INGEST_MAX_REQUEST_MB:-}
-      - CROPWRIGHT_DATASET_UPLOAD_MAX_MB=${CROPWRIGHT_DATASET_UPLOAD_MAX_MB:-}
     ports:
       # A UI: OP_CROPWRIGHT_BIND_ADDRESS opens just this one to a LAN (the installer's default for
       # homelabs), OP_UI_BIND_ADDRESS opens it with the other UIs, and the API stays on loopback.

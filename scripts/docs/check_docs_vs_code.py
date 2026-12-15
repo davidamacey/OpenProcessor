@@ -10,7 +10,6 @@ Ten checks, each reporting every miss (not just the first):
   compose files or the installer scripts.
 * compose - every ``${VAR}`` a root compose file reads is assigned in ``env.template``
   (commented counts, a prose mention does not), so an operator can find every knob.
-  Names the installer and CLI refuse (``RETIRED_ENV_NAMES``) are exempt.
 * template - every non-``OP_`` setting ``env.template`` assigns is read by a compose file,
   script or code, so nothing advertised does nothing.
 * cli     - every ``./openprocessor <command>`` in a doc is a command of the CLI, and a
@@ -273,7 +272,6 @@ def check_env() -> list[str]:
 
 _COMPOSE_VAR_RE = re.compile(r'(?<!\$)\$\{([A-Za-z_][A-Za-z0-9_]*)')
 _TEMPLATE_ASSIGN_RE = re.compile(r'^#?[ \t]*([A-Z][A-Z0-9_]*)=', re.M)
-_RETIRED_BLOCK_RE = re.compile(r'RETIRED_ENV_NAMES=\((.*?)\)', re.S)
 _WORD_RE = re.compile(r'\w+')
 
 
@@ -283,17 +281,8 @@ def _template_names() -> set[str]:
     return set(_TEMPLATE_ASSIGN_RE.findall(text))
 
 
-def _retired_env_names() -> set[str]:
-    """Names the installer and CLI refuse in a .env (renamed); compose may still pass them through."""
-    script = REPO_ROOT / 'scripts' / 'lib' / 'retired_env.sh'
-    if not script.is_file():
-        return set()
-    block = _RETIRED_BLOCK_RE.search(script.read_text(encoding='utf-8', errors='replace'))
-    return set(block.group(1).split()) if block else set()
-
-
 def check_compose_vars() -> list[str]:
-    documented = _template_names() | _retired_env_names()
+    documented = _template_names()
     errors: list[str] = []
     for compose in sorted(REPO_ROOT.glob('docker-compose*.yml')):
         text = compose.read_text(encoding='utf-8', errors='replace')

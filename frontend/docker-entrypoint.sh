@@ -16,16 +16,6 @@
 # `location`, so the two stay in lockstep. See API_PREFIX below.
 set -eu
 
-# These names were renamed to OP_CROPWRIGHT_*. A leftover one would be ignored and the
-# service would quietly run on defaults, so refuse to start instead.
-for retired in IMAGE BIND_ADDRESS PORT INGEST_MAX_REQUEST_MB DATASET_UPLOAD_MAX_MB; do
-    eval "value=\${CROPWRIGHT_${retired}-}"
-    if [ -n "$value" ]; then
-        echo "[entrypoint] CROPWRIGHT_${retired} was renamed to OP_CROPWRIGHT_${retired}: update .env" >&2
-        exit 2
-    fi
-done
-
 TARGET_URL="${PUBLIC_TRITON_API_URL-}"
 # Empty is the default (relative URLs). Anything else is substituted into a
 # JS string literal through sed, so it is restricted to characters that are
