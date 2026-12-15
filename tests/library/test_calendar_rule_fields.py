@@ -6,7 +6,7 @@ from __future__ import annotations
 import asyncio
 import uuid
 from types import SimpleNamespace
-from typing import Any
+from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 from _calendar_fakes import NO_SESSION, PROJECT, FakeTx
@@ -18,7 +18,11 @@ from src.db.queries.library_filter.objects import LibraryScope
 from src.domain import holidays as hd
 from src.domain.library_rules import RuleError, validate_rule
 from src.services.library import rule_holidays, smart_albums
-from tests._fake_args import fake_arg
+
+
+if TYPE_CHECKING:
+    from src.domain.library_filter import LibraryFilterSpec
+    from src.schemas.curation.library_rules import LibraryRule
 
 
 SCOPE = LibraryScope(project_id=PROJECT, location_policy='store')
@@ -59,7 +63,7 @@ def test_the_two_fields_are_served_by_one_family_that_has_no_filter_field() -> N
     assert FAMILIES['calendar'].fields == frozenset()
     for field in ('holiday', 'calendar_event'):
         assert family_of_rule_field(field) is FAMILIES['calendar']
-    assert calendar.clauses(fake_arg(None), SCOPE, Binder()) == []
+    assert calendar.clauses(cast('LibraryFilterSpec', None), SCOPE, Binder()) == []
 
 
 def test_a_holiday_condition_is_the_yearly_test_of_its_days_and_nothing_else() -> None:
@@ -198,7 +202,9 @@ def test_the_shape_is_checked_before_a_holiday_is_worked_out(
         model_dump=lambda mode: {'match': 'all', 'rules': [_cond('holiday', 'is', [1])]}
     )
     with pytest.raises(RuleError):
-        asyncio.run(smart_albums.checked_rule(NO_SESSION, PROJECT, fake_arg(bad), 'smart_album'))
+        asyncio.run(
+            smart_albums.checked_rule(NO_SESSION, PROJECT, cast('LibraryRule', bad), 'smart_album')
+        )
     assert place.asked == []
 
 
@@ -213,6 +219,6 @@ def test_a_good_rule_is_worked_out_after_it_is_checked(
         }
     )
     done = asyncio.run(
-        smart_albums.checked_rule(NO_SESSION, PROJECT, fake_arg(good), 'smart_album')
+        smart_albums.checked_rule(NO_SESSION, PROJECT, cast('LibraryRule', good), 'smart_album')
     )
     assert done['rules'][0]['value'] == ['Christmas Day|1225']

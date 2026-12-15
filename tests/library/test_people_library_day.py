@@ -17,7 +17,6 @@ from src.schemas.curation.library_people import PersonPatch
 from src.schemas.curation.library_today import BirthDate
 from src.services.library import settings
 from src.services.library.people import edits, listing
-from tests._fake_args import fake_arg
 
 
 NOW = dt.datetime(2026, 12, 31, 20, 0, tzinfo=dt.UTC)
@@ -105,7 +104,10 @@ def test_a_birth_date_is_in_the_future_by_the_libraries_day(
     person = SimpleNamespace(name='Ana', entity_key=1)
     # 2 Jan 2027 is tomorrow in Auckland on this instant; 1 Jan 2027 is today there and was tomorrow in UTC.
     ok = PersonPatch(expected_revision=1, birth_date=BirthDate(month=1, day=1, year=2027))
-    assert asyncio.run(edits._birth_change(uuid.uuid4(), fake_arg(person), None, ok)) is not None
+    assert (
+        asyncio.run(edits._birth_change(uuid.uuid4(), cast('PersonRow', person), None, ok))
+        is not None
+    )
     future = PersonPatch(expected_revision=1, birth_date=BirthDate(month=1, day=2, year=2027))
     with pytest.raises(RequestRejectedError):
-        asyncio.run(edits._birth_change(uuid.uuid4(), fake_arg(person), None, future))
+        asyncio.run(edits._birth_change(uuid.uuid4(), cast('PersonRow', person), None, future))

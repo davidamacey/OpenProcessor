@@ -33,7 +33,7 @@ from src.services.library.video.analyse_window import (
     TrackBox,
     assemble_window,
 )
-from tests._fake_args import fake_arg, fake_session
+from tests._fake_args import fake_session, fake_space_row
 
 
 CAR = (0.1, 0.2, 0.4, 0.6)
@@ -205,7 +205,7 @@ def _store(tracks: list[TrackWrite], monkeypatch: pytest.MonkeyPatch) -> list[di
             7,
             41,
             WindowWrite([], tracks, 3.0),
-            WindowSpaces(fake_arg(None), None),
+            WindowSpaces(fake_space_row(), None),
             text_analyser=3,
         )
     )

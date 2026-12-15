@@ -16,7 +16,7 @@ import pytest
 from src.domain.edited_copies import EditedCopyCutMissingError
 from src.services.library import edited_copies, raw_pairs, stack_chain, stack_pass
 from src.services.near_duplicates import jobs
-from tests._fake_args import fake_arg
+from tests._fake_args import fake_env
 
 
 @pytest.fixture
@@ -39,7 +39,7 @@ def passes(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.mark.asyncio
 async def test_the_chain_returns_what_both_passes_did(bound_library: Any, passes: None) -> None:
-    done = await stack_chain.after_image_run(fake_arg(SimpleNamespace()), uuid.uuid4(), None)
+    done = await stack_chain.after_image_run(fake_env(SimpleNamespace()), uuid.uuid4(), None)
     assert done is not None
     assert done.result() == {
         'edited_copies': {'stacks': 2, 'joined': 1, 'edits': 3},
@@ -55,7 +55,7 @@ async def test_a_refused_pass_says_so_in_the_result(
         raise EditedCopyCutMissingError('no cut')
 
     monkeypatch.setattr(edited_copies, 'stack_edited_copies', refuse)
-    done = await stack_chain.after_image_run(fake_arg(SimpleNamespace()), uuid.uuid4(), None)
+    done = await stack_chain.after_image_run(fake_env(SimpleNamespace()), uuid.uuid4(), None)
     assert done is not None
     assert done.result() == {'refused': 'no cut'}
 
@@ -63,7 +63,7 @@ async def test_a_refused_pass_says_so_in_the_result(
 @pytest.mark.asyncio
 async def test_a_workspace_has_no_stack_passes(bound_workspace: Any, passes: None) -> None:
     assert (
-        await stack_chain.after_image_run(fake_arg(SimpleNamespace()), uuid.uuid4(), None) is None
+        await stack_chain.after_image_run(fake_env(SimpleNamespace()), uuid.uuid4(), None) is None
     )
 
 

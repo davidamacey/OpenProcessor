@@ -27,7 +27,7 @@ from src.domain.redaction import PENDING_ANALYSIS, PENDING_RENDER
 from src.domain.wire_ids import to_wire
 from src.services.library import zip_job, zip_redaction
 from src.services.privacy import outbound
-from tests._fake_args import fake_arg, fake_job_context, fake_session
+from tests._fake_args import fake_job_context, fake_session
 from tests.library._zip_world import (
     PROJECT_KEY,
     SOURCE_BYTES,
@@ -42,6 +42,8 @@ from tests.library._zip_world import (
 if TYPE_CHECKING:
     from collections.abc import Mapping
     from pathlib import Path
+
+    from src.domain.redaction import Send
 
 PROJECT = uuid.UUID(int=5)
 BURNED = b'burned picture bytes'
@@ -520,7 +522,7 @@ async def test_the_library_zip_start_refuses_before_a_job_exists_and_the_answer_
 @pytest.mark.asyncio
 @pytest.mark.parametrize('sends', ['export', 'share_file'])
 async def test_with_covering_parked_a_zip_packs_the_plain_photo_and_makes_no_copy(
-    monkeypatch: pytest.MonkeyPatch, sends: str
+    monkeypatch: pytest.MonkeyPatch, sends: Send
 ) -> None:
     async def policy(_s: Any, _p: Any) -> Any:
         values = outbound.PrivacyValues(
@@ -542,7 +544,7 @@ async def test_with_covering_parked_a_zip_packs_the_plain_photo_and_makes_no_cop
         PROJECT,
         PROJECT_KEY,
         {1: _file(1)},
-        fake_arg(sends),
+        sends,
         original_video=False,
     )
     assert found == {}  # packed as it always was

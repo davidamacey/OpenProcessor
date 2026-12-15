@@ -22,7 +22,7 @@ from src.services.library.metadata.bundles import (
     confirms_pair,
     link_members,
 )
-from tests._fake_args import fake_arg
+from tests._fake_args import fake_session, fake_uuid
 
 
 STILL = 'source/trip/IMG_1.HEIC'
@@ -152,7 +152,7 @@ async def test_a_clip_and_a_still_of_one_stem_with_different_identifiers_are_not
 ) -> None:
     reads = _reads(monkeypatch, still_id='A-1', clip_id='B-2')
 
-    done = await link_members(fake_arg(None), fake_arg(None), 1, [_clip('B-2')])
+    done = await link_members(fake_session(), fake_uuid(), 1, [_clip('B-2')])
 
     assert (done.linked, done.plain) == ({}, [CLIP]), 'the clip stays a video of its own'
     assert reads.members == []
@@ -165,7 +165,7 @@ async def test_a_clip_and_a_still_with_the_same_identifier_are_paired(
     reads = _reads(monkeypatch, still_id='A-1', clip_id='A-1')
 
     done = await link_members(
-        fake_arg(None), fake_arg(None), 1, [_clip('A-1', taken='2023-10-10T18:00:00')]
+        fake_session(), fake_uuid(), 1, [_clip('A-1', taken='2023-10-10T18:00:00')]
     )
 
     assert done.linked == {CLIP: 7}
@@ -179,9 +179,9 @@ async def test_a_pair_with_no_identifier_keeps_the_stem_and_time_rule(
 ) -> None:
     reads = _reads(monkeypatch, still_id=None, clip_id=None)
 
-    near = await link_members(fake_arg(None), fake_arg(None), 1, [_clip(None)])
+    near = await link_members(fake_session(), fake_uuid(), 1, [_clip(None)])
     far = await link_members(
-        fake_arg(None), fake_arg(None), 1, [_clip(None, taken='2023-10-10T15:00:00')]
+        fake_session(), fake_uuid(), 1, [_clip(None, taken='2023-10-10T15:00:00')]
     )
 
     assert (near.linked, far.plain) == ({CLIP: 7}, [CLIP])
@@ -194,7 +194,7 @@ async def test_a_registered_clip_with_another_identifier_stays_an_item(
 ) -> None:
     reads = _reads(monkeypatch, still_id='A-1', clip_id='B-2')
 
-    got = await adopt_clips(fake_arg(None), fake_arg(None), 1, [(7, STILL)])
+    got = await adopt_clips(fake_session(), fake_uuid(), 1, [(7, STILL)])
 
     assert (got.clips, got.registered) == (0, ())
     assert reads.members == []
@@ -206,7 +206,7 @@ async def test_a_registered_clip_with_the_same_identifier_becomes_the_member(
 ) -> None:
     reads = _reads(monkeypatch, still_id='A-1', clip_id='A-1')
 
-    got = await adopt_clips(fake_arg(None), fake_arg(None), 1, [(7, STILL)])
+    got = await adopt_clips(fake_session(), fake_uuid(), 1, [(7, STILL)])
 
     assert (got.clips, got.registered) == (1, (55,))
     assert [(m.photo_key, m.storage_key) for m in reads.members] == [(7, CLIP)]
@@ -223,7 +223,7 @@ async def test_a_motion_member_with_no_stream_facts_is_refused_never_recorded_ba
     bare = MemberFile('motion', CLIP, 900, '2023-10-10T14:00:01', content_identifier='A-1')
 
     with pytest.raises(ValueError, match='no stream facts'):
-        await link_members(fake_arg(None), fake_arg(None), 1, [bare])
+        await link_members(fake_session(), fake_uuid(), 1, [bare])
 
     assert (reads.members, reads.clips) == ([], [])
 
@@ -241,7 +241,7 @@ async def test_a_clip_with_a_reader_no_row_vouches_for_is_not_adopted(
 
     monkeypatch.setattr(bundles, 'videos_by_content_key', unstamped)
 
-    got = await adopt_clips(fake_arg(None), fake_arg(None), 1, [(7, STILL)])
+    got = await adopt_clips(fake_session(), fake_uuid(), 1, [(7, STILL)])
 
     assert (got.clips, reads.clips) == (0, [])
 
@@ -253,7 +253,7 @@ async def test_the_lowest_present_photo_at_the_key_takes_the_member_and_a_missin
     reads = _reads(monkeypatch, still_id='A-1', clip_id='A-1')
     reads.at_key = {STILL: [_stored(3, 'missing'), _stored(9), _stored(7)]}
 
-    done = await link_members(fake_arg(None), fake_arg(None), 1, [_clip('A-1')])
+    done = await link_members(fake_session(), fake_uuid(), 1, [_clip('A-1')])
 
     assert done.linked == {CLIP: 7}
     assert [(m.photo_key, m.storage_key) for m in reads.members] == [(7, CLIP)]
@@ -266,7 +266,7 @@ async def test_a_key_held_only_by_a_missing_photo_links_nothing(
     reads = _reads(monkeypatch, still_id='A-1', clip_id='A-1')
     reads.at_key = {STILL: [_stored(3, 'missing')]}
 
-    done = await link_members(fake_arg(None), fake_arg(None), 1, [_clip('A-1')])
+    done = await link_members(fake_session(), fake_uuid(), 1, [_clip('A-1')])
 
     assert (done.linked, done.plain) == ({}, [CLIP])
     assert reads.members == []

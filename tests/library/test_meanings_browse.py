@@ -21,7 +21,7 @@ from src.schemas.curation.meaning_set import MeaningSetBody
 from src.services.curation.list_cursor import CursorError
 from src.services.library import query
 from src.services.library.meanings import browse, document, status
-from tests._fake_args import fake_arg, fake_session, present
+from tests._fake_args import fake_resolved_space, fake_session, fake_uuid, present
 
 
 MODEL = 'pe_core_l14_336@1'
@@ -564,10 +564,10 @@ async def test_a_query_that_names_a_thing_fuses_its_stored_matches_inside_the_fi
     ranked = await search.rank(
         fake_session(),
         scope,
-        fake_arg(scope.project_id),
+        fake_uuid(scope.project_id),
         LibraryFilterSpec(),
         words='beach',
-        space=fake_arg(None),
+        space=fake_resolved_space(),
         vector=None,
         stored_name='beach',
     )
@@ -592,10 +592,10 @@ async def test_without_a_named_thing_the_stored_matches_are_not_read(
     ranked = await search.rank(
         fake_session(),
         scope,
-        fake_arg(scope.project_id),
+        fake_uuid(scope.project_id),
         LibraryFilterSpec(),
         words='zebra',
-        space=fake_arg(None),
+        space=fake_resolved_space(),
         vector=None,
     )
     assert ranked.keys == [10]

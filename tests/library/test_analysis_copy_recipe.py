@@ -12,11 +12,13 @@ import pytest
 
 from src.domain import video_keys
 from src.services.library.video import analyse_ports, lifecycle
-from tests._fake_args import fake_arg, fake_job_context
+from tests._fake_args import fake_job_context
 
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
+
+    from src.services.library.video.lifecycle import PlayableState
 
 PROJECT = uuid.UUID(int=1)
 IMAGE = uuid.UUID(int=2)
@@ -43,13 +45,13 @@ class World:
         self,
         monkeypatch: pytest.MonkeyPatch,
         store: Store,
-        state: str = 'ready',
-        prepared_as: str = 'preparing',
+        state: PlayableState = 'ready',
+        prepared_as: PlayableState = 'preparing',
     ) -> None:
         self.store = store
         self.removed_rows: list[int] = []
         self.prepared = 0
-        view = lifecycle.PlayableView(fake_arg(state), PLAYABLE_KEY)
+        view = lifecycle.PlayableView(state, PLAYABLE_KEY)
 
         @asynccontextmanager
         async def session() -> AsyncIterator[object]:
@@ -60,7 +62,7 @@ class World:
 
         async def prepare(*_a: Any, **_k: Any) -> lifecycle.PlayableView:
             self.prepared += 1
-            return lifecycle.PlayableView(fake_arg(prepared_as), PLAYABLE_KEY + 1)
+            return lifecycle.PlayableView(prepared_as, PLAYABLE_KEY + 1)
 
         async def delete(_session: object, key: int) -> bool:
             self.removed_rows.append(key)
@@ -139,7 +141,7 @@ async def test_a_copy_still_preparing_is_not_taken_for_a_stale_one(
     [('ready', 'ready'), ('preparing', 'preparing'), ('failed', 'failed')],
 )
 async def test_the_request_says_where_the_copy_stands(
-    monkeypatch: pytest.MonkeyPatch, prepared_as: str, answer: str
+    monkeypatch: pytest.MonkeyPatch, prepared_as: PlayableState, answer: str
 ) -> None:
     world = World(monkeypatch, Store(), state='failed', prepared_as=prepared_as)
     assert await world.db.request_analysis_copy() == answer

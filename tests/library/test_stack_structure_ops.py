@@ -26,7 +26,7 @@ from src.schemas.curation.library_curate import StackMakeRequest
 from src.services.library import operations, stacks
 from src.services.near_duplicates import status
 from src.services.record.human import RevisionConflictError
-from tests._fake_args import fake_arg
+from tests._fake_args import fake_gallery_seen
 
 
 if TYPE_CHECKING:
@@ -284,7 +284,7 @@ async def test_a_pick_clears_the_photos_picked_before_and_withdraws_nothing(
     monkeypatch.setattr(stacks.photo_locks, 'lock_photos', AsyncMock())
     monkeypatch.setattr(repo, 'picked_photos', AsyncMock(return_value=[2, 5, 6]))
     build = await stacks._pick_builder([1, 2, 3, 5, 6], LINEAGE, 2, 7)(AsyncMock(), str(OP))
-    drafts = build(fake_arg(SimpleNamespace(photos={1: 3, 2: 4})))
+    drafts = build(fake_gallery_seen(SimpleNamespace(photos={1: 3, 2: 4})))
     assert [
         (d.kind, d.subject.photo_key, d.payload.model_dump()['group_id'], d.op_id) for d in drafts
     ] == [
@@ -303,4 +303,4 @@ async def test_a_pick_made_against_a_stale_revision_writes_nothing(
     monkeypatch.setattr(repo, 'picked_photos', AsyncMock(return_value=[]))
     build = await stacks._pick_builder([1, 2], LINEAGE, 2, 99)(AsyncMock(), str(OP))
     with pytest.raises(RevisionConflictError):
-        build(fake_arg(SimpleNamespace(photos={1: 3, 2: 4})))
+        build(fake_gallery_seen(SimpleNamespace(photos={1: 3, 2: 4})))

@@ -34,7 +34,7 @@ from src.main import app
 from src.schemas.curation.library_people import PhotoFaceDrawn, PhotoFaceDrawRequest
 from src.services import engine_faces, engine_inference
 from src.services.library.people import faces_drawn as service
-from tests._fake_args import fake_arg
+from tests._fake_args import fake_photo_source
 
 
 PERSON = '0192f0a0-0000-7000-8000-000000000001'
@@ -124,7 +124,7 @@ def test_the_detection_that_overlaps_the_box_is_the_face_and_the_floor_is_low(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     asked = _engine(monkeypatch, _faces([0.0, 0.0, 0.1, 0.1], [0.42, 0.40, 0.62, 0.60]))
-    found = asyncio.run(service._look_for_face(fake_arg(PHOTO), BOX))
+    found = asyncio.run(service._look_for_face(fake_photo_source(PHOTO), BOX))
     assert asked == [face_draw.DRAWN_FACE_CONFIDENCE]
     assert asked[0] < engine_faces.FACE_CONFIDENCE
     assert found is not None
@@ -135,7 +135,7 @@ def test_with_no_detection_near_the_box_the_box_s_template_face_gives_the_vector
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _engine(monkeypatch, _faces([0.0, 0.0, 0.1, 0.1], template=BOX))
-    found = asyncio.run(service._look_for_face(fake_arg(PHOTO), BOX))
+    found = asyncio.run(service._look_for_face(fake_photo_source(PHOTO), BOX))
     assert found is not None
     assert (found.box, found.landmarks, found.score, found.quality) == (BOX, None, None, None)
     assert found.vector == [1.0] * 4, 'the template face, not the far detection'
@@ -143,7 +143,7 @@ def test_with_no_detection_near_the_box_the_box_s_template_face_gives_the_vector
 
 def test_a_detection_beats_the_template_face_of_the_box(monkeypatch: pytest.MonkeyPatch) -> None:
     _engine(monkeypatch, _faces([0.42, 0.40, 0.62, 0.60], template=BOX))
-    found = asyncio.run(service._look_for_face(fake_arg(PHOTO), BOX))
+    found = asyncio.run(service._look_for_face(fake_photo_source(PHOTO), BOX))
     assert found is not None
     assert (found.box, found.score, found.vector) == ([0.42, 0.40, 0.62, 0.60], 0.31, [0.0] * 4)
 
@@ -152,13 +152,13 @@ def test_a_photo_the_engine_embedded_nothing_for_finds_nothing(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _engine(monkeypatch, _faces([0.0, 0.0, 0.1, 0.1]))
-    assert asyncio.run(service._look_for_face(fake_arg(PHOTO), BOX)) is None
+    assert asyncio.run(service._look_for_face(fake_photo_source(PHOTO), BOX)) is None
     _engine(monkeypatch, _faces())
-    assert asyncio.run(service._look_for_face(fake_arg(PHOTO), BOX)) is None
+    assert asyncio.run(service._look_for_face(fake_photo_source(PHOTO), BOX)) is None
 
 
 def test_the_engine_reads_the_stored_content_of_the_photo() -> None:
-    got = asyncio.run(service._photo_file(fake_arg(PHOTO)))
+    got = asyncio.run(service._photo_file(fake_photo_source(PHOTO)))
     assert got == PhotoFile('source/a/b.jpg', ContentRef(10, 'ab', 'cd' * 32))
 
 
@@ -202,7 +202,7 @@ def _fake_tx(*_a: Any) -> _Session:
 
 
 def _refuse(box: list[float]) -> None:
-    asyncio.run(service._refuse_a_duplicate(uuid.UUID(int=1), fake_arg(PHOTO), box))
+    asyncio.run(service._refuse_a_duplicate(uuid.UUID(int=1), fake_photo_source(PHOTO), box))
 
 
 def test_a_box_on_a_face_already_there_is_refused_with_the_persons_name(
@@ -238,21 +238,21 @@ def test_a_box_at_half_overlap_is_a_duplicate_and_just_under_it_is_not(
 
 
 def test_a_face_no_detection_found_is_the_drawn_box_with_no_detection_numbers() -> None:
-    row = service._row(uuid.UUID(int=1), fake_arg(PHOTO), BOX, None)
+    row = service._row(uuid.UUID(int=1), fake_photo_source(PHOTO), BOX, None)
     assert (row.landmarks, row.det_score, row.quality, row.yaw_deg) == (None, None, None, None)
     assert (list(row.bbox), row.side_px) == (BOX, 800)  # 0.2 of 4000 px: the longer side
 
 
 def test_a_template_face_is_the_drawn_box_with_no_detection_numbers() -> None:
     found = service._Detection(BOX, None, None, None, [0.0])
-    row = service._row(uuid.UUID(int=1), fake_arg(PHOTO), BOX, found)
+    row = service._row(uuid.UUID(int=1), fake_photo_source(PHOTO), BOX, found)
     assert (row.landmarks, row.det_score, row.quality, row.yaw_deg) == (None, None, None, None)
     assert (list(row.bbox), row.side_px) == (BOX, 800)
 
 
 def test_a_found_face_keeps_the_detections_box_landmarks_and_score() -> None:
     found = service._Detection([0.42, 0.40, 0.62, 0.60], LANDMARKS, 0.31, 0.8, [0.0])
-    row = service._row(uuid.UUID(int=1), fake_arg(PHOTO), BOX, found)
+    row = service._row(uuid.UUID(int=1), fake_photo_source(PHOTO), BOX, found)
     assert (list(row.bbox), list(row.landmarks or []), row.det_score) == (
         found.box,
         LANDMARKS,
@@ -269,7 +269,9 @@ def test_the_faces_analyser_is_a_kind_the_schema_allows() -> None:
 
 
 def test_a_drawn_face_with_no_score_passes_the_gate_as_confirmed() -> None:
-    assert passes_gate(None, service._row(uuid.UUID(int=1), fake_arg(PHOTO), BOX, None).side_px)
+    assert passes_gate(
+        None, service._row(uuid.UUID(int=1), fake_photo_source(PHOTO), BOX, None).side_px
+    )
 
 
 # --- the words and the operation ------------------------------------------------------------------

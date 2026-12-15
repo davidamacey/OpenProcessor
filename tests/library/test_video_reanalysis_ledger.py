@@ -6,13 +6,17 @@ from __future__ import annotations
 
 import asyncio
 from types import SimpleNamespace
-from typing import Any
+from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
 from src.db.repos import video_frames, video_still_boxes
 from src.db.repos.video_still_boxes import BoxAnalysers, StillBoxWrite, replace_still_boxes
-from tests._fake_args import fake_arg, fake_session
+from tests._fake_args import fake_session, fake_space_row
+
+
+if TYPE_CHECKING:
+    from src.db.repos.video_frames import WindowSpaces
 
 
 class _Rows:
@@ -34,7 +38,7 @@ class _Session:
 
 def _spaces() -> Any:
     return video_frames.WindowSpaces(
-        fake_arg(SimpleNamespace(target='video_frame')),
+        fake_space_row(SimpleNamespace(target='video_frame')),
         None,
     )
 
@@ -69,7 +73,9 @@ def test_the_ledger_is_forgotten_before_the_video_is_rewound_in_the_same_reset()
 
 def test_a_reset_of_nothing_forgets_nothing() -> None:
     session = _Session()
-    asyncio.run(video_frames.reset_for_analysis(fake_arg(session), 7, [], fake_arg(None)))
+    asyncio.run(
+        video_frames.reset_for_analysis(fake_session(session), 7, [], cast('WindowSpaces', None))
+    )
     assert session.statements == []
 
 

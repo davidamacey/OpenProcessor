@@ -7,6 +7,7 @@ the statements are tested apart (``tests/db/test_video_reads_plans.py``, pending
 from __future__ import annotations
 
 from types import SimpleNamespace
+from typing import TYPE_CHECKING, cast
 
 import pytest
 from _video_analyse_fakes import analysis, still_event
@@ -20,7 +21,12 @@ from src.services.library.video.analyse_window import (
     TrackBox,
     assemble_window,
 )
-from tests._fake_args import fake_arg
+
+
+if TYPE_CHECKING:
+    from src.clients._video_engine_pb.video_engine_v1_pb2 import WindowEnd
+    from src.db.repos.video_frames import VideoJobFacts
+    from src.services.library.video.analyse_job import Ports, State, _Window
 
 
 SMALL = (0.1, 0.2, 0.2, 0.4)  # 0.2 of the still's height
@@ -284,11 +290,11 @@ async def test_the_window_end_asks_for_picks_only_while_the_choice_runs_plates(
     monkeypatch.setattr(analyse_job, '_ended', no_names)
     with pytest.raises(_StopError):
         await analyse_job._window_end(
-            fake_arg(ports),
-            fake_arg(facts),
-            fake_arg(state),
-            fake_arg(window),
-            fake_arg(end),
+            cast('Ports', ports),
+            cast('VideoJobFacts', facts),
+            cast('State', state),
+            cast('_Window', window),
+            cast('WindowEnd', end),
             0,
             first=False,
         )

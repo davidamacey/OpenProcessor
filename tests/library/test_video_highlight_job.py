@@ -12,7 +12,7 @@ import re
 import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 from _video_fakes import IMAGE_ID, video_row
@@ -21,11 +21,13 @@ from src.db.repos.video_object_reads import ObjectTrack
 from src.db.repos.video_signal_reads import FaceStats, FrameRow
 from src.domain.job_failure import JobFailedError
 from src.services.library.video import ffmpeg, highlights
-from tests._fake_args import fake_arg
+from tests._fake_args import fake_job_context
 
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
+
+    from src.services.privacy.video_burn.job import Store
 
 PROJECT = uuid.uuid4()
 SRC = Path('/data/source/a.mov')
@@ -183,7 +185,10 @@ def _run(w: Wired) -> Any:
         return w.result
 
     return highlights.execute(
-        fake_arg(Ctx()), project=PROJECT, store=fake_arg(object()), run_ffmpeg=run_ffmpeg
+        fake_job_context(Ctx()),
+        project=PROJECT,
+        store=cast('Store', object()),
+        run_ffmpeg=run_ffmpeg,
     )
 
 

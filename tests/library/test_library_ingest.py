@@ -35,13 +35,14 @@ from src.services.curation.ingest_policy import EmbeddingPolicy, IngestPolicy
 from src.services.curation.item_doc import DetectedItem
 from src.services.models import model_wait
 from src.services.near_duplicates.content_key import content_image_id
-from tests._fake_args import fake_arg
 
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
     from src.config.projects import ProjectRecord
+    from src.domain.content_ref import PhotoFile
+    from src.services.curation.ingest import CurationIngestService
 
 PHOTO = SimpleNamespace(key='landing/a.jpg')
 W, H = 4000, 3000
@@ -190,7 +191,7 @@ def _stage(tmp_path: Any, monkeypatch: pytest.MonkeyPatch, **options: Any) -> tu
 
 
 async def _run(svc: Any) -> EngineStaged | EngineFailure:
-    return await ingest_gpu_decode.run_engine_stage(svc, fake_arg(PHOTO), 'a' * 32)
+    return await ingest_gpu_decode.run_engine_stage(svc, cast('PhotoFile', PHOTO), 'a' * 32)
 
 
 @pytest.mark.asyncio
@@ -473,14 +474,15 @@ def _service() -> Any:
 
 def _library_answer(**kw: Any) -> LibraryAnswer:
     plan = ingest_gpu_decode.ingest_engine_plan(
-        fake_arg(
+        cast(
+            'CurationIngestService',
             SimpleNamespace(
                 profile=_service().profile,
                 later_profiles=(),
                 suppression={},
                 policy=IngestPolicy(),
                 recipe=bound_recipe(kind='library'),
-            )
+            ),
         ),
         library=True,
     )
@@ -695,14 +697,15 @@ async def test_faces_off_stores_text_and_says_skipped_with_a_skipped_grouping_ro
 ) -> None:
     monkeypatch.setenv('OP_FACES_ENABLED', 'false')
     plan = ingest_gpu_decode.ingest_engine_plan(
-        fake_arg(
+        cast(
+            'CurationIngestService',
             SimpleNamespace(
                 profile=_service().profile,
                 later_profiles=(),
                 suppression={},
                 policy=IngestPolicy(),
                 recipe=bound_recipe(kind='library'),
-            )
+            ),
         ),
         library=True,
     )

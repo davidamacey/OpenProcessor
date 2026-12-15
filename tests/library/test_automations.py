@@ -16,13 +16,15 @@ from src.domain.automations import WINDOW_KEYS
 from src.routers.curation import router as curation_router
 from src.schemas.curation.library_tidy import Automation
 from src.services.library import automation_run
-from tests._fake_args import fake_arg, fake_session
+from tests._fake_args import fake_session
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'db'))
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
+
+    from src.db.repos.automation_runs import Cursor
 
 PROJECT = uuid.UUID('3b1f0c52-7a4e-4f3b-9d0a-2c6e8a1b5d44')
 
@@ -86,9 +88,9 @@ class _Library:
             monkeypatch.setattr(repo, name, getattr(self, name))
 
 
-def _walk(trigger: str, after: int = 0) -> Callable[[], Any]:
+def _walk(trigger: str, after: Cursor = (0, 0)) -> Callable[[], Any]:
     async def step() -> automation_run.Window:
-        return await automation_run.window_of(fake_arg(None), PROJECT, trigger, fake_arg(after))
+        return await automation_run.window_of(fake_session(), PROJECT, trigger, after)
 
     return step
 

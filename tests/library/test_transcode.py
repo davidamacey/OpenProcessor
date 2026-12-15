@@ -10,7 +10,7 @@ import asyncio
 import threading
 import uuid
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pytest
 from _playables import FakeJobContext, playable_row, seed_playable, seed_video
@@ -24,7 +24,11 @@ from src.domain import video_keys
 from src.domain.job_failure import JobFailedError
 from src.domain.video_codec import VideoFacts, probe_specs
 from src.services.library.video import ffmpeg, gpu_media, job_common, transcode
-from tests._fake_args import fake_arg, fake_job_context
+from tests._fake_args import fake_job_context
+
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 
 def facts(**overrides: Any) -> VideoFacts:
@@ -430,7 +434,9 @@ def folder_path(store: RootedStore, image_id: uuid.UUID, playable: int) -> Path:
     return store.local_path_for(key)
 
 
-def execute(world: Any, store: RootedStore, runner: Runner, *, nvdec: bool = False) -> Any:
+def execute(
+    world: Any, store: RootedStore, runner: Callable[..., ffmpeg.RunResult], *, nvdec: bool = False
+) -> Any:
     return asyncio.run(
         transcode.execute(
             world[5], project_key=PROJECT_KEY, store=store, run_ffmpeg=runner, nvdec=nvdec
@@ -552,7 +558,7 @@ def test_a_timeout_is_stored_as_timeout_and_a_cancel_ends_the_job_quietly(world,
         return ffmpeg.RunResult(-15, '', True, False)
 
     with pytest.raises(JobFailedError) as failed:
-        execute(world, store, fake_arg(timed_out))
+        execute(world, store, timed_out)
     assert failed.value.code == 'timeout'
 
 
@@ -564,7 +570,7 @@ def test_a_cancelled_run_removes_the_folder(world, store) -> None:
         (Path(argv[-1]).parent / 'seg_00000.m4s').write_bytes(b'x')
         return ffmpeg.RunResult(-15, '', False, True)
 
-    assert execute(world, store, fake_arg(cancelled)) == {'cancelled': True}
+    assert execute(world, store, cancelled) == {'cancelled': True}
     assert not folder_path(store, image_id, playable).exists()
     assert playable_row(pg, playable)['failure'] == 'cancelled'
 
@@ -634,7 +640,7 @@ def test_a_real_child_writing_hls_piece_by_piece_is_read_while_it_runs(
         kwargs['on_progress'] = spy
         return ffmpeg.run(['--fake-hls', '3', '--fake-hls-gap', '0.3', *argv], **kwargs)
 
-    outcome = execute(world, store, fake_arg(run))
+    outcome = execute(world, store, run)
     assert outcome['ready_s'] == pytest.approx(18.0)
     assert seen == [6.0, 12.0, 18.0]
     assert playable_row(pg, playable)['state'] == 'ready'

@@ -19,7 +19,6 @@ from src.core.error_handlers import request_rejected_response
 from src.core.exceptions import RequestRejectedError
 from src.routers.curation import library_video_playback as routes
 from src.services.library.video.prepared_files import PreparedFile
-from tests._fake_args import fake_arg
 
 
 if TYPE_CHECKING:
@@ -81,7 +80,7 @@ def client(served: dict[str, Any], library_record: Any) -> TestClient:
             yield
 
     app = FastAPI()
-    app.add_exception_handler(RequestRejectedError, fake_arg(request_rejected_response))
+    app.exception_handler(RequestRejectedError)(request_rejected_response)
     deps = [Depends(bind)]
     app.add_api_route('/videos/{image_id}/remux', routes.get_video_remux_route, dependencies=deps)
     app.add_api_route(

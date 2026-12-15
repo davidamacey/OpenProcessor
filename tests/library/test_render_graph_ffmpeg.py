@@ -15,13 +15,14 @@ from typing import TYPE_CHECKING
 import pytest
 
 from src.services.library.render import ffmpeg_graph as g
-from tests._fake_args import fake_arg, present
+from tests._fake_args import present
 
 
 if TYPE_CHECKING:
     from pathlib import Path
 
     from src.domain.memory_timeline import Rect
+    from src.schemas.curation.library_timeline import Transition
 
 pytestmark = pytest.mark.skipif(shutil.which('ffmpeg') is None, reason='no ffmpeg on this host')
 
@@ -41,13 +42,19 @@ def _make(tmp: Path, name: str, lavfi: str) -> str:
 
 
 def _shot(
-    image: str, start_s: float, duration_s: float, transition: str, aspect: float, a: Rect, b: Rect
+    image: str,
+    start_s: float,
+    duration_s: float,
+    transition: Transition,
+    aspect: float,
+    a: Rect,
+    b: Rect,
 ) -> g.ShotInput:
     return g.ShotInput(
         image=image,
         start_s=start_s,
         duration_s=duration_s,
-        transition=fake_arg(transition),
+        transition=transition,
         transition_s=0.5 if transition == 'dissolve' else 0.0,
         from_=a,
         to=b,

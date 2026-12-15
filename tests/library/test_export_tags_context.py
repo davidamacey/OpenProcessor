@@ -4,14 +4,18 @@
 from __future__ import annotations
 
 import uuid
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pytest
 
 from src.db.repos.privacy_policies import PolicyRow
 from src.domain.privacy_display import PrivacyValues
 from src.services.library import export_tags
-from tests._fake_args import fake_arg, fake_session
+from tests._fake_args import fake_session
+
+
+if TYPE_CHECKING:
+    from src.domain.privacy_display import Action
 
 
 PROJECT = uuid.UUID(int=3)
@@ -21,9 +25,9 @@ PROJECT = uuid.UUID(int=3)
 def stored(monkeypatch: pytest.MonkeyPatch) -> Any:
     """Plant the stored faces action of exports; the other reads of the context are replaced."""
 
-    def plant(action: str) -> None:
+    def plant(action: Action) -> None:
         async def policy(*_a: Any) -> PolicyRow:
-            return PolicyRow('raw', None, 1, PrivacyValues(face_exports=fake_arg(action)))
+            return PolicyRow('raw', None, 1, PrivacyValues(face_exports=action))
 
         async def values(*_a: Any) -> Any:
             return type('V', (), {'face_regions_export': False})()

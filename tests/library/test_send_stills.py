@@ -29,7 +29,7 @@ from src.services.curation.ingest_rerun import Replaces
 from src.services.library.video import send_stills
 from src.services.projects.combine.execute import LeaseLostError
 from src.services.projects.combine.selection import SendSelection
-from tests._fake_args import fake_arg
+from tests._fake_args import fake_project_record
 
 
 if TYPE_CHECKING:
@@ -251,8 +251,8 @@ async def _send(
 ) -> send_stills.StillCounts:
     return await send_stills.send_stills(
         ctx or _Ctx(world),
-        library=fake_arg(LIBRARY),
-        target=fake_arg(TARGET),
+        library=fake_project_record(LIBRARY),
+        target=fake_project_record(TARGET),
         send=send or _selection(),
         carry={'combined': {'images_copied': 3}},
     )
@@ -285,7 +285,10 @@ async def test_the_provenance_is_a_combine_row_naming_the_video_the_run_and_the_
     world.stills = [_still(1, VIDEO_A, 2.5, 'a')]
     ctx = _Ctx(world)
     await send_stills.send_stills(
-        ctx, library=fake_arg(LIBRARY), target=fake_arg(TARGET), send=_selection()
+        ctx,
+        library=fake_project_record(LIBRARY),
+        target=fake_project_record(TARGET),
+        send=_selection(),
     )
     ((project, rows),) = world.calls('provenance')
     assert project == TARGET_ID

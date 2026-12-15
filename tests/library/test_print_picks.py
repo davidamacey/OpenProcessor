@@ -17,7 +17,7 @@ from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from types import SimpleNamespace
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 import pytest
@@ -34,7 +34,11 @@ from src.schemas.curation.memories_profile import MemoriesProfileBody
 from src.services.library.memories.eligibility import Eligibility
 from src.services.library.memories.shots import Pool
 from src.services.library.prints import captions, picks
-from tests._fake_args import fake_arg, fake_session
+from tests._fake_args import fake_session
+
+
+if TYPE_CHECKING:
+    from src.schemas.curation.library_prints import PrintKind
 
 
 PROJECT = uuid.UUID(int=12)
@@ -192,8 +196,10 @@ def world(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> Wo
     return w
 
 
-def _picks(source: PrintSource, kind: str = 'book', capacity: int = 100) -> list[picks.PrintPick]:
-    return asyncio.run(picks.picks_for(fake_arg(None), PROJECT, source, fake_arg(kind), capacity))
+def _picks(
+    source: PrintSource, kind: PrintKind = 'book', capacity: int = 100
+) -> list[picks.PrintPick]:
+    return asyncio.run(picks.picks_for(fake_session(), PROJECT, source, kind, capacity))
 
 
 def _album(w: World, n: int, *, spread: dt.timedelta = dt.timedelta(minutes=10)) -> PrintSource:
@@ -309,7 +315,7 @@ def test_a_photo_carrying_a_stock_agency_mark_is_not_in_a_book_of_a_memory(
 
 @pytest.mark.parametrize(('kind', 'kept'), [('book', False), ('calendar', False), ('prints', True)])
 def test_the_machines_choice_leaves_out_a_marked_photo_and_a_persons_own_choice_keeps_it(
-    world: World, kind: str, kept: bool
+    world: World, kind: PrintKind, kept: bool
 ) -> None:
     source = _album(world, 12)
     world.photos[4].watermarked = True
@@ -377,7 +383,8 @@ def test_a_blurry_photo_a_screenshot_and_the_lower_photo_of_a_stack_are_printed_
     for key in (blurry, screenshot, lower):
         world.photos[key].machine = False
     world.photos[hidden].machine = world.photos[hidden].added = False
-    for kind in ('prints', 'collage', 'contact_sheet'):
+    kinds: tuple[PrintKind, ...] = ('prints', 'collage', 'contact_sheet')
+    for kind in kinds:
         kept = {p.photo_key for p in _picks(source, kind, 50)}
         assert {blurry, screenshot, lower} <= kept, kind
         assert hidden not in kept, kind
@@ -387,7 +394,7 @@ def test_a_blurry_photo_a_screenshot_and_the_lower_photo_of_a_stack_are_printed_
 
 
 @pytest.mark.parametrize('kind', ALL_KINDS)
-def test_a_photo_of_an_excluded_person_is_in_no_print(world: World, kind: str) -> None:
+def test_a_photo_of_an_excluded_person_is_in_no_print(world: World, kind: PrintKind) -> None:
     source = _album(world, 12)
     world.photos[6].machine = world.photos[6].added = False
     assert 6 not in {p.photo_key for p in _picks(source, kind, 50)}
@@ -395,7 +402,8 @@ def test_a_photo_of_an_excluded_person_is_in_no_print(world: World, kind: str) -
 
 def test_the_pool_of_a_person_s_own_prints_reads_the_shorter_rule(world: World) -> None:
     source = _album(world, 8)
-    for kind in ('prints', 'collage', 'contact_sheet'):
+    kinds: tuple[PrintKind, ...] = ('prints', 'collage', 'contact_sheet')
+    for kind in kinds:
         world.asked.pop('rules', None)
         _picks(source, kind, 50)
         assert world.asked['rules'] == {ADDED}, kind

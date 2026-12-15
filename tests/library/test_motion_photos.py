@@ -5,7 +5,7 @@ from __future__ import annotations
 import uuid
 from contextlib import asynccontextmanager
 from types import SimpleNamespace
-from typing import Any, cast
+from typing import Any, Literal, cast
 
 import pytest
 
@@ -27,7 +27,7 @@ from src.schemas.curation.library_video import PlaybackQuery, PlaybackRequest
 from src.services.library.metadata import motion_photos
 from src.services.library.video import lifecycle, motion_play, playback
 from src.services.library.video.files import media_type_of
-from tests._fake_args import fake_arg, fake_job_context
+from tests._fake_args import fake_job_context, fake_sessionmaker
 
 
 KEEP = 'store/projects/7/derived/thumbs/' + 'a' * 32 + '/motion.mp4'
@@ -199,7 +199,9 @@ async def test_a_library_photo_run_starts_the_motion_job_with_the_run_as_its_par
 # ---------------------------------------------------------------- the clip's playback plan
 
 
-def _tracks(fourcc: str, codec_string: str, container: str = 'mov') -> FileTracks:
+def _tracks(
+    fourcc: str, codec_string: str, container: Literal['mp4', 'mov', '3gp'] = 'mov'
+) -> FileTracks:
     return FileTracks(
         has_track=False,
         device=None,
@@ -210,7 +212,7 @@ def _tracks(fourcc: str, codec_string: str, container: str = 'mov') -> FileTrack
             height=1080,
             frame_rate=30.0,
             rotation_deg=0,
-            container=fake_arg(container),
+            container=container,
             start_offset_s=None,
             video=VideoStreamFacts(fourcc, codec_string, 8, 'sdr'),
             audio=AudioStreamFacts('mp4a', 'mp4a.40.2'),
@@ -265,7 +267,7 @@ class _Clip:
     async def __call__(self, world: playback._World | None, supported: list[str]) -> Any:
         self.install(world)
         return await motion_play.plan(
-            fake_arg(None),
+            fake_sessionmaker(None),
             uuid.uuid4(),
             IMAGE_ID,
             PlaybackQuery(supported=supported),
@@ -369,12 +371,12 @@ async def test_a_photo_with_no_clip_is_a_404_on_get_and_post(clip: _Clip) -> Non
     clip.install(None)
     with pytest.raises(RequestRejectedError) as gone:
         await motion_play.plan(
-            fake_arg(None), uuid.uuid4(), IMAGE_ID, PlaybackQuery(supported=['original'])
+            fake_sessionmaker(None), uuid.uuid4(), IMAGE_ID, PlaybackQuery(supported=['original'])
         )
     assert gone.value.status_code == 404
     with pytest.raises(RequestRejectedError) as posted:
         await motion_play.prepare(
-            fake_arg(None), uuid.uuid4(), IMAGE_ID, PlaybackRequest(mode='remux')
+            fake_sessionmaker(None), uuid.uuid4(), IMAGE_ID, PlaybackRequest(mode='remux')
         )
     assert posted.value.status_code == 404
 

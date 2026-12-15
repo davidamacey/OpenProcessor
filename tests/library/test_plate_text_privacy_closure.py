@@ -18,7 +18,7 @@ import re
 import uuid
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 from pydantic import BaseModel
@@ -32,7 +32,11 @@ from src.services.curation import plate_text_mode
 from src.services.erasure.catalogue import cascade_tables
 from src.services.library import plate_text_filter
 from src.services.sharing import views
-from tests._fake_args import fake_arg, fake_session
+from tests._fake_args import fake_session
+
+
+if TYPE_CHECKING:
+    from src.services.sharing.guard import ShareScope
 
 
 SRC = Path(__file__).resolve().parents[2] / 'src'
@@ -102,9 +106,11 @@ async def test_a_share_with_its_switch_on_serves_nothing_once_the_ceiling_is_off
     scope = SimpleNamespace(include_plate_text=True, project_id=PROJECT)
 
     monkeypatch.setenv(CEILING_ENV, 'raw')
-    assert await views.shared_plate_text(fake_arg(None), fake_arg(scope), 1) == ['AB 12 CD']
+    assert await views.shared_plate_text(fake_session(), cast('ShareScope', scope), 1) == [
+        'AB 12 CD'
+    ]
     monkeypatch.setenv(CEILING_ENV, 'off')
-    assert await views.shared_plate_text(fake_arg(None), fake_arg(scope), 1) == []
+    assert await views.shared_plate_text(fake_session(), cast('ShareScope', scope), 1) == []
 
 
 # --- the ceiling ----------------------------------------------------------------------------------------------

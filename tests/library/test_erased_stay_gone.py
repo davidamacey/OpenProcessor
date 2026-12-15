@@ -14,7 +14,7 @@ import hashlib
 import sys
 import uuid
 from pathlib import Path
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 from unittest.mock import AsyncMock, MagicMock
 
 import psycopg
@@ -24,7 +24,10 @@ from test_video_scan import GPX, _Client, _Ctx, _entry, _read, _scan
 from src.domain.content_ref import ContentRef, PhotoFile
 from src.services.curation.bulk_ingest.folder_scan import MediaEntry
 from src.services.erasure import files, media, runner
-from tests._fake_args import fake_arg
+
+
+if TYPE_CHECKING:
+    from src.services.classes.registry import ClassRegistry
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'db'))
@@ -220,7 +223,7 @@ async def test_an_erased_source_photo_is_not_ingested_again_by_the_folder_walk(
     monkeypatch.setattr(ingest, 'get_ingest_service', service)
     monkeypatch.setattr(ingest, 'current_project_id', lambda: project)
     body = ingest.IngestBatchRequest.model_validate({'items': [{'path': '/source/photos/a.jpg'}]})
-    answer = await ingest.curation_ingest_batch(body, fake_arg(None))
+    answer = await ingest.curation_ingest_batch(body, cast('ClassRegistry', None))
     assert sent == []
     assert [(r.status, r.image_path) for r in answer.results] == [
         ('duplicate', '/source/photos/a.jpg')
@@ -245,5 +248,5 @@ async def test_an_erased_source_photo_is_not_ingested_again_by_the_folder_walk(
     assert _sql(pg, 'SELECT count(*) FROM erased_originals WHERE project_id = %s', project) == [
         (0,)
     ]
-    await ingest.curation_ingest_batch(body, fake_arg(None))
+    await ingest.curation_ingest_batch(body, cast('ClassRegistry', None))
     assert [f.key for f in sent] == [key, key]

@@ -21,7 +21,7 @@ from src.db.repos import exclusion_body_link as repo
 from src.domain import exclusion_body_link as rules
 from src.domain.job_failure import JobFailedError
 from src.services.library import exclusion_body_link as link, exclusion_sweep as sweep
-from tests._fake_args import fake_arg, fake_job_context
+from tests._fake_args import fake_job_context, fake_resolved_space
 
 
 if TYPE_CHECKING:
@@ -182,9 +182,9 @@ def test_the_search_of_an_anchor_is_filtered_to_the_event_of_that_anchor(
     vectors = {10: np.array([1.0, 0.0]), 20: np.array([0.0, 1.0])}
     best = asyncio.run(
         link._neighbours(
-            fake_arg(_Job()),
+            fake_job_context(_Job()),
             PROJECT,
-            fake_arg(SimpleNamespace()),
+            fake_resolved_space(SimpleNamespace()),
             (RULE_KEY, PERSON),
             events,
             vectors,

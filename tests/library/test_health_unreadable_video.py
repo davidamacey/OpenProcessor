@@ -12,7 +12,7 @@ from src.clients.photo_path_errors import PhotoPathError
 from src.domain import health_words
 from src.domain.video_words import REFUSAL_WORDS
 from src.services.library import health_report as hr
-from tests._fake_args import fake_arg, fake_job_context
+from tests._fake_args import fake_job_context, fake_photo_path_client
 
 
 def _read(width: int | None, height: int | None) -> Any:
@@ -34,7 +34,9 @@ async def test_a_video_with_no_picture_size_is_refused_unreadable_and_a_readable
         return answers
 
     monkeypatch.setattr(hr, 'read_videos', read_videos)
-    found = await hr.video_refusals(fake_arg(object()), [('a', 10), ('b', 20), ('c', 30)])
+    found = await hr.video_refusals(
+        fake_photo_path_client(object()), [('a', 10), ('b', 20), ('c', 30)]
+    )
     assert found == {'a': 'video_unreadable'}
 
 

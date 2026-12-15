@@ -9,7 +9,7 @@ import asyncio
 import contextlib
 import uuid
 from types import SimpleNamespace
-from typing import Any
+from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
@@ -20,7 +20,11 @@ from src.domain.motion_style import style_of
 from src.services.library import timelines
 from src.services.library.memories import clips
 from src.services.library.render import music
-from tests._fake_args import fake_arg, fake_session
+from tests._fake_args import fake_session
+
+
+if TYPE_CHECKING:
+    from src.services.library.memories.eligibility import Eligibility
 
 
 PROJECT = uuid.UUID(int=1)
@@ -287,6 +291,8 @@ def test_a_timeline_that_puts_a_clip_on_another_video_than_its_shot_is_refused()
     )
     with pytest.raises(RequestRejectedError) as caught:
         asyncio.run(
-            timelines._require_eligible(fake_arg(None), PROJECT, fake_arg(None), document, 7)
+            timelines._require_eligible(
+                fake_session(), PROJECT, cast('Eligibility', None), document, 7
+            )
         )
     assert caught.value.status_code == 422

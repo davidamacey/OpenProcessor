@@ -22,7 +22,7 @@ from src.db.repos.video_frames import (
     frame_time,
     store_window,
 )
-from tests._fake_args import fake_arg, fake_session
+from tests._fake_args import fake_session, fake_space_row
 
 
 PROJECT = uuid.uuid4()
@@ -118,7 +118,7 @@ def _run(window: WindowWrite, log: list[tuple[str, Any]]) -> list[tuple[str, Any
             7,
             PHOTO,
             window,
-            WindowSpaces(fake_arg(FRAME_SPACE), fake_arg(FACE_SPACE)),
+            WindowSpaces(fake_space_row(FRAME_SPACE), fake_space_row(FACE_SPACE)),
             text_analyser=3,
         )
     )

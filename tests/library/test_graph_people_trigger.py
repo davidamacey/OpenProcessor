@@ -10,7 +10,7 @@ from __future__ import annotations
 import asyncio
 import uuid
 from types import SimpleNamespace
-from typing import Any
+from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 from sqlalchemy.exc import OperationalError
@@ -20,7 +20,11 @@ from src.services.library.graph import stages, start as graph_start
 from src.services.library.graph.job import JOB_KIND
 from src.services.library.people import edits
 from src.services.record import human
-from tests._fake_args import fake_arg, fake_job_context
+from tests._fake_args import fake_job_context
+
+
+if TYPE_CHECKING:
+    from src.services.record.human import GalleryBuilderFor
 
 
 PROJECT = uuid.UUID(int=11)
@@ -103,7 +107,7 @@ def _one(kind: str) -> Any:
             kind=kind,
             params={},
             subjects=edits._people_subjects([1]),
-            build_for=fake_arg(build_for),
+            build_for=cast('GalleryBuilderFor', build_for),
         )
     )
 

@@ -16,23 +16,26 @@ import pytest
 
 from src.services.library.render import ffmpeg_graph as g
 from src.services.library.render.stale import is_stale
-from tests._fake_args import fake_arg
 
 
 if TYPE_CHECKING:
     from pathlib import Path
+
+    from src.schemas.curation.library_timeline import Transition
 
 FULL = (0.0, 0.0, 1.0, 1.0)
 LIMIT_S = 240
 needs_ffmpeg = pytest.mark.skipif(shutil.which('ffmpeg') is None, reason='no ffmpeg on this host')
 
 
-def _still(image: str, start_s: float, duration_s: float, transition: str = 'cut') -> g.ShotInput:
+def _still(
+    image: str, start_s: float, duration_s: float, transition: Transition = 'cut'
+) -> g.ShotInput:
     return g.ShotInput(
         image=image,
         start_s=start_s,
         duration_s=duration_s,
-        transition=fake_arg(transition),
+        transition=transition,
         transition_s=0.5 if transition == 'dissolve' else 0.0,
         from_=FULL,
         to=FULL,

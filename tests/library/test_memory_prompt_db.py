@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import datetime as dt
 from types import SimpleNamespace
-from typing import Any
+from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 from _exclusion_worlds import _sql, create_person_rule
@@ -19,7 +19,10 @@ from test_memory_eligibility_db import _a_receipt, _meanings_have_seen_every_pho
 
 from src.db.repos.vector_search import Hit
 from src.services.library.memories import from_prompt as fp
-from tests._fake_args import fake_arg
+
+
+if TYPE_CHECKING:
+    from src.services.library.memories.from_prompt import TextTower
 
 
 pytestmark = [pytest.mark.db, pytest.mark.asyncio]
@@ -65,7 +68,7 @@ async def _make(world: dict[str, Any], subject: str = 'prompt:one') -> dict[str,
             subject=subject,
             prompt='the beach in summer',
             length='standard',
-            tower=fake_arg(TOWER),
+            tower=cast('TextTower', TOWER),
             ask=no_rule,
             today=DAY,
         )

@@ -5,7 +5,7 @@ from __future__ import annotations
 import uuid
 from contextlib import asynccontextmanager
 from types import SimpleNamespace
-from typing import Any
+from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 from fastapi import HTTPException
@@ -13,7 +13,11 @@ from fastapi import HTTPException
 from src.routers.curation import library_video_playback as playback, library_videos as videos
 from src.schemas.curation.privacy_display import VideoRedaction, VideoRedactionQuery
 from src.services.privacy import video_redaction as service
-from tests._fake_args import error_code, fake_arg
+from tests._fake_args import error_code
+
+
+if TYPE_CHECKING:
+    from starlette.requests import Request
 
 
 PROJECT = uuid.uuid4()
@@ -89,7 +93,7 @@ async def test_the_storyboard_is_not_served_while_a_subject_is_covered(
     assert error_code(caught.value) == 'playable_not_ready'
     with pytest.raises(HTTPException) as sheet:
         await videos.get_video_storyboard_sheet_route(
-            IMAGE_ID, '0.jpg', fake_arg(SimpleNamespace())
+            IMAGE_ID, '0.jpg', cast('Request', SimpleNamespace())
         )
     assert sheet.value.status_code == 404
 

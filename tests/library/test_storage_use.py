@@ -10,7 +10,7 @@ from __future__ import annotations
 import datetime as dt
 import os
 import uuid
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
@@ -20,7 +20,7 @@ from src.db.repos import library_statistics as stats_repo, library_storage_use a
 from src.domain import video_words
 from src.schemas.curation.library_storage import StorageUse
 from src.services.library import statistics, storage_use
-from tests._fake_args import fake_arg, fake_job_context, fake_session
+from tests._fake_args import fake_job_context, fake_session
 
 
 if TYPE_CHECKING:
@@ -155,7 +155,7 @@ def test_a_bucket_root_is_measured_from_its_listing_and_its_free_space_is_not_kn
     rows = [repo.OriginalBytes('store', '', 'photos', 50)]
     body = storage_use.measure(
         storage_use.Inputs(rows, {}, PROJECT_KEY),
-        fake_arg(Bucket()),
+        cast('RootedStore', Bucket()),
         paths,
         budget_s=100,
         clock=_Clock(),

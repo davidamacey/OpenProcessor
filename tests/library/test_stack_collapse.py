@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 import uuid
+from typing import Any
 
 import pytest
 
 from src.db.queries.library_filter.objects import LibraryScope
 from src.domain.library_filter import LibraryFilterSpec
 from src.services.library import query, timeline
-from tests._fake_args import fake_arg
 
 
 PROJECT = uuid.uuid4()
@@ -20,8 +20,8 @@ def _where(f: LibraryFilterSpec, scope: LibraryScope) -> str:
     return ' AND '.join(query.build(scope, query.ListSpec(f)).where)
 
 
-def _scope(**kw: object) -> LibraryScope:
-    return LibraryScope(project_id=PROJECT, **fake_arg(kw))
+def _scope(**kw: Any) -> LibraryScope:
+    return LibraryScope(project_id=PROJECT, **kw)
 
 
 def test_a_collapsed_list_keeps_unstacked_photos_and_the_top_of_each_stack() -> None:

@@ -39,7 +39,7 @@ from src.services.library.metadata.bundles import (
 )
 from src.services.library.video import captions, captions_job, ffmpeg
 from src.services.library.video.captions_job import Candidate, Gathered
-from tests._fake_args import fake_arg
+from tests._fake_args import fake_sessionmaker
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'db'))
@@ -545,7 +545,9 @@ def test_a_track_with_no_cue_is_never_offered_to_the_player_or_the_track_list(
 
 def test_a_track_with_no_cue_has_no_file_route_either(served: list[int]) -> None:
     empty_id = captions.caption_wire_id(IMAGE, 'speech', 'en')
-    got = asyncio.run(captions.caption_file(fake_arg(_Session()), uuid.uuid4(), IMAGE, empty_id))
+    got = asyncio.run(
+        captions.caption_file(fake_sessionmaker(_Session()), uuid.uuid4(), IMAGE, empty_id)
+    )
     assert got is None
     assert served == [1]
 
@@ -568,11 +570,13 @@ def test_a_served_track_carries_its_id_its_words_and_the_route_of_its_file(
 
 def test_the_file_of_a_track_is_named_to_the_front_as_text_vtt(served: list[int]) -> None:
     caption_id = captions.caption_wire_id(IMAGE, 'sidecar', None)
-    got = asyncio.run(captions.caption_file(fake_arg(_Session()), uuid.uuid4(), IMAGE, caption_id))
+    got = asyncio.run(
+        captions.caption_file(fake_sessionmaker(_Session()), uuid.uuid4(), IMAGE, caption_id)
+    )
     assert got is not None
     assert (got.key, got.media_type) == ('store/x/a.vtt', 'text/vtt')
     other = asyncio.run(
-        captions.caption_file(fake_arg(_Session()), uuid.uuid4(), IMAGE, uuid.uuid4())
+        captions.caption_file(fake_sessionmaker(_Session()), uuid.uuid4(), IMAGE, uuid.uuid4())
     )
     assert other is None
 

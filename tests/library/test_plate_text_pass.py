@@ -24,7 +24,11 @@ from src.db.repos.region_text_reread import ReadableBox, ReadableItem
 from src.domain.plate_finds import VehicleBox, cut_out
 from src.services.detection.cascade_detect.candidate import RegionCandidate
 from src.services.library import plate_pass as passes
-from tests._fake_args import fake_arg, fake_job_context
+from tests._fake_args import (
+    fake_job_context,
+    fake_paddle_ocr_text_recognizer,
+    fake_region_text_rules,
+)
 
 
 PROJECT = uuid.uuid4()
@@ -202,7 +206,7 @@ def world(monkeypatch: pytest.MonkeyPatch) -> _World:
     return w
 
 
-PLAN = passes.Plan(PROFILE, fake_arg(object()), 11, 12)
+PLAN = passes.Plan(PROFILE, fake_region_text_rules(object()), 11, 12)
 
 
 def _counts() -> dict[str, int]:
@@ -372,7 +376,13 @@ async def test_the_stored_plates_are_read_and_a_photo_with_none_settles_without_
     counts = _counts()
 
     await passes.read_plates(
-        fake_arg(_Ctx()), PROJECT, [1, 2], PLAN, fake_arg(object()), uuid.uuid4(), counts
+        fake_job_context(_Ctx()),
+        PROJECT,
+        [1, 2],
+        PLAN,
+        fake_paddle_ocr_text_recognizer(object()),
+        uuid.uuid4(),
+        counts,
     )
 
     assert world.reads_for == [10]
@@ -393,7 +403,13 @@ async def test_a_photo_whose_plates_are_all_under_the_read_floor_is_counted_apar
     counts = _counts()
 
     await passes.read_plates(
-        fake_arg(_Ctx()), PROJECT, [1, 2, 3], PLAN, fake_arg(object()), uuid.uuid4(), counts
+        fake_job_context(_Ctx()),
+        PROJECT,
+        [1, 2, 3],
+        PLAN,
+        fake_paddle_ocr_text_recognizer(object()),
+        uuid.uuid4(),
+        counts,
     )
 
     assert world.reads_for == [10]
@@ -419,7 +435,13 @@ async def test_a_reader_outage_settles_no_photo_of_the_page(
 
     with pytest.raises(OcrUnavailableError):
         await passes.read_plates(
-            fake_arg(_Ctx()), PROJECT, [1], PLAN, fake_arg(object()), uuid.uuid4(), _counts()
+            fake_job_context(_Ctx()),
+            PROJECT,
+            [1],
+            PLAN,
+            fake_paddle_ocr_text_recognizer(object()),
+            uuid.uuid4(),
+            _counts(),
         )
 
     assert world.ledger == []

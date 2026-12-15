@@ -52,11 +52,11 @@ from src.services.library.people import listing
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _exclusion_worlds import PHOTOS, _listed, _sql
 
-from tests._fake_args import fake_arg
-
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
+
+    from src.domain.library_filter import Visibility
 
 
 class BuildCalled(BaseException):
@@ -143,10 +143,10 @@ async def _lock(world: dict[str, Any], *indexes: int, into: bool = True) -> Any:
     )
 
 
-async def _list_keys(world: dict[str, Any], visibility: str) -> list[int]:
+async def _list_keys(world: dict[str, Any], visibility: Visibility) -> list[int]:
     async with async_session_factory()() as session, project_tx(session, world['project']):
         scope = await query.library_scope(session, world['project'])
-        spec = query.ListSpec(LibraryFilterSpec(visibility=fake_arg(visibility)))
+        spec = query.ListSpec(LibraryFilterSpec(visibility=visibility))
         return (await query.page_keys(session, scope, spec, cursor=None, limit=200)).photo_keys
 
 

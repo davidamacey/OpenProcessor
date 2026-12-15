@@ -8,7 +8,7 @@ import io
 import uuid
 from dataclasses import dataclass, field
 from types import SimpleNamespace
-from typing import Any
+from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 from jobs_fakes import FakeJobContext
@@ -24,7 +24,11 @@ from src.services.curation.region_text_reread import Read
 from src.services.detection.cascade_detect.candidate import RegionCandidate
 from src.services.library.plate_pass import WHOLE_PHOTO
 from src.services.library.video import video_plates as plates
-from tests._fake_args import fake_arg
+from tests._fake_args import fake_paddle_ocr_text_recognizer, fake_region_text_rules
+
+
+if TYPE_CHECKING:
+    from src.services.detection.cascade_detect.region_detector import RegionDetector
 
 
 PROJECT = uuid.uuid4()
@@ -176,7 +180,7 @@ def _counts() -> dict[str, int]:
 def _plan() -> plates.ReadPlan:
     from src.config.library_plates import LIBRARY_PLATE_PROFILE
 
-    return plates.ReadPlan(LIBRARY_PLATE_PROFILE, fake_arg(object()), ANALYSER)
+    return plates.ReadPlan(LIBRARY_PLATE_PROFILE, fake_region_text_rules(object()), ANALYSER)
 
 
 async def _run(
@@ -194,8 +198,8 @@ async def _run(
         VIDEO,
         _plan(),
         read_still,
-        fake_arg(_Detector(w)),
-        fake_arg(object()),
+        cast('RegionDetector', _Detector(w)),
+        fake_paddle_ocr_text_recognizer(object()),
         counts if counts is not None else _counts(),
     )
 

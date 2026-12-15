@@ -11,7 +11,7 @@ from __future__ import annotations
 import dataclasses
 import uuid
 from types import SimpleNamespace
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 from _switch_sets import faces_switch
@@ -36,8 +36,12 @@ from src.services.embedding_spaces.text_towers import text_tower_for
 from src.services.library import encoder, encoder_choice
 from src.services.library.settings import LibraryValues
 from src.utils.upstream_errors import UpstreamError
-from tests._fake_args import blank_response, fake_arg, fake_session
+from tests._fake_args import blank_response, fake_session
 from tests.embedding_spaces._switch_world import KEY_CLIP, TARGETS, pe_primaries, snapshot, space
+
+
+if TYPE_CHECKING:
+    from src.db.repos.settings import SettingsRow
 
 
 CARS, TRIPS = uuid.uuid4(), uuid.uuid4()
@@ -74,7 +78,7 @@ def _pe_install(monkeypatch: pytest.MonkeyPatch) -> None:
         return StoredProcessing(
             stored_choice(kind, None, allowed=faces_switch(True), on=faces_switch(faces)),
             1,
-            fake_arg(row),
+            cast('SettingsRow | None', row),
         )
 
     monkeypatch.setattr(encoder_choice, 'library_values', library_values)

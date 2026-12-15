@@ -12,7 +12,7 @@ import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import httpx
 import pytest
@@ -27,11 +27,14 @@ from src.services.library.memories import from_prompt as fp
 from src.services.library.memories.eligibility import Eligibility
 from src.services.library.memories.shots import Pool
 from src.services.library.query import BuiltList
-from tests._fake_args import fake_arg, fake_session
+from tests._fake_args import fake_session
 
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
+
+    from src.db.queries.keyset import SortSpec
+    from src.services.library.memories.from_prompt import TextTower
 
 PROJECT = uuid.UUID(int=7)
 DAY = dt.date(2026, 6, 4)
@@ -112,8 +115,8 @@ class World:
         def build(_scope: Any, spec: Any, **_k: Any) -> Any:
             self.built_with.append(spec.rule)
             if spec.rule is None:
-                return BuiltList(('VIEW_TEST',), {}, fake_arg(None), ())
-            return BuiltList(('VIEW_TEST', 'RULE_TEST'), {'prm_1': 'x'}, fake_arg(None), ())
+                return BuiltList(('VIEW_TEST',), {}, cast('SortSpec', None), ())
+            return BuiltList(('VIEW_TEST', 'RULE_TEST'), {'prm_1': 'x'}, cast('SortSpec', None), ())
 
         async def write(
             _project: Any, plan: Any, existing: Any, analyser_id: int, version: str
@@ -155,7 +158,7 @@ def _make(
             subject='prompt:job-1',
             prompt=prompt,
             length=length,
-            tower=fake_arg(TOWER),
+            tower=cast('TextTower', TOWER),
             ask=ask or no_rule,
             today=DAY,
         )
