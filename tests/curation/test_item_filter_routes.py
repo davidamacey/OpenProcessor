@@ -118,11 +118,11 @@ def statements() -> Iterator[list[str]]:
 def served_openapi() -> dict[str, Any]:
     """The OpenAPI document of the mounted curation routes. Building it walks every route and is the same
     for every path below; the stand-ins of ``app`` change how a request is answered, not the document."""
-    from _curation_app import shared_curation_app
+    from _curation_app import shared_openapi
 
     from src.routers.curation import router as curation_router
 
-    return shared_curation_app(curation_router).openapi()
+    return shared_openapi(curation_router)
 
 
 @pytest.mark.parametrize('path', FILTERED_ROUTES)
