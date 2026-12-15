@@ -2284,7 +2284,7 @@ services:
       - API_UPSTREAM=${API_UPSTREAM:-http://op-api:8000}
       # Leave empty to use the nginx proxy; set only to call an API on a
       # different origin directly from the browser.
-      - PUBLIC_TRITON_API_URL=${PUBLIC_TRITON_API_URL:-}
+      - PUBLIC_API_URL=${PUBLIC_API_URL:-}
       # Deployment-owned nginx upload caps: /ingest (MB) and dataset archives (MB).
       - OP_CROPWRIGHT_INGEST_MAX_REQUEST_MB=${OP_CROPWRIGHT_INGEST_MAX_REQUEST_MB:-256}
       - OP_CROPWRIGHT_DATASET_UPLOAD_MAX_MB=${OP_CROPWRIGHT_DATASET_UPLOAD_MAX_MB:-2048}
