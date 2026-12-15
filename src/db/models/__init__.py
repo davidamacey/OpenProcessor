@@ -183,7 +183,7 @@ from src.db.models.phone import (
     PhoneSyncMark,
     PhoneUpload,
 )
-from src.db.models.photos import Photo, PhotoCapture, PhotoProvenance
+from src.db.models.photos import Photo, PhotoCapture, PhotoMachineCaption, PhotoProvenance
 from src.db.models.projects import DeploymentCounter, DeploymentSetting, Project, ProjectSlug
 from src.db.models.region_text import RegionTextRun
 from src.db.models.scores import AssistAnswer, ItemProjection, ItemScore, ProbePrediction
@@ -378,6 +378,7 @@ __all__ = [
     'PhotoFaceTrait',
     'PhotoFile',
     'PhotoFocusGrid',
+    'PhotoMachineCaption',
     'PhotoPlace',
     'PhotoProvenance',
     'PhotoSearch',

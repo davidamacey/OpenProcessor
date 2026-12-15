@@ -1,0 +1,2 @@
+# Lane v8-captions: 0102 chains on 0101, so 0100 is no longer the head (the test was already red on 0101)
+tests/storage/test_migration_0100_calendar_described_offline.py::test_the_revision_chains_on_0099_and_is_the_one_head	python: tests/storage/test_migration_0100_calendar_described_offline.py::test_the_revision_chains_on_0099_and_the_head_is_reached_from_it

@@ -40,6 +40,7 @@ ROUTES: dict[str, str] = {
     'op.periodic.library_events': TaskQueues.PERIODIC,
     'op.periodic.library_memories': TaskQueues.PERIODIC,
     'op.periodic.library_graph': TaskQueues.PERIODIC,
+    'op.periodic.library_captions': TaskQueues.PERIODIC,
     'op.periodic.library_meanings': TaskQueues.PERIODIC,
     'op.periodic.library_meanings_incremental': TaskQueues.PERIODIC,
     'op.periodic.library_calendar': TaskQueues.PERIODIC,

@@ -240,6 +240,8 @@ class PhotoDetail(LibraryResponse):
         plate_text=sample(PhotoPlateText),
         title=None,
         caption=None,
+        machine_caption='a dog running on a beach',
+        machine_caption_model='Qwen3-VL-4B',
         keywords=['Travel/Portugal'],
         albums=[sample(AlbumRef)],
         annotations=sample(PhotoAnnotations),
@@ -284,6 +286,17 @@ class PhotoDetail(LibraryResponse):
     plate_text: PhotoPlateText
     title: str | None
     caption: str | None
+    machine_caption: str | None = Field(
+        default=None,
+        description='A short caption a vision model on this computer wrote for the photo in the background; apart '
+        "from the person's own `caption`, which it never replaces. Null while the library's `machine_captions` "
+        'setting is off and for a photo not captioned yet.',
+    )
+    machine_caption_model: str | None = Field(
+        default=None,
+        description='The name of the model that wrote `machine_caption`, for the label that says the text is the '
+        "model's; null with `machine_caption`.",
+    )
     keywords: list[str] = Field(description='Keyword paths.')
     albums: list[AlbumRef]
     annotations: PhotoAnnotations

@@ -82,7 +82,7 @@ async def _require_visible(session: AsyncSession, project: uuid.UUID, image_id: 
     return found.photo_key
 
 
-def _model_label() -> str | None:
+def model_label() -> str | None:
     """The catalogue name of the model the active endpoint runs, else the model's own id."""
     endpoint = vlm_endpoints.active_vlm_endpoint()
     if endpoint is None:
@@ -154,7 +154,7 @@ async def lookup_answer(
     return LookUpAnswer(state=state, answer=answer, caveat=sentence, model_label=label)
 
 
-async def _preview_jpeg(session: AsyncSession, project: uuid.UUID, image_id: str) -> bytes:
+async def preview_jpeg(session: AsyncSession, project: uuid.UUID, image_id: str) -> bytes:
     """The whole photo as a JPEG whose long side is at most :data:`PREVIEW_LONG_SIDE`: the engine cuts it
     (oriented, written once on a miss), this module only reads the stored bytes and never decodes them."""
     photo = derived_photo(await find_photo(session, project, image_id))
@@ -168,13 +168,13 @@ async def run_lookup_job(ctx: JobContext) -> dict[str, Any]:
     image_id = str(ctx.params['image_id'])
     async with bound_job_project(ctx) as project:
         labeler, on_host = await settings.active_labeler_here()
-        label = _model_label()
+        label = model_label()
         if labeler is None or not on_host or label is None:
             _log(ctx, 'unavailable')
             return {'answer': None, 'model_label': None}
         async with async_session_factory()() as session:
             await _require_visible(session, project, image_id)
-            jpeg = await _preview_jpeg(session, project, image_id)
+            jpeg = await preview_jpeg(session, project, image_id)
         reply = await labeler.look_up(jpeg, LOOKUP_SYSTEM, LOOKUP_QUESTION)
     if reply is None:
         _log(ctx, 'nothing')

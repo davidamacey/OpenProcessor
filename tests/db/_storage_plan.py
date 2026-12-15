@@ -10,6 +10,7 @@ from __future__ import annotations
 import _accounts_plan as accounts
 import _backup_plan as backup
 import _camera_clock_plan as camera_clock
+import _captions_plan as captions
 import _colour_plan as colour
 import _culling_plan as culling
 import _db_audit_plan as db_audit
@@ -499,6 +500,7 @@ COLUMNS_NOW = {
     **privacy_reads.COLUMNS,
     **phone_uploads.COLUMNS,  # 0091
     **culling.COLUMNS,
+    **captions.COLUMNS,  # 0102
     **camera_clock.COLUMNS,
     **motion.COLUMNS,
     **{
@@ -530,6 +532,7 @@ TABLES_NOW = (
     | privacy_reads.TABLES
     | phone_uploads.TABLES
     | culling.TABLES
+    | captions.TABLES  # 0102
     | camera_clock.TABLES
     | motion.TABLES
     | backup.TABLES

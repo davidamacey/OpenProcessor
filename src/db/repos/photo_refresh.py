@@ -10,7 +10,8 @@ all in ``tests/db/test_photo_refresh_plans.py``:
 * ``CLEAR_DETECTIONS_SQL``: ``ix_detections_photo_key``; ``CLEAR_PHOTO_TEXT_SQL``: ``ix_text_lines_photo_key``;
   ``CLEAR_PLACES_SQL``: ``pk_photo_places``; ``CLEAR_KEEP_OUT_SQL``: ``pk_meaning_keep_out`` (the photo leads);
   ``CLEAR_CANDIDATES_SQL``: ``ix_exclusion_candidates_photo``; ``CLEAR_FACE_TRAITS_SQL`` and ``CLEAR_FOCUS_GRIDS_SQL``:
-  ``pk_photo_face_traits`` and ``pk_photo_focus_grids``; ``CLEAR_EDGES_SQL``: ``ix_entity_edges_subject``;
+  ``pk_photo_face_traits`` and ``pk_photo_focus_grids``; ``CLEAR_MACHINE_CAPTIONS_SQL``:
+  ``ix_photo_machine_captions_photo_key``; ``CLEAR_EDGES_SQL``: ``ix_entity_edges_subject``;
   ``CLEAR_LEDGER_SQL``: ``pk_analysis_ledger`` (the photo leads).
 * ``FACES_OF_PHOTOS_SQL``: ``ix_faces_photo_key``, each face's analyser by its primary key; ``DELETE_FACES_SQL``:
   ``pk_faces``; ``FORGET_GAPS_SQL``: ``pk_vector_gaps`` (the space leads); ``FORGET_BOX_GAPS_SQL``: ``uq_region_boxes_item_box``
@@ -213,6 +214,9 @@ CLEAR_FACE_TRAITS_SQL = text(
 CLEAR_FOCUS_GRIDS_SQL = text(
     'DELETE FROM photo_focus_grids WHERE photo_key = ANY(:keys)'
 ).bindparams(_KEYS)
+CLEAR_MACHINE_CAPTIONS_SQL = text(
+    'DELETE FROM photo_machine_captions WHERE photo_key = ANY(:keys)'
+).bindparams(_KEYS)
 CLEAR_LEDGER_SQL = text('DELETE FROM analysis_ledger WHERE photo_key = ANY(:keys)').bindparams(
     _KEYS
 )
@@ -226,6 +230,7 @@ CLEAR_STATEMENTS: dict[str, TextClause] = {
     'entity_edges': CLEAR_EDGES_SQL,
     'photo_face_traits': CLEAR_FACE_TRAITS_SQL,
     'photo_focus_grids': CLEAR_FOCUS_GRIDS_SQL,
+    'photo_machine_captions': CLEAR_MACHINE_CAPTIONS_SQL,
     'analysis_ledger': CLEAR_LEDGER_SQL,
 }
 """The delete of each table a refresh clears, by table name. The ledger goes last: it says what ran, so it is only

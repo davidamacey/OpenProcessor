@@ -29,7 +29,7 @@ from tests._fake_args import fake_job_context, fake_session, present
 
 
 JPEG = b'\xff\xd8\xff\xe0 the preview \xff\xd9'
-_REAL_PREVIEW = lookup._preview_jpeg
+_REAL_PREVIEW = lookup.preview_jpeg
 CANARY = 'Canarius ferox'
 IMAGE_ID = 'a' * 32
 PROJECT = uuid.uuid4()
@@ -91,7 +91,7 @@ def _use(monkeypatch: pytest.MonkeyPatch, endpoint: Endpoint | None) -> None:
         return None if endpoint is None else endpoint.labeler
 
     monkeypatch.setattr(settings, 'active_labeler', active)
-    monkeypatch.setattr(lookup, '_model_label', lambda: None if endpoint is None else 'Qwen/Test')
+    monkeypatch.setattr(lookup, 'model_label', lambda: None if endpoint is None else 'Qwen/Test')
 
 
 def _job(monkeypatch: pytest.MonkeyPatch) -> types.SimpleNamespace:
@@ -116,7 +116,7 @@ def _job(monkeypatch: pytest.MonkeyPatch) -> types.SimpleNamespace:
 
     monkeypatch.setattr(lookup, 'bound_job_project', bound)
     monkeypatch.setattr(lookup, 'async_session_factory', lambda: lambda: Session())
-    monkeypatch.setattr(lookup, '_preview_jpeg', preview)
+    monkeypatch.setattr(lookup, 'preview_jpeg', preview)
     monkeypatch.setattr(lookup, '_require_visible', visible)
     return types.SimpleNamespace(job_id=uuid.uuid4(), params={'image_id': IMAGE_ID})
 
@@ -163,7 +163,7 @@ async def test_the_picture_sent_is_a_jpeg_of_at_most_1024_px_on_its_long_side(
         asked.append((tuple(box), bounds))
         return 'k'
 
-    monkeypatch.setattr(lookup, '_preview_jpeg', _REAL_PREVIEW)
+    monkeypatch.setattr(lookup, 'preview_jpeg', _REAL_PREVIEW)
     monkeypatch.setattr(lookup, 'find_photo', photo)
     monkeypatch.setattr(lookup, 'derived_photo', lambda found: found)
     monkeypatch.setattr(lookup, 'crop_store_key', key)
@@ -418,7 +418,7 @@ async def test_the_answer_is_in_the_job_row_for_the_hour_and_nowhere_else(
         return JPEG
 
     monkeypatch.setattr(lookup, 'bound_job_project', bind)
-    monkeypatch.setattr(lookup, '_preview_jpeg', preview)
+    monkeypatch.setattr(lookup, 'preview_jpeg', preview)
     async with bound(world), async_session_factory()() as session:
         ref = await lookup.start_lookup(session, project, image_id)
     result = await lookup.run_lookup_job(

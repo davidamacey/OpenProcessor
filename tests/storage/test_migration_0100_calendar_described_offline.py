@@ -36,9 +36,9 @@ def _render(name: str) -> str:
     return ' '.join(buffer.getvalue().split())
 
 
-def test_the_revision_chains_on_0099_and_is_the_one_head() -> None:
+def test_the_revision_chains_on_0099_and_the_head_is_reached_from_it() -> None:
     module = importlib.import_module(MODULE)
-    assert module.revision == '0100_calendar_described' == HEAD
+    assert module.revision == '0100_calendar_described' != HEAD
     assert len(module.revision) <= 32, 'alembic_version.version_num is VARCHAR(32)'
     assert module.down_revision == '0099_drop_unbuilt_research'
     named = {
@@ -48,6 +48,9 @@ def test_the_revision_chains_on_0099_and_is_the_one_head() -> None:
     }
     assert module.down_revision in named
     assert code_head() == HEAD
+    revision = code_head()
+    while revision != module.revision:
+        revision = importlib.import_module(f'src.db.migrations.versions.{revision}').down_revision
 
 
 def test_the_index_is_built_without_blocking_writes() -> None:

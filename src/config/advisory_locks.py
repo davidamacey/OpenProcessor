@@ -155,3 +155,6 @@ OUTBOUND_SWEEP = 114
 # when a row is due or left processing and no drain is live (the job itself is one at a time per project by its
 # exclusive group; the hook that ends an upload starts it on the main path).
 PHONE_UPLOAD_DRAIN = 115
+# pg_try_advisory_xact_lock(116, <project lock_key>): the hourly tick that starts a run of the photo-caption job of one
+# library project (plan 23 card F18a; the job itself is one at a time per project by its exclusive group).
+LIBRARY_CAPTIONS_TICK = 116

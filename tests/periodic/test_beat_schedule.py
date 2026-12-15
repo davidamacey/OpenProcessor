@@ -51,6 +51,7 @@ EXPECTED = {
     'library_calendar',
     'library_memories',
     'library_graph',
+    'library_captions',
     'library_meanings',
     'library_meanings_incremental',
     'library_render_sweep',
@@ -74,6 +75,7 @@ EXPECTED = {
 EVERY_HOUR = {
     'library_memories',
     'library_graph',
+    'library_captions',
     'library_meanings',
     'library_exclusion',
     'library_statistics',
@@ -180,6 +182,8 @@ def test_the_library_ticks_run_every_hour_and_each_job_waits_for_its_local_hour(
     assert schedule['library_exclusion']['schedule'] == crontab(minute=0)
     assert schedule['library_memories']['schedule'] == crontab(minute=0)
     assert schedule['library_graph']['schedule'] == crontab(minute=10)
+    assert schedule['library_captions']['schedule'] == crontab(minute=25)
+    assert schedule['library_captions']['task'] == 'op.periodic.library_captions'
     for name in ('library_meanings', 'library_exclusion', 'library_memories', 'library_graph'):
         assert schedule[name]['task'] == f'op.periodic.{name}'
 

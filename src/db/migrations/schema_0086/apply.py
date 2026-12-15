@@ -53,7 +53,7 @@ REBUILD_SCOPE: Final = (
 def upgrade_all() -> None:
     op.execute(f"SET LOCAL lock_timeout = '{LOCK_TIMEOUT}'")
     weight.downgrade_all()
-    op.execute(rebuild_documents_sql(SEARCH_CONFIG, scope=REBUILD_SCOPE))
+    op.execute(rebuild_documents_sql(SEARCH_CONFIG, scope=REBUILD_SCOPE, captions=False))
 
 
 def downgrade_all() -> None:

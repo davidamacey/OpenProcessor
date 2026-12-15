@@ -272,6 +272,7 @@ class LibrarySettings(LibraryResponse):
         health_check_minutes=60,
         health_check_share=0.05,
         video_transcript=False,
+        machine_captions=True,
         plate_text_mode='raw',
         plate_text_available=True,
         plate_text_unavailable_reason=None,
@@ -371,6 +372,13 @@ class LibrarySettings(LibraryResponse):
         default=False,
         description="Send the speech of this library's videos to OpenTranscribe for a transcript.",
     )
+    machine_captions: bool = Field(
+        default=True,
+        description='A short caption of each photo, written in the background by the vision model of this '
+        'computer (only while that model runs on this host, and never for a hidden or locked photo). The '
+        'photo keeps its own caption apart. Off stops the job and hides the written captions in the photo '
+        'detail and in search; they come back when it is turned on.',
+    )
     plate_text_mode: PlateTextMode = Field(
         description='The plate reading mode in force: `raw` reads and stores the text of plates, `off` '
         "reads none (the lower of the library's own choice and the deployment ceiling). It is changed "
@@ -426,6 +434,7 @@ class LibrarySettingsPatch(LibraryWire):
     health_check_minutes: int | None = Field(default=None, ge=1)
     health_check_share: float | None = Field(default=None, gt=0, le=1)
     video_transcript: bool | None = None
+    machine_captions: bool | None = None
     expected_revision: int = Field(ge=0)
 
     @model_validator(mode='after')

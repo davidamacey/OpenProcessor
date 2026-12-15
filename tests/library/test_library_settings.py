@@ -239,6 +239,72 @@ def test_nothing_is_cleared_unless_the_setting_goes_from_on_to_off(
 
 
 @pytest.fixture
+def caption_jobs(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, object]]:
+    """The caption jobs ``patch_settings`` asks for, each with its kind, project and idempotency key."""
+    asked: list[dict[str, object]] = []
+
+    async def start_job(_session: object, kind: str, project: object, **options: object) -> None:
+        asked.append({'kind': kind, 'project': project, **options})
+
+    monkeypatch.setattr(settings, 'start_job', start_job)
+    return asked
+
+
+def test_switching_machine_captions_off_queues_the_caption_job_that_makes_the_documents_follow(
+    writes: SimpleNamespace, caption_jobs: list[dict[str, object]]
+) -> None:
+    _run_patch(machine_captions=False)
+    assert len(caption_jobs) == 1
+    job = caption_jobs[0]
+    assert job['kind'] == 'library_captions'
+    assert job['requested_by'] == 'api'
+    key = str(job['idempotency_key'])
+    assert key.startswith('library_captions:switch:')
+    assert key.endswith(':2')
+
+
+@pytest.mark.parametrize(
+    ('before', 'fields'),
+    [
+        ({}, {'machine_captions': True}),
+        ({'machine_captions': False}, {'machine_captions': False}),
+        ({}, {'body_link': True}),
+    ],
+)
+def test_no_caption_job_is_queued_unless_the_switch_changes(
+    writes: SimpleNamespace,
+    caption_jobs: list[dict[str, object]],
+    before: dict[str, object],
+    fields: dict[str, object],
+) -> None:
+    writes.row.library = before
+    _run_patch(**fields)
+    assert caption_jobs == []
+
+
+def test_a_caption_job_already_running_does_not_fail_the_patch(
+    writes: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def busy(*_a: object, **_k: object) -> None:
+        raise RequestRejectedError(status_code=409, detail={'error': 'job_busy'})
+
+    monkeypatch.setattr(settings, 'start_job', busy)
+    _run_patch(machine_captions=False)
+    assert writes.log == ['settings']
+
+
+def test_any_other_refusal_of_the_caption_job_is_not_swallowed(
+    writes: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def refused(*_a: object, **_k: object) -> None:
+        raise RequestRejectedError(status_code=409, detail={'error': 'project_paused'})
+
+    monkeypatch.setattr(settings, 'start_job', refused)
+    with pytest.raises(RequestRejectedError):
+        _run_patch(machine_captions=False)
+
+
+@pytest.fixture
 def world(pg, bound_async_engine) -> PeopleWorld:
     return new_people_world(pg)
 

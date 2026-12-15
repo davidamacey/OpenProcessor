@@ -74,6 +74,7 @@ TASK_FAMILIES = (
     'library_memories',
     'library_exclusion',
     'library_graph',
+    'library_captions',
     'library_meanings',
 )
 # The lane that fills a module adds it here; the rest stay empty until their lane lands.

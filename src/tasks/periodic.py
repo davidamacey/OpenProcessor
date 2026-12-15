@@ -20,6 +20,7 @@ from src.services.periodic import (
     keyword_import,
     library_automation,
     library_calendar,
+    library_captions,
     library_events,
     library_exclusion,
     library_graph,
@@ -258,6 +259,12 @@ def library_memories_tick() -> None:
 def library_graph_tick() -> None:
     """Start the nightly memories graph build in every library."""
     run_periodic('library_graph', library_graph.tick())
+
+
+@app.task(name='op.periodic.library_captions', **_TICK)
+def library_captions_tick() -> None:
+    """Start a bounded run of the photo-caption job in every library with a photo to caption."""
+    run_periodic('library_captions', library_captions.tick())
 
 
 @app.task(name='op.periodic.library_meanings', **_TICK)

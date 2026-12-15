@@ -38854,6 +38854,7 @@
               "en"
             ],
             "lookup_available": false,
+            "machine_captions": true,
             "memories_enabled": true,
             "plate_text_available": true,
             "plate_text_mode": "raw",
@@ -39014,6 +39015,12 @@
             "default": false,
             "description": "Whether the active vision model runs on this host, so \"What is this?\" may send it a picture; read only.",
             "title": "Lookup Available",
+            "type": "boolean"
+          },
+          "machine_captions": {
+            "default": true,
+            "description": "A short caption of each photo, written in the background by the vision model of this computer (only while that model runs on this host, and never for a hidden or locked photo). The photo keeps its own caption apart. Off stops the job and hides the written captions in the photo detail and in search; they come back when it is turned on.",
+            "title": "Machine Captions",
             "type": "boolean"
           },
           "memories_enabled": {
@@ -39196,6 +39203,7 @@
           "health_check_minutes",
           "health_check_share",
           "video_transcript",
+          "machine_captions",
           "plate_text_mode",
           "plate_text_available",
           "plate_text_unavailable_reason",
@@ -39360,6 +39368,17 @@
               }
             ],
             "title": "Language"
+          },
+          "machine_captions": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Machine Captions"
           },
           "memories_enabled": {
             "anyOf": [
@@ -53615,6 +53634,8 @@
                 "width": 2560
               }
             ],
+            "machine_caption": "a dog running on a beach",
+            "machine_caption_model": "Qwen3-VL-4B",
             "media_kind": "photo",
             "objects": [
               {
@@ -53841,6 +53862,30 @@
             "title": "Levels",
             "type": "array"
           },
+          "machine_caption": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A short caption a vision model on this computer wrote for the photo in the background; apart from the person's own `caption`, which it never replaces. Null while the library's `machine_captions` setting is off and for a photo not captioned yet.",
+            "title": "Machine Caption"
+          },
+          "machine_caption_model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The name of the model that wrote `machine_caption`, for the label that says the text is the model's; null with `machine_caption`.",
+            "title": "Machine Caption Model"
+          },
           "media_kind": {
             "default": "photo",
             "description": "`video` for a video file; the viewer opens the video page.",
@@ -54009,6 +54054,8 @@
           "plate_text",
           "title",
           "caption",
+          "machine_caption",
+          "machine_caption_model",
           "keywords",
           "albums",
           "annotations",

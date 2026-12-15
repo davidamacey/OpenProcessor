@@ -73,6 +73,7 @@ STAGED_ANALYSIS_INTERVAL_S = 10 * 60
 LIBRARY_MEMORIES_MINUTE = 0
 LIBRARY_MEANINGS_MINUTE = 30
 LIBRARY_GRAPH_MINUTE = 10
+LIBRARY_CAPTIONS_MINUTE = 25
 LIBRARY_EXCLUSION_MINUTE = 0
 LIBRARY_STATISTICS_MINUTE = 15
 LIBRARY_AUTOMATION_INTERVAL_S = 300
@@ -208,6 +209,9 @@ def build_schedule() -> dict[str, dict[str, Any]]:
         'op.periodic.library_meanings_incremental', LIBRARY_MEANINGS_INCREMENTAL_INTERVAL_S
     )
     schedule['library_graph'] = _hourly_at('op.periodic.library_graph', LIBRARY_GRAPH_MINUTE)
+    schedule['library_captions'] = _hourly_at(
+        'op.periodic.library_captions', LIBRARY_CAPTIONS_MINUTE
+    )
     schedule['library_memories'] = _hourly_at(
         'op.periodic.library_memories', LIBRARY_MEMORIES_MINUTE
     )

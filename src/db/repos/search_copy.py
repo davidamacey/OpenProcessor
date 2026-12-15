@@ -42,7 +42,7 @@ CHUNK = 1000
 # photo_state row gets the text only. The row policy of the transaction scopes every table to the bound project.
 _DOC_SQL = """
     SELECT p.photo_key, p.project_id,
-           to_tsvector('{config}', concat_ws(' ', ps.title, ps.caption, kw.names, tx.body, bx.body)) AS doc
+           to_tsvector('{config}', concat_ws(' ', ps.title, ps.caption, kw.names, tx.body, bx.body{captions_text})) AS doc
     FROM photos p
     LEFT JOIN photo_state ps ON ps.photo_key = p.photo_key
     LEFT JOIN LATERAL (
@@ -63,8 +63,20 @@ _DOC_SQL = """
         JOIN box_state bs ON bs.item_key = it.item_key
         WHERE it.photo_key = p.photo_key AND bs.text IS NOT NULL AND bs.state <> 'rejected'{boxes}
     ) bx ON true
+    {captions_join}
     {scope}
     """
+# The machine caption of the photo (plan 23 card F18a), read only while the library's ``machine_captions`` switch is not
+# off. A revision that rebuilds documents before ``0102_photo_machine_captions`` made the table passes ``captions=False``.
+_CAPTIONS_TEXT = ', mc.body'
+_CAPTIONS_JOIN = """LEFT JOIN LATERAL (
+        SELECT mcap.text AS body
+        FROM photo_machine_captions mcap
+        WHERE mcap.project_id = p.project_id AND mcap.photo_key = p.photo_key
+          AND NOT EXISTS (
+              SELECT 1 FROM project_settings st WHERE st.project_id = p.project_id
+                AND st.library ->> 'machine_captions' = 'false')
+    ) mc ON true"""
 # upsert kept as written: already guarded by IS DISTINCT FROM on the document, which is computed in SQL (INSERT ... SELECT)
 _REFRESH_SQL = (
     'INSERT INTO photo_search (photo_key, project_id, doc)'  # nosec B608  constant fragments
@@ -78,6 +90,8 @@ _REFRESH = text(  # nosec B608  constant fragments; the keys are bound
         config=SEARCH_CONFIG,
         scope=_KEYS_SCOPE,
         boxes='',
+        captions_text=_CAPTIONS_TEXT,
+        captions_join=_CAPTIONS_JOIN,
     )
 )
 
@@ -91,21 +105,27 @@ HOLDING_OBJECT_TEXT = text(
         config=SEARCH_CONFIG,
         scope=f'{_KEYS_SCOPE} AND p.project_id = :project',
         boxes=' AND it.item_key <> ALL(CAST(:items AS bigint[]))',
+        captions_text=_CAPTIONS_TEXT,
+        captions_join=_CAPTIONS_JOIN,
     )
     + ') d ON d.photo_key = s.photo_key '
     'WHERE s.project_id = :project AND s.doc IS DISTINCT FROM d.doc'
 )
 
 
-def rebuild_documents_sql(config: str, *, scope: str = 'WHERE true') -> str:
+def rebuild_documents_sql(config: str, *, scope: str = 'WHERE true', captions: bool = True) -> str:
     """The statement that makes the document of every photo ``scope`` keeps again with text search
     configuration ``config``, in one pass; a row that would not change is not written. For a revision that
     changes the configuration, run by the owner role, which bypasses row security. The default
-    scope ``WHERE true`` keeps the parser from reading the ``ON CONFLICT`` as part of the last join's ``ON``."""
+    scope ``WHERE true`` keeps the parser from reading the ``ON CONFLICT`` as part of the last join's ``ON``.
+    ``captions=False`` leaves the machine caption out: the form a revision older than ``0102_photo_machine_captions``
+    runs, when the table is not there yet."""
     return _REFRESH_SQL.format(
         config=config,
         scope=scope,
         boxes='',
+        captions_text=_CAPTIONS_TEXT if captions else '',
+        captions_join=_CAPTIONS_JOIN if captions else '',
     )  # nosec B608  the caller's constants
 
 

@@ -307,6 +307,7 @@ _REDERIVE: Final = (
     'photo_places', 'meaning_keep_out', 'exclusion_candidates', 'entity_edges',
     'near_dup_members', 'near_dup_edges', 'near_dup_pending', 'near_dup_groups', 'vector_gaps',
     'text_lines', 'photo_colours', 'photo_face_traits', 'photo_focus_grids',
+    'photo_machine_captions',
 )  # fmt: skip
 _FOLLOW: Final = (
     # re-folded from the new capture, claims win
@@ -385,6 +386,10 @@ CLEAR_CONDITION: Final = {
     # Written again by the expressions and signals stages of the refresh; a refresh with faces off leaves no old row.
     'photo_face_traits': 'ledger',
     'photo_focus_grids': 'ledger',
+    # A caption describes the old pixels: it goes with them and the ``library_captions`` job writes the photo's next
+    # one (a photo with no caption row is the job's work), so the photo never keeps a text about a picture it no
+    # longer is.
+    'photo_machine_captions': 'ledger',
     'analysis_ledger': 'ledger',
 }
 """When each cleared table is cleared for a photo: ``ledger`` always (the table is rebuilt from the ledger, and the

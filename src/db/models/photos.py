@@ -46,6 +46,9 @@ MEDIA_KINDS = ('photo', 'video')
 """What a ``photos`` row holds: a picture, or a video registered as a library item (chapter 14)."""
 PROVENANCE_KINDS = ('import', 'combine')
 LABEL_STATES = ('labeled', 'negative', 'unlabeled')
+CAPTION_TEXT_MAX: Final = 500
+"""The longest machine caption stored, in characters (the check of ``photo_machine_captions.text``)."""
+CAPTION_LABEL_MAX: Final = 200
 
 
 class Photo(Base):
@@ -203,6 +206,32 @@ class PhotoProvenance(Base):
     created_at: Mapped[dt.datetime] = mapped_column(server_default=NOW)
     origin_t_s: Mapped[float | None] = mapped_column(REAL)
     """Where in the origin video a copied still was taken, in seconds (revision 0079 adds the column last)."""
+
+
+class PhotoMachineCaption(Base):
+    """The short caption a vision model wrote for a photo (plan 23, card F18a): one row per photo, written by the
+    ``library_captions`` job only. It is never ``photo_state.caption``, which is the person's own text; the info panel
+    shows it labelled as the model's and the word search reads it while the library's ``machine_captions`` setting is
+    on. Revision ``0102_photo_machine_captions``."""
+
+    __tablename__ = 'photo_machine_captions'
+    __table_args__ = (
+        # the primary key leads with the project, so the project's foreign key needs no index of its own
+        fk_index('photo_machine_captions', 'photo_key'),
+        check('text', f'length(text) BETWEEN 1 AND {CAPTION_TEXT_MAX}'),
+        check('model_label', f'length(model_label) BETWEEN 1 AND {CAPTION_LABEL_MAX}'),
+    )
+
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey('projects.id', ondelete='CASCADE'), primary_key=True
+    )
+    photo_key: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey('photos.photo_key', ondelete='CASCADE'), primary_key=True
+    )
+    text: Mapped[str]
+    model_label: Mapped[str]
+    """The catalogue name of the model that wrote ``text``, as the info panel labels it."""
+    made_at: Mapped[dt.datetime] = mapped_column(server_default=NOW)
 
 
 class PhotoCapture(Base):
