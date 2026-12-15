@@ -753,7 +753,7 @@ _put(
     _repo('photos'),
     'both',
     _BY_KEY,
-    'photo_keys_by_image_id',
+    'photo_keys_by_image_id_statement',
     'photos_by_sha256_statement',
     'load_photos',
     'photo_names',
