@@ -6,7 +6,7 @@
 import { getByContent } from '$lib/api_library';
 import { kindOf } from '$lib/projects/projectKind';
 import { libraryHref } from '$lib/library/libraryUrl';
-import { projectHref } from '$lib/projectPaths';
+import { projectHref, type ProjectHref } from '$lib/projectPaths';
 import type { ProjectSummary } from '$lib/types_projects';
 import { imageScopeSearch } from '$lib/workspace/workspaceUrl';
 
@@ -14,12 +14,12 @@ import { imageScopeSearch } from '$lib/workspace/workspaceUrl';
 const MAX_LIBRARIES_ASKED = 8;
 
 /** The app path of a library photo in its viewer. */
-export function showInLibraryHref(slug: string, imageId: string): string {
+export function showInLibraryHref(slug: string, imageId: string): ProjectHref {
   return libraryHref(`/library/photo/${encodeURIComponent(imageId)}`, slug);
 }
 
 /** The app path of the workspace Detections view on one photo, in project `slug`. */
-export function showObjectsHref(slug: string, imageId: string): string {
+export function showObjectsHref(slug: string, imageId: string): ProjectHref {
   return projectHref(`/workspace${imageScopeSearch(imageId)}`, slug);
 }
 

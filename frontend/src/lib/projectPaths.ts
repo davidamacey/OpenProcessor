@@ -4,10 +4,10 @@
  * hand-assemble `/p/...`: links and `goto()`s go through `projectHref()`
  * (wrapped in SvelteKit's `resolve()` at the call site, which the
  * `svelte/no-navigation-without-resolve` lint rule requires), the
- * switcher through `switchProjectHref()`, and the `/` + legacy bare-path
- * redirects through `legacyRedirectTarget()`.
+ * switcher through `switchProjectHref()`.
  */
 
+import type { PathnameWithSearchOrHash } from '$app/types';
 import { ProjectNotSelectedError } from '$lib/api';
 import { NAV_ENTRIES } from '$lib/library/navEntries';
 import type { ProjectKind } from '$lib/types';
@@ -239,18 +239,28 @@ function isSection(s: string): s is ProjectSection {
 }
 
 /**
+ * An address under a project, typed as the app paths `resolve()` accepts (SvelteKit's generated
+ * `PathnameWithSearchOrHash`): the project and the section are built at run time, so the
+ * type is asserted once, in `projectHref`.
+ */
+export type ProjectHref = PathnameWithSearchOrHash;
+
+/**
  * `/p/<slug><path>` for the active project (or an explicit `slug`).
  * Throws `ProjectNotSelectedError` when there is no active project —
  * only code rendered under `/p/[project]` builds project links.
  */
-export function projectHref<P extends ProjectSubPath>(path: P, slug?: string): string {
+export function projectHref<P extends ProjectSubPath>(
+  path: P,
+  slug?: string,
+): ProjectHref {
   const s = slug ?? projectsStore.current?.slug;
   if (!s) throw new ProjectNotSelectedError();
-  return `/p/${encodeURIComponent(s)}${path}`;
+  return `/p/${encodeURIComponent(s)}${path}` as ProjectHref;
 }
 
 /** The Workspace Clusters results for the crops nearest to `cropId` ("More like this"). */
-export function similarHref(cropId: string, slug?: string): string {
+export function similarHref(cropId: string, slug?: string): ProjectHref {
   return projectHref(
     `/workspace?view=clusters&similar_to=${encodeURIComponent(cropId)}`,
     slug,
@@ -281,24 +291,6 @@ export function switchProjectHref(
   for (const k of PROJECT_LOCAL_PARAMS) params.delete(k);
   const q = params.toString();
   return `/p/${encodeURIComponent(toSlug)}/${section}${q ? `?${q}` : ''}`;
-}
-
-/**
- * The redirect for `/` and the legacy bare paths (`/classes?x=1`,
- * `/export`, ...): the same path under `/p/<defaultSlug>`, query
- * string kept. `/` goes to the default section. `null` when the first
- * segment isn't a project section (the caller answers 404).
- */
-export function legacyRedirectTarget(
-  pathname: string,
-  search: string,
-  defaultSlug: string,
-): string | null {
-  const parts = pathname.split('/').filter(Boolean);
-  const slug = encodeURIComponent(defaultSlug);
-  if (parts.length === 0) return `/p/${slug}/${DEFAULT_SECTION}${search}`;
-  if (!isSection(parts[0]!)) return null;
-  return `/p/${slug}/${parts.join('/')}${search}`;
 }
 
 /** The section of a `/p/<slug>/<section>/...` pathname, if any. */

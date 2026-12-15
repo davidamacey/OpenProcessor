@@ -35,21 +35,21 @@ Do not add per-feature history here.
 
 ## Layout
 
-| Path                                    | What is there                                                                                                              |
-| --------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| `src/routes/`                           | Pages. Every page is `p/[project]/<section>` except `/projects` and the redirects in `+page.ts` and `[...legacy]/+page.ts` |
-| `src/routes/p/[project]/+layout.svelte` | App shell: top nav, project switcher, API notice, the one global keydown listener                                          |
-| `src/lib/api*.ts`                       | Typed API wrappers (`api.ts` plus `api_<area>.ts`); the only files that build `${API_PREFIX}` URLs                         |
-| `src/lib/stores/`                       | Rune stores (projects, health, keymap, region profile, vocabularies)                                                       |
-| `src/lib/components/`                   | Shared components (`Modal.svelte`, `StrategyBar`, `SlotCard`, ...)                                                         |
-| `src/lib/format/`                       | The only home of duration, byte, count and time formatters                                                                 |
-| `src/lib/annotations/`                  | Slot model: capabilities, served-slot synthesis, cohorts                                                                   |
-| `src/lib/contract/`                     | Tests that pin the frontend to `contracts/`                                                                                |
-| `src/lib/sse.ts`                        | `openStream()`, the one SSE open/backoff/reconnect helper                                                                  |
-| `e2e/`                                  | Playwright via pytest: `stubbed/` (CI) and `live/` (read-only, manual)                                                     |
-| `examples/`                             | Tier-2 annotation profiles (JSON)                                                                                          |
-| `scripts/`                              | `run-e2e.mjs`, `mutation.mjs`, docs screenshot capture, `lib/previewServer.mjs`                                            |
-| `sveltekit.options.js`                  | Adapter, preprocess, `$lib`/`$contracts` aliases, version polling                                                          |
+| Path                                    | What is there                                                                                      |
+| --------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| `src/routes/`                           | Pages. Every page is `p/[project]/<section>` except `/projects` and the redirect in `+page.ts`     |
+| `src/routes/p/[project]/+layout.svelte` | App shell: top nav, project switcher, API notice, the one global keydown listener                  |
+| `src/lib/api*.ts`                       | Typed API wrappers (`api.ts` plus `api_<area>.ts`); the only files that build `${API_PREFIX}` URLs |
+| `src/lib/stores/`                       | Rune stores (projects, health, keymap, region profile, vocabularies)                               |
+| `src/lib/components/`                   | Shared components (`Modal.svelte`, `StrategyBar`, `SlotCard`, ...)                                 |
+| `src/lib/format/`                       | The only home of duration, byte, count and time formatters                                         |
+| `src/lib/annotations/`                  | Slot model: capabilities, served-slot synthesis, cohorts                                           |
+| `src/lib/contract/`                     | Tests that pin the frontend to `contracts/`                                                        |
+| `src/lib/sse.ts`                        | `openStream()`, the one SSE open/backoff/reconnect helper                                          |
+| `e2e/`                                  | Playwright via pytest: `stubbed/` (CI) and `live/` (read-only, manual)                             |
+| `examples/`                             | Tier-2 annotation profiles (JSON)                                                                  |
+| `scripts/`                              | `run-e2e.mjs`, `mutation.mjs`, docs screenshot capture, `lib/previewServer.mjs`                    |
+| `sveltekit.options.js`                  | Adapter, preprocess, `$lib`/`$contracts` aliases, version polling                                  |
 
 Aliases: `$lib`, `$components`, `$stores`, `$contracts` (`../contracts`, the backend's
 generated wire contract). Use them, never `../../` paths. 2-space indent, `npm` only,
@@ -60,7 +60,7 @@ Prettier formats.
 ```bash
 cd frontend
 npm ci
-npm run dev        # http://localhost:5173; set PUBLIC_TRITON_API_URL in .env if not proxied
+npm run dev        # http://localhost:5173; set PUBLIC_API_URL in .env if not proxied
 npm run check      # svelte-kit sync + svelte-check
 npm run lint       # prettier --check + eslint
 npx vitest run     # unit and component tests (jsdom)

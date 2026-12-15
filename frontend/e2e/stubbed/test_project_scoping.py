@@ -75,9 +75,7 @@ def test_review_mount_hits_exactly_the_global_or_scoped_prefix(stub, page, app_u
     assert leaked == [], f'unscoped route(s) leaked past scoped(): {leaked}'
 
 
-def test_root_and_legacy_paths_redirect_under_the_served_default(stub, page, app_url):
-    stub.on('GET', r'(?<!/stats)/classes(\?|$)', CLASSES)
-    stub.on('GET', r'/review/disagreements(\?|$)', EMPTY_QUEUE)
+def test_root_redirects_under_the_served_default(stub, page, app_url):
     # The served default is NOT hardcoded: this deployment's is "main".
     stub.on(
         'GET',
@@ -87,13 +85,6 @@ def test_root_and_legacy_paths_redirect_under_the_served_default(stub, page, app
             'default_slug': 'main',
         },
     )
-
-    page.goto(f'{app_url}/workspace?view=review&queue=disagreements')
-    page.wait_for_url(
-        re.compile(r'/p/main/workspace\?view=review&queue=disagreements$'),
-        timeout=ACTION_TIMEOUT_MS,
-    )
-    page.get_by_test_id('queue-empty').wait_for(timeout=ACTION_TIMEOUT_MS)
 
     page.goto(f'{app_url}/')
     page.wait_for_url(re.compile(r'/p/main/dashboard$'), timeout=ACTION_TIMEOUT_MS)

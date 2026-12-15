@@ -5,7 +5,7 @@
  */
 import type { LibraryFilter } from '$contracts/ts/libraryWire';
 import { NO_FILTER } from '$lib/library/timelineStore.svelte';
-import { projectHref } from '$lib/projectPaths';
+import { projectHref, type ProjectHref } from '$lib/projectPaths';
 import { TEXT_MATCHES } from '$lib/types_itemFilter';
 
 /** The URL key of the object classes a list is narrowed to (repeated, one per class). */
@@ -30,7 +30,7 @@ export function videoPath(imageId: string): LibraryPath {
 }
 
 /** The app path of `path` in the active project (or `slug`), for `resolve()` and `goto()`. */
-export function libraryHref(path: LibraryPath, slug?: string): string {
+export function libraryHref(path: LibraryPath, slug?: string): ProjectHref {
   return projectHref(path, slug);
 }
 

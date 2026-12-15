@@ -293,9 +293,8 @@ def test_the_gate_skip_list_names_the_video_page_skip_of_the_sweep():
 
 
 def test_redirect_routes_are_opened_and_say_where_they_must_land():
-    found = resolve(['/', '/[...legacy]', '/p/[project]'], {})
+    found = resolve(['/', '/p/[project]'], {})
     assert found['/'].redirects_to == '/p/'
-    assert found['/[...legacy]'].path == '/dashboard'
     assert found['/p/[project]'].path == '/p/ws'
     assert live_views.views_of(list(found.values())) == []  # a redirect shows no screen of its own
 

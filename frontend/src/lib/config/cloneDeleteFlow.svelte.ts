@@ -7,6 +7,7 @@ import { goto } from '$app/navigation';
 import { resolve } from '$app/paths';
 import { toastStore } from '$stores/toast.svelte';
 import type { CloneSource } from '$lib/config/configList.svelte';
+import type { ProjectHref } from '$lib/projectPaths';
 
 interface FlowList<Row> {
   clearClone: () => void;
@@ -23,7 +24,7 @@ interface FlowList<Row> {
 export function createCloneDeleteFlow<Row extends { name: string }>(
   list: FlowList<Row>,
   /** The project-relative editor path of a document, before `resolve`. */
-  editorPath: (name: string) => string,
+  editorPath: (name: string) => ProjectHref,
 ) {
   let cloneFrom = $state<CloneSource | null>(null);
   let deleting = $state<Row | null>(null);
