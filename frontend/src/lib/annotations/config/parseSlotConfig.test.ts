@@ -5,18 +5,17 @@
  * field — a message that doesn't say what's wrong isn't a usable
  * operator-facing diagnostic.
  *
- * `any` is used, deliberately and only in this file, to mutate deeply
- * nested fixture objects into DELIBERATELY malformed shapes (wrong
- * types, missing required fields, injected forbidden keys) — the exact
- * opposite of what a fully-typed fixture could express. The parser under
- * test is `unknown`-typed throughout and never trusts these shapes.
+ * `at` (from the shared fixtures) reaches into the nested fixture objects so
+ * a case can mutate them into DELIBERATELY malformed shapes (wrong types,
+ * missing required fields, injected forbidden keys) — the exact opposite of
+ * what a fully-typed fixture could express. The parser under test is
+ * `unknown`-typed throughout and never trusts these shapes.
  */
-
-/* eslint-disable @typescript-eslint/no-explicit-any */
 
 import { describe, expect, it } from 'vitest';
 import { parseSlotConfig, parseProfileDocument } from './parseSlotConfig';
 import {
+  at,
   expectRejected,
   fullSlot,
   minimalSlot,
@@ -107,17 +106,17 @@ describe('parseSlotConfig — identity / structure', () => {
 describe('parseSlotConfig — endpoints / extras', () => {
   it('58. endpoints.batchStatus with a placeholder rejected (no placeholders allowed)', () => {
     const s = fullSlot();
-    (s.endpoints as any).batchStatus = '/x/{cropId}';
+    at(s, 'endpoints').batchStatus = '/x/{cropId}';
     expectRejected(parseSlotConfig(s), /batchStatus/);
   });
 
   it('59. endpoints.patchMeta with the wrong placeholder rejected; setBox/clearBox are not endpoints', () => {
     const s = fullSlot();
-    (s.endpoints as any).patchMeta = '/crops/{size}/x';
+    at(s, 'endpoints').patchMeta = '/crops/{size}/x';
     expectRejected(parseSlotConfig(s), /patchMeta/);
 
     const stale = fullSlot();
-    (stale.endpoints as any).setBox = '/crops/{cropId}/x';
+    at(stale, 'endpoints').setBox = '/crops/{cropId}/x';
     const r = parseSlotConfig(stale);
     expect(r.slot!.endpoints).not.toHaveProperty('setBox');
   });
@@ -171,7 +170,7 @@ describe('parseProfileDocument', () => {
     const s1 = fullSlot();
     const s2 = clone(fullSlot());
     s2.key = 'widget_tag_2';
-    (s2.capabilities as any).queue.endpointId = 'widget_tags_2';
+    at(s2, 'capabilities.queue').endpointId = 'widget_tags_2';
     // urlId left identical to s1's -> collision.
     const r = parseProfileDocument({ version: 1, slots: [s1, s2] });
     expect(r.slots).toHaveLength(1);

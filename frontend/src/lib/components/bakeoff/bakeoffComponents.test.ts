@@ -5,7 +5,7 @@
  * failure details.
  */
 import { afterEach, describe, expect, it } from 'vitest';
-import { flushSync, mount, unmount } from 'svelte';
+import { flushSync, mount, unmount, type Component } from 'svelte';
 import BakeoffMatrixTable from './BakeoffMatrixTable.svelte';
 import ComparisonView from './ComparisonView.svelte';
 import ModelPicker from './ModelPicker.svelte';
@@ -25,13 +25,12 @@ import { LEGACY_RESULTS_MESSAGE } from '$lib/bakeoff/view';
 
 const mounted: { instance: ReturnType<typeof mount>; target: HTMLElement }[] = [];
 function render<P extends Record<string, unknown>>(
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  Component: any,
+  Component: Component<never>,
   props: P,
 ): HTMLElement {
   const target = document.createElement('div');
   document.body.appendChild(target);
-  const instance = mount(Component, { target, props });
+  const instance = mount(Component, { target, props: props as never });
   flushSync();
   mounted.push({ instance, target });
   return target;

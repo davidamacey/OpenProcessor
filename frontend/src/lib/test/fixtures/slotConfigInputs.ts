@@ -7,6 +7,21 @@
 import { expect } from 'vitest';
 import { parseSlotConfig } from '$lib/annotations/config/parseSlotConfig';
 
+/** The nested object at a dotted path of a fixture (array indices are path
+ *  segments too), so a case can mutate it into a deliberately malformed shape.
+ *  Throws when the path does not lead to an object: a typo in a case must not
+ *  silently mutate nothing. */
+export function at(root: Record<string, unknown>, path: string): Record<string, unknown> {
+  let node: unknown = root;
+  for (const key of path.split('.')) {
+    if (typeof node !== 'object' || node === null)
+      throw new Error(`no object at ${path}`);
+    node = (node as Record<string, unknown>)[key];
+  }
+  if (typeof node !== 'object' || node === null) throw new Error(`no object at ${path}`);
+  return node as Record<string, unknown>;
+}
+
 /** A minimal, fully valid slot — every required field present, no
  *  optional field set. Mutate a clone of this for the "accepts" cases. */
 export function minimalSlot(): Record<string, unknown> {

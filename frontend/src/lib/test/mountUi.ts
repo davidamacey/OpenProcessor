@@ -20,12 +20,12 @@ export function snip(markup: string) {
 }
 
 export function mountUi<P extends Record<string, unknown>>(
-  component: Component<any>, // eslint-disable-line @typescript-eslint/no-explicit-any
+  component: Component<never>,
   props: P = {} as P,
 ): HTMLElement {
   const target = document.createElement('div');
   document.body.appendChild(target);
-  const instance = mount(component, { target, props });
+  const instance = mount(component, { target, props: props as never });
   live.push({ instance, target });
   flushSync();
   return target;
