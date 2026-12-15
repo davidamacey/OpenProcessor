@@ -721,6 +721,15 @@ repos:
         pass_filenames: false
         files: ^(src/config/(retired_env|env)\.py|contracts/json/retired_env\.json|scripts/codegen/(retired_env_contract|_contract_runtime)\.py)$
 
+      # The env catalog (src/config/env_catalog.toml) renders the environment reference page and the
+      # installer's list of computed keys. Stdlib only, so a bare python3 is enough.
+      - id: env-catalog
+        name: Env catalog outputs are in sync
+        entry: python3 scripts/codegen/env_reference.py --check
+        language: system
+        pass_filenames: false
+        files: ^(src/config/env_catalog\.toml|scripts/codegen/env_reference\.py|docs-site/docs/configuration/environment-reference\.mdx|scripts/lib/env_managed_keys\.sh)$
+
       # The routes the Rust front serves itself, read by the docs check and the frontend's endpoint
       # catalog. Stdlib only, so a bare python3 is enough.
       - id: front-routes-contract-drift
