@@ -1,6 +1,5 @@
 /**
- * TypeScript types mirroring the OpenSearch indexes defined in Wave 1d
- * (the items, classes and clusters indexes) and the OpenProcessor
+ * TypeScript types mirroring the stored records (items, classes and clusters) and the OpenProcessor
  * `{API_PREFIX}/...` endpoint responses defined in Phase 2D.
  *
  * These shapes are forward-tolerant: we accept extra fields silently so a

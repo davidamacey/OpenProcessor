@@ -25,7 +25,7 @@ import { isLatestJobStatus, type LatestJobStatus } from '$lib/jobs/jobPhase';
 export interface ScoreCoverageEntry {
   /** The scorer by name; the map key is its id. */
   label: string;
-  /** The OpenSearch field this scorer writes — an `exists` count on this
+  /** The field this scorer writes — a count of the rows with a value in this
    *  field is what `n_scored` counts. */
   field: string;
   n_scored: number;

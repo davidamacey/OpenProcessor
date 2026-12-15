@@ -1,15 +1,12 @@
 /**
- * Types + parsing + the axis policy table for the deployment-wide
- * curation defaults record (`GET,PUT {API_PREFIX}/settings`).
+ * Types + parsing + the axis policy table for the
+ * curation defaults record of a project (`GET,PUT {API_PREFIX}/settings`).
  *
- * VERIFIED AGAINST THE REAL BACKEND (2026-09-21, read from
- * wt-oss-hardening `src/routers/curation/settings.py` +
- * `_common.py:595-618`): the wire shape is
+ * The wire shape (`src/routers/curation/_settings_models.py`) is
  *   {"defaults": {"<axis>": "<id>"}, "updated_at": str|null,
  *    "updated_by": str|null}
  * `defaults` is an OPEN map keyed by axis id — `dict[str, str]` on the
- * model, `{'type': 'object', 'enabled': False}` in the OpenSearch
- * mapping. It is deliberately NOT a fixed four-field schema, so a
+ * model. It is deliberately NOT a fixed four-field schema, so a
  * future axis never needs a wire-format change. This module must
  * preserve that: an axis id this build has never heard of is carried
  * through untouched, never dropped.
@@ -41,9 +38,8 @@ export interface CurationSettings {
   /** ISO-8601, or null when no document has ever been written. */
   updated_at: string | null;
   /**
-   * ALWAYS null today — the backend hardcodes `'updated_by': None` in
-   * every write body (`curation_opensearch.py:486`); there is no
-   * user-account system. Carried on the wire for when there is one.
+   * The public id of the person who last saved the settings; null when no document has been
+   * written or the writer is not a person (`src/services/curation/settings_store.py`).
    */
   updated_by: string | null;
   /** Every link the backend offers (API docs and monitoring services), in

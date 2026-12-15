@@ -129,7 +129,7 @@
     if (outcome === 'completed') {
       toastStore.success('Curation scores computed.');
       await loadCoverage();
-      // /methods' field_coverage is derived from the same OpenSearch
+      // /methods' field_coverage is derived from the same
       // fields this job just wrote — invalidate the cache so any
       // mounted StrategyBar picks the now-nonzero coverage up without a
       // full page reload (same call `/settings`' own save flow makes).

@@ -43,9 +43,8 @@ export async function getCurationSettings(
  * Merge one or more axis defaults into the shared record.
  *
  * PARTIAL BODY BY CONTRACT — send only the axes being changed. The
- * backend writes `{'doc': {...}, 'doc_as_upsert': True}`, an OpenSearch
- * recursive object merge, so axes not mentioned are left untouched. This
- * is also what protects an axis id this build has never heard of from
+ * backend merges the sent axes into the stored object, so axes not mentioned are left
+ * untouched. This is also what protects an axis id this build has never heard of from
  * being clobbered by an older frontend: never send the whole `defaults`
  * map back, only the delta.
  *

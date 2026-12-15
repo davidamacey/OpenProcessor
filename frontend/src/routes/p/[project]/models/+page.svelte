@@ -352,7 +352,7 @@
                 disabled={unloadingName === m.name}
                 title={unloadButtonState(m) === 'force-required'
                   ? 'Currently serving live traffic — requires a second confirmation'
-                  : 'Unload from Triton and delete its model repo directory'}
+                  : 'Unload the model and delete its folder'}
               >
                 {unloadingName === m.name
                   ? 'Unloading…'

@@ -37,9 +37,8 @@ export function resolveStatsUpdate(
 
 /**
  * m29 (2026-09-24 interactive pass): the stats-unavailable banner dumped
- * the raw served exception verbatim ("HTTPException: 503: opensearch
- * error: RequestError(400, 'search_phase_execution_exception', 'Text
- * fields are not optimised…"), which is backend internals, not an
+ * the raw served exception verbatim ("HTTPException: 503: <store>
+ * error: RequestError(400, …"), which is backend internals, not an
  * operator-facing message. This shortens it to a headline — still the
  * server's own words, just capped — the full string stays available via
  * a `title` attribute in the component, never dropped.

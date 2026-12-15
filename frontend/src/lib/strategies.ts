@@ -167,7 +167,7 @@ export interface DatasetExportInfo extends MethodInfoBase {
  *
  * Deliberately carries no `requires_field`/`field_coverage`: a
  * detection profile is a model/config selection, not a backfilled
- * OpenSearch field, so `hasFieldCoverage` does not apply to it and
+ * field, so `hasFieldCoverage` does not apply to it and
  * must not be wired in.
  */
 export interface DetectionProfileInfo extends MethodInfoBase {
