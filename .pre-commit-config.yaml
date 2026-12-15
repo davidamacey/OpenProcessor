@@ -3,6 +3,14 @@
 # Run manually: .venv/bin/pre-commit run --all-files
 
 repos:
+  # Meta hooks (https://pre-commit.com/#meta-hooks): every hook below applies to at least one file of the repo,
+  # and every `exclude` matches at least one file. A hook that passes on zero files, or an exclude left behind
+  # after its files moved, fails here instead of going unnoticed.
+  - repo: meta
+    hooks:
+      - id: check-hooks-apply
+      - id: check-useless-excludes
+
   # Standard pre-commit hooks (basic file checks)
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: v6.0.0
@@ -57,7 +65,8 @@ repos:
         exclude: ^export/
       - id: python-use-type-annotations
 
-  # Every coded noqa says why. A bare `# noqa: CODE` is how a silenced rule is forgotten.
+  # Every coded noqa says why, in every Python file of the repo (the rule found no violation outside the folders it
+  # once listed). A bare `# noqa: CODE` is how a silenced rule is forgotten.
   - repo: local
     hooks:
       - id: noqa-needs-reason
@@ -65,7 +74,6 @@ repos:
         language: pygrep
         entry: '# noqa: ?[A-Z][A-Z0-9, ]*$'
         types: [python]
-        files: ^(src|scripts|docker|export)/
 
   # The video engine's C++ and proto (engine/video_engine/, CMake, not a Cargo member): clang-format
   # with the tree's .clang-format. https://github.com/pre-commit/mirrors-clang-format
@@ -122,8 +130,17 @@ repos:
   - repo: https://github.com/gitleaks/gitleaks
     rev: v8.30.1
     hooks:
+      # The hook's own entry scans the staged diff (`--staged`), so under --all-files it reads nothing. The
+      # second entry below (an alias, https://pre-commit.com/#hooks-alias) scans every commit of the history,
+      # the whole-repo check, at push (about 100 s on 16 cores, so not at every commit).
       - id: gitleaks
         args: [--verbose, --no-banner]
+      - id: gitleaks
+        alias: gitleaks-history
+        name: Detect hardcoded secrets (whole history)
+        entry: gitleaks git --redact --no-banner --log-level warn
+        stages: [pre-push]
+        always_run: true
 
   # Python security linting with bandit
   - repo: https://github.com/PyCQA/bandit
@@ -215,11 +232,11 @@ repos:
         files: ^(src|scripts|docker|export|models)/.*\.py$|^scripts/codegen/baselines/(complexity|broad_except)\.txt$
 
       - id: check-noqa-ratchet
-        name: noqa comments per file may not grow
+        name: Suppression comments per file may not grow (noqa, type ignore, eslint-disable, svelte-ignore)
         entry: python3 scripts/codegen/check_noqa_ratchet.py
         language: system
         pass_filenames: false
-        files: \.py$|^scripts/codegen/baselines/noqa\.txt$
+        files: \.py$|^frontend/src/.*\.(js|ts|svelte)$|^scripts/codegen/baselines/(noqa|type_ignore|frontend_suppressions)\.txt$
 
       - id: check-process-ids
         name: No work-package ids or history names in comments, docstrings or file names
@@ -523,7 +540,6 @@ repos:
         language: system
         pass_filenames: false
         files: ^engine/(.*\.rs|.*Cargo\.toml|Cargo\.lock)$
-        exclude: ^engine/video_engine/
       # The kernel toolchain's GPU-free check (engine/xtask/src/kernels/): committed PTX and cubins match their
       # source and manifests by hash, the generated embed module is current, every entry point is in the source,
       # the PTX and tolerances.toml, and kernel features stay off while an area is source-only; the frame engine's
