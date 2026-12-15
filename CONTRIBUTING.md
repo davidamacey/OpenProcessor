@@ -63,8 +63,10 @@ GPU; the other tiers (see "Test tiers") add what their row names.
    The two cargo tools are the versions CI installs. Run cargo from `engine/`; "The native engine (Rust)" below
    says why, and where the build goes.
 
-5. **Hooks.** `.venv/bin/pre-commit install` sets up all three hook types (pre-commit, commit-msg, pre-push) from
-   `default_install_hook_types`. The frontend hooks need step 3; the Rust hooks need step 4.
+5. **Hooks.** `.venv/bin/pre-commit install` sets up all four hook types (pre-commit, pre-merge-commit, commit-msg,
+   pre-push) from `default_install_hook_types`, so a `git merge --no-ff` runs the commit-stage hooks too. Run it once in
+   each clone (worktrees share the hooks of their repository). The frontend hooks need step 3; the Rust hooks need step 4.
+   How code is written here, and which checks run when: [docs/development/code_standards.md](docs/development/code_standards.md).
 
 6. **Check the checkout.** Run the offline suite ("Running the offline test suite" below), then the native tier:
 
@@ -295,6 +297,12 @@ When several agents or people work in git worktrees of one repository, each uses
 worktree on its own branch, and no two writers share a worktree. Never use `git stash` there:
 the stash is shared by every worktree of a repository, so one lane can pop another's work.
 Commit work in progress to your own branch instead and amend or rework it before the merge.
+Before it hands back, a lane runs `scripts/dev/lane_check.sh [--base <ref>]` (default base `int/v080`): both hook
+stages over every file the lane changed since its base ([`pre-commit run --from-ref/--to-ref`](https://pre-commit.com/#pre-commit-run)),
+non-zero on any red, one summary line. After each merge batch, and before any test round, the integration branch runs
+`.venv/bin/pre-commit run --all-files` and `.venv/bin/pre-commit run --all-files --hook-stage pre-push`; a red one
+blocks the next wave. If a merge is refused by the `pre-merge-commit` hook, fix the files, `git add` them and
+`git commit` to finish the merge (or `git merge --abort`).
 A worktree installs nothing of its own: it links `.venv`, `frontend/node_modules` and
 `frontend/e2e/.venv` to the main checkout's (`vite.config.ts` allows the linked real path).
 
@@ -412,7 +420,9 @@ wrapper script are not reformatted.
 
 ## Guards and baselines
 
-`.venv/bin/pre-commit run --all-files` runs the guards below; each is a script in
+`.venv/bin/pre-commit run --all-files` runs the guards below, and `--hook-stage pre-push` the push-stage ones (the
+guard tests, svelte-check, the history secret scan); both are the standard on the whole repo, see
+[docs/development/code_standards.md](docs/development/code_standards.md) section 4. Each guard is a script in
 `scripts/codegen/` with unit tests in `tests/codegen/`. The ratchets keep a baseline of
 today's findings in `scripts/codegen/baselines/` (`key<TAB>value<TAB>reason`, one reason
 per line). A baseline only shrinks: a new finding, a finding that grew, a recorded value
