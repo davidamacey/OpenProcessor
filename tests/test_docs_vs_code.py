@@ -34,7 +34,7 @@ def _reset_only():
 
 @pytest.mark.parametrize(
     'name',
-    ['routes', 'env', 'compose', 'template', 'cli', 'make', 'screenshots', 'envfiles', 'envnames'],
+    ['routes', 'env', 'compose', 'cli', 'make', 'screenshots', 'envfiles', 'envnames'],
 )
 def test_real_docs_match_the_code(name: str) -> None:
     errors = checker.CHECKS[name]()
@@ -99,53 +99,47 @@ def test_route_and_env_checks_skip_design_plans_but_not_user_docs(
         assert 'guide.md' in errors[0]
 
 
-def test_compose_check_rejects_a_variable_missing_from_env_template(
+def _write_catalog(root: Path, body: str) -> None:
+    (root / 'src' / 'config').mkdir(parents=True)
+    (root / 'src' / 'config' / 'env_catalog.toml').write_text(body, encoding='utf-8')
+
+
+def _row(name: str, table: str = 'setting') -> str:
+    return f'[[{table}]]\nname = "{name}"\nclass = "B"\nkind = "tuning"\ngroup = "g"\nsummary = "s"\nservice = "api"\n'
+
+
+def test_compose_check_rejects_a_variable_missing_from_the_env_catalog(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     (tmp_path / 'docker-compose.yml').write_text(
         'services:\n  a:\n    image: ${KNOWN_IMAGE:-x}\n    environment:\n'
         '      - B=${NOT_DOCUMENTED:-1}\n      - C=$${ESCAPED_BY_COMPOSE}\n'
-        '      - D=${COMMENTED_ONLY}\n',
+        '      - D=${A_KIT_NAME}\n',
         encoding='utf-8',
     )
-    (tmp_path / 'env.template').write_text('KNOWN_IMAGE=x\n# COMMENTED_ONLY=1\n', encoding='utf-8')
-    monkeypatch.setattr(checker, 'REPO_ROOT', tmp_path)
-
-    assert checker.check_compose_vars() == [
-        'docker-compose.yml: ${NOT_DOCUMENTED} is not in env.template (commented is fine)'
-    ]
-
-
-def test_compose_check_wants_an_assignment_not_a_prose_mention(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    (tmp_path / 'docker-compose.yml').write_text(
-        'services:\n  a:\n    image: ${ONLY_IN_PROSE:-x}\n', encoding='utf-8'
-    )
-    (tmp_path / 'env.template').write_text(
-        '# Set ONLY_IN_PROSE to pin the image, see the docs.\n', encoding='utf-8'
+    _write_catalog(
+        tmp_path,
+        _row('KNOWN_IMAGE') + '[[internal]]\nname = "A_KIT_NAME"\nreason = "a kit name"\n',
     )
     monkeypatch.setattr(checker, 'REPO_ROOT', tmp_path)
 
     assert checker.check_compose_vars() == [
-        'docker-compose.yml: ${ONLY_IN_PROSE} is not in env.template (commented is fine)'
+        'docker-compose.yml: ${NOT_DOCUMENTED} is not in src/config/env_catalog.toml'
     ]
 
 
-def test_template_check_rejects_a_setting_nothing_reads(
+def test_compose_check_wants_a_catalog_row_not_a_template_line(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     (tmp_path / 'docker-compose.yml').write_text(
-        'services:\n  a:\n    image: ${READ_BY_COMPOSE:-x}\n', encoding='utf-8'
+        'services:\n  a:\n    image: ${ONLY_IN_THE_TEMPLATE:-x}\n', encoding='utf-8'
     )
-    (tmp_path / 'env.template').write_text(
-        'READ_BY_COMPOSE=x\n# READ_NOWHERE=info\nOP_SKIPPED=1\n', encoding='utf-8'
-    )
+    _write_catalog(tmp_path, _row('SOMETHING_ELSE'))
+    (tmp_path / 'env.template').write_text('ONLY_IN_THE_TEMPLATE=x\n', encoding='utf-8')
     monkeypatch.setattr(checker, 'REPO_ROOT', tmp_path)
-    monkeypatch.setattr(checker, '_CODE_ENV_ROOTS', ())
 
-    assert checker.check_template_names() == [
-        'env.template: READ_NOWHERE is set by no compose file, script or code'
+    assert checker.check_compose_vars() == [
+        'docker-compose.yml: ${ONLY_IN_THE_TEMPLATE} is not in src/config/env_catalog.toml'
     ]
 
 
