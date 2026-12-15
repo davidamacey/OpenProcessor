@@ -284,6 +284,30 @@ async def test_a_blind_audit_decision_stores_no_shown_class_and_agreement_is_an_
 
 
 @pytest.mark.asyncio
+async def test_a_blind_audit_answer_echoes_the_persons_own_decision_not_the_stored_one(
+    world,
+) -> None:
+    world.label(1, 'car')
+    world.label(2, 'car')
+    world.stored[(_id(3), 'blind_audit')] = reviews.StoredReview(
+        _id(3), 'blind_audit', 'accept', 'car', None
+    )
+    world.label(3, 'car')
+
+    answer = await _decide(
+        _body(
+            _decision(1, 'correct', queue='blind_audit', name='car'),
+            _decision(2, 'correct', queue='blind_audit', name='truck'),
+            _decision(3, 'correct', queue='blind_audit', name='car'),
+        )
+    )
+
+    assert [r.decision for r in answer.results] == ['correct'] * 3, 'no agreement is shown'
+    assert [r.status for r in answer.results] == ['recorded', 'recorded', 'repeated']
+    assert {r.item_id: r.decision for r in world.inserted}[_id(1)] == 'accept', 'still stored'
+
+
+@pytest.mark.asyncio
 async def test_one_event_announces_the_queue_sizes_after_a_batch(world) -> None:
     world.label(1)
 

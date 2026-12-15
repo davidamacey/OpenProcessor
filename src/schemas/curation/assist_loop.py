@@ -510,7 +510,7 @@ class ReviewDecisionResult(BaseModel):
     decision: ReviewDecision | None = Field(
         default=None,
         description='The decision as stored: a class that is the machine class is `accept`, any '
-        'other `correct`.',
+        'other `correct`. In the blind audit it is the one the person sent, never the stored one.',
     )
     class_name: str | None = Field(
         default=None, description='The class written, as spelled in the registry.'

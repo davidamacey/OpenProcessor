@@ -71953,7 +71953,7 @@
                 "type": "null"
               }
             ],
-            "description": "The decision as stored: a class that is the machine class is `accept`, any other `correct`.",
+            "description": "The decision as stored: a class that is the machine class is `accept`, any other `correct`. In the blind audit it is the one the person sent, never the stored one.",
             "title": "Decision"
           },
           "item_id": {

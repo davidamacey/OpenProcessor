@@ -340,7 +340,7 @@ async def decide(session: AsyncSession, run: rows.RunRow, body: ReviewDecisionBo
         if key in already:
             kept = already[key]
             results[key] = _result(
-                d, 'repeated', decision=kept.decision, class_name=kept.human_class_name
+                d, 'repeated', decision=_echo(d, kept.decision), class_name=kept.human_class_name
             )
         elif fact is None:
             results[key] = _result(d, 'refused', reason='not_a_label_of_this_loop')
@@ -385,7 +385,9 @@ async def decide(session: AsyncSession, run: rows.RunRow, body: ReviewDecisionBo
     by_key = {(d.item_id, d.queue): d for d in body.decisions}
     for key, (stored_decision, human) in meta.items():
         status: ReviewStatus = 'recorded' if key in inserted else 'repeated'
-        results[key] = _result(by_key[key], status, decision=stored_decision, class_name=human)
+        results[key] = _result(
+            by_key[key], status, decision=_echo(by_key[key], stored_decision), class_name=human
+        )
 
     ordered = [results[(d.item_id, d.queue)] for d in body.decisions]
     answer = ReviewAnswer(
@@ -398,6 +400,12 @@ async def decide(session: AsyncSession, run: rows.RunRow, body: ReviewDecisionBo
     if answer.recorded:
         await _announce(session, run)
     return answer
+
+
+def _echo(d: ReviewDecisionIn, stored: str) -> str:
+    """What the answer says: the stored decision, except in the blind audit, where it is the person's
+    own (the stored ``accept`` or ``correct`` would tell them whether the machine was right)."""
+    return d.decision if d.queue == 'blind_audit' else stored
 
 
 def _stored_decision(d: ReviewDecisionIn, human: str | None, machine: str) -> str:
