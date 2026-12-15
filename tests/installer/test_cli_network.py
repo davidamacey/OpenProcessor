@@ -25,28 +25,20 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from installer_harness import Shimmed
+    from installer_snapshots import Restore
 
 LAN_ADDRESS = '192.0.2.20'
 NOT_LAN = ('172.17.0.1', '172.18.0.1', '192.168.122.1', '172.19.0.1')
 
 
-def _install(shimmed: Shimmed, *flags: str) -> Path:
-    result = configure(shimmed, *flags, tiers='cropwright')
-    assert result.returncode == 0, result.stderr
-    (shimmed.state / 'allow_mutations').unlink()
-    (shimmed.state / 'mutations.log').unlink(missing_ok=True)
-    shimmed.log.write_text('')
-    return (shimmed.root / 'inst').resolve()
+@pytest.fixture
+def lan_inst(shimmed: Shimmed, restore: Restore) -> Path:
+    return restore('clean_lan', shimmed).resolve()
 
 
 @pytest.fixture
-def lan_inst(shimmed: Shimmed) -> Path:
-    return _install(shimmed)
-
-
-@pytest.fixture
-def local_inst(shimmed: Shimmed) -> Path:
-    return _install(shimmed, '--local-only')
+def local_inst(shimmed: Shimmed, restore: Restore) -> Path:
+    return restore('clean_local_only', shimmed).resolve()
 
 
 def _env(inst: Path) -> dict[str, str]:
