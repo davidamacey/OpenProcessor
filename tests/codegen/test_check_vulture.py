@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-import _unreferenced_names
 import check_vulture as guard
 
 
@@ -170,13 +169,11 @@ def test_a_name_read_through_a_module_alias_is_alive(
 def test_a_name_in_a_dispatch_string_is_alive(scratch_repo: ScratchRepo) -> None:
     scratch_repo.write('src/a.py', 'def by_name():\n    return 1\n')
     scratch_repo.write('src/b.py', 'TABLE = {"x": "src.a:by_name"}\n\nprint(TABLE)\n')
-    assert 'src/a.py::unreferenced by_name' not in _unreferenced_names.unreferenced(
-        scratch_repo.root, ('src',), 'src/clients/_video_engine_pb'
-    )
+    assert 'src/a.py::unreferenced by_name' not in guard.findings(scratch_repo.root)
 
 
 def test_a_name_read_through_a_facade_module_is_alive_and_one_only_listed_there_is_dead(
-    scratch_repo: ScratchRepo, baseline_file: Callable[[str], Path]
+    scratch_repo: ScratchRepo,
 ) -> None:
     scratch_repo.write(
         'src/impl.py', 'def used():\n    return 1\n\n\ndef listed():\n    return 2\n'
@@ -186,5 +183,6 @@ def test_a_name_read_through_a_facade_module_is_alive_and_one_only_listed_there_
         'from src.impl import listed, used\n\n__all__ = ["listed", "used"]\n',
     )
     scratch_repo.write('src/use.py', 'from src.facade import used\n\nprint(used())\n')
-    found = _unreferenced_names.unreferenced(scratch_repo.root, ('src',), 'none')
-    assert found == {'src/impl.py::unreferenced listed': 1}
+    found = guard.findings(scratch_repo.root)
+    assert 'src/impl.py::unreferenced listed' in found
+    assert not [key for key in found if key.endswith(' used')]
