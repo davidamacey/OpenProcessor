@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from compose._helpers import REPO_ROOT, _load_yaml, _services
+from compose._helpers import _load_yaml, _services, compose_files, overlay
 from src.config.retired_env import RETIRED_ENV
 
 
@@ -22,7 +22,7 @@ def test_the_engine_runs_under_an_init_so_it_reaps_what_it_spawns() -> None:
 
 def test_there_is_no_model_server_service_in_any_compose_file() -> None:
     """v0.8.0: the engine serves the models itself; no compose file has a Triton service or volume."""
-    for path in sorted(REPO_ROOT.glob('docker-compose*.yml')):
+    for path in compose_files():
         services = (_load_yaml(path).get('services') or {}).keys()
         assert not [n for n in services if 'triton' in n], (path.name, services)
 
@@ -55,7 +55,7 @@ def test_the_engine_checks_readiness_and_waits_for_no_model_server() -> None:
 
 
 def test_the_dev_overlay_builds_the_engine_from_the_repo_root() -> None:
-    dev = _load_yaml(REPO_ROOT / 'docker-compose.dev.yml')['services']['frame-engine']
+    dev = _load_yaml(overlay('dev'))['services']['frame-engine']
     assert dev['build'] == {
         'context': '.',
         'dockerfile': 'docker/frame-engine/Dockerfile',

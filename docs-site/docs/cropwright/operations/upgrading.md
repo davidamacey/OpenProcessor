@@ -10,7 +10,7 @@ with your `.env` when the changelog mentions an environment change, and rebuild:
 
 ```bash
 git pull
-docker compose -f docker-compose.yml -f docker-compose.dev.yml --profile cropwright up -d --build cropwright
+docker compose -f docker-compose.yml -f deploy/compose/docker-compose.dev.yml --profile cropwright up -d --build cropwright
 ```
 
 Check `CHANGELOG.md` for anything that needs a matching backend version —

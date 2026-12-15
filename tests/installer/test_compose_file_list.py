@@ -9,6 +9,7 @@ https://docs.docker.com/reference/cli/docker/compose/ (-f, --project-directory).
 from __future__ import annotations
 
 import re
+import shutil
 import subprocess
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -32,6 +33,16 @@ OVERLAYS = (
     'quarantine',
     'local',
 )
+# The shipped overlays live in deploy/compose; the generated source-roots file and the user's own
+# docker-compose.local.yml sit beside .env.
+TRACKED = {'home', 'data-dir', 'backup-nas', 'quarantine'}
+
+
+def _overlay_path(root: Path | str, name: str) -> Path:
+    folder = Path(root) / 'deploy' / 'compose' if name in TRACKED else Path(root)
+    return folder / f'docker-compose.{name}.yml'
+
+
 # case name -> (.env lines, overlay files present, overlays expected after the base file, in order)
 CASES = {
     'none': ([], (), []),
@@ -90,10 +101,11 @@ def _files(line: str) -> list[str]:
 
 
 def _prepare(inst: Path, env_lines: list[str], present: tuple[str, ...]) -> None:
+    (inst / 'deploy' / 'compose').mkdir(parents=True, exist_ok=True)
     for name in OVERLAYS:
-        (inst / f'docker-compose.{name}.yml').unlink(missing_ok=True)
+        _overlay_path(inst, name).unlink(missing_ok=True)
     for name in present:
-        (inst / f'docker-compose.{name}.yml').write_text('services: {}\n')
+        _overlay_path(inst, name).write_text('services: {}\n')
     # the installer wrote the layout of the install it made; a case sets its own, or none (the footprint's own)
     env = inst / '.env'
     env.write_text(
@@ -148,7 +160,7 @@ def test_the_installer_and_the_cli_pass_the_same_files_for_the_same_env(
     assert from_installer == from_cli
     assert from_cli == [
         f'{inst}/docker-compose.yml',
-        *(f'{inst}/docker-compose.{n}.yml' for n in expected),
+        *(str(_overlay_path(inst, n)) for n in expected),
     ]
 
 
@@ -158,12 +170,13 @@ def _file_args_env(
     """What ``compose_file_args`` leaves exported for an install with these ``.env`` lines."""
     (tmp_path / '.env').write_text('\n'.join(env_lines) + '\n')
     (tmp_path / 'docker-compose.yml').write_text('services: {}\n')
-    (tmp_path / 'docker-compose.home.yml').write_text('services: {}\n')
+    (tmp_path / 'deploy' / 'compose').mkdir(parents=True, exist_ok=True)
+    (tmp_path / 'deploy/compose/docker-compose.home.yml').write_text('services: {}\n')
     if checkout:
         (tmp_path / 'src').mkdir()
         (tmp_path / 'src' / 'main.py').write_text('')
-        (tmp_path / 'docker-compose.dev.yml').write_text('services: {}\n')
-        (tmp_path / 'docker-compose.home-dev.yml').write_text('services: {}\n')
+        (tmp_path / 'deploy/compose/docker-compose.dev.yml').write_text('services: {}\n')
+        (tmp_path / 'deploy/compose/docker-compose.home-dev.yml').write_text('services: {}\n')
     lib = SCRIPT.parent / 'scripts' / 'lib' / 'compose_files.sh'
     done = subprocess.run(
         [
@@ -210,15 +223,29 @@ def test_a_checkout_on_home_adds_the_dev_overlay_then_the_home_overlay_then_its_
     tmp_path: Path,
 ) -> None:
     out = _file_args_env(tmp_path, ['OP_LAYOUT=home'], checkout=True)
-    names = [Path(f).name for f in out.splitlines()[1].removeprefix('f=').split() if f != '-f']
-    assert names == [
+    files = [f for f in out.splitlines()[1].removeprefix('f=').split() if f != '-f']
+    assert [Path(f).relative_to(tmp_path).as_posix() for f in files] == [
         'docker-compose.yml',
-        'docker-compose.dev.yml',
-        'docker-compose.home.yml',
-        'docker-compose.home-dev.yml',
+        'deploy/compose/docker-compose.dev.yml',
+        'deploy/compose/docker-compose.home.yml',
+        'deploy/compose/docker-compose.home-dev.yml',
     ]
 
 
 def test_a_checkout_on_scale_has_no_home_dev_overlay(tmp_path: Path) -> None:
     out = _file_args_env(tmp_path, ['OP_LAYOUT=scale'], checkout=True)
     assert 'home' not in out.splitlines()[1]
+
+
+def test_an_install_from_before_the_overlays_moved_is_listed_from_where_it_keeps_them(
+    shimmed: Shimmed, inst: Path
+) -> None:
+    """The dump before an upgrade runs the NEW release's file list on the OLD install, whose overlays
+    still sit beside the base file: a data-dir install must be dumped from its own data, not a new volume."""
+    _prepare(inst, ['OP_DATA_DIR=/srv/opdata'], ())
+    shutil.rmtree(inst / 'deploy' / 'compose')
+    (inst / 'docker-compose.data-dir.yml').write_text('services: {}\n')
+    assert _installer_files(shimmed, inst) == [
+        f'{inst}/docker-compose.yml',
+        f'{inst}/docker-compose.data-dir.yml',
+    ]

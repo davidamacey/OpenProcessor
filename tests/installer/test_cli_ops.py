@@ -33,7 +33,7 @@ def _env_lines(inst: Path) -> list[str]:
 
 def _quarantine_setup(shimmed: Shimmed, inst: Path) -> None:
     shimmed.flag('allow_mutations')
-    (inst / 'docker-compose.quarantine.yml').write_text('services: {}\n')
+    (inst / 'deploy/compose/docker-compose.quarantine.yml').write_text('services: {}\n')
     with (inst / '.env').open('a') as fh:
         fh.write(f'\nSOME_PASSWORD={SECRET}\n')
 
@@ -53,7 +53,7 @@ def test_quarantine_on_sets_the_key_adds_the_overlay_and_reports_the_mount(
     assert _env_lines(inst).count('OP_QUARANTINE_OVERLAY=true') == 1
     ups = _up_lines(shimmed)
     assert len(ups) == 1
-    assert f'-f {inst}/docker-compose.quarantine.yml' in ups[0]
+    assert f'-f {inst}/deploy/compose/docker-compose.quarantine.yml' in ups[0]
     assert ups[0].endswith(' up -d')
     assert 'writable' in done.stdout
     assert SECRET not in done.stdout + done.stderr
@@ -72,7 +72,7 @@ def test_quarantine_off_turns_the_overlay_off_and_reports_read_only(
     assert 'OP_QUARANTINE_OVERLAY=true' not in _env_lines(inst)
     ups = _up_lines(shimmed)
     assert len(ups) == 1
-    assert 'docker-compose.quarantine.yml' not in ups[0]
+    assert 'deploy/compose/docker-compose.quarantine.yml' not in ups[0]
     assert 'read-only' in done.stdout
     assert SECRET not in done.stdout + done.stderr
 
@@ -105,11 +105,11 @@ def test_quarantine_on_without_the_overlay_file_refuses_and_writes_nothing(
     shimmed: Shimmed, inst: Path
 ) -> None:
     shimmed.flag('allow_mutations')
-    (inst / 'docker-compose.quarantine.yml').unlink(missing_ok=True)
+    (inst / 'deploy/compose/docker-compose.quarantine.yml').unlink(missing_ok=True)
     before = (inst / '.env').read_text()
     done = cli(shimmed, inst, 'quarantine', 'on')
     assert done.returncode != 0
-    assert 'docker-compose.quarantine.yml' in done.stdout + done.stderr
+    assert 'deploy/compose/docker-compose.quarantine.yml' in done.stdout + done.stderr
     assert (inst / '.env').read_text() == before
     assert _up_lines(shimmed) == []
 

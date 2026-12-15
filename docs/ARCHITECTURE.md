@@ -87,11 +87,11 @@ The service layer (`src/services/`) has no FastAPI dependency. Routers under
 ## Services and compose profiles
 
 `docker-compose.yml` is deploy-safe by itself (no `build:`, no source mounts).
-`docker-compose.dev.yml` adds local builds and hot-reload mounts for a
+`deploy/compose/docker-compose.dev.yml` adds local builds and hot-reload mounts for a
 checkout. GPU placement comes from `.env` keys, not from the compose files.
 
 **Layouts.** `OP_LAYOUT` chooses the packaging. This file is the `scale` layout, one container per queue (the
-table below). The `home` layout adds `docker-compose.home.yml`: `api` becomes one container under s6-overlay (the
+table below). The `home` layout adds `deploy/compose/docker-compose.home.yml`: `api` becomes one container under s6-overlay (the
 member definitions are `docker/app/s6-rc.d/`) that runs the front, `api-py` (uvicorn), `worker` (the bulk
 queues), `worker-fast` (`interactive`, `periodic`, `media_remux`), `beat` and, with the curation tier,
 `curation-detection` and `curation-vlm`; the matching one-queue services below move to the compose profiles
@@ -137,11 +137,11 @@ files live in the bucket instead, chosen once at install and never switched; see
 live under `./data/projects/<slug>/`. Container names are
 `<project>-<service>-<n>`; no service sets `container_name`.
 
-`docker-compose.gpu-arbiter.yml` is an opt-in overlay that adds the one-process
+`deploy/compose/docker-compose.gpu-arbiter.yml` is an opt-in overlay that adds the one-process
 `gpu-arbiter-worker`, the only service that mounts the Docker socket, so the
 GPU arbiter can stop and restart sibling containers around a training run. It
 gives that container control of the Docker host and is single-host; read its
-header before using it. `docker-compose.pgbouncer.yml` is an opt-in PgBouncer
+header before using it. `deploy/compose/docker-compose.pgbouncer.yml` is an opt-in PgBouncer
 in front of PostgreSQL.
 
 ---
@@ -680,7 +680,7 @@ server is `serving_reports`. Follow-up calls of one image are not pinned to one 
   retention (or from before a restore) gets a `reset` event first. Examples:
   project lifecycle, `combine.progress`, `config.changed`, `vlm.changed`.
 - **GPU sharing during training.** The optional GPU arbiter
-  (`docker-compose.gpu-arbiter.yml`, `OP_GPU_ARBITER_CONTAINERS`) stops
+  (`deploy/compose/docker-compose.gpu-arbiter.yml`, `OP_GPU_ARBITER_CONTAINERS`) stops
   configured sibling containers around a training run and restarts them after.
   Without it, `./openprocessor train-mode on|off` stops and starts the VLM (and
   a segmenter on the training GPU) by hand.

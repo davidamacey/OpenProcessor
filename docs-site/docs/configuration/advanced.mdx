@@ -219,7 +219,7 @@ deactivates).
 
 | Variable | Meaning |
 |---|---|
-| `OP_REGION_PROFILE_PATH` | Load a profile JSON. This is a **container** path. Release images bake `examples/` in at `/app/examples`; in a source checkout `docker-compose.dev.yml` mounts `./examples` there read-only. `examples/region_profiles/` holds worked examples, including `vehicle_wheel.json` |
+| `OP_REGION_PROFILE_PATH` | Load a profile JSON. This is a **container** path. Release images bake `examples/` in at `/app/examples`; in a source checkout `deploy/compose/docker-compose.dev.yml` mounts `./examples` there read-only. `examples/region_profiles/` holds worked examples, including `vehicle_wheel.json` |
 | `OP_REGION_PROFILE` | Select a profile your own startup code registered by name (an unknown name fails at startup) |
 | `OP_REGION_DETECTION_<FIELD>` | Per-field overrides, e.g. `_NAME`, `_DETECTOR_MODEL`, `_SEGMENTER_TEXT_PROMPT`, `_SECONDARY_SHAPE_GROUPS` |
 | `OP_REGION_DETECTION_TEXT_READER` | `vlm`, `ocr`, `vlm_then_ocr` (default), `both`, or `none` for a text-free region |
@@ -319,7 +319,7 @@ See [Dataset import](../guides/dataset-import.mdx) and
 | `OP_BAKEOFF_HOST_GPUS` | Host GPU ids the evaluator uses, to scope which containers a bake-off stops |
 
 Stopping containers needs the Docker socket, which only the
-`docker-compose.gpu-arbiter.yml` overlay mounts. Without it, arbiter calls
+`deploy/compose/docker-compose.gpu-arbiter.yml` overlay mounts. Without it, arbiter calls
 are logged no-ops. See [Security](../deployment/security.mdx).
 
 ## Export and bake-off

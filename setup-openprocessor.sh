@@ -186,7 +186,11 @@ __op_define() {
         declare -F compose_file_args > /dev/null || die "internal error: dc() called before load_compose_files_lib"
         # The same file list the CLI uses (scripts/lib/compose_files.sh), read from the install's own
         # files and .env: a postgres started for a dump must sit on the install's data, not a new volume.
-        compose_file_args "$dir"
+        # An install from before the overlays moved to deploy/compose keeps them beside the base file until an
+        # upgrade replaces them, and the upgrade's dump and its undo run this release's list on that install.
+        local overlay_dir=deploy/compose
+        [[ -d "${dir}/deploy/compose" ]] || overlay_dir=
+        COMPOSE_OVERLAY_DIR="$overlay_dir" compose_file_args "$dir"
         local -a cmd=(docker compose -p "$project" --env-file "${dir}/.env"
             --project-directory "$dir" "${COMPOSE_FILE_ARGS[@]}")
         cmd+=("$@")
@@ -697,7 +701,7 @@ __op_define() {
     # postgres_holds_data -- true when the install has a database, whatever happened to its container.
     # `openprocessor stop` runs `compose down`, which removes the container and keeps the data, so the
     # container's existence says nothing. The data is in the named volume `openprocessor-pg` of this
-    # compose project, or in ${OP_DATA_DIR}/postgres of a data-dir install (docker-compose.data-dir.yml).
+    # compose project, or in ${OP_DATA_DIR}/postgres of a data-dir install (deploy/compose/docker-compose.data-dir.yml).
     # The directory is checked for existing only: it is owned by the postgres uid and may be unreadable.
     postgres_holds_data() {
         local data_dir vols
@@ -1908,7 +1912,7 @@ __op_define() {
                 core) ;;
                 monitoring) [[ "$OP_WITH_MONITORING" == 1 ]] || continue ;;
                 s3local) [[ "$STORAGE_MODE" == local-s3 ]] || continue ;;
-                docs) [[ -f "${OP_DIR}/docker-compose.docs.yml" ]] || continue ;;
+                docs) [[ -f "${OP_DIR}/deploy/compose/docker-compose.docs.yml" ]] || continue ;;
                 # The video engine's image is built from a checkout, never installed from a release.
                 video) [[ -f "${OP_DIR}/docker/video-engine/Dockerfile" ]] || continue ;;
                 *) _has_tier "$tier" || continue ;;
@@ -2120,7 +2124,7 @@ __op_define() {
         case "$FOOTPRINT" in
             tiny | small)
                 if [[ -n "${OP_GPU_ARBITER_CONTAINERS:-}$(read_env_var "$ENV_FILE" OP_GPU_ARBITER_CONTAINERS || true)" ]]; then
-                    die "OP_GPU_ARBITER_CONTAINERS is set and the ${FOOTPRINT} footprint uses the home GPU sequencer: the API would refuse to start. Remove OP_GPU_ARBITER_CONTAINERS and docker-compose.gpu-arbiter.yml, or choose --footprint standard" "$EXIT_GPU"
+                    die "OP_GPU_ARBITER_CONTAINERS is set and the ${FOOTPRINT} footprint uses the home GPU sequencer: the API would refuse to start. Remove OP_GPU_ARBITER_CONTAINERS and deploy/compose/docker-compose.gpu-arbiter.yml, or choose --footprint standard" "$EXIT_GPU"
                 fi
                 ;;
         esac
@@ -2170,7 +2174,7 @@ __op_define() {
         OP_LAYOUT="$LAYOUT"
     }
 
-    # _pgbouncer_requested: the PgBouncer overlay is in use (docker-compose.pgbouncer.yml in COMPOSE_FILE, or
+    # _pgbouncer_requested: the PgBouncer overlay is in use (deploy/compose/docker-compose.pgbouncer.yml in COMPOSE_FILE, or
     # OP_DB_POOLER=pgbouncer in the shell or .env).
     _pgbouncer_requested() {
         [[ "${OP_DB_POOLER:-$(read_env_var "$ENV_FILE" OP_DB_POOLER || true)}" == pgbouncer ]] && return 0

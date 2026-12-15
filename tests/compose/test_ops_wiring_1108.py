@@ -8,23 +8,23 @@ from __future__ import annotations
 
 import re
 
-from compose._helpers import REPO_ROOT, _load_yaml, render
+from compose._helpers import REPO_ROOT, _load_yaml, overlay, render
 
 
 def test_the_arbiter_worker_joins_the_socket_group() -> None:
-    files = ('docker-compose.yml', 'docker-compose.gpu-arbiter.yml')
+    files = ('docker-compose.yml', 'deploy/compose/docker-compose.gpu-arbiter.yml')
     assert render({'OP_DOCKER_GID': '131'}, *files)['gpu-arbiter-worker']['group_add'] == ['131']
     assert render({}, *files)['gpu-arbiter-worker']['group_add'] == ['999']
 
 
 def test_no_other_service_gets_the_socket_group() -> None:
-    files = ('docker-compose.yml', 'docker-compose.gpu-arbiter.yml')
+    files = ('docker-compose.yml', 'deploy/compose/docker-compose.gpu-arbiter.yml')
     services = render({}, *files)
     assert [n for n, s in services.items() if s.get('group_add')] == ['gpu-arbiter-worker']
 
 
 def test_pgbouncer_image_is_pinned_by_digest() -> None:
-    image = _load_yaml(REPO_ROOT / 'docker-compose.pgbouncer.yml')['services']['pgbouncer']['image']
+    image = _load_yaml(overlay('pgbouncer'))['services']['pgbouncer']['image']
     assert re.search(r'@sha256:[0-9a-f]{64}\}$', image), image
 
 
@@ -65,7 +65,7 @@ def test_arbiter_and_claim_env_reach_the_services_that_read_it() -> None:
         'OP_BAKEOFF_HOST_GPUS': '2',
         'OP_TRAIN_GPU_ORDER': '2',
     }
-    services = render(env, 'docker-compose.yml', 'docker-compose.gpu-arbiter.yml')
+    services = render(env, 'docker-compose.yml', 'deploy/compose/docker-compose.gpu-arbiter.yml')
 
     def environment(name: str) -> dict[str, str]:
         raw = services[name]['environment']

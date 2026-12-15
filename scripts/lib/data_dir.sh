@@ -3,7 +3,7 @@
 # Where the database and queue data live (OP_DATA_DIR)
 # =============================================================================
 # OP_DATA_DIR in .env roots the PostgreSQL, Valkey and upload-store data under one host
-# directory through docker-compose.data-dir.yml. This library
+# directory through deploy/compose/docker-compose.data-dir.yml. This library
 #   - says whether that overlay applies           (data_dir_value)
 #   - creates the data directories                (data_dir_create, data_dir_prepare)
 #   - refuses to start empty over an old volume   (data_dir_refuse_empty_over_volume)
@@ -12,7 +12,7 @@
 
 DATA_DIR_SUBDIRS=(postgres valkey store)
 # An empty folder beside the cluster, on the same disk: the backup worker mounts it read-only to read the
-# Postgres disk's free space (docker-compose.data-dir.yml). It is not a child of `postgres`: initdb
+# Postgres disk's free space (deploy/compose/docker-compose.data-dir.yml). It is not a child of `postgres`: initdb
 # refuses a data directory that is not empty, and a path inside the cluster does not exist when
 # `compose up` creates the containers. Not in DATA_DIR_SUBDIRS: it holds no data, so an empty one says
 # nothing about a named volume that does.

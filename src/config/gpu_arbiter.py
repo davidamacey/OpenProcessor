@@ -135,7 +135,7 @@ def reject_arbiter_on_home_footprint() -> None:
         msg = (
             f'OP_GPU_ARBITER_CONTAINERS is set on the {footprint()} footprint: the home GPU sequencer '
             'serves GPU claims there and the Docker-socket arbiter overlay is refused. Unset '
-            'OP_GPU_ARBITER_CONTAINERS and do not start docker-compose.gpu-arbiter.yml.'
+            'OP_GPU_ARBITER_CONTAINERS and do not start deploy/compose/docker-compose.gpu-arbiter.yml.'
         )
         raise RuntimeError(msg)
 

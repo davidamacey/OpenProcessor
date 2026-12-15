@@ -15,7 +15,7 @@ from compose._helpers import REPO_ROOT
 
 
 BASE = ['docker-compose.yml']
-DEV = [*BASE, 'docker-compose.dev.yml']
+DEV = [*BASE, 'deploy/compose/docker-compose.dev.yml']
 ALL_PROFILES = ['curation', 'segmenter', 'vlm', 'training', 'monitoring']
 
 # (files, profiles): the Makefile's COMPOSE, cluster-gpu, cluster-cpu and
@@ -23,10 +23,13 @@ ALL_PROFILES = ['curation', 'segmenter', 'vlm', 'training', 'monitoring']
 COMBINATIONS = {
     'base': (BASE, ALL_PROFILES),
     'dev': (DEV, ALL_PROFILES),
-    'cluster-gpu': ([*DEV, 'docker-compose.gpu-clustering.yml'], ['curation']),
-    'cluster-gpu-all-profiles': ([*DEV, 'docker-compose.gpu-clustering.yml'], ALL_PROFILES),
+    'cluster-gpu': ([*DEV, 'deploy/compose/docker-compose.gpu-clustering.yml'], ['curation']),
+    'cluster-gpu-all-profiles': (
+        [*DEV, 'deploy/compose/docker-compose.gpu-clustering.yml'],
+        ALL_PROFILES,
+    ),
     'dev-compose-arbiter': (
-        [*DEV, 'docker-compose.gpu-arbiter.yml'],
+        [*DEV, 'deploy/compose/docker-compose.gpu-arbiter.yml'],
         ['curation', 'segmenter', 'vlm', 'training'],
     ),
 }

@@ -35,10 +35,10 @@ NO_FRONT_QUEUES = frozenset({'arbiter'})
 NO_FRONT_ROOTS = {
     'arbiter': ('src.services.periodic.gpu_arbiter', 'src.services.periodic.gpu_arbiter_docker')
 }
-HOME_FILE = 'docker-compose.home.yml'
+HOME_FILE = 'deploy/compose/docker-compose.home.yml'
 FILES = (
     'docker-compose.yml',
-    'docker-compose.gpu-arbiter.yml',
+    'deploy/compose/docker-compose.gpu-arbiter.yml',
     'docker/test/compose.yml',
 )
 

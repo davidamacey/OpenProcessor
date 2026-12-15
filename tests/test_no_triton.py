@@ -15,7 +15,7 @@ from __future__ import annotations
 import subprocess
 from pathlib import Path
 
-from compose._helpers import _load_yaml
+from compose._helpers import _load_yaml, compose_files
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -105,18 +105,12 @@ def test_nothing_names_a_triton_server_path() -> None:
 
 def test_no_compose_file_of_the_product_has_a_triton_service_image_network_or_volume() -> None:
     """The names the stack is made of (a service, an image, a network, a volume, a dependency)."""
-    files = subprocess.run(
-        ['git', 'ls-files', 'docker-compose*.yml'],
-        cwd=ROOT,
-        capture_output=True,
-        text=True,
-        timeout=60,
-        check=True,
-    ).stdout.split()
-    assert files
+    files = compose_files(ROOT)
+    assert len(files) == 11
     found: list[str] = []
-    for name in files:
-        compose = _load_yaml(ROOT / name)
+    for path in files:
+        name = str(path.relative_to(ROOT))
+        compose = _load_yaml(path)
         services = compose.get('services') or {}
         names = [
             *services,

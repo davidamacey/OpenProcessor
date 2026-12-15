@@ -14,7 +14,7 @@ from typing import Any
 
 import pytest
 
-from compose._helpers import REPO_ROOT, _load_yaml, _services
+from compose._helpers import REPO_ROOT, _load_yaml, _services, overlay
 from compose.test_image_policy import image_table
 
 
@@ -86,7 +86,7 @@ def test_the_evaluator_command_and_health_check_are_the_old_entrypoint_and_healt
 
 
 def test_the_dev_overlay_builds_both_ml_services_from_target_ml() -> None:
-    dev = _load_yaml(REPO_ROOT / 'docker-compose.dev.yml')['services']
+    dev = _load_yaml(overlay('dev'))['services']
     for name in (EVALUATOR, PROBE):
         build = dev[name]['build']
         assert (build['dockerfile'], build['target']) == ('Dockerfile', 'ml'), name

@@ -53,7 +53,7 @@ def _build_image_names() -> set[str]:
 
 def test_the_dev_overlay_builds_the_images_the_installer_expects() -> None:
     shipped = set(_images('docker-compose.yml'))
-    built = set(_images('docker-compose.yml', 'docker-compose.dev.yml'))
+    built = set(_images('docker-compose.yml', 'deploy/compose/docker-compose.dev.yml'))
     assert built == shipped, sorted(built ^ shipped)
 
 

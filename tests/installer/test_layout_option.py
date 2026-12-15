@@ -177,7 +177,7 @@ def test_on_scale_the_media_card_keeps_the_gpu_plans_own(shimmed: Shimmed) -> No
     'extra',
     [
         {'OP_DB_POOLER': 'pgbouncer'},
-        {'COMPOSE_FILE': 'docker-compose.yml:docker-compose.pgbouncer.yml'},
+        {'COMPOSE_FILE': 'docker-compose.yml:deploy/compose/docker-compose.pgbouncer.yml'},
     ],
 )
 def test_the_pgbouncer_overlay_is_refused_on_home(shimmed: Shimmed, extra: dict[str, str]) -> None:

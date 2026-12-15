@@ -9,14 +9,14 @@ from __future__ import annotations
 
 import pytest
 
-from compose._helpers import REPO_ROOT, _load_yaml, _services
+from compose._helpers import REPO_ROOT, _load_yaml, _services, compose_files
 from compose.test_vlm_service_command import _interpolate
 
 
 HF_TARGET = '/home/appuser/.cache/huggingface'
 SERVICES_WITH_HF_CACHE = ('api-py', 'model-export', 'model-export-worker')
 SERVICES_WITH_WEIGHTS = ('api-py', 'model-export', 'model-export-worker')
-COMPOSE_FILES = sorted(p.name for p in REPO_ROOT.glob('docker-compose*.yml'))
+COMPOSE_FILES = [str(p.relative_to(REPO_ROOT)) for p in compose_files()]
 
 
 def _mount(service: str, target: str, env: dict[str, str]) -> str:

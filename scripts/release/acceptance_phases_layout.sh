@@ -14,7 +14,7 @@
 # shellcheck disable=SC2154
 
 # The services each layout runs and the ones it must not (names of docker-compose.yml and
-# docker-compose.home.yml). Opt-in tiers (cropwright, curation workers of other kinds, monitoring) are
+# deploy/compose/docker-compose.home.yml). Opt-in tiers (cropwright, curation workers of other kinds, monitoring) are
 # not listed: a stack with a tier on stays valid.
 LAYOUT_HOME_REQUIRED=(postgres valkey backup-verify-db frame-engine api backup-worker)
 LAYOUT_HOME_ABSENT=(

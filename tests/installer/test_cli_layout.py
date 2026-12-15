@@ -37,7 +37,7 @@ def _install_layout(inst: Path, layout: str | None, footprint: str = 'standard')
     if layout:
         lines.append(f'OP_LAYOUT={layout}')
     (inst / '.env').write_text('\n'.join(lines) + '\n')
-    (inst / 'docker-compose.home.yml').write_text('services: {}\n')
+    (inst / 'deploy/compose/docker-compose.home.yml').write_text('services: {}\n')
 
 
 def _stub_setup(inst: Path) -> Path:

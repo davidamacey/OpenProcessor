@@ -27,7 +27,7 @@ from compose._members import longruns, run_environment
 pytestmark = pytest.mark.skipif(shutil.which('docker') is None, reason='docker CLI not installed')
 
 BASE = 'docker-compose.yml'
-HOME = 'docker-compose.home.yml'
+HOME = 'deploy/compose/docker-compose.home.yml'
 
 # Every service of the scale layout whose process is a member of the combined `api`. `backup-worker`
 # is not one: it keeps its own container and its own secrets (decision D7).

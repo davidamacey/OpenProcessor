@@ -9,6 +9,10 @@
 # the CLI uses. Pair the result with `--project-directory DIR` (Docker docs, "docker compose":
 # https://docs.docker.com/reference/cli/docker/compose/) so relative paths resolve against DIR.
 # Every overlay is read from DIR itself, so the list follows the files of the install being acted on.
+# The tracked overlays live in DIR/deploy/compose; the base file, the generated source-roots file and the
+# user's docker-compose.local.yml stay in DIR. Compose resolves relative paths against the first -f file
+# (the base file, which stays in DIR) or --project-directory, never against an overlay's own folder
+# (Docker docs, "Merge Compose files": https://docs.docker.com/compose/how-tos/multiple-compose-files/merge/).
 
 [[ -n "${_COMPOSE_FILES_SH_LOADED:-}" ]] && return 0
 _COMPOSE_FILES_SH_LOADED=1
@@ -17,6 +21,14 @@ _COMPOSE_FILES_SH_LOADED=1
 source "$(dirname "${BASH_SOURCE[0]}")/model_groups.sh"
 # shellcheck source=footprint.sh
 source "$(dirname "${BASH_SOURCE[0]}")/footprint.sh"
+
+COMPOSE_OVERLAY_DIR=deploy/compose
+
+# compose_overlay DIR NAME: the path of the tracked overlay docker-compose.NAME.yml of the install at DIR.
+# The installer sets COMPOSE_OVERLAY_DIR empty for an install of a release that kept them beside the base file.
+compose_overlay() {
+    printf '%s/docker-compose.%s.yml\n' "$1${COMPOSE_OVERLAY_DIR:+/$COMPOSE_OVERLAY_DIR}" "$2"
+}
 
 # compose_env_value ENV_FILE KEY: the last value of KEY in the file (exact key match), else empty.
 compose_env_value() {
@@ -149,9 +161,9 @@ compose_layout() {
 }
 
 # compose_home_layout DIR: succeeds when the install at DIR runs the home layout: one combined `api` container
-# (docker-compose.home.yml), selected by OP_LAYOUT.
+# (deploy/compose/docker-compose.home.yml), selected by OP_LAYOUT.
 compose_home_layout() {
-    [[ "$(compose_layout "$1")" == home && -f "$1/docker-compose.home.yml" ]]
+    [[ "$(compose_layout "$1")" == home && -f "$(compose_overlay "$1" home)" ]]
 }
 
 # compose_python_service DIR: the service that runs the Python API: `api` on home (the combined container), `api-py`
@@ -192,7 +204,7 @@ dc_py_run() {
 
 # compose_home_curation DIR: prints 1 when the curation tier is on (COMPOSE_PROFILES holds `curation`), else nothing. The
 # combined container's curation members and the curation queues of its bulk worker follow it
-# (docker-compose.home.yml, OP_HOME_CURATION). Nothing reads OP_TIERS for this: an empty OP_TIERS means every tier.
+# (deploy/compose/docker-compose.home.yml, OP_HOME_CURATION). Nothing reads OP_TIERS for this: an empty OP_TIERS means every tier.
 compose_home_curation() {
     case ",$(compose_setting "$1" COMPOSE_PROFILES)," in
         *,curation,*) echo 1 ;;
@@ -295,8 +307,9 @@ compose_reload_members() {
 
 # compose_file_args DIR: sets the array COMPOSE_FILE_ARGS to the -f list for the install or checkout
 # at DIR, in merge order: the base file, the dev overlay in a checkout (src/main.py exists), the home
-# layout (OP_LAYOUT) and in a checkout its dev twin, then the overlays that DIR/.env switches on, then the
-# user's own docker-compose.local.yml last so it wins.
+# layout (OP_LAYOUT) and in a checkout its dev twin, then the overlays that DIR/.env switches on (data dir,
+# NAS backup place, source roots, quarantine), then the user's own docker-compose.local.yml
+# last so it wins.
 # It also exports OP_MODEL_PRELOAD when compose_model_preload has a value (the shell wins over .env
 # in Compose's interpolation, which is why a value no overlay carries can reach the engine), and
 # OP_HOME_CURATION the same way on the home layout.
@@ -304,7 +317,7 @@ compose_file_args() {
     local dir="$1" env_file="$1/.env" preload curation
     COMPOSE_FILE_ARGS=(-f "$dir/docker-compose.yml")
     if [[ -f "$dir/src/main.py" ]]; then
-        COMPOSE_FILE_ARGS+=(-f "$dir/docker-compose.dev.yml")
+        COMPOSE_FILE_ARGS+=(-f "$(compose_overlay "$dir" dev)")
     fi
     # A value this function exported earlier is not the user's: drop it, so a changed .env is read afresh.
     if [[ -n "${_COMPOSE_PRELOAD_DERIVED:-}" && "${OP_MODEL_PRELOAD:-}" == "$_COMPOSE_PRELOAD_DERIVED" ]]; then
@@ -320,9 +333,9 @@ compose_file_args() {
         unset OP_HOME_CURATION _COMPOSE_HOME_CURATION_DERIVED
     fi
     if compose_home_layout "$dir"; then
-        COMPOSE_FILE_ARGS+=(-f "$dir/docker-compose.home.yml")
-        if [[ -f "$dir/src/main.py" && -f "$dir/docker-compose.home-dev.yml" ]]; then
-            COMPOSE_FILE_ARGS+=(-f "$dir/docker-compose.home-dev.yml")
+        COMPOSE_FILE_ARGS+=(-f "$(compose_overlay "$dir" home)")
+        if [[ -f "$dir/src/main.py" && -f "$(compose_overlay "$dir" home-dev)" ]]; then
+            COMPOSE_FILE_ARGS+=(-f "$(compose_overlay "$dir" home-dev)")
         fi
         curation="$(compose_home_curation "$dir")"
         if [[ -n "$curation" && -z "${OP_HOME_CURATION:-}" ]]; then
@@ -331,13 +344,13 @@ compose_file_args() {
         fi
     fi
     # The database, search and queue data under OP_DATA_DIR (an SSD directory) instead of named volumes.
-    if [[ -f "$dir/docker-compose.data-dir.yml" && -n "$(compose_env_value "$env_file" OP_DATA_DIR)" ]]; then
-        COMPOSE_FILE_ARGS+=(-f "$dir/docker-compose.data-dir.yml")
+    if [[ -f "$(compose_overlay "$dir" data-dir)" && -n "$(compose_env_value "$env_file" OP_DATA_DIR)" ]]; then
+        COMPOSE_FILE_ARGS+=(-f "$(compose_overlay "$dir" data-dir)")
     fi
     # The NAS backup place: backup-worker mounts OP_BACKUP_NAS_DIR at /backup/nas on both layouts. The start
     # checks that the folder is a mounted share (scripts/lib/backup_nas.sh).
-    if [[ -f "$dir/docker-compose.backup-nas.yml" && -n "$(compose_env_value "$env_file" OP_BACKUP_NAS_DIR)" ]]; then
-        COMPOSE_FILE_ARGS+=(-f "$dir/docker-compose.backup-nas.yml")
+    if [[ -f "$(compose_overlay "$dir" backup-nas)" && -n "$(compose_env_value "$env_file" OP_BACKUP_NAS_DIR)" ]]; then
+        COMPOSE_FILE_ARGS+=(-f "$(compose_overlay "$dir" backup-nas)")
     fi
     # The extra source roots of OP_SOURCE_EXTRA_ROOTS, mounted into every service that reads sources
     # (generated by scripts/lib/source_roots.sh).
@@ -348,8 +361,8 @@ compose_file_args() {
     # emptying the trash moves originals to .op-quarantine/ (docs/CURATION.md "Quarantine").
     case "$(compose_env_value "$env_file" OP_QUARANTINE_OVERLAY | tr '[:upper:]' '[:lower:]')" in
         1 | true | yes | on)
-            if [[ -f "$dir/docker-compose.quarantine.yml" ]]; then
-                COMPOSE_FILE_ARGS+=(-f "$dir/docker-compose.quarantine.yml")
+            if [[ -f "$(compose_overlay "$dir" quarantine)" ]]; then
+                COMPOSE_FILE_ARGS+=(-f "$(compose_overlay "$dir" quarantine)")
             fi
             ;;
     esac

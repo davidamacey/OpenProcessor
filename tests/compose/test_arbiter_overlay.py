@@ -16,7 +16,7 @@ from src.config.gpu_arbiter import reject_arbiter_on_home_footprint
 from src.config.queue import TaskQueues
 
 
-OVERLAY = ('docker-compose.yml', 'docker-compose.gpu-arbiter.yml')
+OVERLAY = ('docker-compose.yml', 'deploy/compose/docker-compose.gpu-arbiter.yml')
 SOCKET = '/var/run/docker.sock'
 
 

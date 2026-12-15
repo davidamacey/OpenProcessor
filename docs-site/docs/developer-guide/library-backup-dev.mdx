@@ -28,7 +28,7 @@ sections "Maintenance mode", "Backup targets" and "Backup from the server's term
 ## What a backup holds
 
 A **target** (`backup_targets`) is a restic repository: a folder below `OP_BACKUP_DIR`, a NAS folder (overlay
-`docker-compose.backup-nas.yml`, refused unless the folder is a mounted share of its own), an `s3:` or `rest:`
+`deploy/compose/docker-compose.backup-nas.yml`, refused unless the folder is a mounted share of its own), an `s3:` or `rest:`
 repository. It carries its schedule (a period of `every_hours` in its own time zone starting at
 `schedule_hour`; slots, not "older than N hours", so a nightly backup stays at its hour), retention counts
 (`keep_daily`, `keep_weekly`, `keep_monthly`), what to include (uploaded originals, state files, promoted models,

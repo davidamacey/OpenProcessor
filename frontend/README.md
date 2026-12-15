@@ -31,7 +31,7 @@ operations, developer guide, architecture diagrams, roadmap):
 the Cropwright section of the OpenProcessor documentation site (source in
 `docs-site/docs/cropwright/` at the repository root). Screenshots live in
 `docs-site/static/img/screenshots/cropwright/`. When the docs overlay is
-running (`docker-compose.docs.yml`), the app proxies the site on its own
+running (`deploy/compose/docker-compose.docs.yml`), the app proxies the site on its own
 origin and the top-bar **Resources** menu links to it.
 
 ## Security — read this before deploying
@@ -195,7 +195,7 @@ the API.
 ## Development
 
 **Build the Docker image from source** with the dev overlay at the repository root:
-`docker compose -f docker-compose.yml -f docker-compose.dev.yml --profile cropwright up -d --build cropwright`.
+`docker compose -f docker-compose.yml -f deploy/compose/docker-compose.dev.yml --profile cropwright up -d --build cropwright`.
 
 **Run the SvelteKit dev server** directly (no Docker):
 

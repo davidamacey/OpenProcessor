@@ -16,7 +16,7 @@ from typing import Any
 
 import pytest
 
-from compose._helpers import REPO_ROOT, _load_yaml, _services, render
+from compose._helpers import _load_yaml, _services, overlay, render
 
 
 PASS_THROUGH = 'OP_MODEL_PRELOAD=${OP_MODEL_PRELOAD:-}'
@@ -26,7 +26,7 @@ NOT_READERS = frozenset(
     {'db-migrate', 'model-export-worker', 'curation-evaluator', 'curation-trainer'}
 )
 #: The home overlay's combined app runs the API and every worker in one container.
-HOME = REPO_ROOT / 'docker-compose.home.yml'
+HOME = overlay('home')
 
 
 def _entries(service: dict[str, Any]) -> list[str]:

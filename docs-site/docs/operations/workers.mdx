@@ -43,7 +43,7 @@ worker profile never started, and prunes old events and finished jobs.
 ## The home layout: workers inside the `api` container
 
 On the home layout (`OP_LAYOUT=home`, the default on a fresh install; see [Layouts](../developer-guide/deployment.mdx))
-the installer adds `docker-compose.home.yml`. The one-queue workers and `jobs-beat` do not start. The `api`
+the installer adds `deploy/compose/docker-compose.home.yml`. The one-queue workers and `jobs-beat` do not start. The `api`
 container runs two Celery workers and the beat beside the front and the Python API, all from the one
 `openprocessor` image (it carries ffmpeg, so there is no separate media image):
 
@@ -106,7 +106,7 @@ Details: [Basic configuration](../configuration/basic.mdx) and
 | `curation-detection-worker` | Yes (`depends_on: frame-engine`), for the region detector | Only if the region profile uses VLM verification | No |
 | `curation-vlm-worker` | No | Yes. It idles when the project has no VLM. | No |
 | `curation-auto-label-worker` | Only for `embed_missing=true` jobs, which call the PE encoder on `frame-engine` | Only for jobs with `run_vlm=true` | No |
-| `cluster-worker` | No | No | No (the opt-in `docker-compose.gpu-clustering.yml` gives one to `curation-auto-label-worker`) |
+| `cluster-worker` | No | No | No (the opt-in `deploy/compose/docker-compose.gpu-clustering.yml` gives one to `curation-auto-label-worker`) |
 | `curation-evaluator` | No | No | Yes (`EVALUATOR_GPU_ID`) |
 
 The detection worker verifies regions; the VLM worker suggests classes. A project
@@ -150,7 +150,7 @@ reads the same state.
   run so the worker doesn't compete with the trainer, and
   `openprocessor vlm use` sets it while it swaps the model. For a multi-GPU
   claim the arbiter stops configured containers instead
-  (`OP_GPU_ARBITER_CONTAINERS`, `docker-compose.gpu-arbiter.yml`). Without
+  (`OP_GPU_ARBITER_CONTAINERS`, `deploy/compose/docker-compose.gpu-arbiter.yml`). Without
   the arbiter overlay the VLM workers are not paused during a run.
 
 ## Where job state lives

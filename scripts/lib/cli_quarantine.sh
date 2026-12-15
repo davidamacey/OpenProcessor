@@ -42,8 +42,8 @@ _quarantine_status() {
 
 _quarantine_apply() {
     local value="$1"
-    if [[ "$value" == true && ! -f "$PROJECT_DIR/docker-compose.quarantine.yml" ]]; then
-        log_error "${PROJECT_DIR}/docker-compose.quarantine.yml is missing: this install does not ship the overlay; run ./openprocessor upgrade"
+    if [[ "$value" == true && ! -f "$PROJECT_DIR/deploy/compose/docker-compose.quarantine.yml" ]]; then
+        log_error "${PROJECT_DIR}/deploy/compose/docker-compose.quarantine.yml is missing: this install does not ship the overlay; run ./openprocessor upgrade"
         return 1
     fi
     resolve_project

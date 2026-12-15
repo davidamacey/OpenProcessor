@@ -15,7 +15,7 @@ from typing import Any
 
 import pytest
 
-from tests.compose._helpers import REPO_ROOT, _load_yaml, _services
+from tests.compose._helpers import REPO_ROOT, _load_yaml, _services, overlay
 
 
 WORKER = 'backup-worker'
@@ -188,7 +188,7 @@ def test_the_init_service_makes_the_maintenance_folder_before_anything_mounts_it
 
 
 def test_the_dev_overlay_builds_the_worker_like_every_python_worker() -> None:
-    dev = _load_yaml(REPO_ROOT / 'docker-compose.dev.yml')['services']
+    dev = _load_yaml(overlay('dev'))['services']
     assert dev[WORKER]['build'] == dev['periodic-worker']['build']
     assert dev[WORKER]['volumes'] == dev['periodic-worker']['volumes']
 

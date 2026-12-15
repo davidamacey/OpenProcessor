@@ -10,14 +10,10 @@ the sender nothing, and the sender sends it again.
 from __future__ import annotations
 
 import re
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
-from compose._helpers import REPO_ROOT, _load_yaml
+from compose._helpers import _load_yaml, compose_files, overlay
 from compose._members import dependencies, kill_s, members
-
-
-if TYPE_CHECKING:
-    from pathlib import Path
 
 
 GRACEFUL = re.compile(r'--timeout-graceful-shutdown(?:=|\s+)(\d+)')
@@ -38,15 +34,11 @@ def _command_text(service: dict[str, Any]) -> str:
     return ' '.join(map(str, command)) if isinstance(command, list) else str(command)
 
 
-def _compose_files() -> list[Path]:
-    return sorted(REPO_ROOT.glob('docker-compose*.yml'))
-
-
 def _drain_and_grace() -> dict[str, tuple[int, int]]:
     """``{service: (longest graceful-shutdown timeout, longest stop_grace_period)}`` over every
     compose file (an overlay merges into the base, so the longest of each is what runs)."""
     found: dict[str, tuple[int, int]] = {}
-    for path in _compose_files():
+    for path in compose_files():
         for name, service in (_load_yaml(path).get('services') or {}).items():
             drains = [int(n) for n in GRACEFUL.findall(_command_text(service))]
             drain, grace = found.get(name, (0, 0))
@@ -106,7 +98,7 @@ def test_the_uvicorn_member_may_drain_as_long_as_it_is_told_to() -> None:
 
 
 def test_the_combined_api_may_stop_longer_than_its_slowest_chain() -> None:
-    api = _load_yaml(REPO_ROOT / 'docker-compose.home.yml')['services']['api']
+    api = _load_yaml(overlay('home'))['services']['api']
     assert _seconds(api['stop_grace_period']) >= longest_stop_chain_s() + S6_FINISH_ALLOWANCE_S
     kill_grace = int(api['environment']['S6_KILL_GRACETIME']) // 1000
     assert _seconds(api['stop_grace_period']) >= longest_stop_chain_s() + kill_grace

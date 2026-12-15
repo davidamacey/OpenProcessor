@@ -119,7 +119,7 @@ _TEMPLATE_SIDE_ALLOWLIST = {
     # not Python code. OP_SOURCE_ROOT (the in-container path it feeds)
     # IS read by src/config/curation.py and stays subject to this check.
     'OP_SOURCE_ROOT_HOST',
-    # shell/compose-only var: docker-compose.data-dir.yml's ${OP_DATA_DIR} and scripts/lib/data_dir.sh
+    # shell/compose-only var: deploy/compose/docker-compose.data-dir.yml's ${OP_DATA_DIR} and scripts/lib/data_dir.sh
     # (the CLI's start check) are the readers, not Python code.
     'OP_DATA_DIR',
     # shell-only var: the `openprocessor` CLI and setup-openprocessor.sh (repo root, outside the scanned roots) read it
@@ -134,7 +134,7 @@ _TEMPLATE_SIDE_ALLOWLIST = {
     # compose-only var: `backup-worker`'s ${OP_BACKUP_DIR:-./library-backup} mount is the reader (the folder of
     # the default backup target); `./openprocessor backup init` creates it in shell.
     'OP_BACKUP_DIR',
-    # shell/compose-only var: docker-compose.backup-nas.yml's ${OP_BACKUP_NAS_DIR} and scripts/lib/backup_nas.sh
+    # shell/compose-only var: deploy/compose/docker-compose.backup-nas.yml's ${OP_BACKUP_NAS_DIR} and scripts/lib/backup_nas.sh
     # (the start check) are the readers, not Python code.
     'OP_BACKUP_NAS_DIR',
     # compose-only vars -- docker-compose.yml's own
@@ -174,9 +174,9 @@ _TEMPLATE_SIDE_ALLOWLIST = {
     'OP_LIBRARY_RENDER_IMAGE',
     'OP_BIND_ADDRESS',
     'OP_UI_BIND_ADDRESS',
-    # docker-compose.gpu-clustering.yml's own device pin (make cluster-gpu).
+    # deploy/compose/docker-compose.gpu-clustering.yml's own device pin (make cluster-gpu).
     'OP_CLUSTER_GPU_DEVICE',
-    # docker-compose.docs.yml's own ${OP_DOCS_IMAGE:-...} interpolation is the reader.
+    # deploy/compose/docker-compose.docs.yml's own ${OP_DOCS_IMAGE:-...} interpolation is the reader.
     'OP_DOCS_IMAGE',
     # The Cropwright service's own ${VAR:-default} interpolation in docker-compose.yml (and
     # frontend/docker-entrypoint.sh in the container) reads these, not Python code.
@@ -218,7 +218,7 @@ _TEMPLATE_SIDE_ALLOWLIST = {
     'OP_BEAT_MEM_LIMIT',
     # Read by compose interpolation only: the jobs replica count and the per-service stop grace
     # periods in docker-compose.yml, the PgBouncer overlay's image and pool sizes in
-    # docker-compose.pgbouncer.yml, the Docker socket group of the GPU-arbiter overlay and the
+    # deploy/compose/docker-compose.pgbouncer.yml, the Docker socket group of the GPU-arbiter overlay and the
     # source folder the quarantine overlay opens for the front.
     'OP_JOBS_REPLICAS',
     'OP_STOP_GRACE_TRAIN',
@@ -236,7 +236,7 @@ _TEMPLATE_SIDE_ALLOWLIST = {
     'OP_QUARANTINE_SOURCE_TARGET',
     # Read by compose interpolation only: the home layout's worker concurrency, the memory limits of the
     # combined container and of the backup runner, the recycle threshold and the curation switch in
-    # docker-compose.home.yml. The footprint tier (src/config/footprint.py, scripts/lib/footprint.sh) writes
+    # deploy/compose/docker-compose.home.yml. The footprint tier (src/config/footprint.py, scripts/lib/footprint.sh) writes
     # their defaults into the .env, and scripts/lib/compose_files.sh derives OP_HOME_CURATION.
     'OP_HOME_APP_MEM_LIMIT',
     'OP_HOME_BACKUP_MEM_LIMIT',

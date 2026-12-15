@@ -25,7 +25,7 @@
 #   make cluster-gpu     # apply this overlay
 #   make cluster-cpu     # recreate the worker without it
 # or by hand:
-#   docker compose -f docker-compose.yml -f docker-compose.gpu-clustering.yml \
+#   docker compose -f docker-compose.yml -f deploy/compose/docker-compose.gpu-clustering.yml \
 #     --profile curation up -d --no-deps --force-recreate curation-auto-label-worker
 
 services:

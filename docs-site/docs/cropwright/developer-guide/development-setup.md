@@ -23,7 +23,7 @@ build instead, add the build overlay (it tags the result with the name the base 
 `OP_IMAGE_TAG` to keep it apart from a pulled image):
 
 ```bash
-docker compose -f docker-compose.yml -f docker-compose.dev.yml --profile cropwright up -d --build cropwright
+docker compose -f docker-compose.yml -f deploy/compose/docker-compose.dev.yml --profile cropwright up -d --build cropwright
 ```
 
 ## Before opening a PR

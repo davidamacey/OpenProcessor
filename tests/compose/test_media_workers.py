@@ -15,7 +15,7 @@ from typing import Any
 
 import pytest
 
-from compose._helpers import REPO_ROOT, _load_yaml, _services
+from compose._helpers import REPO_ROOT, _load_yaml, _services, overlay
 from compose.test_store_volume import env, mounts
 from src.config.queue import QUEUE_PROFILE, TaskQueues
 
@@ -24,7 +24,7 @@ REMUX = 'media-remux-worker'
 TRANSCODE = 'media-transcode-worker'
 WORKERS = {REMUX: TaskQueues.MEDIA_REMUX, TRANSCODE: TaskQueues.MEDIA_TRANSCODE}
 HARNESS = REPO_ROOT / 'docker' / 'test' / 'compose.yml'
-DEV = REPO_ROOT / 'docker-compose.dev.yml'
+DEV = overlay('dev')
 # The only read-write mounts: the prepared versions go to the store, the state volume is the
 # library worker's own.
 WRITABLE_TARGETS = {'/data/store', '/var/lib/openprocessor'}

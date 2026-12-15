@@ -111,7 +111,7 @@ scrape_configs:
       - source_labels: [__meta_dns_name]
         target_label: service
 
-  # The home layout (docker-compose.home.yml): the Celery workers and the curation stream workers are
+  # The home layout (deploy/compose/docker-compose.home.yml): the Celery workers and the curation stream workers are
   # members of the combined `api` container, each serving its registry on a port of its own
   # (docs/design/v080_rust/07_deployment_layouts_plan.md section 3.1: worker 9808, worker-fast 9809,
   # curation-detection 4609, curation-vlm 4610). One DNS entry per port, and the `member` label comes

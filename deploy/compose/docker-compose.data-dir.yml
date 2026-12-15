@@ -5,7 +5,7 @@
 # themselves when OP_DATA_DIR is set; with plain Compose add it with -f.
 #
 # Usage:
-#   OP_DATA_DIR=/srv/openprocessor docker compose -f docker-compose.yml -f docker-compose.data-dir.yml up -d
+#   OP_DATA_DIR=/srv/openprocessor docker compose -f docker-compose.yml -f deploy/compose/docker-compose.data-dir.yml up -d
 #
 # Long syntax with create_host_path: false: a missing directory is an error, never a silent
 # empty database (the short syntax would create it root-owned and start empty). The CLI

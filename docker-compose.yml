@@ -226,7 +226,7 @@ services:
   # them and cuts JPEG stills on the GPU, and streams each video's stills, boxes and ended tracks back
   # window by window over gRPC (contract: engine/video_engine/proto/video_engine_v1.proto). Opt in:
   # `--profile video` (a second card: `--profile video-second-gpu`). The image is built from a
-  # checkout (docker-compose.dev.yml adds the build) and never pulled or pushed: NVIDIA's DeepStream
+  # checkout (deploy/compose/docker-compose.dev.yml adds the build) and never pulled or pushed: NVIDIA's DeepStream
   # licence governs it (docs/research/video_engine.md). The analysis worker reads the same videos at the
   # same paths, so the three mounts are the worker's, read-only; the engine writes nothing there. It
   # builds its TensorRT engines on first start into the engines volume (minutes: the healthcheck waits).
@@ -457,7 +457,7 @@ services:
       # G-08: worked-example region profiles / bake-off baselines
       # (OP_REGION_PROFILE_PATH=/app/examples/region_profiles/license_plate.json).
       # examples/ ships baked into the image (see Dockerfile) for this
-      # deploy-safe base file; docker-compose.dev.yml overrides it with a
+      # deploy-safe base file; deploy/compose/docker-compose.dev.yml overrides it with a
       # writable-checkout mount for hot-reload editing.
     environment:
       - OP_FRAME_ENGINE_URL=frame-engine:8001
@@ -1373,7 +1373,7 @@ services:
       # (`pg_twophase`, always there; `18` is the image's major version): the same filesystem, and no
       # cluster file to read. Docker checks a volume subpath when the container starts, after postgres
       # (healthy, initdb done) which this service waits for; a bind source is checked at create, which is why
-      # docker-compose.data-dir.yml binds a folder beside the cluster instead.
+      # deploy/compose/docker-compose.data-dir.yml binds a folder beside the cluster instead.
       - type: volume
         source: openprocessor-pg
         target: /pgdata
@@ -2288,7 +2288,7 @@ services:
       # Deployment-owned nginx upload caps: /ingest (MB) and dataset archives (MB).
       - OP_CROPWRIGHT_INGEST_MAX_REQUEST_MB=${OP_CROPWRIGHT_INGEST_MAX_REQUEST_MB:-256}
       - OP_CROPWRIGHT_DATASET_UPLOAD_MAX_MB=${OP_CROPWRIGHT_DATASET_UPLOAD_MAX_MB:-2048}
-      # Where nginx proxies /OpenProcessor/ (the docs site): the docs service of docker-compose.docs.yml, when run.
+      # Where nginx proxies /OpenProcessor/ (the docs site): the docs service of deploy/compose/docker-compose.docs.yml, when run.
       - DOCS_UPSTREAM=${DOCS_UPSTREAM:-http://docs:8080}
       # Gateway mode: also serve the monitoring UIs under /grafana/, /prometheus/,
       # and /mlflow/ of this one origin (see x-gateway-wrap below).
@@ -2380,7 +2380,7 @@ services:
       # W9.9: VLM API keys by reference (see api's mount).
       - ${OP_SECRETS_DIR:-./secrets}/vlm:/run/secrets/op_vlm:ro
       # G-08: region profile examples (OP_REGION_PROFILE_PATH) ship baked
-      # into the image (see Dockerfile); docker-compose.dev.yml overrides
+      # into the image (see Dockerfile); deploy/compose/docker-compose.dev.yml overrides
       # with a writable-checkout mount.
     environment:
       - OP_FRAME_ENGINE_URL=frame-engine:8001

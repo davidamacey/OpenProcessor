@@ -12,7 +12,7 @@ served by nginx.
   port `8080`. Compose maps `OP_CROPWRIGHT_PORT` (default `5184`) to it.
 - **Docs on the same origin**: nginx proxies the API's Swagger UI (`/docs`), ReDoc
   (`/redoc`) and `/openapi.json`, and serves the one documentation site at `/OpenProcessor/`
-  when the `docs` service of `docker-compose.docs.yml` is running. Point `DOCS_UPSTREAM`
+  when the `docs` service of `deploy/compose/docker-compose.docs.yml` is running. Point `DOCS_UPSTREAM`
   elsewhere to host the docs yourself; if the docs container is down, only `/OpenProcessor/`
   answers 502.
 - **One compose project**: the `cropwright` service is part of the OpenProcessor compose project
@@ -73,4 +73,4 @@ Released images are published to Docker Hub as `davidamacey/cropwright`
 (`X.Y.Z`, `X.Y` and `latest`), multi-arch for `linux/amd64` and
 `linux/arm64`. `docker-compose.yml` only pulls; set `OP_IMAGE_TAG` (or a full `OP_CROPWRIGHT_IMAGE`
 reference) to pin a version. To build from the checkout instead, add the dev overlay:
-`docker compose -f docker-compose.yml -f docker-compose.dev.yml --profile cropwright up -d --build cropwright`.
+`docker compose -f docker-compose.yml -f deploy/compose/docker-compose.dev.yml --profile cropwright up -d --build cropwright`.

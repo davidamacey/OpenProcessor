@@ -6,7 +6,7 @@ import re
 from pathlib import Path
 from typing import Any
 
-from compose._helpers import COMPOSE_PATH, REPO_ROOT, _load_compose, _load_yaml, _services
+from compose._helpers import COMPOSE_PATH, REPO_ROOT, _load_compose, _load_yaml, _services, overlay
 
 
 _NAME_LINE_RE = re.compile(r'^name:\s*(.+)$', re.MULTILINE)
@@ -201,12 +201,12 @@ def test_no_service_reads_a_host_port_var_as_its_own_container_config() -> None:
     listen-port ENV).
 
     Installer plan §1: every `build:` block moved from docker-compose.yml to
-    docker-compose.dev.yml (the deploy-safe base carries no `build:` at
+    deploy/compose/docker-compose.dev.yml (the deploy-safe base carries no `build:` at
     all), so the Dockerfile lookup below reads from the dev overlay by
     service name instead of the base spec.
     """
     services = _services()
-    dev_services = _load_yaml(REPO_ROOT / 'docker-compose.dev.yml')['services']
+    dev_services = _load_yaml(overlay('dev'))['services']
     collisions: list[str] = []
     for name, spec in services.items():
         host_port_vars = _host_port_vars(spec)

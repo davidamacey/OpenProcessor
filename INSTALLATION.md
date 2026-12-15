@@ -462,7 +462,7 @@ Celery child process of every worker replica plus the beat and the migrate step.
 setting above that sum; when raising it is not wanted, add the PgBouncer overlay (in a source checkout; the install bundle does not ship it, and it pulls a third-party image that `images.lock` does not pin):
 
 ```bash
-docker compose -f docker-compose.yml -f docker-compose.pgbouncer.yml up -d
+docker compose -f docker-compose.yml -f deploy/compose/docker-compose.pgbouncer.yml up -d
 ```
 
 It puts PgBouncer in transaction mode in front of every pooled connection
@@ -501,7 +501,7 @@ retention and what is included; the server's terminal does what the page cannot 
 The recovery sheet names a local place by its folder on this computer (`OP_BACKUP_DIR`, or `./library-backup` in the install folder), the folder to copy to a new machine; a bucket or `rest:` place is named as it was added.
 
 A second place on a NAS: mount the share on the server, set `OP_BACKUP_NAS_DIR=<its absolute folder>` in `.env` (it
-adds `docker-compose.backup-nas.yml`, which gives the backup worker the folder at `/backup/nas`) and run
+adds `deploy/compose/docker-compose.backup-nas.yml`, which gives the backup worker the folder at `/backup/nas`) and run
 `./openprocessor backup target add nas --repository /backup/nas/repository --create`. The installer, `start` and
 `backup target add` refuse unless the folder is on a mount of its own, not the install's disk, so a share that is
 not mounted never gets a repository written into its empty folder.
@@ -757,7 +757,7 @@ directory created. Run `./openprocessor help` for the list.
 | `footprint set auto\|tiny\|small\|standard` | change the footprint: runs this install's installer with `--footprint` (it checks the host, rewrites the values and restarts the services; refused while a training, probe or bake-off run holds the GPUs) |
 | `gpu plan` | print the GPU keys from `.env`, then where the PE image encoder runs and whether this host can honor it (see [Spreading the PE encoder over GPUs](#spreading-the-pe-encoder-over-gpus)) |
 | `vlm ...` | local VLM catalog and switching, see [Choosing a VLM](#choosing-a-vlm) |
-| `quarantine on\|off\|status` | switch the quarantine overlay (`docker-compose.quarantine.yml`, [Quarantine](docs/CURATION.md#quarantine)): writes `OP_QUARANTINE_OVERLAY` in `.env`, runs `up -d` so only the services whose configuration changed are recreated, and prints whether `api` mounts the sources folder writable or read-only |
+| `quarantine on\|off\|status` | switch the quarantine overlay (`deploy/compose/docker-compose.quarantine.yml`, [Quarantine](docs/CURATION.md#quarantine)): writes `OP_QUARANTINE_OVERLAY` in `.env`, runs `up -d` so only the services whose configuration changed are recreated, and prints whether `api` mounts the sources folder writable or read-only |
 | `train-mode on\|off` | stop (and later restart) the local VLM, plus the segmenter when it shares the training GPU, around a training run |
 | `upgrade [--version vX.Y.Z]`, `repair`, `uninstall [...]` | run this install's own `setup-openprocessor.sh` against this directory (installed directories only) |
 | `update` | in a checkout: pull images and rebuild; in an install directory: same as `upgrade` |

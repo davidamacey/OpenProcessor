@@ -13,7 +13,7 @@ from typing import Any
 
 import pytest
 
-from compose._helpers import REPO_ROOT, _load_compose, _load_yaml, _services
+from compose._helpers import REPO_ROOT, _load_compose, _load_yaml, _services, compose_files
 
 
 STORE_VOLUME = 'openprocessor-store'
@@ -230,7 +230,7 @@ def test_no_other_service_mounts_the_credentials() -> None:
 
 
 def test_no_separate_landing_volume() -> None:
-    text = ''.join(p.read_text() for p in REPO_ROOT.glob('docker-compose*.yml'))
+    text = ''.join(p.read_text() for p in compose_files())
     text += ''.join(p.read_text() for p in (REPO_ROOT / 'docker').rglob('compose*.yml'))
     assert 'openprocessor-landing' not in text
 

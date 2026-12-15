@@ -154,7 +154,7 @@ def test_models_off_copies_no_model_file_and_says_so(disk: SourceEnv) -> None:
 def test_install_files_are_the_settings_file_and_the_compose_files_only(disk: SourceEnv) -> None:
     env = _touch(disk.install_dir / '.env')
     compose = _touch(disk.install_dir / 'docker-compose.yml')
-    overlay = _touch(disk.install_dir / 'docker-compose.dev.yml')
+    overlay = _touch(disk.install_dir / 'docker-compose.local.yml')
     _touch(disk.install_dir / 'notes.txt')
     plan = sources.plan_sources(_target(include_install_files=True), disk)
     assert set(plan.files) == {env, compose, overlay}

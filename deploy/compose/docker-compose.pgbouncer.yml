@@ -11,7 +11,7 @@
 # One API replica and one jobs-worker replica never need it.
 #
 # Usage:
-#   docker compose -f docker-compose.yml -f docker-compose.pgbouncer.yml up -d
+#   docker compose -f docker-compose.yml -f deploy/compose/docker-compose.pgbouncer.yml up -d
 #
 # The image is pinned by the index digest of v1.26.1-p0 (docker buildx imagetools inspect
 # edoburu/pgbouncer:v1.26.1-p0); re-run that and update both tag and digest to upgrade.

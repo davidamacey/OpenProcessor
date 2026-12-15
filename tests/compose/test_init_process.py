@@ -28,13 +28,18 @@ BASE = 'docker-compose.yml'
 # `init: false` on the combined `api`, whose PID 1 is s6-overlay.
 FILE_LISTS = (
     (BASE,),
-    (BASE, 'docker-compose.home.yml'),
-    (BASE, 'docker-compose.dev.yml'),
-    (BASE, 'docker-compose.dev.yml', 'docker-compose.home.yml', 'docker-compose.home-dev.yml'),
-    (BASE, 'docker-compose.gpu-arbiter.yml'),
-    (BASE, 'docker-compose.gpu-clustering.yml'),
-    (BASE, 'docker-compose.pgbouncer.yml'),
-    (BASE, 'docker-compose.docs.yml'),
+    (BASE, 'deploy/compose/docker-compose.home.yml'),
+    (BASE, 'deploy/compose/docker-compose.dev.yml'),
+    (
+        BASE,
+        'deploy/compose/docker-compose.dev.yml',
+        'deploy/compose/docker-compose.home.yml',
+        'deploy/compose/docker-compose.home-dev.yml',
+    ),
+    (BASE, 'deploy/compose/docker-compose.gpu-arbiter.yml'),
+    (BASE, 'deploy/compose/docker-compose.gpu-clustering.yml'),
+    (BASE, 'deploy/compose/docker-compose.pgbouncer.yml'),
+    (BASE, 'deploy/compose/docker-compose.docs.yml'),
 )
 # Overlays that need a setting to render at all.
 RENDER_ENV = {
@@ -81,7 +86,7 @@ EXEMPT = {
 # A service whose entrypoint is s6-overlay's /init has s6 as PID 1: it reaps, supervises and forwards
 # signals itself, and Docker's init above it would take that place.
 S6_ENTRYPOINT = ['/init']
-HOME_LISTS = {files for files in FILE_LISTS if 'docker-compose.home.yml' in files}
+HOME_LISTS = {files for files in FILE_LISTS if 'deploy/compose/docker-compose.home.yml' in files}
 
 
 def test_every_forking_service_runs_under_an_init() -> None:
@@ -119,4 +124,4 @@ def test_only_the_combined_api_of_the_home_layout_runs_s6_and_it_has_no_docker_i
 def test_the_scale_layout_keeps_the_docker_init_on_the_front() -> None:
     api = {files: has_init for files, has_init, _e in _services()['api']}
     assert api[(BASE,)] is True
-    assert api[(BASE, 'docker-compose.home.yml')] is False
+    assert api[(BASE, 'deploy/compose/docker-compose.home.yml')] is False

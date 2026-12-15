@@ -68,11 +68,11 @@ the table so the Rust runner reads the same data.
 | `gpu_eval` | `curation-evaluator` | evaluator |
 | `gpu_export` | `model-export-worker` (model conversion, promote) | export |
 | `media_render` | `library-render` | render |
-| `arbiter` | `gpu-arbiter-worker` (overlay `docker-compose.gpu-arbiter.yml`) | overlay |
+| `arbiter` | `gpu-arbiter-worker` (overlay `deploy/compose/docker-compose.gpu-arbiter.yml`) | overlay |
 
 A queue whose profile is down holds its messages; the reaper fails the job after its maximum queue wait
 (`queue_wait_exceeded`). The home footprints (`OP_FOOTPRINT=tiny|small`) merge these consumers into `worker`
-and `worker-fast` (`docker-compose.home.yml`).
+and `worker-fast` (`deploy/compose/docker-compose.home.yml`).
 
 ## Running a job: claim, lease, heartbeat, fence
 

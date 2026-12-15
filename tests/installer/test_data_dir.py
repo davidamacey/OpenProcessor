@@ -1,4 +1,4 @@
-"""OP_DATA_DIR: the database, search and queue data on a chosen directory (docker-compose.data-dir.yml),
+"""OP_DATA_DIR: the database, search and queue data on a chosen directory (deploy/compose/docker-compose.data-dir.yml),
 the refusal to start empty over a volume that holds data, and the rotating-disk warning."""
 
 from __future__ import annotations
@@ -18,7 +18,7 @@ if TYPE_CHECKING:
     from installer_harness import Shimmed
 
 inst = test_cli_project.inst
-OVERLAY = 'docker-compose.data-dir.yml'
+OVERLAY = 'deploy/compose/docker-compose.data-dir.yml'
 LIB = REPO_ROOT / 'scripts' / 'lib' / 'data_dir.sh'
 VOLUMES = ('openprocessor-pg', 'openprocessor-queue')
 

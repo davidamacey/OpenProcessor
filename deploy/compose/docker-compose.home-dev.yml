@@ -1,8 +1,8 @@
-# The home layout (docker-compose.home.yml) in a checkout (docker-compose.dev.yml): the combined `api`
+# The home layout (deploy/compose/docker-compose.home.yml) in a checkout (deploy/compose/docker-compose.dev.yml): the combined `api`
 # is built from the root Dockerfile target `api` (the image that carries the front, uvicorn, the workers
 # and s6-overlay) and mounts the source folders, as `api-py` does in the dev overlay, so a route or task
 # edit is picked up by `./openprocessor reload <member>` without a rebuild.
-# `compose_file_args` (scripts/lib/compose_files.sh) adds this file after docker-compose.home.yml, only
+# `compose_file_args` (scripts/lib/compose_files.sh) adds this file after deploy/compose/docker-compose.home.yml, only
 # in a checkout on the home layout. The dev overlay gives `api` a `build:` of the front's Dockerfile, and
 # Compose merges mappings key by key, so `!override` replaces the whole attribute instead of mixing the
 # two Dockerfiles' keys.

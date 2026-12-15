@@ -14,7 +14,7 @@ from typing import Any
 import yaml
 from _scan import scanned
 
-from compose._helpers import REPO_ROOT, _load_yaml, _services
+from compose._helpers import REPO_ROOT, _load_yaml, _services, overlay
 from compose._members import metrics_ports
 from compose.test_consumers_after_b2 import consumers
 
@@ -69,7 +69,7 @@ def test_every_queue_consumer_and_api_has_a_log_rule() -> None:
 
 
 def test_every_logged_service_label_is_a_compose_service() -> None:
-    home = set(_load_yaml(REPO_ROOT / 'docker-compose.home.yml')['services'])
+    home = set(_load_yaml(overlay('home'))['services'])
     known = set(_services()) | home | ARBITER | {'segmenter'}
     assert _logged_services() <= known, sorted(_logged_services() - known)
 

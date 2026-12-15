@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 import yaml
 
-from compose._helpers import REPO_ROOT
+from compose._helpers import REPO_ROOT, overlay
 
 
 if TYPE_CHECKING:
@@ -23,7 +23,7 @@ if TYPE_CHECKING:
 SCRIPT = 'celery_pool_healthcheck.py'
 COMPOSE_FILES = (
     REPO_ROOT / 'docker-compose.yml',
-    REPO_ROOT / 'docker-compose.dev.yml',
+    overlay('dev'),
     REPO_ROOT / 'docker' / 'test' / 'compose.yml',
 )
 

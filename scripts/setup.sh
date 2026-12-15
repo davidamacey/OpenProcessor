@@ -46,7 +46,7 @@ source "${SCRIPT_DIR}/lib/setup_services.sh"
 
 # Installer plan §1: docker-compose.yml is deploy-safe (no `build:`, no
 # source mounts) as of this split; every `build:` block and source mount
-# now lives in docker-compose.dev.yml. This script only ever runs from a
+# now lives in deploy/compose/docker-compose.dev.yml. This script only ever runs from a
 # checkout (it lives in scripts/), so it always needs that overlay --
 # detect it the same way the Makefile's COMPOSE var does, by checking for
 # src/main.py next to the compose file.

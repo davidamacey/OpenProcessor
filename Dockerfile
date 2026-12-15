@@ -759,7 +759,7 @@ COPY --chown=appuser:appuser VERSION LICENSE ATTRIBUTION.md ./
 COPY --chown=appuser:appuser config_templates/ ./config_templates/
 # docker-compose.yml is deploy-safe (no bind mount of ./examples), so the examples are baked in
 # or every OP_REGION_PROFILE_PATH example under /app/examples 404s in an installed
-# (non-checkout) deployment. docker-compose.dev.yml still bind-mounts it for hot-reload.
+# (non-checkout) deployment. deploy/compose/docker-compose.dev.yml still bind-mounts it for hot-reload.
 COPY --chown=appuser:appuser examples/ ./examples/
 
 # Celery puts the working directory on sys.path only while importing the app; jobs import `scripts.*` later.

@@ -12,7 +12,7 @@ from typing import Any
 
 import pytest
 
-from compose._helpers import REPO_ROOT, _load_yaml, _services
+from compose._helpers import REPO_ROOT, _load_yaml, _services, overlay
 from compose.test_image_policy import final_user, is_root
 
 
@@ -67,7 +67,7 @@ def test_the_image_is_local_and_never_pulled(name: str) -> None:
 
 
 def test_the_dev_overlay_builds_one_image_for_both_engines() -> None:
-    dev = _load_yaml(REPO_ROOT / 'docker-compose.dev.yml')['services']
+    dev = _load_yaml(overlay('dev'))['services']
     assert dev['video-engine-0']['build'] == {
         'context': 'docker/video-engine',
         'dockerfile': 'Dockerfile',
