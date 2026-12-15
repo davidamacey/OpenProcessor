@@ -7,11 +7,17 @@ import multiprocessing
 import subprocess
 import sys
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pytest
 from sqlalchemy import text
+from sqlalchemy.pool import QueuePool
 
 from src.db import engine as db_engine
+
+
+if TYPE_CHECKING:
+    from sqlalchemy import Engine
 
 
 pytestmark = [pytest.mark.db, pytest.mark.usefixtures('api_worker_env')]
@@ -86,24 +92,30 @@ def test_a_forked_child_gets_its_own_engine_and_leaves_the_parents_connection_al
     held.close()
 
 
+def _queue_pool(engine: Engine) -> QueuePool:
+    pool = engine.pool
+    assert isinstance(pool, QueuePool), type(pool)
+    return pool
+
+
 def test_the_api_pool_follows_the_plan(pg_env) -> None:
-    pool = db_engine.get_async_engine().sync_engine.pool
-    assert pool.size() == 32  # type: ignore[attr-defined]  # 128 connections // (4 workers x 1 replica)
-    assert pool.timeout() == db_engine.POOL_TIMEOUT_S  # type: ignore[attr-defined]
-    assert pool._max_overflow == 0  # type: ignore[attr-defined]
+    pool = _queue_pool(db_engine.get_async_engine().sync_engine)
+    assert pool.size() == 32  # 128 connections // (4 workers x 1 replica)
+    assert pool.timeout() == db_engine.POOL_TIMEOUT_S
+    assert pool._max_overflow == 0
     assert pool._pre_ping is True
-    assert pool._pool.use_lifo is True  # type: ignore[attr-defined]
+    assert pool._pool.use_lifo is True
     assert pool._recycle == 1800
 
 
 def test_the_poll_and_child_engines_are_small(pg_env) -> None:
-    assert db_engine.get_poll_engine().pool.size() == 1  # type: ignore[attr-defined]
-    assert db_engine.get_sync_engine().pool.size() == 2  # type: ignore[attr-defined]
+    assert _queue_pool(db_engine.get_poll_engine()).size() == 1
+    assert _queue_pool(db_engine.get_sync_engine()).size() == 2
 
 
 def test_the_child_engine_keeps_a_longer_wait_than_the_request_pool(pg_env) -> None:
-    child_pool = db_engine.get_sync_engine().pool
-    assert child_pool.timeout() == db_engine.CHILD_POOL_TIMEOUT_S  # type: ignore[attr-defined]
+    child_pool = _queue_pool(db_engine.get_sync_engine())
+    assert child_pool.timeout() == db_engine.CHILD_POOL_TIMEOUT_S
     assert db_engine.CHILD_POOL_TIMEOUT_S > db_engine.POOL_TIMEOUT_S
 
 

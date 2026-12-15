@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any
 import psycopg
 import pytest
 from _item_read_support import new_project, seed_items
+from _storage_seed import scalar
 
 from src.db.repos import export_reads as repo
 from src.db.session import async_session_factory, project_tx
@@ -64,7 +65,7 @@ def world(pg: Any) -> tuple[Any, uuid.UUID]:
 
 def _scalar(pg: Any, sql: str, *params: Any) -> Any:
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
-        return conn.execute(sql, params).fetchone()[0]  # type: ignore[index]
+        return scalar(conn, sql, params)
 
 
 def _keys(pg: Any, sql: str, *params: Any) -> list[int]:

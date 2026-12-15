@@ -43,6 +43,8 @@ if TYPE_CHECKING:
     from _vector_world import World
     from fixtures.postgres import PgDatabase
 
+    from src.domain.image_query import NearDupFilter
+
 pytest_plugins = ['_vector_world']
 pytestmark = [pytest.mark.db, pytest.mark.usefixtures('bound_async_engine')]
 
@@ -327,9 +329,9 @@ def test_the_group_names_its_bound_project_beside_row_level_security(
     ],
 )
 def test_the_member_and_representative_views_follow_the_current_dedup_run(
-    pg: PgDatabase, seeded: Seeded, view: str, expected: Any
+    pg: PgDatabase, seeded: Seeded, view: NearDupFilter, expected: Any
 ) -> None:
-    clause = near_dups.view_clause(view, key='p.photo_key', project='p.project_id')  # type: ignore[arg-type]
+    clause = near_dups.view_clause(view, key='p.photo_key', project='p.project_id')
     photos, _ = _photo_keys(pg, seeded.project, clause, {})
     assert photos == expected(seeded)
 

@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING
 import psycopg
 import pytest
 from _item_read_support import seed_items
+from _storage_seed import scalar
 
 from src.routers.curation._export_models import ExportYoloRequest
 from src.routers.curation.export import preview_export_yolo
@@ -39,10 +40,7 @@ def _row_counts(pg: Any) -> dict[str, int]:
                 "WHERE table_schema = 'public' AND table_type = 'BASE TABLE' ORDER BY 1"
             )
         ]
-        return {
-            name: conn.execute(f'SELECT count(*) FROM "{name}"').fetchone()[0]  # type: ignore[index]
-            for name in names
-        }
+        return {name: scalar(conn, f'SELECT count(*) FROM "{name}"') for name in names}
 
 
 @pytest.mark.asyncio

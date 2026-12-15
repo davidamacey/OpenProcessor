@@ -7,11 +7,19 @@ import dataclasses
 import uuid
 from typing import Any
 
+from fastapi.testclient import TestClient
+
 from src.db.repos import items as items_repo, photos as photos_repo, state
 from src.db.session import async_session_factory, project_tx
 from src.domain.fold_state import ItemFold
 from src.domain.results import ItemRow
 from tests.domain.fold_support import folded, inputs, t
+
+
+class SeededClient(TestClient):
+    """The test client of a curation app, with the id of the item each seeded name holds."""
+
+    crops: dict[str, uuid.UUID]
 
 
 def seed_items(project: uuid.UUID, specs: dict[str, dict[str, Any]]) -> dict[str, uuid.UUID]:

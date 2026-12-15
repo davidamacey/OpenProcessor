@@ -17,6 +17,7 @@ from typing import Any
 
 import psycopg
 import pytest
+from _fakes import as_job_context
 from _plate_text_world import ITEM_BOX, claim, seed_item
 from sqlalchemy import text
 
@@ -107,7 +108,7 @@ async def _plan(project: uuid.UUID) -> passes.Plan:
 async def _find(project: uuid.UUID, photo_key: int) -> dict[str, int]:
     plan = await _plan(project)
     counts = dict.fromkeys(passes.OWN_COUNTS, 0)
-    await passes.find_plates(_Ctx(project), project, [photo_key], plan, counts)  # type: ignore[arg-type]
+    await passes.find_plates(as_job_context(_Ctx(project)), project, [photo_key], plan, counts)
     return counts
 
 

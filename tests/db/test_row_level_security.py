@@ -13,6 +13,7 @@ import psycopg
 import pytest
 from _rls_seed import PROJECT_COLUMN, ids, seed_project, statements
 from _site_plan import connect, plan_of
+from _storage_seed import scalar
 from fixtures.seed_cache import Seed, seed_handle
 from psycopg import errors
 from sqlalchemy import create_engine, text
@@ -86,11 +87,12 @@ IMMUTABLE = {'config_revisions'}
 @pytest.mark.parametrize('table', [t for t in PROTECTED if t not in IMMUTABLE])
 def test_a_project_cannot_update_or_delete_another_projects_rows(pg, world, table: str) -> None:
     with psycopg.connect(pg.conninfo('super')) as conn:
-        first_column = conn.execute(  # type: ignore[index]
+        first_column = scalar(
+            conn,
             'SELECT column_name FROM information_schema.columns WHERE table_name = %s '
             "AND is_identity = 'NO' ORDER BY ordinal_position LIMIT 1",
             (table,),
-        ).fetchone()[0]
+        )
     with _app(pg) as conn:
         _scope(conn, world['a'])
         updated = conn.execute(f'UPDATE {table} SET {first_column} = {first_column}').rowcount

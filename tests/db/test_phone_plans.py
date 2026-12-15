@@ -295,7 +295,7 @@ PG_SEED = Seed(_seed)
 
 
 @pytest.fixture(scope='module')
-def feed_seed(pg: Any) -> Iterator[tuple[Any, uuid.UUID]]:
+def feed_seed(pg: Any) -> Iterator[tuple[Any, uuid.UUID, list[str]]]:
     """The shared library seed (100,000 photos, their state, albums and memberships beside a neighbour
     of 200,000), with a mark for every photo and for up to :data:`FEED_MEMBER_MARKS` album members, a
     current image-level near-duplicate run of 10,000 groups and a superseded one."""
@@ -303,8 +303,7 @@ def feed_seed(pg: Any) -> Iterator[tuple[Any, uuid.UUID]]:
     with psycopg.connect(
         pg.conninfo('super'), autocommit=True, cursor_factory=psycopg.ClientCursor
     ) as conn:
-        conn.near_dup_runs = handle['runs']  # type: ignore[attr-defined]  # ``conn.info`` is a new object on every access
-        yield conn, uuid.UUID(handle['project'])
+        yield conn, uuid.UUID(handle['project']), handle['runs']
 
 
 def _person_scope(project: uuid.UUID) -> Any:
@@ -318,7 +317,7 @@ def _person_scope(project: uuid.UUID) -> Any:
 def test_s1_a_feed_page_walks_the_feed_index_in_order(feed_seed) -> None:
     from src.db.repos import phone_sync
 
-    conn, project = feed_seed
+    conn, project, _runs = feed_seed
     params = {'kind': 1, 'xid': '50000', 'key1': 0, 'key2': 0, 'horizon': '90000', 'limit': 1000}
     found = explain(
         conn, _named(phone_sync.S1_PAGE), {'project': project, **params}, project=project
@@ -333,7 +332,7 @@ def test_s2_a_photo_page_reads_the_view_and_the_extras_by_the_primary_key(feed_s
     from src.db.repos import phone_sync
     from src.services.phone.view import phone_where
 
-    conn, project = feed_seed
+    conn, project, runs = feed_seed
     keys = [
         r[0]
         for r in conn.execute(
@@ -352,7 +351,7 @@ def test_s2_a_photo_page_reads_the_view_and_the_extras_by_the_primary_key(feed_s
     assert 'Seq Scan on photo_state' not in view, view
     assert 'Seq Scan on faces' not in view, view
     assert 'Seq Scan on analysis_ledger' not in view, view
-    run = str(conn.near_dup_runs[-1])
+    run = str(runs[-1])
     extras = explain(
         conn,
         _named(phone_sync.S2_EXTRAS),
@@ -372,7 +371,7 @@ def test_s3_an_album_page_reads_the_albums_and_their_counts_by_key(feed_seed) ->
     from src.db.repos import library_albums
     from src.services.phone.view import phone_where
 
-    conn, project = feed_seed
+    conn, project, _runs = feed_seed
     albums = [
         r[0]
         for r in conn.execute(
@@ -403,7 +402,7 @@ def test_s3_an_album_page_reads_the_albums_and_their_counts_by_key(feed_seed) ->
 def test_s4_an_album_member_page_reads_the_memberships_by_the_primary_key(feed_seed) -> None:
     from src.db.repos import phone_sync
 
-    conn, project = feed_seed
+    conn, project, _runs = feed_seed
     pairs = conn.execute(
         'SELECT entity_key, subject_key FROM membership_state WHERE project_id = %s '
         "AND subject_kind = 'photo' ORDER BY entity_key, subject_key LIMIT 1000",
@@ -454,7 +453,7 @@ def test_s10_a_rule_s_photos_walk_photo_state_in_key_order_and_mark_by_key(feed_
     from src.db.repos import phone_sync
     from src.domain.library_visibility import view_clauses
 
-    conn, project = feed_seed
+    conn, project, _runs = feed_seed
     scope = _person_scope(project)
     b = Binder(prefix='pm')
     tests = [f'NOT ({w})' for w in view_clauses(scope.exclusion_rules, ExclusionSql(scope, b))]
@@ -488,8 +487,8 @@ def test_s10_a_rule_s_photos_walk_photo_state_in_key_order_and_mark_by_key(feed_
 def test_the_stack_marks_read_both_runs_by_the_members_primary_key(feed_seed) -> None:
     from src.db.repos import phone_sync
 
-    conn, project = feed_seed
-    previous, current = (str(r) for r in conn.near_dup_runs)
+    conn, project, runs = feed_seed
+    previous, current = (str(r) for r in runs)
     found = explain(
         conn,
         _named(phone_sync.STACK_CHANGES),
@@ -605,7 +604,7 @@ async def test_the_feed_page_extras_members_marks_and_stacks_read_their_keys(fee
     near-duplicate runs), each run in a rolled-back transaction as the application role."""
     from src.db.repos import phone_sync
 
-    conn, project = feed_seed
+    conn, project, runs = feed_seed
     keys = [
         r[0]
         for r in conn.execute(
@@ -621,7 +620,7 @@ async def test_the_feed_page_extras_members_marks_and_stacks_read_their_keys(fee
             (project,),
         )
     ]
-    previous, current = conn.near_dup_runs
+    previous, current = runs
     large = {'phone_sync_marks', 'photos', 'photo_state', 'near_dup_members', 'membership_state'}
     with capturing() as recorder:
         recorder.statement(

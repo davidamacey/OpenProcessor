@@ -18,6 +18,7 @@ import psycopg
 import pytest
 from _item_read_support import new_project, seed_items
 from _site_plan import connect, plan_of, plan_pg
+from _storage_seed import scalar
 from fixtures.seed_cache import Seed, seed_handle
 
 from src.db.repos import export_reads as repo
@@ -58,7 +59,7 @@ def world(pg: Any) -> tuple[Any, uuid.UUID]:
 
 def _scalar(pg: Any, sql: str, *params: Any) -> Any:
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
-        return conn.execute(sql, params).fetchone()[0]  # type: ignore[index]
+        return scalar(conn, sql, params)
 
 
 async def _write(project: uuid.UUID, path: Path) -> int:
@@ -138,11 +139,12 @@ def _add_negative_frame(pg: Any, project: uuid.UUID, photo_key: int, import_id: 
 
 def _new_import(pg: Any, project: uuid.UUID) -> uuid.UUID:
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
-        return conn.execute(  # type: ignore[index]
+        return scalar(
+            conn,
             'INSERT INTO dataset_imports (project_id, source_key, format, mapping, options) '
             "VALUES (%s, 'k', 'yolo', '[]', '{}') RETURNING id",
             (project,),
-        ).fetchone()[0]
+        )
 
 
 @pytest.mark.asyncio

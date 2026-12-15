@@ -29,18 +29,22 @@ ENTRY_KINDS = ['detection_worker', 'vlm_worker', 'script']
 # it runs on the Celery runtime's engine, which tests/tasks covers.
 
 
-@pytest.fixture
-def probe(pg_env) -> Callable[..., Any]:
-    seen: dict[str, Any] = {}
+class _Probe:
+    """The work behind an entry, replaced: opens a session and keeps the pool it ran on."""
 
-    async def probe(*_args: Any, **_kwargs: Any) -> int:
+    def __init__(self) -> None:
+        self.seen: dict[str, Any] = {}
+
+    async def __call__(self, *_args: Any, **_kwargs: Any) -> int:
         async with async_session_factory()() as session:
             assert (await session.execute(text('SELECT 1'))).scalar_one() == 1
-        seen['pool'] = db_engine.current_async_engine().sync_engine.pool
+        self.seen['pool'] = db_engine.current_async_engine().sync_engine.pool
         return 0
 
-    probe.seen = seen  # type: ignore[attr-defined]
-    return probe
+
+@pytest.fixture
+def probe(pg_env) -> _Probe:
+    return _Probe()
 
 
 def _run_entry(kind: str, probe: Callable[..., Any], monkeypatch: pytest.MonkeyPatch) -> bool:

@@ -43,6 +43,8 @@ from src.services.record.apply import FoldContext, apply
 if TYPE_CHECKING:
     from fixtures.postgres import PgDatabase
 
+    from src.domain.fold_state import ItemFold
+
 pytestmark = [pytest.mark.db, pytest.mark.asyncio, pytest.mark.usefixtures('bound_async_engine')]
 
 SETTINGS = FoldSettings('primary', DEFAULT_PRECEDENCE)
@@ -103,13 +105,13 @@ async def assert_state_is_a_fresh_fold(w: World, item_keys: list[int]) -> None:
         loaded = await load_item_inputs(session, item_keys, text_consensus=lambda _r: None)
         registry = await load_registry(session, w.project)
         folds = {k: fold_item(loaded[k].inputs, registry, SETTINGS) for k in item_keys}
-        by_photo: dict[int, list[int]] = {}
+        by_photo: dict[int, list[tuple[int, ItemFold]]] = {}
         for k, f in folds.items():
             if f is not None:
-                by_photo.setdefault(f.state.photo_key, []).append(k)
-        for keys in by_photo.values():
-            ranked = rank_items([folds[x] for x in keys])  # type: ignore[misc]
-            folds.update(dict(zip(keys, ranked, strict=True)))
+                by_photo.setdefault(f.state.photo_key, []).append((k, f))
+        for members in by_photo.values():
+            ranked = rank_items([f for _, f in members])
+            folds.update(dict(zip([k for k, _ in members], ranked, strict=True)))
         stored = {
             r['item_key']: dict(r)
             for r in (

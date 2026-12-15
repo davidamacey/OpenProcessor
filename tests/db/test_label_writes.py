@@ -17,7 +17,7 @@ import psycopg
 import pytest
 from _item_read_support import seed_plan_world
 from _site_plan import plan_of
-from _storage_seed import analyser, detection, item, photo, wire
+from _storage_seed import analyser, box4, detection, item, photo, wire
 from fixtures.seed_cache import Seed, seed_handle
 
 from src.core.exceptions import RequestRejectedError
@@ -105,7 +105,7 @@ class Seeded:
             crop_id=self.crops[n],
             photo_key=row[0],
             frame=1,
-            bbox=tuple(map(float, row[1])),  # type: ignore[arg-type]
+            bbox=box4(row[1]),
         )
 
         async def freeze() -> None:

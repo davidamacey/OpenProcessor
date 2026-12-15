@@ -16,7 +16,7 @@ import os
 import re
 import uuid
 from collections.abc import Callable
-from typing import Any
+from typing import TYPE_CHECKING, Any, Literal
 
 import _library_query_seed as seed
 import psycopg
@@ -44,6 +44,10 @@ from src.db.repos import (
 from src.domain.geo_box import GeoBox
 from src.domain.library_filter import LibraryFilterSpec
 from src.services.library import query
+
+
+if TYPE_CHECKING:
+    from src.db.repos.library_place_reads import Level
 
 
 pytestmark = pytest.mark.db
@@ -94,13 +98,15 @@ def _pending(project: Any) -> Statement:
     return str(library_places._PENDING), {'p': project, 'after': 0, 'n': 1_000}
 
 
-def _places(level: str, parent: str | None, **f: Any) -> Callable[[Any], Statement]:
+def _places(
+    level: Level, parent: Literal['country', 'admin1'] | None, **f: Any
+) -> Callable[[Any], Statement]:
     def make(project: Any) -> Statement:
         built = _built(project, **f)
         sql = library_place_reads.places_sql(
-            level,  # type: ignore[arg-type]  # a literal of the cases below
+            level,
             built.where,
-            parent={'country': 'country', 'admin1': 'admin1'}.get(parent or ''),  # type: ignore[arg-type]
+            parent=parent,
             after=False,
         )
         values = {'place_country': 'FR', 'place_admin1': 'A3'} if parent else {}

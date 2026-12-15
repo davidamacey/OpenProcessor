@@ -20,6 +20,7 @@ from typing import Any
 import _library_query_seed as seed
 import psycopg
 import pytest
+from _fakes import as_async_session
 from _research_seed import make_profile, make_project
 from _site_plan import plan_of
 from fixtures.seed_cache import Seed, seed_handle
@@ -186,7 +187,7 @@ def _summary(p: Any, _mid: int) -> Statement:
     """The month tallies of ``sum_timeline_now`` as the repository reads them (the statistics and the
     ``library.changed`` revision), never a copy of its text."""
     session = _Recorder()
-    asyncio.run(library_statistics.shown_photos_per_month(session, p))  # type: ignore[arg-type]
+    asyncio.run(library_statistics.shown_photos_per_month(as_async_session(session), p))
     assert len(session.sent) == 1, session.sent
     return session.sent[0]
 

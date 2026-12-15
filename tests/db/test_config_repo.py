@@ -50,7 +50,7 @@ async def test_two_saves_with_one_expected_revision_one_wins(pg_env, project) ->
         _save(project, 'race', 1, {'prompt': 'y'}),
         return_exceptions=True,
     )
-    winners = [r for r in results if not isinstance(r, Exception)]
+    winners = [r for r in results if not isinstance(r, BaseException)]
     losers = [r for r in results if isinstance(r, repo.RevisionConflictError)]
     assert len(winners) == 1
     assert len(losers) == 1
@@ -59,7 +59,7 @@ async def test_two_saves_with_one_expected_revision_one_wins(pg_env, project) ->
         doc = await repo.get_config(session, project_id=project, kind='prompt_pack', name='race')
     assert doc is not None
     assert doc.revision == 2
-    assert doc.body == winners[0].body  # type: ignore[union-attr]
+    assert doc.body == winners[0].body
 
 
 @pytest.mark.asyncio

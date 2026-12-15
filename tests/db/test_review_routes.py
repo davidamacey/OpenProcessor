@@ -17,7 +17,7 @@ from _curation_app import SCOPED
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from tests.db._review_seed import seed_items
+from tests.db._review_seed import SeededClient, seed_items
 
 
 pytest_plugins = ['_records_world']
@@ -65,13 +65,13 @@ def client(world):
     from _curation_app import mount_curation_routers
 
     mount_curation_routers(app, curation_router)
-    with TestClient(app) as c:
-        c.crops = seed_items(world, _states())  # type: ignore[attr-defined]
+    with SeededClient(app) as c:
+        c.crops = seed_items(world, _states())
         yield c
 
 
-def _ids(client: TestClient, items: list[dict[str, Any]]) -> set[str]:
-    names = {uuid.UUID(str(v)): k for k, v in client.crops.items()}  # type: ignore[attr-defined]
+def _ids(client: SeededClient, items: list[dict[str, Any]]) -> set[str]:
+    names = {uuid.UUID(str(v)): k for k, v in client.crops.items()}
     return {names[uuid.UUID(str(i['crop_id']))] for i in items}
 
 
@@ -109,8 +109,8 @@ def test_to_label_holds_the_open_unlabeled_items_and_pages_to_the_end(client) ->
     assert pages[0]['sort_applied'] == 'detector_confidence:desc'
 
 
-def _ids_in_order(client: TestClient, items: list[dict[str, Any]]) -> list[str]:
-    names = {uuid.UUID(str(v)): k for k, v in client.crops.items()}  # type: ignore[attr-defined]
+def _ids_in_order(client: SeededClient, items: list[dict[str, Any]]) -> list[str]:
+    names = {uuid.UUID(str(v)): k for k, v in client.crops.items()}
     return [names[uuid.UUID(str(i['crop_id']))] for i in items]
 
 

@@ -16,6 +16,7 @@ from typing import Any
 
 import psycopg
 import pytest
+from _fakes import as_item_records
 from _plan_seed import NEIGHBOUR_PHOTOS, claims, detections_and_results, library, neighbour
 from _research_seed import make_partition, make_project, primary_field
 from _site_plan import plan_of_call
@@ -184,7 +185,7 @@ def test_the_placements_of_a_page_are_read_by_the_membership_key(planner) -> Non
     records = [SimpleNamespace(item_key=k, state=unmoved) for k, _, _ in page]
     plan = plan_of_call(
         conn,
-        lambda session: reads.read_placements(session, project, records),  # type: ignore[arg-type]
+        lambda session: reads.read_placements(session, project, as_item_records(records)),
     )
     _assert_indexed(plan, 'pk_cluster_memberships')
     assert 'pk_partition_clusters' in plan, plan

@@ -15,7 +15,7 @@ from __future__ import annotations
 import json
 import uuid
 from datetime import datetime
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import psycopg
 import pytest
@@ -28,6 +28,10 @@ from src.db.queries.item_filter.scope import Binder
 from src.db.queries.library_filter import plate_text
 from src.db.repos import library_vehicle_reads, sighting_reads, text_search, video_plate_view_reads
 from src.domain.region_text import BoxTextQuery, lookalike_key
+
+
+if TYPE_CHECKING:
+    from src.db.repos.library_vehicle_reads import Kind
 
 
 pytestmark = pytest.mark.db
@@ -99,11 +103,11 @@ def _folds(conn: Any, project: Any, n: int = 50) -> list[str]:
     ('kind', 'index'), [('photo', 'ix_box_state_text'), ('video', 'ix_video_still_boxes_text')]
 )
 def test_a_fold_page_walks_the_fold_index_in_order_and_stops_by_its_limit(
-    world: Any, kind: str, index: str
+    world: Any, kind: Kind, index: str
 ) -> None:
     conn, project, _other, _video = world
     where, params = _where(project)
-    sql = library_vehicle_reads.fold_page_sql(kind, where, after=True)  # type: ignore[arg-type]
+    sql = library_vehicle_reads.fold_page_sql(kind, where, after=True)
     plan = plan_tree(
         conn,
         _statement_text(sql),
@@ -116,12 +120,12 @@ def test_a_fold_page_walks_the_fold_index_in_order_and_stops_by_its_limit(
 
 
 @pytest.mark.parametrize('kind', ['photo', 'video'])
-def test_the_statistics_of_a_page_read_the_rows_of_its_folds_only(world: Any, kind: str) -> None:
+def test_the_statistics_of_a_page_read_the_rows_of_its_folds_only(world: Any, kind: Kind) -> None:
     conn, project, _other, _video = world
     where, params = _where(project)
     folds = _folds(conn, project)
     selector = 'bx.text_fold = ANY(:folds)' if kind == 'photo' else 'r.text_fold = ANY(:folds)'
-    sql = library_vehicle_reads.stats_sql(kind, where, selector)  # type: ignore[arg-type]
+    sql = library_vehicle_reads.stats_sql(kind, where, selector)
     plan = plan_tree(
         conn,
         _statement_text(sql),

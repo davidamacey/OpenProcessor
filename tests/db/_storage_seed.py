@@ -8,10 +8,14 @@ test names again.
 from __future__ import annotations
 
 import uuid
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import _storage_plan as plan
 from _research_seed import make_model_version, make_project, make_space
+
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping, Sequence
 
 
 NS = uuid.UUID('6ba7b810-9dad-11d1-80b4-00c04fd430c8')
@@ -19,11 +23,17 @@ BOX = '{0.1,0.1,0.5,0.5}'
 ANALYSER_DIGEST = 'c' * 64
 
 
-def scalar(conn: Any, sql: str, params: tuple[Any, ...] = ()) -> Any:
+def scalar(conn: Any, sql: str, params: Sequence[Any] | Mapping[str, Any] = ()) -> Any:
     """The first column of the one row ``sql`` returns."""
     row = conn.execute(sql, params).fetchone()
     assert row is not None
     return row[0]
+
+
+def box4(values: Sequence[float]) -> tuple[float, float, float, float]:
+    """The four corners of a stored box as the item view carries them."""
+    x1, y1, x2, y2 = (float(v) for v in values)
+    return x1, y1, x2, y2
 
 
 def wire(project: uuid.UUID, name: str) -> uuid.UUID:

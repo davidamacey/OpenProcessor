@@ -13,6 +13,7 @@ from typing import Any
 import psycopg
 import pytest
 from _item_read_support import fill_item_summary, new_project, seed_items
+from _storage_seed import scalar
 
 from src.db.repos.project_counts import ProjectTotals, project_totals
 from src.db.session import async_session_factory, deployment_tx, project_tx
@@ -42,7 +43,7 @@ def _seed(conn: psycopg.Connection[Any], rows: int) -> uuid.UUID:
 
 
 def _truth(conn: psycopg.Connection[Any], project: uuid.UUID, sql: str) -> int:
-    return int(conn.execute(sql, (project,)).fetchone()[0])  # type: ignore[index]
+    return int(scalar(conn, sql, (project,)))
 
 
 @pytest.fixture

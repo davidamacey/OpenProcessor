@@ -17,6 +17,7 @@ from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING, Any
 
 import pytest
+from _fakes import as_google_api, as_job_context
 from _library_people_seed import PeopleWorld, new_people_world
 from _site_plan import connect, plan_of
 
@@ -231,7 +232,9 @@ def test_a_sync_running_when_the_person_disconnects_writes_nothing_after_it(
             now = dt.datetime.now(dt.UTC)
             plan = google_sync.Plan(False, now, google_sync.window_for(None, now), mine)
             with pytest.raises(google_sync.DisconnectedError):
-                await google_sync._pass(Ctx(), w.project, _Api(), source, None, plan)  # type: ignore[arg-type]
+                await google_sync._pass(
+                    as_job_context(Ctx()), w.project, as_google_api(_Api()), source, None, plan
+                )
 
     asyncio.run(go())
 

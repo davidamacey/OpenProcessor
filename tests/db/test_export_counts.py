@@ -17,6 +17,7 @@ import psycopg
 import pytest
 from _item_read_support import fill_item_summary, new_project, seed_items
 from _site_plan import plan_pg
+from _storage_seed import scalar
 from fixtures.seed_cache import Seed, seed_handle
 from sqlalchemy import Integer, bindparam, text
 from sqlalchemy.dialects import postgresql
@@ -69,7 +70,7 @@ def world(pg: Any) -> tuple[Any, uuid.UUID]:
 
 def _scalar(pg: Any, sql: str, *params: Any) -> Any:
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
-        return conn.execute(sql, params).fetchone()[0]  # type: ignore[index]
+        return scalar(conn, sql, params)
 
 
 def _rows_read(plan: str) -> int:
@@ -273,11 +274,12 @@ async def test_a_photo_with_two_exportable_items_counts_its_unclassed_items_once
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
         project = new_project(conn)
         seed_items(conn, project, 300)
-        photo = conn.execute(
+        photo = scalar(
+            conn,
             'SELECT photo_key FROM item_state WHERE project_id = %s AND class_validated '
             'ORDER BY photo_key LIMIT 1',
             (project,),
-        ).fetchone()[0]  # type: ignore[index]
+        )
         for validated in (True, False, False):
             conn.execute(
                 'INSERT INTO items (project_id, photo_key, crop_id) VALUES (%s, %s, gen_random_uuid())',
