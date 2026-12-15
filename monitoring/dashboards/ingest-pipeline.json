@@ -1,7 +1,7 @@
 {
   "uid": "op-ingest",
   "title": "OpenProcessor / Ingest pipeline",
-  "description": "Per-stage seconds and bytes, decode and cache behavior, and writes.",
+  "description": "Per-stage seconds and bytes, decode, and writes.",
   "tags": [
     "openprocessor",
     "ingest"
@@ -625,8 +625,8 @@
     },
     {
       "type": "row",
-      "title": "Decode and caches",
-      "id": 13,
+      "title": "Writes",
+      "id": 20,
       "collapsed": false,
       "gridPos": {
         "h": 1,
@@ -639,163 +639,12 @@
     {
       "type": "text",
       "title": "",
-      "id": 14,
-      "gridPos": {
-        "h": 2,
-        "w": 24,
-        "x": 0,
-        "y": 32
-      },
-      "options": {
-        "mode": "markdown",
-        "content": "Source-image decode work and the caches that avoid repeating it."
-      },
-      "transparent": true
-    },
-    {
-      "type": "timeseries",
-      "title": "Source image decodes / s",
-      "description": "",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "${ds}"
-      },
-      "targets": [
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${ds}"
-          },
-          "expr": "sum(rate(op_source_image_decode_count_total[$__rate_interval]))",
-          "legendFormat": "decodes",
-          "refId": "A"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "ops",
-          "custom": {
-            "lineWidth": 1,
-            "fillOpacity": 12,
-            "showPoints": "never",
-            "spanNulls": false,
-            "stacking": {
-              "mode": "none"
-            },
-            "thresholdsStyle": {
-              "mode": "off"
-            }
-          }
-        },
-        "overrides": []
-      },
-      "options": {
-        "legend": {
-          "displayMode": "table",
-          "placement": "bottom",
-          "calcs": [
-            "mean",
-            "max",
-            "lastNotNull"
-          ]
-        },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "desc"
-        }
-      },
-      "id": 15,
-      "gridPos": {
-        "h": 8,
-        "w": 8,
-        "x": 0,
-        "y": 34
-      }
-    },
-    {
-      "type": "timeseries",
-      "title": "Prefetch hit ratio",
-      "description": "Share of source reads served from the prefetch window.",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "${ds}"
-      },
-      "targets": [
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${ds}"
-          },
-          "expr": "sum(rate(op_source_image_prefetch_hits_total[$__rate_interval])) / clamp_min(sum(rate(op_source_image_prefetch_hits_total[$__rate_interval])) + sum(rate(op_source_image_prefetch_misses_total[$__rate_interval])), 1e-9)",
-          "legendFormat": "hit ratio",
-          "refId": "A"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "percentunit",
-          "custom": {
-            "lineWidth": 1,
-            "fillOpacity": 12,
-            "showPoints": "never",
-            "spanNulls": false,
-            "stacking": {
-              "mode": "none"
-            },
-            "thresholdsStyle": {
-              "mode": "off"
-            }
-          },
-          "min": 0,
-          "max": 1
-        },
-        "overrides": []
-      },
-      "options": {
-        "legend": {
-          "displayMode": "table",
-          "placement": "bottom",
-          "calcs": [
-            "mean",
-            "max",
-            "lastNotNull"
-          ]
-        },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "desc"
-        }
-      },
-      "id": 16,
-      "gridPos": {
-        "h": 8,
-        "w": 8,
-        "x": 8,
-        "y": 34
-      }
-    },
-    {
-      "type": "row",
-      "title": "Writes",
-      "id": 20,
-      "collapsed": false,
-      "gridPos": {
-        "h": 1,
-        "w": 24,
-        "x": 0,
-        "y": 50
-      },
-      "panels": []
-    },
-    {
-      "type": "text",
-      "title": "",
       "id": 21,
       "gridPos": {
         "h": 2,
         "w": 24,
         "x": 0,
-        "y": 51
+        "y": 32
       },
       "options": {
         "mode": "markdown",
@@ -860,7 +709,7 @@
         "h": 8,
         "w": 24,
         "x": 0,
-        "y": 53
+        "y": 34
       }
     },
     {
@@ -872,7 +721,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 61
+        "y": 42
       },
       "panels": []
     },
@@ -884,7 +733,7 @@
         "h": 2,
         "w": 24,
         "x": 0,
-        "y": 62
+        "y": 43
       },
       "options": {
         "mode": "markdown",
@@ -958,7 +807,7 @@
         "h": 8,
         "w": 24,
         "x": 0,
-        "y": 64
+        "y": 45
       }
     },
     {
@@ -970,7 +819,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 72
+        "y": 53
       },
       "panels": []
     },
@@ -982,7 +831,7 @@
         "h": 2,
         "w": 24,
         "x": 0,
-        "y": 73
+        "y": 54
       },
       "options": {
         "mode": "markdown",
@@ -1047,7 +896,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 75
+        "y": 56
       }
     },
     {
@@ -1107,7 +956,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 75
+        "y": 56
       }
     },
     {
@@ -1167,7 +1016,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 83
+        "y": 64
       }
     },
     {
@@ -1227,7 +1076,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 83
+        "y": 64
       }
     },
     {
@@ -1287,7 +1136,7 @@
         "h": 8,
         "w": 24,
         "x": 0,
-        "y": 91
+        "y": 72
       }
     }
   ]
