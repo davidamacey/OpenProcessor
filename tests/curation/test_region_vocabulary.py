@@ -387,3 +387,18 @@ def test_regions_vocabulary_segmenter_only_profile_lists_no_detector(
         assert '' not in {a['id'] for a in body['chain_actors']}
     finally:
         profile_registry._reset_registry_for_tests()
+
+
+def test_an_unreadable_config_store_is_a_503_not_a_stale_vocabulary(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from src.routers.curation import _vlm_state
+    from src.services.config_store import ConfigStoreUnavailableError
+
+    async def unreadable() -> None:
+        raise ConfigStoreUnavailableError('the epoch read failed')
+
+    monkeypatch.setattr(_vlm_state, 'refresh_vlm_state', unreadable)
+    resp = client.get('/curation/projects/default/regions/vocabulary')
+    assert resp.status_code == 503, resp.text
+    assert resp.json()['detail']['error'] == 'config_store_unavailable'

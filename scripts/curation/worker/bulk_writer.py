@@ -10,7 +10,6 @@ overwrites it (15a R5).
 
 from __future__ import annotations
 
-import contextlib
 import os
 from collections import Counter, defaultdict
 from dataclasses import dataclass, replace
@@ -614,8 +613,10 @@ async def _publish_region_events(written: list[_ItemTask]) -> None:
         body = region_event_payload(
             t.crop_id, region_status=region_status, region_count=outcome.get('count')
         )
-        with contextlib.suppress(Exception):  # nosec B110 — advisory; never fail the worker
+        try:
             await client.post(url, json=body, timeout=2.0)
+        except httpx.HTTPError as exc:  # advisory event: a missed one never fails the worker
+            logger.warning('region_event_publish_failed', crop_id=t.crop_id, error=str(exc))
 
 
 # =============================================================================

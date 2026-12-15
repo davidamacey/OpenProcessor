@@ -495,8 +495,10 @@ async def _write_zip(
         size = path.stat().st_size
         await asyncio.to_thread(store.commit, part, final)
     except BaseException:
-        with contextlib.suppress(Exception):
+        try:
             await asyncio.to_thread(writer.close)
+        except (OSError, ValueError):
+            _LOG.warning('zip_export_writer_close_failed', exc_info=True)
         await _discard(store, part, work_dir)
         raise
     result = zip_export.result_of(

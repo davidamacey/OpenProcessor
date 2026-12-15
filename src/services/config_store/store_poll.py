@@ -101,10 +101,13 @@ async def startup_bootstrap_config_store_safe(
 async def shutdown_config_store_poll(task: Any | None) -> None:
     """Cancel the poll task :func:`startup_bootstrap_config_store_safe`
     started, and swallow the resulting ``CancelledError``."""
-    import contextlib
-
     if task is None:
         return
     task.cancel()
-    with contextlib.suppress(asyncio.CancelledError, Exception):
+    try:
         await task
+    except asyncio.CancelledError:
+        pass
+    except Exception:
+        # Shutdown goes on; a poll that had already died is reported with its traceback.
+        logger.exception('config_store_poll_ended_with_error')

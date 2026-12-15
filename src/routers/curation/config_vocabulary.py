@@ -14,7 +14,6 @@ the contract without those routes).
 
 from __future__ import annotations
 
-import contextlib
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field
@@ -23,6 +22,7 @@ from src.domain.display_names import class_display_name, model_display_name
 from src.routers.curation._common import get_class_registry, router
 from src.routers.curation._open_vocab_models import SegmenterAvailability
 from src.routers.curation._segmenter_status import segmenter_status
+from src.routers.curation._vlm_state import refreshed_vlm_state
 from src.services.curation.reprocess_vocabulary import (
     VocabEntry,
     filter_field_vocabulary,
@@ -317,12 +317,10 @@ async def _build_vlm() -> VlmBlock:
         active_vlm_endpoint,
         available_vlm_endpoints,
         external_ack_state,
-        refresh_vlm_state,
     )
     from src.services.labeling.vlm_url_policy import acompute_locality
 
-    with contextlib.suppress(Exception):
-        await refresh_vlm_state()
+    await refreshed_vlm_state()
     try:
         active = active_vlm_endpoint()
     except VlmEndpointUnavailableError:

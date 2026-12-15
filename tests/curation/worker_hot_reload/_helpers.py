@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from typing import Any
-from unittest.mock import MagicMock
+from unittest.mock import AsyncMock, MagicMock
 
 from src.config.curation_accessors import base_curation_config
 from src.config.projects import ProjectRecord, resources_for_new
@@ -46,8 +46,8 @@ def _fake_ctors() -> dict[str, Any]:
     return {
         'region_detector_cls': MagicMock(),
         'ocr_recognizer_cls': MagicMock(),
-        'segmenter_cls': MagicMock(),
-        'build_vlm': MagicMock(),
+        'segmenter_cls': MagicMock(return_value=AsyncMock()),
+        'build_vlm': MagicMock(return_value=AsyncMock()),
     }
 
 

@@ -23,11 +23,13 @@ never by a hardcoded model list.
 
 from __future__ import annotations
 
-import contextlib
 from typing import TYPE_CHECKING
+
+from pydantic import ValidationError
 
 from src.config.ingest_profiles import ingest_primary_profile, ingest_secondary_profile
 from src.config.settings import TritonModelConfig
+from src.core.logging import get_logger
 from src.services.config_store.project_usage import (
     UnreadableRegionProfileError,
     active_region_profiles,
@@ -42,6 +44,7 @@ if TYPE_CHECKING:
 
     from src.config import DetectionProfile
 
+logger = get_logger(__name__)
 
 REGION_PROTECTED_PREFIXES = ('paddleocr_',)
 
@@ -130,9 +133,11 @@ def external_service_model_names(
     if regions is None:
         regions = [get_active_region_profile()]
     names.update(r.segmenter_name for r in regions if r is not None and r.segmenter_name)
-    with contextlib.suppress(Exception):  # an unresolvable registry just skips the VLMs
+    try:
         for endpoint in available_vlm_endpoints():
             names.update((endpoint.name, endpoint.body.model, endpoint.model_id))
+    except ValidationError as exc:  # a stored endpoint that no longer decodes names no VLM
+        logger.warning('vlm_endpoint_names_unreadable', error=str(exc))
     return frozenset(names)
 
 

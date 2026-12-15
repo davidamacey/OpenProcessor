@@ -7,8 +7,9 @@ Two ratchets over ``src scripts docker export models``, both read from ruff run 
 * ``C901`` at 15: key ``path::function`` (``#2``, ``#3`` for same-named functions in
   one file, in source order), value = McCabe score. A function over 15 must be in
   ``baselines/complexity.txt``; it may not grow.
-* ``BLE001`` (bare ``except Exception``): key ``path``, value = count in the file,
-  in ``baselines/broad_except.txt``; it may not grow.
+* ``BLE001`` (bare ``except Exception``) plus ``contextlib.suppress(Exception)`` and
+  ``suppress(BaseException)`` (a handler in all but name; ruff has no rule for it): key
+  ``path``, value = count in the file, in ``baselines/broad_except.txt``; it may not grow.
 
 Baselines can only shrink (see ``_baseline.py``); ``--tighten`` lowers them.
 """
@@ -16,6 +17,7 @@ Baselines can only shrink (see ``_baseline.py``); ``--tighten`` lowers them.
 from __future__ import annotations
 
 import argparse
+import ast
 import json
 import re
 import subprocess
@@ -97,11 +99,49 @@ def complexity_violations(root: Path) -> dict[str, int]:
     return found
 
 
+_BROAD = frozenset({'Exception', 'BaseException'})
+_SKIPPED_DIRS = frozenset({'__pycache__', 'node_modules', '.venv', 'venv'})
+
+
+def _is_broad_suppress(node: ast.AST) -> bool:
+    """``suppress(Exception)`` or ``contextlib.suppress(BaseException, ...)`` as a ``with`` item."""
+    if not isinstance(node, ast.Call):
+        return False
+    func = node.func
+    name = func.attr if isinstance(func, ast.Attribute) else getattr(func, 'id', '')
+    return name == 'suppress' and any(isinstance(a, ast.Name) and a.id in _BROAD for a in node.args)
+
+
+def suppress_counts(root: Path) -> dict[str, int]:
+    """Per file, the ``with suppress(Exception)`` items: a swallowed outage with no handler to flag."""
+    counts: dict[str, int] = {}
+    for target in TARGETS:
+        for path in sorted((root / target).rglob('*.py')) if (root / target).is_dir() else ():
+            if _SKIPPED_DIRS.intersection(path.relative_to(root).parts):
+                continue
+            try:
+                tree = ast.parse(path.read_text(encoding='utf-8'), filename=str(path))
+            except SyntaxError as exc:
+                msg = f'could not parse {path.relative_to(root).as_posix()}: {exc.msg}'
+                raise RuntimeError(msg) from exc
+            n = sum(
+                _is_broad_suppress(item.context_expr)
+                for node in ast.walk(tree)
+                if isinstance(node, (ast.With, ast.AsyncWith))
+                for item in node.items
+            )
+            if n:
+                counts[path.relative_to(root).as_posix()] = n
+    return counts
+
+
 def broad_except_counts(root: Path) -> dict[str, int]:
     counts: dict[str, int] = {}
     for d in run_ruff(root, '--select', 'BLE001'):
         rel = _rel(root, d['filename'])
         counts[rel] = counts.get(rel, 0) + 1
+    for rel, n in suppress_counts(root).items():
+        counts[rel] = counts.get(rel, 0) + n
     return counts
 
 

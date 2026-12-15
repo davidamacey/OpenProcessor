@@ -134,10 +134,10 @@ def detect_cluster_backend() -> BackendInfo:
 
     # Drain the pool so memGetInfo reports the genuine free VRAM and not
     # whatever cupy is holding for itself. Cheap; ignore failures.
-    import contextlib
-
-    with contextlib.suppress(Exception):
+    try:
         cupy.get_default_memory_pool().free_all_blocks()
+    except RuntimeError as exc:
+        logger.warning('curation_cluster_backend_pool_drain_failed', error=str(exc))
 
     try:
         free_bytes, total_bytes = cupy.cuda.runtime.memGetInfo()

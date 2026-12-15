@@ -121,5 +121,47 @@ def test_a_ruff_failure_fails_closed(scratch_repo: ScratchRepo, empty: tuple[Pat
     assert run(scratch_repo, *empty) == 1
 
 
+def suppressing(spelling: str, n: int) -> str:
+    return (
+        'import contextlib\nfrom contextlib import suppress\n\n\ndef f():\n'
+        + f'    with {spelling}:\n        pass\n' * n
+    )
+
+
+@pytest.mark.parametrize(
+    'spelling',
+    [
+        'contextlib.suppress(Exception)',
+        'suppress(Exception)',
+        'contextlib.suppress(BaseException)',
+        'contextlib.suppress(OSError, Exception)',
+    ],
+)
+def test_a_suppress_of_everything_counts_as_a_broad_except(
+    scratch_repo: ScratchRepo, empty: tuple[Path, Path], spelling: str
+) -> None:
+    scratch_repo.write('src/_probe.py', suppressing(spelling, 1))
+    assert guard.broad_except_counts(scratch_repo.root) == {'src/_probe.py': 1}
+    assert run(scratch_repo, *empty) == 1
+
+
+def test_a_suppress_of_a_named_error_is_not_broad(
+    scratch_repo: ScratchRepo, empty: tuple[Path, Path]
+) -> None:
+    scratch_repo.write('src/_probe.py', suppressing('contextlib.suppress(OSError)', 2))
+    assert run(scratch_repo, *empty) == 0
+
+
+def test_suppress_and_except_share_one_file_count(
+    scratch_repo: ScratchRepo, empty: tuple[Path, Path]
+) -> None:
+    scratch_repo.write('src/_probe.py', broad(1) + '\n\n' + suppressing('suppress(Exception)', 2))
+    complexity, other = empty
+    other.write_text('src/_probe.py\t3\tboundary, logged\n', encoding='utf-8')
+    assert run(scratch_repo, complexity, other) == 0
+    scratch_repo.write('src/_probe.py', broad(1) + '\n\n' + suppressing('suppress(Exception)', 3))
+    assert run(scratch_repo, complexity, other) == 1
+
+
 def test_the_real_repo_passes() -> None:
     assert guard.main([]) == 0

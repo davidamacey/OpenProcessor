@@ -23,9 +23,10 @@ that is what makes the swap project-scoped rather than global.
 
 from __future__ import annotations
 
-import contextlib
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
+
+import httpx
 
 from src.core.logging import get_logger
 from src.services.labeling.vlm_endpoints import probe_key
@@ -34,7 +35,7 @@ from src.services.labeling.vlm_endpoints import probe_key
 if TYPE_CHECKING:
     import argparse
     import asyncio
-    from collections.abc import Callable
+    from collections.abc import Awaitable, Callable
 
     from src.config import DetectionProfile
     from src.services.config_store.snapshot import AxisRef, ConfigSnapshot
@@ -50,6 +51,15 @@ Want = tuple['AxisRef', 'AxisRef', 'AxisRef', str | None]
 
 
 logger = get_logger('curation_worker')
+
+
+async def aclose_logged(close: Callable[[], Awaitable[None]], what: str, project: str) -> None:
+    """Close one client of a runtime; a client that fails to close is logged with its traceback and
+    never stops the other closes or the swap."""
+    try:
+        await close()
+    except (OSError, RuntimeError, httpx.HTTPError):
+        logger.warning('runtime_client_close_failed', client=what, project=project, exc_info=True)
 
 
 @dataclass
@@ -334,11 +344,9 @@ async def quiesce_and_swap(
     )
     holder.set(slug, new_runtime)
     if old is not None:
-        with contextlib.suppress(Exception):
-            await old.segmenter.aclose()
+        await aclose_logged(old.segmenter.aclose, 'segmenter', slug)
         if old.vlm is not None:
-            with contextlib.suppress(Exception):
-                await old.vlm.aclose()
+            await aclose_logged(old.vlm.aclose, 'vlm', slug)
     logger.info(
         'region_runtime_swapped',
         project=slug,

@@ -9,7 +9,6 @@ human-edit endpoints that set, clear and patch the sub-bbox live in
 
 from __future__ import annotations
 
-import contextlib
 from typing import Any
 
 from fastapi import HTTPException, Query
@@ -28,12 +27,12 @@ from src.routers.curation._item_filter_params import ItemFilterQuery
 from src.routers.curation._region_row_models import RegionRowPage
 from src.routers.curation._region_status_models import RegionStatusCatalog
 from src.routers.curation._region_vocabulary_models import RegionVocabularyResponse
+from src.routers.curation._vlm_state import refreshed_vlm_state
 from src.services.curation.list_cursor import CursorError
 from src.services.curation.region_box_page import BoxQuery, region_page_to_wire, region_row_page
 from src.services.curation.region_vocabulary import region_vocabulary_catalog
 from src.services.curation.training_candidates import UnknownCandidateModeError, candidate_page
 from src.services.embedding_spaces.readers import max_boxes_per_write
-from src.services.labeling.vlm_endpoints import refresh_vlm_state
 
 
 _STATUS_VALUES = frozenset(s.value for s in RegionStatus)
@@ -216,8 +215,5 @@ async def regions_vocabulary() -> dict[str, Any]:
     appear in stored ``region_detector`` (the detector filter's exact
     option list). The frontend renders this instead of hardcoding a
     label/palette map keyed on private model ids."""
-    with contextlib.suppress(Exception):
-        # Best-effort: the verifier entries come from the endpoint registry;
-        # an unreachable store just leaves them out.
-        await refresh_vlm_state()
+    await refreshed_vlm_state()
     return region_vocabulary_catalog(max_boxes_per_write=await max_boxes_per_write())
