@@ -120,7 +120,7 @@ compose_model_preload() {
     [[ -z "$list" ]] || {
         echo "$list"; return 0
     }
-    case "$(compose_env_value "$env_file" OP_FACES_ENABLED | tr '[:upper:]' '[:lower:]')" in
+    case "$(compose_setting "$dir" OP_FACES_ENABLED | tr '[:upper:]' '[:lower:]')" in
         0 | false | no | off) left_out+=" $(model_setup_group_models faces)" ;;
         *) ;;
     esac
@@ -314,7 +314,7 @@ compose_reload_members() {
 # in Compose's interpolation, which is why a value no overlay carries can reach the engine), and
 # OP_HOME_CURATION the same way on the home layout.
 compose_file_args() {
-    local dir="$1" env_file="$1/.env" preload curation
+    local dir="$1" preload curation
     COMPOSE_FILE_ARGS=(-f "$dir/docker-compose.yml")
     if [[ -f "$dir/src/main.py" ]]; then
         COMPOSE_FILE_ARGS+=(-f "$(compose_overlay "$dir" dev)")
@@ -344,18 +344,18 @@ compose_file_args() {
         fi
     fi
     # The database, search and queue data under OP_DATA_DIR (an SSD directory) instead of named volumes.
-    if [[ -f "$(compose_overlay "$dir" data-dir)" && -n "$(compose_env_value "$env_file" OP_DATA_DIR)" ]]; then
+    if [[ -f "$(compose_overlay "$dir" data-dir)" && -n "$(compose_setting "$dir" OP_DATA_DIR)" ]]; then
         COMPOSE_FILE_ARGS+=(-f "$(compose_overlay "$dir" data-dir)")
     fi
     # The NAS backup place: backup-worker mounts OP_BACKUP_NAS_DIR at /backup/nas on both layouts. The start
     # checks that the folder is a mounted share (scripts/lib/backup_nas.sh).
-    if [[ -f "$(compose_overlay "$dir" backup-nas)" && -n "$(compose_env_value "$env_file" OP_BACKUP_NAS_DIR)" ]]; then
+    if [[ -f "$(compose_overlay "$dir" backup-nas)" && -n "$(compose_setting "$dir" OP_BACKUP_NAS_DIR)" ]]; then
         COMPOSE_FILE_ARGS+=(-f "$(compose_overlay "$dir" backup-nas)")
     fi
     # PgBouncer in front of PostgreSQL (OP_DB_POOLER=pgbouncer): a scale-layout overlay, because the combined home
     # container talks to PostgreSQL directly and the overlay names the split services. A start that left it out
     # would remove `pgbouncer` as an orphan and recreate the services without the pooled settings.
-    if [[ -f "$(compose_overlay "$dir" pgbouncer)" && "$(compose_env_value "$env_file" OP_DB_POOLER)" == pgbouncer ]] \
+    if [[ -f "$(compose_overlay "$dir" pgbouncer)" && "$(compose_setting "$dir" OP_DB_POOLER)" == pgbouncer ]] \
         && ! compose_home_layout "$dir"; then
         COMPOSE_FILE_ARGS+=(-f "$(compose_overlay "$dir" pgbouncer)")
     fi
@@ -366,7 +366,7 @@ compose_file_args() {
     fi
     # Quarantine (OP_QUARANTINE_OVERLAY=true): the front may write to the source folder it names so
     # emptying the trash moves originals to .op-quarantine/ (docs/CURATION.md "Quarantine").
-    case "$(compose_env_value "$env_file" OP_QUARANTINE_OVERLAY | tr '[:upper:]' '[:lower:]')" in
+    case "$(compose_setting "$dir" OP_QUARANTINE_OVERLAY | tr '[:upper:]' '[:lower:]')" in
         1 | true | yes | on)
             if [[ -f "$(compose_overlay "$dir" quarantine)" ]]; then
                 COMPOSE_FILE_ARGS+=(-f "$(compose_overlay "$dir" quarantine)")

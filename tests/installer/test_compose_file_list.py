@@ -182,13 +182,20 @@ def test_the_installer_and_the_cli_pass_the_same_files_for_the_same_env(
 
 
 def _file_args_env(
-    tmp_path: Path, env_lines: list[str], shell: str = '', *, checkout: bool = False
+    tmp_path: Path,
+    env_lines: list[str],
+    shell: str = '',
+    *,
+    checkout: bool = False,
+    overlays: tuple[str, ...] = (),
 ) -> str:
     """What ``compose_file_args`` leaves exported for an install with these ``.env`` lines."""
     (tmp_path / '.env').write_text('\n'.join(env_lines) + '\n')
     (tmp_path / 'docker-compose.yml').write_text('services: {}\n')
     (tmp_path / 'deploy' / 'compose').mkdir(parents=True, exist_ok=True)
     (tmp_path / 'deploy/compose/docker-compose.home.yml').write_text('services: {}\n')
+    for name in overlays:
+        (tmp_path / f'deploy/compose/docker-compose.{name}.yml').write_text('services: {}\n')
     if checkout:
         (tmp_path / 'src').mkdir()
         (tmp_path / 'src' / 'main.py').write_text('')
@@ -288,3 +295,32 @@ def test_the_undo_of_an_upgrade_lists_the_old_files_while_the_new_overlays_are_s
         f'{inst}/docker-compose.yml',
         f'{inst}/docker-compose.data-dir.yml',
     ]
+
+
+@pytest.mark.parametrize(
+    ('shell', 'env_lines', 'overlay'),
+    [
+        ('export OP_DATA_DIR=/srv/opdata;', [], 'data-dir'),
+        ('export OP_BACKUP_NAS_DIR=/srv/backup-share/op;', [], 'backup-nas'),
+        ('export OP_QUARANTINE_OVERLAY=true;', [], 'quarantine'),
+        ('export OP_DB_POOLER=pgbouncer;', ['OP_LAYOUT=scale'], 'pgbouncer'),
+    ],
+)
+def test_a_setting_in_the_process_environment_switches_an_overlay_on_like_compose_reads_it(
+    tmp_path: Path, shell: str, env_lines: list[str], overlay: str
+) -> None:
+    """Compose reads a variable set in the process environment before .env (Docker docs, "Environment
+    variables precedence": https://docs.docker.com/compose/how-tos/environment-variables/envvars-precedence/),
+    so `OP_DATA_DIR=/x make up` and `OP_DATA_DIR=/x ./openprocessor start` pick the same overlay."""
+    out = _file_args_env(tmp_path, env_lines, shell, overlays=(overlay,))
+    assert f'deploy/compose/docker-compose.{overlay}.yml' in out.splitlines()[1]
+
+
+def test_a_process_environment_value_beats_the_one_in_env(tmp_path: Path) -> None:
+    out = _file_args_env(
+        tmp_path,
+        ['OP_QUARANTINE_OVERLAY=true'],
+        'export OP_QUARANTINE_OVERLAY=false;',
+        overlays=('quarantine',),
+    )
+    assert 'quarantine' not in out.splitlines()[1]
