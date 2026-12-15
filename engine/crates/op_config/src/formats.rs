@@ -191,6 +191,9 @@ pub fn picture_file_types() -> &'static [String] {
     &PICTURE_FILE_TYPES
 }
 
+/// The setting that narrows the upload extensions, read by the upload receiver and the engine.
+pub const UPLOAD_ACCEPTED_EXTENSIONS_KEY: &str = "OP_UPLOAD_ACCEPTED_EXTENSIONS";
+
 /// `OP_UPLOAD_ACCEPTED_EXTENSIONS` as every reader takes it: split on commas, each entry trimmed and
 /// lower-cased, empty entries dropped, then checked by [`narrowed_upload_extensions`]. `None` (the
 /// setting is absent) is every photo and video type of the table.

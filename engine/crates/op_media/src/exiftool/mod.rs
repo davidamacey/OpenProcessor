@@ -591,6 +591,17 @@ mod tests {
     use super::*;
 
     #[test]
+    fn every_quicktime_container_is_a_video_row_of_the_accepted_formats_table() {
+        let videos = op_config::formats::extensions_of(op_config::formats::Kind::Video);
+        for extension in QUICKTIME_EXTENSIONS {
+            assert!(
+                videos.contains(&format!(".{extension}").as_str()),
+                "{extension} is not a video row of examples/formats/accepted.tsv"
+            );
+        }
+    }
+
+    #[test]
     fn a_write_request_is_the_output_then_the_assignments_and_nothing_that_splits() {
         let lines = request_lines_write(
             Path::new("/scratch/out.xmp"),
