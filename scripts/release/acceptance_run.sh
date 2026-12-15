@@ -45,7 +45,7 @@ PHASES=(
     ingest_folder:0 video:0
     detect_embed:1 cluster:1 vlm_label:1 confirm_labels:1 near_dup:1 holdout:1 label_ops:1
     loop:0 export:1 train:1 bakeoff:0 promote:1 infer:1 model_delete:1 metrics:1 log_noise:1
-    dataset_import:0 combine:0 vlm_switch:0 installer_rerun:0 installer_repair:0 installer_upgrade:0
+    dataset_import:0 combine:0 vlm_switch:0 vlm_live:0 installer_rerun:0 installer_repair:0 installer_upgrade:0
     layout:0 installer_uninstall:0 teardown:1
 )
 
@@ -76,6 +76,7 @@ WITH_LIBRARY=0
 EXCLUDE_CLASS=""
 VLM_SWITCH_ID=""
 VLM_SWITCH_FORCE=0
+VLM_LIVE_ID=""
 UPGRADE_VERSION=""
 LAYOUT=""
 UPGRADE_FROM=""
@@ -92,6 +93,7 @@ API_METRICS_URL="${OP_API_METRICS_URL:-}"
 DECODE_FALLBACK_MAX_PCT=0.5
 LABEL_OPS_CROPS=10
 LOOP_BUDGET_CROPS=100
+VLM_LIVE_BUDGET=30
 LOOP_MIN_ROOT_SIZE=10
 
 usage() {
@@ -135,6 +137,9 @@ Options:
                          finds no root on a 100-image set and the phase skips with 422 no_roots)
   --vlm-switch-id ID     enable vlm_switch: `./openprocessor vlm use ID --yes`
   --vlm-switch-force     add --force to vlm use
+  --vlm-live ID          enable vlm_live (needs --install-dir): switch to the catalog VLM ID
+                         (examples/vlm/catalog.tsv), label crops on it and run a real assist loop on a small
+                         budget, followed to its end; a person's label must stay unchanged
   --upgrade-version vX   enable installer_upgrade (same-version upgrade and the 0.6.0 refusal; the value
                          is ignored, any non-empty text enables the checks)
   --api-metrics-url U    the Python app's metrics endpoint inside the stack (default $OP_API_METRICS_URL, e.g.
@@ -257,6 +262,9 @@ while (($#)); do
         --vlm-switch-force)
             VLM_SWITCH_FORCE=1; shift
             ;;
+        --vlm-live)
+            VLM_LIVE_ID="${2:?}"; shift 2
+            ;;
         --upgrade-version)
             UPGRADE_VERSION="${2:?}"; shift 2
             ;;
@@ -325,6 +333,7 @@ case "$LAYOUT" in '' | home | scale) ;; *) die_usage "--layout must be home or s
 command -v curl > /dev/null || die_usage "curl is required"
 command -v jq > /dev/null || die_usage "jq is required"
 [[ "$SLUG" =~ ^[a-z0-9][a-z0-9-]{1,40}$ ]] || die_usage "--project must match [a-z0-9][a-z0-9-]{1,40}"
+[[ -z "$VLM_LIVE_ID" || -n "$INSTALL_DIR" ]] || die_usage "--vlm-live needs --install-dir (it runs the CLI's vlm use)"
 [[ -z "$EXCLUDE_CLASS" ]] || ((WITH_LIBRARY)) || die_usage "--exclude-class needs --with-library"
 BASE_URL="${BASE_URL%/}"
 ((PREPARE_ONLY)) || [[ -n "${OP_API_KEY:-}" ]] || die_usage "no API key: pass --api-key or set OP_API_KEY"
@@ -378,6 +387,8 @@ source "${_ACC_DIR}/acceptance_phases.sh"
 source "${_ACC_DIR}/acceptance_phases_review.sh"
 # shellcheck source=scripts/release/acceptance_phases_import.sh
 source "${_ACC_DIR}/acceptance_phases_import.sh"
+# shellcheck source=scripts/release/acceptance_phases_vlm.sh
+source "${_ACC_DIR}/acceptance_phases_vlm.sh"
 # shellcheck source=scripts/release/acceptance_phases_library.sh
 source "${_ACC_DIR}/acceptance_phases_library.sh"
 # shellcheck source=scripts/release/acceptance_phases_layout.sh
@@ -426,6 +437,7 @@ for entry in "${PHASES[@]}"; do
     [[ "$name" == layout && -n "$LAYOUT" ]] && required=1
     [[ "$name" == upgrade_* && -n "$UPGRADE_FROM" ]] && required=1
     [[ "$name" == video ]] && video_required && required=1
+    [[ "$name" == vlm_live && -n "$VLM_LIVE_ID" ]] && required=1
     t0=$(date +%s.%N)
     # background + wait so a signal interrupts a long poll and the trap runs at once
     ("ph_${name}") >> "$WORKDIR/phase.${name}.out" 2>&1 &

@@ -746,6 +746,7 @@ def test_list_prints_every_phase():
         'dataset_import',
         'combine',
         'vlm_switch',
+        'vlm_live',
         'installer_rerun',
         'installer_repair',
         'installer_upgrade',
@@ -1176,3 +1177,166 @@ def test_the_upgrade_phase_fails_when_there_is_no_restore_point_at_all(fake, tmp
     ph = by_name(data)['installer_upgrade']
     assert ph['status'] == 'fail', ph
     assert 'restore point' in ph['message']
+
+
+# --------------------------------------------------------------------------- vlm_live (issue #498)
+
+LIVE_ID = 'qwen3-vl-4b'  # a row of examples/vlm/catalog.tsv
+
+
+def _live_install(tmp_path: Path) -> tuple[Path, Path]:
+    inst = tmp_path / 'inst'
+    inst.mkdir()
+    argv_log = tmp_path / 'cli.log'
+    cli = inst / 'openprocessor'
+    cli.write_text(f'#!/bin/bash\necho "$@" >> {argv_log}\n')
+    cli.chmod(0o755)
+    return inst, argv_log
+
+
+def _live_world(
+    *, overwrites_human: bool = False, spent: int = 28, loop_states: tuple[str, ...] = ('running',)
+) -> dict:
+    """A project with one person-labelled crop, ten machine crops, a VLM and a loop that ends."""
+    crops = {
+        f'c{i}': {'crop_id': f'c{i}', 'class_id': 0, 'label_validated': False,
+                  'class_source': 'detector', 'test_holdout': False}
+        for i in range(10)
+    }  # fmt: skip
+    crops['h'] = {'crop_id': 'h', 'class_id': 1, 'label_validated': True,
+                  'class_source': 'human', 'test_holdout': False}  # fmt: skip
+    seen = {'loop_polls': 0}
+    routes = _vlm_routes(_endpoints(('env', 'env', 'ready')))
+    routes[('POST', '/curation/vlm/endpoints/env/probe')] = (200, {'ok': True})
+    routes[('POST', f'{P}/vlm/endpoints/env/activate')] = (200, {'active': {'name': 'env'}})
+
+    def listing(_p, q):
+        if q.get('ids'):
+            want = q['ids'][0].split(',')
+            found = [crops[i] for i in want if i in crops]
+        elif q.get('label_validated') == ['true']:
+            found = [c for c in crops.values() if c['label_validated']]
+        elif q.get('label_validated') == ['false']:
+            found = [c for c in crops.values() if not c['label_validated']]
+        else:
+            found = list(crops.values())
+        return 200, {'total': len(found), 'crops': found[: int(q.get('limit', ['500'])[0])]}
+
+    def label_batch(payload: str):
+        for cid in json.loads(payload)['crop_ids']:
+            if overwrites_human or not crops[cid]['label_validated']:
+                crops[cid].update(class_id=2, class_source='vlm')
+        return 202, {'job_id': 'lb1', 'status': 'queued'}
+
+    def loop_state(_p):
+        seen['loop_polls'] += 1
+        i = seen['loop_polls']
+        status = loop_states[i - 1] if i <= len(loop_states) else 'completed'
+        done = status == 'completed'
+        return 200, {
+            'loop_id': 'L1', 'status': status,
+            'stop_reason': 'budget_crops' if done else None,
+            'budget': {'vlm': {'max_crops': 30, 'crops_spent': spent}},
+        }  # fmt: skip
+
+    routes[('GET', f'{P}/crops')] = (200, listing)
+    routes[('POST', f'{P}/vlm/label_batch')] = (202, label_batch)
+    routes[('POST', f'{P}/assist/loops')] = (200, {'loop_id': 'L1', 'status': 'queued'})
+    routes[('GET', f'{P}/assist/loops/L1')] = (200, loop_state)
+    routes[('POST', f'{P}/assist/loops/L1/cancel')] = (
+        200,
+        {'loop_id': 'L1', 'status': 'cancelled'},
+    )
+    return routes
+
+
+def _live(fake, tmp_path, routes, *extra):
+    inst, argv_log = _live_install(tmp_path)
+    f = fake(routes)
+    proc, data = run(
+        f, tmp_path, '--only', 'vlm_live', '--install-dir', str(inst), '--vlm-live', LIVE_ID,
+        '--vlm-crops', '6', *extra,
+    )  # fmt: skip
+    return f, proc, data, argv_log
+
+
+def test_vlm_live_is_a_phase_after_vlm_switch_and_optional_without_its_flag():
+    out = subprocess.run(
+        ['bash', str(SCRIPT), '--list'], capture_output=True, text=True, check=True
+    ).stdout.split()
+    assert out.index('vlm_switch') + 1 == out.index('vlm_live')
+
+
+def test_vlm_live_skips_without_its_flag_and_never_fails_a_default_run(fake, tmp_path):
+    proc, data = run(fake(), tmp_path, '--only', 'vlm_live')
+    ph = by_name(data)['vlm_live']
+    assert ph['status'] == 'skip'
+    assert '--vlm-live' in ph['message']
+    assert proc.returncode == 0
+
+
+def test_vlm_live_needs_an_install_dir(fake, tmp_path):
+    proc, _data = run(fake(), tmp_path, '--only', 'vlm_live', '--vlm-live', LIVE_ID)
+    assert proc.returncode == 2
+    assert '--install-dir' in proc.stderr
+
+
+def test_vlm_live_refuses_an_id_the_catalog_does_not_list(fake, tmp_path):
+    inst, argv_log = _live_install(tmp_path)
+    _proc, data = run(
+        fake(_live_world()), tmp_path, '--only', 'vlm_live',
+        '--install-dir', str(inst), '--vlm-live', 'no-such-model',
+    )  # fmt: skip
+    ph = by_name(data)['vlm_live']
+    assert ph['status'] == 'fail'
+    assert 'no-such-model' in ph['message']
+    assert not argv_log.exists()  # nothing was switched
+
+
+def test_vlm_live_switches_labels_and_follows_a_real_loop_to_its_end(fake, tmp_path):
+    f, proc, data, argv_log = _live(fake, tmp_path, _live_world())
+    ph = by_name(data)['vlm_live']
+    assert ph['status'] == 'pass', ph
+    assert proc.returncode == 0
+    assert argv_log.read_text().splitlines()[0] == f'vlm use {LIVE_ID} --yes'
+    body = json.loads(next(r[2] for r in f.raw if (r[0], r[1]) == ('POST', f'{P}/assist/loops')))
+    assert body['dry_run'] is False
+    assert body['budget']['max_vlm_crops'] == 30
+    assert body['on_budget'] == 'complete'
+    batch = json.loads(next(r[2] for r in f.raw if r[1].endswith('/vlm/label_batch')))
+    assert 'h' in batch['crop_ids']  # the person's crop is offered to the VLM on purpose
+    ev = json.dumps(ph['evidence'])
+    assert 'budget_crops' in ev
+    assert 'queued' in ev
+    assert 'completed' in ev
+    assert 'lock' in ev
+
+
+def test_vlm_live_fails_when_the_vlm_overwrites_a_person_labelled_crop(fake, tmp_path):
+    _f, _proc, data, _log = _live(fake, tmp_path, _live_world(overwrites_human=True))
+    ph = by_name(data)['vlm_live']
+    assert ph['status'] == 'fail'
+    assert 'lock rule' in ph['message']
+
+
+def test_vlm_live_fails_when_the_loop_spends_past_its_budget(fake, tmp_path):
+    _f, _proc, data, _log = _live(fake, tmp_path, _live_world(spent=45))
+    ph = by_name(data)['vlm_live']
+    assert ph['status'] == 'fail'
+    assert 'budget' in ph['message']
+
+
+def test_vlm_live_fails_on_a_loop_that_ends_failed(fake, tmp_path):
+    _f, _proc, data, _log = _live(fake, tmp_path, _live_world(loop_states=('running', 'failed')))
+    ph = by_name(data)['vlm_live']
+    assert ph['status'] == 'fail'
+    assert 'failed' in ph['message']
+
+
+def test_vlm_live_cancels_a_loop_that_never_ends(fake, tmp_path):
+    routes = _live_world(loop_states=('running',) * 1000)
+    f, _proc, data, _log = _live(fake, tmp_path, routes, '--phase-timeout', '1')
+    ph = by_name(data)['vlm_live']
+    assert ph['status'] == 'fail'
+    assert 'not finished' in ph['message']
+    assert ('POST', f'{P}/assist/loops/L1/cancel') in f.requests

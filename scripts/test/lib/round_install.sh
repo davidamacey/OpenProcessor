@@ -116,7 +116,7 @@ ACCEPTANCE_OMIT_FRESH=upgrade_seed,upgrade_layout,upgrade_carry,installer_rerun,
 _acceptance_flags() {
     printf '%s\n' --with-library --exclude-class person
     [[ -n $(input_value OP_R3_VIDEO_DIR) ]] && printf '%s\n' --video-dir "$(input_value OP_R3_VIDEO_DIR)"
-    [[ -n $(input_value OP_R3_VLM_ID) ]] && printf '%s\n' --vlm-switch-id "$(input_value OP_R3_VLM_ID)"
+    [[ -n $(input_value OP_R3_VLM_ID) ]] && printf '%s\n' --vlm-switch-id "$(input_value OP_R3_VLM_ID)" --vlm-live "$(input_value OP_R3_VLM_ID)"
     [[ -n $(input_value OP_R3_METRICS_URL) ]] && printf '%s\n' --api-metrics-url "$(input_value OP_R3_METRICS_URL)"
     return 0
 }
