@@ -19,15 +19,19 @@ from typing import TYPE_CHECKING, Any
 
 from src.domain.fused_detector_config import render_fused_config
 from src.domain.job_failure import JobFailedError
+from src.domain.model_families import SERVED_ARCHITECTURES
 from src.services.models import model_folder
 from src.services.training.yolo_labels import render_labels_file
 from src.utils.atomic_write import atomic_write_bytes
+from src.utils.class_names import normalize_class_name
 
 
 if TYPE_CHECKING:
     from pathlib import Path
 
 REFUSED = 'model_refused'
+FAMILY_NOT_SERVED = 'family_not_served'
+CLASS_NAMES_INVALID = 'class_names_invalid'
 
 
 @dataclass(frozen=True)
@@ -43,12 +47,47 @@ def _refused(folder: Path, why: str) -> JobFailedError:
     return JobFailedError(REFUSED, f'{folder.name}: {why}')
 
 
+def refuse_family(architecture: str) -> JobFailedError | None:
+    """``family_not_served`` for an architecture the engine builds no template for, else ``None``.
+
+    The list is ``SERVED_ARCHITECTURES``, the one the Rust crate ``yolors`` is held to by
+    ``contracts/json/yolo_architectures.json``.
+    """
+    if architecture in SERVED_ARCHITECTURES:
+        return None
+    return JobFailedError(
+        FAMILY_NOT_SERVED,
+        f'the {architecture!r} family is not served; the engine serves {", ".join(SERVED_ARCHITECTURES)}',
+    )
+
+
+def _unusable_class_names(names: tuple[str, ...]) -> list[str]:
+    """The names that cannot be a registry class or a line of ``labels.txt``, and every name that folds to
+    the same slug as another: an empty name, edge whitespace, a character that does not print (a line
+    break included), a name with no letter or digit a-z, 0-9, and a duplicate under
+    :func:`normalize_class_name`, the one name-equality rule (class identity is the name)."""
+    unusable: list[str] = []
+    first_of: dict[str, str] = {}
+    for name in names:
+        slug = normalize_class_name(name)
+        if not name or name != name.strip() or not name.isprintable() or not slug:
+            unusable.append(name)
+        elif slug in first_of:
+            unusable += [] if first_of[slug] in unusable else [first_of[slug]]
+            unusable.append(name)
+        else:
+            first_of[slug] = name
+    return unusable
+
+
 def read_converted(folder: Path) -> ConvertedModel:
     """The facts of the converted model in ``folder``.
 
     Raises:
         JobFailedError: ``model_refused``: no manifest, a manifest whose numeric verification did
             not pass, a model that is not a detector, or one whose input is not a square image.
+            ``family_not_served``: an architecture the engine has no template for.
+            ``class_names_invalid``: a class name the registry or ``labels.txt`` cannot hold.
     """
     path = folder / model_folder.MANIFEST_FILE
     try:
@@ -59,13 +98,25 @@ def read_converted(folder: Path) -> ConvertedModel:
         raise _refused(folder, 'the converted weights did not pass verification')
     if manifest.get('task') != 'detect':
         raise _refused(folder, f'only detection models are served, got {manifest.get("task")!r}')
+    architecture = str(manifest.get('architecture'))
+    refusal = refuse_family(architecture)
+    if refusal is not None:
+        raise refusal
     shape = manifest.get('input_shape') or []
     if len(shape) != 3 or shape[1] != shape[2]:
         raise _refused(folder, f'expected a square [3, S, S] input, got {shape!r}')
     names = tuple(str(name) for name in manifest.get('class_names') or ())
     if not names:
         raise _refused(folder, 'the model has no class names')
-    return ConvertedModel(str(manifest.get('architecture')), names, int(shape[1]))
+    unusable = _unusable_class_names(names)
+    if unusable:
+        raise JobFailedError(
+            CLASS_NAMES_INVALID,
+            'these class names cannot be used (empty, edge whitespace, a character that does not print, '
+            'no letter or digit a-z or 0-9, or the same name as another once folded): '
+            + ', '.join(repr(name) for name in unusable),
+        )
+    return ConvertedModel(architecture, names, int(shape[1]))
 
 
 def install(

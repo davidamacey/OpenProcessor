@@ -15,6 +15,7 @@ from typing import Any
 
 import pytest
 
+from src.domain import model_families
 from src.domain.job_failure import JobFailedError
 from src.services.models import model_folder, native_export
 
@@ -97,6 +98,75 @@ def test_a_model_that_is_not_a_verified_detector_is_refused_and_leaves_nothing(
 
     assert refused.value.code == 'model_refused'
     assert not model_dir.exists()
+
+
+@pytest.mark.parametrize(
+    'architecture', ['yolov3', 'yolov6', 'yolov9', 'yolov10', 'yolo12', 'rtdetr', 'None', '']
+)
+def test_a_family_the_engine_has_no_template_for_is_refused_and_nothing_is_placed(
+    tmp_path: Path, architecture: str
+) -> None:
+    model_dir = tmp_path / 'models' / 'car'
+
+    with pytest.raises(JobFailedError, match='served') as refused:
+        _install(_built(tmp_path, architecture=architecture), model_dir)
+
+    assert refused.value.code == 'family_not_served'
+    assert 'yolo26' in str(refused.value), 'the words name the served list'
+    assert not model_dir.exists()
+
+
+@pytest.mark.parametrize('architecture', model_families.SERVED_ARCHITECTURES)
+def test_every_served_architecture_is_placed(tmp_path: Path, architecture: str) -> None:
+    _install(_built(tmp_path, architecture=architecture), tmp_path / 'models' / 'car')
+
+    assert (tmp_path / 'models' / 'car' / '1' / 'model.json').is_file()
+
+
+@pytest.mark.parametrize(
+    ('names', 'offending'),
+    [
+        (['car', 'Car'], 'Car'),
+        (['traffic light', 'traffic_light'], 'traffic_light'),
+        (['car', 'bus\n'], 'bus\n'),
+        (['car', ''], ''),
+        (['car', ' bus'], ' bus'),
+        (['car', 'bus '], 'bus '),
+        (['car', '...'], '...'),
+        (['car', '\u8f66'], '\u8f66'),
+        (['car', 'bu\x00s'], 'bu\x00s'),
+    ],
+    ids=[
+        'case',
+        'slug',
+        'newline',
+        'empty',
+        'lead-space',
+        'trail-space',
+        'no-slug',
+        'non-latin',
+        'control',
+    ],
+)
+def test_class_names_that_break_labels_or_fold_together_are_refused_and_listed(
+    tmp_path: Path, names: list[str], offending: str
+) -> None:
+    model_dir = tmp_path / 'models' / 'car'
+
+    with pytest.raises(JobFailedError) as refused:
+        _install(_built(tmp_path, class_names=names), model_dir)
+
+    assert refused.value.code == 'class_names_invalid'
+    assert repr(offending) in str(refused.value)
+    assert not model_dir.exists()
+
+
+def test_distinct_class_names_with_odd_but_valid_text_are_kept(tmp_path: Path) -> None:
+    model_dir = tmp_path / 'models' / 'car'
+
+    _install(_built(tmp_path, class_names=['traffic light', 'stop-sign', '3d_car']), model_dir)
+
+    assert (model_dir / 'labels.txt').read_text() == 'traffic light\nstop-sign\n3d_car\n'
 
 
 def test_a_missing_manifest_is_refused(tmp_path: Path) -> None:
