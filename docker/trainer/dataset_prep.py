@@ -112,6 +112,10 @@ def _resolve_aug_config(spec: JobSpec, text_classes: set[int]) -> Any:
     )
 
 
+class ClassRemapWriteError(RuntimeError):
+    """A whole-export run could not write ``class_remap.json``; it fails before it trains."""
+
+
 def prepare_dataset(spec: JobSpec) -> tuple[Path, set[int]]:
     """Materialize the data.yaml this run trains against.
 
@@ -119,7 +123,8 @@ def prepare_dataset(spec: JobSpec) -> tuple[Path, set[int]]:
 
     * subset run -> rewrite labels under ``<tmp>/subset`` (renumbered to
       ``0..N-1``) and use that data.yaml;
-    * whole-export run -> the export's own data.yaml, untouched;
+    * whole-export run -> the export's own data.yaml, untouched, and its ``class_remap.json``
+      (:class:`ClassRemapWriteError` when that cannot be written);
     * either, plus ``augmentation.enabled`` -> an augmented copy of the train
       split is written and a patched data.yaml points ``train:`` at it. The
       original data.yaml on disk is never modified.
@@ -145,7 +150,12 @@ def prepare_dataset(spec: JobSpec) -> tuple[Path, set[int]]:
         if not data_yaml_path.is_file():
             msg = f'export missing data.yaml at {data_yaml_path}'
             raise FileNotFoundError(msg)
-        write_full_class_remap(spec)
+        if write_full_class_remap(spec) is None:
+            msg = (
+                f'cannot write {spec.full_class_remap_path.name} for {spec.dataset_export_dir}: '
+                'promote refuses a run without it (the cause is logged above)'
+            )
+            raise ClassRemapWriteError(msg)
 
     text_classes = resolve_text_classes(spec, data_yaml_path)
     if text_classes:

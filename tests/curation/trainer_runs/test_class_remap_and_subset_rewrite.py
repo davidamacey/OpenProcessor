@@ -133,6 +133,22 @@ def test_class_remap_copy_reports_a_whole_export_run_missing_the_remap(
     assert not (save_dir / 'weights' / 'class_remap.json').exists()
 
 
+def test_a_whole_export_run_that_cannot_write_its_class_remap_fails_before_training(
+    export_dir: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Promote refuses a run with no class_remap.json, so the trainer fails the run at the point
+    the file cannot be written, naming the file, instead of training a model nobody can promote."""
+    monkeypatch.setattr(job_spec, 'TMP_ROOT', tmp_path / 'tmp')
+    registry = export_dir / 'class_registry.json'
+    payload = json.loads(registry.read_text())
+    del payload['export_id_map']  # an export that predates the dense-id remap
+    registry.write_text(json.dumps(payload))
+    spec = make_spec(dataset_export_dir=str(export_dir))
+
+    with pytest.raises(dataset_prep.ClassRemapWriteError, match=r'class_remap\.json'):
+        dataset_prep.prepare_dataset(spec)
+
+
 def test_write_full_class_remap_for_a_whole_export_run_with_a_registry_gap(
     export_dir: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
