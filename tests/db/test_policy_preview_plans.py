@@ -10,14 +10,13 @@ it is.
 
 from __future__ import annotations
 
-import asyncio
 import os
 from typing import TYPE_CHECKING, Any
 
 import psycopg
 import pytest
-from _item_read_support import PlanSession
-from _vector_world import WORLD_TABLES, _More, search_world_seed
+from _site_plan import run
+from _vector_world import WORLD_TABLES, search_world_seed
 from fixtures.seed_cache import Seed
 
 from src.db.repos.policy_preview_reads import preview_rows
@@ -62,20 +61,15 @@ def planner(pg: PgDatabase, request: pytest.FixtureRequest) -> Any:
         yield conn, world.project, world.item_space.id, world.item_space.vector_table
 
 
-class _Session(PlanSession):
-    async def execute(self, statement: Any, params: Any = None) -> Any:
-        return _More(await super().execute(statement, params))
-
-
 def _read(conn: psycopg.Connection[Any], project: Any, space: Any, table: Any, n: int) -> Any:
-    session = _Session(conn)
-    try:
-        rows = asyncio.run(
-            preview_rows(session, project, max_items=n, space_id=space, vector_table=table)
-        )
-    finally:
-        conn.execute('ROLLBACK')
-    return rows, session.plans
+    return run(
+        conn,
+        project,
+        lambda session: preview_rows(
+            session, project, max_items=n, space_id=space, vector_table=table
+        ),
+        entities=True,
+    )
 
 
 @pytest.mark.parametrize('n', [50, MAX_ITEMS])

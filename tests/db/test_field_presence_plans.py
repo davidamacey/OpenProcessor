@@ -13,7 +13,6 @@ and a second 100,000-item project that carries none, all analysed; no planner op
 
 from __future__ import annotations
 
-import asyncio
 import os
 import uuid
 from dataclasses import asdict, dataclass
@@ -21,13 +20,13 @@ from typing import TYPE_CHECKING, Any
 
 import psycopg
 import pytest
-from _item_read_support import PlanSession, seed_items
+from _item_read_support import seed_items
 from _plan_seed import probe_rows, projection_rows, score_rows
 from _research_seed import make_partition
+from _site_plan import run
 from _vector_world import (
     ROWS,
     WORLD_TABLES,
-    _More,
     _space,
     new_project,
     recipe_env,
@@ -67,16 +66,6 @@ class Ctx:
     vector_table: str | None
     carries: bool
     """Whether the project holds the fields (every probe answers ``True``), else none of them."""
-
-
-class _Result(_More):
-    def scalar(self) -> Any:
-        return self._rows.scalar_one()
-
-
-class _Session(PlanSession):
-    async def execute(self, statement: Any, params: Any = None) -> Any:
-        return _Result(await super().execute(statement, params))
 
 
 def _score_the_world(conn: psycopg.Connection[Any], world: World) -> uuid.UUID:
@@ -228,21 +217,19 @@ FIELDS = [
 
 def _run(conn: psycopg.Connection[Any], ctx: Ctx) -> tuple[dict[str, bool | None], list[str]]:
     fields = [*FIELDS, *([ctx.vector_field] if ctx.vector_field else [])]
-    session = _Session(conn)
-    try:
-        found = asyncio.run(
-            fields_present(
-                session,
-                ctx.project,
-                fields,
-                partition_id=ctx.partition,
-                vector_field=ctx.vector_field,
-                vector_table=ctx.vector_table,
-            )
-        )
-    finally:
-        conn.execute('ROLLBACK')
-    return found, session.plans
+    return run(
+        conn,
+        ctx.project,
+        lambda session: fields_present(
+            session,
+            ctx.project,
+            fields,
+            partition_id=ctx.partition,
+            vector_field=ctx.vector_field,
+            vector_table=ctx.vector_table,
+        ),
+        entities=True,
+    )
 
 
 def test_no_probe_reads_a_large_table_in_full_and_each_names_its_index(planner: Any) -> None:
@@ -289,14 +276,15 @@ def test_has_probe_predictions_reads_one_index_row(planner: Any) -> None:
     ``EXISTS`` (which plans as a scan of ``probe_predictions`` while other projects' rows come first)."""
     conn, contexts = planner
     for ctx in contexts:
-        session = _Session(conn)
-        try:
-            found = asyncio.run(has_probe_predictions(session, ctx.project))
-        finally:
-            conn.execute('ROLLBACK')
+        found, plans = run(
+            conn,
+            ctx.project,
+            lambda session, project=ctx.project: has_probe_predictions(session, project),
+            entities=True,
+        )
         if not SEED_PROJECT:
             assert found is ctx.carries
-        plan = session.plans[0]
+        plan = plans[0]
         assert 'Seq Scan on probe_predictions' not in plan, plan
         assert 'ix_probe_predictions_entropy' in plan or (
             not ctx.carries and 'ix_probe_predictions_project_id' in plan
@@ -308,14 +296,15 @@ def test_has_item_scores_reads_one_index_row(planner: Any) -> None:
     that carries none is read through the table's project index), not a plain ``EXISTS``."""
     conn, contexts = planner
     for ctx in contexts:
-        session = _Session(conn)
-        try:
-            found = asyncio.run(has_item_scores(session, ctx.project, 'mistakenness'))
-        finally:
-            conn.execute('ROLLBACK')
+        found, plans = run(
+            conn,
+            ctx.project,
+            lambda session, project=ctx.project: has_item_scores(session, project, 'mistakenness'),
+            entities=True,
+        )
         if not SEED_PROJECT:
             assert found is ctx.carries
-        plan = session.plans[0]
+        plan = plans[0]
         assert 'Seq Scan on item_scores' not in plan, plan
         assert 'ix_item_scores_score' in plan or (
             not ctx.carries and 'ix_item_scores_project_id' in plan
