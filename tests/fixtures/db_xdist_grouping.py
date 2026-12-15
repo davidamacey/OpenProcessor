@@ -15,11 +15,13 @@ workers and each one sorts by the same file, so the collections stay identical, 
 A file with no timing counts as the median timed file; without the durations file the order is
 unchanged. Order inside a file is kept.
 
-One file per recipe first: a seeded module's first test builds its seed (minutes for the large worlds) and
-every other file that declares the same recipe waits for that build on the recipe's lock, so when a
+One file per slow recipe first: a seeded module's first test builds its seed (minutes for the large worlds)
+and every other file that declares the same recipe waits for that build on the recipe's lock, so when a
 worker's next file is one of those the worker idles. After the sort, the first file of each recipe that no
-earlier file declares goes to the front, heaviest first, and every other file keeps its place behind them:
-the builds of every recipe start at once and the waiting files come last. A layered seed (``Seed.on``) counts
+earlier file declares goes to the front, in scheduled order, but only when the size log of an earlier run
+(``OP_TEST_DB_SIZE_LOG``, ``build_s`` per module) says its seed took ``SLOW_BUILD_S`` or more to build; a
+file with no such record keeps its place, so a light file never jumps ahead of a heavy one and a run with no
+log (or a warm cache, whose last lines say 0 s) keeps the heaviest-first order. A layered seed (``Seed.on``) counts
 under its parent until the parent has an earlier file: its file builds the parent on the way, so a later file
 of the parent has nothing to start. The order is a pure function of the collected modules and the durations
 file, so every worker computes the same one.
@@ -36,6 +38,7 @@ test that carries nothing but the ``db`` marker; a run without ``db`` tests, ``-
 from __future__ import annotations
 
 import json
+import os
 import statistics
 from collections.abc import Iterator
 from pathlib import Path
@@ -58,8 +61,14 @@ def selects_db(markexpr: str) -> bool:
 
 DURATIONS_FILE = '.test_durations_db'
 SEED_ATTRIBUTES = ('PG_SEED', 'PG_MODULE_OWN_SEED')
-"""The module attributes that declare a seed (``fixtures.seed_cache.Seed``): read by name, so this plugin\nneeds nothing of the cache but ``recipe_id`` and ``on``."""
+"""The module attributes that declare a seed (``fixtures.seed_cache.Seed``): read by name, so this plugin
+needs nothing of the cache but ``recipe_id`` and ``on``."""
 
+
+SIZE_LOG_ENV = 'OP_TEST_DB_SIZE_LOG'
+"""The file the wave run's modules append one JSON line to (``fixtures.seed_cache.append_size_line``)."""
+SLOW_BUILD_S = 60.0
+"""A seed that took this long to build leads; a quicker one is not worth moving ahead of heavier files."""
 
 SPLIT_DEFAULT = '.test_durations'
 """The file name of pytest-split's own default for ``--durations-path`` (``<cwd>/.test_durations``): the offline
@@ -91,6 +100,27 @@ def _file_seconds(config: pytest.Config) -> dict[str, float]:
     return seconds
 
 
+def _build_seconds(config: pytest.Config) -> dict[str, float]:
+    """``build_s`` of the latest size-log line of each module, by the module's name; empty without a log."""
+    log = os.environ.get(SIZE_LOG_ENV)
+    if not log or not Path(log).is_file():
+        return {}
+    latest: dict[str, float] = {}
+    for line in Path(log).read_text(encoding='utf-8').splitlines():
+        try:
+            entry = json.loads(line)
+        except ValueError:
+            continue
+        if 'build_s' in entry and 'module' in entry:
+            latest[entry['module']] = float(entry['build_s'])
+    return latest
+
+
+def _file_build_seconds(file: str, by_module: dict[str, float]) -> float:
+    dotted = file.removesuffix('.py').replace('/', '.')
+    return by_module.get(dotted, by_module.get(dotted.rsplit('.', 1)[-1], 0.0))
+
+
 @pytest.hookimpl(tryfirst=True)
 def pytest_configure(config: pytest.Config) -> None:
     if not selects_db(config.option.markexpr):
@@ -114,15 +144,20 @@ def _chain(seed: Any) -> Iterator[Any]:
     yield seed
 
 
-def first_file_per_recipe(files: list[str], declared: dict[str, list[Any]]) -> list[str]:
+def first_file_per_recipe(
+    files: list[str], declared: dict[str, list[Any]], build_s: dict[str, float]
+) -> list[str]:
     """``files`` (in their scheduled order) with the first file of each recipe moved to the front, in
-    scheduled order; the rest keep their places. A file claims the recipes of its seeds and of the parents
-    of those; it leads when one of its own seeds is not claimed yet."""
+    scheduled order, when its seed is slow (``build_s`` of the file is ``SLOW_BUILD_S`` or more); the rest
+    keep their places. A file claims the recipes of its seeds and of the parents of those; it leads when
+    one of its own seeds is not claimed yet and it is slow."""
     claimed: set[str] = set()
     leading: list[str] = []
     for file in files:
         seeds = declared.get(file, [])
-        if any(seed.recipe_id not in claimed for seed in seeds):
+        if build_s.get(file, 0.0) >= SLOW_BUILD_S and any(
+            seed.recipe_id not in claimed for seed in seeds
+        ):
             leading.append(file)
         claimed.update(layer.recipe_id for seed in seeds for layer in _chain(seed))
     lead = set(leading)
@@ -141,5 +176,7 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
     declared: dict[str, list[Any]] = {}
     for item in items:
         declared.setdefault(item.nodeid.split('::', 1)[0], _declared_seeds(item))
-    place = {file: n for n, file in enumerate(first_file_per_recipe(files, declared))}
+    by_module = _build_seconds(config)
+    build_s = {file: _file_build_seconds(file, by_module) for file in files}
+    place = {file: n for n, file in enumerate(first_file_per_recipe(files, declared, build_s))}
     items.sort(key=lambda item: place[item.nodeid.split('::', 1)[0]])

@@ -40,7 +40,6 @@ if TYPE_CHECKING:
     from types import ModuleType
 
 SERVER_URL_ENV = 'OP_TEST_SEED_SERVER_URL'
-SIZE_LOG_ENV = 'OP_TEST_DB_SIZE_LOG'
 DEFAULT_CACHE_GB = 110.0
 """1.25 times the working set of one run after plan 27's lane D2 (about 86 GiB: 105 seeds, the identical
 worlds built once). Never below 1.25 times the working set: every full run touches every seed once, so a cap
