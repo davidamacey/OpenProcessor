@@ -4,6 +4,10 @@ Status: **plan only; the owner answered every question (section 3) on 14 Dec 202
 at `7df2d2306e`; revised the same day after an independent review (section 7), then from the owner's answers and his
 direction on speed (maximum parallel lanes, tests in rounds only, coding through tag in about 2 to 3 days), names
 re-read at `430cd60681`. Merged since: plans 21 to 24 and lanes Q1, Q2a, Q2b, Q2c, Q7, Q10 and Q11 of plan 24 (`int/v080` at `5155532537`).
+Reviewed a second time the same day against the code at `978724f467` (section 8): names corrected, two cards split,
+the DeepStream delete given a card (DS1), an end-to-end proof named for every user flow, and, on the owner's
+direction, every example and measured row before the tag made a short proof with one named preliminary speed check
+(S0).
 
 The round is planned in four files. Each stands alone for the lane that reads it:
 
@@ -11,7 +15,7 @@ The round is planned in four files. Each stands alone for the lane that reads it
 |---|---|
 | this file (21) | the goal, the traceability of every open item, the owner questions, the waves, the test and close-out sequence, effort and critical path |
 | [22_plugin_detectors_plan.md](22_plugin_detectors_plan.md) | your own YOLO detector as a pipeline stage (design and lanes PD0 to PD4) |
-| [23_feature_lane_cards.md](23_feature_lane_cards.md) | the feature lanes F1 to F19 and A0, A1 (camera RAW, face filters in projects, tracker, sharing screens, issue tests, the auto-label review, the car-wheel example, the move to a bucket, captions, processing plans, the API cleanup) and the rules every lane follows |
+| [23_feature_lane_cards.md](23_feature_lane_cards.md) | the feature lanes F1 to F19, A0, A1 and DS1 (camera RAW, face filters in projects, tracker, sharing screens, issue tests, the auto-label review, the car-wheel example, the move to a bucket, captions, processing plans, the API cleanup) and the rules every lane follows |
 | [24_repo_quality_plan.md](24_repo_quality_plan.md) | repo quality lanes Q1 to Q11b and the little-details lanes LD1 to LD6 (database queries, dead code and baselines, whole-repo hooks, docs, small leftovers, the old plans of OQ9, the real-VLM acceptance phase) |
 | [15_plates_vehicles_privacy_plan.md](15_plates_vehicles_privacy_plan.md) section 14 | vehicle following, held until after 0.8.0 (the cards F10 and F11 kept whole) |
 
@@ -27,7 +31,11 @@ every test tier, and is ready for end-to-end benchmarking. The repo is professio
 code, then clean, then one full test round (with the Mac and phone tiers), then one fix round, then the final build,
 installs and the upgrade from 0.7.0, then benchmarks. Speed (owner, 14 Dec 2026, binding): as many lanes in parallel
 as disjoint files allow, tests in rounds only, coding through tag in about 2 to 3 days. The API may break: no
-unneeded routes, no legacy request flags (OQ1). Nothing is pushed or published without the owner's yes.
+unneeded routes, no legacy request flags (OQ1). Short proofs (owner, 14 Dec 2026, binding): every example, training
+run and measured row before the tag is small and quick (a public COCO subset of tens to a few hundred photos, a
+training run of minutes) and passes when the chain completes with sane non-zero numbers; no accuracy target, no soak
+and no long benchmark before the tag; one short preliminary speed check (S0, section 5) gives early numbers. Nothing
+is pushed or published without the owner's yes.
 
 **Not in this round** (owner, 12 and 14 Dec 2026): phone on-device processing, the Mac desktop app, a memory from a
 selection, expressions in memories, the photo-app gaps (phone timeline, partner photos, year/month/day folders, the
@@ -58,14 +66,14 @@ Comments are public: no private names, no lane codes, no product comparisons.
 | #498 live check of a real catalog VLM | valid; today `OP_R3_VLM_ID` only switches the VLM and checks health (the labeling phase uses the `env` endpoint, the loop phase is a dry run) | LD6 adds an acceptance phase `vlm_live` (real labeling and a real budgeted loop on the switched catalog model); the `acceptance` tier runs it in R; close at C6 only from that evidence | "Done: the release acceptance run on the 0.8.0 images switched to a catalog VLM, labeled public COCO items with it and ran a budgeted assist loop to its end; the budget stop, the recorded states and the lock rule (an item a person labelled first stayed unchanged) held. Closing." |
 | #513 OS-8, FE-6, T-6 | OS-8 obsolete; FE-6 and T-6 valid | comment now; LD4; close at C6 | now: "OS-8 is obsolete: it measured failure paths of a search service that no longer exists (all records are in PostgreSQL since 0.7.0). FE-6 and T-6 are being done for 0.8.0." At close: "FE-6 and T-6 are done in 0.8.0 (a memory bar on the long-scroll pager and a deterministic timing for the first-come-first-served test). Closing." |
 | #510 small GPU profile on a 12 GB card | valid, test work | C2 row on GPU 1 (12 GB); close at C6 | "Verified on a 12 GB card with the 0.8.0 images: the live suite and the GPU tests pass with the small profile; the memory table is on the sizing page. Closing." |
-| #509 processing plans P2 to P4 | P1 built; legacy flags remain | **in 0.8.0, breaking (OQ1)**: F19a, F19b, F19c; close at C6 | "Done in 0.8.0. `/analyze` and `/analyze/batch` take a processing plan (named branches, with optional `if_detected` conditions), and core `/ingest`, `/ingest/batch` and `/ingest/directory` take the same `processing` stage choice as the project upload routes. The legacy request flags (`include_embedding`, `include_face_embeddings`, `enable_ocr`, `enable_detection`, `enable_faces`, `enable_clip`, `detect_near_duplicates`, `defer_heavy_ops`) are removed with no compatibility period; the upgrade notes show the old and the new request for each route. The curation policy plan is each project's stored processing choice. Before and after speed rows are in the release benchmarks. Closing." |
-| #512 assist-loop review queue, metrics, measured rate | loop built; no queue or metrics route; `assist_loop_reviews` has no writer | **in 0.8.0 (OQ2)**: F14, F15; the rate in C2; close at C6 | "Done in 0.8.0. A loop run has a review queue (verify, and a blind audit that never shows the machine's class); decisions are written as one label operation and never overwrite a locked item; a metrics route reports labels per hour, crops per label, the precision against the blind audit with its Wilson interval and the review minutes per 100 labels. Cropwright shows the queue and the metrics in the auto-label loop panel. The numbers measured on public COCO are in docs/research/assist_loop_rate.md. Closing." |
+| #509 processing plans P2 to P4 | P1 built; legacy flags remain | **in 0.8.0, breaking (OQ1)**: F19a, F19b, F19c; close at C6 | "Done in 0.8.0. `/analyze` and `/analyze/batch` take a processing plan (named branches, with optional `if_detected` conditions), and core `/ingest`, `/ingest/batch` and `/ingest/directory` take the same `stages` choice as the project upload routes. The legacy request flags (`include_embedding`, `include_face_embeddings`, `enable_ocr`, `enable_detection`, `enable_faces`, `enable_clip`, `detect_near_duplicates`, `defer_heavy_ops`) are removed with no compatibility period; the upgrade notes show the old and the new request for each route. The curation policy plan is each project's stored processing choice. Before and after speed rows are in the release benchmarks. Closing." |
+| #512 assist-loop review queue, metrics, measured rate | loop built; no queue or metrics route; `assist_loop_reviews` has no writer | **in 0.8.0 (OQ2)**: F14, F15; the rate as a short row in C2; close at C6 | "Done in 0.8.0. A loop run has a review queue (verify, and a blind audit that never shows the machine's class); decisions are written as one label operation and never overwrite a locked item; a metrics route reports labels per hour, crops per label, the precision against the blind audit with its Wilson interval and the review minutes per 100 labels. Cropwright shows the queue and the metrics in the auto-label loop panel. The numbers of a small run on public COCO are in docs/research/assist_loop_rate.md. Closing." |
 | #514 training family registry and single-class exporter | registry for serving exists; training is YOLO26 only | **later (OQ3)**: comment in wave 0 | "Moved to a later release. 0.8.0 serves your own YOLOv5, v8, 11 and 26 detectors; training stays on YOLO26. The later scope also covers training other model types, such as a face detector and a face recognition model, each with its own design." |
 | #483 S3-compatible storage | backend built and tested; the move command and a two-host run missing | **in 0.8.0 (OQ6)**: F17a, F17b; the two-host run in C2; close at C6 | "Done in 0.8.0. The S3 backend ships and is tested in the live S3 tiers. `./openprocessor storage move --to s3://<bucket>` copies an install's local store into a bucket, verifies every object against its SHA-256, switches the install only after a clean verify and resumes after an interruption; no database row changes. A two-host run (API and database on one host, workers and training on the other, sharing only the bucket, the database and the broker) ingested, trained, exported and promoted. Closing." |
 | #507 optional CUDA MPS overlay | conditional by its own rule | C8 (benchmark 1b decides) | at C8: close as not needed if the GPU is at least 80 % busy and queue time under 20 %; else keep with the numbers |
 | #506 public benchmark ladders | valid | C8; publish on the owner's yes | no comment until published |
 | #367 second segmenter backend | valid, new feature | **later (OQ4)**: comment in wave 0 | "Moved to a later release. SAM 3 stays the open-vocabulary segmenter in 0.8.0; the likely second backend is a model of the YOLO segmentation family." |
-| #84 car-wheel teacher-student example | profile, pack, bake-off profile, 60-photo script to the export, offline walk exist; no train, promote or compare step, no results | **in 0.8.0 (OQ5)**: F16a, F16b; tier `example-wheel` in R; the full size in C8; close after C8 | "Done in 0.8.0. The car-wheel example runs end to end from a clean project on public COCO: SAM 3 finds the wheels, the boxes are exported as a one-class dataset, a YOLO26n wheel detector is trained and promoted, and it is compared with the SAM 3 labels on a held-out set (the table is in docs/PERFORMANCE.md and the wheel guide). The release test round runs a small version of it every release. Closing." |
+| #84 car-wheel teacher-student example | profile, pack, bake-off profile, 60-photo script to the export, offline walk exist; no train, promote or compare step, no results | **in 0.8.0 (OQ5)**: F16a, F16b; tier `example-wheel` in R (one small size, minutes); close at C6 | "Done in 0.8.0. The car-wheel example runs end to end from a clean project on a small public COCO subset: SAM 3 finds the wheels, the boxes are exported as a one-class dataset, a YOLO26n wheel detector is trained for a few minutes and promoted, it is compared with the SAM 3 labels on a held-out set and it answers a detection request (the small table is in the wheel guide; it is an example, not a benchmark). The release test round runs it every release. Closing." |
 | #406 visual judge calibration | not done (2.1a) | **OQ7**: milestone removed, comment in wave 0 | table 2.1a |
 | #400 attribute-signal layer | research, parked | **OQ7** | none |
 | #398 detector-class roots, hold-back guard | not done (2.1a) | **OQ7**: milestone removed, comment in wave 0 | table 2.1a |
@@ -93,15 +101,15 @@ research milestone; v0.10.0, where triage once put them, is closed). The coordin
 |---|---|
 | A1 camera RAW: R2 decode in the frame engine, R3 hybrid, R4 docs (plan 08) | F1, F2, F6 |
 | plan 08 S1 format set, S2 format sweep, M1 memory formulas, M2 (only if its row is red), wave W8 rows | F3, F4, F5, M2 on evidence after C2, C2 rows |
-| A2 face filters in labeling projects (plan 17 CQ15) | F7 |
+| A2 face filters in labeling projects (plan 17 CQ15) | F7a, F7b |
 | A3 tracker exporter rectangular buckets (TK8b) | F8 |
 | A4 tracker adopted values (TK9), after the comparison run | C3, then F9 |
 | A5 plug-in detectors, YOLO family (plan 13 VC10 re-scoped) | plan 22: PD0 to PD4, rows PD-W1 to PD-W6 in C2 |
 | plan 15 PV6 vehicle following, PV7's following redaction, PV9's Following screen, rows W1, W3, W4, W6, W7 | **held until after 0.8.0 (OQ11)**: the cards F10 and F11 are kept whole in plan 15 section 14; no row runs in this round |
 | #509 processing plans, the API surface (OQ1) | F19a, F19b, F19c; A0, A1-1, A1-2 |
-| #512 loop review and metrics (OQ2), #84 car-wheel example (OQ5), #483 the move to a bucket (OQ6), captions (OQ10) | F14, F15; F16a, F16b; F17a, F17b; F18 |
+| #512 loop review and metrics (OQ2), #84 car-wheel example (OQ5), #483 the move to a bucket (OQ6), captions (OQ10) | F14, F15; F16a, F16b; F17a, F17b; F18a, F18b |
 | plan 14 rows R2b, R3 (captures), R4, R5, R6, R8 (the NVIDIA sample loads), R9, R10, R11, the public truth sets and TrackEval, and the reference fixtures of the third-party trackers | C3; the fixture generator is an owner item (section 3, owner items) |
-| plan 07 L6 (delete the DeepStream video services after the video gate), live rows E1 to E6 | C4, C6 |
+| plan 07 L6 (delete the DeepStream video services after the video gate), live rows E1 to E6 | C4, then card DS1 (plan 23) if it passed; C6 |
 | plan 18 M1 and M2 at scale, fix lanes after measurement | C8 (Locust row 3); fix lanes only from that evidence |
 | plan 20 the full round | step R |
 | plan 13 VC10 card text stale | PD4 |
@@ -125,7 +133,7 @@ research milestone; v0.10.0, where triage once put them, is closed). The coordin
 | B13 after-0.8.0 features | not in this round (section 1) |
 | B14 photo-app gaps | not in this round |
 | B15 Rust rewrite of the whole server: parked | not in this round |
-| B16 DeepStream deletion after the video gate | C4 |
+| B16 DeepStream deletion after the video gate | C4, DS1 |
 | B17 about 90 (counted now: 121) `tests/db` files with local plan helpers | Q2a, Q2b, Q2c, Q2d |
 | B18 OCR precision rule | decided 14 Dec (FP16 allowed with the accuracy warning; `auto` stays FP32); measured comparison in C2 |
 | B19 phone references, sharing screens, pip-audit | decided 14 Dec: LD3, F12, LD2 |
@@ -193,7 +201,7 @@ decision log entries are done or superseded; the old ledger sections are superse
 | Task | Lands in |
 |---|---|
 | 1 camera RAW | F1 to F6 |
-| 2 face filters in projects | F7 |
+| 2 face filters in projects | F7a, F7b |
 | 3 plug-in detectors | plan 22 |
 | 4 tracker TK8b | F8 |
 | 5 tracker TK9 | C3, F9 |
@@ -208,7 +216,7 @@ decision log entries are done or superseded; the old ledger sections are superse
 | 14 portrait storyboard side bars | code makes tall tiles with no padding (`storyboard_files.py` `layout`); C6 browser row checks the screen; a red goes to a fix lane |
 | 15 blur and sharpness calibration on real photos | **matches prior art, no card (OQ10)**: the measure is the variance of the Laplacian (`lap_sums` in `engine/crates/frame_engine/kernels/prep.cu`, `sharpness_from_sums` in `src/domain/quality_signals.py`) on a 1,024 px long edge, which also keeps film grain from scoring as detail (`engine/crates/frame_engine/tests/signals_grain.rs`); per-face sharpness (`face_sharpness`); a coarse focus grid with a subject-against-background rule (`src/domain/focus_grid.py`, `src/domain/blur_cause.py`, migration `0085_culling_faces_and_focus`), so a sharp subject on a soft background is not called blurry; a library-tunable limit (`DEFAULT_BLUR_MAX = 60`, `culling_profile`). Prior art: digiKam's Image Quality Sorter scores blur from a local Laplacian edge map with user-tuned thresholds (https://docs.digikam.org/en/maintenance_tools/maintenance_quality.html); PhotoPrism's quality score uses no sharpness measure (https://docs.photoprism.app/user-guide/organize/review/); Immich has no blur feature (open discussions such as https://github.com/immich-app/immich/discussions/10051); variance of the Laplacian is a standard focus measure, best at low noise (Pertuz, Puig and Garcia, Pattern Recognition 46(5), 2013). The one limit, a threshold fitted by share and not by judged severity (`docs/research/sharpness_thresholds.md`, no judged blur set under an allowed licence), is the limit prior art has too, and the tunable `blur_max` is its documented answer |
 | 16 MobileCLIP utility keep-out below the album bar | **accepted as the model's limit (OQ10)**: 0.909 against the 0.95 bar (the old tracker's row; the measured MobileCLIP utility cuts are in `docs/research/event_meanings_thresholds.md`); Q8 writes it in the memories guide and that research note; no code |
-| 17 idle-time captions decision | **made in the background (OQ10)**: F18 (no caption model or job exists today) |
+| 17 idle-time captions decision | **made in the background (OQ10)**: F18a, F18b (no caption model or job exists today) |
 | 18 sentence language from understand into search | **no special handling (OQ10)**: today `src/domain/query_language.py` detects the sentence language, `src/services/library/understand.py` returns it (`Understood.language`) and `search_text` in `src/services/library/search_language.py` takes it instead of detecting again; nothing to add |
 | 19 VectorChord prefilter with row security test | F13 |
 | 20 phone finish step on S3 for a 4 GiB file | C2 measurement row; a miss goes to a fix lane |
@@ -282,18 +290,26 @@ them. The question texts are kept short here; the old recommendations are supers
 | # | Question | Answer | Where it lands |
 |---|---|---|---|
 | OQ1 | #509: request-driven processing plans on `/analyze` and core `/ingest`, legacy request flags removed | **In 0.8.0; break the API** ("break the api, don't have unnecessary api endpoints, we need a clean project"): no deprecation period, no shim. Plus an audit of the whole API surface with the unneeded routes deleted | F19a, F19b, F19c (plan 23); A0 audit and A1 cleanup (plan 23); the breaking changes listed for users in Q9's upgrade notes |
-| OQ2 | #512: assist-loop review queue, metrics, measured rate | **In 0.8.0**, with the Cropwright screen, so that the loop works and is shown properly | F14 (server), F15 (screen); the measured rate in C2; the owner's one-hour blind audit (owner item) |
+| OQ2 | #512: assist-loop review queue, metrics, measured rate | **In 0.8.0**, with the Cropwright screen, so that the loop works and is shown properly | F14 (server), F15 (screen); the measured rate as a short row in C2; the owner's short blind audit (30 or more items, about ten minutes; owner item) |
 | OQ3 | #514: training more model families, single-class exporter | **Later.** Later scope also covers training other model types (a face detector, a recognition model and the like) | comment in 2.1 |
 | OQ4 | #367: a second segmenter backend | **Later.** SAM 3 stays the open-vocabulary segmenter; a later second backend is likely the YOLO segmentation family | comment in 2.1 |
-| OQ5 | #84: the car-wheel example | **In 0.8.0**, in the codebase as the end-to-end example **and** a test script: auto-segment, label, train, on public COCO only | F16a, F16b; tier `example-wheel` in R (small size); the full size in C8 |
+| OQ5 | #84: the car-wheel example | **In 0.8.0**, in the codebase as the end-to-end example **and** a test script: auto-segment, label, train, on public COCO only | F16a, F16b; tier `example-wheel` in R (one small size: 200 train and 50 held-out photos, a training run of minutes); no larger run in this release |
 | OQ6 | #483: the local-to-bucket move and a two-host run | **In 0.8.0** | F17a, F17b; the two-host run in C2 |
 | OQ7 | research issues #406, #398, #365, #347 | **Check the code**: close what is done, move the rest off 0.8.0 | checked: none is done (table 2.1a); milestone removed, comments posted in wave 0 |
 | OQ9 | the three old design plans | **Delete only if outdated; keep any whose techniques are still in the code or worth reviewing** | per-plan verdict in plan 24 card Q11: keep `gpu_decode_plan.md`, delete the other two after the listed repoints (lane Q11b, wave 1) |
-| OQ10 | four library refinements | Follow industry practice and successful projects. MobileCLIP utility keep-out 0.909 against the 0.95 bar: **accepted as the model's limit**, documented, no work. Captions: **made as a background task** (not built today). Sentence language into search: **no special handling**. Blur and sharpness: **prior-art check**, a card only for a real gap | captions: F18; keep-out sentence: Q8; sentence language: nothing (section 2.6, task 18); blur: matches prior art, no card (section 2.6, task 15) |
+| OQ10 | four library refinements | Follow industry practice and successful projects. MobileCLIP utility keep-out 0.909 against the 0.95 bar: **accepted as the model's limit**, documented, no work. Captions: **made as a background task** (not built today). Sentence language into search: **no special handling**. Blur and sharpness: **prior-art check**, a card only for a real gap | captions: F18a, F18b; keep-out sentence: Q8a; sentence language: nothing (section 2.6, task 18); blur: matches prior art, no card (section 2.6, task 15) |
 | OQ11 | vehicle following without the staged drive | **Hold: not in 0.8.0.** Following ships with the owner's staged follow drive (W4), after the release | F10 and F11 moved to plan 15 section 14; nothing of following in this round |
 | OQ12 | plan 22 PD-Q1, own plate detectors | People bring **any** compatible detector (plates, objects, ...), upload it, it converts, they detect with it **in the library and in projects**. The privacy stage itself stays fixed (PD-Q1 (a)) | plan 22: library use proven in PD2's tests and row PD-W7 |
 | OQ13 | the fresh-clone check | **Yes** | G0 step 4 |
 | OQ15 | the tag and the Mac and iPhone run | The Mac Studio is reachable on the same ssh and the owner plugs the phone in, so the Mac tiers and the iPhone re-test **run in the round**; the tag waits for them | Mac tiers in R (track `mac`), the iPhone re-test in C6; the Mac slot is booked with the peer session over relay |
+
+**Owner direction after the answers (14 Dec 2026, binding):** the car-wheel example and every training example or
+measured row are simple, clean and short: a small public COCO subset, a training run of minutes, pass when the chain
+completes (auto-segment, label, export, train, promote, infer with the new model, results visible) with sane non-zero
+metrics; no accuracy target, no long run. The same for the two-host S3 run, the assist-loop rate, the captions row
+and the other C2 rows. No soak and no long benchmark before the tag (C8 stays after it), but one short preliminary
+speed check from the start of the work (S0, section 5). The plans are developed fully so that many agents code in
+parallel.
 
 **Decided from the standards, not asked:** the retired-settings cut line of code_cleanup L8 (delete every name retired
 before 0.7.0) and marking row-security helper functions `LEAKPROOF` where shown safe (plan 24 card Q3b). The library
@@ -301,10 +317,25 @@ scan bound gets a test and docs but no new cap (plan 24 LD1).
 
 **Owner items (actions, not decisions):** the iPhone UDID, the Apple team id and the cabled phone (before R's Mac track
 and C6); the third-party tracker reference generator (refused to agents; before C3, else C3 runs without those rows and
-says so); one hour of blind-audit review in the F15 screen on the C2 loop run (#512's precision and review minutes);
+says so); a short blind-audit review in the F15 screen on the C2 loop run (30 or more items, about ten minutes:
+#512's precision and review minutes);
 approving any push (CI on `int/**`); installing packer (sudo); the delete list of scratch folders and the image
 `op-local/openprocessor-postgres:fix`; the changed-file repair on the owner library (after C6); the staged follow
 drive W4 (after the release, with following).
+
+**Three short decisions the second review needs from the owner** (each has a default the plan follows until he says
+otherwise):
+
+1. **The `/v1` copies of the core routes.** No app, phone, CLI or script calls them; only tests and three docs
+   pages do. Recommended and planned: delete them (A0 confirms with the list; F19b and A1 delete only after the
+   owner's yes).
+2. **Adding your own detector on a library-only install.** The converter worker starts only with the `trainer` tier
+   today, so a library-only install answers "worker not running" to an upload. Recommended: start it on every
+   install (LD1 item 4, about an hour; a larger download for library-only installs). Without a yes the page tells
+   the person to add the `trainer` tier.
+3. **If the video gate (C4) passes late.** Deleting the DeepStream services (DS1) touches about a hundred files.
+   Planned: it runs in wave 3 only if C4 passed before wave 3 starts. If the verdict comes later, recommended: do
+   it right after the tag, not in the fix round (it would add reruns of the install and image tiers).
 
 ## 4. Principles of the order
 
@@ -327,6 +358,9 @@ drive W4 (after the release, with following).
   test round; a red whole-repo hook blocks the next wave until one fix lane clears it.
 - **Every card stands alone** for a fresh agent: the files it owns, names read from the code, the red test first, the
   light checks, the done line. A card reads another lane's code only if that lane is in an earlier wave.
+- **Short proofs before the tag, benchmarks after** (owner, 14 Dec 2026, binding). No card and no row of G0, R, C2
+  or C6 is a long run: a training run is minutes, a measured row is minutes on one card on a small public set, and
+  the only speed numbers before the tag are the preliminary check S0 (section 5). Anything longer is step C8.
 - **Tests run in rounds, never per commit or per lane.** A lane runs light checks only: the unit and contract tests of
   the files it touches and `scripts/dev/lane_check.sh` (plan 23 section 2). The coordinator merges lanes in batches and
   runs the offline guard tests and both hook stages on all files after each batch (no stack). The full test work is **one gate (G0) and one full
@@ -342,8 +376,15 @@ drive W4 (after the release, with following).
   rows run after it merges.
 - Generated files (`contracts/`, the ratchet baselines, `head.sql`) are regenerated by the coordinator at merge, not
   hand-merged.
-- Models: Opus for planning, review and the risky lanes the cards name (A0, Q6, and the reviews of PD0, F7, F14, F17a,
-  F17b, F19a, C7); Sonnet for implementation; Haiku for mechanical work.
+- Models: Opus for planning, review and the risky lanes the cards name (A0, Q6, and the reviews of PD0, F7a, F14,
+  F17a, F17b, F19a, DS1, C7); Sonnet for implementation; Haiku for mechanical work.
+- **Migrations and the schema dump.** A lane with a migration hands back with one known red
+  (`tests/codegen/test_schema_dump_at_head.py`, plan 23 section 2), because the dump needs a migrated database. After
+  each merge batch that brought a migration the coordinator chains the revisions, sets `HEAD` in
+  `tests/db/_schema_head.py`, runs `scripts/codegen/dump_schema.py --compose-project <a migrated postgres-only stack>`
+  once and commits the three in the merge. `scripts/dev/lane_check.sh` (lane `v8-standards`) must accept that one red
+  for a migration lane, or those lanes cannot hand back green: the coordinator settles this with that lane before
+  wave 1 (F18a has a migration; F14 and F7a may).
 
 ## 5. Waves, gate, round and close-out
 
@@ -362,12 +403,29 @@ plan 22, 23 or 24 as named.
 | GitHub: close #499; comment #513 (OS-8); the OQ3, OQ4 comments; the OQ7 comments and milestone removals of table 2.1a | coordinator with `gh` | | open |
 | Copy the phone references to the host's test inputs folder (before LD3 merges) | coordinator | nothing | open |
 | Build the images once from the head the cleanup lanes leave, for C3 and C4; fetch the tracker truth sets and TrackEval | coordinator | the cleanup lanes merged | open |
+| **S0, first run:** the preliminary speed check (below) on those images, so the round has a "before" | coordinator, about 20 min, one card | the images | open |
+| Settle with lane `v8-standards` that `scripts/dev/lane_check.sh` accepts the one known red of a migration lane (section 4) | coordinator | | open |
+| The owner's three short decisions of section 3 (`/v1` copies, the converter worker on every install, DS1 if C4 is late) | owner | | open; the defaults apply until answered |
+
+**S0, the preliminary speed check** (coordinator; about 20 minutes a run; one card; existing harness only; not a
+gate). Two parts: (a) per-model time: the device test `engine/crates/frame_engine/tests/permodel_timing_device.rs`
+with `OP_PERMODEL_BUDGET_MS=5000` (each model at batch 1 and 8, native and TensorRT where an engine for that card
+exists), on GPU 1; (b) photo in to stored: `scripts/bench/ingest_sweep_suite.py --phases env,sweep` with one sweep
+point (`32x4`) on the public `coco_bench_2000` set against one stack, on the same card each time. It runs three
+times: on the wave-0 images (now), on the round's images after R's stack tiers end (the stack is still up), and on
+the C6 install. It records images per second, p50 and p99, failed 0, the per-model milliseconds per image, the host
+load and the commit, into `<round folder>/speed_prelim/` and one dated private table. The numbers are marked
+preliminary (the host is not quiet) and never go into `docs/PERFORMANCE.md`; a drop of more than 20 % against the
+first run is reported to the owner and read in C1. F19's "before" and "after" rows are these runs. The real
+benchmarks are step C8, after the tag.
 
 ### Wave 1 (all at once, on the cleaned tree; about 6 to 7 hours wall)
 
 Rust slots: F1 and F2 build first; PD1 and F8 have small Rust tests and build in the third slot, after their Python
 parts. LD2 merges first (the `rawpy` pin F2's tests need; the coordinator installs new pins into the shared `.venv`).
-F1 merges before F2. PD1 and PD2 start when PD0's findings are applied (the first hour or two).
+F1 merges before F2. PD1 and PD2 start when PD0's findings are applied (the first hour or two). A0 commits the `/v1`
+verdict and the routes F19 changes in its first hour. Lanes with a migration: F18a (always), F14 (only if a plan test
+asks for an index). Plan 23 section 4 lists every file two lanes touch and the order.
 
 | Lane | Card | Model, effort | Hours | Rust |
 |---|---|---|---|---|
@@ -379,14 +437,14 @@ F1 merges before F2. PD1 and PD2 start when PD0's findings are applied (the firs
 | F8 tracker exporter rectangular buckets | plan 23 | Sonnet medium | 3 | slot 3 (small) |
 | F12 sharing screens linked | plan 23 | Sonnet medium | 3 | |
 | F13 issue tests and DB details | plan 23 | Sonnet medium | 3 to 4 | |
-| F14 assist-loop review queue and metrics, server (Opus review) | plan 23 | Sonnet high | 5 | |
+| F14 assist-loop review queue and metrics, server (Opus review) | plan 23 | Sonnet high | 5 to 6 | |
 | F16a car-wheel example script, manifests, dry run | plan 23 | Sonnet medium | 3 to 4 | |
 | F17a storage move, the Python half | plan 23 | Sonnet high | 4 | |
-| F18 captions in the background | plan 23 | Sonnet medium | 5 | |
+| F18a captions in the background, the server | plan 23 | Sonnet high | 5 to 6 | |
 | PD1 served family list, refusals, executor rule pinned | plan 22 | Sonnet high | 4 | slot 3 (small) |
 | PD2 detector catalogue, the leak closed, library use | plan 22 | Sonnet high | 4 | |
 | Q11b old-plan repoints and two deletes (OQ9) | plan 24 | Sonnet low | 2 | |
-| LD1 install, deploy and jobs details | plan 24 | Sonnet medium | 3 | |
+| LD1 install, deploy and jobs details (item 4 only on the owner's yes) | plan 24 | Sonnet medium | 3 | |
 | LD3 phone references and hint kinds | plan 24 | Sonnet medium | 3 | |
 | LD4 test-integrity details, #513 | plan 24 | Sonnet medium | 3 to 4 | |
 | LD6 real catalog VLM acceptance phase (#498) | plan 24 | Sonnet medium | 3 | |
@@ -397,39 +455,48 @@ first, else C3 runs without those rows and says so.
 
 ### Wave 2 (each lane starts when the lanes it names merged; about 6 hours wall)
 
-Rust slots: F19b, A1-1 and F5; `v8-ds-delete` (only if C4 passed) when one of them merges.
+Rust slots: F19b and F5 (two of the three; A1-1 has no Rust part, because F19b removes the Rust front's two `/v1`
+routes when A0's list deletes the twins).
 
 | Lane | Starts after | Card | Model, effort | Hours | Rust |
 |---|---|---|---|---|---|
 | F3 format set | F2 | plan 23 | Sonnet medium | 3 | |
 | F5 memory formulas real-sample mode | F1, a free slot | plan 23 | Sonnet medium | 2 | yes |
 | F6 RAW docs | F1, F2 | plan 23 | Sonnet medium | 2 | |
-| F7 face filters in projects (Opus review) | F2 | plan 23 | Sonnet high | 5 to 6 | |
+| F7a face filters in projects, the server (Opus review) | F2 | plan 23 | Sonnet high | 5 | |
 | F15 assist-loop review screen | F14 | plan 23 | Sonnet medium | 4 to 5 | |
+| F18b captions in the info panel, the switch, docs | F18a | plan 23 | Sonnet medium | 2 to 3 | |
 | F16b car-wheel tier and guide | F16a, LD6 | plan 23 | Sonnet medium | 2 | |
 | F17b storage CLI, installer switch, two-host script, docs (Opus review) | F17a, LD1 | plan 23 | Sonnet high | 4 | |
 | F19a `/analyze` plans (Opus review) | F2, A0 | plan 23 | Sonnet high | 4 to 5 | |
-| F19b core ingest takes `processing` | A0 | plan 23 | Sonnet high | 4 to 5 | yes |
+| F19b core ingest takes `stages`; the Rust front's `/v1` twins if A0 deletes them | A0 | plan 23 | Sonnet high | 4 to 5 | yes |
 | F19c bench clients, both request shapes | A0 | plan 23 | Sonnet medium | 3 | |
-| A1-1 API cleanup, part 1 (files no open lane owns) | A0, F14 | plan 23 | Sonnet high | 4 to 5 | yes |
+| A1-1 API cleanup, part 1 (files no open lane owns) | A0, F14 | plan 23 | Sonnet high | 4 to 5 | |
 | PD3 Add a detector screen | PD1, PD2, F12 | plan 22 | Sonnet medium | 4 to 5 | |
 | LD5 benchmark tooling | nothing | plan 24 | Sonnet low | 1 to 2 | |
-| `v8-ds-delete` (plan 07 L6 and LD2's follow-up) | C4 passed | plan 21 C4 | Sonnet medium | 3 to 4 | yes |
 | code items Q11 reported | per item | plan 24 | Sonnet medium | 1 to 2 each | |
 
-### Wave 3 (last; about 4 hours wall)
+The "code items Q11 reported" have no card yet. Before any of them is fired the coordinator writes each as a card
+in plan 24 (the files it owns, the red test, the tier that runs it); an item without a card is not started.
+
+### Wave 3 (last; about 4 hours wall, about 9 when DS1 runs, because the two docs lanes follow it)
+
+Rust slots: F9 (a small test), A1-2 (only if A0's list deletes a Rust route outside `op_ingest`).
 
 | Lane | Starts after | Card | Model, effort | Hours |
 |---|---|---|---|---|
 | A1-2 API cleanup, part 2 (routes in files wave-1 and wave-2 lanes owned) | those lanes | plan 23 | Sonnet high | 3 |
-| F9 tracker adopted values | C3 | plan 23 | Sonnet medium | 3 |
+| F7b face and box filter controls | F7a | plan 23 | Sonnet medium | 3 |
+| F9 tracker adopted values (not started without a C3 result; then it moves to C1) | C3 | plan 23 | Sonnet medium | 3 |
 | PD4 detector docs | PD3, F19a, F19b, A1-1 | plan 22 | Sonnet medium | 2 to 3 |
-| Q8a, Q8b user docs, CLI help and errors (two lanes) | F6, F16b, F17b, F18, LD1 | plan 24 | Sonnet medium | 4 each |
+| DS1 delete the DeepStream video services (Opus review), **only if C4 passed before wave 3 starts** | C4 passed; F4, F16b, F17b, F19c | plan 23 | Sonnet high | 5 to 6 |
+| Q8a, Q8b user docs, CLI help and errors (two lanes) | F6, F16b, F17b, F18b, LD1; DS1 when it runs | plan 24 | Sonnet medium | 4 each |
 
 ### Gate G0 on the merged tree (coordinator; about 3 hours)
 
 1. `npm ci` in the main checkout's `frontend/` and `docs-site/`; new Python pins in the shared `.venv`.
-2. The offline guard tests after the last merge (they are also the `standards-guard-tests` hook), one Alembic head.
+2. The offline guard tests after the last merge (they are also the `standards-guard-tests` hook), one Alembic head,
+   and `engine/crates/op_db/schema/head.sql` at that head (`scripts/codegen/dump_schema.py --check`; section 4).
 3. `scripts/test/round.sh --only precommit,release-checks,py-db --out <the round's folder> --expect-head <head>`:
    both hook stages on all files with each hook's duration, the release ancestry, the released revisions and the docs
    site build, and the database tier (the ported plan files and every new DB test of the waves). A hook over 120 s goes
@@ -454,17 +521,36 @@ When G0 is green and the head has not moved, its three tiers count for the round
   `fe-unit`, `fe-e2e`, `rust-gpu-device`, `native-parity-real`, `py-gpu`, `rust-stack`, `py-export`, `py-live`,
   `py-live-serial`, `py-live-s3`, `rust-s3`, `py-image`, `py-differential`, `acceptance` (with LD6's `vlm_live`
   phase), `acceptance-upgrade`, `install-trt`, `fe-live`, `fe-live-writes`, `fe-passkeys`, `fe-ui-acceptance`,
-  `example-wheel` (small size, budget 60 minutes), and the five Mac tiers on the `mac` track (`ios-unit-ui`,
+  `example-wheel` (one small size, budget 30 minutes), and the five Mac tiers on the `mac` track (`ios-unit-ui`,
   `ios-screens`, `ios-device`, `android-unit-core-device`, `android-screens`, with LD3's reference inputs and the cabled
   iPhone).
 - **GPUs:** GPU 0 (A6000) for the `gpu0` track (`rust-gpu-device`, `native-parity-real`); GPU 1 (3080 Ti, 12 GB) for the
   `stack-gpu` track; GPU 2 (A6000) for the installs (`inst`, including `example-wheel`). `CUDAKIT_REQUIRE_GPU=1`. No
   other stack on those cards in the window.
 - **Inputs:** the host's `scripts/test/test_inputs.env` plus `OP_R3_VIDEO_DIR`, `OP_R3_VLM_ID`, `OP_R3_METRICS_URL`,
-  `OP_UI_ACCEPTANCE_DATA_ROOT`, `OP_TRT_TEST_MODELS`, `OP_R1E_LIST`, `OP_EXAMPLE_COCO_CARS_DIR`.
+  `OP_UI_ACCEPTANCE_DATA_ROOT`, `OP_TRT_TEST_MODELS`, `OP_R1E_LIST`, `OP_EXAMPLE_COCO_CARS_DIR`, LD3's
+  `OP_PHONE_REFS_IOS` and `OP_PHONE_REFS_ANDROID`, and the HuggingFace token file F16b's tier passes to the installer
+  for the segmenter.
 - **Bar:** zero failures, zero unlisted skips, zero not-run.
 - **Beside R:** C7, the whole-app Opus review of the merged change set and of the test and CI pipeline as a whole (it
   reads code, it needs no stack); Q9 drafts the release notes from the lanes' hand-backs.
+- **S0, second run:** after the stack tiers end and before their stack goes down, the preliminary speed check of
+  wave 0 (about 20 minutes, one card). It is not a tier and cannot fail the round.
+
+**Every user flow has an end-to-end proof.** Round R proves each flow on public data with automated tiers; the rows
+of C2 and C6 add the short live checks a person looks at.
+
+| User flow | Proven in R by | Short rows after R |
+|---|---|---|
+| Photo library: ingest, browse, search, faces, memories, sharing | `acceptance` (phases `library_ingest`, `exclusion_rule`, `send_to_project`, `video`), `py-live` and `py-live-serial` (ingest, search, served facts), `fe-live` (every route renders on the fresh install, the data agrees with the API), `fe-live-writes`, `fe-e2e` (the stubbed library, sharing and settings screens with F12's three), `py-db` (memories, sharing, albums) | C6: one walk on the final install with public photos (upload, timeline, a text search, a person in People, a memory opens, a share link opens in a private window), desktop and 430 px |
+| Labeling workspace: project, detect, cluster, label, export, train, promote, infer | `acceptance` (phases `project_create`, `ingest`, `detect_embed`, `cluster`, `vlm_label`, `confirm_labels`, `label_ops`, `export`, `train`, `bakeoff`, `promote`, `infer`), `fe-ui-acceptance` (label and train through the real screens), `example-wheel` (auto-segment to a served model) | C6: the workspace walk rows |
+| The auto-label loop with its review and metrics | `py-live` (`tests/live/test_live_assist_loop.py` with F14's review round), `acceptance` (phase `loop`, and LD6's `vlm_live` with a real catalog VLM), `fe-e2e` (F15's stubbed review screen), `py-db` (F14's plan tests) | C2: the short loop for the rate; C6: the review screen on the live stack |
+| Your own detector: upload, convert, detect in a project and in the library | `py-live` (`tests/live/test_live_models_promote.py` with PD1's cases, PD2's `tests/live/test_live_detector_catalogue.py`), `py-export`, `fe-e2e` (PD3's stubbed page) | C2: PD-W1 to PD-W5 and PD-W7 on public checkpoints; C6: PD-W6 and the browser part of PD-W7 |
+| Camera RAW | `rust-host`, `rust-host-data`, `py-native`, `py-offline` (F1, F2) | C2: the format rows of plan 08 on F3's set |
+| Storage in a bucket | `py-live-s3` (with F17a's move test), `rust-s3` | C2: the two-host run (45 minutes) |
+| Upgrade from 0.7.0 | `acceptance-upgrade` (a 0.7.0 install upgraded to the round's build, then the acceptance run), `py-differential` (0.7.0 and 0.8.0 asked side by side, each in its own request shape), `py-db` (the migrations from the released schema) | C6: the upgrade on its own install and the test install upgraded |
+| The clean API (F19, A1) | `py-offline` and `rust-host` (the refusals of removed fields and routes), `py-differential`, `fe-unit` (no frontend call to a deleted route) | Q9's upgrade notes checked against A0's list in C7 |
+| Phones | the five Mac tiers | C6: the owner's iPhone re-test |
 
 ### Close-out, in this order
 
@@ -474,21 +560,24 @@ that commit. So all code changes come first, then the version bump, then the rer
 | Step | What | Who | Wall time |
 |---|---|---|---|
 | C1 | one fix round: the reds of G0, R and C7, one fix lane per area, all at once | Sonnet lanes | 3 to 5 h |
-| C2 | beside C1, on the GPUs R freed: RAW W8 rows (plan 08 F1 to F10 on the three-stack bed, `HOST_NEED_SAMPLES`; a red opens plan 08's M2 card); PD-W1 to PD-W5 and PD-W7 (the library end to end); the workspace faces ingest row; **OCR FP16 against FP32** with `scripts/bench/ocr_precision_accuracy.py` and `engine/crates/frame_engine/tests/ocr_accuracy_device.rs` on an A6000 for both executors, results under `docs/benchmarks/precision_accuracy/`; #510 small profile on GPU 1; the phone 4 GiB S3 finish row; **the two-host S3 run** (F17b's `scripts/test/two_host_s3.sh`, GPUs 0 and 2, 2 to 3 h); **the assist-loop rate** (a budgeted loop with the catalog VLM on public COCO, `GET .../metrics` read at its end, numbers to `docs/research/assist_loop_rate.md`; the owner's one-hour blind audit in the F15 screen adds the precision and review minutes); **captions per minute** (F18, 500 public COCO photos, GPU 1); F19's "after" speed rows; MobileCLIP captured, fusion, GPU memory and culling real-photo rows; plates W8, W9, 18.8, 18.9 and G-1 to G-16; video quality rows 14.7 and 14.8 on the owner's own videos (read only) | coordinator | 6 h (parallel GPUs) |
+| C2 | beside C1, on the GPUs R freed. **Every row is a short proof** (minutes, one card, a small public set; owner, 14 Dec 2026); a row that would need longer is cut down or moved to C8: RAW W8 rows (plan 08 F1 to F10 on the three-stack bed, on F3's format set, `HOST_NEED_SAMPLES`; a red opens plan 08's M2 card); PD-W1 to PD-W5 and PD-W7 (the library end to end) on public checkpoints; the workspace faces ingest row (about 50 photos); **OCR FP16 against FP32** with `scripts/bench/ocr_precision_accuracy.py` and `engine/crates/frame_engine/tests/ocr_accuracy_device.rs` on an A6000 for both executors, results under `docs/benchmarks/precision_accuracy/`; #510 small profile on GPU 1; the phone 4 GiB S3 finish row; **the two-host S3 run** (F17b's `scripts/test/two_host_s3.sh`, GPUs 0 and 2, about 40 photos and a training run of a few epochs, 45 minutes); **the assist-loop rate** (one loop with a small budget, about 300 VLM crops, with the catalog VLM on the 200-photo public COCO sample, `GET .../metrics` read at its end, numbers to `docs/research/assist_loop_rate.md` as a small sample; the owner's short blind audit in the F15 screen, 30 or more items, adds the precision and review minutes); **captions** (F18a, one bounded run on 50 public COCO photos, GPU 1); MobileCLIP captured, fusion, GPU memory and culling real-photo rows; plates W8, W9, 18.8, 18.9 and G-1 to G-16; video quality rows 14.7 and 14.8 on the owner's own videos (read only, a few clips). F19's speed rows are S0's runs, not a row here | coordinator | 4 to 5 h (parallel GPUs) |
 | Q9 | release notes lane: both changelogs, upgrade notes with **every breaking API change for users** (F19's removed request flags with one old and one new request per route; A1's deleted routes and the `/v1` twins with what to call instead), `docs/releases/v0.8.0.md`, `VERSION` 0.8.0, the vision page, the final status headers; ends with `scripts/release/preflight.sh --version 0.8.0` green | Sonnet lane | 2 h after C1 (drafted during R) |
 | RR | **rerun rule** (below) on the head after C1 and Q9 | coordinator | 2 to 6 h |
-| C6 | final build on **exactly that head**: images once, Trivy with the reasoned allowlist; TensorRT engines for the A6000; both layouts (plan 07 E1-a to E1-h, E2, E3 to E5) and the Windows laptop (E6); `acceptance_run.sh --upgrade-from v0.7.0 --strict` on its own install; the test install upgraded; browser rows at desktop and 430 px, viewed (every new screen of this round: the Add a detector page, the loop review screen and metrics, the captions in the info panel, the sharing screens; the OCR badge states; the plates screens; the model sharing consumer pick; a portrait video's storyboard; the old-list rows 9.1, 10.1, 10.6, 10.2, 10.3, 14.1, 14.2, 14.6, 14.9 to 14.11, 14.16, 18.6, 18.7); account security rows on the https install; Dependabot triage; **the owner's iPhone backup re-test** against this install (15 stills, 13 Live clips, the pass bar of the phone async ingest plan section 9.4.2; the Mac booked with the peer session over relay); the GitHub closes of section 2.1 | coordinator with the owner for the phone | 6 to 8 h |
+| C6 | final build on **exactly that head**: images once, Trivy with the reasoned allowlist; TensorRT engines for the A6000; both layouts (plan 07 E1-a to E1-h, E2, E3 to E5) and the Windows laptop (E6); `acceptance_run.sh --upgrade-from v0.7.0 --strict` on its own install; the test install upgraded; browser rows at desktop and 430 px, viewed (the library walk and the workspace walk of the flow table in step R; every new screen of this round: the Add a detector page (PD-W6) and the library use of an uploaded detector (PD-W7), the loop review screen and metrics, the captions in the info panel, the face filters in the review screen, the sharing screens; the OCR badge states; the plates screens; the model sharing consumer pick; a portrait video's storyboard; the old-list rows 9.1, 10.1, 10.6, 10.2, 10.3, 14.1, 14.2, 14.6, 14.9 to 14.11, 14.16, 18.6, 18.7); account security rows on the https install; Dependabot triage; **the owner's iPhone backup re-test** against this install (15 stills, 13 Live clips, the pass bar of the phone async ingest plan section 9.4.2; the Mac booked with the peer session over relay); **S0, third run** on this install; the GitHub closes of section 2.1 | coordinator with the owner for the phone | 6 to 8 h |
 | T | local annotated tag `v0.8.0` on the C6 head, once every tier, the Mac tiers and the iPhone re-test passed (OQ15); no push without the owner | coordinator | |
-| C8 | benchmarks on the C6 images (they need no tag), in the runbook's order: prep first (stack A's export image, TensorRT plans for stacks A and B, stack B images, the Immich install with MobileCLIP engines, Locust seeding of about 3 h); 1a native against TensorRT per family; 1c nsys on 200 COCO photos; 1b three stacks and v0.7 against v0.8 for the paper (F19c's two request shapes); 1d the Immich comparison (matched cells); 3 Locust with plan 18 M1 and M2 (fix lanes only from that evidence); VectorChord 1M text (R.2); #506 ladders; #507 by its rule; **the car-wheel example at full size** (3,000 and 500, budget 4 h; its table into `docs/PERFORMANCE.md` and the guide). Then stop and present the results. Soak last | coordinator, booked quiet windows | 35 to 45 h, after the tag |
+| C8 | benchmarks on the C6 images (they need no tag), in the runbook's order: prep first (stack A's export image, TensorRT plans for stacks A and B, stack B images, the Immich install with MobileCLIP engines, Locust seeding of about 3 h); 1a native against TensorRT per family; 1c nsys on 200 COCO photos; 1b three stacks and v0.7 against v0.8 for the paper (F19c's two request shapes); 1d the Immich comparison (matched cells); 3 Locust with plan 18 M1 and M2 (fix lanes only from that evidence); VectorChord 1M text (R.2); #506 ladders; #507 by its rule. Every long run and every soak of the release is here, after the tag. Then stop and present the results. Soak last | coordinator, booked quiet windows | 35 to 45 h, after the tag |
 
 C3 (tracker comparison; plan 14 rows R2b, R3 captures, R4, R5, R6, R8 NVIDIA sample loads, R9 to R11; the public truth
 sets UA-DETRAC, CityFlowV2, MOT17, MOT20, DanceTrack with licences checked, evaluation only, and TrackEval) and C4 (the
 video gate: our video engine against the DeepStream engine, G-track, G-detect, G-speed, G-vram, the timed part on an
-A6000 in a quiet window; **pass:** lane `v8-ds-delete` deletes `video-engine-0` and `video-engine-1`, the installer's
-video tier prompt, points `OP_VIDEO_ENGINE_URLS` at the frame engine, updates the docs and adds a compose test that none
-is left, and does LD2's follow-up: remove `nvidia-modelopt` and the DeepStream quantize path, onnx to 1.22 in every
-requirements file, the six onnx allowlist lines and the dependabot cap deleted; **fail:** keep both, record the rows,
-the owner decides) run beside waves 1 and 2, as section 4 says.
+A6000 in a quiet window; **pass before wave 3 starts:** lane `v8-ds-delete` (card DS1 in plan 23) deletes
+`video-engine-0` and `video-engine-1`, the C++ engine and its image, the installer's licence prompt, points
+`OP_VIDEO_ENGINE_URLS` at the frame engine, deletes the DeepStream quantize path `export/video_quantize.py` and adds a
+compose test that none is left. `nvidia-modelopt` and the `onnx` pin stay: the TensorRT engine builds use modelopt
+(plan 24, LD2). **Pass after wave 3 started:** the owner decides between the fix round C1 and after the tag
+(section 3; recommended: after the tag). **Fail:** keep both, record the rows, the owner decides) run beside waves 1
+and 2, as section 4 says. The timed part of C4 is the one measured run before the tag that needs a quiet window; it
+is the gate's own short comparison on public clips, not a benchmark ladder.
 
 **Rerun rule (step RR).** After the last code change (C1, Q9), list the changed paths with `git diff --name-only <R
 head>..HEAD` and rerun with `round.sh --only` every tier the table maps them to; a tier whose area did not change keeps
@@ -504,6 +593,9 @@ A red in RR goes to one fix lane and RR repeats for that lane's paths only.
 | `docker/**`, `Dockerfile`, `docker-compose*.yml`, `setup-openprocessor.sh`, `openprocessor`, `scripts/lib/**`, `scripts/release/**`, `deploy/**` | `py-image`, `acceptance`, `acceptance-upgrade`, `install-trt`, `py-export` |
 | `export/**`, `models/**` | `py-export`, `py-gpu`, `install-trt` |
 | `scripts/examples/**`, `examples/**`, `scripts/datasets/**` | `example-wheel` |
+| `scripts/storage/**` | `py-offline`, `py-live-s3`, `py-image` |
+| `scripts/test/**`, `scripts/dev/**` | `precommit`, `py-offline`, and the tier whose function changed |
+| `contracts/**` | `py-offline`, `fe-unit`, `rust-host` (the contract readers on each side) |
 | `phone/**` | the five Mac tiers |
 | anything | `precommit`, `release-checks` (via `preflight.sh`, which Q9 runs) |
 
@@ -513,29 +605,31 @@ A red in RR goes to one fix lane and RR repeats for that lane's paths only.
 |---|---|
 | Wave 0 (the cleanup lanes, running now; PD0, A0's start and the open steps beside them) | 4 to 6 h |
 | Wave 1 (19 lanes; longest F1, F2 at 5 to 6 h; merges in batches as lanes finish) | 6 to 7 h |
-| Wave 2 (15 lanes, each starting as its predecessors merge; longest F7 at 5 to 6 h) | about 6 h after the first wave-1 merges, so it overlaps wave 1's tail |
-| Wave 3 (5 lanes; longest Q8a, Q8b at 4 h) | about 4 h |
-| Coding window, waves 0 to 3 end to end | **about 20 to 23 h** |
-| Coordinator merge work | about 50 merges in batches, each with a Sonnet card review run as a parallel agent, the guard tests per batch, and the Opus reviews (PD0, F7, F14, F17a, F17b, F19a, Q6, C7): inside the wave times above when the reviews run in parallel |
+| Wave 2 (15 lanes, each starting as its predecessors merge; longest F7a, F19a, F19b, F15 at 5 h) | about 6 h after the first wave-1 merges, so it overlaps wave 1's tail |
+| Wave 3 (6 lanes, 7 with DS1; longest Q8a, Q8b at 4 h, after DS1's 5 to 6 h when it runs) | about 4 h, about 9 h with DS1 |
+| Coding window, waves 0 to 3 end to end | **about 20 to 23 h** (25 to 28 h with DS1) |
+| Coordinator merge work | about 50 merges in batches, each with a Sonnet card review run as a parallel agent, the guard tests per batch, the schema dump after a batch with a migration, and the Opus reviews (PD0, F7a, F14, F17a, F17b, F19a, DS1, Q6, C7): inside the wave times above when the reviews run in parallel |
 | C3 and C4 on the GPUs | inside the coding window |
 | G0 | 3 h |
 | R (with the Mac tiers; C7 and Q9's draft beside it) | 10 to 12 h |
-| C1 fix round with C2 rows beside it, then Q9 | 5 to 7 h |
+| C1 fix round with C2's short rows beside it, then Q9 | 5 to 7 h |
+| S0, three runs of about 20 minutes | inside wave 0, R and C6 |
 | RR | 2 to 6 h |
 | C6 (with the iPhone re-test) | 6 to 8 h |
 | **Coding through tag** | **about 46 to 59 h: 2 to 2.5 days around the clock** |
 | C8 benchmarks | 35 to 45 h in booked quiet windows, after the tag |
 
-**Critical path:** the wave-0 cleanup → F1 and F2 (RAW) → F7 and F6 → Q8a → G0 → R → C1 → Q9 → RR → C6 → tag. The GPU work
-(C3 → F9, C4 → `v8-ds-delete`) runs beside it and joins at wave 3.
+**Critical path:** the wave-0 cleanup → F1 and F2 (RAW) → F7a → F7b, and F6 → Q8a → G0 → R → C1 → Q9 → RR → C6 → tag. The
+GPU work (C3 → F9, C4 → DS1) runs beside it and joins at wave 3; DS1, when it runs, is on the path (Q8a and Q8b
+follow it).
 
 **What would make it longer, said plainly:** a second fix round (each adds 6 to 10 h: fix lanes, RR, and C6 again if
 the fix lands after the build); many reds across new lanes in R; the Rust build queue or the data disk (below 250 GB
 free no new build starts); a slow `py-db` tier; the tracker truth sets or the owner's reference generator not ready
 (C3 and F9 then trail and F9 moves into C1); the Mac or the phone not free when R or C6 needs them (the tag waits); merge
-conflicts in shared files; the owner's items (phone plugged in, the one-hour blind audit, the tracker generator). If the
+conflicts in shared files; the owner's items (phone plugged in, the short blind audit, the tracker generator). If the
 owner wants a date, the items that can move after the tag without breaking a tier are C8's #506 ladders and 1M rows,
-the Immich rows, the paper rows, and the full-size car-wheel table.
+the Immich rows and the paper rows (all of C8 is already after the tag).
 
 ## 7. Review responses (independent review of 14 Dec 2026)
 
@@ -576,3 +670,18 @@ new cards of plan 23 (F14 to F19, A0, A1). C5 is folded into R (the Mac tiers) a
 | S21 Q6 reader rule | applied |
 | S22 LD3 Android path | applied (fallback copy) |
 | N1 to N13 | applied, except N8: the private test-round runbook is not linked from a public plan; the private round list links it. N9 is moot (Q10 merged; Q9's final pass covers `06a`) |
+
+## 8. Second review (14 Dec 2026, against the code at `978724f467`)
+
+An independent review read every card of waves 1 to 3 and the close-out against the code and applied its fixes in
+plans 21 to 24. What changed, by kind:
+
+| Kind | What was fixed |
+|---|---|
+| Facts that were wrong | `nvidia-modelopt` does not leave with DeepStream (the TensorRT engine builds import it), so nothing removes it and `onnx` stays as LD2 leaves it; the ingest stage choice is named `stages` on the wire, not `processing` (F19, #509's comment); `SHIPPED_PROFILES` is in `video/test_support.rs` (F9); `s3_client_for` is in `storage/s3.py` (F17) |
+| Things an install would have lacked | F17's new script folder was in no image and its CLI library in no release manifest; PD1's served list was a `contracts/` file read at run time, which the Python images do not hold; F18's new table had no model, schema plan, leak seed or refresh rule; a library-only install cannot run the converter worker (owner item) |
+| Parallel work that would have collided | `processing_plan.py` (F7a and F19a), the Rust front's `/v1` routes (F19b and A1-1), the DeepStream delete against five wave-2 lanes (now DS1 in wave 3 with a card), F9's docs page against Q8a; plan 23 section 4 now lists every shared file and its order |
+| Lanes that could not have handed back green | a lane with a migration cannot regenerate the schema dump: one named red, settled with `lane_check.sh` (section 4) |
+| Cards too large or too vague | F7 and F18 split in two; DS1 written; F16b's install tiers named; unknowns resolved from the code in F7, F8, F9, F12, F13, F15, F16, LD1, LD3, LD5, PD2, PD3 |
+| Tests | each card names the tier of every pending test; PD1 and PD2 add live tests so round R proves the plug-in detector flow; the flow table of step R names an end-to-end proof for every user flow |
+| The owner's direction on short proofs | the car-wheel example is one small size with no accuracy bar; the two-host run, the loop rate, the captions row and every C2 row are short; the full-size runs left the round; S0 is the one named preliminary speed check |

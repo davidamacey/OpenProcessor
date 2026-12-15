@@ -4,7 +4,9 @@ Status: **plan only; nothing here is built.** Written 14 Dec 2026 on `int/v080` 
 of 0.8.0 (master plan: [21_release_finish_plan.md](21_release_finish_plan.md)). Revised the same day after an
 independent review (executor rule kept fail-closed, a generated family list, the vocabulary leak named, file sets
 completed), and again from the owner's answer to plan 21's OQ12 (a detector a person brings is used in the library
-**and** in projects; the privacy stage stays fixed). Lane PD0 reviews the revised text before PD1 starts. Paths are relative to the repository root; find code by symbol, line numbers drift.
+**and** in projects; the privacy stage stays fixed), and a third time by a second review against the code at
+`978724f467` (the served list is a constant on each side pinned to one committed file, not a file read at run time;
+live tests in the round; the export worker's tier named). Lane PD0 reviews the revised text before PD1 starts. Paths are relative to the repository root; find code by symbol, line numbers drift.
 Marks: **[E]** read in the code at `7df2d2306e`, **[P]** this plan's design, **[U]** unknown until a lane reads it.
 
 ## 1. The user's job, and what this plan adds
@@ -67,8 +69,12 @@ Almost the whole chain exists. The gaps are the last mile.
 ### 4.1 How a person adds a detector
 
 0. The install runs the export worker (`model-export-worker`, compose profiles `export` and `training`); without it
-   `POST /models/upload` answers 503 and the screen shows that sentence and which installer tier turns the worker on
-   [U: PD3 names the tier from `setup-openprocessor.sh`].
+   `POST /models/upload` answers 503 and the screen shows that sentence and which installer tier turns the worker on.
+   Today only the `trainer` tier starts it: the installer maps `trainer` to the compose profile `training` and no
+   tier to `export` (`setup-openprocessor.sh`, the profiles loop; `TIER_LIST` has no export tier) [E]. So a
+   library-only install (`core,cropwright,render`) cannot add a detector today, which the owner's OQ12 asks for. The
+   fix is an owner item of plan 21 (recommended: every install with the `core` tier also gets the profile `export`);
+   on his yes, lane LD1 of plan 24 makes the change (its item 4) and the screen needs no tier sentence.
 1. An admin opens **Settings, Models, Add a detector** (new screen, lane PD3), picks a `.pt` or `.onnx` file, types
    a name (the server's rule `check_triton_name`, shown as the server words it), and keeps the batch size default.
 2. The screen calls `POST /models/upload`, then follows `GET /models/export/{task_id}` until the job ends. Each stage
@@ -83,13 +89,15 @@ Almost the whole chain exists. The gaps are the last mile.
 At upload (before queueing), unchanged: size, suffix, structure, name. In the worker, unchanged: restricted load, the
 numeric verification. Added:
 
-- **Family served** (lane PD1): the converted manifest's architecture must be in the served list,
-  `contracts/json/yolo_architectures.json`, which a `yolors` test writes from `Template::builtin` (4.5). Families not
-  in it are refused with the reason `family_not_served`, naming the family and the served list, before anything is
-  placed in the repository.
+- **Family served** (lane PD1): the converted manifest's architecture must be in the served list
+  (`SERVED_ARCHITECTURES` in `src/domain/model_families.py`, pinned to the committed
+  `contracts/json/yolo_architectures.json`, which the `yolors` list is pinned to as well, 4.5). Families not in it
+  are refused with the reason `family_not_served`, naming the family and the served list, before anything is placed
+  in the repository.
 - **Class names** (lane PD1): non-empty, unique after `normalize_class_name`, no empty or whitespace-only name, at most
-  the length the class registry accepts [U: the lane reads the registry's limit]. Refusal `class_names_invalid` with
-  the offending names.
+  the length the class registry accepts (no length limit was found in `src/domain/class_registry.py` or
+  `src/schemas/curation/classes.py` [E]; the lane confirms with `rg` and adds no length rule if there is none).
+  Refusal `class_names_invalid` with the offending names.
 - **Task**: box detection only (`task == 'detect'`), as today. Pose, segmentation, oriented boxes and classification
   are refused with a plain reason (4.6).
 
@@ -139,14 +147,19 @@ The stage stays `detect`; the **model** is the choice, as today.
   (`get_class_names`), never through another model's labels and never by index across models. Tests: two detectors
   whose `labels.txt` hold the same names in different orders give the same stored class names for the same boxes; a
   detector with a `plate` class at id 0 and another at id 3 both feed the `plate` class.
-- **One family list, generated**: a `yolors` test (`engine/crates/yolors/tests/served_architectures.rs`) builds the
-  list of architectures `Template::builtin` accepts and compares it with the committed
-  `contracts/json/yolo_architectures.json` (architecture, family name, task list), failing on a difference, like the
-  repo's other golden files [U: the lane follows the existing golden-update pattern of `yolors`]. Python reads that
-  file, never Rust source. The names differ between the sides and the file maps them: Python `yolov5_original` is
-  Rust `yolov5` and `yolov5-v5`; the P6 forms (`yolov5u-p6`, `yolov8-p6`, `yolov5-p6`) have no `FamilySpec`. A Python
-  guard `tests/domain/test_families_served.py` fails when a `FamilySpec` with `pt_supported=True` used by the upload
-  path is not in the served file (red today for `yolov9`, `yolov10`, `yolo12`).
+- **One family list, pinned on both sides**: `Template::builtin` (`engine/crates/yolors/src/arch/spec.rs`) is a
+  `match` on names (`yolo26`, `yolo11`, `yolov8`, `yolov8-p6`, `yolov5u`, `yolov5u-p6`, `yolov5`, `yolov5-p6`,
+  `yolov5-v5` [E]), which a test cannot list. PD1 adds `pub const ARCHITECTURES: &[&str]` beside it and a `yolors`
+  test (`engine/crates/yolors/tests/served_architectures.rs`) that (a) every listed name builds a detect template,
+  (b) a name not listed answers `SpecError::UnknownArchitecture`, and (c) the list equals the committed
+  `contracts/json/yolo_architectures.json` (architecture, family name, task list), failing on a difference, like
+  `tests/codegen/test_precision_accuracy_contract.py` does for its file. Python never reads Rust source and **never
+  reads the JSON at run time** (the `contracts/` folder is not in the API or export images [E]): the Python side
+  holds the same list as `SERVED_ARCHITECTURES` in `src/domain/model_families.py`, and the offline guard
+  `tests/domain/test_families_served.py` fails when it differs from the JSON, and when a `FamilySpec` with
+  `pt_supported=True` used by the upload path is not in it (red today for `yolov9`, `yolov10`, `yolo12`). The names
+  differ between the sides and the file maps them: Python `yolov5_original` is Rust `yolov5` and `yolov5-v5`; the
+  P6 forms (`yolov5u-p6`, `yolov8-p6`, `yolov5-p6`) have no `FamilySpec`.
 
 ### 4.6 Limits (said plainly, in the docs and in the refusal words)
 
@@ -201,12 +214,17 @@ tests bent around a bug; the same fix in two lanes; `pkill` used; docs claimed a
 ### PD1 `v8-pd-families`: one served family list, class-name and family refusals, the executor rule pinned (Sonnet, effort high; wave 1, after PD0; 4 h, small Rust test in the third build slot)
 
 - **Files it owns:** new `engine/crates/yolors/tests/served_architectures.rs` and the committed
-  `contracts/json/yolo_architectures.json`; `engine/crates/yolors/src/lib.rs` (header text only);
-  `src/domain/model_families.py`; `export/weights/yolo_spec.py` (`family_of`, `class_names`); `export/export_worker.py`
+  `contracts/json/yolo_architectures.json`; `engine/crates/yolors/src/arch/spec.rs` (the `ARCHITECTURES` constant
+  only, 4.5); `engine/crates/yolors/src/lib.rs` (header text only); `src/domain/model_families.py`
+  (`SERVED_ARCHITECTURES` and the families); `export/weights/yolo_spec.py` (`family_of`, `class_names`); `export/export_worker.py`
   (`check_source`); `src/services/models/native_export.py` (`read_converted`); the wire refusal reasons and
   `contracts/` (regenerated); one Rust test beside `engine/crates/frame_engine/src/models/executor.rs` (test only, no
   change to the rule); tests: new `tests/domain/test_families_served.py`, `tests/domain/test_model_families.py`, the
-  export worker and converter tests beside the touched modules. **Readers of `FAMILIES` and `PROBE_ARCHITECTURES` it
+  export worker and converter tests beside the touched modules (`tests/export/test_yolo_converter.py`,
+  `tests/export/test_native_export_job.py`, `tests/models/`), and two live cases added to
+  `tests/live/test_live_models_promote.py` (it already uploads a tiny checkpoint through the worker [E]): a tiny
+  checkpoint with two class names that fold to one is refused `class_names_invalid` and nothing is placed in the
+  repository. **Readers of `FAMILIES` and `PROBE_ARCHITECTURES` it
   must check before removing a family** (owned only if a removal needs them changed): `src/routers/curation/probe.py`,
   `src/services/curation/probe_job.py`, `src/services/curation/probe_models.py`, `src/clients/model_adapters.py`,
   `scripts/curation/run_probe.py`, `src/services/training/yolo_labels.py`, `export/fused_onnx.py`,
@@ -229,14 +247,19 @@ tests bent around a bug; the same fix in two lanes; `pkill` used; docs claimed a
 - **Standards:** fail closed (refuse, never guess; the executor rule unchanged); no dead code; class identity by name;
   one generated list, no Rust source parsed from Python.
 - **Done when:** the tests are green; every reader of `FAMILIES` is listed in the report with what it needs.
-- **Pending wave run:** PD-W1, PD-W2.
+- **Pending wave run:** its Python tests in `py-offline` and `py-export` by their markers, the two Rust tests in
+  `rust-host`, the live cases in `py-live` (round R); PD-W1 and PD-W2 as short C2 rows.
 
 ### PD2 `v8-pd-catalogue`: one detector catalogue for photos and video, and the leak closed (Sonnet, effort high; wave 1, after PD0; 4 h)
 
 - **Files it owns:** new `src/services/models/detector_catalogue.py`; `src/routers/curation/config_vocabulary.py`
   (`_build_detectors` reads the catalogue); `src/services/curation/video_processing_facts.py` (`candidate_detectors`,
-  `gather`); the wire model of the detector list [U: found from `_build_detectors`' return type `DetectorEntry`];
-  `contracts/` (regenerated); tests beside each module.
+  `gather`); the wire models of the two lists (`DetectorEntry` and `ConfigVocabularyResponse` in
+  `src/routers/curation/config_vocabulary.py` itself; `DetectorOption` and the video facts in
+  `src/schemas/curation/processing.py` [E]), each gaining `more_not_listed`; `contracts/` (regenerated); tests beside
+  each module; new `tests/live/test_live_detector_catalogue.py` with its line in `tests/live/_classes.py`. No
+  frontend file: the hand-written `ConfigVocabulary` type (`frontend/src/lib/types_profiles.ts`) is pinned only on
+  its `reprocess` block, so a new served field breaks no pin; PD3 adds the field to the type and shows it.
 - **Names:** `candidate_detectors`, `gather`, `MAX_VIDEO_DETECTORS`, `VideoFacts`, `_build_detectors`,
   `include_other_projects`, `_detects_classes`, `discover_promoted_models`, `discover_foreign_shared_models`,
   `ModelShare`, `head_of`, `get_class_names`, `checked_model_name`.
@@ -253,7 +276,10 @@ tests bent around a bug; the same fix in two lanes; `pkill` used; docs claimed a
 - **Light checks:** touched pytest files, ruff, mypy, `make contracts-check`, hooks on touched files.
 - **Standards:** thin route over the service; SQL only in `src/db/repos`; bounded list; one source for two readers.
 - **Done when:** the tests are green; the vocabulary and the video facts return the same set for the same project.
-- **Pending wave run:** PD-W3, PD-W4.
+- **Pending wave run:** its offline tests in `py-offline`; `tests/live/test_live_detector_catalogue.py` in `py-live`
+  (round R): a tiny uploaded detector is offered by `config/vocabulary` and by the video facts for a workspace and
+  for a library, an ingest profile naming it activates in both, and a second project's unshared promoted model is
+  not offered; PD-W3, PD-W4 and PD-W7 as short C2 rows.
 
 ### PD3 `v8-pd-ui`: Add a detector (Sonnet, effort medium; wave 2, after PD1, PD2 and F12 merge; 4 to 5 h)
 
@@ -262,9 +288,13 @@ tests bent around a bug; the same fix in two lanes; `pkill` used; docs claimed a
   `frontend/src/lib/api_models.ts` (upload, export status, load, unload, delete calls); after a model is ready the
   page links to the place it is used ("use it in a project or in your library": the ingest-policy settings of the
   bound project, and the video "Analyse with" choice), served words only;
-  `frontend/src/lib/types_models.ts` (the upload and export types, hand-written and **pinned** to
-  `contracts/openapi/core.json` by a new contract test beside the existing ones in `frontend/src/lib/contract/`, the
-  pattern of `itemFilterContract.test.ts`); its components and tests; stubbed e2e tests under
+  `frontend/src/lib/types_models.ts` (the upload and export types `ExportTaskResponse`, `ExportTaskStatus`,
+  `ModelListResponse`, `ModelLoadResponse`, `ModelDeleteResponse`, hand-written and **pinned** to
+  `contracts/openapi/core.json` by new cases in the existing `frontend/src/lib/contract/modelsContract.test.ts`, which
+  pins the sharing types to `curation.json` today [E]); `more_not_listed` in `ConfigVocabulary`
+  (`frontend/src/lib/types_profiles.ts`) and in the video facts type, shown as the server's sentence by the two
+  pickers (`frontend/src/lib/components/detector/IngestDetectorList.svelte`,
+  `frontend/src/lib/components/processing/DetectorPicker.svelte`); its components and tests; stubbed e2e tests under
   `frontend/e2e/stubbed/` and their visual references under `frontend/e2e/stubbed/visual/__snapshots__/`.
 - **Names:** routes `POST /models/upload`, `GET /models/export/{task_id}`, `GET /models/exports`, `GET /models/`,
   `POST /models/{model_name}/load`, `POST /models/{model_name}/unload`, `DELETE /models/{model_name}`.
@@ -277,11 +307,10 @@ tests bent around a bug; the same fix in two lanes; `pkill` used; docs claimed a
 - **Light checks:** `npm run check`, `npm run lint`, vitest on touched files, the stubbed e2e files it adds, hooks on
   touched files.
 - **Done when:** tests green; stubbed screenshots at desktop and 430 px viewed by the lane and reported.
-- **Export worker on a library-only install:** the upload needs `model-export-worker` (compose profiles `export` and
-  `training`). The lane reads which installer tier starts it (`setup-openprocessor.sh`, `OP_TIERS`); if a library-only
-  install (`core,cropwright,render`) cannot start it without the `trainer` tier, the lane stops and reports: a tier
-  change is the owner's.
-- **Pending wave run:** PD-W6.
+- **Export worker on a library-only install:** resolved in 4.1 step 0: only the `trainer` tier starts the worker
+  today, and the change is the owner's item, made by lane LD1 on his yes. PD3 does not stop on it: the page shows
+  the server's 503 sentence either way; if LD1's item 4 did not merge, the sentence names the `trainer` tier.
+- **Pending wave run:** its vitest in `fe-unit` and its stubbed e2e in `fe-e2e` (round R); PD-W6 in C6.
 
 ### PD4 `v8-pd-docs`: docs (Sonnet, effort medium; wave 3, after PD3, F19a, F19b and A1-1 merge, because they edit `core.mdx` before it; 2 to 3 h)
 
@@ -294,6 +323,11 @@ tests bent around a bug; the same fix in two lanes; `pkill` used; docs claimed a
   guide walks both uses: a project's ingest profile and the library's (Settings, Ingest policy), plus video.
 
 ## 6. Tests owed to the round (coordinator)
+
+The automated proof is in round R: PD1's and PD2's live tests in tier `py-live` (upload, convert, refuse, offer in a
+workspace and in a library, activate an ingest profile, the cross-project leak closed). The rows below are short
+checks on real public checkpoints after R (minutes each, one card, a handful of photos or one short clip; owner, 14
+Dec 2026: short proofs, no long runs); PD-W6 and the browser part of PD-W7 are C6 browser rows.
 
 | Row | What | Where |
 |---|---|---|

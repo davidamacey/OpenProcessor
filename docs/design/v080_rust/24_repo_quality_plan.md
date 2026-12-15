@@ -6,7 +6,9 @@ is plan only.** Written 14 Dec 2026 on `int/v080` at `7df2d2306e` from the
 owner's additions of 14 Dec 2026 to the last round of 0.8.0; revised the same day after an independent review (Q1's
 staged-diff hooks, Q2d's helper gaps, wave placement for disjoint files, LD2's export-image constraint, LD6 for #498),
 and again from the owner's answers and directions of 14 Dec 2026 (the cleanup first as wave 0, Q8 split, OQ9's per-plan
-verdict in Q11 and its lane Q11b, the breaking API changes in Q9). Feature lanes start on the cleaned tree; the ratchets
+verdict in Q11 and its lane Q11b, the breaking API changes in Q9), and by a second review against the code at
+`978724f467` (LD2's facts about `nvidia-modelopt`, the docs lanes' file lists, tiers named for each pending test).
+Feature lanes start on the cleaned tree; the ratchets
 keep it clean, and a new suppression needs a written reason. Master plan, order and traceability:
 [21_release_finish_plan.md](21_release_finish_plan.md). Feature lanes: [23_feature_lane_cards.md](23_feature_lane_cards.md).
 Paths are relative to the repository root; find code by symbol, line numbers drift. **[E]** read or counted at
@@ -289,14 +291,18 @@ would fail; `op_db` has no `serde_json` dependency and `frame_engine` no `prost-
 Wrote the "set up a development checkout" path in `CONTRIBUTING.md`, `CLAUDE.md` and the developer setup page. Its proof
 is the fresh-clone check of gate G0 (plan 21).
 
-### Q8a, Q8b User docs, CLI help and error messages [`v8-docs-site`, `v8-docs-cli`] (Sonnet, effort medium; wave 3, after F6, F16b, F17b, F18 and LD1 merge; 4 h each)
+### Q8a, Q8b User docs, CLI help and error messages [`v8-docs-site`, `v8-docs-cli`] (Sonnet, effort medium; wave 3, after F6, F16b, F17b, F18b and LD1 merge, and after DS1 when DS1 runs in wave 3; 4 h each)
 
 - **Q8a owns:** `docs-site/docs/**` pages **except** those another lane owns this round: F6 (`developer-guide/image-engine.mdx`,
   `developer-guide/library-memories-dev.mdx`, `guides/library-gallery.mdx`), F7 (`guides/projects.mdx`), F15
   (`guides/auto-label-loop.mdx`), F16b (`guides/wheel-example.mdx`), F17b (`operations/storage.mdx`), F18
   (`guides/library-settings.mdx`, `guides/library-ask-and-understand.mdx`), A1-1, F19a and F19b
   (`api-reference/core.mdx`, `getting-started/introduction.mdx`), PD4 (`guides/your-own-detector.mdx`,
-  `getting-started/model-export.mdx`, `developer-guide/inference-path.mdx`) and `docs-site/sidebars.ts`. Also, as its
+  `getting-started/model-export.mdx`, `developer-guide/inference-path.mdx`), F9 (`guides/library-videos.mdx`), F19b
+  (the flag lines of `architecture/frame-engine-and-ingest.mdx`) and `docs-site/sidebars.ts`. When DS1 ran, Q8a also
+  removes the DeepStream sentences DS1 listed from the pages it owns (`getting-started/installer.mdx`,
+  `developer-guide/deployment.mdx`, `developer-guide/system-overview.mdx`, `operations/monitoring.mdx` and the
+  others of DS1's list) and adds `cli_storage.sh` to the CLI library list of `developer-guide/deployment.mdx`. Also, as its
   one line each after F6 merged: in `guides/library-memories.mdx`, that MobileCLIP keeps fewer utility photos
   (screenshots, receipts, documents) out of memories than PE (0.909 against the 0.95 bar), accepted as the model's limit
   (owner, 14 Dec 2026, OQ10), and the same sentence dated in `docs/research/event_meanings_thresholds.md`.
@@ -307,9 +313,15 @@ is the fresh-clone check of gate G0 (plan 21).
 - **Work:** every page read against the code (routes in `contracts/`, `OP_*` variables read by code, screens that
   exist); every CLI subcommand's help and each error message plain and correct (names the setting or command to use);
   the services table of `CLAUDE.md` against `docker-compose.yml` (Q7 merged its other parts).
-- **Red first:** a test per CLI help change in `tests/installer/` [U: the lane names the existing CLI help test].
+- **Red first:** a test per CLI help change in `tests/installer/` (the existing CLI tests are
+  `tests/installer/test_cli_dispatch.py` and one `test_cli_<command>.py` per command [E]; the lane adds to the one of
+  the command it changes).
+- **Read first and cite:** the Docusaurus docs on MDX and links (https://docusaurus.io/docs/markdown-features); the
+  repo rule "Docs site concise" (short user pages, detailed developer pages).
 - **Checks:** `scripts/docs/check_docs_vs_code.py` on its pages, the installer tests of touched commands, the naming-leak
   scan.
+- **Done when:** every page it owns names only routes, settings and screens that exist on the merged tree; the docs
+  check is clean on each; the `docs-site` build runs in tier `release-checks` (gate G0), not in the lane.
 
 ### Q9 Release notes, CHANGELOGs, version, vision page, final status headers [`v8-release-notes`] (Sonnet, effort medium; close-out, before the final build)
 
@@ -375,8 +387,9 @@ reviewing"). Checked against the code at `430cd60681`: Triton is gone from the p
 
 - **Owns:** `openprocessor` (`cmd_start`), `scripts/lib/cli_core.sh`, `setup-openprocessor.sh` (one shared clear
   helper beside `state_clear_upgrade`), `deploy/helm/openprocessor/templates/frame-engine.yaml` (only if a change is
-  needed), `deploy/helm/README.md`, `docs-site/docs/operations/frame-engine.mdx`, the Kubernetes deployment page, the
-  installer and helm tests they need, a jobs test under `tests/config/`.
+  needed), `deploy/helm/README.md`, `docs-site/docs/operations/frame-engine.mdx`,
+  `docs-site/docs/deployment/kubernetes.mdx`, the installer and helm tests they need, a jobs test under
+  `tests/config/`.
 - **Items:**
   1. `./openprocessor start` after an upgrade run with `--no-start` clears the upgrade record
      (`upgrade_from_version`, `upgrade_from_image_tag`, `upgrade_backup` in `.install/state.json`) once db-migrate and
@@ -390,9 +403,20 @@ reviewing"). Checked against the code at `430cd60681`: Triton is gone from the p
      (`library_metadata_scan`, `library_source_scan`, `bulk_ingest`) hold one library to one job per group. A test pins
      that bound (`src/config/job_kinds/`) and the operations docs say it. **No new cap**: a planner decision (the old
      list asked for a per-library cap; the groups already bound it), reported to the owner in plan 21.
-- **Read first and cite:** Kubernetes pod lifecycle docs ("Container restart policy", CrashLoopBackOff).
+  4. **Only on the owner's yes** (plan 21, owner items; plan 22 section 4.1): every install with the `core` tier
+     also gets the compose profile `export`, so `model-export-worker` runs and a person can add their own detector on
+     a library-only install. One line in the profiles loop of `setup-openprocessor.sh` (it maps `trainer` to
+     `training` today and no tier to `export`), the same on upgrade, red first in `tests/installer/` (a
+     `core,cropwright,render` plan has no `export` profile today), and the tier table of `INSTALLATION.md` handed to
+     Q8b. Without the yes this item is not coded.
+- **Read first and cite:** Kubernetes pod lifecycle docs ("Container restart policy", CrashLoopBackOff,
+  https://kubernetes.io/docs/concepts/workloads/pods/pod-lifecycle/); Docker Compose profiles
+  (https://docs.docker.com/compose/how-tos/profiles/).
 - **Light checks:** `bash -n`, shellcheck, shfmt on touched scripts; touched installer tests; `helm lint` through
   `scripts/deploy/validate_helm_chart.sh`.
+- **Done when:** each item's red test is green and the docs check is clean on the two pages.
+- **Pending wave run:** `py-offline` (installer, helm and jobs tests), `acceptance-upgrade` and `install-trt` (round
+  R); the `--no-start` upgrade row in C6.
 
 ### LD2 Dependencies: onnx, orjson, rawpy [`v8-ld-deps`] (Sonnet, effort medium; wave 1, merged first, 2 h)
 
@@ -406,17 +430,26 @@ reviewing"). Checked against the code at `430cd60681`: Triton is gone from the p
      sets and fails when any of their packages changes (`Dockerfile`: `FROM builder-ml AS builder-export`,
      `pip install -c /tmp/ml.freeze -r requirements-export.txt`), and `nvidia-modelopt[onnx]==0.48.0` requires
      `onnx~=1.21.0`. So onnx cannot move alone. Read nvidia-modelopt's release notes: if a release allows onnx 1.22 or
-     later, upgrade both together (the export image and the engine builds run in the round). If none does, keep the six
-     allowlist lines with this reason. modelopt serves only the DeepStream video tier and leaves with it
-     (`requirements-export.txt` comment): the C4 pass branch of plan 21 (lane `v8-ds-delete`) then removes modelopt,
-     bumps onnx to 1.22 everywhere, deletes the six lines and the dependabot cap.
+     later, upgrade both together (the export image and the engine builds run in the round: tiers `py-export`,
+     `install-trt`, `native-parity-real`). If none does, keep the six allowlist lines with this reason.
+     **modelopt does not leave with the DeepStream tier** (corrected by the second review): the comment in
+     `requirements-export.txt` says it serves only that tier, but the TensorRT engine builds import it
+     (`export/trt/backend.py` `modelopt.onnx.autocast.convert_to_mixed_precision`, `export/trt/streaming_reference.py`)
+     and so does the PE INT8 path (`export/pe_quantize.py`) [E]. The lane corrects that comment and the same reason
+     in `requirements.txt`; nothing removes modelopt in this round, and card DS1 (plan 23) deletes only
+     `export/video_quantize.py`.
   2. **orjson** (3.13.0, four advisories). Check PyPI for a fixed release; if one exists, upgrade. If none: read each
      advisory; if it touches a code path we use, replace `orjson` (FastAPI's default JSON response or the stdlib); if
      not, keep the four lines with the advisory read and the reason.
   3. The `rawpy` pin for plan 23 card F2 (plan 08 section 4.11). (`pyarrow` and `polars` are already pinned.)
 - **Read first and cite:** each package's release notes and advisory pages; pip-audit docs (`--ignore-vuln`).
 - **Light checks:** `scripts/dev/audit_advisories.sh pip` (network, light), the touched tests that import the changed
-  packages; hooks on touched files. The coordinator installs the new pins into the shared `.venv` at merge.
+  packages (`tests/test_requirements_contract.py`, `tests/test_dependency_manifest.py`); hooks on touched files. The
+  coordinator installs the new pins into the shared `.venv` at merge.
+- **Done when:** each allowlist line left carries the advisory read and the reason; the two requirements tests are
+  green.
+- **Pending wave run:** `py-offline`, `py-image` and, if a pin of the export image moved, `py-export` and
+  `install-trt` (round R).
 
 ### LD3 Phone screenshot references out of git, and phone hint kinds [`v8-ld-phone-refs`] (Sonnet, effort medium; wave 1, 3 h)
 
@@ -428,7 +461,7 @@ reviewing"). Checked against the code at `430cd60681`: Triton is gone from the p
   path, checks the checksum list first, fails closed on a missing or changed file), `phone/ios/scripts/screens.sh`,
   `phone/ios/scripts/test.sh`, `phone/android/scripts/screens.sh`, `phone/android/scripts/test.sh`,
   `scripts/test/test_inputs.env.example` (new names `OP_PHONE_REFS_IOS`, `OP_PHONE_REFS_ANDROID`),
-  `scripts/test/lib/round_mac.sh` and the preflight's input check [U: in `scripts/test/round.sh` or its lib],
+  `scripts/test/lib/round_mac.sh` and the preflight's input check in `scripts/test/lib/round_preflight.sh`,
   `tests/scripts/test_compare_screens.py`.
 - **Android path:** if the screenshot plugin can read references from another directory (its docs), use that. If not,
   the script copies the references from the input path into the git-ignored
@@ -443,6 +476,12 @@ reviewing"). Checked against the code at `430cd60681`: Triton is gone from the p
   fails with the variable's name.
 - **Note:** the PNGs stay in history (no rewrite); the coordinator copies them to the test inputs folder before the
   `git rm` merges.
+- **Light checks:** `tests/scripts/test_compare_screens.py`, `bash -n` and shellcheck on the touched scripts, the
+  Kotlin unit tests of a touched phone core file through the Linux `phone/android/scripts/test.sh` (no device).
+- **Done when:** `git ls-files` lists no reference PNG, the two checksum lists cover all 620 files, and the compare
+  script fails closed on each planted case.
+- **Pending wave run:** `py-offline`; the Mac tiers `ios-screens` and `android-screens` with the two inputs set
+  (round R, track `mac`).
 
 ### LD4 Test-integrity details and issue #513 [`v8-ld-ledger`] (Sonnet, effort medium; wave 1, 3 to 4 h)
 
@@ -455,14 +494,17 @@ reviewing"). Checked against the code at `430cd60681`: Triton is gone from the p
   and close), FE-6 (the pager's memory over a long scroll: a stubbed e2e measurement with a bar, pending wave), T-6
   (the first-come-first-served test's timing made deterministic on a fake clock, red first).
 - **Read first and cite:** `git log --diff-filter=D` docs; Playwright's CDP performance metrics docs for FE-6.
-- **Light checks:** the checker, its test, the touched offline tests.
+- **Light checks:** the checker, its test (`tests/codegen/test_check_parity_ledger.py`), the touched offline tests.
+- **Done when:** the whole-repo mode passes on the tree with no unread group left, and the T-6 test is deterministic
+  (run 20 times in the lane, same result).
+- **Pending wave run:** `py-offline`; the FE-6 measurement in `fe-e2e` (round R).
 
 ### LD5 Benchmark tooling owed [`v8-bench-prep`] (Sonnet, effort low; wave 2, 1 to 2 h)
 
 The nsys script (`scripts/bench/nsys_photo.py`) and the set-P entry of the Immich kit are already merged (lane
 `v8-bench-ready`). What remains:
 
-- **Owns:** `scripts/bench/stage_cost.py` and its test; any public-set entry the comparison kit still lacks [U: the lane
+- **Owns:** `scripts/bench/stage_cost.py` and its test `tests/bench/test_stage_cost.py`; any public-set entry the comparison kit still lacks [U: the lane
   re-reads the benchmark runbook's owed list against `git log` of `scripts/bench/` and names what is left].
 - **Item:** `stage_cost.py` tags suffixed per round (they collided with retired slugs, 409 `slug_retired`), red first.
 - **Light checks:** touched pytest files.
@@ -479,8 +521,10 @@ loop with a real catalog VLM, with states, budgets and the lock rule recorded.
   `tests/release/test_acceptance_library_phases.py` (registration, optional unless the flag is set).
 - **The phase:** `openprocessor vlm use <id>`; activate it for the project; the labeling calls of `ph_vlm_label` on that
   endpoint over a few public COCO items; a real loop (`POST /curation/projects/{project}/assist/loops`) with a small
-  budget, followed to its end state; asserts the budget stop, the recorded states, and that an item a person labelled
-  first is unchanged (lock rule). Evidence lines in the report.
+  budget (a short proof: tens of crops, minutes), followed to its end state; asserts the budget stop, the recorded
+  states, and that an item a person labelled first is unchanged (lock rule). Evidence lines in the report. The
+  existing `--vlm-switch-id` flag and its `vlm_switch` phase stay; `_acceptance_flags` passes both from
+  `OP_R3_VLM_ID`.
 - **Read first and cite:** the catalog (`examples/vlm/catalog.tsv`) and `scripts/lib/vlm_switch.sh`.
 - **Red first:** the phase is registered and refused without its flag; the dry-run parse of its commands.
 - **Light checks:** `bash -n`, shellcheck, the two release tests.
