@@ -27,6 +27,8 @@ from typing import TYPE_CHECKING, Any, Final
 import numpy as np
 from PIL import Image, ImageDraw
 
+from src.domain.box_overlap import iou
+
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -80,16 +82,6 @@ class BarResult:
     ok: bool
 
 
-def box_iou(a: Sequence[float], b: Sequence[float]) -> float:
-    iw = min(a[2], b[2]) - max(a[0], b[0])
-    ih = min(a[3], b[3]) - max(a[1], b[1])
-    if iw <= 0 or ih <= 0:
-        return 0.0
-    inter = iw * ih
-    union = (a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - inter
-    return inter / union if union > 0 else 0.0
-
-
 def _raster(polygon: Sequence[Sequence[float]]) -> np.ndarray:
     canvas = Image.new('1', (RASTER_SIDE, RASTER_SIDE), 0)
     scale = RASTER_SIDE - 1
@@ -114,7 +106,7 @@ def match(reference: Sequence[Cand], got: Sequence[Cand]) -> list[tuple[int, int
         for g, cand in enumerate(got):
             if g in taken:
                 continue
-            overlap = box_iou(reference[r].bbox, cand.bbox)
+            overlap = iou(reference[r].bbox, cand.bbox)
             if overlap >= best_iou:
                 best, best_iou = g, overlap
         if best is not None:

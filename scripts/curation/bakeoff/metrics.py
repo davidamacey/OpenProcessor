@@ -22,6 +22,8 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
+from src.domain.box_overlap import iou as iou_of
+
 from .dataset import category_id
 
 
@@ -203,7 +205,7 @@ def operating_point(
                 for j, g in enumerate(gts):
                     if matched[j]:
                         continue
-                    i = _iou((d.x1, d.y1, d.x2, d.y2), g)
+                    i = iou_of((d.x1, d.y1, d.x2, d.y2), g)
                     if i > best_iou:
                         best_iou, best_j = i, j
                 if best_j >= 0 and best_iou >= iou:
@@ -226,21 +228,6 @@ def operating_point(
         sum(float(c[3]) for c in counts.values()),
     )
     return OperatingPointResult(per_class, micro)
-
-
-def _iou(a: tuple[float, float, float, float], b: tuple[float, float, float, float]) -> float:
-    ax1, ay1, ax2, ay2 = a
-    bx1, by1, bx2, by2 = b
-    ix1, iy1 = max(ax1, bx1), max(ay1, by1)
-    ix2, iy2 = min(ax2, bx2), min(ay2, by2)
-    iw, ih = max(0.0, ix2 - ix1), max(0.0, iy2 - iy1)
-    inter = iw * ih
-    if inter <= 0:
-        return 0.0
-    area_a = max(0.0, ax2 - ax1) * max(0.0, ay2 - ay1)
-    area_b = max(0.0, bx2 - bx1) * max(0.0, by2 - by1)
-    union = area_a + area_b - inter
-    return inter / union if union > 0 else 0.0
 
 
 def detections_to_coco(
