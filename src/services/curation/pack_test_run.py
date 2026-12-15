@@ -40,6 +40,7 @@ if TYPE_CHECKING:
     from src.db.repos.item_records import ItemRecord
     from src.services.curation.derived_files import DerivedPhoto
     from src.services.labeling.vlm_labeler import VlmLabeler
+    from src.services.labeling.vlm_models import ConfidenceLevel
     from src.services.labeling.vlm_probe import ProbeCall, ProbeResult
 
 
@@ -266,8 +267,8 @@ async def _classify(
     run = PackTestRun(probe=result)
     now = now_iso()
 
-    def resolve(raw: str, *, confidence: str | None = None) -> str | None:
-        return resolve_class_name(raw, name_to_id, confidence=confidence)  # type: ignore[arg-type]
+    def resolve(raw: str, *, confidence: ConfidenceLevel | None = None) -> str | None:
+        return resolve_class_name(raw, name_to_id, confidence=confidence)
 
     for crop, entry in zip(crops, result.parsed, strict=True):
         item = CropResult(crop.crop_id, parsed=jsonable(entry.value))

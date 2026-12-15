@@ -28,6 +28,7 @@ from src.domain.claim_kinds import ClaimKind
 from src.domain.claim_layers import split_claims
 from src.domain.claim_payloads import HoldoutFrozen
 from src.domain.item_geometry import drawn_crop_id
+from src.domain.region_boxes import box4
 from src.schemas.curation.config_common import error_body
 from src.services.classes.resolve import class_id_for_name, class_name_for_id
 from src.services.curation.edit_history import GEOMETRY_WRITER
@@ -150,7 +151,7 @@ async def _draw(
         if crop_id not in stored:
             raise _AlreadyDrawnError
         freeze = await _freeze_id(session, photo_key)
-        view = ItemView(crop_id=crop_id, photo_key=photo_key, frame=photo.frame, bbox=tuple(box))  # type: ignore[arg-type]
+        view = ItemView(crop_id=crop_id, photo_key=photo_key, frame=photo.frame, bbox=box4(box))
         await apply(
             session,
             project,

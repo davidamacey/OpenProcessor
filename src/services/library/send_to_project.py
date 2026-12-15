@@ -57,6 +57,7 @@ if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
 
     from src.config.projects import ProjectRecord
+    from src.schemas.curation.config_common import ErrorCode
     from src.schemas.curation.library_organise import LibrarySelection
     from src.schemas.curation.library_people import NewProjectTarget
     from src.tasks.runtime.context import JobContext
@@ -251,8 +252,10 @@ async def _new_slug_is_free(target: NewProjectTarget) -> None:
         slug, taken=registry.get(slug) is not None, retired=slug in registry.retired_slugs()
     )
     if problem is not None:
-        status = 422 if problem.code == 'slug_invalid' else 409
-        raise rejection(status, problem.code, problem.message, project=slug)  # type: ignore[arg-type]
+        if problem.code == 'slug_invalid':
+            raise rejection(422, 'slug_invalid', problem.message, project=slug)
+        code: ErrorCode = 'slug_retired' if problem.code == 'slug_retired' else 'slug_taken'
+        raise rejection(409, code, problem.message, project=slug)
 
 
 async def send_to_project(

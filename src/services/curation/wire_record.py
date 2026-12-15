@@ -18,7 +18,7 @@ from src.domain.ingest_class_sources import (
 from src.domain.item_geometry import NOT_AN_OBJECT, crop_revision
 from src.domain.item_labels import clarity_label, exposure_label, rank_label
 from src.domain.item_text import item_text_lines_to_wire
-from src.domain.region_boxes import RegionBox
+from src.domain.region_boxes import RegionBox, box4
 from src.domain.wire_ids import to_wire
 from src.services.curation.assist.item_wire import assist_to_wire
 from src.services.curation.capture_wire import capture_to_wire
@@ -175,7 +175,7 @@ def _record_box(box: BoxRecord) -> RegionBox:
     primary = readings.get(box.text_source or '') or next(iter(readings.values()), None)
     return RegionBox(
         box_id=box.box_id,
-        bbox_norm=tuple(box.bbox),  # type: ignore[arg-type]
+        bbox_norm=box4(box.bbox),
         state=box.state,
         score=box.score,
         detector=box.detector,

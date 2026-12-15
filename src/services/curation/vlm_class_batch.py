@@ -23,7 +23,7 @@ if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
     from src.db.repos.photo_reads import CropSource
-    from src.services.labeling.vlm_models import ItemCrop, VlmClassPrediction
+    from src.services.labeling.vlm_models import ConfidenceLevel, ItemCrop, VlmClassPrediction
 
 
 logger = get_logger(__name__)
@@ -52,7 +52,9 @@ class VlmContext:
     pack_stamp: str
     force_fit_bypass: dict[str, int]
 
-    def resolve_class_name(self, raw: str, *, confidence: str | None = None) -> str | None:
+    def resolve_class_name(
+        self, raw: str, *, confidence: ConfidenceLevel | None = None
+    ) -> str | None:
         """Map a VLM reply to a registry class name (or None). Skips fuzzy/synonym
         resolution when ``confidence='low'`` -- see
         :func:`src.services.labeling.vlm_class_names.resolve_class_name`."""
@@ -62,7 +64,7 @@ class VlmContext:
             self.force_fit_bypass['low_conf_skipped'] += 1
         else:
             self.force_fit_bypass['attempted'] += 1
-        return resolve_class_name(raw, self.name_to_id, confidence=confidence)  # type: ignore[arg-type]
+        return resolve_class_name(raw, self.name_to_id, confidence=confidence)
 
 
 async def class_context(labeler: Any, *, revision: int | None) -> VlmContext:

@@ -33,7 +33,7 @@ from src.db.repos.region_fp_rows import (
     item_keys_of_boxes,
 )
 from src.db.repos.results import ResultWrite
-from src.domain.region_boxes import RegionBox, derive_status
+from src.domain.region_boxes import RegionBox, box4, derive_status
 from src.services.clustering.run import RunRefused
 from src.services.record.apply import apply
 from src.services.record.context import fold_context
@@ -240,7 +240,7 @@ def plan_verdicts(rows: Sequence[ItemBoxRow], moved: set[int], analyser_id: int)
         states = [(b, _FALSE_POSITIVE if b.box_key in keys else b.state) for b in boxes]
         analyser = boxes[0].result_analyser_id
         if analyser is not None:
-            stubs = [RegionBox(box_id=b.box_id, bbox_norm=b.bbox, state=s) for b, s in states]  # type: ignore[arg-type]
+            stubs = [RegionBox(box_id=b.box_id, bbox_norm=box4(b.bbox), state=s) for b, s in states]
             result_rows.append(
                 {
                     'item_key': item_key,

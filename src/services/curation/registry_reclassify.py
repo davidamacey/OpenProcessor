@@ -29,6 +29,7 @@ from src.db.repos.reclassify_reads import UnmatchedLabel, unmatched_chunk, unmat
 from src.db.repos.results import ResultWrite
 from src.db.session import async_session_factory, project_tx
 from src.services.curation.vlm_rows import opinion_row
+from src.services.labeling.region_overlay import parse_confidence
 from src.services.record.apply import apply
 from src.services.record.context import fold_context
 
@@ -43,7 +44,6 @@ logger = get_logger(__name__)
 
 CHUNK = 1000
 """Items rewritten per transaction."""
-_CONFIDENCE_LEVELS = frozenset({'high', 'medium', 'low'})
 
 
 @dataclass
@@ -83,8 +83,8 @@ def _resolver(
         raw = label.raw_label.strip()
         if not raw:
             return None
-        conf = label.confidence if label.confidence in _CONFIDENCE_LEVELS else None
-        return resolve_class_name(raw, name_to_id, confidence=conf, pack=pack)  # type: ignore[arg-type]
+        conf = parse_confidence(label.confidence)
+        return resolve_class_name(raw, name_to_id, confidence=conf, pack=pack)
 
     return resolve
 

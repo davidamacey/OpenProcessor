@@ -26,7 +26,7 @@ from src.db.repos import phone_devices as repo, phone_uploads as uploads
 from src.db.session import project_tx
 from src.domain import phone_words as words
 from src.domain.list_totals import TOTAL_CAP
-from src.schemas.curation.config_common import error_body
+from src.schemas.curation.config_common import ErrorCode, error_body
 from src.schemas.curation.phone import (
     PASS_STALE_AFTER_S,
     PhoneDevice,
@@ -67,8 +67,8 @@ class CredentialPort(Protocol):
     ) -> None: ...
 
 
-def refusal(status: int, code: str) -> RequestRejectedError:
-    return RequestRejectedError(status, error_body(code, words.REFUSAL_WORDS[code]))  # type: ignore[arg-type]
+def refusal(status: int, code: ErrorCode) -> RequestRejectedError:
+    return RequestRejectedError(status, error_body(code, words.REFUSAL_WORDS[code]))
 
 
 def not_found() -> RequestRejectedError:

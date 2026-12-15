@@ -30,7 +30,9 @@ from src.domain.video_codec import HLS_MIME, ProbeSpec, VideoFacts, facts_of_row
 from src.domain.video_playback import (
     PREFERENCE,
     Decision,
+    Mode,
     Reason,
+    State,
     Workers,
     decide,
     state_note,
@@ -59,7 +61,7 @@ RETRY_AFTER_S: Final = 2
 _NO_FACTS: Final = VideoFacts(
     None, None, None, None, None, None, None, None, None, None, None, None
 )
-_STATE: Final = {
+_STATE: Final[dict[str, State]] = {
     'none': 'not_started',
     'preparing': 'preparing',
     'ready': 'ready',
@@ -213,7 +215,7 @@ def _direct(world: _World, image_id: uuid.UUID) -> PlaybackPlan:
 
 
 def _prepared(
-    mode: str, view: lifecycle.PlayableView, world: _World, image_id: uuid.UUID
+    mode: Mode, view: lifecycle.PlayableView, world: _World, image_id: uuid.UUID
 ) -> PlaybackPlan:
     """The plan of a prepared mode from its row. A transcode is playable while it prepares once
     its first segment is ready (the playlist lists every segment from the first second)."""
@@ -237,8 +239,8 @@ def _prepared(
         retry_after_s=RETRY_AFTER_S if state == 'preparing' else None,
         can_retry=state == 'failed' and view.can_retry,
         note=state_note(
-            mode,  # type: ignore[arg-type]
-            state,  # type: ignore[arg-type]
+            mode,
+            state,
             ready_s=view.ready_s,
             duration_s=world.facts.duration_s,
             failure=view.failure,

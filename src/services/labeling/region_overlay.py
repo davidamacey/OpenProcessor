@@ -180,12 +180,12 @@ def _coerce_bool(value: Any) -> bool | None:
     return None
 
 
-def _normalize_confidence(value: Any) -> ConfidenceLevel | None:
-    if isinstance(value, str):
-        v = value.strip().lower()
-        if v in ('high', 'medium', 'low'):
-            return v  # type: ignore[return-value]
-    return None
+_CONFIDENCE_BY_TEXT: dict[str, ConfidenceLevel] = {'high': 'high', 'medium': 'medium', 'low': 'low'}
+
+
+def parse_confidence(value: Any) -> ConfidenceLevel | None:
+    """``high``, ``medium`` or ``low`` from a model's reply field (case and edge spaces ignored), else ``None``."""
+    return _CONFIDENCE_BY_TEXT.get(value.strip().lower()) if isinstance(value, str) else None
 
 
 # the earlier flat parser's
@@ -298,7 +298,7 @@ def box_verdicts(
             VlmBoxVerdict(
                 box=i,
                 bbox_correct=_coerce_bool(element.get(REPLY_BBOX_CORRECT_KEY)),
-                confidence=_normalize_confidence(element.get(REPLY_CONFIDENCE_KEY)),
+                confidence=parse_confidence(element.get(REPLY_CONFIDENCE_KEY)),
                 text_reply=_clean_text_reply(element.get(REPLY_TEXT_KEY), echoes=echoes),
             )
         )

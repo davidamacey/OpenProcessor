@@ -20,7 +20,7 @@ from __future__ import annotations
 import datetime as dt
 from collections import Counter
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, Final
+from typing import TYPE_CHECKING, Any, Final, Literal
 
 import recurring_ical_events
 from icalendar import Calendar
@@ -44,7 +44,7 @@ BIRTHDAY: Final = 'birthday'
 class IcsError(ValueError):
     """The text is not a calendar this server will read; ``code`` is the word the answer names."""
 
-    def __init__(self, code: str, message: str) -> None:
+    def __init__(self, code: Literal['ics_invalid', 'ics_too_large'], message: str) -> None:
         super().__init__(message)
         self.code = code
 

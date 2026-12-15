@@ -128,7 +128,7 @@ def _parent_candidates(
         for d in detect_parents:
             nb = detection_bbox_norm(d, img.width, img.height)
             parent_cands.append(
-                ParentCandidate(detector_crop_id(img.image_id, list(nb), d), nb, d.class_name)  # type: ignore[arg-type]
+                ParentCandidate(detector_crop_id(img.image_id, list(nb), d), nb, d.class_name)
             )
     return parent_cands, detect_parents
 

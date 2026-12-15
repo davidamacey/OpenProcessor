@@ -40,6 +40,15 @@ BOX_STATES: tuple[str, ...] = (
 )
 
 
+Box4 = tuple[float, float, float, float]
+
+
+def box4(values: Iterable[float]) -> Box4:
+    """``values`` as the four-number box ``(x1, y1, x2, y2)``; any other length is a ``ValueError``."""
+    x1, y1, x2, y2 = values
+    return float(x1), float(y1), float(x2), float(y2)
+
+
 @dataclass(frozen=True)
 class RegionBox:
     """One element of the ``region_boxes`` nested list.
@@ -49,7 +58,7 @@ class RegionBox:
     """
 
     box_id: str
-    bbox_norm: tuple[float, float, float, float]
+    bbox_norm: Box4
     state: str
     score: float | None = None
     detector: str | None = None
@@ -435,9 +444,11 @@ class RegionBoxWriteError(ValueError):
 
 __all__ = [
     'BOX_STATES',
+    'Box4',
     'RegionBox',
     'RegionBoxWriteError',
     'accepted',
+    'box4',
     'box_id_number',
     'box_seq_floor',
     'boxes_write_fields',

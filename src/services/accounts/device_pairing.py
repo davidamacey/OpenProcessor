@@ -52,6 +52,7 @@ if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
 
     from src.core.exceptions import RequestRejectedError
+    from src.schemas.curation.config_common import ErrorCode
 
 POLL_INTERVAL: Final = dt.timedelta(seconds=5)
 """RFC 8628 section 3.2 ``interval`` default: the phone waits this long between polls."""
@@ -76,8 +77,8 @@ class PairingView:
     expires_at: dt.datetime
 
 
-def _refusal(code: str, status: int = 400) -> RequestRejectedError:
-    return rejection(status, code, phone_words.REFUSAL_WORDS[code])  # type: ignore[arg-type]
+def _refusal(code: ErrorCode, status: int = 400) -> RequestRejectedError:
+    return rejection(status, code, phone_words.REFUSAL_WORDS[code])
 
 
 @asynccontextmanager

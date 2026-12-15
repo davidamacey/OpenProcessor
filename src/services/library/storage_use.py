@@ -80,7 +80,7 @@ def tree_bytes(root: Path, deadline: float, clock: Callable[[], float]) -> int |
     """The bytes of every file under ``root`` (a symlink is not followed); 0 for a folder that is gone.
     ``None`` when ``clock()`` reached ``deadline`` first: no figure is better than a partial one."""
     total = 0
-    pending = [root]
+    pending = [str(root)]
     while pending:
         if clock() >= deadline:
             return None
@@ -88,7 +88,7 @@ def tree_bytes(root: Path, deadline: float, clock: Callable[[], float]) -> int |
             with os.scandir(pending.pop()) as entries:
                 for entry in entries:
                     if entry.is_dir(follow_symlinks=False):
-                        pending.append(entry.path)  # type: ignore[arg-type]
+                        pending.append(entry.path)
                     elif entry.is_file(follow_symlinks=False):
                         total += entry.stat(follow_symlinks=False).st_size
         except FileNotFoundError:

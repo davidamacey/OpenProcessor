@@ -9,7 +9,7 @@ import json
 import re
 from typing import TYPE_CHECKING, Any
 
-from src.services.labeling.region_overlay import box_verdicts
+from src.services.labeling.region_overlay import box_verdicts, parse_confidence
 from src.services.labeling.vlm_attributes import parse_attributes
 from src.services.labeling.vlm_models import (
     ConfidenceLevel,
@@ -44,12 +44,7 @@ def _strip_markdown_fences(text: str) -> str:
 
 def _normalize_confidence(value: Any) -> ConfidenceLevel:
     """Coerce a raw model field into one of high|medium|low; default low."""
-
-    if isinstance(value, str):
-        v = value.strip().lower()
-        if v in ('high', 'medium', 'low'):
-            return v  # type: ignore[return-value]
-    return 'low'
+    return parse_confidence(value) or 'low'
 
 
 _TRUE_STRINGS = frozenset({'true', 'yes', 'y', '1'})

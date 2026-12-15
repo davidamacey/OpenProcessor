@@ -13,6 +13,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+from src.domain.region_boxes import Box4, box4
 from src.services.curation.proposal_merge import (
     ExistingItem,
     MergePlan,
@@ -28,8 +29,8 @@ if TYPE_CHECKING:
     from src.services.curation.item_doc import DetectedItem
 
 
-def detection_bbox_norm(item: DetectedItem, width: int, height: int) -> tuple[float, ...]:
-    return tuple(bbox_norm_of(item.bbox_pixel, width, height))
+def detection_bbox_norm(item: DetectedItem, width: int, height: int) -> Box4:
+    return box4(bbox_norm_of(item.bbox_pixel, width, height))
 
 
 def parent_detections(ctx: ImportContext, detections: list[DetectedItem]) -> list[DetectedItem]:
@@ -45,7 +46,7 @@ def parent_detections(ctx: ImportContext, detections: list[DetectedItem]) -> lis
 def to_proposals(detections: list[DetectedItem], width: int, height: int) -> list[Proposal]:
     return [
         Proposal(
-            bbox_norm=detection_bbox_norm(d, width, height),  # type: ignore[arg-type]
+            bbox_norm=detection_bbox_norm(d, width, height),
             class_id=d.class_id,
             class_name=d.class_name or d.proposal_name,
             score=d.score,

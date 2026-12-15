@@ -12,8 +12,9 @@ import base64
 import binascii
 import dataclasses
 import uuid
-from typing import TYPE_CHECKING, NamedTuple, cast
+from typing import TYPE_CHECKING, Literal, NamedTuple, cast
 
+from src.core.exceptions import RequestRejectedError
 from src.db.repos import (
     claims,
     duplicate_verdicts as verdicts,
@@ -47,6 +48,20 @@ _TARGETS = {'image': Target.FRAME, 'item': Target.ITEM}
 DEFAULT_PAGE = 100
 MAX_PAGE = 500
 KIND_FOR_MODE = {'full': 'near_dup_score', 'incremental': 'near_dup_rescore'}
+
+_NearDupRefusal = Literal[
+    'cursor_invalid',
+    'run_not_found',
+    'group_not_found',
+    'member_invalid',
+    'member_not_found',
+    'decision_not_found',
+]
+
+
+def _refused(status: int, code: _NearDupRefusal, message: str) -> RequestRejectedError:
+    """The refusal for a near-duplicate code the shared job refusal does not list."""
+    return RequestRejectedError(status, {'error': code, 'message': message})
 
 
 def run_view(run: repo.RunRow) -> wire.NearDupRunView:
@@ -132,7 +147,7 @@ async def run(session: AsyncSession, project: uuid.UUID, run_id: uuid.UUID) -> w
     async with project_tx(session, project):
         found = await repo.get_run(session, run_id)
         if found is None or found.project_id != project:
-            raise rejection(404, 'run_not_found', f'no near-duplicate run {run_id}')  # type: ignore[arg-type]
+            raise _refused(404, 'run_not_found', f'no near-duplicate run {run_id}')
         return run_view(found)
 
 
@@ -155,7 +170,7 @@ def _parse_cursor(cursor: str) -> list[str]:
     try:
         return base64.urlsafe_b64decode(cursor.encode()).decode().split('|')
     except (ValueError, binascii.Error):
-        raise rejection(422, 'cursor_invalid', 'the cursor is not one this route issued') from None  # type: ignore[arg-type]
+        raise _refused(422, 'cursor_invalid', 'the cursor is not one this route issued') from None
 
 
 def _make_cursor(*parts: object) -> str:
@@ -171,7 +186,7 @@ def _decode_cursor(cursor: str | None) -> tuple[int, uuid.UUID] | None:
     except ValueError:
         found = None
     if found is None or found[1] is None:
-        raise rejection(422, 'cursor_invalid', 'the cursor is not one this route issued')  # type: ignore[arg-type]
+        raise _refused(422, 'cursor_invalid', 'the cursor is not one this route issued')
     return found[0], found[1]
 
 
@@ -398,13 +413,13 @@ async def group(
             if current is not None and found is None:
                 found = await repo.group_with_members(session, current.id, group_id, purpose)
         if found is None:
-            raise rejection(404, 'group_not_found', f'no current {level} group {group_id}')  # type: ignore[arg-type]
+            raise _refused(404, 'group_not_found', f'no current {level} group {group_id}')
         summary, keyed = found
         hidden = await _hidden_members(session, project, level, [m for m, _r, _c in keyed])
         if hidden:
             kept = library_view.shown_members(summary, keyed, hidden)
             if kept is None:
-                raise rejection(404, 'group_not_found', f'no current {level} group {group_id}')  # type: ignore[arg-type]
+                raise _refused(404, 'group_not_found', f'no current {level} group {group_id}')
             summary, keyed = kept
         wire_ids = await repo.member_wire_ids(session, project, level, [m for m, _r, _c in keyed])
         members = [(wire_ids[m], rep, c) for m, rep, c in keyed if m in wire_ids]
@@ -444,7 +459,7 @@ def _decode_decision_cursor(cursor: str | None) -> int:
         (claim_id,) = _parse_cursor(cursor)
         return int(claim_id)
     except ValueError:
-        raise rejection(422, 'cursor_invalid', 'the cursor is not one this route issued') from None  # type: ignore[arg-type]
+        raise _refused(422, 'cursor_invalid', 'the cursor is not one this route issued') from None
 
 
 def _check_members(*member_ids: str) -> None:
@@ -453,7 +468,7 @@ def _check_members(*member_ids: str) -> None:
         for member_id in member_ids:
             to_uuid(member_id)
     except WireIdError as exc:
-        raise rejection(422, 'member_invalid', str(exc)) from None  # type: ignore[arg-type]
+        raise _refused(422, 'member_invalid', str(exc)) from None
 
 
 async def decisions(
@@ -598,9 +613,9 @@ async def decide(
         keys = await _lock_pair(session, project, body.level, first, second)
         missing = sorted({first, second} - keys.keys())
         if missing:
-            raise rejection(
+            raise _refused(
                 404,
-                'member_not_found',  # type: ignore[arg-type]
+                'member_not_found',
                 f'no {body.level} {missing[0]} in this project',
             )
         verdict_id = (
@@ -627,7 +642,7 @@ async def undecide(session: AsyncSession, project: uuid.UUID, decision_id: uuid.
             keys = await _lock_pair(session, project, row.level, row.first, row.second)
             row = await verdicts.find_verdict(session, project, decision_id)
         if row is None:
-            raise rejection(404, 'decision_not_found', f'no decision {decision_id}')  # type: ignore[arg-type]
+            raise _refused(404, 'decision_not_found', f'no decision {decision_id}')
         await claims.append_claims(
             session, project, [claim_builders.withdraw_claim(row.claim_id, op_id=None)]
         )

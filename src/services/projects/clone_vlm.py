@@ -17,7 +17,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from src.config.project_context import bind_project
-from src.services.config_store.documents import ActivationRead, read_activation
+from src.services.config_store.documents import ActivationRead, ConfigAxis, read_activation
 from src.services.config_store.vlm_activation import (
     UNSET,
     PreparedVlmActivation,
@@ -29,6 +29,8 @@ from src.services.rejections import rejection
 
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from src.config.projects import ProjectRecord
 
 _NOTHING_ACKED = ProjectVlmState(active_ref=None, active_ack_at=None, acked_refs=frozenset())
@@ -41,8 +43,12 @@ async def _pending_pack_profile(source: ProjectRecord) -> tuple[Any, Any]:
     from src.services.config_store.activation_gate import _decode_pack, _decode_profile
 
     out: dict[str, Any] = {'prompt_pack': UNSET, 'detection_profile': UNSET}
-    for axis, decode in (('prompt_pack', _decode_pack), ('detection_profile', _decode_profile)):
-        read = await read_activation(source.slug, axis)  # type: ignore[arg-type]
+    axes: tuple[tuple[ConfigAxis, Callable[[str, dict[str, Any]], Any]], ...] = (
+        ('prompt_pack', _decode_pack),
+        ('detection_profile', _decode_profile),
+    )
+    for axis, decode in axes:
+        read = await read_activation(source.slug, axis)
         if read is None or not read.name or read.revision is None or read.body is None:
             continue
         decoded = decode(read.name, read.body)

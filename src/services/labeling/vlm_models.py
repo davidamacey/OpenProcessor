@@ -9,10 +9,9 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from src.services.labeling.region_overlay import VlmBoxVerdict
+from src.services.labeling.region_overlay import ConfidenceLevel, VlmBoxVerdict
 
 
-ConfidenceLevel = Literal['high', 'medium', 'low']
 ClassReplyFailure = Literal['request_failed', 'unparseable']
 
 

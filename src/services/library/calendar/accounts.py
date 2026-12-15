@@ -41,6 +41,8 @@ from src.services.rejections import rejection
 
 
 if TYPE_CHECKING:
+    import datetime as dt
+
     from sqlalchemy.ext.asyncio import AsyncSession
 
     from src.domain.calendar_remote import RemoteCalendar
@@ -57,8 +59,8 @@ logger = get_logger(__name__)
 DEFAULT_ACCOUNT_NAME = 'Google Calendar'
 
 
-def _iso(moment: object) -> str | None:
-    return None if moment is None else moment.isoformat().replace('+00:00', 'Z')  # type: ignore[attr-defined]
+def _iso(moment: dt.datetime | None) -> str | None:
+    return None if moment is None else moment.isoformat().replace('+00:00', 'Z')
 
 
 def to_wire(row: repo.AccountRow) -> CalendarAccount:
