@@ -1033,6 +1033,102 @@ Read by F19 and kept unchanged: `GET /ingest/directory/{job_id}` and `POST /inge
 directory job's status and cancel; F19b's file, no wire change). `GET /query/image/{image_id}` keeps
 `include_embedding` (a response option) unless part 2 deletes the route.
 
+#### A0 list, part 2: every other route, and the delete list (lane `v8-api-audit`, at `86d7d4db35`)
+
+**How the callers were found.** Every operation of `core.json` and `curation.json` (918 without the `/v1` twins) and
+the 8 routes of `front_routes.json` was matched against the path strings of each client: Cropwright
+(`frontend/src`, test files excluded), the phone apps (`phone/ios/Cropwright`, `phone/android/{app,core}`), the
+phone core crates (`op_phone_core`, `op_phone_ffi`), the Rust front (`op_api`, `op_ingest`, `op_server`), the CLI
+and installer (`openprocessor`, `setup-openprocessor.sh`, `scripts/lib/`), the scripts and examples
+(`scripts/curation`, `scripts/library`, `scripts/examples`, `export/`, the other `scripts/*` folders), the bench
+clients (`scripts/bench`, `scripts/research`), the release and round scripts (`scripts/release`, `scripts/test`),
+`docker/`, `deploy/` (helm, compose overlays, cloud), `monitoring/`, `Makefile`, the nginx edge files, and the links
+the server serves (`*_url` and `file_url` fields built in `src/schemas`, `src/services`, `src/domain`). Template
+parts (`${scoped()}`, `${globalApi()}`, f-string and shell variables, Swift `\(...)`, Rust `{}`) count as one path
+segment; the HTTP method was read from the lines around each call. Tests and docs were not counted; a route named
+only in `scripts/bench/sqlaudit/load/exclusions.toml` was not counted either (that file excludes routes, it calls
+none). 849 operations matched a caller at once; the other 69 were read by hand, below. Internal routes outside
+OpenAPI all have their one caller and stay: `/internal/ingest/v1/*` (6, the Rust front's upload path,
+`engine/crates/op_ingest/src/upload/`), `/internal/phone/v1/upload_hooks` (tusd, `docker-compose.yml:683`), the 13
+`/internal/photo-path/v1/*` routes of `engine/crates/op_api/src/photo_path/` (`src/clients/photo_path.py`).
+
+**The core API rule.** The unversioned core routes (`/detect`, `/faces/*`, `/embed/*`, `/ocr/*`, `/analyze*`,
+`/search/*`, `/query/*`, `/persons/*`, `/ingest*`, `/models/*`, `/jobs`) are the documented inference API
+(`README.md` route table, `CLAUDE.md` project overview); their clients are programs outside this repo, so "no caller
+in the repo" is not a delete reason for them. They stay unless legacy or a duplicate. This is A0's reading of the
+card; the coordinator confirms it with the list.
+
+**Hand-read results that stay (caller found by hand):** `GET /curation/about/license`, `/about/notices` (served
+`license_path`, `notices_path`, `frontend/src/lib/components/about/AboutLegal.svelte:39,72`); `GET
+/curation/auth/admin_check` (`frontend/nginx-gateway.conf:33`, nginx `auth_request`); `GET
+/curation/auth/oidc/callback` (the provider's browser redirect, `src/services/accounts/oidc.py:63`); `POST
+/curation/notifications/unsubscribe/{token}` (RFC 8058 one-click from the mail client, `List-Unsubscribe-Post` in
+`src/services/sharing/email/compose.py:106`); `POST {P}/events/publish` (`scripts/curation/worker/bulk_writer.py:607`);
+`POST {P}/ingest/objects` (`src/services/curation/bulk_ingest/sender.py:256`); `POST
+{P}/ingest/sources/{source_id}/events` (the S3 event webhook a bucket calls); `DELETE {P}/ingest/sources/{source_id}`
+(`frontend/src/lib/api_ingestSources.ts:50`); `PATCH {P}/crops/{crop_id}/region_meta`
+(`frontend/src/lib/annotations/servedRegionSlot.ts:151`); `PUT`/`DELETE /curation/serving_profiles/{name}` and the
+`/schema`, `/active`, `/{name}/activate` routes of `cluster_profiles`, `assist_loop_presets`, `near_dup_profiles`
+(`frontend/src/lib/api_presets.ts`, one URL builder per kind); `GET`/`hls/*` of library videos (the served playback
+URL, `src/services/library/video/playback.py:229`); `GET`/`PUT /models/{model_name}/suppression` (the place
+`scripts/lib/retired_env.sh:40-42` sends users of the retired detector-output variables); the core routes the bench
+clients call (`/query/duplicates*`, `DELETE /query/image/{image_id}`, `/faces/search`, `/persons*`); the curation
+routes only the bench clients call (`POST {P}/ingest/image`, `{P}/library/meanings/build`,
+`{P}/library/memories/from_prompt`, `{P}/library/memories_ranking/fit`, `{P}/library/stacks`,
+`{P}/library/prints/{print_id}/relayout`, `{P}/region_text/reread`, `{P}/source_backfill/runs`, `POST
+{P}/region_profiles`, `GET {P}/pipeline/auto_label/status/{job_id}`, `GET /curation/admin/users/{user_id}`): the card
+counts the bench clients as callers. `use_cache` on `/embed/*` (plan 26 P18's candidate) is live: it reaches the
+cache in `src/services/inference.py:61` and `src/services/engine_inference.py:705`; it stays. The four routes plan 25
+adds (`/curation/admin/settings`, `.../settings/features`, GET and PATCH) are new and kept. No flag E8 moves
+(`OP_SCORES_ENABLED`, `OP_SCORES_SHADOW`, `OP_SEMANTIC_SEARCH_ENABLED`, `OP_VIZ_PROJECTION_ENABLED`,
+`OP_SELECT_DIVERSE_ENABLED`) gates a route of this list.
+
+**The delete list.** `{P}` is `/curation/projects/{project}`. "Tests" are the files A1 edits or deletes (a deleted
+test case gets a row in that lane's parity ledger); every deleted route also leaves `contracts/openapi/*.json`
+(`make contracts`) and its `src/routers/_access.py` entry where one exists. No deleted route has a TypeScript type in
+`contracts/ts/` or `frontend/src/lib/types_*.ts` [E: `rg` of each response model name].
+
+| # | Route | Verdict and reason | Code (file, handler) | Tests | Docs and other lines | Lane |
+|---|---|---|---|---|---|---|
+| D1 | `GET /connection_pool_info` | delete: legacy of the Triton gRPC pool; its body advertises `?shared_client=` and `localhost:9600/predict/small`, which do not exist (plan 26 P13) | `src/routers/health.py:452-480` `connection_pool_info`; `get_client_pool_stats` in `src/clients/model_client_manager.py:243` (no other reader) and its import `health.py:26`, docstring `health.py:119` | `tests/auth/test_route_access.py:80`, `tests/auth/test_probes.py:5,35`, `tests/backup/maintenance_cases.json:253`, `tests/differential/families.toml:314` | `docs-site/docs/operations/health-and-stalls.mdx:17`, `docs-site/docs/api-reference/overview.mdx:17`; `_access.py:104`; the namespace `connection_pool_info` in `frontend/nginx.conf:492` with `frontend/src/lib/nginxEdge.test.ts:404` and `NOT_PROXIED` of `scripts/bench/_accounts_wire.py:85`; `scripts/bench/sqlaudit/load/exclusions.toml:31` | A1-1 |
+| D2 | `GET /health` | merge into `GET /ready`: the handler is `return await ready()` and its docstring calls it the "Backward-compat alias" (plan 26 P18). `/ready` stays: the readiness probe by its name beside `/live`, the one the helm `readinessProbe` (`deploy/helm/openprocessor/templates/api.yaml:78`) and the CLI's readiness check (`scripts/lib/api_ready.sh`) call | `src/routers/health.py:418-427`; `/health` in `PROBE_ROUTES` (`src/domain/access.py:132`) and `Allowed('/health')` (`src/domain/maintenance.py:71`); the module docstring line `health.py:10` | the tests that call `GET /health` move to `/ready`: `rg -l -P "[\"'/]health[\"'?]" tests` less the `/curation/.../health` ones, `tests/test_endpoints.sh`, `tests/differential/families.toml`, `tests/backup/maintenance_cases.json`, `engine/crates/op_server/tests/process.rs:207` (a probe path argument; it stays valid for any path, A1-2 reads it) | callers moved to `/ready`: `openprocessor:397,422`, `setup-openprocessor.sh:3153`, `scripts/lib/setup_services.sh:96,136,259`, `scripts/lib/cli_dev.sh:76`, `scripts/lib/install_summary.sh:35`, `scripts/release/acceptance_phases.sh:28-30`, `docker/test/compose.yml:435`, `scripts/bench/_accounts_wire.py:50,79`, `scripts/bench/suite_probes.py:279`, `scripts/bench/label_op_probe.py:220`; docs pages naming the API's `/health` (`rg -l -P "(:4603\|API_PORT\}?\|API_URL\}?)/health\b\|GET /health\b\|\`/health\`" docs-site/docs README.md INSTALLATION.md docs CLAUDE.md`: 20 files at `86d7d4db35`) | A1-2: its lines in `openprocessor` and `setup-openprocessor.sh` are own lines merged after E4a and before DS1 (section 4's installer chain); the docs sentences are A1-2's, before Q8a and Q8b |
+| D3 | `GET /clusters/stats/{index}` | delete: legacy of the retired FAISS index (the wire still serves `faiss`, `is_trained`, `trained_at`, `empty_clusters` always 0, `index_name`); the same clusters of the core library are served by `GET /curation/projects/core/clusters` and `.../clusters/{cluster_uid}` (`bind_core` binds the same project, `src/routers/core_binding.py`) | `src/routers/clusters.py` (whole file: the three handlers, `FaissStats`, `ClusterStatsResponse`, `ClusterMembersResponse`, `BalanceCheckResponse`), `src/services/core_clusters.py`, `src/db/repos/core_cluster_reads.py` (only these read it); `clusters_router` in `src/routers/__init__.py` and its two mount lines in `src/app/factory.py` (`/v1` one goes in part 1); `src/services/core_paging.py:3` docstring | `tests/test_core_clusters_routes.py`, `tests/test_cluster_route_order.py`, `tests/db/test_core_cluster_reads.py`, `tests/db/test_core_cluster_stats_rollup.py`, the cluster cases of `tests/test_core_routes_golden.py` (F19a's file in wave 2), `tests/db/test_core_people_plans.py` and `tests/library/test_media_kind_reads.py:800` (their `core_cluster_reads` lines), `tests/test_faces_disabled_routes.py` (its `/clusters` lines), `tests/differential/families.toml` (`/clusters/*`) | `README.md:331`, `docs-site/docs/api-reference/core.mdx` (the clusters section), `docs/research/cluster_types.md:27`; `/clusters` in `PREFIX_ACCESS` (`_access.py:401`); namespace `clusters` in `frontend/nginx.conf:492`, `nginxEdge.test.ts`, `_accounts_wire.NOT_PROXIED`; `scripts/bench/sqlaudit/load/project_operator.py:116` | A1-2, after F19a (its golden test) |
+| D4 | `GET /clusters/balance/{index}` | delete: advises a "rebalance" no route can start (its docstring: "The beat tick starts new runs by itself") | as D3 | as D3 | as D3 | A1-2 |
+| D5 | `GET /clusters/{index}/{cluster_id}` | delete: as D3 | as D3 | as D3 | as D3 | A1-2 |
+| D6 | `DELETE {P}/crops/{crop_id}/label` | delete: its docstring calls it the "legacy Undo route", the same step back as `POST {P}/crops/{crop_id}/label/undo` (plan 26 P18); no client calls it (Cropwright's label writes are `PUT .../label`, `.../label/undo` and the label-op jobs) | `src/routers/curation/label_undo.py:93-107` `unlabel_crop`; the `require_history=False` path of `step_back` if nothing else passes it (A1-1 reads `src/services/curation/` for it) | `tests/curation/test_label_undo_routes.py:91`, `tests/live/test_live_labels.py:127` (pending wave run), `tests/test_contract_typed_responses.py:91`, `tests/curation/cross_project_leak/_route_tables.py:87` | `docs-site/docs/api-reference/curation.mdx:242`, `docs/design/curation_api_contract.md` (its row) | A1-1 (after F14, the route tables) |
+| D7 | `PUT {P}/crops/batch_regions` | delete: no client (Cropwright writes boxes per crop, `PUT {P}/crops/{crop_id}/regions`, and bulk states through `POST {P}/regions/batch_status`) | `src/routers/curation/regions_boxes_edit.py:209-235` `batch_set_crop_regions`, `ItemBatchRegionsRequest` (line 62) and its branch in `_check_put_status` (line 150); `route='PUT /crops/batch_regions'` in `src/config/region_state.py:182`; docstrings `src/domain/claim_builders_region.py:193`, `src/services/curation/region_box_edits.py:187`, `region_writes.py:3`, `src/routers/curation/_region_write_models.py:46` | `tests/curation/test_regions_boxes_edit.py`, `tests/curation/test_no_profile_gating.py`, `tests/curation/test_wire_contract.py`, `tests/test_contract_typed_responses.py`, `tests/live/test_live_regions.py` (pending wave run), `tests/curation/cross_project_leak/_route_bodies.py`, `frontend/src/lib/contract/endpointCatalog.test.ts:798-803` | `docs-site/docs/api-reference/curation.mdx`, `docs-site/docs/guides/multi-box-regions.mdx`, `docs/ARCHITECTURE.md`, `docs/design/curation_api_contract.md` (their `batch_regions` lines) | A1-1 (after F14) |
+| D8 | `POST {P}/cluster/umap/rebuild` | delete: legacy of a retired path; it refits a UMAP reducer and writes `projects/<slug>/umap/<state_id>.bin`, which nothing reads (`get_or_fit_reducer` and `load_reducer` have no reader outside `embedding_reduce.py` and the route); no client (the combine and import `next_steps` already serve `POST {P}/clusters/runs`, `src/services/curation/next_steps.py:20-35`) | `src/routers/curation/umap.py`, `src/routers/curation/_umap_models.py`, its mount; `src/services/curation/clustering/embedding_reduce.py` and `umap_state.py` (dead with the route; A1-1 confirms with the vulture and dead-code hooks); docstring `src/routers/curation/viz.py:12-13` | `tests/curation/test_umap_keeps_the_legacy_layout.py`, `tests/curation/test_umap_small_pool.py:72`, the reducer cases of `tests/curation/test_cluster_backend_nonblocking.py:28-46` and `test_clustering_narrow_excepts.py:11-34`, `tests/curation/cross_project_leak/_route_tables.py:184`, `tests/test_response_models_pin_wire_keys.py:41,273`, the `umap.py` line of `tests/integration/test_labeler_route_parity.py:55`; `frontend/src/lib/contract/endpointCatalog.test.ts:283-305` (the combine override names this path; it becomes `/clusters/runs`, the step the server serves) | `docs-site/docs/api-reference/curation.mdx:311`, `docs/design/curation_api_contract.md:1572`, `docs/research/cluster_types.md` | A1-1 (after F14) |
+| D9 | the `max_workers` query parameter of `POST /ocr/batch` | delete the parameter (not the route): "Unused (the engine does the parallel work)", `del max_workers  # kept for the documented signature` (`src/routers/ocr.py:256`); this is the dead parameter plan 26 P18 meant (its `embed.py:230` reference is stale) | `src/routers/ocr.py` (the parameter and its docstring line) | none sends it [E: `rg max_workers tests` has no `/ocr/batch` case] | `docs-site/docs/api-reference/core.mdx` (the OCR section) | A1-1 |
+
+**Not deleted, for the owner (built server features with no screen and no client).** Each of these is finished,
+tested server work that no client reaches. The card's "no client" rule would delete them; A0 does not, because
+each is a feature of the library or of a project that only lacks its screen, and deleting it loses the work.
+Recommended: keep the routes in 0.8.0, file one GitHub issue per screen for after the release (scope freeze); the
+owner may instead name any of them for deletion, and A1-2 then deletes it with the same columns as above.
+
+| Route(s) | What it does | Evidence of no client |
+|---|---|---|
+| `POST {P}/library/calendar/accounts/caldav` | connects a CalDAV calendar (iCloud, Nextcloud, Fastmail) | `frontend/src/lib/api_libraryCalendar.ts` connects Google and ICS only |
+| `PUT {P}/library/calendar/events/{calendar_event_id}/person` | links a birthday entry to a person | no caller |
+| `GET`/`POST {P}/library/videos/{image_id}/clip`, `PUT`/`DELETE {P}/library/videos/{image_id}/trim` (and the served `.../clip/file`) | trim a video and save a copy of its trim or highlight | only `scripts/bench/_video_eval_names.py:88` reads `GET .../clip` |
+| `DELETE {P}/library/prints/{print_id}` | deletes a print document and its files | the prints screens edit pages (`PageActs.svelte`) but never delete a document |
+| `POST {P}/ingest_profiles/{name}/clone`, `DELETE {P}/ingest_profiles/{name}` | clone and delete an ingest profile | the other config kinds have `createCloneDeleteFlow`; ingest profiles do not |
+| `PUT {P}/location_policy` (`GET` only bench) | changes what ingest keeps of a photo's location | no screen writes it |
+| `culling_profiles`, `meaning_sets`, `memories_profiles`: list, `{name}` GET/PUT/DELETE, `schema` (15 operations) | the revisioned config documents of culling, things and memories | only bench clients (`scripts/bench/library_eval_memories.py:238`, `sqlaudit/load/project_operator.py:86-88`) |
+| `POST {P}/region_text/vote` | re-runs the plate-text vote by hand (a periodic task also runs it) | no caller |
+| `POST {P}/ingest/objects/presign` | a time-limited URL of an S3 original behind a stored reference | no caller at all; A0 recommends deleting this one (no screen planned) |
+
+**A defect found (not an API deletion; for the coordinator).** The unsubscribe link of every notification email
+is `{public}/curation/notifications/unsubscribe/{token}` (`src/services/periodic/share_notify.py:217`). A person who
+clicks it gets the JSON of `GET` (`UnsubscribeView`) and is not unsubscribed: there is no confirmation page in
+Cropwright, and `getUnsubscribe` (`frontend/src/lib/api_sharing.ts:368`) has no caller. Mail clients that use the
+one-click `POST` work. A fix lane either adds the confirmation page (Cropwright route plus the link pointed at it) or
+makes the link a page the API serves; it is a sharing fix, not part of A1.
+
+**F19 and A1 do not overlap.** No route of the delete list is one F19 rewrites (part 1's table); D9 is in
+`src/routers/ocr.py`, which F19 does not own. `GET /query/image/{image_id}` stays, so F19 keeps its
+`include_embedding`.
+
 ### A1-1 and A1-2 API surface cleanup [`v8-api-cleanup-1`, `v8-api-cleanup-2`] (Sonnet, effort high; A1-1 wave 2 after A0, 4 to 5 h, no Rust build; A1-2 wave 3 after the lanes that owned its files, 3 h)
 
 - **Starts after:** A1-1 after A0's list is confirmed and F14 has merged (both edit the cross-project route tables);
