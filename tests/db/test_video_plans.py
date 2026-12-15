@@ -1200,13 +1200,11 @@ def seed_video_world(conn: Any) -> dict[str, str]:
     return seed_planner(conn, SEEDED)
 
 
-def _seed(conn: Any) -> dict[str, str]:
-    return seed_video_world(conn)
-
-
-PG_MODULE_OWN_SEED = Seed(_seed)
-"""The modules that re-export ``planner`` and ``world`` declare a recipe of their own over
-``seed_video_world`` (the cache keys a seed by the module that declares it)."""
+VIDEO_WORLD_SEED = Seed(seed_video_world)
+PG_MODULE_OWN_SEED = VIDEO_WORLD_SEED
+"""The one seed of the video world. The cache keys a seed by its recipe function, so the modules that
+re-export ``planner`` and ``world`` set ``PG_MODULE_OWN_SEED = video_plans.VIDEO_WORLD_SEED`` and read one
+stored database; ``pg_module_own`` still gives each its own copy to write to."""
 
 
 @pytest.fixture(scope='module')
