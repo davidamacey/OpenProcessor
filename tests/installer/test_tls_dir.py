@@ -13,8 +13,7 @@ import os
 import stat
 from typing import TYPE_CHECKING
 
-from installer_harness import PROJECT
-from test_lifecycle import _add_release, install
+from installer_harness import PROJECT, add_release, install
 
 
 if TYPE_CHECKING:
@@ -42,7 +41,7 @@ BIND_SOURCES = (
 def _installed(shimmed: Shimmed, tmp_path: Path) -> Path:
     first = install(shimmed, tiers='cropwright')
     assert first.returncode == 0, first.stderr[-1500:]
-    _add_release(shimmed, tmp_path, NEXT)
+    add_release(shimmed, tmp_path, NEXT)
     return shimmed.root / 'inst'
 
 

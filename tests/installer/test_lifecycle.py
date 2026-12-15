@@ -16,40 +16,23 @@ import subprocess
 from typing import TYPE_CHECKING
 
 import pytest
-from installer_harness import PROJECT, RELEASE, REPO_ROOT, fake_digest
+from installer_harness import (
+    BUNDLE,
+    PROJECT,
+    RELEASE,
+    add_release,
+    fake_digest,
+    install,
+    installed_version,
+    reset_mutations,
+)
 
 
 if TYPE_CHECKING:
     from pathlib import Path
 
     from installer_harness import Shimmed
-
-
-BUNDLE = REPO_ROOT / 'scripts/release/build_deploy_bundle.sh'
-
-
-def install(shimmed: Shimmed, *extra: str, tiers: str = 'core', **env: str):
-    shimmed.flag('allow_mutations')
-    env.setdefault('OP_HEALTH_TIMEOUT', '1')
-    return shimmed.run(
-        [
-            '--unattended',
-            '--dir',
-            'inst',
-            '--project',
-            PROJECT,
-            '--version',
-            RELEASE,
-            '--tiers',
-            tiers,
-            *extra,
-        ],
-        **env,
-    )
-
-
-def reset_mutations(shimmed: Shimmed) -> None:
-    (shimmed.state / 'mutations.log').unlink(missing_ok=True)
+    from installer_snapshots import Restore
 
 
 def index_of(lines: list[str], needle: str) -> int:
@@ -167,8 +150,8 @@ def test_repair_needs_an_existing_install(shimmed: Shimmed) -> None:
     assert 'needs an existing install' in result.stderr
 
 
-def test_rollback_restores_the_newest_backup(shimmed: Shimmed) -> None:
-    assert install(shimmed).returncode == 0
+def test_rollback_restores_the_newest_backup(shimmed: Shimmed, restore: Restore) -> None:
+    restore('installed', shimmed)
     inst = shimmed.root / 'inst'
     env = inst / '.env'
     original = env.read_text()
@@ -186,54 +169,27 @@ def test_rollback_restores_the_newest_backup(shimmed: Shimmed) -> None:
     assert list((inst / '.install' / 'rollback-undo').iterdir())
 
 
-def _private_release(shimmed: Shimmed, tmp_path: Path) -> Path:
-    """This test's own copy of the fake release (``shimmed.release`` points at it from now on): the shared
-    one is read by every other test and must never change."""
-    release = tmp_path / 'rel'
-    if not release.exists():
-        shutil.copytree(shimmed.release, release)
-        shimmed.release = release
-    return release
-
-
-def _add_release(shimmed: Shimmed, tmp_path: Path, ref: str) -> None:
-    """A second fake release, same files, published under another tag."""
-    release = _private_release(shimmed, tmp_path)
-    src = release / 'raw' / RELEASE
-    subprocess.run(
-        ['bash', str(BUNDLE), ref, str(src), str(release / 'assets' / ref)],
-        check=True,
-        capture_output=True,
-        env={**os.environ, 'ALLOW_UNPINNED_LOCK': '0'},
-    )
-    shutil.copytree(src, release / 'raw' / ref)
-
-
-def _installed_version(inst: Path) -> str:
-    return json.loads((inst / '.install' / 'state.json').read_text())['version']
-
-
 def test_rollback_skips_same_version_backups(shimmed: Shimmed, tmp_path: Path) -> None:
     # Review s5: v9.9.9 -> v9.9.10, then a same-version re-run (another
     # backup, of v9.9.10). Rollback must land on v9.9.9, not v9.9.10.
-    _add_release(shimmed, tmp_path, 'v9.9.10')
+    add_release(shimmed, tmp_path, 'v9.9.10')
     assert install(shimmed).returncode == 0
     inst = shimmed.root / 'inst'
-    assert _installed_version(inst) == RELEASE
+    assert installed_version(inst) == RELEASE
     up = install(shimmed, '--version', 'v9.9.10', '--yes')
     assert up.returncode == 0, up.stderr[-2000:]
-    assert _installed_version(inst) == 'v9.9.10'
+    assert installed_version(inst) == 'v9.9.10'
     again = install(shimmed, '--version', 'v9.9.10')
     assert again.returncode == 0, again.stderr[-2000:]
     assert len(list((inst / 'backups').iterdir())) == 2
     result = shimmed.run(['--rollback', '--unattended', '--dir', 'inst'])
     assert result.returncode == 0, result.stderr[-2000:]
-    assert _installed_version(inst) == RELEASE
+    assert installed_version(inst) == RELEASE
     assert f'previous version {RELEASE}' in result.stdout + result.stderr
 
 
-def test_rollback_without_a_backup_fails(shimmed: Shimmed) -> None:
-    assert install(shimmed).returncode == 0
+def test_rollback_without_a_backup_fails(shimmed: Shimmed, restore: Restore) -> None:
+    restore('installed', shimmed)
     result = shimmed.run(['--rollback', '--unattended', '--dir', 'inst'])
     assert result.returncode != 0
     assert 'no backups/ entry' in result.stderr
@@ -242,8 +198,8 @@ def test_rollback_without_a_backup_fails(shimmed: Shimmed) -> None:
 # --- uninstall ----------------------------------------------------------------------
 
 
-def test_uninstall_targets_the_installs_own_project(shimmed: Shimmed) -> None:
-    assert install(shimmed).returncode == 0
+def test_uninstall_targets_the_installs_own_project(shimmed: Shimmed, restore: Restore) -> None:
+    restore('installed', shimmed)
     reset_mutations(shimmed)
     result = shimmed.run(['--uninstall', '--unattended', '--dir', 'inst'])
     assert result.returncode == 0, result.stderr
@@ -257,8 +213,8 @@ def test_uninstall_targets_the_installs_own_project(shimmed: Shimmed) -> None:
     assert f'uninstalled project {PROJECT}' in result.stdout
 
 
-def test_uninstall_project_flag_must_match(shimmed: Shimmed) -> None:
-    assert install(shimmed).returncode == 0
+def test_uninstall_project_flag_must_match(shimmed: Shimmed, restore: Restore) -> None:
+    restore('installed', shimmed)
     reset_mutations(shimmed)
     result = shimmed.run(
         ['--uninstall', '--unattended', '--dir', 'inst', '--project', 'openprocessor']
@@ -277,8 +233,8 @@ def test_uninstall_refuses_a_dir_that_is_not_an_install(shimmed: Shimmed) -> Non
     assert shimmed.mutating_docker_calls() == []
 
 
-def test_uninstall_refuses_a_foreign_owned_project(shimmed: Shimmed) -> None:
-    assert install(shimmed).returncode == 0
+def test_uninstall_refuses_a_foreign_owned_project(shimmed: Shimmed, restore: Restore) -> None:
+    restore('installed', shimmed)
     reset_mutations(shimmed)
     shimmed.containers([(PROJECT, '/srv/someone-else', f'{PROJECT}-api', '')])
     result = shimmed.run(['--uninstall', '--unattended', '--dir', 'inst'])
@@ -286,8 +242,8 @@ def test_uninstall_refuses_a_foreign_owned_project(shimmed: Shimmed) -> None:
     assert shimmed.mutating_docker_calls() == []
 
 
-def test_purge_needs_confirmation_when_unattended(shimmed: Shimmed) -> None:
-    assert install(shimmed).returncode == 0
+def test_purge_needs_confirmation_when_unattended(shimmed: Shimmed, restore: Restore) -> None:
+    restore('installed', shimmed)
     reset_mutations(shimmed)
     result = shimmed.run(['--uninstall', '--purge-data', '--unattended', '--dir', 'inst'])
     assert result.returncode == 9
@@ -296,8 +252,8 @@ def test_purge_needs_confirmation_when_unattended(shimmed: Shimmed) -> None:
     assert (shimmed.root / 'inst' / 'models').exists()
 
 
-def test_purge_data_deletes_only_inside_the_install(shimmed: Shimmed) -> None:
-    assert install(shimmed).returncode == 0
+def test_purge_data_deletes_only_inside_the_install(shimmed: Shimmed, restore: Restore) -> None:
+    restore('installed', shimmed)
     inst = shimmed.root / 'inst'
     outside = shimmed.root / 'photos'
     outside.mkdir()
@@ -328,8 +284,8 @@ def test_purge_data_deletes_only_inside_the_install(shimmed: Shimmed) -> None:
     assert (inst / '.env').exists()
 
 
-def test_purge_never_follows_a_symlinked_data_dir(shimmed: Shimmed) -> None:
-    assert install(shimmed).returncode == 0
+def test_purge_never_follows_a_symlinked_data_dir(shimmed: Shimmed, restore: Restore) -> None:
+    restore('installed', shimmed)
     inst = shimmed.root / 'inst'
     library = shimmed.root / 'library'
     library.mkdir()
@@ -344,8 +300,8 @@ def test_purge_never_follows_a_symlinked_data_dir(shimmed: Shimmed) -> None:
     assert 'it is a symlink' in result.stderr
 
 
-def test_purge_refuses_without_state_json(shimmed: Shimmed) -> None:
-    assert install(shimmed).returncode == 0
+def test_purge_refuses_without_state_json(shimmed: Shimmed, restore: Restore) -> None:
+    restore('installed', shimmed)
     inst = shimmed.root / 'inst'
     (inst / '.install' / 'state.json').unlink()
     result = shimmed.run(
@@ -370,8 +326,8 @@ def test_purge_refuses_root_and_home(shimmed: Shimmed, target: str) -> None:
     assert shimmed.mutating_docker_calls() == []
 
 
-def test_secrets_need_their_own_confirmation(shimmed: Shimmed) -> None:
-    assert install(shimmed).returncode == 0
+def test_secrets_need_their_own_confirmation(shimmed: Shimmed, restore: Restore) -> None:
+    restore('installed', shimmed)
     inst = shimmed.root / 'inst'
     (inst / 'secrets' / 'vlm').mkdir(parents=True, exist_ok=True)
     (inst / 'secrets' / 'vlm' / 'k').write_text('x')
@@ -389,8 +345,10 @@ def test_secrets_need_their_own_confirmation(shimmed: Shimmed) -> None:
     assert not (inst / 'secrets').exists()
 
 
-def test_remove_images_only_removes_this_installs_lock_images(shimmed: Shimmed) -> None:
-    assert install(shimmed).returncode == 0
+def test_remove_images_only_removes_this_installs_lock_images(
+    shimmed: Shimmed, restore: Restore
+) -> None:
+    restore('installed', shimmed)
     reset_mutations(shimmed)
     result = shimmed.run(['--uninstall', '--remove-images', '--unattended', '--dir', 'inst'])
     assert result.returncode == 0, result.stderr
@@ -404,8 +362,8 @@ def test_remove_images_only_removes_this_installs_lock_images(shimmed: Shimmed) 
     assert {ln.split()[-1] for ln in rmis} <= lock_refs
 
 
-def test_dry_run_uninstall_removes_nothing(shimmed: Shimmed) -> None:
-    assert install(shimmed).returncode == 0
+def test_dry_run_uninstall_removes_nothing(shimmed: Shimmed, restore: Restore) -> None:
+    restore('installed', shimmed)
     reset_mutations(shimmed)
     result = shimmed.run(
         ['--uninstall', '--purge-data', '--dry-run', '--unattended', '--dir', 'inst'],
@@ -515,8 +473,10 @@ def test_release_dir_with_an_explicit_version_still_wins(shimmed: Shimmed) -> No
     assert state['version'] == 'v9.9.9'
 
 
-def test_install_refuses_a_project_flag_that_contradicts_the_install(shimmed: Shimmed) -> None:
-    assert install(shimmed).returncode == 0
+def test_install_refuses_a_project_flag_that_contradicts_the_install(
+    shimmed: Shimmed, restore: Restore
+) -> None:
+    restore('installed', shimmed)
     reset_mutations(shimmed)
     result = shimmed.run(
         [
@@ -566,7 +526,7 @@ def test_upgrade_and_rollback_replace_running_scripts_by_rename(
     # old byte offset in the new text and executes a fragment of it (a rollback
     # to another release once started the whole stack that way). Replacing the
     # file by rename leaves the running copy intact.
-    _add_release(shimmed, tmp_path, 'v9.9.10')
+    add_release(shimmed, tmp_path, 'v9.9.10')
     assert install(shimmed).returncode == 0
     inst = shimmed.root / 'inst'
     scripts = [inst / 'setup-openprocessor.sh', inst / 'openprocessor']
@@ -583,8 +543,10 @@ def test_upgrade_and_rollback_replace_running_scripts_by_rename(
     assert all(a != b for a, b in zip(after_upgrade, inodes(), strict=True))
 
 
-def test_rollback_with_no_start_restores_files_and_starts_nothing(shimmed: Shimmed) -> None:
-    assert install(shimmed).returncode == 0
+def test_rollback_with_no_start_restores_files_and_starts_nothing(
+    shimmed: Shimmed, restore: Restore
+) -> None:
+    restore('installed', shimmed)
     assert install(shimmed, '--port-base', '4970').returncode == 0
     reset_mutations(shimmed)
     result = shimmed.run(['--rollback', '--unattended', '--no-start', '--dir', 'inst'])
@@ -592,8 +554,10 @@ def test_rollback_with_no_start_restores_files_and_starts_nothing(shimmed: Shimm
     assert not [ln for ln in shimmed.mutating_docker_calls() if ' up ' in f'{ln} ']
 
 
-def test_second_installer_run_in_the_same_dir_is_refused(shimmed: Shimmed) -> None:
-    assert install(shimmed).returncode == 0
+def test_second_installer_run_in_the_same_dir_is_refused(
+    shimmed: Shimmed, restore: Restore
+) -> None:
+    restore('installed', shimmed)
     inst = shimmed.root / 'inst'
     reset_mutations(shimmed)
     with (inst / '.install' / 'lock').open('a') as held:

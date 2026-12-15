@@ -7,12 +7,15 @@ import os
 from typing import TYPE_CHECKING
 
 import pytest
-from installer_harness import PROJECT, RELEASE, REPO_ROOT, Shimmed, build_fake_release, run_bash
+from installer_harness import REPO_ROOT, Shimmed, build_fake_release, run_bash
+from installer_snapshots import restore as restore_snapshot
 
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
     from pathlib import Path
+
+    from installer_snapshots import Restore
 
 
 @pytest.fixture(scope='session')
@@ -37,34 +40,30 @@ def fake_release(tmp_path_factory: pytest.TempPathFactory) -> Path:
 
 
 @pytest.fixture(scope='session')
-def installed(fake_release: Path, tmp_path_factory: pytest.TempPathFactory) -> Path:
-    """The root of one real install (written, nothing started) made by the installer, once per session.
+def snapshot_store(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """The folder the installed-directory snapshots of this run are kept in, one for all xdist workers.
 
-    The installer is not what these tests examine, and running it takes seconds per test (a test that
-    reads one line of ``--help`` waited 13 to 22 s on it under load). Nothing in the install or the shim's
-    state names the directory it was made in, so each test starts from a copy.
+    Same sharing rule as ``fake_release``: the workers share the parent of their base temp directory,
+    which is unique per run; a run without xdist uses a folder of its own (its base temp's parent holds
+    the earlier runs too).
     """
-    shimmed = Shimmed(root=tmp_path_factory.mktemp('installed'), release=fake_release)
-    shimmed.flag('allow_mutations')
-    result = shimmed.run(
-        [
-            '--unattended',
-            '--no-start',
-            '--dir',
-            'inst',
-            '--project',
-            PROJECT,
-            '--version',
-            RELEASE,
-            '--tiers',
-            'core',
-        ]
-    )
-    assert result.returncode == 0, result.stderr
-    (shimmed.state / 'allow_mutations').unlink()
-    (shimmed.state / 'mutations.log').unlink(missing_ok=True)
-    shimmed.log.write_text('')
-    return shimmed.root
+    if 'PYTEST_XDIST_WORKER' not in os.environ:
+        return tmp_path_factory.mktemp('installer_snapshots')
+    shared = tmp_path_factory.getbasetemp().parent / 'installer_snapshots'
+    shared.mkdir(exist_ok=True)
+    return shared
+
+
+@pytest.fixture
+def restore(snapshot_store: Path) -> Restore:
+    """``restore(key, shimmed)``: make this test's host the one a build recipe of ``installer_snapshots.BUILDS``
+    left (built once per run, copied here); returns its install folder. Call it first, before the test
+    changes anything on ``shimmed``."""
+
+    def run(key: str, shimmed: Shimmed) -> Path:
+        return restore_snapshot(key, shimmed, snapshot_store)
+
+    return run
 
 
 def _snapshot(release: Path) -> dict[Path, tuple[int, int]]:
