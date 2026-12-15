@@ -8,7 +8,8 @@ Run from ``export/`` with the repository root on ``PYTHONPATH`` (the export imag
 
 One checkpoint serves every shape bucket of the engine: by default the pretrain size (the frame encoder at 336 for
 L14) and the crop encoder's 224 (``PE_CROP_SIZE``), or the sizes ``--buckets`` names (the L14 crop encoder at the
-smaller 168 and 112, the light variants at 256 and 224). ``--variant`` picks the checkpoint's architecture (the
+smaller 168 and 112, the light variants at 256 and 224; ``HxW`` names a rectangle such as the crop geometry 128x384, written
+in ``model.json`` as ``[height, width]`` where a square is its side). ``--variant`` picks the checkpoint's architecture (the
 pinned ones of ``download_pe_weights.PINS``: L14-336, B16-224, S16-384, T16-384); the file keeps PyTorch's layouts and tensors, the position embedding is
 resampled and the rotary grid rebuilt per bucket at load, by the same rules as the PyTorch source
 (``_sample_abs_posemb``, ``Rope2D.update_grid``). The ``spec`` of the manifest records every attribute of the
@@ -30,6 +31,7 @@ import argparse
 import importlib
 import sys
 import types
+from collections.abc import Sequence
 from dataclasses import dataclass
 from importlib import metadata
 from pathlib import Path
@@ -43,6 +45,7 @@ from src.utils.http_download import sha256_file
 from weights import common, pe_numpy, public_images as public_images_module, reference
 
 
+Bucket = tuple[int, int]  # an input's (height, width) in pixels
 _TOOLS = ('torch', 'numpy', 'safetensors', 'einops')
 _ROPE_THETA = 10000.0  # RotaryEmbedding's default, which Rope2D uses
 _CROP_SIZE = 224  # the crop encoder's input (224 or 336)
@@ -73,18 +76,35 @@ def source_url_of(variant: str) -> str:
     return pin.url
 
 
-def parse_buckets(text: str) -> tuple[int, ...]:
-    """``'336,224'`` as ``(336, 224)``: positive, distinct sizes (each must still be a whole number of
-    patches, which ``describe_model`` checks against the model)."""
-    try:
-        sizes = tuple(int(part) for part in text.split(','))
-    except ValueError:
-        raise common.ConversionError(
-            f'buckets {text!r}: whole numbers separated by commas'
-        ) from None
-    if not sizes or any(s <= 0 for s in sizes) or len(set(sizes)) != len(sizes):
+def parse_buckets(text: str) -> tuple[Bucket, ...]:
+    """``'336,192x256'`` as ``((336, 336), (192, 256))``: a side is a square, ``HxW`` a rectangle in pixels;
+    positive, distinct shapes (each side must still be a whole number of patches, which ``describe_model``
+    checks against the model)."""
+    shapes: list[Bucket] = []
+    for part in text.split(','):
+        try:
+            numbers = tuple(int(side) for side in part.split('x'))
+        except ValueError:
+            numbers = ()
+        if len(numbers) not in (1, 2):
+            raise common.ConversionError(
+                f'buckets {text!r}: sizes such as 336 or 192x256 separated by commas'
+            )
+        shapes.append((numbers[0], numbers[-1]))
+    if any(h <= 0 or w <= 0 for h, w in shapes) or len(set(shapes)) != len(shapes):
         raise common.ConversionError(f'buckets {text!r}: positive sizes, each once')
-    return sizes
+    return tuple(shapes)
+
+
+def bucket_forms(buckets: Sequence[Bucket]) -> list[int | list[int]]:
+    """The buckets as ``model.json`` writes them and ``vit_rs`` reads them: a square as its side, a
+    rectangle as ``[height, width]``."""
+    return [h if h == w else [h, w] for h, w in buckets]
+
+
+def bucket_shapes(forms: Sequence[int | Sequence[int]]) -> tuple[Bucket, ...]:
+    """``(height, width)`` of each bucket of a manifest's ``spec['buckets']`` (the inverse of ``bucket_forms``)."""
+    return tuple((f, f) if isinstance(f, int) else (f[0], f[1]) for f in forms)
 
 
 def tool_versions() -> dict[str, str]:
@@ -125,14 +145,16 @@ def import_pe(perception_models_path: Path | None = None) -> Any:
 
 
 def describe_model(
-    model: Any, buckets: tuple[int, ...]
+    model: Any, buckets: tuple[Bucket, ...]
 ) -> tuple[dict[str, Any], dict[str, np.ndarray]]:
     """The ``spec`` of a live ``VisionTransformer`` and its tensors (FP32, PyTorch's names and layouts).
 
     Raises ``ConversionError`` for a form of the model the engine does not build, naming it.
     """
     block0 = model.transformer.resblocks[0]
-    if not buckets or any(b <= 0 or b % model.patch_size for b in buckets):
+    if not buckets or any(
+        side <= 0 or side % model.patch_size for bucket in buckets for side in bucket
+    ):
         raise common.ConversionError(
             f'buckets {list(buckets)} are not whole numbers of patches of {model.patch_size}'
         )
@@ -171,7 +193,7 @@ def describe_model(
         'use_rope2d': bool(model.use_rope2d),
         'pool_type': 'attn',
         'ls_init_value': None,
-        'buckets': [int(b) for b in buckets],
+        'buckets': bucket_forms(buckets),
     }
     tensors = {
         name: np.ascontiguousarray(value.detach().cpu().numpy(), dtype=np.float32)
@@ -181,7 +203,7 @@ def describe_model(
 
 
 def from_model(
-    model: Any, source: common.SourceEntry, scale: str, buckets: tuple[int, ...] | None = None
+    model: Any, source: common.SourceEntry, scale: str, buckets: tuple[Bucket, ...] | None = None
 ) -> Loaded:
     """A live model as a source; ``buckets`` defaults to its pretrain size and the crop size where it fits."""
     getattr(model, 'ev' + 'al')()
@@ -191,11 +213,11 @@ def from_model(
     return Loaded(spec=spec, tensors=tensors, source=source, scale=scale, model=model)
 
 
-def default_buckets(pretrain: int, patch: int) -> tuple[int, ...]:
-    """The pretrain size, and the crop encoder's 224 when it is a whole number of patches."""
+def default_buckets(pretrain: int, patch: int) -> tuple[Bucket, ...]:
+    """The pretrain size, and the crop encoder's 224 when it is a whole number of patches (both square)."""
     if pretrain != _CROP_SIZE and _CROP_SIZE % patch == 0:
-        return (pretrain, _CROP_SIZE)
-    return (pretrain,)
+        return ((pretrain, pretrain), (_CROP_SIZE, _CROP_SIZE))
+    return ((pretrain, pretrain),)
 
 
 def load_checkpoint(
@@ -203,7 +225,7 @@ def load_checkpoint(
     variant: str,
     url: str,
     perception_models_path: Path | None = None,
-    buckets: tuple[int, ...] | None = None,
+    buckets: tuple[Bucket, ...] | None = None,
 ) -> Loaded:
     """A PE-Core ``.pt`` (both towers in one state dict) through ``perception_models``' own loader."""
     pe = import_pe(perception_models_path)
@@ -242,17 +264,25 @@ def convert(src: Loaded, out_dir: Path, name: str, version: int = 1) -> common.M
 # ----------------------------------------------------------------------------------------- reference
 
 
-def public_images(sizes: tuple[int, ...]) -> dict[int, dict[str, np.ndarray]]:
-    """The two public COCO photos at each size: ``uint8`` ``[3, S, S]`` RGB, resized whole
-    (the comparison needs two inputs, not a preprocessing recipe)."""
+def public_images(sizes: Sequence[int | Bucket]) -> dict[int | Bucket, dict[str, np.ndarray]]:
+    """The two public COCO photos at each size, keyed as ``sizes`` names them (a side for a square, or a
+    ``(height, width)``): ``uint8`` ``[3, H, W]`` RGB, resized whole (the comparison needs two inputs, not a
+    preprocessing recipe)."""
     import cv2
 
-    out: dict[int, dict[str, np.ndarray]] = {size: {} for size in sizes}
+    out: dict[int | Bucket, dict[str, np.ndarray]] = {size: {} for size in sizes}
     for key, bgr in public_images_module.load_bgr().items():
         for size in sizes:
-            small = cv2.resize(bgr, (size, size), interpolation=cv2.INTER_AREA)
+            height, width = (size, size) if isinstance(size, int) else size
+            small = cv2.resize(bgr, (width, height), interpolation=cv2.INTER_AREA)
             out[size][key] = np.ascontiguousarray(small[:, :, ::-1].transpose(2, 0, 1))
     return out
+
+
+def _size_tag(size: int | Bucket) -> str:
+    """``336`` for a square (a side, or a pair of equal sides), ``128x384`` for a rectangle."""
+    height, width = (size, size) if isinstance(size, int) else size
+    return str(height) if height == width else f'{height}x{width}'
 
 
 def reference_model(model: Any) -> Any:
@@ -308,7 +338,7 @@ def _file_tensors(folder: Path) -> dict[str, np.ndarray]:
 
 
 def numeric_checks(
-    folder: Path, src: Loaded, images: dict[int, dict[str, np.ndarray]]
+    folder: Path, src: Loaded, images: dict[int | Bucket, dict[str, np.ndarray]]
 ) -> tuple[dict[str, float], dict[str, float]]:
     """``(module errors, final-output errors)`` of the file's NumPy forward against the source framework.
 
@@ -326,9 +356,9 @@ def numeric_checks(
             cuts = {k: v for k, v in ref.items() if k != 'embedding'}
             errs = reference.compare_modules(cuts, {k: mine[k] for k in cuts}, rtol=float('inf'))
             for key, err in errs.items():
-                tag = f's{size}.{key}'
+                tag = f's{_size_tag(size)}.{key}'
                 modules[tag] = max(modules.get(tag, 0.0), err)
-            outputs[f'{name}.s{size}.embedding'] = reference.relative_error(
+            outputs[f'{name}.s{_size_tag(size)}.embedding'] = reference.relative_error(
                 ref['embedding'], mine['embedding']
             )
     return modules, outputs
@@ -339,7 +369,7 @@ def verify(
     src: Loaded,
     name: str,
     version: int,
-    images: dict[int, dict[str, np.ndarray]],
+    images: dict[int | Bucket, dict[str, np.ndarray]],
     rtol: float = 1e-4,
 ) -> common.ModelManifest:
     """Structure, then numbers; ``common.verify_model`` records the verdict and raises on any failure."""
@@ -380,7 +410,8 @@ def _parser() -> argparse.ArgumentParser:
             '--buckets',
             type=parse_buckets,
             default=None,
-            help='square input sizes, e.g. 336,224,168,112 (default: the pretrain size and 224)',
+            help='input sizes, a side for a square or HxW for a rectangle, e.g. 336,224,128x384 '
+            '(default: the pretrain size and 224)',
         )
         p.add_argument('--perception-models-path', type=Path, default=None)
         p.add_argument('--rtol', type=float, default=reference.RTOL)
@@ -397,7 +428,7 @@ def main(argv: list[str] | None = None) -> int:
             args.perception_models_path,
             args.buckets,
         )
-        images = public_images(tuple(src.spec['buckets']))
+        images = public_images(bucket_shapes(src.spec['buckets']))
         if args.command == 'convert':
             manifest = convert(src, args.out, args.name, args.version)
             folder, name, version = args.out, manifest.name, manifest.version

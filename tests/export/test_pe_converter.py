@@ -40,7 +40,9 @@ URL = 'https://example.test/tiny-pe.pt'
 CHECKOUT = (
     Path(os.environ['PERCEPTION_MODELS_PATH']) if 'PERCEPTION_MODELS_PATH' in os.environ else None
 )
-BUCKETS = (24, 16)
+BUCKETS = ((24, 24), (16, 16))
+RECT_BUCKETS = ((24, 24), (16, 32))
+FIXTURES = ROOT / 'engine' / 'crates' / 'vit_rs' / 'tests' / 'fixtures'
 
 
 def _pe_module() -> Any:
@@ -67,16 +69,18 @@ def _synthetic(seed: int = 0, **overrides: Any) -> Any:
     return model
 
 
-def _source(model: Any, buckets: tuple[int, ...] = BUCKETS) -> pe.Loaded:
+def _source(model: Any, buckets: tuple[pe.Bucket, ...] = BUCKETS) -> pe.Loaded:
     source = common.SourceEntry(name='tiny-pe.pt', url=URL, sha256='0' * 64)
     return pe.from_model(model, source, 'tiny', buckets)
 
 
-def _images(buckets: tuple[int, ...] = BUCKETS) -> dict[int, dict[str, np.ndarray]]:
+def _images(
+    buckets: tuple[pe.Bucket, ...] = BUCKETS,
+) -> dict[int | pe.Bucket, dict[str, np.ndarray]]:
     rng = np.random.default_rng(1)
     return {
-        s: {f'img{i}': rng.integers(0, 256, (3, s, s), dtype=np.uint8) for i in range(2)}
-        for s in buckets
+        (h, w): {f'img{i}': rng.integers(0, 256, (3, h, w), dtype=np.uint8) for i in range(2)}
+        for h, w in buckets
     }
 
 
@@ -203,7 +207,7 @@ def test_missing_and_extra_tensors_fail_the_structure_check(src: pe.Loaded, tmp_
 @pytest.mark.export
 def test_a_bucket_that_is_not_whole_patches_is_refused() -> None:
     with pytest.raises(common.ConversionError, match='whole numbers of patches'):
-        _source(_synthetic(), (24, 18))
+        _source(_synthetic(), ((24, 24), (18, 18)))
 
 
 @pytest.mark.export
@@ -223,30 +227,119 @@ def test_forms_the_engine_does_not_build_are_refused_by_name(
 
 
 def test_the_default_buckets_are_the_pretrain_size_and_the_crop_size() -> None:
-    assert pe.default_buckets(336, 14) == (336, 224)
-    assert pe.default_buckets(224, 14) == (224,)
-    assert pe.default_buckets(24, 4) == (24, 224)
+    assert pe.default_buckets(336, 14) == ((336, 336), (224, 224))
+    assert pe.default_buckets(224, 14) == ((224, 224),)
+    assert pe.default_buckets(24, 4) == ((24, 24), (224, 224))
 
 
-@pytest.mark.parametrize(('g_in', 'g_out'), [(8, 6), (8, 5), (8, 8), (6, 9), (24, 16)])
-def test_position_embedding_resampling_is_pytorchs(g_in: int, g_out: int) -> None:
-    rng = np.random.default_rng(g_in * 100 + g_out)
+@pytest.mark.parametrize(
+    ('g_in', 'g_out'),
+    [
+        (8, (6, 6)),
+        (8, (5, 5)),
+        (8, (8, 8)),
+        (6, (9, 9)),
+        (24, (16, 16)),
+        (8, (6, 12)),
+        (8, (12, 5)),
+    ],
+)
+def test_position_embedding_resampling_is_pytorchs(g_in: int, g_out: tuple[int, int]) -> None:
+    rng = np.random.default_rng(g_in * 100 + sum(g_out))
     table = rng.standard_normal((g_in * g_in, 5)).astype(np.float32)
     want = torch_f.interpolate(
         torch.from_numpy(table).reshape(1, g_in, g_in, 5).permute(0, 3, 1, 2),
-        size=(g_out, g_out), mode='bilinear', align_corners=False,
+        size=g_out, mode='bilinear', align_corners=False,
     ).permute(0, 2, 3, 1).reshape(-1, 5).numpy()  # fmt: skip
     np.testing.assert_allclose(pe_numpy.interpolate_grid(table, g_out), want, atol=1e-6)
 
 
 @pytest.mark.export
-@pytest.mark.parametrize('grid', [4, 6, 16])
-def test_rotary_tables_are_pytorchs_in_the_shipped_channel_order(grid: int) -> None:
+@pytest.mark.parametrize('grid', [(4, 4), (6, 6), (16, 16), (4, 12), (12, 4)])
+def test_rotary_tables_are_pytorchs_in_the_shipped_channel_order(grid: tuple[int, int]) -> None:
     model = _synthetic()
-    model.rope.update_grid('cpu', grid, grid)
+    model.rope.update_grid('cpu', *grid)
     angles = model.rope.freq[0]
     order = pe_numpy.head_permutation(64)
     spec = {'width': 64, 'heads': 1, 'rope_theta': pe._ROPE_THETA}
     cos, sin = pe_numpy.rope_tables(spec, grid)
     np.testing.assert_allclose(cos, angles.cos()[:, order].numpy(), atol=1e-5)
     np.testing.assert_allclose(sin, angles.sin()[:, order].numpy(), atol=1e-5)
+
+
+# ----------------------------------------------------------------------------- rectangular buckets
+
+
+def _tiny_fixture() -> tuple[dict[str, Any], dict[str, np.ndarray], dict[str, np.ndarray]]:
+    """The committed tiny PE model of ``vit_rs``'s tests: its ``spec``, its tensors and the PyTorch goldens at
+    rectangular inputs (``make_rect_fixtures.py`` computed them out of tree from ``perception_models``)."""
+    from safetensors.numpy import load_file
+
+    folder = FIXTURES / 'tiny_pe'
+    spec = json.loads((folder / 'model.json').read_text(encoding='utf-8'))['spec']
+    return (
+        spec,
+        load_file(str(folder / 'model.safetensors')),
+        load_file(str(folder / 'golden_rect.safetensors')),
+    )
+
+
+@pytest.mark.parametrize('size', [(24, 32), (32, 24)])
+def test_the_tables_of_a_rectangular_grid_are_pytorchs(size: tuple[int, int]) -> None:
+    spec, tensors, golden = _tiny_fixture()
+    grid = (size[0] // spec['patch_size'], size[1] // spec['patch_size'])
+    key = f'r{size[0]}x{size[1]}'
+    posemb = pe_numpy.interpolate_grid(tensors['positional_embedding'][1:], grid)
+    np.testing.assert_allclose(posemb, golden[f'{key}/posemb'][1:], atol=1e-5)
+    # The golden holds PyTorch's interleaved angles; the shipped tables are the same angles in the half-split order.
+    order = pe_numpy.head_permutation(spec['width'] // spec['heads'])
+    cos, sin = pe_numpy.rope_tables(spec, grid)
+    np.testing.assert_allclose(cos, golden[f'{key}/rope_cos'][:, order], atol=1e-5)
+    np.testing.assert_allclose(sin, golden[f'{key}/rope_sin'][:, order], atol=1e-5)
+
+
+@pytest.mark.parametrize('size', [(24, 32), (32, 24)])
+def test_the_numpy_forward_of_a_rectangle_equals_the_pytorch_tower_at_every_stage(
+    size: tuple[int, int],
+) -> None:
+    spec, tensors, golden = _tiny_fixture()
+    key = f'r{size[0]}x{size[1]}'
+    net = pe_numpy.PeNumpy(spec, tensors)
+    for k in range(2):
+        got = net.run(golden[f'{key}/{k}/image'])
+        for stage, value in got.items():
+            want = golden[f'{key}/{k}/{stage}']
+            assert reference.relative_error(want, value) < reference.RTOL, (key, k, stage)
+
+
+def test_the_numpy_forward_of_a_long_rectangle_equals_the_pytorch_tower() -> None:
+    """192 x 256 pixels is a 48 x 64 patch grid (3073 tokens), the long-sequence case."""
+    spec, tensors, golden = _tiny_fixture()
+    got = pe_numpy.PeNumpy(spec, tensors).run(golden['r192x256/0/image'])
+    for stage in ('pooled', 'embedding'):
+        assert reference.relative_error(golden[f'r192x256/0/{stage}'], got[stage]) < reference.RTOL
+
+
+def test_a_square_only_manifest_is_byte_identical_and_a_rectangle_is_height_and_width() -> None:
+    """The committed square manifest's buckets are what ``bucket_forms`` writes for its shapes; a rectangle is
+    written as ``[height, width]`` and read back by ``vit_rs`` (``tiny_pe_rect/model.json``, its own test)."""
+    spec = json.loads((FIXTURES / 'tiny_pe' / 'model.json').read_text(encoding='utf-8'))['spec']
+    shapes = pe.bucket_shapes(spec['buckets'])
+    assert pe.bucket_forms(shapes) == spec['buckets'] == [32, 24]
+    rect = json.loads((FIXTURES / 'tiny_pe_rect' / 'model.json').read_text(encoding='utf-8'))
+    assert rect['spec']['buckets'] == pe.bucket_forms(((32, 32), (24, 32), (32, 24), (192, 256)))
+    assert {k: v for k, v in rect['spec'].items() if k != 'buckets'} == {
+        k: v for k, v in spec.items() if k != 'buckets'
+    }
+
+
+@pytest.mark.export
+def test_a_rectangular_bucket_converts_and_verifies_beside_a_square(tmp_path: Path) -> None:
+    loaded = _source(_synthetic(), RECT_BUCKETS)
+    assert loaded.spec['buckets'] == [24, [16, 32]]
+    pe.convert(loaded, tmp_path, 'tiny-pe', 1)
+    done = pe.verify(tmp_path, loaded, 'tiny-pe', 1, _images(RECT_BUCKETS))
+    assert done.verification.passed
+    assert done.spec['buckets'] == [24, [16, 32]]
+    assert {k.split('.')[0] for k in done.verification.modules} == {'s24', 's16x32'}
+    assert set(done.tensors) == set(pe_numpy.expected_shapes(done.spec))

@@ -15,6 +15,7 @@ This section is the content of 0.8.0 so far: the GPU work moves from NVIDIA Trit
 
 ### Changed
 
+- **The PE exporter writes rectangular shape buckets.** `export/weights/pe.py --buckets` takes `HxW` beside a square side (`336,128x384`); `model.json` records a rectangle as `[height, width]` and a square as its side, as `vit_rs` reads them. The NumPy check resamples the position embedding and builds the rotary grid per `(rows, columns)`.
 - **Class registries lose two unused columns.** Migration `0101_drop_registry_migrated` drops `class_registries.migrated_from` and `migrated_at` (with their check) left from the 0.6 upgrade; nothing reads them.
 - **Turning off "store descriptions" clears them through an index.** Migration `0100_calendar_described` adds `ix_calendar_events_described` (a library's calendar entries that hold a description); the clear read every entry of the library, since `ix_calendar_events_start` holds them all. The index is built without blocking writes.
 - **Ending a person's keys and reading the active bake-offs use an index.** Migration `0097_live_keys_active_jobs` adds `ix_api_keys_user_live` (the live keys of a person, of every kind: disabling, scheduling the deletion of and erasing a person end their job keys as well as their own, and the statement read the whole table because `ix_api_keys_user_created` holds person keys only) and `ix_jobs_active` (jobs by kind that are queued, running, paused or cancelling; the read of the active bake-offs, which no index held, now names kind `bakeoff`). Both are built without blocking writes.

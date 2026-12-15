@@ -9,6 +9,7 @@ use common::{Golden, assert_close, assert_lowering_matches_host, fixture, tiny};
 use vit_rs::SpecError;
 use vit_rs::arch::{PeSpec, Stop, lower};
 use vit_rs::exec::HostSession;
+use vit_rs::manifest::Manifest;
 use vit_rs::plan;
 use vit_rs::reference::forward;
 use vit_rs::weights::tables::{interpolate_grid, rope_tables_interleaved};
@@ -200,6 +201,25 @@ fn a_bucket_is_a_number_or_a_height_and_width_in_the_manifest() {
         squares.bucket((24, 32)),
         Err(SpecError::UnsupportedBucket { hw: (24, 32), .. })
     ));
+}
+
+/// The folder the converter's writer produced (`fixtures/make_rect_manifest.py`, which calls
+/// `export/weights/pe.py::bucket_forms`): the spec reader takes the manifest as Python wrote it.
+#[test]
+fn a_manifest_the_converter_wrote_with_rectangular_buckets_is_read() {
+    let manifest = Manifest::read(&fixture("tiny_pe_rect")).expect("the fixture's model.json");
+    let spec = PeSpec::from_manifest(&manifest).expect("the fixture's spec");
+    assert_eq!(spec.buckets, vec![(32, 32), (24, 32), (32, 24), (192, 256)]);
+    let landscape = spec.bucket((24, 32)).expect("a bucket");
+    assert_eq!((landscape.grid_h, landscape.grid_w), (6, 8));
+    assert_eq!(landscape.tokens, 6 * 8 + 1);
+    let long = spec.bucket((192, 256)).expect("a bucket");
+    assert_eq!(
+        (long.grid_h, long.grid_w, long.tokens),
+        (48, 64, 48 * 64 + 1)
+    );
+    // The square 32 is the same bucket as in the square manifest.
+    assert_eq!(spec.bucket((32, 32)).expect("a bucket").tokens, 8 * 8 + 1);
 }
 
 #[test]
