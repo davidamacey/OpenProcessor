@@ -55,7 +55,7 @@ ordinary `pytest tests/` never touches any of this.
 
 Design choices that are not arbitrary:
 
-* **Host ports are in the 147xx band.** Outside 4600–4610 (a real deployment),
+* **Host ports are in the 147xx band.** Outside 4600–4619 (a real deployment),
   outside the 5xxx band, and outside the ports an older ad-hoc harness used, so
   both can coexist on one machine.
 * **The suite refuses a real deployment.** `tests/live/conftest.py`'s first
@@ -230,9 +230,6 @@ OP_TEST_MODEL_GRPC=127.0.0.1:<engine port> OP_TEST_FRAME_ENGINE_GRPC=127.0.0.1:<
 The `video` profile (`video-engine-0`) mounts the source weights from
 `${OP_MODEL_CACHE_DIR:-<checkout>/cache}/pytorch_models/video`, the same variable and folder layout as
 `docker-compose.yml`, so the harness and the stack share one model cache.
-
-The engine's pure-geometry and pipeline checks (`tests/frame_engine_tests/`) stay in the offline
-suite: they run the engine's code against stand-ins for CuPy and nvJPEG.
 
 ## The chapter 13 gate stack (accounts): run order
 
