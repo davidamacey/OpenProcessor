@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, Any
 
 import psycopg
 import pytest
+from sqlalchemy import Engine
 from sqlalchemy.exc import OperationalError
 
 from src.config.database import MAINTENANCE_DATABASE
@@ -24,6 +25,7 @@ from src.domain import backup_policy as policy
 from src.domain.maintenance import REASON_RESTORE_STOPPED, RestoreJournal, words
 from src.services.backup import maintenance_writer as writer, swap
 from src.utils import maintenance_state
+from tests._fake_args import fake_as
 
 
 if TYPE_CHECKING:
@@ -785,7 +787,7 @@ def test_the_restore_lock_is_keyed_by_the_live_database_name_so_two_installs_do_
     None
 ):
     engine = _RecordingEngine()
-    cluster = swap.PgCluster(engine, 'op_install_a')  # type: ignore[arg-type]
+    cluster = swap.PgCluster(fake_as(Engine, engine), 'op_install_a')
     with cluster.singleton() as held:
         assert held
     take, release = engine.statements

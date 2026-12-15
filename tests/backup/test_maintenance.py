@@ -10,6 +10,7 @@ import json
 import os
 import stat
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -565,15 +566,7 @@ def delivery(monkeypatch: pytest.MonkeyPatch) -> Any:
         job_task.run_job(_kind(queue), handler, {}, job_id)
         return job_id
 
-    class Seen:
-        pass
-
-    seen = Seen()
-    seen.deliver = deliver  # type: ignore[attr-defined]
-    seen.claimed = claimed  # type: ignore[attr-defined]
-    seen.cleared = marker.cleared  # type: ignore[attr-defined]
-    seen.ran = ran  # type: ignore[attr-defined]
-    yield seen
+    yield SimpleNamespace(deliver=deliver, claimed=claimed, cleared=marker.cleared, ran=ran)
     hooks.install_queue_hooks(previous)
 
 

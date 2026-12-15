@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any
 import psycopg
 import pytest
 
+from src.clients.restic import ResticClient
 from src.config.database import DatabaseSettings
 from src.db.repos import backup_runs as runs_repo
 from src.db.repos.backup_runs import RunRow
@@ -22,6 +23,7 @@ from src.db.repos.backup_targets import TargetRow
 from src.domain import backup_policy as policy, backup_words as words
 from src.services.backup import maintenance_writer as writer, restore, swap
 from src.utils import maintenance_state
+from tests._fake_args import fake_as
 
 
 if TYPE_CHECKING:
@@ -467,7 +469,7 @@ COMPLETE = {'database_size_bytes': 1000, 'row_counts': {'photos': 3}, 'excluded_
 
 def test_a_point_with_its_manifest_reads_nothing_from_the_repository(tmp_path: Path) -> None:
     client = ManifestRestic()
-    assert restore.manifest_of(client, POINT, tmp_path) == POINT.manifest  # type: ignore[arg-type]
+    assert restore.manifest_of(fake_as(ResticClient, client), POINT, tmp_path) == POINT.manifest
     assert client.calls == []
 
 
@@ -481,7 +483,7 @@ def test_a_reconciled_point_reads_the_manifest_of_its_last_file_copy(tmp_path: P
         content={f'{"b" * 8}:{MANIFEST_DIR}/manifest.json': json.dumps(COMPLETE).encode()},
     )
     point = replace(POINT, manifest=None)
-    assert restore.manifest_of(client, point, tmp_path) == COMPLETE  # type: ignore[arg-type]
+    assert restore.manifest_of(fake_as(ResticClient, client), point, tmp_path) == COMPLETE
     assert client.calls[0] == f'snapshots:op,run:{POINT.run_id},files'
     assert client.calls[1] == f'dump:{"b" * 8}:{MANIFEST_DIR}/manifest.json'
     assert list(tmp_path.iterdir()) == []
@@ -512,7 +514,7 @@ def test_a_point_without_a_complete_manifest_is_refused(
         },
     )
     with pytest.raises(restore.PrepareError) as refused:
-        restore.manifest_of(client, replace(POINT, manifest=None), tmp_path)  # type: ignore[arg-type]
+        restore.manifest_of(fake_as(ResticClient, client), replace(POINT, manifest=None), tmp_path)
     assert refused.value.code == 'verify_mismatch'
     assert words.RESTORE_NO_MANIFEST in str(refused.value)
 

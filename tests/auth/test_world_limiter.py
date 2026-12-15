@@ -8,17 +8,18 @@ it was held, and the next request failed with ``Lock is bound to a different eve
 from __future__ import annotations
 
 import asyncio
+from typing import Any
 
 from _world import new_memory_storage
 
 
-def _hold_a_contended_lock_then_end_the_loop(storage: object) -> None:
+def _hold_a_contended_lock_then_end_the_loop(storage: Any) -> None:
     async def holder() -> None:
-        async with storage.locks['k']:  # type: ignore[attr-defined]
+        async with storage.locks['k']:
             await asyncio.sleep(3600)
 
     async def waiter() -> None:
-        async with storage.locks['k']:  # type: ignore[attr-defined]
+        async with storage.locks['k']:
             pass
 
     loop = asyncio.new_event_loop()

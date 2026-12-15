@@ -14,7 +14,7 @@ from fastapi.routing import iter_route_contexts
 from fastapi.testclient import TestClient
 
 from src.core.auth import AccessRules, install_account_access, request_class
-from src.domain.access import CLASS_SCOPES, PUBLIC_ROUTES, ROUTE_CLASSES, SCOPES
+from src.domain.access import CLASS_SCOPES, PUBLIC_ROUTES, ROUTE_CLASSES, SCOPES, RouteClass
 from src.main import app
 from src.routers._access import PREFIX_ACCESS, ROUTE_ACCESS, required_scope, route_class
 
@@ -122,8 +122,8 @@ def test_classes_of_known_routes(method: str, path: str, klass: str) -> None:
         ('member', 'POST', '/curation/projects/{project}/events/publish', 'events.publish'),
     ],
 )
-def test_scope_a_key_needs(klass: str, method: str, path: str, scope: str | None) -> None:
-    assert required_scope(klass, method, path) == scope  # type: ignore[arg-type]
+def test_scope_a_key_needs(klass: RouteClass, method: str, path: str, scope: str | None) -> None:
+    assert required_scope(klass, method, path) == scope
 
 
 def test_every_scope_a_class_names_is_a_real_scope() -> None:

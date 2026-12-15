@@ -59,7 +59,9 @@ def test_no_maintenance_file_sends_nothing(sent: list[tuple[str, str]]) -> None:
 
 def test_a_journal_that_moved_recently_sends_nothing(sent: list[tuple[str, str]]) -> None:
     writer.enter('offline', 'restore', RUN_ID, journal=_journal(4))
-    journal = maintenance_state.load(maintenance_state.state_path()).journal  # type: ignore[union-attr]
+    state = maintenance_state.load(maintenance_state.state_path())
+    assert state is not None
+    journal = state.journal
     assert journal is not None
     moved = dt.datetime.fromisoformat(journal.updated_at)
     assert not _tick(moved + dt.timedelta(seconds=policy.EXECUTOR_STALL_S - 1))
@@ -68,7 +70,9 @@ def test_a_journal_that_moved_recently_sends_nothing(sent: list[tuple[str, str]]
 
 def test_a_stalled_journal_sends_the_executor_again(sent: list[tuple[str, str]]) -> None:
     writer.enter('offline', 'restore', RUN_ID, journal=_journal(4))
-    journal = maintenance_state.load(maintenance_state.state_path()).journal  # type: ignore[union-attr]
+    state = maintenance_state.load(maintenance_state.state_path())
+    assert state is not None
+    journal = state.journal
     assert journal is not None
     moved = dt.datetime.fromisoformat(journal.updated_at)
     assert _tick(moved + dt.timedelta(seconds=policy.EXECUTOR_STALL_S))

@@ -15,8 +15,10 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from src.clients.restic import RepositoryLockedError
+from src.clients.restic import RepositoryLockedError, ResticClient
+from src.db.repos.backup_targets import TargetRow
 from src.services.backup import retention, verify
+from tests._fake_args import fake_as
 from tests.backup.test_restic_client import Harness
 
 
@@ -62,7 +64,7 @@ class _Recorder:
 
 def test_a_verify_unlocks_the_repository_before_it_reads_it() -> None:
     client = _Recorder()
-    verify.check_repository(client, (1, 28), NOW)  # type: ignore[arg-type]
+    verify.check_repository(fake_as(ResticClient, client), (1, 28), NOW)
     assert client.calls == ['unlock', 'check']
 
 
@@ -73,5 +75,5 @@ def test_a_prune_unlocks_the_repository_before_it_forgets() -> None:
         return SimpleNamespace(forgotten=0)
 
     target = SimpleNamespace(target_key=1, keep_daily=7, keep_weekly=4, keep_monthly=6)
-    asyncio.run(retention.prune(target, client, reconcile=reconciled))  # type: ignore[arg-type]
+    asyncio.run(retention.prune(fake_as(TargetRow, target), client, reconcile=reconciled))
     assert client.calls == ['unlock', 'forget']

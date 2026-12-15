@@ -119,7 +119,9 @@ async def test_a_bad_id_is_a_value_error(run_env) -> None:
 async def test_cancel_ends_a_queued_run_at_once_and_an_unknown_run_is_not_found(run_env) -> None:
     job_id = await _start()
     assert await jobs.cancel_run(job_id) is True
-    assert (await jobs.read_status(job_id)).state == 'cancelled'  # type: ignore[union-attr]
+    cancelled = await jobs.read_status(job_id)
+    assert cancelled is not None
+    assert cancelled.state == 'cancelled'
     assert await jobs.cancel_run(str(uuid.uuid4())) is False
 
 
@@ -149,8 +151,12 @@ async def test_a_stop_when_hit_skips_the_queued_siblings_and_the_wire_says_skipp
             )
         )
     assert skipped == 1
-    assert (await jobs.read_status(second)).state == 'skipped'  # type: ignore[union-attr]
-    assert (await jobs.read_status(first)).state == 'queued'  # type: ignore[union-attr]
+    second_status = await jobs.read_status(second)
+    first_status = await jobs.read_status(first)
+    assert second_status is not None
+    assert first_status is not None
+    assert second_status.state == 'skipped'
+    assert first_status.state == 'queued'
 
 
 @pytest.mark.asyncio
@@ -191,9 +197,8 @@ async def test_the_status_never_carries_a_filesystem_path(run_env) -> None:
         )
     status = await jobs.read_status(job_id)
     assert status is not None
-    assert 'confusion_matrix_path' not in status.eval  # type: ignore[operator]
-    assert eval is not None
     assert status.eval is not None
+    assert 'confusion_matrix_path' not in status.eval
     assert status.eval['confusion_matrix_url'].endswith(
         f'/train/artifacts/{job_id}/confusion_matrix.png'
     )

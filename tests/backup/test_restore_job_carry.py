@@ -15,8 +15,10 @@ from dataclasses import fields
 from typing import Any
 
 from sqlalchemy.dialects import postgresql
+from sqlalchemy.orm import Session
 
 from src.db.repos import jobs as jobs_repo
+from tests._fake_args import fake_as
 
 
 PERSON = uuid.UUID('0190f2a4-7c1e-7d3b-9a55-1f2e3d4c5b6a')
@@ -59,7 +61,9 @@ class _Capture:
 
 def _written(carried: jobs_repo.CarriedJob) -> tuple[str, dict[str, Any]]:
     session = _Capture()
-    assert jobs_repo.insert_finished_copy(session, carried, {'status': 'prepared'})  # type: ignore[arg-type]
+    assert jobs_repo.insert_finished_copy(
+        fake_as(Session, session), carried, {'status': 'prepared'}
+    )
     [statement] = session.statements
     compiled = statement.compile(dialect=postgresql.dialect())
     return str(compiled), dict(compiled.params)

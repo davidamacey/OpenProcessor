@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import AsyncIterator, Awaitable, Callable
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import pytest
 import pytest_asyncio
@@ -29,8 +29,8 @@ async def start(binary: Path, tmp_path: Path) -> AsyncIterator[StartEngine]:
     process it started) when the test ends."""
     started: list[RustEngine] = []
 
-    async def make(extra_env: dict[str, str] | None = None, **settings: float) -> RustEngine:
-        config = Settings(**settings)  # type: ignore[arg-type]
+    async def make(extra_env: dict[str, str] | None = None, **settings: Any) -> RustEngine:
+        config = Settings(**settings)
         engine = RustEngine(binary, tmp_path, config, extra_env)
         started.append(engine)
         await engine.wait_started()

@@ -430,8 +430,9 @@ def test_a_timeout_is_required_and_bounded(h: Harness, bad: float) -> None:
 
 
 def test_there_is_no_default_timeout(h: Harness) -> None:
+    no_arguments: dict[str, Any] = {}
     with pytest.raises(TypeError):
-        h.client.cat_config()  # type: ignore[call-arg]
+        h.client.cat_config(**no_arguments)
 
 
 # ---- progress -------------------------------------------------------------------------------------------------
@@ -682,10 +683,12 @@ def test_restore_argv_and_summary(h: Harness) -> None:
 
 
 def test_restore_has_no_default_overwrite_and_refuses_an_unknown_one(h: Harness) -> None:
+    without_overwrite: dict[str, Any] = {'target': h.root, 'timeout_s': 10}
     with pytest.raises(TypeError):
-        h.client.restore('latest', target=h.root, timeout_s=10)  # type: ignore[call-arg]
+        h.client.restore('latest', **without_overwrite)
+    unknown: dict[str, Any] = {'target': h.root, 'overwrite': 'sometimes', 'timeout_s': 10}
     with pytest.raises(ValueError, match='overwrite'):
-        h.client.restore('latest', target=h.root, overwrite='sometimes', timeout_s=10)  # type: ignore[arg-type]
+        h.client.restore('latest', **unknown)
 
 
 def test_restore_without_a_summary_is_a_failure(h: Harness) -> None:

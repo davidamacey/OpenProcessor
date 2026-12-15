@@ -169,7 +169,7 @@ class FakeSnapshot:
 
 
 def _target(**over: object) -> TargetRow:
-    base: dict[str, object] = {
+    base: dict[str, Any] = {
         'target_key': 1,
         'target_id': uuid.uuid4(),
         'name': 'local',
@@ -192,7 +192,7 @@ def _target(**over: object) -> TargetRow:
         'check_groups': 28,
     }
     base.update(over)
-    return TargetRow(**base)  # type: ignore[arg-type]
+    return TargetRow(**base)
 
 
 @pytest.fixture

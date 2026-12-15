@@ -13,6 +13,7 @@ from typing import Any
 
 import pytest
 from fastapi import Depends, FastAPI, Request
+from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 
 from src.app import factory
@@ -20,7 +21,7 @@ from src.config import storage
 from src.core.auth import Principal
 from src.core.db_session import get_db
 from src.db.session import bind_user_actor
-from src.domain.access import SCOPES
+from src.domain.access import SCOPES, Role
 from src.routers.curation._project_deps import bind_path_project
 from src.services.accounts import source_roots
 
@@ -46,6 +47,7 @@ class FakeRepo:
         self.grants: dict[int, set[str]] = {7: {'family'}}
         self.people = {uuid.UUID(int=7): 7}
         self.replaced: list[tuple[int, list[str], int | None]] = []
+        self.audited: list[dict[str, Any]] = []
 
     async def granted_names(self, _session: Any, user_key: int) -> frozenset[str]:
         return frozenset(self.grants.get(user_key, ()))
@@ -78,10 +80,8 @@ def repo(monkeypatch: pytest.MonkeyPatch) -> FakeRepo:
     async def transaction(_session: Any, _reason: str) -> AsyncIterator[None]:
         yield None
 
-    audited: list[dict[str, Any]] = []
-
     async def record_in(_session: Any, kind: str, outcome: str, _ctx: Any, **kw: Any) -> None:
-        audited.append({'kind': kind, 'outcome': outcome, **kw})
+        fake.audited.append({'kind': kind, 'outcome': outcome, **kw})
 
     async def user_key_of(_session: Any, user_id: uuid.UUID) -> int | None:
         return fake.people.get(user_id)
@@ -91,7 +91,6 @@ def repo(monkeypatch: pytest.MonkeyPatch) -> FakeRepo:
     monkeypatch.setattr(source_roots, 'async_session_factory', lambda: session)
     monkeypatch.setattr(source_roots, 'deployment_tx', transaction)
     monkeypatch.setattr(source_roots.audit, 'record_in', record_in)
-    fake.audited = audited  # type: ignore[attr-defined]
     return fake
 
 
@@ -175,7 +174,9 @@ def test_a_project_route_of_a_person_serves_only_their_roots(
     # The principal must be on the request before the binding reads it: a dependency list runs in order.
     for principal, expected in ((person, 2), (admin, 4)):
         app = _probe_app(principal)
-        app.router.routes[-1].dependant.dependencies.reverse()  # type: ignore[attr-defined]
+        route = app.router.routes[-1]
+        assert isinstance(route, APIRoute)
+        route.dependant.dependencies.reverse()
         got = TestClient(app).get('/p/mine/roots')
         assert got.status_code == 200, got.text
         assert len(got.json()) == expected
@@ -199,12 +200,12 @@ def _admin_client(monkeypatch: pytest.MonkeyPatch, principal: Principal) -> Test
     return TestClient(app, raise_server_exceptions=False)
 
 
-def _admin(*, fresh: bool = True, role: str = 'admin') -> Principal:
+def _admin(*, fresh: bool = True, role: Role = 'admin') -> Principal:
     return Principal(
         kind='user',
         scopes=frozenset(SCOPES),
         user_key=9,
-        role=role,  # type: ignore[arg-type]
+        role=role,
         session_key=2,
         reauth_fresh=fresh,
     )
@@ -258,7 +259,7 @@ def test_a_grant_replaces_the_list_and_writes_one_audit_row(
     )
     assert put.status_code == 204, put.text
     assert repo.replaced == [(7, ['work'], 9)]
-    [row] = repo.audited  # type: ignore[attr-defined]
+    [row] = repo.audited
     assert (row['kind'], row['outcome'], row['subject_user_key']) == (
         'source_roots_changed',
         'ok',

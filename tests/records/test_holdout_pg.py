@@ -19,6 +19,7 @@ from src.db.repos.records import (
     load_holdout_freezes,
 )
 from src.db.session import async_session_factory, deployment_tx, project_tx
+from tests._fake_args import fake_as
 
 
 pytestmark = [pytest.mark.db, pytest.mark.usefixtures('bound_async_engine')]
@@ -96,7 +97,7 @@ async def test_a_database_error_inside_the_freeze_rolls_it_back(pg_env) -> None:
                 project,
                 source='manual',
                 item_count=9,
-                frozen_by=None,  # type: ignore[arg-type]
+                frozen_by=fake_as(str, None),
             )
 
     with pytest.raises(IntegrityError):

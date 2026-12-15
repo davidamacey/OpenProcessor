@@ -10,7 +10,7 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
-from fastapi import Request
+from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
 
 from src.core.request_path import current_scope, matched_template
@@ -31,7 +31,8 @@ def test_a_handler_and_its_dependencies_read_the_request_scope(client: TestClien
         seen['request'] = request
         return {}
 
-    client.app.add_api_route('/_scope_probe/{thing}', probe, dependencies=[])  # type: ignore[attr-defined]
+    assert isinstance(client.app, FastAPI)
+    client.app.add_api_route('/_scope_probe/{thing}', probe, dependencies=[])
     client.get('/_scope_probe/7')
     scope = seen['scope']
     assert scope['path'] == '/_scope_probe/7'

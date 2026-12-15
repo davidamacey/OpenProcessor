@@ -11,7 +11,7 @@ import datetime as dt
 import json
 import uuid
 from pathlib import Path
-from typing import get_args
+from typing import Any, get_args
 
 import pytest
 from botocore.exceptions import BotoCoreError
@@ -32,7 +32,7 @@ TARGET_ID = uuid.UUID('7c1e5a40-92d3-4b6f-8a1c-5e0d2f9b3a64')
 
 
 def _target(**over: object) -> TargetRow:
-    base: dict[str, object] = {
+    base: dict[str, Any] = {
         'target_key': 1,
         'target_id': TARGET_ID,
         'name': 'local',
@@ -55,11 +55,11 @@ def _target(**over: object) -> TargetRow:
         'check_groups': 28,
     }
     base.update(over)
-    return TargetRow(**base)  # type: ignore[arg-type]
+    return TargetRow(**base)
 
 
 def _run(**over: object) -> RunRow:
-    base: dict[str, object] = {
+    base: dict[str, Any] = {
         'run_key': 10,
         'run_id': uuid.UUID('2b9f6d18-4c07-4e35-a3d1-8f6e0c7b5d92'),
         'target_key': 1,
@@ -81,7 +81,7 @@ def _run(**over: object) -> RunRow:
         'detail': None,
     }
     base.update(over)
-    return RunRow(**base)  # type: ignore[arg-type]
+    return RunRow(**base)
 
 
 # --- the words and colours are closed over the wire's own lists ---------------------------------
@@ -146,7 +146,7 @@ def test_ago_words(seconds: int, said: str) -> None:
 
 
 def _left_out(**over: object) -> list[str]:
-    args: dict[str, object] = {
+    args: dict[str, Any] = {
         'originals': False,
         'bucket': False,
         'state_files': True,
@@ -155,7 +155,7 @@ def _left_out(**over: object) -> list[str]:
         'sources': 0,
     }
     args.update(over)
-    return words.not_included(**args)  # type: ignore[arg-type]
+    return words.not_included(**args)
 
 
 def test_thumbnails_and_the_secrets_folder_are_always_named_as_left_out() -> None:
@@ -253,12 +253,12 @@ def test_a_patch_cannot_make_a_retention_that_keeps_nothing() -> None:
 # --- what a row becomes on the wire -----------------------------------------------------------------------
 
 
-def _facts(**over: object) -> targets.TargetFacts:
+def _facts(**over: RunRow | None) -> targets.TargetFacts:
     return targets.TargetFacts(
-        last_run=over.get('last_run'),  # type: ignore[arg-type]
-        last_success=over.get('last_success'),  # type: ignore[arg-type]
-        last_verified=over.get('last_verified'),  # type: ignore[arg-type]
-        last_good=over.get('last_good', over.get('last_verified')),  # type: ignore[arg-type]
+        last_run=over.get('last_run'),
+        last_success=over.get('last_success'),
+        last_verified=over.get('last_verified'),
+        last_good=over.get('last_good', over.get('last_verified')),
     )
 
 

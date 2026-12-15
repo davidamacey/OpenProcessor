@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import uuid
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -13,7 +14,7 @@ from src.services.backup.sources import SourceEnv, SourcesError
 
 
 def _target(**over: object) -> TargetRow:
-    base: dict[str, object] = {
+    base: dict[str, Any] = {
         'target_key': 1,
         'target_id': uuid.uuid4(),
         'name': 'local',
@@ -36,7 +37,7 @@ def _target(**over: object) -> TargetRow:
         'check_groups': 28,
     }
     base.update(over)
-    return TargetRow(**base)  # type: ignore[arg-type]
+    return TargetRow(**base)
 
 
 def _touch(path: Path, text: str = 'x') -> Path:

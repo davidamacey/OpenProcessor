@@ -9,6 +9,7 @@ rather than resetting to "just now" every time.
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
 import pytest
 
@@ -21,9 +22,9 @@ pytestmark = pytest.mark.db
 
 
 def _profile(**overrides: object) -> DetectionProfile:
-    defaults: dict[str, object] = {'name': 'test', 'detector_model': 'det_v1'}
+    defaults: dict[str, Any] = {'name': 'test', 'detector_model': 'det_v1'}
     defaults.update(overrides)
-    return DetectionProfile(**defaults)  # type: ignore[arg-type]
+    return DetectionProfile(**defaults)
 
 
 async def _index(*entries: tuple[str, str]) -> list[dict[str, str]]:

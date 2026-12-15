@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import datetime as dt
 import uuid
+from typing import Any
 
 import pytest
 
@@ -24,7 +25,7 @@ TARGET_ID = uuid.UUID('7c1e5a40-92d3-4b6f-8a1c-5e0d2f9b3a64')
 
 
 def _target(**over: object) -> TargetRow:
-    base: dict[str, object] = {
+    base: dict[str, Any] = {
         'target_key': 1,
         'target_id': TARGET_ID,
         'name': 'local',
@@ -47,11 +48,11 @@ def _target(**over: object) -> TargetRow:
         'check_groups': 28,
     }
     base.update(over)
-    return TargetRow(**base)  # type: ignore[arg-type]
+    return TargetRow(**base)
 
 
 def _run(**over: object) -> RunRow:
-    base: dict[str, object] = {
+    base: dict[str, Any] = {
         'run_key': 10,
         'run_id': uuid.UUID('2b9f6d18-4c07-4e35-a3d1-8f6e0c7b5d92'),
         'target_key': 1,
@@ -77,7 +78,7 @@ def _run(**over: object) -> RunRow:
         'detail': None,
     }
     base.update(over)
-    return RunRow(**base)  # type: ignore[arg-type]
+    return RunRow(**base)
 
 
 # --- the words -------------------------------------------------------------------------------------------

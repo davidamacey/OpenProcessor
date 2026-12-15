@@ -106,7 +106,9 @@ def test_a_second_lookup_of_the_same_key_issues_no_statement(world: Database) ->
 
 def test_a_revoked_key_is_refused_once_the_revision_moves(world: Database) -> None:
     secret = _secret(world)
-    assert asyncio.run(credentials.lookup_key(secret)).revoked_at is None  # type: ignore[union-attr]
+    before = asyncio.run(credentials.lookup_key(secret))
+    assert before is not None
+    assert before.revoked_at is None
     world.keys[secret_digest(secret)] = _record(revoked_at=NOW)
     world.counters[counters.ACCOUNTS_COUNTER] += 1
     after = asyncio.run(credentials.lookup_key(secret))
@@ -119,10 +121,14 @@ def test_a_person_who_was_disabled_shows_as_disabled_once_the_revision_moves(
     world: Database,
 ) -> None:
     secret = _secret(world)
-    assert asyncio.run(credentials.lookup_key(secret)).state == 'active'  # type: ignore[union-attr]
+    before = asyncio.run(credentials.lookup_key(secret))
+    assert before is not None
+    assert before.state == 'active'
     world.keys[secret_digest(secret)] = _record(state='disabled')
     world.counters[counters.ACCOUNTS_COUNTER] += 1
-    assert asyncio.run(credentials.lookup_key(secret)).state == 'disabled'  # type: ignore[union-attr]
+    after = asyncio.run(credentials.lookup_key(secret))
+    assert after is not None
+    assert after.state == 'disabled'
 
 
 def test_a_revision_that_cannot_be_read_serves_nothing_from_the_cache(world: Database) -> None:

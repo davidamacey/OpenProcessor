@@ -10,8 +10,10 @@ from __future__ import annotations
 from typing import Any
 
 from sqlalchemy.dialects import postgresql
+from sqlalchemy.orm import Session
 
 from src.db.repos import gpu_devices
+from tests._fake_args import fake_as
 
 
 class _Recorder:
@@ -30,7 +32,7 @@ class _Recorder:
 
 def test_two_hosts_reporting_one_card_at_one_index_are_one_card() -> None:
     session = _Recorder()
-    assert gpu_devices.at_positions(session, [0]) == []  # type: ignore[arg-type]
+    assert gpu_devices.at_positions(fake_as(Session, session), [0]) == []
     sql = str(session.statement.compile(dialect=postgresql.dialect()))
     assert 'DISTINCT ON (gpu_devices.gpu_uuid)' in sql
     assert 'ORDER BY gpu_devices.gpu_uuid, gpu_devices.seen_at DESC' in sql

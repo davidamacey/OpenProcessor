@@ -15,7 +15,9 @@ from fixtures.job_rows import make_project, sql
 
 from src.clients.storage.roots import RootedStore
 from src.config import project_context
+from src.config.projects import ProjectRecord
 from src.services.training import job_manifest, jobs, lineage, run_retention
+from tests._fake_args import fake_as
 
 
 if TYPE_CHECKING:
@@ -71,7 +73,7 @@ def run_env(pg, job_env, producer, wakes, monkeypatch, tmp_path: Path) -> Iterat
         lambda _dir: lineage.ExportIdentity('ds-sha', 'frozen-sha', 'label-sha', 'v1'),
     )
     record = SimpleNamespace(id=project, slug=slug, lock_key=lock_key)
-    with project_context.bind_project(record):  # type: ignore[arg-type]
+    with project_context.bind_project(fake_as(ProjectRecord, record)):
         yield SimpleNamespace(
             pg=pg, project=project, slug=slug, lock_key=lock_key, store=store, producer=producer
         )
