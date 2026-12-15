@@ -34,6 +34,7 @@ scripts/lib/host_sizing.sh
 scripts/lib/retired_env.sh
 scripts/lib/legacy_models.sh
 scripts/lib/model_renames.sh
+scripts/lib/weights_move.sh
 scripts/lib/segmenter_weights.sh
 scripts/lib/cropwright_access.sh
 scripts/lib/install_summary.sh
