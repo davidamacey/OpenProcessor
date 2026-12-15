@@ -2,7 +2,7 @@
 
 Mocks the httpx client; verifies JSON-mode
 flag, parse success, and that
-parse failures raise :class:`CombinedParseFailure` so the caller can fall
+parse failures raise :class:`CombinedParseFailureError` so the caller can fall
 back to the separate-call paths.
 
 The upstream VLM's own wire-reply keys (what the reply's JSON object is
@@ -27,7 +27,7 @@ from _image_helpers import make_jpeg
 from src.services.labeling.vlm_labeler import VlmLabeler
 from src.services.labeling.vlm_models import (
     CombinedCrop,
-    CombinedParseFailure,
+    CombinedParseFailureError,
     CombinedTransportError,
     VlmCombinedReply,
 )
@@ -120,20 +120,20 @@ class TestLabelCombined:
     @pytest.mark.asyncio
     async def test_invalid_json_raises_combined_parse_failure(self) -> None:
         labeler = _make_labeler('this is not json at all')
-        with pytest.raises(CombinedParseFailure):
+        with pytest.raises(CombinedParseFailureError):
             await labeler.label_combined('crop-3', _make_jpeg(), class_names=['widget'])
 
     @pytest.mark.asyncio
     async def test_non_object_response_raises_combined_parse_failure(self) -> None:
         labeler = _make_labeler('[1, 2, 3]')
-        with pytest.raises(CombinedParseFailure):
+        with pytest.raises(CombinedParseFailureError):
             await labeler.label_combined('crop-4', _make_jpeg(), class_names=['widget'])
 
     @pytest.mark.asyncio
     async def test_http_error_raises_combined_parse_failure(self) -> None:
         labeler = _make_labeler({})
         labeler._client.post = AsyncMock(side_effect=httpx.ConnectError('boom'))  # type: ignore[method-assign]
-        with pytest.raises(CombinedParseFailure):
+        with pytest.raises(CombinedParseFailureError):
             await labeler.label_combined('crop-5', _make_jpeg(), class_names=['widget'])
 
     @pytest.mark.asyncio
@@ -166,7 +166,7 @@ class TestLabelCombined:
         """D-B: N>=1 candidates offered but the reply lacks the list key
         is a hard parse failure -- no flat-shape fallback."""
         labeler = _make_labeler({'class_id': 0, 'region_visible': True})
-        with pytest.raises(CombinedParseFailure):
+        with pytest.raises(CombinedParseFailureError):
             await labeler.label_combined(
                 'crop-8',
                 _make_jpeg(),

@@ -57,7 +57,7 @@ class ProbeBusyError(RuntimeError):
     process (``429 probe_busy``)."""
 
 
-class _Stop(Exception):  # noqa: N818 - internal control flow, not an error type
+class _StopError(Exception):
     """A step failed hard enough that later steps cannot say anything."""
 
 
@@ -123,9 +123,9 @@ class _Probe:
     def issue(self, *args: Any, **kwargs: Any) -> None:
         self.issues.append(_issue(*args, **kwargs))
 
-    def fail(self, *args: Any, **kwargs: Any) -> _Stop:
+    def fail(self, *args: Any, **kwargs: Any) -> _StopError:
         self.issue(*args, severity='error', **kwargs)
-        return _Stop()
+        return _StopError()
 
     async def _send(
         self, method: str, path: str, *, timeout: float, payload: dict[str, Any] | None = None
@@ -150,7 +150,7 @@ class _Probe:
                 message=f'{path} could not be reached ({type(exc).__name__})',
             ) from exc
 
-    def _http_failure(self, resp: httpx.Response, path: str) -> _Stop:
+    def _http_failure(self, resp: httpx.Response, path: str) -> _StopError:
         if resp.status_code in (401, 403):
             return self.fail(
                 'vlm_auth_failed',
@@ -353,7 +353,7 @@ async def probe_endpoint(
             await probe.many_images()
         except VlmEndpointDeniedError as exc:
             probe.issue('vlm_unreachable', severity='error', message=f'Refused: {exc}')
-        except _Stop:
+        except _StopError:
             pass
     finally:
         _SLOTS.active -= 1

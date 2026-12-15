@@ -25,7 +25,7 @@ from src.services.labeling.vlm_client import (
 )
 from src.services.labeling.vlm_models import (
     CombinedCrop,
-    CombinedParseFailure,
+    CombinedParseFailureError,
     CombinedTransportError,
     ItemCrop,
     RegionCrop,
@@ -131,7 +131,7 @@ async def _run_call(
                 )
             except CombinedTransportError:
                 raise
-            except CombinedParseFailure as exc:
+            except CombinedParseFailureError as exc:
                 return [ParsedEntry(only.crop_id, None)], str(exc)
             return [ParsedEntry(only.crop_id, reply)], None
         batch = await labeler.label_combined_batch(

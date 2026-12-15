@@ -217,7 +217,7 @@ class VlmCombinedReply(BaseModel):
     )
 
 
-class CombinedParseFailure(Exception):  # noqa: N818 - documented public symbol
+class CombinedParseFailureError(Exception):
     """Raised when ``label_combined`` cannot parse the VLM's response.
 
     Callers should fall back to the existing separate-call paths
@@ -246,10 +246,10 @@ class VlmRequestRejectedError(Exception):
         self.upstream_message = upstream_message
 
 
-class CombinedTransportError(CombinedParseFailure, VlmTransportError):
+class CombinedTransportError(CombinedParseFailureError, VlmTransportError):
     """The combined call itself failed (HTTP / transport): no reply at all.
 
-    Subclasses :class:`CombinedParseFailure` so callers that only fall
+    Subclasses :class:`CombinedParseFailureError` so callers that only fall
     back on any failure keep working unchanged.
     """
 

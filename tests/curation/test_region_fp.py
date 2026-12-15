@@ -19,7 +19,7 @@ import pytest
 from src.db.repos.region_fp_rows import ItemBoxRow, NoBoxSpaceError
 from src.db.repos.vector_stream import BoxVectorBlock
 from src.services.clustering import region_fp as rfp
-from src.services.clustering.run import RunRefused
+from src.services.clustering.run import RunRefusedError
 
 
 A = (1.0, 0.0, 0.0)
@@ -145,7 +145,7 @@ async def test_a_project_without_a_box_space_refuses_the_build(
 ) -> None:
     stream.missing_space = True
 
-    with pytest.raises(RunRefused, match='no primary box embedding space'):
+    with pytest.raises(RunRefusedError, match='no primary box embedding space'):
         await rfp.build_region_fp_centroids(object(), uuid.UUID(int=1))  # type: ignore[arg-type]
 
 

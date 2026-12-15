@@ -17,7 +17,7 @@ from src.services.labeling.vlm_client import extract_message_content
 from src.services.labeling.vlm_labeler_core import VlmLabelerCore, _b64_jpeg
 from src.services.labeling.vlm_models import (
     CombinedCrop,
-    CombinedParseFailure,
+    CombinedParseFailureError,
     CombinedTransportError,
     VlmCombinedReply,
 )
@@ -85,7 +85,7 @@ class CombinedOps(VlmLabelerCore):
             per the cohort.
 
         Raises:
-            CombinedParseFailure: response unparseable. Caller falls
+            CombinedParseFailureError: response unparseable. Caller falls
                 back to the separate-call paths.
         """
         boxes = region_bboxes_norm or []
@@ -148,7 +148,7 @@ class CombinedOps(VlmLabelerCore):
         raw = _strip_markdown_fences(extract_message_content(response))
         if not raw:
             logger.info('vlm_labeler.combined_parse_failure', img_id=img_id, reason='empty')
-            raise CombinedParseFailure('empty response')
+            raise CombinedParseFailureError('empty response')
         try:
             parsed = json.loads(raw)
         except json.JSONDecodeError as exc:
@@ -157,11 +157,11 @@ class CombinedOps(VlmLabelerCore):
                 img_id=img_id,
                 raw_len=len(raw),
             )
-            raise CombinedParseFailure(f'invalid json: {exc}') from exc
+            raise CombinedParseFailureError(f'invalid json: {exc}') from exc
 
         if not isinstance(parsed, dict):
             logger.info('vlm_labeler.combined_parse_failure', img_id=img_id, reason='not-an-object')
-            raise CombinedParseFailure('response is not a json object')
+            raise CombinedParseFailureError('response is not a json object')
 
         try:
             return _combined_reply_from_entry(
@@ -178,7 +178,7 @@ class CombinedOps(VlmLabelerCore):
                 reason='type-coercion',
                 error=str(exc),
             )
-            raise CombinedParseFailure(f'type coercion: {exc}') from exc
+            raise CombinedParseFailureError(f'type coercion: {exc}') from exc
 
     async def label_combined_batch(
         self,
@@ -254,7 +254,7 @@ class CombinedOps(VlmLabelerCore):
                 return {crop.crop_id: reply}
             except CombinedTransportError:
                 raise
-            except CombinedParseFailure:
+            except CombinedParseFailureError:
                 return {crop.crop_id: None}
 
         any_classify = any(c.classify for c in chunk)
@@ -367,7 +367,7 @@ class CombinedOps(VlmLabelerCore):
         an entirely empty response) return ``None`` for the affected crops
         so the caller can leave them in pending instead of stamping a
         terminal status — same policy as ``label_combined`` raising
-        :class:`CombinedParseFailure`.
+        :class:`CombinedParseFailureError`.
         """
 
         if not raw:

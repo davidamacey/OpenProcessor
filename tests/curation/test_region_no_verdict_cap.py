@@ -41,7 +41,7 @@ from src.services.labeling.region_overlay import VlmBoxVerdict
 from src.services.labeling.vlm_labeler import VlmLabeler
 from src.services.labeling.vlm_models import (
     CombinedCrop,
-    CombinedParseFailure,
+    CombinedParseFailureError,
     CombinedTransportError,
     VlmCombinedReply,
 )
@@ -315,7 +315,7 @@ class TestLabelerSeparatesTransportFromNoVerdict:
 
     @pytest.mark.asyncio
     async def test_single_call_transport_failure_is_still_a_parse_failure(self) -> None:
-        with pytest.raises(CombinedParseFailure) as info:
+        with pytest.raises(CombinedParseFailureError) as info:
             await self._labeler().label_combined('c1', b'x', draw_overlay=False)
         assert isinstance(info.value, CombinedTransportError)
 

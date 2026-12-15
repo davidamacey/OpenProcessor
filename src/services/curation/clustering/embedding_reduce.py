@@ -98,7 +98,11 @@ def _to_numpy_float32(arr: Any) -> np.ndarray:
             continue
         try:
             return np.asarray(fn(), dtype=np.float32)
-        except Exception as exc:  # nosec B110 — try alternates
+        except (
+            ValueError,
+            TypeError,
+            RuntimeError,
+        ) as exc:  # try the next conversion; cupy device faults are RuntimeError
             logger.debug('curation_to_numpy_method_failed', method=meth, error=str(exc))
     return np.asarray(arr, dtype=np.float32)
 

@@ -150,7 +150,7 @@ async def preview_export_yolo(
 async def export_yolo(
     payload: ExportYoloRequest,
     session: DbSessionDep,
-    registry: RegistryDep,  # noqa: ARG001 - kept for call-site parity with the reference handler
+    registry: RegistryDep,  # noqa: ARG001 - the dependency is wanted for its fail-closed lookup of the bound project's registry, not its value
 ) -> dict[str, Any]:
     """Kick off a YOLO export job.
 

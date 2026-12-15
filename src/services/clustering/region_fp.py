@@ -34,7 +34,7 @@ from src.db.repos.region_fp_rows import (
 )
 from src.db.repos.results import ResultWrite
 from src.domain.region_boxes import RegionBox, box4, derive_status
-from src.services.clustering.run import RunRefused
+from src.services.clustering.run import RunRefusedError
 from src.services.record.apply import apply
 from src.services.record.context import fold_context
 
@@ -91,7 +91,7 @@ async def _blocks(
         ):
             yield block
     except NoBoxSpaceError as exc:
-        raise RunRefused(str(exc)) from exc
+        raise RunRefusedError(str(exc)) from exc
 
 
 async def build_region_fp_centroids(session: AsyncSession, project_id: uuid.UUID) -> dict[str, Any]:

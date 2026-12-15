@@ -16,7 +16,7 @@ from src.services.clustering.region_fp import (
     auto_assign_fp_from_centroids,
     build_region_fp_centroids,
 )
-from src.services.clustering.run import RunRefused
+from src.services.clustering.run import RunRefusedError
 from src.services.projects.script_binding import resolve_project
 
 
@@ -27,13 +27,13 @@ if TYPE_CHECKING:
 async def region_fp_centroids(ctx: JobContext) -> dict[str, Any]:
     try:
         return await _region_fp_centroids(ctx)
-    except RunRefused as exc:
+    except RunRefusedError as exc:
         raise JobFailedError('run_refused', str(exc)) from exc
 
 
 async def _region_fp_centroids(ctx: JobContext) -> dict[str, Any]:
     if ctx.project_slug is None or ctx.project_id is None:
-        raise RunRefused('region_fp_centroids needs a project')
+        raise RunRefusedError('region_fp_centroids needs a project')
     threshold = float(ctx.params.get('auto_fp_threshold') or 0.0)
     record = await resolve_project(ctx.project_slug)
     with bind_project(record):
