@@ -6,13 +6,13 @@
  * identity is the name.
  */
 import { slotForClassName } from '$lib/annotations/registeredSlots';
-import { projectHref, type ProjectHref } from '$lib/projectPaths';
+import { projectHref } from '$lib/projectPaths';
 import { clusterScopeSearch } from '$lib/workspace/workspaceUrl';
 
 export function clusterHref(
   uid: string,
   dominantClassName: string | null | undefined,
-): ProjectHref {
+): string {
   if (dominantClassName && slotForClassName(dominantClassName) != null) {
     return projectHref(
       `/workspace?view=clusters&class_name=${encodeURIComponent(dominantClassName)}`,

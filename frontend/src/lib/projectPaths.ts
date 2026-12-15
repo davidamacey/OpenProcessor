@@ -7,7 +7,6 @@
  * switcher through `switchProjectHref()`.
  */
 
-import type { PathnameWithSearchOrHash } from '$app/types';
 import { ProjectNotSelectedError } from '$lib/api';
 import { NAV_ENTRIES } from '$lib/library/navEntries';
 import type { ProjectKind } from '$lib/types';
@@ -239,28 +238,18 @@ function isSection(s: string): s is ProjectSection {
 }
 
 /**
- * An address under a project, typed as the app paths `resolve()` accepts (SvelteKit's generated
- * `PathnameWithSearchOrHash`): the project and the section are built at run time, so the
- * type is asserted once, in `projectHref`.
- */
-export type ProjectHref = PathnameWithSearchOrHash;
-
-/**
  * `/p/<slug><path>` for the active project (or an explicit `slug`).
  * Throws `ProjectNotSelectedError` when there is no active project —
  * only code rendered under `/p/[project]` builds project links.
  */
-export function projectHref<P extends ProjectSubPath>(
-  path: P,
-  slug?: string,
-): ProjectHref {
+export function projectHref<P extends ProjectSubPath>(path: P, slug?: string): string {
   const s = slug ?? projectsStore.current?.slug;
   if (!s) throw new ProjectNotSelectedError();
-  return `/p/${encodeURIComponent(s)}${path}` as ProjectHref;
+  return `/p/${encodeURIComponent(s)}${path}`;
 }
 
 /** The Workspace Clusters results for the crops nearest to `cropId` ("More like this"). */
-export function similarHref(cropId: string, slug?: string): ProjectHref {
+export function similarHref(cropId: string, slug?: string): string {
   return projectHref(
     `/workspace?view=clusters&similar_to=${encodeURIComponent(cropId)}`,
     slug,

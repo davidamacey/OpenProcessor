@@ -4,7 +4,7 @@
  * way back lands on the same Workspace view.
  */
 import { ItemFilterState } from '$lib/itemFilter/itemFilterState.svelte';
-import { projectHref, type ProjectHref } from '$lib/projectPaths';
+import { projectHref } from '$lib/projectPaths';
 import { buildItemQuery } from '$lib/workspace/itemQuery';
 import { parseWorkspaceUrl } from '$lib/workspace/workspaceUrl';
 import { imageListQuery } from '$lib/images/imageQuery';
@@ -17,12 +17,12 @@ function withSearch(search: string): string {
 }
 
 /** `/p/<slug>/images/<id>` carrying the Workspace query. */
-export function editorHref(imageId: string, search: string): ProjectHref {
+export function editorHref(imageId: string, search: string): string {
   return projectHref(`/images/${encodeURIComponent(imageId)}${withSearch(search)}`);
 }
 
 /** The Workspace the editor was opened from. */
-export function workspaceBackHref(search: string): ProjectHref {
+export function workspaceBackHref(search: string): string {
   return projectHref(`/workspace${withSearch(search)}`);
 }
 

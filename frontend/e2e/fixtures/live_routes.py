@@ -220,6 +220,7 @@ VIDEO_PAGE_TEST = 'e2e/live/test_live_video_page.py'
 # Routes the read-only sweep never opens, with the reason shown for the skip: no list route can name
 # an id for them, or the screen writes when it opens and a writes-tier test covers it.
 _NOT_OPENED = {
+    '/[...unmatched]': 'it answers 404 for every address no screen names, and shows no screen',
     '/setup/[token]': (
         'no list route: a setup link exists only after an admin made one, and opening it spends it '
         '(the accounts tests of the gate open one)'

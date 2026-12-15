@@ -9,7 +9,6 @@ import { toastStore } from '$stores/toast.svelte';
 import type { CloneSource } from '$lib/config/configList.svelte';
 import type { ConfigEditorView } from '$lib/config/configEditor.svelte';
 import type { ConfigDocBase } from '$lib/types_config';
-import type { ProjectHref } from '$lib/projectPaths';
 
 interface EditorLike {
   readonly active: Pick<ConfigEditorView['active'], 'clearAction'>;
@@ -32,7 +31,7 @@ export function createConfigEditorFlow(opts: {
   cloner: ClonerLike;
   name: () => string;
   /** The project-relative editor path of a document, before `resolve`. */
-  editorPath: (name: string) => ProjectHref;
+  editorPath: (name: string) => string;
 }) {
   let activating = $state<ConfigDocBase<unknown> | null>(null);
   let restoring = $state(false);

@@ -12,6 +12,7 @@ import { projectsStore } from '$stores/projects.svelte';
 import { capabilitiesStore } from '$stores/capabilities.svelte';
 import { testCapabilities } from '$lib/test/fixtures/capabilities';
 import { testProject } from '$lib/test/fixtures/projects';
+import { load as unmatchedLoad } from './[...unmatched]/+page';
 import { load as rootLoad } from './+page';
 import { load as projectLayoutLoad } from './p/[project]/+layout';
 
@@ -171,6 +172,15 @@ describe('/', () => {
     const r = await outcome(() => call(rootLoad, { url: new URL(address) }));
     expect(r).toEqual({ location: '/p/holiday/library/calendars', status: 307 });
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('an address no screen names is a 404, the old bare section paths included', async () => {
+    for (const path of ['/classes', '/workspace?view=clusters', '/nope']) {
+      const r = await outcome(() =>
+        call(unmatchedLoad, { url: new URL(`http://x${path}`) }),
+      );
+      expect(r).toEqual({ status: 404 });
+    }
   });
 
   it('with nothing selectable, it goes to the project list', async () => {
