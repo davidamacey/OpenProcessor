@@ -836,7 +836,6 @@ exclude: |
       \.pytest_cache/|
       \.mypy_cache/|
       \.ruff_cache/|
-      pytorch_models/|
       models/.*\.(plan|onnx|engine|bin|pt)$|
       cache/|
       benchmarks/results/|
