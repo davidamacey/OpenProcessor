@@ -14,9 +14,9 @@
 # passes:
 #
 #   pip install --index-url https://download.pytorch.org/whl/cpu torch==2.15.0 torchvision==0.29.1
-#   pip install -r requirements-test.txt
+#   pip install -r requirements/requirements-test.txt
 #
-# (or use `pip install -r requirements-test.txt --extra-index-url
+# (or use `pip install -r requirements/requirements-test.txt --extra-index-url
 # https://download.pytorch.org/whl/cpu`, which also resolves torch/torchvision
 # to CPU wheels because PyPI has no matching CUDA-free version for this pin).
 
@@ -252,3 +252,7 @@ motmetrics==1.4.0
 # HOTA, CLEAR and identity scorer of the tracker comparison (scripts/research/video/tracker_compare.py). The PyPI
 # release is the maintained fork of JonathonLuiten/TrackEval (numpy 2 safe); the original has no PyPI release.
 trackeval==1.3.0
+# Locust: the load generator of the SQL and API speed audit (scripts/bench/sqlaudit/load/), imported by tests/bench/test_sqlaudit_load_plan.py; 2.48.0 is the latest stable release
+#   (https://pypi.org/project/locust/2.48.0/, docs https://docs.locust.io/en/stable/, wait_time and constant_throughput in
+#   https://docs.locust.io/en/stable/writing-a-locustfile.html#wait-time). Python >= 3.11.
+locust==2.48.0

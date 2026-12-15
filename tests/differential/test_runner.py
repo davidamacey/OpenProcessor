@@ -20,7 +20,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterator
 
 REAL = runner.Paths()
-REQUIREMENTS_TEST = Path(__file__).resolve().parents[2] / 'requirements-test.txt'
+REQUIREMENTS_TEST = Path(__file__).resolve().parents[2] / 'requirements' / 'requirements-test.txt'
 
 
 def ok_answer(request: httpx.Request) -> httpx.Response:

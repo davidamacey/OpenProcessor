@@ -38,14 +38,14 @@ def _pins(rel: str) -> dict[str, str]:
     ],
 )
 def test_trainer_runtime_imports_come_from_the_runtime_set(package: str) -> None:
-    assert package in _pins('requirements.txt')
+    assert package in _pins('requirements/requirements.txt')
     assert package not in _pins('docker/trainer/requirements.txt')
 
 
 def test_trainer_extras_repeat_no_pin_of_the_base_layers() -> None:
     """Each extra set installs under its parent's freeze and holds only what the parent lacks; a
     repeated pin would be a second copy of the same wheel in a second layer."""
-    parent = _pins('requirements.txt') | _pins('requirements-ml.txt')
+    parent = _pins('requirements/requirements.txt') | _pins('requirements/requirements-ml.txt')
     repeated = sorted(set(_pins('docker/trainer/requirements.txt')) & set(parent))
     assert repeated == [], repeated
 

@@ -52,8 +52,8 @@ def _exact(req: Requirement) -> str:
 
 
 MANIFESTS = {
-    'requirements.txt': _manifest('requirements.txt'),
-    'requirements-test.txt': _manifest('requirements-test.txt'),
+    'requirements.txt': _manifest('requirements/requirements.txt'),
+    'requirements-test.txt': _manifest('requirements/requirements-test.txt'),
     'pyproject.toml': _pyproject(),
 }
 

@@ -59,7 +59,7 @@ def test_the_dockerfile_builds_psycopg_c_and_runs_it_on_libpq5() -> None:
     assert 'libpq-dev' in builder  # the libpq headers psycopg compiles against
     assert 'gcc' in builder
     assert re.search(r'\blibpq5\b', base)
-    requirements = (REPO_ROOT / 'requirements.txt').read_text(encoding='utf-8')
+    requirements = (REPO_ROOT / 'requirements' / 'requirements.txt').read_text(encoding='utf-8')
     assert re.search(r'(?m)^psycopg\[c\]==\d', requirements)
     assert 'psycopg[binary]' not in requirements
     assert not re.search(

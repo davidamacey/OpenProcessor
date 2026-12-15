@@ -38,11 +38,11 @@ esac
 
 # The pinned files the images and the harness install; the research folders under scripts/ are not shipped.
 REQUIREMENTS=(
-    requirements.txt
-    requirements-test.txt
-    requirements-ml.txt
-    requirements-export.txt
-    requirements-bench.txt
+    requirements/requirements.txt
+    requirements/requirements-test.txt
+    requirements/requirements-ml.txt
+    requirements/requirements-export.txt
+    requirements/requirements-bench.txt
     docker/library-render/requirements.txt
     docker/trainer/requirements.txt
     scripts/curation/bakeoff/requirements.txt

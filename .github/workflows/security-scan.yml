@@ -151,9 +151,9 @@ jobs:
           filters: |
             root: &root
               - 'Dockerfile'
-              - 'requirements.txt'
-              - 'requirements-export.txt'
-              - 'requirements-ml.txt'
+              - 'requirements/requirements.txt'
+              - 'requirements/requirements-export.txt'
+              - 'requirements/requirements-ml.txt'
               - 'scripts/curation/bakeoff/requirements.txt'
             api: *root
             export: *root
@@ -162,14 +162,14 @@ jobs:
               - 'docker/op-server/Dockerfile'
             trainer:
               - 'Dockerfile'
-              - 'requirements.txt'
-              - 'requirements-ml.txt'
+              - 'requirements/requirements.txt'
+              - 'requirements/requirements-ml.txt'
               - 'docker/trainer/**'
             library_render:
               - 'Dockerfile'
               - 'docker/library-render/requirements.txt'
-              - 'requirements.txt'
-              - 'requirements-ml.txt'
+              - 'requirements/requirements.txt'
+              - 'requirements/requirements-ml.txt'
             segmenter:
               - 'docker/segmenter/**'
             frame_engine:

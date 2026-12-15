@@ -28,7 +28,10 @@ def _norm(name: str) -> str:
 
 
 def pinned_names() -> set[str]:
-    python = {_norm(m.group(1)) for m in PIN.finditer((ROOT / 'requirements.txt').read_text())}
+    python = {
+        _norm(m.group(1))
+        for m in PIN.finditer((ROOT / 'requirements' / 'requirements.txt').read_text())
+    }
     cargo = tomllib.loads((ROOT / 'engine' / 'Cargo.toml').read_text())
     rust = {_norm(name) for name in cargo['workspace'].get('dependencies', {})}
     return python | rust
@@ -46,7 +49,8 @@ def unlisted() -> set[str]:
 
 def pinned_versions() -> dict[str, str]:
     python = {
-        _norm(m.group(1)): m.group(2) for m in PIN.finditer((ROOT / 'requirements.txt').read_text())
+        _norm(m.group(1)): m.group(2)
+        for m in PIN.finditer((ROOT / 'requirements' / 'requirements.txt').read_text())
     }
     cargo = tomllib.loads((ROOT / 'engine' / 'Cargo.toml').read_text())['workspace'].get(
         'dependencies', {}
