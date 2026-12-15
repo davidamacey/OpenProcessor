@@ -49,7 +49,10 @@ takes stock of the video frame path and cards the open speed lanes;
 [`23_feature_lane_cards.md`](v080_rust/23_feature_lane_cards.md) (the feature lanes) and
 [`24_repo_quality_plan.md`](v080_rust/24_repo_quality_plan.md) (database queries, baselines, whole-repo hooks, docs,
 the little details); [`25_env_minimal_plan.md`](v080_rust/25_env_minimal_plan.md) cuts the env file to the settings
-needed to start and moves product choices into the app. This folder replaces four earlier Rust plans, deleted on 8 Dec 2026 (readable at `efdbd4835`).
+needed to start and moves product choices into the app;
+[`26_code_and_layout_audit.md`](v080_rust/26_code_and_layout_audit.md) audits the code and the repo layout after the
+cleanup round (dead and test-only code, rules written twice, setup steps and docs that name removed parts, the
+compose, requirements and weights folders) and cards the fix lanes. This folder replaces four earlier Rust plans, deleted on 8 Dec 2026 (readable at `efdbd4835`).
 
 ## Reference docs
 
