@@ -1,28 +1,28 @@
-"""Guard against a documentation/reality mismatch (see
-docs/design/curation_design_rationale.md): ``env.template`` used to document *zero*
-curation vars while the code read over a hundred ``OP_*`` env vars, and
-there is no mechanism to keep the two in sync as new ones get added.
+"""Guard against a mismatch between the code and the env catalog (``src/config/env_catalog.toml``).
 
-Two directions:
+The catalog is the one list of every environment variable the product reads (its classes and the files
+generated from it are described in ``scripts/codegen/env_reference.py``). Two directions, for every
+name, ``OP_*`` or not:
 
-1. Every ``OP_*`` literal passed to ``os.environ.get(...)``/``os.getenv(...)`` or a ``src.config.env`` ``env_*(...)`` reader
-   anywhere under :data:`_SCANNED_ROOTS`, PLUS every var implied by the
-   ``from_env``-driven config dataclasses (``CurationConfig``,
-   ``DetectionProfile``, ``BakeoffProfile``), must appear somewhere in
-   ``env.template`` (commented out is fine -- this repo's convention is to
-   ship every optional var pre-commented with its default).
-2. Every ``OP_*``-shaped token in ``env.template`` must correspond to a
-   real var read somewhere in the code (catches documenting a var that
-   was renamed/removed and never updated).
+1. **Code to catalog.** Every name the code reads is a catalog row (a ``[[setting]]``, an
+   ``[[internal]]`` name that is not a setting, or a name of a ``[[pattern]]`` family) or a key of
+   ``RETIRED_ENV`` (read only to refuse it). The readers scanned are the direct reads and the
+   ``*_ENV`` / ``*_VAR`` constants of Python, the Rust server's ``op_config::Env`` reads, the
+   ``from_env``-built dataclasses, the pydantic ``Settings`` fields, the ``${VAR}`` of the compose files and
+   the installer's ``read_env_var``.
+2. **Catalog to code.** Every class A, B and C row has a reader in production code (outside tests and
+   docs); a C or D row is transitional, so its name is not in ``RETIRED_ENV`` yet.
 
-``DetectionProfile``/``BakeoffProfile`` are documented via a 2-3-example +
-"see the dataclass" pattern rather than enumerating every field -- their
-prefixes are allowlisted for direction 1 with that reason.
+``env.template`` may only assign names that are catalog rows, so a lane cannot add a variable to the
+template alone.
 """
 
 from __future__ import annotations
 
+import functools
+import importlib.util
 import re
+import sys
 from dataclasses import fields
 from pathlib import Path
 from typing import Any
@@ -30,222 +30,88 @@ from typing import Any
 from scripts.curation.bakeoff.profile import BakeoffProfile
 from src.config.detection_profile import DetectionProfile
 from src.config.retired_env import RETIRED_ENV
+from src.config.settings import Settings
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
+_SPEC = importlib.util.spec_from_file_location(
+    'env_reference', REPO_ROOT / 'scripts' / 'codegen' / 'env_reference.py'
+)
+assert _SPEC is not None
+assert _SPEC.loader is not None
+env_reference = importlib.util.module_from_spec(_SPEC)
+sys.modules['env_reference'] = env_reference
+_SPEC.loader.exec_module(env_reference)
+
+_NAME = r'([A-Z][A-Z0-9_]*)'
 _DIRECT_ENV_RE = re.compile(
     r'(?:os\.(?:environ\.get|getenv)|env_(?:str|optional_str|int|float|bool|path|optional_path|raw|is_set|choice))'
-    r"\(\s*['\"](OP_[A-Z0-9_]+)['\"]"
+    rf"\(\s*['\"]{_NAME}['\"]"
 )
 
 # A variable named once in a module-level ``<NAME>_ENV`` or ``<NAME>_VAR`` constant (``= 'OP_...'``) and
 # read through it (``env_int(REFRESH_INTERVAL_ENV, ...)``, ``env_bool(UPLOAD_DIRECT_VAR)``).
 _ENV_CONSTANT_RE = re.compile(
-    r"^[A-Z0-9_]*_(?:ENV|VAR)(?::\s*Final)?\s*=\s*['\"](OP_[A-Z0-9_]+)['\"]", re.M
+    rf"^[A-Z0-9_]*_(?:ENV|VAR)(?::\s*Final)?\s*=\s*['\"]{_NAME}['\"]", re.M
 )
 
 # First-party Python this repo ships. ``docker/`` holds the side-car container
 # sources (the trainer watcher, the test-harness fakes) -- they are not
-# importable from ``src/`` but they read ``OP_*`` vars a deployment has to set,
+# importable from ``src/`` but they read variables a deployment has to set,
 # so leaving them unscanned would let the trainer's whole env surface drift out
-# of env.template unnoticed.
+# of the catalog unnoticed.
 _SCANNED_ROOTS = ('src', 'scripts', 'docker', 'export')
 
 # The Rust server reads settings through ``op_config::Env``: a literal passed to ``get``, ``require``,
 # ``raw``, ``int``, ``float`` or ``boolean`` (``env.require::<u16>("OP_X")``), or a ``const NAME: &str = "OP_X"`` the crate keeps
 # its key names in. Only code outside tests counts: a file under ``tests/`` is skipped, and a
-# source file is cut at its trailing ``#[cfg(test)]`` module, whose literals are fixtures.
+# source file is cut at its trailing ``#[cfg(test)]`` module, whose literals are fixtures. A name has an
+# underscore: ``.get("UINT8")`` on a map is not an environment read.
+_RUST_NAME = r'([A-Z][A-Z0-9]*_[A-Z0-9_]+)'
 _RUST_ENV_READ_RE = re.compile(
-    r'\.(?:get|require|raw|int|float|boolean)(?:::<[^>(]*>)?\(\s*"(OP_[A-Z0-9_]+)"'
+    rf'\.(?:get|require|raw|int|float|boolean)(?:::<[^>(]*>)?\(\s*"{_RUST_NAME}"'
 )
 _RUST_ENV_CONSTANT_RE = re.compile(
-    r"\bconst\s+[A-Z0-9_]+\s*:\s*&(?:'static\s+)?str\s*=\s*\"(OP_[A-Z0-9_]+)\""
+    rf"\bconst\s+[A-Z0-9_]+\s*:\s*&(?:'static\s+)?str\s*=\s*\"{_RUST_NAME}\""
 )
 _RUST_SKIP_DIRS = {'target', 'tests'}
 
-# Prefixes documented via a "2-3 examples + see the dataclass" convention
-# rather than one env.template line per field (DetectionProfile has ~30
-# fields) -- direction 1 (code -> env.template) is
-# allowlisted for these; direction 2 (env.template -> code) still checks
-# every literal env.template actually spells out.
-_PATTERN_DOCUMENTED_PREFIXES = (
-    'OP_INGEST_PRIMARY_',
-    'OP_INGEST_SECONDARY_',
-    'OP_REGION_DETECTION_',
-    'OP_BAKEOFF_PROFILE_',
+_COMPOSE_VAR_RE = re.compile(r'(?<!\$)\$\{([A-Za-z_][A-Za-z0-9_]*)')
+_COMPOSE_GLOBS = ('docker-compose*.yml', 'deploy/compose/docker-compose*.yml')
+_INSTALLER_READ_RE = re.compile(rf'\bread_env_var\s+(?:"[^"]*"|\S+)\s+"?{_NAME}"?')
+_INSTALLER_FILES = ('setup-openprocessor.sh', 'openprocessor')
+_TEMPLATE_ASSIGN_RE = re.compile(r'^#?[ \t]*([A-Z][A-Z0-9_]*)=', re.M)
+
+# Where production code (everything but tests and docs) may read a name: direction 2 asks for one hit
+# of the name on a non-comment line of these. ``retired_env`` files name a variable only to refuse it.
+_PRODUCTION_ROOTS = (
+    'src',
+    'scripts',
+    'docker',
+    'export',
+    'engine',
+    'deploy',
+    'config_templates',
+    'monitoring',
+    'phone',
+    'frontend/docker-entrypoint.sh',
+    'frontend/nginx',
+    'openprocessor',
+    'setup-openprocessor.sh',
+    'Makefile',
+    'Dockerfile',
+    'docker-compose.yml',
 )
+_PRODUCTION_SUFFIXES = {'.py', '.rs', '.sh', '.yml', '.yaml', '.tpl', '.conf', '.toml', '.cu', ''}
+_SKIP_DIRS = {'target', 'tests', 'node_modules', '__pycache__', '.git', 'test'}
+_SKIP_FILES = {'retired_env.py', 'retired_env.sh', 'Cargo.lock', 'env_catalog.toml'}
+_TOKEN_RE = re.compile(r'\b[A-Z][A-Z0-9_]*\b')
+_COMMENT_STARTS = ('#', '//', '*', '"""', "'''")
 
-# Vars read by code but intentionally not surfaced in env.template. Keep this real -- if
-# something lands here, document why.
-_CODE_SIDE_ALLOWLIST: dict[str, str] = {
-    # A secret the wave's evaluation scripts read from the caller's shell (scripts/bench/library_eval_video.py
-    # --transcribe-url); never a runtime setting and never written to a template.
-    'OP_EVAL_TRANSCRIBE_TOKEN': 'the evaluation scripts read it from the shell, as a secret',
-    # The one password the gate kits give the people they make on a test stack (scripts/bench/_test_password.py);
-    # a kit setting for closed test networks, documented in INSTALLATION.md, never a runtime setting.
-    'OP_TEST_PASSWORD': 'the gate kits read it from the shell; it is documented in INSTALLATION.md',
-    # The SQL audit's load plan reads the target and the sign-in it logs in with from the caller's shell
-    # (scripts/bench/sqlaudit/load/locustfile.py, its docstring lists them); credentials and a test target, never a
-    # runtime setting.
-    'OP_LOAD_HOST': 'the load plan reads its target from the shell',
-    'OP_LOAD_PROJECT': 'the load plan reads its project slug from the shell',
-    'OP_LOAD_API_KEY': 'the load plan reads its API key from the shell, as a secret',
-    'OP_LOAD_EMAIL': 'the load plan reads its sign-in from the shell',
-    'OP_LOAD_PASSWORD': 'the load plan reads its password from the shell, as a secret',
-    # Set by the combined `api` container itself, never by a person: compose derives the tier flag from the
-    # installed profiles and each member's s6 run script (docker/app/s6-rc.d/*/run) names its own key file
-    # and log source.
-    'OP_SERVICE_KEY_FILE': 'a member run script of the combined api container names its own key file',
-    'OP_LOG_SOURCE': 'a member run script of the combined api container names itself in its log lines',
-    'OP_HOME_CURATION': 'compose derives it from the installed tiers for the combined api container',
-    # Developer-tooling switches read by the commit hooks and the wave runner (scripts/codegen/cargo_affected.py,
-    # scripts/codegen/check_kernel_writer.py), set in a shell; never a deployment setting.
-    'OP_CARGO_SCOPE': 'the wave runner sets it for the scoped cargo hooks; a developer switch, not a setting',
-    'OP_KERNEL_LANE': 'the wave lane table names the one lane that may change kernels; a developer switch',
-}
 
-# Tokens that look like OP_* but are prose/pattern placeholders in
-# env.template, not real env vars a user would set verbatim.
-_TEMPLATE_SIDE_ALLOWLIST = {
-    'OP_',  # pattern-prefix mentions, e.g. "Pattern: OP_INGEST_PRIMARY_<ATTR>"
-    'OP_DETECTION_',  # the retired prefix, named in the migration note
-    'OP_INGEST_PRIMARY_',
-    'OP_INGEST_SECONDARY_',
-    'OP_REGION_DETECTION_',
-    'OP_BAKEOFF_PROFILE_',
-    # G-06: compose-only var -- docker-compose.yml's own
-    # ${OP_SOURCE_ROOT_HOST:-./data/source} interpolation is the reader,
-    # not Python code. OP_SOURCE_ROOT (the in-container path it feeds)
-    # IS read by src/config/curation.py and stays subject to this check.
-    'OP_SOURCE_ROOT_HOST',
-    # shell/compose-only var: deploy/compose/docker-compose.data-dir.yml's ${OP_DATA_DIR} and scripts/lib/data_dir.sh
-    # (the CLI's start check) are the readers, not Python code.
-    'OP_DATA_DIR',
-    # shell-only var: the `openprocessor` CLI and setup-openprocessor.sh (repo root, outside the scanned roots) read it
-    # and write docker-compose.source-roots.yml from it; compose then feeds the services' own OP_SOURCE_PATH_ALIASES.
-    'OP_SOURCE_EXTRA_ROOTS',
-    # shell-only var: scripts/lib/segmenter_weights.sh (fetch_segmenter_weights) reads it as the default
-    # source of the SAM 3 files, not Python code.
-    'OP_SEGMENTER_WEIGHTS_SOURCE',
-    # compose-only var: every secret mount's ${OP_SECRETS_DIR:-./secrets} interpolation is the reader,
-    # so a git worktree can share the main checkout's secrets folder.
-    'OP_SECRETS_DIR',
-    # compose-only var: `backup-worker`'s ${OP_BACKUP_DIR:-./library-backup} mount is the reader (the folder of
-    # the default backup target); `./openprocessor backup init` creates it in shell.
-    'OP_BACKUP_DIR',
-    # shell/compose-only var: deploy/compose/docker-compose.backup-nas.yml's ${OP_BACKUP_NAS_DIR} and scripts/lib/backup_nas.sh
-    # (the start check) are the readers, not Python code.
-    'OP_BACKUP_NAS_DIR',
-    # compose-only vars -- docker-compose.yml's own
-    # ${OP_IMAGE_REPO:-davidamacey}/openprocessor:${OP_IMAGE_TAG:-latest}
-    # interpolation is the reader, not Python code (see fresh-start E2E
-    # findings 2026-09-25).
-    'OP_IMAGE_REPO',
-    'OP_IMAGE_TAG',
-    # Installer plan §3.2/§7: compose-only vars -- each
-    # per-service image override and the bind-address prefix are read by
-    # docker-compose.yml's own ${VAR:-default} interpolation, not Python
-    # code.
-    'OP_API_IMAGE',
-    'OP_SERVER_IMAGE',
-    'OP_TRITON_IMAGE',
-    'OP_ML_IMAGE',
-    'OP_MEDIA_REMUX_CONCURRENCY',
-    'OP_MEDIA_TRANSCODE_CONCURRENCY',
-    # The video engine and its media-analyse worker (docker-compose.yml's own ${VAR:-default} interpolation
-    # and docker/video-engine/entrypoint.sh in the container read them, not Python code).
-    'OP_MEDIA_ANALYSE_CONCURRENCY',
-    'OP_VIDEO_ENGINE_IMAGE',
-    'OP_VIDEO_ENGINE_SLOTS',
-    'OP_VIDEO_ENGINE_FRESH_SLOTS',
-    'OP_VIDEO_DETECTOR_PRECISION',
-    # The Cropwright https listener: frontend/docker-entrypoint.sh reads it in the container.
-    'OP_TLS_HSTS',
-    # Computed by docker-compose.yml from the bind addresses and handed to the UI gateway and the phone-upload
-    # service, which read them in their start scripts; env.template names them to say they are not settings.
-    'OP_UI_PUBLISH_ADDRESS',
-    'OP_PHONE_UPLOAD_PUBLISH_ADDRESS',
-    'OP_EXPORT_IMAGE',
-    'OP_SEGMENTER_IMAGE',
-    'OP_FRAME_ENGINE_IMAGE',
-    'OP_POSTGRES_IMAGE',
-    'OP_TRAINER_IMAGE',
-    'OP_LIBRARY_RENDER_IMAGE',
-    'OP_BIND_ADDRESS',
-    'OP_UI_BIND_ADDRESS',
-    # deploy/compose/docker-compose.gpu-clustering.yml's own device pin (make cluster-gpu).
-    'OP_CLUSTER_GPU_DEVICE',
-    # deploy/compose/docker-compose.docs.yml's own ${OP_DOCS_IMAGE:-...} interpolation is the reader.
-    'OP_DOCS_IMAGE',
-    # The Cropwright service's own ${VAR:-default} interpolation in docker-compose.yml (and
-    # frontend/docker-entrypoint.sh in the container) reads these, not Python code.
-    'OP_CROPWRIGHT_IMAGE',
-    'OP_CROPWRIGHT_BIND_ADDRESS',
-    'OP_CROPWRIGHT_PORT',
-    'OP_CROPWRIGHT_INGEST_MAX_REQUEST_MB',
-    'OP_CROPWRIGHT_DATASET_UPLOAD_MAX_MB',
-    # `openprocessor vlm use` waits for the VLM; read by scripts/lib/vlm_switch.sh (bash).
-    'OP_VLM_WAIT_S',
-    'OP_VLM_POLL_S',
-    # Control plane: read by docker-compose.yml's own ${VAR:-default} interpolation (the Postgres,
-    # Valkey and Celery services).
-    'OP_PG_MAX_CONNECTIONS',
-    'OP_PG_SHARED_BUFFERS',
-    'OP_PG_EFFECTIVE_CACHE_SIZE',
-    'OP_PG_WORK_MEM',
-    'OP_PG_MAINTENANCE_WORK_MEM',
-    'OP_PG_MEM_LIMIT',
-    'OP_VALKEY_MAXMEMORY',
-    'OP_VALKEY_MEM_LIMIT',
-    'OP_UID',
-    'OP_GID',
-    # The one host folder for downloaded model files: docker-compose.yml's own ${OP_MODEL_CACHE_DIR:-./cache}
-    # bind mounts and the installer / scripts/lib/bind_dirs.sh (bash) read it, not Python code.
-    'OP_MODEL_CACHE_DIR',
-    'OP_JOBS_CONCURRENCY',
-    'OP_JOBS_MAX_MEMORY_PER_CHILD_KB',
-    'OP_JOBS_MEM_LIMIT',
-    # The phone upload drain's worker (docker-compose.yml `phone-ingest-worker`): its concurrency, recycle
-    # threshold and memory limit, as for the jobs worker above.
-    'OP_PHONE_INGEST_CONCURRENCY',
-    'OP_PHONE_INGEST_MAX_MEMORY_PER_CHILD_KB',
-    'OP_PHONE_INGEST_MEM_LIMIT',
-    'OP_INTERACTIVE_CONCURRENCY',
-    'OP_INTERACTIVE_MEM_LIMIT',
-    'OP_STOP_GRACE_JOBS',
-    'OP_PERIODIC_MEM_LIMIT',
-    'OP_BEAT_MEM_LIMIT',
-    # Read by compose interpolation only: the jobs replica count and the per-service stop grace
-    # periods in docker-compose.yml, the PgBouncer overlay's image and pool sizes in
-    # deploy/compose/docker-compose.pgbouncer.yml, the Docker socket group of the GPU-arbiter overlay and the
-    # source folder the quarantine overlay opens for the front.
-    'OP_JOBS_REPLICAS',
-    'OP_STOP_GRACE_TRAIN',
-    'OP_STOP_GRACE_EVAL',
-    'OP_STOP_GRACE_EXPORT',
-    'OP_STOP_GRACE_AUTOLABEL',
-    'OP_STOP_GRACE_ASSIST_LOOP',
-    'OP_PGBOUNCER_IMAGE',
-    'OP_PGBOUNCER_POOL_SIZE',
-    'OP_PGBOUNCER_MAX_CLIENT_CONN',
-    'OP_PGBOUNCER_MAX_PREPARED',
-    'OP_DOCKER_GID',
-    'OP_QUARANTINE_OVERLAY',
-    'OP_QUARANTINE_SOURCE_HOST',
-    'OP_QUARANTINE_SOURCE_TARGET',
-    # Read by compose interpolation only: the home layout's worker concurrency, the memory limits of the
-    # combined container and of the backup runner, the recycle threshold and the curation switch in
-    # deploy/compose/docker-compose.home.yml. The footprint tier (src/config/footprint.py, scripts/lib/footprint.sh) writes
-    # their defaults into the .env, and scripts/lib/compose_files.sh derives OP_HOME_CURATION.
-    'OP_HOME_APP_MEM_LIMIT',
-    'OP_HOME_BACKUP_MEM_LIMIT',
-    'OP_HOME_BULK_CONCURRENCY',
-    'OP_HOME_CURATION',
-    'OP_HOME_FAST_CONCURRENCY',
-    'OP_HOME_MAX_MEMORY_PER_CHILD_KB',
-    'OP_HOME_ENGINE_MEM_RESERVATION',
-}
+def _is_comment(line: str) -> bool:
+    return line.lstrip().startswith(_COMMENT_STARTS)
 
 
 def _rust_env_vars_read_by_code() -> set[str]:
@@ -256,18 +122,47 @@ def _rust_env_vars_read_by_code() -> set[str]:
         text = path.read_text(encoding='utf-8', errors='ignore').split('#[cfg(test)]')[0]
         found.update(_RUST_ENV_READ_RE.findall(text))
         found.update(_RUST_ENV_CONSTANT_RE.findall(text))
-    # a retired name the engine only refuses (``OP_FRAME_ENGINE_SWITCH_INTERVAL_MS``) is not a setting
-    return found - set(RETIRED_ENV)
+    return found
 
 
-def _direct_env_vars_read_by_code() -> set[str]:
-    found: set[str] = _rust_env_vars_read_by_code()
+def _python_env_vars_read_by_code() -> set[str]:
+    found: set[str] = set()
     for root in _SCANNED_ROOTS:
         for path in (REPO_ROOT / root).rglob('*.py'):
             text = path.read_text(encoding='utf-8', errors='ignore')
             found.update(_DIRECT_ENV_RE.findall(text))
             found.update(_ENV_CONSTANT_RE.findall(text))
     return found
+
+
+def _compose_vars_read() -> set[str]:
+    found: set[str] = set()
+    for pattern in _COMPOSE_GLOBS:
+        for path in REPO_ROOT.glob(pattern):
+            for line in path.read_text(encoding='utf-8', errors='ignore').splitlines():
+                if not _is_comment(line):
+                    found.update(_COMPOSE_VAR_RE.findall(line))
+    return found
+
+
+def _installer_vars_read() -> set[str]:
+    found: set[str] = set()
+    paths = [REPO_ROOT / f for f in _INSTALLER_FILES] + list((REPO_ROOT / 'scripts').rglob('*.sh'))
+    for path in paths:
+        for line in path.read_text(encoding='utf-8', errors='ignore').splitlines():
+            if not _is_comment(line):
+                found.update(_INSTALLER_READ_RE.findall(line))
+    return found
+
+
+def _settings_fields() -> set[str]:
+    """The scalar fields of the pydantic ``Settings``: pydantic reads each from the variable of its
+    upper-cased name (the nested ``models`` field is not one)."""
+    return {
+        name.upper()
+        for name, field in Settings.model_fields.items()
+        if field.annotation in {int, str, bool, float}
+    }
 
 
 def _from_env_derived_vars() -> set[str]:
@@ -287,13 +182,53 @@ def _from_env_derived_vars() -> set[str]:
     return derived
 
 
-def _op_tokens(text: str) -> set[str]:
-    # A name is matched whole: ``PE_CROP_MODEL`` does not contain the name ``OP_MODEL``.
-    return set(re.findall(r'(?<![A-Z0-9_])OP_[A-Z0-9_]*', text))
+def _names_read_by_code() -> set[str]:
+    """Every name a reader of the code names, before the catalog is asked about it."""
+    return (
+        _python_env_vars_read_by_code()
+        | _rust_env_vars_read_by_code()
+        | _compose_vars_read()
+        | _installer_vars_read()
+        | _settings_fields()
+        | _from_env_derived_vars()
+    )
 
 
-def _env_template_tokens() -> set[str]:
-    return _op_tokens((REPO_ROOT / 'env.template').read_text())
+@functools.cache
+def _production_tokens() -> frozenset[str]:
+    """Every upper-case token on a non-comment line of production code: a name that is a reader's own."""
+    tokens: set[str] = set()
+    for root in _PRODUCTION_ROOTS:
+        base = REPO_ROOT / root
+        paths = [base] if base.is_file() else sorted(p for p in base.rglob('*') if p.is_file())
+        for path in paths:
+            relative = path.relative_to(REPO_ROOT)
+            if path.name in _SKIP_FILES or _SKIP_DIRS & set(relative.parts[:-1]):
+                continue
+            if path.suffix not in _PRODUCTION_SUFFIXES:
+                continue
+            for line in path.read_text(encoding='utf-8', errors='ignore').splitlines():
+                if not _is_comment(line):
+                    tokens.update(_TOKEN_RE.findall(line))
+    return frozenset(tokens)
+
+
+def names_missing_from_catalog(code_names: set[str], catalog: Any) -> list[str]:
+    """Direction 1: the names code reads that no catalog row, pattern or retired entry covers."""
+    covered = catalog.names() | {i.name for i in catalog.internal} | set(RETIRED_ENV)
+    prefixes = tuple(p.prefix for p in catalog.patterns)
+    return sorted(n for n in code_names if n not in covered and not n.startswith(prefixes))
+
+
+def rows_without_a_reader(catalog: Any, read_names: set[str]) -> list[str]:
+    """Direction 2: the A, B and C rows nothing in production code reads."""
+    return sorted(
+        s.name for s in catalog.settings if s.cls in {'A', 'B', 'C'} and s.name not in read_names
+    )
+
+
+def _real_catalog() -> Any:
+    return env_reference.load()
 
 
 def test_the_rust_scan_finds_the_storage_settings_and_ignores_test_fixtures() -> None:
@@ -303,60 +238,102 @@ def test_the_rust_scan_finds_the_storage_settings_and_ignores_test_fixtures() ->
     assert not {'OP_PORT', 'OP_ABSENT', 'OP_BAD'} & found
 
 
-def test_a_name_inside_a_longer_name_is_not_a_token() -> None:
-    text = '# PE_CROP_MODEL=x\n# PE_CROP_SIZE=224\n# OP_REAL=1\n# Pattern: OP_INGEST_PRIMARY_<ATTR>'
-    assert _op_tokens(text) == {'OP_REAL', 'OP_INGEST_PRIMARY_'}
+def test_the_scans_read_names_without_the_op_prefix() -> None:
+    found = _names_read_by_code()
+    # a pydantic field, a TritonModelConfig read, a compose ${VAR} and an installer read_env_var
+    assert {'LOG_LEVEL', 'YOLO_MODEL', 'PE_CROP_SIZE', 'API_PORT', 'HF_TOKEN'} <= found
 
 
-def test_every_op_env_var_read_by_code_is_documented_in_env_template() -> None:
-    code_vars = _direct_env_vars_read_by_code() | _from_env_derived_vars()
-    template_tokens = _env_template_tokens()
+def test_a_rust_map_lookup_is_not_an_environment_read() -> None:
+    assert not {'BOOL', 'UINT8', 'FOGRA39'} & _rust_env_vars_read_by_code()
 
-    missing = sorted(
-        v
-        for v in code_vars
-        if v not in template_tokens
-        and v not in _CODE_SIDE_ALLOWLIST
-        and not v.startswith(_PATTERN_DOCUMENTED_PREFIXES)
+
+def test_a_catalog_without_a_name_the_code_reads_is_refused() -> None:
+    catalog = env_reference.parse(
+        '[[setting]]\nname = "OP_ONLY_ONE"\nclass = "B"\nkind = "tuning"\ngroup = "g"\n'
+        'summary = "s"\nservice = "api"\n'
     )
+    missing = names_missing_from_catalog({'OP_ONLY_ONE', 'YOLO_MODEL'}, catalog)
+    assert missing == ['YOLO_MODEL']
+
+
+def test_a_pattern_family_and_an_internal_name_and_a_retired_name_are_covered() -> None:
+    catalog = env_reference.parse(
+        '[[pattern]]\nprefix = "OP_FAMILY_"\nsource = "X"\nclass = "B"\nsummary = "s"\n'
+        '[[internal]]\nname = "FAKE_PORT"\nreason = "a test fixture"\n'
+    )
+    retired = next(iter(RETIRED_ENV))
+    assert names_missing_from_catalog({'OP_FAMILY_A', 'FAKE_PORT', retired}, catalog) == []
+
+
+def test_a_catalog_row_nothing_reads_is_refused() -> None:
+    catalog = env_reference.parse(
+        '[[setting]]\nname = "OP_NOBODY_READS_THIS"\nclass = "B"\nkind = "tuning"\ngroup = "g"\n'
+        'summary = "s"\nservice = "api"\n'
+        '[[setting]]\nname = "OP_GONE_CARD"\nclass = "D"\ngroup = "g"\nsummary = "s"\nservice = "api"\n'
+    )
+    assert rows_without_a_reader(catalog, {'OP_SOMETHING_ELSE'}) == ['OP_NOBODY_READS_THIS']
+
+
+def test_every_env_var_read_by_code_is_a_catalog_row() -> None:
+    missing = names_missing_from_catalog(_names_read_by_code(), _real_catalog())
     assert not missing, (
-        f'OP_* env vars read by {"/, ".join(_SCANNED_ROOTS)}/ but not documented '
-        f'anywhere in env.template: {missing}'
+        f'variables read by {", ".join(_SCANNED_ROOTS)}, engine/, the compose files and the installer '
+        f'that are not rows of src/config/env_catalog.toml (add a [[setting]], or an [[internal]] '
+        f'with its reason): {missing}'
     )
 
 
-def test_every_op_env_var_in_env_template_is_read_by_code() -> None:
-    code_vars = _direct_env_vars_read_by_code() | _from_env_derived_vars()
-    template_tokens = _env_template_tokens()
-
-    orphaned = sorted(
-        t
-        for t in template_tokens
-        if t not in code_vars
-        and t not in _TEMPLATE_SIDE_ALLOWLIST
-        and not t.startswith(_PATTERN_DOCUMENTED_PREFIXES)
-    )
+def test_every_catalog_row_is_read_by_code() -> None:
+    read = set(_production_tokens()) | _names_read_by_code()
+    orphaned = rows_without_a_reader(_real_catalog(), read)
     assert not orphaned, (
-        f'env.template documents OP_* var(s) that nothing in {"/, ".join(_SCANNED_ROOTS)}/ '
-        f'actually reads (stale/renamed?): {orphaned}'
+        f'rows of src/config/env_catalog.toml that no production code reads (stale or renamed?): {orphaned}'
     )
 
 
-def test_bakeoff_profile_env_examples_name_real_fields() -> None:
-    """``OP_BAKEOFF_PROFILE_<FIELD>`` examples in env.template must be real fields.
+def test_a_moved_or_deleted_row_is_not_yet_a_retired_name() -> None:
+    """C and D rows are transitional: when the card is done the row goes and the name is retired."""
+    both = sorted(
+        s.name for s in _real_catalog().settings if s.cls in {'C', 'D'} and s.name in RETIRED_ENV
+    )
+    assert not both, (
+        f'catalog rows of a moved or deleted name that RETIRED_ENV already refuses: {both}'
+    )
 
-    The prefix is pattern-documented, so the orphan check above skips it; this
-    keeps its examples honest when a BakeoffProfile field is removed.
+
+def test_a_retired_name_is_not_a_setting_row() -> None:
+    both = sorted(n for n in _real_catalog().names() if n in RETIRED_ENV)
+    assert not both, f'a retired name has a catalog row: {both}'
+
+
+def test_env_template_assigns_only_catalog_rows() -> None:
+    """A lane that adds a variable adds its row; the template alone is not a place to document one."""
+    catalog = _real_catalog()
+    template = (REPO_ROOT / 'env.template').read_text(encoding='utf-8')
+    assigned = set(_TEMPLATE_ASSIGN_RE.findall(template))
+    prefixes = tuple(p.prefix for p in catalog.patterns)
+    unknown = sorted(n for n in assigned if n not in catalog.names() and not n.startswith(prefixes))
+    assert not unknown, f'env.template assigns names that are not catalog rows: {unknown}'
+
+
+def test_the_catalog_has_class_a_rows_and_every_row_a_group() -> None:
+    catalog = _real_catalog()
+    assert [s for s in catalog.settings if s.cls == 'A'], 'the starter template needs class A rows'
+    assert all(s.group for s in catalog.settings)
+
+
+def test_bakeoff_profile_rows_name_real_fields() -> None:
+    """``OP_BAKEOFF_PROFILE_<FIELD>`` rows must be real fields.
+
+    The prefix is a pattern family, so the code-to-catalog direction does not ask for each field;
+    this keeps the rows honest when a BakeoffProfile field is removed.
     """
     fields_ = {f'OP_BAKEOFF_PROFILE_{f.name.upper()}' for f in fields(BakeoffProfile)}
-    examples = {
-        t
-        for t in _env_template_tokens()
-        if t.startswith('OP_BAKEOFF_PROFILE_') and t != 'OP_BAKEOFF_PROFILE_'
-    }
-    assert examples, 'env.template should show at least one OP_BAKEOFF_PROFILE_<FIELD> example'
-    assert examples <= fields_, sorted(examples - fields_)
-    assert 'OP_BAKEOFF_PROFILE_CLASS_FILTER' in examples
+    rows = {n for n in _real_catalog().names() if n.startswith('OP_BAKEOFF_PROFILE_')}
+    assert rows, 'the catalog should show at least one OP_BAKEOFF_PROFILE_<FIELD> row'
+    assert rows <= fields_, sorted(rows - fields_)
+    assert 'OP_BAKEOFF_PROFILE_CLASS_FILTER' in rows
 
 
 def test_no_env_var_names_a_project_resource() -> None:
@@ -379,7 +356,7 @@ def test_no_env_var_names_a_project_resource() -> None:
         'OP_BAKEOFF_EVAL_ROOT',
     }
     assert not (retired & _from_env_derived_vars())
-    assert not (retired & _env_template_tokens())
+    assert not (retired & _real_catalog().names())
     offenders = sorted(
         f'{path.relative_to(REPO_ROOT)}: {var}'
         for root in ('src', 'scripts', 'docker')
@@ -402,12 +379,11 @@ _SMTP_VARS = (
 
 
 def test_the_mail_account_is_documented_and_reaches_only_the_services_that_need_it() -> None:
-    """Every ``OP_SMTP_*`` is in ``env.template``; the API gets the account but never the password file, and
+    """Every ``OP_SMTP_*`` is in the catalog; the API gets the account but never the password file, and
     only the periodic worker (the one that sends) is given it and the mount of its folder."""
     from tests.compose._helpers import _load_yaml
 
-    tokens = _env_template_tokens()
-    assert set(_SMTP_VARS) <= tokens
+    assert set(_SMTP_VARS) <= _real_catalog().names()
     services = _load_yaml(REPO_ROOT / 'docker-compose.yml')['services']
 
     def env_of(name: str) -> dict[str, str]:
@@ -433,7 +409,7 @@ def test_the_opentranscribe_token_file_is_documented_and_mounted_where_the_addre
     mount of the token's folder (nothing signs in with a token, so each caller reads the file itself)."""
     from tests.compose._helpers import _load_yaml
 
-    assert 'OP_TRANSCRIBE_TOKEN_FILE' in _env_template_tokens()
+    assert 'OP_TRANSCRIBE_TOKEN_FILE' in _real_catalog().names()
     services = _load_yaml(REPO_ROOT / 'docker-compose.yml')['services']
 
     def names(service: dict[str, Any]) -> set[str]:

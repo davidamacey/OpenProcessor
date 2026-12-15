@@ -1,0 +1,5 @@
+# Lane v8-env-catalog (plan 25, card E1a): the env catalog is the one list of variables; the guard of tests/test_env_surface.py reads it instead of env.template.
+tests/test_env_surface.py::test_a_name_inside_a_longer_name_is_not_a_token	gone: the OP_ token scan of env.template is deleted with the template-side allowlist; the template may only assign catalog rows (tests/test_env_surface.py::test_env_template_assigns_only_catalog_rows)
+tests/test_env_surface.py::test_every_op_env_var_read_by_code_is_documented_in_env_template	python: tests/test_env_surface.py::test_every_env_var_read_by_code_is_a_catalog_row
+tests/test_env_surface.py::test_every_op_env_var_in_env_template_is_read_by_code	python: tests/test_env_surface.py::test_every_catalog_row_is_read_by_code
+tests/test_env_surface.py::test_bakeoff_profile_env_examples_name_real_fields	python: tests/test_env_surface.py::test_bakeoff_profile_rows_name_real_fields
