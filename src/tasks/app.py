@@ -65,6 +65,7 @@ TASK_MODULES = (
     'src.tasks.library_memories',
     'src.tasks.library_exclusion',
     'src.tasks.library_graph',
+    'src.tasks.library_captions',
     'src.tasks.library_meanings',
     'src.tasks.library_statistics',
     'src.tasks.library_automation',

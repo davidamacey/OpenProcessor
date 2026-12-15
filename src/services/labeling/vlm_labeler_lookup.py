@@ -82,7 +82,7 @@ def _text(value: object) -> str:
     return value.strip() if isinstance(value, str) else ''
 
 
-def _cut(text: str, limit: int) -> str:
+def cut_at_word(text: str, limit: int) -> str:
     """``text`` within ``limit`` characters, cut at a word and marked with :data:`CUT_MARK`."""
     if len(text) <= limit:
         return text
@@ -100,4 +100,4 @@ def answer_of(reply: dict[str, Any], limit: int) -> str:
     if reply.get('sure') is False or not name or name.casefold() == NOT_SURE:
         return NOT_SURE
     scientific = _text(reply.get('scientific_name'))
-    return _cut(f'{name} ({scientific})' if scientific else name, limit)
+    return cut_at_word(f'{name} ({scientific})' if scientific else name, limit)

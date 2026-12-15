@@ -92,6 +92,7 @@ export function librarySettings(over: Partial<LibrarySettings> = {}): LibrarySet
     health_check_minutes: 60,
     health_check_share: 0.05,
     video_transcript: false,
+    machine_captions: true,
     plate_text_mode: 'raw',
     plate_text_available: true,
     plate_text_unavailable_reason: null,

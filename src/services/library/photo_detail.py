@@ -52,6 +52,7 @@ from src.schemas.curation.library_photo_detail import (
 )
 from src.services.accounts import locked_access
 from src.services.curation.image_facts import file_url, preview_url, stored_file_name
+from src.services.library.captions import served_caption
 from src.services.library.exclusions import reasons_for_photo
 from src.services.library.photo_text import info_text
 from src.services.library.plate_readings import photo_summary
@@ -343,6 +344,7 @@ async def read_photo_detail(
         else None
     )
     ocr, has_text_lines = await info_text(session, project, photo_key)
+    machine_caption, machine_caption_model = await served_caption(session, project, photo_key)
     file_name = stored_file_name(
         base['source_identifier'],
         base['storage_key'],
@@ -369,6 +371,8 @@ async def read_photo_detail(
         plate_text=await photo_summary(session, project, photo_key, hidden='plate' in styles),
         title=base['title'],
         caption=base['caption'],
+        machine_caption=machine_caption,
+        machine_caption_model=machine_caption_model,
         keywords=[(c['path'] or c['name']) for c in collections if c['kind'] == 'keyword'],
         albums=[
             AlbumRef(album_id=str(c['entity_id']), title=c['name'] or '')

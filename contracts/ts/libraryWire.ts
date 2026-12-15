@@ -2288,6 +2288,7 @@ export interface LibrarySettings {
   health_check_minutes: number;
   health_check_share: number;
   video_transcript: boolean;
+  machine_captions: boolean;
   plate_text_mode: string;
   plate_text_available: boolean;
   plate_text_unavailable_reason: string | null;
@@ -2319,6 +2320,7 @@ export interface LibrarySettingsPatch {
   health_check_minutes: number | null;
   health_check_share: number | null;
   video_transcript: boolean | null;
+  machine_captions: boolean | null;
   expected_revision: number;
 }
 
@@ -3403,6 +3405,8 @@ export interface PhotoDetail {
   plate_text: PhotoPlateText;
   title: string | null;
   caption: string | null;
+  machine_caption: string | null;
+  machine_caption_model: string | null;
   keywords: string[];
   albums: AlbumRef[];
   annotations: PhotoAnnotations;

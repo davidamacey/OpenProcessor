@@ -20,9 +20,11 @@ from typing import TYPE_CHECKING, Any, get_args
 from cachetools import TTLCache
 
 from src.config.faces import faces_enabled
+from src.config.job_kinds.library_meanings import CAPTIONS_JOB_KIND
 from src.config.plate_text import plate_text_ceiling
 from src.config.project_context import try_current_project
 from src.config.storage import store_is_bucket
+from src.core.exceptions import RequestRejectedError
 from src.db.repos import (
     deployment_counters as counters,
     erasure_purges,
@@ -50,6 +52,7 @@ from src.schemas.curation.library_create import (
 )
 from src.schemas.curation.library_organise import PlaceRef
 from src.services.curation.plate_text_mode import project_mode
+from src.services.jobs.service import start_job
 from src.services.labeling.vlm_url_policy import UrlSyntaxError, acompute_locality, on_this_host
 from src.services.library.memories.labeler import active_labeler
 from src.services.projects.counter_watch import get_counter_watch
@@ -106,6 +109,12 @@ class LibraryValues:
     health_check_minutes: int = 60
     health_check_share: float = 0.05
     video_transcript: bool = False
+    machine_captions: bool = True
+    """Whether a vision model on this host writes a short caption for each photo in the background
+    (:mod:`src.services.library.captions`); off stops the job and hides the captions in the detail and in search."""
+    captions_indexed_on: bool = True
+    """A machine key (never patched, never on the wire): the state of ``machine_captions`` the search documents were
+    last made with; a difference is work for the caption job."""
     encoder: str | None = None
     """The library's encoder, ``pe`` or ``mobileclip``; ``None`` is the install's ``OP_CORE_ENCODER``. Set only by
     ``PUT {L}/encoder`` (:func:`set_encoder`), never by the settings patch;
@@ -416,6 +425,7 @@ async def _wire(
         health_check_minutes=values.health_check_minutes,
         health_check_share=values.health_check_share,
         video_transcript=values.video_transcript,
+        machine_captions=values.machine_captions,
         **await _plate_reading(session, project_id, plates),
         revision=values.revision,
     )
@@ -492,10 +502,33 @@ async def patch_settings(
         ):
             # data minimisation: entries Google does not resend would keep their text for good
             await calendar_repo.clear_descriptions(session, project_id)
-        return await _wire(
+        switched = values_of(stored).machine_captions != values_of(saved.library).machine_captions
+        wire = await _wire(
             session,
             project_id,
             values_of(saved.library, saved.revision),
             lookup_available=available,
             plates=plates,
         )
+    if switched:
+        await _start_caption_resync(session, project_id, saved.revision)
+    return wire
+
+
+async def _start_caption_resync(
+    session: AsyncSession, project_id: uuid.UUID, revision: int
+) -> None:
+    """Queue the caption job so the search documents follow the ``machine_captions`` switch at once. Best effort: a run
+    already live (``job_busy``) ends and the next hourly tick finds the documents behind the switch and does it."""
+    try:
+        await start_job(
+            session,
+            CAPTIONS_JOB_KIND,
+            project_id,
+            params={},
+            requested_by='api',
+            idempotency_key=f'library_captions:switch:{project_id}:{revision}',
+        )
+    except RequestRejectedError as exc:
+        if not (isinstance(exc.detail, dict) and exc.detail.get('error') == 'job_busy'):
+            raise
