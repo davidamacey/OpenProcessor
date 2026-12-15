@@ -20,6 +20,8 @@ from __future__ import annotations
 import argparse
 import os
 import shutil
+import socket
+import subprocess
 import sys
 import uuid
 from collections.abc import Callable
@@ -28,7 +30,7 @@ from typing import TYPE_CHECKING, Any
 
 import psycopg
 from fixtures.postgres import _PASSWORDS, POSTGRES_IMAGE
-from fixtures.seed_cache import DEFAULT_CACHE_GB, SEED_CONTAINER, docker_image_ids, server_reachable
+from fixtures.seed_cache import DEFAULT_CACHE_GB, SEED_CONTAINER, docker_image_ids
 from fixtures.seed_janitor import CacheJanitor
 from psycopg import sql
 
@@ -146,18 +148,61 @@ _PID_FILES = ('postmaster.pid', '*/postmaster.pid', '*/*/postmaster.pid')
 """Where the image's data directory keeps its pid file under the bind mount (``<version>/docker`` for 18)."""
 
 
+def no_listener(server_url: str) -> bool:
+    """True only when the OS refuses the connection (nothing listens on the port).
+
+    A server that is starting up, full, slow, behind another login or another PostgreSQL on the port all
+    accept or hang the connection, so they are not "down"; the data folder is emptied only on a refusal."""
+    info = psycopg.conninfo.conninfo_to_dict(server_url)
+    host = str(info.get('host') or '127.0.0.1')
+    port = int(str(info.get('port') or 5432))
+    try:
+        socket.create_connection((host, port), timeout=_CONNECT_TIMEOUT_S).close()
+    except ConnectionRefusedError:
+        return True
+    except OSError:
+        return False
+    return False
+
+
+def container_stopped(name: str = SEED_CONTAINER) -> bool:
+    """True only when ``docker inspect`` says the container is not running, or that it does not exist."""
+    try:
+        done = subprocess.run(
+            ['docker', 'inspect', '--format', '{{.State.Running}}', name],
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return False
+    if done.returncode == 0:
+        return done.stdout.strip() == 'false'
+    return 'no such' in done.stderr.lower()
+
+
 def forget_unclean(
-    data_dir: Path, *, reachable: Callable[[str], bool] = server_reachable
+    data_dir: Path,
+    *,
+    down: Callable[[str], bool] = no_listener,
+    stopped: Callable[[], bool] = container_stopped,
 ) -> list[str]:
     """Empty the data folder when its server stopped without finishing its shutdown; return what it found.
 
     PostgreSQL removes ``postmaster.pid`` at the end of a shutdown, so one left in the folder of a server
-    that does not answer means a kill, a crash or a power loss. Callers run this only for a stopped
-    container; a server that answers is never touched. The folder itself stays (it is a bind mount)."""
-    if data_dir.name != DATA_DIR_NAME:
-        msg = f'refusing to empty {data_dir}: the seed data folder is named {DATA_DIR_NAME}'
+    that is gone means a kill, a crash or a power loss. Fail closed: the folder is touched only when the
+    container is stopped (or absent) and nothing listens on the port; any other answer, or a probe that
+    raises, leaves it alone. The folder itself stays (it is a bind mount)."""
+    if data_dir.is_symlink() or data_dir.resolve().name != DATA_DIR_NAME:
+        msg = f'refusing to empty {data_dir}: the seed data folder is a real folder named {DATA_DIR_NAME}'
         raise ValueError(msg)
-    if not data_dir.is_dir() or reachable(url()):
+    if not data_dir.is_dir():
+        return []
+    try:
+        if not stopped() or not down(url()):
+            return []
+    except Exception:
         return []
     found = sorted({str(f) for pattern in _PID_FILES for f in data_dir.glob(pattern)})
     if not found:

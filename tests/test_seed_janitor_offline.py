@@ -159,7 +159,7 @@ def test_a_folder_whose_server_left_its_pid_file_and_does_not_answer_is_emptied(
     tmp_path: Path,
 ) -> None:
     data = _folder(tmp_path, pid_file=True)
-    found = seed_server.forget_unclean(data, reachable=lambda _url: False)
+    found = seed_server.forget_unclean(data, down=lambda _url: True, stopped=lambda: True)
     assert [f.rsplit('/', 3)[-1] for f in found] == ['postmaster.pid']
     assert data.is_dir()
     assert list(data.iterdir()) == []
@@ -167,13 +167,13 @@ def test_a_folder_whose_server_left_its_pid_file_and_does_not_answer_is_emptied(
 
 def test_a_folder_after_a_clean_shutdown_is_kept(tmp_path: Path) -> None:
     data = _folder(tmp_path, pid_file=False)
-    assert seed_server.forget_unclean(data, reachable=lambda _url: False) == []
+    assert seed_server.forget_unclean(data, down=lambda _url: True, stopped=lambda: True) == []
     assert (data / '18' / 'docker' / 'base' / 'rel').is_file()
 
 
 def test_a_server_that_answers_is_never_touched(tmp_path: Path) -> None:
     data = _folder(tmp_path, pid_file=True)
-    assert seed_server.forget_unclean(data, reachable=lambda _url: True) == []
+    assert seed_server.forget_unclean(data, down=lambda _url: False, stopped=lambda: True) == []
     assert (data / '18' / 'docker' / 'postmaster.pid').is_file()
 
 
@@ -182,5 +182,36 @@ def test_only_a_folder_named_for_the_seed_cache_is_ever_emptied(tmp_path: Path) 
     (other / 'docker').mkdir(parents=True)
     (other / 'postmaster.pid').write_text('1')
     with pytest.raises(ValueError, match='test-seed-pg'):
-        seed_server.forget_unclean(other, reachable=lambda _url: False)
+        seed_server.forget_unclean(other, down=lambda _url: True, stopped=lambda: True)
     assert (other / 'postmaster.pid').is_file()
+
+
+def _boom(*_args: object) -> bool:
+    raise OSError('ambiguous')
+
+
+def test_a_probe_that_raises_or_a_server_that_is_not_plainly_down_refuses(tmp_path: Path) -> None:
+    data = _folder(tmp_path, pid_file=True)
+    assert seed_server.forget_unclean(data, down=_boom, stopped=lambda: True) == []
+    assert seed_server.forget_unclean(data, down=lambda _u: True, stopped=_boom) == []
+    assert (data / '18' / 'docker' / 'postmaster.pid').is_file()
+
+
+def test_a_running_container_refuses_even_when_the_port_is_closed(tmp_path: Path) -> None:
+    data = _folder(tmp_path, pid_file=True)
+    assert seed_server.forget_unclean(data, down=lambda _u: True, stopped=lambda: False) == []
+    assert (data / '18' / 'docker' / 'postmaster.pid').is_file()
+
+
+def test_a_symlinked_data_folder_is_refused(tmp_path: Path) -> None:
+    data = _folder(tmp_path, pid_file=True)
+    link = tmp_path / 'test-seed-pg-link' / 'test-seed-pg'
+    link.parent.mkdir()
+    link.symlink_to(data)
+    with pytest.raises(ValueError, match='real folder'):
+        seed_server.forget_unclean(link, down=lambda _u: True, stopped=lambda: True)
+    assert (data / '18' / 'docker' / 'postmaster.pid').is_file()
+
+
+def test_only_a_refused_connection_counts_as_no_listener() -> None:
+    assert seed_server.no_listener('postgresql://u:p@127.0.0.1:1/postgres') is True
