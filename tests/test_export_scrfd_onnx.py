@@ -15,11 +15,9 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
-import pytest
+import onnx
+import onnxruntime as ort
 
-
-onnx = pytest.importorskip('onnx')
-ort = pytest.importorskip('onnxruntime')
 
 EXPORT_DIR = Path(__file__).resolve().parents[1] / 'export'
 if str(EXPORT_DIR) not in sys.path:

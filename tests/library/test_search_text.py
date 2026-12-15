@@ -359,7 +359,6 @@ async def test_no_log_line_holds_the_words_the_leftover_or_the_english(
 async def test_short_queries_reach_the_translator_by_the_real_detector(
     world: World, monkeypatch: pytest.MonkeyPatch, words: str, sent: bool
 ) -> None:
-    pytest.importorskip('lingua')
     from src.domain import query_language as ql
 
     monkeypatch.setattr(sl, 'query_language', ql.query_language)

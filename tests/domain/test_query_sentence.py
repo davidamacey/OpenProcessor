@@ -24,10 +24,8 @@ CTX = qs.Context(TODAY, WORDS, southern=False, first_year=1998)
 @pytest.fixture(autouse=True)
 def _own_rules_only(monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest) -> None:
     """The date phrases beyond our own rules come from ``dateparser``; a test that needs them asks
-    for ``real_dates`` and runs the real one (skipped where the package is not installed)."""
-    if 'real_dates' in request.fixturenames:
-        pytest.importorskip('dateparser')
-    else:
+    for ``real_dates`` and runs the real one."""
+    if 'real_dates' not in request.fixturenames:
         monkeypatch.setattr(qs, 'dateparser_dates', lambda _text, _ctx: [])
 
 

@@ -91,8 +91,6 @@ async def test_understand_detects_and_model_words_in_is_told(
 def test_the_names_of_the_library_do_not_vote_for_the_language_of_a_sentence(
     sentence: str, code: str
 ) -> None:
-    pytest.importorskip('lingua')
-
     def person(name: str) -> qs.Reading:
         return qs.Reading('person', name, name.title(), 5, {'person': [name]})
 

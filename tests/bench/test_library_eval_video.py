@@ -835,7 +835,6 @@ def test_captions_row_counts_a_source_the_library_does_not_serve(tmp_path: Path)
 
 
 def test_the_vtt_reader_parses_a_real_file_when_webvtt_is_installed() -> None:
-    pytest.importorskip('webvtt')
     cues = ve_rows_search.vtt_cues('WEBVTT\n\n00:00:01.000 --> 00:00:02.500\nhello\n')
     assert cues == [(1.0, 2.5, 'hello')]
 

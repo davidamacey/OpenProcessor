@@ -10,9 +10,6 @@ from pathlib import Path
 
 import pytest
 
-
-pytest.importorskip('scipy')
-
 from scripts.research.plates import detector_scoring as ds, height_fit as hf
 
 

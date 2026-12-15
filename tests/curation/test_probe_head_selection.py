@@ -10,11 +10,9 @@ refuse any tensor whose height is not ``4 + nc``.
 from __future__ import annotations
 
 import pytest
+import torch
 
 from src.services.curation import probe_models
-
-
-torch = pytest.importorskip('torch')
 
 
 class _Inner:

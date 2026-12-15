@@ -7,6 +7,7 @@ the API image pins ``lingua-language-detector``.
 
 from __future__ import annotations
 
+import importlib
 import json
 from pathlib import Path
 from types import SimpleNamespace
@@ -165,7 +166,7 @@ def test_three_words_never_use_the_confidence_values(monkeypatch: pytest.MonkeyP
 
 @pytest.fixture(scope='module')
 def lingua() -> None:
-    pytest.importorskip('lingua')
+    importlib.import_module('lingua')
 
 
 def _wrong_for_english(words: list[str]) -> list[str]:
