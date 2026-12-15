@@ -132,8 +132,8 @@ def test_process_init_does_nothing_when_no_engine_module_was_loaded(
 def test_worker_init_rejects_retired_env(monkeypatch: pytest.MonkeyPatch) -> None:
     from src.tasks.app import _on_worker_init
 
-    monkeypatch.setenv('OP_TRITON_PRELOAD', '/x')
-    with pytest.raises(RuntimeError, match='OP_TRITON_PRELOAD'):
+    monkeypatch.setenv('OP_FRAME_ENGINE_REGION_MIB', '64')
+    with pytest.raises(RuntimeError, match='OP_FRAME_ENGINE_REGION_MIB'):
         _on_worker_init()
 
 
