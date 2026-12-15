@@ -11,7 +11,7 @@ from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 import pytest
-from fixtures import postgres, seed_cache
+from fixtures import db_xdist_grouping, postgres, seed_cache
 from fixtures.postgres import SEED_DATABASE_ENV, URL_ENV, DatabaseUnavailable, PgServer
 
 
@@ -295,7 +295,7 @@ def test_a_database_adds_a_line_to_the_size_log_before_it_is_dropped(
 ) -> None:
     monkeypatch.delenv(SEED_DATABASE_ENV, raising=False)
     log = tmp_path / 'sizes.jsonl'
-    monkeypatch.setenv(seed_cache.SIZE_LOG_ENV, str(log))
+    monkeypatch.setenv(db_xdist_grouping.SIZE_LOG_ENV, str(log))
     monkeypatch.setattr(postgres, '_database_size', lambda _server, _name: 4242)
     module = SimpleNamespace(__name__='test_sizes')
 
@@ -314,7 +314,7 @@ def test_without_the_size_log_variable_no_size_is_read(
     monkeypatch: pytest.MonkeyPatch, statements: _Statements, tmp_path: Path
 ) -> None:
     monkeypatch.delenv(SEED_DATABASE_ENV, raising=False)
-    monkeypatch.delenv(seed_cache.SIZE_LOG_ENV, raising=False)
+    monkeypatch.delenv(db_xdist_grouping.SIZE_LOG_ENV, raising=False)
 
     def refuse(_server: PgServer, _name: str) -> int:
         msg = 'no size log is set'
