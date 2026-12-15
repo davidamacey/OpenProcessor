@@ -4,11 +4,11 @@
 
 use std::os::unix::fs::symlink;
 use std::path::PathBuf;
-use std::sync::LazyLock;
 
 use op_storage::keys::StorageKey;
 use op_storage::local::LocalRoots;
 use proptest::prelude::*;
+use proptest::test_runner::{Config, TestRunner};
 use tempfile::TempDir;
 
 struct World {
@@ -16,8 +16,9 @@ struct World {
     roots: LocalRoots,
 }
 
-/// Roots with files, folders and symlinks that stay inside, leave, loop and dangle.
-static WORLD: LazyLock<World> = LazyLock::new(|| {
+/// Roots with files, folders and symlinks that stay inside, leave, loop and dangle. Built per test
+/// and owned by it: a `static` is never dropped, so its directory would stay in the temp folder.
+fn build_world() -> World {
     let dir = tempfile::tempdir().unwrap();
     let base = std::fs::canonicalize(dir.path()).unwrap();
     let make = |p: &str| std::fs::create_dir_all(base.join(p)).unwrap();
@@ -51,7 +52,7 @@ static WORLD: LazyLock<World> = LazyLock::new(|| {
     }
     let roots = LocalRoots::new(&base.join("landing"), &base.join("sources")).unwrap();
     World { _dir: dir, roots }
-});
+}
 
 fn segment() -> impl Strategy<Value = String> {
     prop_oneof![
@@ -76,24 +77,15 @@ fn key() -> impl Strategy<Value = String> {
         })
 }
 
-fn canonical_root_of(key: &StorageKey) -> PathBuf {
+fn canonical_root_of(world: &World, key: &StorageKey) -> PathBuf {
     match key.as_str().split('/').next() {
-        Some("landing") => WORLD.roots.landing.clone(),
-        _ => WORLD.roots.sources.clone(),
+        Some("landing") => world.roots.landing.clone(),
+        _ => world.roots.sources.clone(),
     }
 }
 
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(2000))]
-
-    #[test]
-    fn no_key_resolves_outside_its_root(raw in key()) {
-        if let Ok(key) = StorageKey::parse(&raw)
-            && let Ok(path) = WORLD.roots.resolve(&key)
-        {
-            prop_assert!(path.starts_with(canonical_root_of(&key)), "{raw:?} -> {path:?}");
-        }
-    }
 
     #[test]
     fn the_shared_key_rule_is_at_least_as_strict_as_the_object_stores(
@@ -120,8 +112,27 @@ proptest! {
 }
 
 #[test]
+fn no_key_resolves_outside_its_root() {
+    let world = build_world();
+    TestRunner::new(Config::with_cases(2000))
+        .run(&key(), |raw| {
+            if let Ok(key) = StorageKey::parse(&raw)
+                && let Ok(path) = world.roots.resolve(&key)
+            {
+                prop_assert!(
+                    path.starts_with(canonical_root_of(&world, &key)),
+                    "{raw:?} -> {path:?}"
+                );
+            }
+            Ok(())
+        })
+        .unwrap();
+}
+
+#[test]
 fn the_world_really_offers_the_ways_out() {
-    let ok = |k: &str| WORLD.roots.resolve(&StorageKey::parse(k).unwrap());
+    let world = build_world();
+    let ok = |k: &str| world.roots.resolve(&StorageKey::parse(k).unwrap());
     assert!(ok("source/dir/a").is_ok());
     assert!(ok("source/in/a").is_ok());
     assert!(ok("source/out/a").is_err());
