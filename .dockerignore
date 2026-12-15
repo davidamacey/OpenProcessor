@@ -74,6 +74,9 @@ docs/
 !ATTRIBUTION.md
 CLAUDE.md
 
+# The 0.7.0 weights folder (the model cache holds them since 0.8.0): never in the build context
+pytorch_models/
+
 # Test files and data
 tests/
 test_images/

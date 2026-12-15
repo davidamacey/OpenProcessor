@@ -35,7 +35,7 @@
 #
 # VOLUME MOUNTS (for development):
 #   - ./src:/app/src              (hot reload)
-#   - ./pytorch_models:/app/pytorch_models
+#   - ${OP_MODEL_CACHE_DIR:-./cache}/pytorch_models:/app/pytorch_models
 #   - ./VERSION:/app/VERSION:ro
 # =============================================================================
 

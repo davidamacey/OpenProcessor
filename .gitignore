@@ -31,6 +31,10 @@ models/*/1/*.dali
 # Triton model repository dynamic files
 models/*/1/warmup/
 
+# The 0.7.0 weights folder, until the upgrade moves it into cache/ (a refused move or an OP_MODEL_CACHE_DIR
+# install keeps it for the 0.8.x series): never tracked, never committed.
+pytorch_models/
+
 # Ultralytics cache and runs
 .ultralytics/
 runs/
