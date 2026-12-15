@@ -7,18 +7,21 @@ from __future__ import annotations
 import asyncio
 import json
 from types import SimpleNamespace
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pytest
+from _detector_repo import write_detector
 
 from src.services.curation import video_processing_facts as facts_module
+from src.services.models import detector_catalogue
+from src.services.models.detector_catalogue import MAX_OFFERED_DETECTORS, ModelUnreadableError
+from src.services.models.model_control import ModelControlService
 from src.services.models.suppression import ModelHeadError
+from src.utils.class_names import clear_class_name_cache
 
 
-CLASSES = {
-    'a_trt': {1: 'car', 0: 'person'},
-    'b_trt': {0: 'plate'},
-}
+if TYPE_CHECKING:
+    from pathlib import Path
 
 
 def _profiles(*models: str) -> Any:
@@ -26,49 +29,107 @@ def _profiles(*models: str) -> Any:
 
 
 @pytest.fixture
-def world(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+def world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     """The repository: ``a_trt`` and ``b_trt`` detect boxes, ``pose_trt`` is another task, ``no_manifest`` has no
-    manifest, everything else is not there. The photo default detector is ``yolo_photo``."""
-    state: dict[str, Any] = {'profiles': _profiles(), 'segmenter': None}
+    manifest, everything else is not there. The video default is ``a_trt``, the photo default ``yolo_photo``; the
+    deployment holds no model rows of its own and the engine lists every model that is in the folder."""
+    state: dict[str, Any] = {
+        'profiles': _profiles(),
+        'segmenter': None,
+        'rows': {},
+        'root': tmp_path,
+    }
+    monkeypatch.setenv('OP_MODEL_REPO', str(tmp_path))
+    clear_class_name_cache()
+    write_detector(tmp_path, 'a_trt', ('person', 'car'))
+    write_detector(tmp_path, 'b_trt', ('plate',))
+    write_detector(tmp_path, 'pose_trt', task='pose')
+    (tmp_path / 'no_manifest' / '1').mkdir(parents=True)
 
-    async def head_of(name: str) -> object:
-        if name == 'broken_json':
-            raise json.JSONDecodeError('Expecting value', '{', 0)
-        if name == 'broken_keys':
-            raise KeyError('conf')
-        if name == 'odd_code':
-            raise ModelHeadError('something_new', 'a code this service does not know')
-        if name in CLASSES:
-            return object()
-        if name == 'pose_trt':
-            raise ModelHeadError('not_a_box_detector', 'is a pose model')
-        if name == 'no_manifest':
-            raise ModelHeadError('model_not_native', 'no manifest')
-        if name == 'bad name!':
-            raise ValueError(name)
-        raise ModelHeadError('model_not_found', 'not in the repository')
+    async def index(_self: object) -> list[dict[str, str]]:
+        return [
+            {'name': p.name, 'version': '1', 'state': 'READY'}
+            for p in sorted(tmp_path.iterdir())
+            if p.is_dir()
+        ]
 
-    monkeypatch.setattr(facts_module, 'head_of', head_of)
-    monkeypatch.setattr(facts_module, 'get_class_names', lambda name: CLASSES[name])
-    monkeypatch.setattr(facts_module, 'project_ingest_profiles', lambda: state['profiles'])
-    monkeypatch.setattr(facts_module, 'video_object_model', lambda: 'a_trt')
-    monkeypatch.setattr(facts_module.TritonModelConfig, 'YOLO_MODEL', 'yolo_photo')
+    async def rows() -> dict[str, str]:
+        return dict(state['rows'])
+
+    monkeypatch.setattr(ModelControlService, 'get_repository_index', index)
+    monkeypatch.setattr(detector_catalogue, 'deployment_models', rows)
+    monkeypatch.setattr(detector_catalogue, 'project_ingest_profiles', lambda: state['profiles'])
+    monkeypatch.setattr(detector_catalogue, 'video_object_model', lambda: 'a_trt')
+    monkeypatch.setattr(detector_catalogue.TritonModelConfig, 'YOLO_MODEL', 'yolo_photo')
     monkeypatch.setattr(facts_module, 'first_segmenter_url', lambda: state['segmenter'])
     return state
 
 
-def test_the_server_default_comes_first_then_the_photo_default_then_the_profile_without_repeats(
+def test_the_offer_is_the_catalogue_with_the_server_default_first(world: dict[str, Any]) -> None:
+    write_detector(world['root'], 'yolo_photo', ('car',))
+    world['profiles'] = _profiles('b_trt', 'a_trt', 'b_trt', '')
+
+    facts = asyncio.run(facts_module.gather())
+
+    assert list(facts.detectors) == ['a_trt', 'b_trt', 'yolo_photo']
+    assert facts.default_detector == 'a_trt'
+
+
+def test_an_uploaded_detector_is_offered_for_video_without_an_ingest_profile(
     world: dict[str, Any],
 ) -> None:
-    world['profiles'] = _profiles('b_trt', 'a_trt', 'b_trt', '')
-    assert facts_module.candidate_detectors() == ('a_trt', 'yolo_photo', 'b_trt')
+    write_detector(world['root'], 'plates_v1', ('plate',))
+    world['rows']['plates_v1'] = 'uploaded'
+
+    facts = asyncio.run(facts_module.gather())
+
+    assert dict(facts.detectors)['plates_v1'] == ('plate',)
 
 
-def test_no_more_than_eight_detectors_are_offered(world: dict[str, Any]) -> None:
-    world['profiles'] = _profiles(*(f'm{i}' for i in range(20)))
-    offered = facts_module.candidate_detectors()
-    assert len(offered) == facts_module.MAX_VIDEO_DETECTORS == 8
-    assert offered[:2] == ('a_trt', 'yolo_photo')
+def test_a_model_in_the_repository_that_is_in_no_allowed_set_is_not_offered(
+    world: dict[str, Any],
+) -> None:
+    write_detector(world['root'], 'other__private')
+
+    facts = asyncio.run(facts_module.gather())
+
+    assert 'other__private' not in facts.detectors
+    assert 'other__private' not in facts.not_detect
+
+
+def test_a_promotion_shared_with_the_project_is_always_offered_for_video(
+    world: dict[str, Any], model_registry_fake: Any
+) -> None:
+    write_detector(world['root'], 'other__shared')
+    model_registry_fake.promote('other__shared', owner='other', shared_with=['default'])
+
+    assert 'other__shared' in asyncio.run(facts_module.gather()).detectors
+
+
+def test_more_detectors_than_the_bound_are_cut_and_the_facts_say_so(world: dict[str, Any]) -> None:
+    for i in range(MAX_OFFERED_DETECTORS + 1):
+        write_detector(world['root'], f'up{i:03d}')
+        world['rows'][f'up{i:03d}'] = 'uploaded'
+
+    facts = asyncio.run(facts_module.gather())
+
+    assert len(facts.detectors) == MAX_OFFERED_DETECTORS == 64
+    assert next(iter(facts.detectors)) == 'a_trt'
+    assert facts.more_detectors_not_listed is True
+
+
+def test_the_facts_and_the_vocabulary_offer_the_same_set_for_the_same_project(
+    world: dict[str, Any], model_registry_fake: Any
+) -> None:
+    write_detector(world['root'], 'plates_v1')
+    world['rows']['plates_v1'] = 'uploaded'
+    write_detector(world['root'], 'other__shared')
+    model_registry_fake.promote('other__shared', owner='other', shared_with=['default'])
+
+    facts = asyncio.run(facts_module.gather())
+    catalogue = asyncio.run(detector_catalogue.detector_catalogue(include_shared=True))
+
+    assert list(facts.detectors) == [e.name for e in catalogue.entries]
 
 
 def test_an_installed_box_detector_has_its_class_names_in_id_order(world: dict[str, Any]) -> None:
@@ -113,19 +174,43 @@ def test_an_unresolved_ingest_profile_refuses_instead_of_guessing(
     def unresolved() -> Any:
         raise IngestProfileUnresolvedError('not loaded')
 
-    monkeypatch.setattr(facts_module, 'project_ingest_profiles', unresolved)
+    monkeypatch.setattr(detector_catalogue, 'project_ingest_profiles', unresolved)
     with pytest.raises(IngestProfileUnresolvedError):
         asyncio.run(facts_module.gather())
 
 
-@pytest.mark.parametrize('model', ['broken_json', 'broken_keys', 'odd_code'])
+def _break(world: dict[str, Any], model: str, text: str) -> None:
+    write_detector(world['root'], model)
+    (world['root'] / model / '1' / 'model.json').write_text(text, encoding='utf-8')
+    world['rows'][model] = 'uploaded'
+
+
+@pytest.mark.parametrize(
+    ('model', 'text'),
+    [
+        ('broken_json', '{not json'),
+        ('broken_keys', json.dumps({'task': 'detect', 'spec': {'postprocess': {'kind': 'nms'}}})),
+    ],
+)
 def test_a_manifest_that_cannot_be_read_refuses_naming_the_model(
-    world: dict[str, Any], model: str
+    world: dict[str, Any], model: str, text: str
 ) -> None:
-    world['profiles'] = _profiles(model)
-    with pytest.raises(facts_module.ModelUnreadableError) as err:
+    _break(world, model, text)
+    with pytest.raises(ModelUnreadableError) as err:
         asyncio.run(facts_module.gather())
     assert err.value.model == model
+
+
+def test_a_refusal_code_this_service_does_not_know_is_an_unreadable_manifest(
+    world: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def odd(_name: str) -> object:
+        raise ModelHeadError('something_new', 'a code this service does not know')
+
+    monkeypatch.setattr(detector_catalogue, 'head_of', odd)
+    with pytest.raises(ModelUnreadableError) as err:
+        asyncio.run(facts_module.gather())
+    assert err.value.model == 'a_trt'
 
 
 def test_only_a_manifest_that_says_another_task_makes_a_model_not_a_detector(

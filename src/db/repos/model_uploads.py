@@ -100,3 +100,20 @@ def has_uploaded_version(session: Session, name: str) -> bool:
             )
         )
     )
+
+
+def deployment_model_names(session: Session, *, limit: int) -> dict[str, str]:
+    """The names of the deployment-wide models (``project_id`` NULL: ``uploaded`` and ``builtin``), each with
+    its origin (``uploaded`` when any version is one), by name, at most ``limit`` names."""
+    rows = session.execute(
+        select(Model.name, Model.origin)
+        .where(Model.project_id.is_(None))
+        .distinct()
+        .order_by(Model.name, Model.origin)
+        .limit(limit)
+    ).all()
+    found: dict[str, str] = {}
+    for name, origin in rows:
+        if found.get(name) != 'uploaded':
+            found[name] = origin
+    return found

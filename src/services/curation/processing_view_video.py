@@ -146,6 +146,7 @@ def build_video_view(
             )
             for model, classes in facts.detectors.items()
         ],
+        more_not_listed=facts.more_detectors_not_listed,
         intervals=list(SAMPLE_INTERVALS_S),
         not_followed=not_followed(photo_stages, choice.stages),
         waiting=waiting_rows(waiting or {}),

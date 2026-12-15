@@ -17357,6 +17357,12 @@
             "title": "Model Choices",
             "type": "array"
           },
+          "more_not_listed": {
+            "default": false,
+            "description": "More detectors are allowed than `detectors` lists: the list is cut at its bound.",
+            "title": "More Not Listed",
+            "type": "boolean"
+          },
           "ocr": {
             "$ref": "#/components/schemas/OcrBlock"
           },
@@ -21218,6 +21224,13 @@
             "type": "boolean"
           },
           "source": {
+            "description": "Shipped with the installation, uploaded, trained here (promoted) or shared by another project.",
+            "enum": [
+              "shipped",
+              "uploaded",
+              "promoted",
+              "shared"
+            ],
             "title": "Source",
             "type": "string"
           },
@@ -91004,6 +91017,12 @@
           },
           "keep_stills": {
             "title": "Keep Stills",
+            "type": "boolean"
+          },
+          "more_not_listed": {
+            "default": false,
+            "description": "More detectors are allowed than `detectors` lists: the offer is cut at its bound.",
+            "title": "More Not Listed",
             "type": "boolean"
           },
           "not_followed": {

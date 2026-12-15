@@ -28,6 +28,7 @@ DEPLOYMENT_TX_MODULES: tuple[str, ...] = (
     'src.services.training.bakeoff_pins',  # retention pins what any project's queued bake-off still scores
     'src.services.config_store',  # resolves a slug to its id; deployment-wide endpoints and profiles
     'src.services.models.model_export_jobs',  # deployment-wide export jobs (no project) and the models they build
+    'src.services.models.detector_catalogue',  # the deployment-wide model rows (uploaded and built-in) belong to no project
     'scripts.db',  # migration runner and db verify
     'scripts.admin',  # admin command-line tools
     'src.services.serving_router',  # which models each Triton server reports ready belongs to no project

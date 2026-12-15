@@ -37,6 +37,7 @@ import json
 import re
 import time
 from dataclasses import dataclass, field
+from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 import psycopg
@@ -103,8 +104,10 @@ from curation.cross_project_leak._store_scope import (
     files_of_project,
     store_files,
 )
+from src.config.settings import TritonModelConfig
+from src.config.video_engine import video_object_model
 from src.db.repos import embedding_spaces as spaces_repo
-from src.services.curation import video_processing_facts
+from src.services.models import detector_catalogue
 from src.services.models.model_control import ModelControlService
 from tests.embedding_spaces._seed import shipped_engines
 
@@ -643,7 +646,8 @@ def test_every_library_route_stays_inside_the_library(
     monkeypatch.setattr(engine_inference, 'detect_faces', no_face_found)
 
     async def every_model_ready(_self: object) -> list[dict[str, str]]:
-        return [{'name': n, 'version': '1', 'state': 'READY'} for n in shipped_engines()]
+        names = [*shipped_engines(), video_object_model(), TritonModelConfig.YOLO_MODEL]
+        return [{'name': n, 'version': '1', 'state': 'READY'} for n in names]
 
     # the model server is dead in this sweep; choosing the library's encoder asks it which models are built and loaded
     monkeypatch.setattr(ModelControlService, 'get_repository_index', every_model_ready)
@@ -652,11 +656,11 @@ def test_every_library_route_stays_inside_the_library(
     monkeypatch.setattr(phone_router, 'get_photo_path_client', FrontCalls)
 
     async def detector_installed(_name: str) -> object:
-        return object()
+        return SimpleNamespace(input_size=640)
 
-    # no model repository runs here: the video choice reads each candidate detector's manifest and class names
-    monkeypatch.setattr(video_processing_facts, 'head_of', detector_installed)
-    monkeypatch.setattr(video_processing_facts, 'get_class_names', lambda _name: {0: 'car'})
+    # no model repository runs here: the detector catalogue reads each candidate's manifest and class names
+    monkeypatch.setattr(detector_catalogue, 'head_of', detector_installed)
+    monkeypatch.setattr(detector_catalogue, 'get_class_names', lambda _name: {0: 'car'})
     record = get_project_registry().snapshot()[LIBRARY_SLUG]
     assert record.kind == 'library'
     conninfo = leak_env.pg_conninfo

@@ -148,4 +148,6 @@ async def test_the_upload_statements_read_the_deployment_model_key(uploads) -> N
             await session.run_sync(lambda s: model_uploads.latest_model_version(s, 'up7'))
             recorder.step('has an uploaded version', by_key)
             await session.run_sync(lambda s: model_uploads.has_uploaded_version(s, 'up7'))
+            recorder.step('the deployment model names', by_key)
+            await session.run_sync(lambda s: model_uploads.deployment_model_names(s, limit=1000))
     check_captured(conn, recorder, project=None, large={'models'})

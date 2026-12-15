@@ -49,6 +49,8 @@ class ModelHead:
     has_nms: bool
     defaults: SuppressionSettings
     """Every field set: the recipe (a head with no suppression has no ``iou`` or ``agnostic``)."""
+    input_size: int | None = None
+    """The side of the square input the manifest names (``input_shape`` ``[3, S, S]``), ``None`` when it names none."""
 
 
 def _latest_manifest(model_name: str) -> Path:
@@ -81,6 +83,8 @@ def parse_head(model_name: str, document: dict[str, Any]) -> ModelHead:
     post = (document.get('spec') or {}).get('postprocess') or {}
     kind = post.get('kind')
     max_det = int(post.get('max_det', MAX_DET))
+    shape = document.get('input_shape') or []
+    size = int(shape[1]) if len(shape) == 3 and shape[1] == shape[2] else None
     if kind == 'nms':
         return ModelHead(
             True,
@@ -90,9 +94,10 @@ def parse_head(model_name: str, document: dict[str, Any]) -> ModelHead:
                 agnostic=bool(post['agnostic']),
                 max_det=max_det,
             ),
+            size,
         )
     if kind == 'topk':
-        return ModelHead(False, SuppressionSettings(conf=TOPK_DEFAULT_CONF, max_det=max_det))
+        return ModelHead(False, SuppressionSettings(conf=TOPK_DEFAULT_CONF, max_det=max_det), size)
     raise ModelHeadError('model_not_native', f'{model_name!r} records the postprocess {kind!r}')
 
 

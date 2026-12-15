@@ -19,6 +19,8 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field
 
 from src.domain.display_names import class_display_name, model_display_name
+from src.domain.processing_words import MODEL_UNREADABLE
+from src.routers.curation._api_error import api_error
 from src.routers.curation._common import get_class_registry, router
 from src.routers.curation._open_vocab_models import SegmenterAvailability
 from src.routers.curation._segmenter_status import segmenter_status
@@ -30,6 +32,7 @@ from src.services.curation.reprocess_vocabulary import (
     lock_reason_vocabulary,
     scope_vocabulary,
 )
+from src.services.models.detector_catalogue import DetectorSource, ModelUnreadableError
 
 
 class VocabularyChoice(BaseModel):
@@ -56,7 +59,9 @@ class DetectorEntry(BaseModel):
 
     name: str
     choice: VocabularyChoice
-    source: str
+    source: DetectorSource = Field(
+        description='Shipped with the installation, uploaded, trained here (promoted) or shared by another project.'
+    )
     state: str | None = None
     ready: bool = False
     versions: list[str] = Field(default_factory=list)
@@ -179,6 +184,10 @@ class ReprocessVocabulary(BaseModel):
 
 class ConfigVocabularyResponse(BaseModel):
     detectors: list[DetectorEntry]
+    more_not_listed: bool = Field(
+        default=False,
+        description='More detectors are allowed than `detectors` lists: the list is cut at its bound.',
+    )
     segmenters: list[SegmenterEntry]
     segmenter_status: SegmenterAvailability
     vlm: VlmBlock
@@ -218,68 +227,33 @@ _PROMPT_PACK_CALL_LABELS: dict[str, str] = {
 }
 
 
-async def _build_detectors(*, include_other_projects: bool) -> list[DetectorEntry]:
-    from src.routers.curation._models_class_mapping import (
-        bound_registry,
-        discover_foreign_shared_models,
-        listing_fields,
-    )
-    from src.services.models.model_control import ModelControlService
-    from src.services.training.promoted_models import discover_promoted_models
+async def _build_detectors(*, include_other_projects: bool) -> tuple[list[DetectorEntry], bool]:
+    """The detector catalogue as vocabulary entries (by name), and whether it was cut at its bound."""
+    from src.routers.curation._models_class_mapping import bound_registry, listing_fields
+    from src.services.models.detector_catalogue import detector_catalogue
 
     registry = await bound_registry()
-    repo = await ModelControlService().get_repository_index()
-    state_by_name: dict[str, dict[str, Any]] = {e['name']: e for e in repo if 'name' in e}
-
-    raw: dict[str, dict[str, Any]] = {}
-    for name, state in state_by_name.items():
-        raw[name] = {
-            'name': name,
-            'choice': VocabularyChoice(id=name, label=model_display_name(name)),
-            'source': 'triton',
-            'state': state.get('state'),
-            'ready': state.get('state') == 'READY',
-            'versions': [state['version']] if state.get('version') else [],
-        }
-    for promoted in await discover_promoted_models():
-        name = promoted['name']
-        state = state_by_name.get(name, {})
-        raw[name] = {
-            'name': name,
-            'choice': VocabularyChoice(id=name, label=f'{model_display_name(name)} (trained here)'),
-            'source': 'promoted',
-            'state': state.get('state'),
-            'ready': state.get('state') == 'READY',
-            'versions': [state['version']] if state.get('version') else [],
-            'promoted_at': promoted.get('promoted_at'),
-            'job_id': promoted.get('job_id'),
-        }
-    if include_other_projects:
-        for shared in await discover_foreign_shared_models():
-            name = shared['name']
-            if name in raw:
-                continue
-            state = state_by_name.get(name, {})
-            raw[name] = {
-                'name': name,
-                'choice': VocabularyChoice(
-                    id=name,
-                    label=f'{model_display_name(name)} (shared by {shared.get("project")})',
-                ),
-                'source': 'promoted',
-                'state': state.get('state'),
-                'ready': state.get('state') == 'READY',
-                'versions': [state['version']] if state.get('version') else [],
-                'promoted_at': shared.get('promoted_at'),
-                'job_id': shared.get('job_id'),
-            }
-
+    catalogue = await detector_catalogue(include_shared=include_other_projects)
     out: list[DetectorEntry] = []
-    for name in sorted(raw):
-        entry = raw[name]
-        entry.update(await listing_fields(name, registry))
+    for found in sorted(catalogue.entries, key=lambda e: e.name):
+        label = model_display_name(found.name)
+        if found.source == 'promoted':
+            label = f'{label} (trained here)'
+        elif found.source == 'shared':
+            label = f'{label} (shared by {found.owner_project})'
+        entry: dict[str, Any] = {
+            'name': found.name,
+            'choice': VocabularyChoice(id=found.name, label=label),
+            'source': found.source,
+            'state': found.state,
+            'ready': found.ready,
+            'versions': list(found.versions),
+            'promoted_at': found.promoted_at,
+            'job_id': found.job_id,
+        }
+        entry.update(await listing_fields(found.name, registry))
         out.append(DetectorEntry(**entry))
-    return out
+    return out, catalogue.more_not_listed
 
 
 async def _build_segmenter() -> list[SegmenterEntry]:
@@ -450,17 +424,28 @@ def _build_model_choices(detectors: list[DetectorEntry], ocr: OcrBlock) -> list[
         for row in build_model_choices(
             detector_ids=[d.name for d in detectors if d.ready and _detects_classes(d)],
             ocr_rec_ids=[m.name for m in ocr.rec_models],
-            promoted_ids=[d.name for d in detectors if d.source == 'promoted'],
+            promoted_ids=[d.name for d in detectors if d.source in ('promoted', 'shared')],
         )
     ]
 
 
 @router.get('/config/vocabulary', response_model=ConfigVocabularyResponse)
 async def get_config_vocabulary(include_other_projects: bool = False) -> ConfigVocabularyResponse:
-    detectors = await _build_detectors(include_other_projects=include_other_projects)
+    try:
+        detectors, more_not_listed = await _build_detectors(
+            include_other_projects=include_other_projects
+        )
+    except ModelUnreadableError as err:
+        raise api_error(
+            409,
+            'model_manifest_unreadable',
+            MODEL_UNREADABLE.format(model=err.model),
+            model=err.model,
+        ) from err
     ocr = await _build_ocr()
     return ConfigVocabularyResponse(
         detectors=detectors,
+        more_not_listed=more_not_listed,
         segmenters=await _build_segmenter(),
         segmenter_status=await segmenter_status(),
         vlm=await _build_vlm(),

@@ -238,6 +238,7 @@
         "default": false
       }
     ],
+    "more_not_listed": false,
     "intervals": [1.0, 2.0, 5.0, 10.0],
     "not_followed": [],
     "waiting": [],
@@ -482,6 +483,7 @@
         "default": false
       }
     ],
+    "more_not_listed": false,
     "intervals": [1.0, 2.0, 5.0, 10.0],
     "not_followed": [],
     "waiting": [],
@@ -726,6 +728,7 @@
         "default": false
       }
     ],
+    "more_not_listed": false,
     "intervals": [1.0, 2.0, 5.0, 10.0],
     "not_followed": [
       "Videos get whole-frame vectors although new photos do not.",
@@ -973,6 +976,7 @@
         "default": false
       }
     ],
+    "more_not_listed": false,
     "intervals": [1.0, 2.0, 5.0, 10.0],
     "not_followed": [],
     "waiting": [],

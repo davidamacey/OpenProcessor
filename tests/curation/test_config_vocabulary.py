@@ -2,11 +2,18 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING, Any
+
 import pytest
 from _curation_app import shared_curation_app
+from _detector_repo import write_detector
 from fastapi.testclient import TestClient
 
 from src.routers.curation.config_vocabulary import CHOICE_SOURCES
+
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 
 @pytest.fixture(autouse=True)
@@ -25,18 +32,36 @@ def _reset_caches():
 
 
 @pytest.fixture
-def app_client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
-    from src.routers.curation import router as curation_router
+def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+    """The model repository: ``my_detector`` is an uploaded detector, the others are in the repository too."""
+    from src.services.models import detector_catalogue
     from src.services.models.model_control import ModelControlService
+    from src.utils.class_names import clear_class_name_cache
 
-    async def _fake_repo_index() -> list[dict]:
-        return [
-            {'name': 'my_detector', 'state': 'READY', 'version': '1'},
-        ]
+    monkeypatch.setenv('OP_MODEL_REPO', str(tmp_path))
+    clear_class_name_cache()
+    state: dict[str, Any] = {'index': [], 'root': tmp_path}
 
-    monkeypatch.setattr(
-        ModelControlService, 'get_repository_index', lambda _self: _fake_repo_index()
-    )
+    async def _fake_repo_index(_self: object) -> list[dict]:
+        return list(state['index'])
+
+    async def _deployment() -> dict[str, str]:
+        return {'my_detector': 'uploaded'}
+
+    monkeypatch.setattr(ModelControlService, 'get_repository_index', _fake_repo_index)
+    monkeypatch.setattr(detector_catalogue, 'deployment_models', _deployment)
+    add_model(state, 'my_detector')
+    return state
+
+
+def add_model(state: dict[str, Any], name: str, **kwargs: Any) -> None:
+    write_detector(state['root'], name, **kwargs)
+    state['index'].append({'name': name, 'state': 'READY', 'version': '1'})
+
+
+@pytest.fixture
+def app_client(repo: dict[str, Any]) -> TestClient:
+    from src.routers.curation import router as curation_router
 
     app = shared_curation_app(curation_router)
     return TestClient(app)
@@ -103,8 +128,84 @@ def test_vocabulary_promoted_and_triton_merge(app_client: TestClient) -> None:
     names = {d['name'] for d in body['detectors']}
     assert 'my_detector' in names
     entry = next(d for d in body['detectors'] if d['name'] == 'my_detector')
-    assert entry['source'] == 'triton'
+    assert entry['source'] == 'uploaded'
     assert entry['ready'] is True
+
+
+def _detector_names(client: TestClient, query: str = '') -> set[str]:
+    body = client.get(f'/curation/projects/default/config/vocabulary{query}').json()
+    return {d['name'] for d in body['detectors']}
+
+
+def test_another_projects_unshared_model_and_non_detectors_are_not_in_the_vocabulary(
+    app_client: TestClient, repo: dict[str, Any], model_registry_fake: Any
+) -> None:
+    add_model(repo, 'other__private')
+    add_model(repo, 'clip_encoder')
+    model_registry_fake.promote('other__private', owner='other')
+
+    assert _detector_names(app_client) == {'my_detector'}
+    assert _detector_names(app_client, '?include_other_projects=true') == {'my_detector'}
+
+
+def test_a_model_shared_with_this_project_is_listed_only_with_the_other_projects_flag(
+    app_client: TestClient, repo: dict[str, Any], model_registry_fake: Any
+) -> None:
+    add_model(repo, 'other__shared')
+    model_registry_fake.promote('other__shared', owner='other', shared_with=['default'])
+
+    assert _detector_names(app_client) == {'my_detector'}
+    names = _detector_names(app_client, '?include_other_projects=true')
+    assert names == {'my_detector', 'other__shared'}
+    body = app_client.get(
+        '/curation/projects/default/config/vocabulary?include_other_projects=true'
+    ).json()
+    shared = next(d for d in body['detectors'] if d['name'] == 'other__shared')
+    assert shared['source'] == 'shared'
+    assert shared['choice']['label'].endswith('(shared by other)')
+
+
+def test_the_projects_own_promotion_is_listed_as_promoted(
+    app_client: TestClient, repo: dict[str, Any], model_registry_fake: Any
+) -> None:
+    add_model(repo, 'default__vans')
+    model_registry_fake.promote('default__vans', owner='default')
+
+    body = app_client.get('/curation/projects/default/config/vocabulary').json()
+    entry = next(d for d in body['detectors'] if d['name'] == 'default__vans')
+    assert entry['source'] == 'promoted'
+
+
+def test_sixty_five_ready_detectors_list_sixty_four_and_say_more_are_not_listed(
+    app_client: TestClient, repo: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from src.services.models import detector_catalogue
+
+    names = {f'up{i:03d}': 'uploaded' for i in range(65)}
+    for name in names:
+        add_model(repo, name)
+
+    async def _many() -> dict[str, str]:
+        return names
+
+    monkeypatch.setattr(detector_catalogue, 'deployment_models', _many)
+    body = app_client.get('/curation/projects/default/config/vocabulary').json()
+
+    assert len(body['detectors']) == 64
+    assert body['more_not_listed'] is True
+
+
+def test_an_unreadable_manifest_refuses_the_vocabulary_naming_the_model(
+    app_client: TestClient, repo: dict[str, Any]
+) -> None:
+    (repo['root'] / 'my_detector' / '1' / 'model.json').write_text('{broken', encoding='utf-8')
+
+    r = app_client.get('/curation/projects/default/config/vocabulary')
+
+    assert r.status_code == 409, r.text
+    detail = r.json()['detail']
+    assert detail['error'] == 'model_manifest_unreadable'
+    assert detail['model'] == 'my_detector'
 
 
 def test_choice_sources_resolve_through_the_vocabulary_response(app_client: TestClient) -> None:
