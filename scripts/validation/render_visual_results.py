@@ -5,9 +5,10 @@ Visual validation script - draws bounding boxes and saves annotated images.
 Tests detection, face detection, and OCR results by drawing them on images.
 
 Usage:
-    python scripts/validation/render_visual_results.py
+    OP_API_KEY=... python scripts/validation/render_visual_results.py [--api-key KEY]
 """
 
+import argparse
 import os
 import sys
 from pathlib import Path
@@ -15,6 +16,13 @@ from pathlib import Path
 import cv2
 import numpy as np
 import requests
+
+
+_REPO_ROOT = Path(__file__).resolve().parents[2]
+if str(_REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(_REPO_ROOT))
+
+from scripts.lib import api_auth
 
 
 # =============================================================================
@@ -147,7 +155,7 @@ def draw_ocr_boxes(image: np.ndarray, regions: list) -> np.ndarray:
 # =============================================================================
 
 
-def render_detection_visual() -> bool:
+def render_detection_visual(headers: dict[str, str]) -> bool:
     """Test and visualize object detection."""
     print('\n[1/4] Testing Object Detection...')
 
@@ -164,7 +172,7 @@ def render_detection_visual() -> bool:
     # Call detection API
     with Path(TEST_IMAGE).open('rb') as f:
         files = {'image': f}
-        response = requests.post(f'{API_BASE}/detect', files=files, timeout=30)
+        response = requests.post(f'{API_BASE}/detect', files=files, headers=headers, timeout=30)
 
     if response.status_code != 200:
         print(f'  ❌ API error: {response.status_code}')
@@ -188,7 +196,7 @@ def render_detection_visual() -> bool:
     return True
 
 
-def render_faces_visual() -> bool:
+def render_faces_visual(headers: dict[str, str]) -> bool:
     """Test and visualize face detection."""
     print('\n[2/4] Testing Face Detection...')
 
@@ -205,7 +213,9 @@ def render_faces_visual() -> bool:
     # Call face detection API
     with Path(TEST_IMAGE).open('rb') as f:
         files = {'image': f}
-        response = requests.post(f'{API_BASE}/faces/detect', files=files, timeout=30)
+        response = requests.post(
+            f'{API_BASE}/faces/detect', files=files, headers=headers, timeout=30
+        )
 
     if response.status_code != 200:
         print(f'  ❌ API error: {response.status_code}')
@@ -230,7 +240,7 @@ def render_faces_visual() -> bool:
     return True
 
 
-def render_ocr_visual() -> bool:
+def render_ocr_visual(headers: dict[str, str]) -> bool:
     """Test and visualize OCR."""
     print('\n[3/4] Testing OCR...')
 
@@ -253,7 +263,9 @@ def render_ocr_visual() -> bool:
     # Call OCR API
     with Path(test_img).open('rb') as f:
         files = {'image': f}
-        response = requests.post(f'{API_BASE}/ocr/predict', files=files, timeout=30)
+        response = requests.post(
+            f'{API_BASE}/ocr/predict', files=files, headers=headers, timeout=30
+        )
 
     if response.status_code != 200:
         print(f'  ❌ API error: {response.status_code}')
@@ -278,7 +290,7 @@ def render_ocr_visual() -> bool:
     return True
 
 
-def render_analyze_visual() -> bool:
+def render_analyze_visual(headers: dict[str, str]) -> bool:
     """Test and visualize combined analysis."""
     print('\n[4/4] Testing Combined Analysis...')
 
@@ -295,7 +307,7 @@ def render_analyze_visual() -> bool:
     # Call analyze API
     with Path(TEST_IMAGE).open('rb') as f:
         files = {'image': f}
-        response = requests.post(f'{API_BASE}/analyze', files=files, timeout=30)
+        response = requests.post(f'{API_BASE}/analyze', files=files, headers=headers, timeout=30)
 
     if response.status_code != 200:
         print(f'  ❌ API error: {response.status_code}')
@@ -335,6 +347,9 @@ def render_analyze_visual() -> bool:
 
 def main() -> int:
     """Main entry point."""
+    parser = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
+    api_auth.add_api_key_argument(parser)
+    headers = api_auth.headers_for(API_BASE, parser.parse_args())
     print('=' * 80)
     print('VISUAL VALIDATION - Bounding Box Verification'.center(80))
     print('=' * 80)
@@ -344,10 +359,10 @@ def main() -> int:
 
     # Run all visual tests
     results = []
-    results.append(render_detection_visual())
-    results.append(render_faces_visual())
-    results.append(render_ocr_visual())
-    results.append(render_analyze_visual())
+    results.append(render_detection_visual(headers))
+    results.append(render_faces_visual(headers))
+    results.append(render_ocr_visual(headers))
+    results.append(render_analyze_visual(headers))
 
     # Summary
     print('\n' + '=' * 80)
