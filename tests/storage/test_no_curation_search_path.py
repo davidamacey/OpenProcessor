@@ -20,6 +20,7 @@ import ast
 from pathlib import Path
 
 import pytest
+from _scan import spelling, text
 
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -119,12 +120,16 @@ def violations(source: str, *, path: str = 'src/x.py') -> list[str]:
 
 def _scan() -> dict[str, list[str]]:
     flagged: dict[str, list[str]] = {}
-    for root in SCAN_ROOTS:
-        for file in sorted((REPO_ROOT / root).rglob('*.py')):
-            rel = file.relative_to(REPO_ROOT).as_posix()
-            hits = violations(file.read_text(encoding='utf-8'), path=rel)
-            if hits:
-                flagged[rel] = hits
+    # every rule above needs one of these spellings in the source: the other files cannot trip it
+    needles = {*DELETED_MODULES, *DELETED_NAMES, *BANNED_CALLS, *BANNED_NAMES, 'opensearch'}
+    files = sorted(
+        {f for needle in needles for f in spelling(needle, *(REPO_ROOT / r for r in SCAN_ROOTS))}
+    )
+    for file in files:
+        rel = file.relative_to(REPO_ROOT).as_posix()
+        hits = violations(text(file), path=rel)
+        if hits:
+            flagged[rel] = hits
     return flagged
 
 

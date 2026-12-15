@@ -21,6 +21,7 @@ import re
 from pathlib import Path
 
 import pytest
+from _scan import parsed, sources, text as source_text
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -1228,14 +1229,14 @@ _put(
 
 def _units(path: Path) -> dict[str, str]:
     """``{unit name: its source}`` of the top-level functions, methods and assignments of a module."""
-    source = path.read_text(encoding='utf-8')
+    source = source_text(path)
     lines = source.splitlines()
 
     def text_of(node: ast.stmt) -> str:
         return '\n'.join(lines[node.lineno - 1 : node.end_lineno])
 
     found: dict[str, str] = {}
-    for node in ast.parse(source).body:
+    for node in parsed(path).body:
         if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
             found[node.name] = text_of(node)
         elif isinstance(node, ast.ClassDef):
@@ -1255,7 +1256,7 @@ def _modules(root: Path) -> list[Path]:
         target = root / entry
         if not target.exists():
             continue
-        paths.extend(sorted(target.rglob('*.py')) if target.is_dir() else [target])
+        paths.extend(sources(target) if target.is_dir() else [target])
     return paths
 
 

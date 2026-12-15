@@ -14,6 +14,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from _scan import parsed, spelling, text
 
 from src.domain.model_families import export_kwargs, head_kind_of
 
@@ -132,18 +133,16 @@ def test_no_other_module_defines_an_architecture_tuple() -> None:
     import ast
 
     offenders: list[str] = []
-    for top in ('src', 'export', 'docker', 'scripts'):
-        for path in sorted((REPO_ROOT / top).rglob('*.py')):
-            if path == REPO_ROOT / 'src' / 'domain' / 'model_families.py':
-                continue
-            tree = ast.parse(path.read_text(encoding='utf-8'), filename=str(path))
-            for node in ast.walk(tree):
-                if isinstance(node, (ast.Tuple, ast.List, ast.Set)):
-                    names = {
-                        e.value
-                        for e in node.elts
-                        if isinstance(e, ast.Constant) and isinstance(e.value, str)
-                    }
-                    if {'yolo11', 'yolo26'} <= names:
-                        offenders.append(f'{path.relative_to(REPO_ROOT)}:{node.lineno}')
+    for path in spelling('yolo11', 'src', 'export', 'docker', 'scripts'):
+        if path == REPO_ROOT / 'src' / 'domain' / 'model_families.py' or 'yolo26' not in text(path):
+            continue
+        for node in ast.walk(parsed(path)):
+            if isinstance(node, (ast.Tuple, ast.List, ast.Set)):
+                names = {
+                    e.value
+                    for e in node.elts
+                    if isinstance(e, ast.Constant) and isinstance(e.value, str)
+                }
+                if {'yolo11', 'yolo26'} <= names:
+                    offenders.append(f'{path.relative_to(REPO_ROOT)}:{node.lineno}')
     assert not offenders, offenders

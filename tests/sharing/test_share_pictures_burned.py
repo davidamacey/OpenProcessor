@@ -16,6 +16,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from _scan import parsed, sources, text as source_text
 from fastapi import HTTPException
 
 from src.core.exceptions import RequestRejectedError
@@ -191,7 +192,7 @@ async def test_with_no_redaction_the_picture_is_sent_as_before(sent: Sent) -> No
 def _picture_routes(path: str) -> dict[str, str]:
     """``{route path: the senders its handler calls}`` of every share picture route in one router module."""
     found: dict[str, str] = {}
-    for node in ast.walk(ast.parse((ROOT / path).read_text(encoding='utf-8'))):
+    for node in ast.walk(parsed(ROOT / path)):
         if not isinstance(node, ast.AsyncFunctionDef):
             continue
         for decorator in node.decorator_list:
@@ -226,16 +227,12 @@ def test_every_share_picture_route_goes_through_the_two_senders() -> None:
 
 
 def test_no_other_share_code_sends_a_picture() -> None:
-    for path in (*ROUTERS, *map(str, (ROOT / 'src/services/sharing').rglob('*.py'))):
-        text = (
-            (ROOT / path).read_text(encoding='utf-8')
-            if not Path(path).is_absolute()
-            else Path(path).read_text(encoding='utf-8')
-        )
+    for path in (*ROUTERS, *map(str, sources(ROOT / 'src/services/sharing'))):
+        source = source_text(Path(path) if Path(path).is_absolute() else ROOT / path)
         for sender in (
             'send_derived(',
             'send_stored_original(',
             'whole_frame_store_key(',
             'rendition_store_key(',
         ):
-            assert sender not in text, (path, sender)
+            assert sender not in source, (path, sender)

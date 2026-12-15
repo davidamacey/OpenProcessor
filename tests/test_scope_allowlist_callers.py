@@ -15,6 +15,7 @@ from fnmatch import fnmatchcase
 from pathlib import Path
 
 import pytest
+from _scan import parsed, sources, text
 
 from src.db.scope_allowlist import DEPLOYMENT_TX_MODULES, SYSTEM_ACTOR_MODULES
 
@@ -34,7 +35,9 @@ def _is_listed(module: str, allowed: tuple[str, ...]) -> bool:
 
 
 def _calls(path: Path, names: frozenset[str]) -> bool:
-    for node in ast.walk(ast.parse(path.read_text(encoding='utf-8'))):
+    if not any(name in text(path) for name in names):  # a call spells the function it calls
+        return False
+    for node in ast.walk(parsed(path)):
         if isinstance(node, ast.Call):
             func = node.func
             if (isinstance(func, ast.Name) and func.id in names) or (
@@ -50,7 +53,7 @@ def unlisted_callers(
     return [
         _module_name(path, root)
         for top in tops
-        for path in sorted((root / top).rglob('*.py'))
+        for path in sources(root / top)
         if _calls(path, names) and not _is_listed(_module_name(path, root), allowed)
     ]
 

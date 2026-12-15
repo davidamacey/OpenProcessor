@@ -18,6 +18,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from _route_helpers import api_routes
+from _scan import parsed, sources, spelling, text as source_text
 from pydantic import ValidationError
 from sqlalchemy.dialects import postgresql
 
@@ -664,8 +665,8 @@ def test_a_locked_photos_answers_are_never_stored_by_a_browser() -> None:
 def _calls(name: str) -> list[tuple[str, int, set[str]]]:
     return [
         (path.name, node.lineno, {k.arg or '' for k in node.keywords})
-        for path in sorted((SRC / 'routers').rglob('*.py'))
-        for node in ast.walk(ast.parse(path.read_text(encoding='utf-8')))
+        for path in spelling(name, SRC / 'routers')  # a call spells the function it calls
+        for node in ast.walk(parsed(path))
         if isinstance(node, ast.Call) and getattr(node.func, 'id', None) == name
     ]
 
@@ -683,8 +684,10 @@ def test_only_the_gate_and_the_inline_embed_read_a_photo_or_a_crop_source_by_id(
     """A new reader of ``photo_source`` or ``crop_source`` that is not ``find_photo`` or ``find_crop`` would
     bypass the folder's gate: it is named here, so adding one is a decision a review sees."""
     readers = set()
-    for path in sorted(SRC.rglob('*.py')):
-        text = path.read_text(encoding='utf-8')
-        if re.search(r'\b(photo_source|crop_source)\(', text) and path.name != 'photo_reads.py':
+    for path in sources(SRC):
+        if (
+            re.search(r'\b(photo_source|crop_source)\(', source_text(path))
+            and path.name != 'photo_reads.py'
+        ):
             readers.add(path.name)
     assert readers == {'image_serving.py', 'item_embed_inline.py'}

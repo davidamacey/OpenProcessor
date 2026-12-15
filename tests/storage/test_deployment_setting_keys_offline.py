@@ -16,6 +16,8 @@ import re
 from pathlib import Path
 from typing import Any
 
+from _scan import parsed, sources, spelling, text as source_text
+
 from src.db.models.projects import DEPLOYMENT_SETTING_KEYS
 
 
@@ -42,8 +44,8 @@ def _called_name(call: ast.Call) -> str | None:
 def _keys_of_put_calls() -> dict[str, str]:
     """``{source location: key}`` of every ``put_deployment_setting(key=...)`` call under ``src``."""
     found: dict[str, str] = {}
-    for path in sorted(SRC.rglob('*.py')):
-        tree = ast.parse(path.read_text(encoding='utf-8'))
+    for path in spelling('put_deployment_setting', SRC):  # a call spells the function it calls
+        tree = parsed(path)
         module: Any = None
         for call in (n for n in ast.walk(tree) if isinstance(n, ast.Call)):
             if _called_name(call) != 'put_deployment_setting':
@@ -83,8 +85,8 @@ def test_the_files_that_write_the_table_in_sql_are_the_ones_named_and_their_keys
 ):
     writers = {
         str(path.relative_to(SRC.parent))
-        for path in SRC.rglob('*.py')
-        if 'migrations' not in path.parts and RAW_WRITE.search(path.read_text(encoding='utf-8'))
+        for path in sources(SRC)
+        if 'migrations' not in path.parts and RAW_WRITE.search(source_text(path))
     }
     assert writers == set(RAW_WRITERS), (
         'a file writes deployment_settings in SQL: name its key here'

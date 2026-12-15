@@ -8,6 +8,7 @@ from pathlib import Path
 
 import httpx
 import pytest
+from _scan import spelling, text as source_text
 from fastapi import FastAPI
 from fastapi.responses import StreamingResponse
 from sqlalchemy import text
@@ -56,8 +57,10 @@ def test_the_guard_flags_a_streaming_route_that_takes_the_request_session() -> N
 def test_no_route_in_the_tree_streams_with_the_request_session() -> None:
     offenders = {
         str(path.relative_to(REPO_ROOT)): found
-        for path in (REPO_ROOT / 'src').rglob('*.py')
-        if (found := streaming_routes_using_the_request_session(path.read_text(encoding='utf-8')))
+        for path in spelling(
+            'DbSessionDep', REPO_ROOT / 'src'
+        )  # the annotation is spelled in the source
+        if (found := streaming_routes_using_the_request_session(source_text(path)))
     }
     assert offenders == {}
 

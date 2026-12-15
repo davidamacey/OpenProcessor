@@ -5,13 +5,15 @@ from __future__ import annotations
 import ast
 from pathlib import Path
 
+from _scan import parsed, spelling
+
 
 SRC = Path(__file__).resolve().parents[1] / 'src'
 
 
 def _imports(path: Path) -> set[str]:
     names: set[str] = set()
-    for node in ast.walk(ast.parse(path.read_text())):
+    for node in ast.walk(parsed(path)):
         if isinstance(node, ast.ImportFrom) and node.module:
             names.add(node.module)
             names.update(f'{node.module}.{a.name}' for a in node.names)
@@ -23,7 +25,7 @@ def _imports(path: Path) -> set[str]:
 def test_no_module_imports_the_event_hub() -> None:
     offenders = [
         str(p.relative_to(SRC))
-        for p in SRC.rglob('*.py')
+        for p in spelling('event_hub', SRC)  # an import spells the module it names
         if any(name.endswith('event_hub') for name in _imports(p))
     ]
     assert offenders == []

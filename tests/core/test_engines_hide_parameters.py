@@ -13,6 +13,7 @@ import ast
 from pathlib import Path
 
 import pytest
+from _scan import parsed, sources, text as source_text
 from sqlalchemy import create_engine
 from sqlalchemy.exc import StatementError
 
@@ -32,20 +33,18 @@ def _name(func: ast.expr) -> str | None:
 def _sources_naming_a_builder() -> list[tuple[Path, str]]:
     """The files that spell a builder's name: parsing is the cost of this scan at collection, and a call of
     ``create_engine`` cannot exist in a file whose text lacks the name."""
-    found = []
-    for folder in ('src', 'scripts'):
-        for path in sorted((ROOT / folder).rglob('*.py')):
-            text = path.read_text(encoding='utf-8')
-            if any(name in text for name in BUILDERS):
-                found.append((path, text))
-    return found
+    return [
+        (path, source_text(path))
+        for path in sources('src', 'scripts')
+        if any(name in source_text(path) for name in BUILDERS)
+    ]
 
 
 def _builder_calls() -> list[tuple[str, int, ast.Call]]:
     return [
         (str(path.relative_to(ROOT)), node.lineno, node)
-        for path, text in _sources_naming_a_builder()
-        for node in ast.walk(ast.parse(text))
+        for path, _ in _sources_naming_a_builder()
+        for node in ast.walk(parsed(path))
         if isinstance(node, ast.Call) and _name(node.func) in BUILDERS
     ]
 

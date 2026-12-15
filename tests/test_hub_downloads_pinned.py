@@ -15,6 +15,7 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
+from _scan import parsed, sources, text
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -33,12 +34,12 @@ SHA256 = re.compile(r'[0-9a-f]{64}')
 
 #: Where a model download can start: the exporters, the shell libraries, the side-car images, the app.
 SCANNED = (
-    *sorted((ROOT / 'export').rglob('*.py')),
+    *sources(ROOT / 'export'),
     *sorted((ROOT / 'export').rglob('*.sh')),
     *sorted((ROOT / 'scripts' / 'lib').glob('*.sh')),
-    *sorted((ROOT / 'docker').rglob('*.py')),
+    *sources(ROOT / 'docker'),
     *sorted((ROOT / 'docker').rglob('Dockerfile*')),
-    *sorted((ROOT / 'src').rglob('*.py')),
+    *sources(ROOT / 'src'),
     ROOT / 'Dockerfile',
 )
 
@@ -64,18 +65,18 @@ def test_the_scan_covers_the_download_paths() -> None:
 
 
 def test_no_download_follows_main() -> None:
-    followers = [
-        str(p.relative_to(ROOT))
-        for p in SCANNED
-        if '/resolve/main' in p.read_text(encoding='utf-8')
-    ]
+    followers = [str(p.relative_to(ROOT)) for p in SCANNED if '/resolve/main' in text(p)]
     assert followers == []
 
 
 def test_every_hub_call_names_a_revision() -> None:
     unpinned: list[str] = []
     for path in (p for p in SCANNED if p.suffix == '.py'):
-        for node in ast.walk(ast.parse(path.read_text(encoding='utf-8'))):
+        if not any(
+            name in text(path) for name in (*REVISION_CALLS, 'build_sam3_image_model')
+        ):  # a call spells its name
+            continue
+        for node in ast.walk(parsed(path)):
             if not isinstance(node, ast.Call):
                 continue
             name = _call_name(node)

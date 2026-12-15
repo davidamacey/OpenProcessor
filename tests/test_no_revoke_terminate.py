@@ -15,6 +15,8 @@ from __future__ import annotations
 import ast
 from pathlib import Path
 
+from _scan import spelling, text
+
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SCANNED_ROOTS = ('src', 'scripts')
@@ -62,8 +64,7 @@ def test_other_calls_are_not_flagged() -> None:
 def test_the_real_tree_never_calls_revoke() -> None:
     offenders = [
         f'{path.relative_to(REPO_ROOT)}:{line}'
-        for root in SCANNED_ROOTS
-        for path in (REPO_ROOT / root).rglob('*.py')
-        for line in revoke_calls(path.read_text(encoding='utf-8'))
+        for path in spelling('revoke', *SCANNED_ROOTS)
+        for line in revoke_calls(text(path))
     ]
     assert offenders == []

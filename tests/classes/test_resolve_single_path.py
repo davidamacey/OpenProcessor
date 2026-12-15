@@ -12,6 +12,8 @@ from __future__ import annotations
 import ast
 from pathlib import Path
 
+from _scan import parsed, sources, text
+
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 ITEM_LABEL_BUILDERS = frozenset({'human', 'imported', 'propagated'})
@@ -37,7 +39,9 @@ def _made_up(value: ast.expr) -> bool:
 def offenders(paths: list[Path]) -> list[str]:
     bad: list[str] = []
     for path in paths:
-        tree = ast.parse(path.read_text(encoding='utf-8'))
+        if 'ItemLabel' not in text(path):  # the builder is named in the source
+            continue
+        tree = parsed(path)
         bad.extend(
             f'{path.name}:{node.lineno}'
             for node in ast.walk(tree)
@@ -53,12 +57,7 @@ def _tree_paths() -> list[Path]:
         REPO_ROOT / 'src' / 'services' / 'classes',
         REPO_ROOT / 'src' / 'services' / 'curation' / 'class_label.py',
     )
-    return [
-        p
-        for root in ('src', 'scripts')
-        for p in (REPO_ROOT / root).rglob('*.py')
-        if not any(p.is_relative_to(s) for s in skip)
-    ]
+    return [p for p in sources('src', 'scripts') if not any(p.is_relative_to(s) for s in skip)]
 
 
 def test_a_planted_writer_with_made_up_names_fails(tmp_path: Path) -> None:

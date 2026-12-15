@@ -12,6 +12,8 @@ import ast
 from pathlib import Path
 from typing import Any
 
+from _scan import parsed, spelling
+
 
 SRC = Path(__file__).resolve().parents[1] / 'src'
 PRIMITIVES = {'Lock', 'Semaphore', 'BoundedSemaphore', 'Condition', 'Event'}
@@ -23,7 +25,7 @@ ALLOWED: set[tuple[str, str]] = set()
 
 def _module_level_primitives(path: Path) -> list[str]:
     found: list[Any] = []
-    for node in ast.parse(path.read_text(encoding='utf-8')).body:
+    for node in parsed(path).body:
         if not isinstance(node, ast.Assign | ast.AnnAssign):
             continue
         value = node.value
@@ -43,7 +45,7 @@ def _module_level_primitives(path: Path) -> list[str]:
 def test_no_module_level_asyncio_primitive_outside_the_allowlist() -> None:
     offenders = [
         f'{path.relative_to(SRC)}:{name}'
-        for path in sorted(SRC.rglob('*.py'))
+        for path in spelling('asyncio', SRC)  # the primitive is built as ``asyncio.<name>(...)``
         for name in _module_level_primitives(path)
         if (str(path.relative_to(SRC)), name) not in ALLOWED
     ]

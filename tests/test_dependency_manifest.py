@@ -34,6 +34,8 @@ import sys
 import tomllib
 from pathlib import Path
 
+from _scan import parsed, sources
+
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SRC_ROOT = REPO_ROOT / 'src'
@@ -210,9 +212,9 @@ def _collect_third_party_import_roots() -> dict[str, list[Path]]:
     """Return ``{import_root: [files that import it]}`` for every
     non-stdlib, non-local import root found anywhere under ``src/``."""
     roots: dict[str, list[Path]] = {}
-    for path in sorted(SRC_ROOT.rglob('*.py')):
+    for path in sources(SRC_ROOT):
         try:
-            tree = ast.parse(path.read_text(encoding='utf-8'), filename=str(path))
+            tree = parsed(path)
         except SyntaxError:
             continue
         visitor = _TopLevelImportVisitor()

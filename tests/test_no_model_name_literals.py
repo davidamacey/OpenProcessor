@@ -21,6 +21,8 @@ from __future__ import annotations
 import ast
 from pathlib import Path
 
+from _scan import parsed, sources, text
+
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
@@ -56,18 +58,19 @@ def _docstring_ids(tree: ast.AST) -> set[int]:
 
 def _iter_py_files() -> list[Path]:
     files: list[Path] = []
-    for root in _SCAN_ROOTS:
-        for path in (REPO_ROOT / root).rglob('*.py'):
-            rel = path.relative_to(REPO_ROOT).as_posix()
-            if any(rel.startswith(exempt) for exempt in _EXEMPT_DIRS):
-                continue
-            files.append(path)
+    for path in sources(*_SCAN_ROOTS):
+        rel = path.relative_to(REPO_ROOT).as_posix()
+        if any(rel.startswith(exempt) for exempt in _EXEMPT_DIRS):
+            continue
+        files.append(path)
     return files
 
 
 def _literal_hits(path: Path) -> list[str]:
     try:
-        tree = ast.parse(path.read_text(encoding='utf-8'), filename=str(path))
+        if not any(name in text(path) for name in _LITERALS):  # a literal is spelled in the source
+            return []
+        tree = parsed(path)
     except (SyntaxError, UnicodeDecodeError):
         return []
     docstring_ids = _docstring_ids(tree)

@@ -15,6 +15,7 @@ from typing import Any
 
 import numpy as np
 import pytest
+from _scan import parsed, spelling
 
 from src.services.curation import embedding_viz
 from src.services.curation.item_scores import job as scores_job
@@ -141,11 +142,10 @@ async def test_a_projection_write_is_one_upsert_per_chunk(monkeypatch: pytest.Mo
 def test_no_curation_service_discards_a_bulk_response() -> None:
     """An awaited ``.bulk(...)`` used as a bare statement drops the per-item errors."""
     import ast
-    from pathlib import Path
 
     offenders: list[str] = []
-    for path in sorted(Path('src/services/curation').rglob('*.py')):
-        for node in ast.walk(ast.parse(path.read_text())):
+    for path in spelling('bulk', 'src/services/curation'):  # the call spells its attribute
+        for node in ast.walk(parsed(path)):
             if not isinstance(node, ast.Expr):
                 continue
             call: ast.expr | None = node.value

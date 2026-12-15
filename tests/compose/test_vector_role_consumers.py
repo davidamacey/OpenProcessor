@@ -22,6 +22,7 @@ from functools import cache
 from typing import TYPE_CHECKING, Any
 
 import pytest
+from _scan import parsed, spelling, text
 
 from src.config.job_kinds import KINDS
 from tests.compose._helpers import REPO_ROOT, _load_yaml
@@ -79,7 +80,7 @@ def _bindings(node: ast.AST) -> dict[str, str]:
 @cache
 def _imports(path: Path) -> set[str]:
     """The ``src`` modules a file imports at any depth, but not those only under ``TYPE_CHECKING``."""
-    bound = _bindings(ast.parse(path.read_text(encoding='utf-8')))
+    bound = _bindings(parsed(path))
     return {module for name in bound.values() if (module := _module_of(name))}
 
 
@@ -114,10 +115,10 @@ def _handler_imports(tree: ast.Module, handler: str) -> set[str]:
 def _vector_modules() -> set[str]:
     """The modules that open the role: every ``src`` file that calls the engine factory."""
     opened = set()
-    for source in (REPO_ROOT / 'src').rglob('*.py'):
+    for source in spelling(ENGINE_FACTORY, REPO_ROOT / 'src'):
         if source.name == 'engine.py' and source.parent.name == 'db':
             continue
-        if re.search(rf'\b{ENGINE_FACTORY}\(', source.read_text(encoding='utf-8')):
+        if re.search(rf'\b{ENGINE_FACTORY}\(', text(source)):
             opened.add(source.relative_to(REPO_ROOT).with_suffix('').as_posix().replace('/', '.'))
     return opened
 
@@ -138,7 +139,7 @@ def _reaches(starts: set[str], targets: set[str]) -> bool:
 
 def _registered(path: Path) -> list[tuple[str, str]]:
     """``(job kind, handler function name)`` of each ``register_job`` call of a task module."""
-    tree = ast.parse(path.read_text(encoding='utf-8'))
+    tree = parsed(path)
     return [
         (str(node.args[0].value), ast.unparse(node.args[1]))
         for node in ast.walk(tree)
@@ -155,7 +156,7 @@ def _vector_queues() -> dict[str, str]:
     targets = _vector_modules()
     queues: dict[str, str] = {}
     for task in sorted((REPO_ROOT / 'src/tasks').glob('*.py')):
-        tree = ast.parse(task.read_text(encoding='utf-8'))
+        tree = parsed(task)
         for kind, handler in _registered(task):
             if _reaches(_handler_imports(tree, handler), targets):
                 queues.setdefault(str(KINDS[kind].queue), kind)

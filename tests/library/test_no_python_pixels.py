@@ -13,6 +13,7 @@ import ast
 from pathlib import Path
 
 import pytest
+from _scan import sources, text
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -51,8 +52,12 @@ FORBIDDEN_CALLS = frozenset(
 ALLOWED_PIL_NAMES = frozenset({'Image', 'ImageDraw', 'ImageFont'})
 
 
+#: What a finding spells: a decoder module, PIL, or a forbidden dotted call.
+_SPELLINGS = (*DECODER_MODULES, 'PIL', *FORBIDDEN_CALLS)
+
+
 def _sources() -> list[Path]:
-    return sorted(p for tree in TREES for p in (ROOT / tree).rglob('*.py'))
+    return list(sources(*TREES))
 
 
 def _dotted(node: ast.expr) -> str:
@@ -94,7 +99,7 @@ def test_the_two_trees_open_no_picture() -> None:
     bad = {
         str(path.relative_to(ROOT)): hits
         for path in sources
-        if (hits := findings(path.read_text(encoding='utf-8')))
+        if any(word in text(path) for word in _SPELLINGS) and (hits := findings(text(path)))
     }
     assert bad == {}
 

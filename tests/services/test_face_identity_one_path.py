@@ -18,6 +18,7 @@ import re
 from pathlib import Path
 
 import pytest
+from _scan import parsed, sources, text
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -120,11 +121,19 @@ def _uses(tree: ast.AST) -> set[str]:
 
 def _modules() -> dict[str, set[str]]:
     out = {}
-    for path in sorted(SRC.rglob('*.py')):
+    spelled = (
+        'entity_edges',
+        'entityedge',
+        EDGE_WRITER,
+        *DECIDERS,
+    )  # the SQL is matched without case
+    for path in sources(SRC):
         rel = path.relative_to(ROOT).as_posix()
         if rel.startswith('src/db/migrations/'):
             continue  # the schema's history writes no face edge at run time
-        used = _uses(ast.parse(path.read_text(encoding='utf-8'), filename=rel))
+        if not any(word in text(path).lower() for word in spelled):
+            continue
+        used = _uses(parsed(path))
         if used:
             out[rel] = used
     return out

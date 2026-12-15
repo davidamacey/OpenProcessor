@@ -8,6 +8,8 @@ import subprocess
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from _scan import parsed, sources, spelling
+
 from src.config.queue import TaskQueues
 from src.tasks import app as tasks_app
 
@@ -53,12 +55,11 @@ TAG_KEY = re.compile(
 )
 
 
-def _modules() -> dict[str, ast.Module]:
+def _modules(needle: str | None = None) -> dict[str, ast.Module]:
+    """The parsed modules of ``src``; with ``needle`` only those whose text spells it (the rest cannot match)."""
     root = SRC.parent
-    return {
-        p.relative_to(root).as_posix(): ast.parse(p.read_text(encoding='utf-8'))
-        for p in SRC.rglob('*.py')
-    }
+    paths = sources(SRC) if needle is None else spelling(needle, SRC)
+    return {p.relative_to(root).as_posix(): parsed(p) for p in paths}
 
 
 def _imports(tree: ast.Module) -> set[str]:
@@ -73,7 +74,7 @@ def _imports(tree: ast.Module) -> set[str]:
 
 
 def test_only_the_export_writer_talks_to_exiftool_and_only_the_export_imports_it() -> None:
-    modules = _modules()
+    modules = _modules('exiftool')
     uses_package = {
         name
         for name, tree in modules.items()
@@ -91,7 +92,7 @@ def test_only_the_export_writer_talks_to_exiftool_and_only_the_export_imports_it
 def test_no_python_module_starts_an_exiftool_process_of_its_own() -> None:
     offenders = [
         f'{name}:{node.lineno}'
-        for name, tree in _modules().items()
+        for name, tree in _modules('exiftool').items()
         if name != WRITER
         for node in ast.walk(tree)
         if isinstance(node, ast.Constant) and node.value == 'exiftool'
