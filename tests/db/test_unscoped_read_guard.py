@@ -84,9 +84,9 @@ async def test_a_read_inside_each_scope_helper_passes(bound_async_engine) -> Non
     project = uuid.uuid4()
     factory = async_session_factory()
     async with factory() as session, project_tx(session, project):
-        await session.execute(_PROTECTED_READ)
+        assert (await session.execute(_PROTECTED_READ)).scalar_one() == 0
     async with factory() as session, deployment_tx(session, 'guard test'):
-        await session.execute(_PROTECTED_READ)
+        assert (await session.execute(_PROTECTED_READ)).scalar_one() >= 0
 
 
 @pytest.mark.asyncio
@@ -96,7 +96,7 @@ async def test_the_scope_holds_after_a_commit_and_the_auto_begin_after_it(
     async with async_session_factory()() as session, project_tx(session, uuid.uuid4()):
         await session.execute(text('SELECT 1'))
         await session.commit()
-        await session.execute(_PROTECTED_READ)
+        assert (await session.execute(_PROTECTED_READ)).scalar_one() == 0
 
 
 @pytest.mark.asyncio
@@ -113,8 +113,10 @@ async def test_a_connection_opened_beside_the_session_has_no_scope(bound_async_e
 @pytest.mark.asyncio
 async def test_a_statement_on_an_unprotected_table_needs_no_scope(bound_async_engine) -> None:
     async with async_session_factory()() as session:
-        await session.execute(text('SELECT 1'))
-        await session.execute(text('SELECT count(*) FROM alembic_version'))
+        assert (await session.execute(text('SELECT 1'))).scalar_one() == 1
+        assert (
+            await session.execute(text('SELECT count(*) FROM alembic_version'))
+        ).scalar_one() == 1
 
 
 def test_the_sync_engine_of_a_job_child_is_guarded_too(pg_env) -> None:

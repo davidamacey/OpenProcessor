@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any
 
 import psycopg
 import pytest
+from _fakes import as_target_row
 
 from src.clients.restic import Snapshot
 from src.services.backup import reconcile, retention
@@ -101,7 +102,7 @@ async def test_a_prune_over_forty_nights_keeps_the_points_the_policy_keeps_and_t
     assert first.added == DAYS
 
     target = SimpleNamespace(target_key=key, keep_daily=KEEP_DAILY, keep_weekly=0, keep_monthly=0)
-    result = await retention.prune(target, repository)  # type: ignore[arg-type]
+    result = await retention.prune(as_target_row(target), repository)
 
     assert repository.unlocked == 1
     assert result.forgotten_rows == DAYS - KEEP_DAILY

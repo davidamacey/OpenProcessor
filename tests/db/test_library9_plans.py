@@ -36,7 +36,6 @@ from typing import Any
 import _library_query_seed as seed
 import psycopg
 import pytest
-from _app_plan import app_explain
 from _library9_frame import (
     LIBRARY_TABLES,
     library_frame,
@@ -265,12 +264,11 @@ UTILITY_MEMBER_EVERY = 200
 photos in a hundred are utility photos, as in a library people shoot rather than scan."""
 
 
-def _rule_plan(conn: Any, project: Any, field: str, value: bool) -> str:
+def _rule_statement(project: Any, field: str, value: bool) -> tuple[str, dict[str, Any]]:
     rule = {'match': 'all', 'rules': [{'field': field, 'op': 'is', 'value': value}]}
     scope = LibraryScope(project_id=project, location_policy='store')
     built = query.build(scope, query.ListSpec(LibraryFilterSpec(), rule=rule))
-    sql, params = built.statement('v', None, 201)
-    return _explain(conn, sql, params)
+    return built.statement('v', None, 201)
 
 
 def _assert_probes_by_index(plan: str, index: str) -> None:
@@ -284,7 +282,7 @@ def test_not_in_album_probes_the_photos_memberships_by_the_subject_index(
     library_planner, value: bool
 ) -> None:
     conn, project = library_planner
-    plan = _rule_plan(conn, project, 'not_in_album', value)
+    plan = _explain(conn, *_rule_statement(project, 'not_in_album', value))
     assert 'ix_photo_state_taken' in plan, plan
     _assert_probes_by_index(plan, 'ix_membership_state_subject')
 
@@ -320,7 +318,7 @@ def test_has_keyword_probes_the_photos_memberships_by_the_subject_index(
     library_planner, value: bool
 ) -> None:
     conn, project = library_planner
-    plan = _rule_plan(conn, project, 'has_keyword', value)
+    plan = _explain(conn, *_rule_statement(project, 'has_keyword', value))
     assert 'ix_photo_state_taken' in plan, plan
     _assert_probes_by_index(plan, 'ix_membership_state_subject')
 
@@ -373,7 +371,7 @@ def test_utility_reads_the_memberships_of_the_utility_meanings_by_index(
     of ``membership_state`` instead of being probed photo by photo. Either way the work is bounded by the
     utility members and the page walks the timeline index; nothing is read in sequence."""
     conn, project = utility_library
-    plan = _rule_plan(conn, project, 'utility', value)
+    plan = _explain(conn, *_rule_statement(project, 'utility', value))
     assert 'ix_photo_state_taken' in plan, plan
     assert re.search(
         r'Index (Only )?Scan using (ix_membership_state_\w+|pk_membership_state)', plan
@@ -442,19 +440,13 @@ def test_j1_the_claim_reads_the_row_by_key_and_the_hold_by_its_key(planner) -> N
     assert 'Seq Scan on jobs' not in found, found
 
 
-def _deployment_plan(conn: Any, statement: Any, values: dict[str, Any]) -> str:
-    """The plan of a job statement that acts for every library: the application role in deployment scope."""
-    rows = app_explain(conn, 'EXPLAIN ' + _named(statement), values, project=None)
-    return '\n'.join(r[0] for r in rows.fetchall())
-
-
 @pytest.mark.parametrize('rule', ['_SELECT_UNDISPATCHED', '_FAIL_QUEUE_WAIT'])
 def test_j1_the_reaper_rules_c_and_d_read_the_queued_index(planner, rule: str) -> None:
     conn, params = planner
     named = {**params, 'after': 120, 'batch': 200, 'exempt': ['library_erasure']}
     with queued_backlog(conn, params['p']):
-        found = _deployment_plan(
-            conn, getattr(jobs_reaper, rule), named
+        found = explain(
+            conn, _named(getattr(jobs_reaper, rule)), named, project=None
         )  # the reaper acts for every library
     assert 'ix_jobs_queued' in found, found
     assert 'Seq Scan on jobs' not in found, found
@@ -497,15 +489,20 @@ def test_j1_clear_failed_reads_the_project_and_kind_index(planner, pg) -> None:
 def test_j1_a_resume_restarts_the_waits_of_the_queued_jobs_by_the_queued_index(planner) -> None:
     conn, params = planner
     with queued_backlog(conn, params['p']):
-        found = _deployment_plan(conn, queue_controls._RESTART_WAITS, {'queue': 'library'})
+        found = explain(
+            conn, _named(queue_controls._RESTART_WAITS), {'queue': 'library'}, project=None
+        )
     assert 'ix_jobs_queued' in found, found
     assert 'Seq Scan on jobs' not in found, found
 
 
 def test_j1_a_hold_reads_the_running_jobs_of_a_queue_by_the_live_index(planner) -> None:
     conn, _params = planner
-    found = _deployment_plan(
-        conn, queue_controls._RUNNING, {'queue': 'library', 'cap': queue_controls.RUNNING_CAP}
+    found = explain(
+        conn,
+        _named(queue_controls._RUNNING),
+        {'queue': 'library', 'cap': queue_controls.RUNNING_CAP},
+        project=None,
     )
     assert 'ix_jobs_live' in found, found
     assert 'Seq Scan on jobs' not in found, found

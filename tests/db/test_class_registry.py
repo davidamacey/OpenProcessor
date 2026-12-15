@@ -223,7 +223,9 @@ async def test_a_rolled_back_rename_leaves_the_name(project) -> None:
         await _in_tx(project, rename_then_fail)
 
     async def check(s):
-        return (await repo.get_class(s, project, a)).name  # type: ignore[union-attr]
+        found = await repo.get_class(s, project, a)
+        assert found is not None
+        return found.name
 
     assert await _in_tx(project, check) == 'a'
 

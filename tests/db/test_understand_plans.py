@@ -10,8 +10,8 @@ from __future__ import annotations
 import re
 
 import pytest
-from _app_plan import app_explain, as_app
-from _site_plan import assert_plan, plan_of_call
+from _app_plan import as_app
+from _site_plan import assert_plan, explain, plan_of_call
 from fixtures.seed_cache import Seed, seed_handle
 
 from src.db.repos import jobs_reaper, library_vocabulary_reads as vocabulary
@@ -20,7 +20,7 @@ from src.db.repos.library_search_reads import SuggestView
 
 pytestmark = pytest.mark.db
 
-__all__ = ['app_explain', 'as_app']
+__all__ = ['as_app']
 
 
 # --- lane B10a: the two indexes of revision 0032 ----------------------------------------------------------
@@ -186,36 +186,34 @@ def seeded_conn(pg):
         yield conn, uuid.UUID(handle['project'])
 
 
-def _plan(conn, statement, params, project):
-    rows = app_explain(conn, 'EXPLAIN ' + statement, params, project=project)
-    return '\n'.join(r[0] for r in rows.fetchall())
-
-
-def _explained(seeded_conn, statement: str, extra: dict, *, view=()) -> str:
-    conn, project = seeded_conn
-    return _plan(conn, _psycopg(statement), {'project': project, **extra}, project)
-
-
 def _no_scan_of(found: str, *tables: str) -> None:
     for table in tables:
         assert f'Seq Scan on {table}' not in found, found
 
 
 def test_u1_the_named_people_walk_the_people_list_index(seeded_conn) -> None:
-    found = _explained(
-        seeded_conn,
-        vocabulary.people_sql(()),
-        {'names': NAMES, 'exclude': [], 'n': vocabulary.NAME_LIMIT},
+    found = explain(
+        seeded_conn[0],
+        _psycopg(vocabulary.people_sql(())),
+        {'project': seeded_conn[1], 'names': NAMES, 'exclude': [], 'n': vocabulary.NAME_LIMIT},
+        project=seeded_conn[1],
     )
     assert 'ix_entity_state_list' in found, found
     _no_scan_of(found, 'entity_state')
 
 
 def test_u1_the_people_under_a_hide_rule_keep_the_index(seeded_conn) -> None:
-    found = _explained(
-        seeded_conn,
-        vocabulary.people_sql(('s.trashed_at IS NULL',)),
-        {'names': NAMES, 'exclude': [1], 'n': 40, 'owning': ['assigned', 'confirmed']},
+    found = explain(
+        seeded_conn[0],
+        _psycopg(vocabulary.people_sql(('s.trashed_at IS NULL',))),
+        {
+            'project': seeded_conn[1],
+            'names': NAMES,
+            'exclude': [1],
+            'n': 40,
+            'owning': ['assigned', 'confirmed'],
+        },
+        project=seeded_conn[1],
     )
     assert 'ix_entity_state_list' in found, found
     _no_scan_of(found, 'entity_state')
@@ -247,21 +245,17 @@ def _photo_places_rows_read(found: str) -> int:
     return total
 
 
-def _analysed(seeded_conn, view=()) -> str:
-    conn, project = seeded_conn
-    rows = app_explain(
-        conn,
-        'EXPLAIN (ANALYZE, TIMING OFF) ' + _psycopg(vocabulary.places_sql(view)),
-        {'project': project, **PLACE_BINDS},
-        project=project,
-    )
-    return '\n'.join(r[0] for r in rows.fetchall())
-
-
 def test_u2_the_towns_come_from_the_projects_places_to_the_town_table_by_key(seeded_conn) -> None:
     """Audit F4: a group over the photos reads every one of the project's 250,000 entries; the walk reads
     one per held town (500, plus a few countries) and the capped counts of the matched names."""
-    found = _analysed(seeded_conn)
+    found = explain(
+        seeded_conn[0],
+        _psycopg(vocabulary.places_sql(())),
+        {'project': seeded_conn[1], **PLACE_BINDS},
+        project=seeded_conn[1],
+        analyze=True,
+        timing=False,
+    )
     assert 'ix_photo_places_filter' in found, found
     assert 'pk_geo_places' in found, found
     _no_scan_of(found, 'photo_places', 'geo_places')
@@ -272,7 +266,14 @@ def test_u2_the_towns_come_from_the_projects_places_to_the_town_table_by_key(see
 
 
 def test_u2_the_towns_under_a_hide_rule_read_the_photo_state_by_key(seeded_conn) -> None:
-    found = _analysed(seeded_conn, ('s.trashed_at IS NULL',))
+    found = explain(
+        seeded_conn[0],
+        _psycopg(vocabulary.places_sql(('s.trashed_at IS NULL',))),
+        {'project': seeded_conn[1], **PLACE_BINDS},
+        project=seeded_conn[1],
+        analyze=True,
+        timing=False,
+    )
     assert 'pk_photo_state' in found, found
     _no_scan_of(found, 'photo_places', 'geo_places', 'photo_state')
     read = _photo_places_rows_read(found)
@@ -326,19 +327,25 @@ def test_u3_the_alias_lookup_reads_the_alias_table_by_its_key(seeded_conn) -> No
     30,000 rows; the held regions are read once for both the name and the alias match."""
     conn, project = seeded_conn
     binds = {**PLACE_BINDS, 'project': project, 'names': ['sunny three', 'solo alias']}
-    rows = app_explain(
+    found = explain(
         conn,
-        'EXPLAIN (ANALYZE, TIMING OFF) ' + _psycopg(vocabulary.places_sql(())),
+        _psycopg(vocabulary.places_sql(())),
         binds,
         project=project,
+        analyze=True,
+        timing=False,
     )
-    found = '\n'.join(r[0] for r in rows.fetchall())
     assert 'pk_geo_place_aliases' in found, found
     _no_scan_of(found, 'geo_place_aliases', 'geo_places', 'photo_places')
 
 
 def test_u4_the_camera_pairs_are_an_index_only_scan_of_the_camera_index(seeded_conn) -> None:
-    found = _explained(seeded_conn, vocabulary._CAMERA_PAIRS.text, {'cap': 2_000})
+    found = explain(
+        seeded_conn[0],
+        _psycopg(vocabulary._CAMERA_PAIRS.text),
+        {'project': seeded_conn[1], 'cap': 2_000},
+        project=seeded_conn[1],
+    )
     assert 'Index Only Scan using ix_photo_capture_camera on photo_capture' in found, found
     _no_scan_of(found, 'photo_capture')
 
@@ -346,14 +353,16 @@ def test_u4_the_camera_pairs_are_an_index_only_scan_of_the_camera_index(seeded_c
 def test_u4b_the_pairs_in_view_probe_the_camera_index_and_the_photo_state_by_key(
     seeded_conn,
 ) -> None:
-    found = _explained(
-        seeded_conn,
-        vocabulary.cameras_in_view_sql(()),
+    found = explain(
+        seeded_conn[0],
+        _psycopg(vocabulary.cameras_in_view_sql(())),
         {
+            'project': seeded_conn[1],
             'makes': ['MAKE-1', 'MAKE-2'],
             'models': ['MODEL-1', 'MODEL-2'],
             'count_cap': vocabulary.CAMERA_COUNT_CAP,
         },
+        project=seeded_conn[1],
     )
     assert 'ix_photo_capture_camera' in found, found
     assert 'pk_photo_state' in found, found
@@ -362,14 +371,22 @@ def test_u4b_the_pairs_in_view_probe_the_camera_index_and_the_photo_state_by_key
 
 def test_u5_the_albums_and_the_keywords_walk_the_list_index(seeded_conn) -> None:
     for statement in (vocabulary.albums_sql(()), vocabulary.keywords_sql(())):
-        found = _explained(seeded_conn, statement, {'names': NAMES, 'n': 40})
+        found = explain(
+            seeded_conn[0],
+            _psycopg(statement),
+            {'project': seeded_conn[1], 'names': NAMES, 'n': 40},
+            project=seeded_conn[1],
+        )
         assert 'ix_entity_state_list' in found, found
         _no_scan_of(found, 'entity_state')
 
 
 def test_u6_the_classes_are_read_by_their_project_key(seeded_conn) -> None:
-    found = _explained(
-        seeded_conn, vocabulary._CLASSES.text, {'names': NAMES, 'hidden': [], 'n': 40}
+    found = explain(
+        seeded_conn[0],
+        _psycopg(vocabulary._CLASSES.text),
+        {'project': seeded_conn[1], 'names': NAMES, 'hidden': [], 'n': 40},
+        project=seeded_conn[1],
     )
     assert 'pk_project_classes' in found, found
     _no_scan_of(found, 'project_classes')
@@ -377,7 +394,9 @@ def test_u6_the_classes_are_read_by_their_project_key(seeded_conn) -> None:
 
 def test_h1_the_home_latitude_is_read_by_the_towns_key(seeded_conn) -> None:
     conn, project = seeded_conn
-    found = _plan(conn, _psycopg(vocabulary._HOME_LATITUDE.text), {'id': GEO_BASE + 5}, project)
+    found = explain(
+        conn, _psycopg(vocabulary._HOME_LATITUDE.text), {'id': GEO_BASE + 5}, project=project
+    )
     assert 'pk_geo_places' in found, found
 
 
@@ -392,7 +411,9 @@ def test_j2_the_clear_of_short_lived_results_reads_the_result_age_index(seeded_c
         'age': dt.timedelta(hours=1),
         'batch': jobs_reaper.BATCH,
     }
-    found = _plan(conn, _psycopg(jobs_reaper.CLEAR_SHORT_LIVED_RESULTS.text), params, None)
+    found = explain(
+        conn, _psycopg(jobs_reaper.CLEAR_SHORT_LIVED_RESULTS.text), params, project=None
+    )
     assert 'ix_jobs_result_age' in found, found
     assert 'Seq Scan on jobs' not in found, found
 

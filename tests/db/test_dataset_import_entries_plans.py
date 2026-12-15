@@ -73,10 +73,6 @@ def seeded(pg):
         yield conn, project, ids[0]
 
 
-def _nodes(conn: Any, project: Any, statement: Any) -> list[dict[str, Any]]:
-    return plan_nodes(conn, Statement(*compiled(statement)), project)
-
-
 @pytest.mark.parametrize('after', [None, ['img/010000.jpg']])
 @pytest.mark.parametrize('split', [None, 'test'])
 def test_a_page_of_entries_reads_the_import_by_its_primary_key_without_offset(
@@ -94,7 +90,7 @@ def test_a_page_of_entries_reads_the_import_by_its_primary_key_without_offset(
         )
     )
     [statement] = recorder.statements
-    nodes = _nodes(conn, project, statement)
+    nodes = plan_nodes(conn, Statement(*compiled(statement)), project)
     scans = [n for n in nodes if n.get('Relation Name') == 'dataset_import_images']
     assert scans, nodes
     for node in scans:
@@ -123,7 +119,7 @@ def test_the_first_page_counts_the_import_by_its_primary_key(seeded) -> None:
     counter = _Count()
     asyncio.run(entry_total(cast('AsyncSession', counter), import_id, EntryFilter()))
     [statement] = counter.statements
-    nodes = _nodes(conn, project, statement)
+    nodes = plan_nodes(conn, Statement(*compiled(statement)), project)
     scans = [n for n in nodes if n.get('Relation Name') == 'dataset_import_images']
     assert scans, nodes
     assert all(n['Node Type'] != 'Seq Scan' for n in scans), nodes

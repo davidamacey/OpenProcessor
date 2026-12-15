@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 import psycopg
 import pytest
 from _rls_seed import ids, seed_project
+from _storage_seed import scalar
 from psycopg import errors
 
 from src.domain import job_states as js
@@ -194,12 +195,13 @@ def test_an_engine_row_without_an_input_contract_is_refused(pg, world) -> None:
 
 def test_a_job_attempt_may_end_yielded(pg, world) -> None:
     with psycopg.connect(pg.conninfo('super')) as conn:
-        conn.execute(
+        stored = conn.execute(
             'INSERT INTO job_attempts (job_id, attempt, fencing_token, owner, outcome) '
-            "VALUES (%s, 7, 1, 'w', 'yielded')",
+            "VALUES (%s, 7, 1, 'w', 'yielded') RETURNING outcome",
             (world['deployment_job'],),
-        )
+        ).fetchone()
         conn.rollback()
+    assert stored == ('yielded',)
 
 
 @pytest.mark.parametrize(
@@ -297,8 +299,6 @@ def test_deleting_the_document_still_cascades_to_its_revisions(pg, world, docume
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
         conn.execute('DELETE FROM config_documents WHERE id = %s', (document,))
         assert (
-            conn.execute(  # type: ignore[index]
-                'SELECT count(*) FROM config_revisions WHERE config_id = %s', (document,)
-            ).fetchone()[0]
+            scalar(conn, 'SELECT count(*) FROM config_revisions WHERE config_id = %s', (document,))
             == 0
         )

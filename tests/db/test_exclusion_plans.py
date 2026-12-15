@@ -23,11 +23,11 @@ from typing import TYPE_CHECKING, Any
 
 import _library_people_seed as seed
 import pytest
-from _app_plan import APP_ROLE, app_plan_with_bodies
+from _app_plan import APP_ROLE
 from _library_people_seed import SEED_TIMEOUT_S, text_world
 from _people_handle import PEOPLE_TABLES, people_from_handle, people_handle
 from _research_seed import make_profile
-from _site_plan import Statement, compiled, connect, plan_nodes, plan_of, run_pg
+from _site_plan import Statement, compiled, connect, explain, plan_nodes, plan_of, run_pg
 from fixtures.seed_cache import Seed, seed_handle
 
 from src.db.queries.item_filter.scope import Binder
@@ -308,7 +308,7 @@ def test_each_exclusion_statement_uses_its_index_and_never_scans_a_probed_table(
     params = {**base, **_rebound(bound, base['p'], base['k']), 'limit': 101}
     if 'public.op_' in statement:
         # a definer function reads the index for the bound project: its body's plan is read too
-        plan = app_plan_with_bodies(conn, statement, params, project=base['p'])
+        plan = explain(conn, statement, params, project=base['p'], bodies=True)
     else:
         plan = plan_of(conn, statement, params)
     assert any(i in plan for i in index.split('|')), f'{case}: none of {index} is used:\n{plan}'

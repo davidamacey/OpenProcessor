@@ -17,16 +17,15 @@ With ``OP_CH2_SEED_PROJECT`` the gate's project is read as it is.
 
 from __future__ import annotations
 
-import asyncio
 import os
 import uuid
 from typing import TYPE_CHECKING, Any
 
 import psycopg
 import pytest
-from _item_read_support import PlanSession
+from _site_plan import run
 from _storage_seed import analyser
-from _vector_world import WORLD_TABLES, _More, search_world_seed
+from _vector_world import WORLD_TABLES, search_world_seed
 from fixtures.seed_cache import Seed, seed_handle
 
 from src.db.queries.label_op_where import accept_bar, accept_where, adoptable_where
@@ -43,16 +42,6 @@ SEED_PROJECT = os.environ.get('OP_CH2_SEED_PROJECT', '')
 NAMES = 40
 BAR = 0.95
 SOURCES = ['detector']
-
-
-class _Result(_More):
-    def scalar(self) -> Any:
-        return self._rows.scalar_one()
-
-
-class _Session(PlanSession):
-    async def execute(self, statement: Any, params: Any = None) -> Any:
-        return _Result(await super().execute(statement, params))
 
 
 def _seed(conn: psycopg.Connection[Any]) -> dict[str, Any]:
@@ -118,18 +107,11 @@ def planner(pg: PgDatabase) -> Any:
         yield conn, uuid.UUID(seed_handle(pg, PG_SEED)['project'])
 
 
-def _run(conn: psycopg.Connection[Any], read: Any) -> tuple[Any, list[str]]:
-    session = _Session(conn)
-    try:
-        found = asyncio.run(read(session))
-    finally:
-        conn.execute('ROLLBACK')
-    return found, session.plans
-
-
 def test_the_census_is_a_loose_index_scan_of_the_class_name_index(planner: Any) -> None:
     conn, project = planner
-    found, plans = _run(conn, lambda s: detector_names(s, project, limit=5000))
+    found, plans = run(
+        conn, project, lambda s: detector_names(s, project, limit=5000), entities=True
+    )
     if not SEED_PROJECT:
         assert found == sorted(f'n{i}' for i in range(NAMES))
     plan = plans[0]
@@ -139,12 +121,16 @@ def test_the_census_is_a_loose_index_scan_of_the_class_name_index(planner: Any) 
 
 def test_the_adoptable_counts_and_ids_read_the_class_index(planner: Any) -> None:
     conn, project = planner
-    found, plans = _run(conn, lambda s: adoptable_by_name(s, project, limit=5000))
+    found, plans = run(
+        conn, project, lambda s: adoptable_by_name(s, project, limit=5000), entities=True
+    )
     if not SEED_PROJECT:
         assert len(found) == NAMES
-    _ids, id_plans = _run(
+    _ids, id_plans = run(
         conn,
+        project,
         lambda s: selection_crop_ids(s, project, adoptable_where(['n1', 'n2', 'n3']), limit=20_000),
+        entities=True,
     )
     for plan in (plans[0], id_plans[0]):
         assert 'Seq Scan on item_state' not in plan, plan
@@ -155,8 +141,12 @@ def test_the_adoptable_counts_and_ids_read_the_class_index(planner: Any) -> None
 def test_the_accept_counts_and_ids_read_the_review_confidence_index(planner: Any) -> None:
     conn, project = planner
     where = accept_where(BAR, SOURCES)
-    counts, count_plans = _run(conn, lambda s: selection_class_counts(s, project, where, top=5000))
-    ids, id_plans = _run(conn, lambda s: selection_crop_ids(s, project, where, limit=20_000))
+    counts, count_plans = run(
+        conn, project, lambda s: selection_class_counts(s, project, where, top=5000), entities=True
+    )
+    ids, id_plans = run(
+        conn, project, lambda s: selection_crop_ids(s, project, where, limit=20_000), entities=True
+    )
     if not SEED_PROJECT:
         assert counts
         assert ids
@@ -167,7 +157,12 @@ def test_the_accept_counts_and_ids_read_the_review_confidence_index(planner: Any
 
 def test_the_held_back_counts_hold_no_sequential_scan_of_the_project(planner: Any) -> None:
     conn, project = planner
-    held, plans = _run(conn, lambda s: accept_held_back(s, project, accept_bar(BAR, SOURCES)))
+    held, plans = run(
+        conn,
+        project,
+        lambda s: accept_held_back(s, project, accept_bar(BAR, SOURCES)),
+        entities=True,
+    )
     if not SEED_PROJECT:
         assert held.excluded > 0
         assert held.holdout > 0
@@ -181,5 +176,5 @@ def test_a_project_the_world_does_not_hold_answers_empty(planner: Any) -> None:
         pytest.skip('the gate reads one project as it is')
     conn, _project = planner
     nobody = uuid.uuid4()
-    names, _ = _run(conn, lambda s: detector_names(s, nobody, limit=10))
+    names, _ = run(conn, nobody, lambda s: detector_names(s, nobody, limit=10), entities=True)
     assert names == []

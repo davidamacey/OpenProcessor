@@ -20,7 +20,7 @@ import pytest
 from _plan_seed import claims, library, neighbour
 from _research_seed import make_project
 from _site_plan import assert_plan, connect, plan_of
-from _storage_seed import analyser, detection, item, photo, wire
+from _storage_seed import analyser, box4, detection, item, photo, wire
 from fixtures.seed_cache import Seed, seed_handle
 
 from src.config.project_context import current_project
@@ -217,7 +217,7 @@ def test_an_item_drawn_on_a_photo_whose_items_are_held_out_is_held_out_too(
             crop_id=seeded.detected_crop,
             photo_key=seeded.photo_key,
             frame=1,
-            bbox=tuple(BOX),  # type: ignore[arg-type]
+            bbox=box4(BOX),
         )
         async with async_session_factory()() as session, project_tx(session, seeded.project):
             await apply(

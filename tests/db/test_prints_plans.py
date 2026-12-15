@@ -25,7 +25,6 @@ from typing import Any
 import _library_query_seed as seed
 import psycopg
 import pytest
-from _app_plan import app_explain
 from _library9_frame import advance_identities
 from _plan_seed import analyse
 from _research_seed import make_project
@@ -146,10 +145,7 @@ def planner(pg):
 
 def test_p1_the_list_of_documents_uses_the_recent_index(planner) -> None:
     conn, params = planner
-    found = _plan(
-        conn, params['p'], print_documents.LIST_SQL,
-        {'project': params['p'], 'after': print_documents.NO_CURSOR, 'limit': 50},
-    )  # fmt: skip
+    found = plan_of(conn, print_documents.LIST_SQL.text, {'project': params['p'], 'after': print_documents.NO_CURSOR, 'limit': 50}, project=params['p'])  # fmt: skip
     assert 'ix_print_documents_recent' in found, found
     assert 'Seq Scan on print_documents' not in found, found
     assert 'ix_print_outputs_document' in found, found
@@ -157,10 +153,7 @@ def test_p1_the_list_of_documents_uses_the_recent_index(planner) -> None:
 
 def test_p1_the_next_page_of_the_list_reads_the_same_index(planner) -> None:
     conn, params = planner
-    found = _plan(
-        conn, params['p'], print_documents.LIST_SQL,
-        {'project': params['p'], 'after': 30_000, 'limit': 50},
-    )  # fmt: skip
+    found = plan_of(conn, print_documents.LIST_SQL.text, {'project': params['p'], 'after': 30_000, 'limit': 50}, project=params['p'])  # fmt: skip
     assert 'ix_print_documents_recent' in found, found
     assert 'Seq Scan on print_documents' not in found, found
 
@@ -168,8 +161,11 @@ def test_p1_the_next_page_of_the_list_reads_the_same_index(planner) -> None:
 def test_p2_one_document_by_its_wire_id_uses_the_unique_key(planner) -> None:
     conn, params = planner
     for statement in (print_documents.LOAD_SQL, print_documents.HEAD_SQL):
-        found = _plan(
-            conn, params['p'], statement, {'project': params['p'], 'print_id': params['print_id']}
+        found = plan_of(
+            conn,
+            statement.text,
+            {'project': params['p'], 'print_id': params['print_id']},
+            project=params['p'],
         )
         assert 'uq_print_documents_print_id' in found, found
         assert 'Seq Scan on print_documents' not in found, found
@@ -177,33 +173,24 @@ def test_p2_one_document_by_its_wire_id_uses_the_unique_key(planner) -> None:
 
 def test_p3_the_members_of_a_set_of_documents_use_the_primary_key(planner) -> None:
     conn, params = planner
-    found = _plan(
-        conn, params['p'], print_documents.MEMBERS_SQL,
-        {'project': params['p'], 'keys': params['keys']},
-    )  # fmt: skip
+    found = plan_of(conn, print_documents.MEMBERS_SQL.text, {'project': params['p'], 'keys': params['keys']}, project=params['p'])  # fmt: skip
     assert 'pk_print_members' in found, found
     assert 'Seq Scan on print_members' not in found, found
 
 
 def test_p5_the_newest_output_of_a_document_uses_the_document_index(planner) -> None:
     conn, params = planner
-    found = _plan(
-        conn, params['p'], print_outputs.NEWEST_OUTPUT_SQL,
-        {'project': params['p'], 'key': params['key']},
-    )  # fmt: skip
+    found = plan_of(conn, print_outputs.NEWEST_OUTPUT_SQL.text, {'project': params['p'], 'key': params['key']}, project=params['p'])  # fmt: skip
     assert 'ix_print_outputs_document' in found, found
     assert 'Seq Scan on print_outputs' not in found, found
 
 
 def test_the_revisioned_edit_finds_its_document_by_the_unique_key(planner) -> None:
     conn, params = planner
-    found = _plan(
-        conn, params['p'], print_documents._EDIT_SQL,
-        {
+    found = plan_of(conn, print_documents._EDIT_SQL.text, {
             'project': params['p'], 'print_id': params['print_id'], 'expected': 0, 'layout': '{}',
             'n': 3, 'title': None,
-        },
-    )  # fmt: skip
+        }, project=params['p'])  # fmt: skip
     assert 'uq_print_documents_print_id' in found, found
     assert 'Seq Scan on print_documents' not in found, found
 
@@ -217,7 +204,7 @@ def test_the_layout_writes_find_their_document_by_the_primary_key(planner) -> No
         (print_documents._FAIL_SQL, {**base, 'layout': '{}'}),
     )
     for statement, values in statements:
-        found = _plan(conn, params['p'], statement, values)
+        found = plan_of(conn, statement.text, values, project=params['p'])
         assert 'pk_print_documents' in found, found
         assert 'Seq Scan on print_documents' not in found, found
 
@@ -226,42 +213,32 @@ def test_a_delete_finds_its_document_by_the_unique_key_and_its_files_by_the_docu
     planner,
 ) -> None:
     conn, params = planner
-    found = _plan(
-        conn, params['p'], print_documents._DELETE_SQL,
-        {'project': params['p'], 'print_id': params['print_id']},
-    )  # fmt: skip
+    found = plan_of(conn, print_documents._DELETE_SQL.text, {'project': params['p'], 'print_id': params['print_id']}, project=params['p'])  # fmt: skip
     assert 'uq_print_documents_print_id' in found, found
-    files = _plan(conn, params['p'], print_outputs.DOCUMENT_FILES_SQL, {'key': params['key']})
+    files = plan_of(
+        conn, print_outputs.DOCUMENT_FILES_SQL.text, {'key': params['key']}, project=params['p']
+    )
     assert 'ix_print_outputs_document' in files, files
     assert 'Seq Scan on print_outputs' not in files, files
 
 
 def test_p6_the_sweeps_walk_over_outputs_with_a_file_uses_the_partial_index(planner) -> None:
     conn, params = planner
-    found = _plan(
-        conn, params['p'], print_outputs.OUTPUT_FILES_SQL,
-        {'project': params['p'], 'after': 0, 'limit': 100},
-    )  # fmt: skip
+    found = plan_of(conn, print_outputs.OUTPUT_FILES_SQL.text, {'project': params['p'], 'after': 0, 'limit': 100}, project=params['p'])  # fmt: skip
     assert 'ix_print_outputs_file' in found, found
     assert 'Seq Scan on print_outputs' not in found, found
 
 
 def test_p6_the_next_page_of_the_walk_reads_the_same_index(planner) -> None:
     conn, params = planner
-    found = _plan(
-        conn, params['p'], print_outputs.OUTPUT_FILES_SQL,
-        {'project': params['p'], 'after': 30_000, 'limit': 100},
-    )  # fmt: skip
+    found = plan_of(conn, print_outputs.OUTPUT_FILES_SQL.text, {'project': params['p'], 'after': 30_000, 'limit': 100}, project=params['p'])  # fmt: skip
     assert 'ix_print_outputs_file' in found, found
     assert 'Seq Scan on print_outputs' not in found, found
 
 
 def test_the_sweeps_facts_of_a_page_use_the_primary_key_and_the_document_index(planner) -> None:
     conn, params = planner
-    found = _plan(
-        conn, params['p'], print_outputs.SWEEP_FACTS_SQL,
-        {'project': params['p'], 'keys': params['keys']},
-    )  # fmt: skip
+    found = plan_of(conn, print_outputs.SWEEP_FACTS_SQL.text, {'project': params['p'], 'keys': params['keys']}, project=params['p'])  # fmt: skip
     # the documents of the page are probed by key under the project, by either index that leads with it
     assert re.search(
         r'Index Scan using (pk_print_documents|ix_print_documents_recent) on print_documents d',
@@ -271,15 +248,6 @@ def test_the_sweeps_facts_of_a_page_use_the_primary_key_and_the_document_index(p
     assert 'ix_print_outputs_document' in found, found
     assert 'Seq Scan on print_documents' not in found, found
     assert 'Seq Scan on print_outputs' not in found, found
-
-
-def _plan(conn: Any, project: uuid.UUID, statement: Any, params: dict[str, Any]) -> str:
-    """The plan of a repository statement as the application role bound to ``project``."""
-    text = statement.text
-    for name in params:
-        text = text.replace(f':{name}', f'%({name})s')
-    rows = app_explain(conn, 'EXPLAIN ' + text, params, project=project)
-    return '\n'.join(r[0] for r in rows.fetchall())
 
 
 PEOPLE_OF_LIBRARY = 300
@@ -334,11 +302,11 @@ def test_p7_the_birthdays_of_the_months_read_only_the_projects_people(
     ``ix_person_details_project_id`` lead with the project and the project holds 300 rows, so the planner may
     take either; what must not happen is a scan of the table or a read of another project's rows."""
     conn, project = birthday_library
-    found = _plan(
+    found = plan_of(
         conn,
-        project,
-        BIRTHDAYS_IN_MONTHS_SQL,
+        BIRTHDAYS_IN_MONTHS_SQL.text,
         {'project': project, 'months': months, 'excluded': [3, 4, 5]},
+        project=project,
     )
     assert re.search(
         r'Index Scan using ix_person_details_(birthday|project_id) on person_details d', found
@@ -392,7 +360,7 @@ def test_p8_the_town_of_each_photo_of_a_set_is_read_by_the_primary_key(town_libr
         ).fetchall()
     ]
     assert keys, 'the seeded library has located photos'
-    found = _plan(conn, project, PHOTO_TOWNS_SQL, {'project': project, 'keys': keys})
+    found = plan_of(conn, PHOTO_TOWNS_SQL.text, {'project': project, 'keys': keys}, project=project)
     assert 'pk_photo_places' in found, found
     assert 'Seq Scan on photo_places' not in found, found
 
@@ -407,13 +375,10 @@ def test_the_candidates_of_a_slot_are_read_by_the_primary_key_of_photo_state(tow
         ).fetchall()
     ]
     statement = print_documents.candidates_sql(['s.taken_local IS NOT NULL'])
-    found = _plan(
-        conn, project, text(statement),
-        {
+    found = plan_of(conn, text(statement).text, {
             'project': project, 'keys': keys, 'skip': keys[:8], 'after_taken': None,
             'after_key': 0, 'limit': 51,
-        },
-    )  # fmt: skip
+        }, project=project)  # fmt: skip
     assert 'pk_photo_state' in found, found
     assert 'Seq Scan on photo_state' not in found, found
 
@@ -452,9 +417,6 @@ def test_the_candidate_page_function_and_the_bare_statement_read_the_state_by_ke
 
 def test_the_watermark_read_of_a_set_of_photos_uses_the_photo_index(planner) -> None:
     conn, params = planner
-    found = _plan(
-        conn, params['p'], print_source_reads.WATERMARKED_SQL,
-        {'project': params['p'], 'keys': list(range(1, 2_001)), 'pattern': 'shutterstock'},
-    )  # fmt: skip
+    found = plan_of(conn, print_source_reads.WATERMARKED_SQL.text, {'project': params['p'], 'keys': list(range(1, 2_001)), 'pattern': 'shutterstock'}, project=params['p'])  # fmt: skip
     assert 'ix_text_lines_photo_key' in found, found
     assert 'Seq Scan on text_lines' not in found, found

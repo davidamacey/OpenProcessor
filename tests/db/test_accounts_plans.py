@@ -37,10 +37,9 @@ from typing import Any
 import psycopg
 import pytest
 from _accounts_rows import person
-from _app_plan import app_explain, app_plan_with_bodies
 from _plan_seed import analyse
 from _research_seed import make_project
-from _site_plan import capturing, check_captured, undone_session
+from _site_plan import capturing, check_captured, explain, undone_session
 from fixtures.seed_cache import Seed, seed_handle
 
 
@@ -105,19 +104,15 @@ def planner(pg):
         yield conn, {'p': uuid.UUID(handle['project']), 'u': handle['owner']}
 
 
-def _plan(conn: Any, statement: str, params: dict[str, Any]) -> str:
-    rows = app_explain(conn, 'EXPLAIN ' + statement, params)
-    return '\n'.join(r[0] for r in rows.fetchall())
-
-
 def test_a3_the_membership_of_a_project_and_a_person_probes_both_columns_of_an_index(
     planner,
 ) -> None:
     conn, params = planner
-    found = _plan(
+    found = explain(
         conn,
         'SELECT 1 FROM project_members m WHERE m.project_id = %(p)s AND m.user_key = %(u)s',
         params,
+        bodies=False,
     )
     # the key is (project, person) and ``ix_project_members_user`` is (person, project): both answer a pair with
     # one probe on both columns, and the planner takes whichever it prices lower
@@ -213,11 +208,12 @@ def _digest(conn: Any, text: str) -> bytes:
 
 def test_a1_a_session_by_the_hash_of_its_token_reads_the_unique_index(planner) -> None:
     conn, _ = planner
-    found = _plan(
+    found = explain(
         conn,
         'SELECT s.session_key, u.role, u.state FROM user_sessions s '
         'JOIN users u ON u.user_key = s.user_key WHERE s.token_sha256 = %(h)s',
         {'h': _digest(conn, '1-s')},
+        bodies=False,
     )
     assert 'uq_user_sessions_token_sha256' in found, found
     assert 'Seq Scan' not in found, found
@@ -225,11 +221,12 @@ def test_a1_a_session_by_the_hash_of_its_token_reads_the_unique_index(planner) -
 
 def test_a2_a_key_by_the_hash_of_its_secret_reads_the_unique_index(planner) -> None:
     conn, _ = planner
-    found = _plan(
+    found = explain(
         conn,
         'SELECT k.key_key, u.state FROM api_keys k LEFT JOIN users u ON u.user_key = k.user_key '
         'WHERE k.secret_sha256 = %(h)s',
         {'h': _digest(conn, '1-k')},
+        bodies=False,
     )
     assert 'uq_api_keys_secret_sha256' in found, found
     assert 'Seq Scan' not in found, found
@@ -237,11 +234,12 @@ def test_a2_a_key_by_the_hash_of_its_secret_reads_the_unique_index(planner) -> N
 
 def test_a9_a_setup_link_by_the_hash_of_its_token_reads_the_unique_index(planner) -> None:
     conn, _ = planner
-    found = _plan(
+    found = explain(
         conn,
         "SELECT id, expires_at, user_key FROM auth_flows WHERE token_sha256 = %(h)s AND kind = 'setup' "
         'AND used_at IS NULL AND expires_at > now()',
         {'h': _digest(conn, '1-f')},
+        bodies=False,
     )
     assert 'uq_auth_flows_token_sha256' in found, found
     assert 'Seq Scan' not in found, found
@@ -251,11 +249,12 @@ def test_a9_a_new_setup_link_finds_the_persons_earlier_unused_ones_by_the_partia
     planner,
 ) -> None:
     conn, params = planner
-    found = _plan(
+    found = explain(
         conn,
         "UPDATE auth_flows SET used_at = now() WHERE kind = 'setup' AND user_key = %(u)s "
         'AND used_at IS NULL',
         params,
+        bodies=False,
     )
     assert 'ix_auth_flows_setup_user' in found, found
     assert 'Seq Scan' not in found, found
@@ -265,12 +264,13 @@ def test_a11_a_person_by_email_reads_the_case_insensitive_unique_index(planner) 
     conn, _ = planner
     # the lookup is ``user_key = op_user_key_by_email(:e)``: the function's own plan reads ``uq_users_email``
     # (``lower(email)`` cannot be an index condition under the policy), the outer statement the primary key
-    found = app_plan_with_bodies(
+    found = explain(
         conn,
         'SELECT user_key, state, password_hash FROM users '
         'WHERE user_key = public.op_user_key_by_email(%(e)s)',
         {'e': 'Seed77@Example.test'},
         project=None,
+        bodies=True,
     )
     assert 'uq_users_email' in found, found
     assert 'Seq Scan on users' not in found, (
@@ -280,25 +280,27 @@ def test_a11_a_person_by_email_reads_the_case_insensitive_unique_index(planner) 
 
 def test_a14_expired_sessions_and_flows_are_found_by_their_expiry_index(planner) -> None:
     conn, _ = planner
-    sessions = _plan(
+    sessions = explain(
         conn,
         'DELETE FROM user_sessions WHERE session_key IN '
         '(SELECT session_key FROM user_sessions WHERE expires_at < now() LIMIT 5000)',
         {},
+        bodies=False,
     )
     assert 'ix_user_sessions_expires' in sessions, sessions
-    flows = _plan(
+    flows = explain(
         conn,
         'DELETE FROM auth_flows WHERE flow_key IN '
         '(SELECT flow_key FROM auth_flows WHERE expires_at < now() LIMIT 5000)',
         {},
+        bodies=False,
     )
     assert 'ix_auth_flows_expires' in flows, flows
 
 
 def test_a5_a_persons_live_sessions_page_by_the_seen_index_without_a_sort(planner) -> None:
     conn, _ = planner
-    found = _plan(
+    found = explain(
         conn,
         'SELECT s.session_key, s.id, s.auth_method, s.created_at, s.last_seen_at, s.expires_at, '
         'host(s.ip), s.user_agent FROM user_sessions s WHERE s.user_key = %(u)s '
@@ -306,6 +308,7 @@ def test_a5_a_persons_live_sessions_page_by_the_seen_index_without_a_sort(planne
         'AND (s.last_seen_at, s.session_key) < (now(), 9223372036854775807) '
         'ORDER BY s.last_seen_at DESC, s.session_key DESC LIMIT 51',
         {'u': 1000001},
+        bodies=False,
     )
     assert 'ix_user_sessions_user_seen' in found, found
     assert 'Sort' not in found, found
@@ -320,7 +323,7 @@ def test_a10_the_list_of_people_pages_newest_first_on_its_index_with_and_without
         ("u.state <> 'deleted'", 'ix_users_created'),
         ("u.state = 'disabled'", 'ix_users_state_created'),
     ):
-        found = _plan(
+        found = explain(
             conn,
             'SELECT u.user_key, u.id, u.email, u.display_name, u.role, u.is_owner, u.state, '
             'u.quota_bytes, u.created_at, u.last_sign_in_at, u.disabled_at, u.delete_after '
@@ -328,6 +331,7 @@ def test_a10_the_list_of_people_pages_newest_first_on_its_index_with_and_without
             'AND (u.created_at, u.user_key) < (now(), 9223372036854775807) '
             'ORDER BY u.created_at DESC, u.user_key DESC LIMIT 51',
             {},
+            bodies=False,
         )
         assert index in found, found
         assert 'Sort' not in found, found
@@ -347,7 +351,7 @@ def test_a12_the_audit_log_reads_the_index_of_its_filter_without_a_sort(planner)
         ("e.kind = 'sign_in_failed'", 'ix_audit_events_kind'),
         ("e.at >= now() - interval '30 days'", 'ix_audit_events_at'),
     ):
-        found = _plan(conn, base.format(where=where), {})
+        found = explain(conn, base.format(where=where), {}, bodies=False)
         assert index in found, found
         assert 'Sort' not in found, found
         assert 'Seq Scan on audit_events' not in found, found
@@ -361,18 +365,19 @@ def test_a12_the_audit_total_is_counted_up_to_its_cap_from_the_index_of_its_filt
         ("e.kind = 'sign_in_failed'", 'ix_audit_events_kind'),
         ("e.at >= now() - interval '30 days'", 'ix_audit_events_at'),
     ):
-        found = _plan(conn, base.format(where=where), {})
+        found = explain(conn, base.format(where=where), {}, bodies=False)
         assert index in found, found
         assert 'Seq Scan on audit_events' not in found, found
 
 
 def test_a15_people_due_for_deletion_are_found_by_the_partial_index(planner) -> None:
     conn, _ = planner
-    found = _plan(
+    found = explain(
         conn,
         "SELECT u.user_key, u.id FROM users u WHERE u.state = 'deleting' AND u.delete_after <= now() "
         'ORDER BY u.delete_after LIMIT 50',
         {},
+        bodies=False,
     )
     assert 'ix_users_delete_after' in found, found
     assert 'Sort' not in found, found
@@ -410,7 +415,7 @@ def test_a6_a_persons_key_page_reads_the_list_index_in_order_without_a_sort(plan
 
     conn, _ = planner
     statement, params = person_keys_statement(PERSON_WITH_KEYS, after=None, limit=20)
-    found = _plan(conn, _named(statement), params)
+    found = explain(conn, _named(statement), params, bodies=False)
     assert 'ix_api_keys_user_created' in found, found
     assert 'Seq Scan' not in found, found
     assert 'Sort' not in found, found
@@ -419,18 +424,19 @@ def test_a6_a_persons_key_page_reads_the_list_index_in_order_without_a_sort(plan
         after=[dt.datetime.now(dt.UTC), 1_000_000],
         limit=20,
     )
-    found = _plan(conn, _named(later), params)
+    found = explain(conn, _named(later), params, bodies=False)
     assert 'ix_api_keys_user_created' in found, found
     assert 'Sort' not in found, found
 
 
 def test_a6_counting_a_persons_live_keys_reads_the_same_partial_index(planner) -> None:
     conn, _ = planner
-    found = _plan(
+    found = explain(
         conn,
         "SELECT count(*) FROM api_keys WHERE user_key = %(u)s AND kind = 'person' "
         'AND revoked_at IS NULL',
         {'u': PERSON_WITH_KEYS},
+        bodies=False,
     )
     assert 'ix_api_keys_user_created' in found, found
     assert 'Seq Scan' not in found, found
@@ -438,12 +444,13 @@ def test_a6_counting_a_persons_live_keys_reads_the_same_partial_index(planner) -
 
 def test_the_libraries_a_person_may_limit_a_key_to_read_the_membership_index(planner) -> None:
     conn, params = planner
-    found = _plan(
+    found = explain(
         conn,
         'SELECT p.id, p.display_name FROM projects p JOIN project_members m ON m.project_id = p.id '
         "WHERE m.user_key = %(u)s AND m.role = 'owner' AND p.status <> 'deleting' "
         'ORDER BY m.project_id DESC LIMIT 200',
         params,
+        bodies=False,
     )
     assert 'ix_project_members_user' in found, found
     assert 'Seq Scan on project_members' not in found, found
@@ -465,12 +472,13 @@ def test_a4_the_projects_of_a_person_are_found_by_the_member_index(planner) -> N
     """The project list of ``src/db/repos/projects.py`` (``list_page_stmt`` with ``member_of``): the
     person's own members first, then their projects by the primary key."""
     conn, params = planner
-    found = _plan(
+    found = explain(
         conn,
         'SELECT p.id, p.slug FROM projects p WHERE p.status = ANY(%(statuses)s) AND NOT p.reserved '
         'AND p.id IN (SELECT m.project_id FROM project_members m WHERE m.user_key = %(u)s) '
         'ORDER BY p.slug LIMIT 51',
         {**params, 'statuses': ['active', 'archived']},
+        bodies=False,
     )
     assert 'ix_project_members_user' in found, found
     assert 'Seq Scan on project_members' not in found, found
@@ -480,12 +488,13 @@ def test_the_libraries_a_delete_waits_on_are_found_by_the_member_index(planner) 
     """``account_usage.waiting_library_names``: the owners' members of the people whose grace ended, then
     their projects by the primary key."""
     conn, params = planner
-    found = _plan(
+    found = explain(
         conn,
         'SELECT m.user_key, p.display_name FROM project_members m JOIN projects p ON p.id = m.project_id '
         "WHERE m.user_key = ANY(%(keys)s) AND m.role = 'owner' AND p.status NOT IN ('deleting', 'deleted') "
         'ORDER BY p.display_name',
         {'keys': [params['u']]},
+        bodies=False,
     )
     assert 'ix_project_members_user' in found, found
     assert 'Seq Scan on project_members' not in found, found
@@ -513,11 +522,12 @@ def _job_keys(conn: Any, _project: uuid.UUID, base: int) -> None:
 
 def test_a7_the_live_keys_of_a_job_are_found_by_the_job_index(planner) -> None:
     conn, _ = planner
-    found = _plan(
+    found = explain(
         conn,
         'UPDATE api_keys SET revoked_at = now() WHERE job_id = ANY(%(ids)s::uuid[]) '
         'AND revoked_at IS NULL',
         {'ids': ['00000000-0000-4000-8000-000000000007']},
+        bodies=False,
     )
     assert 'ix_api_keys_job' in found, found
     assert 'Seq Scan' not in found, found
@@ -543,11 +553,12 @@ def _service_keys(conn: Any, _project: uuid.UUID, base: int) -> None:
 
 def test_a_new_service_key_finds_the_live_keys_of_its_service_by_the_partial_index(planner) -> None:
     conn, _ = planner
-    found = _plan(
+    found = explain(
         conn,
         "UPDATE api_keys SET revoked_at = now() WHERE kind = 'service' "
         'AND service_name = %(n)s AND revoked_at IS NULL RETURNING id',
         {'n': 'vlm-worker'},
+        bodies=False,
     )
     assert 'ix_api_keys_service_live' in found, found
     assert 'Seq Scan' not in found, found
@@ -555,11 +566,12 @@ def test_a_new_service_key_finds_the_live_keys_of_its_service_by_the_partial_ind
 
 def test_a_dead_job_key_is_found_by_the_expiry_partial_index(planner) -> None:
     conn, _ = planner
-    found = _plan(
+    found = explain(
         conn,
         "DELETE FROM api_keys WHERE key_key IN (SELECT key_key FROM api_keys WHERE kind = 'job' "
         "AND expires_at < now() - interval '30 days' LIMIT 1000)",
         {},
+        bodies=False,
     )
     assert 'ix_api_keys_job_expiry' in found, found
     assert 'Seq Scan' not in found, found
@@ -583,13 +595,14 @@ def _passkeys(conn: Any, _project: uuid.UUID, base: int) -> None:
 
 def test_a8_a_persons_passkeys_are_a_keyset_range_of_the_person_and_creation_index(planner) -> None:
     conn, params = planner
-    found = _plan(
+    found = explain(
         conn,
         'SELECT passkey_key, id, credential_id, public_key, sign_count, transports, aaguid, backup_eligible, '
         'backed_up, name, created_at, last_used_at FROM passkeys WHERE user_key = %(u)s '
         "AND (created_at, passkey_key) > (now() - interval '1 day', 0) "
         'ORDER BY created_at, passkey_key LIMIT 51',
         params,
+        bodies=False,
     )
     assert 'ix_passkeys_user' in found, found
     assert 'Seq Scan' not in found, found
@@ -599,10 +612,11 @@ def test_a8_a_passkey_by_the_credential_id_the_authenticator_answered_reads_the_
     planner,
 ) -> None:
     conn, _ = planner
-    found = _plan(
+    found = explain(
         conn,
         'SELECT passkey_key, user_key, public_key, sign_count FROM passkeys WHERE credential_id = %(c)s',
         {'c': _digest(conn, '1-p')},
+        bodies=False,
     )
     assert 'uq_passkeys_credential_id' in found, found
     assert 'Seq Scan' not in found, found
@@ -612,10 +626,11 @@ def test_a8_a_persons_own_passkey_by_its_public_id_probes_the_id_or_the_persons_
     planner,
 ) -> None:
     conn, params = planner
-    found = _plan(
+    found = explain(
         conn,
         'DELETE FROM passkeys WHERE id = %(id)s AND user_key = %(u)s',
         {**params, 'id': uuid.uuid4()},
+        bodies=False,
     )
     # ``uq_passkeys_id`` answers the id, ``ix_passkeys_user`` the person (a handful of rows, the id is then a
     # filter): both are bounded probes and the planner takes the cheaper of two equal ones
@@ -625,11 +640,12 @@ def test_a8_a_persons_own_passkey_by_its_public_id_probes_the_id_or_the_persons_
 
 def test_a9_a_ceremony_is_spent_by_its_public_id_in_one_update(planner) -> None:
     conn, _ = planner
-    found = _plan(
+    found = explain(
         conn,
         "UPDATE auth_flows SET used_at = now() WHERE id = %(id)s AND kind = 'passkey_sign_in' "
         'AND used_at IS NULL AND expires_at > now() RETURNING challenge, user_key, session_key',
         {'id': uuid.uuid4()},
+        bodies=False,
     )
     assert 'uq_auth_flows_id' in found, found
     assert 'Seq Scan' not in found, found
@@ -639,11 +655,12 @@ def test_a8_the_last_way_in_check_locks_the_person_and_counts_their_other_passke
     planner,
 ) -> None:
     conn, params = planner
-    found = _plan(
+    found = explain(
         conn,
         'SELECT u.password_hash IS NOT NULL, u.oidc_subject IS NOT NULL, (SELECT count(*) FROM passkeys p '
         'WHERE p.user_key = u.user_key AND p.id <> %(id)s) FROM users u WHERE u.user_key = %(u)s FOR UPDATE',
         {**params, 'id': uuid.uuid4()},
+        bodies=False,
     )
     assert 'ix_passkeys_user' in found, found
     assert 'Seq Scan' not in found, found
@@ -666,10 +683,11 @@ def test_a11_a_person_by_issuer_and_subject_reads_the_unique_index(planner) -> N
     (subject,) = conn.execute(
         "SELECT oidc_subject FROM users WHERE oidc_issuer = 'https://idp.example.test' LIMIT 1"
     ).fetchone()
-    found = _plan(
+    found = explain(
         conn,
         'SELECT user_key, state, role FROM users WHERE oidc_issuer = %(i)s AND oidc_subject = %(s)s',
         {'i': 'https://idp.example.test', 's': subject},
+        bodies=False,
     )
     assert 'uq_users_oidc' in found, found
     assert 'Seq Scan' not in found, found
@@ -677,12 +695,13 @@ def test_a11_a_person_by_issuer_and_subject_reads_the_unique_index(planner) -> N
 
 def test_a9_a_provider_flow_is_claimed_through_the_state_hash_unique_index(planner) -> None:
     conn, _ = planner
-    found = _plan(
+    found = explain(
         conn,
         'UPDATE auth_flows SET used_at = now() WHERE token_sha256 = %(h)s AND browser_sha256 = %(b)s '
         "AND kind IN ('oidc_sign_in', 'oidc_reauth') AND used_at IS NULL AND expires_at > now() "
         'RETURNING id, kind, nonce, code_verifier, return_to, user_key, session_key, created_at',
         {'h': _digest(conn, '1-f'), 'b': _digest(conn, 'browser')},
+        bodies=False,
     )
     assert 'uq_auth_flows_token_sha256' in found, found
     assert 'Seq Scan' not in found, found
@@ -692,10 +711,11 @@ def test_the_projects_a_person_owns_are_found_by_the_member_index(planner) -> No
     """``owned_project_ids``: the set a cross-project act (an erasure walk, a calendar revoke check, a model
     share) stays inside, by ``ix_project_members_user``."""
     conn, params = planner
-    found = _plan(
+    found = explain(
         conn,
         'SELECT m.project_id FROM project_members m WHERE m.user_key = %(u)s AND m.role = %(r)s',
         {**params, 'r': 'owner'},
+        bodies=False,
     )
     assert 'ix_project_members_user' in found, found
     assert 'Seq Scan' not in found, found
@@ -705,10 +725,11 @@ def test_the_owner_of_a_project_is_found_by_the_one_owner_index(planner) -> None
     """``owner_key_of`` (a global event stamped with its owner): the partial unique index of the one owner a
     project has (``uq_project_members_owner``), whose predicate is the statement's."""
     conn, params = planner
-    found = _plan(
+    found = explain(
         conn,
         'SELECT m.user_key FROM project_members m WHERE m.project_id = %(p)s AND m.role = %(r)s',
         {**params, 'r': 'owner'},
+        bodies=False,
     )
     assert 'uq_project_members_owner' in found, found
     assert 'Seq Scan' not in found, found
@@ -716,10 +737,11 @@ def test_the_owner_of_a_project_is_found_by_the_one_owner_index(planner) -> None
 
 def test_a17_the_source_roots_of_a_person_read_the_primary_key(planner) -> None:
     conn, _ = planner
-    found = _plan(
+    found = explain(
         conn,
         'SELECT root_name FROM user_source_roots WHERE user_key = %(u)s',
         {'u': 1000007},
+        bodies=False,
     )
     assert 'pk_user_source_roots' in found, found
     assert 'Seq Scan' not in found, found
@@ -728,10 +750,11 @@ def test_a17_the_source_roots_of_a_person_read_the_primary_key(planner) -> None:
 def test_the_pin_hash_is_set_by_the_primary_key_of_the_person(planner) -> None:
     """``account_pin.set_pin_hash``: one person's row."""
     conn, params = planner
-    found = _plan(
+    found = explain(
         conn,
         'UPDATE users SET pin_hash = %(h)s, updated_at = now() WHERE user_key = %(u)s',
         {**params, 'h': 'x'},
+        bodies=False,
     )
     assert 'pk_users' in found, found
     assert 'Seq Scan' not in found, found
@@ -740,17 +763,19 @@ def test_the_pin_hash_is_set_by_the_primary_key_of_the_person(planner) -> None:
 def test_the_folder_opens_and_extends_on_the_primary_key_of_one_session(planner) -> None:
     """``account_pin.open_elevation`` and ``extend_elevation`` (the compare-and-swap on the end read)."""
     conn, _ = planner
-    opened = _plan(
+    opened = explain(
         conn,
         "UPDATE user_sessions SET elevated_at = now(), elevated_until = now() + interval '15 minutes' "
         'WHERE session_key = %(k)s AND revoked_at IS NULL',
         {'k': 1},
+        bodies=False,
     )
-    extended = _plan(
+    extended = explain(
         conn,
         "UPDATE user_sessions SET elevated_until = now() + interval '20 minutes' "
         'WHERE session_key = %(k)s AND elevated_until = now() AND revoked_at IS NULL',
         {'k': 1},
+        bodies=False,
     )
     for found in (opened, extended):
         assert 'pk_user_sessions' in found, found
@@ -760,11 +785,12 @@ def test_the_folder_opens_and_extends_on_the_primary_key_of_one_session(planner)
 def test_a_pin_change_shuts_the_folder_on_the_live_sessions_of_the_person_by_index(planner) -> None:
     """``account_pin.end_user_elevation``: the person's live sessions, the index of A5."""
     conn, _ = planner
-    found = _plan(
+    found = explain(
         conn,
         'UPDATE user_sessions SET elevated_at = NULL, elevated_until = NULL WHERE user_key = %(u)s '
         'AND revoked_at IS NULL AND elevated_until IS NOT NULL',
         {'u': 1000001},
+        bodies=False,
     )
     assert 'ix_user_sessions_user_seen' in found, found
     assert 'Seq Scan' not in found, found
@@ -791,11 +817,12 @@ def test_a16_the_uploaded_bytes_of_the_owned_projects_read_the_counter_primary_k
     """``account_usage.uploaded_bytes``: the slots of each of the person's projects, on the primary key
     (``project_id``, ``kind``, ``slot``), never a scan of the counters of every project."""
     conn, params = planner
-    found = _plan(
+    found = explain(
         conn,
         'SELECT d.project_id, sum(d.bytes) FROM project_data_sizes d WHERE d.project_id = ANY(%(ids)s) '
         "AND d.kind = 'uploaded_originals' GROUP BY d.project_id",
         {'ids': [params['p'], uuid.uuid4()]},
+        bodies=False,
     )
     assert 'pk_project_data_sizes' in found, found
     assert 'Seq Scan' not in found, found
@@ -804,7 +831,9 @@ def test_a16_the_uploaded_bytes_of_the_owned_projects_read_the_counter_primary_k
 def test_a16_the_quota_of_a_person_reads_the_users_primary_key(planner) -> None:
     """``account_usage.limit_of``."""
     conn, params = planner
-    found = _plan(conn, 'SELECT quota_bytes FROM users WHERE user_key = %(u)s', params)
+    found = explain(
+        conn, 'SELECT quota_bytes FROM users WHERE user_key = %(u)s', params, bodies=False
+    )
     assert 'pk_users' in found, found
     assert 'Seq Scan' not in found, found
 
@@ -813,8 +842,11 @@ def test_c_thumbsize_a_persons_ui_preferences_read_the_users_primary_key(planner
     """``ui_preferences.read``, with and without the row lock: one row by ``pk_users``."""
     conn, params = planner
     for lock in ('', ' FOR UPDATE'):
-        found = _plan(
-            conn, f'SELECT ui_preferences FROM users WHERE user_key = %(u)s{lock}', params
+        found = explain(
+            conn,
+            f'SELECT ui_preferences FROM users WHERE user_key = %(u)s{lock}',
+            params,
+            bodies=False,
         )
         assert 'pk_users' in found, found
         assert 'Seq Scan' not in found, found
@@ -825,10 +857,11 @@ def test_c_thumbsize_a_persons_ui_preferences_are_written_by_the_users_primary_k
 ) -> None:
     """``ui_preferences.write``: one row by ``pk_users``."""
     conn, params = planner
-    found = _plan(
+    found = explain(
         conn,
         "UPDATE users SET ui_preferences = '{}'::jsonb WHERE user_key = %(u)s",
         params,
+        bodies=False,
     )
     assert 'pk_users' in found, found
     assert 'Seq Scan' not in found, found

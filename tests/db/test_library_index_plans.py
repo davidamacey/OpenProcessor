@@ -15,8 +15,7 @@ import uuid
 import _library_seed as seed
 import psycopg
 import pytest
-from _app_plan import app_plan_with_bodies
-from _site_plan import Statement, check
+from _site_plan import Statement, check, explain
 from fixtures.seed_cache import Seed, seed_handle
 
 
@@ -236,11 +235,12 @@ def test_the_per_project_word_search_reads_the_project_and_the_words_in_one_gin_
 ) -> None:
     """``gin (project_id, doc)``: both conditions are the index's own, none is left to a filter."""
     conn, params = planner
-    plan = app_plan_with_bodies(
+    plan = explain(
         conn,
         "SELECT * FROM public.op_photos_matching(websearch_to_tsquery('op_simple', 'word42'))",
         params,
         project=params['p'],
+        bodies=True,
     )
     assert 'ix_photo_search_doc' in plan, plan
     assert 'Seq Scan on photo_search' not in plan, plan

@@ -15,10 +15,10 @@ from typing import Any
 
 import psycopg
 import pytest
-from _app_plan import TEXT_OWNER, app_explain
+from _app_plan import TEXT_OWNER
 from _plan_seed import library, neighbour
 from _research_seed import make_project
-from _site_plan import plan_of
+from _site_plan import explain, plan_of
 from fixtures.seed_cache import Seed, seed_handle
 
 from src.db.queries.item_filter.boxes import box_text_predicate
@@ -103,14 +103,13 @@ def test_the_trigram_candidates_use_x7(planner: Any) -> None:
     key = 'AB12CD'
     conn.execute(f'SET pg_trgm.word_similarity_threshold = {trigram_threshold(key)}')
     # the body of a ``txt`` definer function runs as the schema's owner, a role ``plan_of`` does not take
-    rows = app_explain(
+    plan = explain(
         conn,
-        'EXPLAIN SELECT t.item_key FROM txt.item_box_text AS t '
+        'SELECT t.item_key FROM txt.item_box_text AS t '
         'WHERE t.project_id = %(p)s AND %(k)s OPERATOR(public.<%%) t.folds LIMIT 10001',
         {'p': project, 'k': key},
         role=TEXT_OWNER,
-    ).fetchall()
-    plan = '\n'.join(r[0] for r in rows)
+    )
     assert 'ix_item_box_text_trgm' in plan, plan
     assert 'Seq Scan' not in plan, plan
 

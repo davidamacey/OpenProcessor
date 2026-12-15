@@ -25,6 +25,8 @@ from src.services.backup import finish, restore, swap
 
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from fixtures.postgres import PgDatabase
 
 pytestmark = pytest.mark.db
@@ -99,10 +101,10 @@ def _seeded(
 
 
 def test_the_backups_target_settings_win_over_the_live_default_row(
-    pg: PgDatabase, monkeypatch: pytest.MonkeyPatch
+    pg: PgDatabase, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     request, name = _seeded(pg, monkeypatch)
-    deps = restore.LiveDeps(pg.settings, request.target, None)  # type: ignore[arg-type]
+    deps = restore.LiveDeps(pg.settings, request.target, tmp_path)
     deps.seed(request)
     [(originals, target_id)] = sql(
         pg, 'SELECT include_originals, target_id FROM backup_targets WHERE name = %s', name
@@ -112,12 +114,12 @@ def test_the_backups_target_settings_win_over_the_live_default_row(
 
 
 def test_the_restores_own_job_row_is_committed_into_the_restore_database(
-    pg: PgDatabase, monkeypatch: pytest.MonkeyPatch
+    pg: PgDatabase, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     started_by = _a_person(pg)
     request, _name = _seeded(pg, monkeypatch, by=started_by)
     assert request.job is not None
-    deps = restore.LiveDeps(pg.settings, request.target, None)  # type: ignore[arg-type]
+    deps = restore.LiveDeps(pg.settings, request.target, tmp_path)
     deps.seed(request)
     job_id = request.job.row.id
     assert sql(pg, 'SELECT status FROM jobs WHERE id = %s', job_id) == [('completed',)]
@@ -125,12 +127,12 @@ def test_the_restores_own_job_row_is_committed_into_the_restore_database(
 
 
 def test_a_job_whose_person_the_other_database_lacks_is_shown_to_its_owner(
-    pg: PgDatabase, monkeypatch: pytest.MonkeyPatch
+    pg: PgDatabase, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     request, _name = _seeded(pg, monkeypatch, by=_a_person(pg))
     assert request.job is not None
     stranger = dataclasses.replace(request.job, person_id=uuid.uuid4())
-    deps = restore.LiveDeps(pg.settings, request.target, None)  # type: ignore[arg-type]
+    deps = restore.LiveDeps(pg.settings, request.target, tmp_path)
     deps.seed(dataclasses.replace(request, job=stranger))
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
         owner = owner_key(conn)

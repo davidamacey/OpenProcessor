@@ -78,7 +78,9 @@ def test_t1_every_target_is_read_as_the_application_role_from_the_one_table(plan
     assert 'backup_runs' not in plan, plan
     rows = conn.execute('SELECT count(*) FROM backup_targets').fetchone()[0]
     assert rows == 2 * TARGETS_PER_SET
-    estimate = int(re.search(r'rows=(\d+)', plan).group(1))  # type: ignore[union-attr]
+    match = re.search(r'rows=(\d+)', plan)
+    assert match is not None, plan
+    estimate = int(match.group(1))
     assert estimate <= 50, plan  # the planner knows the table is one page
 
 

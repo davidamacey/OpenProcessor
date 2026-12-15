@@ -10,13 +10,10 @@ library or holds a sequential scan of a large table.
 
 from __future__ import annotations
 
-import json
-
 import _library_seed as seed
 import psycopg
 import pytest
-from _app_plan import app_explain
-from _site_plan import capturing, check_captured, undone_session
+from _site_plan import capturing, check_captured, plan_tree, undone_session
 
 from src.db.repos import camera_clocks as repo
 from src.domain import camera_clock as clock
@@ -89,11 +86,7 @@ async def test_the_cameras_list_is_a_loose_scan_that_reads_a_few_buffers(library
     [statement] = [
         s for s in capture.statements if s.text.lstrip().upper().startswith('WITH RECURSIVE')
     ]
-    explained = app_explain(
-        conn, 'EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) ' + statement.text, statement.params
-    ).fetchone()[0]
-    explained = explained if isinstance(explained, list) else json.loads(explained)
-    touched = buffers_touched(explained[0]['Plan'])
+    touched = buffers_touched(plan_tree(conn, statement.text, statement.params, buffers=True))
     whole = conn.execute(
         'SELECT relpages FROM pg_class WHERE relname = %s', ('photo_capture',)
     ).fetchone()[0]

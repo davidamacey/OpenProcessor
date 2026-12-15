@@ -15,9 +15,9 @@ from typing import TYPE_CHECKING, Any
 
 import psycopg
 import pytest
-from _app_plan import app_explain
 from _item_read_support import fill_item_summary, new_project, seed_items
-from _site_plan import compiled, connect, plan_of
+from _site_plan import plan_pg
+from _storage_seed import scalar
 from fixtures.seed_cache import Seed, seed_handle
 from sqlalchemy import Integer, bindparam, text
 from sqlalchemy.dialects import postgresql
@@ -70,19 +70,7 @@ def world(pg: Any) -> tuple[Any, uuid.UUID]:
 
 def _scalar(pg: Any, sql: str, *params: Any) -> Any:
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
-        return conn.execute(sql, params).fetchone()[0]  # type: ignore[index]
-
-
-def _plan(pg: Any, statement: Any, *, analyze: bool = False) -> str:
-    """The plan of ``statement`` (executed when ``analyze``, so a node shows the rows it read). The
-    values are bound by the client, so an array of switched-off detectors needs no literal form."""
-    with connect(pg) as conn:
-        # no planner option: 200,000 photos is the size where the planner's own choice counts
-        conn.execute('ANALYZE item_state')
-        if not analyze:
-            return plan_of(conn, statement)
-        sql, values = compiled(statement)
-        return '\n'.join(r[0] for r in app_explain(conn, f'EXPLAIN (ANALYZE) {sql}', values))
+        return scalar(conn, sql, params)
 
 
 def _rows_read(plan: str) -> int:
@@ -286,11 +274,12 @@ async def test_a_photo_with_two_exportable_items_counts_its_unclassed_items_once
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
         project = new_project(conn)
         seed_items(conn, project, 300)
-        photo = conn.execute(
+        photo = scalar(
+            conn,
             'SELECT photo_key FROM item_state WHERE project_id = %s AND class_validated '
             'ORDER BY photo_key LIMIT 1',
             (project,),
-        ).fetchone()[0]  # type: ignore[index]
+        )
         for validated in (True, False, False):
             conn.execute(
                 'INSERT INTO items (project_id, photo_key, crop_id) VALUES (%s, %s, gen_random_uuid())',
@@ -332,7 +321,12 @@ async def test_the_unlabeled_count_stops_at_its_cap(world: Any) -> None:
 
 def test_the_unfiltered_count_reads_the_summary_and_never_item_state(world: Any) -> None:
     pg, project = world
-    plan = _plan(pg, repo.EXPORTABLE_SUMMARY_SQL.bindparams(project=project))
+    plan = plan_pg(
+        pg,
+        repo.EXPORTABLE_SUMMARY_SQL.bindparams(project=project),
+        setup=('ANALYZE item_state',),
+        analyze=False,
+    )
     assert 'sum_items' in plan, plan
     assert 'item_state' not in plan, plan
 
@@ -342,7 +336,7 @@ async def test_the_cohort_count_is_a_limited_read_of_the_projects_items(world: A
     pg, project = world
     async with async_session_factory()() as session, project_tx(session, project):
         cohort = await export_cohort(session, project, None, excluded_detector_ids=())
-    plan = _plan(pg, cohort.limit(TOTAL_CAP + 1), analyze=True)
+    plan = plan_pg(pg, cohort.limit(TOTAL_CAP + 1), setup=('ANALYZE item_state',), analyze=True)
     assert plan.startswith('Limit'), plan
     # the planner's own plan walks the project's items only until the cap: a few times the cap,
     # not the project's 100,000 exportable items
@@ -351,7 +345,12 @@ async def test_the_cohort_count_is_a_limited_read_of_the_projects_items(world: A
 
 def test_the_coverage_count_reads_the_summary_and_never_item_state(world: Any) -> None:
     pg, project = world
-    plan = _plan(pg, repo.COVERAGE_SQL.bindparams(project=project, detector='detector'))
+    plan = plan_pg(
+        pg,
+        repo.COVERAGE_SQL.bindparams(project=project, detector='detector'),
+        setup=('ANALYZE item_state',),
+        analyze=False,
+    )
     assert 'sum_items' in plan, plan
     assert 'item_state' not in plan, plan
 
@@ -363,7 +362,7 @@ def test_the_unlabeled_count_probes_the_photo_index_and_stops_at_the_cap(world: 
         project=project,
         limit=TOTAL_CAP + 1,
     )
-    plan = _plan(pg, statement, analyze=True)
+    plan = plan_pg(pg, statement, setup=('ANALYZE item_state',), analyze=True)
     assert 'ix_item_state_photo_rank' in plan, plan
     assert 'Hash' not in plan, plan  # no join that reads every validated item first
     assert _rows_read(plan) <= 10 * TOTAL_CAP, plan
@@ -376,7 +375,7 @@ def test_the_per_class_count_probes_the_class_index_and_stops_at_the_cap(world: 
     statement = text(repo.per_class_sql()).bindparams(
         classes, off, project=project, limit=TOTAL_CAP + 1
     )
-    plan = _plan(pg, statement, analyze=True)
+    plan = plan_pg(pg, statement, setup=('ANALYZE item_state',), analyze=True)
     # the class index, or the held-back index that carries the class and every flag the probe reads
     # (an index-only walk of a class's validated rows): either stops at the cap, neither reads the table
     assert 'ix_item_state_class_updated' in plan or 'ix_item_state_held_back' in plan, plan

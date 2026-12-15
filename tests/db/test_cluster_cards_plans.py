@@ -104,8 +104,10 @@ class _Recorder:
         return []
 
 
-def _page_plan(conn: Any, project: uuid.UUID, f: ItemFilter, sort_id: str) -> str:
-    """The plan of the page statement ``read_item_page`` sends for ``f`` in ``sort_id`` order."""
+def _page_statement(
+    project: uuid.UUID, f: ItemFilter, sort_id: str
+) -> tuple[Any, dict[str, Any] | None]:
+    """The page statement ``read_item_page`` sends for ``f`` in ``sort_id`` order."""
     recorder = _Recorder()
     asyncio.run(
         read_item_page(
@@ -121,7 +123,7 @@ def _page_plan(conn: Any, project: uuid.UUID, f: ItemFilter, sort_id: str) -> st
         )
     )
     [(statement, params)] = recorder.statements
-    return plan_of(conn, statement, params)
+    return statement, params
 
 
 def test_a_clusters_members_are_read_by_the_member_index_in_score_order(seeded) -> None:
@@ -169,7 +171,7 @@ def test_the_object_list_on_the_cluster_fit_sort_walks_the_score_index(seeded, d
     """The page ``GET /crops?sort=cluster_score:<dir>`` reads (P8): X23 gives the order, so no
     sort node and no sequential scan of either table."""
     conn, _partition, _uid, project = seeded
-    plan = _page_plan(conn, project, ItemFilter(), f'cluster_score:{direction}')
+    plan = plan_of(conn, *_page_statement(project, ItemFilter(), f'cluster_score:{direction}'))
     assert 'ix_cluster_memberships_score' in plan, plan
     assert 'Seq Scan' not in plan, plan
     assert 'Sort' not in plan, plan
@@ -178,7 +180,9 @@ def test_the_object_list_on_the_cluster_fit_sort_walks_the_score_index(seeded, d
 def test_core_first_reads_a_clusters_members_without_a_sequential_scan(seeded) -> None:
     """``order=core_first``: the cluster filter and the cluster-fit sort together, one page."""
     conn, _partition, uid, project = seeded
-    plan = _page_plan(conn, project, ItemFilter(cluster_uids=[uid]), 'cluster_score:desc')
+    plan = plan_of(
+        conn, *_page_statement(project, ItemFilter(cluster_uids=[uid]), 'cluster_score:desc')
+    )
     assert 'ix_cluster_memberships_cluster' in plan, plan
     assert 'Seq Scan' not in plan, plan
 

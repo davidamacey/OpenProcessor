@@ -18,6 +18,7 @@ import _graph_plan as seed
 import psycopg
 import pytest
 from _app_plan import as_app
+from _fakes import as_async_session
 from _site_plan import Statement, check, compiled, conflict_filtered, plan_nodes, plan_trees
 
 from src.db.repos import graph_entities, graph_reads, graph_relations
@@ -142,7 +143,7 @@ def _upsert_statement(mine: Any, rows: int) -> Any:
     ]
     asyncio.run(
         graph_relations.write_diff(
-            recorder,  # type: ignore[arg-type]  # a recording session
+            as_async_session(recorder),
             mine.project,
             'present_at',
             mine.analyser,

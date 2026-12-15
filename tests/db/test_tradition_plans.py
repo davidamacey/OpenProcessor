@@ -10,7 +10,6 @@ the same size. The count of the photos in the windows of a series is the one sta
 from __future__ import annotations
 
 import datetime as dt
-import json
 import re
 import uuid
 from typing import Any
@@ -18,10 +17,9 @@ from typing import Any
 import _library_query_seed as seed
 import psycopg
 import pytest
-from _app_plan import app_explain
 from _plan_seed import analyse
 from _research_seed import make_project
-from _site_plan import nodes as plan_tree
+from _site_plan import nodes as tree_nodes, plan_tree
 from fixtures.seed_cache import Seed, seed_handle
 
 from src.db.repos import calendar_albums, library_tradition_reads as repo
@@ -92,12 +90,6 @@ def calendar(pg):
         yield conn, uuid.UUID(handle['calendar'])
 
 
-def _plan(conn: Any, statement: str, params: dict[str, Any]) -> list[dict[str, Any]]:
-    plan = app_explain(conn, 'EXPLAIN (FORMAT JSON) ' + statement, params).fetchone()[0]
-    plan = plan if isinstance(plan, list) else json.loads(plan)
-    return plan_tree(plan[0]['Plan'])
-
-
 def _problems(name: str, nodes: list[dict[str, Any]]) -> list[str]:
     used = {n.get('Index Name') for n in nodes}
     found = (
@@ -127,9 +119,16 @@ def test_the_series_page_and_the_occurrences_use_the_instances_index(calendar) -
         'before_date': dt.date(2026, 11, 27),
         'per_series': 60,
     }
-    problems = _problems('series page', _plan(conn, _sql(repo._SERIES), first))
-    problems += _problems('series page after a key', _plan(conn, _sql(repo._SERIES), keyed))
-    problems += _problems('occurrences', _plan(conn, _sql(repo._OCCURRENCES), asked))
+    problems = _problems(
+        'series page', tree_nodes(plan_tree(conn, _sql(repo._SERIES), first, analyze=False))
+    )
+    problems += _problems(
+        'series page after a key',
+        tree_nodes(plan_tree(conn, _sql(repo._SERIES), keyed, analyze=False)),
+    )
+    problems += _problems(
+        'occurrences', tree_nodes(plan_tree(conn, _sql(repo._OCCURRENCES), asked, analyze=False))
+    )
     assert not problems, '\n'.join(problems)
 
 
@@ -200,7 +199,7 @@ def test_the_count_of_the_photos_in_the_windows_walks_the_taken_index_once_per_w
             )
         )
     statement = re.sub(r':cap(\d)', r'%(cap\1)s', calendar_albums.counts_sql(wheres))
-    nodes = _plan(conn, statement, params)
+    nodes = tree_nodes(plan_tree(conn, statement, params, analyze=False))
     used = {n.get('Index Name') for n in nodes}
     assert 'ix_photo_state_taken' in used, sorted(map(str, used))
     assert not [

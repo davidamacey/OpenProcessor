@@ -183,21 +183,18 @@ def planner(pg: Any) -> Any:
         yield conn, uuid.UUID(handle['project'])
 
 
-def _plan(conn: Any, sql: str, params: dict[str, Any]) -> str:
-    # the bodies of the ``txt`` definer functions run as the schema's owner
-    return explain(conn, sql, params, role=TEXT_OWNER, bodies=False)
-
-
 def test_the_word_probe_reads_x25(planner: Any) -> None:
     """The body of ``txt.word_items``: the longest word as a ``LIKE`` on the trigram index."""
     conn, project = planner
-    plan = _plan(
+    plan = explain(
         conn,
         'SELECT t.item_key FROM txt.item_line_text AS t WHERE t.project_id = %(p)s '
         "AND t.words LIKE '%%' || %(w)s || '%%' "
         'AND NOT EXISTS (SELECT 1 FROM unnest(%(ws)s::text[]) AS u(w) '
         "WHERE strpos(' ' || t.words, ' ' || u.w) = 0) LIMIT 10001",
         {'p': project, 'w': 'SMITH', 'ws': ['SMITH', 'MOT']},
+        role=TEXT_OWNER,
+        bodies=False,
     )
     assert 'ix_item_line_text_trgm' in plan, plan
     assert 'Seq Scan' not in plan, plan
@@ -206,10 +203,12 @@ def test_the_word_probe_reads_x25(planner: Any) -> None:
 def test_the_per_item_test_reads_one_row_by_item_key(planner: Any) -> None:
     """The body of ``txt.line_text_has``: one copy row by its key, never a scan."""
     conn, project = planner
-    plan = _plan(
+    plan = explain(
         conn,
         'SELECT 1 FROM txt.item_line_text AS t WHERE t.item_key = %(k)s AND t.project_id = %(p)s',
         {'k': 1, 'p': project},
+        role=TEXT_OWNER,
+        bodies=False,
     )
     assert 'Index' in plan, plan
     assert 'Seq Scan' not in plan, plan

@@ -317,18 +317,21 @@ def test_an_api_key_that_breaks_a_rule_is_refused(
 
 def test_a_service_key_and_a_job_key_are_valid_shapes(super_conn, world) -> None:
     secret = "sha256(convert_to(gen_random_uuid()::text, 'UTF8'))"
-    super_conn.execute(
+    service = super_conn.execute(
         'INSERT INTO api_keys (kind, service_name, name, prefix, secret_sha256, scopes) '
-        f"VALUES ('service', 'jobs-worker', 'svc', 'svc12345', {secret}, ARRAY['events.publish'])"
-    )
+        f"VALUES ('service', 'jobs-worker', 'svc', 'svc12345', {secret}, ARRAY['events.publish']) "
+        'RETURNING kind, user_key, job_id'
+    ).fetchone()
+    assert service == ('service', None, None)
     # a job key acts for a person: its starter, or the project's owner when a tick started the job
     # (``ck_api_keys_service_no_user``: only a service key has no person)
-    super_conn.execute(
+    job = super_conn.execute(
         'INSERT INTO api_keys (kind, user_key, job_id, name, prefix, secret_sha256, scopes, '
         f"expires_at) VALUES ('job', %s, gen_random_uuid(), 'job', 'job12345', {secret}, "
-        "ARRAY['library.write'], now() + interval '1 hour')",
+        "ARRAY['library.write'], now() + interval '1 hour') RETURNING kind, user_key",
         (world['alice'],),
-    )
+    ).fetchone()
+    assert job == ('job', world['alice'])
 
 
 @pytest.mark.parametrize(
@@ -341,7 +344,8 @@ def test_a_return_to_that_leaves_the_site_is_refused(super_conn, value: str) -> 
 
 @pytest.mark.parametrize('value', [None, '/', '/library?x=1', '/p/trip/library'])
 def test_a_relative_return_to_is_accepted(super_conn, value) -> None:
-    super_conn.execute(_FLOW, (value,))
+    stored = super_conn.execute(f'{_FLOW} RETURNING return_to', (value,)).fetchone()
+    assert stored == (value,)
 
 
 def test_a_setup_flow_names_a_person_and_a_provider_flow_is_bound_to_a_browser(

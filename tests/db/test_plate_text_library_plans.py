@@ -16,10 +16,10 @@ from typing import Any
 
 import psycopg
 import pytest
-from _app_plan import TEXT_OWNER, app_explain, app_plan_with_bodies
+from _app_plan import TEXT_OWNER
 from _plan_seed import analyse, library, neighbour
 from _research_seed import make_project
-from _site_plan import plan_of
+from _site_plan import explain, plan_of
 from fixtures.seed_cache import Seed, seed_handle
 
 from src.db.migrations.schema_0058 import changes
@@ -92,12 +92,13 @@ def test_the_two_edit_probe_of_near_folds_reads_the_key_index(
     planner: Any, costs: dict[str, str]
 ) -> None:
     conn, project = planner
-    plan = app_plan_with_bodies(
+    plan = explain(
         conn,
         'SELECT * FROM txt.near_folds(%(key)s, 2, 10001)',
         {'key': 'AB12CD34'},
         project=project,
         settings=costs,
+        bodies=True,
     )
     assert 'ix_item_box_text_del_keys' in plan, plan
     assert 'Seq Scan on item_box_text' not in plan, plan
@@ -106,12 +107,13 @@ def test_the_two_edit_probe_of_near_folds_reads_the_key_index(
 @PLANNER_COSTS
 def test_the_cap_of_near_folds_is_a_limit_on_the_probe(planner: Any, costs: dict[str, str]) -> None:
     conn, project = planner
-    plan = app_plan_with_bodies(
+    plan = explain(
         conn,
         'SELECT * FROM txt.near_folds(%(key)s, 2, 25)',
         {'key': 'AB12CD34'},
         project=project,
         settings=costs,
+        bodies=True,
     )
     assert 'ix_item_box_text_del_keys' in plan, plan
     assert 'Limit' in plan, plan
@@ -120,10 +122,8 @@ def test_the_cap_of_near_folds_is_a_limit_on_the_probe(planner: Any, costs: dict
 def test_a_backfill_chunk_walks_the_copys_primary_key_in_order(planner: Any) -> None:
     conn, _ = planner
     statement = changes.backfill_chunk_sql(last='%(last)s', into='', chunk=changes.BACKFILL_CHUNK)
-    rows = app_explain(
-        conn, 'EXPLAIN ' + statement, {'last': 0}, role=TEXT_OWNER
-    ).fetchall()  # the DO block runs as the owner of the copies
-    plan = '\n'.join(r[0] for r in rows)
+    # the DO block runs as the owner of the copies
+    plan = explain(conn, statement, {'last': 0}, role=TEXT_OWNER)
     assert 'item_box_text_pkey' in plan, plan
     assert 'Seq Scan on item_box_text' not in plan, plan
 

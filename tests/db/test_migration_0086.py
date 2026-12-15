@@ -16,6 +16,7 @@ import psycopg
 import pytest
 from _plan_seed import boxes, detections_and_results, library
 from _research_seed import make_project
+from _storage_seed import scalar
 from alembic import command
 
 from scripts.db import migrate
@@ -93,9 +94,7 @@ def _seed(conn: psycopg.Connection) -> tuple[uuid.UUID, list[int]]:
 
 
 def _doc(conn: psycopg.Connection, key: int) -> str:
-    return conn.execute(
-        'SELECT doc::text FROM photo_search WHERE photo_key = %s', (key,)
-    ).fetchone()[0]  # type: ignore[index]
+    return scalar(conn, 'SELECT doc::text FROM photo_search WHERE photo_key = %s', (key,))
 
 
 def test_the_upgrade_leaves_one_function_and_no_helper(pg: PgDatabase) -> None:

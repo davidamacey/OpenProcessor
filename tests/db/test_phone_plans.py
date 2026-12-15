@@ -13,8 +13,7 @@ from typing import Any
 
 import psycopg
 import pytest
-from _app_plan import app_explain
-from _site_plan import capturing, check_captured, plan_of, record_sync, undone_session
+from _site_plan import capturing, check_captured, explain, plan_of, record_sync, undone_session
 from fixtures.seed_cache import Seed, seed_handle
 
 
@@ -122,18 +121,11 @@ def phone_seed(pg: Any) -> Iterator[tuple[Any, uuid.UUID, int]]:
         yield conn, uuid.UUID(handle['project']), handle['device']
 
 
-def _phone_plan(conn: Any, project: uuid.UUID, statement: str, params: dict[str, Any]) -> str:
-    rows = app_explain(
-        conn, 'EXPLAIN ' + statement, {'project': project, **params}, project=project
-    )
-    return '\n'.join(r[0] for r in rows.fetchall())
-
-
 def test_s5_a_device_s_checkpoints_are_read_and_upserted_by_the_primary_key(phone_seed) -> None:
     conn, project, device = phone_seed
-    read = _phone_plan(conn, project, S5_READ, {'device': device})
+    read = explain(conn, S5_READ, {'project': project, 'device': device}, project=project)
     assert 'pk_phone_sync_checkpoints' in read, read
-    upsert = _phone_plan(conn, project, S5_UPSERT, {'device': device})
+    upsert = explain(conn, S5_UPSERT, {'project': project, 'device': device}, project=project)
     assert 'Conflict Arbiter Indexes: pk_phone_sync_checkpoints' in upsert, upsert
     assert 'Seq Scan on phone_sync_checkpoints' not in read + upsert
 
@@ -142,7 +134,12 @@ def test_s6_the_phones_list_walks_the_seen_index(phone_seed) -> None:
     import datetime as dt
 
     conn, project, _device = phone_seed
-    found = _phone_plan(conn, project, S6_PAGE, {'seen': dt.datetime.now(dt.UTC), 'after': 2**62})
+    found = explain(
+        conn,
+        S6_PAGE,
+        {'project': project, 'seen': dt.datetime.now(dt.UTC), 'after': 2**62},
+        project=project,
+    )
     assert 'ix_phone_devices_seen' in found, found
     assert 'Sort' not in found, found
     assert 'Seq Scan on phone_devices' not in found, found
@@ -151,17 +148,22 @@ def test_s6_the_phones_list_walks_the_seen_index(phone_seed) -> None:
 def test_s7_presence_reads_the_image_id_key(phone_seed) -> None:
     conn, project, _device = phone_seed
     ids = [str(uuid.uuid4()) for _ in range(1_000)]
-    found = _phone_plan(conn, project, S7_PRESENT, {'ids': ids})
+    found = explain(conn, S7_PRESENT, {'project': project, 'ids': ids}, project=project)
     assert 'uq_photos_image_id' in found, found
     assert 'Seq Scan on photos' not in found, found
 
 
 def test_s8_the_prune_walks_the_tombstone_index_and_sets_the_floor_by_key(phone_seed) -> None:
     conn, project, _device = phone_seed
-    prune = _phone_plan(conn, project, S8_PRUNE, {'cutoff': str(1000 + MARK_ROWS // 2)})
+    prune = explain(
+        conn,
+        S8_PRUNE,
+        {'project': project, 'cutoff': str(1000 + MARK_ROWS // 2)},
+        project=project,
+    )
     assert 'ix_phone_sync_marks_pruned' in prune, prune
     assert 'Seq Scan on phone_sync_marks' not in prune, prune
-    floor = _phone_plan(conn, project, S8_FLOOR, {'horizon': '9000'})
+    floor = explain(conn, S8_FLOOR, {'project': project, 'horizon': '9000'}, project=project)
     assert 'Conflict Arbiter Indexes: pk_phone_sync_floors' in floor, floor
 
 
@@ -177,7 +179,7 @@ S9_VERIFY = (
 def test_s9_verify_reads_the_image_id_key_and_no_more_than_the_asked_ids(phone_seed) -> None:
     conn, project, _device = phone_seed
     ids = [str(uuid.uuid4()) for _ in range(500)]
-    found = _phone_plan(conn, project, S9_VERIFY, {'ids': ids})
+    found = explain(conn, S9_VERIFY, {'project': project, 'ids': ids}, project=project)
     assert 'uq_photos_image_id' in found, found
     assert 'Seq Scan on photos' not in found, found
     assert 'Seq Scan on photo_state' not in found, found
@@ -202,7 +204,7 @@ def test_s9b_verify_reads_the_clips_of_the_asked_ids_through_the_image_id_key(ph
     ids = [str(uuid.uuid4()) for _ in range(500)]
     # the repository's own statement; the application sends the ids typed as uuid[]
     statement = _named(VERIFY_MEMBERS_SQL.text.replace(':ids', ':ids::uuid[]'))
-    found = _phone_plan(conn, project, statement, {'ids': ids})
+    found = explain(conn, statement, {'project': project, 'ids': ids}, project=project)
     assert 'uq_photos_image_id' in found, found
     assert 'pk_photo_files' in found, found
     assert 'Seq Scan on photos' not in found, found
@@ -293,7 +295,7 @@ PG_SEED = Seed(_seed)
 
 
 @pytest.fixture(scope='module')
-def feed_seed(pg: Any) -> Iterator[tuple[Any, uuid.UUID]]:
+def feed_seed(pg: Any) -> Iterator[tuple[Any, uuid.UUID, list[str]]]:
     """The shared library seed (100,000 photos, their state, albums and memberships beside a neighbour
     of 200,000), with a mark for every photo and for up to :data:`FEED_MEMBER_MARKS` album members, a
     current image-level near-duplicate run of 10,000 groups and a superseded one."""
@@ -301,15 +303,7 @@ def feed_seed(pg: Any) -> Iterator[tuple[Any, uuid.UUID]]:
     with psycopg.connect(
         pg.conninfo('super'), autocommit=True, cursor_factory=psycopg.ClientCursor
     ) as conn:
-        conn.near_dup_runs = handle['runs']  # type: ignore[attr-defined]  # ``conn.info`` is a new object on every access
-        yield conn, uuid.UUID(handle['project'])
-
-
-def _feed_plan(conn: Any, project: uuid.UUID, statement: str, params: dict[str, Any]) -> str:
-    rows = app_explain(
-        conn, 'EXPLAIN ' + _named(statement), {'project': project, **params}, project=project
-    )
-    return '\n'.join(r[0] for r in rows.fetchall())
+        yield conn, uuid.UUID(handle['project']), handle['runs']
 
 
 def _person_scope(project: uuid.UUID) -> Any:
@@ -323,9 +317,11 @@ def _person_scope(project: uuid.UUID) -> Any:
 def test_s1_a_feed_page_walks_the_feed_index_in_order(feed_seed) -> None:
     from src.db.repos import phone_sync
 
-    conn, project = feed_seed
+    conn, project, _runs = feed_seed
     params = {'kind': 1, 'xid': '50000', 'key1': 0, 'key2': 0, 'horizon': '90000', 'limit': 1000}
-    found = _feed_plan(conn, project, phone_sync.S1_PAGE, params)
+    found = explain(
+        conn, _named(phone_sync.S1_PAGE), {'project': project, **params}, project=project
+    )
     assert 'ix_phone_sync_marks_feed' in found, found
     assert 'Sort' not in found, found
     assert 'Seq Scan on phone_sync_marks' not in found, found
@@ -336,7 +332,7 @@ def test_s2_a_photo_page_reads_the_view_and_the_extras_by_the_primary_key(feed_s
     from src.db.repos import phone_sync
     from src.services.phone.view import phone_where
 
-    conn, project = feed_seed
+    conn, project, runs = feed_seed
     keys = [
         r[0]
         for r in conn.execute(
@@ -345,13 +341,23 @@ def test_s2_a_photo_page_reads_the_view_and_the_extras_by_the_primary_key(feed_s
         )
     ]
     where, params = phone_where(_person_scope(project))
-    view = _feed_plan(conn, project, subset_sql(where), {**params, 'keys': keys})
+    view = explain(
+        conn,
+        _named(subset_sql(where)),
+        {'project': project, **params, 'keys': keys},
+        project=project,
+    )
     assert 'pk_photo_state' in view or 'ix_photo_state_added' in view, view
     assert 'Seq Scan on photo_state' not in view, view
     assert 'Seq Scan on faces' not in view, view
     assert 'Seq Scan on analysis_ledger' not in view, view
-    run = str(conn.near_dup_runs[-1])
-    extras = _feed_plan(conn, project, phone_sync.S2_EXTRAS, {'keys': keys, 'run': run})
+    run = str(runs[-1])
+    extras = explain(
+        conn,
+        _named(phone_sync.S2_EXTRAS),
+        {'project': project, 'keys': keys, 'run': run},
+        project=project,
+    )
     assert 'pk_near_dup_members' in extras, extras
     assert 'Seq Scan on photo_state' not in extras, extras
     assert 'Seq Scan on near_dup_members' not in extras, extras
@@ -365,7 +371,7 @@ def test_s3_an_album_page_reads_the_albums_and_their_counts_by_key(feed_seed) ->
     from src.db.repos import library_albums
     from src.services.phone.view import phone_where
 
-    conn, project = feed_seed
+    conn, project, _runs = feed_seed
     albums = [
         r[0]
         for r in conn.execute(
@@ -376,16 +382,18 @@ def test_s3_an_album_page_reads_the_albums_and_their_counts_by_key(feed_seed) ->
     ]
     where, params = phone_where(_person_scope(project))
     rows_sql = library_albums._rows_sql('entity_state', where) + library_albums._BY_KEYS
-    rows = _feed_plan(conn, project, rows_sql, {**params, 'keys': albums})
+    rows = explain(
+        conn, _named(rows_sql), {'project': project, **params, 'keys': albums}, project=project
+    )
     assert 'pk_entity_state' in rows, rows
     assert 'Seq Scan on entity_state' not in rows, rows
     assert 'Seq Scan on photo_state' not in rows, rows
     kept = ''.join(f' AND {w}' for w in where)
-    counts = _feed_plan(
+    counts = explain(
         conn,
-        project,
-        library_albums._VISIBLE_MEMBERS.format(kept=kept),
-        {**params, 'albums': albums},
+        _named(library_albums._VISIBLE_MEMBERS.format(kept=kept)),
+        {'project': project, **params, 'albums': albums},
+        project=project,
     )
     assert 'Seq Scan on membership_state' not in counts, counts
     assert 'Seq Scan on photo_state' not in counts, counts
@@ -394,17 +402,17 @@ def test_s3_an_album_page_reads_the_albums_and_their_counts_by_key(feed_seed) ->
 def test_s4_an_album_member_page_reads_the_memberships_by_the_primary_key(feed_seed) -> None:
     from src.db.repos import phone_sync
 
-    conn, project = feed_seed
+    conn, project, _runs = feed_seed
     pairs = conn.execute(
         'SELECT entity_key, subject_key FROM membership_state WHERE project_id = %s '
         "AND subject_kind = 'photo' ORDER BY entity_key, subject_key LIMIT 1000",
         (project,),
     ).fetchall()
-    found = _feed_plan(
+    found = explain(
         conn,
-        project,
-        phone_sync.S4_MEMBERS,
-        {'albums': [a for a, _ in pairs], 'photos': [p for _, p in pairs]},
+        _named(phone_sync.S4_MEMBERS),
+        {'project': project, 'albums': [a for a, _ in pairs], 'photos': [p for _, p in pairs]},
+        project=project,
     )
     assert 'pk_membership_state' in found, found
     assert 'Seq Scan on membership_state' not in found, found
@@ -415,7 +423,9 @@ def test_s5_an_ack_reads_the_floor_by_key_and_moves_the_checkpoint_by_key(phone_
 
     conn, project, device = phone_seed
     params = {'device': device, 'kind': 1, 'xid': '9000', 'key1': 1, 'key2': 0}
-    found = _phone_plan(conn, project, _named(phone_sync.S5_UPSERT), params)
+    found = explain(
+        conn, _named(phone_sync.S5_UPSERT), {'project': project, **params}, project=project
+    )
     assert 'Conflict Arbiter Indexes: pk_phone_sync_checkpoints' in found, found
     assert 'Seq Scan on phone_sync_floors' not in found, found
 
@@ -424,10 +434,15 @@ def test_s8_the_cutoff_reads_the_library_s_checkpoints_by_the_project_index(phon
     from src.db.repos import phone_sync
 
     conn, project, _device = phone_seed
-    found = _phone_plan(conn, project, _named(phone_sync.S8_CUTOFF), {'days': 60})
+    found = explain(
+        conn, _named(phone_sync.S8_CUTOFF), {'project': project, 'days': 60}, project=project
+    )
     assert 'Seq Scan on phone_sync_checkpoints' not in found, found
-    prune = _phone_plan(
-        conn, project, _named(phone_sync.S8_PRUNE), {'cutoff': '9000', 'batch': 10_000}
+    prune = explain(
+        conn,
+        _named(phone_sync.S8_PRUNE),
+        {'project': project, 'cutoff': '9000', 'batch': 10_000},
+        project=project,
     )
     assert 'ix_phone_sync_marks_pruned' in prune, prune
 
@@ -438,29 +453,47 @@ def test_s10_a_rule_s_photos_walk_photo_state_in_key_order_and_mark_by_key(feed_
     from src.db.repos import phone_sync
     from src.domain.library_visibility import view_clauses
 
-    conn, project = feed_seed
+    conn, project, _runs = feed_seed
     scope = _person_scope(project)
     b = Binder(prefix='pm')
     tests = [f'NOT ({w})' for w in view_clauses(scope.exclusion_rules, ExclusionSql(scope, b))]
     covered = phone_sync.S10_COVERED.format(tests=' OR '.join(tests))
-    walk = _feed_plan(conn, project, covered, {**b.params, 'after': 0, 'limit': 5000})
+    walk = explain(
+        conn,
+        _named(covered),
+        {'project': project, **b.params, 'after': 0, 'limit': 5000},
+        project=project,
+    )
     assert 'pk_photo_state' in walk or 'ix_photo_state_added' in walk, walk
     assert 'Sort' not in walk.split('->')[0], walk
     keys = list(range(1, 5001))
-    marks = _feed_plan(conn, project, phone_sync.MARK_PHOTOS, {'keys': keys})
+    marks = explain(
+        conn,
+        _named(phone_sync.MARK_PHOTOS),
+        {'project': project, 'keys': keys},
+        project=project,
+    )
     assert 'Seq Scan on photos' not in marks, marks
     assert 'Conflict Arbiter Indexes: pk_phone_sync_marks' in marks, marks
-    members = _feed_plan(conn, project, phone_sync.MARK_MEMBERS, {'keys': keys})
+    members = explain(
+        conn,
+        _named(phone_sync.MARK_MEMBERS),
+        {'project': project, 'keys': keys},
+        project=project,
+    )
     assert 'ix_phone_sync_marks_member_photo' in members, members
 
 
 def test_the_stack_marks_read_both_runs_by_the_members_primary_key(feed_seed) -> None:
     from src.db.repos import phone_sync
 
-    conn, project = feed_seed
-    previous, current = (str(r) for r in conn.near_dup_runs)
-    found = _feed_plan(
-        conn, project, phone_sync.STACK_CHANGES, {'run': current, 'previous': previous}
+    conn, project, runs = feed_seed
+    previous, current = (str(r) for r in runs)
+    found = explain(
+        conn,
+        _named(phone_sync.STACK_CHANGES),
+        {'project': project, 'run': current, 'previous': previous},
+        project=project,
     )
     assert found.count('pk_near_dup_members') >= 2, found
     assert 'Seq Scan on near_dup_members' not in found, found
@@ -470,7 +503,12 @@ def test_up_the_device_of_an_upload_is_found_by_its_wire_id_key(phone_seed) -> N
     from src.db.repos.phone_devices import BY_ID_SQL
 
     conn, project, _device = phone_seed
-    found = _phone_plan(conn, project, _named(str(BY_ID_SQL)), {'device': uuid.uuid4()})
+    found = explain(
+        conn,
+        _named(str(BY_ID_SQL)),
+        {'project': project, 'device': uuid.uuid4()},
+        project=project,
+    )
     assert 'uq_phone_devices_device_id' in found, found
     assert 'Seq Scan on phone_devices' not in found, found
 
@@ -566,7 +604,7 @@ async def test_the_feed_page_extras_members_marks_and_stacks_read_their_keys(fee
     near-duplicate runs), each run in a rolled-back transaction as the application role."""
     from src.db.repos import phone_sync
 
-    conn, project = feed_seed
+    conn, project, runs = feed_seed
     keys = [
         r[0]
         for r in conn.execute(
@@ -582,7 +620,7 @@ async def test_the_feed_page_extras_members_marks_and_stacks_read_their_keys(fee
             (project,),
         )
     ]
-    previous, current = conn.near_dup_runs
+    previous, current = runs
     large = {'phone_sync_marks', 'photos', 'photo_state', 'near_dup_members', 'membership_state'}
     with capturing() as recorder:
         recorder.statement(

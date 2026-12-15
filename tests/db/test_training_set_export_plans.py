@@ -22,8 +22,9 @@ from typing import Any
 import _storage_seed as seed
 import psycopg
 import pytest
+from _fakes import as_async_session
 from _item_read_support import fill_item_summary, seed_plan_world
-from _site_plan import explain, plan_of
+from _site_plan import Recorder, explain, plan_of
 from fixtures.seed_cache import Seed, seed_handle
 
 from src.db.queries.item_filter import FilterScope, item_filter_sql
@@ -114,7 +115,12 @@ def test_the_cohort_count_with_a_choice_is_a_limited_read_with_the_condition_as_
     planned: Planned,
 ) -> None:
     cohort = asyncio.run(
-        export_cohort(None, planned.project, None, excluded_detector_ids=planned.ids[:1])  # type: ignore[arg-type]
+        export_cohort(
+            as_async_session(Recorder()),
+            planned.project,
+            None,
+            excluded_detector_ids=planned.ids[:1],
+        )
     )
     plan = plan_of(planned.conn, cohort.limit(TOTAL_CAP + 1), analyze=True)
     assert plan.startswith('Limit'), plan

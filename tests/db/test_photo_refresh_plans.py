@@ -30,12 +30,10 @@ from typing import Any
 
 import psycopg
 import pytest
-from _app_plan import app_explain
 from _plan_seed import analyse, boxes, detections_and_results, ledger, library, neighbour
 from _research_seed import make_model_version, make_project, make_space
-from _site_plan import capturing, check_captured, undone_session
+from _site_plan import capturing, check_captured, plan_of, undone_session
 from fixtures.seed_cache import Seed, seed_handle
-from sqlalchemy.dialects import postgresql
 
 from src.db.repos import photo_state, photos
 from src.db.repos.library_files import stored_at_keys_statement
@@ -245,16 +243,6 @@ def planner(pg):
         yield conn, uuid.UUID(handle['project']), uuid.UUID(handle['source'])
 
 
-def _plan(
-    conn: Any, project: uuid.UUID, statement: Any, params: dict[str, Any] | None = None
-) -> str:
-    compiled = statement.compile(dialect=postgresql.psycopg.dialect())
-    plan = app_explain(
-        conn, 'EXPLAIN ' + str(compiled), {**compiled.params, **(params or {})}, project=project
-    )
-    return '\n'.join(r[0] for r in plan.fetchall())
-
-
 def _assert_indexed(plan: str, *indexes: str) -> None:
     assert any(i in plan for i in indexes), plan
     for table in LARGE:
@@ -267,7 +255,7 @@ def test_the_photos_of_a_batch_of_storage_keys_are_one_range_read_of_the_storage
     conn, project, _source = planner
     keys = [f'k/{n}' for n in (5, 500, 50_000)]
 
-    plan = _plan(conn, project, stored_at_keys_statement(project, keys))
+    plan = plan_of(conn, stored_at_keys_statement(project, keys), None, project=project)
 
     _assert_indexed(plan, 'ix_photos_storage_key')
 
@@ -277,7 +265,7 @@ def test_a_batch_of_versions_is_written_by_the_photo_primary_key(planner, statem
     conn, project, _source = planner
     params = {'project': project, 'keys': [5, 500, 50_000], 'versions': ['1:2', '3:4', '5:6']}
 
-    plan = _plan(conn, project, statement, params)
+    plan = plan_of(conn, statement, params, project=project)
 
     _assert_indexed(plan, 'pk_photos', 'ix_photos_project_photo')
 
@@ -291,7 +279,7 @@ def test_a_touch_writes_the_version_by_the_primary_key_guarded_by_the_content_ha
         'shas': [b'\x02' * 32] * 3,
     }
 
-    plan = _plan(conn, project, SET_VERSIONS_OF_CONTENT_SQL, params)
+    plan = plan_of(conn, SET_VERSIONS_OF_CONTENT_SQL, params, project=project)
 
     # the guard ``content_sha256 = v.sha`` is the unique ``(project_id, content_sha256)`` index: one row a probe,
     # the same bound as the primary key
@@ -307,7 +295,7 @@ def test_the_folder_files_page_walks_the_queue_by_its_primary_key(planner) -> No
         'n': 500,
     }
 
-    plan = _plan(conn, project, FOLDER_FILES_SQL, params)
+    plan = plan_of(conn, FOLDER_FILES_SQL, params, project=project)
 
     _assert_indexed(plan, 'pk_ingest_source_files')
 
@@ -318,7 +306,7 @@ KEYS = [5, 500, 50_000]
 def test_the_group_is_reread_by_the_photo_primary_key(planner) -> None:
     conn, project, _source = planner
 
-    plan = _plan(conn, project, reread_statement(project, KEYS))
+    plan = plan_of(conn, reread_statement(project, KEYS), None, project=project)
 
     _assert_indexed(plan, 'pk_photos', 'ix_photos_project_photo')
 
@@ -342,7 +330,7 @@ def test_the_contents_of_a_group_are_written_by_the_photo_primary_key(planner) -
         'requests': [None] * n,
     }
 
-    plan = _plan(conn, project, UPDATE_CONTENTS_SQL, params)
+    plan = plan_of(conn, UPDATE_CONTENTS_SQL, params, project=project)
 
     _assert_indexed(plan, 'pk_photos', 'ix_photos_project_photo')
 
@@ -375,7 +363,7 @@ def test_each_delete_of_a_refresh_reaches_its_rows_through_an_index_on_the_photo
 ) -> None:
     conn, project, _source = planner
 
-    plan = _plan(conn, project, statement, {'keys': KEYS})
+    plan = plan_of(conn, statement, {'keys': KEYS}, project=project)
 
     _assert_indexed(plan, *indexes)
 
@@ -391,7 +379,7 @@ def test_the_derived_motion_clips_of_a_group_are_deleted_by_their_primary_key(
     conn, project, _source = planner
     clips = [f'store/clip/{k}.mp4' for k in KEYS]
 
-    plan = _plan(conn, project, statement, {'keys': KEYS, 'clips': clips})
+    plan = plan_of(conn, statement, {'keys': KEYS, 'clips': clips}, project=project)
 
     _assert_indexed(plan, index)
 
@@ -399,8 +387,11 @@ def test_the_derived_motion_clips_of_a_group_are_deleted_by_their_primary_key(
 def test_the_pixel_edges_of_a_group_are_found_by_the_subject_index(planner) -> None:
     conn, project, _source = planner
 
-    plan = _plan(
-        conn, project, CLEAR_EDGES_SQL, {'project': project, 'keys': KEYS, 'kinds': ['meanings']}
+    plan = plan_of(
+        conn,
+        CLEAR_EDGES_SQL,
+        {'project': project, 'keys': KEYS, 'kinds': ['meanings']},
+        project=project,
     )
 
     _assert_indexed(plan, 'ix_entity_edges_subject', 'pk_entity_edges')
@@ -427,7 +418,7 @@ def test_the_gaps_of_the_boxes_of_held_items_are_forgotten_through_the_item_box_
     assert len(spaces) == 1
     assert len(items) == 3
 
-    plan = _plan(conn, project, FORGET_BOX_GAPS_SQL, {'spaces': spaces, 'items': items})
+    plan = plan_of(conn, FORGET_BOX_GAPS_SQL, {'spaces': spaces, 'items': items}, project=project)
 
     _assert_indexed(plan, 'uq_region_boxes_item_box')
     _assert_indexed(plan, 'pk_vector_gaps')
@@ -437,7 +428,7 @@ def test_the_gaps_of_a_group_are_forgotten_by_the_primary_key(planner) -> None:
     conn, project, _source = planner
     spaces = [uuid.uuid4()]
 
-    plan = _plan(conn, project, FORGET_GAPS_SQL, {'spaces': spaces, 'keys': KEYS})
+    plan = plan_of(conn, FORGET_GAPS_SQL, {'spaces': spaces, 'keys': KEYS}, project=project)
 
     _assert_indexed(plan, 'pk_vector_gaps')
 
@@ -447,7 +438,7 @@ def test_the_faces_of_a_group_are_found_by_the_photo_index_and_their_analyser_by
 ) -> None:
     conn, project, _source = planner
 
-    plan = _plan(conn, project, FACES_OF_PHOTOS_SQL, {'project': project, 'keys': KEYS})
+    plan = plan_of(conn, FACES_OF_PHOTOS_SQL, {'project': project, 'keys': KEYS}, project=project)
 
     _assert_indexed(plan, 'ix_faces_photo_key')
 
@@ -455,7 +446,7 @@ def test_the_faces_of_a_group_are_found_by_the_photo_index_and_their_analyser_by
 def test_the_old_faces_are_deleted_by_the_face_primary_key(planner) -> None:
     conn, project, _source = planner
 
-    plan = _plan(conn, project, DELETE_FACES_SQL, {'project': project, 'keys': KEYS})
+    plan = plan_of(conn, DELETE_FACES_SQL, {'project': project, 'keys': KEYS}, project=project)
 
     _assert_indexed(plan, 'pk_faces', 'uq_faces_face_id')
 
@@ -463,7 +454,7 @@ def test_the_old_faces_are_deleted_by_the_face_primary_key(planner) -> None:
 def test_the_items_a_run_did_not_find_are_counted_through_the_photo_index(planner) -> None:
     conn, project, _source = planner
 
-    plan = _plan(conn, project, HELD_ITEMS_SQL, {'keys': KEYS, 'found': [1, 2, 3]})
+    plan = plan_of(conn, HELD_ITEMS_SQL, {'keys': KEYS, 'found': [1, 2, 3]}, project=project)
 
     _assert_indexed(plan, 'ix_items_photo')
 
@@ -471,7 +462,7 @@ def test_the_items_a_run_did_not_find_are_counted_through_the_photo_index(planne
 def test_the_persons_that_held_the_faces_are_found_by_the_face_state_primary_key(planner) -> None:
     conn, project, _source = planner
 
-    plan = _plan(conn, project, PERSONS_OF_FACES_SQL, {'keys': KEYS})
+    plan = plan_of(conn, PERSONS_OF_FACES_SQL, {'keys': KEYS}, project=project)
 
     _assert_indexed(plan, 'pk_face_state', 'face_state_pkey')
 
@@ -480,7 +471,7 @@ def test_the_conditional_check_stamp_probes_the_photo_primary_key_once_per_photo
     conn, project, _source = planner
     params = {'project': project, 'keys': KEYS, 'hashes': [b'\x01' * 32, None, b'\x03' * 32]}
 
-    plan = _plan(conn, project, H1_MARK_CHECKED_IF_CURRENT_SQL, params)
+    plan = plan_of(conn, H1_MARK_CHECKED_IF_CURRENT_SQL, params, project=project)
 
     _assert_indexed(plan, 'pk_photos', 'ix_photos_project_photo')
 
@@ -500,7 +491,7 @@ def test_the_conditional_finding_write_locks_the_photos_by_primary_key_before_it
         'details': ['{}'] * 3,
     }
 
-    plan = _plan(conn, project, H3_UPSERT_IF_CURRENT_SQL, params)
+    plan = plan_of(conn, H3_UPSERT_IF_CURRENT_SQL, params, project=project)
 
     _assert_indexed(plan, 'pk_photos', 'ix_photos_project_photo')
     assert 'LockRows' in plan, plan

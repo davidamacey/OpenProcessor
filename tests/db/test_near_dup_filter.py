@@ -43,6 +43,8 @@ if TYPE_CHECKING:
     from _vector_world import World
     from fixtures.postgres import PgDatabase
 
+    from src.domain.image_query import NearDupFilter
+
 pytest_plugins = ['_vector_world']
 pytestmark = [pytest.mark.db, pytest.mark.usefixtures('bound_async_engine')]
 
@@ -162,12 +164,14 @@ def seeded(pg: PgDatabase) -> Seeded:
     )  # fmt: skip
 
 
-def _items_where(pg: PgDatabase, project: uuid.UUID, where: str, params: dict[str, Any]) -> Any:
+def _items_statement(
+    project: uuid.UUID, where: str, params: dict[str, Any]
+) -> tuple[Any, dict[str, Any]]:
     statement = text(
         f'SELECT s.item_key FROM item_state s WHERE s.project_id = :project AND {where} '
         'ORDER BY s.item_key'
     )
-    return run_pg(pg, lambda s: s.execute(statement, {'project': project, **params}))
+    return statement, {'project': project, **params}
 
 
 def _item_keys(
@@ -175,7 +179,7 @@ def _item_keys(
 ) -> tuple[list[int], list[str]]:
     """``named`` is the project the filter's scope names; it defaults to the session's project."""
     sql = item_filter_sql(f, FilterScope(project_id=named or project))
-    rows, plans = _items_where(pg, project, sql.where, sql.params)
+    rows, plans = run_pg(pg, lambda s: s.execute(*_items_statement(project, sql.where, sql.params)))
     return [r.item_key for r in rows.all()], plans
 
 
@@ -200,7 +204,10 @@ def _photo_keys(
 
 
 def _hidden_items(pg: PgDatabase, project: uuid.UUID) -> tuple[list[int], list[str]]:
-    rows, plans = _items_where(pg, project, f'NOT ({near_dups.hidden_clause()})', {})
+    rows, plans = run_pg(
+        pg,
+        lambda s: s.execute(*_items_statement(project, f'NOT ({near_dups.hidden_clause()})', {})),
+    )
     return [r.item_key for r in rows.all()], plans
 
 
@@ -209,7 +216,9 @@ def test_hiding_removes_the_non_representatives_of_the_current_item_run_only(
 ) -> None:
     hidden, _ = _hidden_items(pg, seeded.project)
     assert hidden == seeded.items[11:13]
-    shown, _ = _items_where(pg, seeded.project, near_dups.hidden_clause(), {})
+    shown, _ = run_pg(
+        pg, lambda s: s.execute(*_items_statement(seeded.project, near_dups.hidden_clause(), {}))
+    )
     shown_keys = [r.item_key for r in shown.all()]
     assert seeded.items[10] in shown_keys
     assert not set(seeded.items[11:13]) & set(shown_keys)
@@ -320,9 +329,9 @@ def test_the_group_names_its_bound_project_beside_row_level_security(
     ],
 )
 def test_the_member_and_representative_views_follow_the_current_dedup_run(
-    pg: PgDatabase, seeded: Seeded, view: str, expected: Any
+    pg: PgDatabase, seeded: Seeded, view: NearDupFilter, expected: Any
 ) -> None:
-    clause = near_dups.view_clause(view, key='p.photo_key', project='p.project_id')  # type: ignore[arg-type]
+    clause = near_dups.view_clause(view, key='p.photo_key', project='p.project_id')
     photos, _ = _photo_keys(pg, seeded.project, clause, {})
     assert photos == expected(seeded)
 

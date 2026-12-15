@@ -15,9 +15,9 @@ import uuid
 from typing import Any
 
 import pytest
-from _app_plan import APP_ROLE, app_explain, rows_read
+from _app_plan import APP_ROLE, rows_read
 from _library9_frame import named, planner_frame, psycopg_style, seed_planner
-from _site_plan import assert_statement_plan, explain
+from _site_plan import assert_statement_plan, explain, plan_tree
 from _storage_seed import analyser
 from _video_world import SEEDED
 from fixtures.seed_cache import Seed
@@ -1041,16 +1041,6 @@ PAGE = 200
 """The page a sweep reads; a plan that reads more than twice this walks the table."""
 
 
-def _analysed(conn: Any, params: dict[str, Any], statement: str) -> dict[str, Any]:
-    """The top node of ``EXPLAIN (ANALYZE, FORMAT JSON)`` of a statement as the application role bound to the
-    frame's project; the statement runs in a transaction that is rolled back."""
-    rows = app_explain(
-        conn, 'EXPLAIN (ANALYZE, FORMAT JSON) ' + statement, params, project=params['p']
-    ).fetchone()
-    assert rows is not None
-    return rows[0][0]['Plan']
-
-
 def test_v37_the_videos_still_to_send_walk_the_project_video_index_and_read_the_ledger_by_key(
     world,
 ) -> None:
@@ -1072,7 +1062,7 @@ def test_v37_the_videos_still_to_send_walk_the_project_video_index_and_read_the_
     assert_statement_plan(conn, bound, sql, 'analysis_ledger', 'pk_analysis_ledger')
     assert_statement_plan(conn, bound, sql, 'photo_state', 'pk_photo_state')
     # an index scan that filters every video still "uses the index": the page reads a page of videos
-    plan = _analysed(conn, bound, sql)
+    plan = plan_tree(conn, sql, bound, project=bound['p'])
     assert int(plan['Actual Rows']) == PAGE
     assert rows_read(plan, 'library_videos') <= 2 * PAGE, plan
 
@@ -1094,7 +1084,7 @@ def test_v37b_the_transcripts_waiting_for_the_connection_walk_the_open_ledger_in
     sql = psycopg_style(repo.TO_RETRY_SQL)
     assert_statement_plan(conn, bound, sql, 'analysis_ledger', 'ix_analysis_ledger_open')
     assert_statement_plan(conn, bound, sql, 'library_videos', 'uq_library_videos_photo')
-    assert rows_read(_analysed(conn, bound, sql), 'library_videos') <= 2 * PAGE
+    assert rows_read(plan_tree(conn, sql, bound, project=bound['p']), 'library_videos') <= 2 * PAGE
 
 
 def test_v38_the_transcripts_to_read_again_walk_the_projects_caption_index(world) -> None:
@@ -1116,7 +1106,7 @@ def test_v38_the_transcripts_to_read_again_walk_the_projects_caption_index(world
     sql = psycopg_style(repo.TO_REFRESH_SQL)
     assert_statement_plan(conn, bound, sql, 'video_captions', 'ix_video_captions_speech')
     assert_statement_plan(conn, bound, sql, 'analysis_ledger', 'pk_analysis_ledger')
-    plan = _analysed(conn, bound, sql)
+    plan = plan_tree(conn, sql, bound, project=bound['p'])
     assert int(plan['Actual Rows']) == PAGE
     assert rows_read(plan, 'video_captions') <= 2 * PAGE, plan
 

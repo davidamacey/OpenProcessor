@@ -158,7 +158,9 @@ async def test_the_modules_the_plan_names_may_open_the_deployment_scope(
     bound_async_engine, module: str, filename: str
 ) -> None:
     async with async_session_factory()() as session, _call_from(module, filename, session):
-        await session.execute(text('SELECT 1'))
+        assert (await session.execute(text('SELECT 1'))).scalar_one() == 1
+        row = (await session.execute(_SHOW)).one()
+    assert tuple(row) == ('deployment', '')
 
 
 def _rebind_from(module_name: str, session):

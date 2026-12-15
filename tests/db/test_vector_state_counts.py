@@ -75,7 +75,7 @@ def _gaps(pg: PgDatabase, world: World) -> None:
         )
 
 
-def _count(pg: PgDatabase, world: World, where: Any = None) -> tuple[Any, list[str]]:
+def _count_read(world: World, where: Any = None) -> Any:
     async def run(session: Any) -> Any:
         return await vector_state_counts.count_by_state(
             session,
@@ -85,14 +85,14 @@ def _count(pg: PgDatabase, world: World, where: Any = None) -> tuple[Any, list[s
             where=where,
         )
 
-    return run_pg(pg, run)
+    return run
 
 
 def test_each_item_is_in_exactly_one_state_and_a_stale_gap_counts_as_embedded(
     pg: PgDatabase, scratch_world: World
 ) -> None:
     _gaps(pg, scratch_world)
-    counts, _ = _count(pg, scratch_world)
+    counts, _ = run_pg(pg, _count_read(scratch_world, None))
     assert counts == (SCRATCH_ROWS - MISSING, 100, MISSING - 150, 50)
     assert sum(counts) == SCRATCH_ROWS
 
@@ -101,7 +101,7 @@ def test_the_counts_equal_the_rows_of_the_embedding_state_filter(
     pg: PgDatabase, scratch_world: World
 ) -> None:
     _gaps(pg, scratch_world)
-    counts, _ = _count(pg, scratch_world)
+    counts, _ = run_pg(pg, _count_read(scratch_world, None))
     scope = FilterScope(
         item_vector_table=scratch_world.item_space.vector_table,
         item_space_id=scratch_world.item_space.id,
@@ -128,8 +128,8 @@ def test_the_counts_equal_the_rows_of_the_embedding_state_filter(
 def test_a_filter_narrows_the_counted_items(pg: PgDatabase, search_world: World) -> None:
     # a class id filter reads the class family the route resolves from the registry
     where = item_filter_sql(ItemFilter(class_id=1), FilterScope(class_id_family=(1,)))
-    narrowed, _ = _count(pg, search_world, where)
-    everything, _ = _count(pg, search_world)
+    narrowed, _ = run_pg(pg, _count_read(search_world, where))
+    everything, _ = run_pg(pg, _count_read(search_world, None))
     assert 0 < sum(narrowed) < sum(everything)
 
 
@@ -139,7 +139,7 @@ def test_the_statement_probes_both_tables_by_their_primary_keys(
     _gaps(pg, search_world)
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
         conn.execute('ANALYZE vector_gaps')  # not left to autovacuum, which flips the plan
-    _, plans = _count(pg, search_world)
+    _, plans = run_pg(pg, _count_read(search_world, None))
     plan = plans[-1]
     table = search_world.item_space.vector_table.split('.', 1)[1]
     assert f'using {table}_pkey' in plan, plan
@@ -177,7 +177,7 @@ def _labelled(pg: PgDatabase, world: World) -> None:
     _gaps(pg, world)
 
 
-def _by_label(pg: PgDatabase, world: World, limit: int = 10, where: Any = None) -> Any:
+def _by_label_read(world: World, limit: int = 10, where: Any = None) -> Any:
     async def run(session: Any) -> Any:
         return await vector_state_counts.count_by_label_and_state(
             session,
@@ -188,13 +188,13 @@ def _by_label(pg: PgDatabase, world: World, limit: int = 10, where: Any = None) 
             limit=limit,
         )
 
-    return run_pg(pg, run)
+    return run
 
 
 def test_the_label_counts_sum_to_the_state_counts(pg: PgDatabase, scratch_world: World) -> None:
     _labelled(pg, scratch_world)
-    rows, _ = _by_label(pg, scratch_world)
-    overall, _ = _count(pg, scratch_world)
+    rows, _ = run_pg(pg, _by_label_read(scratch_world, 10, None))
+    overall, _ = run_pg(pg, _count_read(scratch_world, None))
     assert {r.label for r in rows} == {'person', 'car', ''}
     assert sum(r.counts.embedded for r in rows) == overall.embedded
     assert sum(r.counts.not_selected for r in rows) == overall.not_selected
@@ -206,15 +206,15 @@ def test_the_label_counts_sum_to_the_state_counts(pg: PgDatabase, scratch_world:
 
 def test_the_label_limit_keeps_the_busiest(pg: PgDatabase, scratch_world: World) -> None:
     _labelled(pg, scratch_world)
-    rows, _ = _by_label(pg, scratch_world, limit=2)
+    rows, _ = run_pg(pg, _by_label_read(scratch_world, 2, None))
     assert [r.label for r in rows] == ['', 'person']  # 2/5 each, then car at 1/5
 
 
 def test_a_filter_narrows_the_labelled_counts(pg: PgDatabase, scratch_world: World) -> None:
     _labelled(pg, scratch_world)
     where = item_filter_sql(ItemFilter(class_id=1), FilterScope(class_id_family=(1,)))
-    rows, _ = _by_label(pg, scratch_world, where=where)
-    everything, _ = _by_label(pg, scratch_world)
+    rows, _ = run_pg(pg, _by_label_read(scratch_world, 10, where))
+    everything, _ = run_pg(pg, _by_label_read(scratch_world, 10, None))
     assert 0 < sum(sum(r.counts) for r in rows) < sum(sum(r.counts) for r in everything)
 
 
@@ -238,7 +238,7 @@ def test_the_labelled_statement_at_size_plans_without_a_sort_over_a_seq_scan_of_
         conn.execute(f'ANALYZE {space.vector_table}')
         conn.execute('ANALYZE item_state')
     world = World(project, space, space, space.dim)
-    rows, plans = _by_label(pg, world, limit=501)
+    rows, plans = run_pg(pg, _by_label_read(world, 501, None))
     assert sum(sum(r.counts) for r in rows) == 100_000
     plan = plans[-1]
     table = space.vector_table.split('.', 1)[1]

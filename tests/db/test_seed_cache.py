@@ -175,17 +175,16 @@ def _library_plan(conn: psycopg.Connection[Any]) -> dict[str, Any]:
     library(conn, project)
     for table in ('photos', 'items', 'item_state'):
         conn.execute(f'VACUUM ANALYZE {table}')
-    return {'project': str(project), 'plan': _plan(conn, str(project))}
-
-
-def _plan(conn: Any, project: str) -> str:
-    return explain(
-        conn,
-        'SELECT photo_key FROM photos WHERE project_id = %(project)s AND photo_key > 99000 '
-        'ORDER BY photo_key LIMIT 5',
-        {'project': project},
-        project=project,
-    )
+    return {
+        'project': str(project),
+        'plan': explain(
+            conn,
+            'SELECT photo_key FROM photos WHERE project_id = %(project)s AND photo_key > 99000 '
+            'ORDER BY photo_key LIMIT 5',
+            {'project': str(project)},
+            project=str(project),
+        ),
+    }
 
 
 def _item_without_photo(conn: psycopg.Connection[Any]) -> dict[str, Any]:
@@ -286,7 +285,13 @@ def test_a_copy_plans_like_the_original(scratch: Scratch) -> None:
     name, handle = scratch.copy(host, Seed(_library_plan))
     try:
         with scratch.connect(name) as conn:
-            on_the_copy = _plan(conn, handle['project'])
+            on_the_copy = explain(
+                conn,
+                'SELECT photo_key FROM photos WHERE project_id = %(project)s AND photo_key > 99000 '
+                'ORDER BY photo_key LIMIT 5',
+                {'project': handle['project']},
+                project=handle['project'],
+            )
         assert on_the_copy == handle['plan']
         assert 'Index' in on_the_copy
     finally:

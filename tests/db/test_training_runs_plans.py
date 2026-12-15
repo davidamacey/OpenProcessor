@@ -15,9 +15,8 @@ from typing import Any
 
 import psycopg
 import pytest
-from _app_plan import app_explain
 from _research_seed import make_project
-from _site_plan import assert_plan, reads_by_index, run_real_sync
+from _site_plan import assert_plan, plan_tree, reads_by_index, run_real_sync
 from sqlalchemy.dialects import postgresql
 
 from src.db.repos.training_runs import list_page_statement
@@ -57,14 +56,11 @@ def seeded(pg):
         yield conn, project
 
 
-def _plan(conn: Any, project: Any, after: Any) -> list[dict[str, Any]]:
+def _page(after: Any) -> tuple[str, dict[str, Any]]:
     compiled = list_page_statement(after, LIMIT).compile(
         dialect=postgresql.psycopg.dialect(), compile_kwargs={'render_postcompile': True}
     )
-    raw = app_explain(
-        conn, 'EXPLAIN (FORMAT JSON) ' + str(compiled), compiled.params, project=project
-    ).fetchone()[0]
-    return raw if isinstance(raw, list) else json.loads(raw)
+    return str(compiled), compiled.params
 
 
 def _nodes(plan: dict[str, Any]):
@@ -79,12 +75,11 @@ def test_a_page_of_runs_reaches_the_jobs_by_key_without_offset(seeded, after) ->
 
     conn, project = seeded
     keyset = [dt.datetime.now(dt.UTC) - dt.timedelta(minutes=250), uuid.UUID(int=1)]
-    plan = _plan(conn, project, keyset if after else None)
-    nodes = list(_nodes(plan[0]['Plan']))
+    plan = plan_tree(conn, *_page(keyset if after else None), project=project, analyze=False)
+    nodes = list(_nodes(plan))
     jobs = [n for n in nodes if n.get('Relation Name') == 'jobs']
     assert jobs, plan
     assert all(n['Node Type'] != 'Seq Scan' for n in jobs), plan
-    assert 'JIT' not in plan[0], plan
     assert 'OFFSET' not in json.dumps(plan).upper(), plan
     assert not any(n['Node Type'] == 'Limit' and n.get('Plan Rows', 0) > LIMIT for n in nodes), plan
 

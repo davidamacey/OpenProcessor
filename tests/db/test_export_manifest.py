@@ -17,7 +17,8 @@ from typing import TYPE_CHECKING, Any
 import psycopg
 import pytest
 from _item_read_support import new_project, seed_items
-from _site_plan import connect, plan_of
+from _site_plan import connect, plan_of, plan_pg
+from _storage_seed import scalar
 from fixtures.seed_cache import Seed, seed_handle
 
 from src.db.repos import export_reads as repo
@@ -58,7 +59,7 @@ def world(pg: Any) -> tuple[Any, uuid.UUID]:
 
 def _scalar(pg: Any, sql: str, *params: Any) -> Any:
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
-        return conn.execute(sql, params).fetchone()[0]  # type: ignore[index]
+        return scalar(conn, sql, params)
 
 
 async def _write(project: uuid.UUID, path: Path) -> int:
@@ -138,11 +139,12 @@ def _add_negative_frame(pg: Any, project: uuid.UUID, photo_key: int, import_id: 
 
 def _new_import(pg: Any, project: uuid.UUID) -> uuid.UUID:
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
-        return conn.execute(  # type: ignore[index]
+        return scalar(
+            conn,
             'INSERT INTO dataset_imports (project_id, source_key, format, mapping, options) '
             "VALUES (%s, 'k', 'yolo', '[]', '{}') RETURNING id",
             (project,),
-        ).fetchone()[0]
+        )
 
 
 @pytest.mark.asyncio
@@ -282,21 +284,16 @@ def _sorted_lines(plan: str) -> list[str]:
     return found
 
 
-def _explain(pg: Any, statement: Any) -> str:
-    with connect(pg) as conn:
-        # no planner option: 200,000 photos (a 100,000-row cohort) is the size where the index is
-        # the planner's own choice
-        conn.execute('ANALYZE item_state')
-        conn.execute('ANALYZE photos')
-        return plan_of(conn, statement)
-
-
 @pytest.mark.asyncio
 async def test_the_manifest_cursor_reads_item_state_by_its_key_without_a_sort(world: Any) -> None:
     pg, project = world
     async with async_session_factory()() as session, project_tx(session, project):
         cohort = await repo.export_cohort(session, project, None, excluded_detector_ids=())
-    plan = _explain(pg, repo._manifest_statement(cohort, excluded_detector_ids=()))
+    plan = plan_pg(
+        pg,
+        repo._manifest_statement(cohort, excluded_detector_ids=()),
+        setup=('ANALYZE item_state', 'ANALYZE photos'),
+    )
     for node in _sorted_lines(plan):  # a sort, if any, holds the cohort alone
         assert not re.search(r'Join|Nested Loop', node), plan
     assert 'pk_photos' in plan, plan
@@ -318,7 +315,7 @@ async def test_the_capped_count_stops_at_the_cap(world: Any) -> None:
         )
         assert 100 < exportable < PHOTOS + 1
         assert await repo.count_export_cohort(session, cohort, PHOTOS) == (exportable, False)
-    plan = _explain(pg, cohort.limit(101))
+    plan = plan_pg(pg, cohort.limit(101), setup=('ANALYZE item_state', 'ANALYZE photos'))
     assert 'Limit' in plan
 
 

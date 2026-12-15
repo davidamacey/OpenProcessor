@@ -19,11 +19,11 @@ from typing import Any
 
 import psycopg
 import pytest
-from _app_plan import app_explain, app_plan_with_bodies, as_app
+from _app_plan import as_app
 from _library_seed import library_state
 from _plan_seed import analyse, library, neighbour
 from _research_seed import make_project
-from _site_plan import assert_plan, plan_of_call
+from _site_plan import assert_plan, explain, plan_of_call
 from fixtures.seed_cache import Seed, seed_handle
 
 from src.db.queries.item_filter.scope import Binder
@@ -126,11 +126,6 @@ def _any_photo(seeded: Any) -> int:
     )
 
 
-def _plan(conn: Any, project: Any, statement: Any, params: dict[str, Any]) -> str:
-    sql = _psycopg(str(statement))
-    return '\n'.join(r[0] for r in app_explain(conn, 'EXPLAIN ' + sql, params, project=project))
-
-
 def _no_scan(plan: str, tables: tuple[str, ...] = LARGE) -> None:
     for table in tables:
         assert f'Seq Scan on {table}' not in plan, plan
@@ -138,11 +133,11 @@ def _no_scan(plan: str, tables: tuple[str, ...] = LARGE) -> None:
 
 def test_a_photos_readings_are_read_by_its_items_and_their_boxes(seeded: Any) -> None:
     conn, project = seeded
-    plan = _plan(
+    plan = explain(
         conn,
-        project,
-        reads.READINGS_SQL,
+        _psycopg(str(reads.READINGS_SQL)),
         {'key': _any_photo(seeded), 'project': project, 'cap': reads.READINGS_CAP},
+        project=project,
     )
     assert 'ix_items_photo_key' in plan, plan
     assert 'uq_box_state_item_box' in plan, plan
@@ -151,14 +146,21 @@ def test_a_photos_readings_are_read_by_its_items_and_their_boxes(seeded: Any) ->
 
 def test_the_summary_of_a_photo_is_read_the_same_way(seeded: Any) -> None:
     conn, project = seeded
-    plan = _plan(conn, project, reads.SUMMARY_SQL, {'key': _any_photo(seeded), 'project': project})
+    plan = explain(
+        conn,
+        _psycopg(str(reads.SUMMARY_SQL)),
+        {'key': _any_photo(seeded), 'project': project},
+        project=project,
+    )
     assert 'ix_items_photo_key' in plan, plan
     _no_scan(plan)
 
 
 def test_the_ledger_rows_of_a_photo_are_read_by_the_photo(seeded: Any) -> None:
     conn, project = seeded
-    plan = _plan(conn, project, reads.LEDGER_SQL, {'key': _any_photo(seeded)})
+    plan = explain(
+        conn, _psycopg(str(reads.LEDGER_SQL)), {'key': _any_photo(seeded)}, project=project
+    )
     assert 'Seq Scan on analysis_ledger' not in plan, plan
 
 
@@ -175,15 +177,15 @@ def test_the_vehicles_and_a_box_of_a_photo_are_read_by_the_photo_and_the_crop(se
     ).fetchone()[0]
     photo = conn.execute('SELECT photo_key FROM items WHERE crop_id = %s', (crop,)).fetchone()[0]
     base = {'crop': crop, 'key': photo, 'project': project}
-    vehicles = _plan(
+    vehicles = explain(
         conn,
-        project,
-        reads.VEHICLES_OF_PHOTO_SQL,
+        _psycopg(str(reads.VEHICLES_OF_PHOTO_SQL)),
         {'key': photo, 'project': project, 'classes': ['car', 'bus'], 'cap': reads.VEHICLES_CAP},
+        project=project,
     )
     assert 'ix_items_photo_key' in vehicles, vehicles
     _no_scan(vehicles)
-    held = _plan(conn, project, reads.HOLDS_BOX_SQL, {**base, 'box': 'b1'})
+    held = explain(conn, _psycopg(str(reads.HOLDS_BOX_SQL)), {**base, 'box': 'b1'}, project=project)
     assert _by_crop_or_photo(held), held
     _no_scan(held)
 
@@ -201,7 +203,7 @@ def _filtered(
 def test_a_typed_plate_is_a_semi_join_read_through_the_text_index(seeded: Any) -> None:
     conn, project = seeded
     sql, params = _filtered(project, BoxTextQuery(folds=(PLATE,)))
-    plan = _plan(conn, project, sql, params)
+    plan = explain(conn, _psycopg(str(sql)), params, project=project)
     assert 'ix_box_state_text' in plan, plan
     _no_scan(plan, ('box_state', 'items'))
 
@@ -215,18 +217,20 @@ def test_the_plates_to_check_are_read_through_the_detector_index_never_per_photo
     sql = library_search_reads.ranked_plates_sql(
         [f's.project_id = {binder.bind(project, cast="uuid")}', clause]
     )
-    plan = _plan(conn, project, sql, {**binder.params, 'search_limit': 500})
+    plan = explain(
+        conn, _psycopg(str(sql)), {**binder.params, 'search_limit': 500}, project=project
+    )
     assert 'ix_box_state_detector' in plan, plan
     _no_scan(plan, ('box_state',))
 
 
 def test_the_estimate_counts_the_vehicle_photos_of_the_project_by_its_index(seeded: Any) -> None:
     conn, project = seeded
-    plan = _plan(
+    plan = explain(
         conn,
-        project,
-        estimate.PHOTOS_WITH_VEHICLES_SQL,
+        _psycopg(str(estimate.PHOTOS_WITH_VEHICLES_SQL)),
         {'project': project, 'classes': ['car', 'bus'], 'floor': 534},
+        project=project,
     )
     # the project's items are walked through an index on project_id (the planner takes the partial class index
     # at this size: its predicate holds for every item with a detected class); never a scan of the table
@@ -244,7 +248,7 @@ def test_a_plate_fragment_is_bounded_by_the_items_its_copy_named(seeded: Any) ->
         )
     )
     sql, params = _filtered(project, BoxTextQuery(fragment='B12C'), keys)
-    plan = _plan(conn, project, sql, params)
+    plan = explain(conn, _psycopg(str(sql)), params, project=project)
     assert 'items_pkey' in plan or 'pk_items' in plan or 'ix_items' in plan, plan
     _no_scan(plan, ('box_state',))
 
@@ -254,8 +258,12 @@ def test_the_two_edit_probe_reads_the_deletion_key_index_through_the_repository(
 ) -> None:
     conn, project = seeded
     statement = str(text_search._NEAR_FOLDS.compile(compile_kwargs={'literal_binds': False}))
-    plan = app_plan_with_bodies(
-        conn, _psycopg(statement), {'key': PLATE, 'edits': 2, 'cap': 10001}, project=project
+    plan = explain(
+        conn,
+        _psycopg(statement),
+        {'key': PLATE, 'edits': 2, 'cap': 10001},
+        project=project,
+        bodies=True,
     )
     assert 'ix_item_box_text_del_keys' in plan, plan
     assert 'Seq Scan on item_box_text' not in plan, plan
@@ -322,7 +330,12 @@ def test_the_fold_page_walks_the_text_index_and_probes_the_photos_and_items_by_k
     conn, project = seeded
     where, params = _where(project)
     sql = library_vehicle_reads.fold_page_sql('photo', where, after=True)
-    plan = _plan(conn, project, sql, {**params, 'project': project, 'after': 'A', 'lim': 51})
+    plan = explain(
+        conn,
+        _psycopg(str(sql)),
+        {**params, 'project': project, 'after': 'A', 'lim': 51},
+        project=project,
+    )
     assert 'ix_box_state_text' in plan, plan
     _no_scan(plan, ('photo_state', 'items', 'photos', 'box_state'))
 
@@ -331,7 +344,7 @@ def test_the_statistics_of_a_page_probe_the_photos_and_items_by_key(seeded: Any)
     conn, project = seeded
     where, params = _where(project)
     sql = library_vehicle_reads.stats_sql('photo', where, 'bx.text_fold = ANY(%(folds)s)')
-    plan = _plan(conn, project, sql, {**params, 'folds': FOLDS, 'lim': 51})
+    plan = explain(conn, _psycopg(str(sql)), {**params, 'folds': FOLDS, 'lim': 51}, project=project)
     _no_scan(plan, ('photo_state', 'items', 'photos'))
     assert 'box_state' in plan, plan
 

@@ -212,7 +212,9 @@ async def test_a_note_is_in_the_record_and_the_word_index_and_nowhere_else(
     assert marker not in log_text.getvalue().lower()
     assert log_text.getvalue().strip(), 'nothing was logged: the log check proves nothing'
     assert marker not in str(tags).lower()
-    assert marker not in f'{failure.orig} {failure.orig.diag.message_detail}'  # type: ignore[union-attr]
+    driver_error = failure.orig
+    assert isinstance(driver_error, psycopg.Error), driver_error
+    assert marker not in f'{driver_error} {driver_error.diag.message_detail}'
 
     # the library is erased: the marker is nowhere
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:

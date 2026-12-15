@@ -16,6 +16,7 @@ from typing import Any
 
 import pytest
 from _app_plan import APP_ROLE
+from _fakes import as_async_session
 from _library9_frame import named, planner_frame, psycopg_style, seed_planner, seeded_registry
 from _site_plan import assert_statement_plan, explain
 from fixtures.seed_cache import Seed
@@ -197,7 +198,9 @@ def test_read_vector_sends_the_statement_the_primary_key_plan_covers(world) -> N
     conn, params = world
     session = _Recorder()
     space: Any = SimpleNamespace(vector_table=params['table'])
-    asyncio.run(video_track_vectors.read_vector(session, space, params['video'], 1))  # type: ignore[arg-type]
+    asyncio.run(
+        video_track_vectors.read_vector(as_async_session(session), space, params['video'], 1)
+    )
     sql, bound = session.only()
     found = explain(conn, sql, bound, project=params['p'])
     assert 'pk_video_object_tracks' in found, found
@@ -210,7 +213,7 @@ def test_nearest_tracks_sends_the_ordered_index_scan_of_its_page(world) -> None:
     space: Any = SimpleNamespace(vector_table=params['table'])
     asyncio.run(
         video_track_vectors.nearest_tracks(
-            session,  # type: ignore[arg-type]
+            as_async_session(session),
             params['p'],
             space,
             '[0.5,0.5,0.5,0.5,0.5,0.5,0.5,0.5]',

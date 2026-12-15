@@ -16,6 +16,7 @@ import _storage_seed as seed
 import psycopg
 import pytest
 from _item_read_support import fill_item_summary, new_project
+from _storage_seed import scalar
 from sqlalchemy import text
 
 from src.db.queries.item_filter import item_filter_sql
@@ -58,11 +59,12 @@ class World:
                 "VALUES ('detector', 'primary', '1', %s)",
                 ('d' * 64,),
             )
-            self.a1_other_config = conn.execute(
+            self.a1_other_config = scalar(
+                conn,
                 "SELECT analyser_id FROM analysers WHERE kind = 'detector' AND name = 'primary' "
                 "AND version = '1' AND config_sha256 = %s",
                 ('d' * 64,),
-            ).fetchone()[0]  # type: ignore[index]
+            )
             self._objects(conn)
             fill_item_summary(conn, self.project)
             conn.execute('ANALYZE item_state')
@@ -355,9 +357,9 @@ async def test_an_in_training_set_filter_inside_an_export_uses_the_exports_own_i
 async def test_a_person_puts_a_left_out_object_back_and_nothing_is_deleted(world: World) -> None:
     key = world.keys['p7_left_out']
     with psycopg.connect(world.pg.conninfo('super'), autocommit=True) as conn:
-        before = conn.execute(
-            'SELECT count(*) FROM item_state WHERE project_id = %s', (world.project,)
-        ).fetchone()[0]  # type: ignore[index]
+        before = scalar(
+            conn, 'SELECT count(*) FROM item_state WHERE project_id = %s', (world.project,)
+        )
         assert 'p7_left_out' not in await _cohort(world, ())
         # what the restore claim and the fold leave: the decision the person made before stands again
         conn.execute(
@@ -373,7 +375,7 @@ async def test_a_person_puts_a_left_out_object_back_and_nothing_is_deleted(world
                 'class_validated = false WHERE item_key = %s',
                 (key,),
             )
-        after = conn.execute(
-            'SELECT count(*) FROM item_state WHERE project_id = %s', (world.project,)
-        ).fetchone()[0]  # type: ignore[index]
+        after = scalar(
+            conn, 'SELECT count(*) FROM item_state WHERE project_id = %s', (world.project,)
+        )
     assert before == after == len(world.keys)

@@ -6,10 +6,9 @@ from __future__ import annotations
 import pytest
 from _curation_app import SCOPED
 from fastapi import FastAPI
-from fastapi.testclient import TestClient
 
 from src.domain.wire_ids import to_wire
-from tests.db._review_seed import seed_items
+from tests.db._review_seed import SeededClient, seed_items
 from tests.db.test_review_routes import _states
 
 
@@ -29,13 +28,13 @@ def client(world):
 
     app = FastAPI()
     mount_curation_routers(app, curation_router)
-    with TestClient(app) as c:
-        c.crops = {k: to_wire(v) for k, v in seed_items(world, _states()).items()}  # type: ignore[attr-defined]
+    with SeededClient(app) as c:
+        c.crops = seed_items(world, _states())
         yield c
 
 
 def test_the_summary_of_explicit_ids_counts_locks_holdout_and_unlabeled(client) -> None:
-    crops = client.crops
+    crops = {k: to_wire(v) for k, v in client.crops.items()}
     body = client.post(
         SUMMARY, json={'crop_ids': [crops[n] for n in ('h1', 'i1', 't1', 'l1')]}
     ).json()

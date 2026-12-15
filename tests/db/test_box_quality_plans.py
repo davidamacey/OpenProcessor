@@ -12,7 +12,7 @@ from typing import Any
 
 import pytest
 from _item_read_support import new_project, seed_items
-from _site_plan import assert_plan, connect, plan_of
+from _site_plan import assert_plan, connect, plan_pg
 from _storage_seed import analyser
 
 from src.db.queries.item_filter import FilterScope, item_filter_sql
@@ -41,13 +41,12 @@ def plan_project(pg: Any) -> Any:
     return project
 
 
-def _plan(pg: Any, project: uuid.UUID, **fields: object) -> str:
+def _statement(project: uuid.UUID, **fields: object) -> tuple[str, dict[str, Any]]:
     sql = item_filter_sql(ItemFilter(**fields), FilterScope())
     statement = (
         'SELECT s.item_key FROM item_state s WHERE s.project_id = :flt_project AND ' + sql.where
     )
-    with connect(pg) as conn:
-        return plan_of(conn, statement, {**sql.params, 'flt_project': project})
+    return statement, {**sql.params, 'flt_project': project}
 
 
 @pytest.mark.parametrize(
@@ -56,5 +55,5 @@ def _plan(pg: Any, project: uuid.UUID, **fields: object) -> str:
 def test_a_box_quality_filter_never_scans_detections_sequentially(
     pg: Any, plan_project: Any, field: str, value: float
 ) -> None:
-    plan = _plan(pg, plan_project, **{field: value})
+    plan = plan_pg(pg, *_statement(plan_project, **{field: value}))
     assert_plan(plan, never_scanned=('detections',))

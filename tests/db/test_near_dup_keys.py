@@ -30,7 +30,7 @@ from typing import TYPE_CHECKING, Any
 import psycopg
 import pytest
 from _research_seed import make_profile
-from _site_plan import plan_of, run_pg
+from _site_plan import plan_pg, run_pg
 from _vector_world import WORLD_TABLES, _no_scan_of, search_world_seed
 from fixtures.seed_cache import Seed
 
@@ -249,13 +249,6 @@ def _world_keys(pg: PgDatabase, project: uuid.UUID) -> tuple[list[int], list[int
     return [r[0] for r in rows], sorted({r[1] for r in rows})
 
 
-def _copy_plan(pg: PgDatabase, sql: str, bound: dict[str, Any]) -> str:
-    """The plan of the SELECT a binary COPY wraps (a COPY has no plan of its own)."""
-    statement, values = client_side(sql[len('COPY (') : sql.rindex(') TO STDOUT')], bound)
-    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
-        return plan_of(conn, statement, values)
-
-
 def _read_as_project(project: uuid.UUID, call: Any) -> Any:
     async def run() -> Any:
         async with async_session_factory()() as session, project_tx(session, project):
@@ -284,7 +277,10 @@ def test_the_vector_reads_by_key_never_scan_the_vector_table(
     assert items
     for sql in (vectors_by_keys_sql(table), items_of_photos_sql(table)):
         bound = {'stream_project': search_world.project, 'stream_keys': item_keys}
-        _no_scan_of([_copy_plan(pg, sql, bound)], table)
+        _no_scan_of(
+            [plan_pg(pg, *client_side(sql[len('COPY (') : sql.rindex(') TO STDOUT')], bound))],
+            table,
+        )
 
 
 def test_the_items_by_key_walk_item_state_and_the_vector_table_by_their_primary_keys(
@@ -301,10 +297,14 @@ def test_the_items_by_key_walk_item_state_and_the_vector_table_by_their_primary_
     )
     assert items
     assert [i.item_key for i in items] == sorted(i.item_key for i in items)
-    plan = _copy_plan(
+    plan = plan_pg(
         pg,
-        items_by_keys_sql(table),
-        {'stream_project': search_world.project, 'stream_keys': item_keys},
+        *client_side(
+            items_by_keys_sql(table)[
+                len('COPY (') : items_by_keys_sql(table).rindex(') TO STDOUT')
+            ],
+            {'stream_project': search_world.project, 'stream_keys': item_keys},
+        ),
     )
     assert 'pk_item_state' in plan, plan
     for scanned in (table, 'public.item_state'):

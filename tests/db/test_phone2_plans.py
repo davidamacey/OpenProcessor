@@ -15,8 +15,7 @@ from collections.abc import Iterator
 from typing import Any
 
 import pytest
-from _app_plan import app_explain
-from _site_plan import capturing, check_captured, undone_session
+from _site_plan import capturing, check_captured, explain, undone_session
 
 
 pytestmark = pytest.mark.db
@@ -132,14 +131,9 @@ def hint_seed(pg: Any) -> Iterator[tuple[Any, uuid.UUID, list[int], int]]:
         yield conn, project, photos, memory[0]
 
 
-def _plan(conn: Any, project: uuid.UUID, statement: str, params: dict[str, Any]) -> str:
-    rows = app_explain(conn, 'EXPLAIN ' + statement, params, project=project)
-    return '\n'.join(r[0] for r in rows.fetchall())
-
-
 def test_h1_the_hints_of_a_page_of_photos_walk_the_primary_key(hint_seed) -> None:
     conn, project, photos, _memory = hint_seed
-    found = _plan(conn, project, H1_PAGE, {'photos': photos})
+    found = explain(conn, H1_PAGE, {'photos': photos}, project=project)
     assert 'pk_phone_hints' in found, found
     assert 'Seq Scan on phone_hints' not in found, found
 
@@ -159,11 +153,11 @@ def test_h2_the_upsert_of_a_batch_of_hints_names_the_primary_key_as_its_arbiter(
         .replace(':device', '%(device)s')
         .replace('CAST(:rows AS jsonb)', '%(rows)s::jsonb')
     )
-    found = _plan(
+    found = explain(
         conn,
-        project,
         statement,
         {'rows': json.dumps(rows), 'project': project, 'device': None},
+        project=project,
     )
     assert 'Conflict Arbiter Indexes: pk_phone_hints' in found, found
 
@@ -172,11 +166,11 @@ def test_h4_the_draft_of_a_memory_is_read_by_the_primary_key(hint_seed) -> None:
     from src.db.repos import phone_hints
 
     conn, project, _photos, memory = hint_seed
-    found = _plan(
+    found = explain(
         conn,
-        project,
         phone_hints.DRAFT_OF_MEMORY.replace(':memory', '%(memory)s'),
         {'memory': memory},
+        project=project,
     )
     assert 'pk_memory_title_drafts' in found, found
     assert 'Seq Scan on memory_title_drafts' not in found, found
@@ -194,7 +188,7 @@ def test_the_names_of_the_phones_that_sent_hints_are_read_by_the_primary_key(hin
             (project,),
         )
     ]
-    found = _plan(conn, project, statement, {'keys': keys})
+    found = explain(conn, statement, {'keys': keys}, project=project)
     assert 'pk_phone_devices' in found, found
     assert 'Seq Scan on phone_devices' not in found, found
 
@@ -203,11 +197,11 @@ def test_h1_in_the_repository_is_the_statement_this_file_explains(hint_seed) -> 
     from src.db.repos import phone_hints
 
     conn, project, photos, _memory = hint_seed
-    found = _plan(
+    found = explain(
         conn,
-        project,
         phone_hints.HINTS_OF_PHOTOS.replace('CAST(:photos AS bigint[])', '%(photos)s'),
         {'photos': photos},
+        project=project,
     )
     assert 'pk_phone_hints' in found, found
 
@@ -221,7 +215,9 @@ def test_h3_the_memories_that_want_a_draft_walk_the_primary_keys_in_key_order(hi
         .replace(':after', '%(after)s')
         .replace(':limit', '%(limit)s')
     )
-    found = _plan(conn, project, statement, {'project': project, 'after': memory, 'limit': 51})
+    found = explain(
+        conn, statement, {'project': project, 'after': memory, 'limit': 51}, project=project
+    )
     assert 'pk_memory_details' in found, found
     assert 'pk_entity_state' in found, found
     assert 'pk_memory_title_drafts' in found, found
@@ -241,15 +237,15 @@ def test_the_draft_statements_of_the_service_use_the_keys(hint_seed) -> None:
         .replace(':device', '%(device)s')
         .replace('CAST(:rows AS jsonb)', '%(rows)s::jsonb')
     )
-    found = _plan(
-        conn, project, store, {'project': project, 'device': None, 'rows': json.dumps(rows)}
+    found = explain(
+        conn, store, {'project': project, 'device': None, 'rows': json.dumps(rows)}, project=project
     )
     assert 'uq_entities_entity_id' in found, found
     assert 'Conflict Arbiter Indexes: pk_memory_title_drafts' in found, found
     state = phone_hints.SET_DRAFT_STATE.replace(':state', '%(state)s').replace(
         ':memory', '%(memory)s'
     )
-    found = _plan(conn, project, state, {'state': 'used', 'memory': memory})
+    found = explain(conn, state, {'state': 'used', 'memory': memory}, project=project)
     assert 'pk_memory_title_drafts' in found, found
 
 
@@ -265,10 +261,12 @@ def test_the_purge_statements_of_hints_use_the_project_index_and_the_primary_key
         .replace('CAST(:kinds AS text[])', '%(kinds)s')
         .replace(':limit', '%(limit)s')
     )
-    found = _plan(conn, project, chunk, {'project': project, 'kinds': ['quality'], 'limit': 100})
+    found = explain(
+        conn, chunk, {'project': project, 'kinds': ['quality'], 'limit': 100}, project=project
+    )
     assert 'ix_phone_hints_project_id' in found, found
     holding = phone_hints.PROJECTS_HOLDING_KINDS.replace('CAST(:kinds AS text[])', '%(kinds)s')
-    found = _plan(conn, project, holding, {'kinds': ['quality']})
+    found = explain(conn, holding, {'kinds': ['quality']}, project=project)
     assert 'ix_phone_hints_project_id' in found, found
 
 

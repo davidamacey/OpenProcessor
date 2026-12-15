@@ -106,11 +106,12 @@ def test_the_budget_refuses_an_over_reserve(conn, world) -> None:
 
 
 def test_prompt_tokens_have_no_over_reserve_check(conn, world) -> None:
-    conn.execute(
+    stored = conn.execute(
         'INSERT INTO assist_loop_budgets (run_id, pool, unit, limit_value, spent) '
-        "VALUES (%s, 'vlm', 'prompt_tokens', 10, 50)",
+        "VALUES (%s, 'vlm', 'prompt_tokens', 10, 50) RETURNING limit_value, spent",
         (world['run_a'],),
-    )
+    ).fetchone()
+    assert stored == (10, 50)
 
 
 def test_the_ledger_follows_its_budget_row(conn, world) -> None:

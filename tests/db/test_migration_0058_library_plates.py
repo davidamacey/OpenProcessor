@@ -29,6 +29,8 @@ from src.domain.region_text import lookalike_key as key_of
 
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     from fixtures.postgres import PgDatabase
 
 pytestmark = [pytest.mark.db, pytest.mark.usefixtures('bound_async_engine')]
@@ -97,7 +99,7 @@ def _app(pg: PgDatabase, project: uuid.UUID | None) -> psycopg.Connection:
     return conn
 
 
-def _put(pg: PgDatabase, project: uuid.UUID, items: list[int], folds: list[str]) -> None:
+def _put(pg: PgDatabase, project: uuid.UUID, items: list[int], folds: Sequence[str | None]) -> None:
     """The writer of the library: the copy holds the look-alike keys of the folds (``_PUT_BOX_TEXT``)."""
     keys = [None if f is None else key_of(f) for f in folds]
     with _app(pg, project) as conn:
@@ -106,7 +108,7 @@ def _put(pg: PgDatabase, project: uuid.UUID, items: list[int], folds: list[str])
 
 
 def _near(
-    pg: PgDatabase, project: uuid.UUID, key: str, edits: int = 2, cap: int = 10001
+    pg: PgDatabase, project: uuid.UUID | None, key: str, edits: int = 2, cap: int = 10001
 ) -> list[str]:
     with _app(pg, project) as conn:
         rows = conn.execute(
@@ -295,7 +297,7 @@ def test_the_search_answers_the_bound_project_only(pg: PgDatabase, world: dict[s
     _put(pg, world['b'], [world['other']], ['ABC124'])
     assert _near(pg, world['a'], 'ABC124') == [key_of('ABC123')]
     assert _near(pg, world['b'], 'ABC123') == [key_of('ABC124')]
-    _put(pg, world['b'], [world['other']], [None])  # type: ignore[list-item]
+    _put(pg, world['b'], [world['other']], [None])
     assert _near(pg, world['b'], 'ABC123') == []
 
 
@@ -332,7 +334,7 @@ def test_a_key_or_a_bound_that_is_out_of_range_is_refused(
 
 def test_no_project_bound_is_refused(pg: PgDatabase, world: dict[str, Any]) -> None:
     with pytest.raises(errors.InsufficientPrivilege, match='project_not_bound'):
-        _near(pg, None, 'ABC123')  # type: ignore[arg-type]
+        _near(pg, None, 'ABC123')
 
 
 def test_the_search_agrees_with_a_levenshtein_over_a_seeded_set(

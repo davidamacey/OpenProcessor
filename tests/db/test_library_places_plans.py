@@ -16,7 +16,7 @@ import os
 import re
 import uuid
 from collections.abc import Callable
-from typing import Any
+from typing import TYPE_CHECKING, Any, Literal
 
 import _library_query_seed as seed
 import psycopg
@@ -46,6 +46,10 @@ from src.domain.library_filter import LibraryFilterSpec
 from src.services.library import query
 
 
+if TYPE_CHECKING:
+    from src.db.repos.library_place_reads import Level
+
+
 pytestmark = pytest.mark.db
 
 SEED_PROJECT = os.environ.get('OP_CH2_SEED_PROJECT', '')
@@ -60,11 +64,11 @@ def _psycopg(sql: str) -> str:
     return re.sub(r'(?<!:):(\w+)', r'%(\1)s', sql)
 
 
-def _explained(conn: Any, statement: Statement, project: Any = None) -> str:
-    """The plan of a ``(sql, params)`` statement; a call of a definer function (the word search, the viewport:
-    ``schema_0024/definer_reads.py``) runs bound to ``project`` and carries the body's."""
+def _bound(statement: Statement) -> tuple[str, dict[str, Any]]:
+    """A ``(sql, params)`` statement in the driver's style; ``explain`` carries the body's plan of a call of a
+    definer function (the word search, the viewport: ``schema_0024/definer_reads.py``)."""
     sql, params = statement
-    return explain(conn, _psycopg(sql), params, project=project, bodies='public.op_' in sql)
+    return _psycopg(sql), params
 
 
 def _built(project: Any, **f: Any) -> query.BuiltList:
@@ -94,13 +98,15 @@ def _pending(project: Any) -> Statement:
     return str(library_places._PENDING), {'p': project, 'after': 0, 'n': 1_000}
 
 
-def _places(level: str, parent: str | None, **f: Any) -> Callable[[Any], Statement]:
+def _places(
+    level: Level, parent: Literal['country', 'admin1'] | None, **f: Any
+) -> Callable[[Any], Statement]:
     def make(project: Any) -> Statement:
         built = _built(project, **f)
         sql = library_place_reads.places_sql(
-            level,  # type: ignore[arg-type]  # a literal of the cases below
+            level,
             built.where,
-            parent={'country': 'country', 'admin1': 'admin1'}.get(parent or ''),  # type: ignore[arg-type]
+            parent=parent,
             after=False,
         )
         values = {'place_country': 'FR', 'place_admin1': 'A3'} if parent else {}
@@ -178,7 +184,7 @@ def test_each_read_uses_its_index_and_scans_no_large_table(
     planner, case: str, index: str, make: Any
 ) -> None:
     conn, project = planner
-    plan = _explained(conn, make(project), project)
+    plan = explain(conn, *_bound(make(project)), project=project)
     assert any(name in plan for name in index.split('|')), f'{case}: {index} is not used:\n{plan}'
     for table in LARGE:
         assert f'Seq Scan on {table}' not in plan, f'{case}: scans {table}\n{plan}'
@@ -188,19 +194,22 @@ def test_the_nearest_town_walks_the_index_per_position_with_no_full_sort_of_the_
     planner,
 ) -> None:
     conn, project = planner
-    plan = _explained(conn, _nearest(project))
+    plan = explain(conn, *_bound(_nearest(project)), project=None)
     assert 'Index Scan using ix_geo_places_point' in plan, plan
     assert 'Order By: (point(' in plan, plan
 
 
 def test_the_first_level_names_are_one_statement_over_the_page(planner) -> None:
     conn, _project = planner
-    plan = _explained(
+    plan = explain(
         conn,
-        (
-            str(library_place_reads._ADMIN1_NAMES),
-            {'countries': ['FR', 'DE'], 'codes': ['A3', 'A4']},
+        *_bound(
+            (
+                str(library_place_reads._ADMIN1_NAMES),
+                {'countries': ['FR', 'DE'], 'codes': ['A3', 'A4']},
+            )
         ),
+        project=None,
     )
     assert 'geo_places' in plan, plan
 
@@ -209,7 +218,7 @@ def test_the_loaded_curated_aliases_read_scans_only_the_alias_table(planner) -> 
     """The curated-alias refresh (``places install``): one read of the small alias table by source, and the
     region check reuses ``_ADMIN1_NAMES`` (planned above) for the pairs the file names, so it adds no scan."""
     conn, project = planner
-    plan = _explained(conn, (str(library_places._CURATED_LOADED), {}), project)
+    plan = explain(conn, *_bound((str(library_places._CURATED_LOADED), {})), project=project)
     assert 'geo_place_aliases' in plan, plan
     for table in LARGE:
         assert f'Seq Scan on {table}' not in plan, plan

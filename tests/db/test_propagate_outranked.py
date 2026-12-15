@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING
 import psycopg
 import pytest
 import test_label_writes as labels
+from _fakes import as_root_reader
 from _research_seed import make_job
 from _storage_seed import analyser
 from test_label_writes import CARS, TRUCKS, Seeded
@@ -100,7 +101,7 @@ def test_an_item_that_keeps_its_own_vlm_answer_is_not_counted_as_propagated(
 
     result = asyncio.run(
         propagate_node(
-            _OneRoot(),  # type: ignore[arg-type]
+            as_root_reader(_OneRoot()),
             root_key=ROOT,
             eligible=seeded.crops[:3],
             answers={},

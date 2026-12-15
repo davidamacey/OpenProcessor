@@ -110,17 +110,26 @@ def test_an_output_value_outside_its_list_is_refused(conn, world, column: str, v
 
 
 def test_every_listed_value_is_accepted(conn, world) -> None:
+    def stored(table: str, column: str, key_column: str, key: Any) -> Any:
+        query = f'SELECT {column} FROM {table} WHERE {key_column} = %s'  # nosec B608
+        return conn.execute(query, (key,)).fetchone()[0]
+
     for kind in plan.TABLE_CHECKS['print_documents', 'ck_print_documents_kind']:
-        _document(conn, world['a'], kind=kind)
+        key = _document(conn, world['a'], kind=kind)
+        assert stored('print_documents', 'kind', 'print_key', key) == kind
     for source in plan.TABLE_CHECKS['print_documents', 'ck_print_documents_source_kind']:
-        _document(conn, world['a'], source=source)
+        key = _document(conn, world['a'], source=source)
+        assert stored('print_documents', 'source_kind', 'print_key', key) == source
     for state in plan.TABLE_CHECKS['print_documents', 'ck_print_documents_state']:
-        _document(conn, world['a'], state=state)
+        key = _document(conn, world['a'], state=state)
+        assert stored('print_documents', 'state', 'print_key', key) == state
     document = _document(conn, world['a'])
     for media in plan.TABLE_CHECKS['print_outputs', 'ck_print_outputs_media']:
-        conn.execute(OUTPUT, (world['a'], document, media, 'queued'))
+        output = conn.execute(OUTPUT, (world['a'], document, media, 'queued')).fetchone()[0]
+        assert stored('print_outputs', 'media', 'output_key', output) == media
     for status in plan.TABLE_CHECKS['print_outputs', 'ck_print_outputs_status']:
-        conn.execute(OUTPUT, (world['a'], document, 'pdf', status))
+        output = conn.execute(OUTPUT, (world['a'], document, 'pdf', status)).fetchone()[0]
+        assert stored('print_outputs', 'status', 'output_key', output) == status
 
 
 def test_the_wire_id_is_a_uuid_by_default_and_unique_with_its_project(conn, world) -> None:
