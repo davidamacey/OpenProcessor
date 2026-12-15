@@ -122,10 +122,13 @@ async def upload_model(
     if suffix not in SOURCE_SUFFIXES:
         raise HTTPException(status_code=400, detail='File must be a .pt or an .onnx model file')
 
-    # Read file content
+    # The multipart parser has counted the bytes while spooling the body (``UploadFile.size``), so a file
+    # over the cap is refused before any of it is read into this process.
+    if file.size is not None and file.size > MAX_FILE_SIZE_BYTES:
+        raise UploadTooLargeError(cap_mb=MAX_FILE_SIZE_MB)
     content = await file.read()
 
-    # Validate file size
+    # The counted size is the parser's word; the body is held to the same cap.
     if len(content) > MAX_FILE_SIZE_BYTES:
         raise UploadTooLargeError(cap_mb=MAX_FILE_SIZE_MB)
 
