@@ -18,10 +18,9 @@ from typing import Any
 
 import psycopg
 import pytest
-from _app_plan import app_explain
 from _plan_seed import analyse
 from _research_seed import make_project
-from _site_plan import plan_of, plan_of_call
+from _site_plan import explain, plan_of, plan_of_call
 from fixtures.seed_cache import Seed, seed_handle
 
 from src.db.repos.library_events import PINNED_SQL
@@ -62,11 +61,6 @@ def seeded(table: str) -> Callable[[Callable[[Any, uuid.UUID, int], None]], Call
         return loader
 
     return register
-
-
-def explain(conn: Any, statement: str, params: dict[str, Any]) -> str:
-    rows = app_explain(conn, 'EXPLAIN ' + statement, params)
-    return '\n'.join(r[0] for r in rows.fetchall())
 
 
 def assert_plan(conn: Any, params: dict[str, Any], statement: str, table: str, index: str) -> None:

@@ -20,8 +20,9 @@ from typing import TYPE_CHECKING, Any
 import _storage_seed as seed
 import psycopg
 import pytest
-from _app_plan import app_explain, rows_read
+from _app_plan import rows_read
 from _item_read_support import new_project, seed_items
+from _site_plan import plan_tree
 
 from src.config.library_plates import VEHICLE_CLASSES
 from src.db.repos import outbound_copies as copies, redact_box_reads as reads
@@ -179,11 +180,7 @@ def _psycopg(statement: Any) -> str:
 def _plan(
     conn: psycopg.Connection[Any], statement: Any, params: dict[str, Any], project: uuid.UUID
 ) -> dict[str, Any]:
-    rows = app_explain(
-        conn, 'EXPLAIN (ANALYZE, FORMAT JSON) ' + _psycopg(statement), params, project=project
-    ).fetchall()
-    plan = rows[0][0]
-    return (plan if isinstance(plan, list) else json.loads(plan))[0]['Plan']
+    return plan_tree(conn, _psycopg(statement), params, project=project)
 
 
 def _nodes(node: dict[str, Any]) -> Iterator[dict[str, Any]]:

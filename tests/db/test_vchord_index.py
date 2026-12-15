@@ -28,7 +28,8 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 import psycopg
 import pytest
-from _app_plan import as_app, check_no_jit
+from _app_plan import as_app
+from _site_plan import plan_in
 from _vector_world import (
     WORLD_TABLES,
     late_world_seed,
@@ -195,11 +196,10 @@ def _app_plan(
             vector_search.scan_values(settings),
         )
         probes = app.execute("SELECT current_setting('vchordrq.probes')").fetchone()
-        rows = app.execute('EXPLAIN ' + re.sub(r':(\w+)', r'%(\1)s', sql), params).fetchall()
-    check_no_jit(rows, sql)
+        plan = plan_in(app, re.sub(r':(\w+)', r'%(\1)s', sql), params)
     assert probes is not None
     assert probes[0] == str(settings.probes)
-    return '\n'.join(r[0] for r in rows)
+    return plan
 
 
 def _params(world: World) -> dict[str, Any]:

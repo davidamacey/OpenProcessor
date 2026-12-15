@@ -22,10 +22,9 @@ from typing import Any
 import _storage_seed as seed
 import psycopg
 import pytest
-from _app_plan import app_explain
 from _item_read_support import fill_item_summary, seed_plan_world
+from _site_plan import explain, plan_of
 from fixtures.seed_cache import Seed, seed_handle
-from sqlalchemy.dialects import postgresql
 
 from src.db.queries.item_filter import FilterScope, item_filter_sql
 from src.db.repos import export_counts as counts
@@ -107,19 +106,6 @@ def planned(pg):
         yield Planned(conn, project, ids[:2], ids[-1])
 
 
-def explain(conn: Any, statement: Any, *, analyze: bool = False) -> str:
-    compiled = statement.compile(dialect=postgresql.psycopg.dialect())
-    head = 'EXPLAIN (ANALYZE) ' if analyze else 'EXPLAIN '
-    return '\n'.join(
-        r[0] for r in app_explain(conn, head + str(compiled), compiled.params).fetchall()
-    )
-
-
-def explain_sql(conn: Any, sql: str, params: dict[str, Any], *, analyze: bool = False) -> str:
-    head = 'EXPLAIN (ANALYZE) ' if analyze else 'EXPLAIN '
-    return '\n'.join(r[0] for r in app_explain(conn, head + sql, params).fetchall())
-
-
 def rows_read(plan: str) -> int:
     return max(int(n) for n in re.findall(r'actual time=\S+ rows=(\d+)', plan))
 
@@ -130,14 +116,14 @@ def test_the_cohort_count_with_a_choice_is_a_limited_read_with_the_condition_as_
     cohort = asyncio.run(
         export_cohort(None, planned.project, None, excluded_detector_ids=planned.ids[:1])  # type: ignore[arg-type]
     )
-    plan = explain(planned.conn, cohort.limit(TOTAL_CAP + 1), analyze=True)
+    plan = plan_of(planned.conn, cohort.limit(TOTAL_CAP + 1), analyze=True)
     assert plan.startswith('Limit'), plan
     assert '<> ALL' in plan, plan
     assert rows_read(plan) <= 3 * TOTAL_CAP, plan
 
 
 def test_the_per_class_count_with_a_choice_keeps_the_class_index(planned: Planned) -> None:
-    plan = explain_sql(
+    plan = explain(
         planned.conn,
         counts.per_class_sql()
         .replace(':project', '%(project)s')
@@ -160,7 +146,7 @@ def test_the_per_class_count_with_a_choice_keeps_the_class_index(planned: Planne
 def test_the_photos_per_class_count_keeps_the_class_index_and_the_photo_lookup(
     planned: Planned,
 ) -> None:
-    plan = explain_sql(
+    plan = explain(
         planned.conn,
         counts.photos_per_class_sql()
         .replace(':project', '%(project)s')
@@ -184,7 +170,7 @@ def test_the_photos_per_class_count_keeps_the_class_index_and_the_photo_lookup(
 
 
 def test_the_unlabeled_count_with_a_choice_keeps_the_photo_index(planned: Planned) -> None:
-    plan = explain_sql(
+    plan = explain(
         planned.conn,
         counts.unlabeled_on_exportable_sql()
         .replace(':project', '%(project)s')
@@ -200,7 +186,7 @@ def test_the_unlabeled_count_with_a_choice_keeps_the_photo_index(planned: Planne
 
 @pytest.mark.not_at_scale
 def test_the_analyser_lookup_reads_the_identity_index(planned: Planned) -> None:
-    plan = explain_sql(
+    plan = explain(
         planned.conn,
         str(_DETECTOR_IDS).replace(':names', '%(names)s').replace(':versions', '%(versions)s'),
         {'names': ['primary', 'secondary'], 'versions': ['1', '2']},
@@ -221,7 +207,7 @@ def _page(planned: Planned, f: ItemFilter, scope: FilterScope, *, order: bool = 
 
 def test_the_detectors_form_reads_the_detector_index(planned: Planned) -> None:
     scope = FilterScope(detector_family=(planned.rare,), project_id=planned.project)
-    plan = explain(
+    plan = plan_of(
         planned.conn,
         _page(planned, ItemFilter(detectors=['x@1']), scope, order=False),
         analyze=True,
@@ -233,7 +219,7 @@ def test_the_detectors_form_reads_the_detector_index(planned: Planned) -> None:
 def test_the_left_out_list_and_its_capped_count_read_the_left_out_index(planned: Planned) -> None:
     f = ItemFilter(excluded_reason=['left_out_of_training'])
     scope = FilterScope(project_id=planned.project)
-    listing = explain(planned.conn, _page(planned, f, scope), analyze=True)
+    listing = plan_of(planned.conn, _page(planned, f, scope), analyze=True)
     assert 'ix_item_state_excluded_reason' in listing, listing
     assert 'Seq Scan on item_state' not in listing, listing
     where = item_filter_sql(f, scope)
@@ -243,14 +229,14 @@ def test_the_left_out_list_and_its_capped_count_read_the_left_out_index(planned:
         'SELECT count(*) FROM (SELECT 1 FROM item_state s WHERE s.project_id = :project_id '
         f'AND {where.where} LIMIT :cap) t'
     ).bindparams(project_id=planned.project, cap=TOTAL_CAP + 1, **where.params)
-    plan = explain(planned.conn, count, analyze=True)
+    plan = plan_of(planned.conn, count, analyze=True)
     assert 'ix_item_state_excluded_reason' in plan, plan
     assert 'Seq Scan on item_state' not in plan, plan
 
 
 def test_the_out_of_the_training_set_page_is_bounded_by_its_page_limit(planned: Planned) -> None:
     scope = FilterScope(excluded_detector_ids=tuple(planned.ids[:1]), project_id=planned.project)
-    plan = explain(
+    plan = plan_of(
         planned.conn, _page(planned, ItemFilter(in_training_set=False), scope), analyze=True
     )
     assert 'Seq Scan on item_state' not in plan, plan

@@ -19,7 +19,8 @@ from typing import Any
 
 import psycopg
 import pytest
-from _app_plan import app_explain, app_plan_with_bodies, rows_read
+from _app_plan import rows_read
+from _site_plan import explain, plan_tree
 from _vehicle_world import LOOK, PG_SEED, SMALL, WHERE
 from fixtures.seed_cache import seed_handle
 
@@ -64,10 +65,7 @@ def _psycopg(sql: str) -> str:
 
 def _plan(conn: Any, project: Any, sql: Any, params: dict[str, Any]) -> dict[str, Any]:
     statement = _psycopg(str(sql.text if hasattr(sql, 'text') else sql))
-    rows = app_explain(
-        conn, 'EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) ' + statement, params, project=project
-    ).fetchall()
-    return rows[0][0][0]['Plan']
+    return plan_tree(conn, statement, params, project=project, buffers=True)
 
 
 def _where(project: Any) -> tuple[list[str], dict[str, Any]]:
@@ -150,11 +148,12 @@ def test_the_deletion_keys_of_the_readings_of_videos_are_probed_one_key_at_a_tim
     world: Any,
 ) -> None:
     conn, project, _other, _video = world
-    plan = app_plan_with_bodies(
+    plan = explain(
         conn,
         'SELECT * FROM public.op_video_plate_near_keys(%(key)s, 2, 10001)',
         {'key': lookalike_key(LOOK)},
         project=project,
+        bodies=True,
     )
     assert 'ix_video_still_boxes_del_keys' in plan, plan
     assert 'Seq Scan on video_still_boxes' not in plan, plan
@@ -162,11 +161,12 @@ def test_the_deletion_keys_of_the_readings_of_videos_are_probed_one_key_at_a_tim
 
 def test_a_fragment_of_the_readings_of_videos_reads_the_trigram_index(world: Any) -> None:
     conn, project, _other, _video = world
-    plan = app_plan_with_bodies(
+    plan = explain(
         conn,
         'SELECT * FROM public.op_video_plate_fragment_keys(%(frag)s, 10001)',
         {'frag': 'B000'},
         project=project,
+        bodies=True,
     )
     assert 'ix_video_still_boxes_key_trgm' in plan, plan
 
@@ -350,7 +350,7 @@ def test_the_places_near_a_vehicle_are_read_through_the_definer_probes_of_the_tw
         library_vehicle_reads.nearby_photos_sql(where),
         library_vehicle_reads.nearby_videos_sql(where),
     ):
-        plan = app_plan_with_bodies(
+        plan = explain(
             conn,
             sql.replace(':x1', '%(x1)s')
             .replace(':y1', '%(y1)s')
@@ -361,20 +361,23 @@ def test_the_places_near_a_vehicle_are_read_through_the_definer_probes_of_the_tw
             .replace(':flt0', '%(flt0)s'),
             {**params, **arrays, 'vehicle': LOOK},
             project=project,
+            bodies=True,
         )
         assert 'Seq Scan on photo_state' not in plan, plan
         assert 'Seq Scan on video_object_tracks' not in plan, plan
-    state = app_plan_with_bodies(
+    state = explain(
         conn,
         'SELECT * FROM public.op_state_photos_in_box(%(b)s::box)',
         {'b': '((-9.09,38.71),(-9.11,38.69))'},
         project=project,
+        bodies=True,
     )
-    tracks = app_plan_with_bodies(
+    tracks = explain(
         conn,
         'SELECT * FROM public.op_tracks_in_box(%(b)s::box)',
         {'b': '((-9.09,38.71),(-9.11,38.69))'},
         project=project,
+        bodies=True,
     )
     assert 'ix_photo_state_location' in state, state
     assert 'ix_video_object_tracks_place' in tracks, tracks

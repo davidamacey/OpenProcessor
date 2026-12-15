@@ -21,8 +21,15 @@ from typing import Any
 import _library_query_seed as seed
 import psycopg
 import pytest
-from _app_plan import app_explain, app_plan_with_bodies
-from _site_plan import assert_plan, capturing, check_captured, plan_of, plan_of_call, undone_session
+from _site_plan import (
+    assert_plan,
+    capturing,
+    check_captured,
+    explain,
+    plan_of,
+    plan_of_call,
+    undone_session,
+)
 from fixtures.seed_cache import Seed, seed_handle
 
 from src.db.queries.item_filter.scope import Binder
@@ -51,6 +58,13 @@ LARGE = (
 
 def _psycopg(sql: str) -> str:
     return re.sub(r'(?<!:):(\w+)', r'%(\1)s', sql)
+
+
+def _explained(conn: Any, statement: Statement, project: Any = None) -> str:
+    """The plan of a ``(sql, params)`` statement; a call of a definer function (the word search, the viewport:
+    ``schema_0024/definer_reads.py``) runs bound to ``project`` and carries the body's."""
+    sql, params = statement
+    return explain(conn, _psycopg(sql), params, project=project, bodies='public.op_' in sql)
 
 
 def _built(project: Any, **f: Any) -> query.BuiltList:
@@ -159,21 +173,12 @@ def planner(pg):
         yield conn, project
 
 
-def explain(conn: Any, statement: Statement, project: Any = None) -> str:
-    """The plan as the application role; a statement that calls a definer function (the word search,
-    the viewport: ``schema_0024/definer_reads.py``) runs bound to ``project`` and carries the body's."""
-    sql, params = statement
-    if 'public.op_' in sql:
-        return app_plan_with_bodies(conn, _psycopg(sql), params, project=project)
-    return '\n'.join(r[0] for r in app_explain(conn, 'EXPLAIN ' + _psycopg(sql), params).fetchall())
-
-
 @pytest.mark.parametrize(('case', 'index', 'make'), CASES, ids=[c[0] for c in CASES])
 def test_each_read_uses_its_index_and_scans_no_large_table(
     planner, case: str, index: str, make: Any
 ) -> None:
     conn, project = planner
-    plan = explain(conn, make(project), project)
+    plan = _explained(conn, make(project), project)
     assert any(name in plan for name in index.split('|')), f'{case}: {index} is not used:\n{plan}'
     for table in LARGE:
         assert f'Seq Scan on {table}' not in plan, f'{case}: scans {table}\n{plan}'
@@ -183,14 +188,14 @@ def test_the_nearest_town_walks_the_index_per_position_with_no_full_sort_of_the_
     planner,
 ) -> None:
     conn, project = planner
-    plan = explain(conn, _nearest(project))
+    plan = _explained(conn, _nearest(project))
     assert 'Index Scan using ix_geo_places_point' in plan, plan
     assert 'Order By: (point(' in plan, plan
 
 
 def test_the_first_level_names_are_one_statement_over_the_page(planner) -> None:
     conn, _project = planner
-    plan = explain(
+    plan = _explained(
         conn,
         (
             str(library_place_reads._ADMIN1_NAMES),
@@ -204,7 +209,7 @@ def test_the_loaded_curated_aliases_read_scans_only_the_alias_table(planner) -> 
     """The curated-alias refresh (``places install``): one read of the small alias table by source, and the
     region check reuses ``_ADMIN1_NAMES`` (planned above) for the pairs the file names, so it adds no scan."""
     conn, project = planner
-    plan = explain(conn, (str(library_places._CURATED_LOADED), {}), project)
+    plan = _explained(conn, (str(library_places._CURATED_LOADED), {}), project)
     assert 'geo_place_aliases' in plan, plan
     for table in LARGE:
         assert f'Seq Scan on {table}' not in plan, plan

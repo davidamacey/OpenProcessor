@@ -26,9 +26,9 @@ from typing import Any
 import _library_people_seed as seed
 import psycopg
 import pytest
-from _app_plan import APP_ROLE, app_explain
+from _app_plan import APP_ROLE
 from _people_handle import PEOPLE_TABLES, people_from_handle, people_handle
-from _site_plan import capturing, check_captured, undone_session
+from _site_plan import capturing, check_captured, explain, undone_session
 from fixtures.seed_cache import Seed, seed_handle
 from sqlalchemy import text
 
@@ -290,10 +290,6 @@ def planner(pg):
                 'mark': _recent_mark(conn, people.project),
             },
         )
-
-
-def explain(conn: Any, statement: str, params: dict[str, Any]) -> str:
-    return '\n'.join(r[0] for r in app_explain(conn, 'EXPLAIN ' + statement, params).fetchall())
 
 
 @pytest.mark.parametrize(('case', 'index', 'tables', 'statement'), CASES, ids=[c[0] for c in CASES])
