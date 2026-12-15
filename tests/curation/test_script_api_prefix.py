@@ -6,9 +6,13 @@ from __future__ import annotations
 import ast
 import importlib
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any, cast
 
 import pytest
+
+
+if TYPE_CHECKING:
+    from scripts.curation.worker.state import _ItemTask
 
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -150,7 +154,7 @@ async def test_worker_event_publisher_posts_to_the_bound_project(
 
     monkeypatch.setattr(bulk_writer, '_EVENT_API_URL', 'http://api')
     monkeypatch.setattr(bulk_writer, 'event_client', lambda: _Client())
-    await bulk_writer._publish_region_events([_Task()])  # type: ignore[list-item]
+    await bulk_writer._publish_region_events(cast('list[_ItemTask]', [_Task()]))
     assert posted == [f'http://api{custom_prefix}/projects/beta/events/publish']
 
 

@@ -5,7 +5,7 @@ photo-by-target pairs."""
 from __future__ import annotations
 
 import math
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
@@ -20,6 +20,7 @@ from src.services.detection.segmenter_http import SegmenterCallError
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
+    from src.db.repos.rerun_reads import StoredPhoto
     from src.services.detection.cascade_detect.candidate import RegionCandidate
     from src.services.detection.segmenter_http import SegmentPrompt
 
@@ -155,7 +156,7 @@ async def test_the_dry_run_estimates_one_call_per_photo(monkeypatch: pytest.Monk
     monkeypatch.setattr(reprocess_open_vocab, 'current_project_id', lambda: 1)
 
     photos = [_Photo(i) for i in range(600)]
-    scope = await reprocess_open_vocab.plan_open_vocab_scope(photos, 0)  # type: ignore[arg-type]
+    scope = await reprocess_open_vocab.plan_open_vocab_scope(cast('list[StoredPhoto]', photos), 0)
 
     assert scope.detail['enabled_targets'] == 3
     assert scope.detail['estimated_calls'] == 600  # photos, not photos x targets

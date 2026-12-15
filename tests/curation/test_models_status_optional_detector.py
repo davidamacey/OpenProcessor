@@ -89,7 +89,7 @@ async def test_detector_missing_from_index_with_segmenter_is_optional_not_instal
         ],
     )
 
-    result = await models_mod.models_status(None)  # type: ignore[arg-type]
+    result = await models_mod.models_status(False)
     models_by_name = {m['name']: m for m in result['models']}
 
     detector = models_by_name['license_plate_detector']
@@ -134,7 +134,7 @@ async def test_detector_present_but_unloaded_stays_not_ready(
         [{'name': 'license_plate_detector', 'version': '1', 'state': 'UNAVAILABLE'}],
     )
 
-    result = await models_mod.models_status(None)  # type: ignore[arg-type]
+    result = await models_mod.models_status(False)
     models_by_name = {m['name']: m for m in result['models']}
 
     detector = models_by_name['license_plate_detector']
@@ -168,7 +168,7 @@ async def test_no_segmenter_configured_detector_not_optional(
 
     _engine_index(monkeypatch, models_mod, [])
 
-    result = await models_mod.models_status(None)  # type: ignore[arg-type]
+    result = await models_mod.models_status(False)
     models_by_name = {m['name']: m for m in result['models']}
 
     detector = models_by_name['license_plate_detector']

@@ -146,9 +146,11 @@ def test_no_curation_service_discards_a_bulk_response() -> None:
     offenders: list[str] = []
     for path in sorted(Path('src/services/curation').rglob('*.py')):
         for node in ast.walk(ast.parse(path.read_text())):
-            call = node.value if isinstance(node, ast.Expr) else None
+            if not isinstance(node, ast.Expr):
+                continue
+            call: ast.expr | None = node.value
             call = call.value if isinstance(call, ast.Await) else None
             func = getattr(call, 'func', None)
             if isinstance(func, ast.Attribute) and func.attr == 'bulk':
-                offenders.append(f'{path}:{node.lineno}')  # type: ignore[attr-defined]
+                offenders.append(f'{path}:{node.lineno}')
     assert not offenders, offenders

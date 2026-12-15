@@ -17,6 +17,7 @@ import httpx
 import pytest
 
 from scripts.curation import vlm_cli, vlm_worker
+from tests._fake_args import stub_attr
 
 
 if TYPE_CHECKING:
@@ -32,7 +33,7 @@ def _record(slug: str) -> Any:
 class Fakes:
     def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
         self.projects: list[Any] = [_record('alpha')]
-        self.pending: dict[str, list[list[str]]] = {}
+        self.pending: dict[str, list[list[str]] | Exception] = {}
         self.fetch_calls: list[tuple[str, int, list[str]]] = []
         self.labelled: list[tuple[str, list[str]]] = []
         self.label_script: Any = None
@@ -189,7 +190,7 @@ async def test_a_failed_project_fetch_is_logged_and_the_others_continue(
     fakes: Fakes, capsys: pytest.CaptureFixture[str]
 ) -> None:
     fakes.projects = [_record('alpha'), _record('beta')]
-    fakes.pending = {'alpha': RuntimeError('os down'), 'beta': [['b1']]}  # type: ignore[dict-item]
+    fakes.pending = {'alpha': RuntimeError('os down'), 'beta': [['b1']]}
     await asyncio.wait_for(vlm_worker.run(_args('--until-empty')), 10)
     assert fakes.labelled == [('beta', ['b1'])]
     assert '[vlm-worker] project=alpha fetch error: os down' in capsys.readouterr().out
@@ -317,7 +318,7 @@ async def test_unhandled_task_exception_is_fatal(
         os.kill(os.getpid(), signal.SIGINT)
 
     monkeypatch.setattr(vlm_worker.os, '_exit', _exit)
-    fakes._projects = AsyncMock(side_effect=RuntimeError('registry gone'))  # type: ignore[method-assign]
+    stub_attr(fakes, '_projects', AsyncMock(side_effect=RuntimeError('registry gone')))
     monkeypatch.setattr(vlm_worker, 'projects_with_active_vlm', fakes._projects)
     with pytest.raises(RuntimeError, match='registry gone'):
         await asyncio.wait_for(vlm_worker.run(_args('--continuous')), 10)

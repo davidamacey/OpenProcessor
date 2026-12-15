@@ -17,6 +17,8 @@ import pytest
 from _switch_sets import faces_switch
 
 from src.core.exceptions import RequestRejectedError
+from src.db.repos.ingest_sources import SourceRow
+from src.db.repos.settings import SettingsRow
 from src.domain.processing_choice import resolve_choice, stored_choice
 from src.schemas.curation.processing import StageOverride
 from src.services.curation import ingest_library_settings as settings_mod
@@ -25,6 +27,7 @@ from src.services.curation.bulk_ingest.source_runs import run_params
 from src.services.curation.bulk_ingest.sources import IngestSource, from_row
 from src.services.curation.dataset_import.options import DatasetImportOptions
 from src.services.curation.processing_store import StoredProcessing
+from tests._fake_args import fake_as
 
 
 class _NoSession:
@@ -46,7 +49,7 @@ def _store(monkeypatch: pytest.MonkeyPatch, *, preset: Any = None) -> None:
             else resolve_choice(kind, preset=preset, allowed=faces_switch(True))
         )
         row = SimpleNamespace(library={}, processing=None)
-        return StoredProcessing(choice, 1, row)  # type: ignore[arg-type]
+        return StoredProcessing(choice, 1, fake_as(SettingsRow, row))
 
     monkeypatch.setattr(settings_mod.processing_store, 'read', read)
     monkeypatch.setattr(settings_mod, 'async_session_factory', lambda: _NoSession)
@@ -117,7 +120,7 @@ async def test_an_override_that_names_nothing_changes_nothing(
 
 def test_the_override_wire_refuses_a_stage_it_does_not_know() -> None:
     with pytest.raises(ValueError, match='sharpen'):
-        StageOverride(sharpen=False)  # type: ignore[call-arg]
+        StageOverride.model_validate({'sharpen': False})
 
 
 def test_only_the_stated_stages_are_passed_on() -> None:
@@ -177,7 +180,7 @@ def test_a_source_keeps_its_stages_in_its_config_and_in_its_runs_params() -> Non
         created_at=SimpleNamespace(isoformat=lambda: ''),
         updated_at=SimpleNamespace(isoformat=lambda: ''),
     )
-    assert from_row(row).stages == {'ocr': False}  # type: ignore[arg-type]
+    assert from_row(fake_as(SourceRow, row)).stages == {'ocr': False}
     assert run_params(source, scan=True, fresh=False)['options']['stages'] == {'ocr': False}
 
 

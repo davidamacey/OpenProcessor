@@ -14,12 +14,13 @@ from sqlalchemy.pool import NullPool
 
 from curation.assist_loop_fakes import SLUG, FakeVlm, World, build_deps, loop_params, make_world
 from src.db.repos import assist_loop_record as rows
+from src.schemas.curation.assist_loop import AssistLoopRequest
 from src.services.curation.assist_loop import runtime
 from src.services.curation.assist_loop.partition import PartitionScope
 from src.services.curation.assist_loop.vlm_failure import VlmFailedError
 from src.tasks import assist_loop
 from src.tasks.runtime.context import Paused, Yield
-from tests._fake_args import fake_job_context
+from tests._fake_args import fake_as, fake_job_context, one_row
 
 
 if TYPE_CHECKING:
@@ -108,7 +109,9 @@ def harness(world: World, loop_env: LoopEnv, monkeypatch: pytest.MonkeyPatch) ->
             reader=world.reader(loop_env, rec),
         )
         request = SimpleNamespace()
-        return runtime.Built(deps, lp, PartitionScope(None, 40), request)  # type: ignore[arg-type]
+        return runtime.Built(
+            deps, lp, PartitionScope(None, 40), fake_as(AssistLoopRequest, request)
+        )
 
     monkeypatch.setattr(assist_loop, 'project_record', record)
     monkeypatch.setattr(assist_loop, 'bound_job_project', bound)
@@ -158,9 +161,9 @@ def _stop_reason(env: LoopEnv, ref: RunRef) -> str | None:
     import psycopg
 
     with psycopg.connect(env.pg.conninfo('super'), autocommit=True) as conn:
-        return conn.execute(  # type: ignore[index]
-            'SELECT stop_reason FROM assist_loop_runs WHERE id = %s', (ref.run_id,)
-        ).fetchone()[0]
+        return one_row(
+            conn.execute('SELECT stop_reason FROM assist_loop_runs WHERE id = %s', (ref.run_id,))
+        )[0]
 
 
 def test_a_slice_yields_at_a_node_boundary_and_the_next_delivery_finishes_the_loop(
@@ -212,7 +215,7 @@ def test_a_vlm_that_does_not_answer_pauses_the_loop_as_unavailable(
 
     assert result == Paused('vlm_unavailable')
     assert ctx.paused_for == ['vlm_unavailable']
-    assert VlmFailedError  # type: ignore[truthy-function]  # the exception the slice turned into a pause
+    assert issubclass(VlmFailedError, Exception)  # the exception the slice turned into a pause
 
 
 def test_a_reached_budget_pauses_for_budget_and_a_raised_limit_lets_it_finish(

@@ -13,6 +13,7 @@ from fastapi.testclient import TestClient
 from projects.clone_flow_fakes import target_docs
 
 from src.services.labeling.vlm_prompts import GENERIC_ITEM_PACK
+from tests._fake_args import stub_attr
 
 
 @pytest.fixture(autouse=True)
@@ -32,7 +33,7 @@ def app_client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
     app = FastAPI()
     mount_curation_routers(app, curation_router)
     client = TestClient(app)
-    client.fake_os = fake_os  # type: ignore[attr-defined]
+    stub_attr(client, 'fake_os', fake_os)
     return client
 
 

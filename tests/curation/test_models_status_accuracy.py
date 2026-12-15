@@ -42,7 +42,7 @@ async def _status(
         return ServerProbe('frame-engine:8001', True, states, accuracy=accuracy)
 
     monkeypatch.setattr(models_mod, 'probe_engine', probe)
-    result = await models_mod.models_status(None)  # type: ignore[arg-type]
+    result = await models_mod.models_status(False)
     return {m['name']: m for m in result['models']}
 
 

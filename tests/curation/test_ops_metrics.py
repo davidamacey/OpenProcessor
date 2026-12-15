@@ -17,7 +17,7 @@ import time
 import urllib.request
 import uuid
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol, cast
 
 import httpx
 import pytest
@@ -80,6 +80,10 @@ def _registry_with_default_project() -> Any:
     set_project_registry(None)
 
 
+class _GaugeMode(Protocol):
+    _multiprocess_mode: str
+
+
 @pytest.mark.parametrize('name', sorted(SPEC))
 def test_metric_name_type_labels(name: str) -> None:
     kind, labels, mode = SPEC[name]
@@ -87,7 +91,7 @@ def test_metric_name_type_labels(name: str) -> None:
     assert metric._type == kind
     assert tuple(metric._labelnames) == labels
     if mode is not None:
-        assert metric._multiprocess_mode == mode  # type: ignore[attr-defined]
+        assert cast('_GaugeMode', metric)._multiprocess_mode == mode
     assert 'item' not in ''.join(labels)
     assert 'crop' not in ''.join(labels)
 

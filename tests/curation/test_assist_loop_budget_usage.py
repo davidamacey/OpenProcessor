@@ -15,6 +15,7 @@ from src.db.repos import assist_loop_record as record_rows
 
 if TYPE_CHECKING:
     from curation.assist_loop_fakes import LoopEnv
+    from src.services.curation.assist_loop.node_step import LoopRun
 
 pytestmark = [pytest.mark.db, pytest.mark.usefixtures('readable_crops')]
 
@@ -26,8 +27,8 @@ def world(monkeypatch: pytest.MonkeyPatch) -> World:
     return w
 
 
-def _tokens(run: object) -> tuple[int, int]:
-    budget = run.budget.snapshot()['vlm']  # type: ignore[attr-defined]
+def _tokens(run: LoopRun) -> tuple[int, int]:
+    budget = run.budget.snapshot()['vlm']
     return budget['prompt_tokens_spent'], budget['completion_tokens_spent']
 
 

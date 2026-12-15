@@ -168,5 +168,7 @@ async def test_the_route_answers_422_export_not_found_for_a_ref_the_project_cann
         )
 
     assert caught.value.status_code == 422
-    assert caught.value.detail['error'] == 'export_not_found'  # type: ignore[index]
-    assert 'going' in caught.value.detail['message']  # type: ignore[index]
+    detail = caught.value.detail
+    assert isinstance(detail, dict)
+    assert detail['error'] == 'export_not_found'
+    assert 'going' in detail['message']

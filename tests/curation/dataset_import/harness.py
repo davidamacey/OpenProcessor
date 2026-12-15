@@ -528,7 +528,7 @@ class Harness:
                 shown = region_box_edits.shown_boxes(seen)
                 edits = [
                     *(BoxEdit(b.box_id) for b in shown),
-                    BoxEdit(None, tuple(bbox_norm), state),  # type: ignore[arg-type]
+                    BoxEdit(None, (bbox_norm[0], bbox_norm[1], bbox_norm[2], bbox_norm[3]), state),
                 ]
                 write = claim_builders_region.put_regions(
                     seen.view,

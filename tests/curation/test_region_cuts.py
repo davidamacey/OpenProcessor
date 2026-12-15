@@ -14,7 +14,9 @@ from src.config import DetectionProfile
 from src.domain import derived_keys
 from src.services.curation.derived_files import DerivedBusyError
 from src.services.curation.ingest_gpu_decode import CALL_FAILED, EngineFailure
+from src.services.detection.cascade_detect.ocr_recognizer import PaddleOcrTextRecognizer
 from src.services.detection.region_text_read import read_region_text
+from tests._fake_args import fake_as
 
 
 if TYPE_CHECKING:
@@ -86,7 +88,9 @@ async def test_a_box_inside_an_object_is_one_cut_of_the_photo_in_the_photos_fram
 ) -> None:
     task = _task(photo_front)
     ocr = _Ocr()
-    await read_region_text(ocr, cuts_of(task), (0.25, 0.5, 0.75, 1.0), _profile())  # type: ignore[arg-type]
+    await read_region_text(
+        fake_as(PaddleOcrTextRecognizer, ocr), cuts_of(task), (0.25, 0.5, 0.75, 1.0), _profile()
+    )
     [call] = derived_engine.calls
     [cut] = call['derived'].cuts
     assert cut.box == pytest.approx((0.3, 0.5, 0.5, 0.8))

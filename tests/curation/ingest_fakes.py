@@ -13,10 +13,12 @@ from PIL import Image
 
 from src.config import CurationConfig, DetectionProfile
 from src.config.project_context import current_project
+from src.db.repos.settings import SettingsRow
 from src.domain.processing_choice import ProcessingStage, narrow, stored_choice
 from src.services.core_encoder import install_encoder
 from src.services.curation.ingest import CurationIngestService
 from src.services.curation.ingest_recipe import IngestRecipe, curation_recipe
+from tests._fake_args import fake_as
 
 
 #: The network input size of the primary profile these tests build.
@@ -217,7 +219,9 @@ def project_has_no_stored_choice(monkeypatch: Any) -> None:
     async def read(_session: Any, _project: Any, kind: Any) -> StoredProcessing:
         faces = None if kind == 'workspace' else True
         choice = stored_choice(kind, None, allowed=faces_switch(True), on=faces_switch(faces))
-        return StoredProcessing(choice, 1, SimpleNamespace(library={}, processing=None))  # type: ignore[arg-type]
+        return StoredProcessing(
+            choice, 1, fake_as(SettingsRow, SimpleNamespace(library={}, processing=None))
+        )
 
     monkeypatch.setattr(ingest_library_settings.processing_store, 'read', read)
     monkeypatch.setattr(ingest_library_settings, 'async_session_factory', lambda: _NoSession)

@@ -12,6 +12,8 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from curation._ingest_profile_world import Pool, body
+from src.services.config_store.snapshot import StoredConfig
+from tests._fake_args import fake_as, stub_attr
 
 
 URL = '/curation/projects/default/ingest/policy'
@@ -345,7 +347,7 @@ async def test_open_vocab_validation_checks_against_the_project_detector(world: 
     from src.utils import class_names
 
     original = class_names.get_class_names
-    class_names.get_class_names = _names  # type: ignore[assignment]
+    stub_attr(class_names, 'get_class_names', _names)
     try:
         inputs = await validation_inputs()
     finally:
@@ -559,4 +561,4 @@ def test_a_stored_profile_that_still_says_raw_is_refused_when_it_is_read_naming_
         IngestProfileUnresolvedError,
         match=r'(?s)old.*revision 3.*detectors\.1\.output.*not permitted',
     ):
-        _decode(stored)  # type: ignore[arg-type]
+        _decode(fake_as(StoredConfig, stored))

@@ -20,6 +20,7 @@ from src.services.curation.dataset_import import reconcile, undo
 from src.services.curation.dataset_import.mapping import ClassMappingEntry
 from src.services.curation.dataset_import.scan import ScanEntry
 from src.services.record.human import Seen
+from tests._fake_args import fake_as
 from tests.domain.fold_support import CROP, IDS, VIEW, Log, folded, inputs
 
 
@@ -104,7 +105,7 @@ def test_an_item_whose_region_a_person_validated_or_boxed_is_never_reconciled(
         view=SimpleNamespace(machine_bbox=None),
         fold=SimpleNamespace(boxes=boxes),
     )
-    assert not reconcile.reconcilable(reconcile.plain(seen), V2)  # type: ignore[arg-type]
+    assert not reconcile.reconcilable(reconcile.plain(fake_as(Seen, seen)), V2)
 
 
 def test_a_person_who_labelled_the_item_is_never_reconciled() -> None:

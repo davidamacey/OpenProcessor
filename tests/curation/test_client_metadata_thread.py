@@ -8,9 +8,12 @@ from typing import Any
 
 import pytest
 
+from src.domain.content_ref import PhotoFile
+from src.services.curation.ingest import CurationIngestService
 from src.services.curation.ingest_batch import run_ingest_batch
 from src.services.curation.ingest_finish import PhotoJob
 from src.services.curation.ingest_index import _new_photo
+from tests._fake_args import fake_as
 
 
 def _prepared(client_metadata: dict[str, Any] | None) -> Any:
@@ -44,15 +47,15 @@ def test_a_photo_without_metadata_stores_none() -> None:
 
 
 def test_a_photo_job_carries_the_metadata_by_default_none() -> None:
-    assert PhotoJob(file=None, image_path='p').client_metadata is None  # type: ignore[arg-type]
+    assert PhotoJob(file=fake_as(PhotoFile, None), image_path='p').client_metadata is None
 
 
 @pytest.mark.asyncio
 async def test_a_metadata_list_must_match_the_files() -> None:
     with pytest.raises(ValueError, match='client_metadata'):
         await run_ingest_batch(
-            None,  # type: ignore[arg-type]
-            [object()],  # type: ignore[list-item]
+            fake_as(CurationIngestService, None),
+            [fake_as(PhotoFile, object())],
             ['p'],
             client_metadata=[None, None],
         )

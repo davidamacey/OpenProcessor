@@ -14,6 +14,8 @@ from src.domain.item_filter import ItemFilter
 from src.services.curation.autolabel import embed_stage
 from src.services.curation.autolabel.embed_stage import run_embed_missing_stage, stage_request
 from src.services.curation.reprocess_embed_spec import EmbedSpec
+from src.services.curation.reprocess_gpu_embed import GpuEmbedRoute
+from tests._fake_args import fake_as
 
 
 if TYPE_CHECKING:
@@ -58,7 +60,7 @@ async def test_the_stage_embeds_the_photos_of_its_scope_in_chunks(
         class_id=3,
         cluster_uid=None,
         item_filter=None,
-        route=object(),  # type: ignore[arg-type]
+        route=fake_as(GpuEmbedRoute, object()),
     )
     assert out == {'images': 3, 'images_failed': 0, 'embedded': 3}
     assert stage.chunks == [[PHOTOS[0].image_id, PHOTOS[1].image_id], [PHOTOS[2].image_id]]
@@ -73,7 +75,7 @@ async def test_the_item_filter_narrows_the_scope_further(monkeypatch: pytest.Mon
         class_id=None,
         cluster_uid=None,
         item_filter={'class_names': ['dog']},
-        route=object(),  # type: ignore[arg-type]
+        route=fake_as(GpuEmbedRoute, object()),
     )
     [request] = stage.requests
     assert request.targets.filter.class_names == ['dog']
@@ -109,7 +111,7 @@ async def test_cancel_at_the_stage_boundary_stops_the_run(monkeypatch: pytest.Mo
             cluster_uid=None,
             item_filter=None,
             progress=Cancelled(),
-            route=object(),  # type: ignore[arg-type]
+            route=fake_as(GpuEmbedRoute, object()),
         )
     assert stage.chunks == []
 
@@ -124,7 +126,7 @@ async def test_an_embed_failure_is_reported_and_does_not_fail_the_run(
         class_id=None,
         cluster_uid=None,
         item_filter=None,
-        route=object(),  # type: ignore[arg-type]
+        route=fake_as(GpuEmbedRoute, object()),
     )
     assert out['embedded'] == 0
     assert out['images_failed'] == 3

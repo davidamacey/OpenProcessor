@@ -5,6 +5,8 @@ probe."""
 
 from __future__ import annotations
 
+from typing import Any
+
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -14,8 +16,8 @@ from src.core.request_origin import RequestOriginMiddleware, parse_origin
 from src.services import resource_links as rl
 
 
-def _cfg(monkeypatch: pytest.MonkeyPatch, **kw: object) -> None:
-    cfg = CurationConfig(**kw)  # type: ignore[arg-type]
+def _cfg(monkeypatch: pytest.MonkeyPatch, **kw: Any) -> None:
+    cfg = CurationConfig(**kw)
     monkeypatch.setattr('src.config.get_curation_config', lambda: cfg)
 
 

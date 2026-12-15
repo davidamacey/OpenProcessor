@@ -3,6 +3,8 @@ the list. Positions and cursors against real rows are `tests/db/test_item_reads.
 
 from __future__ import annotations
 
+from typing import Literal
+
 import pytest
 
 from curation.crops_route_fakes import BASE, ListLocation, Scripted, scripted_client
@@ -46,9 +48,9 @@ def test_a_crop_in_view_serves_its_index_cursors_and_the_capped_flags(
     [('filtered_out', 'not in the current filtered view'), ('not_found', 'No such crop')],
 )
 def test_a_crop_not_in_the_list_says_why(
-    monkeypatch: pytest.MonkeyPatch, reason: str, message: str
+    monkeypatch: pytest.MonkeyPatch, reason: Literal['not_found', 'filtered_out'], message: str
 ) -> None:
-    script = Scripted(location=CropLocation(Absent(reason), Total.exact(7)))  # type: ignore[arg-type]
+    script = Scripted(location=CropLocation(Absent(reason), Total.exact(7)))
     body = (
         scripted_client(monkeypatch, script)
         .get(f'{BASE}/crops/locate', params={'crop_id': CROP})

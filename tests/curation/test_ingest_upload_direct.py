@@ -135,7 +135,7 @@ def _files(root: Path, *sizes: int) -> list[Path]:
     return paths
 
 
-def _run(server: FakeServer, paths: list[Path], **overrides: object) -> Any:
+def _run(server: FakeServer, paths: list[Path], **overrides: Any) -> Any:
     cfg = UploadConfig(
         api_base=API_BASE,
         batch_size=8,
@@ -143,7 +143,7 @@ def _run(server: FakeServer, paths: list[Path], **overrides: object) -> Any:
         submit_concurrency=1,
         queue_size=1,
         retry_backoff_s=0.0,
-        **{'path_lookup': False, 'direct': True, **overrides},  # type: ignore[arg-type]
+        **{'path_lookup': False, 'direct': True, **overrides},
     )
 
     async def go() -> Any:

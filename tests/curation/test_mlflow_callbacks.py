@@ -27,6 +27,8 @@ if str(TRAINER_DIR) not in sys.path:
 
 import mlflow_callbacks
 
+from tests._fake_args import stub_attr
+
 
 class _FakeTrainerObj:
     """Minimal stand-in for Ultralytics' ``BaseTrainer`` the callbacks read."""
@@ -197,9 +199,9 @@ def test_register_model_sets_the_staging_alias_and_never_a_stage(
     import types
 
     fake_tracking = types.ModuleType('mlflow.tracking')
-    fake_tracking.MlflowClient = _FakeRegistryClient  # type: ignore[attr-defined]
+    stub_attr(fake_tracking, 'MlflowClient', _FakeRegistryClient)
     fake_exceptions = types.ModuleType('mlflow.exceptions')
-    fake_exceptions.MlflowException = _FakeMlflowError  # type: ignore[attr-defined]
+    stub_attr(fake_exceptions, 'MlflowException', _FakeMlflowError)
     monkeypatch.setitem(sys.modules, 'mlflow', types.ModuleType('mlflow'))
     monkeypatch.setitem(sys.modules, 'mlflow.exceptions', fake_exceptions)
     monkeypatch.setitem(sys.modules, 'mlflow.tracking', fake_tracking)
@@ -223,9 +225,9 @@ def _registry_owner(
     import types
 
     fake_tracking = types.ModuleType('mlflow.tracking')
-    fake_tracking.MlflowClient = _FakeRegistryClient  # type: ignore[attr-defined]
+    stub_attr(fake_tracking, 'MlflowClient', _FakeRegistryClient)
     fake_exceptions = types.ModuleType('mlflow.exceptions')
-    fake_exceptions.MlflowException = _FakeMlflowError  # type: ignore[attr-defined]
+    stub_attr(fake_exceptions, 'MlflowException', _FakeMlflowError)
     monkeypatch.setitem(sys.modules, 'mlflow', types.ModuleType('mlflow'))
     monkeypatch.setitem(sys.modules, 'mlflow.exceptions', fake_exceptions)
     monkeypatch.setitem(sys.modules, 'mlflow.tracking', fake_tracking)

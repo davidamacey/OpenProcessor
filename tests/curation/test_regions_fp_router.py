@@ -26,6 +26,7 @@ from src.services.curation.clustering.pool_snapshot import GOOD_BOX_STATES
 from src.services.curation.region_box_embeddings import entry_for
 from src.services.curation.region_rows import as_row
 from src.services.curation.wire import serialize_record
+from tests._fake_args import fastapi_app
 
 
 # No-profile gating contract: this file exercises region routes, which
@@ -460,7 +461,7 @@ def test_building_centroids_queues_a_job(monkeypatch: pytest.MonkeyPatch) -> Non
     async def no_db() -> object:
         return object()
 
-    client.app.dependency_overrides[get_db] = no_db  # type: ignore[attr-defined]
+    fastapi_app(client).dependency_overrides[get_db] = no_db
 
     resp = client.post(f'{PREFIX}/regions/fp_centroids/build', params={'auto_fp_threshold': 0.2})
 

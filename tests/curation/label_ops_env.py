@@ -18,6 +18,8 @@ if TYPE_CHECKING:
 
     import pytest
 
+    from src.services.curation.label_ops.store import StoredStatus
+
 
 @dataclass
 class OpsEnv:
@@ -107,13 +109,13 @@ class OpsEnv:
 
         return asyncio.run(store.read_op(op_id)).model_dump(mode='json')
 
-    def set_status(self, op_id: str, status: str) -> None:
+    def set_status(self, op_id: str, status: StoredStatus) -> None:
         """Rewrite the stored status, to stand in for a writer that died mid-way."""
         from src.services.curation.label_ops import store
 
         async def rewrite() -> None:
             record = await store.read_op(op_id)
-            record.status = status  # type: ignore[assignment]
+            record.status = status
             await store.save_op(record)
 
         asyncio.run(rewrite())

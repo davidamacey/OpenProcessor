@@ -7,18 +7,24 @@ import asyncio
 from typing import Any
 
 import pytest
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from curation.seen_fakes import seen
 from src.domain.claim_kinds import ClaimKind
 from src.services.curation.label_ops.record import builder_for
 from src.services.record.human import HUMAN_LABEL_WRITER
+from tests._fake_args import fake_as
 
 
 OP = '33333333-3333-4333-8333-333333333333'
 
 
+async def _build_async(spec: dict[str, Any]) -> Any:
+    return await builder_for(spec)(fake_as(AsyncSession, None), OP)
+
+
 def _build(spec: dict[str, Any]) -> Any:
-    return asyncio.run(builder_for(spec)(None, OP))  # type: ignore[arg-type]
+    return asyncio.run(_build_async(spec))
 
 
 def _label_spec(**over: Any) -> dict[str, Any]:

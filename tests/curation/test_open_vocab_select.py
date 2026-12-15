@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 import pytest
 
 from src.services.detection.cascade_detect.candidate import RegionCandidate
@@ -17,14 +19,14 @@ def _c(box: tuple[float, float, float, float], score: float = 0.9) -> RegionCand
 
 
 def _rules(prompt: str = 'cup', cls: str = 'cup', **kw: float) -> TargetRules:
-    base = {
+    base: dict[str, Any] = {
         'min_score': 0.5,
         'min_area_frac': 0.001,
         'max_area_frac': 0.9,
         'max_instances': 20,
     }
     base.update(kw)
-    return TargetRules(prompt=prompt, class_name=cls, **base)  # type: ignore[arg-type]
+    return TargetRules(prompt=prompt, class_name=cls, **base)
 
 
 BOX = (0.1, 0.1, 0.3, 0.3)

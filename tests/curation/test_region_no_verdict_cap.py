@@ -45,6 +45,7 @@ from src.services.labeling.vlm_models import (
     CombinedTransportError,
     VlmCombinedReply,
 )
+from tests._fake_args import stub_attr
 
 
 if TYPE_CHECKING:
@@ -74,15 +75,16 @@ def _scripted(*answers: Any) -> Any:
     last one forever. ``'parse'`` = an unparseable entry (``None``),
     ``'transport'`` = the call raises."""
 
+    asked = [0]
+
     def answer(crops: list[CombinedCrop], **_kw: Any) -> dict[str, Any]:
-        n = answer.calls  # type: ignore[attr-defined]
-        answer.calls += 1  # type: ignore[attr-defined]
+        n = asked[0]
+        asked[0] += 1
         a = answers[min(n, len(answers) - 1)]
         if a == 'transport':
             raise CombinedTransportError('http error: connection refused')
         return {c.crop_id: None if a == 'parse' else a for c in crops}
 
-    answer.calls = 0  # type: ignore[attr-defined]
     return answer
 
 
@@ -303,7 +305,7 @@ class TestVisibilityNoVerdictIsCapped:
 class TestLabelerSeparatesTransportFromNoVerdict:
     def _labeler(self) -> VlmLabeler:
         lab = VlmLabeler(base_url='http://vlm.invalid/v1', usage_source=None)
-        lab._post_chat = AsyncMock(side_effect=httpx.ConnectError('boom'))  # type: ignore[method-assign]
+        stub_attr(lab, '_post_chat', AsyncMock(side_effect=httpx.ConnectError('boom')))
         return lab
 
     @pytest.mark.asyncio
@@ -322,8 +324,10 @@ class TestLabelerSeparatesTransportFromNoVerdict:
     @pytest.mark.asyncio
     async def test_unparseable_reply_is_still_none(self) -> None:
         lab = VlmLabeler(base_url='http://vlm.invalid/v1', usage_source=None)
-        lab._post_chat = AsyncMock(  # type: ignore[method-assign]
-            return_value={'choices': [{'message': {'content': 'no json'}}]}
+        stub_attr(
+            lab,
+            '_post_chat',
+            AsyncMock(return_value={'choices': [{'message': {'content': 'no json'}}]}),
         )
         crops = [CombinedCrop(crop_id=f'c{i}', jpeg_bytes=b'x') for i in range(2)]
         assert await lab.label_combined_batch(crops, draw_overlay=False) == {

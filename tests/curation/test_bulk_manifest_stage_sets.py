@@ -19,11 +19,13 @@ from src.services.curation.bulk_ingest.source import (
     iter_manifest_paths,
 )
 from src.services.curation.bulk_ingest.source_queue import (
+    SourceQueue,
     manifest_key,
     path_of,
     stages_of,
     version_of,
 )
+from tests._fake_args import fake_as
 from tests.curation.test_bulk_ingest_runner import FakeSender, MemoryLedger
 
 
@@ -119,7 +121,7 @@ def test_the_scan_queues_each_line_under_its_own_set_and_reports_the_refused_one
             queued.extend(keys)
             return len(keys), 0
 
-    result = scan_manifest(Queue(), manifest)  # type: ignore[arg-type]
+    result = scan_manifest(fake_as(SourceQueue, Queue()), manifest)
     assert queued == ['/served/a.jpg', manifest_key('/served/b.jpg', {'ocr': False})]
     assert (result.listed, result.queued, result.unreadable) == (4, 2, 2)
     assert [s.split(':')[0] for s in result.unreadable_samples] == [

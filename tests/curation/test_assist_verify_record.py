@@ -32,7 +32,7 @@ def _row(
     box_id: str,
     state: str = 'proposed',
     *,
-    bbox: tuple[float, ...] = BOX,
+    bbox: tuple[float, float, float, float] = BOX,
     seq: int | None = 1,
     imported: bool = False,
     result: int | None = DETECTOR,
@@ -40,8 +40,10 @@ def _row(
     return ItemBoxRow(item, item * 100 + len(box_id), box_id, state, bbox, seq, imported, result)
 
 
-def _verdict(box_id: str, is_region: bool, bbox: tuple[float, ...] = BOX) -> BoxVerdict:
-    return BoxVerdict(box_id, bbox, is_region, 'high', 'a wheel' if is_region else 'not a wheel')  # type: ignore[arg-type]
+def _verdict(
+    box_id: str, is_region: bool, bbox: tuple[float, float, float, float] = BOX
+) -> BoxVerdict:
+    return BoxVerdict(box_id, bbox, is_region, 'high', 'a wheel' if is_region else 'not a wheel')
 
 
 def _tables(plan: Any) -> dict[str, list[Any]]:

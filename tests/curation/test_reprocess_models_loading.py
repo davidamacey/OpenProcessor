@@ -10,15 +10,20 @@ from __future__ import annotations
 
 from contextlib import asynccontextmanager
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
 from curation.test_reprocess_embed_overlap import IDS, _Pass
 from src.core.exceptions import EngineUnavailableError
+from src.db.repos.rerun_reads import StoredPhoto
 from src.services.curation import reprocess_images, reprocess_open_vocab
+from src.services.curation.ingest import CurationIngestService
+from src.services.curation.open_vocab_run import GateContext, SegmentImage
 from src.services.curation.reprocess_embed_spec import EmbedSpec
 from src.services.curation.reprocess_models import ReprocessScopeResult
+from src.services.detection.open_vocab_set import OpenVocabSet
+from tests._fake_args import fake_as
 
 
 class _NotReady(_Pass):
@@ -34,7 +39,7 @@ async def test_an_embed_pass_over_an_engine_that_is_not_ready_raises_and_counts_
     service = SimpleNamespace(pe_encoder=object())
     with pytest.raises(EngineUnavailableError, match='not ready'):
         await reprocess_images.process_images(
-            service,  # type: ignore[arg-type]
+            fake_as(CurationIngestService, service),
             scopes=['embed'],
             image_ids=IDS,
             embed=EmbedSpec(parts=['crop']),
@@ -49,7 +54,7 @@ async def test_a_real_embed_error_still_counts_the_chunk_failed(
     p.release.set()
     service = SimpleNamespace(pe_encoder=object())
     [res], _ = await reprocess_images.process_images(
-        service,  # type: ignore[arg-type]
+        fake_as(CurationIngestService, service),
         scopes=['embed'],
         image_ids=IDS,
         embed=EmbedSpec(parts=['crop']),
@@ -97,7 +102,9 @@ async def test_a_detect_chunk_over_an_engine_that_is_not_ready_raises_and_counts
     monkeypatch.setattr(reprocess_images, 'redetect_image', redetect)
     res = ReprocessScopeResult(scope='detect')
     with pytest.raises(EngineUnavailableError):
-        await reprocess_images._detect_chunk(object(), _photos(3), res, set())  # type: ignore[arg-type]
+        await reprocess_images._detect_chunk(
+            fake_as(CurationIngestService, object()), _photos(3), res, set()
+        )
     assert res.failed == 0
 
 
@@ -110,7 +117,9 @@ async def test_a_photo_the_engine_cannot_read_still_counts_failed(
 
     monkeypatch.setattr(reprocess_images, 'redetect_image', redetect)
     res = ReprocessScopeResult(scope='detect')
-    await reprocess_images._detect_chunk(object(), _photos(3), res, set())  # type: ignore[arg-type]
+    await reprocess_images._detect_chunk(
+        fake_as(CurationIngestService, object()), _photos(3), res, set()
+    )
     assert res.failed == 3
 
 
@@ -129,14 +138,17 @@ async def test_open_vocab_does_not_stamp_a_photo_failed_when_the_engine_is_not_r
     monkeypatch.setattr(reprocess_open_vocab, 'run_open_vocab_image', run_image)
     monkeypatch.setattr(reprocess_open_vocab.OpenVocabPass, '_stamp', stamp)
     run = reprocess_open_vocab.OpenVocabPass(
-        object(),  # type: ignore[arg-type]
+        fake_as(OpenVocabSet, object()),
         1,
-        object(),  # type: ignore[arg-type]
+        cast('SegmentImage', object()),
         ReprocessScopeResult(scope='open_vocab'),
-        object(),  # type: ignore[arg-type]
+        fake_as(GateContext, object()),
     )
     with pytest.raises(EngineUnavailableError):
-        await run.run_image(object(), SimpleNamespace(image_id='i'))  # type: ignore[arg-type]
+        await run.run_image(
+            fake_as(CurationIngestService, object()),
+            fake_as(StoredPhoto, SimpleNamespace(image_id='i')),
+        )
     assert stamped == []
     assert run.result.failed == 0
 
@@ -156,12 +168,15 @@ async def test_open_vocab_still_stamps_a_photo_failed_for_its_own_error(
     monkeypatch.setattr(reprocess_open_vocab, 'run_open_vocab_image', run_image)
     monkeypatch.setattr(reprocess_open_vocab.OpenVocabPass, '_stamp', stamp)
     run = reprocess_open_vocab.OpenVocabPass(
-        object(),  # type: ignore[arg-type]
+        fake_as(OpenVocabSet, object()),
         1,
-        object(),  # type: ignore[arg-type]
+        cast('SegmentImage', object()),
         ReprocessScopeResult(scope='open_vocab'),
-        object(),  # type: ignore[arg-type]
+        fake_as(GateContext, object()),
     )
-    await run.run_image(object(), SimpleNamespace(image_id='i'))  # type: ignore[arg-type]
+    await run.run_image(
+        fake_as(CurationIngestService, object()),
+        fake_as(StoredPhoto, SimpleNamespace(image_id='i')),
+    )
     assert stamped == ['failed']
     assert run.result.failed == 1

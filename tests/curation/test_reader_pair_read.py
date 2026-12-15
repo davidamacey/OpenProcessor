@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import dataclasses
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import httpx
 import pytest
 from _region_profile_fixture import NEUTRAL_REGION_PROFILE
 
 from src.services import engine_inference
+from src.services.curation.item_cuts import ItemCuts
 from src.services.detection import region_text_read
 from src.services.detection.cascade_detect.ocr_recognizer import (
     OcrUnavailableError,
@@ -22,6 +23,7 @@ from src.services.detection.region_text_read import (
 )
 from src.services.detection.region_text_rules import region_text_rules
 from tests._engine_fake import FakeEngine, install, ocr_outputs
+from tests._fake_args import fake_as
 
 
 if TYPE_CHECKING:
@@ -76,15 +78,21 @@ def triton(monkeypatch: pytest.MonkeyPatch) -> _Triton:
     return fake
 
 
+class _PairEngine(FakeEngine):
+    """The installed fake, with the two readers' canned answers the fixture sets."""
+
+    answers: dict[str, Any]
+
+
 @pytest.fixture
-def engine(monkeypatch: pytest.MonkeyPatch, triton: _Triton) -> FakeEngine:
-    fake = install(monkeypatch)
-    fake.answers = {'line': ocr_outputs(['AB123']), 'general': ocr_outputs(['AB123'])}  # type: ignore[attr-defined]
+def engine(monkeypatch: pytest.MonkeyPatch, triton: _Triton) -> _PairEngine:
+    fake = cast('_PairEngine', install(monkeypatch))
+    fake.answers = {'line': ocr_outputs(['AB123']), 'general': ocr_outputs(['AB123'])}
     original = fake.process
 
     async def process(pool: Any, photo: Any, plan: wire.EnginePlan, *args: Any, **kw: Any) -> Any:
         assert plan.ocr is not None
-        fake.outputs = fake.answers['line' if plan.ocr.line_reader else 'general']  # type: ignore[attr-defined]
+        fake.outputs = fake.answers['line' if plan.ocr.line_reader else 'general']
         return await original(pool, photo, plan, *args, **kw)
 
     monkeypatch.setattr('src.clients.frame_engine.process', process)
@@ -99,7 +107,9 @@ def _plans(engine: FakeEngine) -> list[wire.EnginePlan]:
 async def test_a_pair_profile_reads_the_one_cut_with_the_line_reader_and_with_pp_ocr(
     engine: FakeEngine,
 ) -> None:
-    reading = await read_region_text(PaddleOcrTextRecognizer(PAIR), _Cuts(), REGION, PAIR)  # type: ignore[arg-type]
+    reading = await read_region_text(
+        PaddleOcrTextRecognizer(PAIR), fake_as(ItemCuts, _Cuts()), REGION, PAIR
+    )
 
     assert isinstance(reading, PairReading)
     assert reading.line is not None
@@ -125,7 +135,9 @@ async def test_a_reader_that_is_not_installed_is_not_called_and_pp_ocr_reads_alo
         }
     ]
 
-    reading = await read_region_text(PaddleOcrTextRecognizer(PAIR), _Cuts(), REGION, PAIR)  # type: ignore[arg-type]
+    reading = await read_region_text(
+        PaddleOcrTextRecognizer(PAIR), fake_as(ItemCuts, _Cuts()), REGION, PAIR
+    )
 
     assert isinstance(reading, PairReading)
     assert reading.line is None
@@ -138,7 +150,9 @@ async def test_the_repository_index_is_read_once_for_many_cuts(
     engine: FakeEngine, triton: _Triton
 ) -> None:
     for _ in range(3):
-        await read_region_text(PaddleOcrTextRecognizer(PAIR), _Cuts(), REGION, PAIR)  # type: ignore[arg-type]
+        await read_region_text(
+            PaddleOcrTextRecognizer(PAIR), fake_as(ItemCuts, _Cuts()), REGION, PAIR
+        )
 
     assert triton.asked == 1
 
@@ -150,7 +164,9 @@ async def test_an_unreachable_triton_is_an_outage_not_a_missing_reader(
     triton.error = httpx.ConnectError('down')
 
     with pytest.raises(OcrUnavailableError):
-        await read_region_text(PaddleOcrTextRecognizer(PAIR), _Cuts(), REGION, PAIR)  # type: ignore[arg-type]
+        await read_region_text(
+            PaddleOcrTextRecognizer(PAIR), fake_as(ItemCuts, _Cuts()), REGION, PAIR
+        )
     assert [p for p in _plans(engine) if p.ocr is not None and p.ocr.line_reader] == []
 
 
@@ -162,7 +178,9 @@ async def test_an_engine_that_cannot_read_is_an_outage_not_a_missing_reader(
 
     engine.error = EngineUnavailableError('down')
     with pytest.raises(OcrUnavailableError):
-        await read_region_text(PaddleOcrTextRecognizer(PAIR), _Cuts(), REGION, PAIR)  # type: ignore[arg-type]
+        await read_region_text(
+            PaddleOcrTextRecognizer(PAIR), fake_as(ItemCuts, _Cuts()), REGION, PAIR
+        )
 
 
 @pytest.mark.asyncio
@@ -171,7 +189,9 @@ async def test_a_single_reader_profile_still_returns_one_dominant_reading(
 ) -> None:
     profile = dataclasses.replace(PAIR, text_recognizer='ocr')
 
-    reading = await read_region_text(PaddleOcrTextRecognizer(profile), _Cuts(), REGION, profile)  # type: ignore[arg-type]
+    reading = await read_region_text(
+        PaddleOcrTextRecognizer(profile), fake_as(ItemCuts, _Cuts()), REGION, profile
+    )
 
     assert not isinstance(reading, PairReading)
     assert reading is not None
@@ -180,10 +200,12 @@ async def test_a_single_reader_profile_still_returns_one_dominant_reading(
 
 
 @pytest.mark.asyncio
-async def test_the_two_readings_fold_into_one_text_with_the_agreement(engine: FakeEngine) -> None:
-    engine.answers['line'] = ocr_outputs(['AB123'])  # type: ignore[attr-defined]
-    engine.answers['general'] = ocr_outputs(['ab-123'])  # type: ignore[attr-defined]
-    reading = await read_region_text(PaddleOcrTextRecognizer(PAIR), _Cuts(), REGION, PAIR)  # type: ignore[arg-type]
+async def test_the_two_readings_fold_into_one_text_with_the_agreement(engine: _PairEngine) -> None:
+    engine.answers['line'] = ocr_outputs(['AB123'])
+    engine.answers['general'] = ocr_outputs(['ab-123'])
+    reading = await read_region_text(
+        PaddleOcrTextRecognizer(PAIR), fake_as(ItemCuts, _Cuts()), REGION, PAIR
+    )
 
     agree = resolve_text_fields(PAIR, reading, rules=region_text_rules(PAIR))
     assert (agree['text'], agree['text_tier'], agree['text_agreement']) == (
@@ -193,8 +215,10 @@ async def test_the_two_readings_fold_into_one_text_with_the_agreement(engine: Fa
     )
     assert agree['text_reader'] == READER
 
-    engine.answers['general'] = ocr_outputs(['AB128'])  # type: ignore[attr-defined]
-    reading = await read_region_text(PaddleOcrTextRecognizer(PAIR), _Cuts(), REGION, PAIR)  # type: ignore[arg-type]
+    engine.answers['general'] = ocr_outputs(['AB128'])
+    reading = await read_region_text(
+        PaddleOcrTextRecognizer(PAIR), fake_as(ItemCuts, _Cuts()), REGION, PAIR
+    )
     differ = resolve_text_fields(PAIR, reading, rules=region_text_rules(PAIR))
     assert (differ['text'], differ['text_tier'], differ['text_agreement']) == (
         'AB123',

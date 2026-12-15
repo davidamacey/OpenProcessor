@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import os
 import uuid
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import pytest
 from _fake_object_store import FakeObjectStore
@@ -14,7 +14,7 @@ from fixtures.job_rows import make_project, project_session, sql
 from src.db.repos import ingest_sources as repo
 from src.services.curation.bulk_ingest.folder_scan import SETTLE_S, scan_folder
 from src.services.curation.bulk_ingest.object_store import ObjectFetchError, ObjectRef
-from src.services.curation.bulk_ingest.s3_listing import WATERMARK_OVERLAP_S, scan_s3
+from src.services.curation.bulk_ingest.s3_listing import WATERMARK_OVERLAP_S, ScanResult, scan_s3
 from src.services.curation.bulk_ingest.source_queue import SourceQueue, path_of
 
 
@@ -73,20 +73,20 @@ def _settle_all(pg: PgDatabase, queue: SourceQueue) -> None:
     )
 
 
-def _scan(store: FakeObjectStore, queue: SourceQueue, **kw: object) -> object:
-    return scan_s3(store, queue, bucket='b', prefix='p/', extensions=EXT, workers=3, **kw)  # type: ignore[arg-type]
+def _scan(store: FakeObjectStore, queue: SourceQueue, **kw: Any) -> ScanResult:
+    return scan_s3(store, queue, bucket='b', prefix='p/', extensions=EXT, workers=3, **kw)
 
 
 def test_a_first_pass_queues_every_image_across_pages_and_partitions(pg: PgDatabase) -> None:
     store, queue = FakeObjectStore(page_size=2), _new_queue(pg)
     expected = _filled(store)
     result = _scan(store, queue, now=T0 + 10)
-    assert result.queued == expected  # type: ignore[attr-defined]
+    assert result.queued == expected
     assert queue.counts()['pending'] == expected
     keys = _pending(pg, queue)
     assert 'p/d0/readme.txt' not in keys
     assert 'p/d0/' not in keys
-    assert result.pages > 3  # type: ignore[attr-defined]
+    assert result.pages > 3
 
 
 def test_a_later_pass_queues_only_what_arrived_since(pg: PgDatabase) -> None:
@@ -99,7 +99,7 @@ def test_a_later_pass_queues_only_what_arrived_since(pg: PgDatabase) -> None:
     store.put('b', 'p/d9/also.jpg', b'also', modified=T0 + 1100)
     again = _scan(store, queue, now=T0 + 2000)
     assert _pending(pg, queue) == {'p/d1/new.jpg', 'p/d9/also.jpg'}
-    assert again.queued == 2  # type: ignore[attr-defined]
+    assert again.queued == 2
 
 
 def test_an_object_that_landed_inside_the_overlap_is_not_missed(pg: PgDatabase) -> None:
@@ -124,7 +124,7 @@ def test_a_crash_mid_pass_resumes_each_partition_where_it_stopped(pg: PgDatabase
     store.fail_listing_after = None
     store.list_calls.clear()
     result = _scan(store, queue, now=T0 + 20)
-    assert result.resumed is True  # type: ignore[attr-defined]
+    assert result.resumed is True
     assert queue.counts()['pending'] == expected
     # No page listed before the crash is listed again: every call after the root carries a
     # continuation token or belongs to a partition that had not started.

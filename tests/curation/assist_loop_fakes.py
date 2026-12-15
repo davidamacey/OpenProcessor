@@ -82,6 +82,9 @@ if TYPE_CHECKING:
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'db'))
 from _research_seed import make_identity, make_loop_run, make_partition, make_project
 
+from src.domain.embedding_spaces import ResolvedSpace
+from tests._fake_args import fake_as, one_row
+
 
 ITEMS = 'items'
 CLASSES = ('car', 'truck', 'bus', 'van', 'tractor')
@@ -579,9 +582,9 @@ class LoopEnv:
         )
         with psycopg.connect(self.pg.conninfo('super'), autocommit=True) as conn:
             run = make_loop_run(conn, self.project)
-            job = conn.execute(  # type: ignore[index]
-                'SELECT job_id FROM assist_loop_runs WHERE id = %s', (run,)
-            ).fetchone()[0]
+            job = one_row(
+                conn.execute('SELECT job_id FROM assist_loop_runs WHERE id = %s', (run,))
+            )[0]
             conn.execute(
                 "INSERT INTO assist_loop_iterations (run_id, ordinal, status) VALUES (%s, 1, 'open')",
                 (run,),
@@ -670,7 +673,7 @@ async def build_deps(
     )
     deps = LoopDeps(
         reader=reader,
-        space=None,  # type: ignore[arg-type]  # the embeddings are the world's (see make_world)
+        space=fake_as(ResolvedSpace, None),  # the embeddings are the world's (see make_world)
         asker=VlmAsker(
             ctx,
             meta,

@@ -36,6 +36,10 @@ CATALOG_PY = REPO / 'src' / 'services' / 'training' / 'augmentation_presets.py'
 BAD = {'enabled': True, 'preset': 'no_such_preset'}
 
 
+class _RunsClient(TestClient):
+    runs: Any
+
+
 @pytest.fixture
 def app_client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
     runs = install_run_fakes(monkeypatch)  # the active-run check reads PostgreSQL otherwise
@@ -68,8 +72,8 @@ def app_client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
 
     mount_curation_routers(app, train_router)
     app.dependency_overrides[get_db] = lambda: None  # the run fakes never touch a session
-    with TestClient(app) as client:
-        client.runs = runs  # type: ignore[attr-defined]
+    with _RunsClient(app) as client:
+        client.runs = runs
         yield client
 
 
@@ -80,7 +84,7 @@ def _check(body: dict[str, Any], name: str) -> dict[str, Any]:
 # ------------------------------------------------------------------ served
 
 
-def test_presets_are_served_with_labels_and_descriptions(app_client: TestClient) -> None:
+def test_presets_are_served_with_labels_and_descriptions(app_client: _RunsClient) -> None:
     r = app_client.get('/curation/projects/default/train/augmentation_presets')
     assert r.status_code == 200, r.text
     body = r.json()
@@ -94,7 +98,7 @@ def test_presets_are_served_with_labels_and_descriptions(app_client: TestClient)
         assert isinstance(p['orientation_sensitive'], bool)
 
 
-def test_presets_route_is_typed_in_the_contract(app_client: TestClient) -> None:
+def test_presets_route_is_typed_in_the_contract(app_client: _RunsClient) -> None:
     spec = app_client.get('/openapi.json').json()
     op = spec['paths']['/curation/projects/{project}/train/augmentation_presets']['get']
     ref = op['responses']['200']['content']['application/json']['schema']['$ref']
@@ -106,7 +110,7 @@ def test_presets_route_is_typed_in_the_contract(app_client: TestClient) -> None:
 
 
 def test_preflight_blocks_an_unknown_preset(
-    app_client: TestClient, project_export_root: Path
+    app_client: _RunsClient, project_export_root: Path
 ) -> None:
     body = app_client.post(
         '/curation/projects/default/train/preflight',
@@ -120,7 +124,9 @@ def test_preflight_blocks_an_unknown_preset(
     assert body['blocked'] is True
 
 
-def test_preflight_passes_a_known_preset(app_client: TestClient, project_export_root: Path) -> None:
+def test_preflight_passes_a_known_preset(
+    app_client: _RunsClient, project_export_root: Path
+) -> None:
     body = app_client.post(
         '/curation/projects/default/train/preflight',
         json={
@@ -132,7 +138,7 @@ def test_preflight_passes_a_known_preset(app_client: TestClient, project_export_
 
 
 def test_preflight_ignores_the_preset_of_a_disabled_block(
-    app_client: TestClient, project_export_root: Path
+    app_client: _RunsClient, project_export_root: Path
 ) -> None:
     body = app_client.post(
         '/curation/projects/default/train/preflight',
@@ -149,7 +155,7 @@ def test_preflight_ignores_the_preset_of_a_disabled_block(
 
 @pytest.mark.parametrize('force', ['false', 'true'])
 def test_start_refuses_an_unknown_preset_before_queueing_the_run(
-    app_client: TestClient,
+    app_client: _RunsClient,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     force: str,
@@ -161,11 +167,11 @@ def test_start_refuses_an_unknown_preset_before_queueing_the_run(
     )
     assert r.status_code == 422, r.text
     assert 'no_such_preset' in r.text
-    assert app_client.runs.started == []  # type: ignore[attr-defined]
+    assert app_client.runs.started == []
 
 
 def test_start_campaign_refuses_an_unknown_preset_before_queueing_the_run(
-    app_client: TestClient,
+    app_client: _RunsClient,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     project_export_root: Path,
@@ -180,7 +186,7 @@ def test_start_campaign_refuses_an_unknown_preset_before_queueing_the_run(
     )
     assert r.status_code == 422, r.text
     assert 'no_such_preset' in r.text
-    assert app_client.runs.started == []  # type: ignore[attr-defined]
+    assert app_client.runs.started == []
 
 
 # ------------------------------------------- one source of truth, both sides

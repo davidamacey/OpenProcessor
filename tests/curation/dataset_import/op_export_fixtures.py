@@ -20,6 +20,7 @@ from src.services.curation.export_single_class import SingleClassExportService
 
 if TYPE_CHECKING:
     from src.config.region_state import RegionStatus
+    from src.services.curation.export_single_class_rows import ImageMode
 
 ITEMS = 'op_test_items'
 IMAGES = 'op_test_images'
@@ -115,7 +116,7 @@ async def export_region_whole_frame(
     docs: dict[str, dict[str, Any]],
     *,
     images: dict[str, dict[str, Any]] | None = None,
-    image_mode: str = 'whole_frame',
+    image_mode: ImageMode = 'whole_frame',
     empty_bg_ratio: float = 10.0,
     **kwargs: Any,
 ) -> tuple[Path, FakeExportSource]:
@@ -137,7 +138,7 @@ async def export_region_whole_frame(
         version_tag='fx',
         copy_images=False,
         empty_bg_ratio=empty_bg_ratio,
-        image_mode=image_mode,  # type: ignore[arg-type]
+        image_mode=image_mode,
     )
     export_dir = Path(result.export_dir)
     write_images(export_dir)

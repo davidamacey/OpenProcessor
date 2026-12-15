@@ -9,6 +9,7 @@ import psycopg
 import pytest
 
 from curation.assist_loop_fakes import ITEMS, FakeVlm, LoopEnv, decisions, drive, make_world
+from tests._fake_args import one_row
 
 
 if TYPE_CHECKING:
@@ -66,9 +67,9 @@ def test_two_projects_interleave_their_slices_and_end_with_their_own_labels(
     assert {d['class_name'] for d in second_world.items.docs(ITEMS).values()} == {'truck'}
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
         for env, ref in zip(envs, refs, strict=True):
-            owner = conn.execute(  # type: ignore[index]
-                'SELECT project_id FROM assist_loop_runs WHERE id = %s', (ref.run_id,)
-            ).fetchone()[0]
+            owner = one_row(
+                conn.execute('SELECT project_id FROM assist_loop_runs WHERE id = %s', (ref.run_id,))
+            )[0]
             assert owner == env.project
     assert decisions(run.record)
     assert refs[0].run_id != refs[1].run_id

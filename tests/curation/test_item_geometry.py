@@ -23,6 +23,7 @@ from src.clients import photo_path, photo_path_errors
 from src.domain import derived_keys
 from src.domain.claim_builders_region import put_regions
 from src.domain.claim_kinds import ClaimKind
+from src.domain.claim_payloads import GeometrySet
 from src.domain.claims import Claim, ClaimDraft, commit
 from src.domain.fold_state import BoxState
 from src.domain.region_boxes import RegionBox
@@ -36,6 +37,7 @@ from src.services.curation.item_geometry import (
     edit_builder,
     undo_builder,
 )
+from tests._fake_args import payload_as
 
 
 BASE = '/curation/projects/default'
@@ -56,7 +58,7 @@ def test_a_move_writes_one_geometry_claim_with_the_box_and_the_machine_box() -> 
     act = edit_builder(MOVED, expected_revision=0, drop_region_box_ids=[], op_id='op-1')(seen())
     [claim] = act.claims
     assert claim.kind is ClaimKind.GEOMETRY_SET
-    assert claim.payload.bbox == MOVED  # type: ignore[attr-defined]
+    assert payload_as(GeometrySet, claim.payload).bbox == MOVED
     assert claim.subject.machine_bbox == ORIGINAL
 
 

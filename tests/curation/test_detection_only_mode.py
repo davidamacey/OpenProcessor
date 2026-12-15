@@ -26,7 +26,7 @@ pytestmark = pytest.mark.usefixtures('offline_photos')
 def test_the_ingest_policy_no_longer_has_a_clustering_switch() -> None:
     assert 'clustering' not in IngestPolicyBody.model_fields
     with pytest.raises(ValueError, match='clustering'):
-        IngestPolicyBody(clustering={'automatic': False})  # type: ignore[call-arg]
+        IngestPolicyBody.model_validate({'clustering': {'automatic': False}})
 
 
 def test_the_embedding_modes_left_are_all_and_selected() -> None:

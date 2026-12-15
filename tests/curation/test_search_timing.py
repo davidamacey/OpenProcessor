@@ -14,6 +14,7 @@ from fastapi.testclient import TestClient
 from prometheus_client import REGISTRY
 
 from src.utils.search_timing import SEARCH_STAGES, bind_search_timer, search_annotate, search_span
+from tests._fake_args import stub_attr
 from tests.curation import search_fakes
 
 
@@ -107,7 +108,7 @@ def test_encode_text_annotates_cache_hit():
     enc._cache_lock = threading.Lock()
     enc._text_cache = OrderedDict()
     enc._cache_hits = enc._cache_misses = 0
-    enc._encode_uncached = lambda qs: np.ones((len(qs), 1024), dtype=np.float32)  # type: ignore[assignment]
+    stub_attr(enc, '_encode_uncached', lambda qs: np.ones((len(qs), 1024), dtype=np.float32))
     with bind_search_timer('text') as timer:
         enc.encode_text(['a'])
         assert timer.annotations['encode_cache_hit'] == 0

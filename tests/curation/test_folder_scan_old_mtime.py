@@ -12,6 +12,8 @@ import os
 from typing import TYPE_CHECKING, Any
 
 from src.services.curation.bulk_ingest.folder_scan import scan_folder
+from src.services.curation.bulk_ingest.source_queue import SourceQueue
+from tests._fake_args import fake_as
 
 
 if TYPE_CHECKING:
@@ -52,11 +54,11 @@ def _photo(path: Path, mtime: float = OLD) -> None:
 def test_a_photo_older_than_the_last_pass_is_queued_by_the_next_pass(tmp_path: Path) -> None:
     queue = _Queue()
     _photo(tmp_path / 'january.jpg')
-    assert scan_folder(queue, tmp_path, extensions=EXT, now=NOW).queued == 1  # type: ignore[arg-type]
+    assert scan_folder(fake_as(SourceQueue, queue), tmp_path, extensions=EXT, now=NOW).queued == 1
 
     _photo(tmp_path / 'camera_card.jpg')  # copied later, the camera's own time kept
 
-    second = scan_folder(queue, tmp_path, extensions=EXT, now=NOW + 3600)  # type: ignore[arg-type]
+    second = scan_folder(fake_as(SourceQueue, queue), tmp_path, extensions=EXT, now=NOW + 3600)
     assert second.queued == 1
     assert len(queue.known) == 2
 
@@ -64,8 +66,8 @@ def test_a_photo_older_than_the_last_pass_is_queued_by_the_next_pass(tmp_path: P
 def test_a_photo_that_has_not_changed_is_not_queued_again(tmp_path: Path) -> None:
     queue = _Queue()
     _photo(tmp_path / 'january.jpg')
-    scan_folder(queue, tmp_path, extensions=EXT, now=NOW)  # type: ignore[arg-type]
+    scan_folder(fake_as(SourceQueue, queue), tmp_path, extensions=EXT, now=NOW)
 
-    again = scan_folder(queue, tmp_path, extensions=EXT, now=NOW + 3600)  # type: ignore[arg-type]
+    again = scan_folder(fake_as(SourceQueue, queue), tmp_path, extensions=EXT, now=NOW + 3600)
 
     assert (again.listed, again.queued, again.duplicates) == (1, 0, 1)

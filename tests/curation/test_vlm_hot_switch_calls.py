@@ -12,6 +12,7 @@ from typing import Any
 
 import httpx
 import pytest
+from fastapi.routing import APIRoute
 
 from curation.conftest import ACTIVE, SCOPED, good_probe
 
@@ -217,5 +218,7 @@ def test_the_public_route_cannot_claim_a_job_is_already_resolved(stack) -> None:
     from src.main import app
 
     for route in app.routes:
+        if not isinstance(route, APIRoute):
+            continue
         params = {p.name for p in getattr(getattr(route, 'dependant', None), 'query_params', [])}
-        assert not params & {'vlm_resolved', 'vlm_endpoint', 'vlm_endpoint_revision'}, route.path  # type: ignore[attr-defined]
+        assert not params & {'vlm_resolved', 'vlm_endpoint', 'vlm_endpoint_revision'}, route.path

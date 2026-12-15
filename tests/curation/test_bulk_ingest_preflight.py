@@ -68,8 +68,8 @@ def _folder(tmp_path: Path) -> Path:
     return root
 
 
-def _preview(source: BulkSource, **kw: object) -> preflight.PreviewResult:
-    return asyncio.run(preflight.preview_source(source, **kw))  # type: ignore[arg-type]
+def _preview(source: BulkSource, **kw: Any) -> preflight.PreviewResult:
+    return asyncio.run(preflight.preview_source(source, **kw))
 
 
 def test_folder_counts_bytes_and_extensions(tmp_path: Path) -> None:
@@ -322,11 +322,12 @@ def test_every_rate_figure_is_in_performance_md() -> None:
     for value in figures:
         shown = str(value) if isinstance(value, int) else f'{value:.1f}'
         assert re.search(rf'(?<![\d.]){re.escape(shown)}(?![\d])', text), value
-    for measured in [
+    measured_figures: list[preflight_rates.Rate | preflight_rates.Measured] = [
         *preflight_rates.RATES,
         preflight_rates.EMBEDDINGS_PER_IMAGE,
-    ]:
-        assert measured.source_section in text  # type: ignore[attr-defined]
+    ]
+    for measured in measured_figures:
+        assert measured.source_section in text
 
 
 def test_manifest_counts_missing_and_out_of_root_entries(tmp_path: Path) -> None:

@@ -11,9 +11,10 @@ from datetime import UTC, datetime
 
 from src.db.repos.region_results import claimed_boxes, plan_box_ids
 from src.domain.claim_kinds import ActorKind, ClaimKind, SubjectKind
-from src.domain.claim_payloads import BoxCreated, BoxMoved, Empty
+from src.domain.claim_payloads import BoxCreated, BoxMoved, Empty, Payload
 from src.domain.claims import ClaimDraft, Subject, commit
 from src.domain.region_boxes import box_seq_floor
+from tests._fake_args import fake_as
 
 
 WHOLE = (0.0, 0.0, 1.0, 1.0)
@@ -28,7 +29,7 @@ def _claim(claim_id: int, kind: ClaimKind, payload: object, box_id: str, bbox):
         None,
         kind,
         Subject(SubjectKind.BOX, photo_key=1, crop_id='c', box_id=box_id, bbox=bbox, frame=0),
-        payload,  # type: ignore[arg-type]
+        fake_as(Payload, payload),
     )
     return commit(draft, claim_id=claim_id, at=datetime(2026, 1, 1, tzinfo=UTC))
 

@@ -29,12 +29,14 @@ from curation.ingest_fakes import (
 )
 from curation.ingest_session_fakes import Sessions, count_sessions
 from src.config import CurationConfig, DetectionProfile
+from src.domain.class_registry import ClassRegistryFile
 from src.domain.content_ref import imohash_hex
 from src.services.clustering import assign
 from src.services.curation import ingest_finish, ingest_index
 from src.services.curation.ingest import CurationIngestService
 from src.services.curation.ingest_policy import IngestPolicy
 from src.services.near_duplicates.content_key import content_image_id
+from tests._fake_args import fake_as
 
 
 if TYPE_CHECKING:
@@ -88,7 +90,7 @@ def _service(tmp_path: Path, ensurer: Any = None) -> CurationIngestService:
     triton = FakeTritonPool(detections)
     svc = CurationIngestService(
         triton_pool=triton,
-        registry=Registry(),  # type: ignore[arg-type]
+        registry=fake_as(ClassRegistryFile, Registry()),
         profile=profile,
         pe_encoder=FakePEEncoder(),
         config=CurationConfig(),

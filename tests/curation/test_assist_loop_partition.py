@@ -13,6 +13,7 @@ from src.clients.storage.roots import RootedStore
 from src.services.curation.assist.scope import membership_digest
 from src.services.curation.assist_loop.partition import MemberState, PartitionReader, RootRef
 from src.services.curation.assist_loop.snapshots import SnapshotStore
+from tests._fake_args import fake_session_factory
 
 
 if TYPE_CHECKING:
@@ -62,15 +63,15 @@ def test_a_resumed_run_binds_to_the_partition_its_first_slice_pinned() -> None:
     partition = uuid.uuid4()
     pinned = {'partition': {'kind': 'serving_partition', 'partition_id': str(partition)}}
 
-    resumed = PartitionReader.for_run(lambda: None, project=uuid.uuid4(), pinned=pinned)  # type: ignore[arg-type,return-value]
-    first = PartitionReader.for_run(lambda: None, project=uuid.uuid4(), pinned={})  # type: ignore[arg-type,return-value]
+    resumed = PartitionReader.for_run(fake_session_factory(), project=uuid.uuid4(), pinned=pinned)
+    first = PartitionReader.for_run(fake_session_factory(), project=uuid.uuid4(), pinned={})
 
     assert resumed.partition_id == partition
     assert first.partition_id is None
 
 
 async def test_a_reader_with_no_pinned_partition_reads_nothing() -> None:
-    first = PartitionReader.for_run(lambda: None, project=uuid.uuid4(), pinned={})  # type: ignore[arg-type,return-value]
+    first = PartitionReader.for_run(fake_session_factory(), project=uuid.uuid4(), pinned={})
 
     with pytest.raises(RuntimeError, match='no pinned partition'):
         await first.root_of(['a-car-0000'])

@@ -9,9 +9,11 @@ from typing import Any
 import pytest
 
 from src.domain.detector_ids import detector_id
-from src.services.curation.dataset_import.image_plan import _parent_candidates
+from src.services.curation.dataset_import.image_plan import SplitBoxes, _parent_candidates
+from src.services.curation.ingest_index import ImageContext
 from src.services.curation.item_doc import DetectedItem, detector_crop_id
 from src.services.detection.geometry import crop_id
+from tests._fake_args import fake_as
 
 
 BOX = [0.1, 0.2, 0.5, 0.6]
@@ -68,7 +70,14 @@ def test_the_import_parent_candidate_has_the_id_the_ingest_writes_for_the_detect
         box_detector='car-det', box_detector_version='2', det_source=1,
     )  # fmt: skip
     boxes = SimpleNamespace(regions=[True])
-    cands, _ = _parent_candidates(_import_ctx(), [], boxes, [main, later], img, frozenset())  # type: ignore[arg-type]
+    cands, _ = _parent_candidates(
+        _import_ctx(),
+        [],
+        fake_as(SplitBoxes, boxes),
+        [main, later],
+        fake_as(ImageContext, img),
+        frozenset(),
+    )
     assert [c.key for c in cands] == [
         crop_id('img', BOX),
         crop_id('img', BOX, detector=detector_id('car-det', '2')),

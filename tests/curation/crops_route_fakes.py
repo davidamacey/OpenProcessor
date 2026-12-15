@@ -14,6 +14,7 @@ from src.db.repos.item_records import ItemRecord, ItemStateRecord
 from src.domain.list_totals import Total
 from src.services.curation.crop_listing import CarriedCounts, CropLocation, CropPage
 from src.services.curation.list_locate import Absent, ListLocation
+from tests._fake_args import fastapi_app
 
 
 if TYPE_CHECKING:
@@ -124,7 +125,7 @@ def scripted_client(monkeypatch: pytest.MonkeyPatch, script: Scripted) -> TestCl
     async def no_session() -> Any:
         yield object()
 
-    client.app.dependency_overrides[get_db] = no_session  # type: ignore[attr-defined]
+    fastapi_app(client).dependency_overrides[get_db] = no_session
     return client
 
 
@@ -140,7 +141,7 @@ def refusing_client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
     async def no_session() -> Any:
         yield NoStatementSession()
 
-    client.app.dependency_overrides[get_db] = no_session  # type: ignore[attr-defined]
+    fastapi_app(client).dependency_overrides[get_db] = no_session
     return client
 
 

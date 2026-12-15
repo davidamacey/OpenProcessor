@@ -41,6 +41,7 @@ from curation.cross_project_leak._library_world_create import seed_create_rows
 from curation.cross_project_leak._pg_rows import seed_flat_rows
 from curation.cross_project_leak._route_bodies import route_params
 from src.domain.wire_ids import to_wire
+from tests._fake_args import one_row
 
 
 LIBRARY_SLUG = 'shelf'
@@ -195,11 +196,13 @@ def _rows(conninfo: str, project: uuid.UUID, keys: list[int]) -> dict[str, Any]:
             "SELECT photo_key, project_id, 'edited', %s, 1 FROM photos WHERE photo_key = %s",
             (f'source/source_root/{LIBRARY_SLUG}/{EDITED_NAME}', keys[0]),
         )
-        album_key, album_id = conn.execute(
-            "INSERT INTO entities (project_id, kind) VALUES (%s, 'album') "
-            'RETURNING entity_key, entity_id',
-            (project,),
-        ).fetchone()  # type: ignore[misc]
+        album_key, album_id = one_row(
+            conn.execute(
+                "INSERT INTO entities (project_id, kind) VALUES (%s, 'album') "
+                'RETURNING entity_key, entity_id',
+                (project,),
+            )
+        )
         conn.execute(
             'INSERT INTO entity_state (entity_key, project_id, kind, name, state, member_count, '
             "revision, updated_at) VALUES (%s, %s, 'album', 'shelf-album', 'active', 1, 1, now())",
@@ -210,28 +213,34 @@ def _rows(conninfo: str, project: uuid.UUID, keys: list[int]) -> dict[str, Any]:
             "VALUES (%s, %s, 'photo', %s, 'human')",
             (album_key, project, keys[0]),
         )
-        (smart_album_id,) = conn.execute(
-            'INSERT INTO smart_albums (project_id, title, kind, rule, rule_version, revision) '
-            "VALUES (%s, 'shelf-smart', 'smart_album', %s, 1, 1) RETURNING smart_album_id",
-            (project, json.dumps(rule)),
-        ).fetchone()  # type: ignore[misc]
+        (smart_album_id,) = one_row(
+            conn.execute(
+                'INSERT INTO smart_albums (project_id, title, kind, rule, rule_version, revision) '
+                "VALUES (%s, 'shelf-smart', 'smart_album', %s, 1, 1) RETURNING smart_album_id",
+                (project, json.dumps(rule)),
+            )
+        )
         # lane L-M2: a keyword the keyword routes act on
-        keyword_key, keyword_id = conn.execute(
-            "INSERT INTO entities (project_id, kind) VALUES (%s, 'keyword') "
-            'RETURNING entity_key, entity_id',
-            (project,),
-        ).fetchone()  # type: ignore[misc]
+        keyword_key, keyword_id = one_row(
+            conn.execute(
+                "INSERT INTO entities (project_id, kind) VALUES (%s, 'keyword') "
+                'RETURNING entity_key, entity_id',
+                (project,),
+            )
+        )
         conn.execute(
             'INSERT INTO entity_state (entity_key, project_id, kind, name, name_key, path, state, '
             "member_count, revision, updated_at) VALUES (%s, %s, 'keyword', 'shelf-keyword', "
             "'shelf-keyword', 'shelf-keyword', 'active', 0, 1, now())",
             (keyword_key, project),
         )
-        (op_id,) = conn.execute(
-            'INSERT INTO label_operations (project_id, kind, status, params, created_by) '
-            "VALUES (%s, 'trash', 'written', '{}', 'sweep') RETURNING id",
-            (project,),
-        ).fetchone()  # type: ignore[misc]
+        (op_id,) = one_row(
+            conn.execute(
+                'INSERT INTO label_operations (project_id, kind, status, params, created_by) '
+                "VALUES (%s, 'trash', 'written', '{}', 'sweep') RETURNING id",
+                (project,),
+            )
+        )
         memory_key, memory_id, event_id = seed_memory_and_event(conn, project)
         created = seed_create_rows(conn, project, LIBRARY_SLUG, memory_key)
         seed_surfaced_today(conn, project, memory_key)

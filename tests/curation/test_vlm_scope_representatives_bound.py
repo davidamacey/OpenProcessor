@@ -159,4 +159,6 @@ def test_the_scope_filter_names_the_reps_as_uuids_and_lets_every_item_through_wi
     assert 'm.partition_id = :part' in served.where
     assert 's.crop_id = ANY(CAST(:reps AS uuid[]))' in served.where
     # no serving partition: the NOT EXISTS over a NULL partition holds for every item
-    assert scope_filter(policy, reps=set(), part=None).params['part'] is None  # type: ignore[union-attr]
+    scoped = scope_filter(policy, reps=set(), part=None)
+    assert scoped is not None
+    assert scoped.params['part'] is None

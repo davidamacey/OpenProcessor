@@ -18,7 +18,9 @@ from src.core.exceptions import EngineUnavailableError
 from src.db.repos.analysers import LedgerEntry
 from src.domain.staged_analysis import LEDGER_KIND, AnalysisScope
 from src.services.curation import reprocess_analysis as ra, reprocess_targets
+from src.services.curation.ingest import CurationIngestService
 from src.services.curation.ingest_library import (
+    FaceStatus,
     LibraryAnalysers,
     LibraryAnswer,
     LibraryPhoto,
@@ -31,7 +33,7 @@ from src.services.curation.reprocess_models import (
     ReprocessTargets,
 )
 from src.services.curation.reprocess_targets import ReprocessTargetsError, validate_targets
-from tests._fake_args import fake_session
+from tests._fake_args import fake_as, fake_session
 
 
 PROJECT = uuid.uuid4()
@@ -60,8 +62,8 @@ def db(monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr(module, 'current_project_id', lambda: PROJECT)
 
 
-def _answer(faces: str = 'done') -> LibraryAnswer:
-    return LibraryAnswer(None, None, faces)  # type: ignore[arg-type]
+def _answer(faces: FaceStatus = 'done') -> LibraryAnswer:
+    return LibraryAnswer(None, None, faces)
 
 
 @pytest.mark.asyncio
@@ -90,7 +92,9 @@ async def test_a_scope_reads_only_the_photos_whose_ledger_row_is_pending(
     monkeypatch.setattr(ra, '_read', fake_read)
     monkeypatch.setattr(ra, '_write', fake_write)
     res = ReprocessScopeResult(scope=scope)
-    await ra.analyse_chunk(object(), scope, _photos(1, 2, 3, 4), res)  # type: ignore[arg-type]
+    await ra.analyse_chunk(
+        fake_as(CurationIngestService, object()), scope, _photos(1, 2, 3, 4), res
+    )
     assert asked == [(LEDGER_KIND[scope], [1, 2, 3, 4])]
     assert read == [1, 3]
     assert list(written[0]) == [1, 3]
@@ -112,7 +116,7 @@ async def test_a_chunk_with_nothing_pending_calls_no_engine_and_writes_nothing(
     monkeypatch.setattr(ra, '_read', boom)
     monkeypatch.setattr(ra, '_write', boom)
     res = ReprocessScopeResult(scope='faces')
-    await ra.analyse_chunk(object(), 'faces', _photos(1, 2), res)  # type: ignore[arg-type]
+    await ra.analyse_chunk(fake_as(CurationIngestService, object()), 'faces', _photos(1, 2), res)
     assert res.queued == 0
     assert res.detail['already_done'] == 2
 
@@ -135,7 +139,7 @@ async def test_an_engine_that_is_down_raises_and_writes_no_row(
     monkeypatch.setattr(ra, '_write', never)
     res = ReprocessScopeResult(scope='ocr')
     with pytest.raises(EngineUnavailableError):
-        await ra.analyse_chunk(object(), 'ocr', _photos(1), res)  # type: ignore[arg-type]
+        await ra.analyse_chunk(fake_as(CurationIngestService, object()), 'ocr', _photos(1), res)
     assert res.failed == 0
 
 
@@ -161,7 +165,7 @@ async def test_a_photo_the_engine_cannot_read_is_written_failed_with_the_reason(
     monkeypatch.setattr(ra, '_read', read)
     monkeypatch.setattr(ra, '_write', write)
     res = ReprocessScopeResult(scope='faces')
-    await ra.analyse_chunk(object(), 'faces', _photos(1, 2), res)  # type: ignore[arg-type]
+    await ra.analyse_chunk(fake_as(CurationIngestService, object()), 'faces', _photos(1, 2), res)
     assert seen == {'answers': [2], 'unread': {1: 'undecodable_picture'}}
     assert res.failed == 1
 

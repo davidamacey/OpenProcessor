@@ -16,7 +16,10 @@ from src.routers.curation._common import _require_region_profile_dep
 from src.services.config_store import store as store_mod
 from src.services.config_store.snapshot import _EMPTY_SNAPSHOT, ConfigSnapshot, StoredConfig
 from src.services.config_store.store import ConfigStore
+from src.services.curation.assist.models import AssistRunRequest
+from src.services.curation.autolabel.run_vlm import RunVlm
 from src.services.detection import profile_registry
+from tests._fake_args import fake_as
 
 
 pytestmark = pytest.mark.asyncio
@@ -137,6 +140,6 @@ async def test_assist_segment_check_sees_an_activation_made_on_another_worker(
     request = SimpleNamespace(actions=['segment'], segment=object())
 
     with pytest.raises(RequestRejectedError) as err:
-        await _check_segment(request, object())  # type: ignore[arg-type]
+        await _check_segment(fake_as(AssistRunRequest, request), fake_as(RunVlm, object()))
 
     assert 'no_segmenter_leg' in str(err.value.detail)

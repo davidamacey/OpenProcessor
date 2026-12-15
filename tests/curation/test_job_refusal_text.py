@@ -15,8 +15,10 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from sqlalchemy.orm import Session
 
 from src.config.job_kinds import KINDS
+from src.db.repos.jobs import JobHead, JobRow
 from src.domain import job_states as js
 from src.domain.embedding_spaces import (
     EmbeddingSpaceError,
@@ -27,10 +29,15 @@ from src.domain.embedding_spaces import (
 from src.domain.job_failure import JobFailedError
 from src.services.curation import reprocess_images
 from src.services.curation.dataset_import import runner
+from src.services.curation.dataset_import.context import ImportContext
 from src.services.curation.dataset_import.job import finish
 from src.services.curation.dataset_import.report import ImportReport
+from src.services.curation.dataset_import.rows import ImportRecord
+from src.services.curation.ingest import CurationIngestService
 from src.services.curation.reprocess_embed_spec import EmbedSpec
 from src.tasks.runtime import job_task
+from src.tasks.runtime.heartbeat import JobHeartbeat
+from tests._fake_args import fake_as, fake_session_factory
 
 
 REMEDY = 're-ingest the photos into a new project'
@@ -57,12 +64,14 @@ def _record(monkeypatch: pytest.MonkeyPatch, error: BaseException) -> dict[str, 
         return 'row'
 
     monkeypatch.setattr(job_task.repo, 'finish', finish_row)
-    claim = job_task._Claim(job=SimpleNamespace(id='j', fencing_token=1), head=None)  # type: ignore[arg-type]
+    claim = job_task._Claim(
+        job=fake_as(JobRow, SimpleNamespace(id='j', fencing_token=1)), head=fake_as(JobHead, None)
+    )
     job_task._write_terminal(
-        None,  # type: ignore[arg-type]
+        fake_as(Session, None),
         KINDS['embedding_reindex'],
         claim,
-        None,  # type: ignore[arg-type]
+        fake_as(JobHeartbeat, None),
         job_task._Ran('error', error=error),
     )
     return written
@@ -105,7 +114,7 @@ async def test_a_reprocess_refused_by_the_space_fails_with_the_text_not_a_count_
 
     with pytest.raises(EmbeddingSpaceError) as ended:
         await reprocess_images.process_images(
-            service,  # type: ignore[arg-type]
+            fake_as(CurationIngestService, service),
             scopes=['embed'],
             image_ids=['a', 'b', 'c'],
             embed=EmbedSpec(parts=['crop']),
@@ -158,10 +167,10 @@ async def test_an_import_refused_by_the_space_stops_at_once_and_fails_with_the_w
     monkeypatch.setattr(runner, 'import_chunk', refuse)
     monkeypatch.setattr(runner.limits, 'import_chunk_size', lambda: 1)
     ledger = _Ledger(chunks=12)
-    entries = [SimpleNamespace(rel_path=f'img{i}.jpg', split=None) for i in range(12)]
+    entries: Any = [SimpleNamespace(rel_path=f'img{i}.jpg', split=None) for i in range(12)]
     ctx = SimpleNamespace(ledger=ledger, uses_detector=False, profile=None)
 
-    outcome = await runner.run_import_job(_Job(), ctx, entries)  # type: ignore[arg-type]
+    outcome = await runner.run_import_job(_Job(), fake_as(ImportContext, ctx), entries)
 
     assert attempts == ['img0.jpg']  # not the five consecutive failures a flaky chunk gets
     assert outcome.error is not None
@@ -171,9 +180,9 @@ async def test_an_import_refused_by_the_space_stops_at_once_and_fails_with_the_w
 
     with pytest.raises(JobFailedError) as ended:
         await finish(
-            None,  # type: ignore[arg-type]
-            SimpleNamespace(freeze_test=False),  # type: ignore[arg-type]
-            SimpleNamespace(scan={}),  # type: ignore[arg-type]
+            fake_session_factory(),
+            fake_as(ImportContext, SimpleNamespace(freeze_test=False)),
+            fake_as(ImportRecord, SimpleNamespace(scan={})),
             outcome,
             total=12,
         )

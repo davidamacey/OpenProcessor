@@ -15,8 +15,10 @@ from src.domain import frame_engine_wire as wire
 from src.domain.capture_metadata import CaptureMetadata
 from src.domain.content_ref import ContentRef, PhotoFile, imohash_hex, sha256_hex
 from src.services.curation import upload_ingest
+from src.services.curation.ingest import CurationIngestService
 from src.services.curation.ingest_helpers import MAX_INGEST_CONCURRENCY
 from src.services.curation.ingest_models import BatchIngestResult, IngestResult, IngestSummary
+from tests._fake_args import fake_as
 
 
 if TYPE_CHECKING:
@@ -363,7 +365,7 @@ class TestIngestLanded:
             PhotoFile(f'store/projects/12/originals/{c}{c}/{c * 64}', _ref(c * 32)) for c in 'abc'
         ]
         result = await upload_ingest.ingest_landed(
-            service,  # type: ignore[arg-type]
+            fake_as(CurationIngestService, service),
             files,
             image_paths=['/s/a', '/s/b', '/s/c'],
             source='upload',

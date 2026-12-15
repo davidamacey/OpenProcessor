@@ -9,6 +9,8 @@ is explicit: the legacy pipeline, until a re-fit is planned on purpose.
 from __future__ import annotations
 
 import warnings
+from collections.abc import Callable
+from typing import Any
 
 import numpy as np
 import pytest
@@ -26,9 +28,9 @@ def _builders() -> list[tuple[str, object]]:
 
 @pytest.mark.parametrize(('name', 'build'), _builders(), ids=[n for n, _ in _builders()])
 def test_the_reducer_chooses_its_layout_pipeline_and_fits_without_the_default_warning(
-    name: str, build: object
+    name: str, build: Callable[[], Any]
 ) -> None:
-    reducer = build()  # type: ignore[operator]
+    reducer = build()
     assert reducer.compatibility_layout is True, name
     x = np.random.RandomState(0).randn(200, 16).astype('float32')
     with warnings.catch_warnings():

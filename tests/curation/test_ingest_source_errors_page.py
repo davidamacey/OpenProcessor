@@ -18,7 +18,9 @@ from sqlalchemy.dialects import postgresql
 
 from src.db.repos.ingest_sources import errors_statement
 from src.services.curation.bulk_ingest import source_runs
+from src.services.curation.bulk_ingest.sources import IngestSource
 from src.services.curation.list_cursor import CursorError, encode_cursor
+from tests._fake_args import fake_as
 
 
 if TYPE_CHECKING:
@@ -82,7 +84,7 @@ def test_walking_the_pages_serves_every_failure_once(queue: Callable[[int], _Que
     sizes: list[int] = []
     cursor = None
     while True:
-        page, cursor = source_runs.error_page(object(), cursor, 20)  # type: ignore[arg-type]
+        page, cursor = source_runs.error_page(fake_as(IngestSource, object()), cursor, 20)
         sizes.append(len(page))
         seen += [e['key'] for e in page]
         if cursor is None:
@@ -94,7 +96,7 @@ def test_walking_the_pages_serves_every_failure_once(queue: Callable[[int], _Que
 
 def test_a_list_of_exactly_one_page_has_no_next_cursor(queue: Callable[[int], _Queue]) -> None:
     queue(20)
-    page, cursor = source_runs.error_page(object(), None, 20)  # type: ignore[arg-type]
+    page, cursor = source_runs.error_page(fake_as(IngestSource, object()), None, 20)
     assert (len(page), cursor) == (20, None)
 
 
@@ -111,7 +113,7 @@ def test_a_cursor_this_list_did_not_serve_is_refused(
 ) -> None:
     queue(3)
     with pytest.raises(CursorError):
-        source_runs.error_page(object(), cursor, 20)  # type: ignore[arg-type]
+        source_runs.error_page(fake_as(IngestSource, object()), cursor, 20)
 
 
 def test_the_route_serves_a_page_and_refuses_a_foreign_cursor(

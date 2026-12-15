@@ -15,9 +15,11 @@ import pytest
 
 from src.db.repos.rerun_reads import StoredPhoto
 from src.services.curation import reprocess_detect as svc
+from src.services.curation.ingest import CurationIngestService
 from src.services.curation.ingest_index import IndexOutcome
 from src.services.curation.ingest_models import IngestResult
 from src.services.curation.ingest_rerun import Replaces
+from tests._fake_args import fake_as
 
 
 PHOTO = StoredPhoto(5, 'a' * 32, 'source/photos/a.jpg')
@@ -68,7 +70,7 @@ async def test_a_stored_photo_is_read_by_its_key_and_replaces_the_detectors_earl
 ) -> None:
     seams = Seams(monkeypatch)
 
-    counts = await svc.redetect_image(object(), PHOTO)  # type: ignore[arg-type]
+    counts = await svc.redetect_image(fake_as(CurationIngestService, object()), PHOTO)
 
     assert seams.keys == [PHOTO.storage_key]
     assert seams.named == [f'/lib/{PHOTO.storage_key}']
@@ -83,7 +85,7 @@ async def test_an_unreadable_photo_is_an_error_naming_its_key(
     seams = Seams(monkeypatch, file=None)
 
     with pytest.raises(ValueError, match=r'source/photos/a\.jpg'):
-        await svc.redetect_image(object(), PHOTO)  # type: ignore[arg-type]
+        await svc.redetect_image(fake_as(CurationIngestService, object()), PHOTO)
 
     assert seams.indexed == []
 
@@ -96,7 +98,7 @@ async def test_a_failed_write_is_raised_so_the_photo_counts_failed(
     seams.status = 'failed'
 
     with pytest.raises(RuntimeError, match='boom'):
-        await svc.redetect_image(object(), PHOTO)  # type: ignore[arg-type]
+        await svc.redetect_image(fake_as(CurationIngestService, object()), PHOTO)
 
 
 @pytest.mark.asyncio
@@ -109,7 +111,7 @@ async def test_a_photo_kept_in_a_bucket_store_is_read_by_its_key_and_named_by_it
     monkeypatch.setenv('OP_STORAGE_URL', 's3://op-store-test')
     kept = StoredPhoto(6, 'b' * 32, f'store/projects/3/originals/ab/{"ab" * 32}')
 
-    counts = await svc.redetect_image(object(), kept)  # type: ignore[arg-type]
+    counts = await svc.redetect_image(fake_as(CurationIngestService, object()), kept)
 
     assert seams.keys == [kept.storage_key]
     assert seams.named == [kept.storage_key]

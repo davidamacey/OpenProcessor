@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from curation.bakeoff_router._helpers import (
     LIVE_REMAP,
@@ -16,8 +16,6 @@ from src.services.curation.export_support import frozen_test_sha_of
 
 
 if TYPE_CHECKING:
-    from pathlib import Path
-
     from fastapi.testclient import TestClient
 
 
@@ -26,7 +24,7 @@ if TYPE_CHECKING:
 # =============================================================================
 
 
-def test_dataset_id_rejects_traversal(env: dict[str, Path], client: TestClient) -> None:
+def test_dataset_id_rejects_traversal(env: dict[str, Any], client: TestClient) -> None:
     make_export(env['exports'].parent, 'outside', nc=1, test_labels={'a': [0]})
     make_run(env, 'r1', export_dir=env['exports'].parent / 'outside')
     for bad in ('export:../outside', 'export:..', 'external:../../x', 'export:/etc', 'nope:x'):
@@ -34,10 +32,10 @@ def test_dataset_id_rejects_traversal(env: dict[str, Path], client: TestClient) 
             client, {'datasets': [{'id': bad}], 'models': [{'source': 'run', 'run_id': 'r1'}]}
         )
         assert r.status_code == 400, (bad, r.text)
-    assert env['started'] == {}  # type: ignore[comparison-overlap]
+    assert env['started'] == {}
 
 
-def test_run_resolves_run_model_class_map(env: dict[str, Path], client: TestClient) -> None:
+def test_run_resolves_run_model_class_map(env: dict[str, Any], client: TestClient) -> None:
     from src.schemas.bakeoff.job_spec import BakeoffJobSpec
 
     d = _live_export(env)
@@ -71,7 +69,7 @@ def test_run_resolves_run_model_class_map(env: dict[str, Path], client: TestClie
     assert cm['not_covered_eval_classes'] == []
     assert m['train_test_overlap'] == {'export:20260924T233203Z': {'n_images': 0, 'fraction': 0.0}}
 
-    spec = BakeoffJobSpec.model_validate(env['started']['j1'])  # type: ignore[index]
+    spec = BakeoffJobSpec.model_validate(env['started']['j1'])
     assert spec.schema_version == 2
     assert spec.out_dir == str(env['out'] / 'j1')
     [ds] = spec.datasets
@@ -91,7 +89,9 @@ def test_run_resolves_run_model_class_map(env: dict[str, Path], client: TestClie
         'full',
     )
     assert jm.class_map_by_dataset is not None
-    assert jm.class_map_by_dataset['export:20260924T233203Z']['model_to_eval'] == {  # type: ignore[index]
+    entry = jm.class_map_by_dataset['export:20260924T233203Z']
+    assert entry is not None
+    assert entry['model_to_eval'] == {
         '0': 37,
         '1': 38,
         '2': 43,
@@ -101,7 +101,7 @@ def test_run_resolves_run_model_class_map(env: dict[str, Path], client: TestClie
 
 
 def test_run_subset_model_reports_not_covered_at_enqueue(
-    env: dict[str, Path], client: TestClient
+    env: dict[str, Any], client: TestClient
 ) -> None:
     d = _live_export(env)
     remap3 = {
@@ -131,7 +131,7 @@ def test_run_subset_model_reports_not_covered_at_enqueue(
 
 
 def test_run_full_export_model_maps_by_registry_ids(
-    env: dict[str, Path], client: TestClient
+    env: dict[str, Any], client: TestClient
 ) -> None:
     d = _live_export(env)
     make_run(env, 'full', export_dir=d)
@@ -148,7 +148,7 @@ def test_run_full_export_model_maps_by_registry_ids(
     assert {k: cm['model_to_eval'][k] for k in ('37', '51')} == {'37': 37, '51': 51}
 
 
-def test_run_rejects_multiclass_single_cls_run(env: dict[str, Path], client: TestClient) -> None:
+def test_run_rejects_multiclass_single_cls_run(env: dict[str, Any], client: TestClient) -> None:
     d = _live_export(env)
     remap = {
         'original_to_new': {'38': 0, '39': 0},
@@ -170,10 +170,10 @@ def test_run_rejects_multiclass_single_cls_run(env: dict[str, Path], client: Tes
         'single_cls run over 2 classes cannot be scored per class; '
         'compare it on a single-class export'
     )
-    assert env['started'] == {}  # type: ignore[comparison-overlap]
+    assert env['started'] == {}
 
 
-def test_run_alias_run_dataset_id(env: dict[str, Path], client: TestClient) -> None:
+def test_run_alias_run_dataset_id(env: dict[str, Any], client: TestClient) -> None:
     d = _live_export(env)
     make_run(env, 'run5', export_dir=d, class_remap=LIVE_REMAP)
     r = _post_run(
@@ -192,7 +192,7 @@ def test_run_alias_run_dataset_id(env: dict[str, Path], client: TestClient) -> N
     assert 'export root' in r.json()['detail']
 
 
-def test_run_unknown_run_or_baseline_400(env: dict[str, Path], client: TestClient) -> None:
+def test_run_unknown_run_or_baseline_400(env: dict[str, Any], client: TestClient) -> None:
     _live_export(env)
     ds = [{'id': 'export:20260924T233203Z'}]
     for model, needle in (
@@ -211,10 +211,10 @@ def test_run_unknown_run_or_baseline_400(env: dict[str, Path], client: TestClien
     )
     assert r.status_code == 400
     assert 'export:missing' in r.json()['detail']
-    assert env['started'] == {}  # type: ignore[comparison-overlap]
+    assert env['started'] == {}
 
 
-def test_run_requires_models_and_datasets(env: dict[str, Path], client: TestClient) -> None:
+def test_run_requires_models_and_datasets(env: dict[str, Any], client: TestClient) -> None:
     _live_export(env)
     r = _post_run(client, {'datasets': [{'id': 'export:20260924T233203Z'}]})
     assert r.status_code == 400
@@ -222,7 +222,7 @@ def test_run_requires_models_and_datasets(env: dict[str, Path], client: TestClie
     assert r.status_code == 400
 
 
-def test_run_rejects_removed_v1_fields(env: dict[str, Path], client: TestClient) -> None:
+def test_run_rejects_removed_v1_fields(env: dict[str, Any], client: TestClient) -> None:
     for body in (
         {'dataset': '/d', 'models': [{'source': 'custom', 'name': 'c', 'backend': 'ultralytics'}]},
         {'datasets': [{'path': '/d'}], 'models': []},
@@ -232,7 +232,7 @@ def test_run_rejects_removed_v1_fields(env: dict[str, Path], client: TestClient)
         assert _post_run(client, body).status_code == 422, body
 
 
-def test_run_duplicate_model_keys_400(env: dict[str, Path], client: TestClient) -> None:
+def test_run_duplicate_model_keys_400(env: dict[str, Any], client: TestClient) -> None:
     d = _live_export(env)
     make_run(env, 'run5', export_dir=d, class_remap=LIVE_REMAP)
     r = _post_run(
@@ -250,7 +250,7 @@ def test_run_duplicate_model_keys_400(env: dict[str, Path], client: TestClient) 
 
 
 def test_run_custom_model_explicit_and_name_mapping(
-    env: dict[str, Path], client: TestClient
+    env: dict[str, Any], client: TestClient
 ) -> None:
     _live_export(env)
     r = _post_run(
@@ -278,14 +278,14 @@ def test_run_custom_model_explicit_and_name_mapping(
     assert (names['method'], names['model_to_eval']) == ('names', None)
     assert names['warnings'] == ['resolved by name inside the evaluator']
     assert by_key['custom:coco']['train_test_overlap'] == {'export:20260924T233203Z': None}
-    spec = env['started']['jc']  # type: ignore[index]
+    spec = env['started']['jc']
     coco = next(m for m in spec['models'] if m['model'] == 'custom:coco')
     assert coco['class_map_by_dataset'] == {'export:20260924T233203Z': None}
     served = next(m for m in spec['models'] if m['model'] == 'custom:served')
     assert served['triton_model'] == 'my_detector'
 
 
-def test_run_quantize_block_filled_from_run(env: dict[str, Path], client: TestClient) -> None:
+def test_run_quantize_block_filled_from_run(env: dict[str, Any], client: TestClient) -> None:
     d = _live_export(env)
     ckpt = make_run(env, 'run5', export_dir=d, class_remap=LIVE_REMAP, imgsz=512)
     r = _post_run(
@@ -298,7 +298,7 @@ def test_run_quantize_block_filled_from_run(env: dict[str, Path], client: TestCl
         },
     )
     assert r.status_code == 200, r.text
-    q = env['started']['run5_quant']['quantize']  # type: ignore[index]
+    q = env['started']['run5_quant']['quantize']
     assert q['model_key_prefix'] == 'run:run5'
     assert (q['checkpoint'], q['imgsz'], q['calib_dataset']) == (str(ckpt), 512, str(d))
     assert q['formats'] == ['fp32_onnx', 'fp16_onnx', 'int8_onnx']
@@ -307,7 +307,7 @@ def test_run_quantize_block_filled_from_run(env: dict[str, Path], client: TestCl
     assert q['class_map_by_dataset']['export:20260924T233203Z']['model_to_eval']['4'] == 78
 
 
-def test_run_writes_queued_status(env: dict[str, Path], client: TestClient) -> None:
+def test_run_writes_queued_status(env: dict[str, Any], client: TestClient) -> None:
     d = _live_export(env)
     make_run(env, 'run5', export_dir=d, class_remap=LIVE_REMAP)
     r = _post_run(
@@ -341,7 +341,7 @@ def test_run_writes_queued_status(env: dict[str, Path], client: TestClient) -> N
     assert again.status_code == 409
 
 
-def test_run_warns_about_train_test_overlap(env: dict[str, Path], client: TestClient) -> None:
+def test_run_warns_about_train_test_overlap(env: dict[str, Any], client: TestClient) -> None:
     d = _live_export(env, train_labels={'img_37_0': [37], 'img_38_1': [38]})
     make_run(env, 'run5', export_dir=d, class_remap=LIVE_REMAP)
     r = _post_run(

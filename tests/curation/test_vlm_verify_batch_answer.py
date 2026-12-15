@@ -20,6 +20,7 @@ import pytest
 
 from src.services.labeling.vlm_labeler import VlmLabeler
 from src.services.labeling.vlm_models import RegionCrop
+from tests._fake_args import await_kwargs
 
 
 def _labeler(message: dict[str, Any] | None = None, *, fail: bool = False) -> VlmLabeler:
@@ -48,7 +49,7 @@ class TestVerifyBatchTransport:
     async def test_requests_json_object_mode_with_results_envelope(self) -> None:
         labeler = _labeler({'content': json.dumps({'results': _entries(2)})})
         verdicts = await labeler.verify_region_batch(_crops(2))
-        sent = labeler._client.post.await_args.kwargs['json']  # type: ignore[attr-defined]
+        sent = await_kwargs(labeler._client.post)['json']
         assert sent['response_format'] == {'type': 'json_object'}
         user_text = ' '.join(
             part['text'] for part in sent['messages'][1]['content'] if part['type'] == 'text'

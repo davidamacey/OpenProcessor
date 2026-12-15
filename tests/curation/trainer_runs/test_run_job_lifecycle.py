@@ -19,6 +19,7 @@ import trainer_kwargs
 from curation.trainer_runs._helpers import make_spec
 from src.services.training import lineage
 from src.services.training.class_remap import build_class_id_to_name, resolve_class_remap
+from tests._fake_args import stub_attr
 
 
 class _StubTrainer:
@@ -71,7 +72,7 @@ def stub_ultralytics(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> type[_S
 
     _StubYOLO.raise_on_train = None
     module = types.ModuleType('ultralytics')
-    module.YOLO = _StubYOLO  # type: ignore[attr-defined]
+    stub_attr(module, 'YOLO', _StubYOLO)
     monkeypatch.setitem(sys.modules, 'ultralytics', module)
     monkeypatch.setattr(trainer_kwargs, 'RUNS_ROOT', str(tmp_path / 'runs'))
     monkeypatch.setattr(job_spec, 'TMP_ROOT', tmp_path / 'tmp')

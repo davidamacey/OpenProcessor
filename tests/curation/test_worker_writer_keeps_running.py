@@ -13,7 +13,7 @@ from __future__ import annotations
 import asyncio
 import time
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
@@ -26,6 +26,7 @@ from scripts.curation.worker.no_verdict import NoVerdictCounter
 if TYPE_CHECKING:
     from pathlib import Path
 
+    from scripts.curation.worker.pipeline import PipelineContext
     from scripts.curation.worker.state import _ItemTask
 
 
@@ -57,7 +58,7 @@ def _record_writes(monkeypatch: pytest.MonkeyPatch) -> list[list[str]]:
 
 async def _run_two_flushes(ctx: SimpleNamespace, first: _ItemTask, second: _ItemTask) -> None:
     """One flush on the interval, then one at shutdown, with the writer alive between."""
-    writer = asyncio.create_task(flow.writer(ctx))  # type: ignore[arg-type]
+    writer = asyncio.create_task(flow.writer(cast('PipelineContext', ctx)))
     await ctx.out_q.put(first)
     await asyncio.wait_for(ctx.out_q.join(), timeout=5)
     assert not writer.done(), 'the writer died on the failing flush'

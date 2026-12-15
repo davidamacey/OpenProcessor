@@ -24,6 +24,7 @@ from src.db.engine import dispose_engines
 from src.db.session import async_session_factory, project_tx
 from src.domain.vlm_usage import crops_in_payload, usage_from_response
 from src.services.labeling.vlm_usage import record_call, usage_sessions
+from tests._fake_args import one_row
 
 
 if TYPE_CHECKING:
@@ -39,11 +40,13 @@ async def world(pg_env: PgDatabase, bound_async_engine: Any) -> AsyncIterator[di
     with psycopg.connect(pg_env.conninfo('super'), autocommit=True) as conn:
         project = make_project(conn, f'usage-{uuid.uuid4().hex[:6]}')
         name = f'ep-{uuid.uuid4().hex[:6]}'
-        doc = conn.execute(  # type: ignore[index]
-            'INSERT INTO config_documents (project_id, kind, name, current_revision, updated_by) '
-            "VALUES (NULL, 'vlm_endpoint', %s, 1, 'test') RETURNING id",
-            (name,),
-        ).fetchone()[0]
+        doc = one_row(
+            conn.execute(
+                'INSERT INTO config_documents (project_id, kind, name, current_revision, updated_by) '
+                "VALUES (NULL, 'vlm_endpoint', %s, 1, 'test') RETURNING id",
+                (name,),
+            )
+        )[0]
         conn.execute(
             'INSERT INTO config_revisions (config_id, revision, body, body_sha256, created_by) '
             "VALUES (%s, 1, '{}', 'x', 'test')",

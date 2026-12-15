@@ -17,8 +17,8 @@ from src.db.queries.item_filter import FilterSql
 from src.db.repos import vlm_work
 from src.db.repos.vlm_work import PendingCrop
 from src.services.curation.vlm_policy import VlmPolicy
-from src.services.curation.vlm_scope import scope_filter
-from tests._fake_args import fake_session
+from src.services.curation.vlm_scope import ScopeCache, scope_filter
+from tests._fake_args import fake_as, fake_session
 
 
 PROJECT = uuid.UUID('00000000-0000-4000-8000-000000000001')
@@ -203,7 +203,7 @@ async def _fetch(policy: VlmPolicy, **over: Any) -> list[str]:
     over.setdefault('cursor', vlm_pending.SweepCursor())
     return await vlm_pending.fetch_pending_ids(
         slug='default',
-        scope_cache=_Cache(policy),  # type: ignore[arg-type]
+        scope_cache=fake_as(ScopeCache, _Cache(policy)),
         batch_size=64,
         classifier_skip_conf=0.8,
         **over,

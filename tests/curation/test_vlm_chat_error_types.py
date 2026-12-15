@@ -15,6 +15,7 @@ import pytest
 from src.services.labeling.vlm_endpoints import VlmEndpointUnavailableError
 from src.services.labeling.vlm_labeler import VlmLabeler
 from src.services.labeling.vlm_models import RegionCrop
+from tests._fake_args import stub_attr
 
 
 def _labeler() -> VlmLabeler:
@@ -40,7 +41,7 @@ def _raising(exc: BaseException) -> Any:
 @pytest.mark.asyncio
 async def test_a_bug_in_the_chat_call_is_not_an_unreachable_endpoint() -> None:
     labeler = _labeler()
-    labeler._post_chat = _raising(KeyError('bug'))  # type: ignore[method-assign]
+    stub_attr(labeler, '_post_chat', _raising(KeyError('bug')))
     with pytest.raises(KeyError):
         await labeler.health()
 
@@ -48,7 +49,7 @@ async def test_a_bug_in_the_chat_call_is_not_an_unreachable_endpoint() -> None:
 @pytest.mark.asyncio
 async def test_a_bug_in_the_chat_call_is_not_no_answer_for_the_visibility_probe() -> None:
     labeler = _labeler()
-    labeler._post_chat = _raising(KeyError('bug'))  # type: ignore[method-assign]
+    stub_attr(labeler, '_post_chat', _raising(KeyError('bug')))
     with pytest.raises(KeyError):
         await labeler.prompt_visible(b'JPEG', 'cup')
 
@@ -56,7 +57,7 @@ async def test_a_bug_in_the_chat_call_is_not_no_answer_for_the_visibility_probe(
 @pytest.mark.asyncio
 async def test_a_bug_is_not_a_failed_verify_chunk() -> None:
     labeler = _labeler()
-    labeler._post_chat = _raising(KeyError('bug'))  # type: ignore[method-assign]
+    stub_attr(labeler, '_post_chat', _raising(KeyError('bug')))
     crops = [RegionCrop(crop_id='c1', jpeg_bytes=b'JPEG')]
     with pytest.raises(KeyError):
         await labeler._verify_region_chunk(crops)
@@ -76,6 +77,6 @@ async def test_a_bug_is_not_a_failed_verify_chunk() -> None:
 )
 async def test_what_a_chat_call_raises_is_still_no_answer(exc: Exception) -> None:
     labeler = _labeler()
-    labeler._post_chat = _raising(exc)  # type: ignore[method-assign]
+    stub_attr(labeler, '_post_chat', _raising(exc))
     assert await labeler.prompt_visible(b'JPEG', 'cup') is None
     assert (await labeler.health()).reachable is False

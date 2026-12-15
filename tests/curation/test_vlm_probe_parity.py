@@ -17,7 +17,7 @@ from _image_helpers import make_jpeg
 from src.services.labeling import vlm_client
 from src.services.labeling.vlm_labeler import VlmLabeler
 from src.services.labeling.vlm_models import CombinedCrop, ItemCrop, RegionCrop, VlmTransportError
-from src.services.labeling.vlm_probe import ProbeCrop, probe
+from src.services.labeling.vlm_probe import ProbeCall, ProbeCrop, probe
 
 
 def _jpeg() -> bytes:
@@ -65,10 +65,12 @@ def _combined_reply(n_boxes: int = 2) -> str:
 BOXES = [(0.1, 0.1, 0.4, 0.4), (0.5, 0.5, 0.9, 0.9)]
 
 
-async def _both(call: str, content: str, crops: list[ProbeCrop], *, classes: list[str] | None):
+async def _both(
+    call: ProbeCall, content: str, crops: list[ProbeCrop], *, classes: list[str] | None
+):
     """``(probe result, production result, upstream seen by the probe)``."""
     probed = Upstream(content)
-    result = await probe(probed.labeler(), call, crops, class_names=classes)  # type: ignore[arg-type]
+    result = await probe(probed.labeler(), call, crops, class_names=classes)
     produced = Upstream(content)
     labeler = produced.labeler()
     if call == 'combined' and len(crops) == 1:
@@ -175,7 +177,7 @@ CASES: list[tuple[str, str, int, list[str] | None]] = [
 @pytest.mark.parametrize(('call', 'content', 'n', 'classes'), CASES)
 @pytest.mark.asyncio
 async def test_the_probe_parse_equals_the_production_parse_and_the_prompt_is_what_was_sent(
-    call: str, content: str, n: int, classes: list[str] | None
+    call: ProbeCall, content: str, n: int, classes: list[str] | None
 ) -> None:
     crops = [
         ProbeCrop(crop_id=f'c{i}', jpeg=_jpeg(), region_boxes=BOXES if call == 'combined' else [])
@@ -237,7 +239,7 @@ async def test_a_reasoning_channel_is_reported_alongside_the_reply() -> None:
 @pytest.mark.parametrize('call', ['combined', 'classify', 'region_verify', 'region_visible'])
 @pytest.mark.asyncio
 async def test_an_upstream_failure_is_a_transport_error_for_every_call(
-    call: str, monkeypatch: pytest.MonkeyPatch
+    call: ProbeCall, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """An outage must never read as "the model answered with nothing"."""
     monkeypatch.setattr(vlm_client, 'RETRY_WAIT_MIN_S', 0.0)
@@ -254,7 +256,7 @@ async def test_an_upstream_failure_is_a_transport_error_for_every_call(
     crops = [ProbeCrop(crop_id=f'c{i}', jpeg=_jpeg(), region_boxes=BOXES) for i in (1, 2)]
     for subset in (crops[:1], crops):
         with pytest.raises(VlmTransportError):
-            await probe(labeler, call, subset, class_names=['widget'])  # type: ignore[arg-type]
+            await probe(labeler, call, subset, class_names=['widget'])
 
 
 @pytest.mark.asyncio

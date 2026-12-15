@@ -19,6 +19,7 @@ from src.domain import frame_engine_outputs as engine_out
 from src.domain.content_ref import ContentRef, PhotoFile
 from src.services.curation.ingest_gpu_decode import crop_embed_spec
 from tests._engine_fake import install
+from tests._fake_args import stub_attr
 from tests.curation import search_fakes
 
 
@@ -72,9 +73,9 @@ def client(monkeypatch: pytest.MonkeyPatch):
     mount_curation_routers(app, curation_router)
     app.dependency_overrides[get_db] = no_database
     c = TestClient(app)
-    c.calls = calls  # type: ignore[attr-defined]
-    c.photos = photos  # type: ignore[attr-defined]
-    c.engine = engine  # type: ignore[attr-defined]
+    stub_attr(c, 'calls', calls)
+    stub_attr(c, 'photos', photos)
+    stub_attr(c, 'engine', engine)
     yield c
     accessors.base_curation_config.cache_clear()
 

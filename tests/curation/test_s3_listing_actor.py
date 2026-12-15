@@ -14,6 +14,8 @@ from _fake_object_store import FakeObjectStore
 
 from src.db.session import Actor, current_actor, system_actor
 from src.services.curation.bulk_ingest.s3_listing import scan_s3
+from src.services.curation.bulk_ingest.source_queue import SourceQueue
+from tests._fake_args import fake_as
 
 
 class _RecordingQueue:
@@ -42,6 +44,13 @@ def test_every_write_of_a_scan_binds_the_actor_that_started_it() -> None:
             store.put('b', f'p/d{d}/{i}.jpg', b'x%d%d' % (d, i), modified=1_700_000_000.0)
     queue = _RecordingQueue()
     with system_actor('scan test') as actor:
-        scan_s3(store, queue, bucket='b', prefix='p/', extensions=('.jpg',), workers=3)  # type: ignore[arg-type]
+        scan_s3(
+            store,
+            fake_as(SourceQueue, queue),
+            bucket='b',
+            prefix='p/',
+            extensions=('.jpg',),
+            workers=3,
+        )
     assert len(queue.actors) > 3  # the root, then pages written from the partition threads
     assert set(queue.actors) == {actor}
