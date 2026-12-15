@@ -36,6 +36,9 @@ from src.domain.calendar_remote import RemoteCalendar
 
 if TYPE_CHECKING:
     import datetime as dt
+    from collections.abc import Mapping
+
+    from google.auth.transport import Response
 
     from src.services.library.calendar.secrets import GoogleClient
 
@@ -134,9 +137,10 @@ def exchange_code(
         token = flow.fetch_token(code=code, timeout=TIMEOUT_S)
         scopes = _scopes_of(token.get('scope'))
     except Warning as changed:
-        # oauthlib raises this when the granted scopes differ from the requested ones; the token
-        # response is in it. The caller refuses a missing scope, and revokes what was issued.
-        token = dict(changed.token)  # type: ignore[attr-defined]
+        # oauthlib raises this when the granted scopes differ from the requested ones (``scope_changed`` in
+        # ``oauthlib.oauth2.rfc6749.parameters`` sets the token response on the instance as ``token``). The
+        # caller refuses a missing scope, and revokes what was issued.
+        token = dict(vars(changed)['token'])
         scopes = _scopes_of(token.get('scope'))
     except OAuth2Error:
         raise GoogleError('refused') from None
@@ -152,10 +156,17 @@ class _BoundedRequest(Request):
     """``google.auth``'s requests transport with a bounded default timeout (its own default is 120 s):
     ``id_token.verify_oauth2_token`` calls it for Google's certificates without passing one."""
 
-    def __call__(  # type: ignore[no-untyped-def]
-        self, url, method='GET', body=None, headers=None, timeout=TIMEOUT_S[1], **kwargs
-    ):
-        return super().__call__(url, method, body, headers, timeout, **kwargs)
+    def __call__(
+        self,
+        url: str,
+        method: str = 'GET',
+        body: bytes | None = None,
+        headers: Mapping[str, str] | None = None,
+        timeout: float = TIMEOUT_S[1],
+        **kwargs: Any,
+    ) -> Response:
+        response: Response = super().__call__(url, method, body, headers, timeout, **kwargs)
+        return response
 
 
 def _verified_subject(id_token_text: Any, client: GoogleClient) -> str:

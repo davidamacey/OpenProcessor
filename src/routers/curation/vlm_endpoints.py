@@ -178,7 +178,7 @@ async def _run_probe(
         await record_probe(
             name=record_for.name, revision=record_for.revision, body=body, record=record
         )
-    return probe_wire(record)  # type: ignore[return-value]
+    return probe_wire(record)
 
 
 @global_router.get(_PREFIX, response_model=VlmEndpointList, tags=['VLM'])

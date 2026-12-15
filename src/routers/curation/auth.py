@@ -12,7 +12,7 @@ when the server is published beyond this host (finding F11).
 from __future__ import annotations
 
 import datetime as dt
-from typing import TYPE_CHECKING, Annotated
+from typing import TYPE_CHECKING, Annotated, overload
 from urllib.parse import urlsplit
 
 from fastapi import Depends, Request, Response
@@ -81,6 +81,10 @@ def require_secure_transport(request: Request) -> None:
 SecureTransport = Annotated[None, Depends(require_secure_transport)]
 
 
+@overload
+def iso(moment: dt.datetime) -> str: ...
+@overload
+def iso(moment: None) -> None: ...
 def iso(moment: dt.datetime | None) -> str | None:
     if moment is None:
         return None

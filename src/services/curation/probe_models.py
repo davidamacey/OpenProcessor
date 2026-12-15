@@ -8,6 +8,7 @@ why the posterior matters and how the probe job uses it.
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -17,6 +18,7 @@ from src.domain.model_families import probe_decoder
 
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
     from pathlib import Path
 
 
@@ -91,7 +93,9 @@ def _build_raw_predictor(model: Any) -> Any:
         'show': False,
     }
     _use_class_score_head(model)
-    predictor = DetectionPredictor(overrides=args, _callbacks=model.callbacks)
+    # Typed Any: the next lines replace the instance's ``postprocess`` method, which the class declares as a
+    # method that mypy refuses to assign to.
+    predictor: Any = DetectionPredictor(overrides=args, _callbacks=model.callbacks)
     predictor.setup_model(model=model.model, verbose=False)
 
     def _raw_postprocess(
@@ -100,7 +104,7 @@ def _build_raw_predictor(model: Any) -> Any:
         batch = preds[0] if isinstance(preds, (list, tuple)) else preds
         return [_RawPreds(batch[i]) for i in range(batch.shape[0])]
 
-    predictor.postprocess = types.MethodType(_raw_postprocess, predictor)  # type: ignore[method-assign]
+    predictor.postprocess = types.MethodType(_raw_postprocess, predictor)
     return predictor
 
 
@@ -264,7 +268,18 @@ def _summarize_prediction_yolov5_objectness_raw(
     return cls_name, top1_prob, entropy, margin
 
 
-_PredictFn = Any  # Callable[[Any], tuple[str | None, float, float, float]]
+@dataclass(frozen=True)
+class ProbePredictor:
+    """A probe checkpoint ready to score crops: ``predictor(crop)`` is ``(class_name, confidence, entropy,
+    margin)``; ``class_names`` are the checkpoint's own output names in index order and ``input_size`` the long side
+    it letterboxes a crop to."""
+
+    run: Callable[[Any], tuple[str | None, float, float, float]]
+    class_names: tuple[str, ...]
+    input_size: int
+
+    def __call__(self, crop: Any) -> tuple[str | None, float, float, float]:
+        return self.run(crop)
 
 
 def _model_class_names(model: Any) -> list[str]:
@@ -279,7 +294,7 @@ def _predictor_input_size(predictor: Any) -> int:
     return int(max(imgsz)) if isinstance(imgsz, list | tuple) else int(imgsz)
 
 
-def _build_yolo11_predictor(model_path: Path) -> tuple[_PredictFn, str]:
+def _build_yolo11_predictor(model_path: Path) -> tuple[ProbePredictor, str]:
     """``(predict_fn, default_version_tag)`` for an ultralytics-family probe
     checkpoint (the primary, validated path)."""
     from ultralytics import YOLO
@@ -291,9 +306,12 @@ def _build_yolo11_predictor(model_path: Path) -> tuple[_PredictFn, str]:
         raw_results = raw_predictor(source=crop)
         return _summarize_prediction_raw(raw_results, model)
 
-    predict.class_names = tuple(_model_class_names(model))  # type: ignore[attr-defined]
-    predict.input_size = _predictor_input_size(raw_predictor)  # type: ignore[attr-defined]
-    return predict, model_path.name
+    return (
+        ProbePredictor(
+            predict, tuple(_model_class_names(model)), _predictor_input_size(raw_predictor)
+        ),
+        model_path.name,
+    )
 
 
 class ProbeLabelsMissingError(RuntimeError):
@@ -359,7 +377,7 @@ def _check_probe_output(shape: list[Any], num_names: int) -> None:
         )
 
 
-def _build_yolov5_objectness_predictor(model_path: Path) -> tuple[_PredictFn, str]:
+def _build_yolov5_objectness_predictor(model_path: Path) -> tuple[ProbePredictor, str]:
     """``(predict_fn, default_version_tag)`` for the second (non-ultralytics)
     architecture family.
 
@@ -399,12 +417,10 @@ def _build_yolov5_objectness_predictor(model_path: Path) -> tuple[_PredictFn, st
         raw = raw[0] if raw.ndim == 3 else raw  # strip batch dim -> (num_anchors, 85)
         return _summarize_prediction_yolov5_objectness_raw(raw, class_names)
 
-    predict.class_names = tuple(class_names.values())  # type: ignore[attr-defined]
-    predict.input_size = input_size  # type: ignore[attr-defined]
-    return predict, model_path.name
+    return ProbePredictor(predict, tuple(class_names.values()), input_size), model_path.name
 
 
-def _build_predictor(model_path: Path, architecture: str) -> tuple[_PredictFn, str]:
+def _build_predictor(model_path: Path, architecture: str) -> tuple[ProbePredictor, str]:
     """Dispatch to the architecture-specific predictor builder.
 
     A dedicated (non-underscore-internal) seam so tests can monkeypatch the

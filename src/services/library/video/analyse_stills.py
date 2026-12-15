@@ -300,7 +300,10 @@ async def poster(
 def raise_if_down(results: Sequence[StillAnalysis | StillFailure]) -> None:
     """Raise :class:`PhotoEngineDownError` when the window had stills and every one failed because the photo
     engine was unavailable; a window of other failures (a bad JPEG) is stored without analysis."""
-    if results and all(
-        isinstance(r, StillFailure) and r.reason.startswith('engine_unavailable') for r in results
-    ):
-        raise PhotoEngineDownError(results[0].reason)  # type: ignore[union-attr]  # all are failures
+    down = [
+        r.reason
+        for r in results
+        if isinstance(r, StillFailure) and r.reason.startswith('engine_unavailable')
+    ]
+    if results and len(down) == len(results):
+        raise PhotoEngineDownError(down[0])

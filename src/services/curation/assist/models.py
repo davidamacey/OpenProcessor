@@ -149,13 +149,13 @@ def validate_request(request: AssistRunRequest) -> None:
             raise _invalid('a boxes target is its own sample: sample.mode must be "all"')
     if ('segment' in request.actions) != (request.segment is not None):
         raise _invalid('segment takes a `segment` spec, and a `segment` spec needs the action')
-    if 'segment' in request.actions:
+    if request.segment is not None:
         if isinstance(target, BoxesTarget):
             raise _invalid(
                 'the segmenter takes a text prompt over the item crop and cannot re-segment one '
                 'box: use a crops, cluster or filter target'
             )
-        if 'verify' in request.actions and request.segment.verify != 'none':  # type: ignore[union-attr]
+        if 'verify' in request.actions and request.segment.verify != 'none':
             raise _invalid(
                 'with the verify action, segment.verify must be "none": the worker accepts '
                 'the boxes and the run then judges them with its own endpoint'

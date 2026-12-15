@@ -110,11 +110,11 @@ def _has_json_object(text: str) -> bool:
 
 class _Probe:
     def __init__(
-        self, body: VlmEndpointBody, *, api_key: str | None, client: httpx.AsyncClient | None
+        self, body: VlmEndpointBody, *, api_key: str | None, client: httpx.AsyncClient
     ) -> None:
         self.body = body
         self.key = api_key
-        self.client: httpx.AsyncClient = client  # type: ignore[assignment]  # set before any send
+        self.client = client
         self.headers = build_auth_headers(api_key or 'EMPTY', body.provider)
         self.issues: list[dict[str, Any]] = []
         self.result: dict[str, Any] = {}
@@ -337,36 +337,42 @@ async def probe_endpoint(
         raise ProbeBusyError
     _SLOTS.active += 1
     started = time.monotonic()
-    owned = client is None
-    http = client
-    probe = _Probe(body, api_key=api_key, client=client)
     try:
-        try:
-            if http is None:
+        http = client
+        if http is None:
+            try:
                 addresses = await asyncio.to_thread(vet_endpoint_body, body, is_env=is_env)
-                host = parse_endpoint_url(body.base_url).host
-                pin = None if addresses is None else AddressPin(host, addresses)
-                http = probe.client = build_http_client(STEP_TIMEOUT_S, pin=pin)
+            except VlmEndpointDeniedError as exc:
+                refused = _issue('vlm_unreachable', severity='error', message=f'Refused: {exc}')
+                return _record([refused], {}, started)
+            host = parse_endpoint_url(body.base_url).host
+            pin = None if addresses is None else AddressPin(host, addresses)
+            http = build_http_client(STEP_TIMEOUT_S, pin=pin)
+        probe = _Probe(body, api_key=api_key, client=http)
+        try:
             await probe.list_models()
             baseline = await probe.text_baseline()
             await probe.one_image(baseline)
             await probe.many_images()
-        except VlmEndpointDeniedError as exc:
-            probe.issue('vlm_unreachable', severity='error', message=f'Refused: {exc}')
         except _StopError:
             pass
+        finally:
+            if client is None:
+                await http.aclose()
+        return _record(probe.issues, probe.result, started)
     finally:
         _SLOTS.active -= 1
-        if owned and http is not None:
-            await http.aclose()
+
+
+def _record(issues: list[dict[str, Any]], result: dict[str, Any], started: float) -> VlmProbeRecord:
     total_ms = round((time.monotonic() - started) * 1000, 1)
-    ok = not any(i['severity'] == 'error' for i in probe.issues)
+    ok = not any(i['severity'] == 'error' for i in issues)
     return VlmProbeRecord(
         ok=ok,
         probed_at=datetime.now(UTC).isoformat(),
-        latency_ms=probe.result.pop('latency_ms', total_ms),
-        issues=probe.issues,
-        **probe.result,
+        latency_ms=result.pop('latency_ms', total_ms),
+        issues=issues,
+        **result,
     )
 
 

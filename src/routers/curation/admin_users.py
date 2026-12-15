@@ -24,9 +24,10 @@ from src.domain.account_words import (
 )
 from src.domain.share_words import EMAIL_NOT_SET_UP
 from src.domain.wire_ids import parse_dashed
-from src.routers.curation._account_views import audit_page, session_page, stamp
+from src.routers.curation._account_views import audit_page, session_page
 from src.routers.curation._api_error import api_error
 from src.routers.curation._cursor_params import cursor_refused
+from src.routers.curation.auth import iso
 from src.routers.curation.projects import global_router
 from src.schemas.curation.accounts import (
     AccountPageQuery,
@@ -85,10 +86,10 @@ def _view(person: admin.Person) -> AdminUserView:
         library_count=person.library_count,
         photo_count=person.photo_count,
         source_roots=person.source_roots,
-        created_at=stamp(row.created_at),
-        last_sign_in_at=None if row.last_sign_in_at is None else stamp(row.last_sign_in_at),
-        disabled_at=None if row.disabled_at is None else stamp(row.disabled_at),
-        delete_after=None if row.delete_after is None else stamp(row.delete_after),
+        created_at=iso(row.created_at),
+        last_sign_in_at=None if row.last_sign_in_at is None else iso(row.last_sign_in_at),
+        disabled_at=None if row.disabled_at is None else iso(row.disabled_at),
+        delete_after=None if row.delete_after is None else iso(row.delete_after),
         blocked_reason=(
             DELETE_BLOCKED.format(libraries=', '.join(person.waiting_on))
             if person.waiting_on
@@ -153,7 +154,7 @@ async def create_user(body: AdminUserCreate, request: Request) -> AdminUserCreat
     return AdminUserCreated(
         user=_view(person),
         setup_link=_setup_url(request, link),
-        setup_expires_at=stamp(link.expires_at),
+        setup_expires_at=iso(link.expires_at),
     )
 
 
@@ -200,10 +201,10 @@ async def new_setup_link(
         if not link.queued:
             raise api_error(409, 'share_public_url_missing', EMAIL_NOT_SET_UP)
         return SetupLinkAnswer(
-            setup_link=None, setup_expires_at=stamp(link.expires_at), queued=True, warning=None
+            setup_link=None, setup_expires_at=iso(link.expires_at), queued=True, warning=None
         )
     return SetupLinkAnswer(
-        setup_link=_setup_url(request, link), setup_expires_at=stamp(link.expires_at)
+        setup_link=_setup_url(request, link), setup_expires_at=iso(link.expires_at)
     )
 
 

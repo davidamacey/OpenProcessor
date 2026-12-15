@@ -18,7 +18,7 @@ from __future__ import annotations
 import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any
 
 from src.config.project_context import current_project_id
 from src.db.repos import ingest_sources as repo
@@ -38,7 +38,6 @@ if TYPE_CHECKING:
 
 MIN_WATCH_INTERVAL_S = 10
 DEFAULT_WATCH_INTERVAL_S = 60
-Backend = Literal['s3', 'folder', 'manifest']
 SourceNameTakenError = repo.SourceNameTakenError
 
 
@@ -64,7 +63,7 @@ class IngestSource:
     the first :func:`save_source`)."""
 
     name: str
-    backend: Backend
+    backend: repo.IngestSourceKind
     source_id: str = ''
     bucket: str = ''
     prefix: str = ''
@@ -118,7 +117,7 @@ def from_row(row: repo.SourceRow) -> IngestSource:
     return IngestSource(
         source_id=str(row.id),
         name=row.name,
-        backend=row.kind,  # type: ignore[arg-type]
+        backend=row.kind,
         bucket=config.get('bucket') or '',
         prefix=config.get('prefix') or '',
         path=config.get('path') or '',

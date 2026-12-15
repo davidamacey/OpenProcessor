@@ -10,6 +10,7 @@ from typing import Any
 
 import docker.errors
 import pytest
+from docker.client import DockerClient
 
 from src.services.periodic import gpu_arbiter_docker as control
 
@@ -121,7 +122,7 @@ def test_an_unreachable_daemon_is_an_arbiter_error(monkeypatch: pytest.MonkeyPat
     def refuse() -> None:
         raise docker.errors.DockerException('Error while fetching server API version')
 
-    monkeypatch.setattr(docker, 'from_env', refuse)
+    monkeypatch.setattr(DockerClient, 'from_env', refuse)
     with pytest.raises(control.ArbiterDockerError, match='not reachable'):
         control.docker_client()
 
@@ -133,6 +134,6 @@ def test_a_daemon_that_does_not_answer_ping_is_an_arbiter_error(
         def ping(self) -> None:
             raise ConnectionError('socket closed')
 
-    monkeypatch.setattr(docker, 'from_env', Dead)
+    monkeypatch.setattr(DockerClient, 'from_env', Dead)
     with pytest.raises(control.ArbiterDockerError, match='socket closed'):
         control.docker_client()

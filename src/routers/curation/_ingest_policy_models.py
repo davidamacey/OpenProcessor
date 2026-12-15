@@ -26,8 +26,9 @@ class PolicyPreviewClass(BaseModel):
     would_embed: int
     would_not_embed: int
 
-    @computed_field(description='The name to show; `name` is the id.')  # type: ignore[prop-decorator]  # pydantic documents decorating a property
-    @property
+    # A plain method: computed_field wraps it in the property itself, and mypy rejects any decorator above an
+    # explicit @property (mypy issue 14461). Read it through model_dump.
+    @computed_field(description='The name to show; `name` is the id.')
     def display_name(self) -> str:
         return class_display_name(self.name)
 

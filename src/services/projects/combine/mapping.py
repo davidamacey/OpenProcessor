@@ -11,7 +11,7 @@ classes as a registry. A class is its NAME: source ids are never read.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from src.services.curation.dataset_import.mapping import (
     ClassMappingEntry,
@@ -141,9 +141,9 @@ def resolve_combine_mapping(
             if err.dataset_class in already:
                 continue  # its row was refused above; do not also call it unmapped
             code = _ISSUE_CODE.get(err.code, err.code)
-            detail = {'class': err.dataset_class}
+            detail: dict[str, Any] = {'class': err.dataset_class}
             if code == 'unmapped_class':
-                detail['count'] = counts.get(err.dataset_class or '', 0)  # type: ignore[assignment]
+                detail['count'] = counts.get(err.dataset_class or '', 0)
             result.errors.append(
                 CombineIssue(
                     code=code,

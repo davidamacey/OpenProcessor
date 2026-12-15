@@ -116,7 +116,7 @@ def _row(
     in_series = uid in series
     original = None
     if in_series:
-        original = start_at if start_at is not None else original_key(start_date)  # type: ignore[arg-type]
+        original = original_key(start_date) if start_date is not None else start_at
     when = start_at.isoformat() if start_at is not None else str(start_date)
     stamp = entry.get('LAST-MODIFIED') or entry.get('DTSTAMP')
     updated = stamp.dt if stamp is not None and isinstance(stamp.dt, dt.datetime) else now

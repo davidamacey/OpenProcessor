@@ -9,7 +9,7 @@ in the same transaction, so a second process sees the change on its next poll
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from sqlalchemy import Select, delete, func, or_, select, tuple_, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
@@ -29,6 +29,8 @@ if TYPE_CHECKING:
 
     from sqlalchemy.ext.asyncio import AsyncSession
     from sqlalchemy.orm import Session
+
+    from src.config.projects import ProjectKind, ProjectStatus
 
 PROJECTS_REVISION = 'projects_revision'
 
@@ -89,7 +91,7 @@ class ProjectRow:
     slug: str
     display_name: str
     description: str
-    status: str
+    status: ProjectStatus
     pre_delete_status: str | None
     revision: int
     config_epoch: int
@@ -102,7 +104,7 @@ class ProjectRow:
     created_at: dt.datetime
     updated_at: dt.datetime
     created_by: str
-    kind: str
+    kind: ProjectKind
     reserved: bool
 
 
@@ -133,7 +135,8 @@ def _row(project: Project) -> ProjectRow:
         slug=project.slug,
         display_name=project.display_name,
         description=project.description,
-        status=project.status,
+        # The table's CHECKs on ``status`` and ``kind`` keep them inside the two Literal sets.
+        status=cast('ProjectStatus', project.status),
         pre_delete_status=project.pre_delete_status,
         revision=project.revision,
         config_epoch=project.config_epoch,
@@ -146,7 +149,7 @@ def _row(project: Project) -> ProjectRow:
         created_at=project.created_at,
         updated_at=project.updated_at,
         created_by=project.created_by,
-        kind=project.kind,
+        kind=cast('ProjectKind', project.kind),
         reserved=project.reserved,
     )
 

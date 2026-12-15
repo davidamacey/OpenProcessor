@@ -17,7 +17,7 @@ def record_from_row(row: ProjectRow) -> ProjectRecord:
         slug=row.slug,
         display_name=row.display_name,
         description=row.description,
-        status=row.status,  # type: ignore[arg-type]  # the table CHECK is the closed set
+        status=row.status,
         revision=row.revision,
         created_at=row.created_at.isoformat(),
         updated_at=row.updated_at.isoformat(),
@@ -33,7 +33,7 @@ def record_from_row(row: ProjectRow) -> ProjectRecord:
         paused_at=row.paused_at.isoformat() if row.paused_at is not None else None,
         paused_by=row.paused_by,
         storage_prefix=row.storage_prefix,
-        kind=row.kind,  # type: ignore[arg-type]  # the table CHECK is the closed set
+        kind=row.kind,
         reserved=row.reserved,
     )
 

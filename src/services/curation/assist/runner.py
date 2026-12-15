@@ -43,6 +43,7 @@ if TYPE_CHECKING:
     from src.services.curation.assist.chunk import ChunkOutcome
     from src.services.curation.assist.prepare import PreparedRun
     from src.services.curation.assist.proposal_models import Proposal
+    from src.services.labeling.vlm_labeler import VlmLabeler
     from src.tasks.runtime.context import JobContext
 
 CONCURRENCY = 4
@@ -57,8 +58,8 @@ async def _scope_members(prepared: PreparedRun) -> list[str] | None:
     return await current_members(prepared.request)
 
 
-def _meta(ctx: JobContext, created_at: str, labeler: object, prepared: PreparedRun) -> RunMeta:
-    identity = labeler.identity  # type: ignore[attr-defined]
+def _meta(ctx: JobContext, created_at: str, labeler: VlmLabeler, prepared: PreparedRun) -> RunMeta:
+    identity = labeler.identity
     return RunMeta(
         run_id=str(ctx.job_id),
         created_at=created_at,

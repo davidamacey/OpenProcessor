@@ -704,7 +704,7 @@ async def _scan_source(
             if not todo and (stop := await _interrupted(ctx, worked=False)) is not None:
                 return stop
     finally:
-        await asyncio.to_thread(walk.close)  # type: ignore[attr-defined]
+        await asyncio.to_thread(walk.close)
     state.counts.failed += stats.unreadable_dirs
     if state.counts.failed == failed_before:
         await asyncio.to_thread(

@@ -9,7 +9,7 @@ value never reused, so a late job of a replaced attempt matches no row and write
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 from sqlalchemy import text
 
@@ -25,6 +25,9 @@ if TYPE_CHECKING:
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
+PlayableRowState = Literal['preparing', 'ready', 'failed']
+"""The values the table's CHECK on ``state`` allows."""
+
 #: A ``preparing`` row whose job is in one of these states will never finish (``interrupted`` is
 #: not terminal, but the lifecycle replaces it rather than wait for a resume).
 DEAD_JOB_STATUSES = tuple(
@@ -37,7 +40,7 @@ class PlayableRow:
     """One row with what the lifecycle decides on: its job's status and its ages by the database clock."""
 
     playable_key: int
-    state: str
+    state: PlayableRowState
     job_id: uuid.UUID | None
     job_status: str | None
     ready_s: float | None

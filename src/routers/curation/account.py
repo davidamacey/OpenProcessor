@@ -27,10 +27,10 @@ from src.domain.account_words import (
     SESSION_NOT_FOUND,
     SIGN_IN_METHOD_LABELS,
 )
-from src.routers.curation._account_views import audit_page, session_page, stamp
+from src.routers.curation._account_views import audit_page, session_page
 from src.routers.curation._api_error import api_error
 from src.routers.curation._cursor_params import cursor_refused
-from src.routers.curation.auth import user_self
+from src.routers.curation.auth import iso, user_self
 from src.routers.curation.projects import global_router
 from src.schemas.curation.accounts import (
     AccountPageQuery,
@@ -86,12 +86,12 @@ async def _view(user_key: int) -> AccountView:
         user=user_self(snap.user, snap.passkeys),
         email_editable=not snap.oidc_linked,
         sign_in_methods=methods,
-        created_at=stamp(snap.user.created_at),
+        created_at=iso(snap.user.created_at),
         last_sign_in_at=None
         if snap.user.last_sign_in_at is None
-        else stamp(snap.user.last_sign_in_at),
+        else iso(snap.user.last_sign_in_at),
         password_changed_at=(
-            None if snap.user.password_changed_at is None else stamp(snap.user.password_changed_at)
+            None if snap.user.password_changed_at is None else iso(snap.user.password_changed_at)
         ),
     )
 
@@ -238,7 +238,7 @@ def _elevation(state: pin.Elevation) -> ElevationView:
     shut = state.elevated_until is None
     return ElevationView(
         elevated=not shut,
-        elevated_until=None if state.elevated_until is None else stamp(state.elevated_until),
+        elevated_until=None if state.elevated_until is None else iso(state.elevated_until),
         seconds_left=state.seconds_left,
         sentence=ACCOUNT_REFUSALS['locked_folder_locked'] if shut else None,
     )

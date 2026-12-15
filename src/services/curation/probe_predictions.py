@@ -84,7 +84,7 @@ from src.services.curation.derived_files import (
     crop_store_keys,
     derived_bytes,
 )
-from src.services.curation.probe_models import _build_predictor, _PredictFn
+from src.services.curation.probe_models import ProbePredictor, _build_predictor
 from src.utils.class_names import normalize_class_name
 
 
@@ -136,7 +136,7 @@ _UNREADABLE = (FileNotFoundError, DerivedRenderError, ValueError, OSError)
 
 
 def _predict_crops(
-    group: Sequence[_Candidate], keys: Sequence[str], predict_fn: _PredictFn
+    group: Sequence[_Candidate], keys: Sequence[str], predict_fn: ProbePredictor
 ) -> dict[int, _Prediction]:
     """Run the probe on each derived crop (blocking: decode and inference). The probe model runs
     in this process, so it needs decoded pixels of the crop the engine already cut; no original is
@@ -156,7 +156,7 @@ def _predict_crops(
 
 
 async def _predict_photo(
-    group: Sequence[_Candidate], predict_fn: _PredictFn
+    group: Sequence[_Candidate], predict_fn: ProbePredictor
 ) -> dict[int, _Prediction]:
     """The probe's answer for each item of one photo: one ``crop_store_keys`` call cuts the boxes
     at the probe's input size (the bytes of the cut, never the original). A photo that cannot be
