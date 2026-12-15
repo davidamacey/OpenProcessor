@@ -7,26 +7,18 @@ from sqlalchemy import BigInteger, ForeignKey, ForeignKeyConstraint, Index, Inte
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from src.db.base import Base
-from src.db.types import NOW, check, in_list
-
-
-REGISTRY_MIGRATED_FROM = ('class_registry_file',)
+from src.db.types import NOW, check
 
 
 class ClassRegistry(Base):
     __tablename__ = 'class_registries'
-    __table_args__ = (
-        check('next_class_id', 'next_class_id >= 0'),
-        check('migrated_from', in_list('migrated_from', REGISTRY_MIGRATED_FROM)),
-    )
+    __table_args__ = (check('next_class_id', 'next_class_id >= 0'),)
 
     project_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey('projects.id', ondelete='CASCADE'), primary_key=True
     )
     next_class_id: Mapped[int] = mapped_column(Integer, server_default='0')
     revision: Mapped[int] = mapped_column(BigInteger, server_default='0')
-    migrated_from: Mapped[str | None]
-    migrated_at: Mapped[dt.datetime | None]
     updated_at: Mapped[dt.datetime] = mapped_column(server_default=NOW)
 
     classes: Mapped[list['ProjectClass']] = relationship(
