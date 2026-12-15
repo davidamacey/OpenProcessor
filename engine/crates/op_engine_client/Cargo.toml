@@ -1,6 +1,6 @@
 [package]
 name = "op_engine_client"
-description = "The engine protocol v1 client: BYTES codec, plan builder, answer parser, channel pool and readiness, plus the model server readiness and load calls."
+description = "The engine protocol v1 client: BYTES codec, plan builder, answer parser, channel pool and readiness; the frame engine's client, used by the load generator."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -19,7 +19,6 @@ serde_json = { workspace = true }
 tokio = { workspace = true, features = ["sync", "time"] }
 tonic = { workspace = true, features = ["channel", "codegen"] }
 tonic-prost = { workspace = true }
-tracing = "=0.1.44"
 
 [dev-dependencies]
 # The inputs of the test that needs the real engine (feature `stack-tests`).

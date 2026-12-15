@@ -18,7 +18,7 @@ use op_engine_client::proto::{
     ModelInferRequest, ModelInferResponse, ModelReadyRequest, ModelReadyResponse,
     RepositoryModelLoadRequest, RepositoryModelLoadResponse,
 };
-use op_engine_client::{CallObserver, EngineSettings, ProbeOutcome};
+use op_engine_client::{CallObserver, EngineSettings};
 use serde_json::Value;
 use tokio::net::TcpListener;
 use tokio_stream::wrappers::TcpListenerStream;
@@ -232,7 +232,6 @@ pub fn settings(addr: SocketAddr) -> EngineSettings {
 pub struct Counts {
     pub retried: Mutex<Vec<String>>,
     pub exhausted: Mutex<Vec<String>>,
-    pub probed: Mutex<Vec<ProbeOutcome>>,
 }
 
 impl CallObserver for Counts {
@@ -241,8 +240,5 @@ impl CallObserver for Counts {
     }
     fn exhausted(&self, code: &str) {
         self.exhausted.lock().unwrap().push(code.to_owned());
-    }
-    fn probed(&self, outcome: ProbeOutcome) {
-        self.probed.lock().unwrap().push(outcome);
     }
 }

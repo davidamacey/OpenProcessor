@@ -11,7 +11,6 @@
 //! | [`answer`] | the answer to one photo, typed: status, route, branch states, tensors |
 //! | [`client`] | the channel pool, the in-flight cap, a deadline on every call, retries, readiness |
 //! | [`retry`], [`settings`] | which failures are sent again and how, the settings |
-//! | [`model_server`] | the model server's readiness and load calls |
 //! | [`proto`] | the KServe messages, generated from the one copy of the protos |
 #![forbid(unsafe_code)]
 
@@ -21,7 +20,6 @@ pub mod client;
 pub mod codec;
 pub mod error;
 pub mod input;
-pub mod model_server;
 pub mod observer;
 pub mod plan;
 pub mod proto;
@@ -36,7 +34,6 @@ pub use answer::{
 pub use client::{EngineClient, MODEL, Readiness};
 pub use error::{ConfigError, EngineError};
 pub use input::PhotoInput;
-pub use model_server::{LoadError, ModelServer};
 pub use observer::{CallObserver, ProbeOutcome};
 pub use plan::{
     Branch, CROP_FILL, CropEmbedSpec, CropRecipe, CropVectors, CropsMode,
@@ -45,4 +42,4 @@ pub use plan::{
     LineReaderSpec, OcrSpec, PoseSpec, ProtocolVersion, RegionDetectorSpec, RenditionFormat,
     RenditionSpec, SuppressionSpec,
 };
-pub use settings::{EngineSettings, ModelServerSettings};
+pub use settings::EngineSettings;

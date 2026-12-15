@@ -15,8 +15,8 @@
 //! connections to one address are not what it is for.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use bytes::{BufMut, Bytes, BytesMut};
@@ -29,9 +29,8 @@ use crate::channel::{Client, engine_channel};
 use crate::codec::pack_bytes;
 use crate::error::{ConfigError, EngineError};
 use crate::input::PhotoInput;
-use crate::model_server::ModelServer;
 use crate::observer::{CallObserver, ProbeOutcome};
-use crate::plan::{DetectorSpec, EnginePlan};
+use crate::plan::EnginePlan;
 use crate::proto::model_infer_request::InferInputTensor;
 use crate::proto::{ModelInferRequest, ModelInferResponse, ModelReadyRequest};
 use crate::retry::{self, Class, Verdict, classify};
@@ -43,8 +42,6 @@ pub const MODEL: &str = "frame_engine";
 pub const PROBE_ATTEMPTS: u32 = 3;
 /// How long one probe may take.
 pub const PROBE_TIMEOUT: Duration = Duration::from_secs(2);
-/// How long a positive readiness verdict is trusted (`READY_TTL_S`).
-pub const READY_TTL: Duration = Duration::from_secs(5);
 
 /// What a readiness probe learned.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -67,17 +64,6 @@ impl Readiness {
     }
 }
 
-/// What the readiness of a detector is kept by: its model and the shape it is asked at (what it
-/// is asked to suppress with changes no model's readiness).
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-struct Shape(String, u32, u8);
-
-impl Shape {
-    fn of(d: &DetectorSpec) -> Self {
-        Self(d.model.clone(), d.input_size, d.letterbox_fill)
-    }
-}
-
 /// The client of one engine.
 pub struct EngineClient {
     channels: Vec<Client>,
@@ -85,7 +71,6 @@ pub struct EngineClient {
     permits: Semaphore,
     call_timeout: Duration,
     deadline: Duration,
-    ready: Mutex<HashMap<Shape, Instant>>,
     observer: Option<Arc<dyn CallObserver>>,
 }
 
@@ -161,7 +146,6 @@ impl EngineClient {
             permits: Semaphore::new(settings.max_in_flight),
             call_timeout: settings.call_timeout,
             deadline: settings.deadline,
-            ready: Mutex::new(HashMap::new()),
             observer,
         })
     }
@@ -217,8 +201,7 @@ impl EngineClient {
     ///
     /// An overloaded engine is asked again with a jittered backoff until the photo's deadline,
     /// an unavailable engine or a call lost in transit [`retry::RETRIES`] times, and nothing else
-    /// at all (see [`crate::retry`]). A call that ends in an error drops the cached readiness
-    /// verdicts, so the next photo asks the engine again.
+    /// at all (see [`crate::retry`]).
     ///
     /// # Errors
     ///
@@ -262,18 +245,10 @@ impl EngineClient {
                     if let Some(observer) = &self.observer {
                         observer.exhausted(code);
                     }
-                    self.forget_ready();
                     return Err(failure(class, &status, attempt));
                 }
             }
         }
-    }
-
-    fn forget_ready(&self) {
-        self.ready
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clear();
     }
 
     /// Asks `model` (the engine by default: [`MODEL`]) whether it is ready, up to
@@ -330,67 +305,6 @@ impl EngineClient {
             code: last.0,
             error: last.1,
         }
-    }
-
-    /// Whether the engine can take photos of this detector shape now: it says ready, and the
-    /// detector and encoders in `models` are loaded in the model server (explicit model control:
-    /// a model that is not is loaded here). A positive verdict is kept for [`READY_TTL`]; a failed
-    /// probe is not kept, and a failed call drops the verdicts ([`EngineClient::process`]).
-    pub async fn ready_for(
-        &self,
-        detector: &DetectorSpec,
-        models: &[&str],
-        server: &ModelServer,
-    ) -> bool {
-        let fresh = |at: &Instant| at.elapsed() < READY_TTL;
-        let detector = Shape::of(detector);
-        if self.verdicts().get(&detector).is_some_and(fresh) {
-            return true;
-        }
-        let readiness = self.probe_ready(MODEL).await;
-        if let Some(observer) = &self.observer {
-            observer.probed(readiness.outcome);
-        }
-        log_probe(&readiness);
-        if !readiness.ready() {
-            self.verdicts().remove(&detector);
-            return false;
-        }
-        for model in models {
-            if server.is_model_ready(model).await {
-                continue;
-            }
-            if let Err(error) = server.load_model(model).await {
-                tracing::warn!(%error, "ingest_engine_unavailable");
-                self.verdicts().remove(&detector);
-                return false;
-            }
-        }
-        self.verdicts().insert(detector, Instant::now());
-        true
-    }
-
-    fn verdicts(&self) -> std::sync::MutexGuard<'_, HashMap<Shape, Instant>> {
-        self.ready.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-}
-
-fn log_probe(readiness: &Readiness) {
-    match readiness.outcome {
-        ProbeOutcome::NotReady => tracing::warn!("ingest_engine_not_ready"),
-        ProbeOutcome::Undelivered => tracing::warn!(
-            attempts = readiness.attempts,
-            code = %readiness.code,
-            error = %readiness.error,
-            "ingest_engine_probe_undelivered"
-        ),
-        ProbeOutcome::Recovered => {
-            tracing::info!(
-                attempts = readiness.attempts,
-                "ingest_engine_probe_recovered"
-            );
-        }
-        ProbeOutcome::Ready => {}
     }
 }
 
