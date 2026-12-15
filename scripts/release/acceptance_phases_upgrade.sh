@@ -41,11 +41,12 @@ UP_OLD_ENV=(
     OP_REGION_DETECTION_IDENTITY_TEXT=true
 )
 
-# weights_dir: the host folder compose mounts at /app/pytorch_models (OP_MODEL_CACHE_DIR, default the install dir).
+# weights_dir [old]: the host folder compose mounts at /app/pytorch_models: OP_MODEL_CACHE_DIR, else the install's
+# cache/ (0.8.0). "old" is where the 0.7.0 install keeps them before the upgrade moves them: the install dir itself.
 weights_dir() {
     local set
     set="$(env_value OP_MODEL_CACHE_DIR | tr -d "\"'")"
-    set="${set:-.}"
+    if [[ "${1:-}" == old ]]; then set="${set:-.}"; else set="${set:-cache}"; fi
     [[ "$set" == /* ]] || set="${INSTALL_DIR}/${set}"
     echo "${set}/pytorch_models"
 }
@@ -101,7 +102,7 @@ upgrade_fetch_checkpoint() {
 # loads the stub engines.
 upgrade_seed_files() {
     local weights model config labels models="${INSTALL_DIR}/models"
-    weights="$(weights_dir)"
+    weights="$(weights_dir old)"
     config="${models}/yolo26_small_trt/config.pbtxt"
     labels="${_ACC_DIR}/../../models/yolov11_small_trt_end2end/labels.txt"
     [[ -f "$config" ]] || {
@@ -228,8 +229,8 @@ upgrade_seed_device() {
 upgrade_seed_plate_and_jobs() {
     local lib_api="$1" src="" ext groups counts
     for ext in onnx pt; do
-        [[ -f "$(weights_dir)/identity_text_detector/identity_text_detector.${ext}" ]] \
-            && src="$(weights_dir)/identity_text_detector/identity_text_detector.${ext}"
+        [[ -f "$(weights_dir old)/identity_text_detector/identity_text_detector.${ext}" ]] \
+            && src="$(weights_dir old)/identity_text_detector/identity_text_detector.${ext}"
     done
     st_set upgrade_plate_src "$src"
     api GET "${lib_api}/identity_text/groups?limit=1"
@@ -262,7 +263,7 @@ upgrade_seed_paused_job() {
 # prepare did its part.
 upgrade_seed_legacy_models() {
     local lib="$1" model weights classes
-    weights="$(weights_dir)"
+    weights="$(weights_dir old)"
     for model in "${UP_LEGACY_MODELS[@]}"; do
         [[ -f "${INSTALL_DIR}/models/${model}/1/model.plan" ]] || fail "${INSTALL_DIR}/models/${model}/1/model.plan is missing: run --prepare-only first (it seeds the legacy models)"
         env_list_has OP_TRITON_PRELOAD "$model" || fail "OP_TRITON_PRELOAD of the old install does not list ${model}: run --prepare-only first"
@@ -376,7 +377,10 @@ carry_plate() {
         || fail "models status does not show plate_detector as installed after the upgrade"
     ext="${src##*.}"
     [[ -f "${weights}/plate_detector/plate_detector.${ext}" ]] || fail "the supplied detector was not carried to ${weights}/plate_detector/plate_detector.${ext}"
-    [[ -f "$src" ]] || fail "the old copy ${src} is gone: the upgrade must copy, not move, the detector"
+    [[ -f "${weights}/identity_text_detector/identity_text_detector.${ext}" ]] \
+        || fail "the old copy ${weights}/identity_text_detector/identity_text_detector.${ext} is gone: the upgrade must copy, not move, the detector"
+    [[ -n "$(env_value OP_MODEL_CACHE_DIR)" || ! -e "${INSTALL_DIR}/pytorch_models" ]] \
+        || fail "${INSTALL_DIR}/pytorch_models is still there: the upgrade must move it to ${weights}"
     before="$(st_get upgrade_plate_groups)"
     if [[ "$before" != none ]]; then
         api GET "${lib_api}/plate_text/groups?limit=1"
