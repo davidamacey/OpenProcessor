@@ -439,7 +439,7 @@ tests/db/test_export_manifest.py	2	suppressions recorded when the ratchet landed
 tests/db/test_export_preview_writes_nothing.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
 tests/db/test_export_region_manifest.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
 tests/db/test_graph_plans.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
-tests/db/test_item_provenance_plans.py	6	suppressions recorded when the ratchet landed; fix or justify, then lower
+tests/db/test_item_provenance_plans.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
 tests/db/test_jobs_hot_updates.py	2	suppressions recorded when the ratchet landed; fix or justify, then lower
 tests/db/test_label_writes.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
 tests/db/test_library_places_plans.py	2	suppressions recorded when the ratchet landed; fix or justify, then lower
