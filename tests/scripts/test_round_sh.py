@@ -579,7 +579,7 @@ def test_the_gate_script_bounds_are_the_ones_the_round_sums() -> None:
         gate,
     )
     assert found
-    assert tuple(map(int, found.groups())) == (7200, 14400, 3600, 7200, 300)
+    assert tuple(map(int, found.groups())) == (7200, 14400, 3600, 7200)
 
 
 def test_every_stack_and_install_is_taken_down_by_a_recipe_the_round_wrote_before_it_started(
