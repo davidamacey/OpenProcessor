@@ -678,3 +678,21 @@ def test_fetch_import_entries_pages_and_filters_by_split(monkeypatch) -> None:
     assert calls[0]['url'] == 'http://api.test/curation/projects/p/datasets/imports/imp_1/entries'
     assert ['cursor' in c for c in calls] == [False, True, False]
     assert {c['headers']['Authorization'] for c in calls} == {'Bearer k'}
+
+
+def test_the_cohort_discovery_reads_a_dataset_through_the_importer(tmp_path: Path) -> None:
+    mod = _cli()
+    data = _dataset(tmp_path / 'ds')
+    found = mod.discover(data)
+    assert {split: sorted(p.name for p in images) for split, images in found.items()} == {
+        'test': ['bg.jpg', 'hit.jpg', 'nolabel.jpg']
+    }
+    assert mod.label_path_for(found['test'][0]).parent.name == 'test'
+    assert mod.label_path_for(found['test'][0]).parent.parent.name == 'labels'
+
+
+def test_a_dataset_without_class_names_is_refused_by_the_cohort_discovery(tmp_path: Path) -> None:
+    mod = _cli()
+    (tmp_path / 'ds' / 'images' / 'test').mkdir(parents=True)
+    with pytest.raises(mod.DatasetError):
+        mod.discover(tmp_path / 'ds')

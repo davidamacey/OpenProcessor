@@ -287,3 +287,42 @@ def test_a_non_finite_coco_bbox_is_a_row_issue_not_a_box(tmp_path: Path, bbox: s
     scan = scan_coco(_coco(tmp_path, text))
     assert [b.dataset_class for b in scan.entries[0].boxes] == ['car']
     assert 'coco_bbox_out_of_image' in _codes(scan)
+
+
+@pytest.mark.parametrize(
+    ('row', 'code', 'kept'),
+    [
+        ('0 0.5 0.5 1.0016 0.2', 'label_coords_clamped', 1),
+        ('0 0.5 0.5 1.01 0.2', 'label_coords_out_of_range', 0),
+        ('0 0.5 0.5 0 0.2', 'label_box_degenerate', 0),
+    ],
+    ids=['within-tolerance', 'past-tolerance', 'zero-width'],
+)
+def test_a_yolo_box_clamps_or_is_refused_by_the_shared_rule(
+    tmp_path: Path, row: str, code: str, kept: int
+) -> None:
+    _yolo(tmp_path, 'train: images/train\nnames: [car]\n')
+    (tmp_path / 'labels/train/a.txt').write_text(f'{row}\n')
+    scan = scan_yolo(tmp_path)
+    assert len(scan.entries[0].boxes) == kept
+    assert code in _codes(scan)
+
+
+@pytest.mark.parametrize(
+    ('bbox', 'kept'),
+    [('[0, 0, 100.05, 50]', 1), ('[0, 0, 101, 50]', 0), ('[10, 10, 0, 20]', 0)],
+    ids=['within-tolerance', 'past-tolerance', 'zero-width'],
+)
+def test_a_coco_box_clamps_or_is_refused_by_the_shared_rule(
+    tmp_path: Path, bbox: str, kept: int
+) -> None:
+    _image(tmp_path / 'a.jpg')
+    text = (
+        '{"images": [{"id": 1, "file_name": "a.jpg", "width": 100, "height": 100}],'
+        '"categories": [{"id": 10, "name": "car"}],'
+        f'"annotations": [{{"image_id": 1, "category_id": 10, "bbox": {bbox}}}]}}'
+    )
+    scan = scan_coco(_coco(tmp_path, text))
+    assert len(scan.entries[0].boxes) == kept
+    if kept:
+        assert scan.entries[0].boxes[0].bbox_norm[2] == 1.0

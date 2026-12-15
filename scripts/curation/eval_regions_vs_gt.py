@@ -76,12 +76,14 @@ if str(_REPO_ROOT) not in sys.path:
 
 from scripts.curation._project_worker_utils import curation_api_prefix, scoped_url
 from scripts.curation.ingest_upload import map_identifier, parse_path_map
-from scripts.curation.yolo_dataset import DatasetError, discover, label_path_for
 from scripts.lib import api_auth
 from src.config import RegionStatus
 from src.config.project_context import current_project_id
 from src.db.engine import run_with_engine
 from src.db.session import async_session_factory
+from src.services.curation.dataset_import.issues import IssueCollector
+from src.services.curation.dataset_import.scan import FormatUndetectedError
+from src.services.curation.dataset_import.yolo import discover_yolo, label_path_for
 from src.services.curation.region_eval import DEFAULT_ACCEPTED_STATUSES, EvalResult, run_eval
 from src.services.curation.region_eval_data import CohortImage, DbRegionSource
 from src.services.curation.region_eval_geometry import parse_yolo_labels
@@ -89,6 +91,24 @@ from src.services.projects.script_binding import add_project_argument, bind_scri
 
 
 logger = logging.getLogger('eval_regions_vs_gt')
+
+
+class DatasetError(RuntimeError):
+    """The dataset layout or an entry of it cannot be used."""
+
+
+def discover(dataset: Path) -> dict[str, list[Path]]:
+    """``{split: [image paths]}`` of a YOLO dataset, read by the importer's own reader; a
+    blocking scan issue (no names, a missing split directory) refuses the evaluation."""
+    issues = IssueCollector()
+    try:
+        splits, _names = discover_yolo(dataset, issues)
+    except FormatUndetectedError as exc:
+        raise DatasetError(f'{dataset}: no data.yaml, or a names file with images/') from exc
+    blocking = [i for i in issues.issues() if i.blocking]
+    if blocking:
+        raise DatasetError(f'{dataset}: ' + '; '.join(f'{i.code} ({i.message})' for i in blocking))
+    return {split or 'all': images for split, images in splits.items()}
 
 
 # =============================================================================
@@ -267,7 +287,7 @@ def build_cohort(args: argparse.Namespace) -> list[CohortImage]:
         cohort = [_entry(Path(ln.strip()), split, **kw) for ln in lines if ln.strip()]
         return _dedupe_cohort(cohort)
 
-    found, _names = discover(args.dataset)
+    found = discover(args.dataset)
     splits = wanted or list(found)
     missing = [s for s in splits if s not in found]
     if missing:

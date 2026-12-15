@@ -1,4 +1,4 @@
-"""Box normalization shared by the VOC and Open Images readers."""
+"""Box normalization the one clamp-and-refuse rule of every importer that reads boxes."""
 
 from __future__ import annotations
 
