@@ -3,14 +3,17 @@
 A hook can pass without checking anything: it matches no file, it is skipped by a CI list nobody keeps,
 or its stage is never run. Each test here closes one of those ways, reading the files themselves
 (https://pre-commit.com/#meta-hooks, https://pre-commit.com/#hooks-always_run,
-https://pre-commit.com/#hooks-pass_filenames, https://pre-commit.com/#confining-hooks-to-run-at-certain-stages).
+https://pre-commit.com/#hooks-pass_filenames, https://pre-commit.com/#confining-hooks-to-run-at-certain-stages,
+https://pre-commit.com/#supported-git-hooks for `pre-merge-commit`).
 What the meta hooks prove by running (every hook matches a file, every `exclude` matches a file) is not
 repeated here; only that they are configured.
 """
 
 from __future__ import annotations
 
+import os
 import re
+import subprocess
 from pathlib import Path
 from typing import Any
 
@@ -146,3 +149,73 @@ def test_every_manual_hook_is_run_by_a_tier() -> None:
         if not mentioned:
             unrun.append(hook_id)
     assert not unrun, f'manual hooks that no tier runs: {unrun}'
+
+
+def test_install_covers_every_git_hook_that_checks_work() -> None:
+    """`pre-commit install` sets up commit, merge, message and push checks (https://pre-commit.com/#pre-commit-install:
+    it installs `default_install_hook_types` when `--hook-type` is not given), so a merge into an integration branch runs hooks too."""
+    assert set(CONFIG['default_install_hook_types']) == {
+        'pre-commit',
+        'pre-merge-commit',
+        'commit-msg',
+        'pre-push',
+    }
+
+
+def _stages(hook: dict[str, Any]) -> set[str]:
+    return set(hook.get('stages', CONFIG['default_stages']))
+
+
+def test_every_commit_stage_hook_also_runs_on_a_merge_commit() -> None:
+    """A merge commit is checked by the `pre-merge-commit` stage (https://pre-commit.com/#supported-git-hooks); a hook that only
+    names `pre-commit` never sees what a `git merge --no-ff` brings in."""
+    missing = sorted(
+        hook_id
+        for hook_id, hook in HOOKS.items()
+        if 'pre-commit' in _stages(hook) and 'pre-merge-commit' not in _stages(hook)
+    )
+    assert not missing, f'run at commit but not at a merge commit: {missing}'
+
+
+LANE_CHECK = REPO_ROOT / 'scripts' / 'dev' / 'lane_check.sh'
+
+
+def _lane_check(*args: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        ['bash', str(LANE_CHECK), *args],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=60,
+    )
+
+
+def test_lane_check_script_is_executable() -> None:
+    assert LANE_CHECK.is_file(), (
+        'scripts/dev/lane_check.sh is what a lane runs before it hands back'
+    )
+    assert os.access(LANE_CHECK, os.X_OK)
+
+
+def test_lane_check_help_names_its_interface() -> None:
+    result = _lane_check('--help')
+    assert result.returncode == 0
+    for word in ('--base', '--hook-stage pre-push', '--from-ref', '--to-ref'):
+        assert word in result.stdout, word
+
+
+def test_lane_check_rejects_an_unknown_argument() -> None:
+    result = _lane_check('--nope')
+    assert result.returncode == 2
+    assert 'usage' in result.stderr.lower()
+
+
+def test_lane_check_runs_both_stages_over_the_lane_range() -> None:
+    """`--print` lists the two commands it would run: the same range, once per stage."""
+    result = _lane_check('--base', 'HEAD', '--print')
+    assert result.returncode == 0, result.stderr
+    runs = [line for line in result.stdout.splitlines() if 'pre-commit run' in line]
+    assert len(runs) == 2, result.stdout
+    assert all('--from-ref' in line and '--to-ref HEAD' in line for line in runs)
+    assert sum('--hook-stage pre-push' in line for line in runs) == 1
+    assert not any('--all-files' in line for line in runs)

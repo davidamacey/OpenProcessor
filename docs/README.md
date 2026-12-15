@@ -36,6 +36,7 @@ Build the site with `make docs-build`.
 | [design/curation_api_contract.md](design/curation_api_contract.md) | Route table and wire models for `/curation` |
 | [design/curation_design_rationale.md](design/curation_design_rationale.md) | Why the subsystem is built the way it is |
 | [../contracts/README.md](../contracts/README.md) | Generated OpenAPI and TypeScript contracts, the source of truth for routes |
+| [development/code_standards.md](development/code_standards.md) | How code is written here: the rules, who runs which hooks when, what a lane hands back |
 | [../CONTRIBUTING.md](../CONTRIBUTING.md) | Dev setup, tests, contracts, doc checks, commit conventions |
 | [../CLAUDE.md](../CLAUDE.md) | Orientation for AI coding agents working in the repo |
 

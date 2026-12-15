@@ -277,7 +277,15 @@ body. The core route list is in [README.md](README.md#api-endpoints).
 
 ## Pre-commit and checks
 
-Run `.venv/bin/pre-commit run --all-files` before every commit. Notable
+How code is written here, and which hook runs when:
+[`docs/development/code_standards.md`](docs/development/code_standards.md). Read it before you code.
+
+Hooks run on the whole repo, at every handover. A lane runs
+`scripts/dev/lane_check.sh [--base <ref>]` (both stages over every file it changed since its base) green before it
+hands back. `pre-commit install` sets up four hook types, `pre-merge-commit` included, so `git merge --no-ff` is
+checked. The coordinator runs `.venv/bin/pre-commit run --all-files` and
+`.venv/bin/pre-commit run --all-files --hook-stage pre-push` on the integration branch after every merge batch and
+before any test round; CI runs both on all files. A red whole-repo hook blocks the next wave; never `--no-verify`. Notable
 hooks: ruff, mypy (run from the project interpreter), bandit, the ratchets in
 `scripts/codegen/` (file size, layering, complexity, broad excepts, process ids,
 unused code; baselines in `scripts/codegen/baselines/` only shrink, see
