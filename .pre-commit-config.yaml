@@ -594,7 +594,7 @@ repos:
         language: system
         pass_filenames: false
         files: ^(deploy/helm/|scripts/deploy/validate_helm_chart\.sh$)
-        stages: [pre-commit, pre-push]
+        stages: [pre-commit, pre-merge-commit, pre-push]
 
       # The cloud box's cloud-init document is generated from deploy/cloud/*.sh and the licence table; a
       # stale copy fails here and in tests/deploy/test_cloud_init.py.
@@ -819,9 +819,13 @@ repos:
 default_language_version:
   python: python3.12
 
-# `pre-commit install` installs all three hook types.
-default_install_hook_types: [pre-commit, commit-msg, pre-push]
-default_stages: [pre-commit]
+# `pre-commit install` installs all four hook types. `pre-merge-commit` makes `git merge --no-ff` run the commit-stage
+# hooks on what the merge brings in (https://pre-commit.com/#supported-git-hooks; git runs it only when the merge
+# completes without a conflict). A hook that names no `stages` runs at both commit and merge; a hook that lists
+# stages names `pre-merge-commit` itself (tests/codegen/test_hook_config.py).
+# https://pre-commit.com/#confining-hooks-to-run-at-certain-stages
+default_install_hook_types: [pre-commit, pre-merge-commit, commit-msg, pre-push]
+default_stages: [pre-commit, pre-merge-commit]
 fail_fast: false
 
 # Files to exclude
