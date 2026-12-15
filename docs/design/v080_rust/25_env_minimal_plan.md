@@ -1132,7 +1132,6 @@ column). C and D rows name their card.
 | `OP_DATASET_UPLOAD_TTL_H` | B | B tuning | `src/services/curation/dataset_import/limits.py:34` |  | yes |
 | `OP_DB_POOLER` | B | B tuning | `src/config/database.py:117` |  | yes |
 | `OP_DB_SSLMODE` | B | B tuning | `src/config/database.py:116` |  | yes |
-| `OP_DB_SSLROOTCERT` | B | B tuning | `engine/crates/op_db/src/settings.rs:444` |  | yes |
 | `OP_DISK_CRITICAL_PCT` | B | B tuning | `src/core/disk_space.py:43` |  | yes |
 | `OP_DISK_LOW_PCT` | B | B tuning | `src/core/disk_space.py:42` |  | yes |
 | `OP_EMBEDDING_BACKFILL_S` | B | B tuning | `src/tasks/beat_schedule.py:29` |  | yes |
@@ -1181,12 +1180,9 @@ column). C and D rows name their card.
 | `OP_JOBS_MAX_MEMORY_PER_CHILD_KB` | B | B tuning | `docker-compose.yml:961` |  | yes |
 | `OP_JOBS_MEM_LIMIT` | B | B tuning | `docker-compose.yml:1020` |  | yes |
 | `OP_JOBS_REPLICAS` | B | B tuning | `docker-compose.yml:1017` |  | yes |
-| `OP_JOB_DRAIN_S` | B | B tuning | `engine/crates/op_jobs/src/runner.rs:113` |  | yes |
 | `OP_JOB_FENCE_MARGIN_S` | B | B tuning | `src/domain/job_timing.py:21` |  | yes |
 | `OP_JOB_HEARTBEAT_TICK_S` | B | B tuning | `src/domain/job_timing.py:18` |  | yes |
 | `OP_JOB_LEASE_TTL_S` | B | B tuning | `src/domain/job_timing.py:15` |  | yes |
-| `OP_JOB_MAX_RUNNING` | B | B tuning | `engine/crates/op_jobs/src/runner.rs:98` |  | yes |
-| `OP_JOB_POLL_INTERVAL_S` | B | B tuning | `engine/crates/op_jobs/src/runner.rs:103` |  | yes |
 | `OP_MAP_TILE_ATTRIBUTION` | B | B tuning | `src/config/curation.py:332` |  | yes |
 | `OP_MAP_TILE_URL` | B | B tuning | `src/config/curation.py:331` |  | yes |
 | `OP_MAX_INGEST_CONCURRENCY` | B | B tuning | `src/services/curation/ingest_helpers.py:16` |  | yes |

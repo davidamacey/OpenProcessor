@@ -7,10 +7,8 @@ title: The data model
 
 All relational state is **one PostgreSQL 18 database** (image `openprocessor-postgres`: the pgvector
 image plus the VectorChord fork, `docker/postgres/Dockerfile`). The schema head is Alembic revision
-**`0068_plate_line_search`**; `engine/crates/op_db/schema/head.sql` is the `pg_dump --schema-only` of a database
-migrated to head (215 tables, 440 indexes, 203 row-level-security policies, 74 functions, 74
-triggers at that revision), written by `scripts/codegen/dump_schema.py` and loaded by the Rust database
-tests. This page is the map of the tables; the column-level design is
+**`0068_plate_line_search`**; the tables are
+`src/db/models/` and the revisions under `src/db/migrations/versions/`. This page is the map of the tables; the column-level design is
 `docs/design/v070_rebuild/15a_storage_schema.md`, and [The storage record](./storage-record.mdx) explains
 claims, the fold, summaries and vectors in depth.
 
@@ -100,10 +98,7 @@ must be live; the system binds any scope). Application code reaches rows only th
 2. A new table with `project_id` gets its row-level-security policy in the same revision, and the grants
    are re-applied by `apply_grants` (`src/db/roles.py`).
 3. Every query needs an index and a query-plan test; list reads page by cursor (keyset), never `OFFSET`.
-4. The coordinator regenerates `engine/crates/op_db/schema/head.sql` with
-   `python3 scripts/codegen/dump_schema.py --compose-project <name>` against a migrated harness stack;
-   a lane does not hand-write it.
-5. Startup refuses a mismatch: every process compares the database revision with the head bundled in its
+4. Startup refuses a mismatch: every process compares the database revision with the head bundled in its
    image (`src/db/schema_check.py`, `schema_not_current`), so a new image never runs on an old schema or the
    reverse. `db-migrate` (`python -m scripts.db.migrate upgrade`) is the one place that migrates.
 
