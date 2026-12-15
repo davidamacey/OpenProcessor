@@ -11,7 +11,7 @@ from __future__ import annotations
 import uuid
 from contextlib import asynccontextmanager
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -47,7 +47,9 @@ from tests._fake_args import fake_job_context
 
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator
+    from collections.abc import AsyncIterator, Sequence
+
+    from src.schemas.curation.library_curate import CullingSuggestion
 
 PROJECT = uuid.uuid4()
 PROFILE: Any = object()
@@ -64,10 +66,10 @@ PUT = CullingProfilePut(
 
 def test_a_full_page_of_rejects_is_counted_as_at_least_that_many_when_more_follow() -> None:
     page = [SimpleNamespace(suggest='reject') for _ in range(100)]
-    counts = culling.page_counts(page, more=True)  # type: ignore[arg-type]
+    counts = culling.page_counts(cast('Sequence[CullingSuggestion]', page), more=True)
     assert (counts.pick, counts.reject) == (0, 100)
     assert (counts.pick_capped, counts.reject_capped) == (False, True)
-    done = culling.page_counts(page[:3], more=False)  # type: ignore[arg-type]
+    done = culling.page_counts(cast('Sequence[CullingSuggestion]', page[:3]), more=False)
     assert (done.pick_capped, done.reject_capped) == (False, False)
 
 

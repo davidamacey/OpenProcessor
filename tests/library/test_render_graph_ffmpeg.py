@@ -15,12 +15,14 @@ from typing import TYPE_CHECKING
 import pytest
 
 from src.services.library.render import ffmpeg_graph as g
+from tests._fake_args import present
 
 
 if TYPE_CHECKING:
     from pathlib import Path
 
     from src.domain.memory_timeline import Rect
+    from src.schemas.curation.library_timeline import Transition
 
 pytestmark = pytest.mark.skipif(shutil.which('ffmpeg') is None, reason='no ffmpeg on this host')
 
@@ -40,13 +42,19 @@ def _make(tmp: Path, name: str, lavfi: str) -> str:
 
 
 def _shot(
-    image: str, start_s: float, duration_s: float, transition: str, aspect: float, a: Rect, b: Rect
+    image: str,
+    start_s: float,
+    duration_s: float,
+    transition: Transition,
+    aspect: float,
+    a: Rect,
+    b: Rect,
 ) -> g.ShotInput:
     return g.ShotInput(
         image=image,
         start_s=start_s,
         duration_s=duration_s,
-        transition=transition,  # type: ignore[arg-type]
+        transition=transition,
         transition_s=0.5 if transition == 'dissolve' else 0.0,
         from_=a,
         to=b,
@@ -123,7 +131,7 @@ def test_a_four_shot_slideshow_with_cards_and_music_encodes_to_the_timeline_leng
     assert 'codec_name=h264' in probe.stdout
     assert 'width=1920' in probe.stdout
     assert 'codec_name=aac' in probe.stdout
-    duration = float(re.search(r'duration=([\d.]+)', probe.stdout).group(1))  # type: ignore[union-attr]
+    duration = float(present(re.search(r'duration=([\d.]+)', probe.stdout)).group(1))
     assert duration == pytest.approx(built.total_s, abs=0.15)
 
 

@@ -10,7 +10,7 @@ import asyncio
 import datetime as dt
 import uuid
 from types import SimpleNamespace
-from typing import Any
+from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 from sqlalchemy.exc import SQLAlchemyError
@@ -21,6 +21,12 @@ from src.domain.claim_payloads import CaptureCorrected, TextSet
 from src.domain.library_operations import LIBRARY_OPERATION_KINDS, OPERATION_SENTENCES
 from src.services.library.metadata import sidecar_import
 from tests._fake_args import fake_session
+
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+    from src.services.curation.ingest_index import PreparedImage
 
 
 ORIGIN = '6f1d0c1e-2b0a-4c53-9a53-0d5f4b7c9e11'
@@ -212,7 +218,7 @@ def test_the_edits_of_a_photo_this_request_read_as_new_are_imported_again_on_a_r
         SimpleNamespace(ctx=SimpleNamespace(capture=SimpleNamespace(exported_edits=None))),
         SimpleNamespace(ctx=SimpleNamespace(capture=None)),
     ]
-    group = ingest_index._Group(prepared)  # type: ignore[arg-type]
+    group = ingest_index._Group(cast('Sequence[PreparedImage]', prepared))
     group.photo_keys = {0: 11, 1: 12, 2: 13}
     assert ingest_index._exported_edits(group) == {11: EDITS}
     monkeypatch.setattr(ingest_index, 'is_library', lambda: False)

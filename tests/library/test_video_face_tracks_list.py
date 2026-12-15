@@ -208,7 +208,7 @@ def client(world: World, monkeypatch: pytest.MonkeyPatch, library_record: Any) -
     monkeypatch.setattr(routes, 'project_tx', tx)
     monkeypatch.setattr(routes, 'current_project_id', lambda: PROJECT)
     app = FastAPI()
-    app.add_exception_handler(RequestRejectedError, request_rejected_response)  # type: ignore[arg-type]
+    app.exception_handler(RequestRejectedError)(request_rejected_response)
     app.dependency_overrides[get_db] = lambda: None
     app.add_api_route(
         '/videos/{image_id}/face_tracks',

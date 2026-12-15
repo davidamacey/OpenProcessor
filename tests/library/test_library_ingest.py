@@ -41,6 +41,8 @@ if TYPE_CHECKING:
     from collections.abc import Iterator
 
     from src.config.projects import ProjectRecord
+    from src.domain.content_ref import PhotoFile
+    from src.services.curation.ingest import CurationIngestService
 
 PHOTO = SimpleNamespace(key='landing/a.jpg')
 W, H = 4000, 3000
@@ -189,7 +191,7 @@ def _stage(tmp_path: Any, monkeypatch: pytest.MonkeyPatch, **options: Any) -> tu
 
 
 async def _run(svc: Any) -> EngineStaged | EngineFailure:
-    return await ingest_gpu_decode.run_engine_stage(svc, PHOTO, 'a' * 32)  # type: ignore[arg-type]
+    return await ingest_gpu_decode.run_engine_stage(svc, cast('PhotoFile', PHOTO), 'a' * 32)
 
 
 @pytest.mark.asyncio
@@ -472,13 +474,16 @@ def _service() -> Any:
 
 def _library_answer(**kw: Any) -> LibraryAnswer:
     plan = ingest_gpu_decode.ingest_engine_plan(
-        SimpleNamespace(
-            profile=_service().profile,
-            later_profiles=(),
-            suppression={},
-            policy=IngestPolicy(),
-            recipe=bound_recipe(kind='library'),
-        ),  # type: ignore[arg-type]
+        cast(
+            'CurationIngestService',
+            SimpleNamespace(
+                profile=_service().profile,
+                later_profiles=(),
+                suppression={},
+                policy=IngestPolicy(),
+                recipe=bound_recipe(kind='library'),
+            ),
+        ),
         library=True,
     )
     return library_answer(
@@ -692,13 +697,16 @@ async def test_faces_off_stores_text_and_says_skipped_with_a_skipped_grouping_ro
 ) -> None:
     monkeypatch.setenv('OP_FACES_ENABLED', 'false')
     plan = ingest_gpu_decode.ingest_engine_plan(
-        SimpleNamespace(
-            profile=_service().profile,
-            later_profiles=(),
-            suppression={},
-            policy=IngestPolicy(),
-            recipe=bound_recipe(kind='library'),
-        ),  # type: ignore[arg-type]
+        cast(
+            'CurationIngestService',
+            SimpleNamespace(
+                profile=_service().profile,
+                later_profiles=(),
+                suppression={},
+                policy=IngestPolicy(),
+                recipe=bound_recipe(kind='library'),
+            ),
+        ),
         library=True,
     )
     answer = library_answer(_answer(plan), W, H, faces_on=False)

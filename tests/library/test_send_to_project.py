@@ -37,6 +37,8 @@ if TYPE_CHECKING:
     from collections.abc import AsyncIterator
     from pathlib import Path
 
+    from src.config.projects import ProjectStatus
+
 pytestmark = pytest.mark.db
 
 CAR = {'bbox': [0.1, 0.1, 0.4, 0.4], 'cls': 'car'}
@@ -245,7 +247,11 @@ class _SendCtx(FakeCombineContext):
 
 
 async def _run_part(
-    world: RecordWorld, target: str, image_ids: list[str], *, then_status: str | None = None
+    world: RecordWorld,
+    target: str,
+    image_ids: list[str],
+    *,
+    then_status: ProjectStatus | None = None,
 ) -> tuple[send.SendCounts, dict[str, Any] | None, _SendCtx]:
     """One part of a send as the worker runs it: the plan the request makes, a ``jobs`` row in the
     library's scope with the combine run beside it, then the job body."""
@@ -264,7 +270,7 @@ async def _run_part(
     counts = await send.count_send(library, _id(world, target), resolved.keys, include_items=True)
     plan = await send.plan_send(library, request, resolved, counts)
     if then_status is not None:  # the target changed between the request and the job
-        world.records[target] = dataclasses.replace(world.records[target], status=then_status)  # type: ignore[arg-type]
+        world.records[target] = dataclasses.replace(world.records[target], status=then_status)
     job_id = insert_row(world.pg, library, 'running', kind='library_send')
     sql(
         world.pg,
@@ -398,7 +404,7 @@ async def test_a_part_posted_while_the_project_is_being_made_waits_for_it_then_c
 @pytest.mark.asyncio
 @pytest.mark.parametrize('status', ['failed', 'deleting'])
 async def test_a_part_whose_target_failed_or_is_being_deleted_fails_with_that_reason(
-    world: RecordWorld, status: str
+    world: RecordWorld, status: ProjectStatus
 ) -> None:
     from src.services.projects.combine.job import CombineJobError
 

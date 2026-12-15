@@ -15,12 +15,12 @@ import pytest
 from src.db.repos import video_frames, video_still_boxes
 from src.db.repos.video_frames import FrameWrite, WindowSpaces, WindowWrite, store_window
 from src.db.repos.video_still_boxes import BoxAnalysers, StillBoxWrite
-from tests._fake_args import fake_session
+from tests._fake_args import fake_session, fake_space_row
 
 
 PROJECT = uuid.uuid4()
 PHOTO = 41
-SPACES = WindowSpaces(SimpleNamespace(target='video_frame'), None)  # type: ignore[arg-type]
+SPACES = WindowSpaces(fake_space_row(SimpleNamespace(target='video_frame')), None)
 CAR = StillBoxWrite('object', 0, 3, 'car', [0.1, 0.1, 0.5, 0.5], 0.9)
 PERSON = StillBoxWrite(
     'pose', 0, None, 'person', [0.2, 0.2, 0.4, 0.8], 0.8, keypoints=[0.3, 0.3, 1.0]

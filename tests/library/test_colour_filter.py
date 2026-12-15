@@ -21,6 +21,7 @@ from src.schemas.curation.library_organise import LibraryFilter
 from src.services.library import colours as served
 from src.services.library.query import ListSpec, build, page_keys
 from src.services.library.scope import require_library
+from tests._fake_args import fake_session
 
 
 PROJECT_ID = uuid.uuid4()
@@ -149,7 +150,9 @@ async def test_the_choices_are_the_palette_in_stored_order_with_the_count(
         return found
 
     monkeypatch.setattr(library_colours, 'photos_without_colours', count)
-    answer = await served.colour_choices(None, uuid.uuid4())  # type: ignore[arg-type]  # the fake count reads no session
+    answer = await served.colour_choices(
+        fake_session(), uuid.uuid4()
+    )  # the fake count reads no session
     assert [c.name for c in answer.colours] == list(palette.NAMES)
     assert [(c.label, c.swatch) for c in answer.colours] == [
         (c.label, c.swatch) for c in palette.PALETTE

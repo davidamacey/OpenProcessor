@@ -27,6 +27,7 @@ from src.schemas.curation.memories_profile import MemoriesProfileBody
 from src.services.library.memories import builder
 from src.services.library.memories.candidates import Candidate
 from src.services.library.memories.curate import curate
+from tests._fake_args import fake_producer
 
 
 if TYPE_CHECKING:
@@ -105,7 +106,9 @@ def _build(monkeypatch: pytest.MonkeyPatch, t: SimpleNamespace, outcomes: dict[s
     monkeypatch.setattr(builder, '_targets', fake_targets)
     monkeypatch.setattr(builder, '_write_one', write)
     return asyncio.run(
-        builder.build_kind(PROJECT, 'event', None, loaded=None, now=NOW, cancelled=lambda: False)  # type: ignore[arg-type]
+        builder.build_kind(
+            PROJECT, 'event', fake_producer(), loaded=None, now=NOW, cancelled=lambda: False
+        )
     )
 
 
@@ -159,7 +162,9 @@ def test_a_cancelled_build_retires_no_absent_memory(monkeypatch: pytest.MonkeyPa
 
     monkeypatch.setattr(builder, '_targets', fake_targets)
     result = asyncio.run(
-        builder.build_kind(PROJECT, 'event', None, loaded=None, now=NOW, cancelled=lambda: True)  # type: ignore[arg-type]
+        builder.build_kind(
+            PROJECT, 'event', fake_producer(), loaded=None, now=NOW, cancelled=lambda: True
+        )
     )
     assert result.finished is False
     assert dict(result.retired) == {}

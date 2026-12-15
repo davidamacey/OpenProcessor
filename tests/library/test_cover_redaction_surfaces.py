@@ -7,7 +7,7 @@ from __future__ import annotations
 import datetime as dt
 import uuid
 from types import SimpleNamespace
-from typing import Any
+from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
@@ -22,6 +22,14 @@ from src.services.library.memories import detail
 from src.services.library.people import listing
 from src.services.library.prints import served
 from src.services.privacy.redact_boxes import PhotoRedaction
+from tests._fake_args import fake_session
+
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+    from src.db.queries.item_filter.scope import FilterScope
+    from src.db.repos.meaning_reads import MeaningRow
 
 
 FACE = RedactBox(kind='face', style='blur', box=[0.1, 0.1, 0.3, 0.3])
@@ -115,7 +123,9 @@ async def test_the_covers_of_a_page_of_things_are_read_once_with_their_urls(
     monkeypatch.setattr(browse, 'covers_by_key', covers_by_key)
     monkeypatch.setattr(browse.query, 'build', lambda *_a, **_k: Built())
     rows = [SimpleNamespace(entity_key=k) for k in (1, 2, 3)]
-    got = await browse._covers(None, uuid.uuid4(), None, rows)  # type: ignore[arg-type]
+    got = await browse._covers(
+        fake_session(), uuid.uuid4(), cast('FilterScope', None), cast('Sequence[MeaningRow]', rows)
+    )
     assert asked == [[55, 56]], 'one read, for the covers that have a picture'
     assert got[1][1] == COVERED
     assert got[2][1].pending

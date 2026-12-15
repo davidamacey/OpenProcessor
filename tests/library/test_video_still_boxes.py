@@ -9,7 +9,7 @@ from __future__ import annotations
 import hashlib
 import uuid
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import numpy as np
 import pytest
@@ -37,6 +37,7 @@ from tests._fake_args import fake_job_context, fake_session
 
 if TYPE_CHECKING:
     from src.db.repos.video_frames import FrameWrite
+    from src.domain.frame_engine_detectors import PoseSpec
 
 
 CAR = StillBox('object', 'car', (0.1, 0.1, 0.5, 0.5), 0.9, track_no=2)
@@ -274,7 +275,7 @@ async def test_each_source_a_run_writes_gets_its_own_analyser(
 ) -> None:
     db, made = _db(monkeypatch)
     pose = SimpleNamespace(model='pose_model', to_json=lambda: {'model': 'pose_model'})
-    await db.open_boxes(_plan(_keeping(pose=True)), pose)  # type: ignore[arg-type]
+    await db.open_boxes(_plan(_keeping(pose=True)), cast('PoseSpec', pose))
     assert db.box_analysers is not None
     assert db.box_analysers.by_source == {'object': 11, 'pose': 12}
     assert made == [('video_objects', FACTS.default_detector), ('detector', 'pose_model')]
@@ -302,7 +303,7 @@ async def test_a_detect_off_run_has_no_object_analyser(monkeypatch: pytest.Monke
     held = FakeDb()
     held.inputs = inputs
     pose = SimpleNamespace(model='pose_model', to_json=dict)
-    await db.open_boxes(_plan(held), pose)  # type: ignore[arg-type]
+    await db.open_boxes(_plan(held), cast('PoseSpec', pose))
     assert db.box_analysers is not None
     assert set(db.box_analysers.by_source) == {'pose'}
 

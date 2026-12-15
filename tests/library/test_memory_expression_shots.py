@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import datetime as dt
 import uuid
-from typing import Any
+from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
@@ -13,6 +13,11 @@ from src.db.repos import library_memory_reads as reads
 from src.schemas.curation.memories_profile import MemoriesProfileBody
 from src.services.library import culling_profile, expressions_access
 from src.services.library.memories import shots
+from tests._fake_args import fake_session
+
+
+if TYPE_CHECKING:
+    from src.services.library.memories.eligibility import Eligibility
 
 
 PROJECT = uuid.UUID(int=3)
@@ -63,7 +68,9 @@ async def _run(
     monkeypatch.setattr(reads, 'face_traits', traits)
     monkeypatch.setattr(expressions_access, 'served', access)
     monkeypatch.setattr(shots, '_vectors', no_vectors)
-    pool = await shots.shots_of(_Session(), PROJECT, [1, 2], _Eligibility(), profile)  # type: ignore[arg-type]
+    pool = await shots.shots_of(
+        fake_session(_Session()), PROJECT, [1, 2], cast('Eligibility', _Eligibility()), profile
+    )
     return pool, read
 
 

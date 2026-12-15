@@ -14,6 +14,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 from src.services.curation.bulk_ingest.folder_scan import scan_folder, scan_library_media
+from tests._fake_args import fake_source_queue
 
 
 class _Queue:
@@ -46,7 +47,7 @@ def test_the_photo_pass_of_a_library_source_skips_an_edited_render(tmp_path: Pat
     queue = _Queue()
 
     scan_folder(
-        queue,  # type: ignore[arg-type]
+        fake_source_queue(queue),
         tmp_path,
         extensions=DEFAULT_EXTENSIONS,
         full=True,
@@ -61,7 +62,7 @@ def test_a_workspace_source_is_scanned_as_before(tmp_path: Path) -> None:
     _touch(tmp_path / 'IMG_E1234.HEIC')
     queue = _Queue()
 
-    scan_folder(queue, tmp_path, extensions=DEFAULT_EXTENSIONS, full=True)  # type: ignore[arg-type]
+    scan_folder(fake_source_queue(queue), tmp_path, extensions=DEFAULT_EXTENSIONS, full=True)
 
     assert len(queue.queued) == 2
 
@@ -118,7 +119,13 @@ def test_videos_and_gpx_never_reach_the_photo_queue(tmp_path: Path) -> None:
         _touch(tmp_path / name)
     queue = _Queue()
 
-    scan_folder(queue, tmp_path, extensions=DEFAULT_EXTENSIONS, full=True, skip=is_member_still)  # type: ignore[arg-type]
+    scan_folder(
+        fake_source_queue(queue),
+        tmp_path,
+        extensions=DEFAULT_EXTENSIONS,
+        full=True,
+        skip=is_member_still,
+    )
 
     assert [p.rsplit('/', 1)[1] for p in queue.queued] == ['a.jpg']
 

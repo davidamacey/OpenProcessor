@@ -9,7 +9,7 @@ from __future__ import annotations
 import asyncio
 import uuid
 from types import SimpleNamespace
-from typing import Any
+from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 from _video_analyse_fakes import ended
@@ -25,7 +25,11 @@ from src.db.repos.video_frames import (
     usable_appearance,
 )
 from src.services.library.video.analyse_job import _ended
-from tests._fake_args import fake_session
+from tests._fake_args import fake_session, fake_space_row
+
+
+if TYPE_CHECKING:
+    from src.services.library.video.analyse_job import Ports as JobPorts
 
 
 PROJECT = uuid.uuid4()
@@ -90,7 +94,7 @@ def _store(tracks: list[TrackWrite], spaces: WindowSpaces) -> StoredWindow:
 
 
 def _spaces(model: str | None = MODEL, *, track: Any = TRACK_SPACE) -> WindowSpaces:
-    return WindowSpaces(FRAME_SPACE, None, track, model)  # type: ignore[arg-type]
+    return WindowSpaces(fake_space_row(FRAME_SPACE), None, track, model)
 
 
 def test_a_track_with_an_appearance_writes_one_video_track_vector(
@@ -200,7 +204,7 @@ def test_the_wire_fields_become_the_tracks_vector_and_model() -> None:
     with_vector = ended(2)
     with_vector.appearance.extend([0.6, 0.8])
     with_vector.appearance_model = MODEL
-    tracks = asyncio.run(_ended(Ports(), [plain, with_vector]))  # type: ignore[arg-type]
+    tracks = asyncio.run(_ended(cast('JobPorts', Ports()), [plain, with_vector]))
     assert (tracks[0].appearance, tracks[0].appearance_model) == (None, None)
     assert tracks[1].appearance_model == MODEL
     assert tracks[1].appearance == pytest.approx([0.6, 0.8])
@@ -219,7 +223,7 @@ def test_nearest_is_bounded_and_refuses_a_k_outside_the_bound() -> None:
         with pytest.raises(ValueError, match='k must be'):
             asyncio.run(
                 video_track_vectors.nearest_tracks(
-                    None,  # type: ignore[arg-type]  # refused before the session is touched
+                    fake_session(),  # refused before the session is touched
                     PROJECT,
                     space,
                     '[1,0]',

@@ -14,7 +14,7 @@ from fastapi import HTTPException
 from src.config.library_plates import PLATE_VEHICLE_MIN_PX, VEHICLE_CLASSES
 from src.routers.curation import library_plate_text as routes
 from src.services.library import plate_text_estimate as estimate, plate_text_remove as remove
-from tests._fake_args import fake_session
+from tests._fake_args import error_code, fake_session
 
 
 PROJECT = uuid.UUID(int=5)
@@ -102,7 +102,7 @@ async def test_the_purge_route_answers_409_plate_text_still_on(
     with pytest.raises(HTTPException) as caught:
         await routes.post_plate_text_purge(fake_session(SimpleNamespace()))
     assert caught.value.status_code == 409
-    assert caught.value.detail['error'] == 'plate_text_still_on'  # type: ignore[index]
+    assert error_code(caught.value) == 'plate_text_still_on'
 
 
 _L = '/curation/projects/{project}/library/plate_text'

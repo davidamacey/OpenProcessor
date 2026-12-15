@@ -861,7 +861,7 @@ async def _place_line(monkeypatch: pytest.MonkeyPatch, row: dict[str, Any]) -> A
         return row
 
     monkeypatch.setattr(photo_detail.reads, 'place_row', place_row)
-    return await photo_detail.place_of(None, 1)  # type: ignore[arg-type]  # the read is replaced
+    return await photo_detail.place_of(fake_session(), 1)  # the read is replaced
 
 
 BASE_ROW: dict[str, Any] = {
@@ -979,7 +979,9 @@ def fetched(monkeypatch: pytest.MonkeyPatch) -> list[list[str]]:
 
 def test_the_install_job_downloads_loads_and_serves_each_phase(fetched: list[list[str]]) -> None:
     job = FakeJob({'countries': ['AT', 'FR']})
-    result = asyncio.run(points_job.run_points_job(job))  # type: ignore[arg-type]  # the used part of the context
+    result = asyncio.run(
+        points_job.run_points_job(fake_job_context(job))
+    )  # the used part of the context
     assert result == {'version': POINT_VERSION, 'loaded': 5, 'opened': 2}
     assert fetched[0][fetched[0].index('--countries') + 1] == 'AT,FR'
     phases = [phase for phase, _done, _total in job.seen]

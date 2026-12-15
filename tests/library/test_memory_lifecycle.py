@@ -9,7 +9,7 @@ import asyncio
 import datetime as dt
 import uuid
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 from _exclusion_worlds import _sql, add_june_photo
@@ -27,6 +27,7 @@ from tests._fake_args import fake_session
 
 if TYPE_CHECKING:
     from src.db.repos.photo_reads import PictureRef
+    from src.domain.memory_selection import Selection
 
 
 QUIET = 7
@@ -44,7 +45,7 @@ def _plan(kind: str, ended: dt.date) -> MemoryPlan:
         subtitle=None,
         mood='warm',
         score=0.5,
-        selection=None,  # type: ignore[arg-type]
+        selection=cast('Selection', None),
         chapter_titles=(),
         reasons=(),
     )

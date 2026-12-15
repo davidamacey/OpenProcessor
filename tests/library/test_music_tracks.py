@@ -347,7 +347,7 @@ def _audio_client(world: World, monkeypatch: pytest.MonkeyPatch) -> TestClient:
 
     monkeypatch.setattr(library_create, 'current_project_id', lambda: PROJECT)
     probe = FastAPI()
-    probe.add_exception_handler(RequestRejectedError, request_rejected_response)  # type: ignore[arg-type]
+    probe.exception_handler(RequestRejectedError)(request_rejected_response)
 
     @probe.get('/audio/{track_id}')
     async def audio(track_id: str) -> Any:

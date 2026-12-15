@@ -23,6 +23,7 @@ from src.routers.curation import library_videos
 from src.schemas.curation.library_organise import PhotoTile, TrashQuery
 from src.schemas.curation.library_trash import TrashPage, TrashTile
 from src.services.library import query, trash
+from tests._fake_args import fake_session, fake_uuid
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'db'))
@@ -268,5 +269,5 @@ def test_the_statistics_count_a_shown_video_once_as_a_video(
     monkeypatch.setattr(repo, 'video_totals', lambda *_a: one(repo.VideoTotals(6, 600)))
     monkeypatch.setattr(repo, 'added_per_day', lambda *_a: one([]))
     monkeypatch.setattr(settings, 'read_values', lambda *_a: one(SimpleNamespace(time_zone=None)))
-    body = asyncio.run(statistics.compute(None, None))  # type: ignore[arg-type]
+    body = asyncio.run(statistics.compute(fake_session(), fake_uuid()))
     assert (body['n_photos'], body['n_videos'], body['bytes_videos']) == (11, 6, 600)

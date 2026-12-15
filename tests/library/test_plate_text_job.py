@@ -16,7 +16,7 @@ from src.config.job_kinds import KINDS
 from src.domain.queue_words import STAGES
 from src.services.library import plate_job as job, plate_pass as passes
 from src.tasks.runtime.context import JobResult, Paused, Yield
-from tests._fake_args import fake_job_context
+from tests._fake_args import fake_job_context, fake_region_text_rules
 
 
 PROJECT = uuid.uuid4()
@@ -90,7 +90,7 @@ def world(monkeypatch: pytest.MonkeyPatch) -> _World:
         return w.installed
 
     async def make_plan(_s: Any) -> passes.Plan:
-        return passes.Plan(passes.LIBRARY_PLATE_PROFILE, object(), 1, 2)  # type: ignore[arg-type]
+        return passes.Plan(passes.LIBRARY_PLATE_PROFILE, fake_region_text_rules(object()), 1, 2)
 
     async def stage_on(_s: Any, _p: Any, kind: str, stage: str) -> bool:
         assert (kind, stage) == ('library', 'plates')

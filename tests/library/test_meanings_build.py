@@ -6,7 +6,7 @@ from __future__ import annotations
 import asyncio
 import json
 from types import SimpleNamespace
-from typing import Any
+from typing import TYPE_CHECKING, Any, cast
 
 import numpy as np
 import pytest
@@ -17,6 +17,11 @@ from src.domain.meanings import PhotoFacts, resolve_limits
 from src.domain.search_floor import phrase_floor
 from src.schemas.curation.meaning_set import MeaningSetBody
 from src.services.library.meanings import build, document, entities, phrases, status
+from tests._fake_args import fake_resolved_space, fake_session, fake_uuid
+
+
+if TYPE_CHECKING:
+    from src.services.embedding_spaces.text_towers import TextEncoding
 
 
 MODEL = 'pe_core_l14_336@1'
@@ -276,7 +281,7 @@ def test_with_no_limit_for_the_model_nothing_is_created_and_the_run_says_off(
     monkeypatch.setattr(build, '_current', current)
     monkeypatch.setattr(entities, 'sync', forbidden)
     monkeypatch.setattr(build.template, 'install', forbidden)
-    assert asyncio.run(build.start_run(SimpleNamespace())) == 'off'  # type: ignore[arg-type]
+    assert asyncio.run(build.start_run(fake_uuid(SimpleNamespace()))) == 'off'
 
 
 def test_a_library_with_no_document_gets_the_shipped_set_when_it_can_be_scored(
@@ -298,7 +303,7 @@ def test_a_library_with_no_document_gets_the_shipped_set_when_it_can_be_scored(
     monkeypatch.setattr(build, '_current', current)
     monkeypatch.setattr(build.template, 'install', install)
     monkeypatch.setattr(build, 'frame_space', space)
-    got = asyncio.run(build.prepare(SimpleNamespace()))  # type: ignore[arg-type]
+    got = asyncio.run(build.prepare(fake_uuid(SimpleNamespace())))
     assert installed == [True]
     assert not isinstance(got, str)
 
@@ -314,7 +319,7 @@ def test_a_library_with_no_document_and_a_model_the_set_cannot_score_stays_empty
 
     monkeypatch.setattr(build, '_current', current)
     monkeypatch.setattr(build.template, 'install', forbidden)
-    assert asyncio.run(build.prepare(SimpleNamespace())) == 'off'  # type: ignore[arg-type]
+    assert asyncio.run(build.prepare(fake_uuid(SimpleNamespace()))) == 'off'
 
 
 def test_a_text_model_this_deployment_cannot_encode_writes_nothing(
@@ -332,14 +337,17 @@ def test_a_text_model_this_deployment_cannot_encode_writes_nothing(
     monkeypatch.setattr(phrases, 'text_encoder', encoder)
     monkeypatch.setattr(phrases, 'encode', refuse)
     cur = _current(MODEL, limits={'beach': object()})
-    assert asyncio.run(build._encode(cur, SimpleNamespace())) == 'text_model_unavailable'  # type: ignore[arg-type]
+    assert (
+        asyncio.run(build._encode(cur, fake_resolved_space(SimpleNamespace())))
+        == 'text_model_unavailable'
+    )
 
 
 def test_an_id_that_is_not_a_photo_id_is_refused_before_anything_is_read() -> None:
     from src.core.exceptions import RequestRejectedError
 
     with pytest.raises(RequestRejectedError) as raised:
-        asyncio.run(build.start_build(None, SimpleNamespace(), ['not-an-id']))  # type: ignore[arg-type]
+        asyncio.run(build.start_build(fake_session(), fake_uuid(SimpleNamespace()), ['not-an-id']))
     assert raised.value.status_code == 422
 
 
@@ -358,7 +366,11 @@ def test_every_phrase_is_encoded_once_even_when_two_meanings_share_it(
 
     async def run() -> dict[str, np.ndarray]:
         monkeypatch.setattr(phrases, 'encode_query_text', lambda e, x, t, s: encode(e, t, s))
-        return await phrases.encode(object(), phrases.phrases_of(body), SimpleNamespace(dim=4))  # type: ignore[arg-type]
+        return await phrases.encode(
+            cast('TextEncoding', object()),
+            phrases.phrases_of(body),
+            fake_resolved_space(SimpleNamespace(dim=4)),
+        )
 
     got = asyncio.run(run())
     assert sorted(asked) == ['a beach', 'a beach again']
@@ -371,4 +383,10 @@ def test_a_phrase_vector_of_another_dimension_is_refused(monkeypatch: pytest.Mon
 
     monkeypatch.setattr(phrases, 'encode_query_text', encode)
     with pytest.raises(phrases.PhraseShapeError):
-        asyncio.run(phrases.encode(object(), ['a beach'], SimpleNamespace(dim=4)))  # type: ignore[arg-type]
+        asyncio.run(
+            phrases.encode(
+                cast('TextEncoding', object()),
+                ['a beach'],
+                fake_resolved_space(SimpleNamespace(dim=4)),
+            )
+        )

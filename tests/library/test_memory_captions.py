@@ -6,7 +6,7 @@ import asyncio
 import datetime as dt
 import uuid
 from types import SimpleNamespace
-from typing import Any
+from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
@@ -18,6 +18,10 @@ from src.services.library.meanings.document import LoadedSet
 from src.services.library.memories import captions
 from src.services.library.memories.store import MemoryPlan, chapter_rows
 from tests._fake_args import fake_session
+
+
+if TYPE_CHECKING:
+    from src.services.library.memories.candidates import Candidate
 
 
 TEMPLATES = load_templates('en')
@@ -128,7 +132,7 @@ def test_a_meaning_is_worded_by_its_title_family_not_its_name() -> None:
 
 def plan(titles: tuple[str, ...], caps: tuple[str | None, ...]) -> MemoryPlan:
     return MemoryPlan(
-        candidate=None,  # type: ignore[arg-type]
+        candidate=cast('Candidate', None),
         title='t',
         title_source='template',
         subtitle=None,

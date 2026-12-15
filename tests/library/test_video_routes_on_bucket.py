@@ -111,7 +111,7 @@ def client(world: Any, library_record: ProjectRecord) -> TestClient:
             yield
 
     app = FastAPI()
-    app.add_exception_handler(RequestRejectedError, request_rejected_response)  # type: ignore[arg-type]
+    app.exception_handler(RequestRejectedError)(request_rejected_response)
     deps = [Depends(bind)]
     app.add_api_route(
         '/videos/{image_id}/file', library_videos.get_video_file_route, dependencies=deps

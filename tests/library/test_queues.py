@@ -9,7 +9,7 @@ from __future__ import annotations
 import datetime as dt
 import uuid
 from types import SimpleNamespace
-from typing import Any
+from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 from fixtures.job_rows import insert_row, make_project, sql
@@ -26,6 +26,10 @@ from src.domain import queue_words as words
 from src.services.jobs import queue_controls as service
 from src.services.library import stage_runs
 from tests._fake_args import fake_session
+
+
+if TYPE_CHECKING:
+    from sqlalchemy.orm import Session as SaSession
 
 
 # --- the closed lists -------------------------------------------------------------------------
@@ -102,7 +106,7 @@ def test_a_stage_names_a_real_job_a_held_queue_and_a_ledger_kind() -> None:
 async def test_a_queue_that_cannot_be_held_is_not_found(queue: str) -> None:
     for act in (service.pause_queue, service.resume_queue):
         with pytest.raises(RequestRejectedError) as refused:
-            await act(None, uuid.uuid4(), queue)  # type: ignore[arg-type]
+            await act(fake_session(), uuid.uuid4(), queue)
         assert refused.value.status_code == 404
 
 
@@ -239,9 +243,11 @@ def test_a_job_read_for_a_project_carries_the_project_predicate() -> None:
             statements.append(str(statement))
             return Result()
 
-    assert jobs_repo.get(Session(), uuid.uuid4(), project_id=uuid.uuid4()) is None  # type: ignore[arg-type]
+    assert (
+        jobs_repo.get(cast('SaSession', Session()), uuid.uuid4(), project_id=uuid.uuid4()) is None
+    )
     assert 'jobs.project_id = ' in statements[0]
-    jobs_repo.get(Session(), uuid.uuid4())  # type: ignore[arg-type]
+    jobs_repo.get(cast('SaSession', Session()), uuid.uuid4())
     assert (
         'jobs.project_id' not in statements[1].split('WHERE')[1]
     )  # the claim and the reaper read by id

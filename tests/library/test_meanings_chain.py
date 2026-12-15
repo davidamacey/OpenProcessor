@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from src.services.library.meanings import chain
-from tests._fake_args import fake_job_context
+from tests._fake_args import fake_job_context, fake_run
 
 
 if TYPE_CHECKING:
@@ -202,7 +202,7 @@ async def test_a_photo_that_arrives_while_the_build_runs_is_taken_by_the_same_jo
 
     built = _drain_world(monkeypatch, [[[1, 2]], [[3]], []], {1: 2, 3: 1})
 
-    totals = await build.drain(object(), None, _Ctx())  # type: ignore[arg-type]
+    totals = await build.drain(fake_run(object()), None, fake_job_context(_Ctx()))
 
     assert built == [[1, 2], [3]]
     assert totals.photos == 3
@@ -217,7 +217,7 @@ async def test_a_pass_that_closes_nothing_ends_the_job_so_a_photo_with_no_vector
     reads = [[[9]]] * 50  # a photo with no vector is on the work list at every read
     built = _drain_world(monkeypatch, reads, {9: 0})
 
-    totals = await build.drain(object(), None, _Ctx())  # type: ignore[arg-type]
+    totals = await build.drain(fake_run(object()), None, fake_job_context(_Ctx()))
 
     assert built == [[9]]
     assert totals.photos == 0
@@ -231,6 +231,6 @@ async def test_a_job_that_names_its_photos_reads_the_work_list_once(
 
     built = _drain_world(monkeypatch, [[[1]], [[2]]], {1: 1, 2: 1})
 
-    await build.drain(object(), [1], _Ctx())  # type: ignore[arg-type]
+    await build.drain(fake_run(object()), [1], fake_job_context(_Ctx()))
 
     assert built == [[1]]

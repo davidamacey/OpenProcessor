@@ -17,7 +17,7 @@ from src.routers.curation import library_photos
 from src.schemas.curation.library_organise import FileRole
 from src.services.library import member_files
 from src.services.library.member_files import find_member_file, media_type_of
-from tests._fake_args import fake_session
+from tests._fake_args import error_code, fake_session
 
 
 class _Store:
@@ -135,7 +135,7 @@ async def test_a_gone_file_is_the_typed_404_and_a_present_one_is_sent_inline(
     with pytest.raises(HTTPException) as caught:
         await library_photos.get_member_file('a' * 32, 'raw', 0)
     assert caught.value.status_code == 404
-    assert caught.value.detail['error'] == 'source_missing'  # type: ignore[index]
+    assert error_code(caught.value) == 'source_missing'
 
     target['path'] = present
     response = await library_photos.get_member_file('a' * 32, 'edited', 0)
@@ -183,7 +183,7 @@ async def test_a_file_of_the_store_is_named_to_the_front_when_the_store_holds_it
     if not present:
         with pytest.raises(HTTPException) as caught:
             await library_photos.get_member_file('a' * 32, 'motion', 0)
-        assert caught.value.detail['error'] == 'source_missing'  # type: ignore[index]
+        assert error_code(caught.value) == 'source_missing'
         return
     response = await library_photos.get_member_file('a' * 32, 'motion', 0)
     assert asked == [key]

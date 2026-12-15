@@ -10,7 +10,7 @@ from __future__ import annotations
 import datetime as dt
 import os
 import uuid
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
@@ -155,7 +155,7 @@ def test_a_bucket_root_is_measured_from_its_listing_and_its_free_space_is_not_kn
     rows = [repo.OriginalBytes('store', '', 'photos', 50)]
     body = storage_use.measure(
         storage_use.Inputs(rows, {}, PROJECT_KEY),
-        Bucket(),  # type: ignore[arg-type]
+        cast('RootedStore', Bucket()),
         paths,
         budget_s=100,
         clock=_Clock(),

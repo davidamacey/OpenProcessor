@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import datetime as dt
-from typing import TYPE_CHECKING, cast, get_args
+from typing import TYPE_CHECKING, Any, cast, get_args
 
 import pytest
 
@@ -22,11 +22,11 @@ if TYPE_CHECKING:
 
 
 def row(**kw: object) -> AnalysisRow:
-    base: dict[str, object] = {
+    base: dict[str, Any] = {
         'analysed_at': None, 'analysed_to_s': None, 'duration_s': 600.0, 'state': 'pending', 'reason': None,
         'poster_t_s': None,
     }  # fmt: skip
-    return AnalysisRow(**{**base, **kw})  # type: ignore[arg-type]
+    return AnalysisRow(**{**base, **kw})
 
 
 @pytest.mark.parametrize(
@@ -59,8 +59,8 @@ def test_the_backlog_line_is_the_one_the_wire_example_shows() -> None:
         ({'analysed': False, 'started': False, 'ledger_state': 'pending', 'on': True}, 'waiting'),
     ],
 )
-def test_the_state_of_an_analysis(kw: dict[str, object], state: str) -> None:
-    assert analysis_state(**kw) == state  # type: ignore[arg-type]
+def test_the_state_of_an_analysis(kw: dict[str, Any], state: str) -> None:
+    assert analysis_state(**kw) == state
 
 
 def test_a_video_is_covered_by_whole_windows_of_a_minute() -> None:

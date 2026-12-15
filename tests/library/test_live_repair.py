@@ -22,7 +22,7 @@ from src.domain.gps_track import AudioStreamFacts, FileTracks, StreamFacts, Vide
 from src.services.library.metadata import scan
 from src.services.library.metadata.bundles import Linked
 from src.services.library.metadata.scan import MediaEntry, ScanCounts, VideoRead
-from tests._fake_args import fake_job_context
+from tests._fake_args import fake_job_context, fake_photo_path_client
 
 
 if TYPE_CHECKING:
@@ -105,7 +105,7 @@ class _World:
         entry = MediaEntry(file, 900, file.stat().st_mtime_ns)
         await scan._scan_videos(
             fake_job_context(SimpleNamespace(session=_session, job_id=JOB)),
-            object(),  # type: ignore[arg-type]
+            fake_photo_path_client(object()),
             uuid.uuid4(),
             1,
             'store',

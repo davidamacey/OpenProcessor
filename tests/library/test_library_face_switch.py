@@ -16,7 +16,7 @@ import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 from _route_helpers import api_routes
@@ -37,6 +37,10 @@ from tests._fake_args import fake_job_context, fake_session
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
+
+    from src.db.repos.settings import SettingsRow
+    from src.services.curation.dataset_import.job import IngestRuntime
+    from src.services.periodic.runner import TickProject
 
 PROJECT = uuid.UUID(int=11)
 BASE = '/curation/projects/{project}/library/people'
@@ -176,9 +180,9 @@ async def test_no_photo_waits_for_faces_in_a_library_that_is_off(
 
     monkeypatch.setattr(assign_tick.person_faces, 'pending_photos', pending)
     project = SimpleNamespace(id=PROJECT)
-    assert await assign_tick.has_pending(project) is False  # type: ignore[arg-type]
+    assert await assign_tick.has_pending(cast('TickProject', project)) is False
     _values(monkeypatch, assign_tick, ON)
-    assert await assign_tick.has_pending(project) is True  # type: ignore[arg-type]
+    assert await assign_tick.has_pending(cast('TickProject', project)) is True
 
 
 # --- the purge ------------------------------------------------------------------------------------
@@ -429,7 +433,7 @@ def _stored_with(values: settings.LibraryValues, kind: Any) -> Any:
     return StoredProcessing(
         stored_choice(kind, None, allowed=faces_switch(True), on=faces_switch(faces)),
         1,
-        row,  # type: ignore[arg-type]
+        cast('SettingsRow | None', row),
     )
 
 
@@ -589,7 +593,9 @@ async def test_the_dataset_import_of_a_library_reads_that_librarys_switch(
     monkeypatch.setattr(import_job, 'get_class_registry', lambda: _snapshot_registry())
     runtime = SimpleNamespace(pool=object(), engine=object(), pe_encoder=object())
     with bind_project(dataclasses.replace(library_record, id=PROJECT)):
-        service = await import_job._import_service(runtime, need_detector=True)  # type: ignore[arg-type]
+        service = await import_job._import_service(
+            cast('IngestRuntime', runtime), need_detector=True
+        )
     assert service.recipe.library_values == OFF
     assert seen == [PROJECT]
 
@@ -613,7 +619,9 @@ async def test_the_dataset_import_of_a_workspace_is_unchanged(
     monkeypatch.setattr(import_job, 'get_class_registry', lambda: _snapshot_registry())
     runtime = SimpleNamespace(pool=object(), engine=object(), pe_encoder=object())
     with bind_project(dataclasses.replace(workspace_record, id=PROJECT)):
-        service = await import_job._import_service(runtime, need_detector=True)  # type: ignore[arg-type]
+        service = await import_job._import_service(
+            cast('IngestRuntime', runtime), need_detector=True
+        )
     assert service.recipe.route == 'curation_ingest'
     assert service.recipe.library_values == settings.LibraryValues()
     assert seen == [PROJECT]  # only its processing choice is read

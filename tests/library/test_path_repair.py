@@ -17,7 +17,7 @@ import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -242,7 +242,7 @@ def _wire_job(
         assert isinstance(subject, runner.SupersededPhotos)
         assert reach_copies is False
         erased.append(subject.keys)
-        return SimpleNamespace(n_photos=len(subject.keys))  # type: ignore[return-value]
+        return cast('runner.ErasureResult', SimpleNamespace(n_photos=len(subject.keys)))
 
     @asynccontextmanager
     async def bound(_ctx: Any) -> AsyncIterator[uuid.UUID]:

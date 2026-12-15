@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import uuid
-from typing import Any
+from typing import Any, cast, get_args
 
 import pytest
 from pydantic import ValidationError
@@ -142,7 +142,8 @@ def test_the_detail_serves_no_face_score() -> None:
         'photos',
         'next_cursor',
     }
-    tile = set(OperationDetail.model_fields['photos'].annotation.__args__[0].model_fields)  # type: ignore[union-attr]
+    photos = OperationDetail.model_fields['photos'].annotation
+    tile = set(get_args(cast('Any', photos))[0].model_fields)
     assert not {n for n in tile if 'score' in n or 'smile' in n or 'eyes' in n or 'face' in n}
 
 

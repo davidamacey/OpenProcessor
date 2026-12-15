@@ -22,6 +22,7 @@ from src.schemas.curation.library_search import ColourPhotos, ColourPhotosQuery
 from src.services.curation.list_cursor import decode_cursor_state, encode_cursor
 from src.services.library import colours as served, list_pages, query, timeline
 from src.services.library.scope import require_library
+from tests._fake_args import fake_session
 
 
 PROJECT = uuid.uuid4()
@@ -111,7 +112,9 @@ def test_the_route_is_a_library_only_get_that_answers_a_counted_page_of_tiles() 
 
 def test_an_unknown_colour_is_422_and_names_the_served_colours() -> None:
     with pytest.raises(HTTPException) as refused:
-        asyncio.run(library_search.get_colour_photos('teal', None, ColourPhotosQuery()))  # type: ignore[arg-type]  # refused before the session is read
+        asyncio.run(
+            library_search.get_colour_photos('teal', fake_session(), ColourPhotosQuery())
+        )  # refused before the session is read
     assert refused.value.status_code == 422
     assert SERVED_NAMES in str(refused.value.detail)
 
@@ -119,7 +122,9 @@ def test_an_unknown_colour_is_422_and_names_the_served_colours() -> None:
 def test_a_colour_term_beside_the_colour_of_the_path_is_refused() -> None:
     with pytest.raises(ValueError, match=COLOUR_IN_PATH):
         asyncio.run(
-            served.ranked_photos(None, PROJECT, 'red', ColourPhotosQuery(colour=['blue']))  # type: ignore[arg-type]  # refused before the session is read
+            served.ranked_photos(
+                fake_session(), PROJECT, 'red', ColourPhotosQuery(colour=['blue'])
+            )  # refused before the session is read
         )
 
 
@@ -154,14 +159,16 @@ def test_a_colour_list_is_counted_by_its_join_never_from_the_library_summary() -
     """The summary knows the library's months, not one colour's photos: ``None`` sends the count to the
     statement with the order's join (the session is never read)."""
     spec = query.ListSpec(LibraryFilterSpec(), 'colour', order_key=RED)
-    assert asyncio.run(query._summary_count(None, SCOPE, spec)) is None  # type: ignore[arg-type]  # not read
+    assert asyncio.run(query._summary_count(fake_session(), SCOPE, spec)) is None  # not read
 
 
 def test_the_list_is_read_by_the_colour_order_and_counted_with_its_join(
     reads: list[dict[str, Any]],
 ) -> None:
     q = ColourPhotosQuery(taken_from='2019-01-01', limit=50, cursor='abc')
-    page = asyncio.run(served.ranked_photos(None, PROJECT, 'red', q))  # type: ignore[arg-type]  # the fakes read no session
+    page = asyncio.run(
+        served.ranked_photos(fake_session(), PROJECT, 'red', q)
+    )  # the fakes read no session
     assert (page.colour, page.next_cursor, page.photos) == ('red', 'next', [])
     [call] = reads
     assert (call['cursor'], call['limit']) == ('abc', 50)

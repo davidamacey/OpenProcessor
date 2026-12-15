@@ -34,6 +34,7 @@ from src.domain.gps_track import (
 from src.services.curation.bulk_ingest.folder_scan import MediaEntry
 from src.services.library.metadata import scan
 from src.services.library.metadata.scan import VideoRead, read_videos, video_row
+from tests._fake_args import present
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'db'))
@@ -138,7 +139,7 @@ def test_a_video_row_holds_the_storage_key_the_streams_and_the_clock() -> None:
     assert row.end_utc == START + timedelta(seconds=12.5)
     assert row.has_track is True
     assert row.capture is not None
-    assert row.capture['offset_source'] == 'track_utc_delta'
+    assert present(row.capture)['offset_source'] == 'track_utc_delta'
     assert row.capture['location']['latitude'] == 48.123456
 
 
@@ -170,15 +171,15 @@ def test_a_video_stored_by_an_older_track_reader_is_not_unchanged(tmp_path: Path
 
 
 def test_the_policy_shapes_the_capture_of_a_video_row() -> None:
-    assert video_row(KEY, 1, _read(), 'drop').capture['location'] is None  # type: ignore[index]
-    coarse = video_row(KEY, 1, _read(), 'store_coarse').capture['location']  # type: ignore[index]
+    assert present(video_row(KEY, 1, _read(), 'drop').capture)['location'] is None
+    coarse = present(present(video_row(KEY, 1, _read(), 'store_coarse').capture)['location'])
     assert coarse['latitude'] == pytest.approx(48.12)
 
 
 def test_a_floating_time_without_a_track_has_no_start_and_no_end() -> None:
     row = video_row(KEY, 1, _read([]), 'store')
     assert (row.start_utc, row.end_utc, row.has_track) == (None, None, False)
-    assert row.capture['offset_source'] == 'none'  # type: ignore[index]
+    assert present(row.capture)['offset_source'] == 'none'
 
 
 def test_a_video_without_streams_has_null_stream_columns() -> None:
@@ -201,7 +202,7 @@ async def test_a_failed_capture_read_is_a_failure_not_a_row() -> None:
     reads = await read_videos(cast('Any', client), [('a', 1), ('b', 2), ('c', 3)])
 
     assert [type(r).__name__ for r in reads] == ['PhotoPathError', 'PhotoPathError', 'VideoRead']
-    assert [r.kind for r in reads[:2]] == ['failed', 'not_found']  # type: ignore[union-attr]
+    assert [r.kind for r in reads[:2] if isinstance(r, PhotoPathError)] == ['failed', 'not_found']
     assert client.capture_calls == [['a', 'b', 'c']], 'one capture call for the chunk'
     assert client.track_calls == [('c', 3)], 'the tracks call is made only for a video that read'
 

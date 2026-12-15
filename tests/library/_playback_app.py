@@ -110,7 +110,7 @@ def build(
             yield
 
     app: FastAPI = sign_in(FastAPI())
-    app.add_exception_handler(RequestRejectedError, request_rejected_response)  # type: ignore[arg-type]
+    app.exception_handler(RequestRejectedError)(request_rejected_response)
     deps = [Depends(bind), Depends(require_library)]
     app.add_api_route(
         '/videos/{image_id}/playback',

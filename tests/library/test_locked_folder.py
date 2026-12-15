@@ -56,6 +56,7 @@ from src.services import core_search
 from src.services.accounts import AccountRefusalError, locked_access
 from src.services.curation import image_serving
 from src.services.library import annotations as photo_acts, exclusion_filters, query
+from tests._fake_args import present
 
 
 if TYPE_CHECKING:
@@ -432,9 +433,9 @@ def test_a_move_out_reads_the_folder_and_every_other_act_leaves_it_alone() -> No
 
 def test_a_move_out_by_filter_walks_the_locked_list_not_the_default_one() -> None:
     selection = LibrarySelection(filter=LibraryFilter())
-    assert query._filter_spec(selection, None).filter.visibility == 'default'  # type: ignore[union-attr]
-    assert query._filter_spec(selection, None, 'list').filter.visibility == 'locked'  # type: ignore[union-attr]
-    assert query._filter_spec(selection, None, 'with').filter.visibility == 'default'  # type: ignore[union-attr]
+    assert present(query._filter_spec(selection, None)).filter.visibility == 'default'
+    assert present(query._filter_spec(selection, None, 'list')).filter.visibility == 'locked'
+    assert present(query._filter_spec(selection, None, 'with')).filter.visibility == 'default'
 
 
 def test_the_wire_cannot_ask_for_the_locked_list_as_a_filter_choice() -> None:

@@ -27,6 +27,7 @@ from src.services.library.video.register import (
     new_photo,
     register_videos,
 )
+from tests._fake_args import fake_session, fake_uuid
 
 
 if TYPE_CHECKING:
@@ -135,7 +136,9 @@ def calls(monkeypatch: pytest.MonkeyPatch) -> _Calls:
 
 
 async def _register(videos: list[VideoToRegister]) -> list[register.Registered]:
-    return await register_videos(None, None, 1, videos, source='media_scan', policy='store')  # type: ignore[arg-type]
+    return await register_videos(
+        fake_session(), fake_uuid(), 1, videos, source='media_scan', policy='store'
+    )
 
 
 @pytest.mark.asyncio
@@ -282,7 +285,7 @@ def pairing(monkeypatch: pytest.MonkeyPatch) -> _Pairing:
 async def test_a_registered_clip_becomes_the_member_of_its_still_and_is_handed_back_as_an_item(
     pairing: _Pairing,
 ) -> None:
-    got = await bundles.adopt_clips(None, None, 1, [(7, 'source/trip/IMG_1.heic')])  # type: ignore[arg-type]
+    got = await bundles.adopt_clips(fake_session(), fake_uuid(), 1, [(7, 'source/trip/IMG_1.heic')])
 
     assert (got.clips, got.registered) == (1, (55,))
     assert [(m.photo_key, m.role, m.storage_key, m.size_bytes) for m in pairing.members] == [
@@ -297,7 +300,7 @@ async def test_a_registered_clip_becomes_the_member_of_its_still_and_is_handed_b
 async def test_a_clip_whose_time_does_not_match_stays_an_item(pairing: _Pairing) -> None:
     pairing.clip_taken = '2023-10-10T15:00:00'
 
-    got = await bundles.adopt_clips(None, None, 1, [(7, 'source/trip/IMG_1.heic')])  # type: ignore[arg-type]
+    got = await bundles.adopt_clips(fake_session(), fake_uuid(), 1, [(7, 'source/trip/IMG_1.heic')])
 
     assert (got.clips, got.registered) == (0, ())
     assert pairing.members == []

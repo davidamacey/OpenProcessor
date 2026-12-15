@@ -26,7 +26,7 @@ from src.schemas.curation.library_people import PeopleQuery, PersonPatch
 from src.services.library.exclusion_filters import ViewFilter
 from src.services.library.people import edits, listing
 from src.services.record.human import undo_gallery_operation
-from tests._fake_args import fake_session
+from tests._fake_args import fake_gallery_seen, fake_session
 
 
 if TYPE_CHECKING:
@@ -236,15 +236,17 @@ async def test_a_pin_past_the_limit_is_refused_with_its_sentence_and_an_unpin_ne
 
     refusing = edits._pinning(PROJECT, drafts, pin=True)
     with pytest.raises(RequestRejectedError) as raised:
-        await refusing(object(), 'op-1')  # type: ignore[arg-type]
+        await refusing(fake_session(object()), 'op-1')
     assert raised.value.status_code == 422
     assert raised.value.detail['message'] == words.pin_limit(reads.PINNED_MAX)
     assert calls == ['lock', 'count']  # the lock is taken before the count is read
-    assert await edits._pinning(PROJECT, drafts, pin=False)(object(), 'op-1') is not None  # type: ignore[arg-type]
+    assert (
+        await edits._pinning(PROJECT, drafts, pin=False)(fake_session(object()), 'op-1') is not None
+    )
 
     calls_one_less = _held(monkeypatch, reads.PINNED_MAX - 1)
-    builder = await edits._pinning(PROJECT, drafts, pin=True)(object(), 'op-1')  # type: ignore[arg-type]
-    assert builder(None) == []  # type: ignore[arg-type]
+    builder = await edits._pinning(PROJECT, drafts, pin=True)(fake_session(object()), 'op-1')
+    assert builder(fake_gallery_seen()) == []
     assert calls_one_less == ['lock', 'count']
 
 
@@ -254,7 +256,7 @@ async def test_an_unpin_and_an_edit_without_a_pin_take_no_lock_and_never_hit_the
 ) -> None:
     calls = _held(monkeypatch, reads.PINNED_MAX)
     for pin in (False, None):
-        await edits._pinning(PROJECT, lambda _op: [], pin=pin)(object(), 'op-1')  # type: ignore[arg-type]
+        await edits._pinning(PROJECT, lambda _op: [], pin=pin)(fake_session(object()), 'op-1')
     assert calls == []
 
 
@@ -289,7 +291,7 @@ async def test_the_patch_writes_one_pin_claim_on_the_person_in_the_person_edit_o
     (claim,) = builder(None)
     assert isinstance(claim, ClaimDraft)
     assert claim.kind.value == 'person_pinned_set'
-    assert claim.payload.pinned is True  # type: ignore[attr-defined]
+    assert claim.payload.model_dump()['pinned'] is True
 
 
 # --- on a real library (pending the wave run) -------------------------------------------------------

@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from src.services.library.meanings import build, document, template
+from tests._fake_args import fake_uuid
 
 
 if TYPE_CHECKING:
@@ -142,7 +143,7 @@ async def test_the_build_refreshes_the_copy_before_it_reads_the_model(
 
     monkeypatch.setattr(build, '_current', current)
     monkeypatch.setattr(template, 'refresh_unedited', refresh)
-    assert await build.prepare(None) == 'off'  # type: ignore[arg-type]
+    assert await build.prepare(fake_uuid()) == 'off'
     assert reads == ['read', f'refresh {MODEL}', 'read']
 
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import uuid
+from typing import Any
 
 import pytest
 
@@ -19,8 +20,8 @@ def _where(f: LibraryFilterSpec, scope: LibraryScope) -> str:
     return ' AND '.join(query.build(scope, query.ListSpec(f)).where)
 
 
-def _scope(**kw: object) -> LibraryScope:
-    return LibraryScope(project_id=PROJECT, **kw)  # type: ignore[arg-type]
+def _scope(**kw: Any) -> LibraryScope:
+    return LibraryScope(project_id=PROJECT, **kw)
 
 
 def test_a_collapsed_list_keeps_unstacked_photos_and_the_top_of_each_stack() -> None:

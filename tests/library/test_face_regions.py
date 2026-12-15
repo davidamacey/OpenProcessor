@@ -49,8 +49,10 @@ def capture(*regions: dict[str, Any]) -> CaptureMetadata:
     return CaptureMetadata(exif_status='ok', face_regions=list(regions))
 
 
-def face(photo_key: int, key: int, bbox: tuple[float, ...], state: str | None = None) -> FaceRow:
-    return FaceRow(photo_key, key, uuid.uuid5(PROJECT, f'face{key}'), bbox, state, None)  # type: ignore[arg-type]
+def face(
+    photo_key: int, key: int, bbox: tuple[float, float, float, float], state: str | None = None
+) -> FaceRow:
+    return FaceRow(photo_key, key, uuid.uuid5(PROJECT, f'face{key}'), bbox, state, None)
 
 
 # the box of region('Alice', 0.25): centre (0.25, 0.3), 0.1 x 0.2

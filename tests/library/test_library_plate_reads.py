@@ -18,7 +18,7 @@ from src.routers.curation import library_plate_text as routes
 from src.schemas.curation.library_photo_plate_text import PlateTextCorrection, PlateTextDraw
 from src.services.curation.plate_text_mode import PlateTextOffError
 from src.services.library import plate_readings as served
-from tests._fake_args import fake_session
+from tests._fake_args import error_code, fake_session
 
 
 IMAGE_ID = uuid.UUID(int=7).hex
@@ -184,7 +184,7 @@ async def test_every_route_is_400_plate_text_off_while_the_mode_is_off(
         for call in calls:
             refused = await _refused(call)
             assert refused.status_code == 400
-            assert refused.detail['error'] == 'plate_text_off'  # type: ignore[index]
+            assert error_code(refused) == 'plate_text_off'
     assert stubbed['writes'] == []
 
 
@@ -220,7 +220,7 @@ async def test_a_text_the_rules_refuse_is_422_and_writes_nothing(
                 fake_session(SimpleNamespace()),
             )
         )
-    assert (refused.status_code, refused.detail['error']) == (422, code)  # type: ignore[index]
+    assert (refused.status_code, error_code(refused)) == (422, code)
     assert stubbed['writes'] == []
 
 
@@ -243,7 +243,7 @@ async def test_a_box_the_vehicle_does_not_hold_is_404_reading_not_found(
             ),
         ):
             refused = await _refused(call)
-            assert (refused.status_code, refused.detail['error']) == (404, 'reading_not_found')  # type: ignore[index]
+            assert (refused.status_code, error_code(refused)) == (404, 'reading_not_found')
     assert stubbed['writes'] == []
 
 
@@ -279,7 +279,7 @@ async def test_a_drawn_plate_outside_its_vehicle_is_422_and_writes_nothing(
         refused = await _refused(
             routes.post_photo_plate_text(IMAGE_ID, body, fake_session(SimpleNamespace()))
         )
-    assert (refused.status_code, refused.detail['error']) == (422, 'box_outside_vehicle')  # type: ignore[index]
+    assert (refused.status_code, error_code(refused)) == (422, 'box_outside_vehicle')
     assert stubbed['writes'] == []
 
 
@@ -293,7 +293,7 @@ async def test_a_photo_with_no_vehicle_takes_no_drawn_plate(
         refused = await _refused(
             routes.post_photo_plate_text(IMAGE_ID, body, fake_session(SimpleNamespace()))
         )
-    assert (refused.status_code, refused.detail['error']) == (422, 'box_outside_vehicle')  # type: ignore[index]
+    assert (refused.status_code, error_code(refused)) == (422, 'box_outside_vehicle')
     assert stubbed['writes'] == []
 
 

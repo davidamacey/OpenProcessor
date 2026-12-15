@@ -14,7 +14,7 @@ import os
 import uuid
 import zipfile
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
@@ -40,6 +40,8 @@ from tests.library._zip_world import (
 
 if TYPE_CHECKING:
     from pathlib import Path
+
+    from src.clients.storage.roots import RootedStore
 
 
 # --- the words and the policy cap ---------------------------------------------------------------
@@ -401,7 +403,7 @@ def test_the_expiry_removes_only_what_is_older_than_72_hours(tmp_path: Path) -> 
     now = NOW.timestamp()
     for path, hours in ((old, 73), (new, 71), (left, 100), (other, 100)):
         os.utime(path, (now - hours * 3600, now - hours * 3600))
-    assert zip_export.expire_files(PROJECT_KEY, now, store=store) == 2  # type: ignore[arg-type]
+    assert zip_export.expire_files(PROJECT_KEY, now, store=cast('RootedStore', store)) == 2
     assert not old.exists()
     assert not left.exists()
     assert new.exists()

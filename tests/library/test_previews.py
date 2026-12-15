@@ -11,6 +11,7 @@ from fastapi import HTTPException
 
 from src.routers.curation import library_photos
 from src.services.curation.derived_files import DerivedBusyError, DerivedPhoto
+from tests._fake_args import error_code
 
 
 if TYPE_CHECKING:
@@ -118,4 +119,4 @@ async def test_a_photo_whose_original_is_gone_is_the_typed_404(
     with pytest.raises(HTTPException) as caught:
         await library_photos.get_photo_preview(IMAGE)
     assert caught.value.status_code == 404
-    assert caught.value.detail['error'] == 'source_missing'  # type: ignore[index]
+    assert error_code(caught.value) == 'source_missing'

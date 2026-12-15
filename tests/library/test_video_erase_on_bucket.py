@@ -22,6 +22,7 @@ from src.domain.derived_keys import raw_preview_path
 from src.domain.storage_keys import raw_preview_key
 from src.services.erasure.files import RAW_PREVIEW, split_entries
 from src.services.library.video import cache
+from tests._fake_args import fake_sessionmaker
 
 
 if TYPE_CHECKING:
@@ -89,7 +90,7 @@ def test_the_sweep_of_videos_without_a_row_empties_their_folders_on_a_bucket(
     monkeypatch.setattr(cache, 'deployment_tx', tx)
     monkeypatch.setattr(cache.repo, 'project_keys', project_keys)
     monkeypatch.setattr(cache.repo, 'videos_without_row', without_row)
-    cleared = asyncio.run(cache.reap_orphans(lambda: session(), store=store))  # type: ignore[arg-type]
+    cleared = asyncio.run(cache.reap_orphans(fake_sessionmaker(lambda: session()), store=store))
     assert cleared == 1
     assert not [k for k in client.objects if ERASED.hex in k]
     assert [k for k in client.objects if KEPT.hex in k]

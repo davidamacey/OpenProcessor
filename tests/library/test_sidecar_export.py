@@ -33,7 +33,7 @@ from src.services.erasure import files
 from src.services.library import export_tags
 from src.services.library.metadata import sidecars
 from src.tasks.runtime.context import JobResult, Paused
-from tests._fake_args import fake_job_context
+from tests._fake_args import fake_job_context, fake_session, fake_uuid
 
 
 def _naive(year: int, month: int, day: int, hour: int, minute: int, second: int) -> dt.datetime:
@@ -48,7 +48,7 @@ ORIGIN = '6f1d0c1e-2b0a-4c53-9a53-0d5f4b7c9e11'
 
 
 def _tags(**over: object) -> dict[str, list[str]]:
-    base: dict[str, object] = {
+    base: dict[str, Any] = {
         'origin': ORIGIN,
         'taken_local': LOCAL,
         'taken_utc': UTC,
@@ -61,7 +61,7 @@ def _tags(**over: object) -> dict[str, list[str]]:
         'location_policy': 'store',
     }
     base.update(over)
-    return sidecar_tags(**base)  # type: ignore[arg-type]
+    return sidecar_tags(**base)
 
 
 def test_every_field_is_a_tag_value_in_the_form_exiftool_takes() -> None:
@@ -209,7 +209,7 @@ async def test_a_sidecar_beside_the_original_is_refused_and_starts_no_job(
     monkeypatch.setattr(sidecars, 'start_job', no_job)
     body = SidecarExportRequest(destination='beside_original')
     with pytest.raises(RequestRejectedError) as refused:
-        await sidecars.start_export(object(), object(), body)  # type: ignore[arg-type]
+        await sidecars.start_export(fake_session(object()), fake_uuid(object()), body)
     assert refused.value.status_code == 409
     assert refused.value.detail['error'] == 'sidecars_beside_disabled'
 

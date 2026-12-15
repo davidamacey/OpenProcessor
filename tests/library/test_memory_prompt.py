@@ -12,7 +12,7 @@ import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import httpx
 import pytest
@@ -32,6 +32,9 @@ from tests._fake_args import fake_session
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
+
+    from src.db.queries.keyset import SortSpec
+    from src.services.library.memories.from_prompt import TextTower
 
 PROJECT = uuid.UUID(int=7)
 DAY = dt.date(2026, 6, 4)
@@ -112,8 +115,8 @@ class World:
         def build(_scope: Any, spec: Any, **_k: Any) -> Any:
             self.built_with.append(spec.rule)
             if spec.rule is None:
-                return BuiltList(('VIEW_TEST',), {}, None, ())  # type: ignore[arg-type]
-            return BuiltList(('VIEW_TEST', 'RULE_TEST'), {'prm_1': 'x'}, None, ())  # type: ignore[arg-type]
+                return BuiltList(('VIEW_TEST',), {}, cast('SortSpec', None), ())
+            return BuiltList(('VIEW_TEST', 'RULE_TEST'), {'prm_1': 'x'}, cast('SortSpec', None), ())
 
         async def write(
             _project: Any, plan: Any, existing: Any, analyser_id: int, version: str
@@ -155,22 +158,27 @@ def _make(
             subject='prompt:job-1',
             prompt=prompt,
             length=length,
-            tower=TOWER,  # type: ignore[arg-type]
+            tower=cast('TextTower', TOWER),
             ask=ask or no_rule,
             today=DAY,
         )
     )
 
 
-def _asking(rule: dict[str, Any] | None) -> Any:
-    seen: list[str] = []
+class _Asker:
+    """The model's answer ``rule`` to every prompt, remembering the prompts it was asked."""
 
-    async def ask(prompt: str, _day: dt.date) -> dict[str, Any] | None:
-        seen.append(prompt)
-        return rule
+    def __init__(self, rule: dict[str, Any] | None) -> None:
+        self.rule = rule
+        self.seen: list[str] = []
 
-    ask.seen = seen  # type: ignore[attr-defined]
-    return ask
+    async def __call__(self, prompt: str, _day: dt.date) -> dict[str, Any] | None:
+        self.seen.append(prompt)
+        return self.rule
+
+
+def _asking(rule: dict[str, Any] | None) -> _Asker:
+    return _Asker(rule)
 
 
 # --- the meaning of the words alone ----------------------------------------------------------

@@ -7,6 +7,7 @@ import datetime as dt
 import uuid
 from dataclasses import replace
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 from pydantic import ValidationError
@@ -19,6 +20,7 @@ from src.services.jobs.service import _same_params
 from src.services.library.scope import require_library
 from src.services.projects import lifecycle
 from src.services.projects.records import record_from_row
+from tests._fake_args import fake_session
 
 
 def test_a_workspace_is_refused_with_409_project_not_library(bound_workspace) -> None:
@@ -99,9 +101,11 @@ def recorder(monkeypatch: pytest.MonkeyPatch) -> _Recorder:
     return rec
 
 
-def _create(**extra: object):
+def _create(**extra: Any):
     return asyncio.run(
-        lifecycle.start_project_create(None, slug='memories', display_name='Memories', **extra)  # type: ignore[arg-type]
+        lifecycle.start_project_create(
+            fake_session(), slug='memories', display_name='Memories', **extra
+        )
     )
 
 

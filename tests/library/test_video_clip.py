@@ -13,7 +13,7 @@ import shutil
 import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 from _video_fakes import IMAGE_ID, video_row
@@ -29,6 +29,9 @@ from tests._fake_args import fake_job_context
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
+
+    from src.services.library.video.clip_job import ClipStore
+    from src.services.library.video.gpu_media import Encoder
 
 PROJECT = uuid.uuid4()
 PROJECT_KEY = 7
@@ -47,8 +50,8 @@ def facts(**overrides: Any) -> VideoFacts:
     return VideoFacts(**values)
 
 
-def argv_of(f: VideoFacts, *, encoder: str = 'hardware', nvdec: bool = True) -> list[str]:
-    return clip_job.clip_argv(f, SRC, DST, 12.5, 20.0, encoder=encoder, nvdec=nvdec)  # type: ignore[arg-type]
+def argv_of(f: VideoFacts, *, encoder: Encoder = 'hardware', nvdec: bool = True) -> list[str]:
+    return clip_job.clip_argv(f, SRC, DST, 12.5, 20.0, encoder=encoder, nvdec=nvdec)
 
 
 def value(argv: list[str], flag: str) -> str:
@@ -239,7 +242,7 @@ def _execute(w: World, params: dict[str, Any] | None = None) -> Any:
         fake_job_context(Ctx(params or _params())),
         project=PROJECT,
         project_key=PROJECT_KEY,
-        store=w.store,  # type: ignore[arg-type]
+        store=cast('ClipStore', w.store),
         run_ffmpeg=run_ffmpeg,
     )
 

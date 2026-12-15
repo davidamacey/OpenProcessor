@@ -28,7 +28,7 @@ from src.schemas.curation.library_create import LibrarySettingsPatch
 from src.services.library import query, settings
 from src.services.periodic import library_exclusion, library_meanings, library_memories
 from src.services.periodic.runner import TickProject, TickReport
-from tests._fake_args import fake_session
+from tests._fake_args import fake_project_record, fake_session
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'db'))
@@ -198,7 +198,7 @@ class Ticks:
             del task
             for slug, project in self.projects.items():
                 record = SimpleNamespace(kind='library')
-                await body(TickProject(project, slug, 1, record))  # type: ignore[arg-type]
+                await body(TickProject(project, slug, 1, fake_project_record(record)))
             return TickReport()
 
         async def read(_session: Any, project: uuid.UUID) -> Any:

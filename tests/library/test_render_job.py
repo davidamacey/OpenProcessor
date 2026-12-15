@@ -18,7 +18,7 @@ from contextlib import asynccontextmanager
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 from PIL import Image
@@ -33,7 +33,13 @@ from src.services.curation.derived_files import DerivedBusyError
 from src.services.library.memories.eligibility import Eligibility, EligibilityError
 from src.services.library.render import render_job
 from src.services.library.video import ffmpeg
-from tests._fake_args import fake_job_context
+from tests._fake_args import fake_job_context, present
+
+
+if TYPE_CHECKING:
+    from src.clients.storage.roots import RootedStore
+    from src.domain.memory_timeline import Music
+    from src.schemas.curation.library_timeline import Transition
 
 
 pytestmark = [
@@ -51,12 +57,12 @@ FROM = (0.0, 0.0, 0.8, 0.8)  # 16:9 of a 16:9 photo
 TO = (0.1, 0.1, 0.9, 0.9)
 
 
-def _shot(index: int, start_s: float, transition: str) -> Shot:
+def _shot(index: int, start_s: float, transition: Transition) -> Shot:
     return Shot(
         image_id=IDS[index],
         start_s=start_s,
         duration_s=1.0,
-        transition=transition,  # type: ignore[arg-type]
+        transition=transition,
         transition_s=0.4 if transition == 'dissolve' else 0.0,
         motion=Motion(FROM, TO),
         chapter_title='Day one' if index == 0 else None,
@@ -68,10 +74,13 @@ def _timeline(music_track_id: str | None = None) -> Timeline:
     return Timeline(
         preset='landscape_1080p',
         fps=30,
-        music=None
-        if music_track_id is None
-        else SimpleNamespace(  # type: ignore[arg-type]
-            track_id=music_track_id, start_s=0.0, gain_db=-3.0, fade_in_s=0.5, fade_out_s=0.5
+        music=cast(
+            'Music | None',
+            None
+            if music_track_id is None
+            else SimpleNamespace(
+                track_id=music_track_id, start_s=0.0, gain_db=-3.0, fade_in_s=0.5, fade_out_s=0.5
+            ),
         ),
         title_card=TitleCard('Summer', 'Seaside', 1.0),
         items=(_shot(0, 1.0, 'dissolve'), _shot(1, 2.0, 'cut'), _shot(2, 3.0, 'cut')),
@@ -334,7 +343,7 @@ def test_a_three_photo_timeline_is_encoded_stored_and_marked_done(world: World) 
     )
     assert 'codec_name=h264' in probe.stdout
     assert 'width=1920' in probe.stdout
-    duration = float(re.search(r'duration=([\d.]+)', probe.stdout).group(1))  # type: ignore[union-attr]
+    duration = float(present(re.search(r'duration=([\d.]+)', probe.stdout)).group(1))
     assert duration == pytest.approx(5.0, abs=0.2)
     assert any(c.get('encoder') == 'cpu' for _, _, c in world.progress)
     assert not world.failed
@@ -436,7 +445,7 @@ def test_a_photo_row_becomes_the_derived_photo_the_engine_reads(tmp_path: Path) 
             return tmp_path / key
 
     row = _photo(IDS[0])
-    got = render_job.derived_of_row(row, Store())  # type: ignore[arg-type]
+    got = render_job.derived_of_row(row, cast('RootedStore', Store()))
     assert got.image_id == IDS[0]
     assert got.image_path == str(tmp_path / f'source/{IDS[0]}.jpg')
     assert got.storage_key == f'source/{IDS[0]}.jpg'

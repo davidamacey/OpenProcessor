@@ -24,6 +24,7 @@ from src.services.curation.ingest_library import (
 )
 from src.services.engine_faces import face_result
 from src.services.engine_inference import Engine
+from tests._fake_args import fake_session, fake_space_row, fake_uuid
 
 
 W, H = 1000, 800
@@ -309,7 +310,13 @@ async def test_a_judged_and_an_unjudged_photo_are_written_with_their_own_columns
         _lib(_answer(expressions=False), W, H, faces_on=True, expressions_on=False), key=2
     )
     stage_off = LibraryPhoto(2, 'b' * 32, W, H, stage_off.answer)
-    await store_library(object(), object(), 1, object(), [judged, stage_off])  # type: ignore[arg-type]
+    await store_library(
+        fake_session(object()),
+        fake_uuid(object()),
+        1,
+        fake_space_row(object()),
+        [judged, stage_off],
+    )
     faces = [w for w in recorder.writes if w.table == 'faces']
     shapes = sorted(tuple(sorted(w.rows[0])) for w in faces)
     assert len(faces) == 2
@@ -328,7 +335,14 @@ async def test_a_write_with_the_stage_off_never_names_the_score_columns(
 ) -> None:
     """A refresh whose choice leaves the stage out keeps the scores a face has: the update names no score column."""
     stage_off = _photo(_lib(_answer(expressions=False), W, H, faces_on=True, expressions_on=False))
-    await store_library(object(), object(), 1, object(), [stage_off], replacing=True)  # type: ignore[arg-type]
+    await store_library(
+        fake_session(object()),
+        fake_uuid(object()),
+        1,
+        fake_space_row(object()),
+        [stage_off],
+        replacing=True,
+    )
     [faces] = [w for w in recorder.writes if w.table == 'faces']
     assert all('eyes_closed' not in r and 'smile' not in r for r in faces.rows)
     assert not [w for w in recorder.writes if w.table == 'photo_face_traits']
@@ -409,7 +423,9 @@ async def test_the_focus_scope_writes_only_the_grid_and_leaves_the_signals_row_a
     recorder: _Recorder,
 ) -> None:
     photo = _photo(_lib(_signals_answer(_grid(400.0)), W, H, faces_on=False))
-    ledger = await ingest_library.store_focus(object(), object(), [photo], 6)  # type: ignore[arg-type]
+    ledger = await ingest_library.store_focus(
+        fake_session(object()), fake_uuid(object()), [photo], 6
+    )
     assert [w.table for w in recorder.writes] == ['photo_focus_grids']
     assert ledger == [LedgerEntry(7, 'focus_grid', 6, 'done')]
 

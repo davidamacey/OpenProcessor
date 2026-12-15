@@ -12,7 +12,7 @@ import asyncio
 import datetime as dt
 import uuid
 from types import SimpleNamespace
-from typing import Any
+from typing import TYPE_CHECKING, Any, cast
 
 import numpy as np
 import pytest
@@ -30,6 +30,10 @@ from src.services import core_face_search, core_people, core_search
 from src.services.face_identity.grouping import Decisions, World, plan_people
 from src.services.library import exclusion_sweep as sweep
 from tests._fake_args import fake_session
+
+
+if TYPE_CHECKING:
+    from src.db.repos.vector_search import Hit
 
 
 DIM = 8
@@ -172,7 +176,7 @@ def _core_face(det: float | None) -> reads.FaceRow:
 
 def test_a_face_search_result_serves_a_face_with_no_score_as_null() -> None:
     hit = SimpleNamespace(score=0.8)
-    assert core_search._face_result(hit, _core_face(None), _photo()).confidence is None  # type: ignore[arg-type]
+    assert core_search._face_result(cast('Hit', hit), _core_face(None), _photo()).confidence is None
 
 
 def test_a_face_match_serves_a_face_with_no_score_as_null() -> None:

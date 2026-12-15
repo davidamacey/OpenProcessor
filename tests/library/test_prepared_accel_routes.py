@@ -80,7 +80,7 @@ def client(served: dict[str, Any], library_record: Any) -> TestClient:
             yield
 
     app = FastAPI()
-    app.add_exception_handler(RequestRejectedError, request_rejected_response)  # type: ignore[arg-type]
+    app.exception_handler(RequestRejectedError)(request_rejected_response)
     deps = [Depends(bind)]
     app.add_api_route('/videos/{image_id}/remux', routes.get_video_remux_route, dependencies=deps)
     app.add_api_route(

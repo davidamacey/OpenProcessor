@@ -109,7 +109,7 @@ async def test_the_health_job_waits_out_a_front_restart(monkeypatch: pytest.Monk
             raise PhotoPathUnavailableError('frame-engine host not resolvable')
         return await real_scan(*args)
 
-    world.scan_sources = flaky  # type: ignore[assignment]
+    monkeypatch.setattr(world, 'scan_sources', flaky)
     _install(monkeypatch, world)
     result = await health_run.run(fake_job_context(SimpleNamespace(project_slug='p')))
     assert result.result == {'checked': 3}

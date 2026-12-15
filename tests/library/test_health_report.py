@@ -28,7 +28,7 @@ from src.domain.content_ref import ContentRef
 from src.schemas.curation.library_running import HealthFinding
 from src.services.curation.bulk_ingest.folder_scan import SETTLE_S
 from src.services.library import health_report as hr
-from tests._fake_args import fake_job_context
+from tests._fake_args import fake_job_context, fake_photo_path_client
 
 
 if TYPE_CHECKING:
@@ -293,7 +293,7 @@ async def _run(
 ) -> Any:
     return await hr.check_library(
         fake_job_context(Ctx()),
-        front,  # type: ignore[arg-type]
+        fake_photo_path_client(front),
         store,
         PROJECT,
         project_key=7,
@@ -695,7 +695,7 @@ def _db_run(w: PeopleWorld, front: Front, store: Store | None = None, share: flo
     async def go() -> Any:
         return await hr.check_library(
             fake_job_context(DbCtx(w)),
-            front,  # type: ignore[arg-type]
+            fake_photo_path_client(front),
             store or Store(),
             w.project,
             project_key=7,

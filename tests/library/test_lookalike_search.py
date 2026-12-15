@@ -6,7 +6,7 @@ keys into folds is proved by ``tests/db/test_plate_reads_isolation.py`` and ``te
 from __future__ import annotations
 
 import uuid
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from _plate_text_library import bound_library
@@ -130,7 +130,9 @@ def test_the_filter_holds_a_photo_and_a_video_by_the_stored_key() -> None:
         box_text_video_keys=(KEY,),
     )
     b = Binder(prefix='t')
-    sql = plate_text.holding(scope.box_text, None, PROJECT, b, scope.box_text_video_keys)  # type: ignore[arg-type]
+    sql = plate_text.holding(
+        cast('BoxTextQuery', scope.box_text), None, PROJECT, b, scope.box_text_video_keys
+    )
     assert 'bx.text_key = ANY(' in sql, (
         'a stored column: an index condition under row-level security'
     )

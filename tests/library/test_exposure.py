@@ -20,6 +20,7 @@ from src.schemas.curation.library_today import PhotosViewedRequest
 from src.services.library import exposure
 from src.services.library.memories import featured
 from src.services.rejections import RequestRejectedError
+from tests._fake_args import present
 
 
 pytestmark = [pytest.mark.db, pytest.mark.asyncio]
@@ -75,7 +76,7 @@ async def test_a_batch_with_a_repeated_id_counts_once(world: dict[str, Any]) -> 
             session, world['project'], [world['ids'][key], world['ids'][key]]
         )
     assert done == 1
-    assert _row(world, key)[2] == 1  # type: ignore[index]
+    assert present(_row(world, key))[2] == 1
 
 
 async def test_more_than_200_ids_is_refused_by_the_wire_model() -> None:

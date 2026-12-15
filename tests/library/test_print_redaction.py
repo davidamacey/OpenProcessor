@@ -28,9 +28,11 @@ from src.services.privacy.redaction_render import FrameUnreadableError, burn_cro
 if TYPE_CHECKING:
     from pathlib import Path
 
+    from src.domain.redaction_track import Style
 
-def _box(x1: float, y1: float, x2: float, y2: float, style: str = 'cover') -> Covered:
-    return Covered('face', style, (x1, y1, x2, y2))  # type: ignore[arg-type]
+
+def _box(x1: float, y1: float, x2: float, y2: float, style: Style = 'cover') -> Covered:
+    return Covered('face', style, (x1, y1, x2, y2))
 
 
 def test_a_box_inside_the_crop_is_written_in_the_crops_own_share_of_it() -> None:

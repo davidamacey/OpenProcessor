@@ -7,7 +7,7 @@ engine call cancelled)."""
 from __future__ import annotations
 
 import uuid
-from typing import Any
+from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 from _switch_sets import faces_switch
@@ -24,6 +24,10 @@ from src.services.models.job_pool import TRITON_CLIENT
 from src.tasks import library_video_analyse
 
 
+if TYPE_CHECKING:
+    from src.clients.model_pool import AsyncModelPool
+
+
 class _Pool:
     """Stands for the job's own photo-engine pool."""
 
@@ -37,7 +41,7 @@ def _analyser(pool: _Pool) -> StillAnalyser:
     return StillAnalyser(
         LibraryValues(),
         stored_video_choice(None, allowed=faces_switch(True), on=faces_switch(True)),
-        pool=pool,  # type: ignore[arg-type]
+        pool=cast('AsyncModelPool', pool),
         video_image_id=uuid.UUID(int=1),
         photo_key=7,
         face_analyser=1,
@@ -98,7 +102,7 @@ async def test_the_poster_is_sent_through_the_pool_it_was_given(
 
     answer = await analyse_stills.poster(
         b'jpeg',
-        pool=pool,  # type: ignore[arg-type]
+        pool=cast('AsyncModelPool', pool),
         project_key=1,
         image_id=uuid.UUID(int=1),
         encoder=install_encoder(),

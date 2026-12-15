@@ -12,7 +12,7 @@ from __future__ import annotations
 import asyncio
 import datetime as dt
 import uuid
-from typing import Any
+from typing import TYPE_CHECKING, Any, cast
 
 from src.db.queries.item_filter.scope import Binder
 from src.db.queries.library_filter.exclusions import hidden_keys_sql
@@ -21,6 +21,10 @@ from src.domain.library_filter import UNDATED_BUCKET
 from src.domain.library_visibility import ActiveRule
 from src.services.library import timeline
 from tests._fake_args import fake_session
+
+
+if TYPE_CHECKING:
+    from src.services.library.query import BuiltList
 
 
 SCOPE = LibraryScope(project_id=uuid.UUID(int=3), location_policy='store')
@@ -68,7 +72,7 @@ def test_the_undated_count_never_goes_below_zero() -> None:
         timeline._summary_rows(
             fake_session(session),
             uuid.UUID(int=3),
-            None,  # type: ignore[arg-type]
+            cast('BuiltList', None),
             [0],
             'month',
             {UNDATED_BUCKET: 3, dt.date(2019, 6, 1): 1},

@@ -9,7 +9,7 @@ import dataclasses
 import json
 import uuid
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, get_args
 
 import pytest
 from _caldav_fakes import FAMILY, PASSWORD, SERVER, USER, DavWorld, ics
@@ -306,7 +306,7 @@ def client(monkeypatch: pytest.MonkeyPatch) -> tuple[TestClient, list[CaldavRequ
         route_class_override=routes._NoEchoRoute,
     )
     bare.include_router(small)
-    bare.dependency_overrides[routes.DbSessionDep.__metadata__[0].dependency] = lambda: None  # type: ignore[attr-defined]
+    bare.dependency_overrides[get_args(routes.DbSessionDep)[1].dependency] = lambda: None
     return TestClient(bare), seen
 
 

@@ -21,6 +21,7 @@ from src.config.project_context import current_project
 from src.db.repos import library_memory_reads, print_documents, print_outputs
 from src.services.library.memories.eligibility import Eligibility
 from src.services.library.prints import stale, sweep
+from src.services.periodic.runner import TickReport
 from tests._fake_args import fake_job_context, fake_session
 
 
@@ -308,7 +309,9 @@ def test_the_tick_starts_the_sweep_only_where_an_output_still_has_a_file(
     async def project_tx(_session: Any, _project: uuid.UUID) -> Any:
         yield None
 
-    async def for_each_project(lock: int, one: Any, *, task: str) -> str:
+    report = TickReport(done=['home'])
+
+    async def for_each_project(lock: int, one: Any, *, task: str) -> TickReport:
         assert (lock, task) == (library_print.LIBRARY_PRINT_SWEEP, library_print.TASK)
         for project, kind in (
             (with_files, 'library'),
@@ -316,14 +319,14 @@ def test_the_tick_starts_the_sweep_only_where_an_output_still_has_a_file(
             (uuid.uuid4(), 'curation'),
         ):
             await one(SimpleNamespace(id=project, slug='home', record=SimpleNamespace(kind=kind)))
-        return 'report'
+        return report
 
     monkeypatch.setattr(print_outputs, 'output_files_page', output_files_page)
     monkeypatch.setattr(library_print, 'async_session_factory', lambda: plain_session)
     monkeypatch.setattr(library_print, 'project_tx', project_tx)
     monkeypatch.setattr(library_print, 'start_job_or_busy', start)
     monkeypatch.setattr(library_print, 'for_each_project', for_each_project)
-    assert asyncio.run(library_print.tick(now=1_200.0)) == 'report'  # type: ignore[comparison-overlap]
+    assert asyncio.run(library_print.tick(now=1_200.0)) == report
     assert started == [(with_files, 'library_print_sweep', 'library_print_sweep:home:2')]
 
 
