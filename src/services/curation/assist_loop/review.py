@@ -165,6 +165,7 @@ async def verify_page(
     session: AsyncSession, run: rows.RunRow, *, cursor: str | None, limit: int
 ) -> ReviewPage:
     after_p, after_r, credit = _verify_after(cursor)
+    sample = await _sample_size(session, run)
     priority, random = await _read(
         session,
         lambda s: rows.verify_rows(
@@ -173,6 +174,8 @@ async def verify_page(
             run.project_id,
             flag_salt=rules.flag_salt(run.seed),
             order_salt=rules.order_salt(run.seed, 'verify'),
+            blind_salt=rules.order_salt(run.seed, 'blind_audit'),
+            sample=sample,
             cut=rules.RANDOM_CUT,
             limit=limit + 1,
             random_limit=limit + 1,

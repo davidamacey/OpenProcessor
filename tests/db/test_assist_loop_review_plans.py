@@ -143,6 +143,8 @@ def _verify(s: Any, project: uuid.UUID, **kw: Any) -> Any:
     args = {
         'flag_salt': rules.flag_salt(SEED),
         'order_salt': rules.order_salt(SEED, 'verify'),
+        'blind_salt': rules.order_salt(SEED, 'blind_audit'),
+        'sample': 60,
         'cut': rules.RANDOM_CUT,
         'limit': 50,
         'random_limit': 50,
@@ -215,7 +217,10 @@ def test_the_count_and_the_queue_sizes_read_the_labels_through_the_same_indexes(
         sync=True,
     )
     assert count == NODES * PER_NODE + DIRECT
-    assert sizes[0] == NODES * PER_NODE + DIRECT - DECIDED - OWNED, 'decided and owned leave verify'
+    left = NODES * PER_NODE + DIRECT - DECIDED - OWNED
+    assert left - 60 <= sizes[0] <= left, (
+        'decided and owned, and the unseen audit sample, leave verify'
+    )
     assert 0 < sizes[1] <= 60
     for plan in (_plan_of(plans_a), _plan_of(plans_b)):
         assert_plan(plan, ('ix_class_opinions_op',), never_scanned=('class_opinions',))
@@ -367,6 +372,48 @@ def test_the_blind_sample_is_the_first_labels_by_the_seeded_hash_and_paging_cove
     assert 0 < len(whole) <= 60
     assert paged == whole
     assert whole == sorted(whole, key=lambda r: (r.sort_key, r.item_id))
+
+
+def test_the_verify_queue_never_serves_a_label_of_the_unanswered_blind_sample(world) -> None:
+    conn, project, _labelled = world
+
+    def both(s: Any) -> Any:
+        sample = {r.item_id for r in _blind(s, project, limit=200)}
+        (priority, random) = _verify(s, project, limit=20_000, random_limit=20_000)
+        served = {r.item_id for r in (*priority, *random)}
+        first = sorted(sample)[0]
+        reviews.insert_reviews(
+            s,
+            RUN,
+            [_new(first, queue='blind_audit', shown_class_name=None)],
+            reviewer='api',
+            reviewer_user_key=None,
+        )
+        (p2, r2) = _verify(s, project, limit=20_000, random_limit=20_000)
+        return sample, served, first, {r.item_id for r in (*p2, *r2)}
+
+    (sample, served, first, served_after), _ = run(conn, project, both, sync=True)
+    assert sample
+    assert not sample & served, 'an audit label reached the verify queue'
+    assert first in served_after, 'an answered audit label is an ordinary verify label again'
+
+
+def test_a_label_decided_in_the_verify_queue_leaves_the_blind_sample_queue(world) -> None:
+    conn, project, _labelled = world
+
+    def decide(s: Any) -> Any:
+        before = [r.item_id for r in _blind(s, project, limit=200)]
+        reviews.insert_reviews(
+            s,
+            RUN,
+            [_new(before[0])],
+            reviewer='api',
+            reviewer_user_key=None,
+        )
+        return before, [r.item_id for r in _blind(s, project, limit=200)]
+
+    (before, after), _ = run(conn, project, decide, sync=True)
+    assert after == before[1:]
 
 
 def test_the_blind_sample_does_not_move_when_a_label_in_it_is_decided(world) -> None:

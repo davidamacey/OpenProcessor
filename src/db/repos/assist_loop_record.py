@@ -520,18 +520,26 @@ _VERIFY_PENDING = (
     "CROSS JOIN LATERAL (SELECT decode(substr(md5(:flag_salt || m.item_id), 1, 4), 'hex') AS d) h "
     f'WHERE NOT s.excluded AND NOT {CLASS_LOCKED} AND '
     + _NOT_REVIEWED.format(queue='verify_queue')
-    + ')'
+    + ' AND NOT (m.item_id IN (SELECT item_id FROM blind_sample) AND '
+    + _NOT_REVIEWED.format(queue='blind_queue')
+    + '))'
 )
 # Blind audit: the first ``:sample`` labels by the seeded hash, whatever their state now (so the
 # sample does not move when a label is decided or locked), less the decided and the no-longer-machine.
+# A label already decided in the verify queue is out of the sample, and an undecided sample label is
+# out of the verify queue (``blind_sample`` is the one CTE both read), so the audit stays unseen.
+_BLIND_SAMPLE = (
+    'blind_sample AS (SELECT item_id, item_key, md5(:blind_salt || item_id) AS hk FROM machine '  # nosec B608 - fixed fragments
+    'ORDER BY hk, item_id LIMIT :sample)'
+)
 _BLIND_PENDING = (
     'blind_pending AS ('  # nosec B608 - fixed fragments
-    'SELECT m.item_id, m.hk FROM ('
-    'SELECT item_id, item_key, md5(:blind_salt || item_id) AS hk FROM machine '
-    'ORDER BY hk, item_id LIMIT :sample) m '
+    'SELECT m.item_id, m.hk FROM blind_sample m '
     'JOIN item_state s ON s.item_key = m.item_key AND s.project_id = :project '
     f'WHERE NOT s.excluded AND NOT {CLASS_LOCKED} AND '
     + _NOT_REVIEWED.format(queue='blind_queue')
+    + ' AND '
+    + _NOT_REVIEWED.format(queue='verify_queue')
     + ')'
 )
 
@@ -579,7 +587,7 @@ def _after(columns: tuple[str, ...], bounds: tuple[str, ...]) -> str:
 
 
 _VERIFY_PAGE = (
-    f'WITH {{machine}}, {_VERIFY_PENDING} '  # nosec B608 - fixed fragments
+    f'WITH {{machine}}, {_BLIND_SAMPLE}, {_VERIFY_PENDING} '  # nosec B608 - fixed fragments
     "(SELECT 'priority' AS stream, item_id, machine_class, source, node_size, agreement, "
     "class_size, '' AS hk FROM pending WHERE bucket >= :cut AND (NOT CAST(:p_on AS boolean) OR "
     + _after(
@@ -613,6 +621,8 @@ def verify_rows(
     *,
     flag_salt: str,
     order_salt: str,
+    blind_salt: str,
+    sample: int,
     cut: int,
     limit: int,
     random_limit: int,
@@ -630,6 +640,8 @@ def verify_rows(
             **_common(run_id, project_id),
             'flag_salt': flag_salt,
             'order_salt': order_salt,
+            'blind_salt': blind_salt,
+            'sample': sample,
             'cut': cut,
             'n': limit,
             'n_random': random_limit,
@@ -661,7 +673,7 @@ def verify_rows(
 
 
 _BLIND_PAGE = (
-    f'WITH {{machine}}, {_BLIND_PENDING} '  # nosec B608 - fixed fragments
+    f'WITH {{machine}}, {_BLIND_SAMPLE}, {_BLIND_PENDING} '  # nosec B608 - fixed fragments
     'SELECT item_id, hk FROM blind_pending WHERE NOT CAST(:on AS boolean) OR '
     + _after(('hk', 'item_id'), ('CAST(:after_hash AS text)', 'CAST(:after_item AS text)'))
     + ' ORDER BY hk, item_id LIMIT :n'
@@ -696,7 +708,7 @@ def blind_rows(
 
 
 _SIZES = (
-    f'WITH {{machine}}, {_VERIFY_PENDING}, {_BLIND_PENDING} '  # nosec B608 - fixed fragments
+    f'WITH {{machine}}, {_BLIND_SAMPLE}, {_VERIFY_PENDING}, {_BLIND_PENDING} '  # nosec B608 - fixed fragments
     'SELECT (SELECT count(*) FROM pending) AS verify, '
     '(SELECT count(*) FROM blind_pending) AS blind_audit'
 )
