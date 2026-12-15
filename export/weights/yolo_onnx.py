@@ -20,6 +20,7 @@ import numpy as np
 import onnx
 from google.protobuf.message import DecodeError
 from onnx import numpy_helper
+from onnx.external_data_helper import uses_external_data
 
 from weights.common import ConversionError
 
@@ -33,10 +34,24 @@ _HINT = re.compile(r'YOLO(v?)(\d+)([nsmlx])(u?)\b')
 
 
 def load_onnx(path: Path) -> onnx.ModelProto:
+    """The graph of ``path``, refused when any initializer keeps its bytes in another file.
+
+    ``numpy_helper.to_array`` resolves an external location against the working folder and
+    ``onnxruntime`` against the folder of the file, so an upload could name any file it can reach;
+    ``onnx.external_data_helper.uses_external_data`` (https://onnx.ai/onnx/api/external_data_helper.html)
+    finds such a tensor before any tensor is read.
+    """
     try:
-        return onnx.load(str(path), load_external_data=False)
+        model = onnx.load(str(path), load_external_data=False)
     except (OSError, DecodeError) as exc:
         raise ConversionError(f'{path}: not a readable ONNX file: {exc}') from exc
+    for init in model.graph.initializer:
+        if uses_external_data(init):
+            raise ConversionError(
+                f'{path}: the tensor {init.name!r} keeps its weights in an external data file; '
+                'export the model with the weights inside the file'
+            )
+    return model
 
 
 def metadata(model: onnx.ModelProto) -> dict[str, str]:
