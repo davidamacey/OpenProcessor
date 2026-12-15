@@ -5,4 +5,4 @@ from __future__ import annotations
 from typing import Final
 
 
-HEAD: Final = '0100_calendar_described'
+HEAD: Final = '0101_drop_registry_migrated'
