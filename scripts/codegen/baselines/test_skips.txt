@@ -21,7 +21,6 @@ phone/ios/CropwrightUITests/HDR/LiveTextUITests.swift	1	LiveTextUITests: skip si
 tests/bench/test_eval_api_exif.py	1	eval api exif: needs the exiftool binary on the PATH; the round host has it, so tier py-offline (round cpu-a) runs it
 tests/bench/test_library_eval_video.py	2	needs the ffmpeg and ffprobe CLIs on the PATH; the round host has both, so tier py-offline (round cpu-a) runs it
 tests/bench/test_library_eval_video_poster.py	4	needs the ffmpeg CLI on the PATH, numpy and PIL; the round host and the test venv have them, so tier py-offline (round cpu-a) runs it
-tests/bench/test_sqlaudit_load_plan.py	1	needs locust, a bench-only package (requirements-bench.txt) the test venv lacks; NO tier installs it, so this test never runs in a round: reported to the coordinator
 tests/codegen/test_cargo_affected.py	1	needs the cargo toolchain on the PATH; the round host has it, so tier py-offline (round cpu-a) runs it
 tests/codegen/test_check_duplication.py	1	needs frontend/node_modules (jscpd, from npm ci in frontend/); the round host has it from the fe-unit install, so tier py-offline (round cpu-a) runs it
 tests/codegen/test_check_frontend_complexity.py	1	needs frontend/node_modules (from npm ci in frontend/); the round host has it from the fe-unit install, so tier py-offline (round cpu-a) runs it

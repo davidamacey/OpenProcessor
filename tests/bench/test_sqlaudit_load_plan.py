@@ -7,7 +7,6 @@ import json
 import re
 import subprocess
 import sys
-from importlib.util import find_spec
 from pathlib import Path
 from typing import Any
 
@@ -411,9 +410,6 @@ def test_expand_shorthands():
 # ---- the Locust entry point ---------------------------------------------------------------------------------------
 
 
-@pytest.mark.skipif(
-    find_spec('locust') is None, reason='locust is a bench-only package (requirements-bench.txt)'
-)
 def test_locustfile_builds_one_user_class_per_persona():
     code = (
         'from scripts.bench.sqlaudit.load import locustfile as lf\n'
