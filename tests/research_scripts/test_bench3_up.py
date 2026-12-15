@@ -299,3 +299,41 @@ def test_the_env_names_every_stacks_export_image() -> None:
 def test_stack_a_builds_its_own_export_image() -> None:
     line = next(x for x in _compose_lines('a', 'images') if ' build ' in x)
     assert line.rstrip().endswith('triton-server frame-engine api model-export')
+
+
+def _preload(done: subprocess.CompletedProcess[str], key: str) -> set[str]:
+    line = next(x for x in done.stdout.splitlines() if x.strip().startswith(f'{key}='))
+    return set(line.strip().split('=', 1)[1].split(','))
+
+
+def test_the_default_model_set_is_the_detector_and_face_set() -> None:
+    done = _run('--dry-run', 'env', 'c')
+    assert done.returncode == 0, done.stderr
+    assert _preload(done, 'OP_MODEL_PRELOAD') == {
+        'yolov11_small_trt_end2end',
+        'scrfd_10g_bnkps_uint8',
+        'arcface_w600k_r50_uint8',
+    }
+
+
+@pytest.mark.parametrize('stack', ['b', 'c'])
+def test_models_full_adds_the_encoder_and_the_ocr_pair(stack: str) -> None:
+    done = _run('--dry-run', '--models', 'full', 'env', stack)
+    assert done.returncode == 0, done.stderr
+    expected = {
+        'yolov11_small_trt_end2end',
+        'scrfd_10g_bnkps_uint8',
+        'arcface_w600k_r50_uint8',
+        'pe_image_encoder',
+        'pe_crop_encoder',
+        'paddleocr_det_trt_uint8',
+        'paddleocr_rec_trt_uint8',
+    }
+    assert _preload(done, 'OP_MODEL_PRELOAD') == expected
+    assert _preload(done, 'OP_TRITON_PRELOAD') == expected
+
+
+def test_an_unknown_model_set_is_refused() -> None:
+    done = _run('--dry-run', '--models', 'everything', 'env', 'c')
+    assert done.returncode == 2
+    assert 'default or full' in done.stderr
