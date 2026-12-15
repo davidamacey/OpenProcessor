@@ -1,4 +1,4 @@
-"""The `test-*` and `bench-*` make targets, the endpoint test script and the wrk script send the API key.
+"""Every make target that calls the API, the endpoint test script and the wrk script send the API key.
 
 Without it every route but the probes answers 401, so the first command a person runs would fail."""
 
@@ -23,8 +23,7 @@ def _api_targets() -> dict[str, list[str]]:
             targets[current] = [head.group(2)]
         elif line.startswith('\t') and current:
             targets[current].append(line)
-    joined = {n: '\n'.join(r).replace('\\\n', ' ').split('\n') for n, r in targets.items()}
-    return {n: r for n, r in joined.items() if n.startswith(('test-', 'bench-'))}
+    return {n: '\n'.join(r).replace('\\\n', ' ').split('\n') for n, r in targets.items()}
 
 
 def test_every_call_to_a_keyed_route_carries_the_key() -> None:

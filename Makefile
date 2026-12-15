@@ -189,8 +189,8 @@ restart: layout-guard ## Restart all services
 	@echo "Services restarted. Check status with: make status"
 
 .PHONY: reload-promoted
-reload-promoted: ## Re-load promoted models that dropped to UNAVAILABLE after an engine restart
-	@curl -s -X POST "http://localhost:$(API_PORT)/curation/projects/$(PROJECT)/train/reload_promoted" | jq . 2>/dev/null || \
+reload-promoted: require-api-key ## Re-load promoted models that dropped to UNAVAILABLE after an engine restart
+	@$(API_CURL) -s -X POST "http://localhost:$(API_PORT)/curation/projects/$(PROJECT)/train/reload_promoted" | jq . 2>/dev/null || \
 		echo "API not reachable on port $(API_PORT) (it also runs this once at its own startup and every ~15s on its reconcile tick)"
 
 .PHONY: restart-api
@@ -465,8 +465,8 @@ bench-quick: require-api-key ## Quick benchmark of all endpoints (1000 requests 
 # ==================================================================================
 
 .PHONY: models-list
-models-list: ## List the models the engine serves
-	curl -s http://localhost:$(API_PORT)/models | jq
+models-list: require-api-key ## List the models the engine serves
+	$(API_CURL) -s http://localhost:$(API_PORT)/models | jq
 
 .PHONY: models-status
 models-status: ## Check model health
@@ -523,7 +523,7 @@ test-create-images: ## Generate test images in various sizes (SOURCE required)
 # ==================================================================================
 
 .PHONY: api-upload-model
-api-upload-model: ## Upload a model via API (usage: make api-upload-model MODEL=/path/to/model.pt [NAME=custom_name])
+api-upload-model: require-api-key ## Upload a model via API (usage: make api-upload-model MODEL=/path/to/model.pt [NAME=custom_name])
 	@if [ -z "$(MODEL)" ]; then \
 		echo "Error: MODEL parameter required"; \
 		echo "Usage: make api-upload-model MODEL=/path/to/model.pt [NAME=custom_name]"; \
@@ -536,58 +536,58 @@ api-upload-model: ## Upload a model via API (usage: make api-upload-model MODEL=
 	@NAME_ARG=""; \
 	if [ -n "$(NAME)" ]; then NAME_ARG="-F triton_name=$(NAME)"; fi; \
 	echo "Uploading model $(MODEL) via API..."; \
-	curl -s -X POST http://localhost:$(API_PORT)/models/upload \
+	$(API_CURL) -s -X POST http://localhost:$(API_PORT)/models/upload \
 		-F "file=@$(MODEL)" \
 		$$NAME_ARG | jq '.'
 
 .PHONY: api-export-status
-api-export-status: ## Check export task status (usage: make api-export-status ID=task_id)
+api-export-status: require-api-key ## Check export task status (usage: make api-export-status ID=task_id)
 	@if [ -z "$(ID)" ]; then \
 		echo "Error: ID parameter required"; \
 		echo "Usage: make api-export-status ID=task_id"; \
 		exit 1; \
 	fi
-	@curl -s http://localhost:$(API_PORT)/models/export/$(ID) | jq '.'
+	@$(API_CURL) -s http://localhost:$(API_PORT)/models/export/$(ID) | jq '.'
 
 .PHONY: api-exports
-api-exports: ## List all export tasks
+api-exports: require-api-key ## List all export tasks
 	@echo "Export tasks:"
-	@curl -s http://localhost:$(API_PORT)/models/exports | jq '.'
+	@$(API_CURL) -s http://localhost:$(API_PORT)/models/exports | jq '.'
 
 .PHONY: api-models
-api-models: ## List all models in the model repository
+api-models: require-api-key ## List all models in the model repository
 	@echo "Models in the model repository:"
-	@curl -s http://localhost:$(API_PORT)/models/ | jq '.'
+	@$(API_CURL) -s http://localhost:$(API_PORT)/models/ | jq '.'
 
 .PHONY: api-load-model
-api-load-model: ## Load a model into the engine (usage: make api-load-model NAME=model_name)
+api-load-model: require-api-key ## Load a model into the engine (usage: make api-load-model NAME=model_name)
 	@if [ -z "$(NAME)" ]; then \
 		echo "Error: NAME parameter required"; \
 		echo "Usage: make api-load-model NAME=model_name"; \
 		exit 1; \
 	fi
 	@echo "Loading model $(NAME) into the engine..."
-	@curl -s -X POST http://localhost:$(API_PORT)/models/$(NAME)/load | jq '.'
+	@$(API_CURL) -s -X POST http://localhost:$(API_PORT)/models/$(NAME)/load | jq '.'
 
 .PHONY: api-unload-model
-api-unload-model: ## Unload a model from the engine (usage: make api-unload-model NAME=model_name)
+api-unload-model: require-api-key ## Unload a model from the engine (usage: make api-unload-model NAME=model_name)
 	@if [ -z "$(NAME)" ]; then \
 		echo "Error: NAME parameter required"; \
 		echo "Usage: make api-unload-model NAME=model_name"; \
 		exit 1; \
 	fi
 	@echo "Unloading model $(NAME) from the engine..."
-	@curl -s -X POST http://localhost:$(API_PORT)/models/$(NAME)/unload | jq '.'
+	@$(API_CURL) -s -X POST http://localhost:$(API_PORT)/models/$(NAME)/unload | jq '.'
 
 .PHONY: api-delete-model
-api-delete-model: ## Delete a model from repository (usage: make api-delete-model NAME=model_name)
+api-delete-model: require-api-key ## Delete a model from repository (usage: make api-delete-model NAME=model_name)
 	@if [ -z "$(NAME)" ]; then \
 		echo "Error: NAME parameter required"; \
 		echo "Usage: make api-delete-model NAME=model_name"; \
 		exit 1; \
 	fi
 	@echo "Deleting model $(NAME)..."
-	@curl -s -X DELETE http://localhost:$(API_PORT)/models/$(NAME) | jq '.'
+	@$(API_CURL) -s -X DELETE http://localhost:$(API_PORT)/models/$(NAME) | jq '.'
 
 .PHONY: api-health
 api-health: ## Check if API is healthy and ready
@@ -609,16 +609,16 @@ api-wait-ready: ## Wait for API to be ready (up to 60 seconds)
 	exit 1
 
 .PHONY: api-test-quick
-api-test-quick: ## Quick API test (no export, just endpoint verification)
+api-test-quick: require-api-key ## Quick API test (no export, just endpoint verification)
 	@echo "==================================================================================="
 	@echo "Model Management API - Quick Endpoint Test"
 	@echo "==================================================================================="
 	@echo ""
 	@echo "--- Testing GET /models/ ---"
-	@curl -s http://localhost:$(API_PORT)/models/ | jq '.triton_status, .total'
+	@$(API_CURL) -s http://localhost:$(API_PORT)/models/ | jq '.triton_status, .total'
 	@echo ""
 	@echo "--- Testing GET /models/exports ---"
-	@curl -s http://localhost:$(API_PORT)/models/exports | jq 'length'
+	@$(API_CURL) -s http://localhost:$(API_PORT)/models/exports | jq 'length'
 	@echo ""
 	@echo "--- Testing API Health ---"
 	@curl -sf http://localhost:$(API_PORT)/health | jq '.status'
@@ -655,9 +655,8 @@ pe-download: ## PE-Core: download + SHA-256 verify the pinned checkpoint into th
 	$(EXPORT_RUN) python /app/export/download_pe_weights.py
 
 .PHONY: pe-text-status
-pe-text-status: ## PE-Core: which text backend the API is using (GET /health/pe_text; needs OP_API_KEY, an administrator's key with the admin scope)
-	@test -n "$$OP_API_KEY" || { echo "set OP_API_KEY to an administrator's API key: /health/pe_text names internals and needs the admin scope"; exit 1; }
-	@curl -s -H "Authorization: Bearer $$OP_API_KEY" http://localhost:$(API_PORT)/health/pe_text | jq . 2>/dev/null || \
+pe-text-status: require-api-key ## PE-Core: which text backend the API is using (GET /health/pe_text; needs OP_API_KEY, an administrator's key with the admin scope)
+	@$(API_CURL) -s http://localhost:$(API_PORT)/health/pe_text | jq . 2>/dev/null || \
 		echo "API not reachable on port $(API_PORT)"
 
 # ==================================================================================
