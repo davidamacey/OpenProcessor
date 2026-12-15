@@ -23,7 +23,7 @@ import json
 import sys
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import numpy as np
 
@@ -144,7 +144,9 @@ def encode_meaning_phrases(directory: Path, device: str, path: Path = DEFAULT_ME
                 arrays[f'c__{name}'] = np.stack([vec[t] for t in cs])
         out = phrase_file(directory, key)
         out.parent.mkdir(parents=True, exist_ok=True)
-        np.savez(out, **arrays)  # type: ignore[arg-type]
+        np.savez(
+            out, **cast('dict[str, Any]', arrays)
+        )  # numpy types **kwds as the allow_pickle flag
         sys.stdout.write(f'{key}: {len(texts)} meanings, {len(flat)} phrases -> {out}\n')
 
 

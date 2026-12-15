@@ -18,7 +18,7 @@ imports ``coremltools`` lazily and is only constructed on the Mac.
 from __future__ import annotations
 
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any, cast
 
 import numpy as np
 
@@ -87,7 +87,7 @@ def _metadata_names(model: object) -> dict[int, str] | None:
     import ast
 
     try:
-        raw = model.user_defined_metadata.get('names')  # type: ignore[attr-defined]
+        raw = cast('Any', model).user_defined_metadata.get('names')
         names = ast.literal_eval(raw) if raw else None
     except (AttributeError, SyntaxError, ValueError):
         return None

@@ -37,7 +37,7 @@ import sys
 from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any, Literal
+from typing import Any, Literal, cast
 
 import numpy as np
 
@@ -103,7 +103,9 @@ def build_plan(
         suppression={},
         recipe=curation_recipe(None, resolve_choice('workspace', preset='full', allowed=SWITCHES)),
     )
-    built: Any = ingest_engine_plan(service)  # type: ignore[arg-type]
+    built: Any = ingest_engine_plan(
+        cast('Any', service)
+    )  # a stand-in with the attributes the plan reads
     if plan == 'frame':
         built = dataclasses.replace(
             built,

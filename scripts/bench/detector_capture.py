@@ -88,7 +88,8 @@ def decode_row(
     """Detections in letterbox pixels mapped to the original image's pixels."""
     out: list[list[float]] = []
     for k in range(len(scores)):
-        x1, y1, x2, y2 = undo_letterbox(tuple(float(v) for v in boxes[k]), scale, pad)  # type: ignore[arg-type]
+        bx1, by1, bx2, by2 = (float(v) for v in boxes[k])
+        x1, y1, x2, y2 = undo_letterbox((bx1, by1, bx2, by2), scale, pad)
         out.append([x1, y1, x2, y2, float(scores[k]), int(classes[k])])
     return out
 

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import subprocess
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, override
 
 import numpy as np
 
@@ -118,7 +118,8 @@ class LanceAdapter(Adapter):
         rows = q.select(['id']).limit(k).to_arrow()
         return [int(x) for x in rows['id'].to_pylist()]
 
-    def update_field(self, ids: np.ndarray, field: str, values: np.ndarray, threads: int) -> None:  # noqa: ARG002  # interface method; this implementation does not need the argument
+    @override
+    def update_field(self, ids: np.ndarray, field: str, values: np.ndarray, threads: int) -> None:
         import pyarrow as pa
 
         data = pa.table(

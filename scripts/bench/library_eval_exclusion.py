@@ -71,7 +71,7 @@ import json
 import sys
 import time
 from pathlib import Path
-from typing import Any, Protocol
+from typing import Any, Protocol, cast
 
 import numpy as np
 
@@ -942,7 +942,9 @@ def main(argv: list[str] | None = None, api: Api | None = None) -> int:
     hidden_kept: list[str] = []
     scored = attach_truth(verified_photos(manifest)[0], truth)
     if args.body_link:
-        result, code = score_body_link(client, scored, args.sweep_timeout, hidden_kept)  # type: ignore[arg-type]
+        result, code = score_body_link(
+            cast('SettingsApi', client), scored, args.sweep_timeout, hidden_kept
+        )
     else:
         result, code = score(client, scored, args.sweep_timeout, hidden_kept=hidden_kept)
     (args.work / 'hidden_kept.txt').write_text('\n'.join(hidden_kept))

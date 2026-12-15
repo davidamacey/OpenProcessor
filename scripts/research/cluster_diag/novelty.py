@@ -149,7 +149,11 @@ def choose_quantile(
         th = own_class_thresholds(keys, scores, own_rows, q)
         row = {'q': q, **flag_quality(flagged(keys, scores, th)[judged], is_novel)}
         table.append(row)
-        if chosen is None and row['flagged'] >= MIN_FLAGGED and (row['precision'] or 0) >= bar:  # type: ignore[operator]
+        if (
+            chosen is None
+            and (row['flagged'] or 0) >= MIN_FLAGGED
+            and (row['precision'] or 0) >= bar
+        ):
             chosen = q
     return chosen, table
 
@@ -264,7 +268,8 @@ def open_set_pair_recall(truth: Any, part: Ints, mask: Mask, key_set: set[str]) 
     sel = mask & ~np.isin(t, list(key_set))
     if sel.sum() < 2:
         return None
-    return met.pairwise_scores(t[sel], part[sel])['pair_recall']  # type: ignore[no-any-return]
+    recall: float | None = met.pairwise_scores(t[sel], part[sel])['pair_recall']
+    return recall
 
 
 def source_groups(b: Bundle) -> list[str]:

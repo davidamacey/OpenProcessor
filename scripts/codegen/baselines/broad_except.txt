@@ -7,7 +7,6 @@ docker/trainer/trainer_eval.py	1	optional comparison boundary: a failed incumben
 docker/trainer/trainer_kwargs.py	1	probe boundary: any auto-batch probe failure (CUDA OOM, import) falls back to a fixed batch per GPU, printed
 export/trt/build_engines.py	1	per-engine boundary: one engine failing (any exception a library raises, e.g. ModelOpt AutoCast raising a bare KeyError) becomes a failed line naming the model and the exception type, the other engines still build, and the run exits 1
 scripts/bench/gpu_decode_bench.py	2	bench boundary: a failed decoder is recorded as an error string in its row and the sweep continues
-scripts/bench/vectordb/orchestrate.py	1	readiness poll: any connect or HTTP error means not ready yet and is retried until the deadline, which then raises
 scripts/curation/_vlm_activity.py	1	per-project boundary: an unreadable VLM state skips that project, printed
 scripts/curation/bakeoff/bakeoff_runner.py	2	job boundary: a failed quantize or throughput step is recorded in the job failure list and scoring of the other models continues
 scripts/curation/cluster_raw_labels.py	1	backend probe: a missing optional dependency or an unfetchable checkpoint can raise anything; the next backend is tried and the choice is logged
@@ -20,8 +19,6 @@ scripts/curation/worker/runtime.py	1	per-project boundary: a failed region-class
 scripts/curation/worker/stage_a.py	2	per-task boundary: a failed task is logged and released for re-fetch; a failed VLM visibility call is metered, logged and every region counted visible (documented fail-open: a flaky VLM must not drop a real region)
 scripts/curation/worker/stage_b.py	1	per-task boundary: a failed combined VLM call is metered, logged and the chunk is released for re-fetch without writes
 scripts/curation/worker/stage_sam.py	1	per-task boundary: a failed segmenter task is logged and released for re-fetch
-scripts/download_ocr_test_images.py	1	CLI boundary: any download error other than HTTP/URL errors is printed and returns False, the other files continue
-scripts/resize_images.py	1	CLI boundary: a failed image is printed and skipped, the others continue
 src/app/factory.py	1	middleware boundary: a response body that does not parse as a JSON object is returned unchanged
 src/app/lifespan.py	2	lifespan boundary: the event-listener start and each shutdown step are best-effort; failures are logged
 src/clients/model_client_manager.py	2	shutdown cleanup: a failing client close is logged and must not stop the remaining closes

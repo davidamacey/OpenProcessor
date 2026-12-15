@@ -16,7 +16,7 @@ from __future__ import annotations
 import logging
 import shutil
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any, cast
 
 import onnx
 
@@ -109,7 +109,9 @@ def export_fused_onnx(
     export ``batch`` is ``max_batch``: with NMS in the graph it is a hard cap on the images
     answered per call (the NMS is unrolled for it).
     """
-    kind = head_kind_of(model.model.model[-1])  # type: ignore[union-attr]  # ultralytics types YOLO.model as str | Module | None
+    kind = head_kind_of(
+        cast('Any', model.model).model[-1]
+    )  # ultralytics types YOLO.model as str | Module | None
     logger.info(f'Exporting fused ONNX ({kind} head, imgsz={IMG_SIZE}, batch={max_batch})...')
     exported = Path(
         model.export(

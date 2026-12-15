@@ -14,7 +14,7 @@ it if the FP32-ONNX-vs-.pt parity check disagrees.
 from __future__ import annotations
 
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any, cast
 
 from .yolo_post import decode_output, letterbox, to_input_tensor
 
@@ -107,7 +107,7 @@ def _metadata_names(sess: object) -> dict[int, str] | None:
     import ast
 
     try:
-        raw = sess.get_modelmeta().custom_metadata_map.get('names')  # type: ignore[attr-defined]
+        raw = cast('Any', sess).get_modelmeta().custom_metadata_map.get('names')
         names = ast.literal_eval(raw) if raw else None
     except (AttributeError, SyntaxError, ValueError):
         return None

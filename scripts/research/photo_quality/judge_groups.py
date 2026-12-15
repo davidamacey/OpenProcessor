@@ -158,12 +158,13 @@ def agreed_truth(
             text = verdicts.get(f'{gid}{letter}')
             cell = parse_best_cell(text, len(manifest['cells'])) if manifest and text else None
             picks.append(int(cs.cell_to_item(manifest, cell)[0]) if cell and manifest else None)
-        if None in picks:
+        first, second = picks
+        if first is None or second is None:
             continue
         counts['answered_both'] += 1
-        if picks[0] == picks[1]:
+        if first == second:
             counts['agreed'] += 1
-            truth[gid] = int(picks[0])  # type: ignore[arg-type]
+            truth[gid] = first
     return truth, counts
 
 

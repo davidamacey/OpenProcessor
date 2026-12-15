@@ -3,7 +3,7 @@ matrix product otherwise); an upper bound, not a datastore."""
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, override
 
 import numpy as np
 
@@ -19,7 +19,8 @@ class FaissFlatAdapter(Adapter):
         self.vectors = np.zeros((0, dim), np.float32)
         self.meta: Meta = {}
 
-    def encode(self, vectors: np.ndarray, meta: Meta, ids: np.ndarray) -> Any:  # noqa: ARG002  # interface method; this implementation does not need the argument
+    @override
+    def encode(self, vectors: np.ndarray, meta: Meta, ids: np.ndarray) -> Any:
         return vectors, meta
 
     def send(self, payload: Any) -> None:
@@ -30,7 +31,8 @@ class FaissFlatAdapter(Adapter):
                 np.concatenate([self.meta[k], v]) if k in self.meta else np.asarray(v).copy()
             )
 
-    def load(self, threads: int) -> None:  # noqa: ARG002  # interface method; this implementation does not need the argument
+    @override
+    def load(self, threads: int) -> None:
         for p in self.payloads:
             self.send(p)
         self.payloads = []
@@ -42,12 +44,13 @@ class FaissFlatAdapter(Adapter):
         self.index.add(self.vectors)
         self.masks: dict[str, np.ndarray] = {}
 
+    @override
     def search(
         self,
         vector: np.ndarray,
         k: int,
         flt: FilterSpec,
-        params: dict[str, Any],  # noqa: ARG002  # interface method; this implementation does not need the argument
+        params: dict[str, Any],
     ) -> list[int]:
         if flt.name == 'none':
             _, ids = self.index.search(vector[None, :], k)
@@ -58,7 +61,8 @@ class FaissFlatAdapter(Adapter):
         scores = self.vectors[rows] @ vector
         return [int(i) for i in rows[np.argsort(-scores)[:k]]]
 
-    def update_field(self, ids: np.ndarray, field: str, values: np.ndarray, threads: int) -> None:  # noqa: ARG002  # interface method; this implementation does not need the argument
+    @override
+    def update_field(self, ids: np.ndarray, field: str, values: np.ndarray, threads: int) -> None:
         self.meta[field][ids] = values
         self.masks = {}
 

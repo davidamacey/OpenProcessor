@@ -45,7 +45,11 @@ _REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
-from scripts.bench import exclusion_truth_sheets as sheets, identity_references as refs
+from scripts.bench import (
+    exclusion_truth as et,
+    exclusion_truth_sheets as sheets,
+    identity_references as refs,
+)
 
 
 COLUMNS = 4
@@ -56,7 +60,7 @@ MANIFESTS = ('manifest.json', 'life_manifest.json')
 
 
 def _tile(images: Path, path: str, box: list[float], label: str, mark: bool) -> Image.Image:
-    tile = sheets._crop(images / path, tuple(box))  # type: ignore[arg-type]
+    tile = sheets._crop(images / path, et.corners(box))
     draw = ImageDraw.Draw(tile)
     draw.rectangle((0, 0, tile.width, 22), fill=(0, 0, 0))
     draw.text((3, 2), label, fill=(255, 255, 0) if mark else (255, 255, 255), font=sheets._font(16))

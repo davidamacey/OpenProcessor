@@ -875,7 +875,8 @@ def _served(
     args: argparse.Namespace, videos: bool = False, cases: list[dict[str, Any]] | None = None
 ) -> dict[str, dict[str, Any]]:
     if args.served:
-        return _load(args.served)  # type: ignore[no-any-return]
+        served: dict[str, dict[str, Any]] = _load(args.served)
+        return served
     if args.api_base and args.project:
         root = args.root.resolve()
         local = [p.relative_to(root).as_posix() for p in list_files(root, videos)]

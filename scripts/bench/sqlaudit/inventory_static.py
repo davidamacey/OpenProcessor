@@ -29,7 +29,7 @@ import subprocess
 import sys
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import Any, Final
+from typing import Any, Final, cast
 
 from scripts.bench.sqlaudit import normalise as nm
 
@@ -208,7 +208,8 @@ class _Scanner(ast.NodeVisitor):
         return f'{self.module}:{".".join(self.scope) if self.scope else self._assigned[-1] or "<module>"}'
 
     def _at(self, node: ast.AST) -> str:
-        return f'{self.path}:{node.lineno}'  # type: ignore[attr-defined]
+        line: int = cast('Any', node).lineno  # only statements and expressions are passed
+        return f'{self.path}:{line}'
 
     # -- structure
     def visit(self, node: ast.AST) -> None:

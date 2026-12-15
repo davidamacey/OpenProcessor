@@ -81,7 +81,7 @@ def det_size(h: int, w: int) -> tuple[int, int]:
     if max(rh, rw) > DET_MAX:
         shrink = DET_MAX / max(rh, rw)
         rh, rw = int(rh * shrink), int(rw * shrink)
-    return tuple(max(32, round(v / 32) * 32) for v in (rh, rw))  # type: ignore[return-value]
+    return (max(32, round(rh / 32) * 32), max(32, round(rw / 32) * 32))
 
 
 def det_canvas(rh: int, rw: int) -> tuple[int, int]:

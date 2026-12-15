@@ -265,10 +265,12 @@ def run_transfer(args: argparse.Namespace) -> dict[str, Any]:
     first_half = calibration_mask(b, args.split_manifest)
     legacy = [(c, clusterer.partition(c)[lab]) for c in cp.quantile_cut_grid(b.vectors)]
     dense = [(c, clusterer.partition(c)[lab]) for c in cp.uniform_cut_grid(0.2, 0.6, 0.005)]
-    cuts = {
-        str(t): float(ho.choose_and_score(legacy, b.truth, first_half, ~first_half, t)['parameter'])  # type: ignore[index]
-        for t in bars.TARGET_RECALLS
-    }
+    cuts: dict[str, float] = {}
+    for recall in bars.TARGET_RECALLS:
+        chosen = ho.choose_and_score(legacy, b.truth, first_half, ~first_half, recall)
+        if chosen is None:
+            raise ValueError(f'no cut reaches recall {recall} on the calibration half')
+        cuts[str(recall)] = float(chosen['parameter'])
     second_labels = _grouped_labels(
         args.second_labels, args.second_bundle, args.out.parent / 'second_labels_grouped.jsonl'
     )

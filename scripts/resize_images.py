@@ -68,7 +68,11 @@ def resize_single_image(
             output_size = output_path.stat().st_size
             return width, height, new_width, new_height, input_size, output_size
 
-    except Exception as e:
+    except (
+        OSError,
+        ValueError,
+        Image.DecompressionBombError,
+    ) as e:  # Pillow: unreadable, malformed, too large
         print(f'\nError processing {input_path.name}: {e}', file=sys.stderr)
         return None
 

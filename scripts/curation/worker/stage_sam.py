@@ -9,7 +9,7 @@ from typing import Any
 import structlog
 
 from scripts.curation.worker.cascade import _resegment_from_text_hint
-from scripts.curation.worker.client import SegmenterUnavailable
+from scripts.curation.worker.client import SegmenterUnavailableError
 from scripts.curation.worker.fairness import is_region_stage_paused
 from scripts.curation.worker.pipeline import (
     PipelineContext,
@@ -83,7 +83,7 @@ async def _release_unprocessed(ctx: PipelineContext, t: _ItemTask) -> None:
 
 
 async def _leave_pending_segmenter_down(
-    ctx: PipelineContext, consumer_id: int, t: _ItemTask, exc: SegmenterUnavailable
+    ctx: PipelineContext, consumer_id: int, t: _ItemTask, exc: SegmenterUnavailableError
 ) -> None:
     # Infrastructure failure (a request failed or every secondary-
     # segmenter host is UNHEALTHY). Do NOT mark the crop terminal --
@@ -160,7 +160,7 @@ async def _segment(
     _sam_t0 = time.monotonic()
     try:
         raw_sam_cands = await rt.segmenter.segment_multi(t.crop_jpeg)
-    except SegmenterUnavailable as exc:
+    except SegmenterUnavailableError as exc:
         OP_STAGE_A_SEGMENTER_DURATION_SECONDS.labels(outcome='error').observe(
             time.monotonic() - _sam_t0
         )
@@ -293,7 +293,7 @@ async def _text_hint_pass(
         sub_cand, _sub_box = await _resegment_from_text_hint(
             cuts_of(t), ocr_pick.bbox_norm, rt.segmenter
         )
-    except SegmenterUnavailable as exc:
+    except SegmenterUnavailableError as exc:
         await _leave_pending_segmenter_down(ctx, consumer_id, t, exc)
         return True
     if sub_cand is None:

@@ -46,7 +46,7 @@ import time
 import urllib.parse
 from collections import Counter
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from PIL import Image
 
@@ -142,7 +142,7 @@ def exif_position(metadata: list[dict[str, Any]]) -> tuple[float, float] | None:
     numbers = (isinstance(v, int | float) and not isinstance(v, bool) for v in (lat, lon))
     if not all(numbers):
         return None
-    lat, lon = float(lat), float(lon)  # type: ignore[arg-type]
+    lat, lon = float(cast('float', lat)), float(cast('float', lon))
     if not (-90 <= lat <= 90 and -180 <= lon <= 180) or (lat, lon) == (0.0, 0.0):
         return None
     return lat, lon

@@ -23,7 +23,7 @@ from __future__ import annotations
 import argparse
 import sys
 from multiprocessing import Pool
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any, cast
 
 import numpy as np
 from PIL import Image, ImageFilter, ImageOps
@@ -112,14 +112,17 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
     ok = [i for i, r in enumerate(results) if r is not None]
     print(f'read {len(ok)} of {len(paths)} photos ({len(paths) - len(ok)} unreadable)')
+    measured = [r for r in results if r is not None]
     arrays: dict[str, np.ndarray] = {
-        'width': np.array([results[i][0] for i in ok]),  # type: ignore[index]
-        'height': np.array([results[i][1] for i in ok]),  # type: ignore[index]
+        'width': np.array([r[0] for r in measured]),
+        'height': np.array([r[1] for r in measured]),
         'stored': np.array([stored[i] for i in ok]),
     }
     for k, edge in enumerate(args.edges):
-        arrays[f'edge{edge}'] = np.array([results[i][2][k] for i in ok])  # type: ignore[index]
-    np.savez(args.out, **arrays)  # type: ignore[arg-type]  # numpy types **kwargs as allow_pickle
+        arrays[f'edge{edge}'] = np.array([r[2][k] for r in measured])
+    np.savez(
+        args.out, **cast('dict[str, Any]', arrays)
+    )  # numpy types **kwds as the allow_pickle flag
     for edge in args.edges:
         print(f'edge {edge}: {percentile_row(arrays[f"edge{edge}"])}')
     known = ~np.isnan(arrays['stored'])

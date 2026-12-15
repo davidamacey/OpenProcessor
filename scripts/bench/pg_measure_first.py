@@ -128,7 +128,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 'label': 'replica',
                 'database': a.database,
                 'host': {'cpus': os.cpu_count(), 'load_avg': os.getloadavg()},
-                'server': conn.execute('SHOW server_version').fetchone()[0],  # type: ignore[index]
+                'server': (conn.execute('SHOW server_version').fetchone() or ['unknown'])[0],
                 'rows': [rows.ROWS[n](ctx) for n in names],
             }
     except h.MeasureError as exc:

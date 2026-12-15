@@ -30,8 +30,6 @@ from scripts.bench.sqlaudit.load.stream_user import STREAM_TIMEOUT_SECONDS
 
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
-
     from scripts.bench.sqlaudit.load.steps import Persona, Step
 
 PROJECT = os.environ.get('OP_LOAD_PROJECT', 'default')
@@ -147,11 +145,11 @@ class StreamUser(HttpUser):
 
 
 def build_user(persona: Persona) -> type[HttpUser]:
-    base: Callable[..., Any] = StreamUser if persona.stream else PersonaUser
+    base: type[HttpUser] = StreamUser if persona.stream else PersonaUser
     attrs: dict[str, Any] = {'persona': persona, 'fixed_count': persona.users, 'abstract': False}
     if not persona.stream:
         attrs['wait_time'] = constant_throughput(persona.rate)
-    return type(f'{persona.name.title().replace("_", "")}User', (base,), attrs)  # type: ignore[arg-type]
+    return type(f'{persona.name.title().replace("_", "")}User', (base,), attrs)
 
 
 USER_CLASSES = [build_user(p) for p in PERSONAS]

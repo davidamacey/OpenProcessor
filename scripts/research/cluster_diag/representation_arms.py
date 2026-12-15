@@ -147,26 +147,30 @@ def compare_at_matched_recall(
 ) -> dict[str, Any]:
     """One arm against raw at raw's operating point: precision gain, recall gap, strata losses."""
     raw_fit = cp.score_block(truth, raw_part, fit)
-    cut = matched_cut(arm_cands, truth, fit, float(raw_fit['bcubed_recall']))  # type: ignore[arg-type]
+    cut = matched_cut(arm_cands, truth, fit, cp.number(raw_fit, 'bcubed_recall'))
     arm_part = dict(arm_cands)[cut]
     raw_views = cp.views(truth, raw_part, scored, strata)
     arm_views = cp.views(truth, arm_part, scored, strata)
-    gain = float(arm_views['all']['bcubed_precision']) - float(raw_views['all']['bcubed_precision'])  # type: ignore[arg-type]
-    gap = float(arm_views['all']['bcubed_recall']) - float(raw_views['all']['bcubed_recall'])  # type: ignore[arg-type]
+    gain = cp.number(arm_views['all'], 'bcubed_precision') - cp.number(
+        raw_views['all'], 'bcubed_precision'
+    )
+    gap = cp.number(arm_views['all'], 'bcubed_recall') - cp.number(
+        raw_views['all'], 'bcubed_recall'
+    )
     losses = {
-        name: float(raw_views[name]['bcubed_precision']) - float(block['bcubed_precision'])  # type: ignore[arg-type]
+        name: cp.number(raw_views[name], 'bcubed_precision') - cp.number(block, 'bcubed_precision')
         for name, block in arm_views.items()
         if name.startswith('stratum:') and name in raw_views
     }
     worst = max(losses.items(), key=lambda kv: kv[1]) if losses else ('none', 0.0)
-    raw_recall = float(raw_views['all']['bcubed_recall'])  # type: ignore[arg-type]
+    raw_recall = cp.number(raw_views['all'], 'bcubed_recall')
     near = [
-        float(block['bcubed_precision'])  # type: ignore[arg-type]
+        cp.number(block, 'bcubed_precision')
         for _, part in arm_cands
         for block in [cp.score_block(truth, part, scored)]
-        if abs(float(block['bcubed_recall']) - raw_recall) <= RECALL_MATCH  # type: ignore[arg-type]
+        if abs(cp.number(block, 'bcubed_recall') - raw_recall) <= RECALL_MATCH
     ]
-    raw_precision = float(raw_views['all']['bcubed_precision'])  # type: ignore[arg-type]
+    raw_precision = cp.number(raw_views['all'], 'bcubed_precision')
     return {
         'best_case_gain': max(near) - raw_precision if near else None,
         'arm_cut': cut,

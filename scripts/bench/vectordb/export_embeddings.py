@@ -19,7 +19,7 @@ import json
 import sys
 import time
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import numpy as np
 from PIL import Image
@@ -126,7 +126,9 @@ def main() -> None:
     model = model.train(False).half().cuda()
     ds = ImageCrops(paths, boxes, args, pp)
     loader: Any = torch.utils.data.DataLoader(
-        ds,  # type: ignore[arg-type]  # map-style dataset by protocol (__len__/__getitem__), no torch import at module level
+        cast(
+            'Any', ds
+        ),  # map-style dataset by protocol (__len__/__getitem__), no torch import at module level
         batch_size=8,
         num_workers=args.workers,
         collate_fn=lambda b: b,

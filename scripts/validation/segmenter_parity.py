@@ -212,9 +212,10 @@ def cands_from_wire(raw: Sequence[dict[str, Any]]) -> list[Cand]:
     out = []
     for c in raw:
         polygon = c.get('mask_polygon')
+        x1, y1, x2, y2 = (float(v) for v in c['bbox_norm'])
         out.append(
             Cand(
-                tuple(float(v) for v in c['bbox_norm']),  # type: ignore[arg-type]
+                (x1, y1, x2, y2),
                 float(c['score']),
                 tuple((float(x), float(y)) for x, y in polygon) if polygon else None,
             )

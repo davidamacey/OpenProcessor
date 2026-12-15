@@ -426,7 +426,7 @@ class YoloNumpy:
         """``Classify.forward`` without the softmax: ``Conv``, mean over the map, ``Linear``."""
         x = feats[0] if len(feats) == 1 else np.concatenate(feats, axis=1)
         pooled = self._child(head, 'conv', path, x).mean(axis=(2, 3), dtype=_F32)
-        return self._child(head, 'linear', path, pooled)  # type: ignore[no-any-return]
+        return np.asarray(self._child(head, 'linear', path, pooled))
 
     def _angle_raw(self, head: Spec, feats: list[np.ndarray]) -> np.ndarray:
         """``[B, 1, A]`` angles: ``OBB.forward_head`` shifts a sigmoid, ``OBB26.forward_head`` keeps the raw value."""

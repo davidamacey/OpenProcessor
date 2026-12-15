@@ -18,7 +18,7 @@ import json
 import os
 import shutil
 import time
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import numpy as np
 from PIL import Image, ImageOps
@@ -98,11 +98,14 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
         if not need:
             continue
         loader: DataLoader[Any] = DataLoader(
-            Squares(
-                [root / protocol.SETS[args.dataset].directory / r.path for r in shard],
-                sizes,
-                variants,
-            ),  # type: ignore[arg-type]  # map-style dataset, not a Dataset subclass
+            cast(
+                'Any',  # map-style dataset, not a Dataset subclass
+                Squares(
+                    [root / protocol.SETS[args.dataset].directory / r.path for r in shard],
+                    sizes,
+                    variants,
+                ),
+            ),
             batch_size=ENCODE_BATCH * 2,
             num_workers=args.workers,
             collate_fn=_collate,

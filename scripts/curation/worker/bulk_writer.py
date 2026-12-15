@@ -359,10 +359,12 @@ async def _item_result(
     else only the item-level rows (a status-only write replaces no box)."""
     outcome = region_outcome(task.update_doc)
     if task.pending_boxes is not None:
-        status = task.pending_status or derive_status(
-            boxes,
-            empty_status=task.pending_empty_status,  # type: ignore[arg-type]
-        )
+        if task.pending_status is not None:
+            status = task.pending_status
+        elif task.pending_empty_status is not None:
+            status = derive_status(boxes, empty_status=task.pending_empty_status)
+        else:
+            raise ValueError('a box-list write needs a status or an empty-list status')
         outcome['status'] = status
         stamp_outcome(
             task.update_doc, status=status, count=sum(b.state == 'accepted' for b in boxes)

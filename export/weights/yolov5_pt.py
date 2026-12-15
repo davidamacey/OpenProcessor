@@ -115,7 +115,7 @@ class _Model(nn.Module):
             outs[m.i] = value
             if record is not None and not isinstance(m, _Detect):
                 record[f'model.{m.i}'] = value.detach().numpy()
-        return value  # type: ignore[no-any-return]
+        return torch.as_tensor(value)
 
 
 def _allowed() -> list[Any]:

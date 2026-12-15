@@ -45,7 +45,9 @@ def _value(views: Views, view: str, field: str) -> float | None:
 def stratum_precision_gaps(within: Views, ivf: Views) -> dict[str, float]:
     """BCubed precision of the arm minus IVF's, per stratum both views scored."""
     return {
-        name: round(float(block['bcubed_precision']) - float(ivf[name]['bcubed_precision']), 9)  # type: ignore[arg-type]
+        name: round(
+            cp.number(block, 'bcubed_precision') - cp.number(ivf[name], 'bcubed_precision'), 9
+        )
         for name, block in within.items()
         if name.startswith('stratum:') and name in ivf
     }

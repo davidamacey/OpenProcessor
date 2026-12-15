@@ -104,7 +104,7 @@ def _faces_of_photos(
     vectors: dict[str, np.ndarray] = {}
     for p in photos:
         rows = rows_of.get(p.get('path') or '', [])
-        candidates[p['file']] = [(tuple(float(v) for v in box[r]), float(score[r])) for r in rows]  # type: ignore[misc]
+        candidates[p['file']] = [(et.corners(box[r]), float(score[r])) for r in rows]
         if p.get('main_box') is not None and rows:
             best = max(rows, key=lambda r: et.iou(box[r], p['main_box']))
             vectors[p['file']] = emb[best] / (np.linalg.norm(emb[best]) or 1.0)

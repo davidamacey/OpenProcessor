@@ -111,7 +111,7 @@ def candidate_faces(
     z = np.load(path)
     box, score = z['box'], z['score']
     return {
-        f: [(tuple(float(v) for v in box[r]), float(score[r])) for r in found]  # type: ignore[misc]
+        f: [(et.corners(box[r]), float(score[r])) for r in found]
         for f, found in (rows or photo_rows(path, photos)).items()
     }
 
@@ -122,9 +122,7 @@ def faces_by_file(path: Path) -> dict[str, list[tuple[et.Box, float]]]:
     box, score = z['box'], z['score']
     found: dict[str, list[tuple[et.Box, float]]] = {str(f): [] for f in z['files']}
     for row, image in enumerate(z['face_img']):
-        found[str(z['files'][int(image)])].append(
-            (tuple(float(v) for v in box[row]), float(score[row]))  # type: ignore[arg-type]
-        )
+        found[str(z['files'][int(image)])].append((et.corners(box[row]), float(score[row])))
     return found
 
 

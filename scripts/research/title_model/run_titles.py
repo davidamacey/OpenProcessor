@@ -47,7 +47,8 @@ CONTEXT = 1024
 
 
 def load_templates(path: Path = TEMPLATES_PATH) -> dict[str, Any]:
-    return json.loads(path.read_text())  # type: ignore[no-any-return]
+    templates: dict[str, Any] = json.loads(path.read_text())
+    return templates
 
 
 def dates_text(sheet: fs.FactSheet) -> str:

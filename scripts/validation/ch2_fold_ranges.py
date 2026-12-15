@@ -224,7 +224,8 @@ async def _run_child(
         raise seed.GateScriptError(
             f'the fold of keys above {after}{label} failed (exit {process.returncode})'
         )
-    return json.loads(stdout.decode().strip().splitlines()[-1])  # type: ignore[no-any-return]
+    folded: dict[str, Any] = json.loads(stdout.decode().strip().splitlines()[-1])
+    return folded
 
 
 async def refold(project: uuid.UUID, procs: int | None = None) -> Any:

@@ -77,7 +77,8 @@ def http_text(url: str) -> str:
         raise FetchError(f'refusing non-https url {url!r}')
     req = urllib.request.Request(url, headers={'User-Agent': USER_AGENT})
     with urllib.request.urlopen(req, timeout=HTTP_TIMEOUT_S) as resp:  # nosec B310  https only
-        return resp.read().decode('utf-8', 'replace')  # type: ignore[no-any-return]
+        text: str = resp.read().decode('utf-8', 'replace')
+        return text
 
 
 def parse_pixls_listing(text: str) -> list[dict[str, Any]]:

@@ -111,7 +111,8 @@ class Run:
             )
             self._dead = {'visitor': c, 'link_id': link['link_id']}
             self.world.ids['dead_link_id'] = link['link_id']
-        return self._dead['visitor']  # type: ignore[no-any-return]
+        visitor: Caller = self._dead['visitor']
+        return visitor
 
     def revoked_key(self) -> str:
         """The key of a link made and revoked now (a key that was once live)."""
