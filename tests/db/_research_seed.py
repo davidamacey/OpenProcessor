@@ -85,11 +85,10 @@ def add_cluster(conn: Any, partition: uuid.UUID, uid: uuid.UUID, display_no: int
 
 
 def add_membership(conn: Any, partition: uuid.UUID, key: int, uid: uuid.UUID | None = None) -> None:
-    state = 'assigned' if uid else 'unassigned'
     conn.execute(
-        'INSERT INTO cluster_memberships (partition_id, subject_key, cluster_uid, state) '
-        'VALUES (%s, %s, %s, %s)',
-        (partition, key, uid, state),
+        'INSERT INTO cluster_memberships (partition_id, subject_key, cluster_uid) '
+        'VALUES (%s, %s, %s)',
+        (partition, key, uid),
     )
 
 

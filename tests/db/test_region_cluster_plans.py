@@ -59,8 +59,8 @@ def served(pg: PgDatabase):
             partition = make_partition(conn, project, target='region_box')
             conn.execute(
                 'INSERT INTO cluster_memberships (partition_id, project_id, subject_key, '
-                'cluster_uid, state, score) SELECT %s, %s, box_key, md5((box_key %% %s)::text)::uuid, '
-                "'assigned', (box_key %% 1000) / 1000.0 FROM box_state WHERE project_id = %s",
+                'cluster_uid, score) SELECT %s, %s, box_key, md5((box_key %% %s)::text)::uuid, '
+                '(box_key %% 1000) / 1000.0 FROM box_state WHERE project_id = %s',
                 (partition, project, CLUSTERS, project),
             )
             conn.execute(

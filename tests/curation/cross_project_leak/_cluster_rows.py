@@ -44,13 +44,12 @@ def _seed(conn: Any, slug: str, project: uuid.UUID) -> uuid.UUID:
     for n, key in keys.items():
         conn.execute(
             'INSERT INTO cluster_memberships (partition_id, project_id, subject_key, cluster_uid, '
-            'state, score) VALUES (%s, %s, %s, %s, %s, %s)',
+            'score) VALUES (%s, %s, %s, %s, %s)',
             (
                 part,
                 project,
                 key,
                 uid if n in CLUSTERED_ITEMS else None,
-                'assigned' if n in CLUSTERED_ITEMS else 'unassigned',
                 0.9 if n in CLUSTERED_ITEMS else None,
             ),
         )

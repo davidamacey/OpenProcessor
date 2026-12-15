@@ -133,7 +133,6 @@ export interface RegionTestCandidate {
   cluster_margin: number | null;
   cluster_partition_id: string | null;
   cluster_score: number | null;
-  cluster_state: string | null;
   cluster_uid: string | null;
   confidence: string | null;
   detected_at: string | null;

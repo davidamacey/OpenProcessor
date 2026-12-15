@@ -30,9 +30,7 @@ async def serve_clusters(n_clusters: int = 2) -> tuple[uuid.UUID, list[uuid.UUID
     async with async_session_factory()() as session, project_tx(session, project):
         uids = await mint_uids(session, n_clusters)
         members = [
-            PartitionMember(2 * i + j + 1, uid, 'assigned')
-            for i, uid in enumerate(uids)
-            for j in range(2)
+            PartitionMember(2 * i + j + 1, uid) for i, uid in enumerate(uids) for j in range(2)
         ]
         partition = await record_partition(
             session,

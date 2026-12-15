@@ -1,7 +1,7 @@
 """The auto-label loop's reads of the partition it pinned (15b row 77).
 
-A root is one cluster of a partition; its members are the ``assigned`` rows of ``cluster_memberships``
-(a ``review`` member never propagates). Everything here is by partition id, never by the project's
+A root is one cluster of a partition; its members are the rows of ``cluster_memberships`` that name it.
+Everything here is by partition id, never by the project's
 current serving partition, so a run that pinned a partition keeps reading it after the project serves
 another. Every function takes a session already inside ``project_tx``; statements are constants or built
 from constants and every value is bound.
@@ -9,7 +9,7 @@ from constants and every value is bound.
 * :func:`partition_roots`: the clusters of the partition with their display numbers
   (``partition_clusters`` by its primary key).
 * :func:`survey_roots`: members and eligible members per cluster, one ``GROUP BY cluster_uid`` over the
-  partition's assigned members (``ix_cluster_memberships_cluster``), keyset on ``cluster_uid``; the
+  partition's members (``ix_cluster_memberships_cluster``), keyset on ``cluster_uid``; the
   eligible ones are :func:`~src.db.repos.vlm_work.eligible_sql`'s, the one rule of what a machine may
   be asked about and write.
 * :func:`root_members`: one cluster's members with the lock state the loop needs (the same index, the
@@ -36,7 +36,6 @@ if TYPE_CHECKING:
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
-ASSIGNED: Final = 'assigned'
 SURVEY_PAGE: Final = 500
 """Clusters per statement of the survey; the next page starts after the last ``cluster_uid``."""
 
@@ -48,7 +47,7 @@ _SURVEY = (
     'SELECT m.cluster_uid, count(*) AS members, '  # nosec B608  constants
     f'count(*) FILTER (WHERE {eligible_sql()}) AS eligible '
     'FROM cluster_memberships m JOIN item_state s ON s.item_key = m.subject_key '
-    f"WHERE m.partition_id = :part AND m.state = '{ASSIGNED}' AND s.project_id = :flt_project "
+    'WHERE m.partition_id = :part AND s.project_id = :flt_project '
     'AND m.cluster_uid > CAST(:after AS uuid) {named} '
     'GROUP BY m.cluster_uid ORDER BY m.cluster_uid LIMIT :lim'
 )
@@ -58,12 +57,12 @@ _MEMBERS = text(
     f'{CLASS_LOCKED} AS class_locked, pc.name AS class_name '
     'FROM cluster_memberships m JOIN item_state s ON s.item_key = m.subject_key '
     'LEFT JOIN project_classes pc ON pc.project_id = s.project_id AND pc.class_id = s.class_id '
-    f"WHERE m.partition_id = :part AND m.cluster_uid = :uid AND m.state = '{ASSIGNED}' "
-    'AND s.project_id = :flt_project ORDER BY s.crop_id'
+    'WHERE m.partition_id = :part AND m.cluster_uid = :uid AND s.project_id = :flt_project '
+    'ORDER BY s.crop_id'
 )
 _MEMBER_ROOTS = text(
-    'SELECT m.subject_key, m.cluster_uid FROM cluster_memberships m '  # nosec B608  constants
-    f"WHERE m.partition_id = :part AND m.subject_key = ANY(:keys) AND m.state = '{ASSIGNED}'"
+    'SELECT m.subject_key, m.cluster_uid FROM cluster_memberships m '
+    'WHERE m.partition_id = :part AND m.subject_key = ANY(:keys) AND m.cluster_uid IS NOT NULL'
 )
 
 
@@ -136,7 +135,7 @@ async def survey_roots(
 async def root_members(
     session: AsyncSession, project_id: uuid.UUID, partition_id: uuid.UUID, cluster_uid: uuid.UUID
 ) -> list[MemberRow]:
-    """The assigned members of one cluster, in crop id order."""
+    """The members of one cluster, in crop id order."""
     rows = await session.execute(
         _MEMBERS,
         {
@@ -162,8 +161,8 @@ async def root_members(
 async def member_roots(
     session: AsyncSession, partition_id: uuid.UUID, item_keys: Sequence[int]
 ) -> dict[int, uuid.UUID]:
-    """The cluster each of ``item_keys`` is an assigned member of in the partition; an item with no
-    placement, a ``review`` one or an unassigned one is absent."""
+    """The cluster each of ``item_keys`` is a member of in the partition; an item with no
+    placement, or one with no cluster, is absent."""
     if not item_keys:
         return {}
     rows = await session.execute(_MEMBER_ROOTS, {'part': partition_id, 'keys': list(item_keys)})
@@ -171,7 +170,6 @@ async def member_roots(
 
 
 __all__ = [
-    'ASSIGNED',
     'SURVEY_PAGE',
     'MemberRow',
     'RootCount',

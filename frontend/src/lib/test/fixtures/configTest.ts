@@ -61,7 +61,6 @@ export function candidateFixture(
     cluster_margin: null,
     cluster_partition_id: null,
     cluster_score: null,
-    cluster_state: null,
     cluster_uid: null,
     confidence: null,
     detected_at: null,

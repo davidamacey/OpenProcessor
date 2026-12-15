@@ -79,7 +79,6 @@ class ClusterStats(BaseModel):
     cluster_count: int = Field(description='Distinct clusters in the index now.')
     last_run_cluster_count: int | None = Field(description="The last run's own count.")
     residual_count: int
-    noise_count: int
     method: str | None
 
 

@@ -70,14 +70,14 @@ async def member_labels(session: AsyncSession, partition_id: uuid.UUID) -> dict[
 # which the policy checks like any insert.
 CREATE_STAGING = (
     'CREATE TEMPORARY TABLE IF NOT EXISTS cluster_memberships_staging (subject_key bigint, '
-    'cluster_uid uuid, state text, score real, margin real) ON COMMIT DROP'
+    'cluster_uid uuid, score real, margin real) ON COMMIT DROP'
 )
 COPY_STAGING = (
-    'COPY cluster_memberships_staging (subject_key, cluster_uid, state, score, margin) FROM STDIN'
+    'COPY cluster_memberships_staging (subject_key, cluster_uid, score, margin) FROM STDIN'
 )
 MOVE_STAGING = (
-    'INSERT INTO cluster_memberships (partition_id, project_id, subject_key, cluster_uid, state, '
-    'score, margin) SELECT :partition, :project, subject_key, cluster_uid, state, score, margin '
+    'INSERT INTO cluster_memberships (partition_id, project_id, subject_key, cluster_uid, '
+    'score, margin) SELECT :partition, :project, subject_key, cluster_uid, score, margin '
     'FROM cluster_memberships_staging'
 )
 
@@ -85,12 +85,12 @@ _INSERT_PARTITION = text(
     'INSERT INTO cluster_partitions (project_id, target, level, embedding_field, '
     'embedding_model, preprocess_id, method, method_version, profile_config_id, '
     'profile_revision, params, pool_filter, input_digest, seed, backend, '
-    'backend_detail, parent_partition_id, job_id, status, n_items, n_clusters, n_review, '
-    'n_unassigned, metrics, diff, stage_durations, created_by) VALUES (:project, :target, '
+    'backend_detail, parent_partition_id, job_id, status, n_items, n_clusters, '
+    'metrics, diff, stage_durations, created_by) VALUES (:project, :target, '
     ':level, :field, :model, :preprocess, :method, :method_version, :config_id, :revision, '
     'CAST(:params AS jsonb), CAST(:pool_filter AS jsonb), :digest, :seed, '
     ":backend, CAST(:backend_detail AS jsonb), :parent, :job, 'building', :n_items, "
-    ':n_clusters, :n_review, :n_unassigned, CAST(:metrics AS jsonb), CAST(:diff AS jsonb), '
+    ':n_clusters, CAST(:metrics AS jsonb), CAST(:diff AS jsonb), '
     'CAST(:durations AS jsonb), :created_by) RETURNING id'
 )
 # upsert kept as written: last_partition_id moves on every write
@@ -124,8 +124,6 @@ _SELECT_PARTITION = (
     'SELECT p.id, p.target, p.level, p.embedding_field, p.method, p.status, '
     'CASE WHEN a.pending_partition_id = p.id THEN NULL ELSE p.n_items END, '
     'CASE WHEN a.pending_partition_id = p.id THEN NULL ELSE p.n_clusters END, '
-    'CASE WHEN a.pending_partition_id = p.id THEN NULL ELSE p.n_review END, '
-    'CASE WHEN a.pending_partition_id = p.id THEN NULL ELSE p.n_unassigned END, '
     'p.metrics, p.diff, p.created_at::text, '
     'p.parent_partition_id, COALESCE(a.serving_partition_id = p.id, false) AS serving, '
     'CASE WHEN a.serving_partition_id = p.id THEN a.revision END AS serving_revision, '
@@ -156,9 +154,9 @@ async def copy_memberships(
     session: AsyncSession,
     partition_id: uuid.UUID,
     project: uuid.UUID,
-    members: Iterable[tuple[int, uuid.UUID | None, str, float | None, float | None]],
+    members: Iterable[tuple[int, uuid.UUID, float | None, float | None]],
 ) -> None:
-    """``(subject_key, cluster_uid, state, score, margin)`` rows through the staging table."""
+    """``(subject_key, cluster_uid, score, margin)`` rows through the staging table."""
     await session.execute(text(CREATE_STAGING))
     async with driver_cursor(session) as cursor, cursor.copy(COPY_STAGING) as copy:
         for member in members:

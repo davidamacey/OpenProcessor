@@ -46,7 +46,7 @@ async def test_the_partition_and_the_list_read_the_projects_rows(seeded) -> None
 async def test_the_copy_lands_every_member_of_the_partition(seeded) -> None:
     _pg, conn, project, partition = seeded
     uid = uuid.uuid4()
-    members = [(key, uid, 'assigned', 0.9, 0.1) for key in range(1, 101)]
+    members = [(key, uid, 0.9, 0.1) for key in range(1, 101)]
     async with async_session_factory()() as session, project_tx(session, project):
         await cluster_partitions.copy_memberships(session, partition, project, members)
     row = conn.execute(

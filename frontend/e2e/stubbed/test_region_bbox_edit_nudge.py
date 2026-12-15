@@ -62,7 +62,6 @@ def _box(box_id: str, state: str, bbox: list[float]) -> dict:
         'text_vlm_invalid': None,
         'cluster_partition_id': None,
         'cluster_uid': None,
-        'cluster_state': None,
         'cluster_score': None,
         'cluster_margin': None,
         'cluster_assigned_by': None,

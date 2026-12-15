@@ -30,9 +30,7 @@ def project(pg) -> uuid.UUID:
 
 
 def _members(uids: list[uuid.UUID], n: int) -> list[PartitionMember]:
-    out = [PartitionMember(i + 1, uids[i % len(uids)], 'assigned', 0.9, 0.1) for i in range(n)]
-    out.append(PartitionMember(n + 1, None, 'unassigned'))
-    return out
+    return [PartitionMember(i + 1, uids[i % len(uids)], 0.9, 0.1) for i in range(n)]
 
 
 async def test_ten_thousand_members_write_in_one_copy_and_are_ready(pg_env, project) -> None:
@@ -49,12 +47,9 @@ async def test_ten_thousand_members_write_in_one_copy_and_are_ready(pg_env, proj
             members=_members(uids, 10_000),
         )
     async with async_session_factory()() as session, project_tx(session, project):
-        status, n_items, n_clusters, n_un = (
+        status, n_items, n_clusters = (
             await session.execute(
-                text(
-                    'SELECT status, n_items, n_clusters, n_unassigned FROM cluster_partitions '
-                    'WHERE id = :id'
-                ),
+                text('SELECT status, n_items, n_clusters FROM cluster_partitions WHERE id = :id'),
                 {'id': partition},
             )
         ).one()
@@ -80,8 +75,8 @@ async def test_ten_thousand_members_write_in_one_copy_and_are_ready(pg_env, proj
                 {'id': partition},
             )
         ).scalar_one()
-    assert (status, n_items, n_clusters, n_un) == ('ready', 10_001, 20, 1)
-    assert memberships == (10_001, 10_001)
+    assert (status, n_items, n_clusters) == ('ready', 10_000, 20)
+    assert memberships == (10_000, 10_000)
     assert sizes == (10_000, 1, 20)
     assert identities == 20
 
@@ -111,8 +106,8 @@ async def test_a_ready_partition_is_immutable_afterwards(pg_env, pg, project) ->
 async def test_a_bad_member_writes_nothing(pg_env, pg, project) -> None:
     async with async_session_factory()() as session, project_tx(session, project):
         uids = await mint_uids(session, 1)
-        bad = [PartitionMember(1, uids[0], 'unassigned')]
-        with pytest.raises(PartitionError, match='unassigned iff'):
+        bad = [PartitionMember(1, uids[0]), PartitionMember(1, uids[0])]
+        with pytest.raises(PartitionError, match='a member twice'):
             await record_partition(
                 session,
                 project=project,

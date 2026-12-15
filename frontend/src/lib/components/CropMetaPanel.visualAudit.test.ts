@@ -59,7 +59,6 @@ function crop(over: Partial<Crop> = {}): Crop {
     cluster: {
       uid: '0b9f9a38-0000-4000-8000-000000000007',
       partition_id: 'p1',
-      state: 'assigned',
       score: 0.8,
       margin: null,
     },

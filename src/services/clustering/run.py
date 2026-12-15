@@ -250,11 +250,7 @@ async def run_partition(
     protos, dispersion = await asyncio.to_thread(_prototypes, pool_keys, fit.labels, scores, fit)
     members = [
         PartitionMember(
-            key,
-            carry.uid_of_label[int(fit.labels[i])],
-            'assigned',
-            float(scores[i]),
-            float(margins[i]),
+            key, carry.uid_of_label[int(fit.labels[i])], float(scores[i]), float(margins[i])
         )
         for i, key in enumerate(pool_keys)
     ]

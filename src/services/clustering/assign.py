@@ -37,7 +37,6 @@ class Placement:
     item_id: str
     partition_id: uuid.UUID
     cluster_uid: uuid.UUID
-    state: str
     score: float
     margin: float
     assigned_by: str = ASSIGNED_BY
@@ -158,7 +157,7 @@ async def place_new(
         )
         return []
     return [
-        Placement(item_id, partition_id, prototypes.uids[row], 'assigned', score, margin)
+        Placement(item_id, partition_id, prototypes.uids[row], score, margin)
         for item_id, (row, score, margin) in zip(
             item_ids, place_vectors(prototypes, vectors), strict=True
         )

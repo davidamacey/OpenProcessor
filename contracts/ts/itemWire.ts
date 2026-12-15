@@ -17,7 +17,6 @@ export interface AssistBoxWire {
 export interface ClusterRef {
   uid: string | null;
   partition_id: string;
-  state: string | null;
   score: number | null;
   margin: number | null;
   display_no: number | null;

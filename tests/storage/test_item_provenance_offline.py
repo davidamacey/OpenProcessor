@@ -115,8 +115,8 @@ def _page() -> _Session:
                     'item_key': 2,
                     'partition_id': PARTITION,
                     'moved_uid': None,
+                    'member_key': 2,
                     'cluster_uid': CLUSTER,
-                    'state': 'assigned',
                     'score': 0.8,
                     'margin': 0.1,
                     'display_no': 4,
@@ -125,8 +125,8 @@ def _page() -> _Session:
                     'item_key': 3,
                     'partition_id': PARTITION,
                     'moved_uid': MOVED,
+                    'member_key': None,
                     'cluster_uid': None,
-                    'state': None,
                     'score': None,
                     'margin': None,
                     'display_no': 9,
@@ -162,18 +162,16 @@ def test_the_records_carry_their_analysers_claim_note_draw_and_placement() -> No
     )
     placed = second.provenance.cluster
     assert placed is not None
-    assert (placed.cluster_uid, placed.state, placed.score, placed.display_no, placed.moved) == (
+    assert (placed.cluster_uid, placed.score, placed.display_no, placed.moved) == (
         CLUSTER,
-        'assigned',
         0.8,
         4,
         False,
     )
     moved = third.provenance.cluster
     assert moved is not None
-    assert (moved.cluster_uid, moved.state, moved.display_no, moved.moved) == (
+    assert (moved.cluster_uid, moved.display_no, moved.moved) == (
         MOVED,
-        'assigned',
         9,
         True,
     )

@@ -41,7 +41,7 @@ def test_a_clusters_members_in_score_order_are_read_by_x22_at_size(pg_env) -> No
                 add_cluster(conn, partition, uid, number)
             conn.execute(
                 'INSERT INTO cluster_memberships (partition_id, project_id, subject_key, cluster_uid, '
-                "state, score) SELECT %s, %s, g, (%s::uuid[])[1 + g %% 20], 'assigned', (g %% 997) / 997.0 "
+                'score) SELECT %s, %s, g, (%s::uuid[])[1 + g %% 20], (g %% 997) / 997.0 '
                 'FROM generate_series(1, 20000) g',
                 (partition, project, uids),
             )
@@ -74,7 +74,7 @@ async def test_a_placed_item_is_counted_in_its_cluster_in_the_placing_transactio
         project = make_project(conn, f'tp-{uuid.uuid4().hex[:8]}')
         w = cw.seed_cluster_world(conn, project)
     item = w.items[0]  # live, labelled, validated, detector 'car' with confidence 0.9
-    new = NewMembership(w.pending, item + 1000, w.clusters[1], 'assigned', 0.8, 0.1)
+    new = NewMembership(w.pending, item + 1000, w.clusters[1], 0.8, 0.1)
     async with async_session_factory()() as session, project_tx(session, project):
         assert await insert_memberships(session, project, [new, new]) == 1  # a retry writes nothing
         counted = await state.tally_placements(
@@ -115,7 +115,7 @@ def test_the_memberships_of_changed_items_are_read_by_the_primary_key_at_size(pg
                 add_cluster(conn, partition, uid, number)
             conn.execute(
                 'INSERT INTO cluster_memberships (partition_id, project_id, subject_key, cluster_uid, '
-                "state, score) SELECT %s, %s, g, (%s::uuid[])[1 + g %% 20], 'assigned', (g %% 997) / 997.0 "
+                'score) SELECT %s, %s, g, (%s::uuid[])[1 + g %% 20], (g %% 997) / 997.0 '
                 'FROM generate_series(1, 20000) g',
                 (partition, project, uids),
             )

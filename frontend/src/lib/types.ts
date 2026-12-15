@@ -381,7 +381,6 @@ export interface CropHistoryEntry {
   class_validated?: boolean | null;
   cluster_partition_id?: string | null;
   cluster_uid?: string | null;
-  cluster_state?: string | null;
   cluster_score?: number | null;
   cluster_margin?: number | null;
   cluster_assigned_by?: string | null;

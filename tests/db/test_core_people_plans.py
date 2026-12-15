@@ -204,11 +204,11 @@ def _scaled_run(conn: Any, project: uuid.UUID, world: cw.ClusterWorld) -> uuid.U
         (big, project, MEMBERS // CLUSTERS, CLUSTERS),
     )
     conn.execute(
-        'INSERT INTO cluster_memberships (partition_id, project_id, subject_key, cluster_uid, state, '
-        'score) SELECT %s, %s, %s + g, md5((1 + g %% %s)::text)::uuid, %s, '
+        'INSERT INTO cluster_memberships (partition_id, project_id, subject_key, cluster_uid, '
+        'score) SELECT %s, %s, %s + g, md5((1 + g %% %s)::text)::uuid, '
         'CASE WHEN g %% 10 = 0 THEN NULL ELSE (g %% 1000) / 1000.0 END '
         'FROM generate_series(1, %s) g',
-        (big, project, first, CLUSTERS, 'assigned', MEMBERS),
+        (big, project, first, CLUSTERS, MEMBERS),
     )
     # neighbours: other projects' runs, memberships of other partitions and served activations
     conn.execute(
@@ -219,8 +219,8 @@ def _scaled_run(conn: Any, project: uuid.UUID, world: cw.ClusterWorld) -> uuid.U
         (NEIGHBOUR_RUNS, CLUSTERS),
     )
     conn.execute(
-        'INSERT INTO cluster_memberships (partition_id, project_id, subject_key, cluster_uid, state, '
-        "score) SELECT p, pr, g, gen_random_uuid(), 'assigned', random() "
+        'INSERT INTO cluster_memberships (partition_id, project_id, subject_key, cluster_uid, '
+        'score) SELECT p, pr, g, gen_random_uuid(), random() '
         'FROM (SELECT gen_random_uuid() AS p, gen_random_uuid() AS pr FROM generate_series(1, 2)) r '
         'CROSS JOIN generate_series(1, %s) g',
         (MEMBERS,),

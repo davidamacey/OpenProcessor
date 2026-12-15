@@ -84,8 +84,6 @@ class ClusterPartition(Base):
     status: Mapped[str]
     n_items: Mapped[int | None] = mapped_column(Integer)
     n_clusters: Mapped[int | None] = mapped_column(Integer)
-    n_review: Mapped[int | None] = mapped_column(Integer)
-    n_unassigned: Mapped[int | None] = mapped_column(Integer)
     metrics: Mapped[Any] = mapped_column(JSONB, server_default=EMPTY_OBJECT)
     diff: Mapped[Any | None] = mapped_column(JSONB)
     stage_durations: Mapped[Any] = mapped_column(JSONB, server_default=EMPTY_OBJECT)
@@ -167,8 +165,6 @@ class ClusterMembership(Base):
             ondelete='CASCADE',
             name='fk_cluster_memberships_partition_project',
         ),
-        check('state', in_list('state', vocab.MEMBERSHIP_STATES)),
-        check('unassigned_iff_no_cluster', "(state = 'unassigned') = (cluster_uid IS NULL)"),
         Index(
             'ix_cluster_memberships_cluster',
             'partition_id',
@@ -185,7 +181,6 @@ class ClusterMembership(Base):
     project_id: Mapped[uuid.UUID]
     subject_key: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=False)
     cluster_uid: Mapped[uuid.UUID | None]
-    state: Mapped[str]
     score: Mapped[float | None] = mapped_column(REAL)
     margin: Mapped[float | None] = mapped_column(REAL)
 

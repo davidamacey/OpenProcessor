@@ -26,8 +26,6 @@ class ClusterPartitionView(BaseModel):
     status: Literal['building', 'ready', 'failed', 'discarded']
     n_items: int | None
     n_clusters: int | None
-    n_review: int | None
-    n_unassigned: int | None
     metrics: dict[str, Any]
     diff: dict[str, Any] | None
     created_at: str

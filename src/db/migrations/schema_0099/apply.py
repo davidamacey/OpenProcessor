@@ -1,4 +1,4 @@
-"""The steps of revision 0099 (the revision file only calls them): three tables, their trigger function and eight
+"""The steps of revision 0099 (the revision file only calls them): three tables, their trigger function and eleven
 columns dropped. Every step is idempotent (``IF EXISTS``), so the installed-database catch-up may replay it;
 ``lock_timeout`` bounds each wait for a table lock."""
 

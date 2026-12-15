@@ -39,7 +39,8 @@ DROPPED_TABLES_0099 = {
 DEPLOYMENT_TABLES_0099 = {'cluster_backend_validations'}  # no project column, no row-level security
 
 DROPPED_COLUMNS_0099 = {
-    'cluster_partitions': ('calibration_id',),
+    'cluster_partitions': ('calibration_id', 'n_review', 'n_unassigned'),
+    'cluster_memberships': ('state',),
     'cluster_identities': ('name_source', 'anchored_at', 'anchored_by', 'promoted_class_id'),
     'assist_loop_runs': ('preset_config_id', 'preset_revision'),
     'config_activation_events': ('by_user_key',),
@@ -55,6 +56,8 @@ DROPPED_CHECKS_0099 = {
     'ck_cluster_calibrations_kind',
     'ck_cluster_calibrations_level',
     'ck_cluster_calibrations_target',
+    'ck_cluster_memberships_state',
+    'ck_cluster_memberships_unassigned_iff_no_cluster',
     'ck_cluster_identities_anchored_pair',
     'ck_cluster_identities_name_source',
     'ck_assist_loop_runs_preset_pair',

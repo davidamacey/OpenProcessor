@@ -153,18 +153,17 @@ def test_an_audited_item_serves_its_draw_and_the_class_a_person_gave() -> None:
 
 def test_an_item_in_the_serving_partition_serves_its_cluster() -> None:
     partition, cluster = uuid.UUID(int=40), uuid.UUID(int=41)
-    placed = ClusterPlacement(partition, cluster, 'review', 0.7, 0.2, 5, moved=False)
+    placed = ClusterPlacement(partition, cluster, 0.7, 0.2, 5, moved=False)
     wired = _wire(provenance=ItemProvenance(cluster=placed))
     assert wired['cluster'] == {
         'uid': str(cluster),
         'partition_id': str(partition),
-        'state': 'review',
         'score': 0.7,
         'margin': 0.2,
         'display_no': 5,
     }
     assert ClusterRef.model_validate(wired['cluster']).display_no == 5
-    unplaced = ClusterPlacement(partition, None, 'unassigned', None, None, None, moved=False)
+    unplaced = ClusterPlacement(partition, None, None, None, None, moved=False)
     assert _wire(provenance=ItemProvenance(cluster=unplaced))['cluster']['uid'] is None
     assert _wire()['cluster'] is None
 

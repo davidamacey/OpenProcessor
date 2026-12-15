@@ -78,7 +78,6 @@ class ClusterPlacement:
 
     partition_id: uuid.UUID
     cluster_uid: uuid.UUID | None
-    state: str
     score: float | None
     margin: float | None
     display_no: int | None
@@ -224,7 +223,7 @@ _PLACEMENTS = text(
     WITH serving AS MATERIALIZED (SELECT {SERVING_PARTITION} AS id)
     SELECT i.item_key, s.id AS partition_id,
            CASE WHEN i.moved_partition = s.id THEN i.moved_uid END AS moved_uid,
-           m.cluster_uid, m.state, m.score, m.margin,
+           m.subject_key AS member_key, m.cluster_uid, m.score, m.margin,
            CASE WHEN i.moved_partition = s.id AND i.moved_uid IS NOT NULL THEN moved.display_no
                 ELSE pc.display_no END AS display_no
     FROM serving s
@@ -264,13 +263,12 @@ async def read_placements(
     for row in rows:
         if row.moved_uid is not None:
             out[row.item_key] = ClusterPlacement(
-                row.partition_id, row.moved_uid, 'assigned', None, None, row.display_no, True
+                row.partition_id, row.moved_uid, None, None, row.display_no, True
             )
-        elif row.state is not None:
+        elif row.member_key is not None:
             out[row.item_key] = ClusterPlacement(
                 row.partition_id,
                 row.cluster_uid,
-                row.state,
                 row.score,
                 row.margin,
                 row.display_no,

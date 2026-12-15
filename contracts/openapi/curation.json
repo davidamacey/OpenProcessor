@@ -14564,28 +14564,6 @@
             ],
             "title": "N Items"
           },
-          "n_review": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "N Review"
-          },
-          "n_unassigned": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "N Unassigned"
-          },
           "parent_partition_id": {
             "anyOf": [
               {
@@ -14638,8 +14616,6 @@
           "status",
           "n_items",
           "n_clusters",
-          "n_review",
-          "n_unassigned",
           "metrics",
           "diff",
           "created_at",
@@ -14691,22 +14667,6 @@
               }
             ],
             "title": "Score"
-          },
-          "state": {
-            "anyOf": [
-              {
-                "enum": [
-                  "assigned",
-                  "review",
-                  "unassigned"
-                ],
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "State"
           },
           "uid": {
             "anyOf": [
@@ -14889,10 +14849,6 @@
             ],
             "title": "Method"
           },
-          "noise_count": {
-            "title": "Noise Count",
-            "type": "integer"
-          },
           "residual_count": {
             "title": "Residual Count",
             "type": "integer"
@@ -14903,7 +14859,6 @@
           "cluster_count",
           "last_run_cluster_count",
           "residual_count",
-          "noise_count",
           "method"
         ],
         "title": "ClusterStats",
@@ -67956,17 +67911,6 @@
             ],
             "title": "Cluster Score"
           },
-          "cluster_state": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Cluster State"
-          },
           "cluster_uid": {
             "anyOf": [
               {
@@ -68362,7 +68306,6 @@
           "text_disagreement",
           "cluster_partition_id",
           "cluster_uid",
-          "cluster_state",
           "cluster_score",
           "cluster_margin",
           "cluster_assigned_by",

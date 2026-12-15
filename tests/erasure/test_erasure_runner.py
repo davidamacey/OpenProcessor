@@ -600,8 +600,8 @@ def _ready_partition(pg: Any, project: uuid.UUID, items: list[int]) -> uuid.UUID
         )
         for key in items:
             conn.execute(
-                'INSERT INTO cluster_memberships (partition_id, subject_key, cluster_uid, state) '
-                "VALUES (%s, %s, %s, 'assigned')",
+                'INSERT INTO cluster_memberships (partition_id, subject_key, cluster_uid) '
+                'VALUES (%s, %s, %s)',
                 (partition, key, uid),
             )
         conn.execute("UPDATE cluster_partitions SET status = 'ready' WHERE id = %s", (partition,))

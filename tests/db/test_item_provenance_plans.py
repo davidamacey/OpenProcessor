@@ -102,7 +102,7 @@ def _serve(conn: Any, project: uuid.UUID) -> None:
     _clusters_of(conn, project, partition)
     conn.execute(
         'INSERT INTO cluster_memberships (partition_id, project_id, subject_key, cluster_uid, '
-        "state, score, margin) SELECT %s, %s, i.item_key, c.cluster_uid, 'assigned', 0.5, 0.1 "
+        'score, margin) SELECT %s, %s, i.item_key, c.cluster_uid, 0.5, 0.1 '
         'FROM items i JOIN (SELECT cluster_uid, row_number() OVER () AS n FROM partition_clusters '
         'WHERE partition_id = %s) c ON c.n = i.item_key %% %s + 1 WHERE i.project_id = %s',
         (partition, project, partition, CLUSTERS, project),

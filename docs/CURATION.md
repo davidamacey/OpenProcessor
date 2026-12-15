@@ -929,7 +929,7 @@ the space from cannot be read (`embedding_capacity_unknown`); a space that is no
 A clustering run produces a **partition**, a versioned result that never overwrites the serving
 one. `POST /curation/projects/{project}/clusters/runs` starts a run (202) for a target and level
 with a `cluster_profile` (the method, the parameters, CPU or GPU); each cluster has a stable
-`cluster_uid` that survives re-runs, and a member is `assigned`, `review` or `unassigned`.
+`cluster_uid` that survives re-runs, and every member belongs to one cluster.
 Read the result and compare it to the serving one with `GET .../clusters/partitions` and
 `GET .../clusters/partitions/{partition_id}`, then `PUT .../clusters/activation` (202) to serve it;
 a stale activation answers `409 partition_conflict`. New items are placed on the serving partition as they are ingested, and a

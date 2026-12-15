@@ -15,7 +15,6 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from src.db.repos import cluster_partitions
-from src.domain import clustering_vocab as vocab
 
 
 if TYPE_CHECKING:
@@ -25,8 +24,6 @@ if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
 
     from src.domain.embedding_spaces import ResolvedSpace
-
-UNASSIGNED = 'unassigned'
 
 
 class PartitionError(ValueError):
@@ -55,8 +52,7 @@ class PartitionSpace:
 class PartitionMember:
     subject_key: int
     """An ``item_key`` or a ``box_key`` by the partition's ``target``."""
-    cluster_uid: uuid.UUID | None
-    state: str = 'assigned'
+    cluster_uid: uuid.UUID
     score: float | None = None
     margin: float | None = None
 
@@ -101,10 +97,6 @@ class _Cluster:
 def _validate(members: Sequence[PartitionMember]) -> None:
     seen: set[int] = set()
     for member in members:
-        if member.state not in vocab.MEMBERSHIP_STATES:
-            raise PartitionError(f'unknown membership state {member.state!r}')
-        if (member.state == UNASSIGNED) != (member.cluster_uid is None):
-            raise PartitionError(f'{member.subject_key}: unassigned iff no cluster')
         if member.subject_key in seen:
             raise PartitionError(f'{member.subject_key} is a member twice')
         seen.add(member.subject_key)
@@ -115,8 +107,6 @@ def _clusters(members: Sequence[PartitionMember]) -> list[_Cluster]:
     sizes: Counter[uuid.UUID] = Counter()
     first: dict[uuid.UUID, int] = {}
     for member in members:
-        if member.cluster_uid is None:
-            continue
         sizes[member.cluster_uid] += 1
         if member.cluster_uid not in first or member.subject_key < first[member.cluster_uid]:
             first[member.cluster_uid] = member.subject_key
@@ -140,7 +130,6 @@ async def _insert_partition(
     record: PartitionRecord,
 ) -> uuid.UUID:
     config_id, revision = record.profile or (None, None)
-    counts = Counter(m.state for m in members)
     return await cluster_partitions.insert_partition(
         session,
         {
@@ -164,8 +153,6 @@ async def _insert_partition(
             'job': record.job_id,
             'n_items': len(members),
             'n_clusters': len(clusters),
-            'n_review': counts['review'],
-            'n_unassigned': counts[UNASSIGNED],
             'metrics': json.dumps(record.metrics),
             'diff': None if record.diff is None else json.dumps(record.diff),
             'durations': json.dumps(record.stage_durations),
@@ -223,7 +210,7 @@ async def _copy_memberships(
     project: uuid.UUID,
     members: Iterable[PartitionMember],
 ) -> None:
-    rows = ((m.subject_key, m.cluster_uid, m.state, m.score, m.margin) for m in members)
+    rows = ((m.subject_key, m.cluster_uid, m.score, m.margin) for m in members)
     await cluster_partitions.copy_memberships(session, partition_id, project, rows)
 
 
@@ -305,8 +292,6 @@ class PartitionRow:
     status: str
     n_items: int | None
     n_clusters: int | None
-    n_review: int | None
-    n_unassigned: int | None
     metrics: Mapping[str, Any]
     diff: Mapping[str, Any] | None
     created_at: str

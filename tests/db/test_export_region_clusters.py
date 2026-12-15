@@ -48,10 +48,9 @@ def _seed_partitions(conn: Any, project: uuid.UUID) -> tuple[uuid.UUID, list[uui
     for number, uid in enumerate(uids, start=1):
         add_cluster(conn, serving, uid, number)
     conn.execute(
-        'INSERT INTO cluster_memberships (partition_id, project_id, subject_key, cluster_uid, state, '
+        'INSERT INTO cluster_memberships (partition_id, project_id, subject_key, cluster_uid, '
         'score) SELECT %s, %s, box_key, CASE WHEN box_key %% 7 = 0 THEN NULL '
-        'ELSE (%s::uuid[])[box_key %% %s + 1] END, '
-        "CASE WHEN box_key %% 7 = 0 THEN 'unassigned' ELSE 'assigned' END, 0.5 "
+        'ELSE (%s::uuid[])[box_key %% %s + 1] END, 0.5 '
         'FROM box_state WHERE project_id = %s AND box_key IS NOT NULL AND box_key %% 11 <> 0',
         (serving, project, uids, CLUSTERS, project),
     )
@@ -64,7 +63,7 @@ def _seed_partitions(conn: Any, project: uuid.UUID) -> tuple[uuid.UUID, list[uui
         add_cluster(conn, older, stale)
         conn.execute(
             'INSERT INTO cluster_memberships (partition_id, project_id, subject_key, cluster_uid, '
-            "state, score) SELECT %s, %s, box_key, %s, 'assigned', 0.5 FROM box_state "
+            'score) SELECT %s, %s, box_key, %s, 0.5 FROM box_state '
             'WHERE project_id = %s AND box_key IS NOT NULL',
             (older, project, stale, project),
         )
@@ -282,7 +281,7 @@ def item_world(world: Any) -> tuple[uuid.UUID, list[uuid.UUID], uuid.UUID]:
             add_cluster(conn, older, stale)
             conn.execute(
                 'INSERT INTO cluster_memberships (partition_id, project_id, subject_key, '
-                "cluster_uid, state, score) SELECT %s, %s, item_key, %s, 'assigned', 0.5 "
+                'cluster_uid, score) SELECT %s, %s, item_key, %s, 0.5 '
                 'FROM item_state WHERE project_id = %s',
                 (older, project, stale, project),
             )
@@ -295,11 +294,11 @@ def item_world(world: Any) -> tuple[uuid.UUID, list[uuid.UUID], uuid.UUID]:
             add_cluster(conn, serving, uid, number)
         conn.execute(
             'INSERT INTO cluster_memberships (partition_id, project_id, subject_key, cluster_uid, '
-            'state, score) SELECT %s, %s, item_key, CASE WHEN item_key %% 5 = 0 THEN NULL '
+            'score) SELECT %s, %s, item_key, CASE WHEN item_key %% 5 = 0 THEN NULL '
             # by item_key / 3: the empty frames are every third item, so a plain modulus would put
             # them all in one cluster
             'ELSE (%s::uuid[])[(item_key / 3) %% %s + 1] END, '
-            "CASE WHEN item_key %% 5 = 0 THEN 'unassigned' ELSE 'assigned' END, 0.5 "
+            '0.5 '
             'FROM item_state WHERE project_id = %s AND item_key %% 13 <> 0',
             (serving, project, uids, ITEM_CLUSTERS, project),
         )

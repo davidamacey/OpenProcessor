@@ -160,7 +160,6 @@ class RegionTestCandidate(BaseModel):
     text_disagreement: bool | None
     cluster_partition_id: str | None
     cluster_uid: str | None
-    cluster_state: str | None
     cluster_score: float | None
     cluster_margin: float | None
     cluster_assigned_by: str | None

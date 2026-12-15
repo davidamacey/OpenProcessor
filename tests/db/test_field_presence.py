@@ -131,13 +131,13 @@ def test_cluster_score_needs_a_serving_partition_with_a_scored_member_of_this_pr
             'SELECT min(item_key) FROM item_state WHERE project_id = %s', (other,)
         ).fetchall()
         conn.execute(
-            'INSERT INTO cluster_memberships (partition_id, project_id, subject_key, state, score) '
-            "VALUES (%s, %s, %s, 'unassigned', NULL)",
+            'INSERT INTO cluster_memberships (partition_id, project_id, subject_key, score) '
+            'VALUES (%s, %s, %s, NULL)',
             (mine, scratch_world.project, keys[0]),
         )
         conn.execute(
-            'INSERT INTO cluster_memberships (partition_id, project_id, subject_key, state, score) '
-            "VALUES (%s, %s, %s, 'unassigned', 0.5)",
+            'INSERT INTO cluster_memberships (partition_id, project_id, subject_key, score) '
+            'VALUES (%s, %s, %s, 0.5)',
             (theirs, other, other_key),
         )
     # a member without a score, and another project's partition, do not count
@@ -145,8 +145,8 @@ def test_cluster_score_needs_a_serving_partition_with_a_scored_member_of_this_pr
     assert _present(scratch_world, ['cluster_score'], partition=theirs) == {'cluster_score': False}
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
         conn.execute(
-            'INSERT INTO cluster_memberships (partition_id, project_id, subject_key, state, score) '
-            "VALUES (%s, %s, %s, 'unassigned', 0.25)",
+            'INSERT INTO cluster_memberships (partition_id, project_id, subject_key, score) '
+            'VALUES (%s, %s, %s, 0.25)',
             (mine, scratch_world.project, keys[1]),
         )
     assert _present(scratch_world, ['cluster_score'], partition=mine) == {'cluster_score': True}

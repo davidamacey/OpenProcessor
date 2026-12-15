@@ -238,7 +238,6 @@ DASHBOARD_STATS = {
         'last_run_at': None,
         'cluster_count': 0,
         'residual_count': 0,
-        'noise_count': 0,
         'method': None,
     },
 }

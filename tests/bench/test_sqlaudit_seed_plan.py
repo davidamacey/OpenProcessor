@@ -114,23 +114,14 @@ def test_cluster_sizes_fall_by_a_power_law_and_nothing_is_lost() -> None:
     assert picked.most_common(1)[0][0] == 0
 
 
-def test_a_partition_marks_a_third_of_the_clusters_for_review_and_moves_only_its_own_share() -> (
-    None
-):
+def test_a_partition_moves_only_its_own_share() -> None:
     shape = plan.ClusterShape.of(plan.clusters_for(2_500_000))
-    review = sum(plan.cluster_in_review(r) for r in range(20_000)) / 20_000
-    assert 0.27 < review < 0.33
     bases = range(50_000)
     serving = [plan.cluster_of(shape, 'serving', b) for b in bases]
     for role, share in plan.PARTITION_MOVE_SHARE.items():
         other = [plan.cluster_of(shape, role, b) for b in bases]
-        moved = sum(
-            a != b for a, b in zip(serving, other, strict=True) if a is not None and b is not None
-        )
+        moved = sum(a != b for a, b in zip(serving, other, strict=True))
         assert abs(moved / len(serving) - share) < 0.02
-    assert abs(serving.count(None) / len(serving) - plan.UNASSIGNED_SHARE) < 0.004
-    states = Counter(plan.membership(shape, 'serving', b, b)[1] for b in bases)
-    assert set(states) == {'assigned', 'review', 'unassigned'}
 
 
 def test_every_choice_is_deterministic_and_independent_of_the_order_it_is_asked_in() -> None:
@@ -291,7 +282,7 @@ def test_fifty_config_documents_with_one_to_four_revisions_each() -> None:
     assert len({(k, i) for k, i, _ in docs}) == 50
 
 
-def test_a_partition_member_is_unassigned_exactly_when_it_has_no_cluster() -> None:
+def test_every_partition_member_has_a_cluster() -> None:
     import uuid
 
     shape = plan.ClusterShape.of(50)
@@ -299,8 +290,7 @@ def test_a_partition_member_is_unassigned_exactly_when_it_has_no_cluster() -> No
     subjects = [(1000 + i, i, plan.base_vector(i, 5_000)) for i in range(2_000)]
     members = seed_clusters.partition_members('retired', subjects, shape, uids)
     assert len(members) == 2_000
-    assert all((m.state == 'unassigned') == (m.cluster_uid is None) for m in members)
-    assert {m.state for m in members} <= {'assigned', 'review', 'unassigned'}
+    assert all(m.cluster_uid in uids.values() for m in members)
     assert members == seed_clusters.partition_members('retired', subjects, shape, uids)
 
 

@@ -48,7 +48,7 @@ CASES = (
     'validated',
     'held',
     'shelved',
-    'review',
+    'unclustered',
     'other',
     'solo',
 )
@@ -56,7 +56,7 @@ CASES = (
 
 class World:
     """Ten items: two clusters of the pinned partition (``a``: the first eight, ``b``: ``other``,
-    ``solo``), one ``review`` member, and the states the lock rule tells apart."""
+    ``solo``), one member with no cluster, and the states the lock rule tells apart."""
 
     def __init__(self) -> None:
         self.project = uuid.UUID(int=0)
@@ -113,12 +113,8 @@ def world(pg: PgDatabase) -> Iterator[World]:
         for case in CASES:
             if case in ('other', 'solo'):
                 add_membership(conn, w.partition, w.key[case], w.uid_b)
-            elif case == 'review':
-                conn.execute(
-                    'INSERT INTO cluster_memberships (partition_id, subject_key, cluster_uid, '
-                    "state) VALUES (%s, %s, %s, 'review')",
-                    (w.partition, w.key[case], w.uid_a),
-                )
+            elif case == 'unclustered':
+                add_membership(conn, w.partition, w.key[case], None)
             else:
                 add_membership(conn, w.partition, w.key[case], w.uid_a)
         conn.execute(
@@ -151,7 +147,7 @@ async def test_a_filter_names_its_visible_members_and_counts_the_holdout_and_the
     found = await filter_members(ItemFilter(cluster_uids=[world.uid_a]))
 
     assert found.ids == sorted(
-        world.wire[c] for c in ('plain_a', 'plain_b', 'person', 'import', 'validated', 'review')
+        world.wire[c] for c in ('plain_a', 'plain_b', 'person', 'import', 'validated')
     )
     assert (found.holdout, found.excluded) == (1, 1)
     assert found.named == len(found.ids) + 2
@@ -184,7 +180,7 @@ async def test_explicit_ids_keep_the_callers_order_and_count_what_is_left_out(
 async def test_the_survey_counts_members_and_the_eligible_ones_of_each_root(world: World) -> None:
     survey = await _reader(world).survey(PartitionScope(cluster_uids=None, min_root_size=1))
 
-    # a: 7 assigned (the review member is in no root); eligible: not validated, not a person's,
+    # a: 7 members (the member with no cluster is in no root); eligible: not validated, not a person's,
     # not held out, not set aside
     assert [(s.key, s.members, s.eligible) for s in survey] == [('r3', 7, 2), ('r7', 2, 2)]
     named = await _reader(world).survey(
@@ -221,14 +217,14 @@ async def test_a_snapshot_gives_each_member_the_state_the_lock_rule_gives(world:
 
 
 @pytest.mark.asyncio
-async def test_root_of_names_the_cluster_of_the_pinned_partition_and_skips_review_members(
+async def test_root_of_names_the_cluster_of_the_pinned_partition_and_skips_unclustered_members(
     world: World,
 ) -> None:
     got = await _reader(world).root_of(
         [
             world.wire['plain_a'],
             world.wire['solo'],
-            world.wire['review'],
+            world.wire['unclustered'],
             uuid.uuid4().hex,
         ]
     )

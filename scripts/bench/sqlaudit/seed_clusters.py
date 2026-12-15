@@ -4,7 +4,7 @@ near-duplicate repository's ``start_run``, ``write_groups`` and ``flip_current``
 ``freeze_test_holdout`` for the holdout. Nothing here writes a summary or a pointer itself.
 
 Every function is a coroutine to run inside ``run_with_engine`` and a bound script actor. The shapes (cluster
-sizes, review share, group sizes) come from :mod:`seed_plan`.
+sizes, moved shares, group sizes) come from :mod:`seed_plan`.
 """
 
 from __future__ import annotations
@@ -39,10 +39,8 @@ def partition_members(
 
     members = []
     for key, item, base in subjects:
-        rank, state, score, margin = plan.membership(shape, role, base, item)
-        members.append(
-            PartitionMember(key, None if rank is None else uids[rank], state, score, margin)
-        )
+        rank, score, margin = plan.membership(shape, role, base, item)
+        members.append(PartitionMember(key, uids[rank], score, margin))
     return members
 
 
@@ -56,7 +54,7 @@ async def seed_partitions(
 ) -> dict[str, int]:
     """The three partitions of one space, in the order of :data:`seed_plan.PARTITION_ROLES`: the first is
     activated and filled (it serves), the second replaces it (activated, filled, serving; the first is retired) and
-    the third is activated and left pending (no fill). Returns the cluster and review counts of the serving one."""
+    the third is activated and left pending (no fill). Returns the cluster count of the serving one."""
     from src.db.session import async_session_factory, project_tx
     from src.services.clustering import activation, fill, partitions
 
@@ -102,11 +100,7 @@ async def seed_partitions(
                 raise RuntimeError(msg)
             serving = partition
         if role == 'serving':
-            counts = {
-                'clusters': len({m.cluster_uid for m in members if m.cluster_uid}),
-                'review': sum(m.state == 'review' for m in members),
-                'unassigned': sum(m.state == 'unassigned' for m in members),
-            }
+            counts = {'clusters': len({m.cluster_uid for m in members})}
     return counts
 
 

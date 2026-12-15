@@ -68,7 +68,6 @@ export function datasetStatsFixture(overrides: Partial<DatasetStats> = {}): Data
       last_run_at: null,
       cluster_count: 0,
       residual_count: 0,
-      noise_count: 0,
       method: null,
     },
     embedding: { embedded: 1000, not_embedded: 0, by_state: { embedded: 1000 } },

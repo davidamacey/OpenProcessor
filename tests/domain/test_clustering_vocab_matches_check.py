@@ -27,7 +27,6 @@ CASES = [
     ('cluster_partitions', 'method', vocab.METHODS),
     ('cluster_partitions', 'backend', vocab.BACKENDS),
     ('cluster_partitions', 'status', vocab.PARTITION_STATUSES),
-    ('cluster_memberships', 'state', vocab.MEMBERSHIP_STATES),
     ('partition_clusters', 'transition', vocab.TRANSITIONS),
     ('cluster_activation_events', 'reason', vocab.ACTIVATION_REASONS),
 ]

@@ -55,7 +55,6 @@ def crop(i: int) -> dict:
         cluster={
             'partition_id': 'p1',
             'uid': CLUSTER_UID,
-            'state': 'assigned',
             'score': 0.9,
             'margin': 0.1,
         },

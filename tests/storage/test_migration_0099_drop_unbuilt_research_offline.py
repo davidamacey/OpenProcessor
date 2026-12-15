@@ -119,6 +119,10 @@ def test_the_downgrade_puts_back_every_table_column_and_rule() -> None:
         'fk_cluster_calibrations_project_id_projects',
         'fk_embedding_evaluation_runs_project_id_projects',
     } <= restored_keys
+    assert "ADD COLUMN IF NOT EXISTS state text NOT NULL DEFAULT 'assigned'" in down
+    assert down.index("state text NOT NULL DEFAULT 'assigned'") < down.index(
+        'ALTER COLUMN state DROP DEFAULT'
+    )
     # the default is set after the column is back, so the rows written before keep NULL
     assert down.index('ADD COLUMN IF NOT EXISTS by_user_key bigint NULL') < down.index(
         'ALTER COLUMN by_user_key SET DEFAULT op_scope_user()'
@@ -138,4 +142,6 @@ def test_the_models_no_longer_declare_what_was_dropped() -> None:
     checks = {c.name for t in METADATA.tables.values() for c in t.constraints}
     assert not plan.DROPPED_CHECKS_0099 & checks
     assert not plan.DROPPED_TABLES_0099 & set(TABLE_USE)
-    assert not {'CALIBRATION_KINDS', 'NAME_SOURCES'} & set(vars(clustering_vocab))
+    assert not {'CALIBRATION_KINDS', 'NAME_SOURCES', 'MEMBERSHIP_STATES'} & set(
+        vars(clustering_vocab)
+    )

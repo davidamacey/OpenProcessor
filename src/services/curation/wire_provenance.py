@@ -141,7 +141,6 @@ def cluster_ref(record: ItemRecord) -> dict[str, Any] | None:
     return {
         'uid': None if placed.cluster_uid is None else str(placed.cluster_uid),
         'partition_id': str(placed.partition_id),
-        'state': placed.state,
         'score': placed.score,
         'margin': placed.margin,
         'display_no': placed.display_no,

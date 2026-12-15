@@ -39,7 +39,6 @@ def _membership_rows(world_items: list[int], clusters: list[uuid.UUID]) -> list[
         (
             key,
             None if spec[0] is None else clusters[spec[0]],
-            'unassigned' if spec[0] is None else 'assigned',
             0.9,
         )
         for key, spec in zip(world_items, ITEMS, strict=True)
@@ -71,13 +70,13 @@ def seed_cluster_world(conn: Any, project: uuid.UUID) -> ClusterWorld:
     for number, uid in enumerate(clusters, start=1):
         add_cluster(conn, pending, uid, number)
     conn.cursor().executemany(
-        'INSERT INTO cluster_memberships (partition_id, project_id, subject_key, cluster_uid, state, score) '
-        'VALUES (%s, %s, %s, %s, %s, %s)',
+        'INSERT INTO cluster_memberships (partition_id, project_id, subject_key, cluster_uid, score) '
+        'VALUES (%s, %s, %s, %s, %s)',
         [(pending, project, *row) for row in _membership_rows(items, clusters)],
     )
     conn.cursor().executemany(
-        'INSERT INTO cluster_memberships (partition_id, project_id, subject_key, cluster_uid, state, score) '
-        "VALUES (%s, %s, %s, %s, 'assigned', 0.9)",
+        'INSERT INTO cluster_memberships (partition_id, project_id, subject_key, cluster_uid, score) '
+        'VALUES (%s, %s, %s, %s, 0.9)',
         [(serving, project, key, old_cluster) for key in items],
     )
     # A ready partition only changes its status (trigger), so the run's counts go in with the flip.
@@ -87,7 +86,7 @@ def seed_cluster_world(conn: Any, project: uuid.UUID) -> ClusterWorld:
     )
     conn.execute(
         "UPDATE cluster_partitions SET status = 'ready', finished_at = now(), n_items = 6, "
-        'n_clusters = 2, n_review = 3, n_unassigned = 1 WHERE id = %s',
+        'n_clusters = 2 WHERE id = %s',
         (pending,),
     )
     conn.execute(

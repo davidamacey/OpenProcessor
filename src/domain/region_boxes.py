@@ -90,7 +90,6 @@ class RegionBox:
     text_disagreement: bool | None = None
     cluster_partition_id: str | None = None
     cluster_uid: str | None = None
-    cluster_state: str | None = None
     cluster_score: float | None = None
     cluster_margin: float | None = None
     cluster_assigned_by: str | None = None

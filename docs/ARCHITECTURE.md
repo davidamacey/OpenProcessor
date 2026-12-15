@@ -519,9 +519,9 @@ immutable result (`cluster_partitions`) for a target (`item`, `region_box`, `fac
 a level (`class`, `identity`, `scene`), made by a method (IVF k-means, mini-batch k-means,
 union-find, detector class, or a human `edit`) on a named embedding field, with its parameters,
 seed, input digest, backend (`cpu` or `gpu`), counts and stage durations. Memberships
-(`cluster_memberships`) carry a state per member (`assigned`, `review` or `unassigned`) with its
-score (cosine to the cluster's prototype) and margin (to the nearest other prototype). A clustering
-run and the ingest placement write every member `assigned`.
+(`cluster_memberships`) put each member in one cluster with its score (cosine to the cluster's
+prototype) and margin (to the nearest other prototype); a clustering run and the ingest placement
+place every member.
 
 - **Stable identity.** A cluster has a `cluster_uid` (`cluster_identities`) that survives re-runs:
   a new run matches its clusters to the parent partition's by member overlap (Hungarian
@@ -535,7 +535,7 @@ run and the ingest placement write every member `assigned`.
 - **Activation.** A finished partition is pending; `PUT /curation/projects/{project}/clusters/activation`
   (202) moves it to serving in one transaction (409 `partition_conflict` if the caller did not
   see the current serving partition) and a fenced projection writes the served assignment onto
-  items and boxes (`cluster_partition_id`, `cluster_uid`, `cluster_state`, `cluster_score`,
+  items and boxes (`cluster_partition_id`, `cluster_uid`, `cluster_score`,
   `cluster_margin`, `cluster_assigned_by`). `GET .../clusters`, `.../clusters/{cluster_uid}/facets`,
   `.../clusters/partitions` and `.../clusters/partitions/{partition_id}` read it.
   `POST .../clusters/runs` starts a run; profiles are `cluster_profiles` documents.

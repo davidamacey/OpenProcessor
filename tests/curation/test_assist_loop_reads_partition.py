@@ -36,9 +36,8 @@ def project(pg) -> uuid.UUID:
 async def _serve(project) -> tuple[uuid.UUID, list[uuid.UUID]]:
     async with async_session_factory()() as session, project_tx(session, project):
         uids = await mint_uids(session, 2)
-        members = [PartitionMember(i, uids[0], 'assigned') for i in range(1, 6)]
-        members += [PartitionMember(i, uids[0], 'review') for i in range(6, 8)]
-        members += [PartitionMember(i, uids[1], 'assigned') for i in range(8, 11)]
+        members = [PartitionMember(i, uids[0]) for i in range(1, 8)]
+        members += [PartitionMember(i, uids[1]) for i in range(8, 11)]
         partition = await record_partition(
             session,
             project=project,

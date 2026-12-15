@@ -224,11 +224,8 @@
   <dd class="text-fg-1 tabular-nums">
     {#if crop.cluster}
       <code title={crop.cluster.uid ?? crop.cluster.partition_id}>
-        {crop.cluster.uid ? crop.cluster.uid.slice(0, 8) : (crop.cluster.state ?? '—')}
+        {crop.cluster.uid ? crop.cluster.uid.slice(0, 8) : '—'}
       </code>
-      {#if crop.cluster.state && crop.cluster.uid}
-        <span class="ml-1 text-fg-3">{crop.cluster.state}</span>
-      {/if}
       {#if crop.cluster.score != null}
         <span class="ml-1 text-fg-3">score {pct(crop.cluster.score)}</span>
       {/if}

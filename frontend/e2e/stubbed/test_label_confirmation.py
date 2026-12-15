@@ -429,7 +429,6 @@ def test_dashboard_says_a_label_is_not_ground_truth(stub, page, app_url):
         'clusters': {
             'cluster_count': 0,
             'residual_count': 0,
-            'noise_count': 0,
             'last_run_at': None,
             'method': None,
         },

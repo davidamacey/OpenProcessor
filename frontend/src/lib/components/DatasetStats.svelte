@@ -21,7 +21,7 @@
    *     no_label_source / vlm_no_class / by_proposal)
    *   - In-progress queue (region_drain_total_unfinished)
    *   - Last clustering run summary (timestamp, method, cluster_count,
-   *     residual_count, noise_count)
+   *     residual_count)
    */
   import { formatDuration } from '$lib/format/duration';
   import type { DatasetStats } from '$lib/api_stats';
@@ -198,10 +198,6 @@
           <div class="flex justify-between">
             <dt class="text-fg-2">Residual</dt>
             <dd class="tabular-nums">{formatCount(stats.clusters.residual_count)}</dd>
-          </div>
-          <div class="flex justify-between">
-            <dt class="text-fg-2">Noise (cid&lt;0)</dt>
-            <dd class="tabular-nums">{formatCount(stats.clusters.noise_count)}</dd>
           </div>
           <div class="flex justify-between">
             <dt class="text-fg-2">Method</dt>

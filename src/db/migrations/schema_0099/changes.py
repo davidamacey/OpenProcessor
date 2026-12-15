@@ -24,6 +24,10 @@ FUNCTION: Final = 'cluster_calibrations_immutable()'
 # key references cluster_calibrations
 COLUMNS: Final[tuple[tuple[str, str, str], ...]] = (
     ('cluster_partitions', 'calibration_id', 'uuid NULL'),
+    ('cluster_partitions', 'n_review', 'integer NULL'),
+    ('cluster_partitions', 'n_unassigned', 'integer NULL'),
+    # every row a run or a placement wrote is 'assigned'; the default is taken off again below
+    ('cluster_memberships', 'state', "text NOT NULL DEFAULT 'assigned'"),
     ('cluster_identities', 'name_source', 'text NULL'),
     ('cluster_identities', 'anchored_at', 'timestamp with time zone NULL'),
     ('cluster_identities', 'anchored_by', 'text NULL'),
@@ -192,6 +196,13 @@ RESTORE_COLUMN_RULES: Final[tuple[str, ...]] = (
     (
         'CREATE INDEX IF NOT EXISTS ix_cluster_partitions_calibration_id ON cluster_partitions (calibration_id) '
         'WHERE calibration_id IS NOT NULL'
+    ),
+    (
+        'ALTER TABLE cluster_memberships ALTER COLUMN state DROP DEFAULT, '
+        'ADD CONSTRAINT ck_cluster_memberships_state '
+        "CHECK (state IN ('assigned', 'review', 'unassigned')), "
+        'ADD CONSTRAINT ck_cluster_memberships_unassigned_iff_no_cluster '
+        "CHECK ((state = 'unassigned') = (cluster_uid IS NULL))"
     ),
     (
         'ALTER TABLE cluster_identities '

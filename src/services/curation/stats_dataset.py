@@ -135,7 +135,6 @@ def count_by_proposal(no_class: dict[str, int]) -> int:
 async def read_last_clustering_meta(
     session: AsyncSession,
     fallback_residual: int,
-    fallback_noise: int,
 ) -> dict[str, Any]:
     """The last finished item clustering run, from the newest ``ready`` or ``discarded``
     partition (whichever path started the run). ``cluster_count`` is the run's own count (the
@@ -153,14 +152,12 @@ async def read_last_clustering_meta(
             'last_run_at': None,
             'cluster_count': 0,
             'residual_count': fallback_residual,
-            'noise_count': fallback_noise,
             'method': None,
         }
     return {
         'last_run_at': finished.created_at,
         'cluster_count': int(finished.n_clusters or 0),
         'residual_count': int(finished.n_items or fallback_residual),
-        'noise_count': int(finished.n_unassigned or fallback_noise),
         'method': finished.method,
     }
 
@@ -257,7 +254,7 @@ async def build_dataset_stats(
     region_deps = await check_region_dependencies(session, repository_index, profile)
     region_stall_reason = stall_reason(region_deps, pending_detection=pending_detection)
 
-    cluster_meta = await read_last_clustering_meta(session, fallback_residual=0, fallback_noise=0)
+    cluster_meta = await read_last_clustering_meta(session, fallback_residual=0)
     cluster_meta['last_run_cluster_count'] = cluster_meta['cluster_count'] or None
 
     return {

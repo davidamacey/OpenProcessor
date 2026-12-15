@@ -10,14 +10,18 @@ wrote a run, so the promote gate that read it always refused; the gate and its r
 columns of research seams never built: ``cluster_identities`` ``name_source``, ``anchored_at``, ``anchored_by``,
 ``promoted_class_id`` (cluster naming, anchoring and promotion to a class), ``assist_loop_runs`` ``preset_config_id``
 and ``preset_revision`` (loop presets), ``config_activation_events.by_user_key`` (nothing reads it; the event keeps
-``by``). The statements: ``src/db/migrations/schema_0099/changes.py``.
+``by``). With the bands gone every run and every ingest placement writes a member ``assigned``, so
+``cluster_memberships.state`` (its two checks with it) and ``cluster_partitions`` ``n_review`` and ``n_unassigned``
+say nothing and go too. The statements: ``src/db/migrations/schema_0099/changes.py``.
 
 ``DROP COLUMN`` goes first and takes the key of ``calibration_id`` into ``cluster_calibrations`` with it, so each
 ``DROP TABLE`` keeps the default ``RESTRICT``; a dropped table takes its indexes, checks, keys, trigger and policy, and
 ``DROP FUNCTION`` the trigger function left behind. ``DROP COLUMN`` takes every index, check and foreign key involving
 the column (the composite keys of ``promoted_class_id`` and the preset pair included) and only marks the column
 dropped in the catalogue (no table rewrite). Every statement is ``IF EXISTS`` for the installed catch-up. The
-downgrade puts each object back empty as revision 0098 had it.
+downgrade puts each object back empty as revision 0098 had it; ``state`` comes back ``assigned`` for every row (its
+default only while the column is added), and the check that pairs ``unassigned`` with no cluster refuses the
+downgrade if a member without a cluster exists.
 
 Official documentation read: PostgreSQL 18 ALTER TABLE (``DROP COLUMN [ IF EXISTS ]``: "Indexes and table constraints
 involving the column will be automatically dropped as well"; ``ADD COLUMN`` with a default;
