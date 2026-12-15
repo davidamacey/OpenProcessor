@@ -23,6 +23,16 @@ TEST_IMAGE="${TEST_IMAGE:-test_images/coco/000000011051.jpg}"
 TEST_IMAGE_BUS="${TEST_IMAGE_BUS:-test_images/coco/000000001584.jpg}"
 TEST_IMAGE_OCR="${TEST_IMAGE_OCR:-test_images/ocr-synthetic/caution_sign.jpg}"
 
+# Every route but the probes needs the person's key. It goes to curl on stdin as a header file
+# (curl -H @-, https://curl.se/docs/manpage.html#-H), so it never shows in the process list.
+api_curl() {
+    if [ -z "${OP_API_KEY:-}" ]; then
+        echo "set OP_API_KEY to your API key (Cropwright, Account, API keys)" >&2
+        exit 2
+    fi
+    printf 'Authorization: Bearer %s\n' "$OP_API_KEY" | curl -H @- "$@"
+}
+
 # Auto-download test images if missing
 download_if_missing() {
     local file="$1" url="$2"
@@ -74,7 +84,7 @@ check_endpoint() {
     local expected="$5"
 
     local response
-    response=$(curl -s -w "\n%{http_code}" -X POST "$url" $form_args 2> /dev/null) || {
+    response=$(api_curl -s -w "\n%{http_code}" -X POST "$url" $form_args 2> /dev/null) || {
         fail "$label (curl error)"
         return
     }
@@ -198,7 +208,7 @@ test_faces() {
 
     # Check landmarks are non-zero
     local detect_resp
-    detect_resp=$(curl -s -X POST "$API_URL/v1/faces/detect" \
+    detect_resp=$(api_curl -s -X POST "$API_URL/v1/faces/detect" \
         -F "image=@$TEST_IMAGE" -F "confidence=0.3" 2> /dev/null)
     local lm_count
     lm_count=$(echo "$detect_resp" | jq '[.faces[0].landmarks[] | select(. > 0.001)] | length' 2> /dev/null)
@@ -218,7 +228,7 @@ test_faces() {
 
     # /v1/faces/verify (same image = should match)
     local verify_resp
-    verify_resp=$(curl -s -X POST "$API_URL/v1/faces/verify" \
+    verify_resp=$(api_curl -s -X POST "$API_URL/v1/faces/verify" \
         -F "image1=@$TEST_IMAGE" -F "image2=@$TEST_IMAGE" 2> /dev/null)
     local match
     match=$(echo "$verify_resp" | jq -r '.match' 2> /dev/null)
@@ -250,7 +260,7 @@ test_embed() {
 
     # Text embedding
     local text_resp
-    text_resp=$(curl -s -X POST "$API_URL/v1/embed/text" \
+    text_resp=$(api_curl -s -X POST "$API_URL/v1/embed/text" \
         -H "Content-Type: application/json" \
         -d '{"text": "a bus on the street"}' 2> /dev/null)
     local text_dim
@@ -295,7 +305,7 @@ test_analyze() {
     fi
 
     local resp
-    resp=$(curl -s -X POST "$API_URL/v1/analyze" -F "image=@$TEST_IMAGE" 2> /dev/null)
+    resp=$(api_curl -s -X POST "$API_URL/v1/analyze" -F "image=@$TEST_IMAGE" 2> /dev/null)
     local http_ok=$?
 
     if [ $http_ok -ne 0 ]; then
@@ -338,7 +348,7 @@ test_dual_family() {
     # The load attempt itself is the availability check: Triton's
     # repository index does not list never-loaded models on all releases.
     local ok
-    ok=$(curl -s -X POST "$API_URL/models/yolo26_small_trt/load" | jq -r '.success')
+    ok=$(api_curl -s -X POST "$API_URL/models/yolo26_small_trt/load" | jq -r '.success')
     if [ "$ok" != "true" ]; then
         # Config present but no engine: yolo26 is an optional export
         skip "yolo26 weights not installed (optional: POST /models/upload or promote one)"
@@ -347,7 +357,7 @@ test_dual_family() {
     pass "yolo26 dynamic load"
 
     local n26
-    n26=$(curl -s -F "image=@$TEST_IMAGE_BUS" "$API_URL/detect?model_name=yolo26_small_trt" \
+    n26=$(api_curl -s -F "image=@$TEST_IMAGE_BUS" "$API_URL/detect?model_name=yolo26_small_trt" \
         | jq '.detections | length')
     if [ "${n26:-0}" -ge 1 ] 2> /dev/null; then
         pass "yolo26 detect: $n26 detections"
@@ -356,16 +366,16 @@ test_dual_family() {
     fi
 
     local n11
-    n11=$(curl -s -F "image=@$TEST_IMAGE_BUS" "$API_URL/detect" | jq '.detections | length')
+    n11=$(api_curl -s -F "image=@$TEST_IMAGE_BUS" "$API_URL/detect" | jq '.detections | length')
     if [ "${n11:-0}" -ge 1 ] 2> /dev/null; then
         pass "default-family detect alongside yolo26: $n11 detections"
     else
         fail "default-family detect returned no detections"
     fi
 
-    curl -s -X POST "$API_URL/models/yolo26_small_trt/unload" > /dev/null
+    api_curl -s -X POST "$API_URL/models/yolo26_small_trt/unload" > /dev/null
     local err
-    err=$(curl -s -F "image=@$TEST_IMAGE_BUS" "$API_URL/detect?model_name=yolo26_small_trt" \
+    err=$(api_curl -s -F "image=@$TEST_IMAGE_BUS" "$API_URL/detect?model_name=yolo26_small_trt" \
         | jq -r '.detail // ""')
     if echo "$err" | grep -qiE 'unknown model|no available'; then
         pass "yolo26 unload blocks inference"
@@ -374,7 +384,7 @@ test_dual_family() {
     fi
 
     # Leave the stack serving both families
-    curl -s -X POST "$API_URL/models/yolo26_small_trt/load" > /dev/null
+    api_curl -s -X POST "$API_URL/models/yolo26_small_trt/load" > /dev/null
 }
 
 # =============================================================================
@@ -385,6 +395,11 @@ echo " Triton: $TRITON_URL"
 echo "============================================="
 
 target="${1:-all}"
+
+if [ "$target" != "health" ] && [ "$target" != "models" ] && [ -z "${OP_API_KEY:-}" ]; then
+    echo "set OP_API_KEY to your API key (Cropwright, Account, API keys): every route but the probes needs one" >&2
+    exit 2
+fi
 
 case "$target" in
     health) test_health ;;

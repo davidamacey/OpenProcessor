@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Every screen of the app in every state, as PNG files, on the Mac build host (through tools/mac_build.sh):
+# Every screen of the app in every state, as PNG files, on the Mac build host (through scripts/dev/mac_build.sh):
 #
 #   phone/ios/scripts/screens.sh [--device <name>] [--only <state prefix>]
 #

@@ -402,7 +402,7 @@ the choices.
 | Swift | swift-format | SwiftLint | Periphery (Mac build host) | `phone/ios/.swift-format`, `.swiftlint.yml`, `.periphery.yml` |
 | Kotlin | ktlint | Android Lint, compiler warnings as errors (detekt waits for a stable Kotlin 2.4 release) | the compiler, Android Lint | `phone/android/gradle/libs.versions.toml` |
 | C++ | clang-format | clang-tidy (image build) | none | `engine/video_engine/.clang-format`, `.clang-tidy` |
-| Go | gofmt (through golangci-lint) | golangci-lint | its `unused` linter | `benchmarks/.golangci.yml` |
+| Go | gofmt (through golangci-lint) | golangci-lint | its `unused` linter | `scripts/bench/ingest_go/.golangci.yml` |
 | Shell | shfmt | shellcheck | none | arguments of the `shfmt` hook |
 | Dockerfile | none | hadolint | none | `.hadolint.yaml` |
 | YAML | none | yamllint | none | `.yamllint.yaml` |

@@ -131,17 +131,17 @@ updates:
           - "*"
 
   - package-ecosystem: "gomod"
-    directory: "/benchmarks"
+    directory: "/scripts/bench/ingest_go"
     schedule:
       interval: "monthly"
     labels:
       - "dependencies"
     groups:
-      benchmarks-go:
+      ingest-go:
         applies-to: version-updates
         patterns:
           - "*"
-      benchmarks-go-security:
+      ingest-go-security:
         applies-to: security-updates
         patterns:
           - "*"

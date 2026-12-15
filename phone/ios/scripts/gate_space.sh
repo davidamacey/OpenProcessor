@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The free-up-space and delete-sync gate row on a simulator (chapter 16; run by the coordinator at the gate on the
-# Mac against the op-combined stack, never by a lane and never through tools/mac_build.sh):
+# Mac against the op-combined stack, never by a lane and never through scripts/dev/mac_build.sh):
 #
 #   phone/ios/scripts/gate_space.sh run --stack <compose project> --server <https url> --library <slug>
 #

@@ -468,7 +468,7 @@ Every setting is in `.env` (template: [`env.template`](env.template), with a
 - **[docs/VISION_AND_GOALS.md](docs/VISION_AND_GOALS.md)**: scope and standards
 - **[docs/OCR.md](docs/OCR.md)**, **[docs/FACE_RECOGNITION_IMPLEMENTATION.md](docs/FACE_RECOGNITION_IMPLEMENTATION.md)**: OCR and face details
 - **[contracts/](contracts/)**: generated OpenAPI and TypeScript types
-- **[export/README.md](export/README.md)**, **[scripts/README.md](scripts/README.md)**, **[benchmarks/README.md](benchmarks/README.md)**: model export, scripts, benchmark tools
+- **[export/README.md](export/README.md)**, **[scripts/README.md](scripts/README.md)**, **[scripts/bench/README.md](scripts/bench/README.md)**: model export, scripts, benchmark tools
 - **[CLAUDE.md](CLAUDE.md)**: orientation for AI coding agents
 - **[CHANGELOG.md](CHANGELOG.md)**: release history
 

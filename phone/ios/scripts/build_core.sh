@@ -6,7 +6,7 @@
 # Runs on a Mac with Xcode and the Rust targets aarch64-apple-ios and aarch64-apple-ios-sim
 # (x86_64-apple-ios too with --with-intel-sim): `rustup target add <target>` once; the script only
 # checks and names what is missing, it installs nothing. On the build host it is started by
-# tools/mac_build.sh, which sets OP_BUILD_ROOT, CARGO_TARGET_DIR and TMPDIR; they are honoured here.
+# scripts/dev/mac_build.sh, which sets OP_BUILD_ROOT, CARGO_TARGET_DIR and TMPDIR; they are honoured here.
 #
 # Output (never committed; phone/ios/Generated/ is ignored):
 #   phone/ios/Generated/Swift/OPPhoneCore.swift        the generated bindings (compile into the app)
@@ -63,7 +63,7 @@ run() {
 
 if [[ $DRY == 0 ]]; then
     [[ $(uname -s) == Darwin ]] || {
-        echo "build_core.sh builds for Apple platforms: run it on the Mac build host (tools/mac_build.sh)." >&2
+        echo "build_core.sh builds for Apple platforms: run it on the Mac build host (scripts/dev/mac_build.sh)." >&2
         exit 3
     }
     # engine/rust-toolchain.toml pins the toolchain: ask rustup from there, not from the caller's directory

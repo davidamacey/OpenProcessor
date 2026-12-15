@@ -1,7 +1,7 @@
 # shellcheck shell=bash
 # shellcheck disable=SC2034  # the globals are read by round.sh and the other libraries
 # The Mac track of scripts/test/round.sh (plan 20 section 5.2): the iOS and Android checks run on the Mac build
-# host through tools/mac_build.sh, one run at a time (the script claims ~/op-build/<name> and cleans the Mac up
+# host through scripts/dev/mac_build.sh, one run at a time (the script claims ~/op-build/<name> and cleans the Mac up
 # afterwards). Results come back into <out>/<tier>.d/; the iOS simulator results are converted to JUnit by
 # junit_from_xcresult.py (the tests JSON test.sh writes for every group), the Gradle result files
 # are merged.
@@ -10,7 +10,7 @@
 _mac() {
     local name=$1 timeout_s=$2
     shift 2
-    stepn mac-build "$timeout_s" tools/mac_build.sh --host "$MAC_HOST" --timeout "$timeout_s" --results "$OUT/$CUR_TIER.d" "$name" "$@"
+    stepn mac-build "$timeout_s" scripts/dev/mac_build.sh --host "$MAC_HOST" --timeout "$timeout_s" --results "$OUT/$CUR_TIER.d" "$name" "$@"
 }
 
 _ios_junit() {
@@ -44,7 +44,7 @@ tier_ios_device() {
     fi
     _mac r3-ios-device 7200 phone/ios/scripts/test.sh --device-udid "${DEVICE_UDID:-<udid>}" --team "${TEAM_ID:-<team>}"
     _ios_junit "$(tier_get ios-device junit)"
-    stepn reinstall-release 3600 tools/mac_build.sh --host "$MAC_HOST" --results "$OUT/ios-install.d" r3-ios-install \
+    stepn reinstall-release 3600 scripts/dev/mac_build.sh --host "$MAC_HOST" --results "$OUT/ios-install.d" r3-ios-install \
         phone/ios/scripts/install_device.sh --device-udid "${DEVICE_UDID:-<udid>}" --team "${TEAM_ID:-<team>}"
 }
 

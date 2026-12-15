@@ -38,8 +38,7 @@ services and runs smoke tests. Not for installed directories.
 | `--yes`, `-y` | accept defaults |
 | `--profile=NAME` | `minimal`, `small`, `standard` or `full` |
 | `--gpu=ID` | GPU to use (default 0) |
-| `--skip-export` | keep existing TensorRT engines |
-| `--skip-download` | keep existing weights |
+| `--skip-models` | skip the model install step (keep existing engines and weights) |
 | `--skip-start` | configure only |
 | `--force` | overwrite an existing `.env` (it is never touched otherwise) |
 | `--curation` | print the curation next steps at the end |
@@ -53,11 +52,11 @@ Batch image resizing with multiprocessing.
 .venv/bin/python scripts/resize_images.py /path/to/images --size 1024 --output /path/to/output --workers 16
 ```
 
-### `docker-build-push.sh`, `security-scan.sh`, `export_paddleocr.sh`, `setup_face_test_data.sh`, `clone_reference_repos.sh`
+### `docker-build-push.sh`, `security-scan.sh`, `export_paddleocr.sh`, `setup_face_test_data.sh`
 
 Build, scan and one-off setup helpers. Each has a usage header; targets such as
 `docker-build-push.sh all|api|triton|local` and `security-scan.sh all|api|triton|install`
-are described there. `make scan` and `make clone-refs-*` wrap two of them.
+are described there. `make scan` wraps one of them.
 
 ## `scripts/lib/`
 
@@ -189,7 +188,7 @@ make sample-coco-readme
 |---|---|
 | [export/](../export/) | Model export scripts (ONNX, TensorRT) |
 | [tests/](../tests/) | Offline test suite and utilities |
-| [benchmarks/](../benchmarks/) | Go ingest benchmarks, `make bench-*` scripts; see [PERFORMANCE.md](../docs/PERFORMANCE.md#benchmarking) |
+| [bench/](bench/README.md) | Benchmark tools: the Go ingest benchmarks, the wrk script, the `make bench-*` targets; see [PERFORMANCE.md](../docs/PERFORMANCE.md#benchmarking) |
 | [docker/test/](../docker/test/) | Live write-path verification harness |
 
 ## Port reference

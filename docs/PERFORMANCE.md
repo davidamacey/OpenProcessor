@@ -3981,7 +3981,7 @@ Pool wait is the histogram `op_db_pool_wait_seconds` (p50 and p99 from its bucke
 
 ## Benchmarking
 
-The tools are listed in [benchmarks/README.md](../benchmarks/README.md): the Go ingest benchmarks,
+The tools are listed in [scripts/bench/README.md](../scripts/bench/README.md): the Go ingest benchmarks,
 `make bench-detect|bench-faces|bench-embed|bench-ingest|bench-search|bench-quick`, the Python httpx
 script and the `wrk` script. The ingest and cluster measurements in this file use
 `scripts/bench/` (`run_baseline.py`, `ingest_profile.py`, `cluster_ladder.py` and others), and every
@@ -4273,7 +4273,7 @@ so, is a card of a later chapter. Run it under the host lock and label results "
 - Run optimized benchmark
 - Compare results
 - Profile with py-spy
-- Load test with the tools in benchmarks/README.md
+- Load test with the tools in scripts/bench/README.md
 
 ✅ **Tuning**:
 

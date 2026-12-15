@@ -18,7 +18,7 @@ for the Rust ones) and again in CI. Install the hooks once with `.venv/bin/pre-c
 | Swift | swift-format | SwiftLint | Periphery | `phone/ios/.swift-format`, `.swiftlint.yml`, `.periphery.yml` |
 | Kotlin | ktlint | Android Lint, compiler warnings as errors | the compiler | `phone/android/gradle/libs.versions.toml` |
 | C++ | clang-format | clang-tidy in the image build | none | `engine/video_engine/.clang-format`, `.clang-tidy` |
-| Go | gofmt (through golangci-lint) | golangci-lint | its `unused` linter | `benchmarks/.golangci.yml` |
+| Go | gofmt (through golangci-lint) | golangci-lint | its `unused` linter | `scripts/bench/ingest_go/.golangci.yml` |
 | Shell | shfmt | shellcheck | none | arguments of the `shfmt` hook in `.pre-commit-config.yaml` |
 | Dockerfile | none | hadolint | none | `.hadolint.yaml` |
 | YAML | none | yamllint | none | `.yamllint.yaml` |

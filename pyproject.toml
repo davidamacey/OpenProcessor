@@ -206,10 +206,8 @@ exclude = [
     ".pytest_cache",
     ".mypy_cache",
     ".ruff_cache",
-    "reference_repos",
     "pytorch_models",
     "cache",
-    "benchmarks/results",
     "*.egg-info",
     "frontend/node_modules",
     "frontend/build",
@@ -665,7 +663,6 @@ exclude_dirs = [
     "tests",
     ".venv",
     "venv",
-    "reference_repos",
     "pytorch_models",
     "cache",
 ]

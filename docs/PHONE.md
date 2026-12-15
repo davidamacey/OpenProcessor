@@ -203,7 +203,7 @@ runs as a job in the Mac user's login session (`in_login_session` in `phone/ios/
 must have been unlocked once at the Mac. Steps and the phone-side prerequisites are in
 [phone_device_testing.md](phone_device_testing.md#install-from-a-build-mac-without-opening-xcode).
 
-`tools/mac_build.sh <name> [command]` runs a script on the Mac build host over ssh and cleans up after itself
+`scripts/dev/mac_build.sh <name> [command]` runs a script on the Mac build host over ssh and cleans up after itself
 (see its header); one run per name, and the Mac's own Photos library is never touched (its signing key is used only for a device build, and only when the keychain was unlocked there). The scripts
 call `build_core.sh`, which builds the Rust core for the targets; nothing else holds a build recipe.
 

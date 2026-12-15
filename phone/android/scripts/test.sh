@@ -6,7 +6,7 @@
 # Default (any host, Linux included): ktlint, Android Lint, then the JVM unit tests of the app and of the core
 # (`:core`, against the host build of the Rust core) and the screen states against their references. --device adds the instrumented tests of both (Compose UI tests
 # and the core's bindings tests on the Gradle managed device `pixel6api36`, stub mode): those need an
-# emulator, so they run on the Mac build host through tools/mac_build.sh (the Linux host has no KVM). The managed
+# emulator, so they run on the Mac build host through scripts/dev/mac_build.sh (the Linux host has no KVM). The managed
 # device is removed afterwards (`cleanManagedDevices`).
 # Results: $OP_RESULTS_DIR/summary.txt (counts per group).
 #   --lint-only   ktlint and Android Lint, no tests

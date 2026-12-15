@@ -17,7 +17,7 @@ die() {
 }
 
 require_mac() {
-    [[ $(uname -s) == Darwin ]] || die "this runs on the Mac build host: tools/mac_build.sh <lane> $0" 3
+    [[ $(uname -s) == Darwin ]] || die "this runs on the Mac build host: scripts/dev/mac_build.sh <lane> $0" 3
 }
 
 # Names and versions of every tool the run uses (the first thing to read when a run fails early).

@@ -13,7 +13,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * The library on a device or emulator (run through tools/mac_build.sh phone/android/scripts/test.sh
+ * The library on a device or emulator (run through scripts/dev/mac_build.sh phone/android/scripts/test.sh
  * --device): it loads through JNA, the core opens against the stub server, and the calls the Android
  * app makes (sync, hints, titles) answer with the contract's examples.
  */

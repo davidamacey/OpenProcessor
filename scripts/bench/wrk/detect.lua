@@ -1,5 +1,6 @@
 -- wrk script for benchmarking /detect endpoint
--- Usage: wrk -t4 -c64 -d30s -s benchmarks/scripts/detect.lua http://localhost:4603/detect
+-- Usage: OP_API_KEY=... wrk -t4 -c64 -d30s -s scripts/bench/wrk/detect.lua http://localhost:4603/detect
+-- The key is read from the environment and sent as a bearer token; the script stops without one.
 
 local counter = 0
 local threads = {}
@@ -12,6 +13,11 @@ function setup(thread)
 end
 
 function init(args)
+   local key = os.getenv("OP_API_KEY")
+   if not key or key == "" then
+      io.stderr:write("set OP_API_KEY: every route but the probes needs a key\n")
+      os.exit(2)
+   end
    -- Read test image file
    local file = io.open("test_images/sample.jpg", "rb")
    if file then
@@ -34,6 +40,7 @@ function init(args)
    wrk.method = "POST"
    wrk.body = body
    wrk.headers["Content-Type"] = "multipart/form-data; boundary=" .. boundary
+   wrk.headers["Authorization"] = "Bearer " .. key
 end
 
 function request()

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The backup gate row on a simulator (chapter 16; run by the coordinator at the gate on the Mac, never by a lane
-# and never through tools/mac_build.sh):
+# and never through scripts/dev/mac_build.sh):
 #
 #   phone/ios/scripts/gate_backup.sh prepare --stack <compose project>
 #   phone/ios/scripts/gate_backup.sh run --stack <compose project> --photos <folder> --device <device id>

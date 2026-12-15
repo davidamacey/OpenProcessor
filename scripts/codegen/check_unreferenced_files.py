@@ -8,7 +8,7 @@ candidate areas (source, tests, frontend, engine, root configs, CI, the Makefile
 files), so the check follows a chain: a script only a dead doc names is dead too.
 
 Candidates are the resource areas ``scripts docs docker examples deploy monitoring config_templates
-tools pytorch_models data benchmarks export`` (``CANDIDATES``). Never candidates, by the owner's
+pytorch_models data export`` (``CANDIDATES``). Never candidates, by the owner's
 rule that research and benchmark data stay for the paper: ``docs/benchmarks/`` and
 ``scripts/research/``.
 
@@ -38,8 +38,8 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 ALLOWLIST_PATH = REPO_ROOT / 'scripts' / 'codegen' / 'unreferenced_allowlist.txt'
 
 CANDIDATES = re.compile(
-    r'^(?:scripts|docs|docker|examples|deploy|monitoring|config_templates|tools|pytorch_models'
-    r'|data|benchmarks|export)/'
+    r'^(?:scripts|docs|docker|examples|deploy|monitoring|config_templates|pytorch_models'
+    r'|data|export)/'
 )
 KEPT_FOR_THE_PAPER = ('docs/benchmarks/', 'scripts/research/')
 NOT_A_REFERENCE = re.compile(
