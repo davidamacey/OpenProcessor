@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from concurrent.futures import ThreadPoolExecutor
 from typing import TYPE_CHECKING
 
 import check_frontend_complexity as guard
@@ -70,21 +69,3 @@ def test_a_stale_entry_fails_and_tighten_drops_it(scratch_repo: ScratchRepo, bas
     assert run(scratch_repo, base) == 1
     assert run(scratch_repo, base, '--tighten') == 0
     assert base.read_text() == ''
-
-
-# Two eslint runs over the whole frontend side by side: 159 s at 16 workers on a loaded host (it is skipped
-# without frontend/node_modules, so the first run that had them was the one that showed it).
-@pytest.mark.timeout(400)
-def test_the_committed_baseline_matches_the_tree() -> None:
-    """The hook passes on the real tree in both modes, so ``--all-files`` and a staged run agree."""
-    files = [
-        f'frontend/{p.relative_to(guard.REPO_ROOT / "frontend").as_posix()}'
-        for p in sorted((guard.REPO_ROOT / 'frontend' / 'src').rglob('*'))
-        if p.suffix in {'.js', '.ts', '.svelte'}
-    ]
-    # Each mode is one eslint pass over the whole tree; the two are independent subprocesses, so
-    # they run side by side.
-    with ThreadPoolExecutor(max_workers=2) as pool:
-        default_mode, staged_mode = pool.map(guard.main, [[], files])
-    assert default_mode == 0
-    assert staged_mode == 0

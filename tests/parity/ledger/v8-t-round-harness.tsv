@@ -1,0 +1,8 @@
+# Lane v8-t-round-harness (plan 27, T5): a test that ran a whole-repo checker a pre-commit hook also runs on every file in the precommit tier is a second run of it.
+tests/codegen/test_check_parity_ledger.py::test_the_committed_ledger_directory_is_valid	hook: check-parity-ledger
+tests/codegen/test_check_frontend_complexity.py::test_the_committed_baseline_matches_the_tree	hook: check-frontend-complexity
+tests/codegen/test_check_vulture.py::test_the_real_repo_passes	hook: check-vulture
+tests/codegen/test_check_layering.py::test_the_real_repo_passes	hook: check-layering
+tests/codegen/test_file_locks_zero.py::test_the_real_tree_passes	hook: check-file-locks
+tests/codegen/test_check_process_state.py::test_the_real_tree_passes_with_the_committed_baseline	hook: check-process-state
+tests/codegen/test_check_rls_leakproof.py::test_the_real_tree_passes_with_the_committed_baseline	hook: check-rls-leakproof

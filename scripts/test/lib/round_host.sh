@@ -6,6 +6,10 @@
 # twice. pytest: `-m` after the ini addopts wins (https://docs.pytest.org/en/stable/reference/reference.html,
 # addopts); OP_GATE_STRICT=1 is exported by round.sh.
 
+# One thread per numeric library in every worker: with the default each of the 16 workers starts a thread per core
+# (OpenMP: https://www.openmp.org/spec-html/5.2/openmpse59.html OMP_NUM_THREADS; PyTorch honours it, as do MKL and OpenBLAS).
+ROUND_THREAD_CAP="OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1"
+
 # _pytest TIMEOUT_S [pytest args...]: this tier's selection (its ids recorded first), JUnit and skip reasons (-rs).
 _pytest() {
     local timeout_s=$1 expr junit
@@ -15,7 +19,7 @@ _pytest() {
     local -a paths=()
     mapfile -t paths < <(tier_get "$CUR_TIER" paths)
     step collect-ids 3600 env "GATE_PYTHON=$PY" scripts/dev/gate_collect_ids.sh "$CUR_TIER" "$OUT" "${paths[@]}" -m "$expr"
-    step pytest "$timeout_s" "$PY" -m pytest "${paths[@]}" -q --no-cov -rs -p no:cacheprovider \
+    step pytest "$timeout_s" ${_pytest_env[@]+"${_pytest_env[@]}"} "$PY" -m pytest "${paths[@]}" -q --no-cov -rs -p no:cacheprovider \
         -m "$expr" --junitxml="$junit" "$@"
 }
 
@@ -35,15 +39,21 @@ covered_hooks() {
     } | sort -u | paste -sd, -
 }
 
+# `--dist worksteal`: with the default `load` the installer folder sat on two workers (CONTRIBUTING.md, "Parallel runs";
+# https://pytest-xdist.readthedocs.io/en/stable/distribution.html). `_pytest_env` is read by _pytest.
 tier_py_offline() {
-    _pytest 10800 -n "${ROUND_OFFLINE_WORKERS:-16}"
+    local -a _pytest_env
+    read -r -a _pytest_env <<< "env $ROUND_THREAD_CAP"
+    _pytest 10800 -n "${ROUND_OFFLINE_WORKERS:-16}" --dist worksteal
 }
 
+# No `--dist` here: worksteal would split a module over workers and each would rebuild its seed; the plugin in
+# tests/fixtures picks loadfile. The worker count is `make test-db`'s default.
 tier_py_db() {
     local junit expr
     junit="$OUT/$(tier_get "$CUR_TIER" junit)"
     expr=$(tier_get "$CUR_TIER" select)
-    step_sh_pinned pytest 14400 "$(_seed_server_env) && $(ids_collect_text "$CUR_TIER" tests/ "$expr") && exec \"$PY\" -m pytest tests/ -q --no-cov -rs -p no:cacheprovider -m '$expr' -n 8 --junitxml='$junit'"
+    step_sh_pinned pytest 14400 "$(_seed_server_env) && $(ids_collect_text "$CUR_TIER" tests/ "$expr") && exec env $ROUND_THREAD_CAP \"$PY\" -m pytest tests/ -q --no-cov -rs -p no:cacheprovider -m '$expr' -n ${ROUND_DB_WORKERS:-12} --junitxml='$junit'"
 }
 
 # The event-cursor tests own a server's LISTEN channel: one process, no xdist (pyproject marker events_server).

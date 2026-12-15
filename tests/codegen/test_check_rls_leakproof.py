@@ -146,7 +146,3 @@ def test_a_baseline_line_without_a_reason_is_rejected(
     scratch_repo.write('src/db/repos/a.py', module('SELECT 1 WHERE (a, b) > (:a, :b)'))
     with pytest.raises(ValueError, match='reason'):
         run(scratch_repo, baseline_file('src/db/repos/a.py (row comparison)\t1\t\n'))
-
-
-def test_the_real_tree_passes_with_the_committed_baseline() -> None:
-    assert guard.main([]) == 0

@@ -385,21 +385,21 @@ async def test_an_unmapped_connect_failure_is_a_connect_error(
             await client.get('http://vlm.corp.example/')
 
 
-# A pytest process of its own: the whole tests/ configuration loads in it (206 and 231 s at 16 workers on a
-# loaded host), over the unit-test default.
+# A pytest process of its own, once for both modes: the whole tests/ configuration loads in it (about 20 s of
+# CPU, 200 s at 16 workers on a loaded host), over the unit-test default.
 @pytest.mark.timeout(400)
-@pytest.mark.parametrize('mode', ['gaierror', 'empty'])
-def test_the_selection_routes_answer_promptly_with_dns_failing(mode: str) -> None:
+def test_the_selection_routes_answer_promptly_with_dns_failing() -> None:
     """The whole selection-path file, run with ``socket.getaddrinfo`` failing
-    (or returning nothing), must finish fast: a refusal is a status, never a
-    retry loop against an address that cannot be reached."""
+    and again with it returning nothing (both modes in the one nested run, by
+    the plugin), must finish fast: a refusal is a status, never a retry loop
+    against an address that cannot be reached."""
     import os
     import subprocess
     import sys
     from pathlib import Path
 
     here = Path(__file__).resolve().parent
-    env = {**os.environ, 'NODNS': mode, 'PYTHONPATH': str(here)}
+    env = {**os.environ, 'PYTHONPATH': str(here)}
     done = subprocess.run(
         [
             sys.executable,
@@ -427,6 +427,11 @@ def test_the_selection_routes_answer_promptly_with_dns_failing(mode: str) -> Non
     assert done.returncode == 0, done.stdout[-3000:] + done.stderr[-1000:]
     # The sleep a test asked for, not its wall time: a retry loop against an unreachable address backs
     # off by sleeping, and the requested time does not stretch on a loaded host.
-    found = re.search(r'^MAX_SLEEP_S ([\d.]+)$', done.stdout, re.MULTILINE)
-    assert found, done.stdout[-3000:]
-    assert float(found.group(1)) < SLEEP_BUDGET_S, found.group(0)
+    asked = {
+        found.group(1): float(found.group(2))
+        for found in re.finditer(r'^MAX_SLEEP_S (\w+) ([\d.]+)$', done.stdout, re.MULTILINE)
+    }
+    assert sorted(asked) == ['empty', 'gaierror'], done.stdout[-3000:]
+    for mode, seconds in asked.items():
+        assert seconds < SLEEP_BUDGET_S, f'{mode}: {seconds}'
+    assert 'passed' in done.stdout, done.stdout[-3000:]

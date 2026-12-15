@@ -317,8 +317,8 @@ test-api-health: ## Test API health
 TEST_WORKERS ?= 16
 
 .PHONY: test
-test: ## Run the Docker-free pytest suite: TEST_WORKERS workers (default 16), --dist worksteal (CONTRIBUTING.md, "Parallel runs"); the -m expression is tier py-offline's (scripts/test/tiers.toml)
-	$(V)/python -m pytest tests/ -q -n $(TEST_WORKERS) --dist worksteal -m "$$($(V)/python scripts/test/tiers.py marker py-offline)"
+test: ## Run the Docker-free pytest suite: TEST_WORKERS workers (default 16), --dist worksteal (CONTRIBUTING.md, "Parallel runs"); one thread per numeric library per worker; the -m expression is tier py-offline's (scripts/test/tiers.toml)
+	OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 $(V)/python -m pytest tests/ -q -n $(TEST_WORKERS) --dist worksteal -m "$$($(V)/python scripts/test/tiers.py marker py-offline)"
 
 .PHONY: postgres-image
 postgres-image: ## Build the product's PostgreSQL image (docker/postgres) under the tag the db tier and the Rust tests start

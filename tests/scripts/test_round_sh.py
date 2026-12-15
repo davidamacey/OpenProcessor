@@ -150,6 +150,41 @@ def test_only_a_tier_with_no_build_has_no_phase_0(sandbox: Path) -> None:
     assert '== phase 0' not in done.stdout
 
 
+def _tier_pytest_line(sandbox: Path, tier: str) -> str:
+    out = run_round(sandbox, '--dry-run', '--only', tier, check_returncode=True).stdout
+    return next(ln for ln in command_lines(out) if ln.startswith(f'[{tier}] pytest'))
+
+
+THREAD_CAP = ('OMP_NUM_THREADS=1', 'MKL_NUM_THREADS=1', 'OPENBLAS_NUM_THREADS=1')
+
+
+def test_the_offline_tier_runs_worksteal_with_one_thread_per_numeric_library(
+    sandbox: Path,
+) -> None:
+    """pytest-xdist distribution page: the default `load` leaves workers idle on this tier (CONTRIBUTING.md, Parallel runs)."""
+    line = _tier_pytest_line(sandbox, 'py-offline')
+    assert '--dist worksteal' in line
+    assert all(cap in line for cap in THREAD_CAP)
+
+
+def test_the_db_tier_takes_its_workers_from_one_variable_and_keeps_loadfile(
+    sandbox: Path,
+) -> None:
+    """`worksteal` splits a module over workers and each rebuilds its seed, so no --dist: the plugin picks loadfile."""
+    line = _tier_pytest_line(sandbox, 'py-db').replace('\\', '')
+    assert ' -n 12 ' in line
+    assert '--dist' not in line
+    assert all(cap in line for cap in THREAD_CAP)
+
+
+def test_the_db_worker_count_variable_overrides_the_default(
+    sandbox: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv('ROUND_DB_WORKERS', '5')
+    line = _tier_pytest_line(sandbox, 'py-db').replace('\\', '')
+    assert ' -n 5 ' in line
+
+
 def test_a_stack_tier_brings_its_stack_up_and_down(sandbox: Path) -> None:
     out = run_round(sandbox, '--dry-run', '--only', 'py-live-s3', check_returncode=True).stdout
     order = [ln for ln in out.splitlines() if ln.startswith(('== stage ', '== tier '))]

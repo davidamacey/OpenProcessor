@@ -5,13 +5,17 @@ The Rust port deletes Python tests with the Python routes they covered (docs/des
 18a_backend_rust_port_slices.md, section 3.2). Each deleted test id needs one row in
 ``tests/parity/ledger/<slice>.tsv``: ``<test id><TAB><replacement>``. The id is
 ``<path>::<function>`` or ``<path>::<Class>::<function>`` (a parametrized test is one row).
-The replacement says what now proves the behaviour, in one of five forms:
+The replacement says what now proves the behaviour, in one of six forms:
 
 * ``rust: <path>::<name>``  a Rust test; the file must exist and contain ``fn <name>``
 * ``diff: <family>/<glob>``  differential cases: a family of ``tests/differential/families.toml``
   and a glob that matches at least one operation id of ``contracts/openapi/*.json``
 * ``contract: <file> <what is checked>``  a check against a committed contract file
 * ``gone: <reason>``  a behaviour removed on purpose, with the reason
+* ``hook: <hook id>``  a whole-repo checker that a hook of ``.pre-commit-config.yaml`` runs on every file in the
+  ``precommit`` tier of ``scripts/test/tiers.toml``: the test that ran the same checker over the tree was a
+  second run of it. The hook must run in the ``pre-commit`` or ``pre-push`` stage (not only ``manual``), and no
+  tier may list it in ``covers_hooks`` (the round skips such a hook). The unit tests of the checker stay.
 * ``python: <test id>``  a Python test that exists: the test was renamed, or another test took
   its assertions over (the id must name a test function that is in the tree)
 
@@ -36,6 +40,7 @@ import functools
 import re
 import subprocess
 import sys
+import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -44,7 +49,10 @@ from typing import Any
 REPO_ROOT = Path(__file__).resolve().parents[2]
 LEDGER_DIR = 'tests/parity/ledger'
 TEST_FILE = re.compile(r'^tests/(?:.*/)?(?:test_[^/]*|[^/]*_test)\.py$')
-FORMS = ('rust:', 'diff:', 'contract:', 'gone:', 'python:')
+FORMS = ('rust:', 'diff:', 'contract:', 'gone:', 'python:', 'hook:')
+HOOK_STAGES = ('pre-commit', 'pre-push')
+HOOK_ID = re.compile(r'^\s*-\s+id:\s*(\S+)', re.MULTILINE)
+HOOK_STAGE_LINE = re.compile(r'^\s+stages:\s*\[([^\]]*)\]', re.MULTILINE)
 
 
 @dataclass(frozen=True)
@@ -179,6 +187,45 @@ def check_replacement(root: Path, row: Row, view: TierView) -> str | None:
         return check_diff(root, row, body)
     if form == 'python':
         return check_python(root, row, body, view)
+    if form == 'hook':
+        return check_hook(root, row, body, view)
+    return None
+
+
+def hook_stages(root: Path, hook_id: str) -> list[str] | None:
+    """The stages the config gives ``hook_id`` (none given: every stage), or None when no hook has that id."""
+    config = root / '.pre-commit-config.yaml'
+    if not config.is_file():
+        return None
+    text = config.read_text(encoding='utf-8')
+    starts = list(HOOK_ID.finditer(text))
+    for index, found in enumerate(starts):
+        if found.group(1) != hook_id:
+            continue
+        block = text[
+            found.end() : starts[index + 1].start() if index + 1 < len(starts) else len(text)
+        ]
+        listed = HOOK_STAGE_LINE.search(block)
+        if listed is None:
+            return list(HOOK_STAGES)
+        return [name.strip() for name in listed.group(1).split(',') if name.strip()]
+    return None
+
+
+def check_hook(root: Path, row: Row, body: str, view: TierView) -> str | None:
+    stages = hook_stages(root, body)
+    if stages is None:
+        return f'{row.where}: {body} is not a hook id of .pre-commit-config.yaml'
+    if not set(stages) & set(HOOK_STAGES):
+        return f'{row.where}: hook {body} runs only in {", ".join(stages)}, so no round or push runs it'
+    if not view.available:
+        return None
+    names = view.tier_covers()
+    if 'precommit' not in names:
+        return f'{row.where}: scripts/test/tiers.toml has no tier "precommit" that runs the hooks'
+    skipped = sorted(tier for tier, hooks in names.items() if body in hooks)
+    if skipped:
+        return f'{row.where}: hook {body} is skipped by the round (covers_hooks of {", ".join(skipped)})'
     return None
 
 
@@ -234,6 +281,11 @@ class TierView:
                 workspace.closure(_rust_features.features_of_tiers(self.root, tiers)),
             )
         return self._features
+
+    def tier_covers(self) -> dict[str, list[str]]:
+        """Each tier's name and the hooks it makes the round skip."""
+        data = tomllib.loads(self.text('scripts/test/tiers.toml'))
+        return {tier['name']: list(tier.get('covers_hooks', [])) for tier in data.get('tier', [])}
 
     def unselected_python(self) -> list[str]:
         """Problems for the ``python:`` targets whose markers no tier selects (one pass over all of them)."""
@@ -395,7 +447,7 @@ def main(argv: list[str] | None = None) -> int:
         print('Deleted tests with no row in tests/parity/ledger/<slice>.tsv; add one row each:')
         for test_id in missing:
             print(
-                f'{test_id}\t<rust: path::name | diff: family/glob | contract: file what | gone: reason>'
+                f'{test_id}\t<rust: path::name | diff: family/glob | contract: file what | hook: hook id | gone: reason>'
             )
     return 1 if problems or missing else 0
 
