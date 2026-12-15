@@ -34,12 +34,6 @@ from scripts.curation.worker.verify import (
     item_verification_fields,
 )
 from src.config.region_rejection import REJECT_REASON_SANITY_PREFIX
-from src.config.region_source import (
-    CANDIDATE_DETECTOR,
-    CANDIDATE_DETECTOR_EXISTING,
-    CANDIDATE_SEGMENTER,
-    CANDIDATE_SEGMENTER_TEXT_HINT,
-)
 from src.config.region_state import RegionStatus
 from src.core.logging import get_logger
 from src.domain.item_text import item_text_update
@@ -75,20 +69,6 @@ logger = get_logger('curation_worker')
 # Chain event for a region written without VLM verification because the
 # deployment has no VLM configured.
 ACCEPTED_UNVERIFIED = 'accepted_unverified'
-
-
-def candidate_detector(t: _ItemTask, profile: DetectionProfile) -> tuple[str, str]:
-    """``(detector, version)`` provenance for the task's candidate box."""
-    seg = (profile.segmenter_name, profile.segmenter_version)
-    det = (profile.detector_model, profile.detector_version)
-    return {
-        CANDIDATE_SEGMENTER: seg,
-        # OCR-hinted re-pass: the box still comes from the segmenter (on a
-        # tighter sub-crop); the text hint lives on the chain.
-        CANDIDATE_SEGMENTER_TEXT_HINT: seg,
-        CANDIDATE_DETECTOR: det,
-        CANDIDATE_DETECTOR_EXISTING: det,
-    }.get(t.candidate_source, (t.candidate_source or 'unknown', '1'))
 
 
 async def read_item_lines(
@@ -332,7 +312,6 @@ __all__ = [
     'accept_without_vlm',
     'apply_region_text',
     'apply_text_hint_fallback',
-    'candidate_detector',
     'item_text_fields',
     'read_item_lines',
     'resolve_rejected_box_text',

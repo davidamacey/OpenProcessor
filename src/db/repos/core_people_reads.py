@@ -52,8 +52,6 @@ def person_faces_statement(view: Sequence[str] = ()) -> TextClause:
     ).bindparams(_STATES)
 
 
-_FACE_COUNTS = face_counts_statement()
-_PERSON_FACES = person_faces_statement()
 _FACES_BY_ID = text(
     'SELECT face_id, bbox, photo_key FROM faces WHERE project_id = :p AND face_id = ANY(:ids)'
 ).bindparams(bindparam('ids', type_=ARRAY(Uuid())))

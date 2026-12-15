@@ -154,11 +154,6 @@ def groups_of_stmt(user_key: int) -> Select[*tuple[Any, ...]]:
     return select(UserGroupMember.group_key).where(UserGroupMember.user_key == user_key)
 
 
-async def groups_of(session: AsyncSession, user_key: int) -> list[int]:
-    """S19: the keys of the groups the person belongs to, whoever owns them (``ix_user_group_members_user``)."""
-    return sorted((await session.execute(groups_of_stmt(user_key))).scalars())
-
-
 async def add_members(session: AsyncSession, group_key: int, user_keys: Collection[int]) -> None:
     """Put people into a group; ``GroupFullError`` when it would hold more than the limit (the trigger counts
     after it locked the group, so two writers cannot both pass)."""

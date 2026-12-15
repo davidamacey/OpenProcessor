@@ -114,8 +114,6 @@ async def test_a_person_in_a_group_sees_it_only_through_the_albums_shared_with_i
     assert await credentials.shares_of_person(member[0]) == []
     await groups.set_members(owner, team.group_id, public_ids(member))
     assert [s.share.share_key for s in await credentials.shares_of_person(member[0])] == [lib.share]
-    async with groups._person_tx(member[0]) as session:
-        assert len(await groups.groups_of(session, member[0])) == 1
     await groups.set_members(owner, team.group_id, [])
     assert await credentials.shares_of_person(member[0]) == []
     await groups.set_members(owner, team.group_id, public_ids(member))

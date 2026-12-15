@@ -40,7 +40,7 @@ from src.domain.claims import ClaimDraft, Subject
 
 if TYPE_CHECKING:
     import uuid
-    from collections.abc import Collection, Iterable, Sequence
+    from collections.abc import Collection, Sequence
 
     from src.domain.claim_payloads import Box4
     from src.domain.fold_state import ItemState
@@ -264,13 +264,6 @@ def holdout_freeze(
     that wins at the freeze, or ``None`` for an item frozen with no class (M1)."""
     payload = HoldoutFrozen(freeze_id=freeze_id, machine_class=machine_class)
     return [human_draft(ClaimKind.HOLDOUT_FROZEN, view, payload, op_id=op_id)]
-
-
-def forget_holdout_freeze(
-    view: ItemView, freeze_claim_ids: Iterable[int], *, op_id: str
-) -> list[ClaimDraft]:
-    """``forget_holdout_freeze``: the freeze is withdrawn; nothing else moves."""
-    return [withdraw(c, view, op_id=op_id) for c in sorted(freeze_claim_ids)]
 
 
 def duplicate_verdict(

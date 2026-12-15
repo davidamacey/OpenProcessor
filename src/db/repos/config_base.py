@@ -23,7 +23,6 @@ from src.db.session import current_actor
 if TYPE_CHECKING:
     import datetime as dt
     import uuid
-    from collections.abc import Sequence
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -154,44 +153,6 @@ class RuntimeReport:
     host: str
     config_epoch: int
     applied_at: dt.datetime
-
-
-@dataclass(frozen=True)
-class ConfigRevisionLoad:
-    revision: int
-    body: dict[str, Any]
-    created_at: dt.datetime
-    created_by: str = 'upgrade'
-    description: str = ''
-
-
-@dataclass(frozen=True)
-class ConfigDocumentLoad:
-    """A 0.6.0 document and every revision it had; the last revision is the current one."""
-
-    project_id: uuid.UUID | None
-    kind: str
-    name: str
-    revisions: Sequence[ConfigRevisionLoad]
-    id: uuid.UUID | None = None
-    cloned_from_id: uuid.UUID | None = None
-    cloned_from_revision: int | None = None
-    created_at: dt.datetime | None = None
-    updated_at: dt.datetime | None = None
-    updated_by: str = 'upgrade'
-
-
-@dataclass(frozen=True)
-class ActivationEventLoad:
-    axis: str
-    # ``None`` for an event that turned the axis off.
-    to_config_id: uuid.UUID | None
-    to_revision: int | None
-    at: dt.datetime
-    from_config_id: uuid.UUID | None = None
-    from_revision: int | None = None
-    reason: str = 'upgrade'
-    by: str = 'upgrade'
 
 
 def body_sha256(body: Any) -> str:

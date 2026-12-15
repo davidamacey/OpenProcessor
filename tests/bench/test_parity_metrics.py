@@ -76,9 +76,3 @@ def test_purity_weighted_by_cluster_size() -> None:
 
 
 # ---------------------------------------------------------------- strings and labels
-
-
-def test_cosine_ignores_vector_length() -> None:
-    a = np.array([[2.0, 0.0], [3.0, 4.0]])
-    b = np.array([[0.5, 0.0], [4.0, 3.0]])
-    assert pm.cosine_rows(a, b).tolist() == pytest.approx([1.0, 0.96])

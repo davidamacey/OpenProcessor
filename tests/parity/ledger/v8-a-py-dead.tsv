@@ -1,0 +1,17 @@
+# Lane v8-a-py-dead: code that nothing but its tests called is deleted with those tests.
+tests/db/test_config_repo.py::test_load_preserves_ids_revisions_and_timestamps_then_reads_back	gone: load_config_document is deleted: the 0.6.0 upgrade loader that only this test called
+tests/records/test_holdout_pg.py::test_the_upgrade_load_keeps_ids_and_times_and_reads_back	gone: load_holdout_freezes is deleted: the 0.6.0 upgrade loader that only this test called
+tests/records/test_holdout_pg.py::test_the_load_refuses_two_current_freezes	gone: load_holdout_freezes is deleted: the 0.6.0 upgrade loader that only this test called
+tests/records/test_project_state_pg.py::test_the_upgrade_load_keeps_the_revision_and_reads_back	gone: load_project_state is deleted: the 0.6.0 upgrade loader that only this test called
+tests/db/test_activation_repo.py::test_load_activation_events_makes_the_last_event_the_activation	gone: load_activation_events is deleted: the 0.6.0 upgrade loader that only this test called
+tests/db/test_activation_repo.py::test_load_activation_events_ending_in_off_leaves_no_activation_row	gone: load_activation_events is deleted: the 0.6.0 upgrade loader that only this test called
+tests/curation/test_candidate_source_values.py::test_candidate_detector_lookup_uses_generic_keys	gone: candidate_detector is deleted: no worker code used it; the generic source constants stay pinned by the other test of the file
+tests/bench/test_parity_metrics.py::test_cosine_ignores_vector_length	gone: cosine_rows is deleted: no bench script used it
+tests/domain/test_claim_builders.py::test_forgetting_a_freeze_and_a_duplicate_verdict_are_withdraws	python: tests/domain/test_claim_builders.py::test_a_withdraw_is_a_withdraw_claim_of_its_target
+tests/schemas/test_library_video_analysis_wire.py::test_every_media_kind_has_a_served_sentence	gone: MEDIA_KIND_WORDS is deleted: no route served the sentences
+tests/db/test_class_registry.py::test_load_registry_preserves_ids_timestamps_and_the_counter	gone: load_registry is deleted: the 0.6.0 upgrade loader that only these tests called (the cap property is not checked by a loader any more: add_class has no limit to hit)
+tests/db/test_class_registry.py::test_load_registry_raises_on_a_conflict_and_on_a_second_load	gone: load_registry is deleted: the 0.6.0 upgrade loader that only these tests called (the cap property is not checked by a loader any more: add_class has no limit to hit)
+tests/db/test_class_registry.py::test_load_registry_refuses_two_active_classes_with_one_name_key	gone: load_registry is deleted: the 0.6.0 upgrade loader that only these tests called (the cap property is not checked by a loader any more: add_class has no limit to hit)
+tests/db/test_class_registry.py::test_no_cap_on_the_number_of_classes	gone: load_registry is deleted: the 0.6.0 upgrade loader that only these tests called (the cap property is not checked by a loader any more: add_class has no limit to hit)
+tests/db/test_class_registry.py::test_load_registry_fills_the_empty_row_that_project_create_wrote	gone: load_registry is deleted: the 0.6.0 upgrade loader that only these tests called (the cap property is not checked by a loader any more: add_class has no limit to hit)
+tests/db/test_class_registry.py::test_load_registry_refuses_an_empty_row_that_has_been_written_to	gone: load_registry is deleted: the 0.6.0 upgrade loader that only these tests called (the cap property is not checked by a loader any more: add_class has no limit to hit)

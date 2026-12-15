@@ -76,21 +76,6 @@ class RegistryRows:
     classes: list[ClassRow]
 
 
-@dataclass(frozen=True)
-class ClassLoad:
-    """A class as the 0.6.0 registry document holds it; ``name_key`` is derived on load."""
-
-    class_id: int
-    name: str
-    class_group: str | None = None
-    deprecated: bool = False
-    merged_into: int | None = None
-    hotkey_letter: str | None = None
-    notes: str = ''
-    added_at: dt.datetime | None = None
-    updated_at: dt.datetime | None = None
-
-
 def name_key(name: str) -> str:
     """The comparison key of a class name; raises when nothing slug-safe remains."""
     key = normalize_class_name(name)
@@ -556,7 +541,7 @@ async def copy_registry(
 
 
 async def _insert_many(
-    session: AsyncSession, project_id: uuid.UUID, classes: Sequence[ClassRow | ClassLoad]
+    session: AsyncSession, project_id: uuid.UUID, classes: Sequence[ClassRow]
 ) -> None:
     """Insert in two passes: ``merged_into`` points at a row that may come later."""
     if not classes:
@@ -585,57 +570,3 @@ async def _insert_many(
                 .where(ProjectClass.project_id == project_id, ProjectClass.class_id == c.class_id)
                 .values(merged_into=c.merged_into)
             )
-
-
-async def load_registry(
-    session: AsyncSession,
-    project_id: uuid.UUID,
-    classes: Sequence[ClassLoad],
-    *,
-    revision: int,
-    next_class_id: int | None = None,
-    migrated_from: str | None = None,
-    migrated_at: dt.datetime | None = None,
-) -> None:
-    """The 0.6.0 upgrade's write: the registry row and its classes with their ids and
-    timestamps preserved, names through the same ``name_key`` path as a normal add. The id
-    counter is ``next_class_id`` (the document's, which never goes back) or one past the highest
-    id. The empty registry row project create writes (no classes, revision 0) is filled in;
-    a registry that holds classes or has been written to raises, as does any unique rule
-    violation. Nothing is committed here."""
-    highest = max((c.class_id for c in classes), default=-1) + 1
-    counter = highest if next_class_id is None else max(next_class_id, highest)
-    existing = (
-        await session.execute(
-            select(ClassRegistry).where(ClassRegistry.project_id == project_id).with_for_update()
-        )
-    ).scalar_one_or_none()
-    if existing is None:
-        await session.execute(
-            insert(ClassRegistry).values(
-                project_id=project_id,
-                next_class_id=counter,
-                revision=revision,
-                migrated_from=migrated_from,
-                migrated_at=migrated_at,
-            )
-        )
-    else:
-        held = (
-            await session.execute(select(func.count()).where(ProjectClass.project_id == project_id))
-        ).scalar_one()
-        if held or existing.revision != 0:
-            raise ClassRegistryError(f'project {project_id} already has a class registry')
-        # the empty row project create writes: fill it in
-        await session.execute(
-            update(ClassRegistry)
-            .where(ClassRegistry.project_id == project_id)
-            .values(
-                next_class_id=counter,
-                revision=revision,
-                migrated_from=migrated_from,
-                migrated_at=migrated_at,
-                updated_at=func.now(),
-            )
-        )
-    await _insert_many(session, project_id, classes)

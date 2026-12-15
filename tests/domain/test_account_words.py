@@ -82,7 +82,6 @@ def test_the_labels_cover_every_closed_list() -> None:
     assert set(words.SIGN_IN_BUTTON_LABELS) == set(access.SIGN_IN_METHODS)
     assert set(words.AUTH_METHOD_LABELS) == set(access.AUTH_METHODS)
     assert set(words.SESSION_STATE_LABELS) == set(access.SESSION_STATES)
-    assert set(words.SESSION_REVOKED_LABELS) == set(access.SESSION_REVOKED_REASONS)
     assert set(words.AUDIT_KIND_LABELS) == set(access.AUDIT_KINDS)
     assert set(words.AUDIT_OUTCOME_LABELS) == set(access.AUDIT_OUTCOMES)
     assert set(words.KEY_STATE_LABELS) == {'active', 'expired', 'revoked'}
@@ -95,7 +94,6 @@ def test_every_label_is_filled_and_scope_help_is_a_sentence() -> None:
         words.SIGN_IN_METHOD_LABELS,
         words.AUTH_METHOD_LABELS,
         words.SESSION_STATE_LABELS,
-        words.SESSION_REVOKED_LABELS,
         words.AUDIT_KIND_LABELS,
         words.AUDIT_OUTCOME_LABELS,
         words.KEY_STATE_LABELS,

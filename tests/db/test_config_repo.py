@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import datetime as dt
 import uuid
 from typing import TYPE_CHECKING
 
@@ -169,46 +168,6 @@ async def test_a_deployment_document_round_trips_in_a_deployment_transaction(pg_
         assert await repo.get_epoch(session, None) == before + 1
     assert doc is not None
     assert doc.body == {'url': 'http://vlm'}
-
-
-@pytest.mark.asyncio
-async def test_load_preserves_ids_revisions_and_timestamps_then_reads_back(pg_env, project) -> None:
-    config_id = uuid.uuid4()
-    t1 = dt.datetime(2026, 1, 1, tzinfo=dt.UTC)
-    t2 = dt.datetime(2026, 2, 1, tzinfo=dt.UTC)
-    load = repo.ConfigDocumentLoad(
-        project_id=project,
-        kind='region_profile',
-        name='loaded',
-        id=config_id,
-        revisions=[
-            repo.ConfigRevisionLoad(1, {'a': 1}, t1, description='first'),
-            repo.ConfigRevisionLoad(2, {'a': 2}, t2, description='from 0.6.0'),
-        ],
-    )
-    async with async_session_factory()() as session, deployment_tx(session, 'load test'):
-        assert await repo.load_config_document(session, load) == config_id
-    async with async_session_factory()() as session, project_tx(session, project):
-        current = await repo.get_config(
-            session, project_id=project, kind='region_profile', name='loaded'
-        )
-        first = await repo.get_config(
-            session, project_id=project, kind='region_profile', name='loaded', revision=1
-        )
-    assert current is not None
-    assert first is not None
-    assert (current.id, current.revision, current.body, current.description) == (
-        config_id,
-        2,
-        {'a': 2},
-        'from 0.6.0',
-    )
-    assert (first.body, first.description) == ({'a': 1}, 'first')
-    assert current.created_at == t1
-    assert current.updated_at == t2
-    async with async_session_factory()() as session, deployment_tx(session, 'load test'):
-        with pytest.raises(Exception):  # noqa: B017, PT011  # the unique constraint, whichever driver class wraps it
-            await repo.load_config_document(session, load)
 
 
 def test_the_digest_is_over_canonical_json() -> None:

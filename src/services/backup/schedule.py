@@ -70,11 +70,6 @@ def hour_index(moment: dt.datetime, target: TargetRow) -> int:
     return local.date().toordinal() * HOURS_PER_DAY + local.hour - target.schedule_hour
 
 
-def slot_of(moment: dt.datetime, target: TargetRow) -> int:
-    """The slot of the target's grid of ``every_hours`` that ``moment`` falls in."""
-    return hour_index(moment, target) // target.every_hours
-
-
 def index_start(index: int, target: TargetRow) -> dt.datetime:
     """The instant (UTC) of an hour index; an hour the zone skips starts at the instant after the gap."""
     days, hour = divmod(index + target.schedule_hour, HOURS_PER_DAY)

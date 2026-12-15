@@ -167,9 +167,3 @@ async def set_members(user_key: int, group_id: uuid.UUID, member_ids: Sequence[s
         except repo.GroupFullError:
             raise GroupRequestError('group_full') from None
     return _view(group, keys, await directory.picks_of(keys))
-
-
-async def groups_of(session: AsyncSession, user_key: int) -> list[int]:
-    """The keys of the groups the person belongs to, for a lane that grants or reads through a group (the
-    grant rule itself is the database's ``op_share_role``; a role is never worked out from this list)."""
-    return await repo.groups_of(session, user_key)

@@ -1,14 +1,11 @@
 """Stored ``region_source`` / ``candidate_source`` provenance values.
 
 A deployment's vendor names (``sam3``, ``lpr``) must never be
-the *stored* candidate-source vocabulary. The worker's four write sites and
-``candidate_detector()``'s lookup table must agree on the generic names.
+the *stored* candidate-source vocabulary. The worker's write sites must use the generic names.
 """
 
 from __future__ import annotations
 
-from scripts.curation.worker.region_text_stage import candidate_detector
-from scripts.curation.worker.state import _ItemTask
 from src.config.region_source import (
     CANDIDATE_DETECTOR,
     CANDIDATE_DETECTOR_EXISTING,
@@ -29,45 +26,3 @@ def test_candidate_source_constants_are_generic() -> None:
         CANDIDATE_DETECTOR,
         CANDIDATE_DETECTOR_EXISTING,
     }.isdisjoint({'sam3', 'sam3_text_hint', 'lpr', 'lpr_existing'})
-
-
-def test_candidate_detector_lookup_uses_generic_keys(monkeypatch) -> None:
-    from _region_profile_fixture import NEUTRAL_REGION_PROFILE
-
-    task = _ItemTask.__new__(_ItemTask)  # bypass required-field construction
-
-    for source, expected in (
-        (
-            CANDIDATE_SEGMENTER,
-            (
-                NEUTRAL_REGION_PROFILE.segmenter_name,
-                NEUTRAL_REGION_PROFILE.segmenter_version,
-            ),
-        ),
-        (
-            CANDIDATE_SEGMENTER_TEXT_HINT,
-            (
-                NEUTRAL_REGION_PROFILE.segmenter_name,
-                NEUTRAL_REGION_PROFILE.segmenter_version,
-            ),
-        ),
-        (
-            CANDIDATE_DETECTOR,
-            (
-                NEUTRAL_REGION_PROFILE.detector_model,
-                NEUTRAL_REGION_PROFILE.detector_version,
-            ),
-        ),
-        (
-            CANDIDATE_DETECTOR_EXISTING,
-            (
-                NEUTRAL_REGION_PROFILE.detector_model,
-                NEUTRAL_REGION_PROFILE.detector_version,
-            ),
-        ),
-    ):
-        task.candidate_source = source
-        assert candidate_detector(task, NEUTRAL_REGION_PROFILE) == expected
-
-    task.candidate_source = 'sam3'  # a retired value must not resolve specially anymore
-    assert candidate_detector(task, NEUTRAL_REGION_PROFILE) == ('sam3', '1')

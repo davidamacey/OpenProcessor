@@ -35,7 +35,7 @@ from _research_seed import make_model_version, make_project, make_space
 from _site_plan import capturing, check_captured, plan_of, undone_session
 from fixtures.seed_cache import Seed, seed_handle
 
-from src.db.repos import photo_state, photos
+from src.db.repos import photo_state
 from src.db.repos.library_files import stored_at_keys_statement
 from src.db.repos.library_health import H1_MARK_CHECKED_IF_CURRENT_SQL, H3_UPSERT_IF_CURRENT_SQL
 from src.db.repos.photo_refresh import (
@@ -526,8 +526,6 @@ async def test_the_functions_of_a_refresh_write_the_photo_and_its_state_by_prima
             await update_photo_contents(
                 session, project, [(k, content(0xA0 + i)) for i, k in enumerate(keys[:2])]
             )
-            capture.step('the hash of one photo', primary)
-            await photos.set_content_sha256(session, keys[2], b'\xb3' * 32)
             capture.step('is the project a library', ('pk_projects', 'projects_pkey'))
             await photo_state.is_library(session, project)
             capture.step('the states of erased photos', 'pk_photo_state')

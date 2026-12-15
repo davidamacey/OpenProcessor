@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import datetime as dt
 import uuid
 
 import pytest
@@ -11,14 +10,12 @@ from _seed import make_project
 from sqlalchemy.exc import IntegrityError
 
 from src.db.repos.records import (
-    HoldoutFreezeLoad,
     RecordNotFoundError,
     current_holdout_freeze,
     freeze_holdout,
     list_holdout_freezes,
-    load_holdout_freezes,
 )
-from src.db.session import async_session_factory, deployment_tx, project_tx
+from src.db.session import async_session_factory, project_tx
 from tests._fake_args import fake_as
 
 
@@ -107,56 +104,3 @@ async def test_a_database_error_inside_the_freeze_rolls_it_back(pg_env) -> None:
         assert len(await list_holdout_freezes(session, project)) == 1
     assert current is not None
     assert current.item_count == 5
-
-
-@pytest.mark.asyncio
-async def test_the_upgrade_load_keeps_ids_and_times_and_reads_back(pg_env) -> None:
-    project = make_project(pg_env, 'hold-load')
-    old, new = uuid.uuid4(), uuid.uuid4()
-    t0 = dt.datetime(2026, 1, 2, 3, 4, 5, tzinfo=dt.UTC)
-    t1 = dt.datetime(2026, 2, 3, 4, 5, 6, tzinfo=dt.UTC)
-    rows = [
-        HoldoutFreezeLoad(
-            id=old, is_current=False, source='upgrade', item_count=3, frozen_at=t0, frozen_by='old',
-            seed=7, snapshot_storage_key='projects/x/holdout/a.json',
-        ),
-        HoldoutFreezeLoad(
-            id=new, is_current=True, source='upgrade', item_count=4, frozen_at=t1, frozen_by='new'
-        ),
-    ]  # fmt: skip
-    async with async_session_factory()() as session, deployment_tx(session, 'test load'):
-        await load_holdout_freezes(session, project, rows)
-    async with async_session_factory()() as session, project_tx(session, project):
-        history = await list_holdout_freezes(session, project)
-        current = await current_holdout_freeze(session, project)
-    by_id = {h.id: h for h in history}
-    assert set(by_id) == {old, new}
-    assert by_id[old].frozen_at == t0
-    assert (by_id[old].seed, by_id[old].snapshot_storage_key) == (7, 'projects/x/holdout/a.json')
-    assert current is not None
-    assert (current.id, current.frozen_at) == (new, t1)
-
-    async with async_session_factory()() as session:
-        with pytest.raises(IntegrityError):
-            async with deployment_tx(session, 'test load again'):
-                await load_holdout_freezes(session, project, rows[:1])
-
-
-@pytest.mark.asyncio
-async def test_the_load_refuses_two_current_freezes(pg_env) -> None:
-    project = make_project(pg_env, 'hold-load-two')
-    now = dt.datetime.now(dt.UTC)
-    rows = [
-        HoldoutFreezeLoad(
-            id=uuid.uuid4(),
-            is_current=True,
-            source='upgrade',
-            item_count=1,
-            frozen_at=now,
-            frozen_by='x',
-        )
-        for _ in range(2)
-    ]
-    async with async_session_factory()() as session, deployment_tx(session, 'test'):
-        with pytest.raises(ValueError, match='at most one current'):
-            await load_holdout_freezes(session, project, rows)

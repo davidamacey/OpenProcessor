@@ -116,9 +116,6 @@ _.boxes_removed  # serialised to the wire or the job file by asdict/model_dump
 _.boxes_kept_human_edited  # serialised to the wire or the job file by asdict/model_dump
 _.holdout_flags_cleared  # serialised to the wire or the job file by asdict/model_dump
 
-_.SESSION_REVOKED_LABELS  # src/domain/account_words.py: the served words of each session end reason; tests/domain/test_account_words.py checks that every reason has one (vulture scans without tests)
-_.CLIP_SOURCE_WORDS  # src/domain/video_words.py: the words of each clip source; tests/schemas/test_library_video_analysis_wire.py checks that every `ClipSource` has one (vulture scans without tests)
-_.MEDIA_KIND_WORDS  # src/domain/video_words.py: the words of each media kind; tests/schemas/test_library_video_analysis_wire.py checks that every `MediaKind` has one (vulture scans without tests)
 _.is_trained  # src/services/curation/item_scores/uniqueness.py: set on a faiss index, which reads it so add() skips k-means
 
 _.RenderStaleDetail  # src/schemas/curation/library_create.py: the documented wire model of the 410 `render_stale` answer (docs/design/curation_api_contract.md); no route declares it in `responses` yet, tests/schemas/test_library_create_wire.py pins it

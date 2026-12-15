@@ -1,17 +1,1 @@
 export/weights/common.py::unreferenced _DTYPES	1	dead code the second pass of check_vulture reports; deleted or reviewed in lane v8-a-py-dead
-scripts/bench/parity_metrics.py::unreferenced _entropy	1	dead code the second pass of check_vulture reports; deleted or reviewed in lane v8-a-py-dead
-scripts/bench/parity_metrics.py::unreferenced _group	1	dead code the second pass of check_vulture reports; deleted or reviewed in lane v8-a-py-dead
-scripts/bench/parity_metrics.py::unreferenced cosine_rows	1	dead code the second pass of check_vulture reports; deleted or reviewed in lane v8-a-py-dead
-scripts/curation/worker/pipeline.py::unreferenced _RELEASED_AT_TTL_S	1	dead code the second pass of check_vulture reports; deleted or reviewed in lane v8-a-py-dead
-scripts/curation/worker/region_text_stage.py::unreferenced candidate_detector	1	dead code the second pass of check_vulture reports; deleted or reviewed in lane v8-a-py-dead
-src/db/repos/classes.py::unreferenced load_registry	1	dead code the second pass of check_vulture reports; deleted or reviewed in lane v8-a-py-dead
-src/db/repos/config.py::unreferenced load_config_document	1	dead code the second pass of check_vulture reports; deleted or reviewed in lane v8-a-py-dead
-src/db/repos/config_activations.py::unreferenced load_activation_events	1	dead code the second pass of check_vulture reports; deleted or reviewed in lane v8-a-py-dead
-src/db/repos/core_people_reads.py::unreferenced _FACE_COUNTS	1	dead code the second pass of check_vulture reports; deleted or reviewed in lane v8-a-py-dead
-src/db/repos/core_people_reads.py::unreferenced _PERSON_FACES	1	dead code the second pass of check_vulture reports; deleted or reviewed in lane v8-a-py-dead
-src/db/repos/photos.py::unreferenced set_content_sha256	1	dead code the second pass of check_vulture reports; deleted or reviewed in lane v8-a-py-dead
-src/db/repos/records.py::unreferenced load_holdout_freezes	1	dead code the second pass of check_vulture reports; deleted or reviewed in lane v8-a-py-dead
-src/db/repos/records.py::unreferenced load_project_state	1	dead code the second pass of check_vulture reports; deleted or reviewed in lane v8-a-py-dead
-src/domain/claim_builders.py::unreferenced forget_holdout_freeze	1	dead code the second pass of check_vulture reports; deleted or reviewed in lane v8-a-py-dead
-src/services/backup/schedule.py::unreferenced slot_of	1	dead code the second pass of check_vulture reports; deleted or reviewed in lane v8-a-py-dead
-src/services/sharing/groups.py::unreferenced groups_of	1	dead code the second pass of check_vulture reports; deleted or reviewed in lane v8-a-py-dead

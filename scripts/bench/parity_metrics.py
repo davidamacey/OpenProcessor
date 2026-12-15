@@ -7,7 +7,6 @@ each one down. Nothing here touches the network or disk.
 
 from __future__ import annotations
 
-from collections import defaultdict
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -68,21 +67,7 @@ def match_boxes(
     return sorted(pairs), miss_ref, miss_cand
 
 
-def _group(images: np.ndarray) -> dict[str, list[int]]:
-    groups: dict[str, list[int]] = defaultdict(list)
-    for i, name in enumerate(images.tolist()):
-        groups[name].append(i)
-    return groups
-
-
 # ---------------------------------------------------------------- vectors
-
-
-def cosine_rows(a: np.ndarray, b: np.ndarray) -> np.ndarray:
-    """Row-wise cosine similarity of two ``(n, d)`` arrays (computed in float64)."""
-    a64, b64 = a.astype(np.float64), b.astype(np.float64)
-    denom = np.linalg.norm(a64, axis=1) * np.linalg.norm(b64, axis=1)
-    return np.divide((a64 * b64).sum(axis=1), denom, out=np.zeros(len(a64)), where=denom > 0)
 
 
 # ---------------------------------------------------------------- clusters
@@ -110,11 +95,6 @@ def adjusted_rand_index(a: np.ndarray, b: np.ndarray) -> float:
     expected = sum_a * sum_b / _comb2(n) if n > 1 else 0.0
     maximum = (sum_a + sum_b) / 2
     return 1.0 if maximum == expected else (sum_cells - expected) / (maximum - expected)
-
-
-def _entropy(counts: np.ndarray) -> float:
-    p = counts[counts > 0] / counts.sum()
-    return float(-(p * np.log(p)).sum())
 
 
 def purity(labels: np.ndarray, truth: np.ndarray) -> float:

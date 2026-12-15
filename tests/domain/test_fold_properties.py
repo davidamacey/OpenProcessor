@@ -403,7 +403,7 @@ def test_withdrawing_the_freeze_lets_the_undo_through_m1() -> None:
     (label,) = log.add(cb.label(VIEW, class_name='truck', class_id_hint=2, op_id='l'))
     (freeze,) = _freeze(log, inputs(log.claims))
     log.add([cb.withdraw(label.claim_id, VIEW, op_id='u')])
-    log.add(cb.forget_holdout_freeze(VIEW, [freeze.claim_id], op_id='x'))
+    log.add([cb.withdraw(freeze.claim_id, VIEW, op_id='x')])
     state = folded(
         inputs(log.claims, opinions=[opinion('classifier', 'car', outcome='model')])
     ).state

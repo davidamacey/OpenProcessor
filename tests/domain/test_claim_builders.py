@@ -107,10 +107,9 @@ def test_single_claim_paths(drafts, kind) -> None:
     assert drafts[0].actor_kind is ActorKind.HUMAN
 
 
-def test_forgetting_a_freeze_and_a_duplicate_verdict_are_withdraws() -> None:
-    drafts = cb.forget_holdout_freeze(VIEW, [4, 2], op_id='o')
-    assert [d.withdraws_claim_id for d in drafts] == [2, 4]
-    assert cb.withdraw(7, VIEW, op_id=None).kind is ClaimKind.WITHDRAW
+def test_a_withdraw_is_a_withdraw_claim_of_its_target() -> None:
+    draft = cb.withdraw(7, VIEW, op_id=None)
+    assert (draft.kind, draft.withdraws_claim_id) == (ClaimKind.WITHDRAW, 7)
 
 
 def test_put_regions_is_a_diff() -> None:

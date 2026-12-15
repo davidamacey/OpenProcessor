@@ -173,51 +173,6 @@ async def test_an_activation_bumps_the_epoch_and_pins_the_revision(pg_env, proje
 
 
 @pytest.mark.asyncio
-async def test_load_activation_events_makes_the_last_event_the_activation(pg_env, pg) -> None:
-    import datetime as dt
-
-    project = make_project(pg, f'load-{uuid.uuid4().hex[:12]}')
-    a = await _doc(project, 'la')
-    b = await _doc(project, 'lb')
-    t = dt.datetime(2026, 3, 1, tzinfo=dt.UTC)
-    events = [
-        repo.ActivationEventLoad('detection_profile', a.id, 1, t),
-        repo.ActivationEventLoad(
-            'detection_profile', b.id, 1, t, from_config_id=a.id, from_revision=1
-        ),
-    ]
-    async with async_session_factory()() as session, deployment_tx(session, 'load test'):
-        await repo.load_activation_events(session, project, events)
-    async with async_session_factory()() as session, project_tx(session, project):
-        ref = await repo.get_activation(session, project, 'detection_profile')
-        logged = await repo.list_activation_events(session, project, 'detection_profile')
-    assert ref is not None
-    assert (ref.name, ref.activated_at) == ('lb', t)
-    assert [e.reason for e in logged] == ['upgrade', 'upgrade']
-
-
-@pytest.mark.asyncio
-async def test_load_activation_events_ending_in_off_leaves_no_activation_row(pg_env, pg) -> None:
-    import datetime as dt
-
-    project = make_project(pg, f'loadoff-{uuid.uuid4().hex[:12]}')
-    a = await _doc(project, 'lo', kind='ingest_profile')
-    t = dt.datetime(2026, 3, 1, tzinfo=dt.UTC)
-    events = [
-        repo.ActivationEventLoad('ingest_profile', a.id, 1, t),
-        repo.ActivationEventLoad(
-            'ingest_profile', None, None, t, from_config_id=a.id, from_revision=1
-        ),
-    ]
-    async with async_session_factory()() as session, deployment_tx(session, 'load test'):
-        await repo.load_activation_events(session, project, events)
-    async with async_session_factory()() as session, project_tx(session, project):
-        ref = await repo.get_activation(session, project, 'ingest_profile')
-    assert ref is not None
-    assert ref.state == 'off'
-
-
-@pytest.mark.asyncio
 async def test_probes_and_runtime_reports_round_trip(pg_env, project) -> None:
     async with async_session_factory()() as session, deployment_tx(session, 'probe test'):
         ep = await repo.save_config(
