@@ -20,6 +20,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 from _route_helpers import api_routes
+from _scan import parsed, spelling
 from config_store import memory_config
 
 import src.services.labeling.vlm_url_policy as policy
@@ -360,8 +361,8 @@ def test_only_the_gate_runs_the_activation_validation() -> None:
     src = Path(__file__).resolve().parents[2] / 'src'
     strict: set[str] = set()
     callers: set[str] = set()
-    for path in src.rglob('*.py'):
-        tree = ast.parse(path.read_text())
+    for path in spelling('validate_vlm_endpoint', src):
+        tree = parsed(path)
         for node in ast.walk(tree):
             if not isinstance(node, ast.Call):
                 continue

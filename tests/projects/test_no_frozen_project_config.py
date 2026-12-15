@@ -14,6 +14,8 @@ from __future__ import annotations
 import ast
 from pathlib import Path
 
+from _scan import parsed, sources, spelling, text
+
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -47,23 +49,15 @@ _CURATION_REQUEST_CODE = (
 )
 
 
-def _iter_py_files(*roots: str) -> list[Path]:
-    files: list[Path] = []
-    for root in roots:
-        base = REPO_ROOT / root
-        if base.is_file():
-            files.append(base)
-        elif base.is_dir():
-            files.extend(sorted(base.rglob('*.py')))
-    return files
+def _iter_py_files(*roots: str, needles: tuple[str, ...] = ()) -> list[Path]:
+    """The sources under ``roots``; with ``needles`` only the files that spell one of them (the rest cannot match)."""
+    if not needles:
+        return list(sources(*roots))
+    return sorted({p for needle in needles for p in spelling(needle, *roots)})
 
 
 def _rel(path: Path) -> str:
     return str(path.relative_to(REPO_ROOT))
-
-
-def _parse(path: Path) -> ast.Module:
-    return ast.parse(path.read_text(encoding='utf-8'), filename=str(path))
 
 
 def _import_time_nodes(tree: ast.Module) -> list[ast.AST]:
@@ -99,8 +93,8 @@ def test_no_import_time_read_of_a_project_scoped_field() -> None:
     from src.config.curation_accessors import PROJECT_SCOPED_FIELDS
 
     offenders: list[str] = []
-    for path in _iter_py_files('src', 'scripts'):
-        tree = _parse(path)
+    for path in _iter_py_files('src', 'scripts', needles=tuple(PROJECT_SCOPED_FIELDS)):
+        tree = parsed(path)
         config_names = {'config', 'cfg', '_config', '_cfg', 'CFG'}
         for node in _import_time_nodes(tree):
             for sub in ast.walk(node):
@@ -122,8 +116,8 @@ def test_no_import_time_read_of_a_project_scoped_field() -> None:
 
 def test_no_frozen_index_name_constants() -> None:
     offenders: list[str] = []
-    for path in _iter_py_files('src', 'scripts'):
-        for node in ast.walk(_parse(path)):
+    for path in _iter_py_files('src', 'scripts', needles=tuple(_INDEX_CONST_NAMES)):
+        for node in ast.walk(parsed(path)):
             if isinstance(node, ast.Assign):
                 offenders.extend(
                     f'{_rel(path)}:{node.lineno} {target.id}'
@@ -135,10 +129,10 @@ def test_no_frozen_index_name_constants() -> None:
 
 def test_no_dataclasses_replace_or_asdict_on_curation_config() -> None:
     offenders: list[str] = []
-    for path in _iter_py_files('src', 'scripts'):
+    for path in _iter_py_files('src', 'scripts', needles=('get_curation_config',)):
         if path.name == 'curation.py' and path.parent.name == 'config':
             continue  # the dataclass's own module may legitimately reference these
-        for node in ast.walk(_parse(path)):
+        for node in ast.walk(parsed(path)):
             if not isinstance(node, ast.Call) or not node.args:
                 continue
             func = node.func
@@ -160,8 +154,8 @@ def test_no_bare_run_in_executor_in_curation_request_code() -> None:
     keep the binding.)"""
     offenders = [
         f'{_rel(path)}:{node.lineno}'
-        for path in _iter_py_files(*_CURATION_REQUEST_CODE)
-        for node in ast.walk(_parse(path))
+        for path in _iter_py_files(*_CURATION_REQUEST_CODE, needles=('run_in_executor',))
+        for node in ast.walk(parsed(path))
         if isinstance(node, ast.Call)
         and isinstance(node.func, ast.Attribute)
         and node.func.attr == 'run_in_executor'
@@ -171,10 +165,10 @@ def test_no_bare_run_in_executor_in_curation_request_code() -> None:
 
 def test_no_raw_opensearch_construction_outside_the_factories() -> None:
     offenders: list[str] = []
-    for path in _iter_py_files('src', 'scripts'):
+    for path in _iter_py_files('src', 'scripts', needles=('OpenSearch',)):
         if _rel(path) in _CLIENT_FACTORIES:
             continue
-        for node in ast.walk(_parse(path)):
+        for node in ast.walk(parsed(path)):
             if not isinstance(node, ast.Call):
                 continue
             func = node.func
@@ -187,14 +181,14 @@ def test_no_raw_opensearch_construction_outside_the_factories() -> None:
 def test_every_curation_script_takes_and_binds_a_project() -> None:
     offenders: list[str] = []
     for path in _iter_py_files('scripts/curation'):
-        text = path.read_text(encoding='utf-8')
-        if 'argparse.ArgumentParser(' not in text or "__name__ == '__main__'" not in text:
+        source = text(path)
+        if 'argparse.ArgumentParser(' not in source or "__name__ == '__main__'" not in source:
             continue
         if path.parent.name == 'bakeoff':
             continue  # the evaluator container's own tools; no curation config
-        if 'add_project_argument(' not in text:
+        if 'add_project_argument(' not in source:
             offenders.append(f'{_rel(path)}: no --project')
-        if 'bind_script_project(' not in text:
+        if 'bind_script_project(' not in source:
             offenders.append(f'{_rel(path)}: --project never bound')
     assert offenders == []
 
@@ -207,8 +201,8 @@ def test_no_index_name_literals() -> None:
     pattern = re.compile(r'^op_(prj_[a-z0-9-]+__)?(images|items|curation_settings|clusters)$')
     offenders = [
         f'{_rel(path)}:{node.lineno} {node.value!r}'
-        for path in _iter_py_files('src', 'scripts', 'docker')
-        for node in ast.walk(_parse(path))
+        for path in _iter_py_files('src', 'scripts', 'docker', needles=('op_',))
+        for node in ast.walk(parsed(path))
         if isinstance(node, ast.Constant)
         and isinstance(node.value, str)
         and pattern.match(node.value)

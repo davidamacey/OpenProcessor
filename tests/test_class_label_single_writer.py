@@ -20,6 +20,7 @@ import ast
 from pathlib import Path
 
 import pytest
+from _scan import parsed, sources, text
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -32,10 +33,7 @@ _SCAN_ROOTS = ('src', 'scripts')
 
 
 def _iter_py_files() -> list[Path]:
-    files: list[Path] = []
-    for root in _SCAN_ROOTS:
-        files.extend((REPO_ROOT / root).rglob('*.py'))
-    return files
+    return list(sources(*_SCAN_ROOTS))
 
 
 # OpenSearch query-DSL wrapper keys: a dict literal that is the value of
@@ -99,11 +97,10 @@ def test_no_second_class_validated_writer() -> None:
         rel = path.relative_to(REPO_ROOT).as_posix()
         if rel in _ALLOWED_CLASS_VALIDATED_TRUE_FILES:
             continue
-        text = path.read_text(encoding='utf-8')
         # a dict literal with the key spells it in the source: parse only the files that do (seconds, not minutes)
-        if 'class_validated' not in text:
+        if 'class_validated' not in text(path):
             continue
-        tree = ast.parse(text, filename=rel)
+        tree = parsed(path)
         query_ids = _query_dict_ids(tree)
         fn_names = _enclosing_function_names(tree)
         for node in ast.walk(tree):
@@ -130,8 +127,7 @@ def test_label_import_functions_have_no_importers(symbol: str) -> None:
     for path in _iter_py_files():
         if path.name == 'test_class_label_single_writer.py':
             continue
-        text = path.read_text(encoding='utf-8')
-        assert symbol not in text, f'{path} still references {symbol}'
+        assert symbol not in text(path), f'{path} still references {symbol}'
 
 
 def test_is_human_owned_class_symbol_removed() -> None:
@@ -139,10 +135,9 @@ def test_is_human_owned_class_symbol_removed() -> None:
     — no symbol of that name remains anywhere (docstrings/comments only
     reference it as history)."""
     for path in _iter_py_files():
-        text = path.read_text(encoding='utf-8')
-        if 'is_human_owned_class' not in text:
+        if 'is_human_owned_class' not in text(path):
             continue
-        tree = ast.parse(text, filename=str(path))
+        tree = parsed(path)
         for node in ast.walk(tree):
             if isinstance(node, ast.Name) and node.id == 'is_human_owned_class':
                 raise AssertionError(f'{path}:{node.lineno} still references is_human_owned_class')

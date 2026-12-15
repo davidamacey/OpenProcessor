@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from _scan import parsed, spelling
 
 from src.services.curation import ingest_library
 from tests._fake_args import fake_session
@@ -50,15 +51,14 @@ UPDATE_PHOTO_CONTENTS_CALLERS = {('src/services/curation/ingest_refresh.py', 're
 
 def _callers(name: str) -> set[tuple[str, str]]:
     found: set[tuple[str, str]] = set()
-    for top in ('src', 'scripts'):
-        for path in sorted((ROOT / top).rglob('*.py')):
-            tree = ast.parse(path.read_text(encoding='utf-8'))
-            for fn in ast.walk(tree):
-                if not isinstance(fn, ast.FunctionDef | ast.AsyncFunctionDef):
-                    continue
-                for node in ast.walk(fn):
-                    if isinstance(node, ast.Call) and _named(node.func) == name:
-                        found.add((path.relative_to(ROOT).as_posix(), fn.name))
+    # a call names the function, so only the files that spell it can hold one
+    for path in spelling(name, ROOT / 'src', ROOT / 'scripts'):
+        for fn in ast.walk(parsed(path)):
+            if not isinstance(fn, ast.FunctionDef | ast.AsyncFunctionDef):
+                continue
+            for node in ast.walk(fn):
+                if isinstance(node, ast.Call) and _named(node.func) == name:
+                    found.add((path.relative_to(ROOT).as_posix(), fn.name))
     return found
 
 
