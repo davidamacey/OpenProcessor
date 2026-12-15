@@ -36,7 +36,7 @@ updates:
       - dependency-name: "ultralytics"
       # tensorrt-cu13 builds the engines of promoted models: bump it by hand, with an engine rebuild.
       - dependency-name: "tensorrt-cu13"
-      # nvidia-modelopt[onnx] 0.48 requires onnx~=1.21.0 on Linux, so every manifest
+      # nvidia-modelopt[onnx] 0.48 and 0.49.0 (newest on 15 Dec 2026) require onnx~=1.21.0 on Linux, so every manifest
       # keeps onnx below 1.22. Lift the cap and this rule together when modelopt does.
       - dependency-name: "onnx"
         versions: [">=1.22.0"]

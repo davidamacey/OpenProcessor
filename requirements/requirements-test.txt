@@ -26,12 +26,12 @@
 # `make contracts`.
 fastapi==0.165.0
 pydantic==2.14.4
+pydantic-core==2.50.5
 # fastapi only floors starlette (>=1.6.0); contracts/json/cors_cases.json records what this exact
 # release answers and the Rust front is held to it, so the generator's release is pinned.
 starlette==1.10.0
 uvicorn[standard]==0.55.0
 python-multipart==0.0.34
-orjson==3.13.0
 pydantic-settings==2.16.3
 
 # torch import site: src/routers/health.py; ultralytics: src/clients/model_client.py
@@ -62,6 +62,8 @@ scipy==1.18.1
 # scripts/bench/ocr_precision_accuracy.py reads the OCR accuracy set with polars.
 pyarrow==26.0.1
 polars==2.2.0
+# The second RAW decoder of the picture checks (plan 23 card F2, plan 08 section 4.11): rawpy 0.28.0 bundles LibRaw 0.22.2.
+rawpy==0.28.0
 pyyaml==6.0.4
 rapidfuzz==3.14.6
 requests==2.34.2

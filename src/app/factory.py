@@ -4,10 +4,10 @@ import time
 from collections.abc import Awaitable, Callable
 from typing import cast
 
-import orjson
 from asgi_correlation_id import CorrelationIdMiddleware
 from fastapi import Depends, FastAPI, Request
 from fastapi.responses import JSONResponse, Response, StreamingResponse
+from pydantic_core import from_json, to_json
 
 from src.app.lifespan import lifespan
 from src.config import get_settings
@@ -164,9 +164,9 @@ def create_app() -> FastAPI:
             body = b''.join(c.encode() if isinstance(c, str) else bytes(c) for c in body_chunks)
 
             try:
-                data = orjson.loads(body)
-            except orjson.JSONDecodeError:
-                # Not JSON after all (orjson.loads raises only this for a bad document): sent as it came.
+                data = from_json(body)
+            except ValueError:
+                # Not JSON after all (from_json raises only ValueError for a bad document): sent as it came.
                 return Response(
                     content=body,
                     status_code=response.status_code,
@@ -176,7 +176,7 @@ def create_app() -> FastAPI:
             if isinstance(data, dict):
                 data['total_time_ms'] = round(duration_ms, 2)
                 data['request_id'] = req_id
-            body = orjson.dumps(data)
+            body = to_json(data, inf_nan_mode='null')
 
             # Build new headers without content-length (will be recalculated)
             new_headers = {

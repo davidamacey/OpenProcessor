@@ -7,13 +7,15 @@ they return the dict ``wire.serialize_item`` builds, documented through
 unexpected type never turns a whole page into a 500. For those routes
 FastAPI would run ``jsonable_encoder`` over every nested value before
 ``json.dumps`` (about 70 ms for a 100-item review page, against under 1 ms
-here), so :class:`WireRoute` renders them directly with orjson.
+here), so :class:`WireRoute` renders them directly with ``pydantic_core.to_json`` (the Rust
+serializer Pydantic itself uses; https://docs.pydantic.dev/latest/api/pydantic_core/).
 
-The byte output is the one FastAPI's former orjson response class produced after
-``jsonable_encoder``: orjson handles the JSON-native values (including
-numpy arrays, non-string keys, datetimes, enums, UUIDs and dataclasses) and
-hands every other type (``set``, ``Path``, ``Decimal``, Pydantic models, ...)
-to ``jsonable_encoder``, so those still serialize.
+The document is the one FastAPI's former orjson response class produced after
+``jsonable_encoder``: ``to_json`` handles the JSON-native values (including
+non-string keys, datetimes, enums, UUIDs and dataclasses), ``NaN`` and infinities
+become ``null``, numpy values become Python numbers and lists, and every other type
+(``set``, ``Path``, ``Decimal``, Pydantic models, ...) goes to ``jsonable_encoder``,
+so those still serialize.
 """
 
 from __future__ import annotations
@@ -22,25 +24,32 @@ import functools
 import inspect
 from typing import TYPE_CHECKING, Any
 
-import orjson
+import numpy as np
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse
 from fastapi.routing import APIRoute
+from pydantic_core import to_json
 
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-_OPTIONS = orjson.OPT_NON_STR_KEYS | orjson.OPT_SERIALIZE_NUMPY
+
+def _encode_unknown(value: Any) -> Any:
+    if isinstance(value, np.ndarray):
+        return value.tolist()
+    if isinstance(value, np.generic):
+        return value.item()
+    return jsonable_encoder(value)
 
 
 def dumps_wire(content: Any) -> bytes:
     """Serialize ``content`` to compact UTF-8 JSON bytes (NaN becomes ``null``)."""
-    return orjson.dumps(content, default=jsonable_encoder, option=_OPTIONS)
+    return to_json(content, fallback=_encode_unknown, inf_nan_mode='null')
 
 
 class WireJSONResponse(JSONResponse):
-    """``JSONResponse`` rendered by orjson instead of the stdlib encoder."""
+    """``JSONResponse`` rendered by Pydantic's serializer instead of the stdlib encoder."""
 
     def render(self, content: Any) -> bytes:
         return dumps_wire(content)
