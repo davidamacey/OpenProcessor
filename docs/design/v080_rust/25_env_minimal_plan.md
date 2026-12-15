@@ -1,7 +1,11 @@
 # Plan 25: a minimal env file, settings in the app
 
-Status: plan, not built. Written 15 Dec 2026 by lane `v8-env-plan` against `int/v080` at `e01ce23c5b`. Every
-name below was read with `rg` at that commit; a lane re-checks each name first and stops on a mismatch.
+Status: plan, not built; **its recommendations are accepted** (coordinator, 15 Dec 2026: section 7). Written
+15 Dec 2026 by lane `v8-env-plan` against `int/v080` at `e01ce23c5b`; reviewed the same day against `8ebd5cdbe5`
+by the plan audit (plan 21 section 9), which corrected what lane `v8-c2-config` had already done (the five
+`CROPWRIGHT_*` refusals are gone), fixed names, gave every card its missing files and put the cards into the waves
+of plan 21 and the shared-file table of plan 23 section 4. Every name below was read with `rg`; a lane re-checks
+each name first and stops on a mismatch.
 
 ## 1. The owner's rule, and the user's job
 
@@ -69,15 +73,16 @@ the installer (`setup-openprocessor.sh`, `scripts/setup.sh`, `scripts/lib/*.sh`)
 the Rust `op_config::Env` readers under `engine/crates/`, the Cropwright runtime config
 (`frontend/docker-entrypoint.sh`, `frontend/.env.example`) and the helm values. 577 names were found; about 55 are
 not settings at all (OS and toolchain names such as `PATH`, `CUDA_VISIBLE_DEVICES`; test fixtures such as
-`FAKE_VLM_PORT`, `R8_RUN_DIR`; build-script names such as `OUT_DIR`) and stay out of every list. The other 520
-are classified below; the appendix gives every one with its reader.
+`FAKE_VLM_PORT`, `R8_RUN_DIR`; build-script names such as `OUT_DIR`) and stay out of every list. Lane
+`v8-c2-config` (`cb519f66a4`) has since deleted five of them, the 0.6.0 `CROPWRIGHT_*` names that were kept only
+to be refused. The other 515 are classified below; the appendix gives every one with its reader.
 
 | Class | Meaning | In `env.template` today | Not in it | Total |
 |---|---|---|---|---|
 | **A** required to start | the starter template: paths, ports, bind address, GPU ids, public URL, tiers and install shape | 23 | 1 (`COMPOSE_PROFILES`, written by the installer) | **24** |
 | **B** deployment or operator | env with a safe default, documented on the generated reference page, not in the starter template | 404 | 10 | **414** |
 | **C** app setting | moves into the product's settings (DB-backed), with a default and a UI control | 58 | 0 | **58** |
-| **D** dead, duplicate or wrong | deleted (or turned into a secret file); retired by the repo's rule | 11 | 13 | **24** |
+| **D** dead, duplicate or wrong | deleted (or turned into a secret file); retired by the repo's rule | 11 | 8 | **19** |
 
 Class B by kind (the reference page groups them so): 61 **managed** (the installer computes them: footprint,
 host sizing, GPU plan, VLM catalog, TLS state; they move to `.install/managed.env`), 71 **wiring** (compose or
@@ -174,7 +179,7 @@ What stays env on purpose, beside the ceilings above: `OP_PUBLIC_URL`, `OP_LOOPB
 rule in `src/config/opentranscribe.py`'s docstring), `OP_MEDIA_CACHE_MAX_GB` (disk budget), and the phone upload
 limits (tusd reads `OP_PHONE_UPLOAD_MAX_BYTES` at start).
 
-### 3.4 Class D: deleted (24 names)
+### 3.4 Class D: deleted (19 names)
 
 | Name | Why (evidence) | Card |
 |---|---|---|
@@ -183,12 +188,15 @@ limits (tusd reads `OP_PHONE_UPLOAD_MAX_BYTES` at start).
 | `OP_EMBEDDING_DIM`, `OP_ENCODER_EMBEDDING_DIM` | Only the `dims` label of the served model choices reads them (`src/services/curation/model_choices.py:240`, `:252`); the vectors use the constants `EMBEDDING_DIM` (`src/services/embedding.py:25`) and `PE_EMBEDDING_DIM` (`src/clients/pe_encoder.py:88`). **Live defect**: the setting changes a number on screen, not a vector. | E3 |
 | `DEFAULT_MAX_RESIZE`, `MIN_MODEL_SIZE`, `EMBEDDING_CACHE_SIZE`, `EMBEDDING_CACHE_TTL`, `AFFINE_CACHE_SIZE`, `API_TITLE`, `API_DESCRIPTION` | Fields of the pydantic `Settings` (`src/config/settings.py:97` to `:123`), so env-settable, read by nothing (`rg '\.default_max_resize\b'` and the rest: 0 hits outside the class). | E3 |
 | `API_VERSION` | The `Settings.api_version` field (`src/config/settings.py:128`) lets env override the served version; `OP_BUILD_VERSION` is the one way (`src/config/settings.py:22`). | E3 |
-| `CROPWRIGHT_IMAGE`, `CROPWRIGHT_BIND_ADDRESS`, `CROPWRIGHT_PORT`, `CROPWRIGHT_INGEST_MAX_REQUEST_MB`, `CROPWRIGHT_DATASET_UPLOAD_MAX_MB` | Renamed in 0.6.0 (`CHANGELOG.md` 0.6.0 section); still passed through compose (`docker-compose.yml:2304` to `:2308`) only for the refusal in `frontend/docker-entrypoint.sh:19` and `scripts/lib/retired_env.sh` `RETIRED_ENV_NAMES`. The repo's rule (`src/config/retired_env.py` docstring): an upgrade starts from 0.7.0, which already refused them, so the refusal is dead code. | E3 |
 | `OP_API_PREFIX`, `PUBLIC_API_PREFIX`, `OP_API_TAG` | The template says `/curation` "is NOT a place to set a deployment-specific historical prefix"; the contracts are generated with `/curation`; a different value breaks Cropwright and every client. Become constants. | E10 |
 | `GF_SECURITY_ADMIN_PASSWORD` | A secret as an env value, defaulting to Grafana's documented `admin`. Becomes the file `secrets/grafana/admin_password`, passed as `GF_SECURITY_ADMIN_PASSWORD__FILE`; the installer writes a random one. | E5 |
 | `HF_TOKEN` | A secret as an env value (the installer stores it in `.env`). Becomes the file `secrets/huggingface/token`, read through `HF_TOKEN_PATH`. | E5 |
 | `OP_VLM_API_KEY` | A secret as an env value: the key of the built-in `env` VLM endpoint (`src/services/labeling/vlm_endpoints.py:56` `ENV_KEY_REF`). Stored endpoints already keep keys as files under `/run/secrets/op_vlm/<slug>` (`vlm_endpoints.py:216`); the built-in one does the same with slug `env_endpoint`. | E5 |
 | `OP_TRANSCRIBE_PASSWORD` | A secret as an env value (`src/config/opentranscribe.py`, `PASSWORD_ENV`). Becomes `OP_TRANSCRIBE_PASSWORD_FILE` (default `/run/secrets/op_transcribe/password`), like the token file beside it. | E5 |
+
+Already gone (lane `v8-c2-config`, `cb519f66a4`, merged before this plan's cards start): the five 0.6.0
+`CROPWRIGHT_*` names, their compose pass-through, the refusal loop of `frontend/docker-entrypoint.sh`, the list
+`RETIRED_ENV_NAMES` and `tests/installer/test_retired_cropwright_env.py`. No card touches them.
 
 Not deleted, only out of the starter template (they are read and needed, so they are B): the compose-derived
 twins `OP_FRAME_ENGINE_PRELOAD` (from `OP_MODEL_PRELOAD`, `docker-compose.yml:154`),
@@ -311,6 +319,17 @@ extends that one place; no second migration path.
   `server_settings` in `deployment_counters`, bumped in the same transaction as the write
   (`src/db/repos/deployment_counters.py`); a worker without a request session uses `async def current()`, which
   opens `deployment_tx`. An unreadable row is an error, never a silent default (fail closed).
+- **How code reads a setting (fixed here, so E6 and E7 do not each invent it).** Today's readers are plain
+  functions called from anywhere (`smtp_settings()`, `account_settings()`, `MediaSettings.from_env()`,
+  `hints_enabled()`), many of them in synchronous helpers with no session. The counter watch is async
+  (`CounterWatch.revision`), so a synchronous helper cannot ask it. The rule: **the entry point reads the settings
+  once and passes the section down as a value.** A route reads through a FastAPI dependency
+  (`read(session)`); a Celery task reads once at its start through `def read_sync(session)` (a plain read on the
+  task's own session, no cache: one indexed row per task); a helper that used to read the environment takes the
+  section (`SignIn`, `Email`, ...) as an argument. No helper opens a session of its own and no module keeps a
+  process-global copy. The start-up refusals that read the environment in `src/app/factory.py` (`smtp_settings()`
+  for a half-set mail account) move to the validation of the `PATCH`; the network part of `account_settings()`
+  stays there.
 - **Routes** (admin only, registered in `src/routers/_access.py`): `GET /curation/admin/settings` (values, revision,
   and the served option lists and words the screen shows) and `PATCH /curation/admin/settings` (one section or
   more, `expected_revision`). Thin handlers over the service; `make contracts` in the same commit.
@@ -345,9 +364,27 @@ read at `e01ce23c5b`; re-check with `rg` and stop on a mismatch.
 **Shared files of these cards** (each card edits only its own lines; the coordinator merges hunk by hunk):
 `src/config/env_catalog.toml` (a card deletes or edits only its own rows; generated outputs are rerun by the
 coordinator at merge), `src/config/retired_env.py` with `contracts/json/retired_env.json` (regenerated) and
-`scripts/lib/retired_env.sh` (own entries only), `src/config/curation.py` (a card removes only its own
-`CurationConfig` fields and their `from_env` lines), `docker-compose*.yml` (own lines only),
-`src/routers/_access.py` (own route lines).
+`scripts/lib/retired_env.sh` (own entries only; its lists today are `RETIRED_REMOVED_ENV`, `RETIRED_RENAMED_ENV`
+and `RETIRED_STRIPPED_ENV`), `tests/test_env_surface.py` (own test or guard item only), `src/config/curation.py`
+(a card removes only its own `CurationConfig` fields and their `from_env` lines), the compose files (own lines
+only), `src/routers/_access.py` and `src/routers/curation/__init__.py` (own route and import lines). Every file
+these cards share with a card of plans 22 to 24 is ordered in plan 23 section 4.
+
+**Rules for every card of this plan, beside plan 23 section 2:**
+
+- **Every reader, not only the ones listed.** The first step is `rg -l '<each name of the card>'` over the whole
+  tree except `docs/design/`, `docs/research/`, `docs/releases/`, `docs/benchmarks/` and the changelogs. The card
+  owns every hit for its names: code, the compose files (the home overlay too), the helm chart, the harness
+  compose files under `docker/test/`, the bench and release scripts, the tests, and the sentences of docs pages
+  that name the variable (the `docs-vs-code` hook is red while a page names a variable nothing reads). A hit in a
+  file that an open lane owns (plan 23 section 4) is reported and waits for that lane. The docs lanes Q8a and Q8b
+  start after these cards and keep their sentences.
+- **Revision numbers are reserved** (plan 23 section 2, migrations): E2 writes `0101`, E8 writes `0102`.
+- **A new `scripts/lib/*.sh`** gets its line in `release-manifest.txt` and is loaded where it is used
+  (plan 23 section 2: an installed product gets only the listed files).
+- **After the layout lane.** The repo layout lane (plan 26: compose overlays into `deploy/compose/`, the
+  requirements files into `requirements/`) merges before wave 1. Where a card below names a moved file, plan 26's
+  table of old and new paths wins, and that is not a mismatch to stop on.
 
 ### E1a `v8-env-catalog`: the catalog, the generator, the guard (Sonnet, effort high; wave 1; 6 h)
 
@@ -356,7 +393,10 @@ coordinator at merge), `src/config/retired_env.py` with `contracts/json/retired_
   (generated, not yet sourced), `tests/test_env_surface.py`, new `tests/codegen/test_env_reference.py`,
   `scripts/docs/check_docs_vs_code.py` (`_template_names`, `check_compose_vars`, delete `check_template_names` and
   its registration), `tests/test_docs_vs_code.py` (only the cases of those two checks), one hook line in
-  `.pre-commit-config.yaml`. Does **not** change `env.template` (E1b does).
+  `.pre-commit-config.yaml` (PD1 adds its own hook there in the same wave: own lines, merged hunk by hunk), the
+  new page's entry in `docs-site/sidebars.ts` (beside `configuration/basic`; own line only). Does **not** change
+  `env.template` (E1b does) and does not add `env_managed_keys.sh` to `release-manifest.txt` (E4a does, when it
+  sources the file).
 - **Steps:** (1) write a throwaway bootstrap under `.claude/tmp/` that reads `env.template` and emits a catalog row
   per name with the comment block above it as `detail`; (2) set `class`, `kind`, `card` from the appendix of this
   plan (the appendix is the spec; a name the lane finds that the appendix lacks, or a class it disagrees with, is
@@ -379,20 +419,28 @@ coordinator at merge), `src/config/retired_env.py` with `contracts/json/retired_
 
 ### E2 `v8-server-settings`: server settings store, routes and the import command (Sonnet, effort high; wave 1; 5 to 6 h; Opus review before merge: an admin write route and a migration)
 
-- **Owns:** new `src/services/server_settings/` (`model.py`, `store.py`, `service.py`), new
-  `src/db/repos/server_settings.py`, new migration `src/db/migrations/versions/<next>_server_settings_key.py`
-  (adds `server_settings` to the check of `deployment_settings`), `src/db/models/projects.py`
-  (`DEPLOYMENT_SETTING_KEYS` gains `server_settings`), `src/db/repos/deployment_counters.py` (the
-  `server_settings` counter name), new `src/routers/curation/admin_settings.py` and its wire models in new
-  `src/schemas/curation/admin_settings.py`, own lines in `src/routers/_access.py`, `contracts/` (regenerated), new
+- **Owns:** new `src/services/server_settings/` (`model.py`, `store.py` with `read`, `read_sync` and `current`
+  as section 4.5 fixes them, `service.py`), new `src/db/repos/server_settings.py`, new migration
+  `src/db/migrations/versions/0101_server_settings_key.py` with its `src/db/migrations/schema_0101/` package and
+  its offline test under `tests/storage/` (the pattern of `0098_drop_unused_schema`; it adds `server_settings` to
+  the check of `deployment_settings`), `src/db/models/projects.py` (`DEPLOYMENT_SETTING_KEYS` gains
+  `server_settings`), `tests/storage/test_deployment_setting_keys_offline.py` (it pins the key list),
+  `src/db/repos/deployment_counters.py` (the `server_settings` counter name), new
+  `src/routers/curation/admin_settings.py` (its import line in `src/routers/curation/__init__.py`) and its wire
+  models in new `src/schemas/curation/admin_settings.py`, own lines in `src/routers/_access.py` (class `admin`;
+  `tests/auth/test_route_access.py` `test_every_route_has_a_class` is red without them), `contracts/`
+  (regenerated), new
   `src/services/settings_import/` (`__main__.py`, `registry.py`: a name to a handler; this card registers no
   handler, the C cards do), `scripts/lib/retired_env.sh` (the empty `RETIRED_MOVED_ENV` and
   `RETIRED_SECRET_ENV` arrays and their handling in `migrate_retired_env`), `tests/db/_schema_head.py` (`HEAD`),
   new tests: `tests/server_settings/test_model.py`, `tests/server_settings/test_routes.py` (stub session),
   `tests/server_settings/test_import.py`, `tests/installer/test_retired_env_moved.py`, a plan test
   `tests/db/test_server_settings_plan.py` (pending wave run, `db` marker) through `tests/db/_site_plan.py`.
-- **Names:** `DeploymentSetting`, `DEPLOYMENT_SETTING_KEYS`, `bump_counter`, `counter_watch`, `deployment_tx`,
-  `RevisionConflictError` (`src/db/repos/config.py`), `migrate_retired_env`, `refuse_retired_env`.
+- **Names:** `DeploymentSetting`, `DEPLOYMENT_SETTING_KEYS`, `bump_counter`, `bump_counter_sync`,
+  `get_counter_watch` (`src/services/projects/counter_watch.py`), `deployment_tx`, `sync_deployment_tx`,
+  `RevisionConflictError` (defined in `src/db/repos/config_base.py`, re-exported by `src/db/repos/config.py`),
+  `migrate_retired_env`, `refuse_retired_env` (both in `scripts/lib/retired_env.sh`; the Python refusal is
+  `reject_retired_env` in `src/config/retired_env.py`).
 - **Read first and cite:** the library settings service (`src/services/library/settings.py`, its counter cache),
   `src/db/repos/model_residency.py` (the `deployment_settings` read and upsert SQL), migration
   `0070_transcript_link_key.py`; FastAPI dependencies; PostgreSQL "Transaction Isolation" (the revision check).
@@ -419,7 +467,8 @@ coordinator at merge), `src/config/retired_env.py` with `contracts/json/retired_
   `tests/installer/test_cli_profile_command.py`, `tests/installer/test_env_generator.py` (each repointed to the
   catalog or the generated reference; a test whose subject was "documented in env.template" now asserts "is a
   catalog row"), `docs-site/docs/configuration/basic.mdx` (rewritten around the 24 names),
-  `docs-site/docs/configuration/advanced.mdx` (deleted; its content is the reference page; links repointed),
+  `docs-site/docs/configuration/advanced.mdx` (deleted; its content is the reference page; links repointed, and
+  its `configuration/advanced` entry removed from `docs-site/sidebars.ts`, or the docs build fails),
   `docs-site/docs/cropwright/configuration/environment-variables.md` (points at the reference).
 - **Red first:** guard item 3 with today's template (496 names, red), then green.
 - **Not owned:** the installer's use of the template (`env_generate`, `env_set_default` reading template defaults
@@ -437,22 +486,24 @@ coordinator at merge), `src/config/retired_env.py` with `contracts/json/retired_
   `_read_version()`), `src/clients/pe_encoder.py` and `src/clients/pe_text_backends.py` (`OP_PE_TEXT_TRITON_MODEL`
   gone; `TritonModelConfig.PE_TEXT_MODEL` is the one name), `src/config/curation.py` (`embedding_dim`,
   `encoder_embedding_dim` fields and lines), `src/services/curation/model_choices.py` (the constants),
-  `scripts/lib/config.sh` (no `GPU_ID` write), `docker-compose.yml` (the five `CROPWRIGHT_*` pass-through lines),
-  `frontend/docker-entrypoint.sh` (the refusal loop), `scripts/lib/retired_env.sh` (`RETIRED_ENV_NAMES` deleted;
-  `GPU_ID`, `OP_EMBEDDING_DIM`, `OP_ENCODER_EMBEDDING_DIM` on the removed and stripped lists;
-  `OP_PE_TEXT_TRITON_MODEL|PE_TEXT_MODEL` on the renamed list), `src/config/retired_env.py` (the same four),
-  `contracts/json/retired_env.json` (regenerated), `scripts/docs/check_docs_vs_code.py` (`_retired_env_names`
-  reads the remaining lists), `tests/installer/test_retired_cropwright_env.py` (deleted with what it guarded),
-  the catalog rows of these names.
+  `scripts/lib/config.sh` (no `GPU_ID` write), `scripts/lib/retired_env.sh` (`GPU_ID`, `OP_EMBEDDING_DIM`,
+  `OP_ENCODER_EMBEDDING_DIM` on `RETIRED_STRIPPED_ENV`; `OP_PE_TEXT_TRITON_MODEL|PE_TEXT_MODEL` on
+  `RETIRED_RENAMED_ENV`), `src/config/retired_env.py` (the same four), `contracts/json/retired_env.json`
+  (regenerated), the catalog rows of these names. The `CROPWRIGHT_*` part of the first draft of this card is
+  already done (section 3.4): nothing of it is left to code.
 - **Red first:** `tests/config/test_settings_fields.py` (new): every `Settings` field has a reader outside the class
   (red: seven do not); a model-choices test that the served `dims` equal the encoders' constants with the two
-  variables set to nonsense (red today); a compose test that no `CROPWRIGHT_` name is passed (red today).
+  variables set to nonsense (red today); `scripts/lib/config.sh` writes no `GPU_ID` line (red today).
 - **Light checks:** touched tests, `tests/test_env_surface.py`, `bash -n`, shellcheck, shfmt,
-  `docker compose -f docker-compose.yml config --quiet` (parses, starts nothing), `scripts/dev/lane_check.sh`.
-- **Done when:** the names are gone from code, compose and catalog, and refused or stripped as listed.
-- **Pending wave run:** `py-offline`, `fe-e2e` (Cropwright container start), `acceptance-upgrade`.
+  `scripts/dev/lane_check.sh`.
+- **Done when:** the names are gone from code and catalog, and stripped or renamed as listed.
+- **Pending wave run:** `py-offline`, `acceptance-upgrade`.
 
-### E5 `v8-env-secrets`: secrets out of env values (Sonnet, effort high; wave 2; 4 to 5 h; Opus review before merge: secrets; **merged in the same batch as E4b**)
+### E5 `v8-env-secrets`: secrets out of env values (Sonnet, effort high; wave 2, after E1a and E2 merge; 4 to 5 h; Opus review before merge: secrets)
+
+Merge: when its review passes. (The first draft held it for E4b's batch, because until E4b the installer still
+writes a given token into `.env`. No stack runs between the two merges, E4b always merges before gate G0, and an
+open branch on the shared retired-settings and compose files costs more than it saves.)
 
 - **Owns:** the four readers: `src/config/opentranscribe.py` (`OP_TRANSCRIBE_PASSWORD_FILE`, read like
   `TOKEN_FILE_ENV`), `src/services/labeling/vlm_endpoints.py` and `src/services/labeling/vlm_client.py` (the
@@ -461,10 +512,15 @@ coordinator at merge), `src/config/retired_env.py` with `contracts/json/retired_
   service and the gateway refusal of a default password (the lane finds it with `rg -n
   GF_SECURITY_ADMIN_PASSWORD`), the secret mounts in `docker-compose*.yml` (own lines),
   `scripts/lib/secrets_control_plane.sh` (creates `secrets/grafana/admin_password` with a random value on a fresh
-  install), `scripts/lib/retired_env.sh` (`RETIRED_SECRET_ENV` entries and the file moves in
-  `migrate_retired_env`), `src/config/retired_env.py`, the catalog rows, guard item 4 (section 4.2).
-- **Not owned:** where the installer stores a `--hf-token` it is given (`setup-openprocessor.sh` around `:1807`):
-  E4b, which merges with this card.
+  install), `scripts/lib/retired_env.sh` (the four `RETIRED_SECRET_ENV` entries; the move into a file is E2's
+  code in `migrate_retired_env`), `src/config/retired_env.py`, the catalog rows, guard item 4
+  (section 4.2) and the OpenTranscribe test of `tests/test_env_surface.py`. Also every sender of the four names
+  in the harness and the scripts (`docker/test/compose.yml`, `scripts/lib/setup_services.sh`,
+  `scripts/lib/vlm_switch.sh`, `scripts/release/install_steps_check.sh`; `scripts/lib/config.sh` only its
+  `HF_TOKEN` lines, E3 and E4a own the rest of that file in their turn).
+- **Not owned:** where the installer stores a token it is given (`HF_TOKEN_FILE` or `HF_TOKEN`, read by
+  `read_hf_token_unattended` in `setup-openprocessor.sh` and written to `.env` today): E4b. The installer's
+  inputs keep their names, so F16b's round input (plan 23) is unchanged.
 - **Read first and cite:** the Docker secrets page, the Grafana Docker page (`__FILE`), the huggingface_hub
   environment page (`HF_TOKEN_PATH`), and for vLLM the page of the pinned version on how it reads the token.
 - **Red first:** guard item 4 (red: four names); the transcribe settings read the password from a file and never
@@ -477,7 +533,12 @@ coordinator at merge), `src/config/retired_env.py` with `contracts/json/retired_
 - **Pending wave run:** `py-offline`, `py-live` (VLM labelling with a keyed endpoint, OpenTranscribe link fake),
   `acceptance-upgrade`, monitoring stack start in C6.
 
-### E6 `v8-settings-server-a`: email, phones, videos and exports into the app (Sonnet, effort high; wave 2, after E2 and E3 merge; 5 h)
+### E6 `v8-settings-server-a`: email, phones, videos and exports into the app (Sonnet, effort high; wave 2, after E2, E3 and LD3 merge; 5 h)
+
+LD3 (plan 24, wave 1) edits `src/services/phone/hints.py` first. Readers follow the rule of section 4.5: the
+route or task reads the settings once and passes the section down; `src/app/factory.py` loses its
+`smtp_settings()` start check (a half-set mail account is refused by the `PATCH` instead, and a missing password
+file turns email off with a served reason).
 
 - **Owns:** `src/config/smtp.py` (`smtp_settings()` reads the `email` section; `OP_SMTP_PASSWORD_FILE` stays env),
   `src/config/phone.py` (`hints_enabled`, `title_drafts_enabled`), `src/config/media.py` (`transcode` from the
@@ -488,14 +549,20 @@ coordinator at merge), `src/config/retired_env.py` with `contracts/json/retired_
   `src/services/periodic/video_prepare.py`, `src/services/library/video/*.py` that call `MediaSettings.from_env`),
   `src/domain/outbound.py` and `src/services/library/outbound.py` (each entry names its screen, not a variable),
   the import handlers of these 9 names, the compose pass-through lines of these names, `docker/test/compose.mailpit.yml`
-  (the harness sets the mail server through `PATCH /curation/admin/settings` in its seed step instead of env),
-  catalog rows, `RETIRED_MOVED_ENV` and `RETIRED_ENV` entries.
+  (the harness sets the mail server through `PATCH /curation/admin/settings` instead of env: the lane finds the
+  live tests that rely on the overlay with `rg -l mailpit tests/live docker/test scripts/test` and puts the call
+  in their shared fixture), the `_SMTP_VARS` test of `tests/test_env_surface.py`, `src/app/factory.py` (the start
+  check above), catalog rows, `RETIRED_MOVED_ENV` and `RETIRED_ENV` entries.
 - **Red first:** with `server_settings.email.host` set and no env, the outbox sends to that host (red: today it
   reads env); a changed `phones.hints` is seen by another process within the counter window; the importer carries
   each of the 9 values; the outbound list names Settings, not `OP_SMTP_HOST`.
 - **Light checks:** touched tests, `make contracts-check`, `scripts/dev/lane_check.sh`.
 - **Done when:** no reader of the 9 names is left and the harness mail test path no longer sets them.
-- **Pending wave run:** `py-offline`, `py-live` (mail through Mailpit, phone hints), `acceptance-upgrade`.
+- **Pending wave run:** `py-offline`, `py-live` (phone hints), `acceptance-upgrade`; mail through Mailpit is no
+  tier of the round: it is the email row of the sharing kit (`scripts/bench/share_eval.py` with
+  `scripts/bench/_share_stack.py`, on the harness of `docker/test/README.md` with `compose.mailpit.yml`), a C2
+  row of plan 21. The lane owns what that kit and the README's bring-up steps need to set the mail server through
+  the settings route instead of env.
 
 ### E7 `v8-settings-sign-in`: sign-in settings into the app (Sonnet, effort high; wave 2, after E2 and LD1 merge; 5 to 6 h; Opus review before merge: authentication)
 
@@ -512,24 +579,44 @@ coordinator at merge), `src/config/retired_env.py` with `contracts/json/retired_
   and its discovery document answered at save time (one bounded fetch with a timeout), so an admin cannot lock
   everyone out from the UI; the OIDC client and discovery cache key on the settings revision, so a change takes
   effect within the counter window and an old client is never used after a change; an unreadable settings row
-  refuses sign-in by provider (it never falls back to "provider off, password on").
+  refuses sign-in by provider (it never falls back to "provider off, password on"). **The import is the one
+  exception to the save check:** the upgrade writes the install's old values as they were, with the env reader's
+  validation and no discovery fetch (the provider may be unreachable during an upgrade, and the install already
+  ran with those values).
+- **Readers follow section 4.5:** `sign_in.py`, `passwords.py`, `passkeys.py` and `oidc.py` take the `sign_in`
+  section from their route (a dependency) instead of calling `account_settings()` inside a helper;
+  `account_settings()` keeps only the network part, which `src/core/cors.py`, `src/core/auth.py` and
+  `src/app/factory.py` still read from the environment.
 - **Red first:** password sign-in off is refused with no provider; a provider change reaches another process
   within the window; the CLI command turns password sign-in back on with the database only; the importer carries
   the 11 values.
 - **Light checks:** touched tests, shellcheck and shfmt on `cli_core.sh`, `make contracts-check`,
   `scripts/dev/lane_check.sh`.
 - **Done when:** sign-in reads the database, the escape hatch works, and the Opus review has no blocking finding.
-- **Pending wave run:** `py-offline`, `py-live` (the OIDC harness, password and passkey sign-in), `fe-e2e`
+- **The accounts kit:** the real proof of sign-in by provider is not a tier of the round. It is the kit
+  `scripts/bench/accounts_eval.py` on the `op-gate34` harness (`docker/test/README.md`: rows `passwords`, `oidc`
+  with Dex, `oidc_claims` with `docker/test/fake_oidc.py`, `passkeys`). The lane owns what the kit needs to set
+  the provider through the admin settings route instead of env (the bring-up steps of that README, the kit's
+  set-up code under `scripts/bench/_accounts_*.py` where it names these variables, `scripts/bench/_test_password.py`).
+- **Pending wave run:** `py-offline`, `py-live` (password sign-in), `fe-passkeys`, the kit's rows `passwords`,
+  `oidc`, `oidc_claims` and `passkeys` as C2 rows of plan 21 and again in C6 on the https install, `fe-e2e`
   (sign-in page), `acceptance-upgrade` (an install with OIDC set upgrades and still signs in by provider).
 
-### E8 `v8-settings-features`: curation features and labelling words per project (Sonnet, effort high; wave 2, after A0's delete list is committed; 5 to 6 h)
+### E8 `v8-settings-features`: curation features and labelling words per project (Sonnet, effort high; wave 2, after E2 merges (the import registry) and A0's delete list is committed; 5 to 6 h)
 
 - **First step:** read A0's list (plan 23). A flag whose route A0 deletes is not moved: it is deleted with the
   route by A1, and this card drops it from its list (report it).
-- **Owns:** new migration (column `project_settings.features`), `src/db/models/config.py` (`ProjectSettings`),
-  `src/db/repos/settings.py` (`SETTINGS_COLUMNS`, `SettingsRow`), new `src/services/curation/project_features.py`,
-  new routes in new `src/routers/curation/project_features.py` with wire models, own lines in
-  `src/routers/_access.py`, `contracts/`, the readers listed in section 4.6, the
+- **Owns:** new migration `0102_project_features` (column `project_settings.features`; revision file,
+  `schema_0102/` package and offline test, as `0098_drop_unused_schema`), `src/db/models/config.py`
+  (`ProjectSettings`), the schema plan module of `project_settings` under `tests/db/` (the whole-schema test
+  compares it), `src/db/repos/settings.py` (`SETTINGS_COLUMNS`, `SettingsRow`), new
+  `src/services/curation/project_features.py`, new routes in new `src/routers/curation/project_features.py` (its
+  import line in `src/routers/curation/__init__.py`) with wire models, own lines in `src/routers/_access.py`, the
+  two routes in `tests/curation/cross_project_leak/_route_tables.py` and `_route_bodies.py` (own lines: shared
+  registries of plan 23 section 2), `contracts/`, the readers listed in section 4.6
+  (`src/services/system_capabilities.py` only
+  its semantic-search rule; PD1 changed `_model_upload` there in wave 1), the harness lines that set these flags
+  (`docker/test/compose.yml`), the
   `probe_actionable_min_confidence` lines of `src/config/curation.py`, the frontend readers of these names
   (`frontend/src/lib/strategies.ts`, `frontend/src/lib/components/StrategyBar.svelte`, only where they name the
   variable in words), import handlers (every live project without `features`), catalog rows, retired entries,
@@ -544,13 +631,15 @@ coordinator at merge), `src/config/retired_env.py` with `contracts/json/retired_
 - **Pending wave run:** `py-offline`, `py-db` (plan test of the features read and write), `py-live`
   (`/methods` per project), `acceptance-upgrade`.
 
-### E4b `v8-env-import-run`: run the import during upgrade and install (Sonnet, effort high; wave 3, first after F17b merges; 4 h; Opus review before merge: upgrade data safety)
+### E4b `v8-env-import-run`: run the import during upgrade and install (Sonnet, effort high; wave 3, first after F17b, E2 and E5 merge; 4 h; Opus review before merge: upgrade data safety)
 
 - **Owns:** `setup-openprocessor.sh` (after `db-migrate` in the upgrade and install start path: run the importer
   when `.install/settings-import.env` exists, stop the upgrade on its failure, delete the file on success; store a
-  given `--hf-token` in `secrets/huggingface/token`, never in `.env`), `openprocessor` (only if `start` is the path
+  token given as `HF_TOKEN_FILE` or `HF_TOKEN` in `secrets/huggingface/token`, never in `.env`: the functions
+  around `read_hf_token_unattended`), `openprocessor` (only if `start` is the path
   that runs `db-migrate` after an upgrade with `--no-start`: the lane reads LD1's merged `cmd_start` first), new
-  `scripts/lib/settings_import.sh`, installer tests under `tests/installer/`.
+  `scripts/lib/settings_import.sh` with its line in `release-manifest.txt` and its `source` line, installer tests
+  under `tests/installer/`.
 - **Red first:** a 0.7.0 fixture install with `OP_SMTP_HOST`, `OP_PASSWORD_SIGN_IN=false` and `HF_TOKEN` set: after
   the dry-run plan, the import command line is in the plan and `.env` keeps none of the three (red today); a failed
   import leaves the old `.env` and release in place (the rollback path).
@@ -567,8 +656,19 @@ coordinator at merge), `src/config/retired_env.py` with `contracts/json/retired_
   `scripts/lib/config.sh`, `scripts/lib/footprint.sh`, `scripts/lib/cli_footprint.sh`, `scripts/lib/cli_gpu.sh`,
   `scripts/lib/host_sizing.sh`, `scripts/setup.sh` (write to `.install/managed.env`), `scripts/lib/compose_files.sh`
   if it builds compose commands, `Makefile` (the compose command; after F19c merged), the `env_file:` lists of
-  `docker-compose.yml`, `docker-compose.home.yml`, `docker-compose.gpu-arbiter.yml`, `.gitignore` (`.install/` if
-  missing), `scripts/lib/env_managed_keys.sh` (now sourced), installer tests.
+  `docker-compose.yml`, `docker-compose.home.yml`, `docker-compose.gpu-arbiter.yml` (the two overlays where plan
+  26's layout lane put them; after E5 and E6 merged their own lines of the compose files; E10 removes its
+  pass-through lines in the same wave, disjoint hunks), `.gitignore`
+  (`.install/` if missing), `scripts/lib/env_managed_keys.sh` (now sourced; its line in `release-manifest.txt`),
+  installer tests, and **the upgrade proof**: `scripts/release/acceptance_phases_upgrade.sh` (after LD6, plan 24)
+  seeds the old install's `.env` (`UP_OLD_ENV`) with one moved setting of each merged C card
+  (`OP_SMTP_HOST`, `OP_PASSWORD_MIN_LENGTH`, `OP_SCORES_ENABLED`), one secret (`OP_VLM_API_KEY`) and one
+  person-set B value, and its check phase asserts after the upgrade: each value is served by
+  `GET /curation/admin/settings` or the project's features route, the secret is a mode-600 file and in no `.env`
+  line, the B value is kept in the short `.env`, and `.env.pre-0.8.0` holds the old lines. Without this the tier
+  `acceptance-upgrade` proves nothing about this plan.
+- **E9b's rows:** the installer still writes `OP_INGEST_PRIMARY_DETECTOR_MODEL`. When E9b has not started as this
+  lane hands back (its card), this lane re-classes E9b's twelve catalog rows to B, that one as `managed`.
 - **Red first:** after a fresh install fixture, `.env` holds only A names and `.install/managed.env` the managed
   ones (red today); a person's `.env` value of a managed key wins over the computed one in
   `docker compose config` (interpolation order); the upgrade rewrite of a 0.7.0 `.env` keeps every person-set
@@ -578,7 +678,7 @@ coordinator at merge), `src/config/retired_env.py` with `contracts/json/retired_
 - **Done when:** a fresh `.env` has the 24 names and the upgrade leaves the same plus the person's own overrides.
 - **Pending wave run:** `install-trt`, `acceptance-upgrade`, `py-offline` (compose and installer tests), C6.
 
-### E11 `v8-settings-server-ui`: the Server settings screen (Sonnet, effort medium; wave 3, after E6, E7 and PD3 merge; 4 to 5 h)
+### E11 `v8-settings-server-ui`: the Server settings screen (Sonnet, effort medium; wave 3, after E6, E7 and PD3 merge (PD3 adds its own row to `ADMIN_ITEMS` first); 4 to 5 h)
 
 - **Owns:** new `frontend/src/routes/admin/settings/+page.svelte` (sections Sign-in, Email, Phones, Videos,
   Exports; served option lists and words only; a stale save shows the 409 message and reloads), the admin item
@@ -598,7 +698,9 @@ coordinator at merge), `src/config/retired_env.py` with `contracts/json/retired_
 ### E8b `v8-settings-features-ui`: the Features screen (Sonnet, effort medium; wave 3, after E8 and PD3 merge; 3 h)
 
 - **Owns:** new `frontend/src/routes/p/[project]/settings/features/+page.svelte`, the section entry in
-  `frontend/src/lib/settings/settingsNav.ts` (group `project`), types and contract pin
+  `frontend/src/lib/settings/settingsNav.ts` (group `project`), the page's rule in
+  `frontend/src/lib/projects/projectPanels.ts` (`WORKSPACE_ONLY_PAGES`: the lane decides from the readers of
+  section 4.6 whether a library shows the page, and says so), types and contract pin
   (`frontend/src/lib/types_project_features.ts`, `frontend/src/lib/contract/projectFeaturesContract.test.ts`),
   vitest.
 - **Light checks and done:** as E11, for one screen.
@@ -616,12 +718,28 @@ coordinator at merge), `src/config/retired_env.py` with `contracts/json/retired_
   becomes a document named `deployment-default` and is activated; each pack file becomes a pack document, and
   `OP_PROMPT_PACK_PATH`'s pack is activated where none is), catalog rows, retired entries (including the
   `OP_REGION_DETECTION_<FIELD>` pattern: the refusal checks the prefix, as `reject_legacy_detection_env` does for
-  the old prefix).
+  the old prefix), the harness and script senders (`docker/test/compose.yml`,
+  `scripts/curation/worker/state.py`, `scripts/curation/requeue_regions.py`,
+  `scripts/curation/reclassify_after_registry_growth.py`), and the lines of
+  `scripts/release/acceptance_phases_upgrade.sh` that seed and check `OP_REGION_DETECTION_IDENTITY_TEXT` (the
+  0.7.0 name is renamed to `OP_REGION_DETECTION_PLATE_TEXT` first, as today, and then imported into the region
+  profile document: the check reads the document, not `.env`; E4a edits other lines of that file in the same
+  wave, disjoint hunks).
 - **Red first:** a project with no active region profile and the env set: after import it has the activated
   document and the worker uses it with no env; item text off in the profile stores no lines.
 - **Pending wave run:** `py-offline`, `py-live` (region cascade with the harness profile), `acceptance-upgrade`.
 
-### E9b `v8-settings-ingest-default`: the ingest detector default out of env (Sonnet, effort high; wave 3, after E9a and E4a merge; 5 to 6 h; Opus review before merge: ingest)
+### E9b `v8-settings-ingest-default`: the ingest detector default out of env (Sonnet, effort high; conditional: wave 3 after E9a and E4a merge, or right after the tag; 5 to 6 h; Opus review before merge: ingest)
+
+**Condition (decision 4 of section 7, made exact):** E9b starts in wave 3 only when DS1 (plan 23) runs in
+wave 3. Both start when E4a has merged and take the same hours, so E9b then ends inside the time the wave already
+has, and the docs lanes Q8a and Q8b start after both. When DS1 does not run in wave 3, E9b would be the only lane
+holding the wave open for an ingest change with fifteen docs pages: it is then the first lane after the tag, and
+until then the names stay B on the reference page and out of the starter template. It also owns the sentences of
+the docs pages that name these variables (the rule above; among them `README.md`, `INSTALLATION.md` and the
+ingest guides), which is why Q8a and Q8b wait for it when it runs. When it does not run before the tag, E4a
+re-classes its twelve catalog rows from C to B (the one the installer writes, `OP_INGEST_PRIMARY_DETECTOR_MODEL`,
+as `managed`), so the released reference page promises no move.
 
 - **Owns:** `src/config/ingest_profiles.py` (`ingest_primary_profile()` and the secondary base are code defaults:
   name `item`, the shipped default detector `yolov11_small_trt_end2end`), `src/services/curation/ingest_detector.py`
@@ -629,8 +747,10 @@ coordinator at merge), `src/config/retired_env.py` with `contracts/json/retired_
   `env_overrides_present` deleted when no reader is left; the lane checks `rg -n 'from_env' src scripts`), the
   readers of `INGEST_PRIMARY_ENV_PREFIX`, `src/routers/curation/class_seed.py:62` (the message names the screen),
   `setup-openprocessor.sh` (the `env_set_default OP_INGEST_PRIMARY_DETECTOR_MODEL` line removed),
-  `docker/test/compose.yml` (the harness activates an ingest profile in its seed step instead of
-  `OP_INGEST_SECONDARY_DETECTOR_MODEL`), import handler (env overrides that differ from the code default become an
+  `docker/test/compose.yml` and `docker/test/compose.real-engine.yml` (the harness activates an ingest profile
+  in its seed step instead of `OP_INGEST_SECONDARY_DETECTOR_MODEL`), the lines of
+  `scripts/release/acceptance_phases_upgrade.sh` that name these variables, import handler (env overrides that
+  differ from the code default become an
   ingest profile document `deployment-default`, activated in projects without one), catalog rows, retired entries
   (both patterns).
 - **Red first:** a fresh project ingests with the built-in default and no env; a 0.7.0 install with a secondary
@@ -638,55 +758,53 @@ coordinator at merge), `src/config/retired_env.py` with `contracts/json/retired_
 - **Pending wave run:** `py-offline`, `py-live` (ingest with one and two detectors), `acceptance`,
   `acceptance-upgrade`.
 
-### E10 `v8-env-fixed-prefix`: the API prefix and tag become constants (Sonnet, effort medium; wave 3, after A1-2 merges; 3 to 4 h)
+### E10 `v8-env-fixed-prefix`: the API prefix and tag become constants (Sonnet, effort medium; wave 3, after A1-2, F16a and F19c merge; 3 to 4 h)
 
 - **Owns:** `src/config/curation.py` (`api_prefix`, `api_tag` fields go; one constant `CURATION_PREFIX = '/curation'`
-  in `src/config/curation.py`), the 28 Python readers (`rg -n '\.api_prefix\b|\.api_tag\b' src scripts`), the
-  compose lines that pass `OP_API_PREFIX` or `PUBLIC_API_PREFIX`, Cropwright's reader of `PUBLIC_API_PREFIX`
-  (`frontend/src/lib/`, `frontend/docker-entrypoint.sh`, `frontend/nginx.conf`), `contracts/` (tags), catalog
-  rows, retired entries (`OP_API_PREFIX` stripped when it equals `/curation`, refused otherwise).
+  in `src/config/curation.py`), the Python readers (35 lines in 26 files at `8ebd5cdbe5`:
+  `rg -n '\.api_prefix\b|\.api_tag\b' src scripts`), the
+  compose lines that pass `OP_API_PREFIX` or `PUBLIC_API_PREFIX` (the root compose files, the harness overlays
+  `docker/test/compose.yml`, `compose.edge.yml` and `compose.docs-shots.yml`, and
+  `deploy/helm/openprocessor/templates/cropwright.yaml`), Cropwright's reader of `PUBLIC_API_PREFIX`
+  (`frontend/src/lib/api.ts` and its tests, `frontend/docker-entrypoint.sh`, `frontend/nginx.conf`,
+  `scripts/release/smoke_cropwright_nginx.sh`), the scripts that read the prefix (found by the rule above; among
+  them `scripts/examples/wheel_example_live.py`, after F16a, and the bench clients, after F19c), `contracts/`
+  (tags), catalog rows, retired entries (`OP_API_PREFIX` stripped when it equals `/curation`, refused otherwise).
 - **Red first:** a guard that no `OP_API_PREFIX` read is left (red today).
 - **Pending wave run:** `py-offline`, `fe-e2e`, `py-live`.
 
 ## 6. Waves, and where these cards slot into plan 21
 
-The cards respect plan 21 sections 4 and 5 and the shared-file table of plan 23 section 4. Proposed additions to
-that table (the coordinator writes them into plan 23 when it accepts this plan):
-
-| File | Order |
-|---|---|
-| `env.template` | E1b (wave 2); every later lane edits `src/config/env_catalog.toml` only; DS1 removes its rows from the catalog |
-| `src/config/env_catalog.toml` | shared registry: each lane edits only its own rows |
-| `setup-openprocessor.sh`, `openprocessor` | LD1 (wave 1), F17b (wave 2), **E4b, then E4a, then E9b's one line** (wave 3), then DS1 and Q8b |
-| `scripts/lib/cli_core.sh` | LD1 (wave 1), then E7 (wave 2) |
-| `Makefile` | F16a, F19c, **E4a**, then DS1 |
-| `frontend/src/lib/settings/hubNav.ts`, `frontend/src/routes/admin/` | F12, PD3, **E11** |
-| `frontend/src/lib/settings/settingsNav.ts` | PD3 (if it edits it), **E8b** |
-| `docs-site/docs/configuration/*` | E1a, E1b; Q8a leaves them alone |
-| `src/config/curation.py` | E3, E6, E8 (wave 2, own fields, hunk by hunk), then E9a, E10 (wave 3) |
-| `src/config/detection_profile.py`, `src/config/ingest_profiles.py`, `src/services/curation/ingest_detector.py` | PD2 and F7a and F19a (as plan 23 orders them), then E9a, then E9b |
+The cards are in the wave tables of plan 21 section 5, and every file they share with another lane is ordered in
+plan 23 section 4 (the one table; this plan keeps no second copy). The chain on the installer files is
+LD1 (wave 1), F17b (wave 2), **E4b, then E4a** (wave 3), then DS1 and E9b when they run, then Q8b.
 
 | Wave | Cards | Hours | Starts after |
 |---|---|---|---|
-| 1 | E1a, E2 | 6, 5 to 6 | wave 0 merged (both Python only; no Rust slot) |
-| 2 | E1b, E3, E5 | 3 to 4 each, E5 4 to 5 | E1a merged |
-| 2 | E6 | 5 | E2 and E3 merged |
+| 1 | E1a, E2 | 6, 5 to 6 | the layout lane (plan 26) and the cleanup lanes merged (both Python only; no Rust slot) |
+| 2 | E1b, E3 | 3 to 4 each | E1a merged |
+| 2 | E5 | 4 to 5 | E1a and E2 merged |
+| 2 | E6 | 5 | E2, E3 and LD3 merged |
 | 2 | E7 | 5 to 6 | E2 and LD1 merged |
-| 2 | E8 | 5 to 6 | A0's list committed |
-| 3 | E4b (with E5 merged in the same batch), then E4a | 4, then 5 to 6 | F17b merged |
-| 3 | E11, E8b | 4 to 5, 3 | E6, E7, E8 and PD3 merged |
-| 3 | E9a, then E9b | 5 to 6 each | PD2, F7a, F19a merged; E9b also after E4a |
-| 3 | E10 | 3 to 4 | A1-2 merged |
+| 2 | E8 | 5 to 6 | E2 merged (its import handlers) and A0's list committed |
+| 3 | E4b, then E4a | 4, then 5 to 6 | F17b, E2 and E5 merged |
+| 3 | E11, E8b | 4 to 5, 3 | E6 and E7 (E11), E8 (E8b), and PD3 merged |
+| 3 | E9a | 5 to 6 | PD2, F7a and F19a merged |
+| 3 | E10 | 3 to 4 | A1-2, F16a and F19c merged |
+| 3 or after the tag | E9b | 5 to 6 | E9a and E4a merged, and only when DS1 runs in wave 3 (its card) |
 
-All of it lands before gate G0, so round R tests the merged tree once: `py-offline`, `py-db`, `py-live`, `fe-unit`,
-`fe-e2e`, `install-trt`, `acceptance` and `acceptance-upgrade` (a 0.7.0 install with moved settings, secrets and
-person-set B values upgrades with no manual step and keeps every value), and the C6 install. No card runs a stack.
+All of it but E9b lands before gate G0, so round R tests the merged tree once: `py-offline`, `py-db`, `py-live`,
+`fe-unit`, `fe-e2e`, `install-trt` (a fresh install from the short template), `acceptance` and
+`acceptance-upgrade` (a 0.7.0 install with moved settings, secrets and person-set B values upgrades with no manual
+step and keeps every value: the phase E4a extends), and the C6 install. No card runs a stack.
 
-Critical path added: the installer chain of wave 3 (E4b 4 h, E4a 5 to 6 h) sits between F17b and DS1. Plan 21
-already recommends DS1 after the tag when C4 is late; if DS1 runs in wave 3 it starts about 10 hours later than
-plan 21 shows. The alternative is in owner decision 5.
+Critical path added: the installer chain of wave 3 (E4b 4 h, E4a 5 to 6 h, each with an Opus review) sits between
+F17b and Q8b, and between F17b and DS1 when DS1 runs. Plan 21 section 6 carries the hours: the coding window grows
+by about 6 hours without DS1 and DS1 starts about 10 hours later than before.
 
-## 7. Decisions for the owner (each with a recommendation)
+## 7. Decisions (each with a recommendation; **the recommendations of 1 to 6 are accepted**, coordinator, 15 Dec 2026)
+
+Decision 4 is made exact in card E9b (E9b runs in wave 3 only when DS1 does, else right after the tag).
 
 1. **Sign-in settings in the app (E7).** Password sign-in, the minimum length and the single sign-on provider move
    to Settings > Server settings, as in Immich; the client secret stays a file. Risk: authentication code and an
@@ -701,7 +819,7 @@ plan 21 shows. The alternative is in owner decision 5.
    the person's `.env` is the 24 lines plus what they chose to change.
 4. **Detector, region profile and prompt pack defaults out of env (E9a, E9b).** They duplicate the config store,
    which already has screens. They touch ingest and labelling late in the round. **Recommended: E9a in wave 3;
-   E9b in wave 3 only if PD2, F19a and E4a have merged when wave 3 starts, otherwise right after the tag** (until
+   E9b in wave 3 only when DS1 runs in wave 3 (card E9b), otherwise right after the tag** (until
    then the names stay B on the reference page and never appear in the starter template).
 5. **Slot of the installer cards (coordinator, tell the owner).** Recommended: E4b and E4a in wave 3 after F17b,
    before DS1. Alternative: an exception to plan 23's one-lane-per-file rule, letting E4b's few call lines merge
@@ -721,8 +839,8 @@ plan 21 shows. The alternative is in owner decision 5.
   per project in Settings > Features; the deployment's default region profile, prompt packs and ingest detectors
   are config documents (Region profiles, Prompt packs, Ingest profiles).
 - Removed: `GPU_ID`, `OP_PE_TEXT_TRITON_MODEL` (use `PE_TEXT_MODEL`), `OP_EMBEDDING_DIM`,
-  `OP_ENCODER_EMBEDDING_DIM`, `OP_API_PREFIX`, `OP_API_TAG`, `PUBLIC_API_PREFIX`, and the 0.6.0 `CROPWRIGHT_*`
-  refusals.
+  `OP_ENCODER_EMBEDDING_DIM`, `OP_API_PREFIX`, `OP_API_TAG`, `PUBLIC_API_PREFIX`. (The refusals of the five
+  0.6.0 `CROPWRIGHT_*` names went earlier, with lane `v8-c2-config`; Q9 has that sentence from its hand-back.)
 - Security: the Hugging Face token, the Grafana admin password, the built-in VLM endpoint key and the
   OpenTranscribe password are files under `secrets/`; a fresh install gets a random Grafana admin password.
 - Upgrade note: the upgrade moves each moved setting's value into the app, each secret into its file, rewrites
@@ -826,11 +944,6 @@ column). C and D rows name their card.
 | `API_DESCRIPTION` | D | same (E3) | `src/config/settings.py:123` |  | no |
 | `API_TITLE` | D | same (E3) | `src/config/settings.py:121` |  | no |
 | `API_VERSION` | D | env override of the served version; duplicates OP_BUILD_VERSION (E3) | `src/config/settings.py:128` |  | no |
-| `CROPWRIGHT_BIND_ADDRESS` | D | same (E3) | `docker-compose.yml:2305` |  | no |
-| `CROPWRIGHT_DATASET_UPLOAD_MAX_MB` | D | same (E3) | `docker-compose.yml:2308` |  | no |
-| `CROPWRIGHT_IMAGE` | D | pre-0.7.0 retired name still passed through compose for a refusal (E3) | `docker-compose.yml:2304` |  | no |
-| `CROPWRIGHT_INGEST_MAX_REQUEST_MB` | D | same (E3) | `docker-compose.yml:2307` |  | no |
-| `CROPWRIGHT_PORT` | D | same (E3) | `docker-compose.yml:2306` |  | no |
 | `DEFAULT_MAX_RESIZE` | D | pydantic Settings field read by nothing (E3) | `src/config/settings.py:97` |  | no |
 | `EMBEDDING_CACHE_SIZE` | D | same (E3) | `src/config/settings.py:108` |  | no |
 | `EMBEDDING_CACHE_TTL` | D | same (E3) | `src/config/settings.py:112` |  | no |

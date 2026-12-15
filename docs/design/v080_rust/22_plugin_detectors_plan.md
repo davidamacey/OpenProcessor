@@ -5,7 +5,10 @@ of 0.8.0 (master plan: [21_release_finish_plan.md](21_release_finish_plan.md)). 
 owner's answer to plan 21's OQ12 (a detector a person brings is used in the library **and** in projects; the privacy
 stage stays fixed), then by lane PD0's independent review against the code at `9256ce8b25` (section 8 lists what it
 changed: the families that really slip through, the video detector book, the served refusal codes, the ONNX external
-data hole, the label-file rule, the catalogue's allowed set, card PD5). PD1, PD2 and PD5 start from this text. Paths
+data hole, the label-file rule, the catalogue's allowed set, card PD5), then on 15 Dec 2026 from the owner's answer
+to PD-Q2 (a person adds a detector on **every** install, the smallest home installs included: gap 9, section 4.1,
+PD1, row PD-W8). PD1, PD2 and PD5 start from this text. The repo layout lane (plan 26) merges before wave 1 and
+replaces `pytorch_models/` with the model cache folder: where this plan names that folder, plan 26's path wins. Paths
 are relative to the repository root; find code by symbol, line numbers drift.
 Marks: **[E]** read in the code at `9256ce8b25`, **[P]** this plan's design, **[U]** unknown until a lane reads it.
 
@@ -77,17 +80,24 @@ Almost the whole chain exists. The gaps are the last mile.
    converter's working folder, and `_ort_reference` loads external data next to the upload in `pytorch_models/`. [E]
 8. **Stale texts.** `engine/crates/yolors/src/lib.rs` says YOLO11 one-to-many heads are refused (they are built);
    plan 13's card VC10 still describes plate reading on video as unbuilt (`plates` is a `VideoStage` today). [E]
+9. **The smallest installs cannot add a detector.** The export worker starts only with the `trainer` tier
+   (`setup-openprocessor.sh` maps `trainer` to the profile `training`; no tier maps to `export`), and on the home
+   footprints `tiny` and `small` the upload route answers 409 `feature_off` (`_require_worker` in
+   `src/routers/models_export.py`) while the capability `model_upload` says off for the footprint whether or not a
+   worker runs (`_model_upload` in `src/services/system_capabilities.py`). [E] The owner decided on 15 Dec 2026
+   that any compatible YOLO model can be added on every install.
 
 ## 4. Design [P]
 
 ### 4.1 How a person adds a detector
 
-0. The install runs the export worker (`model-export-worker`, compose profiles `export` and `training`). Coordinator
-   decision (14 Dec 2026): the converter worker runs on every install, so a library-only install can add a detector;
-   lane LD1 of plan 24 makes the installer change (its item 4: every install with the `core` tier gets the profile
-   `export`). The home footprints `tiny` and `small` keep their served refusal (`feature_off`, `footprint_off`, the
-   start command) unless the owner says otherwise (section 7, PD-Q2). The screen reads the `model_upload` capability
-   and shows its sentence when it is off; a 503 (worker down) shows the server's sentence.
+0. The install runs the export worker (`model-export-worker`, compose profiles `export` and `training`) on
+   **every** install and every footprint (owner, 15 Dec 2026, PD-Q2): lane LD1 of plan 24 makes the installer
+   change (its item 4: every install with the `core` tier gets the profile `export`, the home footprints `tiny`
+   and `small` included), and lane PD1 removes the footprint refusal from the code: the route no longer answers
+   409 `footprint_off`, and the capability `model_upload` is on for every footprint. A stopped worker answers 503
+   with the server's sentence naming the start command, the same on every footprint; the screen shows it. The
+   screen still reads the capability and shows its sentence if a later rule turns it off.
 1. An admin opens **Settings, Models, Add a detector** (new page, lane PD3), picks a `.pt` or `.onnx` file, types a
    name (the server's rule `check_triton_name`, shown as the server words it), and keeps the batch size default.
 2. The page calls `POST /models/upload`, then follows `GET /models/export/{task_id}` until the job ends. Each stage
@@ -224,7 +234,6 @@ detector is never dropped.
 | TensorRT engines for uploaded detectors | the TensorRT sources cover the pinned defaults | later; under `auto` uploads run on the native executor |
 | An uploaded detector under an explicit `tensorrt` setting for the `yolo` family | the executor is chosen per family and `tensorrt` refuses a model without an engine (fail closed) | a per-model executor override: later |
 | Training other families | the trainer accepts `yolo26` only (`docker/trainer/job_spec.py` `VALID_FAMILIES`) | issue #514 (owner question in plan 21) |
-| Uploads on the home footprints `tiny` and `small` | no export worker there by design (`HOME_FOOTPRINTS`); the served sentence names the start command | PD-Q2 |
 
 ### 4.7 Plates in video, the owner's example
 
@@ -262,7 +271,18 @@ tests bent around a bug; the same fix in two lanes; `pkill` used; docs claimed a
 
 Findings and changes in section 8.
 
-### PD1 `v8-pd-families`: served family list, upload hardening, refusal codes, the executor rule pinned (Sonnet, effort high; wave 1; 5 h; Python first, then a small Rust part in the third build slot)
+### PD1 `v8-pd-families`: served family list, upload hardening, refusal codes, the executor rule pinned, uploads on every footprint (Sonnet, effort high; wave 1; 5 to 6 h; Python first, then a small Rust part in the third build slot)
+
+- **Uploads on every footprint (gap 9, owner 15 Dec 2026):** in `src/routers/models_export.py` `_require_worker`
+  loses its `HOME_FOOTPRINTS` branch (a stopped worker is 503 on every footprint) and the 409 text of `_REFUSED`
+  loses "a home footprint runs no export worker"; in `src/services/system_capabilities.py` `_model_upload` answers
+  on for every footprint, and `export_off_words` and `_ENABLE_EXPORT_COMMAND` go with their last reader (the start
+  command stays in `require_export_consumer`'s sentence). Tests changed with them:
+  `tests/services/test_system_capabilities.py` (`test_model_upload_is_off_on_home_footprints_and_names_the_command`
+  becomes "on for every footprint") and the `footprint_off` case of `tests/routers/test_capabilities_route.py`
+  when it is the upload's. Red first: an upload on footprint `small` with a worker listening is accepted and the
+  capability says on (red today: the capability says off). `make contracts` if the capability's reason list
+  changes. E8 of plan 25 edits another rule of `system_capabilities.py` in wave 2, after this lane.
 
 - **Files it owns:** `src/domain/model_families.py` (`SERVED_ARCHITECTURES`, the dead fields and entries of 4.5);
   new `scripts/codegen/yolo_architectures_contract.py` and `contracts/json/yolo_architectures.json`; one line in
@@ -318,8 +338,8 @@ Findings and changes in section 8.
   CHANGELOG and upgrade-note sentences are in the hand-back.
 - **Pending wave run:** its Python tests in `py-offline` and `py-export` by their markers, the two Rust tests in
   `rust-host`, the live cases in `py-live` (round R): a tiny checkpoint whose two class names fold to one is refused
-  `class_names_invalid` with nothing placed; a refused auto-load serves `load_message`. PD-W1 and PD-W2 as short C2
-  rows.
+  `class_names_invalid` with nothing placed; a refused auto-load serves `load_message`. PD-W1, PD-W2 and PD-W8 as
+  short C2 rows.
 
 ### PD2 `v8-pd-catalogue`: one detector catalogue for photos and video, and the leak closed (Sonnet, effort high; wave 1; 4 to 5 h)
 
@@ -406,8 +426,9 @@ Findings and changes in section 8.
   (https://svelte.dev/docs/kit/routing), `docs/development/code_standards.md`, `docs/design/engineering_standards.md`
   (served words, Lucide icons, no emoji, `$lib` aliases).
 - **Red first (vitest and stubbed e2e):** the form sends the file and name; a 409 name-taken shows the server's
-  sentence; `model_upload` off shows the capability's sentence and no form; a 503 without the export worker shows the
-  server's sentence; the progress follows the stages; a failed job shows its `error` and branches on `error_code`
+  sentence; a served `model_upload` that is off shows the capability's sentence and no form (no rule turns it off
+  after PD1; the page still honours the served value); a 503 without the export worker shows the server's
+  sentence; the progress follows the stages; a failed job shows its `error` and branches on `error_code`
   (`family_not_served`, `class_names_invalid`) only for layout, never for words; a completed job with
   `triton_loaded: false` shows `load_message`; the new model appears with its class names; delete asks to confirm;
   the contract test fails when a pinned field is renamed.
@@ -433,8 +454,8 @@ Findings and changes in section 8.
 The automated proof is in round R: PD1's and PD2's live tests in tier `py-live` (upload, convert, refuse, offer in a
 workspace and in a library, activate an ingest profile, the cross-project leak closed). The rows below are short
 checks on real public checkpoints after R (minutes each, one card, a handful of photos or one short clip; owner, 14
-Dec 2026: short proofs, no long runs). PD-W1 to PD-W5 and PD-W7 are C2 rows; PD-W6 and the browser part of PD-W7 are
-C6 browser rows.
+Dec 2026: short proofs, no long runs). PD-W1 to PD-W5, PD-W7 and PD-W8 are C2 rows; PD-W6, the browser part of
+PD-W7 and the `tiny` part of PD-W8 are C6 rows.
 
 | Row | What | Where |
 |---|---|---|
@@ -445,6 +466,7 @@ C6 browser rows.
 | PD-W5 | the pending `v8-tensor-dyn` row: a promoted YOLO26 served on a card; an upload under `auto` serves on `rust`, under `yolo=tensorrt` its load is refused and the export status shows `load_message` | test stack |
 | PD-W6 | browser row: Add a detector, desktop and 430 px | live stack |
 | PD-W7 | the library end to end (OQ12): upload a public YOLOv8n, activate a library ingest profile naming it, ingest public COCO photos into the library; the info panel lists its classes, the search class filter finds the photos by a class name, "Show objects" opens them, a library video analysed with it carries its class names; browser rows at desktop and 430 px | test stack, live |
+| PD-W8 | the smallest installs (PD-Q2): on the round's fresh install (`--footprint small`, library tiers only) and on the `tiny` layout row of plan 07 (E1-t), `docker compose ps` shows `model-export-worker` up after the installer alone; a public YOLOv8n uploads, converts and answers `/detect`; the idle memory of the worker is noted beside the footprint bars | C2 on the round install; C6 on the `tiny` row |
 
 ## 7. Owner questions of this plan
 
@@ -454,12 +476,12 @@ ordinary detector (4.7); (b) a deployment setting naming an installed detector w
 start. *Recommended: (a) for 0.8.0*, because the pair's floor was measured on the pinned pair; (b) needs its own
 measured floor per detector.
 
-**PD-Q2. Uploads on the home footprints `tiny` and `small`?** The coordinator decided the converter worker runs on
-every install (plan 24 LD1 item 4). The code refuses uploads by design on the two home footprints (one small shared
-card, the combined container; 409 `feature_off`, reason `footprint_off`, with the start command). Options: (a) keep
-that refusal in 0.8.0: "every install" means every `standard` footprint install; (b) run the worker on home
-footprints too. *Recommended: (a)*: the export image carries PyTorch and the conversion runs a full CPU forward,
-which a small home box pays for at every start; the served sentence already says how to start one on purpose.
+**PD-Q2. Uploads on the home footprints `tiny` and `small`?** **Answered 15 Dec 2026: (b).** The owner wants any
+compatible YOLO model usable in the library and in projects on every install, the smallest home installs included:
+conversion and export are allowed on `tiny` and `small`. The worker runs there too (plan 24 LD1 item 4) and the
+footprint refusal leaves the code (PD1). The cost is known and accepted: the export image carries PyTorch (a
+larger download) and one idle Celery worker; row PD-W8 notes its idle memory so the footprint bars stay honest.
+(The earlier recommendation was (a), keep the refusal.)
 
 ## 8. What PD0's review changed (14 Dec 2026, at `9256ce8b25`)
 

@@ -8,6 +8,12 @@ staged-diff hooks, Q2d's helper gaps, wave placement for disjoint files, LD2's e
 and again from the owner's answers and directions of 14 Dec 2026 (the cleanup first as wave 0, Q8 split, OQ9's per-plan
 verdict in Q11 and its lane Q11b, the breaking API changes in Q9), and by a second review against the code at
 `978724f467` (LD2's facts about `nvidia-modelopt`, the docs lanes' file lists, tiers named for each pending test).
+**State on 15 Dec 2026 (`int/v080` at `8ebd5cdbe5`, plan audit of plan 21 section 9):** the wave-0 cleanup lanes
+Q2d, Q3a to Q3d, Q4 and Q6 are merged (the "running now" in their headings below is the record of that day); a
+second cleanup round followed (lanes `v8-c2-config`, `v8-c2-frontend`, `v8-c2-tests-*` merged; `v8-c2-schema`,
+which drops the research schema nothing was built on as revision 0099, and `v8-c2-services` still open). The
+audit applied the owner's decisions of 15 Dec to LD1 (the export worker on every footprint), put the docs lanes
+after the cards of plan 25 and the layout lane (plan 26) before wave 1.
 Feature lanes start on the cleaned tree; the ratchets
 keep it clean, and a new suppression needs a written reason. Master plan, order and traceability:
 [21_release_finish_plan.md](21_release_finish_plan.md). Feature lanes: [23_feature_lane_cards.md](23_feature_lane_cards.md).
@@ -291,7 +297,11 @@ would fail; `op_db` has no `serde_json` dependency and `frame_engine` no `prost-
 Wrote the "set up a development checkout" path in `CONTRIBUTING.md`, `CLAUDE.md` and the developer setup page. Its proof
 is the fresh-clone check of gate G0 (plan 21).
 
-### Q8a, Q8b User docs, CLI help and error messages [`v8-docs-site`, `v8-docs-cli`] (Sonnet, effort medium; wave 3, after F6, F16b, F17b, F18b and LD1 merge, and after DS1 when DS1 runs in wave 3; 4 h each)
+### Q8a, Q8b User docs, CLI help and error messages [`v8-docs-site`, `v8-docs-cli`] (Sonnet, effort medium; wave 3, the last lanes: after F6, F16b, F17b, F18b, LD1 and the cards of plan 25 that retire a setting (E6, E7, E8, E9a, E10, E11; Q8b also after E4a), and after DS1 and E9b when they run in wave 3; 4 h each)
+
+Why last: each card of plan 25 rewrites the sentences that name the variables it retires, in whatever page holds
+them (the `docs-vs-code` hook is red otherwise), and E4a is the last lane on the installer and the `cli_*.sh`
+files. The two docs lanes read every page once, after those sentences are in.
 
 - **Q8a owns:** `docs-site/docs/**` pages **except** those another lane owns this round: F6 (`developer-guide/image-engine.mdx`,
   `developer-guide/library-memories-dev.mdx`, `guides/library-gallery.mdx`), F7 (`guides/projects.mdx`), F15
@@ -299,7 +309,9 @@ is the fresh-clone check of gate G0 (plan 21).
   (`guides/library-settings.mdx`, `guides/library-ask-and-understand.mdx`), A1-1, F19a and F19b
   (`api-reference/core.mdx`, `getting-started/introduction.mdx`), PD4 (`guides/your-own-detector.mdx`,
   `getting-started/model-export.mdx`, `developer-guide/inference-path.mdx`), F9 (`guides/library-videos.mdx`), F19b
-  (the flag lines of `architecture/frame-engine-and-ingest.mdx`) and `docs-site/sidebars.ts`. When DS1 ran, Q8a also
+  (the flag lines of `architecture/frame-engine-and-ingest.mdx`), plan 25's E1a and E1b (`configuration/*`: the
+  generated reference page and the rewritten `basic.mdx`), E11 (`operations/accounts-and-sign-in.mdx`) and
+  `docs-site/sidebars.ts`. When DS1 ran, Q8a also
   removes the DeepStream sentences DS1 listed from the pages it owns (`getting-started/installer.mdx`,
   `developer-guide/deployment.mdx`, `developer-guide/system-overview.mdx`, `operations/monitoring.mdx` and the
   others of DS1's list) and adds `cli_storage.sh` to the CLI library list of `developer-guide/deployment.mdx`. Also, as its
@@ -311,7 +323,10 @@ is the fresh-clone check of gate G0 (plan 21).
   error messages of `openprocessor` and `scripts/lib/cli_*.sh` (except `cli_storage.sh`, F17b's), `tests/installer/**`
   tests of help texts.
 - **Work:** every page read against the code (routes in `contracts/`, `OP_*` variables read by code, screens that
-  exist); every CLI subcommand's help and each error message plain and correct (names the setting or command to use);
+  exist); a setting plan 25 moved into the app is named by its screen (Settings > Server settings, the project's
+  Features page, Region profiles, Prompt packs), never by its old variable, and a page that lists environment
+  variables links the generated reference page instead of repeating it;
+  every CLI subcommand's help and each error message plain and correct (names the setting or command to use);
   the services table of `CLAUDE.md` against `docker-compose.yml` (Q7 merged its other parts).
 - **Red first:** a test per CLI help change in `tests/installer/` (the existing CLI tests are
   `tests/installer/test_cli_dispatch.py` and one `test_cli_<command>.py` per command [E]; the lane adds to the one of
@@ -329,10 +344,19 @@ is the fresh-clone check of gate G0 (plan 21).
   removed request flag (F19a, F19b: one old and one new request per route), every deleted route and the `/v1` twins
   (A1-1, A1-2: what to call instead), and the storage move (F17b: the new command). The CHANGELOG puts them under
   "Removed" and "Changed" with a "Breaking" mark.
+- **Also in the upgrade notes** (the upgrade must just work; what truly changes is written down): the short `.env`
+  and where each moved or removed setting went (plan 25 section 8, with the sentences its cards handed back); the
+  secrets that became files; the embedding-space evaluations route and the promote request body removed, and the
+  schema dropped by revisions 0098 and 0099 (lanes `v8-q-unused-schema`, `v8-c2-schema`); the export worker now
+  started on every install, a larger download for a library-only install (LD1 item 4); the detector list of a
+  project no longer showing models outside its allowed set (plan 22 section 4.8).
 - **Owns:** `CHANGELOG.md`, `frontend/CHANGELOG.md`, `docs/releases/upgrade_0.7.0_to_0.8.0.md`, new
   `docs/releases/v0.8.0.md`, `docs/releases/RELEASE_CHECKLIST.md` (only if a step changed), `VERSION` (0.8.0),
   `docs/VISION_AND_GOALS.md` (the 0.8.0 section says what shipped, including the TensorRT executor), the `Status:` lines
-  of `docs/design/v080_rust/*.md` (one final pass, replacing Q10's wave-0 lines, which the round made stale).
+  of `docs/design/v080_rust/*.md` (one final pass, replacing Q10's wave-0 lines, which the round made stale), the
+  status lines of `docs/design/deployment_profiles_plan.md` (its lane 12 is moot: no model weights are published
+  since `2e34934ae5`) and `docs/design/db_test_speed_plan.md`, and new `docs-site/docs/deployment/windows-wsl.mdx`
+  with its sidebar line (deployment plan lane 11: written from the laptop run of step C2, plan 21).
 - **Work:** the sentences every lane handed back, written once under the Keep a Changelog headings; `[Unreleased]`
   becomes `[0.8.0] - <date>` in both changelogs; one `Changed` heading, not two; every breaking change and every
   retired setting in the upgrade notes; the release notes in plain words. Then `scripts/release/preflight.sh --version
@@ -346,8 +370,9 @@ Set the wave-0 `Status:` lines of the v080 plans. The final pass is Q9's.
 
 ### Q11 Older design plans: status, lifecycle and stale references [`v8-plan-lifecycle`] — merged
 
-Checked the older `docs/design/*.md` plans and the stale references. The code items it reported go to the little-details
-lanes of wave 2 (plan 21 keeps the list).
+Checked the older `docs/design/*.md` plans and the stale references. The five duplicate and dead-code items it
+reported were done by lane `v8-q11-dups` (`ebf4323ea0`). The open plan lanes it found (the database commit tier,
+the laptop page, the ONNX assets) are traced in plan 21 section 2.8.
 
 **OQ9, answered 14 Dec 2026** ("delete only if outdated; keep any whose techniques are still in the code or worth
 reviewing"). Checked against the code at `430cd60681`: Triton is gone from the product (`CHANGELOG.md` 0.8.0
@@ -385,6 +410,9 @@ reviewing"). Checked against the code at `430cd60681`: Triton is gone from the p
 
 ### LD1 Install, deploy and jobs details [`v8-ld-install`] (Sonnet, effort medium; wave 1, 3 h)
 
+First lane of the installer chain (plan 23 section 4: LD1, F17b, then plan 25's E4b and E4a, then DS1 and Q8b); it
+starts after the layout lane (plan 26) has merged.
+
 - **Owns:** `openprocessor` (`cmd_start`), `scripts/lib/cli_core.sh`, `setup-openprocessor.sh` (one shared clear
   helper beside `state_clear_upgrade`), `deploy/helm/openprocessor/templates/frame-engine.yaml` (only if a change is
   needed), `deploy/helm/README.md`, `docs-site/docs/operations/frame-engine.mdx`,
@@ -403,12 +431,16 @@ reviewing"). Checked against the code at `430cd60681`: Triton is gone from the p
      (`library_metadata_scan`, `library_source_scan`, `bulk_ingest`) hold one library to one job per group. A test pins
      that bound (`src/config/job_kinds/`) and the operations docs say it. **No new cap**: a planner decision (the old
      list asked for a per-library cap; the groups already bound it), reported to the owner in plan 21.
-  4. **Decided 14 Dec (coordinator, from the owner's OQ12 answer; plan 22 PD-Q2 open for the home footprints):** every standard-footprint install with the `core` tier
-     also gets the compose profile `export`, so `model-export-worker` runs and a person can add their own detector on
-     a library-only install. One line in the profiles loop of `setup-openprocessor.sh` (it maps `trainer` to
+  4. **Decided (owner, 15 Dec 2026: plan 22 PD-Q2 answered (b)):** every install with the `core` tier, on **every
+     footprint and layout** (`tiny` and `small` included), also gets the compose profile `export`, so
+     `model-export-worker` runs and a person can add their own detector on a library-only install and on the
+     smallest home install. One line in the profiles loop of `setup-openprocessor.sh` (it maps `trainer` to
      `training` today and no tier to `export`), the same on upgrade, red first in `tests/installer/` (a
-     `core,cropwright,render` plan has no `export` profile today), and the tier table of `INSTALLATION.md` handed to
-     Q8b. Without the yes this item is not coded.
+     `core,cropwright,render` plan has no `export` profile today; cases for `standard`, `small` and `tiny`). The
+     lane reads the footprint table (`scripts/lib/footprint.sh`) and gives the worker the home footprints' memory
+     limit if the table has one for workers, and says in its report what it found. The code side of the footprint
+     refusal is PD1's (plan 22). Handed on: the tier table of `INSTALLATION.md` to Q8b, the upgrade-note sentence
+     (a larger download) to Q9.
 - **Read first and cite:** Kubernetes pod lifecycle docs ("Container restart policy", CrashLoopBackOff,
   https://kubernetes.io/docs/concepts/workloads/pods/pod-lifecycle/); Docker Compose profiles
   (https://docs.docker.com/compose/how-tos/profiles/).
@@ -419,6 +451,9 @@ reviewing"). Checked against the code at `430cd60681`: Triton is gone from the p
   R); the `--no-start` upgrade row in C6.
 
 ### LD2 Dependencies: onnx, orjson, rawpy [`v8-ld-deps`] (Sonnet, effort medium; wave 1, merged first, 2 h)
+
+Starts after the layout lane (plan 26), which moves the requirements files into `requirements/`: the files below
+are named by their old paths and plan 26's table gives the new ones.
 
 - **Owns:** `requirements.txt`, `requirements-test.txt`, `requirements-export.txt`, `requirements-ml.txt`,
   `.github/dependabot.yml`, `scripts/release/pip-audit-allowlist.txt`, the code that imports `orjson` if it is
