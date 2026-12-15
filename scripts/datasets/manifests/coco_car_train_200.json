@@ -1,0 +1,1802 @@
+[
+  {
+    "file_name": "000000007740.jpg",
+    "flickr_url": "http://farm4.staticflickr.com/3027/3006837996_34895594a0_z.jpg",
+    "image_id": 7740,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "e702273ce9d7b33f5d8eeefe5caa9d8625befc622f9ba9ce75567d9c93db463b",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000010920.jpg",
+    "flickr_url": "http://farm8.staticflickr.com/7166/6658677285_26a3b3e731_z.jpg",
+    "image_id": 10920,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "4d59820ed84ab3531316f8dd62bac628e3b8b6e43e58966dacd48a370bfda764",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000011690.jpg",
+    "flickr_url": "http://farm8.staticflickr.com/7034/6815187123_6f6d30ef26_z.jpg",
+    "image_id": 11690,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "c9973d2dad6affde43cbcf90c9f95ca7b38aae64a960c2a0c876c2309377ae57",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000011887.jpg",
+    "flickr_url": "http://farm9.staticflickr.com/8305/7893585770_29ba84124f_z.jpg",
+    "image_id": 11887,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "75fdd442f0733fae5a0c917387e4f949292a0aebf1c7bbc13d14a6c138c38bcb",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000012283.jpg",
+    "flickr_url": "http://farm4.staticflickr.com/3399/4649846177_d831f86745_z.jpg",
+    "image_id": 12283,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "2581eca21a61c86bf7c115d48c3c28ecd58e2babf4619da1fa9ae0772b7491ee",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000017882.jpg",
+    "flickr_url": "http://farm3.staticflickr.com/2665/3888147446_fd6105a517_z.jpg",
+    "image_id": 17882,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "9d597bc4866fd87fdf2d4f0c4fbb8126e9d91889a98e9daedff23fdd6d998913",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000023429.jpg",
+    "flickr_url": "http://farm4.staticflickr.com/3113/2321578034_7b941df750_z.jpg",
+    "image_id": 23429,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "f97b34b8f3cd682f5e9c0e8fc39c68487d982971bc0bafa37779515d87152910",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000027519.jpg",
+    "flickr_url": "http://farm3.staticflickr.com/2432/3591751015_5770246455_z.jpg",
+    "image_id": 27519,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "c02c560dc40337a1fd98c2445ca54f096a450085eb789b383f8ca9edd9263a51",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000033329.jpg",
+    "flickr_url": "http://farm8.staticflickr.com/7316/8720106290_0d8fb70fc0_z.jpg",
+    "image_id": 33329,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "5fb1c32ac2cdb8d579bee604e8374c77cbc99b89577fd502797a95eaf34eea81",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000038513.jpg",
+    "flickr_url": "http://farm3.staticflickr.com/2197/2142129175_94085fa00a_z.jpg",
+    "image_id": 38513,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "08a86ac56c3bd8cd249c2bdee68c23b89cb2a55ea10fd34dead1c10d41a3b774",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000039598.jpg",
+    "flickr_url": "http://farm1.staticflickr.com/18/23669135_ba515f2a93_z.jpg",
+    "image_id": 39598,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "9ce8d4a890e65abab356066742845fc3c9fed35a99aa57388255334d42ca0d77",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000039811.jpg",
+    "flickr_url": "http://farm8.staticflickr.com/7286/8737444817_2afee03390_z.jpg",
+    "image_id": 39811,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "b639615986c2ed6757accdeca67bd49454f7ab4c3afcaef2b79fc6b2b1694184",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000042919.jpg",
+    "flickr_url": "http://farm8.staticflickr.com/7220/7267363820_15b73536f3_z.jpg",
+    "image_id": 42919,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "afe6c47e82f576cb29ef9d56eca7591cdf8c186253098cb6a255abe2d53add2a",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000044801.jpg",
+    "flickr_url": "http://farm1.staticflickr.com/7/11683147_ef120400ba_z.jpg",
+    "image_id": 44801,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "52de355172851685348516bff5e30fe422cbd706e88becfdc3737e936ad7002b",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000046408.jpg",
+    "flickr_url": "http://farm6.staticflickr.com/5325/7433166048_fb8e412943_z.jpg",
+    "image_id": 46408,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "64fdadb7781a4202665d1e91dfdcacecdd8655648258923db5287699b0bc1fb4",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000047407.jpg",
+    "flickr_url": "http://farm3.staticflickr.com/2433/3617529931_6c3bf9fcd8_z.jpg",
+    "image_id": 47407,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "7d4216e63ba9189a160b6ffeb6d61b604b3a7925704b28df86a610c6bfad8e57",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000047563.jpg",
+    "flickr_url": "http://farm9.staticflickr.com/8322/7931377312_8d2864dbd4_z.jpg",
+    "image_id": 47563,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "b2cfcb20488628a7d45c5973d28e51a9db21a56dbe6da3b70e00c7e7ccc8cf7e",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000049551.jpg",
+    "flickr_url": "http://farm3.staticflickr.com/2723/4310589007_3371cb13a1_z.jpg",
+    "image_id": 49551,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "67ff9d86e12572be9d7f7191cc8784f6d45b6f8190284e4a05dc51c8e3061c89",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000050238.jpg",
+    "flickr_url": "http://farm1.staticflickr.com/91/242319589_b471fff345_z.jpg",
+    "image_id": 50238,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "c6f1c7f48e5742e1fe1127fdee8ddb61d172fbe86132658e68ccb8eda294b721",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000059046.jpg",
+    "flickr_url": "http://farm9.staticflickr.com/8025/7502923496_734e3bd945_z.jpg",
+    "image_id": 59046,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "bb2b595518929268f2171d37323f0f90b061f2651c0c7be4f4d30ac54bd023a9",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000059641.jpg",
+    "flickr_url": "http://farm3.staticflickr.com/2335/2935781686_4b3585bdbf_z.jpg",
+    "image_id": 59641,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "360b40e36b46b238ed9c08adf2ff3803e90ffcc666fde0834bfb6378561d977e",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000061938.jpg",
+    "flickr_url": "http://farm8.staticflickr.com/7428/9952990185_bed38813d6_z.jpg",
+    "image_id": 61938,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "6c4e0df637d3a4f6f4f5af13824f7b8ce0798e3ca92ba3a5c8141f254c6b207d",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000062661.jpg",
+    "flickr_url": "http://farm4.staticflickr.com/3222/3067173638_1126a4547a_z.jpg",
+    "image_id": 62661,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "dd78b814f404733ced492a0e20e5c312760c49c07d924591d1dd2f9525392098",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000062942.jpg",
+    "flickr_url": "http://farm9.staticflickr.com/8471/8131247664_66d3433cd9_z.jpg",
+    "image_id": 62942,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "83062f362855dac589a092f8284a0a0c0b74945b4f6c99b250a3f5de79d74ae2",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000066460.jpg",
+    "flickr_url": "http://farm9.staticflickr.com/8062/8182965723_1013fd4163_z.jpg",
+    "image_id": 66460,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "d7f6b16ea0192c402daf9bb383edc24d4054671e8aff3bfe8395de83843e8772",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000068152.jpg",
+    "flickr_url": "http://farm9.staticflickr.com/8322/8001972137_f165f6a1b2_z.jpg",
+    "image_id": 68152,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "c81582498cb06dc9079bf44c8a6527e94dbf869928d6b978b6078d4787a6a309",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000068826.jpg",
+    "flickr_url": "http://farm1.staticflickr.com/33/42167516_761326699b_z.jpg",
+    "image_id": 68826,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "a82f10eab1396926539d3bc104f6d83bdbefb99495db96859ea464c8fb5640ff",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000070321.jpg",
+    "flickr_url": "http://farm3.staticflickr.com/2523/3705549787_79049b1b6d_z.jpg",
+    "image_id": 70321,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "2e2b2acf6866d933493e29f9ffae8c9d7cae0dc1e46f66854ed3399214f0b683",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000085827.jpg",
+    "flickr_url": "http://farm8.staticflickr.com/7274/6997705156_aa244fdea9_z.jpg",
+    "image_id": 85827,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "62fa7fb205c537308a6a60c02f80f486d4e20cae01fe39ee71fb974517c2f25c",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000095063.jpg",
+    "flickr_url": "http://farm5.staticflickr.com/4028/4703654504_87794a56f5_z.jpg",
+    "image_id": 95063,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "da6877f4235e0bfe73d53f45464fb98804a6807626ab0dfc84687307a1c84111",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000097434.jpg",
+    "flickr_url": "http://farm8.staticflickr.com/7122/7856942124_de238af8cb_z.jpg",
+    "image_id": 97434,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "41955a52ee2c52e7ef07c93cf7497da236e0e433737918710a055a3487733b97",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000097871.jpg",
+    "flickr_url": "http://farm1.staticflickr.com/18/24184325_b1c4df1b4c_z.jpg",
+    "image_id": 97871,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "9ed4f3999679f096b1fcbe415996d5ec5d0dd96fa383dd4cd4bc7f0c32888e38",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000104494.jpg",
+    "flickr_url": "http://farm2.staticflickr.com/1330/3171210727_78580aeb8f_z.jpg",
+    "image_id": 104494,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "b16152987455c94f8c3e53ea36f9c14ff935da488d68f22216ec5056bdf6e2e4",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000105756.jpg",
+    "flickr_url": "http://farm7.staticflickr.com/6214/6308134219_0a1a07e4ed_z.jpg",
+    "image_id": 105756,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "e14f418d273b8d2acecc654c43b81b08b0e9a881e198f8c75da430accb0a3d08",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000107586.jpg",
+    "flickr_url": "http://farm8.staticflickr.com/7314/9096051495_57c6af6a51_z.jpg",
+    "image_id": 107586,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "f349e24151221402a6f4dd57163d66c081573bba958e6efad25c82fc8264effe",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000111789.jpg",
+    "flickr_url": "http://farm1.staticflickr.com/40/123900378_e668dd966e_z.jpg",
+    "image_id": 111789,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "14926ad0b732c26c854f121d441991004418ebe2e2a885f71da908a064ac2143",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000114068.jpg",
+    "flickr_url": "http://farm1.staticflickr.com/15/20174411_bf76a47425_z.jpg",
+    "image_id": 114068,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "ea08944b46fef48488414836e5c945c06a46b397a1fd88b6aa9d7f9d3d2b7351",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000114744.jpg",
+    "flickr_url": "http://farm9.staticflickr.com/8202/8230865241_edd643b114_z.jpg",
+    "image_id": 114744,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "1f9bec45a3448c965a4580a659a510faa860e24ec1c2e005e384242812f94332",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000119247.jpg",
+    "flickr_url": "http://farm1.staticflickr.com/2/1951605_ff7c437f43_z.jpg",
+    "image_id": 119247,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "df5affa66b72c0c430bbbe7355ef06e89113b774fa31b382cfe24d452d0881a2",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000119449.jpg",
+    "flickr_url": "http://farm9.staticflickr.com/8382/8552838905_3d47ed941f_z.jpg",
+    "image_id": 119449,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "c0ff764969e43f3e09ae742795d7faab445c36ef301eeb1d5413439461e7a50c",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000119666.jpg",
+    "flickr_url": "http://farm8.staticflickr.com/7059/7006405079_a14b94019e_z.jpg",
+    "image_id": 119666,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "2810abb5b28b3069394cac8aa92688346b929d47bf1d76e421636c1481c899e2",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000122142.jpg",
+    "flickr_url": "http://farm1.staticflickr.com/216/498614488_9679c79f1b_z.jpg",
+    "image_id": 122142,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "2e855adeac7f601ffd508b5a0a5f4f01c4c65bcec14c5dba4d81108a1dffe473",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000123532.jpg",
+    "flickr_url": "http://farm4.staticflickr.com/3078/2573653077_becffbe3d7_z.jpg",
+    "image_id": 123532,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "12c9472b0e947e01bbca0c75ce9812c666bf93618981526fc5e730c53830b47c",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000126045.jpg",
+    "flickr_url": "http://farm4.staticflickr.com/3682/9052476338_58256cdb42_z.jpg",
+    "image_id": 126045,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "35e2530bd90421723e7d2e07eb61994cb5a9d4d1339a1972af6759ffeee2d226",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000126356.jpg",
+    "flickr_url": "http://farm4.staticflickr.com/3360/3196451944_77c2b8b602_z.jpg",
+    "image_id": 126356,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "a6ae3e4fe7cc92b5d1c770cfc6883b6d2d709e30ff8468e8bd9b3db5ef1e6249",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000126687.jpg",
+    "flickr_url": "http://farm8.staticflickr.com/7211/7283333174_17846e1ab5_z.jpg",
+    "image_id": 126687,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "f02797dd89c162421ecb18c1143ed76e4f1383b852dc61338a1468e078f907f1",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000126822.jpg",
+    "flickr_url": "http://farm9.staticflickr.com/8184/8447719422_137106ec70_z.jpg",
+    "image_id": 126822,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "1b7d755612b6b091293db804c4726e50b988b27671dde57708ec92e2be9b1d2f",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000127997.jpg",
+    "flickr_url": "http://farm4.staticflickr.com/3217/2741479167_0e6a0d456d_z.jpg",
+    "image_id": 127997,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "52c47c0ae3b71aecee10e57400ea0189b02399a13e73deeefc4ac336366accab",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000129977.jpg",
+    "flickr_url": "http://farm4.staticflickr.com/3051/2919618395_8c9eb892d8_z.jpg",
+    "image_id": 129977,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "cf6a480614977bb1fd58f2b181125c644a837a3fda56432e266d1c1e31dca4a7",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000135116.jpg",
+    "flickr_url": "http://farm5.staticflickr.com/4098/4780185298_7cee5575f2_z.jpg",
+    "image_id": 135116,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "2635a0b3341ae9b9a0ccda6348a80fc80f4891a93bb3c7532fcc72ad4b3d386d",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000136979.jpg",
+    "flickr_url": "http://farm7.staticflickr.com/6177/6187027522_751609a664_z.jpg",
+    "image_id": 136979,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "ee4930271244771b043d3d9e01206e0a71ce205a581f87589cfc243986c7d99c",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000140630.jpg",
+    "flickr_url": "http://farm5.staticflickr.com/4098/4768727005_7feb6ed3c6_z.jpg",
+    "image_id": 140630,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "2e8eee997a44b9349ba062bbacb7c4dec88948ec815206b7c6872b877dd1ca84",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000148280.jpg",
+    "flickr_url": "http://farm9.staticflickr.com/8148/7101167987_8034b38cd2_z.jpg",
+    "image_id": 148280,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "4eec496dc91eaf06587c31a112c5f5b49c362b513bce6252bff1d419fa4e58e4",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000151291.jpg",
+    "flickr_url": "http://farm9.staticflickr.com/8112/8459172452_1296ee8ac0_z.jpg",
+    "image_id": 151291,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "25e9d618cdc4472260ac0a94fb16ee7df7a86f4c4082eff926355d3e4fa83091",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000152711.jpg",
+    "flickr_url": "http://farm8.staticflickr.com/7062/6802736606_ed325d0452_z.jpg",
+    "image_id": 152711,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "411ece6b0459cf688ac5f39ce3969d0040635ff38e1ac02f56728c613cbf6b37",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000161873.jpg",
+    "flickr_url": "http://farm3.staticflickr.com/2625/3867190613_8362262024_z.jpg",
+    "image_id": 161873,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "bf7aa7e0dabf94bf3453318e01fb93e59c8419d57e6a4a02a1b9baae1ca7090c",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000164036.jpg",
+    "flickr_url": "http://farm9.staticflickr.com/8344/8244917004_0b535fbd1a_z.jpg",
+    "image_id": 164036,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "3eced415123276252a2b30764c7bae34456590b02d9614e1ee6a3ac65571d20a",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000164044.jpg",
+    "flickr_url": "http://farm9.staticflickr.com/8504/8345847102_10d33c6ddd_z.jpg",
+    "image_id": 164044,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "eb421ee08365a8900170171c19aceba6222ad78e785f0ffed6ce4e86d2d81efb",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000164694.jpg",
+    "flickr_url": "http://farm4.staticflickr.com/3753/8862384779_6c0b5ede8d_z.jpg",
+    "image_id": 164694,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "01c93a9d816369f3cb021670d7059847e6247c43a0e74602d756aaac4aa62645",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000165350.jpg",
+    "flickr_url": "http://farm4.staticflickr.com/3559/3579895177_15298d5b8d_z.jpg",
+    "image_id": 165350,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "47ac051940bb111f580dec5e86b65e991ae9b955a23aabbc6e4f91f85c051349",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000165455.jpg",
+    "flickr_url": "http://farm4.staticflickr.com/3683/8751769103_84fef213d6_z.jpg",
+    "image_id": 165455,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "511648425fbbecf6a044f9ee5fa03bef23ed07cd59da60b51e43c07dd53580f9",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000167126.jpg",
+    "flickr_url": "http://farm4.staticflickr.com/3385/3521113603_3ecf35d1ca_z.jpg",
+    "image_id": 167126,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "92f7dc7af1292c27c990ceb1f64587b5a3ec253a6d8d8084744fe82361d64563",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000173515.jpg",
+    "flickr_url": "http://farm1.staticflickr.com/59/205188149_bdb73f00fe_z.jpg",
+    "image_id": 173515,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "97769aa3cb01b9062e54df4c83bb31d627dc4a95ee5de3f48479ecce720507d1",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000173634.jpg",
+    "flickr_url": "http://farm9.staticflickr.com/8025/7444957000_32ec757822_z.jpg",
+    "image_id": 173634,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "65b45480c61ea47200f855e3f8e8b4ef9d531436276aa122f9ffe3ffa05b790c",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000176278.jpg",
+    "flickr_url": "http://farm9.staticflickr.com/8265/8705774214_bdc4083d69_z.jpg",
+    "image_id": 176278,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "d5ddfe37e287fb4f68822a7e152017bbd6beeef7dcb58b64425d912fcbcd60ec",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000176466.jpg",
+    "flickr_url": "http://farm8.staticflickr.com/7066/7033782445_57f3e8d686_z.jpg",
+    "image_id": 176466,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "163a5df1a3c6d969fe4a6d2e97e1a3f02e308926128928e6354d7eb5500424ad",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000178578.jpg",
+    "flickr_url": "http://farm4.staticflickr.com/3345/3191638668_48019345bf_z.jpg",
+    "image_id": 178578,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "6a731f0021b3e0c92a7a65463fc1773fc77fdace9b57c1a25bacc9c03de194ab",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000178749.jpg",
+    "flickr_url": "http://farm8.staticflickr.com/7155/6767232767_070580d92e_z.jpg",
+    "image_id": 178749,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "425201d141b6c5a8179df19f8c1f3aefa6910bc7793d0783e7e7bf0950ae3417",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000183293.jpg",
+    "flickr_url": "http://farm5.staticflickr.com/4142/4790424717_ceb30438d3_z.jpg",
+    "image_id": 183293,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "9211698e8799f403e740810946acbbaa5131bb5f10b2c709d6a75aa647322a01",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000190603.jpg",
+    "flickr_url": "http://farm9.staticflickr.com/8515/8431238078_61f5256d3c_z.jpg",
+    "image_id": 190603,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "b44c01e100621c1ebf508768dd5936b7a3f7116f4b3028a6ac25056502188416",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000195079.jpg",
+    "flickr_url": "http://farm9.staticflickr.com/8148/7478989730_023207b604_z.jpg",
+    "image_id": 195079,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "3a90fe5f33a0f9f72297c0b93acb7e7506cdef6921fe39fab8cd7376b7d2b709",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000195797.jpg",
+    "flickr_url": "http://farm1.staticflickr.com/234/451968316_8a67b4dab5_z.jpg",
+    "image_id": 195797,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "d5ca09d4414c7785e50af91d61ffa32468bdc93095b6b6f630cfdade5addad61",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000197237.jpg",
+    "flickr_url": "http://farm9.staticflickr.com/8397/8644415590_b650fe5f65_z.jpg",
+    "image_id": 197237,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "0f886916909d2cb4df3dddb2634d6dccefd8e2c151eb5848b0b3ff4430d146f5",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000198277.jpg",
+    "flickr_url": "http://farm8.staticflickr.com/7079/7160667672_d2f5548fee_z.jpg",
+    "image_id": 198277,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "ef10f3904fe190a74e1043e9e1278f2007770fafd6a5a330ca362b70c2c98b90",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000198486.jpg",
+    "flickr_url": "http://farm6.staticflickr.com/5240/5877201823_165c749688_z.jpg",
+    "image_id": 198486,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "f53a0c3a3500aa908161efadd48efbd38aaf1de24e1ab9b7cd7105dc8e31146d",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000198604.jpg",
+    "flickr_url": "http://farm4.staticflickr.com/3504/3756276287_c59e9b37f6_z.jpg",
+    "image_id": 198604,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "200b6e0967b7ad038aac66a92ad11f058b26d6aa8b0fb2c5f35110e40507d763",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000203252.jpg",
+    "flickr_url": "http://farm9.staticflickr.com/8393/8709924584_66c1ae3a43_z.jpg",
+    "image_id": 203252,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "ca077d3c63569a2bea93d754b70115357f9996255e8cadcba4ca884835c63564",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000203433.jpg",
+    "flickr_url": "http://farm4.staticflickr.com/3130/2654897620_b14f910ecc_z.jpg",
+    "image_id": 203433,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "a0f239b720f96bc5bb5dd1e95d5c60a22a8a4c9e2798be38d198ac7b0de10b8f",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000205883.jpg",
+    "flickr_url": "http://farm4.staticflickr.com/3224/2312962357_4abb73208d_z.jpg",
+    "image_id": 205883,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "dec8f2a3e09275fc9b531e79d4e2056df48c22ef81252d023e16f4e731fff4c4",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000215356.jpg",
+    "flickr_url": "http://farm3.staticflickr.com/2634/4121472186_e8d0894b99_z.jpg",
+    "image_id": 215356,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "b3997ee3ae78a547ab2ffd39bbc0757751a05f685e92b7c779d2e63b51931138",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000217009.jpg",
+    "flickr_url": "http://farm3.staticflickr.com/2878/9529096864_2efc727469_z.jpg",
+    "image_id": 217009,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "6bafe316f772766eb60b3e417b9b8bfbc79e0499c27a2ce5fdc3ecf1aa971b60",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000218985.jpg",
+    "flickr_url": "http://farm6.staticflickr.com/5064/5574598280_7496b42629_z.jpg",
+    "image_id": 218985,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "f00dc8b73b66522212d80ecf1e67adf5d51c7f9c9aa325933b1c47c2aeb07492",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000219225.jpg",
+    "flickr_url": "http://farm6.staticflickr.com/5314/5878243305_c786636a7f_z.jpg",
+    "image_id": 219225,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "fb9a946a5fe5d2bd954e043e1c3357ab72f3632ddbfb527eb3bed277faac0acb",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000219454.jpg",
+    "flickr_url": "http://farm4.staticflickr.com/3809/8942972863_198f329fbc_z.jpg",
+    "image_id": 219454,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "b790b36d23756c889b167ff139073e6680063d3dfe52685264492278fa286c5b",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000224128.jpg",
+    "flickr_url": "http://farm8.staticflickr.com/7113/7848347420_159aa5668f_z.jpg",
+    "image_id": 224128,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "08f05c5bf32a7cc3cc77a47643eef23dc14953ebd10743608365df94b921efe0",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000227227.jpg",
+    "flickr_url": "http://farm2.staticflickr.com/1074/1078419044_64814818b3_z.jpg",
+    "image_id": 227227,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "9ce3d699df1328d76f0fd3c18cd190be7e6088c2059132a4507e91b976bc9464",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000231450.jpg",
+    "flickr_url": "http://farm8.staticflickr.com/7175/6488093255_2ed5acc250_z.jpg",
+    "image_id": 231450,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "6ab27153f9f4a41d63a545d683d58070d57faa334b7fa3355b86cc21681e9f74",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000233644.jpg",
+    "flickr_url": "http://farm8.staticflickr.com/7157/6467692037_200cd60dd7_z.jpg",
+    "image_id": 233644,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "2a09e1853addffabbf4332660bc9309bc1922bfdd646099c43c03f1d218fd9a5",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000237495.jpg",
+    "flickr_url": "http://farm3.staticflickr.com/2824/9184171559_12b2cd1698_z.jpg",
+    "image_id": 237495,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "a701656900acc6f0e66500cf088b2cf37f1d4363ba7566fe7522bb3bfe8294a5",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000237685.jpg",
+    "flickr_url": "http://farm9.staticflickr.com/8240/8648996096_90f1c1aa72_z.jpg",
+    "image_id": 237685,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "175bc44ed4c734a503894f47874281df7e5038d1319603812adf02dd9c3b03d0",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000251144.jpg",
+    "flickr_url": "http://farm4.staticflickr.com/3527/3294574396_a14c6c8b09_z.jpg",
+    "image_id": 251144,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "2ddb7cf31ee88c6874be7158a82f2bba15cd1e0363c3b083d16d914a5093a347",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000254701.jpg",
+    "flickr_url": "http://farm1.staticflickr.com/160/416661709_598be53ca2_z.jpg",
+    "image_id": 254701,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "317844ae6890717cfec258337ab261d9e333aa405e3fd41b2bd3e2bdaadef2e8",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000258472.jpg",
+    "flickr_url": "http://farm5.staticflickr.com/4079/4736162354_e0ddcc72dc_z.jpg",
+    "image_id": 258472,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "492c890c9e199cc8cfcb41dd67c9c9edb609c05018a223939c58aeb2f1ed7310",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000260491.jpg",
+    "flickr_url": "http://farm3.staticflickr.com/2039/2382879402_839e9f2cbf_z.jpg",
+    "image_id": 260491,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "a2ffdd5c185a8fec0f76b7c2bb2994555fefef455e001db56c7576ec6f12f15a",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000263101.jpg",
+    "flickr_url": "http://farm6.staticflickr.com/5341/10160097633_b76a6253db_z.jpg",
+    "image_id": 263101,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "7561490c75d92948c5e073f7d893446a7b2bd02f22193dcc83fa1a2c8547d34c",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000269913.jpg",
+    "flickr_url": "http://farm4.staticflickr.com/3541/3423288618_12619328af_z.jpg",
+    "image_id": 269913,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "3e2d57c66c887ff98dc5b6a60ef7ba33dfb4b12cf55d11050cf58e5c30da70c3",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000274779.jpg",
+    "flickr_url": "http://farm1.staticflickr.com/83/224716020_5a81d1a771_z.jpg",
+    "image_id": 274779,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "25decc9a24de90e3b809a357352b51a010e4871d9f4ee86f89d3dfd2cf00219d",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000281534.jpg",
+    "flickr_url": "http://farm4.staticflickr.com/3691/9788222704_33ebb96398_z.jpg",
+    "image_id": 281534,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "40446198fcb850f257dfe8a6c969906bd0bbe8d5f323f35245fd9c2cbf9b29c1",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000283913.jpg",
+    "flickr_url": "http://farm8.staticflickr.com/7160/6480329659_afd8340ebe_z.jpg",
+    "image_id": 283913,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "a136c465caccacf9d58faa5ad36376523039dfc5a4657486a2ad4bc6f0b7940c",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000294933.jpg",
+    "flickr_url": "http://farm3.staticflickr.com/2444/3795350996_5711533f32_z.jpg",
+    "image_id": 294933,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "f7a99c3fe0601edb6101f028367b6664629c7ee349ec8fa4dfbee00870e53b48",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000295343.jpg",
+    "flickr_url": "http://farm1.staticflickr.com/24/65055986_5a45379386_z.jpg",
+    "image_id": 295343,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "6a7c510bb9af679686d6d46d8951022e4d26b4e6607df397ff819abda319cee6",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000298310.jpg",
+    "flickr_url": "http://farm4.staticflickr.com/3570/3495868970_9c5d40a92a_z.jpg",
+    "image_id": 298310,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "24df1edbf415f6abaf991598e898d6d93708b5296d68d5e57c04c69222c3782a",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000299593.jpg",
+    "flickr_url": "http://farm8.staticflickr.com/7282/9248731571_3eeb16de43_z.jpg",
+    "image_id": 299593,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "11ed2d3da3ef71ea00f0bb4c0aecf15d6483b0a9a18ac295d229e609c4eb209f",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000299649.jpg",
+    "flickr_url": "http://farm6.staticflickr.com/5296/5480700684_94ebcdeb43_z.jpg",
+    "image_id": 299649,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "d2272f15bd679b7569cd34c54b8170136b55e5e53b7e3fc41a343d4c0ba80345",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000302498.jpg",
+    "flickr_url": "http://farm3.staticflickr.com/2712/4085154046_2b32b27285_z.jpg",
+    "image_id": 302498,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "1113e294d5f1e73af54bf8f5d69f12360b1b6b8bfc1fca6d3c9163547f0cf573",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000308468.jpg",
+    "flickr_url": "http://farm4.staticflickr.com/3728/9447960831_b6fc703d71_z.jpg",
+    "image_id": 308468,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "7d147b585ee9d5d93deb70ea498c3e35610a4e874b6c0aa977913913c7dfe112",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000311564.jpg",
+    "flickr_url": "http://farm1.staticflickr.com/149/430541878_6e27582eb4_z.jpg",
+    "image_id": 311564,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "bf5e7768c9dbc9f8be11a26cd1dc0321a118d9131c8a5e2368a919f07a0f0eb6",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000312292.jpg",
+    "flickr_url": "http://farm1.staticflickr.com/200/497319747_503053fb48_z.jpg",
+    "image_id": 312292,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "fdca7aec742d65a37eeaabaf604984053bd1973f5ab0835fbf1462bc6a86ab6c",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000314189.jpg",
+    "flickr_url": "http://farm5.staticflickr.com/4105/5074978766_ab6a183de8_z.jpg",
+    "image_id": 314189,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "1a65f3634ec0fb3ac8c935d1466cc3a675b0b5deddc0d3438cdbf3ada489f96d",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000317489.jpg",
+    "flickr_url": "http://farm3.staticflickr.com/2382/2246962775_be694d915f_z.jpg",
+    "image_id": 317489,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "0b6987af1645e16b16a975725ff11ee797ab07ea989efd229543c28ad084cd0d",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000317509.jpg",
+    "flickr_url": "http://farm1.staticflickr.com/171/464477385_16f120fe02_z.jpg",
+    "image_id": 317509,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "b024835fe682ce759e50015b5421daa28bd19271330bc8d3dffd5a6b55189adb",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000320752.jpg",
+    "flickr_url": "http://farm5.staticflickr.com/4141/4784426728_b1f0ce2f39_z.jpg",
+    "image_id": 320752,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "73005304ab07a811bb0eeac05d3270b9c7e0794206c781e20fe85e1c84c45e8a",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000321024.jpg",
+    "flickr_url": "http://farm6.staticflickr.com/5339/9661713958_b5fe75b97a_z.jpg",
+    "image_id": 321024,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "f68f23969c1db897dd45e845e96b9fa3c690214f7940fb56da34f66ed1c570e4",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000329339.jpg",
+    "flickr_url": "http://farm9.staticflickr.com/8323/8440288246_ff982d991a_z.jpg",
+    "image_id": 329339,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "72c371ea1c3f0ce00f59a30499bb59835166685e37058106ea9bae66b924ca34",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000332296.jpg",
+    "flickr_url": "http://farm5.staticflickr.com/4073/5442176663_5cf23cc11a_z.jpg",
+    "image_id": 332296,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "c73d1d98fc201200c300ab1043ddb8e3f6ddf15fd61e0418865b1fdf385015e4",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000338972.jpg",
+    "flickr_url": "http://farm8.staticflickr.com/7007/6723816107_dbeb950279_z.jpg",
+    "image_id": 338972,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "d64a288ed0c0890db6de1400f1d99afbdf7a90adc57dbc6c6c4c4497f8654fa2",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000339089.jpg",
+    "flickr_url": "http://farm3.staticflickr.com/2025/1895491983_c9d24e9b16_z.jpg",
+    "image_id": 339089,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "71549968b1d95c70891de9b387ac7b7a742881f4c36ae7e5ea901293ef503bbe",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000352861.jpg",
+    "flickr_url": "http://farm4.staticflickr.com/3334/3273003557_1b5a286704_z.jpg",
+    "image_id": 352861,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "0408aa9c4e2f9b1b97d743d02b6f81f79a9fb63b312bd5d1af00d71d76d282e1",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000360269.jpg",
+    "flickr_url": "http://farm1.staticflickr.com/32/62922586_bd9aa19227_z.jpg",
+    "image_id": 360269,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "a83c9a3ce883a78cb8be40fc2c364d7a2f9e5df183480028d19aacd6f40de802",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000360857.jpg",
+    "flickr_url": "http://farm7.staticflickr.com/6024/5875506712_b037146688_z.jpg",
+    "image_id": 360857,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "06983d25b4805a27f690ae31b82942ca9d013a3454255cc5387b7348a72fa855",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000366058.jpg",
+    "flickr_url": "http://farm5.staticflickr.com/4014/4715927454_a6a55bf3f0_z.jpg",
+    "image_id": 366058,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "b8c62c90012f58822c73a4e8933bd51f11d07ea06e3b5fa9a568589764f875a0",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000368825.jpg",
+    "flickr_url": "http://farm3.staticflickr.com/2829/9101108895_21e8bec99f_z.jpg",
+    "image_id": 368825,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "d86b8b1dbefd75b09553c1d3b1304c80d83bfd6be450a218f81042115cc8c0f7",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000369504.jpg",
+    "flickr_url": "http://farm9.staticflickr.com/8180/8001560353_bae5580ded_z.jpg",
+    "image_id": 369504,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "e0f01a68fea57f915a25d5744435b9fe96620c87671354505fdeda816583fad6",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000379064.jpg",
+    "flickr_url": "http://farm4.staticflickr.com/3395/3630880599_5176996166_z.jpg",
+    "image_id": 379064,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "b4ec2ae0f5c9796d41098db4134708d71721d4fed2848e1f195774b351f5cd1f",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000382448.jpg",
+    "flickr_url": "http://farm8.staticflickr.com/7330/9364571610_4de8834e1d_z.jpg",
+    "image_id": 382448,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "00c768557dd3dab7fe6e056c63b782bd90de20cda724d4565576da9299cfd8b9",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000387150.jpg",
+    "flickr_url": "http://farm4.staticflickr.com/3259/3174822087_1d0918bc0b_z.jpg",
+    "image_id": 387150,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "f81a42887ae60f5ec74f9e95be25c9421d3235efd0a601011bed617bcc6f863d",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000393207.jpg",
+    "flickr_url": "http://farm6.staticflickr.com/5133/5466742274_90e80a3cd6_z.jpg",
+    "image_id": 393207,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "e9d3855f18c6307fc2070e2be6cfc5a6a5a6efec88fc810a8bca8464ac3aa150",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000397668.jpg",
+    "flickr_url": "http://farm8.staticflickr.com/7067/7134669753_8290585ee5_z.jpg",
+    "image_id": 397668,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "1cd78ef8d21cacaf6a5ad96d6d3c0825a8277b3fceae3048f42612e878db74a7",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000397859.jpg",
+    "flickr_url": "http://farm8.staticflickr.com/7406/9755146383_1ef2b49925_z.jpg",
+    "image_id": 397859,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "cb99482fabb41e15470463286b2ed8ff5ff51849134fc3c4fd90eefa11eb5b46",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000401610.jpg",
+    "flickr_url": "http://farm4.staticflickr.com/3826/9301360354_e3150dc505_z.jpg",
+    "image_id": 401610,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "0e06f74d2c3c112b5feb06b2cbe7e21699aa015d7f229b3a4929bf25fec354ce",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000401688.jpg",
+    "flickr_url": "http://farm4.staticflickr.com/3672/9245538839_8f67a8e9d0_z.jpg",
+    "image_id": 401688,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "fcd52b97339f85d0f263da309b340786a25269680f2226111393d32a7ecbf3cb",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000402425.jpg",
+    "flickr_url": "http://farm5.staticflickr.com/4111/5025517263_371594b8b8_z.jpg",
+    "image_id": 402425,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "8d659380d1e18a3c5760bdc4976edaf4db90b0f4165109b20f740cd4695a5f9a",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000402542.jpg",
+    "flickr_url": "http://farm4.staticflickr.com/3637/3351263506_f00ee9862d_z.jpg",
+    "image_id": 402542,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "d0067716392decc7a273f0974cafa9159e9b7da780ec5edc7354705d11af898f",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000403982.jpg",
+    "flickr_url": "http://farm8.staticflickr.com/7431/10019983745_78b0c46db3_z.jpg",
+    "image_id": 403982,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "adbfebad0f58db306df06d2c4db2df8d929ca8b28cf8a92abe1df5450283b9a5",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000419296.jpg",
+    "flickr_url": "http://farm1.staticflickr.com/22/41421659_937b4e6b8b_z.jpg",
+    "image_id": 419296,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "3569857aeb718576c0328aaa899ad7dab860daa1e47d49eb007170010b49ff66",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000419627.jpg",
+    "flickr_url": "http://farm8.staticflickr.com/7062/6837382472_46bb373b39_z.jpg",
+    "image_id": 419627,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "889150013d04c75d85e6793fae9c0e9897bc97c11c9b8e6be8d60db85e18e01c",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000421777.jpg",
+    "flickr_url": "http://farm1.staticflickr.com/30/46568099_8b40a04a1b_z.jpg",
+    "image_id": 421777,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "83a7696648801861c9d5b8e50b7f8c0182bfbc9bd63b8ea027f27d143a33fefb",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000423052.jpg",
+    "flickr_url": "http://farm2.staticflickr.com/1439/886973341_fcba30fd41_z.jpg",
+    "image_id": 423052,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "dc18d5de005267485d83fd95d842b64089bc16377bdcc71fc5aafb71dd51dc48",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000423734.jpg",
+    "flickr_url": "http://farm7.staticflickr.com/6070/6087194266_4dcf0ce035_z.jpg",
+    "image_id": 423734,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "655a556a68fdbde1d66c7414269ea81506d6d439d75310e0b2f9c3c9605b712f",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000424227.jpg",
+    "flickr_url": "http://farm4.staticflickr.com/3107/3104206294_dbb68ab110_z.jpg",
+    "image_id": 424227,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "8d526b735a7b515a80dcd635b6a99e0fe479bc62c19ba66e4ce961ecbe13f58c",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000430166.jpg",
+    "flickr_url": "http://farm4.staticflickr.com/3649/3628124341_09688a4196_z.jpg",
+    "image_id": 430166,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "593cd09076f83ddd702e2bfc508b645f80cc608de983c62f1ee09cb0743ffd4b",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000439827.jpg",
+    "flickr_url": "http://farm5.staticflickr.com/4019/4592385166_59c5d2c9c0_z.jpg",
+    "image_id": 439827,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "265510c3e592fe87e42861f7e98fe0b443b6fa5bfc0924a68a4dd51f7a60dc3e",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000441753.jpg",
+    "flickr_url": "http://farm9.staticflickr.com/8101/8576227107_ba0fefbc33_z.jpg",
+    "image_id": 441753,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "d22c546e32780d95ba4e5308e264d47ba6294e4f68380433b930b54c2f8319ad",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000442681.jpg",
+    "flickr_url": "http://farm6.staticflickr.com/5542/9977375906_ae63f720a8_z.jpg",
+    "image_id": 442681,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "dd929a853d991a56aa51e5230bfad136310bc6c3c535f844e3420d19b3d96ecb",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000445113.jpg",
+    "flickr_url": "http://farm5.staticflickr.com/4141/4768503988_6a51afc3b1_z.jpg",
+    "image_id": 445113,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "89481c0d1b52ce582b3be644989e48f62a8313c0287619b6e7de3cac31357b17",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000445621.jpg",
+    "flickr_url": "http://farm3.staticflickr.com/2462/3625184028_f030497585_z.jpg",
+    "image_id": 445621,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "0943089dd997bd9813ed2bef85aacbfaa739558904b07c20a2ae0452cf9522b8",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000447074.jpg",
+    "flickr_url": "http://farm9.staticflickr.com/8134/8784387079_fe01d0d0e5_z.jpg",
+    "image_id": 447074,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "5df2a62934368c16d7f14828d95d585bcea4e3c4c490557b92d23daa5b9fcbd6",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000447976.jpg",
+    "flickr_url": "http://farm1.staticflickr.com/147/419619264_2d324bad0f_z.jpg",
+    "image_id": 447976,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "ad01b72d8885084b94b55b067d31bf7f573a8b53f0721825fc959e2d48a1d50c",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000448288.jpg",
+    "flickr_url": "http://farm6.staticflickr.com/5317/5906214714_ecf8b80634_z.jpg",
+    "image_id": 448288,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "444298888cf99061bbd15bd9200e09212d6a3a9fb39e1fced07bd0b8c5cfb06f",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000452205.jpg",
+    "flickr_url": "http://farm3.staticflickr.com/2580/4021956546_64481175b9_z.jpg",
+    "image_id": 452205,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "40ced767123da244452e7154e8368b110a4941f6c3aacd99e7582d0cbebf6e95",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000454039.jpg",
+    "flickr_url": "http://farm4.staticflickr.com/3789/8954430419_5dfae01979_z.jpg",
+    "image_id": 454039,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "d0f4f06270cebebf53da0ca24437808ea95fdc0ab37bd09e3b9a379c37a6db1a",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000454102.jpg",
+    "flickr_url": "http://farm3.staticflickr.com/2833/9019965421_37563bed9d_z.jpg",
+    "image_id": 454102,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "67f08bc5188675522ec0aed570c7f0150961992d32e902933eba1e435e3eac9c",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000455639.jpg",
+    "flickr_url": "http://farm4.staticflickr.com/3566/3449923735_a474bec0f6_z.jpg",
+    "image_id": 455639,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "9917196e09d99e9e66b90f0e9b07c01b7bfaca6c3abe3f01863161fd26e867b8",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000457427.jpg",
+    "flickr_url": "http://farm4.staticflickr.com/3355/3446804992_6bfa546d62_z.jpg",
+    "image_id": 457427,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "a021d0ab826863790cecd30299d93958f8eb5e07c4eb325b9fa4074bbf1f7357",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000463406.jpg",
+    "flickr_url": "http://farm9.staticflickr.com/8246/8660644885_27c333309f_z.jpg",
+    "image_id": 463406,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "6cf3b0d358de45d483139cbedc17022fb6a7e9b7625a50980565ea521c776b39",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000465529.jpg",
+    "flickr_url": "http://farm5.staticflickr.com/4135/4794891399_1aa7245862_z.jpg",
+    "image_id": 465529,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "d20951ebd01e1339b8ce148beef3f5b052d585f621e8efa5af2c943029647977",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000469026.jpg",
+    "flickr_url": "http://farm4.staticflickr.com/3327/3191842817_07f59effb9_z.jpg",
+    "image_id": 469026,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "7dd9e70292c42d5640a83afcf6184172d03925b5932a20691814f049ea68048d",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000471708.jpg",
+    "flickr_url": "http://farm9.staticflickr.com/8156/7563288826_954ce33612_z.jpg",
+    "image_id": 471708,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "0a3ccd2eab6551360abd06e5a039c5983fde93c1cd691e84543ffe6f16a2acb4",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000471946.jpg",
+    "flickr_url": "http://farm6.staticflickr.com/5149/5668553962_b5ff4e93bd_z.jpg",
+    "image_id": 471946,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "1676c91dd09d7abbf1d38d38855799524f7f7db753ff60d00f180d885120c1f4",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000473712.jpg",
+    "flickr_url": "http://farm8.staticflickr.com/7225/7245099440_913cda0868_z.jpg",
+    "image_id": 473712,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "5cf29553c1ebefe4d145de26e0ec9b7a77ecd8410721aa05dcedf8df751209dc",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000477243.jpg",
+    "flickr_url": "http://farm4.staticflickr.com/3225/2513907168_4814305e20_z.jpg",
+    "image_id": 477243,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "367d0775c203f2fedc15eca8f6f58800a7d7a30e708ad4a8061f8e7cdc027b7f",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000478652.jpg",
+    "flickr_url": "http://farm8.staticflickr.com/7202/6865155270_7741e9d2c5_z.jpg",
+    "image_id": 478652,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "c91443b9033b4a422d48515e2a7a7b861a15704a33c92780c26e5ed0bcb5aebb",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000478805.jpg",
+    "flickr_url": "http://farm1.staticflickr.com/204/490262548_70abdf814e_z.jpg",
+    "image_id": 478805,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "7fe8254166a6ea230b6267a8170e8558fe2f4c57654a0108a6b621ba6e41e367",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000479620.jpg",
+    "flickr_url": "http://farm9.staticflickr.com/8088/8528230357_48bb93d2f4_z.jpg",
+    "image_id": 479620,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "5ebd33b8a0189a158563fc46bbe6c04e74cac033db4f3af76a00249caaa63c30",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000479919.jpg",
+    "flickr_url": "http://farm4.staticflickr.com/3180/3008273867_ed171aff6b_z.jpg",
+    "image_id": 479919,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "ec32739fb13ba252f03da6da00f394da375f5cc3ee2d741bb296d26f55a44ae4",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000483854.jpg",
+    "flickr_url": "http://farm7.staticflickr.com/6046/6242780810_2b40ee6b9f_z.jpg",
+    "image_id": 483854,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "b7255851e4a542444b31b67d86a5051edc12b4a7abd85ecf1227e15640b01118",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000485887.jpg",
+    "flickr_url": "http://farm4.staticflickr.com/3798/9369132738_99ae253f0a_z.jpg",
+    "image_id": 485887,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "46e71b40e9c936d24940ba1c3561bf36cbe2ecd6a2f1c115cc455f951655348b",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000495117.jpg",
+    "flickr_url": "http://farm9.staticflickr.com/8239/8603027005_b5569c3355_z.jpg",
+    "image_id": 495117,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "2ce03e48870eb2f354f1da786bfd28d30ad994c49abfc1a6425283a496e37fc9",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000495919.jpg",
+    "flickr_url": "http://farm9.staticflickr.com/8281/7506024942_1d5420ec79_z.jpg",
+    "image_id": 495919,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "183446bd562c9c746e947614542f77a4fc92937e9ecd6b161d219f4fb96842e4",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000496362.jpg",
+    "flickr_url": "http://farm1.staticflickr.com/123/337269327_a0f72bcf7e_z.jpg",
+    "image_id": 496362,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "9b3ffdf961f2be8684731f5913797023b8183771f34e6aeb5bcc4683a1e23165",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000496683.jpg",
+    "flickr_url": "http://farm4.staticflickr.com/3315/3663688000_2f2959f430_z.jpg",
+    "image_id": 496683,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "97b78e14ddf03c7dcaae081869a44f1083461fbb46cdc3bae83446d55edd1bfd",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000501661.jpg",
+    "flickr_url": "http://farm3.staticflickr.com/2822/9320072429_83de3e20f6_z.jpg",
+    "image_id": 501661,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "4115fbb803c6b6ec90ea1e6b41e1c0bbba404193fe9f56b8eef8aa9e7495ef4e",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000503104.jpg",
+    "flickr_url": "http://farm8.staticflickr.com/7171/6739384739_f6d4924c1c_z.jpg",
+    "image_id": 503104,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "3e4188ac6bc60c9d35f941bd206b1485a0ad6768dbf2d26313945212ad18b950",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000505501.jpg",
+    "flickr_url": "http://farm5.staticflickr.com/4103/4993607362_c6752fb9da_z.jpg",
+    "image_id": 505501,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "9c440f016a915fbebdf2ea24396ef31347d2409442e18d42a610ee415c22f762",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000506545.jpg",
+    "flickr_url": "http://farm1.staticflickr.com/202/451200074_9e8a088b76_z.jpg",
+    "image_id": 506545,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "844fc1f86440b40e24b42ab4d1ff26f5491314cd1e6f920c6d2e804194ebce3f",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000508055.jpg",
+    "flickr_url": "http://farm4.staticflickr.com/3770/9594698664_f370d4c0dc_z.jpg",
+    "image_id": 508055,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "5e8b1f4039957310bee9d25144ebe4119a338e3fef0fb9d33275637bc774cc21",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000511075.jpg",
+    "flickr_url": "http://farm4.staticflickr.com/3102/2599137728_7a0fa45af7_z.jpg",
+    "image_id": 511075,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "09341053a89815ae4a79b6cfc95af005c261b6a0e18829e523a8ade630946023",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000514556.jpg",
+    "flickr_url": "http://farm5.staticflickr.com/4010/4704132851_68b433f307_z.jpg",
+    "image_id": 514556,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "e9911cc48bd9077dacfb68e8718a758582fe7f4d459ad8481968c87b634d9642",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000518416.jpg",
+    "flickr_url": "http://farm7.staticflickr.com/6135/6027782694_fa14ab525b_z.jpg",
+    "image_id": 518416,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "ecd332ade18c8e95dd7e59cfe193fc58242b7c493526c4b51e0db151c9a39baf",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000522464.jpg",
+    "flickr_url": "http://farm8.staticflickr.com/7089/7381167788_f223a11b49_z.jpg",
+    "image_id": 522464,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "e325bd6f95ac2ccb50c5099595cd00263ec240990b8edfe9ecc5931215ecfe46",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000525340.jpg",
+    "flickr_url": "http://farm6.staticflickr.com/5252/5408289831_228c8eae94_z.jpg",
+    "image_id": 525340,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "65d72ae701847a53f62b8644fbdedd5fda98538cf6b707c1f40512361dbd952d",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000529842.jpg",
+    "flickr_url": "http://farm4.staticflickr.com/3403/3505792334_24b2349d9c_z.jpg",
+    "image_id": 529842,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "dcfca0c21caf8cdbb724c676103263f7e01226986a4f498b6b32aef617e53e38",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000530433.jpg",
+    "flickr_url": "http://farm9.staticflickr.com/8334/8403391114_9ed0cd63c3_z.jpg",
+    "image_id": 530433,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "775d63ce3a06c3c9a89c2d1f9af8e2b8eae99004657d3d71909a68459ba840c2",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000533807.jpg",
+    "flickr_url": "http://farm4.staticflickr.com/3067/3017201634_a5c2829e35_z.jpg",
+    "image_id": 533807,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "063372bcfcc1549d714dff2059c795cf3540c6948630f12d2034a7a9d6b14e44",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000534763.jpg",
+    "flickr_url": "http://farm4.staticflickr.com/3019/2404917942_56063eee93_z.jpg",
+    "image_id": 534763,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "f0040bb236f08e9a18b0caef4fa08d8c3146834d543007b8a9903e8dceb39b5d",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000538198.jpg",
+    "flickr_url": "http://farm8.staticflickr.com/7055/6994550527_9c3a3fc7c5_z.jpg",
+    "image_id": 538198,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "d90918d99e18df35a209c5beba34825afe990c035907aaa3ee60811e1ed07268",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000541900.jpg",
+    "flickr_url": "http://farm5.staticflickr.com/4124/5170698605_d7f5f3e91a_z.jpg",
+    "image_id": 541900,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "8430ab05eab3fd4903cad4abc7047cf4f06b6f62cf17d2f5312e5d83ccff1105",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000544516.jpg",
+    "flickr_url": "http://farm9.staticflickr.com/8049/8446031438_044e046ff6_z.jpg",
+    "image_id": 544516,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "def9ef24a799d28548a0cee83cff91679a50e5b3022b99e494e983bd3f80928d",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000549560.jpg",
+    "flickr_url": "http://farm1.staticflickr.com/189/464331659_46c4d840aa_z.jpg",
+    "image_id": 549560,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "792e3554453e0099aaa4a545a28e0a2b7f115f051a0a3ca633ce544ab9139e22",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000555122.jpg",
+    "flickr_url": "http://farm9.staticflickr.com/8320/8061981052_282c879d2c_z.jpg",
+    "image_id": 555122,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "5f84b1275fd662235ceb014451262670642afbf6a859adcd92904a5c036fe182",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000555309.jpg",
+    "flickr_url": "http://farm1.staticflickr.com/223/454731187_3fece222ee_z.jpg",
+    "image_id": 555309,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "5ea7f049f08d713ad24dc60f8e2ac07c0f6a67f4a7a0453b9fdf3c099ca96795",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000558587.jpg",
+    "flickr_url": "http://farm9.staticflickr.com/8156/7658892942_a846a0a4d5_z.jpg",
+    "image_id": 558587,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "9472eeef0724fe5cbea2ef0896c2a466a3b88a2d0a0c0600bc1907fd460290cb",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000568725.jpg",
+    "flickr_url": "http://farm4.staticflickr.com/3515/3276326308_07cd7036ac_z.jpg",
+    "image_id": 568725,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "c32128b91088c8ceb9705e99245029776d1a06b53227991c6ae440644324b43e",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000571657.jpg",
+    "flickr_url": "http://farm8.staticflickr.com/7222/7198390356_308bff43d2_z.jpg",
+    "image_id": 571657,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "9032eb287dd8f3f8d665d8b0465552b348e5d210ab36d900e55e0773768f66a7",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000571865.jpg",
+    "flickr_url": "http://farm1.staticflickr.com/37/97685452_a7f22aa849_z.jpg",
+    "image_id": 571865,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "2b965b198ee271f8181e360e271edfde9e406aec076c57467c2e462ccc1c6cce",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000576085.jpg",
+    "flickr_url": "http://farm6.staticflickr.com/5469/6916138920_fba2f1424e_z.jpg",
+    "image_id": 576085,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "358a0504e390afde979db5869f1171ff6685b51d3d2dd37f7abb54121508b655",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000577035.jpg",
+    "flickr_url": "http://farm8.staticflickr.com/7052/7036277321_7a0365e442_z.jpg",
+    "image_id": 577035,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "b2bdde294e8cddf5ebedae534aafb12f522a5497fa3889e5e966532110b1bca5",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000578099.jpg",
+    "flickr_url": "http://farm5.staticflickr.com/4131/5069455066_6dd2d32de8_z.jpg",
+    "image_id": 578099,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "ac4c4e7b74f37e255a5ff54fb84be8c57b10bc43bd48c5afd66b1729b73f7eb4",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000580345.jpg",
+    "flickr_url": "http://farm9.staticflickr.com/8521/8529107819_5100742c82_z.jpg",
+    "image_id": 580345,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "002c926623d3e2926f55f1860d692a8df137f3a418eab6ea18e64f2529794fe9",
+    "split": "train2017"
+  },
+  {
+    "file_name": "000000581887.jpg",
+    "flickr_url": "http://farm3.staticflickr.com/2338/2121474444_4345f35f5a_z.jpg",
+    "image_id": 581887,
+    "license_name": "Attribution License",
+    "primary_class": "car",
+    "sha256": "bb6f73ab0f817d4c50f8d2ede34776eff462d23f7ad25fb2fdc27161db937a51",
+    "split": "train2017"
+  }
+]
