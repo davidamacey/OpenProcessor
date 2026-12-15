@@ -175,15 +175,39 @@ container, and every worker then shares it.
 The fixture raises when no database is reachable and never skips, so a green `-m db` run proves
 tests ran.
 
-**The seed server (opt-in, local runs).** `make test-seed-server` starts one durable PostgreSQL
+**The seed server (opt-in, local runs).** `make test-seed-server` starts one PostgreSQL
 (`docker/test/compose.seed.yml`, compose project `op-test-seed`, `127.0.0.1:4620`, data in the main
 checkout's `.claude/cache/test-seed-pg/`, shared by every worktree) that keeps the cached seed databases
 of the plan tests between runs. `make test-db` passes its URL as `OP_TEST_SEED_SERVER_URL` when the service
 is healthy, or uses the value you set; `make test-seed-warm` builds every seed and runs no test, so a
-morning run starts warm. `PYTHONPATH=tests python -m fixtures.seed_server url|status|reset` prints the URL, the cache
-size and both image ids, or drops every cached database (SQL only; deleting the folder is yours to do).
+morning run starts warm. `PYTHONPATH=tests python -m fixtures.seed_server url|status|reset|prune` prints the URL, the cache
+size and both image ids, drops every cached database (SQL only), or prunes (below).
 Unset, a run builds its seeds in its own server, the path CI takes. Port `OP_TEST_SEED_SERVER_PORT`
-changes 4620. Plan: `docs/design/db_test_speed_plan.md`.
+changes 4620. Plan: `docs/design/db_test_speed_plan.md`; the changes of plan 27 are these:
+
+- **Cold and warm.** A *cold* run finds no usable seed and builds every one; a *warm* run is a second run on the
+  same schema inside the age limit and copies them. A seed is used for 6 hours after it was built
+  (`SEED_MAX_AGE`: seeds write times relative to `now()`); a layered seed is as old as its parent. The size log
+  (`OP_TEST_DB_SIZE_LOG=<file>`) has one line per database with `hit` or `miss` and the seconds spent building
+  and copying, which is how a cold run is told from a warm one.
+- **Layered recipes.** `Seed(recipe, on=<Seed>)` builds from the parent seed's cached database, and the recipe
+  takes `(conn, parent_handle)`: a world shared by many modules is built once and each module adds its own rows.
+  The parent's database name is part of the child's key, so a parent that changed makes its children stale.
+- **File order.** The first file of each seed recipe starts first (`tests/fixtures/db_xdist_grouping.py`), then
+  the rest by `.test_durations_db` (`make test-db` passes `--durations-path .test_durations_db`;
+  `--store-durations --durations-path .test_durations_db` writes it).
+- **Prune and cap.** `make test-seed-prune` (also run by `make test-seed-server`) drops the seeds past the age
+  limit; over the cap (`OP_TEST_SEED_CACHE_GB`, default 110: 1.25 times the working set of about 86 GiB) also the
+  seeds of an older schema and then the least recently used; it sweeps orphans, then checkpoints so the WAL is
+  recycled. Run it after each round; between rounds the cache is then near empty.
+- **Not durable.** The seed server runs with `fsync` and `full_page_writes` off, as every worker server does
+  ([Non-Durable Settings](https://www.postgresql.org/docs/18/non-durability.html): safe against a crash of
+  PostgreSQL, not of the operating system), and `restart: "no"`. When a stopped server left its `postmaster.pid`
+  (it was killed, or the host crashed), `make test-seed-server` empties the data folder first
+  (`fixtures.seed_server forget-unclean`) and the cache is built again. `synchronous_commit` stays on: with it
+  off a `VACUUM` after a bulk load cannot mark pages all-visible.
+- **The offline tier** runs with `--dist worksteal` and one thread per numeric library (`OMP_NUM_THREADS`,
+  `MKL_NUM_THREADS`, `OPENBLAS_NUM_THREADS`) in the round.
 
 The chapter 2 gate (`scripts/validation/ch2_gate.sh`) runs the plan tests over a project it seeded
 into a database of its own. It sets `OP_CH2_SEED_DATABASE` to that database's name (the seed's

@@ -25,7 +25,7 @@ from typing import TYPE_CHECKING, Any
 import greenlet
 import psycopg
 import pytest
-from fixtures import seed_cache, seed_policy
+from fixtures import db_xdist_grouping, seed_cache, seed_policy
 from fixtures.seed_timeout import seed_setup_budget
 from psycopg import sql
 from sqlalchemy import create_engine, event
@@ -777,6 +777,7 @@ def _database_copy(
     server, template, secrets = request.getfixturevalue('_pg_template')
     worker = os.environ.get('PYTEST_XDIST_WORKER', 'main')
     handle: Mapping[str, Any] = {}
+    timing: seed_cache.CopyTiming | None = None
     if seed is None:
         name = f'op_t_{_RUN_ID}_{worker}_{next(_counter)}'
         # the run's template was read for its fingerprint: its backend may not have exited yet
@@ -793,7 +794,8 @@ def _database_copy(
         server = host.server
         name = seed_policy.copy_name(_RUN_ID, worker, next(_counter))
         with seed_setup_budget():
-            handle = host.cache.copy_into(seed, name)
+            copied = host.cache.copy_into(seed, name)
+        handle, timing = copied.handle, copied.timing
     database = PgDatabase(
         server, _settings_for(server, name, secrets), seed=MappingProxyType(dict(handle))
     )
@@ -803,9 +805,9 @@ def _database_copy(
         yield database
     finally:
         _PROTECTED.pop(name, None)
-        if log := os.environ.get(seed_cache.SIZE_LOG_ENV):
+        if log := os.environ.get(db_xdist_grouping.SIZE_LOG_ENV):
             seed_cache.append_size_line(
-                log, request.module.__name__, name, _database_size(server, name)
+                log, request.module.__name__, name, _database_size(server, name), timing
             )
         _run_as_super(
             server,

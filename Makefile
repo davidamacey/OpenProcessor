@@ -341,16 +341,24 @@ test-db: postgres-image ## Run the db tier (needs Docker for the test PostgreSQL
 	  seed_url="$$(PYTHONPATH=tests $(V)/python -m fixtures.seed_server url)"; \
 	fi; \
 	if [ -n "$$seed_url" ]; then export OP_TEST_SEED_SERVER_URL="$$seed_url"; fi; \
-	$(V)/python -m pytest tests/ -q -n $(DB_WORKERS) -m "$$($(V)/python scripts/test/tiers.py marker py-db)" --no-cov; rc=$$?; \
+	$(V)/python -m pytest tests/ -q -n $(DB_WORKERS) --durations-path .test_durations_db -m "$$($(V)/python scripts/test/tiers.py marker py-db)" --no-cov; rc=$$?; \
 	$(V)/python -m pytest tests/ -q -p no:xdist -m "$$($(V)/python scripts/test/tiers.py marker py-db-events)" --no-cov || rc=$$?; \
 	exit $$rc
 
 .PHONY: test-seed-server
-test-seed-server: postgres-image ## Start the persistent seed server (docker/test/compose.seed.yml, project op-test-seed, port 4620)
+test-seed-server: postgres-image ## Start the persistent seed server (docker/test/compose.seed.yml, project op-test-seed, port 4620); a data folder whose server stopped without finishing its shutdown is cleared first; then prunes by age (by cap too when no run is live)
 	mkdir -p $(SEED_DATA_DIR)
+	@if [ "$$(docker inspect --format '{{.State.Running}}' $(SEED_SERVER_CONTAINER) 2>/dev/null)" != true ]; then \
+	  PYTHONPATH=tests $(V)/python -m fixtures.seed_server forget-unclean $(SEED_DATA_DIR); \
+	fi
 	OP_TEST_SEED_DATA_DIR=$(SEED_DATA_DIR) OP_TEST_SEED_UID=$$(id -u) OP_TEST_SEED_GID=$$(id -g) \
 	  $(SEED_COMPOSE) up -d --wait --wait-timeout 180 seed-pg
+	PYTHONPATH=tests $(V)/python -m fixtures.seed_server prune --on-start
 	PYTHONPATH=tests $(V)/python -m fixtures.seed_server status
+
+.PHONY: test-seed-prune
+test-seed-prune: ## Clean the seed server between rounds: drop the seeds past the age limit (over the cap also the older base), sweep orphans, checkpoint so the WAL is recycled; SQL only
+	PYTHONPATH=tests $(V)/python -m fixtures.seed_server prune
 
 .PHONY: test-seed-warm
 test-seed-warm: test-seed-server ## Build every seed of the db tier on the seed server and run no test

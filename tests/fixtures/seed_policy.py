@@ -175,11 +175,12 @@ def base_name(key: str) -> str:
     return f'op_seed_base_{key[:16]}'
 
 
-def seed_name(recipe_id: str, key: str, files_hash: str) -> str:
-    return (
-        'op_seed_'
-        + hashlib.sha256(json.dumps([recipe_id, key, files_hash]).encode()).hexdigest()[:20]
-    )
+def seed_name(recipe_id: str, key: str, files_hash: str, parent: str = '') -> str:
+    """The database name of a seed. A layered seed (``parent`` is its parent's database name) is named by the
+    parent too, so a parent built again, under another name, leaves its children under names no lookup asks
+    for; a seed without a parent keeps the name it always had."""
+    parts = [recipe_id, key, files_hash, *([parent] if parent else [])]
+    return 'op_seed_' + hashlib.sha256(json.dumps(parts).encode()).hexdigest()[:20]
 
 
 def build_prefix(recipe_id: str, key: str) -> str:
@@ -221,6 +222,9 @@ class EntryRow:
     built_at: datetime
     last_used_at: datetime
     size_bytes: int
+    parent_db: str = ''
+    """The database this entry was built from when its seed is layered (``Seed.on``); empty for a seed built
+    from the migrated base."""
 
 
 @dataclass(frozen=True)
@@ -231,21 +235,80 @@ class RunRow:
     heartbeat_at: datetime
 
 
+def with_dependents(drop: Iterable[str], rows: Sequence[EntryRow]) -> list[str]:
+    """``drop`` and every entry built from one of them, at any depth, and every entry whose parent is not in
+    ``rows`` at all (a layered entry cannot outlive the database it was copied from)."""
+    names = {r.db_name for r in rows}
+    result = list(drop)
+    gone = set(result)
+    grew = True
+    while grew:
+        grew = False
+        for row in rows:
+            if (
+                row.db_name not in gone
+                and row.parent_db
+                and (row.parent_db in gone or row.parent_db not in names)
+            ):
+                result.append(row.db_name)
+                gone.add(row.db_name)
+                grew = True
+    return result
+
+
+def _drop_until_under_cap(
+    order: Iterable[EntryRow], alive: list[EntryRow], drop: list[str], cap_bytes: float
+) -> list[EntryRow]:
+    """Drop entries in ``order``, each with its dependents, until the total of ``alive`` fits ``cap_bytes``;
+    return what is left."""
+    for row in order:
+        if sum(r.size_bytes for r in alive) <= cap_bytes:
+            break
+        if all(r.db_name != row.db_name for r in alive):
+            continue  # already gone with its parent
+        gone = with_dependents([row.db_name], alive)
+        drop.extend(gone)
+        alive = [r for r in alive if r.db_name not in gone]
+    return alive
+
+
+def _past_the_age(
+    entries: list[EntryRow], now: datetime, max_age: timedelta
+) -> tuple[list[str], list[EntryRow]]:
+    """The names past ``max_age`` (oldest first) with their dependents, and the entries left."""
+    old = [
+        r.db_name for r in sorted(entries, key=lambda r: r.built_at) if now - r.built_at > max_age
+    ]
+    dropped = with_dependents(old, entries)
+    return dropped, [r for r in entries if r.db_name not in set(dropped)]
+
+
 def select_evictions(
     rows: Iterable[EntryRow], *, now: datetime, max_age: timedelta, cap_bytes: float
 ) -> list[str]:
     """Which entries to drop: those older than ``max_age`` first, then the least recently used while
-    the total of the rest is over ``cap_bytes``."""
-    ordered = sorted(rows, key=lambda r: r.built_at)
-    old = [r for r in ordered if now - r.built_at > max_age]
-    keep = [r for r in ordered if now - r.built_at <= max_age]
-    drop = [r.db_name for r in old]
-    total = sum(r.size_bytes for r in keep)
-    for row in sorted(keep, key=lambda r: r.last_used_at):
-        if total <= cap_bytes:
-            break
-        drop.append(row.db_name)
-        total -= row.size_bytes
+    the total of the rest is over ``cap_bytes``; a layered entry goes with its parent."""
+    drop, alive = _past_the_age(list(rows), now, max_age)
+    _drop_until_under_cap(sorted(alive, key=lambda r: r.last_used_at), alive, drop, cap_bytes)
+    return drop
+
+
+def select_prune(
+    rows: Iterable[EntryRow], *, now: datetime, max_age: timedelta, cap_bytes: float
+) -> list[str]:
+    """What ``make test-seed-prune`` drops: the entries past ``max_age``; then, only while the rest is over
+    ``cap_bytes``, the entries of every base but the one used most recently (a schema no run is on now),
+    and last the least recently used; a layered entry goes with its parent.
+
+    A run's own eviction (``select_evictions``) never takes the older base first: a second checkout on the
+    older schema may be running at that moment. The prune is the explicit clean-up between rounds."""
+    drop, alive = _past_the_age(list(rows), now, max_age)
+    if alive and sum(r.size_bytes for r in alive) > cap_bytes:
+        newest = max(alive, key=lambda r: r.last_used_at).base_key
+        by_use = sorted(alive, key=lambda r: r.last_used_at)
+        older = [r for r in by_use if r.base_key != newest]
+        alive = _drop_until_under_cap(older, alive, drop, cap_bytes)
+        _drop_until_under_cap(by_use, alive, drop, cap_bytes)
     return drop
 
 
@@ -267,6 +330,26 @@ def run_is_dead(
     if run.host == host:
         return not pid_alive(run.pid)
     return now - run.heartbeat_at > stale
+
+
+def prune_cap_bytes(
+    cap_bytes: float,
+    runs: Iterable[RunRow],
+    *,
+    on_start: bool,
+    now: datetime,
+    host: str,
+    pid_alive: Callable[[int], bool],
+    stale: timedelta = RUN_STALE,
+) -> float:
+    """The cap a prune applies. At a server start (``on_start``) with a live run in ``seed_runs`` only the age
+    rule applies (no cap): evicting a schema by size under a wave that is running would pull its seeds away.
+    ``make test-seed-prune`` keeps the cap."""
+    if on_start and any(
+        not run_is_dead(r, now=now, host=host, pid_alive=pid_alive, stale=stale) for r in runs
+    ):
+        return float('inf')
+    return cap_bytes
 
 
 def select_orphans(

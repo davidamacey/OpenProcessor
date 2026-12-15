@@ -7,7 +7,10 @@ against the code on 14 Dec 2026, `int/v080` at `b426208575`). Built and merged: 
 conversions of L4 to L7 (the `v8-db-*` lanes; some files stay on a local build, with reasons in their merge
 messages). Open: L9 (the commit-tier selection measurement), L8 (`scripts/dev/db_tier.py`, `make test-db-commit`,
 the wider `slow` marker and its list: none exists) and L10 (indexes after load, only if cold runs still miss the
-goal); the full-tier numbers come from the test round (plan 21).
+goal); the full-tier numbers come from the test round (plan 21). Plan 27 lane D1 (15 Dec 2026) added layered recipes
+(`Seed(recipe, on=...)`), one file per recipe first in the file order, per-module timings in the size log, `make
+test-seed-prune` with a 110 GiB cap, and a non-durable seed server (`fsync` and `full_page_writes` off, cleared after an
+unclean stop): where section 5.3 and 5.4 below say the server is durable, this paragraph replaces them.
 Owner's words on 12 Dec: "3 hours to run a database test is NOT something that is dev cycle or repeatable
 for a commit or PR, so this needs to be fixed properly; sounds like duplicated work and wasted time and
 computer."
