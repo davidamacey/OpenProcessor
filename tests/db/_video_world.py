@@ -7,8 +7,9 @@ from __future__ import annotations
 import uuid
 from typing import Any
 
-from _library9_frame import seeded_registry
+from _library9_frame import seed_planner, seeded_registry
 from _storage_seed import analyser
+from fixtures.seed_cache import Seed
 
 
 PHOTOS = 500_000
@@ -306,3 +307,14 @@ def _highlights(conn: Any, project: uuid.UUID, base: int) -> None:
         "'rubric_v1' FROM generate_series(1, %(n)s) v",
         {'p': project, 'base': base, 'n': VIDEOS, 'every': VIDEO_EVERY},
     )
+
+
+def seed_video_world(conn: Any) -> dict[str, str]:
+    """The recipe of the video world: every ``@seeded`` loader above, in order."""
+    return seed_planner(conn, SEEDED)
+
+
+VIDEO_WORLD_SEED = Seed(seed_video_world)
+"""The one seed of the video world. The cache keys a seed by its recipe function, so the modules that read
+this world set ``PG_MODULE_OWN_SEED = VIDEO_WORLD_SEED`` and share one stored database; ``pg_module_own``
+still gives each module its own copy to write to."""

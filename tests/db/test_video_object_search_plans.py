@@ -11,6 +11,7 @@ import test_video_plans as video_plans
 from _library9_frame import named
 from _library_seed import vacuum
 from _site_plan import assert_plan, explain, plan_of, plan_of_call
+from _video_world import VIDEO_WORLD_SEED
 
 
 pytestmark = pytest.mark.db
@@ -19,7 +20,7 @@ planner = video_plans.planner
 world = video_plans.world
 
 
-PG_MODULE_OWN_SEED = video_plans.VIDEO_WORLD_SEED
+PG_MODULE_OWN_SEED = VIDEO_WORLD_SEED
 
 _WHERE = ['s.trashed_at IS NULL', 'NOT s.locked']
 

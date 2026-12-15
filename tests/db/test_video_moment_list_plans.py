@@ -9,6 +9,7 @@ from __future__ import annotations
 import pytest
 import test_video_plans as video_plans
 from _site_plan import assert_statement_plan
+from _video_world import VIDEO_WORLD_SEED
 
 
 pytestmark = pytest.mark.db
@@ -17,7 +18,7 @@ planner = video_plans.planner
 world = video_plans.world
 
 
-PG_MODULE_OWN_SEED = video_plans.VIDEO_WORLD_SEED
+PG_MODULE_OWN_SEED = VIDEO_WORLD_SEED
 
 
 def test_the_person_moments_of_a_page_of_videos_read_the_tracks_by_the_primary_key_and_the_rest_by_key(

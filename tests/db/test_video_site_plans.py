@@ -15,6 +15,7 @@ import pytest
 import test_video_plans as video
 from _site_plan import assert_plan, plan_of, run_real
 from _storage_seed import analyser
+from _video_world import VIDEO_WORLD_SEED
 from fixtures.postgres import point_settings_at
 
 from src.db.repos import (
@@ -37,7 +38,7 @@ BIG = ('video_frames', 'video_captions', 'video_caption_text', 'library_videos',
 WHERE = ['s.trashed_at IS NULL', 'NOT s.locked']
 
 
-PG_MODULE_OWN_SEED = video.VIDEO_WORLD_SEED
+PG_MODULE_OWN_SEED = VIDEO_WORLD_SEED
 
 
 @pytest.fixture

@@ -13,6 +13,7 @@ import test_video_plans as video_plans
 from _library9_frame import named
 from _library_seed import vacuum
 from _site_plan import explain
+from _video_world import VIDEO_WORLD_SEED
 
 from src.db.repos import video_prompt_reads as reads
 from src.services.library.video import prompts_job
@@ -24,7 +25,7 @@ planner = video_plans.planner
 world = video_plans.world
 
 
-PG_MODULE_OWN_SEED = video_plans.VIDEO_WORLD_SEED
+PG_MODULE_OWN_SEED = VIDEO_WORLD_SEED
 
 
 @pytest.fixture(scope='module')
