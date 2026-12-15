@@ -21,7 +21,7 @@ from src.domain.job_failure import JobFailedError
 from src.schemas.curation.research_config import ClusterProfileBody
 from src.services.clustering import activation as activation_service, fill
 from src.services.clustering.partitions import PartitionSpace
-from src.services.clustering.run import RunRefused, run_partition
+from src.services.clustering.run import RunRefusedError, run_partition
 from src.services.embedding_spaces.resolve import embedding_space
 from src.services.jobs.service import start_job
 from src.services.projects.script_binding import resolve_project
@@ -119,7 +119,7 @@ async def _snapshot(ctx: JobContext, target: str) -> tuple[list[int], Any]:
     from src.services.curation.clustering import pool_snapshot
 
     if ctx.project_id is None:
-        raise RunRefused('cluster_run needs a project')
+        raise RunRefusedError('cluster_run needs a project')
     async with ctx.session() as session:
         if target == 'region_box':
             return await pool_snapshot.snapshot_boxes(session, ctx.project_id)
@@ -134,13 +134,13 @@ async def cluster_run(ctx: JobContext) -> dict[str, Any]:
     """
     try:
         return await _cluster_run(ctx)
-    except RunRefused as exc:
+    except RunRefusedError as exc:
         raise JobFailedError('run_refused', str(exc)) from exc
 
 
 async def _cluster_run(ctx: JobContext) -> dict[str, Any]:
     if ctx.project_id is None or ctx.project_slug is None:
-        raise RunRefused('cluster_run needs a project')
+        raise RunRefusedError('cluster_run needs a project')
     target = str(ctx.params['target'])
     level = str(ctx.params.get('level', 'class'))
     record = await resolve_project(ctx.project_slug)
@@ -211,7 +211,7 @@ async def _cluster_run(ctx: JobContext) -> dict[str, Any]:
 async def cluster_fill(ctx: JobContext) -> dict[str, Any]:
     """Fill the summaries of a partition a person activated and flip it to serving."""
     if ctx.project_id is None:
-        raise RunRefused('cluster_fill needs a project')
+        raise RunRefusedError('cluster_fill needs a project')
     partition_id = uuid.UUID(str(ctx.params['partition_id']))
     await ctx.progress(0, None, 'fill')
     status = await fill.fill_and_serve(async_session_factory(), ctx.project_id, partition_id)

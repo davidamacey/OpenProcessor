@@ -17,6 +17,7 @@ from src.config.region_state import RegionStatus
 from src.db.repos.results import ResultWrite
 from src.domain.region_boxes import (
     RegionBox,
+    box4,
     boxes_write_fields,
     derive_status,
     is_locked_box,
@@ -194,7 +195,7 @@ def plan_verify(
             stubs = [
                 RegionBox(
                     box_id=b.box_id,
-                    bbox_norm=b.bbox,  # type: ignore[arg-type]
+                    bbox_norm=box4(b.bbox),
                     state=new_state.get(b.box_id, b.state),
                 )
                 for b in boxes.values()

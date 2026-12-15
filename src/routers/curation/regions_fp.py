@@ -34,7 +34,7 @@ from src.routers.curation._region_row_models import RegionFpPage
 from src.routers.curation._region_status_models import RegionClusterList
 from src.schemas.curation.region_fp import RegionFpCentroidsStarted
 from src.services.clustering.region_fp import match_candidates
-from src.services.clustering.run import RunRefused
+from src.services.clustering.run import RunRefusedError
 from src.services.curation.region_box_page import rows_for_pairs, totals_wire
 from src.services.curation.region_fp_clusters import region_cluster_cards
 from src.services.jobs.service import start_job
@@ -193,7 +193,7 @@ async def suspected_false_positives(
         try:
             async with project_tx(session, project_id):
                 found = await match_candidates(session, project_id, store, threshold)
-        except RunRefused as exc:
+        except RunRefusedError as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
         subids = store.metadata.get('subids', [])
         scored = [

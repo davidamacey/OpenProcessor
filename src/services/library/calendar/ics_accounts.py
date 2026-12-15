@@ -35,6 +35,7 @@ if TYPE_CHECKING:
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
+    from src.schemas.curation.config_common import ErrorCode
     from src.schemas.curation.library_calendar import CalendarAccount
 
 logger = get_logger(__name__)
@@ -66,9 +67,9 @@ async def _inputs(
     return keep, now, (start.date(), stop.date())
 
 
-def _refused(code: str, message: str) -> Exception:
+def _refused(code: ErrorCode, message: str) -> Exception:
     status = 413 if code == 'ics_too_large' else 422
-    return rejection(status, code, message)  # type: ignore[arg-type]
+    return rejection(status, code, message)
 
 
 async def add_file(

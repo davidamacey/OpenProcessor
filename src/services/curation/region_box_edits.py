@@ -19,7 +19,7 @@ from pydantic import ValidationError
 from src.config.region_state import BOX_STATE_ROUTES
 from src.domain import claim_builders_region as regions
 from src.domain.claims import ClaimError
-from src.domain.region_boxes import RegionBox, RegionBoxWriteError, box_seq_floor
+from src.domain.region_boxes import RegionBox, RegionBoxWriteError, box4, box_seq_floor
 from src.domain.region_edit_rules import (
     BOX_MATCH_TOLERANCE,
     BoxEdit,
@@ -112,7 +112,7 @@ def shown_boxes(seen: Seen) -> list[RegionBox]:
     return [
         RegionBox(
             box_id=b.box_id,
-            bbox_norm=tuple(b.bbox),  # type: ignore[arg-type]
+            bbox_norm=box4(b.bbox),
             state=b.state,
             score=b.score,
             detector=b.detector,
@@ -242,9 +242,7 @@ def add_box_builder(bbox_norm: Sequence[float], *, text: str | None, op_id: str)
     def build(seen: Seen) -> Act:
         validate_bbox_norm(bbox_norm)
         shown = shown_boxes(seen)
-        edits = [BoxEdit(b.box_id) for b in shown] + [
-            BoxEdit(None, tuple(float(v) for v in bbox_norm), None, text)  # type: ignore[arg-type]
-        ]
+        edits = [BoxEdit(b.box_id) for b in shown] + [BoxEdit(None, box4(bbox_norm), None, text)]
         return _act(
             lambda: regions.put_regions(
                 seen.view,

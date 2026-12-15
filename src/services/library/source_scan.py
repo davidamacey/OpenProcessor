@@ -71,7 +71,7 @@ from src.tasks.runtime.context import JobResult
 
 if TYPE_CHECKING:
     import uuid
-    from collections.abc import Iterable, Sequence
+    from collections.abc import Callable, Iterable, Sequence
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -175,7 +175,7 @@ class Move:
     photo_keys: tuple[int, ...]
 
 
-def list_root(root: Root, should_stop: object) -> frozenset[str] | None:
+def list_root(root: Root, should_stop: Callable[[], bool]) -> frozenset[str] | None:
     """The keys of the files under ``root`` (blocking), or ``None`` when it is not a directory. A
     directory the walk could not read lists less; every key it then misses is confirmed by ``stat``."""
     if not root.path.is_dir():
@@ -185,7 +185,7 @@ def list_root(root: Root, should_stop: object) -> frozenset[str] | None:
         root.path,
         root.extensions,
         stats=WalkStats(),
-        should_stop=should_stop,  # type: ignore[arg-type]
+        should_stop=should_stop,
     ):
         try:
             keys.add(file_key(str(path)))

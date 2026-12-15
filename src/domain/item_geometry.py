@@ -11,13 +11,15 @@ from __future__ import annotations
 import math
 import struct
 from hashlib import blake2b, sha256
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 
 if TYPE_CHECKING:
     import uuid
     from collections.abc import Sequence
 
+
+ItemBoxCode = Literal['box_out_of_image', 'degenerate_box', 'box_too_small']
 
 NOT_AN_OBJECT = 'not_an_object'
 """The exclude reason of a person's soft delete: the box was never an object. The item stays a
@@ -32,7 +34,7 @@ class ItemBoxError(ValueError):
     """A drawn or edited box is refused. ``code`` is the API error code; ``fields`` are the
     extra values the error body carries (``min_side`` for ``box_too_small``)."""
 
-    def __init__(self, code: str, message: str, **fields: float) -> None:
+    def __init__(self, code: ItemBoxCode, message: str, **fields: float) -> None:
         super().__init__(message)
         self.code = code
         self.message = message

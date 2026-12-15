@@ -14,7 +14,7 @@ from src.core.exceptions import RequestRejectedError
 from src.db.session import async_session_factory
 from src.domain.job_failure import JobFailedError
 from src.services.clustering import region_fp_job
-from src.services.clustering.run import RunRefused
+from src.services.clustering.run import RunRefusedError
 from src.services.jobs.service import start_job
 
 
@@ -133,7 +133,7 @@ async def test_a_refusal_of_the_build_fails_the_job_as_run_refused(
     calls: list[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     async def refuse(_session: Any, _project: Any) -> dict[str, Any]:
-        raise RunRefused('the project has no primary box embedding space')
+        raise RunRefusedError('the project has no primary box embedding space')
 
     monkeypatch.setattr(region_fp_job, 'build_region_fp_centroids', refuse)
 
@@ -149,5 +149,5 @@ def test_the_handler_is_wrapped_as_cluster_run_is() -> None:
 
     source = inspect.getsource(region_fp_job.region_fp_centroids)
     assert 'try:' in source
-    assert 'except RunRefused' in source
+    assert 'except RunRefusedError' in source
     assert 'opensearch' not in inspect.getsource(region_fp_job)

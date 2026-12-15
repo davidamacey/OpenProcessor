@@ -8,6 +8,7 @@ is the sklearn slot, ``current_cuml`` the GPU one.
 from __future__ import annotations
 
 import io
+import pickle  # nosec B403 - names pickle.UnpicklingError only; the load itself is joblib on a blob this server wrote
 from typing import Any
 
 from src.clients.storage.roots import RootedStore, build_rooted_store
@@ -42,6 +43,20 @@ def serialize_reducer(reducer: Any) -> bytes:
     return buf.getvalue()
 
 
+# What unpickling a damaged or out-of-date blob raises (Python pickle docs: UnpicklingError, AttributeError,
+# EOFError, ImportError, IndexError; a changed class also gives TypeError or ValueError) and what the store raises.
+_UNREADABLE_BLOB = (
+    pickle.UnpicklingError,
+    AttributeError,
+    EOFError,
+    ImportError,
+    IndexError,
+    TypeError,
+    ValueError,
+    OSError,
+)
+
+
 def _deserialize_reducer(blob: bytes) -> Any:
     import joblib
 
@@ -71,6 +86,6 @@ def load_reducer(*, state_id: str) -> Any | None:
     try:
         with store.open_read(key) as handle:
             return _deserialize_reducer(handle.read())
-    except Exception as exc:
+    except _UNREADABLE_BLOB as exc:
         logger.warning('curation_umap_state_load_failed', key=key, error=str(exc))
         return None

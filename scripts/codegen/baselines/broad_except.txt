@@ -41,8 +41,6 @@ src/services/curation/autolabel/embed_stage.py	1	stage boundary: a failure is lo
 src/services/curation/bulk_ingest/runner.py	1	worker boundary: one bad batch is logged and recorded as failed items and never stops the run
 src/services/curation/bulk_ingest/s3_listing.py	1	collects the first error of every listing thread (incl. cancellation) and re-raises it after the pool joins
 src/services/curation/clustering/backend.py	2	optional GPU probe/cleanup: a failed cupy device-name probe reports -1/"GPU" and a failed pool free is logged; neither blocks clustering
-src/services/curation/clustering/embedding_reduce.py	1	tries alternate array conversion methods; any failure moves to the next
-src/services/curation/clustering/umap_state.py	1	unpickling a stored reducer can raise anything; a failed load means refit, logged
 src/services/curation/dataset_import/runner.py	1	chunk boundary: a failed chunk is recorded as a chunk_failed issue and the import continues
 src/services/curation/open_vocab_ingest.py	1	best-effort scheduling: any failure (config, store, drain start) must not fail the ingest, logged and returns False
 src/services/curation/ops_metrics_refresh.py	2	metrics refresh boundary: one bad project, chunk or tick is logged and must not stop the loop

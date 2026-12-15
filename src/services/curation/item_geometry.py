@@ -99,7 +99,7 @@ def checked_box(bbox: Sequence[float]) -> Box4:
     try:
         return validate_item_box(bbox)
     except ItemBoxError as exc:
-        raise RequestRejectedError(422, error_body(exc.code, exc.message, **exc.fields)) from exc  # type: ignore[arg-type]
+        raise RequestRejectedError(422, error_body(exc.code, exc.message, **exc.fields)) from exc
 
 
 def edit_builder(

@@ -9,7 +9,7 @@ import pytest
 
 from curation.region_cascade_helpers import CLASS_NAMES, _combined, _jpeg, _labeler
 from src.services.labeling.vlm_labeler import VlmLabeler
-from src.services.labeling.vlm_models import CombinedCrop, CombinedParseFailure, RegionCrop
+from src.services.labeling.vlm_models import CombinedCrop, CombinedParseFailureError, RegionCrop
 from src.services.labeling.vlm_reply_parse import _align_batch_entries
 
 
@@ -85,7 +85,7 @@ class TestCombinedSingle:
         ],
     )
     async def test_missing_or_garbled_visible_answer_is_a_parse_failure(self, content: str) -> None:
-        with pytest.raises(CombinedParseFailure):
+        with pytest.raises(CombinedParseFailureError):
             await _labeler(content).label_combined(
                 'c1', _jpeg(), class_names=CLASS_NAMES, region_bboxes_norm=[(0, 0, 1, 1)]
             )

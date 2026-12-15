@@ -20,7 +20,7 @@ from src.config.region_source import CANDIDATE_IMPORT
 from src.db.repos.results import ResultWrite
 from src.domain import claim_builders_import
 from src.domain.fold_locks import is_human_marker
-from src.domain.region_boxes import next_box_id
+from src.domain.region_boxes import box4, next_box_id
 from src.services.curation.ingest_index import IMPORT_ANALYSER_NAME
 from src.services.curation.item_doc import DetectedItem
 from src.services.curation.region_box_edits import same_box
@@ -28,6 +28,7 @@ from src.services.record.human import Act
 
 
 if TYPE_CHECKING:
+    from src.domain.fold_state import BoxState
     from src.services.curation.dataset_import.context import ImportContext
     from src.services.curation.dataset_import.scan import LabelBox
     from src.services.record.human import Seen
@@ -92,7 +93,7 @@ def region_write(
     if person_owns(seen):
         return RegionWrite(locked=True)
     view = seen.view
-    held = list(seen.fold.boxes)
+    held: list[BoxState | _Held] = list(seen.fold.boxes)
     wanted = (
         [(STANDALONE_BOX_ID, view.bbox)]
         if standalone
@@ -107,7 +108,7 @@ def region_write(
         if any(same_box(list(b.bbox), list(bbox)) for b in held):
             continue
         box_id = fixed_id or next_box_id(held, seq=0)
-        held.append(_Held(box_id, tuple(bbox)))  # type: ignore[arg-type]
+        held.append(_Held(box_id, box4(bbox)))
         state = 'accepted' if validated else 'proposed'
         written.append({'box_id': box_id, 'bbox_norm': list(bbox), 'state': state})
         if validated:
@@ -115,7 +116,7 @@ def region_write(
                 view,
                 import_id=ctx.import_id,
                 box_id=box_id,
-                bbox=tuple(bbox),  # type: ignore[arg-type]
+                bbox=box4(bbox),
                 state=state,
                 region_seq=seq,
                 op_id=op_id,

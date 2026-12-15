@@ -20,6 +20,7 @@ from src.db.repos.analysers import get_or_create_analyser
 from src.db.repos.items import lock_items
 from src.db.repos.region_fp_rows import item_box_rows
 from src.db.session import async_session_factory, project_tx
+from src.domain.region_boxes import box4
 from src.services.curation.assist.box_rows import read_item_boxes
 from src.services.curation.assist.chunk import ChunkOutcome
 from src.services.curation.image_serving import derived_photo
@@ -116,7 +117,7 @@ async def verify_chunk(
             verdicts_by_key.setdefault(source.item_key, []).append(
                 BoxVerdict(
                     box_id=box.box_id,
-                    bbox_norm=tuple(box.bbox),  # type: ignore[arg-type]
+                    bbox_norm=box4(box.bbox),
                     is_region=bool(verdict.is_region),
                     confidence=verdict.confidence,
                     reason=verdict.reason,

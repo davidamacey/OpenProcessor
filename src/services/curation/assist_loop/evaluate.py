@@ -273,7 +273,7 @@ class Evaluation:
     answers: dict[str, ClassAnswer] = dataclasses.field(default_factory=dict)
 
 
-class _Stop(Exception):  # noqa: N818  # a control-flow signal, not an error
+class _StopError(Exception):
     def __init__(self, unvisited: str | None) -> None:
         super().__init__(unvisited or 'stopped')
         self.unvisited = unvisited
@@ -359,10 +359,10 @@ class _Node:
         chunks = [missing[i : i + size] for i in range(0, len(missing), size)]
         reason = self.ec.budget.would_refuse(VLM, crops=len(missing), requests=len(chunks))
         if reason is not None:
-            raise _Stop(reason)
+            raise _StopError(reason)
         done = await gather_all([self._chunk(c, purpose) for c in chunks])
         if not all(done):
-            raise _Stop(None if self.ec.should_stop() else self.ec.budget.refused)
+            raise _StopError(None if self.ec.should_stop() else self.ec.budget.refused)
         await self._check_outage(missing)
 
     async def _check_outage(self, asked: list[str]) -> None:
@@ -415,7 +415,7 @@ async def evaluate_node(ec: EvalContext, node: NodeInput) -> Evaluation:
         return Evaluation(verdict=worker.verdict())
     try:
         verdict = await worker.run()
-    except _Stop as stop:
+    except _StopError as stop:
         return Evaluation(verdict=None, unvisited=stop.unvisited)
     record = node.record
     sampled = set(worker.answers()) | ((record.failed | worker.request_failed) & set(node.eligible))

@@ -414,12 +414,12 @@ def test_a_project_with_no_box_vectors_is_refused_not_served_as_empty(
     import contextlib
 
     from src.routers.curation import regions_fp
-    from src.services.clustering.run import RunRefused
+    from src.services.clustering.run import RunRefusedError
 
     _save_centroid(B)
 
     async def refuse(*_a: Any) -> Matches:
-        raise RunRefused('the project has no primary box embedding space')
+        raise RunRefusedError('the project has no primary box embedding space')
 
     monkeypatch.setattr(regions_fp, 'match_candidates', refuse)
     monkeypatch.setattr(regions_fp, 'project_tx', lambda *_a: contextlib.nullcontext())

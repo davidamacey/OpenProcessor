@@ -49,7 +49,7 @@ SIM_CHUNK = 20_000
 METHODS = ('ivf', 'minibatch_kmeans')
 
 
-class RunRefused(ValueError):  # noqa: N818 - a refusal, not a fault
+class RunRefusedError(ValueError):
     """The inputs cannot make a partition (too few vectors, an unknown method)."""
 
 
@@ -143,9 +143,9 @@ def _fit_minibatch(x: np.ndarray, k: int, seed: int) -> Fit:
 def fit_pool(method: str, x: np.ndarray, params: Mapping[str, Any], seed: int) -> Fit:
     """Fit ``method`` on unit-norm rows; deterministic for equal rows, params and seed."""
     if method not in METHODS:
-        raise RunRefused(f'unknown clustering method {method!r}')
+        raise RunRefusedError(f'unknown clustering method {method!r}')
     if len(x) < MIN_POOL:
-        raise RunRefused(f'{len(x)} vectors cannot make a partition')
+        raise RunRefusedError(f'{len(x)} vectors cannot make a partition')
     k = _k_for(method, len(x), params)
     return _fit_ivf(x, k, params, seed) if method == 'ivf' else _fit_minibatch(x, k, seed)
 
@@ -240,7 +240,7 @@ async def run_partition(
 ) -> RunOutcome:
     """Fit the pool and write the partition (status ``ready``) in the caller's transaction."""
     if len(keys) != len(vectors):
-        raise RunRefused('keys and vectors differ in length')
+        raise RunRefusedError('keys and vectors differ in length')
     started = time.perf_counter()
     pool_keys, x = canonical_pool(keys, vectors)
     fit = await asyncio.to_thread(fit_pool, method, x, params, seed)
@@ -330,7 +330,7 @@ __all__ = [
     'METHODS',
     'Fit',
     'RunOutcome',
-    'RunRefused',
+    'RunRefusedError',
     'canonical_pool',
     'fit_pool',
     'run_partition',

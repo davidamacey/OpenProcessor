@@ -155,24 +155,27 @@ def _extract_zip(archive: Path, dest: Path, budget: _Budget) -> None:
 
 def _extract_tar(archive: Path, dest: Path, budget: _Budget) -> None:
     try:
-        tf = tarfile.open(archive, mode='r:*')  # noqa: SIM115 - closed below
+        with tarfile.open(archive, mode='r:*') as tf:
+            _extract_tar_members(tf, dest, budget)
     except (tarfile.TarError, OSError) as exc:
         raise ArchiveInvalidError(f'corrupt tar: {exc}') from exc
-    with tf:
-        for member in tf:
-            if not (member.isreg() or member.isdir()):
-                raise ArchiveInvalidError(f'non-regular member: {member.name[:80]!r}')
-            target = _target(dest, member.name)
-            budget.add_member(len(target.relative_to(dest.resolve()).parts))
-            if member.isdir():
-                target.mkdir(parents=True, exist_ok=True)
-                continue
-            budget.add_file()
-            src = tf.extractfile(member)
-            if src is None:
-                raise ArchiveInvalidError(f'unreadable member: {member.name[:80]!r}')
-            with src:
-                _copy_limited(src, target, budget)
+
+
+def _extract_tar_members(tf: tarfile.TarFile, dest: Path, budget: _Budget) -> None:
+    for member in tf:
+        if not (member.isreg() or member.isdir()):
+            raise ArchiveInvalidError(f'non-regular member: {member.name[:80]!r}')
+        target = _target(dest, member.name)
+        budget.add_member(len(target.relative_to(dest.resolve()).parts))
+        if member.isdir():
+            target.mkdir(parents=True, exist_ok=True)
+            continue
+        budget.add_file()
+        src = tf.extractfile(member)
+        if src is None:
+            raise ArchiveInvalidError(f'unreadable member: {member.name[:80]!r}')
+        with src:
+            _copy_limited(src, target, budget)
 
 
 def safe_extract(archive: Path, dest: Path) -> tuple[int, int]:

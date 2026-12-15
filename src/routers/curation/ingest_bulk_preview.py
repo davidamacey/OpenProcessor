@@ -11,7 +11,7 @@ from __future__ import annotations
 import asyncio
 import threading
 from dataclasses import asdict
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 from fastapi import Request
 
@@ -135,9 +135,9 @@ async def _plan(
             return await asyncio.to_thread(list_s3, should_stop)
 
         return 's3', f's3://{s3.bucket}/{prefix}', extensions, run_s3
-    kind = 'folder' if body.folder is not None else 'manifest'
+    kind: Literal['folder', 'manifest'] = 'folder' if body.folder is not None else 'manifest'
     path = body.folder or body.manifest or ''
-    source = BulkSource(kind, path, extensions)  # type: ignore[arg-type]
+    source = BulkSource(kind, path, extensions)
 
     async def run_path(should_stop: Callable[[], bool]) -> PreviewResult:
         return await preflight.preview_source(
