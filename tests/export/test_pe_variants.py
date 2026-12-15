@@ -79,15 +79,53 @@ def test_the_converters_take_the_variant_and_the_buckets_from_the_command_line()
     )
     assert (args.variant, args.buckets, args.source_url) == (
         'PE-Core-S16-384',
-        (384, 256, 224),
+        ((384, 384), (256, 256), (224, 224)),
         None,
     )
     assert pe._parser().parse_args(['convert', 'x.pt', '--out', 'o', '--name', 'n']).buckets is None
     text = pe_text._parser().parse_args(['convert', 'x.pt', '--out', 'o', '--name', 'n'])
     assert text.source_url is None
-    for bad in ('', '224,', '0,224', '224,224', 'a'):
+    for bad in (
+        '',
+        '224,',
+        '0,224',
+        '224,224',
+        'a',
+        '192x',
+        'x256',
+        '192x256x3',
+        '0x32',
+        '224,224x224',
+    ):
         with pytest.raises(common.ConversionError):
             pe.parse_buckets(bad)
+
+
+def test_a_rectangular_bucket_parses_as_height_by_width() -> None:
+    from weights import pe
+
+    assert pe.parse_buckets('192x256') == ((192, 256),)
+    assert pe.parse_buckets('336,128x384,224') == ((336, 336), (128, 384), (224, 224))
+
+
+def test_buckets_are_written_as_a_side_or_height_and_width_and_read_back() -> None:
+    from weights import pe
+
+    shapes = ((336, 336), (128, 384), (224, 224))
+    forms = pe.bucket_forms(shapes)
+    assert forms == [336, [128, 384], 224]
+    assert pe.bucket_shapes(forms) == shapes
+
+
+def test_a_side_that_is_not_whole_patches_is_refused() -> None:
+    from types import SimpleNamespace
+
+    from weights import common, pe
+
+    model = SimpleNamespace(patch_size=14, transformer=SimpleNamespace(resblocks=[None]))
+    for bad in (((128, 380),), ((130, 384),), ((336, 336), (0, 14))):
+        with pytest.raises(common.ConversionError, match='whole numbers of patches of 14'):
+            pe.describe_model(model, bad)
 
 
 def test_the_engine_build_exports_the_variant_the_manifest_was_converted_from() -> None:
@@ -133,7 +171,7 @@ def test_the_upstream_tower_of_each_variant_describes_as_a_pe_model(
 
     module = pe.import_pe(CHECKOUT)
     model = module.VisionTransformer.from_config(variant, pretrained=False)
-    spec, tensors = pe.describe_model(model, buckets)
+    spec, tensors = pe.describe_model(model, tuple((b, b) for b in buckets))
     assert (spec['width'], spec['layers'], spec['heads'], spec['output_dim']) == (
         width,
         layers,

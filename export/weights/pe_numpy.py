@@ -92,11 +92,12 @@ def head_permutation(head_dim: int) -> list[int]:
     return [*range(0, head_dim, 2), *range(1, head_dim, 2)]
 
 
-def interpolate_grid(table: np.ndarray, g_out: int) -> np.ndarray:
-    """``[g_in * g_in, c]`` resampled to ``[g_out * g_out, c]`` as ``F.interpolate(bilinear,
-    align_corners=False)`` does: source coordinate ``(o + 0.5) * g_in / g_out - 0.5`` clamped at 0."""
+def interpolate_grid(table: np.ndarray, g_out: tuple[int, int]) -> np.ndarray:
+    """``[g_in * g_in, c]`` resampled to ``[gh * gw, c]``, ``g_out = (gh, gw)``, as ``F.interpolate(bilinear,
+    align_corners=False)`` does: source coordinate ``(o + 0.5) * g_in / size - 0.5`` clamped at 0, per axis."""
     g_in = round(len(table) ** 0.5)
-    if g_in == g_out:
+    gh, gw = g_out
+    if (g_in, g_in) == (gh, gw):
         return table
     grid = table.reshape(g_in, g_in, -1)
 
@@ -107,28 +108,28 @@ def interpolate_grid(table: np.ndarray, g_out: int) -> np.ndarray:
         first = np.minimum(source.astype(np.int64), g_in - 1)
         return first, np.minimum(first + 1, g_in - 1), (source - first).astype(_F32)
 
-    y0, y1, wy = axis(g_out)
-    x0, x1, wx = axis(g_out)
+    y0, y1, wy = axis(gh)
+    x0, x1, wx = axis(gw)
     wx_, wy_ = wx[None, :, None], wy[:, None, None]
     top = grid[y0][:, x0] * (1 - wx_) + grid[y0][:, x1] * wx_
     bottom = grid[y1][:, x0] * (1 - wx_) + grid[y1][:, x1] * wx_
-    return np.asarray((top * (1 - wy_) + bottom * wy_).reshape(g_out * g_out, -1), dtype=_F32)
+    return np.asarray((top * (1 - wy_) + bottom * wy_).reshape(gh * gw, -1), dtype=_F32)
 
 
-def rope_tables(spec: Spec, grid: int) -> tuple[np.ndarray, np.ndarray]:
-    """``(cos, sin)`` ``[tokens, head_dim]`` of the bucket, in the shipped half-split channel order.
+def rope_tables(spec: Spec, grid: tuple[int, int]) -> tuple[np.ndarray, np.ndarray]:
+    """``(cos, sin)`` ``[tokens, head_dim]`` of the bucket's ``(gh, gw)`` grid, in the shipped half-split channel order.
 
-    ``Rope2D.update_grid``: positions ``1..grid``, x-axis angles in the first half of the channels and
+    ``Rope2D.update_grid``: positions ``1..gw`` along the columns and ``1..gh`` down the rows, x-axis angles in the first half of the channels and
     y-axis angles in the second, each frequency repeated for its pair, the class token's angles zero.
     """
     head_dim = spec['width'] // spec['heads']
     dim = head_dim // 2
     freqs = 1.0 / spec['rope_theta'] ** (np.arange(0, dim, 2)[: dim // 2] / dim)
     pair = np.repeat(freqs, 2)
-    pos = np.arange(grid) + 1.0
-    x_angles = np.broadcast_to(pos[None, :, None] * pair, (grid, grid, dim))
-    y_angles = np.broadcast_to(pos[:, None, None] * pair, (grid, grid, dim))
-    angles = np.concatenate([x_angles, y_angles], axis=-1).reshape(grid * grid, head_dim)
+    gh, gw = grid
+    x_angles = np.broadcast_to((np.arange(gw) + 1.0)[None, :, None] * pair, (gh, gw, dim))
+    y_angles = np.broadcast_to((np.arange(gh) + 1.0)[:, None, None] * pair, (gh, gw, dim))
+    angles = np.concatenate([x_angles, y_angles], axis=-1).reshape(gh * gw, head_dim)
     angles = np.concatenate([np.zeros((1, head_dim)), angles])[:, head_permutation(head_dim)]
     return np.cos(angles).astype(_F64), np.sin(angles).astype(_F64)
 
@@ -241,17 +242,15 @@ class PeNumpy:
         )
 
     def run(self, image: np.ndarray) -> dict[str, np.ndarray]:
-        """One ``uint8`` image ``[3, S, S]`` to its stages: ``embedded`` and ``normed`` ``[tokens,
+        """One ``uint8`` image ``[3, H, W]`` (``H`` and ``W`` whole patches) to its stages: ``embedded`` and ``normed`` ``[tokens,
         width]``, ``block.<i>`` residual streams, ``pooled`` ``[width]`` and the L2-normalised
         ``embedding`` ``[output_dim]``."""
         s, t = self.spec, self.t
         w, p = s['width'], s['patch_size']
-        size = image.shape[-1]
-        grid = size // p
+        grid = (image.shape[-2] // p, image.shape[-1] // p)
+        gh, gw = grid
         x = ((image.astype(_F64) / _F64(255.0)) - _F64(0.5)) / _F64(0.5)
-        patches = (
-            x.reshape(3, grid, p, grid, p).transpose(1, 3, 0, 2, 4).reshape(grid * grid, 3 * p * p)
-        )
+        patches = x.reshape(3, gh, p, gw, p).transpose(1, 3, 0, 2, 4).reshape(gh * gw, 3 * p * p)
         tokens = (patches @ t['conv1.weight'].reshape(w, -1).T).astype(_F64)
         pos = t['positional_embedding']
         tokens = np.concatenate([t['class_embedding'][None], tokens]) + np.concatenate(
