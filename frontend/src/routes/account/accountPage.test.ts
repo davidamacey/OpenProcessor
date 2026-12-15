@@ -23,6 +23,16 @@ vi.mock('$lib/api_account', async (orig) => ({
   ...api,
 }));
 
+const sharing = vi.hoisted(() => ({
+  getNotifications: vi.fn(),
+  putNotifications: vi.fn(),
+  listGroups: vi.fn(),
+}));
+vi.mock('$lib/api_sharing', async (orig) => ({
+  ...(await orig<typeof import('$lib/api_sharing')>()),
+  ...sharing,
+}));
+
 import Page from './+page.svelte';
 
 const body = (el: HTMLElement) => q(el, 'account-body')!;
@@ -39,6 +49,9 @@ describe('account page', () => {
     api.listApiKeys.mockReturnValue(never());
     api.listActivity.mockReturnValue(never());
     api.getAuthStatus.mockResolvedValue({ methods: [] });
+    for (const f of Object.values(sharing)) f.mockReset();
+    sharing.getNotifications.mockReturnValue(never());
+    sharing.listGroups.mockReturnValue(never());
   });
 
   it('has a title; the sections and the way out belong to the settings layout', async () => {
@@ -102,6 +115,20 @@ describe('account page', () => {
         heading,
       ),
     );
+  });
+
+  it.each([
+    ['email', 'Email', 'getNotifications'],
+    ['groups', 'Groups', 'listGroups'],
+  ] as const)('the %s tab shows its sharing section', async (tab, heading, read) => {
+    api.getAccount.mockResolvedValue(account());
+    const el = open(`?tab=${tab}`);
+    await vi.waitFor(() =>
+      expect([...body(el).querySelectorAll('h2')].map((h) => h.textContent)).toContain(
+        heading,
+      ),
+    );
+    expect(sharing[read]).toHaveBeenCalled();
   });
 
   it('an unknown tab falls back to the profile', async () => {

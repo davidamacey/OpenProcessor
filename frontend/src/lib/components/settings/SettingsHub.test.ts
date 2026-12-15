@@ -63,13 +63,17 @@ describe('SettingsHub on a wide screen', () => {
     expect(labels).toEqual(
       expect.arrayContaining(['Profile', 'Sessions', 'Keyboard shortcuts', 'General']),
     );
+    expect(labels).toEqual(expect.arrayContaining(['Email', 'Groups']));
     expect(labels).not.toContain('Users');
+    expect(labels).not.toContain('Remote access');
   });
 
   it('adds Users and Audit log for an administrator, the same nav on every screen', () => {
     at('/admin/users', admin);
     const fromAdmin = navLabels(mount());
-    expect(fromAdmin).toEqual(expect.arrayContaining(['Users', 'Audit log']));
+    expect(fromAdmin).toEqual(
+      expect.arrayContaining(['Users', 'Audit log', 'Remote access']),
+    );
     document.body.innerHTML = '';
     at('/p/demo/settings/keyboard', admin);
     expect(navLabels(mount())).toEqual(fromAdmin);

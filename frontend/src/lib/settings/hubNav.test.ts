@@ -25,6 +25,7 @@ describe('hubGroups', () => {
     expect(admin.items.map((i) => [i.label, i.href])).toEqual([
       ['Users', '/admin/users'],
       ['Audit log', '/admin/audit'],
+      ['Remote access', '/admin/remote-access'],
     ]);
   });
 
@@ -34,6 +35,8 @@ describe('hubGroups', () => {
       g.flatMap((x) => x.items).find((i) => i.label === label)!.href;
     expect(href('Profile')).toBe('/account');
     expect(href('Sessions')).toBe('/account?tab=sessions');
+    expect(href('Email')).toBe('/account?tab=email');
+    expect(href('Groups')).toBe('/account?tab=groups');
     expect(href('Keyboard shortcuts')).toBe('/p/lib/settings/keyboard');
     expect(href('General')).toBe('/p/lib/settings');
   });
@@ -47,6 +50,12 @@ describe('hubGroups', () => {
     const g = hubGroups({ admin: true, slug: 'lib', sections: library, query: 'audit' });
     expect(items(g)).toEqual(['Audit log']);
     expect(titles(g)).toEqual(['Administration']);
+  });
+
+  it('a member is never offered Remote access', () => {
+    const g = hubGroups({ admin: false, slug: 'lib', sections: library, query: '' });
+    expect(items(g)).not.toContain('Remote access');
+    expect(items(g)).toEqual(expect.arrayContaining(['Email', 'Groups']));
   });
 
   it('finds an account tab by its words', () => {
@@ -67,6 +76,9 @@ describe('hubCurrent', () => {
     ['/account', '?tab=nonsense', 'account:profile'],
     ['/admin/users', '', 'admin:users'],
     ['/admin/audit', '', 'admin:audit'],
+    ['/admin/remote-access', '', 'admin:remote-access'],
+    ['/account', '?tab=email', 'account:email'],
+    ['/account', '?tab=groups', 'account:groups'],
     ['/p/lib/settings', '', 'general'],
     ['/p/lib/settings/models/vlm/x', '', 'models'],
   ])('%s%s', (path, search, id) => expect(hubCurrent(path, search)).toBe(id));

@@ -5,6 +5,8 @@ export const ACCOUNT_TABS = [
   { id: 'sign-in', label: 'Sign-in', keywords: 'password passkeys security two-factor' },
   { id: 'sessions', label: 'Sessions', keywords: 'devices signed in security' },
   { id: 'api-keys', label: 'API keys', keywords: 'tokens access developer' },
+  { id: 'email', label: 'Email', keywords: 'notifications sharing messages' },
+  { id: 'groups', label: 'Groups', keywords: 'family friends share people' },
   { id: 'locked-folder', label: 'Locked folder', keywords: 'pin private hidden' },
   { id: 'activity', label: 'Activity', keywords: 'history recent log' },
 ] as const;

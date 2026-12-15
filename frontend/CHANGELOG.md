@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Settings now has Email and Groups under Account (`/account?tab=email`, `/account?tab=groups`) and, for an administrator, Remote access (`/admin/remote-access`): the sharing email choices, the groups of people an album is shared with, and the server's remote-access checks.
+
 ### Changed
 
 - Unused locals, parameters and unreachable code fail `svelte-check` (`noUnusedLocals`, `noUnusedParameters`, `allowUnreachableCode: false`), and `knip --production` (`knip.production.jsonc`) reports exports only specs use. Removed with them: `hasAcceptedBox`, `dominantShareTitle`, `conditionAt`, `orderOf`, `rejectKeyGlyph`, `endpointForTab`, `putBatchRegions` and `unloadRefusalConfirmMessage`'s unused model argument. The test seams `resetDeploymentSlots`, `resetDeploymentProfileLoad`, `setNavigator`, `scopeGeneration`, `PALETTE_SIZE`, `PRIMARY_NAV` and `WORKSPACE_URL_KEYS` are tagged `@internal`.
