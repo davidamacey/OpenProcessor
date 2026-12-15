@@ -1,6 +1,6 @@
 /**
  * Regression coverage for the cross-origin region-thumbnail 404 bug
- * (2026-09-12 report): with `PUBLIC_TRITON_API_URL` set to a remote
+ * (2026-09-12 report): with `PUBLIC_API_URL` set to a remote
  * host, several call sites built region-thumbnail `<img src>` values as
  * bare relative region-thumbnail paths instead of
  * going through `apiBase`, so the browser resolved them against the
@@ -8,7 +8,7 @@
  *
  * `apiBase` (and therefore `getThumbUrl`/
  * `resolveApiUrl`) is computed once at module load from
- * `import.meta.env.PUBLIC_TRITON_API_URL`, so exercising the
+ * `import.meta.env.PUBLIC_API_URL`, so exercising the
  * non-empty-base case requires stubbing the env var, resetting the
  * module registry, and re-importing fresh — `vi.stubEnv` +
  * `vi.resetModules()` + a dynamic `import('./api')` per test.
@@ -24,7 +24,7 @@ afterEach(() => {
 });
 
 async function loadApiWithRemoteBase() {
-  vi.stubEnv('PUBLIC_TRITON_API_URL', REMOTE_BASE);
+  vi.stubEnv('PUBLIC_API_URL', REMOTE_BASE);
   vi.resetModules();
   const mod = await import('./api');
   // A fresh module instance has its own scopeHolder — seed it the same
@@ -54,8 +54,8 @@ describe('resolveApiUrl', () => {
     expect(resolveApiUrl('http://other-host/x')).toBe('http://other-host/x');
   });
 
-  it('is a plain no-op prefix (empty apiBase) when PUBLIC_TRITON_API_URL is unset', async () => {
-    vi.stubEnv('PUBLIC_TRITON_API_URL', '');
+  it('is a plain no-op prefix (empty apiBase) when PUBLIC_API_URL is unset', async () => {
+    vi.stubEnv('PUBLIC_API_URL', '');
     vi.resetModules();
     const { resolveApiUrl, API_PREFIX } = await import('$lib/api');
     expect(resolveApiUrl(`${API_PREFIX}/crops/abc/region_thumbnail`)).toBe(

@@ -4,8 +4,7 @@
  * hand-assemble `/p/...`: links and `goto()`s go through `projectHref()`
  * (wrapped in SvelteKit's `resolve()` at the call site, which the
  * `svelte/no-navigation-without-resolve` lint rule requires), the
- * switcher through `switchProjectHref()`, and the `/` + legacy bare-path
- * redirects through `legacyRedirectTarget()`.
+ * switcher through `switchProjectHref()`.
  */
 
 import { ProjectNotSelectedError } from '$lib/api';
@@ -281,24 +280,6 @@ export function switchProjectHref(
   for (const k of PROJECT_LOCAL_PARAMS) params.delete(k);
   const q = params.toString();
   return `/p/${encodeURIComponent(toSlug)}/${section}${q ? `?${q}` : ''}`;
-}
-
-/**
- * The redirect for `/` and the legacy bare paths (`/classes?x=1`,
- * `/export`, ...): the same path under `/p/<defaultSlug>`, query
- * string kept. `/` goes to the default section. `null` when the first
- * segment isn't a project section (the caller answers 404).
- */
-export function legacyRedirectTarget(
-  pathname: string,
-  search: string,
-  defaultSlug: string,
-): string | null {
-  const parts = pathname.split('/').filter(Boolean);
-  const slug = encodeURIComponent(defaultSlug);
-  if (parts.length === 0) return `/p/${slug}/${DEFAULT_SECTION}${search}`;
-  if (!isSection(parts[0]!)) return null;
-  return `/p/${slug}/${parts.join('/')}${search}`;
 }
 
 /** The section of a `/p/<slug>/<section>/...` pathname, if any. */

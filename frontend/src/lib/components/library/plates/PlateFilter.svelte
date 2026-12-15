@@ -12,6 +12,7 @@
   import { getLibrarySettings } from '$lib/api_librarySettings';
   import { plateTextWords as words } from '$lib/plateText/wordsStore.svelte';
   import { plateSwitch } from '$lib/library/plateSwitch';
+  import { TEXT_MATCHES } from '$lib/types_itemFilter';
   import { onMount } from 'svelte';
 
   interface Props {
@@ -19,9 +20,6 @@
     onchange: (filter: LibraryFilter) => void;
   }
   let { filter, onchange }: Props = $props();
-
-  /** The match kinds in the order the wire lists them: the whole plate first. */
-  const MATCHES = ['exact', 'fragment', 'fuzzy'] as const;
 
   let on = $state(false);
   // The box follows the address (a chip taken out empties it) until the person types.
@@ -84,7 +82,7 @@
           onchange={(e) => (matchPick = e.currentTarget.value)}
           data-testid="plate-filter-match"
         >
-          {#each MATCHES as id (id)}
+          {#each TEXT_MATCHES as id (id)}
             <option value={id}>{words.match(id).label}</option>
           {/each}
         </select>

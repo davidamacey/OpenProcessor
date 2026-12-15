@@ -41,8 +41,7 @@ LIBRARY_ENV = 'OP_CROPWRIGHT_LIVE_LIBRARY_PROJECT'
 WORKSPACE_ENV = 'OP_CROPWRIGHT_LIVE_PROJECT'
 RESERVED_LIBRARY = 'core'
 
-# What a redirect-only route is opened as, and where it must end up.
-LEGACY_PROBE = '/dashboard'
+# The probe that opens a library screen no route names.
 NO_SUCH_SCREEN = '/library/no-such-screen'
 
 GetJson = Callable[[str], Any]
@@ -221,6 +220,7 @@ VIDEO_PAGE_TEST = 'e2e/live/test_live_video_page.py'
 # Routes the read-only sweep never opens, with the reason shown for the skip: no list route can name
 # an id for them, or the screen writes when it opens and a writes-tier test covers it.
 _NOT_OPENED = {
+    '/[...unmatched]': 'it answers 404 for every address no screen names, and shows no screen',
     '/setup/[token]': (
         'no list route: a setup link exists only after an admin made one, and opening it spends it '
         '(the accounts tests of the gate open one)'
@@ -274,8 +274,8 @@ def _resolve_one(
     others: list[_Scope],
     projects: dict[str, Any],
 ) -> LiveRoute:
-    if route in ('/', '/[...legacy]'):
-        return LiveRoute(route, '/' if route == '/' else LEGACY_PROBE, redirects_to='/p/')
+    if route == '/':
+        return LiveRoute(route, '/', redirects_to='/p/')
     if route in _NOT_OPENED:
         return LiveRoute(route, None, False, _NOT_OPENED[route])
     if route in _PUBLIC_IDS:

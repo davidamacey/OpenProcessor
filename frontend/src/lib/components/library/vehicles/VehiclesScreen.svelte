@@ -24,6 +24,7 @@
   import { structuredDetail } from '$lib/api_errors';
   import type { SortOption, Vehicle } from '$contracts/ts/libraryWire';
   import { getVehicles, type VehicleMatch } from '$lib/api_libraryVehicles';
+  import { TEXT_MATCHES } from '$lib/types_itemFilter';
   import { plateTextWords as words } from '$lib/plateText/wordsStore.svelte';
   import { resolve } from '$app/paths';
   import { filterQuery, libraryHref } from '$lib/library/libraryUrl';
@@ -45,7 +46,6 @@
   let picked = $state<string | null>(null);
   let servedSorts = $state<readonly SortOption[]>([]);
   /** The match kinds in the order the wire lists them: the whole plate first. */
-  const MATCHES: readonly VehicleMatch[] = ['exact', 'fragment', 'fuzzy'];
   let match = $state<VehicleMatch>('exact');
   let appliedMatch = $state<VehicleMatch>('exact');
   let offSentence = $state<string | null>(null);
@@ -178,7 +178,7 @@
             bind:value={match}
             data-testid="vehicles-match"
           >
-            {#each MATCHES as id (id)}
+            {#each TEXT_MATCHES as id (id)}
               <option value={id}>{words.match(id).label}</option>
             {/each}
           </select>

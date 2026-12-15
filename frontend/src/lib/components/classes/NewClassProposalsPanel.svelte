@@ -19,8 +19,7 @@
      the same cohort /review's "New Class Proposals" tab pages one crop
      at a time. Absent (not shown as an error banner) while nothing has
      loaded yet or the pool is empty; shown as an inline error when the
-     backend genuinely failed (e.g. the opensearch aggregation 500 seen
-     live), never a page-breaking crash. -->
+     backend genuinely failed (e.g. a 500 from the aggregate query), never a page-breaking crash. -->
 {#if p.proposalsLoading}
   <div class="surface mt-4 p-4 text-meta text-fg-3">Loading proposals…</div>
 {:else if p.proposalsError}

@@ -138,6 +138,10 @@
       "was": "removed: the video tracker is one profile file; OP_VIDEO_TRACKER_PROFILE names a shipped profile or a file, and the shipped sort and previous profiles are the old sort tracker and previous tracking rules"
     },
     {
+      "name": "PUBLIC_TRITON_API_URL",
+      "was": "renamed to PUBLIC_API_URL"
+    },
+    {
       "name": "SEGMENTER_COMPILE",
       "was": "removed: the segmenter is native Rust; there is no torch.compile"
     },

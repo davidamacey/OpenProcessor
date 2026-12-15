@@ -183,10 +183,7 @@ def test_the_not_proxied_set_is_the_namespaces_of_the_nginx_edge() -> None:
     conf = (Path(__file__).resolve().parents[2] / 'frontend' / 'nginx.conf').read_text('utf-8')
     found = re.search(r'location ~ \^/\(([^)]*)\)\(/\|\$\)\|\^__API_PREFIX__\$', conf)
     assert found
-    core = set(found.group(1).split('|'))
-    ingest = re.search(r'location ~ \^/\(([^)]*)\)\(/\|\$\) \{\s*if \(\$http_sec_fetch_mode', conf)
-    assert ingest
-    assert core | set(ingest.group(1).split('|')) == wire.NOT_PROXIED
+    assert set(found.group(1).split('|')) == wire.NOT_PROXIED
     assert wire.not_proxied('/detect')
     assert wire.not_proxied('/v1/analyze')
     assert not wire.not_proxied('/curation/projects')

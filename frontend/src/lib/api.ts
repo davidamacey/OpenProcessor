@@ -33,8 +33,8 @@ import type { MaintenanceState } from '$contracts/ts/libraryWire';
 // at build time and overridable via the docker-entrypoint shim).
 // Empty default: in Docker the labeler's nginx proxies {API_PREFIX}/* to the
 // backend on the same docker network. Relative URLs work from any LAN IP / VPN client.
-// For local `npm run dev` outside Docker, set PUBLIC_TRITON_API_URL=http://localhost:4603 in .env.
-const RAW_BASE = (import.meta.env?.PUBLIC_TRITON_API_URL as string | undefined) ?? '';
+// For local `npm run dev` outside Docker, set PUBLIC_API_URL=http://localhost:4603 in .env.
+const RAW_BASE = (import.meta.env?.PUBLIC_API_URL as string | undefined) ?? '';
 
 export const apiBase: string = RAW_BASE.replace(/\/+$/, '');
 
@@ -254,7 +254,7 @@ async function sleep(ms: number, signal?: AbortSignal): Promise<void> {
  * The backend intentionally emits relative `{API_PREFIX}/...` URLs in API
  * response bodies (e.g. `region_thumbnail_url`, `representative_thumb_urls`)
  * so the same payload works both same-origin (production nginx proxy,
- * empty `apiBase`) and cross-origin (a remote `PUBLIC_TRITON_API_URL`).
+ * empty `apiBase`) and cross-origin (a remote `PUBLIC_API_URL`).
  * Resolving those against `apiBase` is the client's job — every render
  * site that puts a server-supplied URL into an `<img src>` must go
  * through this function first.

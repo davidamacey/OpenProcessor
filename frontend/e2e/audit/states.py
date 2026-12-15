@@ -79,7 +79,7 @@ STEP_TIMEOUT_MS = 15_000
 SETTLE_MS = 800
 
 # Routes that only redirect; they show no screen of their own.
-_REDIRECT_ONLY = frozenset({'/', '/[...legacy]', '/p/[project]'})
+_REDIRECT_ONLY = frozenset({'/', '/p/[project]'})
 
 Serve = Callable[[Any], None]
 Reveal = Callable[[Any], None]

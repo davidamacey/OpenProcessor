@@ -43,7 +43,7 @@ export function createNewClassProposalsController() {
     try {
       proposalsSummary = await getNewClassProposalsSummary();
     } catch (e) {
-      // Observed live: this aggregate can 500 on an opensearch outage even
+      // Observed live: this aggregate can 500 on a database outage even
       // while the rest of /classes works fine — degrade to an inline error
       // rather than breaking the page.
       proposalsError = apiErrorText(e);

@@ -3,7 +3,7 @@ import {
   calendarSignInTarget,
   signInReturnOf,
 } from '$components/library/calendar/signIn';
-import { legacyRedirectTarget } from '$lib/projectPaths';
+import { DEFAULT_SECTION } from '$lib/projectPaths';
 import { planSignInHome } from '$lib/projects/signInHome';
 import { projectsStore } from '$stores/projects.svelte';
 import type { PageLoad } from './$types';
@@ -31,5 +31,5 @@ export const load: PageLoad = async ({ parent, url }) => {
   const target = projectsStore.defaultProject;
   if (!target) redirect(307, '/projects');
   const search = returned ? '' : url.search;
-  redirect(307, legacyRedirectTarget('/', search, target.slug)!);
+  redirect(307, `/p/${encodeURIComponent(target.slug)}/${DEFAULT_SECTION}${search}`);
 };

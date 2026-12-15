@@ -1,6 +1,6 @@
 /**
  * The route loads that carry the active project in the URL path:
- * `/` and the legacy bare paths redirect under `/p/<served default>`
+ * `/` redirects under `/p/<served default>`
  * with the query string kept, and `/p/[project]`'s layout resolves the
  * slug — selecting it (moving `scoped()`) only when the server lists it
  * as selectable.
@@ -12,8 +12,8 @@ import { projectsStore } from '$stores/projects.svelte';
 import { capabilitiesStore } from '$stores/capabilities.svelte';
 import { testCapabilities } from '$lib/test/fixtures/capabilities';
 import { testProject } from '$lib/test/fixtures/projects';
+import { load as unmatchedLoad } from './[...unmatched]/+page';
 import { load as rootLoad } from './+page';
-import { load as legacyLoad } from './[...legacy]/+page';
 import { load as projectLayoutLoad } from './p/[project]/+layout';
 
 const DEFAULT = testProject({ slug: 'default', prefix: API_PREFIX, is_default: true });
@@ -66,7 +66,7 @@ afterEach(() => {
   projectsStore.select(DEFAULT);
 });
 
-describe('/ and the legacy bare paths', () => {
+describe('/', () => {
   it('/ goes to the served default project, query kept, when the person has no library', async () => {
     projectsStore.list = [DEFAULT, ALPHA, WIP];
     const r = await outcome(() => call(rootLoad, { url: new URL('http://x/?a=1') }));
@@ -174,51 +174,19 @@ describe('/ and the legacy bare paths', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
-  it('a bare section path keeps its sub-path and query', async () => {
-    const r = await outcome(() =>
-      call(legacyLoad, { url: new URL('http://x/classes?tab=regions&crop_id=c1') }),
-    );
-    expect(r).toEqual({
-      location: '/p/default/classes?tab=regions&crop_id=c1',
-      status: 307,
-    });
-    const nested = await outcome(() =>
-      call(legacyLoad, { url: new URL('http://x/workspace?view=clusters') }),
-    );
-    expect(nested.location).toBe('/p/default/workspace?view=clusters');
-  });
-
-  it('the retired page paths are the 404', async () => {
-    for (const path of [
-      '/clusters',
-      '/clusters/12',
-      '/review',
-      '/review?tab=all',
-      '/map',
-      '/audit',
-      '/label-ops',
-      '/near-duplicates',
-    ]) {
+  it('an address no screen names is a 404, the old bare section paths included', async () => {
+    for (const path of ['/classes', '/workspace?view=clusters', '/nope']) {
       const r = await outcome(() =>
-        call(legacyLoad, { url: new URL(`http://x${path}`) }),
+        call(unmatchedLoad, { url: new URL(`http://x${path}`) }),
       );
       expect(r).toEqual({ status: 404 });
     }
   });
 
-  it('anything else is a 404', async () => {
-    const r = await outcome(() => call(legacyLoad, { url: new URL('http://x/nope') }));
-    expect(r).toEqual({ status: 404 });
-  });
-
-  it('with nothing selectable, both go to the project list', async () => {
+  it('with nothing selectable, it goes to the project list', async () => {
     projectsStore.list = [WIP];
     expect(
       (await outcome(() => call(rootLoad, { url: new URL('http://x/') }))).location,
-    ).toBe('/projects');
-    expect(
-      (await outcome(() => call(legacyLoad, { url: new URL('http://x/classes') })))
-        .location,
     ).toBe('/projects');
   });
 });

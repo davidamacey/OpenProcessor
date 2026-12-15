@@ -8,7 +8,6 @@ import {
   backLabel,
   backTo,
   defaultSectionFor,
-  legacyRedirectTarget,
   sectionRedirect,
   sectionsOf,
   navGroupsFor,
@@ -79,27 +78,6 @@ describe('switchProjectHref', () => {
   it('lands on the default section outside a project', () => {
     expect(switchProjectHref(url('/projects'), 'beta')).toBe('/p/beta/dashboard');
     expect(switchProjectHref(url('/p/alpha'), 'beta')).toBe('/p/beta/dashboard');
-  });
-});
-
-describe('legacyRedirectTarget', () => {
-  it('sends / to the default section, query kept', () => {
-    expect(legacyRedirectTarget('/', '', 'default')).toBe('/p/default/dashboard');
-    expect(legacyRedirectTarget('/', '?x=1', 'd')).toBe('/p/d/dashboard?x=1');
-  });
-
-  it('moves a bare section path under the default project, query kept', () => {
-    expect(legacyRedirectTarget('/classes', '?x=1&crop_id=c1', 'default')).toBe(
-      '/p/default/classes?x=1&crop_id=c1',
-    );
-    expect(legacyRedirectTarget('/workspace', '?view=clusters', 'default')).toBe(
-      '/p/default/workspace?view=clusters',
-    );
-  });
-
-  it('answers null for anything that is not a project section', () => {
-    expect(legacyRedirectTarget('/nope', '', 'default')).toBeNull();
-    expect(legacyRedirectTarget('/p', '', 'default')).toBeNull();
   });
 });
 

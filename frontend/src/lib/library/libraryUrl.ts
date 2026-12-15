@@ -6,6 +6,7 @@
 import type { LibraryFilter } from '$contracts/ts/libraryWire';
 import { NO_FILTER } from '$lib/library/timelineStore.svelte';
 import { projectHref } from '$lib/projectPaths';
+import { TEXT_MATCHES } from '$lib/types_itemFilter';
 
 /** The URL key of the object classes a list is narrowed to (repeated, one per class). */
 const CLASS_KEY = 'class';
@@ -54,8 +55,6 @@ const RULE_KEY = 'rule';
 const TEXT_KEY = 'plate_text';
 const TEXT_MATCH_KEY = 'plate_text_match';
 const TO_CHECK_KEY = 'plate_text_to_check';
-/** The match kinds of a text search the address may name (the wire's `PlateMatch`). */
-const TEXT_MATCHES = ['exact', 'fragment', 'fuzzy'];
 
 type ParamsIn = Pick<URLSearchParams, 'get' | 'getAll'>;
 
@@ -90,7 +89,8 @@ function textOf(
   const match = params.get(TEXT_MATCH_KEY);
   return {
     plate_text: text,
-    plate_text_match: text && match && TEXT_MATCHES.includes(match) ? match : null,
+    plate_text_match:
+      text && match && (TEXT_MATCHES as readonly string[]).includes(match) ? match : null,
     plate_text_to_check: params.get(TO_CHECK_KEY) === 'true' ? true : null,
   };
 }

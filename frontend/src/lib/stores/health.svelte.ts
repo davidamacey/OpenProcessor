@@ -5,7 +5,7 @@
  * alongside it to keep `regionProfileStore` (and any other project
  * facts) fresh (P1 projects cutover — see CLAUDE.md "Health split").
  * The notice only ever reflects the global read: a project-scoped outage
- * (e.g. this project's OpenSearch indexes) shouldn't have to also poll
+ * (e.g. this project's records) shouldn't have to also poll
  * a second global-shaped source for "is the API up at all".
  *
  * Polling auto-stops when the tab is hidden (Page Visibility API) and
