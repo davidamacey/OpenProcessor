@@ -64,6 +64,7 @@ __all__ = [
     'as_app',
     'binds_settings',
     'buffers_touched',
+    'explain_in',
     'refuses_spill',
     'rows_read',
     'scanned',
@@ -177,19 +178,24 @@ def as_app(
     *,
     role: str = APP_ROLE,
     actor: int | None = None,
+    settings: Mapping[str, str] | None = None,
 ) -> Iterator[psycopg.Connection[Any]]:
     """``conn`` (a superuser) as the application role in a scope-bound, rolled-back transaction.
 
-    ``actor`` is the ``user_key`` of the person the transaction acts for; ``None`` is the system."""
+    ``actor`` is the ``user_key`` of the person the transaction acts for; ``None`` is the system. ``settings``
+    are set last, over the role's own (a planner cost constant, to prove a plan holds on a server that is not
+    tuned like the product's)."""
     with conn.transaction(force_rollback=True):
         scope = (
             ('deployment', None) if project is None else ('project', str(uuid.UUID(str(project))))
         )
         conn.execute(_BIND, (*scope, 'system' if actor is None else 'user', actor))
-        settings = [r[0] for r in conn.execute(_ROLE_SETTINGS, (APP_ROLE,)).fetchall()]
+        role_settings = [r[0] for r in conn.execute(_ROLE_SETTINGS, (APP_ROLE,)).fetchall()]
         conn.execute(sql.SQL('SET LOCAL ROLE {}').format(sql.Identifier(role)))
-        for setting in settings:
+        for setting in role_settings:
             name, _, value = setting.partition('=')
+            conn.execute('SELECT set_config(%s, %s, true)', (name, value))
+        for name, value in (settings or {}).items():
             conn.execute('SELECT set_config(%s, %s, true)', (name, value))
         yield conn
 
@@ -209,13 +215,20 @@ def app_explain(
     project: uuid.UUID | str | None = None,
     role: str = APP_ROLE,
     actor: int | None = None,
+    settings: Mapping[str, str] | None = None,
 ) -> _Rows:
     """``conn.execute(statement, params)`` as the application role (see the module docstring); the
     statement is an ``EXPLAIN``, and its plan must have no ``JIT`` section."""
-    _record_coverage(conn, statement)
-    with as_app(conn, project, role=role, actor=actor) as app:
-        cursor = app.execute(statement, params)
-        rows = cursor.fetchall() if cursor.description else []
+    with as_app(conn, project, role=role, actor=actor, settings=settings) as app:
+        return explain_in(app, statement, params)
+
+
+def explain_in(app: psycopg.Connection[Any], statement: Any, params: Any = None) -> _Rows:
+    """``app.execute(statement, params)`` on the connection :func:`as_app` yielded, for a test that sets up
+    objects of the transaction (a temporary table) before the plan; same checks as :func:`app_explain`."""
+    _record_coverage(app, statement)
+    cursor = app.execute(statement, params)
+    rows = cursor.fetchall() if cursor.description else []
     check_no_jit(rows, statement)
     return _Rows(rows)
 

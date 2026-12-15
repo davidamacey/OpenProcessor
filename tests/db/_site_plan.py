@@ -52,8 +52,16 @@ from typing import TYPE_CHECKING, Any, NamedTuple
 
 import psycopg
 import pytest
-from _app_plan import app_explain, app_plan_with_bodies, binds_settings, rows_read
-from _library9_frame import LIBRARY_TABLES, explain, library_frame, seed_library
+from _app_plan import (
+    APP_ROLE,
+    app_explain,
+    app_plan_with_bodies,
+    as_app,
+    binds_settings,
+    explain_in,
+    rows_read,
+)
+from _library9_frame import LIBRARY_TABLES, library_frame, psycopg_style, seed_library
 from _library_extras_seed import seed_extras
 from fixtures.seed_cache import Seed
 from psycopg.types.json import Jsonb
@@ -77,7 +85,7 @@ from src.services.library import query
 
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator, Iterator
+    from collections.abc import AsyncIterator, Iterator, Mapping
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -110,12 +118,101 @@ def _plan_text(
     actor: int | None = None,
     *,
     small: bool = False,
+    analyze: bool = False,
 ) -> str:
     with _seqscan_off(conn, small):
         rows = app_explain(
-            conn, 'EXPLAIN ' + statement.text, statement.params, project=project, actor=actor
+            conn,
+            ('EXPLAIN (ANALYZE) ' if analyze else 'EXPLAIN ') + statement.text,
+            statement.params,
+            project=project,
+            actor=actor,
         )
         return '\n'.join(r[0] for r in rows.fetchall())
+
+
+def explain(
+    conn: Any,
+    statement: str,
+    params: dict[str, Any] | None = None,
+    *,
+    project: uuid.UUID | str | None = None,
+    actor: int | None = None,
+    role: str = APP_ROLE,
+    analyze: bool = False,
+    settings: Mapping[str, str] | None = None,
+    bodies: bool | None = None,
+) -> str:
+    """The text plan of ``statement`` (the driver's ``%(name)s`` style) as the application role bound to
+    ``project`` (``None``: the deployment scope), the one place a plan is explained.
+
+    ``role`` takes another role with the application role's session settings (``TEXT_OWNER`` for a
+    ``DO`` block or a definer's own statement); ``analyze`` runs the statement, rolled back
+    (https://www.postgresql.org/docs/18/sql-explain.html); ``settings`` are set for the transaction last (a
+    planner cost constant: a plan that holds on a server not tuned like the product's). A statement that calls
+    a definer function (``public.op_...``, whose body reads past row security) carries the plans of its bodies
+    (``app_plan_with_bodies``: an analysed run, the application role only); ``bodies`` forces or refuses that."""
+    with_bodies = 'public.op_' in statement if bodies is None else bodies
+    if with_bodies:
+        assert role == APP_ROLE, "the plans of function bodies are the application role's"
+        assert not analyze, 'the plans of function bodies are already an analysed run'
+        return app_plan_with_bodies(conn, statement, params, project=project, settings=settings)
+    head = 'EXPLAIN (ANALYZE) ' if analyze else 'EXPLAIN '
+    rows = app_explain(
+        conn, head + statement, params, project=project, actor=actor, role=role, settings=settings
+    )
+    return '\n'.join(r[0] for r in rows.fetchall())
+
+
+def plan_in(app: Any, statement: str, params: dict[str, Any] | None = None) -> str:
+    """The text plan of ``statement`` on the connection of an open ``as_app`` transaction, for a statement
+    over what the test made inside it (a temporary table)."""
+    return '\n'.join(r[0] for r in explain_in(app, 'EXPLAIN ' + statement, params).fetchall())
+
+
+def explain_sql(conn: Any, sql: Any, params: dict[str, Any] | None = None, **options: Any) -> str:
+    """:func:`explain` of a statement in SQLAlchemy's ``:name`` style (a ``text``, or its string), without the
+    plans of function bodies unless ``bodies=True``."""
+    options.setdefault('bodies', False)
+    return explain(conn, psycopg_style(sql), params, **options)
+
+
+def plan_trees(
+    conn: Any,
+    statement: str,
+    params: dict[str, Any] | None = None,
+    *,
+    project: uuid.UUID | str | None = None,
+    actor: int | None = None,
+    runs: int = 1,
+    buffers: bool = False,
+) -> list[dict[str, Any]]:
+    """The root node of ``EXPLAIN (ANALYZE, FORMAT JSON)`` of ``statement`` (the driver's ``%(name)s`` style), once
+    for each of ``runs`` runs in one rolled-back transaction as the application role. A second run of an upsert
+    sees the rows the first wrote: its ``Rows Removed by Conflict Filter`` counts what was not rewritten
+    (:func:`conflict_filtered`). ``buffers`` adds the buffer counts."""
+    options = 'ANALYZE, BUFFERS, FORMAT JSON' if buffers else 'ANALYZE, FORMAT JSON'
+    found: list[dict[str, Any]] = []
+    with as_app(conn, project, actor=actor) as app:
+        for _ in range(runs):
+            raw = app.execute(f'EXPLAIN ({options}) ' + statement, params).fetchone()
+            assert raw is not None
+            plan = raw[0] if isinstance(raw[0], list) else json.loads(raw[0])
+            found.append(plan[0]['Plan'])
+    return found
+
+
+def plan_tree(
+    conn: Any, statement: str, params: dict[str, Any] | None = None, **options: Any
+) -> dict[str, Any]:
+    """:func:`plan_trees` of one run."""
+    return plan_trees(conn, statement, params, **options)[0]
+
+
+def conflict_filtered(plan: dict[str, Any]) -> int:
+    """The rows an upsert's nodes left unwritten because they held the values already
+    (``Rows Removed by Conflict Filter``)."""
+    return sum(int(n.get('Rows Removed by Conflict Filter', 0)) for n in nodes(plan))
 
 
 class _Rows:
@@ -269,10 +366,13 @@ def plan_of(
     project: Any = None,
     actor: int | None = None,
     small: bool = False,
+    analyze: bool = False,
 ) -> str:
     """The text plan of ``statement`` as the application role (``project`` bound, or the deployment scope);
-    ``small`` as in :func:`_seqscan_off`."""
-    return _plan_text(conn, Statement(*compiled(statement, params)), project, actor, small=small)
+    ``small`` as in :func:`_seqscan_off`; ``analyze`` runs it, rolled back."""
+    return _plan_text(
+        conn, Statement(*compiled(statement, params)), project, actor, small=small, analyze=analyze
+    )
 
 
 def plan_of_call(
@@ -474,6 +574,7 @@ class Rows:
 
     def __init__(self, cursor: psycopg.Cursor[Any]) -> None:
         names = [c.name for c in cursor.description or []]
+        self.width = len(names)
         self.tuples = cursor.fetchall() if names else []
         self.rowcount = cursor.rowcount
         self._rows = [
@@ -578,12 +679,17 @@ class Session:
     """Explains each statement as the application role bound to ``project``, then runs it."""
 
     def __init__(
-        self, conn: psycopg.Connection[Any], project: uuid.UUID | None, actor: int | None
+        self,
+        conn: psycopg.Connection[Any],
+        project: uuid.UUID | None,
+        actor: int | None,
+        entities: bool = False,
     ) -> None:
         conn.execute('BEGIN')
         self._conn = conn
         self._project = project
         self._actor = actor
+        self._entities = entities
         self.plans: list[str] = []
         self.statements: list[str] = []
 
@@ -623,10 +729,17 @@ class Session:
         return self._send(statement, params)
 
     async def scalar(self, statement: Any, params: Any = None) -> Any:
-        return self._send(statement, params).scalar()
+        found = self._send(statement, params)
+        return found.first() if self._entity(found) else found.scalar()
 
-    async def scalars(self, statement: Any, params: Any = None) -> _Column:
-        return _Column(self._send(statement, params))
+    async def scalars(self, statement: Any, params: Any = None) -> Any:
+        found = self._send(statement, params)
+        return found.all() if self._entity(found) else _Column(found)
+
+    def _entity(self, found: Rows) -> bool:
+        """``entities``: a select of a mapped entity (several columns) answers its rows, each read by
+        attribute, as the ORM answers the entity; one column answers its value."""
+        return self._entities and found.width > 1
 
 
 class SyncSession(Session):
@@ -659,16 +772,33 @@ def run(
     *,
     sync: bool = False,
     actor: int | None = None,
+    entities: bool = False,
 ) -> tuple[Any, list[str]]:
     """``read(session)`` (a coroutine function, or a function when ``sync``) and the plans of its statements.
 
-    The rows it wrote are rolled back."""
-    session: Session = (SyncSession if sync else Session)(conn, project, actor)
+    The rows it wrote are rolled back. ``entities``: ``scalar`` and ``scalars`` of a select of an entity answer
+    its rows (see ``Session``), for a repository function that reads an entity of the ORM."""
+    session: Session = (SyncSession if sync else Session)(conn, project, actor, entities)
     try:
         found = read(session) if sync else asyncio.run(_await(read, session))
     finally:
         conn.execute('ROLLBACK')
     return found, session.plans
+
+
+def run_pg(
+    pg: Any,
+    read: Any,
+    *,
+    project: uuid.UUID | None = None,
+    actor: int | None = None,
+    entities: bool = True,
+) -> tuple[Any, list[str]]:
+    """:func:`run` on a connection of the database's superuser (the connection is closed after), for a module
+    whose tests hold the database and no connection; ``project`` ``None`` is the deployment scope. Entities
+    are read as the ORM does (``entities``), as the repositories of the vector worlds read them."""
+    with connect(pg) as conn:
+        return run(conn, project, read, actor=actor, entities=entities)
 
 
 async def _await(read: Any, session: Session) -> Any:

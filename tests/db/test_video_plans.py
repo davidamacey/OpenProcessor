@@ -16,8 +16,8 @@ from typing import Any
 
 import pytest
 from _app_plan import APP_ROLE, app_explain, rows_read
-from _library9_frame import explain, named, planner_frame, psycopg_style, seed_planner
-from _site_plan import assert_statement_plan
+from _library9_frame import named, planner_frame, psycopg_style, seed_planner
+from _site_plan import assert_statement_plan, explain
 from _storage_seed import analyser
 from _video_world import SEEDED
 from fixtures.seed_cache import Seed

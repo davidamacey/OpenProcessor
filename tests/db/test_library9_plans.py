@@ -39,8 +39,6 @@ import pytest
 from _app_plan import app_explain
 from _library9_frame import (
     LIBRARY_TABLES,
-    explain,
-    explain_sql as _explain,
     library_frame,
     named as _named,
     planner_frame,
@@ -52,7 +50,7 @@ from _library9_frame import (
 from _library9_people_frame import count_and_name_people, settle_entity_state
 from _library_people_seed import SEED_TIMEOUT_S, seed_people
 from _plan_seed import analyse
-from _site_plan import assert_statement_plan, queued_backlog
+from _site_plan import assert_statement_plan, explain, explain_sql as _explain, queued_backlog
 from _storage_seed import analyser
 from fixtures.seed_cache import Seed
 

@@ -1,8 +1,8 @@
 """The shared frames of chapter 9's plan tests (``test_library9_plans.py`` for stages 0 to 2,
 ``test_library9_stage3_plans.py`` for stage 3): the ``planner`` frame built from a module's own
 ``@seeded`` loaders (``seed_planner`` is the body of a module's recipe, ``planner_frame`` the fixture
-body), the ``library_planner`` frame (``seed_library``, ``library_frame``), and the explain helpers. Every
-plan runs as the application role (``_app_plan.app_explain``). Each test module gets a fresh database
+body), the ``library_planner`` frame (``seed_library``, ``library_frame``), and ``psycopg_style``/``named`` (a statement in
+the driver's style; the plans are ``_site_plan.explain``'s). Each test module gets a fresh database
 (``pg`` is module-scoped), so each module registers and seeds only the tables its statements read."""
 
 from __future__ import annotations
@@ -15,7 +15,6 @@ from typing import Any
 
 import _library_query_seed as seed
 import psycopg
-from _app_plan import app_explain, app_plan_with_bodies
 from _library_seed import vacuum
 from _research_seed import make_project
 from fixtures.seed_cache import Seed, seed_handle
@@ -147,23 +146,9 @@ def spread_sizes(conn: Any) -> None:
     vacuum(conn, 'photos')
 
 
-def explain(conn: Any, statement: str, params: dict[str, Any], *, project: uuid.UUID) -> str:
-    """The plan as the application role bound to ``project``; a statement that calls a definer function
-    (``public.op_...``, whose body reads its index past row security) carries the body's plan too."""
-    if 'public.op_' in statement:
-        return app_plan_with_bodies(conn, statement, params, project=project)
-    rows = app_explain(conn, 'EXPLAIN ' + statement, params, project=project)
-    return '\n'.join(r[0] for r in rows.fetchall())
-
-
 def psycopg_style(statement: Any) -> str:
     """A compiled statement's ``:name`` binds as the driver's ``%(name)s`` style."""
     return re.sub(r'(?<!:):(\w+)', r'%(\1)s', str(statement))
-
-
-def explain_sql(conn: Any, sql: str, params: dict[str, Any]) -> str:
-    plan = app_explain(conn, 'EXPLAIN ' + psycopg_style(sql), params)
-    return '\n'.join(r[0] for r in plan.fetchall())
 
 
 def named(statement: Any) -> str:
