@@ -263,7 +263,6 @@ class GpuDevice(Base):
     gpu_uuid: Mapped[str] = mapped_column(primary_key=True)
     host: Mapped[str] = mapped_column(primary_key=True)
     nvml_index: Mapped[int] = mapped_column(Integer)
-    cuda_index: Mapped[int | None] = mapped_column(Integer)
     name: Mapped[str]
     compute_capability: Mapped[str]
     memory_total_mib: Mapped[int] = mapped_column(Integer)

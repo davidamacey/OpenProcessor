@@ -166,7 +166,6 @@ class Claim(Base):
     subject_bbox: Mapped[list[float] | None] = mapped_column(RealArray)
     subject_machine_bbox: Mapped[list[float] | None] = mapped_column(RealArray)
     subject_frame: Mapped[int | None] = mapped_column(SmallInteger)
-    subject_key_hint: Mapped[int | None] = mapped_column(BigInteger)
     withdraws_claim_id: Mapped[int | None] = mapped_column(
         BigInteger, ForeignKey('claims.claim_id', ondelete='CASCADE')
     )

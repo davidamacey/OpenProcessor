@@ -34,6 +34,7 @@ import _region_text_plan as region_text
 import _research_plan as research
 import _sharing_plan as sharing
 import _storage_plan as storage
+import _unused_schema_plan as unused
 import _video_plan as video14
 import _video_still_boxes_plan as still_boxes
 import _video_track_vectors_plan as track_vectors
@@ -498,6 +499,12 @@ FOREIGN_KEYS |= {
     ('project_settings', 'updated_by_user_key', 'users', 'a'),
 }
 TRIGGERS |= {('project_settings', 'project_settings_updated_by')}
+
+# 0098: the table and the columns no code reads or writes, with the index and the key they carried
+TABLES -= unused.DROPPED_TABLES
+UNPROTECTED -= unused.DROPPED_TABLES
+PARTIAL_INDEXES -= unused.DROPPED_INDEXES
+FOREIGN_KEYS -= unused.DROPPED_FOREIGN_KEYS
 
 
 @pytest.fixture(scope='module')

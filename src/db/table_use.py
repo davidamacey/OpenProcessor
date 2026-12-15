@@ -31,8 +31,8 @@ TABLE_USE: dict[str, tuple[str, str, str]] = {
         'W2.3a',
     ),
     'assist_loop_reviews': (
-        'none in 0.7.0 (v0.8.0 routes)',
-        'schema-test assertion only: the blind-audit CHECK test and the metrics function of lane 4D',
+        'none: the review routes of issue #512 are not built (drop list Q6)',
+        'none: the blind-audit CHECK is pinned by tests/db/test_assist_loop_schema.py only',
         'W2.1',
     ),
     'assist_loop_runs': (
@@ -56,8 +56,8 @@ TABLE_USE: dict[str, tuple[str, str, str]] = {
         'chapter 11',
     ),
     'cluster_activation_events': (
-        '4F activation transaction',
-        'the cluster serving routes, cluster_fill, the assist loop',
+        '4F activation transaction (one row per activation, rollback or edit)',
+        'none: an append-only record of activations no route reads yet (drop list Q6)',
         'W2.3a',
     ),
     'cluster_activations': (
@@ -66,13 +66,13 @@ TABLE_USE: dict[str, tuple[str, str, str]] = {
         'W2.3a',
     ),
     'cluster_backend_validations': (
-        'the GPU agreement validation tool (a row is the owner gate)',
-        'the cluster_run start refuses backend gpu without a passing row',
+        'none: the GPU agreement validation tool is not built (drop list Q6)',
+        'none: cluster_run does not gate the gpu backend on it (drop list Q6)',
         'W2.3a',
     ),
     'cluster_calibrations': (
-        'cluster_run through 4F (kind assign_bands)',
-        'assign.place_new of 4F-5 (incremental bands)',
+        'none: no run passes assignment bands to cluster_run (drop list Q6)',
+        'cluster_partitions.prototype_rows (the band body of a partition, never set)',
         'W2.3a',
     ),
     'cluster_identities': (
@@ -91,8 +91,8 @@ TABLE_USE: dict[str, tuple[str, str, str]] = {
         'W2.3a',
     ),
     'embedding_evaluation_runs': (
-        'none in 0.7.0 (the evaluation job is a later lane)',
-        'schema-test assertion only: tests/db/test_embedding_registry_schema.py',
+        'none: the evaluation job is not built (drop list Q6)',
+        'the promote gate of a space (flip: refused without a run unless forced) and the evaluations route',
         'W2.1',
     ),
     'embedding_model_versions': (
@@ -171,13 +171,13 @@ TABLE_USE: dict[str, tuple[str, str, str]] = {
         'storage steps 2-4',
     ),
     'entities': (
-        'none before phase 5 (gallery claims and grouping jobs)',
-        'schema-test assertion only: tests/db/test_storage_schema_matches_plan.py',
+        'the people grouping, the graph build and the gallery fold (create_machine_entity)',
+        'the people, places, memories and graph reads of the library',
         'phase 5',
     ),
     'entity_edges': (
-        'none before phase 5 (grouping and event jobs)',
-        'schema-test assertion only: tests/db/test_storage_schema_matches_plan.py',
+        'the gallery fold (memberships), the events job, the memory and meaning writers, the keyword import',
+        'the person faces, the exclusion sweep and the result readers',
         'phase 5',
     ),
     'entity_relations': (
@@ -186,8 +186,8 @@ TABLE_USE: dict[str, tuple[str, str, str]] = {
         'memories knowledge graph',
     ),
     'entity_state': (
-        'gallery_state.store_entity_states and create_machine_entity (lane GF)',
-        'schema-test assertion only: tests/db/test_storage_schema_matches_plan.py',
+        'gallery_state.store_entity_states from the fold (apply, human acts)',
+        'the people listing, albums, timelines, memory views and person details',
         'phase 5',
     ),
     'erasure_jobs': (
@@ -196,8 +196,8 @@ TABLE_USE: dict[str, tuple[str, str, str]] = {
         'storage steps 2-4',
     ),
     'face_state': (
-        'gallery_state.store_face_states (lane GF)',
-        'schema-test assertion only: tests/db/test_storage_schema_matches_plan.py',
+        'gallery_state.store_face_states from the fold; the face assignment and grouping jobs',
+        'the people filter and listing, the exclusion predicate, the person faces',
         'phase 5',
     ),
     'faces': (
@@ -236,8 +236,8 @@ TABLE_USE: dict[str, tuple[str, str, str]] = {
         'storage steps 2-4',
     ),
     'membership_state': (
-        'gallery_state.store_memberships and delete_photo_memberships (lane GF)',
-        'schema-test assertion only: tests/db/test_storage_schema_matches_plan.py',
+        'gallery_state.store_memberships and delete_photo_memberships from the fold',
+        'albums and their order, events, memories (themes, eligibility, titles), the metadata view',
         'phase 5',
     ),
     'photo_capture': (
@@ -251,8 +251,8 @@ TABLE_USE: dict[str, tuple[str, str, str]] = {
         'chapter 9',
     ),
     'photo_derivatives': (
-        'none before phase 5 (the derivative branch)',
-        'schema-test assertion only: tests/db/test_storage_schema_matches_plan.py',
+        'ingest (the derived-file rows of a photo), combine and attach',
+        'the tiles, the video frames and the combine reads',
         'phase 5',
     ),
     'photo_face_traits': (
@@ -261,8 +261,8 @@ TABLE_USE: dict[str, tuple[str, str, str]] = {
         'plan 17, sections 3.4 and 3.5',
     ),
     'photo_files': (
-        'none before phase 5 (the photo-library scanner)',
-        'schema-test assertion only: tests/db/test_storage_schema_matches_plan.py',
+        'ingest, the source scan and the phone upload (library_files)',
+        'every read of an original or derived file: tiles, zips, the frame engine, reprocess',
         'phase 5',
     ),
     'place_details': (
@@ -286,13 +286,13 @@ TABLE_USE: dict[str, tuple[str, str, str]] = {
         'storage steps 2-4',
     ),
     'photo_signals': (
-        'none before phase 5 (the photo-quality analysers)',
-        'schema-test assertion only: tests/db/test_storage_schema_matches_plan.py',
+        'the signals stage of ingest and backfill (ingest_library)',
+        'the quality filter, culling, stacks, compare, colours and the memory reads',
         'phase 5',
     ),
     'photo_state': (
         'photo_state.store_photo_states through store_states and the gallery acts (lane GF)',
-        'schema-test assertion only: tests/db/test_storage_schema_matches_plan.py',
+        'the library lists, people and vocabulary reads, memories, prints and search paths',
         'phase 5',
     ),
     'photos': (

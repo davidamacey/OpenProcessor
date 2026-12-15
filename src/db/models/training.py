@@ -139,19 +139,11 @@ class ModelEngine(Base):
     build_settings: Mapped[Any] = mapped_column(JSONB)
     build_stamp: Mapped[str]
     onnx_sha256: Mapped[str | None]
-    engine_sha256: Mapped[str | None]
     device_mib_measured: Mapped[int | None] = mapped_column(Integer)
     max_batch: Mapped[int] = mapped_column(Integer)
     opt_batch: Mapped[int | None] = mapped_column(Integer)
-    cuda_graphs: Mapped[bool] = mapped_column(server_default=text('false'))
-    parity_ref: Mapped[str | None]
-    parity_report_key: Mapped[str | None]
     trt_version: Mapped[str]
     gpu_arch: Mapped[str]
-    engine_storage_key: Mapped[str | None]
-    build_job_id: Mapped[uuid.UUID | None] = mapped_column(
-        ForeignKey('jobs.id', ondelete='SET NULL')
-    )
     status: Mapped[str]
     built_at: Mapped[dt.datetime | None]
 
@@ -212,7 +204,6 @@ fk_index_on(DatasetExport.job_id, partial=True)
 fk_index_on(DatasetExport.project_id)
 fk_index_on(TrainingRun.project_id)
 fk_index_on(ModelEngine.model_id)
-fk_index_on(ModelEngine.build_job_id, partial=True)
 fk_index_on(ModelShare.consumer_project_id)
 fk_index_on(Promotion.job_id, partial=True)
 fk_index_on(Promotion.model_id)
