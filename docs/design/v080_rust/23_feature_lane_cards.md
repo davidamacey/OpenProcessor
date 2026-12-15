@@ -4,7 +4,9 @@ Status: **plan only; nothing here is built.** Written 14 Dec 2026 on `int/v080` 
 after an independent review (wave placement of F3 and F7, F13's red rule), and again the same day from the owner's
 answers to plan 21 section 3: F10 and F11 (vehicle following) held and moved to plan 15 section 14; new cards F14 to
 F19, A0 and A1, read at `430cd60681`. (The codes F14 and F15 of the review notes in plan 21 section 7 meant two
-withdrawn drafts; they are reused here.) Master plan, order and
+withdrawn drafts; they are reused here.) Reviewed a second time on 14 Dec 2026 against the code at `978724f467`
+(names corrected, cards F7 and F18 split, card DS1 added, shared files ordered in section 4, every example and
+measured row made a short proof on the owner's direction). Master plan, order and
 traceability: [21_release_finish_plan.md](21_release_finish_plan.md). Plug-in detectors have their own plan:
 [22_plugin_detectors_plan.md](22_plugin_detectors_plan.md). Repo quality lanes: [24_repo_quality_plan.md](24_repo_quality_plan.md).
 Paths are relative to the repository root; find code by symbol, line numbers drift. **[E]** read in the code at
@@ -80,11 +82,45 @@ Already done (verified at `7df2d2306e`, nothing to code): videos count in the sh
 - **CHANGELOG:** lanes do not edit `CHANGELOG.md`. Each hand-back carries its CHANGELOG sentences and its upgrade-note
   sentences; the release-notes lane (plan 24, card Q9) writes them once.
 - **Shared registries:** a few files are lists that several lanes of one wave add a line to (`src/db/table_use.py`, F14
-  and F18; `tests/curation/cross_project_leak/_route_tables.py` and `_route_bodies.py`; `tests/live/_classes.py`;
-  `src/routers/_access.py`). A lane only adds its own lines there, never reorders or rewrites another's, and the
-  coordinator merges them hunk by hunk.
-- **Migrations:** a lane that needs one writes it as the next free revision; the coordinator renumbers at merge so
-  there is one Alembic head (`tests/db/test_migrations.py`).
+  and F18a; `tests/curation/cross_project_leak/_route_tables.py` and `_route_bodies.py`; `tests/live/_classes.py`;
+  `src/routers/_access.py`; `tests/db/_schema_head.py` and `tests/db/_storage_plan.py` for lanes with a migration;
+  `Dockerfile` and `release-manifest.txt` for lanes that ship a new script; `scripts/test/test_inputs.env.example`).
+  A lane only adds its own lines there, never reorders or rewrites another's, and the coordinator merges them hunk
+  by hunk. Section 4 lists every other file two lanes touch and the order.
+- **Generated files:** `contracts/` (`make contracts`), `contracts/json/front_routes.json`
+  (`scripts/codegen/front_routes_contract.py`), `engine/Cargo.lock` and the ratchet baselines are written by tools. A
+  lane regenerates what its change needs and commits it with the change (the drift hooks require it) and never edits
+  them by hand. When two lanes' generated files conflict at merge, the coordinator takes either side, reruns the tool
+  on the merged tree and commits the result in the merge.
+- **Migrations:** a lane that needs one (F18a; F14 and F7a only if a plan test asks for an index) writes
+  `src/db/migrations/versions/<next>_<name>.py` on the head of its base and sets `HEAD` in `tests/db/_schema_head.py`
+  to it (the offline schema tests in `tests/storage/` read that line). The lane does **not** write
+  `engine/crates/op_db/schema/head.sql`: `scripts/codegen/dump_schema.py` needs a migrated database and only the
+  coordinator runs it. So `tests/codegen/test_schema_dump_at_head.py` (part of the pre-push `standards-guard-tests`
+  hook) is red in such a lane. It is the one red a migration lane may hand back, and the hand-back names it. At merge
+  the coordinator chains the revisions (the second to merge takes the first as its `down_revision`), sets `HEAD`,
+  regenerates `head.sql` once per merge batch and commits all three in the merge (`tests/db/test_migrations.py`: one
+  Alembic head).
+- **A new table** is added the way the last one was (`photo_face_traits`, migration `0085_culling_faces_and_focus`;
+  `rg -l photo_face_traits src tests --glob '!src/db/migrations/**'` lists every place it had to appear): the model in
+  `src/db/models/`, row security on `project_id` in the migration, its lines in `src/db/table_use.py` and
+  `src/services/erasure/catalogue.py`, a hand-written schema plan module `tests/db/_<name>_plan.py` registered in
+  `tests/db/_storage_plan.py`, an offline schema test under `tests/storage/`, a seeded row in
+  `tests/curation/cross_project_leak/_pg_rows.py`, and, for data made from a photo's pixels, the refresh rule in
+  `src/domain/photo_refresh.py` and `src/db/repos/photo_refresh.py`.
+- **What an install runs must ship:** the API image copies named folders of `scripts/` only (`Dockerfile`, target
+  `api`), and an installed product gets only the files `release-manifest.txt` lists. A lane that adds a script the
+  CLI runs in a container adds its `COPY` line; a new `scripts/lib/*.sh` gets its manifest line; a data file read at
+  run time lives under `src/` (the `contracts/` folder is not in the Python images).
+- **Every pending test names its tier.** "Pending wave run" in a card says which tier of `scripts/test/tiers.toml`
+  runs each test the lane wrote (by its marker: `db` is `py-db`, `live` is `py-live` or `py-live-serial`, `live_s3`
+  is `py-live-s3`, no marker is `py-offline`; Rust tests are `rust-host`, device tests `rust-gpu-device`; vitest is
+  `fe-unit`, the stubbed e2e `fe-e2e`) or which coordinator row (C2, C6). A test the lane cannot place is a
+  question in the hand-back, not a guess.
+- **Short proofs only** (owner, 14 Dec 2026, binding): every example, training run and measured row before the tag is
+  small (a public COCO subset of tens to a few hundred photos, a training run of minutes, one GPU) and passes when
+  the chain completes with sane non-zero numbers. No accuracy target, no soak, no long benchmark: those are step C8
+  of plan 21, after the tag. A card that seems to ask for a long run is read as the short one.
 - **Corner-cut checklist** (answer each line in the hand-back): tests written after code that never went red; features
   dropped silently; field names guessed; spec choices swapped without asking; option lists hardcoded in the frontend;
   tests bent around a bug; the same fix in two lanes; `pkill` used; docs claimed as read but not read.
@@ -93,6 +129,9 @@ Already done (verified at `7df2d2306e`, nothing to code): videos count in the sh
   full tiers on the merged tree.
 
 ## 3. Cards
+
+Every card's light checks end with `scripts/dev/lane_check.sh` green (section 2), also where the card's own list
+does not repeat it; a lane with a migration hands back with the one red section 2 names.
 
 ### F1 Camera RAW decode in the frame engine [R2, `v8-raw-host`] (Sonnet, effort high; wave 1, 5 to 6 h, Rust slot 1)
 
@@ -103,7 +142,8 @@ Only lane R1 (the vendored LibRaw crate `engine/crates/libraw_sys`, merge `4b21c
   `host/need.rs`, `photo/source.rs`, `photo/host_tests.rs`, `metrics.rs`
   (`op_frame_engine_host_refusals_total{container,reason}`), `engine/crates/frame_engine/src/main.rs` (a **new**
   `host-decode` subcommand beside `health`, `self-check` and `engines` [P]),
-  `engine/crates/frame_engine/Cargo.toml` (the `libraw_sys` dependency), `tests/golden_raw.rs` (new),
+  `engine/crates/frame_engine/Cargo.toml` (the `libraw_sys` dependency; `engine/Cargo.lock` follows, generated),
+  `tests/golden_raw.rs` (new),
   `tests/golden/raw/**` (new), `tests/host_need.rs` (the committed RAW rows only), `tests/golden/metrics_families.json`;
   `engine/crates/op_config/src/formats.rs` (`decoders_of`, `upload_extensions`);
   `engine/crates/op_engine_client/src/answer/branches.rs`; `examples/formats/accepted.tsv`;
@@ -125,8 +165,11 @@ Only lane R1 (the vendored LibRaw crate `engine/crates/libraw_sys`, merge `4b21c
 - **Standards:** every `unsafe` call lives in `host/raw.rs` with a `// SAFETY:` comment; memory bounded by LibRaw's
   documented raw-memory limit and `host/need.rs`; refusals fail closed with plain reasons.
 - **Done when:** every section 4.11 engine test is green; `make contracts-check` is clean.
-- **Pending wave run:** plan 08's F8, the fuzz smoke, the RAW coverage row (section 5.4), F1 to F7.
-- **Merge order:** before F2 (plan 08 section 7).
+- **Pending wave run:** its Rust tests in tiers `rust-host` and `rust-host-data`, the `host-decode` case in
+  `py-native`, the Python tests in `py-offline` (round R); plan 08's F8, the fuzz smoke, the RAW coverage row
+  (section 5.4) and F1 to F7 as short C2 rows on the format set of F3.
+- **Merge order:** before F2 (plan 08 section 7). F2 also changes a `Cargo.toml` (`op_media`), so the second merge
+  regenerates `engine/Cargo.lock` (section 2, generated files).
 
 ### F2 RAW hybrid: the embedded preview when it is large enough, else the full decode [R3, `v8-raw-hybrid`] (Sonnet, effort high; wave 1, beside F1, 5 to 6 h, Rust slot 2)
 
@@ -139,7 +182,9 @@ Design: plan 08 sections 4.7 to 4.10 and 4.11 "The hybrid".
   `src/services/engine_inference.py`, `src/services/curation/ingest_models.py` and
   `src/services/curation/bulk_ingest/source_queue.py` (`ERROR_KIND_NO_EMBEDDED_JPEG` removed),
   `src/clients/photo_path_answers.py` (`full_width`, `full_height`), the ingest step that writes `photos.width` and
-  `photos.height` (found from `src/services/curation/ingest_index.py`), `src/core/metrics.py`
+  `photos.height` (found from `index_items` in `src/services/curation/ingest_index.py`; the lane names the file in
+  its first report line, and no other lane of waves 1 and 2 owns a file under `src/services/curation/ingest_*.py`
+  except F7a, which starts after F2), `src/core/metrics.py`
   (`op_raw_decode_source_total{source,reason}`); Rust: `engine/crates/op_media/src/raw_size.rs` (new),
   `op_media/src/lib.rs`, `op_media/Cargo.toml`, `op_media/tests/fixtures/exiftool/*.json` and the `pick` tests,
   `engine/crates/op_api/src/photo_path/raw_preview.rs`, `engine/crates/op_api/tests/front/photo_raw_preview.rs`,
@@ -159,7 +204,8 @@ Design: plan 08 sections 4.7 to 4.10 and 4.11 "The hybrid".
 - **Standards:** no change to photo normalisation; every reader of `photos.width` and `photos.height` listed in the
   report and checked; counters for every fallback reason.
 - **Done when:** the tests are green and the reader list is in the report.
-- **Pending wave run:** plan 08's F9, F10 and the three fallback rows on real public files.
+- **Pending wave run:** its Python tests in `py-offline`, the `op_media` and `op_api` tests in `rust-host` and
+  `rust-host-data` (round R); plan 08's F9, F10 and the three fallback rows on real public files as short C2 rows.
 
 ### F3 Public format test set [S1, `v8-format-set`] (Sonnet, effort medium; wave 2, after F2 merges, 3 h)
 
@@ -191,6 +237,8 @@ Design: plan 08 sections 4.7 to 4.10 and 4.11 "The hybrid".
 
 - **Files it owns:** `engine/crates/frame_engine/tests/host_need.rs` (the `HOST_NEED_SAMPLES` mode only).
 - **Red first:** with the variable naming a missing file, the test fails.
+- **Light checks:** `cargo test -p frame_engine --locked --test host_need` through `scripts/dev/native_cargo.sh`,
+  clippy on the crate.
 - **Done when:** the mode builds and is inert without the variable.
 - **Pending wave run:** plan 08 section 6 (peak RSS for RAW, HEIF, AVIF, JPEG XL, JPEG 2000 at 24 to 151 MP; need
   between 1 and 1.5 times the measured peak). A red row opens plan 08's M2 card.
@@ -204,7 +252,7 @@ Design: plan 08 sections 4.7 to 4.10 and 4.11 "The hybrid".
 - **Checks:** `scripts/docs/check_docs_vs_code.py --only <page>` for each page; the naming-leak scan.
 - **Done when:** every sentence names code that exists after F1 and F2.
 
-### F7 Face filters inside labeling projects [CQ15, `v8-cq-workspace-faces`] (Sonnet, effort high; wave 2, after F2 merges, because it edits `ingest_gpu_decode.py` after F2, 5 to 6 h; Opus review before merge: privacy)
+### F7a and F7b Face filters inside labeling projects [CQ15, `v8-cq-workspace-faces`, `v8-cq-workspace-faces-ui`] (F7a the server: Sonnet, effort high; wave 2, after F2 merges, because it edits `ingest_gpu_decode.py` after F2, 5 h; Opus review before merge: privacy. F7b the filter controls: Sonnet, effort medium; wave 3, after F7a merges, 3 h)
 
 Design: [17_culling_and_photo_quality_plan.md](17_culling_and_photo_quality_plan.md) section 3.6 (the owner chose its
 recommended answer to question 3 on 14 Dec 2026): a workspace stage `face_traits` with branches `faces` and
@@ -219,39 +267,55 @@ are merged (`cd68c2259a`, `4d37d52ec0`; the switch API is `src/services/curation
   on=allowed)` so `switch_needs` keeps working, and `plates` stays off for workspaces. No new settings row. If the lane
   finds that a workspace's face rows would start a library-only job (people grouping, memories, face clustering), it
   stops and reports before coding.
-- **Files it owns:** `src/domain/processing_choice.py` (`ProcessingStage` gains `face_traits`, `KIND_ALLOWED['workspace']`,
-  `SWITCH_NEEDS`, `STAGE_REQUIRES`, the words in `src/domain/processing_words.py`); `src/domain/processing_plan.py`
-  (`FACE_BRANCHES`, the workspace branch set without `face_embed`); `src/services/curation/stage_switches.py`
-  (workspace switches); the workspace ingest write of faces [U: the workspace answer path in
-  `src/services/curation/ingest_gpu_decode.py`]; `src/domain/item_filter.py` (`face_eyes: Literal['open','closed'] |
-  None`, `face_smiling: bool | None`, `min_face_sharpness: float | None`); `src/db/queries/item_filter/faces.py` (new,
-  registered in `FAMILIES` of `src/db/queries/item_filter/registry.py`); `src/services/curation/review_filters.py`; the
-  filter wire models and `contracts/`; `src/db/repos/erasure_purges.py` (`projects_with_faces` covers workspaces);
-  the review filter controls in the frontend [U: found from `frontend/src/lib/types_itemFilter.ts` and
-  `frontend/src/lib/itemFilter/`; if CQ14's box filters have no control on any screen, the lane adds the box and face
-  filters to the review filter panel together, from served option lists]; `docs-site/docs/guides/projects.mdx`;
-  tests beside each.
-- **Names:** `KIND_ALLOWED`, `SWITCH_NEEDS`, `Switches`, `NONE`, `switches`, `deployment_allowed`, `faces_enabled`,
-  `ItemFilter`, `item_filter_sql`, `FAMILIES` (item filter); frontend types `frontend/src/lib/types_itemFilter.ts`,
-  pinned by `frontend/src/lib/contract/itemFilterContract.test.ts` and `frontend/src/lib/itemFilter/filterKeys.contract.test.ts`
-  (both extended); `projects_with_faces`, `PhotoFaceTrait`
-  (`photo_face_traits`), `FaceTrait` (`src/domain/face_expressions.py`), `Face` (`faces`, `src/db/models/items.py`).
+- **F7a owns (the server):** `src/domain/processing_choice.py` (`ProcessingStage` gains `face_traits`,
+  `KIND_ALLOWED['workspace']`, `SWITCH_NEEDS`, `STAGE_REQUIRES`, the words in `src/domain/processing_words.py`);
+  `src/domain/processing_plan.py` (`FACE_BRANCHES`, the workspace branch set without `face_embed`; F19a touches only
+  the `analyze` and `analyze_batch` entries of `ALLOWED` and `DEFAULT` in the same wave, section 4);
+  `src/services/curation/stage_switches.py` (workspace switches); the workspace ingest write of faces in
+  `src/services/curation/ingest_gpu_decode.py` (`ingest_engine_plan` builds the branch list and adds `faces` and
+  `face_embed` only for `library=True` today; the answer's `library: LibraryAnswer` is `None` for a workspace [E]: the
+  lane adds the workspace case with `faces` and `expressions` only and writes the rows through the repository the
+  library write uses); `src/domain/item_filter.py` (`face_eyes: Literal['open','closed'] | None`, `face_smiling: bool |
+  None`, `min_face_sharpness: float | None`); `src/db/queries/item_filter/faces.py` (new, registered in `FAMILIES` of
+  `src/db/queries/item_filter/registry.py`); `src/services/curation/review_filters.py`; the filter wire models and
+  `contracts/`; `src/db/repos/erasure_purges.py` (`projects_with_faces` covers workspaces); tests beside each.
+- **F7b owns (the screen):** `frontend/src/lib/types_itemFilter.ts` and its two pin tests
+  (`frontend/src/lib/contract/itemFilterContract.test.ts`, `frontend/src/lib/itemFilter/filterKeys.contract.test.ts`,
+  both extended); `frontend/src/lib/itemFilter/itemFilterControls.ts`, `itemFilterState.svelte.ts` and the controls
+  in `frontend/src/lib/components/itemFilter/` (`ItemFilterBar.svelte`, `ServedFilterField.svelte`). CQ14's box
+  filters (`min_box_sharpness`, `max_box_exposure`) have no control on any screen today (they appear only in the
+  types and the pin tests [E]), so the lane adds the box and the face filters together, from served option lists;
+  `docs-site/docs/guides/projects.mdx`; vitest beside each; one stubbed e2e test under `frontend/e2e/stubbed/` with
+  its visual references. F7a's wire change adds three optional filter fields; if a pin test of the filter keys goes
+  red on F7a's regenerated contract, F7a adds the three keys to the type and the two pin tests in the same commit
+  and F7b builds on them.
+- **Names:** `KIND_ALLOWED`, `SWITCH_NEEDS`, `Switches`, `NONE`, `switches`, `deployment_allowed`, `faces_enabled`
+  (`src/config/faces.py`), `ingest_engine_plan`, `ItemFilter`, `item_filter_sql`, `FAMILIES` (item filter);
+  `projects_with_faces`, `PhotoFaceTrait` (`photo_face_traits`, `src/db/models/gallery.py`), `FaceTrait`
+  (`src/domain/face_expressions.py`), `Face` (`faces`, `src/db/models/items.py`).
 - **Membership rule:** a face belongs to an item when the face box centre lies inside the item's detection box on the
-  same photo. One statement per page in `faces.py`, an index on the face rows by photo [U: the lane names the index from
-  `head.sql`; a missing one is a migration with a plan test].
+  same photo. One statement per page in `faces.py`. The face rows are read by photo through the existing index
+  `ix_faces_photo_key` on `faces (photo_key)` (`engine/crates/op_db/schema/head.sql` [E]); a migration is needed only
+  if the plan test shows that index is not used.
 - **Read first and cite:** PostgreSQL docs on row security (https://www.postgresql.org/docs/18/ddl-rowsecurity.html)
-  and partial indexes; the repo rules "Fail closed" and "Lock rule" in `CLAUDE.md`.
-- **Red first:** a workspace plan with `face_traits` carries `faces` and `expressions` and never `face_embed`; with
+  and partial indexes (https://www.postgresql.org/docs/18/indexes-partial.html); the repo rules "Fail closed" and
+  "Lock rule" in `CLAUDE.md`; F7b: Svelte 5 runes (https://svelte.dev/docs/svelte/what-are-runes) and the frontend
+  standards in `docs/design/engineering_standards.md`.
+- **Red first:** F7a: a workspace plan with `face_traits` carries `faces` and `expressions` and never `face_embed`; with
   `OP_FACES_ENABLED` off a write naming `face_traits` is refused `faces_disabled` and a stored one stores nothing;
   `face_eyes='closed'` keeps only items whose face inside the box has closed eyes; `min_face_sharpness` drops a soft
   face; a face outside the box does not count; the purge lists a workspace that holds faces; no person or face
-  cluster row is written for a workspace; the training export with the filter drops the filtered crops.
-- **Light checks:** touched pytest files, ruff, mypy, `make contracts-check`, vitest and svelte-check on touched
-  frontend files, hooks on touched files.
-- **Pending wave run:** `tests/db/test_item_filter_faces_plans.py` (each new statement as the app role); the purge
-  against a seeded workspace; one ingest of public photos with faces into a workspace with the stage on, then the
-  filter in the review screen (browser, desktop and 430 px).
-- **Done when:** the tests are green and the Opus review has no blocking finding.
+  cluster row is written for a workspace; the training export with the filter drops the filtered crops. F7b: each
+  new control sends its served key and clears it; the options come from the served list; the pin tests fail when a
+  key is renamed.
+- **Light checks:** F7a: touched pytest files, ruff, mypy, `make contracts-check`. F7b: `npm run check`, lint, vitest
+  on touched files, the stubbed e2e file it adds.
+- **Pending wave run:** `tests/db/test_item_filter_faces_plans.py` (each new statement as the app role, through
+  `tests/db/_site_plan.py`) and the purge against a seeded workspace in `py-db`; F7a's offline tests in `py-offline`;
+  F7b's tests in `fe-unit` and `fe-e2e`; a short C2 row: one ingest of about 50 public photos with faces into a
+  workspace with the stage on; the C6 browser row: the filter in the review screen at desktop and 430 px.
+- **Done when:** F7a: the tests are green and the Opus review has no blocking finding. F7b: tests green; stubbed
+  screenshots at desktop and 430 px viewed by the lane and reported.
 
 ### F8 Tracker: rectangular shape buckets in the PE exporter [TK8b, `v8-trk-pe-rect-export`] (Sonnet, effort medium; wave 1, 3 h, a small Rust test in the third build slot)
 
@@ -260,7 +324,8 @@ The Rust side (TK8, `vit_rs` `(height, width)` buckets) is merged (`f466981ad2`)
 - **Files it owns:** `export/weights/pe.py` (`parse_buckets` returns `(height, width)` pairs, `default_buckets`,
   `describe_model` checks each side against the patch size, the `spec['buckets']` written in the manifest form
   `vit_rs` reads), `export/weights/pe_numpy.py` (`expected_shapes`, `interpolate_grid` and `rope_tables` per
-  `(gh, gw)` grid), their tests [U: found with `rg -l "weights.pe|pe_numpy" tests/`].
+  `(gh, gw)` grid), their tests `tests/export/test_pe_converter.py` and `tests/export/test_pe_variants.py`, and one
+  new Rust test with its fixture manifest under `engine/crates/vit_rs/tests/`.
 - **Names:** `parse_buckets`, `default_buckets`, `describe_model`, `expected_shapes`, `interpolate_grid`, `rope_tables`;
   Rust reader `engine/crates/vit_rs/src/arch/spec.rs` (`grid_of`, the bucket manifest form).
 - **Read first and cite:** `vit_rs`'s manifest form in `spec.rs`; plan 14 card TK8 (section of
@@ -272,23 +337,33 @@ The Rust side (TK8, `vit_rs` `(height, width)` buckets) is merged (`f466981ad2`)
 - **Light checks:** touched pytest files, ruff, mypy, hooks on touched files.
 - **Done when:** a written rectangular manifest is read by `vit_rs`'s spec tests (one Rust test reading a fixture
   manifest the Python side wrote, under `engine/crates/vit_rs/tests/`).
-- **Pending wave run:** plan 14 rows R2b and R5 (arm A10).
+- **Pending wave run:** the two Python test files in `py-offline` or `py-export` by their markers, the Rust test in
+  `rust-host` (round R); plan 14 rows R2b and R5 (arm A10) in C3 after this lane merges.
 
-### F9 Tracker: adopted values per class group [TK9, `v8-trk-adopt`] (Sonnet, effort medium; wave 3, after the tracker comparison C3, which runs beside waves 1 and 2; 3 h)
+### F9 Tracker: adopted values per class group [TK9, `v8-trk-adopt`] (Sonnet, effort medium; wave 3, after the tracker comparison C3, which runs beside waves 1 and 2; 3 h; a small Rust test, one build slot)
 
 - **Starts only after** the comparison run (plan 21, step C3: replay arms A0 to A11 scored, rows R4, R5, R6) and the
   owner's answers that plan 14 section 10 names.
 - **Files it owns:** `engine/crates/frame_engine/configs/tracker/default.toml` and its group files
-  (`default_group.yml`, and new group files if the results adopt per-group values), `docs-site/docs/` video pages
-  [U: found with `rg -l tracker docs-site/docs`], `docs/research/video_trackers.md` (dated record, numbers only for our
+  (`default_group.yml`, and new group files if the results adopt per-group values; `previous.toml`, `sort.toml` and
+  `sort_group.yml` stay unless a row drops them), the tracker paragraph of `docs-site/docs/guides/library-videos.mdx`
+  (Q8a leaves this page alone, plan 24), `docs/research/video_trackers.md` (dated record, numbers only for our
   own arms); the deletion of any mode, encoder path, crop geometry or rectangular bucket that plan 14 section 7.5 drops,
   with its tests (if arm A10 shows no gain anywhere, the rectangular path of F8 and TK8 is deleted).
-- **Names:** `SHIPPED_PROFILES` (`engine/crates/frame_engine/src/video/wiring.rs`), `OP_VIDEO_TRACKER_PROFILE`,
-  `gpu_track::profile`.
+- **Names:** `SHIPPED_PROFILES` (`engine/crates/frame_engine/src/video/test_support.rs`: the folder
+  `configs/tracker` of the crate), `OP_VIDEO_TRACKER_PROFILE` (read in `engine/crates/frame_engine/src/video/settings.rs`
+  and `video/wiring.rs`), `gpu_track::profile`.
+- **Read first and cite:** plan 14 sections 7.5 and 10 ([14_tracker_reid_plan.md](14_tracker_reid_plan.md)); the C3
+  result rows by id.
 - **Red first:** the profile parse test of the adopted values (`engine/crates/gpu_track/tests/profile.rs`) and a guard
   that every shipped profile parses; deleted paths leave no reader.
+- **Light checks:** `cargo test -p gpu_track --test profile` and the frame engine's video settings tests through
+  `scripts/dev/native_cargo.sh`, clippy; `scripts/docs/check_docs_vs_code.py --only` the touched page.
 - **Done when:** the shipped default equals the adopted rows; the docs state the evidence by row id.
-- **Pending wave run:** the video tier with the new default (one public clip set).
+- **If C3 has no result when wave 3 starts:** the lane does not start; the shipped default stays, the card moves to
+  the fix round C1 (plan 21) and the round runs on today's values.
+- **Pending wave run:** `rust-host` and `rust-gpu-device` (round R) with the new default; one short video row on a
+  public clip in C2.
 
 ### F10 and F11 Vehicle following: held, pending after 0.8.0
 
@@ -310,7 +385,9 @@ like every screen. They exist in `frontend/src/lib/components/sharing/owner/` an
   `frontend/src/routes/account/+page.svelte` (two branches), `frontend/src/lib/settings/hubNav.ts` (`ADMIN_ITEMS` gains
   remote access; `hubCurrent` maps its path), new `frontend/src/routes/admin/remote-access/+page.svelte`,
   `frontend/knip.production.jsonc` (the `entry` pattern for the three unmounted screens is deleted: they are now
-  reached from routes), tests `hubNav.test.ts`, `SettingsHub.test.ts`, `routes/account/accountPage.test.ts`, the
+  reached from routes; its `ignoreIssues` entry for `src/lib/api_sharing.ts` is re-checked and deleted if no export
+  is left unused), tests `frontend/src/lib/settings/hubNav.test.ts`,
+  `frontend/src/lib/components/settings/SettingsHub.test.ts`, `frontend/src/routes/account/accountPage.test.ts`, the
   stubbed e2e tests for the three screens, and their visual references under
   `frontend/e2e/stubbed/visual/__snapshots__/`.
 - **Names:** `SettingsHub.svelte`, `hubGroups`, `ACCOUNT_TABS`, `ADMIN_ITEMS`, `hubCurrent`, `getNotifications`,
@@ -323,8 +400,9 @@ like every screen. They exist in `frontend/src/lib/components/sharing/owner/` an
 - **Light checks:** `npm run check`, lint, vitest on touched files, the stubbed e2e files it adds, the knip hooks on
   touched files.
 - **Done when:** screenshots at desktop and 430 px viewed by the lane (stubbed) and reported.
-- **Pending wave run:** live browser rows on the test stack (send a test email through the stack's mail catcher if the
-  stack has one [U], create a group, read remote access as admin).
+- **Pending wave run:** its vitest in `fe-unit` and its stubbed e2e in `fe-e2e` (round R); C6 browser rows on the
+  final install: create a group, read remote access as admin, and send a test email through the harness mail catcher
+  (`docker/test/compose.mailpit.yml` [E]) where the stack has it.
 
 ### F13 Issue tests and database details [`v8-issue-db-tests`] (Sonnet, effort medium; wave 1, 3 to 4 h)
 
@@ -336,9 +414,12 @@ in the hand-back.** A DB test the wave shows red goes to this lane's follow-up.
 
 - **#497 the config store records who changed a config** [E: `src/services/config_store/authors.py` `author()`,
   `updated_by_user_key`]. The issue asks for a save through **each** config route: prompt packs, region profiles, the
-  VLM activation and ingest profiles [U: the lane lists the revisioned documents from `src/services/config_store/`]. One
-  route-level test per document kind: the save stores the signed-in account's key and the revision list shows its
-  public id; a machine write shows the system label.
+  VLM activation and ingest profiles. The stored document kinds are `CONFIG_KINDS` in `src/db/models/config.py`
+  [E]: `prompt_pack`, `region_profile`, `open_vocab_set`, `ingest_profile`, `vlm_endpoint`, `serving_profile`,
+  `cluster_profile`, `assist_loop_preset`, `near_dup_profile`, `culling_profile`, `memories_profile`, `meaning_set`,
+  `memories_ranking`, `library_automation`, `export_template`. One route-level test per kind **that has a save
+  route** (the lane lists kind and route in its report; the four the issue names are the minimum): the save stores
+  the signed-in account's key and the revision list shows its public id; a machine write shows the system label.
 - **#490 model sharing names its consumers** [E: `model_shares` rows set through `set_sharing`
   (`src/services/training/model_registry.py`), `require_consumers_owned`, tests `tests/promote/test_model_share_by_name.py`].
   New DB tests: a project created after a share sees nothing; a person can share only with projects they own. No
@@ -350,18 +431,24 @@ in the hand-back.** A DB test the wave shows red goes to this lane's follow-up.
   through `tests/db/_site_plan.py`).
 - **Identical still bytes, locked-folder video, ledger stage-off row** (follow-ups of 12 Dec): DB tests that identical
   still bytes across pages map to one target photo, that a video in a locked folder is excluded like a photo, and that
-  `index_items` under a project recipe does not clear a `stage_off` ledger row [U: the lane reads `src/db/repos/` for
-  the three code paths first and names them in the report].
+  `index_items` under a project recipe does not clear a `stage_off` ledger row. Starting points [E]: the still's
+  `still_sha256` in `src/db/repos/video_frames.py`; the visibility rules of
+  `src/db/queries/library_filter/visibility.py` (a locked folder); `clear_stage_off` in `src/db/repos/analysers.py`
+  and `index_items` in `src/services/curation/ingest_index.py`. The lane names the statement each test covers in its
+  report.
 - **Files it owns:** the new test files above and their seeds under `tests/db/`, `tests/curation/` and
   `tests/promote/`; code files only in the follow-up, named then.
 - **Read first and cite:** pytest docs on fixtures and markers; PostgreSQL row security
   (https://www.postgresql.org/docs/18/ddl-rowsecurity.html); the VectorChord docs on prefiltering.
 - **Light checks:** ruff and mypy on the new test files; collection (`pytest --collect-only`) of each; the offline ones
   run.
+- **Standards:** a new `tests/db/` module that runs `EXPLAIN` imports `tests/db/_site_plan.py` (the guard lane Q2d
+  added); no local plan helper.
+- **Done when:** every test is collected, the offline ones are green, and each mutation's failing line is quoted.
 - **Pending wave run:** all DB tests (tier `py-db`, run in gate G0).
 
 
-### F14 Assist-loop review queue, metrics and measured label rate: the server [#512, `v8-loop-review`] (Sonnet, effort high; wave 1, 5 h; Opus review before merge: label writes, lock rule)
+### F14 Assist-loop review queue, metrics and measured label rate: the server [#512, `v8-loop-review`] (Sonnet, effort high; wave 1, 5 to 6 h; Opus review before merge: label writes, lock rule)
 
 Owner decision 14 Dec 2026 (plan 21, OQ2): in 0.8.0, so that the auto-labeler loop works and is shown properly. Design:
 [v070_rebuild/09e_research_auto_label_assist.md](../v070_rebuild/09e_research_auto_label_assist.md) section 7.3 (the
@@ -402,8 +489,10 @@ says the review numbers "arrive with the review routes"); `wilson_interval` and 
   `src/db/table_use.py` (the writer and reader of `assist_loop_reviews`); a migration (next free revision) only if
   the plan test shows an index is needed (for example `(run_id, queue, decided_at)`), read first from
   `engine/crates/op_db/schema/head.sql`, which today has only the unique constraint and
-  `ix_assist_loop_reviews_label_op_id`; `tests/curation/cross_project_leak/_route_tables.py` and `_route_bodies.py`
-  (the three routes); `contracts/` (`make contracts`); tests below.
+  `ix_assist_loop_reviews_label_op_id` (the migration rule of section 2 applies); `tests/curation/cross_project_leak/_route_tables.py`
+  and `_route_bodies.py` (the three routes); `contracts/` (`make contracts`); the tests below, which are new files
+  under `tests/domain/`, `tests/curation/` and `tests/db/`, and `tests/live/test_live_assist_loop.py` (extended; it
+  is already in `ISOLATED` of `tests/live/_classes.py`). No frontend file: F15 adds the types and their pin.
 - **Names:** as above, read at `430cd60681`; the lane re-checks each with `rg` and stops on a mismatch.
 - **Read first and cite:** PostgreSQL `INSERT ... ON CONFLICT` (https://www.postgresql.org/docs/18/sql-insert.html)
   and keyset paging (https://www.postgresql.org/docs/18/queries-limit.html); the Wilson score interval as
@@ -421,11 +510,14 @@ says the review numbers "arrive with the review routes"); `wilson_interval` and 
 - **Standards:** thin route over the service; SQL only in the repos; one statement per page and one for the metric
   sums (no query per item); keyset paging; the lock rule; class identity by name; served words only.
 - **Done when:** the offline tests are green and the DB tests are written; the Opus review has no blocking finding.
-- **Pending wave run:** the DB tests; `tests/live/test_live_assist_loop.py` extended with a review round on the fake
-  VLM (decisions written, metrics answered); the **measured rate** in close-out C2 (plan 21): a budgeted loop with the
-  catalog VLM of LD6 on public COCO, `GET .../metrics` read at its end (labels per hour, crops per label); the precision
-  against a person and the review minutes come from the owner's one-hour blind audit in the F15 screen (owner item).
-  Numbers into `docs/research/assist_loop_rate.md` (new, dated, public data only).
+- **Pending wave run:** the offline tests in `py-offline`; the DB tests in `py-db` (gate G0);
+  `tests/live/test_live_assist_loop.py` extended with a review round on the fake VLM (decisions written as one label
+  operation, metrics answered) in `py-live`; the **measured rate** as a short C2 row (plan 21): one loop with a small
+  budget (about 300 VLM crops, minutes) with the catalog VLM of LD6 on the 200-photo public COCO sample
+  (`scripts/datasets/manifests/coco_va_200.json`), `GET .../metrics` read at its end (labels per hour, crops per
+  label); the precision against a person and the review minutes come from the owner's short blind audit in the F15
+  screen (30 or more items, about ten minutes; owner item). Numbers into `docs/research/assist_loop_rate.md` (new,
+  dated, public data only, said to be a small sample).
 
 ### F15 Assist-loop review screen and metrics in Cropwright [#512, `v8-loop-review-ui`] (Sonnet, effort medium; wave 2 after F14 merges, 4 to 5 h)
 
@@ -447,9 +539,9 @@ the stubbed e2e `frontend/e2e/stubbed/test_assist_loop_panel.py`.
   types, and every existing loop type) **pinned** by a new `frontend/src/lib/contract/assistLoopContract.test.ts` to
   `contracts/openapi/curation.json`, on the pattern of `itemFilterContract.test.ts`; the fixtures; new stubbed e2e
   `frontend/e2e/stubbed/test_assist_loop_review.py` and its visual references under
-  `frontend/e2e/stubbed/visual/__snapshots__/` [U: whether a test can add its own stubs or `frontend/e2e/harness/stub.py`
-  needs a line; if the latter, the lane owns that line only]; `docs-site/docs/guides/auto-label-loop.mdx` (the review
-  and metrics section).
+  `frontend/e2e/stubbed/visual/__snapshots__/` (a test adds its own stubs with `stub.on(method, path_regex, body)`, as
+  `test_assist_loop_panel.py` does [E]; `frontend/e2e/harness/stub.py` is not edited);
+  `docs-site/docs/guides/auto-label-loop.mdx` (the review and metrics section).
 - **Read first and cite:** Svelte 5 runes docs (https://svelte.dev/docs/svelte/what-are-runes); the repo's frontend
   standards in `docs/design/engineering_standards.md` (served words, Lucide icons, no emoji, `$lib` aliases).
 - **Red first (vitest and stubbed e2e):** the blind-audit card never shows a class; a batch sends `served_at` as
@@ -458,13 +550,18 @@ the stubbed e2e `frontend/e2e/stubbed/test_assist_loop_panel.py`.
   set; the contract test fails when a pinned field is renamed.
 - **Light checks:** `npm run check`, lint, vitest on touched files, the stubbed e2e files it adds, hooks on touched files.
 - **Done when:** tests green; stubbed screenshots at desktop and 430 px viewed by the lane and reported.
-- **Pending wave run:** C6 browser row on the live stack (a loop run on public COCO, ten decisions in each queue, the
-  metrics block filled), desktop and 430 px.
+- **Pending wave run:** its vitest in `fe-unit` and its stubbed e2e in `fe-e2e` (round R); the C6 browser row on the
+  live stack (a short loop run on public COCO, ten decisions in each queue, the metrics block filled), desktop and
+  430 px.
 
-### F16a and F16b The car-wheel example, end to end: auto-segment, label, train, compare [#84, `v8-wheel-example`, `v8-wheel-tier`] (Sonnet, effort medium; F16a wave 1, 3 to 4 h; F16b wave 2 after F16a and LD6 merge, 2 h)
+### F16a and F16b The car-wheel example, end to end: auto-segment, label, export, train, promote, infer [#84, `v8-wheel-example`, `v8-wheel-tier`] (Sonnet, effort medium; F16a wave 1, 3 to 4 h; F16b wave 2 after F16a and LD6 merge, 2 h)
 
 Owner decision 14 Dec 2026 (plan 21, OQ5): in 0.8.0, as the end-to-end example **and** a test script of the round, on
-public COCO only. Earlier work, found with `rg -il wheel` [E]: `scripts/examples/wheel_example_live.py` (creates the
+public COCO only. Owner direction the same day (binding): a **simple, clean, short** example that proves the system
+works end to end: a small public subset, a training run of minutes, pass when the chain completes with sane non-zero
+metrics. **No accuracy target and no long run.**
+
+Earlier work, found with `rg -il wheel` [E]: `scripts/examples/wheel_example_live.py` (creates the
 `wheels` project with classes `car` and `wheel`, activates the region profile and prompt pack `vehicle_wheel`,
 ingests the `make sample-coco-cars` photos in batches of 16, waits on `ingest/region_drain`, exports
 `export/single_class` with `region_class_name=wheel`, `box_source=region`; it **stops at the export**);
@@ -474,67 +571,73 @@ ingests the `make sample-coco-cars` photos in batches of 16, waits on `ingest/re
 `tests/integration/test_wheel_example_e2e.py` with `tests/integration/wheel_worker.py` (fakes at the engine, segmenter
 and VLM; tier `py-db`); the Makefile target `sample-coco-cars` (60 photos, manifest
 `scripts/datasets/manifests/coco_car_60.json`). No earlier run trained a wheel detector and no wheel result table
-exists (the run logs in the private round folders only show the offline test). Missing: a larger pinned sample and a
-held-out split, the train, promote and compare steps, the detector-leg profile, the results, the tier.
+exists. Missing: a held-out split, the train, promote, compare and infer steps, the results file, the tier.
 
-- **Steps the script runs** (one script, `wheel_example_live.py` extended, not forked): (1) fetch: train photos from
-  COCO train2017 cars and a held-out set from val2017 cars (`scripts/datasets/fetch_coco_subset.py --classes car
-  --licenses by --seed ... --manifest`, two new pinned manifests with ids and SHA-256: `coco_car_train_3000.json`,
-  `coco_car_heldout_500.json`; `--size smoke` takes the seeded first 300 and 100); (2) the teacher: ingest the train
-  photos into project `wheels`, SAM 3 boxes through the region stage, auto-confirmed by the profile's area rule and,
-  when a VLM is active, verified by the prompt pack (no person in the loop: SAM 3 is the teacher); (3) export
-  `export/single_class` (existing); (4) train: `train/preflight`, `train/start` with YOLO26n on that export, follow
-  `train/status/{job_id}`; (5) promote: `train/promote/{job_id}`, follow its job, the model listed ready by `GET /models/`;
-  (6) compare on the held-out set: the bake-off (`bakeoff/run` with a copy of `examples/bakeoff/vehicle_wheel/profile.json`
-  naming the promoted model, the held-out photos labelled by SAM 3 in the same project as the evaluation set) for
-  mAP50, mAP50-95 and recall against the SAM 3 boxes, and a second project whose region profile is the new
-  `examples/region_profiles/vehicle_wheel_detector.json` (the detector leg, no segmenter) for images per second
-  against the SAM 3 leg on the same photos; (7) write one results JSON (counts, times, the metrics, the model name,
-  the manifests' hashes). Request bodies: the lane reads them from `contracts/openapi/curation.json` [U].
-- **Files it owns:** `scripts/examples/wheel_example_live.py`; the two manifests under `scripts/datasets/manifests/`;
-  `Makefile` (target `sample-coco-cars-full`, beside `sample-coco-cars`); new
-  `examples/region_profiles/vehicle_wheel_detector.json`; `examples/bakeoff/vehicle_wheel/profile.json` (only if a
-  field must change); new `tests/scripts/test_wheel_example_dry_run.py` (the offline dry run with fakes covering every
-  step, red first); `scripts/test/tiers.toml` (new tier `example-wheel`) and its tier function in
-  `scripts/test/lib/round_*.sh` [U: the file of the `inst` track's functions]; `scripts/test/lib/round_install.sh` only
-  if the `op-r3-inst` install lacks the `segmenter` or `trainer` tier [U: the lane reads `_acceptance_flags` and the
-  install's `--tiers`]; `docs-site/docs/guides/wheel-example.mdx` (the full loop, the smoke and full sizes, the results
-  table form). Not `docs/PERFORMANCE.md`: the coordinator writes the full-size table in C8 from the results JSON.
-- **Names:** `fetch_coco_subset.py` flags `--classes`, `--per-class`, `--licenses`, `--seed`, `--val-only`,
-  `--manifest`, `--out`; routes as listed (each re-checked in `contracts/openapi/curation.json`); the auth helpers
+- **Sizes (one size, small):** 200 train photos (COCO train2017 cars) and 50 held-out photos (COCO val2017 cars),
+  two new pinned manifests with ids and SHA-256: `coco_car_train_200.json` and `coco_car_heldout_50.json`. The
+  existing 60-photo set stays the README quick start. No larger size is part of this release.
+- **Steps the script runs** (one script, `wheel_example_live.py` extended, not forked): (1) fetch
+  (`scripts/datasets/fetch_coco_subset.py --classes car --licenses by --seed ... --manifest`, verified against the
+  manifests); (2) the teacher: ingest the train photos into project `wheels`, SAM 3 boxes through the region stage,
+  auto-confirmed by the profile's area rule and, when a VLM is active, verified by the prompt pack (no person in the
+  loop: SAM 3 is the teacher); (3) export `export/single_class` (existing); (4) train: `train/preflight`,
+  `train/start` with YOLO26n on that export for a few epochs (the trainer's `probe` profile, as the acceptance run's
+  `ph_train` does; minutes on one card), follow `train/status/{job_id}`; (5) promote: `train/promote/{job_id}`, follow
+  its job, the model listed ready by `GET /models/`; (6) compare: the held-out photos are labelled by SAM 3 in the
+  same project and the bake-off (`bakeoff/run` with a copy of `examples/bakeoff/vehicle_wheel/profile.json` naming
+  the promoted model) reports mAP50, mAP50-95 and recall against those boxes; (7) infer: `POST /detect` with the
+  promoted model on each held-out photo, counting photos with a `wheel` box and timing the calls (images per
+  second, beside the region stage's time from step 2); (8) write one results JSON (counts, times, the metrics, the
+  model name, the manifests' hashes). Request bodies are read from `contracts/openapi/curation.json` and
+  `contracts/openapi/core.json`; the lane names each schema in its report.
+- **Names:** `fetch_coco_subset.py` flags `--classes`, `--per-class`, `--n`, `--licenses`, `--seed`, `--val-only`,
+  `--manifest`, `--out`; routes as listed (each re-checked in the contracts); the auth helpers
   `add_api_key_argument`, `headers_for` (`scripts/lib/api_auth.py`).
 - **Read first and cite:** the COCO terms of use and the Flickr licence names the fetcher keeps
   (https://cocodataset.org/#termsofuse); the Ultralytics train docs for the pinned version
   (https://docs.ultralytics.com/modes/train/); the repo's tier fields in the header of `scripts/test/tiers.toml`.
 - **Red first:** the dry run fails when any step is skipped or reordered, when the class name changes between export,
-  training, promote and the detector-leg profile (class identity by name), and when a manifest hash does not match;
-  `--size smoke` picks the same ids for the same seed; the tier matrix check (`scripts/codegen/check_tier_matrix.py`)
-  fails without the new tier's entry.
-- **Light checks:** touched pytest files, ruff, mypy, the tier matrix check, hooks on touched files. No GPU, no stack.
-- **Where it runs and what "pass" means:**
-  - **Round R**, tier `example-wheel` (kind `script`, track `inst`, needs `install:op-r3-inst`, `owner-key:op-r3-inst`,
-    the COCO inputs as `input:OP_EXAMPLE_COCO_CARS_DIR`; GPU 2 with the installs), `--size smoke` (300 train, 100
-    held-out). **Budget 60 minutes** (expected: fetch from the host's copy 2 min, SAM 3 region stage about 5 min,
-    training YOLO26n 50 epochs 15 to 25 min on an A6000, promote and engine 5 min, compare 5 min). **Pass:** every step
-    ends done with no manual action from a clean project; the class is `wheel` by name at every step; the promoted
-    model answers ready; held-out recall at IoU 0.5 against the SAM 3 boxes is at least 0.5 (a floor that only catches
-    a broken loop: a wrong export, label map or class mapping drops it near zero); the results JSON is written. Each
-    miss is a red for this lane.
-  - **Close-out C8**, `--size full` (3,000 and 500): **budget 4 hours**; the numbers #84 asks for (images per second,
-    GPU time, box IoU and recall of the trained detector against the SAM 3 labels on the held-out set) go into a
-    `docs/PERFORMANCE.md` table and the guide. No bar beyond the issue's.
-- **Split for speed:** **F16a** owns the script, the two manifests, the `Makefile` target, the detector-leg profile,
-  the bake-off profile change and `tests/scripts/test_wheel_example_dry_run.py`; done when the dry run is green.
-  **F16b** owns `scripts/test/tiers.toml` (the `example-wheel` entry only), the tier function, the
-  `round_install.sh` change if needed, and `docs-site/docs/guides/wheel-example.mdx`; done when the tier matrix check
-  passes and `scripts/docs/check_docs_vs_code.py --only docs-site/docs/guides/wheel-example.mdx` is clean. F16b reads
-  F16a's merged script for the step names in the guide.
+  training, promote and inference (class identity by name), and when a manifest hash does not match; the same ids
+  are picked for the same seed; the tier matrix check (`scripts/codegen/check_tier_matrix.py`) fails without the new
+  tier's entry.
+- **Light checks:** touched pytest files, ruff, mypy, the tier matrix check, shellcheck on touched shell files. No
+  GPU, no stack.
+- **Where it runs and what "pass" means:** round R, tier `example-wheel` (kind `script`, round track `inst`, needs
+  `install:op-r3-inst`, `owner-key:op-r3-inst`, `input:OP_EXAMPLE_COCO_CARS_DIR`; the installs' card). **Budget 30
+  minutes** (fetch from the host's copy 1 min, SAM 3 region stage about 5 min, training a few minutes, promote and
+  engine 5 min, compare and infer 5 min). **Pass:** every step ends done with no manual action from a clean project;
+  the class is `wheel` by name at every step; the promoted model answers ready; inference with it returns a `wheel`
+  box on at least one held-out photo; the metrics are present and above zero (no bar beyond that: a wrong export,
+  label map or class mapping gives zero); the results JSON is written. Each miss is a red for this lane. The numbers
+  go into the guide as a small table, said to be an example and not a benchmark.
+- **F16a owns:** `scripts/examples/wheel_example_live.py`; the two manifests under `scripts/datasets/manifests/`;
+  `Makefile` (target `sample-coco-cars-train`, beside `sample-coco-cars`); `examples/bakeoff/vehicle_wheel/profile.json`
+  (only if a field must change); new `tests/scripts/test_wheel_example_dry_run.py` (the offline dry run with fakes
+  covering every step, red first). Done when the dry run is green.
+- **F16b owns:** `scripts/test/tiers.toml` (the `example-wheel` entry only); its function `tier_example_wheel` in
+  `scripts/test/lib/round_install.sh` (the file of the `inst` track's tiers [E]; after LD6, which edits
+  `_acceptance_flags` there); the `OP_EXAMPLE_COCO_CARS_DIR` line in `scripts/test/test_inputs.env.example` and its
+  check in `scripts/test/lib/round_preflight.sh` (after LD3, which adds its own lines there);
+  `docs-site/docs/guides/wheel-example.mdx` (the full loop, the size, the results table form). **First step:** the
+  fresh round install is made by `_setup_fresh` with `--footprint small` and no `--tiers`, and the `small`
+  footprint starts with `core,cropwright` (`OP_DEFAULT_TIERS` in `scripts/lib/footprint.sh` [E]). The example needs
+  the `curation`, `segmenter` and `trainer` tiers. The lane reads how the `acceptance` tier gets its workers and
+  trainer on that install and brings the segmenter up the same way, as the tier's first step (a second installer run
+  adding tiers keeps the data, `INSTALLATION.md` "Library, projects, or both"); the segmenter's HuggingFace token
+  reaches the installer as `HF_TOKEN_FILE` from a round input the lane adds beside the COCO one and never reads. If
+  the card of the installs cannot also hold the segmenter, the lane reports the numbers and the coordinator picks the
+  card. Done when the tier matrix check passes, `round.sh --dry-run` lists the tier, and
+  `scripts/docs/check_docs_vs_code.py --only docs-site/docs/guides/wheel-example.mdx` is clean. F16b reads F16a's
+  merged script for the step names in the guide.
+- **Pending wave run:** `tests/scripts/test_wheel_example_dry_run.py` in `py-offline`; the tier `example-wheel` in
+  round R.
 
 ### F17a and F17b Move a local store into a bucket, and the two-host run [#483, `v8-s3-move`, `v8-s3-cli`] (Sonnet, effort high; F17a wave 1, 4 h; F17b wave 2 after F17a and LD1 merge, 4 h; Opus review of each before merge: data safety)
 
 Owner decision 14 Dec 2026 (plan 21, OQ6): in 0.8.0. What exists [E]: the S3 backend (`src/clients/storage/s3.py`
 `S3Store` on boto3 `==1.44.13` with managed transfers `TransferConfig`, `put_tree`, `fetch_tree`, `stat`, `exists`,
-`list_prefix`; `s3_client_for`, `make_s3_client` in `src/clients/s3_client.py`); the routing (`RootedStore`,
+`list_prefix`, `check_unversioned`; `s3_client_for` in the same file; `make_s3_client` in `src/clients/s3_client.py`);
+the routing (`RootedStore`,
 `build_rooted_store` in `src/clients/storage/roots.py`: with an `s3://` store only the `store` and `incoming` roots are
 in the bucket, the `store` root is a folder **or** a bucket, never both); the one setting `OP_STORAGE_URL`
 (`store_is_bucket()` in `src/config/storage.py`) read by both the Python API and the Rust store (`op_storage` on
@@ -565,19 +668,27 @@ with two hosts.
   GPU 0), joined by A's compose network as an external network, each with its **own** volumes and data folder and no
   shared bind mount. Why one host: the property under test is "no shared file system; only the bucket, the database
   and the broker are shared", and separate projects with separate volumes give exactly that; this is the only machine
-  with NVIDIA GPUs for the frame engine and the trainer (the Mac Studio has none; the Windows laptop has 4 GB). Steps:
-  install A local, ingest public COCO, run the move, bring up B, then ingest more photos on A, train on B, export and
-  promote, read the photos and the promoted model back on A. Pass: every step done; every original read on B
-  byte-equal; no file of A's data folder opened by B (B has no mount of it).
+  with NVIDIA GPUs for the frame engine and the trainer (the Mac Studio has none; the Windows laptop has 4 GB). Steps
+  (a short proof, owner 14 Dec 2026: about 40 public COCO photos, a training run of a few epochs with the trainer's
+  `probe` profile, **budget 45 minutes**): install A local, ingest 20 photos, run the move, bring up B, ingest 20
+  more on A, train on B, export and promote, read the photos and the promoted model back on A. Pass: every step
+  done; every original read on B byte-equal; no file of A's data folder opened by B (B has no mount of it).
 - **Files it owns:** new `scripts/storage/__init__.py`, `scripts/storage/move.py` (the Python half, run through
-  `dc_py_run` as `faces purge` runs `scripts.purge_face_data`); new `scripts/lib/cli_storage.sh` and its loader and
-  dispatch line in `openprocessor`; the storage helpers of `setup-openprocessor.sh` it reuses (only the change that
+  `dc_py_run` of `scripts/lib/compose_files.sh` as `faces purge` runs `scripts.purge_face_data`); the `COPY` line
+  for `scripts/storage/` in the `api` target of `Dockerfile` (the image copies named script folders only, so without
+  it the command fails in an installed product [E]); new `scripts/lib/cli_storage.sh`, its line in
+  `release-manifest.txt` (an installed product gets only the listed files [E]) and its loader (`load_cli_storage_lib`,
+  like `load_cli_backup_lib`) and dispatch line in `openprocessor`; the storage helpers of `setup-openprocessor.sh` it
+  reuses (only the change that
   lets a move switch an installed product, with its refusal kept for every other change); new
   `scripts/test/two_host_s3.sh` (the run above, `--plan` prints the steps and runs nothing) and
   `docker/test/compose.second_host.yml` (B's overlay); tests `tests/scripts/test_storage_move.py` (botocore `Stubber`,
   as `tests/clients/storage/test_s3_store.py` does), `tests/installer/test_cli_storage.py`, a live test
-  `tests/live/test_live_storage_move.py` (marker `live_s3`, tier `py-live-s3`, registered in `tests/live/_classes.py`);
-  `docs-site/docs/operations/storage.mdx` (the move replaces "cannot be switched"; a two-host section).
+  `tests/live/test_live_storage_move.py` (marker `live_s3`, tier `py-live-s3`, registered in `tests/live/_classes.py`:
+  it runs the Python half, steps 2 to 4, from a temporary folder of files of several sizes, one above the multipart
+  threshold, into the harness's S3 server under its own key prefix; the switch of an install is proven by the
+  two-host run); `docs-site/docs/operations/storage.mdx` (the move replaces "cannot be switched"; a two-host
+  section).
 - **Read first and cite:** boto3 file transfer and `TransferConfig` (https://docs.aws.amazon.com/boto3/latest/guide/s3.html),
   `upload_file` and `ExtraArgs` (https://docs.aws.amazon.com/boto3/latest/guide/s3-uploading-files.html, and
   `S3Transfer.ALLOWED_UPLOAD_ARGS` for the pinned 1.44.13); S3 object integrity and the composite checksums of
@@ -590,17 +701,19 @@ with two hosts.
   verify; the installer still refuses any other storage change.
 - **Light checks:** touched pytest files, ruff, mypy, shellcheck on the touched shell files, hooks on touched files.
 - **Split for speed:** **F17a** owns `scripts/storage/__init__.py`, `scripts/storage/move.py` (steps 1 to 4 and the
-  switch as a function that takes the env and state writers as arguments, so F17b only wires them),
-  `tests/scripts/test_storage_move.py`, `tests/live/test_live_storage_move.py` and its line in `tests/live/_classes.py`;
-  done when the Stubber tests of steps 1 to 4 and of the switch order are green. **F17b** owns `scripts/lib/cli_storage.sh`,
-  its loader and dispatch line in `openprocessor`, the storage helper change in `setup-openprocessor.sh` (after LD1,
-  which owns other functions of both files), `tests/installer/test_cli_storage.py`, `scripts/test/two_host_s3.sh`,
-  `docker/test/compose.second_host.yml` and `docs-site/docs/operations/storage.mdx`; done when the installer tests
-  and `two_host_s3.sh --plan` pass and the docs check is clean.
+  switch as a function that takes the env and state writers as arguments, so F17b only wires them), the `Dockerfile`
+  `COPY` line, `tests/scripts/test_storage_move.py`, `tests/live/test_live_storage_move.py` and its line in
+  `tests/live/_classes.py`; done when the Stubber tests of steps 1 to 4 and of the switch order are green. **F17b**
+  owns `scripts/lib/cli_storage.sh`, its line in `release-manifest.txt`, its loader and dispatch line in
+  `openprocessor`, the storage helper change in `setup-openprocessor.sh` (after LD1, which owns other functions of
+  both files), `tests/installer/test_cli_storage.py` (it also pins that the manifest lists the new library),
+  `scripts/test/two_host_s3.sh`, `docker/test/compose.second_host.yml` and `docs-site/docs/operations/storage.mdx`;
+  done when the installer tests and `two_host_s3.sh --plan` pass and the docs check is clean.
 - **Done when:** both parts are green; the Opus review of each has no blocking finding.
-- **Pending wave run:** the live move test in `py-live-s3`; the two-host run in close-out C2 (about 2 to 3 hours).
+- **Pending wave run:** the Stubber and installer tests in `py-offline`; the live move test in `py-live-s3`; the
+  image tier `py-image` (the script is in the built image); the two-host run as a short C2 row (45 minutes).
 
-### F18 Photo captions made in the background [`v8-captions`] (Sonnet, effort medium; wave 1, 5 h)
+### F18a and F18b Photo captions made in the background [`v8-captions`, `v8-captions-ui`] (F18a the server: Sonnet, effort high; wave 1, 5 to 6 h. F18b the screen and docs: Sonnet, effort medium; wave 2, after F18a merges, 2 to 3 h)
 
 Owner decision 14 Dec 2026 (plan 21, OQ10): captions are produced as a background task. Checked at `430cd60681` [E]:
 no caption model and no caption job exist. `photo_state.caption` (`src/db/models/photos.py`) is the person's own text
@@ -613,24 +726,39 @@ library's VLM about one photo on demand, only when the endpoint runs on this hos
 - **Design [P]:** a library job `library_captions` (queue `library`, exclusive group `library_captions`, chunked and
   resumable like `library_graph_build` in `src/config/job_kinds/library_memories.py`), started by an hourly tick
   (`op.periodic.library_captions`, like `library_graph_tick` in `src/tasks/periodic.py`) only while the library's VLM
-  endpoint runs on this host and the job has work; it writes one short machine caption per visible photo from the
+  endpoint runs on this host and the job has work. **Each run is bounded** (at most 200 photos or 10 minutes, then
+  it ends and the next tick continues): the `library` worker has one slot (`-Q library -c 1` in `docker-compose.yml`
+  [E]), so a long run would hold every other library job. It writes one short machine caption per visible photo from the
   preview the viewer shows, in its own table `photo_machine_captions (project_id, photo_key, text, model_label,
   made_at)` (never into `photo_state.caption`: a person's caption is never overwritten, lock rule); the word-search
   copy includes it; the info panel shows it labelled as the model's; hidden, locked and excluded photos are skipped
-  (`exclusion_filters`); a library setting `machine_captions` (default on, its own switch, owner rule "each feature its
+  (`view_filter_of` in `src/services/library/exclusion_filters.py`, which fails closed); a library setting
+  `machine_captions` (default on, its own switch, owner rule "each feature its
   own on/off") stops the job and hides the captions; photo erasure and the purge catalogue cover the table.
-- **Files it owns:** new `src/services/library/captions.py`, `src/tasks/library_captions.py`,
+- **F18a owns (the server):** new `src/services/library/captions.py`, `src/tasks/library_captions.py`,
   `src/config/job_kinds/library_captions.py`, `src/config/task_routes/library_captions.py`, their lines in
-  `src/config/job_kinds/__init__.py`, `src/config/task_routes/__init__.py` and `src/tasks/app.py`; the tick in
-  `src/tasks/periodic.py`, `src/tasks/beat_schedule.py`, `src/config/task_routes/periodic.py`; the setting in
-  `src/services/library/settings.py` and `src/schemas/curation/library_create.py` (`LibrarySettings`,
-  `LibrarySettingsPatch`); a migration (the table, its index by `(project_id, photo_key)`); new
-  `src/db/repos/photo_machine_captions.py`; `src/db/repos/search_copy.py` (the document adds the machine caption);
-  `src/services/library/photo_detail.py` and `src/schemas/curation/library_photo_detail.py` (`PhotoDetail` gains the
-  caption and its model label); `src/db/table_use.py` and `src/services/erasure/catalogue.py`; `contracts/`;
-  `frontend/src/lib/components/library/viewer/InfoPanel.svelte` and the library settings section [U: found beside
-  `PlateTextSettings.svelte`]; docs `docs-site/docs/guides/library-settings.mdx` (the switch) and
-  `docs-site/docs/guides/library-ask-and-understand.mdx` (captions in word search); tests beside each.
+  `src/config/job_kinds/__init__.py`, `src/config/task_routes/__init__.py` and `src/tasks/app.py` (and
+  `contracts/json/job_kinds.json`, generated); the tick in `src/tasks/periodic.py`, `src/tasks/beat_schedule.py`,
+  `src/config/task_routes/periodic.py`; the setting in `src/services/library/settings.py` and
+  `src/schemas/curation/library_create.py` (`LibrarySettings`, `LibrarySettingsPatch`); the table as section 2's
+  "a new table" rule says: a migration (the table, its primary key `(project_id, photo_key)`, row security), the
+  model in `src/db/models/photos.py`, `src/db/table_use.py`, `src/services/erasure/catalogue.py` (and the purge it
+  names), new `tests/db/_captions_plan.py` registered in `tests/db/_storage_plan.py`, an offline schema test under
+  `tests/storage/`, the seeded row in `tests/curation/cross_project_leak/_pg_rows.py`, the refresh rule in
+  `src/domain/photo_refresh.py` and `src/db/repos/photo_refresh.py` (a photo edited in place loses its machine
+  caption and gets a new one), `tests/db/_schema_head.py`; new `src/db/repos/photo_machine_captions.py`;
+  `src/db/repos/search_copy.py` (the document adds the machine caption); `src/services/library/photo_detail.py` and
+  `src/schemas/curation/library_photo_detail.py` (`PhotoDetail` gains the caption and its model label);
+  `contracts/` (`make contracts`: `PhotoDetail` and `LibrarySettings` are generated into
+  `contracts/ts/libraryWire.ts`, so no hand-written frontend type changes); tests beside each.
+- **F18b owns (the screen and docs):** `frontend/src/lib/components/library/viewer/InfoPanel.svelte` (the caption,
+  labelled as the model's, with the served model label); the switch in the library settings
+  (`frontend/src/lib/components/library/calendar/LibrarySettings.svelte` and its tests; the pattern is
+  `frontend/src/lib/components/library/settings/PlateTextSettings.svelte`); docs
+  `docs-site/docs/guides/library-settings.mdx` (the switch) and `docs-site/docs/guides/library-ask-and-understand.mdx`
+  (captions in word search); vitest beside each; one stubbed e2e test of the info panel with its visual
+  references. Red first: the panel shows no caption block when the served caption is null or the switch is off; the
+  label says the text is a model's; the switch sends the served key.
 - **Read first and cite:** Celery beat docs (https://docs.celeryq.dev/en/stable/userguide/periodic-tasks.html); the
   vLLM OpenAI-compatible server docs for the image request the labeler already sends; PostgreSQL text search
   (https://www.postgresql.org/docs/18/textsearch-controls.html). Memory titles and captions stay templates; this
@@ -640,9 +768,13 @@ library's VLM about one photo on demand, only when the endpoint runs on this hos
   setting off stops the job and hides captions in the detail and in search; erasure removes the row.
 - **Light checks:** touched pytest files, ruff, mypy, `make contracts-check`, vitest and svelte-check on touched
   frontend files, hooks on touched files.
-- **Pending wave run:** the DB plan test `tests/db/test_photo_machine_captions_plans.py` (the page of photos without a
-  caption, the write, the search document) in `py-db`; a C2 row (captions per minute with the catalog VLM on 500 public
-  COCO photos, GPU 1); the C6 browser row (the info panel, desktop and 430 px).
+- **Done when:** F18a: the offline tests are green, the DB tests are written, and the hand-back names the one
+  allowed red of a migration lane. F18b: tests green; stubbed screenshots at desktop and 430 px viewed and reported.
+- **Pending wave run:** F18a's offline tests in `py-offline`; the DB plan test
+  `tests/db/test_photo_machine_captions_plans.py` (the page of photos without a caption, the write, the search
+  document) and the schema tests in `py-db`; F18b's tests in `fe-unit` and `fe-e2e`; a short C2 row (one bounded run
+  with the catalog VLM on 50 public COCO photos, GPU 1: captions written, captions per minute noted); the C6
+  browser row (the info panel, desktop and 430 px).
 
 ### F19a, F19b, F19c Request-driven processing plans on `/analyze` and core `/ingest`, legacy flags removed [#509 P2 to P4, `v8-plans-analyze`, `v8-plans-ingest`, `v8-plans-bench`] (Sonnet; wave 2, after A0's list is confirmed; F19a also after F2 merges; F19a and F19b effort high, 4 to 5 h each, Opus review of F19a before merge: breaking change; F19c effort medium, 3 h)
 
@@ -659,27 +791,38 @@ What exists [E]: P1, `src/domain/processing_plan.py` (`Branch`, `RouteKey`, `ALL
 `src/schemas/analyze.py` texts; `src/services/analyze_pipeline.py`); core ingest: the upload routes `POST /ingest` and
 `POST /ingest/batch` are served by the Rust front (`engine/crates/op_ingest/src/upload/core.rs`: form fields
 `detect_near_duplicates`, `enable_ocr`, `enable_detection`, `enable_faces`, `enable_clip`, `defer_heavy_ops`), carried
-to Python by `src/schemas/curation/internal_ingest.py` and mapped to a stage override by
-`src/services/core_ingest_adapter.py`; `POST /ingest/directory` (`src/routers/ingest/directory.py`, the same flags as
-query parameters). The curation upload routes already take the stage override `StageOverride`
-(`src/schemas/curation/processing.py`) and `narrow` (`src/domain/processing_choice.py`). P4 (the curation policy plan)
+to Python by `src/schemas/curation/internal_ingest.py` (`CoreOptions`) and mapped to a stage override by
+`override_of` in `src/services/core_ingest_adapter.py`; `POST /ingest/directory` (`src/routers/ingest/directory.py`,
+the same flags as query parameters). The curation upload routes already take the stage override under the wire name
+**`stages`** (`StageOverride` in `src/schemas/curation/processing.py`: `detect`, `pose`, `open_vocab`, `region`,
+`embed_crops`, `embed_frame`, `faces`, `expressions`, `ocr`, `plates`, `near_duplicates`; the form field `stages` and
+`stages_by_file` in `engine/crates/op_ingest/src/upload/form.rs` and `intake.rs`; `narrow` in
+`src/domain/processing_choice.py`). P4 (the curation policy plan)
 is the stored processing choice (`src/services/curation/processing_store.py` with `narrow`) [U: the lane confirms
 from the issue's text that nothing else was meant, and the closing comment says so].
 
 - **New wire [P]:** `/analyze` and `/analyze/batch` take `plan` (branch names from `ALLOWED['analyze']`, and
   `if_detected` per conditional branch); no plan means `DEFAULT['analyze']`, as written in P1; the answer carries a
   per-branch `status`. Core `POST /ingest`, `POST /ingest/batch` and `POST /ingest/directory` take the same
-  `processing` object (a `StageOverride`) as the curation upload routes: one shape for every ingest. Removed:
-  `include_embedding`, `include_face_embeddings`, `enable_ocr`, `enable_detection`, `enable_faces`, `enable_clip`,
-  `detect_near_duplicates`, `defer_heavy_ops` on these routes; a request that still sends one is refused 422 naming the
-  field and its replacement (the Rust front's form reader refuses unknown fields today [U: the lane confirms; if it
-  ignores them, it refuses them]). `include_embedding` on `GET /query/image/{image_id}` is a response option, not a
-  processing flag: it stays unless A0's list deletes the route.
+  **`stages`** object (a `StageOverride`, under the same name) as the curation upload routes: one shape and one name
+  for every ingest (the two upload routes as the form field `stages`, the directory route in its JSON body or as the
+  curation directory route takes it; the lane copies that route's form). The old flags map onto it as `override_of`
+  maps them today: `enable_detection` is `stages.detect`, `enable_clip` is `stages.embed_frame`, `enable_faces` is
+  `stages.faces`, `enable_ocr` is `stages.ocr`, `detect_near_duplicates` is `stages.near_duplicates`, and
+  `defer_heavy_ops=true` is `stages.near_duplicates=false`. Removed: `include_embedding`, `include_face_embeddings`,
+  `enable_ocr`, `enable_detection`, `enable_faces`, `enable_clip`, `detect_near_duplicates`, `defer_heavy_ops` on these
+  routes; a request that still sends one is refused 422 naming the field and its replacement (the Rust front lists the
+  form fields it knows in `SWITCHES`, `SINGLE_FIELDS` and the batch list of `engine/crates/op_ingest/src/upload/core.rs`
+  [E]; the lane confirms what it does with a field outside them and makes it a refusal). `skip_duplicates` stays (it is
+  not a processing flag). `include_embedding` on `GET /query/image/{image_id}` (`src/routers/query.py`,
+  `src/schemas/query.py`, `src/services/core_query.py`) is a response option, not a processing flag: it stays unless
+  A0's list deletes the route.
 - **Files it owns:** `src/routers/analyze.py`, `src/schemas/analyze.py`, `src/services/analyze_pipeline.py`,
   `src/services/engine_inference.py` (the flag-to-plan bridge goes), `src/domain/processing_plan.py` (only if a reader
   needs it; `ALLOWED` entries with no reader after the change are deleted), `src/routers/ingest/directory.py`,
   `src/schemas/ingest.py`, `src/schemas/curation/internal_ingest.py`, `src/services/core_ingest_adapter.py`; Rust
-  `engine/crates/op_ingest/src/upload/core.rs` and `engine/crates/op_api/tests/front/core_ingest.rs`; the benchmark
+  `engine/crates/op_ingest/src/upload/core.rs`, `engine/crates/op_ingest/src/upload/intake.rs` (it reads
+  `defer_heavy_ops`) and `engine/crates/op_api/tests/front/core_ingest.rs`; the benchmark
   clients `benchmarks/ingest_benchmark.go`, `benchmarks/ingest_benchmark_batch.go`, `scripts/bench/ingest_sweep_suite.py`,
   `scripts/bench/engine_route_compare.py` and every other sender found with
   `rg -l "enable_ocr|enable_clip|enable_faces|enable_detection|include_embedding|detect_near_duplicates|defer_heavy_ops" benchmarks scripts docker tests frontend phone`;
@@ -690,36 +833,49 @@ from the issue's text that nothing else was meant, and the closing comment says 
   version its own shape: a `--api 0.7|0.8` switch in the Go clients and the Python bench scripts maps the same
   intended work (detect, faces, OCR, frame vector) to 0.7's flags or 0.8's `plan` and `processing`. That mapping lives
   in the bench harness only, never in the product; a test pins that both shapes ask for the same branches.
-- **Speed rows (#509 acceptance):** "before" on the merged tree just before F19 merges, "after" on F19's merge, both
-  with the same bench client on 2,000 COCO val2017 photos on one A6000 (short rows, coordinator, GPU 2): img/s, p50 and
-  p99, failed 0; an unrequested branch shows zero time in the stage timers.
+- **Speed rows (#509 acceptance):** part of the preliminary speed check S0 of plan 21 (short, minutes, one card):
+  "before" is S0's run on the wave-0 images, "after" its run on the round's images, both with F19c's bench client on
+  the same public COCO bench set (`scripts/datasets/manifests/coco_bench_2000.json`, one sweep point, about a minute
+  of ingest): img/s, p50 and p99, failed 0; an unrequested branch shows zero time in the
+  stage timers. No separate run.
 - **Read first and cite:** FastAPI query and body models (https://fastapi.tiangolo.com/tutorial/body/,
   https://fastapi.tiangolo.com/tutorial/query-params-str-validations/); axum multipart for the Rust form
   (https://docs.rs/axum/latest/axum/extract/struct.Multipart.html, the pinned version); RFC 9110 on 422.
 - **Red first:** each removed field sent to each route is refused 422 naming its replacement; `plan: ["faces"]` with
   faces disabled is refused `faces_disabled`; `face_embed` without `faces` is refused `missing_dependency`; one failed
-  branch gives 200 with that branch's `status: error`, all failed gives 502; core ingest with `processing.embed_frame:
-  false` stores no frame vector and `near_duplicates: true` with it off is refused; an unrequested branch's stage timer
-  is zero; the Rust front's form test refuses `enable_ocr`.
+  branch gives 200 with that branch's `status: error`, all failed gives 502; core ingest with `stages.embed_frame:
+  false` stores no frame vector and `stages.near_duplicates: true` with it off is refused; an unrequested branch's
+  stage timer is zero; the Rust front's form test refuses `enable_ocr` and accepts `stages`.
 - **Light checks:** touched pytest files, ruff, mypy, `make contracts-check`; `cargo test -p op_ingest` and the
   `op_api` front test through `scripts/dev/native_cargo.sh`, clippy; `go vet` on the bench clients; hooks on touched files.
 - **Split for speed** (the new wire above is fixed by this card, so the three parts code against it at once):
   **F19a** owns `src/routers/analyze.py`, `src/schemas/analyze.py`, `src/services/analyze_pipeline.py`,
-  `src/services/engine_inference.py`, `src/domain/processing_plan.py`, `tests/test_engine_routes.py`,
-  `tests/test_core_routes_golden.py` and the analyze section of `docs-site/docs/api-reference/core.mdx`. **F19b** owns
-  `engine/crates/op_ingest/src/upload/core.rs`, `engine/crates/op_api/tests/front/core_ingest.rs` (Rust slot),
-  `src/schemas/curation/internal_ingest.py`, `src/services/core_ingest_adapter.py`, `src/routers/ingest/directory.py`,
-  `src/schemas/ingest.py`, `tests/test_core_ingest_adapter.py`, `tests/routers/test_ingest_directory.py`,
-  `tests/curation/test_ingest_stage_override.py` and the ingest section of `core.mdx`. **F19c** owns the bench clients
-  (`benchmarks/ingest_benchmark.go`, `benchmarks/ingest_benchmark_batch.go`, the `scripts/bench/` senders found by
-  the `rg` above), the `Makefile` bench targets and a test that both request shapes ask for the same branches. A0's
-  list (merged before wave 2) removes from these parts any route A1 deletes. A1-1 edits other sections of `core.mdx`
-  in the same wave; the coordinator merges that page hunk by hunk.
+  `src/services/engine_inference.py`, `tests/test_engine_routes.py`, `tests/test_core_routes_golden.py` and the
+  analyze section of `docs-site/docs/api-reference/core.mdx`; in `src/domain/processing_plan.py` only the `analyze`
+  and `analyze_batch` entries of `ALLOWED` and `DEFAULT` (F7a owns the rest of that file in the same wave; the
+  coordinator merges the two hunk by hunk; `resolve`, `PlanRequest` and its `if_detected` already do what the wire
+  needs [E]). **F19b** owns `engine/crates/op_ingest/src/upload/core.rs` and `intake.rs`,
+  `engine/crates/op_api/tests/front/core_ingest.rs` (Rust slot), `src/schemas/curation/internal_ingest.py`,
+  `src/services/core_ingest_adapter.py`, `src/routers/ingest/directory.py`, `src/schemas/ingest.py`,
+  `tests/test_core_ingest_adapter.py`, `tests/routers/test_ingest_directory.py`,
+  `tests/curation/test_ingest_stage_override.py`, the ingest section of `core.mdx` and the lines of
+  `docs-site/docs/architecture/frame-engine-and-ingest.mdx` that name the removed flags. **If A0's list deletes the
+  `/v1` twins, F19b also removes the Rust front's two** (`CORE_V1_INGEST_ROUTE`, `CORE_V1_BATCH_ROUTE` and their
+  routes in `engine/crates/op_ingest/src/upload/mod.rs`, the `/v1` loop of `core_ingest.rs`, and
+  `contracts/json/front_routes.json` through `scripts/codegen/front_routes_contract.py`): it is already rebuilding
+  that crate and owns that test, so A1 needs no Rust build. **F19c** owns the bench clients
+  (`benchmarks/ingest_benchmark.go`, `benchmarks/ingest_benchmark_batch.go`, `scripts/bench/ingest_sweep_suite.py`,
+  `scripts/bench/engine_route_compare.py`, `scripts/bench/retrieval_eval_runs.py` and any other sender the `rg` above
+  finds), the `Makefile` lines that pass flags (the bench targets and the `/analyze` example call) and a test that
+  both request shapes ask for the same branches. A0's list (merged before wave 2) removes from these parts any route
+  A1 deletes. A1-1 edits other sections of `core.mdx` in the same wave; the coordinator merges that page hunk by
+  hunk.
 - **CHANGELOG and upgrade notes (handed to Q9):** each removed field with its replacement and one old and one new
   request per route.
 - **Done when:** each part's red tests are green and its light checks pass; F19a's Opus review has no blocking finding.
-- **Pending wave run:** `py-differential` (the v0.7 install is asked with its own shape), `py-live`, `rust-stack`; the
-  speed rows.
+- **Pending wave run:** the touched Python tests in `py-offline`, the Rust front tests in `rust-host`;
+  `py-differential` (the v0.7 install is asked with its own shape), `py-live`, `rust-stack` (round R); the speed rows
+  inside S0.
 
 ### A0 API surface audit [`v8-api-audit`] (Opus, effort high; wave 1, first, 2 to 3 h; planning only, no code)
 
@@ -735,7 +891,12 @@ OpenAI-style paths) or `benchmarks/`; the `/v1` callers are tests and three docs
 - **Work:** list every route (both OpenAPI files, `front_routes.json`, the Rust front's own routes); for each, its
   callers in each client: Cropwright (`frontend/src`, `frontend/src/lib/contract/endpointCatalog.test.ts` already maps
   scoped calls), the phone apps (`phone/`), the CLI (`openprocessor`, `scripts/lib/`), the scripts and examples, the
-  bench clients, the installer, other routes' served links; tests and docs do not count as callers. Mark each route
+  bench clients, the installer, other routes' served links, and the callers that are easy to miss: the phone core
+  crates (`engine/crates/op_phone_core`, `engine/crates/op_phone_ffi`), the Rust front's own forwards
+  (`engine/crates/op_api`), container health checks and probes (`healthcheck:` in every `docker-compose*.yml`,
+  `scripts/healthcheck/`, `deploy/helm/`), the monitoring scrape config (`monitoring/prometheus.yml`), the acceptance
+  and round scripts (`scripts/release/`, `scripts/test/`), `docker/` and `tools/`. Tests and docs do not count as
+  callers. Mark each route
   keep, delete (no client, duplicate of another route, or legacy of a retired path, for example a route named for a
   search index that no longer exists [U: `/clusters/*/{index}`, `/connection_pool_info` are candidates to check, not
   verdicts]) or merge (two routes doing one job). Recommend on the `/v1` twins with evidence: one prefix only; the
@@ -749,25 +910,112 @@ OpenAI-style paths) or `benchmarks/`; the `/v1` callers are tests and three docs
   none of them and F19 rewrites none A1 deletes.
 - **Read first and cite:** the FastAPI bigger-applications page (router mounting) and the repo's `src/routers/_access.py`
   rules (a deleted route leaves no access entry).
-- **Done when:** the list is committed in this file and the coordinator has confirmed it (owner sees the summary in
-  the round report).
+- **Deadline:** the list is merged before the first wave-2 lane starts (F19a, F19b, F19c and A1-1 wait for it). The
+  lane commits the `/v1` verdict and the list of routes F19 changes first (inside its first hour), then the rest.
+- **Done when:** the list is committed in this file and the coordinator has confirmed it; the owner confirms the
+  `/v1` verdict (plan 21, owner items) before F19b or A1 delete a twin.
 
-### A1-1 and A1-2 API surface cleanup [`v8-api-cleanup-1`, `v8-api-cleanup-2`] (Sonnet, effort high; A1-1 wave 2 after A0, 4 to 5 h, Rust slot; A1-2 wave 3 after the lanes that owned its files, 3 h)
+### A1-1 and A1-2 API surface cleanup [`v8-api-cleanup-1`, `v8-api-cleanup-2`] (Sonnet, effort high; A1-1 wave 2 after A0, 4 to 5 h, no Rust build; A1-2 wave 3 after the lanes that owned its files, 3 h)
 
 - **Starts after:** A1-1 after A0's list is confirmed and F14 has merged (both edit the cross-project route tables);
   A1-2 after the lanes A0's list names for its files.
 - **Files it owns:** the routes, handlers, wire models and services A0's list names, and only those (A1-1: files no
   lane of waves 1 and 2 owns; A1-2: the rest); `src/routers/v1.py` and its mounting
-  (`src/app/factory.py`, `src/routers/__init__.py`) if the twins go; the Rust front's `/v1` constants and routes
-  (`engine/crates/op_ingest/src/upload/mod.rs`, `engine/crates/op_api/src/routes.rs`, their tests);
+  (`src/app/factory.py`, `src/routers/__init__.py`) if the twins go (the Rust front's two `/v1` ingest routes are
+  F19b's, in the same wave: its card says so); a Rust route A0's list deletes outside `op_ingest`
+  (`engine/crates/op_api/src/routes.rs`) goes to A1-2, which then takes one Rust build slot of wave 3;
   `src/routers/_access.py` entries of deleted routes; `contracts/` (`make contracts`); the frontend types and contract
   tests of deleted routes; the tests and docs that name them (`tests/test_endpoints.sh`, `tests/auth/test_route_access.py`,
   `tests/differential/families.toml` (the v0.7 install is asked on its unversioned paths, which 0.7.0 also serves),
   `docs-site/docs/api-reference/core.mdx`, `docs-site/docs/getting-started/introduction.mdx`).
-- **Red first:** a guard test that the served route set equals the committed list (red while a deleted route is still
-  mounted); `endpointCatalog.test.ts` stays green (no frontend call to a deleted route).
+- **Red first:** one test of the deleted routes (new `tests/routers/test_removed_routes.py`, the list in one tuple that
+  A1-1 and A1-2 each add their lines to: each path answers 404 on the app and is in neither OpenAPI file), red while
+  a deleted route is still mounted. The served route set itself is already pinned by `contracts/` and
+  `make contracts-check`, so no second list of kept routes is written. `endpointCatalog.test.ts` stays green (no
+  frontend call to a deleted route).
 - **Light checks:** touched pytest files, ruff, mypy, `make contracts-check`, the Rust front's tests through
   `scripts/dev/native_cargo.sh`, vitest on touched frontend files, `scripts/docs/check_docs_vs_code.py` on touched pages.
 - **CHANGELOG and upgrade notes (handed to Q9):** every deleted route and what to call instead.
-- **Done when:** the guard test is green on the committed list and the light checks pass.
-- **Pending wave run:** `py-live`, `py-differential`, `rust-stack`, `fe-e2e`.
+- **Done when:** the removed-routes test is green on A0's list and the light checks pass.
+- **Pending wave run:** `py-offline`, `fe-unit`, `py-live`, `py-differential`, `rust-stack`, `fe-e2e` (round R).
+
+### DS1 Delete the DeepStream video services after the video gate [plan 07 L6, `v8-ds-delete`] (Sonnet, effort high; wave 3, only if the video gate C4 passed before wave 3 starts, after F4, F16b, F17b and F19c merge; 5 to 6 h; Opus review before merge: it removes services)
+
+- **Starts only when** the coordinator records C4 as passed (plan 21). If C4 failed, nothing is deleted and the owner
+  decides. If C4 has no verdict when wave 3 starts, this lane does not run in the coding window: the owner decides
+  whether it runs in the fix round C1 or after the tag (plan 21, owner items; recommended: after the tag).
+- **What goes [E, the first step re-lists it]:** the C++ video engine and its image (`engine/video_engine/**`,
+  `docker/video-engine/**`), the services `video-engine-0` and `video-engine-1` (`docker-compose.yml`,
+  `docker-compose.dev.yml`, `docker/test/compose.yml`, `docker/test/compose.built.yml`), the DeepStream half of the
+  installer's `video` tier (`setup-openprocessor.sh`: the tier stays and turns video analysis on, served by the frame
+  engine; its two services, its licence prompt, the `video` key of `--gpu-plan` and the `VIDEO_ENGINE_*` settings
+  go; `env.template`; `release-manifest.txt`), the scrape targets in `monitoring/prometheus.yml`,
+  the tier `video-engine-ctest` (`scripts/test/tiers.toml`, its build in `scripts/test/lib/round_build.sh`, its row in
+  `scripts/codegen/check_tier_matrix.py`), the DeepStream INT8 path `export/video_quantize.py` with its tests, the
+  DeepStream arm of the bench bed where no row of step C8 still needs it (`docker/bench/three_stacks/`; the lane
+  checks the C8 list of plan 21 first), the DeepStream entries of `ATTRIBUTION.md` and
+  `docs-site/docs/reference/licenses.mdx`, and the retired settings added to `src/config/retired_env.py` and its
+  four twins (plan 24, card Q3b lists the five files).
+- **What stays:** the frame engine's video path and its gRPC contract (`engine/crates/frame_engine/src/video/**`,
+  `scripts/codegen/video_engine_stubs.py`): `OP_VIDEO_ENGINE_URLS` now points at the frame engine. The tracker's
+  NVIDIA reference fixtures (`engine/crates/gpu_track/tests/fixtures/nvidia/`), used by the tracker tests.
+  **`nvidia-modelopt` stays**: the TensorRT engine builds use it (`export/trt/backend.py`
+  `convert_to_mixed_precision`, `export/trt/streaming_reference.py`, `export/pe_quantize.py`), so `onnx` and its
+  allowlist lines stay as LD2 left them.
+- **First step, before any delete:** the inventory, in the lane's report:
+  `rg -l "video-engine|video_engine|deepstream|DeepStream" --glob '!docs/design/**' --glob '!CHANGELOG.md'`, each hit
+  marked goes, stays (with the reader that keeps it) or reworded. The coordinator confirms the list; then the deletes.
+- **Files it does not own:** `README.md`, `INSTALLATION.md`, the services table of `CLAUDE.md` and the docs-site pages
+  (Q8a and Q8b, which start after this lane merges when it runs in wave 3, and take its list of sentences to
+  remove); `CHANGELOG.md` (Q9).
+- **Read first and cite:** plan 07 card L6 ([07_deployment_layouts_plan.md](07_deployment_layouts_plan.md)); Docker
+  Compose profiles (https://docs.docker.com/compose/how-tos/profiles/); the C4 result rows by id.
+- **Red first:** a compose test under `tests/compose/` that no service, image key or setting of the DeepStream engine
+  is left (red before the delete); the installer test that `--tiers video` no longer asks the licence question and
+  the video settings point at the frame engine; the retired-settings test for each removed setting.
+- **Light checks:** touched pytest files (`tests/compose/`, `tests/installer/`, `tests/config/`), `bash -n`, shellcheck
+  and shfmt on touched scripts, the tier matrix check, `docker compose config` on each touched compose file (it
+  parses, it starts nothing).
+- **Standards:** no shim, no service left behind a profile "just in case"; fail closed (a video request with no
+  frame engine answers the engine's refusal).
+- **CHANGELOG and upgrade notes (handed to Q9):** the removed services and settings, and what an install that had
+  the `video` tier sees after the upgrade.
+- **Done when:** the compose and installer tests are green, the inventory has no unmarked hit, and the Opus review
+  has no blocking finding.
+- **Pending wave run:** `py-offline`, `py-image`, `acceptance` (its video phase with `OP_R3_VIDEO_DIR`),
+  `acceptance-upgrade` (a 0.7.0 install upgrades cleanly with the services gone), `install-trt`, `rust-gpu-device`
+  (round R; the tier `video-engine-ctest` is gone with the engine).
+
+## 4. Files more than one lane touches, and the order
+
+Section 2's shared registries (one line each, merged hunk by hunk) are not repeated. Everything else that two lanes
+touch is here; a lane never starts on a file while the lane before it in this table is open.
+
+| File | Order (earlier lane merges first) |
+|---|---|
+| `engine/Cargo.lock` (generated) | F1, then F2; regenerated at each later Rust merge |
+| `src/services/curation/ingest_gpu_decode.py` | F2 (wave 1), then F7a (wave 2) |
+| `src/services/engine_inference.py` | F2 (wave 1), then F19a (wave 2) |
+| `src/domain/processing_plan.py` | F7a and F19a in wave 2, disjoint parts (F7a: `FACE_BRANCHES` and the workspace branch set; F19a: the `analyze` and `analyze_batch` entries), merged hunk by hunk |
+| `engine/crates/frame_engine/tests/host_need.rs` | F1 (wave 1), then F5 (wave 2) |
+| `frontend/src/lib/settings/hubNav.ts`, `frontend/src/routes/admin/` | F12 (wave 1), then PD3 (wave 2) |
+| `openprocessor`, `setup-openprocessor.sh` | LD1 (wave 1), then F17b (wave 2), then DS1 and Q8b (wave 3; Q8b after DS1 when DS1 runs) |
+| `release-manifest.txt` | F17b (wave 2), then DS1 (wave 3) |
+| `Dockerfile` | F17a (wave 1, one `COPY` line), then DS1 (wave 3) |
+| `scripts/test/lib/round_install.sh` | LD6 (wave 1), then F16b (wave 2) |
+| `scripts/test/test_inputs.env.example`, `scripts/test/lib/round_preflight.sh` | LD3 (wave 1), then F16b (wave 2) |
+| `scripts/test/tiers.toml` | F16b (wave 2), then DS1 (wave 3) |
+| `Makefile` | F16a (wave 1, one target), then F19c (wave 2), then DS1 (wave 3) |
+| `docker/bench/three_stacks/up.sh`, `config.env` | F4 (wave 1), then DS1 (wave 3) |
+| `tests/curation/cross_project_leak/_route_tables.py`, `_route_bodies.py` | F14 (wave 1), then A1-1 (wave 2), then A1-2 (wave 3) |
+| `src/routers/curation/assist_loop.py` and the loop's wire models | F14 (wave 1); F15 (wave 2) reads the merged contract |
+| `src/routers/curation/config_vocabulary.py`, `src/services/curation/video_processing_facts.py` | PD2 (wave 1); A1 leaves both alone |
+| `src/domain/model_families.py`, `export/export_worker.py`, `src/services/models/native_export.py` | PD1 (wave 1) only |
+| `frontend/src/lib/api_models.ts`, `frontend/src/lib/types_models.ts`, `frontend/src/lib/contract/modelsContract.test.ts` | PD3 (wave 2); a model route A0 deletes goes to A1-2 |
+| `docs-site/docs/api-reference/core.mdx` | F19a, F19b and A1-1 in wave 2 (their own sections, hunk by hunk), then PD4 and A1-2 (wave 3, own sections) |
+| `docs-site/docs/developer-guide/image-engine.mdx` | F6 (wave 2), then Q8a (wave 3) only for DS1's sentences |
+| `docs-site/docs/guides/projects.mdx` | F7b (wave 3); Q8a leaves it alone |
+| `docs-site/docs/guides/library-videos.mdx` | F9 (wave 3); Q8a leaves it alone |
+| `docs/CURATION.md` | F6 (wave 2), then Q8b (wave 3) |
+| `contracts/**` (generated) | every lane with a wire change; regenerated by the coordinator on a conflict |
+
