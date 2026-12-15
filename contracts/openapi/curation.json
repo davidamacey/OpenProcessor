@@ -52540,6 +52540,12 @@
               "album.v1",
               "album_member.v1"
             ],
+            "hint_kinds": [
+              "text",
+              "labels",
+              "quality",
+              "aesthetics"
+            ],
             "hints": true,
             "page_size": 1000,
             "refusals": {
@@ -52575,6 +52581,20 @@
               "type": "string"
             },
             "title": "Feed Kinds",
+            "type": "array"
+          },
+          "hint_kinds": {
+            "description": "The kinds of reading this library keeps now: the app reads and sends only these (the server drops the rest). A `quality` reading is a face reading, so it is missing while the library's face switch is off. Empty while `hints` is false.",
+            "items": {
+              "enum": [
+                "text",
+                "labels",
+                "quality",
+                "aesthetics"
+              ],
+              "type": "string"
+            },
+            "title": "Hint Kinds",
             "type": "array"
           },
           "hints": {
@@ -52627,6 +52647,7 @@
           "cache_cap_default_bytes",
           "refusals",
           "hints",
+          "hint_kinds",
           "title_drafts"
         ],
         "title": "PhoneConfig",
@@ -134237,7 +134258,7 @@
     },
     "/curation/projects/{project}/library/phone/config": {
       "get": {
-        "description": "What the app needs once it is connected: the upload address (from the server's settings, never the\nrequest's `Host`), the size limits, the feed kinds and page size, the default cache cap and the\nserved sentence of every refusal it may show.",
+        "description": "What the app needs once it is connected: the upload address (from the server's settings, never the\nrequest's `Host`), the size limits, the feed kinds and page size, the default cache cap and the\nserved sentence of every refusal it may show, and the kinds of reading the library keeps (a kind the\nserver would drop is one the app does not read).",
         "operationId": "get_phone_config_curation_projects__project__library_phone_config_get",
         "parameters": [
           {

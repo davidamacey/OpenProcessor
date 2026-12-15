@@ -3278,6 +3278,7 @@ export interface PhoneConfig {
   cache_cap_default_bytes: number;
   refusals: Record<string, string>;
   hints: boolean;
+  hint_kinds: string[];
   title_drafts: boolean;
 }
 

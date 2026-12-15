@@ -194,11 +194,13 @@ PortDep = Annotated[devices.CredentialPort, Depends(credential_port)]
 
 
 @router.get('/library/phone/config', response_model=PhoneConfig, dependencies=LIBRARY, tags=[TAG])
-async def get_phone_config() -> PhoneConfig:
+async def get_phone_config(session: DbSessionDep) -> PhoneConfig:
     """What the app needs once it is connected: the upload address (from the server's settings, never the
     request's `Host`), the size limits, the feed kinds and page size, the default cache cap and the
-    served sentence of every refusal it may show."""
-    return phone_config.phone_config(PhoneSettings.from_env())
+    served sentence of every refusal it may show, and the kinds of reading the library keeps (a kind the
+    server would drop is one the app does not read)."""
+    kinds = await hints.kept_kinds(session, current_project_id())
+    return phone_config.phone_config(PhoneSettings.from_env(), kinds)
 
 
 @router.get('/library/phone/connect', response_model=PhoneConnect, dependencies=LIBRARY, tags=[TAG])

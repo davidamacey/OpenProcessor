@@ -444,6 +444,7 @@ class PhoneConfig(LibraryResponse):
         cache_cap_default_bytes=2_000_000_000,
         refusals={'photo_withheld': 'This photo is not available to phones.'},
         hints=True,
+        hint_kinds=['text', 'labels', 'quality', 'aesthetics'],
         title_drafts=True,
     )
 
@@ -462,6 +463,11 @@ class PhoneConfig(LibraryResponse):
     hints: bool = Field(
         description='Whether the server keeps what a phone read in its photos (`OP_PHONE_HINTS`); '
         'false: the app reads and sends nothing.'
+    )
+    hint_kinds: list[phone_words.HintKind] = Field(
+        description='The kinds of reading this library keeps now: the app reads and sends only these (the server '
+        "drops the rest). A `quality` reading is a face reading, so it is missing while the library's face "
+        'switch is off. Empty while `hints` is false.'
     )
     title_drafts: bool = Field(
         description='Whether the server takes title drafts from phones (`OP_PHONE_TITLE_DRAFTS`, on by default); '
