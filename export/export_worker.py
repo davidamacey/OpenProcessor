@@ -42,20 +42,25 @@ class BuiltModel:
 
 
 def check_source(source: Path) -> None:
-    """The restricted load of a ``.pt``: it must be a YOLO detection model.
+    """The restricted load of a ``.pt``: it must be a YOLO detection model of a family the engine serves.
 
     The load refuses anything but the Ultralytics allow-list of classes, so a pickle that names
-    another function is never run. An ``.onnx`` is read by the conversion, which refuses a graph
-    that is not an Ultralytics detection export.
+    another function is never run. The family is read from the loaded checkpoint (YOLOv9, YOLOv10 and
+    YOLO12 load fine and would only fail later in the converter with a module message). An ``.onnx`` is
+    read by the conversion, which refuses a graph that is not an Ultralytics detection export;
+    ``native_export.read_converted`` holds the family check again for every source.
 
     Raises:
-        JobFailedError: ``model_refused``, with the load's message.
+        JobFailedError: ``model_refused``, with the load's message; ``family_not_served``.
     """
     if source.suffix != '.pt':
         return
-    is_valid, message, _ = validate_pytorch_model(source)
+    is_valid, message, info = validate_pytorch_model(source)
     if not is_valid:
         raise JobFailedError(native_export.REFUSED, message)
+    refusal = native_export.refuse_family(info['architecture'])
+    if refusal is not None:
+        raise refusal
 
 
 def sweep_staged_uploads(

@@ -92,30 +92,18 @@ def test_the_module_imports_with_only_the_standard_library(tmp_path: Path) -> No
     assert result.stdout.strip() == 'nms []'
 
 
-def test_every_family_has_a_spec_with_a_known_head_kind_and_decoder() -> None:
+def test_every_family_has_a_spec_with_a_known_decoder() -> None:
     from src.domain.model_families import FAMILIES
 
     assert [spec.name for spec in FAMILIES] == [
         'yolov5u',
         'yolov8',
-        'yolov9',
-        'yolov10',
         'yolo11',
-        'yolo12',
         'yolo26',
         'yolov5_original',
     ]
     for spec in FAMILIES:
-        assert spec.head_kind in {'one2one', 'nms', 'onnx_objectness'}
         assert spec.decoder in {'fused', 'objectness'}
-        assert spec.pt_supported == (spec.name != 'yolov5_original')
-
-
-def test_the_one_to_one_families_are_exactly_yolov10_and_yolo26() -> None:
-    from src.domain.model_families import FAMILIES
-
-    assert {s.name for s in FAMILIES if s.head_kind == 'one2one'} == {'yolov10', 'yolo26'}
-    assert {s.name for s in FAMILIES if s.head_kind == 'onnx_objectness'} == {'yolov5_original'}
 
 
 def test_the_probe_route_accepts_the_architectures_it_always_accepted() -> None:

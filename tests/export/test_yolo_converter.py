@@ -282,6 +282,33 @@ def test_onnx_with_another_task_or_no_task_is_refused(
         yolo.load_onnx(none, URL)
 
 
+def test_onnx_with_external_data_is_refused_before_any_tensor_is_read(
+    onnx_path: tuple[Path, Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An initializer whose bytes live in another file would be read from the converter's working folder
+    (``numpy_helper.to_array`` resolves the location against ``''``): the file is refused up front instead."""
+    model = onnx.load(str(onnx_path[1]))
+    path = tmp_path / 'external.onnx'
+    onnx.save(
+        model,
+        str(path),
+        save_as_external_data=True,
+        all_tensors_to_one_file=True,
+        location='weights.data',
+        size_threshold=0,
+    )
+
+    def never(*_args: Any, **_kw: Any) -> None:
+        raise AssertionError('a tensor was read from an ONNX file that keeps its weights outside')
+
+    monkeypatch.setattr(yolo_onnx.numpy_helper, 'to_array', never)
+    with pytest.raises(
+        common.ConversionError, match=r"tensor 'model\..*external data file"
+    ) as refused:
+        yolo.load_onnx(path, URL)
+    assert 'weights inside the file' in str(refused.value)
+
+
 def test_onnx_that_matches_no_architecture_is_refused(
     onnx_path: tuple[Path, Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

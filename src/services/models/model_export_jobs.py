@@ -201,9 +201,11 @@ def task_status(row: jobs_repo.JobRow) -> ExportTaskStatus:
         started_at=row.started_at,
         completed_at=row.finished_at,
         error=row.error_message,
+        error_code=row.error_code,
         num_classes=result.get('num_classes'),
         class_names=result.get('class_names') or None,
         triton_loaded=bool(result.get('triton_loaded', False)),
+        load_message=result.get('load_message'),
         export_duration_seconds=result.get('export_duration_seconds'),
         step_times=result.get('step_times') or counters.get('step_times'),
     )

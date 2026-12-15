@@ -16,7 +16,6 @@ from src.services.system_capabilities import (
     LOCAL_VLM_MIN_MEMORY_MIB,
     Facts,
     built_models,
-    export_off_words,
     features,
     plate_text_status_of,
 )
@@ -124,7 +123,6 @@ def test_the_tiny_footprint_turns_off_the_heavy_features_and_keeps_the_basics() 
         'local_vlm': 'gpu_too_small',
         'training': 'footprint_off',
         'slideshow_render': 'footprint_off',
-        'model_upload': 'footprint_off',
     }
 
 
@@ -158,13 +156,10 @@ def test_faces_and_search_switched_off_by_their_settings() -> None:
     assert _row(_facts(semantic_search_enabled=False), 'semantic_search').reason == 'footprint_off'
 
 
-def test_model_upload_is_off_on_home_footprints_and_names_the_command() -> None:
-    for name in ('tiny', 'small'):
-        row = _row(_facts(footprint=name), 'model_upload')
-        assert (row.available, row.reason) == (False, 'footprint_off')
-        assert row.words == export_off_words(name)
-        assert '--profile export' in row.words
-    assert _row(_facts(footprint='standard'), 'model_upload').available
+@pytest.mark.parametrize('name', ['tiny', 'small', 'standard'])
+def test_model_upload_is_on_for_every_footprint(name: str) -> None:
+    row = _row(_facts(footprint=name), 'model_upload')
+    assert (row.available, row.reason) == (True, None)
 
 
 def test_a_model_an_idle_unload_left_counts_as_built_only_on_demand() -> None:

@@ -8,9 +8,8 @@ Model upload and export routes.
 
 The conversion runs in the model-export worker (the export image), not in the API: these
 routes start a ``model_export`` job for it and answer 503 when no worker consumes the
-``gpu_export`` queue (409 ``feature_off`` with ``reason: footprint_off`` on a home footprint, which
-runs no export worker unless the owner starts one), 409 while the same model is being built. See
-``src.services.models.model_export_jobs``.
+``gpu_export`` queue (on every footprint; the sentence names the command that starts it), 409 while
+the same model is being built. See ``src.services.models.model_export_jobs``.
 """
 
 import uuid
@@ -20,7 +19,6 @@ from typing import Any
 
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 
-from src.config.footprint import HOME_FOOTPRINTS, footprint
 from src.core.disk_space import DISK_GUARD
 from src.core.upload_limits import UploadTooLargeError
 from src.db.session import async_session_factory
@@ -44,8 +42,6 @@ from src.services.models.model_export_jobs import (
     require_export_consumer,
     start_export,
 )
-from src.services.rejections import rejection
-from src.services.system_capabilities import export_off_words
 
 
 router = APIRouter()
@@ -57,7 +53,7 @@ MAX_FILE_SIZE_BYTES = MAX_FILE_SIZE_MB * 1024 * 1024
 _REFUSED: dict[int | str, dict[str, Any]] = {
     409: {
         'description': 'An export of this model name is already active, the name belongs to a '
-        'model no upload created, or a home footprint runs no export worker (`feature_off`)'
+        'model no upload created'
     },
     503: {'description': 'The model-export worker service is not running'},
 }
@@ -67,11 +63,6 @@ async def _require_worker() -> None:
     try:
         await require_export_consumer()
     except ExportWorkerUnavailableError as exc:
-        name = footprint()
-        if name in HOME_FOOTPRINTS:
-            raise rejection(
-                409, 'feature_off', export_off_words(name), reason='footprint_off'
-            ) from exc
         raise HTTPException(status_code=503, detail=str(exc)) from exc
 
 
@@ -131,10 +122,13 @@ async def upload_model(
     if suffix not in SOURCE_SUFFIXES:
         raise HTTPException(status_code=400, detail='File must be a .pt or an .onnx model file')
 
-    # Read file content
+    # The multipart parser has counted the bytes while spooling the body (``UploadFile.size``), so a file
+    # over the cap is refused before any of it is read into this process.
+    if file.size is not None and file.size > MAX_FILE_SIZE_BYTES:
+        raise UploadTooLargeError(cap_mb=MAX_FILE_SIZE_MB)
     content = await file.read()
 
-    # Validate file size
+    # The counted size is the parser's word; the body is held to the same cap.
     if len(content) > MAX_FILE_SIZE_BYTES:
         raise UploadTooLargeError(cap_mb=MAX_FILE_SIZE_MB)
 

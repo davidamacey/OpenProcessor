@@ -130,8 +130,26 @@ def _validate_original_yolov5(file_path: Path) -> tuple[bool, str, dict[str, Any
         names = yolov5_pt.class_names(model)
     except ConversionError as exc:
         return False, f'Original YOLOv5 checkpoint refused: {exc}', {}
-    info = {'task': 'detect', 'num_classes': len(names), 'class_names': names}
+    info = {
+        'task': 'detect',
+        'num_classes': len(names),
+        'class_names': names,
+        'architecture': yolov5_pt.FAMILY,
+    }
     return True, 'Valid YOLO detection model (original YOLOv5)', info
+
+
+def _architecture_of(model: Any) -> str:
+    """The family the checkpoint's yaml names, by the converter's own rule (``weights.yolo_spec.family_of``:
+    ``yolo26``, ``yolov8-p6``), or the yaml's file name when it names none; the export image has the
+    ``weights`` package, the API image does not, and only the export job calls this."""
+    from weights import yolo_spec
+    from weights.common import ConversionError
+
+    try:
+        return str(yolo_spec.family_of(model))
+    except ConversionError:
+        return str(getattr(model, 'yaml', {}).get('yaml_file', ''))
 
 
 def validate_pytorch_model(file_path: Path) -> tuple[bool, str, dict[str, Any]]:
@@ -176,6 +194,7 @@ def validate_pytorch_model(file_path: Path) -> tuple[bool, str, dict[str, Any]]:
             'num_classes': len(names),
             'class_names': list(names.values()) if isinstance(names, dict) else [],
             'ultralytics_version': ckpt.get('version'),
+            'architecture': _architecture_of(model),
         }
 
         if model_info['task'] != 'detect':

@@ -155,6 +155,26 @@ def test_a_pickle_outside_the_allow_list_is_refused_replaces_nothing_and_is_neve
     assert not (tmp_path / 'marker.txt').exists()
 
 
+@pytest.mark.parametrize('yaml_name', ['yolov10n.yaml', 'yolov9t.yaml'])
+def test_a_pt_of_an_unserved_family_is_refused_family_not_served_before_any_conversion(
+    tmp_path: Path, yaml_name: str
+) -> None:
+    stored, models = tmp_path / 'car.pt', tmp_path / 'models'
+    stored.write_bytes(b'earlier weights')
+    staged = tmp_path / '.upload-abc.pt'
+    save(synthetic(yaml_name), staged)
+
+    with pytest.raises(JobFailedError) as refused:
+        _build(_job(stored, staged), models)
+
+    assert refused.value.code == 'family_not_served'
+    assert yaml_name.split('n.', maxsplit=1)[0].split('t.', maxsplit=1)[0] in str(refused.value)
+    assert 'yolo26' in str(refused.value)
+    assert not staged.exists()
+    assert stored.read_bytes() == b'earlier weights'
+    assert not models.exists()
+
+
 def test_an_onnx_that_is_not_an_ultralytics_export_is_refused_and_leaves_nothing(
     tmp_path: Path,
 ) -> None:

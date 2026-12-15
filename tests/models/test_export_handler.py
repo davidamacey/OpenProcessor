@@ -73,6 +73,15 @@ def test_an_engine_that_refuses_the_load_leaves_the_job_completed_and_not_loaded
     status, _code, _msg, result = export_env.job_row(pg, job)
     assert status == 'completed'
     assert result['triton_loaded'] is False
+    assert result['load_message'] == export_env.load_message
+
+
+def test_a_loaded_model_keeps_no_load_message(pg, export_env) -> None:
+    job = export_env.start_job()
+    export_env.run(job)
+    _status, _code, _msg, result = export_env.job_row(pg, job)
+    assert result['triton_loaded'] is True
+    assert result['load_message'] is None
 
 
 def test_a_cancel_ends_cancelled_loads_nothing_and_drops_the_empty_version(pg, export_env) -> None:

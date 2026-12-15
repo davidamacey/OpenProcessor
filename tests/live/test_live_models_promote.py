@@ -23,6 +23,12 @@ pytestmark = pytest.mark.live
 TERMINAL_EXPORT = ('completed', 'failed', 'cancelled')
 # The API's own YOLO checkpoint, with no download: build from the architecture file and save.
 _BUILD_TINY_CHECKPOINT = 'from ultralytics import YOLO; m = YOLO("yolo11n.yaml"); m.save("/verify-data/images/{name}.pt")'
+# Two classes whose names fold to one registry class (`car` and `Car`): class identity is the name.
+_BUILD_FOLDING_CHECKPOINT = (
+    'import torch; from ultralytics.nn.tasks import DetectionModel; '
+    'm = DetectionModel("yolo11n.yaml", nc=2, verbose=False); m.names = {{0: "car", 1: "Car"}}; '
+    'torch.save({{"model": m, "train_args": {{"imgsz": 64}}}}, "/verify-data/images/{name}.pt")'
+)
 
 
 @pytest.fixture(scope='module')
@@ -35,6 +41,27 @@ def tiny_checkpoint() -> bytes:
         'python3',
         '-c',
         _BUILD_TINY_CHECKPOINT.format(name=name),
+        check=False,
+        timeout=600,
+    )
+    assert proc.returncode == 0, proc.stderr[-2000:]
+    path = VERIFY_DATA_DIR / 'images' / f'{name}.pt'
+    try:
+        return path.read_bytes()
+    finally:
+        path.unlink(missing_ok=True)
+
+
+@pytest.fixture(scope='module')
+def folding_checkpoint() -> bytes:
+    name = f'fold{uuid.uuid4().hex[:6]}'
+    proc = compose(
+        'exec',
+        '-T',
+        'api',
+        'python3',
+        '-c',
+        _BUILD_FOLDING_CHECKPOINT.format(name=name),
         check=False,
         timeout=600,
     )
@@ -93,6 +120,46 @@ def test_upload_validates_queues_and_completes_through_the_worker(
     assert again.status_code == 200, again.text
     assert again.json()['task_id'] != started['task_id']
     assert _export(api, again.json()['task_id'])['status'] == 'completed'
+
+
+def test_a_checkpoint_whose_class_names_fold_together_is_refused_and_places_nothing(
+    api: Any, folding_checkpoint: bytes
+) -> None:
+    name = f'live_fold_{uuid.uuid4().hex[:6]}'
+    resp = api.post(
+        '/models/upload',
+        files={'file': (f'{name}.pt', folding_checkpoint)},
+        data={'triton_name': name, 'auto_load': 'false'},
+    )
+    assert resp.status_code == 200, resp.text
+
+    task = _export(api, resp.json()['task_id'])
+
+    assert task['status'] == 'failed', task
+    assert task['error_code'] == 'class_names_invalid', task
+    assert "'Car'" in task['error'], task
+    listed = {m['name'] for m in api.get('/models/').json()['models']}
+    assert name not in listed, 'a refused upload left a model in the repository'
+
+
+def test_a_finished_upload_serves_the_engines_sentence_when_the_load_was_refused(
+    api: Any, tiny_checkpoint: bytes
+) -> None:
+    name = f'live_load_{uuid.uuid4().hex[:6]}'
+    resp = api.post(
+        '/models/upload',
+        files={'file': (f'{name}.pt', tiny_checkpoint)},
+        data={'triton_name': name, 'auto_load': 'true'},
+    )
+    assert resp.status_code == 200, resp.text
+
+    task = _export(api, resp.json()['task_id'])
+
+    assert task['status'] == 'completed', task
+    if task['triton_loaded']:
+        assert task['load_message'] is None, task
+    else:
+        assert task['load_message'], 'a refused load must say why'
 
 
 def test_export_refuses_a_bad_name_and_an_unknown_model(api: Any) -> None:

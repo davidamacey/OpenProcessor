@@ -28,6 +28,8 @@ pub mod faces;
 pub mod needed;
 pub mod ocr;
 pub(crate) mod strict_json;
+#[cfg(test)]
+mod tests;
 pub mod trunk;
 
 use std::path::Path;

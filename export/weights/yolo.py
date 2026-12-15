@@ -423,7 +423,7 @@ def _ort_reference(path: Path, spec: dict[str, Any], x: np.ndarray) -> dict[str,
     import onnx
     import onnxruntime as ort
 
-    proto = onnx.load(str(path))
+    proto = onnx.load(str(path), load_external_data=False)  # refused earlier: `yolo_onnx.load_onnx`
     cuts = yolo_onnx.cut_points(proto, len(spec['layers']) - 1)
     head = yolo_onnx.head_tensor(proto, len(spec['layers']) - 1)
     if head is None and not yolo_onnx.selects_rows(
