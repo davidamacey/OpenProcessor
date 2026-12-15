@@ -8,7 +8,7 @@ from itertools import pairwise
 import pytest
 
 from src.core.upload_limits import GPX_MAX_BYTES
-from src.domain.capture_metadata import CaptureMetadata
+from src.domain.capture_metadata import CaptureMetadata, OffsetSource
 from src.domain.gps_track import (
     MAX_SEGMENTS,
     SEGMENT_MAX_POINTS,
@@ -190,12 +190,14 @@ def _tracks(*fixes: TrackFix) -> FileTracks:
     return FileTracks(bool(fixes), None, None, _STREAMS, (tuple(fixes),) if fixes else ())
 
 
-def _capture(local: str | None, offset_source: str, utc: str | None = None) -> CaptureMetadata:
+def _capture(
+    local: str | None, offset_source: OffsetSource, utc: str | None = None
+) -> CaptureMetadata:
     return CaptureMetadata(
         exif_status='ok',
         taken_local=local,
         taken_utc=utc,
-        offset_source=offset_source,  # type: ignore[arg-type]
+        offset_source=offset_source,
         time_source='container',
     )
 

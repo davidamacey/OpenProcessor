@@ -82,8 +82,9 @@ def test_a_media_subject_is_a_photo_and_a_claim_with_a_video_subject_no_longer_c
         Subject(SubjectKind.MEDIA)
     with pytest.raises(ClaimError, match='takes no'):
         Subject(SubjectKind.MEDIA, photo_key=5, entity_key=3)
+    unknown: dict[str, Any] = {'video_key': 9}
     with pytest.raises(TypeError, match='video_key'):
-        Subject(SubjectKind.MEDIA, video_key=9)  # type: ignore[call-arg]
+        Subject(SubjectKind.MEDIA, **unknown)
 
 
 @pytest.mark.parametrize('field', ['entity_key', 'face_id'])

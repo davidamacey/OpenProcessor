@@ -3,6 +3,8 @@ engine's own pixel arithmetic), the AppliedToDimensions rule, the match and the 
 
 from __future__ import annotations
 
+from typing import Any
+
 import pytest
 
 from src.domain.capture_regions import parse_regions
@@ -77,7 +79,7 @@ def test_displayed_and_stored_are_inverse(frame: int) -> None:
 
 def test_the_size_of_the_dimensions_decides_the_space_the_area_is_in() -> None:
     # a photo stored 8x6 and displayed 6x8 (frame 6)
-    spec = {**stored_region()}
+    spec: dict[str, Any] = {**stored_region()}
     shown = region_box(spec, width=6, height=8, frame=6)
     assert shown is not None
     assert shown.bbox != pytest.approx((0.0, 0.0, 1.0, 1.0))
@@ -85,7 +87,7 @@ def test_the_size_of_the_dimensions_decides_the_space_the_area_is_in() -> None:
     lightroom = {**spec, 'applied_w': 6, 'applied_h': 8}
     kept = region_box(lightroom, width=6, height=8, frame=6)
     assert kept is not None
-    x, y, w, h = (float(lightroom[k]) for k in ('x', 'y', 'w', 'h'))  # type: ignore[arg-type]
+    x, y, w, h = (float(lightroom[k]) for k in ('x', 'y', 'w', 'h'))
     assert kept.bbox == pytest.approx((x - w / 2, y - h / 2, x + w / 2, y + h / 2))
     # any other size: refused, never placed
     for bad in ((4000, 3000), (8, 8), (0, 0)):

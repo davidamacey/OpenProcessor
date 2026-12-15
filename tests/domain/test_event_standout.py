@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import datetime as dt
+from typing import Any
 
 import pytest
 
@@ -23,9 +24,9 @@ BAR = MemoriesProfileBody().standout
 DAY0 = dt.datetime(2026, 5, 1, 10, 0, tzinfo=dt.UTC)
 
 
-def _event(key: int, day: int, photos: int = 20, **more: object) -> EventFacts:
+def _event(key: int, day: int, photos: int = 20, **more: Any) -> EventFacts:
     start = DAY0 + dt.timedelta(days=day)
-    return EventFacts(key, 'event', start, start + dt.timedelta(hours=2), photos, **more)  # type: ignore[arg-type]
+    return EventFacts(key, 'event', start, start + dt.timedelta(hours=2), photos, **more)
 
 
 def _routine(n: int = 30) -> list[EventFacts]:

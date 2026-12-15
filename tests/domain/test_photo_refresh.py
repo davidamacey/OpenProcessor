@@ -10,6 +10,7 @@ import pytest
 
 from src.domain import photo_refresh as pr
 from src.services.curation.ingest_library import face_id_of
+from tests._fake_args import fake_as
 
 
 if TYPE_CHECKING:
@@ -398,6 +399,7 @@ def test_refreshed_face_id_is_deterministic_and_never_a_kept_face_id() -> None:
 
 def test_the_folder_scan_queue_key_is_file_version(tmp_path: Path) -> None:
     from src.services.curation.bulk_ingest.folder_scan import scan_folder
+    from src.services.curation.bulk_ingest.source_queue import SourceQueue
 
     class Capture:
         def __init__(self) -> None:
@@ -413,7 +415,7 @@ def test_the_folder_scan_queue_key_is_file_version(tmp_path: Path) -> None:
     photo = tmp_path / 'a.jpg'
     photo.write_bytes(b'x' * 123)
     queue = Capture()
-    scan_folder(queue, tmp_path, extensions=['.jpg'], full=True)  # type: ignore[arg-type]  # capture double for SourceQueue
+    scan_folder(fake_as(SourceQueue, queue), tmp_path, extensions=['.jpg'], full=True)
     stat = photo.stat()
     assert [e.etag for e in queue.entries] == [pr.file_version(stat.st_mtime_ns, stat.st_size)]
 

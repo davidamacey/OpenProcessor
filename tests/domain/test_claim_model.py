@@ -17,6 +17,7 @@ from src.domain.claim_payloads import (
     payload_json,
 )
 from src.domain.claims import Claim, ClaimDraft, ClaimError, Subject, commit
+from tests.domain.frozen import assign
 
 
 def t(n: float) -> datetime:
@@ -121,8 +122,9 @@ def test_an_explicit_empty_box_text_is_a_reading() -> None:
 
 def test_payloads_are_frozen() -> None:
     payload = parse_payload(ClaimKind.CLASS_SET, _class_set())
+    assert isinstance(payload, ClassSet)
     with pytest.raises(Exception, match='frozen'):
-        payload.class_name = 'bus'  # type: ignore[attr-defined]
+        assign(payload, 'class_name', 'bus')
 
 
 def test_item_and_box_subjects_need_what_the_person_saw() -> None:

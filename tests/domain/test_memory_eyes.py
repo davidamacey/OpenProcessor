@@ -4,6 +4,7 @@ smile can raise a photo's quality by a weight the profile sets (plan 17 CQ9; own
 from __future__ import annotations
 
 import datetime as dt
+from typing import Any
 
 from src.domain.memory_scoring import QualityWeights, photo_quality
 from src.domain.memory_selection import Shot, cover_of, select
@@ -13,14 +14,14 @@ T0 = dt.datetime(2024, 5, 1, 12, 0, tzinfo=dt.UTC)
 FACE = ((0.4, 0.4, 0.6, 0.6),)
 
 
-def shot(key: int, q: float, *, closed: bool = False, **kw: object) -> Shot:
+def shot(key: int, q: float, *, closed: bool = False, **kw: Any) -> Shot:
     return Shot(
         key,
         T0 + dt.timedelta(minutes=key),
         q,
         faces=FACE,
         eyes_closed=closed,
-        **kw,  # type: ignore[arg-type]
+        **kw,
     )
 
 

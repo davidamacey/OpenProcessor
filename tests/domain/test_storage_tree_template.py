@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import datetime as dt
+from typing import Any
 
 import pytest
 
@@ -15,8 +16,8 @@ WHEN = dt.datetime(2024, 3, 9, 14, 5, 1, tzinfo=dt.UTC).replace(tzinfo=None)
 """``photo_state.taken_local`` is a naive local time."""
 
 
-def _facts(key: int = 1, name: str = 'IMG_0001.JPG', **over: object) -> TreeFacts:
-    base: dict[str, object] = {
+def _facts(key: int = 1, name: str = 'IMG_0001.JPG', **over: Any) -> TreeFacts:
+    base: dict[str, Any] = {
         'photo_key': key,
         'name': name,
         'taken_local': WHEN,
@@ -24,7 +25,7 @@ def _facts(key: int = 1, name: str = 'IMG_0001.JPG', **over: object) -> TreeFact
         'album': 'Trip: Lisbon',
     }
     base.update(over)
-    return TreeFacts(**base)  # type: ignore[arg-type]
+    return TreeFacts(**base)
 
 
 def test_every_token_has_its_value() -> None:

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import datetime as dt
 import itertools
+from typing import Any
 
 import numpy as np
 import pytest
@@ -32,9 +33,9 @@ SCENE_B = _unit(0, 1, 0, 0)
 
 
 def _shot(
-    key: int, seconds: float, vector: np.ndarray | None, quality: float = 0.5, **more: object
+    key: int, seconds: float, vector: np.ndarray | None, quality: float = 0.5, **more: Any
 ) -> Shot:
-    return Shot(key, T0 + dt.timedelta(seconds=seconds), quality, vector=vector, **more)  # type: ignore[arg-type]
+    return Shot(key, T0 + dt.timedelta(seconds=seconds), quality, vector=vector, **more)
 
 
 def _keys(shots: list[Shot]) -> list[int]:
@@ -71,7 +72,10 @@ def test_no_two_kept_shots_are_at_or_above_the_cosine_even_along_a_chain() -> No
     pool = [_shot(1, 0, SCENE_A, 0.9), _shot(2, 1, SCENE_A2, 0.6), _shot(3, 2, SCENE_A3, 0.5)]
     kept = thin_lookalikes(pool, 0.8)
     assert _keys(kept) == [1, 3]
-    assert float(kept[0].vector @ kept[1].vector) < 0.8  # type: ignore[operator]
+    v0, v1 = kept[0].vector, kept[1].vector
+    assert v0 is not None
+    assert v1 is not None
+    assert float(v0 @ v1) < 0.8
 
 
 def test_a_zero_cosine_and_no_burst_rule_leave_the_pool_whole() -> None:

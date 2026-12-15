@@ -373,7 +373,9 @@ def test_the_programme_is_never_worse_than_a_greedy_fill() -> None:
     for seed in range(6):
         photos = _photos(60 + seed * 7, seed=seed, chapters=(20, 25 + seed, 15 + seed * 2))
         planner = pl.BookPlanner(photos, CAT.profile('office'), A4, pl.load_templates())
-        cost, plan = planner.solve(None)  # type: ignore[misc]
+        solved = planner.solve(None)
+        assert solved is not None
+        cost, plan = solved
         assert cost <= _greedy_cost(planner) + 1e-9
         assert [i for i, _ in plan] == sorted(i for i, _ in plan)
 

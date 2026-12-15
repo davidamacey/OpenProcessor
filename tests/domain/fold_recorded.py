@@ -28,6 +28,7 @@ from src.domain.results import (
 
 
 if TYPE_CHECKING:
+    from src.domain.claim_payloads import Box4
     from src.domain.fold_state import ItemFold
 
 
@@ -61,8 +62,11 @@ def parse_time(text: str | None) -> datetime | None:
     )
 
 
-def _box(value: list[float] | None) -> tuple[float, ...] | None:
-    return None if value is None else tuple(value)
+def _box(value: list[float] | None) -> Box4 | None:
+    if value is None:
+        return None
+    x1, y1, x2, y2 = value
+    return (x1, y1, x2, y2)
 
 
 def decode_claim(d: dict[str, Any]) -> Claim:
@@ -73,8 +77,8 @@ def decode_claim(d: dict[str, Any]) -> Claim:
         s['photo_key'],
         s['crop_id'],
         s['box_id'],
-        _box(s['bbox']),  # type: ignore[arg-type]
-        _box(s['machine_bbox']),  # type: ignore[arg-type]
+        _box(s['bbox']),
+        _box(s['machine_bbox']),
         s['frame'],
         s['pair_id'],
     )

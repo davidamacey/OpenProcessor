@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import datetime as dt
 import random
+from typing import Any
 
 import pytest
 
@@ -29,7 +30,7 @@ NEAR = (38.7226, -9.1393)
 FAR = (38.7233, -9.1393)
 
 
-def _m(key: int, day: int | None = None, **kw: object) -> Member:
+def _m(key: int, day: int | None = None, **kw: Any) -> Member:
     base: dict[str, object] = {
         'photo_key': key,
         'taken': None if day is None else dt.datetime.combine(dt.date(2024, 5, day), dt.time(12)),
@@ -39,7 +40,7 @@ def _m(key: int, day: int | None = None, **kw: object) -> Member:
         'pick': 'none',
         'collections': frozenset(),
     }
-    return Member(**{**base, **kw})  # type: ignore[arg-type]
+    return Member(**{**base, **kw})
 
 
 def _stack(keeper: Member, *spares: Member, holdout: bool = False) -> StackView:

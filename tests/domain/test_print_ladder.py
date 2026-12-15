@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from typing import TYPE_CHECKING, cast
 
 import pytest
 
@@ -20,6 +21,10 @@ from src.domain.print_words import RESOLUTION_WORDS
 from src.services.library.render.ffmpeg_graph import PRESET_SIZE, crop_max_side
 
 
+if TYPE_CHECKING:
+    from src.domain.memory_timeline import Preset
+
+
 def test_the_ladder_is_the_fixed_list_and_ends_at_the_engines_cap() -> None:
     assert LADDER == (
         600, 900, 1200, 1500, 1800, 2100, 2400, 3000, 3600, 4200, 4800, 6000, 7200, 8192,
@@ -29,7 +34,7 @@ def test_the_ladder_is_the_fixed_list_and_ends_at_the_engines_cap() -> None:
 
 
 def test_the_ladder_never_holds_a_size_a_slideshow_asks() -> None:
-    slideshow = {crop_max_side(p) for p in PRESET_SIZE}  # type: ignore[arg-type]
+    slideshow = {crop_max_side(cast('Preset', p)) for p in PRESET_SIZE}
     slideshow |= {math.ceil(1.12 * max(size)) for size in PRESET_SIZE.values()}
     assert 2151 in slideshow
     assert not slideshow & set(LADDER)

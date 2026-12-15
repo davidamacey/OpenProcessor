@@ -22,7 +22,7 @@ from tests.domain.fold_support import REGISTRY, SETTINGS, VIEW, Log, folded, inp
 
 
 if TYPE_CHECKING:
-    from src.domain.results import ClassOpinion
+    from src.domain.results import ClassOpinion, OpinionOutcome
 
 LATER = 500
 
@@ -118,7 +118,7 @@ def test_an_empty_answer_gives_an_open_vocabulary_target_no_suggestion() -> None
 
 
 @pytest.mark.parametrize('outcome', ['unmatched', 'new_class_pending', 'empty'])
-def test_no_vlm_outcome_clears_a_person_s_class(outcome: str) -> None:
+def test_no_vlm_outcome_clears_a_person_s_class(outcome: OpinionOutcome) -> None:
     log = Log()
     log.add(cb.label(VIEW, class_name='truck', class_id_hint=2, op_id='h'))
     extra: dict[str, object] = {'raw_class': 'zzz'} if outcome == 'unmatched' else {}

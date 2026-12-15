@@ -10,6 +10,7 @@ import random
 from dataclasses import replace
 from itertools import pairwise
 from pathlib import Path
+from typing import cast
 
 import pytest
 
@@ -20,6 +21,8 @@ from src.domain.memory_timeline import (
     FULL_FRAME,
     Motion,
     MusicSeed,
+    Preset,
+    Rect,
     ShotSeed,
     Timeline,
     build_timeline,
@@ -29,7 +32,7 @@ from src.domain.motion_plan import frame_timeline
 from src.domain.motion_style import DEFAULT_STYLE
 
 
-PRESETS = tuple(framing.PRESET_ASPECT)
+PRESETS = cast('tuple[Preset, ...]', tuple(framing.PRESET_ASPECT))
 ZOOMS = replace(
     DEFAULT_STYLE,
     weights={'push_in': 1.0, 'pull_out': 1.0},
@@ -42,13 +45,13 @@ ZOOMS = replace(
 SIZES = ((6000, 4000), (4000, 6000), (4000, 3000), (3000, 3000), (3840, 2160))
 
 
-def _face(rng: random.Random, sides: tuple[float, float], near: bool) -> list[float]:
+def _face(rng: random.Random, sides: tuple[float, float], near: bool) -> Rect:
     side = rng.uniform(*sides)
     if near:  # a portrait-like place in the frame: the centres of two such faces are close
         x0, y0 = rng.uniform(0.42, 0.5), rng.uniform(0.25, 0.35)
     else:
         x0, y0 = rng.uniform(0.0, 1 - side), rng.uniform(0.0, 1 - side)
-    return [x0, y0, x0 + side, y0 + side]
+    return (x0, y0, x0 + side, y0 + side)
 
 
 def _subject(
@@ -59,8 +62,8 @@ def _subject(
     near: bool = False,
 ) -> PhotoSubject:
     w, h = size or rng.choice(SIZES)
-    faces = tuple(tuple(_face(rng, sides, near)) for _ in range(n_faces))
-    return PhotoSubject(width=w, height=h, faces=faces)  # type: ignore[arg-type]
+    faces = tuple(_face(rng, sides, near) for _ in range(n_faces))
+    return PhotoSubject(width=w, height=h, faces=faces)
 
 
 def _inside(inner: list[float], outer: list[float], eps: float = 1e-6) -> bool:
@@ -165,7 +168,7 @@ def test_a_photo_with_no_face_or_object_still_gets_a_crop_of_the_aspect() -> Non
 def _chapter(
     rng: random.Random,
     n: int,
-    preset: str,
+    preset: Preset,
     sides: tuple[float, float] = (0.04, 0.22),
     near: bool = False,
 ) -> tuple[Timeline, dict[str, PhotoSubject]]:
@@ -181,11 +184,11 @@ def _chapter(
         for i in range(n)
     }
     seeds = [ShotSeed(f'p{i}', 'Day 1' if i == 0 else None) for i in range(n)]
-    return build_timeline(seeds, preset=preset, title='t', style=ZOOMS), subjects  # type: ignore[arg-type]
+    return build_timeline(seeds, preset=preset, title='t', style=ZOOMS), subjects
 
 
 @pytest.mark.parametrize('preset', PRESETS)
-def test_every_cut_between_two_face_shots_of_one_chapter_is_a_matched_cut(preset: str) -> None:
+def test_every_cut_between_two_face_shots_of_one_chapter_is_a_matched_cut(preset: Preset) -> None:
     rng = random.Random(11)
     judged = demoted = 0
     for _ in range(40):

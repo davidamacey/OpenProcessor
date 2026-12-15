@@ -12,6 +12,7 @@ from src.domain import video_keys
 from src.domain.storage_keys import is_store_writable, parse_key
 from src.domain.wire_ids import to_wire
 from src.schemas.curation.library_video import PreparedMode
+from tests._fake_args import fake_as
 
 
 VIDEO = uuid.UUID(hex='0123456789abcdef0123456789abcdef')
@@ -47,7 +48,7 @@ def test_a_bad_mode_is_refused(mode: str) -> None:
 
 def test_a_video_id_that_is_not_a_uuid_is_refused() -> None:
     with pytest.raises(TypeError):
-        video_keys.playable_folder(12, '../../x', 'remux', 1)  # type: ignore[arg-type]
+        video_keys.playable_folder(12, fake_as(uuid.UUID, '../../x'), 'remux', 1)
 
 
 @pytest.mark.parametrize('playable_key', [0, -3])

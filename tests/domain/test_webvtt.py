@@ -8,7 +8,7 @@ import pytest
 import webvtt
 
 from src.domain import video_words, webvtt as captions
-from src.domain.webvtt import CaptionRefusedError, normalise
+from src.domain.webvtt import CaptionFormat, CaptionRefusedError, normalise
 
 
 BOM = b'\xef\xbb\xbf'
@@ -82,10 +82,10 @@ def test_a_file_over_the_cue_bound_is_refused_with_its_sentence() -> None:
     ],
 )
 def test_a_file_that_is_no_caption_file_or_holds_no_words_is_refused_by_name(
-    data: bytes, fmt: str, reason: str
+    data: bytes, fmt: CaptionFormat, reason: str
 ) -> None:
     with pytest.raises(CaptionRefusedError) as refused:
-        normalise(data, fmt)  # type: ignore[arg-type]
+        normalise(data, fmt)
     assert refused.value.reason == reason
 
 

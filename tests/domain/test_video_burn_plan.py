@@ -16,6 +16,7 @@ import pytest
 from src.domain.h264_nal import AvcConfig
 from src.domain.video_burn import (
     BURN_FALLBACKS,
+    BurnFallback,
     CopyPlan,
     Edits,
     FullPlan,
@@ -164,8 +165,8 @@ def test_a_frame_rate_within_one_tick_is_constant() -> None:
         (dataclasses.replace(FACTS, config=None), 'parameter_change'),
     ],
 )
-def test_one_failing_condition_names_its_reason(facts: StreamFacts, reason: str) -> None:
-    assert decide(facts, _packets(), EDITS, frozenset({70})) == FullPlan(reason)  # type: ignore[arg-type]
+def test_one_failing_condition_names_its_reason(facts: StreamFacts, reason: BurnFallback) -> None:
+    assert decide(facts, _packets(), EDITS, frozenset({70})) == FullPlan(reason)
 
 
 def test_an_unknown_edit_list_and_a_discarded_packet_are_edit_lists() -> None:

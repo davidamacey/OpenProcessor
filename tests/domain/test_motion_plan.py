@@ -16,6 +16,7 @@ from src.domain.framing import PhotoSubject
 from src.domain.memory_timeline import (
     FULL_FRAME,
     MusicSeed,
+    Preset,
     ShotSeed,
     Timeline,
     Transition,
@@ -42,12 +43,12 @@ def _scene(rng: random.Random, size: tuple[int, int] = LANDSCAPE) -> PhotoSubjec
 
 
 def _memory(
-    n: int, size: tuple[int, int] = LANDSCAPE, seed: int = 1, preset: str = 'landscape_1080p'
+    n: int, size: tuple[int, int] = LANDSCAPE, seed: int = 1, preset: Preset = 'landscape_1080p'
 ) -> tuple[Timeline, dict[str, PhotoSubject]]:
     rng = random.Random(seed)
     subjects = {f'p{i}': _scene(rng, size) for i in range(n)}
     seeds = [ShotSeed(f'p{i}', 'Day 1' if i % 10 == 0 else None) for i in range(n)]
-    return build_timeline(seeds, preset=preset, title='t'), subjects  # type: ignore[arg-type]
+    return build_timeline(seeds, preset=preset, title='t'), subjects
 
 
 def _units(timeline: Timeline) -> list[str]:
@@ -176,9 +177,11 @@ def _portraits(n: int, *, spacing_s: float | None = None) -> dict[str, PhotoSubj
     }
 
 
-def _split_timeline(subjects: dict[str, PhotoSubject], preset: str = 'landscape_1080p') -> Timeline:
+def _split_timeline(
+    subjects: dict[str, PhotoSubject], preset: Preset = 'landscape_1080p'
+) -> Timeline:
     seeds = [ShotSeed(k, 'Day 1' if i == 0 else None) for i, k in enumerate(subjects)]
-    return build_timeline(seeds, preset=preset, title='t')  # type: ignore[arg-type]
+    return build_timeline(seeds, preset=preset, title='t')
 
 
 def test_portrait_pairs_share_the_frame_and_nothing_else_does() -> None:
