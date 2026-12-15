@@ -67,11 +67,6 @@ def _manifest_export_id(manifest: dict[str, Any]) -> uuid.UUID | None:
     return parsed
 
 
-def read_export_id(export_dir: str | Path) -> uuid.UUID | None:
-    """The export row id the folder's ``manifest.json`` names; ``None`` when it names none."""
-    return _manifest_export_id(_load_manifest(Path(export_dir)))
-
-
 def read_export_identity(export_dir: str | Path) -> ExportIdentity:
     """Read (and best-effort backfill) the lineage fields of one export.
 
@@ -111,4 +106,4 @@ def api_sha() -> str | None:
     return None if sha == 'unknown' else sha
 
 
-__all__ = ['ExportIdentity', 'api_sha', 'read_export_id', 'read_export_identity']
+__all__ = ['ExportIdentity', 'api_sha', 'read_export_identity']

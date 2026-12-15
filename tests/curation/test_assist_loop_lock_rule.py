@@ -23,7 +23,7 @@ from src.services.curation.class_label import ItemLabel
 
 
 OP = '01a1b00f-8d37-77d2-a545-50e87fe15f52'
-LABEL = ItemLabel.propagated(class_id=4, class_name='car', run_id='alp1', writer='assist_loop:alp1')
+LABEL = ItemLabel(class_id=4, class_name='car', writer='assist_loop:alp1')
 
 NEVER_WRITTEN: dict[str, dict[str, Any]] = {
     'human': {'class_source': 'human', 'class_validated': True},

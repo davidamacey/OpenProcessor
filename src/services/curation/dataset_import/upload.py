@@ -23,7 +23,6 @@ import time
 import uuid
 import zipfile
 from dataclasses import dataclass
-from pathlib import Path
 from typing import IO, TYPE_CHECKING
 
 from src.config.project_context import ProjectDirMismatchError, mark_project_dir
@@ -34,6 +33,7 @@ from src.services.curation.dataset_import.paths import resolve_ref
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
+    from pathlib import Path
 
 logger = get_logger(__name__)
 
@@ -319,15 +319,6 @@ def sweep_uploads(
     return removed
 
 
-def upload_id_of(path: str | Path, upload_root: Path) -> str | None:
-    """The upload id a dataset path lives under, if any."""
-    try:
-        rel = Path(os.path.realpath(path)).relative_to(os.path.realpath(datasets_root(upload_root)))
-    except ValueError:
-        return None
-    return rel.parts[0] if rel.parts else None
-
-
 __all__ = [
     'ArchiveInvalidError',
     'UploadResult',
@@ -337,5 +328,4 @@ __all__ = [
     'receive_to_file',
     'safe_extract',
     'sweep_uploads',
-    'upload_id_of',
 ]

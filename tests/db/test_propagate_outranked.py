@@ -38,10 +38,9 @@ seeded = labels.seeded
 pytestmark = [pytest.mark.db, pytest.mark.usefixtures('bound_async_engine')]
 
 ROOT = 'r1'
-LABEL = ItemLabel.propagated(
+LABEL = ItemLabel(
     class_id=TRUCKS['class_id'],
     class_name=TRUCKS['class_name'],
-    run_id='loop-2',
     writer='assist_loop:loop-2',
 )
 

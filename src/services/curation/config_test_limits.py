@@ -58,16 +58,11 @@ async def bounded(awaitable: Awaitable[Any]) -> Any:
         raise ConfigTestTimeoutError from exc
 
 
-def active_runs(kind: SlotKind) -> int:
-    return _active[kind]
-
-
 __all__ = [
     'SLOT_CAPS',
     'TEST_TIMEOUT_S',
     'ConfigTestBusyError',
     'ConfigTestTimeoutError',
-    'active_runs',
     'bounded',
     'reserve_slot',
 ]

@@ -27,10 +27,9 @@ pytestmark = [pytest.mark.db, pytest.mark.usefixtures('bound_async_engine')]
 
 
 def _propagate(seeded: Seeded, n: int) -> str:
-    label = ItemLabel.propagated(
+    label = ItemLabel(
         class_id=TRUCKS['class_id'],
         class_name=TRUCKS['class_name'],
-        run_id='loop-1',
         writer='assist_loop:loop-1',
     )
     with psycopg.connect(seeded.pg.conninfo('super'), autocommit=True) as conn:

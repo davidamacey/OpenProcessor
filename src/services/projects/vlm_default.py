@@ -50,17 +50,4 @@ async def pin_new_project_vlm_off() -> None:
     await _pin(None)
 
 
-async def pin_legacy_vlm() -> str | None:
-    """For the bound project with no VLM activation: record the old
-    inheritance explicitly. Returns what was written (``'env'`` / ``'off'``)
-    or ``None`` when the project already has an activation."""
-    from src.services.labeling.vlm_endpoints import env_builtin
-
-    endpoint = env_builtin()
-    name = None if endpoint is None else endpoint.name
-    if not await _pin(name):
-        return None
-    return name or 'off'
-
-
-__all__ = ['pin_legacy_vlm', 'pin_new_project_vlm_off']
+__all__ = ['pin_new_project_vlm_off']

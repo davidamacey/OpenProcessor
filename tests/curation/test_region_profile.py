@@ -62,9 +62,13 @@ def region_env(monkeypatch: pytest.MonkeyPatch) -> Iterator[pytest.MonkeyPatch]:
 # =============================================================================
 
 
+def _default_name() -> str | None:
+    active = profile_registry.get_active_region_profile()
+    return None if active is None else active.name
+
+
 def test_unconfigured_default_is_neutral(region_env: pytest.MonkeyPatch) -> None:
     assert profile_registry.get_active_region_profile() is None
-    assert profile_registry.get_default_profile_name() is None
     assert profile_registry.get_profiles() == {}
 
 
@@ -111,7 +115,8 @@ def test_select_builtin_reference_profile_by_name(region_env: pytest.MonkeyPatch
     region_env.setenv('OP_REGION_PROFILE_PATH', EXAMPLE_LICENSE_PLATE_PROFILE_PATH)
     active = profile_registry.get_active_region_profile()
     assert active == REFERENCE_LICENSE_PLATE_PROFILE
-    assert profile_registry.get_default_profile_name() == 'license_plate'
+    assert active is not None
+    assert active.name == 'license_plate'
     assert set(profile_registry.get_profiles()) == {'license_plate'}
 
 
@@ -166,12 +171,12 @@ def _advertised(default_id: str | None = None) -> dict[str, dict[str, object]]:
 
 
 def test_methods_axis_empty_when_unconfigured(region_env: pytest.MonkeyPatch) -> None:
-    assert _advertised(profile_registry.get_default_profile_name()) == {}
+    assert _advertised(_default_name()) == {}
 
 
 def test_methods_axis_advertises_env_configured_profile(region_env: pytest.MonkeyPatch) -> None:
     region_env.setenv(f'{_ENV_PREFIX}NAME', 'shipping_label')
-    entries = _advertised(profile_registry.get_default_profile_name())
+    entries = _advertised(_default_name())
     # an explicit 'off' choice is offered once there is at least one
     # profile to turn off.
     assert set(entries) == {'shipping_label', 'off'}

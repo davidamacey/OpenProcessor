@@ -56,6 +56,8 @@ if TYPE_CHECKING:
     from sqlalchemy import Select
     from sqlalchemy.ext.asyncio import AsyncSession
 
+    from src.schemas.curation.sharing import ShareRole
+
 
 class LinkRecord(NamedTuple):
     """A link as the guard reads it. ``password_hash`` is for the gate (``share_links.password_hash``)."""
@@ -268,10 +270,12 @@ async def partner_by_id(session: AsyncSession, partner_id: uuid.UUID) -> Partner
     return None if row is None else PartnerRecord._make(row)
 
 
-async def share_role(session: AsyncSession, share_key: int, user_key: int) -> str | None:
-    """The role the person holds in the album share, or ``None``: the database's ``op_share_role``."""
+async def share_role(session: AsyncSession, share_key: int, user_key: int) -> ShareRole | None:
+    """The role the person holds in the album share, or ``None``: the database's ``op_share_role``, which answers
+    one of the three album roles."""
     stmt = select(func.op_share_role(literal(share_key, BigInteger), literal(user_key, BigInteger)))
-    return (await session.execute(stmt)).scalar_one_or_none()
+    role: ShareRole | None = (await session.execute(stmt)).scalar_one_or_none()
+    return role
 
 
 def grantees_of_share_stmt(share_key: int, *, after: int, limit: int) -> Select[*tuple[Any, ...]]:

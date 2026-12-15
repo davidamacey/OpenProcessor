@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING, Any
 
 from src.db.queries.item_filter import item_filter_sql, visibility_clauses
 from src.db.session import project_tx
-from src.services.curation.clustering.outliers import compute_centroid_distances, max_members
+from src.services.curation.clustering.outliers import compute_outlier_order, max_members
 from src.services.curation.crop_browse import crops_page
 from src.services.curation.crop_listing import crop_records_by_wire_ids
 from src.services.curation.detections_summary import suggested_embed_request
@@ -92,19 +92,15 @@ async def _rank(
             if n_embedded > cap:
                 return None
             if order == 'outliers':
-                distances = await compute_centroid_distances(
+                ranked = await compute_outlier_order(
                     session, project_id, where, current_count=n_embedded
                 )
-                if distances is None:
-                    return None
-                ranked = sorted(distances, key=lambda i: (-distances[i], i))
             else:
-                diverse = await compute_diverse_order(
+                ranked = await compute_diverse_order(
                     session, project_id, where, current_count=n_embedded, k=k
                 )
-                if diverse is None:
-                    return None
-                ranked = diverse
+            if ranked is None:
+                return None
     except PoolSpaceError:
         return None
     return ranked, total.n, n_embedded

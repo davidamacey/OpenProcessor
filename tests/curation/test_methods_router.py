@@ -282,7 +282,7 @@ def test_detection_profile_registry_supports_more_than_one_profile() -> None:
     from src.services.detection import profile_registry
 
     saved = profile_registry.get_profiles()
-    saved_default = profile_registry.get_default_profile_name()
+    saved_default = profile_registry._DEFAULT_NAME
     try:
         profile_registry._reset_registry_for_tests()
         first = DetectionProfile(name='license_plate')
@@ -295,10 +295,7 @@ def test_detection_profile_registry_supports_more_than_one_profile() -> None:
         # No shared-settings override configured for this test -- pass the
         # registry's own hardcoded default straight through, same as
         # resolve_effective_default('detection_profile').
-        entries = {
-            e['id']: e
-            for e in detection_profile_strategies(profile_registry.get_default_profile_name())
-        }
+        entries = {e['id']: e for e in detection_profile_strategies(first.name)}
         # an explicit 'off' choice is offered once there is a profile to turn off.
         assert set(entries) == {'license_plate', 'shipping_label', 'off'}
         assert entries['license_plate']['default'] is True

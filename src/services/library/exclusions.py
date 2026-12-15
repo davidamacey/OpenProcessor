@@ -730,18 +730,10 @@ async def _person_rules(
     return doomed
 
 
-async def delete_rules_of_person(
-    session: AsyncSession, project: uuid.UUID, person_entity_keys: Sequence[int]
-) -> int:
-    """Delete the rules of a person being forgotten (``person_entity_keys``: the person and every
-    person merged into it), locking the photos decided under them first, in the caller's transaction;
-    the rules deleted. :func:`forget_person_rules` also tells the phones once it committed."""
-    return len(await _person_rules(session, project, person_entity_keys))
-
-
 async def forget_person_rules(project: uuid.UUID, person_entity_keys: Sequence[int]) -> int:
-    """:func:`delete_rules_of_person` in its own transaction, then, once it committed, the marking job
-    that tells every phone of the photos the rules gave back; the rules deleted."""
+    """Delete the rules of a person being forgotten (``person_entity_keys``: the person and every person
+    merged into it) in their own transaction, locking the photos decided under them first; then, once it
+    committed, the marking job that tells every phone of the photos the rules gave back. The rules deleted."""
     async with async_session_factory()() as session:
         async with project_tx(session, project):
             doomed = await _person_rules(session, project, person_entity_keys)
@@ -757,7 +749,6 @@ __all__ = [
     'coverage',
     'create_rule',
     'delete_rule',
-    'delete_rules_of_person',
     'forget_person_rules',
     'get_rule',
     'list_rules',

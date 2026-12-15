@@ -58,8 +58,3 @@ async def read(token: str) -> LinkSessionRecord | None:
     """The session a cookie's token names, with its link, or ``None``. It judges nothing: a revoked link, an
     expired session and a ``gate`` session are the guard's to refuse (``src.services.sharing.guard``)."""
     return await credentials.link_session(token)
-
-
-async def end_all(link_key: int) -> int:
-    """End every session of a link."""
-    return await credentials.end_sessions(link_key)

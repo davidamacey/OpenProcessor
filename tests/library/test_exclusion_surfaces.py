@@ -982,8 +982,7 @@ async def test_forgetting_a_person_deletes_its_rules(world: dict[str, Any]) -> N
     (ana_key,) = _sql(
         world['pg'], 'SELECT entity_key FROM entities WHERE entity_id = %s', world['ana']
     )[0]
-    async with async_session_factory()() as session, project_tx(session, project):
-        deleted = await exclusions.delete_rules_of_person(session, project, [ana_key])
+    deleted = await exclusions.forget_person_rules(project, [ana_key])
     assert deleted == 1
     async with async_session_factory()() as session:
         with pytest.raises(exclusions.RuleNotFoundError):

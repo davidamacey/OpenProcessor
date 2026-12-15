@@ -72,12 +72,6 @@ if TYPE_CHECKING:
 logger = get_logger(__name__)
 
 
-class SemanticSearchDisabledError(RuntimeError):
-    """Raised by callers that check the flag themselves; not used inside
-    this module (the router owns the 400 response) but exported for any
-    future caller that wants a typed signal instead of an env re-check."""
-
-
 @dataclass(frozen=True)
 class SearchFilter:
     """A search's filter before the database is read: the item filter, the conjuncts that are not
@@ -384,4 +378,4 @@ async def semantic_similar_search(
     return {**page_of, 'source_thumbnail_url': source}
 
 
-__all__ = ['SemanticSearchDisabledError', 'semantic_similar_search', 'semantic_text_search']
+__all__ = ['semantic_similar_search', 'semantic_text_search']

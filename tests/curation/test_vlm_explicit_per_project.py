@@ -18,7 +18,7 @@ from src.services.labeling.vlm_endpoints import (
     refresh_vlm_state,
     vlm_configured,
 )
-from src.services.projects.vlm_default import pin_legacy_vlm, pin_new_project_vlm_off
+from src.services.projects.vlm_default import pin_new_project_vlm_off
 
 
 @pytest.fixture(autouse=True)
@@ -51,43 +51,12 @@ async def test_settings_null_means_off_not_inherit(vlm_env: str) -> None:
 
 
 @pytest.mark.asyncio
-async def test_the_legacy_pin_keeps_an_inheriting_project_on_the_env_endpoint(
-    vlm_env: str,
-) -> None:
-    with bind_project(_record('old')):
-        assert await pin_legacy_vlm() == 'env'
-        active = await read_activation('old', 'vlm')
-        assert active is not None
-        assert active.name == 'env'
-        _go_cold()
-        await refresh_vlm_state()
-        endpoint = active_vlm_endpoint()
-        assert endpoint is not None
-        assert endpoint.name == 'env'
-        assert await pin_legacy_vlm() is None  # idempotent
-
-
-@pytest.mark.asyncio
-async def test_the_legacy_pin_without_an_env_endpoint_writes_off_so_a_later_url_grants_nothing(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.delenv('OP_VLM_URL', raising=False)
-    with bind_project(_record('old')):
-        assert await pin_legacy_vlm() == 'off'
-        monkeypatch.setenv('OP_VLM_URL', 'http://vlm.invalid:8000/v1')
-        _go_cold()
-        await refresh_vlm_state()
-        assert active_vlm_endpoint() is None
-
-
-@pytest.mark.asyncio
 async def test_a_new_project_is_pinned_off_and_never_migrated_to_env(vlm_env: str) -> None:
     with bind_project(_record('fresh')):
         await pin_new_project_vlm_off()
         doc = await read_activation('fresh', 'vlm')
         assert doc is not None
         assert doc.state == 'off'
-        assert await pin_legacy_vlm() is None  # the start-up pin leaves it off
         _go_cold()
         await refresh_vlm_state()
         assert active_vlm_endpoint() is None

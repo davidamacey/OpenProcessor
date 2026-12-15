@@ -43,12 +43,4 @@ def capture_to_wire(block: Mapping[str, Any] | None) -> dict[str, Any] | None:
     return {name: block.get(name) for name in CAPTURE_WIRE_FIELDS}
 
 
-def item_capture_to_wire(item: Mapping[str, Any]) -> dict[str, Any] | None:
-    """The wire `capture` of an item document: the two capture times it carries, the rest null."""
-    local, utc = item.get('capture_taken_local'), item.get('capture_taken_utc')
-    if local is None and utc is None:
-        return None
-    return capture_to_wire({'taken_local': local, 'taken_utc': utc})
-
-
-__all__ = ['CAPTURE_WIRE_FIELDS', 'capture_to_wire', 'item_capture_to_wire']
+__all__ = ['CAPTURE_WIRE_FIELDS', 'capture_to_wire']

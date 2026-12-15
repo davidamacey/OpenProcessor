@@ -9,11 +9,9 @@ src/routers/curation/models.py	1	in models.py: E402,F401 bottom-of-module import
 src/routers/curation/open_vocab.py	1	in open_vocab.py: E402,F401 bottom-of-module import breaks a circular import; imported for its side effect
 src/routers/curation/region_profiles.py	1	in region_profiles.py: E402,F401 bottom-of-module import breaks a circular import; imported for its side effect
 src/routers/curation/train/catalog.py	1	in catalog.py: RUF001 intentional display glyph
-src/routers/embed.py	1	in embed.py: ARG001 parameter kept for the documented signature
 src/routers/search/__init__.py	4	in __init__.py: F401 importing the module registers its routes
 src/services/curation/axis_copy.py	1	in axis_copy.py: F401 import triggers the cascade detector env resolution
 src/services/curation/bulk_ingest/sender.py	1	in sender.py: ARG002 interface method; this implementation does not need the argument
-src/services/curation/edit_history.py	1	in edit_history.py: UP042 (str, Enum) keeps str() and format() as Class.MEMBER; StrEnum would change both
 src/services/curation/item_scores/mistakenness.py	2	in mistakenness.py: ARG002 protocol uniformity; not embedding-based; ARG002 protocol uniformity
 src/services/curation/item_scores/uniqueness.py	2	in uniqueness.py: ARG002 protocol uniformity
 src/services/curation/strategy_defaults.py	2	in strategy_defaults.py: F401 registers the profile
@@ -28,7 +26,6 @@ tests/conftest.py	1	in conftest.py: F401 bind the real functions first
 tests/curation/assist_queue.py	1	in assist_queue.py: B010 read by the usage test
 tests/curation/dataset_import/test_op_export.py	1	in test_op_export.py: B018 lock written above stays; now break a label
 tests/curation/test_probe_predictions.py	2	in test_probe_predictions.py: B010 the attribute is deliberately undeclared; see the comment above; B009 same undeclared attribute, read dynamically
-tests/curation/test_resolve_effective_default.py	1	in test_resolve_effective_default.py: F401 registers the profile
 tests/db/test_config_repo.py	1	in test_config_repo.py: B017,PT011 the unique constraint, whichever driver class wraps it
 tests/fixtures/postgres.py	1	in postgres.py: N818 named for the condition, not as an error class
 tests/projects/test_no_frozen_project_config.py	1	in test_no_frozen_project_config.py: PERF401 the append sits inside a multi-condition AST walk, not a plain filter

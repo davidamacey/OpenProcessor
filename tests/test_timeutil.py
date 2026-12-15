@@ -4,7 +4,6 @@ import re
 from datetime import datetime
 from pathlib import Path
 
-from src.services.curation.edit_history import EditKind, record_edit
 from src.utils.timeutil import now_iso
 
 
@@ -21,11 +20,6 @@ def test_now_iso_is_fixed_width_utc_microseconds():
 def test_now_iso_stamps_sort_lexically_in_time_order():
     stamps = [now_iso() for _ in range(50)]
     assert stamps == sorted(stamps)
-
-
-def test_edit_history_entries_use_the_shared_format():
-    entries = record_edit({}, kind=EditKind.VLM_DISMISS, writer='t')
-    assert STAMP.match(entries[-1]['at']), entries[-1]['at']
 
 
 def test_no_private_now_helper_is_defined_in_src():

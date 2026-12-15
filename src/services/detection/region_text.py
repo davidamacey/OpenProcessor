@@ -36,7 +36,7 @@ from src.domain.text_consensus import (
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Mapping, Sequence
+    from collections.abc import Iterable, Sequence
 
     from src.config import DetectionProfile
 
@@ -64,14 +64,6 @@ TEXT_BOX_ATTRS: tuple[str, ...] = (
     'text_vlm_invalid',
     'text_disagreement',
 )
-
-
-def active_confusables() -> Mapping[str, str]:
-    """The active region profile's confusable map; empty with no active profile."""
-    from src.services.detection.profile_registry import get_active_region_profile
-
-    profile = get_active_region_profile()
-    return profile.text_confusables if profile is not None else {}
 
 
 def ocr_needed(mode: str, *, vlm_text: str | None, vlm_available: bool) -> bool:
@@ -291,7 +283,6 @@ __all__ = [
     'DominantTextConfig',
     'DominantTextReading',
     'OcrLine',
-    'active_confusables',
     'ocr_needed',
     'ocr_reader',
     'pair_readers',

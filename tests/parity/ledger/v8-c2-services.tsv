@@ -1,0 +1,20 @@
+# Lane v8-c2-services: code that only tests called is deleted with its tests.
+tests/clients/test_text_tower_on_engine.py::test_the_embedding_service_client_is_the_engines	gone: EmbeddingService is deleted: no product code used it
+tests/curation/test_mistakenness.py::test_agreement_rows_score_zero	gone: compute_mistakenness_from_posterior is deleted: the product scores from the persisted margin only
+tests/curation/test_mistakenness.py::test_synthetic_label_flip_auroc	gone: compute_mistakenness_from_posterior is deleted: the product scores from the persisted margin only
+tests/curation/test_propagated_label_kind.py::test_a_non_propagated_machine_kind_is_not_confused_with_it	gone: ItemLabel.propagated and the dict-building class_label_fields are deleted: a propagated class is an opinion row built in assist_loop/propagate.py
+tests/curation/test_propagated_label_kind.py::test_fields_for_a_new_item	gone: class_label_fields is deleted: nothing wrote an item document from it
+tests/curation/test_propagated_label_kind.py::test_it_is_not_exportable_until_a_human_validates_it	gone: it asserted on the output of the deleted class_label_fields; the export clause is tested on the database
+tests/curation/test_region_box_embeddings.py::test_current_vectors_skips_orphans_and_stale_entries	gone: current_vectors is replaced by the private _current_box_ids, covered by test_a_box_whose_entry_matches_its_geometry_is_not_missing_and_an_orphan_entry_is_ignored
+tests/curation/test_region_box_embeddings.py::test_join_pairs_each_box_with_its_vector_in_box_order	gone: join_box_vectors is deleted: no caller outside tests
+tests/curation/test_region_box_embeddings.py::test_merge_never_stores_a_new_entry_for_a_box_that_is_gone_or_moved	gone: merge_box_embeddings is deleted: no caller outside tests
+tests/curation/test_region_box_embeddings.py::test_merge_replaces_prunes_orphans_and_stale_entries_and_keeps_the_rest	gone: merge_box_embeddings is deleted: no caller outside tests
+tests/curation/test_region_rejected_candidate.py::test_undo_of_an_older_snapshot_leaves_fields_it_never_recorded	gone: restore_edit_state and the document edit history are deleted: undo is the label operation
+tests/curation/test_review_sorts.py::test_default_sort_for_tab_rejects_unknown_tab	gone: default_sort_for_tab is deleted: build_sort reads the tab defaults directly
+tests/curation/test_vlm_explicit_per_project.py::test_the_legacy_pin_keeps_an_inheriting_project_on_the_env_endpoint	gone: pin_legacy_vlm is deleted: nothing called it
+tests/curation/test_vlm_explicit_per_project.py::test_the_legacy_pin_without_an_env_endpoint_writes_off_so_a_later_url_grants_nothing	gone: pin_legacy_vlm is deleted: nothing called it
+tests/test_timeutil.py::test_edit_history_entries_use_the_shared_format	gone: record_edit and the document edit history are deleted
+tests/curation/test_class_sources.py::test_unvalidated_vlm_label_is_a_suggestion	gone: class_sources.vlm_suggestion is deleted: the fold reads the suggestion (domain/fold_class.py)
+tests/curation/test_class_sources.py::test_new_class_proposal_has_name_but_no_id	gone: class_sources.vlm_suggestion is deleted: the fold reads the suggestion (domain/fold_class.py)
+tests/curation/test_class_sources.py::test_no_suggestion	gone: class_sources.vlm_suggestion is deleted: the fold reads the suggestion (domain/fold_class.py)
+tests/test_triton_sync_deadline.py::test_the_async_twin_raises_the_deadline_error	gone: ainfer_with_deadline is deleted: only the deleted EmbeddingService called it

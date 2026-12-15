@@ -371,9 +371,9 @@ def test_a_run_that_takes_too_long_is_stopped(stack, wheels, monkeypatch) -> Non
 
     assert response.status_code == 504
     assert response.json()['detail']['error'] == 'test_timeout'
-    from src.services.curation.config_test_limits import active_runs
+    from src.services.curation.config_test_limits import _active
 
-    assert active_runs('vlm') == 0, 'the slot is released when the run is stopped'
+    assert _active['vlm'] == 0, 'the slot is released when the run is stopped'
 
 
 def test_an_upstream_outage_is_a_502_not_an_empty_answer(stack, wheels, monkeypatch) -> None:

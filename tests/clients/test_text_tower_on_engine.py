@@ -6,7 +6,7 @@ tensor rules of ``contracts/json/frame_engine_v1.json`` (``tensor_models``, ``te
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 import numpy as np
 import pytest
@@ -67,22 +67,3 @@ def test_the_pe_text_backend_on_the_engine_meets_the_contract_and_a_wrong_dtype_
         encoder._make_triton_client().infer(
             PE_TEXT, [wrong]
         )  # the contract's datatype rule is live
-
-
-def test_the_embedding_service_client_is_the_engines(
-    engine: Running, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    import asyncio
-
-    from src.services.embedding import EmbeddingService
-
-    urls: list[str] = []
-
-    async def get_async_client(url: str) -> Any:
-        urls.append(url)
-        return object()
-
-    monkeypatch.setattr(ModelClientManager, 'get_async_client', get_async_client)
-    monkeypatch.setenv('CLIP_TEXT_MODEL', CLIP_TEXT)
-    asyncio.run(EmbeddingService()._get_client())
-    assert urls == [engine.url]

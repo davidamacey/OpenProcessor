@@ -70,7 +70,7 @@ async def _table(session: AsyncSession, target: Target) -> str | None:
 
 def _source(item: ItemBoxes, current: set[str]) -> dict[str, Any]:
     """The item as the ``embed`` scope reads a document: its box, its region boxes and the boxes
-    whose stored vector is current (entries without the vectors, as ``current_vectors`` allows)."""
+    whose stored vector is current (entries hold only the ids and geometry ``missing_boxes`` reads)."""
     return {
         'bbox_norm': list(item.bbox),
         'region_boxes': [dict(b) for b in item.boxes],

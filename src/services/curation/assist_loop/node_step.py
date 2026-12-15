@@ -86,11 +86,8 @@ class LoopRun:
 
     def label(self, class_id: int, class_name: str) -> ItemLabel:
         loop_id = self.record.loop_id
-        return ItemLabel.propagated(
-            class_id=class_id,
-            class_name=class_name,
-            run_id=loop_id,
-            writer=f'{LOOP_WRITER}:{loop_id}',
+        return ItemLabel(
+            class_id=class_id, class_name=class_name, writer=f'{LOOP_WRITER}:{loop_id}'
         )
 
 

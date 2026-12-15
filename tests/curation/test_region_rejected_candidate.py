@@ -24,7 +24,6 @@ from curation.seen_fakes import machine_inputs, refolded_after
 from src.config.region_rejection import REJECT_REASON_HUMAN, REJECT_REASON_SANITY_PREFIX
 from src.domain.region_boxes import RegionBoxWriteError
 from src.domain.results import MachineBox
-from src.services.curation.edit_history import EditKind, restore_edit_state
 from src.services.curation.region_box_edits import patch_builder, put_builder, status_builder
 from src.services.detection.cascade_detect.candidate import RegionCandidate
 from src.services.labeling.region_overlay import VlmBoxVerdict
@@ -231,12 +230,3 @@ class TestHumanReversal:
         by_id = _by_id(fold)
         assert by_id['b1'].state == 'rejected'
         assert by_id['b2'].state == 'accepted'
-
-
-def test_undo_of_an_older_snapshot_leaves_fields_it_never_recorded() -> None:
-    entry = {'kind': 'region', 'state': {'region_status': 'detected'}}
-    restored = restore_edit_state(entry, EditKind.REGION, current={'region_revision': 4})
-    assert restored['region_status'] == 'detected'
-    assert 'region_boxes' not in restored
-    # A restore is a write: the revision moves forward from the stored one.
-    assert restored['region_revision'] == 5

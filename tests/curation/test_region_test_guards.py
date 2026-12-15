@@ -13,7 +13,7 @@ import pytest
 
 from curation.config_test_stack import profile_body
 from src.services.curation import config_test_limits as limits
-from src.services.curation.config_test_limits import MAX_TEST_CROP_IDS, active_runs
+from src.services.curation.config_test_limits import MAX_TEST_CROP_IDS, _active
 from src.services.labeling import vlm_client
 
 
@@ -131,14 +131,14 @@ def test_a_busy_vlm_slot_refuses_a_verify_run_and_frees_the_segmenter_slot(
     assert response.status_code == 429
     assert response.json()['detail']['error'] == 'test_busy'
     assert stack.upstream.vlm_requests == []
-    assert (active_runs('segmenter'), active_runs('vlm')) == (0, 0)
+    assert (_active['segmenter'], _active['vlm']) == (0, 0)
 
 
 def test_a_verify_run_holds_both_slots_while_it_runs(stack, crop) -> None:
     seen: list[tuple[int, int]] = []
 
     async def peek() -> None:
-        seen.append((active_runs('segmenter'), active_runs('vlm')))
+        seen.append((_active['segmenter'], _active['vlm']))
 
     stack.upstream.vlm_delay = peek
 
@@ -146,7 +146,7 @@ def test_a_verify_run_holds_both_slots_while_it_runs(stack, crop) -> None:
 
     assert response.status_code == 200, response.text
     assert seen == [(1, 1)]
-    assert (active_runs('segmenter'), active_runs('vlm')) == (0, 0)
+    assert (_active['segmenter'], _active['vlm']) == (0, 0)
 
 
 def test_a_run_that_takes_too_long_is_a_504_and_frees_both_slots(stack, crop, monkeypatch) -> None:
@@ -160,7 +160,7 @@ def test_a_run_that_takes_too_long_is_a_504_and_frees_both_slots(stack, crop, mo
 
     assert response.status_code == 504
     assert response.json()['detail']['error'] == 'test_timeout'
-    assert (active_runs('segmenter'), active_runs('vlm')) == (0, 0)
+    assert (_active['segmenter'], _active['vlm']) == (0, 0)
 
 
 def test_a_vlm_outage_on_a_verify_run_is_a_502_not_an_empty_preview(
@@ -177,7 +177,7 @@ def test_a_vlm_outage_on_a_verify_run_is_a_502_not_an_empty_preview(
 
     assert response.status_code == 502
     assert response.json()['detail']['error'] == 'vlm_transport_error'
-    assert (active_runs('segmenter'), active_runs('vlm')) == (0, 0)
+    assert (_active['segmenter'], _active['vlm']) == (0, 0)
 
 
 def test_an_upstream_5xx_never_puts_the_internal_url_in_the_error(stack, crop, monkeypatch) -> None:

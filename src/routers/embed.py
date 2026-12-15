@@ -199,8 +199,10 @@ async def embed_batch(
             )
             successful += 1
 
-        except Exception as e:
-            logger.warning(f'Batch embedding failed for {filename}: {e}')
+        except (
+            Exception
+        ) as e:  # batch boundary: a failed file is a status=error result, the rest go on
+            logger.warning(f'Batch embedding failed for {filename}: {e}', exc_info=True)
             results.append(
                 BatchEmbeddingResult(
                     index=idx,
@@ -227,7 +229,6 @@ async def embed_batch(
 async def embed_boxes(
     image: UploadFile = File(..., description='Image file (JPEG/PNG)'),
     boxes: str = Body(..., description='JSON array of boxes [[x1,y1,x2,y2], ...] normalized [0,1]'),
-    use_cache: bool = Query(True, description='Use embedding cache'),  # noqa: ARG001  # parameter kept for the documented signature
 ) -> BoxEmbeddingsResponse:
     """
     Extract the core encoder's embeddings for bounding box crops from an image.

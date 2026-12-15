@@ -53,7 +53,7 @@ EXPECTED_DEFAULT_IDS: dict[str, str] = {
 
 @pytest.mark.parametrize('tab', sorted(DEFAULT_QUEUE_ORDERS))
 def test_default_sort_for_queue_matches_expected_id(tab: str) -> None:
-    assert review_sorts.default_sort_for_tab(tab) == EXPECTED_DEFAULT_IDS[tab]
+    assert review_sorts._TAB_DEFAULTS[tab] == EXPECTED_DEFAULT_IDS[tab]
 
 
 @pytest.mark.asyncio
@@ -74,11 +74,6 @@ async def test_build_sort_default_literal_matches_none(tab: str) -> None:
     via_none = await _build_sort(None, tab=tab)
     via_default = await _build_sort('default', tab=tab)
     assert via_none == via_default
-
-
-def test_default_sort_for_tab_rejects_unknown_tab() -> None:
-    with pytest.raises(ValueError, match='no default review sort registered'):
-        review_sorts.default_sort_for_tab('not-a-real-tab')
 
 
 @pytest.mark.asyncio

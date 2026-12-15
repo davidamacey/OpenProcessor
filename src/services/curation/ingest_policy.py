@@ -106,7 +106,7 @@ class Candidate:
 def candidate_from_item(item: DetectedItem, width: int, height: int) -> Candidate:
     x1, y1, x2, y2 = item.bbox_pixel
     area = max(0.0, x2 - x1) * max(0.0, y2 - y1) / max(1, width * height)
-    return Candidate(item.score, area, item.class_name, item.proposal_name, item.label is not None)
+    return Candidate(item.score, area, item.class_name, item.proposal_name)
 
 
 def candidate_from_state(row: PreviewRow) -> Candidate:
@@ -215,14 +215,11 @@ def select_for_embedding(
 
 
 def awaits_class_by_name(item: DetectedItem, low_conf_source: str | None = None) -> bool:
-    """Whether ``by_name`` resolution may give ``item`` a class: it has none and no label, it
+    """Whether ``by_name`` resolution may give ``item`` a class: it has none, it
     carries the detector's own label, and it is not one the primary left below its confidence
     floor on purpose (``low_conf_source``, its ``{name}_low_conf`` source)."""
     return (
-        item.class_id is None
-        and item.label is None
-        and bool(item.proposal_name)
-        and item.class_source != low_conf_source
+        item.class_id is None and bool(item.proposal_name) and item.class_source != low_conf_source
     )
 
 

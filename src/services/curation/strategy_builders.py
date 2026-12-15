@@ -65,7 +65,7 @@ def _sort_strategies(default_id: str | None) -> list[dict[str, Any]]:
     where ``review_sorts.py``'s dependency chain isn't available.
 
     The ``'default'`` sentinel id is excluded on purpose. It isn't a real,
-    independently-selectable sort — ``default_sort_for_tab`` resolves it
+    independently-selectable sort — the tab's default in ``review_sorts`` resolves it
     differently per review tab — so surfacing it here would
     just be a confusing, always-present duplicate of whichever tab-specific
     entry is actually in effect for the tab currently open.
