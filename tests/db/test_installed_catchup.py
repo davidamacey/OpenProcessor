@@ -37,6 +37,8 @@ from src.db.migrations.schema_0053 import apply as autovacuum_tuning
 from src.db.migrations.schema_0058 import apply as plate_text_library
 from src.db.migrations.schema_0059 import apply as plate_text_count
 from src.db.migrations.schema_0060 import apply as model_residency_key
+from src.db.migrations.schema_0098 import apply as unused_schema
+from src.db.migrations.schema_0099 import apply as unbuilt_research
 from src.services.curation.list_cursor import encode_cursor, encode_value
 
 
@@ -111,6 +113,10 @@ def _make_installed(pg: PgDatabase) -> None:
     own: its downgrade puts the prepared copies' ``video_key`` back)."""
     engine = pg.engine('owner')
     with engine.begin() as conn, Operations.context(MigrationContext.configure(conn)):
+        # 0099 and 0098 drop tables and columns the revisions after 0039 still index (0055 and later): their own
+        # downgrades put them back, and their upgrades, which run again below, drop them
+        unbuilt_research.downgrade_all()
+        unused_schema.downgrade_all()  # 0098 follows 0097
         model_residency_key.downgrade_all()  # 0060 follows 0059: its own downgrade
         plate_text_count.downgrade_all()  # 0059 follows 0058: its own downgrade
         # 0088's stored digest follows hdr_kind (0048) in the table: 0048's downgrade drops hdr_kind and its upgrade adds

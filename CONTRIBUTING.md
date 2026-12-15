@@ -237,12 +237,12 @@ are AGPL-3.0 and used for tests only.
 
 `tests/gpu/test_gpu_core_routes.py` hits the running stack over HTTP and needs `OP_API`, `OP_API_KEY` and
 `OP_TEST_FACE_IMAGES` (it fails, never skips, when one is missing); `scripts/validation/render_visual_results.py`
-draws the annotated images and reads `API_PORT` (default 4603):
+draws the annotated images, reads `API_PORT` (default 4603) and sends `OP_API_KEY`:
 
 ```bash
 mkdir -p test_results
 OP_API=http://127.0.0.1:4603 OP_API_KEY=<key> OP_TEST_FACE_IMAGES=<dir of JPEGs with faces> .venv/bin/python -m pytest tests/gpu/test_gpu_core_routes.py -q --no-cov -m gpu 2>&1 | tee test_results/test_results.txt
-.venv/bin/python scripts/validation/render_visual_results.py 2>&1 | tee test_results/visual_validation.txt
+OP_API_KEY=<key> .venv/bin/python scripts/validation/render_visual_results.py 2>&1 | tee test_results/visual_validation.txt
 ```
 
 **Docker-only path.** The production `api` image installs only `requirements.txt` (no `pytest`), so a bare

@@ -146,7 +146,7 @@ async def test_the_window_reads_walk_the_start_index(library) -> None:
     )
 
 
-async def test_the_bulk_clear_of_descriptions_reads_the_start_index_prefix(library) -> None:
+async def test_the_bulk_clear_of_descriptions_reads_the_described_entries_index(library) -> None:
     conn, project = library
     statement = library_calendar.clear_descriptions_statement(project)
     st = await captured(lambda s: s.execute(statement), project)
@@ -155,7 +155,7 @@ async def test_the_bulk_clear_of_descriptions_reads_the_start_index_prefix(libra
         st,
         project,
         never_scanned=('calendar_events',),
-        indexes=('ix_calendar_events_start|uq_calendar_events_event_id',),
+        indexes=('ix_calendar_events_described',),
         count=1,
     )
     active = library_calendar.active_statement(project, _account(conn, project)[0])

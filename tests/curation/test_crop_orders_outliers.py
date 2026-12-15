@@ -114,7 +114,7 @@ async def test_the_farthest_members_come_first_from_the_records_distances(
         calls.append((project, current_count))
         return {'a': 0.1, 'b': 0.9, 'c': 0.5}
 
-    monkeypatch.setattr(crop_orders, 'compute_centroid_distances', distances)
+    monkeypatch.setattr(outliers, 'compute_centroid_distances', distances)
     page = await _page()
     assert [c['crop_id'] for c in page['crops']] == ['b', 'c']
     assert world.hydrated == [['b', 'c']]
@@ -135,7 +135,7 @@ async def test_the_pool_keeps_the_requests_visibility(
 ) -> None:
     world = _World()
     _wire(monkeypatch, world)
-    monkeypatch.setattr(crop_orders, 'compute_centroid_distances', AsyncMock(return_value={}))
+    monkeypatch.setattr(outliers, 'compute_centroid_distances', AsyncMock(return_value={}))
     await _page(include_test=include_test, include_excluded=include_excluded)
     (where,) = world.wheres
     assert all(clause in where for clause in hidden)
@@ -189,7 +189,7 @@ async def test_a_pool_too_large_to_rank_falls_back_to_the_plain_sort(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _wire(monkeypatch, _World())
-    monkeypatch.setattr(crop_orders, 'compute_centroid_distances', AsyncMock(return_value=None))
+    monkeypatch.setattr(outliers, 'compute_centroid_distances', AsyncMock(return_value=None))
     assert await _page() is None
 
 
@@ -201,7 +201,7 @@ async def test_a_count_over_the_cap_is_refused_before_any_vector_is_read(
     _wire(monkeypatch, world)
     monkeypatch.setattr(outliers, '_MAX_MEMBERS', 2)
     ranker = AsyncMock(return_value={})
-    monkeypatch.setattr(crop_orders, 'compute_centroid_distances', ranker)
+    monkeypatch.setattr(outliers, 'compute_centroid_distances', ranker)
     assert await _page() is None
     assert world.counts == [3]  # the cap plus one: the count stops there
     ranker.assert_not_awaited()

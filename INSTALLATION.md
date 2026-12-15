@@ -760,7 +760,7 @@ directory created. Run `./openprocessor help` for the list.
 | `upgrade [--version vX.Y.Z]`, `repair`, `uninstall [...]` | run this install's own `setup-openprocessor.sh` against this directory (installed directories only) |
 | `update` | in a checkout: pull images and rebuild; in an install directory: same as `upgrade` |
 | `profile [minimal\|small\|standard\|full] [gpu_id]` | show the model profile in `.env`, or switch to one: sets `GPU_PROFILE` and the frame engine's sizes in `.env` (checkout only; restart `frame-engine` after; see [GPU sizing](docs-site/docs/deployment/gpu-sizing.mdx#switching-profile-later)) |
-| `test [quick\|full\|visual]` | smoke test, the GPU-tier core route tests (`tests/gpu/test_gpu_core_routes.py`; needs `OP_API`, `OP_API_KEY`, `OP_TEST_FACE_IMAGES`), or the visual renderer (`scripts/validation/render_visual_results.py`) (checkout only; `full` and `visual` need `.venv`) |
+| `test [quick\|full\|visual]` | smoke test, the GPU-tier core route tests (`tests/gpu/test_gpu_core_routes.py`; needs `OP_API`, `OP_API_KEY`, `OP_TEST_FACE_IMAGES`), or the visual renderer (`scripts/validation/render_visual_results.py`; needs `OP_API_KEY`) (checkout only; `full` and `visual` need `.venv`) |
 | `clean [cache\|models\|exports\|all]` | remove caches, downloaded weights, or exported model files (asks first) |
 | `setup [flags]` | run `scripts/setup.sh` (checkout only) |
 | `version` | print the CLI version |

@@ -18,7 +18,7 @@ import _library_query_seed as seed
 import pytest
 import test_library_timeline_plans as timeline
 from _plan_seed import analyse
-from _site_plan import capturing, check_captured, explain, plan_of, undone_session
+from _site_plan import capturing, check_captured, explain, explain_sql, plan_of, undone_session
 
 from src.db.queries.cover_ready import COVER_READY
 from src.db.queries.item_filter.scope import Binder
@@ -137,11 +137,13 @@ def test_the_text_term_reads_the_search_copy_through_its_function(planner) -> No
     conn, project, _ = planner
     b = Binder()
     term = text.matches('word42', b)
-    plan = plan_of(
+    # the index is read inside the definer function: the plan carries the plans of its body
+    plan = explain_sql(
         conn,
         page_sql([*BASE, *[term]], SORT, limit_param='lim'),
         {**b.params, 'project': project, 'lim': 101},
         project=project,
+        bodies=True,
     )
     _check(plan, 'ix_photo_search_doc', ('photo_state', 'photo_search'))
 
@@ -332,7 +334,7 @@ async def test_the_colours_of_some_photos_are_replaced_by_the_photo_key(coloured
     conn, project, keys = coloured
     with capturing() as capture:
         async with undone_session(project) as session:
-            capture.step('colours replaced', 'pk_photo_colours')
+            capture.step('colors replaced', 'pk_photo_colours')
             await replace_colours(
                 session, project, {k: [ColourHit(2, 0.4), ColourHit(5, 0.3)] for k in keys}
             )

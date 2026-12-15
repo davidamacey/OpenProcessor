@@ -110,7 +110,8 @@ LATER_CHECKS = {'users': {'ui_preferences'}}
 # indexes of these tables a later revision adds (the model carries them, this revision does not build them)
 LATER_INDEXES = {
     'users': {'ix_users_active_name'},  # 0038_sharing, S19: the people search
-    'api_keys': {'ix_api_keys_project_id'},  # 0055_query_indexes: the foreign keys without an index
+    # 0055_query_indexes: the foreign keys without an index; 0097_live_keys_active_jobs: a person's live keys
+    'api_keys': {'ix_api_keys_project_id', 'ix_api_keys_user_live'},
     'auth_flows': {'ix_auth_flows_session_key'},
 }
 

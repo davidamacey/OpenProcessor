@@ -17,9 +17,9 @@ from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING, Any
 
 import pytest
-from _fakes import as_google_api, as_job_context
 from _library_people_seed import PeopleWorld, new_people_world
 from _site_plan import connect, plan_of
+from _typed_fakes import as_google_api, as_job_context
 
 from src.db.repos import library_calendar as repo
 from src.db.session import async_session_factory, project_tx

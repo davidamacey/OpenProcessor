@@ -325,6 +325,7 @@ dummy-variable-rgx = "^(_+|(_+[a-zA-Z0-9_]*[a-zA-Z0-9]+?))$"
 "scripts/purge_plate_text.py" = ["E402"]
 "scripts/purge_text_data.py" = ["E402"]
 "scripts/validation/validate_models.py" = ["E402"]
+"scripts/validation/render_visual_results.py" = ["E402"]
 # The whitelist is read by vulture, never run: each line is a bare attribute read on purpose.
 "scripts/codegen/vulture_whitelist.py" = ["B018"]
 # Tests that import a script or tool module by bare name put its directory on sys.path (or

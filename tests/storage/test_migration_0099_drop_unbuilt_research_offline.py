@@ -53,7 +53,7 @@ def downgrade_sql() -> str:
 
 def test_the_revision_chains_on_0098_and_is_the_one_head() -> None:
     module = importlib.import_module(MODULE)
-    assert module.revision == '0099_drop_unbuilt_research' == HEAD
+    assert module.revision == '0099_drop_unbuilt_research' != HEAD
     assert len(module.revision) <= 32, 'alembic_version.version_num is VARCHAR(32)'
     assert module.down_revision == '0098_drop_unused_schema'
     named = {

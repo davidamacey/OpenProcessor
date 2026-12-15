@@ -16,10 +16,10 @@ from typing import Any
 
 import psycopg
 import pytest
-from _fakes import as_item_records
 from _plan_seed import NEIGHBOUR_PHOTOS, claims, detections_and_results, library, neighbour
 from _research_seed import make_partition, make_project, primary_field
 from _site_plan import plan_of_call
+from _typed_fakes import as_item_records
 from fixtures.seed_cache import Seed, seed_handle
 
 from src.db.repos import item_provenance as reads

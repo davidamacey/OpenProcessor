@@ -160,8 +160,8 @@ async def secret_of(
 
 
 def clear_descriptions_statement(project: uuid.UUID) -> Any:
-    """The one statement :func:`clear_descriptions` sends: the project's entries by the
-    ``project_id`` prefix of ``ix_calendar_events_start`` (the plan test reads its plan)."""
+    """The one statement :func:`clear_descriptions` sends: the project's described entries by the partial index
+    ``ix_calendar_events_described`` (the plan test reads its plan)."""
     return (
         update(CalendarEvent)
         .where(CalendarEvent.project_id == project, CalendarEvent.description.is_not(None))

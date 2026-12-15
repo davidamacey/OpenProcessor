@@ -75,7 +75,8 @@ def test_another_librarys_photo_a_made_up_id_and_a_malformed_one_are_covered_who
     [
         'UPDATE photo_state SET hidden = true WHERE photo_key = %s',
         'UPDATE photo_state SET trashed_at = now() WHERE photo_key = %s',
-        'UPDATE photo_state SET locked = true WHERE photo_key = %s',
+        # a locked photo is hidden too (ck_photo_state_locked_hidden)
+        'UPDATE photo_state SET locked = true, hidden = true WHERE photo_key = %s',
     ],
 )
 def test_a_photo_the_phone_may_not_see_is_covered_whole(pg: Any, withhold: str) -> None:

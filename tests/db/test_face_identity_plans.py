@@ -37,7 +37,7 @@ CASES: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
     ('grouping faces', 'ix_faces_project_key', ('faces',), str(repo._FACES)),
     ('faces of photos', 'ix_faces_photo_key', ('faces',), str(repo._FACES_OF_PHOTOS)),
     ('faces by key', 'pk_faces', ('faces',), str(repo._FACES_BY_KEY)),
-    ('faces with a person', 'ix_face_state', ('face_state',), str(repo._FACE_PEOPLE)),
+    ('faces with a person', 'ix_face_state_project_id|ix_face_state_person_entity_key', ('face_state',), str(repo._FACE_PEOPLE)),
     ('state of faces', 'pk_face_state', ('face_state',), str(repo._PEOPLE_OF_FACES)),
     ('reference faces', 'ix_entity_edges_subject', ('entity_edges', 'face_state'), str(repo._PROTOTYPES)),
     ('edges of faces', 'ix_entity_edges_subject', ('entity_edges',), str(repo._EDGES_OF_FACES)),

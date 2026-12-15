@@ -14,6 +14,7 @@ from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
+from sqlalchemy.exc import OperationalError
 
 from src.db.repos.rerun_reads import StoredPhoto
 from src.domain.open_vocab_status import GATE_REASON, ledger_state, ledger_states
@@ -261,7 +262,8 @@ async def test_the_ingest_hook_never_raises_and_marks_nothing_when_the_config_st
     ledger: Ledger, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     async def broken() -> Any:
-        raise RuntimeError('the config store is down')
+        # the config store is rows in PostgreSQL: a store that is down is a database error
+        raise OperationalError('select', {}, OSError('the config store is down'))
 
     assert not await ingest.schedule_open_vocab_after_ingest([], stage_on=True)
     monkeypatch.setattr(ingest, 'current_active_set', broken)

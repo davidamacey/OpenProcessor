@@ -378,7 +378,7 @@ async def test_every_read_function_of_the_module_reads_its_index_as_the_applicat
             await photo_reads.locate_photo(
                 session, project, images[1], sort, PageFilter(), cap=1000
             )
-            recorder.step('analyser names', 'pk_analysers')
+            recorder.step('analyzer names', 'pk_analysers')
             await photo_reads.analyser_names(session, [1, 2])
             recorder.step('map grid', 'ix_photo_capture_location')
             await photo_reads.map_grid(

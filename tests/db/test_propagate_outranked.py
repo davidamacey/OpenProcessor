@@ -18,9 +18,9 @@ from typing import TYPE_CHECKING
 import psycopg
 import pytest
 import test_label_writes as labels
-from _fakes import as_root_reader
 from _research_seed import make_job
 from _storage_seed import analyser
+from _typed_fakes import as_root_reader
 from test_label_writes import CARS, TRUCKS, Seeded
 
 from src.db.repos.results import ResultWrite

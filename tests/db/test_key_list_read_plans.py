@@ -128,6 +128,22 @@ SHAPES: tuple[tuple[str, str, tuple[str, ...]], ...] = (
 )
 
 
+# Rows a shape needs before its plan means anything, rolled back after: on an empty ``api_keys`` the planner has
+# nothing to choose by between ix_api_keys_job and ix_api_keys_user_live (0097); a used install holds many live
+# keys of people and few of jobs.
+SETUP: dict[str, tuple[str, ...]] = {
+    'api_keys': (
+        (
+            'INSERT INTO api_keys (kind, user_key, name, prefix, secret_sha256, scopes) '
+            "SELECT 'person', u.user_key, 'script', 'abcd1234', "
+            "sha256(convert_to(gen_random_uuid()::text, 'UTF8')), ARRAY['library.read'] "
+            'FROM users u, generate_series(1, 2000) WHERE u.is_owner'
+        ),
+        'ANALYZE api_keys',
+    ),
+}
+
+
 def _array(table: str, column: str) -> str:
     kind = Base.metadata.tables[table].c[column].type
     if kind.python_type is uuid.UUID:
@@ -158,7 +174,12 @@ def test_a_key_list_without_the_project_is_an_index_condition(
 ) -> None:
     key = columns[-1]
     where = ' AND '.join(p for p in (extra, f'{key} = ANY({_array(table, key)})') if p)
-    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+    with (
+        psycopg.connect(pg.conninfo('super'), autocommit=True) as conn,
+        conn.transaction(force_rollback=True),
+    ):
+        for command in SETUP.get(table, ()):
+            conn.execute(command)
         plan = plan_of(conn, f'SELECT 1 FROM {table} WHERE {where}', project=project, small=True)
     conditions = ' '.join(_conditions(plan))
     for column in columns:

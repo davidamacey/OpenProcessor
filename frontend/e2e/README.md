@@ -140,7 +140,7 @@ harness (`stub`, `page`, `app_url`); its docstring has the command.
 `stubbed/visual/` compares the browser look of the screens a person reads (processing, skip-stages, models and
 its accuracy badge, plate text, faces off, video states, Analyze again with, send to project, cluster scope)
 with committed pictures at 1440 and 430 px, using `pytest-playwright-visual-snapshot` (pixelmatch under
-it; `assert_snapshot`). Each test reuses the stub of the behaviour test of the same screen. Video frames and
+it; `assert_snapshot`). Each test reuses the stub of the behavior test of the same screen. Video frames and
 spinners are masked (`looks.MOVING`). The references are in `stubbed/visual/__snapshots__/` and are taken with
 this repository's pinned Chromium on Linux: a change that is wanted is accepted with
 `--update-snapshots`, and the new pictures are looked at in the diff before they are committed. A failure

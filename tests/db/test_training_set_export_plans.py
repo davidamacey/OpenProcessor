@@ -22,9 +22,9 @@ from typing import Any
 import _storage_seed as seed
 import psycopg
 import pytest
-from _fakes import as_async_session
 from _item_read_support import fill_item_summary, seed_plan_world
 from _site_plan import Recorder, explain, plan_of
+from _typed_fakes import as_async_session
 from fixtures.seed_cache import Seed, seed_handle
 
 from src.db.queries.item_filter import FilterScope, item_filter_sql
