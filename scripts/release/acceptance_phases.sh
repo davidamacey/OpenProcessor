@@ -284,10 +284,10 @@ job_done() {
     return 1
 }
 
-ph_vlm_label() {
-    local current endpoint status
-    vlm_endpoint_pick
-    endpoint="$VLM_PICKED"
+# vlm_activate ENDPOINT: the endpoint must be known to the stack (an untested one is probed first), then
+# the project opts in to it (the OCC value is what the project reports now).
+vlm_activate() {
+    local endpoint="$1" current status
     api GET "${API_PREFIX}/vlm/endpoints"
     expect 200
     status="$(jq -r --arg n "$endpoint" '[.endpoints[]? | select(.name == $n) | .status] | first // "missing"' "$BODY")"
@@ -304,18 +304,28 @@ ph_vlm_label() {
         "$(jq -nc --argjson c "$current" '{revision:null, expected_active:$c}')"
     expect 200
     ev "vlm activated for the project: ${endpoint}"
+}
+
+# vlm_label_ids IDS_JSON: queue one label batch on the active endpoint and wait (bounded) for its job.
+vlm_label_ids() {
+    local ids="$1" job
+    api_json POST "${PROJECT_API}/vlm/label_batch" "$(jq -nc --argjson i "$ids" '{crop_ids:$i}')"
+    expect 202
+    job="$(jqb '.job_id')"
+    poll 300 job_done "$job" || fail "label job ${job} not finished in 300s: $(snippet)"
+    ev "vlm/label_batch on $(jq 'length' <<< "$ids") crops -> job ${job}: $(snippet)"
+}
+
+ph_vlm_label() {
+    vlm_endpoint_pick
+    vlm_activate "$VLM_PICKED"
     api GET "${PROJECT_API}/crops?limit=${VLM_CROPS}"
     expect 200
     local ids
     ids="$(jqb "[.crops[]? | (.crop_id // .id)] | .[0:${VLM_CROPS}]")"
     [[ "$(jq 'length' <<< "$ids")" -gt 0 ]] || fail "no crops to label"
     st_set crop_ids "$ids"
-    api_json POST "${PROJECT_API}/vlm/label_batch" "$(jq -nc --argjson i "$ids" '{crop_ids:$i}')"
-    expect 202
-    local job
-    job="$(jqb '.job_id')"
-    poll 300 job_done "$job" || fail "label job ${job} not finished in 300s: $(snippet)"
-    ev "vlm/label_batch on $(jq 'length' <<< "$ids") crops -> job ${job}: $(snippet)"
+    vlm_label_ids "$ids"
 }
 
 # The trainer refuses classes under the per-class floor (20 validated crops),
