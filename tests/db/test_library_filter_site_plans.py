@@ -332,7 +332,7 @@ async def test_the_colours_of_some_photos_are_replaced_by_the_photo_key(coloured
     conn, project, keys = coloured
     with capturing() as capture:
         async with undone_session(project) as session:
-            capture.step('colours replaced', 'pk_photo_colours')
+            capture.step('colors replaced', 'pk_photo_colours')
             await replace_colours(
                 session, project, {k: [ColourHit(2, 0.4), ColourHit(5, 0.3)] for k in keys}
             )

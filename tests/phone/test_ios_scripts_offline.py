@@ -153,8 +153,9 @@ def _summarise(
         'skippedTests': len(skipped),
     }
     results = tmp_path / 'results'
+    call = 'summarise bundle.xcresult ui'  # uk-ok: the lib.sh function
     done = subprocess.run(
-        ['bash', '-c', f'source "{SCRIPTS / "lib.sh"}"; summarise bundle.xcresult ui {where}'],
+        ['bash', '-c', f'source "{SCRIPTS / "lib.sh"}"; {call} {where}'],
         env={
             'PATH': f'{tools}:/usr/bin:/bin',
             'OP_DERIVED_DATA': str(tmp_path / 'derived'),

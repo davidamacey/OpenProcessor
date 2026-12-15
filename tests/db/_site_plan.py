@@ -157,9 +157,9 @@ def explain(
     with_bodies = 'public.op_' in statement if bodies is None else bodies
     if with_bodies:
         assert role == APP_ROLE, "the plans of function bodies are the application role's"
-        assert not analyze, 'the plans of function bodies are already an analysed run'
+        assert not analyze, 'the plans of function bodies are already an analyzed run'
         return app_plan_with_bodies(conn, statement, params, project=project, settings=settings)
-    assert analyze or timing, 'TIMING OFF is an option of an analysed run'
+    assert analyze or timing, 'TIMING OFF is an option of an analyzed run'
     head = (
         ('EXPLAIN (ANALYZE) ' if timing else 'EXPLAIN (ANALYZE, TIMING OFF) ')
         if analyze

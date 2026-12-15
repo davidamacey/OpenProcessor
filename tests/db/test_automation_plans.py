@@ -531,7 +531,7 @@ def test_a1_each_clause_of_a_candidate_probes_its_own_table_by_index(planner) ->
         'trigger': (repo.trigger_clause('text_read'), 'pk_analysis_ledger'),
         'confirmed': (repo.trigger_clause('person_confirmed'), 'ix_claims_photo'),
         'album lock': (repo.lock_clause('add_to_album', entity_param='entity'), 'ix_membership_state'),
-        'favourite lock': (repo.lock_clause('set_favourite', entity_param=None), 'ix_claims_mark_photo'),
+        'favorite lock': (repo.lock_clause('set_favourite', entity_param=None), 'ix_claims_mark_photo'),
         'holdout': (repo.NOT_HELD_OUT, 'ix_item_state_photo_rank'),
         'acted': (repo.not_acted_clause('rule', 'action_id'), 'pk_automation_runs'),
     }  # fmt: skip
