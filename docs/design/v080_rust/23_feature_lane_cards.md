@@ -111,8 +111,8 @@ Already done (verified at `7df2d2306e`, nothing to code): videos count in the sh
   them by hand. When two lanes' generated files conflict at merge, the coordinator takes either side, reruns the tool
   on the merged tree and commits the result in the merge.
 - **Migrations:** the head of wave 1's base is `0099_drop_unbuilt_research` (lane `v8-c2-schema`). Revision numbers
-  are **reserved**, so two lanes never write the same file names: `0101` F18a, `0102` E2 and `0103` E8 (plan 25),
-  `0104` F14 and `0105` F7a (those two only if a plan test asks for an index; an unused number stays unused). A
+  are **reserved**, so two lanes never write the same file names: `0102` F18a, `0103` E2 and `0104` E8 (plan 25),
+  `0105` F14 and `0106` F7a (those two only if a plan test asks for an index; an unused number stays unused). A
   lane writes its revision the way the last one was written (`0098_drop_unused_schema`: the revision file
   `src/db/migrations/versions/<number>_<name>.py`, the statements in a package `src/db/migrations/schema_<number>/`,
   an offline test `tests/storage/test_migration_<number>_<name>_offline.py`) with `down_revision` set to the head
@@ -316,7 +316,7 @@ are merged (`cd68c2259a`, `4d37d52ec0`; the switch API is `src/services/curation
 - **Membership rule:** a face belongs to an item when the face box centre lies inside the item's detection box on the
   same photo. One statement per page in `faces.py`. The face rows are read by photo through the existing index
   `ix_faces_photo_key` on `faces (photo_key)` (`src/db/models/` and the migration that made it [E]); a migration (reserved
-  revision `0105`, section 2) is needed only if the plan test shows that index is not used.
+  revision `0106`, section 2) is needed only if the plan test shows that index is not used.
 - **Read first and cite:** PostgreSQL docs on row security (https://www.postgresql.org/docs/18/ddl-rowsecurity.html)
   and partial indexes (https://www.postgresql.org/docs/18/indexes-partial.html); the repo rules "Fail closed" and
   "Lock rule" in `CLAUDE.md`; F7b: Svelte 5 runes (https://svelte.dev/docs/svelte/what-are-runes) and the frontend
@@ -511,7 +511,7 @@ says the review numbers "arrive with the review routes"); `wilson_interval` and 
   (extended, still pure); `src/domain/assist_loop_events.py` (the `assist_loop.review_queue` event, throttled);
   `src/db/table_use.py` (the writer and reader of `assist_loop_reviews`) and the `assist_loop_reviews` line of
   `PENDING_FEATURE` in `tests/storage/test_table_use_offline.py` (deleted: the guard refuses an entry that code
-  has started to use); a migration (reserved revision `0104`, section 2) only if
+  has started to use); a migration (reserved revision `0105`, section 2) only if
   the plan test shows an index is needed (for example `(run_id, queue, decided_at)`), read first from
   `src/db/models/` and its migration, which today have only the unique constraint and
   `ix_assist_loop_reviews_label_op_id` (the migration rule of section 2 applies); `tests/curation/cross_project_leak/_route_tables.py`
@@ -766,7 +766,7 @@ library's VLM about one photo on demand, only when the endpoint runs on this hos
   `contracts/json/job_kinds.json`, generated); the tick in `src/tasks/periodic.py`, `src/tasks/beat_schedule.py`,
   `src/config/task_routes/periodic.py`; the setting in `src/services/library/settings.py` and
   `src/schemas/curation/library_create.py` (`LibrarySettings`, `LibrarySettingsPatch`); the table as section 2's
-  "a new table" rule says: a migration (reserved revision `0101`, section 2: the table, its primary key
+  "a new table" rule says: a migration (reserved revision `0102`, section 2: the table, its primary key
   `(project_id, photo_key)`, row security), the
   model in `src/db/models/photos.py`, `src/db/table_use.py`, `src/services/erasure/catalogue.py` (and the purge it
   names), new `tests/db/_captions_plan.py` registered in `tests/db/_storage_plan.py`, an offline schema test under

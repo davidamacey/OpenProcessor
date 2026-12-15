@@ -379,7 +379,7 @@ these cards share with a card of plans 22 to 24 is ordered in plan 23 section 4.
   that name the variable (the `docs-vs-code` hook is red while a page names a variable nothing reads). A hit in a
   file that an open lane owns (plan 23 section 4) is reported and waits for that lane. The docs lanes Q8a and Q8b
   start after these cards and keep their sentences.
-- **Revision numbers are reserved** (plan 23 section 2, migrations): E2 writes `0102`, E8 writes `0103`.
+- **Revision numbers are reserved** (plan 23 section 2, migrations): E2 writes `0103`, E8 writes `0104`.
 - **A new `scripts/lib/*.sh`** gets its line in `release-manifest.txt` and is loaded where it is used
   (plan 23 section 2: an installed product gets only the listed files).
 - **After the layout lane.** The repo layout lane (plan 26: compose overlays into `deploy/compose/`, the
@@ -421,7 +421,7 @@ these cards share with a card of plans 22 to 24 is ordered in plan 23 section 4.
 
 - **Owns:** new `src/services/server_settings/` (`model.py`, `store.py` with `read`, `read_sync` and `current`
   as section 4.5 fixes them, `service.py`), new `src/db/repos/server_settings.py`, new migration
-  `src/db/migrations/versions/0101_server_settings_key.py` with its `src/db/migrations/schema_0101/` package and
+  `src/db/migrations/versions/0102_server_settings_key.py` with its `src/db/migrations/schema_0102/` package and
   its offline test under `tests/storage/` (the pattern of `0098_drop_unused_schema`; it adds `server_settings` to
   the check of `deployment_settings`), `src/db/models/projects.py` (`DEPLOYMENT_SETTING_KEYS` gains
   `server_settings`), `tests/storage/test_deployment_setting_keys_offline.py` (it pins the key list),
@@ -606,7 +606,7 @@ file turns email off with a served reason).
 
 - **First step:** read A0's list (plan 23). A flag whose route A0 deletes is not moved: it is deleted with the
   route by A1, and this card drops it from its list (report it).
-- **Owns:** new migration `0102_project_features` (column `project_settings.features`; revision file,
+- **Owns:** new migration `0103_project_features` (column `project_settings.features`; revision file,
   `schema_0102/` package and offline test, as `0098_drop_unused_schema`), `src/db/models/config.py`
   (`ProjectSettings`), the schema plan module of `project_settings` under `tests/db/` (the whole-schema test
   compares it), `src/db/repos/settings.py` (`SETTINGS_COLUMNS`, `SettingsRow`), new

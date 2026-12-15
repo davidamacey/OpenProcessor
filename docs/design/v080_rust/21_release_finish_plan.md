@@ -403,7 +403,7 @@ would add reruns of the install and image tiers).
 - **Migrations.** A lane with a migration sets `HEAD` in `tests/db/_schema_head.py` to its revision (the schema dump
   `head.sql` and its guard are gone: owner decision 15 Dec 2026, plan 26 OQ-A). After each merge batch that brought a
   migration the coordinator chains the revisions and sets `HEAD` once in the merge. Revision numbers are reserved per lane, so no two lanes write the same
-  file names (plan 23 section 2: `0101` F18a, `0102` E2, `0103` E8, `0104` F14 and `0105` F7a if they need one;
+  file names (plan 23 section 2: `0102` F18a, `0103` E2, `0104` E8, `0105` F14 and `0106` F7a if they need one;
   the base head is `0099`).
 
 ## 5. Waves, gate, round and close-out
@@ -450,7 +450,7 @@ Rust slots: F1 and F2 build first; PD1 and F8 have small Rust tests and build in
 parts. LD2 merges first (the `rawpy` pin F2's tests need; the coordinator installs new pins into the shared `.venv`).
 F1 merges before F2. PD1 and PD2 start at once (PD0's findings are applied). A0 commits the list of the `/v1`
 twins and the routes F19 changes in its first hour. Lanes with a migration, each on its reserved number: F18a
-(`0101`), E2 (`0102`), F14 (`0104`, only if a plan test asks for an index). E1a and E2 open plan 25: the catalog
+(`0102`), E2 (`0103`), F14 (`0105`, only if a plan test asks for an index). E1a and E2 open plan 25: the catalog
 that every later env card edits, and the settings store and import command that E5 to E8 build on. Plan 23
 section 4 lists every file two lanes touch and the order.
 
@@ -485,7 +485,7 @@ first, else C3 runs without those rows and says so.
 ### Wave 2 (each lane starts when the lanes it names merged; about 6 hours wall)
 
 Rust slots: F19b and F5 (two of the three; A1-1 has no Rust part, because F19b removes the Rust front's two `/v1`
-routes). Lane with a migration: E8 (`0103`); F7a only if a plan test asks (`0105`).
+routes). Lane with a migration: E8 (`0104`); F7a only if a plan test asks (`0106`).
 
 | Lane | Starts after | Card | Model, effort | Hours | Rust |
 |---|---|---|---|---|---|
@@ -760,7 +760,7 @@ the code) and the suspect ones by hand. **15 blocking and 22 should-fix findings
 | Blocking: plan 25 was in no wave and no shared-file table | its 15 cards are in the wave tables of section 5 and in plan 23 section 4; the installer chain is LD1, F17b, E4b, E4a, then DS1 and Q8b; the compose files, `cli_*.sh`, `config.sh`, the retired-settings lists and `curation.py` have an order |
 | Blocking: work already done or impossible as written | plan 25's E3 owned the `CROPWRIGHT_*` removal that lane `v8-c2-config` had merged (names, a test file and a function that no longer exist); E9b's start condition could never be true (it waited for a wave-3 lane to be merged when wave 3 starts): it now runs in wave 3 only when DS1 does, else after the tag |
 | Blocking: lanes that would have collided | the docs lanes Q8a and Q8b ran beside the cards that rewrite the same pages and CLI files: they are now the last lanes; the layout lane had no place: before wave 1; `docs-site/sidebars.ts` still named a page E1b deletes (the docs build would fail) |
-| Blocking: lanes that could not have handed back green | five lanes would each have written "the next" revision: numbers are reserved (`0101` to `0105`, base `0100`, the calendar index of the red-fix lane); `lane_check.sh` does not accept a migration lane's one red, and the open step to settle it had no owner: settled as a hand-back rule, no code; F14 starts using a table the table-use guard lists as unused: it owns that line |
+| Blocking: lanes that could not have handed back green | five lanes would each have written "the next" revision: numbers are reserved (`0102` to `0106`, base `0101`, the drop of the unused registry columns; `0100` is the calendar index of the red-fix lane); `lane_check.sh` does not accept a migration lane's one red, and the open step to settle it had no owner: settled as a hand-back rule, no code; F14 starts using a table the table-use guard lists as unused: it owns that line |
 | Blocking: owner decisions not yet in the cards | the `/v1` twins were still "if the owner says yes"; plans 22 and 24 kept the upload refusal on the `tiny` and `small` footprints (now gap 9 of plan 22, code in PD1, the installer in LD1, row PD-W8) |
 | Blocking: no proof | no tier of the round runs the mail catcher or the OIDC provider, so plan 25's sign-in and email cards named a tier that would not test them: the accounts and sharing kits run as C2 and C6 rows and the cards own what the kits need; the upgrade proof of plan 25 had no owner: E4a extends the upgrade acceptance phase |
 | Blocking: an install would have lacked files | the two new installer libraries of plan 25 were in no release manifest |
