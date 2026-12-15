@@ -227,6 +227,13 @@ build_docker_images() {
         echo ""
     fi
 
+    # The root Dockerfile takes ffmpeg from a local image only this script builds (skipped when present).
+    log_step "Building the local ffmpeg base image (about 2 hours once, skipped when it exists)..."
+    if ! "$PROJECT_DIR/scripts/release/build_ffmpeg_base.sh"; then
+        log_error "Failed to build the local ffmpeg base image"
+        return 1
+    fi
+
     # Build from Dockerfiles
     local svc
     # shellcheck disable=SC2046  # the service names are words

@@ -926,6 +926,8 @@ For development, or to build the images yourself.
 git clone https://github.com/davidamacey/OpenProcessor.git && cd OpenProcessor && ./scripts/setup.sh
 ```
 
+When the pull of the published images fails, `setup.sh` builds from source. That first builds the local ffmpeg base image the root Dockerfile takes ffmpeg from (`scripts/release/build_ffmpeg_base.sh`, about two hours once, skipped when the image exists).
+
 `setup.sh` flags (`./scripts/setup.sh --help` prints them):
 
 | Flag | Meaning |
