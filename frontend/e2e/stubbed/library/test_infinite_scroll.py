@@ -9,6 +9,7 @@ from collections_stub import serve_collections
 from harness.constants import ACTION_TIMEOUT_MS
 from playwright.sync_api import expect
 from stub_data import LIBRARY_URL, serve_library
+from timeline_scroll import scroll_through
 
 
 DESKTOP = {'width': 1440, 'height': 900}
@@ -20,28 +21,6 @@ MAX_TILES = 600
 def _with_albums(stub, total, n_months):
     # The collection stubs serve the library as well; the test leaves for the Albums screen.
     return serve_collections(stub, total=total, n_months=n_months).lib
-
-
-def _scroll_through(page, grid) -> int:
-    """Scrolls the grid to the bottom a screen at a time, returning the most tiles the page held
-    at once. Waits for the scroller to settle at each step, never for a fixed time."""
-    most = 0
-    while True:
-        done = page.evaluate(
-            """el => {
-              const before = el.scrollTop;
-              el.scrollTop = before + el.clientHeight * 0.8;
-              return el.scrollTop === before || el.scrollTop + el.clientHeight >= el.scrollHeight - 2;
-            }""",
-            grid.element_handle(),
-        )
-        page.wait_for_function(
-            'el => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => r(true))))',
-            arg=grid.element_handle(),
-        )
-        most = max(most, page.get_by_test_id('photo-tile').count())
-        if done:
-            return most
 
 
 def _open_timeline(stub, page, app_url, viewport, serve=serve_library):
@@ -58,7 +37,7 @@ def test_a_timeline_of_a_thousand_photos_loads_by_scrolling_and_keeps_the_page_s
     lib, grid = _open_timeline(stub, page, app_url, DESKTOP)
     first_screen = {q['bucket'][0] for q in lib.photo_requests}
     assert len(first_screen) < len(lib.months), first_screen
-    most = _scroll_through(page, grid)
+    most = scroll_through(page, grid)
     page.wait_for_load_state('networkidle')
     asked = {q['bucket'][0] for q in lib.photo_requests}
     # Scrolling alone read every month, and nothing in the page asked to be pressed.
@@ -71,7 +50,7 @@ def test_a_timeline_of_a_thousand_photos_loads_by_scrolling_and_keeps_the_page_s
 
 def test_the_same_on_a_phone(stub, page, app_url):
     lib, grid = _open_timeline(stub, page, app_url, NARROW)
-    most = _scroll_through(page, grid)
+    most = scroll_through(page, grid)
     page.wait_for_load_state('networkidle')
     assert {q['bucket'][0] for q in lib.photo_requests} == {m.key for m in lib.months}
     assert 0 < most <= MAX_TILES, most
