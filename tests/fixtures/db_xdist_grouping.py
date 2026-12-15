@@ -15,6 +15,15 @@ workers and each one sorts by the same file, so the collections stay identical, 
 A file with no timing counts as the median timed file; without the durations file the order is
 unchanged. Order inside a file is kept.
 
+One file per recipe first: a seeded module's first test builds its seed (minutes for the large worlds) and
+every other file that declares the same recipe waits for that build on the recipe's lock, so when a
+worker's next file is one of those the worker idles. After the sort, the first file of each recipe that no
+earlier file declares goes to the front, heaviest first, and every other file keeps its place behind them:
+the builds of every recipe start at once and the waiting files come last. A layered seed (``Seed.on``) counts
+under its parent until the parent has an earlier file: its file builds the parent on the way, so a later file
+of the parent has nothing to start. The order is a pure function of the collected modules and the durations
+file, so every worker computes the same one.
+
 ``loadgroup`` with an ``xdist_group`` mark per file would leave plain tests on ``load``, but
 pytest-xdist 3.8 writes the group into ``item._nodeid`` and pytest 9.2 reads ``nodeid`` from ``_id``:
 the mark is silently ignored.
@@ -28,6 +37,8 @@ from __future__ import annotations
 
 import json
 import statistics
+from collections.abc import Iterator
+from typing import Any
 
 import pytest
 from _pytest.mark.expression import Expression
@@ -45,6 +56,8 @@ def selects_db(markexpr: str) -> bool:
 
 
 DURATIONS_FILE = '.test_durations_db'
+SEED_ATTRIBUTES = ('PG_SEED', 'PG_MODULE_OWN_SEED')
+"""The module attributes that declare a seed (``fixtures.seed_cache.Seed``): read by name, so this plugin\nneeds nothing of the cache but ``recipe_id`` and ``on``."""
 
 
 def _file_seconds(config: pytest.Config) -> dict[str, float]:
@@ -70,12 +83,44 @@ def pytest_configure(config: pytest.Config) -> None:
         config.option.loadscopereorder = False
 
 
+def _declared_seeds(item: pytest.Item) -> list[Any]:
+    module = getattr(item, 'module', None)
+    return [seed for name in SEED_ATTRIBUTES if (seed := getattr(module, name, None)) is not None]
+
+
+def _chain(seed: Any) -> Iterator[Any]:
+    """The seed's ancestors, root first, then the seed."""
+    if getattr(seed, 'on', None) is not None:
+        yield from _chain(seed.on)
+    yield seed
+
+
+def first_file_per_recipe(files: list[str], declared: dict[str, list[Any]]) -> list[str]:
+    """``files`` (in their scheduled order) with the first file of each recipe moved to the front, in
+    scheduled order; the rest keep their places. A file claims the recipes of its seeds and of the parents
+    of those; it leads when one of its own seeds is not claimed yet."""
+    claimed: set[str] = set()
+    leading: list[str] = []
+    for file in files:
+        seeds = declared.get(file, [])
+        if any(seed.recipe_id not in claimed for seed in seeds):
+            leading.append(file)
+        claimed.update(layer.recipe_id for seed in seeds for layer in _chain(seed))
+    lead = set(leading)
+    return [*leading, *(file for file in files if file not in lead)]
+
+
 @pytest.hookimpl(trylast=True)
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
     if not selects_db(config.option.markexpr):
         return
     timed = _file_seconds(config)
-    if not timed:
-        return
-    median = statistics.median(timed.values())
-    items.sort(key=lambda item: -timed.get(item.nodeid.split('::', 1)[0], median))
+    if timed:
+        median = statistics.median(timed.values())
+        items.sort(key=lambda item: -timed.get(item.nodeid.split('::', 1)[0], median))
+    files = list(dict.fromkeys(item.nodeid.split('::', 1)[0] for item in items))
+    declared: dict[str, list[Any]] = {}
+    for item in items:
+        declared.setdefault(item.nodeid.split('::', 1)[0], _declared_seeds(item))
+    place = {file: n for n, file in enumerate(first_file_per_recipe(files, declared))}
+    items.sort(key=lambda item: place[item.nodeid.split('::', 1)[0]])

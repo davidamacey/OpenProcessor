@@ -140,3 +140,108 @@ def test_a_run_without_db_tests_is_not_reordered(tmp_path: Path) -> None:
     result = _run(tmp_path, '-n', '1', '--dist', 'loadfile', '-m', 'not db', '-q')
     assert result.returncode == 0, result.stdout + result.stderr
     assert _received_order(tmp_path) == ['plain']
+
+
+# --- one file per recipe first ------------------------------------------------------------------------
+
+_SEED_CLASS = """
+class _Seed:
+    def __init__(self, recipe_id, on=None):
+        self.recipe_id, self.on = recipe_id, on
+
+"""
+
+
+def _plant_seeded(root: Path, seeds: dict[str, str]) -> None:
+    """One db module per entry; the value is the module's declaration, ``PG_SEED = ...``."""
+    tests = root / 'tests'
+    tests.mkdir()
+    (tests / 'conftest.py').write_text("pytest_plugins = ['db_xdist_grouping']\n")
+    (root / 'pytest.ini').write_text('[pytest]\nmarkers = db: needs a database\n')
+    for name, declaration in seeds.items():
+        body = _MODULE.format(marks='pytest.mark.db', name=f'db_{name}')
+        (tests / f'test_db_{name}.py').write_text(
+            body.replace('\n\n\n', _SEED_CLASS + declaration + '\n\n\n', 1)
+        )
+
+
+def test_the_first_file_of_each_recipe_goes_before_the_rest_heaviest_first(tmp_path: Path) -> None:
+    """Five files over two recipes: two workers start the two builds that every later file waits for."""
+    _plant_seeded(
+        tmp_path,
+        {
+            'a': "PG_SEED = _Seed('one')",
+            'b': "PG_SEED = _Seed('one')",
+            'c': "PG_SEED = _Seed('two')",
+            'd': "PG_SEED = _Seed('two')",
+            'e': "PG_SEED = _Seed('two')",
+        },
+    )
+    _plant_durations(tmp_path, {'a': 1, 'b': 2, 'c': 10, 'd': 3, 'e': 4})
+    result = _run(tmp_path, '-n', '1', '-m', 'db', '-q')
+    assert result.returncode == 0, result.stdout + result.stderr
+    # by weight: c e d b a; the first file of 'two' is c, of 'one' is b: they lead, c before b
+    assert _received_order(tmp_path) == ['db_c', 'db_b', 'db_e', 'db_d', 'db_a']
+
+
+def test_a_layered_file_counts_under_its_parent_until_the_parent_has_a_file(tmp_path: Path) -> None:
+    _plant_seeded(
+        tmp_path,
+        {
+            'k': "PG_SEED = _Seed('kid', on=_Seed('parent'))",
+            'p': "PG_SEED = _Seed('parent')",
+            'q': "PG_SEED = _Seed('parent')",
+            'x': "PG_SEED = _Seed('other')",
+        },
+    )
+    _plant_durations(tmp_path, {'k': 10, 'q': 5, 'x': 3, 'p': 1})
+    result = _run(tmp_path, '-n', '1', '-m', 'db', '-q')
+    assert result.returncode == 0, result.stdout + result.stderr
+    # k builds 'parent' on its way to 'kid', so the files of 'parent' (q, p) keep their places behind
+    assert _received_order(tmp_path) == ['db_k', 'db_x', 'db_q', 'db_p']
+
+
+def test_a_layered_file_gets_its_own_place_once_the_parent_has_an_earlier_file(
+    tmp_path: Path,
+) -> None:
+    _plant_seeded(
+        tmp_path,
+        {
+            'p': "PG_SEED = _Seed('parent')",
+            'k': "PG_SEED = _Seed('kid', on=_Seed('parent'))",
+            'x': "PG_SEED = _Seed('other')",
+            'y': "PG_SEED = _Seed('other')",
+        },
+    )
+    _plant_durations(tmp_path, {'p': 10, 'y': 8, 'x': 7, 'k': 1})
+    result = _run(tmp_path, '-n', '1', '-m', 'db', '-q')
+    assert result.returncode == 0, result.stdout + result.stderr
+    # p leads for 'parent', y for 'other', then k for 'kid' (its parent has a file ahead of it); x waits
+    assert _received_order(tmp_path) == ['db_p', 'db_y', 'db_k', 'db_x']
+
+
+def test_a_module_that_declares_no_seed_keeps_its_place_between_the_rest(tmp_path: Path) -> None:
+    _plant_seeded(
+        tmp_path,
+        {'a': "PG_SEED = _Seed('one')", 'b': 'PG_SEED = None', 'c': "PG_SEED = _Seed('one')"},
+    )
+    _plant_durations(tmp_path, {'a': 1, 'b': 5, 'c': 10})
+    result = _run(tmp_path, '-n', '1', '-m', 'db', '-q')
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert _received_order(tmp_path) == ['db_c', 'db_b', 'db_a']
+
+
+def test_without_a_durations_file_the_first_file_of_each_recipe_still_goes_first(
+    tmp_path: Path,
+) -> None:
+    _plant_seeded(
+        tmp_path,
+        {
+            'a': "PG_SEED = _Seed('one')",
+            'b': "PG_SEED = _Seed('one')",
+            'c': "PG_SEED = _Seed('two')",
+        },
+    )
+    result = _run(tmp_path, '-n', '1', '-m', 'db', '-q')
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert _received_order(tmp_path) == ['db_a', 'db_c', 'db_b']
