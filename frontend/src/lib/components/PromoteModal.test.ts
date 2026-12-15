@@ -142,35 +142,32 @@ describe('PromoteModal gate failure', () => {
   });
 });
 
-function fullClassRemapMissingGate(): ApiError {
-  // OpenProcessor 7e758390, tests/curation/test_promote_full_class_remap.py
-  // ::test_full_class_promote_without_remap_refuses_when_registry_has_a_gap
-  // -- the EXISTING PromoteGateFailedDetail shape, no class_name on the
-  // failure (this gate isn't about one class), force_allowed true.
+function remapMissingGate(): ApiError {
+  // tests/curation/test_promote_full_class_remap.py
+  // ::test_a_promote_without_a_class_remap_is_refused_and_force_does_not_bypass
+  // -- the PromoteGateFailedDetail shape, no class_name on the failure (this gate isn't about
+  // one class), force_allowed false.
   const message =
-    "job 'gap-no-remap-job' is a full-class run with no resolvable class_remap and its " +
-    'pinned registry has a gap or deprecated class -- the identity map ' +
-    '(labels.txt line i = registry class i) is not provably correct for a ' +
-    'dense-id-trained model; refusing to promote (pass force=true to bypass -- ' +
-    'logged distinctly)';
+    "job 'gap-no-remap-job' has no class_remap in its manifest or the checkpoint weights dir; " +
+    'refusing to promote, because class identity is the name and the model cannot be ' +
+    'labelled without it';
   return new ApiError(422, '/curation/train/promote/gap-no-remap-job', {
     detail: {
       message,
-      failures: [{ code: 'class_remap_missing_full_class', message }],
-      force_allowed: true,
-      override: 'pass force=true in the request body',
+      failures: [{ code: 'class_remap_missing', message }],
+      force_allowed: false,
+      override: null,
     },
   });
 }
 
-describe('PromoteModal gate failure — full-class remap missing (OpenProcessor 7e758390)', () => {
-  it('renders the message, the class_remap_missing_full_class failure, the override hint, and offers force', async () => {
-    vi.mocked(promoteTrainJob).mockRejectedValue(fullClassRemapMissingGate());
+describe('PromoteModal gate failure — class remap missing', () => {
+  it('renders the message and offers no force', async () => {
+    vi.mocked(promoteTrainJob).mockRejectedValue(remapMissingGate());
     await openAndSubmit();
     const text = target.querySelector('[data-testid="promote-gate"]')!.textContent ?? '';
-    expect(text).toContain('is a full-class run with no resolvable class_remap');
-    expect(text).toContain('pass force=true in the request body');
-    expect(target.querySelector('[data-testid="promote-force"]')).not.toBeNull();
+    expect(text).toContain('has no class_remap in its manifest');
+    expect(target.querySelector('[data-testid="promote-force"]')).toBeNull();
     expect(target.textContent).not.toContain('API 422');
   });
 });

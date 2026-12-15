@@ -2534,18 +2534,15 @@ it. Request: `triton_name`, `force`, `fp16`, `input_size`, `max_batch_size`,
 - A `422` body is `{detail: {message, failures[], force_allowed, override,
   thresholds}}`, each failure `{code, message, class_name?}`. `force_allowed`
   says whether `force=true` can pass that failure. `force` bypasses only the
-  score thresholds and a missing class remap; it cannot invent a finished
-  run.
+  score thresholds; it cannot invent a finished run or a class remap.
 - The gate reads `eval`: a run whose test pass failed (`split: "val"`, no
   `per_class`) fails the per-class check outright.
-- Class identity. A subset or single-class run's `class_remap.json` is carried
+- Class identity. Every run's `class_remap.json` is carried
   from the trainer into the checkpoint's `weights/` directory.
   Promote resolves it (manifest `lineage.class_remap` first, then the weights
-  directory file) before writing `labels.txt`. With no resolvable remap,
-  a subset or single-class run is `422 class_remap_missing`, and a
-  full-class run whose registry has a gap or deprecated class is
-  `422 class_remap_missing_full_class`. See [Class identity](#class-identity).
-  `force` bypasses both, logged distinctly.
+  directory file) before writing `labels.txt`. With no resolvable remap the
+  run is `422 class_remap_missing` (`force_allowed: false`); `force` does not
+  bypass it. See [Class identity](#class-identity).
 
 ### Models
 
@@ -2760,7 +2757,7 @@ unchanged.
 | Dataset import | the dataset's class names are mapped (`map`, `create`, `skip`, `region`) onto the project's registry by name, never by index. Two datasets with the same names in a different order land on the same classes |
 | Combine | each source class is mapped by name onto a target class. The target owns its ids. Class ids, class-id history and cluster ids of a source do not cross |
 | Export | the dataset uses a dense `export_id` (0 to n-1) assigned in registry order. `class_split_counts` and `class_registry.json` map `export_id` to `class_id` and `class_name`. `data.yaml` `names:` lists the names |
-| Training | a subset or single-class run records `class_remap.json` (original id to trained id) |
+| Training | every run records `class_remap.json` (original id to trained id) |
 | Promote | `labels.txt` is written from the remap, so line `i` is the name of trained class `i`. Without a resolvable remap, promote is refused (`class_remap_missing`) |
 | Another project using a promoted model | the model's class names are matched by name onto that project's registry (`GET /models/{model_name}/class_mapping`); unmatched names are reported, never guessed |
 | Bake-off | a model's classes map onto the eval dataset's classes by name or an explicit map; unmapped and uncovered classes are reported |

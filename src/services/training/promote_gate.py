@@ -207,20 +207,3 @@ async def resolve_full_registry_for_promote(job_id: str) -> dict[int, str]:
 
     registry_snapshot = await current_registry()
     return {c.class_id: c.class_name for c in registry_snapshot.classes if not c.deprecated}
-
-
-def registry_ids_contiguous_from_zero(full_registry: dict[int, str]) -> bool:
-    """``True`` iff ``full_registry``'s ids are exactly ``0..N-1``.
-
-    Only in that case does the legacy identity map (``labels.txt`` line
-    ``i`` = registry class ``i``'s name) ever agree with the dense export
-    id a full-class-trained model actually predicted -- ``_build_export_id_map``
-    (``src/services/curation/export_support.py``) assigns dense ids in
-    ascending registry-id order over the *non-deprecated* classes only, so
-    any gap (a deprecated class, or ids that don't start at 0) makes dense
-    id != registry id for every class after the gap. Callers must pass the
-    registry snapshot pinned at export/submit time, never the live
-    registry, since "no gaps at export time" is the only claim this proves.
-    """
-    ids = sorted(full_registry)
-    return ids == list(range(len(ids)))

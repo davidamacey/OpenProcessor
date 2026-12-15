@@ -219,9 +219,7 @@ def write_full_class_remap(spec: JobSpec) -> Path | None:
     ``build_class_id_to_name``) needs no full-class special case at all.
 
     Returns the written path, or ``None`` on any failure -- logged loudly,
-    never silent, since promote falling back to the (potentially wrong)
-    live-registry path for a run missing this file is exactly the bug this
-    function exists to close.
+    never silent: promote refuses a run with no ``class_remap.json``.
     """
     registry_path = spec.dataset_export_dir / 'class_registry.json'
     try:
@@ -239,7 +237,7 @@ def write_full_class_remap(spec: JobSpec) -> Path | None:
         logger.warning(
             'full_class_remap_no_export_id_map',
             job_id=spec.job_id,
-            note='export predates the dense-id remap; promote falls back to its legacy path',
+            note='export predates the dense-id remap; promote refuses a run with no class_remap',
         )
         return None
     try:
@@ -305,19 +303,11 @@ def copy_class_remap_to_weights_dir(spec: JobSpec, save_dir: Path) -> bool:
 
     Atomic tmp-file-then-rename. Returns ``True`` on success. A failure here is
     reported loudly (``status.class_remap_copy_failed``), never a silent skip:
-    a missing remap makes promote fall back to its legacy (registry-id-keyed)
-    path, which is exactly the serving-correctness bug this whole mechanism
-    exists to close -- for a subset run as much as a whole-export one.
-
-    A whole-export run whose ``write_full_class_remap`` call already logged
-    a soft failure (an export that predates the dense-id remap) legitimately
-    has no file to copy -- promote's own legacy fallback handles that case
-    explicitly, so that is not an error here either. A subset run missing
-    its file IS an error: ``build_subset_view`` always writes one.
+    promote refuses a run with no ``class_remap.json``, subset or whole-export.
     """
     src = _class_remap_source_path(spec)
     if not src.is_file():
-        return not spec.is_subset_run
+        return False
     try:
         weights_dir = save_dir / 'weights'
         weights_dir.mkdir(parents=True, exist_ok=True)

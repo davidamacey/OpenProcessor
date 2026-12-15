@@ -6,9 +6,8 @@ from the live/pinned registry keyed by registry id directly.
 skips deprecated classes and renumbers the survivors ``0..N-1`` in ascending
 registry-id order. A registry with any gap or deprecated class therefore
 has dense id != registry id for every class after the gap -- a full-class
-promote that used the registry directly (the old ``_resolve_full_registry_
-for_promote`` path, still reachable as the legacy fallback for a run with
-no resolvable remap) silently shifted every class name after the gap.
+promote that used the registry directly silently shifted every class name after
+the gap; a run with no resolvable remap is refused instead.
 
 These tests exercise ``POST /curation/train/promote/{job_id}`` end to end
 (``promote_yolo26`` mocked, same pattern as
@@ -164,11 +163,11 @@ def test_full_class_promote_uses_class_remap_over_a_registry_gap(
     assert class_id_to_name == {0: 'car', 1: 'truck', 2: 'van'}
 
 
-def test_full_class_promote_without_remap_refuses_when_registry_has_a_gap(
+def test_a_promote_without_a_class_remap_is_refused_and_force_does_not_bypass(
     run_fakes: Any, app_client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Older run: no class_remap.json anywhere. The identity map cannot be
-    proven correct against a gapped registry -- refuse unless forced."""
+    """No class_remap.json anywhere: the trainer has written one for every run since 0.4.0, so a
+    run without it is refused whatever the registry looks like (class identity is the name)."""
     job_id = 'gap-no-remap-job'
     run_fakes.specs[job_id] = {'job_id': job_id, 'dataset_export_dir': '/data/exports/gap'}
     monkeypatch.setattr(
@@ -189,79 +188,36 @@ def test_full_class_promote_without_remap_refuses_when_registry_has_a_gap(
 
     monkeypatch.setattr('src.services.training.jobs.read_status', _fake_read_status)
 
-    r = app_client.post(
-        '/curation/projects/default/train/promote/gap-no-remap-job',
-        json={'triton_name': 'yolo26m_gap_no_remap'},
-    )
-    assert r.status_code == 422, r.text
-    assert r.json()['detail']['failures'][0]['code'] == 'class_remap_missing_full_class'
-
-    captured: dict[str, Any] = {}
-    _mock_promote(monkeypatch, captured, 'yolo26m_gap_no_remap')
-    r = app_client.post(
-        '/curation/projects/default/train/promote/gap-no-remap-job',
-        json={'triton_name': 'yolo26m_gap_no_remap', 'force': True},
-    )
-    assert r.status_code == 202, r.text
-
-
-def test_full_class_promote_without_remap_allowed_when_registry_is_contiguous(
-    run_fakes: Any, app_client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Older run, no class_remap.json, but the pinned/live registry is
-    provably gap-free (ids 0..N-1) -- the identity map IS correct here, so
-    no force is required."""
-    job_id = 'contiguous-no-remap-job'
-    run_fakes.specs[job_id] = {'job_id': job_id, 'dataset_export_dir': '/data/exports/contiguous'}
-
-    class _Entry:
-        def __init__(self, class_id: int, class_name: str) -> None:
-            self.class_id = class_id
-            self.class_name = class_name
-            self.deprecated = False
-
-    class _Snapshot:
-        classes = [_Entry(0, 'car'), _Entry(1, 'truck'), _Entry(2, 'van')]
-
-    class _Reg:
-        async def snapshot(self, *_a: Any, **_k: Any) -> Any:
-            return self.load()
-
-        def load(self) -> _Snapshot:
-            return _Snapshot()
-
-    monkeypatch.setattr('src.services.curation.registry_access.get_class_registry', _Reg)
-
-    from src.services.training.job_models import TrainJobStatus
-
-    fake_status = TrainJobStatus(
-        job_id=job_id,
-        state='finished',
-        checkpoint_path=f'/jobs/{job_id}/best.pt',
-        eval={'map50': 0.90, 'per_class': []},
-    )
-
-    async def _fake_read_status(jid: str) -> TrainJobStatus | None:
-        return fake_status if jid == job_id else None
-
-    monkeypatch.setattr('src.services.training.jobs.read_status', _fake_read_status)
-
-    captured: dict[str, Any] = {}
-    _mock_promote(monkeypatch, captured, 'yolo26m_contiguous')
-
-    r = app_client.post(
-        '/curation/projects/default/train/promote/contiguous-no-remap-job',
-        json={'triton_name': 'yolo26m_contiguous'},
-    )
-    assert r.status_code == 202, r.text
-    assert captured['class_id_to_name'] == {0: 'car', 1: 'truck', 2: 'van'}
+    for body in ({}, {'force': True}):
+        r = app_client.post(
+            '/curation/projects/default/train/promote/gap-no-remap-job',
+            json={'triton_name': 'yolo26m_gap_no_remap', **body},
+        )
+        assert r.status_code == 422, r.text
+        detail = r.json()['detail']
+        assert detail['failures'][0]['code'] == 'class_remap_missing'
+        assert detail['force_allowed'] is False
 
 
 def test_promote_force_is_accepted_as_a_query_parameter_too(
     run_fakes: Any, app_client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """#128: ``?force=true`` (as on train/start) bypasses the gate like the body field."""
-    job_id = 'gap-query-force-job'
+    """#128: ``?force=true`` (as on train/start) bypasses the score gate like the body field."""
+    job_id = 'low-score-query-force-job'
+    checkpoint_dir = tmp_path / 'runs' / job_id / 'weights'
+    checkpoint_dir.mkdir(parents=True)
+    (checkpoint_dir / 'best.pt').write_bytes(b'not-a-real-checkpoint')
+    (checkpoint_dir / 'class_remap.json').write_text(
+        json.dumps(
+            {
+                'original_to_new': {'0': 0, '2': 1, '5': 2},
+                'new_to_original': {'0': 0, '1': 2, '2': 5},
+                'single_cls': False,
+                'names': ['car', 'truck', 'van'],
+                'include_classes': None,
+            }
+        )
+    )
     run_fakes.specs[job_id] = {'job_id': job_id, 'dataset_export_dir': '/data/exports/gap'}
     monkeypatch.setattr(
         'src.services.curation.registry_access.get_class_registry', _gapped_registry
@@ -272,8 +228,8 @@ def test_promote_force_is_accepted_as_a_query_parameter_too(
     fake_status = TrainJobStatus(
         job_id=job_id,
         state='finished',
-        checkpoint_path=f'/jobs/{job_id}/best.pt',
-        eval={'map50': 0.90, 'per_class': []},
+        checkpoint_path=str(checkpoint_dir / 'best.pt'),
+        eval={'map50': 0.10, 'per_class': []},
     )
 
     async def _fake_read_status(jid: str) -> TrainJobStatus | None:
