@@ -6,7 +6,10 @@ answers to plan 21 section 3: F10 and F11 (vehicle following) held and moved to 
 F19, A0 and A1, read at `430cd60681`. (The codes F14 and F15 of the review notes in plan 21 section 7 meant two
 withdrawn drafts; they are reused here.) Reviewed a second time on 14 Dec 2026 against the code at `978724f467`
 (names corrected, cards F7 and F18 split, card DS1 added, shared files ordered in section 4, every example and
-measured row made a short proof on the owner's direction). Master plan, order and
+measured row made a short proof on the owner's direction). Audited on 15 Dec 2026 against `8ebd5cdbe5` (plan 21
+section 9): the owner's decisions of that day applied (the `/v1` twins go, uploads on every footprint), the cards
+of plan 25 (the minimal env file) put into the shared-file table of section 4, revision numbers reserved, the
+migration lane's one red settled. Master plan, order and
 traceability: [21_release_finish_plan.md](21_release_finish_plan.md). Plug-in detectors have their own plan:
 [22_plugin_detectors_plan.md](22_plugin_detectors_plan.md). Repo quality lanes: [24_repo_quality_plan.md](24_repo_quality_plan.md).
 Paths are relative to the repository root; find code by symbol, line numbers drift. **[E]** read in the code at
@@ -67,6 +70,17 @@ Already done (verified at `7df2d2306e`, nothing to code): videos count in the sh
   **pending wave run**.
 - **Names from the code:** each card's names table was read at `7df2d2306e`; the lane re-checks each with `rg` first and
   stops on a mismatch.
+- **After the layout lane.** The repo layout lane (plan 26: the compose overlays into `deploy/compose/`, the
+  requirements files into `requirements/`, `pytorch_models/` replaced by the model cache folder, `models/`
+  pruned) merges **before wave 1**, so no card of plans 22 to 25 competes with it for the installer, the compose
+  files, the `Makefile` or the requirements files. Cards written before it name the old paths: plan 26's table of
+  old and new paths wins, and a moved path is not a mismatch to stop on.
+- **Typed fakes, no silenced checker.** The cleanup removed the `# type: ignore` lines of the tests and a ratchet
+  (`scripts/codegen/baselines/type_ignore.txt`) refuses new ones. A test that hands a stand-in to code declaring a
+  real type uses the helpers of `tests/_fake_args.py` (and `tests/db/_fakes.py` in the database tier).
+- **A new environment variable** gets its row in `src/config/env_catalog.toml` once card E1a of plan 25 has merged
+  (before that, its `env.template` line; the coordinator writes the row at merge). After E1b, `env.template` is
+  generated and holds only the starter names: no lane edits it by hand.
 - **Docs first:** each card names the official pages to read for the libraries it touches; the hand-back cites them.
   No hand-rolled replacement for a library feature.
 - **Start on the cleaned tree:** wave 0 cleans the repo first (plan 24 Q2d, Q3a to Q3d, Q4, Q5, Q6); the ratchets keep
@@ -84,7 +98,11 @@ Already done (verified at `7df2d2306e`, nothing to code): videos count in the sh
 - **Shared registries:** a few files are lists that several lanes of one wave add a line to (`src/db/table_use.py`, F14
   and F18a; `tests/curation/cross_project_leak/_route_tables.py` and `_route_bodies.py`; `tests/live/_classes.py`;
   `src/routers/_access.py`; `tests/db/_schema_head.py` and `tests/db/_storage_plan.py` for lanes with a migration;
-  `Dockerfile` and `release-manifest.txt` for lanes that ship a new script; `scripts/test/test_inputs.env.example`).
+  `Dockerfile` and `release-manifest.txt` for lanes that ship a new script; `scripts/test/test_inputs.env.example`;
+  `src/routers/curation/__init__.py` for a lane with a new router module; `tests/storage/test_table_use_offline.py`
+  for a lane that starts using a table or column listed there; and, for the cards of plan 25,
+  `src/config/env_catalog.toml`, `src/config/retired_env.py`, `scripts/lib/retired_env.sh` and
+  `tests/test_env_surface.py`).
   A lane only adds its own lines there, never reorders or rewrites another's, and the coordinator merges them hunk
   by hunk. Section 4 lists every other file two lanes touch and the order.
 - **Generated files:** `contracts/` (`make contracts`), `contracts/json/front_routes.json`
@@ -92,12 +110,20 @@ Already done (verified at `7df2d2306e`, nothing to code): videos count in the sh
   lane regenerates what its change needs and commits it with the change (the drift hooks require it) and never edits
   them by hand. When two lanes' generated files conflict at merge, the coordinator takes either side, reruns the tool
   on the merged tree and commits the result in the merge.
-- **Migrations:** a lane that needs one (F18a; F14 and F7a only if a plan test asks for an index) writes
-  `src/db/migrations/versions/<next>_<name>.py` on the head of its base and sets `HEAD` in `tests/db/_schema_head.py`
+- **Migrations:** the head of wave 1's base is `0099_drop_unbuilt_research` (lane `v8-c2-schema`). Revision numbers
+  are **reserved**, so two lanes never write the same file names: `0100` F18a, `0101` E2 and `0102` E8 (plan 25),
+  `0103` F14 and `0104` F7a (those two only if a plan test asks for an index; an unused number stays unused). A
+  lane writes its revision the way the last one was written (`0098_drop_unused_schema`: the revision file
+  `src/db/migrations/versions/<number>_<name>.py`, the statements in a package `src/db/migrations/schema_<number>/`,
+  an offline test `tests/storage/test_migration_<number>_<name>_offline.py`) with `down_revision` set to the head
+  of its base, and sets `HEAD` in `tests/db/_schema_head.py`
   to it (the offline schema tests in `tests/storage/` read that line). The lane does **not** write
   `engine/crates/op_db/schema/head.sql`: `scripts/codegen/dump_schema.py` needs a migrated database and only the
   coordinator runs it. So `tests/codegen/test_schema_dump_at_head.py` (part of the pre-push `standards-guard-tests`
-  hook) is red in such a lane. It is the one red a migration lane may hand back, and the hand-back names it. At merge
+  hook) is red in such a lane. It is the one red a migration lane may hand back. **Settled (15 Dec 2026, no code
+  change):** `scripts/dev/lane_check.sh` then ends `FAIL (stage pre-push red ...)`; that is accepted only when the
+  pre-push output shows one failing hook (`standards-guard-tests`) and its pytest summary lists only tests of
+  `tests/codegen/test_schema_dump_at_head.py`; the hand-back quotes both lines. At merge
   the coordinator chains the revisions (the second to merge takes the first as its `down_revision`), sets `HEAD`,
   regenerates `head.sql` once per merge batch and commits all three in the merge (`tests/db/test_migrations.py`: one
   Alembic head).
@@ -295,8 +321,8 @@ are merged (`cd68c2259a`, `4d37d52ec0`; the switch API is `src/services/curation
   (`src/domain/face_expressions.py`), `Face` (`faces`, `src/db/models/items.py`).
 - **Membership rule:** a face belongs to an item when the face box centre lies inside the item's detection box on the
   same photo. One statement per page in `faces.py`. The face rows are read by photo through the existing index
-  `ix_faces_photo_key` on `faces (photo_key)` (`engine/crates/op_db/schema/head.sql` [E]); a migration is needed only
-  if the plan test shows that index is not used.
+  `ix_faces_photo_key` on `faces (photo_key)` (`engine/crates/op_db/schema/head.sql` [E]); a migration (reserved
+  revision `0104`, section 2) is needed only if the plan test shows that index is not used.
 - **Read first and cite:** PostgreSQL docs on row security (https://www.postgresql.org/docs/18/ddl-rowsecurity.html)
   and partial indexes (https://www.postgresql.org/docs/18/indexes-partial.html); the repo rules "Fail closed" and
   "Lock rule" in `CLAUDE.md`; F7b: Svelte 5 runes (https://svelte.dev/docs/svelte/what-are-runes) and the frontend
@@ -420,6 +446,9 @@ in the hand-back.** A DB test the wave shows red goes to this lane's follow-up.
   `memories_ranking`, `library_automation`, `export_template`. One route-level test per kind **that has a save
   route** (the lane lists kind and route in its report; the four the issue names are the minimum): the save stores
   the signed-in account's key and the revision list shows its public id; a machine write shows the system label.
+  For an activation the stored field is `activated_by_user_key` of `config_activations`
+  (`src/db/models/config.py`); the column `config_activation_events.by_user_key` is gone (revision 0099), so no
+  test reads it.
 - **#490 model sharing names its consumers** [E: `model_shares` rows set through `set_sharing`
   (`src/services/training/model_registry.py`), `require_consumers_owned`, tests `tests/promote/test_model_share_by_name.py`].
   New DB tests: a project created after a share sees nothing; a person can share only with projects they own. No
@@ -486,7 +515,9 @@ says the review numbers "arrive with the review routes"); `wilson_interval` and 
   `ON CONFLICT (run_id, item_id, queue) DO NOTHING RETURNING`, the metric sums in one statement); the machine-label
   reads of the queues in `src/db/repos/assist_loop_record.py` (added beside `proposals`); `src/domain/assist_loop_metrics.py`
   (extended, still pure); `src/domain/assist_loop_events.py` (the `assist_loop.review_queue` event, throttled);
-  `src/db/table_use.py` (the writer and reader of `assist_loop_reviews`); a migration (next free revision) only if
+  `src/db/table_use.py` (the writer and reader of `assist_loop_reviews`) and the `assist_loop_reviews` line of
+  `PENDING_FEATURE` in `tests/storage/test_table_use_offline.py` (deleted: the guard refuses an entry that code
+  has started to use); a migration (reserved revision `0103`, section 2) only if
   the plan test shows an index is needed (for example `(run_id, queue, decided_at)`), read first from
   `engine/crates/op_db/schema/head.sql`, which today has only the unique constraint and
   `ix_assist_loop_reviews_label_op_id` (the migration rule of section 2 applies); `tests/curation/cross_project_leak/_route_tables.py`
@@ -741,7 +772,8 @@ library's VLM about one photo on demand, only when the endpoint runs on this hos
   `contracts/json/job_kinds.json`, generated); the tick in `src/tasks/periodic.py`, `src/tasks/beat_schedule.py`,
   `src/config/task_routes/periodic.py`; the setting in `src/services/library/settings.py` and
   `src/schemas/curation/library_create.py` (`LibrarySettings`, `LibrarySettingsPatch`); the table as section 2's
-  "a new table" rule says: a migration (the table, its primary key `(project_id, photo_key)`, row security), the
+  "a new table" rule says: a migration (reserved revision `0100`, section 2: the table, its primary key
+  `(project_id, photo_key)`, row security), the
   model in `src/db/models/photos.py`, `src/db/table_use.py`, `src/services/erasure/catalogue.py` (and the purge it
   names), new `tests/db/_captions_plan.py` registered in `tests/db/_storage_plan.py`, an offline schema test under
   `tests/storage/`, the seeded row in `tests/curation/cross_project_leak/_pg_rows.py`, the refresh rule in
@@ -859,8 +891,9 @@ from the issue's text that nothing else was meant, and the closing comment says 
   `src/services/core_ingest_adapter.py`, `src/routers/ingest/directory.py`, `src/schemas/ingest.py`,
   `tests/test_core_ingest_adapter.py`, `tests/routers/test_ingest_directory.py`,
   `tests/curation/test_ingest_stage_override.py`, the ingest section of `core.mdx` and the lines of
-  `docs-site/docs/architecture/frame-engine-and-ingest.mdx` that name the removed flags. **If A0's list deletes the
-  `/v1` twins, F19b also removes the Rust front's two** (`CORE_V1_INGEST_ROUTE`, `CORE_V1_BATCH_ROUTE` and their
+  `docs-site/docs/architecture/frame-engine-and-ingest.mdx` that name the removed flags. **The `/v1` twins are
+  deleted (owner, 15 Dec 2026), so F19b also removes the Rust front's two** (`CORE_V1_INGEST_ROUTE`,
+  `CORE_V1_BATCH_ROUTE` and their
   routes in `engine/crates/op_ingest/src/upload/mod.rs`, the `/v1` loop of `core_ingest.rs`, and
   `contracts/json/front_routes.json` through `scripts/codegen/front_routes_contract.py`): it is already rebuilding
   that crate and owns that test, so A1 needs no Rust build. **F19c** owns the bench clients
@@ -899,21 +932,24 @@ OpenAI-style paths) or `benchmarks/`; the `/v1` callers are tests and three docs
   callers. Mark each route
   keep, delete (no client, duplicate of another route, or legacy of a retired path, for example a route named for a
   search index that no longer exists [U: `/clusters/*/{index}`, `/connection_pool_info` are candidates to check, not
-  verdicts]) or merge (two routes doing one job). Recommend on the `/v1` twins with evidence: one prefix only; the
-  unversioned set is what every client and the whole `/curation` API use, so the default is **delete the twins** (a
-  later breaking version can add a prefix to every route at once; cite Google AIP-185 on versioning,
-  https://google.aip.dev/185, for the case against).
+  verdicts]) or merge (two routes doing one job). **The `/v1` twins are deleted: decided by the owner on 15 Dec
+  2026** (the API break is in 0.8.0; one prefix only; the unversioned set is what every client and the whole
+  `/curation` API use). A0 lists the 47 twins with their tests and docs for A1-1 and F19b; it does not re-open the
+  verdict. Routes already removed before this audit are not listed again: the embedding-space evaluations route
+  and the promote request body went with lane `v8-c2-schema`. The four routes plan 25 adds
+  (`/curation/admin/settings`, `.../settings/features`, each GET and PATCH) are new and kept.
 - **Output:** the delete list written into this card (route, file and handler, its tests, its docs, its contract and
-  frontend type lines, and which round lane owns that file now), split into A1-1 (files no lane of waves 1 and 2 owns)
+  frontend type lines, and which round lane owns that file now: the lanes of plans 22 to 25, section 4), split into
+  A1-1 (files no lane of waves 1 and 2 owns)
   and A1-2 (the rest, each naming the lane it waits for). A route whose file
   a running lane owns goes to A1's second part, after that lane merges. Also the routes F19 changes, so A1 deletes
   none of them and F19 rewrites none A1 deletes.
 - **Read first and cite:** the FastAPI bigger-applications page (router mounting) and the repo's `src/routers/_access.py`
   rules (a deleted route leaves no access entry).
-- **Deadline:** the list is merged before the first wave-2 lane starts (F19a, F19b, F19c and A1-1 wait for it). The
-  lane commits the `/v1` verdict and the list of routes F19 changes first (inside its first hour), then the rest.
-- **Done when:** the list is committed in this file and the coordinator has confirmed it; the owner confirms the
-  `/v1` verdict (plan 21, owner items) before F19b or A1 delete a twin.
+- **Deadline:** the list is merged before the first wave-2 lane starts (F19a, F19b, F19c, A1-1 and plan 25's E8 wait
+  for it). The lane commits the list of the `/v1` twins and of the routes F19 changes first (inside its first
+  hour), then the rest.
+- **Done when:** the list is committed in this file and the coordinator has confirmed it.
 
 ### A1-1 and A1-2 API surface cleanup [`v8-api-cleanup-1`, `v8-api-cleanup-2`] (Sonnet, effort high; A1-1 wave 2 after A0, 4 to 5 h, no Rust build; A1-2 wave 3 after the lanes that owned its files, 3 h)
 
@@ -921,7 +957,7 @@ OpenAI-style paths) or `benchmarks/`; the `/v1` callers are tests and three docs
   A1-2 after the lanes A0's list names for its files.
 - **Files it owns:** the routes, handlers, wire models and services A0's list names, and only those (A1-1: files no
   lane of waves 1 and 2 owns; A1-2: the rest); `src/routers/v1.py` and its mounting
-  (`src/app/factory.py`, `src/routers/__init__.py`) if the twins go (the Rust front's two `/v1` ingest routes are
+  (`src/app/factory.py`, `src/routers/__init__.py`), deleted by A1-1 (the Rust front's two `/v1` ingest routes are
   F19b's, in the same wave: its card says so); a Rust route A0's list deletes outside `op_ingest`
   (`engine/crates/op_api/src/routes.rs`) goes to A1-2, which then takes one Rust build slot of wave 3;
   `src/routers/_access.py` entries of deleted routes; `contracts/` (`make contracts`); the frontend types and contract
@@ -939,7 +975,7 @@ OpenAI-style paths) or `benchmarks/`; the `/v1` callers are tests and three docs
 - **Done when:** the removed-routes test is green on A0's list and the light checks pass.
 - **Pending wave run:** `py-offline`, `fe-unit`, `py-live`, `py-differential`, `rust-stack`, `fe-e2e` (round R).
 
-### DS1 Delete the DeepStream video services after the video gate [plan 07 L6, `v8-ds-delete`] (Sonnet, effort high; wave 3, only if the video gate C4 passed before wave 3 starts, after F4, F16b, F17b and F19c merge; 5 to 6 h; Opus review before merge: it removes services)
+### DS1 Delete the DeepStream video services after the video gate [plan 07 L6, `v8-ds-delete`] (Sonnet, effort high; wave 3, only if the video gate C4 passed before wave 3 starts, after F4, F16b, F17b, F19c and plan 25's E4a merge (E4a is the last lane before it on the installer, the compose files and the `Makefile`); 5 to 6 h; Opus review before merge: it removes services)
 
 - **Starts only when** the coordinator records C4 as passed (plan 21). If C4 failed, nothing is deleted and the owner
   decides. If C4 has no verdict when wave 3 starts, this lane does not run in the coding window: the owner decides
@@ -949,7 +985,8 @@ OpenAI-style paths) or `benchmarks/`; the `/v1` callers are tests and three docs
   `docker-compose.dev.yml`, `docker/test/compose.yml`, `docker/test/compose.built.yml`), the DeepStream half of the
   installer's `video` tier (`setup-openprocessor.sh`: the tier stays and turns video analysis on, served by the frame
   engine; its two services, its licence prompt, the `video` key of `--gpu-plan` and the `VIDEO_ENGINE_*` settings
-  go; `env.template`; `release-manifest.txt`), the scrape targets in `monitoring/prometheus.yml`,
+  go; their rows in `src/config/env_catalog.toml`, not `env.template`, which is generated after plan 25's E1b;
+  `release-manifest.txt`), the scrape targets in `monitoring/prometheus.yml`,
   the tier `video-engine-ctest` (`scripts/test/tiers.toml`, its build in `scripts/test/lib/round_build.sh`, its row in
   `scripts/codegen/check_tier_matrix.py`), the DeepStream INT8 path `export/video_quantize.py` with its tests, the
   DeepStream arm of the bench bed where no row of step C8 still needs it (`docker/bench/three_stacks/`; the lane
@@ -989,7 +1026,9 @@ OpenAI-style paths) or `benchmarks/`; the `/v1` callers are tests and three docs
 ## 4. Files more than one lane touches, and the order
 
 Section 2's shared registries (one line each, merged hunk by hunk) are not repeated. Everything else that two lanes
-touch is here; a lane never starts on a file while the lane before it in this table is open.
+touch is here, the cards of plan 25 (E1a to E11) included; a lane never starts on a file while the lane before it in
+this table is open. "Own lines" means disjoint hunks that may be open at the same time. The layout lane (plan 26)
+merges before wave 1 and is before every row.
 
 | File | Order (earlier lane merges first) |
 |---|---|
@@ -998,27 +1037,47 @@ touch is here; a lane never starts on a file while the lane before it in this ta
 | `src/services/engine_inference.py` | F2 (wave 1), then F19a (wave 2) |
 | `src/domain/processing_plan.py` | F7a and F19a in wave 2, disjoint parts (F7a: `FACE_BRANCHES` and the workspace branch set; F19a: the `analyze` and `analyze_batch` entries), merged hunk by hunk |
 | `engine/crates/frame_engine/tests/host_need.rs` | F1 (wave 1), then F5 (wave 2) |
-| `frontend/src/lib/settings/hubNav.ts`, `frontend/src/routes/admin/` | F12 (wave 1), then PD3 (wave 2) |
-| `openprocessor`, `setup-openprocessor.sh` | LD1 (wave 1), then F17b (wave 2), then DS1 and Q8b (wave 3; Q8b after DS1 when DS1 runs) |
-| `release-manifest.txt` | F17b (wave 2), then DS1 (wave 3) |
+| `frontend/src/lib/settings/hubNav.ts`, `frontend/src/routes/admin/` | F12 (wave 1), then PD3 (wave 2), then E11 (wave 3) |
+| `frontend/src/lib/settings/settingsNav.ts`, `frontend/src/lib/projects/projectPanels.ts` | PD3 (wave 2, only if it edits them), then E8b (wave 3) |
+| `openprocessor`, `setup-openprocessor.sh` (**the installer chain**) | LD1 (wave 1), then F17b (wave 2), then E4b, then E4a (wave 3), then DS1 and E9b (one line) when they run, then Q8b (help texts and messages only) |
+| `scripts/lib/cli_core.sh` | LD1 (wave 1), then E7 (wave 2), then Q8b (wave 3) |
+| `scripts/lib/config.sh` | E3 (wave 2), with E5's `HF_TOKEN` lines (own lines), then E4a (wave 3) |
+| `scripts/lib/env_generator.sh`, `footprint.sh`, `cli_footprint.sh`, `cli_gpu.sh`, `host_sizing.sh`, `compose_files.sh`, `scripts/setup.sh` | E4a (wave 3), then Q8b for the help texts of the `cli_*.sh` files |
+| `scripts/lib/retired_env.sh` | E2 (wave 1: the two new lists and their handling in `migrate_retired_env`), then own entries: E3, E5, E6, E7, E8 (wave 2), E9a, E10, E9b, DS1 (wave 3) |
+| `release-manifest.txt` | F17b (wave 2), then E4b and E4a (wave 3, one line each), then DS1 |
+| the root compose files (`docker-compose.yml`, the home and GPU-arbiter overlays) | own lines in wave 2 (E5 the secret mounts, E6 its pass-through lines), then E4a (wave 3: every `env_file` list), with E10's pass-through lines (own lines), then DS1 |
+| `docker/test/compose.yml` and the other harness overlays | own lines: E5, E6, E7 (the OIDC overlays), E8 (wave 2), E9a, E10, E9b (wave 3), then DS1 |
+| `env.template` | E1b (wave 2) makes it generated; before that a lane adds its own line, after that no lane edits it (the catalog row instead) |
+| `scripts/docs/check_docs_vs_code.py`, `tests/test_docs_vs_code.py` | E1a (wave 1) only |
+| `src/config/curation.py` | own fields in wave 2 (E3, E6, E8), then E9a and E10 (wave 3, own fields) |
+| `src/config/detection_profile.py`, `src/config/ingest_profiles.py`, `src/services/curation/ingest_detector.py` | E9a (wave 3), then E9b; PD2 and F7a only read them |
+| `src/services/system_capabilities.py` | PD1 (wave 1: `_model_upload`), then E8 (wave 2: the semantic-search rule) |
+| `src/services/phone/hints.py` | LD3 (wave 1), then E6 (wave 2) |
+| `src/app/factory.py` | A1-1 (the `/v1` mount) and E6 (the mail start check) in wave 2, own lines |
+| `src/routers/curation/scores.py`, `viz.py`, `probe.py`, `_search_params.py`, `library_videos.py`, `auth.py` | E6, E7, E8 (wave 2, each its own files); a route A0 deletes in one of them goes to A1-2 (wave 3), and E8 does not move the flag of a route A0 deletes |
+| `scripts/release/acceptance_run.sh`, `scripts/release/acceptance_phases*.sh` | LD6 (wave 1), then own lines in wave 3: E4a (the upgrade seed and check), E9a and E9b (their variables), DS1 (the video phase) |
+| `scripts/examples/wheel_example_live.py`, the bench clients | F16a (wave 1), F19c (wave 2), then E10 (wave 3: the prefix) |
+| `docs-site/sidebars.ts` | own lines: E1a (wave 1), E1b (wave 2), PD4 (wave 3) |
+| `docs-site/docs/configuration/*`, `docs-site/docs/operations/accounts-and-sign-in.mdx` | E1a, E1b; E11; Q8a leaves them alone |
+| any other docs page, `README.md`, `INSTALLATION.md` | the plan 25 card that retires a variable rewrites the sentences that name it (plan 25 section 5), then Q8a and Q8b, which start after E6, E7, E8, E9a, E10 and E11 (and E4a for Q8b; DS1 and E9b when they run) |
 | `Dockerfile` | F17a (wave 1, one `COPY` line), then DS1 (wave 3) |
 | `scripts/test/lib/round_install.sh` | LD6 (wave 1), then F16b (wave 2) |
 | `scripts/test/test_inputs.env.example`, `scripts/test/lib/round_preflight.sh` | LD3 (wave 1), then F16b (wave 2) |
 | `scripts/test/tiers.toml` | F16b (wave 2), then DS1 (wave 3) |
-| `Makefile` | F16a (wave 1, one target), then F19c (wave 2), then DS1 (wave 3) |
+| `Makefile` | F16a (wave 1, one target), then F19c (wave 2), then E4a (wave 3: the compose command), then DS1 |
 | `docker/bench/three_stacks/up.sh`, `config.env` | F4 (wave 1), then DS1 (wave 3) |
-| `tests/curation/cross_project_leak/_route_tables.py`, `_route_bodies.py` | F14 (wave 1), then A1-1 (wave 2), then A1-2 (wave 3) |
+| `tests/curation/cross_project_leak/_route_tables.py`, `_route_bodies.py` | F14 (wave 1), then A1-1 (wave 2), then A1-2 (wave 3); E8 adds its two routes (wave 2, own lines) |
 | `src/routers/curation/assist_loop.py` and the loop's wire models | F14 (wave 1); F15 (wave 2) reads the merged contract |
 | `src/routers/curation/config_vocabulary.py`, `src/services/curation/video_processing_facts.py`, `src/schemas/curation/processing.py` (the video detectors), `src/db/repos/model_uploads.py` | PD2 (wave 1); A1 leaves them alone |
 | `src/domain/model_families.py`, `export/export_worker.py`, `export/export_tasks.py`, `export/weights/yolo.py`, `export/weights/yolo_onnx.py`, `src/services/models/native_export.py`, `src/services/models/model_export.py`, `engine/crates/yolors/src/arch/spec.rs` | PD1 (wave 1) only |
 | `src/routers/models_export.py`, `src/schemas/models.py`, `src/services/models/model_export_jobs.py` | PD1 (wave 1), then A1-2 (wave 3) for a model route A0 deletes |
-| `.pre-commit-config.yaml`, `scripts/codegen/generate_contracts.py` | PD1 (wave 1: one hook, one generator line); a later lane adds only its own lines |
+| `.pre-commit-config.yaml`, `scripts/codegen/generate_contracts.py` | PD1 and E1a (wave 1: one hook each, PD1 one generator line; own lines); a later lane adds only its own lines |
 | `engine/crates/frame_engine/src/video/analysers.rs` and its video service tests | PD5 (wave 2) only |
 | `frontend/src/lib/api_models.ts`, `frontend/src/lib/types_models.ts`, `frontend/src/lib/contract/modelsContract.test.ts` | PD3 (wave 2); a model route A0 deletes goes to A1-2 |
 | `docs-site/docs/api-reference/core.mdx` | F19a, F19b and A1-1 in wave 2 (their own sections, hunk by hunk), then PD4 and A1-2 (wave 3, own sections) |
 | `docs-site/docs/developer-guide/image-engine.mdx` | F6 (wave 2), then Q8a (wave 3) only for DS1's sentences |
 | `docs-site/docs/guides/projects.mdx` | F7b (wave 3); Q8a leaves it alone |
 | `docs-site/docs/guides/library-videos.mdx` | F9 (wave 3); Q8a leaves it alone |
-| `docs/CURATION.md` | F6 (wave 2), then Q8b (wave 3) |
+| `docs/CURATION.md` | F6 (wave 2), then the sentences of plan 25's cards, then Q8b (wave 3) |
 | `contracts/**` (generated) | every lane with a wire change; regenerated by the coordinator on a conflict |
 
