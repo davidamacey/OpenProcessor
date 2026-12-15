@@ -4,13 +4,14 @@ Test URLs are therefore the production ones (``SCOPED`` + route path)."""
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from fastapi import APIRouter, FastAPI
+from starlette.datastructures import State
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from collections.abc import Callable, Iterable
 
 
 API = '/curation'
@@ -37,6 +38,52 @@ def mount_curation_routers(app: FastAPI, *routers: APIRouter) -> FastAPI:
 def curation_test_app(*routers: APIRouter) -> FastAPI:
     """A new app with ``routers`` mounted (see :func:`mount_curation_routers`)."""
     return mount_curation_routers(FastAPI(), *routers)
+
+
+# An ``APIRouter`` is not hashable: the apps are keyed by the identity of their routers, which the
+# entry keeps alive so an identity is never reused.
+_APPS: dict[
+    tuple[int, ...], tuple[tuple[APIRouter, ...], FastAPI, dict[Any, Callable[..., Any]]]
+] = {}
+
+
+def _mounted(routers: tuple[APIRouter, ...]) -> tuple[FastAPI, dict[Any, Callable[..., Any]]]:
+    key = tuple(id(r) for r in routers)
+    if key not in _APPS:
+        app = mount_curation_routers(FastAPI(), *routers)
+        _APPS[key] = (routers, app, dict(app.exception_handlers))
+    return _APPS[key][1:]
+
+
+def shared_curation_app(*routers: APIRouter) -> FastAPI:
+    """The one app of this process with ``routers`` mounted (see :func:`mount_curation_routers`), reset.
+
+    FastAPI builds the state of every route of an app at its first request
+    (``fastapi.routing._populate_api_route_state``), which was 87% of the time of a route test that made
+    a new app. The app is built once per process and router set; each call returns it as a fresh one:
+    no dependency override, an empty ``app.state``, the exception handlers it was mounted with and a
+    middleware stack built from them (FastAPI, "Testing Dependencies with Overrides": reset the overrides
+    by emptying the dict). A test that adds a route, middleware or handler, or whose subject is the
+    mounting itself, keeps :func:`mount_curation_routers` on its own ``FastAPI()``."""
+    app, handlers = _mounted(routers)
+    app.dependency_overrides.clear()
+    app.state = State()
+    app.exception_handlers.clear()
+    app.exception_handlers.update(handlers)
+    app.middleware_stack = None
+    return app
+
+
+_OPENAPI: dict[tuple[int, ...], dict[str, Any]] = {}
+
+
+def shared_openapi(*routers: APIRouter) -> dict[str, Any]:
+    """The OpenAPI document of the app with ``routers`` mounted, built once per process; read it, never
+    change it."""
+    key = tuple(id(r) for r in routers)
+    if key not in _OPENAPI:
+        _OPENAPI[key] = _mounted(routers)[0].openapi()
+    return _OPENAPI[key]
 
 
 def mark_config_store_loaded() -> None:
