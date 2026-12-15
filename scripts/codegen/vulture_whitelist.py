@@ -28,6 +28,7 @@ _.down_revision  # Alembic reads the revision module attributes by name
 _.branch_labels  # Alembic reads the revision module attributes by name
 _.depends_on  # Alembic reads the revision module attributes by name
 _.get_col_spec  # SQLAlchemy UserDefinedType hook, called by the DDL compiler
+_.read_sync  # src/services/server_settings/store.py: the read of a Celery task, which the cards that move a setting to the app call (plan 25 section 4.5)
 _.get_next  # onnxruntime CalibrationDataReader protocol, called by the quantizer
 
 _.on_start  # Locust calls a user class's hook by name (scripts/bench/sqlaudit/load/locustfile.py)

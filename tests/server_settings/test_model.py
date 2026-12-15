@@ -1,0 +1,166 @@
+"""The server settings model: the defaults and bounds of the environment readers it replaces, the half-set mail account
+refused as the start check refused it, a stored document that does not validate, and the sparse document."""
+
+from __future__ import annotations
+
+import pytest
+from pydantic import BaseModel, ValidationError
+
+from src.config.smtp import DEFAULT_PORTS
+from src.domain.access import (
+    PASSWORD_MIN_LENGTH_CEILING,
+    PASSWORD_MIN_LENGTH_DEFAULT,
+    PASSWORD_MIN_LENGTH_FLOOR,
+)
+from src.domain.server_settings_words import FIELD_WORDS, SECTION_WORDS
+from src.schemas.curation.admin_settings import (
+    SECTIONS,
+    EmailSettings,
+    ExportSettings,
+    PhoneSettings,
+    SignInSettings,
+    VideoSettings,
+)
+from src.services.server_settings.model import (
+    ServerSettings,
+    UnreadableServerSettingsError,
+    merged_document,
+)
+
+
+def _fields(error: ValidationError) -> set[str]:
+    return {'.'.join(str(p) for p in e['loc']) for e in error.errors()}
+
+
+def test_every_default_is_the_one_the_environment_reader_had() -> None:
+    settings = ServerSettings()
+    assert settings.sign_in.password_sign_in is True
+    assert settings.sign_in.password_min_length == PASSWORD_MIN_LENGTH_DEFAULT == 8
+    assert settings.sign_in.oidc_scopes == ('openid', 'email', 'profile')
+    assert settings.sign_in.oidc_auto_create is True
+    assert settings.sign_in.oidc_allow_http is False
+    assert settings.sign_in.oidc_admin_group == 'openprocessor-admin'
+    assert settings.sign_in.oidc_button_text == 'Sign in with single sign-on'
+    assert settings.email.host is None
+    assert settings.email.security == 'starttls'
+    assert settings.email.port is None
+    assert DEFAULT_PORTS['starttls'] == 587
+    assert (settings.phones.hints, settings.phones.title_drafts) == (True, True)
+    assert settings.videos.transcode == 'nvenc'
+    assert settings.exports.keep_last == 5
+
+
+@pytest.mark.parametrize('length', [PASSWORD_MIN_LENGTH_FLOOR - 1, PASSWORD_MIN_LENGTH_CEILING + 1])
+def test_a_password_length_outside_its_bounds_is_refused_naming_the_field(length: int) -> None:
+    with pytest.raises(ValidationError) as refused:
+        SignInSettings(password_min_length=length)
+    assert _fields(refused.value) == {'password_min_length'}
+
+
+def test_the_bounds_of_the_other_numbers_and_choices() -> None:
+    with pytest.raises(ValidationError) as refused:
+        ExportSettings(keep_last=-1)
+    assert _fields(refused.value) == {'keep_last'}
+    assert ExportSettings(keep_last=0).keep_last == 0
+    with pytest.raises(ValidationError):
+        VideoSettings(transcode='cuda')
+    with pytest.raises(ValidationError):
+        EmailSettings(host='mail.test', sender='a@b.test', security='ssl')
+    for port in (0, 65536):
+        with pytest.raises(ValidationError) as refused:
+            EmailSettings(host='mail.test', sender='a@b.test', port=port)
+        assert _fields(refused.value) == {'port'}
+
+
+def test_the_provider_scopes_must_include_openid() -> None:
+    with pytest.raises(ValidationError) as refused:
+        SignInSettings(oidc_scopes=('email',))
+    assert _fields(refused.value) == {'oidc_scopes'}
+
+
+def test_a_blank_optional_text_is_an_unset_one_and_text_is_trimmed() -> None:
+    sign_in = SignInSettings(oidc_issuer='   ', oidc_client_id=' abc ')
+    assert sign_in.oidc_issuer is None
+    assert sign_in.oidc_client_id == 'abc'
+
+
+def test_a_mail_account_with_a_stray_setting_and_no_host_is_refused() -> None:
+    for stray in ({'port': 25}, {'username': 'ben'}, {'sender': 'a@b.test'}):
+        with pytest.raises(ValidationError) as refused:
+            EmailSettings(**stray)
+        assert 'host: must be set' in str(refused.value)
+    assert EmailSettings().host is None
+
+
+def test_a_host_needs_a_sender_that_is_an_address_and_a_host_that_is_nothing_else() -> None:
+    with pytest.raises(ValidationError, match='sender: must be set'):
+        EmailSettings(host='mail.test')
+    with pytest.raises(ValidationError) as refused:
+        EmailSettings(host='mail.test', sender='not an address')
+    assert _fields(refused.value) == {'sender'}
+    for host in ('mail.test/x', 'user@mail.test', 'a b'):
+        with pytest.raises(ValidationError) as refused:
+            EmailSettings(host=host, sender='a@b.test')
+        assert _fields(refused.value) == {'host'}
+    account = EmailSettings(host='mail.test', sender='Photos <a@b.test>', security='tls')
+    assert account.port is None
+    assert DEFAULT_PORTS[account.security] == 465
+
+
+def test_security_none_is_only_for_a_server_on_this_network() -> None:
+    with pytest.raises(ValidationError, match='security: none is only for a mail server'):
+        EmailSettings(host='93.184.216.34', sender='a@b.test', security='none')
+    assert EmailSettings(host='mail', sender='a@b.test', security='none').security == 'none'
+    assert EmailSettings(host='192.168.1.5', sender='a@b.test', security='none').host
+
+
+def test_an_unknown_field_or_section_is_refused() -> None:
+    with pytest.raises(ValidationError):
+        PhoneSettings.model_validate({'hints': True, 'extra': 1})
+    with pytest.raises(UnreadableServerSettingsError):
+        ServerSettings.from_document({'sign_ins': {}})
+
+
+def test_a_stored_document_that_does_not_validate_is_an_error_never_the_defaults() -> None:
+    document = {'sign_in': {'password_min_length': 2}}
+    with pytest.raises(UnreadableServerSettingsError, match=r'sign_in\.password_min_length'):
+        ServerSettings.from_document(document)
+
+
+def test_no_row_and_a_partial_document_read_over_the_defaults() -> None:
+    assert ServerSettings.from_document(None) == ServerSettings()
+    partial = ServerSettings.from_document({'exports': {'keep_last': 9}})
+    assert partial.exports.keep_last == 9
+    assert partial.sign_in == SignInSettings()
+
+
+def test_the_stored_document_is_sparse_and_a_named_section_replaces_whole() -> None:
+    first = merged_document(None, {'exports': ExportSettings(keep_last=2)})
+    assert first == {'exports': {'keep_last': 2}}
+    second = merged_document(first, {'phones': PhoneSettings(hints=False)})
+    assert set(second) == {'exports', 'phones'}
+    assert second['phones'] == {'hints': False, 'title_drafts': True}
+    third = merged_document(second, {'exports': ExportSettings()})
+    assert third['exports'] == {'keep_last': 5}
+
+
+def test_merging_refuses_a_stored_document_it_cannot_read_and_an_unknown_section() -> None:
+    with pytest.raises(UnreadableServerSettingsError):
+        merged_document({'videos': {'transcode': 'x'}}, {'exports': ExportSettings()})
+    with pytest.raises(ValueError, match='not a section'):
+        merged_document(None, {'colours': ExportSettings()})
+
+
+def test_every_section_and_every_field_has_its_words() -> None:
+    models: dict[str, type[BaseModel]] = {
+        'sign_in': SignInSettings,
+        'email': EmailSettings,
+        'phones': PhoneSettings,
+        'videos': VideoSettings,
+        'exports': ExportSettings,
+    }
+    assert set(SECTION_WORDS) == set(SECTIONS) == set(models) == set(ServerSettings().model_dump())
+    expected = {
+        f'{section}.{field}' for section, model in models.items() for field in model.model_fields
+    }
+    assert set(FIELD_WORDS) == expected

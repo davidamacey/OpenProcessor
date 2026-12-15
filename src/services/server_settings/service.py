@@ -1,0 +1,95 @@
+"""Saving the server settings and the answer the settings routes serve."""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Final
+
+from src.db.repos import server_settings as repo
+from src.db.repos.config_base import RevisionConflictError
+from src.domain.server_settings_words import (
+    FIELD_WORDS,
+    SECTION_WORDS,
+    SECURITY_LABELS,
+    TRANSCODE_LABELS,
+)
+from src.schemas.curation.accounts import LabelledChoice
+from src.schemas.curation.admin_settings import (
+    DEFAULT_OIDC_SCOPES,
+    SECTIONS,
+    IntBounds,
+    SectionWords,
+    ServerSettingsAnswer,
+    ServerSettingsOptions,
+    SettingWords,
+)
+from src.services.accounts import audit
+from src.services.accounts.credentials import credential_tx
+from src.services.server_settings.model import ServerSettings, merged_document
+from src.services.server_settings.store import Loaded
+
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
+
+    from pydantic import BaseModel
+
+AUDIT_KIND: Final = 'server_settings_changed'
+__all__ = ['AUDIT_KIND', 'RevisionConflictError', 'answer', 'save']
+
+
+async def save(
+    sections: Mapping[str, BaseModel], *, expected_revision: int, context: audit.AuditContext
+) -> Loaded:
+    """Replace the named sections over the revision the caller read, and audit it (the section names, never a
+    value), in one transaction. :class:`~src.db.repos.config_base.RevisionConflictError` when the revision moved."""
+    async with credential_tx('admin server settings') as session:
+        stored = await repo.read(session)
+        document = merged_document(None if stored is None else stored.value, sections)
+        revision = await repo.write(session, document, expected_revision=expected_revision)
+        await audit.record_in(
+            session, AUDIT_KIND, 'ok', context, detail={'sections': sorted(sections)}
+        )
+    return Loaded(ServerSettings.from_document(document), revision)
+
+
+def answer(loaded: Loaded) -> ServerSettingsAnswer:
+    settings = loaded.settings
+    return ServerSettingsAnswer(
+        revision=loaded.revision,
+        sign_in=settings.sign_in,
+        email=settings.email,
+        phones=settings.phones,
+        videos=settings.videos,
+        exports=settings.exports,
+        sections=[
+            SectionWords(key=key, title=SECTION_WORDS[key][0], help=SECTION_WORDS[key][1])
+            for key in SECTIONS
+        ],
+        settings=[SettingWords(field=f, label=w[0], help=w[1]) for f, w in FIELD_WORDS.items()],
+        options=_options(),
+    )
+
+
+def _bounds(model: type[BaseModel], field: str) -> IntBounds:
+    info = model.model_fields[field]
+    limits = {type(m).__name__: m for m in info.metadata}
+    return IntBounds(
+        minimum=getattr(limits.get('Ge'), 'ge', None),
+        maximum=getattr(limits.get('Le'), 'le', None),
+        default=info.default,
+    )
+
+
+def _options() -> ServerSettingsOptions:
+    from src.config.smtp import DEFAULT_PORTS
+    from src.schemas.curation.admin_settings import EmailSettings, ExportSettings, SignInSettings
+
+    return ServerSettingsOptions(
+        smtp_security=[LabelledChoice(value=v, label=t) for v, t in SECURITY_LABELS.items()],
+        media_transcode=[LabelledChoice(value=v, label=t) for v, t in TRANSCODE_LABELS.items()],
+        smtp_default_ports=dict(DEFAULT_PORTS),
+        password_min_length=_bounds(SignInSettings, 'password_min_length'),
+        smtp_port=_bounds(EmailSettings, 'port'),
+        export_keep_last=_bounds(ExportSettings, 'keep_last'),
+        oidc_default_scopes=list(DEFAULT_OIDC_SCOPES),
+    )
