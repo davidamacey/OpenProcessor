@@ -521,6 +521,8 @@ pub struct PhoneConfig {
     pub refusals: BTreeMap<String, String>,
     /// Whether the server keeps what a phone read in its photos; false: the app reads nothing.
     pub hints: bool,
+    /// The kinds of reading the library keeps now: the app reads and sends only these.
+    pub hint_kinds: Vec<crate::wire_hints::HintKind>,
     /// Whether the server takes title drafts from phones; false: the app drafts nothing.
     pub title_drafts: bool,
 }

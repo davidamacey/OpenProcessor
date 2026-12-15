@@ -79,12 +79,17 @@ struct HintReadout {
 }
 
 /// Reads one photo with Apple's Vision requests (the Swift Vision API of iOS 18). The picture is already
-/// downscaled by whoever loaded it; the readings carry the framework and OS version as `model`.
+/// downscaled by whoever loaded it; the readings carry the framework and OS version as `model`. It reads only the
+/// `kinds` the server's configuration names (the kinds the library keeps): a kind the server would drop is not read.
 /// https://developer.apple.com/documentation/vision
 struct HintReader: Sendable {
   let model: String
+  let kinds: Set<HintKind>
 
-  init(osVersion: String) { model = "Vision, iOS \(osVersion)" }
+  init(osVersion: String, kinds: Set<HintKind>) {
+    model = "Vision, iOS \(osVersion)"
+    self.kinds = kinds
+  }
 
   func read(_ image: CGImage, imageId: String) async -> HintReadout {
     var out = HintReadout()
@@ -92,16 +97,24 @@ struct HintReader: Sendable {
       guard let payload else { return }
       out.readings.append(HintReading(imageId: imageId, kind: kind, model: model, payload: payload))
     }
-    do { add(.text, HintShaper.text(try await Self.lines(in: image))) } catch { out.unread.append(.text) }
-    do { add(.labels, HintShaper.labels(try await Self.labels(in: image))) } catch { out.unread.append(.labels) }
-    do {
-      let quality = try await Self.faceQuality(in: image)
-      add(.quality, quality.flatMap { HintShaper.score(name: "faceCaptureQuality", value: $0, range: 0...1) })
-    } catch { out.unread.append(.quality) }
-    do {
-      let overall = try await CalculateImageAestheticsScoresRequest().perform(on: image).overallScore
-      add(.aesthetics, HintShaper.score(name: "overallScore", value: Double(overall), range: -1...1))
-    } catch { out.unread.append(.aesthetics) }
+    if kinds.contains(.text) {
+      do { add(.text, HintShaper.text(try await Self.lines(in: image))) } catch { out.unread.append(.text) }
+    }
+    if kinds.contains(.labels) {
+      do { add(.labels, HintShaper.labels(try await Self.labels(in: image))) } catch { out.unread.append(.labels) }
+    }
+    if kinds.contains(.quality) {
+      do {
+        let quality = try await Self.faceQuality(in: image)
+        add(.quality, quality.flatMap { HintShaper.score(name: "faceCaptureQuality", value: $0, range: 0...1) })
+      } catch { out.unread.append(.quality) }
+    }
+    if kinds.contains(.aesthetics) {
+      do {
+        let overall = try await CalculateImageAestheticsScoresRequest().perform(on: image).overallScore
+        add(.aesthetics, HintShaper.score(name: "overallScore", value: Double(overall), range: -1...1))
+      } catch { out.unread.append(.aesthetics) }
+    }
     return out
   }
 

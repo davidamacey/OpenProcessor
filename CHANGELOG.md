@@ -15,6 +15,7 @@ This section is the content of 0.8.0 so far: the GPU work moves from NVIDIA Trit
 
 ### Changed
 
+- **The iPhone app reads only the kinds of reading the library keeps.** `GET /library/phone/config` names `hint_kinds` (the same rule the server applies when it stores them: a face quality reading is dropped while the library's face switch is off, and none are kept while `hints` is off), and the app no longer runs Vision for the others.
 - **Class registries lose two unused columns.** Migration `0101_drop_registry_migrated` drops `class_registries.migrated_from` and `migrated_at` (with their check) left from the 0.6 upgrade; nothing reads them.
 - **Turning off "store descriptions" clears them through an index.** Migration `0100_calendar_described` adds `ix_calendar_events_described` (a library's calendar entries that hold a description); the clear read every entry of the library, since `ix_calendar_events_start` holds them all. The index is built without blocking writes.
 - **Ending a person's keys and reading the active bake-offs use an index.** Migration `0097_live_keys_active_jobs` adds `ix_api_keys_user_live` (the live keys of a person, of every kind: disabling, scheduling the deletion of and erasing a person end their job keys as well as their own, and the statement read the whole table because `ix_api_keys_user_created` holds person keys only) and `ix_jobs_active` (jobs by kind that are queued, running, paused or cancelling; the read of the active bake-offs, which no index held, now names kind `bakeoff`). Both are built without blocking writes.
