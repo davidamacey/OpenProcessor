@@ -9,3 +9,7 @@ CVE-2026-115920 # onnx 1.21.0, same reason as PYSEC-2026-3587
 CVE-2026-115921 # onnx 1.21.0, same reason as PYSEC-2026-3587
 CVE-2026-115922 # onnx 1.21.0, same reason as PYSEC-2026-3587
 PYSEC-2026-2689 # onnx 1.21.0 (CVE-2026-44512, null dereference in the Upsample version converter), fixed in 1.22.0: same reason as PYSEC-2026-3587
+PYSEC-2026-4403 # orjson 3.13.0 (CVE-2026-111182, colliding object keys in loads), no fixed release on PyPI (15 Dec 2026). The product no longer uses orjson; it arrives only through the e2e test tool pytest-playwright-visual-snapshot 0.5.1 (newest) -> structlog-config -> orjson (frontend/e2e/requirements.txt, never installed on the host or in an image), which formats the plugin's own log lines and decodes nothing a person sends. Drop the four lines when orjson publishes a fix
+PYSEC-2026-4404 # orjson 3.13.0 (CVE-2026-111186, heap overflow in dumps), same reason as PYSEC-2026-4403
+PYSEC-2026-4405 # orjson 3.13.0 (CVE-2026-111189, use after free in loads of a released memoryview), same reason as PYSEC-2026-4403
+PYSEC-2026-4406 # orjson 3.13.0 (CVE-2026-120506, heap overflow in dumps of nested arrays), same reason as PYSEC-2026-4403
