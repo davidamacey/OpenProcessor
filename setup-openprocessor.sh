@@ -867,6 +867,60 @@ __op_define() {
         log_info "an earlier upgrade from ${label} stopped before it finished; resuming it, keeping the backup taken at ${dir}"
     }
 
+    # prune_dropped_files STAGING -> remove the files the installed release's manifest lists and the staged
+    # release's manifest does not (a file a release dropped or moved). install_staged only adds, so without this an
+    # upgraded install keeps every dropped file. Only files the installed manifest names: never .env, never a
+    # preserve-flagged file, never a path that leaves OP_DIR, never a file of the person's own. The backup
+    # (backup_install) already holds them, so --rollback and the undo put them back. A dry run prints the list.
+    prune_dropped_files() {
+        local staging="$1" old="${OP_DIR}/release-manifest.txt" path flags prefix rel f dir
+        local -A still_shipped=()
+        local -a new_prefixes=() dropped=()
+        [[ -f "$old" ]] || return 0
+        while IFS=$'\t' read -r path flags; do
+            if [[ "$path" == *'**' ]]; then
+                new_prefixes+=("${path%'**'}")
+            else
+                still_shipped["$path"]=1
+            fi
+        done < <(manifest_entries "${staging}/release-manifest.txt")
+        while IFS=$'\t' read -r path flags; do
+            [[ "$flags" == *preserve* ]] && continue
+            if [[ "$path" == *'**' ]]; then
+                prefix="${path%'**'}"
+                [[ "$prefix" != /* && "$prefix" != *..* && -d "${OP_DIR}/${prefix}" ]] || continue
+                while IFS= read -r -d '' f; do
+                    dropped+=("${f#"${OP_DIR}"/}")
+                done < <(find "${OP_DIR}/${prefix}" -type f -print0)
+            else
+                dropped+=("$path")
+            fi
+        done < <(manifest_entries "$old")
+        local -a gone=()
+        for rel in "${dropped[@]}"; do
+            [[ "$rel" == /* || "$rel" == *..* || "$rel" == .env || "$rel" == release-manifest.txt ]] && continue
+            [[ -f "${OP_DIR}/${rel}" && ! -L "${OP_DIR}/${rel}" ]] || continue
+            [[ -z "${still_shipped[$rel]:-}" ]] || continue
+            for prefix in "${new_prefixes[@]}"; do
+                [[ "$rel" == "$prefix"* ]] && continue 2
+            done
+            gone+=("$rel")
+        done
+        ((${#gone[@]})) || return 0
+        if [[ "$OP_DRY_RUN" == 1 ]]; then
+            printf 'DRY: remove %s (the new release no longer ships it)\n' "${gone[@]}"
+            return 0
+        fi
+        log_info "removing ${#gone[@]} file(s) the new release no longer ships: ${gone[*]}"
+        for rel in "${gone[@]}"; do
+            rm -f -- "${OP_DIR}/${rel}"
+            dir="$(dirname "$rel")"
+            while [[ "$dir" != . ]] && rmdir -- "${OP_DIR}/${dir}" 2> /dev/null; do
+                dir="$(dirname "$dir")"
+            done
+        done
+    }
+
     # install_staged STAGING -> copy verified files into OP_DIR (preserve-flagged
     # files are never overwritten; .env is never part of a release)
     install_staged() {
@@ -4558,6 +4612,7 @@ EOF
                 _OP_UNDO_DIR="$bdir"
             fi
         fi
+        prune_dropped_files "${OP_DIR}/.install/staging"
         install_staged "${OP_DIR}/.install/staging"
 
         # Only now, from verified files, is any library sourced.
