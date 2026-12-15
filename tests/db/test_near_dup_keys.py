@@ -30,8 +30,8 @@ from typing import TYPE_CHECKING, Any
 import psycopg
 import pytest
 from _research_seed import make_profile
-from _site_plan import plan_of
-from _vector_world import WORLD_TABLES, _no_scan_of, _plan_run, search_world_seed
+from _site_plan import plan_of, run_pg
+from _vector_world import WORLD_TABLES, _no_scan_of, search_world_seed
 from fixtures.seed_cache import Seed
 
 from src.db.repos import duplicate_verdicts, near_dup as repo, near_dup_export
@@ -168,7 +168,7 @@ def test_the_group_page_reads_the_run_index_with_no_sort(
             session, run_id, purpose='dedup', min_size=2, has_holdout=None, after=None, limit=50
         )
 
-    page, plans = _plan_run(pg, call)
+    page, plans = run_pg(pg, call)
     assert len(page) == 50
     assert any('ix_near_dup_groups_run' in p for p in plans), plans
     assert not any('Sort' in p for p in plans), plans
@@ -195,7 +195,7 @@ def test_a_deep_group_page_starts_its_index_range_at_the_cursor(
             after=(2, lineage[0]), limit=50,
         )  # fmt: skip
 
-    page, plans = _plan_run(pg, call)
+    page, plans = run_pg(pg, call)
     assert len(page) == 50
     assert all(g.lineage_id > lineage[0] for g in page)
     assert any('ix_near_dup_groups_run' in p for p in plans), plans
@@ -209,7 +209,7 @@ def test_a_groups_members_use_their_indexes(pg: PgDatabase, search_world: World)
     async def call(session: Any) -> Any:
         return await repo.group_with_members(session, run_id, lineage, 'dedup')
 
-    group, plans = _plan_run(pg, call)
+    group, plans = run_pg(pg, call)
     assert group is not None
     assert len(group[1]) == 2
     assert any('ix_near_dup_members_group' in p for p in plans), plans
@@ -230,7 +230,7 @@ def test_the_export_seats_turn_wire_ids_into_keys_by_the_photo_index(
             )
         ]
 
-    seats, plans = _plan_run(pg, lambda s: near_dup_export.dedup_seats(s, run_id, images))
+    seats, plans = run_pg(pg, lambda s: near_dup_export.dedup_seats(s, run_id, images))
     assert set(seats) == set(images)
     assert any('uq_photos_image_id' in p for p in plans), plans
     for table in ('photos', 'near_dup_members'):
@@ -321,7 +321,7 @@ def test_the_member_wire_ids_read_the_photo_and_item_primary_keys(
         items = await repo.member_wire_ids(session, search_world.project, 'item', item_keys)
         return photos, items
 
-    (photos, items), plans = _plan_run(pg, call)
+    (photos, items), plans = run_pg(pg, call)
     assert photos
     assert items
     assert len(plans) == 2, plans
@@ -348,7 +348,7 @@ def test_the_member_facts_read_items_and_photos_by_their_keys(
         photos = await repo.member_facts(session, search_world.project, 'image', photo_keys)
         return items, photos
 
-    (items, photos), plans = _plan_run(pg, call)
+    (items, photos), plans = run_pg(pg, call)
     assert items
     assert photos
     assert len(plans) == 2, plans
@@ -381,7 +381,7 @@ def test_the_count_without_vector_probes_the_vector_table_by_its_primary_key(
         )
         return items, photos
 
-    (items, photos), plans = _plan_run(pg, call)
+    (items, photos), plans = run_pg(pg, call)
     assert (items, photos) >= (0, 0)
     assert len(plans) == 2, plans
     for scanned in (table, 'public.item_state', 'public.photos'):
@@ -400,7 +400,7 @@ def test_the_batched_item_knn_by_key_never_scans_the_vector_table(
         ).fetchall()
     keys, scope = [r[0] for r in rows], [r[1] for r in rows]
 
-    neighbours, plans = _plan_run(
+    neighbours, plans = run_pg(
         pg,
         lambda s: knn_by_keys(
             s, search_world.project, table=table, keys=keys, k=5, target=Target.ITEM, scope=scope
@@ -422,7 +422,7 @@ def test_the_verdict_reads_walk_the_verdict_index(pg: PgDatabase, search_world: 
         )
         return page, found, pair
 
-    (page, found, pair), plans = _plan_run(pg, call)
+    (page, found, pair), plans = run_pg(pg, call)
     assert len(page) == 50
     assert found is not None
     assert found.verdict_id == verdict_id

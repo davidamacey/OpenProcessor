@@ -179,8 +179,8 @@ class PlanSession:
 
     async def execute(self, statement: Any, params: Any = None) -> Any:
         # here, not at the top: the module is also imported as ``db._item_read_support`` from outside
-        # tests/db, where the sibling ``_app_plan`` is not on the path
-        from _app_plan import app_explain
+        # tests/db, where the sibling ``_site_plan`` is not on the path
+        from _site_plan import explain
         from sqlalchemy.dialects import postgresql
 
         compiled = statement.compile(
@@ -188,9 +188,7 @@ class PlanSession:
         )
         sql, values = str(compiled), {**compiled.params, **(params or {})}
         if not sql.startswith(('SET LOCAL', 'EXPLAIN')):
-            self.plans.append(
-                '\n'.join(r[0] for r in app_explain(self._conn, 'EXPLAIN ' + sql, values))
-            )
+            self.plans.append(explain(self._conn, sql, values, bodies=False))
         try:
             cursor = self._conn.execute(sql, values)
         except psycopg.errors.QueryCanceled as exc:

@@ -23,10 +23,10 @@ import psycopg
 import pytest
 from _item_read_support import seed_items
 from _research_seed import make_profile, make_project
+from _site_plan import run_pg
 from _vector_world import (
     WORLD_TABLES,
     _no_scan_of,
-    _plan_run,
     new_project,
     search_world_seed,
     sync_spaces_catalog,
@@ -167,7 +167,7 @@ def _items_where(pg: PgDatabase, project: uuid.UUID, where: str, params: dict[st
         f'SELECT s.item_key FROM item_state s WHERE s.project_id = :project AND {where} '
         'ORDER BY s.item_key'
     )
-    return _plan_run(pg, lambda s: s.execute(statement, {'project': project, **params}))
+    return run_pg(pg, lambda s: s.execute(statement, {'project': project, **params}))
 
 
 def _item_keys(
@@ -193,7 +193,7 @@ def _photo_keys(
         f'SELECT p.photo_key FROM photos p WHERE p.project_id = :project AND {where} '
         f'ORDER BY p.photo_key{" LIMIT :page" if page else ""}'
     )
-    rows, plans = _plan_run(
+    rows, plans = run_pg(
         pg, lambda s: s.execute(statement, {'project': project, 'page': page, **params})
     )
     return [r.photo_key for r in rows.all()], plans
@@ -345,7 +345,7 @@ def test_the_cards_groups_are_one_read_with_the_dedup_and_the_leak_group_apart(
     pg: PgDatabase, seeded: Seeded
 ) -> None:
     keys = [*seeded.photos[0:6], seeded.photos[20]]
-    found, plans = _plan_run(pg, lambda s: repo.photo_groups(s, seeded.project, keys))
+    found, plans = run_pg(pg, lambda s: repo.photo_groups(s, seeded.project, keys))
     assert len(plans) == 1, plans
     assert set(found) == set(seeded.photos[0:5])
     assert found[seeded.photos[0]]['dedup'] == repo.PhotoGroup(seeded.image_group, 3, True)
@@ -357,17 +357,17 @@ def test_the_items_groups_are_one_read_of_the_current_item_run_by_their_keys(
     pg: PgDatabase, seeded: Seeded
 ) -> None:
     keys = [*seeded.items[8:15], *seeded.other_items]
-    found, plans = _plan_run(pg, lambda s: repo.item_groups(s, seeded.project, keys))
+    found, plans = run_pg(pg, lambda s: repo.item_groups(s, seeded.project, keys))
     assert len(plans) == 1, plans
     assert set(found) == set(seeded.items[10:13])
     assert found[seeded.items[10]] == repo.PhotoGroup(seeded.item_group, 3, True)
     assert found[seeded.items[12]] == repo.PhotoGroup(seeded.item_group, 3, False)
-    other, _ = _plan_run(pg, lambda s: repo.item_groups(s, seeded.other_project, seeded.items))
+    other, _ = run_pg(pg, lambda s: repo.item_groups(s, seeded.other_project, seeded.items))
     assert other == {}
 
 
 def test_the_cards_groups_of_another_project_are_never_read(pg: PgDatabase, seeded: Seeded) -> None:
-    found, _ = _plan_run(pg, lambda s: repo.photo_groups(s, seeded.other_project, seeded.photos))
+    found, _ = run_pg(pg, lambda s: repo.photo_groups(s, seeded.other_project, seeded.photos))
     assert found == {}
 
 
@@ -452,7 +452,7 @@ def _reads_the_run_and_members_by_key(plans: list[str]) -> None:
 def test_the_items_groups_read_the_run_and_members_by_their_keys(
     pg: PgDatabase, sized: Sized
 ) -> None:
-    _, plans = _plan_run(pg, lambda s: repo.item_groups(s, sized.project, sized.items))
+    _, plans = run_pg(pg, lambda s: repo.item_groups(s, sized.project, sized.items))
     _reads_the_run_and_members_by_key(plans)
 
 
@@ -479,5 +479,5 @@ def test_a_group_filter_reads_the_group_by_its_lineage_and_its_members_by_the_gr
 def test_the_cards_groups_read_the_run_and_members_by_their_keys(
     pg: PgDatabase, sized: Sized
 ) -> None:
-    _, plans = _plan_run(pg, lambda s: repo.photo_groups(s, sized.project, sized.photos))
+    _, plans = run_pg(pg, lambda s: repo.photo_groups(s, sized.project, sized.photos))
     _reads_the_run_and_members_by_key(plans)

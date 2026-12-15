@@ -27,8 +27,7 @@ from _app_plan import APP_ROLE, app_plan_with_bodies
 from _library_people_seed import SEED_TIMEOUT_S, text_world
 from _people_handle import PEOPLE_TABLES, people_from_handle, people_handle
 from _research_seed import make_profile
-from _site_plan import Statement, compiled, connect, plan_nodes, plan_of
-from _vector_world import _plan_run
+from _site_plan import Statement, compiled, connect, plan_nodes, plan_of, run_pg
 from fixtures.seed_cache import Seed, seed_handle
 
 from src.db.queries.item_filter.scope import Binder
@@ -474,7 +473,7 @@ def test_the_duplicate_totals_in_view_cost_what_the_rule_hides(pg, planner) -> N
             session, run, 'dedup', 2, view.left_out, view.params
         )
 
-    _, plans = _plan_run(pg, call)
+    _, plans = run_pg(pg, call)
     assert any('ix_photo_state_taken' in p for p in plans), plans
     for plan in plans:
         for table in ('photo_state', 'near_dup_members', 'near_dup_groups'):

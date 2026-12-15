@@ -11,7 +11,6 @@ prefix ``project_id``) and has no plan test. A second, small project pins what t
 
 from __future__ import annotations
 
-import asyncio
 import uuid
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
@@ -20,15 +19,8 @@ import _storage_seed as seed
 import psycopg
 import pytest
 from _item_read_support import new_project as new_project_row, seed_items
-from _vector_world import (
-    WORLD_TABLES,
-    World,
-    _bare,
-    _plan_run,
-    _Session,
-    search_world_seed,
-    world_from_handle,
-)
+from _site_plan import run_pg
+from _vector_world import WORLD_TABLES, World, _bare, search_world_seed, world_from_handle
 from fixtures.seed_cache import Seed, seed_handle
 
 from src.db.queries.item_filter import FilterScope, FilterSql, item_filter_sql
@@ -86,21 +78,6 @@ def _no_scan_of(plans: list[str], table: str) -> None:
         assert f'Seq Scan on {bare}' not in plan, plan
 
 
-class _Mapped:
-    """The ``mappings()`` the one-statement crop read calls, over the plan session's rows."""
-
-    def __init__(self, rows: Any) -> None:
-        self._rows = rows
-
-    def mappings(self) -> list[dict[str, Any]]:
-        return list(self._rows._rows)
-
-
-class _MappingSession(_Session):
-    async def execute(self, statement: Any, params: Any = None) -> Any:
-        return _Mapped((await super().execute(statement, params))._rows)
-
-
 def _scope(world: World) -> FilterScope:
     return FilterScope(
         item_vector_table=world.item_space.vector_table, item_space_id=world.item_space.id
@@ -126,7 +103,7 @@ def test_pending_ids_reads_the_state_in_key_order_and_anti_joins_the_opinion_key
             retry_cutoff=CUTOFF,
         )
 
-    ids, plans = _plan_run(pg, run)
+    ids, plans = run_pg(pg, run)
     assert len(ids) == 64
     plan = plans[-1]
     for table in BIG_TABLES:
@@ -151,7 +128,7 @@ def test_the_label_batch_selection_turns_ids_into_keys_then_reads_the_state_by_k
     async def run(session: Any) -> Any:
         return await vlm_work.sendable_crop_ids(session, opinions.project, wanted)
 
-    found, plans = _plan_run(pg, run)
+    found, plans = run_pg(pg, run)
     assert len(found) == 64
     for table in ('item_state', 'items', 'photos'):
         _no_scan_of(plans, table)
@@ -171,10 +148,7 @@ def test_crop_sources_reads_many_crops_by_their_unique_id(pg: PgDatabase, opinio
     async def run(session: Any) -> Any:
         return await photo_reads.crop_sources(session, opinions.project, wanted)
 
-    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
-        session = _MappingSession(conn)
-        found = asyncio.run(run(session))
-        plans = session.plans
+    found, plans = run_pg(pg, run)
     assert len(found) == 64
     assert len(plans) == 1
     for table in ('item_state', 'items', 'photos'):
@@ -266,7 +240,7 @@ def test_the_work_list_picks_what_may_be_asked_and_nothing_a_person_or_a_result_
             retry_cutoff=CUTOFF,
         )
 
-    picked, _plans = _plan_run(pg, run)
+    picked, _plans = run_pg(pg, run)
     # an old empty answer is asked again; an open-vocabulary target is asked once, empty or not
     assert [c.crop_id for c in picked] == [wire[k] for k in (plain, empty_old, kept_box, no_source)]
     assert [c.item_key for c in picked] == [plain, empty_old, kept_box, no_source]
@@ -278,7 +252,7 @@ def test_the_oracle_read_pages_by_item_key_and_probes_both_opinions_by_key(
     async def run(session: Any) -> Any:
         return await vlm_work.oracle_rows(session, opinions.project, after=0, limit=500)
 
-    _rows, plans = _plan_run(pg, run)
+    _rows, plans = run_pg(pg, run)
     for table in ('item_state', 'class_opinions'):
         _no_scan_of(plans, table)
 
@@ -308,7 +282,7 @@ def test_the_autolabel_page_walks_the_state_key_and_holds_no_scan_of_the_big_tab
             session, opinions.project, where=where, after_key=0, limit=64
         )
 
-    rows, plans = _plan_run(pg, run)
+    rows, plans = run_pg(pg, run)
     assert len(rows) == 64
     assert [k for k, _ in rows] == sorted(k for k, _ in rows)
     plan = plans[-1]
@@ -340,7 +314,7 @@ def test_the_autolabel_page_after_a_key_keeps_walking_the_primary_key(
             session, opinions.project, where=where, after_key=after, limit=64
         )
 
-    rows, plans = _plan_run(pg, run)
+    rows, plans = run_pg(pg, run)
     assert len(rows) == 64
     assert all(k > after for k, _ in rows)
     for table in BIG_TABLES:
@@ -437,7 +411,7 @@ def test_the_autolabel_page_picks_what_may_be_asked_and_never_what_a_person_deci
             session, project, where=_sweep(), after_key=0, limit=100
         )
 
-    picked, _plans = _plan_run(pg, run)
+    picked, _plans = run_pg(pg, run)
     # a person's class, an import's validated class, a class a combine carried, a holdout item and
     # a shelved one are never sent; the sweep also leaves out what it already settled
     assert [crop for _, crop in picked] == [
@@ -456,7 +430,7 @@ def test_a_cluster_run_asks_everything_eligible_but_still_never_a_locked_item(
             session, project, where=FilterSql('', {}), after_key=0, limit=100
         )
 
-    picked, _plans = _plan_run(pg, run)
+    picked, _plans = run_pg(pg, run)
     asked = {crop for _, crop in picked}
     locked = {'person', 'imported', 'carried', 'held', 'shelved', 'validated'}
     assert asked == {wire[key[n]] for n in key if n not in locked}
@@ -489,7 +463,7 @@ def test_each_selected_item_is_met_once_while_the_runs_own_writes_move_updated_a
             after = page[-1][0]
         return seen
 
-    seen, _plans = _plan_run(pg, walk)
+    seen, _plans = run_pg(pg, walk)
     eligible = [
         key[n]
         for n in key
@@ -512,7 +486,7 @@ def test_the_autolabel_count_and_the_unvalidated_count_read_the_same_fragments(
             ),
         )
 
-    (selected, unvalidated), _plans = _plan_run(pg, run)
+    (selected, unvalidated), _plans = run_pg(pg, run)
     assert selected == 4
     # not validated: everything but the person's, the import's and the validated item
     assert unvalidated == len(key) - 3

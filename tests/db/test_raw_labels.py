@@ -18,14 +18,8 @@ import _storage_seed as seed
 import psycopg
 import pytest
 from _item_read_support import seed_items
-from _vector_world import (
-    WORLD_TABLES,
-    World,
-    _no_scan_of,
-    _plan_run,
-    search_world_seed,
-    world_from_handle,
-)
+from _site_plan import run_pg
+from _vector_world import WORLD_TABLES, World, _no_scan_of, search_world_seed, world_from_handle
 from fixtures.job_rows import make_project
 from fixtures.seed_cache import Seed, seed_handle
 
@@ -135,7 +129,7 @@ def test_label_counts_group_the_raw_label_index_without_scanning_the_opinions(
             ),
         )
 
-    (every, unmatched), plans = _plan_run(pg, run)
+    (every, unmatched), plans = run_pg(pg, run)
     assert len(every) == 50
     assert len(unmatched) == 25  # a label on an even tenth is matched
     assert sum(n for _, n in every) > 5_000
@@ -150,7 +144,7 @@ def test_the_clustered_labels_are_read_through_the_raw_label_index_and_joined_to
     async def run(session: Any) -> Any:
         return await raw_labels.raw_label_clusters(session, labelled.project)
 
-    rows, plans = _plan_run(pg, run)
+    rows, plans = run_pg(pg, run)
     assert {r.raw_label for r in rows} == {f'label {n}' for n in range(50)}
     assert {r.label_cluster_id for r in rows} == set(range(10))
     _no_scan_of(plans, 'x.class_opinions')
@@ -168,7 +162,7 @@ def test_the_proposal_reads_name_the_proposed_class_index(pg: PgDatabase, labell
             await raw_labels.proposal_named_count(session, labelled.project, where),
         )
 
-    (groups, named), plans = _plan_run(pg, run)
+    (groups, named), plans = run_pg(pg, run)
     assert len(groups) == 7
     assert sum(g.n for g in groups) == named > 500
     assert all(len(g.sample_crop_ids) == 3 for g in groups)
