@@ -117,16 +117,10 @@ Already done (verified at `7df2d2306e`, nothing to code): videos count in the sh
   `src/db/migrations/versions/<number>_<name>.py`, the statements in a package `src/db/migrations/schema_<number>/`,
   an offline test `tests/storage/test_migration_<number>_<name>_offline.py`) with `down_revision` set to the head
   of its base, and sets `HEAD` in `tests/db/_schema_head.py`
-  to it (the offline schema tests in `tests/storage/` read that line). The lane does **not** write
-  `engine/crates/op_db/schema/head.sql`: `scripts/codegen/dump_schema.py` needs a migrated database and only the
-  coordinator runs it. So `tests/codegen/test_schema_dump_at_head.py` (part of the pre-push `standards-guard-tests`
-  hook) is red in such a lane. It is the one red a migration lane may hand back. **Settled (15 Dec 2026, no code
-  change):** `scripts/dev/lane_check.sh` then ends `FAIL (stage pre-push red ...)`; that is accepted only when the
-  pre-push output shows one failing hook (`standards-guard-tests`) and its pytest summary lists only tests of
-  `tests/codegen/test_schema_dump_at_head.py`; the hand-back quotes both lines. At merge
-  the coordinator chains the revisions (the second to merge takes the first as its `down_revision`), sets `HEAD`,
-  regenerates `head.sql` once per merge batch and commits all three in the merge (`tests/db/test_migrations.py`: one
-  Alembic head).
+  to it (the offline schema tests in `tests/storage/` read that line). There is no schema dump to
+  write or to leave red (`head.sql` and `dump_schema.py` were deleted, owner decision 15 Dec 2026, plan 26 OQ-A); the
+  schema reference is the models and the migrations. At merge the coordinator chains the revisions (the second to merge
+  takes the first as its `down_revision`) and sets `HEAD` once (`tests/db/test_migrations.py`: one Alembic head).
 - **A new table** is added the way the last one was (`photo_face_traits`, migration `0085_culling_faces_and_focus`;
   `rg -l photo_face_traits src tests --glob '!src/db/migrations/**'` lists every place it had to appear): the model in
   `src/db/models/`, row security on `project_id` in the migration, its lines in `src/db/table_use.py` and
@@ -321,7 +315,7 @@ are merged (`cd68c2259a`, `4d37d52ec0`; the switch API is `src/services/curation
   (`src/domain/face_expressions.py`), `Face` (`faces`, `src/db/models/items.py`).
 - **Membership rule:** a face belongs to an item when the face box centre lies inside the item's detection box on the
   same photo. One statement per page in `faces.py`. The face rows are read by photo through the existing index
-  `ix_faces_photo_key` on `faces (photo_key)` (`engine/crates/op_db/schema/head.sql` [E]); a migration (reserved
+  `ix_faces_photo_key` on `faces (photo_key)` (`src/db/models/` and the migration that made it [E]); a migration (reserved
   revision `0105`, section 2) is needed only if the plan test shows that index is not used.
 - **Read first and cite:** PostgreSQL docs on row security (https://www.postgresql.org/docs/18/ddl-rowsecurity.html)
   and partial indexes (https://www.postgresql.org/docs/18/indexes-partial.html); the repo rules "Fail closed" and
@@ -519,7 +513,7 @@ says the review numbers "arrive with the review routes"); `wilson_interval` and 
   `PENDING_FEATURE` in `tests/storage/test_table_use_offline.py` (deleted: the guard refuses an entry that code
   has started to use); a migration (reserved revision `0104`, section 2) only if
   the plan test shows an index is needed (for example `(run_id, queue, decided_at)`), read first from
-  `engine/crates/op_db/schema/head.sql`, which today has only the unique constraint and
+  `src/db/models/` and its migration, which today have only the unique constraint and
   `ix_assist_loop_reviews_label_op_id` (the migration rule of section 2 applies); `tests/curation/cross_project_leak/_route_tables.py`
   and `_route_bodies.py` (the three routes); `contracts/` (`make contracts`); the tests below, which are new files
   under `tests/domain/`, `tests/curation/` and `tests/db/`, and `tests/live/test_live_assist_loop.py` (extended; it

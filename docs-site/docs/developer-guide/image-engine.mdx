@@ -28,8 +28,6 @@ is the crate map and the rules.
 | `op_storage` | Key layout (`store/projects/<n>/originals/<aa>/<sha256>`, derived files), landing zone, local read paths, streaming SHA-256, the durable object store (a directory or S3 through one `object_store` interface), derived-file cache, delete and erase primitives, reconcile listing, the person's own source buckets |
 | `op_local_file` | The key rule, the resolve that refuses any path leaving its root, and the content claim (size and `imohash`). Shared by the server and the engine, so the engine, which reads local files only, never links the object store |
 | `op_media` | Photo metadata: the `imohash` port, the ExifTool `-stay_open` pool, capture field mapping (checked against `contracts/json/capture_cases.json`), oriented size, motion photos, sidecars, tracks |
-| `op_db` | The database layer: a private pool, `project_tx` and `deployment_tx` (a repository call without a scope does not compile), the statement registry, the `LISTEN` connection, a session advisory lock, TLS, and a test harness that loads `schema/head.sql` |
-| `op_jobs` | The job runner in Rust: claim, lease, heartbeat, fencing, terminal states, exclusive groups, the periodic framework, on the existing `jobs` tables. It reads `contracts/json/job_kinds.json`. **Built and tested, not yet wired into a server role**: Celery runs every job today |
 | `op_config` | `OP_*` settings read through one `Env` snapshot, the retired-variable refusal (`contracts/json/retired_env.json`), the TLS provider |
 | `op_print` | The print PDF writer (krilla, with PDF/X-4 through lopdf): a `print_render/1` document and crop JPEGs become one PDF; binary `op-print` |
 | `op_phone_core`, `op_phone_ffi` | What the iPhone and Android apps share; see [Phone apps](./phone-dev.mdx) |
@@ -75,8 +73,7 @@ cargo deny check                  # licences and advisories
 ```
 
 Golden tests under `engine/crates/frame_engine/tests/` compare the engine's pixels and numbers against files
-produced by the generators `scripts/codegen/frame_engine_*_goldens.py`. Database-tier Rust tests
-(`op_db`, `op_jobs`) start a PostgreSQL container and load `engine/crates/op_db/schema/head.sql`. GPU parity
+produced by the generators `scripts/codegen/frame_engine_*_goldens.py`. GPU parity
 against a running engine is `tests/gpu` (`-m gpu`), see [Testing and gates](./testing.mdx).
 Use a per-lane `CARGO_TARGET_DIR` in a worktree and never install a toolchain inside it.
 

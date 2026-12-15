@@ -241,12 +241,12 @@ def test_the_fixture_workspace_follows_the_crate_table() -> None:
 @pytest.mark.parametrize(
     ('crate', 'dependency', 'kind'),
     [
-        ('op_config', 'op_db', None),
-        ('op_db', 'op_jobs', None),
-        ('op_config', 'op_db', 'dev'),
-        ('op_jobs', 'op_storage', 'build'),
-        ('frame_engine', 'op_db', None),
-        ('op_jobs', 'frame_engine', None),
+        ('op_config', 'op_storage', None),
+        ('op_storage', 'op_ingest', None),
+        ('op_config', 'op_storage', 'dev'),
+        ('op_media', 'op_storage', 'build'),
+        ('frame_engine', 'op_media', None),
+        ('op_media', 'frame_engine', None),
         ('libraw_sys', 'op_local_file', None),
         ('libraw_sys', 'op_config', 'build'),
     ],
@@ -291,14 +291,14 @@ def test_a_crate_named_in_another_rows_set_must_exist_too(
 def test_an_external_package_of_the_same_name_is_not_a_workspace_dependency() -> None:
     metadata = _metadata()
     package = next(p for p in metadata['packages'] if p['name'] == 'op_config')
-    package['dependencies'].append({'name': 'op_db', 'kind': None, 'path': None})
+    package['dependencies'].append({'name': 'op_storage', 'kind': None, 'path': None})
     assert guard.crate_violations(metadata) == []
 
 
 def test_the_crate_rule_reads_a_metadata_file(tmp_path: Path) -> None:
     assert guard.main(['--crates', '--metadata', str(_METADATA)]) == 0
     metadata = _metadata()
-    _add_dependency(metadata, 'op_config', 'op_db')
+    _add_dependency(metadata, 'op_config', 'op_storage')
     bad = tmp_path / 'metadata.json'
     bad.write_text(json.dumps(metadata), encoding='utf-8')
     assert guard.main(['--crates', '--metadata', str(bad)]) == 1
@@ -364,7 +364,6 @@ def test_the_allowed_externals_pass(tmp_path: Path) -> None:
             # The crates that open a library at run time (nvJPEG, NVDEC, TensorRT).
             'gpu_trt': ['libloading', 'thiserror', 'tracing'],
             'gpu_video': ['libloading', 'cudakit'],
-            'op_db': ['tokio-postgres', 'tokio-postgres-rustls', 'deadpool-postgres'],
         },
     )
     assert guard.external_violations(metadata) == []
@@ -394,8 +393,8 @@ def test_the_allowed_externals_pass(tmp_path: Path) -> None:
         ('frame_engine', 'cudakit-build'),
         # The xtask reaches libnvrtc through cudakit, never through upstream cudarc.
         ('xtask', 'cudarc'),
-        # op_db is the one Rust PostgreSQL client.
-        ('op_jobs', 'tokio-postgres'),
+        # No crate is a Rust PostgreSQL client.
+        ('op_media', 'tokio-postgres'),
         ('op_ingest', 'tokio-postgres-rustls'),
         ('op_api', 'deadpool-postgres'),
     ],

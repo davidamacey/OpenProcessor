@@ -8,8 +8,8 @@ release stands and proves the way up:
 
 1. Upgrading an empty database to the release's head revision (``released_revisions.RELEASES``) builds the
    schema the release shipped: its tables, check constraints (every closed list) and indexes equal the dump the
-   release committed (``tests/db/released_schemas/<tag>.sql``, ``engine/crates/op_db/schema/head.sql`` of the
-   tag, byte for byte; ``tests/storage/test_released_revisions.py`` pins its SHA-256). The released revisions are checksummed (``released_revisions.txt``) and read nothing from live
+   release committed (``tests/db/released_schemas/<tag>.sql``, the ``pg_dump`` of the
+   tag's head, byte for byte; ``tests/storage/test_released_revisions.py`` pins its SHA-256). The released revisions are checksummed (``released_revisions.txt``) and read nothing from live
    application code (``tests/storage/test_released_revisions_self_contained.py``); this comparison proves it end to
    end, on the schema the revisions build.
 2. That database, with the closed lists the release shipped (read from the dump, which is what the released revisions build) and

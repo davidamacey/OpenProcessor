@@ -103,7 +103,7 @@ job runner reads the same table.
 | A core route | `src/routers/<capability>.py`, then its service in `src/services/` |
 | A curation route | `src/routers/curation/<name>.py` and `src/services/curation/` |
 | A library feature | `src/routers/curation/library_*.py`, `src/services/library/`, `src/tasks/library_*.py` |
-| A table or column | `src/db/models/`, a revision under `src/db/migrations/versions/`, then `engine/crates/op_db/schema/head.sql` (see [data model](./data-model.mdx)) |
+| A table or column | `src/db/models/`, a revision under `src/db/migrations/versions/` (see [data model](./data-model.mdx)) |
 | A claim kind or fold rule | `src/domain/claim_kinds.py`, `claim_payloads.py`, `fold*.py` |
 | An engine plan field | `src/domain/frame_engine_wire.py`, `engine/crates/frame_engine/src/wire/`, `contracts/json/frame_engine_v1.json` |
 | A setting | `src/config/`, `env.template`, the [configuration pages](../configuration/basic.mdx) |

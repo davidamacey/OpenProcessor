@@ -146,14 +146,13 @@ def test_lz4_statements_per_method_and_refusal() -> None:
 
 
 def test_lz4_columns_exist_in_the_schema() -> None:
-    from pathlib import Path
+    from sqlalchemy.dialects.postgresql import JSONB
 
-    schema = (
-        Path(__file__).resolve().parents[2] / 'engine/crates/op_db/schema/head.sql'
-    ).read_text()
+    from src.db import models
+
+    tables = models.ClaimKindRow.metadata.tables
     for table, column in r.LZ4_COLUMNS:
-        body = schema.split(f'CREATE TABLE public.{table} (', 1)[1].split('\n);', 1)[0]
-        assert f'    {column} jsonb' in body
+        assert isinstance(tables[table].c[column].type, JSONB), (table, column)
 
 
 def test_sample_repeat() -> None:

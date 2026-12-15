@@ -26,14 +26,14 @@ report-skipped = "all"
 
 # The profiles of the other Rust tiers of the test round (scripts/test/tiers.toml; plan 20 decision 7). Each one writes
 # its JUnit file with the ignored and skipped tests listed (https://nexte.st/docs/machine-readable/junit/), so the
-# verdict compares what nextest listed with what it ran; the card and database profiles run one test at a time.
+# verdict compares what nextest listed with what it ran; the card profiles run one test at a time.
 
 [profile.host]
-# Every test of the all-features CPU archive that no feature tier owns: the sets of the profiles db, host-data,
+# Every test of the all-features CPU archive that no feature tier owns: the sets of the profiles host-data,
 # s3-tests and stack-tests below, written the same here (nextest has no shared filterset), are left to them. The device
 # tests are all #[ignore]d (scripts/codegen/check_device_tests.py), so this tier lists them as skipped and never runs
 # them; the device runner runs them (profile gpu-device).
-default-filter = 'not (((package(op_db) | package(op_jobs)) & (test(/^db_proofs::/) | test(/^db_tier::/) | (binary(tls_handshake) & test(/^database::/)))) | ((package(op_media) & binary(exiftool_inputs)) | (package(op_api) & test(a_real_raw_keeps_its_embedded_jpeg_under_its_content_once))) | (package(op_storage) & binary(store) & test(/^s3_tests::/)) | (package(op_engine_client) & test(/^native_engine::/)))'
+default-filter = 'not (((package(op_media) & binary(exiftool_inputs)) | (package(op_api) & test(a_real_raw_keeps_its_embedded_jpeg_under_its_content_once))) | (package(op_storage) & binary(store) & test(/^s3_tests::/)) | (package(op_engine_client) & test(/^native_engine::/)))'
 slow-timeout = { period = "120s", terminate-after = 10 }
 failure-output = "immediate-final"
 
@@ -51,19 +51,6 @@ slow-timeout = { period = "120s", terminate-after = 10 }
 failure-output = "immediate-final"
 
 [profile.host-data.junit]
-path = "junit.xml"
-store-success-output = true
-store-failure-output = true
-report-skipped = "all"
-
-[profile.db]
-# Only the tests the `db` cargo feature adds (they start PostgreSQL in a container); the rest of the packages runs in tier rust-host.
-default-filter = '(package(op_db) | package(op_jobs)) & (test(/^db_proofs::/) | test(/^db_tier::/) | (binary(tls_handshake) & test(/^database::/)))'
-test-threads = 1
-slow-timeout = { period = "120s", terminate-after = 10 }
-failure-output = "immediate-final"
-
-[profile.db.junit]
 path = "junit.xml"
 store-success-output = true
 store-failure-output = true

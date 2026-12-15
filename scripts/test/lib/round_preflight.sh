@@ -47,7 +47,7 @@ pf_tools() {
     for t in docker jq python3 timeout taskset rg ss curl; do pf_tool "$t"; done
     docker compose version > /dev/null 2>&1 || pf_fail "docker compose is not available"
     for t in cargo cargo-nextest; do
-        pf_tool "$t" rust-db rust-host rust-host-data rust-s3 rust-stack rust-gpu-device py-native
+        pf_tool "$t" rust-host rust-host-data rust-s3 rust-stack rust-gpu-device py-native
     done
     local want have
     want=$(sed -n 's/^nextest-version *= *"\(.*\)"/\1/p' "$ROOT/engine/.config/nextest.toml" 2> /dev/null)
@@ -265,7 +265,7 @@ pf_scripts() {
 # The nextest profiles the selected Rust tiers run exist, with a JUnit path and report-skipped = "all", and the cargo
 # features they build exist (cargo metadata, https://doc.rust-lang.org/cargo/commands/cargo-metadata.html).
 pf_nextest() {
-    pf_tier_selected_any rust-db rust-host rust-host-data rust-s3 rust-stack rust-gpu-device || return 0
+    pf_tier_selected_any rust-host rust-host-data rust-s3 rust-stack rust-gpu-device || return 0
     local tier select profile
     while IFS= read -r tier; do
         [[ $(tier_get "$tier" kind) == nextest ]] && tier_selected "$tier" && [[ -n $(tier_track "$tier") ]] || continue

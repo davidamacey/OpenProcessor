@@ -70,11 +70,6 @@ _nextest() {
         --extract-to "$extract" --extract-overwrite --profile "$profile" --no-fail-fast
 }
 
-tier_rust_db() {
-    _nextest cpu db
-    junit_nextest db
-}
-
 tier_rust_host() {
     CUR_DIR="$ROOT/engine"
     step fmt 1800 cargo fmt --all -- --check
@@ -147,7 +142,6 @@ track_cpu_a() { tier_run py-offline; }
 track_cpu_b() {
     tier_run py-db
     tier_run py-db-events
-    tier_run rust-db
 }
 track_cpu_c() {
     tier_run precommit

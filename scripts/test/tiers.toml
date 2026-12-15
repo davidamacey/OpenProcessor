@@ -66,17 +66,6 @@ junit = "py-db-events.xml"
 covers_hooks = []
 
 [[tier]]
-name = "rust-db"
-kind = "nextest"
-select = "profile=db features=op_db/db,op_jobs/db"
-paths = ["engine/"]
-round = "cpu-b"
-ci = "ci.yml#rust-db"
-needs = ["archive:cpu", "archive:postgres-image"]
-junit = "rust-db.xml"
-covers_hooks = []
-
-[[tier]]
 name = "db-scale"
 kind = "script"
 select = "all"

@@ -1,5 +1,5 @@
 """Revision 0070_transcript_link_key rendered to SQL with no database: ``deployment_settings`` accepts the key of the
-OpenTranscribe link, the model and the schema snapshot hold the same list, and the downgrade puts the 0060 list back
+OpenTranscribe link, the model holds the same list, and the downgrade puts the 0060 list back
 after deleting the derived row. A server's answer is in ``tests/db/test_transcript_link_key_migration.py`` (pending
 the wave run)."""
 
@@ -7,8 +7,6 @@ from __future__ import annotations
 
 import importlib
 import io
-import re
-from pathlib import Path
 
 from alembic.migration import MigrationContext
 from alembic.operations import Operations
@@ -20,7 +18,6 @@ from src.services.library.video.transcript_link import LINK_KEY
 
 
 MODULE = 'src.db.migrations.versions.0070_transcript_link_key'
-HEAD_SQL = Path(__file__).resolve().parents[2] / 'engine/crates/op_db/schema/head.sql'
 
 
 def _render(name: str) -> str:
@@ -47,17 +44,6 @@ def test_the_key_is_the_one_the_sweep_writes() -> None:
 def test_the_model_holds_exactly_the_list_the_revision_makes() -> None:
     assert tuple(DEPLOYMENT_SETTING_KEYS) == apply.KEYS_0070
     assert (*apply_0060.KEYS_0060, 'opentranscribe_link') == apply.KEYS_0070
-
-
-def test_the_schema_snapshot_holds_the_same_list() -> None:
-    text = HEAD_SQL.read_text(encoding='utf-8')
-    (found,) = re.findall(
-        r'CONSTRAINT ck_deployment_settings_key CHECK \(\(key = ANY \(ARRAY\[(.*?)\]\)\)\)', text
-    )
-    assert re.findall(r"'([a-z_]+)'::text", found) == list(apply.KEYS_0070)
-    # The snapshot follows the head, so it holds 0070 once its revision is 0070 or later.
-    (revision,) = re.findall(r'\A-- alembic revision: (\d{4})_', text)
-    assert int(revision) >= 70
 
 
 def test_the_upgrade_swaps_the_check_for_the_wider_list_and_validates_it() -> None:

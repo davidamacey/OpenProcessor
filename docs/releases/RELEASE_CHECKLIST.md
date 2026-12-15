@@ -149,7 +149,6 @@ shared host lock and cap `-n` when other sessions are running; `uptime` shows th
 | `ci.yml` `coverage` | combine the offline and the db coverage files, then `coverage report --fail-under=80` |
 | `ci.yml` `families` | `$PY tests/_ultralytics_weights.py fetch`, then `$PY -m pytest tests/ -q -m families --no-cov` (network) |
 | `ci.yml` `native` | in `engine/`: `cargo fmt --all -- --check`; `cargo clippy --workspace --all-targets --locked -- -D warnings`; `RUSTDOCFLAGS='-D warnings' cargo doc --workspace --no-deps --locked`; `cargo test --workspace --locked`; `cargo deny check licenses bans sources`; `cargo shear --deny-warnings --locked`; `cargo deny check advisories` (network); `cargo build --workspace --release --locked`; then `$PY -m pytest tests/ -q --no-cov -m native` (path-wide). `scripts/dev/native_cargo.sh` is the wrapper the hooks use; take a per-lane `CARGO_TARGET_DIR`. |
-| `ci.yml` `rust-db` | `docker build -t openprocessor-postgres:test docker/postgres` (or `make postgres-image`), then in `engine/`: `cargo nextest run -p op_db -p op_jobs --features op_db/db,op_jobs/db --profile db --locked`; needs Docker |
 | `ci.yml` `rust-s3` | a Silo S3 server from the image of `docker/test/compose.s3.yml` with a bucket, `AWS_*`, `OP_TEST_S3_ENDPOINT` and `OP_TEST_S3_BUCKET` set, then in `engine/`: `cargo nextest run -p op_storage --features op_storage/s3-tests --profile s3-tests --locked` |
 | `ci.yml` `pre-commit` | `.venv/bin/pre-commit run --all-files` with `SKIP=cargo-fmt,cargo-clippy,cargo-doc,cargo-test,cargo-deny,cargo-deny-advisories,cargo-shear` (the cargo hooks are the `native` job), then `.venv/bin/pre-commit run --all-files --hook-stage pre-push`; needs `go`, `golangci-lint`, `hadolint`, `actionlint`, `shellcheck`, `shfmt` and Docker |
 | `ci.yml` `changelog` | `CHANGELOG.md` must be in the diff when `src/ scripts/ docker/ export/ models/` change |
@@ -233,8 +232,9 @@ shared host lock and cap `-n` when other sessions are running; `uptime` shows th
     to 0071..0082 after 0.7.0 shipped 0069 and 0070). Then mark the release's revisions released:
     append the lines `python3 scripts/db/released_revisions.py <revision> ...` prints to
     `src/db/migrations/released_revisions.txt`, add the tag and its head revision to `RELEASES` in
-    `scripts/db/released_revisions.py`, and copy the tag's `engine/crates/op_db/schema/head.sql` to
-    `tests/db/released_schemas/<tag>.sql` (`tests/db/test_upgrade_from_release.py` upgrades from it;
+    `scripts/db/released_revisions.py`, and write the tag's schema dump to
+    `tests/db/released_schemas/<tag>.sql` (the `-- alembic revision: <head>` line, then `pg_dump --schema-only
+    --no-owner --no-privileges` of a database migrated to the tag's head, run as `op_super`; take it from the tag's `db-migrate`d stack) (`tests/db/test_upgrade_from_release.py` upgrades from it;
     `released_revisions.py --check` pins its SHA-256). Finally run
     `python3 scripts/release/check_release_ancestry.py --rev <branch>` on each branch: it exits 1 while the latest
     `v*` tag is not an ancestor. The `pre-push` hook `release-ancestry` refuses a push to `int/*` that fails it,

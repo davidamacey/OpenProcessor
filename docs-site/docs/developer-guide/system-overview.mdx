@@ -80,7 +80,7 @@ The full per-service table with ports and profiles is
 
 | State | Where | Notes |
 |---|---|---|
-| Everything relational: projects, classes, claims, item and photo state, jobs, users, shares, backup runs | PostgreSQL, schema head `0068_plate_line_search` | [The data model](./data-model.mdx); one dump at `engine/crates/op_db/schema/head.sql` |
+| Everything relational: projects, classes, claims, item and photo state, jobs, users, shares, backup runs | PostgreSQL, schema head `0068_plate_line_search` | [The data model](./data-model.mdx) |
 | Vectors | `vec.v<lock_key>_<target>_<space>` tables, VectorChord `vchordrq` index | One table per embedding space |
 | Photo files | the store volume (`openprocessor-store`), or an S3 bucket | Keys are `store/projects/<n>/originals/<aa>/<sha256>`, derived files under `derived/`; rows hold keys, never absolute paths (`src/domain/storage_keys.py`, `engine/crates/op_storage/`) |
 | Landing zone | the same file system as the store | Uploads land here, the engine reads them by key, then the original is kept |
