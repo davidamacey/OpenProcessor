@@ -6,6 +6,7 @@
  * are the generated `contracts/ts/libraryWire.ts`.
  */
 import { apiFetch, qs, scoped } from '$lib/api';
+import type { TextMatch } from '$lib/types_itemFilter';
 import type {
   Vehicle,
   VehicleMap,
@@ -18,7 +19,7 @@ import type {
 const id = encodeURIComponent;
 
 /** How the plate typed matches: the whole plate, a part of it, or with up to two wrong characters. */
-export type VehicleMatch = 'exact' | 'fragment' | 'fuzzy';
+export type VehicleMatch = TextMatch;
 export type SightingOrder = 'newest' | 'oldest';
 
 /** Vehicles come in pages of this many. */
