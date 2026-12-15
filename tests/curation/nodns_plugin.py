@@ -1,23 +1,25 @@
-"""pytest plugin for the DNS-failing run of the selection-path tests: makes
-``socket.getaddrinfo`` raise (NODNS=gaierror) or return nothing (NODNS=empty), and reports the most
-sleep any one test asked for (``MAX_SLEEP_S <seconds>``). A retry loop against an unreachable address
+"""pytest plugin for the DNS-failing run of the selection-path tests: runs every test of the session once per
+mode, with ``socket.getaddrinfo`` raising (``gaierror``) or returning nothing (``empty``), and reports the most
+sleep any one test asked for in each mode (``MAX_SLEEP_S <mode> <seconds>``). One process covers both modes:
+the whole tests/ configuration loads once, not once per mode. A retry loop against an unreachable address
 backs off by sleeping; the requested time is the same on a quiet and a loaded host, which a measured
 duration is not."""
 
 import asyncio
-import os
 import socket
 import time
 
 import pytest
 
 
-mode = os.environ.get('NODNS', 'gaierror')
-asked = {'now': 0.0, 'most': 0.0}
+MODES = ('gaierror', 'empty')
+current = {'mode': MODES[0]}
+asked = {'now': 0.0}
+most = dict.fromkeys(MODES, 0.0)
 
 
 def _fail(*a, **k):
-    if mode == 'empty':
+    if current['mode'] == 'empty':
         return []
     raise socket.gaierror(-2, 'Name or service not known')
 
@@ -42,12 +44,14 @@ time.sleep = _counted_sleep
 asyncio.sleep = _counted_async_sleep
 
 
-@pytest.fixture(autouse=True)
-def _count_sleep():
+@pytest.fixture(autouse=True, params=MODES)
+def _dns_mode_and_sleep(request):
+    current['mode'] = request.param
     asked['now'] = 0.0
     yield
-    asked['most'] = max(asked['most'], asked['now'])
+    most[request.param] = max(most[request.param], asked['now'])
 
 
 def pytest_terminal_summary(terminalreporter):
-    terminalreporter.write_line(f'MAX_SLEEP_S {asked["most"]:.2f}')
+    for name in MODES:
+        terminalreporter.write_line(f'MAX_SLEEP_S {name} {most[name]:.2f}')
