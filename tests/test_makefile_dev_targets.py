@@ -9,6 +9,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from _make_tree import dry_run, make_tree
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -54,11 +55,12 @@ def test_every_makefile_variable_is_defined() -> None:
 def test_dev_targets_run_docker_compose_with_the_dev_overlay(target: str, tail: str) -> None:
     lines = [ln for ln in _dry_run(target).splitlines() if 'compose' in ln and ln.endswith(tail)]
     assert lines, target
-    assert lines[-1].startswith('docker compose -f docker-compose.yml -f docker-compose.dev.yml')
+    assert lines[-1].startswith(
+        'docker compose -f ./docker-compose.yml -f ./deploy/compose/docker-compose.dev.yml'
+    )
 
 
-def test_dev_targets_load_the_data_dir_overlay_when_op_data_dir_is_set() -> None:
-    import os
-
-    out = _dry_run('dev-down', env={**os.environ, 'OP_DATA_DIR': '/srv/x'})
-    assert '-f docker-compose.data-dir.yml' in out
+def test_dev_targets_load_the_data_dir_overlay_when_op_data_dir_is_set(tmp_path: Path) -> None:
+    out = dry_run(make_tree(tmp_path, 'OP_DATA_DIR=/srv/x\n'), 'dev-down')
+    assert '-f ./deploy/compose/docker-compose.data-dir.yml' in out
+    assert '-f deploy/compose/docker-compose.gpu-arbiter.yml' in out
