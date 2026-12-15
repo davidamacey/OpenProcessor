@@ -44,7 +44,6 @@ if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
 
     from src.config.plate_text import PlateTextMode
-    from src.db.base import Base
     from src.db.repos.near_dup import PhotoGroup
 
 
@@ -362,11 +361,11 @@ def _any(column: Any, keys: Sequence[int]) -> Any:
     return column == any_(literal(list(keys), ARRAY(BigInteger)))
 
 
-def _family(model: type[Base], record: type[Any], *, skip: Iterable[str] = ()) -> Any:
+def _family(model: type[Any], record: type[Any], *, skip: Iterable[str] = ()) -> Any:
     """``SELECT item_key, <the record's columns> FROM <model>``."""
     skipped = set(skip)
     return select(
-        model.item_key,  # type: ignore[attr-defined]
+        model.item_key,
         *[getattr(model, f.name) for f in fields(record) if f.name not in skipped],
     )
 

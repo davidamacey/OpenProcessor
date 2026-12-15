@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import pytest
 from _events_support import count_events, count_global_events, seed_project
 
-from src.config.project_context import ProjectNotBound
+from src.config.project_context import ProjectNotBoundError
 from src.db.repos.events import EventPayloadTooLargeError, UnknownProjectError, insert_event
 from src.db.session import sync_project_tx, sync_session_factory
 from src.services.events import publish as publish_module
@@ -58,10 +58,10 @@ def test_a_global_publish_uses_the_global_channel(pg_env, broker) -> None:
 
 def test_an_unbound_publish_without_a_project_fails_closed(pg_env, broker, monkeypatch) -> None:
     def unbound():
-        raise ProjectNotBound
+        raise ProjectNotBoundError
 
     monkeypatch.setattr(publish_module, 'current_project', unbound)
-    with pytest.raises(ProjectNotBound):
+    with pytest.raises(ProjectNotBoundError):
         publish('crop.created', {})
 
 

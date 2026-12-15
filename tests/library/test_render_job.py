@@ -200,7 +200,7 @@ def world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, job_registry: Any) ->
         return set(keys) & state.eligible
 
     async def rules(_s: Any, _p: Any) -> Eligibility:
-        current_project()  # the real one reads the bound project's config: ProjectNotBound if unbound
+        current_project()  # the real one reads the bound project's config: ProjectNotBoundError if unbound
         if state.rules_unreadable:
             raise EligibilityError('the stored culling profile cannot be read')
         return state.rules

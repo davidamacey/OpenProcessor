@@ -15,6 +15,8 @@ from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import ARRAY, UUID, bindparam, text
 
+from src.db.driver_cursor import driver_cursor
+
 
 if TYPE_CHECKING:
     import uuid
@@ -87,13 +89,8 @@ async def replace_all(
     transaction; the rows copied. ``rows`` is read lazily and off the event loop, so the file is never held
     in memory."""
     await session.execute(_DELETE_ALL)
-    connection = await session.connection()
-    raw = await connection.get_raw_connection()
     copied = 0
-    async with (
-        raw.driver_connection.cursor() as cursor,  # type: ignore[union-attr]
-        cursor.copy(COPY_POINTS) as copy,
-    ):
+    async with driver_cursor(session) as cursor, cursor.copy(COPY_POINTS) as copy:
         async for row in rows:
             await copy.write_row(row)
             copied += 1

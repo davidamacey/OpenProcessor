@@ -16,7 +16,7 @@ import numpy as np
 import pytest
 from tritonclient.utils import InferenceServerException
 
-from src.clients.pe_encoder import PEEncoder, TextModelNotReady
+from src.clients.pe_encoder import PEEncoder, PETextModelNotReadyError
 from src.clients.pe_text_backends import PE_TEXT_OUTPUT, TritonTextBackend
 from src.utils.retry import RetryExhaustedError
 
@@ -90,5 +90,5 @@ def test_a_goaway_on_the_readiness_check_does_not_make_the_text_model_not_ready(
 
 def test_a_readiness_check_that_fails_twice_is_not_ready() -> None:
     client = _Client(failures=2)
-    with pytest.raises(TextModelNotReady):
+    with pytest.raises(PETextModelNotReadyError):
         _encoder(client)._triton_backend()

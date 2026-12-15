@@ -9,8 +9,10 @@ point (``src/app/lifespan.py``'s lifespan, ``scripts/curation/worker/__main__.py
 ``scripts/curation/bakeoff/bakeoff_runner.py`` ``main()``), raises
 ``RuntimeError`` naming the replacement for every retired name still set.
 
-The table lists only names retired since the file-and-search-index stack ended (the 0.6.0 names
-were dropped with the 0.6.0 upgrade code, owner decision of 15 Nov 2026).
+The table lists only names that 0.7.0 still accepted: an upgrade starts from 0.7.0, which already refused every
+older retired name, so those are not repeated (the 0.6.0 names were dropped with the 0.6.0 upgrade code, owner
+decision of 15 Nov 2026). The one older name kept, ``OP_FRAME_ENGINE_SWITCH_INTERVAL_MS``, is also refused by the
+frame engine's own settings.
 
 ``python -m src.config.retired_env`` is the same check as a command: it prints the refusal on stderr
 and exits ``EX_CONFIG`` (78), or exits 0. The combined container runs it as the s6 oneshot
@@ -36,94 +38,18 @@ EX_CONFIG: Final = os.EX_CONFIG
 # Old name -> new name. A value starting with ``removed:`` marks a setting
 # with no one-to-one replacement and says what to use instead.
 _REMOVED = 'removed:'
-_FEATURE_OUTPUT_REMOVED = f'{_REMOVED} the profile feature_output field was removed'
 _DETECTOR_OUTPUT_REMOVED = (
     f'{_REMOVED} every detector answers fused rows; the suppression is set per model on the '
     'model routes'
 )
 RETIRED_ENV: dict[str, str] = {
-    'OP_DB_BACKUP_INTERVAL_H': (
-        f'{_REMOVED} the schedule is set per backup target on the Backup page'
-    ),
-    'OP_DB_BACKUP_DIR': 'OP_BACKUP_DIR',
-    'OP_DB_BACKUP_KEEP': (f'{_REMOVED} retention is set per backup target on the Backup page'),
-    'OP_MAX_REFINE_MEMBERS': (
-        f'{_REMOVED} the per-cluster AHC refine is gone; the assist loop splits a node itself'
-    ),
-    'OP_PE_TEXT_BACKEND': (
-        f'{_REMOVED} the PE text tower runs on Triton only; OP_PE_TEXT_TRITON_MODEL names the model'
-    ),
-    'OP_PE_TEXT_ONNX_PATH': (
-        f'{_REMOVED} the PE text tower runs on Triton only; there is no in-process ONNX backend'
-    ),
-    'OP_PE_TEXT_ORT_THREADS': (
-        f'{_REMOVED} the in-process ONNX Runtime session is gone; Triton sizes its own instances'
-    ),
-    'OP_CLUSTER_REFRESH_GROWTH_THRESHOLD': (
-        f'{_REMOVED} the growth rule is the cluster profile refresh.growth_threshold'
-    ),
-    'OP_CLUSTER_REFRESH_MAX_DEFERRAL_S': (
-        f'{_REMOVED} the deferral bound is the cluster profile refresh.max_deferral_s'
-    ),
-    'OP_CLUSTER_REFRESH_RETRY_BACKOFF_S': (
-        f'{_REMOVED} the retry backoff is the cluster profile refresh.retry_backoff_s'
-    ),
-    'OP_CLUSTER_REFRESH_AUTO_LABEL': (
-        f'{_REMOVED} the periodic refresh starts a cluster_run, never the auto-label job'
-    ),
-    'GEMMA_CROP_CACHE_DIR': f'{_REMOVED} derived files live in the store; there is no crop cache',
-    # The backbone embedding field and its dual-head export were removed.
-    'OP_BACKBONE_EMBEDDING_DIM': f'{_REMOVED} the backbone_embedding field no longer exists',
-    # DetectionProfile.feature_output went with the backbone embedding.
-    'OP_INGEST_PRIMARY_FEATURE_OUTPUT': _FEATURE_OUTPUT_REMOVED,
-    'OP_INGEST_SECONDARY_FEATURE_OUTPUT': _FEATURE_OUTPUT_REMOVED,
     'OP_INGEST_PRIMARY_DETECTOR_OUTPUT': _DETECTOR_OUTPUT_REMOVED,
     'OP_INGEST_SECONDARY_DETECTOR_OUTPUT': _DETECTOR_OUTPUT_REMOVED,
     'OP_REGION_DETECTION_DETECTOR_OUTPUT': _DETECTOR_OUTPUT_REMOVED,
-    'OP_REGION_DETECTION_FEATURE_OUTPUT': _FEATURE_OUTPUT_REMOVED,
-    # The open_vocab_drain job is exclusive per project, so no drain's pending stamp is ever reclaimed.
-    'OP_OPEN_VOCAB_STALE_S': f'{_REMOVED} one exclusive open_vocab_drain job takes every pending image',
-    # The trainer is a gpu_train queue consumer; the API asks the broker, not the Docker socket.
-    'OP_GPU_ARBITER_TRAINER_CONTAINER': (
-        f'{_REMOVED} the API finds the trainer as a consumer of the gpu_train queue'
-    ),
-    'OP_CROP_DUP_THRESHOLD': (
-        f'{_REMOVED} the bucketed near-duplicate scorer is gone; near duplicates are run-scoped '
-        'groups configured by a near_dup_profile'
-    ),
-    'OP_INGEST_GPU_MIN_MEGAPIXELS': (
-        f'{_REMOVED} the frame engine decodes every image; OP_FRAME_ENGINE_MIN_MEGAPIXELS sets '
-        'where its nvJPEG route starts'
-    ),
-    'GPU_IMAGE_PREP_MODEL': (
-        f'{_REMOVED} the GPU decode is the frame-engine service; the API finds it at '
-        'OP_FRAME_ENGINE_URL'
-    ),
+    # Refused by the frame engine's own settings too (engine/crates/frame_engine/src/settings.rs), which
+    # reads the name to refuse it: the env-surface test tells a refused name from a setting by this table.
     'OP_FRAME_ENGINE_SWITCH_INTERVAL_MS': (
         f'{_REMOVED} the engine is native and has no interpreter lock to tune'
-    ),
-    'OP_INGEST_READ_THREADS': (
-        f'{_REMOVED} the front hashes a photo and the engine reads it by key; the API reads no photo file'
-    ),
-    'OP_SEARCH_IMAGE_MAX_PIXELS': (f"{_REMOVED} the engine's size limit answers the 413"),
-    'OP_INGEST_INFLIGHT_MB': (
-        f'{_REMOVED} the engine decodes every photo; the API holds no decoded pixels to bound'
-    ),
-    'OP_INGEST_GPU_DECODE': (
-        f'{_REMOVED} the frame engine decodes every photo; the API has no host stage to fall back to'
-    ),
-    # The tmpfs crop cache is gone: the engine writes crops and thumbnails into the store.
-    'OP_CROP_CACHE_DIR': f'{_REMOVED} derived files live in the store; there is no crop cache',
-    'OP_CROP_CACHE_MAX_BYTES': f'{_REMOVED} derived files live in the store; there is no crop cache',
-    # The ocr_pipeline model is gone: the text runs on the engine's own OCR models.
-    **dict.fromkeys(
-        ('OCR_PIPELINE_MODEL', 'OP_REGION_DETECTION_OCR_PIPELINE_MODEL'),
-        f'{_REMOVED} the text runs on the frame engine; no OCR pipeline model is served',
-    ),
-    # One preload list and one on-demand switch replace the ingest profile and its two overlay files.
-    'OP_LOAD_PROFILE': (
-        f'{_REMOVED} OP_MODEL_PRELOAD lists the models the engine loads at start and '
-        'OP_MODEL_ON_DEMAND=true loads every other model on first use'
     ),
     # The native frame engine serves the models: Triton, its image, its ports and its settings are gone.
     'OP_TRITON_PRELOAD': 'OP_MODEL_PRELOAD',
@@ -133,7 +59,7 @@ RETIRED_ENV: dict[str, str] = {
     'TRITON_GPU_ID': 'FRAME_ENGINE_GPU_ID',
     'OP_HOME_TRITON_MEM_RESERVATION': 'OP_HOME_ENGINE_MEM_RESERVATION',
     **dict.fromkeys(
-        ('OP_TRITON_URL', 'TRITON_URL', 'TRITON_METRICS_URL'),
+        ('TRITON_URL', 'TRITON_METRICS_URL'),
         f'{_REMOVED} the models are served by the frame engine; OP_FRAME_ENGINE_URL is its address',
     ),
     'OP_TRITON_HTTP_URL': (
@@ -215,12 +141,6 @@ RETIRED_ENV: dict[str, str] = {
         f'{_REMOVED} the video tracker is one profile file; OP_VIDEO_TRACKER_PROFILE names a shipped '
         'profile or a file, and the shipped sort and previous profiles are the old sort tracker and '
         'previous tracking rules',
-    ),
-    # Accounts (chapter 13) replace the one shared nginx login in front of Cropwright.
-    **dict.fromkeys(
-        ('OP_CROPWRIGHT_BASIC_AUTH', 'OP_CROPWRIGHT_BASIC_AUTH_FILE'),
-        f'{_REMOVED} people sign in with an account; the shared basic-auth login is gone, and '
-        'the gateway sub-paths now need an admin sign-in',
     ),
 }
 

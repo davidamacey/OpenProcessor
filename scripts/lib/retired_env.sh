@@ -23,16 +23,7 @@ RETIRED_ENV_NAMES=(
 # Removed with no replacement of the same meaning: a value left in .env would look like a working
 # setting that does nothing. Each entry is NAME|what to do instead.
 RETIRED_REMOVED_ENV=(
-    "OP_INGEST_GPU_MIN_MEGAPIXELS|the frame engine decodes every image; OP_FRAME_ENGINE_MIN_MEGAPIXELS sets where its nvJPEG route starts"
     "OP_FRAME_ENGINE_SWITCH_INTERVAL_MS|the engine is native and has no interpreter lock to tune"
-    "OP_INGEST_READ_THREADS|the front hashes a photo and the engine reads it by key; the API reads no photo file"
-    "OP_SEARCH_IMAGE_MAX_PIXELS|the engine's size limit answers the 413"
-    "OP_INGEST_INFLIGHT_MB|the engine decodes every photo; the API holds no decoded pixels to bound"
-    "OP_INGEST_GPU_DECODE|the frame engine decodes every photo; the API has no host stage to fall back to"
-    "OP_CROP_CACHE_DIR|derived files live in the store; there is no crop cache"
-    "OP_CROP_CACHE_MAX_BYTES|derived files live in the store; there is no crop cache"
-    "OP_LOAD_PROFILE|OP_MODEL_PRELOAD lists the models the engine loads at start and OP_MODEL_ON_DEMAND=true loads every other model on first use"
-    "OP_TRITON_URL|the models are served by the frame engine; OP_FRAME_ENGINE_URL is its address"
     "TRITON_URL|the models are served by the frame engine; OP_FRAME_ENGINE_URL is its address"
     "TRITON_METRICS_URL|the models are served by the frame engine; OP_FRAME_ENGINE_URL is its address"
     "OP_TRITON_HTTP_URL|the engine has no HTTP model server; a promoted model is loaded through its repository calls at OP_FRAME_ENGINE_URL"
@@ -88,7 +79,6 @@ RETIRED_RENAMED_ENV=(
 # The removed names the upgrade deletes from an existing .env: each only configured a part that no
 # longer exists, so no value is lost. Every other removed name stays refused until the person decides.
 RETIRED_STRIPPED_ENV=(
-    OP_TRITON_URL
     TRITON_URL
     TRITON_METRICS_URL
     OP_TRITON_HTTP_URL

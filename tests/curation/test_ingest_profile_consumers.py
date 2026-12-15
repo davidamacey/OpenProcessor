@@ -229,10 +229,10 @@ def test_an_activation_whose_revision_cannot_be_read_fails_closed(world: Any) ->
 
 @pytest.mark.unbound
 def test_an_unbound_project_raises_instead_of_returning_the_env_profile() -> None:
-    from src.config.project_context import ProjectNotBound
+    from src.config.project_context import ProjectNotBoundError
     from src.services.curation.ingest_detector import project_ingest_profiles
 
-    with pytest.raises(ProjectNotBound):
+    with pytest.raises(ProjectNotBoundError):
         project_ingest_profiles()
 
 

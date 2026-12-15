@@ -9,7 +9,7 @@ VLM is unavailable), and the blocker is named so the client can say why it is no
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Literal
+from typing import Final, Literal, get_args
 
 
 LoopControlState = Literal[
@@ -24,6 +24,7 @@ LoopControlState = Literal[
     'cancelled',
     'interrupted',
 ]
+_STATES: Final[tuple[LoopControlState, ...]] = get_args(LoopControlState)
 ResumeBlocker = Literal['project_paused', 'vlm_unavailable']
 
 _LIVE = frozenset({'queued', 'running', 'pausing'})
@@ -46,7 +47,11 @@ class ControlFlags:
 def control_state(status: str, *, pause_requested: bool) -> LoopControlState:
     if status == 'running' and pause_requested:
         return 'pausing'
-    return status  # type: ignore[return-value]
+    for state in _STATES:
+        if state == status:
+            return state
+    msg = f'not an assist loop state: {status!r}'
+    raise ValueError(msg)
 
 
 def control_flags(

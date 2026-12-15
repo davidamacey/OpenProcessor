@@ -112,7 +112,7 @@ All of these are served back on `GET /curation/projects/{project}/ingest/config`
 Every photo of an ingest goes to the frame engine, which decodes it (nvJPEG for a
 baseline JPEG, the CPU inside the engine for any other image); while the engine is
 down the ingest answers 503 with `Retry-After`. The API never decodes a photo.
-`OP_INGEST_GPU_DECODE` is retired and refused at start. There is no size gate in the API; the engine's own gates are
+There is no size gate in the API; the engine's own gates are
 `OP_FRAME_ENGINE_MIN_MEGAPIXELS` and `OP_FRAME_ENGINE_MAX_MEGAPIXELS` (a larger photo decodes reduced, see
 `OP_FRAME_ENGINE_HOST_DECODE_MIB`).
 Every engine setting, what the 503 `engine_unavailable` answer means and what to look at when
@@ -262,7 +262,7 @@ Stored per-project packs are managed through the API; see
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `OP_PE_TEXT_TRITON_MODEL` | `pe_text_encoder` | The model name of the text tower on the frame engine. Text encoding runs on the engine only; `OP_PE_TEXT_BACKEND`, `OP_PE_TEXT_ONNX_PATH` and `OP_PE_TEXT_ORT_THREADS` are retired (the API refuses to start with one set) |
+| `OP_PE_TEXT_TRITON_MODEL` | `pe_text_encoder` | The model name of the text tower on the frame engine. Text encoding runs on the engine only |
 | `OP_SEMANTIC_SEARCH_ENABLED` | on | Text search; set `0` to turn it off. Served as `flags` on `GET .../methods` |
 | `OP_VIZ_PROJECTION_ENABLED`, `OP_SELECT_DIVERSE_ENABLED`, `OP_SCORES_ENABLED`, `OP_SCORES_SHADOW` | off | Feature flags (`1` to enable). Served as `flags` on `GET .../methods` |
 
@@ -270,7 +270,7 @@ Stored per-project packs are managed through the API; see
 
 | Group | Variables (defaults) |
 |---|---|
-| Item scores | `OP_SCORES_KNN_K` (10), `OP_SCORES_NPROBE` (8), `OP_CROP_DUP_THRESHOLD` (0.98) |
+| Item scores | `OP_SCORES_KNN_K` (10), `OP_SCORES_NPROBE` (8) |
 | Active-learning probe | `OP_PROBE_ACTIONABLE_MIN_CONFIDENCE` (0.5: a disagreeing probe below this confidence is never offered as a one-click fix) |
 | Diverse selection | `OP_SELECT_JOB_MAX_N` (200000), `OP_SELECT_MAX_N` (20000), `OP_SELECT_SYNC_MAX_OPS` (3000000), `OP_SELECT_CACHE_TTL_S` (600) |
 | Cluster refresh | `OP_CLUSTER_REFRESH_INTERVAL_S` (120; `0` removes the beat tick). The growth threshold, deferral and retry backoff are the `refresh` rule of the active cluster profile. A project turns automatic clustering off with the `clustering` stage of its processing choice |
@@ -314,7 +314,6 @@ See [Dataset import](../guides/dataset-import.mdx) and
 |---|---|
 | `OP_GPU_ALLOWED_IDS` | GPU ids training/bake-off jobs may target; empty = any |
 | `OP_GPU_ARBITER_CONTAINERS` | Containers stopped while a run holds GPUs and restarted after: `name` (only on multi-GPU claims) or `name@ids` with `/`-separated ids (e.g. `segmenter@0`) |
-| `OP_GPU_ARBITER_TRAINER_CONTAINER` | Trainer probed by preflight; defaults to `<project>-trainer`. Empty string skips the probe |
 | `OP_GPU_LABELS` | `id=label` pairs for `GET .../train/gpus` |
 | `OP_TRAIN_DEFAULT_GPUS` | Default `cuda_visible_devices` for new specs |
 | `OP_BAKEOFF_HOST_GPUS` | Host GPU ids the evaluator uses, to scope which containers a bake-off stops |

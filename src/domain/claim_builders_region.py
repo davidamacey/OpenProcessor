@@ -28,6 +28,7 @@ from src.domain.claim_payloads import (
     HoldoutFrozen,
     ItemDrawn,
     MachineClass,
+    Payload,
     RegionStatusSet,
 )
 from src.domain.claims import ClaimDraft, Subject
@@ -61,7 +62,7 @@ def _subject(view: ItemView, box_id: str, bbox: Box4) -> Subject:
 
 
 def _box_draft(
-    view: ItemView, box_id: str, bbox: Box4, kind: ClaimKind, payload: object, op_id: str | None
+    view: ItemView, box_id: str, bbox: Box4, kind: ClaimKind, payload: Payload, op_id: str | None
 ) -> ClaimDraft:
     return ClaimDraft(
         ActorKind.HUMAN,
@@ -69,7 +70,7 @@ def _box_draft(
         op_id,
         kind,
         _subject(view, box_id, bbox),
-        payload,  # type: ignore[arg-type]
+        payload,
     )
 
 

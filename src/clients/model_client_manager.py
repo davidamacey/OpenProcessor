@@ -26,7 +26,7 @@ from typing import Any
 import tritonclient.grpc as grpcclient
 import tritonclient.grpc.aio as grpcclient_aio
 
-from src.clients.model_pool import GRPC_CHANNEL_OPTIONS
+from src.clients.model_pool import CLOSE_ERRORS, GRPC_CHANNEL_OPTIONS
 from src.config.frame_engine import frame_engine_url
 
 
@@ -133,7 +133,7 @@ class ModelClientManager:
                 try:
                     client.close()
                     logger.debug(f'Closed sync client: {url}')
-                except Exception as e:
+                except CLOSE_ERRORS as e:
                     logger.warning(f'Error closing sync client {url}: {e}')
             cls._sync_clients.clear()
             logger.info('All sync Triton clients closed')
@@ -212,7 +212,7 @@ class ModelClientManager:
                 try:
                     await client.close()
                     logger.debug(f'Closed async client: {url}')
-                except Exception as e:
+                except CLOSE_ERRORS as e:
                     logger.warning(f'Error closing async client {url}: {e}')
             cls._async_clients.clear()
             logger.info('All async Triton clients closed')

@@ -10,7 +10,7 @@ from typing import Any
 import pytest
 
 from src.config.curation_accessors import base_curation_config
-from src.config.project_context import ProjectNotBound, bind_process_project, current_project
+from src.config.project_context import ProjectNotBoundError, bind_process_project, current_project
 from src.config.projects import ProjectRecord, resources_for_new
 from src.services.projects import registry as registry_mod, script_binding
 
@@ -87,7 +87,7 @@ def test_project_argument_defaults_to_env(monkeypatch: pytest.MonkeyPatch) -> No
 
 def test_default_binds_the_whole_process_from_the_registry(monkeypatch: pytest.MonkeyPatch) -> None:
     _serve(monkeypatch, [_record('default')])
-    with pytest.raises(ProjectNotBound):
+    with pytest.raises(ProjectNotBoundError):
         current_project()
     record = script_binding.bind_script_project('default')
     assert current_project().record.slug == 'default'
@@ -107,7 +107,7 @@ def test_unreadable_registry_refuses_to_bind(monkeypatch: pytest.MonkeyPatch) ->
     _serve(monkeypatch, [], down=True)
     with pytest.raises(SystemExit, match='cannot read the project registry'):
         script_binding.bind_script_project('default')
-    with pytest.raises(ProjectNotBound):
+    with pytest.raises(ProjectNotBoundError):
         current_project()
 
 

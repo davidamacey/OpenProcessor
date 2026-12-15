@@ -9,7 +9,7 @@ Every search runs against one *space* of the bound project's registry: the targe
 space unless ``space`` names another live one. ``fuse`` adds more spaces and merges the
 per-space rankings by reciprocal rank fusion (RRF); an item keeps the cosine ``semantic_score``
 of the first space that found it, and ``score_space`` names that space. A query vector made in
-another space than the one it searches is refused (``EmbeddingSpaceMismatch``).
+another space than the one it searches is refused (``EmbeddingSpaceMismatchError``).
 
 A query vector made by an encoder or the engine is made first; the database transaction opens
 after (no session is held across the call, LANE_RULES 3.10). The filter is the item filter of the

@@ -79,7 +79,7 @@ def _resolve_project(session: Session, project: uuid.UUID | str | None) -> uuid.
 def insert_event(
     session: Session,
     project: uuid.UUID | str | None,
-    type: str,  # noqa: A002  # the column's name; the signature is fixed by the job-runtime lane
+    event_type: str,
     payload: Mapping[str, Any],
     *,
     job_id: uuid.UUID | None = None,
@@ -93,7 +93,7 @@ def insert_event(
     project_id = _resolve_project(session, project)
     new_id = session.execute(
         insert(Event)
-        .values(project_id=project_id, job_id=job_id, type=type, payload=dict(payload))
+        .values(project_id=project_id, job_id=job_id, type=event_type, payload=dict(payload))
         .returning(Event.id)
     ).scalar_one()
     return InsertedEvent(id=new_id, project_id=project_id)
@@ -102,14 +102,14 @@ def insert_event(
 async def insert_event_async(
     session: AsyncSession,
     project: uuid.UUID | str | None,
-    type: str,  # noqa: A002  # the signature is fixed by the job-runtime lane
+    event_type: str,
     payload: Mapping[str, Any],
     *,
     job_id: uuid.UUID | None = None,
 ) -> InsertedEvent:
     """:func:`insert_event` for an ``AsyncSession``."""
     return await session.run_sync(
-        lambda sync: insert_event(sync, project, type, payload, job_id=job_id)
+        lambda sync: insert_event(sync, project, event_type, payload, job_id=job_id)
     )
 
 

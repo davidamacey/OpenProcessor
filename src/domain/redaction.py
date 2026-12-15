@@ -17,7 +17,7 @@ import hashlib
 import json
 import math
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Final, Literal, get_args
+from typing import TYPE_CHECKING, Final, Literal
 
 from src.domain.privacy_display import (
     Action,
@@ -25,6 +25,7 @@ from src.domain.privacy_display import (
     PrivacyValues,
     Subject,
     effective_action,
+    parse_action,
     share_file_action,
 )
 from src.domain.redaction_track import STYLE_OF_ACTION, Box, Kind, Style
@@ -155,10 +156,10 @@ def parse_styles(text: str) -> Styles:
     parts = dict(p.split('=', 1) for p in text.split(';') if '=' in p)
     if set(parts) != {'face', 'plate'} or text != f'face={parts["face"]};plate={parts["plate"]}':
         raise PrivacyRowError(f'not a canonical styles text: {text!r}')
-    actions = get_args(Action)
-    if parts['face'] not in actions or parts['plate'] not in actions:
+    face, plate = parse_action(parts['face']), parse_action(parts['plate'])
+    if face is None or plate is None:
         raise PrivacyRowError(f'not a canonical styles text: {text!r}')
-    return Styles(parts['face'], parts['plate'])  # type: ignore[arg-type]
+    return Styles(face, plate)
 
 
 @dataclass(frozen=True)

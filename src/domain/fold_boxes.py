@@ -9,7 +9,7 @@ shown, which is today's item lock expressed as data.
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, TypedDict
 
 from src.config.region_rejection import REJECT_REASON_HUMAN
 from src.config.region_state import RegionStatus
@@ -30,6 +30,42 @@ if TYPE_CHECKING:
     from src.domain.claims import Claim
     from src.domain.fold_state import FoldSettings
     from src.domain.results import ItemInputs, MachineBox
+
+
+class _BboxField(TypedDict):
+    bbox: Box4
+
+
+class _GeometryFields(_BboxField, total=False):
+    """The geometry-aspect fields of a :class:`BoxState`; the keys are its field names, typed as its fields."""
+
+    source: str | None
+    score: float | None
+    detector: str | None
+    detector_version: str | None
+    bbox_correct: bool | None
+    confidence: str | None
+    detected_at: str | None
+
+
+class _TextFields(TypedDict, total=False):
+    """The text-aspect fields of a :class:`BoxState`; the keys are its field names, typed as its fields."""
+
+    text: str | None
+    text_source: str | None
+    text_choice: str | None
+    text_confidence: float | None
+    text_disagreement: bool | None
+    text_fold: str | None
+    text_tier: str | None
+    text_reader: str | None
+    text_reader_version: str | None
+    text_conf_char_min: float | None
+    text_frame: str | None
+    text_frames: int | None
+    text_frames_agree: int | None
+    text_vote_id: str | None
+
 
 _ASPECT_STATE = {ClaimKind.BOX_CREATED, ClaimKind.BOX_STATE_SET}
 _ASPECT_GEOMETRY = {ClaimKind.BOX_CREATED, ClaimKind.BOX_MOVED}
@@ -114,7 +150,7 @@ def _state_fields(
 
 def _text_fields(
     machine: MachineBox | None, group: Sequence[Claim], settings: FoldSettings
-) -> dict[str, object]:
+) -> _TextFields:
     texts = [
         c
         for c in group
@@ -168,32 +204,36 @@ def _build_box(
         return None
     state, reason, _ = _state_fields(machine, group)
     geometry = _geometry_of(group)
-    fields: dict[str, object] = {}
+    fields: _GeometryFields
     if geometry is not None:
         payload = geometry.payload
-        fields.update(
-            bbox=_claimed_bbox(geometry),
-            source=_source_of(geometry.decider),
-            score=1.0,
-            detector=settings.human_detector_name,
-            detector_version=settings.human_detector_version,
-            bbox_correct=payload.bbox_correct if isinstance(payload, BoxMoved) else None,
-            confidence=None,
-            detected_at=geometry.at.isoformat(),
-        )
+        fields = {
+            'bbox': _claimed_bbox(geometry),
+            'source': _source_of(geometry.decider),
+            'score': 1.0,
+            'detector': settings.human_detector_name,
+            'detector_version': settings.human_detector_version,
+            'bbox_correct': payload.bbox_correct if isinstance(payload, BoxMoved) else None,
+            'confidence': None,
+            'detected_at': geometry.at.isoformat(),
+        }
     elif machine is not None:
-        fields.update(
-            bbox=machine.bbox,
-            source=machine.source,
-            score=machine.score,
-            detector=machine.detector,
-            detector_version=machine.detector_version,
-            bbox_correct=machine.bbox_correct,
-            confidence=machine.confidence,
-            detected_at=machine.detected_at,
-        )
+        fields = {
+            'bbox': machine.bbox,
+            'source': machine.source,
+            'score': machine.score,
+            'detector': machine.detector,
+            'detector_version': machine.detector_version,
+            'bbox_correct': machine.bbox_correct,
+            'confidence': machine.confidence,
+            'detected_at': machine.detected_at,
+        }
     else:
-        fields.update(bbox=group[-1].subject.bbox)
+        bbox = group[-1].subject.bbox
+        if bbox is None:
+            msg = f'box {box_id} has no machine box and its claims carry no geometry'
+            raise ValueError(msg)
+        fields = {'bbox': bbox}
     text = _text_fields(machine, group, settings)
     built = BoxState(
         box_id=box_id,
@@ -201,8 +241,8 @@ def _build_box(
         state=state,
         rejection_reason=reason,
         from_claims_only=machine is None,
-        **fields,  # type: ignore[arg-type]
-        **text,  # type: ignore[arg-type]
+        **fields,
+        **text,
     )
     return replace(
         built,

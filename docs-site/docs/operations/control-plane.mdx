@@ -81,8 +81,8 @@ queue. The server half of the commands is `scripts/backup/cli.py`; the shell hal
   folders; restore those to the same paths.
 - `backup init` makes `secrets/backup/local/repository_password` and `secrets/backup/verify_db_password` (32 random bytes,
   base64) before compose first runs, so Docker never creates them as folders; running it again changes nothing.
-- `OP_BACKUP_DIR` is the default place's folder; the installer's `--backup-dir DIR` (or `OP_BACKUP_DIR` in its environment) writes it to `.env`. `OP_DB_BACKUP_DIR` (renamed) and `OP_DB_BACKUP_KEEP` (retention is per
-  target) are refused at startup, as is `OP_DB_BACKUP_INTERVAL_H`. There is no schema downgrade: every upgrade takes a
+- `OP_BACKUP_DIR` is the default place's folder; the installer's `--backup-dir DIR` (or `OP_BACKUP_DIR` in its environment) writes it to `.env`. Retention and the schedule are set per backup target.
+  There is no schema downgrade: every upgrade takes a
   restore point first. See [Upgrade, repair and back up](upgrade-and-backup.mdx).
 
 ## Connection pooling

@@ -23,7 +23,7 @@ found in it by ``video_still_boxes``' primary key and ``ix_video_still_boxes_par
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Any, Final
 
 from sqlalchemy import bindparam, text
 from sqlalchemy.dialects.postgresql import ARRAY
@@ -37,7 +37,9 @@ if TYPE_CHECKING:
     import uuid
     from collections.abc import Mapping, Sequence
 
+    from sqlalchemy import Row
     from sqlalchemy.ext.asyncio import AsyncSession
+    from sqlalchemy.sql.elements import TextClause
 
 FRAMES_PER_PAGE: Final = 900
 """The most sampled frames one redaction answer covers (the longest video: plan 15 section 4.5, Q13)."""
@@ -219,9 +221,9 @@ async def video_rows(
 
 
 async def _boxes_by_photo(
-    session: AsyncSession, statement: object, params: Mapping[str, object]
+    session: AsyncSession, statement: TextClause, params: Mapping[str, object]
 ) -> dict[int, list[Box]]:
-    found = await session.execute(statement, dict(params))  # type: ignore[call-overload]
+    found = await session.execute(statement, dict(params))
     boxes: dict[int, list[Box]] = {}
     for row in found:
         boxes.setdefault(row.photo_key, []).append(_box(row.bbox))
@@ -256,13 +258,13 @@ async def photo_plates(
     )
 
 
-def _track(row: object) -> TrackRow:
-    boxes = row.sample_boxes  # type: ignore[attr-defined]
+def _track(row: Row[Any]) -> TrackRow:
+    boxes = row.sample_boxes
     return TrackRow(
-        row.photo_key,  # type: ignore[attr-defined]
-        row.track_no,  # type: ignore[attr-defined]
+        row.photo_key,
+        row.track_no,
         None if boxes is None else tuple(float(v) for v in boxes),
-        row.best_still_box_key,  # type: ignore[attr-defined]
+        row.best_still_box_key,
     )
 
 

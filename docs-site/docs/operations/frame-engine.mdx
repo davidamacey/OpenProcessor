@@ -223,19 +223,6 @@ On the API side the ingest has its own limits: `OP_MAX_INGEST_CONCURRENCY` (phot
 request, 16). See
 [Advanced configuration](../configuration/advanced.mdx).
 
-### Removed
-
-A removed variable left in `.env` stops `api` and the workers at start (the installer and CLI name
-the line to delete).
-
-| Removed | Use instead |
-|---|---|
-| `GPU_IMAGE_PREP_MODEL` | none: the decode is the `frame-engine` service; the API finds it at `OP_FRAME_ENGINE_URL` |
-| `OP_INGEST_GPU_MIN_MEGAPIXELS` | `OP_FRAME_ENGINE_MIN_MEGAPIXELS` (where the engine's nvJPEG route starts) |
-| `OP_INGEST_GPU_DECODE`, `OP_INGEST_INFLIGHT_MB` | none: the engine decodes every photo and the API holds no decoded pixels |
-| `OP_SEARCH_IMAGE_MAX_PIXELS` | none: the engine's size limit answers the 413 |
-| `OP_CROP_CACHE_DIR`, `OP_CROP_CACHE_MAX_BYTES` | none: derived files live in the store, there is no crop cache ([Derived files](#derived-files)) |
-
 ## Troubleshooting
 
 | You see | Look at |

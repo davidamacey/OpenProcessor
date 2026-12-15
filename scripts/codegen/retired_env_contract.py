@@ -8,7 +8,7 @@ listed name is set, with the same words ``reject_retired_env`` uses: ``<name> wa
 
 The file lists the names sorted, one object each:
 
-    {"name": "OP_TRITON_URL", "was": "renamed to TRITON_URL"}
+    {"name": "OP_TRITON_PRELOAD", "was": "renamed to OP_MODEL_PRELOAD"}
 
 ``--check`` exits 1 when the committed file differs from what the table renders (a pre-commit hook).
 

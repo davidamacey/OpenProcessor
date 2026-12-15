@@ -10,7 +10,7 @@ from _seed import make_project
 from sqlalchemy.exc import IntegrityError
 
 from src.db.repos.records import (
-    RecordRevisionConflict,
+    RecordRevisionConflictError,
     get_project_state,
     load_project_state,
     modify_project_state,
@@ -51,11 +51,11 @@ async def test_a_stale_revision_or_a_second_create_is_a_conflict(pg_env) -> None
         await put_project_state(
             session, project, 'region_dependency_health', {}, expected_revision=0
         )
-        with pytest.raises(RecordRevisionConflict):
+        with pytest.raises(RecordRevisionConflictError):
             await put_project_state(
                 session, project, 'region_dependency_health', {}, expected_revision=0
             )
-        with pytest.raises(RecordRevisionConflict):
+        with pytest.raises(RecordRevisionConflictError):
             await put_project_state(
                 session, project, 'region_dependency_health', {'x': 1}, expected_revision=5
             )

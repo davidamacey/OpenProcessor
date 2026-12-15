@@ -18,7 +18,6 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from src.clients.pe_encoder import PEEncoder
-from src.config.retired_env import RETIRED_ENV, reject_retired_env
 
 
 async def no_database():
@@ -61,7 +60,7 @@ def test_the_refusal_imports_no_torch_and_no_tokenizer_package() -> None:
         """
         import sys
 
-        from src.clients.pe_encoder import PEEncoder, TextModelNotReady
+        from src.clients.pe_encoder import PEEncoder, PETextModelNotReadyError
 
         class _Client:
             def is_model_ready(self, name):
@@ -71,7 +70,7 @@ def test_the_refusal_imports_no_torch_and_no_tokenizer_package() -> None:
         before = set(sys.modules)
         try:
             enc.warm_text_encoder()
-        except TextModelNotReady:
+        except PETextModelNotReadyError:
             pass
         else:
             raise SystemExit('warm-up must refuse')
@@ -89,15 +88,3 @@ def test_the_refusal_imports_no_torch_and_no_tokenizer_package() -> None:
         cwd=Path(__file__).resolve().parents[2],
     )
     assert done.returncode == 0, done.stdout + done.stderr
-
-
-@pytest.mark.parametrize(
-    'name', ['OP_PE_TEXT_BACKEND', 'OP_PE_TEXT_ONNX_PATH', 'OP_PE_TEXT_ORT_THREADS']
-)
-def test_the_retired_in_process_backend_settings_fail_at_startup(
-    monkeypatch: pytest.MonkeyPatch, name: str
-) -> None:
-    assert RETIRED_ENV[name].startswith('removed:')
-    monkeypatch.setenv(name, 'onnx')
-    with pytest.raises(RuntimeError, match=name):
-        reject_retired_env()

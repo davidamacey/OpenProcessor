@@ -1,4 +1,4 @@
-"""The producer: one message per enqueue, routed by the table, broker errors as QueueUnavailable."""
+"""The producer: one message per enqueue, routed by the table, broker errors as QueueUnavailableError."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from src.clients import task_queue
-from src.clients.task_queue import QueueUnavailable, UnknownTaskNameError, enqueue
+from src.clients.task_queue import QueueUnavailableError, UnknownTaskNameError, enqueue
 from src.config.queue import TaskQueues
 
 
@@ -70,7 +70,7 @@ def test_a_broker_error_raises_queue_unavailable(
     monkeypatch.setenv('OP_QUEUE_URL', 'redis://127.0.0.1:1/0')
     monkeypatch.setenv('OP_QUEUE_PASSWORD_FILE', str(password))
     task_queue.producer_app.cache_clear()
-    with pytest.raises(QueueUnavailable):
+    with pytest.raises(QueueUnavailableError):
         enqueue('op.infra.noop', job_id='job-3')
 
 

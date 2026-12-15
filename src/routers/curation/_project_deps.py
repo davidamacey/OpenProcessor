@@ -135,7 +135,7 @@ def install_project_exception_handlers(app: FastAPI) -> None:
     bug -> 500 ``internal_isolation_error`` (never partial data); an ingest profile the
     config store cannot confirm -> 503 ``config_store_unavailable``; a service's refusal
     (:class:`RequestRejectedError`) -> the status and body it carries."""
-    from src.config.project_context import ProjectNotBound
+    from src.config.project_context import ProjectNotBoundError
     from src.core.error_handlers import request_rejected_response
     from src.core.exceptions import RequestRejectedError
     from src.services.curation.ingest_detector import IngestProfileUnresolvedError
@@ -165,5 +165,5 @@ def install_project_exception_handlers(app: FastAPI) -> None:
 
     app.add_exception_handler(EmbeddingSpaceError, _embedding_space_refusal)
     app.add_exception_handler(IngestProfileUnresolvedError, _ingest_profile_unresolved)
-    app.add_exception_handler(ProjectNotBound, _isolation_error)
+    app.add_exception_handler(ProjectNotBoundError, _isolation_error)
     app.exception_handler(RequestRejectedError)(request_rejected_response)

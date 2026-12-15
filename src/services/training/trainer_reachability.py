@@ -33,7 +33,7 @@ if TYPE_CHECKING:
     from src.db.models.jobs import WorkerCapability
 
 INSPECT_TIMEOUT_S = 1.0
-BROKER_ERRORS = (task_queue.QueueUnavailable, KombuError, redis.RedisError, OSError)
+BROKER_ERRORS = (task_queue.QueueUnavailableError, KombuError, redis.RedisError, OSError)
 
 
 def _inspect_active_queues() -> dict[str, list[dict[str, Any]]] | None:

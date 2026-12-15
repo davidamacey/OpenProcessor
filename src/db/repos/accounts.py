@@ -35,6 +35,7 @@ from src.domain.account_records import (
 if TYPE_CHECKING:
     import datetime as dt
 
+    from sqlalchemy import ColumnExpressionArgument
     from sqlalchemy.ext.asyncio import AsyncSession
 
 PRUNE_BATCH = 5000
@@ -58,8 +59,8 @@ _USER_COLUMNS = (
 )
 
 
-async def _user(session: AsyncSession, where: object) -> UserRecord | None:
-    row = (await session.execute(select(*_USER_COLUMNS).where(where))).one_or_none()  # type: ignore[arg-type]
+async def _user(session: AsyncSession, where: ColumnExpressionArgument[bool]) -> UserRecord | None:
+    row = (await session.execute(select(*_USER_COLUMNS).where(where))).one_or_none()
     return None if row is None else UserRecord(**row._mapping)
 
 

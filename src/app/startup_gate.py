@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING
 from src.clients import task_queue
 from src.db.schema_check import (
     Clock,
-    ProbeFailed,
+    ProbeFailedError,
     check_control_plane,
     database_probe,
     wait_for_dependencies,
@@ -30,7 +30,7 @@ if TYPE_CHECKING:
 def _queue_probe() -> None:
     """The task queue answers. ``ping()`` reports a dead broker as False and never raises."""
     if not task_queue.ping():
-        raise ProbeFailed('broker did not answer')
+        raise ProbeFailedError('broker did not answer')
 
 
 def startup_probes() -> dict[str, Callable[[], None]]:

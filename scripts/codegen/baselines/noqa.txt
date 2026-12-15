@@ -1,15 +1,6 @@
 frontend/e2e/stubbed/test_bulk_ingest.py	1	in test_bulk_ingest.py: F401 shared stub set
 scripts/bench/vectordb/adapters/base.py	2	in base.py: B027 optional hook, empty by design
 src/app/factory.py	1	in factory.py: F401 import registers the metrics on the default registry
-src/clients/pe_encoder.py	1	in pe_encoder.py: N818 names the state, not an error class
-src/clients/task_queue.py	1	in task_queue.py: N818 name fixed by the job plan (02b section 2.2)
-src/config/project_context.py	1	in project_context.py: N818 name fixed by the projects plan (§2.4/§3.3)
-src/config/region_state.py	1	in region_state.py: UP042 (str, Enum) keeps str() and format() as Class.MEMBER; StrEnum would change both
-src/db/migrations/env.py	1	in env.py: F401 registers every table on Base.metadata
-src/db/repos/events.py	2	in events.py: A002 the column's name; the signature is fixed by the job-runtime lane; A002 the signature is fixed by the job-runtime lane
-src/db/repos/records.py	1	in records.py: N818 named for the condition, like the 409 it becomes
-src/db/schema_check.py	1	in schema_check.py: N818 a probe's verdict, not an error class
-src/domain/embedding_spaces.py	1	in embedding_spaces.py: N818 names the broken invariant, like the plan
 src/routers/curation/__init__.py	1	in __init__.py: F401 side-effect import
 src/routers/curation/_mounting.py	1	in _mounting.py: F401 registers /vlm/endpoints* on global_router
 src/routers/curation/export.py	1	in export.py: ARG001 kept for call-site parity with the reference handler
@@ -20,7 +11,6 @@ src/routers/curation/region_profiles.py	1	in region_profiles.py: E402,F401 botto
 src/routers/curation/train/catalog.py	1	in catalog.py: RUF001 intentional display glyph
 src/routers/embed.py	1	in embed.py: ARG001 parameter kept for the documented signature
 src/routers/search/__init__.py	4	in __init__.py: F401 importing the module registers its routes
-src/schemas/models.py	1	in models.py: UP042 (str, Enum) keeps str() and format() as Class.MEMBER; StrEnum would change both
 src/services/curation/axis_copy.py	1	in axis_copy.py: F401 import triggers the cascade detector env resolution
 src/services/curation/bulk_ingest/sender.py	1	in sender.py: ARG002 interface method; this implementation does not need the argument
 src/services/curation/edit_history.py	1	in edit_history.py: UP042 (str, Enum) keeps str() and format() as Class.MEMBER; StrEnum would change both

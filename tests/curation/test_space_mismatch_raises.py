@@ -1,6 +1,6 @@
 """A search names the space it searches and the space its vector was made in (ES-C2).
 
-A mismatch is a programming error and raises ``EmbeddingSpaceMismatch``; a matching query
+A mismatch is a programming error and raises ``EmbeddingSpaceMismatchError``; a matching query
 searches the vector table the registry names for the space, whatever that table is called.
 """
 
@@ -13,7 +13,7 @@ import numpy as np
 import pytest
 from _embedding_registry_fake import new_space
 
-from src.domain.embedding_spaces import EmbeddingSpaceMismatch, Target, require_query_space
+from src.domain.embedding_spaces import EmbeddingSpaceMismatchError, Target, require_query_space
 from src.services.curation import semantic_search
 from src.services.curation.semantic_search_run import QueryVector
 from tests.curation import search_fakes
@@ -43,12 +43,12 @@ async def _text(**kwargs: Any) -> dict[str, Any]:
 
 
 def test_an_item_query_of_another_space_raises() -> None:
-    with pytest.raises(EmbeddingSpaceMismatch):
+    with pytest.raises(EmbeddingSpaceMismatchError):
         require_query_space(OTHER_ITEM, 'pe_core_l14_336_v1')
 
 
 def test_a_box_query_of_another_space_raises() -> None:
-    with pytest.raises(EmbeddingSpaceMismatch):
+    with pytest.raises(EmbeddingSpaceMismatchError):
         require_query_space(OTHER_BOX, 'pe_core_l14_336_v1')
 
 
@@ -77,7 +77,7 @@ async def test_a_vector_of_the_wrong_space_reaching_the_search_raises(
         return {'pe_core_l14_336_v1': QueryVector('[0.1,0.2]', OTHER_ITEM.space_key)}
 
     monkeypatch.setattr(semantic_search, 'text_vectors', wrong_space)
-    with pytest.raises(EmbeddingSpaceMismatch):
+    with pytest.raises(EmbeddingSpaceMismatchError):
         await _text()
 
 

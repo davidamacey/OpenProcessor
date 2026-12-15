@@ -14,7 +14,7 @@ import pytest
 from fixtures.job_rows import make_project as make_job_project, sql
 from sqlalchemy import text
 
-from src.config.project_context import ProjectNotBound, bind_project
+from src.config.project_context import ProjectNotBoundError, bind_project
 from src.config.settings import TritonModelConfig
 from src.core.exceptions import RequestRejectedError
 from src.db.repos import embedding_spaces as repo
@@ -475,7 +475,7 @@ async def test_promote_when_built_with_no_bound_project_refuses_and_changes_noth
     pg, pg_env, catalog, job_env, producer, wakes, switching
 ) -> None:
     project, _slug = await _library_ready_to_flip(pg_env)
-    with pytest.raises(ProjectNotBound):
+    with pytest.raises(ProjectNotBoundError):
         await switch.promote_when_built(project)
     async with async_session_factory()() as session:
         assert set((await _primaries(session, project)).values()) == {'pe_core_l14_336_v1'}

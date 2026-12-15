@@ -25,6 +25,7 @@ from typing import TYPE_CHECKING
 
 from sqlalchemy import text
 
+from src.db.driver_cursor import driver_cursor
 from src.db.models.items import VectorGap
 from src.db.repos.embedding_spaces import SpaceRow, get_space
 from src.db.repos.upserts import upsert_distinct
@@ -160,9 +161,7 @@ def move_staging_sql(table: str) -> str:
 
 async def _copy_staged(session: AsyncSession, rows: Iterable[tuple[int, int, str]]) -> None:
     await session.execute(text(CREATE_STAGING))
-    connection = await session.connection()
-    raw = await connection.get_raw_connection()
-    async with raw.driver_connection.cursor() as cursor, cursor.copy(COPY_STAGING) as copy:  # type: ignore[union-attr]
+    async with driver_cursor(session) as cursor, cursor.copy(COPY_STAGING) as copy:
         for row in rows:
             await copy.write_row(row)
 

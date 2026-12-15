@@ -99,7 +99,7 @@ def bound_library(library_record: ProjectRecord) -> Iterator[ProjectRecord]:
 @pytest.fixture
 def job_registry(monkeypatch: pytest.MonkeyPatch, library_record: ProjectRecord) -> ProjectRecord:
     """The registry ``bound_job_project`` reads knows the library, so a handler that binds works and
-    one that does not still meets ``ProjectNotBound`` from the project config it reads."""
+    one that does not still meets ``ProjectNotBoundError`` from the project config it reads."""
 
     class Registry:
         async def ensure_fresh(self) -> None:

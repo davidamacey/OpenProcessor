@@ -87,7 +87,7 @@ def test_server_serves_the_merged_registry(tmp_path: Path, monkeypatch: pytest.M
     port = _free_port()
     monkeypatch.setenv('PROMETHEUS_MULTIPROC_DIR', str(tmp_path))
     monkeypatch.setenv('OP_WORKER_METRICS_PORT', str(port))
-    worker_metrics._started.clear()
+    worker_metrics._serve.cache_clear()
     # prometheus_client picks file-backed values at import time, so a child writes the sample.
     subprocess.run(
         [
@@ -106,7 +106,7 @@ def test_server_serves_the_merged_registry(tmp_path: Path, monkeypatch: pytest.M
 def test_server_stays_off_without_a_multiproc_dir_or_when_disabled(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    worker_metrics._started.clear()
+    worker_metrics._serve.cache_clear()
     monkeypatch.delenv('PROMETHEUS_MULTIPROC_DIR', raising=False)
     assert worker_metrics.start_server() is None
     monkeypatch.setenv('PROMETHEUS_MULTIPROC_DIR', str(tmp_path))

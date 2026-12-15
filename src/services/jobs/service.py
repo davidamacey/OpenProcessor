@@ -316,7 +316,7 @@ async def _dispatch_after_commit(
     """
     try:
         await asyncio.to_thread(dispatching.dispatch, job.kind, job.id)
-    except task_queue.QueueUnavailable as exc:
+    except task_queue.QueueUnavailableError as exc:
         if not fail_on_broker_error:
             logger.warning('dispatch_deferred_to_reaper job_id=%s', job.id)
             return

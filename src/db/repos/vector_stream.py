@@ -26,6 +26,7 @@ import numpy as np
 from sqlalchemy import bindparam, text
 from sqlalchemy.dialects.postgresql import psycopg as pg_psycopg
 
+from src.db.driver_cursor import driver_cursor
 from src.db.repos.embedding_spaces import get_space
 from src.db.vector_names import checked_table
 from src.domain.embedding_spaces import Target
@@ -120,9 +121,7 @@ async def _copy_rows(
     """The rows of one ``COPY ... TO STDOUT (FORMAT BINARY)``; the last type is the raw bytes of the
     vector. The session's connection serves nothing else until the iterator ends."""
     statement, values = client_side(sql, params)
-    connection = await session.connection()
-    raw = await connection.get_raw_connection()
-    async with raw.driver_connection.cursor() as cursor, cursor.copy(statement, values) as copy:  # type: ignore[union-attr]
+    async with driver_cursor(session) as cursor, cursor.copy(statement, values) as copy:
         copy.set_types(types)
         async for row in copy.rows():
             yield row

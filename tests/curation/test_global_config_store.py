@@ -52,7 +52,7 @@ def _reset() -> Iterator[None]:
 
 
 def test_get_global_config_store_requires_no_bind_project() -> None:
-    """Contrast ``get_config_store()``, which raises ``ProjectNotBound``
+    """Contrast ``get_config_store()``, which raises ``ProjectNotBoundError``
     unbound -- the global store needs no project context at all."""
     store = get_global_config_store()
     assert isinstance(store, ConfigStore)

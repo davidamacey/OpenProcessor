@@ -407,7 +407,7 @@ def record_rows(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch)
 def _bind_default_project(request: pytest.FixtureRequest) -> Iterator[None]:
     """Bind the ``default`` project for every test (projects_plan.md §3.3).
 
-    Project-scoped config raises ``ProjectNotBound`` when nothing is
+    Project-scoped config raises ``ProjectNotBoundError`` when nothing is
     bound; production binds per request (route dependency) or per script
     process (``--project``). Tests that exercise binding itself, or an
     entry point that must bind on its own, opt out with

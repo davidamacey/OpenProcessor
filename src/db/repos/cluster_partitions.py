@@ -9,6 +9,8 @@ from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import text
 
+from src.db.driver_cursor import driver_cursor
+
 
 if TYPE_CHECKING:
     import uuid
@@ -170,9 +172,7 @@ async def copy_memberships(
 ) -> None:
     """``(subject_key, cluster_uid, state, score, margin)`` rows through the staging table."""
     await session.execute(text(CREATE_STAGING))
-    connection = await session.connection()
-    raw = await connection.get_raw_connection()
-    async with raw.driver_connection.cursor() as cursor, cursor.copy(COPY_STAGING) as copy:  # type: ignore[union-attr]
+    async with driver_cursor(session) as cursor, cursor.copy(COPY_STAGING) as copy:
         for member in members:
             await copy.write_row(member)
     await session.execute(text(MOVE_STAGING), {'partition': partition_id, 'project': project})

@@ -47,7 +47,7 @@ def _require_bound(project_id: uuid.UUID) -> None:
     other documents are read through the bound project, so it must be the one being flipped.
 
     Raises:
-        ProjectNotBound: nothing is bound.
+        ProjectNotBoundError: nothing is bound.
         WrongProjectBoundError: another project is bound.
     """
     bound = current_project_id()
@@ -77,7 +77,7 @@ async def promote_and_queue(
     space is left to ``switch.start_switch``, which queues the clear of a retiring space again.
 
     Raises:
-        ProjectNotBound, WrongProjectBoundError: the library is not the bound project.
+        ProjectNotBoundError, WrongProjectBoundError: the library is not the bound project.
         EmbeddingSpaceError: a fence refused (409/404), the whole flip rolled back.
     """
     _require_bound(project_id)

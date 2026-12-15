@@ -6,7 +6,6 @@ import importlib
 
 import pytest
 
-from src.config.retired_env import RETIRED_ENV
 from src.services.curation.item_scores import SCORER_METADATA, available_scorers, get_scorer
 
 
@@ -23,8 +22,3 @@ def test_the_other_scorers_still_resolve() -> None:
     assert available_scorers() == ['mistakenness', 'uniqueness']
     for name in available_scorers():
         assert get_scorer(name).name == name
-
-
-def test_the_threshold_is_retired_naming_the_replacement() -> None:
-    assert RETIRED_ENV['OP_CROP_DUP_THRESHOLD'].startswith('removed:')
-    assert 'near_dup_profile' in RETIRED_ENV['OP_CROP_DUP_THRESHOLD']

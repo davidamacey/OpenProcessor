@@ -21,8 +21,8 @@ from src.domain import (
 )
 from src.domain.claim_kinds import ClaimKind
 from src.domain.claim_match import DetectionRef, match_items
-from src.domain.claims import commit, without_replays
-from src.domain.fold import fold_item, moved_placement
+from src.domain.claims import commit
+from src.domain.fold import fold_item
 from src.domain.fold_class import present_opinions
 from src.domain.region_boxes import RegionBox
 from src.domain.region_edit_rules import BoxEdit, boxes_with_status
@@ -358,25 +358,6 @@ def test_restore_is_the_one_way_back_m2() -> None:
     assert restored.class_validated is True  # computed from the class claim, no stored prior
 
 
-# ---- M4 -----------------------------------------------------------------------------------
-@pytest.mark.parametrize('seed', range(60))
-def test_duplicate_chunk_replay_adds_nothing_m4(seed: int) -> None:
-    rng = random.Random(seed)
-    log = Log()
-    drafts = cb.label(VIEW, class_name=rng.choice(CLASS_NAMES), class_id_hint=None, op_id='op')
-    drafts += cb.exclude(VIEW, reason='blurry', op_id='op')
-    log.add(without_replays(log.claims, drafts))
-    first = folded(inputs(log.claims))
-    assert without_replays(log.claims, drafts) == []  # the replay of the whole chunk
-    log.add(without_replays(log.claims, drafts))
-    assert len(log.claims) == 2
-    assert comparable(folded(inputs(log.claims))) == comparable(first)
-    # a later step-back undo still clears the item whole
-    history = [cb.LiveOperation('op', 'label', tuple(c.claim_id for c in log.claims))]
-    log.add(cb.unlabel(VIEW, history, hidden=[], op_id='undo'))
-    assert folded(inputs(log.claims)).state.excluded is False
-
-
 # ---- M1 -----------------------------------------------------------------------------------
 def _freeze(log: Log, world_inputs, op: str = 'f'):
     from src.domain.fold_class import freeze_machine_class
@@ -471,14 +452,6 @@ def test_class_resolution_follows_merge_and_rename_m20() -> None:
     assert folded(inputs(log.claims), merged).state.class_id == 2
     renamed = RegistrySnapshot((RegistryClass(1, 'lorry'), RegistryClass(5, 'car')))
     assert folded(inputs(log.claims), renamed).state.class_id == 5
-
-
-def test_old_move_not_placed_m21() -> None:
-    log = Log()
-    log.add(cb.move_to_cluster(VIEW, partition_id='p1', cluster_uid='u1', op_id='m'))
-    state = folded(inputs(log.claims)).state
-    assert moved_placement(state, 'p1') == ('p1', 'u1')
-    assert moved_placement(state, 'p2') is None  # a new partition serves: membership decides
 
 
 # ---- order independence and rebuild --------------------------------------------------------

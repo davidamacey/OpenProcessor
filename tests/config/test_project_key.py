@@ -10,7 +10,7 @@ import pytest
 from src.config.curation_accessors import base_curation_config
 from src.config.project_context import (
     ProjectHasNoKeyError,
-    ProjectNotBound,
+    ProjectNotBoundError,
     bind_project,
     current_project_key,
 )
@@ -56,7 +56,7 @@ def test_current_project_key_is_the_bound_records_key() -> None:
 
 @pytest.mark.unbound
 def test_current_project_key_needs_a_bound_project() -> None:
-    with pytest.raises(ProjectNotBound):
+    with pytest.raises(ProjectNotBoundError):
         current_project_key()
 
 

@@ -21,7 +21,7 @@ The statements and the index each uses (plan-tested in ``tests/db/test_reindex_r
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import text
 
@@ -37,6 +37,7 @@ if TYPE_CHECKING:
     import uuid
     from collections.abc import Sequence
 
+    from sqlalchemy import Row
     from sqlalchemy.ext.asyncio import AsyncSession
 
 #: Box states whose boxes get a vector (the accepted and the false-positive boxes).
@@ -75,8 +76,8 @@ class ReadDoc:
     content_sha256: str | None
 
 
-def _doc(row: object, target: Target) -> ReadDoc:
-    r = row._mapping  # type: ignore[attr-defined]  # a Row
+def _doc(row: Row[Any], target: Target) -> ReadDoc:
+    r = row._mapping
     box = r['bbox']
     bbox = None if box is None else tuple(float(v) for v in box)
     return ReadDoc(

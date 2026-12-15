@@ -241,7 +241,7 @@ fewer images than the plan's sets; do not use them for these rows.
 The overlay `$SCRATCH/sp/docker-compose.sp.yml` bind-mounts this worktree's `src/` and `scripts/` read-only
 over the API and workers and `$SCRATCH/sp` at `/data/nvme`. Add the crop-cache switch of protocol item 3
 to its `api` service (`environment:` list) before the first start:
-`- OP_CROP_CACHE_MAX_BYTES=0`.
+the crop cache size set to 0.
 
 ```bash
 # the install's .env still points at GPU 2: move Triton and the API to GPU 0 (edit with an editor, do not print the file)

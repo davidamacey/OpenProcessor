@@ -37,4 +37,6 @@ def time_checkouts(pool: Pool) -> None:
         finally:
             POOL_WAIT_SECONDS.observe(time.perf_counter() - started)
 
-    pool.connect = timed  # type: ignore[method-assign,assignment]
+    vars(pool)['connect'] = (
+        timed  # an instance attribute shadows the method; Pool declares no __slots__
+    )

@@ -76,7 +76,7 @@ LABEL_OPERATION_KINDS = (
 _PROJECT_STATE_RETRIES = 8
 
 
-class RecordRevisionConflict(Exception):  # noqa: N818  # named for the condition, like the 409 it becomes
+class RecordRevisionConflictError(Exception):
     """A write named a ``revision`` that is no longer current."""
 
 
@@ -585,7 +585,7 @@ async def put_project_state(
 ) -> int:
     """Write the marker if its revision is ``expected_revision`` (0: it must not exist yet).
 
-    Returns the new revision. A stale revision raises :class:`RecordRevisionConflict`; the check
+    Returns the new revision. A stale revision raises :class:`RecordRevisionConflictError`; the check
     and the write are one statement, so two writers cannot both win.
     """
     _check_key(key)
@@ -598,7 +598,7 @@ async def put_project_state(
         )
         if inserted.scalar_one_or_none() is None:
             msg = f'{key} already exists'
-            raise RecordRevisionConflict(msg)
+            raise RecordRevisionConflictError(msg)
         return 1
     updated = await session.execute(
         update(ProjectState)
@@ -613,7 +613,7 @@ async def put_project_state(
     revision = updated.scalar_one_or_none()
     if revision is None:
         msg = f'{key} is not at revision {expected_revision}'
-        raise RecordRevisionConflict(msg)
+        raise RecordRevisionConflictError(msg)
     return revision
 
 
@@ -640,11 +640,11 @@ async def modify_project_state(
                 value,
                 expected_revision=0 if current is None else current.revision,
             )
-        except RecordRevisionConflict:
+        except RecordRevisionConflictError:
             continue
         return value
     msg = f'{key} kept changing; gave up after {_PROJECT_STATE_RETRIES} attempts'
-    raise RecordRevisionConflict(msg)
+    raise RecordRevisionConflictError(msg)
 
 
 async def load_project_state(
@@ -666,7 +666,7 @@ __all__ = [
     'LabelOperationRow',
     'ProjectStateRow',
     'RecordNotFoundError',
-    'RecordRevisionConflict',
+    'RecordRevisionConflictError',
     'class_op_counts',
     'create_label_operation',
     'crop_ids_propagated_by',

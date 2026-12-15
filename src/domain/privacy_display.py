@@ -40,10 +40,16 @@ class PrivacyRowError(ValueError):
     """A privacy row or a value that does not parse: the caller must not guess ``show``."""
 
 
+def parse_action(value: object) -> Action | None:
+    """The action ``value`` names, or ``None`` when it is none of :data:`ACTION_ORDER`."""
+    return next((action for action in ACTION_ORDER if action == value), None)
+
+
 def _checked(value: object, what: str) -> Action:
-    if not isinstance(value, str) or value not in ACTION_ORDER:
-        raise PrivacyRowError(f'{what}: {value!r} is not one of {", ".join(ACTION_ORDER)}')
-    return value  # type: ignore[return-value]
+    action = parse_action(value)
+    if action is not None:
+        return action
+    raise PrivacyRowError(f'{what}: {value!r} is not one of {", ".join(ACTION_ORDER)}')
 
 
 @dataclass(frozen=True)

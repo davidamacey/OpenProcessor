@@ -118,8 +118,8 @@ _ROW = (
 )
 
 
-def _row(values: Sequence[object]) -> AccountRow:
-    return AccountRow(*values)  # type: ignore[arg-type]
+def _row(values: Sequence[Any]) -> AccountRow:
+    return AccountRow(*values)
 
 
 async def list_accounts(session: AsyncSession, project: uuid.UUID) -> list[AccountRow]:
@@ -472,8 +472,8 @@ LIMIT_COLUMNS = frozenset(
 column left out of ``limits`` is unchanged."""
 
 
-def _source(values: Sequence[object]) -> SourceRow:
-    return SourceRow(*values)  # type: ignore[arg-type]
+def _source(values: Sequence[Any]) -> SourceRow:
+    return SourceRow(*values)
 
 
 async def sync_target(

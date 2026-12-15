@@ -250,7 +250,7 @@ async def run(args: argparse.Namespace) -> int:
         (``get_active_region_profile()``, ``active_prompt_pack()``,
         ``get_curation_config()``) resolves THIS project's own config,
         never whatever project happened to be bound before. Never
-        suppresses ``ProjectNotBound`` or any other exception silently
+        suppresses ``ProjectNotBoundError`` or any other exception silently
         -- a failure here is logged and this project's existing runtime
         (if any) simply keeps running unchanged until the next cycle.
         """

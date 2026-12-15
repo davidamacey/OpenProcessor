@@ -29,7 +29,7 @@ from src.config.faces import FRAME_ENGINE_FACE_DETECTOR, FRAME_ENGINE_FACE_RECOG
 from src.config.frame_engine import frame_engine_url
 from src.core import disk_space
 from src.core.metrics import render_metrics
-from src.db.schema_check import ProbeFailed
+from src.db.schema_check import ProbeFailedError
 from src.db.session import system_actor
 from src.services import core_library
 from src.services.core_encoder import install_encoder
@@ -67,14 +67,14 @@ _FACE_STATE_ERRORS = (TimeoutError, OSError, RuntimeError, SQLAlchemyError)
 async def _bounded_probe(name: str, check: Callable[[], Awaitable[str]]) -> tuple[bool, str]:
     """The one readiness boundary: run ``check`` and turn any failure into a not-ready entry.
 
-    ``ProbeFailed`` and a timeout carry their own detail. Any other exception means the probe
+    ``ProbeFailedError`` and a timeout carry their own detail. Any other exception means the probe
     could not run (an unreadable secret, bad settings, a client error): the dependency is down
     for readiness, so ``/ready`` answers 503 naming it, never 500. The body gets only the
     exception class (the message may hold a path); the log line gets the message.
     """
     try:
         return True, await check()
-    except ProbeFailed as exc:
+    except ProbeFailedError as exc:
         return False, str(exc)
     except TimeoutError:
         return False, f'timeout after {_READY_PROBE_TIMEOUT_S}s'
@@ -107,7 +107,7 @@ async def _probe_core_library() -> tuple[bool, str]:
                 core_library.core_library_problem(), timeout=_READY_PROBE_TIMEOUT_S
             )
         if problem is not None:
-            raise ProbeFailed(problem)
+            raise ProbeFailedError(problem)
         return 'ok'
 
     return await _bounded_probe('core_library', check)
@@ -138,7 +138,7 @@ async def _probe_triton() -> tuple[bool, str]:
             timeout=_READY_PROBE_TIMEOUT_S,
         )
         if not await asyncio.wait_for(client.is_server_live(), timeout=_READY_PROBE_TIMEOUT_S):
-            raise ProbeFailed('is_server_live returned False')
+            raise ProbeFailedError('is_server_live returned False')
         return 'is_server_live OK'
 
     return await _bounded_probe('triton', check)

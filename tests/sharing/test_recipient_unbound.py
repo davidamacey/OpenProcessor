@@ -2,7 +2,7 @@
 
 Database tier (``-m db``). Every other sharing test stands the config store in with a stub that does nothing, so
 none of them saw what the live stack showed: a share route runs before any library is bound, and the guard's
-refresh of the config snapshot asked the store for the bound project's snapshot (``ProjectNotBound``, a 500) and,
+refresh of the config snapshot asked the store for the bound project's snapshot (``ProjectNotBoundError``, a 500) and,
 for a visitor who is no person, opened a deployment transaction with no actor (``actor_not_set``, a 500). Here the
 config store is the real one over the real database; the library registry is a real one (it reads its snapshot on a thread, which
 keeps the request's database actor and so needs one). A person's routes use the test sign-in of ``test_album_roles`` (the real ``_authorize`` and a real

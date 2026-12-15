@@ -55,7 +55,11 @@ PREVIEW_SECONDS: Final = 6
 PREVIEW_LONG_SIDE_PX: Final = 480
 PREVIEW_BITRATE: Final = 1_500_000
 
-_TRANSFER_FUNCTIONS = {'sdr': 'srgb', 'hlg': 'hlg', 'pq': 'pq'}
+_TRANSFER_FUNCTIONS: dict[str, Literal['srgb', 'pq', 'hlg']] = {
+    'sdr': 'srgb',
+    'hlg': 'hlg',
+    'pq': 'pq',
+}
 _LABELS = {'av01': 'AV1', 'vp09': 'VP9'}
 
 
@@ -232,7 +236,7 @@ def _video_spec(
         height=facts.height,
         bitrate=bitrate,
         framerate=facts.frame_rate,
-        transfer_function=_TRANSFER_FUNCTIONS.get(facts.transfer or ''),  # type: ignore[arg-type]
+        transfer_function=_TRANSFER_FUNCTIONS.get(facts.transfer or ''),
     )
 
 

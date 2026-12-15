@@ -16,7 +16,7 @@ from fake_clock import ManualClock
 from fastapi import FastAPI
 
 from src.app import lifespan as lifespan_module, startup_gate
-from src.db.schema_check import DependencyUnavailableError, ProbeFailed, SchemaNotCurrentError
+from src.db.schema_check import DependencyUnavailableError, ProbeFailedError, SchemaNotCurrentError
 
 
 def _up() -> None:
@@ -24,7 +24,7 @@ def _up() -> None:
 
 
 def _down() -> None:
-    raise ProbeFailed('ConnectError')
+    raise ProbeFailedError('ConnectError')
 
 
 def _probes(down: str | None) -> dict:
@@ -61,7 +61,7 @@ def test_a_dependency_that_comes_up_during_the_wait_lets_the_start_proceed(
     def flaky() -> None:
         calls['n'] += 1
         if calls['n'] < 4:
-            raise ProbeFailed('starting')
+            raise ProbeFailedError('starting')
 
     monkeypatch.setattr(startup_gate, 'startup_probes', lambda: {**_probes(None), 'queue': flaky})
     seen: list[str] = []
@@ -121,7 +121,7 @@ def test_the_queue_probe_fails_when_the_broker_does_not_answer(
     from src.clients import task_queue
 
     monkeypatch.setattr(task_queue, 'ping', lambda: False)
-    with pytest.raises(ProbeFailed):
+    with pytest.raises(ProbeFailedError):
         startup_gate._queue_probe()  # the probe is private to the gate
 
 

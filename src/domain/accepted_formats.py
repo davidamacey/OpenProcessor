@@ -16,7 +16,7 @@ from typing import Final, Literal, get_args
 
 
 Kind = Literal['photo', 'video', 'track', 'member', 'raw']
-KINDS: Final[tuple[str, ...]] = get_args(Kind)
+KINDS: Final[tuple[Kind, ...]] = get_args(Kind)
 TABLE_PATH: Final[Path] = (
     Path(__file__).resolve().parents[2] / 'examples' / 'formats' / 'accepted.tsv'
 )
@@ -53,11 +53,12 @@ def _row(line_no: int, line: str) -> FormatRow:
         raise FormatTableError(
             f'line {line_no}: extension {extension!r} is not a lower-case suffix'
         )
-    if kind not in KINDS:
+    checked = next((k for k in KINDS if k == kind), None)
+    if checked is None:
         raise FormatTableError(f'line {line_no}: kind {kind!r} is not one of {", ".join(KINDS)}')
     if not (media_type and decoder and note):
         raise FormatTableError(f'line {line_no}: media_type, decoder and note may not be empty')
-    return FormatRow(extension, media_type, kind, decoder, note)  # type: ignore[arg-type]  # kind checked above
+    return FormatRow(extension, media_type, checked, decoder, note)
 
 
 def parse_table(text: str) -> tuple[FormatRow, ...]:

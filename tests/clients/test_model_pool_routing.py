@@ -22,6 +22,9 @@ class _Client:
         await self.gate.wait()
         return 'ok'
 
+    async def close(self) -> None:
+        pass
+
 
 def _pool(router: ModelRouter | None, urls: tuple[str, ...]) -> tuple[AsyncModelPool, dict]:
     pool = AsyncModelPool(url=urls[0], pool_size=1, max_concurrent=64, router=router)

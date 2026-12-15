@@ -10,29 +10,18 @@ from __future__ import annotations
 
 import uuid
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Any, cast
+from typing import Any
 
 import pytest
 
-from src.db.models.claims import Claim as ClaimRow
 from src.db.repos.claim_rows import CLAIM_COLUMNS, claim_from_row, draft_row
 from src.domain import claim_builders_entity as entity, claim_builders_face as face
 from src.domain.claim_builders import withdraw_claim
 from src.domain.claim_kinds import ActorKind, ClaimKind, SubjectKind
 from src.domain.claim_payloads import Empty, FlagSet, TextSet
-from src.domain.claims import (
-    ClaimDraft,
-    ClaimError,
-    Subject,
-    commit,
-    operation_key,
-    without_replays,
-)
+from src.domain.claims import ClaimDraft, ClaimError, Subject
 from src.domain.fold_gallery_state import FaceRef
 
-
-if TYPE_CHECKING:
-    from sqlalchemy import Table
 
 PROJECT = uuid.UUID('00000000-0000-4000-8000-000000000001')
 OP = str(uuid.UUID('00000000-0000-4000-8000-0000000000aa'))
@@ -113,31 +102,6 @@ def _favourite(photo_key: int) -> ClaimDraft:
         Subject(SubjectKind.PHOTO, photo_key=photo_key),
         FlagSet(value=True),
     )
-
-
-def test_the_operation_key_is_the_unique_index_column_by_column() -> None:
-    table = cast('Table', ClaimRow.__table__)
-    index = next(i for i in table.indexes if i.name == 'uq_claims_op_subject')
-    columns = [c.name for c in index.columns]
-    draft = face.face_confirmed(
-        FaceRef(FACE_ID, 5), person_key=3, person_entity_id=PERSON, op_id=OP
-    )
-    row = draft_row(PROJECT, draft)
-    expected = tuple(row[c] for c in columns)
-    key = operation_key(draft)
-    assert key[:2] == (OP, ClaimKind.FACE_CONFIRMED)
-    assert key[2:] == (5, None, None, FACE_ID, None, 3)
-    assert [k is None for k in key[2:]] == [v is None for v in expected[2:]]
-
-
-def test_two_members_of_one_entity_on_two_photos_are_two_claims_and_a_replay_none() -> None:
-    first = entity.member_added(3, photo_key=5, photo_id=IMAGE, op_id=OP)
-    second = entity.member_added(3, photo_key=6, photo_id=IMAGE, op_id=OP)
-    assert operation_key(first) != operation_key(second)
-    other_album = entity.member_added(4, photo_key=5, photo_id=IMAGE, op_id=OP)
-    assert operation_key(first) != operation_key(other_album)
-    stored = [commit(first, claim_id=1, at=T0)]
-    assert without_replays(stored, [first, second]) == [second]
 
 
 def _round_trip(draft: ClaimDraft) -> ClaimDraft:

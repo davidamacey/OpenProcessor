@@ -125,7 +125,7 @@ class Reaper:
         for row in rows:
             try:
                 self._dispatch(row.kind, row.id)
-            except task_queue.QueueUnavailable:
+            except task_queue.QueueUnavailableError:
                 logger.warning('reaper_dispatch_deferred job_id=%s (rule c will retry)', row.id)
                 break
             except KeyError:
@@ -211,7 +211,7 @@ class Reaper:
                     continue  # present: still waiting; unknown: Valkey down, nothing acts on it
                 try:
                     self._dispatch(row.kind, row.id)
-                except task_queue.QueueUnavailable:
+                except task_queue.QueueUnavailableError:
                     logger.warning('reaper_redispatch_failed job_id=%s', row.id)
                     break
                 except KeyError:

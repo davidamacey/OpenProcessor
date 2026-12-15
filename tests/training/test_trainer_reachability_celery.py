@@ -108,7 +108,7 @@ async def test_a_consumer_on_a_host_without_a_row_is_only_a_warning(
 @pytest.mark.asyncio
 async def test_an_unreachable_broker_is_a_warning_not_a_block(capabilities, monkeypatch) -> None:
     def down():
-        raise task_queue.QueueUnavailable('broker is down')
+        raise task_queue.QueueUnavailableError('broker is down')
 
     monkeypatch.setattr(reach, '_inspect_active_queues', down)
     assert (await reach.probe_trainer_reachable())[0] == 'warn'
