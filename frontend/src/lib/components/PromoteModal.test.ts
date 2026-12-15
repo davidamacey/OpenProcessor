@@ -150,7 +150,7 @@ function remapMissingGate(): ApiError {
   const message =
     "job 'gap-no-remap-job' has no class_remap in its manifest or the checkpoint weights dir; " +
     'refusing to promote, because class identity is the name and the model cannot be ' +
-    'labelled without it';
+    'labeled without it';
   return new ApiError(422, '/curation/train/promote/gap-no-remap-job', {
     detail: {
       message,
