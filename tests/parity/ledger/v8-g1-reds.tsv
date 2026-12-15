@@ -1,0 +1,1 @@
+tests/db/test_library_calendar_site_plans.py::test_the_bulk_clear_of_descriptions_reads_the_start_index_prefix	gone: renamed to test_the_bulk_clear_of_descriptions_reads_the_described_entries_index in the same file (ix_calendar_events_described, revision 0100; lane v8-g1-reds)
