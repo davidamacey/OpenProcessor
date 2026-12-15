@@ -10,7 +10,7 @@ worker keeps running unscraped: metrics never stop a job.
 from __future__ import annotations
 
 import logging
-import threading
+from functools import cache
 from typing import Any
 
 from celery.signals import worker_ready
@@ -22,26 +22,31 @@ from src.config.env import env_optional_str, env_str
 logger = logging.getLogger(__name__)
 
 DEFAULT_PORT = '9808'
-_started = threading.Event()
+
+
+@cache
+def _serve(port: int) -> None:
+    """Start the metrics server of this process once per port; a failed start is not remembered, so the
+    next call tries again (``functools.cache`` does not store an exception)."""
+    registry = CollectorRegistry()
+    multiprocess.MultiProcessCollector(registry)
+    start_http_server(port, registry=registry)
 
 
 def start_server() -> int | None:
     """Serve the merged multiprocess registry; returns the bound port or ``None``."""
     raw = env_str('OP_WORKER_METRICS_PORT', DEFAULT_PORT).strip()
-    if _started.is_set() or raw in ('', '0', 'off'):
+    if raw in ('', '0', 'off'):
         return None
     if not env_optional_str('PROMETHEUS_MULTIPROC_DIR'):
         logger.warning('worker_metrics_disabled reason=no PROMETHEUS_MULTIPROC_DIR')
         return None
     try:
         port = int(raw)
-        registry = CollectorRegistry()
-        multiprocess.MultiProcessCollector(registry)
-        start_http_server(port, registry=registry)
+        _serve(port)
     except (ValueError, OSError) as exc:
         logger.warning('worker_metrics_not_started port=%s error=%s', raw, exc)
         return None
-    _started.set()
     return port
 
 
