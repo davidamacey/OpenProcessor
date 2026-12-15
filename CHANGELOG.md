@@ -183,6 +183,14 @@ paired phones and shares carry over with no step. Every change and what the upgr
 [`docs/releases/upgrade_0.7.0_to_0.8.0.md`](docs/releases/upgrade_0.7.0_to_0.8.0.md); the items below are the ones
 that need you.
 
+- **The source weights moved to `./cache/pytorch_models`.** Who: an install of 0.7.0 with no `OP_MODEL_CACHE_DIR`
+  (its weights were in `./pytorch_models`). Without the setting the model files now live in one folder, `./cache`:
+  the hub cache, the vLLM cache and the weights. The upgrade moves the old folder there once (a rename; on another disk
+  a copy compared byte for byte before the old folder is removed) and prints what moved. It refuses, changing nothing,
+  when both `./pytorch_models` and a non-empty `./cache/pytorch_models` hold files; keep the weights you want in
+  `./cache/pytorch_models` and run the upgrade again. What stays: an install with `OP_MODEL_CACHE_DIR` set (its folder is
+  `<dir>/pytorch_models` as before), the path inside the containers and the storage key `models/pytorch_models/<file>`.
+  A checkout or a script that read `./pytorch_models` on the host reads `./cache/pytorch_models` now.
 - **The upgrade needs internet access.** Who: every install of 0.7.0. Every model is now the publisher's own file,
   downloaded and converted on your machine, and a 0.7.0 install does not hold those files yet. What you see without
   access: the summary names the model groups that failed, and the engine does not serve those models. What to do: run
