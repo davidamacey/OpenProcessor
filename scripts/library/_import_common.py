@@ -53,7 +53,6 @@ EXIT_BAD_OPTION = 2
 EXIT_PRECONDITION = 3
 """The exit codes of every import script: something failed (the report says what), a bad option, a missing
 precondition."""
-INGEST_FAILURES_SHOWN = 10
 REFUSALS_SHOWN = 20
 
 

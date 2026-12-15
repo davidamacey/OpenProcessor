@@ -67,7 +67,6 @@ if TYPE_CHECKING:
 
 logger = get_logger(__name__)
 
-TASK = 'op.periodic.share_notify'
 SETUP_STATES = frozenset({'pending', 'active'})
 SHARED_PATH = '/shared/albums/'
 PARTNER_PATH = '/shared/partners/'

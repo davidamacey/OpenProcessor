@@ -41,7 +41,6 @@ HITS_FILE: Final = 'languages_hits.jsonl'
 SEARCH: Final = '/library/search'
 SETTINGS: Final = '/library/settings'
 ENCODER: Final = '/library/encoder'
-UNDERSTAND: Final = '/library/search/understand'
 MARGIN: Final = 0.02
 ENGLISH_DELTA_MAX: Final = 0.01
 PRIVACY_SENTENCES: Final = 30

@@ -45,7 +45,6 @@ Sessions = Callable[[], 'AbstractAsyncContextManager[AsyncSession]']
 FINAL_STATUSES = ('written', 'skipped', 'failed')
 _COLUMN_STATUS = {'ok': 'written', 'skipped': 'skipped', 'failed': 'failed'}
 SEED_BATCH = 1000
-_ACTIVE_JOB_STATUSES = ('queued', 'running', 'cancelling', 'paused')
 
 
 def project_sessions() -> Sessions:

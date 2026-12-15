@@ -50,10 +50,6 @@ LABEL_IMPORT_CLASS_SOURCE = 'external_label'
 # the class_source is ``human``, so the lock rule protects it like any human label, and the source
 # says it was accepted in bulk rather than looked at one by one.
 HUMAN_BULK_ACCEPT_LABEL_SOURCE = 'human_bulk_accept'
-# ``label_source`` (not ``class_source``) value stamped by dataset import.
-# A distinct namespace from LABEL_IMPORT_CLASS_SOURCE above, which
-# is the class_source value. Both feed the lock rule (src/clients/occ.py).
-LABEL_SOURCE_IMPORT = 'import'
 
 
 def unlabeled_proposal_class_sources() -> frozenset[str]:
@@ -114,7 +110,6 @@ __all__ = [
     'HUMAN_BULK_ACCEPT_LABEL_SOURCE',
     'HUMAN_CLASS_SOURCE',
     'LABEL_IMPORT_CLASS_SOURCE',
-    'LABEL_SOURCE_IMPORT',
     'OPEN_VOCAB_CLASS_SOURCE',
     'OPEN_VOCAB_TARGET_CLASS_SOURCE',
     'PROPAGATED_CLASS_SOURCE',

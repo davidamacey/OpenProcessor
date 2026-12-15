@@ -60,7 +60,6 @@ _CLASS_NAMES = ('face',)
 # one below it reads every anchor. The photo and video defaults are 0.5; 0.3 leaves room under
 # them, and a crowd past the read's cap per image is read whole, so no floor changes an answer.
 DECODE_SCORE_FLOOR = 0.3
-_ANCHORS = 2
 _TOWER_TAIL = ('score', 'bbox', 'kps')
 
 

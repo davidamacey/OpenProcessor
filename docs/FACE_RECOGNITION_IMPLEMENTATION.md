@@ -67,7 +67,7 @@ above send the whole-frame pass only (and `regions` when a person drew boxes); `
 
 ## Response shape
 
-`/faces/recognize` answers `FaceRecognizeResponse` (`src/schemas/visual_search.py`): `num_faces`, `faces`
+`/faces/recognize` answers `FaceRecognizeResponse` (`src/routers/faces.py`): `num_faces`, `faces`
 (each a flat `box` `[x1, y1, x2, y2]`, flat 10-float `landmarks`, `score`, `quality`), `embeddings` (one
 512-float list per face, same order), `status`, `image`, `model` and `total_time_ms`. Coordinates are
 normalized 0.0-1.0.

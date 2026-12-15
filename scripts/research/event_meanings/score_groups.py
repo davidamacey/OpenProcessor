@@ -88,7 +88,6 @@ PEC_CLASSES: dict[str, tuple[str, ...]] = {
 """The card's mapping (first four) and the four measured meanings checked beside them; the class names of the
 last four are the obvious ones and are confirmed against PEC's own list when the data is in hand."""
 PENDING_PEC = 'the PEC licence request is with the owner and no PEC album is on disk; this step runs when it is'
-DECISIONS = ('adopted', 'floor_kept', 'parked')
 
 
 # ------------------------------------------------------------------ events, truth, split

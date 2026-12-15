@@ -17,10 +17,6 @@ if TYPE_CHECKING:
     from src.services.clustering.assign import Placement
 
 
-# ``class_labeler`` recorded on every ingest-written class.
-INGEST_CLASS_LABELER = 'ingest'
-
-
 def region_seed_status(item: DetectedItem | None = None) -> RegionStatus | None:
     """Region status a newly created item starts in, or ``None``.
 
@@ -104,7 +100,6 @@ def detector_crop_id(
 
 
 __all__ = [
-    'INGEST_CLASS_LABELER',
     'DetectedItem',
     'detector_crop_id',
     'region_seed_status',

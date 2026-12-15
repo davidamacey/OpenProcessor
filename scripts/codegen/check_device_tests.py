@@ -79,7 +79,6 @@ _ASSERT = re.compile(r'\b(?:debug_)?assert\w*!|\bpanic!|\bunreachable!')
 _WRITER = re.compile(r'#\[ignore\s*=\s*"writer:([^"]*)"')
 _JUDGE = re.compile(r'judged by (\S+) \(tier ([a-z0-9][a-z0-9-]*)\)')
 _FN = re.compile(r'\bfn\s+(\w+)')
-_CHAR = re.compile(r"'(?:\\.|[^\\'])'")
 
 
 def _strip_comments(text: str) -> str:

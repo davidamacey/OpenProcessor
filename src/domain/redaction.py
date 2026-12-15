@@ -63,8 +63,6 @@ BLUR_RADIUS_SHARE: Final = 0.15
 FAILURE_SOURCE_MISSING: Final = 'source_missing'
 FAILURE_SOURCE_CHANGED: Final = 'source_changed'
 FAILURE_RENDER: Final = 'render_failed'
-FAILURES: Final = (FAILURE_SOURCE_MISSING, FAILURE_SOURCE_CHANGED, FAILURE_RENDER)
-"""The closed reasons a picture copy ends ``failed``."""
 
 PENDING_ANALYSIS: Final = 'waiting_for_analysis'
 PENDING_RENDER: Final = 'rendering'

@@ -20,10 +20,6 @@ import heapq
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-import httpx
-from sqlalchemy.exc import SQLAlchemyError
-
-from src.core.exceptions import RequestRejectedError
 from src.core.logging import get_logger
 from src.db.repos.assist_loop_record import iteration_counts
 from src.domain.loop_tree import best_first_key
@@ -43,7 +39,6 @@ from src.services.curation.assist_loop.partition import PINNED_KIND
 from src.services.curation.assist_loop.progress import level_rows, totals
 from src.services.curation.assist_loop.tree import VLM
 from src.services.curation.assist_loop.undo import undo_loop
-from src.services.labeling.vlm_endpoints import VlmEndpointUnavailableError
 from src.utils.timeutil import now_iso
 
 
@@ -57,17 +52,6 @@ if TYPE_CHECKING:
 
 logger = get_logger(__name__)
 
-# What ends a loop as ``failed`` with its message: a refused or unreachable VLM, a
-# datastore error, an unreadable blob. Anything else is a bug and propagates.
-RUN_ERRORS = (
-    RuntimeError,
-    ValueError,
-    OSError,
-    SQLAlchemyError,
-    httpx.HTTPError,
-    RequestRejectedError,
-    VlmEndpointUnavailableError,
-)
 MAX_CONCURRENT_SPLITS = 2
 """A split of a node near the refine cap holds hundreds of MB; at most this many at once."""
 
@@ -399,7 +383,6 @@ async def finish(run: LoopRun, outcome: LoopOutcome) -> None:
 
 
 __all__ = [
-    'RUN_ERRORS',
     'LoopDeps',
     'LoopOutcome',
     'LoopParams',

@@ -49,7 +49,6 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 __all__ = [
-    'ARCHITECTURES',
     'FAMILY',
     'IdentityError',
     'Prepared',
@@ -59,8 +58,6 @@ __all__ = [
 ]
 
 FAMILY = 'faces'
-#: ``model.json``'s ``architecture`` of the two networks.
-ARCHITECTURES = frozenset({'scrfd', 'iresnet'})
 FLOAT32 = 'float32'
 #: What the source graphs expect their float input to be: ``(v - mean) / std`` of the 0..255 pixel, written in
 #: units of 255 as ``uint8_input.add_prefix`` takes them (insightface ``SCRFD`` ``(v - 127.5) / 128``,

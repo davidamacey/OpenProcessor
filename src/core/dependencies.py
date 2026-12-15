@@ -31,7 +31,6 @@ class AppState:
     """
 
     def __init__(self) -> None:
-        self.pytorch_models: dict[str, Any] = {}
         self._triton_async_client: grpcclient_aio.InferenceServerClient | None = None
 
 
@@ -81,11 +80,5 @@ async def get_async_triton() -> grpcclient_aio.InferenceServerClient:
     return await TritonClientFactory.get_async_client()
 
 
-def get_pytorch_models() -> dict[str, Any]:
-    """Dependency for PyTorch models."""
-    return app_state.pytorch_models
-
-
 # Type aliases for cleaner endpoint signatures
 AsyncTritonDep = Annotated[Any, Depends(get_async_triton)]
-PyTorchModelsDep = Annotated[dict[str, Any], Depends(get_pytorch_models)]

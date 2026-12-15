@@ -45,8 +45,6 @@ if TYPE_CHECKING:
 
 
 _HUMAN_SOURCE_PREFIXES = ('human',)
-# The region state of an item the region stage has not seen reads as the sentinel text.
-_NO_STATUS = ''
 
 
 def sum_prefixed(buckets: dict[str, int], prefix: str) -> int:

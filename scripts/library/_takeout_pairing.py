@@ -34,7 +34,6 @@ SIDECAR_NAME_MAX: Final = 51
 """Takeout caps a metadata file's whole name, ``.json`` included, at this many characters."""
 _COUNTER: Final = re.compile(r'^(?P<stem>.*)\((?P<n>\d+)\)(?P<ext>\.[^./]+)$')
 _EDITED: Final = re.compile(r'^(?P<stem>.+)-(?P<word>[^\W\d_]{2,20})(?P<ext>\.[^./]+)$')
-RULES: Final = ('exact', 'cut', 'counter', 'edited', 'title')
 
 
 @dataclass(frozen=True)

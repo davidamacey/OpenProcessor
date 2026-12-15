@@ -43,10 +43,6 @@ if TYPE_CHECKING:
     from src.services.jobs.service import StartResult
 
 KIND = 'promote'
-# Order is the order a healthy promote moves through: ``exporting`` checks the trained ONNX,
-# ``building`` is the TensorRT build, ``loading`` places the plan and loads it into Triton,
-# ``warming`` runs the warm-up inferences.
-PHASES = ('queued', 'exporting', 'building', 'loading', 'warming', 'done', 'failed')
 RUNNING_PHASES = ('exporting', 'building', 'loading', 'warming')
 _FAILED = frozenset({'failed', 'cancelled', 'interrupted', 'completed_with_errors'})
 
@@ -241,7 +237,6 @@ class DbPromotionRecorder:
 
 __all__ = [
     'KIND',
-    'PHASES',
     'DbPromotionRecorder',
     'Recorded',
     'latest_for_run',

@@ -46,15 +46,6 @@ ProbeCall = Literal[
     'assist',
     'attributes',
 ]
-PROBE_CALLS: tuple[str, ...] = (
-    'combined',
-    'classify',
-    'open_classify',
-    'region_verify',
-    'region_visible',
-    'assist',
-    'attributes',
-)
 
 BBoxNorm = tuple[float, float, float, float]
 
@@ -226,7 +217,6 @@ async def probe(
 
 
 __all__ = [
-    'PROBE_CALLS',
     'ParsedEntry',
     'ProbeCall',
     'ProbeCrop',

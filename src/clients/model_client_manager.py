@@ -240,11 +240,6 @@ async def get_async_model_client(
     return await ModelClientManager.get_async_client(triton_url, **kwargs)
 
 
-async def close_async_clients() -> None:
-    """Close the async clients."""
-    await ModelClientManager.close_async_clients()
-
-
 def get_client_pool_stats() -> dict[str, Any]:
     """Get the sync pool statistics."""
     return ModelClientManager.get_sync_stats()

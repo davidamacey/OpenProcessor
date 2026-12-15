@@ -39,7 +39,6 @@ if str(_REPO_ROOT) not in sys.path:
 if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
 
-SEED = 4
 ENGLISH = 'en'
 DEFAULT_LANGUAGES = ('es', 'fr', 'de', 'pt', 'zh')
 """The card's default five (owner question 2 unanswered); ``--languages`` replaces them."""

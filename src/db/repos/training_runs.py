@@ -30,8 +30,6 @@ if TYPE_CHECKING:
     from sqlalchemy import Select
     from sqlalchemy.orm import Session
 
-TRAIN_KIND = 'train'
-
 
 @dataclass(frozen=True)
 class RunRow:

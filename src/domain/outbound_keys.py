@@ -23,7 +23,6 @@ EXPORTS: Final = 'exports'
 FOLDER: Final = 'outbound'
 FULL: Final = 'full'
 PICTURE_FILES: Final = (f'{FULL}.jpg', *(f'{r.name}.jpg' for r in RENDITIONS))
-MEDIA_TYPE: Final = 'image/jpeg'
 VIDEO_FILE: Final = 'video.mp4'
 PARTS: Final = 'parts'
 

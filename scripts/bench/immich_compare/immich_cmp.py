@@ -69,7 +69,6 @@ STAGE_COLUMNS = ('metadataExtractedAt', 'facesRecognizedAt', 'duplicatesDetected
 IDLE_SAMPLES = 5
 STUCK_SAMPLES = 30
 SEARCHABLE = ('assets', 'smart_search', 'file_thumbnail', 'file_preview', 'metadataExtractedAt')
-GATE_RETRY_S = 30.0
 UP_TIMEOUT_S = 600
 PRERELEASE_LABEL = 'pre-release, not a headline'
 

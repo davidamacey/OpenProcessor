@@ -32,7 +32,6 @@ PENDING_REASONS: tuple[str, ...] = (
 RUN_MODES: tuple[str, ...] = ('full', 'incremental')
 RUN_STATUSES: tuple[str, ...] = ('building', 'current', 'superseded', 'failed')
 EDGE_KINDS: tuple[str, ...] = ('embedding',)
-DECISIONS: tuple[str, ...] = ('same', 'different')
 
 # Today's behaviour (0.98 cosine on the whole frame and on the crop) until the prototype runs
 # say otherwise.

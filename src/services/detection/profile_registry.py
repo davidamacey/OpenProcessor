@@ -242,12 +242,6 @@ def get_profiles() -> dict[str, DetectionProfile]:
     return {**_REGISTRY, **_stored_profiles()}
 
 
-def get_profile(name: str) -> DetectionProfile | None:
-    """The registered profile called ``name``, or ``None``."""
-    ensure_env_region_profile()
-    return get_profiles().get(name)
-
-
 def resolve_region_profile(profile_name: str | None) -> DetectionProfile | None:
     """The profile called ``profile_name``, or the active one when it is ``None``."""
     if profile_name is None:
@@ -365,7 +359,6 @@ __all__ = [
     'confirmed_active_region_profile',
     'ensure_env_region_profile',
     'get_active_region_profile',
-    'get_profile',
     'get_profiles',
     'region_profile_from_dict',
     'region_profile_from_env',

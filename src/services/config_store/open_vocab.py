@@ -34,7 +34,6 @@ _KIND = StoredKind(
     active=lambda cur: cur.active_open_vocab,
 )
 
-load_template = _KIND.load_template
 template_names = _KIND.template_names
 all_known_names = _KIND.all_known_names
 build_record = _KIND.build_record
@@ -73,7 +72,6 @@ __all__ = [
     'delete_set',
     'get_revision_record',
     'list_revisions',
-    'load_template',
     'rollback_set',
     'save_set',
     'template_names',

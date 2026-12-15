@@ -30,7 +30,6 @@ SOURCE_FILES: dict[str, str] = {
 ONNX_FILE = 'cct_s_v2_global.onnx'
 CONFIG_FILE = 'cct_s_v2_global_plate_config.yaml'
 
-MODEL_NAME = 'plate_reader'
 SLOTS = 10
 # What the engine's plan carries (``engine_inference.LINE_READER_*``); the model's own config must say
 # the same, and the engine always writes RGB planes, so the colour mode and the stretch are fixed.

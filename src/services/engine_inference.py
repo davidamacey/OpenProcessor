@@ -183,11 +183,6 @@ def crop_spec_of(use: EncoderUse) -> wire.CropEmbedSpec:
     )
 
 
-def crop_embed_spec() -> wire.CropEmbedSpec:
-    """The crop encoder of the core routes (``OP_CORE_ENCODER``)."""
-    return crop_spec_of(_use('crop'))
-
-
 def ocr_spec() -> wire.OcrSpec:
     """The text branch at PaddleX's ``DetResizeForTest`` (the documented engine plan, docs/OCR.md)."""
     return wire.OcrSpec(

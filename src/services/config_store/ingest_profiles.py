@@ -29,7 +29,6 @@ _KIND = StoredKind(
     active=lambda cur: cur.active_ingest_profile,
 )
 
-load_template = _KIND.load_template
 template_names = _KIND.template_names
 all_known_names = _KIND.all_known_names
 build_record = _KIND.build_record
@@ -50,7 +49,6 @@ __all__ = [
     'delete_profile',
     'get_revision_record',
     'list_revisions',
-    'load_template',
     'rollback_profile',
     'save_profile',
     'template_names',

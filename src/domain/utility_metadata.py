@@ -50,12 +50,6 @@ _SOFTWARE = re.compile(SOFTWARE_PATTERN, re.IGNORECASE)
 _EXTENSION = re.compile(EXTENSION_PATTERN, re.IGNORECASE)
 
 
-def screen_size_sql_pairs() -> str:
-    """The sizes as the SQL row list ``(w, h), ...`` with both orientations."""
-    pairs = sorted(SCREEN_SIZES | {(h, w) for w, h in SCREEN_SIZES})
-    return ', '.join(f'({w}, {h})' for w, h in pairs)
-
-
 def utility_by_metadata(
     *,
     camera_make: str | None,
@@ -88,6 +82,5 @@ __all__ = [
     'NAME_PATTERN',
     'SCREEN_SIZES',
     'SOFTWARE_PATTERN',
-    'screen_size_sql_pairs',
     'utility_by_metadata',
 ]

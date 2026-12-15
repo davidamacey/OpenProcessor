@@ -22,17 +22,6 @@ from src.services.curation.ingest_detector import project_ingest_profiles
 from src.services.detection.profile_registry import get_active_region_profile
 
 
-# ``role`` values servable on a ``detectors`` / ``chain_actors`` entry.
-VOCABULARY_ROLES: tuple[str, ...] = (
-    'detector',
-    'segmenter',
-    'ocr',
-    'verifier',
-    'human',
-    'classifier',
-    'proposal',
-)
-
 _CANDIDATE_SOURCE_LABELS: dict[str, tuple[str, str]] = {
     'segmenter': ('Segmenter', 'segmenter'),
     'segmenter_text_hint': ('Segmenter (text hint re-pass)', 'segmenter'),
@@ -196,4 +185,4 @@ def region_vocabulary_catalog(*, max_boxes_per_write: int) -> dict[str, Any]:
     }
 
 
-__all__ = ['VOCABULARY_ROLES', 'region_profile_summary', 'region_vocabulary_catalog']
+__all__ = ['region_profile_summary', 'region_vocabulary_catalog']

@@ -42,7 +42,6 @@ if TYPE_CHECKING:
     from src.tasks.runtime.context import JobContext
 
 JOB_KIND: Final = 'library_featured_build'
-JOB_LABEL: Final = 'Pick featured photos'
 PER_DAY: Final = 6
 """Photos featured in a day."""
 NOT_AGAIN_DAYS: Final = 90

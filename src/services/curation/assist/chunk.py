@@ -28,8 +28,6 @@ if TYPE_CHECKING:
     from src.services.curation.assist.slot_write import RunMeta
     from src.services.labeling.vlm_models import AttributeValue
 
-WRITER = 'assist_run'
-
 
 @dataclass
 class ChunkOutcome:
@@ -166,4 +164,4 @@ async def process_chunk(
     return out
 
 
-__all__ = ['WRITER', 'ChunkOutcome', 'process_chunk', 'suggested_name']
+__all__ = ['ChunkOutcome', 'process_chunk', 'suggested_name']

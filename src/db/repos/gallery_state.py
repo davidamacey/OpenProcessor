@@ -63,7 +63,6 @@ if TYPE_CHECKING:
     from src.domain.claims import Claim
 
 PHOTO = 'photo'
-PERSON = 'person'
 OWNING = (ASSIGNED, CONFIRMED)
 """The ``face_state.person_state`` values that make a face its person's (a ``suggested`` one is a question)."""
 REFOLD_CHUNK = 1_000

@@ -43,15 +43,6 @@ def conv_shapes(out: dict[str, tuple[int, ...]], name: str, oc: int, ic: int, k:
     out[f'{name}.bias'] = (oc,)
 
 
-def block_names(spec: Spec) -> list[str]:
-    """``layer<stage>.<block>`` of every basic block, in order."""
-    return [
-        f'layer{i + 1}.{j}'
-        for i, stage in enumerate(spec['stages'])
-        for j in range(stage['blocks'])
-    ]
-
-
 def expected_shapes(spec: Spec) -> dict[str, tuple[int, ...]]:
     """Every tensor the spec needs, with its shape (nothing else is expected in the file)."""
     shapes: dict[str, tuple[int, ...]] = {}

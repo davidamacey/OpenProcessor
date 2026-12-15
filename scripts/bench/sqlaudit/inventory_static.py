@@ -531,7 +531,6 @@ def _definer_names(tree: ast.Module) -> list[tuple[str, int]]:
 
 # --- rust ----------------------------------------------------------------------------------------
 
-_RUST_NEW: Final = re.compile(r'Statement::new\(\s*(?:"([^"]*)")?')
 _RUST_NAME: Final = re.compile(r'\b(?:const|static|fn)\s+(\w+)')
 
 

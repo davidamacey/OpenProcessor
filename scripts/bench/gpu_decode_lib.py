@@ -14,8 +14,6 @@ import statistics
 import struct
 from typing import Any, NamedTuple
 
-import numpy as np
-
 from src.domain.jpeg_markers import (
     LOSSLESS,
     PROGRESSIVE,
@@ -150,14 +148,6 @@ def summarize(values: list[float]) -> dict[str, Any]:
         'min': v[0],
         'max': v[-1],
     }
-
-
-def _fit(points: list[tuple[float, float]]) -> tuple[float, float]:
-    """Least-squares ``ms = a + b * megapixels``."""
-    xs = np.array([p[0] for p in points], dtype=np.float64)
-    ys = np.array([p[1] for p in points], dtype=np.float64)
-    b, a = np.polyfit(xs, ys, 1)
-    return float(a), float(b)
 
 
 def ceiling(

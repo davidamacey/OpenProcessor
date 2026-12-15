@@ -185,10 +185,6 @@ def _scrape(client: httpx.Client, url: str | None) -> dict[str, float]:
     return parse_prometheus(resp.text)
 
 
-def _dir_bytes(path: Path) -> int:
-    return sum(f.stat().st_size for f in path.rglob('*') if f.is_file())
-
-
 def _scoped(slug: str, suffix: str) -> str:
     return f'/projects/{slug}{suffix}'
 

@@ -6,7 +6,7 @@ words the wire and the selector use, and the ledger state and reason each one st
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Literal, get_args
+from typing import TYPE_CHECKING, Literal
 
 
 if TYPE_CHECKING:
@@ -15,7 +15,6 @@ if TYPE_CHECKING:
 #: ``pending`` (queued by ingest, not run yet: a segmenter outage leaves it so), ``done``,
 #: ``skipped_gate`` (every target was gated off: nothing was run) or ``failed``.
 OpenVocabStatus = Literal['pending', 'done', 'skipped_gate', 'failed']
-OPEN_VOCAB_STATUSES: tuple[str, ...] = get_args(OpenVocabStatus)
 
 #: What the reprocess filter's ``open_vocab_status`` may name: a status, or ``not_run``, a selector and no status:
 #: the photos with no ``open_vocab`` ledger row, or with one that says ``stage_off`` (the pass did not run on them).
@@ -45,7 +44,6 @@ def ledger_states(statuses: Iterable[str]) -> list[str]:
 __all__ = [
     'GATE_REASON',
     'NOT_RUN',
-    'OPEN_VOCAB_STATUSES',
     'OpenVocabSelector',
     'OpenVocabStatus',
     'ledger_state',
