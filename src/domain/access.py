@@ -111,7 +111,9 @@ SHARING_AUDIT_KINDS: Final[tuple[str, ...]] = get_args(SharingAuditKind)
 PairingAuditKind = Literal['device_pairing_approved', 'device_pairing_denied']
 PAIRING_AUDIT_KINDS: Final[tuple[str, ...]] = get_args(PairingAuditKind)
 """A phone approved or turned away on the signed-in computer; ``0064_phone_pairing`` widens the check by them."""
-AuditKind = Literal[_AccountAuditKind, SharingAuditKind, PairingAuditKind]
+ServerSettingsAuditKind = Literal['server_settings_changed']
+"""An administrator saved a section of the server settings; ``0103_server_settings_key`` widens the check by it."""
+AuditKind = Literal[_AccountAuditKind, SharingAuditKind, PairingAuditKind, ServerSettingsAuditKind]
 AUDIT_KINDS: Final[tuple[str, ...]] = get_args(AuditKind)
 """The closed list (``audit_events.kind``'s check). ``detail`` holds codes, counts and public ids,
 never a token, secret, PIN, password, email or name."""

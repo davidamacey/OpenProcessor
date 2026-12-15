@@ -13,12 +13,10 @@ import io
 import re
 from pathlib import Path
 
-from _schema_head import HEAD  # tests/db is put on the path by tests/storage/conftest.py
 from alembic.migration import MigrationContext
 from alembic.operations import Operations
 
 from src.db.base import Base
-from src.db.schema_check import code_head
 
 
 MODULE = 'src.db.migrations.versions.0100_calendar_described'
@@ -36,9 +34,9 @@ def _render(name: str) -> str:
     return ' '.join(buffer.getvalue().split())
 
 
-def test_the_revision_chains_on_0099_and_is_the_one_head() -> None:
+def test_the_revision_chains_on_0099_and_the_next_revision_chains_on_it() -> None:
     module = importlib.import_module(MODULE)
-    assert module.revision == '0100_calendar_described' == HEAD
+    assert module.revision == '0100_calendar_described'
     assert len(module.revision) <= 32, 'alembic_version.version_num is VARCHAR(32)'
     assert module.down_revision == '0099_drop_unbuilt_research'
     named = {
@@ -47,7 +45,8 @@ def test_the_revision_chains_on_0099_and_is_the_one_head() -> None:
         if (m := re.search(r"^revision = '(\w+)'", f.read_text(), flags=re.M))
     }
     assert module.down_revision in named
-    assert code_head() == HEAD
+    following = importlib.import_module('src.db.migrations.versions.0101_drop_registry_migrated')
+    assert following.down_revision == module.revision
 
 
 def test_the_index_is_built_without_blocking_writes() -> None:

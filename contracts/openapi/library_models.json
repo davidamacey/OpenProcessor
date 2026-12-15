@@ -2626,7 +2626,8 @@
               "person_link_accepted",
               "person_link_removed",
               "device_pairing_approved",
-              "device_pairing_denied"
+              "device_pairing_denied",
+              "server_settings_changed"
             ],
             "title": "Kind",
             "type": "string"
@@ -2885,7 +2886,8 @@
                   "person_link_accepted",
                   "person_link_removed",
                   "device_pairing_approved",
-                  "device_pairing_denied"
+                  "device_pairing_denied",
+                  "server_settings_changed"
                 ],
                 "type": "string"
               },

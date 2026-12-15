@@ -34,6 +34,7 @@ DEPLOYMENT_SETTING_KEYS = (
     'upgrade_state',
     'triton_model_residency',
     'opentranscribe_link',
+    'server_settings',
 )
 
 
