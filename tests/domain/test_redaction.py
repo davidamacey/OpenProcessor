@@ -73,7 +73,7 @@ def test_the_in_app_action_never_reaches_a_send() -> None:
 
 def test_an_unknown_send_raises() -> None:
     with pytest.raises(PrivacyRowError):
-        r.styles(PrivacyValues(), cast('Any', 'screen'))
+        r.styles(PrivacyValues(), cast('r.Send', 'screen'))
 
 
 @pytest.mark.parametrize(('face', 'plate'), list(itertools.product(ACTIONS, ACTIONS)))

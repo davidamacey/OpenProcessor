@@ -20,9 +20,13 @@ from typing import Any
 import pytest
 from fastapi import FastAPI
 from sqlalchemy.exc import ProgrammingError
+from sqlalchemy.orm import Session
 
+from src.config.job_kinds.kind import JobKind
 from src.db import session as session_mod
 from src.db.session import Actor, current_actor
+from src.tasks.runtime.heartbeat import JobHeartbeat
+from tests._fake_args import fake_as
 
 
 def _fresh(fn: Any, *args: Any) -> Any:
@@ -79,7 +83,7 @@ def test_the_wrappers_own_writes_act_as_the_system_even_under_a_person(
     monkeypatch.setattr(scoped, 'sync_project_tx', opened)
     monkeypatch.setattr(scoped, 'sync_deployment_tx', opened)
 
-    session: Any = object()
+    session = fake_as(Session, object())
 
     def body() -> None:
         with bind_user_actor(7):
@@ -136,17 +140,18 @@ def test_a_handler_refused_mid_run_fails_the_job_with_the_code(
     from src.tasks.runtime import job_task
 
     failed: list[str] = []
-    object_session: Any = object()
+    object_session = fake_as(Session, object())
 
     def fail(_session: object, _job: object, got: str, _message: str, outcome: str) -> object:
         failed.append(f'{got}:{outcome}')
         return object()
 
     monkeypatch.setattr(job_task, '_fail', fail)
-    claim: Any = SimpleNamespace(job=SimpleNamespace(fencing_token=1))
-    unused: Any = None
+    claim = fake_as(job_task._Claim, SimpleNamespace(job=SimpleNamespace(fencing_token=1)))
+    no_kind = fake_as(JobKind, None)
+    no_beat = fake_as(JobHeartbeat, None)
     ran = job_task._Ran('error', error=_refusal(code))
-    _moved, dispatch = job_task._write_terminal(object_session, unused, claim, unused, ran)
+    _moved, dispatch = job_task._write_terminal(object_session, no_kind, claim, no_beat, ran)
     assert failed == [f'{code}:failed']
     assert dispatch is False
 

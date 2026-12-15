@@ -13,11 +13,12 @@ import asyncio
 import datetime as dt
 import uuid
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 import pytest
 from fixtures.job_rows import insert_row, make_project, project_session, sql, start
 from fixtures.reaper_support import Broker, environment, reaper, row, status
+from sqlalchemy.orm import Session
 
 from src.config.job_kinds import KINDS
 from src.core.exceptions import RequestRejectedError
@@ -189,7 +190,7 @@ def test_the_erasure_of_a_held_queue_is_still_sent_by_rule_c(env, broker) -> Non
 
 
 # The blockers read the job's fields and hand the session only to the repository calls the tests replace.
-NO_SESSION: Any = None
+NO_SESSION = fake_as(Session, None)
 
 
 def fake_job(kind: str = 'library_places', queue: str = LIBRARY) -> repo.JobRow:
