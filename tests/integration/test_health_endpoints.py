@@ -382,7 +382,7 @@ def test_ready_names_an_fp32_mobileclip_build_when_mobileclip_is_the_core_encode
     assert response.status_code == 503
     detail = response.json()['services']['models']['detail']
     assert 'mobileclip2_s2_image_encoder' in detail
-    assert 'make export-mobileclip' in detail
+    assert './openprocessor models install --only mobileclip' in detail
 
 
 def test_ready_accepts_a_uint8_mobileclip_build(

@@ -419,7 +419,8 @@ def test_an_fp32_mobileclip_build_is_named_with_the_rebuild_command() -> None:
     assert why is not None
     assert 'mobileclip2_s2_image_encoder' in why
     assert 'TYPE_FP32' in why
-    assert 'make export-mobileclip' in why
+    assert './openprocessor models install --only mobileclip' in why
+    assert 'make export' not in why
 
 
 @pytest.mark.parametrize('config', [None, {}, {'input': []}, _image_config('TYPE_UINT8', 'pixels')])
@@ -446,6 +447,8 @@ def test_an_fp32_ocr_build_is_named_with_its_input_type() -> None:
     assert 'paddleocr_rec_trt_uint8' in why
     assert 'TYPE_FP32' in why
     assert 'TYPE_UINT8' in why
+    assert './openprocessor models install --only ocr' in why
+    assert 'make export' not in why
 
 
 @pytest.mark.parametrize('config', [None, {}, {'input': []}, _ocr_config('TYPE_UINT8', 'pixels')])

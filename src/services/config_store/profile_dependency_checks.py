@@ -163,7 +163,7 @@ async def _check_detector_output(
             return []
         message = (
             f'{name!r} declares {DETECTOR_OUTPUT!r} as {dims}, not the fused [300, 6] detection '
-            'tensor; export the model again (./openprocessor export)'
+            'tensor; upload the model again (a stock detector: ./openprocessor models install --only yolo)'
         )
         severity = 'error'
     return [_issue('detector_model_unusable', severity, message, field='detector_model')]
