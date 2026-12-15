@@ -101,9 +101,13 @@ def photo_extensions() -> tuple[str, ...]:
 
 
 def upload_extensions() -> tuple[str, ...]:
-    """What an upload may offer: every photo type and every video type (a video is kept and registered as
-    a library item, never decoded as a picture)."""
-    return (*extensions_of_kind('photo'), *extensions_of_kind('video'))
+    """What an upload may offer: every photo type, every camera RAW type and every video type (a video is
+    kept and registered as a library item, never decoded as a picture)."""
+    return (
+        *extensions_of_kind('photo'),
+        *extensions_of_kind('raw'),
+        *extensions_of_kind('video'),
+    )
 
 
 def extensions_of_decoder(decoder: str) -> tuple[str, ...]:

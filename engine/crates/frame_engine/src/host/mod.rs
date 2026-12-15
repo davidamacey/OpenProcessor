@@ -13,8 +13,9 @@
 //!
 //! Every decoder but libheif is allowed the photo's need (`need`) as its own memory limit, so the
 //! estimate and the allocation cannot drift apart. JPEG goes through libjpeg-turbo (`jpeg`), HEIF and AVIF through libheif (`heic`), JPEG XL
-//! (`jxl`), JPEG 2000 (`jp2`), Photoshop (`psd`) and SVG (`svg`) through their own decoders, and the
-//! rest through the `image` crate (`formats`); all apply Pillow's mode conversions (`modes`) and its orientation rule
+//! (`jxl`), JPEG 2000 (`jp2`), Photoshop (`psd`) and SVG (`svg`) through their own decoders, camera
+//! RAW through LibRaw (`raw`, found last: a file nothing else names that LibRaw opens), and the rest
+//! through the `image` crate (`formats`); all apply Pillow's mode conversions (`modes`) and its orientation rule
 //! (`orientation`), the pixels moved by [`orient_host`], the host twin of `orient.cu`. The
 //! profile of an `RGB` or `RGBA` image is read with the size, from the header as Pillow's
 //! `Image.open` reads `info["icc_profile"]`, so the colour step's table is ready before the decode
@@ -31,15 +32,66 @@ pub mod need;
 pub mod orientation;
 mod png;
 mod psd;
+mod raw;
 mod svg;
 
 use crate::branches::area::resize_area;
 use crate::jpeg_header::{Kind, header_segments, jpeg_end, jpeg_header};
 use crate::kernels::{orient_host, oriented_dims, reorients};
+use crate::metrics::{ByRefusal, host_refusals};
 use crate::scale::{self, Scale};
 
 const EXIF_TAG: &[u8] = b"Exif\0\0";
 const XMP_TAG: &[u8] = b"http://ns.adobe.com/xap/1.0/\0";
+
+/// Why the host route refused a photo: the status the answer carries, a reason for the counter
+/// `op_frame_engine_host_refusals_total` and the decoder's own words (logged at `debug`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Refusal {
+    /// The photo status: `decoder`, `corrupt` or `huge`.
+    pub status: &'static str,
+    /// `unsupported`, `corrupt`, `too_large` or `other`, the same words for every container.
+    pub reason: &'static str,
+    /// What the decoder said.
+    pub detail: String,
+}
+
+impl From<String> for Refusal {
+    /// Every decoder but LibRaw reports a text only: the file is not one this route decodes.
+    fn from(detail: String) -> Self {
+        Self {
+            status: "decoder",
+            reason: "other",
+            detail,
+        }
+    }
+}
+
+impl Refusal {
+    fn too_large(detail: &str) -> Self {
+        Self {
+            status: "huge",
+            reason: "too_large",
+            detail: detail.to_owned(),
+        }
+    }
+
+    /// Counts the refusal against the container and gives the status the answer carries.
+    fn counted(self, container: Container) -> &'static str {
+        tracing::debug!(
+            "host route refused a {}: {}",
+            container.label(),
+            self.detail
+        );
+        host_refusals()
+            .get_or_create(&ByRefusal {
+                container: container.label().into(),
+                reason: self.reason.into(),
+            })
+            .inc();
+        self.status
+    }
+}
 
 /// A decoded frame before orientation: interleaved RGB.
 #[derive(Debug)]
@@ -77,7 +129,7 @@ pub struct Admitted {
     pub photo_size: (u32, u32),
     /// The decode scale: [`Scale::ONE`] for a photo at or under the cap.
     pub scale: Scale,
-    /// The container the photo is in (`jpeg`, `heif`, `png`, `jxl`, `jp2`, `psd`, `svg`, `image`).
+    /// The container the photo is in (`jpeg`, `heif`, `png`, `jxl`, `jp2`, `psd`, `svg`, `raw`, `image`).
     pub container: &'static str,
     /// Bytes the decode needs: the file, the decoder's peak, the frame and the oriented copy
     /// (`need`). The decoder's own memory limit is this number.
@@ -124,7 +176,9 @@ enum Container {
     Jp2,
     Psd,
     Svg,
-    /// Everything the `image` crate reads (GIF, BMP, TIFF, WebP).
+    /// A camera RAW LibRaw opens (DNG, CR2, CR3, NEF, ARW, RAF, a TIFF-shaped RAW and the rest).
+    Raw,
+    /// Everything the `image` crate reads (GIF, BMP, TIFF, WebP), and what no decoder here opens.
     Image,
 }
 
@@ -139,6 +193,7 @@ impl Container {
             Self::Jp2 => "jp2",
             Self::Psd => "psd",
             Self::Svg => "svg",
+            Self::Raw => "raw",
             Self::Image => "image",
         }
     }
@@ -154,6 +209,7 @@ impl Container {
             Self::Jp2 => &["jpeg2k"],
             Self::Psd => &["psd"],
             Self::Svg => &["resvg"],
+            Self::Raw => &["libraw"],
             Self::Image => &["image", "tiff"],
         }
     }
@@ -168,6 +224,16 @@ pub fn decoder_allowed(data: &[u8], allowed: &[String]) -> bool {
         .decoders()
         .iter()
         .any(|d| allowed.iter().any(|a| a == d))
+}
+
+/// Whether the first bytes name a format the `image` crate reads that is not a TIFF: such a file is
+/// never offered to LibRaw. A TIFF signature and an unknown one are, since a RAW is either.
+fn is_plain_image(data: &[u8]) -> bool {
+    use image::ImageFormat as F;
+    matches!(
+        image::guess_format(data),
+        Ok(F::Gif | F::Bmp | F::WebP | F::Ico | F::Pnm | F::Qoi | F::Tga)
+    )
 }
 
 fn container(data: &[u8]) -> Container {
@@ -185,6 +251,8 @@ fn container(data: &[u8]) -> Container {
         Container::Psd
     } else if svg::is_svg(data) {
         Container::Svg
+    } else if !is_plain_image(data) && raw::identify(data) {
+        Container::Raw
     } else {
         Container::Image
     }
@@ -193,37 +261,38 @@ fn container(data: &[u8]) -> Container {
 /// The stored size and the orientation the decode will apply. `host_decode.probe` reads the size
 /// alone (the pixel count is what Python uses); the native flow cuts the round-1 inputs before
 /// the decode, so it needs the upright size too, read by the same rule as [`decode`].
-fn probe(data: &[u8]) -> Result<(u32, u32, u32), String> {
+fn probe(data: &[u8], kind: Container) -> Result<(u32, u32, u32), Refusal> {
     let bad = |_| "bad EXIF block".to_owned();
-    match container(data) {
+    Ok(match kind {
         Container::Jpeg => {
             let h = jpeg_header(data);
             if h.kind != Kind::Jpeg {
-                return Err("no frame header".into());
+                return Err("no frame header".to_owned().into());
             }
             let (exif, xmp) = jpeg_metadata(data);
             let tag = orientation::orientation(exif.as_deref(), xmp).map_err(bad)?;
-            Ok((h.width, h.height, tag))
+            (h.width, h.height, tag)
         }
-        Container::Heif => heic::probe(data),
+        Container::Heif => heic::probe(data)?,
         Container::Png => {
             let m = png::chunks(data)?;
             let tag = orientation::orientation(m.exif.as_deref(), m.xmp).map_err(bad)?;
-            Ok((m.width, m.height, tag))
+            (m.width, m.height, tag)
         }
-        Container::Jxl => jxl::probe(data),
-        Container::Jp2 => jp2::probe(data),
-        Container::Psd => psd::probe(data),
-        Container::Svg => svg::probe(data),
-        Container::Image => formats::probe(data),
-    }
+        Container::Jxl => jxl::probe(data)?,
+        Container::Jp2 => jp2::probe(data)?,
+        Container::Psd => psd::probe(data)?,
+        Container::Svg => svg::probe(data)?,
+        Container::Raw => raw::probe(data)?,
+        Container::Image => formats::probe(data)?,
+    })
 }
 
 /// The embedded profile of an `RGB` or `RGBA` image (`image_decode._decode` reads it from
 /// `Image.open`'s header, for those modes only; a JPEG's for three components). The native flow
 /// builds the colour table before the decode job, so it is read here, from the header too.
-fn profile(data: &[u8]) -> Result<Option<Vec<u8>>, String> {
-    match container(data) {
+fn profile(data: &[u8], kind: Container) -> Result<Option<Vec<u8>>, String> {
+    match kind {
         Container::Jpeg => {
             let h = jpeg_header(data);
             Ok(if h.components == 3 { h.icc } else { None })
@@ -232,8 +301,9 @@ fn profile(data: &[u8]) -> Result<Option<Vec<u8>>, String> {
         Container::Png => png::profile(data),
         Container::Jxl => jxl::profile(data),
         Container::Psd => psd::profile(data),
-        // no profile is read: JPEG 2000 files are taken as sRGB, an SVG is sRGB by definition
-        Container::Jp2 | Container::Svg => Ok(None),
+        // no profile is read: JPEG 2000 files are taken as sRGB, an SVG is sRGB by definition, and
+        // LibRaw develops a RAW to sRGB itself
+        Container::Jp2 | Container::Svg | Container::Raw => Ok(None),
         Container::Image => formats::profile(data),
     }
 }
@@ -246,7 +316,7 @@ fn need_of(
     source: (u32, u32),
     scale: Scale,
     tag: u32,
-) -> Result<u64, String> {
+) -> Result<u64, Refusal> {
     let shape = need::Shape {
         file_len: data.len() as u64,
         frame: scale.size(source.0, source.1),
@@ -266,7 +336,18 @@ fn need_of(
         Container::Jp2 => jp2::peak(data, source, scale)?,
         Container::Psd => psd::peak(data, source)? + full_rgb,
         Container::Svg => svg::peak(source) + full_rgb,
-        Container::Image => formats::peak(data, source)? + full_rgb,
+        // the shrunk copy is counted inside, from the pixels LibRaw develops
+        Container::Raw => raw::peak(data, shape.frame, scale)?,
+        // a TIFF or a file of no known signature was offered to LibRaw first (`container`): its handle
+        // and the tags it read leave memory in the heap that the decode's own buffers then sit above
+        Container::Image => {
+            let identified = if is_plain_image(data) {
+                0
+            } else {
+                raw::IDENTIFY_PEAK
+            };
+            formats::peak(data, source)? + full_rgb + identified
+        }
     };
     Ok(need::with_peak(peak, shape))
 }
@@ -276,21 +357,42 @@ fn need_of(
 ///
 /// # Errors
 ///
-/// The photo's status: `decoder` when no decoder here opens it, `huge` past the ceiling or when no
-/// scale brings it under the cap.
+/// The photo's status: `decoder` when no decoder here opens it, `corrupt` for a RAW LibRaw reads as
+/// damaged, `huge` past the ceiling or when no scale brings it under the cap. Each refusal is counted
+/// in `op_frame_engine_host_refusals_total` by container and reason.
 pub fn admit(data: &[u8], max_megapixels: f64) -> Result<Admitted, &'static str> {
-    let failed = |e: String| {
-        tracing::debug!("host probe failed: {e}");
-        "decoder"
-    };
-    let (w, h, tag) = probe(data).map_err(failed)?;
     let kind = container(data);
+    admitted(data, kind, max_megapixels).map_err(|refusal| refusal.counted(kind))
+}
+
+/// The label of the container `data` is in (`jpeg`, `heif`, `png`, `jxl`, `jp2`, `psd`, `svg`, `raw` or
+/// `image`), for a report on a photo that was refused.
+#[must_use]
+pub fn container_label(data: &[u8]) -> &'static str {
+    container(data).label()
+}
+
+/// [`admit`] with the whole refusal (status, reason and the decoder's words), and no count: for the
+/// `host-decode` command, which asks why a photo is refused.
+///
+/// # Errors
+///
+/// The refusal [`admit`] gives, in full.
+pub fn admit_detailed(data: &[u8], max_megapixels: f64) -> Result<Admitted, Refusal> {
+    admitted(data, container(data), max_megapixels)
+}
+
+fn admitted(data: &[u8], kind: Container, max_megapixels: f64) -> Result<Admitted, Refusal> {
+    let (w, h, tag) = probe(data, kind)?;
     if !scale::within_pixel_ceiling(w, h)
         || (kind == Container::Jpeg && !scale::jpeg_sides_allowed(w, h))
     {
-        return Err("huge");
+        return Err(Refusal::too_large(
+            "the photo is larger than the pixel ceiling",
+        ));
     }
-    let scale = scale::reduced(w, h, scale::cap_pixels(max_megapixels)).ok_or("huge")?;
+    let scale = scale::reduced(w, h, scale::cap_pixels(max_megapixels))
+        .ok_or_else(|| Refusal::too_large("no scale brings the photo under the frame cap"))?;
     let stored = scale.size(w, h);
     Ok(Admitted {
         size: oriented_dims(stored.0, stored.1, tag),
@@ -299,8 +401,8 @@ pub fn admit(data: &[u8], max_megapixels: f64) -> Result<Admitted, &'static str>
         photo_size: oriented_dims(w, h, tag),
         scale,
         container: kind.label(),
-        need: need_of(data, kind, (w, h), scale, tag).map_err(failed)?,
-        icc: profile(data).map_err(failed)?,
+        need: need_of(data, kind, (w, h), scale, tag)?,
+        icc: profile(data, kind)?,
     })
 }
 
@@ -325,10 +427,14 @@ fn shrunk(p: Pixels, (width, height): (u32, u32)) -> Result<Pixels, String> {
 ///
 /// # Errors
 ///
-/// Why there is none: the decoder's message (a damaged file, an unsupported format or mode).
-pub fn decode(data: &[u8], scale: Scale) -> Result<HostFrame, String> {
-    let (w, h, tag) = probe(data)?;
-    let kind = container(data);
+/// Why there is none: the decoder's message (a damaged file, an unsupported format or mode), with the
+/// status and reason it is answered and counted under.
+pub fn decode(data: &[u8], scale: Scale) -> Result<HostFrame, Refusal> {
+    decoded_frame(data, container(data), scale)
+}
+
+fn decoded_frame(data: &[u8], kind: Container, scale: Scale) -> Result<HostFrame, Refusal> {
+    let (w, h, tag) = probe(data, kind)?;
     let memory = need_of(data, kind, (w, h), scale, tag)?;
     let p = match kind {
         Container::Jpeg => {
@@ -361,35 +467,42 @@ pub fn decode(data: &[u8], scale: Scale) -> Result<HostFrame, String> {
 
 /// The pixels of a container other than JPEG, the decoder allowed `memory` bytes. Full size, but
 /// for JPEG 2000, which the decoder reduces by whole powers of two toward `scale`.
-fn decoded(container: Container, data: &[u8], scale: Scale, memory: u64) -> Result<Pixels, String> {
-    match container {
-        Container::Jpeg => Err("a JPEG is decoded by the JPEG decoder".into()),
-        Container::Heif => heic::decode(data),
-        Container::Png => png::decode(data, memory),
-        Container::Jxl => jxl::decode(data, memory),
-        Container::Jp2 => jp2::decode(data, scale, memory),
-        Container::Psd => psd::decode(data),
-        Container::Svg => svg::decode(data),
-        Container::Image => formats::decode(data, memory),
-    }
+fn decoded(
+    container: Container,
+    data: &[u8],
+    scale: Scale,
+    memory: u64,
+) -> Result<Pixels, Refusal> {
+    Ok(match container {
+        Container::Jpeg => return Err("a JPEG is decoded by the JPEG decoder".to_owned().into()),
+        Container::Heif => heic::decode(data)?,
+        Container::Png => png::decode(data, memory)?,
+        Container::Jxl => jxl::decode(data, memory)?,
+        Container::Jp2 => jp2::decode(data, scale, memory)?,
+        Container::Psd => psd::decode(data)?,
+        Container::Svg => svg::decode(data)?,
+        Container::Raw => raw::decode(data, scale, memory)?,
+        Container::Image => formats::decode(data, memory)?,
+    })
 }
 
 /// Step 2: the frame decoded on the lane.
 ///
 /// # Errors
 ///
-/// `decoder` when it does not decode or its size disagrees with the probe's.
+/// `decoder` when it does not decode or its size disagrees with the probe's, `corrupt` or `huge` where
+/// the decoder says the file is damaged or too large (LibRaw does). Counted like [`admit`]'s.
 pub fn decode_checked(
     data: &[u8],
     size: (u32, u32),
     scale: Scale,
 ) -> Result<HostFrame, &'static str> {
-    let frame = decode(data, scale).map_err(|e| {
-        tracing::debug!("host decode failed: {e}");
-        "decoder"
-    })?;
+    let kind = container(data);
+    let frame = decoded_frame(data, kind, scale).map_err(|r| r.counted(kind))?;
     if (frame.width, frame.height) != size {
-        return Err("decoder");
+        return Err(
+            Refusal::from("the frame is not the size the probe read".to_owned()).counted(kind),
+        );
     }
     Ok(frame)
 }
@@ -398,7 +511,7 @@ pub fn decode_checked(
 mod tests {
     use super::*;
 
-    const ALL: [Container; 8] = [
+    const ALL: [Container; 9] = [
         Container::Jpeg,
         Container::Heif,
         Container::Png,
@@ -406,6 +519,7 @@ mod tests {
         Container::Jp2,
         Container::Psd,
         Container::Svg,
+        Container::Raw,
         Container::Image,
     ];
 
@@ -417,10 +531,87 @@ mod tests {
             .collect();
         let table: std::collections::BTreeSet<&str> = op_config::formats::rows()
             .iter()
-            .filter(|r| r.kind == op_config::formats::Kind::Photo)
+            .filter(|r| {
+                matches!(
+                    r.kind,
+                    op_config::formats::Kind::Photo | op_config::formats::Kind::Raw
+                )
+            })
             .map(|r| r.decoder.as_str())
             .collect();
         assert_eq!(named, table);
+    }
+
+    const GOLDEN: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/golden");
+
+    fn golden(dir: &str, name: &str) -> Vec<u8> {
+        std::fs::read(format!("{GOLDEN}/{dir}/{name}")).unwrap_or_else(|e| panic!("{name}: {e}"))
+    }
+
+    #[test]
+    fn a_tiny_dng_is_a_raw_and_no_file_of_the_other_corpora_is() {
+        assert!(container(&golden("raw", "rggb_o1.dng")) == Container::Raw);
+        // LibRaw refuses every plain TIFF, PNG, PSD, JPEG 2000 and AVIF of the corpora (plan 08 4.2), so the
+        // order of the containers leaves each of them where it was
+        for dir in ["host", "formats"] {
+            for entry in std::fs::read_dir(format!("{GOLDEN}/{dir}")).expect("the corpus") {
+                let path = entry.expect("an entry").path();
+                if path.extension().is_some_and(|e| e == "rgb" || e == "json") {
+                    continue;
+                }
+                let data = std::fs::read(&path).expect("a file");
+                assert!(
+                    container(&data) != Container::Raw,
+                    "{} was taken for a camera RAW",
+                    path.display()
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_tiff_that_libraw_cannot_open_stays_with_the_image_crate() {
+        let tiff = golden("host", "tiff_exif_orientation_6.tif");
+        assert!(container(&tiff) == Container::Image);
+        assert_eq!(admit(&tiff, 100.0).map(|a| a.container), Ok("image"));
+    }
+
+    #[test]
+    fn the_bare_h265_frame_of_a_canon_cr3_is_neither_a_heif_nor_a_picture() {
+        // `00 00 00 18 CISZ`: the bare Canon H.265 preview (LibRaw `LIBRAW_THUMBNAIL_H265`), with no
+        // `ftyp` box. libheif needs one, and wrapping the frame would be a HEIF muxer of our own.
+        let mut frame = vec![0, 0, 0, 0x18];
+        frame.extend_from_slice(b"CISZ");
+        frame.extend((0..4096u32).map(|i| (i * 31 % 251) as u8));
+        assert!(!heic::is_heif(&frame));
+        assert!(container(&frame) == Container::Image);
+        assert_eq!(admit(&frame, 100.0).err(), Some("decoder"));
+    }
+
+    #[test]
+    fn a_raw_is_refused_while_its_decoder_is_switched_off() {
+        let dng = golden("raw", "rggb_o1.dng");
+        let without = op_config::formats::decoders_of_setting(Some(".jpg,.png")).unwrap();
+        assert!(!decoder_allowed(&dng, &without));
+        let with = op_config::formats::decoders_of_setting(Some(".jpg,.dng")).unwrap();
+        assert!(decoder_allowed(&dng, &with));
+    }
+
+    #[test]
+    fn a_damaged_raw_is_counted_by_container_and_reason() {
+        let cut = golden("raw", "truncated.dng");
+        let counter = || {
+            host_refusals()
+                .get_or_create(&ByRefusal {
+                    container: "raw".into(),
+                    reason: "corrupt".into(),
+                })
+                .get()
+        };
+        let before = counter();
+        let a = admit(&cut, 100.0).expect("the header opens");
+        assert_eq!(decode_checked(&cut, a.size, a.scale).err(), Some("corrupt"));
+        assert!(counter() > before, "the refusal was not counted");
     }
 
     #[test]

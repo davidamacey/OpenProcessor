@@ -149,10 +149,11 @@ pub fn extensions_of(kind: Kind) -> Vec<&'static str> {
         .collect()
 }
 
-/// The extensions an upload may offer: every photo type and every video type (a video is kept and
-/// registered as a library item, never decoded as a picture).
+/// The extensions an upload may offer: every photo type, every camera RAW type and every video type
+/// (a video is kept and registered as a library item, never decoded as a picture).
 pub fn upload_extensions() -> Vec<&'static str> {
     let mut list = extensions_of(Kind::Photo);
+    list.extend(extensions_of(Kind::Raw));
     list.extend(extensions_of(Kind::Video));
     list
 }
@@ -214,13 +215,13 @@ pub fn parse_upload_extensions(raw: Option<&str>) -> Result<Vec<String>, String>
     Ok(list)
 }
 
-/// The decoder libraries (the `decoder` column) that read the photo types in `extensions`: the
-/// decoders that stay switched on when the upload setting narrows the table. The engine picks a
-/// decoder by content, so it refuses the content of every other one.
+/// The decoder libraries (the `decoder` column) that read the photo and camera RAW types in
+/// `extensions`: the decoders that stay switched on when the upload setting narrows the table. The
+/// engine picks a decoder by content, so it refuses the content of every other one.
 pub fn decoders_of(extensions: &[String]) -> Vec<String> {
     let mut decoders: Vec<String> = rows()
         .iter()
-        .filter(|r| r.kind == Kind::Photo && extensions.contains(&r.extension))
+        .filter(|r| matches!(r.kind, Kind::Photo | Kind::Raw) && extensions.contains(&r.extension))
         .map(|r| r.decoder.clone())
         .collect();
     decoders.sort();
@@ -242,8 +243,8 @@ pub fn decoders_of_setting(raw: Option<&str>) -> Result<Vec<String>, String> {
 ///
 /// # Errors
 ///
-/// An empty list, or an extension that is not a photo or video type of the table: a setting may only
-/// narrow the table.
+/// An empty list, or an extension that is not a photo, camera RAW or video type of the table: a
+/// setting may only narrow the table.
 pub fn narrowed_upload_extensions(list: &[String]) -> Result<(), String> {
     if list.is_empty() {
         return Err("lists no extension, so every photo would be refused".into());
@@ -258,7 +259,7 @@ pub fn narrowed_upload_extensions(list: &[String]) -> Result<(), String> {
         Ok(())
     } else {
         Err(format!(
-            "names {}, which the table of accepted photo and video types lacks; it may only narrow: {}",
+            "names {}, which the table of accepted photo, camera RAW and video types lacks; it may only narrow: {}",
             unknown.join(", "),
             allowed.join(", ")
         ))
@@ -280,6 +281,21 @@ mod tests {
         assert!(decoders_of(&all).contains(&"resvg".to_owned()));
         assert!(parse_upload_extensions(Some(".exe")).is_err());
         assert!(parse_upload_extensions(Some(" , ")).is_err());
+    }
+
+    #[test]
+    fn a_camera_raw_can_be_uploaded_and_keeps_the_libraw_decoder_switched_on() {
+        assert!(upload_extensions().contains(&".dng"));
+        assert!(upload_extensions().contains(&".cr3"));
+        let raw = parse_upload_extensions(Some(".dng")).unwrap();
+        assert_eq!(decoders_of(&raw), ["libraw"]);
+        let without = parse_upload_extensions(Some(".jpg,.tif")).unwrap();
+        assert_eq!(decoders_of(&without), ["jpeg", "tiff"]);
+        assert!(extensions_of(Kind::Raw).iter().all(|e| {
+            rows()
+                .iter()
+                .any(|r| r.extension == *e && r.decoder == "libraw")
+        }));
     }
 
     #[test]
@@ -330,7 +346,8 @@ mod tests {
             |list: &[&str]| -> Vec<String> { list.iter().map(|s| (*s).to_owned()).collect() };
         assert!(narrowed_upload_extensions(&named(&[".png", ".avif"])).is_ok());
         assert!(narrowed_upload_extensions(&named(&[".mov", ".mp4"])).is_ok());
-        for widened in [&[".jpg", ".docx"][..], &[".mkv"], &[".cr2"], &[]] {
+        assert!(narrowed_upload_extensions(&named(&[".cr2", ".dng", ".jpg"])).is_ok());
+        for widened in [&[".jpg", ".docx"][..], &[".mkv"], &[".xmp"], &[]] {
             assert!(
                 narrowed_upload_extensions(&named(widened)).is_err(),
                 "{widened:?}"

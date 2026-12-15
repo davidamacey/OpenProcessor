@@ -7,7 +7,8 @@
 //! `health` (the container's health check: the running engine answers `ModelReady`),
 //! `self-check` (one photo through plans F and C on the card, one line per stage), and
 //! `engines needed` and `engines check` (the TensorRT engines the settings need and their status,
-//! plan 09 section 4.3).
+//! plan 09 section 4.3), and `host-decode` (what the host route makes of a photo, on the CPU, no card:
+//! plan 08 section 4.11).
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -19,6 +20,7 @@ use frame_engine::engine::native::stub_repository;
 use frame_engine::engine::{GpuPipeline, read_roots};
 use frame_engine::front::{Front, FrontConfig, ServeConfig, serve};
 use frame_engine::health;
+use frame_engine::host;
 use frame_engine::metrics::{self, Metrics};
 use frame_engine::models::trt::needed;
 use frame_engine::photo::derived_files::DerivedStore;
@@ -72,6 +74,24 @@ enum Command {
         #[command(subcommand)]
         action: EnginesAction,
     },
+    /// What the host route makes of a photo, on the CPU with no card: why a photo is refused, or its
+    /// upright frame as PNG (`host::admit_detailed` and `host::decode`, the engine's own decode).
+    HostDecode(HostDecodeArgs),
+}
+
+#[derive(Debug, clap::Args)]
+#[command(group(clap::ArgGroup::new("what").required(true).args(["png", "sweep"])))]
+struct HostDecodeArgs {
+    /// Write the upright frame of FILE to OUT as PNG, with no colour profile: `--png OUT FILE`.
+    #[arg(long, num_args = 2, value_names = ["OUT", "FILE"])]
+    png: Option<Vec<PathBuf>>,
+    /// A text file naming one photo per line (relative to `--root`): print one JSON line per photo with
+    /// its status, container, size, need, seconds and refusal reason.
+    #[arg(long, requires = "root")]
+    sweep: Option<PathBuf>,
+    /// The folder the names of `--sweep` are relative to.
+    #[arg(long)]
+    root: Option<PathBuf>,
 }
 
 #[derive(Debug, Subcommand)]
@@ -222,6 +242,7 @@ fn main() -> ExitCode {
                 })
             }
             (Some(Command::Engines { action }), _) => Ok(engines_exit(&action, &settings)),
+            (Some(Command::HostDecode(args)), _) => Ok(host_decode_exit(&args, &settings)),
             (None, Some(PipelineChoice::Gpu)) => run_gpu(settings).await,
             (None, Some(PipelineChoice::Stub) | None) => {
                 let roots = read_roots(&settings)?;
@@ -271,6 +292,84 @@ fn engines_exit(action: &EnginesAction, settings: &Settings) -> ExitCode {
             tracing::error!("engines: {e}");
             ExitCode::from(2)
         }
+    }
+}
+
+/// `host-decode`: one photo to a PNG file, or one JSON line per photo of a list. 0 when every photo
+/// was handled (a refusal in a sweep is a line, not a failure), 1 when a photo cannot be read or
+/// written, and 1 for `--png` when the photo is refused.
+fn host_decode_exit(args: &HostDecodeArgs, settings: &Settings) -> ExitCode {
+    let done = match (&args.png, &args.sweep, &args.root) {
+        (Some(paths), _, _) => host_png(&paths[0], &paths[1], settings.max_megapixels),
+        (None, Some(list), Some(root)) => host_sweep(list, root, settings.max_megapixels),
+        _ => Err("pass --png OUT FILE, or --sweep LIST --root DIR".to_owned()),
+    };
+    match done {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            tracing::error!("host-decode: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// The upright frame of `file` written to `out` as an 8-bit RGB PNG with no colour profile.
+fn host_png(
+    out: &std::path::Path,
+    file: &std::path::Path,
+    max_megapixels: f64,
+) -> Result<(), String> {
+    let data = std::fs::read(file).map_err(|e| format!("{}: {e}", file.display()))?;
+    let admitted = host::admit_detailed(&data, max_megapixels)
+        .map_err(|r| format!("refused as {} ({}): {}", r.status, r.reason, r.detail))?;
+    let frame = host::decode(&data, admitted.scale)
+        .map_err(|r| format!("refused as {} ({}): {}", r.status, r.reason, r.detail))?;
+    let sink = std::fs::File::create(out).map_err(|e| format!("{}: {e}", out.display()))?;
+    let mut encoder = png::Encoder::new(std::io::BufWriter::new(sink), frame.width, frame.height);
+    encoder.set_color(png::ColorType::Rgb);
+    encoder.set_depth(png::BitDepth::Eight);
+    let mut writer = encoder.write_header().map_err(|e| e.to_string())?;
+    writer
+        .write_image_data(&frame.rgb)
+        .map_err(|e| e.to_string())?;
+    writer.finish().map_err(|e| e.to_string())
+}
+
+/// One JSON line on stdout for each photo of `list`.
+fn host_sweep(
+    list: &std::path::Path,
+    root: &std::path::Path,
+    max_megapixels: f64,
+) -> Result<(), String> {
+    let names = std::fs::read_to_string(list).map_err(|e| format!("{}: {e}", list.display()))?;
+    for name in names.lines().map(str::trim).filter(|n| !n.is_empty()) {
+        let data = std::fs::read(root.join(name)).map_err(|e| format!("{name}: {e}"))?;
+        println!("{}", sweep_line(name, &data, max_megapixels));
+    }
+    Ok(())
+}
+
+/// What the host route does with `data`: admission, then the decode, timed.
+fn sweep_line(name: &str, data: &[u8], max_megapixels: f64) -> serde_json::Value {
+    let started = std::time::Instant::now();
+    let container = host::container_label(data);
+    let outcome = host::admit_detailed(data, max_megapixels).and_then(|a| {
+        let frame = host::decode(data, a.scale)?;
+        if (frame.width, frame.height) != a.size {
+            return Err("the frame is not the size the probe read".to_owned().into());
+        }
+        Ok(a)
+    });
+    let seconds = started.elapsed().as_secs_f64();
+    match outcome {
+        Ok(a) => serde_json::json!({
+            "file": name, "status": "ok", "container": a.container, "width": a.size.0,
+            "height": a.size.1, "need": a.need, "seconds": seconds, "reason": null,
+        }),
+        Err(r) => serde_json::json!({
+            "file": name, "status": r.status, "container": container, "width": null,
+            "height": null, "need": null, "seconds": seconds, "reason": r.reason,
+        }),
     }
 }
 

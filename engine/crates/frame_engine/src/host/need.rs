@@ -226,6 +226,18 @@ mod tests {
     }
 
     #[test]
+    fn a_raw_peaks_at_13_bytes_a_pixel_for_a_mosaic_and_19_for_four_colours_inside_the_floor() {
+        use crate::scale::Scale;
+        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/golden/raw");
+        for (name, per_pixel) in [("rggb_o1.dng", 13), ("linear4_o1.dng", 19)] {
+            let data = std::fs::read(format!("{dir}/{name}")).expect("a fixture");
+            let peak = super::super::raw::peak(&data, (32, 24), Scale::ONE).expect("opens");
+            assert_eq!(peak, per_pixel * 32 * 24, "{name}");
+            assert!(per_pixel <= WORST_PEAK_BYTES_PER_PIXEL);
+        }
+    }
+
+    #[test]
     fn the_floor_is_the_shared_terms_and_the_worst_path_for_a_photo_at_the_cap() {
         let floor = floor_bytes(100_000_000, 256 * MIB);
         assert_eq!(floor, 3 * MIB + 256 * MIB + 100_000_000 * 30);

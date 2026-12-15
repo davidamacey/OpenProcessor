@@ -51,6 +51,9 @@ yolors = { path = "../yolors" }
 vit_rs = { path = "../vit_rs" }
 # The text detector and recogniser (`models/ocr.rs`).
 ppocr_rs = { path = "../ppocr_rs" }
+# Camera RAW photos (`host/raw.rs`): LibRaw 0.22.3 built from its unmodified source, the bindings of the calls the
+# engine makes; every `unsafe` call into it lives in `host/raw.rs` (plan 08 section 4.1).
+libraw_sys = { path = "../libraw_sys" }
 http-body-util = "=0.1.5"
 hyper = { version = "=1.13.0", features = ["http1", "server"] }
 hyper-util = { version = "=0.1.21", features = ["tokio"] }
