@@ -55,7 +55,9 @@ def test_the_schema_snapshot_holds_the_same_list() -> None:
         r'CONSTRAINT ck_deployment_settings_key CHECK \(\(key = ANY \(ARRAY\[(.*?)\]\)\)\)', text
     )
     assert re.findall(r"'([a-z_]+)'::text", found) == list(apply.KEYS_0070)
-    assert text.startswith('-- alembic revision: 0070_transcript_link_key')
+    # The snapshot follows the head, so it holds 0070 once its revision is 0070 or later.
+    (revision,) = re.findall(r'\A-- alembic revision: (\d{4})_', text)
+    assert int(revision) >= 70
 
 
 def test_the_upgrade_swaps_the_check_for_the_wider_list_and_validates_it() -> None:
