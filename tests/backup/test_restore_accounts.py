@@ -508,7 +508,16 @@ def test_the_two_revocations_use_their_partial_indexes(pair: Pair) -> None:
 
     engine = create_engine(pair.pg.url('super'))
     try:
-        with engine.begin() as conn:
+        with engine.connect() as conn, conn.begin() as tx:
+            # the keys of a used install, rolled back: many live keys of people, none of a job; on empty tables the
+            # planner has nothing to choose by between ix_api_keys_job and ix_api_keys_user_live (0097)
+            conn.exec_driver_sql(
+                'INSERT INTO api_keys (kind, user_key, name, prefix, secret_sha256, scopes) '
+                "SELECT 'person', u.user_key, 'script', 'abcd1234', "
+                "sha256(convert_to(gen_random_uuid()::text, 'UTF8')), ARRAY['library.read'] "
+                'FROM users u, generate_series(1, 2000) WHERE u.is_owner'
+            )
+            conn.exec_driver_sql('ANALYZE api_keys')
             conn.exec_driver_sql('SET LOCAL enable_seqscan = off')
             for statement, index in (
                 (repo.REVOKE_SESSIONS_SQL, 'ix_user_sessions_user_seen'),
@@ -521,5 +530,6 @@ def test_the_two_revocations_use_their_partial_indexes(pair: Pair) -> None:
                 )
                 plan = '\n'.join(r[0] for r in conn.exec_driver_sql(f'EXPLAIN {text}'))  # nosec B608
                 assert index in plan, plan
+            tx.rollback()
     finally:
         engine.dispose()
