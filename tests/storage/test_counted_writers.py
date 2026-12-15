@@ -14,6 +14,7 @@ import re
 from pathlib import Path
 
 import pytest
+from _scan import sources as scan_sources, text as source_text
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -49,11 +50,10 @@ _ORM_WRITE = r'\b(?:insert|pg_insert|update|delete|upsert_distinct|upsert_return
 
 def _sources() -> dict[str, str]:
     out = {}
-    for folder in ('src', 'scripts'):
-        for path in sorted((ROOT / folder).rglob('*.py')):
-            relative = path.relative_to(ROOT).as_posix()
-            if not relative.startswith(_SKIP):
-                out[relative] = path.read_text(encoding='utf-8')
+    for path in scan_sources(ROOT / 'src', ROOT / 'scripts'):
+        relative = path.relative_to(ROOT).as_posix()
+        if not relative.startswith(_SKIP):
+            out[relative] = source_text(path)
     return out
 
 

@@ -39,6 +39,7 @@ from _calendar_fakes import (
     secrets_folder,
 )
 from _exclusion_worlds import _sql, create_person_rule
+from _scan import parsed, spelling
 from cryptography.fernet import Fernet
 
 from src.core.exceptions import RequestRejectedError
@@ -389,11 +390,13 @@ def test_entries_are_deleted_only_by_the_helpers_that_freeze_albums_first() -> N
     root = Path(__file__).resolve().parents[2] / 'src'
     deleting = sorted(
         str(p.relative_to(root))
-        for p in root.rglob('*.py')
-        if 'delete(CalendarEvent' in p.read_text() or 'DELETE FROM calendar_events' in p.read_text()
+        for p in {
+            *spelling('delete(CalendarEvent', root),
+            *spelling('DELETE FROM calendar_events', root),
+        }
     )
     assert deleting == ['db/repos/library_calendar.py']
-    tree = ast.parse((root / 'db/repos/library_calendar.py').read_text())
+    tree = parsed(root / 'db/repos/library_calendar.py')
     freezing = {
         node.name
         for node in ast.walk(tree)

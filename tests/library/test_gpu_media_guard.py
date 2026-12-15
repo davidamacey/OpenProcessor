@@ -17,6 +17,7 @@ import re
 from pathlib import Path
 
 import pytest
+from _scan import parsed, sources, text as source_text
 
 
 SRC = Path(__file__).resolve().parents[2] / 'src'
@@ -78,12 +79,12 @@ CALLS = re.compile(
 
 
 def _sources() -> list[Path]:
-    return sorted(p for p in SRC.rglob('*.py') if '__pycache__' not in p.parts)
+    return [p for p in sources(SRC) if '__pycache__' not in p.parts]
 
 
 def _strings(path: Path) -> list[tuple[int, str]]:
     """The string constants of a module that are not docstrings."""
-    tree = ast.parse(path.read_text(encoding='utf-8'))
+    tree = parsed(path)
     docstrings = {
         id(node.body[0].value)
         for node in ast.walk(tree)
@@ -105,7 +106,7 @@ def test_cpu_codecs_nvenc_names_and_hwaccel_options_are_written_only_in_the_shar
     found = [
         f'{path.relative_to(SRC)}:{line}: {text!r}'
         for path in _sources()
-        if path != SHARED
+        if path != SHARED and any(word in source_text(path) for word in FORBIDDEN_LITERALS)
         for line, text in _strings(path)
         if text in FORBIDDEN_LITERALS
     ]
@@ -118,7 +119,7 @@ def test_the_shared_module_is_where_the_cpu_encoder_and_the_hwaccel_option_live(
 
 
 def test_every_module_that_runs_ffmpeg_is_classified() -> None:
-    users = {path for path in _sources() if CALLS.search(path.read_text(encoding='utf-8'))}
+    users = {path for path in _sources() if CALLS.search(source_text(path))}
     assert users == set(USERS), (
         f'unclassified ffmpeg callers: {sorted(str(p.relative_to(SRC)) for p in users - set(USERS))}; '
         f'classified but no longer calling: {sorted(str(p.relative_to(SRC)) for p in set(USERS) - users)}'
@@ -129,6 +130,6 @@ def test_every_module_that_runs_ffmpeg_is_classified() -> None:
     ('path', 'kind'), sorted((p, k) for p, k in USERS.items() if k != 'runner')
 )
 def test_each_caller_carries_the_evidence_of_its_kind(path: Path, kind: str) -> None:
-    assert EVIDENCE[kind] in path.read_text(encoding='utf-8'), (
+    assert EVIDENCE[kind] in source_text(path), (
         f'{path.relative_to(SRC)} is classified {kind!r} but has no {EVIDENCE[kind]!r}'
     )

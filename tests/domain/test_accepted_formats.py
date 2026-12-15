@@ -6,6 +6,7 @@ import re
 from pathlib import Path
 
 import pytest
+from _scan import parsed, sources, text as source_text
 
 from src.config.curation import CurationConfig
 from src.domain import accepted_formats as table
@@ -117,7 +118,11 @@ def _formats_named(extensions: list[str]) -> int:
 def _python_lists(path: Path) -> list[int]:
     import ast
 
-    tree = ast.parse(path.read_text(encoding='utf-8'))
+    if not any(
+        extension in source_text(path).lower() for extension in _PHOTO_TYPES
+    ):  # a format is spelled
+        return []
+    tree = parsed(path)
     lines = []
     for node in ast.walk(tree):
         strings: list[str] = []
@@ -140,7 +145,7 @@ def _python_lists(path: Path) -> list[int]:
 
 
 def _rust_lists(path: Path) -> list[int]:
-    text = path.read_text(encoding='utf-8')
+    text = source_text(path)
     lines = []
     for match in _RUST_LITERAL.finditer(text):
         body = match.group(0).strip('"')
@@ -159,7 +164,7 @@ def test_no_second_list_of_accepted_extensions_exists() -> None:
     ``scripts/`` pick files for their own purpose and are not product lists.)"""
     found = []
     for base, pattern in (('src', '*.py'), ('engine', '*.rs')):
-        for path in sorted((ROOT / base).rglob(pattern)):
+        for path in sources(ROOT / base, pattern=pattern):
             rel = path.relative_to(ROOT)
             if rel.as_posix() in _READERS or 'target' in rel.parts:
                 continue

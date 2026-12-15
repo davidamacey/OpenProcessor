@@ -10,6 +10,8 @@ import ast
 import re
 from pathlib import Path
 
+from _scan import sources, text
+
 
 ROOT = Path(__file__).resolve().parents[2]
 STORE = 'src/db/repos/video_captions.py'
@@ -22,10 +24,12 @@ _MODELS = {'VideoCaption', 'VideoCaptionText'}
 
 
 def _sources() -> list[tuple[str, str]]:
-    return [
-        (path.relative_to(ROOT).as_posix(), path.read_text(encoding='utf-8'))
-        for path in sorted((ROOT / 'src').rglob('*.py'))
-    ]
+    return [(path.relative_to(ROOT).as_posix(), text(path)) for path in sources(ROOT / 'src')]
+
+
+def _has_a_model(source: str) -> bool:
+    """An ORM write names its model class, so a file without one cannot hold it (parsing is the scan's cost)."""
+    return any(model in source for model in _MODELS)
 
 
 def _orm_writes(tree: ast.AST) -> bool:
@@ -46,7 +50,8 @@ def test_the_caption_rows_are_written_by_the_one_store_only() -> None:
     writers = [
         name
         for name, source in _sources()
-        if name != STORE and (_SQL_WRITE.search(source) or _orm_writes(ast.parse(source)))
+        if name != STORE
+        and (_SQL_WRITE.search(source) or (_has_a_model(source) and _orm_writes(ast.parse(source))))
     ]
     assert writers == [], f'{writers} write video_captions or video_caption_text; use {STORE}'
 
@@ -60,6 +65,8 @@ def test_the_store_itself_is_seen_by_the_guard() -> None:
 def test_only_the_one_parser_imports_webvtt() -> None:
     importers = []
     for name, source in _sources():
+        if 'webvtt' not in source:  # an import spells the module
+            continue
         for node in ast.walk(ast.parse(source)):
             modules = (
                 [a.name for a in node.names]

@@ -13,6 +13,8 @@ from __future__ import annotations
 import ast
 from pathlib import Path
 
+from _scan import parsed, sources
+
 
 ROOT = Path(__file__).resolve().parent.parent
 SRC = ROOT / 'src'
@@ -60,9 +62,9 @@ def _offences(tree: ast.AST) -> list[tuple[int, str]]:
 def test_no_module_parses_or_renders_an_id_by_hand() -> None:
     bad = [
         f'{path.relative_to(ROOT)}:{line}: {why}'
-        for path in sorted(SRC.rglob('*.py'))
+        for path in sources(SRC)
         if path != OWNER
-        for line, why in _offences(ast.parse(path.read_text()))
+        for line, why in _offences(parsed(path))
     ]
     assert not bad, '\n'.join(bad)
 

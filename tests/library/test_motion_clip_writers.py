@@ -17,6 +17,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from _scan import parsed, spelling
 from _video_fakes import MOTION_FACTS
 
 from src.domain.capture_metadata import CaptureMetadata
@@ -57,8 +58,10 @@ def _named(func: ast.expr) -> str | None:
 
 def _callers(names: tuple[str, ...]) -> set[str]:
     found: set[str] = set()
-    for path in sorted((ROOT / 'src').rglob('*.py')):
-        tree = ast.parse(path.read_text(encoding='utf-8'))
+    for path in sorted(
+        {p for name in names for p in spelling(name, ROOT / 'src')}
+    ):  # a call spells its name
+        tree = parsed(path)
         if any(
             isinstance(node, ast.Call) and _named(node.func) in names for node in ast.walk(tree)
         ):
@@ -80,8 +83,7 @@ def test_only_the_motion_member_writer_writes_a_clips_facts() -> None:
 def test_no_other_module_names_the_motion_clips_statement() -> None:
     named = {
         path.relative_to(ROOT).as_posix()
-        for path in (ROOT / 'src').rglob('*.py')
-        if 'INSERT INTO motion_clips' in path.read_text(encoding='utf-8')
+        for path in spelling('INSERT INTO motion_clips', ROOT / 'src')
     }
     assert named == set()
 

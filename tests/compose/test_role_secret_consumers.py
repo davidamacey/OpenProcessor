@@ -16,6 +16,7 @@ import re
 from functools import cache
 
 import pytest
+from _scan import parsed, sources, text
 
 from src.config.job_kinds import KINDS
 from tests.compose._helpers import REPO_ROOT, _load_yaml
@@ -49,13 +50,13 @@ def _reads(text: str, role: str) -> bool:
 def _role_modules() -> dict[str, set[str]]:
     """``{role: the src modules that read its password}``."""
     found: dict[str, set[str]] = {role: set() for role in ROLES}
-    for source in (REPO_ROOT / 'src').rglob('*.py'):
+    for source in sources(REPO_ROOT / 'src'):
         if source.name == 'engine.py' and source.parent.name == 'db':
             continue  # defines the url builders and the engine factory; it reads no password itself
-        text = source.read_text(encoding='utf-8')
+        source_text = text(source)
         module = source.relative_to(REPO_ROOT).with_suffix('').as_posix().replace('/', '.')
         for role in ROLES:
-            if _reads(text, role):
+            if _reads(source_text, role):
                 found[role].add(module)
     return found
 
@@ -63,12 +64,11 @@ def _role_modules() -> dict[str, set[str]]:
 @cache
 def _role_queues() -> dict[str, set[str]]:
     """``{role: the queues one of whose job kinds reaches a module that reads the role}``."""
-    import ast
 
     modules = _role_modules()
     queues: dict[str, set[str]] = {role: set() for role in ROLES}
     for task in sorted((REPO_ROOT / 'src/tasks').glob('*.py')):
-        tree = ast.parse(task.read_text(encoding='utf-8'))
+        tree = parsed(task)
         for kind, handler in _registered(task):
             start = _handler_imports(tree, handler)
             for role in ROLES:

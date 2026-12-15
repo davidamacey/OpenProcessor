@@ -7,6 +7,7 @@ retired name stays where it is refused, and in history files that record what wa
 
 from __future__ import annotations
 
+import functools
 import subprocess
 from pathlib import Path
 
@@ -47,11 +48,21 @@ def _tracked() -> list[str]:
     return [f for f in done.stdout.splitlines() if not f.startswith(ALLOWED)]
 
 
+@functools.cache
+def _files_naming_a_retired_name() -> dict[str, list[str]]:
+    """One pass over the tracked files for every retired name (the cases below share it)."""
+    left: dict[str, list[str]] = {name: [] for name in RETIRED}
+    for f in _tracked():
+        if not (REPO_ROOT / f).is_file():
+            continue
+        content = (REPO_ROOT / f).read_text(errors='ignore')
+        for name in RETIRED:
+            if name in content:
+                left[name].append(f)
+    return left
+
+
 @pytest.mark.parametrize('name', RETIRED)
 def test_no_tracked_file_uses_a_retired_load_setting(name: str) -> None:
-    left = [
-        f
-        for f in _tracked()
-        if (REPO_ROOT / f).is_file() and name in (REPO_ROOT / f).read_text(errors='ignore')
-    ]
+    left = _files_naming_a_retired_name()[name]
     assert left == [], f'{name} is retired; still named in {left}'

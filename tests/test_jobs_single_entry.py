@@ -12,6 +12,8 @@ import ast
 import re
 from pathlib import Path
 
+from _scan import sources, text
+
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SCANNED_ROOTS = ('src', 'scripts', 'docker', 'export')
@@ -53,14 +55,14 @@ def send_task_calls(source: str) -> list[int]:
     ]
 
 
-def _offenders(scan, allowed: tuple[str, ...]) -> list[str]:
+def _offenders(scan, allowed: tuple[str, ...], needle: str) -> list[str]:
+    """``scan`` over every file whose lowercased text holds ``needle`` (the SQL is matched without case)."""
     found = []
-    for root in SCANNED_ROOTS:
-        for path in sorted((REPO_ROOT / root).rglob('*.py')):
-            rel = path.relative_to(REPO_ROOT).as_posix()
-            if rel in allowed:
-                continue
-            found += [f'{rel}:{line}' for line in scan(path.read_text(encoding='utf-8'))]
+    for path in sources(*(REPO_ROOT / root for root in SCANNED_ROOTS)):
+        rel = path.relative_to(REPO_ROOT).as_posix()
+        if rel in allowed or needle not in text(path).lower():
+            continue
+        found += [f'{rel}:{line}' for line in scan(text(path))]
     return found
 
 
@@ -91,11 +93,11 @@ def test_a_planted_send_task_is_found() -> None:
 
 
 def test_the_real_tree_inserts_into_jobs_only_in_the_repository() -> None:
-    assert _offenders(jobs_inserts, JOBS_WRITERS) == []
+    assert _offenders(jobs_inserts, JOBS_WRITERS, 'job') == []
 
 
 def test_the_real_tree_sends_tasks_only_from_the_queue_client() -> None:
-    assert _offenders(send_task_calls, (SENDER,)) == []
+    assert _offenders(send_task_calls, (SENDER,), 'send_task') == []
 
 
 def test_the_allowed_modules_do_use_their_calls() -> None:

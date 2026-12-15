@@ -12,6 +12,7 @@ import ast
 from pathlib import Path
 
 import pytest
+from _scan import spelling, text
 
 from src.config.job_kinds import KIND_BY_TASK
 from src.config.queue import TaskQueues
@@ -68,9 +69,8 @@ def _queue_keywords(source: str) -> list[int]:
 def test_no_decorator_in_the_tree_passes_queue() -> None:
     offenders = [
         f'{path.relative_to(REPO_ROOT)}:{line}'
-        for root in ('src', 'docker', 'scripts')
-        for path in (REPO_ROOT / root).rglob('*.py')
-        for line in _queue_keywords(path.read_text(encoding='utf-8'))
+        for path in spelling('queue', *(REPO_ROOT / root for root in ('src', 'docker', 'scripts')))
+        for line in _queue_keywords(text(path))
     ]
     assert offenders == []
 

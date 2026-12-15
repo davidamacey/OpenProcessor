@@ -49,6 +49,7 @@ import re
 from pathlib import Path
 
 import pytest
+from _scan import parsed, sources, text
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -282,12 +283,12 @@ def wire_name_counts(text: str) -> dict[str, int]:
     return counts
 
 
-def scan_source(text: str, rel_path: str = '<memory>') -> list[str]:
-    """Every retired wire name spelled in a string of ``text`` that its file is not allowed."""
+def scan_source(text: str, rel_path: str = '<memory>', *, tree: ast.AST | None = None) -> list[str]:
+    """Every retired wire name spelled in a string of ``text`` that its file is not allowed (``tree``: its cached parse)."""
     allowed = dict(LITERAL_ALLOWLIST.get(rel_path, {}))
     uncounted = UNCOUNTED_ALLOWLIST.get(rel_path, frozenset())
     found: list[str] = []
-    for line, name in _string_findings(ast.parse(text)):
+    for line, name in _string_findings(tree or ast.parse(text)):
         if name in uncounted:
             continue
         if allowed.get(name, 0) > 0:
@@ -298,7 +299,7 @@ def scan_source(text: str, rel_path: str = '<memory>') -> list[str]:
 
 
 def _source_files() -> list[Path]:
-    return sorted(p for root in SCAN_ROOTS for p in (REPO_ROOT / root).rglob('*.py'))
+    return list(sources(*SCAN_ROOTS))
 
 
 # ---------------------------------------------------------------------------
@@ -312,7 +313,11 @@ def test_no_module_spells_a_retired_region_name() -> None:
     violations: list[str] = []
     for path in files:
         rel = path.relative_to(REPO_ROOT).as_posix()
-        violations.extend(scan_source(path.read_text(encoding='utf-8'), rel))
+        if 'region' not in text(
+            path
+        ):  # every retired wire name is spelled 'region_...' (or built from parts that include it)
+            continue
+        violations.extend(scan_source(text(path), rel, tree=parsed(path)))
     assert not violations, 'retired region scalar(s) still referenced:\n' + '\n'.join(violations)
 
 

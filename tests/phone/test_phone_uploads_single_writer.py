@@ -9,6 +9,8 @@ import ast
 import re
 from pathlib import Path
 
+from _scan import sources, text
+
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SCANNED_ROOTS = ('src', 'scripts', 'docker', 'export')
@@ -31,12 +33,13 @@ def writes(source: str) -> list[int]:
 
 def test_only_the_repository_and_the_erasure_write_the_table() -> None:
     offenders = []
-    for root in SCANNED_ROOTS:
-        for path in sorted((REPO_ROOT / root).rglob('*.py')):
-            rel = path.relative_to(REPO_ROOT).as_posix()
-            if rel in ALLOWED:
-                continue
-            offenders += [f'{rel}:{line}' for line in writes(path.read_text())]
+    for path in sources(*(REPO_ROOT / root for root in SCANNED_ROOTS)):
+        rel = path.relative_to(REPO_ROOT).as_posix()
+        if (
+            rel in ALLOWED or 'phone_uploads' not in text(path).lower()
+        ):  # the SQL is matched without case
+            continue
+        offenders += [f'{rel}:{line}' for line in writes(text(path))]
     assert offenders == [], offenders
 
 

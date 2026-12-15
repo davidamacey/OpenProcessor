@@ -14,6 +14,7 @@ import functools
 from pathlib import Path
 
 import pytest
+from _scan import parsed, spelling
 
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -34,12 +35,10 @@ NEEDLES = ('hashlib', 'md5', 'run_tool', 'run_ffmpeg')
 
 @functools.cache
 def _files() -> tuple[tuple[str, ast.Module], ...]:
-    out = []
+    out: list[tuple[str, ast.Module]] = []
     for tree in TREES:
-        for path in sorted((ROOT / tree).rglob('*.py')):
-            text = path.read_text(encoding='utf-8')
-            if any(word in text for word in NEEDLES):
-                out.append((path.relative_to(ROOT).as_posix(), ast.parse(text)))
+        paths = sorted({p for needle in NEEDLES for p in spelling(needle, ROOT / tree)})
+        out.extend((path.relative_to(ROOT).as_posix(), parsed(path)) for path in paths)
     return tuple(out)
 
 

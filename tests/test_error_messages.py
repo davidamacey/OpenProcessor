@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from _scan import parsed, spelling
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -56,8 +57,8 @@ def test_declared_error_bodies_with_an_object_detail_have_a_message() -> None:
 @pytest.mark.parametrize('base', ['src/routers', 'src/services'])
 def test_every_dict_detail_literal_has_a_message(base: str) -> None:
     missing: list[str] = []
-    for file in sorted((ROOT / base).rglob('*.py')):
-        for node in ast.walk(ast.parse(file.read_text())):
+    for file in spelling('HTTPException', ROOT / base):  # the call names the class
+        for node in ast.walk(parsed(file)):
             if not (
                 isinstance(node, ast.Call) and getattr(node.func, 'id', None) == 'HTTPException'
             ):

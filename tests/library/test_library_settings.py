@@ -13,6 +13,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from _scan import parsed, spelling
 from db._library_people_seed import PeopleWorld, new_people_world
 from pydantic import ValidationError
 
@@ -153,8 +154,8 @@ def _reaches_settings_row(tree: ast.Module) -> bool:
 def test_only_the_reader_reads_the_library_field_of_the_settings_row() -> None:
     allowed = {ROOT / 'src/services/library/settings.py', ROOT / 'src/db/repos/settings.py'}
     offenders = []
-    for path in sorted((ROOT / 'src').rglob('*.py')):
-        tree = ast.parse(path.read_text(encoding='utf-8'))
+    for path in spelling('library', ROOT / 'src'):  # the field is read as ``.library``
+        tree = parsed(path)
         if path in allowed or not _reaches_settings_row(tree):
             continue
         offenders += [

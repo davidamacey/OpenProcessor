@@ -12,6 +12,8 @@ import ast
 import re
 from pathlib import Path
 
+from _scan import parsed, sources, text
+
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -34,11 +36,15 @@ def _allowed(rel: str) -> bool:
 
 def _scan() -> dict[str, list[str]]:
     found: dict[str, list[str]] = {}
-    for root in ('src', 'scripts'):
-        for path in sorted((REPO_ROOT / root).rglob('*.py')):
-            rel = str(path.relative_to(REPO_ROOT))
-            if not _allowed(rel) and (hits := _offences(path)):
-                found[rel] = hits
+    spelled = ('pe_embedding', 'region_box_embeddings', *_RETIRED_NAMES)
+    for path in sources('src', 'scripts'):
+        rel = str(path.relative_to(REPO_ROOT))
+        if (
+            any(word in text(path) for word in spelled)
+            and not _allowed(rel)
+            and (hits := _offences(path))
+        ):
+            found[rel] = hits
     return found
 
 
@@ -58,7 +64,7 @@ def _docstring_nodes(tree: ast.AST) -> set[int]:
 
 
 def _offences(path: Path) -> list[str]:
-    tree = ast.parse(path.read_text())
+    tree = parsed(path)
     docstrings = _docstring_nodes(tree)
     found: list[str] = []
     for node in ast.walk(tree):

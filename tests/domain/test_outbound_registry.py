@@ -8,6 +8,7 @@ import ast
 from pathlib import Path
 
 import pytest
+from _scan import parsed, spelling
 
 from src.domain.outbound import CLIENT_CALLS, INTERNAL, OUTBOUND, named_modules
 
@@ -28,8 +29,11 @@ def _qualified(node: ast.expr, alias: dict[str, str]) -> str | None:
 def client_modules(root: Path) -> dict[str, set[str]]:
     """``{dotted module: the client calls it makes}`` for every module under ``root`` (a ``src`` tree)."""
     found: dict[str, set[str]] = {}
-    for path in sorted(root.rglob('*.py')):
-        tree = ast.parse(path.read_text(encoding='utf-8'))
+    # a call is qualified through the module's own imports, which spell the library: parse only those files
+    for path in sorted(
+        {p for r in {c.split('.')[0] for c in CLIENT_CALLS} for p in spelling(r, root)}
+    ):
+        tree = parsed(path)
         alias: dict[str, str] = {}
         for node in ast.walk(tree):
             if isinstance(node, ast.Import):

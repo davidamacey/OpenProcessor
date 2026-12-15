@@ -21,6 +21,7 @@ from functools import cache
 from typing import TYPE_CHECKING, Any
 
 import pytest
+from _scan import parsed
 
 from compose._helpers import REPO_ROOT, _services
 from compose.test_consumers_after_b2 import consumers
@@ -61,7 +62,7 @@ def _facts(module: str) -> tuple[frozenset[str], frozenset[str]]:
         return frozenset(), frozenset()
     imports: set[str] = set()
     writes: set[str] = set()
-    for node in ast.walk(ast.parse(path.read_text())):
+    for node in ast.walk(parsed(path)):
         if isinstance(node, ast.ImportFrom) and node.module and node.module.startswith('src'):
             imports.add(node.module)
             imports.update(f'{node.module}.{alias.name}' for alias in node.names)
@@ -82,7 +83,7 @@ def _handlers() -> dict[str, str]:
     """Kind name to the module of its handler, for the ``register_job('kind', module.func)`` calls."""
     found: dict[str, str] = {}
     for path in TASKS.glob('*.py'):
-        tree = ast.parse(path.read_text())
+        tree = parsed(path)
         names = {
             alias.asname or alias.name: f'{node.module}.{alias.name}'
             for node in ast.walk(tree)

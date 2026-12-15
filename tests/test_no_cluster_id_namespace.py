@@ -21,6 +21,8 @@ import ast
 from collections import Counter
 from pathlib import Path
 
+from _scan import parsed, spelling
+
 
 ROOT = Path(__file__).resolve().parents[1]
 BASELINE = Path(__file__).with_name('cluster_id_namespace_baseline.txt')
@@ -57,8 +59,15 @@ def _hits(tree: ast.AST) -> int:
 
 def occurrences(root: Path = ROOT) -> Counter[str]:
     found: Counter[str] = Counter()
-    for path in sorted((root / 'src').rglob('*.py')):
-        count = _hits(ast.parse(path.read_text(encoding='utf-8')))
+    # every retired name contains one of these spellings: the other files cannot count
+    for path in sorted(
+        {
+            p
+            for n in ('cluster_id', 'cluster_subid', 'RESIDUAL_CLUSTER_ID_OFFSET')
+            for p in spelling(n, root / 'src')
+        }
+    ):
+        count = _hits(parsed(path))
         if count:
             found[str(path.relative_to(root))] = count
     return found

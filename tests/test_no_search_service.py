@@ -12,6 +12,7 @@ import re
 from pathlib import Path
 
 import pytest
+from _scan import parsed, sources, text
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -45,10 +46,7 @@ PIN_FILES = (
 
 
 def _python_files(*roots: str) -> list[Path]:
-    out: list[Path] = []
-    for root in roots:
-        out.extend(sorted((ROOT / root).rglob('*.py')))
-    return [p for p in out if '.venv' not in p.parts and 'node_modules' not in p.parts]
+    return [p for p in sources(*roots) if '.venv' not in p.parts and 'node_modules' not in p.parts]
 
 
 def _rel(path: Path) -> str:
@@ -78,9 +76,11 @@ def test_no_module_imports_the_search_client() -> None:
     offenders: list[str] = []
     for path in _python_files('src', 'scripts', 'tests'):
         rel = _rel(path)
-        if _allowed(rel, ALLOWED_PREFIXES):
+        if _allowed(rel, ALLOWED_PREFIXES) or 'opensearch' not in text(
+            path
+        ):  # an import spells the module
             continue
-        tree = ast.parse(path.read_text(encoding='utf-8'), filename=rel)
+        tree = parsed(path)
         offenders.extend(f'{rel}: {name}' for name in _imports(tree) if _banned(name))
     assert not offenders, 'a module imports the search client:\n' + '\n'.join(offenders)
 
@@ -96,7 +96,7 @@ def test_no_source_or_script_names_the_search_service() -> None:
         rel = _rel(path)
         if _allowed(rel, ALLOWED_PREFIXES) or _allowed(rel, ALLOWED_TEXT):
             continue
-        for number, line in enumerate(path.read_text(encoding='utf-8').splitlines(), 1):
+        for number, line in enumerate(text(path).splitlines(), 1):
             if NAME.search(line):
                 offenders.append(f'{rel}:{number}: {line.strip()[:100]}')
     assert not offenders, 'names the search service:\n' + '\n'.join(offenders)
@@ -104,6 +104,6 @@ def test_no_source_or_script_names_the_search_service() -> None:
 
 @pytest.mark.parametrize('pin_file', PIN_FILES)
 def test_no_requirement_installs_the_search_client(pin_file: str) -> None:
-    text = (ROOT / pin_file).read_text(encoding='utf-8')
-    hits = [ln for ln in text.splitlines() if NAME.search(ln) and not ln.lstrip().startswith('#')]
+    pinned = (ROOT / pin_file).read_text(encoding='utf-8')
+    hits = [ln for ln in pinned.splitlines() if NAME.search(ln) and not ln.lstrip().startswith('#')]
     assert not hits, f'{pin_file} still pins the search client: {hits}'

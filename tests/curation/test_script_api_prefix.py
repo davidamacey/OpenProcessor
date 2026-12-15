@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
 import pytest
+from _scan import parsed, spelling
 
 
 if TYPE_CHECKING:
@@ -22,7 +23,7 @@ _SCANNED = [REPO_ROOT / 'scripts', REPO_ROOT / 'docker']
 def _url_literals_with_prefix(path: Path) -> list[str]:
     """f-strings, and plain strings that look like URLs, embedding
     ``/curation/`` — i.e. URL construction, not help text or docstrings."""
-    tree = ast.parse(path.read_text(encoding='utf-8'))
+    tree = parsed(path)
     hits: list[str] = []
     for node in ast.walk(tree):
         if isinstance(node, ast.JoinedStr):
@@ -45,9 +46,8 @@ def _url_literals_with_prefix(path: Path) -> list[str]:
 
 def test_no_hardcoded_curation_prefix_in_script_urls() -> None:
     hits: list[str] = []
-    for root in _SCANNED:
-        for path in sorted(root.rglob('*.py')):
-            hits.extend(_url_literals_with_prefix(path))
+    for path in spelling('/curation', *_SCANNED):  # both shapes spell the prefix
+        hits.extend(_url_literals_with_prefix(path))
     assert hits == []
 
 

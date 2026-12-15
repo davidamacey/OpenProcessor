@@ -15,6 +15,7 @@ import re
 from pathlib import Path
 
 import pytest
+from _scan import sources, text as source_text
 
 
 SRC = Path(__file__).resolve().parents[2] / 'src'
@@ -66,19 +67,19 @@ CALLERS: dict[str, dict[str, str]] = {
 
 
 def _sources() -> list[Path]:
-    return sorted(
+    return [
         p
-        for p in SRC.rglob('*.py')
+        for p in sources(SRC)
         if '__pycache__' not in p.parts and not any(p.is_relative_to(s) for s in SKIP)
-    )
+    ]
 
 
 def _writers(target: str) -> set[str]:
     table, column = TARGETS[target]
     found = set()
     for path in _sources():
-        text = path.read_text(encoding='utf-8')
-        if table.search(text) and column.search(text):
+        source = source_text(path)
+        if table.search(source) and column.search(source):
             found.add(str(path.relative_to(SRC)))
     return found
 
@@ -97,7 +98,7 @@ def test_the_box_writing_functions_are_called_only_by_their_passes(function: str
     found = {
         str(p.relative_to(SRC))
         for p in _sources()
-        if call.search(p.read_text(encoding='utf-8'))
-        and not re.search(rf'^(async )?def {function}\(', p.read_text(encoding='utf-8'), re.M)
+        if call.search(source_text(p))
+        and not re.search(rf'^(async )?def {function}\(', source_text(p), re.M)
     }
     assert found == set(CALLERS[function])

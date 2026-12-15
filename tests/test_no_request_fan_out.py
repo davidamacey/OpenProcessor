@@ -12,6 +12,8 @@ from __future__ import annotations
 import ast
 from pathlib import Path
 
+from _scan import sources, text
+
 
 SRC = Path(__file__).resolve().parents[1] / 'src'
 FAN_OUT_CALLS = frozenset({'gather', 'create_task', 'ensure_future'})
@@ -56,7 +58,7 @@ def fan_out_calls(source: str) -> list[tuple[str, int]]:
 
 
 def _modules() -> list[str]:
-    routers = sorted(str(p.relative_to(SRC)) for p in (SRC / 'routers').rglob('*.py'))
+    routers = sorted(str(p.relative_to(SRC)) for p in sources(SRC / 'routers'))
     return [*routers, *HANDLER_ONLY_SERVICES]
 
 
@@ -65,14 +67,14 @@ def test_no_handler_module_fans_out() -> None:
     for rel in _modules():
         if rel in ROUTER_HELPERS:
             continue
-        calls = fan_out_calls((SRC / rel).read_text(encoding='utf-8'))
+        calls = fan_out_calls(text(SRC / rel))
         offenders += [f'src/{rel}:{line} {name}' for name, line in calls]
     assert not offenders, f'a request handler fans out: {offenders}'
 
 
 def test_the_ingest_data_plane_has_no_create_task_or_gather_outside_task_groups() -> None:
     for rel in INGEST_DATA_PLANE:
-        names = [n for n, _ in fan_out_calls((SRC / rel).read_text(encoding='utf-8'))]
+        names = [n for n, _ in fan_out_calls(text(SRC / rel))]
         assert 'ensure_future' not in names, rel
         gathers = names.count('gather')
         assert gathers == 0, rel
@@ -80,7 +82,7 @@ def test_the_ingest_data_plane_has_no_create_task_or_gather_outside_task_groups(
 
 def test_every_helper_and_leftover_entry_still_applies() -> None:
     for rel in ROUTER_HELPERS:
-        assert fan_out_calls((SRC / rel).read_text(encoding='utf-8')), f'{rel} no longer needs it'
+        assert fan_out_calls(text(SRC / rel)), f'{rel} no longer needs it'
 
 
 def test_the_scan_finds_a_planted_violation() -> None:

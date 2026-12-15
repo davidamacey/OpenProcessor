@@ -10,6 +10,8 @@ from __future__ import annotations
 import ast
 from pathlib import Path
 
+from _scan import parsed, sources, text
+
 from src.config import PENDING_STATUSES, TERMINAL_STATUSES, RegionStatus
 from src.config.region_state import BOX_STATE_INFO, region_status_catalog
 
@@ -89,15 +91,19 @@ def test_no_bare_status_literal_outside_the_enum_module() -> None:
     violations: list[str] = []
 
     for base in ('src', 'scripts'):
-        for path in (_REPO_ROOT / base).rglob('*.py'):
+        for path in sources(_REPO_ROOT / base):
             if path.resolve() == _ENUM_MODULE:
                 continue
             # A migration is a self-contained snapshot of a schema and imports no application
             # enum (Alembic practice), so its status words are its own frozen vocabulary.
             if path.is_relative_to(_MIGRATIONS):
                 continue
+            if not any(
+                value in text(path) for value in values
+            ):  # a literal is spelled in the source
+                continue
             try:
-                tree = ast.parse(path.read_text(encoding='utf-8'), filename=str(path))
+                tree = parsed(path)
             except SyntaxError:
                 continue
             docstring_ids = _docstring_ids(tree)

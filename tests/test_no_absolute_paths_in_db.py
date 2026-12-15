@@ -14,6 +14,7 @@ import ast
 from pathlib import Path
 
 import pytest
+from _scan import sources, text
 
 
 REPOS_DIR = Path(__file__).resolve().parents[1] / 'src' / 'db' / 'repos'
@@ -130,8 +131,11 @@ def scan_directory(directory: Path) -> list[str]:
     if not directory.is_dir():
         return []
     out: list[str] = []
-    for path in sorted(directory.rglob('*.py')):
-        out.extend(find_violations(path.read_text(encoding='utf-8'), str(path)))
+    for path in sources(directory):
+        if '_key' in text(path) or '_prefix' in text(
+            path
+        ):  # a column name carries a suffix of SUFFIXES
+            out.extend(find_violations(text(path), str(path)))
     return out
 
 

@@ -15,6 +15,7 @@ import re
 from pathlib import Path
 
 import pytest
+from _scan import EmptyScanError, parsed, sources as scan_sources, text as source_text
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -29,7 +30,7 @@ _MAIN_GUARD = re.compile(r"""^if __name__ == ['"]__main__['"]:""", re.MULTILINE)
 
 
 def _binds(path: Path) -> bool:
-    return bool(_BINDS.search(path.read_text(encoding='utf-8')))
+    return bool(_BINDS.search(source_text(path)))
 
 
 def _bound_importers(path: Path, root: Path, sources: dict[Path, str]) -> bool:
@@ -51,13 +52,13 @@ def _bound_importers(path: Path, root: Path, sources: dict[Path, str]) -> bool:
 
 
 def unbound_scripts(root: Path) -> list[str]:
-    sources = {path: path.read_text(encoding='utf-8') for path in sorted(root.rglob('*.py'))}
+    contents = {path: source_text(path) for path in scan_sources(root)}
     missing = []
-    for path, source in sources.items():
+    for path, source in contents.items():
         if not _OPENS.search(source) or _BINDS.search(source):
             continue
         is_library = not _MAIN_GUARD.search(source) and path.name != '__main__.py'
-        if is_library and _bound_importers(path, root, sources):
+        if is_library and _bound_importers(path, root, contents):
             continue
         missing.append(str(path.relative_to(root.parent)))
     return missing
@@ -89,8 +90,16 @@ NO_DATABASE_ENTRY_POINTS: dict[str, str] = {
 }
 
 
+def _python_files(top: Path) -> tuple[Path, ...]:
+    """The sources under ``top``; none for a planted tree that has no file there (the real trees are never empty)."""
+    try:
+        return scan_sources(top)
+    except EmptyScanError:
+        return ()
+
+
 def _tree(path: Path) -> ast.Module:
-    return ast.parse(path.read_text(encoding='utf-8'))
+    return parsed(path)
 
 
 def _module_file(root: Path, name: str) -> Path | None:
@@ -117,6 +126,8 @@ def _imported_files(root: Path, path: Path) -> set[Path]:
 
 
 def _opens_a_transaction(path: Path) -> bool:
+    if not any(name in source_text(path) for name in _OPEN_NAMES):  # a use spells the name
+        return False
     return any(
         (isinstance(n, ast.Name) and n.id in _OPEN_NAMES)
         or (isinstance(n, ast.Attribute) and n.attr in _OPEN_NAMES)
@@ -154,14 +165,14 @@ def unbound_entry_points(root: Path, exempt: dict[str, str]) -> list[str]:
     file or in a module they import and bind no actor, in their file or in a ``scripts`` module they import."""
     missing = []
     for top in ('scripts', 'src'):
-        for path in sorted((root / top).rglob('*.py')):
-            source = path.read_text(encoding='utf-8')
+        for path in _python_files(root / top):
+            source = source_text(path)
             if not (_MAIN_GUARD.search(source) or path.name == '__main__.py'):
                 continue
             relative = str(path.relative_to(root))
             imported = _imported_files(root, path)
             if path.name == '__main__.py':  # the package's own modules run under its entry point
-                imported |= set(path.parent.rglob('*.py'))
+                imported |= set(scan_sources(path.parent))
             if relative in exempt or not any(map(_opens_a_transaction, {path, *imported})):
                 continue
             scripts_side = {f for f in imported if f.is_relative_to(root / 'scripts')}
@@ -171,7 +182,7 @@ def unbound_entry_points(root: Path, exempt: dict[str, str]) -> list[str]:
 
 
 def test_the_walk_sees_the_scripts_that_open_transactions() -> None:
-    opening = [p for p in SCRIPTS.rglob('*.py') if _OPENS.search(p.read_text(encoding='utf-8'))]
+    opening = [p for p in scan_sources(SCRIPTS) if _OPENS.search(source_text(p))]
     assert len(opening) >= 23  # the 23 files of review B10: the check is not vacuous
 
 

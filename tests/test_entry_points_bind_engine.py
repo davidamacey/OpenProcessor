@@ -13,6 +13,7 @@ import re
 from pathlib import Path
 
 import pytest
+from _scan import parsed, sources, text as source_text
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -26,15 +27,15 @@ NO_ASYNC_SESSION = {
 }
 
 
-def _calls_of(text: str) -> list[ast.AST]:
+def _calls_of(path: Path) -> list[ast.AST]:
     """The syntax tree's nodes, only of a file that spells ``asyncio.run`` (parsing is this scan's cost at
     collection, and the call it looks for cannot exist in a file without the spelling)."""
-    return list(ast.walk(ast.parse(text))) if ASYNCIO_RUN.search(text) else []
+    return list(ast.walk(parsed(path))) if ASYNCIO_RUN.search(source_text(path)) else []
 
 
 def _loop_starts() -> list[tuple[str, int, ast.Call]]:
     files = [
-        *(p for folder in FOLDERS for p in (ROOT / folder).rglob('*.py')),
+        *sources(*(ROOT / folder for folder in FOLDERS)),
         ROOT / 'scripts/purge_face_data.py',
         ROOT / 'scripts/purge_plate_text.py',
         ROOT / 'scripts/purge_text_data.py',
@@ -44,7 +45,7 @@ def _loop_starts() -> list[tuple[str, int, ast.Call]]:
     return [
         (str(path.relative_to(ROOT)), node.lineno, node)
         for path in sorted(files)
-        for node in _calls_of(path.read_text())
+        for node in _calls_of(path)
         if isinstance(node, ast.Call)
         and isinstance(node.func, ast.Attribute)
         and node.func.attr == 'run'

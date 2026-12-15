@@ -12,6 +12,7 @@ import ast
 from pathlib import Path
 
 import pytest
+from _scan import sources, text
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -88,7 +89,7 @@ def file_writes(source: str) -> list[tuple[int, str]]:
 
 
 def _modules() -> list[Path]:
-    return sorted(LIBRARY.rglob('*.py'))
+    return list(sources(LIBRARY))
 
 
 def test_the_scan_has_modules_to_read() -> None:
@@ -97,7 +98,7 @@ def test_the_scan_has_modules_to_read() -> None:
 
 @pytest.mark.parametrize('path', _modules(), ids=lambda p: p.relative_to(ROOT).as_posix())
 def test_no_library_module_writes_renames_or_deletes_a_file(path: Path) -> None:
-    assert file_writes(path.read_text(encoding='utf-8')) == []
+    assert file_writes(text(path)) == []
 
 
 @pytest.mark.parametrize(

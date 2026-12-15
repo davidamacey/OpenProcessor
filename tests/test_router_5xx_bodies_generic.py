@@ -11,6 +11,7 @@ import ast
 from pathlib import Path
 
 import pytest
+from _scan import parsed
 
 
 ROUTERS = Path(__file__).resolve().parents[1] / 'src' / 'routers'
@@ -45,7 +46,7 @@ def _carries_error(expr: ast.expr) -> bool:
 
 def _offences(path: Path) -> list[str]:
     found: list[str] = []
-    for node in ast.walk(ast.parse(path.read_text(encoding='utf-8'))):
+    for node in ast.walk(parsed(path)):
         if not isinstance(node, ast.Call) or not _is_http_exception(node):
             continue
         kw = {k.arg: k.value for k in node.keywords}

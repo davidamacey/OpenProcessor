@@ -30,6 +30,7 @@ from typing import Any
 
 import pytest
 import yaml
+from _scan import parsed, text
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -256,7 +257,9 @@ class _BlockedImports(ast.NodeVisitor):
 
 def _blocked_imports(path: Path) -> set[str]:
     visitor = _BlockedImports()
-    visitor.visit(ast.parse(path.read_text(encoding='utf-8'), filename=str(path)))
+    if not any(name in text(path) for name in BLOCKED):  # an import spells the module it names
+        return visitor.hits
+    visitor.visit(parsed(path))
     return visitor.hits
 
 

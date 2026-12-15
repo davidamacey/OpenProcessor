@@ -11,6 +11,8 @@ from __future__ import annotations
 import ast
 from pathlib import Path
 
+from _scan import spelling, text
+
 
 _TESTS = Path(__file__).resolve().parent
 _CLOCK_OR_RANDOM = frozenset(
@@ -83,8 +85,8 @@ def _unstable_parametrizes(source: str) -> list[int]:
 def test_no_parametrize_takes_its_ids_from_a_clock_or_a_random_source() -> None:
     found = [
         f'{path.relative_to(_TESTS.parent)}:{line}'
-        for path in sorted(_TESTS.rglob('*.py'))
-        for line in _unstable_parametrizes(path.read_text(encoding='utf-8'))
+        for path in spelling('parametrize', _TESTS)
+        for line in _unstable_parametrizes(text(path))
     ]
     assert found == []
 
