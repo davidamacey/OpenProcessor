@@ -104,7 +104,7 @@ research milestone; v0.10.0, where triage once put them, is closed). The coordin
 | A2 face filters in labeling projects (plan 17 CQ15) | F7a, F7b |
 | A3 tracker exporter rectangular buckets (TK8b) | F8 |
 | A4 tracker adopted values (TK9), after the comparison run | C3, then F9 |
-| A5 plug-in detectors, YOLO family (plan 13 VC10 re-scoped) | plan 22: PD0 to PD4, rows PD-W1 to PD-W6 in C2 |
+| A5 plug-in detectors, YOLO family (plan 13 VC10 re-scoped) | plan 22: PD0 to PD5, rows PD-W1 to PD-W5 and PD-W7 in C2, PD-W6 and the browser part of PD-W7 in C6 |
 | plan 15 PV6 vehicle following, PV7's following redaction, PV9's Following screen, rows W1, W3, W4, W6, W7 | **held until after 0.8.0 (OQ11)**: the cards F10 and F11 are kept whole in plan 15 section 14; no row runs in this round |
 | #509 processing plans, the API surface (OQ1) | F19a, F19b, F19c; A0, A1-1, A1-2 |
 | #512 loop review and metrics (OQ2), #84 car-wheel example (OQ5), #483 the move to a bucket (OQ6), captions (OQ10) | F14, F15; F16a, F16b; F17a, F17b; F18a, F18b |
@@ -398,7 +398,7 @@ plan 22, 23 or 24 as named.
 | Plans 21 to 24, the owner's answers applied | planning lanes | | merged when this lane merges |
 | Q1 whole-repo hooks, Q2a to Q2c plan-test ports, Q7 developer docs, Q10 status headers, Q11 older plans | lanes | | merged |
 | **Cleanup first:** Q2d plan helpers and guard, Q3a to Q3c Python baselines by directory, Q3d test ratchets, Q4 frontend suppressions (not the three sharing screens F12 links), Q5 Rust leftovers, Q6 unused schema (keeps following's held schema and what F7 and plan 22 need), `v8-guard-reds` (the seed-recipe and helper-import guard failures) | lanes, cards in plan 24 | | running on `5155532537`; wave 1 starts on the tree they leave |
-| PD0 review of plan 22 | Opus lane, 1 to 2 h | nothing | open; PD1 and PD2 start when it is applied |
+| PD0 review of plan 22 | Opus lane, 1 to 2 h | nothing | done 14 Dec (56bc6627ba, merged 506ba574d0); PD1 and PD2 may start |
 | Both hook stages on all files with durations, on the tree the cleanup lanes leave (Q1 is merged; a red or a hook over 120 s goes to one fix lane) | coordinator | the cleanup lanes merged | open |
 | GitHub: close #499; comment #513 (OS-8); the OQ3, OQ4 comments; the OQ7 comments and milestone removals of table 2.1a | coordinator with `gh` | | open |
 | Copy the phone references to the host's test inputs folder (before LD3 merges) | coordinator | nothing | open |
@@ -473,6 +473,7 @@ routes when A0's list deletes the twins).
 | F19c bench clients, both request shapes | A0 | plan 23 | Sonnet medium | 3 | |
 | A1-1 API cleanup, part 1 (files no open lane owns) | A0, F14 | plan 23 | Sonnet high | 4 to 5 | |
 | PD3 Add a detector screen | PD1, PD2, F12 | plan 22 | Sonnet medium | 4 to 5 | |
+| PD5 engine video detector book forgets and refreshes models | PD2 | plan 22 | Sonnet high | 3 to 4 | one Rust slot |
 | LD5 benchmark tooling | nothing | plan 24 | Sonnet low | 1 to 2 | |
 | code items Q11 reported | per item | plan 24 | Sonnet medium | 1 to 2 each | |
 
@@ -488,7 +489,7 @@ Rust slots: F9 (a small test), A1-2 (only if A0's list deletes a Rust route outs
 | A1-2 API cleanup, part 2 (routes in files wave-1 and wave-2 lanes owned) | those lanes | plan 23 | Sonnet high | 3 |
 | F7b face and box filter controls | F7a | plan 23 | Sonnet medium | 3 |
 | F9 tracker adopted values (not started without a C3 result; then it moves to C1) | C3 | plan 23 | Sonnet medium | 3 |
-| PD4 detector docs | PD3, F19a, F19b, A1-1 | plan 22 | Sonnet medium | 2 to 3 |
+| PD4 detector docs | PD3, PD5, F19a, F19b, A1-1 | plan 22 | Sonnet medium | 2 to 3 |
 | DS1 delete the DeepStream video services (Opus review), **only if C4 passed before wave 3 starts** | C4 passed; F4, F16b, F17b, F19c | plan 23 | Sonnet high | 5 to 6 |
 | Q8a, Q8b user docs, CLI help and errors (two lanes) | F6, F16b, F17b, F18b, LD1; DS1 when it runs | plan 24 | Sonnet medium | 4 each |
 

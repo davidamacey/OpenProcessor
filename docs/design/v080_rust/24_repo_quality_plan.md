@@ -403,7 +403,7 @@ reviewing"). Checked against the code at `430cd60681`: Triton is gone from the p
      (`library_metadata_scan`, `library_source_scan`, `bulk_ingest`) hold one library to one job per group. A test pins
      that bound (`src/config/job_kinds/`) and the operations docs say it. **No new cap**: a planner decision (the old
      list asked for a per-library cap; the groups already bound it), reported to the owner in plan 21.
-  4. **Only on the owner's yes** (plan 21, owner items; plan 22 section 4.1): every install with the `core` tier
+  4. **Decided 14 Dec (coordinator, from the owner's OQ12 answer; plan 22 PD-Q2 open for the home footprints):** every standard-footprint install with the `core` tier
      also gets the compose profile `export`, so `model-export-worker` runs and a person can add their own detector on
      a library-only install. One line in the profiles loop of `setup-openprocessor.sh` (it maps `trainer` to
      `training` today and no tier to `export`), the same on upgrade, red first in `tests/installer/` (a
