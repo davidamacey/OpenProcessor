@@ -9,7 +9,6 @@
   import ErrorState from '$components/ui/ErrorState.svelte';
   import Icon from '$components/ui/Icon.svelte';
   import PageHeader from '$components/ui/PageHeader.svelte';
-  import PageShell from '$components/ui/PageShell.svelte';
   import Skeleton from '$components/ui/Skeleton.svelte';
   import type { RemoteAccess, RemoteAccessCheck } from '$contracts/ts/libraryWire';
   import { getRemoteAccess } from '$lib/api_sharing';
@@ -44,7 +43,7 @@
   const stateOf = (c: RemoteAccessCheck) => c.state as keyof typeof TONE;
 </script>
 
-<PageShell>
+<div>
   <PageHeader
     title="Remote access"
     description="What has to be true for a link to work from outside your home network."
@@ -93,4 +92,4 @@
       </ul>
     {/if}
   </div>
-</PageShell>
+</div>

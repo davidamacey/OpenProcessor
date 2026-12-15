@@ -1,7 +1,7 @@
 <script lang="ts">
   /**
-   * The person's own account: profile, sign-in (password, passkeys), sessions, API keys, the
-   * locked-folder PIN and recent activity. The section is in the address (`?tab=sessions`) and is
+   * The person's own account: profile, sign-in (password, passkeys), sessions, API keys, sharing
+   * email and groups, the locked-folder PIN and recent activity. The section is in the address (`?tab=sessions`) and is
    * chosen in the settings nav (`$lib/settings/hubNav`), so reload and Back work. Every word, option and refusal is served.
    */
   import { page } from '$app/state';
@@ -11,6 +11,8 @@
   import ProfileTab from '$components/account/ProfileTab.svelte';
   import SessionList from '$components/account/SessionList.svelte';
   import SignInTab from '$components/account/SignInTab.svelte';
+  import EmailSection from '$components/sharing/owner/EmailSection.svelte';
+  import GroupsSection from '$components/sharing/owner/GroupsSection.svelte';
   import ErrorState from '$components/ui/ErrorState.svelte';
   import PageHeader from '$components/ui/PageHeader.svelte';
   import Skeleton from '$components/ui/Skeleton.svelte';
@@ -54,6 +56,10 @@
     <SessionList />
   {:else if tab === 'api-keys'}
     <ApiKeyList />
+  {:else if tab === 'email'}
+    <EmailSection />
+  {:else if tab === 'groups'}
+    <GroupsSection />
   {:else if tab === 'locked-folder'}
     <LockedFolderTab {account} onsaved={(v) => (account = v)} />
   {:else}

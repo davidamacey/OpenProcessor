@@ -1,7 +1,7 @@
 /**
  * The settings area's one navigation: the person's account, their preferences, the project's
  * sections (from `settingsNav`, so what the backend does not serve is absent), and for an
- * administrator the people and the audit log. Pure: the layout passes what is served (the role,
+ * administrator the people, the audit log and remote access. Pure: the layout passes what is served (the role,
  * the project, the sections on offer) and the search text, and draws what comes back.
  */
 import type { SidebarGroup } from '$components/ui/SidebarNav.svelte';
@@ -36,6 +36,12 @@ const ADMIN_ITEMS = [
     label: 'Audit log',
     href: '/admin/audit',
     keywords: 'sign-ins history',
+  },
+  {
+    id: 'admin:remote-access',
+    label: 'Remote access',
+    href: '/admin/remote-access',
+    keywords: 'links outside home network reachable',
   },
 ] as const;
 
@@ -81,5 +87,6 @@ export function hubCurrent(pathname: string, search: string): string {
   }
   if (pathname === '/admin/users') return 'admin:users';
   if (pathname === '/admin/audit') return 'admin:audit';
+  if (pathname === '/admin/remote-access') return 'admin:remote-access';
   return sectionOfPath(pathname)?.id ?? '';
 }

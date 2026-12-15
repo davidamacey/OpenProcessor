@@ -7,11 +7,6 @@
   // An export a test needs and production also calls is tagged `/** @internal */`
   // (https://knip.dev/reference/jsdoc-tsdoc-tags).
   "ignoreExportsUsedInFile": true,
-  "entry": [
-    // Built and unit-tested account screens whose routes are not mounted yet; the only users of
-    // their api_sharing calls.
-    "src/lib/components/sharing/owner/{EmailSection,GroupsSection,RemoteAccessPage}.svelte!",
-  ],
   "project": [
     "src/**/*.{js,ts,svelte}!",
     // Test support is not production code: specs, mounts, harnesses, fixtures, kits and mocks.
@@ -29,8 +24,8 @@
   "ignore": ["static/runtime-config.js"],
   "ignoreIssues": {
     "src/lib/annotations/registeredSlots.ts": ["duplicates"],
-    // Wrappers of served sharing routes whose screens are not mounted yet (link edit, link
-    // uploads, unsubscribe page); reviewed with the three unmounted screens above.
+    // Wrappers of served sharing routes with no screen yet: editLink, getLinkUploads and
+    // getUnsubscribe (the three screens F12 linked now use the rest).
     "src/lib/api_sharing.ts": ["exports"],
   },
 }
