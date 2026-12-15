@@ -155,7 +155,7 @@ CRATE_DEPENDENCIES: dict[str, frozenset[str]] = {
     # `gpu_parity::inputs` (a missing input fails the test): the S3 server of `op_storage`, the sample files of
     # `op_media` and `op_api`, the engine stack of `op_engine_client`.
     'op_storage': frozenset({'op_config', 'op_local_file', 'gpu_parity'}),
-    'op_media': frozenset({'op_config', 'op_local_file', 'gpu_parity'}),
+    'op_media': frozenset({'op_config', 'op_local_file', 'libraw_sys', 'gpu_parity'}),
     # LibRaw 0.22.3 built from its unmodified source and its bindings (plan 08 section 4.1): a
     # leaf, no workspace crate.
     'libraw_sys': frozenset(),

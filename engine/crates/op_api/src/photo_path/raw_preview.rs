@@ -8,8 +8,18 @@
 //! finds it in the store and reads nothing. A file with a RAW name that ExifTool reads as a picture
 //! format the engine decodes (a JPEG, a PNG, ...) is that picture: the answer has no `preview_key` and
 //! Python hands the engine the file itself. A file that is no camera RAW by its content, or a RAW with
-//! no JPEG, is that item's `not_a_raw` / `no_embedded_jpeg` error, never a guess from the suffix.
+//! no JPEG (`no_embedded_jpeg`) or a listed one that is no JPEG of its stated size (`not_a_jpeg`), is
+//! that item's error, never a guess from the suffix. Python reads the last two as the reason the RAW
+//! itself goes to the engine, not as a failure.
+//!
+//! The answer also carries the size a full LibRaw decode of the RAW yields (`full_width`,
+//! `full_height`, [`op_media::raw_size::developed_size`]): the photo is stored with that size even
+//! when the preview serves, because zoom, print and export size their requests from it and must ask
+//! the RAW for full-resolution pixels (plan 08 section 4.7). Python decides from it whether the
+//! preview serves at all. A RAW LibRaw cannot open has no size (`null`): it can only be a photo
+//! through its preview.
 
+use std::path::PathBuf;
 use std::time::Duration;
 
 use axum::body::Bytes;
@@ -18,6 +28,7 @@ use axum::routing::post;
 use axum::{Json, Router};
 use object_store::ObjectStoreExt;
 use op_media::preview::{Embedded, PreviewRead, read_embedded_jpeg};
+use op_media::raw_size::developed_size;
 use op_storage::keys::{ProjectId, StorageKey};
 use serde::{Deserialize, Serialize};
 
@@ -44,6 +55,8 @@ struct PreviewRequest {
 
 /// The preview of one RAW: where it is, how big and whether this call made it. A file that is a
 /// picture of its own has no `preview_key` (`null`): the file itself is decoded, `size` is its size.
+/// `full_width` and `full_height` are the upright size of the RAW's full decode (`null` for a picture
+/// of its own, and for a RAW LibRaw does not read).
 #[derive(Debug, Serialize)]
 #[expect(
     clippy::struct_field_names,
@@ -54,6 +67,8 @@ struct Preview {
     preview_key: Option<String>,
     size: u64,
     created: bool,
+    full_width: Option<u32>,
+    full_height: Option<u32>,
 }
 
 async fn handler(
@@ -79,14 +94,19 @@ async fn preview_of(
     let hashed = path.to_path_buf();
     let (file_size, sha256) = on_blocking(move || sha256_of(&hashed)).await??;
     let preview_key = StorageKey::raw_preview(project, &sha256);
-    let made = |size: u64, created: bool| Preview {
+    let made = |size: u64, created: bool, full: Option<(u32, u32)>| Preview {
         key: key.to_string(),
         preview_key: Some(preview_key.to_string()),
         size,
         created,
+        full_width: full.map(|(w, _)| w),
+        full_height: full.map(|(_, h)| h),
     };
     match state.durable.store().head(preview_key.as_path()).await {
-        Ok(found) => return Ok(made(found.size, false)),
+        Ok(found) => {
+            let full = full_size_of(path.to_path_buf()).await;
+            return Ok(made(found.size, false, full));
+        }
         Err(object_store::Error::NotFound { .. }) => {}
         Err(e) => {
             return Err(ItemError::new(
@@ -107,6 +127,8 @@ async fn preview_of(
                 preview_key: None,
                 size: file_size,
                 created: false,
+                full_width: None,
+                full_height: None,
             });
         }
         PreviewRead::Refused(why) => return Err(refusal(&why)),
@@ -122,7 +144,22 @@ async fn preview_of(
                 format!("the store refused the preview: {e}"),
             )
         })?;
-    Ok(made(size, true))
+    let full = full_size_of(path.to_path_buf()).await;
+    Ok(made(size, true, full))
+}
+
+/// The upright size a full decode of the RAW at `path` yields, from its headers (a blocking read); `None`
+/// when LibRaw cannot give one, which is logged and leaves the RAW with its preview only.
+async fn full_size_of(path: PathBuf) -> Option<(u32, u32)> {
+    let named = path.clone();
+    match on_blocking(move || developed_size(&path)).await {
+        Ok(Ok(size)) => Some(size),
+        Ok(Err(why)) => {
+            tracing::info!(path = %named.display(), %why, "raw_full_size_unavailable");
+            None
+        }
+        Err(_) => None,
+    }
 }
 
 /// The item error of a file that gave no picture.
@@ -144,7 +181,7 @@ fn refusal(why: &Embedded) -> ItemError {
             tag,
             size,
         } => ItemError::new(
-            ErrorKind::NoEmbeddedJpeg,
+            ErrorKind::NotAJpeg,
             format!(
                 "this {file_type} file lists {tag} ({size} bytes), but what ExifTool extracts is not a JPEG of that size"
             ),
@@ -158,6 +195,31 @@ fn refusal(why: &Embedded) -> ItemError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_preview_answers_the_full_size_under_the_names_python_reads() {
+        let kept = serde_json::to_value(Preview {
+            key: "source/a.cr2".into(),
+            preview_key: Some("projects/12/derived/raw_previews/ab/x.jpg".into()),
+            size: 9,
+            created: true,
+            full_width: Some(5792),
+            full_height: Some(4352),
+        })
+        .unwrap();
+        assert_eq!(kept["full_width"], 5792);
+        assert_eq!(kept["full_height"], 4352);
+        let itself = serde_json::to_value(Preview {
+            key: "source/a.dng".into(),
+            preview_key: None,
+            size: 9,
+            created: false,
+            full_width: None,
+            full_height: None,
+        })
+        .unwrap();
+        assert!(itself["full_width"].is_null() && itself["full_height"].is_null());
+    }
 
     fn refused(why: Embedded) -> (ErrorKind, String) {
         let e = refusal(&why);
@@ -195,7 +257,7 @@ mod tests {
                 size: 21262
             }),
             (
-                ErrorKind::NoEmbeddedJpeg,
+                ErrorKind::NotAJpeg,
                 "this CRW file lists CanonRaw:JpgFromRaw (21262 bytes), but what ExifTool extracts is not a JPEG of that size"
                     .to_owned()
             )

@@ -3125,6 +3125,7 @@ version = "0.7.0"
 dependencies = [
  "base64 0.23.1",
  "gpu_parity",
+ "libraw_sys",
  "mp4-atom",
  "op_config",
  "op_local_file",
