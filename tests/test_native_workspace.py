@@ -111,11 +111,11 @@ def test_ci_native_job_runs_the_gates_once_on_native_changes() -> None:
 
 
 def test_ci_pre_commit_job_skips_the_hooks_the_native_job_runs() -> None:
-    steps = WORKFLOW['jobs']['pre-commit']['steps']
-    run_all = next(s for s in steps if s.get('name') == 'Run all hooks')
-    skipped = set(run_all['env']['SKIP'].split(','))
+    # one SKIP list for both hook stages, on the job; the hooks it names that run in other jobs than `native` are
+    # proven there by tests/codegen/test_hook_config.py
+    skipped = set(WORKFLOW['jobs']['pre-commit']['env']['SKIP'].split(','))
     # cargo-shear runs in the native job too (`cargo shear --deny-warnings --locked`)
-    assert skipped == {*CARGO_HOOKS, *SCOPED_HOOKS, 'cargo-deny-advisories', 'cargo-shear'}
+    assert {*CARGO_HOOKS, *SCOPED_HOOKS, 'cargo-deny-advisories', 'cargo-shear'} <= skipped
 
 
 def test_dependabot_watches_the_native_workspace() -> None:
