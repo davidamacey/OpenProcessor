@@ -364,7 +364,7 @@ and played through `<hlsjs-video>`, which runs hls.js.
 
 ### Usage in This Project
 
-- `src/domain/common_passwords.txt` is read by `src/services/accounts/passwords.py`: a new password on that list is refused (NIST SP 800-63B-4 section 3.1.1.2). Shorter entries are left out because the length rule refuses them anyway.
+- `src/domain/common_passwords.txt`, when the operator supplies the file (it is not shipped), is read by `src/services/accounts/passwords.py` as an optional blocklist: a new password on that list is refused (NIST SP 800-63B-4 section 3.1.1.2). Shorter entries are left out because the length rule refuses them anyway.
 
 ---
 

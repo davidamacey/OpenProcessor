@@ -31,6 +31,7 @@ Build the site with `make docs-build`.
 | [VISION_AND_GOALS.md](VISION_AND_GOALS.md) | What the project is for, the release scope, what comes next and the standards the code is held to (canonical) |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Services, project isolation, data model, the multi-box region cascade, config store, workers |
 | [../docs-site/docs/architecture/frame-engine-and-ingest.mdx](../docs-site/docs/architecture/frame-engine-and-ingest.mdx) | The frame engine, the per-photo ingest flow, failure table, tests and the rules a change keeps |
+| [design/v080_rust/00_plan.md](design/v080_rust/00_plan.md) | The plan of the next release, the native Rust media backend (plans, not current behaviour) |
 | [design/v070_rebuild/14_roadmap.md](design/v070_rebuild/14_roadmap.md) | The roadmap of the rebuild after this release (plans, not current behaviour); with plans [13](design/v070_rebuild/13_backend_speed_plan.md), [13a](design/v070_rebuild/13a_ingest_on_engine_plan.md) and [15](design/v070_rebuild/15_storage_plan.md) |
 | [WHITEPAPER.md](WHITEPAPER.md) | Public systems whitepaper draft: GPU image prep, embedding and clustering research, auto-label loop, isolation; public-data numbers only, measured on the 0.6 architecture |
 | [design/curation_api_contract.md](design/curation_api_contract.md) | Route table and wire models for `/curation` |

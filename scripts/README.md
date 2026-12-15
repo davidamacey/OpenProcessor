@@ -23,9 +23,9 @@ works from a checkout. Every subcommand is listed in
 
 ### `setup.sh`
 
-Source-checkout setup: detects the GPU, picks a profile, pulls (or builds) the
-API and Triton images, downloads and exports models, writes `.env`, starts the
-services and runs smoke tests. Not for installed directories.
+Source-checkout setup: detects the GPU, picks a profile, installs the model
+weights and engines, writes `.env`, starts the services and runs smoke tests.
+Not for installed directories.
 
 ```bash
 ./scripts/setup.sh                                  # interactive
@@ -40,44 +40,64 @@ services and runs smoke tests. Not for installed directories.
 | `--gpu=ID` | GPU to use (default 0) |
 | `--skip-models` | skip the model install step (keep existing engines and weights) |
 | `--skip-start` | configure only |
-| `--force` | overwrite an existing `.env` (it is never touched otherwise) |
+| `--force` | re-apply the profile and GPU to an existing `.env`, keeping its other values (an existing `.env` is never touched otherwise) |
 | `--curation` | print the curation next steps at the end |
 
-### `resize_images.py`
+### Other root scripts
 
-Batch image resizing with multiprocessing.
+| Script | Purpose |
+|---|---|
+| `resize_images.py` | Batch image resizing with multiprocessing: `.venv/bin/python scripts/resize_images.py DIR --size 640` |
+| `security-scan.sh` | Trivy image scan helper (`make scan`) |
+| `setup_face_test_data.sh` | Fetches the public face test images |
+| `generate-architecture-diagrams.sh` | Renders the architecture diagrams |
+| `purge_face_data.py`, `purge_plate_text.py`, `purge_text_data.py` | Erase stored face, plate-text and recognised-text data; the CLI `faces purge`, `ocr purge` and `identity-text purge` call them |
 
-```bash
-.venv/bin/python scripts/resize_images.py /path/to/images --size 640
-.venv/bin/python scripts/resize_images.py /path/to/images --size 1024 --output /path/to/output --workers 16
-```
+## Folders
 
-### `docker-build-push.sh`, `security-scan.sh`, `export_paddleocr.sh`, `setup_face_test_data.sh`
-
-Build, scan and one-off setup helpers. Each has a usage header; targets such as
-`docker-build-push.sh all|api|triton|local` and `security-scan.sh all|api|triton|install`
-are described there. `make scan` wraps one of them.
+| Folder | What is there |
+|---|---|
+| `admin/` | Account and service-key commands behind `openprocessor user ...` |
+| `backup/` | The backup, restore and gateway commands behind `openprocessor backup ...` |
+| `bench/` | Benchmark and evaluation drivers (see [bench/README.md](bench/README.md)) |
+| `codegen/` | Contract generators and the guard checks (below) |
+| `curation/` | Worker entry points, ingest and import clients, backfills, `bakeoff/` (below) |
+| `datasets/` | Public sample-data fetchers (below) |
+| `db/` | Migration runner, the released-revisions check, the VLM pause helper |
+| `deploy/` | Validators for the Helm chart and the Packer templates |
+| `dev/` | Lane and gate helpers: `lane_check.sh`, scoped cargo wrappers, gate verdict and skip tools |
+| `docs/` | Docs checks and screenshot capture (below) |
+| `examples/` | `wheel_example_live.py`, the cars and wheels example |
+| `flower/` | The Flower configuration |
+| `healthcheck/` | Container health checks for the app and the Celery pools |
+| `lib/` | Shell and Python libraries sourced by the installer and the CLI (below) |
+| `library/` | Photo-library importers (Apple Photos, Immich, Takeout) and the place-data fetchers |
+| `native_parity/` | Captures inputs and compares the native engine against the Python and ONNX Runtime oracles |
+| `release/` | Release build, publish, audit and acceptance scripts (below) |
+| `research/` | Clustering and retrieval research scripts behind [`docs/research/`](../docs/research/README.md) |
+| `test/` | The test-tier runner (`tiers.py`, `tiers.toml`) and the GPU device tests |
+| `tls/` | `make_self_signed.sh`, a self-signed certificate for the web app |
+| `validation/` | The model validation CLI (`validate_models.py`), visual-result rendering and the per-chapter test lists |
 
 ## `scripts/lib/`
 
-Shell libraries sourced by the installer and the CLI: `colors.sh`, `gpu.sh`,
-`ports.sh`, `config.sh` (with `config_models.sh`, the per-model generators),
-`export.sh` (with `export_steps.sh`, the per-model exports),
-`model_setup.sh` (model groups; tables in `model_groups.sh`, the engine stamp ledger in `model_stamps.sh`), `host_sizing.sh` (API worker count),
-`image_keys.sh` (the `images.lock` key table), `vlm_catalog.sh` (reads
-`examples/vlm/catalog.tsv`) and `vlm_switch.sh` (`openprocessor vlm
+Libraries sourced by the installer and the CLI: `colors.sh`, `gpu.sh`,
+`ports.sh`, `config.sh` (with `config_models.sh`), `model_setup.sh` (tables in
+`model_groups.sh`), `host_sizing.sh` (API worker count), `image_keys.sh` (the
+`images.lock` key table), `compose_files.sh` (the overlay list), `vlm_catalog.sh`
+(reads `examples/vlm/catalog.tsv`) and `vlm_switch.sh` (`openprocessor vlm
 use|apply|status|probe`). The CLI loads its command groups on demand from
-`cli_core.sh`, `cli_dev.sh` (checkout-only) and `cli_gpu.sh`. Checkout-only
-helpers: `setup_prereq.sh` and `setup_services.sh` (`setup.sh` steps) and
-`paddleocr_export.sh`, `paddleocr_ops.sh` (`export_paddleocr.sh`).
+`cli_core.sh`, `cli_dev.sh` (checkout-only), `cli_gpu.sh` and the other
+`cli_*.sh` files. Checkout-only helpers: `setup_prereq.sh` and
+`setup_services.sh` (the `setup.sh` steps).
 
 ## `scripts/release/`
 
 | Script | Purpose |
 |---|---|
 | `build_and_publish.sh` | Builds every published image, gates on a Trivy scan, and with `--push` pushes digest-pinned tags and writes `images.lock`. `--dry-run` pushes nothing (`make release-dry-run`, `make release`) |
-| `acceptance_run.sh` (with `acceptance_lib.sh`, `acceptance_phases.sh`, `acceptance_phases_review.sh`) | The scripted clean-install-to-uninstall release acceptance run (`make acceptance`) |
-| `verify_release_assets.sh`, `audit_image_files.py` | Check the published release assets, and audit an image's files against git |
+| `acceptance_run.sh` (with `acceptance_lib.sh` and the `acceptance_phases*.sh` files) | The scripted clean-install-to-uninstall release acceptance run (`make acceptance`) |
+| `verify_release_assets.sh`, `post_release_verify.sh`, `audit_image_files.py` | Check the published release assets, and audit an image's files against git |
 | `build_deploy_bundle.sh` | Builds the installer's release assets (`SHA256SUMS`, the file list from `release-manifest.txt`): `build_deploy_bundle.sh vX.Y.Z [SRC] [OUT]` |
 
 ## `scripts/codegen/`
@@ -109,10 +129,6 @@ Public, license-filtered sample data. No dataset ships in the repo.
 
 `make sample-clean` removes everything fetched.
 
-## `scripts/bench/`, `scripts/research/`, `scripts/validation/`
-
-Measurement and research tools, not part of the product. `bench/` holds the baseline and ingest profile drivers (`run_baseline.py`, `ingest_profile.py`), the cluster evaluation harness, `gpu_prep_parity.py`, the retrieval evaluation and `tile_size_perf.py` (what a screen of tiles costs, by hand); `research/` the clustering research scripts behind [`docs/research/`](../docs/research/README.md); `validation/` the model validation CLI (`validate_models.py`) and `render_visual_results.py` (annotated images of detections, faces and text for a look). Each script has a usage header.
-
 ## `scripts/examples/`
 
 `wheel_example_live.py` runs the cars and wheels example against a live stack:
@@ -137,12 +153,12 @@ before touching the database.
 
 ### Workers (compose services)
 
+`curation-auto-label-worker`, `curation-assist-loop-worker` and `cluster-worker` are Celery workers (`celery -A src.tasks.app worker -Q ...`); they have no script here.
+
 | Path | Service | What it does |
 |---|---|---|
 | `worker/` | `curation-detection-worker` | Region cascade over pending items, for every active project in turn |
 | `vlm_worker.py` | `curation-vlm-worker` | Long-lived VLM labeling and verification loop |
-| `auto_label_worker.py` | `curation-auto-label-worker` | Drives the `POST /curation/projects/{project}/pipeline/auto_label` job protocol |
-| `assist_loop_worker.py` | `curation-assist-loop-worker` | Runs the cluster-sampled auto-label loop jobs (`POST /curation/projects/{project}/assist/loops`) |
 | `bakeoff/` | `curation-evaluator` | Model-comparison harness: scores models per class on an eval dataset's test split, aggregates comparisons; domain examples under `examples/bakeoff/` |
 
 ### Ingest and import
@@ -172,7 +188,7 @@ Most are dry-run by default and write only with `--apply`, under OCC; check `--h
 
 ```bash
 make help           # every target
-make up             # core stack (Triton, API, PostgreSQL)
+make up             # core stack
 make up-monitoring  # core plus Prometheus, Grafana, Loki
 make down
 make logs-api
@@ -188,7 +204,7 @@ make sample-coco-readme
 |---|---|
 | [export/](../export/) | Model export scripts (ONNX, TensorRT) |
 | [tests/](../tests/) | Offline test suite and utilities |
-| [bench/](bench/README.md) | Benchmark tools: the Go ingest benchmarks, the wrk script, the `make bench-*` targets; see [PERFORMANCE.md](../docs/PERFORMANCE.md#benchmarking) |
+| [bench/](bench/README.md) | Benchmark tools; see [PERFORMANCE.md](../docs/PERFORMANCE.md#benchmarking) |
 | [docker/test/](../docker/test/) | Live write-path verification harness |
 
 ## Port reference

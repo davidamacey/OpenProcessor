@@ -289,7 +289,7 @@ docker compose -p op-live-verify -f docker/test/compose.yml down -v --remove-orp
 Use a **distinct Compose project name** (`-p op-live-verify` above) and
 never run this against the repo-root `docker-compose.yml` from a
 worktree that might collide with a real deployment's container names or
-ports (4600–4610).
+ports (4600–4619).
 
 ## Parallel lanes and worktrees
 

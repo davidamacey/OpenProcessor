@@ -48,7 +48,7 @@ the pinned Commons photos (12 to 24 MP). Ranges and the host conditions are in t
 0. [Summary of the optimization milestone](#summary-of-the-optimization-milestone)
 1. [Overview](#overview)
 2. [FastAPI Optimizations](#fastapi-optimizations)
-3. [gRPC Connection Management](#grpc-connection-management)
+3. [History: the 0.6 and 0.7 model server](#history-the-06-and-07-model-server)
 4. [Benchmarking](#benchmarking)
 5. [Profiling](#profiling)
 6. [Tuning Parameters](#tuning-parameters)
@@ -158,7 +158,9 @@ Examples:
 
 ---
 
-## gRPC Connection Management
+## History: the 0.6 and 0.7 model server
+
+This section describes the Triton model server of 0.6 and 0.7, which no longer exists as a service. For the current engine see [`docs-site/docs/operations/frame-engine.mdx`](../docs-site/docs/operations/frame-engine.mdx). The measurements and commands below are kept as the record of that server, not as current guidance.
 
 ### How gRPC Connections Work
 
