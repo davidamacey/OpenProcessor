@@ -3,7 +3,8 @@
 Status: **plan only; nothing here is built.** Written 14 Dec 2026 on `int/v080` at `7df2d2306e` for the last round
 of 0.8.0 (master plan: [21_release_finish_plan.md](21_release_finish_plan.md)). Revised the same day after an
 independent review (executor rule kept fail-closed, a generated family list, the vocabulary leak named, file sets
-completed). Lane PD0 reviews the revised text before PD1 starts. Paths are relative to the repository root; find code by symbol, line numbers drift.
+completed), and again from the owner's answer to plan 21's OQ12 (a detector a person brings is used in the library
+**and** in projects; the privacy stage stays fixed). Lane PD0 reviews the revised text before PD1 starts. Paths are relative to the repository root; find code by symbol, line numbers drift.
 Marks: **[E]** read in the code at `7df2d2306e`, **[P]** this plan's design, **[U]** unknown until a lane reads it.
 
 ## 1. The user's job, and what this plan adds
@@ -116,9 +117,20 @@ The stage stays `detect`; the **model** is the choice, as today.
   list is bounded: a listing longer than `MAX_OFFERED_DETECTORS = 64` is cut and says so with `more_not_listed` [P].
 - **Video**: `candidate_detectors()` returns the catalogue, the default first. `MAX_VIDEO_DETECTORS = 8` keeps its
   meaning: a video *names* at most eight detectors; the offered list is longer.
-- **Photos**: the ingest profile editor already offers what `config/vocabulary` lists; the activation check already
-  requires a ready fused detector. [U: the lane checks that a library project can hold an ingest profile; if a library
-  cannot, it stops and reports, because adding that is a new setting and goes to the owner.]
+- **Photos, in a project and in the library** (owner, 14 Dec 2026, OQ12: "users can bring any compatible detector,
+  upload it, it converts, and they detect with it in the library and in projects"): the ingest profile editor already
+  offers what `config/vocabulary` lists; the activation check already requires a ready fused detector. A library holds
+  an ingest profile like any project [E, `430cd60681`]: the settings pages `/settings/ingest-policy` and
+  `/settings/ingest-profiles` are open to a library (`frontend/src/lib/projects/projectPanels.ts` `pageRedirect`
+  refuses only `/settings/scores` for a library; `sectionsFor` in `frontend/src/lib/settings/settingsNav.ts`), and the
+  library's ingest paths (direct upload finish, folder sources, reprocess) build their service through
+  `src/services/curation/ingest_service_factory.py`, which reads `refreshed_ingest_profiles()`. The results show in
+  the library by class **name**: the photo info panel's objects (`PhotoDetail.objects`, `ObjectCount.class_name`,
+  `src/services/library/photo_detail.py`), "Show objects" into the library's own workspace
+  (`frontend/src/lib/components/library/viewer/ShowObjectsLink.svelte`), the search class filter
+  (`LibraryFilterSpec.class_name`, `src/domain/library_filter.py`; names from the class registry through
+  `class_family_names`), and video moments (`object_names` in `src/services/library/video/moments.py`). No new setting
+  is needed; PD2 proves the library case with tests and PD-W7 proves it live.
 - **Classes**: a video's `classes` filter and a project's class registry match by name, never by index (4.5).
 
 ### 4.5 Class identity by name
@@ -152,11 +164,12 @@ The stage stays `detect`; the **model** is the choice, as today.
 
 ### 4.7 Plates in video, the owner's example
 
-A person who has a YOLO licence-plate detector uploads it, then picks it as the video detector: plates are found as
+A person who has a YOLO licence-plate detector uploads it, then picks it as the video detector (in a project or in
+the library's "Analyse with"): plates are found as
 tracked boxes of class `plate` on the video, and the existing stills and plate reading pass (`plates` stage, plan 15
 PV4b) read them. The `plates` stage keeps its own pinned detector and reader pair (`PLATE_DETECTOR_MODEL`,
 `PLATE_READER_MODEL` in `src/config/plate_text.py`), because the pair's floor (`PLATE_DETECTOR_FLOOR`, `src/config/library_plates.py`) was measured
-as a pair. Making that pair's detector a setting is owner question PD-Q1 (section 7).
+as a pair. The owner decided (14 Dec 2026, OQ12) that the privacy stage stays fixed (PD-Q1, section 7).
 
 ### 4.8 Migrations, contracts, wire
 
@@ -169,7 +182,8 @@ as a pair. Making that pair's detector a setting is owner question PD-Q1 (sectio
 
 Every lane: its own worktree `.claude/worktrees/<lane>` on branch `lane/<lane>` from `int/v080`; the main checkout's
 `.venv` and `node_modules` (never installs); its own `CARGO_TARGET_DIR`; one commit per concern, hooks on, never
-`--no-verify`; light checks only (unit and contract tests, lint, type checks, hooks on touched files). No database,
+`--no-verify`; light checks only (unit and contract tests, lint, type checks), ending with `scripts/dev/lane_check.sh`
+green; the brief points at `docs/development/code_standards.md` (both added by lane `v8-standards`; plan 23 section 2). No database,
 compose, GPU or full suite in a lane: those rows are listed as **pending wave run**. Each lane's first step: read this
 plan's sections it names, check every name with `rg`, and stop on a mismatch.
 
@@ -184,7 +198,7 @@ tests bent around a bug; the same fix in two lanes; `pkill` used; docs claimed a
 - **Output:** findings BLOCKING / SHOULD-FIX / NIT in the lane's report; the coordinator applies them to this file
   before PD1 starts. No code.
 
-### PD1 `v8-pd-families`: one served family list, class-name and family refusals, the executor rule pinned (Sonnet, effort high; wave 1)
+### PD1 `v8-pd-families`: one served family list, class-name and family refusals, the executor rule pinned (Sonnet, effort high; wave 1, after PD0; 4 h, small Rust test in the third build slot)
 
 - **Files it owns:** new `engine/crates/yolors/tests/served_architectures.rs` and the committed
   `contracts/json/yolo_architectures.json`; `engine/crates/yolors/src/lib.rs` (header text only);
@@ -217,7 +231,7 @@ tests bent around a bug; the same fix in two lanes; `pkill` used; docs claimed a
 - **Done when:** the tests are green; every reader of `FAMILIES` is listed in the report with what it needs.
 - **Pending wave run:** PD-W1, PD-W2.
 
-### PD2 `v8-pd-catalogue`: one detector catalogue for photos and video, and the leak closed (Sonnet, effort high; wave 1)
+### PD2 `v8-pd-catalogue`: one detector catalogue for photos and video, and the leak closed (Sonnet, effort high; wave 1, after PD0; 4 h)
 
 - **Files it owns:** new `src/services/models/detector_catalogue.py`; `src/routers/curation/config_vocabulary.py`
   (`_build_detectors` reads the catalogue); `src/services/curation/video_processing_facts.py` (`candidate_detectors`,
@@ -231,7 +245,9 @@ tests bent around a bug; the same fix in two lanes; `pkill` used; docs claimed a
 - **Red first:** **security:** another project's unshared promoted model is not in this project's vocabulary or video
   facts (red today: the vocabulary lists every repository model); a shared one is; a non-detector (pose, OCR, encoder)
   is not listed as a box detector; an uploaded ready detector is offered for video (red today); 65 ready detectors list
-  64 with `more_not_listed: true`; the default stays first; **class identity (4.5):** two detectors whose `labels.txt`
+  64 with `more_not_listed: true`; the default stays first; **library (OQ12):** for a bound project of kind
+  `library` the catalogue, the vocabulary and the video facts offer the same uploaded detector as for a workspace, and
+  an ingest profile naming it activates in a library; **class identity (4.5):** two detectors whose `labels.txt`
   hold the same names in different orders give the same class names for the same box ids mapped through their own
   labels, and a `plate` class at id 0 in one and id 3 in another both map to `plate`.
 - **Light checks:** touched pytest files, ruff, mypy, `make contracts-check`, hooks on touched files.
@@ -239,11 +255,13 @@ tests bent around a bug; the same fix in two lanes; `pkill` used; docs claimed a
 - **Done when:** the tests are green; the vocabulary and the video facts return the same set for the same project.
 - **Pending wave run:** PD-W3, PD-W4.
 
-### PD3 `v8-pd-ui`: Add a detector (Sonnet, effort medium; wave 2, after PD1, PD2 and F12 merge)
+### PD3 `v8-pd-ui`: Add a detector (Sonnet, effort medium; wave 2, after PD1, PD2 and F12 merge; 4 to 5 h)
 
 - **Files it owns:** a new admin models page: a row in `ADMIN_ITEMS` and a `hubCurrent` branch of
   `frontend/src/lib/settings/hubNav.ts` and a route under `frontend/src/routes/admin/` (F12 merged its rows before);
-  `frontend/src/lib/api_models.ts` (upload, export status, load, unload, delete calls);
+  `frontend/src/lib/api_models.ts` (upload, export status, load, unload, delete calls); after a model is ready the
+  page links to the place it is used ("use it in a project or in your library": the ingest-policy settings of the
+  bound project, and the video "Analyse with" choice), served words only;
   `frontend/src/lib/types_models.ts` (the upload and export types, hand-written and **pinned** to
   `contracts/openapi/core.json` by a new contract test beside the existing ones in `frontend/src/lib/contract/`, the
   pattern of `itemFilterContract.test.ts`); its components and tests; stubbed e2e tests under
@@ -259,16 +277,21 @@ tests bent around a bug; the same fix in two lanes; `pkill` used; docs claimed a
 - **Light checks:** `npm run check`, `npm run lint`, vitest on touched files, the stubbed e2e files it adds, hooks on
   touched files.
 - **Done when:** tests green; stubbed screenshots at desktop and 430 px viewed by the lane and reported.
+- **Export worker on a library-only install:** the upload needs `model-export-worker` (compose profiles `export` and
+  `training`). The lane reads which installer tier starts it (`setup-openprocessor.sh`, `OP_TIERS`); if a library-only
+  install (`core,cropwright,render`) cannot start it without the `trainer` tier, the lane stops and reports: a tier
+  change is the owner's.
 - **Pending wave run:** PD-W6.
 
-### PD4 `v8-pd-docs`: docs (Sonnet, effort medium; wave 3, after PD3 merges)
+### PD4 `v8-pd-docs`: docs (Sonnet, effort medium; wave 3, after PD3, F19a, F19b and A1-1 merge, because they edit `core.mdx` before it; 2 to 3 h)
 
 - **Files it owns:** new `docs-site/docs/guides/your-own-detector.mdx` and its entry in `docs-site/sidebars.ts`;
   `docs-site/docs/getting-started/model-export.mdx`; `docs-site/docs/developer-guide/inference-path.mdx`;
   `docs-site/docs/api-reference/core.mdx` (the upload section only); `export/README.md` (family list and limits);
   plan 13 card VC10's text (marked done, pointing here). `README.md` is lane Q8's: PD4 hands its sentence over.
 - **Checks:** `scripts/docs/check_docs_vs_code.py --only` each page; the naming-leak scan.
-- **Done when:** the limits table of 4.6 and the executor rule of 4.3 are in the user guide in plain words.
+- **Done when:** the limits table of 4.6 and the executor rule of 4.3 are in the user guide in plain words, and the
+  guide walks both uses: a project's ingest profile and the library's (Settings, Ingest policy), plus video.
 
 ## 6. Tests owed to the round (coordinator)
 
@@ -278,12 +301,13 @@ tests bent around a bug; the same fix in two lanes; `pkill` used; docs claimed a
 | PD-W2 | a YOLOv10 upload refused `family_not_served`; a duplicate-name checkpoint refused `class_names_invalid` | same |
 | PD-W3 | a video analysed with an uploaded detector; tracks carry the uploaded model's class names; a `classes` filter by name | public clip |
 | PD-W4 | a project ingest profile naming an uploaded detector; ingest proposes its classes by name | public photos |
+| PD-W7 | the library end to end (OQ12): upload a public YOLOv8n, activate a library ingest profile naming it, ingest public COCO photos into the library; the info panel lists its classes, the search class filter finds the photos by a class name, "Show objects" opens them, a library video analysed with it carries its class names; browser rows at desktop and 430 px | test stack, live |
 | PD-W5 | the pending `v8-tensor-dyn` row: a promoted YOLO26 served on a card; an upload under `auto` serves on `rust`, under `yolo=tensorrt` its load is refused with the cause | test stack |
 | PD-W6 | browser row: Add a detector, desktop and 430 px | live stack |
 
 ## 7. Owner question of this plan
 
-**PD-Q1. Let a person replace the plate stage's detector?** Options: (a) no: the `plates` stage keeps its pinned
+**PD-Q1. Let a person replace the plate stage's detector?** **Answered 14 Dec 2026 (plan 21, OQ12): (a).** Options: (a) no: the `plates` stage keeps its pinned
 detector and reader pair; a person's own plate detector runs as an ordinary detector (4.7); (b) a deployment setting
 naming an installed detector with a `plate` class, validated at start. *Recommended: (a) for 0.8.0*, because the
 pair's floor was measured on the pinned pair; (b) needs its own measured floor per detector.

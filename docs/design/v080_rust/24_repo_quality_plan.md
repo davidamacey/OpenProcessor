@@ -1,8 +1,13 @@
 # Plan 24: repo quality for 0.8.0 (database queries, dead code and baselines, whole-repo hooks, docs for users and developers, the little details)
 
-Status: **plan only; Q2b, Q7, Q10 and Q11 merged.** Written 14 Dec 2026 on `int/v080` at `7df2d2306e` from the
+Status: **Q1, Q2a, Q2b, Q2c, Q7, Q10 and Q11 merged; the cleanup lanes Q2d, Q3a to Q3d, Q4, Q5 and Q6 (with the
+coordinator's `v8-guard-reds`) running now as wave 0, on the owner's direction that the repo is cleaned first; the rest
+is plan only.** Written 14 Dec 2026 on `int/v080` at `7df2d2306e` from the
 owner's additions of 14 Dec 2026 to the last round of 0.8.0; revised the same day after an independent review (Q1's
-staged-diff hooks, Q2d's helper gaps, wave placement for disjoint files, LD2's export-image constraint, LD6 for #498). Master plan, order and traceability:
+staged-diff hooks, Q2d's helper gaps, wave placement for disjoint files, LD2's export-image constraint, LD6 for #498),
+and again from the owner's answers and directions of 14 Dec 2026 (the cleanup first as wave 0, Q8 split, OQ9's per-plan
+verdict in Q11 and its lane Q11b, the breaking API changes in Q9). Feature lanes start on the cleaned tree; the ratchets
+keep it clean, and a new suppression needs a written reason. Master plan, order and traceability:
 [21_release_finish_plan.md](21_release_finish_plan.md). Feature lanes: [23_feature_lane_cards.md](23_feature_lane_cards.md).
 Paths are relative to the repository root; find code by symbol, line numbers drift. **[E]** read or counted at
 `7df2d2306e`, **[P]** this plan's design, **[U]** unknown until the lane reads it.
@@ -98,9 +103,11 @@ headers in `docs/design/v080_rust/` say "plan only" while their cards are merged
 Wave numbers are those of plan 21 section 5. "Owns" lists the only files the lane may change. Merged since the plan
 was written: Q2b (`v8-db-plan-port-b`), Q7 (`v8-docs-dev`), Q10 (`v8-plan-headers`) and Q11 (`v8-plan-lifecycle`);
 their cards stay below as the record of what they did. Standing decisions taken from the rules, not asked (plan 21
-section 3): the retired-settings cut line (code_cleanup plan L8) and the `LEAKPROOF` marking are lane rules here.
+section 3): the retired-settings cut line (code_cleanup plan L8) and the `LEAKPROOF` marking are lane rules here. Every
+lane follows plan 23 section 2: the brief points at `docs/development/code_standards.md` and the light checks end with
+`scripts/dev/lane_check.sh` green (both added by lane `v8-standards`).
 
-### Q1 Whole-repo hooks [`v8-hooks-whole-repo`] (Sonnet, effort high; wave 1)
+### Q1 Whole-repo hooks [`v8-hooks-whole-repo`] (Sonnet, effort high) — merged (`5155532537`)
 
 Owner (14 Dec 2026, binding): the hooks do their job on the **whole** repo, not only changed files; `--all-files` and the
 pre-push stage are green on the merged tree before the test round and again before the tag; no hook silently skips
@@ -155,7 +162,7 @@ never dropped; CI runs the same whole-repo set.
 - **Done when:** the guards are green; the review table is in the report; the coordinator's G0 run shows no hook over
   120 s and no hook that applies to no file.
 
-### Q2a, Q2c Database plan tests onto the one helper [`v8-db-plan-port-a`, `v8-db-plan-port-c`] (Sonnet, effort medium; wave 1) — Q2b merged
+### Q2a, Q2c Database plan tests onto the one helper [`v8-db-plan-port-a`, `v8-db-plan-port-c`] — all three merged (Q2a `9bbe808609`, Q2b `d03b2e38f0`, Q2c `80d8e45257`)
 
 - **Owns:** the `tests/db/test_*.py` files that contain `EXPLAIN` and do not import `_site_plan`: Q2a `test_[a-f]*.py`
   (38 files at `7df2d2306e`), Q2c `test_[q-z]*.py` (33 files). Q2b (`test_[g-p]*.py`, 50 files) is merged. List:
@@ -169,7 +176,7 @@ never dropped; CI runs the same whole-repo set.
 - **Light checks:** ruff, mypy on touched files; collection before and after.
 - **Pending wave run:** `py-db`, run in gate G0 (plan 21), so the ported files meet the database before the round.
 
-### Q2d Plan helpers completed, helper modules ported, and the guard [`v8-db-plan-guard`] (Sonnet, effort medium; wave 2, after Q2a and Q2c merge)
+### Q2d Plan helpers completed, helper modules ported, and the guard [`v8-db-plan-guard`] (Sonnet, effort medium; **wave 0, cleanup, running now** on `int/v080` at `5155532537`)
 
 - **Owns:** `tests/db/_site_plan.py`, `tests/db/_app_plan.py`, `tests/db/_vector_world.py`, the `tests/db/_*_plan.py`
   modules (38 at `7df2d2306e`: `_accounts_plan.py`, `_backup_plan.py`, `_culling_plan.py`, `_library_plan.py`,
@@ -187,7 +194,7 @@ never dropped; CI runs the same whole-repo set.
 - **Light checks:** ruff, mypy, the checker and its test, collection of the touched files.
 - **Pending wave run:** `py-db`.
 
-### Q3a, Q3b, Q3c Python baselines toward zero, by directory [`v8-q-py-services`, `v8-q-py-core`, `v8-q-py-scripts`] (Sonnet, effort medium; wave 4, last)
+### Q3a, Q3b, Q3c Python baselines toward zero, by directory [`v8-q-py-services`, `v8-q-py-core`, `v8-q-py-scripts`] (Sonnet, effort medium; **wave 0, cleanup, running now** on `int/v080` at `5155532537`, before any feature wave)
 
 Run last, after every other lane that touches these directories has merged (LD5, Q2d, Q6, Q8), so no two lanes edit a
 file. The baseline files are regenerated by each checker at merge by the coordinator (they only shrink).
@@ -220,7 +227,7 @@ file. The baseline files are regenerated by each checker at merge by the coordin
 - **Done when:** each baseline line for its directories is gone or carries a re-read reason; counts before and after
   in the report.
 
-### Q3d Test-suite ratchets toward zero [`v8-q-tests`] (Sonnet, effort medium; wave 4, last)
+### Q3d Test-suite ratchets toward zero [`v8-q-tests`] (Sonnet, effort medium; **wave 0, cleanup, running now** on `int/v080` at `5155532537`)
 
 - **Owns:** `tests/**` except `tests/db/**` (Q2), `tests/installer/**` (Q8), `tests/curation/cross_project_leak/_pg_rows.py`
   (Q6), `tests/codegen/test_check_plan_coverage.py` (Q2d), and the files the feature lanes created this round.
@@ -233,7 +240,7 @@ file. The baseline files are regenerated by each checker at merge by the coordin
 - **Read first and cite:** pytest docs on `importorskip` and skip markers.
 - **Light checks:** touched offline pytest files, ruff, mypy, the two ratchet checkers.
 
-### Q4 Frontend suppressions and duplicates [`v8-q-frontend`] (Sonnet, effort medium; wave 3, after F11, F12 and PD3 merge)
+### Q4 Frontend suppressions and duplicates [`v8-q-frontend`] (Sonnet, effort medium; **wave 0, cleanup, running now** on `int/v080` at `5155532537`, excluding the three sharing screens F12 links)
 
 - **Owns:** `frontend/src/**` files that carry an `eslint-disable` or `svelte-ignore` and were not created this round,
   `frontend/knip.json`, `DetectionsSummaryPanel.svelte` and `TrainingCohortsPanel.svelte` (their local count
@@ -246,7 +253,7 @@ file. The baseline files are regenerated by each checker at merge by the coordin
   typescript-eslint rule pages for each disabled rule.
 - **Light checks:** `npm run check`, lint, vitest on touched files, the knip hooks.
 
-### Q5 Rust leftovers [`v8-q-rust`] (Haiku, effort low; wave 2)
+### Q5 Rust leftovers [`v8-q-rust`] (Haiku, effort low; **wave 0, cleanup, running now** on `int/v080` at `5155532537`)
 
 The lints are already in place (`engine/Cargo.toml` denies `allow_attributes` and `allow_attributes_without_reason`);
 the 16 non-bindgen `#![allow(dead_code, reason = ...)]` sites are integration-test helper modules where `#[expect]`
@@ -259,7 +266,7 @@ would fail; `op_db` has no `serde_json` dependency and `frame_engine` no `prost-
 - **Read first and cite:** cargo-deny advisories docs; cargo-shear README.
 - **Light checks:** clippy and tests of `op_api` through `scripts/dev/native_cargo.sh`, `cargo deny check`, `cargo shear`.
 
-### Q6 Unused schema and code paths [`v8-q-unused-schema`] (Opus, effort high; wave 3, after F7, F10 and PD2 merge)
+### Q6 Unused schema and code paths [`v8-q-unused-schema`] (Opus, effort high; **wave 0, cleanup, running now** on `int/v080` at `5155532537`; per the coordinator's brief it keeps vehicle following's held schema and everything F7 and plan 22 need)
 
 - **Owns:** a new migration (next free revision) for drops; `src/db/models/**` entries it drops; `src/db/table_use.py`;
   `engine/crates/op_db/schema/head.sql` (regenerated); the registries a drop touches (`tests/db/_schema_head.py`,
@@ -282,15 +289,21 @@ would fail; `op_db` has no `serde_json` dependency and `frame_engine` no `prost-
 Wrote the "set up a development checkout" path in `CONTRIBUTING.md`, `CLAUDE.md` and the developer setup page. Its proof
 is the fresh-clone check of gate G0 (plan 21).
 
-### Q8 User docs, CLI help and error messages [`v8-docs-users`] (Sonnet, effort medium; wave 4, after PD4, F6, F11 and LD1 merge)
+### Q8a, Q8b User docs, CLI help and error messages [`v8-docs-site`, `v8-docs-cli`] (Sonnet, effort medium; wave 3, after F6, F16b, F17b, F18 and LD1 merge; 4 h each)
 
-- **Owns:** `README.md` (including its model section; PD4 hands its sentence over), `INSTALLATION.md`,
-  `docs/ARCHITECTURE.md`, `docs-site/docs/**` pages **except** those owned this round by F6
-  (`docs/CURATION.md`, `developer-guide/image-engine.mdx`, `developer-guide/library-memories-dev.mdx`,
-  `guides/library-gallery.mdx`, `guides/library-memories.mdx`), F7 (`guides/projects.mdx`), F10 (`guides/following.mdx`),
-  PD4 (`guides/your-own-detector.mdx`, `getting-started/model-export.mdx`, `developer-guide/inference-path.mdx`,
-  `api-reference/core.mdx`) and `docs-site/sidebars.ts`; the `--help` texts and error messages of `openprocessor` and
-  `scripts/lib/cli_*.sh`; `tests/installer/**` tests of help texts.
+- **Q8a owns:** `docs-site/docs/**` pages **except** those another lane owns this round: F6 (`developer-guide/image-engine.mdx`,
+  `developer-guide/library-memories-dev.mdx`, `guides/library-gallery.mdx`), F7 (`guides/projects.mdx`), F15
+  (`guides/auto-label-loop.mdx`), F16b (`guides/wheel-example.mdx`), F17b (`operations/storage.mdx`), F18
+  (`guides/library-settings.mdx`, `guides/library-ask-and-understand.mdx`), A1-1, F19a and F19b
+  (`api-reference/core.mdx`, `getting-started/introduction.mdx`), PD4 (`guides/your-own-detector.mdx`,
+  `getting-started/model-export.mdx`, `developer-guide/inference-path.mdx`) and `docs-site/sidebars.ts`. Also, as its
+  one line each after F6 merged: in `guides/library-memories.mdx`, that MobileCLIP keeps fewer utility photos
+  (screenshots, receipts, documents) out of memories than PE (0.909 against the 0.95 bar), accepted as the model's limit
+  (owner, 14 Dec 2026, OQ10), and the same sentence dated in `docs/research/event_meanings_thresholds.md`.
+- **Q8b owns:** `README.md` (including its model section; PD4 hands its sentence over), `INSTALLATION.md`,
+  `docs/ARCHITECTURE.md`, `docs/CURATION.md` (after F6 merged), the services table of `CLAUDE.md`, the `--help` texts and
+  error messages of `openprocessor` and `scripts/lib/cli_*.sh` (except `cli_storage.sh`, F17b's), `tests/installer/**`
+  tests of help texts.
 - **Work:** every page read against the code (routes in `contracts/`, `OP_*` variables read by code, screens that
   exist); every CLI subcommand's help and each error message plain and correct (names the setting or command to use);
   the services table of `CLAUDE.md` against `docker-compose.yml` (Q7 merged its other parts).
@@ -300,6 +313,10 @@ is the fresh-clone check of gate G0 (plan 21).
 
 ### Q9 Release notes, CHANGELOGs, version, vision page, final status headers [`v8-release-notes`] (Sonnet, effort medium; close-out, before the final build)
 
+- **Breaking API changes (owner, 14 Dec 2026, OQ1):** the upgrade notes and the release notes list, for users, every
+  removed request flag (F19a, F19b: one old and one new request per route), every deleted route and the `/v1` twins
+  (A1-1, A1-2: what to call instead), and the storage move (F17b: the new command). The CHANGELOG puts them under
+  "Removed" and "Changed" with a "Breaking" mark.
 - **Owns:** `CHANGELOG.md`, `frontend/CHANGELOG.md`, `docs/releases/upgrade_0.7.0_to_0.8.0.md`, new
   `docs/releases/v0.8.0.md`, `docs/releases/RELEASE_CHECKLIST.md` (only if a step changed), `VERSION` (0.8.0),
   `docs/VISION_AND_GOALS.md` (the 0.8.0 section says what shipped, including the TensorRT executor), the `Status:` lines
@@ -318,9 +335,43 @@ Set the wave-0 `Status:` lines of the v080 plans. The final pass is Q9's.
 ### Q11 Older design plans: status, lifecycle and stale references [`v8-plan-lifecycle`] — merged
 
 Checked the older `docs/design/*.md` plans and the stale references. The code items it reported go to the little-details
-lanes of wave 2 (plan 21 keeps the list); the four plans of owner question OQ9 wait for the answer.
+lanes of wave 2 (plan 21 keeps the list).
 
-### LD1 Install, deploy and jobs details [`v8-ld-install`] (Sonnet, effort medium; wave 1)
+**OQ9, answered 14 Dec 2026** ("delete only if outdated; keep any whose techniques are still in the code or worth
+reviewing"). Checked against the code at `430cd60681`: Triton is gone from the product (`CHANGELOG.md` 0.8.0
+"Removed": Triton, the TensorRT engine builds, the Triton model-server path; no Triton service in
+`docker-compose.yml`). `cluster_search_makemodel_plan.md` stays (cited by the research tracker #346).
+
+| Plan | Techniques and where they are now | Verdict |
+|---|---|---|
+| `docs/design/gpu_decode_plan.md` (#217) | Decode once on the GPU and every branch reads the resident frame (`engine/crates/gpu_frame/src/nvjpeg.rs`, `engine/crates/frame_engine/src/photo/`; rule "Decode once" in `docs-site/docs/architecture/frame-engine-and-ingest.mdx`); the size gate survives as `OP_FRAME_ENGINE_MIN_MEGAPIXELS` (`engine/crates/frame_engine/src/settings.rs`, default 0); EXIF orientation applied on the card (`engine/crates/frame_engine/src/kernels.rs`); resizing from the original, never cascading (measured destructive in its section 6.5). Its sections 5 and 6 (decoder cost, decoder coverage and correctness hazards: EXIF, ICC, chroma upsampling; the resize-chain measurement) exist nowhere else, and the chroma upsampling of nvJPEG against libjpeg is a check still worth running on the engine | **keep** as the research record of the decode-once technique. Status line: "research record: the measurements behind the native engine's decode-once design; sections 9 and 10 describe the retired Triton implementation" |
+| `docs/design/triton_pipeline_optimization_plan.md` (#40) | Its live ideas (crops cut once from the original at model size, uint8 inputs, decode once, resident crops) are in the Rust engine and described in their current form in the frame-engine page and kept as research in `gpu_decode_plan.md`; its section 7 gates live in `scripts/bench/parity_gates.json` and `docs/PERFORMANCE.md` "Wave 0 parity and FP16 gates"; its section 11 log is in `docs/PERFORMANCE.md`; waves 8 and 10 moved to `docs/design/v070_rebuild/10_v080_platform_breadth.md`; the rest is Triton-only (BLS models, ensembles, server flags, warm-up, TensorRT rebuilds) | **delete** after the repoints below |
+| `docs/design/sp_gpu_prep_concurrency.md` (#392) | C1, the byte-budget admission, is in the Rust engine (`engine/crates/gpu_frame/src/budget.rs` device cap and fair admission, `engine/crates/frame_engine/src/lane_budget.rs`; "failures are values, not CPU fallbacks" in the frame-engine page); C4's GPU JPEG encode exists (`engine/crates/gpu_frame/src/nvjpeg/encoder.rs`); MPS is issue #507 (plan 21 C8); C2, C3, C5 were Python-worker and Triton specifics. The diagnosis (silent CPU fallbacks under GPU memory pressure) and its numbers are in `docs/research/v070_measurement_log.md` (SP0.7.1) and `docs/benchmarks/v070/sp0/gpu_prep_concurrency_matrix.md` | **delete** after the repoints below |
+
+### Q11b Old plans of OQ9: repoints, two deletes, one status line [`v8-plan-oq9`] (Sonnet, effort low; wave 1, 2 h)
+
+- **Owns:** the citations below, `docs/design/README.md` (the index rows), the two deleted files, the status line of
+  `docs/design/gpu_decode_plan.md`.
+- **Repoints** (re-find each by text; line numbers from `430cd60681`):
+  - `scripts/bench/parity_gates.json` `"source"`: cite only `docs/PERFORMANCE.md "Wave 0 parity and FP16 gates"` (the
+    reader `scripts/native_parity/_common.py` checks only that it is a string; the lane confirms no code compares it).
+  - `docs/PERFORMANCE.md`: the status-header link (about line 9) removed; the "Wave 0 of the Triton pipeline plan"
+    mentions (about 386, 487, 719) reworded without the path; the P-box and P-item definitions the "Wave 0 parity and
+    FP16 gates" section takes from the plan's section 7 (about 978, 1010) written inline there.
+  - `docs/WHITEPAPER.md` (about 82, 127, 135): the concurrency review's findings cited from
+    `docs/research/v070_measurement_log.md` (SP0.7.1; the "fell back 0 to 2.8 percent on fresh stacks" number moved
+    there first if absent) and `docs/benchmarks/v070/sp0/gpu_prep_concurrency_matrix.md`.
+  - `docs/reviews/sp_fixes_review.md` (about 5), `docs/benchmarks/v070/sp0/gpu_prep_concurrency_matrix.md` (about 50),
+    `docs/research/triton_deep_research_2026-09.md` (line 1), `docs/design/gpu_decode_plan.md` (its link to the Triton
+    plan), `docs/design/v070_rebuild/06_b5_overview.md` (the "source of the thresholds" line points to
+    `docs/PERFORMANCE.md`): the path removed or repointed.
+  - Historical records (`CHANGELOG.md` 0.7.0 entries, `docs/design/code_cleanup_plan.md`, `docs/design/v070_rebuild/**`
+    other than the line above): left as written; a link that would break becomes the plan's name in plain text.
+- **Checks:** `scripts/docs/check_docs_vs_code.py` (every link resolves), `rg -n "triton_pipeline_optimization_plan|sp_gpu_prep_concurrency"`
+  returns only plain-text names in historical records; hooks on touched files.
+- **Done when:** both files are deleted, no link breaks, `gpu_decode_plan.md` carries the status line above.
+
+### LD1 Install, deploy and jobs details [`v8-ld-install`] (Sonnet, effort medium; wave 1, 3 h)
 
 - **Owns:** `openprocessor` (`cmd_start`), `scripts/lib/cli_core.sh`, `setup-openprocessor.sh` (one shared clear
   helper beside `state_clear_upgrade`), `deploy/helm/openprocessor/templates/frame-engine.yaml` (only if a change is
@@ -343,7 +394,7 @@ lanes of wave 2 (plan 21 keeps the list); the four plans of owner question OQ9 w
 - **Light checks:** `bash -n`, shellcheck, shfmt on touched scripts; touched installer tests; `helm lint` through
   `scripts/deploy/validate_helm_chart.sh`.
 
-### LD2 Dependencies: onnx, orjson, rawpy [`v8-ld-deps`] (Sonnet, effort medium; wave 1, merged first)
+### LD2 Dependencies: onnx, orjson, rawpy [`v8-ld-deps`] (Sonnet, effort medium; wave 1, merged first, 2 h)
 
 - **Owns:** `requirements.txt`, `requirements-test.txt`, `requirements-export.txt`, `requirements-ml.txt`,
   `.github/dependabot.yml`, `scripts/release/pip-audit-allowlist.txt`, the code that imports `orjson` if it is
@@ -367,7 +418,7 @@ lanes of wave 2 (plan 21 keeps the list); the four plans of owner question OQ9 w
 - **Light checks:** `scripts/dev/audit_advisories.sh pip` (network, light), the touched tests that import the changed
   packages; hooks on touched files. The coordinator installs the new pins into the shared `.venv` at merge.
 
-### LD3 Phone screenshot references out of git, and phone hint kinds [`v8-ld-phone-refs`] (Sonnet, effort medium; wave 1)
+### LD3 Phone screenshot references out of git, and phone hint kinds [`v8-ld-phone-refs`] (Sonnet, effort medium; wave 1, 3 h)
 
 - **Owner rule (14 Dec 2026):** the 620 reference PNGs (200 iOS in `phone/ios/screens/reference/iPhone-17/`, 420
   Android under `phone/android/app/src/screenshotTestDefaultDebug/reference/`, about 62 MB) leave git; they are kept as
@@ -393,7 +444,7 @@ lanes of wave 2 (plan 21 keeps the list); the four plans of owner question OQ9 w
 - **Note:** the PNGs stay in history (no rewrite); the coordinator copies them to the test inputs folder before the
   `git rm` merges.
 
-### LD4 Test-integrity details and issue #513 [`v8-ld-ledger`] (Sonnet, effort medium; wave 1)
+### LD4 Test-integrity details and issue #513 [`v8-ld-ledger`] (Sonnet, effort medium; wave 1, 3 to 4 h)
 
 - **Owns:** `tests/parity/ledger/**`, `scripts/codegen/check_parity_ledger.py` and its test, the e2e ledger scope, the
   files #513's two items need.
@@ -406,7 +457,7 @@ lanes of wave 2 (plan 21 keeps the list); the four plans of owner question OQ9 w
 - **Read first and cite:** `git log --diff-filter=D` docs; Playwright's CDP performance metrics docs for FE-6.
 - **Light checks:** the checker, its test, the touched offline tests.
 
-### LD5 Benchmark tooling owed [`v8-bench-prep`] (Sonnet, effort low; wave 2)
+### LD5 Benchmark tooling owed [`v8-bench-prep`] (Sonnet, effort low; wave 2, 1 to 2 h)
 
 The nsys script (`scripts/bench/nsys_photo.py`) and the set-P entry of the Immich kit are already merged (lane
 `v8-bench-ready`). What remains:
@@ -416,7 +467,7 @@ The nsys script (`scripts/bench/nsys_photo.py`) and the set-P entry of the Immic
 - **Item:** `stage_cost.py` tags suffixed per round (they collided with retired slugs, 409 `slug_retired`), red first.
 - **Light checks:** touched pytest files.
 
-### LD6 A real catalog VLM in the acceptance run (issue #498) [`v8-ld-vlm-live`] (Sonnet, effort medium; wave 1)
+### LD6 A real catalog VLM in the acceptance run (issue #498) [`v8-ld-vlm-live`] (Sonnet, effort medium; wave 1, 3 h)
 
 Today `OP_R3_VLM_ID` only switches the VLM and checks health (`acceptance_phases.sh` `vlm_switch`, after the other
 phases); the labeling phase uses the `env` endpoint and the loop phase is a dry run. #498 asks for labeling and an assist
