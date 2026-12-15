@@ -6,8 +6,8 @@ title: The data model
 # The data model
 
 All relational state is **one PostgreSQL 18 database** (image `openprocessor-postgres`: the pgvector
-image plus the VectorChord fork, `docker/postgres/Dockerfile`). The schema head is Alembic revision
-**`0068_plate_line_search`**; the tables are
+image plus the VectorChord fork, `docker/postgres/Dockerfile`). The schema head is the one Alembic revision
+named in `tests/db/_schema_head.py` (the one place that pins it); the tables are
 `src/db/models/` and the revisions under `src/db/migrations/versions/`. This page is the map of the tables; the column-level design is
 `docs/design/v070_rebuild/15a_storage_schema.md`, and [The storage record](./storage-record.mdx) explains
 claims, the fold, summaries and vectors in depth.
