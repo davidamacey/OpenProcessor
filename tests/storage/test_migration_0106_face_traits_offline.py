@@ -13,10 +13,10 @@ from src.domain.processing_choice import FAMILIES, STAGES
 MODULE = importlib.import_module('src.db.migrations.versions.0106_face_traits_stage')
 
 
-def test_the_revision_follows_0102_and_fits_the_version_column() -> None:
+def test_the_revision_follows_0104_and_fits_the_version_column() -> None:
     assert MODULE.revision == '0106_face_traits_stage'
     assert len(MODULE.revision) <= 32, 'alembic_version.version_num is VARCHAR(32)'
-    assert MODULE.down_revision == '0102_photo_machine_captions'
+    assert MODULE.down_revision == '0104_project_features'
 
 
 def test_the_up_statement_adds_the_key_off_once_and_raises_the_revision() -> None:

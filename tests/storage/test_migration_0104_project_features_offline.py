@@ -12,13 +12,11 @@ import io
 import re
 from pathlib import Path
 
-from _schema_head import HEAD  # tests/db is put on the path by tests/storage/conftest.py
 from alembic.migration import MigrationContext
 from alembic.operations import Operations
 
 from src.db.models.config import ProjectSettings
 from src.db.repos.settings import SETTINGS_COLUMNS, SettingsRow
-from src.db.schema_check import code_head
 
 
 MODULE = 'src.db.migrations.versions.0104_project_features'
@@ -35,9 +33,9 @@ def _render(name: str) -> str:
     return ' '.join(buffer.getvalue().split())
 
 
-def test_the_revision_follows_0103_and_is_the_head() -> None:
+def test_the_revision_follows_0103_and_is_in_the_chain() -> None:
     module = importlib.import_module(MODULE)
-    assert module.revision == '0104_project_features' == HEAD
+    assert module.revision == '0104_project_features'
     assert len(module.revision) <= 32, 'alembic_version.version_num is VARCHAR(32)'
     assert module.down_revision == '0103_server_settings_key'
     named = {
@@ -46,7 +44,7 @@ def test_the_revision_follows_0103_and_is_the_head() -> None:
         if (m := re.search(r"^revision = '(\w+)'", f.read_text(), flags=re.M))
     }
     assert module.down_revision in named
-    assert code_head() == HEAD
+    assert module.revision in named
 
 
 def test_the_upgrade_adds_one_nullable_jsonb_column_and_the_downgrade_drops_it() -> None:
