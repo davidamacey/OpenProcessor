@@ -156,6 +156,8 @@ This section is the content of 0.8.0 so far: the GPU work moves from NVIDIA Trit
 
 ### Fixed
 
+- **The "stop these emails" link in a notification email opens a page that unsubscribes you.** It opened the API's raw JSON, so a person who clicked it was not unsubscribed (only the one-click button of a mail client worked). The link now opens Cropwright's `/unsubscribe/<token>` page, which says what will be switched off and does it on one button. The one-click header keeps the API address.
+
 - **`./openprocessor start` ends an upgrade that was run with `--no-start`.** Once the services are up and the API answers ready, it clears the upgrade record (`upgrade_from_version`, `upgrade_from_image_tag`, `upgrade_backup`) from `.install/state.json`, as the installer's own run does; the backup stays in `backups/`. Before, the record stayed for ever.
 
 - **The two VLM vocabulary routes no longer serve an old state when the config store cannot be read.** `GET /regions/vocabulary` and `GET /config/vocabulary` answer 503 `config_store_unavailable` (logged) instead of swallowing the failure and showing the previous VLM endpoints as current.

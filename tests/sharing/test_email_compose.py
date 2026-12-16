@@ -21,6 +21,7 @@ if TYPE_CHECKING:
 
 PUBLIC = 'https://photos.example.test'
 UNSUB = f'{PUBLIC}/curation/notifications/unsubscribe/tok'
+UNSUB_PAGE = f'{PUBLIC}/unsubscribe/tok'
 FILE_NAME = 'IMG_4471.jpg'
 PLACE = 'Lisbon'
 PERSON = 'Ana Pereira'
@@ -37,6 +38,7 @@ def _mail(kind: str, **more: Any) -> Mail:
         'album': 'Summer 2026',
         'count': 3,
         'unsubscribe_url': UNSUB,
+        'unsubscribe_page_url': UNSUB_PAGE,
     }
     return Mail(**{**base, **more})
 
@@ -57,7 +59,7 @@ def test_every_kind_has_both_unsubscribe_headers_and_one_https_address(kind: str
     assert message['List-Unsubscribe-Post'] == 'List-Unsubscribe=One-Click'
     assert message['Message-ID'].endswith('@example.test>')
     assert message['Date']
-    assert UNSUB in _text(message)
+    assert UNSUB_PAGE in _text(message)
 
 
 @pytest.mark.parametrize('kind', KINDS)
@@ -117,7 +119,7 @@ def test_a_setup_link_has_no_unsubscribe_header() -> None:
 def test_an_unsubscribe_address_that_is_not_https_is_refused() -> None:
     with pytest.raises(ComposeError):
         build_message(
-            _mail('album_shared', unsubscribe_url='http://photos.example.test/u/x'),
+            _mail('album_shared', unsubscribe_page_url='http://photos.example.test/u/x'),
             sender='photos@example.test',
         )
 
