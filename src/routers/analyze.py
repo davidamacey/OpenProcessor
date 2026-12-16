@@ -17,13 +17,14 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Reques
 from src.config.faces import faces_enabled
 from src.core.exceptions import EngineUnavailableError, RequestRejectedError
 from src.routers._errors import server_error
-from src.schemas.analyze import AnalyzeResponse, BatchAnalyzeResponse
+from src.schemas.analyze import AnalyzePlan, AnalyzeResponse, BatchAnalyzeResponse
 from src.services.analyze_pipeline import (
     BatchTotals,
     analyze_batch_item,
     analyze_single_image,
     check_plan,
     plan_request,
+    query_plan_refusal,
     removed_flag_refusal,
 )
 from src.utils.upstream_errors import UpstreamError
@@ -39,8 +40,19 @@ PLAN_FIELD = (
 )
 
 
+#: The ``plan`` field's schema in the contract: a string that holds an :class:`AnalyzePlan` as JSON
+#: (OpenAPI 3.1 ``contentMediaType`` + ``contentSchema``), so a client type is generated from it.
+PLAN_SCHEMA = {
+    'contentMediaType': 'application/json',
+    'contentSchema': AnalyzePlan.model_json_schema(),
+}
+
+
 async def refuse_removed_flags(request: Request) -> None:
-    """422 for a request that still sends a flag the ``plan`` replaced, naming the replacement."""
+    """422 for a request that sends a flag the ``plan`` replaced (naming the replacement) or the
+    ``plan`` itself in the query string, where it would be ignored."""
+    if (refusal := query_plan_refusal(request.query_params.keys())) is not None:
+        raise refusal
     names = [*request.query_params.keys(), *(await request.form()).keys()]
     if (refusal := removed_flag_refusal(names)) is not None:
         raise refusal
@@ -61,7 +73,10 @@ router = APIRouter(
 @router.post('', response_model=AnalyzeResponse)
 async def analyze_image(
     image: Annotated[UploadFile, File(description='Image file (JPEG/PNG)')],
-    plan: Annotated[str | None, Form(description=PLAN_FIELD + 'detect, faces, ocr.')] = None,
+    plan: Annotated[
+        str | None,
+        Form(description=PLAN_FIELD + 'detect, faces, ocr.', json_schema_extra=PLAN_SCHEMA),
+    ] = None,
     confidence: Annotated[
         float, Query(ge=0.0, le=1.0, description='Minimum YOLO detection confidence')
     ] = 0.25,
@@ -73,8 +88,9 @@ async def analyze_image(
     Run the branches of a plan on a single image in one engine call.
 
     The engine decodes the picture once and runs only the branches the plan names. Each branch
-    answers in ``branches``; one failed branch gives 200 with that branch ``status: error`` and
-    a null output, and the answer is 502 only when every branch failed. A plan the route cannot
+    answers in ``branches``: ``ok``, ``skipped`` (its ``if_detected`` condition did not hold; null
+    output, not a failure) or ``error`` (null output). The answer is 502 only when every branch that
+    could run failed. A plan the route cannot
     run exactly as written is refused 422 (``plan_invalid``).
 
     Args:
@@ -115,7 +131,10 @@ async def analyze_image(
 @router.post('/batch', response_model=BatchAnalyzeResponse)
 async def analyze_batch(
     images: Annotated[list[UploadFile], File(description='Image files (JPEG/PNG), max 32')],
-    plan: Annotated[str | None, Form(description=PLAN_FIELD + 'detect, faces.')] = None,
+    plan: Annotated[
+        str | None,
+        Form(description=PLAN_FIELD + 'detect, faces.', json_schema_extra=PLAN_SCHEMA),
+    ] = None,
     include_full_results: Annotated[
         bool, Query(description='Include full detection/face lists (can be large)')
     ] = False,

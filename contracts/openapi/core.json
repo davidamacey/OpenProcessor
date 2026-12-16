@@ -1060,6 +1060,37 @@
                 "type": "null"
               }
             ],
+            "contentMediaType": "application/json",
+            "contentSchema": {
+              "additionalProperties": false,
+              "description": "The ``plan`` form field of ``/analyze`` and ``/analyze/batch``, sent as JSON: the branches to run\nand, per conditional branch, the detector classes it waits for. Nothing is added or dropped: a\nplan the route cannot run exactly as written is refused 422.",
+              "properties": {
+                "branches": {
+                  "description": "Branch names, from: detect, embed_frame, embed_crops, faces, face_embed, ocr. face_embed needs faces; embed_crops needs detect.",
+                  "items": {
+                    "type": "string"
+                  },
+                  "title": "Branches",
+                  "type": "array"
+                },
+                "if_detected": {
+                  "additionalProperties": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  "description": "For faces and ocr: run the branch only when the detector finds one of these classes (needs detect). Class names, as the detector spells them.",
+                  "title": "If Detected",
+                  "type": "object"
+                }
+              },
+              "required": [
+                "branches"
+              ],
+              "title": "AnalyzePlan",
+              "type": "object"
+            },
             "description": "The branches to run, as JSON: {\"branches\": [\"detect\", \"faces\"], \"if_detected\": {\"faces\": [\"person\"]}}. Branches: detect, embed_frame, embed_crops, faces, face_embed, ocr; \"if_detected\" (faces and ocr only) runs the branch when the detector finds one of the classes. Without a plan: detect, faces.",
             "title": "Plan"
           }
@@ -1090,6 +1121,37 @@
                 "type": "null"
               }
             ],
+            "contentMediaType": "application/json",
+            "contentSchema": {
+              "additionalProperties": false,
+              "description": "The ``plan`` form field of ``/analyze`` and ``/analyze/batch``, sent as JSON: the branches to run\nand, per conditional branch, the detector classes it waits for. Nothing is added or dropped: a\nplan the route cannot run exactly as written is refused 422.",
+              "properties": {
+                "branches": {
+                  "description": "Branch names, from: detect, embed_frame, embed_crops, faces, face_embed, ocr. face_embed needs faces; embed_crops needs detect.",
+                  "items": {
+                    "type": "string"
+                  },
+                  "title": "Branches",
+                  "type": "array"
+                },
+                "if_detected": {
+                  "additionalProperties": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  "description": "For faces and ocr: run the branch only when the detector finds one of these classes (needs detect). Class names, as the detector spells them.",
+                  "title": "If Detected",
+                  "type": "object"
+                }
+              },
+              "required": [
+                "branches"
+              ],
+              "title": "AnalyzePlan",
+              "type": "object"
+            },
             "description": "The branches to run, as JSON: {\"branches\": [\"detect\", \"faces\"], \"if_detected\": {\"faces\": [\"person\"]}}. Branches: detect, embed_frame, embed_crops, faces, face_embed, ocr; \"if_detected\" (faces and ocr only) runs the branch when the detector finds one of the classes. Without a plan: detect, faces.",
             "title": "Plan"
           }
@@ -1117,6 +1179,37 @@
                 "type": "null"
               }
             ],
+            "contentMediaType": "application/json",
+            "contentSchema": {
+              "additionalProperties": false,
+              "description": "The ``plan`` form field of ``/analyze`` and ``/analyze/batch``, sent as JSON: the branches to run\nand, per conditional branch, the detector classes it waits for. Nothing is added or dropped: a\nplan the route cannot run exactly as written is refused 422.",
+              "properties": {
+                "branches": {
+                  "description": "Branch names, from: detect, embed_frame, embed_crops, faces, face_embed, ocr. face_embed needs faces; embed_crops needs detect.",
+                  "items": {
+                    "type": "string"
+                  },
+                  "title": "Branches",
+                  "type": "array"
+                },
+                "if_detected": {
+                  "additionalProperties": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  "description": "For faces and ocr: run the branch only when the detector finds one of these classes (needs detect). Class names, as the detector spells them.",
+                  "title": "If Detected",
+                  "type": "object"
+                }
+              },
+              "required": [
+                "branches"
+              ],
+              "title": "AnalyzePlan",
+              "type": "object"
+            },
             "description": "The branches to run, as JSON: {\"branches\": [\"detect\", \"faces\"], \"if_detected\": {\"faces\": [\"person\"]}}. Branches: detect, embed_frame, embed_crops, faces, face_embed, ocr; \"if_detected\" (faces and ocr only) runs the branch when the detector finds one of the classes. Without a plan: detect, faces, ocr.",
             "title": "Plan"
           }
@@ -1144,6 +1237,37 @@
                 "type": "null"
               }
             ],
+            "contentMediaType": "application/json",
+            "contentSchema": {
+              "additionalProperties": false,
+              "description": "The ``plan`` form field of ``/analyze`` and ``/analyze/batch``, sent as JSON: the branches to run\nand, per conditional branch, the detector classes it waits for. Nothing is added or dropped: a\nplan the route cannot run exactly as written is refused 422.",
+              "properties": {
+                "branches": {
+                  "description": "Branch names, from: detect, embed_frame, embed_crops, faces, face_embed, ocr. face_embed needs faces; embed_crops needs detect.",
+                  "items": {
+                    "type": "string"
+                  },
+                  "title": "Branches",
+                  "type": "array"
+                },
+                "if_detected": {
+                  "additionalProperties": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  "description": "For faces and ocr: run the branch only when the detector finds one of these classes (needs detect). Class names, as the detector spells them.",
+                  "title": "If Detected",
+                  "type": "object"
+                }
+              },
+              "required": [
+                "branches"
+              ],
+              "title": "AnalyzePlan",
+              "type": "object"
+            },
             "description": "The branches to run, as JSON: {\"branches\": [\"detect\", \"faces\"], \"if_detected\": {\"faces\": [\"person\"]}}. Branches: detect, embed_frame, embed_crops, faces, face_embed, ocr; \"if_detected\" (faces and ocr only) runs the branch when the detector finds one of the classes. Without a plan: detect, faces, ocr.",
             "title": "Plan"
           }
@@ -1847,7 +1971,7 @@
         "type": "object"
       },
       "BranchResult": {
-        "description": "How one branch of the plan ended. A branch the plan did not run is absent.",
+        "description": "How one branch of the plan ended. A branch the plan did not name is absent. ``skipped``: the\nbranch's ``if_detected`` condition did not hold, so it did not run (not a failure; its output is\nnull like an absent branch's).",
         "properties": {
           "error": {
             "anyOf": [
@@ -1864,6 +1988,7 @@
           "status": {
             "enum": [
               "ok",
+              "skipped",
               "error"
             ],
             "title": "Status",
@@ -6102,7 +6227,7 @@
     },
     "/analyze": {
       "post": {
-        "description": "Run the branches of a plan on a single image in one engine call.\n\nThe engine decodes the picture once and runs only the branches the plan names. Each branch\nanswers in ``branches``; one failed branch gives 200 with that branch ``status: error`` and\na null output, and the answer is 502 only when every branch failed. A plan the route cannot\nrun exactly as written is refused 422 (``plan_invalid``).\n\nArgs:\n    image: Image file (JPEG/PNG)\n    plan: The branches to run (JSON, see the field), default detect, faces and ocr\n    confidence: Minimum YOLO detection confidence (default: 0.25)\n    face_confidence: Minimum face detection confidence (default: 0.5)\n\nReturns:\n    The outputs of the branches that ran.",
+        "description": "Run the branches of a plan on a single image in one engine call.\n\nThe engine decodes the picture once and runs only the branches the plan names. Each branch\nanswers in ``branches``: ``ok``, ``skipped`` (its ``if_detected`` condition did not hold; null\noutput, not a failure) or ``error`` (null output). The answer is 502 only when every branch that\ncould run failed. A plan the route cannot\nrun exactly as written is refused 422 (``plan_invalid``).\n\nArgs:\n    image: Image file (JPEG/PNG)\n    plan: The branches to run (JSON, see the field), default detect, faces and ocr\n    confidence: Minimum YOLO detection confidence (default: 0.25)\n    face_confidence: Minimum face detection confidence (default: 0.5)\n\nReturns:\n    The outputs of the branches that ran.",
         "operationId": "analyze_image_analyze_post",
         "parameters": [
           {
@@ -9572,7 +9697,7 @@
     },
     "/v1/analyze": {
       "post": {
-        "description": "Run the branches of a plan on a single image in one engine call.\n\nThe engine decodes the picture once and runs only the branches the plan names. Each branch\nanswers in ``branches``; one failed branch gives 200 with that branch ``status: error`` and\na null output, and the answer is 502 only when every branch failed. A plan the route cannot\nrun exactly as written is refused 422 (``plan_invalid``).\n\nArgs:\n    image: Image file (JPEG/PNG)\n    plan: The branches to run (JSON, see the field), default detect, faces and ocr\n    confidence: Minimum YOLO detection confidence (default: 0.25)\n    face_confidence: Minimum face detection confidence (default: 0.5)\n\nReturns:\n    The outputs of the branches that ran.",
+        "description": "Run the branches of a plan on a single image in one engine call.\n\nThe engine decodes the picture once and runs only the branches the plan names. Each branch\nanswers in ``branches``: ``ok``, ``skipped`` (its ``if_detected`` condition did not hold; null\noutput, not a failure) or ``error`` (null output). The answer is 502 only when every branch that\ncould run failed. A plan the route cannot\nrun exactly as written is refused 422 (``plan_invalid``).\n\nArgs:\n    image: Image file (JPEG/PNG)\n    plan: The branches to run (JSON, see the field), default detect, faces and ocr\n    confidence: Minimum YOLO detection confidence (default: 0.25)\n    face_confidence: Minimum face detection confidence (default: 0.5)\n\nReturns:\n    The outputs of the branches that ran.",
         "operationId": "analyze_image_v1_analyze_post",
         "parameters": [
           {

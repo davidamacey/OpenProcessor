@@ -176,16 +176,21 @@ with `status: error` for the first two.
 `box`, `box_normalized`, `det_score`, `rec_score`).
 
 `POST /analyze`: the outputs of the branches the plan ran (`detections`, `faces`, `ocr`, `global_embedding`,
-with their counts) and `branches`, how each branch ended. An output of a branch that did not run or failed
-is `null`. One failed branch is still a `200`: its `branches` entry says `status: error` with the reason
-(`ocr_error` and `faces_error` repeat it for those two), and the other branches are returned. The call is
-`502` (`all_branches_failed`) only when every branch failed. `POST /analyze/batch` lists such an image
-under `failures`.
+with their counts) and `branches`, how each branch ended: `ok`, `skipped` or `error`. An output of a branch
+that did not run is `null`. `skipped` is a branch whose `if_detected` condition did not hold (for example
+`faces` when no `person` was detected): it is not a failure, has no `error`, and its output is `null`.
+`error` is a branch that ran and failed: one failed branch is still a `200`, its `branches` entry says
+`status: error` with the reason (`ocr_error` and `faces_error` repeat it for those two), and the other
+branches are returned. The call is `502` (`all_branches_failed`) only when every branch that could run
+failed; skipped branches do not count. `POST /analyze/batch` lists such an image under `failures`.
 
 ### The `plan` of `/analyze` and `/analyze/batch`
 
 `plan` is a JSON form field. Nothing is added, dropped or guessed: a plan the route cannot run exactly as
-written is refused `422` with `error: plan_invalid` and a `reason`.
+written is refused `422` with `error: plan_invalid` and a `reason`. Send `plan` as a multipart form field,
+once, holding one JSON object; `plan` in the query string is refused `422` (`reason: plan_in_query`) rather
+than ignored. `confidence`, `face_confidence` and `include_full_results` stay query parameters. The OpenAPI
+contract describes the field as a string of JSON media type with the plan's schema (`contentSchema`).
 
 ```json
 {"branches": ["detect", "embed_frame", "faces", "face_embed", "ocr"], "if_detected": {"faces": ["person"]}}

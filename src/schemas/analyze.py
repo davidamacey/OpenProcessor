@@ -31,9 +31,11 @@ class AnalyzePlan(BaseModel):
 
 
 class BranchResult(BaseModel):
-    """How one branch of the plan ended. A branch the plan did not run is absent."""
+    """How one branch of the plan ended. A branch the plan did not name is absent. ``skipped``: the
+    branch's ``if_detected`` condition did not hold, so it did not run (not a failure; its output is
+    null like an absent branch's)."""
 
-    status: Literal['ok', 'error']
+    status: Literal['ok', 'skipped', 'error']
     error: str | None = Field(default=None, description='The reason code when status is error')
 
 

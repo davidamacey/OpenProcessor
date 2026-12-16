@@ -567,6 +567,72 @@ def test_a_failed_branch_is_reported_with_a_null_output_and_keeps_the_other_bran
     assert body['num_detections'] == 2
 
 
+def test_a_branch_whose_condition_did_not_hold_is_skipped_not_failed(
+    client: TestClient, engine: FakeEngine, jpeg: bytes
+) -> None:
+    engine.outputs = _analyze_outputs(1024)
+    engine.branch_states = dict.fromkeys(('faces', 'face_embed'), ('not_run', ''))
+    plan = _plan('detect', 'faces', 'face_embed', 'ocr', faces=['dog'])
+    resp = client.post('/analyze', files=_image(jpeg), data=plan)
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body['branches']['faces'] == {'status': 'skipped', 'error': None}
+    assert body['branches']['face_embed'] == {'status': 'skipped', 'error': None}
+    assert body['branches']['detect']['status'] == 'ok'
+    assert (body['faces'], body['num_faces'], body['faces_error']) == (None, None, None)
+    assert body['ocr']['full_text'] == 'HI'
+    batch = client.post(
+        '/analyze/batch',
+        files=[('images', ('a.jpg', jpeg, 'image/jpeg'))],
+        data=_plan('detect', 'faces', faces=['dog']),
+        params={'include_full_results': True},
+    ).json()['results'][0]
+    assert batch['branches']['faces']['status'] == 'skipped'
+    assert (batch['num_faces'], batch['faces']) == (None, None)
+
+
+def test_a_skipped_branch_does_not_count_toward_all_branches_failed(
+    client: TestClient, engine: FakeEngine, jpeg: bytes
+) -> None:
+    engine.outputs = _analyze_outputs(1024)
+    engine.branch_states = {'detect': ('error', 'model_error'), 'faces': ('not_run', '')}
+    resp = client.post('/analyze', files=_image(jpeg), data=_plan('detect', 'faces', faces=['dog']))
+    assert resp.status_code == 502
+    detail = resp.json()['detail']
+    assert detail['error'] == 'all_branches_failed'
+    assert detail['branches'] == {'detect': 'detect_failed'}
+
+
+def test_a_plan_in_the_query_string_is_422_not_ignored(
+    client: TestClient, engine: FakeEngine, jpeg: bytes
+) -> None:
+    for path, files in (
+        ('/analyze', _image(jpeg)),
+        ('/analyze/batch', [('images', ('a.jpg', jpeg, 'image/jpeg'))]),
+    ):
+        resp = client.post(path, files=files, params={'plan': ['detect', 'faces']})
+        assert resp.status_code == 422, path
+        detail = resp.json()['detail']
+        assert (detail['error'], detail['reason'], detail['field']) == (
+            'plan_invalid',
+            'plan_in_query',
+            'plan',
+        )
+    assert engine.calls == []
+
+
+def test_the_plan_field_carries_the_plan_schema_in_the_contract() -> None:
+    from src.main import app
+
+    spec = app.openapi()
+    for path in ('/analyze', '/analyze/batch'):
+        body = spec['paths'][path]['post']['requestBody']['content']['multipart/form-data']
+        schema = spec['components']['schemas'][body['schema']['$ref'].rsplit('/', 1)[1]]
+        plan = schema['properties']['plan']
+        assert plan['contentMediaType'] == 'application/json', path
+        assert set(plan['contentSchema']['properties']) == {'branches', 'if_detected'}, path
+
+
 def test_a_failed_face_branch_is_reported_and_keeps_the_other_stages(
     client: TestClient, engine: FakeEngine, jpeg: bytes
 ) -> None:

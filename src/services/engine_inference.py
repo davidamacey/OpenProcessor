@@ -173,6 +173,11 @@ class Engine:
             return None
         return state[1] or state[0]
 
+    def not_run(self, branch: str) -> bool:
+        """True when the engine skipped ``branch`` because its ``if_detected`` condition did not hold."""
+        state = self.answer.branches.get(branch)
+        return state is not None and state[0] == 'not_run'
+
     def require(self, *branches: str) -> None:
         """Raise when a requested branch failed: a failed stage is never an empty result."""
         for branch in branches:
@@ -850,8 +855,9 @@ async def check_plan(route: RouteKey, requested: PlanRequest | None) -> Resolved
 @dataclass(frozen=True)
 class CoreProducts:
     """What one engine call gave for ``/analyze``: each part is ``None`` when its branch was not in
-    the plan or failed. ``plan`` is what ran; ``failed`` maps each failed branch to its reason: one
-    failed branch never drops the others."""
+    the plan, was skipped or failed. ``plan`` is what was asked; ``skipped`` holds the branches whose
+    ``if_detected`` condition did not hold (not a failure); ``failed`` maps each failed branch to its
+    reason: one failed branch never drops the others."""
 
     width: int
     height: int
@@ -861,6 +867,7 @@ class CoreProducts:
     faces: dict[str, Any] | None = None
     ocr: dict[str, Any] | None = None
     failed: Mapping[str, str] = dataclasses.field(default_factory=dict)
+    skipped: frozenset[str] = frozenset()
     engine_ms: float = 0.0
 
 
@@ -931,10 +938,15 @@ async def core_products(
     eng = await run(photo, plan, deadline_s=REQUEST_DEADLINE_S)
     engine_ms = (time.perf_counter() - started) * 1000
     failed: dict[str, str] = {}
-    detection = (
-        _attempt(failed, 'detect', lambda: detection_result(eng)) if runs('detect') else None
-    )
-    if runs('embed_crops'):
+    skipped = {branch for branch in resolved.branches if eng.not_run(branch)}
+    if 'faces' in skipped and runs('face_embed'):
+        skipped.add('face_embed')
+
+    def ran(branch: Branch) -> bool:
+        return runs(branch) and branch not in skipped
+
+    detection = _attempt(failed, 'detect', lambda: detection_result(eng)) if ran('detect') else None
+    if ran('embed_crops'):
         if detection is None:
             failed['embed_crops'] = 'detect_failed'
         elif not detection['num_dets']:
@@ -942,9 +954,9 @@ async def core_products(
         elif (crops := _attempt(failed, 'embed_crops', lambda: crop_vectors(eng))) is not None:
             detection['box_embeddings'] = crops
     vector = (
-        _attempt(failed, 'embed_frame', lambda: frame_vector(eng)) if runs('embed_frame') else None
+        _attempt(failed, 'embed_frame', lambda: frame_vector(eng)) if ran('embed_frame') else None
     )
-    faces_out = _faces_and_vectors(eng, failed, embed=runs('face_embed')) if runs('faces') else None
+    faces_out = _faces_and_vectors(eng, failed, embed=ran('face_embed')) if ran('faces') else None
     ocr_out = (
         _attempt(
             failed,
@@ -956,13 +968,22 @@ async def core_products(
                 min_rec_score=ocr_filter[1],
             ),
         )
-        if runs('ocr')
+        if ran('ocr')
         else None
     )
-    if failed and len(failed) == len(resolved.branches):
+    if failed and len(failed) + len(skipped) == len(resolved.branches):
         raise RequestRejectedError(
             502, {'error': 'all_branches_failed', 'branches': dict(sorted(failed.items()))}
         )
     return CoreProducts(
-        eng.width, eng.height, resolved, detection, vector, faces_out, ocr_out, failed, engine_ms
+        eng.width,
+        eng.height,
+        resolved,
+        detection,
+        vector,
+        faces_out,
+        ocr_out,
+        failed,
+        frozenset(skipped),
+        engine_ms,
     )

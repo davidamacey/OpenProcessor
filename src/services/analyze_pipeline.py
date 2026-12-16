@@ -58,6 +58,7 @@ _PLAN_WORDS: Final[dict[str, str]] = {
     'condition_on_unconditional': 'cannot carry an if_detected condition (only faces and ocr can, and only when they run)',
     'empty_condition': 'has an if_detected condition with no class name',
     'faces_disabled': 'is off: this server runs without face models',
+    'plan_required': 'needs a plan',
 }
 
 
@@ -81,6 +82,18 @@ def removed_flag_refusal(names: Iterable[str]) -> RequestRejectedError | None:
                     'message': f'{name} was removed; send {REMOVED_FLAGS[name]} instead.',
                 },
             )
+    return None
+
+
+def query_plan_refusal(names: Iterable[str]) -> RequestRejectedError | None:
+    """The 422 for a ``plan`` sent as a query parameter: the route reads it from the form only, so a
+    query ``plan`` would be ignored and the default plan run."""
+    if 'plan' in names:
+        return _refused(
+            'plan_in_query',
+            'plan is a multipart form field (JSON), not a query parameter.',
+            field='plan',
+        )
     return None
 
 
@@ -141,6 +154,8 @@ def _branches_of(products: CoreProducts) -> dict[str, BranchResult]:
     return {
         branch: BranchResult(status='error', error=products.failed[branch])
         if branch in products.failed
+        else BranchResult(status='skipped')
+        if branch in products.skipped
         else BranchResult(status='ok')
         for branch in products.plan.branches
     }
@@ -234,8 +249,8 @@ async def analyze_single_image(
     face_confidence: float,
 ) -> AnalyzeResponse:
     """The products of the plan's branches for one image, from one engine call. A failed branch is
-    reported in ``branches`` with a null output and the others stay; when every branch failed the
-    route answers 502.
+    reported in ``branches`` with a null output and the others stay; a branch whose condition did
+    not hold is ``skipped``; when every branch that could run failed the route answers 502.
 
     Raises:
         RequestRejectedError: 422 for a plan the route cannot run, 502 when every branch failed.
