@@ -15,10 +15,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-import _library_people_seed as seed
 import pytest
-from _app_plan import APP_ROLE
-from _people_handle import PEOPLE_TABLES, people_from_handle, people_handle
+from _people_handle import PEOPLE_SEED, people_from_handle
 from _site_plan import assert_plan, connect, plan_of
 from fixtures.seed_cache import Seed, seed_handle
 
@@ -54,8 +52,8 @@ CASES: tuple[tuple[str, str, str, dict[str, Any]], ...] = (
 )  # fmt: skip
 
 
-def _seed(conn: psycopg.Connection) -> dict[str, Any]:
-    people = seed.seed_people(conn, app_role=APP_ROLE)
+def _extras(conn: psycopg.Connection, handle: dict[str, Any]) -> dict[str, Any]:
+    people = people_from_handle(handle)
     project, person = people.project, people.person_keys[0]
     conn.execute(
         'INSERT INTO items (project_id, photo_key, crop_id) SELECT project_id, photo_key, '
@@ -100,15 +98,15 @@ def _seed(conn: psycopg.Connection) -> dict[str, Any]:
         (project,),
     ).fetchone()
     assert first is not None
-    return people_handle(people, event=first[0])
+    return {**handle, 'event': first[0]}
 
 
 PG_SEED = Seed(
-    _seed,
+    _extras,
     defer_foreign_keys=(
-        *PEOPLE_TABLES, 'items', 'item_state', 'membership_state', 'exclusion_rules',
-        'photo_exclusions',
+        'items', 'item_state', 'entities', 'membership_state', 'exclusion_rules', 'photo_exclusions',
     ),
+    on=PEOPLE_SEED,
 )  # fmt: skip
 
 

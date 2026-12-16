@@ -17,7 +17,7 @@ import _library_organise_seed as seed
 import psycopg
 import pytest
 from _site_plan import plan_of
-from fixtures.seed_cache import Seed, seed_handle
+from fixtures.seed_cache import seed_handle
 from test_library_organise_plans import _sqlalchemy
 
 from src.db.repos import combine_reads, photos
@@ -53,17 +53,7 @@ CASES: tuple[tuple[str, str, Callable[[Any, list[int]], tuple[str, dict[str, Any
 )  # fmt: skip
 
 
-def _seed(conn: psycopg.Connection) -> dict[str, str]:
-    return {'project': str(seed.seed_library_organise(conn))}
-
-
-PG_SEED = Seed(
-    _seed,
-    defer_foreign_keys=(
-        'photos', 'items', 'item_state', 'photo_state', 'entities', 'entity_state',
-        'membership_state', 'faces',
-    ),
-)  # fmt: skip
+PG_SEED = seed.LIBRARY_ORGANISE_SEED
 
 
 @pytest.fixture(scope='module')

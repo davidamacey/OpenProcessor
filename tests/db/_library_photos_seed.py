@@ -9,14 +9,16 @@ No planner option is set; the tables are vacuumed and analysed at the end.
 from __future__ import annotations
 
 import uuid
+from collections.abc import Mapping
 from typing import Any
 
 import _library_seed as seed
 from _plan_seed import ledger
 from _storage_seed import analyser
+from fixtures.seed_cache import Seed
 
 
-__all__ = ['seed_library_photos']
+__all__ = ['LIBRARY_PHOTOS_SEED']
 
 OPEN_EVERY = 100
 """One ledger row in this many is open (``failed``): a backfill that has almost finished."""
@@ -78,9 +80,9 @@ def _extras(conn: Any, project: uuid.UUID, det: int) -> None:
     )
 
 
-def seed_library_photos(conn: Any) -> uuid.UUID:
-    """The shared library and its neighbour with this lane's tables added; returns the library's id."""
-    project = seed.seed_library(conn)
+def library_photos_recipe(conn: Any, handle: Mapping[str, Any]) -> dict[str, Any]:
+    """The library of the parent seed and its neighbour with this lane's tables added; the handle is the
+    parent's (the library's id)."""
     det = analyser(conn)
     projects = [
         r[0]
@@ -95,4 +97,9 @@ def seed_library_photos(conn: Any) -> uuid.UUID:
         conn, 'analysis_ledger', 'sum_timeline', 'sum_photos', 'photo_signals', 'text_lines',
         'faces', 'face_state', 'media_tracks',
     )  # fmt: skip
-    return project
+    return dict(handle)
+
+
+LIBRARY_PHOTOS_SEED = Seed(library_photos_recipe, on=seed.LIBRARY_SEED)
+"""The library with the tables of lane L-A2 added, on :data:`_library_seed.LIBRARY_SEED`: the modules that
+read them declare ``Seed(_extras, on=LIBRARY_PHOTOS_SEED)``."""

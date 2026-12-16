@@ -37,8 +37,8 @@ IDS = 500
 SLUG = 'src-lib'
 
 
-def _seed(conn: psycopg.Connection) -> dict[str, Any]:
-    library = seed.seed_library(conn)
+def _extras(conn: psycopg.Connection, handle: dict[str, Any]) -> dict[str, Any]:
+    library = handle['project']
     trained = make_project(conn, f'copy-a-{uuid.uuid4().hex[:8]}')
     other = make_project(conn, f'copy-b-{uuid.uuid4().hex[:8]}')
     for project in (trained, other):
@@ -68,11 +68,12 @@ def _seed(conn: psycopg.Connection) -> dict[str, Any]:
             (keys,),
         )
     ]
-    return {'library': str(library), 'trained': str(trained), 'keys': keys, 'ids': ids}
+    return {'library': library, 'trained': str(trained), 'keys': keys, 'ids': ids}
 
 
 PG_SEED = Seed(
-    _seed,
+    _extras,
+    on=seed.LIBRARY_SEED,
     defer_foreign_keys=(
         'photos', 'items', 'item_state', 'photo_state', 'photo_provenance', 'dataset_exports',
         'dataset_export_photos', 'dataset_imports', 'training_runs', 'models', 'jobs',

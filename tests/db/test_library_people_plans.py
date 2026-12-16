@@ -23,11 +23,9 @@ import re
 import uuid
 from typing import Any
 
-import _library_people_seed as seed
 import psycopg
 import pytest
-from _app_plan import APP_ROLE
-from _people_handle import PEOPLE_TABLES, people_from_handle, people_handle
+from _people_handle import PEOPLE_SEED, people_from_handle
 from _site_plan import capturing, check_captured, explain, undone_session
 from fixtures.seed_cache import Seed, seed_handle
 from sqlalchemy import text
@@ -240,8 +238,8 @@ def _recent_mark(conn: Any, project: uuid.UUID) -> int:
     return int(row[0])
 
 
-def _seed(conn: psycopg.Connection) -> dict[str, Any]:
-    people = seed.seed_people(conn, app_role=APP_ROLE)
+def _extras(conn: psycopg.Connection, handle: dict[str, Any]) -> dict[str, Any]:
+    people = people_from_handle(handle)
     conn.execute(
         'INSERT INTO photo_state (photo_key, project_id, taken_local, revision, updated_at) '
         'SELECT photo_key, project_id, created_at, 1, now() FROM photos WHERE project_id = %s '
@@ -257,10 +255,10 @@ def _seed(conn: psycopg.Connection) -> dict[str, Any]:
     conn.execute('ANALYZE entity_state')
     conn.execute('ANALYZE photo_state')
     conn.execute('VACUUM (ANALYZE) faces')  # what autovacuum does: the count reads the index alone
-    return people_handle(people)
+    return handle
 
 
-PG_SEED = Seed(_seed, defer_foreign_keys=(*PEOPLE_TABLES, 'photo_state'))
+PG_SEED = Seed(_extras, defer_foreign_keys=('photo_state',), on=PEOPLE_SEED)
 
 
 @pytest.fixture(scope='module')

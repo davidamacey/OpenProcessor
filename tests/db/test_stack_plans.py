@@ -95,8 +95,8 @@ def _run(conn: Any, project: Any, profile: tuple[Any, int], status: str) -> Any:
     return row[0]
 
 
-def _seed(conn: psycopg.Connection) -> dict[str, str]:
-    project = seed.seed_library_query(conn)
+def _extras(conn: psycopg.Connection, handle: dict[str, str]) -> dict[str, str]:
+    project = uuid.UUID(handle['project'])
     seed.face_traits(conn, project)
     profile = make_profile(conn, project, 'near_dup_profile')
     runs = [
@@ -186,11 +186,9 @@ def _seed(conn: psycopg.Connection) -> dict[str, str]:
 
 
 PG_SEED = Seed(
-    _seed,
-    defer_foreign_keys=(
-        'photos', 'items', 'item_state', 'photo_state', 'entities', 'entity_state',
-        'membership_state', 'near_dup_runs', 'near_dup_groups', 'near_dup_members', 'photo_signals',
-    ),
+    _extras,
+    defer_foreign_keys=('near_dup_runs', 'near_dup_groups', 'near_dup_members', 'photo_signals'),
+    on=seed.LIBRARY_QUERY_SEED,
 )  # fmt: skip
 
 

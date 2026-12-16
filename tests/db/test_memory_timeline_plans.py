@@ -112,13 +112,12 @@ def _seed_memories(conn: Any, project: Any) -> None:
     )
 
 
-def _seed(conn: psycopg.Connection) -> dict[str, str]:
-    project = seed.seed_library_photos(conn)
-    _seed_memories(conn, project)
-    return {'project': str(project)}
+def _extras(conn: psycopg.Connection, handle: dict[str, str]) -> dict[str, str]:
+    _seed_memories(conn, uuid.UUID(handle['project']))
+    return {'project': handle['project']}
 
 
-PG_SEED = Seed(_seed)
+PG_SEED = Seed(_extras, on=seed.LIBRARY_PHOTOS_SEED)
 
 
 @pytest.fixture(scope='module')
