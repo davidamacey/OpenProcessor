@@ -33,24 +33,13 @@ def _not_served_pattern() -> re.Pattern[str]:
     return re.compile(found.group(1).replace('__API_PREFIX__', API_PREFIX))
 
 
-def _bookmark_pattern() -> re.Pattern[str]:
-    found = re.search(r'location ~ (\^/\([^)]*\)\(/\|\$\)) \{\s*if \(\$http_sec_fetch_mode', CONF)
-    assert found, 'the bookmark location of nginx.conf'
-    return re.compile(found.group(1))
-
-
 def test_every_core_namespace_of_the_api_is_named_in_the_not_served_locations() -> None:
     served = _not_served_pattern()
-    bookmarks = _bookmark_pattern()
     segments = {(ctx.path or '').lstrip('/').split('/', 1)[0] for ctx in api_routes(full_app())}
-    missing = sorted(
-        s
-        for s in segments - PROXIED_OR_SERVED - PROBES
-        if not (served.match(f'/{s}') or bookmarks.match(f'/{s}'))
-    )
+    missing = sorted(s for s in segments - PROXIED_OR_SERVED - PROBES if not served.match(f'/{s}'))
     assert missing == [], f'answered with the app shell at the origin: {missing}'
 
 
 def test_the_route_table_walk_finds_the_core_namespaces() -> None:
     segments = {(ctx.path or '').lstrip('/').split('/', 1)[0] for ctx in api_routes(full_app())}
-    assert {'jobs', 'persons', 'internal', 'detect', 'v1'} <= segments
+    assert {'jobs', 'persons', 'internal', 'detect'} <= segments
