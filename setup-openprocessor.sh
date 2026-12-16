@@ -1842,10 +1842,23 @@ __op_define() {
         _env_write "$1" "$2" __val
     }
 
+    # _env_last_value KEY FILE... -> the value of the last line "KEY=..." over the files, in order (exact key, the
+    # text after the first "="), rc 1 when no line has it. The files are read into one string and cut by pattern
+    # expansion, so a lookup starts no process (it replaced one awk per read). A newline in front of each file keeps
+    # the first line of a file from joining the last of the one before.
+    _env_last_value() {
+        local key="$1" all="" f
+        shift
+        for f in "$@"; do all+=$'\n'"$(< "$f")"; done
+        [[ "$all" == *$'\n'"${key}="* ]] || return 1
+        all="${all##*$'\n'"${key}="}"
+        printf '%s\n' "${all%%$'\n'*}"
+    }
+
     # _read_env_file FILE KEY -> last value of KEY in that one file (exact key match, no regex)
     _read_env_file() {
         [[ -f "$1" ]] || return 1
-        awk -v k="$2" '{ i = index($0, "=") } i > 1 && substr($0, 1, i - 1) == k { v = substr($0, i + 1); f = 1 } END { if (f) print v; exit !f }' "$1"
+        _env_last_value "$2" "$1"
     }
 
     # read_env_var FILE KEY -> last value of KEY. The .env of an install is read over the installer's computed values
@@ -1857,7 +1870,7 @@ __op_define() {
         fi
         [[ ! -f "$1" ]] || files+=("$1")
         ((${#files[@]} > 0)) || return 1
-        awk -v k="$2" '{ i = index($0, "=") } i > 1 && substr($0, 1, i - 1) == k { v = substr($0, i + 1); f = 1 } END { if (f) print v; exit !f }' "${files[@]}"
+        _env_last_value "$2" "${files[@]}"
     }
 
     # env_set KEY VALUE -- the installer owns this value (flags, pins, project). A name of the starter template goes to
