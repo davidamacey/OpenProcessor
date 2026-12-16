@@ -18163,6 +18163,34 @@
             "title": "Excluded Reason",
             "type": "array"
           },
+          "face_eyes": {
+            "anyOf": [
+              {
+                "enum": [
+                  "open",
+                  "closed"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Face Eyes"
+          },
+          "face_smiling": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Face Smiling"
+          },
           "geo_bbox": {
             "anyOf": [
               {
@@ -18373,6 +18401,19 @@
             ],
             "default": null,
             "title": "Min Box Sharpness"
+          },
+          "min_face_sharpness": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Min Face Sharpness"
           },
           "near_dup_group": {
             "anyOf": [

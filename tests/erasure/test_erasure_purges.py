@@ -302,6 +302,28 @@ def test_the_purges_find_a_project_that_holds_only_a_hint(pg: Any) -> None:
     assert world.project in text
 
 
+def test_a_workspace_that_holds_faces_is_listed_and_its_faces_are_purged(pg: Any) -> None:
+    """Workspace faces (the stage ``face_traits``, plan 17 section 3.6) are in the same ``faces`` table, so the faces
+    purge visits and empties a workspace like a library (card F7a)."""
+    from src.db.repos import erasure_purges
+    from src.db.session import async_session_factory, deployment_tx
+
+    world: World = _world(pg, 'purge-faces-workspace')
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        conn.execute("UPDATE projects SET kind = 'workspace' WHERE id = %s", (world.project,))
+
+    async def listed() -> list[uuid.UUID]:
+        async with (
+            async_session_factory()() as session,
+            deployment_tx(session, 'test: the projects a purge must visit'),
+        ):
+            return await erasure_purges.projects_with_faces(session)
+
+    assert world.project in _run(listed())
+    _run(purges.erase_all_faces(_job(pg, world.project), world.project))
+    assert _counts(pg, world.project)['faces'] == 0
+
+
 def _seed_expressions(pg: Any, world: World) -> None:
     """Scores on the faces, a counts row and a ``face_expressions`` ledger row for each photo (plan 17 section 3.7)."""
     from _storage_seed import analyser

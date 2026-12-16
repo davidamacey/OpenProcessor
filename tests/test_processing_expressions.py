@@ -162,7 +162,7 @@ def test_a_workspace_document_holds_it_off_and_refuses_it_on() -> None:
 
 
 def test_the_family_names_the_switch_it_needs() -> None:
-    assert FAMILIES['library'].switch_needs == {'expressions': 'faces'}
+    assert FAMILIES['library'].switch_needs == {'expressions': 'faces', 'face_traits': 'faces'}
 
 
 def test_its_words_and_its_feature_exist() -> None:

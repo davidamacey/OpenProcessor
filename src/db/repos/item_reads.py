@@ -19,7 +19,9 @@ from typing import TYPE_CHECKING, Any, cast
 
 from sqlalchemy import literal_column, select, text, union_all
 
+from src.config.faces import faces_enabled
 from src.db.models.classes import ProjectClass
+from src.db.models.projects import Project
 from src.db.queries.item_filter import FilterScope, FilterSql, item_filter_sql, set_fields
 from src.db.queries.item_filter.cluster import SERVING_PARTITION
 from src.db.queries.keyset import (
@@ -212,6 +214,18 @@ async def _location_policy(session: AsyncSession, project_id: uuid.UUID) -> str:
     return DEFAULT_LOCATION_POLICY if row is None else row.location_policy
 
 
+_FACE_FIELDS = frozenset({'face_eyes', 'face_smiling', 'min_face_sharpness'})
+
+
+async def _faces_served(session: AsyncSession, project_id: uuid.UUID) -> bool:
+    """Whether the bound project's faces may answer a face filter: a workspace (its faces are the ones its own stage
+    ``face_traits`` stored) while the deployment allows faces. A library keeps its faces behind its people routes."""
+    kind = (
+        await session.execute(select(Project.kind).where(Project.id == project_id))
+    ).scalar_one()
+    return kind == 'workspace' and faces_enabled()
+
+
 async def _item_space(session: AsyncSession, project_id: uuid.UUID) -> dict[str, Any]:
     """The primary item space's table and id for the ``embedding_state`` filter; refused (a
     ``ValueError``, the route's 400) when the project has no primary item space."""
@@ -284,6 +298,8 @@ async def resolve_scope(
     fields = set_fields(f)
     policy = await _location_policy(session, project_id) if fields & _LOCATION_FIELDS else None
     space = await _item_space(session, project_id) if 'embedding_state' in fields else {}
+    if fields & _FACE_FIELDS:
+        space['faces_served'] = await _faces_served(session, project_id)
     space |= await _item_words(session, f)
     space |= await _training_scope(session, project_id, f, excluded_detector_ids)
     wanted = {'class_names', 'exclude_class_names', 'class_id'} & fields

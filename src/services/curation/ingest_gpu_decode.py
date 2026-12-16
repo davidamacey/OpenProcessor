@@ -72,6 +72,7 @@ from src.services.curation.ingest_models import (
     DetectorError,
 )
 from src.services.curation.ingest_pose_items import PoseOrigin, pose_items, pose_origin
+from src.services.curation.ingest_workspace_faces import WORKSPACE_FACE_BRANCHES, workspace_answer
 from src.services.curation.ops_metrics import count_decode_route, count_engine_probe
 from src.services.curation.raw_preview import (
     DecodeInput,
@@ -603,7 +604,7 @@ def ingest_engine_plan(
 ) -> wire.EnginePlan:
     """The one plan every photo of an ingest carries: exactly the branches the recipe's processing
     choice runs. The crop vectors are also left out when no class can be embedded (the policy's
-    class lists). A ``library`` adds the faces with their vectors (unless faces are off) and, when the choice runs
+    class lists). A workspace that runs ``face_traits`` adds ``faces`` and ``expressions`` (no ``face_embed``). A ``library`` adds the faces with their vectors (unless faces are off) and, when the choice runs
     ``expressions``, the blink and smile scores of those faces, the whole-photo text, each with the spec the public routes run it at, and the ``signals`` branch (the
     photo's sharpness and exposure; an engine built before the branch refuses the plan:
     ``unknown_branch``). The branch list may be empty: the photo is then stored with its thumbnail and
@@ -639,6 +640,11 @@ def ingest_engine_plan(
         crop_embed = recipe.crop_embed
         embed_classes = _embed_class_ids(service, service.profile) if detect else None
     faces = ocr = expressions = None
+    if recipe.runs_face_traits():
+        # a workspace's faces answer its filters: where they are and how eyes and smiles read, never an identity vector
+        branches += ['faces', 'expressions']
+        faces = face_spec(FACE_CONFIDENCE)
+        expressions = expression_spec()
     if library:
         if recipe.runs_faces():
             branches += ['faces', 'face_embed']
@@ -721,7 +727,11 @@ async def run_engine_stage(
             previews=service.recipe.stage('previews'),
             crops=service.recipe.runs('detect') or pose is not None,
         ),
-        tolerate=LIBRARY_BRANCHES if library else frozenset(),
+        tolerate=LIBRARY_BRANCHES
+        if library
+        else WORKSPACE_FACE_BRANCHES
+        if service.recipe.runs_face_traits()
+        else frozenset(),
         deadline_s=deadline_s,
     )
     answer = called.outcome
@@ -730,7 +740,9 @@ async def run_engine_stage(
     # only a preview is smaller than the photo: a RAW decoded in full answers its own size
     decoded = called.decoded
     preview_full_size = decoded.full_size if decoded is not None and decoded.is_preview else None
-    if library and (outage := await face_outage(answer)) is not None:
+    if (library or service.recipe.runs_face_traits()) and (
+        outage := await face_outage(answer)
+    ) is not None:
         return outage
     plan_has_crops = engine_out.CROP_EMBEDDINGS in answer.outputs
     out = answer.outputs
@@ -779,6 +791,8 @@ async def run_engine_stage(
             expressions_on=service.recipe.runs('expressions'),
         )
         if library
+        else workspace_answer(answer, width, height)
+        if service.recipe.runs_face_traits()
         else None,
     )
     return EngineStaged(

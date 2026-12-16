@@ -9,7 +9,9 @@ functions are synchronous and take the two sets this module reads once per reque
 * ``on``: the library's own settings among them (``faces_enabled`` of its settings; its plate mode not ``off``). Always
   a subset of ``allowed``.
 
-A workspace has no switch: both sets are empty (it reads plates through its region profile, and has no faces).
+A workspace has no library settings, so its only switch is ``faces`` and it is on whenever the deployment allows it:
+the workspace's own opt-in is the stored stage ``face_traits``, which a read keeps only while the switch is on (plan
+17 section 3.6). It reads plates through its region profile, so ``plates`` is never one of its switches.
 """
 
 from __future__ import annotations
@@ -45,7 +47,7 @@ class Switches:
 
 
 NONE: Switches = Switches(frozenset(), frozenset())
-"""A workspace's switches."""
+"""The switches of a deployment that allows neither (and of nothing else)."""
 
 
 def deployment_allowed() -> frozenset[Switch]:
@@ -62,15 +64,17 @@ def deployment_allowed() -> frozenset[Switch]:
 async def switches(
     session: AsyncSession, project_id: uuid.UUID, values: LibraryValues | None
 ) -> Switches:
-    """The switches of the project: ``values`` are its library settings (``None``: a workspace, which has none).
-    Runs inside the caller's ``project_tx``; one read of the privacy row.
+    """The switches of the project: ``values`` are its library settings (``None``: a workspace, which has none and
+    holds only the faces switch, on while the deployment allows it). Runs inside the caller's ``project_tx``; one read
+    of the privacy row for a library.
 
     Raises:
         PrivacyRowError: the stored privacy row does not parse (fail closed: no reader guesses).
     """
-    if values is None:
-        return NONE
     allowed = deployment_allowed()
+    if values is None:
+        workspace = allowed & {'faces'}
+        return Switches(workspace, workspace)
     on: set[Switch] = set()
     if 'faces' in allowed and values.faces_enabled:
         on.add('faces')

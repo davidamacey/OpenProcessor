@@ -5463,6 +5463,17 @@
             ],
             "title": "Expressions"
           },
+          "face_traits": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Face Traits"
+          },
           "faces": {
             "anyOf": [
               {

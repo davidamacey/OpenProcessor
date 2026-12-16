@@ -24,6 +24,7 @@ from src.domain.viz_box import VizBox, check_viz_box
 __all__ = [
     'MAX_SELECTION_IDS',
     'QUERY_IDS_MAX',
+    'FaceEyes',
     'ItemFilter',
     'Origin',
     'ReviewStatus',
@@ -32,6 +33,7 @@ __all__ = [
 
 Origin = Literal['detector', 'sam3', 'human', 'import', 'drawn']
 ReviewStatus = Literal['pending', 'validated', 'dismissed', 'excluded']
+FaceEyes = Literal['open', 'closed']
 
 # The most image or cluster ids one filter carries in a body; a query string stays at 200.
 MAX_SELECTION_IDS = 5000
@@ -80,6 +82,13 @@ class ItemFilter(BaseModel):
     # whose larger dark or bright share is above ``max_box_exposure``. A box never measured is not hidden.
     min_box_sharpness: float | None = Field(default=None, ge=0.0)
     max_box_exposure: float | None = Field(default=None, ge=0.0, le=1.0)
+    # Faces in a labeling project (stage ``face_traits``, plan 17 section 3.6): a face belongs to an item when its centre
+    # lies inside the item's detection box on the same photo. ``closed`` keeps items with a judged face whose eyes are
+    # closed, ``open`` every item without one; ``face_smiling`` is the same for a smile. ``min_face_sharpness`` keeps out
+    # items with a face blurrier than it; a face never measured is not hidden. Nothing here reads a person or a vector.
+    face_eyes: FaceEyes | None = None
+    face_smiling: bool | None = None
+    min_face_sharpness: float | None = Field(default=None, ge=0.0)
     classifier_conf_lt: float | None = Field(default=None, ge=0.0, le=1.0)
     item_text: str | None = Field(default=None, max_length=200)
     # Plate-text search on a box: the item has a box whose folded

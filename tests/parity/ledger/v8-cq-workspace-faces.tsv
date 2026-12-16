@@ -1,0 +1,4 @@
+# Card F7a: a test renamed with its body (a workspace now has the faces switch beside none of the library's).
+tests/curation/test_stage_switches.py::test_a_workspace_has_no_switch	python: tests/curation/test_stage_switches.py::test_a_workspace_has_only_the_faces_switch_and_it_follows_the_deployment
+# Card F7a review fix: the tab catalog lists the face filters only for a project that stores the stage, so the test says so.
+tests/curation/test_review_face_filters.py::test_the_three_face_filters_are_served_on_every_tab_while_faces_are_allowed	python: tests/curation/test_review_face_filters.py::test_the_three_face_filters_are_served_on_every_tab_of_a_project_that_stores_the_stage

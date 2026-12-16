@@ -108,8 +108,9 @@ def test_the_frozen_full_documents_are_what_the_live_full_preset_stores() -> Non
     kinds: tuple[ChoiceKind, ...] = ('library', 'workspace')
     for kind in kinds:
         live = resolve_choice(kind, preset='full', allowed=faces_switch(False))
-        # ``expressions`` (plan 17) came after this revision: its own revision adds the key
-        stored = {k: v for k, v in stored_form(live)['stages'].items() if k != 'expressions'}
+        # ``expressions`` (plan 17) and ``face_traits`` (card F7a) came after this revision: their own revisions add the keys
+        later = {'expressions', 'face_traits'}
+        stored = {k: v for k, v in stored_form(live)['stages'].items() if k not in later}
         assert json.loads(changes.FULL_STAGES[kind]) == stored, kind
 
 

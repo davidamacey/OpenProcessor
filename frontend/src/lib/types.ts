@@ -348,6 +348,12 @@ export interface CropFilter extends ItemFilterQuery {
   min_box_sharpness?: number | null;
   /** Keep out boxes whose larger dark or bright share is above this (0 to 1). */
   max_box_exposure?: number | null;
+  /** Eyes of the faces inside an object (a labeling project with the stage `face_traits`; 400 elsewhere). */
+  face_eyes?: 'open' | 'closed' | null;
+  /** Smiling faces inside an object, `true` keeps objects with one, `false` every other. */
+  face_smiling?: boolean | null;
+  /** Hide objects with a face inside them blurrier than this; faces never measured stay. */
+  min_face_sharpness?: number | null;
   /** Mine the low-confidence pool: classifier_raw_confidence < this OR no detector box. */
   classifier_conf_lt?: number | null;
   /** Crops permanently dismissed from every /review queue via {API_PREFIX}/crops/{id}/review_dismiss. */
