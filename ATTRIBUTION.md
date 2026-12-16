@@ -1064,6 +1064,7 @@ pins; `tests/release/test_attribution_covers_pins.py` fails when a row here diff
 | `psutil` (Python) | 7.2.2 | BSD-3-Clause | host memory and CPU readings for sizing |
 | `pydantic-core` (Python) | 2.50.5 | MIT | the validation and JSON serializer core of Pydantic, used by the wire serializer |
 | `pydantic-settings` (Python) | 2.16.3 | MIT | typed environment settings |
+| `python-dotenv` (Python) | 1.2.4 | BSD-3-Clause | reads a 0.7.0 `.env` once during the settings import of an upgrade |
 | `python-multipart` (Python) | 0.0.34 | Apache-2.0 | multipart upload parsing |
 | `pytz` (Python) | 2026.6 | MIT | time zones |
 | `pyyaml` (Python) | 6.0.4 | MIT | YAML configuration files |
