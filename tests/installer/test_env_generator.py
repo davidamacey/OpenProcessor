@@ -8,7 +8,7 @@ import stat
 import subprocess
 from typing import TYPE_CHECKING
 
-from installer_harness import REPO_ROOT
+from installer_harness import REPO_ROOT, effective_env_text
 
 
 if TYPE_CHECKING:
@@ -52,7 +52,7 @@ def test_checkout_generator_writes_mode_600_and_every_active_template_key(tmp_pa
     wanted = set(_ACTIVE_KEY.findall((proj / 'env.template').read_text()))
     assert wanted
     assert wanted <= set(_ACTIVE_KEY.findall(env.read_text()))
-    text = env.read_text()
+    text = effective_env_text(proj)
     assert not re.search(r'^GPU_ID=', text, re.MULTILINE), 'nothing reads GPU_ID from .env'
     assert re.search(r'^API_WORKERS=16$', text, re.MULTILINE)
     assert 'OPENSEARCH' not in text

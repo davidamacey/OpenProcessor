@@ -114,10 +114,15 @@ def test_yes_stops_the_stack_then_copies_then_switches_env_then_starts_again(
     assert stop < run < up
     assert '--yes' in calls[run]
     env = _env(inst)
-    assert 'OP_STORAGE_URL=s3://photos\n' in env
-    assert 'OP_STORAGE_S3_ENDPOINT=https://s3.example\n' in env
-    assert 'OP_STORAGE_S3_REGION=eu-west-1\n' in env
-    assert re.search(r'^OP_STORAGE_S3_ALLOW_HTTP=false$', env, re.MULTILINE)
+    managed = (inst / '.install' / 'managed.env').read_text()
+    assert 'OP_STORAGE_URL=s3://photos\n' in env  # a starter name lives in .env only
+    assert 'OP_STORAGE_URL' not in managed
+    assert (
+        'OP_STORAGE_S3_ENDPOINT=https://s3.example\n' in managed
+    )  # the rest is computed: managed.env
+    assert 'OP_STORAGE_S3_REGION=eu-west-1\n' in managed
+    assert re.search(r'^OP_STORAGE_S3_ALLOW_HTTP=false$', managed, re.MULTILINE)
+    assert 'OP_STORAGE_S3_' not in env
     said = done.stdout + done.stderr
     assert 'is kept until you remove it yourself' in said
 
@@ -307,20 +312,19 @@ def test_the_python_half_is_in_the_api_image() -> None:
     assert 'COPY --chown=appuser:appuser scripts/storage/' in (REPO_ROOT / 'Dockerfile').read_text()
 
 
-def test_the_switch_is_also_written_to_the_installers_managed_env(
+def test_a_person_value_of_a_computed_storage_name_does_not_hide_the_switch(
     shimmed: Shimmed, inst: Path
 ) -> None:
+    """A computed name goes to managed.env and its old line leaves .env, where it would win over the new value."""
     _answer(shimmed)
-    managed = inst / '.install' / 'managed.env'
-    managed.parent.mkdir(exist_ok=True)
-    managed.write_text('OP_STORAGE_URL=file:///data/store\n')
+    with (inst / '.env').open('a') as fh:
+        fh.write('OP_STORAGE_S3_REGION=us-east-1\n')
 
     done = cli(shimmed, inst, *MOVE, '--yes')
 
     assert done.returncode == 0, done.stderr
-    text = managed.read_text()
-    assert 'OP_STORAGE_URL=s3://photos\n' in text
-    assert 'OP_STORAGE_S3_REGION=eu-west-1\n' in text
+    assert 'OP_STORAGE_S3_REGION' not in _env(inst)
+    assert 'OP_STORAGE_S3_REGION=eu-west-1\n' in (inst / '.install' / 'managed.env').read_text()
 
 
 def test_a_container_still_running_after_the_stop_refuses_the_move(

@@ -8,8 +8,9 @@
 # stops the stack first (a writer would add files the copy never sees), gives the Python half this install's id
 # (`.install/install_id`; the Python half writes a marker object with it into the bucket and refuses a bucket that
 # holds other objects or another install's marker), writes the bucket's key files and the `.env` lines after a clean verify, and starts the stack again. The installer keeps no storage record besides
-# `.env` (storage_installed_mode in setup-openprocessor.sh reads OP_STORAGE_URL and its companions there); the same
-# values go to `.install/managed.env`, as the installer's env_set does, and both roll back together. Ctrl-C during
+# `.env` (storage_installed_mode in setup-openprocessor.sh reads OP_STORAGE_URL and its companions there); the starter
+# name OP_STORAGE_URL goes to `.env` and the computed ones to `.install/managed.env`, as the installer's env_set does,
+# and all roll back together. Ctrl-C during
 # the copy leaves the stack stopped and `.env` unchanged: run the same command again, it resumes. The old folder
 # is never touched. The switch is one way: the installer refuses a bucket back to a folder.
 # Sourced by `openprocessor` (dc, dc_py_run, _env_value, _vlm_env_set and log_* come from there).
@@ -120,7 +121,7 @@ _storage_apply() {
     ((${#names[@]} > 0)) || {
         log_error "the move printed no switch line; nothing was changed"; return 1
     }
-    local i managed="${PROJECT_DIR}/.install/managed.env"
+    local i
     for i in "${!names[@]}"; do
         [[ "${state[${names[$i]}]-<none>}" == "${values[$i]}" ]] || {
             log_error "the install state line of ${names[$i]} differs from its .env line; nothing was changed"; return 1
@@ -133,19 +134,19 @@ _storage_apply() {
             }
     fi
     for i in "${!names[@]}"; do
-        _storage_set_both "$managed" "${names[$i]}" "${values[$i]}" || {
+        _storage_set "${names[$i]}" "${values[$i]}" || {
             local j
-            for ((j = 0; j < i; j++)); do _storage_set_both "$managed" "${names[$j]}" "${olds[$j]}" || true; done
+            for ((j = 0; j < i; j++)); do _storage_set "${names[$j]}" "${olds[$j]}" || true; done
             log_error "could not write ${PROJECT_DIR}/.env; the lines already written were put back"
             return 1
         }
     done
 }
 
-# _storage_set_both MANAGED NAME VALUE: .env, and the installer's managed.env when the install has one
-_storage_set_both() {
-    _vlm_env_set "$2" "$3" || return 1
-    [[ ! -f "$1" ]] || _vlm_env_set "$2" "$3" "$1"
+# _storage_set NAME VALUE: the installer's env_set (env_set_for_install): the starter name OP_STORAGE_URL goes to
+# .env, any other name is computed and goes to .install/managed.env, and its line in .env is dropped (it would win)
+_storage_set() {
+    _vlm_env_set_for_install "$1" "$2"
 }
 
 _storage_move() {

@@ -290,8 +290,9 @@ generate_env_file() {
     load_profile "$profile" || return 1
 
     # A worker count the user already set survives a forced regeneration (default min(nproc, cap of the footprint), footprint.sh).
-    local workers=""
-    [[ -f "$env_file" ]] && workers="$(sed -n 's/^API_WORKERS=//p' "$env_file" | tail -n1)"
+    local workers="" user_workers=""
+    user_workers="$(env_get_key "$env_file" API_WORKERS || true)"
+    workers="${user_workers:-$(env_get_key "$PROJECT_DIR/.install/managed.env" API_WORKERS || true)}"
     [[ -n "$workers" ]] || workers="$(api_workers_for_host)" || {
         log_error "could not read the CPU count to size API_WORKERS"; return 1
     }
@@ -307,18 +308,22 @@ generate_env_file() {
 
     log_step "Generating .env file..."
 
-    # --force re-applies the profile and GPU; every other value already in the file is kept.
+    # --force re-applies the profile and GPU; every other value already in the file is kept. The values computed
+    # from the host go to .install/managed.env (env_set_for_install), the starter names to .env.
     env_generate "$PROJECT_DIR/env.template" "$env_file" > /dev/null || return 1
-    env_set_key "$env_file" GPU_PROFILE "$profile" \
-        && env_set_key "$env_file" OP_FRAME_ENGINE_INPUT_MIB "$PROFILE_FRAME_ENGINE_INPUT_MIB" \
-        && env_set_key "$env_file" OP_FRAME_ENGINE_POOL_MIB "$PROFILE_FRAME_ENGINE_POOL_MIB" \
-        && env_set_key "$env_file" OP_FRAME_ENGINE_BUDGET_MIB "$PROFILE_FRAME_ENGINE_BUDGET_MIB" \
-        && env_set_key "$env_file" OP_FRAME_ENGINE_LANES "$PROFILE_FRAME_ENGINE_LANES" \
-        && env_set_key "$env_file" OP_FRAME_ENGINE_WORKERS "$PROFILE_FRAME_ENGINE_WORKERS" \
-        && env_set_key "$env_file" API_WORKERS "$workers" || return 1
+    local root="$PROJECT_DIR"
+    env_set_for_install "$root" GPU_PROFILE "$profile" \
+        && env_set_for_install "$root" OP_FRAME_ENGINE_INPUT_MIB "$PROFILE_FRAME_ENGINE_INPUT_MIB" \
+        && env_set_for_install "$root" OP_FRAME_ENGINE_POOL_MIB "$PROFILE_FRAME_ENGINE_POOL_MIB" \
+        && env_set_for_install "$root" OP_FRAME_ENGINE_BUDGET_MIB "$PROFILE_FRAME_ENGINE_BUDGET_MIB" \
+        && env_set_for_install "$root" OP_FRAME_ENGINE_LANES "$PROFILE_FRAME_ENGINE_LANES" \
+        && env_set_for_install "$root" OP_FRAME_ENGINE_WORKERS "$PROFILE_FRAME_ENGINE_WORKERS" \
+        || return 1
+    # a worker count a person put in .env stays there (env_generate kept it) and wins
+    [[ -n "$user_workers" ]] || env_set_for_install "$root" API_WORKERS "$workers" || return 1
     local foot_line
     while IFS= read -r foot_line; do
-        [[ -z "$foot_line" ]] || env_set_key "$env_file" "${foot_line%%=*}" "${foot_line#*=}" || return 1
+        [[ -z "$foot_line" ]] || env_set_for_install "$root" "${foot_line%%=*}" "${foot_line#*=}" || return 1
     done <<< "$foot_lines"
 
     log_success ".env file created: $env_file"
@@ -330,8 +335,8 @@ generate_env_file() {
 # =============================================================================
 
 # apply_profile_to_env PROFILE -- set the profile keys something reads (GPU_PROFILE,
-# the frame engine's sizes) in the existing .env, leaving every other
-# line alone. generate_env_file never rewrites an existing .env.
+# the frame engine's sizes) in .install/managed.env (an old line of the same key in .env would win, so it is
+# dropped), leaving every other line alone. generate_env_file never rewrites an existing .env.
 apply_profile_to_env() {
     local profile="${1:-standard}"
     local env_file="$PROJECT_DIR/.env"
@@ -352,11 +357,7 @@ apply_profile_to_env() {
             OP_FRAME_ENGINE_LANES) value="$PROFILE_FRAME_ENGINE_LANES" ;;
             *) value="$PROFILE_FRAME_ENGINE_WORKERS" ;;
         esac
-        if grep -q "^${key}=" "$env_file"; then
-            sed -i "s|^${key}=.*|${key}=${value}|" "$env_file"
-        else
-            printf '%s=%s\n' "$key" "$value" >> "$env_file"
-        fi
+        env_set_for_install "$PROJECT_DIR" "$key" "$value" || return 1
     done
-    log_success ".env updated: GPU_PROFILE=$profile"
+    log_success "profile updated: GPU_PROFILE=$profile"
 }

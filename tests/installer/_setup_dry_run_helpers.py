@@ -8,6 +8,8 @@ from installer_harness import PROJECT, RELEASE
 
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from installer_harness import Shimmed
 
 
@@ -50,13 +52,26 @@ def configure(shimmed: Shimmed, *extra: str, tiers: str | None = 'core', **env: 
     )
 
 
-def env_file(shimmed: Shimmed) -> dict[str, str]:
+def _assigned(path: Path) -> dict[str, str]:
     out: dict[str, str] = {}
-    for line in (shimmed.root / 'inst' / '.env').read_text().splitlines():
-        if '=' in line and not line.startswith('#'):
-            k, v = line.split('=', 1)
-            out[k] = v
+    if path.is_file():
+        for line in path.read_text().splitlines():
+            if '=' in line and not line.startswith('#'):
+                k, v = line.split('=', 1)
+                out[k] = v
     return out
+
+
+def env_file(shimmed: Shimmed) -> dict[str, str]:
+    """What the install is configured with: ``.install/managed.env`` (the installer's computed values) under
+    ``.env`` (the starter names and what a person set), the order Compose reads them in."""
+    inst = shimmed.root / 'inst'
+    return {**_assigned(inst / '.install' / 'managed.env'), **_assigned(inst / '.env')}
+
+
+def env_only(shimmed: Shimmed) -> dict[str, str]:
+    """The assignments of ``.env`` alone."""
+    return _assigned(shimmed.root / 'inst' / '.env')
 
 
 def compose_lines(shimmed: Shimmed, result) -> list[str]:

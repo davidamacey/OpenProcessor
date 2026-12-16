@@ -131,9 +131,9 @@ dry_run_report() {
     while IFS= read -r key; do
         [[ -z "$key" ]] && continue
         if [[ "$(read_env_var "${OP_DIR}/.env" "$key" || true)" != "$(read_env_var "${OP_REAL_DIR}/.env" "$key" || true)" ]]; then
-            echo "  would set    .env ${key}"
+            echo "  would set    ${key}"
             changed=1
         fi
-    done < <(awk -F= '/^[A-Z_][A-Z0-9_]*=/ { print $1 }' "${OP_DIR}/.env" 2> /dev/null | sort -u)
+    done < <(awk -F= '/^[A-Z_][A-Z0-9_]*=/ { print $1 }' "${OP_DIR}/.env" "${OP_DIR}/.install/managed.env" 2> /dev/null | sort -u)
     ((changed)) || echo "  no file or .env changes"
 }

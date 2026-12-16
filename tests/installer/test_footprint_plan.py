@@ -263,7 +263,7 @@ def test_a_rerun_keeps_the_installed_footprint_and_the_values_the_user_set(
         == 0
     )
     env_path = shimmed.root / 'inst' / '.env'
-    env_path.write_text(env_path.read_text().replace('OP_PG_WORK_MEM=8MB', 'OP_PG_WORK_MEM=12MB'))
+    env_path.write_text(env_path.read_text() + 'OP_PG_WORK_MEM=12MB\n')
     shimmed.gpus(card(49152, 0))
     done = configure(shimmed, tiers='core', OP_HOST_MEM_MB=RAM_64G, OP_FOOTPRINT='')
     assert done.returncode == 0, done.stdout + done.stderr

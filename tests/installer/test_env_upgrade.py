@@ -122,8 +122,13 @@ def _shell_list(name: str) -> dict[str, str]:
 
 
 def _keys(path: Path) -> dict[str, str]:
+    """The assignments an install's ``.env`` has, over the ones of ``.install/managed.env`` beside it."""
     out: dict[str, str] = {}
-    for line in path.read_text().splitlines():
+    managed = path.parent / '.install' / 'managed.env'
+    text = (
+        managed.read_text() + '\n' if path.name == '.env' and managed.is_file() else ''
+    ) + path.read_text()
+    for line in text.splitlines():
         if '=' in line and not line.startswith('#'):
             k, v = line.split('=', 1)
             out[k] = v

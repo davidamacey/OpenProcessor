@@ -28,8 +28,10 @@ another.
 Workers read their settings once at startup. Changing any `OP_*` variable
 needs a container **recreate**, not a restart. `./openprocessor start` (or
 `make up` and `make curation-up` in a checkout) recreates every service whose
-configuration changed. For one service, run
-`docker compose -p <project> up -d --force-recreate <service>`.
+configuration changed. For one service, run `./openprocessor restart <service>`
+(it recreates that service from the current files). A bare `docker compose` reads
+only `.env` for `${...}` values, not the installer's `.install/managed.env`; set
+`COMPOSE_ENV_FILES=.install/managed.env,.env` in your shell first.
 :::
 
 ## Where configuration lives

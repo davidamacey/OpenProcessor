@@ -31,10 +31,15 @@ WAIT = {'OP_VLM_WAIT_S': '2', 'OP_VLM_POLL_S': '1'}
 
 
 def env_value(inst: Path, key: str) -> str | None:
+    """The value Compose would read: .env over .install/managed.env, the last assignment of a file winning."""
     found = None
-    for line in (inst / '.env').read_text().splitlines():
-        if line.startswith(f'{key}='):
-            found = line.split('=', 1)[1]
+    for name in ('.install/managed.env', '.env'):
+        path = inst / name
+        if not path.is_file():
+            continue
+        for line in path.read_text().splitlines():
+            if line.startswith(f'{key}='):
+                found = line.split('=', 1)[1]
     return found
 
 

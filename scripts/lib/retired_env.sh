@@ -186,11 +186,11 @@ _retired_env_drop() {
     awk -v k="$2" '{ i = index($0, "=") } !(i > 1 && substr($0, 1, i - 1) == k)' "$1" > "$1.n" && mv -f "$1.n" "$1"
 }
 
-# _retired_env_move_value FILE NAME: write NAME=value to the settings import file next to FILE (mode 600). An entry for
+# _retired_env_move_value FILE NAME ROOT: write NAME=value to ROOT/.install/settings-import.env (mode 600). An entry for
 # NAME already there is replaced: after a refused import and a corrected .env, the corrected value is the one to import.
 _retired_env_move_value() {
     local dir imp
-    dir="$(dirname "$1")/.install"
+    dir="${3}/.install"
     imp="$dir/settings-import.env"
     (
         umask 077
@@ -204,7 +204,7 @@ _retired_env_move_value() {
     chmod 600 "$imp"
 }
 
-# _retired_env_move_secret FILE NAME SECRET_FILE: write the value to secrets/SECRET_FILE next to FILE (mode 600,
+# _retired_env_move_secret FILE NAME SECRET_FILE ROOT: write the value to ROOT/secrets/SECRET_FILE (mode 600,
 # the quotes of the .env syntax removed). Docker Compose reads an env file with more rules than this strips: inline
 # " #" comments, $ interpolation, escapes in double quotes, trimmed unquoted whitespace
 # (https://docs.docker.com/compose/how-tos/environment-variables/variable-interpolation/ and the env_file syntax
@@ -213,7 +213,7 @@ _retired_env_move_value() {
 # Returns 1 on a refusal and writes nothing.
 _retired_env_move_secret() {
     local dir value quoted=0
-    dir="$(dirname "$1")/secrets"
+    dir="${4}/secrets"
     value="$(_retired_env_value "$1" "$2")"
     case "$value" in
         \"*\" | \'*\')
@@ -241,13 +241,13 @@ _retired_env_move_secret() {
     chmod 600 "$dir/$3"
 }
 
-# migrate_retired_env FILE [--dry-run] -- the 0.8.0 upgrade of an existing .env: rename the renamed
-# names, delete the stripped ones, move the settings that now live in the app to
-# .install/settings-import.env and the secrets to their files under secrets/ (values never printed), keep the
-# old file as FILE.pre-0.8.0 (mode 600, the first one kept). A value already under the new name wins over the old one. A file that needs nothing is not
+# _retired_env_migrate_file FILE ROOT DRY: the upgrade of one env file of the install in ROOT: rename the renamed
+# names, delete the stripped ones, move the settings that now live in the app to ROOT/.install/settings-import.env and
+# the secrets to their files under ROOT/secrets/ (values never printed), keep the old file as FILE.pre-0.8.0 (mode 600,
+# the first one kept). A value already under the new name wins over the old one. A file that needs nothing is not
 # touched and gets no backup.
-migrate_retired_env() {
-    local file="$1" dry="${2:-}" entry old new name rest need=0 tmp
+_retired_env_migrate_file() {
+    local file="$1" root="$2" dry="$3" entry old new name rest need=0 tmp
     [[ -f "$file" ]] || return 0
     for entry in "${RETIRED_RENAMED_ENV[@]}"; do
         _retired_env_has "$file" "${entry%%|*}" && need=1
@@ -296,14 +296,14 @@ migrate_retired_env() {
     for entry in ${RETIRED_MOVED_ENV[@]+"${RETIRED_MOVED_ENV[@]}"}; do
         name="${entry%%|*}"
         _retired_env_has "$tmp" "$name" || continue
-        _retired_env_move_value "$tmp" "$name"
+        _retired_env_move_value "$tmp" "$name" "$root"
         _retired_env_drop "$tmp" "$name"
         echo "[INFO] ${file}: ${name} now lives in ${entry#*|}; your value is imported" >&2
     done
     for entry in ${RETIRED_MOVED_ENV_PREFIXES[@]+"${RETIRED_MOVED_ENV_PREFIXES[@]}"}; do
         while IFS= read -r name; do
             [[ -n "$name" ]] || continue
-            _retired_env_move_value "$tmp" "$name"
+            _retired_env_move_value "$tmp" "$name" "$root"
             _retired_env_drop "$tmp" "$name"
             echo "[INFO] ${file}: ${name} now lives in ${entry#*|}; your value is imported" >&2
         done < <(_retired_env_prefixed "$tmp" "${entry%%|*}")
@@ -312,7 +312,7 @@ migrate_retired_env() {
         name="${entry%%|*}"
         _retired_env_has "$tmp" "$name" || continue
         rest="${entry#*|}"
-        _retired_env_move_secret "$tmp" "$name" "${rest%%|*}" || {
+        _retired_env_move_secret "$tmp" "$name" "${rest%%|*}" "$root" || {
             rm -f "$tmp" "${tmp}.n"
             return 1
         }
@@ -322,11 +322,22 @@ migrate_retired_env() {
     mv -f "$tmp" "$file"
 }
 
-# refuse_retired_env FILE [--migratable-ok] -- exit 2 naming the new variable for every retired name
-# set in FILE. --migratable-ok (a dry run, which does not rewrite the file) leaves out the names
-# migrate_retired_env renames or deletes.
-refuse_retired_env() {
-    local file="$1" skip="${2:-}" name entry found=0
+# migrate_retired_env FILE [--dry-run] -- the 0.8.0 upgrade of an existing .env AND of the .install/managed.env beside
+# it: 0.7.0 wrote every installer value to both files, and every container loads managed.env, so a retired name left
+# there stops the stack as surely as one in .env. The same tables apply to both (see _retired_env_migrate_file). The
+# managed file goes first, so a moved value of .env, the file that wins, is the one imported, and a renamed computed
+# value ends up under the same new name in both files, where the upgrade's comparison finds them equal.
+migrate_retired_env() {
+    local file="$1" dry="${2:-}" root
+    [[ -f "$file" ]] || return 0
+    root="$(dirname "$file")"
+    _retired_env_migrate_file "${root}/.install/managed.env" "$root" "$dry" || return 1
+    _retired_env_migrate_file "$file" "$root" "$dry"
+}
+
+# _refuse_retired_env_in FILE SKIP: print a refusal for every retired name FILE sets; status 1 when there was one.
+_refuse_retired_env_in() {
+    local file="$1" skip="$2" name entry found=0
     [[ -f "$file" ]] || return 0
     for entry in "${RETIRED_RENAMED_ENV[@]}"; do
         name="${entry%%|*}"
@@ -370,6 +381,19 @@ refuse_retired_env() {
             found=1
         fi
     done
+    ((found == 0))
+}
+
+# refuse_retired_env FILE [--migratable-ok] -- exit 2 naming the new variable for every retired name set in FILE, and
+# in the .install/managed.env beside it when FILE is an install's .env (every container loads both).
+# --migratable-ok (a dry run, which does not rewrite the file) leaves out the names migrate_retired_env renames or
+# deletes.
+refuse_retired_env() {
+    local file="$1" skip="${2:-}" found=0
+    _refuse_retired_env_in "$file" "$skip" || found=1
+    if [[ "${file##*/}" == .env ]]; then
+        _refuse_retired_env_in "$(dirname "$file")/.install/managed.env" "$skip" || found=1
+    fi
     ((found == 0)) || exit 2
 }
 

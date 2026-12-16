@@ -2438,7 +2438,7 @@ volumes:
 ```
 
 Set `OP_SOURCE_ROOT_HOST` in `.env`, then recreate all four services
-(`./openprocessor start`, or `docker compose -p <project> up -d`). If a worker lacks
+(`./openprocessor start`). If a worker lacks
 the mount, ingest succeeds but later worker reads fail with
 `reason=image_unavailable`. `GET /curation/projects/{project}/ingest/config` lists the
 accepted source roots. Because the mount is read-only, run dataset fetch scripts on the

@@ -62,7 +62,8 @@ def test_stop_uses_the_project_from_the_installs_env(shimmed: Shimmed, inst: Pat
     downs = [ln for ln in shimmed.mutating_docker_calls() if ln.endswith(' down')]
     assert downs, shimmed.mutating_docker_calls()
     assert all(
-        f'docker compose -p {PROJECT} --env-file {inst}/.env --project-directory {inst} ' in ln
+        f'docker compose -p {PROJECT} --env-file {inst}/.install/managed.env --env-file {inst}/.env --project-directory {inst} '
+        in ln
         for ln in downs
     )
 

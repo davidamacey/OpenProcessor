@@ -50,9 +50,9 @@ _transcribe_connect() {
     url="$(transcribe_normalize_url "$url")" || return 2
     if [[ -n "$src" ]]; then
         transcribe_store_token "$src" "$PROJECT_DIR" || return 1
-        _vlm_env_set OP_TRANSCRIBE_TOKEN_FILE "$TRANSCRIBE_TOKEN_FILE_IN_CONTAINER" || return 1
+        _vlm_env_set_for_install OP_TRANSCRIBE_TOKEN_FILE "$TRANSCRIBE_TOKEN_FILE_IN_CONTAINER" || return 1
     fi
-    _vlm_env_set OP_TRANSCRIBE_URL "$url" || return 1
+    _vlm_env_set_for_install OP_TRANSCRIBE_URL "$url" || return 1
     log_success "OpenTranscribe address set to ${url}"
     # On home the services are processes of one container: it is recreated once, not once per name.
     local -a targets

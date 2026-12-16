@@ -206,7 +206,17 @@ def test_the_installer_runs_the_step_in_the_dry_run_and_the_real_branch_after_th
     None
 ):
     text = (REPO_ROOT / 'setup-openprocessor.sh').read_text()
-    env_step = text.index('migrate_retired_env "$ENV_FILE"\n')
+    env_step = text.index('migrate_retired_env "$ENV_FILE" --dry-run')
     assert text.index('migrate_model_renames', env_step) > env_step
     assert text.count('migrate_model_renames "$(dirname -- "$ENV_FILE")"') == 2
     assert '--dry-run' in text.split('migrate_model_renames', 2)[1].split('\n', 1)[0]
+
+
+def test_the_computed_list_in_managed_env_gets_the_new_names_too(tmp_path: Path) -> None:
+    """A renamed .env copy that differs from managed.env's old names would be kept as a person's override."""
+    _env(tmp_path, f'yolo,{OLD_DET}')
+    managed = tmp_path / '.install' / 'managed.env'
+    managed.parent.mkdir()
+    managed.write_text(f'OP_MODEL_PRELOAD=yolo,{OLD_DET}\n')
+    assert _run(tmp_path).returncode == 0
+    assert managed.read_text() == f'OP_MODEL_PRELOAD=yolo,{NEW_DET}\n'

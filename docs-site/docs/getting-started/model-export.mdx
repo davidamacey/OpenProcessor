@@ -14,7 +14,7 @@ it by hand with the Makefile targets, and the models `setup.sh` does not
 build (PE-Core for curation).
 
 Every target below runs in a one-shot `model-export` container
-(`docker compose -p <project> run --rm model-export ...`): the export image
+(`docker compose -p <project> run --rm model-export ...`, with `COMPOSE_ENV_FILES=.install/managed.env,.env` set in the shell): the export image
 holds the converters, PyTorch and the ONNX tools, and the API image holds none
 of them. It needs no running stack. On an installed directory, use
 `./openprocessor models install [--only GROUP]` instead of these targets

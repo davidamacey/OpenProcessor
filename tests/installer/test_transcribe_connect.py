@@ -7,7 +7,7 @@ import stat
 from typing import TYPE_CHECKING
 
 import pytest
-from _setup_dry_run_helpers import configure, dry, env_file
+from _setup_dry_run_helpers import configure, dry, env_file, env_only
 from test_cli_project import cli
 
 
@@ -122,3 +122,20 @@ def test_cli_connect_refuses_a_bad_address_and_writes_nothing(
     result = cli(shimmed, inst, 'transcribe', 'connect', '--url', URL + '/api')
     assert result.returncode == 2
     assert 'OP_TRANSCRIBE_URL' not in (inst / '.env').read_text().replace('# OP_TRANSCRIBE_URL', '')
+
+
+def test_cli_connect_writes_the_computed_keys_to_managed_env_and_drops_an_old_env_line(
+    shimmed: Shimmed, restore: Restore, tmp_path: Path
+) -> None:
+    """The two keys are not starter names: a stale line in .env would win over the new address."""
+    inst = restore('clean_lan', shimmed).resolve()
+    with (inst / '.env').open('a') as fh:
+        fh.write('OP_TRANSCRIBE_URL=http://old.example.test:5174\n')
+    src = _token_file(tmp_path)
+    done = cli(shimmed, inst, 'transcribe', 'connect', '--url', URL, '--token-file', str(src))
+    assert done.returncode == 0, done.stderr
+    assert 'OP_TRANSCRIBE_URL' not in env_only(shimmed)
+    assert 'OP_TRANSCRIBE_TOKEN_FILE' not in env_only(shimmed)
+    managed = (inst / '.install' / 'managed.env').read_text()
+    assert f'OP_TRANSCRIBE_URL={URL}\n' in managed
+    assert f'OP_TRANSCRIBE_TOKEN_FILE={IN_CONTAINER}\n' in managed

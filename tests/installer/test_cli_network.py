@@ -43,7 +43,9 @@ def local_inst(shimmed: Shimmed, restore: Restore) -> Path:
 
 def _env(inst: Path) -> dict[str, str]:
     out: dict[str, str] = {}
-    for line in (inst / '.env').read_text().splitlines():
+    managed = inst / '.install' / 'managed.env'
+    text = (managed.read_text() if managed.is_file() else '') + '\n' + (inst / '.env').read_text()
+    for line in text.splitlines():
         if '=' in line and not line.startswith('#'):
             key, value = line.split('=', 1)
             out[key] = value

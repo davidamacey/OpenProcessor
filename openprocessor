@@ -51,10 +51,12 @@ else
     IS_CHECKOUT=0
 fi
 refuse_control_plane_only_install "$PROJECT_DIR"
+# _env_value KEY [FILE]: KEY of the install's .env, with the installer's computed values (.install/managed.env)
+# under it (compose_env_lookup), empty when unset. A FILE named other than .env is read on its own.
 _env_value() {
     local key="$1" file="${2:-$PROJECT_DIR/.env}"
-    [[ -f "$file" ]] || return 0
-    awk -v k="$key" '{ i = index($0, "=") } i > 1 && substr($0, 1, i - 1) == k { v = substr($0, i + 1) } END { print v }' "$file"
+    [[ -f "$file" || -f "${file%/*}/.install/managed.env" ]] || return 0
+    compose_env_lookup "$file" "$key" || echo
 }
 
 # B3: the project name comes from this directory's own .env (and must match
@@ -163,8 +165,8 @@ assert_bind_consented() {
 
 dc() {
     resolve_project
-    local -a cmd=(docker compose -p "$OP_PROJECT")
-    [[ -f "$PROJECT_DIR/.env" ]] && cmd+=(--env-file "$PROJECT_DIR/.env")
+    compose_env_file_args "$PROJECT_DIR"
+    local -a cmd=(docker compose -p "$OP_PROJECT" ${COMPOSE_ENV_FILE_ARGS[@]+"${COMPOSE_ENV_FILE_ARGS[@]}"})
     cmd+=(--project-directory "$PROJECT_DIR" "${DC_FILES[@]}" "$@")
     if ! _dc_is_readonly "$@"; then
         assert_project_owned "$OP_PROJECT" "$PROJECT_DIR"

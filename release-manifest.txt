@@ -13,6 +13,7 @@ scripts/lib/transcribe.sh
 scripts/lib/gpu.sh
 scripts/lib/config.sh
 scripts/lib/env_generator.sh
+scripts/lib/env_managed_keys.sh
 scripts/lib/config_models.sh
 scripts/lib/cli_core.sh
 scripts/lib/cli_footprint.sh

@@ -3,7 +3,7 @@
 # cli_quarantine.sh - `openprocessor quarantine on|off|status`
 # =============================================================================
 # One command for the quarantine overlay (docs/CURATION.md "Quarantine"): it writes the one key
-# OP_QUARANTINE_OVERLAY through the CLI's own .env writer (_vlm_env_set, vlm_switch.sh), rebuilds the
+# OP_QUARANTINE_OVERLAY through the CLI's own .env writer (_vlm_env_set_for_install, vlm_switch.sh), rebuilds the
 # compose file list (compose_files.sh) and runs `up -d`, which recreates only the services whose
 # configuration changed, then reads the real mount of the front from `docker inspect`. No other .env
 # value is read for output. Sourced by `openprocessor`, which supplies dc(), _env_value() and log_*().
@@ -47,13 +47,13 @@ _quarantine_apply() {
         return 1
     fi
     resolve_project
-    _vlm_env_set OP_QUARANTINE_OVERLAY "$value" || return 1
+    _vlm_env_set_for_install OP_QUARANTINE_OVERLAY "$value" || return 1
     compose_file_args "$PROJECT_DIR"
     # shellcheck disable=SC2034  # DC_FILES is read by dc() in openprocessor
     DC_FILES=("${COMPOSE_FILE_ARGS[@]}")
     cd "$PROJECT_DIR" || return 1
     dc up -d || {
-        log_error "could not recreate the services; the .env now says OP_QUARANTINE_OVERLAY=${value}"; return 1
+        log_error "could not recreate the services; the install now says OP_QUARANTINE_OVERLAY=${value}"; return 1
     }
     _quarantine_status
 }

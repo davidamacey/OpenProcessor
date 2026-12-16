@@ -12,6 +12,9 @@
 [[ -n "${_VLM_SWITCH_SH_LOADED:-}" ]] && return 0
 _VLM_SWITCH_SH_LOADED=1
 
+# shellcheck source=env_generator.sh
+source "$(dirname "${BASH_SOURCE[0]}")/env_generator.sh"
+
 # The alias the API always sends, whatever model the container serves.
 VLM_ALIAS="local-vlm"
 
@@ -67,7 +70,8 @@ _vlm_json_field() {
     printf '%s' "$1" | sed -n "s/.*\"$2\":\"\\([^\"]*\\)\".*/\\1/p" | head -1
 }
 
-# _vlm_env_backup -> path of a mode-600 copy of .env
+# _vlm_env_backup -> path of a mode-600 copy of .env; the installer's .install/managed.env, which the switch writes
+# too, is copied beside it as <path>.managed
 _vlm_env_backup() {
     local backup
     backup="$(
@@ -76,7 +80,29 @@ _vlm_env_backup() {
     )"
     cp -p "${PROJECT_DIR}/.env" "$backup"
     chmod 600 "$backup"
+    if [[ -f "${PROJECT_DIR}/.install/managed.env" ]]; then
+        cp -p "${PROJECT_DIR}/.install/managed.env" "${backup}.managed"
+        chmod 600 "${backup}.managed"
+    fi
     echo "$backup"
+}
+
+# _vlm_env_restore BACKUP -> put .env and managed.env back from _vlm_env_backup's copies, then delete them
+_vlm_env_restore() {
+    local backup="$1" rc=0
+    cp -p "$backup" "${PROJECT_DIR}/.env" && chmod 600 "${PROJECT_DIR}/.env" || rc=1
+    if [[ -f "${backup}.managed" ]]; then
+        cp -p "${backup}.managed" "${PROJECT_DIR}/.install/managed.env" && chmod 600 "${PROJECT_DIR}/.install/managed.env" || rc=1
+    fi
+    rm -f "$backup" "${backup}.managed"
+    return "$rc"
+}
+
+# _vlm_env_set_for_install KEY VALUE -- the installer's env_set for a switch of the model: a name of the starter file
+# goes to .env, any other is computed and goes to .install/managed.env, and its line in .env, which would win over
+# the new value, is dropped (env_set_for_install, env_generator.sh).
+_vlm_env_set_for_install() {
+    env_set_for_install "$PROJECT_DIR" "$1" "$2"
 }
 
 # _vlm_env_set KEY VALUE -- pure-bash atomic rewrite of .env (mode 600), the
@@ -280,8 +306,7 @@ _vlm_on_signal() {
     trap - INT TERM
     log_warn "interrupted: undoing what this switch changed"
     if [[ -n "$_VLM_ENV_BACKUP" && -f "$_VLM_ENV_BACKUP" ]]; then
-        cp -p "$_VLM_ENV_BACKUP" "${PROJECT_DIR}/.env" && chmod 600 "${PROJECT_DIR}/.env"
-        rm -f "$_VLM_ENV_BACKUP"
+        _vlm_env_restore "$_VLM_ENV_BACKUP"
     fi
     ((_VLM_PAUSE_OWNED == 1)) && _vlm_in_api pause-remove
     log_info "re-run 'openprocessor vlm use <id>' (or 'vlm apply') to finish the switch"
@@ -447,7 +472,7 @@ _vlm_switch() {
 
     # 7. unpause (only what this command paused) and report
     ((created_pause == 1)) && _vlm_in_api pause-remove || true
-    rm -f "$backup"
+    rm -f "$backup" "${backup}.managed"
     log_success "the local VLM now serves ${id} (${hf_repo})"
     printf '%s' "$probe_out" | grep -o '"message":"[^"]*"' | sed 's/^"message":"/  warning: /;s/"$//' || true
 }
@@ -458,20 +483,20 @@ _vlm_write_env() {
     local util total_gb
     total_gb="$(awk -v t="$total_mib" 'BEGIN { printf "%.1f", t / 1024 }')"
     util="$(vlm_gpu_memory_utilization "$(vlm_catalog_field "$id" vram_gb)" "$total_gb")"
-    _vlm_env_set VLM_CATALOG_ID "$id" \
-        && _vlm_env_set VLM_MODEL "$hf_repo" \
-        && _vlm_env_set VLM_REVISION "$(vlm_catalog_field "$id" revision)" \
-        && _vlm_env_set VLM_IMAGE "$image" \
-        && _vlm_env_set VLM_REASONING_PARSER "$(vlm_catalog_field "$id" reasoning_parser)" \
-        && _vlm_env_set VLM_CHAT_TEMPLATE "$(vlm_catalog_field "$id" chat_template)" \
-        && _vlm_env_set VLM_EXTRA_ARGS "$(vlm_catalog_field "$id" extra_args)" \
-        && _vlm_env_set VLM_MAX_MODEL_LEN "$(vlm_catalog_field "$id" served_context)" \
-        && _vlm_env_set VLM_LIMIT_MM_IMAGES "$(vlm_catalog_field "$id" max_images)" \
-        && _vlm_env_set VLM_GPU_MEMORY_UTILIZATION "$util" \
-        && _vlm_env_set OP_VLM_MAX_IMAGES_PER_CALL "$(vlm_catalog_field "$id" max_images)" \
+    _vlm_env_set_for_install VLM_CATALOG_ID "$id" \
+        && _vlm_env_set_for_install VLM_MODEL "$hf_repo" \
+        && _vlm_env_set_for_install VLM_REVISION "$(vlm_catalog_field "$id" revision)" \
+        && _vlm_env_set_for_install VLM_IMAGE "$image" \
+        && _vlm_env_set_for_install VLM_REASONING_PARSER "$(vlm_catalog_field "$id" reasoning_parser)" \
+        && _vlm_env_set_for_install VLM_CHAT_TEMPLATE "$(vlm_catalog_field "$id" chat_template)" \
+        && _vlm_env_set_for_install VLM_EXTRA_ARGS "$(vlm_catalog_field "$id" extra_args)" \
+        && _vlm_env_set_for_install VLM_MAX_MODEL_LEN "$(vlm_catalog_field "$id" served_context)" \
+        && _vlm_env_set_for_install VLM_LIMIT_MM_IMAGES "$(vlm_catalog_field "$id" max_images)" \
+        && _vlm_env_set_for_install VLM_GPU_MEMORY_UTILIZATION "$util" \
+        && _vlm_env_set_for_install OP_VLM_MAX_IMAGES_PER_CALL "$(vlm_catalog_field "$id" max_images)" \
         || return 1
     if [[ "$migrate" == 1 ]]; then
-        _vlm_env_set VLM_SERVED_MODEL_NAME "$VLM_ALIAS" && _vlm_env_set OP_VLM_MODEL "$VLM_ALIAS" || return 1
+        _vlm_env_set_for_install VLM_SERVED_MODEL_NAME "$VLM_ALIAS" && _vlm_env_set_for_install OP_VLM_MODEL "$VLM_ALIAS" || return 1
     fi
 }
 
@@ -479,8 +504,7 @@ _vlm_write_env() {
 _vlm_fail() {
     local backup="$1" created_pause="$2" clients="$3" targets
     log_warn "restoring the previous .env and recreating the vlm container on it"
-    cp -p "$backup" "${PROJECT_DIR}/.env" && chmod 600 "${PROJECT_DIR}/.env"
-    rm -f "$backup"
+    _vlm_env_restore "$backup"
     readarray -t targets < <(_vlm_recreate_targets "$clients")
     dc up -d "${targets[@]}" || log_error "could not recreate ${targets[*]} on the old values; run 'docker compose up -d vlm' yourself"
     ((created_pause == 1)) && _vlm_in_api pause-remove || true

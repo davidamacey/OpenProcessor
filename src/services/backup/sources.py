@@ -40,7 +40,9 @@ READABLE_FOLDER: Final = 'readable'
 when the library keeps one, absent when it does not."""
 STATE_FOLDERS: Final = ('projects', 'training_runs')
 """The state volume's folders a run copies whole (the restore puts them back the same way)."""
-_INSTALL_NAMES: Final = ('.env',)
+_INSTALL_NAMES: Final = ('.env', 'managed.env')
+"""``managed.env`` is the installer's ``.install/managed.env`` (the values it computed and the options a person gave it),
+mounted flat beside ``.env``."""
 
 
 class SourcesError(RuntimeError):

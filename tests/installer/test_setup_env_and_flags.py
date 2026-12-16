@@ -6,7 +6,7 @@ import re
 from typing import TYPE_CHECKING
 
 import pytest
-from _setup_dry_run_helpers import configure, dry, env_file
+from _setup_dry_run_helpers import configure, dry, env_file, env_only
 from installer_harness import GPU_HOST, PROJECT, RELEASE
 
 
@@ -55,6 +55,8 @@ def test_vlm_tier_writes_the_catalog_keys(shimmed: Shimmed) -> None:
     assert env['VLM_SERVED_MODEL_NAME'] == 'local-vlm'
     assert re.fullmatch(r'[0-9a-f]{40}', env['VLM_REVISION'])
     assert env['OP_VLM_MODEL'] == 'local-vlm'
+    # the model's serving arguments are written too, so an earlier model's can never outlive the switch
+    assert {'VLM_REASONING_PARSER', 'VLM_CHAT_TEMPLATE', 'VLM_EXTRA_ARGS'} <= set(env)
     assert env['OP_VLM_URL'] == 'http://vlm:8000/v1'
     assert env['VLM_IMAGE'] == lock['vlm_gemma4']
     assert env['VLM_GPU_MEMORY_UTILIZATION'] == '0.42'
@@ -331,7 +333,7 @@ def test_api_workers_is_min_of_nproc_and_32(shimmed: Shimmed, cpus: str, workers
 def test_api_workers_the_user_set_is_kept_on_rerun(shimmed: Shimmed) -> None:
     assert configure(shimmed, OP_NPROC='12').returncode == 0
     env_path = shimmed.root / 'inst' / '.env'
-    env_path.write_text(env_path.read_text().replace('API_WORKERS=12', 'API_WORKERS=3', 1))
+    env_path.write_text(env_path.read_text() + 'API_WORKERS=3\n')
     assert configure(shimmed, OP_NPROC='12').returncode == 0
     assert env_file(shimmed)['API_WORKERS'] == '3'
 
@@ -396,8 +398,10 @@ def test_data_dir_and_source_root_flags_write_the_env_and_managed_lines(
     env = env_file(shimmed)
     assert env['OP_DATA_DIR'] == str(fast)
     assert env['OP_SOURCE_ROOT_HOST'] == str(photos)
-    assert f'OP_DATA_DIR={fast}' in _managed(shimmed)
-    assert f'OP_SOURCE_ROOT_HOST={photos}' in _managed(shimmed)
+    # both are starter names of env.template: they live in .env, never in managed.env
+    assert env_only(shimmed)['OP_DATA_DIR'] == str(fast)
+    assert env_only(shimmed)['OP_SOURCE_ROOT_HOST'] == str(photos)
+    assert 'OP_DATA_DIR' not in _managed(shimmed)
     for sub in ('postgres', 'valkey', 'store', 'store/landing'):
         assert (fast / sub).is_dir(), sub
 

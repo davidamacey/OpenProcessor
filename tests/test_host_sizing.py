@@ -75,6 +75,14 @@ def _project(tmp_path: Path) -> Path:
     return proj
 
 
+def _effective(proj: Path) -> str:
+    """What Compose reads: the installer's computed values (.install/managed.env), then .env, which wins."""
+    parts = [
+        f.read_text() for f in (proj / '.install' / 'managed.env', proj / '.env') if f.is_file()
+    ]
+    return '\n'.join(parts)
+
+
 def _generate(proj: Path, fn: str, **env: str) -> subprocess.CompletedProcess:
     return _bash(f'PROJECT_DIR="{proj}"; source "{CONFIG_LIB}"; {fn}', **env)
 
@@ -83,7 +91,7 @@ def test_config_sh_env_file_workers_come_from_the_host(tmp_path: Path) -> None:
     proj = _project(tmp_path)
     result = _generate(proj, 'generate_env_file standard', OP_NPROC='12')
     assert result.returncode == 0, result.stderr
-    assert re.search(r'^API_WORKERS=12$', (proj / '.env').read_text(), re.MULTILINE)
+    assert re.search(r'^API_WORKERS=12$', _effective(proj), re.MULTILINE)
 
 
 def test_config_sh_forced_regen_keeps_a_user_worker_count(tmp_path: Path) -> None:
@@ -91,7 +99,7 @@ def test_config_sh_forced_regen_keeps_a_user_worker_count(tmp_path: Path) -> Non
     (proj / '.env').write_text('GPU_PROFILE=standard\nAPI_WORKERS=5\n')
     result = _generate(proj, 'generate_env_file standard true', OP_NPROC='12')
     assert result.returncode == 0, result.stderr
-    env = (proj / '.env').read_text()
+    env = _effective(proj)
     assert re.search(r'^API_WORKERS=5$', env, re.MULTILINE)
     assert 'API_WORKERS=12' not in env
 
@@ -187,7 +195,7 @@ def test_config_sh_writes_the_footprint_values_into_a_new_env(tmp_path: Path) ->
         FOOTPRINT_CHOICE='tiny',
     )
     assert result.returncode == 0, result.stderr
-    env = (proj / '.env').read_text()
+    env = _effective(proj)
     assert re.search(r'^OP_FOOTPRINT=tiny$', env, re.MULTILINE)
     assert re.search(r'^API_WORKERS=1$', env, re.MULTILINE)
     assert re.search(r'^OP_PG_SHARED_BUFFERS=256MB$', env, re.MULTILINE)

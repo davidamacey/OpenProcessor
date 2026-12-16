@@ -50,7 +50,7 @@ NAS_ROOT: Final = '/backup/nas'
 LOCAL_ROOTS: Final = (LOCAL_ROOT, NAS_ROOT)
 SECRETS_FOLDER: Final = 'secrets/backup'
 """Where the secrets are on the server, below the install folder (the worker sees them at ``BACKUP_SECRETS_DIR``)."""
-KEEP_ALSO: Final = ('secrets/', '.env')
+KEEP_ALSO: Final = ('secrets/', '.env', '.install/managed.env')
 RESTIC_TIMEOUT_S: Final = 120.0
 DATABASE_READ_TIMEOUT_S: Final = 30.0
 """How long a read of the targets table may take before the command says the database does not answer."""

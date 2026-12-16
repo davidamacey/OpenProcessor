@@ -276,6 +276,15 @@ def install(shimmed: Shimmed, *extra: str, tiers: str = 'core', **env: str):
     )
 
 
+def effective_env_text(root: Path) -> str:
+    """What Compose reads for the install in ``root``: ``.install/managed.env`` (the installer's computed values),
+    then ``.env`` (the starter names and a person's own settings), which wins."""
+    parts = [
+        p.read_text() for p in (root / '.install' / 'managed.env', root / '.env') if p.is_file()
+    ]
+    return '\n'.join(parts)
+
+
 def reset_mutations(shimmed: Shimmed) -> None:
     (shimmed.state / 'mutations.log').unlink(missing_ok=True)
 

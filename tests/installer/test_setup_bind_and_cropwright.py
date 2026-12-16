@@ -6,7 +6,7 @@ import stat
 from typing import TYPE_CHECKING
 
 from _setup_dry_run_helpers import configure, dry, env_file
-from installer_harness import PROJECT, fake_digest
+from installer_harness import PROJECT, effective_env_text, fake_digest
 
 
 if TYPE_CHECKING:
@@ -70,7 +70,7 @@ def test_remote_vlm_key_lands_only_in_secrets(shimmed: Shimmed, tmp_path: Path) 
     assert secret.read_text() == key
     assert stat.S_IMODE(secret.stat().st_mode) == 0o600
     for text in (
-        (inst / '.env').read_text(),
+        effective_env_text(inst),
         result.stdout,
         result.stderr,
         (inst / '.install' / 'install.log').read_text(),
@@ -88,7 +88,7 @@ def test_remote_and_local_vlm_are_exclusive(shimmed: Shimmed) -> None:
 
 
 def _cw_env(shimmed: Shimmed) -> str:
-    return (shimmed.root / 'inst' / '.env').read_text()
+    return effective_env_text(shimmed.root / 'inst')
 
 
 def test_cropwright_is_reachable_from_the_lan_by_default_with_a_warning(shimmed: Shimmed) -> None:
