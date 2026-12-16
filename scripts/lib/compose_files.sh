@@ -21,6 +21,8 @@ _COMPOSE_FILES_SH_LOADED=1
 source "$(dirname "${BASH_SOURCE[0]}")/model_groups.sh"
 # shellcheck source=footprint.sh
 source "$(dirname "${BASH_SOURCE[0]}")/footprint.sh"
+# shellcheck source=env_generator.sh
+source "$(dirname "${BASH_SOURCE[0]}")/env_generator.sh"
 
 COMPOSE_OVERLAY_DIR=deploy/compose
 
@@ -30,18 +32,51 @@ compose_overlay() {
     printf '%s/docker-compose.%s.yml\n' "$1${COMPOSE_OVERLAY_DIR:+/$COMPOSE_OVERLAY_DIR}" "$2"
 }
 
-# compose_env_lookup ENV_FILE KEY: the last value of KEY (exact key match), status 1 when no file sets it. For the
-# .env of an install the installer's computed values (.install/managed.env beside it) are read first and .env
-# wins, the order of `docker compose --env-file managed --env-file .env`
+# _compose_env_sources ENV_FILE: sets COMPOSE_ENV_SOURCES to the files compose_env_lookup reads, in order. For the .env
+# of an install the installer's computed values (.install/managed.env beside it) come first and .env wins, the order
+# of `docker compose --env-file managed --env-file .env`
 # (https://docs.docker.com/compose/how-tos/environment-variables/set-environment-variables/).
-compose_env_lookup() {
-    local -a files=()
+_compose_env_sources() {
+    COMPOSE_ENV_SOURCES=()
     if [[ "${1##*/}" == .env && -f "${1%/*}/.install/managed.env" ]]; then
-        files+=("${1%/*}/.install/managed.env")
+        COMPOSE_ENV_SOURCES+=("${1%/*}/.install/managed.env")
     fi
-    [[ ! -f "$1" ]] || files+=("$1")
-    ((${#files[@]} > 0)) || return 1
-    awk -v k="$2" '{ i = index($0, "=") } i > 1 && substr($0, 1, i - 1) == k { v = substr($0, i + 1); f = 1 } END { if (f) print v; exit !f }' "${files[@]}"
+    [[ ! -f "$1" ]] || COMPOSE_ENV_SOURCES+=("$1")
+}
+
+# The keys one compose_file_args call reads from DIR/.env (compose_setting and compose_env_value). They are read by one
+# awk when the call starts (_compose_cache_load) and answered from memory until it returns, so the call costs one
+# process, not one per setting.
+COMPOSE_SETTING_KEYS="OP_MODEL_PRELOAD OP_TIERS OP_CORE_ENCODER OP_MODEL_ON_DEMAND OP_FACES_ENABLED OP_LAYOUT OP_FOOTPRINT COMPOSE_PROFILES OP_DATA_DIR OP_BACKUP_NAS_DIR OP_DB_POOLER OP_QUARANTINE_OVERLAY"
+declare -gA _COMPOSE_CACHE=()
+_COMPOSE_CACHE_ENV=""
+
+# _compose_cache_load DIR: read COMPOSE_SETTING_KEYS of DIR/.env (over its managed.env) once.
+_compose_cache_load() {
+    _COMPOSE_CACHE=()
+    _COMPOSE_CACHE_ENV="$1/.env"
+    _compose_env_sources "$_COMPOSE_CACHE_ENV"
+    ((${#COMPOSE_ENV_SOURCES[@]} == 0)) || env_get_keys _COMPOSE_CACHE "$COMPOSE_SETTING_KEYS" "${COMPOSE_ENV_SOURCES[@]}"
+}
+
+# _compose_cache_clear: a value changed between two calls (the installer writes .env between `dc` calls) is read afresh.
+_compose_cache_clear() {
+    _COMPOSE_CACHE=()
+    _COMPOSE_CACHE_ENV=""
+}
+
+# compose_env_lookup ENV_FILE KEY: the last value of KEY (exact key match), status 1 when no file sets it. For the
+# .env of an install the installer's computed values are read first and .env wins (_compose_env_sources). While a
+# compose_file_args call runs, the keys of COMPOSE_SETTING_KEYS of that call's .env come from the one read it made.
+compose_env_lookup() {
+    if [[ -n "$_COMPOSE_CACHE_ENV" && "$1" == "$_COMPOSE_CACHE_ENV" && " $COMPOSE_SETTING_KEYS " == *" $2 "* ]]; then
+        [[ -v _COMPOSE_CACHE[$2] ]] || return 1
+        printf '%s\n' "${_COMPOSE_CACHE[$2]}"
+        return 0
+    fi
+    _compose_env_sources "$1"
+    ((${#COMPOSE_ENV_SOURCES[@]} > 0)) || return 1
+    awk -v k="$2" '{ i = index($0, "=") } i > 1 && substr($0, 1, i - 1) == k { v = substr($0, i + 1); f = 1 } END { if (f) print v; exit !f }' "${COMPOSE_ENV_SOURCES[@]}"
 }
 
 # compose_env_value ENV_FILE KEY: compose_env_lookup, printing nothing when no file sets KEY.
@@ -64,8 +99,9 @@ compose_env_file_args() {
 # curation tier is installed, or the install has no recorded tiers, as in src/services/models/model_readiness.py).
 # An OP_CORE_ENCODER that is neither prints nothing (the API refuses to start with it).
 compose_inactive_encoder_models() {
-    local dir="$1" tiers
-    case "$(compose_setting "$dir" OP_CORE_ENCODER | tr '[:upper:]' '[:lower:]')" in
+    local dir="$1" tiers encoder
+    encoder="$(compose_setting "$dir" OP_CORE_ENCODER)"
+    case "${encoder,,}" in
         '' | pe) model_setup_group_models mobileclip ;;
         mobileclip)
             tiers="$(compose_setting "$dir" OP_TIERS)"
@@ -101,7 +137,9 @@ compose_preload_default() {
 # compose_library_text_model DIR: the text tower of the embedding family OP_CORE_ENCODER names (the default,
 # pe, or mobileclip); nothing for an encoder that is neither (the API refuses to start with it).
 compose_library_text_model() {
-    case "$(compose_setting "$1" OP_CORE_ENCODER | tr '[:upper:]' '[:lower:]')" in
+    local encoder
+    encoder="$(compose_setting "$1" OP_CORE_ENCODER)"
+    case "${encoder,,}" in
         '' | pe) echo pe_text_encoder ;;
         mobileclip) echo mobileclip2_s2_text_encoder ;;
         *) ;;
@@ -117,7 +155,8 @@ compose_library_text_model() {
 compose_library_preload() {
     local dir="$1" model on_demand
     tiers_lack_curation "$(compose_setting "$dir" OP_TIERS)" || return 0
-    on_demand="$(compose_setting "$dir" OP_MODEL_ON_DEMAND | tr '[:upper:]' '[:lower:]')"
+    on_demand="$(compose_setting "$dir" OP_MODEL_ON_DEMAND)"
+    on_demand="${on_demand,,}"
     [[ "$on_demand" == true || "$on_demand" == 1 || "$on_demand" == yes || "$on_demand" == on ]] || return 0
     model="$(compose_library_text_model "$dir")"
     [[ -n "$model" && ",$(compose_preload_default "$dir")," == *",${model},"* ]] && echo "$model"
@@ -135,14 +174,15 @@ compose_library_preload() {
 # read from docker-compose.yml itself, so the file stays the one place that names it (a compose file that has
 # no such default prints nothing).
 compose_model_preload() {
-    local dir="$1" env_file="$1/.env" list left_out="" name
+    local dir="$1" env_file="$1/.env" list left_out="" name faces
     local -a names=() kept=()
     [[ -z "${OP_MODEL_PRELOAD:-}" && -z "$(compose_env_value "$env_file" OP_MODEL_PRELOAD)" ]] || return 0
     list="$(compose_library_preload "$dir")"
     [[ -z "$list" ]] || {
         echo "$list"; return 0
     }
-    case "$(compose_setting "$dir" OP_FACES_ENABLED | tr '[:upper:]' '[:lower:]')" in
+    faces="$(compose_setting "$dir" OP_FACES_ENABLED)"
+    case "${faces,,}" in
         0 | false | no | off) left_out+=" $(model_setup_group_models faces)" ;;
         *) ;;
     esac
@@ -174,9 +214,11 @@ compose_setting() {
 # implies (an install made before layouts existed keeps its shape: tiny and small are home, standard is scale).
 compose_layout() {
     local layout footprint
-    layout="$(compose_setting "$1" OP_LAYOUT | tr '[:upper:]' '[:lower:]')"
+    layout="$(compose_setting "$1" OP_LAYOUT)"
+    layout="${layout,,}"
     if [[ -z "$layout" ]]; then
-        footprint="$(compose_setting "$1" OP_FOOTPRINT | tr '[:upper:]' '[:lower:]')"
+        footprint="$(compose_setting "$1" OP_FOOTPRINT)"
+        footprint="${footprint,,}"
         layout="$(layout_for_footprint "${footprint:-standard}" 2> /dev/null || echo scale)"
     fi
     echo "$layout"
@@ -336,7 +378,15 @@ compose_reload_members() {
 # in Compose's interpolation, which is why a value no overlay carries can reach the engine), and
 # OP_HOME_CURATION the same way on the home layout.
 compose_file_args() {
-    local dir="$1" preload curation
+    local rc=0
+    _compose_cache_load "$1"
+    _compose_file_args "$1" || rc=$?
+    _compose_cache_clear
+    return "$rc"
+}
+
+_compose_file_args() {
+    local dir="$1" preload curation quarantine
     COMPOSE_FILE_ARGS=(-f "$dir/docker-compose.yml")
     if [[ -f "$dir/src/main.py" ]]; then
         COMPOSE_FILE_ARGS+=(-f "$(compose_overlay "$dir" dev)")
@@ -392,7 +442,8 @@ compose_file_args() {
     fi
     # Quarantine (OP_QUARANTINE_OVERLAY=true): the front may write to the source folder it names so
     # emptying the trash moves originals to .op-quarantine/ (docs/CURATION.md "Quarantine").
-    case "$(compose_setting "$dir" OP_QUARANTINE_OVERLAY | tr '[:upper:]' '[:lower:]')" in
+    quarantine="$(compose_setting "$dir" OP_QUARANTINE_OVERLAY)"
+    case "${quarantine,,}" in
         1 | true | yes | on)
             if [[ -f "$(compose_overlay "$dir" quarantine)" ]]; then
                 COMPOSE_FILE_ARGS+=(-f "$(compose_overlay "$dir" quarantine)")

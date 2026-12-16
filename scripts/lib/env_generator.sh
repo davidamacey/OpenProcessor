@@ -24,6 +24,23 @@ env_get_key() {
     awk -v k="$2" '{ i = index($0, "=") } i > 1 && substr($0, 1, i - 1) == k { v = substr($0, i + 1); f = 1 } END { if (f) print v; exit !f }' "$1"
 }
 
+# env_get_keys ARRAY "KEY KEY..." FILE... -> fill the associative array ARRAY (declared by the caller) with the last
+# value of each listed KEY over the FILEs in order (a later file wins, exact key match, as env_get_key per file would
+# give). A key no file sets is left unset in ARRAY. One awk for any number of keys.
+env_get_keys() {
+    local -n _egk_out="$1"
+    local _egk_keys="$2" _egk_line
+    shift 2
+    (($# > 0)) || return 0
+    while IFS= read -r _egk_line; do
+        _egk_out["${_egk_line%%=*}"]="${_egk_line#*=}"
+    done < <(awk -v keys="$_egk_keys" '
+        BEGIN { n = split(keys, a, " "); for (j = 1; j <= n; j++) want[a[j]] = 1 }
+        { i = index($0, "=") }
+        i > 1 && (substr($0, 1, i - 1) in want) { v[substr($0, 1, i - 1)] = substr($0, i + 1) }
+        END { for (k in v) print k "=" v[k] }' "$@")
+}
+
 # env_set_key FILE KEY VALUE -> replace KEY (first occurrence, others dropped) or append it
 env_set_key() {
     local file="$1" key="$2" value="$3" dir tmp line found=0

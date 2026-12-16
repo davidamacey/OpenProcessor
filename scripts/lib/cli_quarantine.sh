@@ -11,7 +11,9 @@
 _QUARANTINE_USAGE="usage: openprocessor quarantine on | off | status"
 
 _quarantine_is_on() {
-    case "$(_env_value OP_QUARANTINE_OVERLAY | tr '[:upper:]' '[:lower:]')" in
+    local overlay
+    overlay="$(_env_value OP_QUARANTINE_OVERLAY)"
+    case "${overlay,,}" in
         1 | true | yes | on) return 0 ;;
         *) return 1 ;;
     esac
