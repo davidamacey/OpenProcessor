@@ -57,6 +57,14 @@
       "AnalyzeResponse": {
         "description": "Response for combined analysis endpoint.",
         "properties": {
+          "branches": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/BranchResult"
+            },
+            "description": "One entry per branch of the plan that ran, with how it ended; the output of a branch with status error is null",
+            "title": "Branches",
+            "type": "object"
+          },
           "crop_encoder": {
             "anyOf": [
               {
@@ -70,12 +78,19 @@
             "title": "Crop Encoder"
           },
           "detections": {
-            "description": "YOLO object detections",
-            "items": {
-              "$ref": "#/components/schemas/DetectionResult"
-            },
-            "title": "Detections",
-            "type": "array"
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/DetectionResult"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "YOLO object detections; null when detect was not in the plan or failed",
+            "title": "Detections"
           },
           "embedding_norm": {
             "anyOf": [
@@ -102,12 +117,19 @@
             "title": "Encoder"
           },
           "faces": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/FaceResult"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "description": "Detected faces",
-            "items": {
-              "$ref": "#/components/schemas/FaceResult"
-            },
-            "title": "Faces",
-            "type": "array"
+            "title": "Faces"
           },
           "faces_enabled": {
             "default": true,
@@ -139,7 +161,7 @@
                 "type": "null"
               }
             ],
-            "description": "Whole-frame embedding of the core encoder (if include_embedding=True)",
+            "description": "Whole-frame embedding of the core encoder; null unless embed_frame ran and succeeded",
             "title": "Global Embedding"
           },
           "image": {
@@ -154,16 +176,28 @@
             "description": "Original image dimensions"
           },
           "num_detections": {
-            "default": 0,
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "description": "Number of objects detected",
-            "title": "Num Detections",
-            "type": "integer"
+            "title": "Num Detections"
           },
           "num_faces": {
-            "default": 0,
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "description": "Number of faces detected",
-            "title": "Num Faces",
-            "type": "integer"
+            "title": "Num Faces"
           },
           "ocr": {
             "anyOf": [
@@ -174,7 +208,7 @@
                 "type": "null"
               }
             ],
-            "description": "OCR results (if enable_ocr=True)"
+            "description": "OCR results; null unless ocr ran and succeeded"
           },
           "ocr_error": {
             "anyOf": [
@@ -185,7 +219,7 @@
                 "type": "null"
               }
             ],
-            "description": "Why OCR produced no result when enable_ocr=True and it failed; null when OCR ran (even with no text) or was not requested",
+            "description": "Why OCR produced no result when it was in the plan and failed; null when OCR ran (even with no text) or was not in the plan",
             "title": "Ocr Error"
           },
           "status": {
@@ -396,6 +430,14 @@
       "BatchAnalyzeResult": {
         "description": "Single image result in batch analysis.",
         "properties": {
+          "branches": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/BranchResult"
+            },
+            "description": "How each branch of the plan ended for this image",
+            "title": "Branches",
+            "type": "object"
+          },
           "crop_encoder": {
             "anyOf": [
               {
@@ -480,10 +522,16 @@
             "title": "Global Embedding"
           },
           "has_text": {
-            "default": false,
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "description": "Whether OCR found text",
-            "title": "Has Text",
-            "type": "boolean"
+            "title": "Has Text"
           },
           "image": {
             "anyOf": [
@@ -502,16 +550,28 @@
             "type": "integer"
           },
           "num_detections": {
-            "default": 0,
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "description": "Number of objects detected",
-            "title": "Num Detections",
-            "type": "integer"
+            "title": "Num Detections"
           },
           "num_faces": {
-            "default": 0,
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "description": "Number of faces detected",
-            "title": "Num Faces",
-            "type": "integer"
+            "title": "Num Faces"
           },
           "ocr": {
             "anyOf": [
@@ -990,6 +1050,49 @@
             },
             "title": "Images",
             "type": "array"
+          },
+          "plan": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "contentMediaType": "application/json",
+            "contentSchema": {
+              "additionalProperties": false,
+              "description": "The ``plan`` form field of ``/analyze`` and ``/analyze/batch``, sent as JSON: the branches to run\nand, per conditional branch, the detector classes it waits for. Nothing is added or dropped: a\nplan the route cannot run exactly as written is refused 422.",
+              "properties": {
+                "branches": {
+                  "description": "Branch names, from: detect, embed_frame, embed_crops, faces, face_embed, ocr. face_embed needs faces; embed_crops needs detect.",
+                  "items": {
+                    "type": "string"
+                  },
+                  "title": "Branches",
+                  "type": "array"
+                },
+                "if_detected": {
+                  "additionalProperties": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  "description": "For faces and ocr: run the branch only when the detector finds one of these classes (needs detect). Class names, as the detector spells them.",
+                  "title": "If Detected",
+                  "type": "object"
+                }
+              },
+              "required": [
+                "branches"
+              ],
+              "title": "AnalyzePlan",
+              "type": "object"
+            },
+            "description": "The branches to run, as JSON: {\"branches\": [\"detect\", \"faces\"], \"if_detected\": {\"faces\": [\"person\"]}}. Branches: detect, embed_frame, embed_crops, faces, face_embed, ocr; \"if_detected\" (faces and ocr only) runs the branch when the detector finds one of the classes. Without a plan: detect, faces.",
+            "title": "Plan"
           }
         },
         "required": [
@@ -1005,6 +1108,49 @@
             "description": "Image file (JPEG/PNG)",
             "title": "Image",
             "type": "string"
+          },
+          "plan": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "contentMediaType": "application/json",
+            "contentSchema": {
+              "additionalProperties": false,
+              "description": "The ``plan`` form field of ``/analyze`` and ``/analyze/batch``, sent as JSON: the branches to run\nand, per conditional branch, the detector classes it waits for. Nothing is added or dropped: a\nplan the route cannot run exactly as written is refused 422.",
+              "properties": {
+                "branches": {
+                  "description": "Branch names, from: detect, embed_frame, embed_crops, faces, face_embed, ocr. face_embed needs faces; embed_crops needs detect.",
+                  "items": {
+                    "type": "string"
+                  },
+                  "title": "Branches",
+                  "type": "array"
+                },
+                "if_detected": {
+                  "additionalProperties": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  "description": "For faces and ocr: run the branch only when the detector finds one of these classes (needs detect). Class names, as the detector spells them.",
+                  "title": "If Detected",
+                  "type": "object"
+                }
+              },
+              "required": [
+                "branches"
+              ],
+              "title": "AnalyzePlan",
+              "type": "object"
+            },
+            "description": "The branches to run, as JSON: {\"branches\": [\"detect\", \"faces\"], \"if_detected\": {\"faces\": [\"person\"]}}. Branches: detect, embed_frame, embed_crops, faces, face_embed, ocr; \"if_detected\" (faces and ocr only) runs the branch when the detector finds one of the classes. Without a plan: detect, faces, ocr.",
+            "title": "Plan"
           }
         },
         "required": [
@@ -1387,6 +1533,37 @@
           "encoder"
         ],
         "title": "BoxEmbeddingsResponse",
+        "type": "object"
+      },
+      "BranchResult": {
+        "description": "How one branch of the plan ended. A branch the plan did not name is absent. ``skipped``: the\nbranch's ``if_detected`` condition did not hold, so it did not run (not a failure; its output is\nnull like an absent branch's).",
+        "properties": {
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The reason code when status is error",
+            "title": "Error"
+          },
+          "status": {
+            "enum": [
+              "ok",
+              "skipped",
+              "error"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "title": "BranchResult",
         "type": "object"
       },
       "ClusterAccepted": {
@@ -1884,7 +2061,7 @@
                 "type": "null"
               }
             ],
-            "description": "Crop embedding of the core encoder (if include_embedding=True)",
+            "description": "Crop embedding of the core encoder (when the plan runs embed_crops)",
             "title": "Embedding"
           }
         },
@@ -3066,7 +3243,7 @@
                 "type": "null"
               }
             ],
-            "description": "512-dim ArcFace embedding (if include_embeddings=True)",
+            "description": "512-dim ArcFace embedding (when the plan runs face_embed)",
             "title": "Embedding"
           },
           "landmarks": {
@@ -5796,45 +5973,9 @@
     },
     "/analyze": {
       "post": {
-        "description": "Run all models on a single image: YOLO + faces + CLIP + OCR.\n\nUnified pipeline for comprehensive image analysis:\n1. YOLO object detection (fused TensorRT detector)\n2. SCRFD face detection + ArcFace embedding extraction\n3. Global and per-crop embeddings of the core encoder\n4. PP-OCRv6 text detection and recognition\n\nThe frame engine decodes the picture once and runs every stage on it.\n\nArgs:\n    image: Image file (JPEG/PNG)\n    include_embedding: Include the core-encoder embeddings in response\n    include_face_embeddings: Include ArcFace embeddings per face\n    enable_ocr: Run OCR text extraction\n    confidence: Minimum YOLO detection confidence (default: 0.25)\n    face_confidence: Minimum face detection confidence (default: 0.5)\n\nReturns:\n    Combined analysis results with detections, faces, embedding, and OCR.",
+        "description": "Run the branches of a plan on a single image in one engine call.\n\nThe engine decodes the picture once and runs only the branches the plan names. Each branch\nanswers in ``branches``: ``ok``, ``skipped`` (its ``if_detected`` condition did not hold; null\noutput, not a failure) or ``error`` (null output). The answer is 502 only when every branch that\ncould run failed. A plan the route cannot\nrun exactly as written is refused 422 (``plan_invalid``).\n\nArgs:\n    image: Image file (JPEG/PNG)\n    plan: The branches to run (JSON, see the field), default detect, faces and ocr\n    confidence: Minimum YOLO detection confidence (default: 0.25)\n    face_confidence: Minimum face detection confidence (default: 0.5)\n\nReturns:\n    The outputs of the branches that ran.",
         "operationId": "analyze_image_analyze_post",
         "parameters": [
-          {
-            "description": "Include the core-encoder embeddings in response",
-            "in": "query",
-            "name": "include_embedding",
-            "required": false,
-            "schema": {
-              "default": false,
-              "description": "Include the core-encoder embeddings in response",
-              "title": "Include Embedding",
-              "type": "boolean"
-            }
-          },
-          {
-            "description": "Include face embeddings in response",
-            "in": "query",
-            "name": "include_face_embeddings",
-            "required": false,
-            "schema": {
-              "default": false,
-              "description": "Include face embeddings in response",
-              "title": "Include Face Embeddings",
-              "type": "boolean"
-            }
-          },
-          {
-            "description": "Run OCR text extraction",
-            "in": "query",
-            "name": "enable_ocr",
-            "required": false,
-            "schema": {
-              "default": true,
-              "description": "Run OCR text extraction",
-              "title": "Enable Ocr",
-              "type": "boolean"
-            }
-          },
           {
             "description": "Minimum YOLO detection confidence",
             "in": "query",
@@ -5904,45 +6045,9 @@
     },
     "/analyze/batch": {
       "post": {
-        "description": "Run all models on multiple images in batch.\n\nProcesses up to 32 images in a single request. By default, returns\nsummary statistics. Set include_full_results=True for complete data.\n\nFor large batches (50K+ images), use the ingest endpoint instead.\n\nArgs:\n    images: List of image files (max 32)\n    include_embedding: Include the core-encoder embeddings\n    include_face_embeddings: Include face embeddings\n    enable_ocr: Run OCR (disabled by default for performance)\n    include_full_results: Include full detection/face lists\n    confidence: Minimum YOLO detection confidence\n\nReturns:\n    Batch analysis results with per-image summaries.",
+        "description": "Run the branches of a plan on multiple images in batch.\n\nProcesses up to 32 images in a single request with one plan. By default, returns\nsummary statistics. Set include_full_results=True for complete data, which a plan with\nembed_frame, embed_crops or face_embed needs (they return vectors).\n\nFor large batches (50K+ images), use the ingest endpoint instead.\n\nArgs:\n    images: List of image files (max 32)\n    plan: The branches to run (JSON, see the field), default detect and faces\n    include_full_results: Include full detection/face lists\n    confidence: Minimum YOLO detection confidence\n\nReturns:\n    Batch analysis results with per-image summaries.",
         "operationId": "analyze_batch_analyze_batch_post",
         "parameters": [
-          {
-            "description": "Include the core-encoder embeddings in response",
-            "in": "query",
-            "name": "include_embedding",
-            "required": false,
-            "schema": {
-              "default": false,
-              "description": "Include the core-encoder embeddings in response",
-              "title": "Include Embedding",
-              "type": "boolean"
-            }
-          },
-          {
-            "description": "Include face embeddings in response",
-            "in": "query",
-            "name": "include_face_embeddings",
-            "required": false,
-            "schema": {
-              "default": false,
-              "description": "Include face embeddings in response",
-              "title": "Include Face Embeddings",
-              "type": "boolean"
-            }
-          },
-          {
-            "description": "Run OCR text extraction",
-            "in": "query",
-            "name": "enable_ocr",
-            "required": false,
-            "schema": {
-              "default": false,
-              "description": "Run OCR text extraction",
-              "title": "Enable Ocr",
-              "type": "boolean"
-            }
-          },
           {
             "description": "Include full detection/face lists (can be large)",
             "in": "query",

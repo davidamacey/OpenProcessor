@@ -82,8 +82,8 @@ curl -X POST "http://localhost:4603/search/text?text=sunset+beach&top_k=10"
 | POST | `/ingest` | `image`; form `image_id`, `image_path`, `metadata`, `skip_duplicates`, `stages` | Run every enabled model and index the results |
 | POST | `/ingest/batch` | `images` (up to 64); form `image_ids`, `image_paths`, `skip_duplicates`, `stages` | Batch ingest |
 | POST | `/ingest/directory` | query `directory`, `recursive`, `max_images`, `batch_size`; JSON body `stages` | Ingest a server-side directory |
-| POST | `/analyze` | `image`; `include_embedding`, `include_face_embeddings`, `enable_ocr`, `confidence`, `face_confidence` | Detection + faces + CLIP + OCR in one call, no indexing |
-| POST | `/analyze/batch` | `images`; `include_full_results`, ... | Batch analysis |
+| POST | `/analyze` | `image`; form `plan`; `confidence`, `face_confidence` | The branches of the plan in one call, no indexing (default plan: `detect`, `faces`, `ocr`) |
+| POST | `/analyze/batch` | `images`; form `plan`; `include_full_results`, `confidence` | Batch analysis (default plan: `detect`, `faces`) |
 
 The three ingest routes take the processing choice of the request as one `stages` object, the same one the
 curation upload takes: `{"ocr": false, "near_duplicates": false}` skips those stages (and the stages that need
@@ -187,10 +187,50 @@ with `status: error` for the first two.
 `POST /ocr/predict`: `texts`, `full_text`, `num_texts` and `regions[]` (`text`,
 `box`, `box_normalized`, `det_score`, `rec_score`).
 
-`POST /analyze`: `detections`, `faces`, `num_detections`, `num_faces`, `ocr`,
-`global_embedding` (with `include_embedding`) and `total_time_ms` in one body. A stage that fails
-does not fail the call: `ocr_error` or `faces_error` carries the reason (otherwise `null`) and the
-other stages are returned. `POST /analyze/batch` lists such an image under `failures`.
+`POST /analyze`: the outputs of the branches the plan ran (`detections`, `faces`, `ocr`, `global_embedding`,
+with their counts) and `branches`, how each branch ended: `ok`, `skipped` or `error`. An output of a branch
+that did not run is `null`. `skipped` is a branch whose `if_detected` condition did not hold (for example
+`faces` when no `person` was detected): it is not a failure, has no `error`, and its output is `null`.
+`error` is a branch that ran and failed: one failed branch is still a `200`, its `branches` entry says
+`status: error` with the reason (`ocr_error` and `faces_error` repeat it for those two), and the other
+branches are returned. The call is `502` (`all_branches_failed`) only when every branch that could run
+failed; skipped branches do not count. `POST /analyze/batch` lists such an image under `failures`.
+
+### The `plan` of `/analyze` and `/analyze/batch`
+
+`plan` is a JSON form field. Nothing is added, dropped or guessed: a plan the route cannot run exactly as
+written is refused `422` with `error: plan_invalid` and a `reason`. Send `plan` as a multipart form field,
+once, holding one JSON object; `plan` in the query string is refused `422` (`reason: plan_in_query`) rather
+than ignored. `confidence`, `face_confidence` and `include_full_results` stay query parameters. The OpenAPI
+contract describes the field as a string of JSON media type with the plan's schema (`contentSchema`).
+
+```json
+{"branches": ["detect", "embed_frame", "faces", "face_embed", "ocr"], "if_detected": {"faces": ["person"]}}
+```
+
+| Branch | Output | Needs |
+|---|---|---|
+| `detect` | `detections` | |
+| `embed_frame` | `global_embedding`, `embedding_norm`, `encoder` | |
+| `embed_crops` | `embedding` of each detection, `crop_encoder` | `detect` |
+| `faces` | `faces` | the server's face models on (`OP_FACES_ENABLED`) |
+| `face_embed` | `embedding` of each face | `faces` |
+| `ocr` | `ocr` | |
+
+`if_detected` (for `faces` and `ocr`, and only with `detect`) runs the branch when the detector finds one
+of the named classes; a name the detector has no class for is refused (`unknown_class`). Reasons:
+`unknown_branch`, `empty_plan`, `duplicate_branch`, `branch_not_supported`, `missing_dependency`,
+`condition_on_unconditional`, `empty_condition`, `faces_disabled`, `malformed`; the batch route also refuses
+a plan with `embed_frame`, `embed_crops` or `face_embed` unless `include_full_results` is true
+(`full_results_required`). The flags `include_embedding`, `include_face_embeddings` and `enable_ocr` are
+removed; a request that sends one is refused `422` (`parameter_removed`) naming the field and its
+replacement.
+
+```bash
+# Before: curl -X POST "$API/analyze?include_embedding=true&enable_ocr=false" -F image=@scene.jpg
+curl -X POST "$API/analyze" -F image=@scene.jpg \
+  -F 'plan={"branches": ["detect", "embed_frame", "embed_crops", "faces"]}'
+```
 
 Search, ingest and curation schemas in full: the running API's `/docs` and
 `docs/design/curation_api_contract.md`.
