@@ -29,14 +29,6 @@
     {
       "method": "POST",
       "path": "/ingest/batch"
-    },
-    {
-      "method": "POST",
-      "path": "/v1/ingest"
-    },
-    {
-      "method": "POST",
-      "path": "/v1/ingest/batch"
     }
   ]
 }

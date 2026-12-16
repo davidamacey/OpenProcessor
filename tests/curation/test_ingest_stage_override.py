@@ -224,16 +224,6 @@ def test_a_registered_source_cannot_also_carry_run_stages() -> None:
     BulkIngestRequest(folder='/data', stages=StageOverride(ocr=False))
 
 
-def test_a_core_switch_the_form_left_out_says_nothing_and_an_explicit_one_speaks() -> None:
-    from src.schemas.curation.internal_ingest import CoreOptions
-    from src.services.core_ingest_adapter import override_of
-
-    assert override_of(CoreOptions()).stated() == {}
-    assert override_of(CoreOptions(enable_faces=False)).stated() == {'faces': False}
-    assert override_of(CoreOptions(enable_ocr=True)).stated() == {'ocr': True}
-    assert override_of(CoreOptions(defer_heavy_ops=True)).stated() == {'near_duplicates': False}
-
-
 def test_the_uploaded_call_carries_stages_beside_its_photos() -> None:
     from src.schemas.curation.internal_ingest import UploadedRequest
 
@@ -254,4 +244,36 @@ def test_the_uploaded_call_carries_stages_beside_its_photos() -> None:
     with pytest.raises(ValueError, match='sharpen'):
         UploadedRequest.model_validate(
             {'project_key': 7, 'photos': [photo], 'stages': {'sharpen': False}}
+        )
+
+
+def test_a_core_upload_carries_its_stages_beside_its_options() -> None:
+    from src.schemas.curation.internal_ingest import UploadedRequest
+
+    photo = {
+        'index': 0,
+        'key': 'landing/7/a',
+        'identifier': 'a.jpg',
+        'extension': 'jpg',
+        'size': 1,
+        'imohash': 'a' * 32,
+        'sha256': 'b' * 64,
+    }
+    request = UploadedRequest.model_validate(
+        {
+            'project_key': 7,
+            'photos': [photo],
+            'stages': {'faces': False, 'near_duplicates': False},
+            'options': {'image_ids': [None]},
+        }
+    )
+    assert request.stages is not None
+    assert request.stages.stated() == {'faces': False, 'near_duplicates': False}
+    with pytest.raises(ValueError, match='enable_faces'):
+        UploadedRequest.model_validate(
+            {
+                'project_key': 7,
+                'photos': [photo],
+                'options': {'image_ids': [None], 'enable_faces': False},
+            }
         )

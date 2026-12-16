@@ -22,7 +22,6 @@ from src.domain.embedding_spaces import Target
 from src.domain.object_classes import DetectionCategory, category_of_name
 from src.domain.wire_ids import public_image_id, to_uuid
 from src.schemas.curation.internal_ingest import CoreBatch, CoreCandidate, CorePhoto
-from src.schemas.curation.processing import StageOverride
 from src.services.config_store.bound_project import bound_project_id
 from src.services.curation.ingest_library_settings import project_recipe
 from src.services.curation.ingest_models import IngestResult, IngestSummary
@@ -38,6 +37,7 @@ if TYPE_CHECKING:
 
     from src.domain.embedding_spaces import ResolvedSpace
     from src.schemas.curation.internal_ingest import CoreOptions, UploadedRequest
+    from src.schemas.curation.processing import StageOverride
     from src.services.curation.ingest_models import BatchIngestResult
     from src.services.curation.ingest_recipe import IngestRecipe
 
@@ -49,26 +49,12 @@ def _refusal(code: str, detail: str) -> RequestRejectedError:
     return RequestRejectedError(status_code=422, detail={'code': code, 'detail': detail})
 
 
-def override_of(options: CoreOptions) -> StageOverride:
-    """What the request's switches say about this run: a switch that is off turns its stage off (the
-    stages that need it go too, :func:`~src.domain.processing_choice.narrow`); one that is on asks for
-    the stage, which the library's choice must have on (else 422 ``stage_not_in_choice``); one the
-    form did not carry says nothing, so the library's own choice decides. ``detect_near_duplicates``
-    is also off with ``defer_heavy_ops``."""
-    return StageOverride(
-        detect=options.enable_detection,
-        embed_frame=options.enable_clip,
-        faces=options.enable_faces,
-        ocr=options.enable_ocr,
-        near_duplicates=False if options.defer_heavy_ops else options.detect_near_duplicates,
-    )
-
-
-async def recipe_of(options: CoreOptions) -> IngestRecipe:
+async def recipe_of(options: CoreOptions, stages: StageOverride | None) -> IngestRecipe:
     """The recipe a core request ingests with: the core library's processing choice narrowed by the
-    request's switches.
+    request's ``stages`` (a stage set to ``false`` is skipped with the stages that need it; one set to ``true``
+    must be on in the library's choice, else 422 ``stage_not_in_choice``; one left out says nothing).
 
-    A request with every ``enable_*`` switch off is valid: the photo is stored with no analysis.
+    A request with every stage off is valid: the photo is stored with no analysis.
 
     Raises:
         RequestRejectedError: 422 for ``skip_duplicates=false`` (the library stores one copy per
@@ -80,7 +66,7 @@ async def recipe_of(options: CoreOptions) -> IngestRecipe:
             'skip_duplicates=false is not supported: a photo is stored once per content; '
             'erase it first (DELETE /query/image/{image_id}) to send it again',
         )
-    return await project_recipe(override_of(options))
+    return await project_recipe(stages)
 
 
 def client_metadata_of(request: UploadedRequest) -> list[dict[str, Any] | None]:

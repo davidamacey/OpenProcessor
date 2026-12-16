@@ -85,15 +85,10 @@ pub use wire::{
 /// guessed.
 pub const UPLOAD_ROUTE: &str = "/curation/projects/{project}/ingest/upload";
 
-/// The core routes of the inference API (the receiver in its core dialect, project `core`) and
-/// their `/v1` twins.
+/// The core routes of the inference API (the receiver in its core dialect, project `core`).
 pub const CORE_INGEST_ROUTE: &str = "/ingest";
 /// `POST /ingest/batch`.
 pub const CORE_BATCH_ROUTE: &str = "/ingest/batch";
-/// `POST /v1/ingest`.
-pub const CORE_V1_INGEST_ROUTE: &str = "/v1/ingest";
-/// `POST /v1/ingest/batch`.
-pub const CORE_V1_BATCH_ROUTE: &str = "/v1/ingest/batch";
 
 /// The name of the landing volume in the disk guard's 507 answer (Python calls it `data`).
 pub const LANDING_VOLUME: &str = "data";
@@ -151,7 +146,7 @@ pub fn router<S: PartSink>(state: Arc<UploadState<S>>) -> Router {
     )
 }
 
-/// The four core routes with the same layers. The project layer that resolves `core` is the
+/// The two core routes with the same layers. The project layer that resolves `core` is the
 /// caller's, as it is for [`router`].
 pub fn core_router<S: PartSink>(state: Arc<UploadState<S>>) -> Router {
     let single = Extension(Dialect::CoreSingle);
@@ -159,9 +154,7 @@ pub fn core_router<S: PartSink>(state: Arc<UploadState<S>>) -> Router {
     layered(
         Router::new()
             .route(CORE_INGEST_ROUTE, post(upload::<S>).layer(single))
-            .route(CORE_V1_INGEST_ROUTE, post(upload::<S>).layer(single))
-            .route(CORE_BATCH_ROUTE, post(upload::<S>).layer(batch))
-            .route(CORE_V1_BATCH_ROUTE, post(upload::<S>).layer(batch)),
+            .route(CORE_BATCH_ROUTE, post(upload::<S>).layer(batch)),
         state,
     )
 }

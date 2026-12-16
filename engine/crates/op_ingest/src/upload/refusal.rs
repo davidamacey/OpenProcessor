@@ -221,6 +221,18 @@ pub fn extra_forbidden(field: &str) -> Value {
     })
 }
 
+/// The entry for a form field a core route took once and no longer takes: it names the field
+/// and what replaces it, so a client that still sends it is told and not silently ignored.
+#[must_use]
+pub fn removed_field(field: &str, replacement: &str) -> Value {
+    json!({
+        "type": "removed_field",
+        "loc": ["body", field],
+        "msg": format!("`{field}` was removed: send {replacement} in the `stages` field instead"),
+        "replacement": replacement,
+    })
+}
+
 /// FastAPI's entry for a part named `images` that is text: `ordinal` counts every `images`
 /// value of the request, files and text alike.
 #[must_use]
