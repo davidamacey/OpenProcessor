@@ -224,4 +224,14 @@ describe('IngestDetectorList', () => {
       'Triton is down.',
     );
   });
+
+  it('says so when more detectors are allowed than the list holds', () => {
+    render({ moreNotListed: true });
+    expect(target.querySelector('[data-testid="more-detectors-note"]')).not.toBeNull();
+  });
+
+  it('says nothing when the list is whole', () => {
+    render();
+    expect(target.querySelector('[data-testid="more-detectors-note"]')).toBeNull();
+  });
 });

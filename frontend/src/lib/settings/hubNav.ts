@@ -43,6 +43,12 @@ const ADMIN_ITEMS = [
     href: '/admin/remote-access',
     keywords: 'links outside home network reachable',
   },
+  {
+    id: 'admin:models',
+    label: 'Add a detector',
+    href: '/admin/models',
+    keywords: 'models upload yolo onnx pt detector load unload delete',
+  },
 ] as const;
 
 const matches = (words: string, terms: string[]): boolean =>
@@ -88,5 +94,6 @@ export function hubCurrent(pathname: string, search: string): string {
   if (pathname === '/admin/users') return 'admin:users';
   if (pathname === '/admin/audit') return 'admin:audit';
   if (pathname === '/admin/remote-access') return 'admin:remote-access';
+  if (pathname === '/admin/models') return 'admin:models';
   return sectionOfPath(pathname)?.id ?? '';
 }

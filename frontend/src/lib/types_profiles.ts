@@ -297,6 +297,8 @@ export interface ReprocessVocabulary {
 
 export interface ConfigVocabulary {
   detectors: VocabModel[];
+  /** More detectors are allowed than `detectors` lists: the list is cut at its bound. */
+  more_not_listed?: boolean;
   segmenters: VocabSegmenter[];
   /** Whether a segmenter is set up and answering, in words with the next step. */
   segmenter_status: SegmenterAvailability;

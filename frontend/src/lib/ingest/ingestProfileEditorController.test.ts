@@ -139,6 +139,7 @@ describe('IngestProfileEditor', () => {
     expect(deps.getIngestProfile).toHaveBeenCalledWith('street');
     expect(ed.schema?.max_detectors).toBe(3);
     expect(ed.modelChoices.map((c) => c.id)).toEqual(['face_scrfd', 'widget_det']);
+    expect(ed.moreNotListed).toBe(false);
     expect(ed.active.active?.active).toEqual({ name: 'street', revision: 3 });
     expect(ed.cost?.cost_sentence).toBe('One detector, one model call.');
   });

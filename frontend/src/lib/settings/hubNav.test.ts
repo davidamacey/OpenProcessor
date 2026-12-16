@@ -26,6 +26,7 @@ describe('hubGroups', () => {
       ['Users', '/admin/users'],
       ['Audit log', '/admin/audit'],
       ['Remote access', '/admin/remote-access'],
+      ['Add a detector', '/admin/models'],
     ]);
   });
 
@@ -50,6 +51,11 @@ describe('hubGroups', () => {
     const g = hubGroups({ admin: true, slug: 'lib', sections: library, query: 'audit' });
     expect(items(g)).toEqual(['Audit log']);
     expect(titles(g)).toEqual(['Administration']);
+  });
+
+  it('a member is never offered Add a detector', () => {
+    const g = hubGroups({ admin: false, slug: 'lib', sections: library, query: '' });
+    expect(items(g)).not.toContain('Add a detector');
   });
 
   it('a member is never offered Remote access', () => {
@@ -77,6 +83,7 @@ describe('hubCurrent', () => {
     ['/admin/users', '', 'admin:users'],
     ['/admin/audit', '', 'admin:audit'],
     ['/admin/remote-access', '', 'admin:remote-access'],
+    ['/admin/models', '', 'admin:models'],
     ['/account', '?tab=email', 'account:email'],
     ['/account', '?tab=groups', 'account:groups'],
     ['/p/lib/settings', '', 'general'],
