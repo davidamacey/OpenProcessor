@@ -21,10 +21,13 @@ from src.services.curation import region_writes
 
 @pytest.fixture
 def text_free(monkeypatch: pytest.MonkeyPatch) -> Any:
+    from src.config import DetectionProfile
     from src.services.detection import profile_registry
 
-    monkeypatch.setenv('OP_REGION_DETECTION_TEXT_READER', 'none')
     profile_registry._reset_registry_for_tests()
+    profile_registry.register_profile(
+        DetectionProfile(name='region', text_reader='none'), default=True
+    )
     yield
     profile_registry._reset_registry_for_tests()
 

@@ -118,6 +118,11 @@ _HELP: dict[str, str] = {
         'Which photos are frames of one object: near_dup (a near-duplicate group of the library) '
         'or capture_window (that group, cut where two photos were taken further apart than the window).'
     ),
+    'item_text_enabled': (
+        'Store every text line read on an item crop, so the items can be searched by the text '
+        'on them. Needs a profile that reads text.'
+    ),
+    'item_text_min_confidence': 'Lines read below this recognition score are not stored.',
     'text_vote_window_s': 'Seconds between two photos of one object, for the capture_window basis.',
     'text_vote_min_frames': 'Photos with a reading a group needs before it votes.',
     'region_class_name': 'The class the region boxes are exported as.',
@@ -135,7 +140,7 @@ def _group(name: str) -> str:
         return 'gating'
     if name.startswith('segmenter_'):
         return 'segmenter'
-    if name.startswith(('text_', 'ocr_')) or name == 'plate_text':
+    if name.startswith(('text_', 'ocr_', 'item_text_')) or name == 'plate_text':
         return 'text'
     if name.startswith(('detector_', 'human_detector_')) or name in (
         'input_size',
@@ -153,7 +158,9 @@ def _group(name: str) -> str:
 def _applies_when(name: str) -> AppliesWhen | None:
     if name.startswith('text_hint_'):
         return 'text_hint'
-    if (name.startswith(('text_', 'ocr_')) and name != 'text_reader') or name == 'plate_text':
+    if (name.startswith(('text_', 'ocr_', 'item_text_')) and name != 'text_reader') or (
+        name == 'plate_text'
+    ):
         return 'reads_text'
     if name.startswith(('segmenter_', 'gate_')):
         return 'segmenter'

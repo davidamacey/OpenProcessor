@@ -62,8 +62,7 @@ def test_each_item_resolves_its_own_project_config(tmp_path: Any) -> None:
     # project_state_dir are both real per-project resource fields
     # (PROJECT_SCOPED_FIELDS) that differ by construction for any two
     # projects -- a stand-in for a per-project detection profile, which
-    # does not exist as a resource field in this codebase (grepped;
-    # only a process-wide OP_REGION_PROFILE env var does).
+    # does not exist as a resource field in this codebase (grepped).
     assert alpha.resources.mlflow_experiment != beta.resources.mlflow_experiment
     assert alpha.resources.project_state_dir != beta.resources.project_state_dir
 

@@ -210,3 +210,39 @@ def test_the_refusal_names_where_a_moved_setting_lives_now(
     clean = tmp_path / 'clean'
     clean.mkdir()
     assert _bash(script, str(_env(clean, 'KEEP=1\n'))).returncode == 0
+
+
+PREFIXED = 'OP_TEST_PREFIX_|Region profiles > the profile deployment-default'
+
+
+def _migrate_prefixed(env: Path, *flags: str) -> subprocess.CompletedProcess[str]:
+    script = f'RETIRED_MOVED_ENV_PREFIXES=("{PREFIXED}")\nmigrate_retired_env "$@"'
+    return _bash(script, str(env), *flags)
+
+
+def test_every_name_under_a_moved_prefix_goes_to_the_import_file(tmp_path: Path) -> None:
+    env = _env(
+        tmp_path,
+        f'KEEP=1\nOP_TEST_PREFIX_TEXT_FORMAT={VALUE}\n# OP_TEST_PREFIX_NAME=commented\n'
+        'OP_TEST_PREFIX_NAME=plates\nOP_TEST_PREFIXED=1\n',
+    )
+    done = _migrate_prefixed(env)
+    assert done.returncode == 0, done.stderr
+    imported = (tmp_path / '.install' / 'settings-import.env').read_text()
+    assert sorted(imported.splitlines()) == [
+        'OP_TEST_PREFIX_NAME=plates',
+        f'OP_TEST_PREFIX_TEXT_FORMAT={VALUE}',
+    ]
+    assert env.read_text() == 'KEEP=1\n# OP_TEST_PREFIX_NAME=commented\nOP_TEST_PREFIXED=1\n'
+    assert VALUE not in done.stdout + done.stderr
+    assert 'OP_TEST_PREFIX_NAME now lives in Region profiles' in done.stderr
+
+
+def test_a_name_under_a_moved_prefix_is_refused_until_the_upgrade(tmp_path: Path) -> None:
+    env = _env(tmp_path, f'OP_TEST_PREFIX_TEXT_FORMAT={VALUE}\n')
+    script = f'RETIRED_MOVED_ENV_PREFIXES=("{PREFIXED}")\nrefuse_retired_env "$@"'
+    refused = _bash(script, str(env))
+    assert refused.returncode == 2
+    assert 'OP_TEST_PREFIX_TEXT_FORMAT now lives in Region profiles' in refused.stderr
+    assert VALUE not in refused.stderr
+    assert _bash(script, str(env), '--migratable-ok').returncode == 0

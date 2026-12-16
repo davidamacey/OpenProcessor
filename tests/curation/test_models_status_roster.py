@@ -55,10 +55,13 @@ def test_core_models_omits_secondary_classifier_when_unconfigured(
 def test_core_models_includes_the_segmenter(
     monkeypatch: pytest.MonkeyPatch, reference_region_profile: None
 ) -> None:
+    from dataclasses import replace
+
     import src.routers.curation.models as models_mod
 
-    monkeypatch.setenv(f'{profile_registry.REGION_DETECTION_ENV_PREFIX}SEGMENTER_NAME', 'seg9')
-    profile_registry._reset_registry_for_tests()
+    active = profile_registry.get_active_region_profile()
+    assert active is not None
+    profile_registry.register_profile(replace(active, segmenter_name='seg9'), default=True)
     names = {name for name, *_ in models_mod._core_models()}
     assert 'seg9' in names
 

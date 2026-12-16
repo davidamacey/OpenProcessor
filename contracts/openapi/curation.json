@@ -65744,6 +65744,16 @@
             "title": "Input Size",
             "type": "integer"
           },
+          "item_text_enabled": {
+            "default": true,
+            "title": "Item Text Enabled",
+            "type": "boolean"
+          },
+          "item_text_min_confidence": {
+            "default": 0.5,
+            "title": "Item Text Min Confidence",
+            "type": "number"
+          },
           "labels_path": {
             "default": "",
             "title": "Labels Path",

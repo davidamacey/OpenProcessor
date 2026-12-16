@@ -7,7 +7,7 @@ The recurring registry-growth loop:
        the registry could not resolve, most frequent first.
     2. Add the genuinely new classes to the registry (``POST
        /curation/classes``), or add phrasing variants as synonyms in the
-       active prompt pack (``OP_PROMPT_PACK_PATH``).
+       active prompt pack (the Prompt packs screen).
     3. Run this script. Every unmatched VLM answer whose raw label now
        resolves to an active class (same resolver the live labeler uses:
        exact, normalised, then synonym) is rewritten as a ``reclassified``

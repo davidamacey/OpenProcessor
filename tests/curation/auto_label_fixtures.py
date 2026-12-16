@@ -7,34 +7,34 @@ use them without importing fixtures from each other.
 
 from __future__ import annotations
 
-import json
-from typing import TYPE_CHECKING, Any
+from typing import Any
 from unittest.mock import AsyncMock
 
 import pytest
 from fastapi.testclient import TestClient
 
 from curation.test_pipeline import install_registry
-from src.config.curation import CurationConfig
 from src.services.labeling.vlm_prompts import GENERIC_ITEM_PACK
 
 
-if TYPE_CHECKING:
-    from pathlib import Path
+def store_packs(default: str, *extra: str) -> None:
+    """Stored pack documents named ``default`` and ``extra`` in the bound project's config-store snapshot, the
+    first one the active pack (packs are documents, plan 25 card E9a; each holds the generic pack's body)."""
+    from src.services.config_store import get_config_store
+    from src.services.config_store.snapshot import StoredConfig
+
+    store = get_config_store()
+    body = GENERIC_ITEM_PACK.to_dict()
+    body.pop('name')
+    for name in (default, *extra):
+        store.apply_local(pack=StoredConfig(kind='prompt_pack', name=name, revision=1, body=body))
+    store.apply_local(active_pack=(default, 1))
 
 
 @pytest.fixture
-def packs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> CurationConfig:
-    """Default pack ``pallet_v1`` + extra selectable pack ``food_v2``."""
-    paths = {}
-    for name in ('pallet_v1', 'food_v2'):
-        data = GENERIC_ITEM_PACK.to_dict()
-        data['name'] = name
-        paths[name] = tmp_path / f'{name}.json'
-        paths[name].write_text(json.dumps(data))
-    cfg = CurationConfig(prompt_pack_path=paths['pallet_v1'], prompt_pack_paths=(paths['food_v2'],))
-    monkeypatch.setattr('src.config.curation_accessors.get_curation_config', lambda: cfg)
-    return cfg
+def packs() -> None:
+    """Active pack ``pallet_v1`` + extra selectable pack ``food_v2``."""
+    store_packs('pallet_v1', 'food_v2')
 
 
 @pytest.fixture

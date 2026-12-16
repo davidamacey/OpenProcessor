@@ -20,21 +20,14 @@ import pytest
 if TYPE_CHECKING:
     from pathlib import Path
 
+from src.config import DetectionProfile
 from src.services.detection import profile_registry
 from src.services.training.profiles import get_class_subset_presets
 
 
 @pytest.fixture(autouse=True)
 def _clean_region_env(monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.delenv('OP_REGION_PROFILE', raising=False)
-    monkeypatch.delenv('OP_REGION_PROFILE_PATH', raising=False)
     monkeypatch.delenv('OP_TRAIN_PRESETS_PATH', raising=False)
-    import os
-
-    for key in [
-        k for k in os.environ if k.startswith(profile_registry.REGION_DETECTION_ENV_PREFIX)
-    ]:
-        monkeypatch.delenv(key)
     profile_registry._reset_registry_for_tests()
     yield
     profile_registry._reset_registry_for_tests()
@@ -55,8 +48,8 @@ def test_no_region_presets_without_an_active_profile() -> None:
 def test_no_region_presets_when_profile_has_no_region_class_name(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setenv(f'{profile_registry.REGION_DETECTION_ENV_PREFIX}NAME', 'widget')
     profile_registry._reset_registry_for_tests()
+    profile_registry.register_profile(DetectionProfile(name='widget'), default=True)
     presets = get_class_subset_presets()
     names = {p['name'] for p in presets}
     assert names == {'all'}
@@ -65,11 +58,10 @@ def test_no_region_presets_when_profile_has_no_region_class_name(
 def test_region_presets_appear_when_profile_names_a_region_class(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setenv(f'{profile_registry.REGION_DETECTION_ENV_PREFIX}NAME', 'widget')
-    monkeypatch.setenv(
-        f'{profile_registry.REGION_DETECTION_ENV_PREFIX}REGION_CLASS_NAME', 'license_plate'
-    )
     profile_registry._reset_registry_for_tests()
+    profile_registry.register_profile(
+        DetectionProfile(name='widget', region_class_name='license_plate'), default=True
+    )
 
     presets = get_class_subset_presets()
     by_name = {p['name']: p for p in presets}

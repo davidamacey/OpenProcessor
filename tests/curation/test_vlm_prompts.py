@@ -8,7 +8,6 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
-from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -21,7 +20,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 
 def test_vlm_prompt_resolution_importable_before_vlm_prompts() -> None:
     """``vlm_prompt_resolution.py`` used to
-    import ``PromptPack``/``BUILT_IN_PACKS``/``_BUILT_IN_NAMES`` from
+    import ``PromptPack``/``BUILT_IN_PACKS`` from
     ``vlm_prompts.py`` at module level, while ``vlm_prompts.py`` itself
     imports this module back (for its re-export block) AFTER defining
     those names -- fine when ``vlm_prompts`` loads first (every existing
@@ -125,43 +124,7 @@ def test_example_pack_file_asks_for_the_nested_region_boxes_shape() -> None:
         assert 'region_bbox_correct' in prompt  # still asked for, just nested
 
 
-class _FakeCfg:
-    def __init__(self, prompt_pack_path: Path | None) -> None:
-        self.prompt_pack_path = prompt_pack_path
-
-
-def test_resolve_prompt_pack_falls_back_when_path_unset() -> None:
-    assert resolve_prompt_pack(_FakeCfg(None)) is GENERIC_ITEM_PACK
-
-
-def test_resolve_prompt_pack_falls_back_when_file_missing(tmp_path: Path) -> None:
-    missing = tmp_path / 'nope.json'
-    assert resolve_prompt_pack(_FakeCfg(missing)) is GENERIC_ITEM_PACK
-
-
-def test_resolve_prompt_pack_falls_back_on_malformed_json(tmp_path: Path) -> None:
-    bad = tmp_path / 'bad.json'
-    bad.write_text('{not valid json')
-    assert resolve_prompt_pack(_FakeCfg(bad)) is GENERIC_ITEM_PACK
-
-
-def test_resolve_prompt_pack_loads_a_configured_pack(tmp_path: Path) -> None:
-    custom = replace(GENERIC_ITEM_PACK, name='pallet_v1')
-    path = tmp_path / 'pallet.json'
-    path.write_text(json.dumps(custom.to_dict()))
-
-    resolved = resolve_prompt_pack(_FakeCfg(path))
-    assert resolved.name == 'pallet_v1'
-    assert resolved == custom
-
-
-def test_resolve_prompt_pack_uses_process_default_config_when_none_passed(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from src.config.curation import CurationConfig
-
-    monkeypatch.setattr(
-        'src.config.curation_accessors.get_curation_config',
-        lambda: CurationConfig(prompt_pack_path=None),
-    )
+def test_resolve_prompt_pack_is_the_built_in_generic_pack() -> None:
+    """No pack is read from a file or the environment: the default is the built-in pack until a project
+    activates a stored one (plan 25 card E9a)."""
     assert resolve_prompt_pack() is GENERIC_ITEM_PACK

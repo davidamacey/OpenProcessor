@@ -59,7 +59,7 @@ class RegionProfileNotConfiguredError(RuntimeError):
 def region_profile() -> DetectionProfile:
     """The deployment's active region :class:`DetectionProfile`.
 
-    Resolved from ``OP_REGION_PROFILE`` / ``OP_REGION_DETECTION_*`` (see
+    The bound project's active region profile (see
     :mod:`src.services.detection.profile_registry`). :func:`run` refuses to
     start the cascade without one, so reaching this with none configured
     is a programming error, not a deployment state.
@@ -67,8 +67,8 @@ def region_profile() -> DetectionProfile:
     profile = get_active_region_profile()
     if profile is None:
         msg = (
-            'no region profile configured -- set OP_REGION_PROFILE (e.g. to a built-in '
-            'reference profile) or OP_REGION_DETECTION_* to enable region detection'
+            'no region profile is active for this project -- activate one on the Region profiles '
+            'screen to enable region detection'
         )
         raise RegionProfileNotConfiguredError(msg)
     return profile
@@ -363,7 +363,7 @@ async def _is_secondary_shape(task: _ItemTask) -> bool:
     """True if the crop's class belongs to a secondary-shape group.
 
     Groups come from the active profile's ``secondary_shape_groups``
-    (``OP_REGION_DETECTION_SECONDARY_SHAPE_GROUPS``), which must match the
+    (the profile's ``secondary_shape_groups``), which must match the
     class registry's ``group`` values. A profile with no groups routes
     nothing to the secondary-shape path.
 

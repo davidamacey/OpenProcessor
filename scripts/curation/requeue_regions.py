@@ -121,7 +121,7 @@ async def _async_main(args: argparse.Namespace, request: ReprocessRequest) -> in
     _print_breakdown(result, label)
     if get_active_region_profile() is None:
         print(
-            '\nNote: no region profile is configured (OP_REGION_PROFILE); the '
+            '\nNote: no region profile is active for this project; the '
             'detection worker idles and will not process re-run items.'
         )
     if args.dry_run:

@@ -406,9 +406,9 @@ stored per project in PostgreSQL (`config_documents`, `config_revisions`,
   (`contracts/json/keymap_actions.json`); `POST .../keymap/validate` and
   `.../keymap/reset` check and restore.
 
-Packs and profiles can also be loaded from files at startup
-(`OP_PROMPT_PACK_PATH`, `OP_PROMPT_PACK_PATHS`, `OP_REGION_PROFILE_PATH`); the
-examples live in `examples/`.
+Packs and profiles are config-store documents; the worked examples in `examples/` are the
+templates of the Prompt packs and Region profiles screens. The upgrade imports the files a
+0.7.0 install named in its environment as documents.
 
 ---
 

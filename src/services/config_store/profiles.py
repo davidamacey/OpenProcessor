@@ -72,7 +72,7 @@ def load_template(name: str) -> dict[str, Any] | None:
     return templates.load_template(_TEMPLATES_DIR, name)
 
 
-def _profile_to_wire(profile: DetectionProfile) -> dict[str, Any]:
+def profile_body(profile: DetectionProfile) -> dict[str, Any]:
     """A :class:`DetectionProfile`'s fields (minus ``name``), JSON-typed:
     tuples/frozensets become (sorted, for frozensets) lists."""
     from dataclasses import asdict
@@ -131,7 +131,7 @@ def build_record(name: str, *, revision: int | None = None) -> ProfileRecord | N
         )
     registered = _registered_bodies()
     if name in registered and revision is None:
-        body = _profile_to_wire(registered[name])
+        body = profile_body(registered[name])
         return ProfileRecord(
             name=name,
             source='registered',

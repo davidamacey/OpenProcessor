@@ -8,13 +8,13 @@ the variable named. Only names are ever returned or printed, never a value.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, Final
 
 from pydantic import ValidationError
 
 from src.config.env import EnvError
-from src.db.repos import server_settings as repo
+from src.db.repos import projects as projects_repo, server_settings as repo
 from src.db.repos.config_base import RevisionConflictError
 from src.schemas.curation.admin_settings import (
     EmailSettings,
@@ -23,8 +23,9 @@ from src.schemas.curation.admin_settings import (
     SignInSettings,
     VideoSettings,
 )
-from src.services.settings_import import project_features
+from src.services.settings_import import profile_documents, project_features
 from src.services.settings_import.registry import (
+    ProfileDocument,
     ProjectField,
     ServerField,
     handlers as registered,
@@ -66,7 +67,9 @@ class Report:
     kept: list[str] = field(default_factory=list)
     """Names whose value the app already had (never overwritten)."""
     unhandled: list[str] = field(default_factory=list)
-    """Names no card registered a handler for."""
+    """Names no card registered a handler for, and ``OP_REGION_DETECTION_`` names that are no profile field."""
+    no_profile: list[str] = field(default_factory=list)
+    """Item text names set while no region profile was: there is no profile to hold them."""
 
 
 def _wanted(
@@ -115,6 +118,40 @@ def _check(section: str, names: Mapping[str, ServerField], values: Mapping[str, 
         raise ImportRefusedError([(tuple(names), 'a value cannot be read')]) from None
 
 
+def _documents(
+    values: Mapping[str, str], chosen: Mapping[str, Handler], region: bool, report: Report
+) -> profile_documents.Documents | None:
+    """The region profile and pack documents the handled values ask for, or ``None`` when they ask for none. A name
+    that is no profile field, or an item text value with no profile to hold it, goes on the report."""
+    kinds = {h.kind for h in chosen.values() if isinstance(h, ProfileDocument)}
+    handled = {
+        n: v
+        for n, v in values.items()
+        if (n in chosen and isinstance(chosen[n], ProfileDocument))
+        or (region and n.startswith(profile_documents.REGION_PREFIX))
+    }
+    if not handled:
+        return None
+    documents = profile_documents.documents_of(handled)
+    report.unhandled = sorted([*report.unhandled, *documents.unknown])
+    report.no_profile.extend(documents.unused)
+    if 'region_profile' not in kinds:
+        documents = replace(documents, profile=None)
+    return documents if documents.profile is not None or documents.packs else None
+
+
+def _write_documents(
+    session: Session, documents: profile_documents.Documents, report: Report
+) -> None:
+    """Create the documents in every project that lacks them; the names go on the report as imported or kept."""
+    projects = [p.id for p in projects_repo.list_projects_sync(session)]
+    wrote = profile_documents.write_to_projects(projects, documents)
+    names = [*documents.profile_names, *documents.pack_names]
+    (report.imported if wrote else report.kept).extend(
+        n for n in names if n not in documents.unused
+    )
+
+
 def import_values(
     session: Session, values: Mapping[str, str], *, handlers: Mapping[str, Handler] | None = None
 ) -> Report:
@@ -123,7 +160,18 @@ def import_values(
     ``session`` is inside a deployment transaction. The values are checked first, all of them, so a refusal leaves
     the database as it was."""
     chosen = registered() if handlers is None else handlers
-    report = Report(unhandled=sorted(n for n in values if n not in chosen and values[n].strip()))
+    region = any(
+        isinstance(h, ProfileDocument) and h.kind == 'region_profile' for h in chosen.values()
+    )
+    report = Report(
+        unhandled=sorted(
+            n
+            for n in values
+            if n not in chosen
+            and values[n].strip()
+            and not (region and n.startswith(profile_documents.REGION_PREFIX))
+        )
+    )
     by_section = _wanted(values, chosen)
     problems: list[tuple[tuple[str, ...], str]] = []
     built: dict[str, BaseModel] = {}
@@ -137,6 +185,11 @@ def import_values(
     except project_features.FeaturesRefusedError as exc:
         problems.extend(exc.problems)
         features = None
+    try:
+        documents = _documents(values, chosen, region, report)
+    except profile_documents.DocumentsRefusedError as exc:
+        problems.extend(exc.problems)
+        documents = None
     if problems:
         raise ImportRefusedError(problems)
     written: set[str] = set()
@@ -162,6 +215,8 @@ def import_values(
         raise ImportRefusedError([(tuple(n for ns in by_section.values() for n in ns), msg)])
     for section, names in by_section.items():
         (report.imported if section in written else report.kept).extend(sorted(names))
+    if documents is not None:
+        _write_documents(session, documents, report)
     if features is not None:
         project_names = sorted(
             n

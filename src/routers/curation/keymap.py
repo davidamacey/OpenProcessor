@@ -90,8 +90,8 @@ async def _classes_payload() -> list[dict[str, Any]]:
 
 def _region_profile_available() -> bool:
     """The canonical resolver (B3): a config-store activation wins, but
-    with none recorded this also picks up an env-registered default
-    profile (``OP_REGION_PROFILE_PATH``) -- reading the store's
+    with none recorded this also picks up a code-registered default
+    profile -- reading the store's
     ``active_profile`` directly missed that case entirely."""
     from src.services.detection.profile_registry import get_active_region_profile
 

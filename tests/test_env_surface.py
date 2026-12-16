@@ -168,7 +168,7 @@ def _settings_fields() -> set[str]:
 def _from_env_derived_vars() -> set[str]:
     derived = set()
     for f in fields(DetectionProfile):
-        for prefix in ('OP_INGEST_PRIMARY_', 'OP_INGEST_SECONDARY_', 'OP_REGION_DETECTION_'):
+        for prefix in ('OP_INGEST_PRIMARY_', 'OP_INGEST_SECONDARY_'):
             derived.add(f'{prefix}{f.name.upper()}')
     for f in fields(BakeoffProfile):
         derived.add(f'OP_BAKEOFF_PROFILE_{f.name.upper()}')

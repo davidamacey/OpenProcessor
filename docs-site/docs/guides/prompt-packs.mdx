@@ -62,8 +62,7 @@ Examples assume `API=http://localhost:4603`, project `cars` and a base of
 - **Reply keys.** The worker parses the model's JSON reply, so the text must name the keys
   the call needs (for example `is_region` and `confidence` for `region_verify`).
   `GET .../prompt_packs/schema` lists them per field.
-- **Sources.** `builtin` (shipped generic packs, with a starter `proposal_denylist`), `file`
-  (`OP_PROMPT_PACK_PATH` / `OP_PROMPT_PACK_PATHS`, comma separated), `template`
+- **Sources.** `builtin` (shipped generic packs, with a starter `proposal_denylist`), `template`
   (`examples/prompt_packs/`) and `stored` (saved in the project). Only `stored` packs are
   editable; clone the others.
 - **Revisions and activation.** Every save is a new numbered revision. One pack is active per

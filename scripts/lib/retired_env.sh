@@ -120,11 +120,28 @@ RETIRED_MOVED_ENV=(
     'OP_NEW_CLASS_GENERIC_TERMS|Project settings > Features > Too-general class names'
     'OP_NEW_CLASS_NON_OBJECT_TERMS|Project settings > Features > Names that are not an object'
     'OP_PROBE_ACTIONABLE_MIN_CONFIDENCE|Project settings > Features > Confidence to offer the model class'
+    'OP_REGION_PROFILE|Region profiles > the profile deployment-default'
+    'OP_REGION_PROFILE_PATH|Region profiles > the profile deployment-default'
+    'OP_ITEM_TEXT_ENABLED|Region profiles > Item text'
+    'OP_ITEM_TEXT_MIN_CONFIDENCE|Region profiles > Item text'
+    'OP_PROMPT_PACK_PATH|the Prompt packs screen'
+    'OP_PROMPT_PACK_PATHS|the Prompt packs screen'
+)
+
+# Moved names that are a pattern: every name that starts with the prefix is moved (PREFIX|where it lives now). The
+# exact names above and the renamed or stripped lists are handled first, so a name in both is treated there.
+RETIRED_MOVED_ENV_PREFIXES=(
+    'OP_REGION_DETECTION_|Region profiles > the profile deployment-default'
 )
 
 # Secrets that were environment values: each entry is NAME|secret file under secrets/|the variable that replaces
 # it. The upgrade writes the value to the file (mode 600, never printed) and removes the line from .env.
 RETIRED_SECRET_ENV=()
+
+# _retired_env_prefixed FILE PREFIX: the names the file assigns that start with PREFIX, one per line.
+_retired_env_prefixed() {
+    awk -v p="$2" '{ i = index($0, "=") } i > 1 && index(substr($0, 1, i - 1), p) == 1 { print substr($0, 1, i - 1) }' "$1" | sort -u
+}
 
 _retired_env_has() { # FILE NAME: the file assigns NAME (a commented line does not)
     awk -v k="$2" '{ i = index($0, "=") } i > 1 && substr($0, 1, i - 1) == k { f = 1 } END { exit !f }' "$1"
@@ -210,6 +227,9 @@ migrate_retired_env() {
     for entry in ${RETIRED_MOVED_ENV[@]+"${RETIRED_MOVED_ENV[@]}"} ${RETIRED_SECRET_ENV[@]+"${RETIRED_SECRET_ENV[@]}"}; do
         _retired_env_has "$file" "${entry%%|*}" && need=1
     done
+    for entry in ${RETIRED_MOVED_ENV_PREFIXES[@]+"${RETIRED_MOVED_ENV_PREFIXES[@]}"}; do
+        [[ -n "$(_retired_env_prefixed "$file" "${entry%%|*}")" ]] && need=1
+    done
     ((need == 1)) || return 0
     if [[ "$dry" == --dry-run ]]; then
         echo "DRY: would upgrade ${file}: rename the Triton-era names, remove the retired ones, move the settings that now live in the app and the secrets, keep ${file}.pre-0.8.0" >&2
@@ -248,6 +268,14 @@ migrate_retired_env() {
         _retired_env_move_value "$tmp" "$name"
         _retired_env_drop "$tmp" "$name"
         echo "[INFO] ${file}: ${name} now lives in ${entry#*|}; your value is imported" >&2
+    done
+    for entry in ${RETIRED_MOVED_ENV_PREFIXES[@]+"${RETIRED_MOVED_ENV_PREFIXES[@]}"}; do
+        while IFS= read -r name; do
+            [[ -n "$name" ]] || continue
+            _retired_env_move_value "$tmp" "$name"
+            _retired_env_drop "$tmp" "$name"
+            echo "[INFO] ${file}: ${name} now lives in ${entry#*|}; your value is imported" >&2
+        done < <(_retired_env_prefixed "$tmp" "${entry%%|*}")
     done
     for entry in ${RETIRED_SECRET_ENV[@]+"${RETIRED_SECRET_ENV[@]}"}; do
         name="${entry%%|*}"
@@ -294,6 +322,14 @@ refuse_retired_env() {
             echo "[ERROR] ${name} now lives in ${entry#*|}: delete the line from ${file}, or run ./openprocessor upgrade, which imports your value" >&2
             found=1
         fi
+    done
+    for entry in ${RETIRED_MOVED_ENV_PREFIXES[@]+"${RETIRED_MOVED_ENV_PREFIXES[@]}"}; do
+        [[ "$skip" == --migratable-ok ]] && continue
+        while IFS= read -r name; do
+            [[ -n "$name" ]] || continue
+            echo "[ERROR] ${name} now lives in ${entry#*|}: delete the line from ${file}, or run ./openprocessor upgrade, which imports your value" >&2
+            found=1
+        done < <(_retired_env_prefixed "$file" "${entry%%|*}")
     done
     for entry in ${RETIRED_SECRET_ENV[@]+"${RETIRED_SECRET_ENV[@]}"}; do
         name="${entry%%|*}"

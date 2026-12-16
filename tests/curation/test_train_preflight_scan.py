@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pytest
 
+from src.config import DetectionProfile
 from src.services.detection import profile_registry
 from src.services.training.preflight_scan import scan_export_labels
 
@@ -21,10 +22,10 @@ def region_class_env(monkeypatch: pytest.MonkeyPatch):
     """Activate a region profile whose region_class_name is 'license_plate'
     -- the pairing scan is 'not applicable' (region_boxes stays 0) without
     an active profile naming a region class."""
-    monkeypatch.setenv(
-        f'{profile_registry.REGION_DETECTION_ENV_PREFIX}REGION_CLASS_NAME', 'license_plate'
-    )
     profile_registry._reset_registry_for_tests()
+    profile_registry.register_profile(
+        DetectionProfile(name='region', region_class_name='license_plate'), default=True
+    )
     yield
     profile_registry._reset_registry_for_tests()
 
@@ -134,10 +135,10 @@ def test_scan_region_pairing_follows_a_differently_named_profile(
         ['0 0.5 0.5 0.6 0.6', '1 0.5 0.5 0.1 0.05'],
     )
 
-    monkeypatch.setenv(
-        f'{profile_registry.REGION_DETECTION_ENV_PREFIX}REGION_CLASS_NAME', 'widget_label'
-    )
     profile_registry._reset_registry_for_tests()
+    profile_registry.register_profile(
+        DetectionProfile(name='region', region_class_name='widget_label'), default=True
+    )
     try:
         result = scan_export_labels(export_dir)
         assert result.region_boxes == 1

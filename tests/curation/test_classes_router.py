@@ -240,13 +240,13 @@ def test_region_class_kind_marking_uses_a_differently_named_profiles_region_clas
     """A deployment with a different region_class_name marks THAT class,
     not 'license_plate' -- proves the lookup isn't secretly hardcoded to
     the example's name."""
+    from src.config import DetectionProfile
     from src.services.detection import profile_registry
 
-    monkeypatch.setenv(f'{profile_registry.REGION_DETECTION_ENV_PREFIX}NAME', 'widget')
-    monkeypatch.setenv(
-        f'{profile_registry.REGION_DETECTION_ENV_PREFIX}REGION_CLASS_NAME', 'widget_label'
-    )
     profile_registry._reset_registry_for_tests()
+    profile_registry.register_profile(
+        DetectionProfile(name='widget', region_class_name='widget_label'), default=True
+    )
     try:
         registry.add('widget_label', group='region')
 

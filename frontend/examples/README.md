@@ -21,8 +21,9 @@ keymap, or hand-declared training cohorts.
 
 ## Enabling an example
 
-1. Configure the matching region profile on the backend (for example
-   OpenProcessor's `OP_REGION_PROFILE_PATH=examples/region_profiles/license_plate.json`).
+1. Create and activate the matching region profile on the backend (for example
+   OpenProcessor's `examples/region_profiles/license_plate.json`, a template of the Region
+   profiles screen).
    The frontend alone cannot enable region features.
 2. Bind-mount the example over the tier-2 path in the running container:
    `/usr/share/nginx/html/annotation-profiles.json`. Or copy it to

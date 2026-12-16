@@ -26,11 +26,14 @@ def client(monkeypatch: pytest.MonkeyPatch) -> Any:
 
 @pytest.fixture
 def profile_env(monkeypatch: pytest.MonkeyPatch) -> Any:
+    from src.config import DetectionProfile
     from src.services.detection import profile_registry
 
     def _activate(text_reader: str) -> None:
-        monkeypatch.setenv('OP_REGION_DETECTION_TEXT_READER', text_reader)
         profile_registry._reset_registry_for_tests()
+        profile_registry.register_profile(
+            DetectionProfile(name='region', text_reader=text_reader), default=True
+        )
 
     yield _activate
     profile_registry._reset_registry_for_tests()

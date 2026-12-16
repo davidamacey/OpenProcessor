@@ -74,9 +74,6 @@ def test_startup_refuses_a_malformed_ceiling(monkeypatch: pytest.MonkeyPatch) ->
     monkeypatch.setattr('src.config.retired_env.reject_retired_env', lambda: None)
     monkeypatch.setattr('src.clients.photo_path.require_front_settings', lambda: None)
     monkeypatch.setattr('src.config.faces.faces_enabled', lambda: True)
-    monkeypatch.setattr(
-        'src.services.detection.profile_registry.ensure_env_region_profile', lambda: None
-    )
     monkeypatch.setenv('OP_PLATE_TEXT_MAX_MODE', 'keyed')
     with pytest.raises(EnvError, match='OP_PLATE_TEXT_MAX_MODE'):
         lifespan._preflight()

@@ -131,8 +131,8 @@ async def check_activation_pair_in_target_context(
             )
         else:
             # the pack axis will NOT be copied -- the target
-            # keeps running its OWN fallback pack (env/file default)
-            # after the clone, not the source's env/file pack. Validate
+            # keeps running its OWN fallback pack (the built-in default)
+            # after the clone, not the source's pack. Validate
             # the cloned profile against THAT pack, bound to the target
             # (this function already runs inside `bind_project
             # (target_record)`), or the gate validates a pairing that

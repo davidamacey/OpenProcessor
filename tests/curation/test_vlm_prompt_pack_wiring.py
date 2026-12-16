@@ -70,22 +70,13 @@ def test_pipeline_class_catalog_uses_resolved_pack(monkeypatch: pytest.MonkeyPat
     assert 'resolve_pack(' in src
 
 
-def test_get_vlm_labeler_selects_and_caches_per_pack_name(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_get_vlm_labeler_selects_and_caches_per_pack_name() -> None:
     """Selection is by pack name, one cached labeler per pack; the default
-    (no name) is the OP_PROMPT_PACK_PATH pack; unknown names raise."""
-    from dataclasses import replace
-
-    from src.config.curation import CurationConfig
+    (no name) is the active pack; unknown names raise."""
+    from curation.auto_label_fixtures import store_packs
     from src.services.labeling.vlm_prompts import GENERIC_ITEM_PACK
 
-    default_path = tmp_path / 'default.json'
-    extra_path = tmp_path / 'extra.json'
-    default_path.write_text(json.dumps(replace(GENERIC_ITEM_PACK, name='pallet_v1').to_dict()))
-    extra_path.write_text(json.dumps(replace(GENERIC_ITEM_PACK, name='food_v2').to_dict()))
-    cfg = CurationConfig(prompt_pack_path=default_path, prompt_pack_paths=(extra_path,))
-    monkeypatch.setattr('src.config.curation_accessors.get_curation_config', lambda: cfg)
+    store_packs('pallet_v1', 'food_v2')
 
     assert vlm_mod.get_vlm_labeler(usage_source=None)._pack.name == 'pallet_v1'
     food = vlm_mod.get_vlm_labeler('food_v2', usage_source=None)

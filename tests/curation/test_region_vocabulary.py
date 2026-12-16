@@ -16,6 +16,7 @@ import pytest
 from _region_profile_fixture import (
     EXAMPLE_LICENSE_PLATE_PROFILE_PATH,
     REFERENCE_REGION_DETECTOR_MODEL,
+    register_example_profile,
 )
 from fastapi.testclient import TestClient
 
@@ -72,9 +73,7 @@ def test_regions_vocabulary_reflects_the_active_profile(
 ) -> None:
     from src.services.detection import profile_registry
 
-    monkeypatch.setenv('OP_REGION_PROFILE_PATH', EXAMPLE_LICENSE_PLATE_PROFILE_PATH)
-    monkeypatch.setenv('OP_REGION_DETECTION_DETECTOR_MODEL', REFERENCE_REGION_DETECTOR_MODEL)
-    profile_registry._reset_registry_for_tests()
+    register_example_profile(detector_model=REFERENCE_REGION_DETECTOR_MODEL)
     try:
         resp = client.get('/curation/projects/default/regions/vocabulary')
         assert resp.status_code == 200, resp.text
@@ -100,8 +99,7 @@ def test_region_profile_summary_serves_both_display_names(
     from served names, never from its own word list."""
     from src.services.detection import profile_registry
 
-    monkeypatch.setenv('OP_REGION_PROFILE_PATH', EXAMPLE_LICENSE_PLATE_PROFILE_PATH)
-    profile_registry._reset_registry_for_tests()
+    register_example_profile()
     try:
         resp = client.get('/curation/projects/default/regions/vocabulary')
         assert resp.status_code == 200, resp.text
@@ -121,10 +119,9 @@ def test_region_profile_summary_serves_max_boxes_per_write_limit(
     import src.config.curation_accessors as curation_config_mod
     from src.services.detection import profile_registry
 
-    monkeypatch.setenv('OP_REGION_PROFILE_PATH', EXAMPLE_LICENSE_PLATE_PROFILE_PATH)
+    register_example_profile()
     monkeypatch.setenv('OP_REGION_MAX_BOXES_PER_WRITE', '30')
     curation_config_mod.base_curation_config.cache_clear()
-    profile_registry._reset_registry_for_tests()
     try:
         resp = client.get('/curation/projects/default/regions/vocabulary')
         assert resp.status_code == 200, resp.text
@@ -143,9 +140,7 @@ def test_regions_vocabulary_env_configured_detector_reflected(
     vocabulary follows, proving nothing is hardcoded."""
     from src.services.detection import profile_registry
 
-    monkeypatch.setenv('OP_REGION_PROFILE_PATH', EXAMPLE_LICENSE_PLATE_PROFILE_PATH)
-    monkeypatch.setenv('OP_REGION_DETECTION_DETECTOR_MODEL', 'my_custom_region_yolo')
-    profile_registry._reset_registry_for_tests()
+    register_example_profile(detector_model='my_custom_region_yolo')
     try:
         resp = client.get('/curation/projects/default/regions/vocabulary')
         assert resp.status_code == 200, resp.text
@@ -205,8 +200,7 @@ def test_review_tabs_regions_label_uses_the_active_profiles_display_name(
     the 'regions' tab's label, not the generic fallback."""
     from src.services.detection import profile_registry
 
-    monkeypatch.setenv('OP_REGION_PROFILE_PATH', EXAMPLE_LICENSE_PLATE_PROFILE_PATH)
-    profile_registry._reset_registry_for_tests()
+    register_example_profile()
     try:
         resp = client.get('/curation/projects/default/review/tabs')
         assert resp.status_code == 200, resp.text
@@ -337,10 +331,7 @@ def text_free_profile(monkeypatch: pytest.MonkeyPatch) -> Any:
     """The example profile switched to text-free, with the text hint off."""
     from src.services.detection import profile_registry
 
-    monkeypatch.setenv('OP_REGION_PROFILE_PATH', EXAMPLE_LICENSE_PLATE_PROFILE_PATH)
-    monkeypatch.setenv('OP_REGION_DETECTION_TEXT_READER', 'none')
-    monkeypatch.setenv('OP_REGION_DETECTION_TEXT_HINT_ENABLED', 'false')
-    profile_registry._reset_registry_for_tests()
+    register_example_profile(text_reader='none', text_hint_enabled=False)
     yield
     profile_registry._reset_registry_for_tests()
 
@@ -376,8 +367,7 @@ def test_regions_vocabulary_segmenter_only_profile_lists_no_detector(
     from src.services.detection import profile_registry
 
     # The plate example now ships a detector; the wheel example is the segmenter-only one.
-    monkeypatch.setenv('OP_REGION_PROFILE_PATH', VEHICLE_WHEEL_PROFILE_PATH)
-    profile_registry._reset_registry_for_tests()
+    register_example_profile(VEHICLE_WHEEL_PROFILE_PATH)
     try:
         body = client.get('/curation/projects/default/regions/vocabulary').json()
         assert 'detector' not in {d['role'] for d in body['detectors']}

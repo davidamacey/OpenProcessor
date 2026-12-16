@@ -48,6 +48,7 @@ def _print(report: Report) -> None:
         ('imported', report.imported),
         ('kept (the app already has a value)', report.kept),
         ('skipped (not a moved setting)', report.unhandled),
+        ('skipped (no region profile in the environment to hold it)', report.no_profile),
     ):
         if names:
             print(f'{label}: {", ".join(names)}')

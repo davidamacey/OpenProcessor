@@ -109,11 +109,6 @@ def world(monkeypatch: pytest.MonkeyPatch) -> Iterator[World]:
     patches: list[tuple[str, str, Any]] = [
         ('src.config.retired_env', 'reject_retired_env', _sync_step(w, 'retired_env')),
         (
-            'src.services.detection.profile_registry',
-            'ensure_env_region_profile',
-            _sync_step(w, 'region_profile'),
-        ),
-        (
             'src.services.projects.bootstrap',
             'startup_bootstrap_project_registry_safe',
             _async_step(w, 'project_registry_bootstrap'),
@@ -174,7 +169,6 @@ def _run_lifespan(body=None) -> FastAPI:
 
 EXPECTED_STARTUP = [
     'retired_env',
-    'region_profile',
     'pool_created:4x64',
     'pool_initialize',
     'core_library',
@@ -311,8 +305,8 @@ def test_a_failing_cpu_pool_shutdown_is_logged_by_step_and_skips_nothing(
 
 
 def test_startup_failures_before_serving_propagate(world: World) -> None:
-    world.fail = {'region_profile'}
-    with pytest.raises(RuntimeError, match='region_profile failed'):
+    world.fail = {'retired_env'}
+    with pytest.raises(RuntimeError, match='retired_env failed'):
         _run_lifespan()
     assert 'pool_created:4x64' not in world.events
 

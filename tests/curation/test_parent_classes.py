@@ -24,12 +24,18 @@ PROJECT = uuid.UUID('01a1f653-62b8-76b4-966a-c935b412020a')
 
 @pytest.fixture
 def profile_env(monkeypatch: pytest.MonkeyPatch) -> Any:
+    from src.config import DetectionProfile
     from src.services.detection import profile_registry
 
     def _activate(parent_classes: str) -> None:
-        monkeypatch.setenv('OP_REGION_DETECTION_NAME', 'wheel')
-        monkeypatch.setenv('OP_REGION_DETECTION_PARENT_CLASSES', parent_classes)
         profile_registry._reset_registry_for_tests()
+        profile_registry.register_profile(
+            DetectionProfile(
+                name='wheel',
+                parent_classes=frozenset(p.strip() for p in parent_classes.split(',') if p.strip()),
+            ),
+            default=True,
+        )
 
     yield _activate
     profile_registry._reset_registry_for_tests()

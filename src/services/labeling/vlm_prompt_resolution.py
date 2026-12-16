@@ -1,5 +1,6 @@
-"""Prompt-pack *resolution*: default/active pack selection, file-override
-loading, and the config-store integration (activation pinning, §3.6/§3.7).
+"""Prompt-pack *resolution*: default/active pack selection and the config-store
+integration (activation pinning, §3.6/§3.7). The packs are the built-in ones and the
+stored documents; no pack is read from a file.
 
 Split out of ``vlm_prompts.py`` (which stays domain-shape-only: the
 ``PromptPack`` dataclass and the built-in example packs) to stay under the
@@ -12,8 +13,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from src.core.logging import get_logger
 
@@ -22,7 +22,7 @@ from src.core.logging import get_logger
 # src.services.labeling.vlm_prompts import PromptPack, ...` here is a
 # circular import in a cold interpreter -- `vlm_prompts.py` imports this
 # module back (for its re-export block) AFTER defining `PromptPack`/
-# `BUILT_IN_PACKS`/`_BUILT_IN_NAMES`, so whichever module is imported
+# `BUILT_IN_PACKS`, so whichever module is imported
 # FIRST works, but importing this module before `vlm_prompts` raises
 # ImportError on the half-initialized `vlm_prompts` module (nothing
 # imports this module first today, so this was latent, not yet
@@ -36,105 +36,35 @@ if TYPE_CHECKING:
 
 logger = get_logger(__name__)
 
-_PACK_FILE_CACHE: dict[str, tuple[int, PromptPack]] = {}
 
-
-def _load_pack_file(path: Path) -> PromptPack | None:
-    """Load a pack file, cached on ``(path, mtime)``; ``None`` (with a
-    logged warning) when the file is missing or malformed."""
-    try:
-        mtime = path.stat().st_mtime_ns
-    except OSError:
-        logger.warning('prompt_pack_path_missing', path=str(path))
-        return None
-    cached = _PACK_FILE_CACHE.get(str(path))
-    if cached is not None and cached[0] == mtime:
-        return cached[1]
-    from src.services.labeling.vlm_prompts import PromptPack
-
-    try:
-        pack = PromptPack.from_json(path)
-    except (OSError, TypeError, ValueError) as exc:  # unreadable file, bad JSON, missing field
-        logger.warning('prompt_pack_load_failed', path=str(path), error=str(exc))
-        return None
-    _PACK_FILE_CACHE[str(path)] = (mtime, pack)
-    return pack
-
-
-def _config(cfg: Any | None) -> Any:
-    if cfg is None:
-        from src.config.curation_accessors import get_curation_config
-
-        return get_curation_config()
-    return cfg
-
-
-def resolve_prompt_pack(cfg: Any | None = None) -> PromptPack:
-    """Resolve the *default* :class:`PromptPack` for this process.
-
-    Mirrors the ``CurationConfig``-driven resolution
-    ``get_curation_config()`` establishes for index names / paths (see
-    ``docs/design/curation_design_rationale.md`` §2.1): a deployment
-    points ``OP_PROMPT_PACK_PATH`` at its own JSON pack (pallets, food
-    items, ...) instead of forking any code. Never raises -- a missing
-    path, a missing file, or a malformed/incomplete pack all fall back to
-    :data:`GENERIC_ITEM_PACK` with a logged warning, so a bad deployment
-    config degrades the labeling vocabulary rather than crashing the
-    process. Additional selectable packs (``OP_PROMPT_PACK_PATHS``) are
-    listed by :func:`available_prompt_packs`.
-
-    Args:
-        cfg: A :class:`~src.config.curation.CurationConfig` instance, or
-            ``None`` to use the process-wide default
-            (``get_curation_config()``).
-    """
+def resolve_prompt_pack() -> PromptPack:
+    """The *default* :class:`PromptPack`: the built-in generic pack, which every project uses
+    until it activates a stored pack (a deployment's own pack is a stored document; the upgrade
+    imports the file packs a 0.7.0 install named in the environment)."""
     from src.services.labeling.vlm_prompts import GENERIC_ITEM_PACK
 
-    path = getattr(_config(cfg), 'prompt_pack_path', None)
-    if path is None:
-        return GENERIC_ITEM_PACK
-    pack = _load_pack_file(Path(path))
-    return pack if pack is not None else GENERIC_ITEM_PACK
+    return GENERIC_ITEM_PACK
 
 
-def registered_prompt_packs(cfg: Any | None = None) -> dict[str, PromptPack]:
-    """The built-in packs and the loadable file packs, keyed by ``name`` (no stored packs)."""
-    from src.services.labeling.vlm_prompts import _BUILT_IN_NAMES, BUILT_IN_PACKS
+def registered_prompt_packs() -> dict[str, PromptPack]:
+    """The built-in packs, keyed by ``name`` (no stored packs)."""
+    from src.services.labeling.vlm_prompts import BUILT_IN_PACKS
 
-    config = _config(cfg)
-    packs: dict[str, PromptPack] = {p.name: p for p in BUILT_IN_PACKS}
-    default = resolve_prompt_pack(config)
-    for path in getattr(config, 'prompt_pack_paths', ()) or ():
-        pack = _load_pack_file(Path(path))
-        if pack is None:
-            continue
-        if pack.name in packs and pack.name not in _BUILT_IN_NAMES:
-            logger.warning('prompt_pack_name_collision', name=pack.name, path=str(path))
-            continue
-        packs[pack.name] = pack
-    packs[default.name] = default
-    return packs
+    return {p.name: p for p in BUILT_IN_PACKS}
 
 
-def available_prompt_packs(cfg: Any | None = None) -> dict[str, PromptPack]:
+def available_prompt_packs() -> dict[str, PromptPack]:
     """Every selectable pack, keyed by ``name``.
 
     Always includes the built-in packs (:data:`GENERIC_ITEM_PACK`, and the
-    text-free :data:`GENERIC_REGION_PACK`), plus each
-    loadable file in ``OP_PROMPT_PACK_PATHS``, the default
-    ``OP_PROMPT_PACK_PATH`` pack, and every stored pack in the bound
+    text-free :data:`GENERIC_REGION_PACK`) and every stored pack in the bound
     project's config-store snapshot (empty until a pack is stored, or
     on any process whose snapshot hasn't refreshed yet -- callers that
     need the latest cross-process state should
-    ``await store.ensure_fresh(...)`` first). Unloadable files are
-    skipped with a logged warning (same degrade-not-crash contract as
-    :func:`resolve_prompt_pack`). On a name collision: stored packs
-    cannot collide by construction (name uniqueness is enforced at
-    save-time); a file/default pack colliding with a built-in name
-    is skipped; otherwise the default pack wins, then the earlier
-    ``OP_PROMPT_PACK_PATHS`` entry.
+    ``await store.ensure_fresh(...)`` first). Stored packs cannot collide
+    with each other by construction (name uniqueness is enforced at save-time).
     """
-    packs = registered_prompt_packs(cfg)
+    packs = registered_prompt_packs()
     packs.update(_stored_packs())
     return packs
 
@@ -143,8 +73,7 @@ def _stored_packs() -> dict[str, PromptPack]:
     """The bound project's stored packs from the process-local config-store
     snapshot (no I/O -- this reads whatever the last ``refresh``/
     ``ensure_fresh`` cached). Malformed stored bodies are skipped with a
-    logged warning rather than raised, same degrade-not-crash contract as
-    the file-pack loaders."""
+    logged warning rather than raised, the degrade-not-crash contract."""
     from src.services.config_store import get_config_store
     from src.services.labeling.vlm_prompts import PromptPack
 
@@ -158,11 +87,9 @@ def _stored_packs() -> dict[str, PromptPack]:
     return packs
 
 
-def active_prompt_pack(cfg: Any | None = None) -> PromptPack:
+def active_prompt_pack() -> PromptPack:
     """The config-store's *active* pack (§3.6) if one is activated and
-    still present, else the env/file process default
-    (:func:`resolve_prompt_pack`) -- unchanged behavior for a deployment
-    that never activates anything through the store.
+    still present, else the built-in default (:func:`resolve_prompt_pack`).
     """
     from src.services.config_store import get_config_store
 
@@ -170,9 +97,9 @@ def active_prompt_pack(cfg: Any | None = None) -> PromptPack:
     ref = snapshot.active_pack
     # 'off' has no meaning for a required axis (the VLM always needs some
     # pack) -- treat it the same as "never activated": fall back to the
-    # env/file default, same as clearing a legacy settings override did.
+    # built-in default, same as clearing a legacy settings override did.
     if ref is None or ref == 'off':
-        return resolve_prompt_pack(cfg)
+        return resolve_prompt_pack()
     name, revision = ref
     # B1 fix: serve the pinned-at-activation revision, not `<name>`'s
     # current doc -- a PUT must not go live until a re-activate.
@@ -188,7 +115,7 @@ def active_prompt_pack(cfg: Any | None = None) -> PromptPack:
             # pinned body must not fail open to the unvalidated current
             # doc below either -- same reasoning as the missing-copy
             # case right after this block.
-            return resolve_prompt_pack(cfg)
+            return resolve_prompt_pack()
     if revision is not None:
         # N5 fix: the ref names a specific activated revision, but there
         # is no pinned copy for it (`_resolve_active_body` hit a genuine
@@ -198,23 +125,21 @@ def active_prompt_pack(cfg: Any | None = None) -> PromptPack:
         # `name`'s CURRENT, unvalidated doc under the active name --
         # exactly the B1 failure class this store exists to prevent.
         # Only reuse the current doc when it genuinely IS that same
-        # revision (nothing lost); otherwise fail closed to the env/file
+        # revision (nothing lost); otherwise fail closed to the built-in
         # default and log loudly, since this should not happen in
         # steady state.
         stored_current = snapshot.packs.get(name)
         if stored_current is not None and stored_current.revision == revision:
-            pack = available_prompt_packs(cfg).get(name)
+            pack = available_prompt_packs().get(name)
             if pack is not None:
                 return pack
         logger.error('active_prompt_pack_pinned_body_missing', name=name, revision=revision)
-        return resolve_prompt_pack(cfg)
-    pack = available_prompt_packs(cfg).get(name)
-    return pack if pack is not None else resolve_prompt_pack(cfg)
+        return resolve_prompt_pack()
+    pack = available_prompt_packs().get(name)
+    return pack if pack is not None else resolve_prompt_pack()
 
 
-def get_prompt_pack(
-    name: str, cfg: Any | None = None, *, revision: int | None = None
-) -> PromptPack | None:
+def get_prompt_pack(name: str, *, revision: int | None = None) -> PromptPack | None:
     """The selectable pack called ``name``, or ``None`` if not configured.
 
     ``revision=<N>``: the *current* stored revision if it matches, else
@@ -261,8 +186,8 @@ def get_prompt_pack(
 
     ref = get_config_store().current.active_pack
     if isinstance(ref, tuple) and ref[0] == name:
-        return active_prompt_pack(cfg)
-    return available_prompt_packs(cfg).get(name)
+        return active_prompt_pack()
+    return available_prompt_packs().get(name)
 
 
 def prompt_pack_stamp(pack: PromptPack, *, revision: int | None = None) -> str:
@@ -282,7 +207,7 @@ def prompt_pack_stamp(pack: PromptPack, *, revision: int | None = None) -> str:
        sites, which never resolve a revision independently of the store's
        own active ref), the stamp falls back to matching ``pack`` against
        the store's currently *activated* pack, unchanged from before this
-       fix. Otherwise (a file/built-in pack, or a name the store has no
+       fix. Otherwise (a built-in pack, or a name the store has no
        revision for) a content hash distinguishes two edits of the same
        name.
     """

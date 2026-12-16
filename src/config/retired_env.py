@@ -28,7 +28,7 @@ import os
 import sys
 from typing import Final
 
-from src.config.env import env_is_set
+from src.config.env import env_is_set, env_names_with_prefix
 
 
 EX_CONFIG: Final = os.EX_CONFIG
@@ -42,6 +42,8 @@ _DETECTOR_OUTPUT_REMOVED = (
     f'{_REMOVED} every detector answers fused rows; the suppression is set per model on the '
     'model routes'
 )
+REGION_DETECTION_PREFIX: Final = 'OP_REGION_DETECTION_'
+REGION_PROFILE_WHERE: Final = 'Region profiles > the profile deployment-default'
 RETIRED_ENV: dict[str, str] = {
     'OP_INGEST_PRIMARY_DETECTOR_OUTPUT': _DETECTOR_OUTPUT_REMOVED,
     'OP_INGEST_SECONDARY_DETECTOR_OUTPUT': _DETECTOR_OUTPUT_REMOVED,
@@ -167,7 +169,30 @@ RETIRED_ENV: dict[str, str] = {
             'OP_PROBE_ACTIONABLE_MIN_CONFIDENCE': 'Project settings > Features > Confidence to offer the model class',
         }.items()
     },
+    # The region profile, its item text settings and the prompt packs are documents of each project (plan 25 card
+    # E9a); the upgrade imports a 0.7.0 profile as the document deployment-default and the pack files as packs.
+    **{
+        name: f'{_REMOVED} it is a setting of each project now: {where}; the upgrade imported your value'
+        for name, where in {
+            'OP_REGION_PROFILE': REGION_PROFILE_WHERE,
+            'OP_REGION_PROFILE_PATH': REGION_PROFILE_WHERE,
+            'OP_ITEM_TEXT_ENABLED': 'Region profiles > Item text',
+            'OP_ITEM_TEXT_MIN_CONFIDENCE': 'Region profiles > Item text',
+            'OP_PROMPT_PACK_PATH': 'the Prompt packs screen',
+            'OP_PROMPT_PACK_PATHS': 'the Prompt packs screen',
+        }.items()
+    },
 }
+
+RETIRED_ENV_PREFIXES: dict[str, str] = {
+    REGION_DETECTION_PREFIX: (
+        f'{_REMOVED} every field of the region profile is a setting of each project now: '
+        f'{REGION_PROFILE_WHERE}; the upgrade imported your values'
+    ),
+}
+"""A name that starts with a key is retired, whatever follows: the ``OP_REGION_DETECTION_<FIELD>`` of every
+profile field. The exact names above (a rename, a removal) take precedence. The Rust server's contract file lists
+exact names only, so a prefix is refused by the Python process alone."""
 
 
 def reject_retired_env() -> None:
@@ -176,13 +201,21 @@ def reject_retired_env() -> None:
     Raises ``RuntimeError`` listing every retired name still set and its
     replacement. A no-op when none are set.
     """
-    stale = sorted(name for name in RETIRED_ENV if env_is_set(name))
+    retired = {
+        **{
+            name: replacement
+            for prefix, replacement in RETIRED_ENV_PREFIXES.items()
+            for name in env_names_with_prefix(prefix)
+        },
+        **{name: replacement for name, replacement in RETIRED_ENV.items() if env_is_set(name)},
+    }
+    stale = sorted(retired)
     if not stale:
         return
     renames = '; '.join(
-        f'{name} was {RETIRED_ENV[name]}'
-        if RETIRED_ENV[name].startswith(_REMOVED)
-        else f'{name} was renamed to {RETIRED_ENV[name]}'
+        f'{name} was {retired[name]}'
+        if retired[name].startswith(_REMOVED)
+        else f'{name} was renamed to {retired[name]}'
         for name in stale
     )
     msg = f'retired env var(s) set: {renames}'

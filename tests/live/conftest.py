@@ -388,6 +388,29 @@ def create_project(
     listed = api.get(f'{API_PREFIX}/projects').json()['projects']
     assert next(p for p in listed if p['slug'] == slug)['status'] == 'active', listed
     turn_features_on(api, slug)
+    activate_harness_region_profile(api, slug)
+
+
+HARNESS_REGION_PROFILE = REPO_ROOT / 'docker' / 'test' / 'region_profile.json'
+
+
+def activate_harness_region_profile(api: Any, slug: str) -> None:
+    """Store and activate the harness region profile (``docker/test/region_profile.json``) in the project: the region
+    routes 409 without an active region profile and the text routes need a text-bearing one. It is the project's own
+    document, as the environment's profile no longer exists (plan 25 card E9a)."""
+    url = f'{API_PREFIX}/projects/{slug}/region_profiles'
+    raw = json.loads(HARNESS_REGION_PROFILE.read_text(encoding='utf-8'))
+    name = raw['name']
+    body = {k: v for k, v in raw.items() if k != 'name' and not k.startswith('_')}
+    created = api.post(url, json={'name': name, 'body': body})
+    assert created.status_code in {201, 409}, created.text
+    current = api.get(f'{url}/active')
+    current.raise_for_status()
+    held = current.json()['active']
+    if held is not None and held['name'] == name:
+        return
+    activated = api.post(f'{url}/{name}/activate', json={'expected_active': held})
+    assert activated.status_code == 200, activated.text
 
 
 def turn_features_on(api: Any, slug: str) -> None:
@@ -580,6 +603,7 @@ def _seed_harness(api: Any) -> dict[str, Any]:
     # first assertion-bearing call.
     api.get(f'{PROJECT_PREFIX}/classes').raise_for_status()
     turn_features_on(api, PROJECT_SLUG)
+    activate_harness_region_profile(api, PROJECT_SLUG)
     # A project calls no VLM until it activates one; the harness VLM is the `env` endpoint
     # (OP_VLM_URL in docker/test/compose.yml). The wipe resets the project's record and the data mount, not
     # the activation stored in PostgreSQL, so a later session sends the activation it read.

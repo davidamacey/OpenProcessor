@@ -23,7 +23,6 @@ def neutral_region_profile(monkeypatch: pytest.MonkeyPatch) -> Any:
     """No region profile configured (the OSS neutral default)."""
     from src.services.detection import profile_registry
 
-    monkeypatch.delenv('OP_REGION_PROFILE', raising=False)
     profile_registry._reset_registry_for_tests()
     yield
     profile_registry._reset_registry_for_tests()

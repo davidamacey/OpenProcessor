@@ -349,20 +349,28 @@ carry_ingest_profile() {
 }
 
 carry_env() {
-    local env="${INSTALL_DIR}/.env" old="${INSTALL_DIR}/.env.pre-0.8.0" line key
+    local lib_api="$1" env="${INSTALL_DIR}/.env" old="${INSTALL_DIR}/.env.pre-0.8.0" line key
     [[ -f "$old" ]] || fail ".env.pre-0.8.0 does not exist: the upgrade did not keep the old .env"
     for line in OP_TRITON_PRELOAD "${UP_OLD_ENV[@]%%=*}"; do
         env_has_name "$line" "$old" || fail ".env.pre-0.8.0 has no ${line} line: it is not the old file"
     done
-    for key in OP_TRITON_PRELOAD OP_INGEST_SECONDARY_DETECTOR_OUTPUT OP_TRT_WORKSPACE_GB OP_REGION_DETECTION_IDENTITY_TEXT; do
+    for key in OP_TRITON_PRELOAD OP_INGEST_SECONDARY_DETECTOR_OUTPUT OP_TRT_WORKSPACE_GB OP_REGION_DETECTION_IDENTITY_TEXT OP_REGION_DETECTION_PLATE_TEXT; do
         ! env_has_name "$key" "$env" || fail "the upgraded .env still has ${key}: the upgrade must rename or remove it"
     done
     env_has_name OP_MODEL_PRELOAD "$env" || fail "OP_TRITON_PRELOAD was not renamed to OP_MODEL_PRELOAD in the upgraded .env"
-    [[ "$(env_value OP_REGION_DETECTION_PLATE_TEXT)" == true ]] \
-        || fail "OP_REGION_DETECTION_IDENTITY_TEXT=true was not carried to OP_REGION_DETECTION_PLATE_TEXT=true (found '$(env_value OP_REGION_DETECTION_PLATE_TEXT)')"
+    # OP_REGION_DETECTION_IDENTITY_TEXT is renamed to OP_REGION_DETECTION_PLATE_TEXT, which then moves into the region
+    # profile document the upgrade imports: the check reads the document, not .env.
+    api GET "${lib_api}/region_profiles/deployment-default"
+    expect 200
+    [[ "$(jqb '.body.plate_text')" == true ]] \
+        || fail "OP_REGION_DETECTION_IDENTITY_TEXT=true was not carried into the region profile deployment-default (plate_text is '$(jqb '.body.plate_text')')"
+    api GET "${lib_api}/region_profiles/active"
+    expect 200
+    [[ "$(jqb '.active.name')" == deployment-default ]] \
+        || fail "the region profile deployment-default is not active in the library project (active is '$(jqb '.active.name')')"
     api GET /health
     expect 200
-    ev "OP_TRITON_PRELOAD is OP_MODEL_PRELOAD, OP_REGION_DETECTION_IDENTITY_TEXT is OP_REGION_DETECTION_PLATE_TEXT, the two engine settings are gone, .env.pre-0.8.0 holds the old lines, the stack is healthy"
+    ev "OP_TRITON_PRELOAD is OP_MODEL_PRELOAD, OP_REGION_DETECTION_IDENTITY_TEXT is plate_text of the active region profile deployment-default, the two engine settings are gone, .env.pre-0.8.0 holds the old lines, the stack is healthy"
 }
 
 carry_plate() {
@@ -518,7 +526,7 @@ ph_upgrade_carry() {
     lib="$(st_get upgrade_lib)"
     [[ -n "$lib" ]] || fail "upgrade_seed did not run or did not finish: there is nothing to compare the upgraded install with"
     lib_api="${API_PREFIX}/projects/${lib}"
-    run_check "env: the retired settings are renamed or removed, the stack is healthy" carry_env
+    run_check "env: the retired settings are renamed, removed or imported, the stack is healthy" carry_env "$lib_api"
     run_check "search: the same top results, no re-ingest, no new plate job" carry_search "$lib_api"
     run_check "plates: plate_detector is installed and no plate was read again" carry_plate "$lib_api"
     run_check "share: a link made in 0.7.0 still opens" carry_share "$lib_api"

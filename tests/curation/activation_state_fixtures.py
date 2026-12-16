@@ -30,7 +30,6 @@ def multi_default_registry():
     from src.services.detection import profile_registry
 
     profile_registry._reset_registry_for_tests()
-    profile_registry._ENV_RESOLVED = True
     profile_registry.register_profile(
         DetectionProfile(
             name='multi',

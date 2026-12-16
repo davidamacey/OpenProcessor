@@ -110,7 +110,7 @@ async def _advertised_ids_for_axis(
 #
 # 'detection_profile' is in this set because the detection worker hot-reloads its active
 # profile via the config store's quiesce-and-swap instead of only reading
-# OP_REGION_PROFILE at startup, so a PUT here actually changes what runs.
+# it at startup, so a PUT here actually changes what runs.
 # 'vlm' is the third config-store axis: an endpoint activation per
 # project (``src.services.config_store.vlm_activation``).
 # 'prompt_pack', 'detection_profile' and 'vlm' are special-cased in

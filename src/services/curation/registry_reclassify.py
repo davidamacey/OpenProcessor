@@ -21,7 +21,6 @@ from collections import Counter
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
-from src.config import CurationConfig, get_curation_config
 from src.config.project_context import current_project_id
 from src.core.logging import get_logger
 from src.db.repos.items import lock_items
@@ -134,7 +133,6 @@ async def reclassify_unmatched(
     *,
     registry: ClassRegistryFile,
     pack: PromptPack | None = None,
-    config: CurationConfig | None = None,
     dry_run: bool = True,
 ) -> ReclassifyResult:
     """Promote the unmatched VLM answers whose text now resolves to an active class.
@@ -142,7 +140,6 @@ async def reclassify_unmatched(
     Args:
         registry: Class registry (only non-deprecated classes are targets).
         pack: Prompt pack supplying synonyms; defaults to the active pack.
-        config: Supplies the prompt pack path.
         dry_run: Count the items that would change without writing.
 
     Returns:
@@ -151,8 +148,8 @@ async def reclassify_unmatched(
     from src.services.labeling.vlm_prompts import active_prompt_pack
 
     # The docstring promises the active pack: the config-store-aware resolution, which falls back to
-    # the env/file default itself when nothing is activated.
-    active_pack = pack or active_prompt_pack(config or get_curation_config())
+    # the built-in default itself when nothing is activated.
+    active_pack = pack or active_prompt_pack()
     name_to_id = active_name_to_id(registry)
     result = ReclassifyResult(dry_run=dry_run)
     if not name_to_id:

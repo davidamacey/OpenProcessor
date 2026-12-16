@@ -75,9 +75,6 @@ x-process-env: &process-env
   # A bulk-ingest run in the jobs worker sends its batches to the API over HTTP at this address
   # (as docker-compose.yml sets for the real worker).
   OP_API_LOOPBACK_URL: http://api:8000
-  # Region routes 409 without an active region profile, and the text
-  # routes need a text-bearing one.
-  OP_REGION_PROFILE_PATH: /region_profile.json
   # This harness has no in-compose vLLM to switch (keeps the live
   # guard's local-model routes on their no_local_vlm path).
   OP_LOCAL_VLM_ENDPOINT: ''
@@ -96,7 +93,6 @@ x-api-volumes: &api-volumes
   - ../../src:/app/src:ro
   - ../../scripts:/app/scripts:ro
   - ../../VERSION:/app/VERSION:ro
-  - ./region_profile.json:/region_profile.json:ro
   - ${VERIFY_DATA_DIR:-./verify-data}:/verify-data
   - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
   - ${VERIFY_DATA_DIR:-./verify-data}/secrets/valkey/password:/run/secrets/op_valkey/password:ro
@@ -340,7 +336,6 @@ services:
       - ../../src:/app/src:ro
       - ../../scripts:/app/scripts:ro
       - ../../VERSION:/app/VERSION:ro
-      - ./region_profile.json:/region_profile.json:ro
       # Everything the API is allowed to write lives under one bind mount
       # so the test process can assert on the bytes it produced. The
       # previous ad-hoc harness mounted none of these and every registry
@@ -452,7 +447,6 @@ services:
       - ../../src:/app/src:ro
       - ../../scripts:/app/scripts:ro
       - ../../VERSION:/app/VERSION:ro
-      - ./region_profile.json:/region_profile.json:ro
       - ${VERIFY_DATA_DIR:-./verify-data}:/verify-data
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/vector_password:/run/secrets/op_pg/vector_password:ro
@@ -502,7 +496,6 @@ services:
       - ../../src:/app/src:ro
       - ../../scripts:/app/scripts:ro
       - ../../VERSION:/app/VERSION:ro
-      - ./region_profile.json:/region_profile.json:ro
       - ${VERIFY_DATA_DIR:-./verify-data}:/verify-data
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/valkey/password:/run/secrets/op_valkey/password:ro
@@ -553,7 +546,6 @@ services:
       - ../../src:/app/src:ro
       - ../../scripts:/app/scripts:ro
       - ../../VERSION:/app/VERSION:ro
-      - ./region_profile.json:/region_profile.json:ro
       - ${VERIFY_DATA_DIR:-./verify-data}:/verify-data
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/valkey/password:/run/secrets/op_valkey/password:ro
@@ -600,7 +592,6 @@ services:
       - ../../src:/app/src:ro
       - ../../scripts:/app/scripts:ro
       - ../../VERSION:/app/VERSION:ro
-      - ./region_profile.json:/region_profile.json:ro
       - ${VERIFY_DATA_DIR:-./verify-data}:/verify-data
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/vector_password:/run/secrets/op_pg/vector_password:ro
@@ -633,7 +624,6 @@ services:
       - ../../src:/app/src:ro
       - ../../scripts:/app/scripts:ro
       - ../../VERSION:/app/VERSION:ro
-      - ./region_profile.json:/region_profile.json:ro
       - ${VERIFY_DATA_DIR:-./verify-data}:/verify-data
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/vector_password:/run/secrets/op_pg/vector_password:ro
@@ -663,7 +653,6 @@ services:
       - ../../src:/app/src:ro
       - ../../scripts:/app/scripts:ro
       - ../../VERSION:/app/VERSION:ro
-      - ./region_profile.json:/region_profile.json:ro
       - ${VERIFY_DATA_DIR:-./verify-data}:/verify-data
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/vector_password:/run/secrets/op_pg/vector_password:ro
@@ -696,7 +685,6 @@ services:
       - ../../src:/app/src:ro
       - ../../scripts:/app/scripts:ro
       - ../../VERSION:/app/VERSION:ro
-      - ./region_profile.json:/region_profile.json:ro
       - ${VERIFY_DATA_DIR:-./verify-data}:/verify-data
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/owner_password:/run/secrets/op_pg/owner_password:ro
@@ -765,7 +753,6 @@ services:
       - ../../src:/app/src:ro
       - ../../scripts:/app/scripts:ro
       - ../../VERSION:/app/VERSION:ro
-      - ./region_profile.json:/region_profile.json:ro
       - ${VERIFY_DATA_DIR:-./verify-data}:/verify-data
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/valkey/password:/run/secrets/op_valkey/password:ro
@@ -954,7 +941,6 @@ services:
       - ../../src:/app/src:ro
       - ../../scripts:/app/scripts:ro
       - ../../VERSION:/app/VERSION:ro
-      - ./region_profile.json:/region_profile.json:ro
       - ${VERIFY_DATA_DIR:-./verify-data}:/verify-data
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/valkey/password:/run/secrets/op_valkey/password:ro

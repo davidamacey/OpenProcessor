@@ -129,7 +129,7 @@ def test_source_root_mounted_at_the_same_path_on_api_and_detection_worker() -> N
 
 
 def test_examples_reachable_on_api_and_detection_worker() -> None:
-    """G-08: OP_REGION_PROFILE_PATH's worked example
+    """G-08: the Region profiles screen's worked example
     (examples/region_profiles/license_plate.json) must resolve inside the
     container at /app/examples.
 

@@ -13,7 +13,7 @@ src/services/curation/bulk_ingest/sender.py	1	ARG002: `_answer` is the base clas
 src/services/curation/item_scores/mistakenness.py	2	ARG002: `score` is the shared scorer protocol (embeddings, open_session, progress); this scorer reads probe rows, not embeddings
 src/services/curation/item_scores/uniqueness.py	2	ARG002: `score` is the shared scorer protocol; the uniqueness scorer opens no session and reports no progress
 src/services/curation/worker_liveness.py	1	TID251: the healthcheck CLI runs this file by path under a 5 s timeout and must stay stdlib-only (os.environ, not src.config.env)
-src/services/detection/profile_registry.py	3	PLW0603: the registry and its env-resolved flag are per-process module state set lazily under a lock; tests swap `_DEFAULT_NAME` and `_ENV_RESOLVED` by name, so they are not wrapped in an object
+src/services/detection/profile_registry.py	2	PLW0603: the registry and its env-resolved flag are per-process module state set lazily under a lock; tests swap `_DEFAULT_NAME` and `_ENV_RESOLVED` by name, so they are not wrapped in an object
 src/services/labeling/vlm_pinning.py	3	ARG002: `connect_unix_socket` is the httpcore AsyncNetworkBackend protocol; a pinned TCP backend refuses unix sockets and reads none of the arguments
 src/services/labeling/vlm_prompts.py	1	E402: the bottom-of-module import breaks a circular import with vlm_prompt_resolution
 src/services/projects/lifecycle.py	1	E402: the bottom-of-module import of `clone_settings` breaks a circular import with clone.py

@@ -23,14 +23,12 @@ src/services/curation/eval_datasets.py (module container)	1	per-process cache ke
 src/services/curation/ingest_gpu_decode.py (module container)	1	per-process memo of a capability probe for this process GPU context
 src/services/curation/reprocess_images.py (create_task)	2	tasks owned by one running reprocess job and awaited before it returns (read-ahead and in-flight set)
 src/services/detection/profile_registry.py (module container)	1	per-process copy of the detection profiles resolved from env at first use; env is identical for every process of a deployment
-src/services/detection/profile_registry.py (module lock)	1	per-process copy of the detection profiles resolved from env at first use; env is identical for every process of a deployment
 src/services/detection/segmenter_latency.py (module container)	1	per-process moving average of segmenter latency used only to size local waits
 src/services/embedding_spaces/resolve.py (module container)	2	per-process cache of resolved spaces, invalidated by the polled space epoch
 src/services/engine_inference.py (module container)	1	per-process memo of a model's input size and max batch, re-read from Triton after 30 s; a model promoted at another size or batch limit is picked up by every worker within that time, so it is never the truth
 src/services/events/listener.py (create_task)	2	the per-process event listener (catch-up and pubsub loops); every worker must hear every event
 src/services/labeling/vlm_factory.py (create_task)	1	per-process labeler cache and close tasks; labelers hold local HTTP clients, the precheck memo has a TTL
 src/services/labeling/vlm_factory.py (module container)	3	per-process labeler cache and close tasks; labelers hold local HTTP clients, the precheck memo has a TTL
-src/services/labeling/vlm_prompt_resolution.py (module container)	1	per-process prompt-pack file cache validated by file mtime
 src/services/labeling/vlm_url_policy.py (module container)	1	per-process DNS locality memo with a TTL
 src/services/library/search_language.py (module container)	1	per-process translation cache of at most 1,024 entries, kept 10 minutes (30 seconds for a failed endpoint) and only a speed hint: the setting and the model gate run before it on every search, so a cached translation is never served after either changes; touched on the event-loop thread only
 src/services/projects/bootstrap.py (create_task)	2	per-process registry poll and retry loops; each process refreshes its own registry cache

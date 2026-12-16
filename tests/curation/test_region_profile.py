@@ -1,27 +1,25 @@
-"""Neutral default region profile + env-driven selection.
+"""Neutral default region profile + selection of a profile registered in code.
 
 An unconfigured deployment has *no* region profile: nothing is advertised
 on ``GET /methods``' ``detection_profile`` axis and the detection worker's
-region cascade stays off. ``OP_REGION_PROFILE_PATH`` loads a profile
-from a file (e.g. ``examples/region_profiles/license_plate.json``);
-``OP_REGION_PROFILE`` selects a profile a deployment's own startup code
-already registered. ``OP_REGION_DETECTION_<FIELD>``
-overrides fields on top of it. Whatever resolves is registered, so it is
-exactly what ``GET /methods`` advertises.
+region cascade stays off. The environment names no profile (plan 25 card E9a):
+a profile is a config-store document, or one a deployment's own startup code
+registered with ``register_profile``. Whatever is registered is exactly what
+``GET /methods`` advertises.
 """
 
 from __future__ import annotations
 
 import asyncio
+from dataclasses import replace
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from _fake_project_registry import install_static_project_registry
 from _region_profile_fixture import (
     EXAMPLE_LICENSE_PLATE_PROFILE as REFERENCE_LICENSE_PLATE_PROFILE,
-    EXAMPLE_LICENSE_PLATE_PROFILE_PATH,
     REFERENCE_REGION_DETECTOR_MODEL,
 )
 
@@ -40,18 +38,9 @@ if TYPE_CHECKING:
     from collections.abc import Iterator
 
 
-_ENV_PREFIX = profile_registry.REGION_DETECTION_ENV_PREFIX
-
-
 @pytest.fixture
 def region_env(monkeypatch: pytest.MonkeyPatch) -> Iterator[pytest.MonkeyPatch]:
-    """A clean region-profile environment + registry for each test."""
-    import os
-
-    monkeypatch.delenv('OP_REGION_PROFILE', raising=False)
-    monkeypatch.delenv('OP_REGION_PROFILE_PATH', raising=False)
-    for key in [k for k in os.environ if k.startswith(_ENV_PREFIX)]:
-        monkeypatch.delenv(key)
+    """A clean profile registry for each test."""
     profile_registry._reset_registry_for_tests()
     yield monkeypatch
     profile_registry._reset_registry_for_tests()
@@ -86,16 +75,10 @@ def test_importing_cascade_detect_registers_nothing_by_default(
         'from src.services.detection import profile_registry as r\n'
         'print(sorted(r._REGISTRY), r._DEFAULT_NAME)\n'
     )
-    env = {
-        k: v
-        for k, v in os.environ.items()
-        if k not in ('OP_REGION_PROFILE', 'OP_REGION_PROFILE_PATH')
-        and not k.startswith(_ENV_PREFIX)
-    }
     out = subprocess.run(  # nosec B603
         [sys.executable, '-c', snippet],
         cwd=Path(__file__).resolve().parents[2],
-        env=env,
+        env=dict(os.environ),
         capture_output=True,
         text=True,
         check=True,
@@ -111,8 +94,15 @@ def test_region_profile_or_neutral_has_no_detector(region_env: pytest.MonkeyPatc
     assert neutral.secondary_shape_groups == frozenset()
 
 
-def test_select_builtin_reference_profile_by_name(region_env: pytest.MonkeyPatch) -> None:
-    region_env.setenv('OP_REGION_PROFILE_PATH', EXAMPLE_LICENSE_PLATE_PROFILE_PATH)
+def _register(name: str = 'shipping_label', **fields: Any) -> DetectionProfile:
+    """Register a profile the way a deployment's startup code does, as the default."""
+    profile = replace(DetectionProfile(name=name), **fields)
+    profile_registry.register_profile(profile, default=True)
+    return profile
+
+
+def test_a_registered_reference_profile_is_the_active_one(region_env: pytest.MonkeyPatch) -> None:
+    profile_registry.register_profile(REFERENCE_LICENSE_PLATE_PROFILE)
     active = profile_registry.get_active_region_profile()
     assert active == REFERENCE_LICENSE_PLATE_PROFILE
     assert active is not None
@@ -120,43 +110,12 @@ def test_select_builtin_reference_profile_by_name(region_env: pytest.MonkeyPatch
     assert set(profile_registry.get_profiles()) == {'license_plate'}
 
 
-def test_env_overrides_layer_on_selected_profile(region_env: pytest.MonkeyPatch) -> None:
-    region_env.setenv('OP_REGION_PROFILE_PATH', EXAMPLE_LICENSE_PLATE_PROFILE_PATH)
-    region_env.setenv(f'{_ENV_PREFIX}SECONDARY_SHAPE_GROUPS', 'group_a, group_b')
-    region_env.setenv(f'{_ENV_PREFIX}SEGMENTER_TEXT_PROMPT', 'a custom prompt')
-    active = profile_registry.get_active_region_profile()
-    assert active is not None
-    assert active.name == 'license_plate'
-    assert active.secondary_shape_groups == frozenset({'group_a', 'group_b'})
-    assert active.segmenter_text_prompt == 'a custom prompt'
-    # Everything not overridden comes from the selected base.
-    assert active.detector_model == REFERENCE_LICENSE_PLATE_PROFILE.detector_model
-    assert active.text_hint_aspect_min == REFERENCE_LICENSE_PLATE_PROFILE.text_hint_aspect_min
-
-
-def test_env_only_profile_without_a_base(region_env: pytest.MonkeyPatch) -> None:
-    region_env.setenv(f'{_ENV_PREFIX}NAME', 'shipping_label')
-    region_env.setenv(f'{_ENV_PREFIX}DETECTOR_MODEL', 'label_detector')
-    active = profile_registry.get_active_region_profile()
-    assert active is not None
-    assert active.name == 'shipping_label'
-    assert active.detector_model == 'label_detector'
-    assert set(profile_registry.get_profiles()) == {'shipping_label'}
-
-
-def test_select_profile_registered_by_startup_code(region_env: pytest.MonkeyPatch) -> None:
-    custom = DetectionProfile(name='shipping_label', detector_model='label_detector')
-    profile_registry.register_profile(custom)
-    region_env.setenv('OP_REGION_PROFILE', 'shipping_label')
-    # A later env resolution re-registers it (as the default) unchanged.
-    profile_registry._ENV_RESOLVED = False
-    assert profile_registry.get_active_region_profile() == custom
-
-
-def test_unknown_profile_name_fails_loudly(region_env: pytest.MonkeyPatch) -> None:
-    region_env.setenv('OP_REGION_PROFILE', 'no_such_profile')
-    with pytest.raises(ValueError, match='OP_REGION_PROFILE'):
-        profile_registry.get_active_region_profile()
+def test_the_environment_names_no_region_profile(region_env: pytest.MonkeyPatch) -> None:
+    """The retired names start nothing: 0.7.0 read them, the upgrade imports them as a document."""
+    region_env.setenv('OP_REGION_PROFILE_PATH', '/nowhere.json')
+    region_env.setenv('OP_REGION_DETECTION_NAME', 'shipping_label')
+    assert profile_registry.get_active_region_profile() is None
+    assert profile_registry.get_profiles() == {}
 
 
 # =============================================================================
@@ -174,8 +133,8 @@ def test_methods_axis_empty_when_unconfigured(region_env: pytest.MonkeyPatch) ->
     assert _advertised(_default_name()) == {}
 
 
-def test_methods_axis_advertises_env_configured_profile(region_env: pytest.MonkeyPatch) -> None:
-    region_env.setenv(f'{_ENV_PREFIX}NAME', 'shipping_label')
+def test_methods_axis_advertises_a_registered_profile(region_env: pytest.MonkeyPatch) -> None:
+    _register()
     entries = _advertised(_default_name())
     # an explicit 'off' choice is offered once there is at least one
     # profile to turn off.
@@ -201,9 +160,7 @@ def test_models_roster_skips_region_models_when_unconfigured(
     assert REFERENCE_REGION_DETECTOR_MODEL not in names
     assert REFERENCE_REGION_DETECTOR_MODEL not in _region_protected_models()
 
-    region_env.setenv('OP_REGION_PROFILE_PATH', EXAMPLE_LICENSE_PLATE_PROFILE_PATH)
-    region_env.setenv(f'{_ENV_PREFIX}DETECTOR_MODEL', REFERENCE_REGION_DETECTOR_MODEL)
-    profile_registry._reset_registry_for_tests()
+    _register(detector_model=REFERENCE_REGION_DETECTOR_MODEL)
     names = {name for name, *_ in _core_models()}
     assert REFERENCE_REGION_DETECTOR_MODEL in names
 
@@ -292,9 +249,7 @@ async def test_worker_is_a_noop_without_a_region_profile(
 async def test_worker_sends_the_profile_segmenter_prompt(
     region_env: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    region_env.setenv('OP_REGION_PROFILE_PATH', EXAMPLE_LICENSE_PLATE_PROFILE_PATH)
-    region_env.setenv(f'{_ENV_PREFIX}SEGMENTER_TEXT_PROMPT', 'shipping label')
-    region_env.setenv(f'{_ENV_PREFIX}SEGMENTER_NAME', 'my_segmenter')
+    _register(segmenter_text_prompt='shipping label', segmenter_name='my_segmenter')
     mocks = _patch_worker_io(region_env)
     assert await run(_worker_args(tmp_path)) == 0
     mocks['SegmenterClient'].assert_called_once_with(
@@ -306,22 +261,21 @@ async def test_worker_sends_the_profile_segmenter_prompt(
 async def test_worker_disables_segmenter_when_profile_has_no_prompt(
     region_env: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    region_env.setenv(f'{_ENV_PREFIX}NAME', 'shipping_label')
+    _register()
     mocks = _patch_worker_io(region_env)
     assert await run(_worker_args(tmp_path)) == 0
     mocks['SegmenterClient'].assert_called_once_with('', text_prompt='', source_name='sam3')
 
 
 @pytest.mark.asyncio
-async def test_secondary_shape_routing_follows_env_groups(
+async def test_secondary_shape_routing_follows_the_profile_groups(
     region_env: pytest.MonkeyPatch, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Group resolution comes from the class registry
     (class_name -> group), not the dead ``_ItemTask.group`` field."""
     import scripts.curation.worker.state as worker_state
 
-    region_env.setenv('OP_REGION_PROFILE_PATH', EXAMPLE_LICENSE_PLATE_PROFILE_PATH)
-    region_env.setenv(f'{_ENV_PREFIX}SECONDARY_SHAPE_GROUPS', 'tall_things')
+    _register(secondary_shape_groups=frozenset({'tall_things'}))
     task = _ItemTask(
         crop_id='c',
         storage_key='/x',
@@ -341,7 +295,7 @@ async def test_no_secondary_shape_routing_when_profile_has_no_groups(
 ) -> None:
     import scripts.curation.worker.state as worker_state
 
-    region_env.setenv(f'{_ENV_PREFIX}NAME', 'shipping_label')
+    _register()
     task = _ItemTask(
         crop_id='c',
         storage_key='/x',

@@ -1602,25 +1602,6 @@ upgrade has imported its value, then it is refused at start with the place it mo
 | `OP_PHONE_TITLE_DRAFTS` | server settings, Phones | Take title drafts from phones. |
 | `OP_MEDIA_TRANSCODE` | server settings, Videos | Offer an NVIDIA GPU transcode of library videos a browser cannot play: nvenc or off. |
 | `OP_EXPORT_KEEP_LAST` | server settings, Exports | Timestamped exports kept per project after each export; 0 keeps all. |
-| `OP_ITEM_TEXT_ENABLED` | config store: region profile | Store searchable text read from each item's crop. |
-| `OP_ITEM_TEXT_MIN_CONFIDENCE` | config store: region profile | Lines read below this recognition score are not stored. |
-| `OP_REGION_DETECTION_DETECTOR_MODEL` | config store: region profile | Detector model of the region profile, overriding the selected profile. |
-| `OP_REGION_DETECTION_NAME` | config store: region profile | Name of the region profile built from these overrides. |
-| `OP_REGION_DETECTION_SECONDARY_SHAPE_GROUPS` | config store: region profile | Shape groups handled by the secondary detector, comma separated. |
-| `OP_REGION_DETECTION_SEGMENTER_TEXT_PROMPT` | config store: region profile | Text prompt the segmenter leg uses to find regions; empty turns the leg off. |
-| `OP_REGION_DETECTION_TEXT_BORDER_MARGIN` | config store: region profile | Share of a box edge treated as border when reading its text. |
-| `OP_REGION_DETECTION_TEXT_CHARSET` | config store: region profile | Characters a reading may contain, as a character class. |
-| `OP_REGION_DETECTION_TEXT_CONFUSABLES` | config store: region profile | Characters a reader confuses, folded for text search only (JSON object). |
-| `OP_REGION_DETECTION_TEXT_FORMAT` | config store: region profile | Pattern a reading must match to count as text at all. |
-| `OP_REGION_DETECTION_TEXT_MIN_HEIGHT_RATIO` | config store: region profile | Smallest text height, as a share of the box, that is read. |
-| `OP_REGION_DETECTION_TEXT_PLACEHOLDERS` | config store: region profile | Readings that are placeholders, not text, comma separated. |
-| `OP_REGION_DETECTION_TEXT_READER` | config store: region profile | Which reader supplies region text, for example vlm_then_ocr. |
-| `OP_REGION_DETECTION_TEXT_REJECT_SEQUENCES` | config store: region profile | Reject readings that are a run of one repeated character. |
-| `OP_REGION_DETECTION_TEXT_STOPWORDS` | config store: region profile | Words that are never region text, comma separated. |
-| `OP_REGION_PROFILE` | config store: region profile | Name of the deployment's default region profile. |
-| `OP_REGION_PROFILE_PATH` | config store: region profile | Path of a region profile file, used as the deployment default. |
-| `OP_PROMPT_PACK_PATH` | config store: prompt packs | Path of the deployment's default VLM prompt pack (a JSON file). |
-| `OP_PROMPT_PACK_PATHS` | config store: prompt packs | More selectable prompt pack files, comma separated. |
 | `OP_INGEST_PRIMARY_ASSIGNS_CLASS` | built-in default ingest profile, then the config store | Whether the primary ingest detector's class becomes the item's class. |
 | `OP_INGEST_PRIMARY_CONFIDENCE_FLOOR` | built-in default ingest profile, then the config store | Lowest score the primary ingest detector keeps. |
 | `OP_INGEST_PRIMARY_DETECTOR_MODEL` | built-in default ingest profile, then the config store | Model name of the primary ingest detector; ingest answers 503 until it is set. |
@@ -1634,7 +1615,6 @@ upgrade has imported its value, then it is refused at start with the place it mo
 | `OP_INGEST_SECONDARY_NAME` | built-in default ingest profile, then the config store | Name recorded as the proposer of the secondary detector's boxes. |
 | `OP_INGEST_PRIMARY_<FIELD>` | src.config.detection_profile.DetectionProfile | One field of the primary ingest detector profile; the environment builds the deployment default. |
 | `OP_INGEST_SECONDARY_<FIELD>` | src.config.detection_profile.DetectionProfile | One field of the secondary ingest detector profile; the environment builds the deployment default. |
-| `OP_REGION_DETECTION_<FIELD>` | src.config.detection_profile.DetectionProfile | One field of the region profile, overriding the selected profile. |
 
 ## Secrets
 

@@ -11,7 +11,6 @@ from src.config.env import (
     env_int,
     env_is_set,
     env_names_with_prefix,
-    env_optional_path,
     env_optional_str,
     env_path,
     env_str,
@@ -36,7 +35,6 @@ def test_unset_or_blank_gives_the_default(monkeypatch, value):
     assert env_float(VAR, 1.5) == 1.5
     assert env_bool(VAR, True) is True
     assert env_path(VAR, '/x') == Path('/x')
-    assert env_optional_path(VAR) is None
 
 
 def test_values_are_stripped_and_typed(monkeypatch):

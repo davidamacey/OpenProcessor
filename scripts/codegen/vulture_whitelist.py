@@ -177,3 +177,4 @@ _.methods.ahc_cuts  # scripts/research/fine_grained/methods.py; research harness
 _.score.recall_at  # scripts/research/multilingual/score.py; research harness, kept whole (owner decision); tests/research_scripts/test_multilingual.py pins it
 _.user_groups.groups_of_stmt  # src/db/repos/user_groups.py; the groups-of-a-person subquery the members policy runs; tests/db/test_sharing_plans.py pins the index it reads
 _.frame_engine_branch_status.encode_branch_status  # src/domain/frame_engine_branch_status.py; the encoder of the branch-status text the engine sends; the engine fakes (tests/curation/engine_fakes.py) and the wire and native contract tests build the text with it
+_.register_profile  # src/services/detection/profile_registry.py; a deployment's own startup code registers its region profiles (plan 25 card E9a keeps the registry); the profile tests register theirs
