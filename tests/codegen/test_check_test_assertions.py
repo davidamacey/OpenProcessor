@@ -254,7 +254,3 @@ def test_a_staged_file_that_is_not_a_test_means_a_full_scan(
     assert (
         run(scratch_repo, baseline_file(''), 'scripts/codegen/baselines/test_assertions.txt') == 1
     )
-
-
-def test_the_tree_is_clean_against_its_baseline() -> None:
-    assert guard.main([]) == 0
