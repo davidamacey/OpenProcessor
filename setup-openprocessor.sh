@@ -1873,17 +1873,72 @@ __op_define() {
         _env_last_value "$2" "${files[@]}"
     }
 
+    # The starter values the installer wrote, this run and every earlier one: a starter name lives in .env beside a
+    # person's own values, so env_set_default compares .env with this record to tell the two apart. The record is the
+    # "starter_values" object of .install/state.json (state_write writes it, _starter_record_load reads it back);
+    # STARTER_KEYS keeps the order the names were first written in.
+    declare -gA STARTER_WRITTEN=()
+    declare -ga STARTER_KEYS=()
+    _STARTER_RECORD_FROM=""
+
+    # _starter_record_load -- read the record of earlier runs from STATE_FILE once per state file. Lines of the object
+    # are `    "NAME": "VALUE"` with the value escaped by _json_str (a backslash and a double quote only).
+    _starter_record_load() {
+        local line in_block=0 key val
+        [[ "$_STARTER_RECORD_FROM" != "$STATE_FILE" ]] || return 0
+        _STARTER_RECORD_FROM="$STATE_FILE"
+        STARTER_WRITTEN=()
+        STARTER_KEYS=()
+        [[ -f "$STATE_FILE" ]] || return 0
+        while IFS= read -r line || [[ -n "$line" ]]; do
+            if [[ "$line" == '  "starter_values": {'* ]]; then
+                in_block=1
+            elif ((in_block == 1)); then
+                [[ "$line" == '  }'* ]] && break
+                [[ "$line" =~ ^\ \ \ \ \"([^\"]+)\":\ \"(.*)\",?$ ]] || continue
+                key="${BASH_REMATCH[1]}"
+                val="${BASH_REMATCH[2]//\\\\/$'\x01'}"
+                val="${val//\\\"/\"}"
+                STARTER_WRITTEN["$key"]="${val//$'\x01'/\\}"
+                STARTER_KEYS+=("$key")
+            fi
+        done < "$STATE_FILE"
+    }
+
+    # _starter_record_set KEY VALUE -- the installer wrote this starter value
+    _starter_record_set() {
+        _starter_record_load
+        [[ -n "${STARTER_WRITTEN["$1"]+set}" ]] || STARTER_KEYS+=("$1")
+        STARTER_WRITTEN["$1"]="$2"
+    }
+
+    # _starter_record_lines -- the "starter_values" object for state.json (nothing when no value was written)
+    _starter_record_lines() {
+        local key n=0 total comma
+        _starter_record_load
+        total=${#STARTER_KEYS[@]}
+        ((total > 0)) || return 0
+        echo '  "starter_values": {'
+        for key in "${STARTER_KEYS[@]}"; do
+            n=$((n + 1))
+            comma=","
+            ((n < total)) || comma=""
+            echo "    $(_json_str "$key"): $(_json_str "${STARTER_WRITTEN["$key"]}")${comma}"
+        done
+        echo '  },'
+    }
+
     # env_set KEY VALUE -- the installer owns this value (flags, pins, project). A name of the starter template goes to
-    # .env; any other name is computed, so it goes to .install/managed.env and a line of it in .env, which would win
-    # over it, is dropped. A starter name lives in .env beside a person's own values, so the value written in this run
-    # is remembered: env_set_default replaces it, where it keeps what a person set.
-    declare -gA ENV_SET_THIS_RUN=()
+    # .env and into the record above; any other name is computed, so it goes to .install/managed.env and a line of it
+    # in .env, which would win over it, is dropped.
     env_set() {
         local rc=0
-        ENV_SET_THIS_RUN["$1"]="$2"
         env_is_starter_key "${OP_DIR}/env.template" "$1" || rc=$?
         case "$rc" in
-            0) upsert_env_var "$ENV_FILE" "$1" "$2" ;;
+            0)
+                upsert_env_var "$ENV_FILE" "$1" "$2"
+                _starter_record_set "$1" "$2"
+                ;;
             1)
                 upsert_env_var "${OP_DIR}/.install/managed.env" "$1" "$2"
                 env_unset_key "$ENV_FILE" "$1" || die "could not update ${ENV_FILE}"
@@ -1914,13 +1969,15 @@ __op_define() {
 
     # env_set_default KEY VALUE -- never overwrite a value the user set: the
     # current value of .env is kept unless it is unset, the template default, the value this installer computed last
-    # time (managed.env), the value this run wrote, or the new one.
+    # time (managed.env), a starter value this installer wrote in this or an earlier run (the record above), or the
+    # new one. A starter value a person changed after the installer wrote it differs from the record and is kept.
     env_set_default() {
         local key="$1" value="$2" cur tmpl managed
+        _starter_record_load
         cur="$(_read_env_file "$ENV_FILE" "$key" || true)"
         template_get tmpl "$key" || tmpl=""
         managed="$(read_env_var "${OP_DIR}/.install/managed.env" "$key" || true)"
-        if [[ -n "$cur" && "$cur" != "$tmpl" && "$cur" != "$managed" && "$cur" != "$value" && "$cur" != "${ENV_SET_THIS_RUN[$key]:-}" ]]; then
+        if [[ -n "$cur" && "$cur" != "$tmpl" && "$cur" != "$managed" && "$cur" != "$value" && "$cur" != "${STARTER_WRITTEN["$key"]:-}" ]]; then
             log_info "keeping your ${key}=${cur} (installer would set ${value})"
             return 0
         fi
@@ -3255,6 +3312,7 @@ WORDS
             )"),"
             echo "  \"health\": $(_json_str "${HEALTH_RESULT:-not-run}"),"
             _state_upgrade_lines
+            _starter_record_lines
             echo "  \"groups\": {${groups}"
             echo "  }"
             echo "}"
