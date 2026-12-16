@@ -19,20 +19,20 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import httpx
 
 from scripts.lib import api_auth
+from src.config.curation import CURATION_PREFIX
 from src.domain.detector_ids import detector_id, parse_detector_id
 
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Sequence
 
-PREFIX = os.environ.get('OP_API_PREFIX', '/curation')
+PREFIX = CURATION_PREFIX
 PAGE_LIMIT = 100
 TIMEOUT_S = 120.0
 

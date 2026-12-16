@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from fastapi.testclient import TestClient
 
-from src.routers.curation._common import config as curation_config
+from src.config.curation import CURATION_PREFIX
 from src.services.curation.export_support import export_path, exports_key
 
 
@@ -17,7 +17,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 
-P = f'{curation_config.api_prefix}/projects/default'
+P = f'{CURATION_PREFIX}/projects/default'
 
 
 def _write_export(d: Path, **meta: Any) -> None:

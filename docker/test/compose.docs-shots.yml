@@ -59,7 +59,6 @@ services:
       dockerfile: Dockerfile
     image: ${VERIFY_CONTAINER_PREFIX:-op-verify}-cropwright:latest
     environment:
-      - PUBLIC_API_PREFIX=/curation
       - API_UPSTREAM=http://api:8000
     ports:
       - 127.0.0.1:${VERIFY_CROPWRIGHT_PORT:-14705}:8080

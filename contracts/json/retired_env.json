@@ -14,6 +14,14 @@
       "was": "removed: the Hugging Face token is the file secrets/huggingface/token, which HF_TOKEN_PATH names in a container"
     },
     {
+      "name": "OP_API_PREFIX",
+      "was": "removed: the curation routes are always under /curation"
+    },
+    {
+      "name": "OP_API_TAG",
+      "was": "removed: the OpenAPI tag of the curation routes is always Curation"
+    },
+    {
       "name": "OP_EMBEDDING_DIM",
       "was": "removed: the vector width is a property of the model and cannot be set"
     },
@@ -304,6 +312,10 @@
     {
       "name": "OP_VLM_API_KEY",
       "was": "removed: the key of the built-in VLM endpoint is the file secrets/vlm/env_endpoint"
+    },
+    {
+      "name": "PUBLIC_API_PREFIX",
+      "was": "removed: the curation routes are always under /curation"
     },
     {
       "name": "PUBLIC_TRITON_API_URL",

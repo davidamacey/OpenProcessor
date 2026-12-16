@@ -60,6 +60,8 @@ from typing import Any
 
 import httpx
 
+from src.config.curation import CURATION_PREFIX
+
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(_REPO_ROOT) not in sys.path:
@@ -67,7 +69,6 @@ if str(_REPO_ROOT) not in sys.path:
 
 from scripts.lib import api_auth
 from scripts.lib.skip_stages import add_skip_argument, skipped_stages
-from src.config import get_curation_config
 from src.services.projects.script_binding import add_project_argument, bind_script_project
 from src.utils.byte_format import format_bytes
 
@@ -98,7 +99,7 @@ def build_parser() -> argparse.ArgumentParser:
     what.add_argument('--cancel', metavar='RUN_ID', help='Ask a live run to stop and exit')
     parser.add_argument(
         '--api-base',
-        default=f'http://{"api:8000" if _in_container() else "localhost:4603"}{get_curation_config().api_prefix}',
+        default=f'http://{"api:8000" if _in_container() else "localhost:4603"}{CURATION_PREFIX}',
         help='Curation API mount (no trailing slash); requests go to '
         '<api-base>/projects/<--project>/...',
     )

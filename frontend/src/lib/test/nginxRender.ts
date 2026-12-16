@@ -116,7 +116,7 @@ export function locations(text: string): Map<string, string> {
  * The regular expressions nginx matches a request path against for each `location ~ ...` of a
  * rendered config whose body answers `return 404 ... not_served_here` (the API namespaces the app
  * origin does not proxy). A path is matched the way nginx does: the first match in file order wins,
- * and `__API_PREFIX__` has already been replaced by the entrypoint.
+ * and the entrypoint has filled in its runtime values.
  */
 export function notServedPatterns(renderedConf: string): RegExp[] {
   return [...renderedConf.matchAll(/^\s*location ~ ([^\n{]+) \{([\s\S]*?)\n\s*\}/gm)]

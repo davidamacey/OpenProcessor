@@ -8,11 +8,11 @@ OpenSearch, no browser, no frontend checkout required at test time):
    (``tests/fixtures/labeler_call_sites.txt`` — a snapshot of Cropwright's
    executable ``/curation/...`` call sites, prefix-stripped and
    param-normalized) resolves to a route actually registered under
-   ``CurationConfig.api_prefix``: a global route (``/projects``,
+   ``CURATION_PREFIX``: a global route (``/projects``,
    ``/health``, ``/events``) as-is, every other path under the project
    prefix Cropwright builds (``/projects/{project}/...``).
 2. **The critical clause** (this is what would have caught the
-   ``plate_thumbnail`` bug): every ``f'{config.api_prefix}/...'`` or
+   ``plate_thumbnail`` bug): every ``f'{CURATION_PREFIX}/...'`` or
    ``f'{project_api_base()}/...'``
    literal found in a curation router's *response payload* (as opposed to
    an ``APIRouter(prefix=...)`` declaration, which legitimately builds the
@@ -43,6 +43,8 @@ import re
 from pathlib import Path
 
 from _route_helpers import api_routes
+
+from src.config.curation import CURATION_PREFIX
 
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -99,10 +101,9 @@ def _registered_relative_routes() -> list[list[str]]:
     """Every ``/curation/...`` route's path, relative to the configured
     prefix, split into segments. Imports ``src.main`` fresh — this is
     pure introspection against ``app.routes``, no server, no client."""
-    from src.config import get_curation_config
     from src.main import app
 
-    prefix = get_curation_config().api_prefix
+    prefix = CURATION_PREFIX
     routes: list[list[str]] = []
     for route in api_routes(app):
         path = route.path
@@ -157,7 +158,7 @@ def test_every_frontend_call_site_resolves_to_a_registered_route() -> None:
 
 
 def _extract_response_payload_prefix_literals() -> list[tuple[str, int, str]]:
-    """Every ``f'{config.api_prefix}/...'``-shaped literal in the curation
+    """Every ``f'{CURATION_PREFIX}/...'``-shaped literal in the curation
     router modules, excluding ``APIRouter(prefix=...)`` declarations (those
     legitimately build the route table; they are not a response payload).
 
@@ -165,7 +166,7 @@ def _extract_response_payload_prefix_literals() -> list[tuple[str, int, str]]:
     tuples, e.g. ``('src/routers/curation/regions.py', 80,
     '/crops/{param}/region_thumbnail')``.
     """
-    fstring_re = re.compile(r"f(['\"])\{(config\.api_prefix|project_api_base\(\))\}([^'\"]*)\1")
+    fstring_re = re.compile(r"f(['\"])\{(CURATION_PREFIX|project_api_base\(\))\}([^'\"]*)\1")
     interp_re = re.compile(r'\{[^{}]+\}')
     router_kwarg_re = re.compile(r'\bprefix\s*=\s*$')
 
@@ -178,7 +179,7 @@ def _extract_response_payload_prefix_literals() -> list[tuple[str, int, str]]:
                 if router_kwarg_re.search(before):
                     continue  # router registration (builds the route table itself)
                 suffix = m.group(3)
-                if m.group(2) != 'config.api_prefix':
+                if m.group(2) != 'CURATION_PREFIX':
                     suffix = f'{_PROJECT_PREFIX}{suffix}'
                 normalized = interp_re.sub('{param}', suffix)
                 found.append((str(path.relative_to(REPO_ROOT)), lineno, normalized))
@@ -192,7 +193,7 @@ def test_response_payload_url_literals_resolve_to_registered_routes() -> None:
     — the endpoint still returns 200, just with a dead string inside."""
     literals = _extract_response_payload_prefix_literals()
     assert literals, (
-        "sanity: found zero f'{config.api_prefix}/...' response-payload "
+        "sanity: found zero f'{CURATION_PREFIX}/...' response-payload "
         'literals at all — the scan regex itself is likely broken '
         '(regions.py is known to have at least two: thumbnail_url and '
         'plate_thumbnail_url).'

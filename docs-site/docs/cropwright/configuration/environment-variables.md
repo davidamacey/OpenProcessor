@@ -19,7 +19,6 @@ stack setting is on the [environment reference](../../configuration/environment-
 
 | Variable | Purpose | Default |
 | --- | --- | --- |
-| `PUBLIC_API_PREFIX` | Path prefix the backend serves curation endpoints under. Must equal the backend's own `OP_API_PREFIX` — the API builds some URLs (region thumbnails) from its own prefix. | `/curation` |
 
 ## Build time only (source builds)
 
@@ -36,7 +35,7 @@ Compose setting: the published image and the Compose stack never read them.
 
 | Variable | Purpose | Default |
 | --- | --- | --- |
-| `API_UPSTREAM` | Where nginx proxies `PUBLIC_API_PREFIX/*` — the OpenProcessor API container, by name over the shared docker network | `http://op-api:8000` |
+| `API_UPSTREAM` | Where nginx proxies `/curation/*` — the OpenProcessor API container, by name over the shared docker network | `http://op-api:8000` |
 | `OP_CROPWRIGHT_IMAGE` | Full image reference (for example a digest pin); wins over `OP_IMAGE_REPO` and `OP_IMAGE_TAG` | `davidamacey/cropwright:<OP_IMAGE_TAG>` |
 | `DOCS_UPSTREAM` | Where nginx proxies `/OpenProcessor/` (the docs service of `deploy/compose/docker-compose.docs.yml`, when it runs) | `http://docs:8080` |
 | `OP_GATEWAY_SUBPATHS` | `true` makes this nginx also serve the monitoring UIs under `/grafana/`, `/prometheus/` and `/mlflow/` of the one origin. | `false` |

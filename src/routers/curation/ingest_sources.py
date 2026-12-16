@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Annotated
 
 from fastapi import Query, Request
 
-from src.config import get_curation_config
+from src.config.curation import CURATION_PREFIX
 from src.config.project_context import current_project_id
 from src.core.db_session import DbSessionDep
 from src.core.disk_space import DISK_GUARD
@@ -156,7 +156,7 @@ async def status_wire(
     data: dict[str, Any] = await source_status(session, project, source)
     reason = _blocked_reason(source, project_run_live=project_run_live)
     run = data['last_run']
-    api = get_curation_config().api_prefix
+    api = CURATION_PREFIX
     return IngestSourceStatus(
         project=slug(),
         source_id=source.source_id,

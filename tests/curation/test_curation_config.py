@@ -23,8 +23,6 @@ def test_defaults_are_the_default_projects_paths() -> None:
     expected = resources_for_new('default', cfg)
     assert cfg.class_registry_path == expected.class_registry_path
     assert cfg.export_root == expected.export_root
-    assert cfg.api_prefix == '/curation'
-    assert cfg.api_tag == 'Curation'
 
 
 def test_defaults_use_path_types() -> None:
@@ -50,21 +48,21 @@ def test_bakeoff_eval_root_default_is_relative_not_a_private_path(
 def test_is_frozen() -> None:
     cfg = CurationConfig()
     with pytest.raises(dataclasses.FrozenInstanceError):
-        cfg.__setattr__('api_tag', 'mutated')
+        cfg.__setattr__('search_image_max_bytes', 1)
 
 
 def test_from_env_overrides_only_set_vars(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv('OP_API_PREFIX', '/curate')
+    monkeypatch.setenv('OP_SEARCH_IMAGE_MAX_BYTES', '1024')
     cfg = CurationConfig.from_env()
-    assert cfg.api_prefix == '/curate'
+    assert cfg.search_image_max_bytes == 1024
     # Unset vars fall back to the dataclass default.
-    assert cfg.api_tag == 'Curation'
+    assert cfg.batch_max_items_per_request == CurationConfig().batch_max_items_per_request
 
 
 def test_from_env_respects_custom_prefix(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv('MYAPP_API_TAG', 'App')
+    monkeypatch.setenv('MYAPP_SEARCH_IMAGE_MAX_BYTES', '2048')
     cfg = CurationConfig.from_env(prefix='MYAPP_')
-    assert cfg.api_tag == 'App'
+    assert cfg.search_image_max_bytes == 2048
 
 
 @pytest.mark.parametrize(

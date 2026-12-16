@@ -92,7 +92,7 @@ def base_curation_config() -> CurationConfig:
     fields).
 
     Built via :meth:`CurationConfig.from_env` so the ``OP_*`` env vars
-    documented on that classmethod (e.g. ``OP_API_PREFIX``) actually take
+    documented on that classmethod actually take
     effect — this was previously constructing a bare ``CurationConfig()``
     and silently ignoring every ``OP_*`` override.
 

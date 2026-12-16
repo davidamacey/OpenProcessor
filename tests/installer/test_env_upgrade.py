@@ -394,3 +394,40 @@ def test_the_region_detection_settings_of_v070_are_carried_not_dropped(tmp_path:
     imported = _keys(tmp_path / '.install' / 'settings-import.env')
     assert imported == {'OP_REGION_DETECTION_PLATE_TEXT': 'true'}
     assert _sh('refuse_retired_env "$1"', str(env)).returncode == 0
+
+
+def test_a_prefix_or_tag_set_to_its_constant_is_removed_by_the_upgrade(tmp_path: Path) -> None:
+    """The API prefix, Cropwright's twin of it and the OpenAPI tag are constants now: a line that holds the
+    constant (quoted or not) loses nothing when it goes, and a comment about it stays."""
+    env = tmp_path / '.env'
+    env.write_text(
+        'OP_API_PREFIX=/curation\nPUBLIC_API_PREFIX="/curation"\nOP_API_TAG=Curation\n'
+        '# OP_API_PREFIX=/kept-comment\nOP_MODEL_PRELOAD=a\n'
+    )
+    assert _sh('migrate_retired_env "$1"', str(env)).returncode == 0
+    assert env.read_text() == '# OP_API_PREFIX=/kept-comment\nOP_MODEL_PRELOAD=a\n'
+    assert _sh('refuse_retired_env "$1"', str(env)).returncode == 0
+
+
+def test_a_prefix_set_to_another_value_is_refused_not_dropped(tmp_path: Path) -> None:
+    env = tmp_path / '.env'
+    env.write_text('OP_API_PREFIX=/v2\nOP_API_TAG=Curation\n')
+    assert _sh('migrate_retired_env "$1"', str(env)).returncode == 0
+    assert env.read_text() == 'OP_API_PREFIX=/v2\n'
+    refused = _sh('refuse_retired_env "$1"', str(env))
+    assert refused.returncode == 2
+    assert (
+        'OP_API_PREFIX was removed: the curation routes are always under /curation'
+        in refused.stderr
+    )
+    assert 'OP_API_TAG' not in refused.stderr
+
+
+def test_the_python_guard_refuses_the_prefix_and_tag_names(monkeypatch: pytest.MonkeyPatch) -> None:
+    from src.config.retired_env import reject_retired_env
+
+    for name in ('OP_API_PREFIX', 'PUBLIC_API_PREFIX', 'OP_API_TAG'):
+        monkeypatch.setenv(name, '/curation')
+        with pytest.raises(RuntimeError, match=name):
+            reject_retired_env()
+        monkeypatch.delenv(name)

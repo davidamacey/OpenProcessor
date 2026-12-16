@@ -15,7 +15,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 
-from src.config.curation_accessors import base_curation_config
+from src.config.curation import CURATION_PREFIX
 from src.core.auth import request_context, set_link_cookie
 from src.core.client_ip import client_address
 from src.core.job_start_key import JobStartKey
@@ -53,7 +53,7 @@ def _address(request: Request) -> str:
 
 
 def _base(link_id: str) -> str:
-    return f'{base_curation_config().api_prefix}/s/{link_id}'
+    return f'{CURATION_PREFIX}/s/{link_id}'
 
 
 def _link_uuid(link_id: str) -> uuid.UUID:

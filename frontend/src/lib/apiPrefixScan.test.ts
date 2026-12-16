@@ -278,7 +278,7 @@ describe('${apiBase} is always followed by ${scoped()}', () => {
   });
 });
 
-describe('api.ts confines its prefix literal to normalizeApiPrefix', () => {
+describe('api.ts holds the prefix literal once, as a constant', () => {
   const lines = stripComments(apiSrc).split('\n');
   const hits = lines
     .map((line, i) => [i + 1, line.trim()] as const)
@@ -288,15 +288,8 @@ describe('api.ts confines its prefix literal to normalizeApiPrefix', () => {
     expect(hits).toHaveLength(1);
   });
 
-  // Flipped from a transitional prefix at T-E2. Every other assertion in this file is
-  // prefix-name-agnostic.
-  it('and it is normalizeApiPrefix’s /curation fallback', () => {
-    expect(hits[0]![1]).toMatch(
-      /^if \(!trimmed \|\| trimmed\.startsWith\('__'\)\) return '\/curation';$/,
-    );
-  });
-
-  it('exports normalizeApiPrefix so the flip has exactly one edit point', () => {
-    expect(apiSrc).toMatch(/export function normalizeApiPrefix\(/);
+  it('and it is the API_PREFIX constant, which no environment variable overrides', () => {
+    expect(hits[0]![1]).toBe("export const API_PREFIX = '/curation';");
+    expect(apiSrc).not.toMatch(/PUBLIC_API_PREFIX/);
   });
 });

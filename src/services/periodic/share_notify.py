@@ -30,6 +30,7 @@ from typing import TYPE_CHECKING, Any
 
 from src.config.accounts import account_settings
 from src.config.advisory_locks import SHARE_NOTIFY
+from src.config.curation import CURATION_PREFIX
 from src.config.project_context import bind_project
 from src.config.smtp import SmtpSettings, smtp_account
 from src.core.logging import get_logger
@@ -263,9 +264,8 @@ def unsubscribe_links(public: str, token: str) -> tuple[str, str]:
 
 
 def _api_prefix() -> str:
-    from src.config.curation_accessors import base_curation_config
 
-    return str(base_curation_config().api_prefix)
+    return str(CURATION_PREFIX)
 
 
 async def _finish(unit: Unit, now: dt.datetime, code: str | None) -> None:

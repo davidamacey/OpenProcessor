@@ -16,7 +16,7 @@ from sqlalchemy import event
 from sqlalchemy.engine import Engine
 
 from curation.crops_route_fakes import BASE, Scripted, scripted_client
-from src.routers.curation import _common
+from src.config.curation import CURATION_PREFIX
 
 
 if TYPE_CHECKING:
@@ -130,7 +130,7 @@ def test_openapi_declares_the_shared_filter_on_the_route(
     served_openapi: dict[str, Any], path: str
 ) -> None:
     spec = served_openapi
-    operation = spec['paths'][f'{_common.config.api_prefix}/projects/{{project}}{path}']['get']
+    operation = spec['paths'][f'{CURATION_PREFIX}/projects/{{project}}{path}']['get']
     declared = {p['name'] for p in operation['parameters']}
     assert declared >= SHARED_PARAMS, sorted(SHARED_PARAMS - declared)
 
@@ -172,7 +172,7 @@ def test_the_filter_reaches_the_query(
     if path == '/clusters':
         _serve_a_partition(request.getfixturevalue('pg_env'), request.getfixturevalue('world'))
     with TestClient(db_app, raise_server_exceptions=False) as client:
-        r = client.get(f'{_common.config.api_prefix}/projects/default{path}', params=PARAMS)
+        r = client.get(f'{CURATION_PREFIX}/projects/default{path}', params=PARAMS)
     assert r.status_code < 500, r.text
     sent = ' '.join([*fake_os.bodies, *statements])
     # each condition as the search body spells it, or as the record's SQL does
@@ -191,7 +191,7 @@ def test_the_filter_reaches_the_query(
 def test_a_malformed_band_is_a_400(db_app: FastAPI, path: str) -> None:
     with TestClient(db_app, raise_server_exceptions=False) as client:
         r = client.get(
-            f'{_common.config.api_prefix}/projects/default{path}',
+            f'{CURATION_PREFIX}/projects/default{path}',
             params={'min_area': '0.9', 'max_area': '0.1'},
         )
     assert r.status_code == 400, r.text
@@ -228,9 +228,7 @@ def test_a_malformed_band_on_the_object_list_is_a_400(monkeypatch: pytest.Monkey
 
 def test_the_review_catalog_advertises_the_shared_filters(app: FastAPI) -> None:
     with TestClient(app, raise_server_exceptions=False) as client:
-        tabs = client.get(f'{_common.config.api_prefix}/projects/default/review/tabs').json()[
-            'tabs'
-        ]
+        tabs = client.get(f'{CURATION_PREFIX}/projects/default/review/tabs').json()['tabs']
     for tab in tabs:
         assert SHARED_PARAMS - {'max_rank'} <= set(tab['filters']), tab['id']
 
@@ -240,7 +238,7 @@ def test_the_review_catalog_lists_the_face_filters_only_for_a_project_that_store
 ) -> None:
     monkeypatch.setenv('OP_FACES_ENABLED', 'true')
     face = {'face_eyes', 'face_smiling', 'min_face_sharpness'}
-    url = f'{_common.config.api_prefix}/projects/default/review/tabs'
+    url = f'{CURATION_PREFIX}/projects/default/review/tabs'
     with TestClient(app) as client:
         assert not face & set(client.get(url).json()['tabs'][0]['filters'])
     from curation.review_rail_fakes import serve_review_rail
@@ -269,7 +267,7 @@ def test_every_served_any_option_is_accepted_like_omitting_it(
 
     monkeypatch.setattr(review_route, 'review_page', page)
     monkeypatch.setattr(review_route, 'current_project_id', lambda: uuid.UUID(int=77))
-    base = f'{_common.config.api_prefix}/projects/default'
+    base = f'{CURATION_PREFIX}/projects/default'
     with TestClient(app, raise_server_exceptions=False) as client:
         tabs = client.get(f'{base}/review/tabs').json()['tabs']
         unset = {
@@ -293,9 +291,7 @@ def test_every_served_any_option_leaves_the_object_list_filter_unchanged(
     app: FastAPI, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     with TestClient(app, raise_server_exceptions=False) as client:
-        tabs = client.get(f'{_common.config.api_prefix}/projects/default/review/tabs').json()[
-            'tabs'
-        ]
+        tabs = client.get(f'{CURATION_PREFIX}/projects/default/review/tabs').json()['tabs']
     unset = {
         s['param']: s['options'][0]['value']
         for tab in tabs

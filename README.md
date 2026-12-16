@@ -342,7 +342,7 @@ Persons, model upload and export, and the remaining query routes are in
 `error: faces_disabled`; see [SECURITY.md](SECURITY.md#privacy-face-data).
 
 The `/curation` routes exist only at
-`/curation` (the prefix is `OP_API_PREFIX`). Every curation route is listed in
+`/curation` (a fixed prefix). Every curation route is listed in
 [`contracts/openapi/curation.json`](contracts/openapi/curation.json), grouped
 and explained in
 [docs/design/curation_api_contract.md](docs/design/curation_api_contract.md),

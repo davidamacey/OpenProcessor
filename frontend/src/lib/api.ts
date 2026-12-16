@@ -39,34 +39,10 @@ const RAW_BASE = (import.meta.env?.PUBLIC_API_URL as string | undefined) ?? '';
 export const apiBase: string = RAW_BASE.replace(/\/+$/, '');
 
 /**
- * Path prefix every backend endpoint hangs off, e.g. `/curation/health`.
- * Defaults to OpenProcessor's `OP_API_PREFIX` default, `/curation`, and
- * must equal it: the backend also builds some URLs itself (thumbnail
- * URLs in `/regions` rows) from its own prefix, and nginx only proxies
- * this one. Flipped from a transitional prefix at T-E2
- * (backend integration phase B plan).
+ * Path prefix every backend endpoint hangs off, e.g. `/curation/health`. A constant: it is the
+ * backend's `CURATION_PREFIX`, and nginx proxies exactly this one (`nginx.conf`).
  */
-const RAW_API_PREFIX = (import.meta.env?.PUBLIC_API_PREFIX as string | undefined) ?? '';
-
-/**
- * Empty and `__API_PREFIX__` both mean "unset", on purpose.
- *
- * The production image bakes the literal `__API_PREFIX__` at build time
- * and `sed`s it at container start (`docker-entrypoint.sh`). If the env
- * var is unset there the substitution yields `''`, and `?? '/curation'` would
- * NOT fire — `??` only catches null/undefined — producing prefix-less
- * URLs like `/health`. If the entrypoint is skipped entirely the
- * placeholder leaks through verbatim. Both are total, silent failures;
- * both are cheaper to absorb here than to debug in a container.
- */
-export function normalizeApiPrefix(raw: string): string {
-  const trimmed = raw.trim();
-  if (!trimmed || trimmed.startsWith('__')) return '/curation';
-  const leading = trimmed.startsWith('/') ? trimmed : `/${trimmed}`;
-  return leading.replace(/\/+$/, '');
-}
-
-export const API_PREFIX: string = normalizeApiPrefix(RAW_API_PREFIX);
+export const API_PREFIX = '/curation';
 
 /**
  * Multi-project scoping (P1, `docs/design/

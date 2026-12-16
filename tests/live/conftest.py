@@ -104,7 +104,7 @@ VERIFY_DATA_DIR = (COMPOSE_FILE.parent / os.environ.get('VERIFY_DATA_DIR', 'veri
 API_URL = os.environ.get('VERIFY_API_URL', 'http://localhost:14701')
 FAKE_VLM_URL = os.environ.get('VERIFY_FAKE_VLM_URL', 'http://localhost:14704')
 
-# Must match docker/test/compose.yml's OP_API_PREFIX.
+# The curation prefix is fixed.
 API_PREFIX = os.environ.get('VERIFY_API_PREFIX', '/curation')
 # Every curation route lives under the project prefix.
 PROJECT_SLUG = os.environ.get('VERIFY_PROJECT', 'default')

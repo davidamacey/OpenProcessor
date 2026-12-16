@@ -32,7 +32,7 @@ Companion documents:
 - [`../contracts/openapi/curation.json`](../contracts/openapi/curation.json): the
   generated OpenAPI document. It is the source of truth for routes and schemas.
 
-All curation routes sit under one prefix (`OP_API_PREFIX`, default `/curation`) and
+All curation routes sit under one fixed prefix (`/curation`) and
 have no `/v1` twin. Every route that touches data is scoped to a project:
 `/curation/projects/{project}/...`.
 
@@ -2463,7 +2463,7 @@ require re-ingesting, since the stored paths no longer resolve.
 ## Wiring up Cropwright
 
 Cropwright, or any frontend that consumes `/curation`, needs `API_UPSTREAM`
-(`http://op-api:8000`), `PUBLIC_API_PREFIX` (equal to `OP_API_PREFIX`) and the
+(`http://op-api:8000`), and the
 `<COMPOSE_PROJECT_NAME>_op_net` Docker network. See
 [Cropwright deployment](../docs-site/docs/cropwright/operations/deployment.md) and
 [Compose profiles](../docs-site/docs/getting-started/compose-profiles.mdx).

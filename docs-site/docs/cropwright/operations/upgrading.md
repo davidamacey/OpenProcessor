@@ -15,9 +15,8 @@ docker compose -f docker-compose.yml -f deploy/compose/docker-compose.dev.yml --
 
 Check `CHANGELOG.md` for anything that needs a matching backend version —
 the frontend's tests read the backend's generated API contract (`contracts/`) in the same
-repository, so a genuine wire-shape mismatch fails a build rather than shipping a silent blank page. If you
-change `PUBLIC_API_PREFIX`, it must still equal the backend's own
-`OP_API_PREFIX` after the upgrade.
+repository, so a genuine wire-shape mismatch fails a build rather than shipping a silent blank page. The API prefix is the fixed `/curation` (the upgrade removes an old prefix line that holds it
+and refuses another value).
 
 The backend side (backups, rollback, retired variables) is in [Upgrade, repair and back up](../../operations/upgrade-and-backup.mdx).
 

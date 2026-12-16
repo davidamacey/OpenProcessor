@@ -31,9 +31,9 @@ PROBES = frozenset({'live', 'ready'})
 
 
 def _not_served_pattern() -> re.Pattern[str]:
-    found = re.search(r'location ~ (\^/\([^)]*\)\(/\|\$\)\|\^__API_PREFIX__\$) \{', CONF)
+    found = re.search(r'location ~ (\^/\([^)]*\)\(/\|\$\)\|\^/curation\$) \{', CONF)
     assert found, 'the not-served location of nginx.conf'
-    return re.compile(found.group(1).replace('__API_PREFIX__', API_PREFIX))
+    return re.compile(found.group(1))
 
 
 def test_every_core_namespace_of_the_api_is_named_in_the_not_served_locations() -> None:
@@ -50,10 +50,7 @@ def test_the_route_table_walk_finds_the_core_namespaces() -> None:
 
 def _regex_locations() -> list[tuple[re.Pattern[str], str]]:
     found = re.finditer(r'^\s*location ~ ([^\n{]+) \{(.*?)\n\s*\}', CONF, re.MULTILINE | re.DOTALL)
-    return [
-        (re.compile(m.group(1).strip().replace('__API_PREFIX__', API_PREFIX)), m.group(2))
-        for m in found
-    ]
+    return [(re.compile(m.group(1).strip()), m.group(2)) for m in found]
 
 
 def _answer(path: str) -> str:

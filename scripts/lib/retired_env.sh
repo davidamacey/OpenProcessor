@@ -54,6 +54,18 @@ RETIRED_REMOVED_ENV=(
     "GPU_ID|nothing read it; the per-service GPU ids (FRAME_ENGINE_GPU_ID and the others) place each service"
     "OP_EMBEDDING_DIM|the vector width is a property of the model and cannot be set"
     "OP_ENCODER_EMBEDDING_DIM|the vector width is a property of the model and cannot be set"
+    "OP_API_PREFIX|the curation routes are always under /curation"
+    "PUBLIC_API_PREFIX|the curation routes are always under /curation"
+    "OP_API_TAG|the OpenAPI tag of the curation routes is always Curation"
+)
+
+# Removed settings that became a constant: each entry is NAME|the constant. The upgrade deletes the line when its value
+# is the constant (nothing is lost) and leaves it, refused, when it is another value: that install served the API
+# under another prefix and needs the person's decision.
+RETIRED_FIXED_ENV=(
+    "OP_API_PREFIX|/curation"
+    "PUBLIC_API_PREFIX|/curation"
+    "OP_API_TAG|Curation"
 )
 
 # Renamed with the same meaning and value (the engine serves the models in process; Triton is gone). Each entry
@@ -184,6 +196,22 @@ _retired_env_value() {
     awk -v k="$2" '{ i = index($0, "=") } i > 1 && substr($0, 1, i - 1) == k { v = substr($0, i + 1); f = 1 } END { if (f) print v; exit !f }' "$1"
 }
 
+# _retired_env_is_fixed FILE NAME: NAME is a fixed setting (RETIRED_FIXED_ENV) and FILE sets it to the constant, with or
+# without the quotes of the .env syntax.
+_retired_env_is_fixed() {
+    local entry value
+    for entry in "${RETIRED_FIXED_ENV[@]}"; do
+        [[ "${entry%%|*}" == "$2" ]] || continue
+        value="$(_retired_env_value "$1" "$2")" || return 1
+        case "$value" in
+            \"*\" | \'*\') value="${value:1:${#value}-2}" ;;
+        esac
+        [[ "$value" == "${entry#*|}" ]]
+        return
+    done
+    return 1
+}
+
 # _retired_env_drop FILE NAME: FILE without the lines that assign NAME.
 _retired_env_drop() {
     awk -v k="$2" '{ i = index($0, "=") } !(i > 1 && substr($0, 1, i - 1) == k)' "$1" > "$1.n" && mv -f "$1.n" "$1"
@@ -258,6 +286,9 @@ _retired_env_migrate_file() {
     for name in "${RETIRED_STRIPPED_ENV[@]}"; do
         _retired_env_has "$file" "$name" && need=1
     done
+    for entry in "${RETIRED_FIXED_ENV[@]}"; do
+        _retired_env_is_fixed "$file" "${entry%%|*}" && need=1
+    done
     for entry in ${RETIRED_MOVED_ENV[@]+"${RETIRED_MOVED_ENV[@]}"} ${RETIRED_SECRET_ENV[@]+"${RETIRED_SECRET_ENV[@]}"}; do
         _retired_env_has "$file" "${entry%%|*}" && need=1
     done
@@ -295,6 +326,12 @@ _retired_env_migrate_file() {
         awk -v k="$name" '{ i = index($0, "=") } !(i > 1 && substr($0, 1, i - 1) == k)' "$tmp" > "${tmp}.n"
         mv -f "${tmp}.n" "$tmp"
         echo "[INFO] ${file}: removed ${name}, which no longer exists" >&2
+    done
+    for entry in "${RETIRED_FIXED_ENV[@]}"; do
+        name="${entry%%|*}"
+        _retired_env_is_fixed "$tmp" "$name" || continue
+        _retired_env_drop "$tmp" "$name"
+        echo "[INFO] ${file}: removed ${name}, which is fixed at ${entry#*|}" >&2
     done
     for entry in ${RETIRED_MOVED_ENV[@]+"${RETIRED_MOVED_ENV[@]}"}; do
         name="${entry%%|*}"
@@ -353,6 +390,9 @@ _refuse_retired_env_in() {
     for entry in "${RETIRED_REMOVED_ENV[@]}"; do
         name="${entry%%|*}"
         if [[ "$skip" == --migratable-ok && " ${RETIRED_STRIPPED_ENV[*]} " == *" ${name} "* ]]; then
+            continue
+        fi
+        if [[ "$skip" == --migratable-ok ]] && _retired_env_is_fixed "$file" "$name"; then
             continue
         fi
         if awk -v k="$name" '{ i = index($0, "=") } i > 1 && substr($0, 1, i - 1) == k { f = 1 } END { exit !f }' "$file"; then

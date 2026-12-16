@@ -37,6 +37,7 @@ from __future__ import annotations
 from fastapi import APIRouter
 
 from src.config import get_curation_config
+from src.config.curation import CURATION_TAG
 from src.routers.curation.train import artifacts, catalog, preflight, promote, runs, start
 
 
@@ -44,7 +45,7 @@ config = get_curation_config()
 
 router = APIRouter(
     prefix='/train',
-    tags=[f'{config.api_tag} - Train'],
+    tags=[f'{CURATION_TAG} - Train'],
 )
 for _sub in (
     preflight.router,

@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, cast
 import pytest
 from _route_helpers import api_routes
 
+from src.config.curation import CURATION_PREFIX
 from src.domain import ingest_class_sources
 from src.domain.review_tabs import TABS as SIMPLE_TABS
 from src.services.curation.review_tabs import QUEUES
@@ -87,9 +88,8 @@ def test_count_by_proposal_sums_proposal_and_low_conf_and_default_sources(
 @pytest.fixture(scope='module')
 def curation_routes() -> list[RouteContext]:
     from src.main import app
-    from src.routers.curation._common import config
 
-    return [r for r in api_routes(app) if r.path.startswith(config.api_prefix)]
+    return [r for r in api_routes(app) if r.path.startswith(CURATION_PREFIX)]
 
 
 def test_no_vendor_names_in_curation_params(curation_routes: list[RouteContext]) -> None:

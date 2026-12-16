@@ -589,7 +589,7 @@ const doc = openapi as unknown as OpenApiDoc;
 const coreDoc = coreOpenapi as unknown as OpenApiDoc;
 
 /** OpenAPI paths are absolute under the backend's own prefix
- *  (`/curation/...`, the default `OP_API_PREFIX`). P1 projects cutover:
+ *  (`/curation/...`, the fixed prefix). P1 projects cutover:
  *  every SCOPED route additionally lives under `/projects/{project}`
  *  (`GLOBAL_ROUTES` below is the fixed, explicit list of what stays
  *  global) — `${scoped()}/foo` resolves against

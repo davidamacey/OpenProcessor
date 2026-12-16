@@ -14,7 +14,7 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Final
 
 from src.config.box_limit import MAX_BOXES_PER_ITEM
 from src.config.env import env_bool, env_int, env_optional_str, env_path, env_str
@@ -60,6 +60,13 @@ def _narrowed_upload_extensions(name: str, raw: str) -> tuple[str, ...]:
     return named
 
 
+CURATION_PREFIX: Final = '/curation'
+"""The path every curation route hangs off: fixed, not a setting (the web app, the nginx edge and the
+contracts all carry it)."""
+CURATION_TAG: Final = 'Curation'
+"""The OpenAPI tag of the curation routes."""
+
+
 @dataclass(frozen=True)
 class CurationConfig:
     """Filesystem roots and API-surface config for curation.
@@ -103,9 +110,6 @@ class CurationConfig:
     # POST /search/image: the query picture is encoded per request, so it has its own byte cap
     # (checked before the engine sees it), far below the ingest limits.
     search_image_max_bytes: int = 20 * 1024 * 1024  # 20 MiB
-
-    api_prefix: str = '/curation'
-    api_tag: str = 'Curation'
 
     # The map page's raster tiles. The BROWSER fetches them from this URL, so each tile request
     # tells the tile server which area is on screen: point it at a self-hosted tile server to keep
@@ -255,8 +259,6 @@ class CurationConfig:
                 'BATCH_MAX_ITEMS_PER_REQUEST', defaults.batch_max_items_per_request
             ),
             search_image_max_bytes=_int('SEARCH_IMAGE_MAX_BYTES', defaults.search_image_max_bytes),
-            api_prefix=_str('API_PREFIX', defaults.api_prefix),
-            api_tag=_str('API_TAG', defaults.api_tag),
             map_tile_url=_tile_url(_str('MAP_TILE_URL', defaults.map_tile_url)),
             map_tile_attribution=_str('MAP_TILE_ATTRIBUTION', defaults.map_tile_attribution),
             mlflow_public_url=_optional_str('MLFLOW_PUBLIC_URL', defaults.mlflow_public_url),

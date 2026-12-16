@@ -7,14 +7,14 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from src.routers.curation import _common
+from src.config.curation import CURATION_PREFIX
 
 
 if TYPE_CHECKING:
     import pytest
 
 
-P = f'{_common.config.api_prefix}/projects/default'
+P = f'{CURATION_PREFIX}/projects/default'
 
 
 def test_a_served_review_page_carries_no_history_or_vector_key(

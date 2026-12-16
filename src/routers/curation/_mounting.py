@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING
 
 from fastapi import Depends
 
+from src.config.curation import CURATION_PREFIX
 from src.routers.curation._library_routes import refuse_library_on_workspace_route
 from src.routers.curation._project_deps import bind_path_project, install_project_exception_handlers
 
@@ -107,14 +108,13 @@ def mount_all_curation_routers(app: FastAPI) -> None:
     import src.routers.curation.system_capabilities
     import src.routers.curation.vlm_catalog
     import src.routers.curation.vlm_endpoints  # noqa: F401 - registers /vlm/endpoints* on global_router
-    from src.config.curation_accessors import base_curation_config
     from src.routers.curation.projects import global_router
 
     mount_curation(
         app,
-        api_prefix=base_curation_config().api_prefix,
+        api_prefix=CURATION_PREFIX,
         global_router=global_router,
         scoped_routers=curation_scoped_routers(),
     )
-    mount_sharing(app, base_curation_config().api_prefix)
+    mount_sharing(app, CURATION_PREFIX)
     install_project_exception_handlers(app)

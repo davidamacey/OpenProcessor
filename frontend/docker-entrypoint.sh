@@ -10,10 +10,6 @@
 # browser not running on the host (LAN IPs hit their own localhost,
 # which has no API). Override the env var only when the labeler needs
 # to call a OpenProcessor on a different origin.
-#
-# Also replaces __API_PREFIX__ (from PUBLIC_API_PREFIX) with the backend
-# path prefix, in both the bundled JS/HTML and nginx.conf's proxy
-# `location`, so the two stay in lockstep. See API_PREFIX below.
 set -eu
 
 TARGET_URL="${PUBLIC_API_URL-}"
@@ -25,20 +21,7 @@ if [ -n "$TARGET_URL" ] && ! printf '%s' "$TARGET_URL" | grep -Eq '^https?://[][
     exit 1
 fi
 
-# Unlike the API URL, an EMPTY prefix is never valid — it would produce
-# request paths like /health instead of /curation/health. So this defaults
-# here as well as in api.ts (normalizeApiPrefix), because the bundle
-# sees whatever this substitutes, not the unset env var.
-API_PREFIX="${PUBLIC_API_PREFIX:-/curation}"
-case "$API_PREFIX" in /*) ;; *) API_PREFIX="/$API_PREFIX" ;; esac
-API_PREFIX="${API_PREFIX%/}"
-# Also substituted into JS strings and an nginx regex `location`.
-if ! printf '%s' "$API_PREFIX" | grep -Eq '^/[A-Za-z0-9/_-]+$'; then
-    echo "[entrypoint] PUBLIC_API_PREFIX must be a non-empty path of A-Za-z0-9/_-, got: $API_PREFIX" >&2
-    exit 1
-fi
-
-# Where nginx proxies API_PREFIX/* to — the OpenProcessor API container,
+# Where nginx proxies /curation/* to — the OpenProcessor API container,
 # reached by name over a shared docker network. Restricted to a plain
 # http(s)://host[:port] so it can't break out of the sed below.
 API_UPSTREAM="${API_UPSTREAM:-http://op-api:8000}"
@@ -135,7 +118,7 @@ else
     GRAFANA_UPSTREAM="$(gateway_upstream GRAFANA_UPSTREAM "${GRAFANA_UPSTREAM:-http://grafana:3000}")"
     PROMETHEUS_UPSTREAM="$(gateway_upstream PROMETHEUS_UPSTREAM "${PROMETHEUS_UPSTREAM:-http://prometheus:9090}")"
     MLFLOW_UPSTREAM="$(gateway_upstream MLFLOW_UPSTREAM "${MLFLOW_UPSTREAM:-http://curation-mlflow:5000}")"
-    sed "s|__GRAFANA_UPSTREAM__|${GRAFANA_UPSTREAM}|g; s|__PROMETHEUS_UPSTREAM__|${PROMETHEUS_UPSTREAM}|g; s|__MLFLOW_UPSTREAM__|${MLFLOW_UPSTREAM}|g; s|__API_PREFIX__|${API_PREFIX}|g" \
+    sed "s|__GRAFANA_UPSTREAM__|${GRAFANA_UPSTREAM}|g; s|__PROMETHEUS_UPSTREAM__|${PROMETHEUS_UPSTREAM}|g; s|__MLFLOW_UPSTREAM__|${MLFLOW_UPSTREAM}|g" \
         "$GATEWAY_SNIPPET" > "$GATEWAY_DIR/gateway-subpaths.conf"
 fi
 
@@ -227,15 +210,14 @@ fi
 sed "s|__MAP_TILE_ORIGIN__|${TILE_ORIGIN}|g" "$CSP_SNIPPET" > "$EDGE_DIR/csp.conf"
 
 find /usr/share/nginx/html -type f \( -name '*.js' -o -name '*.html' -o -name 'robots.txt' \) \
-    -exec sed -i "s|__RUNTIME__|${TARGET_URL}|g; s|__API_PREFIX__|${API_PREFIX}|g; s|__INGEST_MAX_REQUEST_MB__|${INGEST_MAX_REQUEST_MB}|g; s|__DATASET_UPLOAD_MAX_MB__|${DATASET_UPLOAD_MAX_MB}|g" {} +
+    -exec sed -i "s|__RUNTIME__|${TARGET_URL}|g; s|__INGEST_MAX_REQUEST_MB__|${INGEST_MAX_REQUEST_MB}|g; s|__DATASET_UPLOAD_MAX_MB__|${DATASET_UPLOAD_MAX_MB}|g" {} +
 
 # nginx's proxy `location` must track the same prefix, or the SPA asks
 # for {prefix}/... and nginx answers with index.html. This runs as
 # /docker-entrypoint.d/40-runtime-config.sh, i.e. before nginx starts.
-sed -i "s|__API_PREFIX__|${API_PREFIX}|g; s|__API_UPSTREAM__|${API_UPSTREAM}|g; s|__DOCS_UPSTREAM__|${DOCS_UPSTREAM}|g; s|__INGEST_MAX_REQUEST_MB__|${INGEST_MAX_REQUEST_MB}|g; s|__DATASET_UPLOAD_MAX_MB__|${DATASET_UPLOAD_MAX_MB}|g" /etc/nginx/conf.d/default.conf
+sed -i "s|__API_UPSTREAM__|${API_UPSTREAM}|g; s|__DOCS_UPSTREAM__|${DOCS_UPSTREAM}|g; s|__INGEST_MAX_REQUEST_MB__|${INGEST_MAX_REQUEST_MB}|g; s|__DATASET_UPLOAD_MAX_MB__|${DATASET_UPLOAD_MAX_MB}|g" /etc/nginx/conf.d/default.conf
 
 echo "[entrypoint] PUBLIC_API_URL=${TARGET_URL:-<empty - relative URLs via nginx proxy>}"
-echo "[entrypoint] PUBLIC_API_PREFIX=${API_PREFIX}"
 echo "[entrypoint] API_UPSTREAM=${API_UPSTREAM}"
 echo "[entrypoint] DOCS_UPSTREAM=${DOCS_UPSTREAM}"
 echo "[entrypoint] OP_CROPWRIGHT_INGEST_MAX_REQUEST_MB=${INGEST_MAX_REQUEST_MB}"

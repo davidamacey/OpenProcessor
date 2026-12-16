@@ -7,15 +7,15 @@ import pytest
 from fastapi.testclient import TestClient
 
 from curation.crops_route_fakes import Scripted, counts, record, scripted_client
+from src.config.curation import CURATION_PREFIX
 from src.db.queries.item_filter import FilterScope, item_filter_sql
 from src.db.repos.item_reads import object_sort
 from src.domain.item_filter import ItemFilter
 from src.domain.list_totals import Total
-from src.routers.curation import _common
 from src.services.curation.crop_listing import CropPage
 
 
-P = f'{_common.config.api_prefix}/projects/default'
+P = f'{CURATION_PREFIX}/projects/default'
 
 
 @pytest.fixture

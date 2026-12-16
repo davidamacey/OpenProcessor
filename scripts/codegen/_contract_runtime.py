@@ -2,7 +2,7 @@
 
 Contract generators that need the FastAPI app (OpenAPI, the ``ItemDoc``
 JSON schema) must not depend on who runs them: a developer shell with
-``OP_API_PREFIX`` exported, or a ``.env`` in the working directory, would
+``OP_MAP_TILE_URL`` exported, or a ``.env`` in the working directory, would
 otherwise bake one deployment's settings into the committed contract.
 ``reexec`` re-runs the calling script under the project interpreter with
 a whitelisted environment and a throwaway working directory, so the

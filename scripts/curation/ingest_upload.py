@@ -84,6 +84,8 @@ from typing import TYPE_CHECKING, Any
 
 import httpx
 
+from src.config.curation import CURATION_PREFIX
+
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(_REPO_ROOT) not in sys.path:
@@ -91,7 +93,6 @@ if str(_REPO_ROOT) not in sys.path:
 
 from scripts.lib import api_auth
 from scripts.lib.skip_stages import add_skip_argument, skipped_stages
-from src.config import get_curation_config
 from src.domain.processing_choice import STAGES
 from src.services.curation.bulk_ingest.limits import DEFAULT_EXTENSIONS
 from src.services.curation.bulk_ingest.walk import iter_image_paths
@@ -653,7 +654,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument('--root', required=True, type=Path, help='Directory to walk')
     p.add_argument(
         '--api-base',
-        default=f'http://localhost:4603{get_curation_config().api_prefix}',
+        default=f'http://localhost:4603{CURATION_PREFIX}',
         help='Curation API mount including the api prefix (no trailing slash); '
         'requests go to <api-base>/projects/<--project>/...',
     )

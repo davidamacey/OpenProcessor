@@ -24,6 +24,7 @@ from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import FileResponse, Response
 
 from src.config import get_curation_config
+from src.config.curation import CURATION_TAG
 from src.config.project_context import current_project_id
 from src.core.cache_headers import KEYED_PRIVATE, UNKEYED_PRIVATE
 from src.core.db_session import DbSessionDep
@@ -66,7 +67,7 @@ config = get_curation_config()
 
 router = APIRouter(
     prefix='/images',
-    tags=[f'{config.api_tag} - Images'],
+    tags=[f'{CURATION_TAG} - Images'],
 )
 
 
@@ -217,7 +218,7 @@ async def image_thumbnail(
 
 crops_router = APIRouter(
     prefix='/crops',
-    tags=[f'{config.api_tag} - Crops'],
+    tags=[f'{CURATION_TAG} - Crops'],
 )
 
 

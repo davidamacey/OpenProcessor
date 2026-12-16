@@ -9,11 +9,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 
-// The entrypoint fills in the API prefix at container start; the maps are run with the default one.
-const conf = readFileSync(path.resolve(process.cwd(), 'nginx.conf'), 'utf-8').replaceAll(
-  '__API_PREFIX__',
-  '/curation',
-);
+const conf = readFileSync(path.resolve(process.cwd(), 'nginx.conf'), 'utf-8');
 
 /**
  * Run the `map $source $target { ... }` block of `nginx.conf` on `value`. A result is a variable

@@ -43,7 +43,6 @@ spec:
           securityContext:
             {{- include "op.containerSecurityContext" . | nindent 12 }}
           env:
-            - {name: PUBLIC_API_PREFIX, value: /curation}
             - {name: API_UPSTREAM, value: "http://{{ $fn }}-front:8000"}
             # TLS ends at the ingress; the pod serves plain http.
             - {name: OP_TLS_HSTS, value: {{ if .Values.ingress.tlsSecretName }}"true"{{ else }}"false"{{ end }}}

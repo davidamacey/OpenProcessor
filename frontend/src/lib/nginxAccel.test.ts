@@ -40,8 +40,7 @@ function directives(body: string): string[] {
     .filter((l) => l !== '' && !l.startsWith('#'));
 }
 
-const VIDEO =
-  '~ ^__API_PREFIX__/projects/[^/]+/library/videos/[^/]+/(file|remux|hls/[^/]+)$';
+const VIDEO = '~ ^/curation/projects/[^/]+/library/videos/[^/]+/(file|remux|hls/[^/]+)$';
 
 describe('nginx.conf X-Accel-Redirect', () => {
   it('the video location tells the API it can serve an internal path', () => {
@@ -53,9 +52,7 @@ describe('nginx.conf X-Accel-Redirect', () => {
   it('every other API location clears a header the client sent', () => {
     const api = locations().filter(
       (l) =>
-        l.head.includes('__API_PREFIX__') &&
-        l.head !== VIDEO &&
-        l.body.includes('proxy_pass'),
+        l.head.includes('/curation') && l.head !== VIDEO && l.body.includes('proxy_pass'),
     );
     // the ingest, label operations, dataset upload and general locations, and the three share ones
     expect(api.length).toBe(7);
