@@ -168,10 +168,6 @@ _.assist_loop_metrics.loop_metrics  # src/domain/assist_loop_metrics.py; plan 23
 _.memory_titles.VARIANTS  # src/domain/memory_titles.py; tests/domain/test_memory_titles.py checks the variant count of every title (contract table)
 _.phone_words.REFUSAL_CODES  # src/domain/phone_words.py; tests/schemas/test_phone_wire.py checks it against the wire refusals (contract table)
 _.processing_choice.PRESETS  # src/domain/processing_choice.py; tests/test_processing_choice.py walks every preset (contract table)
-_.processing_choice.effects  # src/domain/processing_choice.py; tests/test_processing_choice.py checks what a choice switches on; the routes use the same table through resolve_choice
-_.processing_choice.needed_by  # src/domain/processing_choice.py; tests/test_processing_choice.py checks the stage dependencies
-_.processing_choice.preset_named  # src/domain/processing_choice.py; tests/test_processing_choice.py and test_processing_expressions.py map a stage set back to its preset
-_.processing_choice.preset_stages  # src/domain/processing_choice.py; tests/test_processing_choice.py and test_processing_expressions.py list the stages of a preset
 _.video_burn.BURN_FALLBACKS  # src/domain/video_burn.py; tests/domain/test_video_burn_plan.py walks every fallback in order (contract table)
 _.webvtt.REFUSALS  # src/domain/webvtt.py; tests/domain/test_webvtt.py checks every refusal has a served sentence (contract table)
 _.registry.known_fields  # src/db/queries/item_filter/registry.py; tests/storage/test_item_filter_sql.py checks the registry against ItemFilter (registry guard)

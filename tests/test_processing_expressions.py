@@ -9,23 +9,26 @@ from typing import Any
 import pytest
 from _switch_sets import ALL, NONE, faces_switch
 
-from src.domain import processing_words as words
+from src.domain import processing_words as words, stage_choice
 from src.domain.processing_choice import (
     FAMILIES,
     FEATURE_NEEDS,
     KIND_ALLOWED,
     PRESET_STAGES,
     STAGES,
-    effects,
+    ProcessingChoice,
+    ProcessingStage,
     engine_branches,
     narrow,
-    preset_named,
-    preset_stages,
     resolve_choice,
     stored_choice,
     stored_form,
 )
 from src.domain.stage_choice import ChoiceError
+
+
+def _effects(choice: ProcessingChoice):
+    return stage_choice.effects(FAMILIES[choice.kind], choice.stages)
 
 
 def _full_document() -> dict[str, Any]:
@@ -102,23 +105,28 @@ def test_a_write_naming_it_while_the_ceiling_allows_faces_is_taken_as_written() 
 
 
 def test_a_preset_means_its_stages_less_the_expressions_when_faces_is_not_allowed() -> None:
-    assert 'expressions' not in (preset_stages('full', 'library', allowed=NONE) or set())
-    assert 'expressions' in (preset_stages('full', 'library', allowed=faces_switch(True)) or set())
+    assert 'expressions' not in (
+        stage_choice.preset_stages(FAMILIES['library'], 'full', allowed=NONE) or set()
+    )
+    assert 'expressions' in (
+        stage_choice.preset_stages(FAMILIES['library'], 'full', allowed=faces_switch(True)) or set()
+    )
 
 
 def test_a_library_with_faces_off_still_reads_full() -> None:
     off = stored_choice('library', _full_document(), allowed=ALL, on=NONE)
     assert off.preset == 'full'
-    assert preset_named('library', off.stages) == 'full'
+    assert stage_choice.preset_named(FAMILIES['library'], off.stages) == 'full'
     resolved = resolve_choice('library', preset='full', allowed=NONE)
     assert resolved.preset == 'full'
 
 
 def test_the_photo_library_preset_is_named_the_same_with_and_without_faces() -> None:
     wanted = PRESET_STAGES['photo_library']['library'] or frozenset()
-    assert preset_named('library', wanted) == 'photo_library'
-    assert preset_named('library', wanted - {'faces'}) == 'photo_library'
-    assert preset_named('library', wanted | {'expressions'}) == 'custom'
+    assert stage_choice.preset_named(FAMILIES['library'], wanted) == 'photo_library'
+    assert stage_choice.preset_named(FAMILIES['library'], wanted - {'faces'}) == 'photo_library'
+    extra: frozenset[ProcessingStage] = wanted | frozenset({'expressions'})
+    assert stage_choice.preset_named(FAMILIES['library'], extra) == 'custom'
 
 
 def test_a_run_that_drops_faces_drops_the_expressions_too() -> None:
@@ -164,8 +172,8 @@ def test_its_words_and_its_feature_exist() -> None:
     assert words.FEATURE_OFF_SENTENCES['eye_and_smile']
     on = {
         e.feature: e.available
-        for e in effects(resolve_choice('library', preset='full', allowed=ALL))
+        for e in _effects(resolve_choice('library', preset='full', allowed=ALL))
     }
     assert on['eye_and_smile'] is True
     photo = resolve_choice('library', preset='photo_library', allowed=ALL)
-    assert {e.feature: e.available for e in effects(photo)}['eye_and_smile'] is False
+    assert {e.feature: e.available for e in _effects(photo)}['eye_and_smile'] is False
