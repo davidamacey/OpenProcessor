@@ -66,7 +66,7 @@ def test_remote_vlm_key_lands_only_in_secrets(shimmed: Shimmed, tmp_path: Path) 
     )
     assert result.returncode == 0, result.stderr
     inst = shimmed.root / 'inst'
-    secret = inst / 'secrets' / 'vlm' / 'env'
+    secret = inst / 'secrets' / 'vlm' / 'env_endpoint'
     assert secret.read_text() == key
     assert stat.S_IMODE(secret.stat().st_mode) == 0o600
     for text in (

@@ -1740,9 +1740,12 @@ __op_define() {
 
     # env_set KEY VALUE -- the installer owns this value (flags, pins, project). A name of the starter template goes to
     # .env; any other name is computed, so it goes to .install/managed.env and a line of it in .env, which would win
-    # over it, is dropped.
+    # over it, is dropped. A starter name lives in .env beside a person's own values, so the value written in this run
+    # is remembered: env_set_default replaces it, where it keeps what a person set.
+    declare -gA ENV_SET_THIS_RUN=()
     env_set() {
         local rc=0
+        ENV_SET_THIS_RUN["$1"]="$2"
         env_is_starter_key "${OP_DIR}/env.template" "$1" || rc=$?
         case "$rc" in
             0) upsert_env_var "$ENV_FILE" "$1" "$2" ;;
@@ -1756,13 +1759,13 @@ __op_define() {
 
     # env_set_default KEY VALUE -- never overwrite a value the user set: the
     # current value of .env is kept unless it is unset, the template default, the value this installer computed last
-    # time (managed.env), or the new one.
+    # time (managed.env), the value this run wrote, or the new one.
     env_set_default() {
         local key="$1" value="$2" cur tmpl managed
         cur="$(_read_env_file "$ENV_FILE" "$key" || true)"
         tmpl="$(read_env_var "${OP_DIR}/env.template" "$key" || true)"
         managed="$(read_env_var "${OP_DIR}/.install/managed.env" "$key" || true)"
-        if [[ -n "$cur" && "$cur" != "$tmpl" && "$cur" != "$managed" && "$cur" != "$value" ]]; then
+        if [[ -n "$cur" && "$cur" != "$tmpl" && "$cur" != "$managed" && "$cur" != "$value" && "$cur" != "${ENV_SET_THIS_RUN[$key]:-}" ]]; then
             log_info "keeping your ${key}=${cur} (installer would set ${value})"
             return 0
         fi

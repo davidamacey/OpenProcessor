@@ -244,7 +244,7 @@ def test_bad_version_is_refused_before_any_preflight(shimmed: Shimmed) -> None:
 def test_a_default_install_summary_keeps_the_plain_health_url(shimmed: Shimmed) -> None:
     result = configure(shimmed)
     assert result.returncode == 0, result.stderr
-    health = [ln for ln in result.stdout.splitlines() if ln.startswith('    API health')]
+    health = [ln for ln in result.stdout.splitlines() if ln.startswith('    API ready')]
     assert health
     assert '503' not in health[0]
 

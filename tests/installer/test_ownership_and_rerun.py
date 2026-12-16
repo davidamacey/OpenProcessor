@@ -583,8 +583,7 @@ def test_explicit_segmenter_plan_survives_reruns_while_the_tier_is_off(shimmed: 
     first = install(shimmed, '--no-start', '--gpu-plan', plan, tiers='core')
     assert first.returncode == 0, first.stderr[-1500:]
     inst = shimmed.root / 'inst'
-    managed = inst / '.install' / 'managed.env'
-    assert env_value(managed, 'SEGMENTER_GPU_ID') == '0'
+    assert env_value(inst / '.env', 'SEGMENTER_GPU_ID') == '0'
     again = install(shimmed, '--no-start', tiers=None)
     assert again.returncode == 0, again.stderr[-1500:]
     assert 'segmenter=0' in again.stdout
