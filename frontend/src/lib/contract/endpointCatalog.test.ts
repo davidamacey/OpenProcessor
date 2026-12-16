@@ -25,6 +25,7 @@ import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
 import { describe, expect, it } from 'vitest';
 import openapi from '$contracts/openapi/curation.json';
+import coreOpenapi from '$contracts/openapi/core.json';
 import frontRoutes from '$contracts/json/front_routes.json';
 import { scanApiCallSites, type ApiCallSite } from './apiCallScanner';
 
@@ -156,6 +157,15 @@ const PROJECT_PREFIX_SCANNED_FILES = [
   'lib/api_libraryCalendar.ts',
   'lib/api_sharingRecipient.ts',
 ] as const;
+
+/** Every file that composes a backend URL through `${coreApi()}`: the core routes at the origin
+ *  root, outside the curation prefix (the `/models` family of the Add a detector page). They are
+ *  resolved against `contracts/openapi/core.json`, and the edge must proxy them
+ *  (`nginxEdge.test.ts`, `tests/test_nginx_not_served_namespaces.py`). */
+const CORE_MARKER = '${coreApi()}';
+const CORE_SCANNED_FILES = ['lib/api_models.ts'] as const;
+
+type Scope = 'scoped' | 'global' | 'core';
 
 function read(rel: string): string {
   return readFileSync(path.join(srcRoot, rel), 'utf-8');
@@ -511,6 +521,17 @@ describe('endpoint catalog: completeness', () => {
     expect(unscanned).toEqual([]);
   });
 
+  it('no other src/ file references ${coreApi()} outside CORE_SCANNED_FILES', () => {
+    const scannedSet = new Set<string>(CORE_SCANNED_FILES);
+    // The HTTP core declares `coreApi()` and names it in its doc comment only.
+    expect(
+      grepFilesWith(CORE_MARKER).filter(
+        (p) =>
+          !scannedSet.has(p) && !(p === HTTP_CORE_FILE && resolveCalls(p).length === 0),
+      ),
+    ).toEqual([]);
+  });
+
   it('no other src/ file references ${projectPrefix(project)} outside PROJECT_PREFIX_SCANNED_FILES', () => {
     const scannedSet = new Set<string>(PROJECT_PREFIX_SCANNED_FILES);
     expect(
@@ -565,6 +586,7 @@ interface OpenApiDoc {
   paths: Record<string, Record<string, OpenApiOpDoc>>;
 }
 const doc = openapi as unknown as OpenApiDoc;
+const coreDoc = coreOpenapi as unknown as OpenApiDoc;
 
 /** OpenAPI paths are absolute under the backend's own prefix
  *  (`/curation/...`, the default `OP_API_PREFIX`). P1 projects cutover:
@@ -594,18 +616,20 @@ interface OpenApiOperation {
 function findOperation(
   frontendPath: string,
   method: string,
-  scope: 'scoped' | 'global' = 'scoped',
+  scope: Scope = 'scoped',
 ): OpenApiOperation | null {
-  const prefix = scope === 'scoped' ? SCOPED_OPENAPI_PREFIX : OPENAPI_PREFIX;
+  const prefix =
+    scope === 'scoped' ? SCOPED_OPENAPI_PREFIX : scope === 'core' ? '' : OPENAPI_PREFIX;
   const wanted = normalizeSegments(`${prefix}${frontendPath}`);
+  const paths = scope === 'core' ? coreDoc.paths : doc.paths;
   // A frontend `*` (a runtime id) matches only an OpenAPI path PARAMETER,
   // never an OpenAPI literal segment; otherwise a literal sibling route
   // (`/projects/combine/{job_id}`) shadows `/projects/{project}/...` and
   // the first match carries the wrong parameter list. Among the remaining
   // candidates the one with the most exactly-equal literal segments wins.
   let best: { openApiPath: string; op: OpenApiOpDoc; literals: number } | null = null;
-  for (const [openApiPath, methods] of Object.entries(doc.paths)) {
-    if (!openApiPath.startsWith(OPENAPI_PREFIX)) continue;
+  for (const [openApiPath, methods] of Object.entries(paths)) {
+    if (scope !== 'core' && !openApiPath.startsWith(OPENAPI_PREFIX)) continue;
     const opSegs = normalizeSegments(openApiPath);
     if (opSegs.length !== wanted.length) continue;
     const matches = opSegs.every((seg, i) => seg === '*' || seg === wanted[i]);
@@ -695,18 +719,13 @@ const PENDING_ROUTES: Array<{
   { route: 'POST /shared/albums/*/upload', lane: 'L-GU', chapter: 15, scope: 'global' },
   { route: 'POST /s/*/upload', lane: 'L-GU', chapter: 15, scope: 'global' },
 ];
-const pendingKey = (scope: 'scoped' | 'global', route: string): string =>
-  `${scope}:${route}`;
+const pendingKey = (scope: Scope, route: string): string => `${scope}:${route}`;
 const PENDING = new Map(
   PENDING_ROUTES.map((p) => [pendingKey(p.scope ?? 'scoped', p.route), p]),
 );
 const pendingSeen = new Set<string>();
 
-function describeCalls(
-  file: string,
-  calls: ResolvedCall[],
-  scope: 'scoped' | 'global',
-): void {
+function describeCalls(file: string, calls: ResolvedCall[], scope: Scope): void {
   describe(file, () => {
     it('found at least one call site', () => {
       expect(calls.length).toBeGreaterThan(0);
@@ -779,6 +798,12 @@ describe('endpoint catalog: every served-project-prefix call resolves to a real 
 describe('endpoint catalog: every GLOBAL call resolves to a real OpenAPI operation', () => {
   for (const file of GLOBAL_SCANNED_FILES) {
     describeCalls(file, resolveCalls(file, '${globalApi()}'), 'global');
+  }
+});
+
+describe('endpoint catalog: every CORE call resolves to a real core OpenAPI operation', () => {
+  for (const file of CORE_SCANNED_FILES) {
+    describeCalls(`${file} (coreApi)`, resolveCalls(file, CORE_MARKER), 'core');
   }
 });
 

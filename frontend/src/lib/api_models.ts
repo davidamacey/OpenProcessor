@@ -2,7 +2,7 @@
  * Model status, cross-project sharing, class mapping and unload
  * (`/models*`).
  */
-import { apiFetch, qs, scoped } from '$lib/api';
+import { apiFetch, coreApi, qs, scoped } from '$lib/api';
 import type {
   ExportTaskResponse,
   ExportTaskStatus,
@@ -96,7 +96,11 @@ export function uploadDetector(
   const body = new FormData();
   body.append('file', file, file.name);
   if (name.trim()) body.append('triton_name', name.trim());
-  return apiFetch<ExportTaskResponse>('/models/upload', { method: 'POST', body }, signal);
+  return apiFetch<ExportTaskResponse>(
+    `${coreApi()}/models/upload`,
+    { method: 'POST', body },
+    signal,
+  );
 }
 
 export function getExportTask(
@@ -104,28 +108,26 @@ export function getExportTask(
   signal?: AbortSignal,
 ): Promise<ExportTaskStatus> {
   return apiFetch<ExportTaskStatus>(
-    `/models/export/${encodeURIComponent(taskId)}`,
+    `${coreApi()}/models/export/${encodeURIComponent(taskId)}`,
     {},
     signal,
   );
 }
 
 export function listExportTasks(signal?: AbortSignal): Promise<ExportTaskStatus[]> {
-  return apiFetch<ExportTaskStatus[]>('/models/exports', {}, signal);
+  return apiFetch<ExportTaskStatus[]>(`${coreApi()}/models/exports`, {}, signal);
 }
 
 export function listServedModels(signal?: AbortSignal): Promise<ModelListResponse> {
-  return apiFetch<ModelListResponse>('/models/', {}, signal);
+  return apiFetch<ModelListResponse>(`${coreApi()}/models/`, {}, signal);
 }
-
-const modelPath = (name: string): string => `/models/${encodeURIComponent(name)}`;
 
 export function loadServedModel(
   name: string,
   signal?: AbortSignal,
 ): Promise<ModelLoadResponse> {
   return apiFetch<ModelLoadResponse>(
-    `${modelPath(name)}/load`,
+    `${coreApi()}/models/${encodeURIComponent(name)}/load`,
     { method: 'POST' },
     signal,
   );
@@ -136,7 +138,7 @@ export function unloadServedModel(
   signal?: AbortSignal,
 ): Promise<ModelLoadResponse> {
   return apiFetch<ModelLoadResponse>(
-    `${modelPath(name)}/unload`,
+    `${coreApi()}/models/${encodeURIComponent(name)}/unload`,
     { method: 'POST' },
     signal,
   );
@@ -146,5 +148,9 @@ export function deleteServedModel(
   name: string,
   signal?: AbortSignal,
 ): Promise<ModelDeleteResponse> {
-  return apiFetch<ModelDeleteResponse>(modelPath(name), { method: 'DELETE' }, signal);
+  return apiFetch<ModelDeleteResponse>(
+    `${coreApi()}/models/${encodeURIComponent(name)}`,
+    { method: 'DELETE' },
+    signal,
+  );
 }

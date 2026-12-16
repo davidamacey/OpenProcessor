@@ -158,6 +158,18 @@ export function globalApi(): string {
   return API_PREFIX;
 }
 
+/**
+ * Builder for the core API routes that live at the origin root, outside the curation prefix:
+ * today the `/models` family the Add a detector page calls (`${coreApi()}/models/upload`). It
+ * is the empty string, so the path is origin-relative (`apiFetch` puts `apiBase` in front for a
+ * dev setup with another API origin). The edge (`nginx.conf`) proxies exactly those `/models`
+ * paths; any other core namespace answers `not_served_here` there, so a new call site needs its
+ * own proxy location first (`nginxEdge.test.ts` pins both sides).
+ */
+export function coreApi(): string {
+  return '';
+}
+
 const RETRY_DELAYS_MS = [250, 500, 1000];
 
 /**
