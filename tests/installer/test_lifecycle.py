@@ -16,11 +16,13 @@ import subprocess
 from typing import TYPE_CHECKING
 
 import pytest
+from _setup_dry_run_helpers import env_file
 from installer_harness import (
     BUNDLE,
     PROJECT,
     RELEASE,
     add_release,
+    effective_env_text,
     fake_digest,
     install,
     installed_version,
@@ -429,8 +431,8 @@ def test_release_dir_install_pins_and_enables_cropwright(shimmed: Shimmed, tmp_p
     assert built.returncode == 0, built.stderr
     result = install(shimmed, '--release-dir', str(out), '--no-start', tiers='cropwright')
     assert result.returncode == 0, result.stderr[-2000:]
-    env_text = (shimmed.root / 'inst' / '.env').read_text()
-    assert 'cropwright' in env_text.split('COMPOSE_PROFILES=')[1].splitlines()[0].split(',')
+    env_text = effective_env_text(shimmed.root / 'inst')
+    assert 'cropwright' in env_file(shimmed)['COMPOSE_PROFILES'].split(',')
     assert f'OP_CROPWRIGHT_IMAGE=davidamacey/cropwright@{fake_digest("cropwright")}' in env_text
     assert not (shimmed.root / 'inst' / 'cropwright').exists()
     assert [ln for ln in shimmed.log_lines('curl') if 'cw.test' in ln] == []
