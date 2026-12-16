@@ -92,8 +92,21 @@ export const ITEM_FILTER_PARAMS: ReadonlySet<string> = new Set(
   [...ITEM_FILTER_CONTROLS, ...CROPS_ONLY_CONTROLS].map((c) => c.param),
 );
 
+/**
+ * Params the state carries whose spec only the server serves (box quality, and the faces
+ * inside a box of a project that stores them): drawn when the route serves them, never
+ * from a local fallback, so a project without them shows no control.
+ */
+const SERVED_ONLY_PARAMS: readonly string[] = [
+  'min_box_sharpness',
+  'max_box_exposure',
+  'face_eyes',
+  'face_smiling',
+  'min_face_sharpness',
+];
+
 /** The controls to draw: each local spec replaced by the served one when the
- *  route serves an entry for that param. */
+ *  route serves an entry for that param, then the served-only ones the route serves. */
 export function resolveControls(
   served: readonly ReviewFilterSpec[],
   showCropsOnly: boolean,
@@ -102,5 +115,6 @@ export function resolveControls(
   const local = showCropsOnly
     ? [...ITEM_FILTER_CONTROLS, ...CROPS_ONLY_CONTROLS]
     : ITEM_FILTER_CONTROLS;
-  return local.map((c) => byParam.get(c.param) ?? c);
+  const servedOnly = SERVED_ONLY_PARAMS.flatMap((p) => byParam.get(p) ?? []);
+  return [...local.map((c) => byParam.get(c.param) ?? c), ...servedOnly];
 }

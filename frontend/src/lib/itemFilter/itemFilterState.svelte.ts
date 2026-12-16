@@ -71,14 +71,31 @@ function pick<T extends string>(values: string[], allowed: readonly T[]): T[] {
 /** Query params that carry one number, and the field each sets. */
 const NUMBER_PARAMS: Record<
   string,
-  'confMin' | 'confMax' | 'minArea' | 'maxArea' | 'maxRank'
+  | 'confMin'
+  | 'confMax'
+  | 'minArea'
+  | 'maxArea'
+  | 'maxRank'
+  | 'minBoxSharpness'
+  | 'maxBoxExposure'
+  | 'minFaceSharpness'
 > = {
   conf_min: 'confMin',
   conf_max: 'confMax',
   min_area: 'minArea',
   max_area: 'maxArea',
   max_rank: 'maxRank',
+  min_box_sharpness: 'minBoxSharpness',
+  max_box_exposure: 'maxBoxExposure',
+  min_face_sharpness: 'minFaceSharpness',
 };
+
+const FACE_EYES = ['open', 'closed'] as const;
+type FaceEyes = (typeof FACE_EYES)[number];
+
+function parseBool(raw: string | null): boolean | null {
+  return raw === 'true' ? true : raw === 'false' ? false : null;
+}
 
 function parseFiniteOrNull(str: string): number | null {
   if (str === '') return null;
@@ -103,6 +120,12 @@ export class ItemFilterState {
   sourcePrompt = $state<string | null>(null);
   /** One dataset import: the items it labeled or proposed. */
   importId = $state<string | null>(null);
+  /** Box quality, and the faces inside a box (served only by a project that stores them). */
+  minBoxSharpness = $state<number | null>(null);
+  maxBoxExposure = $state<number | null>(null);
+  faceEyes = $state<FaceEyes | null>(null);
+  faceSmiling = $state<boolean | null>(null);
+  minFaceSharpness = $state<number | null>(null);
   /** Capture days, `YYYY-MM-DD`, inclusive; `''` = unset. */
   takenFrom = $state('');
   takenTo = $state('');
@@ -144,6 +167,11 @@ export class ItemFilterState {
     put('min_area', this.minArea, this.minArea != null);
     put('max_area', this.maxArea, this.maxArea != null);
     put('max_rank', this.maxRank, this.maxRank != null);
+    put('min_box_sharpness', this.minBoxSharpness, this.minBoxSharpness != null);
+    put('max_box_exposure', this.maxBoxExposure, this.maxBoxExposure != null);
+    put('face_eyes', this.faceEyes, this.faceEyes != null);
+    put('face_smiling', this.faceSmiling, this.faceSmiling != null);
+    put('min_face_sharpness', this.minFaceSharpness, this.minFaceSharpness != null);
     put('origin', [...this.origin], this.origin.length > 0);
     put('embedding_state', [...this.embeddingState], this.embeddingState.length > 0);
     put('review_status', [...this.reviewStatus], this.reviewStatus.length > 0);
@@ -187,7 +215,18 @@ export class ItemFilterState {
     if (this.auditOutcomes.length > 0) b.audit_outcome = [...this.auditOutcomes];
     if (this.takenFrom) b.taken_from = this.takenFrom;
     if (this.takenTo) b.taken_to = this.takenTo;
-    return { ...b, ...this.textBody(), ...this.areaBody() };
+    return { ...b, ...this.textBody(), ...this.areaBody(), ...this.qualityBody() };
+  }
+
+  /** The box-quality and face keys of the body. */
+  private qualityBody(): ItemFilter {
+    const b: ItemFilter = {};
+    if (this.minBoxSharpness != null) b.min_box_sharpness = this.minBoxSharpness;
+    if (this.maxBoxExposure != null) b.max_box_exposure = this.maxBoxExposure;
+    if (this.faceEyes) b.face_eyes = this.faceEyes;
+    if (this.faceSmiling != null) b.face_smiling = this.faceSmiling;
+    if (this.minFaceSharpness != null) b.min_face_sharpness = this.minFaceSharpness;
+    return b;
   }
 
   /** The open-vocabulary, prompt and import keys of the body. */
@@ -233,6 +272,11 @@ export class ItemFilterState {
     this.minArea = num('min_area');
     this.maxArea = num('max_area');
     this.maxRank = num('max_rank');
+    this.minBoxSharpness = num('min_box_sharpness');
+    this.maxBoxExposure = num('max_box_exposure');
+    this.minFaceSharpness = num('min_face_sharpness');
+    this.faceEyes = pick(params.getAll('face_eyes'), FACE_EYES)[0] ?? null;
+    this.faceSmiling = parseBool(params.get('face_smiling'));
     this.origin = pick(params.getAll('origin'), ITEM_ORIGINS);
     this.embeddingState = pick(params.getAll('embedding_state'), EMBEDDING_STATES);
     this.reviewStatus = pick(params.getAll('review_status'), REVIEW_STATUSES);
@@ -297,7 +341,26 @@ export class ItemFilterState {
       case 'taken_to':
         return this.takenTo;
       default:
-        return this.textValue(param) ?? this.textMatchValue(param);
+        return (
+          this.qualityValue(param) ?? this.textValue(param) ?? this.textMatchValue(param)
+        );
+    }
+  }
+
+  private qualityValue(param: string): string | undefined {
+    switch (param) {
+      case 'min_box_sharpness':
+        return this.minBoxSharpness == null ? '' : String(this.minBoxSharpness);
+      case 'max_box_exposure':
+        return this.maxBoxExposure == null ? '' : String(this.maxBoxExposure);
+      case 'min_face_sharpness':
+        return this.minFaceSharpness == null ? '' : String(this.minFaceSharpness);
+      case 'face_eyes':
+        return this.faceEyes ?? '';
+      case 'face_smiling':
+        return this.faceSmiling == null ? '' : String(this.faceSmiling);
+      default:
+        return undefined;
     }
   }
 
@@ -355,7 +418,13 @@ export class ItemFilterState {
       default:
         this.setText(param, str);
         this.setTextMatch(param, list);
+        this.setFace(param, list, str);
     }
+  }
+
+  private setFace(param: string, list: string[], str: string): void {
+    if (param === 'face_eyes') this.faceEyes = pick(list, FACE_EYES)[0] ?? null;
+    if (param === 'face_smiling') this.faceSmiling = parseBool(str);
   }
 
   private setText(param: string, str: string): void {
@@ -371,6 +440,11 @@ export class ItemFilterState {
     this.minArea = null;
     this.maxArea = null;
     this.maxRank = null;
+    this.minBoxSharpness = null;
+    this.maxBoxExposure = null;
+    this.faceEyes = null;
+    this.faceSmiling = null;
+    this.minFaceSharpness = null;
     this.origin = [];
     this.embeddingState = [];
     this.reviewStatus = [];
@@ -434,6 +508,7 @@ export class ItemFilterState {
         clear: () => (this.maxRank = null),
       });
     }
+    out.push(...this.qualityChips());
     for (const v of this.origin) {
       out.push({
         param: 'origin',
@@ -494,6 +569,44 @@ export class ItemFilterState {
       });
     }
     return [...out, ...this.scopeChips()];
+  }
+
+  /** Chips for the box-quality and face filters. */
+  private qualityChips(): ItemFilterChip[] {
+    const out: ItemFilterChip[] = [];
+    const one = (param: string, label: string, clear: () => void): void => {
+      out.push({ param, label, clear });
+    };
+    if (this.minBoxSharpness != null) {
+      one('min_box_sharpness', `Box sharpness from ${this.minBoxSharpness}`, () => {
+        this.minBoxSharpness = null;
+      });
+    }
+    if (this.maxBoxExposure != null) {
+      one('max_box_exposure', `Dark or bright share up to ${this.maxBoxExposure}`, () => {
+        this.maxBoxExposure = null;
+      });
+    }
+    if (this.faceEyes) {
+      one(
+        'face_eyes',
+        `Eyes: ${humanizeId(this.faceEyes)}`,
+        () => (this.faceEyes = null),
+      );
+    }
+    if (this.faceSmiling != null) {
+      one(
+        'face_smiling',
+        this.faceSmiling ? 'A smiling face' : 'No smiling face',
+        () => (this.faceSmiling = null),
+      );
+    }
+    if (this.minFaceSharpness != null) {
+      one('min_face_sharpness', `Face sharpness from ${this.minFaceSharpness}`, () => {
+        this.minFaceSharpness = null;
+      });
+    }
+    return out;
   }
 
   /** Chips for the cluster, area, location and scope values. */
@@ -574,6 +687,11 @@ export const URL_KEYS = [
   'min_area',
   'max_area',
   'max_rank',
+  'min_box_sharpness',
+  'max_box_exposure',
+  'face_eyes',
+  'face_smiling',
+  'min_face_sharpness',
   'origin',
   'embedding_state',
   'review_status',

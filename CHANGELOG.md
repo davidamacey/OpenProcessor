@@ -15,6 +15,7 @@ This section is the content of 0.8.0 so far: the GPU work moves from NVIDIA Trit
 
 ### Changed
 
+- **Box and face filters in the Workspace.** More filters now offers Minimum box sharpness and Maximum dark or bright share, and, in a project that stores the stage `face_traits`, Eyes, Smiling and Minimum face sharpness. The controls are drawn from what the server serves for the queue, and the cluster list sends them too.
 - **The stage-cost benchmark can run a second round.** `scripts/bench/stage_cost.py run` suffixes every run tag with a round (`--round`, default the start time), so the comparison projects of a new round no longer collide with retired slugs (409 `slug_retired`).
 - **An administrator can add a detector from a page.** Admin, Add a detector (`/admin/models`) takes a `.pt` or `.onnx` file and a name, follows the check, export and load in the server's words (with the refusal and the engine's load message when there is one), lists the models with their class names and offers Load, Unload and Delete. The ingest policy and video detector pickers say when more detectors are allowed than the list shows.
 - **`env.template` is a 24-setting starter.** It is generated from the env catalog (`src/config/env_catalog.toml`) and holds only what a first install needs (project name, tiers, addresses and ports, GPU ids, folders, encoder and face switch), each under a one-line comment. Every other setting keeps its default and is on the new environment reference page; `docs/configuration/advanced` is gone and its content is that page.

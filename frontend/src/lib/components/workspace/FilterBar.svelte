@@ -55,6 +55,12 @@
   const quiet = $derived(
     !ws.filtersOpen && !scope && !queue && !next && ws.filter.chips().length === 0,
   );
+  // The box and face filters are served per queue; with no queue chosen, the default queue's.
+  const served = $derived(
+    reviewTabsVocabularyStore.filterSpecsFor(
+      queue ?? reviewTabsVocabularyStore.defaultTab ?? '',
+    ),
+  );
   const showCropsOnly = $derived(ws.matchingMode);
   const visible = (p: string): boolean =>
     p !== 'max_rank' && (showCropsOnly || withoutCropsOnly(p));
@@ -74,6 +80,7 @@
     <ItemFilterBar
       state={ws.filter}
       {visible}
+      {served}
       {showCropsOnly}
       onchange={() => ws.applyFilter()}
       rootClass="contents"

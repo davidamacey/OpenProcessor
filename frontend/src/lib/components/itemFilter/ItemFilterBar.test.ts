@@ -398,3 +398,73 @@ describe('ServedFilterField kinds', () => {
     });
   });
 });
+
+describe('ItemFilterBar served-only filters (box and face)', () => {
+  const spec = (over: Partial<ReviewFilterSpec>): ReviewFilterSpec => ({
+    param: 'face_eyes',
+    kind: 'enum',
+    label: 'Eyes',
+    options: [
+      { value: '', label: 'Any' },
+      { value: 'open', label: 'Open' },
+      { value: 'closed', label: 'Closed' },
+    ],
+    min: null,
+    max: null,
+    description: '',
+    default: null,
+    allows_unset: true,
+    ...over,
+  });
+
+  it('draws none of them when the route serves none', () => {
+    instance = mount(ItemFilterBar, { target, props: { state: new ItemFilterState() } });
+    flushSync();
+    openMore();
+    for (const p of [
+      'face_eyes',
+      'face_smiling',
+      'min_face_sharpness',
+      'min_box_sharpness',
+    ]) {
+      expect(has(p), p).toBe(false);
+    }
+  });
+
+  it('draws what is served with the served options and sends and clears the key', () => {
+    const state = new ItemFilterState();
+    const served = [
+      spec({}),
+      spec({
+        param: 'min_face_sharpness',
+        kind: 'number',
+        label: 'Minimum face sharpness',
+        options: [],
+        min: 0,
+      }),
+    ];
+    instance = mount(ItemFilterBar, { target, props: { state, served } });
+    flushSync();
+    openMore();
+    expect(has('face_smiling')).toBe(false);
+    const select = q(
+      '[data-testid="served-filter-face_eyes"] select',
+    ) as HTMLSelectElement;
+    expect([...select.options].map((o) => o.value)).toEqual(['', 'open', 'closed']);
+    select.value = 'closed';
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+    flushSync();
+    expect(state.toQuery()).toMatchObject({ face_eyes: 'closed' });
+    select.value = '';
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+    flushSync();
+    expect(state.faceEyes).toBeNull();
+    const num = q(
+      '[data-testid="served-filter-min_face_sharpness"] input',
+    ) as HTMLInputElement;
+    num.value = '20';
+    num.dispatchEvent(new Event('change', { bubbles: true }));
+    flushSync();
+    expect(state.minFaceSharpness).toBe(20);
+  });
+});
