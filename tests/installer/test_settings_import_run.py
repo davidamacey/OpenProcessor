@@ -1,0 +1,140 @@
+"""The upgrade carries the settings and secrets a 0.7.0 ``.env`` held into the app with no manual step (plan 25
+card E4b): ``migrate_retired_env`` moves them out of ``.env`` (to ``.install/settings-import.env`` and to the
+secret files), and the installer then runs ``python -m src.services.settings_import`` in a one-off ``db-migrate``
+container after the migration and before the app services start, and deletes the file once it is imported.
+"""
+
+from __future__ import annotations
+
+import os
+import stat
+from typing import TYPE_CHECKING
+
+from _setup_dry_run_helpers import dry
+from installer_harness import install
+from test_cli_project import cli
+
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+    from installer_harness import Shimmed
+
+TOKEN = 'hf_v070TokenValue123'
+MOVED = f'OP_SMTP_HOST=smtp.example.org\nOP_PASSWORD_SIGN_IN=false\nHF_TOKEN={TOKEN}\n'
+NAMES = ('OP_SMTP_HOST', 'OP_PASSWORD_SIGN_IN', 'HF_TOKEN')
+
+
+def _v070_install(shimmed: Shimmed) -> Path:
+    """A finished install whose ``.env`` then holds the three names 0.7.0 read from it."""
+    first = install(shimmed)
+    assert first.returncode == 0, first.stderr[-2000:]
+    inst = shimmed.root / 'inst'
+    (inst / '.env').write_text((inst / '.env').read_text() + MOVED)
+    shimmed.log.write_text('')
+    (shimmed.state / 'mutations.log').unlink(missing_ok=True)
+    return inst
+
+
+def _keys(inst: Path) -> set[str]:
+    return {
+        line.split('=', 1)[0]
+        for line in (inst / '.env').read_text().splitlines()
+        if '=' in line and not line.startswith('#')
+    }
+
+
+def _import_calls(shimmed: Shimmed) -> list[str]:
+    return [c for c in shimmed.mutating_docker_calls() if 'src.services.settings_import' in c]
+
+
+def test_the_upgrade_imports_the_moved_values_before_the_services_start(shimmed: Shimmed) -> None:
+    inst = _v070_install(shimmed)
+    done = install(shimmed, '--yes')
+    assert done.returncode == 0, done.stderr[-3000:]
+    assert not set(NAMES) & _keys(inst)
+    token = inst / 'secrets' / 'huggingface' / 'token'
+    assert token.read_text() == TOKEN
+    assert stat.S_IMODE(token.stat().st_mode) == 0o600
+    calls = shimmed.mutating_docker_calls()
+    (imp,) = _import_calls(shimmed)
+    assert calls.index(imp) < next(i for i, c in enumerate(calls) if ' up -d --remove-orphans' in c)
+    assert ' run --rm ' in imp
+    assert ' db-migrate ' in imp
+    assert f'{inst}/.install/settings-import.env:/run/op-import/settings.env:ro' in imp
+    assert imp.rstrip().endswith('/run/op-import/settings.env')
+    assert 'scripts.db.migrate upgrade' in imp, 'the importer needs the migrated schema'
+    assert not (inst / '.install' / 'settings-import.env').exists()
+    assert (inst / '.env.pre-0.8.0').is_file()
+
+
+def test_no_value_reaches_an_argument_or_the_console(shimmed: Shimmed) -> None:
+    _v070_install(shimmed)
+    done = install(shimmed, '--yes')
+    assert done.returncode == 0, done.stderr[-3000:]
+    seen = shimmed.log.read_text() + done.stdout + done.stderr
+    for value in (TOKEN, 'smtp.example.org'):
+        assert value not in seen, f'{value} was passed or printed'
+
+
+def test_the_importer_runs_as_the_owner_of_the_file_it_reads(shimmed: Shimmed) -> None:
+    """The file is mode 600; a `db-migrate` container that runs as another user could not read it."""
+    _v070_install(shimmed)
+    assert install(shimmed, '--yes').returncode == 0
+    (imp,) = _import_calls(shimmed)
+    assert f' --user {os.getuid()}:{os.getgid()} ' in imp
+
+
+def test_a_dry_run_plans_the_import_and_changes_nothing(shimmed: Shimmed) -> None:
+    inst = _v070_install(shimmed)
+    before = (inst / '.env').read_text()
+    done = dry(shimmed)
+    assert done.returncode == 0, done.stderr[-3000:]
+    plan = [ln for ln in done.stdout.splitlines() if 'src.services.settings_import' in ln]
+    assert len(plan) == 1, done.stdout[-3000:]
+    assert plan[0].startswith('DRY: docker compose')
+    assert f'{inst}/.install/settings-import.env:/run/op-import/settings.env:ro' in plan[0]
+    assert (inst / '.env').read_text() == before
+    assert not (inst / '.install' / 'settings-import.env').exists()
+    assert (inst / 'secrets' / 'huggingface' / 'token').read_text() == ''
+
+
+def test_a_failed_import_stops_the_upgrade_and_a_rerun_imports_again(shimmed: Shimmed) -> None:
+    inst = _v070_install(shimmed)
+    shimmed.flag('settings_import_fail')
+    failed = install(shimmed, '--yes')
+    assert failed.returncode != 0
+    assert 'settings-import.env' in failed.stdout + failed.stderr
+    assert 'OP_PASSWORD_SIGN_IN' in failed.stdout + failed.stderr
+    assert not any(' up -d --remove-orphans' in c for c in shimmed.mutating_docker_calls())
+    imp_file = inst / '.install' / 'settings-import.env'
+    assert imp_file.is_file(), 'the values stay until they are imported'
+    assert not set(NAMES) & _keys(inst)
+    assert (inst / '.env.pre-0.8.0').is_file()
+    (shimmed.state / 'settings_import_fail').unlink()
+    again = install(shimmed, '--yes')
+    assert again.returncode == 0, again.stderr[-3000:]
+    assert not imp_file.exists()
+    assert len(_import_calls(shimmed)) == 2
+
+
+def test_an_env_with_nothing_moved_runs_no_import(shimmed: Shimmed) -> None:
+    assert install(shimmed).returncode == 0
+    assert install(shimmed, '--yes').returncode == 0
+    assert not _import_calls(shimmed)
+
+
+def test_start_after_a_no_start_upgrade_imports_before_it_starts(shimmed: Shimmed) -> None:
+    """`--no-start` stops before anything of the new release runs; the `start` that finishes the upgrade is the
+    one that migrates, so the import happens there."""
+    inst = _v070_install(shimmed)
+    held = install(shimmed, '--yes', '--no-start')
+    assert held.returncode == 0, held.stderr[-3000:]
+    assert (inst / '.install' / 'settings-import.env').is_file()
+    assert not _import_calls(shimmed)
+    done = cli(shimmed, inst, 'start')
+    assert done.returncode == 0, done.stdout + done.stderr
+    calls = shimmed.mutating_docker_calls()
+    (imp,) = _import_calls(shimmed)
+    assert calls.index(imp) < next(i for i, c in enumerate(calls) if ' up -d --remove-orphans' in c)
+    assert not (inst / '.install' / 'settings-import.env').exists()

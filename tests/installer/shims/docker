@@ -55,6 +55,7 @@
 #   up_env.log          written: the image variables the caller's environment passed to each `compose up`
 #   run_env.log         written: the image variables the caller's environment passed to each `compose run`,
 #                       and the OP_IMAGE_TAG of the --env-file it ran with (envfile_tag=)
+#   settings_import_fail present -> `compose run ... src.services.settings_import` refuses (exit 2, names only)
 #   places_fail         present -> `compose run ... scripts.library.install_places` exits 1
 #   service_keys_made   present -> `compose run ... scripts.admin.service_keys` prints `<name>: made` for both services
 #                       (without it: `<name>: kept`)
@@ -440,6 +441,10 @@ JSON
             fi
             if [[ " ${args[*]:-} " == *" scripts.backup.cli "* && -e "${state}/backup_cli_fail" ]]; then exit 1; fi
             if [[ " ${args[*]:-} " == *" scripts.library.install_places"* && -e "${state}/places_fail" ]]; then exit 1; fi
+            if [[ " ${args[*]:-} " == *" src.services.settings_import "* && -e "${state}/settings_import_fail" ]]; then
+                echo "refused: OP_PASSWORD_SIGN_IN: not a boolean" >&2
+                exit 2
+            fi
             if [[ " ${args[*]:-} " == *" scripts.admin.service_keys "* ]]; then
                 if [[ -e "${state}/service_keys_fail" ]]; then exit 1; fi
                 what=kept

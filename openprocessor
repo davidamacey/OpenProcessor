@@ -34,6 +34,7 @@ source "${SCRIPT_DIR}/lib/source_roots.sh"
 source "${SCRIPT_DIR}/lib/vlm_catalog.sh"
 source "${SCRIPT_DIR}/lib/vlm_switch.sh"
 source "${SCRIPT_DIR}/lib/retired_env.sh"
+source "${SCRIPT_DIR}/lib/settings_import.sh"
 source "${SCRIPT_DIR}/lib/api_ready.sh"
 source "${SCRIPT_DIR}/lib/install_state.sh"
 
@@ -251,6 +252,9 @@ cmd_start() {
     # Before any compose call under this project name: a live stack of another directory is not touched, not even to list it.
     assert_project_owned "$OP_PROJECT" "$PROJECT_DIR"
     compose_stop_inactive "$PROJECT_DIR" || exit 1
+    # An upgrade run with --no-start left the settings that moved out of .env in a file: they go into the app
+    # after the migration and before any service starts.
+    settings_import_run "$PROJECT_DIR" || exit 1
     dc up -d --remove-orphans
     log_success "Services started"
     # The containers are up once they answer /live; the engine loads its models after that. Waiting for

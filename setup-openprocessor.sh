@@ -4688,6 +4688,8 @@ EOF
         source "${OP_DIR}/scripts/lib/secrets_control_plane.sh"
         # shellcheck source=scripts/lib/retired_env.sh
         source "${OP_DIR}/scripts/lib/retired_env.sh"
+        # shellcheck source=scripts/lib/settings_import.sh
+        source "${OP_DIR}/scripts/lib/settings_import.sh"
         # shellcheck source=scripts/lib/model_renames.sh
         source "${OP_DIR}/scripts/lib/model_renames.sh"
         # shellcheck source=scripts/lib/legacy_models.sh
@@ -5146,6 +5148,10 @@ EOF
             print_summary "$(_health_host)"
             return 0
         fi
+
+        # --- settings moved out of .env: into the app, after the migration and before any service starts ---
+        # (the database is migrated from here on, so a failure stops the run with the file kept; a re-run imports it)
+        settings_import_run "$OP_DIR" || die "the settings import stopped: see the message above" "$EXIT_USAGE"
 
         # --- model setup (the weights go in before the engine starts: it loads its preload list at start) ---
         # These are read by scripts/lib/model_setup.sh (same shell).
