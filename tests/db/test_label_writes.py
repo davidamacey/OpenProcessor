@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Any
 
 import psycopg
 import pytest
-from _item_read_support import seed_plan_world
+from _item_read_support import PLAN_WORLD_SEED
 from _site_plan import plan_of
 from _storage_seed import analyser, box4, detection, item, photo, wire
 from fixtures.seed_cache import Seed, seed_handle
@@ -260,8 +260,8 @@ OPS = [uuid.UUID(f'00000000-0000-4000-8000-{n:012x}') for n in range(10)]
 """Fixed ids: the seed is cached, so the operation ids it writes cannot be made at import."""
 
 
-def _seed_plan(conn: psycopg.Connection) -> dict[str, str]:
-    project = seed_plan_world(conn)
+def _extras(conn: psycopg.Connection, handle: dict[str, str]) -> dict[str, str]:
+    project = uuid.UUID(handle['project'])
     det = analyser(conn)
     conn.execute(
         'UPDATE item_state SET class_op_id = (%s::uuid[])[1 + item_key %% 10] '
@@ -278,7 +278,7 @@ def _seed_plan(conn: psycopg.Connection) -> dict[str, str]:
     return {'project': str(project)}
 
 
-PG_SEED = Seed(_seed_plan, defer_foreign_keys=('photos', 'items', 'item_state', 'class_opinions'))
+PG_SEED = Seed(_extras, on=PLAN_WORLD_SEED, defer_foreign_keys=('class_opinions',))
 
 
 @pytest.fixture(scope='module')

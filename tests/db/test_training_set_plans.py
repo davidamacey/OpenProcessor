@@ -15,7 +15,7 @@ import uuid
 import _storage_seed as seed
 import psycopg
 import pytest
-from _item_read_support import fill_item_summary, seed_plan_world
+from _item_read_support import PLAN_WORLD_SEED, fill_item_summary
 from _site_plan import plan_of
 from fixtures.seed_cache import Seed, seed_handle
 from sqlalchemy import select
@@ -31,8 +31,8 @@ CAP = 10_000
 LEFT_OUT = "excluded AND excluded_reason = 'left_out_of_training'"
 
 
-def _seed(conn: psycopg.Connection) -> dict[str, str]:
-    project = seed_plan_world(conn)
+def _extras(conn: psycopg.Connection, handle: dict[str, str]) -> dict[str, str]:
+    project = uuid.UUID(handle['project'])
     # a deployment of settings rows, so the primary key is the cheaper read of one of them
     conn.execute(
         "INSERT INTO project_slugs (slug) SELECT 'bulk-' || g FROM generate_series(1, 5000) g"
@@ -67,10 +67,7 @@ def _seed(conn: psycopg.Connection) -> dict[str, str]:
     return {'project': str(project)}
 
 
-PG_SEED = Seed(
-    _seed,
-    defer_foreign_keys=('photos', 'items', 'item_state', 'sum_items', 'project_settings'),
-)
+PG_SEED = Seed(_extras, on=PLAN_WORLD_SEED, defer_foreign_keys=('sum_items', 'project_settings'))
 
 
 @pytest.fixture(scope='module')
