@@ -10,6 +10,8 @@ describe('settingsNav for a library', () => {
   it('leaves out the section whose page reads photos through a refused route', () => {
     expect(sectionsFor('workspace').map((s) => s.id)).toContain('scores');
     expect(sectionsFor('library').map((s) => s.id)).not.toContain('scores');
+    expect(sectionsFor('library').map((s) => s.id)).not.toContain('features');
+    expect(sectionsFor('workspace').map((s) => s.id)).toContain('features');
     expect(sectionsFor('library').map((s) => s.id)).toContain('general');
   });
 });
@@ -26,6 +28,7 @@ describe('settingsNav', () => {
       SETTINGS_SECTIONS.filter((s) => s.group === g).map((s) => s.label);
     expect(by('project')).toEqual([
       'Processing',
+      'Features',
       'Ingest policy',
       'Open vocabulary',
       'Embedding spaces',
