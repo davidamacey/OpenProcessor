@@ -7,7 +7,7 @@
  */
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { apiBase, API_PREFIX, apiFetch, normalizeApiPrefix } from '$lib/api';
+import { apiBase, API_PREFIX, apiFetch } from '$lib/api';
 import { ApiError, apiErrorText } from '$lib/api_errors';
 import { getClassRegistryUrl, getDataYamlUrl, getManifestUrl } from '$lib/api_export';
 
@@ -112,22 +112,8 @@ describe('registry download URL builders', () => {
 });
 
 describe('API_PREFIX', () => {
-  // T-E2: the default matches OpenProcessor's OP_API_PREFIX default.
-  it('defaults to /curation when PUBLIC_API_PREFIX is unset', () => {
+  it('is the fixed /curation mount of the backend', () => {
     expect(API_PREFIX).toBe('/curation');
-  });
-
-  it('treats empty, whitespace and an unsubstituted placeholder as unset', () => {
-    expect(normalizeApiPrefix('')).toBe('/curation');
-    expect(normalizeApiPrefix('   ')).toBe('/curation');
-    expect(normalizeApiPrefix('__API_PREFIX__')).toBe('/curation');
-  });
-
-  it('normalizes a configured prefix to a leading slash and no trailing slash', () => {
-    expect(normalizeApiPrefix('/curation')).toBe('/curation');
-    expect(normalizeApiPrefix('curation')).toBe('/curation');
-    expect(normalizeApiPrefix('/curation/')).toBe('/curation');
-    expect(normalizeApiPrefix('/curation///')).toBe('/curation');
   });
 });
 

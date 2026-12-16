@@ -2,7 +2,7 @@
  * Share pages and share answers leave Cropwright's nginx with headers that keep them out of search
  * engines, referrers and caches, and with the visitor's own address (never one the visitor wrote).
  * The conf is read as text, as `nginxBodyLimit.test.ts` does; a selector is run as the regular
- * expression nginx would use, with the API prefix substituted as docker-entrypoint.sh does.
+ * expression nginx would use.
  *
  * nginx docs: ngx_http_core_module `location` (an exact match wins, then the longest `^~` prefix,
  * then the first matching regular expression in file order), ngx_http_headers_module (`add_header`
@@ -37,7 +37,7 @@ const NO_INDEX = 'add_header X-Robots-Tag "noindex, nofollow, noarchive" always;
 
 const isPage = (l: Loc) => l.selector === '= /s' || l.selector === '^~ /s/';
 const isShareApi = (l: Loc) =>
-  /^~ \^__API_PREFIX__\/(s\/|\(s\/|\(s\|shared\))/.test(l.selector);
+  /^~ \^\/curation\/(s\/|\(s\/|\(s\|shared\))/.test(l.selector);
 const shareLocations = locations.filter((l) => isPage(l) || isShareApi(l));
 
 /** The first location nginx would pick for `uri`, by the rules of the `location` directive. */
@@ -49,9 +49,7 @@ function pick(uri: string): Loc | undefined {
     .sort((a, b) => b.selector.length - a.selector.length);
   if (prefixes[0]) return prefixes[0];
   const regex = locations.find(
-    (l) =>
-      l.selector.startsWith('~ ') &&
-      new RegExp(l.selector.slice(2).replaceAll('__API_PREFIX__', API)).test(uri),
+    (l) => l.selector.startsWith('~ ') && new RegExp(l.selector.slice(2)).test(uri),
   );
   if (regex) return regex;
   return locations
@@ -158,7 +156,7 @@ describe('the share API locations', () => {
   });
 
   it('are declared before the general API location, which would otherwise answer first', () => {
-    const general = locations.find((l) => l.selector === '~ ^__API_PREFIX__/')!;
+    const general = locations.find((l) => l.selector === '~ ^/curation/')!;
     expect(general).toBeDefined();
     for (const l of api) expect(l.index, l.selector).toBeLessThan(general.index);
   });
@@ -238,7 +236,7 @@ describe('robots.txt', () => {
       .map((l) => l.trim());
     expect(lines).toContain('User-agent: *');
     expect(lines).toContain('Disallow: /s/');
-    expect(lines).toContain('Disallow: __API_PREFIX__/');
+    expect(lines).toContain('Disallow: /curation/');
   });
 
   it('has its API prefix substituted at container start, like the bundle', () => {

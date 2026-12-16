@@ -50,7 +50,7 @@ trusted LAN/VPN, or put it behind an authenticating reverse proxy
 
 - Docker with Compose v2 (the supported path), **or** Node 26+ (see `.nvmrc`) for a
   source build.
-- A reachable **OpenProcessor** backend, started with `OP_API_PREFIX=/curation`
+- A reachable **OpenProcessor** backend, serving `/curation`
   (the default) and its own docker network — note that network's name,
   you'll need it below.
 
@@ -67,15 +67,15 @@ docker compose --profile cropwright up -d
 ```
 
 See the [quick start](../docs-site/docs/cropwright/getting-started/quick-start.md) for the
-settings (`API_UPSTREAM`, `PUBLIC_API_PREFIX`, `OP_CROPWRIGHT_PORT`, `OP_CROPWRIGHT_BIND_ADDRESS`).
+settings (`API_UPSTREAM`, `OP_CROPWRIGHT_PORT`, `OP_CROPWRIGHT_BIND_ADDRESS`).
 Open `http://localhost:5184` (or the `OP_CROPWRIGHT_PORT` you set). The app origin also serves
 the API's own Swagger UI at `/docs` (ReDoc at `/redoc`); the top bar's **Resources** menu
 links to them, to the documentation when it is running, and to any dashboards the backend
 serves. The image runs nginx as a non-root user (uid 101) on port 8080 inside the container.
 
-**Verify it's connected:** the app polls `{PUBLIC_API_PREFIX}/health` and shows nothing in the top
+**Verify it's connected:** the app polls `/curation/health` and shows nothing in the top
 bar while the backend answers; a red or amber link appears there when it does not, and
-Settings, **System status** lists the services (read from `{PUBLIC_API_PREFIX}/system/status`). Or
+Settings, **System status** lists the services (read from `/curation/system/status`). Or
 `curl http://localhost:5184/curation/health`.
 
 ## What each feature needs from the backend
@@ -160,9 +160,8 @@ key a registered region slot's own keymap declares.
 
 | Var                                    | Default              | Used by       | Purpose                                                                                                                                         |
 | -------------------------------------- | -------------------- | ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| `PUBLIC_API_PREFIX`                    | `/curation`          | both          | Path prefix the backend serves its curation endpoints under. Must equal the backend's own `OP_API_PREFIX`.                                      |
 | `PUBLIC_API_URL`                       | _(empty)_            | `npm run dev` | Points the dev server straight at a backend origin, bypassing the nginx proxy Docker gets for free. Leave empty in Docker.                      |
-| `API_UPSTREAM`                         | `http://op-api:8000` | Docker        | Where nginx proxies `PUBLIC_API_PREFIX/*` to, by container name over the shared docker network.                                                 |
+| `API_UPSTREAM`                         | `http://op-api:8000` | Docker        | Where nginx proxies `/curation/*` to, by container name over the shared docker network.                                                         |
 | `OP_CROPWRIGHT_PORT`                   | `5184`               | Docker        | Host port nginx is published on.                                                                                                                |
 | `OP_CROPWRIGHT_BIND_ADDRESS`           | `0.0.0.0`            | Docker        | Host address the port is published on: this machine and the local network. `127.0.0.1` limits it to this machine. Keep it on a trusted network. |
 | `OP_CROPWRIGHT_INGEST_MAX_REQUEST_MB`  | `256`                | Docker        | Upload cap for `/ingest` (nginx `client_max_body_size`); kept in lockstep with the client-side chunk planner.                                   |

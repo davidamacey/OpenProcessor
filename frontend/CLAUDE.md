@@ -371,7 +371,7 @@ The image needs the generated `contracts/ts` (outside the `frontend/` context), 
 context `contracts` (`docker build --build-context contracts=contracts ...`, compose `additional_contexts`).
 The image is built from `frontend/Dockerfile` by the root compose `cropwright` profile
 (`deploy/compose/docker-compose.dev.yml` builds from source) and published by the repository's
-`scripts/release/build_and_publish.sh`. nginx proxies `PUBLIC_API_PREFIX/*` to
+`scripts/release/build_and_publish.sh`. nginx proxies `/curation/*` to
 `API_UPSTREAM`, runs as a non-root user and listens on 8080 inside the container. In
 gateway mode it proxies the sub-paths in `OP_GATEWAY_SUBPATHS`. Docs are served by the
 repository `docs-site/` (Cropwright section in `docs-site/docs/cropwright/`).

@@ -11,27 +11,24 @@ import { render } from '$lib/test/nginxRender';
 
 function run(env: Record<string, string>) {
   const r = render(env, {
-    htmlFiles: { 'a.js': 'const B="__RUNTIME__";const P="__API_PREFIX__";' },
+    htmlFiles: { 'a.js': 'const B="__RUNTIME__";' },
     confText:
-      'location ~ ^__API_PREFIX__/ { proxy_pass __API_UPSTREAM__; } set $d __DOCS_UPSTREAM__;',
+      'location ~ ^/curation/ { proxy_pass __API_UPSTREAM__; } set $d __DOCS_UPSTREAM__;',
   });
   return { status: r.status, stderr: r.stderr, js: r.html('a.js'), conf: r.conf };
 }
 
 describe('docker-entrypoint.sh input validation', () => {
-  it('control: the default (empty URL, default prefix) substitutes', () => {
+  it('control: the default (empty URL) substitutes', () => {
     const r = run({});
     expect(r.status).toBe(0);
-    expect(r.js).toBe('const B="";const P="/curation";');
+    expect(r.js).toBe('const B="";');
   });
 
-  it('control: an explicit http URL and prefix substitute', () => {
-    const r = run({
-      PUBLIC_API_URL: 'http://h:4603',
-      PUBLIC_API_PREFIX: 'api/v1/',
-    });
+  it('control: an explicit http URL substitutes', () => {
+    const r = run({ PUBLIC_API_URL: 'http://h:4603' });
     expect(r.status).toBe(0);
-    expect(r.js).toBe('const B="http://h:4603";const P="/api/v1";');
+    expect(r.js).toBe('const B="http://h:4603";');
   });
 
   it('substitutes DOCS_UPSTREAM into the nginx conf, defaulting to http://docs:8080', () => {
@@ -96,11 +93,11 @@ describe('docker-entrypoint.sh input validation', () => {
   it('streams video bytes through their own location before the general API location', () => {
     const conf = readFileSync(path.resolve(process.cwd(), 'nginx.conf'), 'utf-8');
     const video = conf.match(
-      /location ~ \^__API_PREFIX__\/projects\/\[\^\/\]\+\/library\/videos\/\[\^\/\]\+\/\(file\|remux\|hls\/\[\^\/\]\+\)\$ \{([^}]*)\}/,
+      /location ~ \^\/curation\/projects\/\[\^\/\]\+\/library\/videos\/\[\^\/\]\+\/\(file\|remux\|hls\/\[\^\/\]\+\)\$ \{([^}]*)\}/,
     );
     expect(video).not.toBeNull();
     expect(conf.indexOf(video![0])).toBeLessThan(
-      conf.indexOf('location ~ ^__API_PREFIX__/ {'),
+      conf.indexOf('location ~ ^/curation/ {'),
     );
     expect(video![1]).toContain('proxy_pass $api_upstream;');
     expect(video![1]).toContain('proxy_buffering off;');
@@ -126,14 +123,6 @@ describe('docker-entrypoint.sh input validation', () => {
       const r = run({ PUBLIC_API_URL: bad });
       expect(r.status).not.toBe(0);
       expect(r.stderr).toContain('PUBLIC_API_URL');
-    });
-  }
-
-  for (const bad of ['/a&b', '/a|b', '/a"b', '/a b']) {
-    it(`rejects PUBLIC_API_PREFIX=${bad} with a clear message`, () => {
-      const r = run({ PUBLIC_API_PREFIX: bad });
-      expect(r.status).not.toBe(0);
-      expect(r.stderr).toContain('PUBLIC_API_PREFIX');
     });
   }
 });

@@ -418,7 +418,7 @@ describe('API namespaces never serve the single-page-app shell', () => {
     const [name, body] = found!;
     expect(name.startsWith('~ ')).toBe(true);
     for (const ns of strict) expect(name, ns).toContain(ns);
-    expect(name).toContain('__API_PREFIX__$');
+    expect(name).toContain('/curation$');
     expect(body).toContain('default_type application/json;');
     expect(body).toContain('return 404 ');
     expect(body).not.toContain('proxy_pass');
@@ -429,7 +429,7 @@ describe('API namespaces never serve the single-page-app shell', () => {
   it('answers 404 not_served_here to every route of those namespaces in the rendered config, nothing more', () => {
     // GET /jobs and /persons answered the app shell and their writes 405 (P13-10); the namespaces
     // are the first path segments of the API's own route table (tests/test_nginx_not_served_namespaces.py)
-    const rendered = render({ API_PREFIX: '/curation' });
+    const rendered = render({});
     expect(rendered.status).toBe(0);
     const patterns = notServedPatterns(rendered.conf);
     const served = (p: string) => patterns.some((re) => re.test(p));
@@ -463,7 +463,7 @@ describe('API namespaces never serve the single-page-app shell', () => {
     // frontend/src/lib/api_models.ts calls these through coreApi(); the core /models API is one route
     // set (the CLI and clients use it), so the edge proxies exactly those paths with the general
     // location's settings and the 500 MB upload cap of src/routers/models_export.py.
-    const { conf, status } = render({ API_PREFIX: '/curation' });
+    const { conf, status } = render({});
     expect(status).toBe(0);
     for (const p of [
       '/models/upload',

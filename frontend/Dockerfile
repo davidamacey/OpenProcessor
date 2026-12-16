@@ -15,7 +15,6 @@ COPY . .
 # hadolint ignore=DL3022
 COPY --from=contracts ts /contracts/ts
 ENV PUBLIC_API_URL=__RUNTIME__
-ENV PUBLIC_API_PREFIX=__API_PREFIX__
 RUN npm run build
 
 # Runtime: nginx as a non-root user (uid 101) listening on 8080.

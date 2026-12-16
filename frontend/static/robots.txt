@@ -2,4 +2,4 @@
 # `X-Robots-Tag: noindex, nofollow, noarchive` (nginx.conf).
 User-agent: *
 Disallow: /s/
-Disallow: __API_PREFIX__/
+Disallow: /curation/

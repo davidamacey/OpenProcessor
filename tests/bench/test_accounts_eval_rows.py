@@ -181,7 +181,7 @@ def test_a_curation_route_answering_not_served_here_is_a_failure() -> None:
 
 def test_the_not_proxied_set_is_the_namespaces_of_the_nginx_edge() -> None:
     conf = (Path(__file__).resolve().parents[2] / 'frontend' / 'nginx.conf').read_text('utf-8')
-    found = re.search(r'location ~ \^/\(([^)]*)\)\(/\|\$\)\|\^__API_PREFIX__\$', conf)
+    found = re.search(r'location ~ \^/\(([^)]*)\)\(/\|\$\)\|\^/curation\$', conf)
     assert found
     assert set(found.group(1).split('|')) == wire.NOT_PROXIED
     assert wire.not_proxied('/detect')
