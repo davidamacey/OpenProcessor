@@ -8,6 +8,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import spec from '$contracts/openapi/curation.json';
+import coreSpec from '$contracts/openapi/core.json';
 import type * as M from '$lib/types_models';
 import type { ConfigErrorDetail } from '$lib/types_config';
 
@@ -158,5 +159,110 @@ describe('types_models.ts matches the vendored OpenAPI', () => {
     const props = schemas.ConfigErrorDetail!.properties!;
     expect(Object.keys(props)).toContain(k);
     expect((props.error as { enum: string[] }).enum).toContain('project_owned_model');
+  });
+});
+
+// -- the detector upload and model list types, pinned to the core contract ----------------------
+
+const coreSchemas = (coreSpec as { components: { schemas: Record<string, Schema> } })
+  .components.schemas;
+
+const CORE_CASES: [string, string[]][] = [
+  [
+    'ExportTaskResponse',
+    keys({
+      task_id: true,
+      model_name: true,
+      triton_name: true,
+      status: true,
+      message: true,
+      created_at: true,
+    } satisfies Record<keyof M.ExportTaskResponse, true>),
+  ],
+  [
+    'ExportTaskStatus',
+    keys({
+      task_id: true,
+      model_name: true,
+      triton_name: true,
+      status: true,
+      progress: true,
+      current_step: true,
+      message: true,
+      created_at: true,
+      started_at: true,
+      completed_at: true,
+      error: true,
+      error_code: true,
+      load_message: true,
+      triton_loaded: true,
+      class_names: true,
+      num_classes: true,
+      export_duration_seconds: true,
+      step_times: true,
+    } satisfies Record<keyof M.ExportTaskStatus, true>),
+  ],
+  [
+    'ModelInfo',
+    keys({
+      name: true,
+      status: true,
+      backend: true,
+      has_labels: true,
+      input_shape: true,
+      max_batch_size: true,
+      num_classes: true,
+      versions: true,
+    } satisfies Record<keyof M.ModelListEntry, true>),
+  ],
+  [
+    'ModelListResponse',
+    keys({
+      models: true,
+      total: true,
+      triton_status: true,
+      notes: true,
+      usage_instructions: true,
+    } satisfies Record<keyof M.ModelListResponse, true>),
+  ],
+  [
+    'ModelLoadResponse',
+    keys({
+      model_name: true,
+      action: true,
+      success: true,
+      message: true,
+    } satisfies Record<keyof M.ModelLoadResponse, true>),
+  ],
+  [
+    'ModelDeleteResponse',
+    keys({
+      model_name: true,
+      deleted_files: true,
+      unloaded_from_triton: true,
+      message: true,
+    } satisfies Record<keyof M.ModelDeleteResponse, true>),
+  ],
+];
+
+describe('the detector upload types match the core OpenAPI', () => {
+  it.each(CORE_CASES)('%s', (name, ours) => {
+    const schema = coreSchemas[name];
+    expect(schema, `${name} missing from core.json`).toBeDefined();
+    expect(ours).toEqual(Object.keys(schema!.properties ?? {}).sort());
+  });
+
+  it('the export statuses are exactly ExportStatus', () => {
+    const served = (coreSchemas.ExportStatus as unknown as { enum: string[] }).enum;
+    const ours: Record<M.ExportStatus, true> = {
+      pending: true,
+      validating: true,
+      exporting: true,
+      loading: true,
+      completed: true,
+      failed: true,
+      cancelled: true,
+    };
+    expect(Object.keys(ours).sort()).toEqual([...served].sort());
   });
 });

@@ -63,6 +63,7 @@
   {#if view.stages.detect}
     <DetectorPicker
       detectors={view.detectors}
+      moreNotListed={view.more_not_listed}
       detector={view.detector}
       classes={view.classes}
       disabled={editor.saving}

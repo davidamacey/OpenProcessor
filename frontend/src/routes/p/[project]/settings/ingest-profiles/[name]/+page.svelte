@@ -153,6 +153,7 @@
           maxDetectors={ed.schema?.max_detectors ?? null}
           modelChoices={ed.modelChoices}
           modelError={ed.vocabularyError}
+          moreNotListed={ed.moreNotListed}
           cost={ed.cost}
           issues={[...(shownReport?.errors ?? []), ...(shownReport?.warnings ?? [])]}
           editable={ed.editable}

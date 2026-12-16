@@ -4,6 +4,7 @@
    * detectors, their labels, their class names and which one is the server default are all
    * served; a pick or a chip only asks the editor for a preview. No chip on keeps every class.
    */
+  import MoreDetectorsNote from '$components/detector/MoreDetectorsNote.svelte';
   import Chip from '$components/ui/Chip.svelte';
   import type { DetectorOption } from '$contracts/ts/curationWire';
 
@@ -13,6 +14,8 @@
     detector: string | null;
     /** The class names kept; empty keeps every class. */
     classes: string[];
+    /** The served list was cut at its bound. */
+    moreNotListed?: boolean;
     disabled?: boolean;
     onpick: (model: string) => void;
     onclass: (name: string, on: boolean) => void;
@@ -21,6 +24,7 @@
     detectors,
     detector,
     classes,
+    moreNotListed = false,
     disabled = false,
     onpick,
     onclass,
@@ -46,6 +50,9 @@
       <option value={d.model}>{d.label}{d.default ? ' (default)' : ''}</option>
     {/each}
   </select>
+  {#if moreNotListed}
+    <MoreDetectorsNote />
+  {/if}
   {#if active && active.classes.length > 0}
     <div class="flex flex-col gap-1">
       <span class="text-meta text-fg-2" id="{selectId}-classes">

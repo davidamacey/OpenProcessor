@@ -72,6 +72,7 @@ export class IngestProfileEditor extends ConfigEditor<
 > {
   /** The models an entry can name, as served. */
   modelChoices = $state<Choice[]>([]);
+  moreNotListed = $state(false);
   vocabularyError = $state<string | null>(null);
   /** The cost the last validation of the draft served; null until the first edit. */
   liveCost = $state<IngestProfileCost | null>(null);
@@ -133,6 +134,7 @@ export class IngestProfileEditor extends ConfigEditor<
         false,
       );
       this.modelChoices = vocabulary.detectors.map((d) => d.choice);
+      this.moreNotListed = vocabulary.more_not_listed ?? false;
       this.vocabularyError = null;
     } catch (e) {
       if ((e as Error)?.name === 'AbortError') return;
