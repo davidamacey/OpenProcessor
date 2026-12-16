@@ -113,7 +113,6 @@ STEPS = (
     get('/curation/backup', 1),
     get('/curation/server/remote_access', 1),
     get('/models/', 1),
-    get('/clusters/stats/{index}', 1, fixed={'index': 'default'}),
     get('/curation/about', 1),
 )
 

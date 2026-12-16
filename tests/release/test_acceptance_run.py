@@ -56,7 +56,7 @@ def _happy_routes(
         return 200, {'deleted': True}
 
     return {
-        ('GET', '/health'): (
+        ('GET', '/ready'): (
             200,
             {
                 'status': 'ready',
@@ -76,7 +76,7 @@ def _happy_routes(
             200,
             '<html><script src="/docs-assets/redoc.standalone.js"></script></html>',
         ),
-        ('GET', '/openapi.json'): (200, {'openapi': '3.1.0', 'paths': {'/health': {}}}),
+        ('GET', '/openapi.json'): (200, {'openapi': '3.1.0', 'paths': {'/ready': {}}}),
         ('GET', '/docs-assets/swagger-ui-bundle.js'): (200, 'x'),
         ('GET', '/docs-assets/redoc.standalone.js'): (200, 'x'),
         ('GET', '/curation/projects'): (200, {'total': 1, 'projects': []}),
@@ -415,7 +415,7 @@ def test_metrics_label_cap_is_an_option(fake, tmp_path):
 
 def test_failed_required_phase_exits_nonzero(fake, tmp_path):
     routes = _happy_routes()
-    routes[('GET', '/health')] = (500, {'detail': 'boom'})
+    routes[('GET', '/ready')] = (500, {'detail': 'boom'})
     proc, data = run(fake(routes), tmp_path, '--only', 'health,docs_selfhosted')
     assert proc.returncode == 1
     ph = by_name(data)
@@ -1141,7 +1141,7 @@ def _upgrade_install(tmp_path: Path) -> Path:
 def _backup_routes(taken_at: str | None) -> dict:
     points = [] if taken_at is None else [{'run_id': 'r1', 'taken_at': taken_at}]
     return {
-        ('GET', '/health'): (200, {'status': 'healthy'}),
+        ('GET', '/ready'): (200, {'status': 'healthy'}),
         ('GET', '/curation/auth/status'): (200, {'setup_required': False}),
         ('GET', '/curation/projects'): (200, {'total': 1, 'projects': []}),
         ('GET', '/curation/backup'): (200, {'targets': [{'target_id': 't1'}]}),

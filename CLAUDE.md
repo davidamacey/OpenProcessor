@@ -44,7 +44,7 @@ front (`api`, `engine/crates/op_server`): it answers `/live` and `/metrics/front
 forwards every other request to the FastAPI app (`api-py`, not published).
 
 - **Inference API** (`/detect`, `/faces`, `/persons`, `/embed`, `/search`,
-  `/ingest`, `/ocr`, `/analyze`, `/clusters`, `/query`, `/models`, `/health`,
+  `/ingest`, `/ocr`, `/analyze`, `/query`, `/models`, `/ready`,
   `/jobs`): YOLO11 and YOLO26 detection, SCRFD + ArcFace faces, MobileCLIP
   embeddings, PP-OCRv6.
 - **Curation subsystem** (`/curation`): isolated projects,

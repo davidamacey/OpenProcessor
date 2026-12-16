@@ -38,7 +38,7 @@ needs_install() {
 # empty folder and a second install would stop the first).
 install_alive() {
     [[ $DRY == 1 ]] && return 1
-    [[ -e $OUT/.up/$1 ]] && curl -fsS --max-time 20 "$2/health" > /dev/null 2>&1
+    [[ -e $OUT/.up/$1 ]] && curl -fsS --max-time 20 "$2/ready" > /dev/null 2>&1
 }
 
 _inst_down_text() {
@@ -154,7 +154,7 @@ tier_install_trt() {
     stepn reinstall 14400 env "OP_IMAGE_REPO=$LOCAL_REPO" "$OUT/release/setup-openprocessor.sh" --unattended --dir "$(INST_DIR fresh)" \
         --project op-r3-inst --port-base "$INST_BASE" --executor tensorrt --gpu-plan "engine=$INST_GPU" \
         --release-dir "$OUT/release" --version "v$(< "$ROOT/VERSION")" --image-tag "$ROUND_IMAGE_TAG"
-    stepn health 900 curl -fsS --max-time 60 --retry 10 --retry-delay 30 --retry-connrefused "$(inst_url)/health"
+    stepn health 900 curl -fsS --max-time 60 --retry 10 --retry-delay 30 --retry-connrefused "$(inst_url)/ready"
     junit_steps
 }
 
@@ -170,7 +170,7 @@ tier_example_wheel() {
         --dir "$(INST_DIR fresh)" --project op-r3-inst --port-base "$INST_BASE" --executor rust --layout home --footprint small \
         --tiers core,cropwright,render,curation,segmenter,trainer --source-root "$coco" --gpu-plan "engine=$INST_GPU" \
         --release-dir "$OUT/release" --version "v$(< "$ROOT/VERSION")" --image-tag "$ROUND_IMAGE_TAG"
-    stepn health 900 curl -fsS --max-time 60 --retry 10 --retry-delay 20 --retry-connrefused "$(inst_url)/health"
+    stepn health 900 curl -fsS --max-time 60 --retry 10 --retry-delay 20 --retry-connrefused "$(inst_url)/ready"
     stepn evaluator 900 "$(INST_DIR fresh)/openprocessor" curation up curation-evaluator
     script=$(with_key op-r3-inst "$PY" scripts/examples/wheel_example_live.py --api "$(inst_url)" --project wheels \
         --data-dir "$coco" --container-dir /data/source --gpu "$INST_GPU" --results "$OUT/wheel-example.json")

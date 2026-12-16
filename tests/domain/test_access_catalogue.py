@@ -112,7 +112,7 @@ def test_every_class_has_a_scope_rule_made_of_known_scopes() -> None:
 
 def test_the_public_routes_list_the_probes_and_exclude_admin_check() -> None:
     public = set(access.PUBLIC_ROUTES)
-    for probe in ('/live', '/ready', '/health', '/metrics'):
+    for probe in ('/live', '/ready', '/metrics'):
         assert ('GET', probe) in public
     assert access.ADMIN_CHECK_ROUTE == '/curation/auth/admin_check'
     assert ('GET', access.ADMIN_CHECK_ROUTE) not in public

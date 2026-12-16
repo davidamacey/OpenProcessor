@@ -86,7 +86,7 @@ trap 'rm -rf "$WORK"' EXIT
 
 echo "== backup gate against stack $STACK (library $LIBRARY)"
 if [[ -n $SERVER_URL ]]; then
-    curl --silent --show-error --fail --max-time 10 --output /dev/null "$SERVER_URL/health" \
+    curl --silent --show-error --fail --max-time 10 --output /dev/null "$SERVER_URL/ready" \
         || die "the server does not answer at $SERVER_URL" 4
 fi
 "${ADB[@]}" get-state > /dev/null || die "no device" 5

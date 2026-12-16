@@ -802,12 +802,6 @@ _put(
     '_ocr_hits_sql',
     '_ocr_total_sql',
 )
-_put(
-    _repo('core_cluster_reads'),
-    'both',
-    'the visibility test of a cluster member (not trashed, not hidden)',
-    '_VISIBLE',
-)
 _put(_repo('library_annotations'), 'both', _BY_KEY, 'marks_statement')
 _put(
     _repo('library_imports'),

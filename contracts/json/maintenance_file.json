@@ -28,14 +28,6 @@
         "path": "/ready"
       },
       {
-        "below": false,
-        "methods": [
-          "GET",
-          "HEAD"
-        ],
-        "path": "/health"
-      },
-      {
         "below": true,
         "methods": [
           "GET",

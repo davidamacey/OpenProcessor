@@ -71,7 +71,7 @@ cmd_test() {
             # Simple curl tests
             echo ""
             echo "Health check:"
-            curl -s "localhost:${API_PORT}/health" | python3 -m json.tool 2> /dev/null || curl -s "localhost:${API_PORT}/health"
+            curl -s "localhost:${API_PORT}/ready" | python3 -m json.tool 2> /dev/null || curl -s "localhost:${API_PORT}/ready"
             echo ""
             ;;
         full)

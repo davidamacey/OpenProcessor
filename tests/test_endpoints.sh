@@ -120,13 +120,12 @@ test_health() {
     echo "=== Health Check ==="
 
     local resp
-    resp=$(curl -s "$API_URL/health" 2> /dev/null) || {
-        fail "health endpoint unreachable"; return
+    resp=$(curl -s "$API_URL/ready" 2> /dev/null) || {
+        fail "ready endpoint unreachable"; return
     }
     local status
     status=$(echo "$resp" | jq -r '.status' 2> /dev/null)
-    # /health aliases /ready since the live/ready split: 'ready' when all
-    # dependencies respond ('healthy' accepted for older deployments)
+    # /ready probes every dependency: 'ready' when all respond ('healthy' accepted for older deployments)
     if [ "$status" = "ready" ] || [ "$status" = "healthy" ]; then
         pass "API ready"
     else

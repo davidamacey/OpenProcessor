@@ -131,7 +131,7 @@ ROUTE_CLASSES: Final[tuple[str, ...]] = get_args(RouteClass)
 link visitor's route (the cookie of the path's link, nothing else); ``shared`` is a signed-in person's route
 to an album or a library shared with them (a cookie session, or a key with the library scopes)."""
 
-PROBE_ROUTES: Final[tuple[str, ...]] = ('/live', '/ready', '/health', '/metrics')
+PROBE_ROUTES: Final[tuple[str, ...]] = ('/live', '/ready', '/metrics')
 """Public, no credential: the compose healthcheck, ``scripts/lib/api_ready.sh`` and Prometheus call
 them (the front refuses ``/metrics`` on its public port)."""
 

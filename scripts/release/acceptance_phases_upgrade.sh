@@ -144,7 +144,7 @@ upgrade_assert_old_install() {
     local recorded
     recorded="$(sed -n -E 's/^  "version": "([^"]*)",?$/\1/p' "${INSTALL_DIR}/.install/state.json" | head -n1)"
     [[ "$recorded" == "$UPGRADE_FROM" ]] || fail "the install records ${recorded:-no version}, not ${UPGRADE_FROM}: it is not the old install"
-    api GET /health
+    api GET /ready
     expect 200
 }
 
@@ -393,7 +393,7 @@ carry_env() {
     expect 200
     [[ "$(jqb '.active.name')" == region ]] \
         || fail "the region profile region is not active in the library project (active is '$(jqb '.active.name')')"
-    api GET /health
+    api GET /ready
     expect 200
     ev "OP_TRITON_PRELOAD is OP_MODEL_PRELOAD, OP_REGION_DETECTION_IDENTITY_TEXT is plate_text of the active region profile region, the two engine settings are gone, .env.pre-0.8.0 holds the old lines, the stack is healthy"
 }
@@ -530,7 +530,7 @@ repair_snapshot() {
 carry_legacy_models() {
     local model weights summary first second
     weights="$(weights_dir)"
-    api GET /health
+    api GET /ready
     expect 200
     [[ "$(jqb '.services.models.ok // false')" == true ]] || fail "the engine is not healthy with the legacy models held out: $(jqb '.services.models.detail // ""')"
     carry_converted "$UP_MODEL_UPLOADED"

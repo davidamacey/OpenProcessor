@@ -204,7 +204,7 @@ fn health_does_not_refuse_a_retired_variable(name: &str) -> Result<(), Failed> {
 }
 
 fn health_fails_on_a_503_and_says_so() -> Result<(), Failed> {
-    let output = health(answers_once("503 Service Unavailable"), "/health");
+    let output = health(answers_once("503 Service Unavailable"), "/ready");
     let text = stderr(&output);
     if output.status.success() || !text.contains("503") {
         return Err(format!("expected a failure naming 503, got {text}").into());

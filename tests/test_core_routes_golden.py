@@ -15,7 +15,6 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
-from src.db.repos import core_cluster_reads
 from src.schemas.query import (
     AllIndexStatsResponse,
     DeleteImageResponse,
@@ -33,14 +32,7 @@ from src.schemas.search import (
     SearchResponse,
     SearchResult,
 )
-from src.services import (
-    core_clusters,
-    core_duplicates,
-    core_face_search,
-    core_people,
-    core_query,
-    core_search,
-)
+from src.services import core_duplicates, core_face_search, core_people, core_query, core_search
 
 
 _HIT = {'image_id': 'a' * 32, 'image_path': 'p.jpg', 'score': 0.9, 'metadata': {'k': 1}}
@@ -445,78 +437,6 @@ def test_persons_cluster(client: TestClient, monkeypatch: pytest.MonkeyPatch) ->
         'min_faces_per_person',
         'created_at',
     }
-
-
-def _run() -> core_cluster_reads.ServingRun:
-    return core_cluster_reads.ServingRun(uuid.UUID(int=1), 3, _WHEN, _WHEN, False)
-
-
-def test_clusters_stats_balance_and_members(
-    client: TestClient, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    stats = core_clusters.ClusterStats(_run(), [(4, 30), (1, 10)], 40, 10)
-    _stub(monkeypatch, core_clusters, 'cluster_stats', stats)
-    response = client.get('/clusters/stats/vehicles')
-    assert response.status_code == 200
-    body = _body(response)
-    assert set(body) == {
-        'status',
-        'index_name',
-        'faiss',
-        'clusters',
-        'total_clusters',
-        'error',
-    }
-    assert set(body['faiss']) == {
-        'is_trained',
-        'n_clusters',
-        'n_vectors',
-        'avg_cluster_size',
-        'min_cluster_size',
-        'max_cluster_size',
-        'empty_clusters',
-        'trained_at',
-    }
-    assert body['clusters'] == [
-        {'cluster_id': 4, 'count': 30},
-        {'cluster_id': 1, 'count': 10},
-    ]
-    balance = client.get('/clusters/balance/vehicles')
-    assert balance.status_code == 200
-    assert set(_body(balance)) == {
-        'status',
-        'index_name',
-        'is_balanced',
-        'imbalance_ratio',
-        'empty_ratio',
-        'vectors_since_training',
-        'needs_rebalance',
-        'reason',
-        'error',
-    }
-    member = core_clusters.MemberView('client-1', '/a/1.jpg', 0.12, 0.9, 2)
-    calls = _stub(monkeypatch, core_clusters, 'cluster_members', [member])
-    members = client.get('/clusters/vehicles/4', params={'page': 1, 'size': 20})
-    assert members.status_code == 200
-    assert _body(members) == {
-        'status': 'success',
-        'index_name': 'vehicles',
-        'cluster_id': 4,
-        'page': 1,
-        'size': 20,
-        'count': 1,
-        'members': [
-            {
-                'image_id': 'client-1',
-                'image_path': '/a/1.jpg',
-                'cluster_distance': 0.12,
-                'score': 0.9,
-                'class_id': 2,
-            }
-        ],
-        'error': None,
-    }
-    assert calls[0][0][1:] == ('vehicles', 4, 1, 20)
 
 
 def test_query_duplicates(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:

@@ -105,13 +105,10 @@ curl -X POST http://localhost:4603/ingest -F image=@photo.jpg -F 'stages={"ocr":
 | POST | `/ocr/predict` | `image`; `min_det_score`, `min_rec_score`, `filter_by_score` | PP-OCRv6 text boxes, strings, scores |
 | POST | `/ocr/batch` | `images`; `min_det_score`, `min_rec_score` | Batch OCR |
 
-## Clustering, albums and queries
+## Queries
 
 | Method | Path | Purpose |
 |---|---|---|
-| GET | `/clusters/stats/{index}` | Statistics of the clustering run that serves `vehicles` or `people` |
-| GET | `/clusters/{index}/{cluster_id}` | Cluster members, best score first (`page`, `size`) |
-| GET | `/clusters/balance/{index}` | Whether the serving run still fits the index |
 | GET | `/query/stats` | Statistics for every index |
 | GET, DELETE | `/query/image/{image_id}` | Stored image data (`include_embedding`) / delete from all indexes |
 | GET | `/query/duplicates`, `/query/duplicates/stats`, `/query/duplicates/{group_id}` | Duplicate groups |

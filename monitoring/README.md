@@ -120,7 +120,7 @@ with a logged error. Replace the receivers (below).
 | GPU Resources | High utilization, memory pressure, temperature (DCGM, `DCGM_FI_DEV_GPU_TEMP`) |
 | System Resources | CPU, memory, load average |
 
-There is no rule for per-model readiness: the engine exports no readiness gauge, so a rule on one could never fire. Use `GET /models/` for readiness and `GET /health` for the database. A rule or dashboard panel may only read a series
+There is no rule for per-model readiness: the engine exports no readiness gauge, so a rule on one could never fire. Use `GET /models/` for readiness and `GET /ready` for the database. A rule or dashboard panel may only read a series
 listed as exported in `tests/test_monitoring_metrics.py`; that test also covers the Grafana
 rules, so a rule on a series nothing exports fails the offline suite.
 

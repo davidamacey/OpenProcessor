@@ -93,7 +93,7 @@ wait_for_services() {
     log_info "Waiting for API service..."
     local api_ready=false
     for i in {1..30}; do
-        health_body="$(curl -s "localhost:${API_PORT}/health" 2> /dev/null || true)"
+        health_body="$(curl -s "localhost:${API_PORT}/ready" 2> /dev/null || true)"
         if grep -qE "ready|healthy" <<< "$health_body"; then
             api_ready=true
             break
@@ -132,8 +132,8 @@ run_smoke_test() {
     fi
 
     # Test 1: Health endpoint
-    log_info "Testing /health endpoint..."
-    health_body="$(curl -s "localhost:${API_PORT}/health" || true)"
+    log_info "Testing /ready endpoint..."
+    health_body="$(curl -s "localhost:${API_PORT}/ready" || true)"
     if grep -qE "ready|healthy" <<< "$health_body"; then
         log_success "[1/7] Health check - PASS"
         passed=$((passed + 1))
@@ -256,7 +256,7 @@ print_success_summary() {
     echo "  Grafana:     http://localhost:${GRAFANA_PORT} (admin/admin)"
     echo ""
     echo "Quick test:"
-    echo "  curl http://localhost:${API_PORT}/health"
+    echo "  curl http://localhost:${API_PORT}/ready"
     echo ""
     echo "Documentation:"
     echo "  README.md        - API overview and examples"

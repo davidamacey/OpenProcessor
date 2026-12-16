@@ -316,7 +316,7 @@ test-all: require-api-key ## Run all endpoint tests
 .PHONY: test-api-health
 test-api-health: ## Test API health
 	@echo "Testing API health (port $(API_PORT))..."
-	@curl -sf http://localhost:$(API_PORT)/health && echo " OK" || echo " FAILED"
+	@curl -sf http://localhost:$(API_PORT)/ready && echo " OK" || echo " FAILED"
 
 TEST_WORKERS ?= 16
 
@@ -482,7 +482,7 @@ models-list: require-api-key ## List the models the engine serves
 
 .PHONY: models-status
 models-status: ## Check model health
-	curl -s http://localhost:$(API_PORT)/health | jq
+	curl -s http://localhost:$(API_PORT)/ready | jq
 
 # ==================================================================================
 # Development and Testing
@@ -604,13 +604,13 @@ api-delete-model: require-api-key ## Delete a model from repository (usage: make
 .PHONY: api-health
 api-health: ## Check if API is healthy and ready
 	@echo "Checking API health..."
-	@curl -sf http://localhost:$(API_PORT)/health > /dev/null && echo "API is healthy" || (echo "API not ready"; exit 1)
+	@curl -sf http://localhost:$(API_PORT)/ready > /dev/null && echo "API is healthy" || (echo "API not ready"; exit 1)
 
 .PHONY: api-wait-ready
 api-wait-ready: ## Wait for API to be ready (up to 60 seconds)
 	@echo "Waiting for API to be ready..."
 	@for i in $$(seq 1 12); do \
-		if curl -sf http://localhost:$(API_PORT)/health > /dev/null 2>&1; then \
+		if curl -sf http://localhost:$(API_PORT)/ready > /dev/null 2>&1; then \
 			echo "API is ready!"; \
 			exit 0; \
 		fi; \
@@ -633,7 +633,7 @@ api-test-quick: require-api-key ## Quick API test (no export, just endpoint veri
 	@$(API_CURL) -s http://localhost:$(API_PORT)/models/exports | jq 'length'
 	@echo ""
 	@echo "--- Testing API Health ---"
-	@curl -sf http://localhost:$(API_PORT)/health | jq '.status'
+	@curl -sf http://localhost:$(API_PORT)/ready | jq '.status'
 	@echo ""
 	@echo "All quick tests passed!"
 
@@ -741,7 +741,7 @@ check-all: ## Full system health check (API + frame engine)
 	@echo "==================================================================================="
 	@echo ""
 	@echo "--- API Service ---"
-	@curl -sf http://localhost:$(API_PORT)/health > /dev/null && echo "API is healthy" || echo "API not responding"
+	@curl -sf http://localhost:$(API_PORT)/ready > /dev/null && echo "API is healthy" || echo "API not responding"
 	@echo ""
 	@echo "--- Frame engine ---"
 	@$(COMPOSE) exec -T frame-engine op-frame-engine health > /dev/null 2>&1 && echo "Engine is ready" || echo "Engine not ready"

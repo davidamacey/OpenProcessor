@@ -206,11 +206,10 @@ def test_the_public_list_is_the_interface_list() -> None:
 
 
 def test_probes_answer_without_a_credential_and_metrics_is_404_on_the_public_port() -> None:
-    good = {'/live': 200, '/ready': 200, '/health': 404, '/metrics': 404}
+    good = {'/live': 200, '/ready': 200, '/metrics': 404}
     assert judge.judge_probes(good)['verdict'] == 'pass'
     assert judge.judge_probes({**good, '/metrics': 200})['verdict'] == 'fail'
     assert judge.judge_probes({**good, '/ready': 401})['verdict'] == 'fail'
-    assert judge.judge_probes({**good, '/health': 200})['verdict'] == 'fail'
 
 
 # --- isolation ----------------------------------------------------------------------------------------------

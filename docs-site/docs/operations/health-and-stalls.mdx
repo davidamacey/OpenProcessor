@@ -11,7 +11,6 @@ title: Health and stall reasons
 |---|---|---|
 | `GET /live` | Liveness (the `api-py` container healthcheck on the scale layout, k8s `livenessProbe`) | Always `{"status": "alive"}` while the event loop responds; never probes dependencies, so a degraded frame engine or database doesn't restart the API |
 | `GET /ready` | Readiness (k8s `readinessProbe`, load balancer drain) | `200` with `status: "ready"` when the frame engine responds, every required model is `READY` in its repository, and the database and queue respond; `503` with per-service detail otherwise. Adds a best-effort memory/GPU snapshot that never gates readiness |
-| `GET /health` | Backward-compatible alias of `/ready` | |
 | `GET /health/pe_text` | PE-Core text encoder (backs semantic search) | `200` with the active backend (`onnx` / `triton` / `torch`) once warm; `503` while cold. Local to one process. `make pe-text-status` calls it |
 | `GET /metrics` | Prometheus exposition | Scraped by the monitoring profile's Prometheus alongside the frame engine's `:8002` metrics |
 | `GET /` | Service info | Versions, loaded model names, frame engine URL, GPU availability |
@@ -20,7 +19,7 @@ title: Health and stall reasons
 
 A model whose files are missing
 or fail to load leaves the engine live while that model is `UNAVAILABLE`.
-`/ready` and `/health` read the engine's repository index and answer `503` with
+`/ready` reads the engine's repository index and answer `503` with
 `status: "not_ready"` when a required model has no `READY` version. The
 failing models are named in `services.models.not_ready`
 (`{name, state, reason}`; `state` is `MISSING` for a model the engine does not

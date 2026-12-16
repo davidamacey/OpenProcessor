@@ -2896,7 +2896,7 @@ any service and through the database being swapped. A missing file means normal 
 - `read_only`: reads are served; every other request is answered 503 with `Retry-After: 5` and the body
   `{"detail": <sentence>, "error": "maintenance", "maintenance": <state>}`. Workers claim no job except the backup queue's own,
   and no scheduled tick runs except the one that nudges a stalled restore.
-- `offline`: every request is answered the same 503 except the health routes (`/`, `/live`, `/ready`, `/health`, `/metrics`),
+- `offline`: every request is answered the same 503 except the health routes (`/`, `/live`, `/ready`, `/metrics`),
   `GET /curation/maintenance` and a browser's CORS preflight (it changes nothing, and the browser must be able to read the 503).
 - `GET /curation/maintenance` answers the state (level, why, the step and how many steps there are, a title, a sentence and
   since when) from the file, never from the database, so a screen can follow the restore while the database is swapped.

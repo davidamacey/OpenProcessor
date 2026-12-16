@@ -210,7 +210,7 @@ Images are on Docker Hub under versioned tags
 ### Inference
 
 ```bash
-curl http://127.0.0.1:4603/health
+curl http://127.0.0.1:4603/ready
 curl -X POST http://127.0.0.1:4603/detect -F "image=@your-image.jpg"
 ```
 
@@ -329,17 +329,12 @@ Inputs and returns per route: [Core routes](docs-site/docs/api-reference/core.md
 | | `/ocr/batch` | POST | Batch OCR |
 | Analysis | `/analyze` | POST | Detection + faces + CLIP + OCR in one call |
 | | `/analyze/batch` | POST | Batch analysis |
-| Clusters | `/clusters/train/{index}` | POST | Train FAISS clustering for an index |
-| | `/clusters/stats/{index}` | GET | Cluster statistics |
-| | `/clusters/{index}/{cluster_id}` | GET | Cluster members |
-| | `/clusters/albums` | GET | Auto-generated albums |
 | Query | `/query/image/{image_id}` | GET | Stored image data |
 | | `/query/stats` | GET | Statistics for every index |
 | | `/query/duplicates` | GET | Duplicate groups |
 | Models | `/models` | GET | Models in the model repository |
 | | `/models/{model_name}/load`, `/unload` | POST | Runtime load and unload (loading a model that is already loaded unloads it first and waits, so that model answers unavailable for a second or two) |
-| Health | `/health` | GET | Service health |
-| | `/ready` | GET | Readiness: the database, the task queue, the frame engine and its required models; `503` names any model not `READY` |
+| Health | `/ready` | GET | Readiness: the database, the task queue, the frame engine and its required models; `503` names any model not `READY` |
 
 Persons, model upload and export, and the remaining query routes are in
 [Core routes](docs-site/docs/api-reference/core.mdx). With

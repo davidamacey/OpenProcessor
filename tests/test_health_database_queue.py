@@ -73,7 +73,7 @@ def test_database_down_is_503_naming_database_while_live_answers(
         'detail': 'OperationalError',
     }
     assert client.get('/live').status_code == 200
-    assert client.get('/health').status_code == 503
+    assert client.get('/ready').status_code == 503
 
 
 def test_every_down_dependency_is_named(

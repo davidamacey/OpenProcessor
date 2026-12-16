@@ -1,7 +1,7 @@
 """The probes answer with no credential; the routes that name internals do not (finding B1).
 
 The compose healthcheck of ``api-py``, ``scripts/lib/api_ready.sh`` and Prometheus call ``/live``,
-``/ready``, ``/health`` and ``/metrics`` anonymously; with sign-in on and these closed the stack would
+``/ready`` and ``/metrics`` anonymously; with sign-in on and these closed the stack would
 not start. ``/health/pe_text`` shows internals and needs an admin.
 """
 

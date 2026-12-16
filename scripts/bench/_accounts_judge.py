@@ -90,8 +90,8 @@ def judge_api_port(rows: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
 
 
 def judge_probes(answers: Mapping[str, int]) -> dict[str, Any]:
-    """At the app origin ``/live`` and ``/ready`` answer 200 with no credential; ``/health`` and ``/metrics``
-    are the API port's and answer 404 here."""
+    """At the app origin ``/live`` and ``/ready`` answer 200 with no credential; ``/metrics``
+    is the API port's and answers 404 here."""
     expected = {p: 200 if p in LOCAL_PROBES else 404 for p in (*wire.PROBES, wire.METRICS)}
     wrong = {p: answers.get(p) for p, want in expected.items() if answers.get(p) != want}
     return verdict(

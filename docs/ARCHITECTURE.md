@@ -72,7 +72,7 @@ wire contract see [design/curation_api_contract.md](design/curation_api_contract
 Two surfaces share one process (the Python API, behind the Rust front):
 
 - The **inference API** (`/detect`, `/faces`, `/persons`, `/embed`, `/search`, `/ingest`,
-  `/ocr`, `/analyze`, `/clusters`, `/query`, `/models`, `/health`, `/jobs`). The routes that keep data work on the
+  `/ocr`, `/analyze`, `/query`, `/models`, `/ready`, `/jobs`). The routes that keep data work on the
   built-in `core` project of the same PostgreSQL record.
 - The **curation API** (`/curation`). Everything project scoped
   lives under `/curation/projects/{project}/`. A project's data is rows
