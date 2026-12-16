@@ -228,6 +228,7 @@ async def test_outliers_without_one_cluster_and_diverse_when_off_read_nothing(
 ) -> None:
     world = _World()
     _wire(monkeypatch, world)
+    serve_features(monkeypatch, select_diverse=False)
     assert await _page(order='diverse') is None
     assert (
         await crop_orders.ordered_crops_page(
