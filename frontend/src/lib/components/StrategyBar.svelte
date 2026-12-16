@@ -263,7 +263,7 @@
   // actually offered. isDiverseOverlayAvailable is the same predicate
   // `/clusters/[id]` uses to decide whether to widen allowedIds in the
   // first place — one gate, checked at both call sites, so a backend
-  // that never shipped (or disabled via OP_SELECT_DIVERSE_ENABLED) the
+  // that never shipped (or turned off for the project) the
   // overlay can never leave a stray bar.sort === 'diverse' rendering a
   // control the endpoint doesn't support.
   const diverseSelected = $derived(

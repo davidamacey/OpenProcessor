@@ -152,6 +152,21 @@ RETIRED_ENV: dict[str, str] = {
         'profile or a file, and the shipped sort and previous profiles are the old sort tracker and '
         'previous tracking rules',
     ),
+    # The curation features and labelling words are a project's own settings (plan 25 card E8); the upgrade imports a
+    # 0.7.0 value into every project that has no features yet.
+    **{
+        name: f'{_REMOVED} it is a setting of each project now: {where}; the upgrade imported your value'
+        for name, where in {
+            'OP_SCORES_ENABLED': 'Project settings > Features > Item scores',
+            'OP_SCORES_SHADOW': 'Project settings > Features > Item scores',
+            'OP_SEMANTIC_SEARCH_ENABLED': 'Project settings > Features > Search by meaning',
+            'OP_VIZ_PROJECTION_ENABLED': 'Project settings > Features > Map of the vectors',
+            'OP_SELECT_DIVERSE_ENABLED': 'Project settings > Features > Diverse selection',
+            'OP_NEW_CLASS_GENERIC_TERMS': 'Project settings > Features > Too-general class names',
+            'OP_NEW_CLASS_NON_OBJECT_TERMS': 'Project settings > Features > Names that are not an object',
+            'OP_PROBE_ACTIONABLE_MIN_CONFIDENCE': 'Project settings > Features > Confidence to offer the model class',
+        }.items()
+    },
 }
 
 

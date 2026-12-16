@@ -16773,6 +16773,7 @@
               "internal_isolation_error",
               "revision_conflict",
               "server_settings_unreadable",
+              "project_features_unreadable",
               "ingest_profile_invalid",
               "keyword_exists",
               "keyword_has_children",
@@ -28090,6 +28091,30 @@
           "filter"
         ],
         "title": "FilterTarget",
+        "type": "object"
+      },
+      "FloatBounds": {
+        "description": "What a fractional setting accepts and what it is when left out.",
+        "properties": {
+          "default": {
+            "title": "Default",
+            "type": "number"
+          },
+          "maximum": {
+            "title": "Maximum",
+            "type": "number"
+          },
+          "minimum": {
+            "title": "Minimum",
+            "type": "number"
+          }
+        },
+        "required": [
+          "minimum",
+          "maximum",
+          "default"
+        ],
+        "title": "FloatBounds",
         "type": "object"
       },
       "FocusCause": {
@@ -61453,6 +61478,244 @@
         "title": "ProjectError",
         "type": "object"
       },
+      "ProjectFeaturesAnswer": {
+        "additionalProperties": false,
+        "description": "``GET`` and the answer of a ``PATCH``: the features, the revision to send back, and the words and options.",
+        "properties": {
+          "generic_terms": {
+            "description": "Proposed class names too general to offer as a new class (whole-name match).",
+            "items": {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 200,
+            "title": "Generic Terms",
+            "type": "array"
+          },
+          "non_object_terms": {
+            "description": "Proposed class names that are not an object; `x*` and `*x` match by prefix or suffix.",
+            "items": {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 200,
+            "title": "Non Object Terms",
+            "type": "array"
+          },
+          "options": {
+            "$ref": "#/components/schemas/ProjectFeaturesOptions"
+          },
+          "probe_actionable_min_confidence": {
+            "default": 0.5,
+            "description": "The probe's least confidence before its class is offered for an item it disagrees with.",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Probe Actionable Min Confidence",
+            "type": "number"
+          },
+          "revision": {
+            "description": "`0` while nothing is stored (every default); send it back as `expected_revision`.",
+            "title": "Revision",
+            "type": "integer"
+          },
+          "scores": {
+            "default": "off",
+            "description": "Item quality scores: off, shadow or on.",
+            "enum": [
+              "off",
+              "shadow",
+              "on"
+            ],
+            "title": "Scores",
+            "type": "string"
+          },
+          "select_diverse": {
+            "default": false,
+            "description": "Diverse selection of items.",
+            "title": "Select Diverse",
+            "type": "boolean"
+          },
+          "semantic_search": {
+            "default": true,
+            "description": "Search items by describing them.",
+            "title": "Semantic Search",
+            "type": "boolean"
+          },
+          "settings": {
+            "items": {
+              "$ref": "#/components/schemas/SettingWords"
+            },
+            "title": "Settings",
+            "type": "array"
+          },
+          "stored": {
+            "description": "Whether this project has saved its features; false reads every default.",
+            "title": "Stored",
+            "type": "boolean"
+          },
+          "viz_projection": {
+            "default": false,
+            "description": "The two-dimensional map of the project.",
+            "title": "Viz Projection",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "revision",
+          "stored",
+          "settings",
+          "options"
+        ],
+        "title": "ProjectFeaturesAnswer",
+        "type": "object"
+      },
+      "ProjectFeaturesOptions": {
+        "description": "The choices and limits the screen draws, so it holds none of its own.",
+        "properties": {
+          "max_term_length": {
+            "title": "Max Term Length",
+            "type": "integer"
+          },
+          "max_terms": {
+            "title": "Max Terms",
+            "type": "integer"
+          },
+          "probe_actionable_min_confidence": {
+            "$ref": "#/components/schemas/FloatBounds"
+          },
+          "scores": {
+            "items": {
+              "$ref": "#/components/schemas/LabelledChoice"
+            },
+            "title": "Scores",
+            "type": "array"
+          }
+        },
+        "required": [
+          "scores",
+          "probe_actionable_min_confidence",
+          "max_terms",
+          "max_term_length"
+        ],
+        "title": "ProjectFeaturesOptions",
+        "type": "object"
+      },
+      "ProjectFeaturesPatch": {
+        "additionalProperties": false,
+        "description": "``PATCH {project}/settings/features``: a field left out is unchanged. A stale ``expected_revision`` is 409.",
+        "properties": {
+          "expected_revision": {
+            "description": "The `revision` of the answer this change is made from.",
+            "minimum": 0.0,
+            "title": "Expected Revision",
+            "type": "integer"
+          },
+          "generic_terms": {
+            "anyOf": [
+              {
+                "items": {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "maxItems": 200,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Generic Terms"
+          },
+          "non_object_terms": {
+            "anyOf": [
+              {
+                "items": {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "maxItems": 200,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Non Object Terms"
+          },
+          "probe_actionable_min_confidence": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Probe Actionable Min Confidence"
+          },
+          "scores": {
+            "anyOf": [
+              {
+                "enum": [
+                  "off",
+                  "shadow",
+                  "on"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Item quality scores.",
+            "title": "Scores"
+          },
+          "select_diverse": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Select Diverse"
+          },
+          "semantic_search": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Semantic Search"
+          },
+          "viz_projection": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Viz Projection"
+          }
+        },
+        "required": [
+          "expected_revision"
+        ],
+        "title": "ProjectFeaturesPatch",
+        "type": "object"
+      },
       "ProjectLabels": {
         "description": "Display copy for served enums, so a client renders a status\nwithout its own table.",
         "properties": {
@@ -63692,20 +63955,12 @@
             "title": "Generic Terms",
             "type": "array"
           },
-          "generic_terms_env": {
-            "title": "Generic Terms Env",
-            "type": "string"
-          },
           "non_object_terms": {
             "items": {
               "type": "string"
             },
             "title": "Non Object Terms",
             "type": "array"
-          },
-          "non_object_terms_env": {
-            "title": "Non Object Terms Env",
-            "type": "string"
           },
           "registry_groups_are_generic": {
             "title": "Registry Groups Are Generic",
@@ -63716,9 +63971,7 @@
           "generic_terms",
           "non_object_terms",
           "registry_groups_are_generic",
-          "existing_classes_flagged",
-          "generic_terms_env",
-          "non_object_terms_env"
+          "existing_classes_flagged"
         ],
         "title": "ProposalTermRulesWire",
         "type": "object"
@@ -109694,13 +109947,13 @@
             }
           },
           {
-            "description": "'outliers' ranks a cluster's members farthest-from-centroid first; 'core_first' best-scored-first by the partition's cluster_score (both need cluster_uid). 'diverse' ranks the matched pool by k-center-greedy coverage (gated on OP_SELECT_DIVERSE_ENABLED; behaves like an unrecognized order value when the flag is off).",
+            "description": "'outliers' ranks a cluster's members farthest-from-centroid first; 'core_first' best-scored-first by the partition's cluster_score (both need cluster_uid). 'diverse' ranks the matched pool by k-center-greedy coverage (gated on the select_diverse feature of the project; behaves like an unrecognized order value while it is off).",
             "in": "query",
             "name": "order",
             "required": false,
             "schema": {
               "default": "default",
-              "description": "'outliers' ranks a cluster's members farthest-from-centroid first; 'core_first' best-scored-first by the partition's cluster_score (both need cluster_uid). 'diverse' ranks the matched pool by k-center-greedy coverage (gated on OP_SELECT_DIVERSE_ENABLED; behaves like an unrecognized order value when the flag is off).",
+              "description": "'outliers' ranks a cluster's members farthest-from-centroid first; 'core_first' best-scored-first by the partition's cluster_score (both need cluster_uid). 'diverse' ranks the matched pool by k-center-greedy coverage (gated on the select_diverse feature of the project; behaves like an unrecognized order value while it is off).",
               "title": "Order",
               "type": "string"
             }
@@ -111191,13 +111444,13 @@
             }
           },
           {
-            "description": "'outliers' ranks a cluster's members farthest-from-centroid first; 'core_first' best-scored-first by the partition's cluster_score (both need cluster_uid). 'diverse' ranks the matched pool by k-center-greedy coverage (gated on OP_SELECT_DIVERSE_ENABLED; behaves like an unrecognized order value when the flag is off).",
+            "description": "'outliers' ranks a cluster's members farthest-from-centroid first; 'core_first' best-scored-first by the partition's cluster_score (both need cluster_uid). 'diverse' ranks the matched pool by k-center-greedy coverage (gated on the select_diverse feature of the project; behaves like an unrecognized order value while it is off).",
             "in": "query",
             "name": "order",
             "required": false,
             "schema": {
               "default": "default",
-              "description": "'outliers' ranks a cluster's members farthest-from-centroid first; 'core_first' best-scored-first by the partition's cluster_score (both need cluster_uid). 'diverse' ranks the matched pool by k-center-greedy coverage (gated on OP_SELECT_DIVERSE_ENABLED; behaves like an unrecognized order value when the flag is off).",
+              "description": "'outliers' ranks a cluster's members farthest-from-centroid first; 'core_first' best-scored-first by the partition's cluster_score (both need cluster_uid). 'diverse' ranks the matched pool by k-center-greedy coverage (gated on the select_diverse feature of the project; behaves like an unrecognized order value while it is off).",
               "title": "Order",
               "type": "string"
             }
@@ -168291,6 +168544,102 @@
         "summary": "Update Curation Settings Route",
         "tags": [
           "Curation"
+        ]
+      }
+    },
+    "/curation/projects/{project}/settings/features": {
+      "get": {
+        "description": "The project's features with their defaults while nothing is saved, the revision to send back, and the words and\noptions the Features screen shows.",
+        "operationId": "get_project_features_curation_projects__project__settings_features_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectFeaturesAnswer"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Project Features",
+        "tags": [
+          "Curation",
+          "Project features"
+        ]
+      },
+      "patch": {
+        "description": "Change the features sent: a field left out keeps its stored value, and the merged document is validated whole.\n409 `revision_conflict` when `expected_revision` is not the stored revision; 422 for a value outside its bounds.",
+        "operationId": "patch_project_features_curation_projects__project__settings_features_patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProjectFeaturesPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectFeaturesAnswer"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Patch Project Features",
+        "tags": [
+          "Curation",
+          "Project features"
         ]
       }
     },

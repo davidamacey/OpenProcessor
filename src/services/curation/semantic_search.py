@@ -16,8 +16,8 @@ after (no session is held across the call, LANE_RULES 3.10). The filter is the i
 record (:func:`src.db.queries.item_filter.item_filter_sql`) with the review-queue invariants a bare
 search respects.
 
-Gated end-to-end by ``OP_SEMANTIC_SEARCH_ENABLED`` (default on since #371, read with
-``env_bool``); see ``search.py`` for the disabled-flag 400 response.
+Gated end-to-end by the project's ``semantic_search`` feature (default on); see ``search.py`` for the 400
+response while it is off.
 """
 
 from __future__ import annotations

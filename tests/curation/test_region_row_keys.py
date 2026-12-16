@@ -14,7 +14,7 @@ from src.services.curation.region_rows import as_row, row_key
 def _page(rows: list[tuple[int, str | None]]) -> dict:
     records = {k: record(k) for k, _box in rows}
     page = RegionRowPage(records, rows, None, Total.exact(len(records)), Total.exact(len(rows)))
-    return region_page_to_wire(page, 50)
+    return region_page_to_wire(page, 50, probe_floor=0.5)
 
 
 def _crop(n: int) -> str:

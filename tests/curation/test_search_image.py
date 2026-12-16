@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 import pytest
 from fastapi.testclient import TestClient
+from fixtures.project_features import serve_features
 from PIL import Image
 
 from src.clients.photo_path_errors import PhotoPathError
@@ -47,7 +48,6 @@ def client(monkeypatch: pytest.MonkeyPatch):
     from src.routers.curation import router as curation_router
     from src.services.curation import semantic_search_image
 
-    monkeypatch.setenv('OP_SEMANTIC_SEARCH_ENABLED', 'true')
     accessors.base_curation_config.cache_clear()
 
     calls = search_fakes.install(monkeypatch)
@@ -84,10 +84,10 @@ def _post(client, data: bytes | None = None, *, form=None, params=None):
 
 
 def test_disabled_flag_is_400(client, monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.setenv('OP_SEMANTIC_SEARCH_ENABLED', 'false')
+    serve_features(monkeypatch, semantic_search=False)
     resp = _post(client, _image())
     assert resp.status_code == 400
-    assert 'OP_SEMANTIC_SEARCH_ENABLED' in resp.json()['detail']
+    assert 'off for this project' in resp.json()['detail']
     assert not client.engine.calls
 
 

@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Any, cast
 from unittest.mock import AsyncMock
 
 import pytest
+from fixtures.project_features import serve_features
 
 from src.db.queries.item_filter import FilterScope
 from src.domain.item_filter import ItemFilter
@@ -71,9 +72,9 @@ def _wire(monkeypatch: pytest.MonkeyPatch, world: _World) -> None:
     monkeypatch.setattr(crop_orders, 'pool_count', pool_count)
     monkeypatch.setattr(crop_orders, 'crop_records_by_wire_ids', records)
     monkeypatch.setattr(
-        crop_orders, 'serialize_records', lambda records: [{'crop_id': r} for r in records]
+        crop_orders, 'serialize_records', lambda records, **_kw: [{'crop_id': r} for r in records]
     )
-    monkeypatch.setenv('OP_SELECT_DIVERSE_ENABLED', '1')
+    serve_features(monkeypatch, select_diverse=True)
 
 
 async def _page(
@@ -227,7 +228,6 @@ async def test_outliers_without_one_cluster_and_diverse_when_off_read_nothing(
 ) -> None:
     world = _World()
     _wire(monkeypatch, world)
-    monkeypatch.delenv('OP_SELECT_DIVERSE_ENABLED')
     assert await _page(order='diverse') is None
     assert (
         await crop_orders.ordered_crops_page(

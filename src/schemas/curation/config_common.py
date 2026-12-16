@@ -70,6 +70,8 @@ ErrorCode = Literal[
     'revision_conflict',
     # the stored server settings do not validate; a change to the broken section repairs them
     'server_settings_unreadable',
+    # the project's stored features do not validate; a change that sets the broken fields repairs them
+    'project_features_unreadable',
     # a stored ingest profile an older release wrote that this one cannot read
     'ingest_profile_invalid',
     # the library's metadata edits

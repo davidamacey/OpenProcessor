@@ -323,7 +323,7 @@ export interface ProbeStatusResponse {
   finished_at?: string | null;
   updated_count?: number | null;
   error?: string | null;
-  /** Read-only echo of `OP_PROBE_ACTIONABLE_MIN_CONFIDENCE` (default 0.5)
+  /** Read-only echo of the project's probe confidence floor (default 0.5)
    *  — the threshold the server applies to compute the item wire's
    *  `probe_actionable`. No client code recomputes actionability against
    *  this; it exists purely to render "threshold: NN%" where a probe

@@ -1,7 +1,7 @@
 """``face_traits`` is a stored stage of the photo choice: every stored document gains the key, off.
 
 Revision ID: 0106_face_traits_stage
-Revises: 0103_server_settings_key
+Revises: 0104_project_features
 
 Plan 23 card F7a (``docs/design/v080_rust/23_feature_lane_cards.md``, plan 17 section 3.6). A stored ``processing``
 document must hold every stored stage (the shape check of a stored choice is exact), so the new stage ``face_traits``
@@ -28,7 +28,7 @@ from alembic import op
 
 
 revision = '0106_face_traits_stage'
-down_revision = '0103_server_settings_key'
+down_revision = '0104_project_features'
 branch_labels = None
 depends_on = None
 

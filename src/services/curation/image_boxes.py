@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any, Final, cast
 from src.domain.detector_ids import detector_id
 from src.domain.region_boxes import is_locked_box
 from src.schemas.curation.images import BoxLabelKind, BoxTone, BoxView, DetectorView
+from src.schemas.curation.project_features import DEFAULT_PROBE_ACTIONABLE_MIN_CONFIDENCE
 from src.services.curation.geometry_wire import region_box_lock_label
 from src.services.curation.wire import parse_xyxy, region_box_name
 from src.services.curation.wire_record import record_box, serialize_records, text_shown
@@ -47,7 +48,9 @@ def record_box_views(
     the served detector of an item's box is the analyser of ``detector_analyser_id`` (``None`` for
     a box a person moved or drew, where the pair is cleared), never the one that set the class."""
     views: list[BoxView] = []
-    for record, wire in zip(records, serialize_records(records), strict=True):
+    # A box view carries no probe field, so the floor that decides ``probe_actionable`` is not read.
+    wires = serialize_records(records, probe_floor=DEFAULT_PROBE_ACTIONABLE_MIN_CONFIDENCE)
+    for record, wire in zip(records, wires, strict=True):
         crop_id = str(wire['crop_id'])
         label = str(wire['display_name']) or UNLABELED_LABEL
         label_kind = cast('BoxLabelKind', wire['display_name_kind'])

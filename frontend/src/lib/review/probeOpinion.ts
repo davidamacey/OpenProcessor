@@ -7,7 +7,7 @@
  *   not shown as a prediction, and never as agreement.
  * - OpenProcessor main 8990ede adds `probe_actionable` — server-computed
  *   from in-scope + disagreement + the server's own confidence threshold
- *   (`OP_PROBE_ACTIONABLE_MIN_CONFIDENCE`). "Accept model's class" is
+ *   (the project's probe confidence floor). "Accept model's class" is
  *   offered ONLY when `probe_actionable === true`. A served disagreement
  *   that isn't actionable (below the server's confidence floor) renders
  *   as a muted "model unsure: <predicted class>" with no Accept button —

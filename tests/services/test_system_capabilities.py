@@ -52,7 +52,6 @@ def _facts(**over: Any) -> Facts:
         built_models=_all_models(),
         endpoint_configured=True,
         faces_enabled=True,
-        semantic_search_enabled=True,
         video_analyse=True,
     )
     return replace(base, **over)
@@ -151,9 +150,8 @@ def test_a_feature_without_its_models_says_which_are_missing(feature: str) -> No
     assert 'models install' in row.words
 
 
-def test_faces_and_search_switched_off_by_their_settings() -> None:
+def test_faces_switched_off_by_their_setting() -> None:
     assert _row(_facts(faces_enabled=False), 'faces').reason == 'footprint_off'
-    assert _row(_facts(semantic_search_enabled=False), 'semantic_search').reason == 'footprint_off'
 
 
 @pytest.mark.parametrize('name', ['tiny', 'small', 'standard'])

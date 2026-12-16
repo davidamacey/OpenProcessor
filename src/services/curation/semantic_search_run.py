@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any
 from src.db.repos.item_records import load_item_records
 from src.domain.embedding_spaces import ResolvedSpace, Target, require_query_space
 from src.schemas.curation.search_target import SearchTarget
+from src.services.curation import project_features
 from src.services.curation.wire import serialize_records
 from src.services.embedding_spaces.resolve import embedding_space
 from src.services.vector_index.search import search_space
@@ -87,7 +88,13 @@ async def _wire_items(
     """The page's items from the record (one read for the page), each with its score and, for a
     box search, the box that matched."""
     records = await load_item_records(session, [hit.item_key for hit, _space in page])
-    by_key = dict(zip((r.item_key for r in records), serialize_records(records), strict=True))
+    by_key = dict(
+        zip(
+            (r.item_key for r in records),
+            serialize_records(records, probe_floor=await project_features.probe_floor()),
+            strict=True,
+        )
+    )
     items: list[dict[str, Any]] = []
     for hit, space in page:
         item = by_key.get(hit.item_key)

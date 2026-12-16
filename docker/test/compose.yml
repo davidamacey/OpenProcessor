@@ -81,11 +81,6 @@ x-process-env: &process-env
   # This harness has no in-compose vLLM to switch (keeps the live
   # guard's local-model routes on their no_local_vlm path).
   OP_LOCAL_VLM_ENDPOINT: ''
-  # Three write endpoints are disabled by default; without these the
-  # harness would "exercise" them and only ever see 400.
-  OP_SCORES_ENABLED: '1'
-  OP_SELECT_DIVERSE_ENABLED: '1'
-  OP_VIZ_PROJECTION_ENABLED: '1'
   HF_HOME: /tmp/hf
   HF_HUB_CACHE: /tmp/hf/hub
   # Short job timers (production: 120 / 15 / 30 / 30 s) so a killed worker's job is interrupted in

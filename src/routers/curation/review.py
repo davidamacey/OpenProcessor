@@ -39,6 +39,7 @@ from src.routers.curation._review_tab_models import ReviewTabsResponse
 from src.schemas.curation.config_common import ApiErrorResponse
 from src.services.curation import (
     processing_store,
+    project_features,
     review_empty_reason,
     review_reasons,
     review_sorts,
@@ -119,7 +120,11 @@ async def _order(tab: str, sort: str | None, session: AsyncSession) -> tuple[str
     """``(record sort id, applied id, fallback reason)`` of the sort asked for."""
     try:
         return await review_sorts.build_sort(
-            sort, tab=tab, session=session, project_id=current_project_id()
+            sort,
+            tab=tab,
+            session=session,
+            project_id=current_project_id(),
+            features=await project_features.current(),
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -228,7 +233,9 @@ async def review_queue(
         }
     project_id = current_project_id()
     order, applied, fallback = await _order(tab, sort, session)
-    sort_options = await review_sorts.sort_options(tab, session, project_id, applied=applied)
+    sort_options = await review_sorts.sort_options(
+        tab, session, project_id, await project_features.current(), applied=applied
+    )
     try:
         page = await review_page(
             session, project_id, tab, filters, order=order, cursor=cursor, limit=limit
@@ -240,7 +247,7 @@ async def review_queue(
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     reason = review_reasons.queue_reason(tab, filters.region_status)
-    items = serialize_records(page.records)
+    items = serialize_records(page.records, probe_floor=await project_features.probe_floor())
     for item, record in zip(items, page.records, strict=True):
         item['reason'] = (
             review_reasons.region_reason(record, reason) if tab == 'regions' else reason

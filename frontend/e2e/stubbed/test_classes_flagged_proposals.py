@@ -67,8 +67,6 @@ PROPOSALS_SUMMARY = {
         'non_object_terms': ['abstract_blur'],
         'registry_groups_are_generic': True,
         'existing_classes_flagged': True,
-        'generic_terms_env': 'OP_NEW_CLASS_GENERIC_TERMS',
-        'non_object_terms_env': 'OP_NEW_CLASS_NON_OBJECT_TERMS',
     },
 }
 

@@ -71,7 +71,7 @@ async def test_semantic_search_item_matches(monkeypatch: pytest.MonkeyPatch) -> 
     async def records(_session: object, keys: list[int]) -> list[SimpleNamespace]:
         return [SimpleNamespace(item_key=k) for k in keys]
 
-    def serialize(rows: list[SimpleNamespace]) -> list[dict[str, Any]]:
+    def serialize(rows: list[SimpleNamespace], **_kw: Any) -> list[dict[str, Any]]:
         return [wire.serialize_record(_record(), api_prefix=project_api_base()) for _ in rows]
 
     monkeypatch.setattr(semantic_search_run, 'load_item_records', records)

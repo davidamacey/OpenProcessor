@@ -14,11 +14,11 @@ flags three kinds, from rules that are served back to the client
 * ``existing_class`` — the name already is an active registry class (map
   to it instead of creating a duplicate);
 * ``generic_parent`` — the whole name is a configured generic term
-  (``OP_NEW_CLASS_GENERIC_TERMS``) or the name of a registry group (or
+  (the project's ``generic_terms`` feature) or the name of a registry group (or
   one ``-``-separated part of one), i.e. a parent of existing classes;
 * ``non_object`` — the name, or one ``_``-separated token of it, is a
-  configured non-object term (``OP_NEW_CLASS_NON_OBJECT_TERMS``: blur,
-  empty scene, ...).
+  configured non-object term (the project's ``non_object_terms`` feature:
+  blur, empty scene, ...).
 
 Generic terms match whole names only, so a specific kind of a generic
 thing (``sports_car`` under a generic ``car``) stays a proposal.
@@ -29,7 +29,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from src.config.env import env_str
 from src.config.project_context import project_api_base
 from src.db.queries.item_filter import item_filter_sql, visibility_clauses
 from src.db.repos import photo_reads, raw_labels
@@ -37,21 +36,22 @@ from src.db.repos.item_reads import resolve_scope
 from src.db.repos.review_counts import tab_totals
 from src.db.session import project_tx
 from src.domain.item_filter import ItemFilter
+from src.services.curation import project_features
 from src.services.curation.image_facts import crop_thumbnail_url
 from src.services.curation.registry_access import current_registry
 
 
 if TYPE_CHECKING:
     import uuid
+    from collections.abc import Iterable
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
+    from src.schemas.curation.project_features import ProjectFeatures
     from src.services.classes.registry import RegistryDoc
 
 
 PROPOSAL_TAB = 'new_class_proposals'
-GENERIC_TERMS_ENV = 'OP_NEW_CLASS_GENERIC_TERMS'
-NON_OBJECT_TERMS_ENV = 'OP_NEW_CLASS_NON_OBJECT_TERMS'
 
 FLAG_EXISTING_CLASS = 'existing_class'
 FLAG_GENERIC_PARENT = 'generic_parent'
@@ -63,8 +63,8 @@ def normalize_term(term: str) -> str:
     return '_'.join(term.strip().lower().replace('-', ' ').replace('_', ' ').split())
 
 
-def _terms(raw: str) -> frozenset[str]:
-    return frozenset(t for t in (normalize_term(p) for p in raw.split(',')) if t)
+def _terms(terms: Iterable[str]) -> frozenset[str]:
+    return frozenset(t for t in (normalize_term(p) for p in terms) if t)
 
 
 @dataclass(frozen=True)
@@ -82,13 +82,11 @@ class ProposalTermRules:
             'non_object_terms': sorted(self.non_object_terms),
             'registry_groups_are_generic': True,
             'existing_classes_flagged': True,
-            'generic_terms_env': GENERIC_TERMS_ENV,
-            'non_object_terms_env': NON_OBJECT_TERMS_ENV,
         }
 
 
-def load_term_rules(registry: RegistryDoc) -> ProposalTermRules:
-    """Rules from the env (read per call) and the live class registry."""
+def load_term_rules(registry: RegistryDoc, features: ProjectFeatures) -> ProposalTermRules:
+    """Rules from the project's features and the live class registry."""
     groups: set[str] = set()
     existing: dict[str, int] = {}
     for entry in registry.classes:
@@ -99,8 +97,8 @@ def load_term_rules(registry: RegistryDoc) -> ProposalTermRules:
         if not getattr(entry, 'deprecated', False):
             existing[normalize_term(entry.class_name)] = int(entry.class_id)
     return ProposalTermRules(
-        generic_terms=_terms(env_str('OP_NEW_CLASS_GENERIC_TERMS', '')),
-        non_object_terms=_terms(env_str('OP_NEW_CLASS_NON_OBJECT_TERMS', '')),
+        generic_terms=_terms(features.generic_terms),
+        non_object_terms=_terms(features.non_object_terms),
         registry_groups=frozenset(g for g in groups if g),
         existing_classes=existing,
     )
@@ -154,7 +152,7 @@ async def proposal_summary(
     """The proposed names over the new-class queue, each classified by the term rules: the wire body
     of ``GET /review/new_class_proposals/summary`` (``total_pending``, ``without_term``,
     ``top_terms``, ``flagged_terms``, ``term_rules``). The total is the tab's summary count; three statements in one transaction."""
-    rules = load_term_rules(await current_registry())
+    rules = load_term_rules(await current_registry(), await project_features.current())
     f = ItemFilter(review_tab=PROPOSAL_TAB)
     async with project_tx(session, project_id):
         scope = await resolve_scope(session, project_id, f)
@@ -203,8 +201,6 @@ __all__ = [
     'FLAG_EXISTING_CLASS',
     'FLAG_GENERIC_PARENT',
     'FLAG_NON_OBJECT',
-    'GENERIC_TERMS_ENV',
-    'NON_OBJECT_TERMS_ENV',
     'ProposalTermRules',
     'classify_term',
     'load_term_rules',

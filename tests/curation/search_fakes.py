@@ -87,7 +87,7 @@ def install(monkeypatch: pytest.MonkeyPatch) -> SearchCalls:
     async def load_item_records(_session: object, keys: list[int]) -> list[Any]:
         return [SimpleNamespace(item_key=k) for k in dict.fromkeys(keys)]
 
-    def serialize_records(records: list[Any]) -> list[dict[str, Any]]:
+    def serialize_records(records: list[Any], **_kw: Any) -> list[dict[str, Any]]:
         return [{'crop_id': f'crop-{r.item_key}'} for r in records]
 
     async def subject_of(

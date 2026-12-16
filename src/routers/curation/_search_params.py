@@ -8,22 +8,15 @@ from typing import TYPE_CHECKING, Annotated, Any
 
 from fastapi import Depends, HTTPException, Query, Request
 
-from src.config.env import env_bool
 from src.config.project_context import current_project
 from src.config.settings import TritonModelConfig
 from src.domain.embedding_spaces import EmbeddingSpaceError
+from src.services.curation import project_features
 from src.services.embedding_spaces.text_towers import text_tower_for
 
 
 if TYPE_CHECKING:
     from src.domain.embedding_spaces import ResolvedSpace
-
-
-def semantic_search_enabled() -> bool:
-    """Read fresh each call (not a module constant) -- the live-read convention
-    ``strategy_registry.py`` documents, so tests can ``monkeypatch.setenv`` without
-    reimporting."""
-    return env_bool('OP_SEMANTIC_SEARCH_ENABLED', default=True)
 
 
 @dataclass
@@ -84,12 +77,12 @@ class SearchWindow:
 SearchWindowQuery = Annotated[SearchWindow, Depends()]
 
 
-def require_search_enabled() -> None:
-    """Refuse (400) when semantic search is switched off."""
-    if not semantic_search_enabled():
+async def require_search_enabled() -> None:
+    """Refuse (400) when the project has switched search by meaning off."""
+    if not (await project_features.current()).semantic_search:
         raise HTTPException(
             status_code=400,
-            detail='semantic search is disabled (OP_SEMANTIC_SEARCH_ENABLED is set off; unset it or set 1 to enable)',
+            detail='search by meaning is off for this project (turn it on under Features)',
         )
 
 

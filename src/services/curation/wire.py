@@ -16,6 +16,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from src.domain.region_boxes import RegionBox, is_locked_box, read_boxes, region_box_display_name
+from src.schemas.curation.project_features import DEFAULT_PROBE_ACTIONABLE_MIN_CONFIDENCE
 from src.services.curation.image_facts import region_thumbnail_url
 from src.services.detection.cascade_detect.sanity import source_norm_to_crop_norm
 
@@ -116,19 +117,13 @@ def _api_prefix() -> str:
     return project_api_base()
 
 
-def _probe_actionable_min_confidence() -> float:
-    from src.config import get_curation_config
-
-    return get_curation_config().probe_actionable_min_confidence
-
-
 def probe_actionable(
     *,
     probe_pred_class: Any,
     probe_in_scope: bool | None,
     probe_disagreement: bool | None,
     probe_pred_confidence: float | None,
-    min_confidence: float | None = None,
+    min_confidence: float,
 ) -> bool | None:
     """Whether a client should offer "accept model's class" for this item.
 
@@ -142,18 +137,17 @@ def probe_actionable(
     be offered as a one-click accept. ``False`` for every other case:
     in-scope + agreeing, out-of-scope, or disagreeing-but-unsure.
 
-    Confidence, not entropy, gates this -- see
-    ``CurationConfig.probe_actionable_min_confidence``'s docstring for why
-    ``probe_pred_entropy`` isn't a reliable normalized signal here.
+    Confidence, not entropy, gates this, against
+    the project's probe confidence floor: ``probe_pred_entropy`` isn't a reliable
+    normalized signal here, so the floor is on confidence.
     """
     if probe_pred_class is None:
         return None
-    threshold = _probe_actionable_min_confidence() if min_confidence is None else min_confidence
     return bool(
         probe_in_scope
         and probe_disagreement is True
         and probe_pred_confidence is not None
-        and probe_pred_confidence >= threshold
+        and probe_pred_confidence >= min_confidence
     )
 
 
@@ -267,7 +261,11 @@ __all__ = [
 
 
 def serialize_record(
-    record: ItemRecord, *, api_prefix: str | None = None, label: str | None = None
+    record: ItemRecord,
+    *,
+    probe_floor: float = DEFAULT_PROBE_ACTIONABLE_MIN_CONFIDENCE,
+    api_prefix: str | None = None,
+    label: str | None = None,
 ) -> dict[str, Any]:
     """The wire item of a typed record (:func:`src.services.curation.wire_record.serialize_record`).
 
@@ -275,12 +273,12 @@ def serialize_record(
     when first called."""
     from src.services.curation.wire_record import serialize_record as serialize
 
-    return serialize(record, api_prefix=api_prefix, label=label)
+    return serialize(record, probe_floor=probe_floor, api_prefix=api_prefix, label=label)
 
 
-def serialize_records(records: Sequence[ItemRecord]) -> list[dict[str, Any]]:
+def serialize_records(records: Sequence[ItemRecord], *, probe_floor: float) -> list[dict[str, Any]]:
     """:func:`serialize_record` over a page, with the project base and the region slot label looked
     up once for the page."""
     from src.services.curation.wire_record import serialize_records as serialize
 
-    return serialize(records)
+    return serialize(records, probe_floor=probe_floor)

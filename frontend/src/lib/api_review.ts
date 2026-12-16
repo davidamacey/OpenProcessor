@@ -211,14 +211,12 @@ export interface NewClassProposalTerm {
 
 /** Server-side term-classification rules, rendered as help text —
  *  `generic_terms`/`non_object_terms` name the deployment's configured
- *  vocab (each overridable via its `_env` var). */
+ *  vocab (set per project on the Features screen). */
 export interface NewClassTermRules {
   generic_terms: string[];
   non_object_terms: string[];
   registry_groups_are_generic: boolean;
   existing_classes_flagged: boolean;
-  generic_terms_env: string;
-  non_object_terms_env: string;
 }
 
 export interface NewClassProposalsSummary {

@@ -221,7 +221,7 @@ class ItemDoc(BaseModel):
     # Backend's own accept/no-accept decision (D1 follow-up): null mirrors
     # probe_in_scope/probe_disagreement (not scored yet); true only when
     # in-scope + disagreeing + the probe is confident enough
-    # (CurationConfig.probe_actionable_min_confidence); false otherwise,
+    # (the project's probe confidence floor); false otherwise,
     # including disagreeing-but-unsure. Only true offers "accept model's
     # class"; disagreeing-but-not-actionable shows "model unsure: <class>"
     # with no accept action. See src.services.curation.wire.probe_actionable.

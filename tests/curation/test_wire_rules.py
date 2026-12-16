@@ -59,12 +59,9 @@ def test_probe_actionable_is_true_exactly_at_the_threshold() -> None:
     assert _actionable(probe_pred_confidence=0.4999) is False
 
 
-def test_probe_actionable_reads_the_configured_threshold(monkeypatch: pytest.MonkeyPatch) -> None:
-    import src.config.curation_accessors as curation_config_mod
-
-    monkeypatch.setenv('OP_PROBE_ACTIONABLE_MIN_CONFIDENCE', '0.95')
-    curation_config_mod.base_curation_config.cache_clear()
-    assert _actionable(min_confidence=None) is False  # 0.9 clears 0.5 but not 0.95
+def test_probe_actionable_reads_the_threshold_it_is_given() -> None:
+    assert _actionable(probe_pred_confidence=0.9, min_confidence=0.95) is False
+    assert _actionable(probe_pred_confidence=0.9, min_confidence=0.85) is True
 
 
 @pytest.mark.parametrize(

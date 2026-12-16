@@ -90,6 +90,14 @@
       "was": "renamed to OP_INGEST_SECONDARY_PLATE_TEXT"
     },
     {
+      "name": "OP_NEW_CLASS_GENERIC_TERMS",
+      "was": "removed: it is a setting of each project now: Project settings > Features > Too-general class names; the upgrade imported your value"
+    },
+    {
+      "name": "OP_NEW_CLASS_NON_OBJECT_TERMS",
+      "was": "removed: it is a setting of each project now: Project settings > Features > Names that are not an object; the upgrade imported your value"
+    },
+    {
       "name": "OP_ONNX_ASSET_SOURCE",
       "was": "removed: every model is its publisher file, downloaded and converted on the machine; the plate detector, which is not published, is supplied as pytorch_models/plate_detector/plate_detector.pt"
     },
@@ -98,12 +106,32 @@
       "was": "renamed to PE_TEXT_MODEL"
     },
     {
+      "name": "OP_PROBE_ACTIONABLE_MIN_CONFIDENCE",
+      "was": "removed: it is a setting of each project now: Project settings > Features > Confidence to offer the model class; the upgrade imported your value"
+    },
+    {
       "name": "OP_REGION_DETECTION_DETECTOR_OUTPUT",
       "was": "removed: every detector answers fused rows; the suppression is set per model on the model routes"
     },
     {
       "name": "OP_REGION_DETECTION_IDENTITY_TEXT",
       "was": "renamed to OP_REGION_DETECTION_PLATE_TEXT"
+    },
+    {
+      "name": "OP_SCORES_ENABLED",
+      "was": "removed: it is a setting of each project now: Project settings > Features > Item scores; the upgrade imported your value"
+    },
+    {
+      "name": "OP_SCORES_SHADOW",
+      "was": "removed: it is a setting of each project now: Project settings > Features > Item scores; the upgrade imported your value"
+    },
+    {
+      "name": "OP_SELECT_DIVERSE_ENABLED",
+      "was": "removed: it is a setting of each project now: Project settings > Features > Diverse selection; the upgrade imported your value"
+    },
+    {
+      "name": "OP_SEMANTIC_SEARCH_ENABLED",
+      "was": "removed: it is a setting of each project now: Project settings > Features > Search by meaning; the upgrade imported your value"
     },
     {
       "name": "OP_STOP_GRACE_HOME",
@@ -152,6 +180,10 @@
     {
       "name": "OP_VIDEO_TRACKER_FEATURE_LEVEL",
       "was": "removed: the video tracker is one profile file; OP_VIDEO_TRACKER_PROFILE names a shipped profile or a file, and the shipped sort and previous profiles are the old sort tracker and previous tracking rules"
+    },
+    {
+      "name": "OP_VIZ_PROJECTION_ENABLED",
+      "was": "removed: it is a setting of each project now: Project settings > Features > Map of the vectors; the upgrade imported your value"
     },
     {
       "name": "PUBLIC_TRITON_API_URL",

@@ -8,7 +8,6 @@ import pytest
 
 from src.config import CurationConfig, DetectionProfile
 from src.config.env import EnvError
-from src.services.curation import strategy_flags
 from src.services.curation.dataset_import import limits
 from src.tasks.beat_schedule import build_schedule
 
@@ -19,7 +18,6 @@ from src.tasks.beat_schedule import build_schedule
         ('OP_DATASET_IMPORT_CHUNK', 'abc', limits.import_chunk_size),
         ('OP_DATASET_IMPORT_CHUNK', '0', limits.import_chunk_size),
         ('OP_OPEN_VOCAB_SWEEP_S', '-1', build_schedule),
-        ('OP_SCORES_ENABLED', 'ture', strategy_flags._scores_enabled),
     ],
 )
 def test_runtime_reader_refuses_a_bad_value(monkeypatch, var, value, read):
@@ -33,8 +31,6 @@ def test_good_and_blank_values_still_read(monkeypatch):
     assert limits.import_chunk_size() == 128
     monkeypatch.setenv('OP_DATASET_IMPORT_CHUNK', '')
     assert limits.import_chunk_size() == 64
-    monkeypatch.setenv('OP_SCORES_ENABLED', 'Yes')
-    assert strategy_flags._scores_enabled() is True
 
 
 def test_curation_config_refuses_a_malformed_number(monkeypatch):

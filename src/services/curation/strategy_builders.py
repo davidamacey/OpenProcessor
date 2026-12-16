@@ -7,7 +7,7 @@ import-safe in a minimal environment.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from src.domain.display_names import pack_display_name
 from src.services.curation.diverse_limits import DIVERSE_BROWSE_MAX_K, DIVERSE_SELECT_MAX_K
@@ -16,14 +16,15 @@ from src.services.curation.strategy_flags import (
     VIZ_PROJECTION_REQUIRES_BANNER,
     VIZ_PROJECTION_SHIP_MODE,
     StrategyStatus,
-    _select_diverse_enabled,
-    _semantic_search_enabled,
-    _viz_projection_enabled,
     effective_scorer_status,
 )
 
 
-def _score_strategies() -> list[dict[str, Any]]:
+if TYPE_CHECKING:
+    from src.schemas.curation.project_features import ProjectFeatures
+
+
+def _score_strategies(features: ProjectFeatures) -> list[dict[str, Any]]:
     """Phase 1 crop_scores/ registry entries. Field/scorer names mirror
     ``src.services.curation.item_scores.available_scorers()`` — imported
     lazily so this module never pulls in faiss/numpy unless a caller
@@ -43,7 +44,7 @@ def _score_strategies() -> list[dict[str, Any]]:
                 'id': scorer_id,
                 'axis': 'score',
                 'label': meta['label'],
-                'status': effective_scorer_status(scorer_id),
+                'status': effective_scorer_status(scorer_id, features),
                 'default': False,
                 'requires_field': meta.get('requires_field'),
                 'writes': list(meta.get('writes', ())),
@@ -52,7 +53,7 @@ def _score_strategies() -> list[dict[str, Any]]:
     return entries
 
 
-def _sort_strategies(default_id: str | None) -> list[dict[str, Any]]:
+def _sort_strategies(default_id: str | None, features: ProjectFeatures) -> list[dict[str, Any]]:
     """Phase 3 ``review_sorts.py`` registry entries — the ``'sort'`` axis this module's ``StrategyAxis`` type has
     declared since Phase 3 but ``get_registry()`` never actually populated
     until now (found via a live end-to-end check: real ``GET /curation/methods``
@@ -81,7 +82,7 @@ def _sort_strategies(default_id: str | None) -> list[dict[str, Any]]:
         return []
 
     entries: list[dict[str, Any]] = []
-    for sort_id, sort in get_review_sorts().items():
+    for sort_id, sort in get_review_sorts(features).items():
         if sort_id == 'default':
             continue
         entries.append(
@@ -97,11 +98,11 @@ def _sort_strategies(default_id: str | None) -> list[dict[str, Any]]:
     return entries
 
 
-def _overlay_strategies(vector_field: str) -> list[dict[str, Any]]:
+def _overlay_strategies(vector_field: str, features: ProjectFeatures) -> list[dict[str, Any]]:
     """Phase 4 ``selection/`` overlays.
     One entry today: ``diverse`` (k-center-greedy). Status tracks
-    ``OP_SELECT_DIVERSE_ENABLED`` the same live-read pattern
-    ``effective_scorer_status`` uses for the score axis, but capped at
+    the project's ``select_diverse`` the same way
+    ``effective_scorer_status`` follows ``scores`` for the score axis, but capped at
     ``experimental`` — never ``stable`` — regardless of the flag, because
     only the cheap pre-screen has passed
     (1.50x >= 1.3x bar); the full
@@ -113,19 +114,19 @@ def _overlay_strategies(vector_field: str) -> list[dict[str, Any]]:
             'id': 'diverse',
             'axis': 'overlay',
             'label': 'Diversity (k-center-greedy)',
-            'status': 'experimental' if _select_diverse_enabled() else 'disabled',
+            'status': 'experimental' if features.select_diverse else 'disabled',
             'default': False,
             'requires_field': None,
             'writes': [],
             'max_k': DIVERSE_BROWSE_MAX_K,
             'select_max_k': DIVERSE_SELECT_MAX_K,
         },
-        *_viz_projection_strategy(),
-        *_semantic_search_strategy(vector_field),
+        *_viz_projection_strategy(features),
+        *_semantic_search_strategy(vector_field, features),
     ]
 
 
-def _semantic_search_strategy(vector_field: str) -> list[dict[str, Any]]:
+def _semantic_search_strategy(vector_field: str, features: ProjectFeatures) -> list[dict[str, Any]]:
     """Semantic-search overlay — PE-Core text-to-image kNN search.
     Same "flag on -> experimental, flag off -> disabled, never stable
     without a full validation gate" shape ``diverse`` uses above: no
@@ -139,7 +140,7 @@ def _semantic_search_strategy(vector_field: str) -> list[dict[str, Any]]:
             'id': 'semantic_search',
             'axis': 'overlay',
             'label': 'Semantic Text Search (PE-Core)',
-            'status': 'experimental' if _semantic_search_enabled() else 'disabled',
+            'status': 'experimental' if features.semantic_search else 'disabled',
             'default': False,
             'requires_field': vector_field,
             'writes': [],
@@ -147,9 +148,9 @@ def _semantic_search_strategy(vector_field: str) -> list[dict[str, Any]]:
     ]
 
 
-def _viz_projection_status() -> StrategyStatus:
+def _viz_projection_status(features: ProjectFeatures) -> StrategyStatus:
     """``do_not_ship`` is a hard kill switch — stays ``disabled`` even if
-    an operator sets ``OP_VIZ_PROJECTION_ENABLED=1`` (same "flag can only
+    a project turns ``viz_projection`` on (same "flag can only
     turn a validated thing on, never revive a failed one" rule
     ``VALIDATED_SCORERS`` enforces for the score axis). Otherwise tracks
     the flag, capped at ``experimental`` — never ``stable`` — because the
@@ -161,12 +162,12 @@ def _viz_projection_status() -> StrategyStatus:
     still-outstanding gate half)."""
     if VIZ_PROJECTION_SHIP_MODE == 'do_not_ship':
         return 'disabled'
-    if not _viz_projection_enabled():
+    if not features.viz_projection:
         return 'disabled'
     return 'experimental'
 
 
-def _viz_projection_strategy() -> list[dict[str, Any]]:
+def _viz_projection_strategy(features: ProjectFeatures) -> list[dict[str, Any]]:
     """Phase 5 ``embedding_viz.py`` overlay.
     One entry: ``viz_projection`` (2-d UMAP, visualization
     only — never feeds clustering, see ``embedding_viz.py``'s module
@@ -181,7 +182,7 @@ def _viz_projection_strategy() -> list[dict[str, Any]]:
             'id': 'viz_projection',
             'axis': 'overlay',
             'label': 'UMAP Projection (viz only)',
-            'status': _viz_projection_status(),
+            'status': _viz_projection_status(features),
             'default': False,
             'requires_field': 'viz_x',
             'writes': ['viz_x', 'viz_y', 'viz_projection_version'],

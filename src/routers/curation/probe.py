@@ -23,6 +23,7 @@ from src.core.db_session import DbSessionDep
 from src.core.job_start_key import JobStartKey
 from src.domain.model_families import PROBE_ARCHITECTURES
 from src.routers.curation._common import router
+from src.services.curation import project_features
 
 
 class ProbeRunRequest(BaseModel):
@@ -47,7 +48,7 @@ class ProbeStatusResponse(BaseModel):
     finished_at: str | None = None
     updated_count: int | None = None
     error: str | None = None
-    # Read-only echo of CurationConfig.probe_actionable_min_confidence --
+    # Read-only echo of the project's probe_actionable_min_confidence feature --
     # the floor `probe_pred_confidence` must clear (alongside in-scope +
     # disagreeing) for an item's `probe_actionable` to be true. Served here
     # (not just baked into the wire) so the UI can explain "model unsure"
@@ -124,13 +125,12 @@ async def probe_run(
 
 
 async def _status(session: Any) -> dict[str, Any]:
-    from src.config import get_curation_config
     from src.services.curation.latest_job import latest_job
     from src.services.curation.probe_job import status_dict
 
     return {
         **status_dict(await latest_job(session, 'probe')),
-        'actionable_min_confidence': get_curation_config().probe_actionable_min_confidence,
+        'actionable_min_confidence': await project_features.probe_floor(),
     }
 
 
