@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 from _site_plan import run_pg
-from _vector_world import WORLD_TABLES, _no_scan_of, search_world_seed
+from _vector_world import SEARCH_WORLD_SEED, _no_scan_of
 from fixtures.seed_cache import Seed, seed_handle
 from test_near_dup_filter import _keys, _pair_groups, _run
 
@@ -55,8 +55,7 @@ def _lineages(conn: psycopg.Connection, run: uuid.UUID) -> list[uuid.UUID]:
     return [r[0] for r in rows]
 
 
-def _seed(conn: psycopg.Connection) -> dict[str, Any]:
-    handle = search_world_seed(conn)
+def _extras(conn: psycopg.Connection, handle: dict[str, Any]) -> dict[str, Any]:
     project = uuid.UUID(handle['project'])
     image_run = _run(conn, project, 'image', 'current')
     _pair_groups(conn, image_run, 'photos', 'photo_key', project)
@@ -97,9 +96,9 @@ def _seed(conn: psycopg.Connection) -> dict[str, Any]:
 
 
 PG_SEED = Seed(
-    _seed,
+    _extras,
+    on=SEARCH_WORLD_SEED,
     defer_foreign_keys=(
-        *WORLD_TABLES,
         'near_dup_runs',
         'near_dup_groups',
         'near_dup_members',

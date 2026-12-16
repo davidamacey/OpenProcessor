@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from _plan_seed import detections_and_results, ledger
 from _site_plan import assert_plan, connect, run_real
-from _vector_world import WORLD_TABLES, World, search_world_seed
+from _vector_world import SEARCH_WORLD_SEED, World
 from fixtures.seed_cache import Seed
 
 from src.db.queries.item_filter import FilterSql
@@ -31,8 +31,7 @@ pytest_plugins = ['_vector_world']
 pytestmark = [pytest.mark.db, pytest.mark.usefixtures('bound_async_engine')]
 
 
-def _seed(conn: psycopg.Connection[Any]) -> dict[str, Any]:
-    handle = search_world_seed(conn)
+def _extras(conn: psycopg.Connection[Any], handle: dict[str, Any]) -> dict[str, Any]:
     project = uuid.UUID(handle['project'])
     det = detections_and_results(conn, project)
     ledger(conn, project, det, 'faces')
@@ -42,8 +41,9 @@ def _seed(conn: psycopg.Connection[Any]) -> dict[str, Any]:
 
 
 PG_SEED = Seed(
-    _seed,
-    defer_foreign_keys=(*WORLD_TABLES, 'detections', 'item_region_results', 'analysis_ledger'),
+    _extras,
+    on=SEARCH_WORLD_SEED,
+    defer_foreign_keys=('detections', 'item_region_results', 'analysis_ledger'),
 )
 
 WHERE = FilterSql('NOT s.holdout', {})

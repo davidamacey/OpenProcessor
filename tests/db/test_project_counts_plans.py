@@ -14,7 +14,7 @@ from typing import Any
 
 import psycopg
 import pytest
-from _item_read_support import seed_plan_world, seeded_project
+from _item_read_support import PLAN_WORLD_SEED, seeded_project
 from _site_plan import plan_of
 from fixtures.seed_cache import Seed, seed_handle
 
@@ -24,8 +24,8 @@ from src.db.repos import project_counts as repo
 pytestmark = pytest.mark.db
 
 
-def _seed(conn: psycopg.Connection) -> dict[str, str]:
-    project = seed_plan_world(conn)
+def _extras(conn: psycopg.Connection, handle: dict[str, str]) -> dict[str, str]:
+    project = uuid.UUID(handle['project'])
     # a deployment of 300 more projects with the summary rows a library gives each
     conn.execute(
         "INSERT INTO project_slugs (slug) SELECT 'bulk-' || g FROM generate_series(1, 300) g"
@@ -70,11 +70,9 @@ def _seed(conn: psycopg.Connection) -> dict[str, str]:
 
 
 PG_SEED = Seed(
-    _seed,
+    _extras,
+    on=PLAN_WORLD_SEED,
     defer_foreign_keys=(
-        'photos',
-        'items',
-        'item_state',
         'projects',
         'sum_items',
         'sum_photos',

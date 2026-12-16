@@ -25,7 +25,7 @@ import psycopg
 import pytest
 from _site_plan import run
 from _storage_seed import analyser
-from _vector_world import WORLD_TABLES, search_world_seed
+from _vector_world import SEARCH_WORLD_SEED
 from fixtures.seed_cache import Seed, seed_handle
 
 from src.db.queries.label_op_where import accept_bar, accept_where, adoptable_where
@@ -44,8 +44,7 @@ BAR = 0.95
 SOURCES = ['detector']
 
 
-def _seed(conn: psycopg.Connection[Any]) -> dict[str, Any]:
-    handle = search_world_seed(conn)
+def _extras(conn: psycopg.Connection[Any], handle: dict[str, Any]) -> dict[str, Any]:
     project = uuid.UUID(handle['project'])
     det = analyser(conn, 'detector', 'plan-labelops')
     projects = [project]
@@ -88,7 +87,9 @@ def _seed(conn: psycopg.Connection[Any]) -> dict[str, Any]:
 
 
 PG_SEED = Seed(
-    _seed, defer_foreign_keys=(*WORLD_TABLES, 'detections', 'class_registries', 'project_classes')
+    _extras,
+    on=SEARCH_WORLD_SEED,
+    defer_foreign_keys=('detections', 'class_registries', 'project_classes'),
 )
 
 

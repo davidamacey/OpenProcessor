@@ -21,7 +21,7 @@ from typing import TYPE_CHECKING, Any
 import _storage_seed as seed
 import psycopg
 import pytest
-from _item_read_support import new_project, seed_plan_world
+from _item_read_support import PLAN_WORLD_SEED, new_project
 from _library_gf_seed import builder_for, library_photos, library_project
 from _research_seed import make_project
 from _site_plan import Statement, capturing, connect, plan_of
@@ -196,8 +196,7 @@ async def test_a_rebuild_during_labelling_loses_no_claim(world: World) -> None:
     assert await rebuild(world.project) == 0  # the state the race left is the fold of the record
 
 
-def _seed(conn: psycopg.Connection) -> dict[str, str]:
-    project = seed_plan_world(conn)
+def _extras(conn: psycopg.Connection, handle: dict[str, str]) -> dict[str, str]:
     # a chunk of 1,000 keys joins its photos by hash against a table of 200,000 rows (cost is
     # level there); a library's photo table is far larger, which this filler stands for
     conn.execute(
@@ -272,10 +271,10 @@ def _seed(conn: psycopg.Connection) -> dict[str, str]:
     )
     conn.execute('SET session_replication_role = DEFAULT')
     conn.execute('ANALYZE')
-    return {'project': str(project)}
+    return {'project': handle['project']}
 
 
-PG_SEED = Seed(_seed)
+PG_SEED = Seed(_extras, on=PLAN_WORLD_SEED)
 
 
 @pytest.fixture(scope='module')

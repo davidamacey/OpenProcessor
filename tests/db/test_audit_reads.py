@@ -12,7 +12,7 @@ from typing import Any
 
 import psycopg
 import pytest
-from _item_read_support import seed_plan_world
+from _item_read_support import PLAN_WORLD_SEED
 from _site_plan import assert_plan, connect, plan_of
 from _storage_seed import analyser
 from fixtures.seed_cache import Seed, seed_handle
@@ -95,10 +95,10 @@ def test_a_crop_a_person_decided_or_the_holdout_froze_is_not_a_candidate(seeded:
     assert _start(min_per_class=1, sample_size=10)['sampled'] == 2
 
 
-def _seed(conn: psycopg.Connection) -> dict[str, str]:
+def _extras(conn: psycopg.Connection, handle: dict[str, str]) -> dict[str, str]:
     """100,000 objects beside another project's, nearly all human labelled, a fiftieth drawn for the
     audit and judged (a claim each)."""
-    project = seed_plan_world(conn)
+    project = uuid.UUID(handle['project'])
     conn.execute(
         'INSERT INTO class_registries (project_id, next_class_id) VALUES (%s, 5)', (project,)
     )
@@ -130,7 +130,7 @@ def _seed(conn: psycopg.Connection) -> dict[str, str]:
     return {'project': str(project)}
 
 
-PG_SEED = Seed(_seed, defer_foreign_keys=('photos', 'items', 'item_state', 'sum_items', 'claims'))
+PG_SEED = Seed(_extras, on=PLAN_WORLD_SEED, defer_foreign_keys=('claims',))
 
 
 @pytest.fixture(scope='module')

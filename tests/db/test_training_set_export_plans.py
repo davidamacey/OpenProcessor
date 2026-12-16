@@ -22,7 +22,7 @@ from typing import Any
 import _storage_seed as seed
 import psycopg
 import pytest
-from _item_read_support import fill_item_summary, seed_plan_world
+from _item_read_support import PLAN_WORLD_SEED, fill_item_summary
 from _site_plan import Recorder, explain, plan_of
 from _typed_fakes import as_async_session
 from fixtures.seed_cache import Seed, seed_handle
@@ -48,8 +48,8 @@ class Planned:
         self.conn, self.project, self.ids, self.rare = conn, project, ids, rare
 
 
-def _seed(conn: psycopg.Connection) -> dict[str, str]:
-    project = seed_plan_world(conn)
+def _extras(conn: psycopg.Connection, handle: dict[str, str]) -> dict[str, str]:
+    project = uuid.UUID(handle['project'])
     one, two, rare = (
         seed.analyser(conn, name='primary', version='1'),
         seed.analyser(conn, name='primary', version='2'),
@@ -82,7 +82,7 @@ def _seed(conn: psycopg.Connection) -> dict[str, str]:
     return {'project': str(project)}
 
 
-PG_SEED = Seed(_seed, defer_foreign_keys=('photos', 'items', 'item_state', 'sum_items'))
+PG_SEED = Seed(_extras, on=PLAN_WORLD_SEED, defer_foreign_keys=('sum_items',))
 
 
 @pytest.fixture(scope='module')

@@ -20,7 +20,7 @@ import psycopg
 import pytest
 from _item_read_support import new_project as new_project_row, seed_items
 from _site_plan import run_pg
-from _vector_world import WORLD_TABLES, World, _bare, search_world_seed, world_from_handle
+from _vector_world import SEARCH_WORLD_SEED, World, _bare, world_from_handle
 from fixtures.seed_cache import Seed, seed_handle
 
 from src.db.queries.item_filter import FilterScope, FilterSql, item_filter_sql
@@ -39,9 +39,8 @@ CUTOFF = datetime.now(UTC) - timedelta(hours=24)
 BIG_TABLES = ('item_state', 'items', 'photos', 'class_opinions')
 
 
-def _seed(conn: psycopg.Connection[Any]) -> dict[str, Any]:
+def _extras(conn: psycopg.Connection[Any], handle: dict[str, Any]) -> dict[str, Any]:
     """A VLM opinion on a tenth of the project's items: one in two of them matched, the rest empty."""
-    handle = search_world_seed(conn)
     project = uuid.UUID(handle['project'])
     analyser = seed.analyser(conn, 'vlm', 'plan-vlm')
     conn.execute(
@@ -63,7 +62,7 @@ def _seed(conn: psycopg.Connection[Any]) -> dict[str, Any]:
     return handle
 
 
-PG_SEED = Seed(_seed, defer_foreign_keys=(*WORLD_TABLES, 'class_opinions'))
+PG_SEED = Seed(_extras, on=SEARCH_WORLD_SEED, defer_foreign_keys=('class_opinions',))
 
 
 @pytest.fixture(scope='module')
