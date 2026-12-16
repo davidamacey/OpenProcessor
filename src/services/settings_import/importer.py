@@ -105,8 +105,8 @@ def _check(section: str, names: Mapping[str, ServerField], values: Mapping[str, 
             owner = (by_field[str(loc[0])],) if loc and str(loc[0]) in by_field else tuple(names)
             problems.append((owner, error['msg']))
         raise ImportRefusedError(problems) from None
-    except (ValueError, TypeError) as exc:
-        raise ImportRefusedError([(tuple(names), str(exc))]) from None
+    except (ValueError, TypeError):
+        raise ImportRefusedError([(tuple(names), 'a value cannot be read')]) from None
 
 
 def import_values(

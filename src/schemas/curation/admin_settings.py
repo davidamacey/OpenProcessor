@@ -156,7 +156,7 @@ class EmailSettings(_EmailFields):
             raise ValueError('sender: must be set when a host is')
         if self.security == 'none' and literal_host_is_private(self.host) is False:
             raise ValueError(
-                f'security: none is only for a mail server on this network; {self.host} is a public address'
+                'security: none is only for a mail server on this network; the host is a public address'
             )
         return self
 

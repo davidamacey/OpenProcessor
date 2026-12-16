@@ -141,6 +141,33 @@ def test_a_keep_count_of_zero_or_less_keeps_every_export_as_it_did(
     assert row.writes[0]['exports'] == {'keep_last': kept}
 
 
+def test_a_refusal_never_carries_a_value_not_even_a_host_or_a_parser_message(row: Row) -> None:
+    public = '93.184.216.34'
+
+    def broken(raw: str) -> list[str]:
+        raise ValueError(f'cannot read {raw}')
+
+    handlers = {
+        **HANDLE,
+        'OP_SMTP_SECURITY': ServerField('email', 'security'),
+        'OP_OIDC_SCOPES': ServerField('sign_in', 'oidc_scopes', broken),
+    }
+    for values, secret in (
+        ({'OP_SMTP_HOST': public, 'OP_SMTP_FROM': 'a@b.test', 'OP_SMTP_SECURITY': 'none'}, public),
+        ({'OP_OIDC_SCOPES': 'scope-value-x'}, 'scope-value-x'),
+        (
+            {'OP_SMTP_HOST': 'mail.test', 'OP_SMTP_FROM': 'a@b.test', 'OP_SMTP_SECURITY': 'ssl-x'},
+            'ssl-x',
+        ),
+    ):
+        with pytest.raises(importer.ImportRefusedError) as refused:
+            importer.import_values(SESSION, values, handlers=handlers)
+        assert refused.value.problems
+        assert secret not in str(refused.value.problems)
+        assert secret not in str(refused.value)
+    assert row.writes == []
+
+
 def test_a_refusal_in_one_section_writes_nothing_of_another(row: Row) -> None:
     with pytest.raises(importer.ImportRefusedError):
         _run({'OP_PHONE_HINTS': 'off', 'OP_SMTP_PORT': '0'})
