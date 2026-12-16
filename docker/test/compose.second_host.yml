@@ -1,0 +1,35 @@
+# =============================================================================
+# The second host of the two-host run (scripts/test/two_host_s3.sh): an OVERLAY on the product's own compose files,
+# for the compose project `op-s3-b`. It runs the workers (jobs, curation, export, trainer) and nothing else:
+# the database, the broker, the API and the frame engine stay in project `op-s3-a`, and B reaches them by their
+# service names because B's services join A's compose network as an EXTERNAL network
+# (https://docs.docker.com/compose/how-tos/networking/#use-an-existing-network).
+#
+#   OP_S3_A_NETWORK=op-s3-a_op_net docker compose -p op-s3-b --env-file <B>/.env --project-directory <B> \
+#     -f docker-compose.yml -f docker/test/compose.second_host.yml up -d <workers>
+#
+# * Project directory <B> is not A's: `./data`, `./models` and the named volumes (`openprocessor-state`,
+#   `openprocessor-store`) are B's own, so B shares no file system with A. What B shares with A is the bucket (its
+#   settings are in <B>/.env), PostgreSQL and the broker (their passwords are copies of A's files under <B>/secrets).
+# * `depends_on` is replaced by B's own one-shot only: `db-migrate`, `postgres`, `valkey`, `frame-engine` and `api`
+#   are not in project B. The script waits for A's API before it starts B.
+# * Compose merges `depends_on` and `networks` by key, so the replacement needs `!override`
+#   (https://docs.docker.com/reference/compose-file/merge/).
+# =============================================================================
+x-own-volumes-only: &own-volumes-only
+  depends_on: !override
+    volumes-init:
+      condition: service_completed_successfully
+
+services:
+  jobs-worker: *own-volumes-only
+  curation-detection-worker: *own-volumes-only
+  curation-auto-label-worker: *own-volumes-only
+  cluster-worker: *own-volumes-only
+  model-export-worker: *own-volumes-only
+  curation-trainer: *own-volumes-only
+
+networks:
+  op_net: !override
+    name: ${OP_S3_A_NETWORK:?set OP_S3_A_NETWORK to the compose network of project op-s3-a (op-s3-a_op_net)}
+    external: true
