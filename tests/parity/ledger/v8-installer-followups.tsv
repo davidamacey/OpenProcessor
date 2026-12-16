@@ -1,0 +1,3 @@
+# Lane v8-installer-followups: two I1 tests renamed with a stronger contract (a list is never checked without being loaded; CR names are refused too).
+tests/installer/test_shell_builtin_helpers.py::test_tree_check_refuses_a_backslash_or_newline_in_a_name	python: tests/installer/test_shell_builtin_helpers.py::test_tree_check_refuses_a_backslash_cr_or_newline_in_a_name
+tests/installer/test_shell_builtin_helpers.py::test_verify_against_sums_rereads_a_list_loaded_before_the_file_was_replaced	python: tests/installer/test_shell_builtin_helpers.py::test_verify_against_sums_refuses_a_list_downloaded_again_without_a_reload

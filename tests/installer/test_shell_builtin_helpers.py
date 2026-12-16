@@ -131,6 +131,7 @@ TREE = {
 TREE_NO_SPACE = {k: v for k, v in TREE.items() if ' ' not in k}
 
 PER_FILE_LOOP = """
+    _sums_load SUMS
     first_bad=""
     while IFS= read -r -d '' f; do
         rel="${f#STAGE/}"
@@ -145,6 +146,7 @@ def run_tree_check(
 ) -> tuple[subprocess.CompletedProcess[str], list[str]]:
     path, log = counting_path(tmp_path, 'sha256sum')
     script = f"""
+        _sums_load {shlex.quote(str(sums))}
         verify_tree_against_sums {shlex.quote(str(sums))} {shlex.quote(str(stage))} 2>&1
         echo "RC:$? BAD:${{VERIFY_BAD_REL}}"
     """
@@ -197,14 +199,17 @@ def test_tree_check_refuses_a_name_the_awk_lookup_never_matched(tmp_path: Path) 
     assert old_first_bad(tmp_path, stage, sums) == 'sub/c d.txt'
 
 
-@pytest.mark.parametrize('name', ['we\\ird.txt', 'new\nline.txt'])
-def test_tree_check_refuses_a_backslash_or_newline_in_a_name(tmp_path: Path, name: str) -> None:
+@pytest.mark.parametrize('name', ['we\\ird.txt', 'new\nline.txt', 'car\rriage.txt'])
+def test_tree_check_refuses_a_backslash_cr_or_newline_in_a_name(tmp_path: Path, name: str) -> None:
     files = {**TREE_NO_SPACE, name: b'x'}
     stage = staged_tree(tmp_path, files)
     sums = sums_for(tmp_path, TREE_NO_SPACE)
     out, calls = run_tree_check(tmp_path, stage, sums)
     assert 'RC:1 ' in out.stdout, out.stdout
-    assert 'backslash or a newline' in out.stdout
+    assert 'a backslash, a carriage return or a newline' in out.stdout
+    # the reason is in the log; VERIFY_BAD_REL stays the offending path, never prose
+    # text-mode capture turns a CR into a newline; compare in that form
+    assert out.stdout.split('BAD:', 1)[1] == f'{name}\n'.replace('\r', '\n')
     assert calls == []
 
 
@@ -228,24 +233,50 @@ def test_single_file_hash_matches_sha256sum_and_cut(tmp_path: Path) -> None:
     assert got == want == hashlib.sha256(f.read_bytes()).hexdigest()
 
 
-def test_verify_against_sums_rereads_a_list_loaded_before_the_file_was_replaced(
+def test_verify_against_sums_refuses_a_list_downloaded_again_without_a_reload(
     tmp_path: Path,
 ) -> None:
-    """The list is cached per path; the fetch loads each fresh download, so a rewritten list is never stale."""
+    """The table is keyed by path: a new download over the loaded list drops it, and a caller that forgets to
+    reload is refused instead of being checked against the old list."""
+    rel = tmp_path / 'rel'
+    rel.mkdir()
     f = tmp_path / 'f'
     f.write_bytes(b'one')
     sums = tmp_path / 'SHA256SUMS'
     sums.write_text(f'{hashlib.sha256(b"one").hexdigest()}  f\n')
+    (rel / 'SHA256SUMS').write_text(f'{hashlib.sha256(b"two").hexdigest()}  f\n')
     sums_q, f_q = shlex.quote(str(sums)), shlex.quote(str(f))
     script = f"""
-        verify_against_sums {sums_q} {f_q} f && echo first-ok
-        printf '%s  f\\n' "$(printf two | sha256sum | cut -d' ' -f1)" > {sums_q}
-        printf two > {f_q}
+        OP_RELEASE_DIR={shlex.quote(str(rel))}
         _sums_load {sums_q}
-        verify_against_sums {sums_q} {f_q} f && echo second-ok
+        verify_against_sums {sums_q} {f_q} f && echo first-ok
+        _dl file://{rel}/SHA256SUMS {sums_q}
+        printf two > {f_q}
+        verify_against_sums {sums_q} {f_q} f && echo stale-ok
+        _sums_load {sums_q}
+        verify_against_sums {sums_q} {f_q} f && echo reloaded-ok
     """
     out = bash(script, tmp_path)
-    assert out.stdout.split() == ['first-ok', 'second-ok'], out.stderr
+    assert out.stdout.split() == ['first-ok', 'reloaded-ok'], out.stderr
+    assert 'is not loaded' in out.stderr
+
+
+def test_verifiers_refuse_a_list_nobody_loaded(tmp_path: Path) -> None:
+    f = tmp_path / 'f'
+    f.write_bytes(b'one')
+    stage = staged_tree(tmp_path, {'f': b'one'})
+    sums = sums_for(tmp_path, {'f': b'one'})
+    sums_q = shlex.quote(str(sums))
+    script = f"""
+        verify_against_sums {sums_q} {shlex.quote(str(f))} f && echo single-ok
+        verify_tree_against_sums {sums_q} {shlex.quote(str(stage))} && echo tree-ok
+        _sums_load {shlex.quote(str(tmp_path / 'other'))} 2>/dev/null
+        verify_tree_against_sums {sums_q} {shlex.quote(str(stage))} && echo tree-other-ok
+        true
+    """
+    out = bash(script, tmp_path)
+    assert out.stdout == '', out.stdout
+    assert out.stderr.count('is not loaded') == 3, out.stderr
 
 
 # --- H2: the directory of a path, and placing the staged release -----------------------------------
@@ -526,6 +557,33 @@ def test_lock_value_answers_like_the_awk_lookup(tmp_path: Path) -> None:
     assert {r[0]: r[2] for r in rows}['b'] == 'x=y'
 
 
+def test_lock_value_keeps_a_carriage_return_like_awk(tmp_path: Path) -> None:
+    lock = tmp_path / 'images.lock'
+    lock.write_bytes(b'api=repo/api:1@sha256:aa\r\nweb=repo/web:1@sha256:bb\r\n')
+    script = f"""
+        for k in api web missing; do
+            old="$(awk -F= -v k="$k" '$1 == k {{ print substr($0, length(k) + 2); exit }}' {shlex.quote(str(lock))})"
+            new="$(lock_value {shlex.quote(str(lock))} "$k")"
+            printf '%s|%s|%s\\n' "$k" "${{old//$'\\r'/<CR>}}" "${{new//$'\\r'/<CR>}}"
+        done
+    """
+    out = bash(script, tmp_path)
+    assert out.returncode == 0, out.stderr
+    rows = [r.split('|') for r in out.stdout.rstrip('\n').split('\n')]
+    for key, old, new in rows:
+        assert new == old, f'{key}: awk {old!r}, built-in {new!r}'
+    assert {r[0]: r[2] for r in rows}['api'] == 'repo/api:1@sha256:aa<CR>'
+
+
+def test_lock_value_on_a_missing_lock_answers_2_like_awk(tmp_path: Path) -> None:
+    missing = shlex.quote(str(tmp_path / 'none.lock'))
+    out = bash(
+        f'awk -F= \'$1 == "k"\' {missing} 2>/dev/null; echo "awk:$?"; lock_value {missing} k; echo "new:$?"',
+        tmp_path,
+    )
+    assert out.stdout.split() == ['awk:2', 'new:2'], out.stderr
+
+
 def test_lookups_start_no_awk(tmp_path: Path) -> None:
     lock = tmp_path / 'images.lock'
     lock.write_text(LOCK)
@@ -607,3 +665,31 @@ def test_template_get_reads_the_file_once_and_again_after_install_staged(tmp_pat
     assert out.stdout.split() == ['1', '2']
     # one awk for the first load, one for the manifest of install_staged, one for the reload after it
     assert len(log.read_text().splitlines()) == 3, log.read_text()
+
+
+def test_template_get_reloads_after_restore_install_files(tmp_path: Path) -> None:
+    inst = installed_template(tmp_path, 'K=1\n')
+    backup = tmp_path / 'backup'
+    backup.mkdir()
+    (backup / 'env.template').write_text('K=restored\n')
+    script = f"""
+        OP_DIR={shlex.quote(str(inst))}
+        template_get before K
+        restore_install_files {shlex.quote(str(backup))}
+        template_get after K
+        echo "$before $after"
+    """
+    out = bash(script, tmp_path)
+    assert out.returncode == 0, out.stderr
+    assert out.stdout.split() == ['1', 'restored']
+
+
+def test_template_get_does_not_clobber_a_caller_variable_named_like_its_locals(
+    tmp_path: Path,
+) -> None:
+    inst = installed_template(tmp_path, 'K=1\n')
+    out = bash(
+        f'OP_DIR={shlex.quote(str(inst))}; template_get line K; template_get file K; echo "$line $file"',
+        tmp_path,
+    )
+    assert out.stdout.split() == ['1', '1'], out.stderr

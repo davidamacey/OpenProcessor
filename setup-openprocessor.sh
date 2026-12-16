@@ -320,6 +320,8 @@ __op_define() {
     # --- Downloads: https only, no protocol downgrade on redirect ---
     _dl() {
         local url="$1" out="$2"
+        # a download over the loaded checksum list makes the loaded table stale: verification refuses until reloaded
+        [[ "$out" != "$_OP_SUMS_FILE" ]] || _sums_drop
         # file:// only ever comes from --release-dir (never from a user URL).
         if [[ "$url" == file://* ]]; then
             [[ -n "${OP_RELEASE_DIR:-}" && "${url#file://}" == "${OP_RELEASE_DIR}"/* && -f "${url#file://}" ]] || return 1
@@ -360,11 +362,15 @@ __op_define() {
         _OP_SUMS_FILE=""
     }
 
-    # verify_against_sums SUMS FILE NAME -> 0 when FILE's sha256 is NAME's entry. The list is read on first use
-    # (fetch_release_artifacts loads each fresh download itself, so a file rewritten in place is never stale).
+    # verify_against_sums SUMS FILE NAME -> 0 when FILE's sha256 is NAME's entry. SUMS must be the list _sums_load
+    # read last: a caller loads it right after each download (_dl drops the table when it writes over the loaded
+    # path), and any other path is refused, so a list is never checked against a table read from another one.
     verify_against_sums() {
         local sums="$1" file="$2" name="$3" want got
-        [[ "$_OP_SUMS_FILE" == "$sums" ]] || _sums_load "$sums" || return 1
+        if [[ "$_OP_SUMS_FILE" != "$sums" ]]; then
+            log_error "the checksum list ${sums} is not loaded"
+            return 1
+        fi
         want="${_OP_SUMS["n:${name}"]:-}"
         if [[ ! "$want" =~ ^[0-9a-f]{64}$ ]]; then
             log_error "SHA256SUMS has no entry for ${name}"
@@ -379,29 +385,36 @@ __op_define() {
     }
 
     # verify_tree_against_sums SUMS DIR -- every file under DIR is NAME-relative in the checksum list and hashes to
-    # it, checked with ONE sha256sum run. On failure VERIFY_BAD_REL is the first bad file (find order), as the
-    # per-file loop reported it. A path holding a backslash or a newline is refused: sha256sum escapes such names
-    # and the output could no longer be matched to the files by position.
+    # it, checked with ONE sha256sum run. SUMS must be loaded (see verify_against_sums). On failure VERIFY_BAD_REL is
+    # a path relative to DIR (the first bad file in find order, as the per-file loop reported it) and the reason is
+    # in the log. A path holding a backslash, a carriage return or a newline is refused: sha256sum escapes such
+    # names and the output could no longer be matched to the files by position.
     verify_tree_against_sums() {
         local sums="$1" dir="$2" f out line i want
         local -a files=() lines=()
         VERIFY_BAD_REL=""
+        if [[ "$_OP_SUMS_FILE" != "$sums" ]]; then
+            log_error "the checksum list ${sums} is not loaded"
+            return 1
+        fi
         while IFS= read -r -d '' f; do
-            if [[ "$f" == *\\* || "$f" == *$'\n'* ]]; then
-                VERIFY_BAD_REL="a file whose name holds a backslash or a newline"
-                log_error "refusing ${VERIFY_BAD_REL}"
+            if [[ "$f" == *\\* || "$f" == *$'\n'* || "$f" == *$'\r'* ]]; then
+                VERIFY_BAD_REL="${f#"$dir"/}"
+                log_error "refusing a file whose name holds a backslash, a carriage return or a newline: ${VERIFY_BAD_REL@Q}"
                 return 1
             fi
             files+=("$f")
         done < <(find "$dir" -type f -print0)
         ((${#files[@]} > 0)) || return 0
-        [[ "$_OP_SUMS_FILE" == "$sums" ]] || _sums_load "$sums" || return 1
-        VERIFY_BAD_REL="a file that could not be read"
+        VERIFY_BAD_REL="${files[0]#"$dir"/}"
         out="$(sha256sum -- "${files[@]}")" || {
             log_error "could not hash the files under ${dir}"; return 1
         }
         mapfile -t lines <<< "$out"
-        ((${#lines[@]} == ${#files[@]})) || return 1
+        if ((${#lines[@]} != ${#files[@]})); then
+            log_error "sha256sum answered ${#lines[@]} lines for ${#files[@]} files under ${dir}"
+            return 1
+        fi
         for i in "${!files[@]}"; do
             f="${files[$i]}"
             VERIFY_BAD_REL="${f#"$dir"/}"
@@ -411,6 +424,10 @@ __op_define() {
                 return 1
             fi
             line="${lines[$i]}"
+            if [[ "$line" == \\* ]]; then
+                log_error "sha256sum escaped the name of ${VERIFY_BAD_REL}; refusing"
+                return 1
+            fi
             if [[ "${line%% *}" != "$want" ]]; then
                 log_error "checksum mismatch for ${VERIFY_BAD_REL}"
                 return 1
@@ -504,7 +521,8 @@ __op_define() {
                 rm -rf "$tmp"
                 die "could not download the ${RESOLVED_REF} installer and its SHA256SUMS" "$EXIT_VERIFY"
             fi
-            if ! verify_against_sums "${tmp}/SHA256SUMS" "$script" setup-openprocessor.sh; then
+            if ! _sums_load "${tmp}/SHA256SUMS" \
+                || ! verify_against_sums "${tmp}/SHA256SUMS" "$script" setup-openprocessor.sh; then
                 rm -rf "$tmp"
                 die "the downloaded ${RESOLVED_REF} installer failed checksum verification; nothing was run" "$EXIT_VERIFY"
             fi
@@ -676,7 +694,7 @@ __op_define() {
             sums="${staging}.SHA256SUMS"
             _dl "$(_asset_url "$ref" SHA256SUMS)" "$sums" \
                 || die "could not download SHA256SUMS for ${ref}" "$EXIT_VERIFY"
-            _sums_load "$sums"
+            _sums_load "$sums" || die "could not read the SHA256SUMS for ${ref}" "$EXIT_VERIFY"
             # Running the installer straight out of a release dir: it must match
             # that release's checksum list too (the piped bootstrap does the same).
             if [[ -n "${OP_RELEASE_DIR:-}" && "${_OP_SELF_PATH:-}" == "${OP_RELEASE_DIR}/setup-openprocessor.sh" ]]; then
@@ -1043,7 +1061,9 @@ __op_define() {
             if [[ "${flag_of[$rel]:-}" == *preserve* && -e "${OP_DIR}/${rel}" ]]; then
                 continue
             fi
-            _dir_of "$rel" dir || return 1
+            _dir_of "$rel" dir || {
+                log_error "cannot place ${rel}"; return 1
+            }
             dest_dirs["${OP_DIR}/${dir}"]=1
             todo+=("$rel")
             if [[ "${flag_of[$rel]:-}" == *exec* ]]; then
@@ -1866,14 +1886,14 @@ __op_define() {
     declare -gA _OP_TEMPLATE=()
     _OP_TEMPLATE_FILE=""
     template_get() {
-        local file="${OP_DIR}/env.template" line
-        if [[ "$_OP_TEMPLATE_FILE" != "$file" ]]; then
-            [[ -f "$file" ]] || return 1
+        local __tg_file="${OP_DIR}/env.template" __tg_line
+        if [[ "$_OP_TEMPLATE_FILE" != "$__tg_file" ]]; then
+            [[ -f "$__tg_file" ]] || return 1
             _OP_TEMPLATE=()
-            while IFS= read -r line; do
-                _OP_TEMPLATE["k:${line%%=*}"]="${line#*=}"
-            done < <(awk '{ i = index($0, "=") } i > 1' "$file")
-            _OP_TEMPLATE_FILE="$file"
+            while IFS= read -r __tg_line; do
+                _OP_TEMPLATE["k:${__tg_line%%=*}"]="${__tg_line#*=}"
+            done < <(awk '{ i = index($0, "=") } i > 1' "$__tg_file")
+            _OP_TEMPLATE_FILE="$__tg_file"
         fi
         [[ -n "${_OP_TEMPLATE["k:${2}"]+set}" ]] || return 1
         printf -v "$1" '%s' "${_OP_TEMPLATE["k:${2}"]}"
