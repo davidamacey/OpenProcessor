@@ -81,7 +81,7 @@ def _generate(proj: Path, fn: str, **env: str) -> subprocess.CompletedProcess:
 
 def test_config_sh_env_file_workers_come_from_the_host(tmp_path: Path) -> None:
     proj = _project(tmp_path)
-    result = _generate(proj, 'generate_env_file standard 0', OP_NPROC='12')
+    result = _generate(proj, 'generate_env_file standard', OP_NPROC='12')
     assert result.returncode == 0, result.stderr
     assert re.search(r'^API_WORKERS=12$', (proj / '.env').read_text(), re.MULTILINE)
 
@@ -89,7 +89,7 @@ def test_config_sh_env_file_workers_come_from_the_host(tmp_path: Path) -> None:
 def test_config_sh_forced_regen_keeps_a_user_worker_count(tmp_path: Path) -> None:
     proj = _project(tmp_path)
     (proj / '.env').write_text('GPU_PROFILE=standard\nAPI_WORKERS=5\n')
-    result = _generate(proj, 'generate_env_file standard 0 true', OP_NPROC='12')
+    result = _generate(proj, 'generate_env_file standard true', OP_NPROC='12')
     assert result.returncode == 0, result.stderr
     env = (proj / '.env').read_text()
     assert re.search(r'^API_WORKERS=5$', env, re.MULTILINE)
@@ -181,7 +181,7 @@ def test_config_sh_writes_the_footprint_values_into_a_new_env(tmp_path: Path) ->
     proj = _project(tmp_path)
     result = _generate(
         proj,
-        'GPU_VRAM_MB=4096 GPU_VRAM_USED_MB=600; generate_env_file micro 0',
+        'GPU_VRAM_MB=4096 GPU_VRAM_USED_MB=600; generate_env_file micro',
         OP_NPROC='12',
         OP_FOOTPRINT='tiny',
         FOOTPRINT_CHOICE='tiny',
@@ -198,6 +198,6 @@ def test_config_sh_writes_the_footprint_values_into_a_new_env(tmp_path: Path) ->
 
 def test_config_sh_without_a_footprint_writes_none(tmp_path: Path) -> None:
     proj = _project(tmp_path)
-    result = _generate(proj, 'generate_env_file standard 0', OP_NPROC='12')
+    result = _generate(proj, 'generate_env_file standard', OP_NPROC='12')
     assert result.returncode == 0, result.stderr
     assert not re.search(r'^OP_FOOTPRINT=', (proj / '.env').read_text(), re.MULTILINE)

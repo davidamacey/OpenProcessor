@@ -23,7 +23,6 @@ if TYPE_CHECKING:
 PE_TEXT_CHECKPOINT = 'PE-Core-L14-336'
 
 # Text-tower graph contract — shared with export/weights/pe_text.py.
-PE_TEXT_TRITON_MODEL = TritonModelConfig.PE_TEXT_MODEL
 PE_TEXT_INPUT = 'text_tokens'
 PE_TEXT_OUTPUT = 'text_embeddings'
 PE_TEXT_CONTEXT_LENGTH = 32
@@ -58,7 +57,7 @@ class TritonTextBackend:
     name = 'triton'
 
     def __init__(
-        self, client_source: Callable[[], Any], model_name: str = PE_TEXT_TRITON_MODEL
+        self, client_source: Callable[[], Any], model_name: str = TritonModelConfig.PE_TEXT_MODEL
     ) -> None:
         # Asked on every call, so a router that moved to another server is followed.
         self._client_source = client_source

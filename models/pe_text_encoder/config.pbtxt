@@ -1,7 +1,7 @@
 # PE-Core-L14-336 text encoder — semantic-search query embeddings.
 #
 # src/clients/pe_encoder.py encodes every query through this Triton model
-# (OP_PE_TEXT_TRITON_MODEL names it). The tensor names below are a contract
+# (PE_TEXT_MODEL names it). The tensor names below are a contract
 # with that client.
 #
 # Input:  text_tokens [B, T] INT64, T <= 32 — PE SimpleTokenizer ids

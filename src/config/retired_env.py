@@ -71,6 +71,7 @@ RETIRED_ENV: dict[str, str] = {
     # The engine runs every model in process: its model-server settings are gone (lane v8-rust-teardown).
     'OP_FRAME_ENGINE_REGION_MIB': 'OP_FRAME_ENGINE_INPUT_MIB',
     'OP_FRAME_ENGINE_TRITON_TIMEOUT_SECONDS': 'OP_FRAME_ENGINE_CALL_TIMEOUT_SECONDS',
+    'OP_PE_TEXT_TRITON_MODEL': 'PE_TEXT_MODEL',
     **dict.fromkeys(
         (
             'OP_FRAME_ENGINE_TRITON_URL',
@@ -97,6 +98,13 @@ RETIRED_ENV: dict[str, str] = {
         ('TRITON_HTTP_PORT', 'TRITON_GRPC_PORT', 'TRITON_METRICS_PORT'),
         f'{_REMOVED} there is no Triton server to publish; FRAME_ENGINE_METRICS_PORT publishes the '
         "engine's metrics",
+    ),
+    # Settings that nothing read, or that only relabelled a number on screen: the one place that decides
+    # each is code (the per-service GPU ids; the encoders' vector widths).
+    'GPU_ID': f'{_REMOVED} nothing read it; the per-service GPU ids (FRAME_ENGINE_GPU_ID and the others) place each service',
+    **dict.fromkeys(
+        ('OP_EMBEDDING_DIM', 'OP_ENCODER_EMBEDDING_DIM'),
+        f'{_REMOVED} the vector width is a property of the model and cannot be set',
     ),
     # No TensorRT engine is built: a model is converted natively into verified weights.
     **dict.fromkeys(

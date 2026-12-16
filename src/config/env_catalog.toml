@@ -5940,69 +5940,6 @@ moves_to = "built-in default ingest profile, then the config store"
 card = "E9b"
 
 [[setting]]
-name = "AFFINE_CACHE_SIZE"
-class = "D"
-group = "Deleted"
-default = "1000"
-summary = "Cache size read by nothing; deleted in 0.8.0."
-service = "api"
-card = "E3"
-
-[[setting]]
-name = "API_DESCRIPTION"
-class = "D"
-group = "Deleted"
-default = ""
-summary = "OpenAPI description text read by nothing; deleted in 0.8.0."
-service = "api"
-card = "E3"
-
-[[setting]]
-name = "API_TITLE"
-class = "D"
-group = "Deleted"
-default = "OpenProcessor"
-summary = "OpenAPI title text read by nothing; deleted in 0.8.0."
-service = "api"
-card = "E3"
-
-[[setting]]
-name = "API_VERSION"
-class = "D"
-group = "Deleted"
-default = ""
-summary = "Env override of the served version; OP_BUILD_VERSION is the one way."
-service = "api"
-card = "E3"
-
-[[setting]]
-name = "DEFAULT_MAX_RESIZE"
-class = "D"
-group = "Deleted"
-default = "1024"
-summary = "Resize default read by nothing; deleted in 0.8.0."
-service = "api"
-card = "E3"
-
-[[setting]]
-name = "EMBEDDING_CACHE_SIZE"
-class = "D"
-group = "Deleted"
-default = "1000"
-summary = "Cache size read by nothing; deleted in 0.8.0."
-service = "api"
-card = "E3"
-
-[[setting]]
-name = "EMBEDDING_CACHE_TTL"
-class = "D"
-group = "Deleted"
-default = "3600"
-summary = "Cache lifetime read by nothing; deleted in 0.8.0."
-service = "api"
-card = "E3"
-
-[[setting]]
 name = "GF_SECURITY_ADMIN_PASSWORD"
 class = "D"
 group = "Deleted"
@@ -6012,15 +5949,6 @@ service = "compose"
 card = "E5"
 
 [[setting]]
-name = "GPU_ID"
-class = "D"
-group = "Deleted"
-default = "0"
-summary = "Names a GPU, but nothing reads it from .env; the per-service GPU ids decide."
-service = "installer"
-card = "E3"
-
-[[setting]]
 name = "HF_TOKEN"
 class = "D"
 group = "Deleted"
@@ -6028,15 +5956,6 @@ default = ""
 summary = "Hugging Face token as a value; becomes the file secrets/huggingface/token."
 service = "compose"
 card = "E5"
-
-[[setting]]
-name = "MIN_MODEL_SIZE"
-class = "D"
-group = "Deleted"
-default = "640"
-summary = "Model size floor read by nothing; deleted in 0.8.0."
-service = "api"
-card = "E3"
 
 [[setting]]
 name = "OP_API_PREFIX"
@@ -6055,33 +5974,6 @@ default = "Curation"
 summary = "OpenAPI tag text; becomes a constant."
 service = "api"
 card = "E10"
-
-[[setting]]
-name = "OP_EMBEDDING_DIM"
-class = "D"
-group = "Deleted"
-default = "512"
-summary = "Changes only the dims label of the served model choices, never a vector."
-service = "api"
-card = "E3"
-
-[[setting]]
-name = "OP_ENCODER_EMBEDDING_DIM"
-class = "D"
-group = "Deleted"
-default = "1024"
-summary = "Changes only the dims label of the served model choices, never a vector."
-service = "api"
-card = "E3"
-
-[[setting]]
-name = "OP_PE_TEXT_TRITON_MODEL"
-class = "D"
-group = "Deleted"
-default = "pe_text_encoder"
-summary = "Second override of PE_TEXT_MODEL; renamed to PE_TEXT_MODEL."
-service = "api"
-card = "E3"
 
 [[setting]]
 name = "OP_TRANSCRIBE_PASSWORD"

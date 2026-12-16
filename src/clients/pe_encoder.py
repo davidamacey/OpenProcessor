@@ -39,12 +39,10 @@ import numpy as np
 from src.clients.pe_text_backends import (
     PE_TEXT_CHECKPOINT,
     PE_TEXT_CONTEXT_LENGTH,
-    PE_TEXT_TRITON_MODEL,
     UNAVAILABLE_RETRIES,
     TritonTextBackend,
     trim_text_tokens,
 )
-from src.config.env import env_str
 from src.config.faces import FACE_INPUT_SIZE, FRAME_ENGINE_FACE_RECOGNISER
 from src.config.settings import TritonModelConfig
 from src.core.logging import get_logger
@@ -114,8 +112,7 @@ class PEEncoder:
     """Unified PE-Core-L14-336 client.
 
     The text path (``pe_text_encoder``) runs on Triton; text queries sit behind a per-query LRU
-    cache. The text model name defaults to
-    ``OP_PE_TEXT_TRITON_MODEL``; the keyword overrides it (tests, scripts).
+    cache. The text model is ``TritonModelConfig.PE_TEXT_MODEL``; the keyword overrides it (tests, scripts).
     """
 
     def __init__(
@@ -126,9 +123,7 @@ class PEEncoder:
         triton_client_factory: Any = None,
     ) -> None:
         self.triton_pool = triton_pool
-        self._text_triton_model = text_triton_model or env_str(
-            'OP_PE_TEXT_TRITON_MODEL', PE_TEXT_TRITON_MODEL
-        )
+        self._text_triton_model = text_triton_model or TritonModelConfig.PE_TEXT_MODEL
         self._triton_client_factory = triton_client_factory
 
         # Populated by warm_text_encoder().

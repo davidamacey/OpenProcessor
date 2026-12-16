@@ -296,10 +296,11 @@ def _parsed(path: Path) -> Any:
 
 
 def test_the_two_text_towers_are_the_models_the_python_callers_name() -> None:
-    from src.clients.pe_text_backends import PE_TEXT_TRITON_MODEL
     from src.config.settings import TritonModelConfig
 
-    assert {PE_TEXT_TRITON_MODEL, TritonModelConfig.CLIP_TEXT_MODEL} <= set(TENSOR_MODELS)
+    assert {TritonModelConfig.PE_TEXT_MODEL, TritonModelConfig.CLIP_TEXT_MODEL} <= set(
+        TENSOR_MODELS
+    )
 
 
 def test_every_tracked_model_config_is_a_tensor_model() -> None:

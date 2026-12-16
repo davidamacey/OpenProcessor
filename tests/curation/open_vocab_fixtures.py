@@ -13,6 +13,7 @@ from PIL import Image
 from curation.derived_fakes import CuttingDerivedEngine
 from curation.engine_fakes import Engine
 from curation.reprocess_fixtures import FakeTriton, jpeg_bytes, make_service, servable_root
+from src.clients.pe_encoder import PE_EMBEDDING_DIM
 from src.config import curation_accessors
 from src.services.detection.cascade_detect.candidate import RegionCandidate
 from src.services.detection.open_vocab_set import decode_open_vocab_set
@@ -142,7 +143,7 @@ async def ingested_world(
     service = make_service(FakeTriton([]))
     # ingest stores the engine's whole-frame vector in the record's vector table, which is as wide as
     # the encoder; the engine fake answers 3 values unless told otherwise
-    embed_dim = curation_accessors.get_curation_config().encoder_embedding_dim
+    embed_dim = PE_EMBEDDING_DIM
     cast('Engine', service.frame_engine).embed_dim = embed_dim
     ids = []
     for i in range(n):

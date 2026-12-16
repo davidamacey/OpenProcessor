@@ -277,8 +277,7 @@ generate_all_configs() {
 # would blow that away on a routine re-run.
 generate_env_file() {
     local profile="${1:-standard}"
-    local gpu_id="${2:-0}"
-    local force="${3:-false}"
+    local force="${2:-false}"
 
     local env_file="$PROJECT_DIR/.env"
 
@@ -311,7 +310,6 @@ generate_env_file() {
     # --force re-applies the profile and GPU; every other value already in the file is kept.
     env_generate "$PROJECT_DIR/env.template" "$env_file" > /dev/null || return 1
     env_set_key "$env_file" GPU_PROFILE "$profile" \
-        && env_set_key "$env_file" GPU_ID "$gpu_id" \
         && env_set_key "$env_file" OP_FRAME_ENGINE_INPUT_MIB "$PROFILE_FRAME_ENGINE_INPUT_MIB" \
         && env_set_key "$env_file" OP_FRAME_ENGINE_POOL_MIB "$PROFILE_FRAME_ENGINE_POOL_MIB" \
         && env_set_key "$env_file" OP_FRAME_ENGINE_BUDGET_MIB "$PROFILE_FRAME_ENGINE_BUDGET_MIB" \
