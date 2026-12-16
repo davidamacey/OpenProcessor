@@ -330,19 +330,42 @@ __op_define() {
             --retry 2 --connect-timeout 20 -o "$out" "$url"
     }
 
+    # _sha256 FILE -> the sha256 of FILE (one sha256sum; the hash is cut out by expansion, not by `cut`)
     _sha256() {
-        sha256sum "$1" | cut -d' ' -f1
+        local out
+        out="$(sha256sum -- "$1")" || return
+        printf '%s\n' "${out%% *}"
     }
 
-    # _sums_lookup SUMS_FILE PATH -> the recorded sha256 for PATH, or nothing
-    _sums_lookup() {
-        awk -v p="$2" '($2 == p || $2 == "*" p) { print $1; exit }' "$1"
+    # _sums_load SUMS_FILE -- read the checksum list once into _OP_SUMS (key "n:NAME" -> sha256; the prefix keeps a
+    # name such as "@" from meaning anything to the array). Same rule as the awk it replaced: the name is the
+    # second blank-separated field, a leading "*" (binary mode) is optional, the first line for a name wins.
+    declare -gA _OP_SUMS=()
+    _OP_SUMS_FILE=""
+    _sums_load() {
+        local hash name _rest key
+        _OP_SUMS=()
+        _OP_SUMS_FILE="$1"
+        while read -r hash name _rest || [[ -n "$hash" ]]; do
+            [[ -n "$name" ]] || continue
+            for key in "$name" "${name#\*}"; do
+                [[ -n "${_OP_SUMS["n:${key}"]+set}" ]] || _OP_SUMS["n:${key}"]="$hash"
+            done
+        done < "$1"
     }
 
-    # verify_against_sums SUMS FILE NAME -> 0 when FILE's sha256 is NAME's entry
+    # _sums_drop -- forget the loaded list (the file is gone or about to be replaced)
+    _sums_drop() {
+        _OP_SUMS=()
+        _OP_SUMS_FILE=""
+    }
+
+    # verify_against_sums SUMS FILE NAME -> 0 when FILE's sha256 is NAME's entry. The list is read on first use
+    # (fetch_release_artifacts loads each fresh download itself, so a file rewritten in place is never stale).
     verify_against_sums() {
         local sums="$1" file="$2" name="$3" want got
-        want="$(_sums_lookup "$sums" "$name")"
+        [[ "$_OP_SUMS_FILE" == "$sums" ]] || _sums_load "$sums" || return 1
+        want="${_OP_SUMS["n:${name}"]:-}"
         if [[ ! "$want" =~ ^[0-9a-f]{64}$ ]]; then
             log_error "SHA256SUMS has no entry for ${name}"
             return 1
@@ -353,6 +376,47 @@ __op_define() {
             return 1
         fi
         return 0
+    }
+
+    # verify_tree_against_sums SUMS DIR -- every file under DIR is NAME-relative in the checksum list and hashes to
+    # it, checked with ONE sha256sum run. On failure VERIFY_BAD_REL is the first bad file (find order), as the
+    # per-file loop reported it. A path holding a backslash or a newline is refused: sha256sum escapes such names
+    # and the output could no longer be matched to the files by position.
+    verify_tree_against_sums() {
+        local sums="$1" dir="$2" f out line i want
+        local -a files=() lines=()
+        VERIFY_BAD_REL=""
+        while IFS= read -r -d '' f; do
+            if [[ "$f" == *\\* || "$f" == *$'\n'* ]]; then
+                VERIFY_BAD_REL="a file whose name holds a backslash or a newline"
+                log_error "refusing ${VERIFY_BAD_REL}"
+                return 1
+            fi
+            files+=("$f")
+        done < <(find "$dir" -type f -print0)
+        ((${#files[@]} > 0)) || return 0
+        [[ "$_OP_SUMS_FILE" == "$sums" ]] || _sums_load "$sums" || return 1
+        VERIFY_BAD_REL="a file that could not be read"
+        out="$(sha256sum -- "${files[@]}")" || {
+            log_error "could not hash the files under ${dir}"; return 1
+        }
+        mapfile -t lines <<< "$out"
+        ((${#lines[@]} == ${#files[@]})) || return 1
+        for i in "${!files[@]}"; do
+            f="${files[$i]}"
+            VERIFY_BAD_REL="${f#"$dir"/}"
+            want="${_OP_SUMS["n:${VERIFY_BAD_REL}"]:-}"
+            if [[ ! "$want" =~ ^[0-9a-f]{64}$ ]]; then
+                log_error "SHA256SUMS has no entry for ${VERIFY_BAD_REL}"
+                return 1
+            fi
+            line="${lines[$i]}"
+            if [[ "${line%% *}" != "$want" ]]; then
+                log_error "checksum mismatch for ${VERIFY_BAD_REL}"
+                return 1
+            fi
+        done
+        VERIFY_BAD_REL=""
     }
 
     _asset_url() {
@@ -519,6 +583,7 @@ __op_define() {
     # install by rename (a running script keeps its old inode); with UNDO, the files it replaces are kept there.
     restore_install_files() {
         local src="$1" undo="${2:-}" rel
+        _OP_TEMPLATE_FILE=""
         while IFS= read -r -d '' rel; do
             rel="${rel#"$src"/}"
             if [[ -n "$undo" && -f "${OP_DIR}/${rel}" ]]; then
@@ -611,6 +676,7 @@ __op_define() {
             sums="${staging}.SHA256SUMS"
             _dl "$(_asset_url "$ref" SHA256SUMS)" "$sums" \
                 || die "could not download SHA256SUMS for ${ref}" "$EXIT_VERIFY"
+            _sums_load "$sums"
             # Running the installer straight out of a release dir: it must match
             # that release's checksum list too (the piped bootstrap does the same).
             if [[ -n "${OP_RELEASE_DIR:-}" && "${_OP_SELF_PATH:-}" == "${OP_RELEASE_DIR}/setup-openprocessor.sh" ]]; then
@@ -624,11 +690,8 @@ __op_define() {
                 _tar_is_safe "$tb" || die "deploy tarball for ${ref} is unsafe; nothing was installed" "$EXIT_VERIFY"
                 tar -xzf "$tb" -C "$staging" --no-same-owner --no-same-permissions
                 rm -f "$tb"
-                while IFS= read -r -d '' f; do
-                    rel="${f#"$staging"/}"
-                    verify_against_sums "$sums" "$f" "$rel" \
-                        || die "file ${rel} in the ${ref} tarball failed verification; nothing was installed" "$EXIT_VERIFY"
-                done < <(find "$staging" -type f -print0)
+                verify_tree_against_sums "$sums" "$staging" \
+                    || die "file ${VERIFY_BAD_REL} in the ${ref} tarball failed verification; nothing was installed" "$EXIT_VERIFY"
             else
                 log_warn "deploy tarball not available for ${ref}; fetching verified raw files at the tag"
                 _dl "$(_raw_url "$ref" release-manifest.txt)" "${staging}/release-manifest.txt" \
@@ -658,6 +721,7 @@ __op_define() {
                 done < <(manifest_entries "${staging}/release-manifest.txt")
             fi
             rm -f "$sums"
+            _sums_drop
         else
             _dl "$(_raw_url "$ref" release-manifest.txt)" "${staging}/release-manifest.txt" \
                 || die "could not download release-manifest.txt at ${ref}"
@@ -698,6 +762,23 @@ __op_define() {
                 echo "$path"
             fi
         done < <(manifest_entries "${dir}/release-manifest.txt")
+    }
+
+    # _dir_of PATH VAR -- VAR = the directory part of PATH, by expansion instead of a `dirname` process. Only the
+    # forms the installer uses are answered, the way dirname answers them (a name with no slash is "."); an empty
+    # path, a trailing slash or a leading "//" is refused (rc 1) because dirname reads those differently.
+    _dir_of() {
+        local __p="$1" __d
+        [[ -n "$__p" && "$__p" != */ && "$__p" != //* ]] || return 1
+        if [[ "$__p" != */* ]]; then
+            printf -v "$2" '%s' .
+            return 0
+        fi
+        __d="${__p%/*}"
+        while [[ "$__d" == */ ]]; do
+            __d="${__d%/}"
+        done
+        printf -v "$2" '%s' "${__d:-/}"
     }
 
     # _place_file SRC DEST -- replace by rename: a running bash script keeps its old inode
@@ -945,10 +1026,14 @@ __op_define() {
     }
 
     # install_staged STAGING -> copy verified files into OP_DIR (preserve-flagged
-    # files are never overwritten; .env is never part of a release)
+    # files are never overwritten; .env is never part of a release). Directories and modes are made with one
+    # mkdir and at most two chmod runs for the whole release; the modes are set on the staged files, and `cp -p`
+    # carries them into the file that is renamed into place. Release files are not secret, and several are
+    # bind-mounted into containers running as other users (Prometheus, Grafana, Loki), so they are 644 or 755.
     install_staged() {
-        local staging="$1" path flags f rel
-        local -A flag_of=()
+        local staging="$1" path flags f rel dir
+        local -A flag_of=() dest_dirs=()
+        local -a todo=() exec_files=() plain_files=()
         while IFS=$'\t' read -r path flags; do
             flag_of["$path"]="$flags"
         done < <(manifest_entries "${staging}/release-manifest.txt")
@@ -958,16 +1043,22 @@ __op_define() {
             if [[ "${flag_of[$rel]:-}" == *preserve* && -e "${OP_DIR}/${rel}" ]]; then
                 continue
             fi
-            mkdir -p "${OP_DIR}/$(dirname "$rel")"
-            _place_file "$f" "${OP_DIR}/${rel}"
-            # Release files are not secret, and several are bind-mounted into
-            # containers running as other users (Prometheus, Grafana, Loki).
+            _dir_of "$rel" dir || return 1
+            dest_dirs["${OP_DIR}/${dir}"]=1
+            todo+=("$rel")
             if [[ "${flag_of[$rel]:-}" == *exec* ]]; then
-                chmod 755 "${OP_DIR}/${rel}"
+                exec_files+=("$f")
             else
-                chmod 644 "${OP_DIR}/${rel}"
+                plain_files+=("$f")
             fi
         done < <(find "$staging" -type f -print0)
+        ((${#dest_dirs[@]} == 0)) || mkdir -p -- "${!dest_dirs[@]}" || return 1
+        ((${#exec_files[@]} == 0)) || chmod 755 -- "${exec_files[@]}" || return 1
+        ((${#plain_files[@]} == 0)) || chmod 644 -- "${plain_files[@]}" || return 1
+        _OP_TEMPLATE_FILE=""
+        for rel in "${todo[@]}"; do
+            _place_file "${staging}/${rel}" "${OP_DIR}/${rel}" || return 1
+        done
         rm -rf "$staging"
     }
 
@@ -1673,8 +1764,16 @@ __op_define() {
     }
 
     # plan_get PLAN KEY -> value of KEY in recommend_plan output
+    # The first match wins; no match is not an error (rc 0, nothing printed).
     plan_get() {
-        printf '%s\n' "$1" | awk -v k="$2" 'index($0, k "=") == 1 { print substr($0, length(k) + 2); exit }'
+        local line
+        while IFS= read -r line; do
+            if [[ "$line" == "$2="* ]]; then
+                printf '%s\n' "${line#"$2="}"
+                return 0
+            fi
+        done <<< "$1"
+        return 0
     }
 
     # --- 5.2 / 7 .env handling: pure-bash rewrite, value never in any argv ---
@@ -1689,9 +1788,12 @@ __op_define() {
             log_error "refusing a multi-line value for ${key}"
             return 1
         fi
-        dir="$(dirname "$file")"
+        _dir_of "$file" dir || {
+            log_error "invalid .env path: ${file}"; return 1
+        }
+        # mktemp creates the file 0600 (GNU coreutils: "read and write permissions for the current user, but no
+        # permissions for the group or others", reduced only by a stricter umask), so no chmod follows.
         tmp="$(mktemp "${dir}/.env.XXXXXX")" || return 1
-        chmod 600 "$tmp"
         if ! {
             if [[ -f "$file" ]]; then
                 while IFS= read -r line || [[ -n "$line" ]]; do
@@ -1757,13 +1859,33 @@ __op_define() {
         esac
     }
 
+    # template_get VAR KEY -- VAR = the value of KEY in ${OP_DIR}/env.template, rc 1 when the key is not there. The
+    # template is a release file that does not change between install_staged runs, so one awk reads every
+    # KEY=VALUE pair (the last one of a key wins, as read_env_var's program does) into a table the first time.
+    # install_staged and restore_install_files drop the table when they replace files.
+    declare -gA _OP_TEMPLATE=()
+    _OP_TEMPLATE_FILE=""
+    template_get() {
+        local file="${OP_DIR}/env.template" line
+        if [[ "$_OP_TEMPLATE_FILE" != "$file" ]]; then
+            [[ -f "$file" ]] || return 1
+            _OP_TEMPLATE=()
+            while IFS= read -r line; do
+                _OP_TEMPLATE["k:${line%%=*}"]="${line#*=}"
+            done < <(awk '{ i = index($0, "=") } i > 1' "$file")
+            _OP_TEMPLATE_FILE="$file"
+        fi
+        [[ -n "${_OP_TEMPLATE["k:${2}"]+set}" ]] || return 1
+        printf -v "$1" '%s' "${_OP_TEMPLATE["k:${2}"]}"
+    }
+
     # env_set_default KEY VALUE -- never overwrite a value the user set: the
     # current value of .env is kept unless it is unset, the template default, the value this installer computed last
     # time (managed.env), the value this run wrote, or the new one.
     env_set_default() {
         local key="$1" value="$2" cur tmpl managed
         cur="$(_read_env_file "$ENV_FILE" "$key" || true)"
-        tmpl="$(read_env_var "${OP_DIR}/env.template" "$key" || true)"
+        template_get tmpl "$key" || tmpl=""
         managed="$(read_env_var "${OP_DIR}/.install/managed.env" "$key" || true)"
         if [[ -n "$cur" && "$cur" != "$tmpl" && "$cur" != "$managed" && "$cur" != "$value" && "$cur" != "${ENV_SET_THIS_RUN[$key]:-}" ]]; then
             log_info "keeping your ${key}=${cur} (installer would set ${value})"
@@ -2800,8 +2922,17 @@ WORDS
     }
 
     # lock_value LOCK KEY -> image ref for KEY
+    # The lock is a short list of image references, so a bash loop beats starting awk; the first match wins.
     lock_value() {
-        awk -F= -v k="$2" '$1 == k { print substr($0, length(k) + 2); exit }' "$1"
+        local line
+        [[ -r "$1" ]] || return 2
+        while IFS= read -r line || [[ -n "$line" ]]; do
+            if [[ "${line%%=*}" == "$2" ]]; then
+                printf '%s\n' "${line:${#2}+1}"
+                return 0
+            fi
+        done < "$1"
+        return 0
     }
 
     # validate_images_lock LOCK -- every entry digest-pinned, none :latest
@@ -3040,7 +3171,6 @@ WORDS
         UPGRADE_FROM_IMAGE_TAG="$2"
         UPGRADE_BACKUP="$3"
         tmp="$(mktemp "${OP_DIR}/.install/state.XXXXXX")"
-        chmod 600 "$tmp"
         while IFS= read -r line; do
             [[ "$line" == '  "groups": {'* ]] && _state_upgrade_lines
             printf '%s\n' "$line"
@@ -3068,7 +3198,6 @@ WORDS
             done < "${OP_DIR}/.install/groups.tsv"
         fi
         tmp="$(mktemp "${OP_DIR}/.install/state.XXXXXX")"
-        chmod 600 "$tmp"
         {
             echo "{"
             echo "  \"schema\": \"1\","
@@ -4241,7 +4370,6 @@ EOF
         # state.json last: until it names this directory a repeated adopt redoes the idempotent steps above
         local tmp
         tmp="$(mktemp "${OP_REAL_DIR}/.install/state.XXXXXX")"
-        chmod 600 "$tmp"
         while IFS= read -r line || [[ -n "$line" ]]; do
             if [[ "$line" =~ ^\ \ \"install_dir\":\  ]]; then
                 printf '  "install_dir": %s,\n' "$(_json_str "$OP_REAL_DIR")"
@@ -4805,12 +4933,13 @@ EOF
 
         # Likewise the installed GPU placement (also for tiers now off: a card that differs from the template's own was set by an earlier plan): re-planning from free VRAM would move services on an unchanged re-run.
         if ((existing)) && [[ -z "$OP_GPU_PLAN" ]]; then
-            local kept_plan="" kv_id spec
+            local kept_plan="" kv_id spec tv
             for spec in engine:FRAME_ENGINE_GPU_ID segmenter:SEGMENTER_GPU_ID vlm:VLM_GPU_ID trainer:OP_TRAIN_GPU_ORDER; do
                 kv_id="$(read_env_var "$ENV_FILE" "${spec#*:}" || true)"
                 [[ "${spec%%:*}" == trainer ]] && kv_id="${kv_id%%,*}"
                 [[ -z "$kv_id" || ("${spec%%:*}" == vlm && -n "$OP_VLM_URL") ]] && continue
-                [[ "${spec%%:*}" == engine || ",${OP_TIERS}," == *",${spec%%:*},"* || "$kv_id" != "$(read_env_var "${OP_DIR}/env.template" "${spec#*:}" || true)" ]] && kept_plan+="${spec%%:*}=${kv_id//,/+},"
+                template_get tv "${spec#*:}" || tv=""
+                [[ "${spec%%:*}" == engine || ",${OP_TIERS}," == *",${spec%%:*},"* || "$kv_id" != "$tv" ]] && kept_plan+="${spec%%:*}=${kv_id//,/+},"
             done
             if [[ -n "$kept_plan" ]]; then
                 OP_GPU_PLAN="${kept_plan%,}"
