@@ -28,6 +28,7 @@ from unittest.mock import AsyncMock
 import numpy as np
 import pytest
 from fastapi.testclient import TestClient
+from fixtures.project_features import serve_features
 
 from src.schemas.jobs import JobView
 from src.services.curation.selection.pool_fetch import PoolRead
@@ -205,24 +206,12 @@ def _where(value: int = 1) -> Any:
 
 
 @pytest.mark.asyncio
-async def test_compute_diverse_order_disabled_returns_none_without_any_read(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from src.services.curation.diverse_order import compute_diverse_order
-
-    monkeypatch.delenv('OP_SELECT_DIVERSE_ENABLED', raising=False)
-    record = _fake_record(monkeypatch, _orthonormal_pool(5))
-    assert await compute_diverse_order(fake_session(), PROJECT, _where()) is None
-    assert record.reads == 0
-
-
-@pytest.mark.asyncio
 async def test_compute_diverse_order_returns_full_ranking_when_enabled_and_small(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from src.services.curation.diverse_order import compute_diverse_order
 
-    monkeypatch.setenv('OP_SELECT_DIVERSE_ENABLED', '1')
+    serve_features(monkeypatch, select_diverse=True)
     pool = _orthonormal_pool(6)
     _fake_record(monkeypatch, pool)
     result = await compute_diverse_order(fake_session(), PROJECT, _where())
@@ -241,7 +230,7 @@ async def test_compute_diverse_order_falls_back_above_inline_cap(
     ranking case."""
     from src.services.curation.diverse_order import compute_diverse_order
 
-    monkeypatch.setenv('OP_SELECT_DIVERSE_ENABLED', '1')
+    serve_features(monkeypatch, select_diverse=True)
     # sync_max_ops=4 -> isqrt(4) == 2 -> the inline cap is 2 rows; a pool of 5 is truncated.
     monkeypatch.setenv('OP_SELECT_SYNC_MAX_OPS', '4')
     record = _fake_record(monkeypatch, _orthonormal_pool(5))
@@ -255,7 +244,7 @@ async def test_compute_diverse_order_empty_pool_returns_empty_list(
 ) -> None:
     from src.services.curation.diverse_order import compute_diverse_order
 
-    monkeypatch.setenv('OP_SELECT_DIVERSE_ENABLED', '1')
+    serve_features(monkeypatch, select_diverse=True)
     _fake_record(monkeypatch, [])
     assert await compute_diverse_order(fake_session(), PROJECT, _where()) == []
 
@@ -270,7 +259,7 @@ async def test_compute_diverse_order_cache_hits_when_k_caps_the_order(
     since len(order) < pool_size would never equal the fresh current_count."""
     from src.services.curation.diverse_order import compute_diverse_order
 
-    monkeypatch.setenv('OP_SELECT_DIVERSE_ENABLED', '1')
+    serve_features(monkeypatch, select_diverse=True)
     record = _fake_record(monkeypatch, _orthonormal_pool(6))
 
     first = await compute_diverse_order(fake_session(), PROJECT, _where(), current_count=6, k=2)
@@ -326,7 +315,6 @@ def crops_app_client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
 def test_get_crops_order_diverse_flag_off_behaves_like_default(
     crops_app_client: _Client, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.delenv('OP_SELECT_DIVERSE_ENABLED', raising=False)
     r_default = crops_app_client.get(
         '/curation/projects/default/crops', params={'order': 'default'}
     )
@@ -424,7 +412,7 @@ def select_app_client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
     monkeypatch.setattr('src.routers.curation.select.fetch_pool', fetch_pool)
     monkeypatch.setattr('src.routers.curation.select.project_tx', project_tx)
     monkeypatch.setattr('src.routers.curation.select.current_project_id', lambda: 'project-id')
-    monkeypatch.setenv('OP_SELECT_DIVERSE_ENABLED', '1')
+    serve_features(monkeypatch, select_diverse=True)
 
     from _curation_app import shared_curation_app
 
@@ -453,10 +441,10 @@ def _job_seam(monkeypatch: pytest.MonkeyPatch, latest) -> AsyncMock:
 def test_select_diverse_disabled_400(
     select_app_client: _Client, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.delenv('OP_SELECT_DIVERSE_ENABLED', raising=False)
+    serve_features(monkeypatch, select_diverse=False)
     r = select_app_client.post('/curation/projects/default/select/diverse', json={'k': 5})
     assert r.status_code == 400
-    assert 'disabled' in r.json()['detail']
+    assert 'off for this project' in r.json()['detail']
 
 
 def test_select_diverse_unmoved_filter_family_400(
@@ -603,7 +591,8 @@ def test_select_items_pages_the_stored_result_in_order(
 
     monkeypatch.setattr('src.routers.curation.select.crop_records_by_wire_ids', by_ids)
     monkeypatch.setattr(
-        'src.routers.curation.select.serialize_records', lambda rs: [{'crop_id': r} for r in rs]
+        'src.routers.curation.select.serialize_records',
+        lambda rs, **_kw: [{'crop_id': r} for r in rs],
     )
 
     first = select_app_client.get(_items_url(), params={'limit': 2}).json()

@@ -162,7 +162,7 @@ export function createClusterDetailController(uid: () => string) {
 
   // 'diverse' (Phase 4, core-set / k-center-greedy pool selection) is only
   // ever offered when {API_PREFIX}/methods reports it at stable/experimental status
-  // — a pre-Phase-4 backend, or OP_SELECT_DIVERSE_ENABLED off, means the
+  // — a pre-Phase-4 backend, or diverse selection off for the project, means the
   // 'diverse' id is passed through but StrategyBar's own gate (same
   // predicate) never actually surfaces it in the <select>, so this page
   // never ends up requesting an order the backend doesn't support.

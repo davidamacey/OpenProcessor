@@ -12,6 +12,7 @@ from src.db.repos.item_records import load_item_records
 from src.db.session import project_tx
 from src.domain.wire_ids import WireIdError, to_uuid
 from src.schemas.curation.images import BoxView, ImageCounts, ImageInfo
+from src.services.curation import project_features
 from src.services.curation.image_boxes import detectors_of, record_box_views
 from src.services.curation.image_facts import (
     file_url,
@@ -120,7 +121,7 @@ async def image_detail(
     return {
         'image': info.model_dump(mode='json'),
         'counts': counts.model_dump(mode='json'),
-        'items': serialize_records(records),
+        'items': serialize_records(records, probe_floor=await project_features.probe_floor()),
         'boxes': [b.model_dump(mode='json') for b in boxes],
         'detectors': [d.model_dump(mode='json') for d in detectors_of(boxes)],
         'items_truncated': photo.items_total > len(photo.item_keys),

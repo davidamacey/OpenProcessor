@@ -13,7 +13,7 @@ Writes, under ``contracts/`` (or ``--out-dir``):
 * ``openapi/curation.json`` — ``app.openapi()`` filtered to paths under
   ``CurationConfig.api_prefix`` plus only the components they reference.
 * ``openapi/core.json`` — the other operations of ``app.openapi()`` (every path
-  outside that prefix, ``/v1`` twins included) plus only the components they
+  outside that prefix) plus only the components they
   reference; the baseline the native core routes are held to.
 * ``json/frame_engine_v1.json``, ``json/frame_engine_plan_cases.json`` and
   ``json/frame_engine_source_cases.json`` — the frame engine's
@@ -24,8 +24,6 @@ Writes, under ``contracts/`` (or ``--out-dir``):
 * ``ts/libraryWire.ts`` — the same models as TypeScript interfaces (``ts_interfaces``).
 * ``ts/curationWire.ts`` — TypeScript interfaces for the near-duplicate and ingest schemas of the curation
   API, with ``Literal`` fields as unions (``render_curation_wire_ts``).
-* ``json/job_kinds.json`` — the job kind table, the job state machine and the lease timing the
-  Rust job runner reads (``job_kinds_contract.py``).
 * ``json/phone_lines.json`` — the phone feed's line union (``SyncLine``, tagged on ``type``), which no
   route's response schema records; the phone core's contract test reads it.
 
@@ -55,7 +53,6 @@ from typing import TYPE_CHECKING, Any, Literal
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import _contract_runtime
 import frame_engine_contract
-import job_kinds_contract
 
 
 if TYPE_CHECKING:
@@ -150,7 +147,6 @@ KEYMAP_ACTIONS_JSON = Path('json/keymap_actions.json')
 FRAME_ENGINE_JSON = Path('json/frame_engine_v1.json')
 FRAME_ENGINE_CASES_JSON = Path('json/frame_engine_plan_cases.json')
 FRAME_ENGINE_SOURCE_CASES_JSON = Path('json/frame_engine_source_cases.json')
-JOB_KINDS_JSON = Path('json/job_kinds.json')
 PHONE_LINES_JSON = Path('json/phone_lines.json')
 
 
@@ -624,7 +620,6 @@ GENERATORS: dict[str, Callable[[], dict[Path, str]]] = {
         FRAME_ENGINE_CASES_JSON: frame_engine_contract.render_plan_cases_json(),
         FRAME_ENGINE_SOURCE_CASES_JSON: frame_engine_contract.render_source_cases_json(),
     },
-    'job-kinds': lambda: {JOB_KINDS_JSON: job_kinds_contract.render_job_kinds_json()},
     'phone-lines': lambda: {PHONE_LINES_JSON: render_phone_lines_json()},
 }
 

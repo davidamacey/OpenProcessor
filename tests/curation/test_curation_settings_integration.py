@@ -19,6 +19,7 @@ import uuid
 import pytest
 from config_store.memory_settings import revision_aware
 from fastapi.testclient import TestClient
+from fixtures.project_features import served
 
 from tests._fake_args import fake_session
 from tests.curation.field_coverage_fakes import bind_app
@@ -60,6 +61,7 @@ async def test_put_new_sort_default_flips_methods_but_never_overrides_a_tab_defa
         tab='to_label',
         session=fake_session(),
         project_id=uuid.uuid4(),
+        features=served(),
     )
     assert applied == 'detector_confidence:desc'
     _clause, applied, _ = await review_sorts.build_sort(
@@ -67,6 +69,7 @@ async def test_put_new_sort_default_flips_methods_but_never_overrides_a_tab_defa
         tab='new_class_proposals',
         session=fake_session(),
         project_id=uuid.uuid4(),
+        features=served(),
     )
     assert applied == 'uncertainty_entropy'
 

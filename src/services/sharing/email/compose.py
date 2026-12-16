@@ -46,7 +46,8 @@ class ComposeError(ValueError):
 
 @dataclass(frozen=True)
 class Mail:
-    """Everything one email says. ``unsubscribe_url`` is ``None`` for a setup or reset link."""
+    """Everything one email says. ``unsubscribe_url`` (the API address a mail client POSTs to, RFC 8058) and
+    ``unsubscribe_page_url`` (the confirmation page the body links) are ``None`` for a setup or reset link."""
 
     kind: str
     to_address: str
@@ -57,6 +58,7 @@ class Mail:
     count: int | None = None
     reset: bool = False
     unsubscribe_url: str | None = None
+    unsubscribe_page_url: str | None = None
 
 
 def one_line(value: str | None, fallback: str) -> str:
@@ -91,10 +93,13 @@ def build_message(mail: Mail, *, sender: str) -> EmailMessage:
     }
     text = words.body.format(**values)
     if mail.unsubscribe_url is not None:
-        if not mail.unsubscribe_url.startswith('https://'):
-            msg = 'the unsubscribe address must be https'
+        page = mail.unsubscribe_page_url
+        if page is None or not (
+            mail.unsubscribe_url.startswith('https://') and page.startswith('https://')
+        ):
+            msg = 'the unsubscribe address and its page must both be set and https'
             raise ComposeError(msg)
-        text += '\n\n' + UNSUBSCRIBE_LINE.format(link=mail.unsubscribe_url)
+        text += '\n\n' + UNSUBSCRIBE_LINE.format(link=page)
     message = EmailMessage(policy=WIRE_POLICY)
     message['Subject'] = words.subject.format(**values)
     message['From'] = sender
@@ -112,7 +117,7 @@ def build_message(mail: Mail, *, sender: str) -> EmailMessage:
 def _html(text: str, mail: Mail) -> str:
     """The text with each address made a link; everything else escaped."""
     escaped = html.escape(text)
-    for url in (mail.link, mail.unsubscribe_url):
+    for url in (mail.link, mail.unsubscribe_page_url):
         if url:
             safe = html.escape(url)
             escaped = escaped.replace(safe, f'<a href="{safe}">{safe}</a>')

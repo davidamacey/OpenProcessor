@@ -89,7 +89,7 @@ def _generate_env(tmp_path: Path, name: str) -> str:
         f'export PROJECT_DIR={shutil_root}; source {REPO_ROOT}/scripts/lib/colors.sh; '
         f'source {REPO_ROOT}/scripts/lib/gpu.sh; source {REPO_ROOT}/scripts/lib/config.sh; '
         'api_workers_for_host() { echo 2; }; '
-        f'generate_env_file {name} 0 true'
+        f'generate_env_file {name} true'
     )
     assert done.returncode == 0, done.stderr + done.stdout
     return (shutil_root / '.env').read_text()

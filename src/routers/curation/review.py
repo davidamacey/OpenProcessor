@@ -12,7 +12,8 @@ from typing import TYPE_CHECKING, Annotated, Any
 
 from fastapi import Depends, HTTPException, Path as PathParam, Query
 
-from src.config.project_context import current_project_id
+from src.config.faces import faces_enabled
+from src.config.project_context import current_project, current_project_id
 from src.core.db_session import DbSessionDep
 from src.db.queries.item_filter import FilterNotMovedError
 from src.domain.wire_ids import WireIdError, to_uuid
@@ -36,7 +37,13 @@ from src.routers.curation._review_params import (
 )
 from src.routers.curation._review_tab_models import ReviewTabsResponse
 from src.schemas.curation.config_common import ApiErrorResponse
-from src.services.curation import review_empty_reason, review_reasons, review_sorts
+from src.services.curation import (
+    processing_store,
+    project_features,
+    review_empty_reason,
+    review_reasons,
+    review_sorts,
+)
 from src.services.curation.list_cursor import CursorError
 from src.services.curation.list_locate import Absent
 from src.services.curation.review_filters import REGION_STATUS_DEFAULT, ReviewFilters
@@ -51,6 +58,8 @@ from src.services.curation.wire import serialize_records
 
 
 if TYPE_CHECKING:
+    import uuid
+
     from sqlalchemy.ext.asyncio import AsyncSession
 
 _TAB_DESCRIPTION = 'One of: ' + ' | '.join(QUEUES)
@@ -111,7 +120,11 @@ async def _order(tab: str, sort: str | None, session: AsyncSession) -> tuple[str
     """``(record sort id, applied id, fallback reason)`` of the sort asked for."""
     try:
         return await review_sorts.build_sort(
-            sort, tab=tab, session=session, project_id=current_project_id()
+            sort,
+            tab=tab,
+            session=session,
+            project_id=current_project_id(),
+            features=await project_features.current(),
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -120,6 +133,17 @@ async def _order(tab: str, sort: str | None, session: AsyncSession) -> tuple[str
 def _not_moved(exc: FilterNotMovedError) -> HTTPException:
     """The served sentence naming the family that has not moved."""
     return HTTPException(status_code=400, detail=str(exc))
+
+
+async def _serves_faces(session: AsyncSession, project_id: uuid.UUID) -> bool:
+    """Whether the face filters are listed: the project is a workspace that stores the stage ``face_traits`` and
+    the server has faces on. A library, or a workspace that never opted in, has no workspace faces to filter."""
+    kind = current_project().record.kind
+    return (
+        kind == 'workspace'
+        and faces_enabled()
+        and await processing_store.runs_stage(session, project_id, kind, 'face_traits')
+    )
 
 
 @router.get('/review/tabs', response_model=ReviewTabsResponse)
@@ -142,7 +166,11 @@ async def review_tabs(session: DbSessionDep, filters: ReviewFiltersDep) -> dict[
     project_id = current_project_id()
     empty_state = await review_empty_reason.review_tabs_empty_state(session, project_id)
     absent = absent_queues(has_pending_audit=await has_pending_audit(session, project_id))
-    queues = [t for t in review_tab_catalog() if t['id'] not in absent]
+    queues = [
+        t
+        for t in review_tab_catalog(faces=await _serves_faces(session, project_id))
+        if t['id'] not in absent
+    ]
     try:
         totals = await review_tab_totals(session, project_id, [t['id'] for t in queues], filters)
     except ValueError as exc:
@@ -205,7 +233,9 @@ async def review_queue(
         }
     project_id = current_project_id()
     order, applied, fallback = await _order(tab, sort, session)
-    sort_options = await review_sorts.sort_options(tab, session, project_id, applied=applied)
+    sort_options = await review_sorts.sort_options(
+        tab, session, project_id, await project_features.current(), applied=applied
+    )
     try:
         page = await review_page(
             session, project_id, tab, filters, order=order, cursor=cursor, limit=limit
@@ -217,7 +247,7 @@ async def review_queue(
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     reason = review_reasons.queue_reason(tab, filters.region_status)
-    items = serialize_records(page.records)
+    items = serialize_records(page.records, probe_floor=await project_features.probe_floor())
     for item, record in zip(items, page.records, strict=True):
         item['reason'] = (
             review_reasons.region_reason(record, reason) if tab == 'regions' else reason

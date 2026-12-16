@@ -16,6 +16,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
+from src.config.faces import faces_enabled
 from src.config.footprint import staged_ingest
 from src.domain.processing_choice import ingest_plan
 from src.services.curation.ingest_gpu_decode import crop_embed_spec, embed_spec
@@ -65,6 +66,13 @@ class IngestRecipe:
         """Whether the engine plan has the face branches: face recognition is on for the library (the
         deployment's switch and the library's, :func:`faces_on`) and the request did not drop them."""
         return faces_on(self.library_values) and self.runs('faces') and not self.staged
+
+    def runs_face_traits(self) -> bool:
+        """Whether a workspace's engine plan has the faces for its filters (``faces`` and ``expressions``, no vectors):
+        the project stored the stage ``face_traits`` and the server has faces on, checked again here as
+        :meth:`runs_faces` does, so a recipe built before the ceiling went off sends no face branch.
+        Staged ingest does not defer it: a workspace has no reprocess for faces."""
+        return self.choice.kind == 'workspace' and self.stage('face_traits') and faces_enabled()
 
     def runs_text(self) -> bool:
         """Whether the engine plan has the whole-photo text branch: the request did not drop it and ingest is not staged."""

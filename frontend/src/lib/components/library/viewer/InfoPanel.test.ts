@@ -179,6 +179,41 @@ describe('the info panel objects', () => {
   });
 });
 
+describe('the info panel machine caption', () => {
+  const served = {
+    ...photo,
+    machine_caption: 'a dog running on a beach',
+    machine_caption_model: 'Qwen3-VL-4B',
+  };
+
+  it("shows the served caption labelled as the model's, with the model name", () => {
+    const panel = mountUi(InfoPanel, { photo: served });
+    const block = panel.querySelector('[data-testid=info-machine-caption]')!;
+    expect(block.textContent).toContain('a dog running on a beach');
+    const label = panel.querySelector('[data-testid=info-machine-caption-label]')!;
+    expect(label.textContent).toContain('Written by a model');
+    expect(label.textContent).toContain('Qwen3-VL-4B');
+  });
+
+  it('keeps the person caption apart from the model one', () => {
+    const panel = mountUi(InfoPanel, { photo: { ...served, caption: 'Our dog' } });
+    expect(panel.querySelector('[data-testid=info-caption]')?.textContent?.trim()).toBe(
+      'Our dog',
+    );
+    expect(
+      panel.querySelector('[data-testid=info-machine-caption]')?.textContent,
+    ).not.toContain('Our dog');
+  });
+
+  it('draws no block when the served caption is null (none made, or the switch is off)', () => {
+    const panel = mountUi(InfoPanel, {
+      photo: { ...photo, machine_caption: null, machine_caption_model: null },
+    });
+    expect(panel.querySelector('[data-testid=info-machine-caption]')).toBeNull();
+    expect(panel.querySelector('[data-testid=info-machine-caption-label]')).toBeNull();
+  });
+});
+
 describe('the info panel file name', () => {
   it('keeps the folder in the tooltip, not as plain text', () => {
     const panel = mountUi(InfoPanel, { photo });

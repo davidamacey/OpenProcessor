@@ -20,7 +20,7 @@ truncated pool is not representative of the full one).
     python3 scripts/curation/backfill_scores.py --dry-run
     python3 scripts/curation/backfill_scores.py --apply --scorers uniqueness,mistakenness
 
-Requires ``OP_SCORES_ENABLED=1`` (or ``--force``) — same feature-flag gate
+Requires the project's ``scores`` feature to be on or shadow (or ``--force``) — same feature-flag gate
 as the API path, so an operator can't accidentally backfill scores the
 frontend has no way to consume yet.
 """
@@ -30,7 +30,6 @@ from __future__ import annotations
 import argparse
 import asyncio
 import logging
-import os
 import sys
 from pathlib import Path
 
@@ -41,6 +40,7 @@ if str(_REPO_ROOT) not in sys.path:
 
 
 from src.db.engine import run_with_engine
+from src.services.curation import project_features
 from src.services.curation.item_scores import available_scorers
 from src.services.projects.script_binding import add_project_argument, bind_script_project
 
@@ -52,10 +52,6 @@ logging.basicConfig(
 logger = logging.getLogger('curation_backfill_scores')
 
 
-def _scores_enabled() -> bool:
-    return os.environ.get('OP_SCORES_ENABLED', '').strip().lower() in {'1', 'true', 'yes', 'on'}
-
-
 async def _async_main(args: argparse.Namespace) -> int:
     valid = set(available_scorers())
     requested = [s.strip() for s in args.scorers.split(',')] if args.scorers else sorted(valid)
@@ -64,8 +60,8 @@ async def _async_main(args: argparse.Namespace) -> int:
         logger.error('unknown scorer(s): %s; valid: %s', unknown, sorted(valid))
         return 1
 
-    if not _scores_enabled() and not args.force:
-        logger.error('OP_SCORES_ENABLED is not set — pass --force to backfill anyway')
+    if (await project_features.current()).scores == 'off' and not args.force:
+        logger.error('item scores are off for this project — pass --force to backfill anyway')
         return 1
 
     if args.dry_run:
@@ -122,7 +118,7 @@ def main() -> int:
     p.add_argument(
         '--force',
         action='store_true',
-        help='Backfill even if OP_SCORES_ENABLED is unset.',
+        help="Backfill even while the project's scores feature is off.",
     )
     g = p.add_mutually_exclusive_group()
     g.add_argument('--dry-run', action='store_true', default=True)

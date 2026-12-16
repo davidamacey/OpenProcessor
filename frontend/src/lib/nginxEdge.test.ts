@@ -390,7 +390,6 @@ describe('API namespaces never serve the single-page-app shell', () => {
   // https://nginx.org/en/docs/http/ngx_http_core_module.html#location (regex locations match in
   // declaration order) and #try_files: only `location /` falls back to index.html.
   const strict = [
-    'v1',
     'metrics',
     'health',
     'clusters',
@@ -401,7 +400,6 @@ describe('API namespaces never serve the single-page-app shell', () => {
     'search',
     'ocr',
     'query',
-    'connection_pool_info',
     'jobs',
     'persons',
     'internal',

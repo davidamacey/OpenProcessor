@@ -15,10 +15,10 @@ probes at runtime.
 | Feature | Backend requirement |
 | --- | --- |
 | Region review tab, Workspace Clusters-view region gallery, sub-box edit | A region profile served on `GET {API_PREFIX}/health` (`region_profile`) |
-| Score chips, mistakenness/uniqueness sort options | `OP_SCORES_ENABLED` |
-| Diverse-selection overlay on an open Workspace cluster | `OP_SELECT_DIVERSE_ENABLED` |
-| Embedding-plot lasso tool in the Workspace Clusters view | `OP_VIZ_PROJECTION_ENABLED` |
-| Semantic (embedding) search box | `OP_SEMANTIC_SEARCH_ENABLED` (on by default; `0` hides it) |
+| Score chips, mistakenness/uniqueness sort options | Project settings > Features > Item scores is On |
+| Diverse-selection overlay on an open Workspace cluster | Project settings > Features > Diverse selection is on |
+| Embedding-plot lasso tool in the Workspace Clusters view | Project settings > Features > Map of the vectors is on |
+| Semantic (embedding) search box | Project settings > Features > Search by meaning is on (the default; off hides it) |
 | `/train` (preflight, launch, promote) | The backend's trainer container/worker running |
 | `/bakeoff` | The backend's on-demand evaluator container, and its `/bakeoff/*` router mounted |
 | `/ingest` browser upload persisting bytes for later browsing | The backend's ingest-upload persistence (a pre-persistence backend shows a banner explaining uploads aren't browsable) |

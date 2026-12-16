@@ -110,6 +110,9 @@ class StageFamily[S: str, P: str]:
     """Stages that need at least one stage of a group on, beside the all-of ``requires``."""
     switch_needs: Mapping[S, Switch] = field(default_factory=dict)
     """Stages kept in the stored document that only run while a switch is on."""
+    switch_shown_by: Mapping[S, Switch] = field(default_factory=dict)
+    """Stages that need a switch the family has no stage of its own for (a workspace holds no ``faces`` stage): a read
+    keeps such a stage only while the switch is on, so its presence in a read set shows the switch on."""
 
 
 @dataclass(frozen=True)
@@ -153,8 +156,13 @@ def switch_of[S: str, P: str](family: StageFamily[S, P], stage: S) -> Switch | N
 
 
 def _switched_on[S: str, P: str](family: StageFamily[S, P], stages: Iterable[S]) -> set[Switch]:
-    """The switches ``stages`` shows on: the ones some switched stage of ``stages`` is kept in."""
-    return {switch for s in stages if (switch := family.switched.get(s)) is not None}
+    """The switches ``stages`` shows on: the ones some switched stage of ``stages`` is kept in, and the ones a stage
+    that only a live switch keeps (``switch_shown_by``) is present for."""
+    return {
+        switch
+        for s in stages
+        if (switch := family.switched.get(s) or family.switch_shown_by.get(s)) is not None
+    }
 
 
 def _lacks_switch[S: str, P: str](
@@ -182,7 +190,11 @@ def needs_of[S: str, P: str](family: StageFamily[S, P], stage: S) -> tuple[S, ..
     """The stages ``stage`` needs on first: its all-of ``requires``, and for a stage that needs a switch the stages kept
     in that switch (the blink and smile scores need the faces stage)."""
     need = family.switch_needs.get(stage)
-    kept = tuple(s for s in family.stages if need is not None and family.switched.get(s) == need)
+    kept = tuple(
+        s
+        for s in family.stages
+        if need is not None and family.switched.get(s) == need and s in family.allowed
+    )
     return (*family.requires.get(stage, ()), *kept)
 
 
@@ -192,9 +204,12 @@ def needed_by[S: str, P: str](family: StageFamily[S, P], stage: S) -> tuple[S, .
     return tuple(
         s
         for s in family.stages
-        if stage in family.requires.get(s, ())
-        or stage in family.requires_any.get(s, ())
-        or (kept_in is not None and family.switch_needs.get(s) == kept_in)
+        if s in family.allowed
+        and (
+            stage in family.requires.get(s, ())
+            or stage in family.requires_any.get(s, ())
+            or (kept_in is not None and family.switch_needs.get(s) == kept_in)
+        )
     )
 
 
@@ -348,7 +363,11 @@ def stored_stages[S: str, P: str](
     check_runnable(family, frozenset(read))
     read = {s for s in read if not _lacks_switch(family, s, live)}
     for stage in family.stages:  # in stage order, so a switched stage sees the ones before it
-        if family.switched.get(stage) in live and _unmet(family, stage, read) is None:
+        if (
+            stage in family.allowed
+            and family.switched.get(stage) in live
+            and _unmet(family, stage, read) is None
+        ):
             read.add(stage)
     chosen = frozenset(s for s in family.stages if s in read)
     check_runnable(family, chosen)

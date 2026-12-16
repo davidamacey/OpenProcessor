@@ -17,6 +17,7 @@ from src.routers.curation._crop_params import CropBrowseQuery, resolved_crop_fil
 from src.routers.curation._cursor_params import CursorQ, cursor_refused
 from src.routers.curation._item_filter_params import ItemFilterQuery
 from src.routers.curation._item_models import CropLocate, CropsPageResponse, ItemDoc
+from src.services.curation import project_features
 from src.services.curation.crop_browse import crops_page, parse_crop_sort
 from src.services.curation.crop_listing import (
     MAX_IDS,
@@ -100,7 +101,7 @@ async def list_crops(
                 total=len(found),
                 next_cursor=None,
                 limit=len(wanted),
-                crops=serialize_records(found),
+                crops=serialize_records(found, probe_floor=await project_features.probe_floor()),
                 sort_applied='ids',
             )
         )
@@ -138,7 +139,7 @@ async def list_crops(
             total_unknown=page.counts.total.unknown,
             next_cursor=page.next_cursor,
             limit=limit,
-            crops=serialize_records(page.records),
+            crops=serialize_records(page.records, probe_floor=await project_features.probe_floor()),
             sort_applied='core_first' if core_first else sort_id,
             narrowed=narrowed,
             hidden=page.counts.hidden_wire(),
@@ -266,4 +267,4 @@ async def get_crop(crop_id: str, session: DbSessionDep) -> dict[str, Any]:
     )
     if not found:
         raise HTTPException(status_code=404, detail=f'crop not found: {crop_id}')
-    return serialize_record_detail(found[0])
+    return serialize_record_detail(found[0], probe_floor=await project_features.probe_floor())

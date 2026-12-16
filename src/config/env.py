@@ -99,6 +99,14 @@ def env_float(
     raw = env_optional_str(name)
     if raw is None:
         return default
+    return parse_float(name, raw, minimum=minimum, maximum=maximum)
+
+
+def parse_float(
+    name: str, raw: str, *, minimum: float | None = None, maximum: float | None = None
+) -> float:
+    """``raw`` (already stripped) read as :func:`env_float` reads a set variable, for a value that is not in the
+    environment (the upgrade's import of a moved setting)."""
     try:
         value = float(raw)
     except ValueError:

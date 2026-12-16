@@ -154,7 +154,7 @@ activates it at once. Review it first with `GET .../clusters/partitions/{partiti
   **locked**: no worker, VLM pass, re-ingest or reprocess overwrites it.
 - **Keyboard.** Each project has its own [keymap](../guides/keymaps.mdx).
 - **Semantic search** (`GET /search/text`, on by
-  default; `OP_SEMANTIC_SEARCH_ENABLED=0` turns it off) finds items by description, e.g. "blurry
+  default; Project settings > Features > Search by meaning turns it off) finds items by description, e.g. "blurry
   close-up". `GET /search/similar?crop_id=...` ranks items by similarity to a crop's stored vector
   instead (no encoder). `POST /search/image` ranks by an uploaded picture, or by a region of it
   (`box`); `target=box` on any of the three ranks the per-box vectors.
@@ -233,7 +233,7 @@ VLM or trained dataset. A deployment provides:
 | PE-Core-L14-336 frame, crop and text encoders | Yes | `./openprocessor models install --only pe`; the model names `pe_image_encoder` / `pe_crop_encoder` / `pe_text_encoder` are fixed |
 | Item detector | Yes, for ingest | Any end2end model via `OP_INGEST_PRIMARY_DETECTOR_MODEL` |
 | Secondary detector | No | Any detector the engine serves, via `OP_INGEST_SECONDARY_DETECTOR_MODEL` (every detector answers the same fused rows) |
-| Region profile + region detector | No | A stored profile activated per project ([Region profiles](../guides/region-profiles.mdx)), or the deployment default from `OP_REGION_PROFILE_PATH` / `OP_REGION_PROFILE`; see [advanced configuration](../configuration/advanced.mdx#region-detection-profile) |
+| Region profile + region detector | No | A stored profile activated per project ([Region profiles](../guides/region-profiles.mdx)), or the deployment default from `OP_REGION_PROFILE_PATH` / `OP_REGION_PROFILE`; see [advanced configuration](../configuration/environment-reference.mdx) |
 | OCR recognition model | Only if regions carry text | The profile's `ocr_rec_model` |
 | Segmenter | No | `--profile segmenter` (SAM 3, needs a Hugging Face token in `secrets/huggingface/token`) or any service speaking the same protocol at `OP_SEGMENTER_URL` |
 | VLM | No | `--profile vlm`, a VLM on the host (`http://host.docker.internal:<port>/v1`), or anywhere on the network; registered as an endpoint ([VLM selection](../guides/vlm-selection.mdx)) |

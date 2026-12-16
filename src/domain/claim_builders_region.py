@@ -190,7 +190,7 @@ def put_regions(
     whole_set_status: str | None = None,
     rejection_reason: str | None = None,
 ) -> RegionWrite:
-    """``PUT /crops/{id}/regions`` and ``PUT /crops/batch_regions``: the full list, as a diff.
+    """``PUT /crops/{id}/regions``: the full list, as a diff.
     With ``whole_set_status`` the verdict is applied to the built list in the same write."""
     result, _made = apply_edit(shown, edits, box_seq=box_seq)
     if whole_set_status is not None:

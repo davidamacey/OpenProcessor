@@ -228,6 +228,10 @@ load_cli_backup_lib() {
     source "${SCRIPT_DIR}/lib/cli_backup.sh"
 }
 
+load_cli_storage_lib() {
+    source "${SCRIPT_DIR}/lib/cli_storage.sh"
+}
+
 # =============================================================================
 # Service Management
 # =============================================================================
@@ -524,6 +528,10 @@ main() {
         backup)
             load_cli_backup_lib
             cmd_backup "$@"
+            ;;
+        storage)
+            load_cli_storage_lib
+            cmd_storage "$@"
             ;;
         db)
             log_error "Unknown command: db. The library backup moved: use 'openprocessor backup now' and 'openprocessor backup restore'"

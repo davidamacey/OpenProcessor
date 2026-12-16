@@ -41,7 +41,7 @@ README is the overview, the install and a first result.
 - Install only the library with `--tiers core,cropwright,render`; see
   [Library, projects, or both](INSTALLATION.md#library-projects-or-both). A phone app is in development.
 
-**Inference API** (port 4603, `/v1` twin for the core routes)
+**Inference API** (port 4603)
 
 - Object detection (YOLO26 and YOLO11 side by side; your own YOLO26, YOLO11, YOLOv8, YOLOv5u or original YOLOv5 checkpoint, or an ONNX export, uploads through `POST /models/upload`), batch up to 64 images.
 - Face detection, ArcFace embeddings, 1:1 verify, search and 1:N identify.
@@ -302,7 +302,7 @@ evaluator. Walkthrough:
 
 ## API Endpoints
 
-All endpoints are on port **4603**. The routes below are also under `/v1`.
+All endpoints are on port **4603**.
 Inputs and returns per route: [Core routes](docs-site/docs/api-reference/core.mdx).
 
 | Group | Endpoint | Method | Description |
@@ -346,7 +346,7 @@ Persons, model upload and export, and the remaining query routes are in
 `OP_FACES_ENABLED=false` the face and person routes answer `400` with
 `error: faces_disabled`; see [SECURITY.md](SECURITY.md#privacy-face-data).
 
-The `/curation` routes are **not** mounted under `/v1`; they exist only at
+The `/curation` routes exist only at
 `/curation` (the prefix is `OP_API_PREFIX`). Every curation route is listed in
 [`contracts/openapi/curation.json`](contracts/openapi/curation.json), grouped
 and explained in
@@ -440,10 +440,9 @@ Monitoring is opt in (`make up-monitoring` or `--with-monitoring`).
 
 ## Configuration, testing and benchmarking
 
-Every setting is in `.env` (template: [`env.template`](env.template), with a
-"Curation quick-config" block). Reference:
+Every setting is in `.env` (the short starter: [`env.template`](env.template)). Reference:
 [Configuration (basic)](docs-site/docs/configuration/basic.mdx) and
-[(advanced)](docs-site/docs/configuration/advanced.mdx). Tests and dev setup:
+[(environment reference)](docs-site/docs/configuration/environment-reference.mdx). Tests and dev setup:
 [CONTRIBUTING.md](CONTRIBUTING.md). Benchmarks:
 [docs/PERFORMANCE.md](docs/PERFORMANCE.md#benchmarking).
 

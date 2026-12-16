@@ -68,6 +68,8 @@ is an HTTP error, never a silently empty result.
 | PUT | `/models/{model_name}/sharing` | Opt a promoted model into or out of use by other projects |
 | GET | `/methods` | Capability discovery: `axes` and `strategies` per axis (`cluster`, `score`, `sort`, `overlay`, `export`, `detection_profile`, `prompt_pack`, `vlm`) and feature `flags`. Gate optional UI on this, never on a probing write |
 | GET | `/settings` | Shared per-axis strategy defaults (`defaults` is an open map keyed by axis id) |
+| GET | `/settings/features` | The project's feature switches (item scores off, shadow or on, search by meaning, map of the vectors, diverse selection), the new-class term lists and the probe confidence floor, with the revision and the words and bounds of each |
+| PATCH | `/settings/features` | Partial update with `expected_revision`; a stale revision answers 409 `revision_conflict` |
 | PUT | `/settings` | Partial update. `defaults.vlm` activates an endpoint through the same gate as `/vlm/endpoints/{name}/activate`; `defaults.prompt_pack` and `defaults.detection_profile` delegate to the config store's activation |
 | GET | `/config/vocabulary` | One place every model choice is served: the active VLM, endpoints, and a `model_choices` table |
 | GET | `/class_sources` | Every `class_source` value this deployment can write, with role and label |
@@ -93,7 +95,6 @@ already-labeled dataset, use [Dataset import](#dataset-import).
 | POST | `/ingest/batch` | Ingest `items` by path; capped by `OP_BATCH_MAX_ITEMS_PER_REQUEST` (`413` over it) |
 | POST | `/ingest/upload` | Multipart upload of `images`; the Rust front lands the bytes and keeps each photo in the store under its content hash; optional `run_id` |
 | POST | `/ingest/objects` | Ingest objects held in an S3-compatible store by reference; the API fetches the bytes. Readable buckets and prefixes are `OP_S3_ALLOWED` (empty means off) |
-| POST | `/ingest/objects/presign` | A time-limited URL of the original behind a stored object reference (inside `OP_S3_ALLOWED`); the API never proxies the bytes |
 | POST | `/uploads/direct` | Sign a direct upload of `files` to the bucket: a POST form up to 64 MiB, else one `PUT` URL per 16 MiB part; all expire after 15 minutes. `409 direct_upload_off` unless `OP_UPLOAD_DIRECT` is on and the store is a bucket |
 | POST | `/uploads/direct/{upload_id}/finish` | Complete the multipart files, check each object's size and type, ingest the ones that pass and delete the upload's `incoming/` objects; a failed file is listed in `rejected` with its reason |
 | POST | `/ingest/path_lookup` | Which image paths (or upload identifiers) are already indexed |
@@ -239,7 +240,6 @@ and warns. A live combine marks its sources and target `project_busy`.
 | GET | `/crops/{crop_id}/region_thumbnail` | One region box's crop; `box_id` is required |
 | GET | `/crops/{crop_id}/history` | Label/edit history |
 | PUT | `/crops/{crop_id}/label` | Set the class (`class_id`, `label_source` `human` or `human_confirmed`); recorded as a label operation, answers `op_id` |
-| DELETE | `/crops/{crop_id}/label` | Clear a human label |
 | PUT | `/crops/batch_label` | Label many; `202` with a job and an `op_id` (see [Jobs](../operations/jobs.mdx)) |
 | POST | `/crops/{crop_id}/label/undo` | Undo the last human class write |
 | POST | `/crops/label/undo_batch` | Batch undo |
@@ -308,15 +308,14 @@ See [Keymaps](../guides/keymaps.mdx).
 | PUT | `/clusters/activation` | Serve a finished partition (202); `409 partition_conflict` when stale |
 | GET | `/clusters/partitions` | The partitions of a target, with their metrics |
 | GET | `/clusters/partitions/{partition_id}` | One partition |
-| POST | `/cluster/umap/rebuild` | Rebuild the residual reducer |
 | GET | `/viz/projection` | Cached 2-D coordinates for plotting; never fits inline |
 | POST | `/viz/projection/rebuild` | Start the projection fit job |
 | GET | `/viz/projection/status` | Job status. `/viz/projection/cancel` stops it |
-| POST | `/scores/compute` | Mistakenness, uniqueness and near-duplicate scores (`OP_SCORES_ENABLED`) |
+| POST | `/scores/compute` | Mistakenness, uniqueness and near-duplicate scores (Features: item scores on) |
 | GET | `/scores/status` | Status. `/scores/coverage` reports field coverage and `/scores/cancel` stops a run |
-| POST | `/select/diverse` | k-center-greedy diverse sampling (`OP_SELECT_DIVERSE_ENABLED`) |
+| POST | `/select/diverse` | k-center-greedy diverse sampling (Features: diverse selection on) |
 | GET | `/select/status` | Status of a backgrounded selection. `/select/cancel` stops it |
-| GET | `/search/text` | PE-Core text-to-image semantic search (`OP_SEMANTIC_SEARCH_ENABLED`). `target=box` ranks per-box vectors and returns `matched_box_id` |
+| GET | `/search/text` | PE-Core text-to-image semantic search (Features: search by meaning on). `target=box` ranks per-box vectors and returns `matched_box_id` |
 | GET | `/search/similar` | Crops nearest to the stored vector of `crop_id` ("More like this"), no encoder needed. `box_id` uses one box's vector; `target=box` ranks per-box vectors |
 | POST | `/search/image` | Query by picture: multipart `image` or `image_id`, optional normalized `box`. Same filters and page as `/search/similar`; capped by `OP_SEARCH_IMAGE_MAX_BYTES` and the engine's size limit |
 
@@ -354,7 +353,6 @@ is active. An item carries a **list of boxes** (`region_boxes`), each with a
 | GET | `/regions/statuses` | The status catalog, the per-box state vocabulary and which are human-writable |
 | GET | `/regions/vocabulary` | Detector, segmenter and verifier vocabulary for the active profile, with `limits.max_boxes_per_write` |
 | PUT | `/crops/{crop_id}/regions` | Set a crop's box list (`frame` `source` or `parent`). A box with only a `box_id` is left untouched; `box_id: null` adds a box. A stale `expected_region_revision` is `409 region_conflict`; an empty list means "no region visible" |
-| PUT | `/crops/batch_regions` | Add the same new boxes to many crops |
 | PATCH | `/crops/{crop_id}/regions/{box_id}` | Patch one box's `state` or `text` without touching its siblings |
 | POST | `/regions/batch_box_state` | Set one state on many `{crop_id, box_id}` targets |
 | PATCH | `/crops/{crop_id}/region_meta` | Edit `region_status` and the rejection reason |

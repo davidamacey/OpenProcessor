@@ -224,22 +224,3 @@ def test_two_different_photos_with_one_name_are_two_photos(
     resp = client.post(URL, json={'items': _items(store, 'in/a1.jpg')})
     assert resp.json()['results'][0]['status'] == 'success'
     assert len(record_rows.photos) == 2
-
-
-def test_presign_gives_a_url_only_inside_the_allow_list(
-    client: TestClient, store: FakeObjectStore, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(ingest_objects, 'get_object_store', lambda: store)
-    ok = client.post(
-        '/curation/projects/default/ingest/objects/presign',
-        json={'source_identifier': store.ref('imgs', 'in/a0.jpg').to_uri(), 'expires_in': 120},
-    )
-    assert ok.status_code == 200, ok.text
-    assert ok.json()['url'] == 'https://fake.example/imgs/in/a0.jpg?expires=120'
-    assert ok.json()['expires_in'] == 120
-    store.put('imgs', 'private/x.jpg', jpeg_bytes(3))
-    denied = client.post(
-        '/curation/projects/default/ingest/objects/presign',
-        json={'source_identifier': store.ref('imgs', 'private/x.jpg').to_uri()},
-    )
-    assert denied.status_code == 422

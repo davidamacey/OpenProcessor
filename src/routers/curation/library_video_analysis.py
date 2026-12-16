@@ -172,7 +172,7 @@ async def get_video_moments(
     """Every span of this video the search of `q` matches (the picture, words shown in it, words in its
     captions), each with the second to open the player at. 404 for a video this library does not show the
     person (trash, locked folder, a hide rule)."""
-    require_search_enabled()
+    await require_search_enabled()
     try:
         found = await search.video_moments(
             session,

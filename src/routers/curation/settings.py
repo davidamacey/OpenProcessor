@@ -335,7 +335,7 @@ async def _resolve_config_store_axis(
     if value is None or value == 'off':
         target_name = None
     else:
-        valid_ids = _advertised_ids_for_axis(axis) | (
+        valid_ids = await _advertised_ids_for_axis(axis) | (
             {'off'} if axis == 'detection_profile' else set()
         )
         if value not in valid_ids:

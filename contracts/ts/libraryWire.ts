@@ -2038,6 +2038,9 @@ export interface ItemFilter {
   min_blur_ratio: number | null;
   min_box_sharpness: number | null;
   max_box_exposure: number | null;
+  face_eyes: string | null;
+  face_smiling: boolean | null;
+  min_face_sharpness: number | null;
   classifier_conf_lt: number | null;
   item_text: string | null;
   region_text: string | null;

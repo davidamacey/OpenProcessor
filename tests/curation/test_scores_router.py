@@ -11,6 +11,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 from fastapi.testclient import TestClient
+from fixtures.project_features import serve_features
 
 
 @pytest.fixture
@@ -18,7 +19,7 @@ def app_client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
     from src.core.db_session import get_db
     from src.routers.curation import router as curation_router
 
-    monkeypatch.setenv('OP_SCORES_ENABLED', '1')
+    serve_features(monkeypatch, scores='on')
     monkeypatch.setattr('src.routers.curation.scores.current_project_id', lambda: 'project-id')
 
     from _curation_app import shared_curation_app
@@ -106,7 +107,6 @@ def test_unknown_scorer_400(app_client: TestClient) -> None:
 def test_disabled_when_flag_off_400(
     app_client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.delenv('OP_SCORES_ENABLED', raising=False)
     r = app_client.post(
         '/curation/projects/default/scores/compute', json={'scorers': ['uniqueness']}
     )

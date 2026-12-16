@@ -71,6 +71,7 @@ SETUP_STATES = frozenset({'pending', 'active'})
 SHARED_PATH = '/shared/albums/'
 PARTNER_PATH = '/shared/partners/'
 UNSUBSCRIBE_PATH = '/notifications/unsubscribe/'
+UNSUBSCRIBE_PAGE_PATH = '/unsubscribe/'
 
 
 @dataclass
@@ -213,8 +214,8 @@ def _mail(unit: Unit, facts: Facts, public: str, count: int | None) -> compose.M
             to_address=address,
             to_name=name,
         )
-    unsubscribe = (
-        f'{public}{_api_prefix()}{UNSUBSCRIBE_PATH}{prefs.token_for(row.user_key, row.kind)}'
+    unsubscribe, unsubscribe_page = unsubscribe_links(
+        public, prefs.token_for(row.user_key, row.kind)
     )
     share = facts.shares.get(_uuid(payload.get('share_id')) or uuid.UUID(int=0))
     who = (
@@ -232,6 +233,7 @@ def _mail(unit: Unit, facts: Facts, public: str, count: int | None) -> compose.M
             link=link,
             sharer=who,
             unsubscribe_url=unsubscribe,
+            unsubscribe_page_url=unsubscribe_page,
             to_address=address,
             to_name=name,
         )
@@ -245,8 +247,17 @@ def _mail(unit: Unit, facts: Facts, public: str, count: int | None) -> compose.M
         album=share.title,
         count=count,
         unsubscribe_url=unsubscribe,
+        unsubscribe_page_url=unsubscribe_page,
         to_address=address,
         to_name=name,
+    )
+
+
+def unsubscribe_links(public: str, token: str) -> tuple[str, str]:
+    """The API address a mail client POSTs to and the Cropwright page a person opens, for one token."""
+    return (
+        f'{public}{_api_prefix()}{UNSUBSCRIBE_PATH}{token}',
+        f'{public}{UNSUBSCRIBE_PAGE_PATH}{token}',
     )
 
 

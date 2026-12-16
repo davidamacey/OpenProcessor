@@ -1,6 +1,6 @@
 """The deployment-wide face switch (#379).
 
-Read live on every call (no module constant), like ``OP_SEMANTIC_SEARCH_ENABLED``,
+Read live on every call (no module constant),
 so a test can ``monkeypatch.setenv`` it. A malformed value raises ``EnvError``
 rather than guessing: an unreadable privacy switch must not default to on.
 """

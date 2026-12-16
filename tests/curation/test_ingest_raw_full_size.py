@@ -87,7 +87,9 @@ async def _stage(monkeypatch: pytest.MonkeyPatch, decoded: DecodeInput) -> Engin
     monkeypatch.setattr(ingest_gpu_decode, 'ingest_engine_plan', lambda *_a, **_k: None)
     monkeypatch.setattr(ingest_gpu_decode, 'is_library', lambda: False)
     service = SimpleNamespace(
-        recipe=SimpleNamespace(runs=lambda _name: False, stage=lambda _name: False),
+        recipe=SimpleNamespace(
+            runs=lambda _name: False, stage=lambda _name: False, runs_face_traits=lambda: False
+        ),
         frame_engine=object(),
         detector=None,
         later_detectors=(),

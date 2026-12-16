@@ -52,13 +52,12 @@ tests/library/test_render_job.py	1	render job: skips when: no ffmpeg on this hos
 tests/library/test_render_music.py	1	render music: skips when: needs ffmpeg and setpriv (the render image has both)
 tests/library/test_render_on_bucket.py	1	render on bucket: skips when: no ffmpeg on this host
 tests/library/test_storyboard_job.py	2	storyboard job: skips when: needs the ffmpeg CLI on the PATH
-tests/live/test_live_embedding_state.py	1	guard for a harness without OP_SELECT_DIVERSE_ENABLED; docker/test/compose.yml sets it to 1, so tier py-live (round stack-live) runs the test
+tests/live/test_live_embedding_state.py	1	guard for a project without the select_diverse feature; the harness's create_project turns it on, so tier py-live (round stack-live) runs the test
 tests/live/test_live_generic_detector.py	2	guards for a harness with no active region profile or no region rows; the live harness seeds both, so tier py-live (round stack-live) runs the tests
-tests/live/test_live_served_facts.py	1	guard for a harness without OP_VIZ_PROJECTION_ENABLED; docker/test/compose.yml sets it to 1, so tier py-live (round stack-live) runs the test
+tests/live/test_live_served_facts.py	1	guard for a project without the viz_projection feature; the harness's create_project turns it on, so tier py-live (round stack-live) runs the test
 tests/research_scripts/test_bench3_overlay.py	2	needs the local git tag baseline-python-before-rust (a shallow clone lacks it); the round runs in the full clone, so tier py-offline (round cpu-a) runs it
 tests/research_scripts/test_scan_privlib_bursts.py	1	scan privlib bursts: needs the exiftool binary on the PATH; the round host has it, so tier py-offline (round cpu-a) runs it
 tests/scripts/test_print_rules.py	2	needs a TrueType font file (DejaVu or Liberation) because pdfium cannot extract text without one; the round host has one, so tier py-offline (round cpu-a) runs it
 tests/test_compose_gateway.py	1	compose gateway: needs the docker CLI on the host to render compose files; the round host has it, so tier py-offline (round cpu-a) runs it; only a host without docker skips
 tests/test_compose_ui_bind.py	1	compose ui bind: needs the docker CLI on the host to render compose files; the round host has it, so tier py-offline (round cpu-a) runs it; only a host without docker skips
-tests/test_job_kinds_contract.py	1	skipped when an OP_JOB_* variable is set, since the contract is generated from a clean environment; the round sets none, so tier py-offline (round cpu-a) runs it
 tests/test_monitoring_config.py	2	monitoring config: needs the docker CLI and its compose plugin on the host to render compose files; the round host has it, so tier py-offline (round cpu-a) runs it; only a host without docker skips

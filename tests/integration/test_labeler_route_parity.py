@@ -52,7 +52,6 @@ _CURATION_ROUTER_FILES: list[Path] = [
     *sorted((REPO_ROOT / 'src' / 'routers' / 'curation').glob('*.py')),
     REPO_ROOT / 'src' / 'routers' / 'curation' / 'images.py',
     *sorted((REPO_ROOT / 'src' / 'routers' / 'curation' / 'train').glob('*.py')),
-    REPO_ROOT / 'src' / 'routers' / 'curation' / 'umap.py',
 ]
 
 # Known, documented gaps — real frontend call sites that do NOT resolve

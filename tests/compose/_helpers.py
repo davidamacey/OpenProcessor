@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import re
 import subprocess
+import tomllib
 from pathlib import Path
 from typing import Any
 
@@ -18,6 +19,12 @@ COMPOSE_PATH = REPO_ROOT / 'docker-compose.yml'
 OVERLAY_DIR = REPO_ROOT / 'deploy' / 'compose'
 # Written next to .env by the installer or by a person, never tracked (scripts/lib/source_roots.sh).
 _ROOT_OWNED = {'docker-compose.source-roots.yml', 'docker-compose.local.yml'}
+
+
+def catalog_rows() -> dict[str, dict[str, Any]]:
+    """The env catalog (``src/config/env_catalog.toml``) by variable name: what documents a setting."""
+    text = (REPO_ROOT / 'src' / 'config' / 'env_catalog.toml').read_text(encoding='utf-8')
+    return {row['name']: row for row in tomllib.loads(text)['setting']}
 
 
 def overlay(name: str) -> Path:

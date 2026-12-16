@@ -131,8 +131,16 @@ def leak_env(
         return await real_ensure_fresh(self, max_age_s=0.0)
 
     monkeypatch.setattr(ConfigStore, 'ensure_fresh', ensure_fresh_always)
-    for flag in ('SCORES_ENABLED', 'SELECT_DIVERSE_ENABLED', 'VIZ_PROJECTION_ENABLED'):
-        monkeypatch.setenv(f'OP_{flag}', '1')
+    # A project that stored no features reads the defaults; the sweep wants the scores, diverse selection and
+    # projection routes live in every project.
+    from src.schemas.curation.project_features import ProjectFeatures
+    from src.services.curation import project_features
+
+    monkeypatch.setattr(
+        project_features,
+        'defaults',
+        lambda: ProjectFeatures(scores='on', select_diverse=True, viz_projection=True),
+    )
     # Diverse selection over the job path (the one that writes); the
     # inline path answers from memory.
     monkeypatch.setenv('OP_SELECT_SYNC_MAX_OPS', '1')
@@ -155,12 +163,6 @@ def leak_env(
     # change which index roles a route reaches between the two passes: a frozen
     # clock keeps every entry fresh.
     monkeypatch.setattr(settings_store, '_cache', TTLCache(maxsize=64, ttl=5.0, timer=lambda: 0.0))
-    # A UMAP fit the fixture's small pool supports (the defaults need
-    # more points than the fixture seeds).
-    from src.services.curation.clustering import pool_size
-
-    monkeypatch.setattr(pool_size, 'UMAP_N_COMPONENTS', 2)
-    monkeypatch.setattr(pool_size, 'UMAP_N_NEIGHBORS', 3)
     # The auto-label module resolves its state dir per bound project
     # (``_state_dir()`` -> ``get_curation_config().autolabel_dir``, itself
     # ``OP_AUTO_LABEL_STATE_DIR`` + ``/projects/<slug>``) -- keep it inside
@@ -300,9 +302,7 @@ def leak_env(
     # and PE encoder read as loaded.
     engine = Engine('ok', {})
     engine.read_sizes = True
-    engine.embed_dim = (
-        EMBED_DIM  # the seeded vectors' width, or the umap rebuild reads a mixed page
-    )
+    engine.embed_dim = EMBED_DIM  # the seeded vectors' width, or a vector read sees a mixed page
     monkeypatch.setattr(resources_module, 'get_frame_engine_pool', lambda: engine)
     # The route names a photo by its key and asks the front (fingerprint, capture): the fake front
     # answers from the seeded files under the source root.

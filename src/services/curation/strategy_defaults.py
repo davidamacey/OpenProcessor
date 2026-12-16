@@ -20,13 +20,16 @@ full list of call sites.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from sqlalchemy.exc import SQLAlchemyError
 
 from src.config.database import DatabaseConfigError
 from src.core.logging import get_logger
 
+
+if TYPE_CHECKING:
+    from src.schemas.curation.project_features import ProjectFeatures
 
 logger = get_logger(__name__)
 
@@ -64,7 +67,9 @@ def _hardcoded_default_for_axis(axis: str) -> str | None:
     return None
 
 
-def _advertised_ids_for_axis(axis: str) -> frozenset[str]:
+async def _advertised_ids_for_axis(
+    axis: str, features: ProjectFeatures | None = None
+) -> frozenset[str]:
     """Every id currently selectable for ``axis`` -- what a shared-settings
     override must belong to for :func:`resolve_effective_default` to honor
     it rather than falling back. For ``'sort'`` this deliberately excludes
@@ -72,11 +77,13 @@ def _advertised_ids_for_axis(axis: str) -> frozenset[str]:
     sentinel) -- an override that names a not-yet-selectable sort would
     otherwise silently break every tab's queue instead of falling back."""
     if axis == 'sort':
+        from src.services.curation import project_features
         from src.services.curation.review_sorts import get_review_sorts
 
+        chosen = await project_features.current() if features is None else features
         return frozenset(
             sort_id
-            for sort_id, rs in get_review_sorts().items()
+            for sort_id, rs in get_review_sorts(chosen).items()
             if sort_id != 'default' and rs.status in ('stable', 'experimental')
         )
     if axis == 'detection_profile':
@@ -121,7 +128,10 @@ SETTABLE_DEFAULT_AXES: frozenset[str] = frozenset(
 
 
 async def resolve_effective_default(
-    axis: str, *, settings_doc: dict[str, Any] | None = None
+    axis: str,
+    *,
+    settings_doc: dict[str, Any] | None = None,
+    features: ProjectFeatures | None = None,
 ) -> str | None:
     """The effective default strategy id for ``axis`` right now.
 
@@ -165,7 +175,7 @@ async def resolve_effective_default(
     override = (settings_doc.get('defaults') or {}).get(axis)
     if not override:
         return hardcoded
-    if override in _advertised_ids_for_axis(axis):
+    if override in await _advertised_ids_for_axis(axis, features):
         typed: str | None = override
         return typed
     return hardcoded
@@ -189,7 +199,7 @@ async def resolve_strategy_selection(axis: str, requested: str | None) -> str | 
     param always has: :func:`resolve_effective_default`."""
     if requested is None:
         return await resolve_effective_default(axis)
-    valid = _advertised_ids_for_axis(axis)
+    valid = await _advertised_ids_for_axis(axis)
     if requested not in valid:
         raise UnknownStrategyError(axis, requested, valid)
     return requested

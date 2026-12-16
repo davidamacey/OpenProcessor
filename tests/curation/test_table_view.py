@@ -105,7 +105,7 @@ def test_detection_cells_equal_the_item_wire(detections: TestClient, script: Scr
     columns = [c.id for c in table_cells.DETECTION_COLUMNS]
     got = detections.get(f'{BASE}/table', params={'columns': ','.join(columns)}).json()
     assert [c['id'] for c in got['columns']] == columns
-    wires = {w['crop_id']: w for w in serialize_records(records)}
+    wires = {w['crop_id']: w for w in serialize_records(records, probe_floor=0.5)}
     assert len(got['items']) == 2
     for row in got['items']:
         wire = wires[row['crop_id']]

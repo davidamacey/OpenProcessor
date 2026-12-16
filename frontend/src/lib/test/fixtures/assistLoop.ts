@@ -1,10 +1,17 @@
 /** Served-shaped auto-label loop states for the controller and component tests. */
 import type { AssistLoopDeps } from '$lib/assistLoop/assistLoopController.svelte';
+import type { AssistLoopReviewDeps } from '$lib/assistLoop/assistLoopReview.svelte';
 import type {
   AssistLoopControl,
+  AssistLoopMetrics,
   AssistLoopRequest,
   AssistLoopState,
   LoopNode,
+  ReviewAnswer,
+  ReviewDecisionIn,
+  ReviewItem,
+  ReviewPage,
+  ReviewQueue,
 } from '$lib/types_assistLoop';
 
 export const LOOP_REQUEST: AssistLoopRequest = {
@@ -189,8 +196,91 @@ export function loopDeps(over: Partial<AssistLoopDeps> = {}): AssistLoopDeps {
       restored: 260,
       kept_changed: 7,
     }),
+    metrics: async () => loopMetrics(),
+    review: async (_id, queue) => reviewPage(queue, []),
     debounceMs: 0,
     pollMs: 5,
     ...over,
   };
+}
+
+export function loopMetrics(over: Partial<AssistLoopMetrics> = {}): AssistLoopMetrics {
+  return {
+    items_labeled: 1200,
+    labels_per_hour: 840.5,
+    vlm_crops_per_labeled_item: 0.12,
+    audit_agreement: 0.97,
+    precision_vs_human: {
+      n: 40,
+      agreed: 38,
+      estimate: 0.95,
+      wilson_low: 0.84,
+      wilson_high: 0.99,
+    },
+    review_minutes_per_100_labels: 3.2,
+    reviewed_items: 60,
+    ...over,
+  };
+}
+
+export function reviewItem(id: string, over: Partial<ReviewItem> = {}): ReviewItem {
+  return {
+    crop_id: id,
+    thumbnail_url: `/p/crops/${id}/thumbnail?v=1&c=aaaaaaaaaaaa`,
+    proposed_class_name: 'widget_a',
+    source: 'propagated',
+    served_at: '2026-12-16T10:00:00Z',
+    ...over,
+  };
+}
+
+export function reviewPage(
+  queue: ReviewQueue,
+  items: ReviewItem[],
+  over: Partial<ReviewPage> = {},
+): ReviewPage {
+  return {
+    queue,
+    items,
+    next_cursor: null,
+    pending: { verify: items.length, blind_audit: 30 },
+    ...over,
+  };
+}
+
+/** An answer that records every decision as sent. */
+export function recordedAnswer(decisions: ReviewDecisionIn[]): ReviewAnswer {
+  return {
+    results: decisions.map((d) => ({
+      item_id: d.item_id,
+      queue: d.queue,
+      status: 'recorded',
+      reason: null,
+      decision: d.decision,
+      class_name: d.class_name,
+    })),
+    op_id: 'op1',
+    recorded: decisions.length,
+    repeated: 0,
+    refused: 0,
+  };
+}
+
+export function reviewDeps(
+  over: Partial<AssistLoopReviewDeps> = {},
+): AssistLoopReviewDeps {
+  return {
+    page: async (_id, queue) => reviewPage(queue, [reviewItem('c1'), reviewItem('c2')]),
+    decide: async (_id, decisions) => recordedAnswer(decisions),
+    classes: async () => ({
+      classes: [
+        { id: 1, name: 'widget_a', deprecated: false },
+        { id: 2, name: 'widget_b', deprecated: false },
+        { id: 3, name: 'old', deprecated: true },
+      ],
+    }),
+    now: () => 0,
+    batchSize: 2,
+    ...over,
+  } as AssistLoopReviewDeps;
 }

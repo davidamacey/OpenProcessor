@@ -156,18 +156,6 @@ def test_patch_region_rejects_a_non_human_status_and_an_empty_body(
     assert empty.status_code == 400, empty.text
 
 
-def test_batch_regions_clear(api_client: Any, region_cohort: list[str]) -> None:
-    batch = region_cohort[6:9]
-    resp = api_client.put('/crops/batch_regions', json={'crop_ids': batch, 'boxes': []})
-    assert resp.status_code == 200, resp.text
-    assert resp.json()['updated'] == len(batch)
-    assert resp.json()['conflicts'] == []
-    for crop_id in batch:
-        src = item_doc(api_client, crop_id)
-        assert src['region_status'] == 'no_region_visible'
-        assert src['region_boxes'] == []
-
-
 def test_bulk_region_status_confirms_many_regions_at_once(
     api_client: Any, region_cohort: list[str]
 ) -> None:

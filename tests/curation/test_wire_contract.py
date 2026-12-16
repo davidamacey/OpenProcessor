@@ -71,7 +71,7 @@ async def test_semantic_search_item_matches(monkeypatch: pytest.MonkeyPatch) -> 
     async def records(_session: object, keys: list[int]) -> list[SimpleNamespace]:
         return [SimpleNamespace(item_key=k) for k in keys]
 
-    def serialize(rows: list[SimpleNamespace]) -> list[dict[str, Any]]:
+    def serialize(rows: list[SimpleNamespace], **_kw: Any) -> list[dict[str, Any]]:
         return [wire.serialize_record(_record(), api_prefix=project_api_base()) for _ in rows]
 
     monkeypatch.setattr(semantic_search_run, 'load_item_records', records)
@@ -126,7 +126,6 @@ def test_region_write_responses_use_wire_names(monkeypatch: pytest.MonkeyPatch) 
         ('put', '/crops/crop-1/regions', {'bbox_norm': [0.1, 0.1, 0.2, 0.2]}),
         ('patch', '/crops/crop-1/region_meta', {'plate_status': 'detected'}),
         ('post', '/regions/batch_status', {'crop_ids': ['crop-1'], 'plate_status': 'detected'}),
-        ('put', '/crops/batch_regions', {'crop_ids': ['crop-1'], 'bbox_norm': None}),
     ],
 )
 @pytest.mark.usefixtures('reference_region_profile')

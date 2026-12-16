@@ -1,41 +1,173 @@
 """Shared building blocks of the combined analysis pipeline (single and batch).
 
-One frame-engine call per image (:func:`src.services.engine_inference.core_products`) gives the
-detections, the vectors, the faces and the text; this module maps them to the response models.
+A request names a ``plan`` (:class:`src.schemas.analyze.AnalyzePlan`); one frame-engine call per image
+(:func:`src.services.engine_inference.core_products`) runs exactly its branches and gives the
+detections, the vectors, the faces and the text; this module maps them to the response models and
+turns a refused plan or removed request flag into its 422.
 """
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Final, Literal
 
 import numpy as np
+from pydantic import ValidationError
 
 from src.config.faces import faces_enabled
 from src.config.settings import TritonModelConfig
+from src.core.exceptions import RequestRejectedError
+from src.domain.processing_plan import Branch, PlanError, PlanRequest, RouteKey
 from src.schemas.analyze import (
+    AnalyzePlan,
     AnalyzeResponse,
     BatchAnalyzeResult,
+    BranchResult,
     DetectionResult,
     FaceResult,
     OcrResult,
 )
 from src.schemas.detection import ImageMetadata
 from src.services import engine_inference
+from src.services.engine_inference import UnknownClassError
 from src.utils.affine import format_detections_from_triton
 
 
 if TYPE_CHECKING:
+    from collections.abc import Iterable
+
     from src.services.engine_inference import CoreProducts
 
+#: The request flags the plan replaced, with the plan that asks for the same work.
+REMOVED_FLAGS: Final[dict[str, str]] = {
+    'include_embedding': 'plan: {"branches": [..., "embed_frame", "embed_crops"]}',
+    'include_face_embeddings': 'plan: {"branches": [..., "faces", "face_embed"]}',
+    'enable_ocr': 'plan: {"branches": [..., "ocr"]}',
+}
 
-def ocr_failure(ocr_result: dict[str, Any] | None) -> str | None:
-    """The message of an OCR result that failed (``None`` when it ran, even
-    with no text, or was not requested): a failed OCR must not look like an
-    image with no text."""
-    if ocr_result and ocr_result.get('status') == 'error':
-        return str(ocr_result.get('error') or 'OCR failed')
+#: Branches whose vectors the batch answer carries only in its full results.
+_FULL_RESULT_BRANCHES: Final[tuple[Branch, ...]] = ('embed_frame', 'embed_crops', 'face_embed')
+
+_PLAN_WORDS: Final[dict[str, str]] = {
+    'unknown_branch': 'is not a branch of the plan',
+    'empty_plan': 'The plan names no branch.',
+    'duplicate_branch': 'is named twice in the plan',
+    'branch_not_supported': 'cannot run on this route',
+    'missing_dependency': 'must be in the plan first',
+    'condition_on_unconditional': 'cannot carry an if_detected condition (only faces and ocr can, and only when they run)',
+    'empty_condition': 'has an if_detected condition with no class name',
+    'faces_disabled': 'is off: this server runs without face models',
+    'plan_required': 'needs a plan',
+}
+
+
+def _refused(reason: str, message: str, **fields: str) -> RequestRejectedError:
+    return RequestRejectedError(
+        422, {'error': 'plan_invalid', 'reason': reason, 'message': message, **fields}
+    )
+
+
+def removed_flag_refusal(names: Iterable[str]) -> RequestRejectedError | None:
+    """The 422 for the first request parameter among ``names`` that the plan replaced, naming it and
+    its replacement; ``None`` when the request sends none."""
+    for name in names:
+        if name in REMOVED_FLAGS:
+            return RequestRejectedError(
+                422,
+                {
+                    'error': 'parameter_removed',
+                    'field': name,
+                    'replacement': REMOVED_FLAGS[name],
+                    'message': f'{name} was removed; send {REMOVED_FLAGS[name]} instead.',
+                },
+            )
     return None
+
+
+def query_plan_refusal(names: Iterable[str]) -> RequestRejectedError | None:
+    """The 422 for a ``plan`` sent as a query parameter: the route reads it from the form only, so a
+    query ``plan`` would be ignored and the default plan run."""
+    if 'plan' in names:
+        return _refused(
+            'plan_in_query',
+            'plan is a multipart form field (JSON), not a query parameter.',
+            field='plan',
+        )
+    return None
+
+
+def plan_request(raw: str | None) -> PlanRequest | None:
+    """The ``plan`` form field (JSON) as a plan request; ``None`` when the request names none.
+
+    Raises:
+        RequestRejectedError: 422 ``plan_invalid`` when the field is not an
+            :class:`~src.schemas.analyze.AnalyzePlan`.
+    """
+    if raw is None:
+        return None
+    try:
+        body = AnalyzePlan.model_validate_json(raw)
+    except (ValidationError, json.JSONDecodeError) as exc:
+        raise _refused('malformed', f'plan is not a plan object: {exc}') from exc
+    return PlanRequest(body.branches, body.if_detected)
+
+
+def _plan_refusal(exc: PlanError | UnknownClassError) -> RequestRejectedError:
+    if isinstance(exc, UnknownClassError):
+        return _refused(
+            'unknown_class', f'The detector has no class named {exc.name}.', **{'class': exc.name}
+        )
+    words = _PLAN_WORDS[exc.reason]
+    message = f'{exc.branch} {words}.' if exc.branch else words
+    return _refused(exc.reason, message, **({'branch': exc.branch} if exc.branch else {}))
+
+
+async def check_plan(
+    route: Literal['analyze', 'analyze_batch'],
+    requested: PlanRequest | None,
+    *,
+    full_results: bool = True,
+) -> None:
+    """Refuse (422) a plan the route cannot run, before any image is read. A batch that does not
+    ask for full results has nowhere to put vectors, so a plan with one is refused too.
+
+    Raises:
+        RequestRejectedError: 422 ``plan_invalid``.
+    """
+    try:
+        resolved = await engine_inference.check_plan(route, requested)
+    except (PlanError, UnknownClassError) as exc:
+        raise _plan_refusal(exc) from exc
+    if not full_results:
+        for branch in _FULL_RESULT_BRANCHES:
+            if resolved.runs(branch):
+                raise _refused(
+                    'full_results_required',
+                    f'{branch} returns vectors, which the batch answer carries only with '
+                    'include_full_results=true.',
+                    branch=branch,
+                )
+
+
+def _branches_of(products: CoreProducts) -> dict[str, BranchResult]:
+    return {
+        branch: BranchResult(status='error', error=products.failed[branch])
+        if branch in products.failed
+        else BranchResult(status='skipped')
+        if branch in products.skipped
+        else BranchResult(status='ok')
+        for branch in products.plan.branches
+    }
+
+
+async def _products(
+    image_bytes: bytes, route: RouteKey, requested: PlanRequest | None, **options: Any
+) -> CoreProducts:
+    try:
+        return await engine_inference.core_products(image_bytes, route, requested, **options)
+    except (PlanError, UnknownClassError) as exc:
+        raise _plan_refusal(exc) from exc
 
 
 def detections_from_yolo(
@@ -61,14 +193,12 @@ def detections_from_yolo(
     ]
 
 
-def faces_from_result(
-    faces_result: dict[str, Any], include_face_embeddings: bool
-) -> list[FaceResult]:
-    """The detected faces in the response shape, with embeddings on request."""
+def faces_from_result(faces_result: dict[str, Any]) -> list[FaceResult]:
+    """The detected faces in the response shape, with their embeddings when the plan ran ``face_embed``."""
     faces = []
     embeddings = faces_result.get('face_embeddings', [])
     for i, box in enumerate(faces_result.get('face_boxes', [])):
-        face_emb = embeddings[i] if include_face_embeddings and i < len(embeddings) else None
+        face_emb = embeddings[i] if i < len(embeddings) else None
         faces.append(
             FaceResult(
                 box=box,
@@ -98,61 +228,63 @@ def ocr_from_result(ocr_result: dict[str, Any] | None) -> OcrResult | None:
 
 
 def _embedding_fields(products: CoreProducts) -> tuple[list[float] | None, float | None]:
-    """The whole-image embedding and its L2 norm, when it was asked for."""
+    """The whole-image embedding and its L2 norm, when ``embed_frame`` ran."""
     if products.frame is None:
         return None, None
     return products.frame.tolist(), float(np.linalg.norm(products.frame))
 
 
+def _faces(products: CoreProducts) -> list[FaceResult] | None:
+    """The faces, ``None`` when ``faces`` did not run or failed."""
+    if products.faces is None:
+        return None
+    return faces_from_result(products.faces) if products.faces.get('num_faces') else []
+
+
 async def analyze_single_image(
     image_bytes: bytes,
     *,
-    include_embedding: bool,
-    include_face_embeddings: bool,
-    enable_ocr: bool,
+    requested: PlanRequest | None,
     confidence: float,
     face_confidence: float,
 ) -> AnalyzeResponse:
-    """Detections, faces and text (and vectors on request) of one image, from one engine call."""
-    faces_on = faces_enabled()
-    products = await engine_inference.core_products(
-        image_bytes,
-        'analyze',
-        frame=include_embedding,
-        crops=include_embedding,
-        faces=faces_on,
-        face_embed=faces_on and include_face_embeddings,
-        ocr=enable_ocr,
-        face_confidence=face_confidence,
-    )
-    assert products.detection is not None
-    detections = detections_from_yolo(
-        products.detection, confidence, products.detection.get('box_embeddings')
+    """The products of the plan's branches for one image, from one engine call. A failed branch is
+    reported in ``branches`` with a null output and the others stay; a branch whose condition did
+    not hold is ``skipped``; when every branch that could run failed the route answers 502.
+
+    Raises:
+        RequestRejectedError: 422 for a plan the route cannot run, 502 when every branch failed.
+    """
+    products = await _products(image_bytes, 'analyze', requested, face_confidence=face_confidence)
+    detections = (
+        None
+        if products.detection is None
+        else detections_from_yolo(
+            products.detection, confidence, products.detection.get('box_embeddings')
+        )
     )
     global_embedding, embedding_norm = _embedding_fields(products)
-    faces_result = products.faces or {'num_faces': 0}
-    faces = (
-        faces_from_result(faces_result, include_face_embeddings)
-        if faces_result.get('num_faces')
-        else []
-    )
+    faces = _faces(products)
     img_width, img_height = products.width, products.height
     return AnalyzeResponse(
         status='success',
         image=ImageMetadata(width=img_width, height=img_height) if img_width > 0 else None,
         detections=detections,
-        num_detections=len(detections),
+        num_detections=None if detections is None else len(detections),
         faces=faces,
-        num_faces=len(faces),
+        num_faces=None if faces is None else len(faces),
         global_embedding=global_embedding,
         embedding_norm=embedding_norm,
-        encoder=engine_inference.encoder_space('frame') if include_embedding else None,
-        crop_encoder=engine_inference.encoder_space('crop') if include_embedding else None,
+        encoder=engine_inference.encoder_space('frame') if global_embedding is not None else None,
+        crop_encoder=engine_inference.encoder_space('crop')
+        if products.detection is not None and 'box_embeddings' in products.detection
+        else None,
         ocr=ocr_from_result(products.ocr),
-        ocr_error=ocr_failure(products.ocr),
+        ocr_error=products.failed.get('ocr'),
+        branches=_branches_of(products),
         timing={'engine_ms': products.engine_ms},
-        faces_error=products.faces_error,
-        faces_enabled=faces_on,
+        faces_error=products.failed.get('faces'),
+        faces_enabled=faces_enabled(),
     )
 
 
@@ -171,32 +303,18 @@ async def analyze_batch_item(
     filename: str,
     idx: int,
     totals: BatchTotals,
-    include_embedding: bool,
-    include_face_embeddings: bool,
-    enable_ocr: bool,
+    requested: PlanRequest | None,
     include_full_results: bool,
     confidence: float,
 ) -> BatchAnalyzeResult:
-    """Run the pipeline on one image of a batch, adding its counts to ``totals``."""
-    faces_on = faces_enabled()
-    full_embeddings = include_full_results and include_embedding
-    products = await engine_inference.core_products(
-        image_bytes,
-        'analyze_batch',
-        frame=full_embeddings,
-        crops=full_embeddings,
-        faces=faces_on,
-        face_embed=faces_on and include_full_results and include_face_embeddings,
-        ocr=enable_ocr,
-    )
-    assert products.detection is not None
-    faces_result = products.faces or {'num_faces': 0}
-    num_dets = products.detection.get('num_dets', 0)
-    num_faces = faces_result.get('num_faces', 0)
-    has_text = bool(products.ocr and products.ocr.get('num_texts', 0) > 0)
+    """Run the plan on one image of a batch, adding its counts to ``totals``."""
+    products = await _products(image_bytes, 'analyze_batch', requested)
+    num_dets = None if products.detection is None else products.detection.get('num_dets', 0)
+    num_faces = None if products.faces is None else products.faces.get('num_faces', 0)
+    has_text = None if products.ocr is None else products.ocr.get('num_texts', 0) > 0
 
-    totals.detections += num_dets
-    totals.faces += num_faces
+    totals.detections += num_dets or 0
+    totals.faces += num_faces or 0
     if has_text:
         totals.images_with_text += 1
 
@@ -208,16 +326,19 @@ async def analyze_batch_item(
         num_detections=num_dets,
         num_faces=num_faces,
         has_text=has_text,
+        branches=_branches_of(products),
     )
     if include_full_results:
-        result.detections = detections_from_yolo(
-            products.detection, confidence, products.detection.get('box_embeddings')
-        )
-        result.faces = faces_from_result(faces_result, include_face_embeddings) if num_faces else []
+        if products.detection is not None:
+            result.detections = detections_from_yolo(
+                products.detection, confidence, products.detection.get('box_embeddings')
+            )
+        result.faces = _faces(products)
         result.global_embedding = _embedding_fields(products)[0]
-        if full_embeddings:
+        if result.global_embedding is not None:
             result.encoder = engine_inference.encoder_space('frame')
+        if products.detection is not None and 'box_embeddings' in products.detection:
             result.crop_encoder = engine_inference.encoder_space('crop')
         result.ocr = ocr_from_result(products.ocr)
-        result.ocr_error = ocr_failure(products.ocr)
+        result.ocr_error = products.failed.get('ocr')
     return result

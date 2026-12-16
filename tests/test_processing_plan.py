@@ -59,7 +59,6 @@ class TestReasonCodes:
         [
             ('analyze', 'region'),
             ('analyze_batch', 'region'),
-            ('curation_ingest', 'faces'),
             ('curation_ingest', 'ocr'),
             ('curation_ingest', 'signals'),
         ],
@@ -160,8 +159,11 @@ class TestLibraryIngest:
         assert plan.branches == ('detect', 'faces', 'face_embed', 'ocr', 'region', 'signals')
 
     def test_a_workspace_may_not(self) -> None:
-        for branch in ('faces', 'ocr', 'signals'):
+        for branch in ('ocr', 'signals'):
             assert _reason('curation_ingest', branch).reason == 'branch_not_supported'
+        # its faces answer its filters (stage ``face_traits``) and carry no identity vector
+        assert _reason('curation_ingest', 'faces', 'face_embed').branch == 'face_embed'
+        assert _reason('curation_ingest', 'faces', 'face_embed').reason == 'branch_not_supported'
 
     def test_a_detection_with_no_crop_vector_is_valid_for_a_library(self) -> None:
         assert _plan('library_ingest', 'detect').key == 'detect'
@@ -257,10 +259,19 @@ class TestExpressionsBranch:
         assert plan.runs('expressions')
         assert plan.branches.index('face_embed') < plan.branches.index('expressions')
 
-    @pytest.mark.parametrize('route', ['analyze', 'analyze_batch', 'curation_ingest'])
+    @pytest.mark.parametrize('route', ['analyze', 'analyze_batch'])
     def test_a_route_that_stores_no_faces_refuses_it(self, route: RouteKey) -> None:
         err = _reason(route, 'detect', 'expressions')
         assert (err.reason, err.branch) == ('branch_not_supported', 'expressions')
+
+    def test_a_workspace_takes_it_beside_faces_and_never_without_them(self) -> None:
+        assert _plan('curation_ingest', 'detect', 'faces', 'expressions').branches == (
+            'detect',
+            'faces',
+            'expressions',
+        )
+        err = _reason('curation_ingest', 'detect', 'expressions')
+        assert (err.reason, err.branch) == ('missing_dependency', 'faces')
 
     def test_it_needs_the_faces(self) -> None:
         err = _reason('library_ingest', 'detect', 'expressions')

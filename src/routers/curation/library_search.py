@@ -59,7 +59,7 @@ async def get_library_search(
     class name also ranks the videos it is seen in and opens each at its best track. With a
     `class_name` filter and neither `q` nor an example, the photos and videos of the class,
     strongest detection first; with any other filter alone, the timeline's list."""
-    require_search_enabled()
+    await require_search_enabled()
     try:
         return await search.search_library(
             session,

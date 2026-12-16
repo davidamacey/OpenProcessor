@@ -415,7 +415,7 @@ export function parseMethodsResponse(raw: unknown): MethodsResponse {
  * `StrategyBar.svelte` (deciding whether to render the `k` stepper) call
  * this instead of re-deriving the same `status` check twice. `shadow` /
  * `disabled` / simply-absent (talking to a pre-Phase-4 backend, or
- * `OP_SELECT_DIVERSE_ENABLED` off) must never surface the control — same
+ * the project's diverse selection off) must never surface the control — same
  * stable/experimental-only bar every other overlay/score entry clears.
  */
 export function isDiverseOverlayAvailable(overlays: OverlayInfo[]): boolean {

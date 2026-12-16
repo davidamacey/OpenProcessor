@@ -12,7 +12,11 @@
 //! Camera RAW is measured on DNG files written at test time (`raw_support`): an RGGB mosaic at full size and
 //! at half size (LibRaw's half-size mode), and a four-colour linear raw (the worst path of the floor).
 //!
-//! HEIF, JPEG XL and JPEG 2000 have no encoder in the tree, so their paths are not measured here.
+//! HEIF, JPEG XL and JPEG 2000 have no encoder in the tree, so the committed rows do not measure them.
+//! They are measured from real files: `HOST_NEED_SAMPLES` names a JSON list (an array of
+//! `{"name", "file", "cap_mp"}`; a relative `file` is read from the list's folder) and every listed
+//! file runs in its own child under its cap with the same bar. A listed file that is missing is a
+//! failure, never a skip. Unset, that mode does nothing (`docs/design/v080_rust/08_raw_and_formats_plan.md` section 6).
 
 #[path = "large_jpeg_support/mod.rs"]
 #[expect(dead_code, reason = "the square helpers are the reduced-decode tests'")]
@@ -31,6 +35,7 @@ use large_jpeg_support as support;
 
 const FILE_ENV: &str = "HOST_NEED_FILE";
 const CAP_ENV: &str = "HOST_NEED_CAP_MP";
+const SAMPLES_ENV: &str = "HOST_NEED_SAMPLES";
 
 fn status_kib(key: &str) -> u64 {
     std::fs::read_to_string("/proc/self/status")
@@ -69,6 +74,11 @@ fn measure(file: &[u8], cap_mp: f64) -> (u64, u64) {
     let dir = tempfile::tempdir().expect("a temp dir");
     let path = dir.path().join("photo");
     std::fs::write(&path, file).expect("write");
+    measure_path(&path, cap_mp)
+}
+
+/// The same for a file already on disk.
+fn measure_path(path: &std::path::Path, cap_mp: f64) -> (u64, u64) {
     let out = Command::new(std::env::current_exe().expect("this binary"))
         .args([
             "--exact",
@@ -77,7 +87,7 @@ fn measure(file: &[u8], cap_mp: f64) -> (u64, u64) {
             "--test-threads",
             "1",
         ])
-        .env(FILE_ENV, &path)
+        .env(FILE_ENV, path)
         .env(CAP_ENV, cap_mp.to_string())
         .output()
         .expect("the child runs");
@@ -209,6 +219,62 @@ fn cases() -> Vec<(&'static str, Vec<u8>, f64)> {
             100.0,
         ),
     ]
+}
+
+#[derive(serde::Deserialize)]
+struct Sample {
+    name: String,
+    file: std::path::PathBuf,
+    cap_mp: f64,
+}
+
+/// The listed real samples; empty when `HOST_NEED_SAMPLES` is unset.
+fn listed_samples() -> Vec<(Sample, std::path::PathBuf)> {
+    let Ok(list) = std::env::var(SAMPLES_ENV) else {
+        return Vec::new();
+    };
+    let list = std::path::PathBuf::from(list);
+    let text = std::fs::read_to_string(&list)
+        .unwrap_or_else(|e| panic!("{SAMPLES_ENV} {}: {e}", list.display()));
+    let samples: Vec<Sample> = serde_json::from_str(&text)
+        .unwrap_or_else(|e| panic!("{SAMPLES_ENV} {}: {e}", list.display()));
+    let dir = list.parent().expect("a folder").to_path_buf();
+    samples
+        .into_iter()
+        .map(|s| {
+            let path = dir.join(&s.file);
+            (s, path)
+        })
+        .collect()
+}
+
+#[test]
+fn every_listed_sample_is_at_least_the_measured_peak_and_at_most_one_and_a_half_times_it() {
+    let samples = listed_samples();
+    let mut table = String::new();
+    let mut failures = Vec::new();
+    for (sample, path) in &samples {
+        if !path.is_file() {
+            failures.push(format!("{}: {} is missing", sample.name, path.display()));
+            continue;
+        }
+        let (peak, need) = measure_path(path, sample.cap_mp);
+        let ratio = need as f64 / peak as f64;
+        writeln!(
+            table,
+            "{:24} peak {peak:>11} need {need:>11} ratio {ratio:.2}",
+            sample.name
+        )
+        .unwrap();
+        if need < peak || ratio > 1.5 {
+            failures.push(format!(
+                "{}: need {need}, peak {peak}, ratio {ratio:.2}",
+                sample.name
+            ));
+        }
+    }
+    println!("{table}");
+    assert!(failures.is_empty(), "{}\n{table}", failures.join("\n"));
 }
 
 #[test]

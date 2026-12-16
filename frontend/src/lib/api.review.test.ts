@@ -443,8 +443,6 @@ describe('getNewClassProposalsSummary', () => {
           non_object_terms: ['abstract_blur'],
           registry_groups_are_generic: true,
           existing_classes_flagged: true,
-          generic_terms_env: 'OP_NEW_CLASS_GENERIC_TERMS',
-          non_object_terms_env: 'OP_NEW_CLASS_NON_OBJECT_TERMS',
         },
       }),
     );

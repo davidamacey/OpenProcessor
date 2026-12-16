@@ -18,9 +18,7 @@ def test_activate_and_impact_routes_declare_a_response_model() -> None:
     )
     routes = api_routes(full_app())
     untyped = [
-        r.path
-        for r in routes
-        if r.path.removeprefix('/v1').endswith(wanted) and r.response_model in (None, Any)
+        r.path for r in routes if r.path.endswith(wanted) and r.response_model in (None, Any)
     ]
     covered = {w for w in wanted for r in routes if r.path.endswith(w)}
     assert untyped == []

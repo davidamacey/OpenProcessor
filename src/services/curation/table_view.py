@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Any, Final
 
 from src.schemas.curation.table import TableColumn, TablePage, TableRow, TableRows
 from src.schemas.curation.views import SortOption
-from src.services.curation import table_cells
+from src.services.curation import project_features, table_cells
 from src.services.curation.crop_listing import crop_page
 from src.services.curation.image_view import image_page
 from src.services.curation.wire import serialize_records
@@ -129,7 +129,7 @@ async def detections_table(
         cursor=cursor,
         limit=limit,
     )
-    wires = serialize_records(page.records)
+    wires = serialize_records(page.records, probe_floor=await project_features.probe_floor())
     ids = [c.id for c in columns]
     return _page(
         'detections',

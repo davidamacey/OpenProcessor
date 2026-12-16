@@ -138,16 +138,6 @@ class ModelClientManager:
             cls._sync_clients.clear()
             logger.info('All sync Triton clients closed')
 
-    @classmethod
-    def get_sync_stats(cls) -> dict[str, Any]:
-        """Get sync client pool statistics."""
-        with cls._sync_lock:
-            return {
-                'active_connections': len(cls._sync_clients),
-                'urls': list(cls._sync_clients.keys()),
-                'type': 'sync',
-            }
-
     # =========================================================================
     # Async Client Pool
     # =========================================================================
@@ -238,8 +228,3 @@ async def get_async_model_client(
     Get the async Triton client (see ModelClientManager.get_async_client()).
     """
     return await ModelClientManager.get_async_client(triton_url, **kwargs)
-
-
-def get_client_pool_stats() -> dict[str, Any]:
-    """Get the sync pool statistics."""
-    return ModelClientManager.get_sync_stats()

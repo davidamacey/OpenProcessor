@@ -63,6 +63,7 @@ ProcessingStage = Literal[
     'embed_frame',
     'faces',
     'expressions',
+    'face_traits',
     'ocr',
     'plates',
     'near_duplicates',
@@ -81,6 +82,8 @@ KINDS: Final[tuple[ChoiceKind, ...]] = get_args(ChoiceKind)
 
 STAGE_REQUIRES: Final[Mapping[ProcessingStage, tuple[ProcessingStage, ...]]] = {
     'region': ('detect',),
+    # a face counts for an item only inside the item's detection box (plan 17 section 3.6)
+    'face_traits': ('detect',),
     'plates': ('detect',),
     'clustering': ('embed_crops',),
     'near_duplicates': ('embed_frame',),
@@ -89,12 +92,18 @@ STAGE_REQUIRES_ANY: Final[Mapping[ProcessingStage, tuple[ProcessingStage, ...]]]
     # a crop is cut from a detector's box or a pose model's person box
     'embed_crops': ('detect', 'pose'),
 }
-SWITCH_NEEDS: Final[Mapping[ProcessingStage, Switch]] = {'expressions': 'faces'}
+SWITCH_NEEDS: Final[Mapping[ProcessingStage, Switch]] = {
+    'expressions': 'faces',
+    'face_traits': 'faces',
+}
 """The stages that are stored like any other but run only while a switch is on: the blink and smile scores are of the
 faces the faces stage finds, so with faces off the stage is dropped on a read and its stored value comes back with
-faces (:mod:`src.domain.stage_choice`)."""
+faces (:mod:`src.domain.stage_choice`). ``face_traits`` is a workspace's own opt-in to faces (plan 17 section 3.6)."""
+SWITCH_SHOWN_BY: Final[Mapping[ProcessingStage, Switch]] = {'face_traits': 'faces'}
+"""A workspace holds no ``faces`` stage (no people, no face vectors), so its read set shows the faces switch on
+through ``face_traits``, which a read keeps only while the switch is on."""
 KIND_ALLOWED: Final[Mapping[ChoiceKind, frozenset[ProcessingStage]]] = {
-    'library': frozenset(STAGES),
+    'library': frozenset(STAGES) - {'face_traits'},
     'workspace': frozenset(
         {
             'detect',
@@ -103,6 +112,7 @@ KIND_ALLOWED: Final[Mapping[ChoiceKind, frozenset[ProcessingStage]]] = {
             'region',
             'embed_crops',
             'embed_frame',
+            'face_traits',
             'near_duplicates',
             'clustering',
         }
@@ -159,6 +169,8 @@ _STAGE_BRANCHES: Final[Mapping[ProcessingStage, tuple[Branch, ...]]] = {
     'embed_frame': ('embed_frame',),
     'faces': ('faces', 'face_embed'),
     'expressions': ('expressions',),
+    # a workspace finds faces and judges eyes and smiles, and makes no face vector: no person, no face cluster
+    'face_traits': ('faces', 'expressions'),
     'ocr': ('ocr',),
     'signals': ('signals',),
 }
@@ -206,6 +218,7 @@ def _family(kind: ChoiceKind) -> StageFamily[ProcessingStage, PresetName]:
         feature_needs=FEATURE_NEEDS,
         switched={'faces': 'faces', 'plates': 'plates'},
         switch_needs=SWITCH_NEEDS,
+        switch_shown_by=SWITCH_SHOWN_BY if kind == 'workspace' else {},
         allowed=KIND_ALLOWED[kind],
         built=frozenset(STAGES),
         default='full',
@@ -257,8 +270,8 @@ def stored_choice(
 ) -> ProcessingChoice:
     """The choice a project runs: its stored document, or ``full`` when it has none.
 
-    ``on`` is the switches the library's own settings turn on (empty for a workspace, which has none: anything
-    else is a caller bug); ``allowed`` the deployment's. A switched stage is read as on only when its switch is
+    ``on`` is the switches the library's own settings turn on (a workspace has only ``faces``, on while the deployment
+    allows it: anything else is a caller bug); ``allowed`` the deployment's. A switched stage is read as on only when its switch is
     in both, and its needs are met. The stored ``preset`` is not trusted: the name comes from the set, so it
     cannot disagree with it after a switch moves on its own.
 
@@ -266,8 +279,8 @@ def stored_choice(
         ChoiceError: ``stored_malformed`` for a document of the wrong shape, ``stage_not_supported``
             or ``missing_dependency`` for a set the kind or the needs table refuse. Never repaired.
     """
-    if kind == 'workspace' and on:
-        msg = 'a workspace has no switches: its choice is read with none on'
+    if kind == 'workspace' and on - {'faces'}:
+        msg = 'a workspace has only the faces switch: its choice is read with no other on'
         raise ValueError(msg)
     name, chosen = stage_choice.stored_stages(FAMILIES[kind], stored, allowed=allowed, on=on)
     return ProcessingChoice(kind, name, chosen)

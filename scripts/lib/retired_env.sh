@@ -45,6 +45,9 @@ RETIRED_REMOVED_ENV=(
     "OP_VIDEO_TRACKER|the video tracker is one profile file; OP_VIDEO_TRACKER_PROFILE names a shipped profile or a file"
     "OP_VIDEO_TRACKER_FEATURE_LEVEL|the video tracker is one profile file; OP_VIDEO_TRACKER_PROFILE names a shipped profile or a file"
     "OP_VIDEO_FACE_TRACKING|the video tracker is one profile file; OP_VIDEO_TRACKER_PROFILE names a shipped profile or a file"
+    "GPU_ID|nothing read it; the per-service GPU ids (FRAME_ENGINE_GPU_ID and the others) place each service"
+    "OP_EMBEDDING_DIM|the vector width is a property of the model and cannot be set"
+    "OP_ENCODER_EMBEDDING_DIM|the vector width is a property of the model and cannot be set"
 )
 
 # Renamed with the same meaning and value (the engine serves the models in process; Triton is gone). Each entry
@@ -60,6 +63,7 @@ RETIRED_RENAMED_ENV=(
     "PUBLIC_TRITON_API_URL|PUBLIC_API_URL"
     "OP_FRAME_ENGINE_REGION_MIB|OP_FRAME_ENGINE_INPUT_MIB"
     "OP_FRAME_ENGINE_TRITON_TIMEOUT_SECONDS|OP_FRAME_ENGINE_CALL_TIMEOUT_SECONDS"
+    "OP_PE_TEXT_TRITON_MODEL|PE_TEXT_MODEL"
     "OP_IDENTITY_TEXT_MAX_MODE|OP_PLATE_TEXT_MAX_MODE"
     "OP_INGEST_PRIMARY_IDENTITY_TEXT|OP_INGEST_PRIMARY_PLATE_TEXT"
     "OP_INGEST_SECONDARY_IDENTITY_TEXT|OP_INGEST_SECONDARY_PLATE_TEXT"
@@ -98,13 +102,25 @@ RETIRED_STRIPPED_ENV=(
     OP_REGION_DETECTION_DETECTOR_OUTPUT
     OP_TRT_BUILD_TARGET
     OP_TRT_WORKSPACE_GB
+    GPU_ID
+    OP_EMBEDDING_DIM
+    OP_ENCODER_EMBEDDING_DIM
 )
 
 # Moved into the app (plan 25 section 4.4): each entry is NAME|where it lives now. The upgrade
 # (migrate_retired_env) copies the uncommented value to .install/settings-import.env, which the installer imports
 # into the database after the migrations (python -m src.services.settings_import), and removes the line from .env.
 # A card that moves a setting adds its names here; src/config/retired_env.py then refuses the name.
-RETIRED_MOVED_ENV=()
+RETIRED_MOVED_ENV=(
+    'OP_SCORES_ENABLED|Project settings > Features > Item scores'
+    'OP_SCORES_SHADOW|Project settings > Features > Item scores'
+    'OP_SEMANTIC_SEARCH_ENABLED|Project settings > Features > Search by meaning'
+    'OP_VIZ_PROJECTION_ENABLED|Project settings > Features > Map of the vectors'
+    'OP_SELECT_DIVERSE_ENABLED|Project settings > Features > Diverse selection'
+    'OP_NEW_CLASS_GENERIC_TERMS|Project settings > Features > Too-general class names'
+    'OP_NEW_CLASS_NON_OBJECT_TERMS|Project settings > Features > Names that are not an object'
+    'OP_PROBE_ACTIONABLE_MIN_CONFIDENCE|Project settings > Features > Confidence to offer the model class'
+)
 
 # Secrets that were environment values: each entry is NAME|secret file under secrets/|the variable that replaces
 # it. The upgrade writes the value to the file (mode 600, never printed) and removes the line from .env.

@@ -56,6 +56,10 @@ OP_INGEST_PRIMARY_DETECTOR_OUTPUT=fused
 OP_INGEST_SECONDARY_DETECTOR_OUTPUT=raw
 OP_TRT_BUILD_TARGET=small
 OP_TRT_WORKSPACE_GB=4
+GPU_ID=0
+OP_EMBEDDING_DIM=512
+OP_ENCODER_EMBEDDING_DIM=1024
+OP_PE_TEXT_TRITON_MODEL=pe_text_v2
 # OP_TRITON_PRELOAD=a-comment-is-left-alone
 """
 
@@ -69,6 +73,7 @@ RENAMED = {
     'PUBLIC_TRITON_API_URL': 'PUBLIC_API_URL',
     'OP_FRAME_ENGINE_REGION_MIB': 'OP_FRAME_ENGINE_INPUT_MIB',
     'OP_FRAME_ENGINE_TRITON_TIMEOUT_SECONDS': 'OP_FRAME_ENGINE_CALL_TIMEOUT_SECONDS',
+    'OP_PE_TEXT_TRITON_MODEL': 'PE_TEXT_MODEL',
 }
 STRIPPED = (
     'OP_TRITON_IMAGE',
@@ -91,6 +96,9 @@ STRIPPED = (
     'OP_INGEST_SECONDARY_DETECTOR_OUTPUT',
     'OP_TRT_BUILD_TARGET',
     'OP_TRT_WORKSPACE_GB',
+    'GPU_ID',
+    'OP_EMBEDDING_DIM',
+    'OP_ENCODER_EMBEDDING_DIM',
 )
 
 
@@ -134,6 +142,7 @@ def test_a_v070_env_is_refused_before_and_clean_after_the_migration(tmp_path: Pa
         assert new in keys
     assert keys['OP_MODEL_PRELOAD'] == 'yolov11_small_trt_end2end,pe_image_encoder'
     assert keys['FRAME_ENGINE_GPU_ID'] == '1'
+    assert keys['PE_TEXT_MODEL'] == 'pe_text_v2'
     for gone in STRIPPED:
         assert gone not in keys
     assert keys['SEGMENTER_GPU_ID'] == '0'

@@ -5,18 +5,16 @@ title: Configuration (basic)
 
 # Configuration: the basics
 
-Deployment configuration is environment variables in `.env`, created from
-`env.template` (`cp env.template .env`, or by `scripts/setup.sh`).
-`env.template` is the authoritative, commented list; this page covers the
-variables most deployments touch. Everything else is on
-[Advanced configuration](./advanced.mdx).
+A fresh install needs very little configuration. The installer writes a short `.env` from
+`env.template` (`cp env.template .env` does the same by hand, and so does `scripts/setup.sh`): 24
+settings in five groups, each with a one-line comment. Every other setting has a safe default and is
+listed, with its default, on the [environment reference](./environment-reference.mdx); change one only
+when you have a reason. Secrets are never values in `.env`: they are files under `secrets/`.
 
-Environment variables describe the **deployment**: ports, GPUs, model
-names, mounts, limits. Anything that belongs to one dataset is not an
-environment variable: classes, keymaps, prompt packs, region profiles, VLM
-endpoint choice and strategy defaults are stored per
-[project](../guides/projects.mdx) and edited through the API. See
-[Where configuration lives](#where-configuration-lives).
+Environment variables describe the **deployment**: ports, GPUs, folders, models. Anything that belongs to
+one dataset is not an environment variable: classes, keymaps, prompt packs, region profiles, VLM
+endpoint choice and strategy defaults are stored per [project](../guides/projects.mdx) and edited
+through the API. See [Where configuration lives](#where-configuration-lives).
 
 :::note[Two readers of `.env`]
 `docker compose` interpolates `.env` into `docker-compose.yml` (ports, GPU
@@ -27,8 +25,7 @@ another.
 :::
 
 :::warning[`OP_*` variables are read at process start]
-Curation routers build their prefix when `src.main` is imported, and
-workers read their settings once at startup. Changing any `OP_*` variable
+Workers read their settings once at startup. Changing any `OP_*` variable
 needs a container **recreate**, not a restart. `./openprocessor start` (or
 `make up` and `make curation-up` in a checkout) recreates every service whose
 configuration changed. For one service, run
@@ -39,124 +36,82 @@ configuration changed. For one service, run
 
 | Layer | Holds | Edited with |
 |---|---|---|
-| `.env` (this page and [Advanced](./advanced.mdx)) | Ports, GPU ids, model names, source mounts, limits, the paths projects are created under | A text editor, then recreate the container |
+| `.env` (this page and the [environment reference](./environment-reference.mdx)) | Ports, GPU ids, folders, model names, limits | A text editor, then recreate the container |
 | Project record | A project's class registry, export root, upload root, bake-off roots and job directories. Fixed when the project is created | `POST /curation/projects` |
 | Project config store (PostgreSQL tables) | Prompt packs, region profiles, the active VLM endpoint, the keymap, strategy defaults, with revisions and rollback | `/curation/projects/{project}/prompt_packs`, `/region_profiles`, `/vlm/endpoints`, `/keymap`, `/settings` |
 | Global config store (deployment-wide documents in PostgreSQL) | The VLM endpoint registry, shared by every project | `/curation/vlm/endpoints` |
 
-A project's paths are resolved once, at creation, from the variables in
-[Projects](./advanced.mdx#projects) and stored in its record. Changing
-those variables later does not move an existing project. There are no
-environment variables for individual index names, the class registry file,
-the export root or the upload root: a project's data is rows in the
-record store, and it owns its own directories.
+There are no environment variables for individual index names, the class registry file, the export
+root or the upload root: a project's data is rows in the record store, and it owns its own directories.
 Details are on [Projects](../guides/projects.mdx) and
 [Settings and config store](../guides/settings-and-config.mdx).
 
-## GPU profile and performance
+## The starter settings
 
-The installer and `scripts/setup.sh` write these keys from the selected GPU
-profile (`minimal`, `small`, `standard` or `full`; see [GPU sizing](../deployment/gpu-sizing.mdx)).
-The profile is applied **when it is chosen**: it sets the frame engine's
-sizes. The API runs 32 uvicorn workers and every service that sets
-`shm_size` uses `8g`, whatever the profile.
+### Install
 
-| Variable | Default | Meaning |
+Written by the installer; change the tiers, footprint and layout with its commands, not by hand.
+
+| Variable | Default | What it does |
 |---|---|---|
-| `GPU_PROFILE` | `standard` | `minimal` (under 12 GB), `small` (12-15 GB), `standard` (16-39 GB), `full` (40 GB+). Read by `./openprocessor gpu plan` and the model setup, not by compose |
-| `GPU_ID` | `0` | GPU the setup scripts measure for the profile |
+| `COMPOSE_PROJECT_NAME` | `openprocessor` | Name of this stack; a second stack on the host needs its own. |
+| `COMPOSE_PROFILES` | unset | The compose profiles of the installed tiers (the installer writes it from OP_TIERS). |
+| `OP_TIERS` | unset | The installed tiers, for example core,cropwright,render; change with the installer's --tiers. |
+| `OP_FOOTPRINT` | `standard` | Host size: tiny, small or standard; change with ./openprocessor footprint set. |
+| `OP_LAYOUT` | `the footprint's own` | Process packaging: home (one app container) or scale; change with ./openprocessor layout set. |
+| `OP_IMAGE_TAG` | `this release` | The release the images come from. |
 
-Choose the profile at install time: pass `--profile NAME` to the installer,
-or run `scripts/setup.sh --profile=NAME --force` in a checkout (`--force`
-rewrites `.env`, keeping your settings). Then check the result with
-`./openprocessor gpu plan`. In a checkout, `./openprocessor profile <name>`
-switches an existing install: it sets
-`GPU_PROFILE` and the frame engine's sizes in `.env`.
+### Network
 
-## GPU ids
+A second stack on the same host needs its own project name and ports; see [Running a second, isolated stack](../getting-started/second-stack.mdx). Sign-in is not hardening for the open internet: bind beyond loopback only on a trusted network or behind a reverse proxy with TLS; see [Security](../deployment/security.mdx).
 
-Read by `docker-compose.yml` directly. Each GPU-using service has its own
-variable; see [GPU sizing](../deployment/gpu-sizing.mdx#gpu-ids).
-
-| Variable | Default | Service |
+| Variable | Default | What it does |
 |---|---|---|
-| `FRAME_ENGINE_GPU_ID` | `0` (a comma list such as `0,2` also runs the PE image encoder on the other cards) | `frame-engine` (GPU decode, prep and every model) |
-| `API_GPU_ID` | `0` | `api` (torch fallbacks, CUDA-side preprocessing) |
-| `EVALUATOR_GPU_ID` | `0` | `curation-evaluator` |
-| `SEGMENTER_GPU_ID` | `0` | `segmenter` |
-| `MEDIA_GPU_ID` | `0` | `media-transcode-worker` (video transcode), `media-remux-worker` (storyboard key frames on NVDEC) and `library-render` (slideshow renders); 0 or 2 on the development host |
-| `VLM_GPU_ID` | `0` | `vlm` |
-| `OP_TRAIN_GPU_ORDER` | `0` | `curation-trainer` (drives both its `device_ids` and its host-to-local id mapping) |
+| `OP_BIND_ADDRESS` | `127.0.0.1` | Address the API and services publish on; keep 127.0.0.1 unless on a trusted network. |
+| `OP_CROPWRIGHT_BIND_ADDRESS` | `follows OP_BIND_ADDRESS` | Address the web app publishes on (a LAN address opens only the web app). |
+| `OP_PUBLIC_URL` | unset | The address people open, an origin such as https://photos.example.test:5184; needed beyond loopback. |
+| `API_PORT` | `4603` | Host port of the API. |
+| `OP_CROPWRIGHT_PORT` | `5184` | Host port of the web app. |
+| `PHONE_UPLOAD_PORT` | `4617` | Host port of the phone upload service. |
 
-## Ports and bind address
+### GPUs
 
-| Variable | Default | Service |
+Each GPU-using service has its own variable; see [GPU sizing](../deployment/gpu-sizing.mdx#gpu-ids).
+
+| Variable | Default | What it does |
 |---|---|---|
-| `API_PORT` | `4603` | API (all endpoints) |
-| `PROMETHEUS_PORT` / `GRAFANA_PORT` / `LOKI_PORT` | `4604` / `4605` / `4606` | Monitoring profile |
-| `DCGM_PORT` | `4610` | DCGM GPU metrics |
-| `MLFLOW_PORT` | `4609` | MLflow (training profile) |
-| `SEGMENTER_PORT` | `4611` | Segmenter (segmenter profile) |
-| `VLM_PORT` | `4612` | In-compose VLM (vlm profile) |
-| `FRAME_ENGINE_METRICS_PORT` | `4613` | The frame engine's Prometheus metrics (its gRPC front is internal) |
-| `FLOWER_PORT` | `4615` | Flower, the Celery monitor (monitoring profile) |
-| `DOCS_PORT` | `4616` | The local docs site (`deploy/compose/docker-compose.docs.yml` overlay) |
-| `OP_BIND_ADDRESS` | `127.0.0.1` | Address every published port binds to. Sign-in is not hardening for the open internet, so set `0.0.0.0` (or a non-loopback address) only on a trusted network or behind a reverse proxy with authentication and TLS; see [Security](../deployment/security.mdx) |
-| `OP_UI_BIND_ADDRESS` | value of `OP_BIND_ADDRESS` | Publish address for only Grafana, Prometheus and MLflow, so LAN browsers can follow the resource links without exposing the frame engine, the VLM or segmenter APIs. Grafana's default login is `admin`/`admin` (set `GF_SECURITY_ADMIN_PASSWORD` first); MLflow and Prometheus have no auth |
+| `FRAME_ENGINE_GPU_ID` | `0` | GPU (nvidia-smi index) that decodes photos and runs the models; 0,2 adds encoder cards. |
+| `API_GPU_ID` | `0` | GPU of the API, the model export and the probe worker. |
+| `MEDIA_GPU_ID` | `0` | GPU of the video transcode, remux and render workers. |
+| `SEGMENTER_GPU_ID` | `0` | GPU of the segmenter (tier segmenter). |
+| `VLM_GPU_ID` | `0` | GPU of the local VLM (tier vlm). |
 
-## Stack isolation
+### Storage
 
-| Variable | Default | Meaning |
+Where your photos are read from and where the product keeps its own files.
+
+| Variable | Default | What it does |
 |---|---|---|
-| `COMPOSE_PROJECT_NAME` | `openprocessor` | Compose project name: container names, network and volumes. Not the same thing as a curation project |
-| `OP_IMAGE_REPO` / `OP_IMAGE_TAG` | published repo / the checkout's `VERSION` | Image names for every built service; give a second clone its own tag |
+| `OP_DATA_DIR` | `Docker volumes` | Host folder for PostgreSQL and Valkey data, on SSD or NVMe. |
+| `OP_SOURCE_ROOT_HOST` | `./data/source` | Host folder of your photos, mounted read-only. |
+| `OP_SOURCE_EXTRA_ROOTS` | unset | More photo folders, alias=/host/folder comma separated. |
+| `OP_STORAGE_URL` | `file:///data/store` | Where originals and derived files are kept: file:///data/store (a Docker volume) or s3://bucket. |
+| `OP_MODEL_CACHE_DIR` | `./cache` | Host folder for downloaded model files, shared by installs. |
 
-See [Running a second, isolated stack](../getting-started/second-stack.mdx).
+### Models
 
-## Logging
+The choices a first install makes about the models.
 
-| Variable | Meaning |
-|---|---|
-| `DEBUG` | `1` for verbose logging |
+| Variable | Default | What it does |
+|---|---|---|
+| `OP_CORE_ENCODER` | `pe` | Image encoder of the library: pe or mobileclip. |
+| `OP_FACES_ENABLED` | `true` | Face models on this server (false: none are installed or run). |
 
-## Core model selection
+## What else you may want
 
-| Variable | Meaning |
-|---|---|
-| `YOLO_MODEL` | Default detector for `/detect` and `/analyze`, e.g. `yolo26_small_trt` (any request can still pass `model_name`) |
-
-The other model names (`FACE_DETECT_MODEL`, `ARCFACE_MODEL`,
-`CLIP_*_MODEL`, `OCR_*_MODEL`, `PE_*_MODEL`) are on
-[Advanced configuration](./advanced.mdx#model-names).
-
-## The minimum for curation
-
-Everything curation-related is optional, and unset variables fall back to
-the defaults in `CurationConfig.from_env()`. These are the ones a first
-curation deployment actually sets:
-
-| Variable | Why |
-|---|---|
-| `OP_INGEST_PRIMARY_DETECTOR_MODEL` | **Required for ingest** (it `503`s without one): the end2end model that proposes items, e.g. `yolov11_small_trt_end2end` |
-| `OP_INGEST_PRIMARY_CLASS_IDS` | Retired and ignored with a warning. Narrow ingest per project with the ingest policy instead |
-| `OP_INGEST_PRIMARY_ASSIGNS_CLASS` | `false` (default): detections are unlabeled proposals. `true` only if the detector was trained on your class registry |
-| `OP_SOURCE_ROOT_HOST` | Host directory mounted read-only at `/data/source` in four services: `api`, `curation-detection-worker`, `curation-auto-label-worker` and `curation-assist-loop-worker`. A source checkout defaults to `./data/source`; the installer writes `./data`. Without the worker mounts thumbnails 404 and the VLM stage labels nothing. Recreate all four after changing it with `./openprocessor start` (or `make up && make curation-up` in a checkout); `./openprocessor restart` does not re-read `.env`. Paths you pass to ingest are container paths under `/data/source`; more roots: [Ingest a large folder](../guides/ingest-large-folder.mdx#a-second-share) |
-| `OP_MODEL_CACHE_DIR` | One host folder for the downloaded model files: the Hugging Face hub cache (`<dir>/huggingface`), the vLLM cache (`<dir>/vllm`) and the source weights (`<dir>/pytorch_models`). Default `./cache`. Installs that name the same folder share one copy, and it can be on a NAS; the built engines (`./models`) and the data stay per install. The installer sets it with `--model-cache DIR`; see [Library, projects, or both](../getting-started/installer.mdx#library-projects-or-both) |
-| `OP_VLM_URL`, `OP_VLM_MODEL` | An OpenAI-compatible `/v1/chat/completions` endpoint. This defines the built-in `env` VLM endpoint, which a project uses only after it activates it; `OP_VLM_MODEL` is required whenever `OP_VLM_URL` is set. More endpoints are registered through the API; see [VLM selection](../guides/vlm-selection.mdx). The built-in endpoint's key, if it needs one, is the file `secrets/vlm/env_endpoint` |
-| `OP_SEGMENTER_URL` | e.g. `http://segmenter:8000`; empty makes the cascade's segmenter leg a clean no-op |
-| `secrets/huggingface/token` | A file, not a variable: needed by the segmenter (gated SAM 3 weights) and for gated VLM weights |
-| `OP_SEMANTIC_SEARCH_ENABLED` | Text search, on by default (set `0` to turn it off) |
-| `OP_SCORES_ENABLED`, `OP_SELECT_DIVERSE_ENABLED`, `OP_VIZ_PROJECTION_ENABLED` | Feature flags, off by default (set to `1`) |
-| `OP_MLFLOW_PUBLIC_URL` | Browser-reachable MLflow URL, so served run links work |
-
-Classes are not set here. Each project has its own class registry, created
-empty; add classes with `POST /curation/projects/{project}/classes` (see the
-[Quick start](../getting-started/quick-start.mdx)) or import a labeled
-dataset.
-
-Region detection profiles, prompt packs and the active VLM are stored per
-project and managed through the API, not through `.env`. The
-`OP_REGION_PROFILE_PATH` and `OP_PROMPT_PACK_PATH` variables only supply
-the deployment default a project uses until it activates its own; see
-[Advanced configuration](./advanced.mdx#region-detection-profile).
-Clustering and training knobs are there too.
+* VLM endpoints, prompt packs and region profiles are stored per project; see
+  [VLM selection](../guides/vlm-selection.mdx) and [Settings and config store](../guides/settings-and-config.mdx).
+* The ingest detector: a project's active ingest profile decides it; the deployment default is on the
+  [environment reference](./environment-reference.mdx).
+* The GPU profile (`GPU_PROFILE`) is chosen at install time with `--profile NAME`, or in a checkout with
+  `./openprocessor profile <name>`; check it with `./openprocessor gpu plan` ([GPU sizing](../deployment/gpu-sizing.mdx)).

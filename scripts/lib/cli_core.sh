@@ -596,6 +596,13 @@ Face data (OP_FACES_ENABLED):
                       record, person id and name; --yes needs OP_FACES_ENABLED=false first
                       (the library workers must be running)
 
+Storage:
+  storage move --to s3://<bucket> [--storage-endpoint URL] [--storage-region REGION]
+               [--storage-access-key-id-file PATH --storage-secret-key-file PATH] [--dry-run] [--yes]
+                      Move the local file store into a bucket: without --yes only counts the
+                      files and checks the bucket; with --yes stops the stack, copies, verifies
+                      every file by SHA-256, switches .env and starts the stack again
+
 Recognized text:
   ocr purge [--dry-run] [--yes]
                       Report (default, or --dry-run) or delete (--yes) every recognized text

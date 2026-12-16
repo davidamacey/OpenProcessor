@@ -85,7 +85,6 @@ RECORD_CROP_FOR: dict[tuple[str, str], int] = {
     # that need the item the VLM and the probe have an opinion on, and the geometry routes (their own item).
     ('GET', '/crops/{crop_id}/history'): 3,
     ('PUT', '/crops/{crop_id}/label'): 2,
-    ('DELETE', '/crops/{crop_id}/label'): 3,
     ('POST', '/crops/{crop_id}/label/undo'): 3,
     ('POST', '/crops/{crop_id}/discard'): 3,
     ('PATCH', '/crops/{crop_id}/geometry'): GEOMETRY_ITEM,
@@ -180,13 +179,6 @@ UNREACHED_OK: dict[tuple[str, str], str] = {
     ),
 }
 
-# Mutating routes the sweep runs before the other writes, and why. The UMAP refit reads the residual
-# pool of the record (items nobody has settled, with a vector) and refuses a pool under the clustering
-# floor; the label and review writes settle most of the seeded pool, so it runs while the pool is whole.
-WRITES_FIRST: dict[tuple[str, str], str] = {
-    ('POST', '/cluster/umap/rebuild'): 'needs the whole seeded residual pool (32 items at least)',
-}
-
 # Mutating routes that write nothing by design (read-only work under POST,
 # or an event with no data write), and why. Every other mutating route must
 # really write in the sweep.
@@ -217,10 +209,6 @@ NO_WRITE: dict[tuple[str, str], str] = {
         'POST',
         '/ingest/objects',
     ): 'the sweep names a bucket outside OP_S3_ALLOWED, so it is refused first (422)',
-    (
-        'POST',
-        '/ingest/objects/presign',
-    ): 'the sweep names a bucket outside OP_S3_ALLOWED (422); it writes nothing',
     ('POST', '/uploads/direct'): (
         'the sweep sends no files (422) and has no bucket store; signing writes no row or file '
         '(covered in tests/curation/test_direct_upload_sign.py)'

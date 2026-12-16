@@ -5,8 +5,6 @@ The request carries references; the Rust front fetches each object into the land
 in the project's store and the one ingest flow reads it by key (the flow is
 :mod:`src.services.curation.object_ingest`; this module validates and serializes). An object
 whose exact reference is already stored is answered ``duplicate`` without a download.
-``/ingest/objects/presign`` turns a stored reference into a time-limited download URL of the
-original.
 
 Which buckets and prefixes may be read is deployment configuration (``OP_S3_ALLOWED``;
 empty means off); credentials never travel in a request.
@@ -14,31 +12,22 @@ empty means off); credentials never travel in a request.
 
 from __future__ import annotations
 
-import asyncio
-
 from fastapi import HTTPException
 
 from src.config import get_curation_config
 from src.core.disk_space import DISK_GUARD
-from src.routers._errors import server_error
 from src.routers.curation._api_error import api_error, s3_refused
 from src.routers.curation._common import RegistryDep, router
 from src.routers.curation._common_models import (
     CurationBatchIngestResponse as _BatchIngestResponse,
     object_outcome_response,
 )
-from src.routers.curation._ingest_objects_models import (
-    IngestObjectsRequest,
-    ObjectPresignRequest,
-    ObjectPresignResponse,
-)
+from src.routers.curation._ingest_objects_models import IngestObjectsRequest
 from src.services.curation.bulk_ingest.object_store import (
     ObjectRef,
-    ObjectStoreError,
     S3Config,
     S3NotAllowedError,
     S3NotConfiguredError,
-    get_object_store,
 )
 from src.services.curation.ingest_service_factory import get_ingest_service
 from src.services.curation.object_ingest import ingest_objects
@@ -94,20 +83,3 @@ async def curation_ingest_objects(
         run_id=body.ingest_run_id,
     )
     return object_outcome_response(outcome)
-
-
-@router.post('/ingest/objects/presign', response_model=ObjectPresignResponse)
-async def curation_presign_object(body: ObjectPresignRequest) -> ObjectPresignResponse:
-    """A time-limited URL of the original behind a stored object reference. The
-    reference must lie inside ``OP_S3_ALLOWED``; the API never proxies the bytes."""
-    s3 = _s3_config()
-    try:
-        ref = ObjectRef.parse(body.source_identifier)
-    except ValueError as exc:
-        raise api_error(422, 's3_not_allowed', str(exc)) from None
-    _check_allowed(s3, ref.bucket, ref.key)
-    try:
-        url = await asyncio.to_thread(get_object_store().presign, ref, body.expires_in)
-    except ObjectStoreError as exc:
-        raise server_error(502, 'object store request failed', exc) from None
-    return ObjectPresignResponse(url=url, expires_in=body.expires_in)

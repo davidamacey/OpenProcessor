@@ -94,7 +94,7 @@ async def uploaded(body: UploadedRequest, registry: RegistryDep) -> UploadedAnsw
     photo in index order. 503 with ``Retry-After`` when the engine or the database cannot take it.
 
     A call with ``options`` is a core upload (the front's ``/ingest`` routes): the project must be
-    ``core``; the recipe follows the options and the answer also carries what the core wire needs."""
+    ``core``; the recipe follows the call's ``stages`` and the answer also carries what the core wire needs."""
     if body.options is None:
         result = await ingest_uploaded(body, registry=registry)
         return UploadedAnswer(**batch_response(result, []).model_dump())
@@ -102,7 +102,7 @@ async def uploaded(body: UploadedRequest, registry: RegistryDep) -> UploadedAnsw
         raise RequestRejectedError(
             status_code=422, detail='options belong to the core library; this project is not it'
         )
-    recipe = await core.recipe_of(body.options)
+    recipe = await core.recipe_of(body.options, body.stages)
     result = await ingest_uploaded(
         body,
         registry=registry,

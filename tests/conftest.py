@@ -152,6 +152,9 @@ def _counter_watch_per_test(request: pytest.FixtureRequest) -> Iterator[None]:
         library_settings = sys.modules.get('src.services.library.settings')
         if library_settings is not None:
             library_settings._VALUES_CACHE.clear()
+        features = sys.modules.get('src.services.curation.project_features')
+        if features is not None:
+            features._CACHE.clear()
 
     def _no_database(_names: object) -> dict[str, int]:
         msg = 'no database in an offline test'
@@ -164,6 +167,19 @@ def _counter_watch_per_test(request: pytest.FixtureRequest) -> Iterator[None]:
     yield
     install_watch(None)
     _clear()
+
+
+@pytest.fixture(autouse=True)
+def _default_project_features(
+    request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A test with no database reads the defaults as the features of its bound project; a ``db`` test reads its own
+    database. A test that changes a feature calls ``fixtures.project_features.serve_features``."""
+    if request.node.get_closest_marker('db') is not None:
+        return
+    from fixtures.project_features import serve_features
+
+    serve_features(monkeypatch)
 
 
 @pytest.fixture(autouse=True)

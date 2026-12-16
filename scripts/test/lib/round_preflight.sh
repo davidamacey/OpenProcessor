@@ -130,6 +130,16 @@ pf_phone_refs() {
     fi
 }
 
+# The wheel example's two photo sets, fetched by `make sample-coco-cars-train`, must be in the folder the tier mounts.
+pf_wheel_inputs() {
+    tier_selected example-wheel || return 0
+    local dir
+    dir=$(input_value OP_EXAMPLE_COCO_CARS_DIR)
+    [[ -z $dir || $dir != /* ]] && return 0
+    [[ -d $dir/train/images && -d $dir/heldout/images ]] \
+        || pf_fail "OP_EXAMPLE_COCO_CARS_DIR ($dir) has no train/images and heldout/images (make sample-coco-cars-train)"
+}
+
 pf_disk() {
     local floor=${ROUND_MIN_FREE_GB:-250} root_floor=${ROUND_MIN_FREE_ROOT_GB:-15} free
     mkdir -p "$(dirname "$OUT")" 2> /dev/null || true
@@ -335,6 +345,7 @@ preflight() {
     pf_tools
     pf_inputs
     pf_phone_refs
+    pf_wheel_inputs
     pf_disk
     pf_secrets_dir
     pf_link_shared

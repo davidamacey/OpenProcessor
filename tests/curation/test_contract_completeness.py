@@ -47,9 +47,11 @@ def test_every_filter_a_tab_serves_has_a_spec(tab: str) -> None:
 
 
 def test_no_spec_is_orphaned() -> None:
-    served = set(review_tabs.COMMON_FILTERS) | {
-        f for extra in review_tabs.TAB_EXTRA_FILTERS.values() for f in extra
-    }
+    served = (
+        set(review_tabs.COMMON_FILTERS)
+        | {f for extra in review_tabs.TAB_EXTRA_FILTERS.values() for f in extra}
+        | set(review_tabs.FACE_FILTERS)
+    )
     assert set(FILTER_SPECS) == served
 
 

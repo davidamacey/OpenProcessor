@@ -104,8 +104,12 @@ def test_no_field_is_answered_twice() -> None:
 
 
 def test_the_samples_cover_every_field() -> None:
-    # resolved before they build: tests/storage/test_box_row_statements.py, test_item_text_filter.py
-    resolved_text = {'region_text', 'region_text_match', 'item_text'}
+    # resolved before they build: tests/storage/test_box_row_statements.py, test_item_text_filter.py; the face fields
+    # need a scope that serves faces: tests/storage/test_item_filter_faces.py
+    resolved_text = {
+        'region_text', 'region_text_match', 'item_text',
+        'face_eyes', 'face_smiling', 'min_face_sharpness',
+    }  # fmt: skip
     assert set(CORE_SAMPLES) | set(PENDING_SAMPLES) | resolved_text == set(ItemFilter.model_fields)
 
 

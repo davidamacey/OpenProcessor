@@ -1,7 +1,7 @@
 """``POST /curation/projects/{project}/search/image``: semantic search by a picture.
 
 The sibling of ``search.py``'s text and similar routes: same filters, default exclusions and
-page, gated by the same ``OP_SEMANTIC_SEARCH_ENABLED`` flag. The query is an uploaded picture
+page, gated by the same ``semantic_search`` feature of the project. The query is an uploaded picture
 (or an ``image_id`` already in the project), optionally cut to a normalized ``box``.
 """
 
@@ -67,7 +67,7 @@ async def search_image(
     ``semantic_score`` is the similarity to the picture; with ``target=box`` each item also
     carries ``matched_box_id``. Nothing is stored.
     """
-    require_search_enabled()
+    await require_search_enabled()
 
     if (image is None) == (image_id is None):
         raise rejection(400, 'invalid_request', 'send exactly one of image and image_id')

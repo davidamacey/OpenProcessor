@@ -47,7 +47,15 @@ from src.domain import frame_engine_outputs as engine_out, frame_engine_wire as 
 from src.domain.content_ref import PhotoFile
 from src.domain.decode_route import UNREADABLE_PICTURE_STATUSES
 from src.domain.frame_engine_line_reader import LineReaderSpec
-from src.domain.processing_plan import BRANCHES, Branch, PlanRequest, RouteKey, resolve, unmet_need
+from src.domain.processing_plan import (
+    BRANCHES,
+    Branch,
+    PlanRequest,
+    ResolvedPlan,
+    RouteKey,
+    resolve,
+    unmet_need,
+)
 from src.domain.raw_formats import PREVIEW_UNREADABLE
 from src.domain.suppression import SuppressionSettings
 from src.services.core_encoder import CoreEncoder, EncoderUse, install_encoder
@@ -62,12 +70,14 @@ from src.services.curation.raw_preview import (
 from src.services.engine_faces import FACE_CONFIDENCE, face_result, face_spec
 from src.services.models.model_control import ModelControlService
 from src.services.near_duplicates.candidates import unit_rows
+from src.utils import class_names
 from src.utils.affine import format_detections_from_triton, inverse_letterbox_coords
+from src.utils.class_names import normalize_class_name
 from src.utils.upstream_errors import UpstreamError
 
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Callable, Mapping, Sequence
 
     from src.clients.model_pool import AsyncModelPool
 
@@ -163,6 +173,11 @@ class Engine:
             return None
         return state[1] or state[0]
 
+    def not_run(self, branch: str) -> bool:
+        """True when the engine skipped ``branch`` because its ``if_detected`` condition did not hold."""
+        state = self.answer.branches.get(branch)
+        return state is not None and state[0] == 'not_run'
+
     def require(self, *branches: str) -> None:
         """Raise when a requested branch failed: a failed stage is never an empty result."""
         for branch in branches:
@@ -231,12 +246,14 @@ def engine_plan(
     crop_embed: wire.CropEmbedSpec | None = None,
     encoder: CoreEncoder | None = None,
     pose: wire.PoseSpec | None = None,
+    if_detected: Mapping[str, tuple[int, ...]] | None = None,
 ) -> wire.EnginePlan:
     """The plan for ``branches`` (names of :data:`src.domain.processing_plan.BRANCHES`), each with the
     spec this deployment runs it at. The frame and crop encoders are ``encoder``'s (a library's own),
     the core routes' when ``None``; ``crop_embed`` overrides the crop spec (the search by picture
     passes the bound project's); ``pose`` is the key-point model of the ``pose`` branch
-    (:func:`pose_spec`).
+    (:func:`pose_spec`); ``if_detected`` maps a conditional branch to the detector class ids it waits
+    for (:func:`condition_ids`).
 
     Raises:
         ValueError: a branch the engine does not build, a missing dependency (``embed_crops``
@@ -267,6 +284,7 @@ def engine_plan(
         faces=face_spec(face_confidence, face_regions) if 'faces' in chosen else None,
         ocr=ocr_spec() if 'ocr' in chosen else None,
         pose=pose if 'pose' in chosen else None,
+        if_detected=dict(if_detected or {}),
     )
 
 
@@ -789,91 +807,183 @@ async def extract_text(
         return ocr_failure_result('OCR inference failed', 'inference')
 
 
+class UnknownClassError(ValueError):
+    """An ``if_detected`` class name the detector has no label for (a 422 ``unknown_class``)."""
+
+    def __init__(self, name: str) -> None:
+        self.name = name
+        super().__init__(f'unknown_class: {name}')
+
+
+def condition_ids(
+    model: str, if_detected: Mapping[Branch, tuple[str, ...]]
+) -> dict[str, tuple[int, ...]]:
+    """The class ids of ``model`` that each ``if_detected`` condition names: class identity is the
+    name (:func:`normalize_class_name`), every id carrying a name counts.
+
+    Raises:
+        UnknownClassError: a name the detector has no label for.
+    """
+    ids_of: dict[str, list[int]] = {}
+    for class_id, label in class_names.get_class_names(model).items():
+        ids_of.setdefault(normalize_class_name(label), []).append(class_id)
+    out: dict[str, tuple[int, ...]] = {}
+    for branch, names in if_detected.items():
+        ids: set[int] = set()
+        for name in names:
+            if name not in ids_of:
+                raise UnknownClassError(name)
+            ids.update(ids_of[name])
+        out[branch] = tuple(sorted(ids))
+    return out
+
+
+async def check_plan(route: RouteKey, requested: PlanRequest | None) -> ResolvedPlan:
+    """The plan ``route`` runs for ``requested`` (``None``: its default), with its ``if_detected``
+    names checked against the default detector: what a route verifies once before it runs images.
+
+    Raises:
+        PlanError: the branches are not a plan of ``route``.
+        UnknownClassError: a condition names a class the detector does not have.
+    """
+    resolved = resolve(route, requested, faces_enabled=faces_enabled())
+    if resolved.if_detected:
+        condition_ids((await default_detector()).model, resolved.if_detected)
+    return resolved
+
+
 @dataclass(frozen=True)
 class CoreProducts:
-    """What one engine call gave for ``/analyze`` or a core ingest: each part is ``None`` when it
-    was not asked for. A face or text stage that failed does not drop the others: its reason is in
-    ``faces_error`` or its ``ocr`` is an ``error`` result."""
+    """What one engine call gave for ``/analyze``: each part is ``None`` when its branch was not in
+    the plan, was skipped or failed. ``plan`` is what was asked; ``skipped`` holds the branches whose
+    ``if_detected`` condition did not hold (not a failure); ``failed`` maps each failed branch to its
+    reason: one failed branch never drops the others."""
 
     width: int
     height: int
+    plan: ResolvedPlan
     detection: dict[str, Any] | None = None
     frame: np.ndarray | None = None
     faces: dict[str, Any] | None = None
-    faces_error: str | None = None
     ocr: dict[str, Any] | None = None
+    failed: Mapping[str, str] = dataclasses.field(default_factory=dict)
+    skipped: frozenset[str] = frozenset()
     engine_ms: float = 0.0
+
+
+def _attempt[T](failed: dict[str, str], branch: str, make: Callable[[], T]) -> T | None:
+    """``make()``, or ``None`` with the reason in ``failed[branch]`` when the engine reported the
+    branch failed."""
+    try:
+        return make()
+    except UpstreamError as exc:
+        failed[branch] = exc.reason
+        return None
+
+
+def _faces_and_vectors(
+    eng: Engine, failed: dict[str, str], *, embed: bool
+) -> dict[str, Any] | None:
+    """The faces, with their vectors when ``face_embed`` ran: a failed vector branch leaves the
+    faces, a failed ``faces`` branch fails both."""
+    try:
+        return face_result(eng, embedded=embed)
+    except UpstreamError as exc:
+        if exc.reason == 'face_embed_failed':
+            failed['face_embed'] = exc.reason
+            return _attempt(failed, 'faces', lambda: face_result(eng, embedded=False))
+        failed['faces'] = exc.reason
+        if embed:
+            failed['face_embed'] = exc.reason
+        return None
 
 
 async def core_products(
     photo: Photo,
     route: RouteKey,
+    requested: PlanRequest | None,
     *,
-    detect: bool = True,
-    frame: bool = False,
-    crops: bool = False,
-    faces: bool = False,
-    face_embed: bool = False,
-    ocr: bool = False,
     face_confidence: float = FACE_CONFIDENCE,
     ocr_filter: tuple[float, float] = (0.5, 0.8),
 ) -> CoreProducts:
-    """One engine call for ``/analyze`` (``analyze``, ``analyze_batch``) with the branches asked for, planned by
-    :func:`src.domain.processing_plan.resolve` (so a route cannot ask for a branch it may not run).
+    """One engine call for ``/analyze`` (``analyze``, ``analyze_batch``) running exactly the branches of
+    ``requested`` (``None``: the route's default), planned by :func:`src.domain.processing_plan.resolve`
+    (so a route cannot ask for a branch it may not run) with no branch added.
 
     Args:
         photo: the client's bytes, or a file the engine reads by its key.
-        crops: a crop vector per detection (needs ``detect``).
-        face_embed: a vector per face (needs ``faces``).
         ocr_filter: ``(min_det_score, min_rec_score)`` the text lines must reach.
 
     Raises:
         PlanError: the branches are not a plan of ``route``.
+        UnknownClassError: a condition names a class the detector does not have.
+        RequestRejectedError: 502 when every branch of the plan failed.
         EngineUnavailableError: the engine is down or busy (503).
         ImageRejectedError: the engine cannot decode the picture.
-        UpstreamError: a detector or encoder branch failed.
     """
-    asked: list[str] = [
-        name
-        for name, on in (
-            ('detect', detect),
-            ('embed_frame', frame),
-            ('embed_crops', crops),
-            ('faces', faces),
-            ('face_embed', face_embed),
-            ('ocr', ocr),
-        )
-        if on
-    ]
-    resolved = resolve(route, PlanRequest(asked), faces_enabled=faces_enabled())
+    from src.core.exceptions import RequestRejectedError  # src.core imports this package
+
+    resolved = resolve(route, requested, faces_enabled=faces_enabled())
+    runs = resolved.runs
+    detector = await default_detector() if runs('detect') else None
     plan = engine_plan(
         resolved.branches,
-        detector=await default_detector() if detect else None,
+        detector=detector,
         face_confidence=face_confidence,
+        if_detected=condition_ids(detector.model, resolved.if_detected)
+        if detector is not None
+        else None,
     )
     started = time.perf_counter()
     eng = await run(photo, plan, deadline_s=REQUEST_DEADLINE_S)
     engine_ms = (time.perf_counter() - started) * 1000
-    detection = detection_result(eng, with_crops=crops) if detect else None
-    vector = frame_vector(eng) if frame else None
-    faces_out: dict[str, Any] | None = None
-    faces_error: str | None = None
-    if faces:
-        try:
-            faces_out = face_result(eng, embedded=face_embed)
-        except UpstreamError as exc:
-            faces_out, faces_error = {'num_faces': 0}, exc.reason
-    ocr_out: dict[str, Any] | None = None
-    if ocr:
-        try:
-            ocr_out = ocr_result(
+    failed: dict[str, str] = {}
+    skipped = {branch for branch in resolved.branches if eng.not_run(branch)}
+    if 'faces' in skipped and runs('face_embed'):
+        skipped.add('face_embed')
+
+    def ran(branch: Branch) -> bool:
+        return runs(branch) and branch not in skipped
+
+    detection = _attempt(failed, 'detect', lambda: detection_result(eng)) if ran('detect') else None
+    if ran('embed_crops'):
+        if detection is None:
+            failed['embed_crops'] = 'detect_failed'
+        elif not detection['num_dets']:
+            detection['box_embeddings'] = np.empty((0, _use('crop').width), np.float32)
+        elif (crops := _attempt(failed, 'embed_crops', lambda: crop_vectors(eng))) is not None:
+            detection['box_embeddings'] = crops
+    vector = (
+        _attempt(failed, 'embed_frame', lambda: frame_vector(eng)) if ran('embed_frame') else None
+    )
+    faces_out = _faces_and_vectors(eng, failed, embed=ran('face_embed')) if ran('faces') else None
+    ocr_out = (
+        _attempt(
+            failed,
+            'ocr',
+            lambda: ocr_result(
                 eng,
                 filter_by_score=True,
                 min_det_score=ocr_filter[0],
                 min_rec_score=ocr_filter[1],
-            )
-        except UpstreamError:
-            ocr_out = ocr_failure_result('OCR inference failed', 'inference')
+            ),
+        )
+        if ran('ocr')
+        else None
+    )
+    if failed and len(failed) + len(skipped) == len(resolved.branches):
+        raise RequestRejectedError(
+            502, {'error': 'all_branches_failed', 'branches': dict(sorted(failed.items()))}
+        )
     return CoreProducts(
-        eng.width, eng.height, detection, vector, faces_out, faces_error, ocr_out, engine_ms
+        eng.width,
+        eng.height,
+        resolved,
+        detection,
+        vector,
+        faces_out,
+        ocr_out,
+        failed,
+        frozenset(skipped),
+        engine_ms,
     )

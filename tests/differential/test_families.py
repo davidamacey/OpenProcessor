@@ -104,10 +104,8 @@ def test_a_family_of_a_contract_that_is_not_present_is_not_called_dead() -> None
 
 
 # core.json is written by another lane and was not in the tree when these families were built. The
-# paths below are the "Inference API" prefixes of CLAUDE.md (the /v1 twins exist for every one but two,
-# which `app.openapi()` shows); when core.json is present the first test above covers its real
-# operations, and this one stays as a guard for the prefixes themselves.
-NO_V1_TWIN = {'/jobs', '/health'}
+# paths below are the "Inference API" prefixes of CLAUDE.md; when core.json is present the first test
+# above covers its real operations, and this one stays as a guard for the prefixes themselves.
 CORE_PREFIXES = {
     '/detect': 'core_inference',
     '/faces': 'core_inference',
@@ -126,8 +124,7 @@ CORE_PREFIXES = {
 
 
 @pytest.mark.parametrize('prefix', sorted(CORE_PREFIXES))
-def test_the_core_route_prefixes_and_their_v1_twins_have_a_family(prefix: str) -> None:
+def test_the_core_route_prefixes_have_a_family(prefix: str) -> None:
     families = fam.load_families()
-    twins = () if prefix in NO_V1_TWIN else (f'/v1{prefix}', f'/v1{prefix}/x')
-    for path in (prefix, f'{prefix}/x', *twins):
+    for path in (prefix, f'{prefix}/x'):
         assert fam.assign(op('POST', path, 'core'), families).name == CORE_PREFIXES[prefix], path

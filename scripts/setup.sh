@@ -298,7 +298,7 @@ generate_configs_step() {
 
     # Generate .env file (G-04: never overwrites an existing one unless
     # --force was passed)
-    generate_env_file "$SELECTED_PROFILE" "$GPU_ID" "$FORCE_ENV"
+    generate_env_file "$SELECTED_PROFILE" "$FORCE_ENV"
 
     log_success "Configuration generated"
 }

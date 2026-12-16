@@ -37,3 +37,11 @@ async def test_face_references_are_read_by_the_primary_key(library) -> None:
     keys = some(conn, project, 'face_key', 'faces', 20)
     st = await captured(lambda s: faces.face_refs(s, keys), project)
     check(conn, st, project, never_scanned=('faces',), indexes=('pk_faces',), count=1)
+
+
+async def test_the_faces_of_photos_are_deleted_through_the_photo_key_index(library) -> None:
+    """A workspace's edited photo replaces its faces (card F7a): the keys are found by ``ix_faces_photo_key``, held in key order and deleted by key."""
+    conn, project = library
+    keys = some(conn, project, 'photo_key', 'photos', 20)
+    st = await captured(lambda s: faces.delete_faces_of_photos(s, project, keys), project)
+    check(conn, st, project, never_scanned=('faces',), indexes=('ix_faces_photo_key',))

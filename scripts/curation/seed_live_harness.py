@@ -52,6 +52,7 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from scripts.curation.harness_store_guard import refusal_message, stale_project_folders
+from src.clients.pe_encoder import PE_EMBEDDING_DIM
 from src.clients.photo_path_keys import file_key
 from src.config.project_context import current_project_key
 from src.config.region_state import RegionStatus
@@ -702,13 +703,11 @@ def empty_folder(folder: Path) -> None:
 
 
 async def _seed(args: argparse.Namespace) -> int:
-    from src.config import get_curation_config
     from src.services.classes.registry import get_class_registry
 
     async with async_session_factory()() as session:
         await require_harness_database(session)
     await require_store_matches_database(Path(args.data_root) / 'store' / 'projects')
-    cfg = get_curation_config()
     if args.wipe:
         for sub in ('projects', 'state'):
             empty_folder(Path(args.data_root) / sub)
@@ -734,7 +733,7 @@ async def _seed(args: argparse.Namespace) -> int:
     print(f'images: {len(image_docs)} jpegs')
 
     # 3. Item docs.
-    item_docs = _build_items(cfg.encoder_embedding_dim, image_docs, registry_ids)
+    item_docs = _build_items(PE_EMBEDDING_DIM, image_docs, registry_ids)
     stored = await _write_record(image_docs, item_docs, registry_ids)
     print(f'items: {len(item_docs)} objects, {stored} stored now, in the record')
 

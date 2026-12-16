@@ -35,6 +35,7 @@ import httpx
 from PIL import Image
 from prometheus_client.parser import text_string_to_metric_families
 
+from scripts.bench.api_shape import Work, analyze_form
 from scripts.lib import api_auth
 from scripts.research.bench3 import format_bars, paths
 
@@ -54,13 +55,8 @@ def analyze(client: httpx.Client, photo: Path) -> dict[str, Any]:
     """Level 1: ``POST /analyze`` with the card's query; the stack's own class index is never read."""
     done = client.post(
         '/analyze',
-        params={
-            'include_embedding': 'true',
-            'include_face_embeddings': 'true',
-            'enable_ocr': 'true',
-            'confidence': CONFIDENCE,
-            'face_confidence': FACE_CONFIDENCE,
-        },
+        params={'confidence': CONFIDENCE, 'face_confidence': FACE_CONFIDENCE},
+        data=analyze_form('0.8', Work(crop_vectors=True, face_vectors=True, ocr=True)),
         files={'image': (photo.name, photo.read_bytes())},
     )
     if done.status_code != 200:

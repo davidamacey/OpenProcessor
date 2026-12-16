@@ -2,8 +2,7 @@
 ``GET /config/vocabulary`` ``model_choices``.
 
 Each row is built from the live source it describes (the Triton index, the
-promoted list, the active profile, the ingest env, the endpoint registry,
-the curation config's embedding dimensions), never from a constant, so the
+promoted list, the active profile, the ingest env, the endpoint registry), never from a constant, so the
 UI renders one table and never hardcodes a role. ``settable`` rows say how
 to change them (``settable_via``); the rest say why not (``reason``).
 """
@@ -12,7 +11,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from src.config import get_curation_config
+from src.clients.pe_encoder import PE_EMBEDDING_DIM
 from src.config.env import env_optional_str, env_str
 from src.config.faces import faces_enabled
 from src.config.settings import TritonModelConfig
@@ -180,7 +179,6 @@ def build_model_choices(
     from src.services.detection.profile_registry import get_active_region_profile
     from src.services.training.profiles import get_profiles
 
-    config = get_curation_config()
     profile = get_active_region_profile()
     ingest = project_ingest_profiles()
     primary, *later = ingest.detectors
@@ -237,7 +235,7 @@ def build_model_choices(
             'deployment',
             TritonModelConfig.PE_CROP_MODEL,
             settable=False,
-            dims=config.encoder_embedding_dim,
+            dims=PE_EMBEDDING_DIM,
             reason=(
                 'Changing it changes the vector size, so every photo would have to be '
                 'indexed and clustered again. This cannot be changed here.'
@@ -249,7 +247,7 @@ def build_model_choices(
             'deployment',
             TritonModelConfig.CLIP_IMAGE_MODEL,
             settable=False,
-            dims=config.embedding_dim,
+            dims=TritonModelConfig.CLIP_EMBEDDING_DIM,
             reason=(
                 'Changing it changes the vector size, so every photo would have to be '
                 'indexed again. This cannot be changed here.'
