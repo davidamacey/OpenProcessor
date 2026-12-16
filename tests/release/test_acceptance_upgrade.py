@@ -40,6 +40,8 @@ NOTE = '0.8.0 upgrade: "output": "raw" removed from detector 2; the detector now
 OLD_ENV = (
     'OP_FOOTPRINT=tiny\nOP_TRITON_PRELOAD=yolov11_small_trt_end2end,acc_legacy_up,acc_legacy_pr,acc_legacy_gone\n'
     'OP_INGEST_SECONDARY_DETECTOR_OUTPUT=fused\nOP_TRT_WORKSPACE_GB=8\nOP_REGION_DETECTION_IDENTITY_TEXT=true\n'
+    'OP_SMTP_HOST=smtp.acceptance.test\nOP_PASSWORD_MIN_LENGTH=12\nOP_SCORES_ENABLED=true\n'
+    'OP_VLM_API_KEY=acceptance-secret-value-never-printed\nOP_STOP_GRACE_JOBS=75\n'
 )
 
 
@@ -51,10 +53,16 @@ convert() {{ touch models/$1/1/model.json models/$1/1/model.safetensors; }}
 has_source() {{ [[ -f cache/pytorch_models/$1.pt ]]; }}
 case "$1" in
   upgrade)
-    [[ -n "$FAKE_UPGRADE_LOSES" && "$FAKE_UPGRADE_LOSES" == env ]] || cp -p .env .env.pre-0.8.0
+    [[ -n "$FAKE_UPGRADE_LOSES" && "$FAKE_UPGRADE_LOSES" == env ]] || {{ cp -p .env .env.pre-0.8.0; chmod 600 .env.pre-0.8.0; }}
     [[ "$FAKE_UPGRADE_LOSES" == env ]] || sed -i -e 's/^OP_TRITON_PRELOAD=/OP_MODEL_PRELOAD=/' \\
       -e '/^OP_INGEST_SECONDARY_DETECTOR_OUTPUT=/d' -e '/^OP_TRT_WORKSPACE_GB=/d' \\
       -e 's/^OP_REGION_DETECTION_IDENTITY_TEXT=/OP_REGION_DETECTION_PLATE_TEXT=/' .env
+    # plan 25: the moved settings are imported into the app (the routes answer for it) and leave .env; the secret
+    # becomes a file under secrets/ and leaves .env; a setting of the B kind stays
+    [[ "$FAKE_UPGRADE_LOSES" == env ]] || sed -i -e '/^OP_SMTP_HOST=/d' -e '/^OP_PASSWORD_MIN_LENGTH=/d' \\
+      -e '/^OP_SCORES_ENABLED=/d' -e '/^OP_VLM_API_KEY=/d' .env
+    mkdir -p secrets/vlm
+    [[ "$FAKE_UPGRADE_LOSES" == secret ]] || (umask 077; printf %s acceptance-secret-value-never-printed > secrets/vlm/env_endpoint)
     echo OP_LAYOUT=home >> .env
     mkdir -p cache && mv pytorch_models cache/pytorch_models
     mkdir -p cache/pytorch_models/plate_detector
@@ -184,6 +192,18 @@ def _routes(inst: Path, **flaws: Any) -> dict:
         gone = upgraded() and flaws.get('device')
         return 200, {'devices': [] if gone else [{'device_id': DEVICE}]}
 
+    def server_settings(_payload: str):
+        done = upgraded() and not flaws.get('settings')
+        return 200, {
+            'email': {'host': 'smtp.acceptance.test' if done else ''},
+            'sign_in': {'password_min_length': 12 if done else 8},
+        }
+
+    def features(_payload: str):
+        return 200, {'scores': 'on' if upgraded() and not flaws.get('settings') else 'off'}
+
+    routes[('GET', '/curation/admin/settings')] = (200, server_settings)
+    routes[('GET', f'{L}/settings/features')] = (200, features)
     routes[('POST', f'{L}/ingest/upload')] = (200, upload)
     routes[('GET', f'{L}/ingest/status')] = (200, lambda _p: (200, {'total': life['total']}))
     routes[('GET', f'{L}/library/search')] = (200, search)
@@ -362,6 +382,11 @@ def test_prepare_seeds_the_legacy_models_and_the_old_env_lines(fake, tmp_path) -
         'OP_INGEST_SECONDARY_DETECTOR_OUTPUT=fused',
         'OP_TRT_WORKSPACE_GB=8',
         'OP_REGION_DETECTION_IDENTITY_TEXT=true',
+        'OP_SMTP_HOST=smtp.acceptance.test',
+        'OP_PASSWORD_MIN_LENGTH=12',
+        'OP_SCORES_ENABLED=true',
+        'OP_VLM_API_KEY=acceptance-secret-value-never-printed',
+        'OP_STOP_GRACE_JOBS=75',
     ):
         assert line in lines
     assert not (inst / 'pytorch_models' / 'acc_legacy_gone.pt').exists(), (
@@ -402,7 +427,7 @@ def test_every_check_passes_when_the_upgrade_carries_everything(fake, world) -> 
     assert ph['upgrade_carry']['status'] == 'pass', (ph['upgrade_carry'], proc.stderr)
     assert ph['upgrade_carry']['required'] is True
     evidence = '\n'.join(ph['upgrade_carry']['evidence'])
-    assert evidence.count('CHECK PASS') == 8
+    assert evidence.count('CHECK PASS') == 9
     assert 'CHECK FAIL' not in evidence
     assert KEY not in proc.stdout + proc.stderr
     # the promoted model's rows and the checkpoint went into the old stack, through the product's database user
@@ -448,6 +473,7 @@ def test_the_old_install_is_seeded_before_the_upgrade_and_only_the_given_project
         ({'plates': True}, 'plate reads were redone'),
         ({'share': True}, 'share link'),
         ({'device': True}, 'is not listed after the upgrade'),
+        ({'settings': True}, 'OP_SMTP_HOST was not imported'),
     ],
 )
 def test_each_lost_thing_fails_its_own_check_with_a_sentence(fake, world, flaw, fragment) -> None:
@@ -455,7 +481,7 @@ def test_each_lost_thing_fails_its_own_check_with_a_sentence(fake, world, flaw, 
     assert fragment in _carry_failure(data), (proc.stderr, by_name(data)['upgrade_carry'])
     evidence = '\n'.join(by_name(data)['upgrade_carry']['evidence'])
     assert evidence.count('CHECK FAIL') == 1, evidence
-    assert evidence.count('CHECK PASS') == 7, 'a failing check does not hide the others'
+    assert evidence.count('CHECK PASS') == 8, 'a failing check does not hide the others'
 
 
 @pytest.mark.parametrize(
@@ -464,6 +490,7 @@ def test_each_lost_thing_fails_its_own_check_with_a_sentence(fake, world, flaw, 
         ('env', '.env.pre-0.8.0 does not exist'),
         ('plate', 'plate_detector as installed'),
         ('preload', 'acc_legacy_pr: not back in OP_MODEL_PRELOAD'),
+        ('secret', 'OP_VLM_API_KEY did not become the file'),
     ],
 )
 def test_a_file_the_upgrade_does_not_carry_fails_its_check(fake, world, loses, fragment) -> None:

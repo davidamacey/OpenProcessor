@@ -53,7 +53,7 @@ From one 0.7.x release to the next, `./openprocessor upgrade` is all you need. C
 ## Upgrading from 0.7.0
 
 `./openprocessor upgrade` carries a 0.7.0 install over on its own: your library, settings, profiles, paired phones
-and shares keep working. It rewrites `.env` (renamed and retired settings; the old file stays as `.env.pre-0.8.0`),
+and shares keep working. It rewrites `.env` once as the short starter file with your own settings kept in one block (renamed and retired settings are handled first; the old file stays as `.env.pre-0.8.0`; the values the installer computes live in `.install/managed.env`),
 copies the plate detector to its new name, installs the new model files, moves the database to 0.8.0 and keeps the
 layout of your footprint (next section).
 

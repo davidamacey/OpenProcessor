@@ -51,6 +51,14 @@ weights_dir() {
     echo "${set}/pytorch_models"
 }
 
+# The settings plan 25 moved out of .env or keeps there, one of each kind, as a person of 0.7.0 set them: names the
+# upgrade imports into the app (a server setting, a sign-in setting, a project feature), a secret that becomes a file
+# under secrets/, and a setting that stays in .env after the rewrite.
+UP_MOVED_ENV=(OP_SMTP_HOST=smtp.acceptance.test OP_PASSWORD_MIN_LENGTH=12 OP_SCORES_ENABLED=true)
+UP_SECRET_NAME=OP_VLM_API_KEY
+UP_SECRET_VALUE=acceptance-secret-value-never-printed
+UP_KEPT_ENV=OP_STOP_GRACE_JOBS=75
+
 # env_list_add KEY DEFAULT NAME...: add whole names to the comma list of the last KEY= line of the install's .env;
 # without such a line, a line with DEFAULT and the names.
 env_list_add() {
@@ -122,6 +130,13 @@ upgrade_seed_files() {
     env_list_add OP_TRITON_PRELOAD "$UP_PRELOAD_DEFAULT" "${UP_LEGACY_MODELS[@]}"
     printf '%s\n' "${UP_OLD_ENV[@]}" >> "${INSTALL_DIR}/.env"
     echo "seeded the old install: legacy models ${UP_LEGACY_MODELS[*]} (model.plan only, in OP_TRITON_PRELOAD), the source weights of ${UP_MODEL_UPLOADED}, and the .env lines ${UP_OLD_ENV[*]%%=*}."
+    upgrade_seed_settings
+}
+
+# upgrade_seed_settings: the settings above, in the old install's .env (files only: the old stack keeps running).
+upgrade_seed_settings() {
+    printf '%s\n' "${UP_MOVED_ENV[@]}" "${UP_SECRET_NAME}=${UP_SECRET_VALUE}" "$UP_KEPT_ENV" >> "${INSTALL_DIR}/.env"
+    echo "seeded the old .env with the moved settings ${UP_MOVED_ENV[*]%%=*}, the secret ${UP_SECRET_NAME} and the setting ${UP_KEPT_ENV%%=*} that stays in .env."
 }
 
 # upgrade_assert_old_install: the install is the old release and answers.
@@ -365,6 +380,38 @@ carry_env() {
     ev "OP_TRITON_PRELOAD is OP_MODEL_PRELOAD, OP_REGION_DETECTION_IDENTITY_TEXT is OP_REGION_DETECTION_PLATE_TEXT, the two engine settings are gone, .env.pre-0.8.0 holds the old lines, the stack is healthy"
 }
 
+# carry_settings LIB_API: every value seeded by upgrade_seed_settings is where 0.8.0 keeps it (plan 25 section 4.4):
+# the moved ones served by the settings routes and gone from .env, the secret a mode-600 file and in no .env line,
+# the person's own setting still in the short .env, and the old lines in .env.pre-0.8.0.
+carry_settings() {
+    local lib_api="$1" env="${INSTALL_DIR}/.env" old="${INSTALL_DIR}/.env.pre-0.8.0" line secret
+    api GET "${API_PREFIX}/admin/settings"
+    expect 200
+    [[ "$(jqb '.email.host')" == "${UP_MOVED_ENV[0]#*=}" ]] \
+        || fail "OP_SMTP_HOST was not imported: GET ${API_PREFIX}/admin/settings has email.host '$(jqb '.email.host')'"
+    [[ "$(jqb '.sign_in.password_min_length')" == "${UP_MOVED_ENV[1]#*=}" ]] \
+        || fail "OP_PASSWORD_MIN_LENGTH was not imported: sign_in.password_min_length is '$(jqb '.sign_in.password_min_length')'"
+    api GET "${lib_api}/settings/features"
+    expect 200
+    [[ "$(jqb '.scores')" == on ]] \
+        || fail "OP_SCORES_ENABLED=true was not imported into the project's features: scores is '$(jqb '.scores')'"
+    for line in "${UP_MOVED_ENV[@]}"; do
+        ! env_has_name "${line%%=*}" "$env" || fail "${line%%=*} is still in the upgraded .env: the import must remove it"
+    done
+    secret="${INSTALL_DIR}/secrets/vlm/env_endpoint"
+    [[ -f "$secret" ]] || fail "${UP_SECRET_NAME} did not become the file ${secret}"
+    [[ "$(stat -c '%a' "$secret")" == 600 ]] || fail "${secret} is not mode 600"
+    [[ "$(< "$secret")" == "$UP_SECRET_VALUE" ]] || fail "${secret} does not hold the value of ${UP_SECRET_NAME}"
+    ! env_has_name "$UP_SECRET_NAME" "$env" || fail "${UP_SECRET_NAME} is still a line of the upgraded .env"
+    [[ "$(env_value "${UP_KEPT_ENV%%=*}")" == "${UP_KEPT_ENV#*=}" ]] \
+        || fail "${UP_KEPT_ENV%%=*} (a setting a person set in 0.7.0) is not kept in the short .env"
+    [[ "$(stat -c '%a' "$old")" == 600 ]] || fail "${old} is not mode 600"
+    for line in "${UP_MOVED_ENV[@]}" "${UP_SECRET_NAME}=${UP_SECRET_VALUE}" "$UP_KEPT_ENV"; do
+        grep -qxF -- "$line" "$old" || fail ".env.pre-0.8.0 does not hold the old line ${line%%=*}"
+    done
+    ev "moved settings are served by the app and gone from .env, the secret is a mode-600 file, ${UP_KEPT_ENV%%=*} stays in the short .env, .env.pre-0.8.0 holds the old lines"
+}
+
 carry_plate() {
     local lib_api="$1" src before after weights ext
     src="$(st_get upgrade_plate_src)"
@@ -519,6 +566,7 @@ ph_upgrade_carry() {
     [[ -n "$lib" ]] || fail "upgrade_seed did not run or did not finish: there is nothing to compare the upgraded install with"
     lib_api="${API_PREFIX}/projects/${lib}"
     run_check "env: the retired settings are renamed or removed, the stack is healthy" carry_env
+    run_check "settings: moved ones imported, the secret a file, a person's own setting kept" carry_settings "$lib_api"
     run_check "search: the same top results, no re-ingest, no new plate job" carry_search "$lib_api"
     run_check "plates: plate_detector is installed and no plate was read again" carry_plate "$lib_api"
     run_check "share: a link made in 0.7.0 still opens" carry_share "$lib_api"
