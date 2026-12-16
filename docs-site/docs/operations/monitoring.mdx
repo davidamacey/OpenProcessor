@@ -259,7 +259,7 @@ reachable}`.
      `make dev-up` passes the stack's own `*_PORT` values.
   4. No request context, or port `0`: `url: null`, `status: not_configured`.
 - The MLflow run link (`mlflow_run_url` on train status and manifest, and
-  `mlflow_public_url` on `/health`) follows the same rule.
+  `mlflow_public_url` on `/curation/health`) follows the same rule.
 - `reachable` means the service answers from the server: the API probes the
   compose-internal address (1 s timeout, cached 15 s, background task). It
   does not mean your browser can reach it. `null` = not probed yet or no URL;

@@ -29,9 +29,10 @@ The installer then:
    a `MEM` line per placed service and an `OFF` line for what is left out. An
    install recorded as 0.6.x or older is refused before anything is changed
    ("this version cannot upgrade in place; export your datasets and import them");
-3. writes `.env` (mode 600): tiers as `COMPOSE_PROFILES`, ports, image
-   digests from `images.lock`, and the GPU plan. It never
-   changes a value you set yourself;
+3. writes `.env` (mode 600), the short starter file that holds only your own values (tiers as
+   `COMPOSE_PROFILES`, ports, folders), and `.install/managed.env`, which holds what the installer
+   computes (image digests from `images.lock`, the GPU plan). Compose reads `managed.env` first and
+   `.env` second, so your value wins; the installer never changes a value you set yourself;
 4. pulls the images and checks each digest against `images.lock`;
 5. fetches the verified model files (files already on disk that match their
    hash are kept), starts everything and runs a health
@@ -189,7 +190,7 @@ remote endpoints:
 ```
 
 `vlm use` checks the model fits the card, refuses while a training run
-holds the GPUs, pauses the workers, rewrites the `VLM_*` keys in `.env` (restoring them if
+holds the GPUs, pauses the workers, rewrites the `VLM_*` keys (in `.env` or `.install/managed.env`, restoring them if
 anything fails), recreates the container, waits until the new model is
 served and probes it. See [VLM selection](../guides/vlm-selection.mdx).
 

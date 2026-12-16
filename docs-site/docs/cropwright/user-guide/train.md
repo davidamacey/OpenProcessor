@@ -43,7 +43,7 @@ Submit a training job against the current export.
 ## Training cohorts
 
 A per-class cohort picker sourced from the backend
-(`GET {API_PREFIX}/training_cohorts`): 4 class-agnostic cohorts plus, with a
+(`GET /curation/projects/{project}/training_cohorts`): 4 class-agnostic cohorts plus, with a
 region profile, 5 region-training-candidate modes. Thresholds shown are the
 server's own, never a client constant. This is a curation preview only — it
 never filters the actual training run.

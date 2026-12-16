@@ -89,7 +89,7 @@ cp env.template .env        # in the second clone
 # set COMPOSE_PROJECT_NAME, all *_PORT values, OP_IMAGE_TAG, *_GPU_ID
 docker compose config | grep -E 'container_name|published'   # sanity check
 make up                     # core stack; `make curation-up` adds the workers
-curl http://localhost:4703/health
+curl http://localhost:4703/live
 ```
 
 Compose reads `COMPOSE_PROJECT_NAME` from the clone's `.env`. From any other

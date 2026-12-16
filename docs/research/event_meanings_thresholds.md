@@ -8,6 +8,8 @@
 | Code | `scripts/research/event_meanings/` (`vectors.py`, `score_groups.py`, `judge_sheets.py`, exact pins in `requirements.txt`), tests in `tests/research_scripts/test_event_meanings.py` |
 | Raw outputs | `artifacts_local/research/ch10_RQ7/` (private; never tracked) |
 
+**Accepted limit (owner, 14 Dec 2026):** MobileCLIP keeps fewer utility photos (screenshots, receipts, documents) out of memories than PE, 0.909 against the 0.95 bar; this is accepted as the model's limit.
+
 ## 1. Registration
 
 ### 1.1 Question
