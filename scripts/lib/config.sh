@@ -10,7 +10,10 @@
 _CONFIG_SH_LOADED=1
 
 # Source dependencies
-_CONFIG_SH_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# The library directory by expansion: no `dirname` process per sourced file (a bare name has no slash).
+_CONFIG_SH_SRC_DIR="${BASH_SOURCE[0]}"
+[[ "$_CONFIG_SH_SRC_DIR" == */* ]] && _CONFIG_SH_SRC_DIR="${_CONFIG_SH_SRC_DIR%/*}" || _CONFIG_SH_SRC_DIR=.
+_CONFIG_SH_DIR="$(cd "$_CONFIG_SH_SRC_DIR" && pwd)"
 # shellcheck source=colors.sh
 [[ -z "${NC:-}" ]] && source "${_CONFIG_SH_DIR}/colors.sh"
 # shellcheck source=gpu.sh
@@ -26,7 +29,17 @@ source "${_CONFIG_SH_DIR}/config_models.sh"
 # Configuration
 # =============================================================================
 
-PROJECT_DIR="${PROJECT_DIR:-$(dirname "$(dirname "$(dirname "${BASH_SOURCE[0]}")")")}"
+# Three directory levels up from this file (what three nested `dirname` gave: a bare name or `.` stays `.`, the root `/`).
+_config_up() {
+    local p="${BASH_SOURCE[0]}" _
+    for _ in 1 2 3; do
+        [[ "$p" == */* ]] && p="${p%/*}" || p=.
+        [[ -n "$p" ]] || p=/
+    done
+    printf '%s' "$p"
+}
+PROJECT_DIR="${PROJECT_DIR:-$(_config_up)}"
+unset -f _config_up
 MODELS_DIR="$PROJECT_DIR/models"
 
 # =============================================================================

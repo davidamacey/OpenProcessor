@@ -15,13 +15,33 @@
 [[ -n "${_ENV_GENERATOR_SH_LOADED:-}" ]] && return 0
 _ENV_GENERATOR_SH_LOADED=1
 
+# The library directory by expansion: no `dirname` process per sourced file (a bare name has no slash).
+_ENV_GENERATOR_SH_DIR="${BASH_SOURCE[0]}"
+[[ "$_ENV_GENERATOR_SH_DIR" == */* ]] && _ENV_GENERATOR_SH_DIR="${_ENV_GENERATOR_SH_DIR%/*}" || _ENV_GENERATOR_SH_DIR=.
 # shellcheck source=env_managed_keys.sh
-source "$(dirname "${BASH_SOURCE[0]}")/env_managed_keys.sh"
+source "${_ENV_GENERATOR_SH_DIR}/env_managed_keys.sh"
 
 # env_get_key FILE KEY -> last value of KEY (exact key match); status 1 when absent
 env_get_key() {
     [[ -f "$1" ]] || return 1
     awk -v k="$2" '{ i = index($0, "=") } i > 1 && substr($0, 1, i - 1) == k { v = substr($0, i + 1); f = 1 } END { if (f) print v; exit !f }' "$1"
+}
+
+# env_get_keys ARRAY "KEY KEY..." FILE... -> fill the associative array ARRAY (declared by the caller) with the last
+# value of each listed KEY over the FILEs in order (a later file wins, exact key match, as env_get_key per file would
+# give). A key no file sets is left unset in ARRAY. One awk for any number of keys.
+env_get_keys() {
+    local -n _egk_out="$1"
+    local _egk_keys="$2" _egk_line
+    shift 2
+    (($# > 0)) || return 0
+    while IFS= read -r _egk_line; do
+        _egk_out["${_egk_line%%=*}"]="${_egk_line#*=}"
+    done < <(awk -v keys="$_egk_keys" '
+        BEGIN { n = split(keys, a, " "); for (j = 1; j <= n; j++) want[a[j]] = 1 }
+        { i = index($0, "=") }
+        i > 1 && (substr($0, 1, i - 1) in want) { v[substr($0, 1, i - 1)] = substr($0, i + 1) }
+        END { for (k in v) print k "=" v[k] }' "$@")
 }
 
 # env_set_key FILE KEY VALUE -> replace KEY (first occurrence, others dropped) or append it
@@ -34,7 +54,7 @@ env_set_key() {
         echo "refusing a multi-line value for ${key}" >&2
         return 1
     fi
-    dir="$(dirname "$file")"
+    [[ "$file" == */* ]] && dir="${file%/*}" || dir=.
     tmp="$(
         umask 077
         mktemp "${dir}/.env.XXXXXX"
@@ -63,7 +83,7 @@ env_unset_key() {
     local file="$1" key="$2" dir tmp
     [[ -f "$file" ]] || return 0
     env_get_key "$file" "$key" > /dev/null || return 0
-    dir="$(dirname "$file")"
+    [[ "$file" == */* ]] && dir="${file%/*}" || dir=.
     tmp="$(
         umask 077
         mktemp "${dir}/.env.XXXXXX"
@@ -137,7 +157,7 @@ env_backup_before_rewrite() {
 # makes sure .install/managed.env exists, because the backup worker bind-mounts it and a missing source stops the start.
 env_mark_rewritten() {
     local dir
-    dir="$(dirname "$1")/.install"
+    [[ "$1" == */* ]] && dir="${1%/*}/.install" || dir=./.install
     (
         umask 077
         mkdir -p "$dir" && : > "${dir}/env-rewritten-0.8.0" && { [[ -e "${dir}/managed.env" ]] || : > "${dir}/managed.env"; }
@@ -159,7 +179,7 @@ ENV_070_STARTER_DEFAULTS=(
 # ENV_FILE.pre-0.8.0 (mode 600, the first one kept). Values are read from the files, never passed as arguments.
 env_upgrade_rewrite() {
     local template="$1" env_file="$2" dir managed tmp
-    dir="$(dirname "$env_file")"
+    [[ "$env_file" == */* ]] && dir="${env_file%/*}" || dir=.
     managed="${dir}/.install/managed.env"
     [[ -f "$managed" ]] || managed=/dev/null
     env_backup_before_rewrite "$env_file" || return 1

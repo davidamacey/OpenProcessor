@@ -10,8 +10,11 @@ _MODEL_GROUPS_SH_LOADED=1
 
 MODEL_SETUP_ALL_GROUPS=(preflight yolo mobileclip faces ocr plate_detector plate_reader pose pe video engines)
 
+# The library directory by expansion: no `dirname` process per sourced file (a bare name has no slash).
+_MODEL_GROUPS_SH_DIR="${BASH_SOURCE[0]}"
+[[ "$_MODEL_GROUPS_SH_DIR" == */* ]] && _MODEL_GROUPS_SH_DIR="${_MODEL_GROUPS_SH_DIR%/*}" || _MODEL_GROUPS_SH_DIR=.
 # shellcheck source=bind_dirs.sh
-source "$(dirname "${BASH_SOURCE[0]}")/bind_dirs.sh"
+source "${_MODEL_GROUPS_SH_DIR}/bind_dirs.sh"
 
 # plate_detector is in the default list, but its model is the project's own and is not published: the
 # group converts a detector the user supplies (export/model_sources.py) and is reported unavailable without one.

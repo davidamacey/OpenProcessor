@@ -8,7 +8,10 @@
 _GPU_SH_LOADED=1
 
 # Source colors if not already loaded
-_GPU_SH_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# The library directory by expansion: no `dirname` process per sourced file (a bare name has no slash).
+_GPU_SH_SRC_DIR="${BASH_SOURCE[0]}"
+[[ "$_GPU_SH_SRC_DIR" == */* ]] && _GPU_SH_SRC_DIR="${_GPU_SH_SRC_DIR%/*}" || _GPU_SH_SRC_DIR=.
+_GPU_SH_DIR="$(cd "$_GPU_SH_SRC_DIR" && pwd)"
 # shellcheck source=colors.sh
 [[ -z "${NC:-}" ]] && source "${_GPU_SH_DIR}/colors.sh"
 
@@ -145,7 +148,15 @@ get_profile_description() {
 # Load profile configuration from JSON
 load_profile() {
     local profile="${1:-$SELECTED_PROFILE}"
-    local project_dir="${PROJECT_DIR:-$(dirname "$(dirname "$(dirname "${BASH_SOURCE[0]}")")")}"
+    local project_dir="${PROJECT_DIR:-}"
+    if [[ -z "$project_dir" ]]; then
+        local _
+        project_dir="${BASH_SOURCE[0]}"
+        for _ in 1 2 3; do
+            [[ "$project_dir" == */* ]] && project_dir="${project_dir%/*}" || project_dir=.
+            [[ -n "$project_dir" ]] || project_dir=/
+        done
+    fi
     local profile_file="$project_dir/config_templates/profiles/${profile}.json"
 
     if [[ ! -f "$profile_file" ]]; then

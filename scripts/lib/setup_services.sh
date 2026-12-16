@@ -8,8 +8,11 @@
 [[ -n "${_SETUP_SERVICES_SH_LOADED:-}" ]] && return 0
 _SETUP_SERVICES_SH_LOADED=1
 
+# The library directory by expansion: no `dirname` process per sourced file (a bare name has no slash).
+_SETUP_SERVICES_SH_DIR="${BASH_SOURCE[0]}"
+[[ "$_SETUP_SERVICES_SH_DIR" == */* ]] && _SETUP_SERVICES_SH_DIR="${_SETUP_SERVICES_SH_DIR%/*}" || _SETUP_SERVICES_SH_DIR=.
 # shellcheck source=model_groups.sh
-source "$(dirname "${BASH_SOURCE[0]}")/model_groups.sh"
+source "${_SETUP_SERVICES_SH_DIR}/model_groups.sh"
 
 # _setup_faces_on: 0 when the face models are part of this deployment. OP_FACES_ENABLED comes
 # from the environment, else from the checkout's .env (the one place the switch is set).

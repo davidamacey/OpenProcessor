@@ -8,10 +8,13 @@
 # that way. Create every one of them as the invoking user before compose runs.
 # secrets/ holds API keys, so it is created private (mode 700).
 
+# The library directory by expansion: no `dirname` process per sourced file (a bare name has no slash).
+_BIND_DIRS_SH_DIR="${BASH_SOURCE[0]}"
+[[ "$_BIND_DIRS_SH_DIR" == */* ]] && _BIND_DIRS_SH_DIR="${_BIND_DIRS_SH_DIR%/*}" || _BIND_DIRS_SH_DIR=.
 # shellcheck source=secrets_control_plane.sh
-source "$(dirname "${BASH_SOURCE[0]}")/secrets_control_plane.sh"
+source "${_BIND_DIRS_SH_DIR}/secrets_control_plane.sh"
 # shellcheck source=weights_move.sh
-source "$(dirname "${BASH_SOURCE[0]}")/weights_move.sh"
+source "${_BIND_DIRS_SH_DIR}/weights_move.sh"
 
 # --- The model cache: OP_MODEL_CACHE_DIR --------------------------------------
 # One host folder holds the Hugging Face hub cache (<dir>/huggingface), the vLLM cache (<dir>/vllm),

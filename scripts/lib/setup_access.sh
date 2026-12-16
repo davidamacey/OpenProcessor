@@ -21,8 +21,11 @@
 [[ -n "${_SETUP_ACCESS_SH_LOADED:-}" ]] && return 0
 _SETUP_ACCESS_SH_LOADED=1
 
+# The library directory by expansion: no `dirname` process per sourced file (a bare name has no slash).
+_SETUP_ACCESS_SH_DIR="${BASH_SOURCE[0]}"
+[[ "$_SETUP_ACCESS_SH_DIR" == */* ]] && _SETUP_ACCESS_SH_DIR="${_SETUP_ACCESS_SH_DIR%/*}" || _SETUP_ACCESS_SH_DIR=.
 # shellcheck source=secrets_control_plane.sh
-source "$(dirname "${BASH_SOURCE[0]}")/secrets_control_plane.sh"
+source "${_SETUP_ACCESS_SH_DIR}/secrets_control_plane.sh"
 
 # valid_public_url URL: an origin, no path, no spaces: http(s)://host[:port]
 valid_public_url() {

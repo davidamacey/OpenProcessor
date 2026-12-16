@@ -12,10 +12,10 @@ _INSTALL_STATE_SH_LOADED=1
 # (upgrade_from_version, upgrade_from_image_tag, upgrade_backup). Atomic, mode 600. Prints "dropped" when a record was
 # there, nothing when there was none; the backup stays in backups/.
 state_drop_upgrade_record() {
-    local file="$1" tmp
+    local file="$1" tmp dir
     grep -qE '^  "upgrade_backup": ' "$file" 2> /dev/null || return 0
-    tmp="$(mktemp "$(dirname -- "$file")/state.XXXXXX")" || return 1
-    chmod 600 "$tmp"
+    [[ "$file" == */* ]] && dir="${file%/*}" || dir=.
+    tmp="$(mktemp "${dir}/state.XXXXXX")" || return 1
     grep -vE '^  "upgrade_(from_version|from_image_tag|backup)": ' "$file" > "$tmp" || true
     mv -f "$tmp" "$file"
     echo dropped
