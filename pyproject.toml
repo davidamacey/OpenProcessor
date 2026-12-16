@@ -94,6 +94,7 @@ dependencies = [
     "graspologic-native==1.3.1",
     "icalendar==7.3.2",
     "pycountry==26.2.16",
+    "python-dotenv==1.2.4",
     "recurring-ical-events==3.8.2",
     "tzdata==2026.6",
     "x-wr-timezone==2.0.1",
@@ -288,6 +289,7 @@ dummy-variable-rgx = "^(_+|(_+[a-zA-Z0-9_]*[a-zA-Z0-9]+?))$"
 # repo root on sys.path first.
 "scripts/curation/seed_docs_run_results.py" = ["E402"]
 "scripts/validation/segmenter_gate2.py" = ["E402"]
+"scripts/dev/compare_screens.py" = ["E402"]
 "tests/scripts/test_segmenter_gate2.py" = ["E402"]
 "scripts/curation/seed_live_harness.py" = ["E402"]
 # Standalone scripts put the repo root on sys.path before importing `src`/`scripts` (they run as
