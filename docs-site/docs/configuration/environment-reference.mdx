@@ -47,7 +47,7 @@ The layout of this install, the packaging of the app's processes: `home` runs th
 | Name | Default | Read by | What it does |
 |---|---|---|---|
 | `OP_BIND_ADDRESS` | `127.0.0.1` | api | Address the API and services publish on; keep 127.0.0.1 unless on a trusted network. |
-| `OP_CROPWRIGHT_BIND_ADDRESS` | `OP_BIND_ADDRESS` | compose | Address the web app publishes on (a LAN address opens only the web app). |
+| `OP_CROPWRIGHT_BIND_ADDRESS` | `follows OP_BIND_ADDRESS` | compose | Address the web app publishes on (a LAN address opens only the web app). |
 | `OP_PUBLIC_URL` | unset | api | The address people open, an origin such as https://photos.example.test:5184; needed beyond loopback. |
 | `API_PORT` | `4603` | compose | Host port of the API. |
 | `OP_CROPWRIGHT_PORT` | `5184` | api | Host port of the web app. |

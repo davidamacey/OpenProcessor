@@ -6,6 +6,7 @@ start, B operator setting with a safe default, C moving into the app's own setti
 group it is shown under, its default, one line of help and the rest of its text. Three files are
 derived from it, so none of them can drift from the others:
 
+* ``env.template``: the starter file, class A only, each name under its one-line summary;
 * ``docs-site/docs/configuration/environment-reference.mdx``: every A and B setting grouped, the C
   settings under "Moving into the app", and the secret files;
 * ``scripts/lib/env_managed_keys.sh``: the bash array ``ENV_MANAGED_KEYS`` of the B ``managed`` rows,
@@ -34,6 +35,7 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[2]
 CATALOG = REPO_ROOT / 'src' / 'config' / 'env_catalog.toml'
 PAGE = REPO_ROOT / 'docs-site' / 'docs' / 'configuration' / 'environment-reference.mdx'
+TEMPLATE = REPO_ROOT / 'env.template'
 MANAGED_KEYS = REPO_ROOT / 'scripts' / 'lib' / 'env_managed_keys.sh'
 SCRIPT_REL = 'scripts/codegen/env_reference.py'
 CATALOG_REL = 'src/config/env_catalog.toml'
@@ -64,6 +66,7 @@ class Setting:
     kind: str = ''
     moves_to: str = ''
     card: str = ''
+    active: bool = False
 
 
 @dataclass(frozen=True)
@@ -104,6 +107,15 @@ def _text(row: dict[str, object], key: str, where: str, *, required: bool = True
     return value
 
 
+def _flag(row: dict[str, object], key: str, where: str, cls: str) -> bool:
+    value = row.get(key, False)
+    if not isinstance(value, bool):
+        raise CatalogError(f'{where}: {key} must be true or false')
+    if value and cls != 'A':
+        raise CatalogError(f'{where}: only class A is in the starter template')
+    return value
+
+
 def _setting(row: dict[str, object]) -> Setting:
     name = _text(row, 'name', 'a [[setting]] row')
     where = f'[[setting]] {name}'
@@ -133,6 +145,7 @@ def _setting(row: dict[str, object]) -> Setting:
         kind=kind,
         moves_to=moves_to,
         card=card,
+        active=_flag(row, 'active', where, cls),
     )
 
 
@@ -335,6 +348,37 @@ def render_page(catalog: Catalog) -> str:
     return '\n'.join(out).rstrip('\n') + '\n'
 
 
+_TEMPLATE_GROUP_TITLES = {
+    'Install': 'Install',
+    'Network': 'Network',
+    'GPUs': 'GPUs (nvidia-smi index; a list such as 0,2 where noted)',
+    'Storage': 'Storage',
+    'Models': 'Models',
+}
+
+
+def render_template(catalog: Catalog) -> str:
+    """The starter ``env.template``: class A only. A name is commented out with its default, unless
+    the row is ``active`` (then the line sets it); a default that is a sentence, not a value, leaves
+    the line empty and goes into the comment."""
+    a = [s for s in catalog.settings if s.cls == 'A']
+    out = [
+        '# OpenProcessor starter settings. Copy to .env (the installer does), or run ./scripts/setup.sh.',
+        '# Every other setting has a safe default; each is documented in the environment reference',
+        '# (docs-site/docs/configuration/environment-reference.mdx). Secrets are files under secrets/.',
+        '# A running container keeps the values it started with; apply edits with `make dev-up`.',
+    ]
+    for group, rows in _groups(a):
+        out += ['', f'# --- {_TEMPLATE_GROUP_TITLES.get(group, group)} ---']
+        for row in rows:
+            literal = bool(row.default) and ' ' not in row.default
+            note = '' if literal or not row.default else f' Default: {row.default}.'
+            out.append(f'# {row.summary}{note}')
+            value = row.default if literal else ''
+            out.append(f'{"" if row.active else "# "}{row.name}={value}')
+    return '\n'.join(out) + '\n'
+
+
 def render_managed_keys(catalog: Catalog) -> str:
     """The bash array of the names the installer computes (class B, kind managed), in catalog order."""
     keys = [s.name for s in catalog.settings if s.cls == 'B' and s.kind == 'managed']
@@ -353,7 +397,11 @@ def render_managed_keys(catalog: Catalog) -> str:
 
 def outputs(catalog: Catalog) -> dict[Path, str]:
     """Every generated file and its text."""
-    return {PAGE: render_page(catalog), MANAGED_KEYS: render_managed_keys(catalog)}
+    return {
+        TEMPLATE: render_template(catalog),
+        PAGE: render_page(catalog),
+        MANAGED_KEYS: render_managed_keys(catalog),
+    }
 
 
 def _rel(path: Path) -> Path:

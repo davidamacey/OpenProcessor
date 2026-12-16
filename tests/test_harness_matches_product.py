@@ -4,6 +4,7 @@ limit as the Cropwright edge, the deployment's ingest detector (offline: compose
 from __future__ import annotations
 
 import re
+import tomllib
 from pathlib import Path
 from typing import Any
 
@@ -49,9 +50,9 @@ def test_the_scale_proxy_accepts_bodies_as_large_as_the_edge_default() -> None:
 
 
 def test_the_harness_api_names_the_deployments_primary_ingest_detector() -> None:
-    """``env.template`` documents ``yolov11_small_trt_end2end`` as the deployment default; the harness' fake Triton serves it."""
-    template = (ROOT / 'env.template').read_text(encoding='utf-8')
-    model = _search(r'^# OP_INGEST_PRIMARY_DETECTOR_MODEL=(\S+)', template, re.M)
+    """The catalog's default detector (``YOLO_MODEL``) is the deployment's primary ingest detector; the harness serves it."""
+    rows = tomllib.loads((ROOT / 'src' / 'config' / 'env_catalog.toml').read_text(encoding='utf-8'))
+    model = next(row['default'] for row in rows['setting'] if row['name'] == 'YOLO_MODEL')
     document = yaml.safe_load((HARNESS / 'compose.yml').read_text(encoding='utf-8'))
     shared = {k: v for k, v in document.items() if k.startswith('x-') and isinstance(v, dict)}
     envs = [v for v in shared.values() if 'OP_INGEST_SECONDARY_DETECTOR_MODEL' in v]

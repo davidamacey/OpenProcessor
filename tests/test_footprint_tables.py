@@ -1,7 +1,7 @@
 """The footprint value table: bash equals Python, and every place that holds a value of it agrees.
 
 ``scripts/lib/footprint.sh`` (installer, CLI) and ``src/config/footprint.py`` hold one table. Where the
-compose file, ``env.template`` or a release list repeats a value or a file name of it, this test keeps them
+compose file, the env catalog or a release list repeats a value or a file name of it, this test keeps them
 equal (docs/design/deployment_profiles_plan.md sections 5.3 and 7.1).
 """
 
@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import re
 import subprocess
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -118,18 +119,18 @@ def test_api_workers_is_min_of_nproc_and_the_cap_in_bash_and_python(
 
 def test_api_workers_standard_cap_is_todays_installer_value() -> None:
     # Held at 32 until lane 10's 8-versus-32 UI latency check (plan section 5.3); then the table, the
-    # compose default and env.template move together to the measured cap.
+    # compose default and the catalog move together to the measured cap.
     assert fp.value('standard', 'API_WORKERS_CAP') == '32'
     host = _bash(f'source "{SIZING_SH}"; api_workers_for_host', OP_NPROC='96')
     assert host.stdout.strip() == '32'
 
 
-def test_compose_default_and_env_template_agree_on_api_workers() -> None:
+def test_compose_default_and_catalog_agree_on_api_workers() -> None:
     default = re.search(r'WEB_CONCURRENCY=\$\{API_WORKERS:-(\d+)\}', COMPOSE)
-    template = re.search(r'^API_WORKERS=(\d+)$', (REPO_ROOT / 'env.template').read_text(), re.M)
+    rows = tomllib.loads((REPO_ROOT / 'src' / 'config' / 'env_catalog.toml').read_text())
+    catalog = next(row['default'] for row in rows['setting'] if row['name'] == 'API_WORKERS')
     assert default
-    assert template
-    assert default.group(1) == template.group(1)
+    assert default.group(1) == catalog
 
 
 @pytest.mark.parametrize(
