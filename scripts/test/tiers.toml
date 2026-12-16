@@ -364,6 +364,20 @@ needs = ["install:op-r3-inst", "owner-key:op-r3-inst"]
 junit = "acceptance.xml"
 covers_hooks = []
 
+# The wheel example (docs-site/docs/guides/wheel-example.mdx) end to end on the fresh install: fetch, SAM 3 teacher, export,
+# train, promote, compare, infer; the results file is wheel-example.json. The tier adds the curation, segmenter and trainer
+# tiers to the install first (a second installer run keeps the data).
+[[tier]]
+name = "example-wheel"
+kind = "script"
+select = "all"
+paths = ["scripts/examples/wheel_example_live.py"]
+round = "inst"
+ci = "none: needs the segmenter, a trainer card and the COCO car sets"
+needs = ["install:op-r3-inst", "owner-key:op-r3-inst", "input:OP_EXAMPLE_COCO_CARS_DIR", "input:OP_EXAMPLE_HF_TOKEN_FILE"]
+junit = "example-wheel.xml"
+covers_hooks = []
+
 [[tier]]
 name = "acceptance-upgrade"
 kind = "script"
