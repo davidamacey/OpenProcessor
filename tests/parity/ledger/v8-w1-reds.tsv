@@ -1,0 +1,2 @@
+# Lane v8-w1-reds: the whole-tree run of the checker is the check-test-assertions hook's job on every file in the precommit tier.
+tests/codegen/test_check_test_assertions.py::test_the_tree_is_clean_against_its_baseline	hook: check-test-assertions
