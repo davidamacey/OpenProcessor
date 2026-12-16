@@ -45,12 +45,6 @@ def register_backend(name: str, factory: BackendFactory, *, replace: bool = Fals
     _REGISTRY[name] = factory
 
 
-def registered_backends() -> list[str]:
-    """Every registered backend name (built-ins plus loaded plugins), sorted."""
-    _ensure_builtins()
-    return sorted(_REGISTRY)
-
-
 def get_backend(name: str) -> BackendFactory:
     """The factory for ``name``; ``SystemExit`` listing the known names otherwise."""
     _ensure_builtins()
@@ -73,5 +67,4 @@ __all__ = [
     'get_backend',
     'load_backend_plugins',
     'register_backend',
-    'registered_backends',
 ]

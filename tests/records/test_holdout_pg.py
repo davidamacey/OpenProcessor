@@ -9,14 +9,10 @@ import pytest
 from _seed import make_project
 from sqlalchemy.exc import IntegrityError
 
-from src.db.repos.records import (
-    RecordNotFoundError,
-    current_holdout_freeze,
-    freeze_holdout,
-    list_holdout_freezes,
-)
+from src.db.repos.records import RecordNotFoundError, current_holdout_freeze, freeze_holdout
 from src.db.session import async_session_factory, project_tx
 from tests._fake_args import fake_as
+from tests.records._holdout_rows import list_holdout_freezes
 
 
 pytestmark = [pytest.mark.db, pytest.mark.usefixtures('bound_async_engine')]

@@ -25,6 +25,7 @@ from scripts.curation.bakeoff.profile import (
     resolve_baselines_path,
     resolve_profile,
 )
+from tests.curation.bakeoff_harness._registry_names import registered_backends
 
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -69,7 +70,7 @@ def test_env_selects_example_profile_by_path(monkeypatch: pytest.MonkeyPatch) ->
 def test_backend_plugins_register_on_load() -> None:
     assert not {'lpdnet', 'open-image-models'} & set(BACKENDS)
     registry.load_backend_plugins(resolve_profile(str(PROFILE)))
-    names = set(registry.registered_backends())
+    names = set(registered_backends())
     assert {'lpdnet', 'open-image-models'} <= names
     # Import only: constructing them needs weights / the open-image-models package.
     assert callable(registry.get_backend('lpdnet'))
@@ -156,7 +157,7 @@ def test_baselines_file_validates() -> None:
     path = resolve_baselines_path(lp, Path('/nonexistent.json'))
     assert path == EXAMPLE / 'baselines.json'
     registry.load_backend_plugins(lp)
-    known_backends = set(registry.registered_backends())
+    known_backends = set(registered_backends())
     baselines = json.loads(path.read_text())['baselines']
     assert baselines
     names = [b['name'] for b in baselines]

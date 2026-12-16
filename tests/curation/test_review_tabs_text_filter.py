@@ -4,10 +4,8 @@ only when the active region profile reads text."""
 from __future__ import annotations
 
 from typing import Any
-from unittest.mock import AsyncMock
 
 import pytest
-from _msearch_fake import install_msearch
 from fastapi.testclient import TestClient
 
 from src.services.curation.review_tabs import tab_filters
@@ -21,8 +19,6 @@ def client(monkeypatch: pytest.MonkeyPatch) -> Any:
     from src.routers.curation import router as curation_router
 
     app = shared_curation_app(curation_router)
-    fake = install_msearch(AsyncMock())
-    fake.count = AsyncMock(return_value={'count': 0})
     serve_review_rail(app, monkeypatch)
     with TestClient(app) as c:
         yield c
