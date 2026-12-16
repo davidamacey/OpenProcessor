@@ -59,6 +59,7 @@ _RETIRED_HOMES = (
     'tests/config/test_retired_env_model_names.py',
     'tests/compose/test_engine_callers_env.py',
     'tests/installer/test_env_upgrade.py',
+    'tests/installer/test_env_upgrade_rewrite.py',
     # The upgrade acceptance seeds an install of the previous release, whose .env names the retired setting.
     'scripts/release/acceptance_phases_upgrade.sh',
     'scripts/release/acceptance_run.sh',

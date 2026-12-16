@@ -54,3 +54,6 @@ tests/db/test_dataset_import_entries_plans.py
 tests/db/test_ingest_failures_plans.py
 tests/db/test_retention_window_plans.py
 tests/db/test_training_runs_plans.py
+tests/db/test_assist_loop_review_plans.py
+tests/db/test_item_filter_faces_plans.py
+tests/db/test_photo_machine_captions_plans.py

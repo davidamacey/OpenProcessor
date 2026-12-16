@@ -39,6 +39,7 @@ WORKER_MOUNTS: dict[str, tuple[str, bool]] = {
     '/pgdata': ('openprocessor-pg', True),
     '/data/source': ('${OP_SOURCE_ROOT_HOST:-./data/source}', True),
     '/install/.env': ('./.env', True),
+    '/install/managed.env': ('./.install/managed.env', True),
     '/install/docker-compose.yml': ('./docker-compose.yml', True),
 }
 
