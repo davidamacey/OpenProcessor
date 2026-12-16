@@ -12,11 +12,12 @@ from __future__ import annotations
 
 import datetime as dt
 import uuid
+from typing import TYPE_CHECKING
 
 import _library_query_seed as seed
-import psycopg
 import pytest
-from _site_plan import capturing, check_captured, undone_session
+from _site_plan import capturing, check_captured, connect, undone_session
+from fixtures.seed_cache import Seed, seed_handle
 from test_memory_plans import LARGE
 
 from src.config.project_context import bind_project
@@ -25,6 +26,10 @@ from src.db.session import async_session_factory, project_tx
 from src.services.library.memories.eligibility import eligibility
 from src.services.projects.records import record_from_row
 from src.services.projects.store import get_row
+
+
+if TYPE_CHECKING:
+    import psycopg
 
 
 pytestmark = [pytest.mark.db, pytest.mark.asyncio, pytest.mark.usefixtures('bound_async_engine')]
@@ -36,21 +41,27 @@ LIMIT = 1_500
 ARBITER = 'pk_featured_log'
 
 
+def _extras(conn: psycopg.Connection, handle: dict[str, str]) -> dict[str, str]:
+    project = uuid.UUID(handle['project'])
+    with seed.seed.unchecked_loading(conn):
+        conn.execute(
+            'INSERT INTO featured_log (project_id, featured_on, photo_key) '
+            "SELECT p.project_id, DATE '2025-01-01' + (row_number() OVER (ORDER BY p.photo_key) "
+            '/ %s)::int, p.photo_key FROM photos p WHERE p.project_id = %s '
+            'ORDER BY p.photo_key LIMIT %s',
+            (PER_DAY, project, DAYS * PER_DAY),
+        )
+    seed.seed.vacuum(conn, 'featured_log')
+    return handle
+
+
+PG_SEED = Seed(_extras, on=seed.LIBRARY_QUERY_SEED)
+
+
 @pytest.fixture(scope='module')
 def library(pg):
-    with psycopg.connect(
-        pg.conninfo('super'), autocommit=True, cursor_factory=psycopg.ClientCursor
-    ) as conn:
-        project = seed.seed_library_query(conn)
-        with seed.seed.unchecked_loading(conn):
-            conn.execute(
-                'INSERT INTO featured_log (project_id, featured_on, photo_key) '
-                "SELECT p.project_id, DATE '2025-01-01' + (row_number() OVER (ORDER BY p.photo_key) "
-                '/ %s)::int, p.photo_key FROM photos p WHERE p.project_id = %s '
-                'ORDER BY p.photo_key LIMIT %s',
-                (PER_DAY, project, DAYS * PER_DAY),
-            )
-        seed.seed.vacuum(conn, 'featured_log')
+    project = uuid.UUID(seed_handle(pg, PG_SEED)['project'])
+    with connect(pg) as conn:
         yield conn, project
 
 

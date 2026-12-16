@@ -15,7 +15,7 @@ import pytest
 import test_video_plans as video_plans
 from _site_plan import assert_statement_plan
 from _storage_seed import analyser
-from _video_world import seed_video_world
+from _video_world import VIDEO_WORLD_SEED
 from fixtures.postgres import point_settings_at
 from fixtures.seed_cache import Seed
 
@@ -29,11 +29,10 @@ planner = video_plans.planner
 world = video_plans.world
 
 
-def _seed(conn: Any) -> dict[str, str]:
+def _extras(conn: Any, handle: dict[str, str]) -> dict[str, str]:
     """The video world, and a ``video_reanalysis`` refusal for every fourth video of each project: the ledger the
     missing-stage read excludes by key holds thousands of rows of that kind, as a library that has run nightly
     passes does, so a probe per candidate video, not one pass over a near-empty kind, is the plan to read."""
-    handle = seed_video_world(conn)
     conn.execute(
         'INSERT INTO analysis_ledger (photo_key, project_id, kind, analyser_id, state, reason) '
         "SELECT v.photo_key, v.project_id, %(kind)s, %(a)s, 'skipped', %(reason)s FROM library_videos v "
@@ -44,7 +43,7 @@ def _seed(conn: Any) -> dict[str, str]:
     return handle
 
 
-PG_MODULE_OWN_SEED = Seed(_seed)
+PG_MODULE_OWN_SEED = Seed(_extras, on=VIDEO_WORLD_SEED)
 
 
 @pytest.fixture

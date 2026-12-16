@@ -169,6 +169,9 @@ _ADMIN_USERS = {
     **_routes('admin', 'DELETE', '/curation/admin/users/{user_id}'),
     # chapter 15's remote-access diagnostics (lane L-EX), classed at the join of chapters 13 and 15
     **_routes('admin', 'GET', '/curation/server/remote_access'),
+    # the deployment-wide server settings (plan 25 card E2)
+    **_routes('admin', 'GET', '/curation/admin/settings'),
+    **_routes('admin', 'PATCH', '/curation/admin/settings'),
 }
 
 # chapter 15's album shares: the owner's dialog (lane L-AL). Under the member prefix already; listed one by one

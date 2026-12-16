@@ -10,11 +10,12 @@ must name the index of the statement and hold no sequential scan of a large tabl
 from __future__ import annotations
 
 import datetime as dt
+import uuid
 
 import _library_seed as seed
-import psycopg
 import pytest
-from _site_plan import Statement, capturing, check, check_captured, undone_session
+from _site_plan import Statement, capturing, check, check_captured, connect, undone_session
+from fixtures.seed_cache import seed_handle
 
 from src.db.repos import (
     library_files,
@@ -38,12 +39,13 @@ LARGE = {
 }
 
 
+PG_SEED = seed.LIBRARY_SEED
+
+
 @pytest.fixture(scope='module')
 def library(pg):
-    with psycopg.connect(
-        pg.conninfo('super'), autocommit=True, cursor_factory=psycopg.ClientCursor
-    ) as conn:
-        project = seed.seed_library(conn)
+    project = uuid.UUID(seed_handle(pg, PG_SEED)['project'])
+    with connect(pg) as conn:
         track = conn.execute(
             'SELECT track_key, track_id, video_key, min_lon, min_lat, max_lon, max_lat, start_utc, end_utc '
             'FROM media_tracks WHERE project_id = %s ORDER BY track_key LIMIT 1',

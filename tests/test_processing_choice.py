@@ -10,7 +10,7 @@ import pytest
 from _switch_sets import ALL, NONE, faces_switch
 
 from src.config.projects import ProjectKind
-from src.domain import processing_words as words
+from src.domain import processing_words as words, stage_choice
 from src.domain.processing_choice import (
     FAMILIES,
     FEATURE_NEEDS,
@@ -25,13 +25,9 @@ from src.domain.processing_choice import (
     PresetName,
     ProcessingChoice,
     ProcessingStage,
-    effects,
     engine_branches,
     ingest_plan,
     narrow,
-    needed_by,
-    preset_named,
-    preset_stages,
     resolve_choice,
     stored_choice,
     stored_form,
@@ -39,6 +35,10 @@ from src.domain.processing_choice import (
 from src.domain.processing_plan import ALLOWED, PlanRequest, RouteKey, resolve
 from src.domain.stage_choice import ChoiceError, ChoiceErrorReason, Switch
 from tests._fake_args import fake_as
+
+
+def _effects(choice: ProcessingChoice):
+    return stage_choice.effects(FAMILIES[choice.kind], choice.stages)
 
 
 def _set(name: PresetName, kind: ChoiceKind) -> frozenset[ProcessingStage]:
@@ -153,7 +153,10 @@ class TestPresets:
     @pytest.mark.parametrize('faces_enabled', [True, False])
     def test_presets_of_one_kind_are_distinct_sets(self, faces_enabled: bool) -> None:
         for kind in KINDS:
-            sets = [preset_stages(n, kind, allowed=faces_switch(faces_enabled)) for n in NAMED]
+            sets = [
+                stage_choice.preset_stages(FAMILIES[kind], n, allowed=faces_switch(faces_enabled))
+                for n in NAMED
+            ]
             named = [s for s in sets if s is not None]
             assert len(set(named)) == len(named)
 
@@ -166,7 +169,7 @@ class TestPresets:
 
     def test_preset_named_matches_only_an_exact_set(self) -> None:
         def named(stages: set[ProcessingStage]) -> str:
-            return preset_named('library', frozenset(stages))
+            return stage_choice.preset_named(FAMILIES['library'], frozenset(stages))
 
         assert named({'detect', 'region'}) == 'detect_and_label'
         assert named({'detect'}) == 'custom'
@@ -247,12 +250,12 @@ class TestPoseAndPromptStages:
         assert FEATURE_NEEDS['prompt_objects'] == ('open_vocab',)
         states = {
             e.feature: e.available
-            for e in effects(resolve_choice('library', preset='full', allowed=faces_switch(True)))
+            for e in _effects(resolve_choice('library', preset='full', allowed=faces_switch(True)))
         }
         assert not states['poses']
         assert not states['prompt_objects']
         on = resolve_choice('library', stages={'pose', 'open_vocab'}, allowed=faces_switch(True))
-        states = {e.feature: e.available for e in effects(on)}
+        states = {e.feature: e.available for e in _effects(on)}
         assert states['poses']
         assert states['prompt_objects']
 
@@ -520,7 +523,7 @@ class TestStoredChoice:
         off = stored_choice('library', stored, allowed=faces_switch(False), on=faces_switch(True))
         assert 'faces' not in off.stages
         assert {'faces', 'face_embed'}.isdisjoint(ingest_plan(off).branches)
-        people = next(e for e in effects(off) if e.feature == 'people')
+        people = next(e for e in _effects(off) if e.feature == 'people')
         assert not people.available
         on = stored_choice('library', stored, allowed=faces_switch(True), on=faces_switch(True))
         assert 'faces' in on.stages
@@ -585,7 +588,7 @@ class TestEnginePlan:
 
 class TestEffects:
     def _states(self, choice: ProcessingChoice) -> dict[str, bool]:
-        return {e.feature: e.available for e in effects(choice)}
+        return {e.feature: e.available for e in _effects(choice)}
 
     def test_everything_works_under_full(self) -> None:
         """Everything but the two features whose stages no preset sets (plan 13 section 4.6)."""
@@ -626,18 +629,22 @@ class TestEffects:
 
     def test_each_effect_carries_its_stages(self) -> None:
         choice = resolve_choice('library', preset='full', allowed=faces_switch(True))
-        for e in effects(choice):
+        for e in _effects(choice):
             assert e.needs == FEATURE_NEEDS[e.feature]
 
 
 def test_needed_by_is_the_inverse_of_the_needs_table() -> None:
-    assert needed_by('detect') == ('region', 'embed_crops', 'plates')
-    assert needed_by('pose') == ('embed_crops',)
-    assert needed_by('embed_crops') == ('clustering',)
-    assert needed_by('embed_frame') == ('near_duplicates',)
+    assert stage_choice.needed_by(FAMILIES['library'], 'detect') == (
+        'region',
+        'embed_crops',
+        'plates',
+    )
+    assert stage_choice.needed_by(FAMILIES['library'], 'pose') == ('embed_crops',)
+    assert stage_choice.needed_by(FAMILIES['library'], 'embed_crops') == ('clustering',)
+    assert stage_choice.needed_by(FAMILIES['library'], 'embed_frame') == ('near_duplicates',)
     # the blink and smile scores need the faces switch's stage
-    assert needed_by('faces') == ('expressions',)
-    assert needed_by('expressions') == ()
+    assert stage_choice.needed_by(FAMILIES['library'], 'faces') == ('expressions',)
+    assert stage_choice.needed_by(FAMILIES['library'], 'expressions') == ()
 
 
 class TestNarrow:

@@ -12,9 +12,10 @@ from fastapi.testclient import TestClient
 
 from src.config.project_context import current_project_id
 from src.db.repos.near_dup_holdout import _COHORT_SQL
-from src.db.repos.records import current_holdout_freeze, freeze_holdout, list_holdout_freezes
+from src.db.repos.records import current_holdout_freeze, freeze_holdout
 from src.db.session import project_tx
 from src.services.curation.holdout import forget_freeze, record_standing_freeze
+from tests.records._holdout_rows import list_holdout_freezes
 
 
 if TYPE_CHECKING:

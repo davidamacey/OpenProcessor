@@ -10,13 +10,22 @@ photo in twenty; the neighbour gets favourites too, so the library is a minority
 from __future__ import annotations
 
 import uuid
+from collections.abc import Mapping
 from typing import Any
 
 import _library_seed as seed
 from _plan_seed import analyse, library, neighbour, photos_only
+from fixtures.seed_cache import Seed
 
 
-__all__ = ['ALBUM_MEMBERS', 'GF_ROWS', 'Gallery', 'seed_gallery']
+__all__ = [
+    'ALBUM_MEMBERS',
+    'GALLERY_SEED',
+    'GF_ROWS',
+    'Gallery',
+    'gallery_from_handle',
+    'seed_gallery',
+]
 
 GF_ROWS = 200_000
 ALBUM_MEMBERS = 100_000
@@ -121,6 +130,31 @@ def seed_gallery(conn: Any) -> Gallery:
         (project,),
     ).fetchone()[0]
     return Gallery(project, album, keys, op)
+
+
+def gallery_recipe(conn: Any) -> dict[str, Any]:
+    """The recipe body of :data:`GALLERY_SEED`: the handle of :func:`seed_gallery`'s result."""
+    gallery = seed_gallery(conn)
+    return {
+        'project': str(gallery.project),
+        'album': gallery.album,
+        'photo_keys': gallery.photo_keys,
+        'op': str(gallery.op),
+    }
+
+
+GALLERY_SEED = Seed(gallery_recipe)
+"""The one seed of the gallery library: a module that adds rows of its own declares
+``Seed(_extras, on=GALLERY_SEED)``, one that adds none sets ``PG_SEED = GALLERY_SEED``."""
+
+
+def gallery_from_handle(handle: Mapping[str, Any]) -> Gallery:
+    return Gallery(
+        uuid.UUID(handle['project']),
+        handle['album'],
+        list(handle['photo_keys']),
+        uuid.UUID(handle['op']),
+    )
 
 
 # --- small libraries the act tests write through the services --------------------------------------

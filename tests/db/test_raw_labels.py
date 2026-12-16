@@ -19,7 +19,7 @@ import psycopg
 import pytest
 from _item_read_support import seed_items
 from _site_plan import run_pg
-from _vector_world import WORLD_TABLES, World, _no_scan_of, search_world_seed, world_from_handle
+from _vector_world import SEARCH_WORLD_SEED, World, _no_scan_of, world_from_handle
 from fixtures.job_rows import make_project
 from fixtures.seed_cache import Seed, seed_handle
 
@@ -46,10 +46,9 @@ pytestmark = pytest.mark.db
 QUEUE = ItemFilter(review_tab='new_class_proposals')
 
 
-def _seed(conn: psycopg.Connection) -> dict[str, Any]:
+def _extras(conn: psycopg.Connection, handle: dict[str, Any]) -> dict[str, Any]:
     """Raw labels on a tenth of the items (one in twenty matched, the rest unmatched), a pending
     proposal on one in a hundred, and a cluster row for each of the fifty labels."""
-    handle = search_world_seed(conn)
     project = uuid.UUID(handle['project'])
     analyser = seed.analyser(conn, 'vlm', 'plan-raw-labels')
     conn.execute(
@@ -93,12 +92,9 @@ def _seed(conn: psycopg.Connection) -> dict[str, Any]:
 
 
 PG_SEED = Seed(
-    _seed,
-    defer_foreign_keys=(
-        *WORLD_TABLES,
-        'class_opinions',
-        'raw_label_clusters',
-    ),
+    _extras,
+    on=SEARCH_WORLD_SEED,
+    defer_foreign_keys=('class_opinions', 'raw_label_clusters'),
 )
 
 

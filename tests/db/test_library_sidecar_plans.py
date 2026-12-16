@@ -12,14 +12,19 @@ another way, so the keyset cursor loses and repeats nothing.
 
 from __future__ import annotations
 
-from typing import Any
+import uuid
+from typing import TYPE_CHECKING, Any
 
 import _library_seed as seed
-import psycopg
 import pytest
-from _site_plan import capturing, check_captured, undone_session
+from _site_plan import capturing, check_captured, connect, undone_session
+from fixtures.seed_cache import Seed, seed_handle
 
 from src.db.repos import library_sidecars
+
+
+if TYPE_CHECKING:
+    import psycopg
 
 
 pytestmark = [pytest.mark.db, pytest.mark.asyncio, pytest.mark.usefixtures('bound_async_engine')]
@@ -28,30 +33,36 @@ LARGE = {'photos', 'photo_state', 'photo_capture', 'claims', 'membership_state'}
 PAGE = 512
 
 
+def _extras(conn: psycopg.Connection, handle: dict[str, str]) -> dict[str, str]:
+    project = uuid.UUID(handle['project'])
+    with seed.unchecked_loading(conn):
+        conn.execute(
+            'INSERT INTO claims (project_id, actor_kind, actor, op_id, kind, subject_kind, '
+            "photo_key, payload) SELECT project_id, 'human', 'api', gen_random_uuid(), "
+            "CASE WHEN n %% 5 = 0 THEN 'capture_corrected' ELSE 'text_set' END, 'media', "
+            "photo_key, '{}' FROM (SELECT photo_key, project_id, row_number() OVER "
+            '(ORDER BY photo_key) AS n FROM photos WHERE project_id = %s) p '
+            'WHERE n %% 5 = 0 OR n %% 7 = 0 ORDER BY photo_key',
+            (project,),
+        )
+        conn.execute(
+            'INSERT INTO claims (project_id, actor_kind, actor, kind, subject_kind, '
+            "withdraws_claim_id) SELECT project_id, 'human', 'api', 'withdraw', 'claim', "
+            'claim_id FROM claims WHERE project_id = %s AND claim_id %% 50 = 0 '
+            "AND kind <> 'withdraw' ORDER BY claim_id",
+            (project,),
+        )
+    seed.analyse(conn, 'claims')
+    return handle
+
+
+PG_SEED = Seed(_extras, on=seed.LIBRARY_SEED)
+
+
 @pytest.fixture(scope='module')
 def library(pg):
-    with psycopg.connect(
-        pg.conninfo('super'), autocommit=True, cursor_factory=psycopg.ClientCursor
-    ) as conn:
-        project = seed.seed_library(conn)
-        with seed.unchecked_loading(conn):
-            conn.execute(
-                'INSERT INTO claims (project_id, actor_kind, actor, op_id, kind, subject_kind, '
-                "photo_key, payload) SELECT project_id, 'human', 'api', gen_random_uuid(), "
-                "CASE WHEN n %% 5 = 0 THEN 'capture_corrected' ELSE 'text_set' END, 'media', "
-                "photo_key, '{}' FROM (SELECT photo_key, project_id, row_number() OVER "
-                '(ORDER BY photo_key) AS n FROM photos WHERE project_id = %s) p '
-                'WHERE n %% 5 = 0 OR n %% 7 = 0 ORDER BY photo_key',
-                (project,),
-            )
-            conn.execute(
-                'INSERT INTO claims (project_id, actor_kind, actor, kind, subject_kind, '
-                "withdraws_claim_id) SELECT project_id, 'human', 'api', 'withdraw', 'claim', "
-                'claim_id FROM claims WHERE project_id = %s AND claim_id %% 50 = 0 '
-                "AND kind <> 'withdraw' ORDER BY claim_id",
-                (project,),
-            )
-        seed.analyse(conn, 'claims')
+    project = uuid.UUID(seed_handle(pg, PG_SEED)['project'])
+    with connect(pg) as conn:
         yield conn, project
 
 

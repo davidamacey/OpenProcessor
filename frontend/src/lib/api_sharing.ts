@@ -377,6 +377,16 @@ export function getUnsubscribe(
   );
 }
 
+/** `POST /curation/notifications/unsubscribe/{token}`: switch the kind off (the page's one button). */
+export function postUnsubscribe(token: string): Promise<void> {
+  return apiFetch<void>(
+    `${globalApi()}/notifications/unsubscribe/${id(token)}`,
+    { method: 'POST' },
+    undefined,
+    GLOBAL,
+  );
+}
+
 /** `GET /curation/server/remote_access` (admin): the checks, each with its sentence. */
 export function getRemoteAccess(signal?: AbortSignal): Promise<RemoteAccess> {
   return apiFetch<RemoteAccess>(

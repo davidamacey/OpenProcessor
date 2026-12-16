@@ -4,6 +4,11 @@
  */
 import { apiFetch, qs, scoped } from '$lib/api';
 import type {
+  ExportTaskResponse,
+  ExportTaskStatus,
+  ModelDeleteResponse,
+  ModelListResponse,
+  ModelLoadResponse,
   ModelsStatus,
   UnloadModelResponse,
   ModelClassMappingResponse,
@@ -74,4 +79,72 @@ export function unloadModel(
     { method: 'DELETE' },
     signal,
   );
+}
+
+// -- detector upload: core routes, not project-scoped ----------------------------------------
+
+/**
+ * `POST /models/upload`: one multipart `file` (a `.pt` or `.onnx`) and, when typed, the model
+ * name (`triton_name`; the server checks it and words a refusal). The batch size is left to the
+ * server's default. 409 name taken and 503 no export worker carry the server's sentence.
+ */
+export function uploadDetector(
+  file: File,
+  name: string,
+  signal?: AbortSignal,
+): Promise<ExportTaskResponse> {
+  const body = new FormData();
+  body.append('file', file, file.name);
+  if (name.trim()) body.append('triton_name', name.trim());
+  return apiFetch<ExportTaskResponse>('/models/upload', { method: 'POST', body }, signal);
+}
+
+export function getExportTask(
+  taskId: string,
+  signal?: AbortSignal,
+): Promise<ExportTaskStatus> {
+  return apiFetch<ExportTaskStatus>(
+    `/models/export/${encodeURIComponent(taskId)}`,
+    {},
+    signal,
+  );
+}
+
+export function listExportTasks(signal?: AbortSignal): Promise<ExportTaskStatus[]> {
+  return apiFetch<ExportTaskStatus[]>('/models/exports', {}, signal);
+}
+
+export function listServedModels(signal?: AbortSignal): Promise<ModelListResponse> {
+  return apiFetch<ModelListResponse>('/models/', {}, signal);
+}
+
+const modelPath = (name: string): string => `/models/${encodeURIComponent(name)}`;
+
+export function loadServedModel(
+  name: string,
+  signal?: AbortSignal,
+): Promise<ModelLoadResponse> {
+  return apiFetch<ModelLoadResponse>(
+    `${modelPath(name)}/load`,
+    { method: 'POST' },
+    signal,
+  );
+}
+
+export function unloadServedModel(
+  name: string,
+  signal?: AbortSignal,
+): Promise<ModelLoadResponse> {
+  return apiFetch<ModelLoadResponse>(
+    `${modelPath(name)}/unload`,
+    { method: 'POST' },
+    signal,
+  );
+}
+
+export function deleteServedModel(
+  name: string,
+  signal?: AbortSignal,
+): Promise<ModelDeleteResponse> {
+  return apiFetch<ModelDeleteResponse>(modelPath(name), { method: 'DELETE' }, signal);
 }

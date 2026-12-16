@@ -19,7 +19,7 @@ from urllib.parse import urlsplit
 from src.core.logging import get_logger
 from src.db.repos import library_calendar as repo, library_calendar_caldav as caldav_repo
 from src.db.session import project_tx
-from src.services.library.calendar import caldav as dav, secrets as calendar_secrets
+from src.services.library.calendar import caldav as dav, client_keys as calendar_keys
 from src.services.library.calendar.accounts import to_wire
 from src.services.library.calendar.ics_accounts import MAX_ACCOUNTS, NAME_LENGTH
 from src.services.rejections import rejection
@@ -80,8 +80,8 @@ async def connect(
                 f'a library holds at most {MAX_ACCOUNTS} CalDAV accounts',
             )
     try:
-        sealed = await asyncio.to_thread(calendar_secrets.seal, creds.to_secret())
-    except calendar_secrets.TokenKeyError as exc:
+        sealed = await asyncio.to_thread(calendar_keys.seal, creds.to_secret())
+    except calendar_keys.TokenKeyError as exc:
         raise rejection(
             503,
             'calendar_secrets_unavailable',

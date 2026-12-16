@@ -26,8 +26,9 @@ from dataclasses import replace
 import pytest
 
 from src.core.exceptions import RequestRejectedError
-from src.services.projects import delete as delete_mod, lifecycle
+from src.services.projects import delete as delete_mod
 from src.services.projects.registry import ProjectRegistry, set_project_registry
+from tests._project_factory import create_project
 
 from .conftest import seed_default_project
 
@@ -63,7 +64,7 @@ def test_delete_refuses_path_escape_for_corrupted_bakeoff_results_dir(
 ) -> None:
     registry = _registry_for()
     asyncio.run(seed_default_project())
-    asyncio.run(lifecycle.create_project(slug='alpha', display_name='Alpha'))
+    asyncio.run(create_project(slug='alpha', display_name='Alpha'))
     asyncio.run(registry.ensure_fresh())
 
     record = registry.get('alpha')
@@ -120,8 +121,8 @@ def test_delete_refuses_path_escape_when_dir_points_at_the_shared_root_itself(
     red-first requirement, not re-asserted at runtime here)."""
     registry = _registry_for()
     asyncio.run(seed_default_project())
-    asyncio.run(lifecycle.create_project(slug='alpha', display_name='Alpha'))
-    asyncio.run(lifecycle.create_project(slug='beta', display_name='Beta'))
+    asyncio.run(create_project(slug='alpha', display_name='Alpha'))
+    asyncio.run(create_project(slug='beta', display_name='Beta'))
     asyncio.run(registry.ensure_fresh())
 
     record = registry.get('alpha')
@@ -168,7 +169,7 @@ def test_path_escape_check_runs_before_the_irreversible_index_delete(monkeypatch
     those steps already done (every retry hits the same escape again)."""
     registry = _registry_for()
     asyncio.run(seed_default_project())
-    asyncio.run(lifecycle.create_project(slug='alpha', display_name='Alpha'))
+    asyncio.run(create_project(slug='alpha', display_name='Alpha'))
     asyncio.run(registry.ensure_fresh())
 
     record = registry.get('alpha')

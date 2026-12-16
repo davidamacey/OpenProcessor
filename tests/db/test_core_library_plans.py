@@ -18,8 +18,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 import _library_people_seed as seed
 import pytest
-from _app_plan import APP_ROLE
-from _people_handle import people_from_handle, people_handle
+from _people_handle import PEOPLE_SEED, people_from_handle
 from _research_seed import make_project
 from _site_plan import connect, explain, plan_of
 from fixtures.seed_cache import Seed, seed_handle
@@ -160,8 +159,8 @@ def _sizes_world(conn: Any) -> None:
     conn.execute('ANALYZE project_data_sizes')
 
 
-def _seed(conn: psycopg.Connection) -> dict[str, Any]:
-    people = seed.seed_people(conn, app_role=APP_ROLE)
+def _extras(conn: psycopg.Connection, handle: dict[str, Any]) -> dict[str, Any]:
+    people = people_from_handle(handle)
     conn.execute(
         'INSERT INTO photo_state (photo_key, project_id, taken_local, revision, updated_at) '
         'SELECT photo_key, project_id, created_at, 1, now() FROM photos WHERE project_id = %s '
@@ -176,10 +175,10 @@ def _seed(conn: psycopg.Connection) -> dict[str, Any]:
     conn.execute(f'ANALYZE {people.face_table}')
     seed.text_world(conn, people)
     _sizes_world(conn)
-    return people_handle(people)
+    return handle
 
 
-PG_SEED = Seed(_seed)
+PG_SEED = Seed(_extras, on=PEOPLE_SEED)
 """No ``defer_foreign_keys``: ``_other_projects_world`` writes the state rows of other projects past the foreign
 keys under ``session_replication_role = replica`` (they name no face or photo); re-added keys would refuse them."""
 

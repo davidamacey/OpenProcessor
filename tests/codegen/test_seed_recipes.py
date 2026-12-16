@@ -4,7 +4,8 @@ A module that declares ``PG_SEED`` or ``PG_MODULE_OWN_SEED`` hands its seed to t
 cache builds it once and later runs copy the result, so the recipe must give the same database whenever it
 runs, and the tests must read nothing the first run alone knew:
 
-* the recipe takes one parameter, the connection;
+* the recipe takes one parameter, the connection (a layered recipe, ``Seed(recipe, on=parent)``, takes two: the
+  connection and the handle of its parent, and the parent seed is checked too);
 * no module-level name built from ``secrets``, ``random``, ``uuid4`` or the environment is used inside the
   recipe (such a value, made at import, would differ between the run that built the seed and a later one:
   it moves into the recipe and comes back through the handle), and the recipe reads no environment itself;
@@ -113,6 +114,11 @@ def _is_seed_call(value: ast.expr) -> bool:
     )
 
 
+def _parent_argument(call: ast.Call) -> ast.expr | None:
+    """The ``on=`` of a layered ``Seed(...)``, or ``None`` for a seed built from the migrated base."""
+    return next((k.value for k in call.keywords if k.arg == 'on'), None)
+
+
 def _recipe_argument(call: ast.Call) -> ast.expr | None:
     recipe = call.args[0] if call.args else None
     for keyword in call.keywords:
@@ -143,7 +149,9 @@ def _helper_source(module: str) -> str | None:
     return None
 
 
-def _check_recipe(tree: ast.Module, recipe_arg: ast.expr | None, where: str) -> list[str]:
+def _check_recipe(
+    tree: ast.Module, recipe_arg: ast.expr | None, where: str, *, layered: bool = False
+) -> list[str]:
     """The rules for one recipe, read in the module ``tree`` that defines it."""
     functions = _function_defs(tree)
     if not isinstance(recipe_arg, ast.Name) or recipe_arg.id not in functions:
@@ -151,10 +159,17 @@ def _check_recipe(tree: ast.Module, recipe_arg: ast.expr | None, where: str) -> 
     problems: list[str] = []
     recipe = functions[recipe_arg.id]
     args = recipe.args
-    if len(args.posonlyargs) + len(args.args) != 1 or args.vararg or args.kwonlyargs:
-        problems.append(
-            f'{where}: the recipe {recipe.name} takes exactly one parameter, the connection'
-        )
+    wanted = (
+        'two parameters, the connection and the parent handle'
+        if layered
+        else 'one parameter, the connection'
+    )
+    if (
+        len(args.posonlyargs) + len(args.args) != (2 if layered else 1)
+        or args.vararg
+        or args.kwonlyargs
+    ):
+        problems.append(f'{where}: the recipe {recipe.name} takes exactly {wanted}')
     closure = _recipe_closure(recipe, functions)
     used = {
         node.id
@@ -216,6 +231,8 @@ def _check_value(
         return [f'{where}: the seed is passed on through too many modules']
     if _is_seed_call(value):
         assert isinstance(value, ast.Call)
+        parent = _parent_argument(value)
+        layered = parent is not None
         recipe_arg = _recipe_argument(value)
         if isinstance(recipe_arg, ast.Name) and recipe_arg.id not in _function_defs(tree):
             found = _helper(tree, recipe_arg.id, where, helper_source)
@@ -223,10 +240,16 @@ def _check_value(
                 return [found]
             module, there, helper_tree, forbidden = found
             via = f'{where} via {module}.{there}'
-            return [f'{via}: {p}' for p in forbidden] + _check_recipe(
-                helper_tree, ast.Name(id=there), via
+            problems = [f'{via}: {p}' for p in forbidden] + _check_recipe(
+                helper_tree, ast.Name(id=there), via, layered=layered
             )
-        return _check_recipe(tree, recipe_arg, where)
+        else:
+            problems = _check_recipe(tree, recipe_arg, where, layered=layered)
+        if parent is not None:
+            problems += _check_value(tree, parent, f'{where} on', helper_source, hops + 1)
+        return problems
+    if isinstance(value, ast.Name) and (local := _assigned(tree, (value.id,))):
+        return _check_value(tree, local[0][1], where, helper_source, hops + 1)
     if isinstance(value, ast.Name):
         name, holder = value.id, value.id
     elif isinstance(value, ast.Attribute) and isinstance(value.value, ast.Name):
@@ -287,6 +310,50 @@ def test_a_recipe_with_the_wrong_number_of_parameters_is_refused() -> None:
     assert any('exactly one parameter' in v for v in violations(source))
     source = GOOD.replace('def _seed(conn):', 'def _seed():')
     assert any('exactly one parameter' in v for v in violations(source))
+
+
+LAYERED = """
+from _shared import WORLD
+import uuid
+
+def _extras(conn, handle):
+    conn.execute("SELECT 1", (str(uuid.uuid4()),))
+    return {**handle, "extra": 1}
+
+PG_SEED = Seed(_extras, defer_foreign_keys=("items",), on=WORLD)
+"""
+WORLD_HELPER = 'def seed_world(conn):\n    return {"k": 1}\nWORLD = Seed(seed_world)\n'
+
+
+def test_a_layered_recipe_takes_the_connection_and_the_handle_of_its_parent() -> None:
+    assert violations(LAYERED, {'_shared': WORLD_HELPER}.get) == []
+
+
+def test_a_layered_recipe_without_the_parents_handle_is_refused() -> None:
+    source = LAYERED.replace('def _extras(conn, handle):', 'def _extras(conn):')
+    problems = violations(source, {'_shared': WORLD_HELPER}.get)
+    assert any('exactly two parameters' in p for p in problems), problems
+
+
+def test_the_parent_of_a_layered_seed_is_checked_where_it_is_defined() -> None:
+    helper = 'import os\ndef seed_world(conn):\n    return {"k": os.getenv("X")}\nWORLD = Seed(seed_world)\n'
+    problems = violations(LAYERED, {'_shared': helper}.get)
+    assert any('reads the environment' in p and 'on' in p for p in problems), problems
+
+
+def test_the_parent_of_a_layered_seed_may_be_declared_in_the_same_module() -> None:
+    source = (
+        'def _world(conn):\n    return {"k": 1}\nWORLD = Seed(_world)\n'
+        'def _extras(conn, handle):\n    return handle\n'
+        'PG_SEED = Seed(_extras, on=WORLD)\n'
+    )
+    assert violations(source) == []
+    broken = source.replace('def _world(conn)', 'def _world(conn, n)')
+    assert any('exactly one parameter' in p for p in violations(broken))
+
+
+def test_a_layered_seed_whose_parent_no_helper_defines_is_refused() -> None:
+    assert violations(LAYERED, _NO_HELPERS.get)
 
 
 USES_A_MODULE_VALUE = """

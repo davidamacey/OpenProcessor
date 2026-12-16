@@ -16,7 +16,7 @@ import _library_seed as seed
 import psycopg
 import pytest
 from _site_plan import Statement, check, explain
-from fixtures.seed_cache import Seed, seed_handle
+from fixtures.seed_cache import seed_handle
 
 
 pytestmark = pytest.mark.db
@@ -159,11 +159,7 @@ CASES: tuple[tuple[str, str, str], ...] = (
 )  # fmt: skip
 
 
-def _seed(conn: psycopg.Connection) -> dict[str, str]:
-    return {'project': str(seed.seed_library(conn))}
-
-
-PG_SEED = Seed(_seed)
+PG_SEED = seed.LIBRARY_SEED
 
 
 @pytest.fixture(scope='module')

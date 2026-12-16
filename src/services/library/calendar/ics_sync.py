@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Any
 
 from src.core.logging import get_logger
 from src.db.repos import library_calendar as repo, library_calendar_ics as ics_repo
-from src.services.library.calendar import ics, ics_fetch, matching, secrets as calendar_secrets
+from src.services.library.calendar import client_keys as calendar_keys, ics, ics_fetch, matching
 from src.services.library.calendar.sync_common import writing
 from src.tasks.runtime.context import JobResult
 
@@ -51,9 +51,9 @@ async def run(
         return {'status': 'no_calendar'}
     try:
         if target.ciphertext is None:
-            raise calendar_secrets.UnreadableSecretError('the link was not stored')
-        url = await asyncio.to_thread(calendar_secrets.unseal, target.ciphertext)
-    except (calendar_secrets.TokenKeyError, calendar_secrets.UnreadableSecretError):
+            raise calendar_keys.UnreadableSecretError('the link was not stored')
+        url = await asyncio.to_thread(calendar_keys.unseal, target.ciphertext)
+    except (calendar_keys.TokenKeyError, calendar_keys.UnreadableSecretError):
         return await _failed(ctx, project, target, 'secret_unreadable')
     try:
         got = await ics_fetch.fetch(url, source.sync_token)

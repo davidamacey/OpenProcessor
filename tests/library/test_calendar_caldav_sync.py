@@ -20,8 +20,8 @@ from _calendar_sync_fakes import FakeCtx, SyncRepo
 from src.services.library.calendar import (
     caldav as dav,
     caldav_sync,
+    client_keys as calendar_keys,
     google_sync,
-    secrets as calendar_secrets,
     sync_common,
 )
 from src.tasks.runtime.context import JobResult
@@ -37,7 +37,7 @@ class World:
         self.repo, self.tx, self.server = repo, tx, server
         self.keep_description = False
         self.account = repo.put_account('anna @ dav.example.org', provider='caldav')
-        sealed = calendar_secrets.seal(dav.Credentials(SERVER, USER, PASSWORD).to_secret())
+        sealed = calendar_keys.seal(dav.Credentials(SERVER, USER, PASSWORD).to_secret())
         repo.secrets[self.account.account_key] = (sealed.ciphertext, sealed.key_id)
         self.source = repo.add_source(self.account.account_key, FAMILY, title='Family')
         self.matched: list[tuple[int, list[str]]] = []

@@ -17,6 +17,7 @@ import pytest
 from src.core.exceptions import RequestRejectedError
 from src.services.projects import delete as delete_mod, lifecycle
 from src.services.projects.registry import ProjectRegistry, set_project_registry
+from tests._project_factory import create_project
 
 from . import _promoted_seed as promoted_seed
 from .conftest import seed_default_project
@@ -55,9 +56,9 @@ def test_delete_refuses_when_project_owns_a_shared_model(tmp_path) -> None:
         # the create itself -- set it before create_project runs.
         set_project_registry(ProjectRegistry())
         await seed_default_project()
-        await lifecycle.create_project(slug='cars', display_name='Cars')
+        await create_project(slug='cars', display_name='Cars')
         await promoted_seed.seed()
-        await lifecycle.create_project(slug='dogs', display_name='Dogs')
+        await create_project(slug='dogs', display_name='Dogs')
 
         with pytest.raises(RequestRejectedError) as exc_info:
             await delete_mod.delete_project(slug='cars', confirm='cars')
@@ -87,9 +88,9 @@ def test_delete_force_bypasses_shared_model_block_and_logs(tmp_path, monkeypatch
         # the create itself -- set it before create_project runs.
         set_project_registry(ProjectRegistry())
         await seed_default_project()
-        await lifecycle.create_project(slug='cars', display_name='Cars')
+        await create_project(slug='cars', display_name='Cars')
         await promoted_seed.seed()
-        await lifecycle.create_project(slug='dogs', display_name='Dogs')
+        await create_project(slug='dogs', display_name='Dogs')
 
         record = await delete_mod.delete_project(slug='cars', confirm='cars', force=True)
         assert record.status == 'deleting'
@@ -112,9 +113,9 @@ def test_delete_allowed_when_project_has_no_shared_models(tmp_path) -> None:
         # the create itself -- set it before create_project runs.
         set_project_registry(ProjectRegistry())
         await seed_default_project()
-        await lifecycle.create_project(slug='cars', display_name='Cars')
+        await create_project(slug='cars', display_name='Cars')
         await promoted_seed.seed()
-        await lifecycle.create_project(slug='dogs', display_name='Dogs')
+        await create_project(slug='dogs', display_name='Dogs')
 
         record = await delete_mod.delete_project(slug='cars', confirm='cars')
         assert record.status == 'deleting'
@@ -136,9 +137,9 @@ def test_delete_refusal_names_the_project_whose_active_profile_uses_the_model(
     async def _run() -> None:
         set_project_registry(ProjectRegistry())
         await seed_default_project()
-        await lifecycle.create_project(slug='cars', display_name='Cars')
+        await create_project(slug='cars', display_name='Cars')
         await promoted_seed.seed()
-        await lifecycle.create_project(slug='dogs', display_name='Dogs')
+        await create_project(slug='dogs', display_name='Dogs')
 
         with pytest.raises(RequestRejectedError) as exc_info:
             await delete_mod.delete_project(slug='cars', confirm='cars')
@@ -161,9 +162,9 @@ def test_delete_fails_closed_when_another_project_cannot_be_read(tmp_path, monke
     async def _run() -> None:
         set_project_registry(ProjectRegistry())
         await seed_default_project()
-        await lifecycle.create_project(slug='cars', display_name='Cars')
+        await create_project(slug='cars', display_name='Cars')
         await promoted_seed.seed()
-        await lifecycle.create_project(slug='dogs', display_name='Dogs')
+        await create_project(slug='dogs', display_name='Dogs')
 
         with pytest.raises(RequestRejectedError) as exc_info:
             await delete_mod.delete_project(slug='cars', confirm='cars')
@@ -177,9 +178,9 @@ async def _two_projects(tmp_path, *, origin: str, shared: bool = True) -> None:
     _write_promote_json(tmp_path, 'cars__detector_v1', project='cars', shared=shared, origin=origin)
     set_project_registry(ProjectRegistry())
     await seed_default_project()
-    await lifecycle.create_project(slug='cars', display_name='Cars')
+    await create_project(slug='cars', display_name='Cars')
     await promoted_seed.seed()
-    await lifecycle.create_project(slug='dogs', display_name='Dogs')
+    await create_project(slug='dogs', display_name='Dogs')
 
 
 async def _status(slug: str) -> str:

@@ -40,10 +40,10 @@ from src.services.library.calendar import (
     accounts,
     birthdays,
     caldav_accounts,
+    client_keys as calendar_keys,
     events,
     holiday_list,
     matching,
-    secrets as calendar_secrets,
     sources,
 )
 
@@ -147,7 +147,7 @@ def test_another_librarys_account_is_not_found_by_any_calendar_route(
 
 
 def _connect_anna(w: PeopleWorld, subject: str) -> repo.AccountRow:
-    sealed = calendar_secrets.seal(REFRESH_TOKEN)
+    sealed = calendar_keys.seal(REFRESH_TOKEN)
     return w.run(
         lambda s: repo.upsert_google_account(
             s,

@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any
 
 import psycopg
 import psycopg.errors
+from fixtures.seed_cache import Seed
 from sqlalchemy.exc import DBAPIError
 
 
@@ -133,6 +134,19 @@ def seed_plan_world(conn: psycopg.Connection[Any], *, detector_scored: bool = Fa
     fill_item_summary(conn, project)
     conn.execute('VACUUM ANALYZE item_state')
     return project
+
+
+def plan_world_seed(conn: psycopg.Connection[Any]) -> dict[str, str]:
+    """The recipe of :data:`PLAN_WORLD_SEED`: :func:`seed_plan_world` with its defaults, the project as handle."""
+    return {'project': str(seed_plan_world(conn))}
+
+
+PLAN_WORLD_SEED = Seed(
+    plan_world_seed, defer_foreign_keys=('photos', 'items', 'item_state', 'sum_items')
+)
+"""The one seed of the plan world. The cache keys a seed by its recipe function, so a module that reads this world
+as it is sets ``PG_SEED = PLAN_WORLD_SEED``, and one that adds rows of its own sets
+``PG_SEED = Seed(_extras, on=PLAN_WORLD_SEED)``: the 100,000 items beside another project's are built once."""
 
 
 def fill_item_summary(conn: psycopg.Connection[Any], project: uuid.UUID) -> None:

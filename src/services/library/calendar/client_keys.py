@@ -64,7 +64,8 @@ class GoogleClient:
 
     @property
     def parameters(self) -> dict[str, Any]:
-        return self.config[self.client_type]  # type: ignore[no-any-return]
+        params: dict[str, Any] = self.config[self.client_type]
+        return params
 
 
 def key_fingerprint(key: bytes) -> str:

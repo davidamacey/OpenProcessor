@@ -267,8 +267,8 @@ CASES: tuple[tuple[str, str, Maker], ...] = (
 )  # fmt: skip
 
 
-def _seed(conn: psycopg.Connection) -> dict[str, Any]:
-    project = seed.seed_library_query(conn)
+def _extras(conn: psycopg.Connection, handle: dict[str, Any]) -> dict[str, Any]:
+    project = uuid.UUID(handle['project'])
     seed.events_and_sharpness(conn, project)
     seed.face_traits(conn, project)
     return {'project': str(project), 'keys': _first_keys(conn, project)}
@@ -284,7 +284,7 @@ def _first_keys(conn: psycopg.Connection, project: Any) -> list[int]:
     ]
 
 
-PG_SEED = Seed(_seed)
+PG_SEED = Seed(_extras, on=seed.LIBRARY_QUERY_SEED)
 
 
 @pytest.fixture(scope='module')

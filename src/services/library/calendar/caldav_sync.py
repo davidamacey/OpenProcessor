@@ -22,7 +22,7 @@ from typing import TYPE_CHECKING, Any, Final
 
 from src.core.logging import get_logger
 from src.db.repos import library_calendar as repo
-from src.services.library.calendar import caldav as dav, ics, matching, secrets as calendar_secrets
+from src.services.library.calendar import caldav as dav, client_keys as calendar_keys, ics, matching
 from src.services.library.calendar.sync_common import Counts, needs_reauth, window_is_stale, writing
 from src.tasks.runtime.context import JobResult
 
@@ -44,8 +44,8 @@ def _credentials(target: repo.SyncTarget) -> dav.Credentials | None:
     if target.ciphertext is None:
         return None
     try:
-        return dav.Credentials.from_secret(calendar_secrets.unseal(target.ciphertext))
-    except (calendar_secrets.TokenKeyError, calendar_secrets.UnreadableSecretError, ValueError):
+        return dav.Credentials.from_secret(calendar_keys.unseal(target.ciphertext))
+    except (calendar_keys.TokenKeyError, calendar_keys.UnreadableSecretError, ValueError):
         return None
 
 

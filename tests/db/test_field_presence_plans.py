@@ -26,11 +26,11 @@ from _research_seed import make_partition
 from _site_plan import run
 from _vector_world import (
     ROWS,
+    SEARCH_WORLD_SEED,
     WORLD_TABLES,
     _space,
     new_project,
     recipe_env,
-    search_world_seed,
     world_from_handle,
 )
 from fixtures.seed_cache import Seed, seed_handle
@@ -137,8 +137,7 @@ def _ctx_from_handle(fields: Mapping[str, Any]) -> Ctx:
     )
 
 
-def _seed(conn: psycopg.Connection[Any]) -> dict[str, Any]:
-    handle = search_world_seed(conn)
+def _extras(conn: psycopg.Connection[Any], handle: dict[str, Any]) -> dict[str, Any]:
     world = world_from_handle(handle)
     partition = _score_the_world(conn, world)
     with recipe_env(conn):
@@ -177,7 +176,8 @@ def _seed(conn: psycopg.Connection[Any]) -> dict[str, Any]:
 
 
 PG_SEED = Seed(
-    _seed,
+    _extras,
+    on=SEARCH_WORLD_SEED,
     defer_foreign_keys=(
         *WORLD_TABLES,
         'item_scores',

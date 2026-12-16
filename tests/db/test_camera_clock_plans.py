@@ -10,10 +10,12 @@ library or holds a sequential scan of a large table.
 
 from __future__ import annotations
 
+import uuid
+
 import _library_seed as seed
-import psycopg
 import pytest
-from _site_plan import capturing, check_captured, plan_tree, undone_session
+from _site_plan import capturing, check_captured, connect, plan_tree, undone_session
+from fixtures.seed_cache import seed_handle
 
 from src.db.repos import camera_clocks as repo
 from src.domain import camera_clock as clock
@@ -27,12 +29,13 @@ CAPPED = 200
 """A page of the cameras list: the plan test reads this many bodies."""
 
 
+PG_SEED = seed.LIBRARY_SEED
+
+
 @pytest.fixture(scope='module')
 def library(pg):
-    with psycopg.connect(
-        pg.conninfo('super'), autocommit=True, cursor_factory=psycopg.ClientCursor
-    ) as conn:
-        project = seed.seed_library(conn)
+    project = uuid.UUID(seed_handle(pg, PG_SEED)['project'])
+    with connect(pg) as conn:
         row = conn.execute(
             f'SELECT {clock.DIGEST_SQL}, p.image_id FROM photo_capture c JOIN photos p ON p.photo_key = c.photo_key '
             f'WHERE c.project_id = %s AND ({clock.PRESENT_SQL}) ORDER BY c.photo_key LIMIT 1',

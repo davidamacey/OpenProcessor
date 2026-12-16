@@ -214,3 +214,85 @@ export interface UnloadModelResponse {
   forced: boolean;
   warning: string | null;
 }
+
+// -- detector upload (`/models/upload` and the model list; core routes) ----------------------
+//
+// Pinned key-for-key to `contracts/openapi/core.json` by `modelsContract.test.ts`.
+
+export type ExportStatus =
+  | 'pending'
+  | 'validating'
+  | 'exporting'
+  | 'loading'
+  | 'completed'
+  | 'failed'
+  | 'cancelled';
+
+/** `POST /models/upload` 200. */
+export interface ExportTaskResponse {
+  task_id: string;
+  model_name: string;
+  triton_name: string;
+  status: ExportStatus;
+  message: string;
+  created_at: string;
+}
+
+/** `GET /models/export/{task_id}` and each row of `GET /models/exports`. `error` is the words;
+ *  `error_code` is what a screen may branch on for layout. `load_message` is the engine's answer
+ *  when the automatic load of the finished model was refused. */
+export interface ExportTaskStatus {
+  task_id: string;
+  model_name: string;
+  triton_name: string;
+  status: ExportStatus;
+  progress: number;
+  current_step: string;
+  message: string;
+  created_at: string;
+  started_at?: string | null;
+  completed_at?: string | null;
+  error?: string | null;
+  error_code?: string | null;
+  load_message?: string | null;
+  triton_loaded?: boolean;
+  class_names?: string[] | null;
+  num_classes?: number | null;
+  export_duration_seconds?: number | null;
+  step_times?: Record<string, number> | null;
+}
+
+/** One row of `GET /models/`. */
+export interface ModelListEntry {
+  name: string;
+  status: string;
+  backend?: string | null;
+  has_labels?: boolean;
+  input_shape?: number[] | null;
+  max_batch_size?: number | null;
+  num_classes?: number | null;
+  versions?: string[];
+}
+
+export interface ModelListResponse {
+  models: ModelListEntry[];
+  total: number;
+  triton_status: string;
+  notes?: string[];
+  usage_instructions?: Record<string, unknown>;
+}
+
+/** `POST /models/{name}/load` and `/unload`. */
+export interface ModelLoadResponse {
+  model_name: string;
+  action: string;
+  success: boolean;
+  message: string;
+}
+
+export interface ModelDeleteResponse {
+  model_name: string;
+  deleted_files: string[];
+  unloaded_from_triton: boolean;
+  message: string;
+}

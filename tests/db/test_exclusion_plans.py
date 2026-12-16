@@ -21,11 +21,9 @@ import re
 import uuid
 from typing import TYPE_CHECKING, Any
 
-import _library_people_seed as seed
 import pytest
-from _app_plan import APP_ROLE
 from _library_people_seed import SEED_TIMEOUT_S, text_world
-from _people_handle import PEOPLE_TABLES, people_from_handle, people_handle
+from _people_handle import PEOPLE_SEED, people_from_handle
 from _research_seed import make_profile
 from _site_plan import Statement, compiled, connect, explain, plan_nodes, plan_of, run_pg
 from fixtures.seed_cache import Seed, seed_handle
@@ -248,8 +246,8 @@ def _decisions_world(conn: Any, project: uuid.UUID) -> None:
     )
 
 
-def _seed(conn: psycopg.Connection) -> dict[str, Any]:
-    people_seed = seed.seed_people(conn, app_role=APP_ROLE)
+def _extras(conn: psycopg.Connection, handle: dict[str, Any]) -> dict[str, Any]:
+    people_seed = people_from_handle(handle)
     conn.execute(
         'INSERT INTO photo_state (photo_key, project_id, taken_local, revision, updated_at) '
         'SELECT photo_key, project_id, created_at, 1, now() FROM photos WHERE project_id = %s '
@@ -261,14 +259,13 @@ def _seed(conn: psycopg.Connection) -> dict[str, Any]:
     for table in ('photo_state', 'entity_state', 'photo_exclusions', 'exclusion_candidates'):
         conn.execute(f'ANALYZE {table}')
     conn.execute('VACUUM (ANALYZE) faces')
-    return people_handle(people_seed)
+    return handle
 
 
 PG_SEED = Seed(
-    _seed,
-    defer_foreign_keys=(
-        *PEOPLE_TABLES, 'photo_state', 'exclusion_rules', 'photo_exclusions', 'exclusion_candidates',
-    ),
+    _extras,
+    defer_foreign_keys=('photo_state', 'exclusion_rules', 'photo_exclusions', 'exclusion_candidates'),
+    on=PEOPLE_SEED,
 )  # fmt: skip
 
 

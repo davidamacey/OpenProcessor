@@ -67,6 +67,8 @@ AUDIT_LIST = [
     # a phone approved or turned away on the signed-in computer (revision 0064)
     'device_pairing_approved',
     'device_pairing_denied',
+    # an administrator saved a section of the server settings (revision 0103)
+    'server_settings_changed',
 ]
 
 

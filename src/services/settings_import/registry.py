@@ -1,0 +1,68 @@
+"""Which names the import knows and where each one lands.
+
+A moved setting (``RETIRED_MOVED_ENV`` of ``scripts/lib/retired_env.sh``) gets one entry here in the card that moves
+it. This card registers none. An entry names the section and the field of the server settings the value lands in;
+the value is checked by the field's own model (:mod:`src.schemas.curation.admin_settings`), the one definition of its
+type and bounds, so a value the environment reader would have refused is refused here too. A name that needs more
+than the string (a list the environment wrote with spaces) gives ``parse``.
+
+Settings of one project (plan 25 cards E8, E9a, E9b) add their own entry type beside :class:`ServerField`.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any, get_args
+
+from src.config.env import parse_bool, parse_int
+
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+    from pydantic import BaseModel
+
+
+@dataclass(frozen=True)
+class ServerField:
+    """A name whose value lands in one field of one section of the server settings."""
+
+    section: str
+    field: str
+    parse: Callable[[str], Any] | None = None
+    """``None``: the string is read by the field's type, as the start read it (:func:`read_value`); a handler
+    gives ``parse`` for a name that needs more than that (a list the environment wrote with spaces)."""
+    floor: int | None = None
+    """A number the 0.7.0 reader raised to this value instead of refusing it (``OP_EXPORT_KEEP_LAST`` below ``0``
+    kept every export, which ``0`` means now)."""
+
+
+type Handler = ServerField
+
+
+def read_value(name: str, handler: ServerField, model: type[BaseModel], raw: str) -> Any:
+    """``raw`` as the start read it: a boolean field by :func:`~src.config.env.parse_bool`, a number field by
+    :func:`~src.config.env.parse_int` (raised to ``handler.floor``), anything else as the text it is; ``handler.parse``
+    replaces all of it. The field's own model then checks the value. :class:`~src.config.env.EnvError` when the
+    reader would have refused it."""
+    if handler.parse is not None:
+        return handler.parse(raw)
+    kinds = {t for t in _types(model.model_fields[handler.field].annotation) if t in (bool, int)}
+    text = raw.strip()
+    if bool in kinds:
+        return parse_bool(name, text)
+    if int in kinds:
+        number = parse_int(name, text)
+        return number if handler.floor is None else max(number, handler.floor)
+    return raw
+
+
+def _types(annotation: Any) -> tuple[Any, ...]:
+    """The types an annotation allows (``int | None`` is ``int`` and ``NoneType``)."""
+    return get_args(annotation) or (annotation,)
+
+
+def handlers() -> dict[str, Handler]:
+    """Every registered name, built fresh on each call (a card adds its lines to the literal, no module holds a
+    mutable table)."""
+    return {}

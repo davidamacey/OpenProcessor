@@ -13,8 +13,9 @@ import pytest
 from fixtures.job_rows import sql
 
 from src.db.session import async_session_factory
-from src.services.projects import delete as delete_mod, lifecycle
+from src.services.projects import delete as delete_mod
 from src.services.projects.registry import ProjectRegistry, set_project_registry
+from tests._project_factory import create_project
 
 
 pytestmark = [pytest.mark.db, pytest.mark.usefixtures('pg_registry', 'fake_photo_path')]
@@ -42,8 +43,8 @@ def worker_app(queue_env):
 
 
 async def _two_projects():
-    await lifecycle.create_project(slug='alpha', display_name='Alpha')
-    await lifecycle.create_project(slug='beta', display_name='Beta')
+    await create_project(slug='alpha', display_name='Alpha')
+    await create_project(slug='beta', display_name='Beta')
     deleting = await delete_mod.delete_project(slug='alpha', confirm='alpha')
     async with async_session_factory()() as session:
         started = await delete_mod.start_project_delete(session, 'alpha')
@@ -161,8 +162,8 @@ def test_a_delete_whose_job_never_started_is_finished_by_the_sweep(
     from src.services.periodic import project_delete_sweep
 
     async def mark() -> None:
-        await lifecycle.create_project(slug='alpha', display_name='Alpha')
-        await lifecycle.create_project(slug='beta', display_name='Beta')
+        await create_project(slug='alpha', display_name='Alpha')
+        await create_project(slug='beta', display_name='Beta')
         await delete_mod.delete_project(slug='alpha', confirm='alpha')
 
     asyncio.run(mark())

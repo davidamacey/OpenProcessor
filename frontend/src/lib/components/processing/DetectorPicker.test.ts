@@ -74,4 +74,11 @@ describe('DetectorPicker', () => {
     expect(el.querySelector('select')!.disabled).toBe(true);
     expect(q(el, 'detector-classes')!.querySelector('button')!.disabled).toBe(true);
   });
+
+  it('says so when more detectors are allowed than the served list holds', () => {
+    const el = mountUi(DetectorPicker, props({ moreNotListed: true }));
+    expect(q(el, 'more-detectors-note')).not.toBeNull();
+    const whole = mountUi(DetectorPicker, props());
+    expect(q(whole, 'more-detectors-note')).toBeNull();
+  });
 });

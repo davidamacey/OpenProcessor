@@ -10,13 +10,14 @@ Row-level security is checked on the same reads: another project's rows never co
 from __future__ import annotations
 
 import uuid
+from typing import TYPE_CHECKING
 
 import _library_query_seed as seed
-import psycopg
 import pytest
 from _plan_seed import analyse
-from _site_plan import capturing, check_captured, undone_session
+from _site_plan import capturing, check_captured, connect, undone_session
 from _storage_seed import analyser
+from fixtures.seed_cache import Seed, seed_handle
 from sqlalchemy import text
 
 from src.db.queries.library_filter.meanings import KEEP_OUT_SQL, utility_clause
@@ -24,6 +25,10 @@ from src.db.repos import meaning_reads as reads
 from src.db.session import async_session_factory, project_tx
 from src.domain.library_filter import LibraryFilterSpec
 from src.services.library import query
+
+
+if TYPE_CHECKING:
+    import psycopg
 
 
 pytestmark = [pytest.mark.db, pytest.mark.asyncio, pytest.mark.usefixtures('bound_async_engine')]
@@ -46,83 +51,89 @@ EVENTS = 300
 """Entities standing in for events: each one matches every meaning."""
 
 
+def _extras(conn: psycopg.Connection, handle: dict[str, str]) -> dict[str, str]:
+    project = uuid.UUID(handle['project'])
+    det = analyser(conn, 'meanings', 'meaning_set', '1')
+    with seed.seed.unchecked_loading(conn):
+        conn.execute(
+            'INSERT INTO entities (project_id, kind, analyser_id) '
+            "SELECT %s, 'meaning', %s FROM generate_series(1, %s)",
+            (project, det, MEANINGS),
+        )
+        conn.execute(
+            'INSERT INTO entity_state (entity_key, project_id, kind, name, name_key, state, '
+            'member_count, revision, updated_at) SELECT entity_key, project_id, kind, '
+            "'m' || entity_key, 'm' || entity_key, 'active', %s, 1, now() FROM entities "
+            "WHERE project_id = %s AND kind = 'meaning'",
+            (HEAVY, project),
+        )
+        conn.execute(
+            'INSERT INTO meaning_details (entity_key, project_id, meaning_kind, mode, active, '
+            'document_revision) SELECT entity_key, project_id, CASE WHEN row_number() OVER '
+            "(ORDER BY entity_key) <= %s THEN 'utility' ELSE 'theme' END, 'photo', true, 1 "
+            "FROM entities WHERE project_id = %s AND kind = 'meaning'",
+            (UTILITY, project),
+        )
+        conn.execute(
+            'INSERT INTO membership_state (entity_key, project_id, subject_kind, subject_key, '
+            "source, weight) SELECT m.entity_key, p.project_id, 'photo', p.photo_key, 'machine', "
+            '((p.photo_key * 7919) %% 1000) / 1000.0 '
+            'FROM (SELECT entity_key, row_number() OVER (ORDER BY entity_key) AS i FROM entities '
+            "WHERE project_id = %s AND kind = 'meaning') m "
+            'JOIN photos p ON p.project_id = %s AND (p.photo_key + m.i) %% 20 = 0',
+            (project, project),
+        )
+        conn.execute(
+            'INSERT INTO meaning_keep_out (photo_key, entity_key, project_id, score) '
+            'SELECT p.photo_key, m.entity_key, p.project_id, 0.15 '
+            'FROM (SELECT d.entity_key, row_number() OVER (ORDER BY d.entity_key) AS i '
+            "FROM meaning_details d WHERE d.project_id = %s AND d.meaning_kind = 'utility') m "
+            'JOIN photos p ON p.project_id = %s AND (p.photo_key + m.i) %% 40 = 1',
+            (project, project),
+        )
+        conn.execute(
+            'INSERT INTO analysis_ledger (photo_key, project_id, kind, analyser_id, state) '
+            "SELECT photo_key, project_id, 'meanings', %s, 'done' FROM photos WHERE project_id = %s",
+            (det, project),
+        )
+        conn.execute(
+            "INSERT INTO entities (project_id, kind) SELECT %s, 'person' FROM generate_series(1, %s)",
+            (project, PERSONS),
+        )
+        conn.execute(
+            'INSERT INTO entity_state (entity_key, project_id, kind, name, name_key, state, '
+            'member_count, revision, updated_at) SELECT entity_key, project_id, kind, '
+            "'p' || entity_key, 'p' || entity_key, 'active', (entity_key %% 1000)::int, 1, now() "
+            "FROM entities WHERE project_id = %s AND kind = 'person'",
+            (project,),
+        )
+        conn.execute(
+            'INSERT INTO event_meanings (entity_key, meaning_entity_key, project_id, score, share, '
+            'analyser_id) SELECT e.entity_key, m.entity_key, %s, 0.3, NULL, %s '
+            "FROM (SELECT entity_key FROM entities WHERE project_id = %s AND kind <> 'meaning' "
+            'ORDER BY entity_key LIMIT %s) e '
+            "CROSS JOIN (SELECT entity_key FROM entities WHERE project_id = %s AND kind = 'meaning') m",
+            (project, det, project, EVENTS, project),
+        )
+    analyse(
+        conn,
+        'entity_state',
+        'meaning_details',
+        'membership_state',
+        'analysis_ledger',
+        'event_meanings',
+        'meaning_keep_out',
+    )
+    return handle
+
+
+PG_SEED = Seed(_extras, on=seed.LIBRARY_QUERY_SEED)
+
+
 @pytest.fixture(scope='module')
 def library(pg):
-    with psycopg.connect(
-        pg.conninfo('super'), autocommit=True, cursor_factory=psycopg.ClientCursor
-    ) as conn:
-        project = seed.seed_library_query(conn)
-        det = analyser(conn, 'meanings', 'meaning_set', '1')
-        with seed.seed.unchecked_loading(conn):
-            conn.execute(
-                'INSERT INTO entities (project_id, kind, analyser_id) '
-                "SELECT %s, 'meaning', %s FROM generate_series(1, %s)",
-                (project, det, MEANINGS),
-            )
-            conn.execute(
-                'INSERT INTO entity_state (entity_key, project_id, kind, name, name_key, state, '
-                'member_count, revision, updated_at) SELECT entity_key, project_id, kind, '
-                "'m' || entity_key, 'm' || entity_key, 'active', %s, 1, now() FROM entities "
-                "WHERE project_id = %s AND kind = 'meaning'",
-                (HEAVY, project),
-            )
-            conn.execute(
-                'INSERT INTO meaning_details (entity_key, project_id, meaning_kind, mode, active, '
-                'document_revision) SELECT entity_key, project_id, CASE WHEN row_number() OVER '
-                "(ORDER BY entity_key) <= %s THEN 'utility' ELSE 'theme' END, 'photo', true, 1 "
-                "FROM entities WHERE project_id = %s AND kind = 'meaning'",
-                (UTILITY, project),
-            )
-            conn.execute(
-                'INSERT INTO membership_state (entity_key, project_id, subject_kind, subject_key, '
-                "source, weight) SELECT m.entity_key, p.project_id, 'photo', p.photo_key, 'machine', "
-                '((p.photo_key * 7919) %% 1000) / 1000.0 '
-                'FROM (SELECT entity_key, row_number() OVER (ORDER BY entity_key) AS i FROM entities '
-                "WHERE project_id = %s AND kind = 'meaning') m "
-                'JOIN photos p ON p.project_id = %s AND (p.photo_key + m.i) %% 20 = 0',
-                (project, project),
-            )
-            conn.execute(
-                'INSERT INTO meaning_keep_out (photo_key, entity_key, project_id, score) '
-                'SELECT p.photo_key, m.entity_key, p.project_id, 0.15 '
-                'FROM (SELECT d.entity_key, row_number() OVER (ORDER BY d.entity_key) AS i '
-                "FROM meaning_details d WHERE d.project_id = %s AND d.meaning_kind = 'utility') m "
-                'JOIN photos p ON p.project_id = %s AND (p.photo_key + m.i) %% 40 = 1',
-                (project, project),
-            )
-            conn.execute(
-                'INSERT INTO analysis_ledger (photo_key, project_id, kind, analyser_id, state) '
-                "SELECT photo_key, project_id, 'meanings', %s, 'done' FROM photos WHERE project_id = %s",
-                (det, project),
-            )
-            conn.execute(
-                "INSERT INTO entities (project_id, kind) SELECT %s, 'person' FROM generate_series(1, %s)",
-                (project, PERSONS),
-            )
-            conn.execute(
-                'INSERT INTO entity_state (entity_key, project_id, kind, name, name_key, state, '
-                'member_count, revision, updated_at) SELECT entity_key, project_id, kind, '
-                "'p' || entity_key, 'p' || entity_key, 'active', (entity_key %% 1000)::int, 1, now() "
-                "FROM entities WHERE project_id = %s AND kind = 'person'",
-                (project,),
-            )
-            conn.execute(
-                'INSERT INTO event_meanings (entity_key, meaning_entity_key, project_id, score, share, '
-                'analyser_id) SELECT e.entity_key, m.entity_key, %s, 0.3, NULL, %s '
-                "FROM (SELECT entity_key FROM entities WHERE project_id = %s AND kind <> 'meaning' "
-                'ORDER BY entity_key LIMIT %s) e '
-                "CROSS JOIN (SELECT entity_key FROM entities WHERE project_id = %s AND kind = 'meaning') m",
-                (project, det, project, EVENTS, project),
-            )
-        analyse(
-            conn,
-            'entity_state',
-            'meaning_details',
-            'membership_state',
-            'analysis_ledger',
-            'event_meanings',
-            'meaning_keep_out',
-        )
+    project = uuid.UUID(seed_handle(pg, PG_SEED)['project'])
+    with connect(pg) as conn:
         yield conn, project
 
 

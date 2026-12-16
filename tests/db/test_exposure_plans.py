@@ -9,11 +9,13 @@ hold no photo shown or opened since the cutoff and spread over the years.
 from __future__ import annotations
 
 import datetime as dt
+import uuid
+from typing import TYPE_CHECKING
 
 import _library_query_seed as seed
-import psycopg
 import pytest
-from _site_plan import capturing, check_captured, undone_session
+from _site_plan import capturing, check_captured, connect, undone_session
+from fixtures.seed_cache import Seed, seed_handle
 from test_memory_plans import LARGE
 
 from src.config.project_context import bind_project
@@ -23,6 +25,10 @@ from src.db.session import async_session_factory, project_tx
 from src.services.library.memories.eligibility import eligibility
 from src.services.projects.records import record_from_row
 from src.services.projects.store import get_row
+
+
+if TYPE_CHECKING:
+    import psycopg
 
 
 pytestmark = [pytest.mark.db, pytest.mark.asyncio, pytest.mark.usefixtures('bound_async_engine')]
@@ -35,24 +41,30 @@ YEARS = 7
 ARBITER = 'pk_photo_exposure'
 
 
+def _extras(conn: psycopg.Connection, handle: dict[str, str]) -> dict[str, str]:
+    project = uuid.UUID(handle['project'])
+    with seed.seed.unchecked_loading(conn):
+        # every third photo was opened lately, every seventh shown long ago: those two groups differ
+        conn.execute(
+            'INSERT INTO photo_exposure (photo_key, project_id, last_opened_at, opened_count, '
+            'last_shown_at, shown_count) '
+            'SELECT photo_key, project_id, '
+            'CASE WHEN photo_key %% 3 = 0 THEN %s END, (photo_key %% 3 = 0)::int, '
+            'CASE WHEN photo_key %% 7 = 0 THEN %s END, (photo_key %% 7 = 0)::int '
+            'FROM photos WHERE project_id = %s AND (photo_key %% 3 = 0 OR photo_key %% 7 = 0)',
+            (NOW - dt.timedelta(days=3), NOW - dt.timedelta(days=900), project),
+        )
+    seed.seed.vacuum(conn, 'photo_exposure')
+    return handle
+
+
+PG_SEED = Seed(_extras, on=seed.LIBRARY_QUERY_SEED)
+
+
 @pytest.fixture(scope='module')
 def library(pg):
-    with psycopg.connect(
-        pg.conninfo('super'), autocommit=True, cursor_factory=psycopg.ClientCursor
-    ) as conn:
-        project = seed.seed_library_query(conn)
-        with seed.seed.unchecked_loading(conn):
-            # every third photo was opened lately, every seventh shown long ago: those two groups differ
-            conn.execute(
-                'INSERT INTO photo_exposure (photo_key, project_id, last_opened_at, opened_count, '
-                'last_shown_at, shown_count) '
-                'SELECT photo_key, project_id, '
-                'CASE WHEN photo_key %% 3 = 0 THEN %s END, (photo_key %% 3 = 0)::int, '
-                'CASE WHEN photo_key %% 7 = 0 THEN %s END, (photo_key %% 7 = 0)::int '
-                'FROM photos WHERE project_id = %s AND (photo_key %% 3 = 0 OR photo_key %% 7 = 0)',
-                (NOW - dt.timedelta(days=3), NOW - dt.timedelta(days=900), project),
-            )
-        seed.seed.vacuum(conn, 'photo_exposure')
+    project = uuid.UUID(seed_handle(pg, PG_SEED)['project'])
+    with connect(pg) as conn:
         yield conn, project
 
 

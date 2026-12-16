@@ -12,7 +12,7 @@ import uuid
 
 import psycopg
 import pytest
-from _item_read_support import PlanSession, seed_plan_world, seeded_project
+from _item_read_support import PLAN_WORLD_SEED, PlanSession, seeded_project
 from fixtures.seed_cache import Seed, seed_handle
 
 from src.db.queries.item_filter import FilterScope, item_filter_sql, visibility_clauses
@@ -28,8 +28,8 @@ EXTRA = visibility_clauses(include_test=False, include_excluded=False)
 STATUSES = [s for s in REGION_STATUS_FILTERS if s != 'all']
 
 
-def _seed(conn: psycopg.Connection) -> dict[str, str]:
-    project = seed_plan_world(conn)
+def _extras(conn: psycopg.Connection, handle: dict[str, str]) -> dict[str, str]:
+    project = uuid.UUID(handle['project'])
     conn.execute(
         'UPDATE item_state SET region_count = 1, region_status = CASE WHEN item_key %% 100 = 0 '
         "THEN 'verify_rejected' ELSE 'detected' END, "
@@ -40,7 +40,7 @@ def _seed(conn: psycopg.Connection) -> dict[str, str]:
     return {'project': str(project)}
 
 
-PG_SEED = Seed(_seed, defer_foreign_keys=('photos', 'items', 'item_state', 'sum_items'))
+PG_SEED = Seed(_extras, on=PLAN_WORLD_SEED)
 
 
 @pytest.fixture(scope='module')

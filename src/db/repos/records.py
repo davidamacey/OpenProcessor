@@ -181,25 +181,6 @@ async def current_holdout_freeze(
     return None if row is None else _freeze_row(row)
 
 
-async def list_holdout_freezes(
-    session: AsyncSession, project_id: uuid.UUID, *, limit: int = 50
-) -> list[HoldoutFreezeRow]:
-    """The history, newest first (ids are time-ordered uuidv7)."""
-    rows = (
-        (
-            await session.execute(
-                select(HoldoutFreeze)
-                .where(HoldoutFreeze.project_id == project_id)
-                .order_by(HoldoutFreeze.id.desc())
-                .limit(limit)
-            )
-        )
-        .scalars()
-        .all()
-    )
-    return [_freeze_row(r) for r in rows]
-
-
 async def forget_holdout_freeze(
     session: AsyncSession, project_id: uuid.UUID, freeze_id: uuid.UUID
 ) -> bool:
@@ -622,7 +603,6 @@ __all__ = [
     'get_label_operation',
     'get_project_state',
     'kinds_of_operations',
-    'list_holdout_freezes',
     'list_label_operations',
     'lock_label_operation_status',
     'modify_project_state',

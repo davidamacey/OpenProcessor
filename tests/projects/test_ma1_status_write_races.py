@@ -22,6 +22,7 @@ import pytest
 from src.core.exceptions import RequestRejectedError
 from src.services.projects import busy, delete as delete_mod, lifecycle
 from src.services.projects.registry import ProjectRegistry, set_project_registry
+from tests._project_factory import create_project
 
 from .conftest import amutate_project, seed_default_project
 
@@ -62,9 +63,7 @@ def test_slow_create_cannot_resurrect_a_stale_building_delete(monkeypatch) -> No
     monkeypatch.setattr(lifecycle, 'create_vector_tables', _blocking_create_vector_tables)
 
     async def _run() -> None:
-        create_task = asyncio.create_task(
-            lifecycle.create_project(slug='gamma', display_name='Gamma')
-        )
+        create_task = asyncio.create_task(create_project(slug='gamma', display_name='Gamma'))
         await entered_create_vector_tables.wait()
 
         # Stand in for "this create has genuinely run past
@@ -121,8 +120,8 @@ def test_second_finish_on_a_different_worker_cannot_destroy_a_project_a_first_fi
     already gone). With the F1 claim write, B must stop at that claim,
     before touching a single index."""
     registry = _registry_for()
-    asyncio.run(lifecycle.create_project(slug='alpha', display_name='Alpha'))
-    asyncio.run(lifecycle.create_project(slug='beta', display_name='Beta'))
+    asyncio.run(create_project(slug='alpha', display_name='Alpha'))
+    asyncio.run(create_project(slug='beta', display_name='Beta'))
     asyncio.run(registry.ensure_fresh())
 
     deleting = asyncio.run(delete_mod.delete_project(slug='alpha', confirm='alpha'))

@@ -13,7 +13,7 @@ The rules, in the order they are checked:
 3. **A switched stage needs the deployment's switch** (``faces``: ``OP_FACES_ENABLED``,
    ``faces_disabled``; ``plates``: ``OP_PLATE_TEXT_MAX_MODE``, ``plates_disabled``). A stage set that
    names one is refused while its switch is off; a preset means its stages this server can run
-   (:func:`preset_stages`), so it leaves ``faces`` out, as the routes' default plans do
+   (:func:`src.domain.stage_choice.preset_stages`), so it leaves ``faces`` out, as the routes' default plans do
    (:func:`src.domain.processing_plan.resolve`); a read leaves a switched stage out too. The switch is
    deployment state, not part of the stored choice, so turning it off never makes a stored choice
    invalid, and no choice read on a server with a switch off ever runs that stage.
@@ -47,7 +47,7 @@ from typing import TYPE_CHECKING, Any, Final, Literal, get_args
 
 from src.domain import stage_choice
 from src.domain.processing_plan import BRANCHES, Branch, ResolvedPlan, RouteKey, unmet_need
-from src.domain.stage_choice import FeatureEffect, StageFamily, Switch
+from src.domain.stage_choice import StageFamily, Switch
 
 
 if TYPE_CHECKING:
@@ -232,24 +232,6 @@ FAMILIES: Final[Mapping[ChoiceKind, StageFamily[ProcessingStage, PresetName]]] =
 """The photo stages as one family for each kind of project."""
 
 
-def preset_stages(
-    name: PresetName, kind: ChoiceKind, *, allowed: frozenset[Switch]
-) -> frozenset[ProcessingStage] | None:
-    """The stages of preset ``name`` for ``kind`` on this server: its set, less the switched stages whose
-    deployment switch is not in ``allowed``. ``None`` for a preset the kind refuses (and for ``custom``)."""
-    return stage_choice.preset_stages(FAMILIES[kind], name, allowed=allowed)
-
-
-def preset_named(kind: ChoiceKind, stages: frozenset[ProcessingStage]) -> PresetName:
-    """The preset whose set for ``kind`` is ``stages`` (switched stages ignored), else ``custom``."""
-    return stage_choice.preset_named(FAMILIES[kind], stages)
-
-
-def needed_by(stage: ProcessingStage) -> tuple[ProcessingStage, ...]:
-    """The stages that need ``stage`` (turning it off turns these off first)."""
-    return stage_choice.needed_by(FAMILIES['library'], stage)
-
-
 def resolve_choice(
     kind: ChoiceKind,
     *,
@@ -261,7 +243,7 @@ def resolve_choice(
 
     Exactly one of ``preset`` and ``stages`` is given. ``stages`` holds the effective stage set,
     switched stages included for a library. A preset gives its stages this server can run
-    (:func:`preset_stages`); a stage set is taken as written and refused, never trimmed.
+    (:func:`src.domain.stage_choice.preset_stages`); a stage set is taken as written and refused, never trimmed.
 
     Raises:
         ChoiceError: the choice cannot run exactly as written.
@@ -358,8 +340,3 @@ def ingest_plan(choice: ProcessingChoice) -> ResolvedPlan:
     so a choice with no engine branch gets the bare-store plan directly, as the core recipe does."""
     route: RouteKey = 'library_ingest' if choice.kind == 'library' else 'curation_ingest'
     return ResolvedPlan(route, engine_branches(choice))
-
-
-def effects(choice: ProcessingChoice) -> tuple[FeatureEffect[ProcessingStage], ...]:
-    """Every feature the kind offers, with whether its stages are all on."""
-    return stage_choice.effects(FAMILIES[choice.kind], choice.stages)

@@ -42,7 +42,7 @@ from structlog.testing import capture_logs
 
 from src.core.exceptions import RequestRejectedError
 from src.core.request_origin import Origin
-from src.services.library.calendar import accounts, google_auth, secrets as calendar_secrets
+from src.services.library.calendar import accounts, client_keys as calendar_keys, google_auth
 
 
 if TYPE_CHECKING:
@@ -207,8 +207,8 @@ def test_complete_exchanges_the_code_with_the_verifier_and_stores_only_a_sealed_
     ((ciphertext, key_id),) = world.repo.secrets.values()
     assert ciphertext is not None
     assert REFRESH_TOKEN.encode() not in ciphertext
-    assert key_id == calendar_secrets.key_fingerprint(world.key)
-    assert calendar_secrets.unseal(ciphertext) == REFRESH_TOKEN
+    assert key_id == calendar_keys.key_fingerprint(world.key)
+    assert calendar_keys.unseal(ciphertext) == REFRESH_TOKEN
     (calendars,) = world.repo.sources.values()
     assert set(calendars) == {'anna@example.org', 'family@group.calendar.google.com'}
     assert world.repo.scopes[1] == sorted(['openid', SCOPE_LIST, SCOPE_EVENTS])
@@ -408,8 +408,8 @@ def test_a_reconnect_replaces_the_secret_and_makes_the_account_active_again(worl
     assert done.account_id == str(row.account_id)
     assert done.status == 'active'
     ciphertext, key_id = world.repo.secrets[row.account_key]
-    assert calendar_secrets.unseal(ciphertext or b'') == REFRESH_TOKEN
-    assert key_id == calendar_secrets.key_fingerprint(world.key)
+    assert calendar_keys.unseal(ciphertext or b'') == REFRESH_TOKEN
+    assert key_id == calendar_keys.key_fingerprint(world.key)
     assert len(world.repo.rows) == 1
 
 

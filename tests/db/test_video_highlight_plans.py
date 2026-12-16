@@ -23,6 +23,7 @@ from src.db.repos import library_video_reads, video_highlight_reads as reads
 pytestmark = pytest.mark.db
 
 planner = library_plans.planner  # the fixture that builds (or reads) the library of the gate
+PG_SEED = library_plans.PG_SEED  # the seed it reads: the cache hands the module its own copy
 HIGHLIGHT_PK = 'pk_video_highlights'
 VIDEO_BY_PHOTO = (
     'uq_library_videos_photo'  # the key of a video's facts moved from video_key to photo_key

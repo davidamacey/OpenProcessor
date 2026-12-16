@@ -29,7 +29,7 @@ from cryptography.x509.oid import NameOID
 from google.auth import crypt, jwt
 
 from src.db.repos.library_calendar import AccountRow, Counts
-from src.services.library.calendar import secrets as calendar_secrets
+from src.services.library.calendar import client_keys as calendar_keys
 
 
 if TYPE_CHECKING:
@@ -434,5 +434,5 @@ class FakeRepo:
 
     def put_grant(self, row: AccountRow) -> None:
         """Give ``row`` a sealed secret (the account holds a grant at Google)."""
-        sealed = calendar_secrets.seal(REFRESH_TOKEN)
+        sealed = calendar_keys.seal(REFRESH_TOKEN)
         self.secrets[row.account_key] = (sealed.ciphertext, sealed.key_id)

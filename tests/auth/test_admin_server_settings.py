@@ -1,0 +1,345 @@
+"""``GET`` and ``PATCH /curation/admin/settings``: the access class, step-up, the stale revision, the bounds, the
+audit line that names sections and never a value. The repository statements are replaced by an in-memory row; that
+they are right on PostgreSQL is ``tests/db/test_server_settings_plan.py`` (``-m db``, pending the wave run)."""
+
+from __future__ import annotations
+
+import datetime as dt
+from contextlib import asynccontextmanager
+from types import SimpleNamespace
+from typing import TYPE_CHECKING, Any
+
+import pytest
+from _admin_fakes import AdminWorld, install_admin
+from _client import HEADERS, cookie_header, set_cookies
+from _world import PASSWORD, World
+
+from src.db.repos import server_settings as repo
+from src.db.repos.config_base import RevisionConflictError
+from src.services.server_settings import service
+
+
+if TYPE_CHECKING:
+    from collections.abc import AsyncIterator
+
+    from fastapi.testclient import TestClient
+
+URL = '/curation/admin/settings'
+SECRET_HOST = 'mail.secret-host.example'
+
+
+class Row:
+    def __init__(self) -> None:
+        self.stored: repo.Stored | None = None
+        self.audit: list[tuple[str, str, dict[str, Any]]] = []
+        self.contexts: list[Any] = []
+
+
+@pytest.fixture
+def row(monkeypatch: pytest.MonkeyPatch) -> Row:
+    state = Row()
+
+    @asynccontextmanager
+    async def tx(_reason: str) -> AsyncIterator[None]:
+        yield None
+
+    async def read(_session: Any) -> repo.Stored | None:
+        return state.stored
+
+    async def write(
+        _session: Any, value: dict[str, Any], *, expected_revision: int, by: str | None = None
+    ) -> int:
+        current = state.stored.revision if state.stored else 0
+        if expected_revision != current:
+            raise RevisionConflictError(current)
+        state.stored = repo.Stored(value, current + 1)
+        return current + 1
+
+    async def record(
+        _session: Any, kind: str, outcome: str, context: Any, *, detail: dict[str, Any]
+    ) -> None:
+        state.audit.append((kind, outcome, detail))
+        state.contexts.append(context)
+
+    async def current_loaded() -> Any:
+        from src.services.server_settings import store
+
+        return store._loaded(state.stored)
+
+    monkeypatch.setattr(service, 'credential_tx', tx)
+    monkeypatch.setattr(service.repo, 'read', read)
+    monkeypatch.setattr(service.repo, 'write', write)
+    monkeypatch.setattr(service, 'audit', SimpleNamespace(record_in=record))
+    from src.routers.curation import admin_settings
+
+    monkeypatch.setattr(admin_settings.store, 'current_loaded', current_loaded)
+    return state
+
+
+@pytest.fixture
+def rworld(world: World, monkeypatch: pytest.MonkeyPatch) -> AdminWorld:
+    return install_admin(world, monkeypatch)
+
+
+def _sign_in(client: TestClient, email: str | None) -> dict[str, str]:
+    answer = client.post(
+        '/curation/auth/login', json={'email': email, 'password': PASSWORD}, headers=HEADERS
+    )
+    assert answer.status_code == 200, answer.text
+    return {**HEADERS, **cookie_header(set_cookies(answer)[0].split(';')[0].split('=', 1)[1])}
+
+
+def _admin(client: TestClient, world: World) -> dict[str, str]:
+    return _sign_in(client, world.add_user(role='admin').email)
+
+
+@pytest.mark.real_auth
+def test_a_member_is_refused_and_a_stranger_is_not_signed_in(
+    client: TestClient, world: World, rworld: AdminWorld, row: Row
+) -> None:
+    member = _sign_in(client, world.add_user().email)
+    body = {'expected_revision': 0, 'phones': {}}
+    for method, kwargs in (('get', {}), ('patch', {'json': body})):
+        assert getattr(client, method)(URL, headers=member, **kwargs).status_code == 403
+        assert getattr(client, method)(URL, headers=HEADERS, **kwargs).status_code == 401
+    assert row.stored is None
+    assert row.audit == []
+
+
+@pytest.mark.real_auth
+def test_get_serves_every_section_with_its_defaults_the_words_and_the_options(
+    client: TestClient, world: World, rworld: AdminWorld, row: Row
+) -> None:
+    answer = client.get(URL, headers=_admin(client, world))
+    assert answer.status_code == 200, answer.text
+    served = answer.json()
+    assert served['revision'] == 0
+    assert served['sign_in']['password_min_length'] == 8
+    assert served['email'] == {
+        'host': None,
+        'port': None,
+        'security': 'starttls',
+        'username': None,
+        'sender': None,
+    }
+    assert served['videos'] == {'transcode': 'nvenc'}
+    assert served['exports'] == {'keep_last': 5}
+    assert [s['key'] for s in served['sections']] == [
+        'sign_in',
+        'email',
+        'phones',
+        'videos',
+        'exports',
+    ]
+    options = served['options']
+    assert [c['value'] for c in options['smtp_security']] == ['starttls', 'tls', 'none']
+    assert [c['value'] for c in options['media_transcode']] == ['nvenc', 'off']
+    assert options['password_min_length'] == {'minimum': 8, 'maximum': 64, 'default': 8}
+    assert options['smtp_port'] == {'minimum': 1, 'maximum': 65535, 'default': None}
+    assert options['export_keep_last'] == {'minimum': 0, 'maximum': None, 'default': 5}
+    assert options['smtp_default_ports'] == {'starttls': 587, 'tls': 465, 'none': 25}
+
+
+@pytest.mark.real_auth
+def test_patch_replaces_the_named_sections_and_audits_names_not_values(
+    client: TestClient, world: World, rworld: AdminWorld, row: Row
+) -> None:
+    headers = _admin(client, world)
+    body = {
+        'expected_revision': 0,
+        'email': {'host': SECRET_HOST, 'sender': 'photos@example.test', 'security': 'tls'},
+        'exports': {'keep_last': 1},
+    }
+    answer = client.patch(URL, json=body, headers=headers)
+    assert answer.status_code == 200, answer.text
+    assert answer.json()['revision'] == 1
+    assert answer.json()['email']['host'] == SECRET_HOST
+    assert row.stored is not None
+    assert set(row.stored.value) == {'email', 'exports'}
+    assert row.audit == [('server_settings_changed', 'ok', {'sections': ['email', 'exports']})]
+    assert SECRET_HOST not in str(row.audit)
+    assert client.get(URL, headers=headers).json()['exports'] == {'keep_last': 1}
+    again = client.patch(
+        URL, json={'expected_revision': 1, 'phones': {'hints': False}}, headers=headers
+    )
+    assert (again.json()['revision'], again.json()['phones']['hints']) == (2, False)
+    assert again.json()['email']['host'] == SECRET_HOST, 'a section the request leaves out stays'
+
+
+@pytest.mark.real_auth
+def test_a_save_audits_the_person_who_made_it(
+    client: TestClient, world: World, rworld: AdminWorld, row: Row
+) -> None:
+    admin = world.add_user(role='admin')
+    other = world.add_user(role='admin')
+    headers = _sign_in(client, admin.email)
+    answer = client.patch(URL, json={'expected_revision': 0, 'phones': {}}, headers=headers)
+    assert answer.status_code == 200, answer.text
+    assert [c.actor_user_key for c in row.contexts] == [admin.user_key]
+    assert other.user_key not in {c.actor_user_key for c in row.contexts}
+    assert row.contexts[0].session_id is not None, 'the session that signed the change is named too'
+
+
+@pytest.mark.real_auth
+def test_patch_keeps_the_stored_value_of_a_field_it_leaves_out(
+    client: TestClient, world: World, rworld: AdminWorld, row: Row
+) -> None:
+    headers = _admin(client, world)
+    row.stored = repo.Stored(
+        {
+            'sign_in': {'password_min_length': 12, 'oidc_button_text': 'Company login'},
+            'email': {'host': SECRET_HOST, 'sender': 'photos@example.test', 'security': 'tls'},
+        },
+        1,
+    )
+    answer = client.patch(
+        URL,
+        json={
+            'expected_revision': 1,
+            'sign_in': {'password_sign_in': False},
+            'email': {'port': 2525},
+        },
+        headers=headers,
+    )
+    assert answer.status_code == 200, answer.text
+    served = answer.json()
+    assert served['sign_in']['password_sign_in'] is False
+    assert served['sign_in']['password_min_length'] == 12
+    assert served['sign_in']['oidc_button_text'] == 'Company login'
+    assert served['email'] == {
+        'host': SECRET_HOST,
+        'port': 2525,
+        'security': 'tls',
+        'username': None,
+        'sender': 'photos@example.test',
+    }
+    assert row.stored is not None
+    assert row.stored.value['sign_in']['password_min_length'] == 12
+
+
+@pytest.mark.real_auth
+def test_an_explicit_null_clears_a_field_and_the_merged_account_must_still_be_whole(
+    client: TestClient, world: World, rworld: AdminWorld, row: Row
+) -> None:
+    headers = _admin(client, world)
+    row.stored = repo.Stored(
+        {'email': {'host': SECRET_HOST, 'sender': 'photos@example.test', 'username': 'u'}}, 1
+    )
+    cleared = client.patch(
+        URL, json={'expected_revision': 1, 'email': {'username': None}}, headers=headers
+    )
+    assert cleared.status_code == 200, cleared.text
+    assert cleared.json()['email']['username'] is None
+    half = client.patch(
+        URL, json={'expected_revision': 2, 'email': {'sender': None}}, headers=headers
+    )
+    assert half.status_code == 422
+    assert 'sender: must be set when a host is' in half.text
+    assert [e['loc'][1:] for e in half.json()['detail']] == [['email']]
+
+
+@pytest.mark.real_auth
+def test_an_unreadable_stored_document_is_a_coded_error_and_a_patch_repairs_it(
+    client: TestClient, world: World, rworld: AdminWorld, row: Row
+) -> None:
+    headers = _admin(client, world)
+    row.stored = repo.Stored(
+        {
+            'sign_in': {'password_min_length': 2, 'oidc_button_text': 'kept?'},
+            'exports': {'keep_last': 3},
+        },
+        3,
+    )
+    seen = client.get(URL, headers=headers)
+    assert seen.status_code == 500
+    detail = seen.json()['detail']
+    assert (detail['error'], detail['current_revision']) == ('server_settings_unreadable', 3)
+    assert 'sign_in.password_min_length' in detail['message']
+    still = client.patch(
+        URL, json={'expected_revision': 3, 'exports': {'keep_last': 1}}, headers=headers
+    )
+    assert still.status_code == 500
+    assert still.json()['detail']['error'] == 'server_settings_unreadable'
+    assert row.stored.revision == 3
+    fixed = client.patch(
+        URL,
+        json={'expected_revision': 3, 'sign_in': {'password_min_length': 10}},
+        headers=headers,
+    )
+    assert fixed.status_code == 200, fixed.text
+    assert fixed.json()['sign_in']['password_min_length'] == 10
+    assert fixed.json()['exports'] == {'keep_last': 3}
+    assert client.get(URL, headers=headers).status_code == 200
+
+
+@pytest.mark.real_auth
+def test_a_stale_revision_is_409_with_the_current_one_and_nothing_is_written(
+    client: TestClient, world: World, rworld: AdminWorld, row: Row
+) -> None:
+    headers = _admin(client, world)
+    row.stored = repo.Stored({'exports': {'keep_last': 3}}, 4)
+    answer = client.patch(
+        URL, json={'expected_revision': 3, 'exports': {'keep_last': 9}}, headers=headers
+    )
+    assert answer.status_code == 409
+    detail = answer.json()['detail']
+    assert (detail['error'], detail['current_revision']) == ('revision_conflict', 4)
+    assert row.stored == repo.Stored({'exports': {'keep_last': 3}}, 4)
+    assert row.audit == []
+    create_again = client.patch(URL, json={'expected_revision': 0, 'exports': {}}, headers=headers)
+    assert create_again.status_code == 409
+
+
+@pytest.mark.real_auth
+@pytest.mark.parametrize(
+    ('section', 'values', 'field'),
+    [
+        ('sign_in', {'password_min_length': 7}, 'password_min_length'),
+        ('sign_in', {'password_min_length': 65}, 'password_min_length'),
+        ('email', {'host': 'm.test', 'sender': 'a@b.test', 'port': 70000}, 'port'),
+        ('email', {'host': 'm.test', 'sender': 'a@b.test', 'security': 'ssl'}, 'security'),
+        ('videos', {'transcode': 'cpu'}, 'transcode'),
+        ('exports', {'keep_last': -1}, 'keep_last'),
+    ],
+)
+def test_a_value_outside_its_bounds_is_422_naming_the_field(
+    client: TestClient,
+    world: World,
+    rworld: AdminWorld,
+    row: Row,
+    section: str,
+    values: dict[str, Any],
+    field: str,
+) -> None:
+    answer = client.patch(
+        URL, json={'expected_revision': 0, section: values}, headers=_admin(client, world)
+    )
+    assert answer.status_code == 422
+    assert [section, field] in [e['loc'][1:] for e in answer.json()['detail']]
+    assert row.stored is None
+
+
+@pytest.mark.real_auth
+def test_a_patch_that_names_no_section_and_a_half_set_account_are_422(
+    client: TestClient, world: World, rworld: AdminWorld, row: Row
+) -> None:
+    headers = _admin(client, world)
+    assert client.patch(URL, json={'expected_revision': 0}, headers=headers).status_code == 422
+    half = client.patch(URL, json={'expected_revision': 0, 'email': {'port': 25}}, headers=headers)
+    assert half.status_code == 422
+    assert 'host: must be set' in half.text
+    assert row.stored is None
+
+
+@pytest.mark.real_auth
+def test_a_write_needs_a_recent_confirmation_of_identity(
+    client: TestClient, world: World, rworld: AdminWorld, row: Row
+) -> None:
+    headers = _admin(client, world)
+    for session in world.sessions.values():
+        session['reauth_at'] = dt.datetime.now(dt.UTC) - dt.timedelta(hours=1)
+    answer = client.patch(URL, json={'expected_revision': 0, 'phones': {}}, headers=headers)
+    assert answer.status_code == 403
+    assert answer.json()['detail']['error'] == 'reauth_required'
+    assert row.stored is None
+    assert client.get(URL, headers=headers).status_code == 200

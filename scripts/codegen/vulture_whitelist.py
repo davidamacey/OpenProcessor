@@ -28,6 +28,7 @@ _.down_revision  # Alembic reads the revision module attributes by name
 _.branch_labels  # Alembic reads the revision module attributes by name
 _.depends_on  # Alembic reads the revision module attributes by name
 _.get_col_spec  # SQLAlchemy UserDefinedType hook, called by the DDL compiler
+_.read_sync  # src/services/server_settings/store.py: the read of a Celery task, which the cards that move a setting to the app call (plan 25 section 4.5)
 _.get_next  # onnxruntime CalibrationDataReader protocol, called by the quantizer
 
 _.on_start  # Locust calls a user class's hook by name (scripts/bench/sqlaudit/load/locustfile.py)
@@ -167,10 +168,6 @@ _.access.SESSION_STATES  # src/domain/access.py; tests/domain/test_account_words
 _.memory_titles.VARIANTS  # src/domain/memory_titles.py; tests/domain/test_memory_titles.py checks the variant count of every title (contract table)
 _.phone_words.REFUSAL_CODES  # src/domain/phone_words.py; tests/schemas/test_phone_wire.py checks it against the wire refusals (contract table)
 _.processing_choice.PRESETS  # src/domain/processing_choice.py; tests/test_processing_choice.py walks every preset (contract table)
-_.processing_choice.effects  # src/domain/processing_choice.py; tests/test_processing_choice.py checks what a choice switches on; the routes use the same table through resolve_choice
-_.processing_choice.needed_by  # src/domain/processing_choice.py; tests/test_processing_choice.py checks the stage dependencies
-_.processing_choice.preset_named  # src/domain/processing_choice.py; tests/test_processing_choice.py and test_processing_expressions.py map a stage set back to its preset
-_.processing_choice.preset_stages  # src/domain/processing_choice.py; tests/test_processing_choice.py and test_processing_expressions.py list the stages of a preset
 _.video_burn.BURN_FALLBACKS  # src/domain/video_burn.py; tests/domain/test_video_burn_plan.py walks every fallback in order (contract table)
 _.webvtt.REFUSALS  # src/domain/webvtt.py; tests/domain/test_webvtt.py checks every refusal has a served sentence (contract table)
 _.registry.known_fields  # src/db/queries/item_filter/registry.py; tests/storage/test_item_filter_sql.py checks the registry against ItemFilter (registry guard)
@@ -178,8 +175,5 @@ _.library_filter.known_fields  # src/db/queries/library_filter/__init__.py; test
 _.make_twins.has_icc  # scripts/research/colour_heic/make_twins.py; research harness, kept whole (owner decision); tests/research_scripts/test_colour_heic.py pins it
 _.methods.ahc_cuts  # scripts/research/fine_grained/methods.py; research harness, kept whole (owner decision); tests/research/test_fine_grained_metrics.py pins it
 _.score.recall_at  # scripts/research/multilingual/score.py; research harness, kept whole (owner decision); tests/research_scripts/test_multilingual.py pins it
-_.lifecycle.create_project  # src/services/projects/lifecycle.py; the project factory 14 test files build projects through; moving it into tests/ is a follow-up
-_.records.list_holdout_freezes  # src/db/repos/records.py; the history read tests/records, tests/projects/combine and the query-plan test use to check what a freeze wrote; no screen lists the history yet
-_.registry.registered_backends  # scripts/curation/bakeoff/backends/registry.py; tests/examples/test_bakeoff_license_plate_example.py and tests/curation/bakeoff_harness/test_domain_neutral_core_guard.py check which plugins loaded
 _.user_groups.groups_of_stmt  # src/db/repos/user_groups.py; the groups-of-a-person subquery the members policy runs; tests/db/test_sharing_plans.py pins the index it reads
 _.frame_engine_branch_status.encode_branch_status  # src/domain/frame_engine_branch_status.py; the encoder of the branch-status text the engine sends; the engine fakes (tests/curation/engine_fakes.py) and the wire and native contract tests build the text with it

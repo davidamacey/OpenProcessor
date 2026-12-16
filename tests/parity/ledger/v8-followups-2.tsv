@@ -1,0 +1,8 @@
+# Lane v8-followups-2: the job-kinds contract (contracts/json/job_kinds.json) is deleted; its only reader, the Rust job runner, is gone. The kind table is checked through src/config/job_kinds.
+tests/test_job_kinds_contract.py::test_every_kind_is_listed_with_every_field_of_the_kind_record	gone: the job-kinds contract and its generator are deleted (no runtime consumer)
+tests/test_job_kinds_contract.py::test_only_the_kinds_the_rust_runner_registers_say_rust	gone: the job-kinds contract and its generator are deleted (no runtime consumer)
+tests/test_job_kinds_contract.py::test_a_rust_kind_that_does_not_exist_refuses	gone: the job-kinds contract and its generator are deleted (no runtime consumer)
+tests/test_job_kinds_contract.py::test_the_state_machine_is_the_one_the_trigger_is_built_from	gone: the job-kinds contract and its generator are deleted (no runtime consumer)
+tests/test_job_kinds_contract.py::test_the_lease_timing_is_the_wrappers	gone: the job-kinds contract and its generator are deleted (no runtime consumer)
+tests/test_job_kinds_contract.py::test_the_committed_file_is_the_generators_output	gone: the job-kinds contract and its generator are deleted (no runtime consumer)
+tests/library/test_video_prompts_job.py::test_the_kind_is_registered_on_the_open_vocab_queue_and_is_in_the_job_kinds_contract	gone: renamed to test_the_kind_is_registered_on_the_open_vocab_queue; the contract half of the test is deleted with the contract

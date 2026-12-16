@@ -20,7 +20,7 @@ from src.main import app
 from src.routers.curation import library_calendar as routes
 from src.schemas.curation.library_calendar import CalendarAccount
 from src.services.labeling import vlm_url_policy
-from src.services.library.calendar import ics_accounts, ics_fetch, secrets as calendar_secrets
+from src.services.library.calendar import client_keys as calendar_keys, ics_accounts, ics_fetch
 
 
 SECRET_URL = 'https://cal.example.org/secret/TOKEN-CANARY-8M/anna.ics'
@@ -169,7 +169,7 @@ def test_a_link_is_sealed_named_by_its_host_and_fetched_by_a_job(repos: Repos) -
     account = _add_link(SECRET_URL)
     (made,) = repos.accounts
     assert (made['provider'], made['display_name']) == ('ics_url', 'cal.example.org')
-    assert calendar_secrets.unseal(made['ciphertext']) == SECRET_URL
+    assert calendar_keys.unseal(made['ciphertext']) == SECRET_URL
     assert SECRET_URL.encode() not in made['ciphertext']
     assert made['key_id']
     assert repos.synced == [str(account.account_id)]
@@ -178,9 +178,7 @@ def test_a_link_is_sealed_named_by_its_host_and_fetched_by_a_job(repos: Repos) -
 
 def test_a_webcal_link_is_stored_as_https(repos: Repos) -> None:
     _add_link('webcal://cal.example.org/a.ics')
-    assert (
-        calendar_secrets.unseal(repos.accounts[0]['ciphertext']) == 'https://cal.example.org/a.ics'
-    )
+    assert calendar_keys.unseal(repos.accounts[0]['ciphertext']) == 'https://cal.example.org/a.ics'
 
 
 @pytest.mark.parametrize(
@@ -208,9 +206,9 @@ def test_a_missing_token_key_is_503_and_stores_nothing(
     repos: Repos, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     def no_key(secret: str) -> Any:
-        raise calendar_secrets.TokenKeyError('no key')
+        raise calendar_keys.TokenKeyError('no key')
 
-    monkeypatch.setattr(calendar_secrets, 'seal', no_key)
+    monkeypatch.setattr(calendar_keys, 'seal', no_key)
     with pytest.raises(RequestRejectedError) as raised:
         _add_link(SECRET_URL)
     assert (raised.value.status_code, raised.value.detail['error']) == (

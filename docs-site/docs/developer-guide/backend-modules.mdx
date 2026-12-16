@@ -78,8 +78,7 @@ into a service. [Jobs and leases](./jobs-and-leases.mdx) has the lifecycle.
 
 Adding a long operation therefore touches, in this order: the service function, a `JobKind` row, a
 task route, a task module listed in `TASK_MODULES` of `src/tasks/app.py`, the route that starts it,
-then `make contracts`. `contracts/json/job_kinds.json` is generated from the kind table, so the Rust
-job runner reads the same table.
+then `make contracts`.
 
 ## Cross-cutting conventions
 

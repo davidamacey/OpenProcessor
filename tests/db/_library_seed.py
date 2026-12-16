@@ -15,9 +15,11 @@ from typing import Any
 
 from _plan_seed import NEIGHBOUR_PHOTOS, ROWS, analyse, library, neighbour, photos_only
 from _storage_seed import analyser
+from fixtures.seed_cache import Seed
 
 
 __all__ = [
+    'LIBRARY_SEED',
     'NEIGHBOUR_PHOTOS',
     'ROWS',
     'geo_country_shapes',
@@ -257,3 +259,20 @@ def seed_library(conn: Any) -> uuid.UUID:
         geo_country_shapes(conn)
     vacuum(conn, 'photos', 'items', 'item_state', 'geo_places', *_TABLES)
     return project
+
+
+def library_recipe(conn: Any) -> dict[str, str]:
+    """The recipe body of :data:`LIBRARY_SEED`: the handle is the project id."""
+    return {'project': str(seed_library(conn))}
+
+
+LIBRARY_SEED = Seed(
+    library_recipe,
+    defer_foreign_keys=(
+        'photos', 'items', 'item_state', 'photo_state', 'entities', 'entity_state', 'membership_state',
+    ),
+)  # fmt: skip
+"""The root of the library worlds: the cache keys a seed by its recipe, so the worlds built on
+``seed_library`` (``LIBRARY_QUERY_SEED``, ``LIBRARY_PHOTOS_SEED``, ``LIBRARY_ORGANISE_SEED``) declare
+``on=LIBRARY_SEED`` and the 100,000 photos are built once; a module that adds rows of its own declares
+``Seed(_extras, on=<the world>)``."""

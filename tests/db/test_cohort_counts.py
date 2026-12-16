@@ -16,9 +16,9 @@ from typing import Any
 import psycopg
 import pytest
 from _candidate_world import PROFILE, build_world
-from _item_read_support import seed_plan_world, seeded_project
+from _item_read_support import PLAN_WORLD_SEED, seeded_project
 from _site_plan import assert_plan, connect, plan_of
-from fixtures.seed_cache import Seed, seed_handle
+from fixtures.seed_cache import seed_handle
 
 from src.db.queries import totals
 from src.db.queries.item_filter import FilterScope, FilterSql, item_filter_sql, visibility_clauses
@@ -231,11 +231,7 @@ async def test_a_count_over_its_budget_is_not_counted_and_inside_it_is_the_count
 # --- plans -----------------------------------------------------------------------------------
 
 
-def _seed(conn: psycopg.Connection) -> dict[str, str]:
-    return {'project': str(seed_plan_world(conn))}
-
-
-PG_SEED = Seed(_seed, defer_foreign_keys=('items', 'item_state', 'photos'))
+PG_SEED = PLAN_WORLD_SEED
 
 
 @pytest.fixture(scope='module')

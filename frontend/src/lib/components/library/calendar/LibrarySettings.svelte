@@ -153,7 +153,8 @@
       | 'memories_enabled'
       | 'calendar_store_descriptions'
       | 'hide_low_quality'
-      | 'body_link',
+      | 'body_link'
+      | 'machine_captions',
     said: string,
   ): (on: boolean) => Promise<boolean> {
     return (on) =>
@@ -505,6 +506,14 @@
         disabled={busy}
         testid="setting-body-link"
         onchange={toggle('body_link', 'Suggesting people seen from behind')}
+      />
+      <SettingSwitch
+        label="Write short captions for photos"
+        help="A vision model on this computer writes one short caption per photo in the background. It is shown in the photo's info, labelled as the model's, and search finds its words. Your own captions are never changed. Off stops the writing and hides these captions."
+        checked={settings.machine_captions}
+        disabled={busy}
+        testid="setting-machine-captions"
+        onchange={toggle('machine_captions', 'Writing captions')}
       />
     </Section>
 

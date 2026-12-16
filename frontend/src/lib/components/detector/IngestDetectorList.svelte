@@ -14,6 +14,7 @@
   import ErrorState from '$components/ui/ErrorState.svelte';
   import Icon from '$components/ui/Icon.svelte';
   import Skeleton from '$components/ui/Skeleton.svelte';
+  import MoreDetectorsNote from './MoreDetectorsNote.svelte';
   import type { ValidationIssue } from '$lib/types_config';
   import type { IngestDetectorSpec, IngestProfileCost } from '$lib/types_detector';
   import type { Choice } from '$lib/types_profiles';
@@ -27,6 +28,8 @@
     maxDetectors?: number | null;
     modelChoices?: Choice[];
     modelError?: string | null;
+    /** The served list of models was cut at its bound. */
+    moreNotListed?: boolean;
     cost?: IngestProfileCost | null;
     /** The served report's issues, errors first. */
     issues?: ValidationIssue[];
@@ -45,6 +48,7 @@
     maxDetectors = null,
     modelChoices = [],
     modelError = null,
+    moreNotListed = false,
     cost = null,
     issues = [],
     editable = false,
@@ -237,6 +241,9 @@
         </div>
         {#if capText}
           <p class="text-meta text-fg-3" data-testid="detector-cap-help">{capText}</p>
+        {/if}
+        {#if moreNotListed}
+          <MoreDetectorsNote />
         {/if}
         {#if modelError}
           <p class="text-meta text-danger-text" data-testid="detector-model-error">

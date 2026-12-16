@@ -11,11 +11,13 @@ within a week of tracks (the lookback of ``GPX_TRACK_LOOKBACK_S``).
 from __future__ import annotations
 
 import datetime as dt
+import uuid
 
+import _library_seed as library_seed
 import _library_video_seed as seed
-import psycopg
 import pytest
-from _site_plan import capturing, check, check_captured, undone_session
+from _site_plan import capturing, check, check_captured, connect, undone_session
+from fixtures.seed_cache import seed_handle
 
 from src.db.repos import library_video_reads as reads
 from src.domain.video_track_time import gpx_point_range
@@ -28,12 +30,14 @@ LARGE = {'media_tracks', 'media_track_points', 'library_videos'}
 COVERING_EXAMINED_MAX = 60
 
 
+PG_SEED = library_seed.LIBRARY_SEED
+
+
 @pytest.fixture(scope='module')
 def world(pg):
-    with psycopg.connect(
-        pg.conninfo('super'), autocommit=True, cursor_factory=psycopg.ClientCursor
-    ) as conn:
-        yield conn, seed.seed_video_library(conn)
+    project = uuid.UUID(seed_handle(pg, PG_SEED)['project'])
+    with connect(pg) as conn:
+        yield conn, seed.video_world(conn, project)
 
 
 async def test_every_statement_names_its_index_and_scans_no_large_table(world) -> None:

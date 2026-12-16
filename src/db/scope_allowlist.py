@@ -51,6 +51,8 @@ DEPLOYMENT_TX_MODULES: tuple[str, ...] = (
     'src.services.sharing.groups',  # a person's own groups: user tables, which a person's actor sees only as their own rows
     'src.services.sharing.directory',  # the people directory reads display names and public ids of other people's accounts
     'src.services.sharing.partners',  # the libraries shared whole with a person span libraries: read before any library is bound
+    'src.services.server_settings*',  # the server settings are one deployment-wide row; a worker without a request reads it by itself
+    'src.services.settings_import*',  # the upgrade imports moved values into that row
 )
 
 REBIND_PROJECT_MODULES: tuple[str, ...] = (

@@ -11,6 +11,7 @@ reading for every photo (one in :data:`BLURRY_EVERY` is below :data:`BLUR_MAX`).
 from __future__ import annotations
 
 import uuid
+from collections.abc import Mapping
 from typing import Any
 
 import _library_seed as seed
@@ -97,19 +98,16 @@ def seed_library_query(conn: Any) -> uuid.UUID:
     return project
 
 
-def library_query_recipe(conn: Any) -> dict[str, str]:
-    """The recipe body of :data:`LIBRARY_QUERY_SEED`: the handle is the project id."""
-    return {'project': str(seed_library_query(conn))}
+def library_query_recipe(conn: Any, handle: Mapping[str, Any]) -> dict[str, str]:
+    """The recipe body of :data:`LIBRARY_QUERY_SEED`: what follows the library of its parent seed."""
+    undated_and_summary(conn, uuid.UUID(handle['project']))
+    return {'project': handle['project']}
 
 
-LIBRARY_QUERY_SEED = Seed(
-    library_query_recipe,
-    defer_foreign_keys=(
-        'photos', 'items', 'item_state', 'photo_state', 'entities', 'entity_state', 'membership_state',
-    ),
-)  # fmt: skip
-"""The one seed of the library world: the cache keys a seed by its recipe, so the modules that read it set
-``PG_SEED = LIBRARY_QUERY_SEED`` and share one stored database."""
+LIBRARY_QUERY_SEED = Seed(library_query_recipe, on=seed.LIBRARY_SEED)
+"""The library world the query builder reads, on :data:`_library_seed.LIBRARY_SEED`: the modules that read
+it set ``PG_SEED = LIBRARY_QUERY_SEED`` and share one stored database, and the modules that add rows of
+their own declare ``Seed(_extras, on=LIBRARY_QUERY_SEED)``."""
 
 
 __all__ = [

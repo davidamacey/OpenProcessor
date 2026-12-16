@@ -31,11 +31,11 @@ import pytest
 from _app_plan import as_app
 from _site_plan import plan_in
 from _vector_world import (
+    SEARCH_WORLD_SEED,
     WORLD_TABLES,
     late_world_seed,
     new_project,
     recipe_env,
-    search_world_seed,
     world_from_handle,
 )
 from fixtures.seed_cache import Seed, seed_handle
@@ -334,9 +334,8 @@ def _recall_seed(conn: psycopg.Connection[Any]) -> None:
     conn.execute('ANALYZE recall_vectors')
 
 
-def _seed(conn: psycopg.Connection[Any]) -> dict[str, Any]:
-    """Both worlds, the item index of the search world, and the recall table."""
-    search = search_world_seed(conn)
+def _extras(conn: psycopg.Connection[Any], search: dict[str, Any]) -> dict[str, Any]:
+    """The late world beside the search world, the item index of the search world, and the recall table."""
     late = late_world_seed(conn)
     with recipe_env(conn):
         asyncio.run(
@@ -349,7 +348,7 @@ def _seed(conn: psycopg.Connection[Any]) -> dict[str, Any]:
     return {'search': search, 'late': late}
 
 
-PG_SEED = Seed(_seed, defer_foreign_keys=WORLD_TABLES)
+PG_SEED = Seed(_extras, on=SEARCH_WORLD_SEED, defer_foreign_keys=WORLD_TABLES)
 
 
 @pytest.fixture(scope='module')

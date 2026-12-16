@@ -12,12 +12,19 @@ large table.
 
 from __future__ import annotations
 
+import uuid
+from typing import TYPE_CHECKING
+
 import _library_seed as seed
-import psycopg
 import pytest
-from _site_plan import capturing, check_captured, undone_session
+from _site_plan import capturing, check_captured, connect, undone_session
+from fixtures.seed_cache import Seed, seed_handle
 
 from src.db.repos import library_files, library_videos
+
+
+if TYPE_CHECKING:
+    import psycopg
 
 
 pytestmark = [pytest.mark.db, pytest.mark.asyncio, pytest.mark.usefixtures('bound_async_engine')]
@@ -26,18 +33,24 @@ LARGE = {'photos', 'photo_files', 'orphan_files', 'library_videos'}
 ORPHANS = 20_000
 
 
+def _extras(conn: psycopg.Connection, handle: dict[str, str]) -> dict[str, str]:
+    project = uuid.UUID(handle['project'])
+    conn.execute(
+        'INSERT INTO orphan_files (project_id, role, storage_key, size_bytes) '
+        "SELECT %s, 'recipe', 'orphan/' || n || '.AAE', 10 FROM generate_series(1, %s) n",
+        (project, ORPHANS),
+    )
+    conn.execute('VACUUM ANALYZE orphan_files')
+    return handle
+
+
+PG_SEED = Seed(_extras, on=seed.LIBRARY_SEED)
+
+
 @pytest.fixture(scope='module')
 def library(pg):
-    with psycopg.connect(
-        pg.conninfo('super'), autocommit=True, cursor_factory=psycopg.ClientCursor
-    ) as conn:
-        project = seed.seed_library(conn)
-        conn.execute(
-            'INSERT INTO orphan_files (project_id, role, storage_key, size_bytes) '
-            "SELECT %s, 'recipe', 'orphan/' || n || '.AAE', 10 FROM generate_series(1, %s) n",
-            (project, ORPHANS),
-        )
-        conn.execute('VACUUM ANALYZE orphan_files')
+    project = uuid.UUID(seed_handle(pg, PG_SEED)['project'])
+    with connect(pg) as conn:
         keys = [
             r[0]
             for r in conn.execute(

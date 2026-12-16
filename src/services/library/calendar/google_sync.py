@@ -49,10 +49,10 @@ from src.services.jobs.bound import bound_job_project
 from src.services.library import settings
 from src.services.library.calendar import (
     caldav_sync,
+    client_keys as calendar_keys,
     google_api,
     ics_sync,
     matching,
-    secrets as calendar_secrets,
 )
 from src.services.library.calendar.sync_common import (
     Counts,
@@ -267,11 +267,11 @@ async def _open_api(target: repo.SyncTarget) -> google_api.GoogleApi | str:
     if target.ciphertext is None:
         return 'secret_unreadable'
     try:
-        token = await asyncio.to_thread(calendar_secrets.unseal, target.ciphertext)
-        client = await asyncio.to_thread(calendar_secrets.read_google_client)
-    except (calendar_secrets.TokenKeyError, calendar_secrets.UnreadableSecretError):
+        token = await asyncio.to_thread(calendar_keys.unseal, target.ciphertext)
+        client = await asyncio.to_thread(calendar_keys.read_google_client)
+    except (calendar_keys.TokenKeyError, calendar_keys.UnreadableSecretError):
         return 'secret_unreadable'
-    except calendar_secrets.GoogleClientError:
+    except calendar_keys.GoogleClientError:
         return 'google_client_missing'
     if client is None:
         return 'google_client_missing'

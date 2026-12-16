@@ -14,6 +14,7 @@ from src.config.project_context import ProjectHasNoKeyError
 from src.core.exceptions import RequestRejectedError
 from src.services.projects import delete as delete_mod, lifecycle
 from src.services.projects.registry import ProjectRegistry, set_project_registry
+from tests._project_factory import create_project
 
 from .conftest import amutate_project, seed_default_project, stored_status
 
@@ -36,8 +37,8 @@ def _registry_for() -> ProjectRegistry:
 
 def test_dry_run_lists_report_and_writes_nothing() -> None:
     _registry_for()
-    asyncio.run(lifecycle.create_project(slug='alpha', display_name='Alpha'))
-    asyncio.run(lifecycle.create_project(slug='beta', display_name='Beta'))
+    asyncio.run(create_project(slug='alpha', display_name='Alpha'))
+    asyncio.run(create_project(slug='beta', display_name='Beta'))
     before = (stored_status('alpha'), stored_status('beta'))
 
     report = asyncio.run(delete_mod.dry_run_delete(slug='alpha'))
@@ -50,7 +51,7 @@ def test_dry_run_lists_report_and_writes_nothing() -> None:
 def test_delete_default_is_protected() -> None:
     _registry_for()
     asyncio.run(seed_default_project())
-    asyncio.run(lifecycle.create_project(slug='alpha', display_name='Alpha'))
+    asyncio.run(create_project(slug='alpha', display_name='Alpha'))
 
     with pytest.raises(RequestRejectedError) as exc_info:
         asyncio.run(delete_mod.delete_project(slug='default', confirm='default'))
@@ -62,8 +63,8 @@ def test_delete_default_is_protected() -> None:
 
 def test_delete_confirm_mismatch() -> None:
     _registry_for()
-    asyncio.run(lifecycle.create_project(slug='alpha', display_name='Alpha'))
-    asyncio.run(lifecycle.create_project(slug='beta', display_name='Beta'))
+    asyncio.run(create_project(slug='alpha', display_name='Alpha'))
+    asyncio.run(create_project(slug='beta', display_name='Beta'))
     with pytest.raises(RequestRejectedError) as exc_info:
         asyncio.run(delete_mod.delete_project(slug='alpha', confirm='not-alpha'))
     assert exc_info.value.detail['error'] == 'confirm_mismatch'
@@ -72,7 +73,7 @@ def test_delete_confirm_mismatch() -> None:
 def test_delete_last_active_project_refused() -> None:
     registry = _registry_for()
     default_record = asyncio.run(seed_default_project())
-    asyncio.run(lifecycle.create_project(slug='only', display_name='Only'))
+    asyncio.run(create_project(slug='only', display_name='Only'))
     asyncio.run(
         lifecycle.archive_project(slug='default', expected_revision=default_record.revision)
     )
@@ -84,8 +85,8 @@ def test_delete_last_active_project_refused() -> None:
 
 def test_delete_tombstones_the_slug() -> None:
     registry = _registry_for()
-    asyncio.run(lifecycle.create_project(slug='alpha', display_name='Alpha'))
-    asyncio.run(lifecycle.create_project(slug='beta', display_name='Beta'))
+    asyncio.run(create_project(slug='alpha', display_name='Alpha'))
+    asyncio.run(create_project(slug='beta', display_name='Beta'))
     asyncio.run(registry.ensure_fresh())
     alpha_record = registry.get('alpha')
     assert alpha_record is not None
@@ -97,14 +98,14 @@ def test_delete_tombstones_the_slug() -> None:
     assert tombstoned.status == 'deleted'
 
     with pytest.raises(RequestRejectedError) as exc_info:
-        asyncio.run(lifecycle.create_project(slug='alpha', display_name='Alpha again'))
+        asyncio.run(create_project(slug='alpha', display_name='Alpha again'))
     assert exc_info.value.detail['error'] == 'slug_retired'
 
 
 def test_delete_finish_is_idempotent_after_crash_between_steps() -> None:
     registry = _registry_for()
-    asyncio.run(lifecycle.create_project(slug='alpha', display_name='Alpha'))
-    asyncio.run(lifecycle.create_project(slug='beta', display_name='Beta'))
+    asyncio.run(create_project(slug='alpha', display_name='Alpha'))
+    asyncio.run(create_project(slug='beta', display_name='Beta'))
     asyncio.run(registry.ensure_fresh())
 
     asyncio.run(delete_mod.delete_project(slug='alpha', confirm='alpha'))
@@ -121,8 +122,8 @@ def test_delete_refuses_from_building_or_deleting(monkeypatch) -> None:
     delete racing a create (still 'building') or a second delete
     (already 'deleting') must be refused, not resurrect/re-flip it."""
     registry = _registry_for()
-    asyncio.run(lifecycle.create_project(slug='alpha', display_name='Alpha'))
-    asyncio.run(lifecycle.create_project(slug='beta', display_name='Beta'))
+    asyncio.run(create_project(slug='alpha', display_name='Alpha'))
+    asyncio.run(create_project(slug='beta', display_name='Beta'))
     asyncio.run(registry.ensure_fresh())
 
     asyncio.run(amutate_project('alpha', status='building'))
@@ -139,8 +140,8 @@ def test_delete_finish_rolls_back_to_pre_delete_status_on_drain_timeout(monkeypa
     'failed' -- an active project whose delete timed out on drain is
     still a perfectly usable active project."""
     registry = _registry_for()
-    asyncio.run(lifecycle.create_project(slug='alpha', display_name='Alpha'))
-    asyncio.run(lifecycle.create_project(slug='beta', display_name='Beta'))
+    asyncio.run(create_project(slug='alpha', display_name='Alpha'))
+    asyncio.run(create_project(slug='beta', display_name='Beta'))
     asyncio.run(registry.ensure_fresh())
 
     from src.services.projects import busy
@@ -181,8 +182,8 @@ def test_drain_timeout_rollback_preserves_a_concurrent_patch(monkeypatch) -> Non
     asyncio.gather), landing after delete_project_finish's own initial
     read but before its timeout fires."""
     registry = _registry_for()
-    asyncio.run(lifecycle.create_project(slug='alpha', display_name='Alpha'))
-    asyncio.run(lifecycle.create_project(slug='beta', display_name='Beta'))
+    asyncio.run(create_project(slug='alpha', display_name='Alpha'))
+    asyncio.run(create_project(slug='beta', display_name='Beta'))
     asyncio.run(registry.ensure_fresh())
 
     deleting = asyncio.run(delete_mod.delete_project(slug='alpha', confirm='alpha'))
@@ -235,8 +236,8 @@ def test_delete_finish_reports_mlflow_cleanup_outcome(monkeypatch) -> None:
     """#83: the delete result carries an explicit mlflow_cleanup outcome."""
     monkeypatch.delenv('MLFLOW_TRACKING_URI', raising=False)
     registry = _registry_for()
-    asyncio.run(lifecycle.create_project(slug='alpha', display_name='Alpha'))
-    asyncio.run(lifecycle.create_project(slug='beta', display_name='Beta'))
+    asyncio.run(create_project(slug='alpha', display_name='Alpha'))
+    asyncio.run(create_project(slug='beta', display_name='Beta'))
     asyncio.run(registry.ensure_fresh())
     asyncio.run(delete_mod.delete_project(slug='alpha', confirm='alpha'))
     finished = asyncio.run(delete_mod.delete_project_finish(slug='alpha'))
@@ -247,8 +248,8 @@ def test_delete_removes_every_original_through_the_front_before_the_dirs(
     fake_photo_path: MagicMock,
 ) -> None:
     registry = _registry_for()
-    asyncio.run(lifecycle.create_project(slug='alpha', display_name='Alpha'))
-    asyncio.run(lifecycle.create_project(slug='beta', display_name='Beta'))
+    asyncio.run(create_project(slug='alpha', display_name='Alpha'))
+    asyncio.run(create_project(slug='beta', display_name='Beta'))
     asyncio.run(registry.ensure_fresh())
     alpha = registry.get('alpha')
     assert alpha is not None
@@ -273,8 +274,8 @@ def test_the_derived_files_are_erased_once_with_the_project_key_before_the_folde
     fake_photo_path: MagicMock,
 ) -> None:
     registry = _registry_for()
-    asyncio.run(lifecycle.create_project(slug='alpha', display_name='Alpha'))
-    asyncio.run(lifecycle.create_project(slug='beta', display_name='Beta'))
+    asyncio.run(create_project(slug='alpha', display_name='Alpha'))
+    asyncio.run(create_project(slug='beta', display_name='Beta'))
     asyncio.run(registry.ensure_fresh())
     alpha = registry.get('alpha')
     assert alpha is not None
@@ -298,8 +299,8 @@ def test_a_failed_derived_erase_leaves_the_row_deleting_and_the_retry_finishes(
     fake_photo_path: MagicMock,
 ) -> None:
     registry = _registry_for()
-    asyncio.run(lifecycle.create_project(slug='alpha', display_name='Alpha'))
-    asyncio.run(lifecycle.create_project(slug='beta', display_name='Beta'))
+    asyncio.run(create_project(slug='alpha', display_name='Alpha'))
+    asyncio.run(create_project(slug='beta', display_name='Beta'))
     asyncio.run(registry.ensure_fresh())
     fake_photo_path.forget_derived.side_effect = PhotoPathUnavailableError('front is down')
 
@@ -323,8 +324,8 @@ def test_a_failed_originals_removal_leaves_the_row_deleting_and_the_retry_finish
     fake_photo_path: MagicMock,
 ) -> None:
     registry = _registry_for()
-    asyncio.run(lifecycle.create_project(slug='alpha', display_name='Alpha'))
-    asyncio.run(lifecycle.create_project(slug='beta', display_name='Beta'))
+    asyncio.run(create_project(slug='alpha', display_name='Alpha'))
+    asyncio.run(create_project(slug='beta', display_name='Beta'))
     asyncio.run(registry.ensure_fresh())
     fake_photo_path.forget_originals.side_effect = PhotoPathUnavailableError('front is down')
 
@@ -358,8 +359,8 @@ def test_a_finished_delete_writes_one_counts_only_audit_row_of_kind_project(pg: 
     import psycopg
 
     registry = _registry_for()
-    asyncio.run(lifecycle.create_project(slug='alpha', display_name='Alpha'))
-    asyncio.run(lifecycle.create_project(slug='beta', display_name='Beta'))
+    asyncio.run(create_project(slug='alpha', display_name='Alpha'))
+    asyncio.run(create_project(slug='beta', display_name='Beta'))
     asyncio.run(registry.ensure_fresh())
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
         before = conn.execute(

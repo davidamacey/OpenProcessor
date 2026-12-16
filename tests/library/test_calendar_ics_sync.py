@@ -14,10 +14,10 @@ from _calendar_fakes import PROJECT, FakeTx, secrets_folder
 from _calendar_sync_fakes import FakeCtx, SyncRepo
 
 from src.services.library.calendar import (
+    client_keys as calendar_keys,
     google_sync,
     ics_fetch,
     ics_sync,
-    secrets as calendar_secrets,
     sync_common,
 )
 
@@ -46,7 +46,7 @@ class World:
         self.repo, self.tx = repo, tx
         self.keep_description = False
         self.account = repo.put_account('cal.example.org', provider='ics_url')
-        sealed = calendar_secrets.seal(URL)
+        sealed = calendar_keys.seal(URL)
         repo.secrets[self.account.account_key] = (sealed.ciphertext, sealed.key_id)
         self.source = repo.add_source(self.account.account_key, 'ics', time_zone='UTC')
         self.answers: list[Any] = []

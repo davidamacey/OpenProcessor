@@ -23,7 +23,7 @@ from src.db.repos.library_calendar import AccountRow
 from src.main import app
 from src.routers.curation import library_calendar as routes
 from src.schemas.curation.library_calendar import CaldavRequest
-from src.services.library.calendar import caldav_accounts, secrets as calendar_secrets
+from src.services.library.calendar import caldav_accounts, client_keys as calendar_keys
 
 
 class Repos:
@@ -139,7 +139,7 @@ def test_the_connection_is_sealed_and_holds_the_password_only_inside_the_seal(
     ciphertext, key_id = repos.secrets[key]
     assert key_id
     assert PASSWORD.encode() not in ciphertext
-    opened = json.loads(calendar_secrets.unseal(ciphertext))
+    opened = json.loads(calendar_keys.unseal(ciphertext))
     assert opened == {'server_url': SERVER, 'username': USER, 'password': PASSWORD}
 
 
@@ -174,7 +174,7 @@ def test_the_same_server_and_user_again_replaces_the_secret_of_the_same_account(
     assert again.account_id == first.account_id
     assert len(repos.rows) == 1
     assert repos.secrets[key] != before
-    assert json.loads(calendar_secrets.unseal(repos.secrets[key][0]))['password'] == (
+    assert json.loads(calendar_keys.unseal(repos.secrets[key][0]))['password'] == (
         'the-new-app-password'
     )
 
@@ -260,9 +260,9 @@ def test_a_missing_token_key_is_503_before_the_server_is_called(
     repos, dav = world
 
     def no_key(secret: str) -> Any:
-        raise calendar_secrets.TokenKeyError('no key')
+        raise calendar_keys.TokenKeyError('no key')
 
-    monkeypatch.setattr(calendar_secrets, 'seal', no_key)
+    monkeypatch.setattr(calendar_keys, 'seal', no_key)
     refused = _refused()
     assert (refused.status_code, refused.detail['error']) == (503, 'calendar_secrets_unavailable')
     assert dav.calls == []

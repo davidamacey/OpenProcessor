@@ -50,8 +50,8 @@ HI = LO + dt.timedelta(days=2)
 ID = 'entry-album'
 
 
-def _seed(conn: psycopg.Connection) -> dict[str, Any]:
-    project = seed.seed_library_query(conn)
+def _extras(conn: psycopg.Connection, handle: dict[str, Any]) -> dict[str, Any]:
+    project = uuid.UUID(handle['project'])
     keys = []
     for n in range(ALBUMS):
         ((key,),) = conn.execute(
@@ -80,7 +80,11 @@ def _seed(conn: psycopg.Connection) -> dict[str, Any]:
     return {'project': str(project), 'album_key': keys[0]}
 
 
-PG_SEED = Seed(_seed, defer_foreign_keys=('smart_albums', 'smart_album_overrides'))
+PG_SEED = Seed(
+    _extras,
+    defer_foreign_keys=('smart_albums', 'smart_album_overrides'),
+    on=seed.LIBRARY_QUERY_SEED,
+)
 
 
 @pytest.fixture(scope='module')
