@@ -30,6 +30,7 @@ from src.services.server_settings.store import Loaded
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
+    from typing import Any
 
     from pydantic import BaseModel
 
@@ -38,16 +39,17 @@ __all__ = ['AUDIT_KIND', 'RevisionConflictError', 'answer', 'save']
 
 
 async def save(
-    sections: Mapping[str, BaseModel], *, expected_revision: int, context: audit.AuditContext
+    changes: Mapping[str, Mapping[str, Any]], *, expected_revision: int, context: audit.AuditContext
 ) -> Loaded:
-    """Replace the named sections over the revision the caller read, and audit it (the section names, never a
-    value), in one transaction. :class:`~src.db.repos.config_base.RevisionConflictError` when the revision moved."""
+    """Change the fields sent of the named sections over the revision the caller read, and audit it (the section
+    names, never a value), in one transaction. :class:`~src.db.repos.config_base.RevisionConflictError` when the
+    revision moved; :class:`~src.services.server_settings.model.InvalidSectionError` when a merged section is not valid."""
     async with credential_tx('admin server settings') as session:
         stored = await repo.read(session)
-        document = merged_document(None if stored is None else stored.value, sections)
+        document = merged_document(None if stored is None else stored.value, changes)
         revision = await repo.write(session, document, expected_revision=expected_revision)
         await audit.record_in(
-            session, AUDIT_KIND, 'ok', context, detail={'sections': sorted(sections)}
+            session, AUDIT_KIND, 'ok', context, detail={'sections': sorted(changes)}
         )
     return Loaded(ServerSettings.from_document(document), revision)
 

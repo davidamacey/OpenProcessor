@@ -1,2 +1,3 @@
 # Lane v8-server-settings (plan 25 card E2): migration 0103 follows 0101, so the 0100 revision test no longer claims to be the head; it now pins that the next revision chains on it.
 tests/storage/test_migration_0100_calendar_described_offline.py::test_the_revision_chains_on_0099_and_is_the_one_head	python: tests/storage/test_migration_0100_calendar_described_offline.py::test_the_revision_chains_on_0099_and_the_next_revision_chains_on_it
+tests/server_settings/test_model.py::test_the_stored_document_is_sparse_and_a_named_section_replaces_whole	python: tests/server_settings/test_model.py::test_the_stored_document_is_sparse_and_a_named_section_merges_field_by_field

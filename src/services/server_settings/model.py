@@ -4,7 +4,7 @@ read over the defaults, so a section nobody set is every default."""
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Final
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
@@ -47,14 +47,47 @@ class ServerSettings(BaseModel):
             raise UnreadableServerSettingsError(msg) from None
 
 
+_SECTION_MODELS: Final[dict[str, type[BaseModel]]] = {
+    'sign_in': SignInSettings,
+    'email': EmailSettings,
+    'phones': PhoneSettings,
+    'videos': VideoSettings,
+    'exports': ExportSettings,
+}
+
+
+class InvalidSectionError(ValueError):
+    """A section does not validate once its change is merged over what is stored. ``errors`` are the request-shaped
+    errors (``loc`` starts at ``body``, then the section, then the field; no value in them)."""
+
+    def __init__(self, errors: list[dict[str, Any]]) -> None:
+        self.errors = errors
+        super().__init__('; '.join(str(e['msg']) for e in errors))
+
+
 def merged_document(
-    stored: Mapping[str, Any] | None, sections: Mapping[str, BaseModel]
+    stored: Mapping[str, Any] | None, changes: Mapping[str, Mapping[str, Any]]
 ) -> dict[str, Any]:
-    """The document to store: what is stored, with each named section replaced whole. A section nobody saved stays
-    out, so "no value yet" stays true for the importer."""
-    unknown = sorted(set(sections) - set(SECTIONS))
+    """The document to store: what is stored, with each named section's fields changed over its stored fields (the
+    defaults while it is not stored) and the merged section validated whole. A section nobody saved stays out, so
+    "no value yet" stays true for the importer."""
+    unknown = sorted(set(changes) - set(SECTIONS))
     if unknown:
         msg = f'not a section: {", ".join(unknown)}'
         raise ValueError(msg)
     ServerSettings.from_document(stored)
-    return {**(stored or {}), **{n: s.model_dump(mode='json') for n, s in sections.items()}}
+    document = dict(stored or {})
+    errors: list[dict[str, Any]] = []
+    for name, change in changes.items():
+        try:
+            merged = _SECTION_MODELS[name].model_validate({**(document.get(name) or {}), **change})
+        except ValidationError as exc:
+            errors.extend(
+                {**e, 'loc': ('body', name, *e['loc'])}
+                for e in exc.errors(include_url=False, include_context=False, include_input=False)
+            )
+        else:
+            document[name] = merged.model_dump(mode='json')
+    if errors:
+        raise InvalidSectionError(errors)
+    return document

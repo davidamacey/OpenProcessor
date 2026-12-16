@@ -134,21 +134,22 @@ def test_no_row_and_a_partial_document_read_over_the_defaults() -> None:
     assert partial.sign_in == SignInSettings()
 
 
-def test_the_stored_document_is_sparse_and_a_named_section_replaces_whole() -> None:
-    first = merged_document(None, {'exports': ExportSettings(keep_last=2)})
+def test_the_stored_document_is_sparse_and_a_named_section_merges_field_by_field() -> None:
+    first = merged_document(None, {'exports': {'keep_last': 2}})
     assert first == {'exports': {'keep_last': 2}}
-    second = merged_document(first, {'phones': PhoneSettings(hints=False)})
+    second = merged_document(first, {'phones': {'hints': False}})
     assert set(second) == {'exports', 'phones'}
     assert second['phones'] == {'hints': False, 'title_drafts': True}
-    third = merged_document(second, {'exports': ExportSettings()})
-    assert third['exports'] == {'keep_last': 5}
+    third = merged_document(second, {'phones': {'title_drafts': False}, 'exports': {}})
+    assert third['phones'] == {'hints': False, 'title_drafts': False}
+    assert third['exports'] == {'keep_last': 2}, 'a field the change leaves out keeps its value'
 
 
 def test_merging_refuses_a_stored_document_it_cannot_read_and_an_unknown_section() -> None:
     with pytest.raises(UnreadableServerSettingsError):
-        merged_document({'videos': {'transcode': 'x'}}, {'exports': ExportSettings()})
+        merged_document({'videos': {'transcode': 'x'}}, {'exports': {}})
     with pytest.raises(ValueError, match='not a section'):
-        merged_document(None, {'colours': ExportSettings()})
+        merged_document(None, {'colours': {}})
 
 
 def test_every_section_and_every_field_has_its_words() -> None:

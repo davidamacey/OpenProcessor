@@ -2,8 +2,9 @@
 
 The five section models are the one definition of every setting, its default and its bounds: the answer carries
 them, the ``PATCH`` takes them, and the service stores them
-(:mod:`src.services.server_settings`). A ``PATCH`` replaces each section it names whole; a field a section
-leaves out takes its default, so a client sends the whole section it read.
+(:mod:`src.services.server_settings`). A ``PATCH`` merges each section it names field by field: a field the
+request leaves out keeps its stored value (the default while nothing is stored), a field sent as ``null`` is cleared,
+and the merged section is validated whole.
 
 The values are the ones the environment reader held before (``src/config/accounts.py``, ``smtp.py``, ``phone.py``,
 ``media.py``, ``curation.py``), with the same defaults and bounds. Secrets are never here: the mail password and the
@@ -13,7 +14,7 @@ provider's client secret stay files.
 from __future__ import annotations
 
 from email.utils import parseaddr
-from typing import Annotated, Final, Literal, Self
+from typing import Annotated, Any, Final, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -96,8 +97,8 @@ class SignInSettings(_Section):
         return value
 
 
-class EmailSettings(_Section):
-    """The mail account that sends share emails. Empty host: no email is written or sent."""
+class _EmailFields(_Section):
+    """The mail account's fields and the rules of each field alone."""
 
     host: Text | None = Field(None, description='The mail server; empty turns email off.')
     port: int | None = Field(
@@ -134,6 +135,10 @@ class EmailSettings(_Section):
             raise ValueError('must be the sender address, such as photos@example.test')
         return value
 
+
+class EmailSettings(_EmailFields):
+    """The mail account that sends share emails. Empty host: no email is written or sent."""
+
     @model_validator(mode='after')
     def _account_is_whole(self) -> Self:
         """A half-set account is refused, as the start check was: a host needs a sender, and the rest need a
@@ -154,6 +159,11 @@ class EmailSettings(_Section):
                 f'security: none is only for a mail server on this network; {self.host} is a public address'
             )
         return self
+
+
+class EmailChange(_EmailFields):
+    """The fields of the mail account a ``PATCH`` sets. The account's rules across fields (a host needs a sender)
+    apply to the merged account, not to the fields alone."""
 
 
 class PhoneSettings(_Section):
@@ -235,7 +245,8 @@ class ServerSettingsAnswer(BaseModel):
 
 
 class ServerSettingsPatch(BaseModel):
-    """Replace the sections named; 409 `revision_conflict` when `expected_revision` is not the stored one."""
+    """Change the fields sent of the sections named; a field left out keeps its stored value, a field sent as
+    `null` is cleared. 409 `revision_conflict` when `expected_revision` is not the stored one."""
 
     model_config = ConfigDict(extra='forbid')
 
@@ -243,20 +254,24 @@ class ServerSettingsPatch(BaseModel):
         ge=0, description='The `revision` of the answer this change is based on.'
     )
     sign_in: SignInSettings | None = None
-    email: EmailSettings | None = None
+    email: EmailChange | None = None
     phones: PhoneSettings | None = None
     videos: VideoSettings | None = None
     exports: ExportSettings | None = None
 
     @model_validator(mode='after')
     def _names_a_section(self) -> Self:
-        if not self.sections():
+        if not self.changes():
             raise ValueError('name at least one section: ' + ', '.join(SECTIONS))
         return self
 
-    def sections(self) -> dict[str, _Section]:
-        """The sections this request names, by name."""
-        return {n: v for n in SECTIONS if (v := getattr(self, n)) is not None}
+    def changes(self) -> dict[str, dict[str, Any]]:
+        """The fields this request sets, by section; a section named with no field is an empty change."""
+        return {
+            n: v.model_dump(exclude_unset=True)
+            for n in SECTIONS
+            if (v := getattr(self, n)) is not None
+        }
 
 
 __all__ = [
@@ -265,6 +280,7 @@ __all__ = [
     'DEFAULT_OIDC_BUTTON_TEXT',
     'DEFAULT_OIDC_SCOPES',
     'SECTIONS',
+    'EmailChange',
     'EmailSettings',
     'ExportSettings',
     'IntBounds',

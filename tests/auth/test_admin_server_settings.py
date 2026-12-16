@@ -165,6 +165,64 @@ def test_patch_replaces_the_named_sections_and_audits_names_not_values(
 
 
 @pytest.mark.real_auth
+def test_patch_keeps_the_stored_value_of_a_field_it_leaves_out(
+    client: TestClient, world: World, rworld: AdminWorld, row: Row
+) -> None:
+    headers = _admin(client, world)
+    row.stored = repo.Stored(
+        {
+            'sign_in': {'password_min_length': 12, 'oidc_button_text': 'Company login'},
+            'email': {'host': SECRET_HOST, 'sender': 'photos@example.test', 'security': 'tls'},
+        },
+        1,
+    )
+    answer = client.patch(
+        URL,
+        json={
+            'expected_revision': 1,
+            'sign_in': {'password_sign_in': False},
+            'email': {'port': 2525},
+        },
+        headers=headers,
+    )
+    assert answer.status_code == 200, answer.text
+    served = answer.json()
+    assert served['sign_in']['password_sign_in'] is False
+    assert served['sign_in']['password_min_length'] == 12
+    assert served['sign_in']['oidc_button_text'] == 'Company login'
+    assert served['email'] == {
+        'host': SECRET_HOST,
+        'port': 2525,
+        'security': 'tls',
+        'username': None,
+        'sender': 'photos@example.test',
+    }
+    assert row.stored is not None
+    assert row.stored.value['sign_in']['password_min_length'] == 12
+
+
+@pytest.mark.real_auth
+def test_an_explicit_null_clears_a_field_and_the_merged_account_must_still_be_whole(
+    client: TestClient, world: World, rworld: AdminWorld, row: Row
+) -> None:
+    headers = _admin(client, world)
+    row.stored = repo.Stored(
+        {'email': {'host': SECRET_HOST, 'sender': 'photos@example.test', 'username': 'u'}}, 1
+    )
+    cleared = client.patch(
+        URL, json={'expected_revision': 1, 'email': {'username': None}}, headers=headers
+    )
+    assert cleared.status_code == 200, cleared.text
+    assert cleared.json()['email']['username'] is None
+    half = client.patch(
+        URL, json={'expected_revision': 2, 'email': {'sender': None}}, headers=headers
+    )
+    assert half.status_code == 422
+    assert 'sender: must be set when a host is' in half.text
+    assert [e['loc'][1:] for e in half.json()['detail']] == [['email']]
+
+
+@pytest.mark.real_auth
 def test_a_stale_revision_is_409_with_the_current_one_and_nothing_is_written(
     client: TestClient, world: World, rworld: AdminWorld, row: Row
 ) -> None:
