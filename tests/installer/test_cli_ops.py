@@ -50,7 +50,10 @@ def test_quarantine_on_sets_the_key_adds_the_overlay_and_reports_the_mount(
     shimmed.flag('api_mount_rw', 'true\n')
     done = cli(shimmed, inst, 'quarantine', 'on')
     assert done.returncode == 0, done.stderr
-    assert _env_lines(inst).count('OP_QUARANTINE_OVERLAY=true') == 1
+    assert 'OP_QUARANTINE_OVERLAY' not in '\n'.join(_env_lines(inst))
+    assert (inst / '.install' / 'managed.env').read_text().splitlines().count(
+        'OP_QUARANTINE_OVERLAY=true'
+    ) == 1
     ups = _up_lines(shimmed)
     assert len(ups) == 1
     assert f'-f {inst}/deploy/compose/docker-compose.quarantine.yml' in ups[0]
@@ -70,6 +73,7 @@ def test_quarantine_off_turns_the_overlay_off_and_reports_read_only(
     done = cli(shimmed, inst, 'quarantine', 'off')
     assert done.returncode == 0, done.stderr
     assert 'OP_QUARANTINE_OVERLAY=true' not in _env_lines(inst)
+    assert 'OP_QUARANTINE_OVERLAY=false' in (inst / '.install' / 'managed.env').read_text()
     ups = _up_lines(shimmed)
     assert len(ups) == 1
     assert 'deploy/compose/docker-compose.quarantine.yml' not in ups[0]

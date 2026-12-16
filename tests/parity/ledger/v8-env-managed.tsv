@@ -1,2 +1,4 @@
 # Lane v8-env-managed (plan 25 card E4a): the installing user's ids moved from .env to .install/managed.env, so the test that read them from .env is renamed.
 tests/installer/test_control_plane_secrets.py::test_the_installing_users_ids_are_recorded_in_an_existing_env_and_kept	python: tests/installer/test_control_plane_secrets.py::test_the_installing_users_ids_are_recorded_in_managed_env_and_a_value_in_env_is_kept
+# lane v8-env-managed (review fix): the storage switch test now proves where each name lands
+tests/installer/test_cli_storage.py::test_the_switch_is_also_written_to_the_installers_managed_env	python: tests/installer/test_cli_storage.py::test_a_person_value_of_a_computed_storage_name_does_not_hide_the_switch
