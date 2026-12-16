@@ -24,21 +24,6 @@ from tests._fake_args import fake_session
 
 
 # =============================================================================
-# Own state slot — never the retired clustering reducer's names
-# =============================================================================
-
-
-def test_viz_reducer_slot_is_distinct_from_the_clustering_reducers() -> None:
-    from src.services.curation import embedding_viz
-    from src.services.curation.clustering import umap_state
-
-    assert embedding_viz.VIZ_REDUCER_STATE_ID not in {
-        umap_state.state_id_for('gpu'),
-        umap_state.state_id_for('cpu'),
-    }
-
-
-# =============================================================================
 # _subsample — deterministic downsample
 # =============================================================================
 

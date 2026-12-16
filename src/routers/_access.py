@@ -26,11 +26,6 @@ EVENT_PUBLISH_ROUTE: Final = ('POST', f'{PROJECT_PREFIX}/events/publish')
 the detection worker's event publish."""
 
 
-def _v1(*paths: str) -> tuple[str, ...]:
-    """Each path and its ``/v1`` twin (the inference API is served under both)."""
-    return tuple(p for path in paths for p in (path, f'/v1{path}'))
-
-
 def _routes(klass: RouteClass, method: str, *paths: str) -> dict[tuple[str, str], RouteClass]:
     return {(method, path): klass for path in paths}
 
@@ -68,7 +63,9 @@ _USER = {
         '/docs/oauth2-redirect',
         '/openapi.json',
         '/redoc',
-        *_v1('/models/', '/models/{model_name}/status', '/models/{model_name}/suppression'),
+        '/models/',
+        '/models/{model_name}/status',
+        '/models/{model_name}/suppression',
     ),
     **_routes(
         'user',
@@ -101,13 +98,13 @@ _ADMIN = {
         'GET',
         '/jobs',
         '/health/pe_text',
-        '/connection_pool_info',
         ADMIN_CHECK_ROUTE,
         '/curation/admin/source_roots',
         '/curation/backup',
         '/curation/backup/targets/{target_id}/runs',
         '/curation/backup/targets/{target_id}/restore_points',
-        *_v1('/models/exports', '/models/export/{task_id}'),
+        '/models/exports',
+        '/models/export/{task_id}',
     ),
     **_routes(
         'admin',
@@ -122,18 +119,16 @@ _ADMIN = {
         '/curation/backup/restore/discard_previous',
         '/curation/backup/targets/{target_id}/run',
         '/curation/backup/targets/{target_id}/verify',
-        *_v1(
-            '/models/upload',
-            '/models/{model_name}/export',
-            '/models/{model_name}/load',
-            '/models/{model_name}/unload',
-        ),
+        '/models/upload',
+        '/models/{model_name}/export',
+        '/models/{model_name}/load',
+        '/models/{model_name}/unload',
     ),
     **_routes('admin', 'PATCH', '/curation/backup/targets/{target_id}'),
     **_routes(
         'admin',
         'PUT',
-        *_v1('/models/{model_name}/suppression'),
+        '/models/{model_name}/suppression',
         '/curation/admin/users/{user_id}/source_roots',
         '/curation/serving_profiles/{name}',
         '/curation/vlm/endpoints/{name}',
@@ -144,7 +139,7 @@ _ADMIN = {
         '/curation/serving_profiles/{name}',
         '/curation/vlm/endpoints/{name}',
         '/curation/vlm/local/select',
-        *_v1('/models/{model_name}'),
+        '/models/{model_name}',
     ),
 }
 
@@ -377,7 +372,7 @@ _SHARE_UPLOAD = {
     ),
 }
 
-_INFERENCE = _routes('inference', 'POST', *_v1('/models/{model_name}/test'))
+_INFERENCE = _routes('inference', 'POST', '/models/{model_name}/test')
 
 ROUTE_ACCESS: Final[dict[tuple[str, str], RouteClass]] = {
     **dict.fromkeys(PUBLIC_ROUTES, 'public'),
@@ -398,11 +393,11 @@ ROUTE_ACCESS: Final[dict[tuple[str, str], RouteClass]] = {
 PREFIX_ACCESS: Final[tuple[tuple[str, RouteClass], ...]] = (
     (f'{PROJECT_PREFIX}/', 'member'),
     ('/internal', 'internal'),
-    *((p, 'inference') for p in _v1('/detect', '/embed', '/ocr', '/analyze')),
-    *((p, 'inference') for p in _v1('/faces/detect', '/faces/recognize', '/faces/verify')),
+    *((p, 'inference') for p in ('/detect', '/embed', '/ocr', '/analyze')),
+    *((p, 'inference') for p in ('/faces/detect', '/faces/recognize', '/faces/verify')),
     # Routes that store: they bind the built-in library, so they are member routes of it.
-    *((p, 'member') for p in _v1('/search', '/query', '/persons', '/clusters', '/ingest')),
-    *((p, 'member') for p in _v1('/faces/search', '/faces/identify')),
+    *((p, 'member') for p in ('/search', '/query', '/persons', '/clusters', '/ingest')),
+    *((p, 'member') for p in ('/faces/search', '/faces/identify')),
 )
 """Families that are one decision, as (path prefix, class): a prefix matches itself and every path
 below it (a slash after it), except the project prefix, which already ends in one."""

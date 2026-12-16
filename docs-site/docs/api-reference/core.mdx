@@ -5,9 +5,8 @@ title: Core routes
 
 # Core routes
 
-Each router below is mounted at its root path and again under `/v1`
-(`/detect` and `/v1/detect` behave identically). Field names are the
-multipart/query names the handlers declare. For full request and response
+Each router below is mounted at its root path (the API has no version prefix).
+Field names are the multipart/query names the handlers declare. For full request and response
 schemas, open the running API's `/docs`.
 
 ## Detection
@@ -104,7 +103,7 @@ curl -X POST http://localhost:4603/ingest -F image=@photo.jpg -F 'stages={"ocr":
 | Method | Path | Inputs | Purpose |
 |---|---|---|---|
 | POST | `/ocr/predict` | `image`; `min_det_score`, `min_rec_score`, `filter_by_score` | PP-OCRv6 text boxes, strings, scores |
-| POST | `/ocr/batch` | `images`; `min_det_score`, `min_rec_score`, `max_workers` | Batch OCR |
+| POST | `/ocr/batch` | `images`; `min_det_score`, `min_rec_score` | Batch OCR |
 
 ## Clustering, albums and queries
 

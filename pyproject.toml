@@ -434,6 +434,7 @@ exempt-modules = [
     "src.routers.curation._health_models",
     "src.routers.curation._holdout_models",
     "src.routers.curation._ingest_config_models",
+    "src.routers.curation._ingest_objects_models",
     "src.routers.curation._settings_models",
     "src.routers.curation._review_params",          # Annotated Query aliases used by review routes
     "src.routers.curation._class_models",

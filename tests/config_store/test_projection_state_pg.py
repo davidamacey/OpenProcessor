@@ -51,8 +51,8 @@ async def test_the_reducer_bytes_go_through_the_storage_seam(pg_env, storage_roo
     key = umap_state.save_reducer({'weights': [1, 2, 3]}, state_id='current')
     assert key == 'projects/default/umap/current.bin'
     assert (storage_root / 'default' / 'umap' / 'current.bin').is_file()
-    assert umap_state.load_reducer(state_id='current') == {'weights': [1, 2, 3]}
-    assert umap_state.load_reducer(state_id='current_cuml') is None
+    assert umap_state.reducer_stored(state_id='current') == key
+    assert umap_state.reducer_stored(state_id='other') is None
 
 
 async def _load_run_metadata() -> dict:

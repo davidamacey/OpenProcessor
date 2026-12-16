@@ -52,7 +52,6 @@ from src.routers import (
     persons_router,
     query_router,
     search_router,
-    v1_router,
 )
 from src.routers._access import required_scope, route_class
 from src.routers.api_docs import install_api_docs
@@ -141,7 +140,7 @@ def create_app() -> FastAPI:
             response.headers['X-Process-Time'] = f'{duration_ms:.2f}ms'
 
         # Inject timing into JSON response body for core inference endpoints. Curation
-        # has its own serializer and wire names, and no /v1 twin.
+        # has its own serializer and wire names.
         content_type = response.headers.get('content-type', '')
         is_inference_endpoint = not request.url.path.startswith('/curation') and any(
             path in request.url.path
@@ -249,7 +248,7 @@ def create_app() -> FastAPI:
         # FastAPI populates scope['route'] once a route has matched. For
         # 404s (no match) fall back to a low-cardinality truncation of
         # the raw path (first 2 segments) so the label space isn't
-        # exploded by `/v1/whatever/<random-id>` misses.
+        # exploded by `/whatever/<random-id>` misses.
         route_obj = request.scope.get('route')
         route_template = getattr(route_obj, 'path', None)
         if not route_template:
@@ -285,9 +284,6 @@ def create_app() -> FastAPI:
     application.include_router(internal_ingest_router)  # /internal/ingest/v1 - from the Rust front
     application.include_router(internal_phone_router)  # /internal/phone/v1 - from tusd's hooks
     mount_all_curation_routers(application)  # /curation: global routes + /projects/{project}/...
-
-    # Versioned API - All endpoints also available under /v1
-    application.include_router(v1_router)  # /v1/* - Versioned API
 
     # The curation metric registry (src.services.curation.metrics) registers
     # Counter/Histogram objects on the prometheus_client default REGISTRY at

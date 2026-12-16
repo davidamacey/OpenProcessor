@@ -8,9 +8,7 @@ at or near the 700-LOC pre-commit ceiling). Side-effect import:
 registers ``@router`` handlers on the shared ``_common.router``.
 
 This is a **visualization-only** overlay, distinct from and never sharing
-state with the retired clustering UMAP path
-(``umap.py``/``embedding_reduce.py``, mounted at
-``POST {prefix}/cluster/umap/rebuild``) — see
+state with the retired clustering UMAP path (deleted) — see
 :mod:`src.services.curation.embedding_viz`'s module docstring for the full
 non-negotiable-rules list (own state slot, never fits on a request path,
 color decorates from the served ``cluster_uid`` rather than inventing a

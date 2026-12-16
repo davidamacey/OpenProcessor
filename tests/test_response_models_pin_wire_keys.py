@@ -38,7 +38,6 @@ TYPED = [
     ('post', '/viz/projection/rebuild', '202', 'VizProjectionState'),
     ('get', '/viz/projection/status', '200', 'VizProjectionState'),
     ('post', '/viz/projection/cancel', '200', 'VizProjectionCancelResponse'),
-    ('post', '/cluster/umap/rebuild', '200', 'UmapRebuildResponse'),
     ('get', '/regions/statuses', '200', 'RegionStatusCatalog'),
     ('get', '/regions/clusters', '200', 'RegionClusterList'),
     ('get', '/review/new_class_proposals/summary', '200', 'NewClassProposalSummary'),
@@ -257,24 +256,6 @@ def test_region_status_catalog_body_is_kept_whole() -> None:
 
     body = _client(regions).get('/regions/statuses').json()
     assert body == json.loads(json.dumps(region_status_catalog()))
-
-
-def test_umap_no_residuals_branch_keeps_exactly_its_keys(monkeypatch) -> None:
-    import uuid
-
-    from src.routers.curation import umap
-
-    async def fake(_project: Any) -> dict[str, Any]:
-        return {'status': 'no_residuals', 'n_residuals': 0, 'refit': False}
-
-    monkeypatch.setattr(umap, 'umap_rebuild', fake)
-    monkeypatch.setattr(umap, 'current_project_id', uuid.uuid4)
-    client = _client(umap)
-    assert client.post('/cluster/umap/rebuild').json() == {
-        'status': 'no_residuals',
-        'n_residuals': 0,
-        'refit': False,
-    }
 
 
 def test_events_stats_keeps_every_key(monkeypatch) -> None:

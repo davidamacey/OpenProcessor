@@ -2,7 +2,7 @@
 
 It holds every project's originals and pending direct uploads, so every route that reads or signs
 by bucket and key refuses it whole (422 ``store_bucket_refused``) before it reads anything: the
-ingest by object key, the presigned download, the bulk preview and an S3 ingest source. The one
+ingest by object key, the bulk preview and an S3 ingest source. The one
 reader of its ``incoming/`` prefix is the finish route of a direct upload, through
 ``ingest_objects`` and the front's ``land``, never the allow list.
 """
@@ -142,16 +142,6 @@ def test_the_same_key_in_another_bucket_goes_to_the_allow_list(
     )
     assert ok.status_code == 200, ok.text
     assert [(r.bucket, r.key) for r in ingested[0]] == [('imgs', PENDING)]
-
-
-@pytest.mark.usefixtures('ingested')
-@pytest.mark.parametrize('key', [ORIGINAL, PENDING])
-def test_the_presigned_download_refuses_the_store_bucket(key: str) -> None:
-    resp = _client().post(
-        f'{SCOPED}/ingest/objects/presign',
-        json={'source_identifier': f's3://{STORE_BUCKET}/{key}#etag=e'},
-    )
-    _assert_refused(resp, key)
 
 
 @pytest.mark.usefixtures('ingested')

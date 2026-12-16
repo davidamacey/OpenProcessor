@@ -1,4 +1,4 @@
-"""A person's box edits on claims: ``PUT /crops/{id}/regions`` (+ batch), ``PATCH .../regions/{box_id}``,
+"""A person's box edits on claims: ``PUT /crops/{id}/regions``, ``PATCH .../regions/{box_id}``,
 ``POST /regions/batch_box_state``, ``PATCH region_meta`` and ``POST /regions/batch_status``.
 
 The builders are tested on the rule they run (an item as the act sees it, ``seen_fakes``), the
@@ -384,14 +384,6 @@ def test_an_unknown_frame_is_a_422_before_anything_is_written(
     resp = client.put(
         f'{BASE}/crops/c1/regions',
         json={'boxes': [{'bbox_norm': [0.1, 0.1, 0.5, 0.5]}], 'frame': 'crop'},
-    )
-    assert resp.status_code == 422
-    assert spy.calls == []
-
-
-def test_a_batch_put_with_a_stored_box_id_is_refused(client: TestClient, spy: _Spy) -> None:
-    resp = client.put(
-        f'{BASE}/crops/batch_regions', json={'crop_ids': ['c1'], 'boxes': [{'box_id': 'b1'}]}
     )
     assert resp.status_code == 422
     assert spy.calls == []

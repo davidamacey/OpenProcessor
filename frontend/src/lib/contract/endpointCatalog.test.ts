@@ -285,8 +285,7 @@ const MANUAL_OVERRIDES: Array<{
     marker: 'export function runServedNextStep(',
     // step.method/step.path: a finished import's served `next_steps`
     // entry: `POST /clusters/runs` (cluster_regions) or
-    // `POST /cluster/umap/rebuild` (recluster); anything else it serves is
-    // the server's own route.
+    // `POST /clusters/runs`; anything else it serves is the server's own route.
     path: '/clusters/runs',
     method: 'POST',
     queryParams: [],
@@ -297,10 +296,10 @@ const MANUAL_OVERRIDES: Array<{
     marker: 'export function runCombineNextStep(',
     // step.method/step.path: a finished combine job's served `next_steps`
     // entry, run against the target project's own prefix. The step the
-    // backend serves is `POST /cluster/umap/rebuild` (recluster; OpenProcessor
-    // f14f4ddc, project-relative, checked against the OpenAPI backend-side).
-    // The frontend sends whatever path is served; this anchors the real route.
-    path: '/cluster/umap/rebuild',
+    // backend serves is `POST /clusters/runs` (recluster, project-relative,
+    // checked against the OpenAPI backend-side). The frontend sends whatever
+    // path is served; this anchors the real route.
+    path: '/clusters/runs',
     method: 'POST',
     queryParams: [],
   },
@@ -795,12 +794,12 @@ describe('findOperation matching', () => {
   });
 
   it('a frontend wildcard matches only an OpenAPI path parameter, never a literal segment', () => {
-    // `/crops/{id}/regions` must not resolve to `/crops/batch_regions`.
-    expect(findOperation('/crops/*/regions', 'PUT')?.openApiPath).toBe(
-      '/curation/projects/{project}/crops/{crop_id}/regions',
+    // `/crops/{id}/label` must not resolve to `/crops/batch_label`.
+    expect(findOperation('/crops/*/label', 'PUT')?.openApiPath).toBe(
+      '/curation/projects/{project}/crops/{crop_id}/label',
     );
-    expect(findOperation('/crops/batch_regions', 'PUT')?.openApiPath).toBe(
-      '/curation/projects/{project}/crops/batch_regions',
+    expect(findOperation('/crops/batch_label', 'PUT')?.openApiPath).toBe(
+      '/curation/projects/{project}/crops/batch_label',
     );
   });
 

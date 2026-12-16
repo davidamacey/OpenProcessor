@@ -72,10 +72,9 @@ wire contract see [design/curation_api_contract.md](design/curation_api_contract
 Two surfaces share one process (the Python API, behind the Rust front):
 
 - The **inference API** (`/detect`, `/faces`, `/persons`, `/embed`, `/search`, `/ingest`,
-  `/ocr`, `/analyze`, `/clusters`, `/query`, `/models`, `/health`, `/jobs`); all but
-  `/health` and `/jobs` are also mounted under `/v1`. The routes that keep data work on the
+  `/ocr`, `/analyze`, `/clusters`, `/query`, `/models`, `/health`, `/jobs`). The routes that keep data work on the
   built-in `core` project of the same PostgreSQL record.
-- The **curation API** (`/curation`, no `/v1` twin). Everything project scoped
+- The **curation API** (`/curation`). Everything project scoped
   lives under `/curation/projects/{project}/`. A project's data is rows
   in the PostgreSQL record, scoped by row-level security.
 
@@ -360,7 +359,6 @@ and state:
 |---|---|
 | `PUT /curation/projects/{project}/crops/{crop_id}/regions` | Replace or extend an item's boxes; a box named by `box_id` alone is left untouched; takes `expected_region_revision` |
 | `PATCH /curation/projects/{project}/crops/{crop_id}/regions/{box_id}` | Change one box |
-| `PUT /curation/projects/{project}/crops/batch_regions` | The same over many items |
 | `POST /curation/projects/{project}/regions/batch_box_state` | Set many boxes' state |
 
 `POST /curation/projects/{project}/crops/{crop_id}/region/undo` reverts the last

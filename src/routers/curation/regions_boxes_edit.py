@@ -1,6 +1,6 @@
 """Curation router sub-module: multi-box region-box list edit routes.
 
-``PUT /crops/{id}/regions`` (+ the batch form), ``PATCH /crops/{id}/regions/{box_id}`` and
+``PUT /crops/{id}/regions``, ``PATCH /crops/{id}/regions/{box_id}`` and
 ``POST /regions/batch_box_state``. These are the only human routes that write box geometry or
 per-box state. Each validates its request and calls one function of
 :mod:`src.services.curation.region_writes`, which writes the person's act as claims.
@@ -57,25 +57,6 @@ class ItemRegionsRequest(BaseModel):
     region_status: str | None = None
     region_label_source: str = 'human'
     expected_region_revision: int | None = None
-
-
-class ItemBatchRegionsRequest(BaseModel):
-    """Body for ``PUT /crops/batch_regions``."""
-
-    model_config = {'extra': 'forbid', 'hide_input_in_errors': True}
-
-    crop_ids: list[str]
-    boxes: list[BoxWriteElement] = Field(default_factory=list)
-    region_status: str | None = None
-    region_label_source: str = 'human'
-
-    def model_post_init(self, _context: Any) -> None:
-        for b in self.boxes:
-            if b.box_id is not None:
-                raise HTTPException(
-                    status_code=422,
-                    detail={'error': 'box_id_in_batch', 'message': 'ids are per item'},
-                )
 
 
 class BoxPatchRequest(BaseModel):
@@ -147,7 +128,7 @@ async def _too_many_boxes_check(n_boxes: int) -> None:
         )
 
 
-def _check_put_status(payload: ItemRegionsRequest | ItemBatchRegionsRequest) -> None:
+def _check_put_status(payload: ItemRegionsRequest) -> None:
     """``region_status: no_region_visible`` with boxes is contradictory."""
     if payload.region_status == RegionStatus.NO_REGION_VISIBLE.value and payload.boxes:
         raise HTTPException(
@@ -204,44 +185,6 @@ async def set_crop_regions(
         ),
     )
     return {'crop_id': crop_id, 'item': done.item, 'vector_refresh': done.vector_refresh}
-
-
-@router.put(
-    '/crops/batch_regions',
-    response_model=None,
-    responses={**REGION_PROFILE_RESPONSES, 200: {'model': RegionBatchWriteResponse}},
-)
-async def batch_set_crop_regions(
-    payload: ItemBatchRegionsRequest, profile: RegionProfileDep
-) -> dict[str, Any]:
-    """Replace each crop's box list with the same **new** boxes
-    (typically ``boxes: []`` = "none visible"). Every element must
-    have ``box_id: null`` (422 ``box_id_in_batch``): ids are per item. A
-    ``text`` element on a text-free profile is 422 ``region_text_disabled``.
-    """
-    # Validate BEFORE the empty-`crop_ids` early return: an invalid payload
-    # must still 422 even when it would touch nothing.
-    await _too_many_boxes_check(len(payload.boxes))
-    _check_text_allowed(payload.boxes, profile)
-    _check_box_states('PUT /crops/batch_regions', payload.boxes)
-    _check_put_status(payload)
-    if not payload.crop_ids:
-        return BatchWrite().as_response()
-    requested = [b.model_dump() for b in payload.boxes]
-    done = await write_batch(
-        payload.crop_ids,
-        kind='region_edit',
-        writer='human:batch_set_crop_regions',
-        params={'selected': len(payload.crop_ids), 'boxes': len(requested)},
-        make=lambda op_id: put_builder(
-            requested,
-            frame='source',
-            whole_set_status=payload.region_status,
-            expected_revision=None,
-            op_id=op_id,
-        ),
-    )
-    return done.as_response()
 
 
 @router.patch(

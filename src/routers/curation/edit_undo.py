@@ -44,7 +44,7 @@ class CropRegionUndoBatchRequest(BaseModel):
 
 
 async def _undo_one(crop_id: str, kinds: frozenset[ClaimKind], nothing: str) -> dict[str, Any]:
-    result = await step_back([crop_id], require_history=True, kinds=kinds)
+    result = await step_back([crop_id], kinds=kinds)
     if result.not_found:
         raise HTTPException(status_code=404, detail=f'crop not found: {crop_id}')
     if result.nothing_to_undo:
@@ -91,7 +91,7 @@ async def undo_crop_regions(
         job = await queue_region_undo_job(session, current_project_id(), crop_ids)
         accepted = BatchJobAccepted(job_id=str(job.id), status=job.status)
         return JSONResponse(status_code=202, content=accepted.model_dump())
-    result = await step_back(crop_ids, require_history=True, kinds=REGION_CLAIM_KINDS)
+    result = await step_back(crop_ids, kinds=REGION_CLAIM_KINDS)
     if not result.undone and result.nothing_to_undo and not result.not_found:
         raise HTTPException(status_code=409, detail='nothing to undo for any crop region')
     return CropUndoBatchResponse(

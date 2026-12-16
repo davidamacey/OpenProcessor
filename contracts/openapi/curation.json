@@ -33675,47 +33675,6 @@
         "title": "ItemAssistWire",
         "type": "object"
       },
-      "ItemBatchRegionsRequest": {
-        "additionalProperties": false,
-        "description": "Body for ``PUT /crops/batch_regions``.",
-        "properties": {
-          "boxes": {
-            "items": {
-              "$ref": "#/components/schemas/BoxWriteElement"
-            },
-            "title": "Boxes",
-            "type": "array"
-          },
-          "crop_ids": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Crop Ids",
-            "type": "array"
-          },
-          "region_label_source": {
-            "default": "human",
-            "title": "Region Label Source",
-            "type": "string"
-          },
-          "region_status": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Region Status"
-          }
-        },
-        "required": [
-          "crop_ids"
-        ],
-        "title": "ItemBatchRegionsRequest",
-        "type": "object"
-      },
       "ItemCapture": {
         "description": "When and with what the photo was taken; never a coordinate. A list row carries the two\ntimes only (the rest null); `GET /crops/{id}` carries all of it. `taken_local` is wall-clock\ntime without a zone; `taken_utc` is set only when the offset is known.",
         "properties": {
@@ -49234,47 +49193,6 @@
           "key"
         ],
         "title": "ObjectItem",
-        "type": "object"
-      },
-      "ObjectPresignRequest": {
-        "additionalProperties": false,
-        "properties": {
-          "expires_in": {
-            "default": 900,
-            "maximum": 43200.0,
-            "minimum": 60.0,
-            "title": "Expires In",
-            "type": "integer"
-          },
-          "source_identifier": {
-            "maxLength": 2048,
-            "minLength": 6,
-            "title": "Source Identifier",
-            "type": "string"
-          }
-        },
-        "required": [
-          "source_identifier"
-        ],
-        "title": "ObjectPresignRequest",
-        "type": "object"
-      },
-      "ObjectPresignResponse": {
-        "properties": {
-          "expires_in": {
-            "title": "Expires In",
-            "type": "integer"
-          },
-          "url": {
-            "title": "Url",
-            "type": "string"
-          }
-        },
-        "required": [
-          "url",
-          "expires_in"
-        ],
-        "title": "ObjectPresignResponse",
         "type": "object"
       },
       "OcrBlock": {
@@ -64882,7 +64800,7 @@
         "type": "object"
       },
       "RegionBatchWriteResponse": {
-        "description": "``POST /regions/batch_status``, ``PUT /crops/batch_regions`` and\n``POST /regions/batch_box_state``: ``items`` are rows (the post-write wire\nitem, with ``region_box_id`` null for a whole-set write).",
+        "description": "``POST /regions/batch_status`` and ``POST /regions/batch_box_state``: ``items`` are rows (the post-write wire\nitem, with ``region_box_id`` null for a whole-set write).",
         "properties": {
           "conflicts": {
             "items": {
@@ -89473,56 +89391,6 @@
         "title": "UiPreferencesPatch",
         "type": "object"
       },
-      "UmapRebuildResponse": {
-        "description": "``no_residuals`` carries only ``status``, ``n_residuals`` and ``refit``; the backend keys\nappear on ``success`` (served with ``response_model_exclude_unset``).",
-        "properties": {
-          "backend": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Backend"
-          },
-          "backend_detail": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Backend Detail"
-          },
-          "n_residuals": {
-            "title": "N Residuals",
-            "type": "integer"
-          },
-          "refit": {
-            "title": "Refit",
-            "type": "boolean"
-          },
-          "status": {
-            "enum": [
-              "success",
-              "no_residuals"
-            ],
-            "title": "Status",
-            "type": "string"
-          }
-        },
-        "required": [
-          "status",
-          "n_residuals",
-          "refit"
-        ],
-        "title": "UmapRebuildResponse",
-        "type": "object"
-      },
       "Understood": {
         "additionalProperties": false,
         "description": "A sentence split into chips, the words left over and the merged filter of the chips.",
@@ -106715,49 +106583,6 @@
         ]
       }
     },
-    "/curation/projects/{project}/cluster/umap/rebuild": {
-      "post": {
-        "description": "Refit the UMAP reducer over the residual pool (visualization only; it never changes a\ncluster).\n\nReturns ``{status, n_residuals, refit, backend, backend_detail}``.",
-        "operationId": "post_umap_rebuild_curation_projects__project__cluster_umap_rebuild_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "project",
-            "required": true,
-            "schema": {
-              "title": "Project",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/UmapRebuildResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Post Umap Rebuild",
-        "tags": [
-          "Curation — Clustering"
-        ]
-      }
-    },
     "/curation/projects/{project}/cluster_profiles": {
       "get": {
         "operationId": "list_cluster_profile_curation_projects__project__cluster_profiles_get",
@@ -109857,69 +109682,6 @@
         ]
       }
     },
-    "/curation/projects/{project}/crops/batch_regions": {
-      "put": {
-        "description": "Replace each crop's box list with the same **new** boxes\n(typically ``boxes: []`` = \"none visible\"). Every element must\nhave ``box_id: null`` (422 ``box_id_in_batch``): ids are per item. A\n``text`` element on a text-free profile is 422 ``region_text_disabled``.",
-        "operationId": "batch_set_crop_regions_curation_projects__project__crops_batch_regions_put",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "project",
-            "required": true,
-            "schema": {
-              "title": "Project",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ItemBatchRegionsRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/RegionBatchWriteResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/RegionProfileUnavailableResponse"
-                }
-              }
-            },
-            "description": "Conflict"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Batch Set Crop Regions",
-        "tags": [
-          "Curation"
-        ]
-      }
-    },
     "/curation/projects/{project}/crops/batch_unexclude": {
       "post": {
         "description": "Reverse an exclusion (Undo path for Ignore).\n\nWrites a ``restored`` claim: the crop is counted again and the class decision\nit had before the exclusion stands; it never left its cluster. Crops that aren't\nexcluded are left untouched. ``errors`` counts the crops that no longer exist.",
@@ -111727,58 +111489,6 @@
       }
     },
     "/curation/projects/{project}/crops/{crop_id}/label": {
-      "delete": {
-        "description": "Undo the most recent human class label (legacy Undo route).\n\nSame step back as ``POST /crops/{crop_id}/label/undo``; the one difference is that with no\nhuman decision on record it resets the crop to unlabeled (the machine's results are hidden,\nnothing invented) instead of answering ``409``. Only the class side is touched; the\nregion-side validated flag is independent.",
-        "operationId": "unlabel_crop_curation_projects__project__crops__crop_id__label_delete",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "crop_id",
-            "required": true,
-            "schema": {
-              "title": "Crop Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "project",
-            "required": true,
-            "schema": {
-              "title": "Project",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Unlabel Crop Curation Projects  Project  Crops  Crop Id  Label Delete",
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Unlabel Crop",
-        "tags": [
-          "Curation"
-        ]
-      },
       "put": {
         "description": "Set the validated class on a single item, as a recorded label operation.\n\nThe write is synchronous: the operation's record is written in this request (the same\nrecord, tagging and undo as a bulk label, with no job behind it) and ``op_id`` is\nanswered. ``POST /label_ops/{op_id}/undo`` restores the previous class and the operation\nshows in ``GET /label_ops``. ``404`` for an unknown item.",
         "operationId": "label_crop_curation_projects__project__crops__crop_id__label_put",
@@ -118537,59 +118247,6 @@
           }
         },
         "summary": "Curation Ingest Objects",
-        "tags": [
-          "Curation"
-        ]
-      }
-    },
-    "/curation/projects/{project}/ingest/objects/presign": {
-      "post": {
-        "description": "A time-limited URL of the original behind a stored object reference. The\nreference must lie inside ``OP_S3_ALLOWED``; the API never proxies the bytes.",
-        "operationId": "curation_presign_object_curation_projects__project__ingest_objects_presign_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "project",
-            "required": true,
-            "schema": {
-              "title": "Project",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ObjectPresignRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ObjectPresignResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Curation Presign Object",
         "tags": [
           "Curation"
         ]

@@ -1,6 +1,6 @@
 """Run a person's region edits through the human-act service (15c section 3, 15a 3.2 and 7).
 
-``PUT /crops/{id}/regions``, ``PUT /crops/batch_regions``, ``PATCH /crops/{id}/regions/{box_id}``,
+``PUT /crops/{id}/regions``, ``PATCH /crops/{id}/regions/{box_id}``,
 ``POST /regions/batch_box_state``, ``PATCH /crops/{id}/region_meta`` and ``POST
 /regions/batch_status`` each write one operation of claims. The builders are in
 :mod:`src.services.curation.region_box_edits`; this module opens the operation, runs it

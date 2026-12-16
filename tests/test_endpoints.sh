@@ -179,8 +179,8 @@ test_detect() {
     fi
 
     check_endpoint \
-        "/v1/detect: detections found" \
-        "$API_URL/v1/detect" \
+        "/detect: detections found" \
+        "$API_URL/detect" \
         "-F image=@$TEST_IMAGE_BUS" \
         ".num_detections // .detections | length" \
         "^[1-9]"
@@ -198,44 +198,44 @@ test_faces() {
         return
     fi
 
-    # /v1/faces/detect
+    # /faces/detect
     check_endpoint \
-        "/v1/faces/detect: faces found" \
-        "$API_URL/v1/faces/detect" \
+        "/faces/detect: faces found" \
+        "$API_URL/faces/detect" \
         "-F image=@$TEST_IMAGE -F confidence=0.3" \
         ".num_faces" \
         "^[1-9]"
 
     # Check landmarks are non-zero
     local detect_resp
-    detect_resp=$(api_curl -s -X POST "$API_URL/v1/faces/detect" \
+    detect_resp=$(api_curl -s -X POST "$API_URL/faces/detect" \
         -F "image=@$TEST_IMAGE" -F "confidence=0.3" 2> /dev/null)
     local lm_count
     lm_count=$(echo "$detect_resp" | jq '[.faces[0].landmarks[] | select(. > 0.001)] | length' 2> /dev/null)
     if [ "$lm_count" = "10" ]; then
-        pass "/v1/faces/detect: all 10 landmarks non-zero"
+        pass "/faces/detect: all 10 landmarks non-zero"
     else
-        fail "/v1/faces/detect: only $lm_count/10 landmarks non-zero"
+        fail "/faces/detect: only $lm_count/10 landmarks non-zero"
     fi
 
-    # /v1/faces/recognize
+    # /faces/recognize
     check_endpoint \
-        "/v1/faces/recognize: embedding dim" \
-        "$API_URL/v1/faces/recognize" \
+        "/faces/recognize: embedding dim" \
+        "$API_URL/faces/recognize" \
         "-F image=@$TEST_IMAGE -F confidence=0.3" \
         ".embeddings[0] | length" \
         "^512$"
 
-    # /v1/faces/verify (same image = should match)
+    # /faces/verify (same image = should match)
     local verify_resp
-    verify_resp=$(api_curl -s -X POST "$API_URL/v1/faces/verify" \
+    verify_resp=$(api_curl -s -X POST "$API_URL/faces/verify" \
         -F "image1=@$TEST_IMAGE" -F "image2=@$TEST_IMAGE" 2> /dev/null)
     local match
     match=$(echo "$verify_resp" | jq -r '.match' 2> /dev/null)
     if [ "$match" = "true" ]; then
-        pass "/v1/faces/verify: same image matches"
+        pass "/faces/verify: same image matches"
     else
-        fail "/v1/faces/verify: same image should match, got match=$match"
+        fail "/faces/verify: same image should match, got match=$match"
     fi
 }
 
@@ -252,23 +252,23 @@ test_embed() {
     fi
 
     check_endpoint \
-        "/v1/embed/image: embedding dim" \
-        "$API_URL/v1/embed/image" \
+        "/embed/image: embedding dim" \
+        "$API_URL/embed/image" \
         "-F image=@$TEST_IMAGE_BUS" \
         ".embedding | length" \
         "^512$"
 
     # Text embedding
     local text_resp
-    text_resp=$(api_curl -s -X POST "$API_URL/v1/embed/text" \
+    text_resp=$(api_curl -s -X POST "$API_URL/embed/text" \
         -H "Content-Type: application/json" \
         -d '{"text": "a bus on the street"}' 2> /dev/null)
     local text_dim
     text_dim=$(echo "$text_resp" | jq '.embedding | length' 2> /dev/null)
     if [ "$text_dim" = "512" ]; then
-        pass "/v1/embed/text: embedding dim = 512"
+        pass "/embed/text: embedding dim = 512"
     else
-        fail "/v1/embed/text: got dim=$text_dim, expected 512"
+        fail "/embed/text: got dim=$text_dim, expected 512"
     fi
 }
 
@@ -285,8 +285,8 @@ test_ocr() {
     fi
 
     check_endpoint \
-        "/v1/ocr/predict: texts found" \
-        "$API_URL/v1/ocr/predict" \
+        "/ocr/predict: texts found" \
+        "$API_URL/ocr/predict" \
         "-F image=@$TEST_IMAGE_OCR" \
         ".num_texts // (.texts | length)" \
         "^[1-9]"
@@ -305,36 +305,36 @@ test_analyze() {
     fi
 
     local resp
-    resp=$(api_curl -s -X POST "$API_URL/v1/analyze" -F "image=@$TEST_IMAGE" 2> /dev/null)
+    resp=$(api_curl -s -X POST "$API_URL/analyze" -F "image=@$TEST_IMAGE" 2> /dev/null)
     local http_ok=$?
 
     if [ $http_ok -ne 0 ]; then
-        fail "/v1/analyze: curl error"
+        fail "/analyze: curl error"
         return
     fi
 
     local dets
     dets=$(echo "$resp" | jq '.num_detections // (.detections | length)' 2> /dev/null)
     if [ "$dets" -ge 1 ] 2> /dev/null; then
-        pass "/v1/analyze: $dets detections"
+        pass "/analyze: $dets detections"
     else
-        fail "/v1/analyze: no detections"
+        fail "/analyze: no detections"
     fi
 
     local faces
     faces=$(echo "$resp" | jq '.num_faces // (.faces | length)' 2> /dev/null)
     if [ "$faces" -ge 1 ] 2> /dev/null; then
-        pass "/v1/analyze: $faces faces"
+        pass "/analyze: $faces faces"
     else
-        fail "/v1/analyze: no faces"
+        fail "/analyze: no faces"
     fi
 
     local lm_count
     lm_count=$(echo "$resp" | jq '[.faces[0].landmarks[] | select(. > 0.001)] | length' 2> /dev/null)
     if [ "$lm_count" = "10" ]; then
-        pass "/v1/analyze: face landmarks non-zero"
+        pass "/analyze: face landmarks non-zero"
     else
-        fail "/v1/analyze: only $lm_count/10 landmarks non-zero"
+        fail "/analyze: only $lm_count/10 landmarks non-zero"
     fi
 }
 

@@ -143,13 +143,13 @@ def newest_region_write(
 
 
 async def step_back(
-    crop_ids: Sequence[str], *, require_history: bool, kinds: frozenset[ClaimKind] | None = None
+    crop_ids: Sequence[str], *, kinds: frozenset[ClaimKind] | None = None
 ) -> StepBack:
     """Withdraw the newest live operation of each item, as one operation of its own.
 
     ``kinds=None`` is the class step-back: it steps back over a label, batch label, move, resolve
-    or discard (not a bulk accept) and, with no ``require_history``, clears the class when there is
-    none. With ``kinds`` it steps back over the newest operation holding a live claim of those
+    or discard (not a bulk accept); an item with none of those is reported ``nothing_to_undo``.
+    With ``kinds`` it steps back over the newest operation holding a live claim of those
     kinds (a region write, a suggestion dismissal), except one that also moved the item."""
     project = current_project_id()
     nothing: set[str] = set()
@@ -172,7 +172,7 @@ async def step_back(
                 LiveOperation(o, ops.get(o, ('', ''))[0], tuple(c.claim_id for c in cs))
                 for o, cs in live.items()
             ]
-            if require_history and not any(h.kind in STEP_BACK_OPERATION_KINDS for h in history):
+            if not any(h.kind in STEP_BACK_OPERATION_KINDS for h in history):
                 nothing.add(seen.view.crop_id)
                 return Act()
             return Act(
@@ -229,7 +229,7 @@ async def run_region_undo_job(ctx: JobContext) -> dict[str, Any]:
             page = await job_items.read_items(session, ctx.job_id, start=done, limit=UNDO_JOB_PAGE)
         if not page:
             break
-        result = await step_back(page, require_history=True, kinds=REGION_CLAIM_KINDS)
+        result = await step_back(page, kinds=REGION_CLAIM_KINDS)
         by['undone'] += result.undone
         by['nothing_to_undo'] += result.nothing_to_undo
         by['not_found'] += result.not_found
