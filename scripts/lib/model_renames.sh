@@ -15,7 +15,7 @@
 #     install that is not upgraded yet, and the detector is small and irreplaceable.
 #   * The converted model, models/OLD/1, moves to models/NEW/1; the seed files the installer wrote are removed
 #     and the old folder goes when nothing else is in it.
-#   * OP_MODEL_PRELOAD in .env has the old names replaced as whole tokens (the old file is kept as
+#   * OP_MODEL_PRELOAD in .env (and .install/managed.env) has the old names replaced as whole tokens (the old file is kept as
 #     .env.pre-0.8.0, mode 600, the first one kept).
 #
 # Needs bind_dirs.sh sourced first (model_cache_weights_dir).
@@ -150,4 +150,7 @@ migrate_model_renames() {
         _mr_move_model "$old" "$new" "$root" "$dry" || return 1
     done
     _mr_rewrite_preload "${root}/.env" "$dry"
+    # 0.7.0 recorded the computed list in managed.env too; with the old names there, the renamed .env copy would differ
+    # from it and stay as a person's override.
+    _mr_rewrite_preload "${root}/.install/managed.env" "$dry"
 }

@@ -372,7 +372,17 @@ carry_env() {
     for key in OP_TRITON_PRELOAD OP_INGEST_SECONDARY_DETECTOR_OUTPUT OP_TRT_WORKSPACE_GB OP_REGION_DETECTION_IDENTITY_TEXT; do
         ! env_has_name "$key" "$env" || fail "the upgraded .env still has ${key}: the upgrade must rename or remove it"
     done
-    env_has_name OP_MODEL_PRELOAD "$env" || fail "OP_TRITON_PRELOAD was not renamed to OP_MODEL_PRELOAD in the upgraded .env"
+    # A renamed value lives under its new name in the file that held it: .install/managed.env when the installer
+    # computed it, .env when a person set it (this seed added legacy models to the list). A copy in .env that equals
+    # the managed one is a computed value turned into a person's override, which hides the installer's next value.
+    local managed="${INSTALL_DIR}/.install/managed.env" in_env in_managed
+    in_env="$(grep -E '^OP_MODEL_PRELOAD=' "$env" 2> /dev/null | tail -n 1 || true)"
+    in_managed="$(grep -E '^OP_MODEL_PRELOAD=' "$managed" 2> /dev/null | tail -n 1 || true)"
+    [[ -n "$in_env" || -n "$in_managed" ]] || fail "OP_TRITON_PRELOAD was not renamed to OP_MODEL_PRELOAD in the upgraded .env or .install/managed.env"
+    [[ -z "$in_env" || "$in_env" != "$in_managed" ]] || fail "OP_MODEL_PRELOAD is the same line in .env and .install/managed.env: the computed 0.7.0 value became a person's override"
+    for key in OP_TRITON_PRELOAD OP_TRITON_IMAGE TRITON_GPU_ID SEGMENTER_INSTANCES; do
+        ! env_has_name "$key" "$managed" || fail "the upgraded .install/managed.env still has ${key}: every container loads it and refuses a retired name"
+    done
     [[ "$(env_value OP_REGION_DETECTION_PLATE_TEXT)" == true ]] \
         || fail "OP_REGION_DETECTION_IDENTITY_TEXT=true was not carried to OP_REGION_DETECTION_PLATE_TEXT=true (found '$(env_value OP_REGION_DETECTION_PLATE_TEXT)')"
     api GET /health

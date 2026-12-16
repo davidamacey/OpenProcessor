@@ -82,12 +82,14 @@ env_starter_keys() {
 # env_is_starter_key TEMPLATE KEY -> 0 when the starter template lists KEY (the list is read once per process);
 # 2 when the template cannot be read, so a missing file is never taken for "no starter name".
 _ENV_STARTER_NAMES=""
+_ENV_STARTER_TEMPLATE=""
 env_is_starter_key() {
-    if [[ -z "$_ENV_STARTER_NAMES" ]]; then
+    if [[ -z "$_ENV_STARTER_NAMES" || "$_ENV_STARTER_TEMPLATE" != "$1" ]]; then
         local names
         [[ -r "$1" ]] || return 2
         names="$(env_starter_keys "$1")"
         _ENV_STARTER_NAMES=" ${names//$'\n'/ } "
+        _ENV_STARTER_TEMPLATE="$1"
     fi
     [[ "$_ENV_STARTER_NAMES" == *" $2 "* ]]
 }
@@ -113,6 +115,34 @@ env_set_for_install() {
     esac
 }
 
+# env_backup_before_rewrite ENV_FILE -> the rewrite never runs without a backup of the file it replaces (mode 600, from
+# the first byte): ENV_FILE.pre-0.8.0 when there is none yet (the first one is the 0.7.0 original and is never
+# refreshed), else, when the file differs from it, a dated ENV_FILE.pre-0.8.0.YYYYmmddHHMMSS.
+env_backup_before_rewrite() {
+    local env_file="$1" dest
+    [[ -s "$env_file" ]] || return 0
+    dest="${env_file}.pre-0.8.0"
+    if [[ -e "$dest" ]]; then
+        cmp -s "$env_file" "$dest" && return 0
+        dest="${dest}.$(date -u +%Y%m%d%H%M%S)"
+    fi
+    (
+        umask 077
+        install -m 600 "$env_file" "$dest"
+    )
+}
+
+# env_mark_rewritten ENV_FILE -> record that this install's .env is in the 0.8.0 shape (written from the starter file,
+# or rewritten from a 0.7.0 one). The rewrite runs for a file without the marker only, never by comparing text.
+env_mark_rewritten() {
+    local dir
+    dir="$(dirname "$1")/.install"
+    (
+        umask 077
+        mkdir -p "$dir" && : > "${dir}/env-rewritten-0.8.0"
+    )
+}
+
 # The 0.7.0 starter file held these names with these values; a line that still has one is the template's own, not
 # something a person set, so the upgrade does not carry it into the new file.
 ENV_070_STARTER_DEFAULTS=(
@@ -131,13 +161,7 @@ env_upgrade_rewrite() {
     dir="$(dirname "$env_file")"
     managed="${dir}/.install/managed.env"
     [[ -f "$managed" ]] || managed=/dev/null
-    if [[ -s "$env_file" && ! -e "${env_file}.pre-0.8.0" ]]; then
-        (
-            umask 077
-            cp -p "$env_file" "${env_file}.pre-0.8.0"
-        ) || return 1
-        chmod 600 "${env_file}.pre-0.8.0"
-    fi
+    env_backup_before_rewrite "$env_file" || return 1
     tmp="$(
         umask 077
         mktemp "${dir}/.env.XXXXXX"
@@ -160,9 +184,12 @@ env_upgrade_rewrite() {
                 k = substr($0, 1, i - 1)
                 if (!(k in ov)) order[++no] = k
                 ov[k] = substr($0, i + 1)
+            } else if (i > 1 && $0 !~ /^[[:space:]]*#/) {
+                skipped = skipped " " substr($0, 1, i - 1)
             }
         }
         END {
+            if (skipped != "") print "[WARN] not carried over (not NAME=value with an upper-case name; they stay in the .pre-0.8.0 copy):" skipped > "/dev/stderr"
             for (j = 1; j <= nt; j++) {
                 nm = name_of(tl[j])
                 if (nm != "" && (nm in ov)) print nm "=" ov[nm]; else print tl[j]
@@ -170,7 +197,7 @@ env_upgrade_rewrite() {
             first = 1
             for (j = 1; j <= no; j++) {
                 k = order[j]
-                if ((k in starter) || ((k in m) && m[k] == ov[k]) || ((k in dflt) && dflt[k] == ov[k])) continue
+                if ((k in starter) || ((k in m) && m[k] == ov[k]) || ((k in dflt) && dflt[k] == ov[k] && !(k in m))) continue
                 if (first) {
                     print ""
                     print "# --- Your settings kept from 0.7.0 (the whole old file is .env.pre-0.8.0) ---"
@@ -215,13 +242,15 @@ env_generate() {
             install -m 600 "$template" "$env_file"
         ) || return 1
         chmod 600 "$env_file"
+        env_mark_rewritten "$env_file" || return 1
         echo "created ${env_file} (mode 600)"
         return 0
     fi
     chmod 600 "$env_file"
-    # A file that is not the starter file is a 0.7.0 one (or a hand-made one): rewrite it once.
-    if [[ "$(head -n 1 "$env_file")" != "$(head -n 1 "$template")" ]]; then
+    # A file without the marker is a 0.7.0 one (or a hand-made one): rewrite it once, after a backup.
+    if [[ ! -e "$(dirname "$env_file")/.install/env-rewritten-0.8.0" ]]; then
         env_upgrade_rewrite "$template" "$env_file" || return 1
+        env_mark_rewritten "$env_file" || return 1
     fi
     while IFS= read -r line; do
         [[ "$line" =~ ^([A-Z_][A-Z0-9_]*)= ]] || continue

@@ -150,6 +150,7 @@ def test_an_upgrade_of_an_installed_070_env_keeps_every_value_a_person_set(
     shimmed: Shimmed,
 ) -> None:
     inst = _v070_install(shimmed)
+    (inst / '.install' / 'env-rewritten-0.8.0').unlink()  # a 0.7.0 install has no marker
     old = (
         (inst / '.env').read_text().split('\n', 1)[1]
     )  # without the starter file's header: the shape of 0.7.0
@@ -168,3 +169,134 @@ def test_an_upgrade_of_an_installed_070_env_keeps_every_value_a_person_set(
     assert 'Your settings kept from 0.7.0' in text
     assert (inst / '.env.pre-0.8.0').is_file()
     assert 'MY_OWN_SETTING=hello world' in (inst / '.env.pre-0.8.0').read_text()
+
+
+# --- the 0.7.0 managed.env: its retired names, renamed computed values, and the one-time marker -------------------
+
+RETIRED = LIB / 'retired_env.sh'
+OLD_MANAGED_070 = (
+    'TRITON_GPU_ID=2\n'
+    'OP_TRITON_IMAGE=\n'
+    'SEGMENTER_INSTANCES=1\n'
+    'OP_TRITON_PRELOAD=yolo_a,yolo_b\n'
+    'OP_HOME_TRITON_MEM_RESERVATION=6g\n'
+    'OP_PG_SHARED_BUFFERS=4GB\n'
+)
+
+
+def _upgrade(proj: Path, *, refuse: bool = False) -> subprocess.CompletedProcess:
+    """The installer's order: migrate the retired names, refuse what is left, then env_generate."""
+    return _bash(
+        f'source "{LIB}/retired_env.sh"; source "{LIB}/env_generator.sh"\n'
+        f'migrate_retired_env "{proj}/.env" || exit 1\n'
+        + (f'(refuse_retired_env "{proj}/.env") || exit 2\n' if refuse else '')
+        + f'env_generate "{proj}/env.template" "{proj}/.env"'
+    )
+
+
+def _names(path: Path) -> dict[str, str]:
+    return dict(_ASSIGNED.findall(path.read_text()))
+
+
+def test_a_070_managed_env_loses_its_retired_names_and_the_installer_would_start(
+    tmp_path: Path,
+) -> None:
+    proj = _project(tmp_path)
+    (proj / '.env').write_text(OLD_ENV + 'TRITON_GPU_ID=2\nOP_TRITON_PRELOAD=yolo_a,yolo_b\n')
+    (proj / '.install' / 'managed.env').write_text(OLD_MANAGED_070)
+    done = _upgrade(proj, refuse=True)
+    assert done.returncode == 0, done.stdout + done.stderr
+    managed = _names(proj / '.install' / 'managed.env')
+    for gone in (
+        'TRITON_GPU_ID',
+        'OP_TRITON_IMAGE',
+        'SEGMENTER_INSTANCES',
+        'OP_TRITON_PRELOAD',
+        'OP_HOME_TRITON_MEM_RESERVATION',
+    ):
+        assert gone not in managed
+    assert managed['OP_MODEL_PRELOAD'] == 'yolo_a,yolo_b'
+    assert managed['OP_HOME_ENGINE_MEM_RESERVATION'] == '6g'
+    assert managed['OP_PG_SHARED_BUFFERS'] == '4GB'
+    backup = proj / '.install' / 'managed.env.pre-0.8.0'
+    assert backup.read_text() == OLD_MANAGED_070
+    assert stat.S_IMODE(backup.stat().st_mode) == 0o600
+
+
+def test_the_refusal_reads_managed_env_too(tmp_path: Path) -> None:
+    proj = _project(tmp_path)
+    (proj / '.install' / 'managed.env').write_text('OP_TRITON_PRELOAD=a\nSEGMENTER_INSTANCES=1\n')
+    done = _bash(f'source "{LIB}/retired_env.sh"; refuse_retired_env "{proj}/.env"')
+    assert done.returncode == 2
+    assert 'OP_TRITON_PRELOAD' in done.stderr
+    assert 'SEGMENTER_INSTANCES' in done.stderr
+    assert 'managed.env' in done.stderr
+
+
+def test_a_renamed_computed_value_is_not_kept_as_a_person_override(tmp_path: Path) -> None:
+    proj = _project(tmp_path)
+    (proj / '.env').write_text(OLD_ENV + 'OP_TRITON_PRELOAD=yolo_a,yolo_b\n')
+    (proj / '.install' / 'managed.env').write_text(OLD_MANAGED_070)
+    done = _upgrade(proj)
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert 'OP_MODEL_PRELOAD' not in _names(proj / '.env')
+    assert 'your own value of OP_MODEL_PRELOAD' not in done.stdout
+    assert _names(proj / '.install' / 'managed.env')['OP_MODEL_PRELOAD'] == 'yolo_a,yolo_b'
+
+
+def test_a_renamed_value_a_person_changed_stays_theirs(tmp_path: Path) -> None:
+    proj = _project(tmp_path)
+    (proj / '.env').write_text(OLD_ENV + 'OP_TRITON_PRELOAD=only_mine\n')
+    (proj / '.install' / 'managed.env').write_text(OLD_MANAGED_070)
+    assert _upgrade(proj).returncode == 0
+    assert _names(proj / '.env')['OP_MODEL_PRELOAD'] == 'only_mine'
+
+
+def test_a_person_value_equal_to_the_070_default_stays_when_managed_env_differs(
+    tmp_path: Path,
+) -> None:
+    """0.7.0 kept an installed .env value on a re-run, so a person's `standard` beat the installer's `full`."""
+    proj = _project(tmp_path)
+    (proj / '.env').write_text('GPU_PROFILE=standard\nEVALUATOR_GPU_ID=0\nAPI_WORKERS=8\n')
+    (proj / '.install' / 'managed.env').write_text(
+        'GPU_PROFILE=full\nEVALUATOR_GPU_ID=2\nAPI_WORKERS=8\n'
+    )
+    assert _upgrade(proj).returncode == 0
+    kept = _names(proj / '.env')
+    assert kept['GPU_PROFILE'] == 'standard'
+    assert kept['EVALUATOR_GPU_ID'] == '0'
+    assert 'API_WORKERS' not in kept  # the default, and managed.env holds the same: nothing to keep
+
+
+def test_the_rewrite_runs_once_by_its_marker_not_by_the_first_line(tmp_path: Path) -> None:
+    proj = _project(tmp_path)
+    assert _generate(proj).returncode == 0
+    assert (proj / '.install' / 'env-rewritten-0.8.0').is_file()
+    edited = '# a new first line\n' + (proj / '.env').read_text() + '# my note\nAPI_WORKERS=4\n'
+    (proj / '.env').write_text(edited)
+    assert _generate(proj).returncode == 0
+    assert (proj / '.env').read_text() == edited
+
+
+def test_a_created_env_is_marked_and_never_rewritten(tmp_path: Path) -> None:
+    proj = _project(tmp_path)
+    (proj / '.env').unlink()
+    assert _generate(proj).returncode == 0
+    edited = '# changed header\n' + (proj / '.env').read_text() + 'API_WORKERS=4\n'
+    (proj / '.env').write_text(edited)
+    assert _generate(proj).returncode == 0
+    assert (proj / '.env').read_text() == edited
+
+
+def test_a_rewrite_without_a_marker_always_leaves_a_backup_of_what_it_replaced(
+    tmp_path: Path,
+) -> None:
+    proj = _project(tmp_path)
+    assert _generate(proj).returncode == 0
+    (proj / '.install' / 'env-rewritten-0.8.0').unlink()
+    again = (proj / '.env').read_text() + 'MY_LATER_SETTING=1\n'
+    (proj / '.env').write_text(again)
+    assert _generate(proj).returncode == 0
+    backups = [p for p in proj.glob('.env.pre-0.8.0.*') if p.read_text() == again]
+    assert len(backups) == 1
+    assert stat.S_IMODE(backups[0].stat().st_mode) == 0o600
