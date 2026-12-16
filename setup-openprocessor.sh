@@ -1820,10 +1820,38 @@ __op_define() {
         return 0
     }
 
+    # hf_token_path -> the file the token lives in (a secret is a file, never an .env value: plan 25 card E5;
+    # containers read it through HF_TOKEN_PATH)
+    hf_token_path() {
+        printf '%s/secrets/huggingface/token' "$OP_DIR"
+    }
+
+    # hf_token_stored -> the stored token on stdout; 1 when there is none that looks like one
+    hf_token_stored() {
+        local f stored
+        f="$(hf_token_path)"
+        [[ -s "$f" ]] || return 1
+        stored="$(< "$f")" || return 1
+        [[ "$stored" == hf_* ]] || return 1
+        printf '%s' "$stored"
+    }
+
+    # hf_token_store VARNAME -- write the token held in VARNAME to its file (mode 600 in a 700 folder)
+    hf_token_store() {
+        local f
+        f="$(hf_token_path)"
+        (
+            umask 077
+            mkdir -p "$(dirname "$f")"
+            printf '%s' "${!1}" > "$f"
+        ) || return 1
+        chmod 700 "${OP_DIR}/secrets" "$(dirname "$f")" && chmod 600 "$f"
+    }
+
     # hf_token_available -> 0 when a token can be had without prompting
     hf_token_available() {
         [[ -n "${HF_TOKEN_FILE:-}" || -n "${HF_TOKEN:-}" ]] && return 0
-        [[ "$(read_env_var "$ENV_FILE" HF_TOKEN 2> /dev/null || true)" == hf_* ]]
+        hf_token_stored > /dev/null 2>&1
     }
 
     # ensure_hf_token -- only when a selected tier is gated (plan 4.4)
@@ -1837,8 +1865,8 @@ __op_define() {
         log_step "HuggingFace token (gated: ${repos[*]})"
 
         _OP_HF_TOKEN=""
-        existing="$(read_env_var "$ENV_FILE" HF_TOKEN || true)"
-        if [[ "$OP_RESET_HF_TOKEN" != 1 && "$existing" == hf_* ]]; then
+        existing="$(hf_token_stored || true)"
+        if [[ "$OP_RESET_HF_TOKEN" != 1 && -n "$existing" ]]; then
             _OP_HF_TOKEN="$existing"
         elif [[ -n "${HF_TOKEN_FILE:-}" || -n "${HF_TOKEN:-}" ]]; then
             # An exported token is used in every mode; the prompt is only for
@@ -1881,9 +1909,9 @@ __op_define() {
             _OP_HF_TOKEN=""
         done
 
-        _env_write "$ENV_FILE" HF_TOKEN _OP_HF_TOKEN
+        hf_token_store _OP_HF_TOKEN || die "could not store the HuggingFace token in $(hf_token_path)" "$EXIT_TOKEN"
         _OP_HF_TOKEN=""
-        log_success "HuggingFace token verified and stored in .env (mode 600)"
+        log_success "HuggingFace token verified and stored in secrets/huggingface/token (mode 600)"
     }
 
     # install_segmenter_weights: the segmenter tier's three SAM 3 files, on the host, against pinned hashes. The SAM
@@ -1903,7 +1931,7 @@ __op_define() {
             return 0
         fi
         local _OP_SAM3_TOKEN
-        _OP_SAM3_TOKEN="$(read_env_var "$ENV_FILE" HF_TOKEN || true)"
+        _OP_SAM3_TOKEN="$(hf_token_stored || true)"
         fetch_segmenter_weights "$dir" "${OP_SEGMENTER_WEIGHTS_SOURCE:-$(read_env_var "$ENV_FILE" OP_SEGMENTER_WEIGHTS_SOURCE || true)}" _OP_SAM3_TOKEN \
             || die "could not install the SAM 3 files for the segmenter tier (see above); the same step by hand: set HF_TOKEN_FILE and re-run, or point OP_SEGMENTER_WEIGHTS_SOURCE at a folder that holds the three files" "$EXIT_VERIFY"
         record_segmenter_licence "$OP_DIR"
