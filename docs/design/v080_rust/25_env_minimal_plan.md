@@ -250,7 +250,8 @@ The existing two directions stay and widen from `OP_*` to every name:
 3. **New: the starter template holds class A only.** The names `env.template` assigns equal the A rows, at most
    25, each with a one-line comment; no B, C or D name appears in it (red the day E1b starts, green when it ends).
 4. **New: no secret values.** No A or B row whose name ends in `PASSWORD`, `TOKEN`, `SECRET` or `API_KEY` without
-   `_FILE`, `__FILE` or `_PATH` (added by E5, red before E5's changes).
+   `_FILE`, `__FILE` or `_PATH` (added by E5, red before E5's changes). A `developer` row (`OP_API_KEY`: a person's
+   own shell variable for the command-line scripts, never written to `.env`, never read by the server) is exempt.
 5. **New: C and D rows are transitional.** A C or D row must still have a reader (else its card is done and the
    row goes), and the name must not be in `RETIRED_ENV` yet.
 6. `scripts/docs/check_docs_vs_code.py` `check_compose_vars` reads the catalog instead of `env.template`.

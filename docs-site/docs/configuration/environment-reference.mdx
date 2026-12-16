@@ -398,6 +398,11 @@ Attribution runs only: a kernel stage waits for its stream so its GPU time lands
 | Name | Default | Kind | Read by | What it does |
 |---|---|---|---|---|
 | `OP_TRANSCRIBE_USERNAME` | unset | tuning | api | Account name used with your OpenTranscribe server. |
+| `OP_TRANSCRIBE_PASSWORD_FILE` | `/run/secrets/op_transcribe/password` | wiring | api | File holding the OpenTranscribe user's password inside the containers. |
+
+**`OP_TRANSCRIBE_PASSWORD_FILE`**
+
+The password of the dedicated OpenTranscribe user (older servers; a service token is the better way), read from this file and never from an environment value. Put it in secrets/transcribe/password.
 
 ### Metadata reader (ExifTool)
 
@@ -1160,7 +1165,6 @@ The 40-hex commit of VLM_MODEL on the Hugging Face hub that vLLM serves (--revis
 | `OP_TRAIN_STAGING` | `/var/lib/openprocessor/training_staging` | wiring | api | Folder where training data is staged for a run. |
 | `OP_TRAIN_TMP_ROOT` | `/tmp` | wiring | workers | Scratch folder of the trainer container, cleaned at job end. |
 | `OP_TRANSCRIBE_TOKEN_FILE` | `/run/secrets/op_transcribe/token` | wiring | api | File holding the OpenTranscribe service token inside the containers. |
-| `OP_TRANSCRIBE_PASSWORD_FILE` | `/run/secrets/op_transcribe/password` | wiring | api | File holding the OpenTranscribe user's password inside the containers. |
 | `OP_UID` | `1000` | wiring | compose | User id the services run as; the installer writes your own. |
 | `OP_UI_PUBLISH_ADDRESS` | unset | wiring | compose | Publish address of the Grafana, Prometheus and MLflow screens; compose derives it. |
 | `OP_VIDEO_ENGINE_PORT` | `50051` | wiring | engine | gRPC port of the video engine; unset leaves the Rust video service off. |
@@ -1316,10 +1320,6 @@ Scratch root for per-job subset/augmentation rewrites. Always cleaned up at job 
 **`OP_TRANSCRIBE_TOKEN_FILE`**
 
 The service token's file inside the containers.
-
-**`OP_TRANSCRIBE_PASSWORD_FILE`**
-
-The password of the dedicated OpenTranscribe user (older servers; a service token is the better way), read from this file and never from an environment value. Put it in secrets/transcribe/password.
 
 **`OP_UID`**
 

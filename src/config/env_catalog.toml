@@ -4345,7 +4345,7 @@ service = "api"
 [[setting]]
 name = "OP_TRANSCRIBE_PASSWORD_FILE"
 class = "B"
-group = "Set by compose"
+group = "Integrations"
 kind = "wiring"
 default = "/run/secrets/op_transcribe/password"
 summary = "File holding the OpenTranscribe user's password inside the containers."
@@ -5850,24 +5850,6 @@ moves_to = "built-in default ingest profile, then the config store"
 card = "E9b"
 
 [[setting]]
-name = "GF_SECURITY_ADMIN_PASSWORD"
-class = "D"
-group = "Deleted"
-default = "admin"
-summary = "Grafana admin password as a value; becomes a file under secrets/."
-service = "compose"
-card = "E5"
-
-[[setting]]
-name = "HF_TOKEN"
-class = "D"
-group = "Deleted"
-default = ""
-summary = "Hugging Face token as a value; becomes the file secrets/huggingface/token."
-service = "compose"
-card = "E5"
-
-[[setting]]
 name = "OP_API_PREFIX"
 class = "D"
 group = "Deleted"
@@ -5884,24 +5866,6 @@ default = "Curation"
 summary = "OpenAPI tag text; becomes a constant."
 service = "api"
 card = "E10"
-
-[[setting]]
-name = "OP_TRANSCRIBE_PASSWORD"
-class = "D"
-group = "Deleted"
-default = ""
-summary = "OpenTranscribe password as a value; becomes OP_TRANSCRIBE_PASSWORD_FILE."
-service = "api"
-card = "E5"
-
-[[setting]]
-name = "OP_VLM_API_KEY"
-class = "D"
-group = "Deleted"
-default = "EMPTY"
-summary = "Key of the built-in VLM endpoint as a value; becomes a file under secrets/."
-service = "api"
-card = "E5"
 
 [[setting]]
 name = "PUBLIC_API_PREFIX"
