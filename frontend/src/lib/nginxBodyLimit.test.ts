@@ -73,8 +73,17 @@ describe('nginx.conf body-size refusal', () => {
     }
   });
 
+  it('refuses a detector upload over the core API cap with the cap the API itself names', () => {
+    // src/routers/models_export.py MAX_FILE_SIZE_MB = 500 (tests/test_nginx_not_served_namespaces.py
+    // holds the two numbers together); the location allows 512m so the API's own 413 comes first
+    const body = served(rendered('256', '2048'), 'model_too_large');
+    expect(body.detail).toBe('File too large. Maximum: 500MB');
+    expect(body.max_file_size_mb).toBe(500);
+    expect(body.code).toBe('proxy_body_too_large');
+  });
+
   it('serves the refusal with the security headers and the request id', () => {
-    for (const name of ['request_too_large', 'dataset_too_large']) {
+    for (const name of ['request_too_large', 'dataset_too_large', 'model_too_large']) {
       const body = named(rawConf, name);
       expect(body).toContain('include /etc/nginx/snippets/security-headers.conf;');
       expect(body).toContain('add_header X-Request-ID $request_id always;');
