@@ -5,8 +5,9 @@
 # Moves the install's local file store into a bucket. The Python half is scripts/storage/move.py, run in the
 # API image with `docker compose run` (dc_py_run); it copies every file, reads every object back and compares
 # SHA-256, and only then prints the lines of the switch (`ENV NAME=value`, then `STATE NAME=value`). This half
-# stops the stack first (a writer would add files the copy never sees), writes the bucket's key files and the
-# `.env` lines after a clean verify, and starts the stack again. The installer keeps no storage record besides
+# stops the stack first (a writer would add files the copy never sees), gives the Python half this install's id
+# (`.install/install_id`; the Python half writes a marker object with it into the bucket and refuses a bucket that
+# holds other objects or another install's marker), writes the bucket's key files and the `.env` lines after a clean verify, and starts the stack again. The installer keeps no storage record besides
 # `.env` (storage_installed_mode in setup-openprocessor.sh reads OP_STORAGE_URL and its companions there); the same
 # values go to `.install/managed.env`, as the installer's env_set does, and both roll back together. Ctrl-C during
 # the copy leaves the stack stopped and `.env` unchanged: run the same command again, it resumes. The old folder
@@ -63,6 +64,21 @@ _storage_http_consent() {
     [[ "$reply" == http ]] || {
         log_error "plain http storage endpoint not confirmed"; return 1
     }
+}
+
+# _storage_install_id PERSIST: this install's id (a UUID, not a secret), kept in .install/install_id so a resumed move
+# names the same install; the marker the move writes into the bucket carries it. Without PERSIST=1 (a dry run) a
+# missing id is made up for the run and not stored.
+_storage_install_id() {
+    local file="${PROJECT_DIR}/.install/install_id" id=""
+    [[ ! -f "$file" ]] || id="$(< "$file")"
+    if [[ ! "$id" =~ ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ ]]; then
+        id="$(< /proc/sys/kernel/random/uuid)" || return 1
+        if [[ "$1" == 1 ]]; then
+            mkdir -p "${PROJECT_DIR}/.install" && printf '%s\n' "$id" > "$file" || return 1
+        fi
+    fi
+    printf '%s' "$id"
 }
 
 # _storage_old_folder -> where the local store lives, for the sentence after a move
@@ -200,6 +216,11 @@ _storage_move() {
         args+=(--access-key-id-file "${_STORAGE_KEY_MOUNT}/access_key_id" --secret-key-file "${_STORAGE_KEY_MOUNT}/secret_access_key")
     fi
     cd "$PROJECT_DIR" || return 1
+    local install_id
+    install_id="$(_storage_install_id "$yes")" || {
+        log_error "could not make this install's id under ${PROJECT_DIR}/.install; nothing was moved"; return 1
+    }
+    args+=(--install-id "$install_id")
 
     if ((! yes)); then
         # Counts, and with --dry-run the bucket check; nothing is written, so the stack keeps running.

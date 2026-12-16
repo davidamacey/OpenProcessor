@@ -124,6 +124,15 @@ class S3Store:
             return [prefix]
         return sorted(found)
 
+    def list_keys(self) -> Iterator[str]:
+        """Every key under the store root (relative to it), one listing page at a time, so a caller can
+        stop at the first key it does not want without paging through the rest of the bucket
+        (``ListObjectsV2`` through boto3's paginator,
+        https://docs.aws.amazon.com/boto3/latest/guide/paginators.html)."""
+        for page in self._pages(f'{self._prefix}/' if self._prefix else ''):
+            for key in page:
+                yield self._relative(key)
+
     def delete_prefix(self, prefix: str) -> int:
         """Remove every object under ``prefix`` (and ``prefix`` itself when it is an object), in
         batches of 1,000; return how many."""

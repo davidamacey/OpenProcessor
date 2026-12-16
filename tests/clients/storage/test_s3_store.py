@@ -172,6 +172,29 @@ def test_list_prefix_of_an_object_answers_that_key_and_of_nothing_an_empty_list(
     assert store.list_prefix('projects/9') == []
 
 
+def test_list_keys_pages_lazily_over_the_whole_root_and_stops_when_the_caller_does() -> None:
+    store, stubber = _stubbed()
+    stubber.add_response(
+        'list_objects_v2',
+        _listing(['a.bin', 'projects/7/b.bin'], token='t1'),
+        {'Bucket': BUCKET, 'Prefix': ''},
+    )
+    keys = store.list_keys()
+    assert next(keys) == 'a.bin'
+    assert next(keys) == 'projects/7/b.bin'
+    stubber.assert_no_pending_responses()
+
+
+def test_list_keys_of_a_rooted_store_answers_keys_relative_to_the_root() -> None:
+    store, stubber = _stubbed('incoming')
+    stubber.add_response(
+        'list_objects_v2',
+        _listing(['incoming/cats/a.jpg']),
+        {'Bucket': BUCKET, 'Prefix': 'incoming/'},
+    )
+    assert list(store.list_keys()) == ['cats/a.jpg']
+
+
 def test_a_root_prefix_maps_to_an_s3_folder_and_back() -> None:
     store, stubber = _stubbed('incoming')
     stubber.add_response(

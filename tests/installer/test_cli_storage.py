@@ -389,3 +389,40 @@ def test_a_key_file_path_with_a_mount_separator_is_refused(
 
     assert done.returncode == 2
     assert _calls(shimmed) == []
+
+
+UUID = r'[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'
+
+
+def _run_line(shimmed: Shimmed) -> str:
+    calls = _calls(shimmed)
+    return calls[_index(calls, 'scripts.storage.move')]
+
+
+def test_yes_gives_the_python_half_one_install_id_and_keeps_it_for_a_resume(
+    shimmed: Shimmed, inst: Path
+) -> None:
+    _answer(shimmed, rc=1)
+    shimmed.flag('api_container')
+    shimmed.flag('api-py_container')
+
+    first = cli(shimmed, inst, *MOVE, '--yes')
+    stored = (inst / '.install' / 'install_id').read_text().strip()
+    first_line = _run_line(shimmed)
+    second = cli(shimmed, inst, *MOVE, '--yes')
+
+    assert first.returncode == 1
+    assert second.returncode == 1
+    assert re.fullmatch(UUID, stored)
+    assert f'--install-id {stored}' in first_line
+    assert (inst / '.install' / 'install_id').read_text().strip() == stored
+
+
+def test_a_dry_run_passes_an_id_but_stores_none(shimmed: Shimmed, inst: Path) -> None:
+    _answer(shimmed)
+
+    done = cli(shimmed, inst, *MOVE, '--dry-run')
+
+    assert done.returncode == 0, done.stderr
+    assert re.search(rf'--install-id {UUID}', _run_line(shimmed))
+    assert not (inst / '.install' / 'install_id').exists()
