@@ -451,3 +451,159 @@ def test_state_write_is_mode_600_and_starts_no_chmod(tmp_path: Path, umask: str)
     assert stat.S_IMODE(state.stat().st_mode) == 0o600
     assert not [p for p in state.parent.iterdir() if p.name.startswith('state.') and p != state]
     assert logs['chmod'].read_text() == ''
+
+
+# --- H4: the installer's own lookups ---------------------------------------------------------------
+
+PLAN = (
+    'ENCODER=pe\nAPI_PORT=4603\nAPI_PORT_X=9\nEMPTY=\nEQ=a=b=c\nDUP=first\nDUP=second\nCR=win\r\n'
+    'warn=one\nLAST=nonewline'
+)
+PLAN_KEYS = [
+    'ENCODER',
+    'API_PORT',
+    'API_PORT_X',
+    'API',
+    'EMPTY',
+    'EQ',
+    'DUP',
+    'CR',
+    'warn',
+    'LAST',
+    'MISSING',
+]
+
+
+def test_plan_get_answers_like_the_awk_lookup_and_never_fails(tmp_path: Path) -> None:
+    keys = ' '.join(shlex.quote(k) for k in PLAN_KEYS)
+    script = f"""
+        set -eE
+        plan={shlex.quote(PLAN)}
+        for k in {keys}; do
+            old="$(printf '%s\\n' "$plan" | awk -v k="$k" 'index($0, k "=") == 1 {{ print substr($0, length(k) + 2); exit }}')"
+            new="$(plan_get "$plan" "$k")"
+            printf '%s|%s|%s\\n' "$k" "${{old//$'\\r'/<CR>}}" "${{new//$'\\r'/<CR>}}"
+        done
+        echo survived
+    """
+    out = bash(script, tmp_path)
+    assert out.returncode == 0, out.stderr
+    lines = out.stdout.rstrip('\n').split('\n')
+    assert lines[-1] == 'survived'
+    seen = {}
+    for row in lines[:-1]:
+        key, old, new = row.split('|')
+        assert new == old, f'{key}: awk {old!r}, built-in {new!r}'
+        seen[key] = new
+    assert seen['DUP'] == 'first'
+    assert seen['EQ'] == 'a=b=c'
+    assert seen['API_PORT'] == '4603'
+    assert seen['MISSING'] == ''
+    assert seen['LAST'] == 'nonewline'
+
+
+LOCK = 'api=repo/api:1@sha256:aa\nb=x=y\nb=second\nnoequals\nc=\nlast=final'
+
+
+def test_lock_value_answers_like_the_awk_lookup(tmp_path: Path) -> None:
+    lock = tmp_path / 'images.lock'
+    lock.write_text(LOCK)  # no newline at the end
+    keys = ' '.join(['api', 'b', 'noequals', 'c', 'last', 'ap', 'missing'])
+    script = f"""
+        set -eE
+        for k in {keys}; do
+            old="$(awk -F= -v k="$k" '$1 == k {{ print substr($0, length(k) + 2); exit }}' {shlex.quote(str(lock))})"
+            new="$(lock_value {shlex.quote(str(lock))} "$k")"
+            printf '%s|%s|%s\\n' "$k" "$old" "$new"
+        done
+    """
+    out = bash(script, tmp_path)
+    assert out.returncode == 0, out.stderr
+    rows = [r.split('|') for r in out.stdout.rstrip('\n').split('\n')]
+    assert len(rows) == 7
+    for key, old, new in rows:
+        assert new == old, f'{key}: awk {old!r}, built-in {new!r}'
+    assert {r[0]: r[2] for r in rows}['b'] == 'x=y'
+
+
+def test_lookups_start_no_awk(tmp_path: Path) -> None:
+    lock = tmp_path / 'images.lock'
+    lock.write_text(LOCK)
+    path, log = counting_path(tmp_path, 'awk')
+    script = (
+        f'plan={shlex.quote(PLAN)}; for i in 1 2 3; do plan_get "$plan" DUP >/dev/null; '
+        f'lock_value {shlex.quote(str(lock))} b >/dev/null; done'
+    )
+    out = bash(script, tmp_path, path=path)
+    assert out.returncode == 0, out.stderr
+    assert log.read_text() == ''
+
+
+TEMPLATE = (
+    '# comment=1\nAPI_PORT=4603\nAPI_PORT_X=9\nEMPTY=\nEQ=a=b=c\nDUP=first\nDUP=last\nCR=win\r\n'
+    '=novalue-key\nNOEQUALS\nTAIL=nonewline'
+)
+TEMPLATE_KEYS = [
+    'API_PORT',
+    'API_PORT_X',
+    'API',
+    'EMPTY',
+    'EQ',
+    'DUP',
+    'CR',
+    'NOEQUALS',
+    'TAIL',
+    'MISSING',
+]
+
+
+def installed_template(tmp_path: Path, text: str = TEMPLATE) -> Path:
+    inst = tmp_path / 'inst'
+    inst.mkdir(exist_ok=True)
+    (inst / 'env.template').write_text(text)
+    return inst
+
+
+def test_template_get_answers_like_read_env_var(tmp_path: Path) -> None:
+    inst = installed_template(tmp_path)
+    keys = ' '.join(shlex.quote(k) for k in TEMPLATE_KEYS)
+    script = f"""
+        OP_DIR={shlex.quote(str(inst))}
+        for k in {keys}; do
+            old="$(read_env_var "$OP_DIR/env.template" "$k")"; old_rc=$?
+            new=""; template_get new "$k"; new_rc=$?
+            printf '%s|%s|%s|%s|%s\\n' "$k" "$old_rc" "${{old//$'\\r'/<CR>}}" "$new_rc" "${{new//$'\\r'/<CR>}}"
+        done
+    """
+    out = bash(script, tmp_path)
+    assert out.returncode == 0, out.stderr
+    rows = [r.split('|') for r in out.stdout.rstrip('\n').split('\n')]
+    assert len(rows) == len(TEMPLATE_KEYS)
+    for key, old_rc, old, new_rc, new in rows:
+        assert (new_rc, new) == (old_rc, old), f'{key}: read_env_var {old!r}, template_get {new!r}'
+    got = {r[0]: r[4] for r in rows}
+    assert got['DUP'] == 'last'
+    assert got['EQ'] == 'a=b=c'
+    assert got['API_PORT'] == '4603'
+
+
+def test_template_get_reads_the_file_once_and_again_after_install_staged(tmp_path: Path) -> None:
+    inst = installed_template(tmp_path, 'K=1\nL=2\n')
+    stage = tmp_path / 'stage'
+    stage.mkdir()
+    (stage / 'release-manifest.txt').write_text('release-manifest.txt\nenv.template\n')
+    (stage / 'env.template').write_text('K=2\nL=2\n')
+    path, log = counting_path(tmp_path, 'awk')
+    script = f"""
+        OP_DIR={shlex.quote(str(inst))}
+        for k in K L K L K; do template_get v "$k"; done
+        template_get before K
+        install_staged {shlex.quote(str(stage))}
+        template_get after K
+        echo "$before $after"
+    """
+    out = bash(script, tmp_path, path=path)
+    assert out.returncode == 0, out.stderr
+    assert out.stdout.split() == ['1', '2']
+    # one awk for the first load, one for the manifest of install_staged, one for the reload after it
+    assert len(log.read_text().splitlines()) == 3, log.read_text()

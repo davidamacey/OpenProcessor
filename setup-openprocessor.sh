@@ -583,6 +583,7 @@ __op_define() {
     # install by rename (a running script keeps its old inode); with UNDO, the files it replaces are kept there.
     restore_install_files() {
         local src="$1" undo="${2:-}" rel
+        _OP_TEMPLATE_FILE=""
         while IFS= read -r -d '' rel; do
             rel="${rel#"$src"/}"
             if [[ -n "$undo" && -f "${OP_DIR}/${rel}" ]]; then
@@ -1054,6 +1055,7 @@ __op_define() {
         ((${#dest_dirs[@]} == 0)) || mkdir -p -- "${!dest_dirs[@]}" || return 1
         ((${#exec_files[@]} == 0)) || chmod 755 -- "${exec_files[@]}" || return 1
         ((${#plain_files[@]} == 0)) || chmod 644 -- "${plain_files[@]}" || return 1
+        _OP_TEMPLATE_FILE=""
         for rel in "${todo[@]}"; do
             _place_file "${staging}/${rel}" "${OP_DIR}/${rel}" || return 1
         done
@@ -1762,8 +1764,16 @@ __op_define() {
     }
 
     # plan_get PLAN KEY -> value of KEY in recommend_plan output
+    # The first match wins; no match is not an error (rc 0, nothing printed).
     plan_get() {
-        printf '%s\n' "$1" | awk -v k="$2" 'index($0, k "=") == 1 { print substr($0, length(k) + 2); exit }'
+        local line
+        while IFS= read -r line; do
+            if [[ "$line" == "$2="* ]]; then
+                printf '%s\n' "${line#"$2="}"
+                return 0
+            fi
+        done <<< "$1"
+        return 0
     }
 
     # --- 5.2 / 7 .env handling: pure-bash rewrite, value never in any argv ---
@@ -1846,13 +1856,33 @@ __op_define() {
         esac
     }
 
+    # template_get VAR KEY -- VAR = the value of KEY in ${OP_DIR}/env.template, rc 1 when the key is not there. The
+    # template is a release file that does not change between install_staged runs, so one awk reads every
+    # KEY=VALUE pair (the last one of a key wins, as read_env_var's program does) into a table the first time.
+    # install_staged and restore_install_files drop the table when they replace files.
+    declare -gA _OP_TEMPLATE=()
+    _OP_TEMPLATE_FILE=""
+    template_get() {
+        local file="${OP_DIR}/env.template" line
+        if [[ "$_OP_TEMPLATE_FILE" != "$file" ]]; then
+            [[ -f "$file" ]] || return 1
+            _OP_TEMPLATE=()
+            while IFS= read -r line; do
+                _OP_TEMPLATE["k:${line%%=*}"]="${line#*=}"
+            done < <(awk '{ i = index($0, "=") } i > 1' "$file")
+            _OP_TEMPLATE_FILE="$file"
+        fi
+        [[ -n "${_OP_TEMPLATE["k:${2}"]+set}" ]] || return 1
+        printf -v "$1" '%s' "${_OP_TEMPLATE["k:${2}"]}"
+    }
+
     # env_set_default KEY VALUE -- never overwrite a value the user set: the
     # current value of .env is kept unless it is unset, the template default, the value this installer computed last
     # time (managed.env), or the new one.
     env_set_default() {
         local key="$1" value="$2" cur tmpl managed
         cur="$(_read_env_file "$ENV_FILE" "$key" || true)"
-        tmpl="$(read_env_var "${OP_DIR}/env.template" "$key" || true)"
+        template_get tmpl "$key" || tmpl=""
         managed="$(read_env_var "${OP_DIR}/.install/managed.env" "$key" || true)"
         if [[ -n "$cur" && "$cur" != "$tmpl" && "$cur" != "$managed" && "$cur" != "$value" ]]; then
             log_info "keeping your ${key}=${cur} (installer would set ${value})"
@@ -2889,8 +2919,17 @@ WORDS
     }
 
     # lock_value LOCK KEY -> image ref for KEY
+    # The lock is a short list of image references, so a bash loop beats starting awk; the first match wins.
     lock_value() {
-        awk -F= -v k="$2" '$1 == k { print substr($0, length(k) + 2); exit }' "$1"
+        local line
+        [[ -r "$1" ]] || return 2
+        while IFS= read -r line || [[ -n "$line" ]]; do
+            if [[ "${line%%=*}" == "$2" ]]; then
+                printf '%s\n' "${line:${#2}+1}"
+                return 0
+            fi
+        done < "$1"
+        return 0
     }
 
     # validate_images_lock LOCK -- every entry digest-pinned, none :latest
@@ -4891,12 +4930,13 @@ EOF
 
         # Likewise the installed GPU placement (also for tiers now off: a card that differs from the template's own was set by an earlier plan): re-planning from free VRAM would move services on an unchanged re-run.
         if ((existing)) && [[ -z "$OP_GPU_PLAN" ]]; then
-            local kept_plan="" kv_id spec
+            local kept_plan="" kv_id spec tv
             for spec in engine:FRAME_ENGINE_GPU_ID segmenter:SEGMENTER_GPU_ID vlm:VLM_GPU_ID trainer:OP_TRAIN_GPU_ORDER; do
                 kv_id="$(read_env_var "$ENV_FILE" "${spec#*:}" || true)"
                 [[ "${spec%%:*}" == trainer ]] && kv_id="${kv_id%%,*}"
                 [[ -z "$kv_id" || ("${spec%%:*}" == vlm && -n "$OP_VLM_URL") ]] && continue
-                [[ "${spec%%:*}" == engine || ",${OP_TIERS}," == *",${spec%%:*},"* || "$kv_id" != "$(read_env_var "${OP_DIR}/env.template" "${spec#*:}" || true)" ]] && kept_plan+="${spec%%:*}=${kv_id//,/+},"
+                template_get tv "${spec#*:}" || tv=""
+                [[ "${spec%%:*}" == engine || ",${OP_TIERS}," == *",${spec%%:*},"* || "$kv_id" != "$tv" ]] && kept_plan+="${spec%%:*}=${kv_id//,/+},"
             done
             if [[ -n "$kept_plan" ]]; then
                 OP_GPU_PLAN="${kept_plan%,}"
