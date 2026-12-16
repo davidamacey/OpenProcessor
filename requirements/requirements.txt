@@ -135,6 +135,9 @@ google-auth==2.63.1
 google-auth-oauthlib==1.5.0
 oauthlib==4.0.1  # src/services/library/calendar/google_api.py catches its OAuth2Error; requests-oauthlib needs it anyway
 
+# The settings import (src/services/settings_import/__main__.py) reads an .env-style file with python-dotenv.
+python-dotenv==1.2.4
+
 # Calendar files and holidays (src/services/library/calendar/ics.py, src/domain/holidays.py): icalendar
 # reads an ICS file, recurring-ical-events expands its repeating entries (it needs x-wr-timezone and
 # tzdata), holidays knows the public holidays per country and pycountry names its countries and

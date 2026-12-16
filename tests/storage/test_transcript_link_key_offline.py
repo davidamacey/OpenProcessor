@@ -42,7 +42,8 @@ def test_the_key_is_the_one_the_sweep_writes() -> None:
 
 
 def test_the_model_holds_exactly_the_list_the_revision_makes() -> None:
-    assert tuple(DEPLOYMENT_SETTING_KEYS) == apply.KEYS_0070
+    # Later revisions (0103 adds server_settings) only append names; the 0070 list stays the head's prefix.
+    assert tuple(DEPLOYMENT_SETTING_KEYS)[: len(apply.KEYS_0070)] == apply.KEYS_0070
     assert (*apply_0060.KEYS_0060, 'opentranscribe_link') == apply.KEYS_0070
 
 

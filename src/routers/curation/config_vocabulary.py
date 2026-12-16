@@ -228,7 +228,7 @@ _PROMPT_PACK_CALL_LABELS: dict[str, str] = {
 
 
 async def _build_detectors(*, include_other_projects: bool) -> tuple[list[DetectorEntry], bool]:
-    """The detector catalogue as vocabulary entries (by name), and whether it was cut at its bound."""
+    """The detector catalog as vocabulary entries (by name), and whether it was cut at its bound."""
     from src.routers.curation._models_class_mapping import bound_registry, listing_fields
     from src.services.models.detector_catalogue import detector_catalogue
 

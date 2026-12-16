@@ -1,4 +1,4 @@
-"""``{project}/settings/features``: a project's curation features and labelling words (plan 25 card E8).
+"""``{project}/settings/features``: a project's curation features and labeling words (plan 25 card E8).
 
 Thin adapters over :mod:`src.services.curation.project_features`. A ``PATCH`` changes the fields it sends and keeps the
 others; a stale ``expected_revision`` is 409 ``revision_conflict`` and a value outside its bounds is 422 naming the field.

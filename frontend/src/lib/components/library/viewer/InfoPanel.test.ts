@@ -186,7 +186,7 @@ describe('the info panel machine caption', () => {
     machine_caption_model: 'Qwen3-VL-4B',
   };
 
-  it("shows the served caption labelled as the model's, with the model name", () => {
+  it("shows the served caption labeled as the model's, with the model name", () => {
     const panel = mountUi(InfoPanel, { photo: served });
     const block = panel.querySelector('[data-testid=info-machine-caption]')!;
     expect(block.textContent).toContain('a dog running on a beach');

@@ -99,7 +99,7 @@ async def deployment_models() -> dict[str, str]:
     """The deployment-wide model rows: name to origin."""
     async with (
         async_session_factory()() as session,
-        deployment_tx(session, 'detector catalogue: the deployment-wide models'),
+        deployment_tx(session, 'detector catalog: the deployment-wide models'),
     ):
         return await session.run_sync(
             lambda sync: model_uploads.deployment_model_names(sync, limit=_DEPLOYMENT_NAMES_BOUND)

@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from collections.abc import Callable
     from pathlib import Path
+    from typing import BinaryIO
 
 logger = logging.getLogger('datasets.fetch')
 
@@ -37,6 +38,14 @@ class DownloadTooLargeError(FetchError):
 class MissingUpstreamError(FetchError):
     """The server no longer has the file (HTTP 404 or 410, RFC 9110 section 15.5): a retry cannot
     bring it back, so ``download`` gives up at once and the caller decides what a gap costs."""
+
+
+def sha256_stream(handle: BinaryIO) -> str:
+    """The SHA-256 of what a binary stream yields until it ends (a body that has ``read`` but no ``readinto``)."""
+    digest = hashlib.sha256()
+    while chunk := handle.read(1024 * 1024):
+        digest.update(chunk)
+    return digest.hexdigest()
 
 
 def sha256_file(path: Path) -> str:

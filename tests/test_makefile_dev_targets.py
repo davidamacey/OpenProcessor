@@ -55,7 +55,10 @@ def test_every_makefile_variable_is_defined() -> None:
 def test_dev_targets_run_docker_compose_with_the_dev_overlay(target: str, tail: str) -> None:
     lines = [ln for ln in _dry_run(target).splitlines() if 'compose' in ln and ln.endswith(tail)]
     assert lines, target
-    assert lines[-1].startswith(
+    # The installer's computed values and .env come first as --env-file flags when those files exist.
+    command = re.sub(r'\s+', ' ', lines[-1])
+    command = re.sub(r'^docker compose (--env-file \S+ )*', 'docker compose ', command)
+    assert command.startswith(
         'docker compose -f ./docker-compose.yml -f ./deploy/compose/docker-compose.dev.yml'
     )
 

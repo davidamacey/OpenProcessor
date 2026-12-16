@@ -33,7 +33,6 @@ Exit codes: 0 done (or dry run), 1 a step failed (the install stays on its local
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import os
 import sys
@@ -42,7 +41,7 @@ import uuid
 from dataclasses import asdict, dataclass
 from functools import partial
 from pathlib import Path
-from typing import TYPE_CHECKING, BinaryIO
+from typing import TYPE_CHECKING
 
 from boto3.exceptions import S3UploadFailedError
 from botocore.exceptions import BotoCoreError, ClientError
@@ -60,6 +59,7 @@ from src.config.storage import (
     store_is_bucket,
     store_local_dir,
 )
+from src.utils.http_download import sha256_file, sha256_stream
 
 
 if TYPE_CHECKING:
@@ -71,7 +71,6 @@ if TYPE_CHECKING:
 MARKER_KEY = '.openprocessor/install.json'
 # The user metadata name of an object's SHA-256 (S3 stores and returns it lower case).
 SHA256_METADATA = 'sha256'
-READ_CHUNK = 1024 * 1024
 
 
 class MoveError(RuntimeError):
@@ -145,20 +144,8 @@ def inventory(root: Path) -> Inventory:
     return Inventory(files=tuple(files), skipped=tuple(sorted(skipped)))
 
 
-def file_sha256(path: Path) -> str:
-    with path.open('rb') as handle:
-        return hashlib.file_digest(handle, 'sha256').hexdigest()
-
-
-def stream_sha256(handle: BinaryIO) -> str:
-    digest = hashlib.sha256()
-    while chunk := handle.read(READ_CHUNK):
-        digest.update(chunk)
-    return digest.hexdigest()
-
-
 def _copy_one(store: S3Store, item: LocalFile, copied: list[str], present: list[str]) -> None:
-    digest = file_sha256(item.path)
+    digest = sha256_file(item.path)
     try:
         head = store.head(item.key)
     except FileNotFoundError:
@@ -188,14 +175,14 @@ def copy_files(store: S3Store, files: tuple[LocalFile, ...]) -> tuple[int, int]:
 
 
 def _verify_one(store: S3Store, item: LocalFile, verified: list[str]) -> None:
-    expected = file_sha256(item.path)
+    expected = sha256_file(item.path)
     try:
         head = store.head(item.key)
         if head.size != item.size:
             msg = f'{item.key!r} is {head.size} bytes in the bucket and {item.size} in the folder'
             raise VerifyError(msg)
         with store.open_read(item.key) as body:
-            got = stream_sha256(body)
+            got = sha256_stream(body)
     except FileNotFoundError as exc:
         raise VerifyError(f'{item.key!r} is not in the bucket') from exc
     if got != expected:

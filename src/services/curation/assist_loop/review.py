@@ -53,6 +53,7 @@ from src.services.curation.list_cursor import (
 )
 from src.services.events import publish as events
 from src.services.record.human import Act
+from src.utils.timeutil import now_iso
 
 
 if TYPE_CHECKING:
@@ -73,10 +74,6 @@ WRITER = 'human:assist_loop_review'
 async def _read[T](session: AsyncSession, fn: Callable[[Session], T]) -> T:
     async with db.project_tx(session, current_project_id()):
         return await session.run_sync(fn)
-
-
-def _now() -> dt.datetime:
-    return dt.datetime.now(dt.UTC)
 
 
 def _refused(cursor: str) -> CursorError:
@@ -202,7 +199,7 @@ async def verify_page(
             ],
             carry={'credit': mixed.credit},
         )
-    served = _now().isoformat()
+    served = now_iso()
     items = await _items(session, [(row.item_id, row) for _, row in mixed.rows], served)
     sizes = await _sizes(session, run, await _sample_size(session, run)) if cursor is None else None
     return ReviewPage(queue='verify', items=items, next_cursor=next_cursor, pending=sizes)
@@ -248,7 +245,7 @@ async def blind_page(
         if len(found) > limit
         else None
     )
-    items = await _items(session, [(r.item_id, None) for r in page], _now().isoformat())
+    items = await _items(session, [(r.item_id, None) for r in page], now_iso())
     sizes = await _sizes(session, run, sample) if cursor is None else None
     return ReviewPage(queue='blind_audit', items=items, next_cursor=next_cursor, pending=sizes)
 
@@ -353,7 +350,7 @@ async def decide(session: AsyncSession, run: rows.RunRow, body: ReviewDecisionBo
                 todo.append((d, fact, target))
 
     op_id, written, locked = await _write_labels(todo)
-    served_now = _now()
+    served_now = dt.datetime.now(dt.UTC)
     new: list[reviews.NewReview] = []
     meta: dict[tuple[str, ReviewQueue], tuple[str, str | None]] = {}
     for d, fact, target in todo:

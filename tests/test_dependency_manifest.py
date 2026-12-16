@@ -62,6 +62,7 @@ _IMPORT_TO_DIST = {
     'google_auth_oauthlib': 'google-auth-oauthlib',
     'argon2': 'argon2-cffi',
     'webvtt': 'webvtt-py',
+    'dotenv': 'python-dotenv',
 }
 
 # Third-party top-level imports under src/ that are intentionally *not*

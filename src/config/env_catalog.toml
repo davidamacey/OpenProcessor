@@ -338,7 +338,7 @@ detail = """
 Face models (SCRFD + ArcFace) and the face/person store, deployment-wide. false: no face detection or
 embedding anywhere, /faces, /persons, /search/face and the faces cluster index answer 400 faces_disabled,
 the engine does not preload the face models (the CLI and the Makefile leave them out of OP_MODEL_PRELOAD),
-/health stops requiring them and the installer skips the faces model group. Stored face data stays until
+/ready stops requiring them and the installer skips the faces model group. Stored face data stays until
 `./openprocessor faces purge --yes`.
 """
 service = "api"
@@ -820,7 +820,7 @@ summary = "Most boxes one item may hold and one region write may carry, up to 74
 detail = """
 The most boxes one item may hold and one human region-box write request may carry (PUT .../regions, batch
 PUT, batch_box_state targets). 74 is also the ceiling: a bounded payload per photo; a larger value stops the
-start. Served on /health and /regions/vocabulary as region_profile.limits.max_boxes_per_write.
+start. Served on /curation/health and /regions/vocabulary as region_profile.limits.max_boxes_per_write.
 """
 service = "api"
 
@@ -869,7 +869,7 @@ class = "B"
 group = "Curation"
 kind = "tuning"
 default = "10"
-summary = "Neighbours the item quality scores compare against."
+summary = "Neighbors the item quality scores compare against."
 service = "api"
 
 [[setting]]
@@ -1036,7 +1036,7 @@ class = "B"
 group = "Frame engine"
 kind = "tuning"
 default = "2"
-summary = "Colour-profile tables kept on the card, 1 to 64."
+summary = "Color-profile tables kept on the card, 1 to 64."
 detail = """
 Color-profile tables kept on the card (1-64): a photo tagged with a wide-gamut profile (Display P3, Adobe
 RGB) is converted to sRGB through one 48 MiB table per profile, taken from the pool outside the frame budget
@@ -2233,7 +2233,7 @@ class = "B"
 group = "VLM and segmenter"
 kind = "tuning"
 default = "3"
-summary = "Images per call of open-vocabulary labelling, within the per-call cap."
+summary = "Images per call of open-vocabulary labeling, within the per-call cap."
 detail = """
 Open-vocab labeling chunk size only (default 3; clamped to the cap below).
 """
@@ -2298,7 +2298,7 @@ class = "B"
 group = "Video and media"
 kind = "tuning"
 default = "8"
-summary = "Videos analysed at once (media_analyse worker processes)."
+summary = "Videos analyzed at once (media_analyse worker processes)."
 detail = """
 Videos analyzed at once: worker processes of the `media_analyse` queue (media-analyse-worker).
 """
@@ -3188,9 +3188,9 @@ class = "B"
 group = "Set by the installer"
 kind = "managed"
 default = ""
-summary = "Extra models /health requires before it reports ready."
+summary = "Extra models /ready requires before it reports ready."
 detail = """
-Triton models /health requires to be READY (comma list). Unset = the YOLO, SCRFD and ArcFace models, the
+Triton models /ready requires to be READY (comma list). Unset = the YOLO, SCRFD and ArcFace models, the
 image, crop and text models of the core encoder (OP_CORE_ENCODER) and the PE image and crop models. The
 installer rewrites this key on every run, from the model groups it installs (PE with the curation tier or
 the pe library encoder, MobileCLIP with the mobileclip one; both with --encoder both). The engines of the
@@ -5137,7 +5137,7 @@ class = "B"
 group = "Developer, test and build"
 kind = "developer"
 default = "faiss"
-summary = "Nearest-neighbour backend of the GPU clustering benchmark: faiss or cuvs."
+summary = "Nearest-neighbor backend of the GPU clustering benchmark: faiss or cuvs."
 detail = """
 Research scripts only (scripts/research/, not read by the API or workers). OP_KNN_BACKEND: kNN backend of
 the GPU clustering benchmark, faiss (default) or cuvs. OP_NVML_INDEX: physical GPU index its memory watchdog

@@ -69,6 +69,8 @@ NOT_STORAGE_KEYS = frozenset(
         'public_key',
         # chapter 15 rows: the integer keys of an album's entity, a share, a link, the people and group
         # a share is made to or for (``src/db/models/sharing.py``, ``user_groups``); none holds a path
+        # the seeded hash that orders an assist-loop review sample (``assist_loop_record.py``); not a path
+        'sort_key',
         'album_entity_key',
         'share_key',
         'link_key',

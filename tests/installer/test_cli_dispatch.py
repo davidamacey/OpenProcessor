@@ -11,7 +11,7 @@ from typing import Any
 REPO = Path(__file__).resolve().parents[2]
 CLI = REPO / 'openprocessor'
 PROJECT_PATH = re.compile(
-    r'\$\{?PROJECT_DIR\}?/((?:benchmarks|scripts|tests|export|docker|examples|models)/[\w./-]+)'
+    r'\$\{?PROJECT_DIR\}?/((?:scripts|tests|export|docker|examples|models)/[\w./-]+)'
 )
 GUARD = re.compile(r'\[\[? +!? *-[fdxe] ')
 
