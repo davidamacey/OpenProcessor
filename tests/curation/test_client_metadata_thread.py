@@ -17,7 +17,7 @@ from tests._fake_args import fake_as
 
 
 def _prepared(client_metadata: dict[str, Any] | None) -> Any:
-    frame = SimpleNamespace(frame=1, storage_key='landing/k')
+    frame = SimpleNamespace(frame=1, storage_key='landing/k', photo_size=(2, 2))
     ctx = SimpleNamespace(
         image_id='a' * 32,
         content=SimpleNamespace(imohash='b' * 32, sha256='c' * 64, size=3),

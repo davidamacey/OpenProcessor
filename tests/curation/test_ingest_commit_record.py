@@ -115,6 +115,7 @@ def _photo(
             SimpleNamespace(
                 frame=frame,
                 storage_key=f'up/{seed}.jpg',
+                photo_size=(400, 300),
                 grid_key='grid.jpg',
                 thumbhash=thumbhash,
             ),
