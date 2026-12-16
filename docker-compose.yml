@@ -436,11 +436,8 @@ services:
     # default 10 s would SIGKILL a batch part-way through its commit groups
     # (https://docs.docker.com/reference/compose-file/services/#stop_grace_period).
     stop_grace_period: 35s
-    # CFG-5: previously the ONLY var reaching this container from .env was
-    # OP_API_PREFIX (explicitly interpolated below) -- everything else in
-    # .env (see env.template) was silently unreachable. env_file loads the
-    # whole file as container env vars; explicit `environment:` entries
-    # below still take precedence over same-named .env values.
+    # env_file loads the whole file as container env vars; explicit
+    # `environment:` entries below still take precedence over same-named .env values.
     env_file: *env-files
     volumes:
       - ${OP_SECRETS_DIR:-./secrets}/postgres/app_password:/run/secrets/op_pg/app_password:ro
@@ -538,11 +535,6 @@ services:
       # REST (the API image has no mlflow package); unset = reported as
       # mlflow_cleanup: skipped_not_configured.
       - MLFLOW_TRACKING_URI=http://curation-mlflow:5000
-      # Curation/labeling API prefix (CurationConfig.api_prefix, generic
-      # default /curation — see env.template). Every curation router
-      # builds its prefix at *module import*, so this must be set before
-      # src.main is imported; it cannot change at container runtime.
-      - OP_API_PREFIX=${OP_API_PREFIX:-/curation}
       # Gateway mode: served resource_links are path-relative (/grafana/ ...).
       - OP_GATEWAY_SUBPATHS=${OP_GATEWAY_SUBPATHS:-false}
       # G-06: in-container path the API resolves source-relative item
@@ -2268,9 +2260,6 @@ services:
         max-size: '10m'
         max-file: '3'
     environment:
-      # Must equal the API's OP_API_PREFIX: the API builds some URLs itself
-      # (region thumbnails) from its own prefix.
-      - PUBLIC_API_PREFIX=${PUBLIC_API_PREFIX:-/curation}
       - API_UPSTREAM=${API_UPSTREAM:-http://op-api:8000}
       # Leave empty to use the nginx proxy; set only to call an API on a
       # different origin directly from the browser.
@@ -2931,7 +2920,6 @@ services:
       # local indices. See docker/trainer/gpu_select.py::resolve_local_device.
       - OP_TRAIN_GPU_ORDER=${OP_TRAIN_GPU_ORDER:-0}
       - OP_API_BASE_URL=http://api:8000
-      - OP_API_PREFIX=${OP_API_PREFIX:-/curation}
       - OP_MODEL_REPO=/models
       - MLFLOW_TRACKING_URI=http://curation-mlflow:5000
       - MLFLOW_EXPERIMENT_NAME=${MLFLOW_EXPERIMENT_NAME:-openprocessor}

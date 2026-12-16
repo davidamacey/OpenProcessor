@@ -3620,7 +3620,7 @@ kind = "wiring"
 default = "http://api:8000"
 summary = "API address the trainer posts auto-promote to."
 detail = """
-API base the trainer POSTs a campaign's auto-promote to (joined with OP_API_PREFIX).
+API base the trainer POSTs a campaign's auto-promote to (joined with /curation).
 """
 service = "workers"
 
@@ -5346,33 +5346,6 @@ summary = "Name recorded as the proposer of the secondary detector's boxes."
 service = "api"
 moves_to = "built-in default ingest profile, then the config store"
 card = "E9b"
-
-[[setting]]
-name = "OP_API_PREFIX"
-class = "D"
-group = "Deleted"
-default = "/curation"
-summary = "API prefix; fixed to /curation in the contracts, becomes a constant."
-service = "api"
-card = "E10"
-
-[[setting]]
-name = "OP_API_TAG"
-class = "D"
-group = "Deleted"
-default = "Curation"
-summary = "OpenAPI tag text; becomes a constant."
-service = "api"
-card = "E10"
-
-[[setting]]
-name = "PUBLIC_API_PREFIX"
-class = "D"
-group = "Deleted"
-default = "/curation"
-summary = "Web app twin of OP_API_PREFIX; becomes a constant."
-service = "compose"
-card = "E10"
 
 [[pattern]]
 prefix = "OP_INGEST_PRIMARY_"

@@ -110,6 +110,13 @@ RETIRED_ENV: dict[str, str] = {
         ('OP_EMBEDDING_DIM', 'OP_ENCODER_EMBEDDING_DIM'),
         f'{_REMOVED} the vector width is a property of the model and cannot be set',
     ),
+    # The API prefix and the OpenAPI tag are constants (CURATION_PREFIX, CURATION_TAG); Cropwright's twin is gone too.
+    # The upgrade deletes a line that holds the constant and leaves another value to be refused.
+    **dict.fromkeys(
+        ('OP_API_PREFIX', 'PUBLIC_API_PREFIX'),
+        f'{_REMOVED} the curation routes are always under /curation',
+    ),
+    'OP_API_TAG': f'{_REMOVED} the OpenAPI tag of the curation routes is always Curation',
     # No TensorRT engine is built: a model is converted natively into verified weights.
     **dict.fromkeys(
         ('OP_TRT_BUILD_TARGET', 'OP_TRT_WORKSPACE_GB'),

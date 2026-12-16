@@ -35,11 +35,6 @@ x-process-env: &process-env
   # A training promote writes its model here and asks the engine (which reads the same directory)
   # to load it, so the promote success path runs without a GPU.
   OP_MODEL_REPO: /verify-data/models
-  # Serve byte-identical paths to what an existing labeler frontend
-  # already calls, so it can be pointed at the harness without a
-  # rebuild. Every curation router builds its prefix at module
-  # import, so this must be set before src.main is imported.
-  OP_API_PREFIX: /curation
   # Writable, host-visible filesystem roots.
   OP_PROJECTS_DATA_ROOT: /verify-data/projects
   OP_SOURCE_ROOT: /verify-data/images

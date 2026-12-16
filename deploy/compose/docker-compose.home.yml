@@ -142,7 +142,6 @@ services:
       OP_DB_VECTOR_PASSWORD_FILE: /run/secrets/op_pg/vector_password
       OP_QUEUE_URL: ${OP_QUEUE_URL:-redis://valkey:6379/0}
       OP_QUEUE_PASSWORD_FILE: /run/secrets/op_valkey/password
-      OP_API_PREFIX: ${OP_API_PREFIX:-/curation}
       OP_GATEWAY_SUBPATHS: ${OP_GATEWAY_SUBPATHS:-false}
       OP_LOCAL_VLM_ENDPOINT: ${OP_LOCAL_VLM_ENDPOINT:-}
       OP_LOCAL_VLM_GPU_TOTAL_MIB: ${VLM_GPU_TOTAL_MIB:-}

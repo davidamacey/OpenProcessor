@@ -43,7 +43,7 @@ VARIANTS=(
     "gateway-subpaths|-e OP_GATEWAY_SUBPATHS=true"
     "small-size-caps|-e OP_CROPWRIGHT_INGEST_MAX_REQUEST_MB=1 -e OP_CROPWRIGHT_DATASET_UPLOAD_MAX_MB=1"
     "large-size-caps|-e OP_CROPWRIGHT_INGEST_MAX_REQUEST_MB=65536 -e OP_CROPWRIGHT_DATASET_UPLOAD_MAX_MB=65536"
-    "custom-prefix-and-upstreams|-e PUBLIC_API_PREFIX=/api/v2 -e API_UPSTREAM=https://api.example.test:8443 -e DOCS_UPSTREAM=http://docs:8080"
+    "custom-upstreams|-e API_UPSTREAM=https://api.example.test:8443 -e DOCS_UPSTREAM=http://docs:8080"
     "everything-on|$TLS -e OP_TLS_HSTS=true -e OP_TRUSTED_PROXIES=10.0.0.0/8,fd00::/8 -e OP_MAP_TILE_URL=/t/{z}/{x}/{y}.png -e OP_GATEWAY_SUBPATHS=true"
 )
 

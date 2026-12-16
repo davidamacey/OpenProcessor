@@ -314,7 +314,7 @@ The steps above set up core inference only. To also get curation
 
   6. Bring up Cropwright (the labeling UI) against this API -- see
      docs/CURATION.md "Wiring up Cropwright" for the exact env vars
-     (API_UPSTREAM, PUBLIC_API_PREFIX, docker network name).
+     (API_UPSTREAM, docker network name).
 
 Full walkthrough: docs/CURATION.md
 EOF

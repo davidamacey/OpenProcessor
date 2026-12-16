@@ -25,7 +25,6 @@ services:
   cropwright:
     image: ${OP_GATE_CROPWRIGHT_IMAGE:?set OP_GATE_CROPWRIGHT_IMAGE to a built Cropwright image}
     environment:
-      PUBLIC_API_PREFIX: /curation
       API_UPSTREAM: http://front:8000
       OP_GATEWAY_SUBPATHS: "true"
       OP_TLS_HSTS: ${OP_GATE_HSTS:-true}
