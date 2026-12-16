@@ -170,7 +170,7 @@ async def get_assist_loop_review(
     its class, grouped by class (the class with the largest propagated node first), with a seeded
     5 % random share mixed in; `blind_audit` is a seeded sample of at least 30 labels (about 1 %)
     that never shows the class. Each item carries the `served_at` to send back with its decision.
-    A labelled item that a person has since decided, or whose class a person owns, is not served."""
+    A labeled item that a person has since decided, or whose class a person owns, is not served."""
     try:
         return await service.review_page(session, loop_id, queue, cursor=cursor, limit=limit)
     except CursorError as exc:

@@ -69,7 +69,7 @@ The steps, in this order; the first failure stops the run and names the step:
 3. **export**: `export/single_class`, class `wheel`, boxes from the region stage.
 4. **train**: `train/preflight`, then `train/start` with YOLO26n and the `probe` profile for a few epochs.
 5. **promote**: `train/promote/{job_id}`; the model must be listed ready by `GET /models/`.
-6. **compare**: the held-out photos are labelled the same way in a second project (`wheels-heldout`), and
+6. **compare**: the held-out photos are labeled the same way in a second project (`wheels-heldout`), and
    the bake-off reports mAP50, mAP50-95 and recall of the promoted model against those boxes.
 7. **infer**: `POST /detect` with the promoted model on each held-out photo, counting photos with a
    `wheel` box and timing the calls.

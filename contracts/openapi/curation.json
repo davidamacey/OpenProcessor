@@ -104695,7 +104695,7 @@
     },
     "/curation/projects/{project}/assist/loops/{loop_id}/review": {
       "get": {
-        "description": "A page of the labels the loop wrote, for a person to check. `verify` shows each label with\nits class, grouped by class (the class with the largest propagated node first), with a seeded\n5 % random share mixed in; `blind_audit` is a seeded sample of at least 30 labels (about 1 %)\nthat never shows the class. Each item carries the `served_at` to send back with its decision.\nA labelled item that a person has since decided, or whose class a person owns, is not served.",
+        "description": "A page of the labels the loop wrote, for a person to check. `verify` shows each label with\nits class, grouped by class (the class with the largest propagated node first), with a seeded\n5 % random share mixed in; `blind_audit` is a seeded sample of at least 30 labels (about 1 %)\nthat never shows the class. Each item carries the `served_at` to send back with its decision.\nA labeled item that a person has since decided, or whose class a person owns, is not served.",
         "operationId": "get_assist_loop_review_curation_projects__project__assist_loops__loop_id__review_get",
         "parameters": [
           {

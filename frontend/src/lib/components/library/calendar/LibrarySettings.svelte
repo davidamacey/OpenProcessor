@@ -509,7 +509,7 @@
       />
       <SettingSwitch
         label="Write short captions for photos"
-        help="A vision model on this computer writes one short caption per photo in the background. It is shown in the photo's info, labelled as the model's, and search finds its words. Your own captions are never changed. Off stops the writing and hides these captions."
+        help="A vision model on this computer writes one short caption per photo in the background. It is shown in the photo's info, labeled as the model's, and search finds its words. Your own captions are never changed. Off stops the writing and hides these captions."
         checked={settings.machine_captions}
         disabled={busy}
         testid="setting-machine-captions"

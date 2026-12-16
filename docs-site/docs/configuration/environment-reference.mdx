@@ -140,7 +140,7 @@ Image encoder of the library side: the built-in core library (/embed, /analyze, 
 
 **`OP_FACES_ENABLED`**
 
-Face models (SCRFD + ArcFace) and the face/person store, deployment-wide. false: no face detection or embedding anywhere, /faces, /persons, /search/face and the faces cluster index answer 400 faces_disabled, the engine does not preload the face models (the CLI and the Makefile leave them out of OP_MODEL_PRELOAD), /health stops requiring them and the installer skips the faces model group. Stored face data stays until `./openprocessor faces purge --yes`.
+Face models (SCRFD + ArcFace) and the face/person store, deployment-wide. false: no face detection or embedding anywhere, /faces, /persons, /search/face and the faces cluster index answer 400 faces_disabled, the engine does not preload the face models (the CLI and the Makefile leave them out of OP_MODEL_PRELOAD), /ready stops requiring them and the installer skips the faces model group. Stored face data stays until `./openprocessor faces purge --yes`.
 
 ## Operator settings
 
@@ -261,7 +261,7 @@ Quarantine of trashed folder originals (opt-in, see deploy/compose/docker-compos
 | `OP_REGION_WORKER_MAX_NO_VERDICT_ATTEMPTS` | `3` | tuning | workers | VLM replies without a verdict an item gets per stage before the worker stops. |
 | `OP_REGION_WORKER_VLM_CONCURRENCY` | `16` | tuning | workers | Stage concurrency of the detection worker's VLM calls. |
 | `OP_REGION_WORKER_VLM_VISIBLE_CONCURRENCY` | `8` | tuning | workers | Concurrency of the detection worker's visibility calls. |
-| `OP_SCORES_KNN_K` | `10` | tuning | api | Neighbours the item quality scores compare against. |
+| `OP_SCORES_KNN_K` | `10` | tuning | api | Neighbors the item quality scores compare against. |
 | `OP_SCORES_NPROBE` | `8` | tuning | api | Index lists the item quality scores search. |
 | `OP_SEARCH_IMAGE_MAX_BYTES` | `20971520` | tuning | api | Largest picture accepted for search by picture, in bytes. |
 | `OP_SELECT_CACHE_TTL_S` | `600` | tuning | api | Seconds a diverse selection is cached. |
@@ -292,7 +292,7 @@ Region embeddings written live by the detection worker at flush time (scripts/cu
 
 **`OP_REGION_MAX_BOXES_PER_WRITE`**
 
-The most boxes one item may hold and one human region-box write request may carry (PUT .../regions, batch PUT, batch_box_state targets). 74 is also the ceiling: a bounded payload per photo; a larger value stops the start. Served on /health and /regions/vocabulary as region_profile.limits.max_boxes_per_write.
+The most boxes one item may hold and one human region-box write request may carry (PUT .../regions, batch PUT, batch_box_state targets). 74 is also the ceiling: a bounded payload per photo; a larger value stops the start. Served on /curation/health and /regions/vocabulary as region_profile.limits.max_boxes_per_write.
 
 **`OP_REGION_WORKER_MAX_NO_VERDICT_ATTEMPTS`**
 
@@ -335,7 +335,7 @@ Vector search: the share (percent) of a space's VectorChord index lists a search
 |---|---|---|---|---|
 | `OP_FRAME_ENGINE_BUDGET_WAIT_SECONDS` | `4` | tuning | engine | Seconds a photo waits for frame memory before the overload answer. |
 | `OP_FRAME_ENGINE_CALL_TIMEOUT_SECONDS` | `15` | tuning | engine | Deadline of one model call; the photo is then answered unavailable and retried. |
-| `OP_FRAME_ENGINE_COLOUR_TABLES` | `2` | tuning | engine | Colour-profile tables kept on the card, 1 to 64. |
+| `OP_FRAME_ENGINE_COLOUR_TABLES` | `2` | tuning | engine | Color-profile tables kept on the card, 1 to 64. |
 | `OP_FRAME_ENGINE_DRAIN_SECONDS` | `30` | tuning | engine | Seconds the engine lets requests finish on shutdown. |
 | `OP_FRAME_ENGINE_ENCODER_PRECISION` | `auto` | tuning | engine | Precision of the encoder networks: auto, fp16 or fp32. |
 | `OP_FRAME_ENGINE_ENCODE_THREADS` | `8` | tuning | engine | Threads that encode crop JPEGs in the engine. |
@@ -675,7 +675,7 @@ Rust server only (engine/crates/op_ingest): the upload receiver's bounds. Photos
 | `OP_VLM_HTTPX_KEEPALIVE` | `128` | tuning | api | Idle connections kept open to the VLM. |
 | `OP_VLM_HTTPX_MAX_CONNECTIONS` | `512` | tuning | api | Most connections open to the VLM at once. |
 | `OP_VLM_JSON_MODE` | `auto` | tuning | api | Ask the VLM for JSON output: auto, on or off. |
-| `OP_VLM_OPEN_IMAGES_PER_CALL` | `3` | tuning | api | Images per call of open-vocabulary labelling, within the per-call cap. |
+| `OP_VLM_OPEN_IMAGES_PER_CALL` | `3` | tuning | api | Images per call of open-vocabulary labeling, within the per-call cap. |
 | `OP_VLM_PROVIDER` | `vllm` | tuning | api | Who serves the VLM address: vllm, ollama, anthropic or openai_compatible. |
 | `OP_VLM_TEMPERATURE` | `0.0` | tuning | api | Sampling temperature of VLM calls. |
 | `SEGMENTER_LOG_LEVEL` | `info` | tuning | front | Log level of the segmenter. |
@@ -706,7 +706,7 @@ bf16 (default), tf32 or fp32 (the parity reference).
 
 | Name | Default | Kind | Read by | What it does |
 |---|---|---|---|---|
-| `OP_MEDIA_ANALYSE_CONCURRENCY` | `8` | tuning | compose | Videos analysed at once (media_analyse worker processes). |
+| `OP_MEDIA_ANALYSE_CONCURRENCY` | `8` | tuning | compose | Videos analyzed at once (media_analyse worker processes). |
 | `OP_MEDIA_CACHE_MAX_GB` | `50` | tuning | api | Upper bound of prepared video versions in the store, in GB. |
 | `OP_MEDIA_REMUX_CONCURRENCY` | `2` | tuning | compose | Worker processes of the video remux worker. |
 | `OP_MEDIA_TRANSCODE_CONCURRENCY` | `1` | tuning | compose | Worker processes of the video transcode worker. |
@@ -893,7 +893,7 @@ The curation detection and VLM workers use the same grace.
 | `OP_PG_SHARED_BUFFERS` | `1GB` | managed | compose | PostgreSQL shared_buffers, sized from the host's memory. |
 | `OP_PG_WORK_MEM` | `16MB` | managed | compose | PostgreSQL work_mem per sort or hash step, sized from the host's memory. |
 | `OP_QUARANTINE_OVERLAY` | `false` | managed | installer | true adds the quarantine compose overlay; ./openprocessor quarantine writes it. |
-| `OP_REQUIRED_MODELS` | unset | managed | api | Extra models /health requires before it reports ready. |
+| `OP_REQUIRED_MODELS` | unset | managed | api | Extra models /ready requires before it reports ready. |
 | `OP_SEGMENTER_URL` | `http://segmenter:8000` | managed | api | Address of the segmenter the detection cascade calls; the installer writes it. |
 | `OP_STAGED_INGEST` | `false` | managed | api | true reads only the detector and library vector first and the rest later (the footprint decides). |
 | `OP_STORAGE_S3_PUBLIC_ENDPOINT` | unset | managed | api | S3 address the browser reaches, when it differs from OP_STORAGE_S3_ENDPOINT. |
@@ -1009,7 +1009,7 @@ without it the front keeps every source read-only.
 
 **`OP_REQUIRED_MODELS`**
 
-Triton models /health requires to be READY (comma list). Unset = the YOLO, SCRFD and ArcFace models, the image, crop and text models of the core encoder (OP_CORE_ENCODER) and the PE image and crop models. The installer rewrites this key on every run, from the model groups it installs (PE with the curation tier or the pe library encoder, MobileCLIP with the mobileclip one; both with --encoder both). The engines of the active core encoder (OP_CORE_ENCODER) are required whatever this list says, so a switch to an encoder that is not built shows not ready. The face models are dropped from the list when OP_FACES_ENABLED=false.
+Triton models /ready requires to be READY (comma list). Unset = the YOLO, SCRFD and ArcFace models, the image, crop and text models of the core encoder (OP_CORE_ENCODER) and the PE image and crop models. The installer rewrites this key on every run, from the model groups it installs (PE with the curation tier or the pe library encoder, MobileCLIP with the mobileclip one; both with --encoder both). The engines of the active core encoder (OP_CORE_ENCODER) are required whatever this list says, so a switch to an encoder that is not built shows not ready. The face models are dropped from the list when OP_FACES_ENABLED=false.
 
 **`OP_SEGMENTER_URL`**
 
@@ -1484,7 +1484,7 @@ Pin a real vLLM release tag; confirm it supports your model's multimodal (image)
 | `OP_DOCS_IMAGE` | `openprocessor-docs:local` | developer | compose | Image of the documentation site overlay. |
 | `OP_EVENT_API_URL` | unset | developer | workers | Where the detection worker posts region verification events; unset falls back to OP_API_BASE_URL. |
 | `OP_GATE_STRICT` | `1` | developer | web app | 1 makes a test skip not named in the skip list a failure. |
-| `OP_KNN_BACKEND` | `faiss` | developer | scripts | Nearest-neighbour backend of the GPU clustering benchmark: faiss or cuvs. |
+| `OP_KNN_BACKEND` | `faiss` | developer | scripts | Nearest-neighbor backend of the GPU clustering benchmark: faiss or cuvs. |
 | `OP_NVML_INDEX` | `0` | developer | scripts | Physical GPU index the research memory watchdog polls. |
 | `OP_SECRETS_DIR` | `./secrets` | developer | api | Folder compose mounts every secret from; in a worktree point it at the main checkout. |
 | `OP_SEGMENTER_WEIGHTS_SOURCE` | unset | developer | installer | Where the installer fetches the SAM 3 files from. |
