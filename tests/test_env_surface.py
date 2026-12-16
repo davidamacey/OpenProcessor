@@ -241,7 +241,7 @@ def test_the_rust_scan_finds_the_storage_settings_and_ignores_test_fixtures() ->
 def test_the_scans_read_names_without_the_op_prefix() -> None:
     found = _names_read_by_code()
     # a pydantic field, a TritonModelConfig read, a compose ${VAR} and an installer read_env_var
-    assert {'LOG_LEVEL', 'YOLO_MODEL', 'PE_CROP_SIZE', 'API_PORT', 'HF_TOKEN'} <= found
+    assert {'LOG_LEVEL', 'YOLO_MODEL', 'PE_CROP_SIZE', 'API_PORT', 'VLM_CATALOG_ID'} <= found
 
 
 def test_a_rust_map_lookup_is_not_an_environment_read() -> None:
@@ -305,6 +305,22 @@ def test_a_moved_or_deleted_row_is_not_yet_a_retired_name() -> None:
 def test_a_retired_name_is_not_a_setting_row() -> None:
     both = sorted(n for n in _real_catalog().names() if n in RETIRED_ENV)
     assert not both, f'a retired name has a catalog row: {both}'
+
+
+_SECRET_NAME_RE = re.compile(r'(PASSWORD|TOKEN|SECRET|API_KEY)$')
+
+
+def test_no_setting_row_holds_a_secret_value() -> None:
+    """A secret is a file under ``secrets/`` (the Docker secrets ``_FILE`` convention), never an environment
+    value: no row whose name ends in ``PASSWORD``, ``TOKEN``, ``SECRET`` or ``API_KEY`` (the file variants end in
+    ``_FILE``, ``__FILE`` or ``_PATH`` and so do not match). A developer row is a person's own shell variable for a
+    command-line client, never written to ``.env`` and never read by the server."""
+    holders = sorted(
+        s.name
+        for s in _real_catalog().settings
+        if _SECRET_NAME_RE.search(s.name) and getattr(s, 'kind', '') != 'developer'
+    )
+    assert not holders, f'catalog rows that take a secret as a value (use a file): {holders}'
 
 
 def test_env_template_assigns_only_catalog_rows() -> None:

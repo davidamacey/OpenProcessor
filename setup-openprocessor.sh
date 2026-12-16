@@ -776,7 +776,7 @@ __op_define() {
             exec bash "${tmp}/setup-openprocessor.sh" "${_OP_ARGS[@]}" "${extra[@]}"
     }
 
-    # dump_database_before_upgrade -- the new release's `start` runs db-migrate, so the restore point taken here
+    # dump_database_before_upgrade -- the new release's migration (its `start`, or the settings import of the upgrade) runs db-migrate, so the restore point taken here
     # (take_restore_point, to the default target) is the way back. A postgres that is running is used as it is.
     # Otherwise, when the data volume (or data dir) exists, postgres is started alone from the current files,
     # dumped and put back the way it was: stopped if its container existed (`docker stop`), removed if it did
@@ -851,8 +851,8 @@ __op_define() {
     # rc 1: there is none. rc 0: its record is loaded into UPGRADE_* (so every state_write keeps it) and the
     # backup it names is whole; that backup stays the way back and no second dump is taken: the database is as
     # that run's dump left it, because model setup (its `--no-deps` one-shot containers) never opens it and
-    # the migration is the new release's `up`, which did not run. A record whose backup is gone or not whole
-    # refuses the run, before anything is downloaded or changed.
+    # the migration, which did not run (after a failed settings import it did, and the dump is still the way
+    # back). A record whose backup is gone or not whole refuses the run, before anything is downloaded or changed.
     load_unfinished_upgrade() {
         local rel from tag label dir
         rel="$(state_get upgrade_backup || true)"
@@ -1820,10 +1820,47 @@ __op_define() {
         return 0
     }
 
+    # hf_token_path -> the file the token lives in (a secret is a file, never an .env value: plan 25 card E5;
+    # containers read it through HF_TOKEN_PATH)
+    hf_token_path() {
+        printf '%s/secrets/huggingface/token' "$OP_DIR"
+    }
+
+    # hf_token_stored -> the stored token on stdout; 1 when there is none. A token without the hf_ prefix is
+    # stored with a warning by ensure_hf_token, so it is found again here.
+    hf_token_stored() {
+        local f stored
+        f="$(hf_token_path)"
+        [[ -s "$f" ]] || return 1
+        stored="$(< "$f")" || return 1
+        [[ -n "$stored" ]] || return 1
+        printf '%s' "$stored"
+    }
+
+    # hf_token_store VARNAME -- write the token held in VARNAME to its file (mode 600 in a 700 folder)
+    hf_token_store() {
+        local f
+        f="$(hf_token_path)"
+        (
+            umask 077
+            mkdir -p "$(dirname "$f")"
+            # a file made by hand with wider bits must not hold the token for a moment: replace it, never write into it
+            rm -f "$f"
+            printf '%s' "${!1}" > "$f"
+        ) || return 1
+        chmod 700 "${OP_DIR}/secrets" "$(dirname "$f")" && chmod 600 "$f"
+    }
+
+    # hf_token_in_env_to_move -> 0 in a dry run when .env still holds the token 0.7.0 kept there. A dry run
+    # rewrites nothing, so the upgrade has not moved it to its file yet; the value is never read.
+    hf_token_in_env_to_move() {
+        [[ "$OP_DRY_RUN" == 1 ]] && _retired_env_has "$ENV_FILE" HF_TOKEN
+    }
+
     # hf_token_available -> 0 when a token can be had without prompting
     hf_token_available() {
         [[ -n "${HF_TOKEN_FILE:-}" || -n "${HF_TOKEN:-}" ]] && return 0
-        [[ "$(read_env_var "$ENV_FILE" HF_TOKEN 2> /dev/null || true)" == hf_* ]]
+        hf_token_stored > /dev/null 2>&1 || hf_token_in_env_to_move
     }
 
     # ensure_hf_token -- only when a selected tier is gated (plan 4.4)
@@ -1837,8 +1874,12 @@ __op_define() {
         log_step "HuggingFace token (gated: ${repos[*]})"
 
         _OP_HF_TOKEN=""
-        existing="$(read_env_var "$ENV_FILE" HF_TOKEN || true)"
-        if [[ "$OP_RESET_HF_TOKEN" != 1 && "$existing" == hf_* ]]; then
+        if [[ "$OP_RESET_HF_TOKEN" != 1 ]] && hf_token_in_env_to_move && ! hf_token_stored > /dev/null 2>&1; then
+            log_info "the HuggingFace token in .env is moved to secrets/huggingface/token by the upgrade (not checked in a dry run)"
+            return 0
+        fi
+        existing="$(hf_token_stored || true)"
+        if [[ "$OP_RESET_HF_TOKEN" != 1 && -n "$existing" ]]; then
             _OP_HF_TOKEN="$existing"
         elif [[ -n "${HF_TOKEN_FILE:-}" || -n "${HF_TOKEN:-}" ]]; then
             # An exported token is used in every mode; the prompt is only for
@@ -1881,9 +1922,9 @@ __op_define() {
             _OP_HF_TOKEN=""
         done
 
-        _env_write "$ENV_FILE" HF_TOKEN _OP_HF_TOKEN
+        hf_token_store _OP_HF_TOKEN || die "could not store the HuggingFace token in $(hf_token_path)" "$EXIT_TOKEN"
         _OP_HF_TOKEN=""
-        log_success "HuggingFace token verified and stored in .env (mode 600)"
+        log_success "HuggingFace token verified and stored in secrets/huggingface/token (mode 600)"
     }
 
     # install_segmenter_weights: the segmenter tier's three SAM 3 files, on the host, against pinned hashes. The SAM
@@ -1903,7 +1944,7 @@ __op_define() {
             return 0
         fi
         local _OP_SAM3_TOKEN
-        _OP_SAM3_TOKEN="$(read_env_var "$ENV_FILE" HF_TOKEN || true)"
+        _OP_SAM3_TOKEN="$(hf_token_stored || true)"
         fetch_segmenter_weights "$dir" "${OP_SEGMENTER_WEIGHTS_SOURCE:-$(read_env_var "$ENV_FILE" OP_SEGMENTER_WEIGHTS_SOURCE || true)}" _OP_SAM3_TOKEN \
             || die "could not install the SAM 3 files for the segmenter tier (see above); the same step by hand: set HF_TOKEN_FILE and re-run, or point OP_SEGMENTER_WEIGHTS_SOURCE at a folder that holds the three files" "$EXIT_VERIFY"
         record_segmenter_licence "$OP_DIR"
@@ -4660,6 +4701,8 @@ EOF
         source "${OP_DIR}/scripts/lib/secrets_control_plane.sh"
         # shellcheck source=scripts/lib/retired_env.sh
         source "${OP_DIR}/scripts/lib/retired_env.sh"
+        # shellcheck source=scripts/lib/settings_import.sh
+        source "${OP_DIR}/scripts/lib/settings_import.sh"
         # shellcheck source=scripts/lib/model_renames.sh
         source "${OP_DIR}/scripts/lib/model_renames.sh"
         # shellcheck source=scripts/lib/legacy_models.sh
@@ -4937,11 +4980,11 @@ EOF
                 _vk="$(< "$OP_VLM_KEY_FILE")"
                 (
                     umask 077
-                    printf '%s' "$_vk" > "${OP_DIR}/secrets/vlm/env"
+                    printf '%s' "$_vk" > "${OP_DIR}/secrets/vlm/env_endpoint"
                 )
                 _vk=""
-                chmod 600 "${OP_DIR}/secrets/vlm/env"
-                log_info "remote VLM key stored in secrets/vlm/env (mode 600)"
+                chmod 600 "${OP_DIR}/secrets/vlm/env_endpoint"
+                log_info "remote VLM key stored in secrets/vlm/env_endpoint (mode 600)"
             fi
         fi
 
@@ -5118,6 +5161,10 @@ EOF
             print_summary "$(_health_host)"
             return 0
         fi
+
+        # --- settings moved out of .env: into the app, after the migration and before any service starts ---
+        # (the database is migrated from here on, so a failure stops the run with the file kept; a re-run imports it)
+        settings_import_run "$OP_DIR" || die "the settings import stopped: see the message above" "$EXIT_DOCKER"
 
         # --- model setup (the weights go in before the engine starts: it loads its preload list at start) ---
         # These are read by scripts/lib/model_setup.sh (same shell).

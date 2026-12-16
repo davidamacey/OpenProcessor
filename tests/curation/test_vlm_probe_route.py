@@ -113,8 +113,7 @@ def test_the_probe_clamps_the_image_cap_itself():
 def test_a_draft_named_env_with_the_env_key_ref_is_a_validation_error_not_a_500(
     vlm_api, monkeypatch
 ):
-    monkeypatch.setenv('OP_VLM_API_KEY', 'sk-ENV')
-    response = _validate(vlm_api, vlm_api.body(api_key_ref='env:OP_VLM_API_KEY'), name='env')
+    response = _validate(vlm_api, vlm_api.body(api_key_ref='secret:env_endpoint'), name='env')
     assert response.status_code == 200
     assert response.json()['probe'] is None
     codes = [e['code'] for e in response.json()['validation']['errors']]

@@ -76,3 +76,11 @@ def test_a_checkout_that_still_sets_one_is_refused_with_the_place_it_moved_to(
     ) as caught:
         reject_retired_env()
     assert 'private-host' not in str(caught.value)
+
+
+def test_every_name_the_installer_moves_has_an_import_handler() -> None:
+    """A name moved to the import file with no handler would be dropped with the file once imported."""
+    block = re.search(r'RETIRED_MOVED_ENV=\(\n(.*?)\n\)', LIB.read_text(), re.DOTALL)
+    assert block is not None
+    listed = set(re.findall(r'^\s+["\']([A-Z0-9_]+)\|', block.group(1), re.MULTILINE))
+    assert listed == set(handlers())

@@ -157,13 +157,14 @@ _vlm_in_api() {
     dc_py_exec "$PROJECT_DIR" python -m scripts.db.vlm_pause "$1"
 }
 
-# _vlm_hf_ok REPO -- a gated entry needs an HF_TOKEN that can see the repo
-# (the token goes to curl through a mode-600 header file, never argv)
+# _vlm_hf_ok REPO -- a gated entry needs a Hugging Face token (the file secrets/huggingface/token) that can see
+# the repo (the token goes to curl through a mode-600 header file, never argv)
 _vlm_hf_ok() {
     local repo="$1" token hdr code
-    token="$(_env_value HF_TOKEN)"
+    token=""
+    [[ -f "${PROJECT_DIR}/secrets/huggingface/token" ]] && token="$(< "${PROJECT_DIR}/secrets/huggingface/token")"
     if [[ -z "$token" ]]; then
-        log_error "${repo} is gated: set HF_TOKEN in ${PROJECT_DIR}/.env first"
+        log_error "${repo} is gated: put your Hugging Face token in ${PROJECT_DIR}/secrets/huggingface/token first"
         return 1
     fi
     hdr="$(
@@ -178,7 +179,7 @@ _vlm_hf_ok() {
         --max-time 30 -H "@${hdr}" "https://huggingface.co/api/models/${repo}" 2> /dev/null)" || true
     rm -f "$hdr"
     if [[ "$code" != "200" ]]; then
-        log_error "Hugging Face answered ${code:-000} for ${repo}: accept its terms and check HF_TOKEN"
+        log_error "Hugging Face answered ${code:-000} for ${repo}: accept its terms and check the token in secrets/huggingface/token"
         return 1
     fi
 }

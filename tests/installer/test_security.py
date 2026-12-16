@@ -103,7 +103,11 @@ def test_token_never_in_output_trace_log_or_any_argv(
     )
     assert result.returncode == 0, result.stderr[-3000:]
     inst = shimmed.root / 'inst'
-    assert f'HF_TOKEN={SECRET}' in (inst / '.env').read_text()
+    # a secret is a file, never an .env value (plan 25 card E5, E4b): the app refuses an HF_TOKEN line
+    assert 'HF_TOKEN' not in (inst / '.env').read_text()
+    stored = inst / 'secrets' / 'huggingface' / 'token'
+    assert stored.read_text() == SECRET
+    assert stat.S_IMODE(stored.stat().st_mode) == 0o600
     assert SECRET not in result.stdout
     assert SECRET not in result.stderr, 'token visible in the xtrace/stderr stream'
     # The log/console redactor would mask a traced token; seeing its marker

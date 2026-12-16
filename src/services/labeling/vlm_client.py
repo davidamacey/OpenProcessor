@@ -53,7 +53,7 @@ logger = get_logger(__name__)
 # to some other deployment's model name.
 DEFAULT_BASE_URL = env_str('OP_VLM_URL', '')
 DEFAULT_MODEL = env_str('OP_VLM_MODEL', '')
-DEFAULT_API_KEY = env_str('OP_VLM_API_KEY', 'EMPTY')
+DEFAULT_API_KEY = 'EMPTY'  # the placeholder an OpenAI-compatible server that checks no key accepts
 
 
 @dataclass(frozen=True)

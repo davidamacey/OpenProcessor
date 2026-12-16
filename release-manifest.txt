@@ -33,6 +33,7 @@ scripts/lib/image_keys.sh
 scripts/lib/footprint.sh
 scripts/lib/host_sizing.sh
 scripts/lib/retired_env.sh
+scripts/lib/settings_import.sh
 scripts/lib/legacy_models.sh
 scripts/lib/model_renames.sh
 scripts/lib/weights_move.sh

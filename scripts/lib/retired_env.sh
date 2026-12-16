@@ -9,6 +9,9 @@
 [[ -n "${_RETIRED_ENV_SH_LOADED:-}" ]] && return 0
 _RETIRED_ENV_SH_LOADED=1
 
+# shellcheck source=secrets_control_plane.sh
+source "$(dirname "${BASH_SOURCE[0]}")/secrets_control_plane.sh"
+
 # Removed with no replacement of the same meaning: a value left in .env would look like a working
 # setting that does nothing. Each entry is NAME|what to do instead.
 RETIRED_REMOVED_ENV=(
@@ -144,7 +147,12 @@ RETIRED_MOVED_ENV=(
 
 # Secrets that were environment values: each entry is NAME|secret file under secrets/|the variable that replaces
 # it. The upgrade writes the value to the file (mode 600, never printed) and removes the line from .env.
-RETIRED_SECRET_ENV=()
+RETIRED_SECRET_ENV=(
+    "HF_TOKEN|huggingface/token|HF_TOKEN_PATH"
+    "GF_SECURITY_ADMIN_PASSWORD|grafana/admin_password|GF_SECURITY_ADMIN_PASSWORD__FILE"
+    "OP_TRANSCRIBE_PASSWORD|transcribe/password|OP_TRANSCRIBE_PASSWORD_FILE"
+    "OP_VLM_API_KEY|vlm/env_endpoint|the key of the built-in VLM endpoint"
+)
 
 _retired_env_has() { # FILE NAME: the file assigns NAME (a commented line does not)
     awk -v k="$2" '{ i = index($0, "=") } i > 1 && substr($0, 1, i - 1) == k { f = 1 } END { exit !f }' "$1"
@@ -200,6 +208,9 @@ _retired_env_move_secret() {
         echo "[ERROR] ${2}: its value in .env uses a character Docker Compose reads specially (\$, a backslash, a quote, ' #' or edge whitespace): write the value Compose reads to secrets/${3}, then delete the line from .env" >&2
         return 1
     fi
+    # 0.7.0 read secrets/vlm/env ahead of OP_VLM_API_KEY: that file is the key in use, so it takes the place of
+    # the built-in's file first, and a different .env value is then refused below instead of replacing it.
+    [[ "$3" == vlm/env_endpoint ]] && { _cp_ensure_vlm_env_key "$dir" || return 1; }
     if [[ -s "$dir/$3" ]]; then
         [[ "$(< "$dir/$3")" == "$value" ]] && return 0
         echo "[ERROR] ${2}: secrets/${3} already holds another value than the .env line: keep one, then delete the line from .env" >&2

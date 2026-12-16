@@ -124,7 +124,6 @@ services:
       OP_TRANSCRIBE_URL: ${OP_TRANSCRIBE_URL:-}
       OP_TRANSCRIBE_TOKEN_FILE: ${OP_TRANSCRIBE_TOKEN_FILE:-}
       OP_TRANSCRIBE_USERNAME: ${OP_TRANSCRIBE_USERNAME:-}
-      OP_TRANSCRIBE_PASSWORD: ${OP_TRANSCRIBE_PASSWORD:-}
       OP_LIBRARY_SECRETS_DIR: ${OP_LIBRARY_SECRETS_DIR:-}
       OP_TIERS: ${OP_TIERS:-}
       OP_CROPWRIGHT_PORT: ${OP_CROPWRIGHT_PORT:-5184}
@@ -156,7 +155,6 @@ services:
       OP_SEGMENTER_URLS: ${OP_SEGMENTER_URLS:-}
       OP_VLM_URL: ${OP_VLM_URL:-}
       OP_VLM_MODEL: ${OP_VLM_MODEL:-}
-      OP_VLM_API_KEY: ${OP_VLM_API_KEY:-}
       MLFLOW_TRACKING_URI: http://curation-mlflow:5000
       # HuggingFace cache configuration (appuser home directory)
       HF_HOME: /home/appuser/.cache/huggingface

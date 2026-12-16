@@ -103,8 +103,6 @@ SINGLE_SETTER_SAFE = {
         'OP_STORAGE_S3_PUBLIC_ENDPOINT',
         'OP_TIERS',
         'OP_TRAIN_GPU_ORDER',
-        'OP_TRANSCRIBE_PASSWORD',
-        'OP_VLM_API_KEY',
         'OP_VLM_MODEL',
         'OP_VLM_URL',
     },

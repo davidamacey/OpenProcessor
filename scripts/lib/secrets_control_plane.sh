@@ -11,7 +11,10 @@
 # 600 in 700 directories. Postgres reads its superuser password as root and keeps CAP_DAC_OVERRIDE
 # for it. Valkey runs as the installing user (`user: OP_UID:OP_GID`, recorded in an existing .env
 # below), because the image's own drop to uid 999 cannot read those files. The application image
-# runs as uid 1000, so the installing user should be uid 1000 as for secrets/vlm.
+# runs as uid 1000, so the installing user should be uid 1000 as for secrets/vlm. The same holds for
+# secrets/huggingface (700): model-export runs as uid 1000 and huggingface_hub catches only a missing token file,
+# so on a host whose installing user is another uid every Hub call in model-export, ungated downloads included,
+# fails with PermissionError.
 
 [[ -n "${_SECRETS_CONTROL_PLANE_SH_LOADED:-}" ]] && return 0
 _SECRETS_CONTROL_PLANE_SH_LOADED=1
@@ -177,8 +180,35 @@ ensure_tls_dir() {
     chmod 700 "$root/secrets" && chmod 755 "$tls"
 }
 
-# ensure_control_plane_secrets ROOT [IMAGE] -> secrets/{postgres,valkey,flower,library,smtp,transcribe} under ROOT (and the
-# empty secrets/vlm directory, so Docker never creates it root-owned). secrets/library holds the calendar
+# _cp_ensure_grafana_password SDIR -> secrets/grafana/admin_password: a random value when the file has none, never
+# rotated. Grafana runs as its own uid (472), not the installing user's, so the folder is 755 and the file 644 (the
+# mode is set every call, so a value the upgrade moved out of .env at 600 becomes readable); secrets/ itself stays
+# 700, so no other host user reaches it. Grafana reads the file only when it creates its database, so the gateway
+# wrapper in docker-compose.yml sets it on an existing volume at every start (grafana cli admin reset-admin-password).
+_cp_ensure_grafana_password() {
+    local dir="$1/grafana"
+    (
+        umask 077
+        mkdir -p "$dir"
+    ) || return 1
+    _cp_ensure_file "$dir/admin_password" || return 1
+    chmod 755 "$dir" && chmod 644 "$dir/admin_password"
+}
+
+# _cp_ensure_vlm_env_key SDIR -> the built-in VLM endpoint's key is secrets/vlm/env_endpoint. An install that
+# stored its key as secrets/vlm/env (0.7.0 read that file before the environment) has it moved there once. It is
+# moved, not copied: secret:env is valid on any endpoint, so a second copy would let an endpoint with another
+# base_url send the built-in's key away, which secret:env_endpoint refuses. A stored endpoint that named
+# secret:env then shows its key as missing, and its key is set again with `openprocessor vlm key set`.
+_cp_ensure_vlm_env_key() {
+    local dir="$1/vlm"
+    [[ -s "$dir/env" && ! -e "$dir/env_endpoint" ]] || return 0
+    mv "$dir/env" "$dir/env_endpoint" && chmod 600 "$dir/env_endpoint"
+}
+
+# ensure_control_plane_secrets ROOT [IMAGE] -> secrets/{postgres,valkey,flower,library,smtp,transcribe,huggingface,grafana}
+# under ROOT (and the secrets/vlm directory, so Docker never creates it root-owned). secrets/huggingface/token is empty
+# until the installer or the owner puts the Hugging Face token there; secrets/grafana/admin_password is random. secrets/library holds the calendar
 # token key; the owner adds google_oauth_client.json beside it. secrets/smtp is empty until the owner adds the
 # mail account's `password` file (OP_SMTP_PASSWORD_FILE); the directory exists so Docker never creates it root-owned.
 # secrets/transcribe is empty until the owner adds the OpenTranscribe service token as `token`
@@ -197,9 +227,12 @@ ensure_control_plane_secrets() {
     fi
     (
         umask 077
-        mkdir -p "$sdir/vlm" "$sdir/postgres" "$sdir/valkey" "$sdir/flower" "$sdir/library" "$sdir/smtp" "$sdir/transcribe"
+        mkdir -p "$sdir/vlm" "$sdir/postgres" "$sdir/valkey" "$sdir/flower" "$sdir/library" "$sdir/smtp" "$sdir/transcribe" "$sdir/huggingface"
     ) || return 1
-    chmod 700 "$sdir" "$sdir/vlm" "$sdir/postgres" "$sdir/valkey" "$sdir/flower" "$sdir/library" "$sdir/smtp" "$sdir/transcribe"
+    chmod 700 "$sdir" "$sdir/vlm" "$sdir/postgres" "$sdir/valkey" "$sdir/flower" "$sdir/library" "$sdir/smtp" "$sdir/transcribe" "$sdir/huggingface"
+    _cp_ensure_empty_file "$sdir/huggingface/token" || return 1
+    _cp_ensure_grafana_password "$sdir" || return 1
+    _cp_ensure_vlm_env_key "$sdir" || return 1
     local name
     for name in super_password owner_password app_password vector_password; do
         _cp_ensure_file "$sdir/postgres/$name" || return 1

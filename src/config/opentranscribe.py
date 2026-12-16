@@ -6,11 +6,14 @@ are set:
 * a service token (OpenTranscribe 0.8.0 and later, scopes ``media:submit`` and ``media:read``), read from the
   file ``OP_TRANSCRIBE_TOKEN_FILE`` names (the Docker secrets ``_FILE`` convention,
   https://docs.docker.com/compose/how-tos/use-secrets/): never from an environment value;
-* a dedicated OpenTranscribe user (older servers), whose password is set here in ``.env`` and nowhere else.
+* a dedicated OpenTranscribe user (older servers), whose password is read from the file
+  ``OP_TRANSCRIBE_PASSWORD_FILE`` names (default ``/run/secrets/op_transcribe/password``, the file
+  ``secrets/transcribe/password`` as the containers see it): never from an environment value.
 
 Neither lands in a revisioned config document or the database, and neither appears in a log line or an error
 (``SecretStr``). A URL with no credential does not stop the start; the connection then says in words which
-variable is missing (``missing``). A token file that is named and cannot be read stops with an ``EnvError``.
+variable is missing (``missing``). A token or password file that is named and cannot be read stops with an
+``EnvError``; the default password file that is absent only means no password.
 """
 
 from __future__ import annotations
@@ -28,8 +31,9 @@ from src.config.env import EnvError, env_str
 
 URL_ENV = 'OP_TRANSCRIBE_URL'
 USERNAME_ENV = 'OP_TRANSCRIBE_USERNAME'
-PASSWORD_ENV = 'OP_TRANSCRIBE_PASSWORD'  # nosec B105  the variable's name
+PASSWORD_FILE_ENV = 'OP_TRANSCRIBE_PASSWORD_FILE'  # nosec B105  the variable's name
 TOKEN_FILE_ENV = 'OP_TRANSCRIBE_TOKEN_FILE'  # nosec B105  the variable's name
+DEFAULT_PASSWORD_FILE = '/run/secrets/op_transcribe/password'  # nosec B105  a path, not a password
 
 
 @dataclass(frozen=True)
@@ -46,17 +50,19 @@ class TranscribeSettings:
         Raises:
             EnvError: ``OP_TRANSCRIBE_URL`` is set and is not a plain http(s) address with a host (a user name
                 or password inside the address is refused, so a credential never travels in a URL); or
-                ``OP_TRANSCRIBE_TOKEN_FILE`` names a file that cannot be read or is empty.
+                ``OP_TRANSCRIBE_TOKEN_FILE`` or ``OP_TRANSCRIBE_PASSWORD_FILE`` names a file that cannot be
+                read or is empty.
         """
         url = env_str(URL_ENV).rstrip('/')
-        file_text = ''
+        file_text = login_text = ''
         if url:
             _check_url(url)
             file_text = _read_token(env_str(TOKEN_FILE_ENV))
+            login_text = _read_password(env_str(PASSWORD_FILE_ENV))
         return cls(
             url=url,
             username=env_str(USERNAME_ENV),
-            password=SecretStr(env_str(PASSWORD_ENV)),
+            password=SecretStr(login_text),
             token=SecretStr(file_text),
         )
 
@@ -79,7 +85,7 @@ class TranscribeSettings:
         if not self.username:
             return USERNAME_ENV
         if not self.password.get_secret_value():
-            return PASSWORD_ENV
+            return PASSWORD_FILE_ENV
         return None
 
     @property
@@ -96,14 +102,31 @@ class TranscribeSettings:
 
 def _read_token(path: str) -> str:
     """The token in the file ``path`` names, trimmed; ``''`` when no file is named."""
-    if not path:
-        return ''
+    return _read_secret(TOKEN_FILE_ENV, path, strip=None) if path else ''
+
+
+def _read_password(path: str) -> str:
+    """The password in the file ``path`` names, or in the default file when none is named (absent is no
+    password). Only the line ending an editor adds is removed: a password may begin or end with a space."""
+    if path:
+        return _read_secret(PASSWORD_FILE_ENV, path, strip='\r\n')
     try:
-        text = Path(path).read_text(encoding='utf-8').strip()
+        return Path(DEFAULT_PASSWORD_FILE).read_text(encoding='utf-8').rstrip('\r\n')
+    except FileNotFoundError:
+        return ''
     except OSError as exc:
-        raise EnvError(TOKEN_FILE_ENV, path, f'cannot be read ({exc.strerror})') from None
-    if not text:
-        raise EnvError(TOKEN_FILE_ENV, path, 'is empty')
+        raise EnvError(
+            PASSWORD_FILE_ENV, DEFAULT_PASSWORD_FILE, f'cannot be read ({exc.strerror})'
+        ) from None
+
+
+def _read_secret(variable: str, path: str, *, strip: str | None) -> str:
+    try:
+        text = Path(path).read_text(encoding='utf-8').strip(strip)
+    except OSError as exc:
+        raise EnvError(variable, path, f'cannot be read ({exc.strerror})') from None
+    if not text.strip():
+        raise EnvError(variable, path, 'is empty')
     return text
 
 
@@ -119,7 +142,7 @@ def _check_url(url: str) -> None:
         raise EnvError(
             URL_ENV,
             '<hidden>',
-            f'must not hold a user name or password; use {USERNAME_ENV} and {PASSWORD_ENV}',
+            f'must not hold a user name or password; use {USERNAME_ENV} and {PASSWORD_FILE_ENV}',
         )
     if parts.query or parts.fragment:
         raise EnvError(

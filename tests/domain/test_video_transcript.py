@@ -101,11 +101,11 @@ def test_the_words_of_a_failure_are_its_reasons_not_the_generic_sentence() -> No
 
 def test_a_connection_that_refused_says_why_and_a_missing_login_names_the_variable() -> None:
     _, why = rules.transcript_view(facts(link_state='refused', link_code='transcribe_login'))
-    assert 'OP_TRANSCRIBE_PASSWORD' in why
+    assert 'OP_TRANSCRIBE_PASSWORD_FILE' in why
     _, missing = rules.transcript_view(
         facts(link_state='not_configured', link_code='missing_login')
     )
-    assert 'OP_TRANSCRIBE_PASSWORD' in missing
+    assert 'OP_TRANSCRIBE_PASSWORD_FILE' in missing
 
 
 def test_a_transcript_kept_after_its_file_was_deleted_in_opentranscribe_says_so() -> None:
