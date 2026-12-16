@@ -49,6 +49,8 @@
 #   backup_cli_fail     present -> `compose run ... scripts.backup.cli` exits 1
 #   backup_no_place     present -> `compose run ... scripts.backup.cli target list` finds no backup place
 #                       (otherwise it lists the default place `local`)
+#   storage_move_out    the stdout of `compose run ... scripts.storage.move` (the counts line and the ENV/STATE lines)
+#   storage_move_rc     its exit code (absent: 0)
 #   up_fail             present -> `compose up --remove-orphans` (the start of the installed stack) fails
 #   up_env.log          written: the image variables the caller's environment passed to each `compose up`
 #   run_env.log         written: the image variables the caller's environment passed to each `compose run`,
@@ -431,6 +433,10 @@ JSON
             fi
             if [[ " ${args[*]:-} " == *" scripts.backup.restore "* && -e "${state}/restore_script_fail" ]]; then
                 rc="$(cat "${state}/restore_script_fail" 2> /dev/null)"; exit "${rc:-1}"
+            fi
+            if [[ " ${args[*]:-} " == *" scripts.storage.move "* ]]; then
+                cat "${state}/storage_move_out" 2> /dev/null || true
+                exit "$(cat "${state}/storage_move_rc" 2> /dev/null || echo 0)"
             fi
             if [[ " ${args[*]:-} " == *" scripts.backup.cli "* && -e "${state}/backup_cli_fail" ]]; then exit 1; fi
             if [[ " ${args[*]:-} " == *" scripts.library.install_places"* && -e "${state}/places_fail" ]]; then exit 1; fi
