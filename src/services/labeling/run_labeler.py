@@ -16,7 +16,7 @@ NO_VLM_MESSAGE = 'no VLM endpoint is active for this project'
 def resolve_pack(pack_name: str | None, revision: int | None = None) -> Any:
     """The prompt pack a labeler is built with: the config store's *active*
     pack when ``pack_name`` is ``None`` (the activated pack, else the
-    ``OP_PROMPT_PACK_PATH`` pack or the built-in generic pack), else the
+    built-in generic pack), else the
     named pack (``revision`` pins an exact saved revision, ``name@rev``,
     §3.7). Unknown name -> ``ValueError``."""
     from src.services.labeling.vlm_prompts import active_prompt_pack, get_prompt_pack

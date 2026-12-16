@@ -637,14 +637,14 @@ def vlm_env_active(vlm_env: str, monkeypatch: pytest.MonkeyPatch) -> str:
 
 
 @pytest.fixture
-def reference_region_profile(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[None]:
-    """Activate the example ``license_plate`` region profile
-    (``examples/region_profiles/license_plate.json``).
+def reference_region_profile() -> Iterator[None]:
+    """Register the example ``license_plate`` region profile
+    (``examples/region_profiles/license_plate.json``) as the default.
 
     The neutral default has no region profile, so the detection worker's
     cascade refuses to run. Tests that exercise the cascade opt in to the
-    example profile the same way a deployment does: ``OP_REGION_PROFILE_PATH``
-    pointed at a profile file. No profile ships built in.
+    example profile as a stored, active document of the project; the environment names
+    no profile. No profile ships built in.
 
     The example now ships the plate detector and reads each plate with the
     reader pair; the cascade tests drive scripted doubles of one detector and
@@ -656,37 +656,16 @@ def reference_region_profile(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) ->
     class names. The example's own shape (detector, pair, vehicle scope) is
     pinned by ``tests/curation/test_plate_example_profile.py``.
     """
-    import json
-
-    from _region_profile_fixture import REFERENCE_REGION_DETECTOR_MODEL
-
-    from src.services.detection import profile_registry
-
-    example_path = (
-        Path(__file__).resolve().parents[1] / 'examples' / 'region_profiles' / 'license_plate.json'
+    from _region_profile_fixture import (
+        REFERENCE_REGION_PROFILE,
+        register_profile,
+        reset_registered_profiles,
     )
-    scope_free = tmp_path / 'reference_region_profile.json'
-    scope_free.write_text(
-        json.dumps(
-            {
-                **json.loads(example_path.read_text()),
-                'parent_classes': [],
-                'detector_model': '',
-                'text_reader': 'both',
-                'text_recognizer': 'ocr',
-                'text_line_reader_model': '',
-                'text_line_reader_version': '',
-            }
-        ),
-        encoding='utf-8',
-    )
-    monkeypatch.setenv('OP_REGION_PROFILE_PATH', str(scope_free))
-    monkeypatch.setenv('OP_REGION_DETECTION_DETECTOR_MODEL', REFERENCE_REGION_DETECTOR_MODEL)
-    profile_registry._reset_registry_for_tests()
+
+    reset_registered_profiles()
+    register_profile(REFERENCE_REGION_PROFILE, default=True)
     yield
-    # Lazy re-resolution: the next accessor call (after monkeypatch restores
-    # the env) sees the unconfigured default again.
-    profile_registry._reset_registry_for_tests()
+    reset_registered_profiles()
 
 
 @pytest.fixture

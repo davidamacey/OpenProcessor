@@ -162,6 +162,22 @@ async def test_two_project_worker_alpha_activation_swaps_alpha_only(
 
     _patch(_asyncio.get_event_loop().__class__, 'add_signal_handler', _noop_signal_handler)
 
+    # Each project has the reference profile stored and active, as a project that activated one has.
+    from config_store.memory_config import current as memory_config
+
+    from src.services.config_store.profiles import profile_body
+
+    reference = profile_registry.get_active_region_profile()
+    assert reference is not None
+    for slug in ('alpha', 'beta'):
+        memory_config().seed(
+            slug,
+            'region_profile',
+            reference.name,
+            profile_body(reference),
+            activate_axis='detection_profile',
+        )
+
     try:
         args = parse_args(
             [
@@ -192,14 +208,14 @@ async def test_two_project_worker_alpha_activation_swaps_alpha_only(
                 doc, _ = await save_config(
                     kind='region_profile',
                     name=profile.name,
-                    body={},
-                    expected_revision=None,
+                    body=profile_body(reference),
+                    expected_revision=1,
                 )
                 await activate(
                     axis='detection_profile',
                     name=profile.name,
                     revision=doc.revision,
-                    expected_active=None,
+                    expected_active={'name': profile.name, 'revision': 1},
                 )
 
             await _eventually(lambda: detector_calls['alpha'] >= 2)

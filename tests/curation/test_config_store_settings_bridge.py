@@ -8,6 +8,7 @@ import uuid
 from typing import TYPE_CHECKING
 
 import pytest
+from _region_profile_fixture import register_profile, reset_registered_profiles
 from config_store.memory_settings import revision_aware
 from fastapi.testclient import TestClient
 
@@ -94,7 +95,6 @@ def test_put_detection_profile_off_and_on(
     """``detection_profile`` is now settable through the store, unlike
     the prior read-only behavior."""
     from src.config import DetectionProfile
-    from src.services.detection import profile_registry
 
     # `PUT /settings` now runs the same
     # `for_activation` validation `POST /{name}/activate` runs -- a bare
@@ -113,8 +113,8 @@ def test_put_detection_profile_off_and_on(
         ModelControlService, 'get_repository_index', lambda _self: _fake_repo_index()
     )
 
-    profile_registry._reset_registry_for_tests()
-    profile_registry.register_profile(
+    reset_registered_profiles()
+    register_profile(
         DetectionProfile(name='wheel', detector_model='wheel_detector', text_reader='none'),
         default=True,
     )
@@ -141,7 +141,7 @@ def test_put_detection_profile_off_and_on(
 
         assert get_active_region_profile() is None
     finally:
-        profile_registry._reset_registry_for_tests()
+        reset_registered_profiles()
 
 
 def test_other_axes_still_use_the_generic_settings_doc(app_client: TestClient) -> None:

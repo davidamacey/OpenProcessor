@@ -6,13 +6,14 @@ the value is checked by the field's own model (:mod:`src.schemas.curation.admin_
 type and bounds, so a value the environment reader would have refused is refused here too. A name that needs more
 than the string (a list the environment wrote with spaces) gives ``parse``.
 
-A project's setting (plan 25 cards E8, E9a, E9b) is a :class:`ProjectField`: it lands in every project that has none.
+A project's setting (plan 25 cards E8, E9b) is a :class:`ProjectField`: it lands in every project that has none; E9a's
+are :class:`ProfileDocument`.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, get_args
+from typing import TYPE_CHECKING, Any, Literal, get_args
 
 from src.config.env import parse_bool, parse_int
 
@@ -48,7 +49,17 @@ class ProjectField:
     field: str
 
 
-type Handler = ServerField | ProjectField
+@dataclass(frozen=True)
+class ProfileDocument:
+    """A name whose value becomes a config-store document of every project that has none (plan 25 card E9a): the
+    region profile (``OP_REGION_PROFILE*``, ``OP_REGION_DETECTION_<FIELD>``,
+    ``OP_ITEM_TEXT_*``) or the prompt packs (``OP_PROMPT_PACK_PATH*``). The fields of the profile are the names that
+    start with :data:`~src.services.settings_import.profile_documents.REGION_PREFIX`; those need no line here."""
+
+    kind: Literal['region_profile', 'prompt_pack']
+
+
+type Handler = ServerField | ProjectField | ProfileDocument
 
 
 def read_value(name: str, handler: ServerField, model: type[BaseModel], raw: str) -> Any:
@@ -110,4 +121,10 @@ def handlers() -> dict[str, Handler]:
         'OP_PHONE_TITLE_DRAFTS': ServerField('phones', 'title_drafts'),
         'OP_MEDIA_TRANSCODE': ServerField('videos', 'transcode', _choice),
         'OP_EXPORT_KEEP_LAST': ServerField('exports', 'keep_last', floor=0),
+        'OP_REGION_PROFILE': ProfileDocument('region_profile'),
+        'OP_REGION_PROFILE_PATH': ProfileDocument('region_profile'),
+        'OP_ITEM_TEXT_ENABLED': ProfileDocument('region_profile'),
+        'OP_ITEM_TEXT_MIN_CONFIDENCE': ProfileDocument('region_profile'),
+        'OP_PROMPT_PACK_PATH': ProfileDocument('prompt_pack'),
+        'OP_PROMPT_PACK_PATHS': ProfileDocument('prompt_pack'),
     }

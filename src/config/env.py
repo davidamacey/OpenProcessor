@@ -62,11 +62,6 @@ def env_path(name: str, default: Path | str) -> Path:
     return Path(env_str(name, str(default)))
 
 
-def env_optional_path(name: str) -> Path | None:
-    value = env_optional_str(name)
-    return None if value is None else Path(value)
-
-
 def env_int(
     name: str, default: int, *, minimum: int | None = None, maximum: int | None = None
 ) -> int:

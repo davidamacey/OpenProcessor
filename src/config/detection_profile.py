@@ -15,17 +15,20 @@ profile configured, region detection stays off.
 from __future__ import annotations
 
 from dataclasses import dataclass, field, fields, replace
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from src.config.env import (
     EnvError,
-    env_bool,
-    env_float,
-    env_int,
-    env_is_set,
     env_names_with_prefix,
     env_raw,
+    parse_bool,
+    parse_float,
+    parse_int,
 )
+
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
 
 
 #: The ``text_recognizer`` values: ``ocr`` is the text detector plus recogniser of the engine's
@@ -174,6 +177,12 @@ class DetectionProfile:
     text_vote_basis: str = 'capture_window'
     text_vote_window_s: float = 5.0
     text_vote_min_frames: int = 2
+    # Searchable per-item text (``src/domain/item_text.py``): whether the worker stores every OCR
+    # line read on an item crop (``GET /crops?item_text=``), and the recognition score under which a
+    # line is not stored. Effective only while the profile reads text (``text_reader`` is not
+    # ``none``).
+    item_text_enabled: bool = True
+    item_text_min_confidence: float = 0.5
     segmenter_text_prompt: str = ''
     secondary_shape_groups: frozenset[str] = field(default_factory=frozenset)
     # Region profiles only: the item class names (matched against an item's
@@ -232,44 +241,56 @@ class DetectionProfile:
         name: str = 'region',
         base: DetectionProfile | None = None,
     ) -> DetectionProfile:
-        """Build a :class:`DetectionProfile` from ``{prefix}*`` env vars,
-        mirroring :meth:`CurationConfig.from_env`.
+        """Build a :class:`DetectionProfile` from the ``{prefix}*`` process environment, as
+        :meth:`from_values` reads them.
 
-        Prefixes in use: ``OP_INGEST_PRIMARY_`` / ``OP_INGEST_SECONDARY_``
-        (ingest item detectors, ``routers/curation/ingest.py``) and
-        ``OP_REGION_DETECTION_`` (the region cascade,
-        ``services/detection/profile_registry.py``).
+        Prefixes in use: ``OP_INGEST_PRIMARY_`` / ``OP_INGEST_SECONDARY_`` (ingest item detectors,
+        ``routers/curation/ingest.py``).
+        """
+        values = {var: env_raw(var) or '' for var in env_names_with_prefix(prefix)}
+        return cls.from_values(values, prefix, name=name, base=base)
 
-        Every field is optional; unset env vars fall back to the
-        dataclass default for that field. ``name`` has no dataclass
-        default (it is the one required field), so it falls back to the
-        ``name`` keyword argument instead when ``{prefix}NAME`` is unset.
+    @classmethod
+    def from_values(
+        cls,
+        values: Mapping[str, str],
+        prefix: str,
+        *,
+        name: str = 'region',
+        base: DetectionProfile | None = None,
+    ) -> DetectionProfile:
+        """Build a :class:`DetectionProfile` from ``{prefix}<FIELD>`` entries of ``values`` (the
+        environment, or the values the upgrade imports).
 
-        Non-``str`` fields are parsed from their env var's string value
-        by inspecting the *default* value's type: ``bool`` from
-        ``1/true/yes/on``, ``int``/``float`` via their constructors, a
-        ``tuple`` from a comma-separated list (each element converted to
-        the tuple's own element type), and a ``frozenset`` from a
-        comma-separated list of strings.
+        Every field is optional; a missing entry falls back to the dataclass default for that
+        field. ``name`` has no dataclass default (it is the one required field), so it falls back to
+        the ``name`` keyword argument instead when ``{prefix}NAME`` is missing.
 
-        ``base``, when given, supplies the fallback value for every field
-        instead of the dataclass defaults (including ``name``) — used to
-        layer env overrides on top of a selected named profile.
+        Non-``str`` fields are parsed from their entry's string value by inspecting the *default*
+        value's type: ``bool`` from ``1/true/yes/on``, ``int``/``float`` via their constructors, a
+        ``tuple`` from a comma-separated list (each element converted to the tuple's own element
+        type), and a ``frozenset`` from a comma-separated list of strings. A blank entry of a
+        number or boolean keeps the default. An entry that cannot be read raises :class:`EnvError`
+        naming it.
+
+        ``base``, when given, supplies the fallback value for every field instead of the dataclass
+        defaults (including ``name``) -- used to layer overrides on top of a selected profile.
         """
         defaults = base if base is not None else cls(name=name)
         overrides: dict[str, Any] = {'name': defaults.name}
         for f in fields(defaults):
             var = f'{prefix}{f.name.upper()}'
-            raw = env_raw(var)
+            raw = values.get(var)
             if raw is None:
                 continue
             current = getattr(defaults, f.name)
+            text = raw.strip()
             if isinstance(current, bool):
-                overrides[f.name] = env_bool(var, current)
+                overrides[f.name] = parse_bool(var, text) if text else current
             elif isinstance(current, int):
-                overrides[f.name] = env_int(var, current)
+                overrides[f.name] = parse_int(var, text) if text else current
             elif isinstance(current, float):
-                overrides[f.name] = env_float(var, current)
+                overrides[f.name] = parse_float(var, text) if text else current
             elif isinstance(current, tuple):
                 item_type = type(current[0]) if current else str
                 overrides[f.name] = tuple(_list_items(var, raw, item_type, keep_empty=True))
@@ -283,11 +304,6 @@ class DetectionProfile:
             else:
                 overrides[f.name] = raw
         return replace(defaults, **overrides)
-
-    @classmethod
-    def env_overrides_present(cls, prefix: str) -> bool:
-        """``True`` if any ``{prefix}<FIELD>`` env var is set."""
-        return any(env_is_set(f'{prefix}{f.name.upper()}') for f in fields(cls))
 
 
 def _json_str_map(var: str, raw: str) -> dict[str, str]:
@@ -324,15 +340,14 @@ def reject_legacy_detection_env() -> None:
     ``OP_DETECTION_*`` used to configure the ingest item detector while
     reading like the region detector's config; a deployment setting both
     meanings at once got one silently applied to the other. It is split
-    into ``OP_INGEST_PRIMARY_*`` (ingest) and ``OP_REGION_PROFILE`` /
-    ``OP_REGION_DETECTION_*`` (region cascade). Leftover vars raise rather
+    into ``OP_INGEST_PRIMARY_*`` (ingest) and the region profile documents. Leftover vars raise rather
     than being silently ignored or reinterpreted.
     """
     stale = env_names_with_prefix(LEGACY_DETECTION_ENV_PREFIX)
     if stale:
         msg = (
             f'retired env var(s) {stale}: OP_DETECTION_* was split into '
-            'OP_INGEST_PRIMARY_* (ingest item detector) and OP_REGION_PROFILE / '
-            'OP_REGION_DETECTION_* (region detection) -- rename them'
+            'OP_INGEST_PRIMARY_* (ingest item detector) and the region profile documents '
+            '(region detection) -- rename them'
         )
         raise ValueError(msg)

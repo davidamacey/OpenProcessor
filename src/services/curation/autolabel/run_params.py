@@ -16,9 +16,7 @@ from src.services.curation.strategy_defaults import UnknownStrategyError, resolv
 # uses it. The param stays declared (hidden) only so an old client still
 # sending it gets a clear 422 instead of FastAPI silently ignoring an
 # unknown param.
-# Reworded off OP_REGION_PROFILE (the config store made
-# the active profile a config-store activation, not just an env var) to
-# name the real source of truth and how to change it.
+# Names the real source of truth of the active profile (a config-store activation) and how to change it.
 _UNRESOLVABLE_REVISION = (
     'revision {revision} of prompt_pack {resolved!r} is not resolvable '
     'in this process (only the current saved revision or the '
@@ -160,15 +158,15 @@ async def resolve_run_prompt_pack(prompt_pack: Any) -> tuple[str | None, int | N
 def omitted_pack_is_store_active(resolved_name: str | None) -> bool:
     """True when ``resolved_name`` (the echo for an omitted per-run
     ``prompt_pack``) came from the config store's own activation, not a
-    legacy settings-doc/env/file default.
+    legacy settings-doc/built-in default.
 
     ``labeler_resolution_args``'s ``(None, None)`` re-resolution exists
     only to dodge the store-active-pack TOCTOU: the echoed name
     can go STALE between request time and the VLM stage actually running,
-    once a *different* pack is activated. An env/file default
+    once a *different* pack is activated. A built-in default
     has no such staleness -- nothing "activates" out
     from under it -- so forcing it through ``(None, None)`` instead just
-    makes the job silently run ``active_prompt_pack()`` (the env/file
+    makes the job silently run ``active_prompt_pack()`` (the built-in
     default) while the summary/echo keeps reporting the settings-doc
     name: the job runs a DIFFERENT pack than the one it reports and the
     one ``8bed60f3`` ran. Scoping the omitted signal to "the echo really

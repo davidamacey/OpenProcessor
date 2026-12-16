@@ -12,6 +12,7 @@ import pytest
 from _region_profile_fixture import EXAMPLE_LICENSE_PLATE_PROFILE
 
 from src.config import DetectionProfile
+from src.config.env import EnvError
 
 
 def test_requires_a_name_only() -> None:
@@ -115,6 +116,8 @@ def test_from_env_overrides_every_field(monkeypatch) -> None:
         'TEXT_VOTE_BASIS': 'near_dup',
         'TEXT_VOTE_WINDOW_S': '8.5',
         'TEXT_VOTE_MIN_FRAMES': '3',
+        'ITEM_TEXT_ENABLED': 'false',
+        'ITEM_TEXT_MIN_CONFIDENCE': '0.7',
         'SEGMENTER_TEXT_PROMPT': 'env prompt',
         'SECONDARY_SHAPE_GROUPS': 'group_a,group_b',
         'PARENT_CLASSES': 'car, Bus',
@@ -195,6 +198,8 @@ def test_from_env_overrides_every_field(monkeypatch) -> None:
     assert profile.text_vote_basis == 'near_dup'
     assert profile.text_vote_window_s == 8.5
     assert profile.text_vote_min_frames == 3
+    assert profile.item_text_enabled is False
+    assert profile.item_text_min_confidence == 0.7
     assert profile.segmenter_text_prompt == 'env prompt'
     assert profile.secondary_shape_groups == frozenset({'group_a', 'group_b'})
     assert profile.assigns_class is True
@@ -246,3 +251,32 @@ def test_two_distinct_profiles_are_independent() -> None:
 def test_the_shipped_example_marks_its_regions_as_plate_text_with_no_confident_tier() -> None:
     assert EXAMPLE_LICENSE_PLATE_PROFILE.plate_text is True
     assert EXAMPLE_LICENSE_PLATE_PROFILE.text_confident_char_min == 0.0
+
+
+def test_item_text_defaults_are_what_the_environment_defaulted_to() -> None:
+    profile = DetectionProfile(name='region')
+    assert profile.item_text_enabled is True
+    assert profile.item_text_min_confidence == 0.5
+
+
+def test_from_values_reads_a_mapping_as_from_env_reads_the_environment() -> None:
+    values = {
+        'IMP_NAME': 'imported',
+        'IMP_TEXT_MIN_CONFIDENCE': ' 0.4 ',
+        'IMP_ITEM_TEXT_ENABLED': 'no',
+        'IMP_TEXT_STOPWORDS': 'a, b',
+        'IMP_INPUT_SIZE': '',
+        'OTHER_NAME': 'ignored',
+    }
+    profile = DetectionProfile.from_values(values, 'IMP_')
+    assert profile.name == 'imported'
+    assert profile.text_min_confidence == 0.4
+    assert profile.item_text_enabled is False
+    assert profile.text_stopwords == frozenset({'a', 'b'})
+    assert profile.input_size == DetectionProfile(name='x').input_size
+
+
+def test_from_values_names_the_entry_it_cannot_read() -> None:
+    with pytest.raises(EnvError) as caught:
+        DetectionProfile.from_values({'IMP_TEXT_MIN_CONFIDENCE': 'high'}, 'IMP_')
+    assert caught.value.name == 'IMP_TEXT_MIN_CONFIDENCE'

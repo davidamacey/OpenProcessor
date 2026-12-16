@@ -13,6 +13,7 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
+from _region_profile_fixture import register_profile, reset_registered_profiles
 from fastapi.testclient import TestClient
 
 from src.routers.curation import regions_boxes_edit, regions_edit
@@ -21,12 +22,12 @@ from src.services.curation import region_writes
 
 @pytest.fixture
 def text_free(monkeypatch: pytest.MonkeyPatch) -> Any:
-    from src.services.detection import profile_registry
+    from src.config import DetectionProfile
 
-    monkeypatch.setenv('OP_REGION_DETECTION_TEXT_READER', 'none')
-    profile_registry._reset_registry_for_tests()
+    reset_registered_profiles()
+    register_profile(DetectionProfile(name='region', text_reader='none'), default=True)
     yield
-    profile_registry._reset_registry_for_tests()
+    reset_registered_profiles()
 
 
 @pytest.fixture

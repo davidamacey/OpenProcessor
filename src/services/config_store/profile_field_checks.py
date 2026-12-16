@@ -43,6 +43,7 @@ PROFILE_FIELD_RANGES: dict[str, tuple[float, float]] = {
     'text_confident_char_min': (0.0, 1.0),
     'text_vote_window_s': (0.0, 3600.0),
     'text_vote_min_frames': (2, 64),
+    'item_text_min_confidence': (0.0, 1.0),
 }
 _MULTIPLE_OF_32_FIELDS = ('input_size',)
 

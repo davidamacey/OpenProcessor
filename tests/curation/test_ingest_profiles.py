@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any, cast
 import numpy as np
 import pytest
 import structlog.testing
+from _region_profile_fixture import register_profile, reset_registered_profiles
 
 from src.config import DetectionProfile
 from src.config.ingest_profiles import ingest_primary_profile, ingest_secondary_profile
@@ -37,12 +38,11 @@ if TYPE_CHECKING:
 @pytest.fixture
 def clean_env(monkeypatch: pytest.MonkeyPatch) -> Iterator[pytest.MonkeyPatch]:
     for key in list(os.environ):
-        if key.startswith(('OP_INGEST_', 'OP_DETECTION_', 'OP_REGION_DETECTION_')):
+        if key.startswith(('OP_INGEST_', 'OP_DETECTION_')):
             monkeypatch.delenv(key)
-    monkeypatch.delenv('OP_REGION_PROFILE', raising=False)
-    profile_registry._reset_registry_for_tests()
+    reset_registered_profiles()
     yield monkeypatch
-    profile_registry._reset_registry_for_tests()
+    reset_registered_profiles()
 
 
 def test_primary_profile_reads_ingest_primary_namespace(clean_env: pytest.MonkeyPatch) -> None:
@@ -76,7 +76,9 @@ def test_secondary_profile_from_ingest_secondary_namespace(clean_env: pytest.Mon
 
 def test_ingest_and_region_profiles_are_independent(clean_env: pytest.MonkeyPatch) -> None:
     clean_env.setenv('OP_INGEST_PRIMARY_DETECTOR_MODEL', 'item_proposer')
-    clean_env.setenv('OP_REGION_DETECTION_DETECTOR_MODEL', 'region_detector_test')
+    register_profile(
+        DetectionProfile(name='region', detector_model='region_detector_test'), default=True
+    )
     region = profile_registry.get_active_region_profile()
     assert region is not None
     assert region.detector_model != 'item_proposer'
@@ -87,8 +89,6 @@ def test_retired_detection_prefix_fails_loudly(clean_env: pytest.MonkeyPatch) ->
     clean_env.setenv('OP_DETECTION_DETECTOR_MODEL', 'item_proposer')
     with pytest.raises(ValueError, match='OP_INGEST_PRIMARY_'):
         ingest_primary_profile()
-    with pytest.raises(ValueError, match='OP_REGION_DETECTION_'):
-        profile_registry.region_profile_from_env()
 
 
 class _NoSettingsDoc:

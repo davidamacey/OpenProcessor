@@ -10,13 +10,14 @@ from unittest.mock import AsyncMock, MagicMock
 
 from _fake_project_registry import install_static_project_registry
 from _image_helpers import make_jpeg
+from _region_profile_fixture import register_profile
 
 from curation.derived_boundary import patch_derived_boundary
 from curation.vlm_opt_in import project_opts_in_to_env_vlm
 from scripts.curation.worker import runner as runner_mod
 from scripts.curation.worker.__main__ import parse_args
 from src.services.detection.cascade_detect.ocr_recognizer import OcrUnavailableError
-from src.services.detection.profile_registry import get_active_region_profile, register_profile
+from src.services.detection.profile_registry import get_active_region_profile
 from src.services.labeling.region_overlay import VlmBoxVerdict
 from src.services.labeling.vlm_labeler import VlmLabeler
 from src.services.labeling.vlm_models import VlmCombinedReply

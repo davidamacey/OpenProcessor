@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import pytest
 from _curation_app import shared_curation_app
+from _region_profile_fixture import register_profile, reset_registered_profiles
 from fastapi.testclient import TestClient
 
 from src.services.config_store.pack_validation import validate_pack
@@ -65,13 +66,12 @@ def test_flat_pack_against_n1_profile_has_no_issue() -> None:
 @pytest.fixture(autouse=True)
 def _reset_caches():
     from src.services.config_store.store import reset_config_stores
-    from src.services.detection import profile_registry
 
     reset_config_stores()
-    profile_registry._reset_registry_for_tests()
+    reset_registered_profiles()
     yield
     reset_config_stores()
-    profile_registry._reset_registry_for_tests()
+    reset_registered_profiles()
 
 
 @pytest.fixture
@@ -86,11 +86,8 @@ def test_validate_route_profile_query_param_n4_warns(
     app_client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from src.config import DetectionProfile
-    from src.services.detection import profile_registry
 
-    profile_registry.register_profile(
-        DetectionProfile(name='n4profile', max_regions_per_item=4), default=True
-    )
+    register_profile(DetectionProfile(name='n4profile', max_regions_per_item=4), default=True)
     r = app_client.post(
         '/curation/projects/default/prompt_packs/validate?profile=n4profile',
         json={'name': None, 'body': _flat_pack_body()},

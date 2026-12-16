@@ -11,6 +11,7 @@ from typing import Any, get_args
 import httpx
 import pytest
 from _curation_app import shared_curation_app
+from _region_profile_fixture import reset_registered_profiles
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
@@ -37,10 +38,10 @@ def _reset():
     from _curation_app import mark_config_store_loaded
 
     mark_config_store_loaded()
-    profile_registry._reset_registry_for_tests()
+    reset_registered_profiles()
     yield
     reset_config_stores()
-    profile_registry._reset_registry_for_tests()
+    reset_registered_profiles()
 
 
 @pytest.fixture

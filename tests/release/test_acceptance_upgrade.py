@@ -54,7 +54,7 @@ case "$1" in
     [[ -n "$FAKE_UPGRADE_LOSES" && "$FAKE_UPGRADE_LOSES" == env ]] || cp -p .env .env.pre-0.8.0
     [[ "$FAKE_UPGRADE_LOSES" == env ]] || sed -i -e 's/^OP_TRITON_PRELOAD=/OP_MODEL_PRELOAD=/' \\
       -e '/^OP_INGEST_SECONDARY_DETECTOR_OUTPUT=/d' -e '/^OP_TRT_WORKSPACE_GB=/d' \\
-      -e 's/^OP_REGION_DETECTION_IDENTITY_TEXT=/OP_REGION_DETECTION_PLATE_TEXT=/' .env
+      -e '/^OP_REGION_DETECTION_IDENTITY_TEXT=/d' .env
     echo OP_LAYOUT=home >> .env
     mkdir -p cache && mv pytorch_models cache/pytorch_models
     mkdir -p cache/pytorch_models/plate_detector
@@ -184,6 +184,18 @@ def _routes(inst: Path, **flaws: Any) -> dict:
         gone = upgraded() and flaws.get('device')
         return 200, {'devices': [] if gone else [{'device_id': DEVICE}]}
 
+    def region_profile(_payload: str):
+        if not upgraded():
+            return 404, {'detail': 'nf'}
+        plate_text = not flaws.get('region')
+        return 200, {'name': 'deployment-default', 'body': {'plate_text': plate_text}}
+
+    def active_region_profile(_payload: str):
+        name = 'deployment-default' if upgraded() and not flaws.get('region') else None
+        return 200, {'active': {'name': name} if name else None}
+
+    routes[('GET', f'{L}/region_profiles/deployment-default')] = (200, region_profile)
+    routes[('GET', f'{L}/region_profiles/active')] = (200, active_region_profile)
     routes[('POST', f'{L}/ingest/upload')] = (200, upload)
     routes[('GET', f'{L}/ingest/status')] = (200, lambda _p: (200, {'total': life['total']}))
     routes[('GET', f'{L}/library/search')] = (200, search)
@@ -448,6 +460,7 @@ def test_the_old_install_is_seeded_before_the_upgrade_and_only_the_given_project
         ({'plates': True}, 'plate reads were redone'),
         ({'share': True}, 'share link'),
         ({'device': True}, 'is not listed after the upgrade'),
+        ({'region': True}, 'was not carried into the region profile deployment-default'),
     ],
 )
 def test_each_lost_thing_fails_its_own_check_with_a_sentence(fake, world, flaw, fragment) -> None:

@@ -27,7 +27,7 @@ if TYPE_CHECKING:
     from src.config import DetectionProfile
     from src.services.config_store.documents import Activated
 
-ProfileSource = Literal['env', 'registered', 'stored', 'template']
+ProfileSource = Literal['stored', 'template']
 
 _TEMPLATES_DIR = Path(__file__).resolve().parents[3] / 'examples' / 'region_profiles'
 
@@ -72,7 +72,7 @@ def load_template(name: str) -> dict[str, Any] | None:
     return templates.load_template(_TEMPLATES_DIR, name)
 
 
-def _profile_to_wire(profile: DetectionProfile) -> dict[str, Any]:
+def profile_body(profile: DetectionProfile) -> dict[str, Any]:
     """A :class:`DetectionProfile`'s fields (minus ``name``), JSON-typed:
     tuples/frozensets become (sorted, for frozensets) lists."""
     from dataclasses import asdict
@@ -90,19 +90,9 @@ def _profile_to_wire(profile: DetectionProfile) -> dict[str, Any]:
     return out
 
 
-def _registered_bodies() -> dict[str, DetectionProfile]:
-    """Every env/registered profile (not stored) -- the non-config-store
-    sources ``get_profiles()`` already unions with the store's snapshot."""
-    from src.services.detection.profile_registry import get_profiles
-
-    store = get_config_store()
-    stored_names = set(store.current.profiles)
-    return {name: p for name, p in get_profiles().items() if name not in stored_names}
-
-
 def all_known_names() -> frozenset[str]:
     store = get_config_store()
-    return frozenset({*_registered_bodies(), *store.current.profiles, *template_names()})
+    return frozenset({*store.current.profiles, *template_names()})
 
 
 def _active_ref() -> tuple[str | None, int | None]:
@@ -128,20 +118,6 @@ def build_record(name: str, *, revision: int | None = None) -> ProfileRecord | N
             cloned_from=stored.cloned_from,
             active=(active_name == name and active_revision == stored.revision),
             active_revision=active_revision if active_name == name else None,
-        )
-    registered = _registered_bodies()
-    if name in registered and revision is None:
-        body = _profile_to_wire(registered[name])
-        return ProfileRecord(
-            name=name,
-            source='registered',
-            read_only=True,
-            revision=None,
-            etag=_content_etag(name, body),
-            description='Env/registered profile',
-            body=body,
-            active=(active_name == name),
-            active_revision=None,
         )
     template = load_template(name)
     if template is not None and revision is None:

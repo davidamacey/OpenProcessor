@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any
 from unittest.mock import AsyncMock
 
 import pytest
+from _region_profile_fixture import register_profile
 
 from curation.record_stand_in import RecordStandIn
 from curation.region_cascade_helpers import _item, _jpeg, _profile
@@ -206,8 +207,6 @@ class TestTextFreeWriteHelpers:
     @pytest.fixture
     def text_free(self, reference_region_profile: None) -> Any:
         import dataclasses
-
-        from src.services.detection.profile_registry import register_profile
 
         profile = dataclasses.replace(_profile(), text_reader='none')
         register_profile(profile, default=True)

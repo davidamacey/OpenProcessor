@@ -11,8 +11,9 @@ import json
 from pathlib import Path
 
 import pytest
+from _region_profile_fixture import register_profile, reset_registered_profiles
 
-from src.services.detection import profile_registry
+from src.config import DetectionProfile
 from src.services.training.preflight_scan import scan_export_labels
 
 
@@ -21,12 +22,12 @@ def region_class_env(monkeypatch: pytest.MonkeyPatch):
     """Activate a region profile whose region_class_name is 'license_plate'
     -- the pairing scan is 'not applicable' (region_boxes stays 0) without
     an active profile naming a region class."""
-    monkeypatch.setenv(
-        f'{profile_registry.REGION_DETECTION_ENV_PREFIX}REGION_CLASS_NAME', 'license_plate'
+    reset_registered_profiles()
+    register_profile(
+        DetectionProfile(name='region', region_class_name='license_plate'), default=True
     )
-    profile_registry._reset_registry_for_tests()
     yield
-    profile_registry._reset_registry_for_tests()
+    reset_registered_profiles()
 
 
 def _write_registry(export_dir: Path) -> None:
@@ -134,16 +135,16 @@ def test_scan_region_pairing_follows_a_differently_named_profile(
         ['0 0.5 0.5 0.6 0.6', '1 0.5 0.5 0.1 0.05'],
     )
 
-    monkeypatch.setenv(
-        f'{profile_registry.REGION_DETECTION_ENV_PREFIX}REGION_CLASS_NAME', 'widget_label'
+    reset_registered_profiles()
+    register_profile(
+        DetectionProfile(name='region', region_class_name='widget_label'), default=True
     )
-    profile_registry._reset_registry_for_tests()
     try:
         result = scan_export_labels(export_dir)
         assert result.region_boxes == 1
         assert result.unpaired_region_boxes == 0
     finally:
-        profile_registry._reset_registry_for_tests()
+        reset_registered_profiles()
 
 
 def test_scan_whole_dataset_empty_reports_empty_for_every_image(tmp_path: Path) -> None:

@@ -15,8 +15,7 @@ detected line with a recognition score.
 
 Everything here is pure (no Triton, no database) so the selection
 rules are unit-testable against synthetic OCR lines. Every threshold
-comes from :class:`~src.config.DetectionProfile` (``text_*`` fields,
-env ``OP_REGION_DETECTION_TEXT_*``); :meth:`DominantTextConfig.from_profile`
+comes from :class:`~src.config.DetectionProfile` (its ``text_*`` fields); :meth:`DominantTextConfig.from_profile`
 is the only place that reads them.
 """
 

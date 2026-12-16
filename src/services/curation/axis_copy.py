@@ -71,8 +71,7 @@ def detection_profile_strategies(default_id: str | None) -> list[dict[str, Any]]
     to (e.g. a badge profile AND a shipping-label profile) --
     rather than hardcoding any one profile here. Neutral by default: an
     unconfigured deployment registers nothing, so this axis is empty; the
-    env-selected profile (``OP_REGION_PROFILE`` / ``OP_REGION_DETECTION_*``)
-    plus anything startup code registers is listed.
+    stored profiles of the project plus anything startup code registers are listed.
 
     ``default_id`` is :func:`resolve_effective_default`'s answer for the
     ``'detection_profile'`` axis (falls back to

@@ -53,7 +53,6 @@ services:
     image: op-local/openprocessor:${OP_TEST_IMAGE_TAG:?set OP_TEST_IMAGE_TAG}
     build: !reset null
     volumes: !override
-      - ./region_profile.json:/region_profile.json:ro
       - ${VERIFY_DATA_DIR:-./verify-data}:/verify-data
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/valkey/password:/run/secrets/op_valkey/password:ro
@@ -64,7 +63,6 @@ services:
   jobs-worker:
     image: op-local/openprocessor:${OP_TEST_IMAGE_TAG:?set OP_TEST_IMAGE_TAG}
     volumes: !override
-      - ./region_profile.json:/region_profile.json:ro
       - ${VERIFY_DATA_DIR:-./verify-data}:/verify-data
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/vector_password:/run/secrets/op_pg/vector_password:ro
@@ -74,7 +72,6 @@ services:
   phone-ingest-worker:
     image: op-local/openprocessor:${OP_TEST_IMAGE_TAG:?set OP_TEST_IMAGE_TAG}
     volumes: !override
-      - ./region_profile.json:/region_profile.json:ro
       - ${VERIFY_DATA_DIR:-./verify-data}:/verify-data
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/vector_password:/run/secrets/op_pg/vector_password:ro
@@ -83,7 +80,6 @@ services:
   interactive-worker:
     image: op-local/openprocessor:${OP_TEST_IMAGE_TAG:?set OP_TEST_IMAGE_TAG}
     volumes: !override
-      - ./region_profile.json:/region_profile.json:ro
       - ${VERIFY_DATA_DIR:-./verify-data}:/verify-data
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/valkey/password:/run/secrets/op_valkey/password:ro
@@ -91,7 +87,6 @@ services:
   periodic-worker:
     image: op-local/openprocessor:${OP_TEST_IMAGE_TAG:?set OP_TEST_IMAGE_TAG}
     volumes: !override
-      - ./region_profile.json:/region_profile.json:ro
       - ${VERIFY_DATA_DIR:-./verify-data}:/verify-data
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/valkey/password:/run/secrets/op_valkey/password:ro
@@ -101,7 +96,6 @@ services:
   backup-worker:
     image: op-local/openprocessor:${OP_TEST_IMAGE_TAG:?set OP_TEST_IMAGE_TAG}
     volumes: !override
-      - ./region_profile.json:/region_profile.json:ro
       - ${VERIFY_DATA_DIR:-./verify-data}:/verify-data
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/owner_password:/run/secrets/op_pg/owner_password:ro
@@ -116,7 +110,6 @@ services:
   jobs-beat:
     image: op-local/openprocessor:${OP_TEST_IMAGE_TAG:?set OP_TEST_IMAGE_TAG}
     volumes: !override
-      - ./region_profile.json:/region_profile.json:ro
       - ${VERIFY_DATA_DIR:-./verify-data}:/verify-data
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/valkey/password:/run/secrets/op_valkey/password:ro
@@ -124,7 +117,6 @@ services:
   assist-loop-worker:
     image: op-local/openprocessor:${OP_TEST_IMAGE_TAG:?set OP_TEST_IMAGE_TAG}
     volumes: !override
-      - ./region_profile.json:/region_profile.json:ro
       - ${VERIFY_DATA_DIR:-./verify-data}:/verify-data
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/valkey/password:/run/secrets/op_valkey/password:ro
@@ -133,7 +125,6 @@ services:
   cluster-worker:
     image: op-local/openprocessor:${OP_TEST_IMAGE_TAG:?set OP_TEST_IMAGE_TAG}
     volumes: !override
-      - ./region_profile.json:/region_profile.json:ro
       - ${VERIFY_DATA_DIR:-./verify-data}:/verify-data
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/valkey/password:/run/secrets/op_valkey/password:ro
@@ -141,7 +132,6 @@ services:
   library-worker:
     image: op-local/openprocessor:${OP_TEST_IMAGE_TAG:?set OP_TEST_IMAGE_TAG}
     volumes: !override
-      - ./region_profile.json:/region_profile.json:ro
       - ${VERIFY_DATA_DIR:-./verify-data}:/verify-data
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/vector_password:/run/secrets/op_pg/vector_password:ro
@@ -152,7 +142,6 @@ services:
   library-scan-worker:
     image: op-local/openprocessor:${OP_TEST_IMAGE_TAG:?set OP_TEST_IMAGE_TAG}
     volumes: !override
-      - ./region_profile.json:/region_profile.json:ro
       - ${VERIFY_DATA_DIR:-./verify-data}:/verify-data
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/vector_password:/run/secrets/op_pg/vector_password:ro
@@ -164,7 +153,6 @@ services:
     # the api image, as production runs it: FFmpeg (/opt/ffmpeg) makes the prepared versions
     image: op-local/openprocessor:${OP_TEST_IMAGE_TAG:?set OP_TEST_IMAGE_TAG}
     volumes: !override
-      - ./region_profile.json:/region_profile.json:ro
       - ${VERIFY_DATA_DIR:-./verify-data}:/verify-data
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/valkey/password:/run/secrets/op_valkey/password:ro
@@ -173,7 +161,6 @@ services:
   media-transcode-worker:
     image: op-local/openprocessor:${OP_TEST_IMAGE_TAG:?set OP_TEST_IMAGE_TAG}
     volumes: !override
-      - ./region_profile.json:/region_profile.json:ro
       - ${VERIFY_DATA_DIR:-./verify-data}:/verify-data
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/valkey/password:/run/secrets/op_valkey/password:ro
@@ -181,7 +168,6 @@ services:
   media-analyse-worker:
     image: op-local/openprocessor:${OP_TEST_IMAGE_TAG:?set OP_TEST_IMAGE_TAG}
     volumes: !override
-      - ./region_profile.json:/region_profile.json:ro
       - ${VERIFY_DATA_DIR:-./verify-data}:/verify-data
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/valkey/password:/run/secrets/op_valkey/password:ro
@@ -189,7 +175,6 @@ services:
   library-render:
     image: op-local/openprocessor:${OP_TEST_IMAGE_TAG:?set OP_TEST_IMAGE_TAG}
     volumes: !override
-      - ./region_profile.json:/region_profile.json:ro
       - ${VERIFY_DATA_DIR:-./verify-data}:/verify-data
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/valkey/password:/run/secrets/op_valkey/password:ro
@@ -197,7 +182,6 @@ services:
   arbiter-worker:
     image: op-local/openprocessor:${OP_TEST_IMAGE_TAG:?set OP_TEST_IMAGE_TAG}
     volumes: !override
-      - ./region_profile.json:/region_profile.json:ro
       - ${VERIFY_DATA_DIR:-./verify-data}:/verify-data
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/valkey/password:/run/secrets/op_valkey/password:ro
@@ -255,7 +239,6 @@ services:
   detection-worker:
     image: op-local/openprocessor:${OP_TEST_IMAGE_TAG:?set OP_TEST_IMAGE_TAG}
     volumes: !override
-      - ./region_profile.json:/region_profile.json:ro
       - ${VERIFY_DATA_DIR:-./verify-data}:/verify-data
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/valkey/password:/run/secrets/op_valkey/password:ro

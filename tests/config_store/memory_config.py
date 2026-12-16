@@ -368,6 +368,33 @@ class MemoryConfig:
         return StateRow(key, value, revision, _now())
 
     # --- reading helpers for assertions ---------------------------------------------------------
+    def seed(
+        self,
+        project: str,
+        kind: str,
+        name: str,
+        body: dict[str, Any],
+        *,
+        activate_axis: str | None = None,
+    ) -> int:
+        """Store ``body`` as the next revision of a project's document and optionally activate it, without the
+        async surface (for a fixture that is not a coroutine); the revision it stored."""
+        pid = self.project_id(project)
+        d = self._find(pid, kind, name)
+        if d is None:
+            d = _Doc(pid, kind, name)
+            self.docs[d.id] = d
+        d.current += 1
+        d.revisions[d.current] = {
+            'body': body, 'description': '', 'created_at': _now(), 'created_by': 'test',
+        }  # fmt: skip
+        if activate_axis is not None:
+            self.active[(pid, activate_axis)] = ActiveRef(
+                activate_axis, 'active', d.id, kind, name, d.current, _now(), 'test'
+            )
+        self._bump(pid)
+        return d.current
+
     def stored(self, kind: str, name: str, project: str | None = None) -> _Doc | None:
         scope = None if kind in DEPLOYMENT_CONFIG_KINDS else self.project_id(project or 'default')
         return self._find(scope, kind, name)

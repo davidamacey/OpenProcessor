@@ -57,12 +57,7 @@ def _preflight() -> None:
     plate_text_ceiling()
 
     # The lifespan runs unbound; steps that touch project data bind each
-    # project in turn (src.services.projects.bootstrap). Resolve the region
-    # profile before serving: a bad profile file fails startup up front.
-    from src.services.detection.profile_registry import ensure_env_region_profile
-
-    ensure_env_region_profile()
-
+    # project in turn (src.services.projects.bootstrap).
     from src.services.accounts.passwords import log_blocklist_state
 
     log_blocklist_state()

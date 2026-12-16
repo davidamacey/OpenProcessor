@@ -12,7 +12,9 @@ tests that exercise that example file itself should use it.
 
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
+from typing import Any
 
 from src.config import DetectionProfile
 from src.services.detection.profile_registry import region_profile_from_file
@@ -26,10 +28,92 @@ EXAMPLE_LICENSE_PLATE_PROFILE: DetectionProfile = region_profile_from_file(
     EXAMPLE_LICENSE_PLATE_PROFILE_PATH
 )
 # The example profile runs segmenter-only (empty detector_model); tests that
-# drive the detector leg on it configure this model on top via
-# OP_REGION_DETECTION_DETECTOR_MODEL, as a deployment with its own detector
-# would (the ``reference_region_profile`` fixture does).
+# drive the detector leg on it configure this model on top, as a deployment
+# with its own detector would (the ``reference_region_profile`` fixture does).
 REFERENCE_REGION_DETECTOR_MODEL = 'license_plate_detector'
+# The example profile in the shape the cascade tests were written for (see the ``reference_region_profile``
+# fixture in ``tests/conftest.py``).
+REFERENCE_REGION_PROFILE: DetectionProfile = replace(
+    EXAMPLE_LICENSE_PLATE_PROFILE,
+    parent_classes=frozenset(),
+    detector_model=REFERENCE_REGION_DETECTOR_MODEL,
+    text_reader='both',
+    text_recognizer='ocr',
+    text_line_reader_model='',
+    text_line_reader_version='',
+)
+
+
+def _bound_slug() -> str | None:
+    from src.config.project_context import try_current_project
+
+    bound = try_current_project()
+    return None if bound is None else bound.record.slug
+
+
+def register_profile(profile: DetectionProfile, *, default: bool = False) -> None:
+    """Store ``profile`` as a region profile document of the bound project, as a person's save is; ``default``
+    activates it too (the project's active profile).
+
+    Both stores a test reads are written: the in-memory config repository (what a route's refresh loads) and the
+    process's config-store snapshot (what ``get_active_region_profile`` reads with no refresh in between).
+    Nothing reaches the database. A test that stores profiles resets them with ``reset_registered_profiles``."""
+    from config_store.memory_config import current as memory_config
+
+    from src.services.config_store import get_config_store
+    from src.services.config_store.profiles import profile_body
+    from src.services.config_store.snapshot import StoredConfig
+
+    body = profile_body(profile)
+    slug = _bound_slug()
+    revision = 1
+    if slug is not None:
+        revision = memory_config().seed(
+            slug,
+            'region_profile',
+            profile.name,
+            body,
+            activate_axis='detection_profile' if default else None,
+        )
+    store = get_config_store()
+    current = store.current
+    stored = StoredConfig('region_profile', profile.name, revision, body)
+    store.current = replace(
+        current,
+        profiles={**current.profiles, profile.name: stored},
+        active_profile=(profile.name, revision) if default else current.active_profile,
+        active_profile_body=stored if default else current.active_profile_body,
+    )
+
+
+def reset_registered_profiles() -> None:
+    """No stored region profile and no activation in the bound project (repository and snapshot)."""
+    from config_store.memory_config import current as memory_config
+
+    from src.services.config_store import get_config_store
+
+    slug = _bound_slug()
+    if slug is not None:
+        memory = memory_config()
+        pid = memory.project_id(slug)
+        memory.docs = {
+            i: d
+            for i, d in memory.docs.items()
+            if not (d.project_id == pid and d.kind == 'region_profile')
+        }
+        memory.active.pop((pid, 'detection_profile'), None)
+        memory._bump(pid)
+    store = get_config_store()
+    store.current = replace(
+        store.current, profiles={}, active_profile=None, active_profile_body=None
+    )
+
+
+def register_example_profile(path: str = EXAMPLE_LICENSE_PLATE_PROFILE_PATH, **fields: Any) -> None:
+    """Make the profile file at ``path`` (with ``fields`` replaced) the project's only, active profile."""
+    reset_registered_profiles()
+    register_profile(replace(region_profile_from_file(path), **fields), default=True)
+
 
 NEUTRAL_REGION_PROFILE = DetectionProfile(
     name='region',

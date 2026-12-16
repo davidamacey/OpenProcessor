@@ -361,7 +361,12 @@ def test_every_name_retired_since_v070_is_carried_or_refused_by_the_upgrade() ->
     stripped = set(_shell_list('RETIRED_STRIPPED_ENV'))
     refused = set(_shell_list('RETIRED_REMOVED_ENV'))
     moved = set(_shell_list('RETIRED_MOVED_ENV')) | set(_shell_list('RETIRED_SECRET_ENV'))
+    moved_prefixes = tuple(_shell_list('RETIRED_MOVED_ENV_PREFIXES'))
     for name, was in RETIRED_ENV.items():
+        # A moved setting is imported into the app and removed from .env by migrate_retired_env, which
+        # tests/installer/test_retired_env_moved.py proves; its value is where it went, not a new name.
+        if name in moved or name.startswith(moved_prefixes):
+            continue
         if was.startswith('removed:'):
             assert name in stripped | refused | moved, (
                 f'{name}: neither removed by the upgrade, imported nor refused'
@@ -380,5 +385,7 @@ def test_the_region_detection_settings_of_v070_are_carried_not_dropped(tmp_path:
     )
     assert _sh('refuse_retired_env "$1"', str(env)).returncode == 2
     assert _sh('migrate_retired_env "$1"', str(env)).returncode == 0
-    assert _keys(env) == {'OP_REGION_DETECTION_PLATE_TEXT': 'true'}
+    assert _keys(env) == {}
+    imported = _keys(tmp_path / '.install' / 'settings-import.env')
+    assert imported == {'OP_REGION_DETECTION_PLATE_TEXT': 'true'}
     assert _sh('refuse_retired_env "$1"', str(env)).returncode == 0

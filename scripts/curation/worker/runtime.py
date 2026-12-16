@@ -186,7 +186,7 @@ async def build_runtime(
         _logger.warning(
             'segmenter_disabled_no_text_prompt',
             profile=profile.name,
-            detail='set OP_REGION_DETECTION_SEGMENTER_TEXT_PROMPT to use the segmenter leg',
+            detail='set segmenter_text_prompt in the region profile to use the segmenter leg',
         )
         segmenter_url = ''
     segmenter = segmenter_cls(
@@ -199,11 +199,8 @@ async def build_runtime(
     validate_text_reader(profile.text_reader)
     text_hint_on = profile.text_hint_active(segmenter_enabled=bool(segmenter.enabled))
 
-    from src.config import get_curation_config
-
-    _cfg = get_curation_config()
-    item_text_enabled = _cfg.item_text_enabled and profile.reads_text
-    item_text_min_conf = _cfg.item_text_min_confidence
+    item_text_enabled = profile.item_text_enabled and profile.reads_text
+    item_text_min_conf = profile.item_text_min_confidence
     vlm = build_vlm(vlm_endpoint, pack) if vlm_endpoint is not None else None
     vlm_available = vlm is not None
 

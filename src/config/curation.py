@@ -17,15 +17,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from src.config.box_limit import MAX_BOXES_PER_ITEM
-from src.config.env import (
-    env_bool,
-    env_float,
-    env_int,
-    env_optional_path,
-    env_optional_str,
-    env_path,
-    env_str,
-)
+from src.config.env import env_bool, env_int, env_optional_str, env_path, env_str
 from src.domain.accepted_formats import upload_extensions
 from src.domain.frame_engine_detectors import MAX_DETECTORS
 
@@ -84,17 +76,6 @@ class CurationConfig:
     # ``default`` project's paths from ``resources_for_new`` (see __post_init__): there is no
     # second naming path.
     class_registry_path: Path = _FROM_DEFAULT_PROJECT_PATH
-    # Optional deployment-supplied VLM PromptPack (see
-    # ``src.services.labeling.vlm_prompts.PromptPack.from_json`` and
-    # ``docs/design/curation_design_rationale.md``'s PromptPack section).
-    # ``None`` (the default) means "use the generic built-in pack" —
-    # unlike the other paths on this dataclass there is no on-disk
-    # default to fall back to, since most deployments never need one.
-    prompt_pack_path: Path | None = None
-    # Additional selectable packs (OP_PROMPT_PACK_PATHS, comma-separated),
-    # advertised on GET /methods alongside the default pack and the
-    # built-in generic pack; chosen per run / via the settings default.
-    prompt_pack_paths: tuple[Path, ...] = ()
     source_root: Path = Path('./data/images')
     export_root: Path = _FROM_DEFAULT_PROJECT_PATH
     source_path_aliases: Mapping[str, Path] = field(default_factory=dict)
@@ -140,14 +121,6 @@ class CurationConfig:
     # precedent below; eval_root is a data root, so it mirrors
     # source_root/export_root instead.
     bakeoff_eval_root: Path = _FROM_DEFAULT_PROJECT_PATH
-
-    # Searchable per-item text (src/domain/item_text.py): the
-    # region worker stores every OCR line read on the item crop. Effective
-    # only when the active region profile names an OCR pipeline model.
-    item_text_enabled: bool = True
-    # Lines below this recognition score are not stored. 0.5 is PaddleOCR's
-    # own ``drop_score`` default for its end-to-end system.
-    item_text_min_confidence: float = 0.5
 
     # Browser-reachable MLflow base URL (e.g. ``https://mlflow.example.com``).
     # The trainer only ever sees ``MLFLOW_TRACKING_URI``, a container
@@ -248,9 +221,6 @@ class CurationConfig:
         def _path(name: str, default: Path) -> Path:
             return env_path(f'{prefix}{name}', default)
 
-        def _optional_path(name: str, default: Path | None) -> Path | None:
-            return env_optional_path(f'{prefix}{name}') or default
-
         def _optional_str(name: str, default: str | None) -> str | None:
             return env_optional_str(f'{prefix}{name}') or default
 
@@ -259,20 +229,10 @@ class CurationConfig:
         ) -> int:
             return env_int(f'{prefix}{name}', default, minimum=minimum, maximum=maximum)
 
-        def _float(name: str, default: float) -> float:
-            return env_float(f'{prefix}{name}', default)
-
         def _bool(name: str, default: bool) -> bool:
             return env_bool(f'{prefix}{name}', default)
 
         return cls(
-            prompt_pack_path=_optional_path('PROMPT_PACK_PATH', defaults.prompt_pack_path),
-            prompt_pack_paths=tuple(
-                Path(part.strip())
-                for part in _str('PROMPT_PACK_PATHS', '').split(',')
-                if part.strip()
-            )
-            or defaults.prompt_pack_paths,
             source_root=_path('SOURCE_ROOT', defaults.source_root),
             source_path_aliases=_parse_source_path_aliases(
                 _str('SOURCE_PATH_ALIASES', ''), defaults.source_path_aliases
@@ -306,10 +266,6 @@ class CurationConfig:
             prometheus_port=_int('PROMETHEUS_PORT', defaults.prometheus_port),
             mlflow_port=_int('MLFLOW_PORT', defaults.mlflow_port),
             gateway_subpaths=_bool('GATEWAY_SUBPATHS', defaults.gateway_subpaths),
-            item_text_enabled=_bool('ITEM_TEXT_ENABLED', defaults.item_text_enabled),
-            item_text_min_confidence=_float(
-                'ITEM_TEXT_MIN_CONFIDENCE', defaults.item_text_min_confidence
-            ),
             region_max_boxes_per_write=_int(
                 'REGION_MAX_BOXES_PER_WRITE', defaults.region_max_boxes_per_write
             ),

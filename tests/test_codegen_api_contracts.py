@@ -53,7 +53,6 @@ def test_umbrella_check_passes_on_committed_output_despite_env_overrides() -> No
         **os.environ,
         'OP_API_PREFIX': '/elsewhere',
         'OP_API_TAG': 'Other',
-        'OP_REGION_PROFILE': 'legacy_profile',
     }
     proc = subprocess.run(
         [sys.executable, str(CODEGEN / 'generate_contracts.py'), '--check'],

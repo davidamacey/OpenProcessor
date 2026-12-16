@@ -21,15 +21,3 @@ guard, provenance, frame transform),
 ``region_detector`` (:class:`RegionDetector`, the engine's ``region`` branch) and
 ``ocr_recognizer`` (OCR reader, the engine's ``ocr`` branch). Import symbols from the module that defines them.
 """
-
-from __future__ import annotations
-
-from src.services.detection.profile_registry import ensure_env_region_profile
-
-
-# Resolve (and register) the deployment's region profile from the
-# environment at import time, so a bad OP_REGION_PROFILE name fails loudly
-# at startup instead of on the first detection request. Unconfigured is
-# valid: no profile is registered and region detection stays off. Any
-# import of a submodule runs this first.
-ensure_env_region_profile()

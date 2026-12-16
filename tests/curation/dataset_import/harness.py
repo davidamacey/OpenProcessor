@@ -18,6 +18,7 @@ from typing import Any
 import numpy as np
 from _class_registry_fake import InMemoryRegistry
 from _content_fake import PhotoFront
+from _region_profile_fixture import register_profile
 from fixtures.job_rows import sql
 from integration.ingest_fakes import FakePEEncoder, FakeTritonPool, planted_box_engine
 from PIL import Image
@@ -739,7 +740,6 @@ def activate_region_profile(
 ) -> None:
     """Register ``name`` as the active region profile (the conftest resets the
     registry after each test)."""
-    from src.services.detection.profile_registry import register_profile
 
     register_profile(
         DetectionProfile(

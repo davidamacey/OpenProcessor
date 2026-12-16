@@ -390,7 +390,7 @@ async def _pending_sibling_for_gate(other_axis: str, other: _AxisActivationPlan)
             {**record.body, 'name': other.target_name}, source='validate'
         )
     # other_axis == 'prompt_pack' -- a pack axis always resolves to SOME
-    # pack (env/file default when target_name is None, i.e. deactivated).
+    # pack (the built-in default when target_name is None, i.e. deactivated).
     from src.services.labeling.vlm_prompts import PromptPack, resolve_prompt_pack
 
     if other.target_name is None:

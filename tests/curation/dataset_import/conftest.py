@@ -3,6 +3,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 import pytest
+from _region_profile_fixture import reset_registered_profiles
 
 
 if TYPE_CHECKING:
@@ -23,9 +24,8 @@ def _reset_region_profile_registry() -> Iterator[None]:
     registry; leaving it set makes every later test on the worker see an
     active region profile (the no-profile gating tests then fail)."""
     yield
-    from src.services.detection import profile_registry
 
-    profile_registry._reset_registry_for_tests()
+    reset_registered_profiles()
 
 
 @pytest.fixture(autouse=True)

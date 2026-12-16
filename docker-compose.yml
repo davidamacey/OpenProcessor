@@ -464,8 +464,8 @@ services:
       - ${OP_SECRETS_DIR:-./secrets}/library:/run/secrets/op_library:ro
       # The OpenTranscribe service token (secrets/transcribe/token, OP_TRANSCRIBE_TOKEN_FILE).
       - ${OP_SECRETS_DIR:-./secrets}/transcribe:/run/secrets/op_transcribe:ro
-      # G-08: worked-example region profiles / bake-off baselines
-      # (OP_REGION_PROFILE_PATH=/app/examples/region_profiles/license_plate.json).
+      # G-08: worked-example region profiles / bake-off baselines (the templates of the
+      # Region profiles screen, /app/examples/region_profiles/).
       # examples/ ships baked into the image (see Dockerfile) for this
       # deploy-safe base file; deploy/compose/docker-compose.dev.yml overrides it with a
       # writable-checkout mount for hot-reload editing.
@@ -2380,7 +2380,7 @@ services:
       - ${OP_SOURCE_ROOT_HOST:-./data/source}:/data/source:ro
       # W9.9: VLM API keys by reference (see api's mount).
       - ${OP_SECRETS_DIR:-./secrets}/vlm:/run/secrets/op_vlm:ro
-      # G-08: region profile examples (OP_REGION_PROFILE_PATH) ship baked
+      # G-08: region profile examples (the screen's templates) ship baked
       # into the image (see Dockerfile); deploy/compose/docker-compose.dev.yml overrides
       # with a writable-checkout mount.
     environment:

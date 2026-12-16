@@ -88,12 +88,15 @@ def _revision(version: str) -> int | None:
 
 def _is_stale(group: ResultGroup, profile: DetectionProfile, revision: int | None) -> bool:
     """Whether a re-run under ``profile@revision`` would move the group: a person did not validate
-    it, its status is one a re-run moves, and another profile (or an older revision) made it."""
+    it, its status is one a re-run moves, and another profile (or an older revision) made it. A result with no
+    revision (0.7.0 stamped an environment profile with ``0``, and the upgrade imported that profile under its
+    name) is not older than any revision of the same profile."""
     if group.validated or group.status not in _STALE_STATUSES:
         return False
     if group.profile != profile.name:
         return True
-    return revision is not None and (_revision(group.revision) or 0) < revision
+    made = _revision(group.revision)
+    return revision is not None and made is not None and made < revision
 
 
 def impact_of(

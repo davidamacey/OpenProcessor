@@ -17,6 +17,7 @@ from typing import Any
 
 import pytest
 from _class_registry_fake import InMemoryRegistry, serve_class_counts
+from _region_profile_fixture import register_profile, reset_registered_profiles
 from fastapi.testclient import TestClient
 
 from curation._keymap_expectations import DEFAULT_RESERVED_HOTKEYS
@@ -240,13 +241,12 @@ def test_region_class_kind_marking_uses_a_differently_named_profiles_region_clas
     """A deployment with a different region_class_name marks THAT class,
     not 'license_plate' -- proves the lookup isn't secretly hardcoded to
     the example's name."""
-    from src.services.detection import profile_registry
+    from src.config import DetectionProfile
 
-    monkeypatch.setenv(f'{profile_registry.REGION_DETECTION_ENV_PREFIX}NAME', 'widget')
-    monkeypatch.setenv(
-        f'{profile_registry.REGION_DETECTION_ENV_PREFIX}REGION_CLASS_NAME', 'widget_label'
+    reset_registered_profiles()
+    register_profile(
+        DetectionProfile(name='widget', region_class_name='widget_label'), default=True
     )
-    profile_registry._reset_registry_for_tests()
     try:
         registry.add('widget_label', group='region')
 
@@ -255,7 +255,7 @@ def test_region_class_kind_marking_uses_a_differently_named_profiles_region_clas
         entry = next(c for c in resp.json()['classes'] if c['class_name'] == 'widget_label')
         assert entry['kind'] == 'region'
     finally:
-        profile_registry._reset_registry_for_tests()
+        reset_registered_profiles()
 
 
 # =============================================================================

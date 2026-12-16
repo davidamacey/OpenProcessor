@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any, Literal
 import pytest
 from _curation_app import mark_config_store_loaded
 from _detector_repo import write_detector
+from _region_profile_fixture import reset_registered_profiles
 
 from src.config.curation_accessors import base_curation_config
 from src.config.project_context import bind_project
@@ -67,7 +68,6 @@ class World:
 @pytest.fixture
 def world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[World]:
     from src.services.config_store.store import reset_config_stores
-    from src.services.detection import profile_registry
 
     monkeypatch.setenv('OP_MODEL_REPO', str(tmp_path))
     monkeypatch.setenv('OP_VIDEO_OBJECT_MODEL', DEFAULT)
@@ -75,7 +75,7 @@ def world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[World]:
     clear_class_name_cache()
     reset_config_stores()
     mark_config_store_loaded()
-    profile_registry._reset_registry_for_tests()
+    reset_registered_profiles()
     found = World(tmp_path)
 
     async def deployment_models() -> dict[str, str]:
@@ -91,7 +91,7 @@ def world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[World]:
     yield found
     clear_class_name_cache()
     reset_config_stores()
-    profile_registry._reset_registry_for_tests()
+    reset_registered_profiles()
 
 
 def _names(catalogue: Any) -> list[str]:

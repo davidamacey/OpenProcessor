@@ -127,16 +127,14 @@ def test_profile_rollback_refuses_profile_whose_detector_is_gone(app_client, rea
     c = app_client
     r = c.post(f'{RP}/base/activate', json={'expected_active': None})
     assert r.status_code == 200, r.text
-    r = c.post(f'{RP}/other/activate', json={'expected_active': {'name': 'base', 'revision': None}})
+    r = c.post(f'{RP}/other/activate', json={'expected_active': {'name': 'base', 'revision': 1}})
     assert r.status_code == 200, r.text
     ready_state['ready'] = {'other_detector'}  # wheel_detector unloaded
     direct = c.post(
         f'{RP}/base/activate',
-        json={'expected_active': {'name': 'other', 'revision': None}, 'force': True},
+        json={'expected_active': {'name': 'other', 'revision': 1}, 'force': True},
     )
-    rb = c.post(
-        f'{RP}/active/rollback', json={'expected_active': {'name': 'other', 'revision': None}}
-    )
+    rb = c.post(f'{RP}/active/rollback', json={'expected_active': {'name': 'other', 'revision': 1}})
     print('direct', direct.status_code, '| rollback', rb.status_code, rb.text[:200])
     assert direct.status_code == 422
     assert rb.status_code == 422, 'profile rollback bypassed the detector-READY gate'

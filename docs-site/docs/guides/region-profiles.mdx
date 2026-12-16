@@ -27,8 +27,7 @@ Examples assume `API=http://localhost:4603` and project `cars`.
   normalization and validity.
 - **Display.** `display_name` / `display_name_singular` are the frontend labels;
   `region_class_name` is the registry class the detections are treated as.
-- **Sources and revisions.** As for prompt packs: `builtin`, `file` (`OP_REGION_PROFILE_PATH`),
-  `template` (`examples/region_profiles/`), `stored`. Only stored profiles are editable; each
+- **Sources and revisions.** As for prompt packs: `builtin`, `template` (`examples/region_profiles/`), `stored`. Only stored profiles are editable; each
   save is a numbered revision.
 - **Activation.** One profile is active per project, or none. Activation passes a gate that
   pairs it with the active prompt pack and VLM, and never rewrites existing items; the

@@ -1,5 +1,5 @@
 """Fixtures for the activation tests: an app over the in-memory config repository, a READY-model state,
-and a three-profile registry (single-region default, multi-region, other detector)."""
+and three stored profiles (single-region, multi-region, other detector), none of them active."""
 
 from __future__ import annotations
 
@@ -44,20 +44,21 @@ def app_client(monkeypatch):
 
 @pytest.fixture
 def registry():
+    from _region_profile_fixture import register_profile, reset_registered_profiles
+
     from src.config import DetectionProfile
     from src.services.detection import profile_registry
 
-    profile_registry._reset_registry_for_tests()
-    profile_registry.register_profile(
+    reset_registered_profiles()
+    register_profile(
         DetectionProfile(
             name='base',
             detector_model='wheel_detector',
             text_reader='none',
             max_regions_per_item=1,
-        ),
-        default=True,
+        )
     )
-    profile_registry.register_profile(
+    register_profile(
         DetectionProfile(
             name='multi',
             detector_model='wheel_detector',
@@ -65,8 +66,8 @@ def registry():
             max_regions_per_item=3,
         )
     )
-    profile_registry.register_profile(
+    register_profile(
         DetectionProfile(name='other', detector_model='other_detector', text_reader='none')
     )
     yield profile_registry
-    profile_registry._reset_registry_for_tests()
+    reset_registered_profiles()

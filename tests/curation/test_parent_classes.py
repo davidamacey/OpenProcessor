@@ -11,6 +11,7 @@ from contextlib import asynccontextmanager
 from typing import Any
 
 import pytest
+from _region_profile_fixture import register_profile, reset_registered_profiles
 from sqlalchemy.dialects import postgresql
 
 from scripts.curation.worker import cascade
@@ -24,15 +25,20 @@ PROJECT = uuid.UUID('01a1f653-62b8-76b4-966a-c935b412020a')
 
 @pytest.fixture
 def profile_env(monkeypatch: pytest.MonkeyPatch) -> Any:
-    from src.services.detection import profile_registry
+    from src.config import DetectionProfile
 
     def _activate(parent_classes: str) -> None:
-        monkeypatch.setenv('OP_REGION_DETECTION_NAME', 'wheel')
-        monkeypatch.setenv('OP_REGION_DETECTION_PARENT_CLASSES', parent_classes)
-        profile_registry._reset_registry_for_tests()
+        reset_registered_profiles()
+        register_profile(
+            DetectionProfile(
+                name='wheel',
+                parent_classes=frozenset(p.strip() for p in parent_classes.split(',') if p.strip()),
+            ),
+            default=True,
+        )
 
     yield _activate
-    profile_registry._reset_registry_for_tests()
+    reset_registered_profiles()
 
 
 def _item(class_name: str | None = None, proposal_name: str | None = None) -> DetectedItem:

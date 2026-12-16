@@ -16,6 +16,7 @@ from curation.test_auto_label_selection import _run_kwargs
 from curation.test_pipeline import install_registry
 from src.domain.item_filter import ItemFilter
 from src.services.curation.auto_label_run import run_auto_label
+from src.services.labeling.vlm_prompts import GENERIC_ITEM_PACK
 
 
 SCRIPTS_DIR = Path(__file__).resolve().parents[3] / 'scripts' / 'curation'
@@ -46,14 +47,13 @@ def _readable_crops(monkeypatch: pytest.MonkeyPatch) -> None:
 # =============================================================================
 
 
-@pytest.mark.usefixtures('packs')
 @pytest.mark.asyncio
 async def test_omitted_stale_settings_doc_pack_is_ignored_and_echo_matches_labeler(
     labeler_spy: list[Any],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A leftover settings-doc key says 'food_v2'; nothing is activated in
-    the config store (env/file default is 'pallet_v1'). Omitted
+    the config store (the default is the built-in generic pack). Omitted
     ``prompt_pack``: the stale key is ignored (the activation record is the
     only source of truth) and the job echoes exactly what it ran."""
 
@@ -63,7 +63,7 @@ async def test_omitted_stale_settings_doc_pack_is_ignored_and_echo_matches_label
     )
     summary = await run_auto_label(**_run_kwargs())
     ran = [inst._pack.name for inst in labeler_spy]
-    assert summary['prompt_pack'] == 'pallet_v1'
+    assert summary['prompt_pack'] == GENERIC_ITEM_PACK.name
     assert ran == [summary['prompt_pack']]
 
 
@@ -111,7 +111,7 @@ def test_omitted_pack_is_store_active_false_when_never_activated() -> None:
     assert omitted_pack_is_store_active('pallet_v1') is False
 
 
-@pytest.mark.usefixtures('packs', 'job_dir')
+@pytest.mark.usefixtures('job_dir')
 @pytest.mark.asyncio
 async def test_start_omitted_stale_settings_doc_pack_is_ignored_not_flagged_omitted(
     monkeypatch: pytest.MonkeyPatch,
@@ -123,7 +123,7 @@ async def test_start_omitted_stale_settings_doc_pack_is_ignored_not_flagged_omit
     legacy settings doc names 'food_v2'. ``/start`` must NOT set
     ``prompt_pack_omitted=True`` here -- that flag exists only for the
     store-active TOCTOU case -- else the job would
-    later resolve the labeler against ``(None, None)`` (the env/file
+    later resolve the labeler against ``(None, None)`` (the built-in
     default) while echoing 'food_v2'."""
     from src.routers.curation import pipeline_start
     from src.services.curation.autolabel import service as job
@@ -142,7 +142,7 @@ async def test_start_omitted_stale_settings_doc_pack_is_ignored_not_flagged_omit
     await pipeline_start.pipeline_auto_label_start(
         session=cast('Any', object()), item_filter=ItemFilter()
     )
-    assert captured['prompt_pack'] == 'pallet_v1'
+    assert captured['prompt_pack'] == GENERIC_ITEM_PACK.name
     assert captured['prompt_pack_omitted'] is False
 
 

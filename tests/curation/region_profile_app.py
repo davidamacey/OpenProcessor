@@ -37,14 +37,15 @@ def scripted_impact(app: FastAPI, monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.fixture
 def region_profile_caches():
+    from _region_profile_fixture import reset_registered_profiles
+
     from src.services.config_store.store import reset_config_stores
-    from src.services.detection import profile_registry
 
     reset_config_stores()
-    profile_registry._reset_registry_for_tests()
+    reset_registered_profiles()
     yield
     reset_config_stores()
-    profile_registry._reset_registry_for_tests()
+    reset_registered_profiles()
 
 
 @pytest.fixture

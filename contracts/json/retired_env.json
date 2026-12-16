@@ -102,6 +102,14 @@
       "was": "renamed to OP_INGEST_SECONDARY_PLATE_TEXT"
     },
     {
+      "name": "OP_ITEM_TEXT_ENABLED",
+      "was": "removed: it is a setting of each project now: Region profiles > Item text; the upgrade imported your value"
+    },
+    {
+      "name": "OP_ITEM_TEXT_MIN_CONFIDENCE",
+      "was": "removed: it is a setting of each project now: Region profiles > Item text; the upgrade imported your value"
+    },
+    {
       "name": "OP_MEDIA_TRANSCODE",
       "was": "removed: set it in Settings > Server settings > Videos; the upgrade imported your value"
     },
@@ -178,12 +186,28 @@
       "was": "removed: it is a setting of each project now: Project settings > Features > Confidence to offer the model class; the upgrade imported your value"
     },
     {
+      "name": "OP_PROMPT_PACK_PATH",
+      "was": "removed: it is a setting of each project now: the Prompt packs screen; the upgrade imported your value"
+    },
+    {
+      "name": "OP_PROMPT_PACK_PATHS",
+      "was": "removed: it is a setting of each project now: the Prompt packs screen; the upgrade imported your value"
+    },
+    {
       "name": "OP_REGION_DETECTION_DETECTOR_OUTPUT",
       "was": "removed: every detector answers fused rows; the suppression is set per model on the model routes"
     },
     {
       "name": "OP_REGION_DETECTION_IDENTITY_TEXT",
-      "was": "renamed to OP_REGION_DETECTION_PLATE_TEXT"
+      "was": "removed: it is the plate_text field of the region profile: the Region profiles screen, where the upgrade made your profile a document; the upgrade imported your value"
+    },
+    {
+      "name": "OP_REGION_PROFILE",
+      "was": "removed: it is a setting of each project now: the Region profiles screen, where the upgrade made your profile a document; the upgrade imported your value"
+    },
+    {
+      "name": "OP_REGION_PROFILE_PATH",
+      "was": "removed: it is a setting of each project now: the Region profiles screen, where the upgrade made your profile a document; the upgrade imported your value"
     },
     {
       "name": "OP_SCORES_ENABLED",

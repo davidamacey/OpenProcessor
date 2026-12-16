@@ -6,6 +6,7 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
+from _region_profile_fixture import register_profile, reset_registered_profiles
 from fastapi.testclient import TestClient
 
 from src.services.curation.review_tabs import tab_filters
@@ -26,14 +27,14 @@ def client(monkeypatch: pytest.MonkeyPatch) -> Any:
 
 @pytest.fixture
 def profile_env(monkeypatch: pytest.MonkeyPatch) -> Any:
-    from src.services.detection import profile_registry
+    from src.config import DetectionProfile
 
     def _activate(text_reader: str) -> None:
-        monkeypatch.setenv('OP_REGION_DETECTION_TEXT_READER', text_reader)
-        profile_registry._reset_registry_for_tests()
+        reset_registered_profiles()
+        register_profile(DetectionProfile(name='region', text_reader=text_reader), default=True)
 
     yield _activate
-    profile_registry._reset_registry_for_tests()
+    reset_registered_profiles()
 
 
 def _regions_tab(client: TestClient) -> dict[str, Any]:

@@ -594,13 +594,12 @@ OPTIONAL_PLACEHOLDERS: dict[str, tuple[str, ...]] = {
 
 
 BUILT_IN_PACKS: tuple[PromptPack, ...] = (GENERIC_ITEM_PACK, GENERIC_REGION_PACK)
-_BUILT_IN_NAMES = frozenset(p.name for p in BUILT_IN_PACKS)
 
-# Resolution (default/active pack selection, file overrides, the
+# Resolution (default/active pack selection, the
 # config-store activation pin) lives in vlm_prompt_resolution.py -- split
 # out to stay under the 700-LOC ratchet; re-exported here so every
 # existing `from src.services.labeling.vlm_prompts import ...` caller is
-# unaffected. Import placed after BUILT_IN_PACKS/_BUILT_IN_NAMES: that
+# unaffected. Import placed after BUILT_IN_PACKS: that
 # module imports them back from this one.
 from src.services.labeling.vlm_prompt_resolution import (  # noqa: E402  # bottom-of-module import breaks a circular import
     active_prompt_pack,

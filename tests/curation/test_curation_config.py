@@ -85,25 +85,6 @@ def test_no_env_var_configures_a_project_resource(
     assert str(getattr(CurationConfig.from_env(), field)) != '/tmp/retired-value'
 
 
-def test_prompt_pack_path_defaults_to_none() -> None:
-    """Unlike the other path fields, there is no generic on-disk default --
-    most deployments never need a custom PromptPack."""
-    cfg = CurationConfig()
-    assert cfg.prompt_pack_path is None
-
-
-def test_from_env_overrides_prompt_pack_path(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv('OP_PROMPT_PACK_PATH', '/tmp/my_pack.json')
-    cfg = CurationConfig.from_env()
-    assert cfg.prompt_pack_path == Path('/tmp/my_pack.json')
-
-
-def test_from_env_prompt_pack_path_unset_stays_none(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv('OP_PROMPT_PACK_PATH', raising=False)
-    cfg = CurationConfig.from_env()
-    assert cfg.prompt_pack_path is None
-
-
 # =============================================================================
 # OP_MLFLOW_PUBLIC_URL (browser-reachable MLflow base for the served
 # train/status + train/manifest mlflow_run_url)
@@ -209,19 +190,6 @@ def test_source_path_aliases_malformed_raises(monkeypatch: pytest.MonkeyPatch, r
         CurationConfig.from_env()
 
 
-def test_prompt_pack_paths_from_env(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv('OP_PROMPT_PACK_PATHS', ' /packs/a.json, ,/packs/b.json ')
-    assert CurationConfig.from_env().prompt_pack_paths == (
-        Path('/packs/a.json'),
-        Path('/packs/b.json'),
-    )
-
-
-def test_prompt_pack_paths_unset_is_empty(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv('OP_PROMPT_PACK_PATHS', raising=False)
-    assert CurationConfig.from_env().prompt_pack_paths == ()
-
-
 # =============================================================================
 # OP_GRAFANA_URL / OP_PROMETHEUS_URL (served resource_links)
 # =============================================================================
@@ -235,3 +203,16 @@ def test_monitoring_urls_default_to_none_and_read_env(monkeypatch: pytest.Monkey
     monkeypatch.setenv('OP_GRAFANA_URL', ' http://g:1 ')
     cfg = CurationConfig.from_env()
     assert (cfg.grafana_url, cfg.prometheus_url) == ('http://g:1', None)
+
+
+def test_no_prompt_pack_or_item_text_setting_is_left_in_the_config() -> None:
+    """They are documents now (plan 25 card E9a): the pack files and the item text of a profile."""
+    from dataclasses import fields
+
+    names = {f.name for f in fields(CurationConfig)}
+    assert not names & {
+        'prompt_pack_path',
+        'prompt_pack_paths',
+        'item_text_enabled',
+        'item_text_min_confidence',
+    }

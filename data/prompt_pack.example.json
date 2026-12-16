@@ -1,5 +1,5 @@
 {
-  "_comment": "Worked example prompt_pack.json for a generic (non-vehicle) domain -- a small warehouse/pallet inventory set, matching data/class_registry.example.json's domain. Copy this to wherever OP_PROMPT_PACK_PATH points and edit prompts/class_descriptions/synonyms for your own domain. Schema: src.services.labeling.vlm_prompts.PromptPack (PromptPack.from_json / .to_json).",
+  "_comment": "Worked example prompt_pack.json for a generic (non-vehicle) domain -- a small warehouse/pallet inventory set, matching data/class_registry.example.json's domain. Create a pack from it on the Prompt packs screen and edit prompts/class_descriptions/synonyms for your own domain. Schema: src.services.labeling.vlm_prompts.PromptPack (PromptPack.from_json / .to_json).",
   "name": "warehouse_pallet_v1",
   "class_system": "You are a warehouse-inventory classification assistant. Classify each numbered item crop into one of the provided class names. If unsure, choose the most likely AND set confidence='low'. Return strict JSON only \u2014 no prose, no markdown.",
   "class_user_template": "Class names: {class_names_csv}\nLabel each numbered crop. Respond as a JSON array:\n[{{\"img\": 1, \"class\": \"<name>\", \"confidence\": \"high|medium|low\"}}, ...]",

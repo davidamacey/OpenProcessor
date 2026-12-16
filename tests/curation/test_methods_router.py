@@ -11,9 +11,8 @@ answered by a probe double (``field_coverage_fakes``); no search dependency is i
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
-
 import pytest
+from _region_profile_fixture import register_profile, reset_registered_profiles
 from fastapi.testclient import TestClient
 from fixtures.project_features import serve_features
 
@@ -25,10 +24,6 @@ class _Client(TestClient):
     """The test client with the fakes its fixture hangs on it."""
 
     probe: Probe
-
-
-if TYPE_CHECKING:
-    from pathlib import Path
 
 
 @pytest.fixture
@@ -235,9 +230,8 @@ def test_detection_profile_axis_is_empty_by_default(app_client: _Client) -> None
     """Neutral default: with no region profile configured, nothing is
     advertised -- the built-in reference plate profile is selectable by
     name but no longer self-registers as the default."""
-    from src.services.detection import profile_registry
 
-    profile_registry._reset_registry_for_tests()
+    reset_registered_profiles()
     r = app_client.get('/curation/projects/default/methods')
     assert r.status_code == 200
     body = r.json()
@@ -248,9 +242,8 @@ def test_detection_profile_axis_is_empty_by_default(app_client: _Client) -> None
 def test_detection_profile_axis_advertises_the_selected_profile(
     app_client: _Client,
 ) -> None:
-    """``reference_region_profile`` (``OP_REGION_PROFILE_PATH`` pointed at
-    the ``license_plate`` example file) selects that profile; the axis
-    lists it, keyed by its ``name``, as the sole stable/default entry."""
+    """``reference_region_profile`` (the ``license_plate`` example registered as the
+    default) selects that profile; the axis lists it, keyed by its ``name``, as the sole stable/default entry."""
     from _region_profile_fixture import (
         EXAMPLE_LICENSE_PLATE_PROFILE as REFERENCE_LICENSE_PLATE_PROFILE,
     )
@@ -268,19 +261,20 @@ def test_detection_profile_axis_advertises_the_selected_profile(
 
 def test_detection_profile_registry_supports_more_than_one_profile() -> None:
     """The mechanism itself must not be hardcoded to a single entry --
-    registering a second profile must surface both, with only the
-    explicitly-default one flagged."""
+    storing a second profile must surface both, with only the
+    active one flagged."""
     from src.config import DetectionProfile
     from src.services.detection import profile_registry
 
     saved = profile_registry.get_profiles()
-    saved_default = profile_registry._DEFAULT_NAME
+    active = profile_registry.get_active_region_profile()
+    saved_default = None if active is None else active.name
     try:
-        profile_registry._reset_registry_for_tests()
+        reset_registered_profiles()
         first = DetectionProfile(name='license_plate')
         second = DetectionProfile(name='shipping_label')
-        profile_registry.register_profile(first, default=True)
-        profile_registry.register_profile(second)
+        register_profile(first, default=True)
+        register_profile(second)
 
         from src.services.curation.axis_copy import detection_profile_strategies
 
@@ -294,15 +288,13 @@ def test_detection_profile_registry_supports_more_than_one_profile() -> None:
         assert entries['shipping_label']['default'] is False
         assert all(e['axis'] == 'detection_profile' for e in entries.values())
     finally:
-        profile_registry._reset_registry_for_tests()
+        reset_registered_profiles()
         for profile in saved.values():
-            profile_registry.register_profile(profile, default=profile.name == saved_default)
+            register_profile(profile, default=profile.name == saved_default)
 
 
 def test_prompt_pack_axis_advertises_the_resolved_pack(app_client: _Client) -> None:
-    """With no ``OP_PROMPT_PACK_PATH``
-    configured, the axis must advertise the built-in generic pack by its
-    own ``name`` field."""
+    """With no stored pack, the axis advertises the built-in generic pack by its own ``name`` field."""
     from src.services.labeling.vlm_prompts import GENERIC_ITEM_PACK, GENERIC_REGION_PACK
 
     r = app_client.get('/curation/projects/default/methods')
@@ -314,74 +306,6 @@ def test_prompt_pack_axis_advertises_the_resolved_pack(app_client: _Client) -> N
     assert entry['status'] == 'stable'
     assert entry['default'] is True
     assert pack_entries[GENERIC_REGION_PACK.name]['default'] is False
-
-
-def test_prompt_pack_axis_advertises_a_deployment_supplied_pack(
-    app_client: _Client, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A deployment pointing ``OP_PROMPT_PACK_PATH`` at its own pack file
-    (task a) sees that pack on the axis as the default, still alongside
-    the built-in generic pack (which stays selectable)."""
-    import json
-
-    from src.config.curation import CurationConfig
-    from src.services.labeling.vlm_prompts import GENERIC_ITEM_PACK, GENERIC_REGION_PACK
-
-    custom = GENERIC_ITEM_PACK.to_dict()
-    custom['name'] = 'pallet_v1'
-    pack_path = tmp_path / 'pack.json'
-    pack_path.write_text(json.dumps(custom))
-
-    custom_cfg = CurationConfig(prompt_pack_path=pack_path)
-    monkeypatch.setattr('src.config.curation_accessors.get_curation_config', lambda: custom_cfg)
-
-    r = app_client.get('/curation/projects/default/methods')
-    assert r.status_code == 200
-    body = r.json()
-    pack_entries = {s['id']: s for s in body['strategies'] if s['axis'] == 'prompt_pack'}
-    assert set(pack_entries) == {'pallet_v1', GENERIC_ITEM_PACK.name, GENERIC_REGION_PACK.name}
-    assert pack_entries['pallet_v1']['default'] is True
-    assert pack_entries[GENERIC_ITEM_PACK.name]['default'] is False
-
-
-def test_prompt_pack_axis_advertises_every_configured_pack(
-    app_client: _Client, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """``OP_PROMPT_PACK_PATHS`` adds more selectable packs: the axis lists
-    the generic pack, every extra pack, and the default pack, keyed by
-    name, with only the ``OP_PROMPT_PACK_PATH`` pack flagged default. An
-    unloadable extra is skipped, not fatal."""
-    import json
-
-    from src.config.curation import CurationConfig
-    from src.services.labeling.vlm_prompts import GENERIC_ITEM_PACK, GENERIC_REGION_PACK
-
-    paths = {}
-    for name in ('pallet_v1', 'food_v2', 'tools_v1'):
-        data = GENERIC_ITEM_PACK.to_dict()
-        data['name'] = name
-        paths[name] = tmp_path / f'{name}.json'
-        paths[name].write_text(json.dumps(data))
-    broken = tmp_path / 'broken.json'
-    broken.write_text('{not json')
-
-    custom_cfg = CurationConfig(
-        prompt_pack_path=paths['pallet_v1'],
-        prompt_pack_paths=(paths['food_v2'], broken, paths['tools_v1']),
-    )
-    monkeypatch.setattr('src.config.curation_accessors.get_curation_config', lambda: custom_cfg)
-
-    r = app_client.get('/curation/projects/default/methods')
-    assert r.status_code == 200
-    pack_entries = {s['id']: s for s in r.json()['strategies'] if s['axis'] == 'prompt_pack'}
-    assert set(pack_entries) == {
-        'pallet_v1',
-        'food_v2',
-        'tools_v1',
-        GENERIC_ITEM_PACK.name,
-        GENERIC_REGION_PACK.name,
-    }
-    assert [k for k, e in pack_entries.items() if e['default']] == ['pallet_v1']
 
 
 def test_writes_never_include_cluster_fields(app_client: _Client) -> None:

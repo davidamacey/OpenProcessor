@@ -16,6 +16,8 @@ import pytest
 from _region_profile_fixture import (
     EXAMPLE_LICENSE_PLATE_PROFILE_PATH,
     REFERENCE_REGION_DETECTOR_MODEL,
+    register_example_profile,
+    reset_registered_profiles,
 )
 from fastapi.testclient import TestClient
 
@@ -70,11 +72,8 @@ def test_regions_vocabulary_has_no_active_profile_by_default(client: TestClient)
 def test_regions_vocabulary_reflects_the_active_profile(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from src.services.detection import profile_registry
 
-    monkeypatch.setenv('OP_REGION_PROFILE_PATH', EXAMPLE_LICENSE_PLATE_PROFILE_PATH)
-    monkeypatch.setenv('OP_REGION_DETECTION_DETECTOR_MODEL', REFERENCE_REGION_DETECTOR_MODEL)
-    profile_registry._reset_registry_for_tests()
+    register_example_profile(detector_model=REFERENCE_REGION_DETECTOR_MODEL)
     try:
         resp = client.get('/curation/projects/default/regions/vocabulary')
         assert resp.status_code == 200, resp.text
@@ -90,7 +89,7 @@ def test_regions_vocabulary_reflects_the_active_profile(
         assert by_id['test-vlm']['role'] == 'verifier'
         assert by_id['test-vlm']['filterable'] is False
     finally:
-        profile_registry._reset_registry_for_tests()
+        reset_registered_profiles()
 
 
 def test_region_profile_summary_serves_both_display_names(
@@ -98,10 +97,8 @@ def test_region_profile_summary_serves_both_display_names(
 ) -> None:
     """The client labels one region ("Confirm Plate") and the tab ("Plates")
     from served names, never from its own word list."""
-    from src.services.detection import profile_registry
 
-    monkeypatch.setenv('OP_REGION_PROFILE_PATH', EXAMPLE_LICENSE_PLATE_PROFILE_PATH)
-    profile_registry._reset_registry_for_tests()
+    register_example_profile()
     try:
         resp = client.get('/curation/projects/default/regions/vocabulary')
         assert resp.status_code == 200, resp.text
@@ -109,7 +106,7 @@ def test_region_profile_summary_serves_both_display_names(
         assert summary['display_name'] == 'Plates'
         assert summary['display_name_singular'] == 'Plate'
     finally:
-        profile_registry._reset_registry_for_tests()
+        reset_registered_profiles()
 
 
 def test_region_profile_summary_serves_max_boxes_per_write_limit(
@@ -119,12 +116,10 @@ def test_region_profile_summary_serves_max_boxes_per_write_limit(
     not a labeling rule) travels on region_profile.limits so Cropwright
     never hardcodes it."""
     import src.config.curation_accessors as curation_config_mod
-    from src.services.detection import profile_registry
 
-    monkeypatch.setenv('OP_REGION_PROFILE_PATH', EXAMPLE_LICENSE_PLATE_PROFILE_PATH)
+    register_example_profile()
     monkeypatch.setenv('OP_REGION_MAX_BOXES_PER_WRITE', '30')
     curation_config_mod.base_curation_config.cache_clear()
-    profile_registry._reset_registry_for_tests()
     try:
         resp = client.get('/curation/projects/default/regions/vocabulary')
         assert resp.status_code == 200, resp.text
@@ -132,7 +127,7 @@ def test_region_profile_summary_serves_max_boxes_per_write_limit(
         assert summary['limits'] == {'max_boxes_per_write': 30}
     finally:
         curation_config_mod.base_curation_config.cache_clear()
-        profile_registry._reset_registry_for_tests()
+        reset_registered_profiles()
 
 
 def test_regions_vocabulary_env_configured_detector_reflected(
@@ -141,11 +136,8 @@ def test_regions_vocabulary_env_configured_detector_reflected(
     """Vocabulary reflects env-configured detector/VLM/segmenter names --
     swap the profile's detector_model via env and confirm the served
     vocabulary follows, proving nothing is hardcoded."""
-    from src.services.detection import profile_registry
 
-    monkeypatch.setenv('OP_REGION_PROFILE_PATH', EXAMPLE_LICENSE_PLATE_PROFILE_PATH)
-    monkeypatch.setenv('OP_REGION_DETECTION_DETECTOR_MODEL', 'my_custom_region_yolo')
-    profile_registry._reset_registry_for_tests()
+    register_example_profile(detector_model='my_custom_region_yolo')
     try:
         resp = client.get('/curation/projects/default/regions/vocabulary')
         assert resp.status_code == 200, resp.text
@@ -154,7 +146,7 @@ def test_regions_vocabulary_env_configured_detector_reflected(
         assert 'my_custom_region_yolo' in detector_ids
         assert REFERENCE_REGION_DETECTOR_MODEL not in detector_ids
     finally:
-        profile_registry._reset_registry_for_tests()
+        reset_registered_profiles()
 
 
 @pytest.mark.usefixtures('reference_region_profile')
@@ -203,17 +195,15 @@ def test_review_tabs_regions_label_uses_the_active_profiles_display_name(
 ) -> None:
     """The active region profile's ``display_name`` (e.g. 'Plates') becomes
     the 'regions' tab's label, not the generic fallback."""
-    from src.services.detection import profile_registry
 
-    monkeypatch.setenv('OP_REGION_PROFILE_PATH', EXAMPLE_LICENSE_PLATE_PROFILE_PATH)
-    profile_registry._reset_registry_for_tests()
+    register_example_profile()
     try:
         resp = client.get('/curation/projects/default/review/tabs')
         assert resp.status_code == 200, resp.text
         by_id = {t['id']: t for t in resp.json()['tabs']}
         assert by_id['regions']['label'] == 'Plates'
     finally:
-        profile_registry._reset_registry_for_tests()
+        reset_registered_profiles()
 
 
 @pytest.mark.usefixtures('reference_region_profile')
@@ -335,14 +325,10 @@ def test_regions_vocabulary_response_is_typed_in_openapi(client: TestClient) -> 
 @pytest.fixture
 def text_free_profile(monkeypatch: pytest.MonkeyPatch) -> Any:
     """The example profile switched to text-free, with the text hint off."""
-    from src.services.detection import profile_registry
 
-    monkeypatch.setenv('OP_REGION_PROFILE_PATH', EXAMPLE_LICENSE_PLATE_PROFILE_PATH)
-    monkeypatch.setenv('OP_REGION_DETECTION_TEXT_READER', 'none')
-    monkeypatch.setenv('OP_REGION_DETECTION_TEXT_HINT_ENABLED', 'false')
-    profile_registry._reset_registry_for_tests()
+    register_example_profile(text_reader='none', text_hint_enabled=False)
     yield
-    profile_registry._reset_registry_for_tests()
+    reset_registered_profiles()
 
 
 @pytest.mark.usefixtures('text_free_profile')
@@ -373,18 +359,16 @@ def test_regions_vocabulary_text_reading_profile_summary(client: TestClient) -> 
 def test_regions_vocabulary_segmenter_only_profile_lists_no_detector(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from src.services.detection import profile_registry
 
     # The plate example now ships a detector; the wheel example is the segmenter-only one.
-    monkeypatch.setenv('OP_REGION_PROFILE_PATH', VEHICLE_WHEEL_PROFILE_PATH)
-    profile_registry._reset_registry_for_tests()
+    register_example_profile(VEHICLE_WHEEL_PROFILE_PATH)
     try:
         body = client.get('/curation/projects/default/regions/vocabulary').json()
         assert 'detector' not in {d['role'] for d in body['detectors']}
         assert '' not in {d['id'] for d in body['detectors']}
         assert '' not in {a['id'] for a in body['chain_actors']}
     finally:
-        profile_registry._reset_registry_for_tests()
+        reset_registered_profiles()
 
 
 def test_an_unreadable_config_store_is_a_503_not_a_stale_vocabulary(

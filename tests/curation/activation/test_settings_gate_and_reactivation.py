@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 
 import pytest
+from _region_profile_fixture import register_profile, reset_registered_profiles
 
 from curation.activation.constants import PREFIX, SETTINGS, pack_body, stripped_pack_body
 
@@ -50,15 +51,14 @@ def test_settings_pack_gate_matches_activate_route(app_client, monkeypatch):
 @pytest.mark.parametrize('ready', [True, False])
 def test_settings_profile_gate_matches_activate_route(app_client, monkeypatch, ready):
     from src.config import DetectionProfile
-    from src.services.detection import profile_registry
     from src.services.models.model_control import ModelControlService
 
     async def _repo():
         return [{'name': 'wheel_detector', 'state': 'READY', 'version': '1'}] if ready else []
 
     monkeypatch.setattr(ModelControlService, 'get_repository_index', lambda _s: _repo())
-    profile_registry._reset_registry_for_tests()
-    profile_registry.register_profile(
+    reset_registered_profiles()
+    register_profile(
         DetectionProfile(name='wheel', detector_model='wheel_detector', text_reader='none'),
         default=True,
     )
@@ -90,7 +90,7 @@ def test_settings_profile_gate_matches_activate_route(app_client, monkeypatch, r
             assert r_set.status_code == 422
             assert r_set.json()['detail']['error'] == 'validation_failed'
     finally:
-        profile_registry._reset_registry_for_tests()
+        reset_registered_profiles()
 
 
 def test_settings_bridge_runs_activation_gate(app_client, monkeypatch):
