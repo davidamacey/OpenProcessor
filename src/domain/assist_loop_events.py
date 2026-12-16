@@ -20,6 +20,7 @@ BUDGET: Final = 'assist_loop.budget'
 AUDIT: Final = 'assist_loop.audit'
 ITERATION: Final = 'assist_loop.iteration'
 WARNING: Final = 'assist_loop.warning'
+REVIEW_QUEUE: Final = 'assist_loop.review_queue'
 
 MAX_PAYLOAD_BYTES: Final = 7000
 NODES_PER_EVENT: Final = 40
@@ -114,6 +115,17 @@ def warning_payload(loop_id: str, code: str, detail: str) -> dict[str, Any]:
     return {'loop_id': loop_id, 'code': code, 'detail': detail[:500]}
 
 
+def review_queue_payload(
+    loop_id: str, pending_verify: int, pending_blind_audit: int
+) -> dict[str, Any]:
+    """The sizes of the two review queues after a batch of decisions (09e section 5.4)."""
+    return {
+        'loop_id': loop_id,
+        'pending_verify': pending_verify,
+        'pending_blind_audit': pending_blind_audit,
+    }
+
+
 def percent(spent: int, reserved: int, limit: int | None) -> int | None:
     """How much of a limit is used (spent plus reserved); ``None`` for an uncapped unit."""
     if limit is None or limit <= 0:
@@ -138,6 +150,7 @@ __all__ = [
     'NODES',
     'NODES_PER_EVENT',
     'NODE_MIN_INTERVAL_S',
+    'REVIEW_QUEUE',
     'WARNING',
     'WARNING_CODES',
     'WARNING_MIN_INTERVAL_S',
@@ -150,6 +163,7 @@ __all__ = [
     'node_entry',
     'nodes_payload',
     'percent',
+    'review_queue_payload',
     'size',
     'warning_payload',
 ]

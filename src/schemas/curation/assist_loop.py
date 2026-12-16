@@ -7,11 +7,18 @@ was accepted. ``extra='forbid'`` everywhere: a misspelt option is a 422, never i
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from src.domain.wire_ids import parse_dashed_set
+from src.domain.assist_loop_review import (
+    MAX_ACTIVE_MS,
+    MAX_DECISIONS,
+    ReviewDecision,
+    ReviewQueue,
+    decision_error,
+)
+from src.domain.wire_ids import parse_dashed_set, parse_wire
 
 
 class LoopScope(BaseModel):
@@ -394,6 +401,161 @@ class LoopMembersPage(BaseModel):
     next_cursor: str | None = None
 
 
+class ReviewQueueSizes(BaseModel):
+    verify: int = Field(description='Labels waiting in the verify queue.')
+    blind_audit: int = Field(description='Labels of the blind-audit sample not yet decided.')
+
+
+class ReviewItem(BaseModel):
+    crop_id: str
+    thumbnail_url: str | None = Field(
+        default=None, description='The served thumbnail of the crop; null for an item that is gone.'
+    )
+    proposed_class_name: str | None = Field(
+        default=None,
+        description='The class the machine gave the item. Always null in the blind audit, which '
+        'never shows it.',
+    )
+    source: str | None = Field(
+        default=None,
+        description='How the machine label came about: written onto the cluster (`propagated`) or '
+        "the VLM's own answer about a sampled item (`direct`). Null in the blind audit.",
+    )
+    served_at: str = Field(
+        description='When the server served the item (ISO 8601, UTC); send it back with the '
+        'decision so the review time can be measured.'
+    )
+
+
+class ReviewPage(BaseModel):
+    queue: ReviewQueue
+    items: list[ReviewItem]
+    next_cursor: str | None = Field(default=None, description='Pass as `cursor` for the next page.')
+    pending: ReviewQueueSizes | None = Field(
+        default=None, description='What waits in each queue; served with the first page only.'
+    )
+
+
+class ReviewDecisionIn(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+
+    item_id: str = Field(description='The crop id of a label served by the review queue.')
+    queue: ReviewQueue
+    decision: ReviewDecision = Field(
+        description='`accept` (verify: the machine class is right), `correct` (a class named in '
+        '`class_name`; the only way to name a class in the blind audit), `reject` (no class '
+        'fits), `skip` (cannot tell).'
+    )
+    class_name: str | None = Field(
+        default=None,
+        description='Required with `correct`; optional with a verify `accept` (it names the '
+        'machine class, or another class, which then counts as a correction); absent otherwise.',
+    )
+    served_at: AwareDatetime = Field(description="The item's `served_at`, sent back unchanged.")
+    active_ms: int | None = Field(
+        default=None,
+        ge=0,
+        le=MAX_ACTIVE_MS,
+        description='Milliseconds the person spent on the item with the screen in front of them; '
+        'null when the client did not measure it (the server then uses the time since `served_at`).',
+    )
+
+    @field_validator('item_id')
+    @classmethod
+    def _wire_id(cls, value: str) -> str:
+        if parse_wire(value) is None:
+            msg = 'item_id must be a crop id (32 lower-case hex digits)'
+            raise ValueError(msg)
+        return value
+
+    @model_validator(mode='after')
+    def _fits_its_queue(self) -> Self:
+        refused = decision_error(self.queue, self.decision, self.class_name)
+        if refused is not None:
+            raise ValueError(refused)
+        return self
+
+
+class ReviewDecisionBody(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+
+    decisions: list[ReviewDecisionIn] = Field(min_length=1, max_length=MAX_DECISIONS)
+
+    @model_validator(mode='after')
+    def _one_decision_per_item(self) -> Self:
+        seen = {d.item_id for d in self.decisions}
+        if len(seen) != len(self.decisions):
+            msg = 'a batch holds one decision per item'
+            raise ValueError(msg)
+        return self
+
+
+ReviewRefusal = Literal['item_locked', 'not_a_label_of_this_loop', 'class_not_in_registry']
+ReviewStatus = Literal['recorded', 'repeated', 'refused']
+
+
+class ReviewDecisionResult(BaseModel):
+    item_id: str
+    queue: ReviewQueue
+    status: ReviewStatus = Field(
+        description='`recorded` now, `repeated` (the stored decision stands; nothing was written), '
+        'or `refused` (see `reason`).'
+    )
+    reason: ReviewRefusal | None = Field(
+        default=None,
+        description='`item_locked`: a person, a validated import or the holdout owns the class; '
+        'it was not overwritten. `not_a_label_of_this_loop`: the item is no machine label of '
+        'this loop (any more). `class_not_in_registry`: the class is not one of the project.',
+    )
+    decision: ReviewDecision | None = Field(
+        default=None,
+        description='The decision as stored: a class that is the machine class is `accept`, any '
+        'other `correct`. In the blind audit it is the one the person sent, never the stored one.',
+    )
+    class_name: str | None = Field(
+        default=None, description='The class written, as spelled in the registry.'
+    )
+
+
+class ReviewAnswer(BaseModel):
+    results: list[ReviewDecisionResult] = Field(description='One per decision, in order.')
+    op_id: str | None = Field(
+        default=None,
+        description='The one label operation that wrote the accepted and corrected items '
+        '(`POST /label_ops/{op_id}/undo` takes it back); null when nothing was written.',
+    )
+    recorded: int
+    repeated: int
+    refused: int
+
+
+class PrecisionVsHuman(BaseModel):
+    n: int = Field(description='Blind-audit answers that took a position (a class, or none fits).')
+    agreed: int = Field(description='Of those, the ones where the person named the machine class.')
+    estimate: float
+    wilson_low: float
+    wilson_high: float
+
+
+class AssistLoopMetrics(BaseModel):
+    items_labeled: int
+    labels_per_hour: float | None = Field(
+        description='Machine labels per wall-clock hour of the loop; null before it has run.'
+    )
+    vlm_crops_per_labeled_item: float | None
+    audit_agreement: float | None = Field(
+        description="The audit VLM's agreement with the loop's labels (the loop's own audit)."
+    )
+    precision_vs_human: PrecisionVsHuman | None = Field(
+        description='The loop labels against a person in the blind audit; null until one answer '
+        'took a position.'
+    )
+    review_minutes_per_100_labels: float | None = Field(
+        description='Minutes of people reviewing per 100 labels produced; null with no review.'
+    )
+    reviewed_items: int
+
+
 class LoopRollbackRequest(BaseModel):
     model_config = ConfigDict(extra='forbid')
 
@@ -414,6 +576,7 @@ __all__ = [
     'AssistLoopBudgetEdit',
     'AssistLoopControl',
     'AssistLoopList',
+    'AssistLoopMetrics',
     'AssistLoopRequest',
     'AssistLoopState',
     'LoopAudit',
@@ -443,4 +606,13 @@ __all__ = [
     'LoopUnitBudget',
     'LoopVlmPin',
     'LoopVote',
+    'PrecisionVsHuman',
+    'ReviewAnswer',
+    'ReviewDecisionBody',
+    'ReviewDecisionIn',
+    'ReviewDecisionResult',
+    'ReviewItem',
+    'ReviewPage',
+    'ReviewQueueSizes',
+    'ReviewStatus',
 ]

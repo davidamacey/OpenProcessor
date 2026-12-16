@@ -18,9 +18,11 @@ from src.config.project_context import current_project, current_project_id
 from src.core.exceptions import RequestRejectedError
 from src.db import session as db
 from src.db.repos import assist_loop as budget_repo, assist_loop_record as rows
+from src.domain.assist_loop_metrics import loop_metrics as compute_metrics
 from src.schemas.curation.assist_loop import (
     AssistLoopBudgetEdit,
     AssistLoopList,
+    AssistLoopMetrics,
     AssistLoopState,
     LoopMembersPage,
     LoopNodePage,
@@ -30,8 +32,12 @@ from src.schemas.curation.assist_loop import (
     LoopRollbackRequest,
     LoopRollbackResponse,
     LoopVlmPin,
+    PrecisionVsHuman,
+    ReviewAnswer,
+    ReviewDecisionBody,
+    ReviewPage,
 )
-from src.services.curation.assist_loop import views
+from src.services.curation.assist_loop import review, views
 from src.services.curation.assist_loop.budget import BudgetLimits
 from src.services.curation.assist_loop.plan import build_plan
 from src.services.curation.assist_loop.undo import undo_loop
@@ -46,6 +52,7 @@ if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
     from sqlalchemy.orm import Session
 
+    from src.domain.assist_loop_review import ReviewQueue
     from src.services.curation.assist_loop.prepare import PreparedLoop
     from src.services.curation.autolabel.run_vlm import RunVlm
 
@@ -295,6 +302,50 @@ async def rollback(
     )
 
 
+async def review_page(
+    session: AsyncSession, loop_id: str, queue: ReviewQueue, *, cursor: str | None, limit: int
+) -> ReviewPage:
+    """One page of a review queue of the loop (404 for a loop of another project)."""
+    run = await run_of(session, loop_id)
+    page = review.verify_page if queue == 'verify' else review.blind_page
+    return await page(session, run, cursor=cursor, limit=limit)
+
+
+async def decide_review(
+    session: AsyncSession, loop_id: str, body: ReviewDecisionBody
+) -> ReviewAnswer:
+    """Record a batch of review decisions; the accepted and corrected items are labelled."""
+    return await review.decide(session, await run_of(session, loop_id), body)
+
+
+async def metrics(session: AsyncSession, loop_id: str) -> AssistLoopMetrics:
+    """The loop's rates and what people's answers say about it (all from the loop's own rows)."""
+    run = await run_of(session, loop_id)
+    state = await state_of(session, run)
+    sums = await review.metric_sums(session, run)
+    totals, budget, audit = state.totals, state.budget, state.audit
+    got = compute_metrics(
+        items_propagated=totals.items_propagated if totals else 0,
+        items_direct=totals.items_direct if totals else 0,
+        crops_spent=budget.vlm.crops_spent if budget else 0,
+        wall_s=budget.wall_s if budget else 0.0,
+        audit_sampled=audit.sampled if audit else 0,
+        audit_agreed=audit.agreed if audit else 0,
+        review=sums,
+    )
+    return AssistLoopMetrics(
+        items_labeled=got.items_labeled,
+        labels_per_hour=got.labels_per_hour,
+        vlm_crops_per_labeled_item=got.vlm_crops_per_labeled_item,
+        audit_agreement=got.audit_agreement,
+        precision_vs_human=None
+        if got.precision_vs_human is None
+        else PrecisionVsHuman(**vars(got.precision_vs_human)),
+        review_minutes_per_100_labels=got.review_minutes_per_100_labels,
+        reviewed_items=got.reviewed_items,
+    )
+
+
 async def require_no_live_loop(session: AsyncSession) -> None:
     """The refresh hold: nothing may retrain the clusters under a live loop (409
     ``assist_loop_running``)."""
@@ -326,17 +377,20 @@ async def _live_loop_id(session: AsyncSession) -> str | None:
 __all__ = [
     'KIND',
     'cancel',
+    'decide_review',
     'dry_run_state',
     'edit_budget',
     'get_state',
     'limits_of',
     'list_states',
     'member_page',
+    'metrics',
     'node_page',
     'pause',
     'plan_of',
     'require_no_live_loop',
     'resume',
+    'review_page',
     'rollback',
     'run_of',
     'start_loop',

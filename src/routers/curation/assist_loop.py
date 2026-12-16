@@ -4,7 +4,8 @@
 samples each cluster, asks the VLM, propagates a class to a cluster that passes its
 statistical gate and splits one that does not. The routes only adapt HTTP; the rules (the
 plan, the pins, one loop per project, the lock rule, rollback) live in
-:mod:`src.services.curation.assist_loop`. Nothing here writes a label except ``rollback``.
+:mod:`src.services.curation.assist_loop`. Nothing here writes a label except ``rollback`` and the review decisions (a person's accept or
+correction, one recorded label operation).
 """
 
 from typing import Annotated
@@ -13,11 +14,13 @@ from fastapi import Query
 
 from src.core.db_session import DbSessionDep
 from src.core.job_start_key import IdempotencyKeyHeader
+from src.domain.assist_loop_review import ReviewQueue
 from src.routers.curation._common import router
 from src.routers.curation._cursor_params import CursorQ, cursor_refused
 from src.schemas.curation.assist_loop import (
     AssistLoopBudgetEdit,
     AssistLoopList,
+    AssistLoopMetrics,
     AssistLoopRequest,
     AssistLoopState,
     LoopDecision,
@@ -25,6 +28,9 @@ from src.schemas.curation.assist_loop import (
     LoopNodePage,
     LoopRollbackRequest,
     LoopRollbackResponse,
+    ReviewAnswer,
+    ReviewDecisionBody,
+    ReviewPage,
 )
 from src.services.curation.assist_loop import service
 from src.services.curation.assist_loop.prepare import prepare_loop
@@ -150,3 +156,41 @@ async def rollback_assist_loop(
     operation whose opinion rows are deleted. A dry run (the default) counts. 409 `assist_loop_running` while the loop is live:
     cancel or pause it first."""
     return await service.rollback(session, loop_id, body or LoopRollbackRequest())
+
+
+@router.get('/assist/loops/{loop_id}/review', response_model=ReviewPage)
+async def get_assist_loop_review(
+    loop_id: str,
+    session: DbSessionDep,
+    queue: Annotated[ReviewQueue, Query(description='`verify` or `blind_audit`.')],
+    cursor: CursorQ = None,
+    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+) -> ReviewPage:
+    """A page of the labels the loop wrote, for a person to check. `verify` shows each label with
+    its class, grouped by class (the class with the largest propagated node first), with a seeded
+    5 % random share mixed in; `blind_audit` is a seeded sample of at least 30 labels (about 1 %)
+    that never shows the class. Each item carries the `served_at` to send back with its decision.
+    A labelled item that a person has since decided, or whose class a person owns, is not served."""
+    try:
+        return await service.review_page(session, loop_id, queue, cursor=cursor, limit=limit)
+    except CursorError as exc:
+        raise cursor_refused(exc) from exc
+
+
+@router.post('/assist/loops/{loop_id}/review', response_model=ReviewAnswer)
+async def decide_assist_loop_review(
+    loop_id: str, body: ReviewDecisionBody, session: DbSessionDep
+) -> ReviewAnswer:
+    """Record 1 to 200 review decisions. Accepted and corrected items are written as one label
+    operation (undo it with `POST /label_ops/{op_id}/undo`); an item whose class a person, a
+    validated import or the holdout owns is refused per item with `item_locked` and not touched.
+    A decision repeated for the same item and queue answers the stored one (`repeated`)."""
+    return await service.decide_review(session, loop_id, body)
+
+
+@router.get('/assist/loops/{loop_id}/metrics', response_model=AssistLoopMetrics)
+async def get_assist_loop_metrics(loop_id: str, session: DbSessionDep) -> AssistLoopMetrics:
+    """What the loop achieved: labels per hour, VLM crops per label, its audit agreement and, from
+    people's answers, its precision against a person (blind audit only) and the review minutes per
+    100 labels."""
+    return await service.metrics(session, loop_id)

@@ -69,6 +69,7 @@ POSTGRES_BACKED_PREFIXES: tuple[str, ...] = (
 # 422 and prove nothing about the route. The cell key is `z/x/y`.
 READ_QUERIES: dict[tuple[str, str], dict[str, dict[str, str]]] = {
     ('GET', '/map/cells'): {'params': {'zoom': '4'}},
+    ('GET', '/assist/loops/{loop_id}/review'): {'params': {'queue': 'verify'}},
 }
 
 # Reads that name an item of the record (a 32-hex wire id, ``crop_wire_id``), and which one: item 4
@@ -131,6 +132,8 @@ SLUG_QUERIES: dict[tuple[str, str], Callable[[str], dict[str, dict[str, str]]]] 
 PG_ROW_IDS: dict[tuple[str, str], dict[str, str]] = {
     ('GET', '/assist/loops/{loop_id}'): {'loop_id': 'loop_id'},
     ('GET', '/assist/loops/{loop_id}/nodes'): {'loop_id': 'loop_id'},
+    ('GET', '/assist/loops/{loop_id}/review'): {'loop_id': 'loop_id'},
+    ('GET', '/assist/loops/{loop_id}/metrics'): {'loop_id': 'loop_id'},
     ('GET', '/assist/loops/{loop_id}/nodes/{node_path}/members'): {
         'loop_id': 'loop_id',
         'node_path': 'loop_node_path',
@@ -425,6 +428,7 @@ UNSEEDED_WRITES: dict[tuple[str, str], str] = {
     ('POST', '/jobs/{job_id}/retry'): _NO_SUCH_ROW,
     ('PUT', '/clusters/activation'): _NO_SUCH_ROW,
     ('POST', '/assist/loops/{loop_id}/pause'): _NO_SUCH_ROW,
+    ('POST', '/assist/loops/{loop_id}/review'): _NO_SUCH_ROW,
     ('PATCH', '/assist/loops/{loop_id}/budget'): _NO_SUCH_ROW,
     ('POST', '/pipeline/auto_label'): (
         'the synchronous run with its defaults (no embed-missing, no VLM stage) over fully '
