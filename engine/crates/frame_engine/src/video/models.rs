@@ -11,6 +11,8 @@ pub struct DetectorFacts {
     pub input_size: u32,
     /// The class names in index order (empty for the face detector).
     pub labels: Vec<String>,
+    /// The version folder the facts were read from.
+    pub version: PathBuf,
 }
 
 /// Why a detector's facts could not be read.
@@ -88,6 +90,7 @@ pub fn object_detector(root: &Path, name: &str) -> Result<DetectorFacts, ModelFa
     Ok(DetectorFacts {
         input_size: square(h, w, name)?,
         labels: manifest.class_names,
+        version: folder,
     })
 }
 
@@ -109,6 +112,7 @@ pub fn face_detector(root: &Path, name: &str) -> Result<DetectorFacts, ModelFact
     Ok(DetectorFacts {
         input_size: square(*h, *w, name)?,
         labels: Vec::new(),
+        version: folder,
     })
 }
 

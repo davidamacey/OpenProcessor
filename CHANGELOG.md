@@ -149,6 +149,7 @@ This section is the content of 0.8.0 so far: the GPU work moves from NVIDIA Trit
 
 ### Fixed
 
+- **The video engine's detector list no longer fills up for good, and a re-uploaded detector is read again.** The engine holds at most eight video detectors; a name whose model the engine has unloaded gives its place to a new one (all eight serving still refuses the ninth with `too_many_detectors`, and the default is never dropped), and a detector uploaded again with other class names or input size is served with its newest version's, not the first one read.
 - **The two VLM vocabulary routes no longer serve an old state when the config store cannot be read.** `GET /regions/vocabulary` and `GET /config/vocabulary` answer 503 `config_store_unavailable` (logged) instead of swallowing the failure and showing the previous VLM endpoints as current.
 - **Project stats say "unknown" for bytes they cannot read.** `stats.disk.exports_bytes` and `uploads_bytes` are `null`, not 0, when a folder cannot be read, and that answer is not cached.
 - **An unreadable worker heartbeat counts as busy.** The delete and archive check no longer reads a project as idle when a fresh detection-worker liveness file cannot be read or parsed; a file nobody wrote for a heartbeat window is still stale, and one that vanished between the listing and the read is skipped.
