@@ -12,7 +12,7 @@ and lives in the same repository (`frontend/`). It runs as the `cropwright` prof
 OpenProcessor's own compose project, on the project's network, so there is no separate
 network, image repository or `.env` to set up. Install or start OpenProcessor first
 (see [Getting started](../../getting-started/quick-start.mdx)); the API prefix is
-`OP_API_PREFIX=/curation` by default.
+the fixed `/curation`.
 
 ## 2. Configure it
 
@@ -22,7 +22,6 @@ the stack:
 | Variable             | Meaning                                                                           | Default                          |
 | -------------------- | --------------------------------------------------------------------------------- | -------------------------------- |
 | `API_UPSTREAM`       | Where nginx proxies API calls, by service name over the compose network          | `http://op-api:8000`             |
-| `PUBLIC_API_PREFIX`  | Must equal the backend's own `OP_API_PREFIX`                                      | `/curation`                      |
 | `OP_CROPWRIGHT_PORT`    | Host port to publish                                                              | `5184`                           |
 | `OP_UI_BIND_ADDRESS` | Address the Cropwright port (and the monitoring UIs) is published on              | `OP_BIND_ADDRESS`, then loopback |
 
@@ -54,7 +53,7 @@ For frontend development see
 
 ## 4. Verify the connection
 
-- Look at the top-bar status chip — it polls `{PUBLIC_API_PREFIX}/health`
+- Look at the top-bar status chip — it polls `/curation/health`
   and turns green when the backend answers.
 - Or from a shell:
 

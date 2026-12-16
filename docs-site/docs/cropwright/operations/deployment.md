@@ -16,7 +16,7 @@ served by nginx.
   elsewhere to host the docs yourself; if the docs container is down, only `/OpenProcessor/`
   answers 502.
 - **One compose project**: the `cropwright` service is part of the OpenProcessor compose project
-  and shares its network, so nginx proxies `PUBLIC_API_PREFIX/*` to the API by service name
+  and shares its network, so nginx proxies `/curation/*` to the API by service name
   (`op-api`) — no CORS, and the browser never sees the backend's real hostname.
 - **No database, no persistent volumes**: Cropwright itself is stateless.
   Everything it shows comes from the backend on each request.
@@ -39,7 +39,7 @@ for the operator view.
 
 ## Reverse proxy behavior
 
-nginx proxies `PUBLIC_API_PREFIX/*` to `API_UPSTREAM`, with three
+nginx proxies `/curation/*` to `API_UPSTREAM`, with three
 differences worth knowing when you put another proxy in front:
 
 - The general API location has a 120 s read timeout.

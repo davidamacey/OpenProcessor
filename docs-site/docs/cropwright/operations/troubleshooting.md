@@ -12,8 +12,6 @@ A healthy API shows nothing in the top bar. When it does not answer, a red link 
 lists the services (the database, the task queue, the inference server, the library store, the
 models, faces and disk space, and the labeling model) with the reason the API gave for each.
 
-- Confirm `PUBLIC_API_PREFIX` matches the backend's own `OP_API_PREFIX`
-  exactly.
 - Confirm `API_UPSTREAM` resolves — the `cropwright` service must be in the
   same compose project as the API (`docker compose -p <project> ps`).
 - `curl http://localhost:<OP_CROPWRIGHT_PORT>/curation/health` (swap in your

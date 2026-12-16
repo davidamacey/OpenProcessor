@@ -11,7 +11,7 @@ Everything is served by one FastAPI service on port **4603** (host port
 | Surface | Prefix | Contract |
 |---|---|---|
 | [Core inference and search](./core.mdx) | `/detect`, `/faces`, `/persons`, `/embed`, `/search`, `/ingest`, `/analyze`, `/ocr`, `/query`, `/models` | FastAPI's live schema at `/docs` and `/openapi.json` |
-| [Curation](./curation.mdx) (experimental) | `/curation` (`OP_API_PREFIX`); data routes are `/curation/projects/{project}/...` | `contracts/openapi/curation.json` (generated) and `docs/design/curation_api_contract.md` (hand-written) |
+| [Curation](./curation.mdx) (experimental) | `/curation`; data routes are `/curation/projects/{project}/...` | `contracts/openapi/curation.json` (generated) and `docs/design/curation_api_contract.md` (hand-written) |
 
 Health and metrics routes (`/`, `/live`, `/ready`,
 `/health/pe_text`, `/metrics`) sit at the root

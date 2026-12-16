@@ -22,7 +22,7 @@ as data. See the [architecture diagrams](./architecture-diagrams.mdx) for the fu
 ## One API prefix, one proxy
 
 The browser only ever talks to Cropwright's own nginx origin. nginx proxies
-everything under one path prefix (`PUBLIC_API_PREFIX`, default `/curation`)
+everything under one path prefix (`/curation`, fixed)
 to the OpenProcessor API container by Docker network name — no CORS, and no
 backend hostname is ever exposed to the browser.
 

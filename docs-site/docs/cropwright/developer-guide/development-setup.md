@@ -12,7 +12,7 @@ npm run dev              # http://localhost:5173
 ```
 
 A running OpenProcessor backend (PostgreSQL + the curation API, served
-under `PUBLIC_API_PREFIX`) is required for the app to do anything useful —
+under `/curation`) is required for the app to do anything useful —
 there is no local database or mock-data mode.
 
 ## Building the Docker image from source

@@ -35,7 +35,7 @@
   ],
   "cards": [
     { "dot": "cyan", "title": "Cropwright owns no database", "items": ["Every read/write goes through the OpenProcessor API's one prefix (default /curation); each project is served under it", "nginx re-resolves the upstream via Docker's embedded DNS every 10s so a backend restart never pins a stale IP"] },
-    { "dot": "rose", "title": "One prefix, substituted at container start", "items": ["PUBLIC_API_PREFIX must equal the API's own OP_API_PREFIX — the API builds some URLs (region thumbnails) from its own prefix", "API_UPSTREAM (default http://op-api:8000) is a Docker container name on the shared network, not a public host"] },
+    { "dot": "rose", "title": "One fixed prefix", "items": ["The API prefix is the constant /curation in the API, the web app and the nginx edge; no setting changes it", "API_UPSTREAM (default http://op-api:8000) is a Docker container name on the shared network, not a public host"] },
     { "dot": "emerald", "title": "No request authentication (owner decision)", "items": ["Every write — label, discard, export, train, ingest — is reachable by anyone who can reach the nginx origin", "Deploy on a trusted LAN/VPN only, never the public internet, until the backend adds opt-in auth"] }
   ]
 }
