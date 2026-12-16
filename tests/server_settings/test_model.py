@@ -6,6 +6,16 @@ from __future__ import annotations
 import pytest
 from pydantic import BaseModel, ValidationError
 
+from src.config.accounts import (
+    DEFAULT_OIDC_ADMIN_GROUP,
+    DEFAULT_OIDC_BUTTON_TEXT,
+    DEFAULT_OIDC_SCOPES,
+    AccountSettings,
+)
+from src.config.curation import CurationConfig
+from src.config.env import env_names_with_prefix
+from src.config.media import DEFAULT_TRANSCODE, MediaSettings
+from src.config.phone import hints_enabled, title_drafts_enabled
 from src.config.smtp import DEFAULT_PORTS
 from src.domain.access import (
     PASSWORD_MIN_LENGTH_CEILING,
@@ -32,22 +42,33 @@ def _fields(error: ValidationError) -> set[str]:
     return {'.'.join(str(p) for p in e['loc']) for e in error.errors()}
 
 
-def test_every_default_is_the_one_the_environment_reader_had() -> None:
+def test_every_default_is_the_one_the_environment_reader_had(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Read from the config the readers still use, with no ``OP_*`` variable set, so the two cannot drift."""
+    for name in env_names_with_prefix('OP_'):
+        monkeypatch.delenv(name)
+    accounts = AccountSettings.from_env()
     settings = ServerSettings()
-    assert settings.sign_in.password_sign_in is True
-    assert settings.sign_in.password_min_length == PASSWORD_MIN_LENGTH_DEFAULT == 8
-    assert settings.sign_in.oidc_scopes == ('openid', 'email', 'profile')
-    assert settings.sign_in.oidc_auto_create is True
-    assert settings.sign_in.oidc_allow_http is False
-    assert settings.sign_in.oidc_admin_group == 'openprocessor-admin'
-    assert settings.sign_in.oidc_button_text == 'Sign in with single sign-on'
-    assert settings.email.host is None
+    sign_in = settings.sign_in
+    assert sign_in.password_sign_in is accounts.password_sign_in
+    assert (
+        sign_in.password_min_length == accounts.password_min_length == PASSWORD_MIN_LENGTH_DEFAULT
+    )
+    assert sign_in.oidc_scopes == accounts.oidc_scopes == DEFAULT_OIDC_SCOPES
+    assert sign_in.oidc_auto_create is accounts.oidc_auto_create
+    assert sign_in.oidc_allow_http is accounts.oidc_allow_http
+    assert sign_in.oidc_admin_group == accounts.oidc_admin_group == DEFAULT_OIDC_ADMIN_GROUP
+    assert sign_in.oidc_button_text == accounts.oidc_button_text == DEFAULT_OIDC_BUTTON_TEXT
+    assert (sign_in.oidc_issuer, sign_in.oidc_client_id) == (None, None)
+    assert settings.email == EmailSettings()
     assert settings.email.security == 'starttls'
-    assert settings.email.port is None
-    assert DEFAULT_PORTS['starttls'] == 587
-    assert (settings.phones.hints, settings.phones.title_drafts) == (True, True)
-    assert settings.videos.transcode == 'nvenc'
-    assert settings.exports.keep_last == 5
+    assert (settings.phones.hints, settings.phones.title_drafts) == (
+        hints_enabled(),
+        title_drafts_enabled(),
+    )
+    assert settings.videos.transcode == MediaSettings.from_env().transcode == DEFAULT_TRANSCODE
+    assert settings.exports.keep_last == CurationConfig().export_keep_last
 
 
 @pytest.mark.parametrize('length', [PASSWORD_MIN_LENGTH_FLOOR - 1, PASSWORD_MIN_LENGTH_CEILING + 1])

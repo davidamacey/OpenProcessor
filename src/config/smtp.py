@@ -73,11 +73,11 @@ class SmtpSettings:
                     HOST_VAR, '', f'must be set, or {stray} cleared: a mail account needs a host'
                 )
             return None
-        if any(c in host for c in ' \t\r\n/@'):
+        if not is_plain_host(host):
             raise EnvError(HOST_VAR, host, 'must be a host name or address, nothing else')
         security = env_choice(SECURITY_VAR, SECURITY_CHOICES, 'starttls')
         sender = env_optional_str(FROM_VAR)
-        if sender is None or not _is_address(sender):
+        if sender is None or not is_address(sender):
             raise EnvError(
                 FROM_VAR, sender or '', 'must be the sender address, such as photos@example.test'
             )
@@ -113,7 +113,13 @@ class SmtpSettings:
         return text
 
 
-def _is_address(value: str) -> bool:
+def is_plain_host(value: str) -> bool:
+    """Whether ``value`` is a host name or address and nothing else (no space, path or user part)."""
+    return not any(c in value for c in ' \t\r\n/@')
+
+
+def is_address(value: str) -> bool:
+    """Whether ``value`` is a sender address such as ``photos@example.test`` (``Name <a@b>`` too)."""
     if any(c in value for c in '\r\n'):
         return False
     _, address = parseaddr(value)

@@ -13,12 +13,16 @@ provider's client secret stay files.
 
 from __future__ import annotations
 
-from email.utils import parseaddr
 from typing import Annotated, Any, Final, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from src.config.smtp import literal_host_is_private
+from src.config.accounts import (
+    DEFAULT_OIDC_ADMIN_GROUP,
+    DEFAULT_OIDC_BUTTON_TEXT,
+    DEFAULT_OIDC_SCOPES,
+)
+from src.config.smtp import is_address, is_plain_host, literal_host_is_private
 from src.domain.access import (
     PASSWORD_MIN_LENGTH_CEILING,
     PASSWORD_MIN_LENGTH_DEFAULT,
@@ -29,9 +33,6 @@ from src.schemas.curation.accounts import LabelledChoice
 
 SECTIONS: Final = ('sign_in', 'email', 'phones', 'videos', 'exports')
 """The sections, in the order the screen shows them."""
-DEFAULT_OIDC_SCOPES: Final = ('openid', 'email', 'profile')
-DEFAULT_OIDC_BUTTON_TEXT: Final = 'Sign in with single sign-on'
-DEFAULT_OIDC_ADMIN_GROUP: Final = 'openprocessor-admin'
 DEFAULT_EXPORT_KEEP_LAST: Final = 5
 MAX_TEXT: Final = 256
 """The longest free text of a setting (an address, a claim name, a button's words)."""
@@ -121,7 +122,7 @@ class _EmailFields(_Section):
     @field_validator('host')
     @classmethod
     def _is_a_host(cls, value: str | None) -> str | None:
-        if value is not None and any(c in value for c in ' \t\r\n/@'):
+        if value is not None and not is_plain_host(value):
             raise ValueError('must be a host name or address, nothing else')
         return value
 
@@ -130,8 +131,7 @@ class _EmailFields(_Section):
     def _is_an_address(cls, value: str | None) -> str | None:
         if value is None:
             return None
-        local, _, domain = parseaddr(value)[1].partition('@')
-        if any(c in value for c in '\r\n') or not (local and domain):
+        if not is_address(value):
             raise ValueError('must be the sender address, such as photos@example.test')
         return value
 
@@ -276,9 +276,6 @@ class ServerSettingsPatch(BaseModel):
 
 __all__ = [
     'DEFAULT_EXPORT_KEEP_LAST',
-    'DEFAULT_OIDC_ADMIN_GROUP',
-    'DEFAULT_OIDC_BUTTON_TEXT',
-    'DEFAULT_OIDC_SCOPES',
     'SECTIONS',
     'EmailChange',
     'EmailSettings',

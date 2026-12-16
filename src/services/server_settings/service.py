@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Final
 
+from src.config.accounts import DEFAULT_OIDC_SCOPES
 from src.db.repos import server_settings as repo
 from src.db.repos.config_base import RevisionConflictError
 from src.domain.server_settings_words import (
@@ -14,7 +15,6 @@ from src.domain.server_settings_words import (
 )
 from src.schemas.curation.accounts import LabelledChoice
 from src.schemas.curation.admin_settings import (
-    DEFAULT_OIDC_SCOPES,
     SECTIONS,
     IntBounds,
     SectionWords,
