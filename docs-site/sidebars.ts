@@ -105,7 +105,7 @@ const sidebars: SidebarsConfig = {
     {
       type: 'category',
       label: 'Configuration',
-      items: ['configuration/basic', 'configuration/advanced', 'configuration/environment-reference'],
+      items: ['configuration/basic', 'configuration/environment-reference'],
     },
     {
       type: 'category',

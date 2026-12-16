@@ -112,7 +112,7 @@ service = "api"
 name = "OP_CROPWRIGHT_BIND_ADDRESS"
 class = "A"
 group = "Network"
-default = "OP_BIND_ADDRESS"
+default = "follows OP_BIND_ADDRESS"
 summary = "Address the web app publishes on (a LAN address opens only the web app)."
 detail = """
 Cropwright (the labeling web UI, compose profile `cropwright`) has its own publish address and host port.
@@ -142,6 +142,7 @@ service = "api"
 [[setting]]
 name = "API_PORT"
 class = "A"
+active = true
 group = "Network"
 default = "4603"
 summary = "Host port of the API."
@@ -162,6 +163,7 @@ service = "api"
 [[setting]]
 name = "PHONE_UPLOAD_PORT"
 class = "A"
+active = true
 group = "Network"
 default = "4617"
 summary = "Host port of the phone upload service."
@@ -176,6 +178,7 @@ service = "api"
 [[setting]]
 name = "FRAME_ENGINE_GPU_ID"
 class = "A"
+active = true
 group = "GPUs"
 default = "0"
 summary = "GPU (nvidia-smi index) that decodes photos and runs the models; 0,2 adds encoder cards."
@@ -190,6 +193,7 @@ service = "api"
 [[setting]]
 name = "API_GPU_ID"
 class = "A"
+active = true
 group = "GPUs"
 default = "0"
 summary = "GPU of the API, the model export and the probe worker."
@@ -203,6 +207,7 @@ service = "compose"
 [[setting]]
 name = "MEDIA_GPU_ID"
 class = "A"
+active = true
 group = "GPUs"
 default = "0"
 summary = "GPU of the video transcode, remux and render workers."
@@ -216,6 +221,7 @@ service = "compose"
 [[setting]]
 name = "SEGMENTER_GPU_ID"
 class = "A"
+active = true
 group = "GPUs"
 default = "0"
 summary = "GPU of the segmenter (tier segmenter)."

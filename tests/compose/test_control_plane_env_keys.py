@@ -1,4 +1,4 @@
-"""The compose- and CLI-read control-plane settings are documented in env.template (advanced tier)."""
+"""The compose- and CLI-read control-plane settings are catalog rows with the default compose uses."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ import re
 
 import pytest
 
-from compose._helpers import COMPOSE_PATH, REPO_ROOT
+from compose._helpers import COMPOSE_PATH, catalog_rows
 
 
 KEYS = {
@@ -29,16 +29,15 @@ KEYS = {
     'OP_UID': '1000',
     'OP_GID': '1000',
 }
-TEMPLATE = (REPO_ROOT / 'env.template').read_text()
 
 
 @pytest.mark.parametrize(('key', 'default'), sorted(KEYS.items()))
-def test_each_key_has_a_template_line_with_the_documented_default(key: str, default: str) -> None:
-    assert re.search(rf'^#? ?{key}={re.escape(default)}$', TEMPLATE, re.MULTILINE), key
+def test_each_key_is_a_catalog_row_with_the_documented_default(key: str, default: str) -> None:
+    assert catalog_rows()[key]['default'] == default
 
 
-def test_every_compose_default_matches_the_template_default() -> None:
+def test_every_compose_default_matches_the_catalog_default() -> None:
     compose = COMPOSE_PATH.read_text()
     for key, default in KEYS.items():
         for found in re.findall(rf'\$\{{{key}:-([^}}]*)\}}', compose):
-            assert found == default, f'{key}: compose {found!r} vs template {default!r}'
+            assert found == default, f'{key}: compose {found!r} vs catalog {default!r}'

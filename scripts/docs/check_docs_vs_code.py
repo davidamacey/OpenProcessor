@@ -492,7 +492,9 @@ def check_env_names() -> list[str]:
     ``env``."""
     parts = [
         _env_corpus(),
-        (REPO_ROOT / 'env.template').read_text(encoding='utf-8', errors='replace'),
+        (REPO_ROOT / 'src' / 'config' / 'env_catalog.toml').read_text(
+            encoding='utf-8', errors='replace'
+        ),
     ]
     for root in _NAME_EXTRA_ROOTS:
         base = REPO_ROOT / root

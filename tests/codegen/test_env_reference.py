@@ -30,6 +30,7 @@ def _row(name: str, **extra: str) -> str:
 def scratch(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """A catalog file and generated outputs in a temp dir, so a test can edit them."""
     monkeypatch.setattr(generator, 'PAGE', tmp_path / 'page.mdx')
+    monkeypatch.setattr(generator, 'TEMPLATE', tmp_path / 'env.template')
     monkeypatch.setattr(generator, 'MANAGED_KEYS', tmp_path / 'managed.sh')
     return tmp_path / 'catalog.toml'
 
@@ -144,3 +145,24 @@ def test_a_broken_catalog_writes_nothing(scratch: Path) -> None:
         generator.run(check_only=False, catalog_path=scratch)
     assert not generator.PAGE.exists()
     assert not generator.MANAGED_KEYS.exists()
+
+
+def test_the_template_holds_class_a_only_and_an_active_row_sets_its_value() -> None:
+    text = generator.render_template(
+        generator.parse(
+            _row('OP_A', **{'class': 'A', 'kind': '', 'default': '5', 'active': ''}).replace(
+                'active = ""\n', 'active = true\n'
+            )
+            + _row('OP_SENTENCE', **{'class': 'A', 'kind': '', 'default': 'the host size'})
+            + _row('OP_B')
+        )
+    )
+    assert '\nOP_A=5\n' in text
+    assert '# OP_SENTENCE=\n' in text
+    assert 'Default: the host size.' in text
+    assert 'OP_B' not in text
+
+
+def test_active_is_only_for_class_a() -> None:
+    with pytest.raises(generator.CatalogError, match='only class A'):
+        generator.parse(_row('OP_B').replace('service', 'active = true\nservice'))
