@@ -186,6 +186,36 @@ _retired_env_prefixed() {
     awk -v p="$2" '{ i = index($0, "=") } i > 1 && index(substr($0, 1, i - 1), p) == 1 { print substr($0, 1, i - 1) }' "$1" | sort -u
 }
 
+# _retired_env_load_names FILE: read the names FILE assigns once, into _RETIRED_ENV_NAMES (key "n:NAME"), for the
+# read-only checks that ask about many names (one pass, no process per name). The file must not change while the
+# table is used; the functions that rewrite a file keep asking _retired_env_has.
+declare -gA _RETIRED_ENV_NAMES=()
+_retired_env_load_names() {
+    local line
+    _RETIRED_ENV_NAMES=()
+    while IFS= read -r line || [[ -n "$line" ]]; do
+        [[ "$line" == *=* && -n "${line%%=*}" ]] && _RETIRED_ENV_NAMES["n:${line%%=*}"]=1
+    done < "$1"
+    return 0
+}
+
+# _retired_env_loaded_has NAME: the loaded file assigns NAME (same answer as _retired_env_has)
+_retired_env_loaded_has() {
+    [[ -n "${_RETIRED_ENV_NAMES["n:${1}"]+set}" ]]
+}
+
+# _retired_env_loaded_prefixed PREFIX: the loaded names that start with PREFIX, one per line, sorted
+# (same answer as _retired_env_prefixed).
+_retired_env_loaded_prefixed() {
+    local key
+    local -a hits=()
+    for key in "${!_RETIRED_ENV_NAMES[@]}"; do
+        [[ "${key#n:}" == "$1"* ]] && hits+=("${key#n:}")
+    done
+    if ((${#hits[@]} > 0)); then printf '%s\n' "${hits[@]}" | sort -u; fi
+    return 0
+}
+
 _retired_env_has() { # FILE NAME: the file assigns NAME (a commented line does not)
     awk -v k="$2" '{ i = index($0, "=") } i > 1 && substr($0, 1, i - 1) == k { f = 1 } END { exit !f }' "$1"
 }
@@ -280,20 +310,21 @@ _retired_env_move_secret() {
 _retired_env_migrate_file() {
     local file="$1" root="$2" dry="$3" entry old new name rest need=0 tmp
     [[ -f "$file" ]] || return 0
+    _retired_env_load_names "$file"
     for entry in "${RETIRED_RENAMED_ENV[@]}"; do
-        _retired_env_has "$file" "${entry%%|*}" && need=1
+        _retired_env_loaded_has "${entry%%|*}" && need=1
     done
     for name in "${RETIRED_STRIPPED_ENV[@]}"; do
-        _retired_env_has "$file" "$name" && need=1
+        _retired_env_loaded_has "$name" && need=1
     done
     for entry in "${RETIRED_FIXED_ENV[@]}"; do
-        _retired_env_is_fixed "$file" "${entry%%|*}" && need=1
+        _retired_env_loaded_has "${entry%%|*}" && _retired_env_is_fixed "$file" "${entry%%|*}" && need=1
     done
     for entry in ${RETIRED_MOVED_ENV[@]+"${RETIRED_MOVED_ENV[@]}"} ${RETIRED_SECRET_ENV[@]+"${RETIRED_SECRET_ENV[@]}"}; do
-        _retired_env_has "$file" "${entry%%|*}" && need=1
+        _retired_env_loaded_has "${entry%%|*}" && need=1
     done
     for entry in ${RETIRED_MOVED_ENV_PREFIXES[@]+"${RETIRED_MOVED_ENV_PREFIXES[@]}"}; do
-        [[ -n "$(_retired_env_prefixed "$file" "${entry%%|*}")" ]] && need=1
+        [[ -n "$(_retired_env_loaded_prefixed "${entry%%|*}")" ]] && need=1
     done
     ((need == 1)) || return 0
     if [[ "$dry" == --dry-run ]]; then
@@ -379,10 +410,11 @@ migrate_retired_env() {
 _refuse_retired_env_in() {
     local file="$1" skip="$2" name entry found=0
     [[ -f "$file" ]] || return 0
+    _retired_env_load_names "$file"
     for entry in "${RETIRED_RENAMED_ENV[@]}"; do
         name="${entry%%|*}"
         [[ "$skip" == --migratable-ok ]] && continue
-        if _retired_env_has "$file" "$name"; then
+        if _retired_env_loaded_has "$name"; then
             echo "[ERROR] ${name} was renamed to ${entry#*|}: update ${file}, or run ./openprocessor upgrade" >&2
             found=1
         fi
@@ -392,10 +424,10 @@ _refuse_retired_env_in() {
         if [[ "$skip" == --migratable-ok && " ${RETIRED_STRIPPED_ENV[*]} " == *" ${name} "* ]]; then
             continue
         fi
-        if [[ "$skip" == --migratable-ok ]] && _retired_env_is_fixed "$file" "$name"; then
+        if [[ "$skip" == --migratable-ok ]] && _retired_env_loaded_has "$name" && _retired_env_is_fixed "$file" "$name"; then
             continue
         fi
-        if awk -v k="$name" '{ i = index($0, "=") } i > 1 && substr($0, 1, i - 1) == k { f = 1 } END { exit !f }' "$file"; then
+        if _retired_env_loaded_has "$name"; then
             echo "[ERROR] ${name} was removed: ${entry#*|}; delete the line from ${file}" >&2
             found=1
         fi
@@ -403,7 +435,7 @@ _refuse_retired_env_in() {
     for entry in ${RETIRED_MOVED_ENV[@]+"${RETIRED_MOVED_ENV[@]}"}; do
         name="${entry%%|*}"
         [[ "$skip" == --migratable-ok ]] && continue
-        if _retired_env_has "$file" "$name"; then
+        if _retired_env_loaded_has "$name"; then
             echo "[ERROR] ${name} now lives in ${entry#*|}: delete the line from ${file}, or run ./openprocessor upgrade, which imports your value" >&2
             found=1
         fi
@@ -414,12 +446,12 @@ _refuse_retired_env_in() {
             [[ -n "$name" ]] || continue
             echo "[ERROR] ${name} now lives in ${entry#*|}: delete the line from ${file}, or run ./openprocessor upgrade, which imports your value" >&2
             found=1
-        done < <(_retired_env_prefixed "$file" "${entry%%|*}")
+        done < <(_retired_env_loaded_prefixed "${entry%%|*}")
     done
     for entry in ${RETIRED_SECRET_ENV[@]+"${RETIRED_SECRET_ENV[@]}"}; do
         name="${entry%%|*}"
         [[ "$skip" == --migratable-ok ]] && continue
-        if _retired_env_has "$file" "$name"; then
+        if _retired_env_loaded_has "$name"; then
             echo "[ERROR] ${name} is now a secret file (${entry#*|}): delete the line from ${file}, or run ./openprocessor upgrade" >&2
             found=1
         fi
