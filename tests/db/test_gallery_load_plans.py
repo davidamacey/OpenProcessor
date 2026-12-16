@@ -99,8 +99,8 @@ def _project_album_members(conn: Any, gallery: seed.Gallery) -> None:
     conn.execute('VACUUM ANALYZE membership_state')
 
 
-def _seed(conn: psycopg.Connection) -> dict[str, Any]:
-    gallery = seed.seed_gallery(conn)
+def _extras(conn: psycopg.Connection, handle: dict[str, Any]) -> dict[str, Any]:
+    gallery = seed.gallery_from_handle(handle)
     _project_album_members(conn, gallery)
     return {
         'project': str(gallery.project),
@@ -110,7 +110,7 @@ def _seed(conn: psycopg.Connection) -> dict[str, Any]:
     }
 
 
-PG_SEED = Seed(_seed)
+PG_SEED = Seed(_extras, on=seed.GALLERY_SEED)
 
 
 @pytest.fixture(scope='module')

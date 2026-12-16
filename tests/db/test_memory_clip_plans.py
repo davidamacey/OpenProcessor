@@ -19,6 +19,7 @@ from src.db.repos import memory_clip_reads as reads
 pytestmark = pytest.mark.db
 
 planner = library_plans.planner  # the fixture that builds (or reads) the library of the gate
+PG_SEED = library_plans.PG_SEED  # the seed it reads: the cache hands the module its own copy
 KEYS = 500
 
 

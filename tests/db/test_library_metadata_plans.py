@@ -13,12 +13,13 @@ by design and are bounded by a statement timeout instead.
 from __future__ import annotations
 
 import datetime as dt
-from typing import Any
+import uuid
+from typing import TYPE_CHECKING, Any
 
 import _library_seed as seed
-import psycopg
 import pytest
-from _site_plan import capturing, check_captured, undone_session
+from _site_plan import capturing, check_captured, connect, undone_session
+from fixtures.seed_cache import Seed, seed_handle
 from sqlalchemy import text
 
 from src.db.repos import library_keywords, library_metadata, library_report
@@ -27,24 +28,34 @@ from src.domain.library_filter import LibraryFilterSpec
 from src.services.library import query
 
 
+if TYPE_CHECKING:
+    import psycopg
+
+
 pytestmark = [pytest.mark.db, pytest.mark.asyncio, pytest.mark.usefixtures('bound_async_engine')]
 
 LARGE = {'photos', 'photo_state', 'photo_capture', 'media_tracks', 'media_track_points'}
 
 
+def _extras(conn: psycopg.Connection, handle: dict[str, str]) -> dict[str, str]:
+    project = uuid.UUID(handle['project'])
+    conn.execute(
+        'INSERT INTO jobs (project_id, kind, queue, status, max_queue_wait, requested_by, finished_at) '
+        "SELECT %s, CASE WHEN n %% 3 = 0 THEN 'library_metadata_report' ELSE 'library_scan' END, "
+        "'library', 'completed', interval '1 hour', 'plan-test', now() FROM generate_series(1, 3000) n",
+        (project,),
+    )
+    conn.execute('ANALYZE jobs')
+    return handle
+
+
+PG_SEED = Seed(_extras, on=seed.LIBRARY_SEED)
+
+
 @pytest.fixture(scope='module')
 def library(pg):
-    with psycopg.connect(
-        pg.conninfo('super'), autocommit=True, cursor_factory=psycopg.ClientCursor
-    ) as conn:
-        project = seed.seed_library(conn)
-        conn.execute(
-            'INSERT INTO jobs (project_id, kind, queue, status, max_queue_wait, requested_by, finished_at) '
-            "SELECT %s, CASE WHEN n %% 3 = 0 THEN 'library_metadata_report' ELSE 'library_scan' END, "
-            "'library', 'completed', interval '1 hour', 'plan-test', now() FROM generate_series(1, 3000) n",
-            (project,),
-        )
-        conn.execute('ANALYZE jobs')
+    project = uuid.UUID(seed_handle(pg, PG_SEED)['project'])
+    with connect(pg) as conn:
         track = conn.execute(
             'SELECT track_key, track_id, start_utc FROM media_tracks WHERE project_id = %s '
             'ORDER BY track_key LIMIT 1',

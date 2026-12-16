@@ -12,12 +12,13 @@ from __future__ import annotations
 
 import datetime as dt
 import uuid
+from typing import TYPE_CHECKING
 
 import _library_query_seed as seed
-import psycopg
 import pytest
-from _site_plan import capturing, check_captured, undone_session
+from _site_plan import capturing, check_captured, connect, undone_session
 from _storage_seed import analyser
+from fixtures.seed_cache import Seed, seed_handle
 from test_memory_plans import LARGE, MEMBERS_OF_ENTITY
 
 from src.config.project_context import bind_project
@@ -27,6 +28,10 @@ from src.services.library.calendar.birthdays import BIRTHDAY
 from src.services.library.memories.eligibility import eligibility
 from src.services.projects.records import record_from_row
 from src.services.projects.store import get_row
+
+
+if TYPE_CHECKING:
+    import psycopg
 
 
 pytestmark = [pytest.mark.db, pytest.mark.asyncio, pytest.mark.usefixtures('bound_async_engine')]
@@ -41,112 +46,118 @@ ACCEPTED = 2_000
 THE_LARGE = LARGE | {'photo_places', 'calendar_events', 'calendar_matches'}
 
 
+def _extras(conn: psycopg.Connection, handle: dict[str, str]) -> dict[str, str]:
+    project = uuid.UUID(handle['project'])
+    gen = analyser(conn, 'memories', 'plan', '1')
+    with seed.seed.unchecked_loading(conn):
+        for kind, count in (('meaning', MEANINGS), ('person', PEOPLE), ('event', EVENTS)):
+            conn.execute(
+                'INSERT INTO entities (project_id, kind, analyser_id) '
+                'SELECT %s, %s, %s FROM generate_series(1, %s)',
+                (project, kind, gen, count),
+            )
+        conn.execute(
+            'INSERT INTO entity_state (entity_key, project_id, kind, name, name_key, state, '
+            'member_count, revision, updated_at) SELECT e.entity_key, e.project_id, e.kind, '
+            "'n' || e.entity_key, 'n' || e.entity_key, 'active', 300, 1, now() FROM entities e "
+            "WHERE e.project_id = %s AND e.kind IN ('meaning', 'person', 'event')",
+            (project,),
+        )
+        conn.execute(
+            'INSERT INTO membership_state (entity_key, project_id, subject_kind, subject_key, '
+            "source, weight) SELECT m.entity_key, p.project_id, 'photo', p.photo_key, 'machine', 0.5 "
+            'FROM photos p JOIN (SELECT e.entity_key, row_number() OVER (ORDER BY e.entity_key) - 1 '
+            "AS n FROM entities e WHERE e.project_id = %s AND e.kind = 'meaning') m "
+            'ON p.photo_key %% %s = m.n WHERE p.project_id = %s',
+            (project, MATCH_EVERY, project),
+        )
+        conn.execute(
+            'INSERT INTO faces (project_id, photo_key, face_id, analyser_id, bbox, landmarks, '
+            'det_score, side_px) SELECT project_id, photo_key, gen_random_uuid(), %s, '
+            "'{0.1,0.1,0.3,0.3}', array_fill(0.5::real, ARRAY[10]), 0.9, 80 FROM photos "
+            'WHERE project_id = %s AND photo_key %% 5 = 0',
+            (gen, project),
+        )
+        conn.execute(
+            'INSERT INTO face_state (face_key, project_id, person_entity_key, person_state) '
+            "SELECT f.face_key, f.project_id, p.entity_key, 'assigned' FROM faces f JOIN "
+            '(SELECT entity_key, row_number() OVER (ORDER BY entity_key) - 1 AS n FROM entities '
+            "WHERE project_id = %s AND kind = 'person') p ON f.face_key %% %s = p.n "
+            'WHERE f.project_id = %s',
+            (project, PEOPLE, project),
+        )
+        # The shared library seed already places its located photos; this plan wants a town on
+        # three photos in four, so it replaces those rows.
+        conn.execute('DELETE FROM photo_places WHERE project_id = %s', (project,))
+        conn.execute(
+            'INSERT INTO photo_places (photo_key, project_id, analyser_id, geonames_id, '
+            'country_code, admin1, locality) SELECT photo_key, project_id, %s, '
+            'CASE WHEN photo_key %% 4 <> 0 THEN 1000 + photo_key %% 50 END, '
+            "(ARRAY['PT','ES','FR','DE','CH','IT','GB'])[1 + photo_key %% 7], "
+            "(ARRAY['11','12','13'])[1 + photo_key %% 3], 'town' FROM photos WHERE project_id = %s",
+            (gen, project),
+        )
+        conn.execute(
+            'INSERT INTO event_details (entity_key, project_id, start_local, end_local, '
+            'photo_count, away_from_home, segmenter_version, analyser_id, place_label) '
+            "SELECT e.entity_key, e.project_id, TIMESTAMP '2020-01-01' + (e.entity_key %% 900) * "
+            "INTERVAL '1 day', TIMESTAMP '2020-01-01' + (e.entity_key %% 900) * INTERVAL '1 day' "
+            "+ INTERVAL '2 hours', 30, false, 'plan', %s, 'Sintra' FROM entities e "
+            "WHERE e.project_id = %s AND e.kind = 'event'",
+            (gen, project),
+        )
+        conn.execute(
+            'INSERT INTO calendar_accounts (project_id, provider, display_name, status) '
+            "VALUES (%s, 'ics_file', 'plan', 'active')",
+            (project,),
+        )
+        conn.execute(
+            'INSERT INTO calendar_sources (project_id, account_key, external_id, title, '
+            'time_zone, enabled) SELECT %s, (SELECT min(account_key) FROM calendar_accounts '
+            "WHERE project_id = %s), 'c-' || g, 't', 'UTC', true FROM generate_series(1, 5) g",
+            (project, project),
+        )
+        conn.execute(
+            'INSERT INTO calendar_events (project_id, source_key, external_id, summary, '
+            'start_date, time_zone, event_type, status, visibility, updated_at, '
+            'person_entity_key) SELECT %s, (SELECT min(source_key) FROM calendar_sources '
+            "WHERE project_id = %s) + mod(g, 5), 'e-' || g, 's', DATE '2019-01-01' + g, 'UTC', "
+            "CASE WHEN mod(g, 30) = 0 THEN %s ELSE 'default' END, 'confirmed', 'default', now(), "
+            'CASE WHEN mod(g, 30) = 0 THEN (SELECT min(entity_key) FROM entities WHERE '
+            "project_id = %s AND kind = 'person') + mod(g, %s) END FROM generate_series(1, %s) g",
+            (project, project, BIRTHDAY, project, PEOPLE, ENTRIES),
+        )
+        conn.execute(
+            'INSERT INTO calendar_matches (project_id, calendar_event_key, event_entity_key, '
+            'score, reasons, state) SELECT %s, c.calendar_event_key, (SELECT min(entity_key) '
+            "FROM entities WHERE project_id = %s AND kind = 'event') + mod(c.calendar_event_key, "
+            "%s), 0.8, '[]', 'accepted' FROM (SELECT calendar_event_key FROM calendar_events "
+            'WHERE project_id = %s ORDER BY calendar_event_key LIMIT %s) c',
+            (project, project, EVENTS, project, ACCEPTED),
+        )
+    seed.seed.vacuum(
+        conn,
+        'entities',
+        'entity_state',
+        'membership_state',
+        'faces',
+        'face_state',
+        'photo_places',
+        'event_details',
+        'calendar_events',
+        'calendar_matches',
+        'calendar_sources',
+    )
+    return handle
+
+
+PG_SEED = Seed(_extras, on=seed.LIBRARY_QUERY_SEED)
+
+
 @pytest.fixture(scope='module')
 def library(pg):
-    with psycopg.connect(
-        pg.conninfo('super'), autocommit=True, cursor_factory=psycopg.ClientCursor
-    ) as conn:
-        project = seed.seed_library_query(conn)
-        gen = analyser(conn, 'memories', 'plan', '1')
-        with seed.seed.unchecked_loading(conn):
-            for kind, count in (('meaning', MEANINGS), ('person', PEOPLE), ('event', EVENTS)):
-                conn.execute(
-                    'INSERT INTO entities (project_id, kind, analyser_id) '
-                    'SELECT %s, %s, %s FROM generate_series(1, %s)',
-                    (project, kind, gen, count),
-                )
-            conn.execute(
-                'INSERT INTO entity_state (entity_key, project_id, kind, name, name_key, state, '
-                'member_count, revision, updated_at) SELECT e.entity_key, e.project_id, e.kind, '
-                "'n' || e.entity_key, 'n' || e.entity_key, 'active', 300, 1, now() FROM entities e "
-                "WHERE e.project_id = %s AND e.kind IN ('meaning', 'person', 'event')",
-                (project,),
-            )
-            conn.execute(
-                'INSERT INTO membership_state (entity_key, project_id, subject_kind, subject_key, '
-                "source, weight) SELECT m.entity_key, p.project_id, 'photo', p.photo_key, 'machine', 0.5 "
-                'FROM photos p JOIN (SELECT e.entity_key, row_number() OVER (ORDER BY e.entity_key) - 1 '
-                "AS n FROM entities e WHERE e.project_id = %s AND e.kind = 'meaning') m "
-                'ON p.photo_key %% %s = m.n WHERE p.project_id = %s',
-                (project, MATCH_EVERY, project),
-            )
-            conn.execute(
-                'INSERT INTO faces (project_id, photo_key, face_id, analyser_id, bbox, landmarks, '
-                'det_score, side_px) SELECT project_id, photo_key, gen_random_uuid(), %s, '
-                "'{0.1,0.1,0.3,0.3}', array_fill(0.5::real, ARRAY[10]), 0.9, 80 FROM photos "
-                'WHERE project_id = %s AND photo_key %% 5 = 0',
-                (gen, project),
-            )
-            conn.execute(
-                'INSERT INTO face_state (face_key, project_id, person_entity_key, person_state) '
-                "SELECT f.face_key, f.project_id, p.entity_key, 'assigned' FROM faces f JOIN "
-                '(SELECT entity_key, row_number() OVER (ORDER BY entity_key) - 1 AS n FROM entities '
-                "WHERE project_id = %s AND kind = 'person') p ON f.face_key %% %s = p.n "
-                'WHERE f.project_id = %s',
-                (project, PEOPLE, project),
-            )
-            # The shared library seed already places its located photos; this plan wants a town on
-            # three photos in four, so it replaces those rows.
-            conn.execute('DELETE FROM photo_places WHERE project_id = %s', (project,))
-            conn.execute(
-                'INSERT INTO photo_places (photo_key, project_id, analyser_id, geonames_id, '
-                'country_code, admin1, locality) SELECT photo_key, project_id, %s, '
-                'CASE WHEN photo_key %% 4 <> 0 THEN 1000 + photo_key %% 50 END, '
-                "(ARRAY['PT','ES','FR','DE','CH','IT','GB'])[1 + photo_key %% 7], "
-                "(ARRAY['11','12','13'])[1 + photo_key %% 3], 'town' FROM photos WHERE project_id = %s",
-                (gen, project),
-            )
-            conn.execute(
-                'INSERT INTO event_details (entity_key, project_id, start_local, end_local, '
-                'photo_count, away_from_home, segmenter_version, analyser_id, place_label) '
-                "SELECT e.entity_key, e.project_id, TIMESTAMP '2020-01-01' + (e.entity_key %% 900) * "
-                "INTERVAL '1 day', TIMESTAMP '2020-01-01' + (e.entity_key %% 900) * INTERVAL '1 day' "
-                "+ INTERVAL '2 hours', 30, false, 'plan', %s, 'Sintra' FROM entities e "
-                "WHERE e.project_id = %s AND e.kind = 'event'",
-                (gen, project),
-            )
-            conn.execute(
-                'INSERT INTO calendar_accounts (project_id, provider, display_name, status) '
-                "VALUES (%s, 'ics_file', 'plan', 'active')",
-                (project,),
-            )
-            conn.execute(
-                'INSERT INTO calendar_sources (project_id, account_key, external_id, title, '
-                'time_zone, enabled) SELECT %s, (SELECT min(account_key) FROM calendar_accounts '
-                "WHERE project_id = %s), 'c-' || g, 't', 'UTC', true FROM generate_series(1, 5) g",
-                (project, project),
-            )
-            conn.execute(
-                'INSERT INTO calendar_events (project_id, source_key, external_id, summary, '
-                'start_date, time_zone, event_type, status, visibility, updated_at, '
-                'person_entity_key) SELECT %s, (SELECT min(source_key) FROM calendar_sources '
-                "WHERE project_id = %s) + mod(g, 5), 'e-' || g, 's', DATE '2019-01-01' + g, 'UTC', "
-                "CASE WHEN mod(g, 30) = 0 THEN %s ELSE 'default' END, 'confirmed', 'default', now(), "
-                'CASE WHEN mod(g, 30) = 0 THEN (SELECT min(entity_key) FROM entities WHERE '
-                "project_id = %s AND kind = 'person') + mod(g, %s) END FROM generate_series(1, %s) g",
-                (project, project, BIRTHDAY, project, PEOPLE, ENTRIES),
-            )
-            conn.execute(
-                'INSERT INTO calendar_matches (project_id, calendar_event_key, event_entity_key, '
-                'score, reasons, state) SELECT %s, c.calendar_event_key, (SELECT min(entity_key) '
-                "FROM entities WHERE project_id = %s AND kind = 'event') + mod(c.calendar_event_key, "
-                "%s), 0.8, '[]', 'accepted' FROM (SELECT calendar_event_key FROM calendar_events "
-                'WHERE project_id = %s ORDER BY calendar_event_key LIMIT %s) c',
-                (project, project, EVENTS, project, ACCEPTED),
-            )
-        seed.seed.vacuum(
-            conn,
-            'entities',
-            'entity_state',
-            'membership_state',
-            'faces',
-            'face_state',
-            'photo_places',
-            'event_details',
-            'calendar_events',
-            'calendar_matches',
-            'calendar_sources',
-        )
+    project = uuid.UUID(seed_handle(pg, PG_SEED)['project'])
+    with connect(pg) as conn:
         yield conn, project
 
 

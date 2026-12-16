@@ -38,8 +38,8 @@ def _psycopg(statement: Any) -> str:
     return re.sub(r'(?<!:):(\w+)', r'%(\1)s', str(statement))
 
 
-def _seed(conn: psycopg.Connection) -> dict[str, Any]:
-    project = seed.seed_library_photos(conn)
+def _extras(conn: psycopg.Connection, handle: dict[str, Any]) -> dict[str, Any]:
+    project = handle['project']
     keys = [
         r[0]
         for r in conn.execute(
@@ -48,10 +48,10 @@ def _seed(conn: psycopg.Connection) -> dict[str, Any]:
             (project, LIST),
         )
     ]
-    return {'project': str(project), 'keys': keys}
+    return {'project': project, 'keys': keys}
 
 
-PG_SEED = Seed(_seed)
+PG_SEED = Seed(_extras, on=seed.LIBRARY_PHOTOS_SEED)
 
 
 @pytest.fixture(scope='module')

@@ -11,21 +11,15 @@ keeps its defaults.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
-
 import _library_people_seed as seed
 import pytest
-from _app_plan import APP_ROLE, scanned
-from _people_handle import PEOPLE_TABLES, people_from_handle, people_handle
+from _app_plan import scanned
+from _people_handle import PEOPLE_SEED, people_from_handle
 from _site_plan import assert_plan, compiled, connect, plan_of, plan_tree
-from fixtures.seed_cache import Seed, seed_handle
+from fixtures.seed_cache import seed_handle
 
 from src.db.repos import person_faces as repo
 from src.db.repos.vector_stream import vectors_by_keys_sql
-
-
-if TYPE_CHECKING:
-    import psycopg
 
 
 pytestmark = pytest.mark.db
@@ -51,11 +45,7 @@ CASES: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
 )  # fmt: skip
 
 
-def _seed(conn: psycopg.Connection) -> dict[str, Any]:
-    return people_handle(seed.seed_people(conn, app_role=APP_ROLE))
-
-
-PG_SEED = Seed(_seed, defer_foreign_keys=PEOPLE_TABLES)
+PG_SEED = PEOPLE_SEED
 
 
 @pytest.fixture(scope='module')

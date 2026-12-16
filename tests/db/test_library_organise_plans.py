@@ -113,8 +113,8 @@ CASES: tuple[tuple[str, str, Callable[[Any], tuple[str, dict[str, Any]]]], ...] 
 )  # fmt: skip
 
 
-def _seed(conn: psycopg.Connection) -> dict[str, Any]:
-    project = seed.seed_library_organise(conn)
+def _extras(conn: psycopg.Connection, handle: dict[str, Any]) -> dict[str, Any]:
+    project = handle['project']
     keys = [
         r[0]
         for r in conn.execute(
@@ -122,10 +122,10 @@ def _seed(conn: psycopg.Connection) -> dict[str, Any]:
             (project,),
         )
     ]
-    return {'project': str(project), 'keys': keys}
+    return {'project': project, 'keys': keys}
 
 
-PG_SEED = Seed(_seed, defer_foreign_keys=('faces',))
+PG_SEED = Seed(_extras, on=seed.LIBRARY_ORGANISE_SEED)
 
 
 @pytest.fixture(scope='module')

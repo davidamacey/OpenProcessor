@@ -27,6 +27,7 @@ from src.db.repos import video_playables as repo
 pytestmark = pytest.mark.db
 
 planner = library_plans.planner  # the fixture that builds (or reads) the library of the gate
+PG_SEED = library_plans.PG_SEED  # the seed it reads: the cache hands the module its own copy
 
 MAX_ROWS = 10_000
 UNIQUE = 'uq_video_playables_photo_mode'

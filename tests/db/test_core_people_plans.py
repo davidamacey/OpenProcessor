@@ -18,10 +18,9 @@ import uuid
 from typing import TYPE_CHECKING, Any
 
 import _cluster_world as cw
-import _library_people_seed as seed
 import pytest
-from _app_plan import as_app
-from _people_handle import PEOPLE_TABLES, people_from_handle, people_handle
+from _app_plan import APP_ROLE, as_app
+from _people_handle import PEOPLE_SEED, people_from_handle
 from _research_seed import make_project, primary_field
 from _site_plan import connect, plan_of
 from fixtures.seed_cache import Seed, seed_handle
@@ -84,21 +83,15 @@ CASES: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
 )  # fmt: skip
 
 
-APP_ROLE = 'op_app'
-"""The application role the vector tables are granted to (``DatabaseSettings.app_user``'s default): a recipe
-holds a connection only, so the name is a constant and the ``planner`` fixture checks it against the
-server's settings."""
-
-
-def _seed(conn: psycopg.Connection) -> dict[str, Any]:
-    people = seed.seed_people(conn, app_role=APP_ROLE)
+def _extras(conn: psycopg.Connection, handle: dict[str, Any]) -> dict[str, Any]:
+    people = people_from_handle(handle)
     conn.execute(_psycopg(gs._RECOUNT_ALL), {'p': people.project, 'states': list(OWNING)})
     conn.execute('ANALYZE entity_state')
     conn.execute('VACUUM (ANALYZE) faces')
-    return people_handle(people)
+    return handle
 
 
-PG_SEED = Seed(_seed, defer_foreign_keys=PEOPLE_TABLES)
+PG_SEED = Seed(_extras, defer_foreign_keys=('entity_state',), on=PEOPLE_SEED)
 
 
 @pytest.fixture(scope='module')

@@ -1,7 +1,7 @@
 """The libraries of lane L-A1's tests (database tier, pending the wave run).
 
 ``organise_world`` is a small library whose photos the tests drive through the services.
-``seed_library_organise`` is the plan tests' library: G0a's shared library seed
+``LIBRARY_ORGANISE_SEED`` is the plan tests' library: G0a's shared library seed
 (``_library_seed.seed_library``: 100,000 photos with their ``photo_state`` rows, 2 percent of them
 trashed, an item on each, 5,000 library operations, beside a neighbour's 200,000 photos) plus the
 faces the empty-trash count reads: one face on every second photo, in both projects. Tables are
@@ -12,14 +12,16 @@ from __future__ import annotations
 
 import asyncio
 import uuid
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
 import psycopg
 from _library_gf_seed import library_photos, library_project
-from _library_seed import seed_library
+from _library_seed import LIBRARY_SEED
 from _plan_seed import analyse
 from _storage_seed import BOX, analyser
+from fixtures.seed_cache import Seed
 
 
 @dataclass(frozen=True)
@@ -70,9 +72,8 @@ def organise_world(pg: Any, slug: str, photos: int) -> OrganiseWorld:
 FACE_EVERY = 2
 
 
-def seed_library_organise(conn: Any) -> uuid.UUID:
-    """The library under test (its id), with the faces of :data:`FACE_EVERY`-th photos added."""
-    project = seed_library(conn)
+def library_organise_recipe(conn: Any, handle: Mapping[str, Any]) -> dict[str, Any]:
+    """The library under test (the parent's handle), with the faces of :data:`FACE_EVERY`-th photos added."""
     det = analyser(conn, 'face_detector', 'scrfd')
     conn.execute(
         'INSERT INTO faces (project_id, photo_key, face_id, analyser_id, bbox, landmarks, det_score) '
@@ -81,4 +82,10 @@ def seed_library_organise(conn: Any) -> uuid.UUID:
         (det, BOX, FACE_EVERY),
     )
     analyse(conn, 'faces')
-    return project
+    return dict(handle)
+
+
+LIBRARY_ORGANISE_SEED = Seed(
+    library_organise_recipe, defer_foreign_keys=('faces',), on=LIBRARY_SEED
+)
+"""The library with the faces of every second photo, on :data:`_library_seed.LIBRARY_SEED`."""

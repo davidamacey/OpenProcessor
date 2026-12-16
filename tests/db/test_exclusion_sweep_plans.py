@@ -15,9 +15,9 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-import _library_people_seed as seed
 import pytest
-from _people_handle import PEOPLE_TABLES, people_from_handle, people_handle
+from _app_plan import APP_ROLE
+from _people_handle import PEOPLE_SEED, people_from_handle
 from _site_plan import Statement, compiled, connect, plan_nodes, plan_of
 from fixtures.seed_cache import Seed, seed_handle
 
@@ -74,14 +74,8 @@ CASES: tuple[tuple[str, str, str, dict[str, Any]], ...] = (
 )  # fmt: skip
 
 
-APP_ROLE = 'op_app'
-"""The application role the vector tables are granted to (``DatabaseSettings.app_user``'s default): a recipe
-holds a connection only, so the name is a constant and the ``planner`` fixture checks it against the
-server's settings."""
-
-
-def _seed(conn: psycopg.Connection) -> dict[str, Any]:
-    people = seed.seed_people(conn, app_role=APP_ROLE)
+def _extras(conn: psycopg.Connection, handle: dict[str, Any]) -> dict[str, Any]:
+    people = people_from_handle(handle)
     project, person = people.project, people.person_keys[0]
     conn.execute(
         'INSERT INTO photo_state (photo_key, project_id, taken_local, revision, updated_at) '
@@ -126,18 +120,18 @@ def _seed(conn: psycopg.Connection) -> dict[str, Any]:
     )
     for table in ('photo_state', 'exclusion_candidates', 'exclusion_audit', 'claims'):
         conn.execute(f'ANALYZE {table}')
-    return people_handle(people)
+    return handle
 
 
 PG_SEED = Seed(
-    _seed,
+    _extras,
     defer_foreign_keys=(
-        *PEOPLE_TABLES,
         'photo_state',
         'exclusion_candidates',
         'exclusion_audit',
         'claims',
     ),
+    on=PEOPLE_SEED,
 )
 
 
