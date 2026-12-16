@@ -29,7 +29,8 @@ make up-monitoring
 
 :::warning[Change the Grafana admin password]
 Grafana's admin password is the file `secrets/grafana/admin_password`, a random value on a new
-install. Change it before anyone else can reach port 4605,
+install; every start sets the file's value as the password (an upgraded install's old `admin`
+included), so change it in the file, not in Grafana's screen. Change it before anyone else can reach port 4605,
 and keep every monitoring port off the public internet: Prometheus and Loki
 run without authentication, like the API.
 :::

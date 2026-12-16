@@ -26,12 +26,21 @@ x-logging: &default-logging
 # Fail closed: gateway mode refuses to start a UI that is published beyond
 # loopback (OP_UI_BIND_ADDRESS / OP_BIND_ADDRESS), and Grafana with the default
 # or an empty admin password (the file secrets/grafana/admin_password).
+# Grafana applies GF_SECURITY_ADMIN_PASSWORD__FILE only when it creates its database, so on an
+# existing grafana_data volume the wrapper sets the file's password first with Grafana's own
+# `grafana cli admin reset-admin-password --password-from-stdin` (the value on stdin, never in
+# an argument), in both modes: the file is the admin password, and the check below tests the
+# value Grafana really holds. A reset that fails stops Grafana.
+# https://grafana.com/docs/grafana/latest/administration/cli/#reset-admin-password
 # The entrypoints restated next to each use (/run.sh, /bin/prometheus, none for
 # MLflow) must match each image's own ENTRYPOINT. Re-check with
 #   docker image inspect --format '{{json .Config.Entrypoint}}' <image>
 # whenever the grafana, prometheus or mlflow image is bumped.
 x-gateway-wrap: &gateway_wrap |
   tag="$$1"; shift
+  if [ "$$tag" = grafana ] && [ -s "$${GF_SECURITY_ADMIN_PASSWORD__FILE:-}" ] && [ -f "$${GF_PATHS_DATA:-/var/lib/grafana}/grafana.db" ]; then
+    grafana cli --homepath "$${GF_PATHS_HOME:-/usr/share/grafana}" admin reset-admin-password --password-from-stdin < "$$GF_SECURITY_ADMIN_PASSWORD__FILE" >/dev/null || { echo "gateway-wrap: could not set the Grafana admin password from secrets/grafana/admin_password; not starting grafana." >&2; exit 1; }
+  fi
   case "$$(printf '%s' "$${OP_GATEWAY_SUBPATHS:-}" | tr 'A-Z' 'a-z')" in
     1|true|yes|on) ;;
     ''|0|false|no|off) exec "$$@" ;;
@@ -46,7 +55,7 @@ x-gateway-wrap: &gateway_wrap |
       gf_password=''
       [ -r "$${GF_SECURITY_ADMIN_PASSWORD__FILE:-}" ] && gf_password="$$(cat "$$GF_SECURITY_ADMIN_PASSWORD__FILE")"
       case "$$gf_password" in
-        ''|admin) echo "gateway-wrap: refusing to start grafana behind the gateway with the default or an empty admin password. Put a non-default password in secrets/grafana/admin_password (an existing grafana_data volume keeps its old password: see SECURITY.md)." >&2; exit 1 ;;
+        ''|admin) echo "gateway-wrap: refusing to start grafana behind the gateway with the default or an empty admin password. Put a non-default password in secrets/grafana/admin_password." >&2; exit 1 ;;
       esac
       export GF_SERVER_ROOT_URL='%(protocol)s://%(domain)s/grafana/'
       export GF_SERVER_SERVE_FROM_SUB_PATH=true
