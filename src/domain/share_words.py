@@ -320,6 +320,16 @@ NO_ACCOUNT_SENTENCE: Final = (
     'No email is sent until the server has a mail account and a secure public address. '
     'Ask the person who runs this server.'
 )
+PASSWORD_FILE_SENTENCE: Final = (
+    'No email is sent: the mail account needs a password and the server cannot read its password file. '
+    'Ask the person who runs this server.'
+)
+MAIL_OFF_SENTENCES: Final[dict[str, str]] = {
+    'not_set': NO_ACCOUNT_SENTENCE,
+    'no_public_address': NO_ACCOUNT_SENTENCE,
+    'password_file': PASSWORD_FILE_SENTENCE,
+}
+"""The served sentence of each reason email is off (``src.services.sharing.email.outbox.email_off_reason``)."""
 SENDER_FALLBACK: Final = 'Someone'
 ALBUM_FALLBACK: Final = 'an album'
 EMAIL_NOT_SET_UP: Final = (

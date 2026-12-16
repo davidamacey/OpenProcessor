@@ -15,14 +15,12 @@ from __future__ import annotations
 import base64
 import hashlib
 import hmac
-from typing import Final
+from typing import TYPE_CHECKING, Final
 
-from src.config.accounts import account_settings
 from src.config.database import DatabaseSettings
-from src.config.smtp import smtp_settings
 from src.db.models.sharing import PREFERENCE_KINDS
 from src.db.repos import notifications
-from src.domain.share_words import NO_ACCOUNT_SENTENCE, NOTIFICATION_WORDS, UNSUBSCRIBE_SENTENCE
+from src.domain.share_words import MAIL_OFF_SENTENCES, NOTIFICATION_WORDS, UNSUBSCRIBE_SENTENCE
 from src.schemas.curation.sharing_account import (
     NotificationPref,
     NotificationPrefs,
@@ -31,7 +29,11 @@ from src.schemas.curation.sharing_account import (
 )
 from src.services.accounts.credentials import credential_tx, person_tx
 from src.services.accounts.sessions import token_digest
+from src.services.sharing.email.outbox import email_off_reason
 
+
+if TYPE_CHECKING:
+    from sqlalchemy.ext.asyncio import AsyncSession
 
 MAX_TOKEN: Final = 128
 _LABEL: Final = b'op-unsubscribe-v1:'
@@ -49,26 +51,24 @@ def token_for(user_key: int, kind: str) -> str:
     return base64.urlsafe_b64encode(mac).rstrip(b'=').decode()
 
 
-def mail_ready() -> bool:
-    """Whether email is set up: a mail account and a public address."""
-    return smtp_settings() is not None and account_settings().public_origin is not None
-
-
-def _view(on: dict[str, bool]) -> NotificationPrefs:
+async def _view(session: AsyncSession, on: dict[str, bool]) -> NotificationPrefs:
+    """The kinds with the person's choice, and whether email is set up (a mail account and a public address), with
+    the served reason while it is not."""
+    off = await email_off_reason(session)
     return NotificationPrefs(
         prefs=[
             NotificationPref(kind=w.kind, label=w.label, help=w.help, email=on.get(w.kind, True))
             for w in NOTIFICATION_WORDS
         ],
-        mail_configured=mail_ready(),
-        sentence=None if mail_ready() else NO_ACCOUNT_SENTENCE,
+        mail_configured=off is None,
+        sentence=None if off is None else MAIL_OFF_SENTENCES[off],
     )
 
 
 async def read(user_key: int) -> NotificationPrefs:
     """``GET {U}/notifications``: every kind with the person's choice."""
     async with person_tx(user_key, 'notification preferences') as session:
-        return _view(await notifications.preferences_of(session, user_key))
+        return await _view(session, await notifications.preferences_of(session, user_key))
 
 
 async def change(user_key: int, body: NotificationPrefsPut) -> NotificationPrefs:
@@ -82,7 +82,7 @@ async def change(user_key: int, body: NotificationPrefsPut) -> NotificationPrefs
                 item.email,
                 token_digest(token_for(user_key, item.kind)),
             )
-        return _view(await notifications.preferences_of(session, user_key))
+        return await _view(session, await notifications.preferences_of(session, user_key))
 
 
 async def view_of(token: str) -> UnsubscribeView | None:

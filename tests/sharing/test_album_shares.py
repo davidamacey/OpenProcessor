@@ -29,6 +29,7 @@ from src.domain.share_words import (
 )
 from src.services.sharing import albums, credentials
 from src.services.sharing.email import outbox
+from tests._server_settings_fake import mail_enabled
 
 
 if TYPE_CHECKING:
@@ -296,7 +297,7 @@ def roles(shared: Shared) -> Roles:
 
 @pytest.fixture
 def mail_on(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(outbox, 'email_enabled', lambda: True)
+    monkeypatch.setattr(outbox, 'email_enabled', mail_enabled)
 
 
 def share_url(shared: Shared, suffix: str = '') -> str:

@@ -474,6 +474,27 @@ def forbidden_words(run: Run) -> list[str]:
     ]
 
 
+MAIL_SERVER: Final = {
+    'host': 'mailpit', 'port': 1025, 'security': 'none', 'sender': 'share-eval@example.test',
+}  # fmt: skip
+"""The Mailpit overlay's server as the email section of the server settings: on the harness network, so ``none`` security."""
+NO_MAIL_SERVER: Final = dict.fromkeys(('host', 'port', 'username', 'sender'))
+"""The same section with no mail server: email is off."""
+
+
+def set_mail_server(run: Run, *, on: bool) -> None:
+    """Set (or clear) the stack's mail server through the admin settings route, Settings, Server settings, Email: the
+    one place it lives (the overlay sets no environment variable)."""
+    admin = run.person('owner')
+    sw.step_up(admin, run.world.accounts['owner']['password'])
+    now = sw.need(admin.send('GET', f'{w.API}/admin/settings'), 'reading the server settings')
+    body = {
+        'expected_revision': (now.json() or {})['revision'],
+        'email': MAIL_SERVER if on else NO_MAIL_SERVER,
+    }
+    sw.need(admin.send('PATCH', f'{w.API}/admin/settings', json=body), 'setting the mail server')
+
+
 def email(run: Run) -> RowResult:
     res = RowResult('email')
     if run.stack is None:
@@ -486,6 +507,7 @@ def email(run: Run) -> RowResult:
         return res
     mail(run)('PUT', '/api/v1/chaos', {})
     state = run.options.get('email_state', 'normal')
+    set_mail_server(run, on=state != 'smtp_unset')
     fx = run.fresh_album()
     owner, lib = run.person('owner'), run.world.lib()
     to = run.world.accounts['family']['email']

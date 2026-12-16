@@ -12,13 +12,13 @@ from typing import TYPE_CHECKING, Any, Literal
 import pytest
 
 from src.config.accounts import account_settings
-from src.config.smtp import smtp_settings
 from src.db.repos import album_shares
 from src.db.session import bind_user_actor
 from src.services.library import album_members
 from src.services.sharing import audience, directory, uploads
 from src.services.sharing.email import outbox
 from tests._fake_args import fake_session
+from tests._server_settings_fake import serve_mail, serve_server_settings
 
 
 if TYPE_CHECKING:
@@ -30,13 +30,10 @@ PROJECT = uuid.uuid4()
 
 @pytest.fixture
 def mail_on(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
-    monkeypatch.setenv('OP_SMTP_HOST', 'mail.example.test')
-    monkeypatch.setenv('OP_SMTP_FROM', 'photos@example.test')
+    serve_mail(monkeypatch)
     monkeypatch.setenv('OP_PUBLIC_URL', 'https://photos.example.test')
-    smtp_settings.cache_clear()
     account_settings.cache_clear()
     yield
-    smtp_settings.cache_clear()
     account_settings.cache_clear()
 
 
@@ -92,8 +89,7 @@ async def test_nobody_is_told_when_the_album_is_not_shared_or_reaches_no_one_els
 async def test_nothing_is_read_while_the_server_has_no_mail_account(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.delenv('OP_SMTP_HOST', raising=False)
-    smtp_settings.cache_clear()
+    serve_server_settings(monkeypatch)
     _share(monkeypatch, shared=True, people=[4])
 
     async def boom(*_a: Any) -> Any:

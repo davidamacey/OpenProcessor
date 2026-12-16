@@ -30,6 +30,7 @@ from src.services.curation.ingest_models import BatchIngestResult, IngestResult,
 from src.services.sharing import guard, uploads
 from src.services.sharing.email import outbox
 from src.services.sharing.guard import LinkAlbum
+from tests._server_settings_fake import mail_enabled
 
 
 PROJECT = uuid.uuid4()
@@ -528,7 +529,7 @@ async def test_the_photos_of_one_upload_are_due_together_at_the_end_of_the_diges
         rows.extend(batch)
 
     monkeypatch.setattr(notifications, 'insert_outbox_many', many)
-    monkeypatch.setattr(outbox, 'email_enabled', lambda: True)
+    monkeypatch.setattr(outbox, 'email_enabled', mail_enabled)
     before = dt.datetime.now(dt.UTC)
     photos = [uuid.uuid4().hex for _ in range(3)]
     await uploads._tell_owner(object(), _who(), 4, photos)
