@@ -320,6 +320,8 @@ __op_define() {
     # --- Downloads: https only, no protocol downgrade on redirect ---
     _dl() {
         local url="$1" out="$2"
+        # a download over the loaded checksum list makes the loaded table stale: verification refuses until reloaded
+        [[ "$out" != "$_OP_SUMS_FILE" ]] || _sums_drop
         # file:// only ever comes from --release-dir (never from a user URL).
         if [[ "$url" == file://* ]]; then
             [[ -n "${OP_RELEASE_DIR:-}" && "${url#file://}" == "${OP_RELEASE_DIR}"/* && -f "${url#file://}" ]] || return 1
@@ -360,11 +362,15 @@ __op_define() {
         _OP_SUMS_FILE=""
     }
 
-    # verify_against_sums SUMS FILE NAME -> 0 when FILE's sha256 is NAME's entry. The list is read on first use
-    # (fetch_release_artifacts loads each fresh download itself, so a file rewritten in place is never stale).
+    # verify_against_sums SUMS FILE NAME -> 0 when FILE's sha256 is NAME's entry. SUMS must be the list _sums_load
+    # read last: a caller loads it right after each download (_dl drops the table when it writes over the loaded
+    # path), and any other path is refused, so a list is never checked against a table read from another one.
     verify_against_sums() {
         local sums="$1" file="$2" name="$3" want got
-        [[ "$_OP_SUMS_FILE" == "$sums" ]] || _sums_load "$sums" || return 1
+        if [[ "$_OP_SUMS_FILE" != "$sums" ]]; then
+            log_error "the checksum list ${sums} is not loaded"
+            return 1
+        fi
         want="${_OP_SUMS["n:${name}"]:-}"
         if [[ ! "$want" =~ ^[0-9a-f]{64}$ ]]; then
             log_error "SHA256SUMS has no entry for ${name}"
@@ -379,29 +385,36 @@ __op_define() {
     }
 
     # verify_tree_against_sums SUMS DIR -- every file under DIR is NAME-relative in the checksum list and hashes to
-    # it, checked with ONE sha256sum run. On failure VERIFY_BAD_REL is the first bad file (find order), as the
-    # per-file loop reported it. A path holding a backslash or a newline is refused: sha256sum escapes such names
-    # and the output could no longer be matched to the files by position.
+    # it, checked with ONE sha256sum run. SUMS must be loaded (see verify_against_sums). On failure VERIFY_BAD_REL is
+    # a path relative to DIR (the first bad file in find order, as the per-file loop reported it) and the reason is
+    # in the log. A path holding a backslash, a carriage return or a newline is refused: sha256sum escapes such
+    # names and the output could no longer be matched to the files by position.
     verify_tree_against_sums() {
         local sums="$1" dir="$2" f out line i want
         local -a files=() lines=()
         VERIFY_BAD_REL=""
+        if [[ "$_OP_SUMS_FILE" != "$sums" ]]; then
+            log_error "the checksum list ${sums} is not loaded"
+            return 1
+        fi
         while IFS= read -r -d '' f; do
-            if [[ "$f" == *\\* || "$f" == *$'\n'* ]]; then
-                VERIFY_BAD_REL="a file whose name holds a backslash or a newline"
-                log_error "refusing ${VERIFY_BAD_REL}"
+            if [[ "$f" == *\\* || "$f" == *$'\n'* || "$f" == *$'\r'* ]]; then
+                VERIFY_BAD_REL="${f#"$dir"/}"
+                log_error "refusing a file whose name holds a backslash, a carriage return or a newline: ${VERIFY_BAD_REL@Q}"
                 return 1
             fi
             files+=("$f")
         done < <(find "$dir" -type f -print0)
         ((${#files[@]} > 0)) || return 0
-        [[ "$_OP_SUMS_FILE" == "$sums" ]] || _sums_load "$sums" || return 1
-        VERIFY_BAD_REL="a file that could not be read"
+        VERIFY_BAD_REL="${files[0]#"$dir"/}"
         out="$(sha256sum -- "${files[@]}")" || {
             log_error "could not hash the files under ${dir}"; return 1
         }
         mapfile -t lines <<< "$out"
-        ((${#lines[@]} == ${#files[@]})) || return 1
+        if ((${#lines[@]} != ${#files[@]})); then
+            log_error "sha256sum answered ${#lines[@]} lines for ${#files[@]} files under ${dir}"
+            return 1
+        fi
         for i in "${!files[@]}"; do
             f="${files[$i]}"
             VERIFY_BAD_REL="${f#"$dir"/}"
@@ -411,6 +424,10 @@ __op_define() {
                 return 1
             fi
             line="${lines[$i]}"
+            if [[ "$line" == \\* ]]; then
+                log_error "sha256sum escaped the name of ${VERIFY_BAD_REL}; refusing"
+                return 1
+            fi
             if [[ "${line%% *}" != "$want" ]]; then
                 log_error "checksum mismatch for ${VERIFY_BAD_REL}"
                 return 1
@@ -504,7 +521,8 @@ __op_define() {
                 rm -rf "$tmp"
                 die "could not download the ${RESOLVED_REF} installer and its SHA256SUMS" "$EXIT_VERIFY"
             fi
-            if ! verify_against_sums "${tmp}/SHA256SUMS" "$script" setup-openprocessor.sh; then
+            if ! _sums_load "${tmp}/SHA256SUMS" \
+                || ! verify_against_sums "${tmp}/SHA256SUMS" "$script" setup-openprocessor.sh; then
                 rm -rf "$tmp"
                 die "the downloaded ${RESOLVED_REF} installer failed checksum verification; nothing was run" "$EXIT_VERIFY"
             fi
@@ -676,7 +694,7 @@ __op_define() {
             sums="${staging}.SHA256SUMS"
             _dl "$(_asset_url "$ref" SHA256SUMS)" "$sums" \
                 || die "could not download SHA256SUMS for ${ref}" "$EXIT_VERIFY"
-            _sums_load "$sums"
+            _sums_load "$sums" || die "could not read the SHA256SUMS for ${ref}" "$EXIT_VERIFY"
             # Running the installer straight out of a release dir: it must match
             # that release's checksum list too (the piped bootstrap does the same).
             if [[ -n "${OP_RELEASE_DIR:-}" && "${_OP_SELF_PATH:-}" == "${OP_RELEASE_DIR}/setup-openprocessor.sh" ]]; then
@@ -1043,7 +1061,9 @@ __op_define() {
             if [[ "${flag_of[$rel]:-}" == *preserve* && -e "${OP_DIR}/${rel}" ]]; then
                 continue
             fi
-            _dir_of "$rel" dir || return 1
+            _dir_of "$rel" dir || {
+                log_error "cannot place ${rel}"; return 1
+            }
             dest_dirs["${OP_DIR}/${dir}"]=1
             todo+=("$rel")
             if [[ "${flag_of[$rel]:-}" == *exec* ]]; then
@@ -1822,10 +1842,23 @@ __op_define() {
         _env_write "$1" "$2" __val
     }
 
+    # _env_last_value KEY FILE... -> the value of the last line "KEY=..." over the files, in order (exact key, the
+    # text after the first "="), rc 1 when no line has it. The files are read into one string and cut by pattern
+    # expansion, so a lookup starts no process (it replaced one awk per read). A newline in front of each file keeps
+    # the first line of a file from joining the last of the one before.
+    _env_last_value() {
+        local key="$1" all="" f
+        shift
+        for f in "$@"; do all+=$'\n'"$(< "$f")"; done
+        [[ "$all" == *$'\n'"${key}="* ]] || return 1
+        all="${all##*$'\n'"${key}="}"
+        printf '%s\n' "${all%%$'\n'*}"
+    }
+
     # _read_env_file FILE KEY -> last value of KEY in that one file (exact key match, no regex)
     _read_env_file() {
         [[ -f "$1" ]] || return 1
-        awk -v k="$2" '{ i = index($0, "=") } i > 1 && substr($0, 1, i - 1) == k { v = substr($0, i + 1); f = 1 } END { if (f) print v; exit !f }' "$1"
+        _env_last_value "$2" "$1"
     }
 
     # read_env_var FILE KEY -> last value of KEY. The .env of an install is read over the installer's computed values
@@ -1837,20 +1870,75 @@ __op_define() {
         fi
         [[ ! -f "$1" ]] || files+=("$1")
         ((${#files[@]} > 0)) || return 1
-        awk -v k="$2" '{ i = index($0, "=") } i > 1 && substr($0, 1, i - 1) == k { v = substr($0, i + 1); f = 1 } END { if (f) print v; exit !f }' "${files[@]}"
+        _env_last_value "$2" "${files[@]}"
+    }
+
+    # The starter values the installer wrote, this run and every earlier one: a starter name lives in .env beside a
+    # person's own values, so env_set_default compares .env with this record to tell the two apart. The record is the
+    # "starter_values" object of .install/state.json (state_write writes it, _starter_record_load reads it back);
+    # STARTER_KEYS keeps the order the names were first written in.
+    declare -gA STARTER_WRITTEN=()
+    declare -ga STARTER_KEYS=()
+    _STARTER_RECORD_FROM=""
+
+    # _starter_record_load -- read the record of earlier runs from STATE_FILE once per state file. Lines of the object
+    # are `    "NAME": "VALUE"` with the value escaped by _json_str (a backslash and a double quote only).
+    _starter_record_load() {
+        local line in_block=0 key val
+        [[ "$_STARTER_RECORD_FROM" != "$STATE_FILE" ]] || return 0
+        _STARTER_RECORD_FROM="$STATE_FILE"
+        STARTER_WRITTEN=()
+        STARTER_KEYS=()
+        [[ -f "$STATE_FILE" ]] || return 0
+        while IFS= read -r line || [[ -n "$line" ]]; do
+            if [[ "$line" == '  "starter_values": {'* ]]; then
+                in_block=1
+            elif ((in_block == 1)); then
+                [[ "$line" == '  }'* ]] && break
+                [[ "$line" =~ ^\ \ \ \ \"([^\"]+)\":\ \"(.*)\",?$ ]] || continue
+                key="${BASH_REMATCH[1]}"
+                val="${BASH_REMATCH[2]//\\\\/$'\x01'}"
+                val="${val//\\\"/\"}"
+                STARTER_WRITTEN["$key"]="${val//$'\x01'/\\}"
+                STARTER_KEYS+=("$key")
+            fi
+        done < "$STATE_FILE"
+    }
+
+    # _starter_record_set KEY VALUE -- the installer wrote this starter value
+    _starter_record_set() {
+        _starter_record_load
+        [[ -n "${STARTER_WRITTEN["$1"]+set}" ]] || STARTER_KEYS+=("$1")
+        STARTER_WRITTEN["$1"]="$2"
+    }
+
+    # _starter_record_lines -- the "starter_values" object for state.json (nothing when no value was written)
+    _starter_record_lines() {
+        local key n=0 total comma
+        _starter_record_load
+        total=${#STARTER_KEYS[@]}
+        ((total > 0)) || return 0
+        echo '  "starter_values": {'
+        for key in "${STARTER_KEYS[@]}"; do
+            n=$((n + 1))
+            comma=","
+            ((n < total)) || comma=""
+            echo "    $(_json_str "$key"): $(_json_str "${STARTER_WRITTEN["$key"]}")${comma}"
+        done
+        echo '  },'
     }
 
     # env_set KEY VALUE -- the installer owns this value (flags, pins, project). A name of the starter template goes to
-    # .env; any other name is computed, so it goes to .install/managed.env and a line of it in .env, which would win
-    # over it, is dropped. A starter name lives in .env beside a person's own values, so the value written in this run
-    # is remembered: env_set_default replaces it, where it keeps what a person set.
-    declare -gA ENV_SET_THIS_RUN=()
+    # .env and into the record above; any other name is computed, so it goes to .install/managed.env and a line of it
+    # in .env, which would win over it, is dropped.
     env_set() {
         local rc=0
-        ENV_SET_THIS_RUN["$1"]="$2"
         env_is_starter_key "${OP_DIR}/env.template" "$1" || rc=$?
         case "$rc" in
-            0) upsert_env_var "$ENV_FILE" "$1" "$2" ;;
+            0)
+                upsert_env_var "$ENV_FILE" "$1" "$2"
+                _starter_record_set "$1" "$2"
+                ;;
             1)
                 upsert_env_var "${OP_DIR}/.install/managed.env" "$1" "$2"
                 env_unset_key "$ENV_FILE" "$1" || die "could not update ${ENV_FILE}"
@@ -1866,14 +1954,14 @@ __op_define() {
     declare -gA _OP_TEMPLATE=()
     _OP_TEMPLATE_FILE=""
     template_get() {
-        local file="${OP_DIR}/env.template" line
-        if [[ "$_OP_TEMPLATE_FILE" != "$file" ]]; then
-            [[ -f "$file" ]] || return 1
+        local __tg_file="${OP_DIR}/env.template" __tg_line
+        if [[ "$_OP_TEMPLATE_FILE" != "$__tg_file" ]]; then
+            [[ -f "$__tg_file" ]] || return 1
             _OP_TEMPLATE=()
-            while IFS= read -r line; do
-                _OP_TEMPLATE["k:${line%%=*}"]="${line#*=}"
-            done < <(awk '{ i = index($0, "=") } i > 1' "$file")
-            _OP_TEMPLATE_FILE="$file"
+            while IFS= read -r __tg_line; do
+                _OP_TEMPLATE["k:${__tg_line%%=*}"]="${__tg_line#*=}"
+            done < <(awk '{ i = index($0, "=") } i > 1' "$__tg_file")
+            _OP_TEMPLATE_FILE="$__tg_file"
         fi
         [[ -n "${_OP_TEMPLATE["k:${2}"]+set}" ]] || return 1
         printf -v "$1" '%s' "${_OP_TEMPLATE["k:${2}"]}"
@@ -1881,13 +1969,15 @@ __op_define() {
 
     # env_set_default KEY VALUE -- never overwrite a value the user set: the
     # current value of .env is kept unless it is unset, the template default, the value this installer computed last
-    # time (managed.env), the value this run wrote, or the new one.
+    # time (managed.env), a starter value this installer wrote in this or an earlier run (the record above), or the
+    # new one. A starter value a person changed after the installer wrote it differs from the record and is kept.
     env_set_default() {
         local key="$1" value="$2" cur tmpl managed
+        _starter_record_load
         cur="$(_read_env_file "$ENV_FILE" "$key" || true)"
         template_get tmpl "$key" || tmpl=""
         managed="$(read_env_var "${OP_DIR}/.install/managed.env" "$key" || true)"
-        if [[ -n "$cur" && "$cur" != "$tmpl" && "$cur" != "$managed" && "$cur" != "$value" && "$cur" != "${ENV_SET_THIS_RUN[$key]:-}" ]]; then
+        if [[ -n "$cur" && "$cur" != "$tmpl" && "$cur" != "$managed" && "$cur" != "$value" && "$cur" != "${STARTER_WRITTEN["$key"]:-}" ]]; then
             log_info "keeping your ${key}=${cur} (installer would set ${value})"
             return 0
         fi
@@ -3222,6 +3312,7 @@ WORDS
             )"),"
             echo "  \"health\": $(_json_str "${HEALTH_RESULT:-not-run}"),"
             _state_upgrade_lines
+            _starter_record_lines
             echo "  \"groups\": {${groups}"
             echo "  }"
             echo "}"
