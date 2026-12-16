@@ -14,12 +14,8 @@ import numpy as np
 import pytest
 
 from src.clients.pe_encoder import PE_EMBEDDING_DIM, PEEncoder, PETextModelNotReadyError
-from src.clients.pe_text_backends import (
-    PE_TEXT_INPUT,
-    PE_TEXT_OUTPUT,
-    PE_TEXT_TRITON_MODEL,
-    trim_text_tokens,
-)
+from src.clients.pe_text_backends import PE_TEXT_INPUT, PE_TEXT_OUTPUT, trim_text_tokens
+from src.config.settings import TritonModelConfig
 
 
 SOT, EOT = 49406, 49407
@@ -130,22 +126,22 @@ class TestWarmUp:
         enc = _encoder(triton, monkeypatch)
         enc.warm_text_encoder()
         assert enc.text_status()['ready']
-        assert triton.ready_checks == [PE_TEXT_TRITON_MODEL]
+        assert triton.ready_checks == [TritonModelConfig.PE_TEXT_MODEL]
         out = enc.encode_text(['a white truck'])
         assert out.shape == (1, PE_EMBEDDING_DIM)
         model, shape, dtype = triton.infer_calls[0]
-        assert (model, dtype) == (PE_TEXT_TRITON_MODEL, 'INT64')
+        assert (model, dtype) == (TritonModelConfig.PE_TEXT_MODEL, 'INT64')
         assert shape == [1, 15]  # SOT, the 13 characters, EOT: trimmed to the longest EOT
 
     def test_a_text_model_that_is_not_ready_refuses_and_names_it(self, monkeypatch) -> None:
         enc = _encoder(_FakeTritonClient(ready=False), monkeypatch)
-        with pytest.raises(PETextModelNotReadyError, match=PE_TEXT_TRITON_MODEL):
+        with pytest.raises(PETextModelNotReadyError, match=TritonModelConfig.PE_TEXT_MODEL):
             enc.warm_text_encoder()
         assert enc.text_status()['ready'] is False
 
     def test_an_unreachable_triton_refuses_the_same_way(self, monkeypatch) -> None:
         enc = _encoder(ConnectionError('refused'), monkeypatch)
-        with pytest.raises(PETextModelNotReadyError, match=PE_TEXT_TRITON_MODEL):
+        with pytest.raises(PETextModelNotReadyError, match=TritonModelConfig.PE_TEXT_MODEL):
             enc.warm_text_encoder()
 
     def test_the_tokenizer_is_not_loaded_while_the_model_is_not_ready(self, monkeypatch) -> None:
@@ -164,9 +160,9 @@ class TestWarmUp:
         assert enc.ensure_text_ready() is True
         assert enc.text_status()['ready']
 
-    def test_the_model_name_comes_from_the_environment(self, monkeypatch) -> None:
+    def test_the_model_name_is_the_one_model_config_name(self, monkeypatch) -> None:
         monkeypatch.setenv('OP_PE_TEXT_TRITON_MODEL', 'pe_text_encoder_v2')
-        assert PEEncoder().text_model == 'pe_text_encoder_v2'
+        assert PEEncoder().text_model == TritonModelConfig.PE_TEXT_MODEL
 
 
 class TestTritonRuntime:
@@ -204,7 +200,7 @@ class TestHealthEndpoint:
         assert resp.status_code == 200
         body = resp.json()
         assert body['ready'] is True
-        assert body['triton_model'] == PE_TEXT_TRITON_MODEL
+        assert body['triton_model'] == TritonModelConfig.PE_TEXT_MODEL
         assert 'onnx_path' not in body
 
     def test_cold_encoder_is_503(self) -> None:

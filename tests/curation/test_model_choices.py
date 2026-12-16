@@ -221,3 +221,20 @@ def test_one_row_per_later_detector(monkeypatch: pytest.MonkeyPatch) -> None:
     assert [three[r]['current'] for r in ('item_detector', 'secondary_classifier')] == ['a', 'b']
     assert three['secondary_classifier_2']['current'] == 'c'
     assert three['secondary_classifier_2']['label'] != three['secondary_classifier']['label']
+
+
+def test_the_served_dimensions_are_the_encoders_constants_not_settings(monkeypatch) -> None:
+    from src.clients.pe_encoder import PE_EMBEDDING_DIM
+    from src.config.settings import TritonModelConfig as Models
+
+    monkeypatch.setenv('OP_EMBEDDING_DIM', '7')
+    monkeypatch.setenv('OP_ENCODER_EMBEDDING_DIM', '9')
+    from src.config.curation_accessors import base_curation_config
+
+    base_curation_config.cache_clear()
+    try:
+        rows = _rows()
+    finally:
+        base_curation_config.cache_clear()
+    assert rows['item_embedding']['dims'] == PE_EMBEDDING_DIM
+    assert rows['search_embedding']['dims'] == Models.CLIP_EMBEDDING_DIM

@@ -2,6 +2,18 @@
   "generated_by": "scripts/codegen/retired_env_contract.py",
   "retired": [
     {
+      "name": "GPU_ID",
+      "was": "removed: nothing read it; the per-service GPU ids (FRAME_ENGINE_GPU_ID and the others) place each service"
+    },
+    {
+      "name": "OP_EMBEDDING_DIM",
+      "was": "removed: the vector width is a property of the model and cannot be set"
+    },
+    {
+      "name": "OP_ENCODER_EMBEDDING_DIM",
+      "was": "removed: the vector width is a property of the model and cannot be set"
+    },
+    {
       "name": "OP_FRAME_ENGINE_INSTANCE",
       "was": "removed: it named the engine's shared-memory region for the model server, which is gone"
     },
@@ -80,6 +92,10 @@
     {
       "name": "OP_ONNX_ASSET_SOURCE",
       "was": "removed: every model is its publisher file, downloaded and converted on the machine; the plate detector, which is not published, is supplied as pytorch_models/plate_detector/plate_detector.pt"
+    },
+    {
+      "name": "OP_PE_TEXT_TRITON_MODEL",
+      "was": "renamed to PE_TEXT_MODEL"
     },
     {
       "name": "OP_REGION_DETECTION_DETECTOR_OUTPUT",

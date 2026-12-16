@@ -45,6 +45,9 @@ RETIRED_REMOVED_ENV=(
     "OP_VIDEO_TRACKER|the video tracker is one profile file; OP_VIDEO_TRACKER_PROFILE names a shipped profile or a file"
     "OP_VIDEO_TRACKER_FEATURE_LEVEL|the video tracker is one profile file; OP_VIDEO_TRACKER_PROFILE names a shipped profile or a file"
     "OP_VIDEO_FACE_TRACKING|the video tracker is one profile file; OP_VIDEO_TRACKER_PROFILE names a shipped profile or a file"
+    "GPU_ID|nothing read it; the per-service GPU ids (FRAME_ENGINE_GPU_ID and the others) place each service"
+    "OP_EMBEDDING_DIM|the vector width is a property of the model and cannot be set"
+    "OP_ENCODER_EMBEDDING_DIM|the vector width is a property of the model and cannot be set"
 )
 
 # Renamed with the same meaning and value (the engine serves the models in process; Triton is gone). Each entry
@@ -60,6 +63,7 @@ RETIRED_RENAMED_ENV=(
     "PUBLIC_TRITON_API_URL|PUBLIC_API_URL"
     "OP_FRAME_ENGINE_REGION_MIB|OP_FRAME_ENGINE_INPUT_MIB"
     "OP_FRAME_ENGINE_TRITON_TIMEOUT_SECONDS|OP_FRAME_ENGINE_CALL_TIMEOUT_SECONDS"
+    "OP_PE_TEXT_TRITON_MODEL|PE_TEXT_MODEL"
     "OP_IDENTITY_TEXT_MAX_MODE|OP_PLATE_TEXT_MAX_MODE"
     "OP_INGEST_PRIMARY_IDENTITY_TEXT|OP_INGEST_PRIMARY_PLATE_TEXT"
     "OP_INGEST_SECONDARY_IDENTITY_TEXT|OP_INGEST_SECONDARY_PLATE_TEXT"
@@ -98,6 +102,9 @@ RETIRED_STRIPPED_ENV=(
     OP_REGION_DETECTION_DETECTOR_OUTPUT
     OP_TRT_BUILD_TARGET
     OP_TRT_WORKSPACE_GB
+    GPU_ID
+    OP_EMBEDDING_DIM
+    OP_ENCODER_EMBEDDING_DIM
 )
 
 _retired_env_has() { # FILE NAME: the file assigns NAME (a commented line does not)

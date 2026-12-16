@@ -255,14 +255,12 @@ Stored per-project packs are managed through the API; see
 |---|---|---|
 | `OP_API_PREFIX` | `/curation` | Mount prefix for the whole curation surface. Every project route is `{prefix}/projects/{project}/...` |
 | `OP_API_TAG` | `Curation` | OpenAPI tag |
-| `OP_EMBEDDING_DIM` | `512` | |
-| `OP_ENCODER_EMBEDDING_DIM` | `1024` | PE-Core embedding size |
 
 ## PE text encoder and feature flags
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `OP_PE_TEXT_TRITON_MODEL` | `pe_text_encoder` | The model name of the text tower on the frame engine. Text encoding runs on the engine only |
+| `PE_TEXT_MODEL` | `pe_text_encoder` | The model name of the text tower on the frame engine. Text encoding runs on the engine only |
 | `OP_SEMANTIC_SEARCH_ENABLED` | on | Text search; set `0` to turn it off. Served as `flags` on `GET .../methods` |
 | `OP_VIZ_PROJECTION_ENABLED`, `OP_SELECT_DIVERSE_ENABLED`, `OP_SCORES_ENABLED`, `OP_SCORES_SHADOW` | off | Feature flags (`1` to enable). Served as `flags` on `GET .../methods` |
 

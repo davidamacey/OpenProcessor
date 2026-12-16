@@ -21,7 +21,8 @@ from families_b.support import bind_worker_to, project
 from fixtures.job_rows import create_default_vector_tables, seed_default_spaces, sql
 from integration.ingest_fakes import FakeTritonPool, file_engine
 
-from src.config import DetectionProfile, get_curation_config
+from src.clients.pe_encoder import PE_EMBEDDING_DIM
+from src.config import DetectionProfile
 from src.services.curation.dataset_import import job as import_job, runner
 from src.services.erasure import files as erasure_files
 
@@ -46,7 +47,7 @@ def worker(app, pg, worker_app, monkeypatch, tmp_path):
     """The task side: a fake Triton and encoder instead of the real clients."""
     bind_worker_to(monkeypatch, app)
 
-    dim = get_curation_config().encoder_embedding_dim
+    dim = PE_EMBEDDING_DIM
 
     class Runtime:
         pool = FakeTritonPool()
