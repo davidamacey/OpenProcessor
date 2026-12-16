@@ -71,11 +71,17 @@ async def delete_faces_of_photos(
     session: AsyncSession, project: uuid.UUID, photo_keys: Sequence[int]
 ) -> None:
     """Delete every face of the given photos (``ix_faces_photo_key``), for a project whose faces carry no person,
-    vector or claim: a workspace's, which a refreshed photo writes again."""
+    vector or claim: a workspace's, which a refreshed photo writes again. The faces are held first, in key order
+    (:func:`lock_faces`, rank 7), as the purge and :func:`~src.db.repos.photo_refresh.delete_faces` hold them."""
     if not photo_keys:
         return
-    await session.execute(
-        delete(Face).where(
+    keys = await session.scalars(
+        select(Face.face_key).where(
             Face.project_id == project, any_of(Face.photo_key, sorted(set(photo_keys)))
         )
     )
+    held = await lock_faces(session, keys)
+    if held:
+        await session.execute(
+            delete(Face).where(Face.project_id == project, any_of(Face.face_key, held))
+        )
