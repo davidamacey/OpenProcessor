@@ -47,6 +47,29 @@ describe('the settings page and its sections', () => {
     ).toMatch(/\/settings\/processing$/);
   });
 
+  it('sends the served machine_captions key from its own switch', async () => {
+    vi.mocked(getLibrarySettings).mockResolvedValue(
+      librarySettings({ revision: 9, machine_captions: true }),
+    );
+    vi.mocked(patchLibrarySettings).mockResolvedValue(
+      librarySettings({ revision: 10, machine_captions: false }),
+    );
+    const host = mountUi(LibrarySettings);
+    await vi.waitFor(() =>
+      expect(host.querySelector('[data-testid=setting-machine-captions]')).not.toBeNull(),
+    );
+    const box = host.querySelector<HTMLInputElement>(
+      '[data-testid=setting-machine-captions]',
+    )!;
+    expect(box.checked).toBe(true);
+    box.click();
+    await vi.waitFor(() => expect(patchLibrarySettings).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(patchLibrarySettings).mock.calls[0]![0]).toEqual({
+      machine_captions: false,
+      expected_revision: 9,
+    });
+  });
+
   it('hands each section the page settings and its one writer, so there is one revision', async () => {
     vi.mocked(getLibrarySettings).mockResolvedValue(librarySettings({ revision: 7 }));
     vi.mocked(patchLibrarySettings).mockResolvedValue(librarySettings({ revision: 8 }));

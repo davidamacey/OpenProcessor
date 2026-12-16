@@ -130,6 +130,9 @@ class Viewer:
     # What the plate reading made of a photo, by image id (`PhotoPlateText`); a photo not listed
     # is in a library whose plate reading is off.
     plate_text: dict[str, dict[str, Any]] = field(default_factory=dict)
+    # The model's caption of a photo, by image id: (text, model label). A photo not listed has none
+    # served (not made yet, or the library's `machine_captions` switch is off).
+    machine_captions: dict[str, tuple[str, str]] = field(default_factory=dict)
 
     def _base(self, image_id: str) -> dict[str, Any]:
         key, i = _slot(self.lib, image_id)
@@ -236,6 +239,8 @@ class Viewer:
             'redact_pending': False,
             'faces_hidden': False,
             'quality_facts': [],
+            'machine_caption': self.machine_captions.get(image_id, (None, None))[0],
+            'machine_caption_model': self.machine_captions.get(image_id, (None, None))[1],
         }
 
     def detail(self, image_id: str) -> dict[str, Any]:
