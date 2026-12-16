@@ -25,8 +25,18 @@ def test_up_lists_only_the_base_file_for_an_install_with_nothing_switched_on(
     tmp_path: Path,
 ) -> None:
     line = _up_line(dry_run(make_tree(tmp_path), 'up'))
-    assert line.startswith('docker compose -f ./docker-compose.yml ')
+    assert line.startswith('docker compose  --env-file .env -f ./docker-compose.yml ')
     assert 'deploy/compose' not in line
+
+
+def test_up_reads_the_installers_managed_env_before_env_so_a_person_value_wins(
+    tmp_path: Path,
+) -> None:
+    root = make_tree(tmp_path)
+    (root / '.install').mkdir()
+    (root / '.install' / 'managed.env').write_text('API_WORKERS=3\n')
+    line = _up_line(dry_run(root, 'up'))
+    assert line.startswith('docker compose --env-file .install/managed.env --env-file .env -f ')
 
 
 def test_up_adds_the_quarantine_overlay_when_env_switches_it_on(tmp_path: Path) -> None:

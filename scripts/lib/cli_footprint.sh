@@ -47,7 +47,7 @@ _footprint_show() {
     echo "footprint: ${name}"
     echo "  layout: $(_layout_installed) (./openprocessor layout shows and changes it)"
     _footprint_off_line
-    echo "  values in force (.env):"
+    echo "  values in force (.install/managed.env, then .env):"
     for key in API_WORKERS "${FOOTPRINT_ENV_KEYS[@]}" OP_MODEL_PRELOAD; do
         value="$(_env_value "$key")"
         [[ -z "$value" ]] || echo "    ${key}=${value}"

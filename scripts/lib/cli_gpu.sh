@@ -143,7 +143,7 @@ cmd_gpu() {
     local sub="${1:-plan}"
     case "$sub" in
         plan)
-            log_step "GPU plan (from .env)"
+            log_step "GPU plan (from .install/managed.env and .env)"
             # A project service is placed only when its compose profile is on (COMPOSE_PROFILES).
             local profiles
             profiles=",$(_env_value COMPOSE_PROFILES),"
