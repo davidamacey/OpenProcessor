@@ -101,10 +101,15 @@ connection pooler for PostgreSQL.
 | `db-migrate` | none | | One-shot: Alembic upgrade; `api` and every worker wait for it |
 | `phone-ingest-worker` | none | | Celery worker for the `phone_ingest` queue: the `phone_upload_process` job, one drain per library, which analyses the uploads a phone has handed over (the upload hook only keeps the bytes); needs `frame-engine` |
 | `jobs-worker`, `interactive-worker`, `periodic-worker`, `open-vocab-worker`, `jobs-beat` | none (scale) | | Celery workers for the `jobs`, `interactive` (label operations a person waits on), `periodic` and `open_vocab` queues, and the beat scheduler (one replica) |
+| `library-worker`, `library-scan-worker` | none | | Celery workers for a library's jobs: `library` (memories, people, places, prints, send, erasure) and `library_scan` (source scan, metadata scan, health check, path repair); the scans have their own worker so a long scan never holds the short jobs |
+| `media-remux-worker`, `media-transcode-worker`, `media-analyse-worker` | none | | Celery workers for the `media_remux`, `media_transcode` and `media_analyse` queues (concurrency `OP_MEDIA_REMUX_CONCURRENCY`, `OP_MEDIA_TRANSCODE_CONCURRENCY`, `OP_MEDIA_ANALYSE_CONCURRENCY`) |
+| `volumes-init` | none | | One-shot: makes the `projects`, `training_runs` and `landing` folders in the state and store volumes before any service mounts them |
 | `backup-worker` | none | | The one runner of backups and restores (queue `backup`); its own container on both layouts, the only one that mounts the database owner and superuser passwords and the backup repository secrets |
 | `curation-detection-worker`, `curation-vlm-worker` | `curation` (scale) | | Region cascade and VLM loop stream workers; replicas share projects through claims in PostgreSQL |
+| `curation-probe-worker` | `curation` | | Celery worker for the `gpu_probe` queue, one task at a time |
 | `curation-auto-label-worker`, `curation-assist-loop-worker`, `cluster-worker` | `curation` (scale) | | Celery workers for the `autolabel`, `assist_loop` and `cluster` queues |
 | `model-export` | `setup` | | One-shot conversion toolchain (the converters in `export/weights/`, the weight installer, PyTorch and the ONNX tools; ModelOpt only for the DeepStream video tier); `models install`, `export` and the `make` export targets run it; never started by `up` |
+| `engine-build` | `setup` | | One-shot, same image as `model-export`: builds the TensorRT engines the frame engine's settings need, on its card, into `models/<name>/<version>/trt/<key>/`; `openprocessor models engines` runs it; never started by `up` |
 | `model-export-worker` | `export` | | Celery worker (queue `gpu_export`) that converts the checkpoints (YOLO26, YOLO11, YOLOv8, YOLOv5u and original YOLOv5 `.pt`, or ONNX) the API queues for `POST /models/upload` and `POST /models/{model_name}/export`; the routes answer 503 while it is down |
 | `curation-evaluator` | `evaluator` | | Bake-off runner (queue `gpu_eval`), on demand (`./openprocessor curation up curation-evaluator`) |
 | `segmenter` | `segmenter` | 4611 | Region proposals from a text prompt |
