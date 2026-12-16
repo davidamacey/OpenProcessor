@@ -114,6 +114,7 @@ const SCANNED_FILES = [
   'lib/api_libraryPlates.ts',
   'lib/api_libraryPlateAdmin.ts',
   'lib/api_libraryVehicles.ts',
+  'lib/api_projectFeatures.ts',
   'lib/library/viewBeacon.ts',
 ] as const;
 
@@ -140,6 +141,7 @@ const GLOBAL_SCANNED_FILES = [
   'lib/components/sharing/link/linkUpload.ts',
   'lib/api_about.ts',
   'lib/api_capabilities.ts',
+  'lib/api_admin_settings.ts',
 ] as const;
 
 /** Every file that composes a backend URL through
