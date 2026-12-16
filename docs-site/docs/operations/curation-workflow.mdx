@@ -235,6 +235,6 @@ VLM or trained dataset. A deployment provides:
 | Secondary detector | No | Any detector the engine serves, via `OP_INGEST_SECONDARY_DETECTOR_MODEL` (every detector answers the same fused rows) |
 | Region profile + region detector | No | A stored profile activated per project ([Region profiles](../guides/region-profiles.mdx)), or the deployment default from `OP_REGION_PROFILE_PATH` / `OP_REGION_PROFILE`; see [advanced configuration](../configuration/advanced.mdx#region-detection-profile) |
 | OCR recognition model | Only if regions carry text | The profile's `ocr_rec_model` |
-| Segmenter | No | `--profile segmenter` (SAM 3, needs `HF_TOKEN`) or any service speaking the same protocol at `OP_SEGMENTER_URL` |
+| Segmenter | No | `--profile segmenter` (SAM 3, needs a Hugging Face token in `secrets/huggingface/token`) or any service speaking the same protocol at `OP_SEGMENTER_URL` |
 | VLM | No | `--profile vlm`, a VLM on the host (`http://host.docker.internal:<port>/v1`), or anywhere on the network; registered as an endpoint ([VLM selection](../guides/vlm-selection.mdx)) |
 | Training data and base weights | For training | Your exports; the trainer fetches base checkpoints unless `hyperparameters.model` is a local path |

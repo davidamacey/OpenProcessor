@@ -97,13 +97,15 @@ the files it covers. Release signing is follow-up work.
 
 ### Other default-open components in the shipped `docker-compose.yml`
 
-- **Grafana** ships with the default credentials `admin` / `admin`
-  (`GF_SECURITY_ADMIN_USER` / `GF_SECURITY_ADMIN_PASSWORD` in
-  `docker-compose.yml`). Change these before exposing Grafana to
+- **Grafana** has the user `admin`; its password is the file
+  `secrets/grafana/admin_password` (never an environment value), a random value
+  the installer writes on a new install. A checkout that starts the `monitoring` profile
+  gets the same file from `make up`. Change it before exposing Grafana to
   anyone but yourself. In gateway mode (`OP_GATEWAY_SUBPATHS=true`) Grafana
-  refuses to start with the default or an empty password. The variable only
-  sets the password when the `grafana_data` volume is first created; on an
-  existing volume change it with
+  refuses to start with the default or an empty password. The file only
+  sets the password when the `grafana_data` volume is first created (an install
+  upgraded from 0.7.0 keeps the password that volume already has, `admin` unless
+  you set one); on an existing volume change it with
   `docker compose exec grafana grafana cli admin reset-admin-password <new>`.
 - **Prometheus and MLflow** have no login of their own. In gateway mode
   (see [the monitoring guide](docs-site/docs/operations/monitoring.mdx)) the

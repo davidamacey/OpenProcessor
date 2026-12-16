@@ -16,14 +16,14 @@ Examples assume `API=http://localhost:4603` and project `cars`.
 
 - **Endpoint:** a named, versioned record (`base_url`, `model`, request limits). The API
   key is never stored; the endpoint holds `api_key_ref`, a pointer.
-- **Built-in `env` endpoint:** built from `OP_VLM_URL`, `OP_VLM_MODEL`, `OP_VLM_API_KEY`;
+- **Built-in `env` endpoint:** built from `OP_VLM_URL` and `OP_VLM_MODEL` (its key, if it needs one, is the file `secrets/vlm/env_endpoint`);
   read-only (clone it to edit). **A project calls no VLM until it activates one**, so
   `OP_VLM_URL` alone does nothing for a project. A run can still name an endpoint with
   `vlm=<name>` without changing the project.
 - **Off:** the state of a new project (`active.name` null, `source` `off`). A VLM call that
   names no endpoint then answers `409 vlm_not_configured`.
 - **Key references:** `secret:<slug>` names a file in `OP_VLM_SECRETS_DIR` (a read-only mount
-  of `secrets/vlm`). `env:OP_VLM_API_KEY` is valid only on the built-in endpoint. Write a
+  of `secrets/vlm`). `secret:env_endpoint`, the built-in endpoint's own key, is valid only on the built-in endpoint. Write a
   secret with `openprocessor vlm key set <slug>`, never through the API.
 - **Locality:** the API classifies `base_url` as `compose`, `host`, `private`, `external` or
   `unknown` (unresolvable counts as external). External endpoints send crops to a third party.
@@ -105,7 +105,7 @@ curl -s -X POST "$API/curation/vlm/endpoints/host-vlm/probe"
 ```
 
 Register answers 201 with `body`, `revision`, `etag`, `locality`, `last_probe`,
-`validation` and `active_in`. Cloning `env` drops its `env:OP_VLM_API_KEY` reference. A
+`validation` and `active_in`. Cloning `env` drops its `secret:env_endpoint` reference. A
 probe returns `ok`, `latency_ms`, `model_listed`, `vision_ok`, `json_mode_supported`,
 `max_images_ok`, `max_model_len`, `issues` and more; it does not change the revision, and
 extra concurrent probes get 429 `probe_busy`.

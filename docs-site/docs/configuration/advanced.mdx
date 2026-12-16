@@ -363,7 +363,7 @@ writes `secrets/vlm/<slug>` and an endpoint references it as `secret:<slug>`.
 |---|---|---|
 | `OP_VLM_URL` | unset | OpenAI-compatible base, e.g. `http://vlm:8000/v1` (in-compose) or `http://host.docker.internal:<port>/v1` (a VLM on the host) |
 | `OP_VLM_MODEL` | none | Required whenever `OP_VLM_URL` is set |
-| `OP_VLM_API_KEY` | `EMPTY` | Key for the `env` endpoint |
+| `secrets/vlm/env_endpoint` | none | A file, not a variable: the key for the `env` endpoint |
 | `OP_VLM_PROVIDER` | `vllm` (`anthropic` when `OP_VLM_URL` is on `api.anthropic.com`) | `vllm`, `ollama`, `anthropic` or `openai_compatible` for the `env` endpoint; see [VLM selection](../guides/vlm-selection.mdx#providers) |
 | `OP_VLM_JSON_MODE` | provider default | `auto`, `on` or `off`: send `response_format: json_object` |
 | `OP_VLM_TEMPERATURE` | provider default | A number from 0 to 2, or `none` to send no temperature |
@@ -407,7 +407,7 @@ and parser fields for you (see [VLM selection](../guides/vlm-selection.mdx)).
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `HF_TOKEN` | installer only | SAM 3 weights are gated on HuggingFace; the installer fetches them on the host into `${OP_MODEL_CACHE_DIR}/sam3`, hash-pinned, and the container never sees the token |
+| `secrets/huggingface/token` | installer only | A file, not a variable (the installer reads `HF_TOKEN_FILE`): SAM 3 weights are gated on HuggingFace; the installer fetches them on the host into `${OP_MODEL_CACHE_DIR}/sam3`, hash-pinned, and the container never sees the token |
 | `SEGMENTER_PRECISION` | `bf16` | `bf16`, `tf32` or `fp32` |
 | `SEGMENTER_MODEL_DIR` | `/models/sam3` | The three SAM 3 files, mounted read-only |
 | `SEGMENTER_LISTEN_PORT` / `SEGMENTER_LOG_LEVEL` | | Listen port and log level |
