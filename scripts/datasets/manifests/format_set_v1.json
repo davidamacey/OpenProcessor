@@ -1,0 +1,365 @@
+{
+  "encode_image": "debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0",
+  "files": [],
+  "raw_survey": [
+    {
+      "camera": "Samsung NX1",
+      "file": "2016-07-23-142101_sam_9364.srw",
+      "full": [
+        6496,
+        4336
+      ],
+      "preview": [
+        6480,
+        4320
+      ],
+      "preview_kind": "jpeg",
+      "url": "https://raw.pixls.us/data/Samsung/NX1/2016-07-23-142101_sam_9364.srw"
+    },
+    {
+      "camera": "Samsung Galaxy S23 Ultra",
+      "file": "20230817_120455.dng",
+      "full": [
+        3648,
+        2736
+      ],
+      "preview": [
+        3648,
+        2736
+      ],
+      "preview_kind": "jpeg",
+      "url": "https://raw.pixls.us/data/Samsung/Galaxy%20S23%20Ultra/20230817_120455.dng"
+    },
+    {
+      "camera": "Samsung Galaxy S23 Ultra",
+      "file": "20231214_130645.dng",
+      "full": [
+        8160,
+        6120
+      ],
+      "preview": [
+        8160,
+        6120
+      ],
+      "preview_kind": "jpeg",
+      "url": "https://raw.pixls.us/data/Samsung/Galaxy%20S23%20Ultra/20231214_130645.dng"
+    },
+    {
+      "camera": "Panasonic DC-GH6",
+      "file": "3-2.RW2",
+      "full": [
+        5792,
+        4352
+      ],
+      "preview": [
+        1920,
+        1440
+      ],
+      "preview_kind": "jpeg",
+      "url": "https://raw.pixls.us/data/Panasonic/DC-GH6/3-2.RW2"
+    },
+    {
+      "camera": "Panasonic DC-GH6",
+      "file": "P1000116.RW2",
+      "full": [
+        11544,
+        8664
+      ],
+      "preview": [
+        1920,
+        1440
+      ],
+      "preview_kind": "jpeg",
+      "url": "https://raw.pixls.us/data/Panasonic/DC-GH6/P1000116.RW2"
+    },
+    {
+      "camera": "Hasselblad X2D 100C",
+      "file": "B0000079.3FR",
+      "full": [
+        11664,
+        8750
+      ],
+      "preview": [
+        3888,
+        2918
+      ],
+      "preview_kind": "jpeg",
+      "url": "https://raw.pixls.us/data/Hasselblad/X2D%20100C/B0000079.3FR"
+    },
+    {
+      "camera": "Hasselblad X2D 100C",
+      "file": "B0000080.3FR",
+      "full": [
+        11664,
+        8750
+      ],
+      "preview": [
+        3888,
+        2918
+      ],
+      "preview_kind": "jpeg",
+      "url": "https://raw.pixls.us/data/Hasselblad/X2D%20100C/B0000080.3FR"
+    },
+    {
+      "camera": "Canon EOS 5D Mark IV",
+      "file": "B13A0729.CR2",
+      "full": [
+        6744,
+        4502
+      ],
+      "preview": [
+        6720,
+        4480
+      ],
+      "preview_kind": "jpeg",
+      "url": "https://raw.pixls.us/data/Canon/EOS%205D%20Mark%20IV/B13A0729.CR2"
+    },
+    {
+      "camera": "Canon EOS R5 Mark II",
+      "file": "RAW.CR3",
+      "full": [
+        8222,
+        5488
+      ],
+      "preview": null,
+      "preview_kind": "none",
+      "url": "https://raw.pixls.us/data/Canon/Canon%20EOS%20R5m2/RAW.CR3"
+    },
+    {
+      "camera": "Canon EOS R5 Mark II",
+      "file": "CRAW.CR3",
+      "full": [
+        8222,
+        5488
+      ],
+      "preview": null,
+      "preview_kind": "none",
+      "url": "https://raw.pixls.us/data/Canon/Canon%20EOS%20R5m2/CRAW.CR3"
+    },
+    {
+      "camera": "Nikon Z 7II",
+      "file": "Z72_0027.NEF",
+      "full": [
+        8288,
+        5520
+      ],
+      "preview": [
+        8256,
+        5504
+      ],
+      "preview_kind": "jpeg",
+      "url": "https://raw.pixls.us/data/Nikon/Z%207_2/Z72_0027.NEF"
+    },
+    {
+      "camera": "Nikon Z 7II",
+      "file": "Z72_0028.NEF",
+      "full": [
+        8288,
+        5520
+      ],
+      "preview": [
+        8256,
+        5504
+      ],
+      "preview_kind": "jpeg",
+      "url": "https://raw.pixls.us/data/Nikon/Z%207_2/Z72_0028.NEF"
+    },
+    {
+      "camera": "Sony ILCE-7M4",
+      "file": "ILCE-7M4_DSC06673_FullFrame-Raw-Uncompressed.ARW",
+      "full": [
+        7028,
+        4688
+      ],
+      "preview": [
+        7008,
+        4672
+      ],
+      "preview_kind": "jpeg",
+      "url": "https://raw.pixls.us/data/Sony/ILCE-7M4/ILCE-7M4_DSC06673_FullFrame-Raw-Uncompressed.ARW"
+    },
+    {
+      "camera": "Sony ILCE-7M4",
+      "file": "ILCE-7M4_DSC06676_FullFrame-LossLess-Compressed-Small.ARW",
+      "full": [
+        3516,
+        2344
+      ],
+      "preview": [
+        3504,
+        2336
+      ],
+      "preview_kind": "jpeg",
+      "url": "https://raw.pixls.us/data/Sony/ILCE-7M4/ILCE-7M4_DSC06676_FullFrame-LossLess-Compressed-Small.ARW"
+    },
+    {
+      "camera": "Fujifilm X-H2",
+      "file": "Fuji-X-H2-Compressed-Raw.RAF",
+      "full": [
+        7752,
+        5178
+      ],
+      "preview": [
+        4416,
+        2944
+      ],
+      "preview_kind": "jpeg",
+      "url": "https://raw.pixls.us/data/Fujifilm/X-H2/Fuji-X-H2-Compressed-Raw.RAF"
+    },
+    {
+      "camera": "Fujifilm X-H2",
+      "file": "Fuji-X-H2-Lossless-Compressed-Raw.RAF",
+      "full": [
+        7752,
+        5178
+      ],
+      "preview": [
+        4416,
+        2944
+      ],
+      "preview_kind": "jpeg",
+      "url": "https://raw.pixls.us/data/Fujifilm/X-H2/Fuji-X-H2-Lossless-Compressed-Raw.RAF"
+    },
+    {
+      "camera": "Fujifilm X-H2",
+      "file": "Fuji-X-H2-Uncompressed-Raw.RAF",
+      "full": [
+        7752,
+        5178
+      ],
+      "preview": [
+        4416,
+        2944
+      ],
+      "preview_kind": "jpeg",
+      "url": "https://raw.pixls.us/data/Fujifilm/X-H2/Fuji-X-H2-Uncompressed-Raw.RAF"
+    },
+    {
+      "camera": "OM System OM-1",
+      "file": "OM_Systems_OM1_RAW_Image_20mpx_P1010025.ORF",
+      "full": [
+        5220,
+        3912
+      ],
+      "preview": [
+        3200,
+        2400
+      ],
+      "preview_kind": "jpeg",
+      "url": "https://raw.pixls.us/data/OM%20System/OM-1/OM_Systems_OM1_RAW_Image_20mpx_P1010025.ORF"
+    },
+    {
+      "camera": "OM System OM-1",
+      "file": "OM_Systems_OM1_RAW_image_HiRes_50mpx_P1010026.ORF",
+      "full": [
+        8170,
+        6132
+      ],
+      "preview": [
+        3200,
+        2400
+      ],
+      "preview_kind": "jpeg",
+      "url": "https://raw.pixls.us/data/OM%20System/OM-1/OM_Systems_OM1_RAW_image_HiRes_50mpx_P1010026.ORF"
+    },
+    {
+      "camera": "Pentax K-1 Mark II",
+      "file": "_K1I9780.PEF",
+      "full": [
+        7376,
+        4932
+      ],
+      "preview": [
+        7360,
+        4912
+      ],
+      "preview_kind": "jpeg",
+      "url": "https://raw.pixls.us/data/Pentax/K-1%20Mark%20II/_K1I9780.PEF"
+    },
+    {
+      "camera": "Pentax K-1 Mark II",
+      "file": "_K1I9781.PEF",
+      "full": [
+        7376,
+        4932
+      ],
+      "preview": [
+        7360,
+        4912
+      ],
+      "preview_kind": "jpeg",
+      "url": "https://raw.pixls.us/data/Pentax/K-1%20Mark%20II/_K1I9781.PEF"
+    },
+    {
+      "camera": "Pentax K-1 Mark II",
+      "file": "_K1I9779.DNG",
+      "full": [
+        7376,
+        4932
+      ],
+      "preview": [
+        7360,
+        4912
+      ],
+      "preview_kind": "jpeg",
+      "url": "https://raw.pixls.us/data/Pentax/K-1%20Mark%20II/_K1I9779.DNG"
+    },
+    {
+      "camera": "Leica Q2",
+      "file": "L1000750.DNG",
+      "full": [
+        8392,
+        5632
+      ],
+      "preview": [
+        8368,
+        5584
+      ],
+      "preview_kind": "jpeg",
+      "url": "https://raw.pixls.us/data/Leica/Q2/L1000750.DNG"
+    },
+    {
+      "camera": "Phase One IQ4 150MP",
+      "file": "IQ4_150MP_L_14.iiq",
+      "full": [
+        14204,
+        10652
+      ],
+      "preview": null,
+      "preview_kind": "bitmap",
+      "url": "https://raw.pixls.us/data/Phase%20One/IQ4%20150MP/IQ4_150MP_L_14.iiq"
+    },
+    {
+      "camera": "Apple iPhone 12 Pro",
+      "file": "IMG_1361.DNG",
+      "full": [
+        4032,
+        3024
+      ],
+      "preview": [
+        4032,
+        3024
+      ],
+      "preview_kind": "jpeg",
+      "url": "https://raw.pixls.us/data/Apple/iPhone%2012%20Pro/IMG_1361.DNG"
+    },
+    {
+      "camera": "Google Pixel 8 Pro",
+      "file": "PXL_20240415_103400204.RAW-02.ORIGINAL.dng",
+      "full": [
+        8160,
+        6144
+      ],
+      "preview": [
+        2560,
+        1928
+      ],
+      "preview_kind": "jpeg",
+      "url": "https://raw.pixls.us/data/Google/Pixel%208%20Pro/PXL_20240415_103400204.RAW-02.ORIGINAL.dng"
+    }
+  ],
+  "raw_survey_licence": "CC0-1.0",
+  "raw_survey_licence_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "schema": 1,
+  "seed": 20261210
+}
