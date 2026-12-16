@@ -122,6 +122,16 @@ promoted model is written under a project prefix into the model repository and l
 `gpu_export` queue; `export/export_tasks.py` in the export image does the restricted load and the model build. The API image carries no torch or Ultralytics. A promoted project model takes the same
 path through `src/services/training/model_promote.py`.
 
+An upload is refused before the body is read when `UploadFile.size` is over 500 MB. The worker then refuses, with
+a stable `error_code`, a family not in `SERVED_ARCHITECTURES` (`family_not_served`, checked early for a `.pt` and
+again in `read_converted` before anything is placed), a class name that is empty, unprintable, has no letter or
+digit or repeats another's slug (`class_names_invalid`), an ONNX with external data, and any task but `detect`
+(`model_refused`). `ExportTaskStatus` carries `error_code` and `load_message`, the engine's answer when the
+auto-load was refused. The executor stays fail closed: a version folder with no `trt/` engine resolves to `rust`
+under `auto` and is refused under `yolo=tensorrt`. The family list is one constant rendered to
+`contracts/json/yolo_architectures.json`, which the Rust `yolors` crate checks against its templates. User view:
+[Your own detector](../guides/your-own-detector.mdx).
+
 ## Tests
 
 `tests/clients/` and `tests/models/` cover the pool, router and residency offline; `tests/ocr/` the OCR

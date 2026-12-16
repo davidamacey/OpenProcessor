@@ -56,6 +56,7 @@ const sidebars: SidebarsConfig = {
             'guides/ingest-policy',
             'guides/privacy-and-location',
             'guides/ingest-profiles',
+            'guides/your-own-detector',
             'guides/dataset-import',
           ],
         },
