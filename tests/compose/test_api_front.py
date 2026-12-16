@@ -43,7 +43,6 @@ def test_the_front_forwards_to_the_python_api_on_its_internal_port() -> None:
     assert '--port=8000' not in command
     probe = services['api-py']['healthcheck']['test'][-1]
     assert probe.count('localhost:4613/live') == 1
-    assert '/health' not in probe
     assert '/ready' not in probe
 
 
@@ -58,8 +57,8 @@ def test_the_front_starts_after_the_python_api_is_healthy() -> None:
 
 def test_the_front_is_healthy_when_the_python_api_answers_through_it() -> None:
     check = _services()['api']['healthcheck']
-    # Health is liveness: `/` is forwarded to the Python API and asks no dependency. `/health` and
-    # `/ready` answer 503 until the Triton models are READY, which would leave a fresh install
+    # Health is liveness: `/` is forwarded to the Python API and asks no dependency. `/ready`
+    # answers 503 until the Triton models are READY, which would leave a fresh install
     # "unhealthy" while it only loads them. The front's own `/live` would not reach the Python API.
     assert check['test'] == ['CMD', 'op-server', 'health', '--path', '/', '--timeout-s', '9']
     assert check['timeout'] == '10s'

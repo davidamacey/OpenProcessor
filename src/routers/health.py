@@ -7,7 +7,6 @@ statistics.
 - /live   — process responsive, no dependency probing (livenessProbe)
 - /ready  — the database, the task queue, Triton, its required models
             and free disk space actively probed, one after another (readinessProbe / LB drain)
-- /health — backward-compat alias for /ready
 """
 
 import asyncio
@@ -351,7 +350,6 @@ def root() -> dict[str, Any]:
             'ingest': '/ingest',
             'analyze': '/analyze',
             'ocr': '/ocr',
-            'clusters': '/clusters',
             'query': '/query',
             'persons': '/persons' if faces_on else _FACES_OFF,
         },
@@ -408,17 +406,6 @@ async def ready() -> JSONResponse:
     }
     payload.setdefault('version', settings.api_version)
     return JSONResponse(status_code=status_code, content=payload)
-
-
-@router.get('/health')
-async def health() -> JSONResponse:
-    """Backward-compat alias for :func:`ready`.
-
-    Existing dashboards, scripts, and operator runbooks call /health and
-    expect the dep-probing behavior. New callers should target /live
-    (liveness) or /ready (readiness) explicitly.
-    """
-    return await ready()
 
 
 @router.get('/health/pe_text')

@@ -3190,10 +3190,10 @@ sys.exit(1)
             fi
         fi
         if [[ "$OP_SKIP_MODELS" == 1 ]]; then
-            # Without its models (--skip-models) /health is 503 by design; its body still shows the database is up.
-            wait_http "http://${h}:${p}/health" 240 '"database":{"ok":true' -sS \
+            # Without its models (--skip-models) /ready is 503 by design; its body still shows the database is up.
+            wait_http "http://${h}:${p}/ready" 240 '"database":{"ok":true' -sS \
                 && log_warn "API is up but not ready (expected without the model weights: --skip-models)" \
-                || fails+=("API /health not ready: ./openprocessor logs api-py")
+                || fails+=("API /ready not ready: ./openprocessor logs api-py")
         elif ((api_rc == 2)); then
             fails+=("API still loading its models after the wait (OP_READY_TIMEOUT): ./openprocessor status; it keeps loading, run ./openprocessor start to wait again")
         elif ((api_rc != 0)); then

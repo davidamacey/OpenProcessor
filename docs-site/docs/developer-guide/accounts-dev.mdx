@@ -40,7 +40,7 @@ tombstone row, never a delete, so claims, jobs and audit rows that name the pers
 Every route is in exactly one class of `ROUTE_ACCESS` (`src/routers/_access.py`; the closed list is
 `ROUTE_CLASSES` in `src/domain/access.py`): `public`, `session`, `member`, `user`, `inference`, `admin`,
 `internal`, `link` and `shared`. `tests/auth/test_route_access.py` walks the table and fails on a route in none.
-The probes (`/live`, `/ready`, `/health`, `/metrics`) are public, and the maintenance state is answered with no
+The probes (`/live`, `/ready`, `/metrics`) are public, and the maintenance state is answered with no
 cookie lookup. `internal` routes (`/internal/ingest/v1`, `/internal/phone/v1`) are for our own services and the
 Rust front refuses them on the public port.
 

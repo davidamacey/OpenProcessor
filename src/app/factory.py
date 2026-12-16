@@ -40,7 +40,6 @@ from src.core.upload_limits import (
 from src.domain.wire_ids import WireIdError
 from src.routers import (
     analyze_router,
-    clusters_router,
     detect_router,
     embed_router,
     faces_router,
@@ -266,7 +265,7 @@ def create_app() -> FastAPI:
     )
 
     # Include Routers - Clean API structure without track naming
-    application.include_router(health_router)  # /health - Health checks
+    application.include_router(health_router)  # /live, /ready - probes
     application.include_router(detect_router)  # /detect - Object detection
     application.include_router(faces_router)  # /faces - Face detection/recognition
     application.include_router(persons_router)  # /persons - Person management
@@ -274,7 +273,6 @@ def create_app() -> FastAPI:
     application.include_router(search_router)  # /search - Visual similarity search
     application.include_router(ingest_router)  # /ingest - Data ingestion
     application.include_router(analyze_router)  # /analyze - Combined analysis
-    application.include_router(clusters_router)  # /clusters - Clustering/albums
     application.include_router(query_router)  # /query - Data retrieval
     application.include_router(ocr_router)  # /ocr - Text extraction
     application.include_router(models_router)  # /models - Model management

@@ -24,7 +24,7 @@ enum Command {
     Api,
     /// Exit 0 when the front on this machine answers the path with a success.
     Health {
-        /// The path to ask for. `/live` asks only the front; `/health` asks through it.
+        /// The path to ask for. `/live` asks only the front; `/ready` asks through it.
         #[arg(long, default_value = "/live")]
         path: String,
         /// Seconds to wait for the answer.

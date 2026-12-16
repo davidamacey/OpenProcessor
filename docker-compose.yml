@@ -596,8 +596,8 @@ services:
     healthcheck:
       # S-7: curation workers gate startup on `condition: service_healthy`
       # against the front (api), which waits for this service's health; without a healthcheck here
-      # that condition can never resolve. /live is process liveness only: /ready (and its alias
-      # /health) answers 503 until the required models are loaded, which on a first start
+      # that condition can never resolve. /live is process liveness only: /ready
+      # answers 503 until the required models are loaded, which on a first start
       # outlasts any healthcheck window (about 31 minutes on a loaded host) and left the container
       # "unhealthy" while it only waited. See `scripts/lib/api_ready.sh` for the readiness wait.
       test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:4613/live')\" || exit 1"]

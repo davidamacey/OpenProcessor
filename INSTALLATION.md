@@ -725,7 +725,7 @@ directory created. Run `./openprocessor help` for the list.
 | `restart [service]` | with a service: recreate it from the current compose files and `.env` (`up -d --force-recreate --no-deps <service>`), so a changed `.env` key or mount takes effect; its dependencies are left running. Without one: `docker compose restart` of every service, which keeps the old containers and does **not** apply configuration changes (use `start` for that) |
 | `logs [service] [-f]` | last 100 lines of a service (50 of all), or follow with `-f` |
 | `status` | containers, then API, frame engine and Grafana health on this install's ports, then GPU memory |
-| `health` | print the API `/health` JSON |
+| `health` | print the API `/ready` JSON |
 | `models [status]` / `models list` | prints the model repository index and each model's state against this release (`[CURRENT]`, `[STALE]`, `[MISSING]` with `models install --only GROUP`), read from `models/` so it prints when the frame engine is down |
 | `models engines [--rebuild]` | build the TensorRT engines of every installed model the frame engine's settings need and that are missing or stale (all of them with `--rebuild`), check them (`op-frame-engine engines check`), restart the frame engine; refused with `OP_FRAME_ENGINE_EXECUTOR=rust` |
 | `models install [--only GROUP]` / `models repair` | download each model from its publisher and convert it on your machine into the verified `model.safetensors` and `model.json` pair of the model groups (`preflight`, `base`, `yolo`, `mobileclip`, `faces`, `ocr`, `plate_detector`, `plate_text`, `pe`, `engines`; see [Plate model groups](#plate-model-groups)) into `models/`; skips the `faces` group when `OP_FACES_ENABLED=false` and groups that are up to date, and re-runs failed ones; `models repair` converts again what is missing or does not match its hash. Nothing is republished: each source file is the publisher's own, checked against a pinned SHA-256, kept in the model cache's `pytorch_models/` so a second run downloads nothing. Accepts `--yes` (never prompts; kept for scripted callers that pass it to every subcommand). With `--only GROUP` (and the executor `auto` or `tensorrt`) it builds that group's TensorRT engines after its weights, so the model is served at once; a full install builds them in the `engines` group. After the groups it runs `engines check`; a model whose engine is missing or stale fails the command and names the field |
@@ -987,7 +987,7 @@ To run the steps yourself instead of `setup.sh`:
    the [CLI table](#the-openprocessor-cli).
 6. `./openprocessor start` again, then `make curation-up` if you want the curation workers.
 7. Verify: `./openprocessor status`, `./openprocessor test quick`,
-   `curl http://localhost:4603/health`.
+   `curl http://localhost:4603/ready`.
 
 ---
 

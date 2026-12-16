@@ -84,6 +84,11 @@ REMOVED: tuple[tuple[str, str], ...] = (
     ('PUT', f'{P}/crops/batch_regions'),
     ('POST', f'{P}/cluster/umap/rebuild'),
     ('POST', f'{P}/ingest/objects/presign'),
+    # A1-2: D2 `/health` (an alias of `/ready`) and D3 to D5 (the core `/clusters` routes).
+    ('GET', '/health'),
+    ('GET', '/clusters/stats/{index}'),
+    ('GET', '/clusters/balance/{index}'),
+    ('GET', '/clusters/{index}/{cluster_id}'),
 )
 
 

@@ -55,16 +55,6 @@ def test_faces_on_still_validates_the_request(
     assert client.post('/faces/detect').status_code == 422
 
 
-def test_non_face_cluster_index_is_not_refused(
-    client: TestClient, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setenv('OP_FACES_ENABLED', 'false')
-    resp = client.get('/clusters/stats/global')
-    assert (resp.json() if resp.headers['content-type'].startswith('application/json') else {}).get(
-        'error'
-    ) != 'faces_disabled'
-
-
 def test_malformed_switch_fails_closed(monkeypatch: pytest.MonkeyPatch) -> None:
     from src.config.faces import faces_enabled
 

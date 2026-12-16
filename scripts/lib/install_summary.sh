@@ -32,7 +32,7 @@ print_summary() {
     echo ""
     echo "  URLs:"
     echo "    API docs    http://${h}:${api}/docs"
-    echo "    API health  http://${h}:${api}/health"
+    echo "    API ready   http://${h}:${api}/ready"
     echo "    Engine      http://${h}:${tri}/metrics (the frame engine, which serves the models)"
     if _has_tier segmenter; then
         seg="$(read_env_var "$ENV_FILE" SEGMENTER_PORT)"

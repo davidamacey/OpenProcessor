@@ -114,7 +114,6 @@ CORE_PREFIXES = {
     '/analyze': 'core_inference',
     '/search': 'core_store',
     '/ingest': 'core_store',
-    '/clusters': 'core_store',
     '/query': 'core_store',
     '/persons': 'core_store',
     '/jobs': 'core_store',

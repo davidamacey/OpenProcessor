@@ -19,7 +19,7 @@ def _health(models=None, triton_ok=True):
 
 def test_health_fails_when_required_models_not_ok(fake, tmp_path):
     routes = _happy_routes()
-    routes[('GET', '/health')] = _health({'ok': False, 'detail': 'yolo MISSING'})
+    routes[('GET', '/ready')] = _health({'ok': False, 'detail': 'yolo MISSING'})
     proc, data = run(fake(routes), tmp_path, '--only', 'health')
     assert proc.returncode == 1
     assert 'yolo MISSING' in json.dumps(by_name(data)['health']['evidence'])
@@ -27,7 +27,7 @@ def test_health_fails_when_required_models_not_ok(fake, tmp_path):
 
 def test_health_fails_when_the_models_entry_is_absent(fake, tmp_path):
     routes = _happy_routes()
-    routes[('GET', '/health')] = _health(None, triton_ok=False)
+    routes[('GET', '/ready')] = _health(None, triton_ok=False)
     _proc, data = run(fake(routes), tmp_path, '--only', 'health')
     assert by_name(data)['health']['status'] == 'fail'
 

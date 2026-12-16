@@ -68,7 +68,7 @@ export const siteConfig = {
     command:
       `git clone ${githubRepo}.git && cd OpenProcessor\n` +
       './scripts/setup.sh --yes\n' +
-      'curl http://localhost:4603/health\n' +
+      'curl http://localhost:4603/ready\n' +
       '# opt-in curation workers\n' +
       'docker compose --profile curation up -d',
     guideLabel: 'Full quick-start guide',

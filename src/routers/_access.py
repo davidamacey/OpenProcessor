@@ -396,7 +396,7 @@ PREFIX_ACCESS: Final[tuple[tuple[str, RouteClass], ...]] = (
     *((p, 'inference') for p in ('/detect', '/embed', '/ocr', '/analyze')),
     *((p, 'inference') for p in ('/faces/detect', '/faces/recognize', '/faces/verify')),
     # Routes that store: they bind the built-in library, so they are member routes of it.
-    *((p, 'member') for p in ('/search', '/query', '/persons', '/clusters', '/ingest')),
+    *((p, 'member') for p in ('/search', '/query', '/persons', '/ingest')),
     *((p, 'member') for p in ('/faces/search', '/faces/identify')),
 )
 """Families that are one decision, as (path prefix, class): a prefix matches itself and every path

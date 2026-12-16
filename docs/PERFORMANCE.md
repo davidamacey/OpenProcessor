@@ -4171,17 +4171,17 @@ nvidia-smi dmon -s u
 
 ### Health Endpoint
 
-Use the `/health` endpoint (an alias of `/ready`) for monitoring:
+Use the `/ready` endpoint for monitoring:
 
 ```bash
 # Quick check
-curl -s http://localhost:4603/health | python -m json.tool
+curl -s http://localhost:4603/ready | python -m json.tool
 
 # Monitor memory over time
-watch -n 5 'curl -s http://localhost:4603/health | jq ".resources.memory_mb"'
+watch -n 5 'curl -s http://localhost:4603/ready | jq ".resources.memory_mb"'
 
 # Readiness detail per dependency
-curl -s http://localhost:4603/health | jq .
+curl -s http://localhost:4603/ready | jq .
 ```
 
 ### Integration with Prometheus/Grafana

@@ -9,7 +9,7 @@ from pathlib import Path
 
 
 REPO = Path(__file__).resolve().parents[2]
-PUBLIC_ROUTES = ('/health', '/live', '/ready')
+PUBLIC_ROUTES = ('/live', '/ready')
 KEYED = ('$(API_CURL)', 'Authorization: Bearer $$OP_API_KEY')
 
 
@@ -58,7 +58,7 @@ def test_the_endpoint_script_sends_the_key_on_every_api_call() -> None:
         for ln in text.splitlines()
         if re.search(r'\bcurl\b.*\$(API_URL|url)', ln)
         and 'api_curl' not in ln
-        and '/health' not in ln
+        and '/ready' not in ln
         and 'curl -sL' not in ln
     ]
     assert not bare, f'curl calls to the API without api_curl: {bare}'

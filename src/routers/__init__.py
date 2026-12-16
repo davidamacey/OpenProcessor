@@ -11,13 +11,11 @@ Routers:
 - ingest: Data ingestion with duplicate detection and multi-index routing
 - search: Visual similarity search (image, text, face, OCR)
 - analyze: Combined analysis (YOLO + faces + CLIP + OCR)
-- clusters: FAISS IVF clustering and albums
 - query: Data retrieval and statistics
 - ocr: PP-OCRv6 text extraction
 """
 
 from src.routers.analyze import router as analyze_router
-from src.routers.clusters import router as clusters_router
 from src.routers.detect import router as detect_router
 from src.routers.embed import router as embed_router
 from src.routers.faces import router as faces_router
@@ -32,7 +30,6 @@ from src.routers.search import router as search_router
 
 __all__ = [
     'analyze_router',
-    'clusters_router',
     'detect_router',
     'embed_router',
     'faces_router',

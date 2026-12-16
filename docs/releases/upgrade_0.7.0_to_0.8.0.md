@@ -85,7 +85,7 @@ the database revisions first) and checks health. Documents read: Alembic "Operat
 | `GET /models/status` loses `triton_trt` and `triton_trt_end2end` and gains `served` | C | — | A monitor that read the old fields reads `served` |
 | Three lists page by cursor: bulk ingest failures, cluster representatives, dataset import entries (`next_cursor` replaces `offset` or `page`) | C | — | Follow `next_cursor` |
 | Command line: the command `identity-text purge` is `plate-text purge`; the command `download status` and the make targets `download-face-models` and `download-paddleocr` are gone | C | — | Update scripts that call them |
-| `/health` and `/ready` keep their `triton` entry, which reports the frame engine | A | — | None |
+| `/ready` keeps its `triton` entry, which reports the frame engine; `GET /health`, its alias, is gone | B | — | Call `/ready` instead |
 
 ## Phones
 

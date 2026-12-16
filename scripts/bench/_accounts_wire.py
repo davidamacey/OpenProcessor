@@ -48,7 +48,6 @@ PUBLIC_OPS: Final = frozenset(
         ('GET', '/'),
         ('GET', '/live'),
         ('GET', '/ready'),
-        ('GET', '/health'),
         ('GET', '/metrics'),
         ('GET', STATUS),
         ('POST', LOGIN),
@@ -77,12 +76,12 @@ PUBLIC_OPS: Final = frozenset(
 )
 LINK_PREFIX: Final = f'{API}/s/'
 SHARE_NOT_FOUND: Final = 'share_not_found'
-PROBES: Final = ('/live', '/ready', '/health')
+PROBES: Final = ('/live', '/ready')
 METRICS: Final = '/metrics'
 NOT_SERVED_HERE: Final = 'not_served_here'
 NOT_PROXIED: Final = frozenset(
     {
-        'metrics', 'health', 'clusters', 'analyze', 'detect', 'embed', 'faces', 'search', 'ocr',
+        'metrics', 'health', 'analyze', 'detect', 'embed', 'faces', 'search', 'ocr',
         'query', 'jobs', 'persons', 'internal', 'ingest', 'models',
     }
 )  # fmt: skip

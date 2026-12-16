@@ -68,7 +68,6 @@ OFFLINE_ALLOWED: Final[tuple[Allowed, ...]] = (
     Allowed('/'),  # the compose health check asks the Python API's root through the front
     Allowed('/live'),
     Allowed('/ready'),
-    Allowed('/health'),
     Allowed('/metrics', below=True),
     Allowed('/curation/maintenance', methods=('GET',)),
 )

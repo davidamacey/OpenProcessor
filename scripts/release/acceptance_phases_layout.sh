@@ -291,7 +291,7 @@ ph_upgrade_layout() {
     local state="${INSTALL_DIR}/.install/state.json" recorded footprint want lib lib_api stored got addrs
     recorded="$(sed -n -E 's/^  "version": "([^"]*)",?$/\1/p' "$state" | head -n1)"
     [[ "$recorded" == "$UPGRADE_FROM" ]] || fail "the install records ${recorded:-no version}, not ${UPGRADE_FROM}: it is not the old install"
-    api GET /health
+    api GET /ready
     expect 200
     footprint="$(env_value OP_FOOTPRINT)"
     want="$(layout_for_footprint "$footprint")"

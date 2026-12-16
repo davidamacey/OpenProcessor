@@ -392,7 +392,6 @@ describe('API namespaces never serve the single-page-app shell', () => {
   const strict = [
     'metrics',
     'health',
-    'clusters',
     'analyze',
     'detect',
     'embed',

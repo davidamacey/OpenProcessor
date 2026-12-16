@@ -125,14 +125,6 @@ def test_ready_returns_503_with_detail_when_a_dep_is_down(
     assert payload['services'][down_service]['detail']
 
 
-def test_health_is_alias_of_ready(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
-    _patch_probes(monkeypatch, triton=(False, 'ConnectError: refused'))
-    ready = client.get('/ready')
-    health = client.get('/health')
-    assert health.status_code == ready.status_code == 503
-    assert health.json()['services'].keys() == ready.json()['services'].keys()
-
-
 class _NoCardError(RuntimeError):
     pass
 
@@ -214,16 +206,15 @@ def test_the_health_router_imports_without_torch() -> None:
 _PE_DOWN = [{'name': 'pe_image_encoder', 'state': 'UNAVAILABLE', 'reason': 'no model.plan'}]
 
 
-@pytest.mark.parametrize('path', ['/ready', '/health'])
 def test_not_ready_and_names_the_model_when_a_required_model_is_not_ready(
-    client: TestClient, monkeypatch: pytest.MonkeyPatch, path: str
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _patch_probes(
         monkeypatch,
         triton=(True, 'is_server_live OK'),
         models=(False, 'not READY: pe_image_encoder', _PE_DOWN),
     )
-    response = client.get(path)
+    response = client.get('/ready')
     assert response.status_code == 503
     payload = response.json()
     assert payload['status'] == 'not_ready'
@@ -291,7 +282,7 @@ def test_models_are_not_checked_when_triton_is_down(
         raise AssertionError('models must not be probed without Triton')
 
     monkeypatch.setattr(health_module, '_probe_required_models', _boom)
-    response = client.get('/health')
+    response = client.get('/ready')
     assert response.status_code == 503
     assert 'models' not in response.json()['services']
 

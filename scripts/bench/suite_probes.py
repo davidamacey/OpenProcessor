@@ -276,7 +276,7 @@ def phase_env(args: argparse.Namespace, client: httpx.Client) -> dict[str, Any]:
         },
         'software': {
             'harness_git_sha': run_cmd(['git', '-C', str(_REPO_ROOT), 'rev-parse', 'HEAD']).strip(),
-            'stack_version': client.get(f'{args.api_url}/health').json().get('version'),
+            'stack_version': client.get(f'{args.api_url}/ready').json().get('version'),
             'containers': images,
         },
         'dataset': {

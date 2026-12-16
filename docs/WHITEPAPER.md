@@ -45,7 +45,7 @@ Sources: [ARCHITECTURE.md](ARCHITECTURE.md), [VISION_AND_GOALS.md](VISION_AND_GO
 ### 1.1 Inference API on Triton
 
 A FastAPI process (port 4603) serves the inference routes `/detect`, `/faces`, `/embed`, `/search`,
-`/ingest`, `/ocr`, `/analyze`, `/clusters`, `/query`, `/models` and `/health`.
+`/ingest`, `/ocr`, `/analyze`, `/query`, `/models` and `/ready`.
 The models run as TensorRT engines in Triton with dynamic batching:
 
 - detection: YOLO11 and YOLO26;

@@ -1,7 +1,6 @@
 """Page ``page`` of a list the wire pages by number, resolved by a keyset walk (ruling M7).
 
-The core wire keeps ``page`` and ``size`` on ``/clusters/{index}/{cluster_id}`` and
-``/query/duplicates``. The database never gets an ``OFFSET``: the rows before the page are walked
+The core wire keeps ``page`` and ``size`` on ``/query/duplicates``. The database never gets an ``OFFSET``: the rows before the page are walked
 in bounded chunks, each starting after the last key of the one before, and the page is read after
 the last of them. Depth is capped, so a request costs at most ``MAX_DEPTH / WALK_CHUNK`` key reads.
 """

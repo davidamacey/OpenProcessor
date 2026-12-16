@@ -129,7 +129,7 @@ upgrade_assert_old_install() {
     local recorded
     recorded="$(sed -n -E 's/^  "version": "([^"]*)",?$/\1/p' "${INSTALL_DIR}/.install/state.json" | head -n1)"
     [[ "$recorded" == "$UPGRADE_FROM" ]] || fail "the install records ${recorded:-no version}, not ${UPGRADE_FROM}: it is not the old install"
-    api GET /health
+    api GET /ready
     expect 200
 }
 
@@ -360,7 +360,7 @@ carry_env() {
     env_has_name OP_MODEL_PRELOAD "$env" || fail "OP_TRITON_PRELOAD was not renamed to OP_MODEL_PRELOAD in the upgraded .env"
     [[ "$(env_value OP_REGION_DETECTION_PLATE_TEXT)" == true ]] \
         || fail "OP_REGION_DETECTION_IDENTITY_TEXT=true was not carried to OP_REGION_DETECTION_PLATE_TEXT=true (found '$(env_value OP_REGION_DETECTION_PLATE_TEXT)')"
-    api GET /health
+    api GET /ready
     expect 200
     ev "OP_TRITON_PRELOAD is OP_MODEL_PRELOAD, OP_REGION_DETECTION_IDENTITY_TEXT is OP_REGION_DETECTION_PLATE_TEXT, the two engine settings are gone, .env.pre-0.8.0 holds the old lines, the stack is healthy"
 }
@@ -465,7 +465,7 @@ repair_snapshot() {
 carry_legacy_models() {
     local model weights summary first second
     weights="$(weights_dir)"
-    api GET /health
+    api GET /ready
     expect 200
     [[ "$(jqb '.services.models.ok // false')" == true ]] || fail "the engine is not healthy with the legacy models held out: $(jqb '.services.models.detail // ""')"
     carry_converted "$UP_MODEL_UPLOADED"

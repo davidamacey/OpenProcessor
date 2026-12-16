@@ -30,7 +30,7 @@ together with the PostgreSQL volume. See [Security](../deployment/security.mdx).
 
 ## Readiness
 
-`/ready` and `/health` probe the database, the task queue and free disk. A down
+`/ready` probes the database, the task queue and free disk. A down
 database or queue, or a data volume under `OP_DISK_CRITICAL_PCT`
 (default 3 percent) free, answers 503 and names the cause; under
 `OP_DISK_LOW_PCT` (default 10) the body says `disk: low` and stays 200. `/live`

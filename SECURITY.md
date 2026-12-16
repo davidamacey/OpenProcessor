@@ -4,7 +4,7 @@
 
 **OpenProcessor's API (port 4603 by default) asks who is calling on every
 route except the public ones.** The public routes are the probes (`/live`,
-`/ready`, `/health`, `/metrics`), the API docs assets, the root route and the
+`/ready`, `/metrics`), the API docs assets, the root route and the
 sign-in routes themselves. Everything else answers 401 `not_signed_in` without a
 credential: a session cookie from signing in with an account, or an API key
 (`Authorization: Bearer op_<prefix>_<secret>`) that a person makes for
@@ -176,7 +176,7 @@ Written plainly, so nobody is surprised:
   plain HTTP can be read by anyone on the path. Use the HTTPS address (`secrets/tls`, or your reverse proxy).
   The `https_required` guard refuses only the routes that take a secret; it cannot encrypt anything else.
 - **`/ready` shows the state of the server's dependencies to anyone who can reach the port.** The probes
-  `/live`, `/ready`, `/health` and `/metrics` are public by design.
+  `/live`, `/ready` and `/metrics` are public by design.
 - **The compose network's internal calls are plain HTTP** between containers on the same host.
 - **The gateway sub-paths** (Grafana, Prometheus, MLflow behind Cropwright) need an administrator's sign-in,
   and that person can read and change what those tools hold.
@@ -242,10 +242,10 @@ person ids and names on the person items.
   install) stops all face detection and embedding: the `/faces`, `/persons` and `/search/face`
   routes answer `400` with `error: faces_disabled`, ingest and
   analyze skip faces and report `faces_enabled: false`, Triton does not preload SCRFD and
-  ArcFace (the CLI and the Makefile leave them out of `OP_MODEL_PRELOAD`), and `/health` stops requiring them.
+  ArcFace (the CLI and the Makefile leave them out of `OP_MODEL_PRELOAD`), and `/ready` stops requiring them.
   A malformed value refuses startup.
 - **See what is still stored.** Switching off does not delete anything. While face data is
-  stored, the API logs `faces_disabled_with_stored_data` at startup and `/health`
+  stored, the API logs `faces_disabled_with_stored_data` at startup and `/ready`
   `services.faces` reports the counts (never ids, names or vectors). `/ready` stays ready.
 - **Delete it.** `./openprocessor faces purge --dry-run` prints the counts;
   `./openprocessor faces purge --yes` deletes every stored face (rows, embeddings, person ids and

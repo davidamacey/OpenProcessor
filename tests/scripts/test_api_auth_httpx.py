@@ -36,12 +36,12 @@ def _client(base: str, seen: list[tuple[str, str | None]]) -> httpx.Client:
 def test_the_key_goes_to_the_api_origin_and_to_nothing_else() -> None:
     seen: list[tuple[str, str | None]] = []
     with _client('http://localhost:4603', seen) as client:
-        client.get('http://localhost:4603/health')
+        client.get('http://localhost:4603/ready')
         client.get('http://localhost:4603/curation/projects')
         client.get('http://localhost:4600/v2/models/stats')  # Triton
         client.get('http://localhost:4602/metrics')  # its metrics port
-        client.get('http://127.0.0.1:4603/health')  # another name for this machine
-        client.get('https://localhost:4603/health')  # another scheme
+        client.get('http://127.0.0.1:4603/ready')  # another name for this machine
+        client.get('https://localhost:4603/ready')  # another scheme
         client.get('http://elsewhere.example/x')
     assert [auth for _url, auth in seen] == [BEARER, BEARER, None, None, None, None, None]
 

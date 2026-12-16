@@ -217,7 +217,7 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
     }
     with httpx.Client(headers=api_auth.headers_for(args.api, args), timeout=900) as client:
         t0 = time.perf_counter()
-        client.get(f'{args.api}/health').raise_for_status()
+        client.get(f'{args.api}/ready').raise_for_status()
         client.get(
             f'{base}/label_ops'
         )  # a cold project bootstraps its indexes on its first request

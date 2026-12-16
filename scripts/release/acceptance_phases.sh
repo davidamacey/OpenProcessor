@@ -12,15 +12,15 @@
 # phases. Each returns 0 pass, 1 fail (via fail), 77 skip (via skip).
 # ===========================================================================
 ph_health() {
-    api GET /health
+    api GET /ready
     expect 200
-    ev "GET /health -> 200 version=$(jqb '.version // "?"')"
+    ev "GET /ready -> 200 version=$(jqb '.version // "?"')"
     local models_ok triton_ok
     models_ok="$(jqb 'if .services.models == null then "absent" else (.services.models.ok | tostring) end')"
     triton_ok="$(jqb 'if .services.triton == null then "absent" else (.services.triton.ok | tostring) end')"
     if [[ "$models_ok" == absent ]]; then
         # no models entry means Triton was unreachable, which no accepted run tolerates
-        fail "/health served no services.models (triton ok=${triton_ok})"
+        fail "/ready served no services.models (triton ok=${triton_ok})"
     else
         [[ "$models_ok" == true ]] || fail "services.models.ok=${models_ok}: $(jqb '.services.models.detail // ""')"
         ev "services.models.ok == true: $(jqb '.services.models.detail // ""')"
@@ -674,7 +674,7 @@ ph_vlm_switch() {
     op_cli vlm use "$VLM_SWITCH_ID" "${flags[@]}" >> "$WORKDIR/vlm_use.log" 2>&1 \
         || fail "vlm use ${VLM_SWITCH_ID} failed: $(tail -c 300 "$WORKDIR/vlm_use.log")"
     op_cli vlm status >> "$WORKDIR/vlm_use.log" 2>&1 || fail "vlm status failed"
-    api GET /health
+    api GET /ready
     expect 200
     ev "vlm use ${VLM_SWITCH_ID} ${flags[*]} ok; API still healthy"
 }
@@ -706,7 +706,7 @@ ph_installer_repair() {
     need_install_dir
     op_cli repair --yes "${INSTALLER_ARGS_ARR[@]}" "${LAYOUT_ARGS_ARR[@]}" >> "$WORKDIR/installer.log" 2>&1 \
         || fail "repair failed: $(tail -c 300 "$WORKDIR/installer.log")"
-    api GET /health
+    api GET /ready
     expect 200
     ev "repair exited 0; API healthy"
 }
@@ -767,7 +767,7 @@ ph_installer_upgrade() {
     [[ -n "$recorded" ]] || fail "no recorded version in ${state}"
     op_cli upgrade --yes "${INSTALLER_ARGS_ARR[@]}" "${LAYOUT_ARGS_ARR[@]}" --version "$recorded" >> "$WORKDIR/installer.log" 2>&1 \
         || fail "upgrade to the recorded version ${recorded} failed: $(tail -c 300 "$WORKDIR/installer.log")"
-    api GET /health
+    api GET /ready
     expect 200
     ev "upgrade to the recorded version ${recorded} worked; API healthy"
     upgrade_snapshot

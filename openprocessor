@@ -408,7 +408,7 @@ cmd_status() {
     local active
     active="$(dc config --services 2> /dev/null || true)"
 
-    status_probe "API (${API_PORT}):       " "$active" api "localhost:${API_PORT}/health" "$RED"
+    status_probe "API (${API_PORT}):       " "$active" api "localhost:${API_PORT}/ready" "$RED"
     # While the API is not ready, say how far the models are (a 503 above is "loading", not "broken").
     if [[ -z "$active" ]] || grep -qx -- api <<< "$active"; then
         api_ready_status_line "localhost:${API_PORT}"
@@ -433,7 +433,7 @@ cmd_health() {
     log_info "Checking API health..."
 
     local response
-    response=$(curl -s "localhost:${API_PORT}/health" 2> /dev/null)
+    response=$(curl -s "localhost:${API_PORT}/ready" 2> /dev/null)
 
     if [[ -n "$response" ]]; then
         echo "$response" | python3 -m json.tool 2> /dev/null || echo "$response"
