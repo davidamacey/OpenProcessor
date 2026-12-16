@@ -184,7 +184,7 @@ def put_builder(
     expected_revision: int | None,
     op_id: str,
 ) -> Builder:
-    """``PUT /crops/{id}/regions`` and ``PUT /crops/batch_regions``: the full list, as a diff."""
+    """``PUT /crops/{id}/regions``: the full list, as a diff."""
 
     def build(seen: Seen) -> Act:
         _checked(seen, expected_revision)

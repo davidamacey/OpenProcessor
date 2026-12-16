@@ -101,7 +101,7 @@ def test_the_lists_are_generated_from_the_contracts_and_the_task_routes():
         ('get', '/curation/projects/{project}', 'GET {P}/'),
         ('get', '/curation/shared/albums/{share_id}', 'GET /curation/shared'),
         ('get', '/curation/projects', 'GET /curation/projects'),
-        ('post', '/v1/detect/batch', 'POST /v1'),
+        ('post', '/detect/batch', 'POST /detect'),
         ('get', '/models/{model_name}/status', 'GET /models'),
     ],
 )

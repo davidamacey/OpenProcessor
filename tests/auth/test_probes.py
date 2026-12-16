@@ -2,7 +2,7 @@
 
 The compose healthcheck of ``api-py``, ``scripts/lib/api_ready.sh`` and Prometheus call ``/live``,
 ``/ready``, ``/health`` and ``/metrics`` anonymously; with sign-in on and these closed the stack would
-not start. ``/health/pe_text`` and ``/connection_pool_info`` show internals and need an admin.
+not start. ``/health/pe_text`` shows internals and needs an admin.
 """
 
 from __future__ import annotations
@@ -32,7 +32,7 @@ def test_live_answers_200(client: TestClient) -> None:
     assert client.get('/live').status_code == 200
 
 
-@pytest.mark.parametrize('path', ['/health/pe_text', '/connection_pool_info', '/jobs', '/models/'])
+@pytest.mark.parametrize('path', ['/health/pe_text', '/jobs', '/models/'])
 def test_a_route_that_names_internals_needs_a_credential(client: TestClient, path: str) -> None:
     answer = client.get(path)
     assert answer.status_code == 401

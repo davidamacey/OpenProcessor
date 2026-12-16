@@ -94,7 +94,6 @@ from curation.cross_project_leak._route_tables import (
     UNREACHED_OK,
     UNSEEDED_WRITES,
     UUID_JOB_ID,
-    WRITES_FIRST,
     is_library_route,
 )
 from curation.cross_project_leak._row_witness import scoped_tables
@@ -290,14 +289,8 @@ def _sweep(env: LeakEnv, slug: str, foreign: ForeignWitness) -> SweepResult:
     result = SweepResult()
     leaks = result.leaks
     client = TestClient(app, raise_server_exceptions=False)
-    # Reads first, against the seeded state; then the writes that need it whole, then every other write.
-    ordered = sorted(
-        _scoped_routes(app),
-        key=lambda route: (
-            route[0] != 'GET',
-            (route[0], route[1][len(SCOPED) :]) not in WRITES_FIRST,
-        ),
-    )
+    # Reads first, against the seeded state; then every write.
+    ordered = sorted(_scoped_routes(app), key=lambda route: route[0] != 'GET')
     for method, template in ordered:
         if template in STREAMING_ROUTES:
             continue
@@ -461,7 +454,6 @@ def test_every_scoped_route_stays_inside_the_bound_project(
         | (set(READ_IMAGE_FOR) - every)
         | (set(UNREACHED_OK) - every)
         | (set(PREPARE) - every)
-        | (set(WRITES_FIRST) - every)
     )
     assert not stale, f'entries for routes that no longer exist: {stale}'
 

@@ -215,7 +215,7 @@ def test_an_item_held_out_after_the_label_is_kept(seeded: Seeded) -> None:
 def test_step_back_withdraws_the_newest_decision_and_reports_the_rest(seeded: Seeded) -> None:
     _label(CARS, seeded.crops[:1])
     _label(TRUCKS, seeded.crops[:1])
-    done = asyncio.run(step_back(seeded.crops[:2], require_history=True))
+    done = asyncio.run(step_back(seeded.crops[:2]))
     assert done.undone == [seeded.crops[0]]
     assert done.nothing_to_undo == [seeded.crops[1]]
     assert seeded.state(0)['class_id'] == 0, 'the earlier label shows again'
@@ -240,7 +240,7 @@ def test_the_history_lists_each_class_decision_and_marks_a_withdrawn_one(seeded:
 
     _label(CARS, seeded.crops[:1])
     _label(TRUCKS, seeded.crops[:1])
-    asyncio.run(step_back(seeded.crops[:1], require_history=True))
+    asyncio.run(step_back(seeded.crops[:1]))
     entries = asyncio.run(crop_history(seeded.crops[0]))
     assert [e['class_name'] for e in entries if e['kind'] == 'class_set'] == ['car', 'truck']
     assert [e['withdrawn'] for e in entries if e['kind'] == 'class_set'] == [False, True]
@@ -538,7 +538,7 @@ def test_a_resolve_labels_only_the_open_proposals_of_the_term_and_a_step_back_un
     again = asyncio.run(resolve_items(seeded.crops[:1], params))
     assert again.updated_ids == [], 'the item is decided now'
 
-    back = asyncio.run(step_back(seeded.crops[:1], require_history=True))
+    back = asyncio.run(step_back(seeded.crops[:1]))
     assert back.undone == [seeded.crops[0]]
     assert seeded.state(0)['class_validated'] is False
     assert _flag_state(seeded, 0), 'the proposal is open again'

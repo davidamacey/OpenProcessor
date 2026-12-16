@@ -155,12 +155,6 @@ def leak_env(
     # change which index roles a route reaches between the two passes: a frozen
     # clock keeps every entry fresh.
     monkeypatch.setattr(settings_store, '_cache', TTLCache(maxsize=64, ttl=5.0, timer=lambda: 0.0))
-    # A UMAP fit the fixture's small pool supports (the defaults need
-    # more points than the fixture seeds).
-    from src.services.curation.clustering import pool_size
-
-    monkeypatch.setattr(pool_size, 'UMAP_N_COMPONENTS', 2)
-    monkeypatch.setattr(pool_size, 'UMAP_N_NEIGHBORS', 3)
     # The auto-label module resolves its state dir per bound project
     # (``_state_dir()`` -> ``get_curation_config().autolabel_dir``, itself
     # ``OP_AUTO_LABEL_STATE_DIR`` + ``/projects/<slug>``) -- keep it inside
@@ -300,9 +294,7 @@ def leak_env(
     # and PE encoder read as loaded.
     engine = Engine('ok', {})
     engine.read_sizes = True
-    engine.embed_dim = (
-        EMBED_DIM  # the seeded vectors' width, or the umap rebuild reads a mixed page
-    )
+    engine.embed_dim = EMBED_DIM  # the seeded vectors' width, or a vector read sees a mixed page
     monkeypatch.setattr(resources_module, 'get_frame_engine_pool', lambda: engine)
     # The route names a photo by its key and asks the front (fingerprint, capture): the fake front
     # answers from the seeded files under the source root.

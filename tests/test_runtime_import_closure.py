@@ -82,10 +82,6 @@ RUNS_ELSEWHERE: dict[str, str] = {
         'the OpenCV frame readers run in the completeness kit (ml image); the API and export images '
         'carry the module only for the health set builder, which calls edit_image (Pillow) and no reader'
     ),
-    'src/services/curation/clustering/backend.py': (
-        'the opt-in GPU clustering overlay (deploy/compose/docker-compose.gpu-clustering.yml): cupy is '
-        'imported only after cuml, inside the same try/except'
-    ),
 }
 # The API's bake-off router imports only the stdlib-only profile module of the package.
 _EXCEPT = frozenset({'scripts/curation/bakeoff/profile.py'})

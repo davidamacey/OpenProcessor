@@ -69,11 +69,6 @@ _GATED_ROUTES: tuple[tuple[str, str, dict[str, Any] | None], ...] = (
         {'region_status': 'no_region_visible'},
     ),
     (
-        'put',
-        '/curation/projects/default/crops/batch_regions',
-        {'crop_ids': ['crop1'], 'boxes': []},
-    ),
-    (
         'post',
         '/curation/projects/default/regions/batch_status',
         {'crop_ids': ['crop1'], 'region_status': 'detected'},

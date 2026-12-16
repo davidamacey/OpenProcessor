@@ -1,0 +1,23 @@
+# Lane v8-api-cleanup-1 (plan 23 card A1-1): the /v1 twins and the routes of A0's delete list are gone; the tests that named them are deleted or re-pointed at the unversioned path.
+tests/curation/test_label_undo_routes.py::test_the_legacy_unlabel_clears_the_class_when_there_is_no_history	gone: DELETE /crops/{crop_id}/label is deleted (A0 D6); the step back over a decision is POST /crops/{crop_id}/label/undo, held by test_label_undo_routes.py's undo cases
+tests/curation/test_regions_boxes_edit.py::test_a_batch_put_with_a_stored_box_id_is_refused	gone: PUT /crops/batch_regions is deleted (A0 D7); the per-item PUT keeps its box_id rules in the same file
+tests/live/test_live_regions.py::test_batch_regions_clear	gone: PUT /crops/batch_regions is deleted (A0 D7); the bulk status case is test_bulk_region_status_confirms_many_regions_at_once
+tests/integration/test_ingest_objects_route.py::test_presign_gives_a_url_only_inside_the_allow_list	gone: POST /ingest/objects/presign is deleted (A0 recommendation, owner decision); the allow list is still held by the ingest route's cases in the same file
+tests/curation/test_store_bucket_refused.py::test_the_presigned_download_refuses_the_store_bucket	gone: POST /ingest/objects/presign is deleted; the store bucket stays refused by the ingest, bulk preview and source cases in the same file
+tests/curation/test_umap_keeps_the_legacy_layout.py::test_the_reducer_chooses_its_layout_pipeline_and_fits_without_the_default_warning	gone: the clustering UMAP reducer and POST /cluster/umap/rebuild are deleted (A0 D8)
+tests/curation/test_umap_small_pool.py::test_cpu_fit_succeeds_at_small_n	gone: the clustering UMAP reducer, its pool-size guard and POST /cluster/umap/rebuild are deleted (A0 D8)
+tests/curation/test_umap_small_pool.py::test_shape_clamps_below_n	gone: the clustering UMAP reducer, its pool-size guard and POST /cluster/umap/rebuild are deleted (A0 D8)
+tests/curation/test_umap_small_pool.py::test_require_min_items	gone: the clustering UMAP reducer, its pool-size guard and POST /cluster/umap/rebuild are deleted (A0 D8)
+tests/curation/test_umap_small_pool.py::test_rebuild_route_returns_typed_422	gone: the clustering UMAP reducer, its pool-size guard and POST /cluster/umap/rebuild are deleted (A0 D8)
+tests/curation/test_umap_small_pool.py::test_rebuild_fits_above_floor	gone: the clustering UMAP reducer, its pool-size guard and POST /cluster/umap/rebuild are deleted (A0 D8)
+tests/curation/test_cluster_backend_nonblocking.py::test_embedding_reduce_never_calls_detect_cluster_backend_synchronously	gone: embedding_reduce.py and the GPU clustering backend probe (backend.py) are deleted with the UMAP rebuild route (A0 D8)
+tests/curation/test_clustering_narrow_excepts.py::test_a_damaged_reducer_blob_means_refit	gone: load_reducer is deleted with the clustering reducer; only the viz projection writes a reducer blob (save_reducer, reducer_stored)
+tests/curation/test_clustering_narrow_excepts.py::test_an_unexpected_failure_loading_the_reducer_surfaces	gone: load_reducer is deleted with the clustering reducer
+tests/curation/test_clustering_narrow_excepts.py::test_a_failed_conversion_moves_to_the_next_method	gone: embedding_reduce._to_numpy_float32 is deleted with the UMAP rebuild route
+tests/curation/test_clustering_narrow_excepts.py::test_an_unexpected_conversion_error_surfaces	gone: embedding_reduce._to_numpy_float32 is deleted with the UMAP rebuild route
+tests/curation/test_services_narrow_excepts.py::test_a_cuda_runtime_failure_names_the_gpu_generically	gone: clustering/backend.py (the GPU clustering probe) is deleted with the UMAP rebuild route
+tests/curation/test_services_narrow_excepts.py::test_an_unexpected_failure_reading_the_gpu_surfaces	gone: clustering/backend.py (the GPU clustering probe) is deleted with the UMAP rebuild route
+tests/curation/test_embedding_viz.py::test_viz_reducer_slot_is_distinct_from_the_clustering_reducers	gone: the clustering reducer slots (current, current_cuml) are deleted, so there is nothing for the viz slot to be distinct from
+tests/test_response_models_pin_wire_keys.py::test_umap_no_residuals_branch_keeps_exactly_its_keys	gone: POST /cluster/umap/rebuild is deleted (A0 D8)
+tests/differential/test_families.py::test_the_core_route_prefixes_and_their_v1_twins_have_a_family	python: tests/differential/test_families.py::test_the_core_route_prefixes_have_a_family
+tests/live/test_live_labels.py::test_unlabel_resets_class_provenance	python: tests/live/test_live_labels.py::test_undo_restores_the_class_provenance

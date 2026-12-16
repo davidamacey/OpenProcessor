@@ -93,7 +93,6 @@ already-labeled dataset, use [Dataset import](#dataset-import).
 | POST | `/ingest/batch` | Ingest `items` by path; capped by `OP_BATCH_MAX_ITEMS_PER_REQUEST` (`413` over it) |
 | POST | `/ingest/upload` | Multipart upload of `images`; the Rust front lands the bytes and keeps each photo in the store under its content hash; optional `run_id` |
 | POST | `/ingest/objects` | Ingest objects held in an S3-compatible store by reference; the API fetches the bytes. Readable buckets and prefixes are `OP_S3_ALLOWED` (empty means off) |
-| POST | `/ingest/objects/presign` | A time-limited URL of the original behind a stored object reference (inside `OP_S3_ALLOWED`); the API never proxies the bytes |
 | POST | `/uploads/direct` | Sign a direct upload of `files` to the bucket: a POST form up to 64 MiB, else one `PUT` URL per 16 MiB part; all expire after 15 minutes. `409 direct_upload_off` unless `OP_UPLOAD_DIRECT` is on and the store is a bucket |
 | POST | `/uploads/direct/{upload_id}/finish` | Complete the multipart files, check each object's size and type, ingest the ones that pass and delete the upload's `incoming/` objects; a failed file is listed in `rejected` with its reason |
 | POST | `/ingest/path_lookup` | Which image paths (or upload identifiers) are already indexed |
@@ -239,7 +238,6 @@ and warns. A live combine marks its sources and target `project_busy`.
 | GET | `/crops/{crop_id}/region_thumbnail` | One region box's crop; `box_id` is required |
 | GET | `/crops/{crop_id}/history` | Label/edit history |
 | PUT | `/crops/{crop_id}/label` | Set the class (`class_id`, `label_source` `human` or `human_confirmed`); recorded as a label operation, answers `op_id` |
-| DELETE | `/crops/{crop_id}/label` | Clear a human label |
 | PUT | `/crops/batch_label` | Label many; `202` with a job and an `op_id` (see [Jobs](../operations/jobs.mdx)) |
 | POST | `/crops/{crop_id}/label/undo` | Undo the last human class write |
 | POST | `/crops/label/undo_batch` | Batch undo |
@@ -308,7 +306,6 @@ See [Keymaps](../guides/keymaps.mdx).
 | PUT | `/clusters/activation` | Serve a finished partition (202); `409 partition_conflict` when stale |
 | GET | `/clusters/partitions` | The partitions of a target, with their metrics |
 | GET | `/clusters/partitions/{partition_id}` | One partition |
-| POST | `/cluster/umap/rebuild` | Rebuild the residual reducer |
 | GET | `/viz/projection` | Cached 2-D coordinates for plotting; never fits inline |
 | POST | `/viz/projection/rebuild` | Start the projection fit job |
 | GET | `/viz/projection/status` | Job status. `/viz/projection/cancel` stops it |
@@ -354,7 +351,6 @@ is active. An item carries a **list of boxes** (`region_boxes`), each with a
 | GET | `/regions/statuses` | The status catalog, the per-box state vocabulary and which are human-writable |
 | GET | `/regions/vocabulary` | Detector, segmenter and verifier vocabulary for the active profile, with `limits.max_boxes_per_write` |
 | PUT | `/crops/{crop_id}/regions` | Set a crop's box list (`frame` `source` or `parent`). A box with only a `box_id` is left untouched; `box_id: null` adds a box. A stale `expected_region_revision` is `409 region_conflict`; an empty list means "no region visible" |
-| PUT | `/crops/batch_regions` | Add the same new boxes to many crops |
 | PATCH | `/crops/{crop_id}/regions/{box_id}` | Patch one box's `state` or `text` without touching its siblings |
 | POST | `/regions/batch_box_state` | Set one state on many `{crop_id, box_id}` targets |
 | PATCH | `/crops/{crop_id}/region_meta` | Edit `region_status` and the rejection reason |

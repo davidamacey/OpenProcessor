@@ -8,19 +8,14 @@ title: API overview
 Everything is served by one FastAPI service on port **4603** (host port
 `API_PORT`). There are two surfaces:
 
-| Surface | Prefix | Versioned twin | Contract |
-|---|---|---|---|
-| [Core inference and search](./core.mdx) | `/detect`, `/faces`, `/persons`, `/embed`, `/search`, `/ingest`, `/analyze`, `/ocr`, `/clusters`, `/query`, `/models` | Yes: every core router is also mounted under `/v1` | FastAPI's live schema at `/docs` and `/openapi.json` |
-| [Curation](./curation.mdx) (experimental) | `/curation` (`OP_API_PREFIX`); data routes are `/curation/projects/{project}/...` | No `/v1` twin | `contracts/openapi/curation.json` (generated) and `docs/design/curation_api_contract.md` (hand-written) |
+| Surface | Prefix | Contract |
+|---|---|---|
+| [Core inference and search](./core.mdx) | `/detect`, `/faces`, `/persons`, `/embed`, `/search`, `/ingest`, `/analyze`, `/ocr`, `/clusters`, `/query`, `/models` | FastAPI's live schema at `/docs` and `/openapi.json` |
+| [Curation](./curation.mdx) (experimental) | `/curation` (`OP_API_PREFIX`); data routes are `/curation/projects/{project}/...` | `contracts/openapi/curation.json` (generated) and `docs/design/curation_api_contract.md` (hand-written) |
 
 Health and metrics routes (`/`, `/live`, `/ready`, `/health`,
-`/health/pe_text`, `/metrics`, `/connection_pool_info`) sit at the root
+`/health/pe_text`, `/metrics`) sit at the root
 with no prefix; see [Health and stall reasons](../operations/health-and-stalls.mdx).
-
-```bash
-curl http://localhost:4603/ | jq '.api_versions'
-# {"current":"v1","supported":["v1"],"deprecated":[]}
-```
 
 ## Conventions
 

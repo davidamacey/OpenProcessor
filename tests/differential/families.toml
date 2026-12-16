@@ -262,15 +262,10 @@ slice = "R2a"
 # engine-backed routes; the faces search and identify routes belong to core_store in 18b, split here when core.json shows them
 paths = [
     "/detect/*",
-    "/v1/detect/*",
     "/analyze/*",
-    "/v1/analyze/*",
     "/ocr/*",
-    "/v1/ocr/*",
     "/embed/*",
-    "/v1/embed/*",
     "/faces/*",
-    "/v1/faces/*",
 ]
 
 [[family]]
@@ -279,15 +274,10 @@ contract = "core"
 slice = "R2b"
 paths = [
     "/ingest/*",
-    "/v1/ingest/*",
     "/search/*",
-    "/v1/search/*",
     "/persons/*",
-    "/v1/persons/*",
     "/clusters/*",
-    "/v1/clusters/*",
     "/query/*",
-    "/v1/query/*",
     "/jobs/*",
 ]
 
@@ -298,7 +288,6 @@ slice = "R2a"
 # listing is R2a, lifecycle and export R11: split when core.json shows them
 paths = [
     "/models/*",
-    "/v1/models/*",
 ]
 
 [[family]]
@@ -311,5 +300,4 @@ paths = [
     "/live",
     "/ready",
     "/metrics",
-    "/connection_pool_info",
 ]

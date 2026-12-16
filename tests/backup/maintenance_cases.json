@@ -250,12 +250,6 @@
   {
    "level": "offline",
    "method": "GET",
-   "path": "/connection_pool_info",
-   "refused": true
-  },
-  {
-   "level": "offline",
-   "method": "GET",
    "path": "/curation/maintenance/",
    "refused": true
   },

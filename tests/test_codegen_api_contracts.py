@@ -376,7 +376,8 @@ def test_core_openapi_holds_every_non_curation_operation(rendered: dict[Path, st
     assert got == want
     assert got
     assert not any(_is_curation(p) for p in spec['paths'])
-    assert any(p.startswith('/v1/') for p in spec['paths'])
+    assert '/detect' in spec['paths']
+    assert not any(p.startswith('/v1/') for p in spec['paths'])
 
 
 def test_core_openapi_refs_resolve_inside_the_file(rendered: dict[Path, str]) -> None:

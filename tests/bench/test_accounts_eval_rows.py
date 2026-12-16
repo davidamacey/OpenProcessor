@@ -166,7 +166,7 @@ def test_anonymous_fails_on_a_public_route_that_errors() -> None:
 def test_a_core_route_the_front_does_not_proxy_is_404_not_served_here_at_the_origin() -> None:
     rows = [
         obs('POST', '/detect', 404, code='not_served_here'),
-        obs('GET', '/v1/search/face', 404, code='not_served_here'),
+        obs('GET', '/search/face', 404, code='not_served_here'),
         obs('GET', '/curation/projects', 401, 'not_signed_in'),
     ]
     assert judge.judge_anonymous(rows, placeholders=0)['verdict'] == 'pass'
@@ -185,7 +185,7 @@ def test_the_not_proxied_set_is_the_namespaces_of_the_nginx_edge() -> None:
     assert found
     assert set(found.group(1).split('|')) == wire.NOT_PROXIED
     assert wire.not_proxied('/detect')
-    assert wire.not_proxied('/v1/analyze')
+    assert wire.not_proxied('/analyze')
     assert not wire.not_proxied('/curation/projects')
     assert not wire.not_proxied('/live')
 

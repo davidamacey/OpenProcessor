@@ -5,7 +5,7 @@ import CombineNextSteps from './CombineNextSteps.svelte';
 let target: HTMLDivElement;
 let instance: Record<string, unknown> | undefined;
 const steps = [
-  { action: 'recluster', method: 'POST', path: '/cluster/umap/rebuild', reason: 'r' },
+  { action: 'recluster', method: 'POST', path: '/clusters/runs', reason: 'r' },
 ];
 
 function render(ready: boolean, targetStatus: string | null, onpick = vi.fn()) {

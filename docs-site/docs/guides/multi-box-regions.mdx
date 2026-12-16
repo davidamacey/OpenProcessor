@@ -91,9 +91,6 @@ curl -s -X PATCH "$API/curation/projects/cars/crops/CROP_ID/region_meta" \
 Many items at once:
 
 ```bash
-# same new boxes on each crop; [] means none visible; box_id must be null
-curl -s -X PUT "$API/curation/projects/cars/crops/batch_regions" -H 'Content-Type: application/json' \
-  -d '{"crop_ids": ["CROP_A", "CROP_B"], "boxes": [], "region_status": null}'
 # one state on named boxes across items
 curl -s -X POST "$API/curation/projects/cars/regions/batch_box_state" -H 'Content-Type: application/json' \
   -d '{"state": "false_positive", "targets": [{"crop_id": "CROP_A", "box_id": "b1"}], "expected_region_revisions": {"CROP_A": 4}}'

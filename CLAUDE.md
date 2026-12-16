@@ -46,9 +46,8 @@ forwards every other request to the FastAPI app (`api-py`, not published).
 - **Inference API** (`/detect`, `/faces`, `/persons`, `/embed`, `/search`,
   `/ingest`, `/ocr`, `/analyze`, `/clusters`, `/query`, `/models`, `/health`,
   `/jobs`): YOLO11 and YOLO26 detection, SCRFD + ArcFace faces, MobileCLIP
-  embeddings, PP-OCRv6. All but `/health` and `/jobs` are also served under
-  `/v1`.
-- **Curation subsystem** (`/curation`, no `/v1` twin): isolated projects,
+  embeddings, PP-OCRv6.
+- **Curation subsystem** (`/curation`): isolated projects,
   ingest, a region stage producing one or many boxes per item, VLM labeling,
   review, dataset import, combine, export, training and promotion. Cropwright
   is the separate frontend.

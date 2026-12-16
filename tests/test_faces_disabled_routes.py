@@ -14,7 +14,6 @@ REFUSED = [
     ('POST', '/faces/verify'),
     ('POST', '/faces/search'),
     ('POST', '/faces/identify'),
-    ('POST', '/v1/faces/detect'),
     ('POST', '/persons/cluster'),
     ('GET', '/persons'),
     ('GET', '/persons/p1'),

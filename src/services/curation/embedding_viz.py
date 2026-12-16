@@ -2,15 +2,10 @@
 
 Non-negotiable design rules:
 
-1. **Own persisted state slot.** Never touches
-   ``umap_state.umap_state_joblib_path{,_cuml}()`` or the
-   ``op_umap_state`` index — those belong to the *retired* clustering
-   reducer (UMAP collapsed most of the residual pool into one
-   mega-cluster and was retired for clustering). This module's state
-   lives at ``umap_viz_state.joblib``
-   (disk) and the ``op_umap_viz_state`` index — deliberately distinct
-   names, never imported by/from ``embedding_reduce.py`` / ``umap_state.py`` /
-   ``routers/curation/umap.py``.
+1. **Own persisted state slot.** The fitted reducer is stored under
+   its own slot (``VIZ_REDUCER_STATE_ID``) and the run metadata is the
+   project's ``projection_states`` row. UMAP collapsed most of the residual pool into one
+   mega-cluster, so it was retired for clustering and its reducer route is deleted.
 2. **Never fits on a request path.** ``fit_projection`` (the only
    function importing ``umap`` / calling ``.fit_transform``) is reachable
    solely from :func:`run_projection_job`, queued only by
@@ -69,12 +64,11 @@ logger = get_logger(__name__)
 
 
 # Run metadata is the project's ``projection_states`` row; the fitted reducer is a blob behind the
-# storage seam under its own slot, never one of the clustering reducer's (umap_state.py).
+# storage seam under its own slot (``umap_state.py`` holds the blob).
 VIZ_REDUCER_STATE_ID = 'viz'
 
 
-# Viz-only UMAP hyperparameters. min_dist is higher than the clustering
-# reducer's 0.0 (UMAP_MIN_DIST in pool_size.py) -- a viz scatter
+# Viz-only UMAP hyperparameters. min_dist is above 0.0 -- a viz scatter
 # benefits from a bit more visual spread between points; this has zero
 # effect on clustering since nothing here ever feeds the clustering.
 VIZ_N_COMPONENTS = 2

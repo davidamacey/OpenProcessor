@@ -62,13 +62,11 @@ def curation_scoped_routers() -> list[APIRouter]:
     from src.routers.curation.images import crops_router, router as images_router
     from src.routers.curation.sharing.owner import router as sharing_owner_router
     from src.routers.curation.train import router as train_router
-    from src.routers.curation.umap import router as umap_router
 
     return [
         curation_router,
         images_router,
         crops_router,
-        umap_router,
         train_router,
         sharing_owner_router,
     ]

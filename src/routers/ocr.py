@@ -235,9 +235,6 @@ async def ocr_batch(
     min_rec_score: Annotated[
         float, Query(ge=0.0, le=1.0, description='Minimum recognition confidence')
     ] = 0.8,
-    max_workers: Annotated[
-        int, Query(ge=1, le=32, description='Unused: the engine does the parallel work')
-    ] = 16,
 ) -> BatchOcrResponse:
     """
     Batch OCR processing for multiple images.
@@ -248,12 +245,10 @@ async def ocr_batch(
         images: List of image files (max 32)
         min_det_score: Minimum detection confidence
         min_rec_score: Minimum recognition confidence
-        max_workers: Unused (the engine does the parallel work)
 
     Returns:
         Per-image OCR results and summary statistics.
     """
-    del max_workers  # kept for the documented signature; the engine does the parallel work
     MAX_BATCH = 32
 
     if len(images) > MAX_BATCH:

@@ -126,7 +126,6 @@ def test_region_write_responses_use_wire_names(monkeypatch: pytest.MonkeyPatch) 
         ('put', '/crops/crop-1/regions', {'bbox_norm': [0.1, 0.1, 0.2, 0.2]}),
         ('patch', '/crops/crop-1/region_meta', {'plate_status': 'detected'}),
         ('post', '/regions/batch_status', {'crop_ids': ['crop-1'], 'plate_status': 'detected'}),
-        ('put', '/crops/batch_regions', {'crop_ids': ['crop-1'], 'bbox_norm': None}),
     ],
 )
 @pytest.mark.usefixtures('reference_region_profile')

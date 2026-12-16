@@ -13,7 +13,7 @@ Writes, under ``contracts/`` (or ``--out-dir``):
 * ``openapi/curation.json`` — ``app.openapi()`` filtered to paths under
   ``CurationConfig.api_prefix`` plus only the components they reference.
 * ``openapi/core.json`` — the other operations of ``app.openapi()`` (every path
-  outside that prefix, ``/v1`` twins included) plus only the components they
+  outside that prefix) plus only the components they
   reference; the baseline the native core routes are held to.
 * ``json/frame_engine_v1.json``, ``json/frame_engine_plan_cases.json`` and
   ``json/frame_engine_source_cases.json`` — the frame engine's

@@ -57,7 +57,7 @@ async def undo_crop_label(crop_id: str) -> dict[str, Any]:
     has no such decision left to undo.
     """
     with _crop_errors(crop_id):
-        result = await svc.step_back([crop_id], require_history=True)
+        result = await svc.step_back([crop_id])
         if result.not_found:
             raise svc.CropNotFoundError(crop_id)
         if result.nothing_to_undo:
@@ -77,7 +77,7 @@ async def undo_crop_labels(payload: CropUndoBatchRequest) -> dict[str, Any]:
     crop_ids = list(dict.fromkeys(payload.crop_ids))
     if not crop_ids:
         return {'items': [], 'undone': 0, 'nothing_to_undo': [], 'not_found': []}
-    result = await svc.step_back(crop_ids, require_history=True)
+    result = await svc.step_back(crop_ids)
     if not result.undone and result.nothing_to_undo and not result.not_found:
         raise HTTPException(status_code=409, detail='nothing to undo for any crop')
     return {
@@ -86,22 +86,6 @@ async def undo_crop_labels(payload: CropUndoBatchRequest) -> dict[str, Any]:
         'nothing_to_undo': result.nothing_to_undo,
         'not_found': result.not_found,
     }
-
-
-@router.delete('/crops/{crop_id}/label')
-async def unlabel_crop(crop_id: str) -> dict[str, Any]:
-    """Undo the most recent human class label (legacy Undo route).
-
-    Same step back as ``POST /crops/{crop_id}/label/undo``; the one difference is that with no
-    human decision on record it resets the crop to unlabeled (the machine's results are hidden,
-    nothing invented) instead of answering ``409``. Only the class side is touched; the
-    region-side validated flag is independent.
-    """
-    with _crop_errors(crop_id):
-        result = await svc.step_back([crop_id], require_history=False)
-        if result.not_found:
-            raise svc.CropNotFoundError(crop_id)
-    return {'crop_id': crop_id, 'reset': True}
 
 
 def _require_effect(payload: CropDiscardRequest) -> None:
