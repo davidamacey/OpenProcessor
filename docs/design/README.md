@@ -55,7 +55,9 @@ cleanup round (dead and test-only code, rules written twice, setup steps and doc
 compose, requirements and weights folders) and cards the fix lanes;
 [`27_test_suite_efficiency_plan.md`](v080_rust/27_test_suite_efficiency_plan.md) measures where the offline and the
 database test tiers spend their time (installer runs, an app built per test, tree scans, seeds built once per module)
-and cards the lanes that make both tiers fast without losing a test, with a bound for the seed cache. This folder replaces four earlier Rust plans, deleted on 8 Dec 2026 (readable at `efdbd4835`).
+and cards the lanes that make both tiers fast without losing a test, with a bound for the seed cache;
+[`28_installer_process_count_plan.md`](v080_rust/28_installer_process_count_plan.md) counts the processes one
+installer run starts and cards the two lanes that replace the external commands of its loops by bash built-ins. This folder replaces four earlier Rust plans, deleted on 8 Dec 2026 (readable at `efdbd4835`).
 
 ## Reference docs
 
