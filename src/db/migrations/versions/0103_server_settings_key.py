@@ -1,7 +1,7 @@
 """Server settings: ``deployment_settings`` accepts ``server_settings`` and the audit log ``server_settings_changed``.
 
 Revision ID: 0103_server_settings_key
-Revises: 0101_drop_registry_migrated
+Revises: 0102_photo_machine_captions
 
 Plan 25 card E2. The administrator's deployment-wide settings (sign-in, email, phones, videos, exports) are one
 ``deployment_settings`` row, key ``server_settings`` (:mod:`src.services.server_settings`), written whole with an
@@ -21,7 +21,7 @@ from src.db.migrations.schema_0103 import apply
 
 
 revision = '0103_server_settings_key'
-down_revision = '0101_drop_registry_migrated'
+down_revision = '0102_photo_machine_captions'
 branch_labels = None
 depends_on = None
 
