@@ -244,3 +244,140 @@ def test_verify_against_sums_rereads_a_list_loaded_before_the_file_was_replaced(
     """
     out = bash(script, tmp_path)
     assert out.stdout.split() == ['first-ok', 'second-ok'], out.stderr
+
+
+# --- H2: the directory of a path, and placing the staged release -----------------------------------
+
+DIR_ACCEPTED = [
+    'a',
+    'a/b',
+    '/a/b',
+    '/a',
+    'a//b',
+    './a',
+    '../a/b',
+    'with space/x y',
+    '-dash/-file',
+    'a/b/c/d.txt',
+    '/a//b',
+    'a///b',
+]
+DIR_REFUSED = ['', 'a/', '/', '//', '//a', 'a/b/']
+
+
+@pytest.mark.parametrize('path', DIR_ACCEPTED)
+def test_dir_of_equals_dirname(tmp_path: Path, path: str) -> None:
+    out = bash(
+        f'_dir_of {shlex.quote(path)} got; echo "$got"; dirname -- {shlex.quote(path)}', tmp_path
+    )
+    assert out.returncode == 0, out.stderr
+    got, want = out.stdout.splitlines()
+    assert got == want
+
+
+@pytest.mark.parametrize('path', DIR_REFUSED)
+def test_dir_of_refuses_the_forms_dirname_reads_differently(tmp_path: Path, path: str) -> None:
+    """The release paths are relative files without a trailing slash; any other form fails closed."""
+    out = bash(f'_dir_of {shlex.quote(path)} got', tmp_path)
+    assert out.returncode == 1, out.stdout
+
+
+OLD_INSTALL_STAGED = r"""
+old_install_staged() {
+    local staging="$1" path flags f rel
+    local -A flag_of=()
+    while IFS=$'\t' read -r path flags; do
+        flag_of["$path"]="$flags"
+    done < <(manifest_entries "${staging}/release-manifest.txt")
+    while IFS= read -r -d '' f; do
+        rel="${f#"$staging"/}"
+        [[ "$rel" == ".env" ]] && continue
+        if [[ "${flag_of[$rel]:-}" == *preserve* && -e "${OP_DIR}/${rel}" ]]; then
+            continue
+        fi
+        mkdir -p "${OP_DIR}/$(dirname "$rel")"
+        _place_file "$f" "${OP_DIR}/${rel}"
+        if [[ "${flag_of[$rel]:-}" == *exec* ]]; then
+            chmod 755 "${OP_DIR}/${rel}"
+        else
+            chmod 644 "${OP_DIR}/${rel}"
+        fi
+    done < <(find "$staging" -type f -print0)
+    rm -rf "$staging"
+}
+"""
+
+RELEASE_FILES = {
+    'release-manifest.txt': (
+        'release-manifest.txt\nREADME.md\nsetup.sh\texec\nscripts/run.sh\texec\n'
+        'config/keep.yml\tpreserve\nconfig/new.yml\tpreserve\ndeep/a/b/c.txt\n# comment\n'
+    ),
+    'README.md': 'readme\n',
+    'setup.sh': '#!/bin/bash\n',
+    'scripts/run.sh': '#!/bin/bash\necho run\n',
+    'config/keep.yml': 'from the release\n',
+    'config/new.yml': 'new from the release\n',
+    'deep/a/b/c.txt': 'deep\n',
+    '.env': 'NEVER_PLACED=1\n',
+}
+
+
+def fill_stage(stage: Path) -> None:
+    for i, (rel, text) in enumerate(RELEASE_FILES.items()):
+        f = stage / rel
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text(text)
+        f.chmod(0o600 if i % 2 else 0o666)  # not the final mode: the install must set 644 or 755
+        os.utime(f, ns=(1_700_000_000_000_000_000 + i, 1_700_000_000_000_000_000 + i * 1000))
+
+
+def tree_state(root: Path) -> dict[str, tuple[int, int, str]]:
+    return {
+        str(p.relative_to(root)): (p.stat().st_mode & 0o7777, p.stat().st_mtime_ns, p.read_text())
+        for p in sorted(root.rglob('*'))
+        if p.is_file()
+    }
+
+
+def place(tmp_path: Path, name: str, fn: str, path: str | None = None):
+    stage, inst = tmp_path / f'{name}_stage', tmp_path / f'{name}_inst'
+    fill_stage(stage)
+    (inst / 'config').mkdir(parents=True)
+    (inst / 'config' / 'keep.yml').write_text('mine\n')
+    os.utime(inst / 'config' / 'keep.yml', ns=(1_600_000_000_000_000_000,) * 2)
+    script = f'{OLD_INSTALL_STAGED}\nOP_DIR={shlex.quote(str(inst))}; umask 077; {fn} {shlex.quote(str(stage))}'
+    return bash(script, tmp_path, path=path), stage, inst
+
+
+def test_install_staged_places_what_the_old_loop_placed(tmp_path: Path) -> None:
+    old, old_stage, old_inst = place(tmp_path, 'old', 'old_install_staged')
+    assert old.returncode == 0, old.stderr
+    new, new_stage, new_inst = place(tmp_path, 'new', 'install_staged')
+    assert new.returncode == 0, new.stderr
+    assert tree_state(new_inst) == tree_state(old_inst)
+    state = tree_state(new_inst)
+    assert state['config/keep.yml'][2] == 'mine\n'  # preserve-flagged and present: untouched
+    assert (
+        state['config/new.yml'][2] == 'new from the release\n'
+    )  # preserve-flagged and absent: placed
+    assert '.env' not in state
+    assert state['setup.sh'][0] == 0o755
+    assert state['scripts/run.sh'][0] == 0o755
+    assert state['README.md'][0] == state['deep/a/b/c.txt'][0] == 0o644
+    assert state['README.md'][1] == 1_700_000_000_000_000_000 + 1000 * 1  # cp -p kept the mtime
+    assert not list(new_inst.rglob('*.op-new'))
+    assert not new_stage.exists()
+    assert not old_stage.exists()
+
+
+def test_install_staged_starts_few_processes(tmp_path: Path) -> None:
+    """Per file only the copy and the rename remain; directories and modes are one call each."""
+    calls = {}
+    path = '/usr/bin:/bin'
+    for tool in ('dirname', 'chmod', 'mkdir'):
+        path, calls[tool] = counting_path(tmp_path, tool)
+    new, _, _ = place(tmp_path, 'new', 'install_staged', path=path)
+    assert new.returncode == 0, new.stderr
+    assert calls['dirname'].read_text() == ''
+    assert len(calls['chmod'].read_text().splitlines()) <= 2
+    assert len(calls['mkdir'].read_text().splitlines()) <= 1

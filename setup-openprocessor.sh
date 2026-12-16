@@ -763,6 +763,23 @@ __op_define() {
         done < <(manifest_entries "${dir}/release-manifest.txt")
     }
 
+    # _dir_of PATH VAR -- VAR = the directory part of PATH, by expansion instead of a `dirname` process. Only the
+    # forms the installer uses are answered, the way dirname answers them (a name with no slash is "."); an empty
+    # path, a trailing slash or a leading "//" is refused (rc 1) because dirname reads those differently.
+    _dir_of() {
+        local __p="$1" __d
+        [[ -n "$__p" && "$__p" != */ && "$__p" != //* ]] || return 1
+        if [[ "$__p" != */* ]]; then
+            printf -v "$2" '%s' .
+            return 0
+        fi
+        __d="${__p%/*}"
+        while [[ "$__d" == */ ]]; do
+            __d="${__d%/}"
+        done
+        printf -v "$2" '%s' "${__d:-/}"
+    }
+
     # _place_file SRC DEST -- replace by rename: a running bash script keeps its old inode
     _place_file() { cp -p "$1" "$2.op-new" && mv -f "$2.op-new" "$2"; }
 
@@ -1008,10 +1025,14 @@ __op_define() {
     }
 
     # install_staged STAGING -> copy verified files into OP_DIR (preserve-flagged
-    # files are never overwritten; .env is never part of a release)
+    # files are never overwritten; .env is never part of a release). Directories and modes are made with one
+    # mkdir and at most two chmod runs for the whole release; the modes are set on the staged files, and `cp -p`
+    # carries them into the file that is renamed into place. Release files are not secret, and several are
+    # bind-mounted into containers running as other users (Prometheus, Grafana, Loki), so they are 644 or 755.
     install_staged() {
-        local staging="$1" path flags f rel
-        local -A flag_of=()
+        local staging="$1" path flags f rel dir
+        local -A flag_of=() dest_dirs=()
+        local -a todo=() exec_files=() plain_files=()
         while IFS=$'\t' read -r path flags; do
             flag_of["$path"]="$flags"
         done < <(manifest_entries "${staging}/release-manifest.txt")
@@ -1021,16 +1042,21 @@ __op_define() {
             if [[ "${flag_of[$rel]:-}" == *preserve* && -e "${OP_DIR}/${rel}" ]]; then
                 continue
             fi
-            mkdir -p "${OP_DIR}/$(dirname "$rel")"
-            _place_file "$f" "${OP_DIR}/${rel}"
-            # Release files are not secret, and several are bind-mounted into
-            # containers running as other users (Prometheus, Grafana, Loki).
+            _dir_of "$rel" dir || return 1
+            dest_dirs["${OP_DIR}/${dir}"]=1
+            todo+=("$rel")
             if [[ "${flag_of[$rel]:-}" == *exec* ]]; then
-                chmod 755 "${OP_DIR}/${rel}"
+                exec_files+=("$f")
             else
-                chmod 644 "${OP_DIR}/${rel}"
+                plain_files+=("$f")
             fi
         done < <(find "$staging" -type f -print0)
+        ((${#dest_dirs[@]} == 0)) || mkdir -p -- "${!dest_dirs[@]}" || return 1
+        ((${#exec_files[@]} == 0)) || chmod 755 -- "${exec_files[@]}" || return 1
+        ((${#plain_files[@]} == 0)) || chmod 644 -- "${plain_files[@]}" || return 1
+        for rel in "${todo[@]}"; do
+            _place_file "${staging}/${rel}" "${OP_DIR}/${rel}" || return 1
+        done
         rm -rf "$staging"
     }
 
