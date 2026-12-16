@@ -129,7 +129,6 @@ contract = "curation"
 slice = "R8"
 paths = [
     "/curation/projects/{project}/clusters/*",
-    "/curation/projects/{project}/cluster/*",
 ]
 
 [[family]]
@@ -186,6 +185,7 @@ paths = [
     "/curation/projects/{project}/location_policy",
     "/curation/projects/{project}/privacy",
     "/curation/projects/{project}/settings",
+    "/curation/projects/{project}/settings/*",
     "/curation/projects/{project}/pause",
     "/curation/projects/{project}/resume",
     "/curation/projects/{project}/clone_settings",
