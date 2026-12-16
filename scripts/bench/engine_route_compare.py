@@ -35,7 +35,13 @@ from typing import TYPE_CHECKING, Any, Literal
 import httpx
 import numpy as np
 
-from scripts.bench.api_shape import API_VERSIONS, Work, analyze_params, near_duplicates_field
+from scripts.bench.api_shape import (
+    API_VERSIONS,
+    Work,
+    analyze_form,
+    analyze_params,
+    near_duplicates_field,
+)
 from scripts.lib import api_auth
 from src.domain.box_overlap import iou
 
@@ -91,7 +97,7 @@ class Route:
     path: str
     shape: Shape
     file_field: str = 'image'
-    params: dict[str, str | list[str]] = field(default_factory=dict)
+    params: dict[str, str] = field(default_factory=dict)
     data: dict[str, str] = field(default_factory=dict)
     text_as: TextAs = 'json'
 
@@ -104,7 +110,7 @@ class Req:
     path: str
     files: tuple[tuple[str, Path], ...] = ()
     data: dict[str, str] = field(default_factory=dict)
-    params: dict[str, str | list[str]] = field(default_factory=dict)
+    params: dict[str, str] = field(default_factory=dict)
     body: dict[str, str] | None = None
 
 
@@ -129,6 +135,7 @@ def routes(detector_model: str, api_version: str = '0.8') -> tuple[Route, ...]:
             '/analyze',
             'one',
             params=analyze_params(api_version, Work(crop_vectors=True)),
+            data=analyze_form(api_version, Work(crop_vectors=True)),
         ),
         Route('analyze_batch', '/analyze/batch', 'chunk', file_field='images'),
         Route('models_test', f'/models/{detector_model}/test', 'one', file_field='file'),

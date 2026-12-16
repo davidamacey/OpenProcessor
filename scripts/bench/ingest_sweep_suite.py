@@ -44,7 +44,7 @@ if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
 from scripts.bench import baseline_suite as bs
-from scripts.bench.api_shape import API_VERSIONS, Work, analyze_params
+from scripts.bench.api_shape import API_VERSIONS, Work, analyze_form, analyze_params
 from scripts.bench.baseline_report import percentile
 from scripts.bench.ingest_sweep_lib import aggregate_collapsed, engine_gpu_busy, parse_points
 from scripts.bench.ingest_sweep_probes import SweepGauges, pyspy_record, thread_cpu_census
@@ -76,11 +76,12 @@ STAGE_ENDPOINTS: tuple[tuple[str, str, bool | None], ...] = (
 )
 
 
-def stage_params(version: str, ocr: bool | None) -> dict[str, str | list[str]]:
-    """Query of one stage row: only the ``/analyze`` rows carry one (their OCR on or off)."""
+def stage_request(version: str, ocr: bool | None) -> tuple[dict[str, str], dict[str, str]]:
+    """Query and form fields of one stage row: only the ``/analyze`` rows carry them (OCR on or off)."""
     if ocr is None:
-        return {}
-    return analyze_params(version, Work(frame_vector=False, ocr=ocr))
+        return {}, {}
+    work = Work(frame_vector=False, ocr=ocr)
+    return analyze_params(version, work), analyze_form(version, work)
 
 
 # The value matches the committed docs/benchmarks JSON documents.
@@ -230,7 +231,7 @@ def phase_stages(args: argparse.Namespace) -> dict[str, Any]:
     }
     with httpx.Client(auth=api_auth_httpx.api_only(args.api_url, args), timeout=300.0) as client:
         for name, path, with_ocr in STAGE_ENDPOINTS:
-            params = stage_params(args.api_version, with_ocr)
+            params, form = stage_request(args.api_version, with_ocr)
             if args.stage_endpoints and name not in args.stage_endpoints.split(','):
                 continue
             for threads in (1, args.concurrency):
@@ -246,13 +247,15 @@ def phase_stages(args: argparse.Namespace) -> dict[str, Any]:
                         blob: bytes,
                         path: str = path,
                         lat: list[float] = lat,
-                        params: dict[str, str | list[str]] = params,
+                        params: dict[str, str] = params,
+                        form: dict[str, str] = form,
                     ) -> None:
                         nonlocal failures
                         t = time.monotonic()
                         r = client.post(
                             f'{args.api_url}{path}',
                             params=params,
+                            data=form,
                             files={'image': ('i.jpg', blob, 'image/jpeg')},
                         )
                         if r.status_code != 200:

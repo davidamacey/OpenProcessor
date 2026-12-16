@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import json
+import re
 from typing import TYPE_CHECKING, Any
 
 import httpx
@@ -41,6 +42,13 @@ def _jpeg(width: int, height: int) -> bytes:
     return out.getvalue()
 
 
+def _form_fields(request: httpx.Request) -> dict[str, str]:
+    """The text fields of a multipart body (the image part has a filename and is skipped)."""
+    body = request.content.decode('latin-1')
+    found = re.findall(r'name="(\w+)"\r\n\r\n(.*?)\r\n--', body, flags=re.S)
+    return dict(found)
+
+
 def _client(handler: Any) -> httpx.Client:
     return httpx.Client(base_url='http://stack', transport=httpx.MockTransport(handler))
 
@@ -50,20 +58,17 @@ def test_analyze_uses_the_cards_query_and_keeps_class_names(tmp_path: Path) -> N
 
     def handler(request: httpx.Request) -> httpx.Response:
         seen['url'] = request.url
+        seen['form'] = _form_fields(request)
         return httpx.Response(200, json=ANALYZE)
 
     photo = tmp_path / 'scene.png'
     photo.write_bytes(_jpeg(8, 8))
     l1 = fs.analyze(_client(handler), photo)
     params = seen['url'].params
-    assert params.get_list('plan') == [
-        'detect',
-        'embed_frame',
-        'embed_crops',
-        'faces',
-        'face_embed',
-        'ocr',
-    ]
+    assert json.loads(seen['form']['plan']) == {
+        'branches': ['detect', 'embed_frame', 'embed_crops', 'faces', 'face_embed', 'ocr']
+    }
+    assert 'plan' not in params
     assert params['confidence'] == '0.25'
     assert params['face_confidence'] == '0.5'
     assert not {'include_embedding', 'include_face_embeddings', 'enable_ocr'} & set(params)

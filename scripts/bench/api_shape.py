@@ -42,15 +42,22 @@ def analyze_branches(work: Work) -> list[str]:
     return [name for name, on in asked if on]
 
 
-def analyze_params(version: str, work: Work) -> dict[str, str | list[str]]:
-    """Query parameters of ``POST /analyze`` that ask for ``work``."""
+def analyze_params(version: str, work: Work) -> dict[str, str]:
+    """Query parameters of ``POST /analyze`` that ask for ``work`` (0.7 flags; 0.8 has none)."""
     if version == '0.7':
         return {
             'include_embedding': _flag(work.frame_vector or work.crop_vectors),
             'include_face_embeddings': _flag(work.face_vectors),
             'enable_ocr': _flag(work.ocr),
         }
-    return {'plan': analyze_branches(work)}
+    return {}
+
+
+def analyze_form(version: str, work: Work) -> dict[str, str]:
+    """Form fields of ``POST /analyze`` that ask for ``work``: 0.8's ``plan`` is one JSON field."""
+    if version == '0.7':
+        return {}
+    return {'plan': json.dumps({'branches': analyze_branches(work)}, separators=(',', ':'))}
 
 
 def near_duplicates_field(version: str, on: bool) -> dict[str, str]:

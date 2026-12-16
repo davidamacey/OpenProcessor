@@ -9,11 +9,17 @@ from pathlib import Path
 
 import pytest
 
-from scripts.bench.api_shape import Work, analyze_branches, analyze_params, near_duplicates_field
+from scripts.bench.api_shape import (
+    Work,
+    analyze_branches,
+    analyze_form,
+    analyze_params,
+    near_duplicates_field,
+)
 from src.domain.processing_plan import ALLOWED
 
 
-def _legacy_analyze_branches(params: dict[str, str | list[str]]) -> set[str]:
+def _legacy_analyze_branches(params: dict[str, str]) -> set[str]:
     """What 0.7's flags made ``/analyze`` run (detect and faces were always on there)."""
     asked = {'detect', 'faces'}
     if params['include_embedding'] == 'true':
@@ -23,6 +29,11 @@ def _legacy_analyze_branches(params: dict[str, str | list[str]]) -> set[str]:
     if params['enable_ocr'] == 'true':
         asked.add('ocr')
     return asked
+
+
+def _plan(form: dict[str, str]) -> dict[str, list[str]]:
+    assert set(form) == {'plan'}
+    return json.loads(form['plan'])
 
 
 def test_near_duplicate_field_shapes() -> None:
@@ -44,7 +55,7 @@ def test_analyze_shapes_ask_for_the_same_branches(work: Work) -> None:
     # 0.7's include_embedding asks for the frame vector and the crop vectors together.
     work = replace(work, crop_vectors=work.frame_vector)
     legacy = _legacy_analyze_branches(analyze_params('0.7', work))
-    assert set(analyze_params('0.8', work)['plan']) == legacy
+    assert set(_plan(analyze_form('0.8', work))['branches']) == legacy
 
 
 def test_analyze_08_branches_are_allowed_and_ordered() -> None:
@@ -55,7 +66,12 @@ def test_analyze_08_branches_are_allowed_and_ordered() -> None:
 
 
 def test_analyze_08_sends_no_legacy_flag() -> None:
-    assert set(analyze_params('0.8', Work())) == {'plan'}
+    work = Work(ocr=True)
+    assert analyze_params('0.8', work) == {}
+    assert _plan(analyze_form('0.8', work)) == {
+        'branches': ['detect', 'embed_frame', 'faces', 'ocr']
+    }
+    assert analyze_form('0.7', work) == {}
 
 
 _GO_DIR = Path(__file__).resolve().parents[2] / 'scripts' / 'bench' / 'ingest_go'
