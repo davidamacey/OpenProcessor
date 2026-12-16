@@ -10,7 +10,6 @@ from __future__ import annotations
 from dataclasses import asdict
 from typing import TYPE_CHECKING, Any
 
-from src.config.media import MediaSettings
 from src.config.project_context import project_api_base
 from src.db.repos import (
     library_video_reads as reads,
@@ -170,7 +169,7 @@ async def read_video_detail(
 ) -> VideoDetail | None:
     """The detail of a video, or ``None`` for a video this library does not hold. The session is inside
     ``project_tx``. ``transcode_on`` is whether the server offers a GPU transcode
-    (``OP_MEDIA_TRANSCODE=nvenc``)."""
+    (the server setting ``videos.transcode`` is ``nvenc``)."""
     video = await reads.video_by_image_id(session, project_id, image_id)
     if video is None:
         return None
@@ -216,14 +215,8 @@ async def read_video_detail(
 
 
 async def read_detail_for_route(
-    session: AsyncSession, project_id: uuid.UUID, image_id: uuid.UUID
+    session: AsyncSession, project_id: uuid.UUID, image_id: uuid.UUID, *, transcode_on: bool
 ) -> VideoDetail | None:
-    """:func:`read_video_detail` in its own ``project_tx``, with the server's transcode setting: what a route
-    that changes a video answers with."""
+    """:func:`read_video_detail` in its own ``project_tx``: what a route that changes a video answers with."""
     async with project_tx(session, project_id):
-        return await read_video_detail(
-            session,
-            project_id,
-            image_id,
-            transcode_on=MediaSettings.from_env().transcode == 'nvenc',
-        )
+        return await read_video_detail(session, project_id, image_id, transcode_on=transcode_on)

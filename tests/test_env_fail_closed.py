@@ -6,7 +6,7 @@ mistyped boolean as false), so a typo in ``.env`` ran on a setting nobody chose.
 
 import pytest
 
-from src.config import CurationConfig, DetectionProfile
+from src.config import DetectionProfile
 from src.config.env import EnvError
 from src.services.curation import strategy_flags
 from src.services.curation.dataset_import import limits
@@ -35,12 +35,6 @@ def test_good_and_blank_values_still_read(monkeypatch):
     assert limits.import_chunk_size() == 64
     monkeypatch.setenv('OP_SCORES_ENABLED', 'Yes')
     assert strategy_flags._scores_enabled() is True
-
-
-def test_curation_config_refuses_a_malformed_number(monkeypatch):
-    monkeypatch.setenv('OP_EXPORT_KEEP_LAST', 'many')
-    with pytest.raises(EnvError, match='OP_EXPORT_KEEP_LAST'):
-        CurationConfig.from_env()
 
 
 @pytest.mark.parametrize(

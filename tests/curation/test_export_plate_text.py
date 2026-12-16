@@ -67,7 +67,7 @@ def _service(
 ) -> SingleClassExportService:
     from _class_registry_fake import make_registry
 
-    cfg = CurationConfig(export_root=tmp_path / 'exports', export_keep_last=0)
+    cfg = CurationConfig(export_root=tmp_path / 'exports')
     registry = make_registry(tmp_path / 'registry', registry_names or ['car'])
     return SingleClassExportService(
         source=FakeExportSource(rows_from_docs(docs), plate_text_mode=mode),
@@ -125,7 +125,7 @@ async def test_an_export_without_the_option_is_not_refused_while_the_mode_is_off
 async def test_the_option_needs_region_boxes_an_item_box_has_no_reading(tmp_path: Path) -> None:
     from _class_registry_fake import make_registry
 
-    cfg = CurationConfig(export_root=tmp_path / 'exports', export_keep_last=0)
+    cfg = CurationConfig(export_root=tmp_path / 'exports')
     service = SingleClassExportService(
         source=FakeExportSource(rows_from_docs([make_item(0, 0)])),
         profile=SingleClassExportProfile(box_source='item', class_ids=(0,)),

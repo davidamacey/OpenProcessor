@@ -20,8 +20,10 @@ from src.db.repos import video_prepare_reads as reads
 from src.domain import prepare_retry as retry
 from src.domain.video_codec import facts_of_row
 from src.domain.video_playback import universal_version
+from src.schemas.curation.admin_settings import VideoSettings
 from src.services.library.video import lifecycle, prepare_ahead as ahead
 from src.services.periodic import video_prepare
+from src.services.server_settings.model import ServerSettings
 
 
 if TYPE_CHECKING:
@@ -362,7 +364,11 @@ async def test_the_tick_starts_one_job_per_slot_under_its_advisory_lock(
     monkeypatch.setattr(video_prepare, 'tick_lock', lock)
     monkeypatch.setattr(video_prepare, 'start_job_or_busy', start)
     monkeypatch.setenv('OP_MEDIA_CACHE_MAX_GB', '5')
-    monkeypatch.setenv('OP_MEDIA_TRANSCODE', 'nvenc')
+
+    async def current() -> ServerSettings:
+        return ServerSettings(videos=VideoSettings(transcode='nvenc'))
+
+    monkeypatch.setattr(video_prepare.store, 'current', current)
 
     assert await video_prepare.tick(now=6_000.0)
     assert await video_prepare.tick(now=6_599.0)

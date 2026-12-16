@@ -12,10 +12,7 @@ from src.config.accounts import (
     DEFAULT_OIDC_SCOPES,
     AccountSettings,
 )
-from src.config.curation import CurationConfig
 from src.config.env import env_names_with_prefix
-from src.config.media import DEFAULT_TRANSCODE, MediaSettings
-from src.config.phone import hints_enabled, title_drafts_enabled
 from src.config.smtp import DEFAULT_PORTS
 from src.domain.access import (
     PASSWORD_MIN_LENGTH_CEILING,
@@ -63,12 +60,9 @@ def test_every_default_is_the_one_the_environment_reader_had(
     assert (sign_in.oidc_issuer, sign_in.oidc_client_id) == (None, None)
     assert settings.email == EmailSettings()
     assert settings.email.security == 'starttls'
-    assert (settings.phones.hints, settings.phones.title_drafts) == (
-        hints_enabled(),
-        title_drafts_enabled(),
-    )
-    assert settings.videos.transcode == MediaSettings.from_env().transcode == DEFAULT_TRANSCODE
-    assert settings.exports.keep_last == CurationConfig().export_keep_last
+    assert (settings.phones.hints, settings.phones.title_drafts) == (True, True)
+    assert settings.videos.transcode == 'nvenc'
+    assert settings.exports.keep_last == 5
 
 
 @pytest.mark.parametrize('length', [PASSWORD_MIN_LENGTH_FLOOR - 1, PASSWORD_MIN_LENGTH_CEILING + 1])

@@ -27,7 +27,7 @@ IMAGES = 'op_test_images'
 
 
 def config(tmp_path: Path) -> CurationConfig:
-    return CurationConfig(export_root=tmp_path / 'exports', export_keep_last=0)
+    return CurationConfig(export_root=tmp_path / 'exports')
 
 
 def item(

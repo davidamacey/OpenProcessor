@@ -19,7 +19,6 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Final, Literal
 
 from src.clients.storage.roots import build_rooted_store
-from src.config.media import MediaSettings
 from src.config.project_context import current_project_key, project_api_base
 from src.config.queue import TaskQueues
 from src.config.storage import storage_root_paths
@@ -141,11 +140,12 @@ def choose(
     failed: Collection[str],
     workers: Workers,
     views: Mapping[str, lifecycle.PlayableView],
+    *,
+    transcode_on: bool,
 ) -> Decision:
     """Ask the rules with what the server offers (a probe key it never served is ignored) and
     whether each prepared version fits the cache (one copy of the size rule, ``refuse_size``; a
     version that already exists is never refused for its size)."""
-    transcode_on = MediaSettings.from_env().transcode == 'nvenc'
     offered = {spec.key for spec in probe_specs(facts, transcode_on)}
     cap = lifecycle.cache_cap_bytes()
     fits = {
@@ -164,7 +164,9 @@ def choose(
     return decide(facts, source_present, heard, failed, workers, fits)
 
 
-def _decision(world: _World, supported: Collection[str], failed: Collection[str]) -> Decision:
+def _decision(
+    world: _World, supported: Collection[str], failed: Collection[str], *, transcode_on: bool
+) -> Decision:
     return choose(
         world.facts,
         world.video['source_state'] == 'present',
@@ -172,6 +174,7 @@ def _decision(world: _World, supported: Collection[str], failed: Collection[str]
         failed,
         world.workers,
         world.views,
+        transcode_on=transcode_on,
     )
 
 
@@ -278,6 +281,7 @@ async def plan_with_probes(
     image_id: uuid.UUID,
     query: PlaybackQuery,
     *,
+    transcode_on: bool,
     source: Source = 'video',
 ) -> tuple[PlaybackPlan, list[ProbeSpec]] | None:
     """The plan for what this browser can play and the probes the server offered for the file (none for a clip
@@ -292,9 +296,12 @@ async def plan_with_probes(
         return None
     if not world.readable:
         return _unreadable(), []
-    transcode_on = MediaSettings.from_env().transcode == 'nvenc'
     return (
-        _plan_of(_decision(world, query.supported, query.failed), world, image_id),
+        _plan_of(
+            _decision(world, query.supported, query.failed, transcode_on=transcode_on),
+            world,
+            image_id,
+        ),
         probe_specs(world.facts, transcode_on),
     )
 
@@ -305,6 +312,7 @@ async def plan(
     image_id: uuid.UUID,
     query: PlaybackQuery,
     *,
+    transcode_on: bool,
     source: Source = 'video',
 ) -> PlaybackPlan | None:
     """The plan alone (:func:`plan_with_probes` without the probes), or ``None`` for a file this library does not hold.
@@ -313,7 +321,9 @@ async def plan(
         src.config.env.EnvError: a media setting is set to something unusable.
         src.core.exceptions.RequestRejectedError: 404 for a clip's photo this library does not show.
     """
-    found = await plan_with_probes(session_factory, project, image_id, query, source=source)
+    found = await plan_with_probes(
+        session_factory, project, image_id, query, transcode_on=transcode_on, source=source
+    )
     return None if found is None else found[0]
 
 
@@ -323,6 +333,7 @@ async def prepare(
     image_id: uuid.UUID,
     request: PlaybackRequest,
     *,
+    transcode_on: bool,
     source: Source = 'video',
 ) -> PlaybackPlan | None:
     """Start or join the preparation of ``request.mode`` and answer its plan; ``None`` for a video (or a clip)
@@ -336,7 +347,7 @@ async def prepare(
         return None
     if not world.readable:
         return _unreadable()
-    decision = _decision(world, [request.mode], [])
+    decision = _decision(world, [request.mode], [], transcode_on=transcode_on)
     if decision.mode != request.mode:
         return _plan_of(decision, world, image_id)
     playable = lifecycle.PlayableSource(world.video['photo_key'], image_id, world.facts)

@@ -27,6 +27,7 @@ from src.routers.curation._export_models import ExportSingleClassRequest, Export
 from src.services.curation.export import GenericYoloExportService
 from src.services.curation.export_models import SingleClassExportProfile
 from src.services.curation.training_set import UnknownDetectorError
+from src.services.server_settings.model import ServerSettings
 from tests._fake_args import fake_session
 
 
@@ -46,7 +47,7 @@ def _docs() -> list[dict[str, Any]]:
 
 
 def _service(tmp_path: Path, source: FakeExportSource) -> GenericYoloExportService:
-    cfg = CurationConfig(export_root=tmp_path / 'exports', export_keep_last=0)
+    cfg = CurationConfig(export_root=tmp_path / 'exports')
     return GenericYoloExportService(
         source, config=cfg, registry=make_registry(tmp_path / 'registry', ['car', 'truck'])
     )
@@ -188,10 +189,10 @@ async def test_an_unknown_detector_id_is_a_422_that_lists_the_valid_ids(
         'export': lambda: export_routes.export_yolo(
             ExportYoloRequest(excluded_detectors=['ghost@9']),
             fake_session(),
+            ServerSettings(),
         ),
         'preview': lambda: export_routes.preview_export_yolo(
-            ExportYoloRequest(excluded_detectors=['ghost@9']),
-            fake_session(),
+            ExportYoloRequest(excluded_detectors=['ghost@9']), fake_session()
         ),
         'single_class': lambda: single_routes.export_single_class(
             ExportSingleClassRequest(class_ids=[0], excluded_detectors=['ghost@9']),

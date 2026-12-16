@@ -97,10 +97,6 @@ class CurationConfig:
     prompt_pack_paths: tuple[Path, ...] = ()
     source_root: Path = Path('./data/images')
     export_root: Path = _FROM_DEFAULT_PROJECT_PATH
-    # ST-4: keep-last retention for auto-named (timestamped) export dirs
-    # under export_root. 0 = keep all. Never touches custom-named exports,
-    # the `current` symlink target, or any dir pinned by a job/run/bake-off.
-    export_keep_last: int = 5
     source_path_aliases: Mapping[str, Path] = field(default_factory=dict)
     # OP_PHOTO_PATH_URL: the Rust front's internal listener; empty where nothing needs it.
     photo_path_url: str = ''
@@ -301,7 +297,6 @@ class CurationConfig:
             )
             or defaults.prompt_pack_paths,
             source_root=_path('SOURCE_ROOT', defaults.source_root),
-            export_keep_last=_int('EXPORT_KEEP_LAST', defaults.export_keep_last),
             source_path_aliases=_parse_source_path_aliases(
                 _str('SOURCE_PATH_ALIASES', ''), defaults.source_path_aliases
             ),

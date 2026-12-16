@@ -11,6 +11,7 @@ import pytest
 from fixtures.job_rows import sql
 
 from src.db.session import async_session_factory, project_tx
+from src.schemas.curation.admin_settings import PhoneSettings as PhoneSection
 from src.schemas.curation.phone import HintBatch, HintItem
 from src.schemas.curation.phone_hints import LabelsHintPayload, ScoreHintPayload
 from src.services.phone import hints
@@ -47,7 +48,7 @@ def _labels(image: str, label: str) -> HintItem:
 
 
 def _store(project: uuid.UUID, body: HintBatch) -> Any:
-    return asyncio.run(asyncio.wait_for(hints.store(project, body, None), 60))
+    return asyncio.run(asyncio.wait_for(hints.store(project, body, None, PhoneSection()), 60))
 
 
 def _served(project: uuid.UUID, photo: int) -> list[Any]:

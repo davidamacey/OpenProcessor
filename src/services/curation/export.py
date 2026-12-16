@@ -180,7 +180,11 @@ class GenericYoloExportService:
         profile: ExportProfile | None = None,
         registry: ClassRegistry | None = None,
         location_policy: Callable[[], Awaitable[str]] | None = None,
+        keep_last: int = 0,
     ) -> None:
+        """``keep_last`` is the server setting ``exports.keep_last`` the route read: how many finished exports
+        a project keeps after each export (``0`` keeps every one)."""
+        self._keep_last = keep_last
         self.source = source
         # Without a policy source the GPS is stripped from byte copies (fail closed).
         self._location_policy = location_policy
@@ -606,6 +610,6 @@ class GenericYoloExportService:
         # Never raises -- a prune failure must never fail an otherwise
         # successful export.
         try:
-            await asyncio.to_thread(prune_exports_after_write, self.config)
+            await asyncio.to_thread(prune_exports_after_write, self._keep_last)
         except (OSError, ObjectStoreError) as exc:
             logger.warning('export_retention_failed', error=str(exc))

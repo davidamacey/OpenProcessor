@@ -14,6 +14,7 @@ from _exclusion_worlds import _analyser, _sql
 from _memories_world import bound, build, meanings_off, small_profile
 
 from src.db.session import async_session_factory
+from src.schemas.curation.admin_settings import PhoneSettings as PhoneSection
 from src.schemas.curation.library_create import MemoriesQuery, Memory
 from src.schemas.curation.phone_titles import TitleDraftBatch, TitleDraftItem
 from src.services.library import operations
@@ -28,7 +29,6 @@ pytestmark = [pytest.mark.db, pytest.mark.asyncio]
 def _rules(monkeypatch: pytest.MonkeyPatch) -> None:
     meanings_off(monkeypatch)
     small_profile(monkeypatch)
-    monkeypatch.setenv('OP_PHONE_TITLE_DRAFTS', '1')
 
 
 def _device(world: dict[str, Any]) -> str:
@@ -67,7 +67,7 @@ async def test_the_facts_hold_the_towns_the_named_people_and_the_season_of_the_m
                 "country_code, admin1, locality) VALUES (%s, %s, %s, %s, 'PT', '14', %s)",
                 key, world['project'], geocoder, 2267057 + (i == 4), town,
             )  # fmt: skip
-        page = await titles.requests(world['project'], _device(world), None, None)
+        page = await titles.requests(world['project'], _device(world), None, None, PhoneSection())
     (request,) = page.items
     assert request.memory_id == memory.memory_id
     assert request.facts.places == ['Lisbon', 'Sintra']
@@ -86,7 +86,10 @@ async def test_using_a_draft_sets_the_title_as_the_persons_edit_and_undo_brings_
             memory_id=before.memory_id, facts_revision=before.revision, draft='A week in June'
         )
         answer = await titles.store(
-            world['project'], TitleDraftBatch(device_id=device_id, items=[item]), None
+            world['project'],
+            TitleDraftBatch(device_id=device_id, items=[item]),
+            None,
+            PhoneSection(),
         )
         assert answer.stored == 1
         used = await titles.use(world['project'], before.memory_id)

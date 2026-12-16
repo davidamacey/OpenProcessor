@@ -31,6 +31,7 @@ from src.domain.near_dup import Seat, collapse_drops
 from src.services.curation import export_images
 from src.services.curation.export import GenericYoloExportService, resolve_current_export_dir
 from src.services.curation.export_support import export_path, exports_key
+from tests._server_settings_fake import serve_server_settings
 
 
 CLASS_NAMES = ['unused', 'alpha', 'beta']
@@ -56,7 +57,7 @@ def _registry(base_dir: Path) -> InMemoryRegistry:
 
 def _service(tmp_path: Path, docs: list[dict[str, Any]]) -> GenericYoloExportService:
     # no keep-last prune: it reads the pins (training runs, bake-offs) from PostgreSQL
-    cfg = CurationConfig(export_root=tmp_path / 'exports', export_keep_last=0)
+    cfg = CurationConfig(export_root=tmp_path / 'exports')
     return GenericYoloExportService(
         FakeExportSource(_manifest_rows(docs)), config=cfg, registry=_registry(tmp_path / 'reg')
     )
@@ -428,6 +429,7 @@ def status_client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
     app = shared_curation_app(curation_router)
     install_exportable_count(monkeypatch, app)
     app.dependency_overrides[require_near_dup_fresh] = lambda: None  # the gate reads PostgreSQL
+    serve_server_settings(monkeypatch)
     return TestClient(app)
 
 

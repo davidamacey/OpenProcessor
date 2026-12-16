@@ -30,6 +30,7 @@ from src.db.repos import phone_devices as repo, phone_uploads as uploads
 from src.domain import phone_processing, phone_words as words
 from src.domain.phone_hint_kinds import kept_kinds
 from src.routers.curation import phone as phone_router
+from src.schemas.curation.admin_settings import PhoneSettings as PhoneSection
 from src.schemas.curation.phone import DeviceReport
 from src.schemas.curation.phone_backup import (
     BackupCheckRequest,
@@ -38,6 +39,8 @@ from src.schemas.curation.phone_backup import (
     VerifyRequest,
 )
 from src.services.phone import backup, devices, media
+from src.services.server_settings.model import ServerSettings
+from tests._server_settings_fake import serve_server_settings
 
 
 if TYPE_CHECKING:
@@ -109,8 +112,6 @@ def _settings(monkeypatch: pytest.MonkeyPatch, **env: str) -> PhoneSettings:
         'OP_PHONE_UPLOAD_MAX_BYTES',
         'OP_PHONE_UPLOAD_EXPIRE_H',
         'OP_PHONE_UPLOAD_ROOT',
-        'OP_PHONE_HINTS',
-        'OP_PHONE_TITLE_DRAFTS',
     ):
         monkeypatch.delenv(name, raising=False)
     for name, value in env.items():
@@ -993,6 +994,7 @@ def served(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> TestClient:
         lambda: SimpleNamespace(record=SimpleNamespace(slug='holiday')),
     )
     monkeypatch.setattr(phone_router, 'current_project_id', lambda: uuid.uuid4())
+    serve_server_settings(monkeypatch)
     _kept_kinds(monkeypatch, faces_on=True)
     return client
 
@@ -1047,12 +1049,12 @@ def test_the_config_serves_the_limits_the_kinds_and_every_refusal_sentence(
 def test_the_config_serves_whether_hints_and_title_drafts_are_taken(
     served: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.delenv('OP_PHONE_HINTS', raising=False)
-    monkeypatch.delenv('OP_PHONE_TITLE_DRAFTS', raising=False)
     body = served.get('/library/phone/config').json()
     assert (body['hints'], body['title_drafts']) == (True, True)  # the server's own defaults
-    monkeypatch.setenv('OP_PHONE_HINTS', 'false')
-    monkeypatch.setenv('OP_PHONE_TITLE_DRAFTS', 'false')
+    monkeypatch.setenv('OP_PHONE_HINTS', 'true')  # the environment is not read any more
+    serve_server_settings(
+        monkeypatch, ServerSettings(phones=PhoneSection(hints=False, title_drafts=False))
+    )
     body = served.get('/library/phone/config').json()
     assert (body['hints'], body['title_drafts']) == (False, False)
 
@@ -1060,7 +1062,6 @@ def test_the_config_serves_whether_hints_and_title_drafts_are_taken(
 def test_the_config_names_only_the_hint_kinds_the_library_keeps(
     served: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.delenv('OP_PHONE_HINTS', raising=False)
     assert served.get('/library/phone/config').json()['hint_kinds'] == [
         'text',
         'labels',
@@ -1073,7 +1074,7 @@ def test_the_config_names_only_the_hint_kinds_the_library_keeps(
         'labels',
         'aesthetics',
     ]
-    monkeypatch.setenv('OP_PHONE_HINTS', 'false')  # no hints at all: no kind
+    serve_server_settings(monkeypatch, ServerSettings(phones=PhoneSection(hints=False)))  # no kind
     assert served.get('/library/phone/config').json()['hint_kinds'] == []
 
 

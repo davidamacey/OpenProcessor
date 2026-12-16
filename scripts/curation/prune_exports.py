@@ -42,13 +42,13 @@ if str(_REPO_ROOT) not in sys.path:
 from typing import TYPE_CHECKING
 
 from scripts.curation._prune_cli import new_prune_parser, run_over_projects
-from src.config import get_curation_config
 from src.services.curation.export_retention import (
     apply_export_prune,
     collect_export_pins,
     plan_export_prune,
 )
 from src.services.curation.export_support import export_store, exports_key
+from src.services.server_settings import store
 
 
 if TYPE_CHECKING:
@@ -82,14 +82,25 @@ def _run_one_project(args: argparse.Namespace) -> int:
 
 def build_parser() -> argparse.ArgumentParser:
     p = new_prune_parser(__doc__)
-    p.add_argument('--keep-last', type=int, default=get_curation_config().export_keep_last)
+    p.add_argument(
+        '--keep-last',
+        type=int,
+        default=None,
+        help='finished exports to keep (default: the server setting Exports, keep last)',
+    )
     return p
+
+
+async def _run(args: argparse.Namespace) -> int:
+    if args.keep_last is None:
+        args.keep_last = (await store.current()).exports.keep_last
+    return await run_over_projects(args, _run_one_project)
 
 
 def main() -> int:
     parser = build_parser()
     args = parser.parse_args()
-    return asyncio.run(run_over_projects(args, _run_one_project))
+    return asyncio.run(_run(args))
 
 
 if __name__ == '__main__':

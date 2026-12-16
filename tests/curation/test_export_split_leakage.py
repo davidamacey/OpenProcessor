@@ -35,7 +35,7 @@ HOLDOUT_PER_CLASS = 5
 
 
 def _service(tmp_path: Path, docs: list[dict[str, Any]]) -> GenericYoloExportService:
-    cfg = CurationConfig(export_root=tmp_path / 'exports', export_keep_last=0)
+    cfg = CurationConfig(export_root=tmp_path / 'exports')
     registry = InMemoryRegistry()
     for name in CLASS_NAMES:
         registry.add(name)

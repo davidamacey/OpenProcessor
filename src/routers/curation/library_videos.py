@@ -18,7 +18,7 @@ from typing import Annotated
 
 from fastapi import Depends, Query, Request, Response
 
-from src.config.media import MediaSettings
+from src.config.media import transcode_on
 from src.config.project_context import current_project_id
 from src.core.db_session import DbSessionDep
 from src.db.session import async_session_factory, project_tx
@@ -28,6 +28,7 @@ from src.routers.curation._common import router
 from src.routers.curation._cursor_params import cursor_refused
 from src.routers.curation._derived_send import source_missing
 from src.routers.curation._library_ids import missing, wire_uuid
+from src.routers.curation._server_settings_dep import ServerSettingsDep
 from src.schemas.curation.library_video import (
     TrackVideos,
     TrackVideosQuery,
@@ -70,7 +71,9 @@ async def _refuse_while_covered() -> None:
     tags=['Library tracks'],
     dependencies=_LIBRARY,
 )
-async def get_video_route(image_id: str, session: DbSessionDep) -> VideoDetail:
+async def get_video_route(
+    image_id: str, session: DbSessionDep, server: ServerSettingsDep
+) -> VideoDetail:
     """One video: its size as displayed, codec words, the types the player tests, and the track the map
     uses. 404 for an id this library does not hold."""
     project = current_project_id()
@@ -79,7 +82,7 @@ async def get_video_route(image_id: str, session: DbSessionDep) -> VideoDetail:
             session,
             project,
             wire_uuid('video', image_id),
-            transcode_on=MediaSettings.from_env().transcode == 'nvenc',
+            transcode_on=transcode_on(server.videos),
         )
     if found is None:
         raise missing('video', image_id)

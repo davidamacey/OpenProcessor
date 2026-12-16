@@ -13,7 +13,6 @@ from typing import TYPE_CHECKING
 import pytest
 from fixtures.fake_bucket import FakeBucketClient, use_bucket_store
 
-from src.config.curation import CurationConfig
 from src.services.curation import export_retention
 from src.services.curation.export_current import flip_current
 from src.services.curation.export_retention import (
@@ -23,7 +22,7 @@ from src.services.curation.export_retention import (
     prune_exports_after_write,
 )
 from src.services.curation.export_support import export_path, export_store, exports_key
-from tests._fake_args import fake_as
+from tests._export_source_fake import FakeExportSource
 
 
 if TYPE_CHECKING:
@@ -151,10 +150,7 @@ def test_five_exports_keep_two_and_the_pinned_one_on_either_store(
     monkeypatch.setattr(export_retention, 'active_bakeoff_specs', list)
     monkeypatch.setattr(export_retention, '_forget_export', lambda _id: None)
 
-    class _Config:
-        export_keep_last = 2
-
-    prune_exports_after_write(fake_as(CurationConfig, _Config()))
+    prune_exports_after_write(2)
 
     assert export_store().list_folders(exports_key()) == [names[1], names[3], names[4]]
     if backend is not None:
@@ -164,3 +160,22 @@ def test_five_exports_keep_two_and_the_pinned_one_on_either_store(
 
 
 pytestmark = pytest.mark.usefixtures('export_store')
+
+
+@pytest.mark.asyncio
+async def test_the_export_service_prunes_with_the_keep_count_the_route_read(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The keep count is the server setting ``exports.keep_last`` the route passes in, never ``OP_EXPORT_KEEP_LAST``."""
+    from src.services.curation import export as export_module
+    from src.services.curation.export import GenericYoloExportService
+
+    seen: list[int] = []
+    monkeypatch.setattr(export_module, 'prune_exports_after_write', seen.append)
+    monkeypatch.setenv('OP_EXPORT_KEEP_LAST', '9')
+    service = GenericYoloExportService(FakeExportSource(), keep_last=3)
+    await service._prune_old_exports()
+    assert seen == [3]
+    assert GenericYoloExportService(FakeExportSource())._keep_last == 0, (
+        'no setting: keep every export'
+    )

@@ -55,6 +55,8 @@ async def plan(
     project: uuid.UUID,
     image_id: str,
     query: PlaybackQuery,
+    *,
+    transcode_on: bool,
 ) -> MotionPlayback:
     """How to play the photo's clip for what the browser answered yes to.
 
@@ -63,7 +65,12 @@ async def plan(
         src.config.env.EnvError: a media setting is set to something unusable.
     """
     found = await playback.plan_with_probes(
-        session_factory, project, _wanted(image_id), query, source='motion'
+        session_factory,
+        project,
+        _wanted(image_id),
+        query,
+        source='motion',
+        transcode_on=transcode_on,
     )
     return _motion(found, image_id)
 
@@ -73,6 +80,8 @@ async def prepare(
     project: uuid.UUID,
     image_id: str,
     request: PlaybackRequest,
+    *,
+    transcode_on: bool,
 ) -> MotionPlayback:
     """Start or join the preparation of ``request.mode`` for the photo's clip and answer its plan.
 
@@ -80,7 +89,12 @@ async def prepare(
         RequestRejectedError: 404 as for :func:`plan`; 503 or 422 when the job queue refuses the start.
     """
     found = await playback.prepare(
-        session_factory, project, _wanted(image_id), request, source='motion'
+        session_factory,
+        project,
+        _wanted(image_id),
+        request,
+        source='motion',
+        transcode_on=transcode_on,
     )
     return _motion(None if found is None else (found, []), image_id)
 
