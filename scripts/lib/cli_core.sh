@@ -564,7 +564,7 @@ Service Commands:
   restart [service]   Recreate a service from the current config (all: plain restart)
   logs [service] [-f] View logs (optionally follow)
   status              Show service status and health
-  health              Check API health endpoint
+  health              Print the API's /ready answer (models loaded, services up)
 
 Model Commands:
   models [status]     List the model weights of this install
@@ -585,7 +585,7 @@ Configuration:
   footprint set auto|tiny|small|standard
                       Change the footprint: re-runs this install's installer, which checks the host
                       against the footprint's floors (exit 4 below them, unless --force), rewrites
-                      its values in .env and restarts the services;
+                      its values in .install/managed.env and restarts the services;
                       refused while a training, probe or bake-off run holds the GPUs
   layout [show]       Show the install's layout: home (one combined api container, 8 containers in
                       all) or scale (one container per queue)
@@ -685,7 +685,7 @@ Deploy:
   config show           Print the footprint, where files are kept and .env with every secret redacted
   config image SERVICE TAG|IMAGE  Set the image of one service (its OP_*_IMAGE key); checks the image exists
   config workers [N]    Show or set API_WORKERS, the API's process count (both layouts)
-  gpu plan              Show the GPU placement from .env
+  gpu plan              Show the GPU placement from .install/managed.env and .env
   vlm list|status|use <id> [--force] [--yes]|apply|probe|key set <slug>
   quarantine on|off|status
                         Let the front write to the source folder (the quarantine overlay), or not;
