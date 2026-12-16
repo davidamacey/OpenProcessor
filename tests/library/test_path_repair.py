@@ -252,7 +252,6 @@ def _wire_job(
     monkeypatch.setattr(pr, 'bound_job_project', bound)
     monkeypatch.setattr(pr, 'url_sender', lambda *_a, **_k: sender)
     monkeypatch.setattr(pr, 'loopback_url', lambda: 'http://api')
-    monkeypatch.setattr(pr, 'get_curation_config', lambda: SimpleNamespace(api_prefix='/curation'))
     monkeypatch.setattr(pr, 'key_path', lambda key: Path('/data') / key)
     return erased
 

@@ -22,7 +22,7 @@ from typing import TYPE_CHECKING, Final
 from urllib.parse import urlsplit
 
 from src.config.accounts import account_settings
-from src.config.curation_accessors import base_curation_config
+from src.config.curation import CURATION_PREFIX
 from src.core.exceptions import RequestRejectedError
 from src.db.repos import album_shares as repo, library_albums, user_groups
 from src.db.session import async_session_factory, project_tx
@@ -111,7 +111,7 @@ SHARED_PATH: Final = '/shared/albums/'
 
 def album_base(share_id: uuid.UUID | str) -> str:
     """The prefix every picture URL of an album share is built from (``<api>/shared/albums/<share_id>``)."""
-    return f'{base_curation_config().api_prefix}{SHARED_PATH}{share_id}'
+    return f'{CURATION_PREFIX}{SHARED_PATH}{share_id}'
 
 
 # --- the owner: choices -------------------------------------------------------------------------------

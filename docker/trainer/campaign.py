@@ -22,6 +22,7 @@ from typing import TYPE_CHECKING, Any
 from job_spec import DEFAULT_EXPORT_BATCH, DEFAULT_INPUT_SIZE
 from logutil import get_logger
 
+from src.config.curation import CURATION_PREFIX
 from src.db.repos import training_runs as runs_repo
 from src.domain import job_states as js
 from src.domain.training_keys import SKIPPED_ERROR_CODE
@@ -41,7 +42,7 @@ logger = get_logger('trainer.campaign')
 # API base + prefix for the campaign auto-promote and auto-quantize callbacks. The trainer and the
 # API share a compose network, so the service name resolves via Docker DNS.
 API_BASE_URL = os.environ.get('OP_API_BASE_URL', 'http://api:8000')
-API_PREFIX = os.environ.get('OP_API_PREFIX', '/curation')
+API_PREFIX = CURATION_PREFIX
 
 
 # ---------------------------------------------------------------------------

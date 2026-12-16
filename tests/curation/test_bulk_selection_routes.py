@@ -10,15 +10,16 @@ import pytest
 from fastapi.testclient import TestClient
 
 from curation.doc_store import DocStore
+from src.config.curation import CURATION_PREFIX
 from src.core.db_session import get_db
-from src.routers.curation import _common, crops_exclude
+from src.routers.curation import crops_exclude
 from src.services.curation.exclusion import ExclusionResult
 
 
 pytestmark = pytest.mark.usefixtures('label_ops_state')
 
 
-P = f'{_common.config.api_prefix}/projects/default'
+P = f'{CURATION_PREFIX}/projects/default'
 
 
 pytest_plugins = ['_records_world', 'curation.jobs_a.optin_queue']

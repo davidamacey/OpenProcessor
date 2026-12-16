@@ -15,7 +15,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from src.routers.curation import _common
+from src.config.curation import CURATION_PREFIX
 from src.services.curation.class_sources import CLASS_SOURCE_ROLES, class_source_catalog
 
 
@@ -140,7 +140,7 @@ def test_class_sources_endpoint(clean_env: pytest.MonkeyPatch) -> None:
 
     app = shared_curation_app(curation_router)
     with TestClient(app) as client:
-        r = client.get(f'{_common.config.api_prefix}/projects/default/class_sources')
+        r = client.get(f'{CURATION_PREFIX}/projects/default/class_sources')
     assert r.status_code == 200, r.text
     assert r.json() == {'class_sources': class_source_catalog()}
     assert 'classifier_model' in _ids(r.json()['class_sources'])

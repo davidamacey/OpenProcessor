@@ -57,7 +57,7 @@ def test_scoped_field_resolves_per_bound_project() -> None:
 
 
 def test_global_field_works_unbound() -> None:
-    assert get_curation_config().api_prefix == base_curation_config().api_prefix
+    assert get_curation_config().map_tile_url == base_curation_config().map_tile_url
 
 
 @pytest.mark.parametrize('field', sorted(PROJECT_SCOPED_FIELDS))

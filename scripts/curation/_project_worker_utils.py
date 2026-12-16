@@ -12,6 +12,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from src.config.curation import CURATION_PREFIX
 from src.domain.region_stage import REGION_STAGE_PAUSED_FLAG_NAME
 from src.services.projects.script_binding import only_project
 
@@ -58,9 +59,8 @@ def rotated(records: list[ProjectRecord], start: int) -> list[ProjectRecord]:
 
 def curation_api_prefix() -> str:
     """The deployment's curation API mount (a global setting)."""
-    from src.config.curation_accessors import base_curation_config
 
-    return base_curation_config().api_prefix.rstrip('/')
+    return CURATION_PREFIX.rstrip('/')
 
 
 def scoped_url(api: str, api_prefix: str, slug: str, path: str) -> str:

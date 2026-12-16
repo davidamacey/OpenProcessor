@@ -10,7 +10,7 @@ import uuid
 
 from fastapi import APIRouter, Depends, Query, Request, Response
 
-from src.config.curation_accessors import base_curation_config
+from src.config.curation import CURATION_PREFIX
 from src.config.project_context import current_project_id
 from src.core.auth import PrincipalDep, request_context
 from src.core.db_session import DbSessionDep
@@ -126,9 +126,7 @@ async def get_person_links(person_id: str) -> PersonLinks:
     """The links this person may have to a person of a library shared with you: each carries the owner, the
     state and a picture of a photo that share shows, never a name or score of the other person. `sentence`
     says why there is nothing to propose."""
-    return await people.person_links(
-        current_project_id(), person_id, base_curation_config().api_prefix
-    )
+    return await people.person_links(current_project_id(), person_id, CURATION_PREFIX)
 
 
 @router.post(
@@ -174,13 +172,13 @@ async def put_share_optout(person_id: str, body: ShareOptout) -> PersonLinks:
     every link to them ends at once."""
     project = current_project_id()
     await people.set_never_share(project, person_id, body.never_share)
-    return await people.person_links(project, person_id, base_curation_config().api_prefix)
+    return await people.person_links(project, person_id, CURATION_PREFIX)
 
 
 async def _decide(request: Request, person_id: str, link_id: str, to_state: str) -> PersonLinks:
     project = current_project_id()
     await people.decide_link(project, person_id, link_id, to_state, request_context(request))
-    return await people.person_links(project, person_id, base_curation_config().api_prefix)
+    return await people.person_links(project, person_id, CURATION_PREFIX)
 
 
 # --- partner sharing (lane L-PA): a read-only view of the whole library for one person; the owner only ---

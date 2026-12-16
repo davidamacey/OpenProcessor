@@ -11,7 +11,7 @@ Writes, under ``contracts/`` (or ``--out-dir``):
 * ``ts/classSources.ts`` — the ``class_source`` role vocabulary.
 * ``ts/classNames.ts`` — the one class-name equality rule (``normalize_class_name``).
 * ``openapi/curation.json`` — ``app.openapi()`` filtered to paths under
-  ``CurationConfig.api_prefix`` plus only the components they reference.
+  ``CURATION_PREFIX`` plus only the components they reference.
 * ``openapi/core.json`` — the other operations of ``app.openapi()`` (every path
   outside that prefix) plus only the components they
   reference; the baseline the native core routes are held to.
@@ -484,11 +484,11 @@ def exclude_openapi(spec: dict[str, Any], prefix: str) -> dict[str, Any]:
 
 
 def render_openapi_json(*, core: bool = False) -> str:
-    from src.config import get_curation_config
+    from src.config.curation import CURATION_PREFIX
     from src.main import app
 
     split = exclude_openapi if core else filter_openapi
-    return _dump_json(split(app.openapi(), get_curation_config().api_prefix))
+    return _dump_json(split(app.openapi(), CURATION_PREFIX))
 
 
 def _library_schemas() -> dict[str, Any]:
@@ -555,12 +555,10 @@ def render_curation_wire_ts() -> str:
     """One TypeScript interface per near-duplicate and ingest schema of the curation API (and what they
     reference), from the same ``app.openapi()`` that ``openapi/curation.json`` is cut from. A ``Literal``
     field is its union of values. Every key is present, as in the library file."""
-    from src.config import get_curation_config
+    from src.config.curation import CURATION_PREFIX
     from src.main import app
 
-    schemas = filter_openapi(app.openapi(), get_curation_config().api_prefix)['components'][
-        'schemas'
-    ]
+    schemas = filter_openapi(app.openapi(), CURATION_PREFIX)['components']['schemas']
     roots = {n for n in schemas if n.startswith(CURATION_WIRE_PREFIXES)}
     as_defs = json.loads(
         json.dumps({'$defs': schemas}).replace('#/components/schemas/', _DEF_REF_PREFIX)

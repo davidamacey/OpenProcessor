@@ -1,5 +1,5 @@
-"""Scripts and side-car containers call the API under the configured
-``OP_API_PREFIX``, never a hardcoded ``/curation``."""
+"""Scripts and side-car containers build API URLs from ``CURATION_PREFIX``, never a hardcoded
+``/curation`` (the prefix is a constant; a script that takes a prefix argument is handed it)."""
 
 from __future__ import annotations
 
@@ -73,23 +73,6 @@ class _RecordingClient:
         return await self.post(url, **kwargs)
 
 
-# vlm_worker.py no longer reads OP_API_PREFIX
-# directly -- the caller resolves the prefix (from get_curation_config()
-# while a project is bound) and passes it in explicitly per project, so
-# these now exercise that explicit-prefix contract directly instead of
-# monkeypatching the env and reloading the module.
-
-
-@pytest.fixture
-def custom_prefix(monkeypatch: pytest.MonkeyPatch) -> Any:
-    """OP_API_PREFIX=/custom-mount, and a fresh env-built base config."""
-    import src.config.curation_accessors as curation_config_mod
-
-    monkeypatch.setenv('OP_API_PREFIX', '/custom-mount')
-    curation_config_mod.base_curation_config.cache_clear()
-    return '/custom-mount'
-
-
 @pytest.fixture
 def beta_bound() -> Any:
     """A process-wide bind to project ``beta`` -- what bulk_writer's
@@ -136,7 +119,7 @@ async def test_vlm_worker_uses_configured_prefix() -> None:
 @pytest.mark.asyncio
 @pytest.mark.usefixtures('reference_region_profile')
 async def test_worker_event_publisher_posts_to_the_bound_project(
-    monkeypatch: pytest.MonkeyPatch, custom_prefix: str, beta_bound: Any
+    monkeypatch: pytest.MonkeyPatch, beta_bound: Any
 ) -> None:
     """The detection worker's region events go to its own project's
     ``/events/publish``, never an unscoped path."""
@@ -155,11 +138,7 @@ async def test_worker_event_publisher_posts_to_the_bound_project(
     monkeypatch.setattr(bulk_writer, '_EVENT_API_URL', 'http://api')
     monkeypatch.setattr(bulk_writer, 'event_client', lambda: _Client())
     await bulk_writer._publish_region_events(cast('list[_ItemTask]', [_Task()]))
-    assert posted == [f'http://api{custom_prefix}/projects/beta/events/publish']
-
-
-class _Cfg:
-    api_prefix = '/custom-mount'
+    assert posted == ['http://api/curation/projects/beta/events/publish']
 
 
 @pytest.mark.parametrize(
@@ -169,18 +148,15 @@ class _Cfg:
         ('scripts.curation.import_labeled_dataset', ['--dataset', '/tmp']),
     ],
 )
-def test_ingest_tools_default_api_base_follows_prefix(
-    monkeypatch: pytest.MonkeyPatch, module: str, argv: list[str]
-) -> None:
+def test_ingest_tools_default_api_base_is_the_curation_mount(module: str, argv: list[str]) -> None:
     mod = importlib.import_module(module)
-    monkeypatch.setattr(mod, 'get_curation_config', _Cfg)
     args = mod.build_parser().parse_args(argv)
-    assert args.api_base == 'http://localhost:4603/custom-mount'
+    assert args.api_base == 'http://localhost:4603/curation'
 
 
 @pytest.mark.parametrize(
     ('in_container', 'expected'),
-    [(False, 'http://localhost:4603/custom-mount'), (True, 'http://api:8000/custom-mount')],
+    [(False, 'http://localhost:4603/curation'), (True, 'http://api:8000/curation')],
 )
 def test_bulk_ingest_default_api_base_works_in_the_container_and_on_the_host(
     monkeypatch: pytest.MonkeyPatch, in_container: bool, expected: str
@@ -188,6 +164,5 @@ def test_bulk_ingest_default_api_base_works_in_the_container_and_on_the_host(
     """Inside the Python API container nothing listens on 8000 (uvicorn is on 4613); the product's
     API is the front, reached as ``api:8000``. The published 4603 is the host's view (#288)."""
     mod = importlib.import_module('scripts.curation.bulk_ingest')
-    monkeypatch.setattr(mod, 'get_curation_config', _Cfg)
     monkeypatch.setattr(mod, '_in_container', lambda: in_container)
     assert mod.build_parser().parse_args(['--folder', '/tmp']).api_base == expected

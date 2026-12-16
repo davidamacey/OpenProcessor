@@ -315,7 +315,6 @@ class _StatefulClient(TestClient):
 
 @pytest.fixture
 def client(monkeypatch: pytest.MonkeyPatch) -> _StatefulClient:
-    from src.config import curation_accessors
 
     calls: list[Any] = []
     item = activity.ShareActivityItem(
@@ -352,12 +351,6 @@ def client(monkeypatch: pytest.MonkeyPatch) -> _StatefulClient:
     monkeypatch.setattr(activity, 'post_like', post_like)
     monkeypatch.setattr(activity, 'delete_activity', delete_activity)
     monkeypatch.setattr(activity, 'activity_page', activity_page)
-    monkeypatch.setattr(
-        curation_accessors, 'base_curation_config', lambda: SimpleNamespace(api_prefix='/curation')
-    )
-    monkeypatch.setattr(
-        recipient, 'base_curation_config', lambda: SimpleNamespace(api_prefix='/curation')
-    )
     app = FastAPI()
     app.include_router(recipient.router, prefix='/curation')
     app.dependency_overrides[album_scope] = lambda: _scope()

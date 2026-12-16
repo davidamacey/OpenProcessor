@@ -16,7 +16,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import statistics
 import sys
 import time
@@ -31,9 +30,10 @@ if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
 from scripts.lib import api_auth
+from src.config.curation import CURATION_PREFIX
 
 
-PREFIX = os.environ.get('OP_API_PREFIX', '/curation')
+PREFIX = CURATION_PREFIX
 NOISY_LOAD = 16.0
 
 COCO = [

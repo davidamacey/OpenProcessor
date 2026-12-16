@@ -13,10 +13,10 @@ import pytest
 from _embedding_registry_fake import default_space
 from fastapi.testclient import TestClient
 
+from src.config.curation import CURATION_PREFIX
 from src.config.project_context import project_api_base
 from src.db.repos.vector_search import Hit
 from src.domain.embedding_spaces import Target
-from src.routers.curation import _common
 from src.routers.curation._item_models import ItemDoc
 from src.schemas.curation.search_target import SearchTarget
 from src.services.curation import semantic_search_run, wire
@@ -109,7 +109,7 @@ def test_region_write_responses_use_wire_names(monkeypatch: pytest.MonkeyPatch) 
     app = shared_curation_app(curation_router)
     with TestClient(app) as client:
         r = client.put(
-            f'{_common.config.api_prefix}/projects/default/crops/crop-1/regions',
+            f'{CURATION_PREFIX}/projects/default/crops/crop-1/regions',
             json={'boxes': [{'box_id': None, 'bbox_norm': [0.1, 0.1, 0.2, 0.2]}]},
         )
     assert r.status_code == 200, r.text
@@ -133,9 +133,7 @@ def test_region_request_bodies_reject_old_key_names(
     method: str, path: str, body: dict[str, Any]
 ) -> None:
     with _client() as client:
-        r = getattr(client, method)(
-            f'{_common.config.api_prefix}/projects/default{path}', json=body
-        )
+        r = getattr(client, method)(f'{CURATION_PREFIX}/projects/default{path}', json=body)
     assert r.status_code == 422, r.text
 
 
@@ -176,7 +174,7 @@ def _event_data_keys(event: dict[str, Any]) -> set[str]:
 def test_publish_endpoint_carries_region_status(captured_events: list[dict[str, Any]]) -> None:
     with _client() as client:
         r = client.post(
-            f'{_common.config.api_prefix}/projects/default/events/publish',
+            f'{CURATION_PREFIX}/projects/default/events/publish',
             json=wire.region_event_payload('crop-1', region_status='detected', region_count=2),
         )
     assert r.status_code == 200, r.text
@@ -191,7 +189,7 @@ def test_publish_endpoint_rejects_unknown_keys() -> None:
     """The S7 bug: an unknown status key was silently dropped (200, empty event)."""
     with _client() as client:
         r = client.post(
-            f'{_common.config.api_prefix}/projects/default/events/publish',
+            f'{CURATION_PREFIX}/projects/default/events/publish',
             json={'type': 'crop.region_verified', 'crop_id': 'c', 'plate_status': 'detected'},
         )
     assert r.status_code == 422

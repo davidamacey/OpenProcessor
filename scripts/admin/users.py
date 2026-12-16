@@ -36,7 +36,7 @@ from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
 
 from src.config.accounts import is_loopback_address
-from src.config.curation_accessors import base_curation_config
+from src.config.curation import CURATION_PREFIX
 from src.config.env import env_optional_str
 from src.config.phone import PUBLIC_URL_VAR, PhoneSettings
 from src.db.engine import run_with_engine
@@ -78,7 +78,7 @@ def _api_redeem_steps(api_url: str, token: str) -> list[str]:
     cross-site rule wants the API's own origin on a non-browser POST (``src/core/csrf.py``).
     """
     api = api_url.rstrip('/')
-    route = f'{api}{base_curation_config().api_prefix.rstrip("/")}/auth/setup/{token}'
+    route = f'{api}{CURATION_PREFIX.rstrip("/")}/auth/setup/{token}'
     body = '{"password": "CHOOSE_A_PASSWORD", "email": "you@example.test", "display_name": "Owner"}'
     beyond_here = not is_loopback_address(urlsplit(api).hostname or '')
     notes = (

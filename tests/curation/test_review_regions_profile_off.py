@@ -8,10 +8,10 @@ from fastapi.testclient import TestClient
 
 from curation.crops_route_fakes import record
 from curation.review_rail_fakes import QueueCalls, review_client, serve_review_queue
-from src.routers.curation import _common
+from src.config.curation import CURATION_PREFIX
 
 
-P = f'{_common.config.api_prefix}/projects/default'
+P = f'{CURATION_PREFIX}/projects/default'
 
 
 @pytest.fixture

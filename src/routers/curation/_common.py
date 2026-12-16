@@ -12,6 +12,7 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends
 
 from src.config import get_curation_config
+from src.config.curation import CURATION_TAG
 from src.core.logging import get_logger
 from src.core.wire_json import WireRoute
 from src.routers.curation._api_error import api_error
@@ -38,7 +39,7 @@ config = get_curation_config()
 # ``WireRoute``: routes declared ``response_model=None`` return hand-built wire
 # dicts and are rendered directly (see src/core/wire_json.py).
 router = APIRouter(
-    tags=[config.api_tag],
+    tags=[CURATION_TAG],
     route_class=WireRoute,
 )
 

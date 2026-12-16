@@ -44,12 +44,17 @@ from pathlib import Path
 from typing import Any, Final
 
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+
+from src.config.curation import CURATION_PREFIX
+
+
 SET_V: Final = Path(os.environ.get('RV2_SET_V', 'video_set_v'))
 WORK: Final = Path(os.environ.get('RV2_WORK', 'rv2_work')) / 'work'
 FFMPEG: Final = os.environ.get('RV2_FFMPEG', 'ffmpeg')
 FFPROBE: Final = 'ffprobe'
 API: Final = 'http://127.0.0.1:5303'
-PREFIX: Final = os.environ.get('OP_API_PREFIX', '/curation').rstrip('/')
+PREFIX: Final = CURATION_PREFIX.rstrip('/')
 STAGE_HOST: Final = Path(os.environ.get('RV2_STAGE_HOST', 'rv-sampling-frames'))
 STAGE_CONTAINER: Final = '/data/source/rv-sampling-frames'
 LIBRARY_FOLDER: Final = 'source/source_root/rv-sampling-frames'  # how the library names that folder (photo detail `folder`)
@@ -704,7 +709,6 @@ TILE: Final = (320, 240)
 
 def frame_quality(c: Any, slug: str, image_id: str) -> float:
     """The library's photo quality (`sharpness_quality`, no culling profile so the default blur limit)."""
-    sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
     from src.domain.memory_scoring import sharpness_quality
 
     sig = c.get(f'{PREFIX}/projects/{slug}/library/photos/{image_id}').json()['signals']

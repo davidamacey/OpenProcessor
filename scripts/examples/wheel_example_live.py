@@ -39,7 +39,6 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
-import os
 import sys
 import time
 from dataclasses import dataclass, field
@@ -54,6 +53,9 @@ if TYPE_CHECKING:
 REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
+
+from src.config.curation import CURATION_PREFIX
+
 
 EXAMPLES = REPO_ROOT / 'examples'
 MANIFESTS = REPO_ROOT / 'scripts' / 'datasets' / 'manifests'
@@ -528,7 +530,7 @@ def main() -> int:
     ap.add_argument('--api', default='http://localhost:4603')
     api_auth.add_api_key_argument(ap)
     ap.add_argument('--project', default='wheels')
-    ap.add_argument('--api-prefix', default=os.environ.get('OP_API_PREFIX', '/curation'))
+    ap.add_argument('--api-prefix', default=CURATION_PREFIX)
     ap.add_argument(
         '--data-dir',
         type=Path,

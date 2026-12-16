@@ -25,7 +25,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Final
 
 from src.clients.photo_path_keys import key_path
-from src.config import get_curation_config
+from src.config.curation import CURATION_PREFIX
 from src.db.repos import path_repair as repo
 from src.domain.storage_keys import PROJECT_STATE_ROOT_NAME, is_quarantinable
 from src.domain.wire_ids import to_wire
@@ -225,7 +225,7 @@ async def run(ctx: JobContext) -> JobResult:
     async with bound_job_project(ctx) as project:
         sender = url_sender(
             loopback_url(),
-            api_prefix=get_curation_config().api_prefix,
+            api_prefix=CURATION_PREFIX,
             project=str(ctx.project_slug),
         )
         try:

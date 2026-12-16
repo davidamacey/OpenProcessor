@@ -27,7 +27,6 @@ from __future__ import annotations
 import argparse
 import html
 import json
-import os
 import sys
 import time
 import urllib.error
@@ -42,6 +41,7 @@ _REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_REPO_ROOT))
 
 from scripts.lib import api_auth
+from src.config.curation import CURATION_PREFIX
 
 
 # Public COCO val2017 image from scripts/datasets/manifests/coco_va_200.json
@@ -53,7 +53,7 @@ WIDTH, HEIGHT = 1600, 1000
 SWAGGER_TAG = 'Curation'
 SWAGGER_OP = 'ingest_config_curation_ingest_config_get'
 MAX_LINES = 44
-API_PREFIX = os.environ.get('OP_API_PREFIX', '/curation').rstrip('/')
+API_PREFIX = CURATION_PREFIX.rstrip('/')
 
 
 def _guard_api(api: str) -> None:

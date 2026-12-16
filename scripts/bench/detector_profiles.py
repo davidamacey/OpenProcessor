@@ -9,7 +9,6 @@ example a name that exists already) stops the script with the server's answer.
 from __future__ import annotations
 
 import argparse
-import os
 import sys
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -22,12 +21,13 @@ if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
 from scripts.lib import api_auth
+from src.config.curation import CURATION_PREFIX
 
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-PREFIX = os.environ.get('OP_API_PREFIX', '/curation')
+PREFIX = CURATION_PREFIX
 MAX_DETECTORS = 3
 TIMEOUT_S = 60.0
 

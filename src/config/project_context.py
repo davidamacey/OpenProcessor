@@ -14,6 +14,8 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
+from src.config.curation import CURATION_PREFIX
+
 
 if TYPE_CHECKING:
     import uuid
@@ -181,10 +183,9 @@ def mark_project_dir(directory: Path) -> Path:
 def project_api_base() -> str:
     """``{api_prefix}/projects/{bound slug}`` -- the base every served URL
     (and forward-looking route) is built from."""
-    from src.config.curation_accessors import base_curation_config
 
     bound = current_project()
-    return f'{base_curation_config().api_prefix}/projects/{bound.record.slug}'
+    return f'{CURATION_PREFIX}/projects/{bound.record.slug}'
 
 
 async def run_in_executor_bound[T](

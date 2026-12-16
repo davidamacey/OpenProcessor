@@ -12,7 +12,7 @@ from typing import Literal
 from fastapi import HTTPException
 from fastapi.responses import FileResponse
 
-from src.config.curation_accessors import base_curation_config
+from src.config.curation import CURATION_PREFIX
 from src.routers.curation.projects import global_router
 from src.schemas.curation.about import AboutInfo
 from src.services.about import about_info, text_file
@@ -31,7 +31,7 @@ def _text_response(kind: Literal['license', 'notices']) -> FileResponse:
 @global_router.get('/about', response_model=AboutInfo, tags=['about'])
 async def about() -> AboutInfo:
     """The running release, commit, API version, license, copyright and the source offer."""
-    return about_info(base_curation_config().api_prefix)
+    return about_info(CURATION_PREFIX)
 
 
 @global_router.get('/about/license', response_class=FileResponse, tags=['about'])

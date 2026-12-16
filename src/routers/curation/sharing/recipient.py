@@ -14,7 +14,7 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Query, Request, Response
 
-from src.config.curation_accessors import base_curation_config
+from src.config.curation import CURATION_PREFIX
 from src.core.auth import Principal, PrincipalDep, current_principal, request_context
 from src.core.job_start_key import JobStartKey
 from src.domain.share_words import ACTIVITY_PAGE
@@ -76,7 +76,7 @@ def _person_ids(principal: Principal) -> tuple[int, uuid.UUID]:
 
 
 def _album_base(share_id: str) -> str:
-    return f'{base_curation_config().api_prefix}/shared/albums/{share_id}'
+    return f'{CURATION_PREFIX}/shared/albums/{share_id}'
 
 
 @activity_router.get(
@@ -171,7 +171,7 @@ partner_router = APIRouter(
 
 
 def _partner_base(partner_id: str) -> str:
-    return partners.partner_base(base_curation_config().api_prefix, partner_id)
+    return partners.partner_base(CURATION_PREFIX, partner_id)
 
 
 @partner_router.get('', response_model=PartnerLibrary)

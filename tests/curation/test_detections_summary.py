@@ -10,16 +10,16 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
+from src.config.curation import CURATION_PREFIX
 from src.db.queries.item_filter import FilterScope
 from src.db.repos.vector_state_counts import LabelStateCounts, StateCounts
 from src.domain.item_filter import ItemFilter
-from src.routers.curation import _common
 from src.services.curation import detections_summary as summary
 from src.services.curation.detections_summary import suggested_embed_request
 from tests._fake_args import fake_session
 
 
-P = f'{_common.config.api_prefix}/projects/default'
+P = f'{CURATION_PREFIX}/projects/default'
 
 
 @pytest.fixture

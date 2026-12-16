@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import os
 import sys
 import time
 from dataclasses import dataclass
@@ -12,6 +11,7 @@ from typing import TYPE_CHECKING, Any, NoReturn, Protocol
 import httpx
 
 from scripts.bench._eval_stats import rate
+from src.config.curation import CURATION_PREFIX
 from src.utils.http_download import parse_retry_after
 
 
@@ -20,7 +20,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 
-API_PREFIX = os.environ.get('OP_API_PREFIX', '/curation')
+API_PREFIX = CURATION_PREFIX
 EXIT_BARS_MISSED = 1
 EXIT_TOO_FEW = 3
 EXIT_PRECONDITION = (

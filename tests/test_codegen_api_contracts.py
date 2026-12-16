@@ -51,8 +51,7 @@ def test_umbrella_check_passes_on_committed_output_despite_env_overrides() -> No
     # output: the generator re-runs itself with a scrubbed env.
     env = {
         **os.environ,
-        'OP_API_PREFIX': '/elsewhere',
-        'OP_API_TAG': 'Other',
+        'OP_MAP_TILE_URL': 'https://tiles.example/{z}/{x}/{y}.png',
     }
     proc = subprocess.run(
         [sys.executable, str(CODEGEN / 'generate_contracts.py'), '--check'],

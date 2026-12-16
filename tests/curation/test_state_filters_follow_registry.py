@@ -13,8 +13,8 @@ import pytest
 from _embedding_registry_fake import new_space
 from fastapi.testclient import TestClient
 
+from src.config.curation import CURATION_PREFIX
 from src.domain.embedding_spaces import Target
-from src.routers.curation import _common
 from tests.curation.field_coverage_fakes import bind_app
 
 
@@ -53,7 +53,7 @@ def client(monkeypatch: pytest.MonkeyPatch, fake_os: _RecordingOS, embedding_reg
         yield c
 
 
-P = f'{_common.config.api_prefix}/projects/default'
+P = f'{CURATION_PREFIX}/projects/default'
 
 
 def test_semantic_search_requires_the_primary_vector(client: TestClient) -> None:

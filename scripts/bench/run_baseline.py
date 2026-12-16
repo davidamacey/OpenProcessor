@@ -67,6 +67,7 @@ from scripts.bench.baseline_report import (
 )
 from scripts.bench.select_baseline_set import read_manifest
 from scripts.lib import api_auth, api_auth_httpx
+from src.config.curation import CURATION_PREFIX
 
 
 STAGE_ORDER = ('ingest', 'region', 'embed', 'vlm', 'cluster')
@@ -341,7 +342,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument('--api-url', required=True)
     add_api_metrics_argument(p)
     api_auth.add_api_key_argument(p)
-    p.add_argument('--api-prefix', default=os.environ.get('OP_API_PREFIX', '/curation'))
+    p.add_argument('--api-prefix', default=CURATION_PREFIX)
     p.add_argument('--slug-prefix', required=True)
     p.add_argument('--policy', choices=('all', 'selected'), required=True)
     p.add_argument(

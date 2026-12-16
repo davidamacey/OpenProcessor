@@ -1,0 +1,8 @@
+# Lane v8-env-fixed-prefix (E10): the API prefix, the OpenAPI tag and Cropwright's PUBLIC_API_PREFIX are constants; the tests that set them are replaced or gone with them.
+tests/auth/test_terminal_links.py::test_the_api_redeem_lines_follow_the_configured_api_prefix	python: tests/auth/test_terminal_links.py::test_the_api_redeem_lines_use_the_curation_mount
+tests/curation/test_script_api_prefix.py::test_ingest_tools_default_api_base_follows_prefix	python: tests/curation/test_script_api_prefix.py::test_ingest_tools_default_api_base_is_the_curation_mount
+frontend/src/lib/api.core.test.ts::API_PREFIX > treats empty, whitespace and an unsubstituted placeholder as unset	gone: normalizeApiPrefix is deleted with PUBLIC_API_PREFIX; API_PREFIX is the constant '/curation'
+frontend/src/lib/api.core.test.ts::API_PREFIX > normalizes a configured prefix to a leading slash and no trailing slash	gone: normalizeApiPrefix is deleted with PUBLIC_API_PREFIX; API_PREFIX is the constant '/curation'
+frontend/src/lib/entrypoint.test.ts::docker-entrypoint.sh input validation > rejects PUBLIC_API_PREFIX=<bad> with a clear message (4 cases)	gone: the entrypoint no longer reads or substitutes a prefix
+frontend/src/lib/apiPrefixScan.test.ts::api.ts confines its prefix literal to normalizeApiPrefix > and it is normalizeApiPrefix's /curation fallback	gone: replaced by apiPrefixScan.test.ts > api.ts holds the prefix literal once, as a constant > and it is the API_PREFIX constant, which no environment variable overrides
+frontend/src/lib/apiPrefixScan.test.ts::api.ts confines its prefix literal to normalizeApiPrefix > exports normalizeApiPrefix so the flip has exactly one edit point	gone: normalizeApiPrefix is deleted; the constant test above covers the one edit point

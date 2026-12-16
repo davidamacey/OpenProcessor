@@ -13,6 +13,7 @@ import time
 import uuid
 from typing import TYPE_CHECKING, Any
 
+from src.config.curation import CURATION_PREFIX
 from src.core.logging import get_logger
 from src.db.session import async_session_factory, system_actor
 from src.tasks.runtime.context import JobResult
@@ -108,7 +109,6 @@ async def open_vocab_drain(ctx: JobContext) -> dict[str, Any]:
 
 async def bulk_ingest_run(ctx: JobContext) -> JobResult:
     """Drain the source's queue through the ingest route; a resume continues the counts."""
-    from src.config import get_curation_config
     from src.services.curation.bulk_ingest.ledger import DbLedger
     from src.services.curation.bulk_ingest.limits import loopback_url
     from src.services.curation.bulk_ingest.runner import (
@@ -141,7 +141,7 @@ async def bulk_ingest_run(ctx: JobContext) -> JobResult:
         options = BulkOptions(**ctx.params['options'])
         sender = url_sender(
             loopback_url(),
-            api_prefix=get_curation_config().api_prefix,
+            api_prefix=CURATION_PREFIX,
             project=str(ctx.project_slug),
             objects=source.backend == 's3',
             stages=options.stages,
