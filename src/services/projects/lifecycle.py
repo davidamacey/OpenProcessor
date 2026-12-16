@@ -184,36 +184,6 @@ async def claim_project(
     return record_from_row(row)
 
 
-async def create_project(
-    *,
-    slug: str,
-    display_name: str,
-    description: str = '',
-    clone_settings_from: str | None = None,
-    clone_axes: list[str] | None = None,
-) -> tuple[ProjectRecord, list[dict[str, Any]]]:
-    """:func:`claim_project`, then :func:`build_project`, in the calling process.
-
-    Only a process that holds the ``op_vector`` role may call this; the create route queues the
-    ``project_create`` job instead, and a combine claims its target and builds it in its job."""
-    stages = CreateStages()
-    record = await claim_project(
-        slug=slug,
-        display_name=display_name,
-        description=description,
-        clone_settings_from=clone_settings_from,
-        clone_axes=clone_axes,
-        stages=stages,
-    )
-    warnings = await build_project(
-        record,
-        clone_settings_from=clone_settings_from,
-        clone_axes=clone_axes,
-        stages=stages,
-    )
-    return record_from_row(await get_row(record.slug)), warnings
-
-
 async def build_project(
     record: ProjectRecord,
     *,

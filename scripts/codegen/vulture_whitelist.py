@@ -175,7 +175,6 @@ _.library_filter.known_fields  # src/db/queries/library_filter/__init__.py; test
 _.make_twins.has_icc  # scripts/research/colour_heic/make_twins.py; research harness, kept whole (owner decision); tests/research_scripts/test_colour_heic.py pins it
 _.methods.ahc_cuts  # scripts/research/fine_grained/methods.py; research harness, kept whole (owner decision); tests/research/test_fine_grained_metrics.py pins it
 _.score.recall_at  # scripts/research/multilingual/score.py; research harness, kept whole (owner decision); tests/research_scripts/test_multilingual.py pins it
-_.lifecycle.create_project  # src/services/projects/lifecycle.py; the project factory 14 test files build projects through; moving it into tests/ is a follow-up
 _.records.list_holdout_freezes  # src/db/repos/records.py; the history read tests/records, tests/projects/combine and the query-plan test use to check what a freeze wrote; no screen lists the history yet
 _.registry.registered_backends  # scripts/curation/bakeoff/backends/registry.py; tests/examples/test_bakeoff_license_plate_example.py and tests/curation/bakeoff_harness/test_domain_neutral_core_guard.py check which plugins loaded
 _.user_groups.groups_of_stmt  # src/db/repos/user_groups.py; the groups-of-a-person subquery the members policy runs; tests/db/test_sharing_plans.py pins the index it reads

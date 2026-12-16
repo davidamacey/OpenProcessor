@@ -9,8 +9,9 @@ from typing import Any
 import pytest
 
 from src.core.exceptions import RequestRejectedError
-from src.services.projects import clone as clone_mod, lifecycle
+from src.services.projects import clone as clone_mod
 from src.services.projects.registry import ProjectRegistry, set_project_registry
+from tests._project_factory import create_project
 
 
 pytestmark = [pytest.mark.db, pytest.mark.usefixtures('projects_state_env', 'pg_registry')]
@@ -24,8 +25,8 @@ def _registry_for() -> ProjectRegistry:
 
 def test_clone_settings_copies_defaults() -> None:
     registry = _registry_for()
-    asyncio.run(lifecycle.create_project(slug='source', display_name='Source'))
-    asyncio.run(lifecycle.create_project(slug='target', display_name='Target'))
+    asyncio.run(create_project(slug='source', display_name='Source'))
+    asyncio.run(create_project(slug='target', display_name='Target'))
     asyncio.run(registry.ensure_fresh())
     source = registry.get('source')
     target = registry.get('target')
@@ -59,8 +60,8 @@ def test_clone_settings_copies_defaults() -> None:
 
 def test_clone_classes_refused_on_non_empty_target(monkeypatch: pytest.MonkeyPatch) -> None:
     registry = _registry_for()
-    asyncio.run(lifecycle.create_project(slug='source', display_name='Source'))
-    asyncio.run(lifecycle.create_project(slug='target', display_name='Target'))
+    asyncio.run(create_project(slug='source', display_name='Source'))
+    asyncio.run(create_project(slug='target', display_name='Target'))
     asyncio.run(registry.ensure_fresh())
     target = registry.get('target')
     assert target is not None
@@ -81,8 +82,8 @@ def test_clone_source_stays_byte_identical() -> None:
     """The source is read under a read-only bind; a write to it must
     raise, proving clone_settings never mutates the source."""
     registry = _registry_for()
-    asyncio.run(lifecycle.create_project(slug='source', display_name='Source'))
-    asyncio.run(lifecycle.create_project(slug='target', display_name='Target'))
+    asyncio.run(create_project(slug='source', display_name='Source'))
+    asyncio.run(create_project(slug='target', display_name='Target'))
     asyncio.run(registry.ensure_fresh())
     source = registry.get('source')
     target = registry.get('target')
@@ -114,8 +115,8 @@ def test_clone_keymap_axis_all_or_nothing_reports_class_conflicts(
     all-or-nothing behavior, not the settings store's isolation.
     """
     registry = _registry_for()
-    asyncio.run(lifecycle.create_project(slug='source', display_name='Source'))
-    asyncio.run(lifecycle.create_project(slug='target', display_name='Target'))
+    asyncio.run(create_project(slug='source', display_name='Source'))
+    asyncio.run(create_project(slug='target', display_name='Target'))
     asyncio.run(registry.ensure_fresh())
     source = registry.get('source')
     target = registry.get('target')
@@ -181,8 +182,8 @@ def test_clone_keymap_axis_copies_overrides_when_no_conflicts(
     """The clean counterpart to the all-or-nothing test above: with no
     class conflict, the source's overrides copy to the target verbatim."""
     registry = _registry_for()
-    asyncio.run(lifecycle.create_project(slug='source', display_name='Source'))
-    asyncio.run(lifecycle.create_project(slug='target', display_name='Target'))
+    asyncio.run(create_project(slug='source', display_name='Source'))
+    asyncio.run(create_project(slug='target', display_name='Target'))
     asyncio.run(registry.ensure_fresh())
     source = registry.get('source')
     target = registry.get('target')
@@ -240,8 +241,8 @@ def _clone_keymap(
     from src.services.projects import clone as clone_mod
 
     registry = _registry_for()
-    asyncio.run(lifecycle.create_project(slug='source', display_name='Source'))
-    asyncio.run(lifecycle.create_project(slug='target', display_name='Target'))
+    asyncio.run(create_project(slug='source', display_name='Source'))
+    asyncio.run(create_project(slug='target', display_name='Target'))
     asyncio.run(registry.ensure_fresh())
     target = registry.get('target')
     assert target is not None
@@ -310,8 +311,8 @@ def test_clone_settings_copies_the_ingest_policy_and_leaves_the_source_alone() -
     from src.services.projects.clone_settings import clone_settings_document
 
     registry = _registry_for()
-    asyncio.run(lifecycle.create_project(slug='source', display_name='Source'))
-    asyncio.run(lifecycle.create_project(slug='target', display_name='Target'))
+    asyncio.run(create_project(slug='source', display_name='Source'))
+    asyncio.run(create_project(slug='target', display_name='Target'))
     asyncio.run(registry.ensure_fresh())
     source = registry.get('source')
     target = registry.get('target')
@@ -338,8 +339,8 @@ def test_clone_settings_copies_the_vlm_policy_and_leaves_the_source_alone() -> N
     from src.services.projects.clone_settings import clone_settings_document
 
     registry = _registry_for()
-    asyncio.run(lifecycle.create_project(slug='source', display_name='Source'))
-    asyncio.run(lifecycle.create_project(slug='target', display_name='Target'))
+    asyncio.run(create_project(slug='source', display_name='Source'))
+    asyncio.run(create_project(slug='target', display_name='Target'))
     asyncio.run(registry.ensure_fresh())
     source = registry.get('source')
     target = registry.get('target')

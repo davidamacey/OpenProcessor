@@ -13,6 +13,7 @@ import pytest
 from src.core.exceptions import RequestRejectedError
 from src.services.projects import delete as delete_mod, lifecycle, lifecycle_checks
 from src.services.projects.registry import ProjectRegistry, set_project_registry
+from tests._project_factory import create_project
 
 from .conftest import seed_default_project
 
@@ -32,7 +33,7 @@ def test_running_jobs_delegates_to_busy_module() -> None:
         # the create itself -- set it before create_project runs.
         set_project_registry(ProjectRegistry())
         await seed_default_project()
-        record, _ = await lifecycle.create_project(slug='cars', display_name='Cars')
+        record, _ = await create_project(slug='cars', display_name='Cars')
 
         calls = []
 
@@ -61,7 +62,7 @@ def test_archive_busy_409_carries_typed_job_refs(monkeypatch) -> None:
     async def _run() -> None:
         set_project_registry(ProjectRegistry())
         await seed_default_project()
-        record, _ = await lifecycle.create_project(slug='cars', display_name='Cars')
+        record, _ = await create_project(slug='cars', display_name='Cars')
 
         monkeypatch.setattr(
             busy,
@@ -97,7 +98,7 @@ def test_running_jobs_uses_the_real_label_when_the_source_provides_one(monkeypat
     async def _run() -> None:
         set_project_registry(ProjectRegistry())
         await seed_default_project()
-        record, _ = await lifecycle.create_project(slug='cars', display_name='Cars')
+        record, _ = await create_project(slug='cars', display_name='Cars')
 
         monkeypatch.setattr(
             busy,
@@ -118,8 +119,8 @@ def test_delete_busy_409_carries_typed_job_refs(monkeypatch) -> None:
     async def _run() -> None:
         set_project_registry(ProjectRegistry())
         await seed_default_project()
-        _record, _ = await lifecycle.create_project(slug='cars', display_name='Cars')
-        await lifecycle.create_project(slug='dogs', display_name='Dogs')
+        _record, _ = await create_project(slug='cars', display_name='Cars')
+        await create_project(slug='dogs', display_name='Dogs')
 
         monkeypatch.setattr(
             busy,
@@ -155,8 +156,8 @@ def test_delete_with_force_starts_past_running_jobs_and_leaves_the_cancel_to_the
     async def _run() -> None:
         set_project_registry(ProjectRegistry())
         await seed_default_project()
-        await lifecycle.create_project(slug='cars', display_name='Cars')
-        await lifecycle.create_project(slug='dogs', display_name='Dogs')
+        await create_project(slug='cars', display_name='Cars')
+        await create_project(slug='dogs', display_name='Dogs')
         monkeypatch.setattr(
             busy,
             'running_jobs',
@@ -180,7 +181,7 @@ def test_busy_message_names_the_jobs_and_hints_at_the_worker_settle(monkeypatch)
     async def _run() -> None:
         set_project_registry(ProjectRegistry())
         await seed_default_project()
-        record, _ = await lifecycle.create_project(slug='cars', display_name='Cars')
+        record, _ = await create_project(slug='cars', display_name='Cars')
         monkeypatch.setattr(
             busy,
             'running_jobs',
@@ -203,7 +204,7 @@ def test_a_maintenance_job_does_not_refuse_an_archive(monkeypatch) -> None:
     async def _run() -> None:
         set_project_registry(ProjectRegistry())
         await seed_default_project()
-        record, _ = await lifecycle.create_project(slug='cars', display_name='Cars')
+        record, _ = await create_project(slug='cars', display_name='Cars')
         monkeypatch.setattr(
             busy,
             'running_jobs',

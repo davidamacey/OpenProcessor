@@ -14,8 +14,8 @@ import pytest
 from _class_registry_fake import registry_of
 
 from src.config import DetectionProfile
-from src.services.projects import lifecycle
 from src.services.projects.registry import ProjectRegistry, set_project_registry
+from tests._project_factory import create_project
 
 
 pytestmark = [pytest.mark.db, pytest.mark.usefixtures('projects_state_env', 'pg_registry')]
@@ -45,7 +45,7 @@ def _class_names(record) -> list[str]:
 def test_create_project_seeds_the_region_class() -> None:
     _registry_for()
 
-    record, _ = asyncio.run(lifecycle.create_project(slug='cars', display_name='Cars'))
+    record, _ = asyncio.run(create_project(slug='cars', display_name='Cars'))
 
     assert _class_names(record) == ['wheel']
 
@@ -53,14 +53,14 @@ def test_create_project_seeds_the_region_class() -> None:
 def test_clone_settings_without_classes_axis_still_seeds_region_class() -> None:
     _registry_for()
 
-    source, _ = asyncio.run(lifecycle.create_project(slug='alpha', display_name='Alpha'))
+    source, _ = asyncio.run(create_project(slug='alpha', display_name='Alpha'))
     # alpha already has 'wheel' seeded by its own create_project call;
     # add a second class so a full-classes clone would differ from a
     # settings-only clone.
     registry_of(source).seed(['extra'])
 
     target, _ = asyncio.run(
-        lifecycle.create_project(
+        create_project(
             slug='beta',
             display_name='Beta',
             clone_settings_from='alpha',
@@ -77,11 +77,11 @@ def test_clone_settings_without_classes_axis_still_seeds_region_class() -> None:
 def test_clone_settings_with_classes_axis_does_not_duplicate_the_region_class() -> None:
     _registry_for()
 
-    source, _ = asyncio.run(lifecycle.create_project(slug='alpha', display_name='Alpha'))
+    source, _ = asyncio.run(create_project(slug='alpha', display_name='Alpha'))
     assert _class_names(source) == ['wheel']
 
     target, _ = asyncio.run(
-        lifecycle.create_project(
+        create_project(
             slug='beta',
             display_name='Beta',
             clone_settings_from='alpha',
