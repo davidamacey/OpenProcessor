@@ -22,7 +22,6 @@ from integration.ingest_fakes import (
     jpeg_bytes,
 )
 from src.domain.embedding_spaces import Target
-from src.routers.curation import ingest_objects
 
 
 if TYPE_CHECKING:
@@ -55,7 +54,6 @@ def client(
 ) -> Iterator[TestClient]:
     embedding_registry.add(new_space(Target.ITEM, 'older_encoder'), primary=True)
     monkeypatch.setenv('OP_S3_ALLOWED', 'imgs/in/')
-    monkeypatch.setattr(ingest_objects, 'get_object_store', lambda: store)
     install_object_front(store, tmp_path, monkeypatch)
     with curation_app(
         FakeTritonPool(), monkeypatch, pe_encoder=FakePEEncoder(), engine=file_engine()
