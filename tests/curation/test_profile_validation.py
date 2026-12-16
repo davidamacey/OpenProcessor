@@ -310,7 +310,7 @@ def test_detector_with_output0_activates() -> None:
     ('dims', 'for_activation'),
     [(('5', '8400'), False), (('5', '8400'), True), (('300', '5'), False), ((), False)],
 )
-def test_detector_with_a_raw_head_is_an_error_on_every_save_naming_the_export_command(
+def test_detector_with_a_raw_head_is_an_error_on_every_save_naming_the_way_to_fix_it(
     dims: tuple[str, ...], for_activation: bool
 ) -> None:
     body = _body(detector_model='my_detector', text_reader='none')
@@ -326,7 +326,8 @@ def test_detector_with_a_raw_head_is_an_error_on_every_save_naming_the_export_co
     assert not report.ok
     issue = next(e for e in report.errors if e.code == 'detector_model_unusable')
     assert str([int(d) for d in dims]) in issue.message
-    assert 'export' in issue.message
+    assert 'upload the model again' in issue.message
+    assert './openprocessor models install --only yolo' in issue.message
     assert issue.field == 'detector_model'
     assert issue.bypassable is False
 
