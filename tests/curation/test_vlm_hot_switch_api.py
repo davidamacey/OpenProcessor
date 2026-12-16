@@ -375,4 +375,8 @@ def test_cloning_the_builtin_drops_its_own_key_reference(
     doc = response.json()
     assert doc['body']['api_key_ref'] is None
     assert 'vlm_api_key_ref_dropped' in [w['code'] for w in doc['validation']['warnings']]
+    dropped = next(
+        w for w in doc['validation']['warnings'] if w['code'] == 'vlm_api_key_ref_dropped'
+    )
+    assert 'environment' not in dropped['message']  # the key is a file now
     assert 'sekret' not in response.text

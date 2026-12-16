@@ -337,8 +337,8 @@ async def clone_vlm_endpoint(
                     issue(
                         'vlm_api_key_ref_dropped',
                         'warning',
-                        'The built-in endpoint reads its key from the environment; a clone '
-                        'cannot. Pick a key reference for the clone.',
+                        "The built-in endpoint's key is its own secret file; a clone cannot use "
+                        'it. Pick a key reference for the clone.',
                         field='api_key_ref',
                         detail={'dropped': ENV_KEY_REF, 'suggest': 'secret:<new_name>'},
                     ),
