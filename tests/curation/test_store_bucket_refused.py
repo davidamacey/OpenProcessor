@@ -73,7 +73,6 @@ def ingested(monkeypatch: pytest.MonkeyPatch) -> list[list[ObjectRef]]:
 
     monkeypatch.setattr(ingest_objects_route, 'ingest_objects', fake_ingest)
     monkeypatch.setattr(ingest_objects_route, 'get_ingest_service', fake_service)
-    monkeypatch.setattr(ingest_objects_route, 'get_object_store', _NoStore)
     monkeypatch.setattr(ingest_bulk_preview, 'get_object_store', _NoStore)
     return calls
 
