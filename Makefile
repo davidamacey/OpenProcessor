@@ -258,7 +258,7 @@ test-detect: require-api-key ## Test object detection endpoint
 
 .PHONY: test-faces-quick
 test-faces-quick: require-api-key ## Quick face recognition test (single image)
-	$(API_CURL) -X POST http://localhost:$(API_PORT)/v1/faces/recognize -F "image=@test_images/coco/000000011051.jpg" | jq
+	$(API_CURL) -X POST http://localhost:$(API_PORT)/faces/recognize -F "image=@test_images/coco/000000011051.jpg" | jq
 
 .PHONY: test-embed
 test-embed: require-api-key ## Test embedding endpoints
@@ -294,7 +294,7 @@ test-embed-boxes: require-api-key ## Test bounding box crop embeddings
 
 .PHONY: test-analyze-full
 test-analyze-full: require-api-key ## Test combined analysis with all embeddings
-	$(API_CURL) -X POST "http://localhost:$(API_PORT)/analyze?include_embedding=true&include_face_embeddings=true" -F "image=@test_images/coco/000000011051.jpg" | jq '{status, image, num_detections, num_faces, global_embedding_dims: (.global_embedding | length), embedding_norm, detection_embeddings: [.detections[] | {class_name, confidence, embedding_dims: (.embedding | length)}], face_embeddings: [.faces[] | {score, embedding_dims: (.embedding | length)}], ocr_texts: .ocr.num_texts, total_time_ms}'
+	$(API_CURL) -X POST "http://localhost:$(API_PORT)/analyze" -F 'plan={"branches":["detect","embed_frame","embed_crops","faces","face_embed","ocr"]}' -F "image=@test_images/coco/000000011051.jpg" | jq '{status, image, num_detections, num_faces, global_embedding_dims: (.global_embedding | length), embedding_norm, detection_embeddings: [.detections[] | {class_name, confidence, embedding_dims: (.embedding | length)}], face_embeddings: [.faces[] | {score, embedding_dims: (.embedding | length)}], ocr_texts: .ocr.num_texts, total_time_ms}'
 
 .PHONY: test-all
 test-all: require-api-key ## Run all endpoint tests

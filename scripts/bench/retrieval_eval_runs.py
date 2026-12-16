@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any
 import httpx
 
 from scripts.bench import retrieval_eval_data as data
+from scripts.bench.api_shape import near_duplicates_field
 from scripts.bench.retrieval_eval_metrics import jaccard, latency_summary, rank_of, with_ci
 from scripts.curation._project_worker_utils import curation_api_prefix, scoped_url
 from scripts.lib import api_auth
@@ -94,7 +95,7 @@ def _core_ingest_one(
             data={
                 'image_id': image_id,
                 'image_path': path.name,
-                'detect_near_duplicates': str(near_duplicate).lower(),
+                **near_duplicates_field('0.8', near_duplicate),
             },
         )
     body: dict[str, Any] = resp.json() if resp.content else {}
