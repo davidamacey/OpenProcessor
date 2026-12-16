@@ -30,10 +30,32 @@ compose_overlay() {
     printf '%s/docker-compose.%s.yml\n' "$1${COMPOSE_OVERLAY_DIR:+/$COMPOSE_OVERLAY_DIR}" "$2"
 }
 
-# compose_env_value ENV_FILE KEY: the last value of KEY in the file (exact key match), else empty.
+# compose_env_lookup ENV_FILE KEY: the last value of KEY (exact key match), status 1 when no file sets it. For the
+# .env of an install the installer's computed values (.install/managed.env beside it) are read first and .env
+# wins, the order of `docker compose --env-file managed --env-file .env`
+# (https://docs.docker.com/compose/how-tos/environment-variables/set-environment-variables/).
+compose_env_lookup() {
+    local -a files=()
+    if [[ "${1##*/}" == .env && -f "${1%/*}/.install/managed.env" ]]; then
+        files+=("${1%/*}/.install/managed.env")
+    fi
+    [[ ! -f "$1" ]] || files+=("$1")
+    ((${#files[@]} > 0)) || return 1
+    awk -v k="$2" '{ i = index($0, "=") } i > 1 && substr($0, 1, i - 1) == k { v = substr($0, i + 1); f = 1 } END { if (f) print v; exit !f }' "${files[@]}"
+}
+
+# compose_env_value ENV_FILE KEY: compose_env_lookup, printing nothing when no file sets KEY.
 compose_env_value() {
-    [[ -f "$1" ]] || return 0
-    awk -v k="$2" '{ i = index($0, "=") } i > 1 && substr($0, 1, i - 1) == k { v = substr($0, i + 1) } END { print v }' "$1"
+    compose_env_lookup "$@" || true
+}
+
+# compose_env_file_args DIR: sets COMPOSE_ENV_FILE_ARGS to the --env-file options of the install at DIR, the
+# installer's computed values first and .env second (the later file wins), each when it exists. Pair the result with
+# `--project-directory DIR`, as the compose file list.
+compose_env_file_args() {
+    COMPOSE_ENV_FILE_ARGS=()
+    [[ ! -f "$1/.install/managed.env" ]] || COMPOSE_ENV_FILE_ARGS+=(--env-file "$1/.install/managed.env")
+    [[ ! -f "$1/.env" ]] || COMPOSE_ENV_FILE_ARGS+=(--env-file "$1/.env")
 }
 
 # compose_inactive_encoder_models DIR: the models of the embedding family OP_CORE_ENCODER does not name, as a
@@ -140,8 +162,8 @@ compose_model_preload() {
     )
 }
 
-# compose_setting DIR KEY: the value of KEY from the shell, else from DIR/.env, else empty (Compose's own
-# order: the shell wins over .env).
+# compose_setting DIR KEY: the value of KEY from the shell, else from DIR/.env over DIR/.install/managed.env, else
+# empty (Compose's own order: the shell wins over the files, .env over the installer's file).
 compose_setting() {
     local value="${!2:-}"
     [[ -n "$value" ]] || value="$(compose_env_value "$1/.env" "$2")"

@@ -12,7 +12,7 @@ import shutil
 import subprocess
 from typing import TYPE_CHECKING
 
-from installer_harness import REPO_ROOT
+from installer_harness import REPO_ROOT, effective_env_text
 
 
 if TYPE_CHECKING:
@@ -26,6 +26,7 @@ def _project(tmp_path: Path, env: str) -> Path:
         dest = proj / 'models' / cfg.parent.name
         dest.mkdir(parents=True)
         shutil.copy(cfg, dest / 'config.pbtxt')
+    shutil.copy(REPO_ROOT / 'env.template', proj / 'env.template')
     (proj / '.env').write_text(env)
     return proj
 
@@ -51,7 +52,7 @@ def test_profile_updates_the_profile_keys_of_an_existing_env(tmp_path: Path) -> 
     proj = _project(tmp_path, 'GPU_PROFILE=minimal\nAPI_WORKERS=5\n')
     done = _profile(proj, 'full', '0')
     assert done.returncode == 0, done.stderr
-    env = (proj / '.env').read_text()
+    env = effective_env_text(proj)
     assert re.search(r'^GPU_PROFILE=full$', env, re.MULTILINE), env
     assert 'OP_INGEST_GPU_DECODE' not in env
     assert re.search(r'^API_WORKERS=5$', env, re.MULTILINE), env
@@ -61,7 +62,7 @@ def test_profile_updates_the_profile_keys_of_an_existing_env(tmp_path: Path) -> 
 def test_profile_appends_the_keys_when_the_env_lacks_them(tmp_path: Path) -> None:
     proj = _project(tmp_path, 'API_PORT=4603\n')
     assert _profile(proj, 'standard', '0').returncode == 0
-    env = (proj / '.env').read_text()
+    env = effective_env_text(proj)
     assert re.search(r'^GPU_PROFILE=standard$', env, re.MULTILINE), env
     assert re.search(r'^API_PORT=4603$', env, re.MULTILINE), env
 
@@ -70,7 +71,7 @@ def test_profile_writes_no_override_file_and_no_dead_keys(tmp_path: Path) -> Non
     proj = _project(tmp_path, 'GPU_PROFILE=minimal\n')
     assert _profile(proj, 'full', '0').returncode == 0
     assert not (proj / 'docker-compose.override.yml').exists()
-    assert not re.search(r'^(TRITON_WORKERS|MAX_BATCH_SIZE|SHM_SIZE)=', (proj / '.env').read_text())
+    assert not re.search(r'^(TRITON_WORKERS|MAX_BATCH_SIZE|SHM_SIZE)=', effective_env_text(proj))
 
 
 def test_profile_restart_hint_names_the_real_command(tmp_path: Path) -> None:
@@ -93,7 +94,7 @@ def test_generated_env_and_template_carry_no_dead_profile_keys(tmp_path: Path) -
     )
     assert done.returncode == 0, done.stderr
     dead = re.compile(r'^#?\s*(TRITON_WORKERS|MAX_BATCH_SIZE|SHM_SIZE)=', re.MULTILINE)
-    assert not dead.search((proj / '.env').read_text())
+    assert not dead.search(effective_env_text(proj))
     assert not dead.search((REPO_ROOT / 'env.template').read_text())
     assert 'generate_compose_override' not in (REPO_ROOT / 'scripts/lib/config.sh').read_text()
     for name in ('minimal', 'small', 'standard', 'full'):

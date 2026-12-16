@@ -157,21 +157,26 @@ cmd_ps() {
     )
 }
 
+# env_val FILES KEY: the last assignment of KEY in FILES, a colon-separated list read in order (Compose reads the
+# --env-file options in order and the later file wins); a missing file is skipped.
 env_val() {
-    local file="$1" key="$2"
-    [[ -f "$file" ]] || return 0
-    awk -v k="$key" '{ i = index($0, "=") } i > 1 && substr($0, 1, i - 1) == k { v = substr($0, i + 1) } END { print v }' "$file"
+    local list="$1" key="$2" f
+    local -a files=()
+    IFS=: read -r -a parts <<< "$list"
+    for f in "${parts[@]}"; do [[ -f "$f" ]] && files+=("$f"); done
+    ((${#files[@]} > 0)) || return 0
+    awk -v k="$key" '{ i = index($0, "=") } i > 1 && substr($0, 1, i - 1) == k { v = substr($0, i + 1) } END { print v }' "${files[@]}"
 }
 
 cmd_compose() {
-    local project="" envfile="" sub="" args=() cli_profiles=","
+    local project="" envfile="" envfiles=() sub="" args=() cli_profiles=","
     while (($# > 0)); do
         case "$1" in
             -p)
                 project="$2"; shift 2
                 ;;
             --env-file)
-                envfile="$2"; shift 2
+                envfiles+=("$2"); shift 2
                 ;;
             --profile)
                 cli_profiles+="$2,"; shift 2
@@ -188,6 +193,10 @@ cmd_compose() {
                 ;;
         esac
     done
+    envfile="$(
+        IFS=:
+        echo "${envfiles[*]:-}"
+    )"
     case "$sub" in
         version)
             cat "${state}/compose_version" 2> /dev/null || echo "2.29.7"

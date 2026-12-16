@@ -52,7 +52,12 @@ source "${SCRIPT_DIR}/lib/setup_services.sh"
 # src/main.py next to the compose file.
 compose_file_args "$PROJECT_DIR"
 DC_FILES=("${COMPOSE_FILE_ARGS[@]}")
-dc() { docker compose "${DC_FILES[@]}" "$@"; }
+# The installer's computed values (.install/managed.env) come before .env, so a person's value wins; both are
+# read when they exist at the time of the call (setup.sh writes them while it runs).
+dc() {
+    compose_env_file_args "$PROJECT_DIR"
+    docker compose ${COMPOSE_ENV_FILE_ARGS[@]+"${COMPOSE_ENV_FILE_ARGS[@]}"} "${DC_FILES[@]}" "$@"
+}
 
 # env_port() (scripts/lib/ports.sh) reads a single KEY=value
 # out of .env without sourcing the whole file. Smoke tests below hit

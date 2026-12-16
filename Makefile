@@ -21,10 +21,13 @@ COMPOSE_FILE_FLAGS := $(shell bash -c 'source scripts/lib/compose_files.sh && co
 ifeq ($(strip $(COMPOSE_FILE_FLAGS)),)
 $(error scripts/lib/compose_files.sh listed no compose files: run make from the repository root)
 endif
-COMPOSE = docker compose $(COMPOSE_FILE_FLAGS)
+# The installer's computed values (.install/managed.env) come before .env, so a value a person sets in .env wins:
+# the order the services read them in (docs/design/v080_rust/25_env_minimal_plan.md, section 4.3).
+ENV_FILE_FLAGS := $(if $(wildcard .install/managed.env),--env-file .install/managed.env) $(if $(wildcard .env),--env-file .env)
+COMPOSE = docker compose $(ENV_FILE_FLAGS) $(COMPOSE_FILE_FLAGS)
 # The gpu-arbiter overlay goes before the user's own docker-compose.local.yml, which stays last so it wins.
 DEV_COMPOSE_FLAGS := $(if $(findstring -f ./docker-compose.local.yml,$(COMPOSE_FILE_FLAGS)),$(subst -f ./docker-compose.local.yml,-f deploy/compose/docker-compose.gpu-arbiter.yml -f ./docker-compose.local.yml,$(COMPOSE_FILE_FLAGS)),$(COMPOSE_FILE_FLAGS) -f deploy/compose/docker-compose.gpu-arbiter.yml)
-DEV_COMPOSE = docker compose $(DEV_COMPOSE_FLAGS) --profile curation --profile segmenter --profile vlm --profile training
+DEV_COMPOSE = docker compose $(ENV_FILE_FLAGS) $(DEV_COMPOSE_FLAGS) --profile curation --profile segmenter --profile vlm --profile training
 # The curation services `curation-up SERVICES=...` accepts (the evaluator is on demand).
 CURATION_SERVICES := curation-detection-worker curation-vlm-worker curation-auto-label-worker curation-assist-loop-worker curation-probe-worker curation-evaluator
 V := .venv/bin
@@ -48,6 +51,7 @@ SCRIPTS_DIR := scripts
 # (`?=` below never re-overrides an already-set variable, but the .env
 # assignment above is a plain `=` and make's command-line vars always win
 # regardless — see `man make` VARIABLES/OVERRIDING).
+-include .install/managed.env
 -include .env
 
 # Faces off (OP_FACES_ENABLED=false): the engine does not preload the face models. Compose reads the

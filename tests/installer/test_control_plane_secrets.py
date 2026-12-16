@@ -291,13 +291,16 @@ def test_config_show_redacts_the_password_file_settings(tmp_path: Path, key: str
     assert 'API_PORT=4603' in done.stdout
 
 
-def test_the_installing_users_ids_are_recorded_in_an_existing_env_and_kept(tmp_path: Path) -> None:
+def test_the_installing_users_ids_are_recorded_in_managed_env_and_a_value_in_env_is_kept(
+    tmp_path: Path,
+) -> None:
     (tmp_path / '.env').write_text('API_PORT=4603\nOP_UID=5151\n')
     assert _run(tmp_path, tmp_path, ids=(4242, 4343))[0].returncode == 0
     text = (tmp_path / '.env').read_text()
-    assert 'OP_UID=5151\n' in text, 'a value already there is never overwritten'
-    assert 'OP_GID=4343\n' in text, 'the id the installer sees is recorded'
-    assert 'API_PORT=4603\n' in text
+    assert text == 'API_PORT=4603\nOP_UID=5151\n', 'a value already there is never overwritten'
+    managed = (tmp_path / '.install' / 'managed.env').read_text()
+    assert 'OP_UID' not in managed, 'a person-set id is not copied over'
+    assert 'OP_GID=4343\n' in managed, 'the id the installer sees is recorded'
 
 
 def test_both_ids_of_the_installing_user_are_recorded_when_the_env_has_neither(
@@ -305,9 +308,10 @@ def test_both_ids_of_the_installing_user_are_recorded_when_the_env_has_neither(
 ) -> None:
     (tmp_path / '.env').write_text('API_PORT=4603\n')
     assert _run(tmp_path, tmp_path, ids=(4242, 4343))[0].returncode == 0
-    text = (tmp_path / '.env').read_text()
-    assert 'OP_UID=4242\n' in text
-    assert 'OP_GID=4343\n' in text
+    assert (tmp_path / '.env').read_text() == 'API_PORT=4603\n'
+    managed = (tmp_path / '.install' / 'managed.env').read_text()
+    assert 'OP_UID=4242\n' in managed
+    assert 'OP_GID=4343\n' in managed
 
 
 def test_no_env_file_is_created_just_for_the_ids(tmp_path: Path) -> None:

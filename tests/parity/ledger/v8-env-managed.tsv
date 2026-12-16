@@ -1,0 +1,2 @@
+# Lane v8-env-managed (plan 25 card E4a): the installing user's ids moved from .env to .install/managed.env, so the test that read them from .env is renamed.
+tests/installer/test_control_plane_secrets.py::test_the_installing_users_ids_are_recorded_in_an_existing_env_and_kept	python: tests/installer/test_control_plane_secrets.py::test_the_installing_users_ids_are_recorded_in_managed_env_and_a_value_in_env_is_kept

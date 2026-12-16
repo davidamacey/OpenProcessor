@@ -331,7 +331,7 @@ def test_api_workers_is_min_of_nproc_and_32(shimmed: Shimmed, cpus: str, workers
 def test_api_workers_the_user_set_is_kept_on_rerun(shimmed: Shimmed) -> None:
     assert configure(shimmed, OP_NPROC='12').returncode == 0
     env_path = shimmed.root / 'inst' / '.env'
-    env_path.write_text(env_path.read_text().replace('API_WORKERS=12', 'API_WORKERS=3', 1))
+    env_path.write_text(env_path.read_text() + 'API_WORKERS=3\n')
     assert configure(shimmed, OP_NPROC='12').returncode == 0
     assert env_file(shimmed)['API_WORKERS'] == '3'
 

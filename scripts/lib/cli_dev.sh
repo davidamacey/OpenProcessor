@@ -21,9 +21,7 @@ cmd_profile() {
     if [[ -z "$profile" ]]; then
         # Show current profile
         if [[ -f "$PROJECT_DIR/.env" ]]; then
-            local current
-            current=$(grep "^GPU_PROFILE=" "$PROJECT_DIR/.env" | cut -d'=' -f2)
-            echo "Current profile: $current"
+            echo "Current profile: $(_env_value GPU_PROFILE)"
         else
             echo "No profile configured. Run: ./scripts/setup.sh"
         fi

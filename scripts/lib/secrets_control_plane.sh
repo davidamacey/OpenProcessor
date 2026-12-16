@@ -220,7 +220,7 @@ ensure_control_plane_secrets() {
     # an install that never stored a remote VLM key; hand it back through the image, as the
     # installer does for models/ and data/.
     if [[ -d "$sdir" && ! -w "$sdir" ]]; then
-        [[ -n "$image" ]] || image="$(env_get_key "$root/.env" OP_API_IMAGE 2> /dev/null || true)"
+        [[ -n "$image" ]] || image="$(env_get_key "$root/.env" OP_API_IMAGE 2> /dev/null || env_get_key "$root/.install/managed.env" OP_API_IMAGE 2> /dev/null || true)"
         [[ -n "$image" ]] || image="${OP_IMAGE_REPO:-davidamacey}/openprocessor:${OP_IMAGE_TAG:-latest}"
         docker run --rm --user 0 --entrypoint chown -v "${root}:/w" "$image" \
             -R "$(id -u):$(id -g)" /w/secrets || return 1
@@ -254,9 +254,22 @@ ensure_control_plane_secrets() {
     ensure_tls_dir "$root" || return 1
     ensure_backup_secrets "$root" || return 1
     # Compose reads these for the valkey service's user; an existing value is never overwritten.
+    # They are computed from the installing user, so they live in .install/managed.env (a value a person put in .env
+    # stays and wins).
     if [[ -f "$root/.env" ]]; then
-        env_get_key "$root/.env" OP_UID > /dev/null || env_set_key "$root/.env" OP_UID "$(id -u)" || return 1
-        env_get_key "$root/.env" OP_GID > /dev/null || env_set_key "$root/.env" OP_GID "$(id -g)" || return 1
+        local id_key id_value
+        for id_key in OP_UID OP_GID; do
+            id_value="$(id -u)"
+            [[ "$id_key" == OP_UID ]] || id_value="$(id -g)"
+            env_get_key "$root/.env" "$id_key" > /dev/null \
+                || env_get_key "$root/.install/managed.env" "$id_key" > /dev/null \
+                || {
+                    (
+                        umask 077
+                        mkdir -p "$root/.install"
+                    ) && env_set_key "$root/.install/managed.env" "$id_key" "$id_value"
+                } || return 1
+        done
     fi
     if [[ "$(id -u)" != 1000 ]]; then
         echo "note: the application image runs as uid 1000; secrets owned by uid $(id -u) need a matching host user" >&2

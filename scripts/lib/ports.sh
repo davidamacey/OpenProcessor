@@ -14,13 +14,17 @@
 # Makefile uses (`-include .env` + `API_PORT ?= 4603`).
 
 env_port() {
-    local key="$1" default="$2" env_file="${PROJECT_DIR:-.}/.env"
-    if [[ -f "$env_file" ]]; then
+    local key="$1" default="$2" root="${PROJECT_DIR:-.}"
+    local -a files=()
+    # the installer's computed values first, .env after it: the later line wins, as in Compose
+    [[ ! -f "${root}/.install/managed.env" ]] || files+=("${root}/.install/managed.env")
+    [[ ! -f "${root}/.env" ]] || files+=("${root}/.env")
+    if ((${#files[@]} > 0)); then
         local value
         # `|| true`: grep exits 1 on no match, which under a caller's
         # `set -e` would otherwise abort the whole script on a missing key
         # instead of falling through to the default below.
-        value="$(grep -E "^${key}=" "$env_file" 2> /dev/null | tail -n1 | cut -d= -f2- || true)"
+        value="$(grep -hE "^${key}=" "${files[@]}" 2> /dev/null | tail -n1 | cut -d= -f2- || true)"
         if [[ -n "$value" ]]; then
             echo "$value"
             return 0

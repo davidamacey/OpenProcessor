@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 import test_cli_project
-from installer_harness import REPO_ROOT
+from installer_harness import REPO_ROOT, effective_env_text
 from test_cli_project import cli
 from test_cli_vlm import set_env
 from test_gpu_plan import gb, plan
@@ -92,7 +92,7 @@ def _generate_env(tmp_path: Path, name: str) -> str:
         f'generate_env_file {name} true'
     )
     assert done.returncode == 0, done.stderr + done.stdout
-    return (shutil_root / '.env').read_text()
+    return effective_env_text(shutil_root)
 
 
 @pytest.mark.parametrize('name', PROFILE_NAMES)

@@ -53,10 +53,17 @@ def make_dev_checkout(path: Path, project: str) -> None:
 
 
 def env_value(path: Path, key: str) -> str:
-    for line in path.read_text().splitlines():
-        if line.startswith(f'{key}='):
-            return line.split('=', 1)[1]
-    return ''
+    """The last assignment of ``key``; for an install's ``.env`` the installer's ``.install/managed.env`` is read
+    first and ``.env`` wins, as Compose reads them."""
+    out = ''
+    parts = [path.parent / '.install' / 'managed.env', path] if path.name == '.env' else [path]
+    for part in parts:
+        if not part.is_file():
+            continue
+        for line in part.read_text().splitlines():
+            if line.startswith(f'{key}='):
+                out = line.split('=', 1)[1]
+    return out
 
 
 def reset(shimmed: Shimmed) -> None:
@@ -177,7 +184,7 @@ def test_dry_run_on_an_installed_dir_changes_no_byte(shimmed: Shimmed) -> None:
     assert list(tmp.iterdir()) == []
     assert shimmed.mutating_docker_calls() == []
     assert 'would change docker-compose.yml' in result.stdout
-    assert 'would set    .env COMPOSE_PROFILES' in result.stdout
+    assert 'would set    COMPOSE_PROFILES' in result.stdout
 
 
 def test_dry_run_on_a_fresh_dir_creates_nothing(shimmed: Shimmed) -> None:

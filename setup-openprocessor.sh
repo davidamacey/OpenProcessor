@@ -194,8 +194,10 @@ __op_define() {
         local overlay_dir=
         grep -q '^deploy/compose/' "${dir}/release-manifest.txt" 2> /dev/null && overlay_dir=deploy/compose
         COMPOSE_OVERLAY_DIR="$overlay_dir" compose_file_args "$dir"
-        local -a cmd=(docker compose -p "$project" --env-file "${dir}/.env"
-            --project-directory "$dir" "${COMPOSE_FILE_ARGS[@]}")
+        # The installer's computed values first, .env second: the later file wins, so a person's value does.
+        local -a cmd=(docker compose -p "$project")
+        [[ ! -f "${dir}/.install/managed.env" ]] || cmd+=(--env-file "${dir}/.install/managed.env")
+        cmd+=(--env-file "${dir}/.env" --project-directory "$dir" "${COMPOSE_FILE_ARGS[@]}")
         cmd+=("$@")
         if [[ "${OP_DRY_RUN:-0}" == "1" ]] && ! _dc_is_readonly "$@"; then
             echo "DRY: ${cmd[*]//"$dir"/"${OP_REAL_DIR:-$dir}"}"
@@ -1718,24 +1720,46 @@ __op_define() {
         _env_write "$1" "$2" __val
     }
 
-    # read_env_var FILE KEY -> last value of KEY (exact key match, no regex)
-    read_env_var() {
+    # _read_env_file FILE KEY -> last value of KEY in that one file (exact key match, no regex)
+    _read_env_file() {
         [[ -f "$1" ]] || return 1
         awk -v k="$2" '{ i = index($0, "=") } i > 1 && substr($0, 1, i - 1) == k { v = substr($0, i + 1); f = 1 } END { if (f) print v; exit !f }' "$1"
     }
 
-    # env_set KEY VALUE -- the installer owns this value (flags, pins, project)
+    # read_env_var FILE KEY -> last value of KEY. The .env of an install is read over the installer's computed values
+    # (.install/managed.env beside it), the order Compose uses (`--env-file managed --env-file .env`).
+    read_env_var() {
+        local -a files=()
+        if [[ "${1##*/}" == .env && -f "${1%/*}/.install/managed.env" ]]; then
+            files+=("${1%/*}/.install/managed.env")
+        fi
+        [[ ! -f "$1" ]] || files+=("$1")
+        ((${#files[@]} > 0)) || return 1
+        awk -v k="$2" '{ i = index($0, "=") } i > 1 && substr($0, 1, i - 1) == k { v = substr($0, i + 1); f = 1 } END { if (f) print v; exit !f }' "${files[@]}"
+    }
+
+    # env_set KEY VALUE -- the installer owns this value (flags, pins, project). A name of the starter template goes to
+    # .env; any other name is computed, so it goes to .install/managed.env and a line of it in .env, which would win
+    # over it, is dropped.
     env_set() {
-        upsert_env_var "$ENV_FILE" "$1" "$2"
-        upsert_env_var "${OP_DIR}/.install/managed.env" "$1" "$2"
+        local rc=0
+        env_is_starter_key "${OP_DIR}/env.template" "$1" || rc=$?
+        case "$rc" in
+            0) upsert_env_var "$ENV_FILE" "$1" "$2" ;;
+            1)
+                upsert_env_var "${OP_DIR}/.install/managed.env" "$1" "$2"
+                env_unset_key "$ENV_FILE" "$1" || die "could not update ${ENV_FILE}"
+                ;;
+            *) die "cannot read ${OP_DIR}/env.template to tell the starter settings from the computed ones" ;;
+        esac
     }
 
     # env_set_default KEY VALUE -- never overwrite a value the user set: the
-    # current value is kept unless it is unset, the template default, or the
-    # value this installer wrote last time.
+    # current value of .env is kept unless it is unset, the template default, the value this installer computed last
+    # time (managed.env), or the new one.
     env_set_default() {
         local key="$1" value="$2" cur tmpl managed
-        cur="$(read_env_var "$ENV_FILE" "$key" || true)"
+        cur="$(_read_env_file "$ENV_FILE" "$key" || true)"
         tmpl="$(read_env_var "${OP_DIR}/env.template" "$key" || true)"
         managed="$(read_env_var "${OP_DIR}/.install/managed.env" "$key" || true)"
         if [[ -n "$cur" && "$cur" != "$tmpl" && "$cur" != "$managed" && "$cur" != "$value" ]]; then
@@ -3496,7 +3520,7 @@ sys.exit(1)
             OP_IMAGE_TAG="$(read_env_var "$ENV_FILE" OP_IMAGE_TAG || true)"
         fi
         PINNED_IMAGES=()
-        while IFS='=' read -r k rel; do [[ "$k" == *_IMAGE && -n "$rel" ]] && PINNED_IMAGES+=("$rel"); done < "$ENV_FILE"
+        while IFS='=' read -r k rel; do [[ "$k" == *_IMAGE && -n "$rel" ]] && PINNED_IMAGES+=("$rel"); done < <(cat -- "${OP_DIR}/.install/managed.env" "$ENV_FILE" 2> /dev/null)
         assert_compose_config
         pull_images
         if [[ "$IMAGE_MODE" == lock ]]; then
@@ -4776,14 +4800,14 @@ EOF
             fi
         fi
 
-        # Likewise the installed GPU placement (also for tiers now off: managed.env records what the plan set): re-planning from free VRAM would move services on an unchanged re-run.
+        # Likewise the installed GPU placement (also for tiers now off: a card that differs from the template's own was set by an earlier plan): re-planning from free VRAM would move services on an unchanged re-run.
         if ((existing)) && [[ -z "$OP_GPU_PLAN" ]]; then
             local kept_plan="" kv_id spec
             for spec in engine:FRAME_ENGINE_GPU_ID segmenter:SEGMENTER_GPU_ID vlm:VLM_GPU_ID trainer:OP_TRAIN_GPU_ORDER; do
                 kv_id="$(read_env_var "$ENV_FILE" "${spec#*:}" || true)"
                 [[ "${spec%%:*}" == trainer ]] && kv_id="${kv_id%%,*}"
                 [[ -z "$kv_id" || ("${spec%%:*}" == vlm && -n "$OP_VLM_URL") ]] && continue
-                [[ "${spec%%:*}" == engine || ",${OP_TIERS}," == *",${spec%%:*},"* || -n "$(read_env_var "${OP_DIR}/.install/managed.env" "${spec#*:}" || true)" ]] && kept_plan+="${spec%%:*}=${kv_id//,/+},"
+                [[ "${spec%%:*}" == engine || ",${OP_TIERS}," == *",${spec%%:*},"* || "$kv_id" != "$(read_env_var "${OP_DIR}/env.template" "${spec#*:}" || true)" ]] && kept_plan+="${spec%%:*}=${kv_id//,/+},"
             done
             if [[ -n "$kept_plan" ]]; then
                 OP_GPU_PLAN="${kept_plan%,}"
@@ -5027,7 +5051,7 @@ EOF
         else
             # The default is the folder an earlier --source-root recorded, else ./data: a re-run must not
             # turn the recorded value back into the template default.
-            env_set_default OP_SOURCE_ROOT_HOST "$(read_env_var "${OP_DIR}/.install/managed.env" OP_SOURCE_ROOT_HOST || echo ./data)"
+            env_set_default OP_SOURCE_ROOT_HOST "$(read_env_var "$ENV_FILE" OP_SOURCE_ROOT_HOST || echo ./data)"
         fi
         # More photo folders: one list in .env (OP_SOURCE_EXTRA_ROOTS); source_roots_write below mounts each into
         # every service that reads sources. A re-run without the option keeps the installed list.

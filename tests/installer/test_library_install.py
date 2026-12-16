@@ -93,10 +93,9 @@ def test_a_rerun_of_a_library_install_changes_nothing(shimmed: Shimmed) -> None:
 
 def test_an_idle_time_the_user_set_survives_a_rerun(shimmed: Shimmed) -> None:
     _install(shimmed, LIBRARY)
+    # a person's own value goes in .env, which wins over the one the installer computed
     path = shimmed.root / 'inst' / '.env'
-    path.write_text(
-        path.read_text().replace('OP_MODEL_IDLE_UNLOAD_S=300', 'OP_MODEL_IDLE_UNLOAD_S=600')
-    )
+    path.write_text(path.read_text() + 'OP_MODEL_IDLE_UNLOAD_S=600\n')
     assert _install(shimmed, LIBRARY)['OP_MODEL_IDLE_UNLOAD_S'] == '600'
 
 
@@ -107,7 +106,8 @@ def test_an_upgrade_without_profile_keeps_the_installed_profile_of_a_library_ins
     that names no ``--profile`` and no tiers must not shrink its model set to ``library``: only a change
     of the tiers (the curation tier added or dropped) or ``--profile`` moves the profile."""
     _install(shimmed, LIBRARY)
-    path = shimmed.root / 'inst' / '.env'
+    # the values the earlier install had computed live in managed.env
+    path = shimmed.root / 'inst' / '.install' / 'managed.env'
     path.write_text(
         path.read_text()
         .replace('GPU_PROFILE=library', 'GPU_PROFILE=full')
