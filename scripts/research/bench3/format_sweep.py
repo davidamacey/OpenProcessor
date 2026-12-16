@@ -35,6 +35,7 @@ import httpx
 from PIL import Image
 from prometheus_client.parser import text_string_to_metric_families
 
+from scripts.bench.api_shape import Work, analyze_params
 from scripts.lib import api_auth
 from scripts.research.bench3 import format_bars, paths
 
@@ -55,9 +56,7 @@ def analyze(client: httpx.Client, photo: Path) -> dict[str, Any]:
     done = client.post(
         '/analyze',
         params={
-            'include_embedding': 'true',
-            'include_face_embeddings': 'true',
-            'enable_ocr': 'true',
+            **analyze_params('0.8', Work(crop_vectors=True, face_vectors=True, ocr=True)),
             'confidence': CONFIDENCE,
             'face_confidence': FACE_CONFIDENCE,
         },

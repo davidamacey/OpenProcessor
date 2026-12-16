@@ -55,14 +55,18 @@ def test_analyze_uses_the_cards_query_and_keeps_class_names(tmp_path: Path) -> N
     photo = tmp_path / 'scene.png'
     photo.write_bytes(_jpeg(8, 8))
     l1 = fs.analyze(_client(handler), photo)
-    query = dict(seen['url'].params)
-    assert query == {
-        'include_embedding': 'true',
-        'include_face_embeddings': 'true',
-        'enable_ocr': 'true',
-        'confidence': '0.25',
-        'face_confidence': '0.5',
-    }
+    params = seen['url'].params
+    assert params.get_list('plan') == [
+        'detect',
+        'embed_frame',
+        'embed_crops',
+        'faces',
+        'face_embed',
+        'ocr',
+    ]
+    assert params['confidence'] == '0.25'
+    assert params['face_confidence'] == '0.5'
+    assert not {'include_embedding', 'include_face_embeddings', 'enable_ocr'} & set(params)
     assert seen['url'].path == '/analyze'
     assert l1['detections'] == [{'class': 'person', 'box': [0.1, 0.1, 0.5, 0.9], 'score': 0.9}]
     assert l1['ocr'] == ['STOP']

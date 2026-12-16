@@ -46,6 +46,7 @@ type Config struct {
 	EnableFaces     bool
 	EnableClip      bool
 	EnableOCR       bool
+	APIVersion      string
 }
 
 // Stats holds benchmark statistics
@@ -179,10 +180,7 @@ func ingestImage(client *http.Client, url string, imagePath string, config *Conf
 
 	_ = writer.WriteField("image_id", imagePath)
 	_ = writer.WriteField("image_path", imagePath)
-	_ = writer.WriteField("enable_ocr", fmt.Sprintf("%t", config.EnableOCR))
-	_ = writer.WriteField("enable_detection", fmt.Sprintf("%t", config.EnableDetection))
-	_ = writer.WriteField("enable_faces", fmt.Sprintf("%t", config.EnableFaces))
-	_ = writer.WriteField("enable_clip", fmt.Sprintf("%t", config.EnableClip))
+	writeSwitches(writer, config)
 	_ = writer.Close()
 
 	req, err := http.NewRequest("POST", url, body)
@@ -208,6 +206,27 @@ func ingestImage(client *http.Client, url string, imagePath string, config *Conf
 	}
 
 	return latency, nil
+}
+
+// writeSwitches asks for the configured work in the request shape of the chosen release:
+// 0.7 flags, or the 0.8 "stages" object. The mapping mirrors scripts/bench/api_shape.py,
+// which tests/bench/test_api_shape.py pins; it lives in the bench client only.
+func writeSwitches(writer *multipart.Writer, config *Config) {
+	if config.APIVersion == "0.7" {
+		_ = writer.WriteField("enable_ocr", fmt.Sprintf("%t", config.EnableOCR))
+		_ = writer.WriteField("enable_detection", fmt.Sprintf("%t", config.EnableDetection))
+		_ = writer.WriteField("enable_faces", fmt.Sprintf("%t", config.EnableFaces))
+		_ = writer.WriteField("enable_clip", fmt.Sprintf("%t", config.EnableClip))
+		return
+	}
+	stages, _ := json.Marshal(map[string]bool{
+		"detect":          config.EnableDetection,
+		"embed_frame":     config.EnableClip,
+		"faces":           config.EnableFaces,
+		"ocr":             config.EnableOCR,
+		"near_duplicates": false,
+	})
+	_ = writer.WriteField("stages", string(stages))
 }
 
 func worker(_ int, jobs <-chan string, stats *Stats, config *Config, wg *sync.WaitGroup) {
@@ -546,6 +565,7 @@ func main() {
 	flag.BoolVar(&config.EnableFaces, "faces", true, "Enable face detection and embedding (SCRFD + ArcFace)")
 	flag.BoolVar(&config.EnableClip, "clip", true, "Enable CLIP image embedding (MobileCLIP)")
 	flag.BoolVar(&config.EnableOCR, "ocr", false, "Enable OCR text extraction (disabled by default)")
+	flag.StringVar(&config.APIVersion, "api-version", "0.8", "Request shape: 0.7 (enable_* flags) or 0.8 (stages)")
 
 	flag.StringVar(&config.APIKey, "api-key", os.Getenv("OP_API_KEY"), "API key sent as a bearer token (default: $OP_API_KEY; a flag value shows in the process list)")
 	flag.StringVar(&config.OutDir, "out", ".claude/tmp/bench_results", "Folder for the log and the result JSON")

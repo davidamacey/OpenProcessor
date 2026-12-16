@@ -44,6 +44,7 @@ if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
 from scripts.bench import baseline_suite as bs
+from scripts.bench.api_shape import API_VERSIONS, Work, analyze_params
 from scripts.bench.baseline_report import percentile
 from scripts.bench.ingest_sweep_lib import aggregate_collapsed, engine_gpu_busy, parse_points
 from scripts.bench.ingest_sweep_probes import SweepGauges, pyspy_record, thread_cpu_census
@@ -64,15 +65,24 @@ from scripts.lib import api_auth_httpx
 
 
 PHASES = ('env', 'sweep', 'stages', 'attrib')
-STAGE_ENDPOINTS: tuple[tuple[str, str, dict[str, str]], ...] = (
-    ('detect', '/detect', {}),
-    ('embed_image', '/embed/image', {}),
-    ('faces_detect', '/faces/detect', {}),
-    ('faces_recognize', '/faces/recognize', {}),
-    ('ocr_predict', '/ocr/predict', {}),
-    ('analyze', '/analyze', {'enable_ocr': 'false'}),
-    ('analyze_ocr', '/analyze', {'enable_ocr': 'true'}),
+STAGE_ENDPOINTS: tuple[tuple[str, str, bool | None], ...] = (
+    ('detect', '/detect', None),
+    ('embed_image', '/embed/image', None),
+    ('faces_detect', '/faces/detect', None),
+    ('faces_recognize', '/faces/recognize', None),
+    ('ocr_predict', '/ocr/predict', None),
+    ('analyze', '/analyze', False),
+    ('analyze_ocr', '/analyze', True),
 )
+
+
+def stage_params(version: str, ocr: bool | None) -> dict[str, str | list[str]]:
+    """Query of one stage row: only the ``/analyze`` rows carry one (their OCR on or off)."""
+    if ocr is None:
+        return {}
+    return analyze_params(version, Work(frame_vector=False, ocr=ocr))
+
+
 # The value matches the committed docs/benchmarks JSON documents.
 SCHEMA_SWEEP = f'{SCHEMA}-wave0-1'
 
@@ -219,7 +229,8 @@ def phase_stages(args: argparse.Namespace) -> dict[str, Any]:
         'mean_jpeg_bytes': statistics.fmean(len(b) for b in blobs),
     }
     with httpx.Client(auth=api_auth_httpx.api_only(args.api_url, args), timeout=300.0) as client:
-        for name, path, params in STAGE_ENDPOINTS:
+        for name, path, with_ocr in STAGE_ENDPOINTS:
+            params = stage_params(args.api_version, with_ocr)
             if args.stage_endpoints and name not in args.stage_endpoints.split(','):
                 continue
             for threads in (1, args.concurrency):
@@ -235,7 +246,7 @@ def phase_stages(args: argparse.Namespace) -> dict[str, Any]:
                         blob: bytes,
                         path: str = path,
                         lat: list[float] = lat,
-                        params: dict[str, str] = params,
+                        params: dict[str, str | list[str]] = params,
                     ) -> None:
                         nonlocal failures
                         t = time.monotonic()
@@ -347,6 +358,12 @@ def phase_attrib(args: argparse.Namespace) -> dict[str, Any]:
 def build_parser() -> argparse.ArgumentParser:
     p = bs.build_parser()
     p.set_defaults(phases='env,sweep', modes='upload', gpu='2', concurrency=4)
+    p.add_argument(
+        '--api-version',
+        choices=API_VERSIONS,
+        default='0.8',
+        help='request shape for the /analyze rows: 0.7 flags or 0.8 plan (same intended work)',
+    )
     p.add_argument('--sweep-points', default='32x4', help='<batch>x<concurrency>, comma list')
     p.add_argument(
         '--stage-endpoints', default='', help='comma list of endpoint names (default: all)'
