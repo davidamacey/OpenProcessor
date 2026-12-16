@@ -25,7 +25,7 @@ from _class_registry_fake import InMemoryRegistry, use_registry
 from _train_run_fakes import install_run_fakes
 from fastapi.testclient import TestClient
 
-from curation._promote_start_fake import install as install_start_fake
+from curation._promote_start_fake import install as install_start_fake, remap_checkpoint
 from src.clients.storage.roots import RootedStore
 from src.domain.training_keys import run_prefix
 from src.services.training.jobs import store_registry_snapshot
@@ -71,25 +71,6 @@ def _renamed_live_registry() -> InMemoryRegistry:
     registry = InMemoryRegistry()
     registry.seed_rows([{'class_id': 5, 'class_name': 'suv_renamed'}])
     return use_registry(registry)
-
-
-def _remap_checkpoint(tmp_path: Path, job_id: str) -> str:
-    """A checkpoint path whose weights dir holds the run's class_remap.json (registry id 5 is dense id 0)."""
-    weights = tmp_path / 'runs' / job_id / 'weights'
-    weights.mkdir(parents=True)
-    (weights / 'best.pt').write_bytes(b'not-a-real-checkpoint')
-    (weights / 'class_remap.json').write_text(
-        json.dumps(
-            {
-                'original_to_new': {'5': 0},
-                'new_to_original': {'0': 5},
-                'single_cls': False,
-                'names': ['x'],
-                'include_classes': None,
-            }
-        )
-    )
-    return str(weights / 'best.pt')
 
 
 @pytest.fixture
@@ -138,7 +119,7 @@ def test_labels_txt_uses_pinned_registry_not_live(
     fake_status = TrainJobStatus(
         job_id=job_id,
         state='finished',
-        checkpoint_path=_remap_checkpoint(tmp_path, job_id),
+        checkpoint_path=remap_checkpoint(tmp_path, job_id),
         eval={'map50': 0.90, 'per_class': []},
     )
 
@@ -183,7 +164,7 @@ def test_labels_txt_falls_back_to_live_registry_without_a_pin(
     fake_status = TrainJobStatus(
         job_id=job_id,
         state='finished',
-        checkpoint_path=_remap_checkpoint(tmp_path, job_id),
+        checkpoint_path=remap_checkpoint(tmp_path, job_id),
         eval={'map50': 0.90, 'per_class': []},
     )
 
