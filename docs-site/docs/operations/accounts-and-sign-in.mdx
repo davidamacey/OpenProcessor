@@ -96,6 +96,24 @@ works but browsers warn once and passkeys do not work with it. The three ways to
 single sign-on settings (Authelia, Authentik, Pocket ID, Keycloak) are in
 [INSTALLATION.md](https://github.com/davidamacey/OpenProcessor/blob/main/INSTALLATION.md#sign-in-https-and-single-sign-on).
 
+## Server settings
+
+An administrator opens **Settings**, then **Administration**, then **Server settings** to change how this server
+works without editing a file. Each change asks you to confirm who you are again, and each save names the sections
+it changed in the audit log (never a value).
+
+- **Sign-in:** whether people may sign in with a password, the shortest password, and the single sign-on provider
+  (its address, client id, scopes, claims and the words on its button). Password sign-in cannot be turned off while
+  the provider is not set up or its client secret file is missing on the server.
+- **Email:** the mail server, port, how the connection is protected, the account name and the sender address. Leave
+  the server empty and no share email is sent. The account password stays in a file on the server, never on this
+  screen.
+- **Phones, Videos and Exports:** what the server takes from phone apps, whether the graphics card prepares video
+  versions, and how many finished exports each project keeps.
+
+If another administrator saved first, your save is refused with the server's message and the screen shows the
+current values.
+
 ## What accounts do not protect
 
 An administrator can reset a person's credentials; anyone with shell access can read every file; the locked
