@@ -363,7 +363,6 @@ _ms_record() {
         awk -F'\t' -v g="$group" '$1 != g' "$f" > "$tmp"
     fi
     printf '%s\t%s\t%s\n' "$group" "$status" "$secs" >> "$tmp"
-    chmod 600 "$tmp"
     mv -f "$tmp" "$f"
 }
 

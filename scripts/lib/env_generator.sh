@@ -51,7 +51,7 @@ env_set_key() {
         echo "refusing a multi-line value for ${key}" >&2
         return 1
     fi
-    dir="$(dirname "$file")"
+    [[ "$file" == */* ]] && dir="${file%/*}" || dir=.
     tmp="$(
         umask 077
         mktemp "${dir}/.env.XXXXXX"
@@ -80,7 +80,7 @@ env_unset_key() {
     local file="$1" key="$2" dir tmp
     [[ -f "$file" ]] || return 0
     env_get_key "$file" "$key" > /dev/null || return 0
-    dir="$(dirname "$file")"
+    [[ "$file" == */* ]] && dir="${file%/*}" || dir=.
     tmp="$(
         umask 077
         mktemp "${dir}/.env.XXXXXX"
@@ -154,7 +154,7 @@ env_backup_before_rewrite() {
 # makes sure .install/managed.env exists, because the backup worker bind-mounts it and a missing source stops the start.
 env_mark_rewritten() {
     local dir
-    dir="$(dirname "$1")/.install"
+    [[ "$1" == */* ]] && dir="${1%/*}/.install" || dir=./.install
     (
         umask 077
         mkdir -p "$dir" && : > "${dir}/env-rewritten-0.8.0" && { [[ -e "${dir}/managed.env" ]] || : > "${dir}/managed.env"; }
@@ -176,7 +176,7 @@ ENV_070_STARTER_DEFAULTS=(
 # ENV_FILE.pre-0.8.0 (mode 600, the first one kept). Values are read from the files, never passed as arguments.
 env_upgrade_rewrite() {
     local template="$1" env_file="$2" dir managed tmp
-    dir="$(dirname "$env_file")"
+    [[ "$env_file" == */* ]] && dir="${env_file%/*}" || dir=.
     managed="${dir}/.install/managed.env"
     [[ -f "$managed" ]] || managed=/dev/null
     env_backup_before_rewrite "$env_file" || return 1
