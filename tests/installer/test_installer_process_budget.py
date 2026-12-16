@@ -32,20 +32,18 @@ WRAPPED = [
     'tr',
 ]
 
-# Ceilings of plan 28 (docs/design/v080_rust/28_installer_process_count_plan.md, section 4). They are the count
-# measured after card I1 (setup-openprocessor.sh only: 1,650 wrapped processes, 2,947 before) plus 10 %. The plan's
-# end target (1,400 in all, dirname <= 5, tr <= 10, awk about 560) also needs card I2 (scripts/lib/: compose settings,
-# `source "$(dirname ...)"` lines, `tr` lower-casing); the coordinator lowers these to the merged count plus 10 %
-# when I2 has merged. The constants may only go down.
-TOTAL_BUDGET = 1815
+# Ceilings of plan 28 (docs/design/v080_rust/28_installer_process_count_plan.md, section 4): the count measured on
+# the merged tree after cards I1 and I2 and the follow-up (900 wrapped processes: 2,947 before the plan) plus 10 %,
+# rounded up, and under the plan's 1,400. The constants may only go down.
+TOTAL_BUDGET = 990
 PER_TOOL_BUDGET = {
     'sha256sum': 3,
-    'cut': 10,
-    'dirname': 63,
-    'tr': 128,
-    'chmod': 60,
+    'cut': 7,
+    'dirname': 7,
+    'tr': 29,
+    'chmod': 50,
     'mkdir': 47,
-    'awk': 810,
+    'awk': 150,
 }
 
 
