@@ -359,18 +359,18 @@ carry_env() {
     done
     env_has_name OP_MODEL_PRELOAD "$env" || fail "OP_TRITON_PRELOAD was not renamed to OP_MODEL_PRELOAD in the upgraded .env"
     # OP_REGION_DETECTION_IDENTITY_TEXT is renamed to OP_REGION_DETECTION_PLATE_TEXT, which then moves into the region
-    # profile document the upgrade imports: the check reads the document, not .env.
-    api GET "${lib_api}/region_profiles/deployment-default"
+    # profile document the upgrade imports (0.7.0 named an environment profile with no name `region`): the check reads the document, not .env.
+    api GET "${lib_api}/region_profiles/region"
     expect 200
     [[ "$(jqb '.body.plate_text')" == true ]] \
-        || fail "OP_REGION_DETECTION_IDENTITY_TEXT=true was not carried into the region profile deployment-default (plate_text is '$(jqb '.body.plate_text')')"
+        || fail "OP_REGION_DETECTION_IDENTITY_TEXT=true was not carried into the region profile region (plate_text is '$(jqb '.body.plate_text')')"
     api GET "${lib_api}/region_profiles/active"
     expect 200
-    [[ "$(jqb '.active.name')" == deployment-default ]] \
-        || fail "the region profile deployment-default is not active in the library project (active is '$(jqb '.active.name')')"
+    [[ "$(jqb '.active.name')" == region ]] \
+        || fail "the region profile region is not active in the library project (active is '$(jqb '.active.name')')"
     api GET /health
     expect 200
-    ev "OP_TRITON_PRELOAD is OP_MODEL_PRELOAD, OP_REGION_DETECTION_IDENTITY_TEXT is plate_text of the active region profile deployment-default, the two engine settings are gone, .env.pre-0.8.0 holds the old lines, the stack is healthy"
+    ev "OP_TRITON_PRELOAD is OP_MODEL_PRELOAD, OP_REGION_DETECTION_IDENTITY_TEXT is plate_text of the active region profile region, the two engine settings are gone, .env.pre-0.8.0 holds the old lines, the stack is healthy"
 }
 
 carry_plate() {

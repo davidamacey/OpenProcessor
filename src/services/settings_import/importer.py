@@ -23,7 +23,7 @@ from src.schemas.curation.admin_settings import (
     SignInSettings,
     VideoSettings,
 )
-from src.services.settings_import import profile_documents, project_features
+from src.services.settings_import import profile_documents, project_documents, project_features
 from src.services.settings_import.registry import (
     ProfileDocument,
     ProjectField,
@@ -34,6 +34,7 @@ from src.services.settings_import.registry import (
 
 
 if TYPE_CHECKING:
+    import uuid
     from collections.abc import Mapping
 
     from pydantic import BaseModel
@@ -69,7 +70,7 @@ class Report:
     unhandled: list[str] = field(default_factory=list)
     """Names no card registered a handler for, and ``OP_REGION_DETECTION_`` names that are no profile field."""
     no_profile: list[str] = field(default_factory=list)
-    """Item text names set while no region profile was: there is no profile to hold them."""
+    """Item text names set while no project had a region profile to hold them (their value is the default)."""
 
 
 def _wanted(
@@ -134,31 +135,45 @@ def _documents(
         return None
     documents = profile_documents.documents_of(handled)
     report.unhandled = sorted([*report.unhandled, *documents.unknown])
-    report.no_profile.extend(documents.unused)
     if 'region_profile' not in kinds:
-        documents = replace(documents, profile=None)
-    return documents if documents.profile is not None or documents.packs else None
-
-
-def _write_documents(
-    session: Session, documents: profile_documents.Documents, report: Report
-) -> None:
-    """Create the documents in every project that lacks them; the names go on the report as imported or kept."""
-    projects = [p.id for p in projects_repo.list_projects_sync(session)]
-    wrote = profile_documents.write_to_projects(projects, documents)
-    names = [*documents.profile_names, *documents.pack_names]
-    (report.imported if wrote else report.kept).extend(
-        n for n in names if n not in documents.unused
+        documents = replace(documents, profile=None, item_text={})
+    return (
+        documents
+        if documents.profile is not None or documents.packs or documents.item_text
+        else None
     )
 
 
+def _write_documents(
+    plans: list[tuple[uuid.UUID, project_documents.Plan]],
+    documents: profile_documents.Documents,
+    report: Report,
+) -> None:
+    """Write the planned documents; the names go on the report as imported or kept (item text no project could hold
+    goes on ``no_profile``)."""
+    wrote = project_documents.write_plans(plans)
+    held = any(plan.holds_profile for _, plan in plans)
+    names = [*documents.profile_names, *documents.pack_names]
+    if documents.profile is None and not held:
+        report.no_profile.extend(documents.item_text_names)
+        names = [n for n in names if n not in documents.item_text_names]
+    (report.imported if wrote else report.kept).extend(names)
+
+
 def import_values(
-    session: Session, values: Mapping[str, str], *, handlers: Mapping[str, Handler] | None = None
+    session: Session,
+    values: Mapping[str, str],
+    *,
+    handlers: Mapping[str, Handler] | None = None,
+    strict: bool = False,
 ) -> Report:
     """Write every section the values reach and the app has no value for yet; the caller's transaction commits.
 
-    ``session`` is inside a deployment transaction. The values are checked first, all of them, so a refusal leaves
-    the database as it was."""
+    ``session`` is inside a deployment transaction. The values are checked first, all of them, and every project
+    is read to decide what it takes (``strict`` refuses a name with no handler here too), so a refusal leaves the
+    database as it was. The documents of each project are written in a transaction of their own, after the
+    sections: a failure there leaves the projects written so far, and a rerun finishes the rest (it never
+    overwrites)."""
     chosen = registered() if handlers is None else handlers
     region = any(
         isinstance(h, ProfileDocument) and h.kind == 'region_profile' for h in chosen.values()
@@ -185,11 +200,19 @@ def import_values(
     except project_features.FeaturesRefusedError as exc:
         problems.extend(exc.problems)
         features = None
+    plans: list[tuple[uuid.UUID, project_documents.Plan]] = []
     try:
         documents = _documents(values, chosen, region, report)
     except profile_documents.DocumentsRefusedError as exc:
         problems.extend(exc.problems)
         documents = None
+    if documents is not None and not problems:
+        plans, planned = project_documents.plan_projects(
+            [p.id for p in projects_repo.list_projects_sync(session)], documents
+        )
+        problems.extend(planned)
+    if strict and report.unhandled:
+        problems.append((tuple(report.unhandled), 'no handler: nothing imported'))
     if problems:
         raise ImportRefusedError(problems)
     written: set[str] = set()
@@ -216,7 +239,7 @@ def import_values(
     for section, names in by_section.items():
         (report.imported if section in written else report.kept).extend(sorted(names))
     if documents is not None:
-        _write_documents(session, documents, report)
+        _write_documents(plans, documents, report)
     if features is not None:
         project_names = sorted(
             n

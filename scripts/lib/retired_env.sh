@@ -120,8 +120,8 @@ RETIRED_MOVED_ENV=(
     'OP_NEW_CLASS_GENERIC_TERMS|Project settings > Features > Too-general class names'
     'OP_NEW_CLASS_NON_OBJECT_TERMS|Project settings > Features > Names that are not an object'
     'OP_PROBE_ACTIONABLE_MIN_CONFIDENCE|Project settings > Features > Confidence to offer the model class'
-    'OP_REGION_PROFILE|Region profiles > the profile deployment-default'
-    'OP_REGION_PROFILE_PATH|Region profiles > the profile deployment-default'
+    'OP_REGION_PROFILE|the Region profiles screen, where the upgrade made your profile a document'
+    'OP_REGION_PROFILE_PATH|the Region profiles screen, where the upgrade made your profile a document'
     'OP_ITEM_TEXT_ENABLED|Region profiles > Item text'
     'OP_ITEM_TEXT_MIN_CONFIDENCE|Region profiles > Item text'
     'OP_PROMPT_PACK_PATH|the Prompt packs screen'
@@ -131,7 +131,7 @@ RETIRED_MOVED_ENV=(
 # Moved names that are a pattern: every name that starts with the prefix is moved (PREFIX|where it lives now). The
 # exact names above and the renamed or stripped lists are handled first, so a name in both is treated there.
 RETIRED_MOVED_ENV_PREFIXES=(
-    'OP_REGION_DETECTION_|Region profiles > the profile deployment-default'
+    'OP_REGION_DETECTION_|the Region profiles screen, where the upgrade made your profile a document'
 )
 
 # Secrets that were environment values: each entry is NAME|secret file under secrets/|the variable that replaces

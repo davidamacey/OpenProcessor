@@ -43,7 +43,9 @@ _DETECTOR_OUTPUT_REMOVED = (
     'model routes'
 )
 REGION_DETECTION_PREFIX: Final = 'OP_REGION_DETECTION_'
-REGION_PROFILE_WHERE: Final = 'Region profiles > the profile deployment-default'
+REGION_PROFILE_WHERE: Final = (
+    'the Region profiles screen, where the upgrade made your profile a document'
+)
 RETIRED_ENV: dict[str, str] = {
     'OP_INGEST_PRIMARY_DETECTOR_OUTPUT': _DETECTOR_OUTPUT_REMOVED,
     'OP_INGEST_SECONDARY_DETECTOR_OUTPUT': _DETECTOR_OUTPUT_REMOVED,
@@ -146,7 +148,10 @@ RETIRED_ENV: dict[str, str] = {
     'OP_IDENTITY_TEXT_MAX_MODE': 'OP_PLATE_TEXT_MAX_MODE',
     'OP_INGEST_PRIMARY_IDENTITY_TEXT': 'OP_INGEST_PRIMARY_PLATE_TEXT',
     'OP_INGEST_SECONDARY_IDENTITY_TEXT': 'OP_INGEST_SECONDARY_PLATE_TEXT',
-    'OP_REGION_DETECTION_IDENTITY_TEXT': 'OP_REGION_DETECTION_PLATE_TEXT',
+    'OP_REGION_DETECTION_IDENTITY_TEXT': (
+        f'{_REMOVED} it is the plate_text field of the region profile: {REGION_PROFILE_WHERE}; '
+        'the upgrade imported your value'
+    ),
     # The video tracker is one profile file: its class groups, each group's tracker settings and rules.
     **dict.fromkeys(
         ('OP_VIDEO_TRACKER', 'OP_VIDEO_TRACKER_FEATURE_LEVEL', 'OP_VIDEO_FACE_TRACKING'),
@@ -170,7 +175,7 @@ RETIRED_ENV: dict[str, str] = {
         }.items()
     },
     # The region profile, its item text settings and the prompt packs are documents of each project (plan 25 card
-    # E9a); the upgrade imports a 0.7.0 profile as the document deployment-default and the pack files as packs.
+    # E9a); the upgrade imports a 0.7.0 profile as a document named as 0.7.0 named it and the pack files as packs.
     **{
         name: f'{_REMOVED} it is a setting of each project now: {where}; the upgrade imported your value'
         for name, where in {

@@ -2,7 +2,8 @@
 
 The installer runs it inside ``db-migrate`` after the migrations (``-v <file>:/run/op-import/settings.env:ro``), and a
 checkout runs it on its own ``.env``. Names only are printed, never a value. Exit codes: ``0`` done (also when
-nothing was to import), ``2`` a value was refused or, with ``--strict``, a name has no handler: nothing was written.
+nothing was to import), ``2`` a value was refused or, with ``--strict``, a name has no handler: nothing was written (every check, the
+reading of each project included, runs before the first write).
 """
 
 from __future__ import annotations
@@ -29,11 +30,7 @@ def run(path: Path, *, strict: bool) -> int:
     values = _read(path)
     with Session(get_sync_engine()) as session, sync_deployment_tx(session, 'settings import'):
         try:
-            report = import_values(session, values)
-            if strict and report.unhandled:
-                raise ImportRefusedError(
-                    [(tuple(report.unhandled), 'no handler: nothing imported')]
-                )
+            report = import_values(session, values, strict=strict)
         except ImportRefusedError as exc:
             session.rollback()
             for names, why in exc.problems:

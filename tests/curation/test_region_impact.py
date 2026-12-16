@@ -126,6 +126,23 @@ def test_activation_impact_suggests_nothing_without_a_profile_or_stale_items() -
     assert (impact.stale_items, impact.suggested_reprocess) == (0, None)
 
 
+def test_results_stamped_by_0_7_0_under_the_imported_profile_name_are_not_stale() -> None:
+    """The upgrade imports the environment profile of 0.7.0 under the name that release stamped on its region results
+    (revision ``0``), activated at revision 1: no re-detection is suggested for those results."""
+    groups = [
+        ResultGroup('license_plate', '0', DETECTED, False, 40),
+        ResultGroup('license_plate', '0', FAILED, False, 2),
+        ResultGroup('region', '0', DETECTED, False, 3),  # made by another profile name
+    ]
+
+    impact = _impact(groups, DetectionProfile(name='license_plate'), revision=1)
+
+    assert impact.stale_items == 3
+    assert impact.suggested_reprocess is not None
+    only_same = _impact(groups[:2], DetectionProfile(name='license_plate'), revision=1)
+    assert (only_same.stale_items, only_same.suggested_reprocess) == (0, None)
+
+
 def test_a_profile_never_activated_through_the_store_is_stale_by_name_alone() -> None:
     groups = [
         ResultGroup('wheel', '1', DETECTED, False, 1),

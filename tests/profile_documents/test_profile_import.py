@@ -1,7 +1,8 @@
-"""The upgrade's import of the 0.7.0 region profile, item text and prompt pack values (plan 25 card E9a): the profile
-becomes the document ``deployment-default`` and each pack file a pack document, a value or file that cannot be read
-stops everything naming the variable (never the value), and the write goes to every project through one call. The
-database is replaced by a recorder."""
+"""The upgrade's import of the 0.7.0 region profile, item text and prompt pack values (plan 25 card E9a): the values
+become one profile body (named as 0.7.0 stamped its results), the item text values that were set and one document per
+pack file; a value or file that cannot be read stops everything naming the variable (never the value); every project
+is read before anything is written. The database is replaced by a recorder; what each project takes is in
+``test_project_documents.py`` and the write itself in ``tests/db/test_profile_import_write.py``."""
 
 from __future__ import annotations
 
@@ -13,7 +14,7 @@ from typing import Any
 
 import pytest
 
-from src.services.settings_import import importer, profile_documents as pd
+from src.services.settings_import import importer, profile_documents as pd, project_documents as pjd
 from src.services.settings_import.registry import ProfileDocument, handlers as registered
 
 
@@ -50,6 +51,8 @@ def test_a_profile_file_with_field_overrides_and_item_text_is_one_document() -> 
     body = documents.profile
     assert body is not None
     assert 'name' not in body
+    assert documents.document_names == ('license_plate', 'deployment-default')
+    assert documents.item_text == {'item_text_enabled': False, 'item_text_min_confidence': 0.7}
     assert body['segmenter_text_prompt'] == 'a custom prompt'
     assert body['secondary_shape_groups'] == ['group_a', 'group_b']
     assert (body['item_text_enabled'], body['item_text_min_confidence']) == (False, 0.7)
@@ -68,6 +71,33 @@ def test_field_overrides_alone_build_a_profile_over_the_defaults() -> None:
     assert documents.profile is not None
     assert documents.profile['detector_model'] == 'label_detector'
     assert documents.profile['item_text_enabled'] is True
+    assert documents.item_text == {}
+    assert documents.document_names == ('region', 'deployment-default')
+
+
+def test_the_profile_name_of_the_values_is_the_name_0_7_0_stamped(tmp_path: Path) -> None:
+    named = pd.documents_of(
+        {'OP_REGION_DETECTION_NAME': 'wheel_finder', 'OP_REGION_DETECTION_DETECTOR_MODEL': 'm'}
+    )
+    assert named.document_names == ('wheel_finder', 'deployment-default')
+    assert named.profile_name == 'wheel_finder'
+    unusable = pd.documents_of(
+        {'OP_REGION_DETECTION_NAME': 'Bad Name', 'OP_REGION_DETECTION_DETECTOR_MODEL': 'm'}
+    )
+    assert unusable.document_names == ('deployment-default',)
+
+
+def test_a_value_a_profile_document_refuses_is_refused_at_import_naming_the_variable() -> None:
+    with pytest.raises(pd.DocumentsRefusedError) as caught:
+        pd.documents_of({'OP_REGION_DETECTION_CONFIDENCE_FLOOR': '7'})
+    assert [names for names, _ in caught.value.problems] == [
+        ('OP_REGION_DETECTION_CONFIDENCE_FLOOR',)
+    ]
+    with pytest.raises(pd.DocumentsRefusedError) as from_file:
+        pd.documents_of(
+            {'OP_REGION_PROFILE_PATH': PLATE, 'OP_REGION_DETECTION_INPUT_SIZE': '999999'}
+        )
+    assert [names for names, _ in from_file.value.problems] == [('OP_REGION_DETECTION_INPUT_SIZE',)]
 
 
 def test_nothing_set_asks_for_nothing_and_a_blank_value_is_an_unset_one() -> None:
@@ -77,10 +107,11 @@ def test_nothing_set_asks_for_nothing_and_a_blank_value_is_an_unset_one() -> Non
     assert blank.packs == []
 
 
-def test_item_text_with_no_profile_has_nothing_to_hold_it() -> None:
+def test_item_text_with_no_profile_is_kept_apart_for_the_projects_that_have_one() -> None:
     documents = pd.documents_of({'OP_ITEM_TEXT_ENABLED': 'false'})
     assert documents.profile is None
-    assert documents.unused == ('OP_ITEM_TEXT_ENABLED',)
+    assert documents.item_text == {'item_text_enabled': False}
+    assert documents.item_text_names == ('OP_ITEM_TEXT_ENABLED',)
 
 
 def test_a_name_under_the_prefix_that_is_no_field_is_set_aside() -> None:
@@ -147,14 +178,25 @@ def test_a_pack_named_like_a_built_in_pack_is_refused(tmp_path: Path) -> None:
 class Recorder:
     def __init__(self) -> None:
         self.projects = [uuid.uuid4(), uuid.uuid4()]
-        self.calls: list[tuple[list[uuid.UUID], pd.Documents]] = []
+        self.events: list[str] = []
+        self.planned: list[tuple[list[uuid.UUID], pd.Documents]] = []
         self.wrote = True
+        self.refuse: pd.Problems = []
+        self.holds = True
 
     def list_projects_sync(self, _session: Any) -> list[Any]:
         return [SimpleNamespace(id=i) for i in self.projects]
 
-    def write_to_projects(self, projects: list[uuid.UUID], documents: pd.Documents) -> bool:
-        self.calls.append((projects, documents))
+    def plan_projects(
+        self, projects: list[uuid.UUID], documents: pd.Documents
+    ) -> tuple[list[tuple[uuid.UUID, pjd.Plan]], pd.Problems]:
+        self.events.append('plan')
+        self.planned.append((projects, documents))
+        plan = pjd.Plan(None, (), holds_profile=self.holds)
+        return [(p, plan) for p in projects], self.refuse
+
+    def write_plans(self, _plans: Any) -> bool:
+        self.events.append('write')
         return self.wrote
 
 
@@ -162,12 +204,13 @@ class Recorder:
 def recorder(monkeypatch: pytest.MonkeyPatch) -> Recorder:
     fake = Recorder()
     monkeypatch.setattr(importer.projects_repo, 'list_projects_sync', fake.list_projects_sync)
-    monkeypatch.setattr(importer.profile_documents, 'write_to_projects', fake.write_to_projects)
+    monkeypatch.setattr(importer.project_documents, 'plan_projects', fake.plan_projects)
+    monkeypatch.setattr(importer.project_documents, 'write_plans', fake.write_plans)
     monkeypatch.setattr(importer.repo, 'read_sync', lambda _s: None)
     return fake
 
 
-def test_the_importer_writes_the_documents_to_every_project_and_reports_the_names(
+def test_the_importer_plans_every_project_then_writes_and_reports_the_names(
     recorder: Recorder,
 ) -> None:
     report = importer.import_values(
@@ -180,10 +223,11 @@ def test_the_importer_writes_the_documents_to_every_project_and_reports_the_name
             'OP_THING': 'x',
         },
     )
-    [(projects, documents)] = recorder.calls
+    [(projects, documents)] = recorder.planned
     assert projects == recorder.projects
     assert documents.profile is not None
     assert documents.profile['text_format'] == '[A-Z]{3}'
+    assert recorder.events == ['plan', 'write']
     assert report.imported == [
         'OP_REGION_DETECTION_TEXT_FORMAT',
         'OP_REGION_PROFILE_PATH',
@@ -198,19 +242,48 @@ def test_a_run_that_changed_nothing_says_the_values_were_kept(recorder: Recorder
     assert (report.imported, report.kept) == ([], ['OP_PROMPT_PACK_PATH'])
 
 
-def test_item_text_with_no_profile_goes_on_the_report_and_writes_nothing(
-    recorder: Recorder,
-) -> None:
-    report = importer.import_values(NO_SESSION, {'OP_ITEM_TEXT_MIN_CONFIDENCE': '0.9'})
-    assert recorder.calls == []
+def test_item_text_no_project_holds_goes_on_the_report(recorder: Recorder) -> None:
+    recorder.holds = False
+    recorder.wrote = False
+    report = importer.import_values(NO_SESSION, {'OP_ITEM_TEXT_MIN_CONFIDENCE': '0.5'})
     assert report.no_profile == ['OP_ITEM_TEXT_MIN_CONFIDENCE']
+    assert (report.imported, report.kept) == ([], [])
 
 
-def test_a_refused_value_writes_nothing(recorder: Recorder) -> None:
+def test_item_text_alone_reaches_the_projects_that_hold_a_profile(recorder: Recorder) -> None:
+    report = importer.import_values(NO_SESSION, {'OP_ITEM_TEXT_ENABLED': 'false'})
+    assert recorder.events == ['plan', 'write']
+    assert report.imported == ['OP_ITEM_TEXT_ENABLED']
+    assert report.no_profile == []
+
+
+def test_a_refused_value_reads_no_project_and_writes_nothing(recorder: Recorder) -> None:
     with pytest.raises(importer.ImportRefusedError) as caught:
         importer.import_values(
             NO_SESSION,
             {'OP_PROMPT_PACK_PATH': PACK, 'OP_REGION_DETECTION_TEXT_MIN_CONFIDENCE': SECRET},
         )
-    assert recorder.calls == []
+    assert recorder.events == []
     assert SECRET not in str(caught.value)
+
+
+def test_a_refusal_found_while_reading_the_projects_writes_nothing(recorder: Recorder) -> None:
+    recorder.refuse = [(('OP_PROMPT_PACK_PATH',), 'taken')]
+    with pytest.raises(importer.ImportRefusedError):
+        importer.import_values(NO_SESSION, {'OP_PROMPT_PACK_PATH': PACK})
+    assert recorder.events == ['plan']
+
+
+def test_strict_refuses_before_any_project_is_written(recorder: Recorder) -> None:
+    values = {
+        'OP_PROMPT_PACK_PATH': PACK,
+        'OP_REGION_PROFILE_PATH': PLATE,
+        'OP_REGION_DETECTION_NOT_A_FIELD': '1',
+    }
+    with pytest.raises(importer.ImportRefusedError) as caught:
+        importer.import_values(NO_SESSION, values, strict=True)
+    assert 'OP_REGION_DETECTION_NOT_A_FIELD' in str(caught.value)
+    assert 'write' not in recorder.events
+    recorder.events.clear()
+    importer.import_values(NO_SESSION, values)
+    assert recorder.events == ['plan', 'write']

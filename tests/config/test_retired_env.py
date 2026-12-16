@@ -10,6 +10,7 @@ a working config that quietly does nothing -- e.g. a stale
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -32,7 +33,7 @@ def test_each_retired_name_raises_naming_its_replacement(
     old_name: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv(old_name, 'x')
-    with pytest.raises(RuntimeError, match=RETIRED_ENV[old_name]):
+    with pytest.raises(RuntimeError, match=re.escape(RETIRED_ENV[old_name])):
         reject_retired_env()
 
 
@@ -125,3 +126,32 @@ def test_the_module_runs_as_the_oneshot_command_does() -> None:
         run, env=base, capture_output=True, text=True, cwd=REPO_ROOT, timeout=60, check=False
     )
     assert clean.returncode == 0, clean.stderr
+
+
+def test_a_region_detection_field_is_refused_by_the_prefix_naming_the_profile_screen(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv('OP_REGION_DETECTION_TEXT_FORMAT', '[A-Z]')
+    with pytest.raises(RuntimeError, match='OP_REGION_DETECTION_TEXT_FORMAT was removed') as caught:
+        reject_retired_env()
+    assert 'Region profiles' in str(caught.value)
+
+
+def test_the_exact_name_message_wins_over_the_prefix_message(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv('OP_REGION_DETECTION_IDENTITY_TEXT', 'true')
+    with pytest.raises(RuntimeError) as caught:
+        reject_retired_env()
+    message = str(caught.value)
+    assert message.count('OP_REGION_DETECTION_IDENTITY_TEXT was') == 1
+    assert 'plate_text field of the region profile' in message
+    assert 'renamed to' not in message
+
+
+def test_a_name_that_only_looks_like_the_prefix_is_not_refused(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv('OP_REGION_DETECTIONX', '1')
+    reject_retired_env()  # raises when the prefix matched
+    assert os.environ['OP_REGION_DETECTIONX'] == '1'

@@ -52,7 +52,7 @@ class ProjectField:
 @dataclass(frozen=True)
 class ProfileDocument:
     """A name whose value becomes a config-store document of every project that has none (plan 25 card E9a): the
-    region profile ``deployment-default`` (``OP_REGION_PROFILE*``, ``OP_REGION_DETECTION_<FIELD>``,
+    region profile (``OP_REGION_PROFILE*``, ``OP_REGION_DETECTION_<FIELD>``,
     ``OP_ITEM_TEXT_*``) or the prompt packs (``OP_PROMPT_PACK_PATH*``). The fields of the profile are the names that
     start with :data:`~src.services.settings_import.profile_documents.REGION_PREFIX`; those need no line here."""
 

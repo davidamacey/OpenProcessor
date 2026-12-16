@@ -251,7 +251,9 @@ def test_the_command_prints_names_only_and_exits_2_on_a_refusal(
     monkeypatch.setattr(command, 'get_sync_engine', lambda: None)
     monkeypatch.setattr(command, 'sync_deployment_tx', tx)
     monkeypatch.setattr(
-        command, 'import_values', lambda s, v: importer.import_values(s, v, handlers=HANDLE)
+        command,
+        'import_values',
+        lambda s, v, strict=False: importer.import_values(s, v, handlers=HANDLE, strict=strict),
     )
     good = tmp_path / 'good.env'
     good.write_text(
