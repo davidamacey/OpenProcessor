@@ -29,14 +29,10 @@ services:
 
   api:
     environment:
-      OP_OIDC_ISSUER: http://dex:5556/dex
-      OP_OIDC_CLIENT_ID: op-gate
+      # Only the secret file is environment. The provider itself (issuer http://dex:5556/dex, client id op-gate,
+      # scopes, role claim, plain http allowed on the compose network) is a server setting: the `oidc` row of the
+      # accounts kit writes it through PATCH /curation/admin/settings (scripts/bench/_accounts_provider.py).
       OP_OIDC_CLIENT_SECRET_FILE: /run/secrets/oidc_client_secret
-      OP_OIDC_SCOPES: openid email profile groups
-      OP_OIDC_ROLE_CLAIM: groups
-      OP_OIDC_AUTO_CREATE: "true"
-      # Dex is http://dex:5556/dex on the compose network; the API refuses a plain-http issuer otherwise.
-      OP_OIDC_ALLOW_HTTP: "true"
     secrets:
       - oidc_client_secret
     depends_on:

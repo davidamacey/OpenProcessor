@@ -16,6 +16,7 @@ from urllib.parse import urlencode
 
 from scripts.bench import _accounts_dex as dex
 from scripts.bench._accounts_judge_creds import judge_oidc_claims
+from scripts.bench._accounts_provider import CLIENT_ID, set_provider
 from scripts.bench._accounts_rows_sso import _callback, _refused, _start
 
 
@@ -24,8 +25,8 @@ if TYPE_CHECKING:
     from scripts.bench._accounts_http import Client, Reply
 
 FAKE_BASE = 'http://fake-oidc:5556'
+FAKE_ISSUER = f'{FAKE_BASE}/idp'
 GIB = 1024**3
-CLIENT_ID = 'op-gate'  # the client id compose.oidc-claims.yml gives the app
 
 
 def authorization_url(start: str, email: str, sub: str, **fake: str) -> str:
@@ -105,4 +106,5 @@ def _forgery_walk(ctx: Ctx) -> dict[str, Any]:
 
 
 def row_oidc_claims(ctx: Ctx) -> dict[str, Any]:
+    set_provider(ctx, FAKE_ISSUER, quota_claim='quota_gib')
     return judge_oidc_claims({**_quota_walk(ctx), **_forgery_walk(ctx)})

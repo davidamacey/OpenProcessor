@@ -348,8 +348,13 @@ def test_the_claims_authorization_names_the_person_and_the_claims_after_the_apps
     assert query['fake_aud'] == ['"x"']
 
 
-def test_the_claims_row_refuses_to_run_against_another_provider(tmp_path: Path) -> None:
+def test_the_claims_row_refuses_to_run_against_another_provider(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.bench import _accounts_rows_claims as claims
     from scripts.bench._accounts_rows_claims import row_oidc_claims
+
+    monkeypatch.setattr(claims, 'set_provider', lambda *_a, **_k: None)
 
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(303, headers={'location': 'http://dex:5556/dex/auth?state=s'})
@@ -390,3 +395,36 @@ def test_the_claims_walk_records_each_forgery_as_refused_only_when_no_account_wa
     assert all(walk.values())
     accounts['made'] = 1  # a forged token that still made an account is not a refusal
     assert not any(claims._forgery_walk(no_ctx).values())
+
+
+def test_the_kit_sets_the_provider_through_the_admin_settings_route_after_a_step_up(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import json as jsonlib
+
+    from scripts.bench import _accounts_provider as provider
+    from scripts.bench._accounts_ctx import Person
+
+    seen: list[tuple[str, str, dict[str, Any]]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = jsonlib.loads(request.content) if request.content else {}
+        seen.append((request.method, request.url.path, body))
+        if request.url.path.endswith('/admin/settings') and request.method == 'GET':
+            return httpx.Response(200, json={'revision': 4})
+        return httpx.Response(200, json={})
+
+    monkeypatch.setattr(provider.time, 'sleep', lambda _s: None)
+    ctx = make_ctx(tmp_path, handler, front_sessions=True)
+    ctx.people['a'] = Person('a', 'a@example.test', 'a password')
+    provider.set_provider(ctx, 'http://fake-oidc:5556/idp', quota_claim='quota_gib')
+    assert [(m, p.rsplit('/', 2)[-2:]) for m, p, _ in seen] == [
+        ('POST', ['auth', 'reauth']),
+        ('GET', ['admin', 'settings']),
+        ('PATCH', ['admin', 'settings']),
+    ]
+    sent = seen[-1][2]
+    assert sent['expected_revision'] == 4
+    assert sent['sign_in']['oidc_issuer'] == 'http://fake-oidc:5556/idp'
+    assert sent['sign_in']['oidc_quota_claim'] == 'quota_gib'
+    assert sent['sign_in']['oidc_allow_http'] is True

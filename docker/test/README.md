@@ -306,13 +306,13 @@ $A --row gateway
 $A --row proxy_address --client-service api --client-service probe-client
 $A --row headers              # HSTS on; add --no-hsts only with a self-signed certificate
 $A --row passkeys             # Chromium on the host, https origin, a virtual authenticator
-$A --row oidc                 # Dex; the row rewrites $W/dex/config.yaml and restarts dex; no waits needed (sqlite storage keeps the keys)
+$A --row oidc                 # Dex; the row first sets the provider through the admin settings route (no OP_OIDC_* variables), rewrites $W/dex/config.yaml and restarts dex; no waits needed (sqlite storage keeps the keys)
 $A --row timing               # only when `uptime` shows a load average of 8 or less: the bar is a latency
 $A --row jobs --walk-cmd "<the label-and-train walk command>"   # needs the real engine, GPU 0 or 2
 $A --row zap --zap-target https://$OP_GATE_HOSTNAME:8080 --zap-exceptions <json>   # 8080: the edge's port inside the network ZAP joins; the json adds to the standing exception (10055, `scripts/bench/_accounts_judge_ops.py`), and the scan never touches `dex:5556`
 # swap the provider, then the claims row:
 docker compose -p op-gate34 $F -f docker/test/compose.gateway-upstreams.yml -f docker/test/compose.oidc-claims.yml up -d --wait api fake-oidc
-$A --row oidc_claims
+$A --row oidc_claims          # sets the test provider through the admin settings route first
 $A --row limits               # LAST: it stops Valkey and starts it again before returning
 ```
 
