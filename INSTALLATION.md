@@ -973,6 +973,16 @@ echo 'COMPOSE_PROJECT_NAME=openprocessor' >> .env
 When you run `docker compose` by hand, pass `-p <project>` so you never act on
 another stack that uses the default name.
 
+The installer keeps what it computes from the host in `.install/managed.env`, next to the `.env` you edit. A bare
+`docker compose` reads only `.env` to fill `${...}` in the compose files (image pins, worker counts, user ids), so
+it would start the stack on defaults. Use `./openprocessor` where it has the command, or tell Compose to read both
+files, `.env` last so your values win: `export COMPOSE_ENV_FILES=.install/managed.env,.env` in the shell you work
+in (or `--env-file .install/managed.env --env-file .env` on each command). Compose reads the files in order and a
+later file overrides an earlier one; `COMPOSE_ENV_FILES` is used when `--env-file` is not given, and it is read from
+the shell, not from `.env`. See Docker's pages
+[Set or change pre-defined environment variables](https://docs.docker.com/compose/how-tos/environment-variables/envvars/)
+and [Interpolation](https://docs.docker.com/compose/how-tos/environment-variables/variable-interpolation/).
+
 ### Manual installation
 
 To run the steps yourself instead of `setup.sh`:
@@ -1039,7 +1049,8 @@ Common cases:
   out and back in. `ls -la /var/run/docker.sock` shows the socket permissions.
 - **Services will not start** (`docker compose up` fails): check port conflicts
   (`lsof -i :4603` for the API, `lsof -i :4613` for the frame engine metrics) and disk space
-  (`df -h`). Run `docker compose -p <project> up` without `-d` to see the output.
+  (`df -h`). Run `./openprocessor start`, or `docker compose -p <project> up` without `-d` with `COMPOSE_ENV_FILES`
+  set as described above, to see the output.
 
 ---
 
