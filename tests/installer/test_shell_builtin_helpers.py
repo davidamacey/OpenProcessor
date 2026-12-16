@@ -7,8 +7,10 @@ the same input, so it proves equality and not a hand-written expectation. The li
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import shlex
+import stat
 import subprocess
 from typing import TYPE_CHECKING
 
@@ -381,3 +383,71 @@ def test_install_staged_starts_few_processes(tmp_path: Path) -> None:
     assert calls['dirname'].read_text() == ''
     assert len(calls['chmod'].read_text().splitlines()) <= 2
     assert len(calls['mkdir'].read_text().splitlines()) <= 1
+
+
+# --- H3: the writers do not chmod a file mktemp made 0600 ------------------------------------------
+
+
+def counting_all(tmp_path: Path, tools: tuple[str, ...]) -> tuple[str, dict[str, Path]]:
+    path, logs = '/usr/bin:/bin', {}
+    for tool in tools:
+        path, logs[tool] = counting_path(tmp_path, tool)
+    return path, logs
+
+
+@pytest.mark.parametrize('umask', ['000', '022', '077'])
+def test_env_write_is_mode_600_and_starts_neither_dirname_nor_chmod(
+    tmp_path: Path, umask: str
+) -> None:
+    env = tmp_path / 'inst' / '.env'
+    env.parent.mkdir()
+    env.write_text('A=1\nKEY=old\nB=2\nKEY=dup\nLAST=x')
+    path, logs = counting_all(tmp_path, ('dirname', 'chmod'))
+    script = f"umask {umask}; v='new value=with equals'; _env_write {shlex.quote(str(env))} KEY v; _env_write {shlex.quote(str(env))} ADDED v"
+    out = bash(script, tmp_path, path=path)
+    assert out.returncode == 0, out.stderr
+    assert (
+        env.read_text()
+        == 'A=1\nKEY=new value=with equals\nB=2\nLAST=x\nADDED=new value=with equals\n'
+    )
+    assert stat.S_IMODE(env.stat().st_mode) == 0o600
+    assert not [p for p in env.parent.iterdir() if p.name.startswith('.env.')]
+    assert logs['dirname'].read_text() == ''
+    assert logs['chmod'].read_text() == ''
+
+
+def test_env_write_failure_leaves_the_target_and_no_temp_file(tmp_path: Path) -> None:
+    inst = tmp_path / 'inst'
+    inst.mkdir()
+    target = inst / '.env'
+    target.write_text('KEEP=1\n')
+    failing = tmp_path / 'failbin'
+    failing.mkdir()
+    (failing / 'mv').write_text('#!/bin/bash\nexit 1\n')
+    (failing / 'mv').chmod(0o755)
+    out = bash(
+        f'v=x; _env_write {shlex.quote(str(target))} KEY v',
+        tmp_path,
+        path=f'{failing}:/usr/bin:/bin',
+    )
+    assert out.returncode == 1
+    assert target.read_text() == 'KEEP=1\n'
+    assert not [p for p in inst.iterdir() if p.name.startswith('.env.')]
+
+
+@pytest.mark.parametrize('umask', ['000', '022', '077'])
+def test_state_write_is_mode_600_and_starts_no_chmod(tmp_path: Path, umask: str) -> None:
+    inst = tmp_path / 'inst'
+    (inst / '.install').mkdir(parents=True)
+    path, logs = counting_all(tmp_path, ('chmod',))
+    script = (
+        f'umask {umask}; OP_DIR={shlex.quote(str(inst))}; STATE_FILE="$OP_DIR/.install/state.json"; '
+        'OP_PROJECT=p; OP_REAL_DIR="$OP_DIR"; INSTALL_REF=v9; state_write'
+    )
+    out = bash(script, tmp_path, path=path)
+    assert out.returncode == 0, out.stderr
+    state = inst / '.install' / 'state.json'
+    assert json.loads(state.read_text())['version'] == 'v9'
+    assert stat.S_IMODE(state.stat().st_mode) == 0o600
+    assert not [p for p in state.parent.iterdir() if p.name.startswith('state.') and p != state]
+    assert logs['chmod'].read_text() == ''

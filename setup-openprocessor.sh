@@ -1778,9 +1778,12 @@ __op_define() {
             log_error "refusing a multi-line value for ${key}"
             return 1
         fi
-        dir="$(dirname "$file")"
+        _dir_of "$file" dir || {
+            log_error "invalid .env path: ${file}"; return 1
+        }
+        # mktemp creates the file 0600 (GNU coreutils: "read and write permissions for the current user, but no
+        # permissions for the group or others", reduced only by a stricter umask), so no chmod follows.
         tmp="$(mktemp "${dir}/.env.XXXXXX")" || return 1
-        chmod 600 "$tmp"
         if ! {
             if [[ -f "$file" ]]; then
                 while IFS= read -r line || [[ -n "$line" ]]; do
@@ -3126,7 +3129,6 @@ WORDS
         UPGRADE_FROM_IMAGE_TAG="$2"
         UPGRADE_BACKUP="$3"
         tmp="$(mktemp "${OP_DIR}/.install/state.XXXXXX")"
-        chmod 600 "$tmp"
         while IFS= read -r line; do
             [[ "$line" == '  "groups": {'* ]] && _state_upgrade_lines
             printf '%s\n' "$line"
@@ -3154,7 +3156,6 @@ WORDS
             done < "${OP_DIR}/.install/groups.tsv"
         fi
         tmp="$(mktemp "${OP_DIR}/.install/state.XXXXXX")"
-        chmod 600 "$tmp"
         {
             echo "{"
             echo "  \"schema\": \"1\","
@@ -4327,7 +4328,6 @@ EOF
         # state.json last: until it names this directory a repeated adopt redoes the idempotent steps above
         local tmp
         tmp="$(mktemp "${OP_REAL_DIR}/.install/state.XXXXXX")"
-        chmod 600 "$tmp"
         while IFS= read -r line || [[ -n "$line" ]]; do
             if [[ "$line" =~ ^\ \ \"install_dir\":\  ]]; then
                 printf '  "install_dir": %s,\n' "$(_json_str "$OP_REAL_DIR")"
