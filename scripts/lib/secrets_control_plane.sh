@@ -11,7 +11,10 @@
 # 600 in 700 directories. Postgres reads its superuser password as root and keeps CAP_DAC_OVERRIDE
 # for it. Valkey runs as the installing user (`user: OP_UID:OP_GID`, recorded in an existing .env
 # below), because the image's own drop to uid 999 cannot read those files. The application image
-# runs as uid 1000, so the installing user should be uid 1000 as for secrets/vlm.
+# runs as uid 1000, so the installing user should be uid 1000 as for secrets/vlm. The same holds for
+# secrets/huggingface (700): model-export runs as uid 1000 and huggingface_hub catches only a missing token file,
+# so on a host whose installing user is another uid every Hub call in model-export, ungated downloads included,
+# fails with PermissionError.
 
 [[ -n "${_SECRETS_CONTROL_PLANE_SH_LOADED:-}" ]] && return 0
 _SECRETS_CONTROL_PLANE_SH_LOADED=1
@@ -180,7 +183,8 @@ ensure_tls_dir() {
 # _cp_ensure_grafana_password SDIR -> secrets/grafana/admin_password: a random value when the file has none, never
 # rotated. Grafana runs as its own uid (472), not the installing user's, so the folder is 755 and the file 644 (the
 # mode is set every call, so a value the upgrade moved out of .env at 600 becomes readable); secrets/ itself stays
-# 700, so no other host user reaches it. An existing grafana_data volume keeps the password it was first started with.
+# 700, so no other host user reaches it. Grafana reads the file only when it creates its database, so the gateway
+# wrapper in docker-compose.yml sets it on an existing volume at every start (grafana cli admin reset-admin-password).
 _cp_ensure_grafana_password() {
     local dir="$1/grafana"
     (
@@ -192,16 +196,14 @@ _cp_ensure_grafana_password() {
 }
 
 # _cp_ensure_vlm_env_key SDIR -> the built-in VLM endpoint's key is secrets/vlm/env_endpoint. An install that
-# stored its key as secrets/vlm/env (0.7.0 read that file before the environment) keeps it: copied once, the old
-# file left because a stored endpoint may reference it as secret:env.
+# stored its key as secrets/vlm/env (0.7.0 read that file before the environment) has it moved there once. It is
+# moved, not copied: secret:env is valid on any endpoint, so a second copy would let an endpoint with another
+# base_url send the built-in's key away, which secret:env_endpoint refuses. A stored endpoint that named
+# secret:env then shows its key as missing, and its key is set again with `openprocessor vlm key set`.
 _cp_ensure_vlm_env_key() {
     local dir="$1/vlm"
     [[ -s "$dir/env" && ! -e "$dir/env_endpoint" ]] || return 0
-    (
-        umask 077
-        cp "$dir/env" "$dir/env_endpoint"
-    ) || return 1
-    chmod 600 "$dir/env_endpoint"
+    mv "$dir/env" "$dir/env_endpoint" && chmod 600 "$dir/env_endpoint"
 }
 
 # ensure_control_plane_secrets ROOT [IMAGE] -> secrets/{postgres,valkey,flower,library,smtp,transcribe,huggingface,grafana}

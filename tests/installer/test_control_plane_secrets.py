@@ -141,7 +141,7 @@ def test_upgrade_of_an_install_with_only_the_old_secrets_creates_the_new_ones(
     (tmp_path / 'secrets').chmod(0o755)  # an older install may have left it open
     done, _ = _run(tmp_path, tmp_path)
     assert done.returncode == 0, done.stderr
-    assert (tmp_path / 'secrets' / 'vlm' / 'env').read_text() == 'keep-me'
+    assert (tmp_path / 'secrets' / 'vlm' / 'env_endpoint').read_text() == 'keep-me'
     assert _mode(tmp_path / 'secrets') == 0o700
     for rel in FILES:
         assert _mode(tmp_path / 'secrets' / rel) == 0o600, rel
@@ -462,9 +462,8 @@ def test_a_0_7_0_vlm_key_file_becomes_the_builtin_endpoints_key_once(tmp_path: P
     assert _run(tmp_path, tmp_path)[0].returncode == 0
     assert (vlm / 'env_endpoint').read_text() == 'key-from-0-7-0'
     assert _mode(vlm / 'env_endpoint') == 0o600
-    assert (
-        vlm / 'env'
-    ).read_text() == 'key-from-0-7-0'  # a stored endpoint may still name secret:env
+    # moved, not copied: secret:env is valid on any endpoint, so a second copy would let a clone send the key elsewhere
+    assert not (vlm / 'env').exists()
     (vlm / 'env_endpoint').write_text('changed')
     assert _run(tmp_path, tmp_path)[0].returncode == 0
     assert (vlm / 'env_endpoint').read_text() == 'changed'

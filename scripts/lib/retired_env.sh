@@ -9,6 +9,9 @@
 [[ -n "${_RETIRED_ENV_SH_LOADED:-}" ]] && return 0
 _RETIRED_ENV_SH_LOADED=1
 
+# shellcheck source=secrets_control_plane.sh
+source "$(dirname "${BASH_SOURCE[0]}")/secrets_control_plane.sh"
+
 # Removed with no replacement of the same meaning: a value left in .env would look like a working
 # setting that does nothing. Each entry is NAME|what to do instead.
 RETIRED_REMOVED_ENV=(
@@ -185,6 +188,9 @@ _retired_env_move_secret() {
         echo "[ERROR] ${2}: its value in .env uses a character Docker Compose reads specially (\$, a backslash, a quote, ' #' or edge whitespace): write the value Compose reads to secrets/${3}, then delete the line from .env" >&2
         return 1
     fi
+    # 0.7.0 read secrets/vlm/env ahead of OP_VLM_API_KEY: that file is the key in use, so it takes the place of
+    # the built-in's file first, and a different .env value is then refused below instead of replacing it.
+    [[ "$3" == vlm/env_endpoint ]] && { _cp_ensure_vlm_env_key "$dir" || return 1; }
     if [[ -s "$dir/$3" ]]; then
         [[ "$(< "$dir/$3")" == "$value" ]] && return 0
         echo "[ERROR] ${2}: secrets/${3} already holds another value than the .env line: keep one, then delete the line from .env" >&2

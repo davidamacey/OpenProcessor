@@ -204,8 +204,8 @@ def test_uninstall_runs_this_installs_setup_script(shimmed: Shimmed, inst: Path)
 def test_config_show_redacts_every_secret(shimmed: Shimmed, inst: Path) -> None:
     env = inst / '.env'
     env.write_text(
-        env.read_text() + 'HF_TOKEN=hf_abcdefghijkl\nexport OPENAI_API_KEY=sk-1\nDB_PASSWORD=pw\n'
-        'MY_SECRET=s\nOP_VLM_API_KEY=k\nAPI_PORT=4603\n'
+        env.read_text() + 'SVC_TOKEN=hf_abcdefghijkl\nexport OPENAI_API_KEY=sk-1\nDB_PASSWORD=pw\n'
+        'MY_SECRET=s\nSVC_API_KEY=k\nAPI_PORT=4603\n'
     )
     result = cli(shimmed, inst, 'config', 'show')
     assert result.returncode == 0, result.stderr

@@ -72,3 +72,32 @@ def test_the_lists_hold_the_four_secrets_and_the_same_names_the_app_refuses() ->
     listed = _bash('for e in "${RETIRED_SECRET_ENV[@]}"; do echo "$e"; done').stdout.splitlines()
     assert sorted(e.split('|')[0] for e in listed) == sorted(n for n, _r, _v in SECRETS)
     assert sorted(e.split('|')[1] for e in listed) == sorted(r for _n, r, _v in SECRETS)
+
+
+def _vlm_files(tmp_path: Path, env_text: str, old_key: str) -> Path:
+    vlm = tmp_path / 'secrets' / 'vlm'
+    vlm.mkdir(parents=True)
+    (vlm / 'env').write_text(old_key)
+    env = tmp_path / '.env'
+    env.write_text(env_text)
+    return env
+
+
+def test_a_stale_env_value_never_replaces_the_key_0_7_0_used(tmp_path: Path) -> None:
+    """0.7.0 read secrets/vlm/env ahead of OP_VLM_API_KEY, so with both set the file is the key in use."""
+    env = _vlm_files(tmp_path, 'OP_VLM_API_KEY=sk-stale-env-1\n', 'sk-the-live-key-2')
+    done = _bash('migrate_retired_env "$1"', str(env))
+    assert done.returncode == 1
+    assert 'OP_VLM_API_KEY' in done.stderr
+    assert 'sk-stale-env-1' not in done.stdout + done.stderr
+    assert 'sk-the-live-key-2' not in done.stdout + done.stderr
+    assert (tmp_path / 'secrets' / 'vlm' / 'env_endpoint').read_text() == 'sk-the-live-key-2'
+    assert 'OP_VLM_API_KEY=sk-stale-env-1' in env.read_text()
+
+
+def test_the_same_key_in_both_places_migrates_cleanly(tmp_path: Path) -> None:
+    env = _vlm_files(tmp_path, 'OP_VLM_API_KEY=sk-same-3\nKEEP=1\n', 'sk-same-3')
+    done = _bash('migrate_retired_env "$1"', str(env))
+    assert done.returncode == 0, done.stderr
+    assert (tmp_path / 'secrets' / 'vlm' / 'env_endpoint').read_text() == 'sk-same-3'
+    assert env.read_text() == 'KEEP=1\n'
