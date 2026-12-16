@@ -7,6 +7,7 @@ response; the plan names the deployment's core encoder (``OP_CORE_ENCODER``).
 from __future__ import annotations
 
 import io
+import json
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -406,6 +407,17 @@ def _analyze_outputs(width: int) -> dict[str, Any]:
     return out
 
 
+def _plan(*branches: str, **if_detected: list[str]) -> dict[str, str]:
+    """The ``plan`` form field of a request."""
+    body: dict[str, Any] = {'branches': list(branches)}
+    if if_detected:
+        body['if_detected'] = if_detected
+    return {'plan': json.dumps(body)}
+
+
+ALL_BRANCHES = ('detect', 'embed_frame', 'embed_crops', 'faces', 'face_embed', 'ocr')
+
+
 @pytest.mark.parametrize(('key', 'width'), [('pe', 1024), ('mobileclip', 512)])
 def test_analyze_is_one_engine_call_with_the_encoder_named(
     client: TestClient,
@@ -417,15 +429,9 @@ def test_analyze_is_one_engine_call_with_the_encoder_named(
 ) -> None:
     _family(monkeypatch, key)
     engine.outputs = _analyze_outputs(width)
-    body = client.post(
-        '/analyze',
-        files=_image(jpeg),
-        params={'include_embedding': True, 'include_face_embeddings': True},
-    ).json()
+    body = client.post('/analyze', files=_image(jpeg), data=_plan(*ALL_BRANCHES)).json()
     assert len(engine.calls) == 1
-    assert engine.calls[0][1].branches == (
-        'detect', 'embed_frame', 'embed_crops', 'faces', 'face_embed', 'ocr',
-    )  # fmt: skip
+    assert engine.calls[0][1].branches == ALL_BRANCHES
     assert body['num_detections'] == 2
     assert body['num_faces'] == 1
     assert len(body['global_embedding']) == width
@@ -435,6 +441,7 @@ def test_analyze_is_one_engine_call_with_the_encoder_named(
     assert body['ocr']['full_text'] == 'HI'
     assert body['timing']['engine_ms'] >= 0
     assert len(body['faces'][0]['embedding']) == 512
+    assert body['branches'] == {b: {'status': 'ok', 'error': None} for b in ALL_BRANCHES}
 
 
 def test_analyze_default_runs_no_encoder_and_names_none(
@@ -445,6 +452,119 @@ def test_analyze_default_runs_no_encoder_and_names_none(
     assert engine.calls[0][1].branches == ('detect', 'faces', 'ocr')
     assert body['global_embedding'] is None
     assert body['encoder'] is None
+    assert list(body['branches']) == ['detect', 'faces', 'ocr']
+
+
+def test_a_branch_that_is_not_in_the_plan_is_not_asked_of_the_engine_and_has_no_output(
+    client: TestClient, engine: FakeEngine, jpeg: bytes
+) -> None:
+    engine.outputs = _analyze_outputs(1024)
+    body = client.post('/analyze', files=_image(jpeg), data=_plan('detect', 'ocr')).json()
+    plan = engine.calls[0][1]
+    assert plan.branches == ('detect', 'ocr')
+    assert (plan.faces, plan.embed, plan.crop_embed) == (None, None, None)
+    assert (body['faces'], body['num_faces']) == (None, None)
+    assert body['ocr']['full_text'] == 'HI'
+    assert list(body['branches']) == ['detect', 'ocr']
+
+
+def test_a_condition_names_the_detector_classes_it_waits_for_by_name(
+    client: TestClient, engine: FakeEngine, jpeg: bytes
+) -> None:
+    engine.outputs = _analyze_outputs(1024)
+    plan = _plan('detect', 'faces', faces=['Dog'])
+    assert client.post('/analyze', files=_image(jpeg), data=plan).status_code == 200
+    assert dict(engine.calls[0][1].if_detected) == {'faces': (1,)}
+
+
+@pytest.mark.parametrize(
+    ('data', 'reason', 'subject'),
+    [
+        (_plan('detect', 'face_embed'), 'missing_dependency', 'faces'),
+        (_plan('detect', 'expressions'), 'branch_not_supported', 'expressions'),
+        (_plan('detect', 'telepathy'), 'unknown_branch', 'telepathy'),
+        (_plan('detect', 'detect'), 'duplicate_branch', 'detect'),
+        (_plan(), 'empty_plan', None),
+        (_plan('detect', 'faces', ocr=['cat']), 'condition_on_unconditional', 'ocr'),
+        (_plan('faces', faces=['cat']), 'missing_dependency', 'detect'),
+        (_plan('detect', 'faces', faces=['unicorn']), 'unknown_class', 'unicorn'),
+        ({'plan': '["detect"]'}, 'malformed', None),
+        ({'plan': '{"branches": ["detect"], "extra": 1}'}, 'malformed', None),
+        ({'plan': 'detect,faces'}, 'malformed', None),
+    ],
+)
+def test_a_plan_the_route_cannot_run_as_written_is_422_and_runs_nothing(
+    client: TestClient,
+    engine: FakeEngine,
+    jpeg: bytes,
+    data: dict[str, str],
+    reason: str,
+    subject: str | None,
+) -> None:
+    for path, files in (
+        ('/analyze', _image(jpeg)),
+        ('/analyze/batch', [('images', ('a.jpg', jpeg, 'image/jpeg'))]),
+    ):
+        resp = client.post(path, files=files, data=data)
+        assert resp.status_code == 422, (path, resp.text)
+        detail = resp.json()['detail']
+        assert (detail['error'], detail['reason']) == ('plan_invalid', reason), path
+        assert subject is None or subject in {detail.get('branch'), detail.get('class')}, path
+    assert engine.calls == []
+
+
+def test_faces_in_the_plan_while_the_server_has_them_off_is_refused_and_the_default_drops_them(
+    client: TestClient, engine: FakeEngine, jpeg: bytes, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv('OP_FACES_ENABLED', 'false')
+    engine.outputs = _analyze_outputs(1024)
+    resp = client.post('/analyze', files=_image(jpeg), data=_plan('detect', 'faces'))
+    assert resp.status_code == 422
+    assert resp.json()['detail']['reason'] == 'faces_disabled'
+    assert engine.calls == []
+    body = client.post('/analyze', files=_image(jpeg)).json()
+    assert engine.calls[0][1].branches == ('detect', 'ocr')
+    assert body['faces_enabled'] is False
+
+
+@pytest.mark.parametrize(
+    ('flag', 'replacement'),
+    [
+        ('include_embedding', 'embed_frame'),
+        ('include_face_embeddings', 'face_embed'),
+        ('enable_ocr', 'ocr'),
+    ],
+)
+@pytest.mark.parametrize('where', ['query', 'form'])
+def test_a_removed_flag_is_422_naming_the_flag_and_its_replacement(
+    client: TestClient, engine: FakeEngine, jpeg: bytes, flag: str, replacement: str, where: str
+) -> None:
+    query = {flag: 'true'} if where == 'query' else None
+    form = {flag: 'true'} if where == 'form' else None
+    for path, files in (
+        ('/analyze', _image(jpeg)),
+        ('/analyze/batch', [('images', ('a.jpg', jpeg, 'image/jpeg'))]),
+    ):
+        resp = client.post(path, files=files, params=query, data=form)
+        assert resp.status_code == 422, (path, resp.text)
+        detail = resp.json()['detail']
+        assert detail['error'] == 'parameter_removed'
+        assert detail['field'] == flag
+        assert replacement in detail['replacement']
+    assert engine.calls == []
+
+
+def test_a_failed_branch_is_reported_with_a_null_output_and_keeps_the_other_branches(
+    client: TestClient, engine: FakeEngine, jpeg: bytes
+) -> None:
+    engine.outputs = _analyze_outputs(1024)
+    engine.branch_states = {'ocr': ('error', 'model_error')}
+    body = client.post('/analyze', files=_image(jpeg)).json()
+    assert body['branches']['ocr'] == {'status': 'error', 'error': 'ocr_failed'}
+    assert body['branches']['detect'] == {'status': 'ok', 'error': None}
+    assert body['ocr'] is None
+    assert body['ocr_error'] == 'ocr_failed'
+    assert body['num_detections'] == 2
 
 
 def test_a_failed_face_branch_is_reported_and_keeps_the_other_stages(
@@ -454,7 +574,50 @@ def test_a_failed_face_branch_is_reported_and_keeps_the_other_stages(
     engine.branch_states = {'faces': ('error', 'model_error')}
     body = client.post('/analyze', files=_image(jpeg)).json()
     assert body['faces_error'] == 'faces_failed'
+    assert body['faces'] is None
     assert body['num_detections'] == 2
+
+
+def test_failed_face_vectors_keep_the_faces(
+    client: TestClient, engine: FakeEngine, jpeg: bytes
+) -> None:
+    engine.outputs = _analyze_outputs(1024)
+    engine.branch_states = {'face_embed': ('error', 'model_error')}
+    body = client.post(
+        '/analyze', files=_image(jpeg), data=_plan('detect', 'faces', 'face_embed')
+    ).json()
+    assert body['branches']['face_embed'] == {'status': 'error', 'error': 'face_embed_failed'}
+    assert body['branches']['faces']['status'] == 'ok'
+    assert body['num_faces'] == 1
+    assert body['faces'][0]['embedding'] is None
+
+
+def test_a_crop_vector_branch_cannot_succeed_when_detection_failed(
+    client: TestClient, engine: FakeEngine, jpeg: bytes
+) -> None:
+    engine.outputs = _analyze_outputs(1024)
+    engine.branch_states = {'detect': ('error', 'model_error')}
+    body = client.post(
+        '/analyze', files=_image(jpeg), data=_plan('detect', 'embed_crops', 'ocr')
+    ).json()
+    assert body['branches']['detect']['status'] == 'error'
+    assert body['branches']['embed_crops'] == {'status': 'error', 'error': 'detect_failed'}
+    assert (body['detections'], body['num_detections']) == (None, None)
+    assert body['ocr']['full_text'] == 'HI'
+
+
+def test_every_branch_failed_is_a_502_naming_each_reason(
+    client: TestClient, engine: FakeEngine, jpeg: bytes
+) -> None:
+    engine.outputs = _analyze_outputs(1024)
+    engine.branch_states = dict.fromkeys(('detect', 'faces', 'ocr'), ('error', 'model_error'))
+    resp = client.post('/analyze', files=_image(jpeg))
+    assert resp.status_code == 502
+    detail = resp.json()['detail']
+    assert detail['error'] == 'all_branches_failed'
+    assert detail['branches'] == {
+        'detect': 'detect_failed', 'faces': 'faces_failed', 'ocr': 'ocr_failed',
+    }  # fmt: skip
 
 
 def test_analyze_batch_counts_and_full_results(
@@ -463,12 +626,56 @@ def test_analyze_batch_counts_and_full_results(
     engine.outputs = _analyze_outputs(1024)
     files = [('images', (f'i{i}.jpg', jpeg, 'image/jpeg')) for i in range(2)]
     body = client.post(
-        '/analyze/batch', files=files, params={'enable_ocr': True, 'include_full_results': True}
+        '/analyze/batch',
+        files=files,
+        data=_plan('detect', 'faces', 'ocr'),
+        params={'include_full_results': True},
     ).json()
     assert (body['processed_images'], body['total_detections'], body['total_faces']) == (2, 4, 2)
     assert body['images_with_text'] == 2
     assert len(engine.calls) == 2
     assert body['results'][0]['encoder'] is None  # no embeddings were asked for
+    assert list(body['results'][0]['branches']) == ['detect', 'faces', 'ocr']
+
+
+def test_analyze_batch_default_plan_reads_no_text(
+    client: TestClient, engine: FakeEngine, jpeg: bytes
+) -> None:
+    engine.outputs = _analyze_outputs(1024)
+    files = [('images', ('a.jpg', jpeg, 'image/jpeg'))]
+    body = client.post('/analyze/batch', files=files).json()
+    assert engine.calls[0][1].branches == ('detect', 'faces')
+    assert body['results'][0]['has_text'] is None
+    assert body['images_with_text'] == 0
+
+
+def test_analyze_batch_vectors_need_full_results_and_come_back_with_them(
+    client: TestClient, engine: FakeEngine, jpeg: bytes
+) -> None:
+    engine.outputs = _analyze_outputs(1024)
+    files = [('images', ('a.jpg', jpeg, 'image/jpeg'))]
+    plan = _plan('detect', 'embed_frame', 'embed_crops')
+    refused = client.post('/analyze/batch', files=files, data=plan)
+    assert refused.status_code == 422
+    assert refused.json()['detail']['reason'] == 'full_results_required'
+    assert engine.calls == []
+    ok = client.post('/analyze/batch', files=files, data=plan, params={'include_full_results': 1})
+    row = ok.json()['results'][0]
+    assert len(row['global_embedding']) == 1024
+    assert row['encoder'] == engine_inference.encoder_space('frame')
+    assert [len(d['embedding']) for d in row['detections']] == [1024, 1024]
+
+
+def test_a_batch_image_whose_every_branch_failed_is_a_failure_entry_not_a_502(
+    client: TestClient, engine: FakeEngine, jpeg: bytes
+) -> None:
+    engine.outputs = _analyze_outputs(1024)
+    engine.branch_states = dict.fromkeys(('detect', 'faces'), ('error', 'model_error'))
+    files = [('images', ('a.jpg', jpeg, 'image/jpeg'))]
+    resp = client.post('/analyze/batch', files=files)
+    assert resp.status_code == 200
+    body = resp.json()
+    assert (body['status'], body['failed_images']) == ('all_failed', 1)
 
 
 # --- the file input ------------------------------------------------------------------------------

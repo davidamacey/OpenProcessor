@@ -1,8 +1,40 @@
-"""Response bodies of the combined analysis routes (single and batch)."""
+"""Wire models of the combined analysis routes (single and batch): the ``plan`` a request names and
+the answers."""
 
-from pydantic import BaseModel, Field
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field
 
 from src.schemas.detection import ImageMetadata
+
+
+class AnalyzePlan(BaseModel):
+    """The ``plan`` form field of ``/analyze`` and ``/analyze/batch``, sent as JSON: the branches to run
+    and, per conditional branch, the detector classes it waits for. Nothing is added or dropped: a
+    plan the route cannot run exactly as written is refused 422."""
+
+    model_config = ConfigDict(extra='forbid')
+
+    branches: list[str] = Field(
+        description=(
+            'Branch names, from: detect, embed_frame, embed_crops, faces, face_embed, ocr. '
+            'face_embed needs faces; embed_crops needs detect.'
+        )
+    )
+    if_detected: dict[str, list[str]] = Field(
+        default_factory=dict,
+        description=(
+            'For faces and ocr: run the branch only when the detector finds one of these classes '
+            '(needs detect). Class names, as the detector spells them.'
+        ),
+    )
+
+
+class BranchResult(BaseModel):
+    """How one branch of the plan ended. A branch the plan did not run is absent."""
+
+    status: Literal['ok', 'error']
+    error: str | None = Field(default=None, description='The reason code when status is error')
 
 
 class DetectionResult(BaseModel):
@@ -13,7 +45,8 @@ class DetectionResult(BaseModel):
     class_id: int = Field(..., description='COCO class ID (0-79)')
     class_name: str | None = Field(default=None, description='Human-readable class name')
     embedding: list[float] | None = Field(
-        default=None, description='Crop embedding of the core encoder (if include_embedding=True)'
+        default=None,
+        description='Crop embedding of the core encoder (when the plan runs embed_crops)',
     )
 
 
@@ -27,7 +60,7 @@ class FaceResult(BaseModel):
     score: float = Field(..., description='Detection confidence score')
     quality: float | None = Field(default=None, description='Face quality score')
     embedding: list[float] | None = Field(
-        default=None, description='512-dim ArcFace embedding (if include_embeddings=True)'
+        default=None, description='512-dim ArcFace embedding (when the plan runs face_embed)'
     )
 
 
@@ -67,14 +100,15 @@ class AnalyzeResponse(BaseModel):
     image: ImageMetadata | None = Field(default=None, description='Original image dimensions')
 
     # YOLO object detection
-    detections: list[DetectionResult] = Field(
-        default_factory=list, description='YOLO object detections'
+    detections: list[DetectionResult] | None = Field(
+        default=None,
+        description='YOLO object detections; null when detect was not in the plan or failed',
     )
-    num_detections: int = Field(default=0, description='Number of objects detected')
+    num_detections: int | None = Field(default=None, description='Number of objects detected')
 
     # Face detection/recognition
-    faces: list[FaceResult] = Field(default_factory=list, description='Detected faces')
-    num_faces: int = Field(default=0, description='Number of faces detected')
+    faces: list[FaceResult] | None = Field(default=None, description='Detected faces')
+    num_faces: int | None = Field(default=None, description='Number of faces detected')
     faces_error: str | None = Field(
         default=None,
         description='Why face detection produced no result when it ran and failed; '
@@ -84,7 +118,7 @@ class AnalyzeResponse(BaseModel):
     # CLIP embedding
     global_embedding: list[float] | None = Field(
         default=None,
-        description='Whole-frame embedding of the core encoder (if include_embedding=True)',
+        description='Whole-frame embedding of the core encoder; null unless embed_frame ran and succeeded',
     )
     embedding_norm: float | None = Field(default=None, description='L2 norm of embedding')
     encoder: str | None = Field(
@@ -95,11 +129,19 @@ class AnalyzeResponse(BaseModel):
     )
 
     # OCR
-    ocr: OcrResult | None = Field(default=None, description='OCR results (if enable_ocr=True)')
+    ocr: OcrResult | None = Field(
+        default=None, description='OCR results; null unless ocr ran and succeeded'
+    )
     ocr_error: str | None = Field(
         default=None,
-        description='Why OCR produced no result when enable_ocr=True and it failed; '
-        'null when OCR ran (even with no text) or was not requested',
+        description='Why OCR produced no result when it was in the plan and failed; '
+        'null when OCR ran (even with no text) or was not in the plan',
+    )
+
+    branches: dict[str, BranchResult] = Field(
+        default_factory=dict,
+        description='One entry per branch of the plan that ran, with how it ended; the output '
+        'of a branch with status error is null',
     )
 
     # Timing
@@ -120,9 +162,12 @@ class BatchAnalyzeResult(BaseModel):
     error: str | None = Field(default=None, description='Error message if failed')
 
     image: ImageMetadata | None = Field(default=None, description='Image dimensions')
-    num_detections: int = Field(default=0, description='Number of objects detected')
-    num_faces: int = Field(default=0, description='Number of faces detected')
-    has_text: bool = Field(default=False, description='Whether OCR found text')
+    num_detections: int | None = Field(default=None, description='Number of objects detected')
+    num_faces: int | None = Field(default=None, description='Number of faces detected')
+    has_text: bool | None = Field(default=None, description='Whether OCR found text')
+    branches: dict[str, BranchResult] = Field(
+        default_factory=dict, description='How each branch of the plan ended for this image'
+    )
 
     # Full results only if requested
     detections: list[DetectionResult] | None = Field(default=None)
