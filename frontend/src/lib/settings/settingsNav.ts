@@ -64,6 +64,14 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
     keywords: 'stages preset faces text ocr duplicates immich skip',
   },
   {
+    id: 'features',
+    label: 'Features',
+    path: '/settings/features',
+    group: 'project',
+    scope: 'Project',
+    keywords: 'scores search map diverse probe class names terms generic',
+  },
+  {
     id: 'ingest-policy',
     label: 'Ingest policy',
     path: '/settings/ingest-policy',

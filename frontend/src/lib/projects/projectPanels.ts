@@ -38,6 +38,7 @@ const WORKSPACE_ONLY_PAGES: ReadonlyArray<{
   to: string;
 }> = [
   { under: '/settings/scores', to: '/settings' },
+  { under: '/settings/features', to: '/settings' },
   { under: '/ingest/imports', to: '/ingest' },
   { under: '/ingest', tab: 'import', to: '/ingest' },
 ];

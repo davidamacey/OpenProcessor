@@ -26,6 +26,12 @@ describe('the pages of a library', () => {
     expect(pageFor('workspace', '/settings/scores')).toBe(true);
   });
 
+  it('lacks the Features page: every reader of its switches is a project of crops', () => {
+    expect(pageFor('library', '/settings/features')).toBe(false);
+    expect(pageFor('workspace', '/settings/features')).toBe(true);
+    expect(pageRedirect('/p/lib/settings/features', 'library')).toBe('/p/lib/settings');
+  });
+
   it('keeps the other settings and ingest pages', () => {
     expect(pageFor('library', '/settings')).toBe(true);
     expect(pageFor('library', '/settings/keyboard')).toBe(true);
