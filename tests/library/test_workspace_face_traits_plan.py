@@ -45,6 +45,15 @@ def test_a_workspace_with_face_traits_asks_for_faces_and_expressions_and_never_f
     assert plan.ocr is None
 
 
+def test_a_recipe_built_with_faces_on_sends_no_face_branch_once_the_server_has_them_off(
+    tmp_path: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    svc = _service(tmp_path)
+    monkeypatch.setenv('OP_FACES_ENABLED', 'false')
+    plan = ingest_gpu_decode.ingest_engine_plan(svc)
+    assert not set(plan.branches) & {'faces', 'face_embed', 'expressions'}
+
+
 def test_that_plan_survives_the_engine_wire(tmp_path: Any) -> None:
     plan = ingest_gpu_decode.ingest_engine_plan(_service(tmp_path))
     assert wire.parse_plan(plan.to_json().encode(), has_boxes=False, derived_work=False) == plan
