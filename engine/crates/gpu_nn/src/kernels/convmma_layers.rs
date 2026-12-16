@@ -18,6 +18,7 @@ use super::{NnKernels, NnRuntime};
 use crate::shape::{Activation, ConvShape, Layout, MapShape, POOL5_PAD};
 
 /// The entry points of this file; the area's list in [`super::convmma::ENTRIES`] holds them too.
+#[cfg(any(test, feature = "test-support"))]
 pub const LAYER_ENTRIES: &[&str] = &[
     "convmma_first_u8_f16",
     "convmma_dw_f16",

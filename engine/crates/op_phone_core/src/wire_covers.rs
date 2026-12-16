@@ -9,9 +9,10 @@ use serde::{Deserialize, Serialize};
 use crate::wire_detail::RedactBox;
 
 /// The most photos one cover read names; the server answers 422 above it.
+#[cfg(any(test, feature = "test-support"))]
 pub const MAX_COVER_IDS: usize = 200;
 
-/// What the phone posts to `POST .../phone/photos/redaction` (1 to [`MAX_COVER_IDS`] ids).
+/// What the phone posts to `POST .../phone/photos/redaction` (1 to `MAX_COVER_IDS` ids).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]

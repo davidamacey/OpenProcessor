@@ -208,6 +208,7 @@ pub type RunSink = Arc<dyn Fn(&RunTotals) + Send + Sync>;
 
 /// The sink that logs: the totals as one debug log line.
 #[must_use]
+#[cfg(any(test, feature = "test-support"))]
 pub fn log_sink() -> RunSink {
     Arc::new(log_totals)
 }

@@ -87,6 +87,7 @@ impl EngineError {
     /// Whether a retry later can succeed (the engine's load or absence, not the photo): the
     /// upload answers 503 for these.
     #[must_use]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn transient(&self) -> bool {
         matches!(self, Self::Overloaded { .. } | Self::Unavailable { .. })
     }

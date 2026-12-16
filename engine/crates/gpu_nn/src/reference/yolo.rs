@@ -123,6 +123,7 @@ pub struct AttnOut<R> {
 }
 
 /// Attention with plain sequential sums: the oracle (use `f64`).
+#[cfg(any(test, feature = "test-support"))]
 pub fn attn_oracle<R: Real>(shape: &AttnShape, qkv: &[R], layout: Layout) -> AttnOut<R> {
     attention(shape, qkv, layout, |terms| {
         terms.iter().fold(R::ZERO, |a, t| a + *t)

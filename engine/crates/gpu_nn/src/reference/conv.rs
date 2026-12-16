@@ -282,6 +282,7 @@ pub fn conv_first_u8<R: Real>(
 /// The 256 pixel values of the first layer as the device holds them: byte `b` divided by 255, or
 /// with `centred` `(2 b - 255) / 510`, each one correctly rounded FP32 division (`div.rn.f32`).
 #[must_use]
+#[cfg(any(test, feature = "test-support"))]
 pub fn first_u8_table(centred: bool) -> [f32; 256] {
     let mut table = [0.0f32; 256];
     for (byte, slot) in table.iter_mut().enumerate() {
@@ -308,6 +309,7 @@ pub fn first_u8_table(centred: bool) -> [f32; 256] {
 ///
 /// As [`conv`]; `shape.c_in` must be 3.
 #[must_use]
+#[cfg(any(test, feature = "test-support"))]
 pub fn first_u8_fused(
     shape: &ConvShape,
     src: &[u8],

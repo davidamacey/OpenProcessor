@@ -316,6 +316,7 @@ impl Profile {
 
     /// The group that takes the classes no other group names.
     #[must_use]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn default_group(&self) -> &Group {
         &self.groups[self.default]
     }

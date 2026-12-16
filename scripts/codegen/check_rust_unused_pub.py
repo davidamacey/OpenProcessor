@@ -11,7 +11,8 @@ name-based scan they use, without a build.
 An item is dead when its name is written nowhere else under ``engine/`` (comments removed, strings
 kept so ``serde(default = "name")`` counts; test code does not count: a file under ``tests/`` or
 named ``tests.rs`` / ``*_tests.rs``, a file declared as ``#[cfg(test)] mod name;``, and any item
-under ``#[cfg(test)]``) and, for the UniFFI surface of the phone core, nowhere
+under ``#[cfg(test)]``; the same for an item behind the ``test-support`` feature, the Cargo way to hand
+a crate's integration tests an item that is not part of its public API) and, for the UniFFI surface of the phone core, nowhere
 in ``phone/`` Kotlin or Swift (as snake_case, lowerCamelCase or UpperCamelCase). The scan checks
 ``pub`` free functions, methods, constants, statics, structs, enums, traits and type aliases, not
 fields or variants. A same-named item elsewhere keeps both alive: the scan errs towards silence,
@@ -81,7 +82,13 @@ def _strip(source: str) -> str:
     return _COMMENT_OR_STRING.sub(keep_strings, source)
 
 
-_CFG_TEST = re.compile(r'#\[cfg\(test\)\]')
+# Test code is `#[cfg(test)]` and what a crate's integration tests reach through its `test-support`
+# feature: an item the crate keeps `pub` only for them, behind `#[cfg(feature = "test-support")]` or
+# `#[cfg(any(test, feature = "test-support"))]` (https://doc.rust-lang.org/cargo/reference/features.html).
+_TEST_CFG = (
+    r'(?:test|feature\s*=\s*"test-support"|any\(\s*test\s*,\s*feature\s*=\s*"test-support"\s*\))'
+)
+_CFG_TEST = re.compile(rf'#\[cfg\({_TEST_CFG}\)\]')
 
 
 def _is_test_file(rel: str) -> bool:
@@ -89,7 +96,9 @@ def _is_test_file(rel: str) -> bool:
     return '/tests/' in rel or name == 'tests.rs' or name.endswith('_tests.rs')
 
 
-_CFG_TEST_MOD_FILE = re.compile(r'#\[cfg\(test\)\]\s*(?:pub(?:\([^)]*\))?\s+)?mod\s+(\w+)\s*;')
+_CFG_TEST_MOD_FILE = re.compile(
+    rf'#\[cfg\({_TEST_CFG}\)\]\s*(?:pub(?:\([^)]*\))?\s+)?mod\s+(\w+)\s*;'
+)
 
 
 def _cfg_test_module_files(rel: str, text: str) -> set[str]:
@@ -104,15 +113,15 @@ def _cfg_test_module_files(rel: str, text: str) -> set[str]:
 
 
 def _drop_cfg_test(text: str) -> str:
-    """Remove every item marked ``#[cfg(test)]``: up to its closing brace or its ``;``."""
+    """Remove every test item: up to its closing brace or its ``;`` outside any bracket (``[u8; 4]``)."""
     while match := _CFG_TEST.search(text):
         depth = 0
         end = match.end()
         while end < len(text):
             char = text[end]
-            if char == '{':
+            if char in '{([':
                 depth += 1
-            elif char == '}':
+            elif char in '})]':
                 depth -= 1
             if (char == '}' and depth == 0) or (char == ';' and depth == 0):
                 break
@@ -189,8 +198,9 @@ def main(argv: list[str] | None = None) -> int:
             unit='unused pub item(s)',
             unreadable='cannot be read as UTF-8',
             failure=(
-                'a pub Rust item nothing names. Delete it (and what only it used), or narrow it '
-                'to a private item if only its own file uses it.'
+                'a pub Rust item nothing names. Delete it (and what only it used), narrow it '
+                'to a private item if only its own file uses it, or put it behind '
+                '`#[cfg(any(test, feature = "test-support"))]` if only tests use it.'
             ),
         )
     )

@@ -9,7 +9,7 @@
 //! scoring as sharpness): a frame that fits is used as it is, a larger
 //! one is resampled with the renditions' Lanczos path into an interleaved picture
 //! (`derivatives::render_one`), which `lap_sums` and `exposure_counts` read unchanged. The device
-//! answers one INT64 `[1, 5]` tensor, [`OUTPUT`]; [`host_sums`] is the CPU reference its numbers are
+//! answers one INT64 `[1, 5]` tensor, [`OUTPUT`]; `host_sums` is the CPU reference its numbers are
 //! checked against (`tests/golden_signals.rs` holds it to numpy's integers). The same picture is
 //! counted into the eleven basic colours and unnamed, for the whole picture and its centre box,
 //! [`COLOUR_OUTPUT`] (`branches/colour_names.rs`), and cut into a coarse grid of cells, each with its
@@ -55,12 +55,14 @@ pub const EXPOSURE_LOW: i32 = 5;
 pub const EXPOSURE_HIGH: i32 = 250;
 
 /// The grey of one RGB pixel (`grey_bt601` of R5).
+#[cfg(any(test, feature = "test-support"))]
 fn grey(rgb: [u8; 3]) -> i32 {
     (i32::from(rgb[0]) * 9798 + i32::from(rgb[1]) * 19235 + i32::from(rgb[2]) * 3735 + 16384) >> 15
 }
 
 /// The index a neighbour `i` of an axis of `n` pixels reads: mirrored without repeating the edge
 /// (`refl` of `prep.cu`), the pixel itself on a one-pixel axis.
+#[cfg(any(test, feature = "test-support"))]
 fn mirror(i: i64, n: i64) -> usize {
     let k = if n == 1 {
         0
@@ -80,6 +82,7 @@ fn mirror(i: i64, n: i64) -> usize {
 /// # Errors
 ///
 /// The picture is empty, or `rgb` is not `w * h * 3` bytes.
+#[cfg(any(test, feature = "test-support"))]
 pub fn host_sums(rgb: &[u8], w: usize, h: usize) -> Result<[i64; SUM_COUNT], String> {
     let pixels = w.checked_mul(h).filter(|p| *p > 0);
     let wanted = pixels.and_then(|p| p.checked_mul(3));
@@ -120,6 +123,7 @@ pub fn host_sums(rgb: &[u8], w: usize, h: usize) -> Result<[i64; SUM_COUNT], Str
 /// # Errors
 ///
 /// `rgb` is not `w * h * 3` bytes, or the rectangle is empty or not inside the picture.
+#[cfg(any(test, feature = "test-support"))]
 pub fn host_rect_exposure(
     rgb: &[u8],
     w: usize,
@@ -229,12 +233,12 @@ pub fn grid_of(w: u32, h: u32, lap: &[[i64; 2]]) -> Result<Grid, String> {
     Ok(Grid { rows, cols, cells })
 }
 
-/// The grid of a `w x h` interleaved RGB picture on the CPU: [`host_sums`] of each cell's own
+/// The grid of a `w x h` interleaved RGB picture on the CPU: `host_sums` of each cell's own
 /// rectangle, the reference the device's `sharpness_grid` is held to.
 ///
 /// # Errors
 ///
-/// As [`host_sums`].
+/// As `host_sums`.
 #[cfg(test)]
 pub fn host_grid(rgb: &[u8], w: usize, h: usize) -> Result<Grid, String> {
     host_sums(rgb, w, h)?;

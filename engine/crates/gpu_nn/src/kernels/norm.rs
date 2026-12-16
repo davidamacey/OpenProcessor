@@ -47,6 +47,7 @@ pub const ABI: &[(&str, &str)] = &[
 ];
 
 /// The FP32-only kernels' parameter lists.
+#[cfg(any(test, feature = "test-support"))]
 pub const ABI_F32_ONLY: &[(&str, &str)] = &[
     (
         "norm_topk_select",

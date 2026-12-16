@@ -1235,6 +1235,7 @@ dependencies = [
  "crc32fast",
  "crossbeam-channel",
  "faces_rs",
+ "frame_engine",
  "frame_engine_cubins",
  "gpu_frame",
  "gpu_nn",
@@ -1503,6 +1504,7 @@ dependencies = [
  "crossbeam-channel",
  "cudakit",
  "gpu_ctx_gate",
+ "gpu_frame",
  "libloading 0.9.1",
  "tokio",
 ]
@@ -1527,6 +1529,7 @@ dependencies = [
  "gpu_kernels_ptx_sm120",
  "gpu_kernels_ptx_sm75",
  "gpu_kernels_ptx_sm80",
+ "gpu_nn",
  "gpu_parity",
  "gpu_runtime",
  "half",
@@ -1542,6 +1545,7 @@ dependencies = [
 name = "gpu_parity"
 version = "0.7.0"
 dependencies = [
+ "gpu_parity",
  "half",
  "serde",
  "thiserror 2.0.21",
@@ -1554,6 +1558,7 @@ version = "0.7.0"
 dependencies = [
  "cudakit",
  "gpu_ctx_gate",
+ "gpu_runtime",
  "gpu_sched",
  "memmap2",
  "nvml-wrapper",
@@ -1571,6 +1576,7 @@ dependencies = [
 name = "gpu_sched"
 version = "0.7.0"
 dependencies = [
+ "gpu_sched",
  "proptest",
  "thiserror 2.0.21",
 ]
@@ -1583,6 +1589,7 @@ dependencies = [
  "cudakit",
  "gpu_nn",
  "gpu_parity",
+ "gpu_track",
  "half",
  "nalgebra",
  "pathfinding",
@@ -1598,6 +1605,7 @@ version = "0.7.0"
 dependencies = [
  "cc",
  "gpu_runtime",
+ "gpu_trt",
  "libloading 0.9.1",
  "tempfile",
  "thiserror 2.0.21",
@@ -3075,6 +3083,7 @@ dependencies = [
  "frame_engine",
  "gpu_parity",
  "op_config",
+ "op_engine_client",
  "op_local_file",
  "prost",
  "protox",
@@ -3130,6 +3139,7 @@ dependencies = [
  "mp4-atom",
  "op_config",
  "op_local_file",
+ "op_media",
  "serde_json",
  "tempfile",
  "tokio",
@@ -3144,6 +3154,7 @@ dependencies = [
  "axum",
  "base64 0.23.1",
  "op_local_file",
+ "op_phone_core",
  "rcgen",
  "reqwest",
  "rusqlite",
@@ -3256,6 +3267,7 @@ dependencies = [
  "object_store",
  "op_config",
  "op_local_file",
+ "op_storage",
  "proptest",
  "reqwest",
  "rustix",
@@ -3480,6 +3492,7 @@ dependencies = [
  "gpu_parity",
  "gpu_runtime",
  "libm",
+ "ppocr_rs",
  "safetensors",
  "serde",
  "serde_json",
@@ -5964,6 +5977,7 @@ dependencies = [
  "serde_json",
  "tempfile",
  "thiserror 2.0.21",
+ "yolors",
 ]
 
 [[package]]

@@ -32,15 +32,17 @@ use crate::input::PhotoInput;
 use crate::observer::{CallObserver, ProbeOutcome};
 use crate::plan::EnginePlan;
 use crate::proto::model_infer_request::InferInputTensor;
-use crate::proto::{ModelInferRequest, ModelInferResponse, ModelReadyRequest};
+use crate::proto::{ModelInferRequest, ModelInferResponse};
 use crate::retry::{self, Class, Verdict, classify};
 use crate::settings::EngineSettings;
 
 /// The model name and protocol of the engine.
 pub const MODEL: &str = "frame_engine";
 /// Readiness probes made before the engine is judged unreachable.
+#[cfg(any(test, feature = "test-support"))]
 pub const PROBE_ATTEMPTS: u32 = 3;
 /// How long one probe may take.
+#[cfg(any(test, feature = "test-support"))]
 pub const PROBE_TIMEOUT: Duration = Duration::from_secs(2);
 
 /// What a readiness probe learned.
@@ -256,11 +258,12 @@ impl EngineClient {
     /// the transport refuses is not the engine saying "not ready": it is asked again, 0.1 s and
     /// 0.2 s apart; an engine that refuses connections is judged in about 0.3 s, one that accepts
     /// and never answers in under 6.3 s.
+    #[cfg(any(test, feature = "test-support"))]
     pub async fn probe_ready(&self, model: &str) -> Readiness {
         let mut last = (String::new(), String::new());
         for attempt in 1..=PROBE_ATTEMPTS {
             let mut client = self.channel(usize::try_from(attempt - 1).unwrap_or(0));
-            let request = ModelReadyRequest {
+            let request = crate::proto::ModelReadyRequest {
                 name: model.to_owned(),
                 version: String::new(),
             };

@@ -203,6 +203,7 @@ impl NnKernels {
 
     /// The entry points the host looks up in this area; `tests/kernel_entries.rs` keeps them
     /// equal to the manifest's list.
+    #[cfg(any(test, feature = "test-support"))]
     pub const fn host_entry_points(self) -> &'static [&'static str] {
         match self {
             Self::Copy => &[COPY_U32],
@@ -225,6 +226,7 @@ impl NnKernels {
 }
 
 /// The copy kernel's entry point.
+#[cfg(any(test, feature = "test-support"))]
 pub const COPY_U32: &str = "ncopy_u32";
 
 impl KernelArea for NnKernels {

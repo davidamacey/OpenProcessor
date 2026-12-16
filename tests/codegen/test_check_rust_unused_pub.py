@@ -150,3 +150,50 @@ def test_a_file_declared_as_a_cfg_test_module_is_test_code(
     scratch_repo.write('engine/crates/a/src/lib.rs', '#[cfg(test)]\npub mod support;\n')
     scratch_repo.write('engine/crates/a/src/support.rs', 'pub fn helper() {}\n')
     assert run(scratch_repo, baseline_file('')) == 0
+
+
+TEST_SUPPORT_CFGS = [
+    '#[cfg(feature = "test-support")]',
+    '#[cfg(any(test, feature = "test-support"))]',
+]
+
+
+@pytest.mark.parametrize('cfg', TEST_SUPPORT_CFGS)
+def test_a_pub_item_behind_the_test_support_feature_is_not_a_finding(
+    scratch_repo: ScratchRepo, baseline_file: Callable[[str], Path], cfg: str
+) -> None:
+    scratch_repo.write('engine/crates/a/src/lib.rs', f'{cfg}\npub fn helper() {{}}\n')
+    assert run(scratch_repo, baseline_file('')) == 0
+
+
+@pytest.mark.parametrize('cfg', TEST_SUPPORT_CFGS)
+def test_a_use_only_behind_the_test_support_feature_does_not_count(
+    scratch_repo: ScratchRepo, baseline_file: Callable[[str], Path], cfg: str
+) -> None:
+    # The `;` inside the array type must not end the gated item early: its body stays test-only, so
+    # `inner` is still unused (the one baselined finding) and `twin` is no finding.
+    scratch_repo.write(
+        'engine/crates/a/src/lib.rs',
+        f'pub fn inner() {{}}\n{cfg}\npub fn twin(rows: [u8; 4]) -> usize {{\n    inner();\n    rows.len()\n}}\n',
+    )
+    key = 'engine/crates/a/src/lib.rs::fn inner'
+    assert run(scratch_repo, baseline_file(f'{key}\t1\tpending\n')) == 0
+
+
+def test_a_pub_item_behind_another_feature_is_still_a_finding(
+    scratch_repo: ScratchRepo, baseline_file: Callable[[str], Path]
+) -> None:
+    scratch_repo.write(
+        'engine/crates/a/src/lib.rs', '#[cfg(feature = "kernels")]\npub fn helper() {}\n'
+    )
+    assert run(scratch_repo, baseline_file('')) == 1
+
+
+def test_a_file_declared_as_a_test_support_module_is_test_code(
+    scratch_repo: ScratchRepo, baseline_file: Callable[[str], Path]
+) -> None:
+    scratch_repo.write(
+        'engine/crates/a/src/lib.rs', '#[cfg(feature = "test-support")]\npub mod support;\n'
+    )
+    scratch_repo.write('engine/crates/a/src/support.rs', 'pub fn helper() {}\n')
+    assert run(scratch_repo, baseline_file('')) == 0

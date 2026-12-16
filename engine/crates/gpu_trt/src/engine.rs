@@ -350,6 +350,7 @@ impl Engine {
     /// # Errors
     ///
     /// TensorRT answered a negative size.
+    #[cfg(any(test, feature = "test-support"))]
     pub fn total_weights(&self) -> Result<u64, TrtError> {
         let call = "getEngineStat(kTOTAL_WEIGHTS_SIZE)";
         let shim = &self.rt().shim;

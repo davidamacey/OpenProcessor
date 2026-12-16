@@ -126,6 +126,7 @@ impl Allocator {
     }
 
     /// Allocations TensorRT holds now.
+    #[cfg(any(test, feature = "test-support"))]
     pub fn live_allocations(&self) -> usize {
         lock(&self.live).len()
     }

@@ -197,6 +197,7 @@ impl VramSnapshot {
     /// Device bytes in use that no lease explains: other processes, the CUDA context and
     /// allocations nobody leased. `None` when the probe did not answer.
     #[must_use]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn held_by_others_bytes(&self) -> Option<u64> {
         self.device.map(|(free, total)| {
             total

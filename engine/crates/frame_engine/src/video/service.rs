@@ -193,7 +193,7 @@ pub struct ServiceConfig {
     pub idle: Duration,
     /// Events a run may have in flight to its client: the backpressure bound.
     pub queue: usize,
-    /// Where each run's stage totals go when it ends ([`super::metrics::log_sink`] in the engine).
+    /// Where each run's stage totals go when it ends (`super::metrics::log_sink` in the engine).
     pub on_run_end: RunSink,
 }
 

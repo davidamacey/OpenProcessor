@@ -129,6 +129,7 @@ impl EnginePlan {
     /// The plan of a photo whose boxes are already stored: the frame vector and one crop vector
     /// per stored box, no detector (the `boxes` input stands in for it).
     #[must_use]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn stored_boxes_embed(encoders: &EncoderModels) -> Self {
         Self {
             branches: BTreeSet::from([Branch::EmbedFrame, Branch::EmbedCrops]),

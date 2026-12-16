@@ -73,6 +73,7 @@ impl PhotoStatus {
     /// its decode (the four of a read by key). Asking again does not change it: the caller fixes
     /// its record or its disk, or sends the bytes.
     #[must_use]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn is_file_problem(self) -> bool {
         matches!(
             self,
@@ -83,6 +84,7 @@ impl PhotoStatus {
     /// Whether the status is the engine's load and not the file (`_TRANSIENT_REASONS`: the
     /// photo is worth sending again later).
     #[must_use]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn is_transient(self) -> bool {
         self == Self::GpuMemory
     }

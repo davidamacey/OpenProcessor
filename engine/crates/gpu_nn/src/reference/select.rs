@@ -75,6 +75,7 @@ pub fn ordered(score: f32) -> u32 {
 ///
 /// When `rank` is zero or above `values.len()`.
 #[must_use]
+#[cfg(any(test, feature = "test-support"))]
 pub fn kth_ordered(values: &[u32], rank: usize) -> (u32, usize) {
     assert!((1..=values.len()).contains(&rank), "rank in range");
     let (mut prefix, mut remaining) = (0u32, rank);
@@ -107,6 +108,7 @@ pub fn kth_ordered(values: &[u32], rank: usize) -> (u32, usize) {
 ///
 /// As [`topk`].
 #[must_use]
+#[cfg(any(test, feature = "test-support"))]
 pub fn topk_radix(x: &[f32], d: usize, k: usize) -> Vec<(u32, f32)> {
     assert!(d > 0 && x.len().is_multiple_of(d), "select shape");
     let mut out = Vec::with_capacity(x.len() / d * k);

@@ -171,6 +171,7 @@ pub const ENTRIES: &[&str] = &[
 
 /// The parameter list every tile entry shares (`tests/kernel_abi.rs` compares it with the device
 /// source).
+#[cfg(any(test, feature = "test-support"))]
 pub const TILE_ABI: &str = "x: &[u16], wt: &[u16], bias: &[f32], slope: &[f32], res: &[u16], \
      y: DisjointSlice<u16>, \
      batch: u32, h: u32, w: u32, c_in: u32, wc: u32, oh: u32, ow: u32, c_out: u32, k: u32, \

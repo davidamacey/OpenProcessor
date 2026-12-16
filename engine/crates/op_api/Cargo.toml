@@ -34,6 +34,8 @@ tracing = { workspace = true }
 uuid = { workspace = true, features = ["v4"] }
 
 [dev-dependencies]
+# `capture::unknown_capture`, which the capture document tests call.
+op_media = { path = "../op_media", features = ["test-support"] }
 # The inputs of the tests that read files outside the repository (feature `host-data`).
 gpu_parity = { path = "../gpu_parity" }
 tempfile = { workspace = true }

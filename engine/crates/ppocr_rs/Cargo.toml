@@ -20,6 +20,10 @@ thiserror.workspace = true
 [features]
 # The device tests need the kernel areas built into the binary (`gpu_nn`'s `kernels` feature).
 kernels = ["gpu_nn/kernels"]
+# Items the crate keeps `pub` only so its integration tests (and another crate's tests) can reach them. Off, they are not part
+# of the public API; the tests turn it on through a dev-dependency on the crate itself
+# (https://doc.rust-lang.org/cargo/reference/features.html).
+test-support = []
 
 [[test]]
 name = "device_gpu"
@@ -48,6 +52,10 @@ harness = false
 required-features = ["kernels"]
 
 [dev-dependencies]
+# The crate's own `test-support` items, for its integration tests.
+ppocr_rs = { path = ".", features = ["test-support"] }
+# `Checkpoint::from_tensors`, which the tests build a planted checkpoint with.
+gpu_runtime = { path = "../gpu_runtime", features = ["test-support"] }
 # How a device test reads its inputs: a missing one fails the test (`gpu_parity::inputs`).
 gpu_parity = { path = "../gpu_parity" }
 # The real-model harness puts an input on the card for the served read (`tests/real_model_gpu.rs`).

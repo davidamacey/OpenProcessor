@@ -400,6 +400,7 @@ impl ServingConfig {
 
     /// The runners the config asks for (`instance_group.count`, one when it says nothing).
     #[must_use]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn instance_count(&self) -> u32 {
         self.proto
             .instance_group

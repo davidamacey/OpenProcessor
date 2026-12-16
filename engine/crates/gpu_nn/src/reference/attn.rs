@@ -3,7 +3,7 @@
 //!
 //! Rotary and the row tables are one arithmetic body generic over [`Real`]: `f64` is the oracle,
 //! `f32` the kernel as written. Attention has two bodies, because the kernel is not the textbook
-//! formula: [`sdpa_oracle`] is the two-pass softmax in f64, [`sdpa_emulate`] is the online
+//! formula: `sdpa_oracle` is the two-pass softmax in f64, [`sdpa_emulate`] is the online
 //! recurrence with the kernel's lane layout and butterfly order. Inputs are the device's views
 //! (slices starting at the view's first channel and row, read through a [`Layout`]); outputs are
 //! dense `[batch][tokens][channels]`.
@@ -100,6 +100,7 @@ pub struct SdpaViews<'a, T> {
 /// # Panics
 ///
 /// When a view is shorter than the shape reads.
+#[cfg(any(test, feature = "test-support"))]
 pub fn sdpa_oracle(shape: &SdpaShape, views: &SdpaViews<'_, f64>) -> Vec<f64> {
     let SdpaShape {
         batch,

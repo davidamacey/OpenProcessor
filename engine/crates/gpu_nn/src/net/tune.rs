@@ -91,6 +91,7 @@ pub fn layer_keys(program: &Program) -> BTreeSet<ConvKey> {
 /// shapes, sorted: what a tune walks so the rectangles have rows of their own. A layer of the square
 /// and of a rectangle share a row only when their output sides are the same.
 #[must_use]
+#[cfg(any(test, feature = "test-support"))]
 pub fn layer_keys_of<'a>(programs: impl IntoIterator<Item = &'a Program>) -> BTreeSet<ConvKey> {
     programs.into_iter().flat_map(layer_keys).collect()
 }
@@ -239,6 +240,7 @@ impl TuneTable {
     /// that still run on the heuristic, in key order (what a tune of a new input shape or batch has
     /// left to measure).
     #[must_use]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn unmeasured<'a>(
         &self,
         keys: impl IntoIterator<Item = &'a ConvKey>,

@@ -10,11 +10,8 @@
 
 use std::collections::HashMap;
 
-use gpu_nn::net::Program;
-
 use crate::SpecError;
 use crate::graph::{MAX_SIDE, MAX_WIDTH, MIN_SIDE, MIN_WIDTH};
-use crate::plan;
 
 /// The input shape of one call, without the batch.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -248,14 +245,15 @@ pub fn plan_batches(requests: &[Shape], max_batch: usize) -> Vec<Batch> {
 /// # Errors
 ///
 /// [`gpu_runtime::PlanError`] when a plan's size overflows.
+#[cfg(any(test, feature = "test-support"))]
 pub fn batch_limit(
-    program: &Program,
+    program: &gpu_nn::net::Program,
     budget: u64,
     cap: usize,
 ) -> Result<usize, gpu_runtime::PlanError> {
     let mut best = 1;
     for batch in 2..=cap {
-        if plan::arena(program, batch)?.total_bytes > budget {
+        if crate::plan::arena(program, batch)?.total_bytes > budget {
             break;
         }
         best = batch;

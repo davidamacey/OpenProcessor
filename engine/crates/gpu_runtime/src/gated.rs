@@ -10,7 +10,7 @@
 //! * [`new_stream`]: the same call on a context object of the caller's own;
 //! * [`prepare`]: `Gpu::prepare` creates the cuBLAS or cuBLASLt handle and its workspace, which
 //!   invalidated a capture on another thread when measured (cuDNN's handle goes through the same call and was not measured: the card's host has no cuDNN);
-//! * [`close_runtime`]: dropping a runtime that prepared cuBLAS handles waits for the context;
+//! * `close_runtime`: dropping a runtime that prepared cuBLAS handles waits for the context;
 //! * [`capture_nonempty`]: the capture itself, which holds the gate until the graph is made.
 //!
 //! Docs read: CUDA Programming Guide, "Stream Capture", "Prohibited and Unhandled Operations";
@@ -54,6 +54,7 @@ pub fn prepare(gpu: &Gpu, library: Library) -> Result<(), Error> {
 /// which invalidated a capture on another thread when measured (a runtime without libraries drops
 /// without effect). The engine keeps its runtimes for its life, so no serving path drops one; a
 /// caller that ends a runtime while models may load goes through here.
+#[cfg(any(test, feature = "test-support"))]
 pub fn close_runtime<K: KernelArea>(runtime: Runtime<K>) {
     gpu_ctx_gate::context_wide(|| drop(runtime));
 }

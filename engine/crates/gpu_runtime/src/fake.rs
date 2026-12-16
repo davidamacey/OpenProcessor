@@ -82,6 +82,7 @@ impl FakeNvml {
     }
 
     /// NVML listing `cards` by PCI address, for [`NvmlSource::card_by_pci`].
+    #[cfg(any(test, feature = "test-support"))]
     pub fn with_cards(cards: Vec<NvmlCard>) -> Self {
         Self {
             cards,
@@ -90,6 +91,7 @@ impl FakeNvml {
     }
 
     /// What [`NvmlSource::reading`] returns from now on.
+    #[cfg(any(test, feature = "test-support"))]
     pub fn set_reading(&self, reading: NvmlReading) {
         *self.reading.lock().unwrap_or_else(PoisonError::into_inner) = Some(reading);
     }

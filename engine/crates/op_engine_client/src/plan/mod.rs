@@ -176,7 +176,7 @@ pub enum CropsMode {
 }
 
 /// One request's plan. Fields are public: build one with struct syntax and `..Default::default()`,
-/// or through [`EnginePlan::ingest`] and [`EnginePlan::stored_boxes_embed`], the two plans the
+/// or through [`EnginePlan::ingest`] and `EnginePlan::stored_boxes_embed`, the two plans the
 /// Python server sends.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

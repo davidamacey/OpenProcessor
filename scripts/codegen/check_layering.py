@@ -287,11 +287,14 @@ def crate_violations(metadata: dict[str, Any]) -> list[str]:
         if name not in CRATE_DEPENDENCIES:
             problems.append(f'{name}: a workspace crate with no row in CRATE_DEPENDENCIES')
             continue
-        # A path marks a workspace dependency; a registry crate of the same name is not one.
+        # A path marks a workspace dependency; a registry crate of the same name is not one. A dev-dependency
+        # on the crate itself is its `test-support` feature for its own integration tests, not a layer edge.
         used = {
             dep['name']
             for dep in package['dependencies']
-            if dep.get('path') and dep['name'] in members
+            if dep.get('path')
+            and dep['name'] in members
+            and not (dep['name'] == name and dep.get('kind') == 'dev')
         }
         problems.extend(
             f'{name} -> {dep}: not an allowed dependency between workspace crates'

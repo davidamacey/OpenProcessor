@@ -37,6 +37,10 @@ kernels = ["kernels-sm75", "kernels-sm80", "kernels-sm120"]
 kernels-sm75 = ["dep:gpu_kernels_ptx_sm75"]
 kernels-sm80 = ["kernels-sm75", "dep:gpu_kernels_ptx_sm80"]
 kernels-sm120 = ["kernels-sm80", "dep:gpu_kernels_ptx_sm120"]
+# Items the crate keeps `pub` only so its integration tests (and another crate's tests) can reach them. Off, they are not part
+# of the public API; the tests turn it on through a dev-dependency on the crate itself
+# (https://doc.rust-lang.org/cargo/reference/features.html).
+test-support = []
 
 # cargo-shear reads source text. The generated `kernels/embedded.rs` names a tier crate only once an area
 # ships that tier and is built (engine/kernels/manifest.toml), so until then the crate looks unused: sm120
@@ -82,8 +86,12 @@ name = "session_replay_fp32"
 required-features = ["kernels"]
 
 [dev-dependencies]
+# The crate's own `test-support` items, for its integration tests.
+gpu_nn = { path = ".", features = ["test-support"] }
+# `gated::close_runtime`, which the capture-isolation test calls.
+gpu_runtime = { path = "../gpu_runtime", features = ["test-support"] }
 # The tolerance file and the agreement metrics the numerics tests judge the emulations with.
-gpu_parity = { path = "../gpu_parity" }
+gpu_parity = { path = "../gpu_parity", features = ["test-support"] }
 # `AreaPtx::fixture`: PTX text without cubins, for the loader-path test on a fake device.
 cudakit = { workspace = true, features = ["test-support"] }
 # The manifest and tolerance tests read engine/kernels/*.toml.

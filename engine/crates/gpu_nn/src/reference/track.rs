@@ -643,6 +643,7 @@ pub fn peaks<R: Real>(resp: &[R], targets: usize, n: usize) -> Vec<R> {
 ///
 /// When `resp` is shorter than `targets * n * n` complex samples.
 #[must_use]
+#[cfg(any(test, feature = "test-support"))]
 pub fn peak_maps<R: Real>(resp: &[R], targets: usize, n: usize) -> Vec<R> {
     let plane = n * n;
     let mut out = Vec::with_capacity(targets * (4 + plane));

@@ -5,7 +5,7 @@
 //! enlarged). A rendition the size of the frame is the frame itself; any other is one Lanczos
 //! resample of the whole frame, averaged in linear light ([`Light::Linear`]: the 8-bit sRGB values
 //! are decoded through a table, summed in `float32` and encoded back with the exact power
-//! function, so fine bright detail does not turn grey and dark; [`host_resample`] is its CPU twin),
+//! function, so fine bright detail does not turn grey and dark; `host_resample` is its CPU twin),
 //! into planar RGB, made interleaved by `kernels/planes_to_rgb.cu`
 //! (the copy CuPy makes of the transposed view), then encoded by nvJPEG on the same launch thread
 //! and stream (`gpu_frame::Encoder`, the Python engine's settings). The job starts after the
@@ -26,9 +26,16 @@ use gpu_frame::{
     LaunchConfig, Stream,
 };
 
-use crate::colour::curves::{srgb_decode_table, srgb_encode_level};
+#[cfg(any(test, feature = "test-support"))]
+use crate::colour::curves::srgb_decode_table;
+#[cfg(any(test, feature = "test-support"))]
+use crate::colour::curves::srgb_encode_level;
 use crate::fault::GpuFault;
-use crate::geometry::{Weights, fit_size, lanczos_weights};
+#[cfg(any(test, feature = "test-support"))]
+use crate::geometry::Weights;
+use crate::geometry::fit_size;
+#[cfg(any(test, feature = "test-support"))]
+use crate::geometry::lanczos_weights;
 use crate::kernels::{Filter, FrameRef, Light, PrepKernels, Resample, WeightCache};
 use crate::photo::clock::{DERIVATIVE_JPEG, DERIVATIVE_RENDER, JobClock};
 use crate::photo::device::Stages;
@@ -171,11 +178,13 @@ pub fn interleave_launch(pixels: usize) -> Result<LaunchConfig, GpuFault> {
 }
 
 /// What the kernel's thread `i` reads for output bytes `3i, 3i + 1, 3i + 2`.
+#[cfg(any(test, feature = "test-support"))]
 pub fn interleave_sources(i: usize, pixels: usize) -> [usize; 3] {
     [i, i + pixels, i + 2 * pixels]
 }
 
 /// The kernel on the host, thread by thread: planar `[3, h, w]` to interleaved `[h, w, 3]`.
+#[cfg(any(test, feature = "test-support"))]
 pub fn interleave_host(planar: &[u8]) -> Vec<u8> {
     let pixels = planar.len() / 3;
     (0..pixels)
@@ -185,6 +194,7 @@ pub fn interleave_host(planar: &[u8]) -> Vec<u8> {
 
 /// One axis's taps as the kernel reads the packed set: per output index the first source index
 /// and its weights.
+#[cfg(any(test, feature = "test-support"))]
 fn taps(set: &Weights) -> Vec<(usize, Vec<f32>)> {
     let word = |at: usize| -> [u8; 4] { set.blob[at * 4..at * 4 + 4].try_into().unwrap_or([0; 4]) };
     (0..set.n)
@@ -200,12 +210,14 @@ fn taps(set: &Weights) -> Vec<(usize, Vec<f32>)> {
 }
 
 /// The value one sample enters the sums as: the code itself, or its linear light from the table.
+#[cfg(any(test, feature = "test-support"))]
 fn sample(table: Option<&[f32; 256]>, code: u8) -> f32 {
     table.map_or_else(|| f32::from(code), |t| t[usize::from(code)])
 }
 
 /// The level one finished sum leaves as: rounded to nearest even and clamped, after the exact
 /// encode when the sums are linear light.
+#[cfg(any(test, feature = "test-support"))]
 fn level(light: Light, sum: f32) -> u8 {
     let level = match light {
         Light::Encoded => sum,
@@ -216,13 +228,14 @@ fn level(light: Light, sum: f32) -> u8 {
 
 /// `resample_h` and `resample_v` (or their `_linear` pair) of `kernels/prep.cu` on the host: a
 /// whole `w x h` interleaved RGB frame to `out` (width, height), the same Lanczos weights, `f32`
-/// sums in tap order, the same decode table and encode, interleaved as [`interleave_host`] makes
+/// sums in tap order, the same decode table and encode, interleaved as `interleave_host` makes
 /// the kernels' planar output. The kernel's fused multiply-adds make the card's sums differ from
 /// this by rounding, so a test holds the card to this twin within one level, not to the bit.
 ///
 /// # Errors
 /// A size that is not positive, a byte count that is not `w * h * 3`, or a size past the weights'
 /// range.
+#[cfg(any(test, feature = "test-support"))]
 pub fn host_resample(
     rgb: &[u8],
     size: (u32, u32),

@@ -37,7 +37,7 @@
 //! another person at the same place is likelier than the target, and the first stage's visual
 //! floor is left to decide.
 //!
-//! With appearance on (`reidType` 1 or 3, [`SortTracker::step_features`]) every target keeps a gallery of
+//! With appearance on (`reidType` 1 or 3, `SortTracker::step_features`) every target keeps a gallery of
 //! the features of its matched detections (`reidHistorySize`, one every `reidExtractionInterval + 1`
 //! detector frames), the maximum cosine similarity to it is a term of the full-score stage's pair score
 //! (`NvDeepSORT`'s, Gst-nvtracker documentation), and with `outputReidTensor` each reported target's
@@ -228,7 +228,7 @@ impl SortTracker {
     /// refuse a frame before any of them moves.
     ///
     /// # Errors
-    /// As [`Self::step_features`].
+    /// As `Self::step_features`.
     pub fn check_input(
         &self,
         detections: usize,
@@ -305,6 +305,7 @@ impl SortTracker {
     /// # Errors
     /// [`ReidInputError`] when the entries are not one per detection, a feature has another size than
     /// `reidFeatureSize`, or one is given with `reidType` 0; the tracker is left as it was.
+    #[cfg(any(test, feature = "test-support"))]
     pub fn step_features(
         &mut self,
         detections: &[Detection],
@@ -317,7 +318,7 @@ impl SortTracker {
         }
     }
 
-    /// As [`Self::step_features`] on a frame only some detectors ran on, with `visual`, see
+    /// As `Self::step_features` on a frame only some detectors ran on, with `visual`, see
     /// [`Self::step_with_classes`].
     ///
     /// # Errors

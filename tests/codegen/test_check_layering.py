@@ -257,6 +257,22 @@ def test_a_crate_dependency_outside_the_table_fails(
     assert dependency in problems[0]
 
 
+def test_a_dev_dependency_on_the_crate_itself_is_the_test_support_feature_not_a_layer_edge() -> (
+    None
+):
+    # `x = { path = ".", features = ["test-support"] }` in [dev-dependencies]: the Cargo way to give a
+    # crate's integration tests its own `test-support` items (https://doc.rust-lang.org/cargo/reference/features.html).
+    metadata = _metadata()
+    _add_dependency(metadata, 'op_storage', 'op_storage', 'dev')
+    assert guard.crate_violations(metadata) == []
+
+
+def test_a_normal_dependency_of_a_crate_on_itself_still_fails() -> None:
+    metadata = _metadata()
+    _add_dependency(metadata, 'op_storage', 'op_storage')
+    assert len(guard.crate_violations(metadata)) == 1
+
+
 def test_a_workspace_crate_without_a_table_row_fails() -> None:
     metadata = _metadata()
     metadata['packages'].append({'name': 'op_unlisted', 'dependencies': []})

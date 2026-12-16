@@ -42,6 +42,8 @@ harness = false
 required-features = ["kernels"]
 
 [dev-dependencies]
+# `Checkpoint::from_tensors`, which the tests build a planted checkpoint with.
+gpu_runtime = { path = "../gpu_runtime", features = ["test-support"] }
 # How a device test reads its inputs: a missing one fails the test (`gpu_parity::inputs`).
 gpu_parity = { path = "../gpu_parity" }
 # Puts the inputs on the card for the launched batches (`tests/device_launch_gpu.rs`).
