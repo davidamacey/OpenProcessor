@@ -133,13 +133,14 @@ env_backup_before_rewrite() {
 }
 
 # env_mark_rewritten ENV_FILE -> record that this install's .env is in the 0.8.0 shape (written from the starter file,
-# or rewritten from a 0.7.0 one). The rewrite runs for a file without the marker only, never by comparing text.
+# or rewritten from a 0.7.0 one). The rewrite runs for a file without the marker only, never by comparing text. It also
+# makes sure .install/managed.env exists, because the backup worker bind-mounts it and a missing source stops the start.
 env_mark_rewritten() {
     local dir
     dir="$(dirname "$1")/.install"
     (
         umask 077
-        mkdir -p "$dir" && : > "${dir}/env-rewritten-0.8.0"
+        mkdir -p "$dir" && : > "${dir}/env-rewritten-0.8.0" && { [[ -e "${dir}/managed.env" ]] || : > "${dir}/managed.env"; }
     )
 }
 

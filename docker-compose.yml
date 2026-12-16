@@ -1392,6 +1392,13 @@ services:
         read_only: true
         bind:
           create_host_path: false
+      # What the installer computed and the options a person gave it (--vlm-url, image pins, ...) live here, not in .env.
+      - type: bind
+        source: ./.install/managed.env
+        target: /install/managed.env
+        read_only: true
+        bind:
+          create_host_path: false
       - ./docker-compose.yml:/install/docker-compose.yml:ro
     healthcheck:
       test: ["CMD", "python", "/app/scripts/healthcheck/celery_pool_healthcheck.py", "backup"]
