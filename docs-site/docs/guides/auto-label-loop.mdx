@@ -87,6 +87,17 @@ figure and enabled button is the server's.
   caption="The panel before a start: budget, thresholds and the server's dry run"
 />
 
+## Review the labels and read the metrics
+
+When a loop has written labels, the run view offers **Review the labels** with the number of labels waiting in each queue. There are two queues.
+
+- **Verify labels** shows each label the loop wrote with its class: Accept, Correct (pick another class from the project's classes), No class fits, or Skip. A seeded 5% share of random labels is mixed in with the biggest clusters, so a count of your answers is not biased by the order.
+- **Blind audit** shows a sample of at least 30 labels (about 1%) and never shows the class. You name the class you see, say none fits, or skip. This is the queue that measures how often the loop is right.
+
+Keys: `A` accept (verify only), `C` correct or name the class, `R` no class fits, `S` skip. Answers go to the server in batches of ten, with the time the item was served and the time you spent on it; the clock stops while the browser tab is hidden. Accepted and corrected items are written as one label operation that you can undo from the label history. An item whose class a person, a validated import or the test holdout owns is left as it is and the screen says so; it does not count as an answer.
+
+The metrics block shows what the loop achieved, each with its unit: labels per hour, VLM crops per label, the second opinion's agreement, the precision against a person from the blind audit with its 95% Wilson range, and the review minutes per 100 labels. A figure that has not been measured yet says "not measured yet".
+
 ## The audit
 
 Name a second model in `audit.vlm` and the loop re-checks a sample of what it propagated with

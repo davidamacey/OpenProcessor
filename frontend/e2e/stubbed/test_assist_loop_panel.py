@@ -146,6 +146,25 @@ NODE = {
 }
 
 
+PENDING = {'verify': 12, 'blind_audit': 30}
+
+METRICS = {
+    'items_labeled': 2324,
+    'labels_per_hour': 1840.0,
+    'vlm_crops_per_labeled_item': 0.17,
+    'audit_agreement': None,
+    'precision_vs_human': {
+        'n': 40,
+        'agreed': 38,
+        'estimate': 0.95,
+        'wilson_low': 0.835,
+        'wilson_high': 0.986,
+    },
+    'review_minutes_per_100_labels': None,
+    'reviewed_items': 60,
+}
+
+
 def serve_clusters_page(stub) -> None:
     stub.on('GET', r'/pipeline/auto_label/status', auto_label_job())
     stub.on('GET', r'/vlm/endpoints/active(\?|$)', ACTIVE_VLM)
@@ -169,6 +188,12 @@ def serve_loop(stub, status: str) -> None:
         {'crop_ids': ['c1', 'c2'], 'next_cursor': None},
     )
     stub.on('GET', r'/crops/[^/]+/thumbnail', (200, b'', 'image/png'))
+    stub.on('GET', r'/assist/loops/loop_abc123/metrics$', METRICS)
+    stub.on(
+        'GET',
+        r'/assist/loops/loop_abc123/review(\?|$)',
+        {'queue': 'verify', 'items': [], 'next_cursor': None, 'pending': PENDING},
+    )
 
 
 def serve_plan_form(stub) -> None:
