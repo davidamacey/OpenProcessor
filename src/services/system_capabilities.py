@@ -55,7 +55,6 @@ class Facts:
     built_models: frozenset[str]
     endpoint_configured: bool
     faces_enabled: bool
-    semantic_search_enabled: bool
     video_analyse: bool
 
 
@@ -291,12 +290,6 @@ def _plate_text(facts: Facts) -> CapabilityFeature:
 
 def _semantic_search(facts: Facts) -> CapabilityFeature:
     name: CapabilityFeatureName = 'semantic_search'
-    if not facts.semantic_search_enabled:
-        return _off(
-            name,
-            'footprint_off',
-            'Search by meaning is switched off for this deployment (OP_SEMANTIC_SEARCH_ENABLED=false).',
-        )
     core = install_encoder()
     return _needs_models(
         facts,
@@ -387,7 +380,6 @@ async def _read_facts() -> Facts:
         built_models=built_models(states, on_demand=_on_demand(name)),
         endpoint_configured=await _endpoint_configured(),
         faces_enabled=faces_enabled(),
-        semantic_search_enabled=env_bool('OP_SEMANTIC_SEARCH_ENABLED', default=True),
         video_analyse=VideoEngineSettings.from_env().analyse == 'on',
     )
 

@@ -18,6 +18,7 @@ from unittest.mock import AsyncMock
 import pytest
 from _class_registry_fake import InMemoryRegistry
 from fastapi.testclient import TestClient
+from fixtures.project_features import serve_features
 
 from curation.proposal_docs import in_proposal_queue, proposal_ids_stand_in
 from src.services.curation.new_class_terms import ProposalTermRules, classify_term
@@ -224,8 +225,11 @@ def test_resolve_selects_the_vlm_flagged_row_too(
 def test_configured_and_registry_rules_flag_terms(
     registry: InMemoryRegistry, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv('OP_NEW_CLASS_GENERIC_TERMS', 'motorcycle, vehicle')
-    monkeypatch.setenv('OP_NEW_CLASS_NON_OBJECT_TERMS', 'blur,empty_road')
+    serve_features(
+        monkeypatch,
+        generic_terms=['motorcycle', 'vehicle'],
+        non_object_terms=['blur', 'empty_road'],
+    )
     client = _client(_docs(), registry, monkeypatch)
     body = client.get('/curation/projects/default/review/new_class_proposals/summary').json()
 
@@ -249,8 +253,6 @@ def test_configured_and_registry_rules_flag_terms(
 def test_no_configured_rule_flags_only_registry_matches(
     registry: InMemoryRegistry, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.delenv('OP_NEW_CLASS_GENERIC_TERMS', raising=False)
-    monkeypatch.delenv('OP_NEW_CLASS_NON_OBJECT_TERMS', raising=False)
     client = _client(_docs(), registry, monkeypatch)
     body = client.get('/curation/projects/default/review/new_class_proposals/summary').json()
     assert {t['label'] for t in body['flagged_terms']} == {'Cars', 'sedan'}

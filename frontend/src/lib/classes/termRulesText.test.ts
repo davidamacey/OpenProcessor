@@ -12,8 +12,6 @@ function rules(over: Partial<NewClassTermRules> = {}): NewClassTermRules {
     non_object_terms: [],
     registry_groups_are_generic: false,
     existing_classes_flagged: false,
-    generic_terms_env: '',
-    non_object_terms_env: '',
     ...over,
   };
 }

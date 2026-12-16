@@ -18,11 +18,12 @@ from typing import TYPE_CHECKING, Any
 
 from src.db.queries.item_filter import item_filter_sql, visibility_clauses
 from src.db.session import project_tx
+from src.services.curation import project_features
 from src.services.curation.clustering.outliers import compute_outlier_order, max_members
 from src.services.curation.crop_browse import crops_page
 from src.services.curation.crop_listing import crop_records_by_wire_ids
 from src.services.curation.detections_summary import suggested_embed_request
-from src.services.curation.diverse_order import compute_diverse_order, diverse_enabled, inline_max
+from src.services.curation.diverse_order import compute_diverse_order, inline_max
 from src.services.curation.list_counts import list_total
 from src.services.curation.region_text_search import resolve_item_scope
 from src.services.curation.selection.pool_fetch import (
@@ -69,7 +70,7 @@ async def _rank(
     the order cannot rank this pool (feature off, too large, no item space, no cluster)."""
     if order == 'outliers' and cluster_uid is not None:
         cap = max_members()
-    elif order == 'diverse' and diverse_enabled():
+    elif order == 'diverse' and (await project_features.current()).select_diverse:
         cap = inline_max()
     else:
         return None
@@ -137,7 +138,7 @@ async def ordered_crops_page(
         total=len(ids),
         next_cursor=None,
         limit=limit,
-        crops=serialize_records(records),
+        crops=serialize_records(records, probe_floor=await project_features.probe_floor()),
         sort_applied=order,
         method=order,
         n_pool=n_pool,

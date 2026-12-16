@@ -238,7 +238,7 @@ def test_region_status_and_the_assist_answer_come_from_their_rows() -> None:
 def test_a_page_is_served_in_the_order_of_its_records() -> None:
     first = _record(crop_id=uuid.UUID(int=1), state=_state(crop_id=uuid.UUID(int=1)))
     second = _record(crop_id=uuid.UUID(int=2), state=_state(crop_id=uuid.UUID(int=2)))
-    pages = serialize_records([second, first])
+    pages = serialize_records([second, first], probe_floor=0.5)
     assert [p['crop_id'] for p in pages] == [uuid.UUID(int=2).hex, uuid.UUID(int=1).hex]
 
 

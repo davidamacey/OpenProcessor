@@ -4,7 +4,7 @@ Mounts the real curation router with the database session stubbed and the record
 answered by a probe double (``field_coverage_fakes``); no search dependency is involved. Verifies:
 
 * There is no ``cluster`` axis: clustering takes its method per run.
-* Score-axis entries reflect OP_SCORES_ENABLED / OP_SCORES_SHADOW.
+* Score-axis entries reflect the project's `scores` feature (off, shadow, on).
 * Disabled entries are never marked default; every advertised id resolves
   via the real registries (crop_scores.get_scorer).
 """
@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 from fastapi.testclient import TestClient
+from fixtures.project_features import serve_features
 
 from tests._fake_args import fastapi_app
 from tests.curation.field_coverage_fakes import Probe, bind_app
@@ -32,15 +33,9 @@ if TYPE_CHECKING:
 
 @pytest.fixture
 def app_client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
-    from src.routers.curation import router as curation_router
-
-    monkeypatch.delenv('OP_SCORES_ENABLED', raising=False)
-    monkeypatch.delenv('OP_SCORES_SHADOW', raising=False)
-    monkeypatch.delenv('OP_SELECT_DIVERSE_ENABLED', raising=False)
-    monkeypatch.delenv('OP_VIZ_PROJECTION_ENABLED', raising=False)
-    monkeypatch.delenv('OP_SEMANTIC_SEARCH_ENABLED', raising=False)
-
     from _curation_app import shared_curation_app
+
+    from src.routers.curation import router as curation_router
 
     app = shared_curation_app(curation_router)
 
@@ -81,8 +76,7 @@ def test_score_entries_shadow_when_enabled_and_shadow(
     near-dup pairs), so it stays ``shadow`` here."""
     from src.services.curation.strategy_flags import VALIDATED_SCORERS
 
-    monkeypatch.setenv('OP_SCORES_ENABLED', '1')
-    monkeypatch.setenv('OP_SCORES_SHADOW', '1')
+    serve_features(monkeypatch, scores='shadow')
     r = app_client.get('/curation/projects/default/methods')
     body = r.json()
     score_entries = {s['id']: s for s in body['strategies'] if s['axis'] == 'score'}
@@ -92,9 +86,9 @@ def test_score_entries_shadow_when_enabled_and_shadow(
             f'{scorer_id}: expected {expected}, got {entry["status"]}'
         )
     assert VALIDATED_SCORERS  # sanity: at least one scorer has been validated
-    # Phase 4/5/P2-14 additive flags (OP_SELECT_DIVERSE_ENABLED,
-    # OP_VIZ_PROJECTION_ENABLED, OP_SEMANTIC_SEARCH_ENABLED) joined this
-    # envelope; unset here so this test's env matches its own setup above
+    # Phase 4/5/P2-14 additive flags (select_diverse, viz_projection,
+    # semantic_search) joined this envelope; left at their defaults here so
+    # this test matches its own setup above
     # (semantic search defaults on, #371).
     assert body['flags'] == {
         'scores_enabled': True,
@@ -108,8 +102,7 @@ def test_score_entries_shadow_when_enabled_and_shadow(
 def test_score_entries_experimental_when_enabled_not_shadow(
     app_client: _Client, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv('OP_SCORES_ENABLED', '1')
-    monkeypatch.delenv('OP_SCORES_SHADOW', raising=False)
+    serve_features(monkeypatch, scores='on')
     r = app_client.get('/curation/projects/default/methods')
     body = r.json()
     score_entries = {s['id']: s for s in body['strategies'] if s['axis'] == 'score'}
@@ -162,8 +155,8 @@ def test_diverse_overlay_experimental_when_flag_on_but_never_stable(
     """Only diversity's cheap pre-screen
     passed; the full training A/B gate
     has not run, so this overlay must never advertise 'stable' regardless
-    of OP_SELECT_DIVERSE_ENABLED."""
-    monkeypatch.setenv('OP_SELECT_DIVERSE_ENABLED', '1')
+    of the select_diverse feature."""
+    serve_features(monkeypatch, select_diverse=True)
     r = app_client.get('/curation/projects/default/methods')
     body = r.json()
     entry = next(s for s in body['strategies'] if s['id'] == 'diverse')
@@ -192,7 +185,7 @@ def test_viz_projection_experimental_when_flag_on_but_never_stable(
     validation), but the interactive-perf half is a frontend check this
     backend-only pass never ran -- same "capped at experimental" reasoning
     ``diverse`` uses for its own still-outstanding gate half."""
-    monkeypatch.setenv('OP_VIZ_PROJECTION_ENABLED', '1')
+    serve_features(monkeypatch, viz_projection=True)
     r = app_client.get('/curation/projects/default/methods')
     body = r.json()
     entry = next(s for s in body['strategies'] if s['id'] == 'viz_projection')

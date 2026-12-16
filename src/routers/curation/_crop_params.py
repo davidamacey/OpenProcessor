@@ -148,8 +148,8 @@ def crop_browse(
                 "'core_first' best-scored-first by the partition's cluster_score "
                 '(both need cluster_uid). '
                 "'diverse' ranks the matched pool by k-center-greedy coverage "
-                '(gated on OP_SELECT_DIVERSE_ENABLED; behaves like an unrecognized '
-                'order value when the flag is off).'
+                '(gated on the select_diverse feature of the project; behaves like an unrecognized '
+                'order value while it is off).'
             )
         ),
     ] = 'default',

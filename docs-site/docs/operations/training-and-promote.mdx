@@ -252,5 +252,5 @@ pool and stores its prediction, confidence and entropy per item. The
 the human label disagree (`review_tab=model_disagreements` lists just those),
 and `uncertainty` sorts by entropy. A
 disagreement is offered as a one-click fix only when the probe's
-confidence is at least `OP_PROBE_ACTIONABLE_MIN_CONFIDENCE` (default
-`0.5`). Those corrections feed the next export.
+confidence is at least the project's probe confidence floor (Project
+settings > Features, default `0.5`). Those corrections feed the next export.

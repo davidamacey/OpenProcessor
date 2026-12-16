@@ -30,6 +30,7 @@ from src.db.repos.region_page_reads import rows as run_rows, scalar as run_scala
 from src.db.session import project_tx
 from src.domain.list_totals import TOTAL_CAP, Total
 from src.domain.wire_ids import parse_wire
+from src.services.curation import project_features
 from src.services.curation.list_cursor import CursorError, decode_cursor, encode_cursor
 from src.services.curation.region_rows import as_row
 from src.services.curation.region_text_search import resolve_box_text, scope_with_box_text
@@ -222,11 +223,21 @@ def totals_wire(total: Total, total_rows: Total) -> dict[str, Any]:
 
 
 def region_page_to_wire(
-    page: RegionRowPage, limit: int, row_keys: Mapping[str, Any] | None = None
+    page: RegionRowPage,
+    limit: int,
+    row_keys: Mapping[str, Any] | None = None,
+    *,
+    probe_floor: float,
 ) -> dict[str, Any]:
     """The ``RegionRowPage`` envelope: each row is its item's wire item plus ``region_box_id`` and
     the route's own ``row_keys``, then :func:`totals_wire`."""
-    wire = dict(zip(page.records, serialize_records(list(page.records.values())), strict=True))
+    wire = dict(
+        zip(
+            page.records,
+            serialize_records(list(page.records.values()), probe_floor=probe_floor),
+            strict=True,
+        )
+    )
     return {
         'items': [as_row(wire[key], box_id, **(row_keys or {})) for key, box_id in page.rows],
         **totals_wire(page.total, page.total_rows),
@@ -255,7 +266,10 @@ async def rows_for_pairs(
             session, project_id, [uuid.UUID(c) for c in dict.fromkeys(c for c, _b, _k in parsed)]
         )
         records = await load_item_records(session, keys)
-    wire = {w['crop_id']: w for w in serialize_records(records)}
+    wire = {
+        w['crop_id']: w
+        for w in serialize_records(records, probe_floor=await project_features.probe_floor())
+    }
     return [as_row(wire[c], box_id, **row_keys) for c, box_id, row_keys in parsed if c in wire]
 
 

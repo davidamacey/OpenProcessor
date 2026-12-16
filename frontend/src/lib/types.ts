@@ -193,7 +193,7 @@ export interface Crop extends ItemProvenanceFields {
   /**
    * OpenProcessor main 8990ede: `true` only when the probe disagrees AND
    * the item is in scope AND `probe_pred_confidence` cleared the
-   * backend's own threshold (`OP_PROBE_ACTIONABLE_MIN_CONFIDENCE`,
+   * backend's own threshold (the project's probe confidence floor,
    * echoed read-only as `ProbeStatusResponse.actionable_min_confidence`
    * — no client-side threshold anywhere). `false` when scored but not
    * actionable (including every non-disagreeing item); `null` when not

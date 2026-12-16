@@ -154,7 +154,7 @@ activates it at once. Review it first with `GET .../clusters/partitions/{partiti
   **locked**: no worker, VLM pass, re-ingest or reprocess overwrites it.
 - **Keyboard.** Each project has its own [keymap](../guides/keymaps.mdx).
 - **Semantic search** (`GET /search/text`, on by
-  default; `OP_SEMANTIC_SEARCH_ENABLED=0` turns it off) finds items by description, e.g. "blurry
+  default; Project settings > Features > Search by meaning turns it off) finds items by description, e.g. "blurry
   close-up". `GET /search/similar?crop_id=...` ranks items by similarity to a crop's stored vector
   instead (no encoder). `POST /search/image` ranks by an uploaded picture, or by a region of it
   (`box`); `target=box` on any of the three ranks the per-box vectors.

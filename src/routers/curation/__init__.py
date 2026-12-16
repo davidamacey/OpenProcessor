@@ -126,6 +126,7 @@ import src.routers.curation.pipeline_control
 import src.routers.curation.pipeline_events
 import src.routers.curation.probe
 import src.routers.curation.processing
+import src.routers.curation.project_features
 import src.routers.curation.prompt_packs
 import src.routers.curation.quality
 import src.routers.curation.region_profiles

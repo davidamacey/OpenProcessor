@@ -387,6 +387,25 @@ def create_project(
     assert job['status'] == 'completed', job
     listed = api.get(f'{API_PREFIX}/projects').json()['projects']
     assert next(p for p in listed if p['slug'] == slug)['status'] == 'active', listed
+    turn_features_on(api, slug)
+
+
+def turn_features_on(api: Any, slug: str) -> None:
+    """Three write endpoints are off for a new project; without this the harness would "exercise" them and only
+    ever see 400. They are a project's features (plan 25 card E8), not environment variables."""
+    url = f'{API_PREFIX}/projects/{slug}/settings/features'
+    current = api.get(url)
+    assert current.status_code == 200, current.text
+    changed = api.patch(
+        url,
+        json={
+            'expected_revision': current.json()['revision'],
+            'scores': 'on',
+            'select_diverse': True,
+            'viz_projection': True,
+        },
+    )
+    assert changed.status_code == 200, changed.text
 
 
 def pytest_configure(config: pytest.Config) -> None:
@@ -560,6 +579,7 @@ def _seed_harness(api: Any) -> dict[str, Any]:
     # A probe request after seeding makes sure the API has read the seeded registry before the
     # first assertion-bearing call.
     api.get(f'{PROJECT_PREFIX}/classes').raise_for_status()
+    turn_features_on(api, PROJECT_SLUG)
     # A project calls no VLM until it activates one; the harness VLM is the `env` endpoint
     # (OP_VLM_URL in docker/test/compose.yml). The wipe resets the project's record and the data mount, not
     # the activation stored in PostgreSQL, so a later session sends the activation it read.

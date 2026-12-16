@@ -25,6 +25,7 @@ from src.domain.claim_builders import STEP_BACK_OPERATION_KINDS, LiveOperation
 from src.domain.claim_kinds import KINDS, ClaimKind, Layer
 from src.domain.label_ops import live_claims_of
 from src.domain.wire_ids import to_uuid
+from src.services.curation import project_features
 from src.services.curation.crop_listing import crop_records_by_ids
 from src.services.curation.wire import serialize_records
 from src.services.jobs.service import start_job
@@ -99,7 +100,7 @@ async def items_by_ids(ids: Sequence[str]) -> list[dict[str, Any]]:
         records = await crop_records_by_ids(
             session, current_project_id(), [to_uuid(i) for i in ids]
         )
-    return serialize_records(records)
+    return serialize_records(records, probe_floor=await project_features.probe_floor())
 
 
 async def item_by_id(crop_id: str) -> dict[str, Any]:
@@ -331,7 +332,13 @@ async def dismiss_probe_disagreement(crop_id: str) -> None:
         keys = await item_keys_by_crop_id(session, project, [crop_id])
         records = await load_item_records(session, list(keys.values()))
         probe = records[0].probe if records else None
-        disagrees = bool(records) and serialize_records(records)[0]['probe_disagreement'] is True
+        disagrees = (
+            bool(records)
+            and serialize_records(records, probe_floor=await project_features.probe_floor())[0][
+                'probe_disagreement'
+            ]
+            is True
+        )
 
         def build(seen: Seen) -> Act:
             if probe is None or probe.class_name is None or not disagrees:

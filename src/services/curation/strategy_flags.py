@@ -1,51 +1,21 @@
 """Feature-flag readers, strategy status vocabulary and scorer promotion.
 
-Every flag is read fresh per call (not a module constant) so tests can
-``monkeypatch.setenv`` without reimporting. The validation record that
+The flags are a project's own (:class:`~src.schemas.curation.project_features.ProjectFeatures`); the callers read
+them once per request and pass them in. The validation record that
 justifies :data:`VALIDATED_SCORERS` and the viz-projection ship mode is
 documented on the constants below.
 """
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
-from src.config.env import env_bool
+
+if TYPE_CHECKING:
+    from src.schemas.curation.project_features import ProjectFeatures
 
 
 StrategyStatus = Literal['stable', 'experimental', 'shadow', 'disabled']
-
-
-def _scores_enabled() -> bool:
-    """Read fresh each call (not a module constant) so tests can
-    ``monkeypatch.setenv`` without reimporting — matches the
-    ``train_jobs._resolve_jobs_dir`` convention in this repo."""
-    return env_bool('OP_SCORES_ENABLED')
-
-
-def _scores_shadow() -> bool:
-    return env_bool('OP_SCORES_SHADOW')
-
-
-def _select_diverse_enabled() -> bool:
-    """Mirrors the select router's own flag check — kept independent (not
-    imported from there) so this dependency-light module never needs to
-    import a router module just to read one env var."""
-    return env_bool('OP_SELECT_DIVERSE_ENABLED')
-
-
-def _semantic_search_enabled() -> bool:
-    """Mirrors the semantic-search module's own flag check — same "don't import a
-    router module just to read one env var" reasoning as
-    ``_select_diverse_enabled``/``_viz_projection_enabled``."""
-    return env_bool('OP_SEMANTIC_SEARCH_ENABLED', default=True)
-
-
-def _viz_projection_enabled() -> bool:
-    """Mirrors the embedding-viz module's own flag check — same "don't import a
-    router module just to read one env var" reasoning as
-    ``_select_diverse_enabled``."""
-    return env_bool('OP_VIZ_PROJECTION_ENABLED')
 
 
 # The UMAP row is the one validation check the earlier validation pass
@@ -85,13 +55,12 @@ the offline purity-evaluation script and updating the three constants
 above together, never independently."""
 
 
-def _score_strategy_status() -> StrategyStatus:
-    """Phase 1 scorers are 'disabled' until OP_SCORES_ENABLED, then
-    'shadow' (computed but not selectable as a sort) until an operator
-    also clears OP_SCORES_SHADOW, then 'experimental'."""
-    if not _scores_enabled():
+def _score_strategy_status(features: ProjectFeatures) -> StrategyStatus:
+    """Phase 1 scorers are 'disabled' while the project's ``scores`` is ``off``, 'shadow' (computed but not
+    selectable as a sort) while it is ``shadow``, and 'experimental' once it is ``on``."""
+    if features.scores == 'off':
         return 'disabled'
-    if _scores_shadow():
+    if features.scores == 'shadow':
         return 'shadow'
     return 'experimental'
 
@@ -100,7 +69,7 @@ VALIDATED_SCORERS: frozenset[str] = frozenset({'mistakenness', 'uniqueness'})
 """Scorer ids whose validation passed
 the *complete* gate -- promoted one
 notch above the flag-driven status (``shadow`` -> ``experimental``) so an
-operator running with ``OP_SCORES_SHADOW=1`` still sees it as selectable.
+project whose ``scores`` is ``shadow`` still sees it as selectable.
 
 ``mistakenness``'s full gate (synthetic 5% label-flip AUROC >= 0.80 *and*
 precision@100 >= 0.50) is a pure synthetic check with no human/GPU step,
@@ -121,19 +90,15 @@ manually-judged pairs per threshold) -- see the doc for exact numbers
 before adding anything here."""
 
 
-def effective_scorer_status(scorer_id: str) -> StrategyStatus:
-    """Current status for one ``crop_scores`` scorer id, applying the same
-    ``OP_SCORES_ENABLED``/``OP_SCORES_SHADOW``/``VALIDATED_SCORERS``
+def effective_scorer_status(scorer_id: str, features: ProjectFeatures) -> StrategyStatus:
+    """Status of one ``crop_scores`` scorer id for a project, applying the same ``scores`` / ``VALIDATED_SCORERS``
     promotion rule ``_score_strategies()`` uses for ``GET /curation/methods``.
 
-    Extracted so other Phase-3 modules (``review_sorts.py``) can ask "what
-    is this scorer's status *right now*" without duplicating the
-    promotion logic or reaching into a private helper. Read fresh every
-    call, same reasoning as ``_score_strategy_status``'s docstring — no
-    caller should cache this across a request boundary."""
-    status = _score_strategy_status()
+    Extracted so other Phase-3 modules (``review_sorts.py``) can ask "what is this scorer's status" without
+    duplicating the promotion logic or reaching into a private helper."""
+    status = _score_strategy_status(features)
     # Promote a validated scorer one notch (shadow -> experimental)
-    # without ever bypassing the OP_SCORES_ENABLED master switch.
+    # without ever bypassing the project's ``scores`` master switch.
     if status == 'shadow' and scorer_id in VALIDATED_SCORERS:
         return 'experimental'
     return status

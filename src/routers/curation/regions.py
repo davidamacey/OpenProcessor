@@ -28,6 +28,7 @@ from src.routers.curation._region_row_models import RegionRowPage
 from src.routers.curation._region_status_models import RegionStatusCatalog
 from src.routers.curation._region_vocabulary_models import RegionVocabularyResponse
 from src.routers.curation._vlm_state import refreshed_vlm_state
+from src.services.curation import project_features
 from src.services.curation.list_cursor import CursorError
 from src.services.curation.region_box_page import BoxQuery, region_page_to_wire, region_row_page
 from src.services.curation.region_vocabulary import region_vocabulary_catalog
@@ -143,7 +144,7 @@ async def list_regions(
         ) from exc
     except (FilterNotMovedError, ValueError) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    return region_page_to_wire(page, limit)
+    return region_page_to_wire(page, limit, probe_floor=await project_features.probe_floor())
 
 
 @router.get(
@@ -187,7 +188,12 @@ async def training_candidates(
         raise cursor_refused(exc) from exc
     except UnknownCandidateModeError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    body = region_page_to_wire(page, limit, {'selection_reason': spec.reason})
+    body = region_page_to_wire(
+        page,
+        limit,
+        {'selection_reason': spec.reason},
+        probe_floor=await project_features.probe_floor(),
+    )
     return {**body, 'mode': mode, 'selection_reason': spec.reason}
 
 

@@ -243,11 +243,11 @@ To run a newly activated profile over items that already exist, use
 |---|---|
 | `OP_PROMPT_PACK_PATH` | Deployment-default VLM prompt pack, used until a project activates its own (unset = the built-in generic pack) |
 | `OP_PROMPT_PACK_PATHS` | Extra selectable packs, comma-separated JSON files, advertised on `GET .../methods` and chosen per auto-label run or via settings |
-| `OP_NEW_CLASS_GENERIC_TERMS` | Whole-name matches flagged instead of offered as a new class (e.g. `vehicle,object`) |
-| `OP_NEW_CLASS_NON_OBJECT_TERMS` | Not-an-object terms (e.g. `blur,blurry,empty,scene`) |
 
 Stored per-project packs are managed through the API; see
-[Prompt packs](../guides/prompt-packs.mdx).
+[Prompt packs](../guides/prompt-packs.mdx). The names flagged instead of offered as a new class (too-general
+names and not-an-object terms) are per-project settings under Project settings > Features
+(`GET` and `PATCH` `/curation/projects/{project}/settings/features`), not environment variables.
 
 ## API surface and embeddings
 
@@ -258,20 +258,22 @@ Stored per-project packs are managed through the API; see
 | `OP_EMBEDDING_DIM` | `512` | |
 | `OP_ENCODER_EMBEDDING_DIM` | `1024` | PE-Core embedding size |
 
-## PE text encoder and feature flags
+## PE text encoder
 
 | Variable | Default | Meaning |
 |---|---|---|
 | `OP_PE_TEXT_TRITON_MODEL` | `pe_text_encoder` | The model name of the text tower on the frame engine. Text encoding runs on the engine only |
-| `OP_SEMANTIC_SEARCH_ENABLED` | on | Text search; set `0` to turn it off. Served as `flags` on `GET .../methods` |
-| `OP_VIZ_PROJECTION_ENABLED`, `OP_SELECT_DIVERSE_ENABLED`, `OP_SCORES_ENABLED`, `OP_SCORES_SHADOW` | off | Feature flags (`1` to enable). Served as `flags` on `GET .../methods` |
+
+The feature switches (item scores, search by meaning, the map of the vectors, diverse selection) belong to each
+project: Project settings > Features. They are served as `flags` on `GET .../methods`. An upgrade from 0.7.0
+copies the old `OP_*` values of these switches into every project that has not saved its own.
 
 ## Scores, probe, selection, clustering
 
 | Group | Variables (defaults) |
 |---|---|
 | Item scores | `OP_SCORES_KNN_K` (10), `OP_SCORES_NPROBE` (8) |
-| Active-learning probe | `OP_PROBE_ACTIONABLE_MIN_CONFIDENCE` (0.5: a disagreeing probe below this confidence is never offered as a one-click fix) |
+| Active-learning probe | The confidence below which a disagreeing probe is never offered as a one-click fix (0.5) is a per-project setting under Project settings > Features |
 | Diverse selection | `OP_SELECT_JOB_MAX_N` (200000), `OP_SELECT_MAX_N` (20000), `OP_SELECT_SYNC_MAX_OPS` (3000000), `OP_SELECT_CACHE_TTL_S` (600) |
 | Cluster refresh | `OP_CLUSTER_REFRESH_INTERVAL_S` (120; `0` removes the beat tick). The growth threshold, deferral and retry backoff are the `refresh` rule of the active cluster profile. A project turns automatic clustering off with the `clustering` stage of its processing choice |
 | Clustering | `OP_OUTLIER_CACHE_TTL_S` (600), `OP_OUTLIER_MAX_MEMBERS` (20000). The method and its parameters are the cluster profile |

@@ -40,7 +40,7 @@ from src.db.repos.item_records import load_item_records
 from src.db.repos.selection_reads import selection_crop_ids
 from src.db.session import async_session_factory, project_tx
 from src.domain.staged_analysis import is_analysis_scope
-from src.services.curation import reprocess_job
+from src.services.curation import project_features, reprocess_job
 from src.services.curation.dataset_import.limits import reprocess_sync_max
 from src.services.curation.item_selection import (
     MAX_SELECTION_SCAN,
@@ -252,7 +252,10 @@ async def items_as_written(item_keys: list[int]) -> list[dict[str, Any]]:
     single-target routes return)."""
     project = current_project_id()
     async with async_session_factory()() as session, project_tx(session, project):
-        return serialize_records(await load_item_records(session, item_keys))
+        return serialize_records(
+            await load_item_records(session, item_keys),
+            probe_floor=await project_features.probe_floor(),
+        )
 
 
 async def plan_reprocess(request: ReprocessRequest) -> ReprocessPlan:

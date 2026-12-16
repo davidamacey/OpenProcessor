@@ -36,6 +36,7 @@ if TYPE_CHECKING:
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
+    from src.schemas.curation.project_features import ProjectFeatures
     from src.schemas.curation.views import SortOption
     from src.services.curation.strategy_flags import StrategyStatus
 
@@ -78,9 +79,9 @@ def _crop_sort(sort_id: str, *, requires_field: str) -> ReviewSort:
     )
 
 
-def _mistakenness_status() -> StrategyStatus:
+def _mistakenness_status(features: ProjectFeatures) -> StrategyStatus:
     """``mistakenness``'s status must reflect whatever
-    ``strategy_flags.py``'s live ``OP_SCORES_ENABLED``/``OP_SCORES_SHADOW``
+    ``strategy_flags.py``'s ``scores`` choice of the project
     + ``VALIDATED_SCORERS`` promotion currently computes — NOT a hardcoded
     ``'experimental'`` literal, even though that promotion is real today
     (synthetic label-flip gate passed
@@ -88,30 +89,27 @@ def _mistakenness_status() -> StrategyStatus:
     what ``GET /curation/methods`` reports for the same scorer id."""
     from src.services.curation.strategy_flags import effective_scorer_status
 
-    return effective_scorer_status('mistakenness')
+    return effective_scorer_status('mistakenness', features)
 
 
-def _uniqueness_status() -> StrategyStatus:
+def _uniqueness_status(features: ProjectFeatures) -> StrategyStatus:
     """``uniqueness``'s status, same "delegate, never hardcode" shape as
     :func:`_mistakenness_status`. D2 (2026-09-25 F8 acceptance): uniqueness
     was previously pinned to a hardcoded ``'shadow'`` literal here
-    regardless of the live ``OP_SCORES_ENABLED``/``OP_SCORES_SHADOW`` +
+    regardless of the project's ``scores`` choice +
     ``VALIDATED_SCORERS`` promotion — which meant ``sort=uniqueness`` 400'd
     even once ``strategy_flags.VALIDATED_SCORERS`` promoted it to
     ``'experimental'``, and ``GET /curation/methods`` disagreed with this
     registry about the same scorer's status. Delegating closes that gap."""
     from src.services.curation.strategy_flags import effective_scorer_status
 
-    return effective_scorer_status('uniqueness')
+    return effective_scorer_status('uniqueness', features)
 
 
-def _build_review_sorts() -> dict[str, ReviewSort]:
+def _build_review_sorts(features: ProjectFeatures) -> dict[str, ReviewSort]:
     """Construct a fresh registry snapshot. Called by :func:`get_review_sorts`
-    on every access (not cached at import) so ``mistakenness``'s env-driven
-    status is always current — mirrors ``strategy_flags._score_strategy_status``'s
-    "read fresh each call" convention, needed so tests can
-    ``monkeypatch.setenv`` around a ``build_sort()`` call without a module
-    reload."""
+    on every access (not cached at import) so ``mistakenness``'s status
+    follows the project's ``scores`` choice."""
     entries: list[ReviewSort] = [
         ReviewSort(
             id='default',
@@ -179,7 +177,7 @@ def _build_review_sorts() -> dict[str, ReviewSort]:
             label='Mistakenness',
             order='mistakenness_score:desc',
             requires_field='mistakenness_score',
-            status=_mistakenness_status(),
+            status=_mistakenness_status(features),
             description=(
                 'Confident-learning mistakenness (Northcutt/Jiang/Chuang, JAIR '
                 '2021). The only scorer whose complete Phase 2 gate passed '
@@ -193,7 +191,7 @@ def _build_review_sorts() -> dict[str, ReviewSort]:
             label='Uniqueness',
             order='uniqueness_score:desc',
             requires_field='uniqueness_score',
-            status=_uniqueness_status(),
+            status=_uniqueness_status(features),
             description=(
                 'k-NN density uniqueness. Spearman pre-screen passed on real data '
                 '(rho=0.384 >= 0.25 bar); scores are computed and populated in '
@@ -242,9 +240,9 @@ def _build_review_sorts() -> dict[str, ReviewSort]:
     return {rs.id: rs for rs in entries}
 
 
-def get_review_sorts() -> dict[str, ReviewSort]:
-    """Fresh registry snapshot — see :func:`_build_review_sorts`."""
-    return _build_review_sorts()
+def get_review_sorts(features: ProjectFeatures) -> dict[str, ReviewSort]:
+    """Registry snapshot for a project's features — see :func:`_build_review_sorts`."""
+    return _build_review_sorts(features)
 
 
 _TAB_DEFAULTS: dict[str, str] = {
@@ -327,7 +325,12 @@ _ONLY_IN: dict[str, frozenset[str]] = {
 
 
 async def sort_options(
-    tab: str, session: AsyncSession, project_id: uuid.UUID, *, applied: str | None = None
+    tab: str,
+    session: AsyncSession,
+    project_id: uuid.UUID,
+    features: ProjectFeatures,
+    *,
+    applied: str | None = None,
 ) -> list[SortOption]:
     """The sorts ``GET /review/{tab}`` can be read in, as ``{id, label}`` in registry order.
 
@@ -342,7 +345,7 @@ async def sort_options(
     default = _TAB_DEFAULTS.get(tab)
     offered = [
         rs
-        for rs in get_review_sorts().values()
+        for rs in get_review_sorts(features).values()
         if rs.status in ('stable', 'experimental')
         and (rs.id == applied or rs.id not in _NOT_OFFERED)
         and tab in _ONLY_IN.get(rs.id, frozenset({tab}))
@@ -359,7 +362,12 @@ async def sort_options(
 
 
 async def build_sort(
-    sort_id: str | None, *, tab: str, session: AsyncSession, project_id: uuid.UUID
+    sort_id: str | None,
+    *,
+    tab: str,
+    session: AsyncSession,
+    project_id: uuid.UUID,
+    features: ProjectFeatures,
 ) -> tuple[str, str, str | None]:
     """Resolve a ``?sort=`` query value for ``tab`` into a record sort id.
 
@@ -391,7 +399,7 @@ async def build_sort(
     default takes the shared-settings default through
     :func:`~src.services.curation.strategy_defaults.resolve_effective_default`.
     """
-    registry = get_review_sorts()
+    registry = get_review_sorts(features)
 
     if sort_id is None or sort_id == 'default':
         # A tab's own default wins: it is tuned to what the tab surfaces (the
@@ -402,7 +410,7 @@ async def build_sort(
         if applied_id is None:
             from src.services.curation.strategy_registry import resolve_effective_default
 
-            applied_id = await resolve_effective_default('sort')
+            applied_id = await resolve_effective_default('sort', features=features)
         if applied_id is None:
             applied_id = 'recent'
         applied_id, reason = await _first_covered(applied_id, tab, registry, session, project_id)

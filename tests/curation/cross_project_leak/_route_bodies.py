@@ -298,9 +298,11 @@ def route_bodies(slug: str) -> dict[tuple[str, str], dict[str, Any]]:
         # an empty `defaults`, so the sweep actually exercises the
         # config-store write path (`activate` + `bump_config_revision`'s
         # painless script) instead of only the generic settings-doc merge.
-        # PUT /ingest/policy sorts first and moves the settings revision to 1.
+        # PUT /ingest/policy sorts first and moves the settings revision to 1; PATCH /settings/features
+        # (registered after it, before PUT /settings) moves it to 2.
+        ('PATCH', '/settings/features'): {'json': {'scores': 'shadow', 'expected_revision': 1}},
         ('PUT', '/settings'): {
-            'json': {'expected_revision': 1, 'defaults': {'prompt_pack': GENERIC_ITEM_PACK.name}}
+            'json': {'expected_revision': 2, 'defaults': {'prompt_pack': GENERIC_ITEM_PACK.name}}
         },
         # a created project already holds its default keymap row, at revision 1
         ('PUT', '/keymap'): {

@@ -104,7 +104,16 @@ RETIRED_STRIPPED_ENV=(
 # (migrate_retired_env) copies the uncommented value to .install/settings-import.env, which the installer imports
 # into the database after the migrations (python -m src.services.settings_import), and removes the line from .env.
 # A card that moves a setting adds its names here; src/config/retired_env.py then refuses the name.
-RETIRED_MOVED_ENV=()
+RETIRED_MOVED_ENV=(
+    'OP_SCORES_ENABLED|Project settings > Features > Item scores'
+    'OP_SCORES_SHADOW|Project settings > Features > Item scores'
+    'OP_SEMANTIC_SEARCH_ENABLED|Project settings > Features > Search by meaning'
+    'OP_VIZ_PROJECTION_ENABLED|Project settings > Features > Map of the vectors'
+    'OP_SELECT_DIVERSE_ENABLED|Project settings > Features > Diverse selection'
+    'OP_NEW_CLASS_GENERIC_TERMS|Project settings > Features > Too-general class names'
+    'OP_NEW_CLASS_NON_OBJECT_TERMS|Project settings > Features > Names that are not an object'
+    'OP_PROBE_ACTIONABLE_MIN_CONFIDENCE|Project settings > Features > Confidence to offer the model class'
+)
 
 # Secrets that were environment values: each entry is NAME|secret file under secrets/|the variable that replaces
 # it. The upgrade writes the value to the file (mode 600, never printed) and removes the line from .env.

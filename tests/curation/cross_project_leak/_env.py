@@ -131,8 +131,16 @@ def leak_env(
         return await real_ensure_fresh(self, max_age_s=0.0)
 
     monkeypatch.setattr(ConfigStore, 'ensure_fresh', ensure_fresh_always)
-    for flag in ('SCORES_ENABLED', 'SELECT_DIVERSE_ENABLED', 'VIZ_PROJECTION_ENABLED'):
-        monkeypatch.setenv(f'OP_{flag}', '1')
+    # A project that stored no features reads the defaults; the sweep wants the scores, diverse selection and
+    # projection routes live in every project.
+    from src.schemas.curation.project_features import ProjectFeatures
+    from src.services.curation import project_features
+
+    monkeypatch.setattr(
+        project_features,
+        'defaults',
+        lambda: ProjectFeatures(scores='on', select_diverse=True, viz_projection=True),
+    )
     # Diverse selection over the job path (the one that writes); the
     # inline path answers from memory.
     monkeypatch.setenv('OP_SELECT_SYNC_MAX_OPS', '1')

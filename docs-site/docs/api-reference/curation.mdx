@@ -68,6 +68,8 @@ is an HTTP error, never a silently empty result.
 | PUT | `/models/{model_name}/sharing` | Opt a promoted model into or out of use by other projects |
 | GET | `/methods` | Capability discovery: `axes` and `strategies` per axis (`cluster`, `score`, `sort`, `overlay`, `export`, `detection_profile`, `prompt_pack`, `vlm`) and feature `flags`. Gate optional UI on this, never on a probing write |
 | GET | `/settings` | Shared per-axis strategy defaults (`defaults` is an open map keyed by axis id) |
+| GET | `/settings/features` | The project's feature switches (item scores off, shadow or on, search by meaning, map of the vectors, diverse selection), the new-class term lists and the probe confidence floor, with the revision and the words and bounds of each |
+| PATCH | `/settings/features` | Partial update with `expected_revision`; a stale revision answers 409 `revision_conflict` |
 | PUT | `/settings` | Partial update. `defaults.vlm` activates an endpoint through the same gate as `/vlm/endpoints/{name}/activate`; `defaults.prompt_pack` and `defaults.detection_profile` delegate to the config store's activation |
 | GET | `/config/vocabulary` | One place every model choice is served: the active VLM, endpoints, and a `model_choices` table |
 | GET | `/class_sources` | Every `class_source` value this deployment can write, with role and label |
@@ -312,11 +314,11 @@ See [Keymaps](../guides/keymaps.mdx).
 | GET | `/viz/projection` | Cached 2-D coordinates for plotting; never fits inline |
 | POST | `/viz/projection/rebuild` | Start the projection fit job |
 | GET | `/viz/projection/status` | Job status. `/viz/projection/cancel` stops it |
-| POST | `/scores/compute` | Mistakenness, uniqueness and near-duplicate scores (`OP_SCORES_ENABLED`) |
+| POST | `/scores/compute` | Mistakenness, uniqueness and near-duplicate scores (Features: item scores on) |
 | GET | `/scores/status` | Status. `/scores/coverage` reports field coverage and `/scores/cancel` stops a run |
-| POST | `/select/diverse` | k-center-greedy diverse sampling (`OP_SELECT_DIVERSE_ENABLED`) |
+| POST | `/select/diverse` | k-center-greedy diverse sampling (Features: diverse selection on) |
 | GET | `/select/status` | Status of a backgrounded selection. `/select/cancel` stops it |
-| GET | `/search/text` | PE-Core text-to-image semantic search (`OP_SEMANTIC_SEARCH_ENABLED`). `target=box` ranks per-box vectors and returns `matched_box_id` |
+| GET | `/search/text` | PE-Core text-to-image semantic search (Features: search by meaning on). `target=box` ranks per-box vectors and returns `matched_box_id` |
 | GET | `/search/similar` | Crops nearest to the stored vector of `crop_id` ("More like this"), no encoder needed. `box_id` uses one box's vector; `target=box` ranks per-box vectors |
 | POST | `/search/image` | Query by picture: multipart `image` or `image_id`, optional normalized `box`. Same filters and page as `/search/similar`; capped by `OP_SEARCH_IMAGE_MAX_BYTES` and the engine's size limit |
 

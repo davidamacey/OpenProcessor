@@ -23,7 +23,11 @@ from src.db.models.config import (
     ProjectState,
 )
 from src.db.repos.config import RevisionConflictError, actor_label, bump_epoch
-from src.db.repos.deployment_counters import bump_settings_revision
+from src.db.repos.deployment_counters import (
+    bump_counter_sync,
+    bump_settings_revision,
+    settings_counter,
+)
 from src.db.repos.upserts import upsert_distinct
 from src.domain.location_policy import LOCATION_POLICIES
 
@@ -34,6 +38,7 @@ if TYPE_CHECKING:
     from collections.abc import Mapping
 
     from sqlalchemy.ext.asyncio import AsyncSession
+    from sqlalchemy.orm import Session
 
 SETTINGS_COLUMNS = (
     'defaults',
@@ -206,6 +211,32 @@ async def put_settings(
         msg = 'settings vanished inside their own transaction'
         raise RuntimeError(msg)
     return row
+
+
+def put_features_if_unset_sync(
+    session: Session, project_id: uuid.UUID, features: Mapping[str, Any], *, by: str
+) -> bool:
+    """Store ``features`` when the project has none yet (no settings row, or a NULL ``features``); a project that
+    saved its features is left as it is. ``True`` when it wrote. Inside ``sync_project_tx``; the upgrade's import."""
+    statement = pg_insert(ProjectSettings).values(
+        project_id=project_id, updated_by=by, features=dict(features)
+    )
+    written = session.execute(
+        statement.on_conflict_do_update(
+            index_elements=['project_id'],
+            set_={
+                'features': statement.excluded.features,
+                'revision': ProjectSettings.revision + 1,
+                'updated_at': func.now(),
+                'updated_by': statement.excluded.updated_by,
+            },
+            where=ProjectSettings.features.is_(None),
+        ).returning(ProjectSettings.revision)
+    ).scalar_one_or_none()
+    if written is None:
+        return False
+    bump_counter_sync(session, settings_counter(project_id))
+    return True
 
 
 async def get_keymap(session: AsyncSession, project_id: uuid.UUID) -> KeymapRow | None:

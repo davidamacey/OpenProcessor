@@ -174,8 +174,8 @@ async def wire_id_not_found_response(_request: Request, exc: WireIdError) -> JSO
 
 async def faces_disabled_response(request: Request, exc: FacesDisabledError) -> JSONResponse:
     """A face route was called while ``OP_FACES_ENABLED=false`` -> 400, the status every
-    other switched-off feature answers (``OP_SCORES_ENABLED``, ``OP_SEMANTIC_SEARCH_ENABLED``,
-    ``OP_VIZ_PROJECTION_ENABLED``). The body is the ``detail`` they send plus a stable
+    other switched-off feature answers (the project's scores, semantic search and projection
+    features). The body is the ``detail`` they send plus a stable
     ``error`` code and the ``request_id`` the other core handlers carry."""
     req_id = get_request_id()
     logger.info('faces_disabled_refused', method=request.method, path=logged_path(request))
