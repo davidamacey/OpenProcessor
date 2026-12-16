@@ -4336,7 +4336,8 @@
               "person_link_accepted",
               "person_link_removed",
               "device_pairing_approved",
-              "device_pairing_denied"
+              "device_pairing_denied",
+              "server_settings_changed"
             ],
             "title": "Kind",
             "type": "string"
@@ -16770,6 +16771,7 @@
               "model_name_reserved",
               "internal_isolation_error",
               "revision_conflict",
+              "server_settings_unreadable",
               "ingest_profile_invalid",
               "keyword_exists",
               "keyword_has_children",
@@ -22412,6 +22414,156 @@
         "title": "ElevationView",
         "type": "object"
       },
+      "EmailChange": {
+        "additionalProperties": false,
+        "description": "The fields of the mail account a ``PATCH`` sets. The account's rules across fields (a host needs a sender)\napply to the merged account, not to the fields alone.",
+        "properties": {
+          "host": {
+            "anyOf": [
+              {
+                "maxLength": 256,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The mail server; empty turns email off.",
+            "title": "Host"
+          },
+          "port": {
+            "anyOf": [
+              {
+                "maximum": 65535.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The mail server port; empty is the usual one for the security.",
+            "title": "Port"
+          },
+          "security": {
+            "default": "starttls",
+            "description": "How the connection is protected.",
+            "enum": [
+              "starttls",
+              "tls",
+              "none"
+            ],
+            "title": "Security",
+            "type": "string"
+          },
+          "sender": {
+            "anyOf": [
+              {
+                "maxLength": 256,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The address the emails come from.",
+            "title": "Sender"
+          },
+          "username": {
+            "anyOf": [
+              {
+                "maxLength": 256,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The account name; empty for a relay that needs none.",
+            "title": "Username"
+          }
+        },
+        "title": "EmailChange",
+        "type": "object"
+      },
+      "EmailSettings": {
+        "additionalProperties": false,
+        "description": "The mail account that sends share emails. Empty host: no email is written or sent.",
+        "properties": {
+          "host": {
+            "anyOf": [
+              {
+                "maxLength": 256,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The mail server; empty turns email off.",
+            "title": "Host"
+          },
+          "port": {
+            "anyOf": [
+              {
+                "maximum": 65535.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The mail server port; empty is the usual one for the security.",
+            "title": "Port"
+          },
+          "security": {
+            "default": "starttls",
+            "description": "How the connection is protected.",
+            "enum": [
+              "starttls",
+              "tls",
+              "none"
+            ],
+            "title": "Security",
+            "type": "string"
+          },
+          "sender": {
+            "anyOf": [
+              {
+                "maxLength": 256,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The address the emails come from.",
+            "title": "Sender"
+          },
+          "username": {
+            "anyOf": [
+              {
+                "maxLength": 256,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The account name; empty for a relay that needs none.",
+            "title": "Username"
+          }
+        },
+        "title": "EmailSettings",
+        "type": "object"
+      },
       "EmbedOptions": {
         "additionalProperties": false,
         "description": "How the ``embed`` scope runs. ``only_missing`` skips crop vectors an item\nalready has (and, with the default parts, leaves the frame vector alone);\nwithout it every selected vector is rewritten, which is how an embedding\nmodel change is re-embedded. ``parts`` defaults to crop and region when\n``only_missing`` and to all three otherwise.",
@@ -25813,6 +25965,21 @@
           "export_name"
         ],
         "title": "ExportRef",
+        "type": "object"
+      },
+      "ExportSettings": {
+        "additionalProperties": false,
+        "description": "How many finished exports a project keeps.",
+        "properties": {
+          "keep_last": {
+            "default": 5,
+            "description": "How many finished exports a project keeps; 0 keeps every one.",
+            "minimum": 0.0,
+            "title": "Keep Last",
+            "type": "integer"
+          }
+        },
+        "title": "ExportSettings",
         "type": "object"
       },
       "ExportSingleClassRequest": {
@@ -33357,6 +33524,51 @@
           "direct"
         ],
         "title": "IngestUploadConfig",
+        "type": "object"
+      },
+      "IntBounds": {
+        "description": "What a number setting accepts and what it is when left out.",
+        "properties": {
+          "default": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Default"
+          },
+          "maximum": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Maximum"
+          },
+          "minimum": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Minimum"
+          }
+        },
+        "required": [
+          "minimum",
+          "maximum",
+          "default"
+        ],
+        "title": "IntBounds",
         "type": "object"
       },
       "ItemAssistWire": {
@@ -53478,6 +53690,26 @@
           "connect_copy_help"
         ],
         "title": "PhoneScreenWords",
+        "type": "object"
+      },
+      "PhoneSettings": {
+        "additionalProperties": false,
+        "description": "What the server takes from phones.",
+        "properties": {
+          "hints": {
+            "default": true,
+            "description": "Keep what a phone read in its photos.",
+            "title": "Hints",
+            "type": "boolean"
+          },
+          "title_drafts": {
+            "default": true,
+            "description": "Take title drafts from phones.",
+            "title": "Title Drafts",
+            "type": "boolean"
+          }
+        },
+        "title": "PhoneSettings",
         "type": "object"
       },
       "PhotoAlong": {
@@ -76849,6 +77081,29 @@
         "title": "SecretRef",
         "type": "object"
       },
+      "SectionWords": {
+        "properties": {
+          "help": {
+            "title": "Help",
+            "type": "string"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "title",
+          "help"
+        ],
+        "title": "SectionWords",
+        "type": "object"
+      },
       "SeedConflict": {
         "properties": {
           "class_id_in_detector": {
@@ -77477,6 +77732,182 @@
         "title": "SendToProjectResponse",
         "type": "object"
       },
+      "ServerSettingsAnswer": {
+        "description": "``GET`` and the answer of a ``PATCH``: every section with its values, the revision to send back, and the\nwords and options the screen shows.",
+        "properties": {
+          "email": {
+            "$ref": "#/components/schemas/EmailSettings"
+          },
+          "exports": {
+            "$ref": "#/components/schemas/ExportSettings"
+          },
+          "options": {
+            "$ref": "#/components/schemas/ServerSettingsOptions"
+          },
+          "phones": {
+            "$ref": "#/components/schemas/PhoneSettings"
+          },
+          "revision": {
+            "description": "`0` while nothing is stored (every default); send it back as `expected_revision`.",
+            "title": "Revision",
+            "type": "integer"
+          },
+          "sections": {
+            "items": {
+              "$ref": "#/components/schemas/SectionWords"
+            },
+            "title": "Sections",
+            "type": "array"
+          },
+          "settings": {
+            "items": {
+              "$ref": "#/components/schemas/SettingWords"
+            },
+            "title": "Settings",
+            "type": "array"
+          },
+          "sign_in": {
+            "$ref": "#/components/schemas/SignInSettings"
+          },
+          "videos": {
+            "$ref": "#/components/schemas/VideoSettings"
+          }
+        },
+        "required": [
+          "revision",
+          "sign_in",
+          "email",
+          "phones",
+          "videos",
+          "exports",
+          "sections",
+          "settings",
+          "options"
+        ],
+        "title": "ServerSettingsAnswer",
+        "type": "object"
+      },
+      "ServerSettingsOptions": {
+        "description": "The option lists and limits the screen draws, so it holds none of its own.",
+        "properties": {
+          "export_keep_last": {
+            "$ref": "#/components/schemas/IntBounds"
+          },
+          "media_transcode": {
+            "items": {
+              "$ref": "#/components/schemas/LabelledChoice"
+            },
+            "title": "Media Transcode",
+            "type": "array"
+          },
+          "oidc_default_scopes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Oidc Default Scopes",
+            "type": "array"
+          },
+          "password_min_length": {
+            "$ref": "#/components/schemas/IntBounds"
+          },
+          "smtp_default_ports": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "description": "The port each security uses when `port` is empty.",
+            "title": "Smtp Default Ports",
+            "type": "object"
+          },
+          "smtp_port": {
+            "$ref": "#/components/schemas/IntBounds"
+          },
+          "smtp_security": {
+            "items": {
+              "$ref": "#/components/schemas/LabelledChoice"
+            },
+            "title": "Smtp Security",
+            "type": "array"
+          }
+        },
+        "required": [
+          "smtp_security",
+          "media_transcode",
+          "smtp_default_ports",
+          "password_min_length",
+          "smtp_port",
+          "export_keep_last",
+          "oidc_default_scopes"
+        ],
+        "title": "ServerSettingsOptions",
+        "type": "object"
+      },
+      "ServerSettingsPatch": {
+        "additionalProperties": false,
+        "description": "Change the fields sent of the sections named; a field left out keeps its stored value, a field sent as\n`null` is cleared. 409 `revision_conflict` when `expected_revision` is not the stored one.",
+        "properties": {
+          "email": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EmailChange"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "expected_revision": {
+            "description": "The `revision` of the answer this change is based on.",
+            "minimum": 0.0,
+            "title": "Expected Revision",
+            "type": "integer"
+          },
+          "exports": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExportSettings"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "phones": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PhoneSettings"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sign_in": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SignInSettings"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "videos": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VideoSettings"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "expected_revision"
+        ],
+        "title": "ServerSettingsPatch",
+        "type": "object"
+      },
       "ServingActivateRequest": {
         "additionalProperties": false,
         "properties": {
@@ -77922,6 +78353,31 @@
           "revoked_label"
         ],
         "title": "SessionView",
+        "type": "object"
+      },
+      "SettingWords": {
+        "description": "The words the screen shows for one field.",
+        "properties": {
+          "field": {
+            "description": "`section.field`.",
+            "title": "Field",
+            "type": "string"
+          },
+          "help": {
+            "title": "Help",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "field",
+          "label",
+          "help"
+        ],
+        "title": "SettingWords",
         "type": "object"
       },
       "SetupInfo": {
@@ -81014,6 +81470,128 @@
           "lon"
         ],
         "title": "SightingPlace",
+        "type": "object"
+      },
+      "SignInSettings": {
+        "additionalProperties": false,
+        "description": "How people sign in: the password, and a single sign-on provider.",
+        "properties": {
+          "oidc_admin_group": {
+            "default": "openprocessor-admin",
+            "description": "The group whose members become administrators.",
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Oidc Admin Group",
+            "type": "string"
+          },
+          "oidc_allow_http": {
+            "default": false,
+            "description": "Allow a provider on plain http (a provider on this network).",
+            "title": "Oidc Allow Http",
+            "type": "boolean"
+          },
+          "oidc_auto_create": {
+            "default": true,
+            "description": "Create an account for a person the provider signs in the first time.",
+            "title": "Oidc Auto Create",
+            "type": "boolean"
+          },
+          "oidc_button_text": {
+            "default": "Sign in with single sign-on",
+            "description": "The words on the provider button.",
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Oidc Button Text",
+            "type": "string"
+          },
+          "oidc_client_id": {
+            "anyOf": [
+              {
+                "maxLength": 256,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The client id the provider gave.",
+            "title": "Oidc Client Id"
+          },
+          "oidc_issuer": {
+            "anyOf": [
+              {
+                "maxLength": 256,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The provider address; empty is off.",
+            "title": "Oidc Issuer"
+          },
+          "oidc_quota_claim": {
+            "anyOf": [
+              {
+                "maxLength": 256,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The claim that sets a space quota.",
+            "title": "Oidc Quota Claim"
+          },
+          "oidc_role_claim": {
+            "anyOf": [
+              {
+                "maxLength": 256,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The claim that sets a role.",
+            "title": "Oidc Role Claim"
+          },
+          "oidc_scopes": {
+            "default": [
+              "openid",
+              "email",
+              "profile"
+            ],
+            "description": "What the server asks the provider for.",
+            "items": {
+              "maxLength": 256,
+              "minLength": 1,
+              "type": "string"
+            },
+            "minItems": 1,
+            "title": "Oidc Scopes",
+            "type": "array"
+          },
+          "password_min_length": {
+            "default": 8,
+            "description": "The shortest password a person may set, in characters.",
+            "maximum": 64.0,
+            "minimum": 8.0,
+            "title": "Password Min Length",
+            "type": "integer"
+          },
+          "password_sign_in": {
+            "default": true,
+            "description": "Whether people may sign in with a password.",
+            "title": "Password Sign In",
+            "type": "boolean"
+          }
+        },
+        "title": "SignInSettings",
         "type": "object"
       },
       "SingleClassSplitCounts": {
@@ -93191,6 +93769,24 @@
         "title": "VideoRow",
         "type": "object"
       },
+      "VideoSettings": {
+        "additionalProperties": false,
+        "description": "How videos are prepared for playing.",
+        "properties": {
+          "transcode": {
+            "default": "nvenc",
+            "description": "Whether the graphics card prepares video versions.",
+            "enum": [
+              "nvenc",
+              "off"
+            ],
+            "title": "Transcode",
+            "type": "string"
+          }
+        },
+        "title": "VideoSettings",
+        "type": "object"
+      },
       "VideoStageRow": {
         "additionalProperties": false,
         "properties": {
@@ -98940,7 +99536,8 @@
                     "person_link_accepted",
                     "person_link_removed",
                     "device_pairing_approved",
-                    "device_pairing_denied"
+                    "device_pairing_denied",
+                    "server_settings_changed"
                   ],
                   "type": "string"
                 },
@@ -99049,6 +99646,110 @@
           }
         },
         "summary": "Audit Log",
+        "tags": [
+          "Projects",
+          "admin"
+        ]
+      }
+    },
+    "/curation/admin/settings": {
+      "get": {
+        "description": "Every section with its values (the defaults while nothing is saved), the revision to send back, and the\nwords and options the settings screen shows.",
+        "operationId": "get_server_settings_curation_admin_settings_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServerSettingsAnswer"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "project_not_found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Refused (see detail.error)"
+          }
+        },
+        "summary": "Get Server Settings",
+        "tags": [
+          "Projects",
+          "admin"
+        ]
+      },
+      "patch": {
+        "description": "Change the fields sent of the sections named: a field left out keeps its stored value, `null` clears it, and\nthe merged section is validated whole. 409 `revision_conflict` when `expected_revision` is not the stored\nrevision; 422 for a value outside its bounds or a half-set account, naming the field; 500\n`server_settings_unreadable` while a stored section does not validate and the change leaves it so.",
+        "operationId": "patch_server_settings_curation_admin_settings_patch",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ServerSettingsPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServerSettingsAnswer"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "project_not_found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Refused (see detail.error)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Patch Server Settings",
         "tags": [
           "Projects",
           "admin"

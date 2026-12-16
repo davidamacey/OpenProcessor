@@ -231,6 +231,7 @@ AUDIT_KIND_LABELS: Final[dict[str, str]] = {
     'partner_revoked': 'Partner share ended',
     'person_link_accepted': 'Person link accepted',
     'person_link_removed': 'Person link removed',
+    'server_settings_changed': 'Server settings changed',
 }
 
 DEVICE_UNKNOWN: Final[str] = 'Unknown browser'

@@ -100,16 +100,90 @@ RETIRED_STRIPPED_ENV=(
     OP_TRT_WORKSPACE_GB
 )
 
+# Moved into the app (plan 25 section 4.4): each entry is NAME|where it lives now. The upgrade
+# (migrate_retired_env) copies the uncommented value to .install/settings-import.env, which the installer imports
+# into the database after the migrations (python -m src.services.settings_import), and removes the line from .env.
+# A card that moves a setting adds its names here; src/config/retired_env.py then refuses the name.
+RETIRED_MOVED_ENV=()
+
+# Secrets that were environment values: each entry is NAME|secret file under secrets/|the variable that replaces
+# it. The upgrade writes the value to the file (mode 600, never printed) and removes the line from .env.
+RETIRED_SECRET_ENV=()
+
 _retired_env_has() { # FILE NAME: the file assigns NAME (a commented line does not)
     awk -v k="$2" '{ i = index($0, "=") } i > 1 && substr($0, 1, i - 1) == k { f = 1 } END { exit !f }' "$1"
 }
 
+# _retired_env_value FILE NAME: the text after the first = of the line that assigns NAME (the last one wins), as
+# written. Prints it for a redirect: callers never pass a value in an argument.
+_retired_env_value() {
+    awk -v k="$2" '{ i = index($0, "=") } i > 1 && substr($0, 1, i - 1) == k { v = substr($0, i + 1); f = 1 } END { if (f) print v; exit !f }' "$1"
+}
+
+# _retired_env_drop FILE NAME: FILE without the lines that assign NAME.
+_retired_env_drop() {
+    awk -v k="$2" '{ i = index($0, "=") } !(i > 1 && substr($0, 1, i - 1) == k)' "$1" > "$1.n" && mv -f "$1.n" "$1"
+}
+
+# _retired_env_move_value FILE NAME: write NAME=value to the settings import file next to FILE (mode 600). An entry for
+# NAME already there is replaced: after a refused import and a corrected .env, the corrected value is the one to import.
+_retired_env_move_value() {
+    local dir imp
+    dir="$(dirname "$1")/.install"
+    imp="$dir/settings-import.env"
+    (
+        umask 077
+        mkdir -p "$dir"
+        [[ -f "$imp" ]] && _retired_env_drop "$imp" "$2"
+        {
+            printf '%s=' "$2"
+            _retired_env_value "$1" "$2"
+        } >> "$imp"
+    )
+    chmod 600 "$imp"
+}
+
+# _retired_env_move_secret FILE NAME SECRET_FILE: write the value to secrets/SECRET_FILE next to FILE (mode 600,
+# the quotes of the .env syntax removed). Docker Compose reads an env file with more rules than this strips: inline
+# " #" comments, $ interpolation, escapes in double quotes, trimmed unquoted whitespace
+# (https://docs.docker.com/compose/how-tos/environment-variables/variable-interpolation/ and the env_file syntax
+# rules). A value that uses any of them would be written as something Compose never passed, so it is refused, and so
+# is a secret file that holds another value than the .env line: both fail closed, naming the variable, never the value.
+# Returns 1 on a refusal and writes nothing.
+_retired_env_move_secret() {
+    local dir value quoted=0
+    dir="$(dirname "$1")/secrets"
+    value="$(_retired_env_value "$1" "$2")"
+    case "$value" in
+        \"*\" | \'*\')
+            value="${value:1:${#value}-2}"
+            quoted=1
+            ;;
+    esac
+    if [[ "$value" == *[\$\\\"\']* || "$value" == *[[:blank:]]\#* ]] || { ((quoted == 0)) && [[ "$value" == [[:blank:]]* || "$value" == *[[:blank:]] ]]; }; then
+        echo "[ERROR] ${2}: its value in .env uses a character Docker Compose reads specially (\$, a backslash, a quote, ' #' or edge whitespace): write the value Compose reads to secrets/${3}, then delete the line from .env" >&2
+        return 1
+    fi
+    if [[ -s "$dir/$3" ]]; then
+        [[ "$(< "$dir/$3")" == "$value" ]] && return 0
+        echo "[ERROR] ${2}: secrets/${3} already holds another value than the .env line: keep one, then delete the line from .env" >&2
+        return 1
+    fi
+    (
+        umask 077
+        mkdir -p "$(dirname "$dir/$3")"
+        printf '%s' "$value" > "$dir/$3"
+    )
+    chmod 600 "$dir/$3"
+}
+
 # migrate_retired_env FILE [--dry-run] -- the 0.8.0 upgrade of an existing .env: rename the renamed
-# names, delete the stripped ones, keep the old file as FILE.pre-0.8.0 (mode 600, the first one
-# kept). A value already under the new name wins over the old one. A file that needs nothing is not
+# names, delete the stripped ones, move the settings that now live in the app to
+# .install/settings-import.env and the secrets to their files under secrets/ (values never printed), keep the
+# old file as FILE.pre-0.8.0 (mode 600, the first one kept). A value already under the new name wins over the old one. A file that needs nothing is not
 # touched and gets no backup.
 migrate_retired_env() {
-    local file="$1" dry="${2:-}" entry old new name need=0 tmp
+    local file="$1" dry="${2:-}" entry old new name rest need=0 tmp
     [[ -f "$file" ]] || return 0
     for entry in "${RETIRED_RENAMED_ENV[@]}"; do
         _retired_env_has "$file" "${entry%%|*}" && need=1
@@ -117,9 +191,12 @@ migrate_retired_env() {
     for name in "${RETIRED_STRIPPED_ENV[@]}"; do
         _retired_env_has "$file" "$name" && need=1
     done
+    for entry in ${RETIRED_MOVED_ENV[@]+"${RETIRED_MOVED_ENV[@]}"} ${RETIRED_SECRET_ENV[@]+"${RETIRED_SECRET_ENV[@]}"}; do
+        _retired_env_has "$file" "${entry%%|*}" && need=1
+    done
     ((need == 1)) || return 0
     if [[ "$dry" == --dry-run ]]; then
-        echo "DRY: would upgrade ${file}: rename the Triton-era names, remove the retired ones, keep ${file}.pre-0.8.0" >&2
+        echo "DRY: would upgrade ${file}: rename the Triton-era names, remove the retired ones, move the settings that now live in the app and the secrets, keep ${file}.pre-0.8.0" >&2
         return 0
     fi
     if [[ ! -e "${file}.pre-0.8.0" ]]; then
@@ -149,6 +226,24 @@ migrate_retired_env() {
         mv -f "${tmp}.n" "$tmp"
         echo "[INFO] ${file}: removed ${name}, which no longer exists" >&2
     done
+    for entry in ${RETIRED_MOVED_ENV[@]+"${RETIRED_MOVED_ENV[@]}"}; do
+        name="${entry%%|*}"
+        _retired_env_has "$tmp" "$name" || continue
+        _retired_env_move_value "$tmp" "$name"
+        _retired_env_drop "$tmp" "$name"
+        echo "[INFO] ${file}: ${name} now lives in ${entry#*|}; your value is imported" >&2
+    done
+    for entry in ${RETIRED_SECRET_ENV[@]+"${RETIRED_SECRET_ENV[@]}"}; do
+        name="${entry%%|*}"
+        _retired_env_has "$tmp" "$name" || continue
+        rest="${entry#*|}"
+        _retired_env_move_secret "$tmp" "$name" "${rest%%|*}" || {
+            rm -f "$tmp" "${tmp}.n"
+            return 1
+        }
+        _retired_env_drop "$tmp" "$name"
+        echo "[INFO] ${file}: ${name} is now the file secrets/${rest%%|*} (${rest#*|})" >&2
+    done
     mv -f "$tmp" "$file"
 }
 
@@ -173,6 +268,22 @@ refuse_retired_env() {
         fi
         if awk -v k="$name" '{ i = index($0, "=") } i > 1 && substr($0, 1, i - 1) == k { f = 1 } END { exit !f }' "$file"; then
             echo "[ERROR] ${name} was removed: ${entry#*|}; delete the line from ${file}" >&2
+            found=1
+        fi
+    done
+    for entry in ${RETIRED_MOVED_ENV[@]+"${RETIRED_MOVED_ENV[@]}"}; do
+        name="${entry%%|*}"
+        [[ "$skip" == --migratable-ok ]] && continue
+        if _retired_env_has "$file" "$name"; then
+            echo "[ERROR] ${name} now lives in ${entry#*|}: delete the line from ${file}, or run ./openprocessor upgrade, which imports your value" >&2
+            found=1
+        fi
+    done
+    for entry in ${RETIRED_SECRET_ENV[@]+"${RETIRED_SECRET_ENV[@]}"}; do
+        name="${entry%%|*}"
+        [[ "$skip" == --migratable-ok ]] && continue
+        if _retired_env_has "$file" "$name"; then
+            echo "[ERROR] ${name} is now a secret file (${entry#*|}): delete the line from ${file}, or run ./openprocessor upgrade" >&2
             found=1
         fi
     done

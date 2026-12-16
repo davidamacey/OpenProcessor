@@ -68,6 +68,8 @@ ErrorCode = Literal[
     'model_name_reserved',
     'internal_isolation_error',
     'revision_conflict',
+    # the stored server settings do not validate; a change to the broken section repairs them
+    'server_settings_unreadable',
     # a stored ingest profile an older release wrote that this one cannot read
     'ingest_profile_invalid',
     # the library's metadata edits

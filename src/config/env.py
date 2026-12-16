@@ -22,6 +22,8 @@ class EnvError(ValueError):
     def __init__(self, name: str, value: str, why: str):
         super().__init__(f'environment variable {name}={value!r}: {why}')
         self.name = name
+        self.why = why
+        """What is wrong, without the value."""
 
 
 def env_raw(name: str) -> str | None:
@@ -71,6 +73,14 @@ def env_int(
     raw = env_optional_str(name)
     if raw is None:
         return default
+    return parse_int(name, raw, minimum=minimum, maximum=maximum)
+
+
+def parse_int(
+    name: str, raw: str, *, minimum: int | None = None, maximum: int | None = None
+) -> int:
+    """``raw`` (already stripped) read as :func:`env_int` reads a set variable, for a value that is not in the
+    environment (the upgrade's import of a moved setting)."""
     try:
         value = int(raw)
     except ValueError:
@@ -103,6 +113,11 @@ def env_bool(name: str, default: bool = False) -> bool:
     raw = env_optional_str(name)
     if raw is None:
         return default
+    return parse_bool(name, raw)
+
+
+def parse_bool(name: str, raw: str) -> bool:
+    """``raw`` (already stripped) read as :func:`env_bool` reads a set variable."""
     lowered = raw.lower()
     if lowered in TRUE_VALUES:
         return True
