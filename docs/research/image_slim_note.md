@@ -530,7 +530,7 @@ asks for included).
 | celery[redis] 5.7.0, kombu 5.7.0, billiard 4.3.2, redis 8.2.0 | R | keep (runtime) | `src/tasks`, `src/clients/task_queue.py`; billiard required by celery |
 | asgi-correlation-id 5.0.1 | R | keep (runtime) | `src/app/factory.py` |
 | flower 2.2.0 | R | keep (runtime) | compose service `flower` |
-| cryptography 50.0.2 | R | keep (runtime) | `src/services/library/calendar/secrets.py` |
+| cryptography 50.0.2 | R | keep (runtime) | `src/services/library/calendar/client_keys.py` |
 | google-auth 2.63.1, google-auth-oauthlib 1.5.0, oauthlib 4.0.1 | R | keep (runtime) | `google_api.py` |
 | holidays 0.109 | R | keep (runtime) | `src/domain/holidays.py` |
 | icalendar 7.3.2, recurring-ical-events 3.8.2 | R | keep (runtime) | `src/services/library/calendar/ics.py`, `caldav.py` |

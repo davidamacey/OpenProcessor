@@ -19,10 +19,10 @@ from src.db.repos import library_calendar as repo, library_calendar_ics as ics_r
 from src.db.session import project_tx
 from src.services.library import settings
 from src.services.library.calendar import (
+    client_keys as calendar_keys,
     ics,
     ics_fetch,
     matching,
-    secrets as calendar_secrets,
     sources,
 )
 from src.services.library.calendar.accounts import to_wire
@@ -128,8 +128,8 @@ async def add_link(session: AsyncSession, project: uuid.UUID, url: str) -> Calen
     except ics_fetch.FetchError as exc:
         raise _refused(exc.code, str(exc)) from exc
     try:
-        sealed = await asyncio.to_thread(calendar_secrets.seal, checked.url)
-    except calendar_secrets.TokenKeyError as exc:
+        sealed = await asyncio.to_thread(calendar_keys.seal, checked.url)
+    except calendar_keys.TokenKeyError as exc:
         raise rejection(
             503,
             'calendar_secrets_unavailable',

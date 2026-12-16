@@ -10,4 +10,3 @@ frontend/e2e/stubbed/library/people_stub.py	1	suppressions recorded when the rat
 frontend/e2e/stubbed/sharing/sharing_stub.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
 src/clients/exiftool_client.py	1	PyExifTool types _process as always set; its own run clears it the same way (third-party typing)
 src/db/migrations/vector_owner.py	1	released revisions 0054 and 0057 import this module; a released revision and every module it imports never change (scripts/db/released_revisions.py)
-src/services/library/calendar/secrets.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower

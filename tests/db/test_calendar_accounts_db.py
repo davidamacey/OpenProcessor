@@ -26,9 +26,9 @@ from src.db.session import async_session_factory, project_tx
 from src.domain.calendar_remote import RemoteCalendar
 from src.services.library.calendar import (
     accounts,
+    client_keys as calendar_keys,
     google_api,
     google_sync,
-    secrets as calendar_secrets,
 )
 
 
@@ -56,7 +56,7 @@ def key(tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
 
 def _account(w: PeopleWorld, name: str) -> tuple[int, uuid.UUID]:
     """An account with two calendars, three entries each and one match per entry."""
-    sealed = calendar_secrets.seal(REFRESH)
+    sealed = calendar_keys.seal(REFRESH)
 
     async def make(session: Any) -> tuple[int, uuid.UUID]:
         row = await repo.upsert_google_account(
