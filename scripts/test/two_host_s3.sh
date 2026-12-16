@@ -30,14 +30,15 @@ B_DIR="${ROOT}/b"
 A_PORT_BASE=4700
 A_API_PORT=$((A_PORT_BASE + 3))
 SAMPLE_DIR="${OP_S3_DATA_DIR:-${REPO}/data/samples/coco_car_wheel}"
-SAMPLE_IN_CONTAINER=/data/source/coco_car_wheel
+SAMPLE_IN_CONTAINER="/data/source/$(basename "$SAMPLE_DIR")"
 BUCKET=openprocessor
 S3_ENDPOINT=http://s3-local:9000
 B_SERVICES=(jobs-worker curation-detection-worker curation-auto-label-worker cluster-worker model-export-worker curation-trainer)
 READY_TIMEOUT_S=600
+MARKER=.two_host_s3_run
 
 STEPS=(
-    "preflight: docker, GPUs 0 and 2 visible, ports ${A_PORT_BASE}-$((A_PORT_BASE + 20)) free, neither project exists"
+    "preflight: docker, GPUs 0 and 2 visible, neither project exists, the sample photos exist"
     "install A with a local store: setup-openprocessor.sh --dir ${A_DIR} --project ${A_PROJECT} --storage local, frame engine on GPU 2, not started"
     "start A's services (postgres, valkey, db-migrate, api, frame-engine) and wait for the API"
     "ingest 20 public COCO photos on A (their originals are files of A's local store)"
@@ -120,9 +121,11 @@ step_preflight() {
 
 step_install_a() {
     mkdir -p "$ROOT"
+    : > "${ROOT}/${MARKER}"
     # shellcheck disable=SC2086
     "${REPO}/setup-openprocessor.sh" --unattended --dir "$A_DIR" --project "$A_PROJECT" --storage local \
-        --tiers core,curation,trainer --port-base "$A_PORT_BASE" --data-dir "${A_DIR}/data" --no-start \
+        --tiers core,curation,trainer --port-base "$A_PORT_BASE" --data-dir "${A_DIR}/data" \
+        --source-root "$(dirname "$SAMPLE_DIR")" --no-start \
         ${OP_TWO_HOST_INSTALL_ARGS:-}
     env_put "${A_DIR}/.env" FRAME_ENGINE_GPU_ID 2
     env_put "${A_DIR}/.env" API_GPU_ID 2
@@ -154,6 +157,11 @@ step_move() {
     OP_ALLOW_HTTP_STORAGE=1 "${A_DIR}/openprocessor" storage move --to "s3://${BUCKET}" --storage-endpoint "$S3_ENDPOINT" \
         --storage-access-key-id-file "${secrets}/storage_s3/access_key_id" \
         --storage-secret-key-file "${secrets}/storage_s3/secret_access_key" --yes
+    # The endpoint is A's own bucket server, so the installer reads A as `local-s3`: its profile must start with A.
+    case ",$(env_get "${A_DIR}/.env" COMPOSE_PROFILES)," in
+        *,s3local,*) ;;
+        *) env_put "${A_DIR}/.env" COMPOSE_PROFILES "$(env_get "${A_DIR}/.env" COMPOSE_PROFILES),s3local" ;;
+    esac
     stop_a_workers
 }
 
@@ -171,7 +179,7 @@ stop_a_workers() {
 }
 
 step_bring_up_b() {
-    mkdir -p "$B_DIR"/{data,models}
+    mkdir -p "$B_DIR"/{data/store,models}
     mkdir -p "${B_DIR}/deploy"
     cp -a "${A_DIR}/docker-compose.yml" "${B_DIR}/"
     cp -a "${A_DIR}/deploy/compose" "${B_DIR}/deploy/"
@@ -215,7 +223,11 @@ step_application() {
 step_down() {
     [[ ! -f "${B_DIR}/.env" ]] || dc_b down -v --remove-orphans || true
     [[ ! -f "${A_DIR}/.env" ]] || dc_a --profile s3local down -v --remove-orphans || true
-    rm -rf "$ROOT"
+    # OP_S3_ROOT comes from the environment: only a folder this script made (it holds the marker) or the default is removed.
+    if [[ -d "$ROOT" ]]; then
+        [[ "$ROOT" == "${REPO}/.claude/tmp/"* || -f "${ROOT}/${MARKER}" ]] || die "refusing to remove ${ROOT}: it is not under ${REPO}/.claude/tmp/ and holds no ${MARKER}"
+        rm -rf "$ROOT"
+    fi
 }
 
 run_all() {

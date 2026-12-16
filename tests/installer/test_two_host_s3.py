@@ -57,3 +57,37 @@ def test_the_workers_of_host_b_are_services_and_the_overlay_covers_each() -> Non
         assert re.search(rf'^  {worker}: \*own-volumes-only$', overlay, re.MULTILINE), worker
     assert '!override' in overlay
     assert 'external: true' in overlay
+
+
+def _down(root, script=SCRIPT):
+    return subprocess.run(
+        [str(script), '--down'],
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        env={'PATH': '/usr/bin:/bin', 'OP_S3_ROOT': str(root)},
+    )
+
+
+def test_down_refuses_a_folder_the_script_did_not_make(tmp_path) -> None:
+    root = tmp_path / 'precious'
+    root.mkdir()
+    (root / 'file').write_text('keep')
+
+    done = _down(root)
+
+    assert done.returncode == 1
+    assert 'refusing to remove' in done.stderr
+    assert (root / 'file').exists()
+
+
+def test_down_removes_a_folder_that_holds_the_run_marker(tmp_path) -> None:
+    root = tmp_path / 'run'
+    root.mkdir()
+    (root / '.two_host_s3_run').write_text('')
+
+    done = _down(root)
+
+    assert done.returncode == 0, done.stderr
+    assert not root.exists()
