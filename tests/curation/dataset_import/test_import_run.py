@@ -240,8 +240,9 @@ async def test_freeze_test_split_marks_holdout_and_leaves_current_untouched(
     tmp_path: Path, monkeypatch
 ) -> None:
     from src.config.project_context import current_project_id
-    from src.db.repos.records import current_holdout_freeze, list_holdout_freezes
+    from src.db.repos.records import current_holdout_freeze
     from src.db.session import async_session_factory, project_tx
+    from tests.records._holdout_rows import list_holdout_freezes
 
     h = Harness(tmp_path, monkeypatch)
     h.registry.add('car')

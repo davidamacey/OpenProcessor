@@ -1,0 +1,2 @@
+# Lane v8-t-helpers-out (plan 27 T6): test-only helpers leave the product code.
+tests/db/test_records_site_plans.py::test_the_freeze_history_is_the_newest_page_of_the_key	gone: list_holdout_freezes is no longer product code and its statement is no longer run by the product; the helper tests/records/_holdout_rows.py keeps the read for tests

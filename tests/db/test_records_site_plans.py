@@ -67,15 +67,6 @@ def test_the_current_freeze_is_read_by_its_unique_index(world) -> None:
     _no_scan(plans, 'holdout_freezes')
 
 
-def test_the_freeze_history_is_the_newest_page_of_the_key(world) -> None:
-    conn, project = world
-    found, plans = run_real(
-        conn, project, lambda s: records.list_holdout_freezes(s, project, limit=50)
-    )
-    assert len(found) == 50
-    reads_by_index(plans[0], 'holdout_freezes')
-
-
 def test_a_freeze_locks_the_project_demotes_the_current_and_inserts(world) -> None:
     conn, project = world
     found, plans = run_real(

@@ -48,8 +48,8 @@ def test_builtin_backends_are_generic() -> None:
     import sys
 
     code = (
-        'from scripts.curation.bakeoff.backends import registry; '
-        'print(",".join(sorted(registry.registered_backends())))'
+        'from tests.curation.bakeoff_harness._registry_names import registered_backends; '
+        'print(",".join(registered_backends()))'
     )
     proc = subprocess.run(
         [sys.executable, '-c', code], cwd=REPO_ROOT, capture_output=True, text=True, check=False

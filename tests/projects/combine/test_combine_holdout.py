@@ -58,8 +58,8 @@ def _held_out(world: RecordWorld, slug: str) -> set[str]:
 
 
 async def _freezes(target: ProjectRecord) -> list[Any]:
-    from src.db.repos.records import list_holdout_freezes
     from src.db.session import async_session_factory, project_tx
+    from tests.records._holdout_rows import list_holdout_freezes
 
     assert target.id is not None
     async with async_session_factory()() as session, project_tx(session, target.id):
