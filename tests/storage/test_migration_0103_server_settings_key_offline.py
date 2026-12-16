@@ -52,9 +52,9 @@ def _list(sql: str, table: str) -> list[str]:
     return re.findall(r"'(\w+)'", found.group(1))
 
 
-def test_the_revision_follows_0102_and_is_the_head() -> None:
+def test_the_revision_follows_0102_and_is_in_the_chain() -> None:
     module = importlib.import_module(MODULE)
-    assert module.revision == '0103_server_settings_key' == HEAD
+    assert module.revision == '0103_server_settings_key'
     assert len(module.revision) <= 32, 'alembic_version.version_num is VARCHAR(32)'
     assert module.down_revision == '0102_photo_machine_captions'
     named = {

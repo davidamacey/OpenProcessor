@@ -5,4 +5,4 @@ from __future__ import annotations
 from typing import Final
 
 
-HEAD: Final = '0103_server_settings_key'
+HEAD: Final = '0104_project_features'

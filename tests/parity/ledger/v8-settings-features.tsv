@@ -1,0 +1,2 @@
+# Lane v8-settings-features (plan 25 card E8): 0104 is the head now, so the 0103 test no longer says it is.
+tests/storage/test_migration_0103_server_settings_key_offline.py::test_the_revision_follows_0102_and_is_the_head	python: tests/storage/test_migration_0103_server_settings_key_offline.py::test_the_revision_follows_0102_and_is_in_the_chain

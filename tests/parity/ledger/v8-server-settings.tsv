@@ -1,4 +1,4 @@
 # Lane v8-server-settings (plan 25 card E2): renamed tests of the server settings model and the 0103 migration (0103 follows 0102). The 0100 test rename is the captions lane's row.
 tests/server_settings/test_model.py::test_the_stored_document_is_sparse_and_a_named_section_replaces_whole	python: tests/server_settings/test_model.py::test_the_stored_document_is_sparse_and_a_named_section_merges_field_by_field
 tests/server_settings/test_model.py::test_merging_refuses_a_stored_document_it_cannot_read_and_an_unknown_section	python: tests/server_settings/test_model.py::test_a_document_that_still_cannot_be_read_after_the_change_is_refused
-tests/storage/test_migration_0103_server_settings_key_offline.py::test_the_revision_follows_0101_and_is_the_head	python: tests/storage/test_migration_0103_server_settings_key_offline.py::test_the_revision_follows_0102_and_is_the_head
+tests/storage/test_migration_0103_server_settings_key_offline.py::test_the_revision_follows_0101_and_is_the_head	python: tests/storage/test_migration_0103_server_settings_key_offline.py::test_the_revision_follows_0102_and_is_in_the_chain

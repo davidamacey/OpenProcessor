@@ -46,6 +46,7 @@ SETTINGS_COLUMNS = (
     'library',
     'processing',
     'video_processing',
+    'features',
 )
 
 
@@ -66,6 +67,7 @@ class SettingsRow:
     updated_by: str
     updated_by_user_key: int | None = None
     video_processing: dict[str, Any] | None = None
+    features: dict[str, Any] | None = None
 
 
 @dataclass(frozen=True)
@@ -116,6 +118,7 @@ def _settings_row(row: ProjectSettings) -> SettingsRow:
         row.updated_by,
         row.updated_by_user_key,
         row.video_processing,
+        row.features,
     )
 
 
