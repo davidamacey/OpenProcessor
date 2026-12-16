@@ -7,13 +7,15 @@
 # SHA-256, and only then prints the lines of the switch (`ENV NAME=value`, then `STATE NAME=value`). This half
 # stops the stack first (a writer would add files the copy never sees), writes the bucket's key files and the
 # `.env` lines after a clean verify, and starts the stack again. The installer keeps no storage record besides
-# `.env` (storage_installed_mode in setup-openprocessor.sh reads OP_STORAGE_URL and its companions there), so the
-# installer agrees with a move as soon as `.env` does. The old folder is never touched.
+# `.env` (storage_installed_mode in setup-openprocessor.sh reads OP_STORAGE_URL and its companions there); the same
+# values go to `.install/managed.env`, as the installer's env_set does, and both roll back together. Ctrl-C during
+# the copy leaves the stack stopped and `.env` unchanged: run the same command again, it resumes. The old folder
+# is never touched. The switch is one way: the installer refuses a bucket back to a folder.
 # Sourced by `openprocessor` (dc, dc_py_run, _env_value, _vlm_env_set and log_* come from there).
 
 _STORAGE_USAGE="usage: openprocessor storage move --to s3://<bucket> [--storage-endpoint URL] [--storage-region REGION]
                                    [--storage-access-key-id-file PATH --storage-secret-key-file PATH] [--dry-run] [--yes]
-  without --yes the command counts the local files and changes nothing; --dry-run also checks the bucket"
+  without --yes the command counts the local files and checks the bucket, and changes nothing (--dry-run exits 0, the plain run exits 2)"
 
 # The key files are mounted here inside the one-off container (read-only), never passed through argv.
 _STORAGE_KEY_MOUNT=/run/storage_move
@@ -77,7 +79,8 @@ _storage_old_folder() {
 # _storage_apply LINES...: the switch. Key files first (the services read them when they start), then every
 # `ENV NAME=value` line into .env. A failing .env write puts the old values back. The `STATE` lines of the Python
 # half repeat the same values for the installer's state; there is nothing more to write (see the header), so a
-# STATE line that differs from its ENV line stops the switch.
+# STATE line that differs from its ENV line stops the switch. The values go to `.env` and to the installer's
+# `.install/managed.env` (where it keeps what it wrote), and both are put back together.
 _storage_apply() {
     local keyid="$1" secret="$2" out="$3" line name value
     local -a names=() values=() olds=()
@@ -101,7 +104,7 @@ _storage_apply() {
     ((${#names[@]} > 0)) || {
         log_error "the move printed no switch line; nothing was changed"; return 1
     }
-    local i
+    local i managed="${PROJECT_DIR}/.install/managed.env"
     for i in "${!names[@]}"; do
         [[ "${state[${names[$i]}]-<none>}" == "${values[$i]}" ]] || {
             log_error "the install state line of ${names[$i]} differs from its .env line; nothing was changed"; return 1
@@ -114,13 +117,19 @@ _storage_apply() {
             }
     fi
     for i in "${!names[@]}"; do
-        _vlm_env_set "${names[$i]}" "${values[$i]}" || {
+        _storage_set_both "$managed" "${names[$i]}" "${values[$i]}" || {
             local j
-            for ((j = 0; j < i; j++)); do _vlm_env_set "${names[$j]}" "${olds[$j]}" || true; done
+            for ((j = 0; j < i; j++)); do _storage_set_both "$managed" "${names[$j]}" "${olds[$j]}" || true; done
             log_error "could not write ${PROJECT_DIR}/.env; the lines already written were put back"
             return 1
         }
     done
+}
+
+# _storage_set_both MANAGED NAME VALUE: .env, and the installer's managed.env when the install has one
+_storage_set_both() {
+    _vlm_env_set "$2" "$3" || return 1
+    [[ ! -f "$1" ]] || _vlm_env_set "$2" "$3" "$1"
 }
 
 _storage_move() {
@@ -164,6 +173,13 @@ _storage_move() {
         log_error "--dry-run and --yes cannot go together"; return 2
     fi
     if [[ -n "$keyid" ]]; then
+        # Absolute, because the run changes into the project folder; ':' and ',' would break a -v mount.
+        keyid="$(realpath -e -- "$keyid" 2> /dev/null)" && secret="$(realpath -e -- "$secret" 2> /dev/null)" || {
+            log_error "a key file was not found"; return 2
+        }
+        [[ "${keyid}${secret}" != *[:,]* ]] || {
+            log_error "a key file path may not contain ':' or ','"; return 2
+        }
         _storage_key_file_ok "$keyid" "--storage-access-key-id-file" && _storage_key_file_ok "$secret" "--storage-secret-key-file" || return 2
     fi
     _storage_http_consent "$endpoint" || return 2
@@ -192,14 +208,19 @@ _storage_move() {
         return
     fi
 
-    local was_up=0 rc=0 out
+    local was_up=0 rc=0 out=''
     [[ -z "$(dc ps --status running -q "$(compose_python_service "$PROJECT_DIR")" 2> /dev/null)" ]] || was_up=1
     log_step "Stopping the stack so no file is written while the store is copied..."
     dc stop || {
         log_error "the stack could not be stopped; nothing was moved"; return 1
     }
-    out="$(dc_py_run "$PROJECT_DIR" ${mounts[@]+"${mounts[@]}"} -- python -m scripts.storage.move "${args[@]}" --yes)" || rc=$?
-    printf '%s\n' "$out" | grep -vE '^(ENV|STATE) ' || true
+    if [[ -n "$(docker ps -q --filter "label=com.docker.compose.project=${OP_PROJECT}" 2> /dev/null)" ]]; then
+        log_error "a container of this install is still running (a one-off command or a service outside the profiles); stop it, then run the move again. Nothing was moved."
+        rc=1
+    else
+        out="$(dc_py_run "$PROJECT_DIR" ${mounts[@]+"${mounts[@]}"} -- python -m scripts.storage.move "${args[@]}" --yes)" || rc=$?
+    fi
+    printf '%s\n' "${out-}" | grep -vE '^(ENV|STATE) ' || true
     if ((rc == 0)); then
         _storage_apply "$keyid" "$secret" "$out" || rc=1
     fi

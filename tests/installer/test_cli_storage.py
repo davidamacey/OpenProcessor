@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 import test_cli_project
-from installer_harness import REPO_ROOT
+from installer_harness import PROJECT, REPO_ROOT
 from test_cli_project import cli
 
 
@@ -211,7 +211,9 @@ def test_a_failed_move_writes_no_key_file(shimmed: Shimmed, inst: Path, tmp_path
     key_id, secret = _keys(tmp_path)
     _answer(shimmed, lines=(), rc=1)
     written = inst / 'secrets' / 'storage_s3' / 'access_key_id'
-    before = written.read_text() if written.exists() else None
+    written.parent.mkdir(parents=True, exist_ok=True)
+    written.write_text('the-old-key')
+    before = 'the-old-key'
 
     done = cli(
         shimmed,
@@ -225,7 +227,7 @@ def test_a_failed_move_writes_no_key_file(shimmed: Shimmed, inst: Path, tmp_path
     )
 
     assert done.returncode == 1
-    assert (written.read_text() if written.exists() else None) == before
+    assert written.read_text() == before
 
 
 @pytest.mark.parametrize(
@@ -303,3 +305,87 @@ def test_the_storage_lib_ships_in_the_release_and_is_dispatched() -> None:
 
 def test_the_python_half_is_in_the_api_image() -> None:
     assert 'COPY --chown=appuser:appuser scripts/storage/' in (REPO_ROOT / 'Dockerfile').read_text()
+
+
+def test_the_switch_is_also_written_to_the_installers_managed_env(
+    shimmed: Shimmed, inst: Path
+) -> None:
+    _answer(shimmed)
+    managed = inst / '.install' / 'managed.env'
+    managed.parent.mkdir(exist_ok=True)
+    managed.write_text('OP_STORAGE_URL=file:///data/store\n')
+
+    done = cli(shimmed, inst, *MOVE, '--yes')
+
+    assert done.returncode == 0, done.stderr
+    text = managed.read_text()
+    assert 'OP_STORAGE_URL=s3://photos\n' in text
+    assert 'OP_STORAGE_S3_REGION=eu-west-1\n' in text
+
+
+def test_a_container_still_running_after_the_stop_refuses_the_move(
+    shimmed: Shimmed, inst: Path
+) -> None:
+    # A one-off `compose run` (a purge, a backup) is not stopped by `compose stop`.
+    _answer(shimmed)
+    shimmed.flag('api_container')
+    shimmed.flag('api-py_container')
+    shimmed.containers([(PROJECT, str(inst), f'{PROJECT}-run-1', '', 'faces')])
+    before = _env(inst)
+
+    done = cli(shimmed, inst, *MOVE, '--yes')
+
+    assert done.returncode == 1
+    calls = _calls(shimmed)
+    assert not any('scripts.storage.move' in c for c in calls)
+    assert any(' up ' in c for c in calls)
+    assert _env(inst) == before
+    assert 'still running' in done.stdout + done.stderr
+
+
+def test_a_relative_key_file_path_is_mounted_by_its_absolute_path(
+    shimmed: Shimmed, inst: Path
+) -> None:
+    key_id, secret = _keys(shimmed.root)
+    _answer(shimmed)
+
+    done = cli(
+        shimmed,
+        inst,
+        *MOVE,
+        '--storage-access-key-id-file',
+        key_id.name,
+        '--storage-secret-key-file',
+        secret.name,
+        '--yes',
+    )
+
+    assert done.returncode == 0, done.stderr
+    calls = _calls(shimmed)
+    run = calls[_index(calls, 'scripts.storage.move')]
+    assert f'-v {key_id.resolve()}:/run/storage_move/access_key_id:ro' in run
+    assert (inst / 'secrets' / 'storage_s3' / 'access_key_id').read_text() == KEY_ID
+
+
+@pytest.mark.parametrize('bad', ['a:b', 'a,b'])
+def test_a_key_file_path_with_a_mount_separator_is_refused(
+    shimmed: Shimmed, inst: Path, tmp_path: Path, bad: str
+) -> None:
+    _answer(shimmed)
+    folder = tmp_path / bad
+    folder.mkdir()
+    key_id, secret = _keys(folder)
+
+    done = cli(
+        shimmed,
+        inst,
+        *MOVE,
+        '--storage-access-key-id-file',
+        str(key_id),
+        '--storage-secret-key-file',
+        str(secret),
+        '--yes',
+    )
+
+    assert done.returncode == 2
+    assert _calls(shimmed) == []
