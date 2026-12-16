@@ -111,7 +111,17 @@ RETIRED_STRIPPED_ENV=(
 # (migrate_retired_env) copies the uncommented value to .install/settings-import.env, which the installer imports
 # into the database after the migrations (python -m src.services.settings_import), and removes the line from .env.
 # A card that moves a setting adds its names here; src/config/retired_env.py then refuses the name.
-RETIRED_MOVED_ENV=()
+RETIRED_MOVED_ENV=(
+    "OP_SMTP_HOST|Settings > Server settings > Email"
+    "OP_SMTP_PORT|Settings > Server settings > Email"
+    "OP_SMTP_SECURITY|Settings > Server settings > Email"
+    "OP_SMTP_USERNAME|Settings > Server settings > Email"
+    "OP_SMTP_FROM|Settings > Server settings > Email"
+    "OP_PHONE_HINTS|Settings > Server settings > Phones"
+    "OP_PHONE_TITLE_DRAFTS|Settings > Server settings > Phones"
+    "OP_MEDIA_TRANSCODE|Settings > Server settings > Videos"
+    "OP_EXPORT_KEEP_LAST|Settings > Server settings > Exports"
+)
 
 # Secrets that were environment values: each entry is NAME|secret file under secrets/|the variable that replaces
 # it. The upgrade writes the value to the file (mode 600, never printed) and removes the line from .env.

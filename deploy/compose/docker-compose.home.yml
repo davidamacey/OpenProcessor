@@ -128,11 +128,6 @@ services:
       OP_LIBRARY_SECRETS_DIR: ${OP_LIBRARY_SECRETS_DIR:-}
       OP_TIERS: ${OP_TIERS:-}
       OP_CROPWRIGHT_PORT: ${OP_CROPWRIGHT_PORT:-5184}
-      OP_SMTP_HOST: ${OP_SMTP_HOST:-}
-      OP_SMTP_PORT: ${OP_SMTP_PORT:-}
-      OP_SMTP_SECURITY: ${OP_SMTP_SECURITY:-}
-      OP_SMTP_USERNAME: ${OP_SMTP_USERNAME:-}
-      OP_SMTP_FROM: ${OP_SMTP_FROM:-}
       OP_SMTP_PASSWORD_FILE: /run/secrets/op_smtp/password
       OP_STORAGE_S3_PUBLIC_ENDPOINT: ${OP_STORAGE_S3_PUBLIC_ENDPOINT:-}
       OP_STORAGE_SCRATCH_ROOT: /var/lib/openprocessor/scratch
@@ -173,7 +168,6 @@ services:
       NVIDIA_DRIVER_CAPABILITIES: compute,video,utility
       CUDA_CACHE_PATH: /home/appuser/.nv/ComputeCache
       CUDA_CACHE_MAXSIZE: "1073741824"
-      OP_MEDIA_TRANSCODE: ${OP_MEDIA_TRANSCODE:-nvenc}
       OP_MEDIA_CACHE_MAX_GB: ${OP_MEDIA_CACHE_MAX_GB:-50}
     volumes:
       # The app's secrets only. The owner and superuser passwords and the backup repository stay in

@@ -145,6 +145,22 @@ RETIRED_ENV: dict[str, str] = {
     'OP_INGEST_PRIMARY_IDENTITY_TEXT': 'OP_INGEST_PRIMARY_PLATE_TEXT',
     'OP_INGEST_SECONDARY_IDENTITY_TEXT': 'OP_INGEST_SECONDARY_PLATE_TEXT',
     'OP_REGION_DETECTION_IDENTITY_TEXT': 'OP_REGION_DETECTION_PLATE_TEXT',
+    # Settings that moved into the app (plan 25 section 4.4): the upgrade imports each value into the server
+    # settings, so a leftover name in .env says where to set it now.
+    **dict.fromkeys(
+        ('OP_SMTP_HOST', 'OP_SMTP_PORT', 'OP_SMTP_SECURITY', 'OP_SMTP_USERNAME', 'OP_SMTP_FROM'),
+        f'{_REMOVED} set it in Settings > Server settings > Email; the upgrade imported your value',
+    ),
+    **dict.fromkeys(
+        ('OP_PHONE_HINTS', 'OP_PHONE_TITLE_DRAFTS'),
+        f'{_REMOVED} set it in Settings > Server settings > Phones; the upgrade imported your value',
+    ),
+    'OP_MEDIA_TRANSCODE': (
+        f'{_REMOVED} set it in Settings > Server settings > Videos; the upgrade imported your value'
+    ),
+    'OP_EXPORT_KEEP_LAST': (
+        f'{_REMOVED} set it in Settings > Server settings > Exports; the upgrade imported your value'
+    ),
     # The video tracker is one profile file: its class groups, each group's tracker settings and rules.
     **dict.fromkeys(
         ('OP_VIDEO_TRACKER', 'OP_VIDEO_TRACKER_FEATURE_LEVEL', 'OP_VIDEO_FACE_TRACKING'),

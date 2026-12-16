@@ -11,6 +11,7 @@ import pytest
 
 from src.db.repos import server_settings as repo
 from src.db.repos.config_base import RevisionConflictError
+from src.services.server_settings.model import ServerSettings
 from src.services.settings_import import importer
 from src.services.settings_import.registry import ServerField, handlers as registered
 
@@ -72,8 +73,66 @@ def _run(values: dict[str, str]) -> importer.Report:
     return importer.import_values(SESSION, values, handlers=HANDLE)
 
 
-def test_the_registry_holds_no_handler_until_a_card_adds_one() -> None:
-    assert registered() == {}
+NINE = {
+    'OP_SMTP_HOST': ('email', 'host', 'mail.example.test'),
+    'OP_SMTP_PORT': ('email', 'port', 2525),
+    'OP_SMTP_SECURITY': ('email', 'security', 'tls'),
+    'OP_SMTP_USERNAME': ('email', 'username', 'robot'),
+    'OP_SMTP_FROM': ('email', 'sender', 'photos@example.test'),
+    'OP_PHONE_HINTS': ('phones', 'hints', False),
+    'OP_PHONE_TITLE_DRAFTS': ('phones', 'title_drafts', False),
+    'OP_MEDIA_TRANSCODE': ('videos', 'transcode', 'off'),
+    'OP_EXPORT_KEEP_LAST': ('exports', 'keep_last', 3),
+}
+RAW = {
+    'OP_SMTP_HOST': 'mail.example.test',
+    'OP_SMTP_PORT': '2525',
+    'OP_SMTP_SECURITY': 'TLS',
+    'OP_SMTP_USERNAME': 'robot',
+    'OP_SMTP_FROM': 'photos@example.test',
+    'OP_PHONE_HINTS': 'false',
+    'OP_PHONE_TITLE_DRAFTS': 'no',
+    'OP_MEDIA_TRANSCODE': 'Off',
+    'OP_EXPORT_KEEP_LAST': '3',
+}
+
+
+def test_the_email_phone_video_and_export_names_are_registered_with_their_fields() -> None:
+    assert {n: (h.section, h.field) for n, h in registered().items()} == {
+        n: (section, field) for n, (section, field, _v) in NINE.items()
+    }
+
+
+def test_the_importer_carries_each_of_the_nine_values_of_the_server_settings(row: Row) -> None:
+    report = importer.import_values(SESSION, RAW)
+    assert sorted(report.imported) == sorted(NINE)
+    assert report.unhandled == []
+    (written,) = row.writes
+    for section, field, expected in NINE.values():
+        assert written[section][field] == expected
+    assert ServerSettings.from_document(written).email.port == 2525
+
+
+def test_a_value_set_in_the_app_is_kept_over_the_one_in_the_old_file(row: Row) -> None:
+    row.stored = repo.Stored({'videos': {'transcode': 'nvenc'}}, 3)
+    report = importer.import_values(SESSION, {'OP_MEDIA_TRANSCODE': 'off'})
+    assert report.kept == ['OP_MEDIA_TRANSCODE']
+    assert row.writes == []
+
+
+@pytest.mark.parametrize(
+    ('name', 'raw'),
+    [('OP_SMTP_SECURITY', 'ssl'), ('OP_MEDIA_TRANSCODE', 'cpu'), ('OP_SMTP_PORT', '70000')],
+)
+def test_a_value_the_start_refused_is_refused_by_the_import_naming_the_variable(
+    row: Row, name: str, raw: str
+) -> None:
+    values = {'OP_SMTP_HOST': 'mail.example.test', 'OP_SMTP_FROM': 'a@b.test', name: raw}
+    with pytest.raises(importer.ImportRefusedError) as refused:
+        importer.import_values(SESSION, values)
+    assert refused.value.problems[0][0] == (name,)
+    assert raw not in str(refused.value)
+    assert row.writes == []
 
 
 def test_names_of_one_section_land_in_one_write_checked_by_the_field_models(row: Row) -> None:

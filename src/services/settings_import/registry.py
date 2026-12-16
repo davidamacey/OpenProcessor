@@ -1,7 +1,7 @@
 """Which names the import knows and where each one lands.
 
 A moved setting (``RETIRED_MOVED_ENV`` of ``scripts/lib/retired_env.sh``) gets one entry here in the card that moves
-it. This card registers none. An entry names the section and the field of the server settings the value lands in;
+it. An entry names the section and the field of the server settings the value lands in;
 the value is checked by the field's own model (:mod:`src.schemas.curation.admin_settings`), the one definition of its
 type and bounds, so a value the environment reader would have refused is refused here too. A name that needs more
 than the string (a list the environment wrote with spaces) gives ``parse``.
@@ -62,7 +62,22 @@ def _types(annotation: Any) -> tuple[Any, ...]:
     return get_args(annotation) or (annotation,)
 
 
+def _choice(raw: str) -> str:
+    """A choice written in any case (the environment reader compared them without case)."""
+    return raw.strip().lower()
+
+
 def handlers() -> dict[str, Handler]:
     """Every registered name, built fresh on each call (a card adds its lines to the literal, no module holds a
     mutable table)."""
-    return {}
+    return {
+        'OP_SMTP_HOST': ServerField('email', 'host'),
+        'OP_SMTP_PORT': ServerField('email', 'port'),
+        'OP_SMTP_SECURITY': ServerField('email', 'security', _choice),
+        'OP_SMTP_USERNAME': ServerField('email', 'username'),
+        'OP_SMTP_FROM': ServerField('email', 'sender'),
+        'OP_PHONE_HINTS': ServerField('phones', 'hints'),
+        'OP_PHONE_TITLE_DRAFTS': ServerField('phones', 'title_drafts'),
+        'OP_MEDIA_TRANSCODE': ServerField('videos', 'transcode', _choice),
+        'OP_EXPORT_KEEP_LAST': ServerField('exports', 'keep_last', floor=0),
+    }

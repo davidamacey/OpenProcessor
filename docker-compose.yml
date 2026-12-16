@@ -83,7 +83,6 @@ x-media-env: &media-env
   # files calls it, and every Celery worker of the app has it (tests/compose/test_photo_path_consumers.py).
   OP_PHOTO_PATH_URL: http://api:8001
   # The media workers have no env_file: the media settings reach them here, or they would run on defaults.
-  OP_MEDIA_TRANSCODE: ${OP_MEDIA_TRANSCODE:-nvenc}
   OP_MEDIA_CACHE_MAX_GB: ${OP_MEDIA_CACHE_MAX_GB:-50}
 
 x-media-worker: &media-worker
@@ -477,12 +476,6 @@ services:
       - OP_TIERS=${OP_TIERS:-}
       # The port of the Google sign-in redirect (http://127.0.0.1:<port>/ is Cropwright's root page).
       - OP_CROPWRIGHT_PORT=${OP_CROPWRIGHT_PORT:-5184}
-      # The mail account of share emails (chapter 15). Unset: no email is written or sent.
-      - OP_SMTP_HOST=${OP_SMTP_HOST:-}
-      - OP_SMTP_PORT=${OP_SMTP_PORT:-}
-      - OP_SMTP_SECURITY=${OP_SMTP_SECURITY:-}
-      - OP_SMTP_USERNAME=${OP_SMTP_USERNAME:-}
-      - OP_SMTP_FROM=${OP_SMTP_FROM:-}
       - OP_STORAGE_URL=${OP_STORAGE_URL:-file:///data/store}
       - OP_STORAGE_S3_ENDPOINT=${OP_STORAGE_S3_ENDPOINT:-}
       - OP_STORAGE_S3_ALLOW_HTTP=${OP_STORAGE_S3_ALLOW_HTTP:-false}
@@ -1226,12 +1219,8 @@ services:
       - OP_DB_APP_PASSWORD_FILE=/run/secrets/op_pg/app_password
       - OP_QUEUE_URL=${OP_QUEUE_URL:-redis://valkey:6379/0}
       - OP_QUEUE_PASSWORD_FILE=/run/secrets/op_valkey/password
-      # The mail account of share emails (chapter 15). The one process that sends: it alone gets the password file.
-      - OP_SMTP_HOST=${OP_SMTP_HOST:-}
-      - OP_SMTP_PORT=${OP_SMTP_PORT:-}
-      - OP_SMTP_SECURITY=${OP_SMTP_SECURITY:-}
-      - OP_SMTP_USERNAME=${OP_SMTP_USERNAME:-}
-      - OP_SMTP_FROM=${OP_SMTP_FROM:-}
+      # The password of the mail account of share emails (Settings, Server settings, Email). The one process that
+      # sends: it alone gets the password file.
       - OP_SMTP_PASSWORD_FILE=/run/secrets/op_smtp/password
       # The one-minute video dispatch tick reads each video engine's status.
       - OP_VIDEO_ANALYSE=${OP_VIDEO_ANALYSE:-}

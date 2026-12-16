@@ -387,22 +387,14 @@ def test_no_env_var_names_a_project_resource() -> None:
     assert offenders == []
 
 
-_SMTP_VARS = (
-    'OP_SMTP_HOST',
-    'OP_SMTP_PORT',
-    'OP_SMTP_SECURITY',
-    'OP_SMTP_USERNAME',
-    'OP_SMTP_FROM',
-    'OP_SMTP_PASSWORD_FILE',
-)
-
-
-def test_the_mail_account_is_documented_and_reaches_only_the_services_that_need_it() -> None:
-    """Every ``OP_SMTP_*`` is in the catalog; the API gets the account but never the password file, and
-    only the periodic worker (the one that sends) is given it and the mount of its folder."""
+def test_the_mail_account_is_a_server_setting_and_only_its_password_file_reaches_the_sender() -> (
+    None
+):
+    """The mail account is the email section of the server settings, so no ``OP_SMTP_*`` account variable is
+    passed to a service; only the periodic worker (the one that sends) is given the password file and the mount of
+    its folder, and the API never is."""
     from tests.compose._helpers import _load_yaml
 
-    assert set(_SMTP_VARS) <= _real_catalog().names()
     services = _load_yaml(REPO_ROOT / 'docker-compose.yml')['services']
 
     def env_of(name: str) -> dict[str, str]:
@@ -410,9 +402,12 @@ def test_the_mail_account_is_documented_and_reaches_only_the_services_that_need_
         return dict(item.split('=', 1) for item in raw)
 
     for name in ('api-py', 'periodic-worker'):
-        env = env_of(name)
-        for var in _SMTP_VARS[:5]:
-            assert env[var] == f'${{{var}:-}}', (name, var)
+        passed = {v for v in env_of(name) if v.startswith('OP_SMTP_')}
+        assert passed <= {'OP_SMTP_PASSWORD_FILE'}, (name, passed)
+    assert 'OP_SMTP_PASSWORD_FILE' in _real_catalog().names()
+    assert not {n for n in _real_catalog().names() if n.startswith('OP_SMTP_')} - {
+        'OP_SMTP_PASSWORD_FILE'
+    }
     assert 'OP_SMTP_PASSWORD_FILE' not in env_of('api-py')
     assert env_of('periodic-worker')['OP_SMTP_PASSWORD_FILE'] == '/run/secrets/op_smtp/password'
     mounting = sorted(

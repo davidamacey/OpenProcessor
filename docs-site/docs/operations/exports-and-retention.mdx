@@ -81,7 +81,7 @@ Exports, training runs and caches would otherwise grow without bound.
 
 | What | Policy | Knob |
 |---|---|---|
-| Auto-named exports (`YYYYMMDDTHHMMSSZ` dirs) | Keep-last, applied best-effort after every successful export | `OP_EXPORT_KEEP_LAST` (default `5`, `0` keeps all) |
+| Auto-named exports (`YYYYMMDDTHHMMSSZ` dirs) | Keep-last, applied best-effort after every successful export | Settings, Server settings, Exports, keep last (default `5`, `0` keeps all) |
 | Export backlog | Same planner, by hand | `prune_exports.py [--keep-last N] [--apply]` |
 | Finished training runs and bake-off output | Keep-last, by hand | `prune_training_runs.py [--keep-last N] [--bakeoff-out-keep-last N] [--apply]` |
 | Events | Rows older than 24 hours are deleted by the reaper | none (fixed) |

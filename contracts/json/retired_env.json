@@ -14,6 +14,10 @@
       "was": "removed: the vector width is a property of the model and cannot be set"
     },
     {
+      "name": "OP_EXPORT_KEEP_LAST",
+      "was": "removed: set it in Settings > Server settings > Exports; the upgrade imported your value"
+    },
+    {
       "name": "OP_FRAME_ENGINE_INSTANCE",
       "was": "removed: it named the engine's shared-memory region for the model server, which is gone"
     },
@@ -90,6 +94,10 @@
       "was": "renamed to OP_INGEST_SECONDARY_PLATE_TEXT"
     },
     {
+      "name": "OP_MEDIA_TRANSCODE",
+      "was": "removed: set it in Settings > Server settings > Videos; the upgrade imported your value"
+    },
+    {
       "name": "OP_ONNX_ASSET_SOURCE",
       "was": "removed: every model is its publisher file, downloaded and converted on the machine; the plate detector, which is not published, is supplied as pytorch_models/plate_detector/plate_detector.pt"
     },
@@ -98,12 +106,40 @@
       "was": "renamed to PE_TEXT_MODEL"
     },
     {
+      "name": "OP_PHONE_HINTS",
+      "was": "removed: set it in Settings > Server settings > Phones; the upgrade imported your value"
+    },
+    {
+      "name": "OP_PHONE_TITLE_DRAFTS",
+      "was": "removed: set it in Settings > Server settings > Phones; the upgrade imported your value"
+    },
+    {
       "name": "OP_REGION_DETECTION_DETECTOR_OUTPUT",
       "was": "removed: every detector answers fused rows; the suppression is set per model on the model routes"
     },
     {
       "name": "OP_REGION_DETECTION_IDENTITY_TEXT",
       "was": "renamed to OP_REGION_DETECTION_PLATE_TEXT"
+    },
+    {
+      "name": "OP_SMTP_FROM",
+      "was": "removed: set it in Settings > Server settings > Email; the upgrade imported your value"
+    },
+    {
+      "name": "OP_SMTP_HOST",
+      "was": "removed: set it in Settings > Server settings > Email; the upgrade imported your value"
+    },
+    {
+      "name": "OP_SMTP_PORT",
+      "was": "removed: set it in Settings > Server settings > Email; the upgrade imported your value"
+    },
+    {
+      "name": "OP_SMTP_SECURITY",
+      "was": "removed: set it in Settings > Server settings > Email; the upgrade imported your value"
+    },
+    {
+      "name": "OP_SMTP_USERNAME",
+      "was": "removed: set it in Settings > Server settings > Email; the upgrade imported your value"
     },
     {
       "name": "OP_STOP_GRACE_HOME",

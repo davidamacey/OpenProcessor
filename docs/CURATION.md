@@ -492,7 +492,7 @@ stands. It is paged with `cursor` and `limit`.
 
 ## Email from sharing
 
-People hear about what is shared with them by email, through your own mail account. Set `OP_SMTP_HOST`, `OP_SMTP_FROM` and the settings beside them in `.env` (see `env.template`), and put the account's password in `secrets/smtp/password`. Until the account and an https `OP_PUBLIC_URL` are set, nothing is written or sent; the admin's Remote access page and the outbound page say so.
+People hear about what is shared with them by email, through your own mail account. An administrator sets the mail server and the sender under Settings, Server settings, Email (an upgrade imports the values an older `.env` held), and puts the account's password in `secrets/smtp/password`. Until the account and an https `OP_PUBLIC_URL` are set, nothing is written or sent, and email stays off while the password file of an account with a user name cannot be read; the admin's Remote access page and the outbound page say so.
 
 Four kinds are sent: an album shared with you, photos added to an album (one email for each album every 15 minutes, with the count taken when it is sent: photos that are hidden, kept out, not yet processed or videos are not counted, and none left means no email), a comment on your album, and a partner share. An email holds words, a count and a link to the share's page after you sign in: no picture, no file name, no place, no person's name but the sender's, and no comment text. Each kind can be turned off in the account settings (`GET` and `PUT /curation/account/notifications`) or from the email itself (one click, `POST /curation/notifications/unsubscribe/{token}`).
 
@@ -1110,7 +1110,7 @@ Every 10 minutes a job makes ahead of any request what the app is about to show:
 pick and the best-scored highlights it makes the one version every browser plays (a remux, or an H.264 transcode with
 HDR tone-mapped to SDR; none for a file that already plays everywhere), the hover preview and the storyboard, and it
 leaves out a video in the locked folder or the trash and a version that already has a row. One pass starts at most 20
-preparations and never takes the cache above 90 percent of its bound; with `OP_MEDIA_TRANSCODE=off` it makes no
+preparations and never takes the cache above 90 percent of its bound; with the server setting Videos, transcode set to `off` it makes no
 encoded version.
 
 A storyboard or a prepared version (remux, transcode, preview) that fails is made again by the same pass, not only when
