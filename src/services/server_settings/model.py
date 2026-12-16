@@ -24,7 +24,10 @@ if TYPE_CHECKING:
 
 class UnreadableServerSettingsError(RuntimeError):
     """The stored document does not validate. Never read as defaults: a half-trusted sign-in setting is worse than
-    a refusal (fail closed)."""
+    a refusal (fail closed). ``revision`` is the stored row's, once a reader that knows it has attached it, so a
+    caller can send a repair against it."""
+
+    revision: int | None = None
 
 
 class ServerSettings(BaseModel):
@@ -69,18 +72,18 @@ def merged_document(
     stored: Mapping[str, Any] | None, changes: Mapping[str, Mapping[str, Any]]
 ) -> dict[str, Any]:
     """The document to store: what is stored, with each named section's fields changed over its stored fields (the
-    defaults while it is not stored) and the merged section validated whole. A section nobody saved stays out, so
-    "no value yet" stays true for the importer."""
+    defaults while it is not stored or does not validate) and the merged section validated whole. A stored section
+    the change does not touch is not checked until the whole document is: the result must read, so a document that
+    cannot is never written. A section nobody saved stays out, so "no value yet" stays true for the importer."""
     unknown = sorted(set(changes) - set(SECTIONS))
     if unknown:
         msg = f'not a section: {", ".join(unknown)}'
         raise ValueError(msg)
-    ServerSettings.from_document(stored)
     document = dict(stored or {})
     errors: list[dict[str, Any]] = []
     for name, change in changes.items():
         try:
-            merged = _SECTION_MODELS[name].model_validate({**(document.get(name) or {}), **change})
+            merged = _SECTION_MODELS[name].model_validate({**_readable(name, document), **change})
         except ValidationError as exc:
             errors.extend(
                 {**e, 'loc': ('body', name, *e['loc'])}
@@ -90,4 +93,16 @@ def merged_document(
             document[name] = merged.model_dump(mode='json')
     if errors:
         raise InvalidSectionError(errors)
+    ServerSettings.from_document(document)
     return document
+
+
+def _readable(name: str, document: Mapping[str, Any]) -> Mapping[str, Any]:
+    """The stored section to change, or the defaults while it does not validate on its own: a change to a broken
+    section is how an administrator repairs it, so the broken fields are not carried over."""
+    stored = document.get(name) or {}
+    try:
+        _SECTION_MODELS[name].model_validate(stored)
+    except ValidationError:
+        return {}
+    return stored

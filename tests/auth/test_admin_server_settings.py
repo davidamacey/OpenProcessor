@@ -223,6 +223,40 @@ def test_an_explicit_null_clears_a_field_and_the_merged_account_must_still_be_wh
 
 
 @pytest.mark.real_auth
+def test_an_unreadable_stored_document_is_a_coded_error_and_a_patch_repairs_it(
+    client: TestClient, world: World, rworld: AdminWorld, row: Row
+) -> None:
+    headers = _admin(client, world)
+    row.stored = repo.Stored(
+        {
+            'sign_in': {'password_min_length': 2, 'oidc_button_text': 'kept?'},
+            'exports': {'keep_last': 3},
+        },
+        3,
+    )
+    seen = client.get(URL, headers=headers)
+    assert seen.status_code == 500
+    detail = seen.json()['detail']
+    assert (detail['error'], detail['current_revision']) == ('server_settings_unreadable', 3)
+    assert 'sign_in.password_min_length' in detail['message']
+    still = client.patch(
+        URL, json={'expected_revision': 3, 'exports': {'keep_last': 1}}, headers=headers
+    )
+    assert still.status_code == 500
+    assert still.json()['detail']['error'] == 'server_settings_unreadable'
+    assert row.stored.revision == 3
+    fixed = client.patch(
+        URL,
+        json={'expected_revision': 3, 'sign_in': {'password_min_length': 10}},
+        headers=headers,
+    )
+    assert fixed.status_code == 200, fixed.text
+    assert fixed.json()['sign_in']['password_min_length'] == 10
+    assert fixed.json()['exports'] == {'keep_last': 3}
+    assert client.get(URL, headers=headers).status_code == 200
+
+
+@pytest.mark.real_auth
 def test_a_stale_revision_is_409_with_the_current_one_and_nothing_is_written(
     client: TestClient, world: World, rworld: AdminWorld, row: Row
 ) -> None:

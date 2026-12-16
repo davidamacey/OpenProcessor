@@ -8,7 +8,7 @@ outside its bounds is 422 naming the field. Each write adds a line to the audit 
 
 from __future__ import annotations
 
-from fastapi import Depends, Request
+from fastapi import Depends, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 
 from src.core.auth import request_context, require_reauth
@@ -16,18 +16,28 @@ from src.routers.curation._api_error import api_error
 from src.routers.curation.projects import global_router
 from src.schemas.curation.admin_settings import ServerSettingsAnswer, ServerSettingsPatch
 from src.services.server_settings import service, store
-from src.services.server_settings.model import InvalidSectionError
+from src.services.server_settings.model import InvalidSectionError, UnreadableServerSettingsError
 from src.services.server_settings.service import RevisionConflictError
 
 
 StepUp = Depends(require_reauth)
 
 
+def _unreadable(exc: UnreadableServerSettingsError) -> HTTPException:
+    """500 `server_settings_unreadable` naming the fields that do not validate (never a value), with the revision a
+    repairing `PATCH` sends back."""
+    fields = {} if exc.revision is None else {'current_revision': exc.revision}
+    return api_error(500, 'server_settings_unreadable', str(exc), **fields)
+
+
 @global_router.get('/admin/settings', response_model=ServerSettingsAnswer, tags=['admin'])
 async def get_server_settings() -> ServerSettingsAnswer:
     """Every section with its values (the defaults while nothing is saved), the revision to send back, and the
     words and options the settings screen shows."""
-    return service.answer(await store.current_loaded())
+    try:
+        return service.answer(await store.current_loaded())
+    except UnreadableServerSettingsError as exc:
+        raise _unreadable(exc) from exc
 
 
 @global_router.patch(
@@ -38,7 +48,8 @@ async def patch_server_settings(
 ) -> ServerSettingsAnswer:
     """Change the fields sent of the sections named: a field left out keeps its stored value, `null` clears it, and
     the merged section is validated whole. 409 `revision_conflict` when `expected_revision` is not the stored
-    revision; 422 for a value outside its bounds or a half-set account, naming the field."""
+    revision; 422 for a value outside its bounds or a half-set account, naming the field; 500
+    `server_settings_unreadable` while a stored section does not validate and the change leaves it so."""
     try:
         saved = await service.save(
             body.changes(),
@@ -47,6 +58,8 @@ async def patch_server_settings(
         )
     except InvalidSectionError as exc:
         raise RequestValidationError(exc.errors) from exc
+    except UnreadableServerSettingsError as exc:
+        raise _unreadable(exc) from exc
     except RevisionConflictError as exc:
         raise api_error(
             409,

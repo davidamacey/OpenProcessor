@@ -19,7 +19,7 @@ from cachetools import TTLCache
 from src.db.repos import server_settings as repo
 from src.db.session import async_session_factory, deployment_tx
 from src.services.projects.counter_watch import get_counter_watch
-from src.services.server_settings.model import ServerSettings
+from src.services.server_settings.model import ServerSettings, UnreadableServerSettingsError
 
 
 if TYPE_CHECKING:
@@ -41,7 +41,11 @@ _CACHE: TTLCache[int, Loaded] = TTLCache(maxsize=4, ttl=CACHE_TTL_S)
 def _loaded(stored: repo.Stored | None) -> Loaded:
     if stored is None:
         return Loaded(ServerSettings(), repo.NO_ROW)
-    return Loaded(ServerSettings.from_document(stored.value), stored.revision)
+    try:
+        return Loaded(ServerSettings.from_document(stored.value), stored.revision)
+    except UnreadableServerSettingsError as exc:
+        exc.revision = stored.revision
+        raise
 
 
 async def read_loaded(session: AsyncSession) -> Loaded:

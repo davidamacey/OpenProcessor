@@ -145,9 +145,20 @@ def test_the_stored_document_is_sparse_and_a_named_section_merges_field_by_field
     assert third['exports'] == {'keep_last': 2}, 'a field the change leaves out keeps its value'
 
 
-def test_merging_refuses_a_stored_document_it_cannot_read_and_an_unknown_section() -> None:
-    with pytest.raises(UnreadableServerSettingsError):
-        merged_document({'videos': {'transcode': 'x'}}, {'exports': {}})
+def test_a_section_that_cannot_be_read_is_replaced_by_a_change_that_is_whole() -> None:
+    stored = {'videos': {'transcode': 'x'}, 'exports': {'keep_last': 3}}
+    repaired = merged_document(stored, {'videos': {'transcode': 'off'}})
+    assert repaired == {'videos': {'transcode': 'off'}, 'exports': {'keep_last': 3}}
+    assert ServerSettings.from_document(repaired).videos.transcode == 'off'
+
+
+def test_a_document_that_still_cannot_be_read_after_the_change_is_refused() -> None:
+    stored = {'videos': {'transcode': 'x'}, 'exports': {'keep_last': -3}}
+    with pytest.raises(UnreadableServerSettingsError, match=r'exports\.keep_last'):
+        merged_document(stored, {'videos': {'transcode': 'off'}})
+
+
+def test_an_unknown_section_is_refused() -> None:
     with pytest.raises(ValueError, match='not a section'):
         merged_document(None, {'colours': {}})
 

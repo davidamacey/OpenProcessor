@@ -24,7 +24,11 @@ from src.schemas.curation.admin_settings import (
 )
 from src.services.accounts import audit
 from src.services.accounts.credentials import credential_tx
-from src.services.server_settings.model import ServerSettings, merged_document
+from src.services.server_settings.model import (
+    ServerSettings,
+    UnreadableServerSettingsError,
+    merged_document,
+)
 from src.services.server_settings.store import Loaded
 
 
@@ -46,7 +50,11 @@ async def save(
     revision moved; :class:`~src.services.server_settings.model.InvalidSectionError` when a merged section is not valid."""
     async with credential_tx('admin server settings') as session:
         stored = await repo.read(session)
-        document = merged_document(None if stored is None else stored.value, changes)
+        try:
+            document = merged_document(None if stored is None else stored.value, changes)
+        except UnreadableServerSettingsError as exc:
+            exc.revision = None if stored is None else stored.revision
+            raise
         revision = await repo.write(session, document, expected_revision=expected_revision)
         await audit.record_in(
             session, AUDIT_KIND, 'ok', context, detail={'sections': sorted(changes)}
