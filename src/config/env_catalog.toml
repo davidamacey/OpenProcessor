@@ -6190,6 +6190,10 @@ name = "OP_LOAD_PROJECT"
 reason = "the load plan reads its project slug from the shell"
 
 [[internal]]
+name = "OP_PHONE_REFS_IOS"
+reason = "the phone screen comparison's reference folder, set in the caller's test-inputs file; never read by the product"
+
+[[internal]]
 name = "OP_TEST_PASSWORD"
 reason = "the gate kits read it from the shell; documented in INSTALLATION.md for closed test networks"
 

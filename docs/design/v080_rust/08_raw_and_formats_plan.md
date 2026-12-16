@@ -169,7 +169,7 @@ are upper bounds. Peak RSS includes Python's own baseline (about 25 MiB) and the
   (4 x u16 = 8 B/px) + the 8-bit output (3 B/px). The formula of §4.3 is built from those terms.
 - **Throughput [P].** With 24 decode lanes (`OP_FRAME_ENGINE_LANES` defaults to physical cores), RAWs that need a
   full 24 MP Bayer decode come to about 6 photos/s, CPU-bound. Under the hybrid most RAWs ingest from their preview
-  at JPEG speed (§3.6: 20 of 26 surveyed files). The full-decode share (Panasonic, phone DNGs with 2,560 px
+  at JPEG speed (§3.6: 19 of 26 surveyed files). The full-decode share (Panasonic, phone DNGs with 2,560 px
   previews, Phase One, Canon R5 II) and the on-demand renders pay this cost.
 - **GPU path (later phase, only on evidence) [P].** For a 24 MP Bayer frame:
   - the upload is 2 B/px, 48 MB, about 4 ms at 12 GB/s;
@@ -644,7 +644,7 @@ licence URL, SHA-256, bytes, how it was made (fetched, or the encoder and its ve
 | JPEG 2000 | one real `openjpeg-data` file (if licensed); scene `.jp2` and `.j2k` |
 | PSD | scene (ImageMagick, layered) |
 | SVG | one real Commons SVG with text |
-| RAW | from the CC0 part of the metadata test set, among files LibRaw decoded in §3.1: up to 3 per extension for CR2, CR3, NEF, ARW, RAF (X-Trans), ORF, RW2, PEF, SRW, 3FR, IIQ, DNG (camera and phone), RWL; at least one with flip 5 or 6 and one 4-colour or linear DNG; chosen with seed 20261210, rule in the manifest. **Plus the 26 files of the preview survey (§3.6, URLs in `previews.md`)**, which carry both paths: 20 preview-path files and 6 full-decode files, including the GH6, Phase One IQ4, R5 Mark II and Pixel 8 Pro cases. Each RAW row records its expected path (`preview` or `full`) and reason from `preview_serves`, computed by S1 from the survey sizes. |
+| RAW | from the CC0 part of the metadata test set, among files LibRaw decoded in §3.1: up to 3 per extension for CR2, CR3, NEF, ARW, RAF (X-Trans), ORF, RW2, PEF, SRW, 3FR, IIQ, DNG (camera and phone), RWL; at least one with flip 5 or 6 and one 4-colour or linear DNG; chosen with seed 20261210, rule in the manifest. **Plus the 26 files of the preview survey (§3.6, URLs in `previews.md`)**, which carry both paths: 19 preview-path files and 7 full-decode files (the measured survey: the Leica Q2 DNG fails the preview aspect check, so it decodes in full), including the GH6, Phase One IQ4, R5 Mark II and Pixel 8 Pro cases. Each RAW row records its expected path (`preview` or `full`) and reason from `preview_serves`, computed by S1 from the survey sizes. |
 
 ### 5.2 How the two outputs are made
 
