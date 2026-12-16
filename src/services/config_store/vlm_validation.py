@@ -131,7 +131,7 @@ def check_api_key_ref(
     ref = body.api_key_ref
     if ref is None:
         return []
-    valid = bool(SECRET_REF_RE.match(ref)) or (ref == ENV_KEY_REF and is_env)
+    valid = bool(SECRET_REF_RE.match(ref)) and (ref != ENV_KEY_REF or is_env)
     if not valid:
         return [
             issue(

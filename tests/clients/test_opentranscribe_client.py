@@ -62,7 +62,7 @@ FILE = str(uuid.uuid4())
 def test_an_empty_address_means_not_connected_and_names_nothing_missing_but_the_address(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    for name in ('OP_TRANSCRIBE_URL', 'OP_TRANSCRIBE_USERNAME', 'OP_TRANSCRIBE_PASSWORD'):
+    for name in ('OP_TRANSCRIBE_URL', 'OP_TRANSCRIBE_USERNAME', 'OP_TRANSCRIBE_PASSWORD_FILE'):
         monkeypatch.delenv(name, raising=False)
     found = TranscribeSettings.from_env()
     assert not found.configured
@@ -74,12 +74,12 @@ def test_an_address_without_a_user_or_password_does_not_stop_the_start_and_names
 ) -> None:
     monkeypatch.setenv('OP_TRANSCRIBE_URL', URL + '/')
     monkeypatch.delenv('OP_TRANSCRIBE_USERNAME', raising=False)
-    monkeypatch.delenv('OP_TRANSCRIBE_PASSWORD', raising=False)
+    monkeypatch.delenv('OP_TRANSCRIBE_PASSWORD_FILE', raising=False)
     found = TranscribeSettings.from_env()
     assert found.url == URL
     assert found.missing() == 'OP_TRANSCRIBE_USERNAME'
     monkeypatch.setenv('OP_TRANSCRIBE_USERNAME', USER)
-    assert TranscribeSettings.from_env().missing() == 'OP_TRANSCRIBE_PASSWORD'
+    assert TranscribeSettings.from_env().missing() == 'OP_TRANSCRIBE_PASSWORD_FILE'
 
 
 @pytest.mark.parametrize(

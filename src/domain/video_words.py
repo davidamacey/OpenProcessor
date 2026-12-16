@@ -252,8 +252,8 @@ LINK_STATE_WORDS: Final[dict[str, str]] = {
 
 LINK_CODE_WORDS: Final[dict[str, str]] = {
     'missing_user': 'Transcripts: not connected. Set OP_TRANSCRIBE_TOKEN_FILE to an OpenTranscribe service token, or OP_TRANSCRIBE_USERNAME to the OpenTranscribe user for this server.',
-    'missing_login': "Transcripts: not connected. Set OP_TRANSCRIBE_PASSWORD to that user's password, or OP_TRANSCRIBE_TOKEN_FILE to an OpenTranscribe service token.",
-    'transcribe_login': 'Transcripts: OpenTranscribe refused the service token in OP_TRANSCRIBE_TOKEN_FILE, or the user name or password in OP_TRANSCRIBE_USERNAME and OP_TRANSCRIBE_PASSWORD.',
+    'missing_login': "Transcripts: not connected. Put that user's password in the file OP_TRANSCRIBE_PASSWORD_FILE names (secrets/transcribe/password), or set OP_TRANSCRIBE_TOKEN_FILE to an OpenTranscribe service token.",
+    'transcribe_login': 'Transcripts: OpenTranscribe refused the service token in OP_TRANSCRIBE_TOKEN_FILE, or the user name in OP_TRANSCRIBE_USERNAME or the password in OP_TRANSCRIBE_PASSWORD_FILE.',
     'transcribe_mfa': 'Transcripts: this OpenTranscribe user signs in with a second step. Use a user without it for this server.',
     'transcribe_not_allowed': 'Transcripts: OpenTranscribe does not allow this user to transcribe files yet; see its legal and processing settings.',
     'transcribe_url_remote': 'Transcripts: OP_TRANSCRIBE_URL must be on this server or your own network; it is not, so no sound is sent.',

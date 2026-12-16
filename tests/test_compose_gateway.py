@@ -77,6 +77,13 @@ def _wrap(
     )
 
 
+def _password_file(tmp_path: Path, text: str) -> str:
+    """A file standing in for secrets/grafana/admin_password; its path is ``GF_SECURITY_ADMIN_PASSWORD__FILE``."""
+    path = tmp_path / 'admin_password'
+    path.write_text(text, encoding='utf-8')
+    return str(path)
+
+
 def test_gateway_switch_defaults_off_everywhere(tmp_path: Path) -> None:
     services = _services(tmp_path, {})
     for name in (*UI_SERVICES, 'cropwright', 'api-py'):
@@ -134,7 +141,8 @@ def test_on_adds_each_uis_sub_path_settings(tmp_path: Path, on: str) -> None:
     mlflow = _wrap(services, 'curation-mlflow', ['echo', 'ARGS'], gw)
     assert (mlflow.returncode, mlflow.stdout.strip()) == (0, 'ARGS')
 
-    graf = _wrap(services, 'grafana', ['env'], {**gw, 'GF_SECURITY_ADMIN_PASSWORD': 'not-admin'})
+    pw = _password_file(tmp_path, 'not-admin\n')
+    graf = _wrap(services, 'grafana', ['env'], {**gw, 'GF_SECURITY_ADMIN_PASSWORD__FILE': pw})
     assert graf.returncode == 0, graf.stderr
     assert 'GF_SERVER_SERVE_FROM_SUB_PATH=true' in graf.stdout.splitlines()
     assert 'GF_SERVER_ROOT_URL=%(protocol)s://%(domain)s/grafana/' in graf.stdout.splitlines()
@@ -146,25 +154,130 @@ def test_off_does_not_export_the_sub_path_settings(tmp_path: Path) -> None:
     assert 'GF_SERVER_SERVE_FROM_SUB_PATH' not in graf.stdout
 
 
-@pytest.mark.parametrize('password', ['', 'admin'])
-def test_grafana_refuses_the_default_or_empty_password_in_gateway_mode(
+@pytest.mark.parametrize('password', ['', 'admin', 'admin\n', '\n'])
+def test_grafana_refuses_the_default_or_empty_password_file_in_gateway_mode(
     tmp_path: Path, password: str
 ) -> None:
     services = _services(tmp_path, {})
     env = {
         'OP_GATEWAY_SUBPATHS': 'true',
         'OP_UI_PUBLISH_ADDRESS': '127.0.0.1',
-        'GF_SECURITY_ADMIN_PASSWORD': password,
+        'GF_SECURITY_ADMIN_PASSWORD__FILE': _password_file(tmp_path, password),
     }
     r = _wrap(services, 'grafana', ['echo', 'STARTED'], env)
     assert r.returncode != 0
     assert 'STARTED' not in r.stdout
-    assert 'GF_SECURITY_ADMIN_PASSWORD' in r.stderr
+    assert 'secrets/grafana/admin_password' in r.stderr
+
+
+def test_grafana_refuses_when_there_is_no_password_file_in_gateway_mode(tmp_path: Path) -> None:
+    services = _services(tmp_path, {})
+    env = {
+        'OP_GATEWAY_SUBPATHS': 'true',
+        'OP_UI_PUBLISH_ADDRESS': '127.0.0.1',
+        'GF_SECURITY_ADMIN_PASSWORD__FILE': str(tmp_path / 'absent'),
+    }
+    r = _wrap(services, 'grafana', ['echo', 'STARTED'], env)
+    assert r.returncode != 0
+    assert 'STARTED' not in r.stdout
+
+
+def _fake_grafana(tmp_path: Path, exit_code: int = 0) -> tuple[str, Path]:
+    """A ``grafana`` on PATH that records its arguments and stdin, never the real CLI."""
+    bin_dir = tmp_path / 'bin'
+    bin_dir.mkdir()
+    log = tmp_path / 'grafana-calls'
+    tool = bin_dir / 'grafana'
+    tool.write_text(
+        f'#!/bin/sh\nprintf \'%s\\n\' "$*" >> {log}\nread -r line\nprintf \'stdin=%s\\n\' "$line" >> {log}\nexit {exit_code}\n'
+    )
+    tool.chmod(0o755)
+    return f'{bin_dir}:/usr/bin:/bin', log
+
+
+def _volume(tmp_path: Path, *, with_database: bool) -> str:
+    data = tmp_path / 'grafana_data'
+    data.mkdir()
+    if with_database:
+        (data / 'grafana.db').write_bytes(b'')
+    return str(data)
+
+
+def test_an_existing_volume_takes_the_password_from_the_file_before_grafana_starts(
+    tmp_path: Path,
+) -> None:
+    """Grafana sets the admin password only when it creates its database, so an upgraded volume
+    still holding admin/admin would pass the gateway check behind a random file Grafana ignores:
+    the wrapper sets the file's password with Grafana's documented reset, the value on stdin."""
+    services = _services(tmp_path, {})
+    path, log = _fake_grafana(tmp_path)
+    env = {
+        'PATH': path,
+        'OP_GATEWAY_SUBPATHS': 'true',
+        'OP_UI_PUBLISH_ADDRESS': '127.0.0.1',
+        'GF_PATHS_DATA': _volume(tmp_path, with_database=True),
+        'GF_SECURITY_ADMIN_PASSWORD__FILE': _password_file(tmp_path, 'a-random-value-1'),
+    }
+    r = _wrap(services, 'grafana', ['echo', 'STARTED'], env)
+    assert (r.returncode, r.stdout.strip()) == (0, 'STARTED'), r.stderr
+    calls = log.read_text().splitlines()
+    assert 'cli' in calls[0]
+    assert 'admin reset-admin-password --password-from-stdin' in calls[0]
+    assert 'a-random-value-1' not in calls[0]
+    assert calls[1] == 'stdin=a-random-value-1'
+
+
+def test_a_reset_that_fails_stops_grafana_from_starting(tmp_path: Path) -> None:
+    services = _services(tmp_path, {})
+    path, _log = _fake_grafana(tmp_path, exit_code=1)
+    env = {
+        'PATH': path,
+        'OP_GATEWAY_SUBPATHS': 'true',
+        'OP_UI_PUBLISH_ADDRESS': '127.0.0.1',
+        'GF_PATHS_DATA': _volume(tmp_path, with_database=True),
+        'GF_SECURITY_ADMIN_PASSWORD__FILE': _password_file(tmp_path, 'a-random-value-1'),
+    }
+    r = _wrap(services, 'grafana', ['echo', 'STARTED'], env)
+    assert r.returncode != 0
+    assert 'STARTED' not in r.stdout
+    assert 'secrets/grafana/admin_password' in r.stderr
+
+
+def test_a_new_volume_is_left_to_grafana_and_the_file_alone(tmp_path: Path) -> None:
+    """No database yet: Grafana's first start reads the file, and the CLI would create an empty database."""
+    services = _services(tmp_path, {})
+    path, log = _fake_grafana(tmp_path)
+    env = {
+        'PATH': path,
+        'OP_GATEWAY_SUBPATHS': 'false',
+        'GF_PATHS_DATA': _volume(tmp_path, with_database=False),
+        'GF_SECURITY_ADMIN_PASSWORD__FILE': _password_file(tmp_path, 'a-random-value-1'),
+    }
+    assert _wrap(services, 'grafana', ['echo', 'STARTED'], env).stdout.strip() == 'STARTED'
+    assert not log.exists()
+
+
+def test_the_default_password_in_the_file_still_refuses_after_the_reset(tmp_path: Path) -> None:
+    services = _services(tmp_path, {})
+    path, _log = _fake_grafana(tmp_path)
+    env = {
+        'PATH': path,
+        'OP_GATEWAY_SUBPATHS': 'true',
+        'OP_UI_PUBLISH_ADDRESS': '127.0.0.1',
+        'GF_PATHS_DATA': _volume(tmp_path, with_database=True),
+        'GF_SECURITY_ADMIN_PASSWORD__FILE': _password_file(tmp_path, 'admin'),
+    }
+    r = _wrap(services, 'grafana', ['echo', 'STARTED'], env)
+    assert r.returncode != 0
+    assert 'STARTED' not in r.stdout
 
 
 def test_grafana_default_password_is_still_allowed_without_the_gateway(tmp_path: Path) -> None:
     services = _services(tmp_path, {})
-    env = {'OP_GATEWAY_SUBPATHS': 'false', 'GF_SECURITY_ADMIN_PASSWORD': 'admin'}
+    env = {
+        'OP_GATEWAY_SUBPATHS': 'false',
+        'GF_SECURITY_ADMIN_PASSWORD__FILE': _password_file(tmp_path, 'admin'),
+    }
     assert _wrap(services, 'grafana', ['echo', 'STARTED'], env).stdout.strip() == 'STARTED'
 
 
@@ -177,7 +290,7 @@ def test_every_ui_refuses_to_start_published_beyond_loopback_in_gateway_mode(
         env = {
             'OP_GATEWAY_SUBPATHS': 'true',
             'OP_UI_PUBLISH_ADDRESS': address,
-            'GF_SECURITY_ADMIN_PASSWORD': 'not-admin',
+            'GF_SECURITY_ADMIN_PASSWORD__FILE': _password_file(tmp_path, 'not-admin'),
         }
         r = _wrap(services, name, ['echo', 'STARTED'], env)
         assert r.returncode != 0, name

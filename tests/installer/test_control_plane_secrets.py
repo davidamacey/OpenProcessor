@@ -141,7 +141,7 @@ def test_upgrade_of_an_install_with_only_the_old_secrets_creates_the_new_ones(
     (tmp_path / 'secrets').chmod(0o755)  # an older install may have left it open
     done, _ = _run(tmp_path, tmp_path)
     assert done.returncode == 0, done.stderr
-    assert (tmp_path / 'secrets' / 'vlm' / 'env').read_text() == 'keep-me'
+    assert (tmp_path / 'secrets' / 'vlm' / 'env_endpoint').read_text() == 'keep-me'
     assert _mode(tmp_path / 'secrets') == 0o700
     for rel in FILES:
         assert _mode(tmp_path / 'secrets' / rel) == 0o600, rel
@@ -415,3 +415,60 @@ def test_a_rerun_keeps_a_service_key_that_was_written(tmp_path: Path) -> None:
     key.write_text('op_abcdefgh_' + '0' * 64 + '\n')
     assert _run(tmp_path, tmp_path)[0].returncode == 0
     assert key.read_text().startswith('op_abcdefgh_')
+
+
+def test_grafana_gets_a_random_password_it_can_read_as_its_own_user(tmp_path: Path) -> None:
+    """Grafana runs as uid 472, not the installing user: the folder is 755 and the file 644 (secrets/ stays 700)."""
+    done, _ = _run(tmp_path, tmp_path)
+    assert done.returncode == 0, done.stderr
+    path = tmp_path / 'secrets' / 'grafana' / 'admin_password'
+    assert len(path.read_text()) >= 24
+    assert path.read_text() != 'admin'
+    assert (_mode(path.parent), _mode(path)) == (0o755, 0o644)
+    assert _mode(tmp_path / 'secrets') == 0o700
+    first = path.read_text()
+    assert _run(tmp_path, tmp_path)[0].returncode == 0
+    assert path.read_text() == first
+
+
+def test_a_grafana_password_the_upgrade_moved_at_600_is_made_readable_and_kept(
+    tmp_path: Path,
+) -> None:
+    folder = tmp_path / 'secrets' / 'grafana'
+    folder.mkdir(parents=True, mode=0o700)
+    (folder / 'admin_password').write_text('chosen-by-the-owner')
+    (folder / 'admin_password').chmod(0o600)
+    assert _run(tmp_path, tmp_path)[0].returncode == 0
+    assert (folder / 'admin_password').read_text() == 'chosen-by-the-owner'
+    assert (_mode(folder), _mode(folder / 'admin_password')) == (0o755, 0o644)
+
+
+def test_the_huggingface_token_file_starts_empty_at_600_and_a_token_in_it_is_kept(
+    tmp_path: Path,
+) -> None:
+    assert _run(tmp_path, tmp_path)[0].returncode == 0
+    token = tmp_path / 'secrets' / 'huggingface' / 'token'
+    assert token.stat().st_size == 0
+    assert (_mode(token), _mode(token.parent)) == (0o600, 0o700)
+    token.write_text('hf_testvalue')
+    assert _run(tmp_path, tmp_path)[0].returncode == 0
+    assert token.read_text() == 'hf_testvalue'
+
+
+def test_a_0_7_0_vlm_key_file_becomes_the_builtin_endpoints_key_once(tmp_path: Path) -> None:
+    vlm = tmp_path / 'secrets' / 'vlm'
+    vlm.mkdir(parents=True, mode=0o700)
+    (vlm / 'env').write_text('key-from-0-7-0')
+    assert _run(tmp_path, tmp_path)[0].returncode == 0
+    assert (vlm / 'env_endpoint').read_text() == 'key-from-0-7-0'
+    assert _mode(vlm / 'env_endpoint') == 0o600
+    # moved, not copied: secret:env is valid on any endpoint, so a second copy would let a clone send the key elsewhere
+    assert not (vlm / 'env').exists()
+    (vlm / 'env_endpoint').write_text('changed')
+    assert _run(tmp_path, tmp_path)[0].returncode == 0
+    assert (vlm / 'env_endpoint').read_text() == 'changed'
+
+
+def test_no_builtin_key_file_is_made_when_there_was_no_key(tmp_path: Path) -> None:
+    assert _run(tmp_path, tmp_path)[0].returncode == 0
+    assert not (tmp_path / 'secrets' / 'vlm' / 'env_endpoint').exists()

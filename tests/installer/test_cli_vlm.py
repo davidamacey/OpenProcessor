@@ -277,10 +277,12 @@ def test_a_gated_model_needs_a_working_token_and_it_never_reaches_an_argv(
     before = (stack / '.env').read_text()
     no_token = use(shimmed, stack)
     assert no_token.returncode == 1
-    assert 'HF_TOKEN' in no_token.stdout + no_token.stderr
+    assert 'secrets/huggingface/token' in no_token.stdout + no_token.stderr
     _untouched(shimmed, stack, before)
 
-    set_env(stack, HF_TOKEN='hf_secret_token_value')
+    token_file = stack / 'secrets' / 'huggingface' / 'token'
+    token_file.parent.mkdir(parents=True, exist_ok=True)
+    token_file.write_text('hf_secret_token_value')
     before = (stack / '.env').read_text()
     (shimmed.state / 'hf_code').write_text('403')
     denied = use(shimmed, stack)

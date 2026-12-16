@@ -9,14 +9,30 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass, field
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from urllib.parse import parse_qs
 
 import httpx
 
 
+if TYPE_CHECKING:
+    from pathlib import Path
+
+    import pytest
+
+
 USER = 'op-service'
 PASSWORD = 'correct horse battery staple'  # a test credential, the fake's own
+
+
+def use_password_file(monkeypatch: pytest.MonkeyPatch, directory: Path) -> Path:
+    """Put ``PASSWORD`` in a file under ``directory`` and name it as ``OP_TRANSCRIBE_PASSWORD_FILE``: the
+    one way the password reaches the settings (never an environment value)."""
+    path = directory / 'transcribe_password'
+    path.write_text(PASSWORD + '\n', encoding='utf-8')
+    monkeypatch.setenv('OP_TRANSCRIBE_PASSWORD_FILE', str(path))
+    return path
+
 
 # OpenTranscribe backend/app/services/captions/render.py:30-45 (voice spans, the <c.speaker> label on a speaker
 # change, & < > escaped) inside the file shape of to_webvtt: a NOTE block, numbered cues, "." in the times.

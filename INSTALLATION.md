@@ -66,7 +66,7 @@ State lives in `<dir>/.install/` (`state.json`, `install.log`, mode 600).
   rotating disk. Moving existing data:
   [Storage and sizing](docs-site/docs/operations/storage.mdx#moving-existing-databases).
 - For the `segmenter` tier: a HuggingFace token with access to SAM 3 (gated).
-  Pass it with `HF_TOKEN_FILE=<path>` (or `HF_TOKEN`), or paste it at the prompt.
+  Pass it with `HF_TOKEN_FILE=<path>` (or `HF_TOKEN`), or paste it at the prompt; it is kept in `secrets/huggingface/token`.
   An unattended install (`--unattended`, or no terminal) without a token does not
   fail: it drops the segmenter from the recommended tiers and logs a warning, and
   an explicit `--tiers ...,segmenter` then stops at the missing token. For

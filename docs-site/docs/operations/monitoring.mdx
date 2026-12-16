@@ -28,8 +28,9 @@ make up-monitoring
 | `flower` | 4615 | `FLOWER_PORT` | The Celery monitor: workers, queues and tasks. Bound to `OP_BIND_ADDRESS`, login from `secrets/flower/`; not a Grafana-style UI, so `OP_UI_BIND_ADDRESS` does not open it. |
 
 :::warning[Change the Grafana admin password]
-Grafana's admin password is set by `GF_SECURITY_ADMIN_PASSWORD` in
-`docker-compose.yml`. Override it before anyone else can reach port 4605,
+Grafana's admin password is the file `secrets/grafana/admin_password`, a random value on a new
+install; every start sets the file's value as the password (an upgraded install's old `admin`
+included), so change it in the file, not in Grafana's screen. Change it before anyone else can reach port 4605,
 and keep every monitoring port off the public internet: Prometheus and Loki
 run without authentication, like the API.
 :::
@@ -272,8 +273,8 @@ bound to `127.0.0.1`, or the browser cannot connect. Set `OP_UI_BIND_ADDRESS=0.0
 (or a LAN IP) to open only those three UIs; it defaults to `OP_BIND_ADDRESS`, and
 DCGM, Loki, frame engine metrics and the model APIs stay on `OP_BIND_ADDRESS`.
 The resource-link host is derived from the request host the browser used, with the
-port from the published port. Security: Grafana ships `admin`/`admin` (set
-`GF_SECURITY_ADMIN_PASSWORD` before exposing it); MLflow and Prometheus have no login of their own (the gateway sub-paths need an administrator). Behind a single-origin reverse
+port from the published port. Security: Grafana's admin password is the file
+`secrets/grafana/admin_password` (change it before exposing Grafana); MLflow and Prometheus have no login of their own (the gateway sub-paths need an administrator). Behind a single-origin reverse
 proxy, set the `OP_*_URL` overrides to the proxied addresses instead.
 
 ## Gateway mode (one port)
@@ -285,7 +286,6 @@ nginx proxy the UIs under sub-paths. The UIs stay on `127.0.0.1`.
 # .env
 COMPOSE_PROFILES=cropwright,monitoring,training
 OP_GATEWAY_SUBPATHS=true
-GF_SECURITY_ADMIN_PASSWORD=<not admin>
 OP_CROPWRIGHT_BIND_ADDRESS=0.0.0.0   # the gateway; leave OP_UI_BIND_ADDRESS unset
 ```
 
@@ -300,7 +300,7 @@ location; Grafana Live (`/grafana/api/live/`) is upgraded to a websocket.
 
 Fail closed: with the switch on, the UI services refuse to start if
 `OP_UI_BIND_ADDRESS` / `OP_BIND_ADDRESS` publish them beyond loopback, and
-Grafana refuses the default or an empty `GF_SECURITY_ADMIN_PASSWORD`. Prometheus
+Grafana refuses the default or an empty password in `secrets/grafana/admin_password`. Prometheus
 and MLflow have no login: anyone who reaches the gateway port reaches them (see
 `SECURITY.md`). The gateway only proxies to bare compose service names
 (`GRAFANA_UPSTREAM`, `PROMETHEUS_UPSTREAM` and

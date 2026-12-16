@@ -53,7 +53,9 @@ logger = get_logger(__name__)
 
 ENV_ENDPOINT_NAME = 'env'
 ENV_DESCRIPTION = 'The VLM this installation was set up with.'
-ENV_KEY_REF = 'env:OP_VLM_API_KEY'
+#: The built-in's own key: the secret ``secrets/vlm/env_endpoint``. Only the built-in may name it (a clone of the
+#: built-in must not send the deployment's key to another address).
+ENV_KEY_REF = 'secret:env_endpoint'
 SECRET_REF_RE = re.compile(r'^secret:([a-z0-9_]{1,64})$')
 _SECRET_SLUG_RE = re.compile(r'^[a-z0-9_]{1,64}$')
 _MAX_SECRET_BYTES = 8192
@@ -235,13 +237,15 @@ def _secret_file(slug: str) -> Path | None:
 
 def list_secret_refs() -> list[str]:
     """``secret:<slug>`` for every non-empty regular file in the secrets
-    mount. Names only: never a value, never a path outside the mount."""
+    mount except the built-in's own key, which no other endpoint may name.
+    Names only: never a value, never a path outside the mount."""
     root = secrets_dir()
     try:
         names = sorted(p.name for p in root.iterdir())
     except OSError:
         return []
-    return [f'secret:{n}' for n in names if _secret_file(n) is not None]
+    refs = (f'secret:{n}' for n in names if _secret_file(n) is not None)
+    return [ref for ref in refs if ref != ENV_KEY_REF]
 
 
 def api_key_present(ref: str | None, *, is_env_builtin: bool) -> bool:
@@ -254,11 +258,9 @@ def api_key_present(ref: str | None, *, is_env_builtin: bool) -> bool:
 
 
 def _resolve(ref: str, *, is_env_builtin: bool) -> str | None:
-    if ref == ENV_KEY_REF:
-        if not is_env_builtin:
-            msg = f'{ENV_KEY_REF} is only valid on the built-in env endpoint'
-            raise VlmKeyRefInvalidError(msg)
-        return env_optional_str('OP_VLM_API_KEY')
+    if ref == ENV_KEY_REF and not is_env_builtin:
+        msg = f'{ENV_KEY_REF} is only valid on the built-in env endpoint'
+        raise VlmKeyRefInvalidError(msg)
     match = SECRET_REF_RE.match(ref)
     if match is None:
         msg = 'api_key_ref must be secret:<slug>'
@@ -279,7 +281,7 @@ def _resolve(ref: str, *, is_env_builtin: bool) -> str | None:
 def resolve_api_key(ref: str | None, *, is_env_builtin: bool = False) -> str | None:
     """The key ``ref`` points to, or ``None`` (no ref, or nothing there).
     Raises :class:`VlmKeyRefInvalidError` for a ref this deployment must never
-    resolve (any ``env:`` name other than the built-in's own, a path)."""
+    resolve (the built-in's own secret on any other endpoint, an ``env:`` name, a path)."""
     return None if ref is None else _resolve(ref, is_env_builtin=is_env_builtin)
 
 
@@ -324,7 +326,7 @@ def env_endpoint(probe_doc: dict[str, Any] | None = None) -> VlmEndpoint | None:
     if not raw_url:
         return None
     # Credentials in the URL are dropped here, at the source, so no route,
-    # log line or labeler ever sees them (the key goes in OP_VLM_API_KEY).
+    # log line or labeler ever sees them (the key is the file secrets/vlm/env_endpoint).
     try:
         url = strip_userinfo(raw_url).rstrip('/')
     except ValueError as exc:  # e.g. a non-numeric port: not a usable URL
@@ -333,7 +335,7 @@ def env_endpoint(probe_doc: dict[str, Any] | None = None) -> VlmEndpoint | None:
     base = VlmEndpointBody(
         base_url=url,
         model=env_str('OP_VLM_MODEL'),
-        api_key_ref='secret:env' if _secret_file('env') is not None else ENV_KEY_REF,
+        api_key_ref=ENV_KEY_REF,
         max_images_per_call=env_int('OP_VLM_MAX_IMAGES_PER_CALL', 8, minimum=1),
         open_images_per_call=env_int('OP_VLM_OPEN_IMAGES_PER_CALL', 3, minimum=1),
         timeout_s=240.0,

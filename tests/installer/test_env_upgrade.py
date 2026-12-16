@@ -360,7 +360,7 @@ def test_every_name_retired_since_v070_is_carried_or_refused_by_the_upgrade() ->
     renamed = _shell_list('RETIRED_RENAMED_ENV')
     stripped = set(_shell_list('RETIRED_STRIPPED_ENV'))
     refused = set(_shell_list('RETIRED_REMOVED_ENV'))
-    moved = set(_shell_list('RETIRED_MOVED_ENV'))
+    moved = set(_shell_list('RETIRED_MOVED_ENV')) | set(_shell_list('RETIRED_SECRET_ENV'))
     for name, was in RETIRED_ENV.items():
         if was.startswith('removed:'):
             assert name in stripped | refused | moved, (

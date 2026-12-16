@@ -4937,11 +4937,11 @@ EOF
                 _vk="$(< "$OP_VLM_KEY_FILE")"
                 (
                     umask 077
-                    printf '%s' "$_vk" > "${OP_DIR}/secrets/vlm/env"
+                    printf '%s' "$_vk" > "${OP_DIR}/secrets/vlm/env_endpoint"
                 )
                 _vk=""
-                chmod 600 "${OP_DIR}/secrets/vlm/env"
-                log_info "remote VLM key stored in secrets/vlm/env (mode 600)"
+                chmod 600 "${OP_DIR}/secrets/vlm/env_endpoint"
+                log_info "remote VLM key stored in secrets/vlm/env_endpoint (mode 600)"
             fi
         fi
 

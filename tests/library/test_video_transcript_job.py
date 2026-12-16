@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, Any
 import psycopg
 import pytest
 from _playables import FakeJobContext, seed_video
-from clients._fake_opentranscribe import PASSWORD, USER, FakeOpenTranscribe
+from clients._fake_opentranscribe import PASSWORD, USER, FakeOpenTranscribe, use_password_file
 
 from src.clients import opentranscribe as ot
 from src.clients.storage.roots import RootedStore
@@ -459,7 +459,7 @@ async def test_a_failed_video_is_sent_again_only_when_a_refresh_asks(tmp_path: P
 
 
 @pytest.fixture
-def page(monkeypatch: pytest.MonkeyPatch) -> Any:
+def page(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Any:
     """The reads behind ``read_transcript``, replaced: the library's switch, the ledger and speech row of the
     video, and the link the sweep stored."""
     from types import SimpleNamespace
@@ -489,7 +489,7 @@ def page(monkeypatch: pytest.MonkeyPatch) -> Any:
     monkeypatch.setattr(link, 'read_link', read_link)
     monkeypatch.setenv('OP_TRANSCRIBE_URL', URL)
     monkeypatch.setenv('OP_TRANSCRIBE_USERNAME', USER)
-    monkeypatch.setenv('OP_TRANSCRIBE_PASSWORD', PASSWORD)
+    use_password_file(monkeypatch, tmp_path)
     return world
 
 
@@ -520,12 +520,12 @@ async def test_a_page_says_not_connected_with_the_variable_to_set_and_never_call
     assert shown.state == 'not_connected'
     assert page.reads == 0
     monkeypatch.setenv('OP_TRANSCRIBE_URL', URL)
-    monkeypatch.delenv('OP_TRANSCRIBE_PASSWORD')
+    monkeypatch.delenv('OP_TRANSCRIBE_PASSWORD_FILE')
     page.link = stored_link(
         'not_configured', code='missing_login', config_id=TranscribeSettings.from_env().config_id
     )
     shown = await link.read_transcript(None, PROJECT, 41)
-    assert (shown.state, 'OP_TRANSCRIBE_PASSWORD' in shown.words) == ('not_connected', True)
+    assert (shown.state, 'OP_TRANSCRIBE_PASSWORD_FILE' in shown.words) == ('not_connected', True)
 
 
 @pytest.mark.asyncio

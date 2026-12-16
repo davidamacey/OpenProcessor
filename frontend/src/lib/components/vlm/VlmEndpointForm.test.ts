@@ -83,7 +83,7 @@ describe('VlmEndpointForm read-only view', () => {
 
   it('shows values as words with no disabled control and no raw key reference', () => {
     renderReadonly(
-      bodyFixture({ api_key_ref: 'env:OP_VLM_API_KEY', allow_external: false }),
+      bodyFixture({ api_key_ref: 'secret:env_endpoint', allow_external: false }),
     );
     expect(
       target.querySelector('select, textarea, input:not([data-testid="show-advanced"])'),
@@ -91,7 +91,7 @@ describe('VlmEndpointForm read-only view', () => {
     expect(target.querySelector('[disabled]')).toBeNull();
     const text = target.textContent!;
     expect(text).toContain('The key this installation was set up with');
-    expect(text).not.toContain('OP_VLM_API_KEY');
+    expect(text).not.toContain('env_endpoint');
     expect(
       target.querySelector('[data-testid="vlm-readonly-note"]')!.textContent,
     ).toContain('Clone the endpoint');

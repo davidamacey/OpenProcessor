@@ -33,7 +33,7 @@ from src.clients.opentranscribe import (
     TranscribeRefusedError,
     TranscribeUnreachableError,
 )
-from src.config.opentranscribe import PASSWORD_ENV, URL_ENV, USERNAME_ENV, TranscribeSettings
+from src.config.opentranscribe import PASSWORD_FILE_ENV, URL_ENV, USERNAME_ENV, TranscribeSettings
 from src.core.exceptions import RequestRejectedError
 from src.db.repos import (
     config as config_repo,
@@ -89,7 +89,7 @@ JOB_LABEL: Final = 'Video transcript'
 SWEEP_KIND: Final = 'library_video_transcript_sweep'
 UPLOAD_STALE_S: Final = 300
 """An upload with no news this long is taken up again by the sweep."""
-MISSING_CODES: Final = {USERNAME_ENV: 'missing_user', PASSWORD_ENV: 'missing_login'}
+MISSING_CODES: Final = {USERNAME_ENV: 'missing_user', PASSWORD_FILE_ENV: 'missing_login'}
 _SETTING_ATTEMPTS: Final = 3
 _LINK_READ_ERRORS: Final = (TimeoutError, OSError, RuntimeError, SQLAlchemyError)
 

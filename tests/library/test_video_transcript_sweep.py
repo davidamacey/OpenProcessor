@@ -11,10 +11,10 @@ import datetime as dt
 import uuid
 from dataclasses import dataclass, field
 from types import SimpleNamespace
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pytest
-from clients._fake_opentranscribe import PASSWORD, USER, FakeOpenTranscribe
+from clients._fake_opentranscribe import PASSWORD, USER, FakeOpenTranscribe, use_password_file
 from pydantic import SecretStr
 
 from src.clients import opentranscribe as ot
@@ -25,6 +25,9 @@ from src.domain.video_transcript import link_words
 from src.services.library.video import transcript_link as link
 from src.services.periodic import video_transcript as sweep_module
 
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 NOW = dt.datetime(2026, 12, 3, 12, 0, tzinfo=dt.UTC)
 PROJECT = uuid.UUID(int=7)
@@ -107,7 +110,7 @@ async def test_a_worker_with_no_password_opens_the_client_and_names_the_variable
     )
     with pytest.raises(ot.TranscribeNotConfiguredError) as raised:
         await client.info(str(uuid.uuid4()))
-    assert raised.value.variable == 'OP_TRANSCRIBE_PASSWORD'
+    assert raised.value.variable == 'OP_TRANSCRIBE_PASSWORD_FILE'
     assert fake.requests == []
     cache = MemoryCache()
     cache.token = 'token-kept-by-the-sweep'
@@ -433,7 +436,7 @@ def tick_project(slug: str, switch: bool) -> Any:
 
 
 @pytest.fixture
-def sweep_world(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
+def sweep_world(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> SimpleNamespace:
     world = SimpleNamespace(calls=[], projects=[], writes=[], leftovers={}, old=None)
 
     async def read_link() -> link.Link | None:
@@ -505,7 +508,7 @@ def sweep_world(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     monkeypatch.setattr(sweep_module, 'read_tick_projects', lambda: world.projects)
     monkeypatch.setenv('OP_TRANSCRIBE_URL', URL)
     monkeypatch.setenv('OP_TRANSCRIBE_USERNAME', USER)
-    monkeypatch.setenv('OP_TRANSCRIBE_PASSWORD', PASSWORD)
+    use_password_file(monkeypatch, tmp_path)
     fake = FakeOpenTranscribe()
     world.fake = fake
 
@@ -643,11 +646,11 @@ async def test_the_health_entry_says_not_configured_without_an_address_and_reads
 
 @pytest.mark.asyncio
 async def test_the_health_entry_reports_the_stored_link_and_never_calls_opentranscribe(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     monkeypatch.setenv('OP_TRANSCRIBE_URL', URL)
     monkeypatch.setenv('OP_TRANSCRIBE_USERNAME', USER)
-    monkeypatch.setenv('OP_TRANSCRIBE_PASSWORD', PASSWORD)
+    use_password_file(monkeypatch, tmp_path)
     found = TranscribeSettings.from_env()
 
     async def stored() -> link.Link:
@@ -666,13 +669,13 @@ async def test_the_health_entry_reports_the_stored_link_and_never_calls_opentran
 
 @pytest.mark.asyncio
 async def test_the_health_entry_says_unknown_when_the_link_cannot_be_read_or_is_for_another_user(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     from sqlalchemy.exc import OperationalError
 
     monkeypatch.setenv('OP_TRANSCRIBE_URL', URL)
     monkeypatch.setenv('OP_TRANSCRIBE_USERNAME', USER)
-    monkeypatch.setenv('OP_TRANSCRIBE_PASSWORD', PASSWORD)
+    use_password_file(monkeypatch, tmp_path)
 
     async def down() -> Any:
         raise OperationalError('select', {}, Exception('db down'))

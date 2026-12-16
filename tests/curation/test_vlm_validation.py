@@ -176,10 +176,10 @@ async def test_api_key_refs_must_be_secret_references(ref: str) -> None:
 
 
 @pytest.mark.asyncio
-async def test_the_env_key_reference_is_valid_only_on_the_env_builtin() -> None:
-    stored, _ = await _validate(_body(api_key_ref='env:OP_VLM_API_KEY'))
+async def test_the_builtins_key_reference_is_valid_only_on_the_env_builtin() -> None:
+    stored, _ = await _validate(_body(api_key_ref='secret:env_endpoint'))
     assert 'vlm_api_key_ref_invalid' in _codes(stored)
-    builtin, _ = await _validate(_body(api_key_ref='env:OP_VLM_API_KEY'), is_env=True)
+    builtin, _ = await _validate(_body(api_key_ref='secret:env_endpoint'), is_env=True)
     assert 'vlm_api_key_ref_invalid' not in _codes(builtin)
 
 

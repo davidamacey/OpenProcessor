@@ -2728,7 +2728,7 @@ what these commands do, and cover the user-and-password way, which still goes in
 2. Set `OP_TRANSCRIBE_URL` in `.env` to the server's own address, such as `http://opentranscribe.example:5174` (no `/api`;
    OpenProcessor adds it), and restart. With a token also set `OP_TRANSCRIBE_TOKEN_FILE=/run/secrets/op_transcribe/token`: the
    token is read from that file, never from an environment value, and never logged. With a user instead, set
-   `OP_TRANSCRIBE_USERNAME` and `OP_TRANSCRIBE_PASSWORD` (read from `.env` by the library worker only and kept nowhere else).
+   `OP_TRANSCRIBE_USERNAME`, and put the user's password in the file `secrets/transcribe/password` (`OP_TRANSCRIBE_PASSWORD_FILE` names it inside the containers; read by the library worker only, never an environment value).
    If a token file and a user are both set, the token is used. A named token file that is missing, unreadable or empty stops the
    start. An address with neither a token nor a user stays not connected and says which setting is missing. An address that is
    not on this server or your own network is refused; a Docker host address (`host.docker.internal`, `172.17.0.1`) counts as this

@@ -19,7 +19,7 @@ Source
 ``PE-Core-L14-336.pt`` (~2.7 GB, both towers in one state dict). The repo is
 **not gated** (Apache-2.0) — no ``huggingface-cli login`` needed. The
 HF-native repackaging ``facebook/PE-Core-L14-336-hf`` (only used by the image
-exporter's ``--method optimum``) *is* gated; that path needs ``HF_TOKEN``.
+exporter's ``--method optimum``) *is* gated; that path needs the token in ``secrets/huggingface/token`` (``HF_TOKEN_PATH`` names it in the export container).
 
 Pinning
 -------

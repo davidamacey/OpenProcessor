@@ -77,10 +77,10 @@ adds them). Pass `--local-only` to keep everything on 127.0.0.1.
   chose last time.
 - `OP_UI_BIND_ADDRESS` (in `.env`, defaults to `OP_BIND_ADDRESS`) publishes only Grafana, Prometheus
   and MLflow on another address, so LAN browsers can follow resource links while the
-  datastore and model APIs stay local. Change `GF_SECURITY_ADMIN_PASSWORD` first; MLflow and Prometheus have
+  datastore and model APIs stay local. Change the password in `secrets/grafana/admin_password` first; MLflow and Prometheus have
   no auth. `OP_GATEWAY_SUBPATHS=true` (with the `cropwright` profile) instead serves the three monitoring UIs
   under `/grafana/`, `/prometheus/` and `/mlflow/` on Cropwright's one port, so they can stay
-  on loopback; it needs a non-default `GF_SECURITY_ADMIN_PASSWORD`.
+  on loopback; it needs a non-default password in `secrets/grafana/admin_password`.
 - `./openprocessor network status|lan|local` switches an existing install between this computer only and your network,
   and the web app then serves https with a certificate for the LAN address
   ([Use it from other computers on your network](local-network.mdx)).
