@@ -66,6 +66,12 @@ class IngestRecipe:
         deployment's switch and the library's, :func:`faces_on`) and the request did not drop them."""
         return faces_on(self.library_values) and self.runs('faces') and not self.staged
 
+    def runs_face_traits(self) -> bool:
+        """Whether a workspace's engine plan has the faces for its filters (``faces`` and ``expressions``, no vectors):
+        the project stored the stage ``face_traits`` and the server has faces on (a read drops the stage otherwise).
+        Staged ingest does not defer it: a workspace has no reprocess for faces."""
+        return self.choice.kind == 'workspace' and self.stage('face_traits')
+
     def runs_text(self) -> bool:
         """Whether the engine plan has the whole-photo text branch: the request did not drop it and ingest is not staged."""
         return self.runs('ocr') and not self.staged

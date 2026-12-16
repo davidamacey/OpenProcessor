@@ -82,7 +82,10 @@ class TestVocabulary:
             assert stage not in group
 
     def test_a_workspace_allows_a_subset_of_a_library(self) -> None:
-        assert KIND_ALLOWED['workspace'] < KIND_ALLOWED['library'] == set(STAGES)
+        # ``face_traits`` is the one stage only a workspace holds: its own opt-in to the faces its filters read
+        assert KIND_ALLOWED['workspace'] - {'face_traits'} < KIND_ALLOWED['library']
+        assert KIND_ALLOWED['library'] == set(STAGES) - {'face_traits'}
+        assert KIND_ALLOWED['workspace'] & {'face_traits'} == {'face_traits'}
 
     def test_every_word_exists(self) -> None:
         assert set(words.STAGE_LABELS) == set(words.STAGE_DESCRIPTIONS) == set(STAGES)
@@ -262,6 +265,7 @@ class TestRefusals:
     def test_the_dependency_table_is_the_plans(self) -> None:
         assert dict(STAGE_REQUIRES) == {
             'region': ('detect',),
+            'face_traits': ('detect',),
             'plates': ('detect',),
             'clustering': ('embed_crops',),
             'near_duplicates': ('embed_frame',),
@@ -448,8 +452,13 @@ class TestStoredChoice:
         assert (err.value.reason, err.value.stage) == ('stage_not_supported', 'ocr')
 
     def test_a_workspace_has_no_switch_to_turn_on(self) -> None:
-        with pytest.raises(ValueError, match='no switches'):
-            stored_choice('workspace', None, allowed=faces_switch(True), on=faces_switch(True))
+        # the plates switch is a library's; a workspace's only switch is faces (see the next test)
+        with pytest.raises(ValueError, match='faces switch'):
+            stored_choice('workspace', None, allowed=ALL, on=ALL)
+
+    def test_a_workspace_has_only_the_faces_switch_and_never_reads_a_faces_stage(self) -> None:
+        choice = stored_choice('workspace', None, allowed=faces_switch(True), on=faces_switch(True))
+        assert 'faces' not in choice.stages
 
     @pytest.mark.parametrize(
         'stored',
@@ -552,7 +561,9 @@ class TestEnginePlan:
         choice = resolve_choice('library', preset='full', allowed=faces_switch(True))
         # ``pose`` is an engine branch that no preset sets (plan 13 section 4.6)
         assert set(engine_branches(choice)) == ALLOWED['library_ingest'] - {'region', 'pose'}
-        every = resolve_choice('library', stages=set(STAGES) - {'previews'}, allowed=ALL)
+        every = resolve_choice(
+            'library', stages=set(STAGES) - {'previews', 'face_traits'}, allowed=ALL
+        )
         assert set(engine_branches(every)) == ALLOWED['library_ingest'] - {'region'}
 
     def test_a_choice_with_no_engine_branch_is_a_bare_store_plan(self) -> None:

@@ -178,7 +178,9 @@ def row_runs(row: SettingsRow | None, stage: ProcessingStage) -> bool:
 def _proposed(proposal: ProcessingProposal, kind: ChoiceKind) -> ProcessingChoice:
     """The choice a proposal asks for, under the deployment's switches (the rules decide)."""
     stages = None if proposal.stages is None else [s for s in STAGES if getattr(proposal.stages, s)]
-    allowed = frozenset() if kind == 'workspace' else stage_switches.deployment_allowed()
+    allowed = stage_switches.deployment_allowed()
+    if kind == 'workspace':
+        allowed &= {'faces'}  # a workspace's plates are its region profile's, never a switch
     return resolve_choice(kind, preset=proposal.preset, stages=stages, allowed=allowed)
 
 
@@ -245,8 +247,24 @@ async def write(
                         faces_enabled=faces_now, expected_revision=expected_revision
                     ),
                 )
+        elif (
+            kind == 'workspace'
+            and 'face_traits' in choice.stages
+            and not _stored_on(row, 'face_traits')
+            and await erasure_purges.faces_purge_running(session, project_id)
+        ):
+            # a workspace's faces are the purge's too: they cannot start while it runs (a write that keeps them as
+            # they are, or off, is not blocked)
+            raise rejection(409, 'in_use', people_words.PURGE_RUNNING)
         saved = await _put(session, project_id, changes, expected_revision)
         return _read(kind, saved, await _switches(session, project_id, kind, saved))
+
+
+def _stored_on(row: SettingsRow | None, stage: ProcessingStage) -> bool:
+    """Whether the stored document has ``stage`` on (a malformed or missing document: off)."""
+    stored = None if row is None else row.processing
+    stages = stored.get('stages') if isinstance(stored, dict) else None
+    return isinstance(stages, dict) and stages.get(stage) is True
 
 
 async def _put(

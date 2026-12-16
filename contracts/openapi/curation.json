@@ -6548,6 +6548,7 @@
               "embed_frame",
               "faces",
               "expressions",
+              "face_traits",
               "ocr",
               "plates",
               "near_duplicates",
@@ -27593,6 +27594,7 @@
                 "embed_frame",
                 "faces",
                 "expressions",
+                "face_traits",
                 "ocr",
                 "plates",
                 "near_duplicates",
@@ -60960,6 +60962,10 @@
             "title": "Expressions",
             "type": "boolean"
           },
+          "face_traits": {
+            "title": "Face Traits",
+            "type": "boolean"
+          },
           "faces": {
             "title": "Faces",
             "type": "boolean"
@@ -61006,6 +61012,7 @@
           "embed_frame",
           "faces",
           "expressions",
+          "face_traits",
           "ocr",
           "plates",
           "near_duplicates",
@@ -83084,6 +83091,17 @@
             ],
             "title": "Expressions"
           },
+          "face_traits": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Face Traits"
+          },
           "faces": {
             "anyOf": [
               {
@@ -83215,6 +83233,7 @@
                 "embed_frame",
                 "faces",
                 "expressions",
+                "face_traits",
                 "ocr",
                 "plates",
                 "near_duplicates",
@@ -83239,6 +83258,7 @@
                 "embed_frame",
                 "faces",
                 "expressions",
+                "face_traits",
                 "ocr",
                 "plates",
                 "near_duplicates",
@@ -83263,6 +83283,7 @@
                 "embed_frame",
                 "faces",
                 "expressions",
+                "face_traits",
                 "ocr",
                 "plates",
                 "near_duplicates",
@@ -83301,6 +83322,7 @@
               "embed_frame",
               "faces",
               "expressions",
+              "face_traits",
               "ocr",
               "plates",
               "near_duplicates",

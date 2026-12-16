@@ -31,7 +31,7 @@ export interface BackfillReprocess {
 }
 
 export interface BackfillStep {
-  stage: 'detect' | 'pose' | 'open_vocab' | 'region' | 'embed_crops' | 'embed_frame' | 'faces' | 'expressions' | 'ocr' | 'plates' | 'near_duplicates' | 'signals' | 'clustering' | 'previews';
+  stage: 'detect' | 'pose' | 'open_vocab' | 'region' | 'embed_crops' | 'embed_frame' | 'faces' | 'expressions' | 'face_traits' | 'ocr' | 'plates' | 'near_duplicates' | 'signals' | 'clustering' | 'previews';
   sentence: string;
   suggested_reprocess: BackfillReprocess | null;
   action: 'near_duplicates_run' | 'cluster_run' | null;
@@ -177,7 +177,7 @@ export interface FeatureEffect {
   label: string;
   available: boolean;
   sentence: string | null;
-  needs: ('detect' | 'pose' | 'open_vocab' | 'region' | 'embed_crops' | 'embed_frame' | 'faces' | 'expressions' | 'ocr' | 'plates' | 'near_duplicates' | 'signals' | 'clustering' | 'previews')[];
+  needs: ('detect' | 'pose' | 'open_vocab' | 'region' | 'embed_crops' | 'embed_frame' | 'faces' | 'expressions' | 'face_traits' | 'ocr' | 'plates' | 'near_duplicates' | 'signals' | 'clustering' | 'previews')[];
 }
 
 export interface IngestBatchConfig {
@@ -513,6 +513,7 @@ export interface ProcessingStages {
   embed_frame: boolean;
   faces: boolean;
   expressions: boolean;
+  face_traits: boolean;
   ocr: boolean;
   plates: boolean;
   near_duplicates: boolean;
@@ -563,6 +564,7 @@ export interface StageOverride {
   embed_frame: boolean | null;
   faces: boolean | null;
   expressions: boolean | null;
+  face_traits: boolean | null;
   ocr: boolean | null;
   plates: boolean | null;
   near_duplicates: boolean | null;
@@ -572,15 +574,15 @@ export interface StageOverride {
 }
 
 export interface StageRow {
-  stage: 'detect' | 'pose' | 'open_vocab' | 'region' | 'embed_crops' | 'embed_frame' | 'faces' | 'expressions' | 'ocr' | 'plates' | 'near_duplicates' | 'signals' | 'clustering' | 'previews';
+  stage: 'detect' | 'pose' | 'open_vocab' | 'region' | 'embed_crops' | 'embed_frame' | 'faces' | 'expressions' | 'face_traits' | 'ocr' | 'plates' | 'near_duplicates' | 'signals' | 'clustering' | 'previews';
   label: string;
   description: string;
   on: boolean;
   available: boolean;
   unavailable_reason: string | null;
-  needs: ('detect' | 'pose' | 'open_vocab' | 'region' | 'embed_crops' | 'embed_frame' | 'faces' | 'expressions' | 'ocr' | 'plates' | 'near_duplicates' | 'signals' | 'clustering' | 'previews')[];
-  needs_any: ('detect' | 'pose' | 'open_vocab' | 'region' | 'embed_crops' | 'embed_frame' | 'faces' | 'expressions' | 'ocr' | 'plates' | 'near_duplicates' | 'signals' | 'clustering' | 'previews')[];
-  needed_by: ('detect' | 'pose' | 'open_vocab' | 'region' | 'embed_crops' | 'embed_frame' | 'faces' | 'expressions' | 'ocr' | 'plates' | 'near_duplicates' | 'signals' | 'clustering' | 'previews')[];
+  needs: ('detect' | 'pose' | 'open_vocab' | 'region' | 'embed_crops' | 'embed_frame' | 'faces' | 'expressions' | 'face_traits' | 'ocr' | 'plates' | 'near_duplicates' | 'signals' | 'clustering' | 'previews')[];
+  needs_any: ('detect' | 'pose' | 'open_vocab' | 'region' | 'embed_crops' | 'embed_frame' | 'faces' | 'expressions' | 'face_traits' | 'ocr' | 'plates' | 'near_duplicates' | 'signals' | 'clustering' | 'previews')[];
+  needed_by: ('detect' | 'pose' | 'open_vocab' | 'region' | 'embed_crops' | 'embed_frame' | 'faces' | 'expressions' | 'face_traits' | 'ocr' | 'plates' | 'near_duplicates' | 'signals' | 'clustering' | 'previews')[];
   note: string | null;
 }
 

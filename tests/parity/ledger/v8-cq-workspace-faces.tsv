@@ -1,0 +1,2 @@
+# Card F7a: a test renamed with its body (a workspace now has the faces switch beside none of the library's).
+tests/curation/test_stage_switches.py::test_a_workspace_has_no_switch	python: tests/curation/test_stage_switches.py::test_a_workspace_has_only_the_faces_switch_and_it_follows_the_deployment

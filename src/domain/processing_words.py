@@ -28,6 +28,7 @@ STAGE_LABELS: Final[Mapping[ProcessingStage, str]] = {
     'embed_frame': 'Whole-photo vectors',
     'faces': 'Faces',
     'expressions': 'Blinks and smiles',
+    'face_traits': 'Eyes and smiles for filters',
     'ocr': 'Text in photos',
     'plates': 'Plates',
     'near_duplicates': 'Duplicate stacks',
@@ -46,6 +47,11 @@ STAGE_DESCRIPTIONS: Final[Mapping[ProcessingStage, str]] = {
     'expressions': (
         'Closed eyes and smiles are measured on the faces found in new photos, so culling can use them. '
         'It needs faces.'
+    ),
+    'face_traits': (
+        'Faces in new photos are found, and their open or closed eyes, smiles and sharpness are measured, so the '
+        'filters can keep out closed eyes and soft faces. No person is made and no face is compared. '
+        'It needs object detection and a server that has faces on.'
     ),
     'ocr': 'Text in new photos is read so it can be searched.',
     'plates': 'Plates on the cars, trucks, buses and motorcycles found in new photos are read, so they can be found in plate search.',

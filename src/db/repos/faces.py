@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 
 from src.db.models.items import Face
 from src.db.repos.upserts import any_of
@@ -65,3 +65,17 @@ async def face_refs(session: AsyncSession, face_keys: Iterable[int]) -> dict[int
         select(Face.face_key, Face.face_id, Face.photo_key).where(any_of(Face.face_key, wanted))
     )
     return {r.face_key: FaceRef(to_wire(r.face_id), r.photo_key) for r in rows}
+
+
+async def delete_faces_of_photos(
+    session: AsyncSession, project: uuid.UUID, photo_keys: Sequence[int]
+) -> None:
+    """Delete every face of the given photos (``ix_faces_photo_key``), for a project whose faces carry no person,
+    vector or claim: a workspace's, which a refreshed photo writes again."""
+    if not photo_keys:
+        return
+    await session.execute(
+        delete(Face).where(
+            Face.project_id == project, any_of(Face.photo_key, sorted(set(photo_keys)))
+        )
+    )
