@@ -29,11 +29,15 @@
 [[ -n "${_MODEL_SETUP_SH_LOADED:-}" ]] && return 0
 _MODEL_SETUP_SH_LOADED=1
 
+# The library directory by expansion: no `dirname` process per sourced file (a bare name has no slash).
+_MODEL_SETUP_SH_DIR="${BASH_SOURCE[0]}"
+[[ "$_MODEL_SETUP_SH_DIR" == */* ]] && _MODEL_SETUP_SH_DIR="${_MODEL_SETUP_SH_DIR%/*}" || _MODEL_SETUP_SH_DIR=.
+
 # Logging: reuse the caller's log_* if it has them (the installer defines
 # its own self-contained set); otherwise load the repo's colors.sh.
 if ! declare -F log_info > /dev/null 2>&1; then
     # shellcheck source=colors.sh
-    source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/colors.sh"
+    source "$(cd "${_MODEL_SETUP_SH_DIR}" && pwd)/colors.sh"
 fi
 
 # -----------------------------------------------------------------------------
@@ -227,7 +231,7 @@ retry_step() {
 
 # Groups: the tables live in model_groups.sh.
 # shellcheck source=model_groups.sh
-source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/model_groups.sh"
+source "$(cd "${_MODEL_SETUP_SH_DIR}" && pwd)/model_groups.sh"
 
 # One-shot export-image container (never needs a running API or engine): it carries the installer's
 # Python helpers (export/install_weights.py, the preflight, the model-repo seed).

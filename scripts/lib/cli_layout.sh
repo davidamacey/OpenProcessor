@@ -9,10 +9,13 @@
 [[ -n "${_CLI_LAYOUT_SH_LOADED:-}" ]] && return 0
 _CLI_LAYOUT_SH_LOADED=1
 
+# The library directory by expansion: no `dirname` process per sourced file (a bare name has no slash).
+_CLI_LAYOUT_SH_DIR="${BASH_SOURCE[0]}"
+[[ "$_CLI_LAYOUT_SH_DIR" == */* ]] && _CLI_LAYOUT_SH_DIR="${_CLI_LAYOUT_SH_DIR%/*}" || _CLI_LAYOUT_SH_DIR=.
 # shellcheck source=footprint.sh
-source "$(dirname "${BASH_SOURCE[0]}")/footprint.sh"
+source "${_CLI_LAYOUT_SH_DIR}/footprint.sh"
 # shellcheck source=compose_files.sh
-source "$(dirname "${BASH_SOURCE[0]}")/compose_files.sh"
+source "${_CLI_LAYOUT_SH_DIR}/compose_files.sh"
 
 # The wait for running jobs of `layout set --wait`: bound and step, in seconds.
 LAYOUT_WAIT_DEFAULT_S=1800

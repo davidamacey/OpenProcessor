@@ -11,12 +11,15 @@
 [[ -n "${_CLI_CORE_SH_LOADED:-}" ]] && return 0
 _CLI_CORE_SH_LOADED=1
 
+# The library directory by expansion: no `dirname` process per sourced file (a bare name has no slash).
+_CLI_CORE_SH_DIR="${BASH_SOURCE[0]}"
+[[ "$_CLI_CORE_SH_DIR" == */* ]] && _CLI_CORE_SH_DIR="${_CLI_CORE_SH_DIR%/*}" || _CLI_CORE_SH_DIR=.
 # shellcheck source=cli_footprint.sh
-source "$(dirname "${BASH_SOURCE[0]}")/cli_footprint.sh"
+source "${_CLI_CORE_SH_DIR}/cli_footprint.sh"
 # shellcheck source=cli_layout.sh
-source "$(dirname "${BASH_SOURCE[0]}")/cli_layout.sh"
+source "${_CLI_CORE_SH_DIR}/cli_layout.sh"
 # shellcheck source=cli_config_set.sh
-source "$(dirname "${BASH_SOURCE[0]}")/cli_config_set.sh"
+source "${_CLI_CORE_SH_DIR}/cli_config_set.sh"
 
 # =============================================================================
 # Model Management

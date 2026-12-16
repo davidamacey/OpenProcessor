@@ -8,8 +8,11 @@
 [[ -n "${_SETUP_PREREQ_SH_LOADED:-}" ]] && return 0
 _SETUP_PREREQ_SH_LOADED=1
 
+# The library directory by expansion: no `dirname` process per sourced file (a bare name has no slash).
+_SETUP_PREREQ_SH_DIR="${BASH_SOURCE[0]}"
+[[ "$_SETUP_PREREQ_SH_DIR" == */* ]] && _SETUP_PREREQ_SH_DIR="${_SETUP_PREREQ_SH_DIR%/*}" || _SETUP_PREREQ_SH_DIR=.
 # shellcheck source=bind_dirs.sh
-source "$(dirname "${BASH_SOURCE[0]}")/bind_dirs.sh"
+source "${_SETUP_PREREQ_SH_DIR}/bind_dirs.sh"
 
 # =============================================================================
 # Prerequisites Check

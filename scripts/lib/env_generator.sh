@@ -15,8 +15,11 @@
 [[ -n "${_ENV_GENERATOR_SH_LOADED:-}" ]] && return 0
 _ENV_GENERATOR_SH_LOADED=1
 
+# The library directory by expansion: no `dirname` process per sourced file (a bare name has no slash).
+_ENV_GENERATOR_SH_DIR="${BASH_SOURCE[0]}"
+[[ "$_ENV_GENERATOR_SH_DIR" == */* ]] && _ENV_GENERATOR_SH_DIR="${_ENV_GENERATOR_SH_DIR%/*}" || _ENV_GENERATOR_SH_DIR=.
 # shellcheck source=env_managed_keys.sh
-source "$(dirname "${BASH_SOURCE[0]}")/env_managed_keys.sh"
+source "${_ENV_GENERATOR_SH_DIR}/env_managed_keys.sh"
 
 # env_get_key FILE KEY -> last value of KEY (exact key match); status 1 when absent
 env_get_key() {

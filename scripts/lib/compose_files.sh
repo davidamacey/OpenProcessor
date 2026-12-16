@@ -17,12 +17,15 @@
 [[ -n "${_COMPOSE_FILES_SH_LOADED:-}" ]] && return 0
 _COMPOSE_FILES_SH_LOADED=1
 
+# The library directory by expansion: no `dirname` process per sourced file (a bare name has no slash).
+_COMPOSE_FILES_SH_DIR="${BASH_SOURCE[0]}"
+[[ "$_COMPOSE_FILES_SH_DIR" == */* ]] && _COMPOSE_FILES_SH_DIR="${_COMPOSE_FILES_SH_DIR%/*}" || _COMPOSE_FILES_SH_DIR=.
 # shellcheck source=model_groups.sh
-source "$(dirname "${BASH_SOURCE[0]}")/model_groups.sh"
+source "${_COMPOSE_FILES_SH_DIR}/model_groups.sh"
 # shellcheck source=footprint.sh
-source "$(dirname "${BASH_SOURCE[0]}")/footprint.sh"
+source "${_COMPOSE_FILES_SH_DIR}/footprint.sh"
 # shellcheck source=env_generator.sh
-source "$(dirname "${BASH_SOURCE[0]}")/env_generator.sh"
+source "${_COMPOSE_FILES_SH_DIR}/env_generator.sh"
 
 COMPOSE_OVERLAY_DIR=deploy/compose
 

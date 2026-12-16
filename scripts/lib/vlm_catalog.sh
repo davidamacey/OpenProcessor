@@ -17,7 +17,10 @@
 [[ -n "${_VLM_CATALOG_SH_LOADED:-}" ]] && return 0
 _VLM_CATALOG_SH_LOADED=1
 
-_VLM_CATALOG_SH_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# The library directory by expansion: no `dirname` process per sourced file (a bare name has no slash).
+_VLM_CATALOG_SH_SRC_DIR="${BASH_SOURCE[0]}"
+[[ "$_VLM_CATALOG_SH_SRC_DIR" == */* ]] && _VLM_CATALOG_SH_SRC_DIR="${_VLM_CATALOG_SH_SRC_DIR%/*}" || _VLM_CATALOG_SH_SRC_DIR=.
+_VLM_CATALOG_SH_DIR="$(cd "$_VLM_CATALOG_SH_SRC_DIR" && pwd)"
 VLM_CATALOG_DEFAULT_PATH="$(cd "${_VLM_CATALOG_SH_DIR}/../.." && pwd)/examples/vlm/catalog.tsv"
 
 # vlm_catalog_rows [CATALOG_PATH]

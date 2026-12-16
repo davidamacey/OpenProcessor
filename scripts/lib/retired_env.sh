@@ -9,8 +9,11 @@
 [[ -n "${_RETIRED_ENV_SH_LOADED:-}" ]] && return 0
 _RETIRED_ENV_SH_LOADED=1
 
+# The library directory by expansion: no `dirname` process per sourced file (a bare name has no slash).
+_RETIRED_ENV_SH_DIR="${BASH_SOURCE[0]}"
+[[ "$_RETIRED_ENV_SH_DIR" == */* ]] && _RETIRED_ENV_SH_DIR="${_RETIRED_ENV_SH_DIR%/*}" || _RETIRED_ENV_SH_DIR=.
 # shellcheck source=secrets_control_plane.sh
-source "$(dirname "${BASH_SOURCE[0]}")/secrets_control_plane.sh"
+source "${_RETIRED_ENV_SH_DIR}/secrets_control_plane.sh"
 
 # Removed with no replacement of the same meaning: a value left in .env would look like a working
 # setting that does nothing. Each entry is NAME|what to do instead.

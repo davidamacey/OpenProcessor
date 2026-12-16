@@ -13,10 +13,13 @@
 [[ -n "${_CLI_CONFIG_SET_SH_LOADED:-}" ]] && return 0
 _CLI_CONFIG_SET_SH_LOADED=1
 
+# The library directory by expansion: no `dirname` process per sourced file (a bare name has no slash).
+_CLI_CONFIG_SET_SH_DIR="${BASH_SOURCE[0]}"
+[[ "$_CLI_CONFIG_SET_SH_DIR" == */* ]] && _CLI_CONFIG_SET_SH_DIR="${_CLI_CONFIG_SET_SH_DIR%/*}" || _CLI_CONFIG_SET_SH_DIR=.
 # shellcheck source=env_generator.sh
-source "$(dirname "${BASH_SOURCE[0]}")/env_generator.sh"
+source "${_CLI_CONFIG_SET_SH_DIR}/env_generator.sh"
 # shellcheck source=image_keys.sh
-source "$(dirname "${BASH_SOURCE[0]}")/image_keys.sh"
+source "${_CLI_CONFIG_SET_SH_DIR}/image_keys.sh"
 
 _CONFIG_IMAGE_USAGE="usage: openprocessor config image SERVICE TAG|IMAGE   (TAG keeps the repository; IMAGE is a whole reference such as myrepo/openprocessor:0.8.0-rc1)"
 _CONFIG_WORKERS_USAGE="usage: openprocessor config workers [N]"

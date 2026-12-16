@@ -19,8 +19,11 @@
 [[ -n "${_SECRETS_CONTROL_PLANE_SH_LOADED:-}" ]] && return 0
 _SECRETS_CONTROL_PLANE_SH_LOADED=1
 
+# The library directory by expansion: no `dirname` process per sourced file (a bare name has no slash).
+_SECRETS_CONTROL_PLANE_SH_DIR="${BASH_SOURCE[0]}"
+[[ "$_SECRETS_CONTROL_PLANE_SH_DIR" == */* ]] && _SECRETS_CONTROL_PLANE_SH_DIR="${_SECRETS_CONTROL_PLANE_SH_DIR%/*}" || _SECRETS_CONTROL_PLANE_SH_DIR=.
 # shellcheck source=env_generator.sh
-source "$(dirname "${BASH_SOURCE[0]}")/env_generator.sh"
+source "${_SECRETS_CONTROL_PLANE_SH_DIR}/env_generator.sh"
 
 # _cp_random -> 48 hex characters on stdout
 _cp_random() {

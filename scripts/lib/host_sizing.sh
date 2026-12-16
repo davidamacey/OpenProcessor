@@ -5,8 +5,11 @@
 # Sourced by setup-openprocessor.sh and scripts/lib/config.sh.
 # =============================================================================
 
+# The library directory by expansion: no `dirname` process per sourced file (a bare name has no slash).
+_HOST_SIZING_SH_DIR="${BASH_SOURCE[0]}"
+[[ "$_HOST_SIZING_SH_DIR" == */* ]] && _HOST_SIZING_SH_DIR="${_HOST_SIZING_SH_DIR%/*}" || _HOST_SIZING_SH_DIR=.
 # shellcheck source=footprint.sh
-source "$(dirname "${BASH_SOURCE[0]}")/footprint.sh"
+source "${_HOST_SIZING_SH_DIR}/footprint.sh"
 
 # api_workers_for_host -> API_WORKERS default: min(nproc, cap of the footprint) with the cap from
 # footprint.sh (`standard` 32 on scale and 8 on home, `small` 2, `tiny` 1); OP_FOOTPRINT picks the footprint,
