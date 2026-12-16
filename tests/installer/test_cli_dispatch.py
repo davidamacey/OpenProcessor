@@ -54,3 +54,22 @@ def test_unknown_subcommand_is_refused() -> None:
         [str(CLI), 'bench'], check=False, capture_output=True, text=True, timeout=60
     )
     assert result.returncode != 0
+
+
+def _help_text() -> str:
+    done = subprocess.run(
+        [str(CLI), 'help'], capture_output=True, text=True, timeout=60, check=False, cwd=REPO
+    )
+    return done.stdout + done.stderr
+
+
+def test_help_names_the_ready_probe_not_a_deleted_health_route() -> None:
+    text = _help_text()
+    assert 'Check API health endpoint' not in text
+    assert re.search(r'^\s+health\s+Print the API\'s /ready answer', text, re.MULTILINE), text
+
+
+def test_help_names_both_env_files_where_values_are_read() -> None:
+    text = _help_text()
+    assert 'Show the GPU placement from .install/managed.env and .env' in text
+    assert 'its values in .install/managed.env and restarts' in text
