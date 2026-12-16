@@ -214,6 +214,10 @@ pub struct PhotoDetail {
     pub title: Option<String>,
     /// The photo's caption.
     pub caption: Option<String>,
+    /// The caption a vision model wrote; null without one.
+    pub machine_caption: Option<String>,
+    /// The model that wrote `machine_caption`.
+    pub machine_caption_model: Option<String>,
     /// Keyword paths.
     pub keywords: Vec<String>,
     /// The albums it is in.
