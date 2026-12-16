@@ -305,7 +305,6 @@ dummy-variable-rgx = "^(_+|(_+[a-zA-Z0-9_]*[a-zA-Z0-9]+?))$"
 "engine/crates/vit_rs/tests/fixtures/make_cct_fixtures.py" = ["E402"]
 "engine/crates/ppocr_rs/tests/fixtures/make_fixtures.py" = ["E402"]
 "scripts/docs/capture_hero_frames.py" = ["E402"]
-"scripts/examples/wheel_example_live.py" = ["E402"]
 "scripts/library/*.py" = ["E402"]
 "scripts/release/publish_points_asset.py" = ["E402"]
 "scripts/curation/backfill_scores.py" = ["E402"]
