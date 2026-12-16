@@ -143,18 +143,33 @@ def _helper_source(module: str) -> str | None:
     return None
 
 
-def _check_recipe(tree: ast.Module, recipe_arg: ast.expr | None, where: str) -> list[str]:
-    """The rules for one recipe, read in the module ``tree`` that defines it."""
+def _on_argument(call: ast.Call) -> ast.expr | None:
+    """The parent seed of a layered ``Seed(recipe, on=parent)``."""
+    return next((keyword.value for keyword in call.keywords if keyword.arg == 'on'), None)
+
+
+def _check_recipe(
+    tree: ast.Module, recipe_arg: ast.expr | None, where: str, *, layered: bool = False
+) -> list[str]:
+    """The rules for one recipe, read in the module ``tree`` that defines it. A layered recipe takes the
+    connection and the handle of its parent seed."""
     functions = _function_defs(tree)
     if not isinstance(recipe_arg, ast.Name) or recipe_arg.id not in functions:
         return [f'{where}: Seed(...) must name a module-level function as its recipe']
     problems: list[str] = []
     recipe = functions[recipe_arg.id]
     args = recipe.args
-    if len(args.posonlyargs) + len(args.args) != 1 or args.vararg or args.kwonlyargs:
-        problems.append(
-            f'{where}: the recipe {recipe.name} takes exactly one parameter, the connection'
+    if (
+        len(args.posonlyargs) + len(args.args) != (2 if layered else 1)
+        or args.vararg
+        or args.kwonlyargs
+    ):
+        what = (
+            "exactly two parameters, the connection and its parent seed's handle"
+            if layered
+            else 'exactly one parameter, the connection'
         )
+        problems.append(f'{where}: the recipe {recipe.name} takes {what}')
     closure = _recipe_closure(recipe, functions)
     used = {
         node.id
@@ -206,6 +221,32 @@ def _helper(
     return origin[0], origin[1], helper_tree, _forbidden_imports(helper_tree)
 
 
+def _check_seed_call(
+    tree: ast.Module, call: ast.Call, where: str, helper_source: HelperSource, hops: int
+) -> list[str]:
+    """A ``Seed(recipe, ...)``: its recipe, and for a layered one (``on=parent``) the parent seed too."""
+    recipe_arg = _recipe_argument(call)
+    parent = _on_argument(call)
+    problems = (
+        _check_value(tree, parent, f'{where} (on)', helper_source, hops + 1)
+        if parent is not None
+        else []
+    )
+    layered = parent is not None
+    if isinstance(recipe_arg, ast.Name) and recipe_arg.id not in _function_defs(tree):
+        found = _helper(tree, recipe_arg.id, where, helper_source)
+        if isinstance(found, str):
+            return [*problems, found]
+        module, there, helper_tree, forbidden = found
+        via = f'{where} via {module}.{there}'
+        return [
+            *problems,
+            *(f'{via}: {p}' for p in forbidden),
+            *_check_recipe(helper_tree, ast.Name(id=there), via, layered=layered),
+        ]
+    return [*problems, *_check_recipe(tree, recipe_arg, where, layered=layered)]
+
+
 def _check_value(
     tree: ast.Module, value: ast.expr, where: str, helper_source: HelperSource, hops: int = 0
 ) -> list[str]:
@@ -216,17 +257,9 @@ def _check_value(
         return [f'{where}: the seed is passed on through too many modules']
     if _is_seed_call(value):
         assert isinstance(value, ast.Call)
-        recipe_arg = _recipe_argument(value)
-        if isinstance(recipe_arg, ast.Name) and recipe_arg.id not in _function_defs(tree):
-            found = _helper(tree, recipe_arg.id, where, helper_source)
-            if isinstance(found, str):
-                return [found]
-            module, there, helper_tree, forbidden = found
-            via = f'{where} via {module}.{there}'
-            return [f'{via}: {p}' for p in forbidden] + _check_recipe(
-                helper_tree, ast.Name(id=there), via
-            )
-        return _check_recipe(tree, recipe_arg, where)
+        return _check_seed_call(tree, value, where, helper_source, hops)
+    if isinstance(value, ast.Name) and (local := _assigned(tree, (value.id,))):
+        return _check_value(tree, local[0][1], f'{where} via {value.id}', helper_source, hops + 1)
     if isinstance(value, ast.Name):
         name, holder = value.id, value.id
     elif isinstance(value, ast.Attribute) and isinstance(value.value, ast.Name):
@@ -421,6 +454,57 @@ def test_a_name_that_no_helper_defines_as_a_seed_is_refused() -> None:
     assert violations(MODULE_ALIAS, {'_shared': 'X = 1\n'}.get)
     assert violations(IMPORTED_RECIPE, {'_shared': 'X = 1\n'}.get)
     assert violations('PG_SEED = WORLD\n', _NO_HELPERS.get)
+
+
+LAYERED = (
+    'from _shared import WORLD\n'
+    'def _extras(conn, handle):\n    return {"k": handle["k"]}\n'
+    'PG_SEED = Seed(_extras, on=WORLD)\n'
+)
+
+
+def test_a_layered_seed_on_a_compliant_parent_is_allowed() -> None:
+    assert violations(LAYERED, {'_shared': SHARED_OK}.get) == []
+    assert violations(LAYERED.replace('from _shared import WORLD\n', 'import _shared as w\n').replace(
+        'on=WORLD', 'on=w.WORLD'), {'_shared': SHARED_OK}.get) == []  # fmt: skip
+
+
+def test_a_layered_recipe_takes_the_connection_and_the_parents_handle() -> None:
+    one = LAYERED.replace('(conn, handle)', '(conn)')
+    three = LAYERED.replace('(conn, handle)', '(conn, handle, extra)')
+    for source in (one, three):
+        assert any(
+            'exactly two parameters' in p for p in violations(source, {'_shared': SHARED_OK}.get)
+        )
+
+
+def test_a_layered_seed_whose_parent_breaks_a_rule_is_refused() -> None:
+    for helper, message in ((SHARED_ENV_READ, 'reads the environment'), (SHARED_TWO_PARAMS, 'one')):
+        problems = violations(LAYERED, {'_shared': helper}.get)
+        assert any(message in p and 'on' in p for p in problems), problems
+
+
+def test_a_layered_seed_on_a_parent_no_helper_defines_is_refused() -> None:
+    assert violations(LAYERED, _NO_HELPERS.get)
+    assert violations(LAYERED, {'_shared': 'X = 1\n'}.get)
+
+
+def test_a_layered_recipe_that_reads_the_environment_is_refused() -> None:
+    source = LAYERED.replace('return {"k": handle["k"]}', 'return {"k": os.getenv("X")}')
+    assert any('reads the environment' in p for p in violations(source, {'_shared': SHARED_OK}.get))
+
+
+def test_a_parent_declared_in_the_same_module_and_a_chain_of_layers_are_checked() -> None:
+    local = (
+        'def _root(conn):\n    return {"k": 1}\nROOT = Seed(_root)\n'
+        'def _mid(conn, handle):\n    return {"k": 2}\nMID = Seed(_mid, on=ROOT)\n'
+        'def _leaf(conn, handle):\n    return {"k": 3}\nPG_SEED = Seed(_leaf, on=MID)\n'
+    )
+    assert violations(local) == []
+    assert any(
+        'exactly one parameter' in p
+        for p in violations(local.replace('_root(conn)', '_root(conn, x)'))
+    )
 
 
 def test_every_seed_declaration_in_the_tests_follows_the_rules() -> None:
