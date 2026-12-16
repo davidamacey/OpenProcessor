@@ -8,6 +8,7 @@
 //! [`Analysers::check_tasks`] in the handler, before the video takes a slot.
 
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use gpu_track::classes::ClassTrackers;
@@ -56,6 +57,16 @@ pub trait Detectors: Send + Sync {
     /// [`ModelFactsError`]: no manifest, not a detector, not a name.
     fn facts(&self, name: &str) -> Result<DetectorFacts, ModelFactsError>;
 
+    /// The newest version folder of the model `name` now, the folder [`Detectors::facts`] reads;
+    /// the default reads the facts, an implementation with a cheaper way lists the folders.
+    ///
+    /// # Errors
+    ///
+    /// [`ModelFactsError`]: no such model, no version folder.
+    fn latest_version(&self, name: &str) -> Result<PathBuf, ModelFactsError> {
+        self.facts(name).map(|facts| facts.version)
+    }
+
     /// The library's crop encoder `name` planned against the repository: a PE or MobileCLIP tower
     /// with a square input.
     ///
@@ -76,13 +87,20 @@ pub trait Detectors: Send + Sync {
 struct Known {
     model: ObjectModel,
     labels: Vec<String>,
+    /// The version folder the manifest was read from; `None` for the default when the folder
+    /// could not be told at start, which is then never read again.
+    version: Option<PathBuf>,
 }
 
 /// The object detectors a request may name: the default and those loaded since, each read from
-/// its manifest once, at most [`MAX_VIDEO_DETECTORS`].
+/// its manifest again only when its newest version folder changes, at most [`MAX_VIDEO_DETECTORS`]
+/// held at a time: a name whose model no longer serves gives its place to a new one, and the
+/// default is never given up.
 struct DetectorBook {
     /// The settings every video shares, with no object detector.
     shared: Arc<AnalyserConfig>,
+    /// The name of the default detector, which stays in the book.
+    default: Option<String>,
     detectors: Arc<dyn Detectors>,
     known: Mutex<HashMap<String, Arc<Known>>>,
 }
@@ -92,16 +110,19 @@ impl DetectorBook {
     /// the object detector it names, which is known from the start.
     fn new(default: AnalyserConfig, detectors: Arc<dyn Detectors>) -> Self {
         let mut known = HashMap::new();
+        let default_name = default.objects.as_ref().map(|m| m.name.clone());
         if let Some(model) = default.objects.clone() {
             known.insert(
                 model.name.clone(),
                 Arc::new(Known {
+                    version: detectors.latest_version(&model.name).ok(),
                     model,
                     labels: default.labels.clone(),
                 }),
             );
         }
         Self {
+            default: default_name,
             shared: Arc::new(AnalyserConfig {
                 objects: None,
                 labels: Vec::new(),
@@ -123,15 +144,43 @@ impl DetectorBook {
         ))
     }
 
-    /// The detector `name` as this engine knows it: from the map, else read from its manifest.
+    /// Makes room for the new name `name` in the full `held` book: the entries whose model no
+    /// longer serves go, the default never; refused `too_many_detectors` while all eight serve.
+    fn make_room(
+        &self,
+        held: &mut HashMap<String, Arc<Known>>,
+        name: &str,
+    ) -> Result<(), TaskRefusal> {
+        if held.len() >= MAX_VIDEO_DETECTORS {
+            held.retain(|held_name, _| {
+                self.default.as_deref() == Some(held_name.as_str())
+                    || self.detectors.is_ready(held_name)
+            });
+        }
+        if held.len() >= MAX_VIDEO_DETECTORS {
+            return Err(Self::too_many(name));
+        }
+        Ok(())
+    }
+
+    /// Whether the newest version folder of `known`'s model is not the one its facts were read from.
+    fn is_stale(&self, name: &str, known: &Known) -> bool {
+        known.version.as_ref().is_some_and(|read| {
+            self.detectors
+                .latest_version(name)
+                .is_ok_and(|newest| &newest != read)
+        })
+    }
+
+    /// The detector `name` as this engine knows it: from the book while its version folder is the
+    /// one it was read from, else read from its manifest.
     fn known(&self, name: &str) -> Result<Arc<Known>, TaskRefusal> {
         {
-            let held = self.held();
-            if let Some(known) = held.get(name) {
-                return Ok(Arc::clone(known));
-            }
-            if held.len() >= MAX_VIDEO_DETECTORS {
-                return Err(Self::too_many(name));
+            let mut held = self.held();
+            match held.get(name) {
+                Some(known) if !self.is_stale(name, known) => return Ok(Arc::clone(known)),
+                Some(_) => {}
+                None => self.make_room(&mut held, name)?,
             }
         }
         let facts = self.detectors.facts(name).map_err(|e| match e {
@@ -148,12 +197,14 @@ impl DetectorBook {
                 threshold: OBJECT_THRESHOLD,
             },
             labels: facts.labels,
+            version: Some(facts.version),
         });
         let mut held = self.held();
-        if held.len() >= MAX_VIDEO_DETECTORS && !held.contains_key(name) {
-            return Err(Self::too_many(name));
+        if !held.contains_key(name) {
+            self.make_room(&mut held, name)?;
         }
-        Ok(Arc::clone(held.entry(name.to_owned()).or_insert(known)))
+        held.insert(name.to_owned(), Arc::clone(&known));
+        Ok(known)
     }
 
     /// The detector a request runs, `None` when it runs none (or none that was checked).
@@ -364,6 +415,7 @@ fn counted_shadow_age(config: &AnalyserConfig, objects: bool, faces: bool) -> u3
 #[cfg(test)]
 mod tests {
     use std::collections::HashMap;
+    use std::path::PathBuf;
     use std::sync::Mutex;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -445,6 +497,38 @@ mod tests {
         loads: Mutex<Vec<String>>,
         /// The crop encoders the repository can plan, by name.
         crops: HashMap<String, GroupEncoder>,
+        /// A newer upload of a model: its facts, which its newest version folder then holds.
+        uploaded: Mutex<HashMap<String, DetectorFacts>>,
+    }
+
+    impl Repository {
+        /// The facts the newest version folder holds, without counting a manifest read.
+        fn facts_unread(&self, name: &str) -> Result<DetectorFacts, ModelFactsError> {
+            if let Some(newer) = self.uploaded.lock().expect("uploaded").get(name) {
+                return Ok(newer.clone());
+            }
+            self.manifests
+                .get(name)
+                .cloned()
+                .unwrap_or_else(|| Err(ModelFactsError::Missing(format!("{name}: no folder"))))
+        }
+
+        /// Uploads `name` again: its newest version folder holds other labels and input size.
+        fn upload(&self, name: &str, version: &str, classes: &[&str], input_size: u32) {
+            self.uploaded.lock().expect("uploaded").insert(
+                name.to_owned(),
+                DetectorFacts {
+                    input_size,
+                    labels: classes.iter().map(|c| (*c).to_owned()).collect(),
+                    version: PathBuf::from(version),
+                },
+            );
+        }
+
+        /// The model stops serving, as after the frame engine's idle unload.
+        fn unload(&self, name: &str) {
+            self.serving.lock().expect("serving").retain(|n| n != name);
+        }
     }
 
     #[tonic::async_trait]
@@ -459,10 +543,11 @@ mod tests {
 
         fn facts(&self, name: &str) -> Result<DetectorFacts, ModelFactsError> {
             self.reads.fetch_add(1, Ordering::SeqCst);
-            self.manifests
-                .get(name)
-                .cloned()
-                .unwrap_or_else(|| Err(ModelFactsError::Missing(format!("{name}: no folder"))))
+            self.facts_unread(name)
+        }
+
+        fn latest_version(&self, name: &str) -> Result<PathBuf, ModelFactsError> {
+            self.facts_unread(name).map(|facts| facts.version)
         }
 
         fn crop_encoder(&self, name: &str) -> Result<GroupEncoder, String> {
@@ -487,6 +572,7 @@ mod tests {
         DetectorFacts {
             input_size: 320,
             labels: classes.iter().map(|c| (*c).to_owned()).collect(),
+            version: PathBuf::from("1"),
         }
     }
 
@@ -797,5 +883,108 @@ mod tests {
             Err(TaskRefusal::Invalid(_))
         ));
         assert!(repository.loads.lock().expect("loads").is_empty());
+    }
+
+    /// A book holding the default and `count` loaded detectors, `d0` first, all serving.
+    async fn full_book(repository: &Arc<Repository>, count: usize) -> DetectorBook {
+        let book = book(Arc::clone(repository));
+        for i in 0..count {
+            assert_eq!(book.load(&format!("d{i}")).await, Ok(true));
+        }
+        book
+    }
+
+    fn repository_of(names: usize) -> Arc<Repository> {
+        let manifests = (0..names)
+            .map(|i| (format!("d{i}"), Ok(detector(&["car", "bus"]))))
+            .collect();
+        Arc::new(Repository {
+            manifests,
+            ..Repository::default()
+        })
+    }
+
+    #[tokio::test]
+    async fn a_full_book_gives_a_place_to_a_detector_that_no_longer_serves() {
+        let repository = repository_of(MAX_VIDEO_DETECTORS + 1);
+        // the default and seven more: eight held
+        let book = full_book(&repository, MAX_VIDEO_DETECTORS - 1).await;
+        repository.unload("d0");
+        assert_eq!(
+            book.load(&format!("d{}", MAX_VIDEO_DETECTORS - 1)).await,
+            Ok(true),
+            "the ninth name takes the place of the one that no longer serves"
+        );
+        assert_eq!(
+            book.check(&request("d0")),
+            Err(TaskRefusal::Precondition("model_not_loaded: d0".into())),
+            "the dropped one is not served"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_full_book_of_serving_detectors_refuses_a_ninth_and_drops_none() {
+        let repository = repository_of(MAX_VIDEO_DETECTORS + 1);
+        let book = full_book(&repository, MAX_VIDEO_DETECTORS - 1).await;
+        let refused = book
+            .load(&format!("d{}", MAX_VIDEO_DETECTORS - 1))
+            .await
+            .expect_err("the ninth");
+        assert!(
+            matches!(&refused, TaskRefusal::Precondition(why) if why.starts_with("too_many_detectors")),
+            "{refused:?}"
+        );
+        for i in 0..MAX_VIDEO_DETECTORS - 1 {
+            assert_eq!(book.check(&request(&format!("d{i}"))), Ok(()), "d{i}");
+        }
+    }
+
+    #[tokio::test]
+    async fn the_default_detector_is_never_dropped_when_it_does_not_serve() {
+        let repository = repository_of(MAX_VIDEO_DETECTORS + 1);
+        // `objects`, the default, is not serving in this repository
+        let book = full_book(&repository, MAX_VIDEO_DETECTORS - 1).await;
+        for i in 0..MAX_VIDEO_DETECTORS - 1 {
+            repository.unload(&format!("d{i}"));
+        }
+        for i in 0..MAX_VIDEO_DETECTORS - 1 {
+            let name = format!("d{}", i + 1);
+            assert!(book.load(&name).await.is_ok(), "{name}");
+        }
+        assert!(
+            book.config_for(&AnalyseRequest {
+                run_objects: true,
+                object_model: "objects".into(),
+                ..AnalyseRequest::default()
+            })
+            .is_ok(),
+            "the default is still in the book"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_detector_uploaded_again_is_served_with_the_labels_and_size_of_its_newest_version() {
+        let repository = repository_of(1);
+        let book = full_book(&repository, 1).await;
+        assert_eq!(book.check(&request("d0")), Ok(()));
+        assert_eq!(
+            book.config_for(&request("d0")).expect("first").labels,
+            ["car", "bus"]
+        );
+        repository.upload("d0", "2", &["plate", "car", "bus"], 640);
+        assert_eq!(book.check(&request("d0")), Ok(()));
+        let config = book.config_for(&request("d0")).expect("again");
+        assert_eq!(config.labels, ["plate", "car", "bus"]);
+        assert_eq!(config.objects.as_ref().map(|m| m.input_size), Some(640));
+    }
+
+    #[tokio::test]
+    async fn a_detector_whose_version_did_not_change_is_not_read_again() {
+        let repository = repository_of(1);
+        let book = full_book(&repository, 1).await;
+        for _ in 0..3 {
+            assert_eq!(book.check(&request("d0")), Ok(()));
+        }
+        assert_eq!(repository.reads.load(Ordering::SeqCst), 1);
     }
 }

@@ -188,6 +188,10 @@ impl Detectors for RepositoryDetectors {
         models::object_detector(&self.root, name)
     }
 
+    fn latest_version(&self, name: &str) -> Result<PathBuf, ModelFactsError> {
+        models::latest_version(&self.root, name)
+    }
+
     fn crop_encoder(&self, name: &str) -> Result<GroupEncoder, String> {
         plan_crop_encoder(&self.root, name)
     }
