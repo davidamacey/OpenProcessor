@@ -645,6 +645,10 @@ file turns email off with a served reason).
   import leaves the old `.env` and release in place (the rollback path).
 - **Light checks:** the installer tests, `bash -n`, shellcheck, shfmt, `scripts/dev/lane_check.sh`.
 - **Done when:** the upgrade carries every moved value and secret with no manual step.
+- **Import file access:** `.install/settings-import.env` is mode 600 and owned by the installing user, while the
+  `db-migrate` container may run as another uid and could not read the mounted file: the lane checks the uid and
+  either runs the importer as the file's owner or passes the file in a way the container can read (a fixture test
+  with a non-root `db-migrate`), and deletes the file after the import.
 - **Pending wave run:** `acceptance-upgrade` (0.7.0 to 0.8.0 with moved settings and secrets set),
   `install-trt`, the C6 upgrade row.
 
