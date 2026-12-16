@@ -7,7 +7,7 @@ import logging
 from typing import TYPE_CHECKING
 
 import pytest
-from clients._fake_opentranscribe import PASSWORD, USER, FakeOpenTranscribe
+from clients._fake_opentranscribe import USER, FakeOpenTranscribe, use_password_file
 from clients.test_opentranscribe_client import URL, MemoryCache
 
 from src.clients import opentranscribe as ot
@@ -22,7 +22,7 @@ SERVICE_TOKEN = 'service-token-of-the-tests'  # a test credential, the fake's ow
 _NAMES = (
     'OP_TRANSCRIBE_URL',
     'OP_TRANSCRIBE_USERNAME',
-    'OP_TRANSCRIBE_PASSWORD',
+    'OP_TRANSCRIBE_PASSWORD_FILE',
     'OP_TRANSCRIBE_TOKEN_FILE',
 )
 
@@ -80,7 +80,7 @@ def test_the_token_wins_when_a_user_and_password_are_set_too(
 ) -> None:
     monkeypatch.setenv('OP_TRANSCRIBE_TOKEN_FILE', str(token_file(tmp_path)))
     monkeypatch.setenv('OP_TRANSCRIBE_USERNAME', USER)
-    monkeypatch.setenv('OP_TRANSCRIBE_PASSWORD', PASSWORD)
+    use_password_file(monkeypatch, tmp_path)
     assert TranscribeSettings.from_env().uses_token
 
 

@@ -10,7 +10,7 @@ import pytest
 
 from src.services.labeling.vlm_catalog import load_catalog
 from src.services.labeling.vlm_endpoint_body import VlmProbeRecord
-from src.services.labeling.vlm_endpoints import env_endpoint, probe_fingerprint
+from src.services.labeling.vlm_endpoints import env_endpoint, probe_fingerprint, resolve_api_key
 
 
 if TYPE_CHECKING:
@@ -22,7 +22,6 @@ def _clean_env(monkeypatch: pytest.MonkeyPatch) -> None:
     for key in (
         'OP_VLM_URL',
         'OP_VLM_MODEL',
-        'OP_VLM_API_KEY',
         'OP_VLM_MAX_IMAGES_PER_CALL',
         'OP_VLM_OPEN_IMAGES_PER_CALL',
     ):
@@ -49,19 +48,22 @@ def test_the_builtin_is_read_from_the_environment(monkeypatch: pytest.MonkeyPatc
     assert endpoint.body.model == 'local-vlm'
     assert endpoint.body.max_images_per_call == 4
     assert endpoint.body.allow_external is True  # the operator's own choice
-    assert endpoint.body.api_key_ref == 'env:OP_VLM_API_KEY'
+    assert endpoint.body.api_key_ref == 'secret:env_endpoint'
 
 
-def test_a_key_file_named_env_takes_the_place_of_the_environment_variable(
+def test_the_builtin_key_is_the_file_env_endpoint_and_never_an_environment_value(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    (tmp_path / 'env').write_text('file-key')
     monkeypatch.setenv('OP_VLM_SECRETS_DIR', str(tmp_path))
     monkeypatch.setenv('OP_VLM_URL', 'http://vlm:8000/v1')
     monkeypatch.setenv('OP_VLM_MODEL', 'local-vlm')
+    monkeypatch.setenv('OP_VLM_API_KEY', 'value-from-the-environment')
     endpoint = env_endpoint()
     assert endpoint is not None
-    assert endpoint.body.api_key_ref == 'secret:env'
+    assert endpoint.body.api_key_ref == 'secret:env_endpoint'
+    assert resolve_api_key(endpoint.body.api_key_ref, is_env_builtin=True) is None
+    (tmp_path / 'env_endpoint').write_text('file-key\n')
+    assert resolve_api_key(endpoint.body.api_key_ref, is_env_builtin=True) == 'file-key'
 
 
 def test_the_ref_follows_the_body_so_an_env_change_is_a_new_identity(

@@ -48,13 +48,13 @@ def _env(tmp_path: Path, text: str) -> Path:
     return env
 
 
-def test_the_lists_ship_empty_so_a_current_env_is_not_touched(tmp_path: Path) -> None:
+def test_the_moved_list_ships_empty_so_a_current_env_is_not_touched(tmp_path: Path) -> None:
     env = _env(tmp_path, 'OP_TEST_MOVED=x\nKEEP=1\n')
     done = _bash(
-        'migrate_retired_env "$1"; echo "${#RETIRED_MOVED_ENV[@]}${#RETIRED_SECRET_ENV[@]}"',
+        'migrate_retired_env "$1"; echo "${#RETIRED_MOVED_ENV[@]}"',
         str(env),
     )
-    assert done.stdout.strip() == '00'
+    assert done.stdout.strip() == '0'
     assert env.read_text() == 'OP_TEST_MOVED=x\nKEEP=1\n'
     assert not (tmp_path / '.install').exists()
     assert not (tmp_path / '.env.pre-0.8.0').exists()

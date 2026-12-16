@@ -304,7 +304,7 @@ The steps above set up core inference only. To also get curation
      See docs/CURATION.md "Choosing a VLM" and env.template's VLM section.
 
   4. Segmenter (region-of-interest cascade), if your use case needs one:
-       HF_TOKEN=<your-hf-token-with-SAM3-access> \\
+       (put a Hugging Face token with SAM 3 access in secrets/huggingface/token)
          docker compose --profile curation --profile segmenter up -d
      See docs/CURATION.md "Workers and compose profiles"
      and env.template's Segmenter section.

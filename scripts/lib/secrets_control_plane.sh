@@ -177,8 +177,36 @@ ensure_tls_dir() {
     chmod 700 "$root/secrets" && chmod 755 "$tls"
 }
 
-# ensure_control_plane_secrets ROOT [IMAGE] -> secrets/{postgres,valkey,flower,library,smtp,transcribe} under ROOT (and the
-# empty secrets/vlm directory, so Docker never creates it root-owned). secrets/library holds the calendar
+# _cp_ensure_grafana_password SDIR -> secrets/grafana/admin_password: a random value when the file has none, never
+# rotated. Grafana runs as its own uid (472), not the installing user's, so the folder is 755 and the file 644 (the
+# mode is set every call, so a value the upgrade moved out of .env at 600 becomes readable); secrets/ itself stays
+# 700, so no other host user reaches it. An existing grafana_data volume keeps the password it was first started with.
+_cp_ensure_grafana_password() {
+    local dir="$1/grafana"
+    (
+        umask 077
+        mkdir -p "$dir"
+    ) || return 1
+    _cp_ensure_file "$dir/admin_password" || return 1
+    chmod 755 "$dir" && chmod 644 "$dir/admin_password"
+}
+
+# _cp_ensure_vlm_env_key SDIR -> the built-in VLM endpoint's key is secrets/vlm/env_endpoint. An install that
+# stored its key as secrets/vlm/env (0.7.0 read that file before the environment) keeps it: copied once, the old
+# file left because a stored endpoint may reference it as secret:env.
+_cp_ensure_vlm_env_key() {
+    local dir="$1/vlm"
+    [[ -s "$dir/env" && ! -e "$dir/env_endpoint" ]] || return 0
+    (
+        umask 077
+        cp "$dir/env" "$dir/env_endpoint"
+    ) || return 1
+    chmod 600 "$dir/env_endpoint"
+}
+
+# ensure_control_plane_secrets ROOT [IMAGE] -> secrets/{postgres,valkey,flower,library,smtp,transcribe,huggingface,grafana}
+# under ROOT (and the secrets/vlm directory, so Docker never creates it root-owned). secrets/huggingface/token is empty
+# until the installer or the owner puts the Hugging Face token there; secrets/grafana/admin_password is random. secrets/library holds the calendar
 # token key; the owner adds google_oauth_client.json beside it. secrets/smtp is empty until the owner adds the
 # mail account's `password` file (OP_SMTP_PASSWORD_FILE); the directory exists so Docker never creates it root-owned.
 # secrets/transcribe is empty until the owner adds the OpenTranscribe service token as `token`
@@ -197,9 +225,12 @@ ensure_control_plane_secrets() {
     fi
     (
         umask 077
-        mkdir -p "$sdir/vlm" "$sdir/postgres" "$sdir/valkey" "$sdir/flower" "$sdir/library" "$sdir/smtp" "$sdir/transcribe"
+        mkdir -p "$sdir/vlm" "$sdir/postgres" "$sdir/valkey" "$sdir/flower" "$sdir/library" "$sdir/smtp" "$sdir/transcribe" "$sdir/huggingface"
     ) || return 1
-    chmod 700 "$sdir" "$sdir/vlm" "$sdir/postgres" "$sdir/valkey" "$sdir/flower" "$sdir/library" "$sdir/smtp" "$sdir/transcribe"
+    chmod 700 "$sdir" "$sdir/vlm" "$sdir/postgres" "$sdir/valkey" "$sdir/flower" "$sdir/library" "$sdir/smtp" "$sdir/transcribe" "$sdir/huggingface"
+    _cp_ensure_empty_file "$sdir/huggingface/token" || return 1
+    _cp_ensure_grafana_password "$sdir" || return 1
+    _cp_ensure_vlm_env_key "$sdir" || return 1
     local name
     for name in super_password owner_password app_password vector_password; do
         _cp_ensure_file "$sdir/postgres/$name" || return 1

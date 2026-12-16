@@ -25,7 +25,7 @@ x-logging: &default-logging
 # is a plain exec.
 # Fail closed: gateway mode refuses to start a UI that is published beyond
 # loopback (OP_UI_BIND_ADDRESS / OP_BIND_ADDRESS), and Grafana with the default
-# or an empty admin password.
+# or an empty admin password (the file secrets/grafana/admin_password).
 # The entrypoints restated next to each use (/run.sh, /bin/prometheus, none for
 # MLflow) must match each image's own ENTRYPOINT. Re-check with
 #   docker image inspect --format '{{json .Config.Entrypoint}}' <image>
@@ -43,8 +43,10 @@ x-gateway-wrap: &gateway_wrap |
   esac
   case "$$tag" in
     grafana)
-      case "$${GF_SECURITY_ADMIN_PASSWORD:-}" in
-        ''|admin) echo "gateway-wrap: refusing to start grafana behind the gateway with the default admin password. Set GF_SECURITY_ADMIN_PASSWORD to a non-default value (an existing grafana_data volume keeps its old password: see SECURITY.md)." >&2; exit 1 ;;
+      gf_password=''
+      [ -r "$${GF_SECURITY_ADMIN_PASSWORD__FILE:-}" ] && gf_password="$$(cat "$$GF_SECURITY_ADMIN_PASSWORD__FILE")"
+      case "$$gf_password" in
+        ''|admin) echo "gateway-wrap: refusing to start grafana behind the gateway with the default or an empty admin password. Put a non-default password in secrets/grafana/admin_password (an existing grafana_data volume keeps its old password: see SECURITY.md)." >&2; exit 1 ;;
       esac
       export GF_SERVER_ROOT_URL='%(protocol)s://%(domain)s/grafana/'
       export GF_SERVER_SERVE_FROM_SUB_PATH=true
@@ -1630,7 +1632,6 @@ services:
       - OP_TRANSCRIBE_URL=${OP_TRANSCRIBE_URL:-}
       - OP_TRANSCRIBE_TOKEN_FILE=${OP_TRANSCRIBE_TOKEN_FILE:-}
       - OP_TRANSCRIBE_USERNAME=${OP_TRANSCRIBE_USERNAME:-}
-      - OP_TRANSCRIBE_PASSWORD=${OP_TRANSCRIBE_PASSWORD:-}
       - OP_SOURCE_ROOT=${OP_SOURCE_ROOT:-/data/source}
       # The front's internal listener (never published): the metadata scan, source scan, sidecar
       # export, send and erasure jobs call it for photo paths.
@@ -1721,7 +1722,6 @@ services:
       - OP_TRANSCRIBE_URL=${OP_TRANSCRIBE_URL:-}
       - OP_TRANSCRIBE_TOKEN_FILE=${OP_TRANSCRIBE_TOKEN_FILE:-}
       - OP_TRANSCRIBE_USERNAME=${OP_TRANSCRIBE_USERNAME:-}
-      - OP_TRANSCRIBE_PASSWORD=${OP_TRANSCRIBE_PASSWORD:-}
       - OP_SOURCE_ROOT=${OP_SOURCE_ROOT:-/data/source}
       # The front's internal listener (never published): the metadata scan, source scan, sidecar
       # export, send and erasure jobs call it for photo paths.
@@ -2117,11 +2117,14 @@ services:
     environment:
       - HF_HOME=/home/appuser/.cache/huggingface
       - HF_HUB_CACHE=/home/appuser/.cache/huggingface/hub
+      # A gated repository (the HF-native PE-Core repackaging) needs the token: secrets/huggingface/token.
+      - HF_TOKEN_PATH=/run/secrets/op_hf/token
     volumes:
       - ./models:/app/models
       - ${OP_MODEL_CACHE_DIR:-./cache}/pytorch_models:/app/pytorch_models
       - ./data:/app/data
       - ${OP_MODEL_CACHE_DIR:-./cache}/huggingface:/home/appuser/.cache/huggingface
+      - ${OP_SECRETS_DIR:-./secrets}/huggingface:/run/secrets/op_hf:ro
     shm_size: 8g
     ulimits:
       memlock: -1
@@ -2415,7 +2418,6 @@ services:
       - OP_SEGMENTER_URLS=${OP_SEGMENTER_URLS:-}
       - OP_VLM_URL=${OP_VLM_URL:-}
       - OP_VLM_MODEL=${OP_VLM_MODEL:-}
-      - OP_VLM_API_KEY=${OP_VLM_API_KEY:-}
       - OP_LOCAL_VLM_ENDPOINT=${OP_LOCAL_VLM_ENDPOINT:-}
       - OP_LOCAL_VLM_GPU_TOTAL_MIB=${VLM_GPU_TOTAL_MIB:-}
       # S-3: lets the worker publish crop.region_verified events to every
@@ -3074,8 +3076,11 @@ services:
       - "${OP_BIND_ADDRESS:-127.0.0.1}:${VLM_PORT:-4612}:8000"
     volumes:
       - ${OP_MODEL_CACHE_DIR:-./cache}/vllm:/root/.cache/huggingface
+      - ${OP_SECRETS_DIR:-./secrets}/huggingface:/run/secrets/op_hf:ro
     environment:
-      - HUGGING_FACE_HUB_TOKEN=${HF_TOKEN:-}
+      # The Hugging Face token is the file secrets/huggingface/token; huggingface_hub reads the file HF_TOKEN_PATH
+      # names (https://huggingface.co/docs/huggingface_hub/package_reference/environment_variables).
+      - HF_TOKEN_PATH=/run/secrets/op_hf/token
       - HF_HUB_OFFLINE=${HF_HUB_OFFLINE:-0}
       - VLM_MODEL=${VLM_MODEL:-google/gemma-4-E4B-it}
       # The model is always served at a pinned commit (examples/vlm/catalog.tsv `revision`; the
@@ -3266,9 +3271,14 @@ services:
       - ./monitoring/grafana-dashboards.yml:/etc/grafana/provisioning/dashboards/dashboards.yml
       - ./monitoring/grafana-alerting.yml:/etc/grafana/provisioning/alerting/alerting.yml
       - ./monitoring/dashboards:/etc/grafana/dashboards
+      # Mode 644 in a 755 folder: Grafana runs as its own uid, not the installing user's
+      # (ensure_control_plane_secrets); secrets/ itself stays 700.
+      - ${OP_SECRETS_DIR:-./secrets}/grafana:/run/secrets/op_grafana:ro
     environment:
       - GF_SECURITY_ADMIN_USER=admin
-      - GF_SECURITY_ADMIN_PASSWORD=${GF_SECURITY_ADMIN_PASSWORD:-admin}
+      # Grafana reads any setting from the file a NAME__FILE variable names
+      # (https://grafana.com/docs/grafana/latest/setup-grafana/configure-docker/).
+      - GF_SECURITY_ADMIN_PASSWORD__FILE=/run/secrets/op_grafana/admin_password
       - GF_USERS_ALLOW_SIGN_UP=false
       # Enable unified alerting (Grafana 8+)
       - GF_UNIFIED_ALERTING_ENABLED=true

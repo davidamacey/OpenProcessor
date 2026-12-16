@@ -463,7 +463,7 @@ the whole stack: compose reads it for Cropwright (which adds the routes), Grafan
 path-relative /grafana/ ... instead of <host>:<port> (an explicit OP_*_URL below still wins; a 0 OP_*_PORT
 still hides that link). Fail closed: with it on, those three services refuse to start when
 OP_UI_BIND_ADDRESS / OP_BIND_ADDRESS publish them beyond loopback, and Grafana refuses the default or an
-empty GF_SECURITY_ADMIN_PASSWORD. Prometheus and MLflow have no login of their own: anyone who reaches the
+empty admin password (the file secrets/grafana/admin_password). Prometheus and MLflow have no login of their own: anyone who reaches the
 gateway port reaches them (SECURITY.md).
 """
 service = "api"
@@ -516,7 +516,8 @@ detail = """
 OP_UI_BIND_ADDRESS (default: the value of OP_BIND_ADDRESS) is the publish address for ONLY the three
 human-facing UIs: Grafana, Prometheus and MLflow. Set it to 0.0.0.0 (or a LAN IP) so LAN browsers can follow
 the resource links while the engine, the VLM and segmenter APIs stay on OP_BIND_ADDRESS. SECURITY: Grafana
-ships a documented default admin credential -- change GF_SECURITY_ADMIN_PASSWORD before exposing it; MLflow
+ships a documented default admin user; its password is the file secrets/grafana/admin_password, a random
+value on a new install -- change it before exposing Grafana; MLflow
 and Prometheus have no login of their own.
 """
 service = "compose"
@@ -3308,7 +3309,8 @@ such as http://host.docker.internal:5174 counts as this server). Give the server
 /api. Two ways to sign in; if both are set the token wins: OpenTranscribe 0.8.0 and later: a service token
 with the scopes media:submit and media:read. Put it in the file secrets/transcribe/token and name it below;
 it is read from that file and never from an environment value. Older OpenTranscribe: a dedicated user
-without two-step sign-in; the password is read from here and kept nowhere else. The server's address, for
+without two-step sign-in; its password is read from the file secrets/transcribe/password (named by
+OP_TRANSCRIBE_PASSWORD_FILE) and kept nowhere else. The server's address, for
 example http://opentranscribe.example:5174 (empty: not connected).
 """
 service = "api"
@@ -3399,7 +3401,8 @@ W9: OP_VLM_URL / OP_VLM_MODEL are the built-in `env` VLM endpoint (read-only, an
 into by activating it; no project calls it until then). More endpoints -- a remote vLLM, a hosted
 OpenAI-compatible API, Ollama on the host -- are REGISTERED through `POST /curation/vlm/endpoints` and
 activated per project; API keys are never put here or in the API: `openprocessor vlm key set <slug>` writes
-secrets/vlm/<slug> and an endpoint references it as `secret:<slug>`. G-10: three ways to get a VLM behind
+secrets/vlm/<slug> and an endpoint references it as `secret:<slug>`; the built-in endpoint's own key is the
+file secrets/vlm/env_endpoint. G-10: three ways to get a VLM behind
 OP_VLM_URL: 1. Run the shipped `vlm` service: `docker compose --profile vlm up -d`, then
 OP_VLM_URL=http://vlm:8000/v1 (below). See "In-compose VLM (--profile vlm)" further down for its own knobs.
 2. Point at one already running on THIS host (outside compose):
@@ -4330,6 +4333,19 @@ default = "/run/secrets/op_transcribe/token"
 summary = "File holding the OpenTranscribe service token inside the containers."
 detail = """
 The service token's file inside the containers.
+"""
+service = "api"
+
+[[setting]]
+name = "OP_TRANSCRIBE_PASSWORD_FILE"
+class = "B"
+group = "Set by compose"
+kind = "wiring"
+default = "/run/secrets/op_transcribe/password"
+summary = "File holding the OpenTranscribe user's password inside the containers."
+detail = """
+The password of the dedicated OpenTranscribe user (older servers; a service token is the better way), read from
+this file and never from an environment value. Put it in secrets/transcribe/password.
 """
 service = "api"
 
@@ -5997,15 +6013,6 @@ service = "api"
 card = "E3"
 
 [[setting]]
-name = "GF_SECURITY_ADMIN_PASSWORD"
-class = "D"
-group = "Deleted"
-default = "admin"
-summary = "Grafana admin password as a value; becomes a file under secrets/."
-service = "compose"
-card = "E5"
-
-[[setting]]
 name = "GPU_ID"
 class = "D"
 group = "Deleted"
@@ -6013,15 +6020,6 @@ default = "0"
 summary = "Names a GPU, but nothing reads it from .env; the per-service GPU ids decide."
 service = "installer"
 card = "E3"
-
-[[setting]]
-name = "HF_TOKEN"
-class = "D"
-group = "Deleted"
-default = ""
-summary = "Hugging Face token as a value; becomes the file secrets/huggingface/token."
-service = "compose"
-card = "E5"
 
 [[setting]]
 name = "MIN_MODEL_SIZE"
@@ -6076,24 +6074,6 @@ default = "pe_text_encoder"
 summary = "Second override of PE_TEXT_MODEL; renamed to PE_TEXT_MODEL."
 service = "api"
 card = "E3"
-
-[[setting]]
-name = "OP_TRANSCRIBE_PASSWORD"
-class = "D"
-group = "Deleted"
-default = ""
-summary = "OpenTranscribe password as a value; becomes OP_TRANSCRIBE_PASSWORD_FILE."
-service = "api"
-card = "E5"
-
-[[setting]]
-name = "OP_VLM_API_KEY"
-class = "D"
-group = "Deleted"
-default = "EMPTY"
-summary = "Key of the built-in VLM endpoint as a value; becomes a file under secrets/."
-service = "api"
-card = "E5"
 
 [[setting]]
 name = "PUBLIC_API_PREFIX"

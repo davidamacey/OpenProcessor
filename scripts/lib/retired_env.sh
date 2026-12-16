@@ -108,7 +108,12 @@ RETIRED_MOVED_ENV=()
 
 # Secrets that were environment values: each entry is NAME|secret file under secrets/|the variable that replaces
 # it. The upgrade writes the value to the file (mode 600, never printed) and removes the line from .env.
-RETIRED_SECRET_ENV=()
+RETIRED_SECRET_ENV=(
+    "HF_TOKEN|huggingface/token|HF_TOKEN_PATH"
+    "GF_SECURITY_ADMIN_PASSWORD|grafana/admin_password|GF_SECURITY_ADMIN_PASSWORD__FILE"
+    "OP_TRANSCRIBE_PASSWORD|transcribe/password|OP_TRANSCRIBE_PASSWORD_FILE"
+    "OP_VLM_API_KEY|vlm/env_endpoint|the key of the built-in VLM endpoint"
+)
 
 _retired_env_has() { # FILE NAME: the file assigns NAME (a commented line does not)
     awk -v k="$2" '{ i = index($0, "=") } i > 1 && substr($0, 1, i - 1) == k { f = 1 } END { exit !f }' "$1"

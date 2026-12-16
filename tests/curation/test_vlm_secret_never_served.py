@@ -88,7 +88,8 @@ def test_only_plain_files_inside_the_mount_are_references(secrets: Path, tmp_pat
         'secret:',
         'secret:a b',
         'env:HOME',
-        'env:OP_VLM_API_KEY',  # only the built-in may name its own key
+        'secret:env_endpoint',  # only the built-in may name its own key
+        'env:OP_VLM_API_KEY',  # an environment reference is never a key
         'file:/etc/passwd',
     ],
 )
@@ -98,13 +99,21 @@ def test_anything_but_a_slug_reference_is_refused(secrets: Path, ref: str) -> No
     assert not api_key_present(ref, is_env_builtin=False)
 
 
-def test_the_builtin_reads_its_key_from_its_own_environment_variable(
-    monkeypatch: pytest.MonkeyPatch,
+def test_the_builtins_own_key_is_not_offered_as_a_reference_to_other_endpoints(
+    secrets: Path,
 ) -> None:
-    monkeypatch.setenv('OP_VLM_API_KEY', f'  {KEY}  ')
-    assert resolve_api_key('env:OP_VLM_API_KEY', is_env_builtin=True) == KEY
-    monkeypatch.delenv('OP_VLM_API_KEY')
-    assert resolve_api_key('env:OP_VLM_API_KEY', is_env_builtin=True) is None
+    (secrets / 'env_endpoint').write_text(KEY)
+    assert 'secret:vendor' in list_secret_refs()
+    assert 'secret:env_endpoint' not in list_secret_refs()
+
+
+def test_the_builtin_reads_its_key_from_its_own_secret_file_not_the_environment(
+    secrets: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv('OP_VLM_API_KEY', 'an-environment-value')
+    assert resolve_api_key('secret:env_endpoint', is_env_builtin=True) is None
+    (secrets / 'env_endpoint').write_text(f'  {KEY}  \n')
+    assert resolve_api_key('secret:env_endpoint', is_env_builtin=True) == KEY
 
 
 # ---- never served -------------------------------------------------------------
@@ -208,17 +217,17 @@ def test_a_literal_key_in_the_reference_field_is_refused_and_not_echoed(vlm_api)
 
 
 def test_the_builtin_key_is_never_served_and_is_dropped_from_a_clone(
-    vlm_api, monkeypatch: pytest.MonkeyPatch
+    vlm_api, secrets: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv('OP_VLM_URL', 'http://vlm:8000/v1')
     monkeypatch.setenv('OP_VLM_MODEL', 'served-alias')
-    monkeypatch.setenv('OP_VLM_API_KEY', KEY)
+    (secrets / 'env_endpoint').write_text(KEY)
     listed = vlm_api.client.get(GLOBAL_VLM)
     doc = vlm_api.client.get(f'{GLOBAL_VLM}/env')
     clone = vlm_api.client.post(f'{GLOBAL_VLM}/env/clone', json={'new_name': 'copy'})
     for response in (listed, doc, clone, vlm_api.client.get(f'{SCOPED}/models/status')):
         assert KEY not in response.text
-    assert doc.json()['body']['api_key_ref'] == 'env:OP_VLM_API_KEY'
+    assert doc.json()['body']['api_key_ref'] == 'secret:env_endpoint'
     assert doc.json()['api_key_present'] is True
     assert clone.json()['body']['api_key_ref'] is None
     assert KEY not in _serialised(vlm_api)

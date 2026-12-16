@@ -144,6 +144,21 @@ RETIRED_ENV: dict[str, str] = {
         'profile or a file, and the shipped sort and previous profiles are the old sort tracker and '
         'previous tracking rules',
     ),
+    # A secret is a file under secrets/, never an environment value (the Docker secrets convention).
+    'GF_SECURITY_ADMIN_PASSWORD': (
+        f'{_REMOVED} the Grafana admin password is the file secrets/grafana/admin_password'
+    ),
+    'HF_TOKEN': (
+        f'{_REMOVED} the Hugging Face token is the file secrets/huggingface/token, which HF_TOKEN_PATH names '
+        'in a container'
+    ),
+    'OP_TRANSCRIBE_PASSWORD': (
+        f'{_REMOVED} the OpenTranscribe password is the file OP_TRANSCRIBE_PASSWORD_FILE names, '
+        'secrets/transcribe/password by default'
+    ),
+    'OP_VLM_API_KEY': (
+        f'{_REMOVED} the key of the built-in VLM endpoint is the file secrets/vlm/env_endpoint'
+    ),
 }
 
 

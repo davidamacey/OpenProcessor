@@ -2,6 +2,14 @@
   "generated_by": "scripts/codegen/retired_env_contract.py",
   "retired": [
     {
+      "name": "GF_SECURITY_ADMIN_PASSWORD",
+      "was": "removed: the Grafana admin password is the file secrets/grafana/admin_password"
+    },
+    {
+      "name": "HF_TOKEN",
+      "was": "removed: the Hugging Face token is the file secrets/huggingface/token, which HF_TOKEN_PATH names in a container"
+    },
+    {
       "name": "OP_FRAME_ENGINE_INSTANCE",
       "was": "removed: it named the engine's shared-memory region for the model server, which is gone"
     },
@@ -94,6 +102,10 @@
       "was": "removed: the combined container stops its members in order within the grace its image sets"
     },
     {
+      "name": "OP_TRANSCRIBE_PASSWORD",
+      "was": "removed: the OpenTranscribe password is the file OP_TRANSCRIBE_PASSWORD_FILE names, secrets/transcribe/password by default"
+    },
+    {
       "name": "OP_TRITON_HTTP_URL",
       "was": "removed: the engine has no HTTP model server; a promoted model is loaded through its repository calls at OP_FRAME_ENGINE_URL"
     },
@@ -136,6 +148,10 @@
     {
       "name": "OP_VIDEO_TRACKER_FEATURE_LEVEL",
       "was": "removed: the video tracker is one profile file; OP_VIDEO_TRACKER_PROFILE names a shipped profile or a file, and the shipped sort and previous profiles are the old sort tracker and previous tracking rules"
+    },
+    {
+      "name": "OP_VLM_API_KEY",
+      "was": "removed: the key of the built-in VLM endpoint is the file secrets/vlm/env_endpoint"
     },
     {
       "name": "PUBLIC_TRITON_API_URL",

@@ -4,12 +4,16 @@ the real routes, over an in-memory config store."""
 from __future__ import annotations
 
 import asyncio
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pytest
 
 from curation.conftest import ACTIVE, GLOBAL_VLM, good_probe
 from src.services.config_store import documents
+
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 
 def _err(response: Any) -> dict[str, Any]:
@@ -359,11 +363,12 @@ def test_the_env_builtin_is_listed_first_read_only_and_needs_no_probe(
     assert activated.json()['active']['name'] == 'env'
 
 
-def test_cloning_the_builtin_drops_its_environment_key_reference(
-    vlm_api, monkeypatch: pytest.MonkeyPatch
+def test_cloning_the_builtin_drops_its_own_key_reference(
+    vlm_api, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
+    (tmp_path / 'env_endpoint').write_text('sekret')
+    monkeypatch.setenv('OP_VLM_SECRETS_DIR', str(tmp_path))
     monkeypatch.setenv('OP_VLM_URL', 'http://vlm:8000/v1')
-    monkeypatch.setenv('OP_VLM_API_KEY', 'sekret')
     monkeypatch.setenv('OP_VLM_MODEL', 'served-alias')
     response = vlm_api.client.post(f'{GLOBAL_VLM}/env/clone', json={'new_name': 'mine'})
     assert response.status_code == 201, response.text

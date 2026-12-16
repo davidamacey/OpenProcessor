@@ -273,7 +273,7 @@ generate_all_configs() {
 # G-04: NEVER overwrites an existing .env unless the caller opts in with
 # force=true (setup.sh's --force) -- a shared host may already have a
 # hand-edited .env (remapped ports, a second isolated stack's
-# COMPOSE_PROJECT_NAME, a real HF_TOKEN); silently regenerating it here
+# COMPOSE_PROJECT_NAME, a remapped port); silently regenerating it here
 # would blow that away on a routine re-run.
 generate_env_file() {
     local profile="${1:-standard}"

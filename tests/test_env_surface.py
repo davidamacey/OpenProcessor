@@ -307,6 +307,22 @@ def test_a_retired_name_is_not_a_setting_row() -> None:
     assert not both, f'a retired name has a catalog row: {both}'
 
 
+_SECRET_NAME_RE = re.compile(r'(PASSWORD|TOKEN|SECRET|API_KEY)$')
+
+
+def test_no_setting_row_holds_a_secret_value() -> None:
+    """A secret is a file under ``secrets/`` (the Docker secrets ``_FILE`` convention), never an environment
+    value: no row whose name ends in ``PASSWORD``, ``TOKEN``, ``SECRET`` or ``API_KEY`` (the file variants end in
+    ``_FILE``, ``__FILE`` or ``_PATH`` and so do not match). A developer row is a person's own shell variable for a
+    command-line client, never written to ``.env`` and never read by the server."""
+    holders = sorted(
+        s.name
+        for s in _real_catalog().settings
+        if _SECRET_NAME_RE.search(s.name) and getattr(s, 'kind', '') != 'developer'
+    )
+    assert not holders, f'catalog rows that take a secret as a value (use a file): {holders}'
+
+
 def test_env_template_assigns_only_catalog_rows() -> None:
     """A lane that adds a variable adds its row; the template alone is not a place to document one."""
     catalog = _real_catalog()

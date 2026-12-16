@@ -48,7 +48,7 @@
 #   sample of the step's container (null when the step ended before the first sample). Exit 0 when every step
 #   passed, 1 when one failed, 2 on a usage or setup error.
 #
-# Needs a Docker daemon with the NVIDIA runtime and network access for the weights (HF_TOKEN is passed through
+# Needs a Docker daemon with the NVIDIA runtime and network access for the weights (HF_TOKEN_FILE is mounted as the token
 # when set). The scratch folder must be writable by the image user, as ./models is for compose. Run by the
 # coordinator's wave, never in a lane.
 set -euo pipefail
@@ -240,7 +240,7 @@ dc() {
             opts+=(-v "$MODELS_DIR:/app/models" -v "$CACHE_DIR/pytorch_models:/app/pytorch_models"
                 -v "$CACHE_DIR/huggingface:/home/appuser/.cache/huggingface"
                 -e HF_HOME=/home/appuser/.cache/huggingface -e HF_HUB_CACHE=/home/appuser/.cache/huggingface/hub)
-            [[ -n ${HF_TOKEN:-} ]] && opts+=(-e HF_TOKEN)
+            [[ -n ${HF_TOKEN_FILE:-} ]] && opts+=(-v "$HF_TOKEN_FILE:/run/secrets/op_hf/token:ro" -e HF_TOKEN_PATH=/run/secrets/op_hf/token)
             ;;
         engine-build)
             image="$EXPORT_IMAGE"

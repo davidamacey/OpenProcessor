@@ -351,9 +351,12 @@ def test_every_name_retired_since_v070_is_carried_or_refused_by_the_upgrade() ->
     renamed = _shell_list('RETIRED_RENAMED_ENV')
     stripped = set(_shell_list('RETIRED_STRIPPED_ENV'))
     refused = set(_shell_list('RETIRED_REMOVED_ENV'))
+    moved = set(_shell_list('RETIRED_MOVED_ENV')) | set(_shell_list('RETIRED_SECRET_ENV'))
     for name, was in RETIRED_ENV.items():
         if was.startswith('removed:'):
-            assert name in stripped | refused, f'{name}: neither removed by the upgrade nor refused'
+            assert name in stripped | refused | moved, (
+                f'{name}: neither removed by the upgrade nor refused'
+            )
         else:
             assert renamed.get(name) == was, f'{name}: the upgrade does not rename it to {was}'
     assert stripped <= refused, 'a name the upgrade removes is still refused when left by hand'
