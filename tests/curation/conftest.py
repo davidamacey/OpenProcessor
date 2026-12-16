@@ -184,6 +184,14 @@ def vlm_api(monkeypatch: pytest.MonkeyPatch, tmp_path: Any) -> VlmApi:
         empty_repository_index,
     )
 
+    # The vocabulary's detector list also reads the deployment's model rows; no database here, so none.
+    async def no_deployment_models() -> dict[str, str]:
+        return {}
+
+    monkeypatch.setattr(
+        'src.services.models.detector_catalogue.deployment_models', no_deployment_models
+    )
+
     # Every request of the real app begins its transactions as an actor; this bare app signs in as the
     # owner (before its routes are added) so a run that writes a job row has one.
     app = sign_in(FastAPI())
