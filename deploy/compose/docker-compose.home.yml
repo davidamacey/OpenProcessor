@@ -96,6 +96,8 @@ services:
       - /run:exec,uid=1000,gid=1000,mode=0755
       - /tmp
     env_file:
+      - path: ./.install/managed.env
+        required: false
       - path: ./.env
         required: false
     environment:

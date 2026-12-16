@@ -48,7 +48,8 @@ def _read_names(text: str) -> set[str]:
 def test_every_name_a_run_script_reads_reaches_the_container(api: dict[str, Any]) -> None:
     # `docker compose config` leaves out an env_file that does not exist, so the overlay's own is read
     assert {f['path'] for f in _load_yaml(REPO_ROOT / HOME)['services']['api']['env_file']} == {
-        './.env'
+        './.install/managed.env',
+        './.env',
     }
     for member in longruns():
         text = run_text(member)

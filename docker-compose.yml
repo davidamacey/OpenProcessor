@@ -6,6 +6,16 @@
 # get its own project name, container names, network and volumes.
 name: ${COMPOSE_PROJECT_NAME:-openprocessor}
 
+# The two files every service reads, in this order (docs/design/v080_rust/25_env_minimal_plan.md, section 4.3): what the
+# installer computed from the host (.install/managed.env), then the settings a person edits (.env). The later file
+# wins, so a value a person sets in .env overrides the computed one. `required: false` skips a missing file (Compose 2.24.0, https://docs.docker.com/reference/compose-file/services/#env_file); the overlays in
+# deploy/compose/ repeat this list, as an anchor does not reach into another file.
+x-env-files: &env-files
+  - path: ./.install/managed.env
+    required: false
+  - path: ./.env
+    required: false
+
 # Every service rotates its json-file logs (a long-running stack otherwise
 # fills the disk); mem_reservation is a soft floor for scheduling, not a cap.
 x-logging: &default-logging
@@ -150,9 +160,7 @@ services:
       # Prometheus metrics (stage timing, overloads, model loads and memory); the gRPC
       # front (8001) stays on the internal network.
       - "${OP_BIND_ADDRESS:-127.0.0.1}:${FRAME_ENGINE_METRICS_PORT:-4613}:8002"
-    env_file:
-      - path: ./.env
-        required: false
+    env_file: *env-files
     environment:
       - CUDA_DEVICE_ORDER=PCI_BUS_ID
       # The in-process models: every family, loaded from the mounted repository. The models loaded
@@ -333,9 +341,7 @@ services:
     command: ["api"]
     # Retired settings in .env are refused at start (the same list the Python API enforces),
     # so the front sees the whole file.
-    env_file:
-      - path: ./.env
-        required: false
+    env_file: *env-files
     environment:
       - OP_PY_API_URL=http://api-py:4613
       - OP_API_LISTEN=0.0.0.0:8000
@@ -435,9 +441,7 @@ services:
     # .env (see env.template) was silently unreachable. env_file loads the
     # whole file as container env vars; explicit `environment:` entries
     # below still take precedence over same-named .env values.
-    env_file:
-      - path: ./.env
-        required: false
+    env_file: *env-files
     volumes:
       - ${OP_SECRETS_DIR:-./secrets}/postgres/app_password:/run/secrets/op_pg/app_password:ro
       - ${OP_SECRETS_DIR:-./secrets}/valkey/password:/run/secrets/op_valkey/password:ro
@@ -912,11 +916,10 @@ services:
     restart: "no"
     mem_reservation: 256m
     command: python -m scripts.db.migrate upgrade
-    env_file:
-      - path: ./.env
-        required: false
+    env_file: *env-files
     environment:
       - OP_CORE_ENCODER=${OP_CORE_ENCODER:-}
+      - OP_SOURCE_ROOT=${OP_SOURCE_ROOT:-/data/source}
       # The default project's record names the export folder, which a bucket store keeps under the scratch
       # root; the setting is read while the record is built, nothing is written there (no volume).
       - OP_STORAGE_SCRATCH_ROOT=/var/lib/openprocessor/scratch
@@ -934,6 +937,15 @@ services:
       # the builtin engine seed reads the shipped config.pbtxt files
       - ./models:/app/models:ro
       - ./data:/app/data
+      # The paths api-py mounted in 0.7.0 that can hold a file a person's old .env named (OP_REGION_PROFILE_PATH,
+      # OP_PROMPT_PACK_PATH and OP_PROMPT_PACK_PATHS, the item-text profile paths): the settings import of an upgrade
+      # (scripts/lib/settings_import.sh) runs in this service and reads those files. Read-only. The extra source
+      # roots of docker-compose.source-roots.yml reach this service too, as it mounts /data/source. The baked
+      # /app/examples and ./data (above) were already readable; secrets, the state volume and the HuggingFace cache
+      # hold no file a person points a setting at.
+      - ${OP_SOURCE_ROOT_HOST:-./data/source}:/data/source:ro
+      - openprocessor-store:/data/store:ro
+      - ${OP_MODEL_CACHE_DIR:-./cache}/pytorch_models:/app/pytorch_models:ro
       # The restore's maintenance file: while a swap journal is open the upgrade is skipped, so no service
       # start waits on the database the swap holds (src/db/schema_check.py
       # swap_journal_open). A folder of its own, read-only, as the front mounts it.
@@ -964,9 +976,7 @@ services:
     restart: unless-stopped
     command: celery -A src.tasks.app worker -Q jobs --concurrency=${OP_JOBS_CONCURRENCY:-4} --max-tasks-per-child=50 --max-memory-per-child=${OP_JOBS_MAX_MEMORY_PER_CHILD_KB:-8000000} --hostname jobs@%h -E
     stop_grace_period: ${OP_STOP_GRACE_JOBS:-60}s
-    env_file:
-      - path: ./.env
-        required: false
+    env_file: *env-files
     environment:
       - OP_FRAME_ENGINE_URL=frame-engine:8001
       - OP_MODEL_PRELOAD=${OP_MODEL_PRELOAD:-}
@@ -1057,9 +1067,7 @@ services:
     restart: unless-stopped
     command: celery -A src.tasks.app worker -Q phone_ingest --concurrency=${OP_PHONE_INGEST_CONCURRENCY:-2} --max-tasks-per-child=20 --max-memory-per-child=${OP_PHONE_INGEST_MAX_MEMORY_PER_CHILD_KB:-8000000} --hostname phone_ingest@%h -E
     stop_grace_period: ${OP_STOP_GRACE_JOBS:-60}s
-    env_file:
-      - path: ./.env
-        required: false
+    env_file: *env-files
     environment:
       - OP_FRAME_ENGINE_URL=frame-engine:8001
       - OP_MODEL_PRELOAD=${OP_MODEL_PRELOAD:-}
@@ -1136,9 +1144,7 @@ services:
     extra_hosts:
       - "host.docker.internal:host-gateway"
     stop_grace_period: ${OP_STOP_GRACE_JOBS:-60}s
-    env_file:
-      - path: ./.env
-        required: false
+    env_file: *env-files
     environment:
       - OP_STORAGE_URL=${OP_STORAGE_URL:-file:///data/store}
       - OP_STORAGE_S3_ENDPOINT=${OP_STORAGE_S3_ENDPOINT:-}
@@ -1205,9 +1211,7 @@ services:
     # Periodic housekeeping; it never mounts the Docker socket.
     command: celery -A src.tasks.app worker -Q periodic -c 2 --max-tasks-per-child=200 --hostname periodic@%h -E
     stop_grace_period: ${OP_STOP_GRACE_JOBS:-60}s
-    env_file:
-      - path: ./.env
-        required: false
+    env_file: *env-files
     environment:
       - OP_FRAME_ENGINE_URL=frame-engine:8001
       - OP_MODEL_PRELOAD=${OP_MODEL_PRELOAD:-}
@@ -1311,9 +1315,7 @@ services:
     restart: unless-stopped
     command: celery -A src.tasks.app worker -Q backup -c 1 --prefetch-multiplier=1 --max-tasks-per-child=1 --hostname backup@%h -E
     stop_grace_period: ${OP_STOP_GRACE_JOBS:-60}s
-    env_file:
-      - path: ./.env
-        required: false
+    env_file: *env-files
     environment:
       - OP_STORAGE_URL=${OP_STORAGE_URL:-file:///data/store}
       - OP_STORAGE_S3_ENDPOINT=${OP_STORAGE_S3_ENDPOINT:-}
@@ -1474,9 +1476,7 @@ services:
     mem_reservation: 512m
     command: celery -A src.tasks.app worker -Q open_vocab -c 1 --max-tasks-per-child=50 --hostname open_vocab@%h -E
     stop_grace_period: ${OP_STOP_GRACE_JOBS:-60}s
-    env_file:
-      - path: ./.env
-        required: false
+    env_file: *env-files
     environment:
       - OP_FRAME_ENGINE_URL=frame-engine:8001
       - OP_MODEL_PRELOAD=${OP_MODEL_PRELOAD:-}
@@ -1544,9 +1544,7 @@ services:
       - curation
     command: celery -A src.tasks.app worker -Q cluster -c 1 --max-tasks-per-child=1 --hostname cluster@%h -E
     stop_grace_period: ${OP_STOP_GRACE_JOBS:-60}s
-    env_file:
-      - path: ./.env
-        required: false
+    env_file: *env-files
     environment:
       - OP_STORAGE_URL=${OP_STORAGE_URL:-file:///data/store}
       - OP_STORAGE_S3_ENDPOINT=${OP_STORAGE_S3_ENDPOINT:-}
@@ -1611,9 +1609,7 @@ services:
     mem_reservation: 1g
     command: celery -A src.tasks.app worker -Q library -c 1 --max-tasks-per-child=1 --hostname library@%h -E
     stop_grace_period: ${OP_STOP_GRACE_JOBS:-60}s
-    env_file:
-      - path: ./.env
-        required: false
+    env_file: *env-files
     environment:
       - OP_CORE_ENCODER=${OP_CORE_ENCODER:-}
       - OP_MODEL_PRELOAD=${OP_MODEL_PRELOAD:-}
@@ -1701,9 +1697,7 @@ services:
     mem_reservation: 2g
     command: celery -A src.tasks.app worker -Q library_scan -c 3 --max-tasks-per-child=1 --hostname library_scan@%h -E
     stop_grace_period: ${OP_STOP_GRACE_JOBS:-60}s
-    env_file:
-      - path: ./.env
-        required: false
+    env_file: *env-files
     environment:
       - OP_CORE_ENCODER=${OP_CORE_ENCODER:-}
       - OP_MODEL_PRELOAD=${OP_MODEL_PRELOAD:-}
@@ -1891,9 +1885,7 @@ services:
     mem_reservation: 1g
     command: celery -A src.tasks.app worker -Q media_analyse -c ${OP_MEDIA_ANALYSE_CONCURRENCY:-8} --max-tasks-per-child=20 --hostname media_analyse@%h -E
     stop_grace_period: ${OP_STOP_GRACE_JOBS:-60}s
-    env_file:
-      - path: ./.env
-        required: false
+    env_file: *env-files
     environment:
       - OP_FRAME_ENGINE_URL=frame-engine:8001
       - OP_MODEL_PRELOAD=${OP_MODEL_PRELOAD:-}
@@ -2000,9 +1992,7 @@ services:
       - ALL
     restart: unless-stopped
     command: celery -A src.tasks.app beat -s /run/beat/celerybeat-schedule
-    env_file:
-      - path: ./.env
-        required: false
+    env_file: *env-files
     environment:
       - OP_DB_HOST=${OP_DB_HOST:-postgres}
       - OP_DB_PORT=${OP_DB_PORT:-5432}
@@ -2067,9 +2057,7 @@ services:
       - monitoring
     # The config file reads the basic-auth value from /run/secrets/op_flower/auth at start.
     command: celery -A src.tasks.app flower --conf=/app/scripts/flower/flowerconfig.py
-    env_file:
-      - path: ./.env
-        required: false
+    env_file: *env-files
     environment:
       - OP_QUEUE_URL=${OP_QUEUE_URL:-redis://valkey:6379/0}
       - OP_QUEUE_PASSWORD_FILE=/run/secrets/op_valkey/password
@@ -2109,9 +2097,7 @@ services:
     profiles:
       - setup
     restart: "no"
-    env_file:
-      - path: ./.env
-        required: false
+    env_file: *env-files
     environment:
       - HF_HOME=/home/appuser/.cache/huggingface
       - HF_HUB_CACHE=/home/appuser/.cache/huggingface/hub
@@ -2155,9 +2141,7 @@ services:
     profiles:
       - setup
     restart: "no"
-    env_file:
-      - path: ./.env
-        required: false
+    env_file: *env-files
     environment:
       - CUDA_DEVICE_ORDER=PCI_BUS_ID
     volumes:
@@ -2200,9 +2184,7 @@ services:
     command: celery -A export.export_tasks worker -Q gpu_export -c 1 --max-tasks-per-child=1 --hostname gpu_export@%h -E
     # REMAP_SIGTERM=SIGQUIT: Docker's SIGTERM becomes Celery's soft shutdown (30 s).
     stop_grace_period: ${OP_STOP_GRACE_EXPORT:-90}s
-    env_file:
-      - path: ./.env
-        required: false
+    env_file: *env-files
     environment:
       - OP_FRAME_ENGINE_URL=frame-engine:8001
       - REMAP_SIGTERM=SIGQUIT
@@ -2363,9 +2345,7 @@ services:
     restart: unless-stopped
     # Both workers finish the in-flight batch on SIGTERM; the 10 s default would SIGKILL it.
     stop_grace_period: ${OP_STOP_GRACE_JOBS:-60}s
-    env_file:
-      - path: ./.env
-        required: false
+    env_file: *env-files
     volumes:
       - ${OP_SECRETS_DIR:-./secrets}/postgres/app_password:/run/secrets/op_pg/app_password:ro
       - ${OP_SECRETS_DIR:-./secrets}/valkey/password:/run/secrets/op_valkey/password:ro
@@ -2460,9 +2440,7 @@ services:
     restart: unless-stopped
     # Both workers finish the in-flight batch on SIGTERM; the 10 s default would SIGKILL it.
     stop_grace_period: ${OP_STOP_GRACE_JOBS:-60}s
-    env_file:
-      - path: ./.env
-        required: false
+    env_file: *env-files
     volumes:
       - ${OP_SECRETS_DIR:-./secrets}/postgres/app_password:/run/secrets/op_pg/app_password:ro
       - ${OP_SECRETS_DIR:-./secrets}/valkey/password:/run/secrets/op_valkey/password:ro
@@ -2535,9 +2513,7 @@ services:
     # REMAP_SIGTERM=SIGQUIT turns Docker's SIGTERM into Celery's soft shutdown (30 s); the grace
     # period outlasts it.
     stop_grace_period: ${OP_STOP_GRACE_AUTOLABEL:-210}s
-    env_file:
-      - path: ./.env
-        required: false
+    env_file: *env-files
     environment:
       - OP_FRAME_ENGINE_URL=frame-engine:8001
       - OP_MODEL_PRELOAD=${OP_MODEL_PRELOAD:-}
@@ -2618,9 +2594,7 @@ services:
     # REMAP_SIGTERM=SIGQUIT turns Docker's SIGTERM into Celery's soft shutdown (30 s); the grace
     # period outlasts it.
     stop_grace_period: ${OP_STOP_GRACE_ASSIST_LOOP:-210}s
-    env_file:
-      - path: ./.env
-        required: false
+    env_file: *env-files
     environment:
       - OP_STORAGE_URL=${OP_STORAGE_URL:-file:///data/store}
       - OP_STORAGE_S3_ENDPOINT=${OP_STORAGE_S3_ENDPOINT:-}
@@ -2700,9 +2674,7 @@ services:
     # REMAP_SIGTERM=SIGQUIT turns Docker's SIGTERM into Celery's soft shutdown (30 s); the grace period
     # outlasts it, as on the jobs worker the probe ran on.
     stop_grace_period: ${OP_STOP_GRACE_JOBS:-60}s
-    env_file:
-      - path: ./.env
-        required: false
+    env_file: *env-files
     environment:
       - OP_STORAGE_URL=${OP_STORAGE_URL:-file:///data/store}
       - OP_STORAGE_S3_ENDPOINT=${OP_STORAGE_S3_ENDPOINT:-}
@@ -2780,9 +2752,7 @@ services:
     # The ml image has no ENTRYPOINT: this command is the bake-off Celery worker (queue gpu_eval).
     command: celery -A scripts.curation.bakeoff.bakeoff_tasks worker -Q gpu_eval --pool=prefork --concurrency=1 --max-tasks-per-child=5
     stop_grace_period: ${OP_STOP_GRACE_EVAL:-90}s
-    env_file:
-      - path: ./.env
-        required: false
+    env_file: *env-files
     environment:
       - OP_FRAME_ENGINE_URL=frame-engine:8001
       - OP_STORAGE_URL=${OP_STORAGE_URL:-file:///data/store}
@@ -2912,9 +2882,7 @@ services:
     # The image's ENTRYPOINT is the Celery worker (queue gpu_train, one run per child).
     # REMAP_SIGTERM=SIGQUIT: Docker's SIGTERM becomes Celery's soft shutdown (30 s).
     stop_grace_period: ${OP_STOP_GRACE_TRAIN:-90}s
-    env_file:
-      - path: ./.env
-        required: false
+    env_file: *env-files
     volumes:
       - ${OP_SECRETS_DIR:-./secrets}/postgres/app_password:/run/secrets/op_pg/app_password:ro
       - ${OP_SECRETS_DIR:-./secrets}/valkey/password:/run/secrets/op_valkey/password:ro
