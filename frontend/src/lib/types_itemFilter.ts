@@ -59,6 +59,11 @@ export interface ItemFilterQuery {
   min_area?: number | null;
   max_area?: number | null;
   max_rank?: number | null;
+  min_box_sharpness?: number | null;
+  max_box_exposure?: number | null;
+  face_eyes?: 'open' | 'closed' | null;
+  face_smiling?: boolean | null;
+  min_face_sharpness?: number | null;
   origin?: ItemOrigin[];
   embedding_state?: EmbeddingState[];
   review_status?: ReviewStatus[];

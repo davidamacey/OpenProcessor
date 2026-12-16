@@ -53,6 +53,12 @@ well exposed). Two filters on every item list, the review queues and the trainin
 labeling and training: `min_box_sharpness` hides a box blurrier than the value and `max_box_exposure` hides a box whose
 larger dark or bright share is above it. A box that was never measured is not hidden.
 
+In the Workspace both filters are controls under **More filters** (Minimum box sharpness, Maximum dark or bright
+share). A project that stores the processing stage `face_traits` adds three more: **Eyes** (open or closed),
+**Smiling** and **Minimum face sharpness**, which keep or hide boxes by the faces inside them. The controls, their
+options and their help text come from the server, so a project without that stage shows none of the three. Photos
+added before the stage was on are never filtered out by the face controls.
+
 ## Routes
 
 | Call | Purpose |
