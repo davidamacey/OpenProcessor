@@ -97,6 +97,15 @@ def test_a_transaction_that_wrote_reads_its_own_row(world: Database) -> None:
     assert world.reads == 3, 'every read of the writing transaction goes to the row'
 
 
+def test_the_sync_bump_marks_the_write_like_the_async_one() -> None:
+    executed: list[object] = []
+    sync_session: Any = SimpleNamespace(info={}, execute=executed.append)
+    counters.bump_settings_revision_sync(sync_session, PROJECT)
+    assert sync_session.info[counters.SETTINGS_WRITTEN_INFO_KEY] == {PROJECT}
+    assert sync_session.info[counters.BUMPED_INFO_KEY] is True
+    assert len(executed) == 1, 'one counter upsert'
+
+
 def test_a_counter_that_cannot_be_read_serves_nothing_from_the_cache(world: Database) -> None:
     session = Session()
     assert _read(session).language == 'en'

@@ -80,9 +80,18 @@ def bump_accounts_revision_sync(session: Session) -> None:
 
 async def bump_settings_revision(session: AsyncSession, project_id: uuid.UUID) -> None:
     """Call in the transaction of every write of a ``project_settings`` column the library settings read."""
-    written: set[uuid.UUID] = session.sync_session.info.setdefault(SETTINGS_WRITTEN_INFO_KEY, set())
-    written.add(project_id)
+    _mark_settings_written(session.sync_session, project_id)
     await bump_counter(session, settings_counter(project_id))
+
+
+def bump_settings_revision_sync(session: Session, project_id: uuid.UUID) -> None:
+    _mark_settings_written(session, project_id)
+    bump_counter_sync(session, settings_counter(project_id))
+
+
+def _mark_settings_written(session: Session, project_id: uuid.UUID) -> None:
+    written: set[uuid.UUID] = session.info.setdefault(SETTINGS_WRITTEN_INFO_KEY, set())
+    written.add(project_id)
 
 
 def read_counters_sync(session: Session, names: Collection[str]) -> dict[str, int]:
