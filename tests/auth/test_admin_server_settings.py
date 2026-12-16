@@ -32,6 +32,7 @@ class Row:
     def __init__(self) -> None:
         self.stored: repo.Stored | None = None
         self.audit: list[tuple[str, str, dict[str, Any]]] = []
+        self.contexts: list[Any] = []
 
 
 @pytest.fixture
@@ -55,9 +56,10 @@ def row(monkeypatch: pytest.MonkeyPatch) -> Row:
         return current + 1
 
     async def record(
-        _session: Any, kind: str, outcome: str, _context: Any, *, detail: dict[str, Any]
+        _session: Any, kind: str, outcome: str, context: Any, *, detail: dict[str, Any]
     ) -> None:
         state.audit.append((kind, outcome, detail))
+        state.contexts.append(context)
 
     async def current_loaded() -> Any:
         from src.services.server_settings import store
@@ -162,6 +164,20 @@ def test_patch_replaces_the_named_sections_and_audits_names_not_values(
     )
     assert (again.json()['revision'], again.json()['phones']['hints']) == (2, False)
     assert again.json()['email']['host'] == SECRET_HOST, 'a section the request leaves out stays'
+
+
+@pytest.mark.real_auth
+def test_a_save_audits_the_person_who_made_it(
+    client: TestClient, world: World, rworld: AdminWorld, row: Row
+) -> None:
+    admin = world.add_user(role='admin')
+    other = world.add_user(role='admin')
+    headers = _sign_in(client, admin.email)
+    answer = client.patch(URL, json={'expected_revision': 0, 'phones': {}}, headers=headers)
+    assert answer.status_code == 200, answer.text
+    assert [c.actor_user_key for c in row.contexts] == [admin.user_key]
+    assert other.user_key not in {c.actor_user_key for c in row.contexts}
+    assert row.contexts[0].session_id is not None, 'the session that signed the change is named too'
 
 
 @pytest.mark.real_auth
