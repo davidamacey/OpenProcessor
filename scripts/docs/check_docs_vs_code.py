@@ -1,17 +1,16 @@
 #!/usr/bin/env python3
 """Check the documentation against the code.
 
-Ten checks, each reporting every miss (not just the first):
+Nine checks, each reporting every miss (not just the first):
 
 * routes  - every ``METHOD /path`` written in a doc exists in the generated
   OpenAPI (``contracts/openapi/*.json``) or, for non-curation routes, in the
   assembled FastAPI app.
 * env     - every ``OP_*`` token written in a doc exists in code, ``env.template``,
   compose files or the installer scripts.
-* compose - every ``${VAR}`` a root compose file reads is assigned in ``env.template``
-  (commented counts, a prose mention does not), so an operator can find every knob.
-* template - every non-``OP_`` setting ``env.template`` assigns is read by a compose file,
-  script or code, so nothing advertised does nothing.
+* compose - every ``${VAR}`` a compose file reads is a row of the env catalog
+  (``src/config/env_catalog.toml``), so an operator can find every knob. That every catalog row
+  is read by something is ``tests/test_env_surface.py``.
 * cli     - every ``./openprocessor <command>`` in a doc is a command of the CLI, and a
   ``--flag`` written in the same code span appears in the CLI sources.
 * make    - every ``make <target>`` in a code span or fenced block is a Makefile target.
@@ -38,11 +37,11 @@ Exit status is 1 when any check finds a miss.
 
 from __future__ import annotations
 
-import collections
 import json
 import re
 import subprocess  # nosec B404 - fixed git invocation, no shell
 import sys
+import tomllib
 from pathlib import Path
 
 
@@ -270,45 +269,25 @@ def check_env() -> list[str]:
 
 
 _COMPOSE_VAR_RE = re.compile(r'(?<!\$)\$\{([A-Za-z_][A-Za-z0-9_]*)')
-_TEMPLATE_ASSIGN_RE = re.compile(r'^#?[ \t]*([A-Z][A-Z0-9_]*)=', re.M)
-_WORD_RE = re.compile(r'\w+')
+_ENV_CATALOG = 'src/config/env_catalog.toml'
 
 
-def _template_names() -> set[str]:
-    """Names env.template assigns, commented out or not; prose mentions do not count."""
-    text = (REPO_ROOT / 'env.template').read_text(encoding='utf-8', errors='replace')
-    return set(_TEMPLATE_ASSIGN_RE.findall(text))
+def _catalog_names() -> set[str]:
+    """Every name the env catalog lists: the settings and the names that are not settings."""
+    document = tomllib.loads((REPO_ROOT / _ENV_CATALOG).read_text(encoding='utf-8'))
+    return {row['name'] for table in ('setting', 'internal') for row in document.get(table, [])}
 
 
 def check_compose_vars() -> list[str]:
-    documented = _template_names()
+    documented = _catalog_names()
     errors: list[str] = []
     for compose in _compose_files():
         text = compose.read_text(encoding='utf-8', errors='replace')
         errors.extend(
-            f'{_rel(compose)}: ${{{var}}} is not in env.template (commented is fine)'
+            f'{_rel(compose)}: ${{{var}}} is not in {_ENV_CATALOG}'
             for var in sorted(set(_COMPOSE_VAR_RE.findall(text)))
             if var not in documented
         )
-    return errors
-
-
-def check_template_names() -> list[str]:
-    """A non-OP_ setting in env.template that no compose file, script or code reads is
-    advertised but does nothing (OP_ names are covered by tests/test_env_surface.py)."""
-    template = (REPO_ROOT / 'env.template').read_text(encoding='utf-8', errors='replace')
-    # One pass over each text: `\bNAME\b` matches exactly the `\w+` tokens equal to NAME, so
-    # counting tokens once replaces a regex scan of the whole corpus per name.
-    in_corpus = collections.Counter(_WORD_RE.findall(_env_corpus()))
-    in_template = collections.Counter(_WORD_RE.findall(template))
-    errors = []
-    for name in sorted(_template_names()):
-        if name.startswith('OP_'):
-            continue
-        if in_corpus[name] <= in_template[name]:
-            errors.append(
-                f'env.template: {name} is set by no compose file, script or code'
-            )  # the append carries a formatted message built next to its check
     return errors
 
 
@@ -564,7 +543,6 @@ CHECKS = {
     'routes': check_routes,
     'env': check_env,
     'compose': check_compose_vars,
-    'template': check_template_names,
     'cli': check_cli,
     'make': check_make_targets,
     'screenshots': check_screenshots,

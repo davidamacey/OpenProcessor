@@ -29,6 +29,8 @@ docs-site/:github\.com/attevon-llc/(cropwright|OpenTranscribe)\b # docs-site: th
 # image that serves it.
 images.lock:gemma # public, Apache-2.0 VLM catalog entry (installer plan section 2.2), not a leak
 scripts/lib/image_keys.sh:gemma # shared images.lock key table (release script + installer); public vlm_gemma4 key and the public vllm/vllm-openai:gemma4 image tag, not a leak
+src/config/env_catalog.toml:(?i)gemma # the defaults of the VLM variables name the public catalog default entry (gemma-4-e4b, Apache-2.0, ungated; installer plan section 2.2), not a leak
+docs-site/docs/configuration/environment-reference.mdx:(?i)gemma # generated from src/config/env_catalog.toml; the same public catalog default entry, not a leak
 tests/curation/test_vlm_catalog.py:gemma # asserts the shipped catalog's public default entry (gemma-4-e4b, Apache-2.0, ungated; any-domain plan W9.7) and its parser/template columns, not a leak
 tests/curation/test_vlm_local_select.py:gemma # exercises POST /vlm/local/select against the public catalog entries (gemma-4-e4b default, W9.7), not a leak
 tests/installer/test_cli_vlm.py:gemma # exercises `openprocessor vlm status|use` against the public catalog default (gemma-4-e4b, W9.7), not a leak
