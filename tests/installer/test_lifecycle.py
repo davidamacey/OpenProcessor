@@ -625,4 +625,4 @@ def test_skip_models_still_fails_when_the_database_is_down(shimmed: Shimmed) -> 
     )
     result = install(shimmed, '--skip-models')
     assert result.returncode == 8
-    assert 'API /health' in result.stderr
+    assert 'API /ready' in result.stderr
