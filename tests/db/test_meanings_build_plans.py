@@ -13,14 +13,16 @@ from __future__ import annotations
 
 import datetime as dt
 import re
-from typing import Any
+import uuid
+from typing import TYPE_CHECKING, Any
 
 import _library_query_seed as seed
-import psycopg
 import pytest
+from _app_plan import APP_ROLE
 from _plan_seed import analyse
-from _site_plan import assert_plan, explain, plan_of_call
+from _site_plan import assert_plan, connect, explain, plan_of_call
 from _storage_seed import analyser
+from fixtures.seed_cache import Seed, seed_handle
 
 from scripts.bench import _eval_keep_out as keep_out_eval
 from src.db import vector_ddl
@@ -30,6 +32,10 @@ from src.db.repos import (
     meaning_writes as writes,
 )
 from src.db.repos.vector_stream import frame_stream_sql, vectors_by_keys_sql
+
+
+if TYPE_CHECKING:
+    import psycopg
 
 
 pytestmark = pytest.mark.db
@@ -58,130 +64,138 @@ def _inner(copy: str) -> str:
     return copy[len('COPY (') : copy.rindex(') TO STDOUT')]
 
 
+def _extras(conn: psycopg.Connection, handle: dict[str, Any]) -> dict[str, Any]:
+    project = uuid.UUID(handle['project'])
+    meaning = analyser(conn, 'meanings', 'meaning_set', '1')
+    detector = analyser(conn, 'detector', 'meanings-plan')
+    face = analyser(conn, 'face_detector', 'meanings-plan')
+    found = conn.execute('SELECT lock_key FROM projects WHERE id = %s', (project,)).fetchone()
+    assert found is not None
+    lock_key = found[0]
+    for statement in vector_ddl.create_statements(
+        lock_key, 'frame', 'meaning_plan', DIM, app_role=APP_ROLE
+    ):
+        conn.execute(statement)
+    table = vector_ddl.qualified(lock_key, 'frame', 'meaning_plan')
+    with seed.seed.unchecked_loading(conn):
+        conn.execute(
+            f'INSERT INTO {table} (subject_key, project_id, embedding) '  # nosec B608  built by the DDL
+            'SELECT photo_key, project_id, array_fill(0.1::real, ARRAY[%s])::halfvec '
+            'FROM photos WHERE project_id = %s ORDER BY photo_key',
+            (DIM, project),
+        )
+        for kind, count in (('meaning', MEANINGS), ('event', EVENTS)):
+            conn.execute(
+                'INSERT INTO entities (project_id, kind, analyser_id) '
+                'SELECT %s, %s, %s FROM generate_series(1, %s)',
+                (project, kind, meaning, count),
+            )
+        conn.execute(
+            'INSERT INTO entity_state (entity_key, project_id, kind, name, name_key, state, '
+            'member_count, revision, updated_at) SELECT entity_key, project_id, kind, '
+            "'e' || entity_key, 'e' || entity_key, 'active', 100, 1, now() FROM entities "
+            "WHERE project_id = %s AND kind IN ('meaning', 'event')",
+            (project,),
+        )
+        conn.execute(
+            'UPDATE entities SET machine_name = kind || entity_key WHERE project_id = %s '
+            "AND kind IN ('meaning', 'event')",
+            (project,),
+        )
+        conn.execute(
+            'INSERT INTO meaning_details (entity_key, project_id, meaning_kind, mode, active, '
+            "document_revision) SELECT entity_key, project_id, 'theme', 'photo', true, 1 "
+            "FROM entities WHERE project_id = %s AND kind = 'meaning'",
+            (project,),
+        )
+        for kind in ('meaning', 'event'):
+            conn.execute(
+                'INSERT INTO membership_state (entity_key, project_id, subject_kind, subject_key, '
+                "source, weight) SELECT m.entity_key, p.project_id, 'photo', p.photo_key, "
+                "'machine', 0.3 FROM (SELECT entity_key, row_number() OVER (ORDER BY entity_key) "
+                'AS i FROM entities WHERE project_id = %s AND kind = %s) m '
+                'JOIN photos p ON p.project_id = %s AND (p.photo_key + m.i) %% %s = 0',
+                (project, kind, project, EVENT_SIZE_EVERY if kind == 'event' else 20),
+            )
+        conn.execute(
+            'INSERT INTO entity_edges (entity_key, project_id, subject_kind, subject_key, '
+            "analyser_id, weight) SELECT m.entity_key, m.project_id, 'photo', m.subject_key, %s, "
+            'm.weight FROM membership_state m JOIN entities e ON e.entity_key = m.entity_key '
+            "WHERE m.project_id = %s AND e.kind = 'meaning'",
+            (meaning, project),
+        )
+        conn.execute(
+            'INSERT INTO meaning_keep_out (photo_key, entity_key, project_id, score) '
+            'SELECT p.photo_key, m.entity_key, p.project_id, 0.15 FROM (SELECT entity_key, '
+            'row_number() OVER (ORDER BY entity_key) AS i FROM entities WHERE project_id = %s '
+            "AND kind = 'meaning' ORDER BY entity_key LIMIT 5) m "
+            'JOIN photos p ON p.project_id = %s AND (p.photo_key + m.i) %% 40 = 1',
+            (project, project),
+        )
+        conn.execute(
+            'INSERT INTO event_meanings (entity_key, meaning_entity_key, project_id, score, share, '
+            'analyser_id) SELECT e.entity_key, m.entity_key, %s, 0.3, 0.6, %s '
+            "FROM (SELECT entity_key FROM entities WHERE project_id = %s AND kind = 'event') e "
+            "CROSS JOIN (SELECT entity_key FROM entities WHERE project_id = %s AND kind = 'meaning') m",
+            (project, meaning, project, project),
+        )
+        conn.execute(
+            'INSERT INTO detections (project_id, photo_key, item_key, analyser_id, bbox, class_name) '
+            "SELECT project_id, photo_key, item_key, %s, '{0,0,1,1}', 'cat' FROM items "
+            'WHERE project_id = %s',
+            (detector, project),
+        )
+        conn.execute(
+            'INSERT INTO text_lines (project_id, photo_key, item_key, analyser_id, seq, text, '
+            "box_norm) SELECT project_id, photo_key, NULL, %s, 0, 'line', '{0.1,0.1,0.5,0.2}' "
+            'FROM photos WHERE project_id = %s',
+            (detector, project),
+        )
+        conn.execute(
+            'INSERT INTO faces (project_id, photo_key, face_id, analyser_id, bbox, landmarks, '
+            "det_score) SELECT project_id, photo_key, gen_random_uuid(), %s, '{0.1,0.1,0.3,0.3}', "
+            "'{0,0,0,0,0,0,0,0,0,0}', 0.9 FROM photos WHERE project_id = %s AND photo_key %% 2 = 0",
+            (face, project),
+        )
+        conn.execute(
+            'INSERT INTO analysis_ledger (photo_key, project_id, kind, analyser_id, state) '
+            "SELECT photo_key, project_id, 'meanings', %s, 'done' FROM photos WHERE project_id = %s",
+            (meaning, project),
+        )
+        conn.execute(
+            'INSERT INTO analysis_ledger (photo_key, project_id, kind, analyser_id, state) '
+            "SELECT photo_key, project_id, 'event_meanings', %s, 'pending' FROM photos "
+            'WHERE project_id = %s AND photo_key %% %s = 0',
+            (meaning, project, BACKLOG_EVERY),
+        )
+    analyse(
+        conn,
+        'analysis_ledger',
+        'entities',
+        'entity_state',
+        'meaning_details',
+        'membership_state',
+        'entity_edges',
+        'event_meanings',
+        'meaning_keep_out',
+        'detections',
+        'text_lines',
+        'faces',
+        'photo_capture',
+        table,
+    )
+    return {**handle, 'table': table, 'meaning': meaning}
+
+
+PG_SEED = Seed(_extras, on=seed.LIBRARY_QUERY_SEED)
+
+
 @pytest.fixture(scope='module')
 def planner(pg):
-    with psycopg.connect(
-        pg.conninfo('super'), autocommit=True, cursor_factory=psycopg.ClientCursor
-    ) as conn:
-        project = seed.seed_library_query(conn)
-        meaning = analyser(conn, 'meanings', 'meaning_set', '1')
-        detector = analyser(conn, 'detector', 'meanings-plan')
-        face = analyser(conn, 'face_detector', 'meanings-plan')
-        found = conn.execute('SELECT lock_key FROM projects WHERE id = %s', (project,)).fetchone()
-        assert found is not None
-        lock_key = found[0]
-        for statement in vector_ddl.create_statements(
-            lock_key, 'frame', 'meaning_plan', DIM, app_role=pg.settings.user('app')
-        ):
-            conn.execute(statement)
-        table = vector_ddl.qualified(lock_key, 'frame', 'meaning_plan')
-        with seed.seed.unchecked_loading(conn):
-            conn.execute(
-                f'INSERT INTO {table} (subject_key, project_id, embedding) '  # nosec B608  built by the DDL
-                'SELECT photo_key, project_id, array_fill(0.1::real, ARRAY[%s])::halfvec '
-                'FROM photos WHERE project_id = %s ORDER BY photo_key',
-                (DIM, project),
-            )
-            for kind, count in (('meaning', MEANINGS), ('event', EVENTS)):
-                conn.execute(
-                    'INSERT INTO entities (project_id, kind, analyser_id) '
-                    'SELECT %s, %s, %s FROM generate_series(1, %s)',
-                    (project, kind, meaning, count),
-                )
-            conn.execute(
-                'INSERT INTO entity_state (entity_key, project_id, kind, name, name_key, state, '
-                'member_count, revision, updated_at) SELECT entity_key, project_id, kind, '
-                "'e' || entity_key, 'e' || entity_key, 'active', 100, 1, now() FROM entities "
-                "WHERE project_id = %s AND kind IN ('meaning', 'event')",
-                (project,),
-            )
-            conn.execute(
-                'UPDATE entities SET machine_name = kind || entity_key WHERE project_id = %s '
-                "AND kind IN ('meaning', 'event')",
-                (project,),
-            )
-            conn.execute(
-                'INSERT INTO meaning_details (entity_key, project_id, meaning_kind, mode, active, '
-                "document_revision) SELECT entity_key, project_id, 'theme', 'photo', true, 1 "
-                "FROM entities WHERE project_id = %s AND kind = 'meaning'",
-                (project,),
-            )
-            for kind in ('meaning', 'event'):
-                conn.execute(
-                    'INSERT INTO membership_state (entity_key, project_id, subject_kind, subject_key, '
-                    "source, weight) SELECT m.entity_key, p.project_id, 'photo', p.photo_key, "
-                    "'machine', 0.3 FROM (SELECT entity_key, row_number() OVER (ORDER BY entity_key) "
-                    'AS i FROM entities WHERE project_id = %s AND kind = %s) m '
-                    'JOIN photos p ON p.project_id = %s AND (p.photo_key + m.i) %% %s = 0',
-                    (project, kind, project, EVENT_SIZE_EVERY if kind == 'event' else 20),
-                )
-            conn.execute(
-                'INSERT INTO entity_edges (entity_key, project_id, subject_kind, subject_key, '
-                "analyser_id, weight) SELECT m.entity_key, m.project_id, 'photo', m.subject_key, %s, "
-                'm.weight FROM membership_state m JOIN entities e ON e.entity_key = m.entity_key '
-                "WHERE m.project_id = %s AND e.kind = 'meaning'",
-                (meaning, project),
-            )
-            conn.execute(
-                'INSERT INTO meaning_keep_out (photo_key, entity_key, project_id, score) '
-                'SELECT p.photo_key, m.entity_key, p.project_id, 0.15 FROM (SELECT entity_key, '
-                'row_number() OVER (ORDER BY entity_key) AS i FROM entities WHERE project_id = %s '
-                "AND kind = 'meaning' ORDER BY entity_key LIMIT 5) m "
-                'JOIN photos p ON p.project_id = %s AND (p.photo_key + m.i) %% 40 = 1',
-                (project, project),
-            )
-            conn.execute(
-                'INSERT INTO event_meanings (entity_key, meaning_entity_key, project_id, score, share, '
-                'analyser_id) SELECT e.entity_key, m.entity_key, %s, 0.3, 0.6, %s '
-                "FROM (SELECT entity_key FROM entities WHERE project_id = %s AND kind = 'event') e "
-                "CROSS JOIN (SELECT entity_key FROM entities WHERE project_id = %s AND kind = 'meaning') m",
-                (project, meaning, project, project),
-            )
-            conn.execute(
-                'INSERT INTO detections (project_id, photo_key, item_key, analyser_id, bbox, class_name) '
-                "SELECT project_id, photo_key, item_key, %s, '{0,0,1,1}', 'cat' FROM items "
-                'WHERE project_id = %s',
-                (detector, project),
-            )
-            conn.execute(
-                'INSERT INTO text_lines (project_id, photo_key, item_key, analyser_id, seq, text, '
-                "box_norm) SELECT project_id, photo_key, NULL, %s, 0, 'line', '{0.1,0.1,0.5,0.2}' "
-                'FROM photos WHERE project_id = %s',
-                (detector, project),
-            )
-            conn.execute(
-                'INSERT INTO faces (project_id, photo_key, face_id, analyser_id, bbox, landmarks, '
-                "det_score) SELECT project_id, photo_key, gen_random_uuid(), %s, '{0.1,0.1,0.3,0.3}', "
-                "'{0,0,0,0,0,0,0,0,0,0}', 0.9 FROM photos WHERE project_id = %s AND photo_key %% 2 = 0",
-                (face, project),
-            )
-            conn.execute(
-                'INSERT INTO analysis_ledger (photo_key, project_id, kind, analyser_id, state) '
-                "SELECT photo_key, project_id, 'meanings', %s, 'done' FROM photos WHERE project_id = %s",
-                (meaning, project),
-            )
-            conn.execute(
-                'INSERT INTO analysis_ledger (photo_key, project_id, kind, analyser_id, state) '
-                "SELECT photo_key, project_id, 'event_meanings', %s, 'pending' FROM photos "
-                'WHERE project_id = %s AND photo_key %% %s = 0',
-                (meaning, project, BACKLOG_EVERY),
-            )
-        analyse(
-            conn,
-            'analysis_ledger',
-            'entities',
-            'entity_state',
-            'meaning_details',
-            'membership_state',
-            'entity_edges',
-            'event_meanings',
-            'meaning_keep_out',
-            'detections',
-            'text_lines',
-            'faces',
-            'photo_capture',
-            table,
-        )
+    handle = seed_handle(pg, PG_SEED)
+    project = uuid.UUID(handle['project'])
+    meaning, table = handle['meaning'], handle['table']
+    with connect(pg) as conn:
         photos = [
             r[0]
             for r in conn.execute(

@@ -11,24 +11,25 @@ index it would use at any size; no plan holds a sequential scan of ``analysis_le
 from __future__ import annotations
 
 import _library_people_seed as seed
-import psycopg
 import pytest
-from _site_plan import plan_of
+from _people_handle import PEOPLE_SEED, people_from_handle
+from _site_plan import connect, plan_of
+from fixtures.seed_cache import seed_handle
 
 from src.db.repos import analysers as repo
 
 
 pytestmark = [pytest.mark.db, pytest.mark.timeout(seed.SEED_TIMEOUT_S)]
 
+PG_SEED = PEOPLE_SEED
+
 KIND = 'face_grouping'
 
 
 @pytest.fixture(scope='module')
 def planner(pg):
-    with psycopg.connect(
-        pg.conninfo('super'), autocommit=True, cursor_factory=psycopg.ClientCursor
-    ) as conn:
-        people = seed.seed_people(conn, app_role=pg.settings.user('app'))
+    people = people_from_handle(seed_handle(pg, PG_SEED))
+    with connect(pg) as conn:
         conn.execute('SET enable_seqscan = off')
         keys = people.photo_keys[:200]
         ids = [

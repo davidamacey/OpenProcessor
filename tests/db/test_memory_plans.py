@@ -13,12 +13,13 @@ from __future__ import annotations
 
 import datetime as dt
 import uuid
+from typing import TYPE_CHECKING
 
 import _library_query_seed as seed
-import psycopg
 import pytest
-from _site_plan import capturing, check_captured, undone_session
+from _site_plan import capturing, check_captured, connect, undone_session
 from _storage_seed import analyser
+from fixtures.seed_cache import Seed, seed_handle
 
 from src.config.project_context import bind_project
 from src.db.repos import (
@@ -33,6 +34,10 @@ from src.domain.title_words import title_prefix_query
 from src.services.library.memories.eligibility import eligibility
 from src.services.projects.records import record_from_row
 from src.services.projects.store import get_row
+
+
+if TYPE_CHECKING:
+    import psycopg
 
 
 pytestmark = [pytest.mark.db, pytest.mark.asyncio, pytest.mark.usefixtures('bound_async_engine')]
@@ -78,114 +83,120 @@ FACE_EVERY = 5
 """One photo in five holds a face."""
 
 
+def _extras(conn: psycopg.Connection, handle: dict[str, str]) -> dict[str, str]:
+    project = uuid.UUID(handle['project'])
+    gen = analyser(conn, 'memories', 'plan', '1')
+    with seed.seed.unchecked_loading(conn):
+        for kind, count in (('memory', MEMORIES), ('event', EVENTS), ('person', PEOPLE)):
+            conn.execute(
+                'INSERT INTO entities (project_id, kind, analyser_id) '
+                'SELECT %s, %s, %s FROM generate_series(1, %s)',
+                (project, kind, gen, count),
+            )
+        conn.execute(
+            'INSERT INTO entity_state (entity_key, project_id, kind, name, name_key, state, '
+            'member_count, revision, updated_at) SELECT e.entity_key, e.project_id, e.kind, '
+            "'n' || e.entity_key, 'n' || e.entity_key, CASE e.kind WHEN 'memory' THEN 'suggested' "
+            "ELSE 'active' END, 300, 1, now() FROM entities e WHERE e.project_id = %s "
+            "AND e.kind IN ('memory', 'event', 'person')",
+            (project,),
+        )
+        conn.execute(
+            'INSERT INTO memory_details (entity_key, project_id, kind, period_start, period_end, '
+            'score, title_source, reasons, generator_version, analyser_id) SELECT e.entity_key, '
+            "e.project_id, 'period', DATE '2020-01-01' + (e.entity_key %% 2000)::int, "
+            "DATE '2020-01-08', 1.0, 'template', "
+            "jsonb_build_object('subject', 'period:month:' || e.entity_key, 'items', '[]'::jsonb), "
+            "'plan', %s FROM entities e WHERE e.project_id = %s AND e.kind = 'memory'",
+            (gen, project),
+        )
+        conn.execute(
+            'INSERT INTO event_details (entity_key, project_id, start_local, end_local, '
+            'photo_count, away_from_home, segmenter_version, analyser_id) SELECT e.entity_key, '
+            "e.project_id, TIMESTAMP '2020-01-01' + (e.entity_key %% 900) * INTERVAL '1 day', "
+            "TIMESTAMP '2020-01-01' + (e.entity_key %% 900) * INTERVAL '1 day' + INTERVAL '2 hours', "
+            "30 + e.entity_key %% 100, false, 'plan', %s FROM entities e "
+            "WHERE e.project_id = %s AND e.kind = 'event'",
+            (gen, project),
+        )
+        conn.execute(
+            'INSERT INTO memory_chapters (entity_key, project_id, idx, title) SELECT e.entity_key, '
+            "e.project_id, g, 'chapter ' || g FROM entities e, generate_series(0, 3) g "
+            "WHERE e.project_id = %s AND e.kind = 'memory'",
+            (project,),
+        )
+        conn.execute(
+            'INSERT INTO entity_relations (project_id, src_key, relation, dst_key, weight, support, '
+            "analyser_id, built_on) SELECT m.project_id, m.entity_key, 'about', p.entity_key, 1, '{}', %s, "
+            'current_date FROM entities m JOIN LATERAL (SELECT entity_key FROM entities WHERE project_id = %s '
+            "AND kind = 'person' ORDER BY entity_key LIMIT 1) p ON true "
+            "WHERE m.project_id = %s AND m.kind = 'memory'",
+            (gen, project, project),
+        )
+        for kind, count in (('memory', MEMORIES), ('event', EVENTS)):
+            conn.execute(
+                'INSERT INTO membership_state (entity_key, project_id, subject_kind, subject_key, '
+                "source) SELECT m.entity_key, p.project_id, 'photo', p.photo_key, 'machine' "
+                'FROM photos p JOIN (SELECT e.entity_key, row_number() OVER (ORDER BY e.entity_key) '
+                f"- 1 AS n FROM entities e WHERE e.project_id = %s AND e.kind = '{kind}') m "
+                f'ON p.photo_key %% {count} = m.n WHERE p.project_id = %s',
+                (project, project),
+            )
+        conn.execute(
+            'INSERT INTO memory_member_details (entity_key, project_id, photo_key, chapter_idx, '
+            'position, role, reasons) SELECT s.entity_key, s.project_id, s.subject_key, '
+            "s.subject_key %% 4, s.subject_key, CASE WHEN s.subject_key %% 50 = 0 THEN 'cover' "
+            "ELSE 'member' END, '[]' FROM membership_state s JOIN entities e "
+            "ON e.entity_key = s.entity_key AND e.kind = 'memory' WHERE s.project_id = %s",
+            (project,),
+        )
+        conn.execute(
+            'INSERT INTO entity_edges (entity_key, project_id, subject_kind, subject_key, '
+            "analyser_id) SELECT s.entity_key, s.project_id, 'photo', s.subject_key, %s "
+            'FROM membership_state s JOIN entities e ON e.entity_key = s.entity_key AND '
+            "e.kind = 'memory' WHERE s.project_id = %s",
+            (gen, project),
+        )
+        conn.execute(
+            'INSERT INTO faces (project_id, photo_key, face_id, analyser_id, bbox, landmarks, '
+            'det_score, side_px) SELECT project_id, photo_key, gen_random_uuid(), %s, '
+            "'{0.1,0.1,0.3,0.3}', array_fill(0.5::real, ARRAY[10]), 0.9, 80 FROM photos "
+            'WHERE project_id = %s AND photo_key %% %s = 0',
+            (gen, project, FACE_EVERY),
+        )
+        conn.execute(
+            'INSERT INTO face_state (face_key, project_id, person_entity_key, person_state) '
+            "SELECT f.face_key, f.project_id, p.entity_key, 'assigned' FROM faces f JOIN "
+            '(SELECT entity_key, row_number() OVER (ORDER BY entity_key) - 1 AS n FROM entities '
+            "WHERE project_id = %s AND kind = 'person') p ON f.face_key %% %s = p.n "
+            'WHERE f.project_id = %s',
+            (project, PEOPLE, project),
+        )
+    # VACUUM ANALYZE, not ANALYZE: the rows above are new, so without the visibility map the planner
+    # cannot read ix_faces_photo_key as an index-only scan and reads the heap of faces instead
+    seed.seed.vacuum(
+        conn,
+        'entities',
+        'entity_state',
+        'memory_details',
+        'event_details',
+        'memory_chapters',
+        'memory_member_details',
+        'membership_state',
+        'entity_edges',
+        'faces',
+        'face_state',
+    )
+    return handle
+
+
+PG_SEED = Seed(_extras, on=seed.LIBRARY_QUERY_SEED)
+
+
 @pytest.fixture(scope='module')
 def library(pg):
-    with psycopg.connect(
-        pg.conninfo('super'), autocommit=True, cursor_factory=psycopg.ClientCursor
-    ) as conn:
-        project = seed.seed_library_query(conn)
-        gen = analyser(conn, 'memories', 'plan', '1')
-        with seed.seed.unchecked_loading(conn):
-            for kind, count in (('memory', MEMORIES), ('event', EVENTS), ('person', PEOPLE)):
-                conn.execute(
-                    'INSERT INTO entities (project_id, kind, analyser_id) '
-                    'SELECT %s, %s, %s FROM generate_series(1, %s)',
-                    (project, kind, gen, count),
-                )
-            conn.execute(
-                'INSERT INTO entity_state (entity_key, project_id, kind, name, name_key, state, '
-                'member_count, revision, updated_at) SELECT e.entity_key, e.project_id, e.kind, '
-                "'n' || e.entity_key, 'n' || e.entity_key, CASE e.kind WHEN 'memory' THEN 'suggested' "
-                "ELSE 'active' END, 300, 1, now() FROM entities e WHERE e.project_id = %s "
-                "AND e.kind IN ('memory', 'event', 'person')",
-                (project,),
-            )
-            conn.execute(
-                'INSERT INTO memory_details (entity_key, project_id, kind, period_start, period_end, '
-                'score, title_source, reasons, generator_version, analyser_id) SELECT e.entity_key, '
-                "e.project_id, 'period', DATE '2020-01-01' + (e.entity_key %% 2000)::int, "
-                "DATE '2020-01-08', 1.0, 'template', "
-                "jsonb_build_object('subject', 'period:month:' || e.entity_key, 'items', '[]'::jsonb), "
-                "'plan', %s FROM entities e WHERE e.project_id = %s AND e.kind = 'memory'",
-                (gen, project),
-            )
-            conn.execute(
-                'INSERT INTO event_details (entity_key, project_id, start_local, end_local, '
-                'photo_count, away_from_home, segmenter_version, analyser_id) SELECT e.entity_key, '
-                "e.project_id, TIMESTAMP '2020-01-01' + (e.entity_key %% 900) * INTERVAL '1 day', "
-                "TIMESTAMP '2020-01-01' + (e.entity_key %% 900) * INTERVAL '1 day' + INTERVAL '2 hours', "
-                "30 + e.entity_key %% 100, false, 'plan', %s FROM entities e "
-                "WHERE e.project_id = %s AND e.kind = 'event'",
-                (gen, project),
-            )
-            conn.execute(
-                'INSERT INTO memory_chapters (entity_key, project_id, idx, title) SELECT e.entity_key, '
-                "e.project_id, g, 'chapter ' || g FROM entities e, generate_series(0, 3) g "
-                "WHERE e.project_id = %s AND e.kind = 'memory'",
-                (project,),
-            )
-            conn.execute(
-                'INSERT INTO entity_relations (project_id, src_key, relation, dst_key, weight, support, '
-                "analyser_id, built_on) SELECT m.project_id, m.entity_key, 'about', p.entity_key, 1, '{}', %s, "
-                'current_date FROM entities m JOIN LATERAL (SELECT entity_key FROM entities WHERE project_id = %s '
-                "AND kind = 'person' ORDER BY entity_key LIMIT 1) p ON true "
-                "WHERE m.project_id = %s AND m.kind = 'memory'",
-                (gen, project, project),
-            )
-            for kind, count in (('memory', MEMORIES), ('event', EVENTS)):
-                conn.execute(
-                    'INSERT INTO membership_state (entity_key, project_id, subject_kind, subject_key, '
-                    "source) SELECT m.entity_key, p.project_id, 'photo', p.photo_key, 'machine' "
-                    'FROM photos p JOIN (SELECT e.entity_key, row_number() OVER (ORDER BY e.entity_key) '
-                    f"- 1 AS n FROM entities e WHERE e.project_id = %s AND e.kind = '{kind}') m "
-                    f'ON p.photo_key %% {count} = m.n WHERE p.project_id = %s',
-                    (project, project),
-                )
-            conn.execute(
-                'INSERT INTO memory_member_details (entity_key, project_id, photo_key, chapter_idx, '
-                'position, role, reasons) SELECT s.entity_key, s.project_id, s.subject_key, '
-                "s.subject_key %% 4, s.subject_key, CASE WHEN s.subject_key %% 50 = 0 THEN 'cover' "
-                "ELSE 'member' END, '[]' FROM membership_state s JOIN entities e "
-                "ON e.entity_key = s.entity_key AND e.kind = 'memory' WHERE s.project_id = %s",
-                (project,),
-            )
-            conn.execute(
-                'INSERT INTO entity_edges (entity_key, project_id, subject_kind, subject_key, '
-                "analyser_id) SELECT s.entity_key, s.project_id, 'photo', s.subject_key, %s "
-                'FROM membership_state s JOIN entities e ON e.entity_key = s.entity_key AND '
-                "e.kind = 'memory' WHERE s.project_id = %s",
-                (gen, project),
-            )
-            conn.execute(
-                'INSERT INTO faces (project_id, photo_key, face_id, analyser_id, bbox, landmarks, '
-                'det_score, side_px) SELECT project_id, photo_key, gen_random_uuid(), %s, '
-                "'{0.1,0.1,0.3,0.3}', array_fill(0.5::real, ARRAY[10]), 0.9, 80 FROM photos "
-                'WHERE project_id = %s AND photo_key %% %s = 0',
-                (gen, project, FACE_EVERY),
-            )
-            conn.execute(
-                'INSERT INTO face_state (face_key, project_id, person_entity_key, person_state) '
-                "SELECT f.face_key, f.project_id, p.entity_key, 'assigned' FROM faces f JOIN "
-                '(SELECT entity_key, row_number() OVER (ORDER BY entity_key) - 1 AS n FROM entities '
-                "WHERE project_id = %s AND kind = 'person') p ON f.face_key %% %s = p.n "
-                'WHERE f.project_id = %s',
-                (project, PEOPLE, project),
-            )
-        # VACUUM ANALYZE, not ANALYZE: the rows above are new, so without the visibility map the planner
-        # cannot read ix_faces_photo_key as an index-only scan and reads the heap of faces instead
-        seed.seed.vacuum(
-            conn,
-            'entities',
-            'entity_state',
-            'memory_details',
-            'event_details',
-            'memory_chapters',
-            'memory_member_details',
-            'membership_state',
-            'entity_edges',
-            'faces',
-            'face_state',
-        )
+    project = uuid.UUID(seed_handle(pg, PG_SEED)['project'])
+    with connect(pg) as conn:
         yield conn, project
 
 

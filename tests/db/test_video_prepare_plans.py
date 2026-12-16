@@ -32,6 +32,7 @@ if TYPE_CHECKING:
 pytestmark = pytest.mark.db
 
 planner = library_plans.planner  # the fixture that builds (or reads) the library of the gate
+PG_SEED = library_plans.PG_SEED  # the seed it reads: the cache hands the module its own copy
 
 
 @contextmanager

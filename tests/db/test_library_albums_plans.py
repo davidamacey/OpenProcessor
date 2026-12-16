@@ -14,18 +14,23 @@ member: that needs every operator of the keyset to be leakproof under row-level 
 from __future__ import annotations
 
 import re
-from typing import Any
+import uuid
+from typing import TYPE_CHECKING, Any
 
 import _library_query_seed as seed
-import psycopg
 import pytest
-from _site_plan import capturing, check_captured, plan_nodes, undone_session
+from _site_plan import capturing, check_captured, connect, plan_nodes, undone_session
+from fixtures.seed_cache import Seed, seed_handle
 
 from src.db.repos import library_albums as repo
 from src.domain.library_filter import LibraryFilterSpec
 from src.domain.title_words import title_prefix_query
 from src.services.curation.list_cursor import cursor_for_row
 from src.services.library import query
+
+
+if TYPE_CHECKING:
+    import psycopg
 
 
 pytestmark = [pytest.mark.db, pytest.mark.asyncio, pytest.mark.usefixtures('bound_async_engine')]
@@ -36,34 +41,40 @@ DEEP = 36_000
 """How many members precede the cursor of the deep page (nine tenths of the album)."""
 
 
+def _extras(conn: psycopg.Connection, handle: dict[str, Any]) -> dict[str, Any]:
+    project = uuid.UUID(handle['project'])
+    found = conn.execute(
+        'SELECT s.entity_key, e.entity_id FROM entity_state s JOIN entities e USING (entity_key) '
+        "WHERE s.project_id = %s AND s.kind = 'album' ORDER BY s.entity_key LIMIT 1",
+        (project,),
+    ).fetchone()
+    assert found is not None
+    album, album_id = found
+    conn.execute('DELETE FROM membership_state WHERE entity_key = %s', (album,))
+    conn.execute(
+        'INSERT INTO membership_state (entity_key, project_id, subject_kind, subject_key, source, '
+        "position) SELECT %s, project_id, 'photo', photo_key, 'human', "
+        'random() * 1000000 FROM photo_state WHERE project_id = %s '
+        'ORDER BY photo_key LIMIT %s',
+        (album, project, ALBUM_MEMBERS),
+    )
+    conn.execute(
+        'UPDATE entity_state SET member_count = %s WHERE entity_key = %s',
+        (ALBUM_MEMBERS, album),
+    )
+    conn.execute('ANALYZE membership_state')
+    conn.execute('ANALYZE entity_state')
+    return {**handle, 'album': album, 'album_id': str(album_id)}
+
+
+PG_SEED = Seed(_extras, on=seed.LIBRARY_QUERY_SEED)
+
+
 @pytest.fixture(scope='module')
 def library(pg):
-    with psycopg.connect(
-        pg.conninfo('super'), autocommit=True, cursor_factory=psycopg.ClientCursor
-    ) as conn:
-        project = seed.seed_library_query(conn)
-        found = conn.execute(
-            'SELECT s.entity_key, e.entity_id FROM entity_state s JOIN entities e USING (entity_key) '
-            "WHERE s.project_id = %s AND s.kind = 'album' ORDER BY s.entity_key LIMIT 1",
-            (project,),
-        ).fetchone()
-        assert found is not None
-        album, album_id = found
-        conn.execute('DELETE FROM membership_state WHERE entity_key = %s', (album,))
-        conn.execute(
-            'INSERT INTO membership_state (entity_key, project_id, subject_kind, subject_key, source, '
-            "position) SELECT %s, project_id, 'photo', photo_key, 'human', "
-            'random() * 1000000 FROM photo_state WHERE project_id = %s '
-            'ORDER BY photo_key LIMIT %s',
-            (album, project, ALBUM_MEMBERS),
-        )
-        conn.execute(
-            'UPDATE entity_state SET member_count = %s WHERE entity_key = %s',
-            (ALBUM_MEMBERS, album),
-        )
-        conn.execute('ANALYZE membership_state')
-        conn.execute('ANALYZE entity_state')
-        yield conn, project, album, str(album_id)
+    handle = seed_handle(pg, PG_SEED)
+    with connect(pg) as conn:
+        yield conn, uuid.UUID(handle['project']), handle['album'], handle['album_id']
 
 
 def _range_problems(name: str, nodes: list[dict[str, Any]], index: str, column: str) -> list[str]:

@@ -10,10 +10,12 @@ holds a sequential scan of ``photos``.
 
 from __future__ import annotations
 
+import uuid
+
 import _library_seed as seed
-import psycopg
 import pytest
-from _site_plan import capturing, check_captured, undone_session
+from _site_plan import capturing, check_captured, connect, undone_session
+from fixtures.seed_cache import seed_handle
 
 from src.db.repos import library_files, photos
 
@@ -21,12 +23,13 @@ from src.db.repos import library_files, photos
 pytestmark = [pytest.mark.db, pytest.mark.asyncio, pytest.mark.usefixtures('bound_async_engine')]
 
 
+PG_SEED = seed.LIBRARY_SEED
+
+
 @pytest.fixture(scope='module')
 def library(pg):
-    with psycopg.connect(
-        pg.conninfo('super'), autocommit=True, cursor_factory=psycopg.ClientCursor
-    ) as conn:
-        project = seed.seed_library(conn)
+    project = uuid.UUID(seed_handle(pg, PG_SEED)['project'])
+    with connect(pg) as conn:
         keys = [
             r[0]
             for r in conn.execute(

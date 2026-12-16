@@ -8,8 +8,6 @@ import uuid
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from _library_seed import seed_library
-
 
 if TYPE_CHECKING:
     import datetime as dt
@@ -40,9 +38,9 @@ class VideoWorld:
     along_end: dt.datetime
 
 
-def seed_video_library(conn: Any) -> VideoWorld:
-    """:func:`seed_library`, then the video, track and video-along-a-track rows to aim the reads at."""
-    project = seed_library(conn)
+def video_world(conn: Any, project: uuid.UUID) -> VideoWorld:
+    """The video, track and video-along-a-track rows of the library of ``project`` (``LIBRARY_SEED``) to aim
+    the reads at; it only reads."""
     embedded = conn.execute(
         'SELECT v.video_key, ph.image_id FROM media_tracks t JOIN library_videos v '
         'ON v.video_key = t.video_key JOIN photos ph ON ph.photo_key = v.photo_key '

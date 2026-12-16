@@ -14,19 +14,23 @@ from __future__ import annotations
 
 import json
 import uuid
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import _library_query_seed as seed
-import psycopg
 import pytest
 from _plan_seed import analyse
 from _research_seed import make_profile
-from _site_plan import Statement, capturing, check, check_captured, undone_session
+from _site_plan import Statement, capturing, check, check_captured, connect, undone_session
 from _storage_seed import analyser
+from fixtures.seed_cache import Seed, seed_handle
 
 from src.db.repos.library_statistics import FOLDER_PREFIX
 from src.db.session import async_session_factory
 from src.services.library import cleanup
+
+
+if TYPE_CHECKING:
+    import psycopg
 
 
 pytestmark = [pytest.mark.db, pytest.mark.asyncio, pytest.mark.usefixtures('bound_async_engine')]
@@ -146,29 +150,35 @@ def _seed_utility(conn: Any, project: Any) -> None:
         )
 
 
+def _extras(conn: psycopg.Connection, handle: dict[str, str]) -> dict[str, str]:
+    project = uuid.UUID(handle['project'])
+    _seed_run(conn, project)
+    _seed_files(conn, project)
+    _seed_utility(conn, project)
+    analyse(
+        conn,
+        'near_dup_runs',
+        'near_dup_groups',
+        'near_dup_members',
+        'ingest_sources',
+        'ingest_source_files',
+        'library_videos',
+        'photos',  # their storage keys were rewritten under the folder
+        'photo_state',  # beside the 20,000 videos
+        'entity_state',
+        'meaning_details',
+        'membership_state',
+    )
+    return handle
+
+
+PG_SEED = Seed(_extras, on=seed.LIBRARY_QUERY_SEED)
+
+
 @pytest.fixture(scope='module')
 def library(pg):
-    with psycopg.connect(
-        pg.conninfo('super'), autocommit=True, cursor_factory=psycopg.ClientCursor
-    ) as conn:
-        project = seed.seed_library_query(conn)
-        _seed_run(conn, project)
-        _seed_files(conn, project)
-        _seed_utility(conn, project)
-        analyse(
-            conn,
-            'near_dup_runs',
-            'near_dup_groups',
-            'near_dup_members',
-            'ingest_sources',
-            'ingest_source_files',
-            'library_videos',
-            'photos',  # their storage keys were rewritten under the folder
-            'photo_state',  # beside the 20,000 videos
-            'entity_state',
-            'meaning_details',
-            'membership_state',
-        )
+    project = uuid.UUID(seed_handle(pg, PG_SEED)['project'])
+    with connect(pg) as conn:
         yield conn, project
 
 
