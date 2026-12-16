@@ -69,6 +69,12 @@ What it does, in order, and stops at the first step that fails (the install then
 1. refuses unless the store is a local folder and the bucket never had versioning (a versioned bucket keeps old
    copies of overwritten files, so a copy could not be proven). Without `--yes` this check runs too, and nothing is
    stopped;
+   the bucket must also be yours: empty, or one this install already started to fill. The command writes a small
+   marker object, `.openprocessor/install.json`, that holds this install's id (kept in `.install/install_id`; it is
+   not a secret), before it copies the first file. A bucket that holds any other object, or the marker of another
+   install, is refused, because two installs in one bucket share keys such as `projects/1/...` and deleting a
+   project in one would delete the other's files. A bucket whose listing cannot be read is refused too. A move that
+   was cut short and is run again finds its own marker and resumes. Use an empty bucket of your own;
 2. stops the stack, so no file is written while the copy runs, and refuses if any container of the install is still
    running afterwards (a one-off `backup now` or purge, a service started outside the profiles): the stack is
    started again and nothing is moved. Ctrl-C during the copy leaves the stack stopped and `.env` unchanged; run

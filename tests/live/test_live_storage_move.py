@@ -17,7 +17,14 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from scripts.storage.move import SHA256_METADATA, VerifyError, inventory, move_store
+from scripts.storage.move import (
+    MARKER_KEY,
+    SHA256_METADATA,
+    MoveRefusedError,
+    VerifyError,
+    inventory,
+    move_store,
+)
 from src.clients.storage.s3 import S3Store
 
 from ._s3_support import bucket_client
@@ -28,6 +35,9 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 pytestmark = pytest.mark.live
+
+INSTALL_ID = 'b2d1a6c0-5d0e-4f43-8f55-0c1c3a8d9e21'
+OTHER_INSTALL_ID = '9a4e3c71-2b8d-4d6a-b0f2-7e5c1d3a8f44'
 
 MULTIPART_THRESHOLD = 8 * 1024 * 1024
 SIZES = {
@@ -56,6 +66,7 @@ def bucket_store(tmp_path: Path) -> Iterator[tuple[S3Store, Any, str, str]]:
         yield store, client, bucket, prefix
     finally:
         store.delete_prefix('projects')
+        store.delete_prefix('.openprocessor')
 
 
 def test_a_folder_of_several_sizes_moves_whole_and_a_rerun_copies_nothing(
@@ -64,7 +75,9 @@ def test_a_folder_of_several_sizes_moves_whole_and_a_rerun_copies_nothing(
     store, client, bucket, prefix = bucket_store
     switched: list[bool] = []
 
-    first = move_store(folder, store, dry_run=False, switch=lambda: switched.append(True))
+    first = move_store(
+        folder, store, install_id=INSTALL_ID, dry_run=False, switch=lambda: switched.append(True)
+    )
 
     assert (first.files, first.copied, first.verified, first.switched) == (3, 3, 3, True)
     for item in inventory(folder).files:
@@ -73,7 +86,9 @@ def test_a_folder_of_several_sizes_moves_whole_and_a_rerun_copies_nothing(
         digest = hashlib.sha256(item.path.read_bytes()).hexdigest()
         assert head['Metadata'][SHA256_METADATA] == digest
 
-    again = move_store(folder, store, dry_run=False, switch=lambda: switched.append(True))
+    again = move_store(
+        folder, store, install_id=INSTALL_ID, dry_run=False, switch=lambda: switched.append(True)
+    )
 
     assert (again.copied, again.already_there, again.verified) == (0, 3, 3)
     assert switched == [True, True]
@@ -83,12 +98,40 @@ def test_a_changed_object_in_the_bucket_fails_the_verify(
     folder: Path, bucket_store: tuple[S3Store, Any, str, str]
 ) -> None:
     store, client, bucket, prefix = bucket_store
-    move_store(folder, store, dry_run=False, switch=lambda: None)
+    move_store(folder, store, install_id=INSTALL_ID, dry_run=False, switch=lambda: None)
     key = 'projects/1/derived/crops/a.jpg'
     client.put_object(Bucket=bucket, Key=f'{prefix}/{key}', Body=os.urandom(SIZES[key]))
 
     switched: list[bool] = []
     with pytest.raises(VerifyError):
-        move_store(folder, store, dry_run=False, switch=lambda: switched.append(True))
+        move_store(
+            folder,
+            store,
+            install_id=INSTALL_ID,
+            dry_run=False,
+            switch=lambda: switched.append(True),
+        )
 
     assert switched == []
+
+
+def test_a_bucket_of_another_install_is_refused_and_the_same_install_resumes(
+    folder: Path, bucket_store: tuple[S3Store, Any, str, str]
+) -> None:
+    store, client, bucket, prefix = bucket_store
+    client.put_object(
+        Bucket=bucket, Key=f'{prefix}/projects/9/originals/zz/other', Body=b'not ours'
+    )
+
+    with pytest.raises(MoveRefusedError, match='not this install'):
+        move_store(folder, store, install_id=INSTALL_ID, dry_run=False, switch=lambda: None)
+    assert not store.exists(MARKER_KEY)
+
+    store.delete_prefix('projects')
+    move_store(folder, store, install_id=INSTALL_ID, dry_run=False, switch=lambda: None)
+    assert store.exists(MARKER_KEY)
+
+    with pytest.raises(MoveRefusedError, match='another install'):
+        move_store(folder, store, install_id=OTHER_INSTALL_ID, dry_run=False, switch=lambda: None)
+    resumed = move_store(folder, store, install_id=INSTALL_ID, dry_run=False, switch=lambda: None)
+    assert resumed.already_there == 3

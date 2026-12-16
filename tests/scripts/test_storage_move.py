@@ -13,12 +13,14 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import pytest
+from botocore.exceptions import ClientError
 from botocore.response import StreamingBody
 from botocore.stub import ANY, Stubber
 from fixtures.fake_bucket import BUCKET, FakeBucketClient
 
 from scripts.storage import move
 from scripts.storage.move import (
+    MARKER_KEY,
     ConflictError,
     MoveError,
     MoveRefusedError,
@@ -35,6 +37,8 @@ if TYPE_CHECKING:
     from src.config.storage import S3StoreSettings
 
 ORIGINAL = b'photo bytes ' * 100
+INSTALL_ID = '6f1c1f0e-3b0a-4a55-9d6a-2f6f0f4f7a10'
+OTHER_INSTALL_ID = '0b9d8f52-7c34-4e0c-8a1e-5d2a6a9c1b33'
 
 
 def _sha(data: bytes) -> str:
@@ -126,7 +130,7 @@ def test_a_dry_run_counts_and_writes_nothing(tmp_path: Path) -> None:
     store, client = _bucket_store(tmp_path)
     switch = _Switch()
 
-    result = move_store(root, store, dry_run=True, switch=switch)
+    result = move_store(root, store, install_id=INSTALL_ID, dry_run=True, switch=switch)
 
     assert (result.files, result.total_bytes, result.copied, result.switched) == (
         3,
@@ -148,7 +152,7 @@ def test_every_file_is_copied_to_its_relative_key_with_its_sha256_and_read_back(
     store, client = _bucket_store(tmp_path)
     switch = _Switch()
 
-    result = move_store(root, store, dry_run=False, switch=switch)
+    result = move_store(root, store, install_id=INSTALL_ID, dry_run=False, switch=switch)
 
     assert (result.copied, result.already_there, result.verified, result.switched) == (
         3,
@@ -159,7 +163,7 @@ def test_every_file_is_copied_to_its_relative_key_with_its_sha256_and_read_back(
     key = f'projects/7/originals/ab/{_sha(ORIGINAL)}'
     assert client.objects[key] == ORIGINAL
     assert client.metadata[key] == {'sha256': _sha(ORIGINAL)}
-    assert set(client.objects) == {item.key for item in inventory(root).files}
+    assert set(client.objects) == {item.key for item in inventory(root).files} | {MARKER_KEY}
     assert switch.calls == 1
 
 
@@ -173,7 +177,7 @@ def test_a_different_object_in_the_bucket_stops_the_move_and_nothing_is_switched
     switch = _Switch()
 
     with pytest.raises(ConflictError, match='nothing was overwritten'):
-        move_store(root, store, dry_run=False, switch=switch)
+        move_store(root, store, install_id=INSTALL_ID, dry_run=False, switch=switch)
 
     assert client.objects[key] == b'someone else wrote this'
     assert key not in client.log
@@ -188,7 +192,7 @@ def test_an_object_of_the_same_size_without_the_recorded_hash_is_a_conflict(tmp_
     assert len(client.objects[key]) == len(b'crop a')
 
     with pytest.raises(ConflictError):
-        move_store(root, store, dry_run=False, switch=_Switch())
+        move_store(root, store, install_id=INSTALL_ID, dry_run=False, switch=_Switch())
 
     assert client.objects[key] == b'crop b'
 
@@ -200,7 +204,7 @@ def test_one_corrupted_read_back_stops_the_switch(tmp_path: Path) -> None:
     switch = _Switch()
 
     with pytest.raises(VerifyError, match='read back from the bucket has SHA-256'):
-        move_store(root, store, dry_run=False, switch=switch)
+        move_store(root, store, install_id=INSTALL_ID, dry_run=False, switch=switch)
 
     assert switch.calls == 0
 
@@ -224,9 +228,9 @@ def test_a_rerun_after_a_kill_copies_only_what_is_missing(tmp_path: Path) -> Non
     client.log.clear()
     switch = _Switch()
 
-    result = move_store(root, store, dry_run=False, switch=switch)
+    result = move_store(root, store, install_id=INSTALL_ID, dry_run=False, switch=switch)
 
-    assert client.log == [files[2].key]
+    assert client.log == [MARKER_KEY, files[2].key]
     assert (result.copied, result.already_there, result.verified, result.switched) == (
         1,
         2,
@@ -243,7 +247,7 @@ def test_a_failed_transfer_is_raised_and_nothing_is_switched(tmp_path: Path) -> 
     switch = _Switch()
 
     with pytest.raises(Exception, match=r'upload of projects/7/derived/crops/a\.jpg failed'):
-        move_store(root, store, dry_run=False, switch=switch)
+        move_store(root, store, install_id=INSTALL_ID, dry_run=False, switch=switch)
 
     assert switch.calls == 0
 
@@ -254,7 +258,7 @@ def test_a_versioned_bucket_is_refused_before_anything_is_listed_or_sent(tmp_pat
     client.versioning = {'Status': 'Suspended'}
 
     with pytest.raises(BucketVersioningError, match='keeps old versions'):
-        move_store(root, store, dry_run=False, switch=_Switch())
+        move_store(root, store, install_id=INSTALL_ID, dry_run=False, switch=_Switch())
 
     assert client.calls == []
 
@@ -265,9 +269,11 @@ def test_an_empty_or_missing_store_folder_is_refused(tmp_path: Path) -> None:
     empty.mkdir()
 
     with pytest.raises(MoveRefusedError, match='holds no file'):
-        move_store(empty, store, dry_run=False, switch=_Switch())
+        move_store(empty, store, install_id=INSTALL_ID, dry_run=False, switch=_Switch())
     with pytest.raises(MoveRefusedError, match='is not a folder'):
-        move_store(tmp_path / 'missing', store, dry_run=False, switch=_Switch())
+        move_store(
+            tmp_path / 'missing', store, install_id=INSTALL_ID, dry_run=False, switch=_Switch()
+        )
 
 
 def test_a_failing_switch_is_a_failed_move(tmp_path: Path) -> None:
@@ -278,7 +284,7 @@ def test_a_failing_switch_is_a_failed_move(tmp_path: Path) -> None:
         raise MoveError('the .env is read only')
 
     with pytest.raises(MoveError, match='read only'):
-        move_store(root, store, dry_run=False, switch=refuse)
+        move_store(root, store, install_id=INSTALL_ID, dry_run=False, switch=refuse)
 
 
 NEW = {'OP_STORAGE_URL': 's3://photos', 'OP_STORAGE_S3_ENDPOINT': 'https://s3.example'}
@@ -324,6 +330,131 @@ def test_a_failing_undo_names_the_lines_to_fix_by_hand() -> None:
 
     with pytest.raises(MoveError, match='OP_STORAGE_S3_ENDPOINT, OP_STORAGE_URL'):
         switch_install(NEW, OLD, env, state)
+
+
+# --- a bucket that is not this install's ---
+
+
+def _marker(install_id: str) -> bytes:
+    return json.dumps({'install_id': install_id}).encode()
+
+
+def test_a_bucket_holding_objects_of_another_install_is_refused_before_anything_is_written(
+    tmp_path: Path,
+) -> None:
+    root = _store_folder(tmp_path)
+    store, client = _bucket_store(tmp_path)
+    client.put('projects/1/originals/aa/someone-elses', b'theirs')
+    switch = _Switch()
+
+    with pytest.raises(MoveRefusedError, match="not this install's"):
+        move_store(root, store, install_id=INSTALL_ID, dry_run=False, switch=switch)
+
+    assert client.log == []
+    assert MARKER_KEY not in client.objects
+    assert switch.calls == 0
+
+
+def test_a_dry_run_refuses_a_foreign_bucket_too_and_writes_no_marker(tmp_path: Path) -> None:
+    root = _store_folder(tmp_path)
+    store, client = _bucket_store(tmp_path)
+    client.put('other/file', b'theirs')
+
+    with pytest.raises(MoveRefusedError):
+        move_store(root, store, install_id=INSTALL_ID, dry_run=True, switch=_Switch())
+
+    assert client.log == []
+
+
+def test_a_marker_of_another_install_refuses_even_when_the_keys_match(tmp_path: Path) -> None:
+    root = _store_folder(tmp_path)
+    store, client = _bucket_store(tmp_path)
+    client.put(MARKER_KEY, _marker(OTHER_INSTALL_ID))
+
+    with pytest.raises(MoveRefusedError, match='belongs to another install'):
+        move_store(root, store, install_id=INSTALL_ID, dry_run=False, switch=_Switch())
+
+    assert client.log == []
+
+
+def test_an_unreadable_marker_refuses(tmp_path: Path) -> None:
+    root = _store_folder(tmp_path)
+    store, client = _bucket_store(tmp_path)
+    client.put(MARKER_KEY, b'not json')
+
+    with pytest.raises(MoveRefusedError, match='cannot be understood'):
+        move_store(root, store, install_id=INSTALL_ID, dry_run=False, switch=_Switch())
+
+
+def test_an_empty_bucket_gets_the_marker_before_the_first_copy(tmp_path: Path) -> None:
+    root = _store_folder(tmp_path)
+    store, client = _bucket_store(tmp_path)
+
+    move_store(root, store, install_id=INSTALL_ID, dry_run=False, switch=_Switch())
+
+    assert client.log[0] == MARKER_KEY
+    assert json.loads(client.objects[MARKER_KEY]) == {'install_id': INSTALL_ID}
+
+
+def test_a_resumed_move_of_the_same_install_works_with_objects_outside_the_folder(
+    tmp_path: Path,
+) -> None:
+    root = _store_folder(tmp_path)
+    store, client = _bucket_store(tmp_path)
+    client.put(MARKER_KEY, _marker(INSTALL_ID))
+    client.put('projects/7/derived/removed-since.jpg', b'a file deleted from the folder')
+    move.copy_files(store, inventory(root).files[:1])
+    client.log.clear()
+
+    result = move_store(root, store, install_id=INSTALL_ID, dry_run=False, switch=_Switch())
+
+    assert result.switched
+    assert MARKER_KEY not in client.log
+
+
+def test_a_cut_short_move_without_a_marker_resumes_when_every_key_is_the_folders(
+    tmp_path: Path,
+) -> None:
+    root = _store_folder(tmp_path)
+    store, _client = _bucket_store(tmp_path)
+    move.copy_files(store, inventory(root).files[:2])
+
+    result = move_store(root, store, install_id=INSTALL_ID, dry_run=False, switch=_Switch())
+
+    assert (result.copied, result.already_there) == (1, 2)
+
+
+def test_an_unreadable_listing_refuses(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    root = _store_folder(tmp_path)
+    store, client = _bucket_store(tmp_path)
+    denied = ClientError(
+        {'Error': {'Code': 'AccessDenied'}, 'ResponseMetadata': {'HTTPStatusCode': 403}},
+        'ListObjectsV2',
+    )
+
+    def fail(*_: Any, **__: Any) -> None:
+        raise denied
+
+    monkeypatch.setattr(client, 'get_paginator', fail)
+
+    with pytest.raises(MoveRefusedError, match='not assumed to be empty'):
+        move_store(root, store, install_id=INSTALL_ID, dry_run=False, switch=_Switch())
+
+    assert client.log == []
+
+
+def test_the_command_refuses_a_foreign_bucket_with_exit_two(
+    command: MetadataBucket, capsys: pytest.CaptureFixture[str]
+) -> None:
+    command.put('projects/1/originals/aa/someone-elses', b'theirs')
+
+    assert move.main(['--install-id', INSTALL_ID, '--to', 's3://photos', '--yes']) == 2
+    assert "not this install's" in capsys.readouterr().err
+
+
+def test_an_install_id_that_is_not_a_uuid_is_refused() -> None:
+    with pytest.raises(SystemExit):
+        move.main(['--install-id', 'abc', '--to', 's3://photos'])
 
 
 # --- the wire: boto3's managed upload and HeadObject under the real Stubber ---
@@ -402,7 +533,7 @@ def command(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> MetadataBucket:
 def test_without_yes_the_command_counts_and_refuses(
     command: MetadataBucket, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    assert move.main(['--to', 's3://photos']) == 2
+    assert move.main(['--install-id', INSTALL_ID, '--to', 's3://photos']) == 2
     out = capsys.readouterr()
     assert json.loads(out.out)['files'] == 3
     assert 'refusing: re-run with --yes' in out.err
@@ -412,7 +543,7 @@ def test_without_yes_the_command_counts_and_refuses(
 def test_dry_run_exits_clean_and_writes_nothing(
     command: MetadataBucket, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    assert move.main(['--to', 's3://photos', '--dry-run']) == 0
+    assert move.main(['--install-id', INSTALL_ID, '--to', 's3://photos', '--dry-run']) == 0
     assert json.loads(capsys.readouterr().out)['copied'] == 0
     assert command.objects == {}
 
@@ -422,6 +553,8 @@ def test_yes_copies_verifies_and_prints_the_lines_the_installer_applies(
 ) -> None:
     code = move.main(
         [
+            '--install-id',
+            INSTALL_ID,
             '--to',
             's3://photos',
             '--endpoint',
@@ -434,7 +567,7 @@ def test_yes_copies_verifies_and_prints_the_lines_the_installer_applies(
 
     lines = capsys.readouterr().out.splitlines()
     assert code == 0
-    assert len(command.objects) == 3
+    assert len(command.objects) == 4
     assert [line for line in lines if line.startswith('ENV ')] == [
         'ENV OP_STORAGE_URL=s3://photos',
         'ENV OP_STORAGE_S3_ENDPOINT=https://s3.example',
@@ -449,7 +582,7 @@ def test_a_failed_verify_exits_one_and_prints_no_switch_line(
 ) -> None:
     command.corrupt_reads.add('projects/7/derived/crops/a.jpg')
 
-    assert move.main(['--to', 's3://photos', '--yes']) == 1
+    assert move.main(['--install-id', INSTALL_ID, '--to', 's3://photos', '--yes']) == 1
     out = capsys.readouterr()
     assert 'ENV ' not in out.out
     assert 'the install stays on its local store' in out.err
@@ -460,17 +593,20 @@ def test_a_store_already_in_a_bucket_is_refused(
 ) -> None:
     monkeypatch.setenv('OP_STORAGE_URL', 's3://elsewhere')
 
-    assert move.main(['--to', 's3://photos', '--yes']) == 2
+    assert move.main(['--install-id', INSTALL_ID, '--to', 's3://photos', '--yes']) == 2
     assert 'already in a bucket' in capsys.readouterr().err
 
 
 @pytest.mark.parametrize(
     ('extra', 'message'),
     [
-        (['--to', 's3://photos/path'], 'no path'),
-        (['--to', 'photos'], 'no path'),
-        (['--to', 's3://photos', '--endpoint', 'http://s3.example'], '--allow-http'),
-        (['--to', 's3://photos', '--access-key-id-file', '/x'], 'both'),
+        (['--install-id', INSTALL_ID, '--to', 's3://photos/path'], 'no path'),
+        (['--install-id', INSTALL_ID, '--to', 'photos'], 'no path'),
+        (
+            ['--install-id', INSTALL_ID, '--to', 's3://photos', '--endpoint', 'http://s3.example'],
+            '--allow-http',
+        ),
+        (['--install-id', INSTALL_ID, '--to', 's3://photos', '--access-key-id-file', '/x'], 'both'),
     ],
 )
 def test_bad_options_are_refused_before_anything_is_sent(
@@ -498,6 +634,8 @@ def test_key_files_are_read_into_the_client_settings(
     assert (
         move.main(
             [
+                '--install-id',
+                INSTALL_ID,
                 '--to',
                 's3://photos',
                 '--access-key-id-file',

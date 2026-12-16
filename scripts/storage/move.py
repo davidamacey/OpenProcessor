@@ -10,7 +10,12 @@ switch after); the folder that moves is the ``file://`` store of this process (`
 
 The steps, each failing closed:
 
-1. refuse unless the store is a local folder, the bucket never had versioning and the folder holds files;
+1. refuse unless the store is a local folder, the bucket never had versioning, the folder holds files and
+   the bucket is this install's: empty, holding only keys of the folder (a move that was cut short before
+   it wrote its marker), or carrying the marker object ``MARKER_KEY`` that an earlier run of this move
+   wrote with this install's id. A bucket that holds any other object, a marker of another install, or
+   whose listing cannot be read is refused: two installs sharing a prefix would delete each other's
+   files on an erase;
 2. list the files under the folder (count and bytes);
 3. copy each file to the bucket key equal to its relative path through ``S3Store`` (boto3's managed
    upload; the file's SHA-256 is stored as the object's metadata). An object already there is skipped
@@ -33,6 +38,7 @@ import json
 import os
 import sys
 import tempfile
+import uuid
 from dataclasses import asdict, dataclass
 from functools import partial
 from pathlib import Path
@@ -59,6 +65,10 @@ from src.config.storage import (
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
 
+# The object the move writes before its first copy: ``{"install_id": ...}``, an id that is not a secret.
+# It is not a store key (the store's keys start ``projects/``, ``incoming/`` and so on), so it never
+# collides with a file of the folder and is never listed in the inventory.
+MARKER_KEY = '.openprocessor/install.json'
 # The user metadata name of an object's SHA-256 (S3 stores and returns it lower case).
 SHA256_METADATA = 'sha256'
 READ_CHUNK = 1024 * 1024
@@ -205,13 +215,71 @@ def verify_files(store: S3Store, files: tuple[LocalFile, ...]) -> int:
     return len(verified)
 
 
+def _marker_owner(store: S3Store) -> str | None:
+    """The install id the bucket's marker names; ``None`` when there is no marker.
+
+    Raises:
+        MoveRefusedError: the marker is there and cannot be read or is not ours to parse.
+    """
+    try:
+        with store.open_read(MARKER_KEY) as body:
+            data = json.loads(body.read())
+        owner = data['install_id']
+    except FileNotFoundError:
+        return None
+    except (ValueError, KeyError, TypeError) as exc:
+        msg = f'the bucket marker {MARKER_KEY!r} cannot be understood ({type(exc).__name__})'
+        raise MoveRefusedError(msg) from exc
+    if not isinstance(owner, str):
+        raise MoveRefusedError(f'the bucket marker {MARKER_KEY!r} names no install')
+    return owner
+
+
+def claim_bucket(store: S3Store, install_id: str, keys: frozenset[str], *, write: bool) -> None:
+    """Refuse a bucket that is not this install's; with ``write`` set, put this install's marker in it.
+
+    A bucket is this install's when its marker names ``install_id`` (a resumed move), or when it holds
+    no marker and nothing but keys of the folder being moved. Listing stops at the first other key.
+
+    Raises:
+        MoveRefusedError: another install's marker, an object that is not of this install, or a listing
+            or marker that could not be read (an unreadable bucket is never assumed empty).
+    """
+    try:
+        owner = _marker_owner(store)
+        if owner is None:
+            foreign = next((key for key in store.list_keys() if key not in keys), None)
+        elif owner != install_id:
+            msg = (
+                f'the bucket belongs to another install (its marker {MARKER_KEY!r} names {owner!r}, '
+                f'this install is {install_id!r}): use a bucket of your own'
+            )
+            raise MoveRefusedError(msg)
+        else:
+            foreign = None
+        if foreign is not None:
+            msg = (
+                f"the bucket already holds objects that are not this install's (for example {foreign!r}): "
+                "two installs in one bucket would delete each other's files; use an empty bucket"
+            )
+            raise MoveRefusedError(msg)
+        if write and owner is None:
+            store.write_atomic(MARKER_KEY, json.dumps({'install_id': install_id}).encode())
+    except (ObjectStoreError, BotoCoreError, ClientError, OSError) as exc:
+        msg = (
+            f'the bucket could not be listed or its marker written ({type(exc).__name__}), so it is '
+            'refused: an unreadable bucket is not assumed to be empty'
+        )
+        raise MoveRefusedError(msg) from exc
+
+
 def move_store(
-    root: Path, store: S3Store, *, dry_run: bool, switch: Callable[[], None]
+    root: Path, store: S3Store, *, install_id: str, dry_run: bool, switch: Callable[[], None]
 ) -> MoveResult:
     """Steps 1 to 5 above. ``switch`` runs only after every file verified; if it raises, the move failed.
 
     Raises:
-        MoveRefusedError: the folder holds no file, or is not a folder.
+        MoveRefusedError: the folder holds no file, or is not a folder; the bucket is not this install's.
         BucketVersioningError: the bucket keeps old versions or cannot say.
         ConflictError | VerifyError: a different object is in the way; an object read back differs.
     """
@@ -225,6 +293,7 @@ def move_store(
             'store that is not mounted)'
         )
         raise MoveRefusedError(msg)
+    claim_bucket(store, install_id, frozenset(f.key for f in found.files), write=not dry_run)
     result = MoveResult(
         files=len(found.files),
         total_bytes=found.total_bytes,
@@ -332,6 +401,13 @@ def _emit(kind: str, values: Mapping[str, str]) -> None:
         print(f'{kind} {name}={value}')
 
 
+def _install_id(value: str) -> str:
+    try:
+        return str(uuid.UUID(value))
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(f'not an install id (a UUID): {value!r}') from exc
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description='Move the local file store into a bucket.')
     parser.add_argument('--to', required=True, help='the bucket: s3://<bucket>')
@@ -341,6 +417,9 @@ def _parser() -> argparse.ArgumentParser:
     )
     parser.add_argument('--access-key-id-file', help='file holding the access key id')
     parser.add_argument('--secret-key-file', help='file holding the secret access key')
+    parser.add_argument(
+        '--install-id', required=True, type=_install_id, help="this install's id (a UUID)"
+    )
     parser.add_argument('--allow-http', action='store_true', help='accept a plain http:// endpoint')
     parser.add_argument('--dry-run', action='store_true', help='count the files, write nothing')
     parser.add_argument('--yes', action='store_true', help='copy, verify and switch')
@@ -359,7 +438,9 @@ def _run(args: argparse.Namespace) -> int:
         old = {name: os.environ.get(name, '') for name in new}
         switch = partial(switch_install, new, old, partial(_emit, 'ENV'), partial(_emit, 'STATE'))
         confirmed = args.yes and not args.dry_run
-        result = move_store(root, store, dry_run=not confirmed, switch=switch)
+        result = move_store(
+            root, store, install_id=args.install_id, dry_run=not confirmed, switch=switch
+        )
     print(json.dumps(asdict(result)))
     if not confirmed and not args.dry_run:
         print(
