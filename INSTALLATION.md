@@ -235,7 +235,7 @@ Every flag also has an environment variable (the flag wins).
 | `--no-faces` | `OP_FACES_ENABLED=false` | turn the face models off: no face detection or embedding, the `faces` model group is skipped (written to `.env`) |
 | `--backup-dir` | `OP_BACKUP_DIR` | folder of the default backup place (absolute; another disk than the database); written to `.env`, so every `backup` command uses it; a re-run keeps it |
 | `--skip-models` | | do not install model weights (the model groups and the segmenter's SAM 3 files; run `./openprocessor models install` later); the API answers 503 until then, the install still exits 0 and says so. The rest starts without `depends_on` gating on the API; the per-model READY checks are skipped, a dead API or an unreachable database still fails the install |
-| `--no-start` | | configure and pull only; start nothing |
+| `--no-start` | | configure and pull only; start nothing. An upgrade run this way is finished with `./openprocessor start`, which imports the settings that moved out of `.env`; other commands that start services wait until then |
 | `--unattended` | `OP_UNATTENDED` | never prompt (automatic when there is no terminal) |
 | `--dry-run` | `OP_DRY_RUN` | print every state-changing command and run none |
 | `--force` | | accept a GPU plan the hardware check refused |
@@ -1069,6 +1069,10 @@ different version (release files and `.env`; it does not restore data). The upgr
 takes a restore point first (the install's own `backup now`, in its own images and without starting `db-migrate`, so it is the data before the migration; a postgres that is not running, also after `openprocessor stop`, is
 started alone for it, with the install's own compose files and overlays such as `OP_DATA_DIR`, and put back as it was) and stops without changing anything when that fails. A later refusal (a failed image check, the GPU plan, a missing image) before the new version is started puts the release files, `.env` and `state.json` back from the backup it took first, so the install stays on the version it had; the message says so, and `--rollback` does the same by hand. An install with no backup place
 gets a warning and no restore point (run `./openprocessor backup init`).
+
+If the upgrade stops at "the settings import stopped", the database is already migrated, so `--rollback` is the wrong
+way back. The message names the value to fix, in `.install/settings-import.env` (or in `.env`, where a name put
+back is moved again by the next run); fix it and run the same command again, which imports and goes on.
 
 An upgrade also fetches every model file that no longer matches the release, with the same code as `models install`, before it checks
 health. If a fetch fails, the upgrade still completes: the engine keeps serving the old

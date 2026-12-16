@@ -285,14 +285,22 @@ extends that one place; no second migration path.
 2. **Secrets (D, E5).** New list `RETIRED_SECRET_ENV` (`NAME|secret file|new variable`). `migrate_retired_env`
    writes each value to its file under the install's `secrets/` (mode 600, never printed) and removes the line.
 3. **Import into the database (E4b).** After `db-migrate` has run and before the app services start, the
-   installer runs, only when `.install/settings-import.env` exists:
-   `docker compose run --rm --no-deps -v <file>:/run/op-import/settings.env:ro db-migrate python -m
-   src.services.settings_import /run/op-import/settings.env`, then deletes the file. The importer (E2,
-   `src/services/settings_import/`) parses each value with the validator the env reader used (a value the start
-   would have refused is refused the same way, naming the variable), and writes it **only where the app has no
-   value yet** (never overwrites a value set in the UI). Deployment values go to `server_settings`; per-project
-   values (E8, E9a, E9b) go to every live project that has none. It is idempotent and prints names only.
-   A failed import stops the upgrade; the existing rollback restores `.env` and the release.
+   installer runs, only when `.install/settings-import.env` exists, in one container with the migration:
+   `docker compose run --rm -T --user <file owner> -v <file>:/run/op-import/settings.env:ro db-migrate sh -c
+   'python -m scripts.db.migrate upgrade && python -m scripts.db.migrate check && python -m
+   src.services.settings_import --strict /run/op-import/settings.env'`, then deletes the file. (No `--no-deps`: the
+   upgrade has stopped postgres, so `run` starts it.) The importer (E2, `src/services/settings_import/`) parses
+   each value with the validator the env reader used (a value the start would have refused is refused the same
+   way, naming the variable), and writes it **only where the app has no value yet** (never overwrites a value set
+   in the UI). Deployment values go to `server_settings`; per-project values (E8, E9a, E9b) go to every live
+   project that has none. It runs in one transaction, is idempotent and prints names only. `--strict` refuses a
+   name with no handler and keeps the file.
+   A failed import stops the upgrade and **resumes, it does not roll back**: the import runs after the commit
+   point and after the migration, so putting the 0.7.0 files and `.env` back would leave 0.7.0 on a 0.8.0
+   schema. The file stays (mode 600), the upgrade record stays in `state.json`, and the same command run again
+   imports again. Until the file is imported `./openprocessor start` runs the import first and every other
+   command that could bring the app up is refused. After a `--no-start` upgrade, `./openprocessor start`
+   finishes it.
 4. **Rewrite of `.env` (E4a).** After steps 1 and 2: the new `.env` is the generated starter template with the
    A values of the old file filled in, then one block "Your settings kept from 0.7.0" with every other uncommented
    line of the old file that is a B name and differs from its default (managed keys whose value equals
@@ -643,7 +651,8 @@ file turns email off with a served reason).
   under `tests/installer/`.
 - **Red first:** a 0.7.0 fixture install with `OP_SMTP_HOST`, `OP_PASSWORD_SIGN_IN=false` and `HF_TOKEN` set: after
   the dry-run plan, the import command line is in the plan and `.env` keeps none of the three (red today); a failed
-  import leaves the old `.env` and release in place (the rollback path).
+  import keeps `.install/settings-import.env` (mode 600) and a re-run of the same command imports it (resume,
+  not rollback: the schema is already migrated).
 - **Light checks:** the installer tests, `bash -n`, shellcheck, shfmt, `scripts/dev/lane_check.sh`.
 - **Done when:** the upgrade carries every moved value and secret with no manual step.
 - **Import file access:** `.install/settings-import.env` is mode 600 and owned by the installing user, while the
