@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- The auto-label loop run view has a review screen and a metrics block. **Review the labels** opens the verify queue (the loop's label with its class: Accept, Correct, No class fits, Skip) and the blind audit (never a class); answers are sent in batches with the served time and the time the person was looking, which stops while the tab is hidden; a locked item shows the refusal and is not counted. The metrics show labels per hour, VLM crops per label, the audit agreement, the precision against a person with its Wilson range and the review minutes per 100 labels, or "not measured yet". The loop wire types are pinned to the contract by `assistLoopContract.test.ts`.
 - Settings now has Email and Groups under Account (`/account?tab=email`, `/account?tab=groups`) and, for an administrator, Remote access (`/admin/remote-access`): the sharing email choices, the groups of people an album is shared with, and the server's remote-access checks.
 
 ### Changed

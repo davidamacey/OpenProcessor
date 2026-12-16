@@ -224,3 +224,91 @@ export interface LoopRollbackResponse {
 
 /** The worker owns the loop (or is stopping it) in these: poll until it leaves them. */
 export const LIVE_LOOP_STATUSES: AssistLoopStatus[] = ['queued', 'running', 'cancelling'];
+
+/** The two review queues of `GET .../assist/loops/{loop_id}/review`. */
+export const REVIEW_QUEUES = ['verify', 'blind_audit'] as const;
+export type ReviewQueue = (typeof REVIEW_QUEUES)[number];
+
+export const REVIEW_DECISIONS = ['accept', 'correct', 'reject', 'skip'] as const;
+export type ReviewDecision = (typeof REVIEW_DECISIONS)[number];
+
+export const REVIEW_STATUSES = ['recorded', 'repeated', 'refused'] as const;
+export type ReviewStatus = (typeof REVIEW_STATUSES)[number];
+
+export const REVIEW_REFUSALS = [
+  'item_locked',
+  'not_a_label_of_this_loop',
+  'class_not_in_registry',
+] as const;
+export type ReviewRefusal = (typeof REVIEW_REFUSALS)[number];
+
+/** The server's caps on one decision batch (pinned to the contract by assistLoopContract.test.ts). */
+export const MAX_REVIEW_DECISIONS = 200;
+export const MAX_ACTIVE_MS = 600_000;
+
+export interface ReviewItem {
+  crop_id: string;
+  thumbnail_url: string | null;
+  /** Always null in the blind audit, which never shows the class. */
+  proposed_class_name: string | null;
+  source: string | null;
+  /** Sent back unchanged with the decision. */
+  served_at: string;
+}
+
+export interface ReviewQueueSizes {
+  verify: number;
+  blind_audit: number;
+}
+
+export interface ReviewPage {
+  queue: ReviewQueue;
+  items: ReviewItem[];
+  next_cursor: string | null;
+  /** First page only. */
+  pending: ReviewQueueSizes | null;
+}
+
+export interface ReviewDecisionIn {
+  item_id: string;
+  queue: ReviewQueue;
+  decision: ReviewDecision;
+  class_name: string | null;
+  served_at: string;
+  active_ms: number | null;
+}
+
+export interface ReviewDecisionResult {
+  item_id: string;
+  queue: ReviewQueue;
+  status: ReviewStatus;
+  reason: ReviewRefusal | null;
+  decision: ReviewDecision | null;
+  class_name: string | null;
+}
+
+export interface ReviewAnswer {
+  results: ReviewDecisionResult[];
+  op_id: string | null;
+  recorded: number;
+  repeated: number;
+  refused: number;
+}
+
+export interface PrecisionVsHuman {
+  n: number;
+  agreed: number;
+  estimate: number;
+  wilson_low: number;
+  wilson_high: number;
+}
+
+export interface AssistLoopMetrics {
+  items_labeled: number;
+  labels_per_hour: number | null;
+  vlm_crops_per_labeled_item: number | null;
+  audit_agreement: number | null;
+  precision_vs_human: PrecisionVsHuman | null;
+  review_minutes_per_100_labels: number | null;
+  reviewed_items: number;
+}

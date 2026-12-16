@@ -7,6 +7,8 @@
    */
   import type { AssistLoopController } from '$lib/assistLoop/assistLoopController.svelte';
   import AssistLoopBudgetEdit from '$components/assistLoop/AssistLoopBudgetEdit.svelte';
+  import AssistLoopMetrics from '$components/assistLoop/AssistLoopMetrics.svelte';
+  import AssistLoopReview from '$components/assistLoop/AssistLoopReview.svelte';
   import { formatCount } from '$lib/format/count';
   import { formatDuration } from '$lib/format/duration';
   import { formatInstant } from '$lib/format/date';
@@ -21,6 +23,7 @@
   const loop = $derived(ctl.loop);
   const control = $derived(ctl.control);
   let editingBudget = $state(false);
+  let reviewing = $state(false);
 
   const STATUS_TEXT: Record<string, string> = {
     queued: 'Queued for the worker',
@@ -236,6 +239,44 @@
             .join(', ')}.
         </p>
       {/if}
+    {/if}
+
+    {#if loop.loop_id}
+      <div class="flex flex-col gap-3" data-testid="loop-review-block">
+        <div class="flex flex-wrap items-center gap-3">
+          <h3 class="text-body font-medium text-fg-1">Review and metrics</h3>
+          {#if !reviewing}
+            <button
+              type="button"
+              class="btn btn-sm"
+              data-testid="loop-review-open"
+              onclick={() => (reviewing = true)}
+            >
+              Review the labels
+              {#if ctl.reviewPending}
+                <span class="tabular-nums" data-testid="loop-review-pending">
+                  ({formatCount(ctl.reviewPending.verify)} to verify,
+                  {formatCount(ctl.reviewPending.blind_audit)} in the blind audit)
+                </span>
+              {/if}
+            </button>
+          {/if}
+        </div>
+        {#if reviewing}
+          <AssistLoopReview
+            {ctl}
+            loopId={loop.loop_id}
+            onclose={() => (reviewing = false)}
+          />
+        {/if}
+        {#if ctl.metrics}
+          <AssistLoopMetrics metrics={ctl.metrics} />
+        {:else if ctl.metricsError}
+          <p class="text-danger-text" role="alert" data-testid="loop-metrics-error">
+            {ctl.metricsError}
+          </p>
+        {/if}
+      </div>
     {/if}
 
     {#if loop.levels.length > 0}

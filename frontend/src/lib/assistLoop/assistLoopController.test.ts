@@ -4,8 +4,10 @@ import { AssistLoopController } from '$lib/assistLoop/assistLoopController.svelt
 import {
   loopControl,
   loopDeps,
+  loopMetrics,
   loopNode,
   loopState,
+  reviewPage,
 } from '$lib/test/fixtures/assistLoop';
 
 let ctl: AssistLoopController;
@@ -212,5 +214,29 @@ describe('AssistLoopController', () => {
     ]);
     await ctl.toggleNode('r10002');
     expect(ctl.openNode).toBeNull();
+  });
+});
+
+describe('AssistLoopController review state', () => {
+  it('reads the metrics and the queue sizes with the loop', async () => {
+    const metrics = vi.fn(async () => loopMetrics({ items_labeled: 7 }));
+    const review = vi.fn(async (_id: string, q: 'verify' | 'blind_audit') =>
+      reviewPage(q, [], { pending: { verify: 12, blind_audit: 30 } }),
+    );
+    ctl = new AssistLoopController(loopDeps({ metrics, review }));
+    await ctl.load();
+    expect(ctl.metrics?.items_labeled).toBe(7);
+    expect(ctl.reviewPending).toEqual({ verify: 12, blind_audit: 30 });
+    expect((review.mock.calls[0] as unknown[])[1]).toBe('verify');
+  });
+
+  it('shows a metrics failure instead of an empty block', async () => {
+    const metrics = vi.fn(async () => {
+      throw new ApiError(500, '/x', { detail: 'boom' });
+    });
+    ctl = new AssistLoopController(loopDeps({ metrics }));
+    await ctl.load();
+    expect(ctl.metrics).toBeNull();
+    expect(ctl.metricsError).not.toBeNull();
   });
 });
