@@ -23,11 +23,7 @@ from src.db.models.config import (
     ProjectState,
 )
 from src.db.repos.config import RevisionConflictError, actor_label, bump_epoch
-from src.db.repos.deployment_counters import (
-    bump_counter_sync,
-    bump_settings_revision,
-    settings_counter,
-)
+from src.db.repos.deployment_counters import bump_settings_revision, bump_settings_revision_sync
 from src.db.repos.upserts import upsert_distinct
 from src.domain.location_policy import LOCATION_POLICIES
 
@@ -235,7 +231,7 @@ def put_features_if_unset_sync(
     ).scalar_one_or_none()
     if written is None:
         return False
-    bump_counter_sync(session, settings_counter(project_id))
+    bump_settings_revision_sync(session, project_id)
     return True
 
 

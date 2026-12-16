@@ -22,7 +22,7 @@ ACCOUNT_TABLES = {'ApiKey', 'User', '_KEYS', '_USERS'}
 SETTINGS_TABLES = {'ProjectSettings'}
 BUMPS = {
     'accounts': {'bump_accounts_revision', 'bump_accounts_revision_sync'},
-    'settings': {'bump_settings_revision'},
+    'settings': {'bump_settings_revision', 'bump_settings_revision_sync'},
 }
 
 EXEMPT = {

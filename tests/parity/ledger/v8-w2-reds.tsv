@@ -1,0 +1,2 @@
+# Lane v8-w2-reds: a test renamed because the served message now names the commands that exist (f00e97dd11), not an export command.
+tests/curation/test_profile_validation.py::test_detector_with_a_raw_head_is_an_error_on_every_save_naming_the_export_command	python: tests/curation/test_profile_validation.py::test_detector_with_a_raw_head_is_an_error_on_every_save_naming_the_way_to_fix_it

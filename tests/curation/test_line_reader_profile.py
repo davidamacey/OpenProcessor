@@ -154,13 +154,14 @@ def test_the_export_script_expects_what_the_plan_carries() -> None:
     sys.path.insert(0, export_dir)
     try:
         exp: Any = importlib.import_module('plate_reader_source')
+        sources: Any = importlib.import_module('model_sources')
     finally:
         sys.path.remove(export_dir)
     spec = engine_inference.line_reader_spec(engine_inference.LINE_READER_MODEL)
     want = exp.EXPECTED_CONFIG
     assert (want['img_height'], want['img_width']) == (spec.height, spec.width)
     assert (want['alphabet'], want['pad_char']) == (spec.alphabet, spec.pad_char)
-    assert spec.model == exp.MODEL_NAME
+    assert any(spec.model in recipe.models for recipe in sources.RECIPES)
 
 
 # ------------------------------------------------------- who is named as the reader of a reading

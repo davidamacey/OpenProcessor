@@ -12,6 +12,7 @@ from fastapi import FastAPI
 # One entry per distinct OpenSearch document (single search per page, or a
 # ranked distinct-id list hydrated by mget), so ``crop_id`` is unique.
 ONE_ENTRY_PER_DOC = {
+    '/assist/loops/{loop_id}/review',  # one row per labelled item; the priority and random shares split on a bucket cut
     '/classes/{class_id}/crops',
     '/clusters/{cluster_uid}',  # representatives: one hit per member document
     '/crops',
