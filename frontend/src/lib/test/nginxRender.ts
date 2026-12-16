@@ -123,3 +123,24 @@ export function notServedPatterns(renderedConf: string): RegExp[] {
     .filter((m) => m[2]!.includes('"code":"not_served_here"'))
     .map((m) => new RegExp(m[1]!.trim()));
 }
+
+/**
+ * What the regular-expression locations of a rendered config do with a request path: nginx tries
+ * them in file order and the first match wins (prefix and exact locations are not modelled, the
+ * docs and share locations are not asked here). `proxy` is a location that passes to the API,
+ * `not_served` the JSON 404, `none` no regex location at all.
+ * https://nginx.org/en/docs/http/ngx_http_core_module.html#location
+ */
+export function regexLocationAnswer(
+  renderedConf: string,
+  requestPath: string,
+): 'proxy' | 'not_served' | 'none' {
+  for (const m of renderedConf.matchAll(
+    /^\s*location ~ ([^\n{]+) \{([\s\S]*?)\n\s*\}/gm,
+  )) {
+    if (!new RegExp(m[1]!.trim()).test(requestPath)) continue;
+    if (m[2]!.includes('"code":"not_served_here"')) return 'not_served';
+    return m[2]!.includes('proxy_pass') ? 'proxy' : 'none';
+  }
+  return 'none';
+}

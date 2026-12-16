@@ -181,6 +181,8 @@ This section is the content of 0.8.0 so far: the GPU work moves from NVIDIA Trit
 
 ### Fixed
 
+- **Add a detector works in a browser.** The page called the core `/models` routes (upload, export status and list, served models, load, unload, delete) at the app address, where the web server answered `not_served_here`. The server now passes exactly those paths to the API, with the 500 MB upload cap; every other `/models` path and the other core routes (`/detect`, `/embed`, ...) are still served only on the API port.
+
 - **The "stop these emails" link in a notification email opens a page that unsubscribes you.** It opened the API's raw JSON, so a person who clicked it was not unsubscribed (only the one-click button of a mail client worked). The link now opens Cropwright's `/unsubscribe/<token>` page, which says what will be switched off and does it on one button. The one-click header keeps the API address.
 
 - **`./openprocessor start` ends an upgrade that was run with `--no-start`.** Once the services are up and the API answers ready, it clears the upgrade record (`upgrade_from_version`, `upgrade_from_image_tag`, `upgrade_backup`) from `.install/state.json`, as the installer's own run does; the backup stays in `backups/`. Before, the record stayed for ever.

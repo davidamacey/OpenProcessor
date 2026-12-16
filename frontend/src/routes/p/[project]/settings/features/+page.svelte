@@ -108,7 +108,7 @@
                 {editor.words(field).help}
               </span>
               <textarea
-                class="input w-full font-mono"
+                class="input w-full"
                 rows="5"
                 data-testid="feature-{field}-input"
                 bind:value={editor.text[field]}></textarea>

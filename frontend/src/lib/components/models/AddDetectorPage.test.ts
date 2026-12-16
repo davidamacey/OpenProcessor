@@ -35,7 +35,7 @@ const done = (over: Partial<ExportTaskStatus> = {}): ExportTaskStatus => ({
   message: 'Model ready',
   created_at: '2026-12-15T10:00:00Z',
   triton_loaded: true,
-  class_names: ['plate', 'car'],
+  class_names: ['widget', 'gadget'],
   ...over,
 });
 
@@ -91,8 +91,8 @@ describe('AddDetectorPage', () => {
       expect.anything(),
     );
     expect(q('detector-done')!.textContent).toContain('Model ready');
-    expect(q('model-row-plates')!.textContent).toContain('plate');
-    expect(q('model-row-plates')!.textContent).toContain('car');
+    expect(q('model-row-plates')!.textContent).toContain('widget');
+    expect(q('model-row-plates')!.textContent).toContain('gadget');
   });
 
   it('shows the server sentence for a taken name', async () => {
@@ -127,7 +127,7 @@ describe('AddDetectorPage', () => {
     vi.mocked(api.getExportTask).mockResolvedValue(
       done({
         status: 'failed',
-        error: 'These class names fold to the same name: Car, car.',
+        error: 'These class names fold to the same name: Widget, widget.',
         error_code: 'class_names_invalid',
         triton_loaded: false,
       }),

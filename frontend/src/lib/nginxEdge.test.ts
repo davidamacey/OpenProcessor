@@ -16,6 +16,7 @@ import {
   locations,
   nginxConf,
   notServedPatterns,
+  regexLocationAnswer,
   render,
   shareCspConf,
   tlsConf,
@@ -403,6 +404,8 @@ describe('API namespaces never serve the single-page-app shell', () => {
     'jobs',
     'persons',
     'internal',
+    'ingest',
+    'models',
   ];
   const guards = () =>
     [...locations(nginxConf)].filter(([, body]) =>
@@ -438,6 +441,9 @@ describe('API namespaces never serve the single-page-app shell', () => {
       '/persons/cluster',
       '/persons/3/name',
       '/internal/ingest/v1/x',
+      '/ingest',
+      '/models/foo/status',
+      '/models/foo/test',
       '/metrics',
       '/curation',
     ])
@@ -454,16 +460,53 @@ describe('API namespaces never serve the single-page-app shell', () => {
       expect(served(p), p).toBe(false);
   });
 
-  it('gives /ingest and /models (legacy bookmarks) the shell only for a browser navigation', () => {
-    // `locations()` reads one brace level, and this one holds an `if` block: match the text
-    const start = nginxConf.indexOf('location ~ ^/(ingest|models)(/|$) {');
-    expect(start, 'a location for the two bookmark names').toBeGreaterThan(0);
-    const body = nginxConf.slice(start, nginxConf.indexOf('\n    }\n', start));
-    expect(body).toContain('if ($http_sec_fetch_mode = navigate)');
-    expect(body).toContain('rewrite ^ /index.html last;');
-    expect(body).toContain('"code":"not_served_here"');
-    expect(body).toContain('return 404 ');
-    expect(body).not.toContain('proxy_pass');
+  it('proxies the core /models paths the Add a detector page calls, and nothing else of /models', () => {
+    // frontend/src/lib/api_models.ts calls these through coreApi(); the core /models API is one route
+    // set (the CLI and clients use it), so the edge proxies exactly those paths with the general
+    // location's settings and the 500 MB upload cap of src/routers/models_export.py.
+    const { conf, status } = render({ API_PREFIX: '/curation' });
+    expect(status).toBe(0);
+    for (const p of [
+      '/models/upload',
+      '/models/exports',
+      '/models/export/3f2a',
+      '/models/',
+      '/models/yolo_x/load',
+      '/models/yolo_x/unload',
+      '/models/yolo_x',
+    ])
+      expect(regexLocationAnswer(conf, p), p).toBe('proxy');
+    for (const p of [
+      '/models',
+      '/models/yolo_x/status',
+      '/models/yolo_x/test',
+      '/models/yolo_x/export',
+      '/models/yolo_x/suppression',
+      '/models/a/b/c',
+      '/modelsx',
+      '/models/upload/x',
+      '/detect',
+      '/jobs',
+    ])
+      expect(regexLocationAnswer(conf, p), p).not.toBe('proxy');
+    expect(regexLocationAnswer(conf, '/models/yolo_x/status')).toBe('not_served');
+    const [, body] = [...locations(nginxConf)].find(([n]) => n.includes('/upload|'))!;
+    expect(body).toMatch(/proxy_pass \$api_upstream;/);
+    expect(body).toMatch(/proxy_read_timeout 120s;/);
+    expect(body).toContain('client_max_body_size 512m;');
+    expect(body).toContain('error_page 413 @model_too_large;');
+    expect(body).toContain('proxy_set_header X-Forwarded-Proto $forwarded_proto;');
+  });
+
+  it('answers /ingest and /models with the same JSON 404 to a browser navigation, with no shell', () => {
+    // The pre-projects bookmark redirect was deleted (94f78089de), so these two names are plain API
+    // namespaces: no `Sec-Fetch-Mode` exception, no separate location.
+    const [name, body] = guards().find(([n]) => n.includes('metrics'))!;
+    expect(name).toContain('ingest');
+    expect(name).toContain('models');
+    expect(nginxConf).not.toContain('http_sec_fetch_mode');
+    expect(body).not.toContain('index.html');
+    expect(body).not.toContain('rewrite');
   });
 
   it('are declared before the static-asset regex location and the SPA fallback', () => {
