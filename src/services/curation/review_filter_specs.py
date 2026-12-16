@@ -80,7 +80,8 @@ FACE_EYES_LABELS: dict[str, str] = {
 }
 FACE_FILTER_HELP = (
     'A face counts for an object when the middle of the face lies inside the object box. Needs the stage '
-    '"Eyes and smiles for filters" and a server that has faces on.'
+    '"Eyes and smiles for filters" and a server that has faces on. Photos added before the stage was turned on '
+    'have no stored faces, so they are never filtered out.'
 )
 REVIEW_STATUS_LABELS: dict[str, str] = {
     'pending': 'Pending review',

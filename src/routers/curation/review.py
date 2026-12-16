@@ -12,7 +12,8 @@ from typing import TYPE_CHECKING, Annotated, Any
 
 from fastapi import Depends, HTTPException, Path as PathParam, Query
 
-from src.config.project_context import current_project_id
+from src.config.faces import faces_enabled
+from src.config.project_context import current_project, current_project_id
 from src.core.db_session import DbSessionDep
 from src.db.queries.item_filter import FilterNotMovedError
 from src.domain.wire_ids import WireIdError, to_uuid
@@ -36,7 +37,12 @@ from src.routers.curation._review_params import (
 )
 from src.routers.curation._review_tab_models import ReviewTabsResponse
 from src.schemas.curation.config_common import ApiErrorResponse
-from src.services.curation import review_empty_reason, review_reasons, review_sorts
+from src.services.curation import (
+    processing_store,
+    review_empty_reason,
+    review_reasons,
+    review_sorts,
+)
 from src.services.curation.list_cursor import CursorError
 from src.services.curation.list_locate import Absent
 from src.services.curation.review_filters import REGION_STATUS_DEFAULT, ReviewFilters
@@ -51,6 +57,8 @@ from src.services.curation.wire import serialize_records
 
 
 if TYPE_CHECKING:
+    import uuid
+
     from sqlalchemy.ext.asyncio import AsyncSession
 
 _TAB_DESCRIPTION = 'One of: ' + ' | '.join(QUEUES)
@@ -122,6 +130,17 @@ def _not_moved(exc: FilterNotMovedError) -> HTTPException:
     return HTTPException(status_code=400, detail=str(exc))
 
 
+async def _serves_faces(session: AsyncSession, project_id: uuid.UUID) -> bool:
+    """Whether the face filters are listed: the project is a workspace that stores the stage ``face_traits`` and
+    the server has faces on. A library, or a workspace that never opted in, has no workspace faces to filter."""
+    kind = current_project().record.kind
+    return (
+        kind == 'workspace'
+        and faces_enabled()
+        and await processing_store.runs_stage(session, project_id, kind, 'face_traits')
+    )
+
+
 @router.get('/review/tabs', response_model=ReviewTabsResponse)
 async def review_tabs(session: DbSessionDep, filters: ReviewFiltersDep) -> dict[str, Any]:
     """The review queues in order: ``id``, ``label``, ``description``, the ``filters`` each honors,
@@ -142,7 +161,11 @@ async def review_tabs(session: DbSessionDep, filters: ReviewFiltersDep) -> dict[
     project_id = current_project_id()
     empty_state = await review_empty_reason.review_tabs_empty_state(session, project_id)
     absent = absent_queues(has_pending_audit=await has_pending_audit(session, project_id))
-    queues = [t for t in review_tab_catalog() if t['id'] not in absent]
+    queues = [
+        t
+        for t in review_tab_catalog(faces=await _serves_faces(session, project_id))
+        if t['id'] not in absent
+    ]
     try:
         totals = await review_tab_totals(session, project_id, [t['id'] for t in queues], filters)
     except ValueError as exc:

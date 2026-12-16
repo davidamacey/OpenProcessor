@@ -17,12 +17,17 @@ if TYPE_CHECKING:
 FACE = ('face_eyes', 'face_smiling', 'min_face_sharpness')
 
 
-def test_the_three_face_filters_are_served_on_every_tab_while_faces_are_allowed(
+def test_the_three_face_filters_are_served_on_every_tab_of_a_project_that_stores_the_stage(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setenv('OP_FACES_ENABLED', 'true')
     for tab in review_tabs.QUEUES:
-        assert set(FACE) <= set(review_tabs.tab_filters(tab))
+        assert set(FACE) <= set(review_tabs.tab_filters(tab, faces=True))
+        assert set(FACE) <= {
+            s['param']
+            for t in review_tabs.review_tab_catalog(faces=True)
+            for s in t['filter_specs']
+        }
 
 
 def test_no_face_filter_is_advertised_while_the_server_has_faces_off(
@@ -30,7 +35,17 @@ def test_no_face_filter_is_advertised_while_the_server_has_faces_off(
 ) -> None:
     monkeypatch.setenv('OP_FACES_ENABLED', 'false')
     for tab in review_tabs.QUEUES:
+        assert not set(FACE) & set(review_tabs.tab_filters(tab, faces=True))
+
+
+def test_no_face_filter_is_advertised_to_a_project_that_does_not_store_the_stage(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv('OP_FACES_ENABLED', 'true')
+    for tab in review_tabs.QUEUES:
         assert not set(FACE) & set(review_tabs.tab_filters(tab))
+    for served in review_tabs.review_tab_catalog():
+        assert not set(FACE) & set(served['filters'])
 
 
 def test_the_eyes_spec_publishes_the_wire_values_with_labels_and_the_unset_choice() -> None:
