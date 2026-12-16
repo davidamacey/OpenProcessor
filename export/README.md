@@ -72,6 +72,13 @@ it is down both routes answer `503` naming it). The job:
 3. places the result in the model repository as a new version of the model's own name: `config.pbtxt` and
    `labels.txt` first, then the pair with the manifest last (`src/services/models/native_export.py`).
 
+Served families (`SERVED_ARCHITECTURES`, `src/domain/model_families.py`): YOLO26, YOLO11, YOLOv8, YOLOv5u, their
+P6 forms and the original YOLOv5 (`.pt` only). Refused with `family_not_served`: YOLOv3, YOLOv6, YOLOv7, YOLOv9,
+YOLOv10, YOLO12, RT-DETR; not served as an upload: segmentation, oriented boxes, classification, pose and non-square input; an ONNX with
+external data is refused (`model_refused`); `class_names_invalid` for a class name that is empty, has no
+letter or digit or repeats another's slug. Limits in plain words:
+[Your own detector](../docs-site/docs/guides/your-own-detector.mdx).
+
 A model whose verification fails, whose file is not a detector, or whose name belongs to a model no upload
 created is refused with a typed error and leaves nothing behind; an upload replaces the stored weights only
 after the conversion was verified. The job row, the `Idempotency-Key` and the `409 job_busy` rules are the ones

@@ -1436,7 +1436,8 @@ follow-up kinds) and VC9b (frontend item viewer, send dialog, filter chip) are d
 
 Section 4.8: the follow-up job, per-track plate storage under the plate-text policy, its purge and retention, the
 `plates` video stage (needs `detect`), and the `VIDEO.built` entry. Its card is written when the owner answers
-question 9, against the renamed vocabulary.
+question 9, against the renamed vocabulary. The uploaded-detector part, VC10's plug-in detectors, is done: plan 22
+(PD1 to PD5), documented in `docs-site/docs/guides/your-own-detector.mdx`.
 
 ## 7. The test wave and owed rows (coordinator)
 

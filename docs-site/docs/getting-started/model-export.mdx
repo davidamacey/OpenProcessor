@@ -184,8 +184,14 @@ An original YOLOv5 checkpoint is a pickle of the old repository's own classes. T
 with `torch.load(weights_only=True)` and a short list of safe classes (PyTorch's restricted unpickler), so
 nothing of that repository, and nothing else in the file, is run. A checkpoint that needs a class outside
 the list, such as a module a fork of the repository added, is refused and the message names the class.
-The ONNX export of the original repository is not converted: upload its `.pt`. Models with a fourth level
-(the `...6` variants, 1280 pixels) are not supported yet.
+The ONNX export of the original repository is not converted: upload its `.pt`.
+
+A file over 500 MB is refused (413) before it is read. A refused job carries a stable `error_code` beside its
+words (`model_refused`, `family_not_served` for a family the engine builds no template for, such as YOLOv3, YOLOv6,
+YOLOv7, YOLOv9, YOLOv10 and YOLO12, and `class_names_invalid`), and a model the engine refused to load shows the
+engine's sentence in `load_message`. Under `auto` an uploaded detector has no TensorRT engine and runs on the native
+executor; under `yolo=tensorrt` its load is refused. The full limits table, with both ways of using a detector, is in
+[Your own detector](../guides/your-own-detector.mdx).
 
 A training run you promote from the curation subsystem is written into
 the model repository and loaded for you. The model is named for the

@@ -1,0 +1,71 @@
+---
+sidebar_position: 14
+title: Your own detector
+---
+
+# Your own detector
+
+An existing detector finds the objects; you label them in your own classes and train. If your detector is a
+YOLO model you already have, upload it once and use it wherever a detector is chosen: in a project, in the
+photo library, and on video. Only an administrator can add one.
+
+## Add it
+
+1. Open **Settings, Models, Add a detector**.
+2. Pick the `.pt` file (or the `.onnx` of an Ultralytics export), type a name, keep the batch size default
+   and upload.
+3. The page follows the job through checking, converting and loading, and shows each refusal in the server's
+   words. A refused file leaves nothing behind.
+4. The finished model is listed with its class names, with Load, Unload and Delete.
+
+The upload needs the `model-export-worker` service, which runs on every install. If it is stopped the page says
+so and names the start command. A file over 500 MB is refused with a 413 before it is read.
+
+## Use it in a project or in the library
+
+- **Photos, in a project:** open the project's **Settings, Ingest policy**, edit an ingest profile and add the
+  detector to its list. Activate the profile; the next ingest proposes the detector's classes by name. See
+  [Ingest profiles](./ingest-profiles.mdx).
+- **Photos, in the library:** the same page in the library's own settings (**Settings, Ingest policy**). The
+  info panel then lists the classes, the search class filter finds photos by a class name, and Show objects opens
+  them.
+- **Video:** pick it as the **Detector** in the video choice ([Processing](./processing.mdx)) or in
+  **Analyze videos again with...** ([Videos](./library-videos.mdx)). Tracks carry its class names, and a class
+  filter works by name. If more detectors exist than the picker lists, it says so.
+
+Classes are kept by name, never by index: two detectors that list the same names in a different order feed the
+same class. A name needs at least one letter or digit a-z, 0-9; a label in non-Latin script only must be renamed
+before upload. A name that becomes the same class as another is refused.
+
+The plate-text stage keeps its own pinned detector and reader, because the pair was measured as a pair. A plate
+detector of yours runs as an ordinary detector and finds plates as boxes of class `plate`.
+
+## Which models work
+
+Box detectors of these families upload: YOLO26, YOLO11, YOLOv8, YOLOv5u (anchor-free YOLOv5 of Ultralytics) and
+the P6 forms of these, as a `.pt` or an `.onnx`; and the original YOLOv5 (the `ultralytics/yolov5` repository)
+as a `.pt` only.
+
+## Limits in 0.8.0
+
+| Not supported | Why | What to do |
+|---|---|---|
+| YOLOv3, YOLOv6 | No template yet; refused `family_not_served` | Later release |
+| YOLOv7, YOLOv9, YOLOv10, YOLO12, RT-DETR | Their blocks are not built | Later release |
+| Segmentation, oriented boxes, classification as a detector | The served contract is boxes | Later release |
+| Pose models you upload | Pose keeps its own stage | Later release |
+| Non-square input | Served inputs are square | Later release |
+| Class names with no letter or digit a-z, 0-9 | The class is the name's slug; refused `class_names_invalid` | Rename the classes, upload again |
+| An ONNX with custom widths or depths | Only exact architectures match | Upload the `.pt` |
+| An ONNX with external data | Refused | Export with the weights inside the file |
+| The original YOLOv5 as ONNX | A raw one-to-many head | Upload the `.pt` |
+| TensorRT engines for your detector | Engines cover the pinned defaults | Under `auto` it runs on the native executor |
+| Your detector under an explicit `tensorrt` setting for the `yolo` family | `tensorrt` refuses a model without an engine; the export status shows `load_message` | Leave the executor on `auto` |
+| Training other families | The trainer accepts `yolo26` only | Later release |
+
+## The executor rule
+
+The frame engine picks an executor per family (`OP_FRAME_ENGINE_EXECUTOR`, `OP_FRAME_ENGINE_EXECUTOR_FAMILIES`).
+Under `auto` an uploaded detector has no TensorRT engine, so it runs on the native `rust` executor and works. If
+you set `yolo=tensorrt`, the load is refused, fail closed, and the refusal is shown on the upload page and in the
+export status. See [Model export](../getting-started/model-export.mdx).
