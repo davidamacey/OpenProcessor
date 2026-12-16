@@ -330,19 +330,42 @@ __op_define() {
             --retry 2 --connect-timeout 20 -o "$out" "$url"
     }
 
+    # _sha256 FILE -> the sha256 of FILE (one sha256sum; the hash is cut out by expansion, not by `cut`)
     _sha256() {
-        sha256sum "$1" | cut -d' ' -f1
+        local out
+        out="$(sha256sum -- "$1")" || return
+        printf '%s\n' "${out%% *}"
     }
 
-    # _sums_lookup SUMS_FILE PATH -> the recorded sha256 for PATH, or nothing
-    _sums_lookup() {
-        awk -v p="$2" '($2 == p || $2 == "*" p) { print $1; exit }' "$1"
+    # _sums_load SUMS_FILE -- read the checksum list once into _OP_SUMS (key "n:NAME" -> sha256; the prefix keeps a
+    # name such as "@" from meaning anything to the array). Same rule as the awk it replaced: the name is the
+    # second blank-separated field, a leading "*" (binary mode) is optional, the first line for a name wins.
+    declare -gA _OP_SUMS=()
+    _OP_SUMS_FILE=""
+    _sums_load() {
+        local hash name _rest key
+        _OP_SUMS=()
+        _OP_SUMS_FILE="$1"
+        while read -r hash name _rest || [[ -n "$hash" ]]; do
+            [[ -n "$name" ]] || continue
+            for key in "$name" "${name#\*}"; do
+                [[ -n "${_OP_SUMS["n:${key}"]+set}" ]] || _OP_SUMS["n:${key}"]="$hash"
+            done
+        done < "$1"
     }
 
-    # verify_against_sums SUMS FILE NAME -> 0 when FILE's sha256 is NAME's entry
+    # _sums_drop -- forget the loaded list (the file is gone or about to be replaced)
+    _sums_drop() {
+        _OP_SUMS=()
+        _OP_SUMS_FILE=""
+    }
+
+    # verify_against_sums SUMS FILE NAME -> 0 when FILE's sha256 is NAME's entry. The list is read on first use
+    # (fetch_release_artifacts loads each fresh download itself, so a file rewritten in place is never stale).
     verify_against_sums() {
         local sums="$1" file="$2" name="$3" want got
-        want="$(_sums_lookup "$sums" "$name")"
+        [[ "$_OP_SUMS_FILE" == "$sums" ]] || _sums_load "$sums" || return 1
+        want="${_OP_SUMS["n:${name}"]:-}"
         if [[ ! "$want" =~ ^[0-9a-f]{64}$ ]]; then
             log_error "SHA256SUMS has no entry for ${name}"
             return 1
@@ -353,6 +376,47 @@ __op_define() {
             return 1
         fi
         return 0
+    }
+
+    # verify_tree_against_sums SUMS DIR -- every file under DIR is NAME-relative in the checksum list and hashes to
+    # it, checked with ONE sha256sum run. On failure VERIFY_BAD_REL is the first bad file (find order), as the
+    # per-file loop reported it. A path holding a backslash or a newline is refused: sha256sum escapes such names
+    # and the output could no longer be matched to the files by position.
+    verify_tree_against_sums() {
+        local sums="$1" dir="$2" f out line i want
+        local -a files=() lines=()
+        VERIFY_BAD_REL=""
+        while IFS= read -r -d '' f; do
+            if [[ "$f" == *\\* || "$f" == *$'\n'* ]]; then
+                VERIFY_BAD_REL="a file whose name holds a backslash or a newline"
+                log_error "refusing ${VERIFY_BAD_REL}"
+                return 1
+            fi
+            files+=("$f")
+        done < <(find "$dir" -type f -print0)
+        ((${#files[@]} > 0)) || return 0
+        [[ "$_OP_SUMS_FILE" == "$sums" ]] || _sums_load "$sums" || return 1
+        VERIFY_BAD_REL="a file that could not be read"
+        out="$(sha256sum -- "${files[@]}")" || {
+            log_error "could not hash the files under ${dir}"; return 1
+        }
+        mapfile -t lines <<< "$out"
+        ((${#lines[@]} == ${#files[@]})) || return 1
+        for i in "${!files[@]}"; do
+            f="${files[$i]}"
+            VERIFY_BAD_REL="${f#"$dir"/}"
+            want="${_OP_SUMS["n:${VERIFY_BAD_REL}"]:-}"
+            if [[ ! "$want" =~ ^[0-9a-f]{64}$ ]]; then
+                log_error "SHA256SUMS has no entry for ${VERIFY_BAD_REL}"
+                return 1
+            fi
+            line="${lines[$i]}"
+            if [[ "${line%% *}" != "$want" ]]; then
+                log_error "checksum mismatch for ${VERIFY_BAD_REL}"
+                return 1
+            fi
+        done
+        VERIFY_BAD_REL=""
     }
 
     _asset_url() {
@@ -611,6 +675,7 @@ __op_define() {
             sums="${staging}.SHA256SUMS"
             _dl "$(_asset_url "$ref" SHA256SUMS)" "$sums" \
                 || die "could not download SHA256SUMS for ${ref}" "$EXIT_VERIFY"
+            _sums_load "$sums"
             # Running the installer straight out of a release dir: it must match
             # that release's checksum list too (the piped bootstrap does the same).
             if [[ -n "${OP_RELEASE_DIR:-}" && "${_OP_SELF_PATH:-}" == "${OP_RELEASE_DIR}/setup-openprocessor.sh" ]]; then
@@ -624,11 +689,8 @@ __op_define() {
                 _tar_is_safe "$tb" || die "deploy tarball for ${ref} is unsafe; nothing was installed" "$EXIT_VERIFY"
                 tar -xzf "$tb" -C "$staging" --no-same-owner --no-same-permissions
                 rm -f "$tb"
-                while IFS= read -r -d '' f; do
-                    rel="${f#"$staging"/}"
-                    verify_against_sums "$sums" "$f" "$rel" \
-                        || die "file ${rel} in the ${ref} tarball failed verification; nothing was installed" "$EXIT_VERIFY"
-                done < <(find "$staging" -type f -print0)
+                verify_tree_against_sums "$sums" "$staging" \
+                    || die "file ${VERIFY_BAD_REL} in the ${ref} tarball failed verification; nothing was installed" "$EXIT_VERIFY"
             else
                 log_warn "deploy tarball not available for ${ref}; fetching verified raw files at the tag"
                 _dl "$(_raw_url "$ref" release-manifest.txt)" "${staging}/release-manifest.txt" \
@@ -658,6 +720,7 @@ __op_define() {
                 done < <(manifest_entries "${staging}/release-manifest.txt")
             fi
             rm -f "$sums"
+            _sums_drop
         else
             _dl "$(_raw_url "$ref" release-manifest.txt)" "${staging}/release-manifest.txt" \
                 || die "could not download release-manifest.txt at ${ref}"
