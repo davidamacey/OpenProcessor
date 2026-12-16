@@ -48,8 +48,49 @@ sends your photos unencrypted, so the installer asks you to type `http` (unatten
 `OP_ALLOW_HTTP_STORAGE=1`). `./openprocessor config show` prints one `storage:` line that says which way
 this install uses and never a key.
 
-**The storage of an installed product cannot be switched.** To move, export your datasets, install fresh
-with the other option and import them.
+### Move a local store into a bucket
+
+An install that keeps its files in local folders can move them into a bucket without a reinstall. No database
+row changes: every file is stored under a key relative to the store (`projects/<id>/originals/<xx>/<sha256>`),
+so the same keys work in the bucket.
+
+```bash
+./openprocessor storage move --to s3://<bucket> --dry-run        # counts the files and bytes, checks the bucket
+./openprocessor storage move --to s3://<bucket> --yes            # copy, verify, switch
+```
+
+Add `--storage-endpoint <url>` and `--storage-region <region>` when the bucket is not on AWS, and
+`--storage-access-key-id-file PATH --storage-secret-key-file PATH` (mode 600, both or neither) for the keys; they are
+written to `secrets/storage_s3/` only after the move verified. A plain `http://` endpoint needs
+`OP_ALLOW_HTTP_STORAGE=1`, as at install. Without `--yes` the command only counts and changes nothing.
+
+What it does, in order, and stops at the first step that fails (the install then stays on its local store):
+
+1. refuses unless the store is a local folder and the bucket never had versioning (a versioned bucket keeps old
+   copies of overwritten files, so a copy could not be proven);
+2. stops the stack, so no file is written while the copy runs;
+3. copies each file to the bucket key equal to its relative path, with the file's SHA-256 recorded on the object.
+   An object already there is skipped only when its size and SHA-256 match; any other object stops the move and
+   nothing is overwritten. A run that was killed resumes from what is there;
+4. reads every object back and compares its SHA-256 with the file. The checksum S3 keeps of a multipart object is a
+   composite of its parts, not the hash of the file
+   ([object integrity](https://docs.aws.amazon.com/AmazonS3/latest/userguide/checking-object-integrity-upload.html)),
+   so the command hashes the bytes itself;
+5. only after a clean verify, writes the bucket settings to `.env`, starts the stack again and prints where the
+   old folder is. **The old folder is kept until you remove it yourself.**
+
+The installer still refuses every other change of storage on an installed product (a bucket back to a folder, or one
+bucket to another): export your datasets, install fresh with the other option and import them.
+
+### Two hosts, one bucket
+
+With the store in a bucket, a second machine can run workers against the same product: it needs the bucket, the
+database and the broker, and no shared file system. `scripts/test/two_host_s3.sh` proves it on one computer with two
+compose projects, `op-s3-a` (database, broker, API, frame engine, local S3 server) and `op-s3-b` (the jobs,
+curation, export and trainer workers), each with its own volumes and data folder; B joins A's network as an
+[external network](https://docs.docker.com/compose/how-tos/networking/) through `docker/test/compose.second_host.yml`.
+`scripts/test/two_host_s3.sh --plan` prints the steps and runs nothing; the run takes about 45 minutes and checks that
+B has no mount of A's data folder and that every original read from B has the SHA-256 of its key.
 
 ### What you see in a bucket
 
