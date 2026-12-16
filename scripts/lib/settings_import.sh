@@ -8,7 +8,11 @@
 # (python -m src.services.settings_import, plan 25 section 4.4) on it in a one-off db-migrate container,
 # after the migrations and before any app service starts, and deletes the file once it is imported.
 # The importer writes a value only where the app has none, is idempotent and prints names only, so a
-# run that stopped half way is simply run again. Needs the caller's dc, log_info and log_error.
+# run that stopped half way is simply run again. Needs the caller's dc, log_info and log_error, and
+# RETIRED_MOVED_ENV and _retired_env_has from retired_env.sh (both callers source that first).
+# Limit: the importer runs as the owner of the import file, so the file, secrets/ and the install must belong to
+# one user (the normal install). An install made as one user and upgraded with sudo gets a root-owned file, and
+# db-migrate (cap_drop ALL) then cannot read secrets/postgres: upgrade as the user that installed.
 
 [[ -n "${_SETTINGS_IMPORT_SH_LOADED:-}" ]] && return 0
 _SETTINGS_IMPORT_SH_LOADED=1
@@ -46,8 +50,10 @@ settings_import_run() {
         owner="$(id -u):$(id -g)"
     fi
     log_info "importing the settings that moved out of .env into the app (names only are printed)"
+    # `migrate check` between the two fails closed: `upgrade` exits 0 without migrating while a restore holds the
+    # database; --strict refuses a name with no handler and keeps the file.
     if ! dc run --rm -T --user "$owner" -v "${file}:/run/op-import/settings.env:ro" db-migrate \
-        sh -c 'python -m scripts.db.migrate upgrade && python -m src.services.settings_import /run/op-import/settings.env'; then
+        sh -c 'python -m scripts.db.migrate upgrade && python -m scripts.db.migrate check && python -m src.services.settings_import --strict /run/op-import/settings.env'; then
         log_error "the settings import stopped: ${file} still holds your values. Fix the value the message names there (or in .env, where a name put back is moved again by the next run), then run the same command again"
         return 1
     fi

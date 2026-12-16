@@ -458,6 +458,19 @@ main() {
         *) refuse_retired_env "$PROJECT_DIR/.env" ;;
     esac
 
+    # An upgrade run with --no-start left the settings that moved out of .env in a file, and only `start` imports
+    # them. A command that brings the app up first would start it on defaults (password sign-in back on for an
+    # install that had turned it off), so it waits.
+    case "$command" in
+        help | --help | -h | version | upgrade | repair | start | stop | status | logs | health) ;;
+        *)
+            if [[ -f "$(settings_import_file "$PROJECT_DIR")" ]]; then
+                log_error "the upgrade is not finished: the settings that moved out of .env are not imported yet. Run ./openprocessor start first"
+                exit 1
+            fi
+            ;;
+    esac
+
     case "$command" in
         start)
             cmd_start "$@"

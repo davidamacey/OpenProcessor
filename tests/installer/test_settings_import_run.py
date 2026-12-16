@@ -25,11 +25,13 @@ MOVED = f'OP_SMTP_HOST=smtp.example.org\nOP_PASSWORD_SIGN_IN=false\nHF_TOKEN={TO
 NAMES = ('OP_SMTP_HOST', 'OP_PASSWORD_SIGN_IN', 'HF_TOKEN')
 
 
-def _v070_install(shimmed: Shimmed) -> Path:
-    """A finished install whose ``.env`` then holds the three names 0.7.0 read from it."""
-    first = install(shimmed)
+def _v070_install(shimmed: Shimmed, tiers: str = 'core', **env: str) -> Path:
+    """A finished install whose ``.env`` then holds the three names 0.7.0 read from it (and, for a gated
+    tier, no token file: 0.7.0 kept the token in ``.env``)."""
+    first = install(shimmed, '--skip-models', tiers=tiers, **env)
     assert first.returncode == 0, first.stderr[-2000:]
     inst = shimmed.root / 'inst'
+    (inst / 'secrets' / 'huggingface' / 'token').write_text('')
     (inst / '.env').write_text((inst / '.env').read_text() + MOVED)
     shimmed.log.write_text('')
     (shimmed.state / 'mutations.log').unlink(missing_ok=True)
@@ -63,7 +65,12 @@ def test_the_upgrade_imports_the_moved_values_before_the_services_start(shimmed:
     assert ' db-migrate ' in imp
     assert f'{inst}/.install/settings-import.env:/run/op-import/settings.env:ro' in imp
     assert imp.rstrip().endswith('/run/op-import/settings.env')
-    assert 'scripts.db.migrate upgrade' in imp, 'the importer needs the migrated schema'
+    assert 'scripts.db.migrate upgrade && python -m scripts.db.migrate check' in imp, (
+        'the schema must be migrated'
+    )
+    assert 'settings_import --strict ' in imp, (
+        'a name with no handler must keep the file, not drop it'
+    )
     assert not (inst / '.install' / 'settings-import.env').exists()
     assert (inst / '.env.pre-0.8.0').is_file()
 
@@ -78,7 +85,8 @@ def test_no_value_reaches_an_argument_or_the_console(shimmed: Shimmed) -> None:
 
 
 def test_the_importer_runs_as_the_owner_of_the_file_it_reads(shimmed: Shimmed) -> None:
-    """The file is mode 600; a `db-migrate` container that runs as another user could not read it."""
+    """The file is mode 600; a `db-migrate` container that runs as another user could not read it. The test runs
+    as the file's owner itself (it cannot chown), so it pins the `--user` argument, not a different owner."""
     _v070_install(shimmed)
     assert install(shimmed, '--yes').returncode == 0
     (imp,) = _import_calls(shimmed)
@@ -109,6 +117,7 @@ def test_a_failed_import_stops_the_upgrade_and_a_rerun_imports_again(shimmed: Sh
     assert not any(' up -d --remove-orphans' in c for c in shimmed.mutating_docker_calls())
     imp_file = inst / '.install' / 'settings-import.env'
     assert imp_file.is_file(), 'the values stay until they are imported'
+    assert stat.S_IMODE(imp_file.stat().st_mode) == 0o600
     assert not set(NAMES) & _keys(inst)
     assert (inst / '.env.pre-0.8.0').is_file()
     (shimmed.state / 'settings_import_fail').unlink()
@@ -138,3 +147,58 @@ def test_start_after_a_no_start_upgrade_imports_before_it_starts(shimmed: Shimme
     (imp,) = _import_calls(shimmed)
     assert calls.index(imp) < next(i for i, c in enumerate(calls) if ' up -d --remove-orphans' in c)
     assert not (inst / '.install' / 'settings-import.env').exists()
+
+
+def _segmenter_v070(shimmed: Shimmed) -> Path:
+    token = shimmed.root / 'first_token'
+    token.write_text('hf_firstInstallToken\n')
+    token.chmod(0o600)
+    return _v070_install(shimmed, tiers='segmenter', HF_TOKEN_FILE=str(token))
+
+
+def test_a_segmenter_upgrade_reuses_the_token_moved_out_of_env(shimmed: Shimmed) -> None:
+    """The gated tier asks for a token; the one 0.7.0 kept in `.env` is moved to its file first and is reused."""
+    inst = _segmenter_v070(shimmed)
+    done = install(shimmed, '--yes', '--skip-models', tiers='segmenter')
+    assert done.returncode == 0, done.stderr[-3000:]
+    assert (inst / 'secrets' / 'huggingface' / 'token').read_text() == TOKEN
+
+
+def test_a_dry_run_of_a_segmenter_upgrade_counts_the_token_still_in_env(shimmed: Shimmed) -> None:
+    """A dry run moves nothing, so the token is still a line of `.env`; it is a token the upgrade has."""
+    inst = _segmenter_v070(shimmed)
+    before = (inst / '.env').read_text()
+    done = dry(shimmed, '--skip-models', tiers='segmenter')
+    assert done.returncode == 0, done.stderr[-3000:]
+    assert (inst / '.env').read_text() == before
+    assert TOKEN not in done.stdout + done.stderr
+
+
+def test_reset_hf_token_replaces_the_stored_file(shimmed: Shimmed) -> None:
+    inst = _segmenter_v070(shimmed)
+    fresh = shimmed.root / 'fresh_token'
+    fresh.write_text('hf_freshReplacement\n')
+    fresh.chmod(0o600)
+    done = install(
+        shimmed,
+        '--yes',
+        '--skip-models',
+        '--reset-hf-token',
+        tiers='segmenter',
+        HF_TOKEN_FILE=str(fresh),
+    )
+    assert done.returncode == 0, done.stderr[-3000:]
+    stored = inst / 'secrets' / 'huggingface' / 'token'
+    assert stored.read_text() == 'hf_freshReplacement'
+    assert stat.S_IMODE(stored.stat().st_mode) == 0o600
+
+
+def test_every_other_command_waits_for_the_pending_import(shimmed: Shimmed) -> None:
+    """After a --no-start upgrade only `start` imports; a command that brings the app up would start it on
+    defaults (password sign-in back on for an SSO-only install), so it is refused until `start` ran."""
+    inst = _v070_install(shimmed)
+    assert install(shimmed, '--yes', '--no-start').returncode == 0
+    refused = cli(shimmed, inst, 'quarantine', 'on')
+    assert refused.returncode != 0
+    assert './openprocessor start' in refused.stdout + refused.stderr
+    assert (inst / '.install' / 'settings-import.env').is_file()
