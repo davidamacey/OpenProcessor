@@ -158,6 +158,26 @@ tier_install_trt() {
     junit_steps
 }
 
+# The wheel example (scripts/examples/wheel_example_live.py) on the fresh install. The install is made with the small footprint
+# and no --tiers (core,cropwright), so the first step is a second installer run that adds the tiers the example needs (a second
+# run keeps the data, INSTALLATION.md "Library, projects, or both") and mounts the COCO folder at /data/source. The segmenter's
+# HuggingFace token reaches the installer as HF_TOKEN_FILE; this file never reads it. The evaluator (bake-off) is on demand.
+tier_example_wheel() {
+    local coco token script
+    coco=$(input_value OP_EXAMPLE_COCO_CARS_DIR)
+    token=$(input_value OP_EXAMPLE_HF_TOKEN_FILE)
+    stepn add-tiers 14400 env "OP_IMAGE_REPO=$LOCAL_REPO" "HF_TOKEN_FILE=$token" "$OUT/release/setup-openprocessor.sh" --unattended \
+        --dir "$(INST_DIR fresh)" --project op-r3-inst --port-base "$INST_BASE" --executor rust --layout home --footprint small \
+        --tiers core,cropwright,render,curation,segmenter,trainer --source-root "$coco" --gpu-plan "engine=$INST_GPU" \
+        --release-dir "$OUT/release" --version "v$(< "$ROOT/VERSION")" --image-tag "$ROUND_IMAGE_TAG"
+    stepn health 900 curl -fsS --max-time 60 --retry 10 --retry-delay 20 --retry-connrefused "$(inst_url)/health"
+    stepn evaluator 900 "$(INST_DIR fresh)/openprocessor" curation up curation-evaluator
+    script=$(with_key op-r3-inst "$PY" scripts/examples/wheel_example_live.py --api "$(inst_url)" --project wheels \
+        --data-dir "$coco" --container-dir /data/source --gpu "$INST_GPU" --results "$OUT/wheel-example.json")
+    step_sh wheel-example 1800 "$script"
+    junit_steps
+}
+
 # The browser tiers against the fresh install's Cropwright, with the e2e venv scripts/run-e2e.mjs makes.
 _fe_live() {
     local tier=$1 expr=$2 junit=$3
@@ -225,7 +245,7 @@ _inst_stage_prepare() { _release_bundle; }
 # Which installs this round needs, and a bundle for them; each stage keeps an install that is up already.
 track_inst() {
     local any=0 t
-    for t in py-differential acceptance acceptance-upgrade install-trt fe-live fe-live-writes fe-passkeys fe-ui-acceptance; do
+    for t in py-differential acceptance acceptance-upgrade example-wheel install-trt fe-live fe-live-writes fe-passkeys fe-ui-acceptance; do
         tier_selected "$t" && any=1
     done
     ((any == 1)) || return 0
@@ -245,5 +265,6 @@ track_inst() {
     tier_run fe-passkeys
     tier_run fe-ui-acceptance
     tier_run acceptance-upgrade
+    tier_run example-wheel
     tier_run install-trt
 }
