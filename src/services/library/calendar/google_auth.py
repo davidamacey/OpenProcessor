@@ -33,7 +33,7 @@ from src.config.library_secrets import redirect_uri as loopback_redirect_uri
 from src.core.logging import get_logger
 from src.core.request_origin import current_origin
 from src.services.library.calendar import google_api, grants
-from src.services.library.calendar.secrets import (
+from src.services.library.calendar.client_keys import (
     GoogleClient,
     GoogleClientError,
     read_google_client,

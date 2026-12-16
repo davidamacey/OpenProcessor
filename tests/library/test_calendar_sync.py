@@ -22,7 +22,7 @@ from _calendar_sync_fakes import USAGE_LIMIT, FakeCtx, SyncRepo, SyncWorld, page
 from cryptography.fernet import Fernet
 from tenacity import wait_none
 
-from src.services.library.calendar import google_sync, secrets as calendar_secrets, sync_common
+from src.services.library.calendar import client_keys as calendar_keys, google_sync, sync_common
 from src.tasks.runtime.context import JobResult
 from tests._fake_args import present
 
@@ -57,7 +57,7 @@ class Setup:
         self.keep_description = False
         self.matched: list[tuple[int, list[str]]] = []
         self.account = repo.put_account(ANNA)
-        sealed = calendar_secrets.seal(REFRESH_TOKEN)
+        sealed = calendar_keys.seal(REFRESH_TOKEN)
         repo.secrets[self.account.account_key] = (sealed.ciphertext, sealed.key_id)
         self.anna = repo.add_source(self.account.account_key, ANNA, time_zone='Europe/Lisbon')
         self.family = repo.add_source(self.account.account_key, FAMILY, enabled=True)

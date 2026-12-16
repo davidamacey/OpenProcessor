@@ -40,7 +40,7 @@ if TYPE_CHECKING:
 
     from google.auth.transport import Response
 
-    from src.services.library.calendar.secrets import GoogleClient
+    from src.services.library.calendar.client_keys import GoogleClient
 
 SCOPE_CALENDAR_LIST: Final = 'https://www.googleapis.com/auth/calendar.calendarlist.readonly'
 SCOPE_EVENTS: Final = 'https://www.googleapis.com/auth/calendar.events.readonly'

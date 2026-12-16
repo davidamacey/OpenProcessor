@@ -32,10 +32,10 @@ from src.schemas.curation.library_calendar import (
     OAuthStart,
 )
 from src.services.library.calendar import (
+    client_keys as calendar_keys,
     google_api,
     google_auth,
     grants,
-    secrets as calendar_secrets,
 )
 from src.services.rejections import rejection
 
@@ -95,7 +95,7 @@ async def list_accounts(session: AsyncSession, project: uuid.UUID) -> CalendarAc
         rows = await repo.list_accounts(session, project)
     return CalendarAccounts(
         accounts=[to_wire(r) for r in rows],
-        google_client_configured=await asyncio.to_thread(calendar_secrets.google_client_configured),
+        google_client_configured=await asyncio.to_thread(calendar_keys.google_client_configured),
         labels=CalendarLabels(
             providers=dict(PROVIDER_LABELS),
             states=dict(STATE_LABELS),
@@ -108,8 +108,8 @@ async def list_accounts(session: AsyncSession, project: uuid.UUID) -> CalendarAc
 async def _require_token_key() -> None:
     """Fail before Google is called when the key that would seal the token cannot be used."""
     try:
-        await asyncio.to_thread(calendar_secrets.load_keys)
-    except calendar_secrets.TokenKeyError as exc:
+        await asyncio.to_thread(calendar_keys.load_keys)
+    except calendar_keys.TokenKeyError as exc:
         raise rejection(503, 'calendar_secrets_unavailable', str(exc)) from None
 
 
@@ -147,9 +147,7 @@ def _identity(calendars: list[RemoteCalendar]) -> str:
     return calendars[0].title if calendars else DEFAULT_ACCOUNT_NAME
 
 
-def _list_calendars(
-    client: calendar_secrets.GoogleClient, refresh_token: str
-) -> list[RemoteCalendar]:
+def _list_calendars(client: calendar_keys.GoogleClient, refresh_token: str) -> list[RemoteCalendar]:
     api = google_api.GoogleApi(client, refresh_token)
     try:
         return api.list_calendars()
@@ -190,7 +188,7 @@ async def complete_google(
 async def _store_grant(
     session: AsyncSession,
     project: uuid.UUID,
-    client: calendar_secrets.GoogleClient,
+    client: calendar_keys.GoogleClient,
     grant: google_api.TokenGrant,
     reconnect_id: str | None,
 ) -> CalendarAccount:
@@ -202,7 +200,7 @@ async def _store_grant(
             502, 'oauth_exchange_failed', 'Google signed you in but would not list your calendars'
         ) from None
     name = _identity(calendars)
-    sealed = await asyncio.to_thread(calendar_secrets.seal, grant.refresh_token)
+    sealed = await asyncio.to_thread(calendar_keys.seal, grant.refresh_token)
     scopes = sorted(grant.scopes)
     async with project_tx(session, project):
         if reconnect_id is None:
@@ -257,8 +255,8 @@ async def _revoke_at_google(ciphertext: bytes | None, row: repo.AccountRow) -> b
     if ciphertext is None or row.provider != 'google':
         return False
     try:
-        token = await asyncio.to_thread(calendar_secrets.unseal, ciphertext)
-    except (calendar_secrets.TokenKeyError, calendar_secrets.UnreadableSecretError):
+        token = await asyncio.to_thread(calendar_keys.unseal, ciphertext)
+    except (calendar_keys.TokenKeyError, calendar_keys.UnreadableSecretError):
         return False
     return await grants.revoke_unless_held(row.provider_subject, token, account_key=row.account_key)
 

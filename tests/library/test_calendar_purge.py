@@ -45,7 +45,7 @@ from cryptography.fernet import Fernet
 from src.core.exceptions import RequestRejectedError
 from src.db.repos import library_calendar
 from src.schemas.curation.library_today import SmartAlbumPhotosRequest
-from src.services.library.calendar import accounts, albums, secrets as calendar_secrets
+from src.services.library.calendar import accounts, albums, client_keys as calendar_keys
 
 
 class Setup:
@@ -54,7 +54,7 @@ class Setup:
         self.tx_open_at_google: list[bool] = []
         google.on_call = lambda _c: self.tx_open_at_google.append(tx.open)
         self.account = repo.put_account()
-        sealed = calendar_secrets.seal(REFRESH_TOKEN)
+        sealed = calendar_keys.seal(REFRESH_TOKEN)
         repo.secrets[self.account.account_key] = (sealed.ciphertext, sealed.key_id)
         repo.scopes[self.account.account_key] = ['calendar.events.readonly']
         repo.sources[self.account.account_key] = {'anna@example.org': object()}

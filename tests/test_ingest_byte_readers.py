@@ -82,7 +82,7 @@ BYTE_READER_MODULES: dict[str, str] = {
     'src/routers/search/image_text.py': 'client_bytes',
     'src/routers/search/objects.py': 'client_bytes',
     'src/services/curation/export_support.py': 'not_a_picture_read',
-    'src/services/library/calendar/secrets.py': 'not_a_picture_read',
+    'src/services/library/calendar/client_keys.py': 'not_a_picture_read',
     'src/services/library/metadata/scan.py': 'not_a_picture_read',
     'src/services/models/model_folder.py': 'not_a_picture_read',
     'src/services/training/preflight_scan.py': 'not_a_picture_read',
