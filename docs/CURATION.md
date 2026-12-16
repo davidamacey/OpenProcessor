@@ -2467,10 +2467,9 @@ Cropwright, or any frontend that consumes `/curation`, needs `API_UPSTREAM`
 
 ## Environment variables
 
-All curation `OP_*` variables are optional. The authoritative list with defaults is
-[`../env.template`](../env.template). Reference tables:
-[Basic](../docs-site/docs/configuration/basic.mdx) and
-[Advanced](../docs-site/docs/configuration/advanced.mdx) configuration. Names
+All curation `OP_*` variables are optional. The authoritative list with defaults is the
+[environment reference](../docs-site/docs/configuration/environment-reference.mdx); `env.template` is the short starter; the
+[basic page](../docs-site/docs/configuration/basic.mdx) explains it. Names
 come from the project, not from the environment. Profiles, packs, VLM endpoints and
 settings live in the config store and change at runtime.
 

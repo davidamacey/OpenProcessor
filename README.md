@@ -440,10 +440,9 @@ Monitoring is opt in (`make up-monitoring` or `--with-monitoring`).
 
 ## Configuration, testing and benchmarking
 
-Every setting is in `.env` (template: [`env.template`](env.template), with a
-"Curation quick-config" block). Reference:
+Every setting is in `.env` (the short starter: [`env.template`](env.template)). Reference:
 [Configuration (basic)](docs-site/docs/configuration/basic.mdx) and
-[(advanced)](docs-site/docs/configuration/advanced.mdx). Tests and dev setup:
+[(environment reference)](docs-site/docs/configuration/environment-reference.mdx). Tests and dev setup:
 [CONTRIBUTING.md](CONTRIBUTING.md). Benchmarks:
 [docs/PERFORMANCE.md](docs/PERFORMANCE.md#benchmarking).
 

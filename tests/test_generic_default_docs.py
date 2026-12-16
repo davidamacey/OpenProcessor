@@ -15,7 +15,6 @@ FILES = [
     'docs-site/docs/getting-started/quick-start.mdx',
     'docs-site/docs/guides/use-your-own-domain.mdx',
     'docs-site/docs/configuration/basic.mdx',
-    'docs-site/docs/configuration/advanced.mdx',
 ]
 # An assignment of the class-id filter to a value, active or commented out,
 # e.g. ``OP_INGEST_PRIMARY_CLASS_IDS=2,3,5,7``.
