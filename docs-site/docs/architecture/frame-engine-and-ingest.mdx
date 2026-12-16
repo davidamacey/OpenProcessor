@@ -179,8 +179,8 @@ choice runs (`detect`, `embed_crops`, `embed_frame`, and for a library `faces` w
 - The plate pass (`library_plate_text`) does nothing while `detect` is off, and never lists a photo stored with
   `detect` off: a "no vehicle" it never looked for is not stored.
 
-The built-in `core` library is a library like any other: its recipe comes from its own choice, and the `enable_*`
-and `detect_near_duplicates` options of the core routes only narrow it for the request.
+The built-in `core` library is a library like any other: its recipe comes from its own choice, and the `stages`
+object of the core routes (the same one the curation upload takes) only narrows it for the request.
 
 ## The ingest flow
 

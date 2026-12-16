@@ -1,9 +1,9 @@
-//! The core dialect of the receiver: `POST /ingest` and `POST /ingest/batch` (and their `/v1`
-//! twins), the inference API's stored routes. The bytes take the same path as every upload; only
-//! the form (the file field `image` of the single route, the client's ids, the `enable_*`
-//! switches) and the answer (`IngestResponse`, `BatchIngestResponse`) differ. The switches travel
-//! to Python as [`CoreOptions`]; the answer is built here from Python's per-photo results
-//! ([`CoreBatch`]).
+//! The core dialect of the receiver: `POST /ingest` and `POST /ingest/batch`, the inference API's
+//! stored routes. The bytes take the same path as every upload; only the form (the file field
+//! `image` of the single route, the client's ids, the curation form's `stages`) and the answer
+//! (`IngestResponse`, `BatchIngestResponse`) differ. What the form carries besides the photos
+//! travels to Python as [`CoreOptions`] and `stages`; the answer is built here from Python's
+//! per-photo results ([`CoreBatch`]).
 
 use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
@@ -31,36 +31,39 @@ pub enum Dialect {
     CoreBatch,
 }
 
-const SWITCHES: [&str; 6] = [
-    "skip_duplicates",
-    "detect_near_duplicates",
-    "enable_ocr",
-    "enable_detection",
-    "enable_faces",
-    "enable_clip",
-];
-const SINGLE_FIELDS: [&str; 9] = [
+const SINGLE_FIELDS: [&str; 5] = [
     "image_id",
     "image_path",
     "metadata",
-    SWITCHES[0],
-    SWITCHES[1],
-    SWITCHES[2],
-    SWITCHES[3],
-    SWITCHES[4],
-    SWITCHES[5],
+    "skip_duplicates",
+    "stages",
 ];
-const BATCH_FIELDS: [&str; 9] = [
-    "image_ids",
-    "image_paths",
-    "defer_heavy_ops",
-    SWITCHES[0],
-    SWITCHES[1],
-    SWITCHES[2],
-    SWITCHES[3],
-    SWITCHES[4],
-    SWITCHES[5],
+const BATCH_FIELDS: [&str; 4] = ["image_ids", "image_paths", "skip_duplicates", "stages"];
+
+/// The processing switches the core routes took before the request took a `stages` object (the
+/// one the curation upload takes), each with what replaces it. A form that still sends one is
+/// refused, naming the replacement.
+const REMOVED_SWITCHES: [(&str, &str); 6] = [
+    ("enable_detection", "stages.detect"),
+    ("enable_clip", "stages.embed_frame"),
+    ("enable_faces", "stages.faces"),
+    ("enable_ocr", "stages.ocr"),
+    ("detect_near_duplicates", "stages.near_duplicates"),
+    ("defer_heavy_ops", "stages.near_duplicates (false)"),
 ];
+
+/// The validation entry for a form field a core route does not take: a removed switch names what
+/// replaces it, any other field is `extra_forbidden`.
+#[must_use]
+pub fn unknown_field(name: &str) -> Value {
+    REMOVED_SWITCHES
+        .iter()
+        .find(|(removed, _)| *removed == name)
+        .map_or_else(
+            || super::refusal::extra_forbidden(name),
+            |(_, replacement)| super::refusal::removed_field(name, replacement),
+        )
+}
 
 impl Dialect {
     /// The name of the file field.
@@ -82,6 +85,14 @@ impl Dialect {
         }
     }
 
+    /// Whether a form part named `name` is one the route does not take. The core routes refuse it
+    /// (FastAPI ignored it, which hid a client's typo or a removed switch); the curation form
+    /// ignores what it does not know, as it always did.
+    #[must_use]
+    pub fn refuses_field(self, name: &str) -> bool {
+        self.is_core() && name != self.file_field() && !self.text_fields().contains(&name)
+    }
+
     /// Whether the route is one of the core routes.
     #[must_use]
     pub fn is_core(self) -> bool {
@@ -101,19 +112,6 @@ pub struct CoreOptions {
     pub metadata: Option<String>,
     /// `skip_duplicates`.
     pub skip_duplicates: bool,
-    /// `detect_near_duplicates`; `None` when the form did not carry it (the library's own choice
-    /// decides), so an explicit `true` can be told from an absent field.
-    pub detect_near_duplicates: Option<bool>,
-    /// `enable_ocr`; `None` when absent.
-    pub enable_ocr: Option<bool>,
-    /// `enable_detection`; `None` when absent.
-    pub enable_detection: Option<bool>,
-    /// `enable_faces`; `None` when absent.
-    pub enable_faces: Option<bool>,
-    /// `enable_clip`; `None` when absent.
-    pub enable_clip: Option<bool>,
-    /// `defer_heavy_ops` (batch route).
-    pub defer_heavy_ops: bool,
 }
 
 /// The text fields of a core form seen so far; a repeated field replaces the earlier one.
@@ -131,14 +129,14 @@ impl CoreForm {
         self.values.get(name).and_then(Value::as_str)
     }
 
-    /// A boolean field as FastAPI reads it; `None` when the form did not carry the field.
-    fn stated_flag(&self, name: &str) -> Result<Option<bool>, Refusal> {
+    /// A boolean field as FastAPI reads it, with its default for an absent one.
+    fn flag(&self, name: &str, default: bool) -> Result<bool, Refusal> {
         let Some(text) = self.text(name) else {
-            return Ok(None);
+            return Ok(default);
         };
         match text.trim().to_ascii_lowercase().as_str() {
-            "1" | "on" | "t" | "true" | "y" | "yes" => Ok(Some(true)),
-            "0" | "off" | "f" | "false" | "n" | "no" => Ok(Some(false)),
+            "1" | "on" | "t" | "true" | "y" | "yes" => Ok(true),
+            "0" | "off" | "f" | "false" | "n" | "no" => Ok(false),
             _ => Err(Refusal::Validation(vec![json!({
                 "type": "bool_parsing",
                 "loc": ["body", name],
@@ -146,11 +144,6 @@ impl CoreForm {
                 "input": text,
             })])),
         }
-    }
-
-    /// A boolean field with its default for an absent one.
-    fn flag(&self, name: &str, default: bool) -> Result<bool, Refusal> {
-        Ok(self.stated_flag(name)?.unwrap_or(default))
     }
 
     /// A JSON array of strings or nulls, one entry per image (`_json_list` of the Python route).
@@ -204,12 +197,6 @@ impl CoreForm {
                 .filter(|t| !t.is_empty())
                 .map(str::to_string),
             skip_duplicates: self.flag("skip_duplicates", true)?,
-            detect_near_duplicates: self.stated_flag("detect_near_duplicates")?,
-            enable_ocr: self.stated_flag("enable_ocr")?,
-            enable_detection: self.stated_flag("enable_detection")?,
-            enable_faces: self.stated_flag("enable_faces")?,
-            enable_clip: self.stated_flag("enable_clip")?,
-            defer_heavy_ops: self.flag("defer_heavy_ops", false)?,
         })
     }
 
@@ -469,7 +456,6 @@ fn or_null(items: Vec<Value>) -> Value {
 pub fn batch_answer(
     early: &[IngestImageResponse],
     core: Option<&CoreBatch>,
-    defer_heavy_ops: bool,
     ms: f64,
 ) -> Result<CoreAnswer, Refusal> {
     let refused: Vec<&IngestImageResponse> = early
@@ -539,7 +525,6 @@ pub fn batch_answer(
             "ocr": ocr,
         },
         "near_duplicates": near.len(),
-        "deferred_ops": if defer_heavy_ops { processed } else { 0 },
         "duplicate_details": or_null(duplicates),
         "error_details": or_null(errors),
         "near_duplicate_candidates": or_null(near),

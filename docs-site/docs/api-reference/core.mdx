@@ -80,11 +80,24 @@ curl -X POST "http://localhost:4603/search/text?text=sunset+beach&top_k=10"
 
 | Method | Path | Inputs | Purpose |
 |---|---|---|---|
-| POST | `/ingest` | `image`; form `image_id`, `image_path`, `metadata`, `skip_duplicates`, `detect_near_duplicates`, `enable_ocr`, `enable_detection`, `enable_faces`, `enable_clip` | Run every enabled model and index the results |
-| POST | `/ingest/batch` | `images` (up to 64); form `image_ids`, `image_paths`, same toggles, `defer_heavy_ops` | Batch ingest |
-| POST | `/ingest/directory` | query `directory`, `recursive`, `max_images`, `batch_size`, same toggles | Ingest a server-side directory |
+| POST | `/ingest` | `image`; form `image_id`, `image_path`, `metadata`, `skip_duplicates`, `stages` | Run every enabled model and index the results |
+| POST | `/ingest/batch` | `images` (up to 64); form `image_ids`, `image_paths`, `skip_duplicates`, `stages` | Batch ingest |
+| POST | `/ingest/directory` | query `directory`, `recursive`, `max_images`, `batch_size`; JSON body `stages` | Ingest a server-side directory |
 | POST | `/analyze` | `image`; `include_embedding`, `include_face_embeddings`, `enable_ocr`, `confidence`, `face_confidence` | Detection + faces + CLIP + OCR in one call, no indexing |
 | POST | `/analyze/batch` | `images`; `include_full_results`, ... | Batch analysis |
+
+The three ingest routes take the processing choice of the request as one `stages` object, the same one the
+curation upload takes: `{"ocr": false, "near_duplicates": false}` skips those stages (and the stages that need
+them) for this request, `true` or a missing key leaves the library's choice alone, and `true` for a stage the choice
+has off answers 422 `stage_not_in_choice`. On the two upload routes it is a form field holding the JSON object; on
+`/ingest/directory` it is the JSON body. The switches the routes took before (`enable_detection`, `enable_clip`,
+`enable_faces`, `enable_ocr`, `detect_near_duplicates`, `defer_heavy_ops`) were removed in 0.8.0 and answer 422 naming
+the `stages` key that replaces each; so does any other form field the upload routes do not know. The `/v1`
+copies of `/ingest` and `/ingest/batch` were removed.
+
+```bash
+curl -X POST http://localhost:4603/ingest -F image=@photo.jpg -F 'stages={"ocr": false}'
+```
 
 ## OCR
 

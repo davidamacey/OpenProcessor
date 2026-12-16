@@ -1,0 +1,7 @@
+# Lane v8-plans-ingest (F19b): the core ingest routes take the `stages` object and the Rust front's /v1 ingest twins are gone; the tests of the removed switches moved to the same behaviour under the new wire.
+tests/routers/test_ingest_directory.py::test_a_switch_that_is_off_skips_its_stage_for_the_run	python: tests/curation/test_ingest_stage_override.py::test_a_core_upload_carries_its_stages_beside_its_options
+tests/routers/test_ingest_directory.py::test_a_switch_the_query_leaves_out_says_nothing	python: tests/routers/test_ingest_directory.py::test_the_body_takes_the_same_stages_object_as_the_curation_routes
+tests/test_core_ingest_adapter.py::test_defer_heavy_ops_drops_only_the_candidate_lookup	python: tests/test_core_ingest_adapter.py::test_near_duplicates_false_drops_only_the_candidate_lookup
+tests/test_core_ingest_adapter.py::test_clip_off_takes_the_candidate_lookup_with_it	python: tests/test_core_ingest_adapter.py::test_no_frame_vector_takes_the_candidate_lookup_with_it
+tests/test_core_ingest_adapter.py::test_a_request_with_every_switch_off_still_stores_signals	python: tests/test_core_ingest_adapter.py::test_a_request_with_every_stage_off_still_stores_signals
+tests/curation/test_ingest_stage_override.py::test_a_core_switch_the_form_left_out_says_nothing_and_an_explicit_one_speaks	python: tests/test_core_ingest_adapter.py::test_a_removed_switch_is_not_a_field_of_the_core_options

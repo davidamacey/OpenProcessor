@@ -92,11 +92,11 @@ class UploadedPhoto(BaseModel):
 
 
 class CoreOptions(BaseModel):
-    """What the core ``/ingest`` routes send besides the photos: the client's ids and the request's
-    switches, exactly as the form carried them (``image_ids`` has one entry per image of the form).
-    The front fills it only for the core dialect; a call without it is a workspace upload. A switch the form did
-    not carry is ``None``: the library's own processing choice decides; ``False`` skips the stage for this
-    request; ``True`` is refused (422 ``processing_invalid``, ``stage_not_in_choice``) for a stage the choice has off."""
+    """What the core ``/ingest`` routes send besides the photos: the client's ids, paths and metadata, exactly as
+    the form carried them (``image_ids`` has one entry per image of the form). The front fills it only for the core
+    dialect; a call without it is a workspace upload. The request's processing choice is the call's ``stages``, as
+    for a workspace upload: a stage it turns off is skipped for this request; one it turns on is refused (422
+    ``processing_invalid``, ``stage_not_in_choice``) for a stage the library's choice has off."""
 
     model_config = ConfigDict(extra='forbid')
 
@@ -104,12 +104,6 @@ class CoreOptions(BaseModel):
     image_paths: list[str | None] = Field(default_factory=list)
     metadata: str | None = None
     skip_duplicates: bool = True
-    detect_near_duplicates: bool | None = None
-    enable_ocr: bool | None = None
-    enable_detection: bool | None = None
-    enable_faces: bool | None = None
-    enable_clip: bool | None = None
-    defer_heavy_ops: bool = False
 
 
 class UploadedRequest(BaseModel):
