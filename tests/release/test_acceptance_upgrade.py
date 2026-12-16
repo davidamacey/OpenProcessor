@@ -188,13 +188,13 @@ def _routes(inst: Path, **flaws: Any) -> dict:
         if not upgraded():
             return 404, {'detail': 'nf'}
         plate_text = not flaws.get('region')
-        return 200, {'name': 'deployment-default', 'body': {'plate_text': plate_text}}
+        return 200, {'name': 'region', 'body': {'plate_text': plate_text}}
 
     def active_region_profile(_payload: str):
-        name = 'deployment-default' if upgraded() and not flaws.get('region') else None
+        name = 'region' if upgraded() and not flaws.get('region') else None
         return 200, {'active': {'name': name} if name else None}
 
-    routes[('GET', f'{L}/region_profiles/deployment-default')] = (200, region_profile)
+    routes[('GET', f'{L}/region_profiles/region')] = (200, region_profile)
     routes[('GET', f'{L}/region_profiles/active')] = (200, active_region_profile)
     routes[('POST', f'{L}/ingest/upload')] = (200, upload)
     routes[('GET', f'{L}/ingest/status')] = (200, lambda _p: (200, {'total': life['total']}))
@@ -460,7 +460,7 @@ def test_the_old_install_is_seeded_before_the_upgrade_and_only_the_given_project
         ({'plates': True}, 'plate reads were redone'),
         ({'share': True}, 'share link'),
         ({'device': True}, 'is not listed after the upgrade'),
-        ({'region': True}, 'was not carried into the region profile deployment-default'),
+        ({'region': True}, 'was not carried into the region profile region'),
     ],
 )
 def test_each_lost_thing_fails_its_own_check_with_a_sentence(fake, world, flaw, fragment) -> None:
