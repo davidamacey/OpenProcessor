@@ -107,14 +107,11 @@ def sso(world: World, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterat
     secret = tmp_path / 'client_secret'
     secret.write_text(CLIENT_SECRET, encoding='utf-8')
     for name, value in {
-        'OP_OIDC_ISSUER': ISSUER,
-        'OP_OIDC_CLIENT_ID': CLIENT_ID,
         'OP_OIDC_CLIENT_SECRET_FILE': str(secret),
         'OP_PUBLIC_URL': 'https://photos.example.test:5184',
     }.items():
         monkeypatch.setenv(name, value)
-    for name in ('OP_OIDC_ROLE_CLAIM', 'OP_OIDC_QUOTA_CLAIM', 'OP_OIDC_AUTO_CREATE'):
-        monkeypatch.delenv(name, raising=False)
+    world.sign_in_is(oidc_issuer=ISSUER, oidc_client_id=CLIENT_ID)
     account_settings.cache_clear()
     oidc_provider.clear_cache()
     state = install_oidc(world, monkeypatch)
@@ -183,8 +180,7 @@ def test_a_return_to_that_is_not_a_relative_path_becomes_the_root(sso: Sso, retu
 def test_start_with_single_sign_on_off_goes_to_the_sign_in_page_with_the_reason(
     sso: Sso, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.delenv('OP_OIDC_ISSUER')
-    account_settings.cache_clear()
+    sso.world.sign_in_is(oidc_issuer=None)
     reply, _ = sso.begin()
     assert reply.status_code == 303
     assert reply.headers['location'] == '/login?error=oidc_not_configured'
@@ -415,8 +411,7 @@ def test_auto_create_off_refuses_a_stranger_and_still_signs_in_a_linked_person(
     sso: Sso, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     sso.sign_in(subject='fay')
-    monkeypatch.setenv('OP_OIDC_AUTO_CREATE', 'false')
-    account_settings.cache_clear()
+    sso.world.sign_in_is(oidc_auto_create=False)
     assert _error(sso.sign_in(subject='stranger')) == 'oidc_account_not_linked'
     assert sso.sign_in(subject='fay').status_code == 303
     assert len(sso.world.users) == 1
@@ -459,15 +454,8 @@ def test_start_is_limited_per_address(sso: Sso) -> None:
 # --- the provider's role and quota claims ----------------------------------------------------
 
 
-def _claims_on(
-    monkeypatch: pytest.MonkeyPatch, *, role: str | None = 'groups', quota: str | None = None
-) -> None:
-    for name, value in (('OP_OIDC_ROLE_CLAIM', role), ('OP_OIDC_QUOTA_CLAIM', quota)):
-        if value is None:
-            monkeypatch.delenv(name, raising=False)
-        else:
-            monkeypatch.setenv(name, value)
-    account_settings.cache_clear()
+def _claims_on(sso: Sso, *, role: str | None = 'groups', quota: str | None = None) -> None:
+    sso.world.sign_in_is(oidc_role_claim=role, oidc_quota_claim=quota)
 
 
 def _only_person(sso: Sso) -> UserRecord:
@@ -481,7 +469,7 @@ ADMIN_GROUP = 'openprocessor-admin'
 def test_the_role_claim_makes_a_person_in_the_admin_group_an_administrator(
     sso: Sso, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    _claims_on(monkeypatch)
+    _claims_on(sso)
     assert sso.sign_in(subject='ann', claims={'groups': ['family', ADMIN_GROUP]}).status_code == 303
     assert _only_person(sso).role == 'admin'
     assert sso.world.kinds() == [
@@ -498,7 +486,7 @@ def test_the_role_claim_makes_a_person_in_the_admin_group_an_administrator(
 def test_the_role_claim_demotes_a_person_who_left_the_admin_group(
     sso: Sso, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    _claims_on(monkeypatch)
+    _claims_on(sso)
     sso.sign_in(subject='ann', claims={'groups': [ADMIN_GROUP]})
     assert _only_person(sso).role == 'admin'
     sso.sign_in(subject='ann', claims={'groups': ['family']})
@@ -513,7 +501,7 @@ def test_a_token_without_the_role_claim_falls_to_the_default_role(
 ) -> None:
     """Dex omits ``groups`` for a person in none: with a role mapping configured that is the empty set,
     so a person removed from every provider group is demoted (fail closed)."""
-    _claims_on(monkeypatch)
+    _claims_on(sso)
     sso.sign_in(subject='ann', claims={'groups': [ADMIN_GROUP]})
     sso.sign_in(subject='ann')
     assert _only_person(sso).role == 'user'
@@ -523,7 +511,7 @@ def test_a_token_without_the_role_claim_falls_to_the_default_role(
 def test_a_new_person_without_the_role_claim_is_a_user_when_a_mapping_is_configured(
     sso: Sso, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    _claims_on(monkeypatch)
+    _claims_on(sso)
     sso.sign_in(subject='ann')
     assert _only_person(sso).role == 'user'
 
@@ -571,9 +559,8 @@ def test_without_a_configured_role_claim_the_admin_group_promotes_nobody(sso: Ss
 def test_the_claim_name_and_the_admin_group_are_settings(
     sso: Sso, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    _claims_on(monkeypatch, role='roles')
-    monkeypatch.setenv('OP_OIDC_ADMIN_GROUP', 'photo-admins')
-    account_settings.cache_clear()
+    _claims_on(sso, role='roles')
+    sso.world.sign_in_is(oidc_admin_group='photo-admins')
     sso.sign_in(subject='ann', claims={'groups': [ADMIN_GROUP], 'roles': ['photo-admins']})
     assert _only_person(sso).role == 'admin'
 
@@ -582,14 +569,14 @@ def test_the_claim_name_and_the_admin_group_are_settings(
 def test_a_role_claim_that_is_not_a_list_of_groups_changes_nothing(
     sso: Sso, monkeypatch: pytest.MonkeyPatch, value: Any
 ) -> None:
-    _claims_on(monkeypatch)
+    _claims_on(sso)
     sso.sign_in(subject='ann', claims={'groups': [ADMIN_GROUP]})
     sso.sign_in(subject='ann', claims={'groups': value})
     assert _only_person(sso).role == 'admin'
 
 
 def test_the_role_claim_never_touches_the_owner(sso: Sso, monkeypatch: pytest.MonkeyPatch) -> None:
-    _claims_on(monkeypatch)
+    _claims_on(sso)
     owner = sso.world.add_user(
         email='owner@example.test', is_owner=True, role='admin', password_hash=None
     )
@@ -603,7 +590,7 @@ def test_the_role_claim_never_touches_the_owner(sso: Sso, monkeypatch: pytest.Mo
 def test_the_quota_claim_sets_the_limit_in_bytes_from_gibibytes(
     sso: Sso, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    _claims_on(monkeypatch, role=None, quota='quota_gib')
+    _claims_on(sso, role=None, quota='quota_gib')
     sso.sign_in(subject='ann', claims={'quota_gib': 5})
     key = _only_person(sso).user_key
     assert sso.state.extra.quotas[key] == 5 * 1024**3
@@ -616,7 +603,7 @@ def test_the_quota_claim_sets_the_limit_in_bytes_from_gibibytes(
 def test_a_quota_claim_that_has_not_changed_writes_nothing(
     sso: Sso, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    _claims_on(monkeypatch, role=None, quota='quota_gib')
+    _claims_on(sso, role=None, quota='quota_gib')
     sso.sign_in(subject='ann', claims={'quota_gib': 5})
     before = list(sso.world.kinds())
     sso.sign_in(subject='ann', claims={'quota_gib': 5})
@@ -627,7 +614,7 @@ def test_a_quota_claim_that_has_not_changed_writes_nothing(
 def test_a_quota_claim_that_is_not_a_sensible_size_changes_nothing(
     sso: Sso, monkeypatch: pytest.MonkeyPatch, value: Any
 ) -> None:
-    _claims_on(monkeypatch, role=None, quota='quota_gib')
+    _claims_on(sso, role=None, quota='quota_gib')
     sso.sign_in(subject='ann', claims={'quota_gib': 5})
     key = _only_person(sso).user_key
     assert sso.sign_in(subject='ann', claims={'quota_gib': value}).status_code == 303
@@ -637,14 +624,14 @@ def test_a_quota_claim_that_is_not_a_sensible_size_changes_nothing(
 def test_a_token_without_the_quota_claim_leaves_the_limit_alone(
     sso: Sso, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    _claims_on(monkeypatch, role=None, quota='quota_gib')
+    _claims_on(sso, role=None, quota='quota_gib')
     sso.sign_in(subject='ann', claims={'quota_gib': 5})
     sso.sign_in(subject='ann')
     assert sso.state.extra.quotas[_only_person(sso).user_key] == 5 * 1024**3
 
 
 def test_a_refused_sign_in_applies_no_claims(sso: Sso, monkeypatch: pytest.MonkeyPatch) -> None:
-    _claims_on(monkeypatch, quota='quota_gib')
+    _claims_on(sso, quota='quota_gib')
     sso.sign_in(subject='ann')
     key = _only_person(sso).user_key
     sso.world.users[key] = replace(sso.world.users[key], state='disabled')
@@ -657,7 +644,7 @@ def test_a_refused_sign_in_applies_no_claims(sso: Sso, monkeypatch: pytest.Monke
 def test_a_role_claim_that_is_one_string_counts_as_a_list_of_one(
     sso: Sso, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    _claims_on(monkeypatch)
+    _claims_on(sso)
     sso.sign_in(subject='ann', claims={'groups': ADMIN_GROUP})
     assert _only_person(sso).role == 'admin'
 
@@ -837,3 +824,37 @@ def test_a_provider_that_is_down_at_sign_out_still_signs_the_person_out(
     assert out.status_code == 200
     assert out.json()['end_session_url'] is None
     assert sso.world.sessions[1]['revoked_at'] is not None
+
+
+# --- the provider follows the server settings -------------------------------------------------
+
+
+def _discovery_fetches(sso: Sso) -> int:
+    return sum('openid-configuration' in request for request in sso.provider.requests)
+
+
+def test_a_provider_document_is_kept_only_while_the_settings_are_the_ones_it_was_read_under(
+    sso: Sso,
+) -> None:
+    sso.begin()
+    sso.begin()
+    assert _discovery_fetches(sso) == 1
+    sso.world.sign_in_is(oidc_allow_http=True)
+    sso.begin()
+    assert _discovery_fetches(sso) == 2
+
+
+def test_a_changed_client_id_reaches_the_next_sign_in(sso: Sso) -> None:
+    first, _ = sso.begin()
+    assert f'client_id={CLIENT_ID}' in first.headers['location']
+    sso.world.sign_in_is(oidc_client_id='another-client')
+    second, _ = sso.begin()
+    assert 'client_id=another-client' in second.headers['location']
+
+
+def test_an_unreadable_settings_document_refuses_the_provider_sign_in(sso: Sso) -> None:
+    sso.world.settings_unreadable = True
+    reply, _ = sso.begin()
+    assert reply.status_code == 503
+    assert reply.json()['detail']['error'] == 'server_settings_unreadable'
+    assert sso.state.flows == []

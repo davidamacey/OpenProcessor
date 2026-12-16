@@ -99695,7 +99695,7 @@
         ]
       },
       "patch": {
-        "description": "Change the fields sent of the sections named: a field left out keeps its stored value, `null` clears it, and\nthe merged section is validated whole. 409 `revision_conflict` when `expected_revision` is not the stored\nrevision; 422 for a value outside its bounds or a half-set account, naming the field; 500\n`server_settings_unreadable` while a stored section does not validate and the change leaves it so.",
+        "description": "Change the fields sent of the sections named: a field left out keeps its stored value, `null` clears it, and\nthe merged section is validated whole. 409 `revision_conflict` when `expected_revision` is not the stored\nrevision; 422 for a value outside its bounds, a half-set account or password sign-in turned off with no single sign-on\nprovider that answers its discovery document, naming the field; 500\n`server_settings_unreadable` while a stored section does not validate and the change leaves it so.",
         "operationId": "patch_server_settings_curation_admin_settings_patch",
         "requestBody": {
           "content": {

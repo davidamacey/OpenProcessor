@@ -53,7 +53,9 @@ if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
 
     from src.domain.account_records import SessionRecord, UserRecord
+    from src.schemas.curation.admin_settings import SignInSettings
     from src.services.accounts.sessions import IssuedSession
+    from src.services.server_settings.store import Loaded
 
 logger = logging.getLogger(__name__)
 
@@ -101,9 +103,11 @@ def _digest(value: str) -> bytes:
     return hashlib.sha256(value.encode()).digest()
 
 
-def _config(settings: AccountSettings) -> ProviderConfig:
-    issuer, client_id = settings.oidc_issuer, settings.oidc_client_id
-    if not settings.oidc_enabled or issuer is None or client_id is None:
+def _config(sign_in: SignInSettings, settings: AccountSettings, revision: int) -> ProviderConfig:
+    """The provider to talk to, from the server setting read at ``revision`` (the provider cache keys on it, so a
+    changed setting never reaches an old discovery document or key set)."""
+    issuer, client_id = sign_in.oidc_issuer, sign_in.oidc_client_id
+    if not sign_in.oidc_enabled or issuer is None or client_id is None:
         raise AccountRefusalError(404, 'oidc_not_configured')
     try:
         secret = settings.oidc_client_secret()
@@ -114,8 +118,9 @@ def _config(settings: AccountSettings) -> ProviderConfig:
         issuer=issuer,
         client_id=client_id,
         client_secret=secret,
-        scopes=settings.oidc_scopes,
-        allow_http=settings.oidc_allow_http,
+        scopes=sign_in.oidc_scopes,
+        allow_http=sign_in.oidc_allow_http,
+        settings_revision=revision,
     )
 
 
@@ -149,13 +154,14 @@ async def _begin(
     kind: str,
     context: audit.AuditContext,
     *,
+    loaded: Loaded,
     return_to: str | None,
     request_origin: str | None,
     user_key: int | None = None,
     session_key: int | None = None,
 ) -> Started:
     settings = account_settings()
-    config = _config(settings)
+    config = _config(loaded.settings.sign_in, settings, loaded.revision)
     redirect_uri = origin_of_request(settings, request_origin) + CALLBACK_PATH
     await rate_limits.count(
         'flow_create_address', rate_limits.address_key(context.ip), context=context
@@ -193,22 +199,28 @@ async def _begin(
 
 
 async def start(
-    context: audit.AuditContext, *, return_to: str | None, request_origin: str | None
+    context: audit.AuditContext,
+    *,
+    loaded: Loaded,
+    return_to: str | None,
+    request_origin: str | None,
 ) -> Started:
     """Begin a sign-in: a flow row, and the provider's address for the browser."""
-    return await _begin('oidc_sign_in', context, return_to=return_to, request_origin=request_origin)
+    return await _begin(
+        'oidc_sign_in', context, loaded=loaded, return_to=return_to, request_origin=request_origin
+    )
 
 
 async def start_reauth(
     record: SessionRecord,
     context: audit.AuditContext,
     *,
+    loaded: Loaded,
     return_to: str | None,
     request_origin: str | None,
 ) -> Started:
     """Begin a confirmation of a signed-in person: the provider is asked to sign them in again."""
-    settings = account_settings()
-    config = _config(settings)
+    config = _config(loaded.settings.sign_in, account_settings(), loaded.revision)
     async with credential_tx('oidc reauth lookup') as session:
         linked = await oidc_flows.linked_subject(session, record.user_key)
     if linked is None or linked[0] != config.issuer:
@@ -216,6 +228,7 @@ async def start_reauth(
     return await _begin(
         'oidc_reauth',
         context,
+        loaded=loaded,
         return_to=return_to,
         request_origin=request_origin,
         user_key=record.user_key,
@@ -226,6 +239,7 @@ async def start_reauth(
 async def callback(
     context: audit.AuditContext,
     *,
+    loaded: Loaded,
     code: str | None,
     state: str | None,
     provider_error: str | None,
@@ -237,7 +251,8 @@ async def callback(
     page words): the reason is audited, never shown. A sign-in ends the session the request presented
     (``replaces``)."""
     settings = account_settings()
-    config = _config(settings)
+    sign_in = loaded.settings.sign_in
+    config = _config(sign_in, settings, loaded.revision)
     redirect_uri = origin_of_request(settings, request_origin) + CALLBACK_PATH
     await rate_limits.count(
         'flow_create_address', rate_limits.address_key(context.ip), context=context
@@ -279,7 +294,7 @@ async def callback(
         if flow.kind == 'oidc_reauth':
             issued = await _confirm(config, flow, claims, context, now)
         else:
-            issued = await _sign_in(config, settings, claims, context, now, replaces)
+            issued = await _sign_in(config, sign_in, claims, context, now, replaces)
     except AccountRefusalError as refusal:
         await _refuse(context, refusal.code, kind=kind, actor=flow.user_key)
         raise
@@ -319,7 +334,7 @@ async def _linkable(session: AsyncSession, existing: UserRecord) -> bool:
 async def _first_sign_in(
     session: AsyncSession,
     config: ProviderConfig,
-    settings: AccountSettings,
+    settings: SignInSettings,
     claims: dict[str, Any],
     context: audit.AuditContext,
     now: dt.datetime,
@@ -359,7 +374,7 @@ async def _first_sign_in(
     return made, True, False
 
 
-def _claimed_role(settings: AccountSettings, claims: dict[str, Any]) -> str | None:
+def _claimed_role(settings: SignInSettings, claims: dict[str, Any]) -> str | None:
     """``admin`` when the role claim lists the administrator group, ``user`` when it lists anything else
     or nothing, ``None`` when no claim is configured. A token without the claim is an empty list: a
     provider (Dex) omits ``groups`` for a person in none, and that person must lose the role (fail
@@ -374,7 +389,7 @@ def _claimed_role(settings: AccountSettings, claims: dict[str, Any]) -> str | No
     return 'admin' if settings.oidc_admin_group in groups else 'user'
 
 
-def _claimed_quota(settings: AccountSettings, claims: dict[str, Any]) -> int | None:
+def _claimed_quota(settings: SignInSettings, claims: dict[str, Any]) -> int | None:
     """The quota claim (gibibytes) in bytes; ``None`` when none is configured, present and sensible."""
     name = settings.oidc_quota_claim
     value = None if name is None else claims.get(name)
@@ -387,7 +402,7 @@ def _claimed_quota(settings: AccountSettings, claims: dict[str, Any]) -> int | N
 
 async def _apply_claims(
     session: AsyncSession,
-    settings: AccountSettings,
+    settings: SignInSettings,
     user: UserRecord,
     claims: dict[str, Any],
     context: audit.AuditContext,
@@ -416,7 +431,7 @@ async def _apply_claims(
 
 async def _sign_in(
     config: ProviderConfig,
-    settings: AccountSettings,
+    settings: SignInSettings,
     claims: dict[str, Any],
     context: audit.AuditContext,
     now: dt.datetime,
@@ -492,15 +507,18 @@ async def _confirm(
     return issued
 
 
-async def end_session_url(record: SessionRecord, request_origin: str | None) -> str | None:
+async def end_session_url(
+    record: SessionRecord, request_origin: str | None, loaded: Loaded | None
+) -> str | None:
     """Where to send the browser to end the person's session at the provider too (RP-Initiated Logout 1.0),
     for a session the provider made. ``None`` when the session is not one, the provider offers no such
-    address, or it cannot be reached: the local sign-out has already happened and must not depend on it."""
-    if record.auth_method != 'oidc':
+    address, or it cannot be reached (or the server settings cannot be read): the local sign-out has already
+    happened and must not depend on it."""
+    if record.auth_method != 'oidc' or loaded is None:
         return None
     settings = account_settings()
     try:
-        config = _config(settings)
+        config = _config(loaded.settings.sign_in, settings, loaded.revision)
         origin = origin_of_request(settings, request_origin)
         return await oidc_provider.end_session_url(
             config, post_logout_redirect_uri=origin + LOGIN_PATH

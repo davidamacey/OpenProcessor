@@ -160,8 +160,8 @@ OUTBOUND: Final[tuple[OutboundSpec, ...]] = (
         'The sign-in of a person who presses the single sign-on button, from this server to {where}: a request '
         'for its public settings and keys, and the code the person was given. No photo and no library data.',
         'deployment',
-        'OP_OIDC_ISSUER',
-        'Ask the person who runs this server to remove the single sign-on provider.',
+        'The single sign-on provider in the server settings',
+        'Ask the person who runs this server to remove the single sign-on provider (server settings, Sign-in).',
         ('src.services.accounts.oidc_provider',),
     ),
     OutboundSpec(

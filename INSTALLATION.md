@@ -301,7 +301,7 @@ The login, the bind rules, `OP_UI_BIND_ADDRESS` and `OP_GATEWAY_SUBPATHS` are in
 [Security and network exposure](docs-site/docs/deployment/security.mdx#lan-access-from-the-one-line-installer);
 the policy is [SECURITY.md](SECURITY.md). Do not port-forward any of these ports to the public internet; use a reverse proxy with authentication for remote access.
 
-**Passwords.** A password is `OP_PASSWORD_MIN_LENGTH` to 256 characters (the setting runs from 8 to 64 and defaults to 8, which suits a closed home network; the start is refused with a value outside that range). Raise it to 15 for an install that is open to the public. A new password is also checked against `src/domain/common_passwords.txt` when that file exists; the repository does not ship one, and the API logs at start that there is none. The test kits (`scripts/bench`) give the people they make one generic password, `openprocessor-test` unless `OP_TEST_PASSWORD` is set.
+**Passwords.** A password is the shortest length to 256 characters (the shortest length is a server setting, Settings > Server settings > Sign-in, from 8 to 64 and 8 by default, which suits a closed home network). Raise it to 15 for an install that is open to the public. A new password is also checked against `src/domain/common_passwords.txt` when that file exists; the repository does not ship one, and the API logs at start that there is none. The test kits (`scripts/bench`) give the people they make one generic password, `openprocessor-test` unless `OP_TEST_PASSWORD` is set.
 
 To open a share link from outside your home network, set `OP_PUBLIC_URL` to the address people open and put Tailscale Serve, or one outer proxy with automatic certificates, in front of Cropwright; never forward the API port. The installer's consent for a non-loopback bind says that anyone who holds a share link can open it from wherever that address is reachable. The steps are in [Remote access and share links](docs-site/docs/deployment/remote-access.mdx), and the admin's Remote access page checks them.
 
@@ -410,13 +410,14 @@ The installer can also make a certificate signed by a local authority (`scripts/
 [Use it from other computers on your network](#use-it-from-other-computers-on-your-network)): browsers warn until a
 device trusts the authority once, and **passkeys will not work** with it, so it keeps `OP_TLS_HSTS` off.
 
-**Single sign-on (OpenID Connect).** Set `OP_OIDC_ISSUER`, `OP_OIDC_CLIENT_ID` and put the client secret in the
+**Single sign-on (OpenID Connect).** Set the issuer and the client id in Settings > Server settings > Sign-in
+(an administrator's `PATCH /curation/admin/settings` does the same) and put the client secret in the
 file `OP_OIDC_CLIENT_SECRET_FILE` names (never in `.env`). Register the redirect address
 `<OP_PUBLIC_URL>/curation/auth/oidc/callback` with the provider, ask for the scopes `openid email profile`, and
-send a groups claim if you want administrators (`OP_OIDC_ROLE_CLAIM`, `OP_OIDC_ADMIN_GROUP`). While
-`OP_OIDC_ROLE_CLAIM` is set, a sign-in whose token has no such claim counts as a person in no group, and a
+send a groups claim if you want administrators (the role claim and the administrator group are settings of the
+same section). While the role claim is set, a sign-in whose token has no such claim counts as a person in no group, and a
 provider such as Dex leaves the claim out for exactly that person: they become a user at that sign-in (the owner
-is never changed). The provider's addresses must be https. Settings are in `env.template` under "Accounts and sign-in". Providers that work the
+is never changed). The provider's addresses must be https (the setting `oidc_allow_http` allows a provider on a private network). Password sign-in can be turned off only while the provider is set and answers; if everyone is locked out, `./openprocessor user password-sign-in on` turns it back on from the server's terminal. Providers that work the
 same way: Authelia, Authentik, Pocket ID and Keycloak; in each, make an OpenID Connect client (confidential,
 authorization code with PKCE) and copy its issuer address, client id and secret.
 

@@ -18,7 +18,6 @@ from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
 
 from src.config import get_curation_config
-from src.config.accounts import account_settings
 from src.config.env import env_optional_str, env_str
 from src.config.smtp import smtp_settings
 from src.config.storage import store_is_bucket
@@ -50,6 +49,8 @@ if TYPE_CHECKING:
     import uuid
 
     from sqlalchemy.ext.asyncio import AsyncSession
+
+    from src.schemas.curation.admin_settings import SignInSettings
 
 STORAGE_ENDPOINT_VAR = 'OP_STORAGE_S3_ENDPOINT'
 HF_HOST = 'huggingface.co'
@@ -205,12 +206,9 @@ def _bucket_url() -> str | None:
     return env_optional_str(STORAGE_ENDPOINT_VAR) or 'https://s3.amazonaws.com'
 
 
-async def _sso_place() -> Place | None:
-    settings = account_settings()
+async def _sso_place(sign_in: SignInSettings) -> Place | None:
     return (
-        await _place(settings.oidc_issuer)
-        if settings.oidc_enabled and settings.oidc_issuer
-        else None
+        await _place(sign_in.oidc_issuer) if sign_in.oidc_enabled and sign_in.oidc_issuer else None
     )
 
 
@@ -221,7 +219,7 @@ def _mail_place() -> Place | None:
     return None if account is None else Place(account.host, True)
 
 
-async def read_facts(session: AsyncSession, project: uuid.UUID) -> Facts:
+async def read_facts(session: AsyncSession, project: uuid.UUID, sign_in: SignInSettings) -> Facts:
     found, active = await _active_vlm()
     async with project_tx(session, project):
         values = await library_settings.read_values(session, project)
@@ -242,11 +240,13 @@ async def read_facts(session: AsyncSession, project: uuid.UUID) -> Facts:
         bucket=None if bucket_url is None else await _place(bucket_url),
         music=await _place(music_url),
         models_offline=env_str('HF_HUB_OFFLINE', '0').strip().lower() in _TRUE,
-        sso=await _sso_place(),
+        sso=await _sso_place(sign_in),
         mail=_mail_place(),
     )
 
 
-async def read_outbound(session: AsyncSession, project: uuid.UUID) -> Outbound:
+async def read_outbound(
+    session: AsyncSession, project: uuid.UUID, sign_in: SignInSettings
+) -> Outbound:
     """``GET {L}/outbound``."""
-    return entries_of(await read_facts(session, project))
+    return entries_of(await read_facts(session, project, sign_in))

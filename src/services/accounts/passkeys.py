@@ -79,6 +79,7 @@ if TYPE_CHECKING:
         SignInWays,
         UserRecord,
     )
+    from src.schemas.curation.admin_settings import SignInSettings
     from src.services.accounts.sessions import IssuedSession
 
 RELYING_PARTY_NAME: Final = 'OpenProcessor'
@@ -701,23 +702,24 @@ async def rename(user_key: int, passkey_id: uuid.UUID, name: str) -> PasskeyReco
     return row
 
 
-def _leaves_a_way_in(ways: SignInWays) -> bool:
-    settings = account_settings()
+def _leaves_a_way_in(ways: SignInWays, sign_in: SignInSettings) -> bool:
     return (
         ways.other_passkeys > 0
-        or (ways.password and settings.password_sign_in)
-        or (ways.oidc and settings.oidc_enabled)
+        or (ways.password and sign_in.password_sign_in)
+        or (ways.oidc and sign_in.oidc_enabled)
     )
 
 
-async def remove(user_key: int, passkey_id: uuid.UUID, context: audit.AuditContext) -> None:
+async def remove(
+    user_key: int, passkey_id: uuid.UUID, context: audit.AuditContext, sign_in: SignInSettings
+) -> None:
     """Delete one of the person's passkeys unless it is their only way to sign in (409
     ``last_sign_in_method``). The person's row is locked while the others are counted."""
     async with credential_tx('passkey remove') as session:
         if await accounts.passkey_of_user(session, user_key, passkey_id) is None:
             raise PasskeyNotFoundError
         ways = await accounts.sign_in_ways(session, user_key, excluding=passkey_id)
-        if ways is None or not _leaves_a_way_in(ways):
+        if ways is None or not _leaves_a_way_in(ways, sign_in):
             raise AccountRefusalError(409, 'last_sign_in_method')
         await accounts.delete_passkey(session, user_key, passkey_id)
         await audit.record_in(

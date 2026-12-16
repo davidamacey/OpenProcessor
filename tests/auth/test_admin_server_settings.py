@@ -16,7 +16,7 @@ from _world import PASSWORD, World
 
 from src.db.repos import server_settings as repo
 from src.db.repos.config_base import RevisionConflictError
-from src.services.server_settings import service
+from src.services.server_settings import service, sign_in_guard
 
 
 if TYPE_CHECKING:
@@ -67,6 +67,7 @@ def row(monkeypatch: pytest.MonkeyPatch) -> Row:
         return store._loaded(state.stored)
 
     monkeypatch.setattr(service, 'credential_tx', tx)
+    monkeypatch.setattr(sign_in_guard, 'credential_tx', tx)
     monkeypatch.setattr(service.repo, 'read', read)
     monkeypatch.setattr(service.repo, 'write', write)
     monkeypatch.setattr(service, 'audit', SimpleNamespace(record_in=record))
@@ -196,14 +197,14 @@ def test_patch_keeps_the_stored_value_of_a_field_it_leaves_out(
         URL,
         json={
             'expected_revision': 1,
-            'sign_in': {'password_sign_in': False},
+            'sign_in': {'oidc_admin_group': 'photo-admins'},
             'email': {'port': 2525},
         },
         headers=headers,
     )
     assert answer.status_code == 200, answer.text
     served = answer.json()
-    assert served['sign_in']['password_sign_in'] is False
+    assert served['sign_in']['oidc_admin_group'] == 'photo-admins'
     assert served['sign_in']['password_min_length'] == 12
     assert served['sign_in']['oidc_button_text'] == 'Company login'
     assert served['email'] == {
@@ -343,3 +344,47 @@ def test_a_write_needs_a_recent_confirmation_of_identity(
     assert answer.json()['detail']['error'] == 'reauth_required'
     assert row.stored is None
     assert client.get(URL, headers=headers).status_code == 200
+
+
+@pytest.mark.real_auth
+def test_turning_password_sign_in_off_with_no_provider_is_a_422_naming_the_field_and_writes_nothing(
+    client: TestClient, world: World, rworld: AdminWorld, row: Row
+) -> None:
+    answer = client.patch(
+        URL,
+        json={'expected_revision': 0, 'sign_in': {'password_sign_in': False}},
+        headers=_admin(client, world),
+    )
+    assert answer.status_code == 422, answer.text
+    assert answer.json()['detail'][0]['loc'] == ['body', 'sign_in', 'password_sign_in']
+    assert row.stored is None
+    assert row.audit == []
+
+
+@pytest.mark.real_auth
+def test_password_sign_in_turned_off_together_with_a_provider_that_answers_is_saved(
+    client: TestClient,
+    world: World,
+    rworld: AdminWorld,
+    row: Row,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def answers(_config: Any) -> None:
+        return None
+
+    monkeypatch.setattr(sign_in_guard, 'verify_discovery', answers)
+    answer = client.patch(
+        URL,
+        json={
+            'expected_revision': 0,
+            'sign_in': {
+                'password_sign_in': False,
+                'oidc_issuer': 'https://idp.example.test',
+                'oidc_client_id': 'op-client',
+            },
+        },
+        headers=_admin(client, world),
+    )
+    assert answer.status_code == 200, answer.text
+    assert answer.json()['sign_in']['password_sign_in'] is False
+    assert row.audit == [('server_settings_changed', 'ok', {'sections': ['sign_in']})]

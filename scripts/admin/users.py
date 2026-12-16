@@ -15,6 +15,9 @@ ones and writes the audit row. The link is shown once and never stored; it is va
 * ``list [--state STATE]``: every person, newest first.
 * ``disable EMAIL`` / ``enable EMAIL``: stop or restore a person's way in (disabling ends their sessions and keys).
 * ``sessions-revoke EMAIL``: end every session of a person without disabling them.
+* ``password-sign-in on|off``: the escape hatch for an administrator who locked everyone out. It needs the database
+  only. ``on`` turns password sign-in back on; ``off`` meets the same check as the settings screen (a single
+  sign-on provider that answers).
 
 EMAIL is the whole address, in any case. The install owner cannot be disabled or have sessions ended here
 (``owner_protected``): that is what keeps the owner from being locked out; ``setup-link`` and ``reset-link`` are
@@ -41,6 +44,7 @@ from src.domain.access import USER_STATES
 from src.domain.account_words import ACCOUNT_REFUSALS
 from src.services.accounts import AccountRefusalError, admin, audit, setup_links
 from src.services.projects.script_binding import bind_script_actor
+from src.services.server_settings import sign_in_guard
 
 
 if TYPE_CHECKING:
@@ -197,6 +201,22 @@ async def revoke_sessions(email: str) -> int:
     return await act_on(email, act)
 
 
+async def set_password_sign_in(*, on: bool) -> int:
+    try:
+        await sign_in_guard.set_password_sign_in(on=on)
+    except sign_in_guard.InvalidSectionError as exc:
+        print(f'nothing changed: {exc}', file=sys.stderr)
+        return EXIT_REFUSED
+    except sign_in_guard.UnreadableServerSettingsError as exc:
+        print(
+            f'nothing changed: {exc}; repair that section in Settings, Server settings first.',
+            file=sys.stderr,
+        )
+        return EXIT_REFUSED
+    print(f'Password sign-in is now {"on" if on else "off"}.')
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
     commands = parser.add_subparsers(dest='command', required=True)
@@ -217,6 +237,9 @@ def main(argv: list[str] | None = None) -> int:
     reset.add_argument('email')
     people = commands.add_parser('list', help='every person, newest first')
     people.add_argument('--state', choices=USER_STATES, help='only people in this state')
+    commands.add_parser('password-sign-in', help='turn password sign-in on or off').add_argument(
+        'state', choices=('on', 'off')
+    )
     for name, text in (
         ('disable', "stop a person's way in and end their sessions and keys"),
         ('enable', 'let a disabled person in again'),
@@ -236,6 +259,8 @@ def main(argv: list[str] | None = None) -> int:
             run = set_state(args.email, 'disabled')
         case 'enable':
             run = set_state(args.email, 'active')
+        case 'password-sign-in':
+            run = set_password_sign_in(on=args.state == 'on')
         case _:
             run = revoke_sessions(args.email)
     return asyncio.run(run_with_engine(run, 'op-admin-users', one_shot=True))

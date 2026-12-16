@@ -1065,12 +1065,11 @@ def test_a_passkey_can_go_when_another_passkey_or_a_password_remains(
 
 
 def test_a_disabled_password_sign_in_does_not_count_as_a_way_in(
-    client: TestClient, world: World, store: Store, monkeypatch: pytest.MonkeyPatch
+    client: TestClient, world: World, store: Store
 ) -> None:
     person, token = _sign_in(client, world)
     only = _register(client, token, SoftAuthenticator())[0].json()['passkey_id']
-    monkeypatch.setenv('OP_PASSWORD_SIGN_IN', 'false')
-    account_settings.cache_clear()
+    world.sign_in_is(password_sign_in=False)
     assert _delete(client, token, only).status_code == 409
     assert len(store.of(person.user_key)) == 1
 

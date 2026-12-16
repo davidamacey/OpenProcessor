@@ -10,6 +10,7 @@ from __future__ import annotations
 import base64
 import json
 import time
+from dataclasses import replace
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
@@ -421,3 +422,60 @@ async def test_the_end_session_address_names_the_client_and_never_a_token_hint(
 async def test_a_provider_with_no_end_session_endpoint_has_none(provider: FakeProvider) -> None:
     provider.document_changes['end_session_endpoint'] = None
     assert await oidc_provider.end_session_url(CONFIG, post_logout_redirect_uri='/login') is None
+
+
+@pytest.mark.asyncio
+async def test_a_new_settings_revision_never_reads_the_document_of_the_old_one(
+    provider: FakeProvider, clock: Clock
+) -> None:
+    del clock
+    await oidc_provider.authorization_url(
+        CONFIG, redirect_uri=REDIRECT_URI, state=STATE, nonce=NONCE, code_verifier=VERIFIER
+    )
+    await oidc_provider.authorization_url(
+        CONFIG, redirect_uri=REDIRECT_URI, state=STATE, nonce=NONCE, code_verifier=VERIFIER
+    )
+    assert provider.requests.count('/.well-known/openid-configuration') == 1
+    await oidc_provider.authorization_url(
+        replace(CONFIG, settings_revision=1),
+        redirect_uri=REDIRECT_URI,
+        state=STATE,
+        nonce=NONCE,
+        code_verifier=VERIFIER,
+    )
+    assert provider.requests.count('/.well-known/openid-configuration') == 2
+
+
+@pytest.mark.asyncio
+async def test_verifying_the_discovery_document_fetches_it_fresh_each_time_and_keeps_nothing(
+    provider: FakeProvider,
+) -> None:
+    await oidc_provider.verify_discovery(CONFIG)
+    await oidc_provider.verify_discovery(CONFIG)
+    assert provider.requests.count('/.well-known/openid-configuration') == 2
+    await oidc_provider.authorization_url(
+        CONFIG, redirect_uri=REDIRECT_URI, state=STATE, nonce=NONCE, code_verifier=VERIFIER
+    )
+    assert provider.requests.count('/.well-known/openid-configuration') == 3
+
+
+@pytest.mark.asyncio
+async def test_a_provider_that_does_not_answer_its_document_fails_the_verification(
+    provider: FakeProvider,
+) -> None:
+    provider.document_changes = {'issuer': 'https://another.example.test'}
+    with pytest.raises(ProviderError):
+        await oidc_provider.verify_discovery(CONFIG)
+    provider.document_changes = {'token_endpoint': None}
+    with pytest.raises(ProviderError):
+        await oidc_provider.verify_discovery(CONFIG)
+
+
+@pytest.mark.asyncio
+async def test_a_plain_http_issuer_fails_the_verification_unless_the_setting_allows_it(
+    provider: FakeProvider,
+) -> None:
+    plain = replace(CONFIG, issuer='http://idp.example.test')
+    with pytest.raises(ProviderError, match='not https'):
+        await oidc_provider.verify_discovery(plain)
+    assert provider.requests == []

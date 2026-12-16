@@ -399,7 +399,7 @@ async def test_a_password_change_ends_the_other_sessions_in_the_database(
         )
         record = await repo.session_by_token(session, sessions.token_digest(here.token))
     assert record is not None
-    ended = await account.change_password(record, PASSWORD, OTHER_PASSWORD, audit.AuditContext())
+    ended = await account.change_password(record, PASSWORD, OTHER_PASSWORD, audit.AuditContext(), 8)
     assert ended == 1
     async with credential_tx('read') as session:
         old = await repo.session_by_token(session, sessions.token_digest(other.token))

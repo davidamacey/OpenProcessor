@@ -144,6 +144,23 @@ RETIRED_ENV: dict[str, str] = {
         'profile or a file, and the shipped sort and previous profiles are the old sort tracker and '
         'previous tracking rules',
     ),
+    # How people sign in moved into the server settings (plan 25 card E7); the upgrade imports the values.
+    **dict.fromkeys(
+        (
+            'OP_PASSWORD_SIGN_IN',
+            'OP_PASSWORD_MIN_LENGTH',
+            'OP_OIDC_ISSUER',
+            'OP_OIDC_CLIENT_ID',
+            'OP_OIDC_SCOPES',
+            'OP_OIDC_ROLE_CLAIM',
+            'OP_OIDC_QUOTA_CLAIM',
+            'OP_OIDC_ADMIN_GROUP',
+            'OP_OIDC_ALLOW_HTTP',
+            'OP_OIDC_AUTO_CREATE',
+            'OP_OIDC_BUTTON_TEXT',
+        ),
+        f'{_REMOVED} set it in Settings > Server settings > Sign-in; the upgrade imported your value',
+    ),
 }
 
 

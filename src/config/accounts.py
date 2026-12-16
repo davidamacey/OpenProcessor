@@ -1,4 +1,8 @@
-"""Settings of accounts and sign-in (chapter 13 INTERFACE section 13), read from the environment.
+"""The network part of the account settings (chapter 13 INTERFACE section 13), read from the environment.
+
+How people sign in (the password rules and the single sign-on provider) is a server setting kept in the database
+(``src.services.server_settings``, section ``sign_in``); this module keeps only what the process needs before the
+database is open: the address, the allowed origins, the proxies, the hasher and the client secret file.
 
 ``OP_PUBLIC_URL`` is the address people use. Its origin is the one origin CORS and the CSRF rule
 accept besides the product's own loopback ports (``allowed_origins``); another page on
@@ -22,17 +26,11 @@ from urllib.parse import urlsplit
 
 from argon2 import PasswordHasher
 
-from src.config.env import EnvError, env_bool, env_int, env_optional_str, env_str
-from src.domain.access import (
-    PASSWORD_MIN_LENGTH_CEILING,
-    PASSWORD_MIN_LENGTH_DEFAULT,
-    PASSWORD_MIN_LENGTH_FLOOR,
-)
+from src.config.env import EnvError, env_optional_str, env_str
 
 
 PUBLIC_URL_VAR: Final = 'OP_PUBLIC_URL'
 BIND_ADDRESS_VAR: Final = 'OP_BIND_ADDRESS'
-PASSWORD_MIN_LENGTH_VAR: Final = 'OP_PASSWORD_MIN_LENGTH'
 LOOPBACK_PORTS_VAR: Final = 'OP_LOOPBACK_PORTS'
 EXTRA_ORIGINS_VAR: Final = 'OP_EXTRA_ORIGINS'
 TRUSTED_PROXIES_VAR: Final = 'OP_TRUSTED_PROXIES'
@@ -105,13 +103,6 @@ def _trusted_proxies() -> tuple[str, ...]:
     return items
 
 
-def _oidc_scopes() -> tuple[str, ...]:
-    scopes = tuple(env_str('OP_OIDC_SCOPES', ' '.join(DEFAULT_OIDC_SCOPES)).split())
-    if 'openid' not in scopes:
-        raise EnvError('OP_OIDC_SCOPES', ' '.join(scopes), 'must include openid')
-    return scopes
-
-
 def is_loopback_address(address: str) -> bool:
     """Whether a bind address keeps a published port on this host (empty means the default,
     ``127.0.0.1``)."""
@@ -126,24 +117,13 @@ def is_loopback_address(address: str) -> bool:
 
 @dataclass(frozen=True)
 class AccountSettings:
-    """Every setting of INTERFACE section 13, read once."""
+    """The network part of INTERFACE section 13, read once."""
 
     public_origin: str | None
-    password_sign_in: bool
-    oidc_issuer: str | None
-    oidc_client_id: str | None
     oidc_client_secret_file: Path
-    oidc_scopes: tuple[str, ...]
-    oidc_role_claim: str | None
-    oidc_quota_claim: str | None
-    oidc_auto_create: bool
-    oidc_button_text: str
-    oidc_admin_group: str
-    oidc_allow_http: bool
     loopback_ports: tuple[int, ...]
     extra_origins: tuple[str, ...]
     trusted_proxies: tuple[str, ...]
-    password_min_length: int = PASSWORD_MIN_LENGTH_DEFAULT
     # Not read from the environment, so no deployment can weaken it: argon2-cffi's defaults (the
     # RFC 9106 low-memory profile). Tests build settings with ``argon2.profiles.CHEAPEST`` so a hash
     # does not hold 64 MiB under host load.
@@ -162,36 +142,15 @@ class AccountSettings:
             )
         return cls(
             public_origin=None if public is None else origin_of(public, name=PUBLIC_URL_VAR),
-            password_sign_in=env_bool('OP_PASSWORD_SIGN_IN', True),
-            oidc_issuer=env_optional_str('OP_OIDC_ISSUER'),
-            oidc_client_id=env_optional_str('OP_OIDC_CLIENT_ID'),
             oidc_client_secret_file=Path(
                 env_str('OP_OIDC_CLIENT_SECRET_FILE', DEFAULT_OIDC_SECRET_FILE)
             ),
-            oidc_scopes=_oidc_scopes(),
-            oidc_role_claim=env_optional_str('OP_OIDC_ROLE_CLAIM'),
-            oidc_quota_claim=env_optional_str('OP_OIDC_QUOTA_CLAIM'),
-            oidc_auto_create=env_bool('OP_OIDC_AUTO_CREATE', True),
-            oidc_button_text=env_str('OP_OIDC_BUTTON_TEXT', DEFAULT_OIDC_BUTTON_TEXT),
-            oidc_admin_group=env_str('OP_OIDC_ADMIN_GROUP', DEFAULT_OIDC_ADMIN_GROUP),
-            oidc_allow_http=env_bool('OP_OIDC_ALLOW_HTTP', False),
             loopback_ports=_loopback_ports(),
             extra_origins=tuple(
                 origin_of(item, name=EXTRA_ORIGINS_VAR) for item in _csv(EXTRA_ORIGINS_VAR)
             ),
             trusted_proxies=_trusted_proxies(),
-            password_min_length=env_int(
-                PASSWORD_MIN_LENGTH_VAR,
-                PASSWORD_MIN_LENGTH_DEFAULT,
-                minimum=PASSWORD_MIN_LENGTH_FLOOR,
-                maximum=PASSWORD_MIN_LENGTH_CEILING,
-            ),
         )
-
-    @property
-    def oidc_enabled(self) -> bool:
-        """Single sign-on is on when both the issuer and the client id are set."""
-        return bool(self.oidc_issuer and self.oidc_client_id)
 
     def allowed_origins(self) -> tuple[str, ...]:
         """The origins CORS and the CSRF rule accept: the public one, the loopback names on each of

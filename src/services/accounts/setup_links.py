@@ -178,6 +178,7 @@ async def complete_with_password(
     display_name: str | None,
     email: str | None,
     context: audit.AuditContext,
+    min_length: int,
 ) -> SetupResult:
     """Redeem a link by choosing a password: sign the person in with a new session.
 
@@ -189,7 +190,7 @@ async def complete_with_password(
     if user.require_passkey:
         raise AccountRefusalError(403, 'passkey_required')
     require_email(user, email)
-    chosen = passwords.check_policy(password)
+    chosen = passwords.check_policy(password, min_length)
     hashed = await passwords.hash_password(chosen)
     now = sessions.utc_now()
     try:

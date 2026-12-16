@@ -7,7 +7,7 @@ for a wrong password and ``InvalidHashError`` for a stored value that does not p
 ``check_needs_rehash`` is called after each good sign-in. Every hash and verify runs through
 :func:`src.services.accounts.hash_limiter.run_hashing`.
 
-The policy follows NIST SP 800-63B-4 section 3.1.1.2: ``OP_PASSWORD_MIN_LENGTH`` (default 8; a public
+The policy follows NIST SP 800-63B-4 section 3.1.1.2: the shortest length, a server setting (default 8; a public
 install raises it to 15) to 256 characters after NFKC normalisation, no composition rules, and an
 optional blocklist: ``src/domain/common_passwords.txt``, one lower-case password a line. With no
 such file there is no blocklist (the start says so once); a file that is there is always applied.
@@ -82,11 +82,11 @@ def log_blocklist_state() -> None:
         logger.warning('no common-password list; set one for a public install')
 
 
-def check_policy(password: str) -> str:
+def check_policy(password: str, min_length: int) -> str:
     """The normalised password when it may be chosen; else 422 with ``password_too_short``,
-    ``password_too_long`` or ``password_common``."""
+    ``password_too_long`` or ``password_common``. ``min_length`` is the server setting the route read."""
     normalised = normalise(password)
-    if len(normalised) < account_settings().password_min_length:
+    if len(normalised) < min_length:
         raise AccountRefusalError(422, 'password_too_short')
     if len(normalised) > PASSWORD_MAX_LENGTH:
         raise AccountRefusalError(422, 'password_too_long')

@@ -221,7 +221,7 @@ DELETE_GRACE: Final = timedelta(days=7)
 PASSWORD_MIN_LENGTH_DEFAULT: Final = 8
 PASSWORD_MIN_LENGTH_FLOOR: Final = 8
 PASSWORD_MIN_LENGTH_CEILING: Final = 64
-"""``OP_PASSWORD_MIN_LENGTH`` may be set from the floor to the ceiling and defaults to 8: the floor of
+"""The shortest password (a server setting) may be set from the floor to the ceiling and defaults to 8: the floor of
 NIST SP 800-63B-4 section 3.1.1.2 for a password that is not the only factor, and the usual one for
 a home appliance. A public install raises it to 15."""
 PASSWORD_MAX_LENGTH: Final = 256

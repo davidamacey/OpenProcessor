@@ -47,6 +47,10 @@ ACCOUNT_REFUSALS: Final[dict[str, str]] = {
     'passkey_unavailable': 'Passkeys need this server to be opened over HTTPS at its set address, or on localhost.',
     'passkey_failed': 'The passkey was not accepted. Try again, or use another way to sign in.',
     'oidc_not_configured': 'Single sign-on is not set up on this server.',
+    'server_settings_unreadable': (
+        'The server settings cannot be read, so signing in is paused. An administrator can repair them in '
+        'Settings, or run `./openprocessor user password-sign-in on` on the server.'
+    ),
     'oidc_failed': 'Single sign-on did not complete. Try again, or use another way to sign in.',
     'oidc_account_not_linked': (
         'This single sign-on account is not linked to an account here. Ask an administrator to '

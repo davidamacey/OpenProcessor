@@ -14,7 +14,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from src.config.accounts import account_settings
 from src.db.repos import accounts
 from src.services.accounts import AccountRefusalError, audit, passwords, rate_limits, sessions
 from src.services.accounts.credentials import credential_tx
@@ -24,6 +23,7 @@ if TYPE_CHECKING:
     import uuid
 
     from src.domain.account_records import SessionRecord, UserRecord
+    from src.schemas.curation.admin_settings import SignInSettings
     from src.services.accounts.sessions import IssuedSession
 
 
@@ -52,12 +52,13 @@ async def sign_in_with_password(
     email: str,
     password: str,
     context: audit.AuditContext,
+    sign_in: SignInSettings,
     replaces: SessionRecord | None = None,
 ) -> SignedIn:
     """Check an email and password; 401 ``login_failed`` for every failure, else a new session that
-    replaces the one the request presented (``replaces``)."""
+    replaces the one the request presented (``replaces``). ``sign_in`` is the server setting the route read."""
     wanted = email.strip()
-    if not account_settings().password_sign_in:
+    if not sign_in.password_sign_in:
         raise AccountRefusalError(401, 'login_failed')
     account = rate_limits.account_key(wanted)
     address = rate_limits.address_key(context.ip)

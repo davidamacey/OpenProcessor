@@ -70,6 +70,30 @@ def test_setup_link_runs_the_users_script_in_the_api_image(shimmed: Shimmed, ins
     )
 
 
+@pytest.mark.parametrize('state', ['on', 'off'])
+def test_password_sign_in_runs_the_users_script_with_the_state(
+    shimmed: Shimmed, inst: Path, state: str
+) -> None:
+    shimmed.flag('allow_mutations')
+    done = cli(shimmed, inst, 'user', 'password-sign-in', state)
+    assert done.returncode == 0, done.stderr
+    assert (
+        _run_lines(shimmed)[-1]
+        .rstrip()
+        .endswith(f'python -m scripts.admin.users password-sign-in {state}')
+    )
+
+
+@pytest.mark.parametrize('args', [[], ['maybe'], ['on', 'off']])
+def test_password_sign_in_needs_exactly_on_or_off(
+    shimmed: Shimmed, inst: Path, args: list[str]
+) -> None:
+    shimmed.flag('allow_mutations')
+    done = cli(shimmed, inst, 'user', 'password-sign-in', *args)
+    assert done.returncode == 2
+    assert _run_lines(shimmed) == []
+
+
 def test_reset_link_forwards_the_email(shimmed: Shimmed, inst: Path) -> None:
     shimmed.flag('allow_mutations')
     done = cli(shimmed, inst, 'user', 'reset-link', 'ben@example.test')
