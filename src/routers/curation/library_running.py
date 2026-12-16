@@ -64,7 +64,7 @@ async def refresh_library_statistics(
 async def get_library_outbound(session: DbSessionDep, loaded: SignInLoaded) -> Outbound:
     """Every place the product can send data off this host with its state now (on, off or not set up), what is
     sent, the setting and where to change it. Derived from the real settings; nothing here is kept by hand."""
-    return await outbound.read_outbound(session, current_project_id(), loaded.settings.sign_in)
+    return await outbound.read_outbound(session, current_project_id(), loaded.sign_in)
 
 
 @router.get('/library/health_report', response_model=HealthReport, tags=[TAG], dependencies=LIBRARY)

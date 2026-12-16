@@ -14,6 +14,7 @@ from _admin_fakes import AdminWorld, install_admin
 from _client import HEADERS, cookie_header, set_cookies
 from _world import PASSWORD, World
 
+from src.config.env import EnvError
 from src.db.repos import server_settings as repo
 from src.db.repos.config_base import RevisionConflictError
 from src.services.server_settings import service, sign_in_guard
@@ -361,6 +362,12 @@ def test_turning_password_sign_in_off_with_no_provider_is_a_422_naming_the_field
     assert row.audit == []
 
 
+class _SecretInPlace:
+    @staticmethod
+    def oidc_client_secret() -> str:
+        return 'secret'
+
+
 @pytest.mark.real_auth
 def test_password_sign_in_turned_off_together_with_a_provider_that_answers_is_saved(
     client: TestClient,
@@ -373,6 +380,7 @@ def test_password_sign_in_turned_off_together_with_a_provider_that_answers_is_sa
         return None
 
     monkeypatch.setattr(sign_in_guard, 'verify_discovery', answers)
+    monkeypatch.setattr(sign_in_guard, 'account_settings', lambda: _SecretInPlace())
     answer = client.patch(
         URL,
         json={
@@ -388,3 +396,40 @@ def test_password_sign_in_turned_off_together_with_a_provider_that_answers_is_sa
     assert answer.status_code == 200, answer.text
     assert answer.json()['sign_in']['password_sign_in'] is False
     assert row.audit == [('server_settings_changed', 'ok', {'sections': ['sign_in']})]
+
+
+@pytest.mark.real_auth
+def test_password_sign_in_is_not_turned_off_while_the_provider_secret_file_is_missing(
+    client: TestClient,
+    world: World,
+    rworld: AdminWorld,
+    row: Row,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Review finding 2: the provider would answer 503 at every start and nobody could sign in."""
+
+    class NoSecret:
+        @staticmethod
+        def oidc_client_secret() -> str:
+            raise EnvError('OP_OIDC_CLIENT_SECRET_FILE', '/x', 'unreadable: No such file')
+
+    async def answers(_config: Any) -> None:
+        raise AssertionError('no fetch is made for a provider that could not be used')
+
+    monkeypatch.setattr(sign_in_guard, 'verify_discovery', answers)
+    monkeypatch.setattr(sign_in_guard, 'account_settings', lambda: NoSecret())
+    answer = client.patch(
+        URL,
+        json={
+            'expected_revision': 0,
+            'sign_in': {
+                'password_sign_in': False,
+                'oidc_issuer': 'https://idp.example.test',
+                'oidc_client_id': 'op-client',
+            },
+        },
+        headers=_admin(client, world),
+    )
+    assert answer.status_code == 422, answer.text
+    assert 'client secret' in answer.json()['detail'][0]['msg']
+    assert row.stored is None

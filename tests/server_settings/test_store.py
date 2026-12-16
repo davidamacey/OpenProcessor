@@ -39,6 +39,7 @@ class Rows:
 def world(monkeypatch: pytest.MonkeyPatch) -> tuple[Watch, Rows]:
     watch, rows = Watch(), Rows()
     store._CACHE.clear()
+    store._SIGN_IN_CACHE.clear()
     monkeypatch.setattr(store, 'get_counter_watch', lambda: watch)
     monkeypatch.setattr(store.repo, 'read', rows.read)
     return watch, rows
@@ -93,3 +94,38 @@ def test_the_sync_read_is_never_cached(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(store.repo, 'read_sync', lambda _s: next(seen))
     assert store.read_sync(SESSION).phones.hints is False
     assert store.read_sync(SESSION).phones.hints is True
+
+
+@pytest.mark.asyncio
+async def test_the_sign_in_read_ignores_every_other_section_and_is_kept_until_the_counter_moves(
+    world: tuple[Watch, Rows],
+) -> None:
+    """Review finding 1: a stored section that is not ``sign_in`` is neither read nor validated for sign-in."""
+    watch, rows = world
+    rows.stored = repo.Stored(
+        {'email': {'port': 9_999_999}, 'sign_in': {'password_min_length': 12}}, 6
+    )
+    first = await store.read_sign_in(SESSION)
+    assert (first.sign_in.password_min_length, first.revision) == (12, 6)
+    await store.read_sign_in(SESSION)
+    assert rows.reads == 1
+    with pytest.raises(UnreadableServerSettingsError):
+        await store.read_loaded(SESSION)
+    watch.value = 2
+    rows.stored = None
+    assert (await store.read_sign_in(SESSION)).revision == 0
+
+
+@pytest.mark.asyncio
+async def test_an_unreadable_sign_in_section_is_an_error_with_its_revision_and_is_not_cached(
+    world: tuple[Watch, Rows],
+) -> None:
+    _watch, rows = world
+    rows.stored = repo.Stored({'sign_in': {'password_min_length': 1}}, 2)
+    for _ in range(2):
+        with pytest.raises(
+            UnreadableServerSettingsError, match=r'sign_in\.password_min_length'
+        ) as caught:
+            await store.read_sign_in(SESSION)
+        assert caught.value.revision == 2
+    assert rows.reads == 2

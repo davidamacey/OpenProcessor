@@ -14,6 +14,8 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING, Any, Final
 
+from src.config.accounts import account_settings
+from src.config.env import EnvError
 from src.db.repos import server_settings as repo
 from src.services.accounts import audit
 from src.services.accounts.credentials import credential_tx
@@ -36,6 +38,10 @@ FIELD: Final = ('body', 'sign_in', 'password_sign_in')
 NEEDS_PROVIDER: Final = (
     'Password sign-in can be turned off only while single sign-on is set (issuer and client id) '
     'so that people can still sign in.'
+)
+SECRET_MISSING: Final = (
+    'Password sign-in can be turned off only while the single sign-on client secret is in place on the '
+    'server; it is missing or empty.'
 )
 PROVIDER_SILENT: Final = (
     'Password sign-in can be turned off only while the single sign-on provider answers its '
@@ -64,20 +70,26 @@ async def check_password_off(
     if (repo.NO_ROW if stored is None else stored.revision) != expected_revision:
         return
     try:
-        document = merged_document(None if stored is None else stored.value, changes)
+        document = merged_document(None if stored is None else stored.value, changes, whole=False)
     except UnreadableServerSettingsError as exc:
         exc.revision = None if stored is None else stored.revision
         raise
-    sign_in = ServerSettings.from_document(document).sign_in
+    sign_in = ServerSettings.sign_in_from_document(document)
     if sign_in.password_sign_in:
         return
     if not sign_in.oidc_enabled or sign_in.oidc_issuer is None or sign_in.oidc_client_id is None:
         raise _refusal(NEEDS_PROVIDER)
+    try:
+        account_settings().oidc_client_secret()
+    except EnvError as exc:
+        logger.warning('sign_in_guard client secret unusable variable=%s', exc.name)
+        raise _refusal(SECRET_MISSING) from None
     config = ProviderConfig(
         issuer=sign_in.oidc_issuer,
         client_id=sign_in.oidc_client_id,
         client_secret='',  # nosec B106  the discovery document is public: no secret is sent
         scopes=sign_in.oidc_scopes,
+        settings_revision=expected_revision,
         allow_http=sign_in.oidc_allow_http,
     )
     try:
@@ -90,14 +102,14 @@ async def check_password_off(
 async def set_password_sign_in(*, on: bool) -> None:
     """The terminal's way: set password sign-in on or off through the one save, with the system as the actor.
     Off meets the same check as the screen. :class:`InvalidSectionError` when the check refuses;
-    :class:`UnreadableServerSettingsError` when another section of the stored document does not read (the sign-in
-    section itself is repaired by this change)."""
+    nothing else of the stored document is read, so a section that is broken but is not this one never stops it (the
+    sign-in section itself is repaired by this change)."""
     stored = await _stored()
     revision = repo.NO_ROW if stored is None else stored.revision
     changes = {'sign_in': {'password_sign_in': on}}
     if not on:
         await check_password_off(changes, expected_revision=revision)
-    await service.save(changes, expected_revision=revision, context=audit.AuditContext())
+    await service.save_repair(changes, expected_revision=revision, context=audit.AuditContext())
 
 
 __all__ = [

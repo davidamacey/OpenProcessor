@@ -139,7 +139,7 @@ async def change_password(body: PasswordChange, request: Request, loaded: SignIn
         body.current_password,
         body.new_password,
         request_context(request),
-        loaded.settings.sign_in.password_min_length,
+        loaded.sign_in.password_min_length,
     )
     return Response(status_code=204)
 

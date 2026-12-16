@@ -40,6 +40,7 @@ from src.config.curation_accessors import base_curation_config
 from src.config.env import env_optional_str
 from src.config.phone import PUBLIC_URL_VAR, PhoneSettings
 from src.db.engine import run_with_engine
+from src.db.repos.config_base import RevisionConflictError
 from src.domain.access import USER_STATES
 from src.domain.account_words import ACCOUNT_REFUSALS
 from src.services.accounts import AccountRefusalError, admin, audit, setup_links
@@ -209,7 +210,13 @@ async def set_password_sign_in(*, on: bool) -> int:
         return EXIT_REFUSED
     except sign_in_guard.UnreadableServerSettingsError as exc:
         print(
-            f'nothing changed: {exc}; repair that section in Settings, Server settings first.',
+            f'nothing changed: {exc}; repair the sign-in section in Settings, Server settings first.',
+            file=sys.stderr,
+        )
+        return EXIT_REFUSED
+    except RevisionConflictError:
+        print(
+            'nothing changed: the settings were saved by someone else just now; try again.',
             file=sys.stderr,
         )
         return EXIT_REFUSED

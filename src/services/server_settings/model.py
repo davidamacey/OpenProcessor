@@ -45,9 +45,28 @@ class ServerSettings(BaseModel):
         try:
             return cls.model_validate({} if document is None else dict(document))
         except ValidationError as exc:
-            where = sorted({'.'.join(str(p) for p in e['loc']) for e in exc.errors()})
-            msg = f'the stored server settings do not validate ({", ".join(where)})'
-            raise UnreadableServerSettingsError(msg) from None
+            raise _unreadable(exc) from None
+
+    @staticmethod
+    def sign_in_from_document(document: Mapping[str, Any] | None) -> SignInSettings:
+        """Only the ``sign_in`` section over its defaults: a stored section that is not this one is never read, so
+        a broken email or phone section cannot stop anyone signing in (the same fail-closed refusal applies to
+        the sign-in section itself)."""
+        try:
+            return SignInSettings.model_validate((document or {}).get('sign_in') or {})
+        except ValidationError as exc:
+            raise _unreadable(exc, prefix='sign_in') from None
+
+
+def _unreadable(
+    exc: ValidationError, *, prefix: str | None = None
+) -> UnreadableServerSettingsError:
+    where = sorted(
+        {'.'.join(str(p) for p in ((prefix,) if prefix else ()) + e['loc']) for e in exc.errors()}
+    )
+    return UnreadableServerSettingsError(
+        f'the stored server settings do not validate ({", ".join(where)})'
+    )
 
 
 _SECTION_MODELS: Final[dict[str, type[BaseModel]]] = {
@@ -69,12 +88,17 @@ class InvalidSectionError(ValueError):
 
 
 def merged_document(
-    stored: Mapping[str, Any] | None, changes: Mapping[str, Mapping[str, Any]]
+    stored: Mapping[str, Any] | None,
+    changes: Mapping[str, Mapping[str, Any]],
+    *,
+    whole: bool = True,
 ) -> dict[str, Any]:
     """The document to store: what is stored, with each named section's fields changed over its stored fields (the
     defaults while it is not stored or does not validate) and the merged section validated whole. A stored section
     the change does not touch is not checked until the whole document is: the result must read, so a document that
-    cannot is never written. A section nobody saved stays out, so "no value yet" stays true for the importer."""
+    cannot is never written. A section nobody saved stays out, so "no value yet" stays true for the importer.
+    ``whole=False`` checks only the sections ``changes`` names, for the one save that must work while a section it
+    does not touch is broken (the terminal's repair of ``sign_in``)."""
     unknown = sorted(set(changes) - set(SECTIONS))
     if unknown:
         msg = f'not a section: {", ".join(unknown)}'
@@ -93,7 +117,8 @@ def merged_document(
             document[name] = merged.model_dump(mode='json')
     if errors:
         raise InvalidSectionError(errors)
-    ServerSettings.from_document(document)
+    if whole:
+        ServerSettings.from_document(document)
     return document
 
 

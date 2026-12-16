@@ -15,7 +15,7 @@ from src.config.project_context import current_project_id
 from src.core.auth import PrincipalDep, request_context
 from src.core.db_session import DbSessionDep
 from src.core.job_start_key import JobStartKey
-from src.core.sign_in_settings import SignInLoaded
+from src.core.sign_in_settings import password_min_length_for
 from src.routers.curation._cursor_params import CursorQ
 from src.routers.curation._project_deps import require_project_owner
 from src.routers.curation.library_people import FACES_ON
@@ -235,7 +235,6 @@ async def post_link(
     request: Request,
     response: Response,
     session: DbSessionDep,
-    loaded: SignInLoaded,
 ) -> ShareLinkCreated:
     """Make a link to an album or to chosen photos. The answer holds the address once; only its hash is kept.
     409 `share_public_url_missing` or `share_needs_https`; 422 `share_slug_taken`, `share_slug_needs_password`
@@ -246,7 +245,7 @@ async def post_link(
         current_project_id(),
         body,
         request_context(request),
-        loaded.settings.sign_in.password_min_length,
+        await password_min_length_for(password_is_set=body.password is not None),
     )
 
 
@@ -265,7 +264,7 @@ async def get_links(
 
 @router.patch('/shares/links/{link_id}', response_model=ShareLink, dependencies=OWNER_ONLY)
 async def patch_link(
-    link_id: str, body: LinkEdit, request: Request, session: DbSessionDep, loaded: SignInLoaded
+    link_id: str, body: LinkEdit, request: Request, session: DbSessionDep
 ) -> ShareLink:
     """Change a link. A new, changed or removed password ends every visitor session of the link."""
     return await links.edit_link(
@@ -274,7 +273,7 @@ async def patch_link(
         link_id,
         body,
         request_context(request),
-        loaded.settings.sign_in.password_min_length,
+        await password_min_length_for(password_is_set=body.password is not None),
     )
 
 

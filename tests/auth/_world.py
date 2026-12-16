@@ -121,16 +121,16 @@ def install(world: World, monkeypatch: pytest.MonkeyPatch) -> None:
     for module in (credentials, audit, sign_in, setup_links):
         monkeypatch.setattr(module, 'credential_tx', tx)
 
-    async def current_loaded() -> store.Loaded:
+    async def current_sign_in() -> store.SignInRead:
         if world.settings_unreadable:
             raise UnreadableServerSettingsError(
                 'the stored server settings do not validate (sign_in)'
             )
-        return store.Loaded(
-            ServerSettings.from_document(world.server_settings), world.settings_revision
+        return store.SignInRead(
+            ServerSettings.sign_in_from_document(world.server_settings), world.settings_revision
         )
 
-    monkeypatch.setattr(store, 'current_loaded', current_loaded)
+    monkeypatch.setattr(store, 'current_sign_in', current_sign_in)
 
     def patch(name: str, function: Any) -> None:
         monkeypatch.setattr(accounts, name, function)

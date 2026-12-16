@@ -81,9 +81,10 @@ class ProviderConfig:
     client_id: str
     client_secret: str
     scopes: tuple[str, ...]
+    settings_revision: int
+    """The revision of the server settings this was built from: the cache below keys on it. Required: a default
+    would equal the revision of "no row" and a caller that forgot it would share that cache slot."""
     allow_http: bool = False
-    settings_revision: int = 0
-    """The revision of the server settings this was built from: the cache below keys on it."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -122,7 +123,7 @@ def _entry(config: ProviderConfig) -> _Entry:
 
 
 def clear_cache() -> None:
-    """Forget every document and key set (a test, or a changed issuer)."""
+    """Forget every document and key set (tests only: a changed setting is a new revision and so a new entry)."""
     _CACHE.clear()
 
 

@@ -3685,7 +3685,7 @@ with both the cookie and an `Authorization` header is 400 `two_credentials`.
 | `GET /curation/auth/setup/{token}`, `POST /curation/auth/setup/{token}/password` | public | `SetupInfo`; `SessionInfo` and the cookie; 404 `setup_link_invalid` |
 
 The cookie is `__Host-op_session` (`Secure; HttpOnly; SameSite=Lax; Path=/`) everywhere. Safari does not store a `Secure` cookie
-on `http://localhost`, so Safari on a development server needs HTTPS. A password is `OP_PASSWORD_MIN_LENGTH` (8 to 64, default 8) to 256 characters and, when
+on `http://localhost`, so Safari on a development server needs HTTPS. A password is the shortest length (the `password_min_length` of the `sign_in` server settings, 8 to 64, default 8) to 256 characters and, when
 `src/domain/common_passwords.txt` exists, is checked against it; with no such file there is no blocklist.
 
 ## Groups and the people directory, chapter 15 (lane L-UG)

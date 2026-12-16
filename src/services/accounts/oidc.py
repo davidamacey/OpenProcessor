@@ -14,9 +14,9 @@ section 4.7: the verifier or state must be bound to the user agent).
 **The accounts.** A person is found by (issuer, subject). A first sign-in links only a person who was added
 and never set up a way to sign in (state ``pending``, no password, no passkey, not the owner, not an
 administrator) and only through a verified email; any other account with that email is refused, so a provider
-claim never attaches to an account that already has credentials. Otherwise, with ``OP_OIDC_AUTO_CREATE``, a
+claim never attaches to an account that already has credentials. Otherwise, with the auto-create setting, a
 person is made (role ``user``, state ``active``) from a verified email that no account holds. The role claim
-(a list of strings, the administrator group of ``OP_OIDC_ADMIN_GROUP`` in it) and the quota claim (gibibytes)
+(a list of strings, the administrator group setting in it) and the quota claim (gibibytes)
 are applied at every sign-in and never to the owner's role.
 """
 
@@ -55,7 +55,7 @@ if TYPE_CHECKING:
     from src.domain.account_records import SessionRecord, UserRecord
     from src.schemas.curation.admin_settings import SignInSettings
     from src.services.accounts.sessions import IssuedSession
-    from src.services.server_settings.store import Loaded
+    from src.services.server_settings.store import SignInRead
 
 logger = logging.getLogger(__name__)
 
@@ -154,14 +154,14 @@ async def _begin(
     kind: str,
     context: audit.AuditContext,
     *,
-    loaded: Loaded,
+    loaded: SignInRead,
     return_to: str | None,
     request_origin: str | None,
     user_key: int | None = None,
     session_key: int | None = None,
 ) -> Started:
     settings = account_settings()
-    config = _config(loaded.settings.sign_in, settings, loaded.revision)
+    config = _config(loaded.sign_in, settings, loaded.revision)
     redirect_uri = origin_of_request(settings, request_origin) + CALLBACK_PATH
     await rate_limits.count(
         'flow_create_address', rate_limits.address_key(context.ip), context=context
@@ -201,7 +201,7 @@ async def _begin(
 async def start(
     context: audit.AuditContext,
     *,
-    loaded: Loaded,
+    loaded: SignInRead,
     return_to: str | None,
     request_origin: str | None,
 ) -> Started:
@@ -215,12 +215,12 @@ async def start_reauth(
     record: SessionRecord,
     context: audit.AuditContext,
     *,
-    loaded: Loaded,
+    loaded: SignInRead,
     return_to: str | None,
     request_origin: str | None,
 ) -> Started:
     """Begin a confirmation of a signed-in person: the provider is asked to sign them in again."""
-    config = _config(loaded.settings.sign_in, account_settings(), loaded.revision)
+    config = _config(loaded.sign_in, account_settings(), loaded.revision)
     async with credential_tx('oidc reauth lookup') as session:
         linked = await oidc_flows.linked_subject(session, record.user_key)
     if linked is None or linked[0] != config.issuer:
@@ -239,7 +239,7 @@ async def start_reauth(
 async def callback(
     context: audit.AuditContext,
     *,
-    loaded: Loaded,
+    loaded: SignInRead,
     code: str | None,
     state: str | None,
     provider_error: str | None,
@@ -251,7 +251,7 @@ async def callback(
     page words): the reason is audited, never shown. A sign-in ends the session the request presented
     (``replaces``)."""
     settings = account_settings()
-    sign_in = loaded.settings.sign_in
+    sign_in = loaded.sign_in
     config = _config(sign_in, settings, loaded.revision)
     redirect_uri = origin_of_request(settings, request_origin) + CALLBACK_PATH
     await rate_limits.count(
@@ -508,7 +508,7 @@ async def _confirm(
 
 
 async def end_session_url(
-    record: SessionRecord, request_origin: str | None, loaded: Loaded | None
+    record: SessionRecord, request_origin: str | None, loaded: SignInRead | None
 ) -> str | None:
     """Where to send the browser to end the person's session at the provider too (RP-Initiated Logout 1.0),
     for a session the provider made. ``None`` when the session is not one, the provider offers no such
@@ -518,7 +518,7 @@ async def end_session_url(
         return None
     settings = account_settings()
     try:
-        config = _config(loaded.settings.sign_in, settings, loaded.revision)
+        config = _config(loaded.sign_in, settings, loaded.revision)
         origin = origin_of_request(settings, request_origin)
         return await oidc_provider.end_session_url(
             config, post_logout_redirect_uri=origin + LOGIN_PATH

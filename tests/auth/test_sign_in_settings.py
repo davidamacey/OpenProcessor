@@ -106,6 +106,18 @@ def test_an_unreadable_settings_document_refuses_sign_in_and_never_falls_back_to
     assert world.sessions == {}
 
 
+def test_a_broken_section_that_is_not_sign_in_never_stops_sign_in_or_hides_the_passkey(
+    client: TestClient, world: World
+) -> None:
+    """Review finding 1: ``email.port`` out of range, say after a later release tightens a bound."""
+    person = world.add_user()
+    world.server_settings = {'email': {'port': 9_999_999}}
+    assert _login(client, person.email).status_code == 200
+    methods = _methods(client)
+    assert methods['password']['offered'] is True
+    assert 'passkey' in methods
+
+
 def test_sign_out_still_works_while_the_settings_cannot_be_read(
     client: TestClient, world: World
 ) -> None:

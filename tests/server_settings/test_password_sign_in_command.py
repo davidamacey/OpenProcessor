@@ -11,6 +11,7 @@ import pytest
 
 from scripts.admin import users as script
 from src.db.repos import server_settings as repo
+from src.db.repos.config_base import RevisionConflictError
 from src.services.server_settings import service, sign_in_guard
 
 
@@ -18,6 +19,12 @@ if TYPE_CHECKING:
     from collections.abc import AsyncIterator
 
 PROVIDER = {'oidc_issuer': 'https://idp.example.test', 'oidc_client_id': 'op-client'}
+
+
+class _Secret:
+    @staticmethod
+    def oidc_client_secret() -> str:
+        return 'secret'
 
 
 class Row:
@@ -41,8 +48,9 @@ def row(monkeypatch: pytest.MonkeyPatch) -> Row:
     async def discovery(_config: Any) -> None:
         state.fetches += 1
 
-    async def save(changes: Any, *, expected_revision: int, context: Any) -> None:
+    async def save_repair(changes: Any, *, expected_revision: int, context: Any) -> int:
         state.saved.append((dict(changes), expected_revision))
+        return expected_revision + 1
 
     async def without_engine(awaitable: Any, _name: str, **_: Any) -> Any:
         return await awaitable
@@ -50,7 +58,8 @@ def row(monkeypatch: pytest.MonkeyPatch) -> Row:
     monkeypatch.setattr(sign_in_guard, 'credential_tx', tx)
     monkeypatch.setattr(sign_in_guard.repo, 'read', read)
     monkeypatch.setattr(sign_in_guard, 'verify_discovery', discovery)
-    monkeypatch.setattr(service, 'save', save)
+    monkeypatch.setattr(service, 'save_repair', save_repair)
+    monkeypatch.setattr(sign_in_guard, 'account_settings', lambda: _Secret())
     monkeypatch.setattr(script, 'bind_script_actor', lambda _reason: None)
     monkeypatch.setattr(script, 'run_with_engine', without_engine)
     return state
@@ -85,3 +94,25 @@ def test_a_value_other_than_on_or_off_is_a_usage_error(row: Row) -> None:
         script.main(['password-sign-in', 'maybe'])
     assert caught.value.code == 2
     assert row.saved == []
+
+
+def test_on_works_while_another_section_of_the_stored_document_is_broken(
+    row: Row, capsys: pytest.CaptureFixture[str]
+) -> None:
+    row.stored = repo.Stored(
+        {'email': {'port': 9_999_999}, 'sign_in': {'password_sign_in': False}}, 3
+    )
+    assert script.main(['password-sign-in', 'on']) == 0
+    assert row.saved == [({'sign_in': {'password_sign_in': True}}, 3)]
+    assert capsys.readouterr().out.strip() == 'Password sign-in is now on.'
+
+
+def test_a_save_that_loses_the_race_says_nothing_changed_and_does_not_crash(
+    row: Row, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    async def conflict(changes: Any, *, expected_revision: int, context: Any) -> int:
+        raise RevisionConflictError(expected_revision + 1)
+
+    monkeypatch.setattr(service, 'save_repair', conflict)
+    assert script.main(['password-sign-in', 'on']) == script.EXIT_REFUSED
+    assert 'nothing changed' in capsys.readouterr().err

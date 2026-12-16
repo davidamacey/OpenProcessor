@@ -200,9 +200,9 @@ async def auth_status(request: Request, loaded: SignInLoaded) -> AuthStatus:
     return AuthStatus(
         setup_required=pending,
         setup_message=ACCOUNT_REFUSALS['setup_required'] if pending else None,
-        methods=_offers(request, loaded.settings.sign_in),
+        methods=_offers(request, loaded.sign_in),
         account_help=ACCOUNT_HELP,
-        password_min_length=loaded.settings.sign_in.password_min_length,
+        password_min_length=loaded.sign_in.password_min_length,
         password_max_length=PASSWORD_MAX_LENGTH,
         secure_context=request_is_https(request) or _host_is_loopback(request),
     )
@@ -222,7 +222,7 @@ async def login(
         body.email,
         body.password,
         request_context(request),
-        loaded.settings.sign_in,
+        loaded.sign_in,
         request.state.session_record,
     )
     set_session_cookie(response, signed.issued.token, signed.issued.expires_at, utc_now())
@@ -295,9 +295,9 @@ async def setup_info(
         display_name=link.user.display_name,
         email=link.user.email,
         email_editable=link.user.email is None,
-        methods=_offers(request, loaded.settings.sign_in),
+        methods=_offers(request, loaded.sign_in),
         expires_at=iso(link.expires_at) or '',
-        password_min_length=loaded.settings.sign_in.password_min_length,
+        password_min_length=loaded.sign_in.password_min_length,
         password_max_length=PASSWORD_MAX_LENGTH,
         require_passkey=link.user.require_passkey,
     )
@@ -319,7 +319,7 @@ async def setup_password(
         display_name=body.display_name,
         email=body.email,
         context=request_context(request),
-        min_length=loaded.settings.sign_in.password_min_length,
+        min_length=loaded.sign_in.password_min_length,
     )
     set_session_cookie(response, done.issued.token, done.issued.expires_at, utc_now())
     return _info_from_issued(done.user, done.passkeys, done.issued, 'setup')

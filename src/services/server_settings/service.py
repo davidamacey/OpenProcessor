@@ -39,19 +39,22 @@ if TYPE_CHECKING:
     from pydantic import BaseModel
 
 AUDIT_KIND: Final = 'server_settings_changed'
-__all__ = ['AUDIT_KIND', 'RevisionConflictError', 'answer', 'save']
+__all__ = ['AUDIT_KIND', 'RevisionConflictError', 'answer', 'save', 'save_repair']
 
 
-async def save(
-    changes: Mapping[str, Mapping[str, Any]], *, expected_revision: int, context: audit.AuditContext
-) -> Loaded:
-    """Change the fields sent of the named sections over the revision the caller read, and audit it (the section
-    names, never a value), in one transaction. :class:`~src.db.repos.config_base.RevisionConflictError` when the
-    revision moved; :class:`~src.services.server_settings.model.InvalidSectionError` when a merged section is not valid."""
+async def _write(
+    changes: Mapping[str, Mapping[str, Any]],
+    *,
+    expected_revision: int,
+    context: audit.AuditContext,
+    whole: bool,
+) -> tuple[dict[str, Any], int]:
     async with credential_tx('admin server settings') as session:
         stored = await repo.read(session)
         try:
-            document = merged_document(None if stored is None else stored.value, changes)
+            document = merged_document(
+                None if stored is None else stored.value, changes, whole=whole
+            )
         except UnreadableServerSettingsError as exc:
             exc.revision = None if stored is None else stored.revision
             raise
@@ -59,7 +62,30 @@ async def save(
         await audit.record_in(
             session, AUDIT_KIND, 'ok', context, detail={'sections': sorted(changes)}
         )
+    return document, revision
+
+
+async def save(
+    changes: Mapping[str, Mapping[str, Any]], *, expected_revision: int, context: audit.AuditContext
+) -> Loaded:
+    """Change the fields sent of the named sections over the revision the caller read, and audit it (the section
+    names, never a value), in one transaction. :class:`~src.db.repos.config_base.RevisionConflictError` when the
+    revision moved; :class:`~src.services.server_settings.model.InvalidSectionError` when a merged section is not valid;
+    :class:`~src.services.server_settings.model.UnreadableServerSettingsError` when the whole document would not read."""
+    document, revision = await _write(
+        changes, expected_revision=expected_revision, context=context, whole=True
+    )
     return Loaded(ServerSettings.from_document(document), revision)
+
+
+async def save_repair(
+    changes: Mapping[str, Mapping[str, Any]], *, expected_revision: int, context: audit.AuditContext
+) -> int:
+    """The same save, checking only the sections ``changes`` names, so a section it does not touch that no longer
+    validates cannot stop it (the terminal's way back into sign-in). The new revision."""
+    return (
+        await _write(changes, expected_revision=expected_revision, context=context, whole=False)
+    )[1]
 
 
 def answer(loaded: Loaded) -> ServerSettingsAnswer:

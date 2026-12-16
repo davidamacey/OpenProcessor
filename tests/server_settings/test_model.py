@@ -175,6 +175,18 @@ def test_a_document_that_still_cannot_be_read_after_the_change_is_refused() -> N
         merged_document(stored, {'videos': {'transcode': 'off'}})
 
 
+def test_a_repair_checks_only_the_sections_it_writes_and_sign_in_reads_only_its_own() -> None:
+    stored = {'email': {'port': 9_999_999}, 'sign_in': {'password_sign_in': False}}
+    with pytest.raises(UnreadableServerSettingsError, match=r'email\.port'):
+        merged_document(stored, {'sign_in': {'password_sign_in': True}})
+    repaired = merged_document(stored, {'sign_in': {'password_sign_in': True}}, whole=False)
+    assert repaired == {'email': {'port': 9_999_999}, 'sign_in': {**repaired['sign_in']}}
+    assert ServerSettings.sign_in_from_document(repaired).password_sign_in is True
+    with pytest.raises(UnreadableServerSettingsError, match=r'sign_in\.password_min_length'):
+        ServerSettings.sign_in_from_document({'sign_in': {'password_min_length': 1}})
+    assert ServerSettings.sign_in_from_document(None) == SignInSettings()
+
+
 def test_an_unknown_section_is_refused() -> None:
     with pytest.raises(ValueError, match='not a section'):
         merged_document(None, {'colours': {}})

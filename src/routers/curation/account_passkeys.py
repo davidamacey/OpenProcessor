@@ -140,7 +140,7 @@ async def passkey_remove(
     user_key, _ = _keys(principal)
     try:
         await passkeys.remove(
-            user_key, _passkey_id(passkey_id), request_context(request), loaded.settings.sign_in
+            user_key, _passkey_id(passkey_id), request_context(request), loaded.sign_in
         )
     except passkeys.PasskeyNotFoundError:
         raise _not_found() from None

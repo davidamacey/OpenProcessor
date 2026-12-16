@@ -68,6 +68,7 @@ CONFIG = ProviderConfig(
     client_id=CLIENT_ID,
     client_secret=CLIENT_SECRET,
     scopes=('openid', 'email', 'profile'),
+    settings_revision=1,
 )
 
 
@@ -437,7 +438,7 @@ async def test_a_new_settings_revision_never_reads_the_document_of_the_old_one(
     )
     assert provider.requests.count('/.well-known/openid-configuration') == 1
     await oidc_provider.authorization_url(
-        replace(CONFIG, settings_revision=1),
+        replace(CONFIG, settings_revision=2),
         redirect_uri=REDIRECT_URI,
         state=STATE,
         nonce=NONCE,

@@ -604,14 +604,11 @@ def _owner_client(monkeypatch: pytest.MonkeyPatch, calls: list[str]) -> Any:
     from fastapi.testclient import TestClient
 
     from src.core.db_session import get_db
-    from src.core.sign_in_settings import sign_in_loaded
     from src.routers.curation._project_deps import require_project_owner
     from src.routers.curation.sharing import owner
     from src.schemas.curation.library_organise import sample
     from src.schemas.curation.sharing import ShareLink, ShareLinkCreated
     from src.services.library.scope import require_library
-    from src.services.server_settings.model import ServerSettings
-    from src.services.server_settings.store import Loaded
 
     async def create(
         session: Any, project: Any, body: Any, context: Any, min_length: int
@@ -630,7 +627,6 @@ def _owner_client(monkeypatch: pytest.MonkeyPatch, calls: list[str]) -> Any:
     app.include_router(owner.router, prefix='/curation/projects/{project}')
     app.dependency_overrides[require_library] = lambda: None
     app.dependency_overrides[get_db] = lambda: object()
-    app.dependency_overrides[sign_in_loaded] = lambda: Loaded(ServerSettings(), 0)
     app.dependency_overrides[require_project_owner] = lambda: calls.append('owner_check')
     return TestClient(app)
 
@@ -651,6 +647,31 @@ def test_a_link_answer_is_never_cached_and_only_the_owner_makes_one(
         == 204
     )
     assert calls == ['owner_check', 'revoke']
+
+
+def test_a_link_without_a_password_never_reads_the_sign_in_settings_and_one_with_a_password_does(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Review nit 3: an unreadable sign-in section must not stop a share link that has no password."""
+    from src.core import sign_in_settings
+    from src.services.accounts import AccountRefusalError
+    from src.services.server_settings.model import UnreadableServerSettingsError
+
+    async def unreadable() -> Any:
+        raise UnreadableServerSettingsError('the stored server settings do not validate (sign_in)')
+
+    monkeypatch.setattr(sign_in_settings.store, 'current_sign_in', unreadable)
+    calls: list[str] = []
+    client = _owner_client(monkeypatch, calls)
+    plain = {'target': 'album', 'album_id': 'a', 'details': 'keep'}
+    assert client.post('/curation/projects/lib/library/shares/links', json=plain).status_code == 201
+    with pytest.raises(AccountRefusalError) as refused:  # the app's handler answers it as a 503
+        client.post(
+            '/curation/projects/lib/library/shares/links',
+            json={**plain, 'password': 'a long enough one'},
+        )
+    assert (refused.value.status, refused.value.code) == (503, 'server_settings_unreadable')
+    assert calls == ['owner_check', 'create', 'owner_check']
 
 
 def test_a_link_is_classified_by_the_one_address_function_the_share_dialog_reads(

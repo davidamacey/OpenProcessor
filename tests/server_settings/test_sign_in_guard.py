@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
+from src.config.env import EnvError
 from src.db.repos import server_settings as repo
 from src.services.accounts.oidc_provider import ProviderConfig, ProviderError
 from src.services.server_settings import service, sign_in_guard
@@ -28,6 +29,7 @@ class Row:
         self.stored: repo.Stored | None = None
         self.fetched: list[ProviderConfig] = []
         self.answers = True
+        self.secret = True
         self.saved: list[tuple[dict[str, Any], int]] = []
 
 
@@ -47,13 +49,21 @@ def row(monkeypatch: pytest.MonkeyPatch) -> Row:
         if not state.answers:
             raise ProviderError('status 503')
 
-    async def save(changes: Any, *, expected_revision: int, context: Any) -> None:
+    async def save_repair(changes: Any, *, expected_revision: int, context: Any) -> int:
         state.saved.append((dict(changes), expected_revision))
+        return expected_revision + 1
+
+    class Accounts:
+        def oidc_client_secret(self) -> str:
+            if not state.secret:
+                raise EnvError('OP_OIDC_CLIENT_SECRET_FILE', '/x', 'the file is empty')
+            return 'secret'
 
     monkeypatch.setattr(sign_in_guard, 'credential_tx', tx)
     monkeypatch.setattr(sign_in_guard.repo, 'read', read)
     monkeypatch.setattr(sign_in_guard, 'verify_discovery', discovery)
-    monkeypatch.setattr(service, 'save', save)
+    monkeypatch.setattr(service, 'save_repair', save_repair)
+    monkeypatch.setattr(sign_in_guard, 'account_settings', Accounts)
     return state
 
 
@@ -166,3 +176,29 @@ async def test_a_broken_sign_in_section_is_repaired_by_the_terminal_through_the_
         ServerSettings.from_document(broken)
     repaired = merged_document(broken, {'sign_in': {'password_sign_in': True}})
     assert ServerSettings.from_document(repaired).sign_in.password_sign_in is True
+
+
+@pytest.mark.asyncio
+async def test_turning_it_off_is_refused_while_the_client_secret_is_missing_or_empty(
+    row: Row,
+) -> None:
+    """Review finding 2: with no secret, every ``/auth/oidc/start`` answers 503 and nobody could sign in."""
+    row.secret = False
+    with pytest.raises(InvalidSectionError, match='client secret') as caught:
+        await sign_in_guard.check_password_off(
+            {'sign_in': {'password_sign_in': False, **PROVIDER}}, expected_revision=0
+        )
+    assert caught.value.errors[0]['loc'] == sign_in_guard.FIELD
+    assert row.fetched == [], 'no fetch is made for a provider that could not be used anyway'
+
+
+@pytest.mark.asyncio
+async def test_a_broken_other_section_never_stops_the_terminal_or_the_check(row: Row) -> None:
+    """Review finding 1: a stored ``email.port`` out of range is not the sign-in section's business."""
+    row.stored = repo.Stored(
+        {'email': {'port': 9_999_999}, 'sign_in': {'password_sign_in': False, **PROVIDER}}, 7
+    )
+    await sign_in_guard.set_password_sign_in(on=True)
+    assert row.saved == [({'sign_in': {'password_sign_in': True}}, 7)]
+    await sign_in_guard.check_password_off(OFF, expected_revision=7)
+    assert len(row.fetched) == 1
