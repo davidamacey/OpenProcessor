@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any, Final
 
 from pydantic import ValidationError
 
+from src.config.env import EnvError
 from src.db.repos import server_settings as repo
 from src.db.repos.config_base import RevisionConflictError
 from src.schemas.curation.admin_settings import (
@@ -22,7 +23,7 @@ from src.schemas.curation.admin_settings import (
     SignInSettings,
     VideoSettings,
 )
-from src.services.settings_import.registry import ServerField, handlers as registered
+from src.services.settings_import.registry import ServerField, handlers as registered, read_value
 
 
 if TYPE_CHECKING:
@@ -75,11 +76,20 @@ def _wanted(
     return by_section
 
 
-def _section_input(names: Mapping[str, ServerField], values: Mapping[str, str]) -> dict[str, Any]:
+def _section_input(
+    section: str, names: Mapping[str, ServerField], values: Mapping[str, str]
+) -> dict[str, Any]:
+    """The field values of a section, each read as the start read it; :class:`ImportRefusedError` naming the
+    variables the reader refuses, with the reason and never the value."""
     out: dict[str, Any] = {}
+    problems: list[tuple[tuple[str, ...], str]] = []
     for name, handler in names.items():
-        raw = values[name]
-        out[handler.field] = raw if handler.parse is None else handler.parse(raw)
+        try:
+            out[handler.field] = read_value(name, handler, MODELS[section], values[name])
+        except EnvError as exc:
+            problems.append(((name,), exc.why))
+    if problems:
+        raise ImportRefusedError(problems)
     return out
 
 
@@ -87,7 +97,7 @@ def _check(section: str, names: Mapping[str, ServerField], values: Mapping[str, 
     """The section built from the imported fields over the defaults, or :class:`ImportRefusedError`."""
     by_field = {h.field: n for n, h in names.items()}
     try:
-        return MODELS[section].model_validate(_section_input(names, values))
+        return MODELS[section].model_validate(_section_input(section, names, values))
     except ValidationError as exc:
         problems: list[tuple[tuple[str, ...], str]] = []
         for error in exc.errors(include_input=False, include_url=False):

@@ -24,6 +24,7 @@ HANDLE = {
     'OP_SMTP_FROM': ServerField('email', 'sender'),
     'OP_PHONE_HINTS': ServerField('phones', 'hints'),
     'OP_OIDC_SCOPES': ServerField('sign_in', 'oidc_scopes', str.split),
+    'OP_EXPORT_KEEP_LAST': ServerField('exports', 'keep_last', floor=0),
 }
 SECRET_HOST = 'smtp.secret-host.example'
 SESSION: Any = None
@@ -99,6 +100,45 @@ def test_a_value_the_field_refuses_stops_the_import_naming_the_variable(row: Row
     assert 'abc' not in str(refused.value)
     assert SECRET_HOST not in str(refused.value)
     assert row.writes == []
+
+
+@pytest.mark.parametrize('raw', ['t', 'y', 'Y', 'enabled', '2', '1.0', 'maybe'])
+def test_a_boolean_is_read_as_the_start_read_it(row: Row, raw: str) -> None:
+    with pytest.raises(importer.ImportRefusedError) as refused:
+        _run({'OP_PHONE_HINTS': raw})
+    assert refused.value.problems[0][0] == ('OP_PHONE_HINTS',)
+    assert row.writes == []
+
+
+@pytest.mark.parametrize(
+    ('raw', 'expected'), [('yes', True), (' ON ', True), ('0', False), ('No', False)]
+)
+def test_the_words_the_start_took_for_a_boolean_are_taken(
+    row: Row, raw: str, expected: bool
+) -> None:
+    _run({'OP_PHONE_HINTS': raw})
+    assert row.writes[0]['phones']['hints'] is expected
+
+
+@pytest.mark.parametrize('raw', ['5.0', '1e3', '0x19', '25 000'])
+def test_an_integer_is_read_as_the_start_read_it(row: Row, raw: str) -> None:
+    with pytest.raises(importer.ImportRefusedError) as refused:
+        _run({'OP_SMTP_HOST': 'mail.test', 'OP_SMTP_FROM': 'a@b.test', 'OP_SMTP_PORT': raw})
+    assert refused.value.problems[0][0] == ('OP_SMTP_PORT',)
+    assert row.writes == []
+
+
+def test_a_number_the_start_took_is_taken_with_its_spaces_stripped(row: Row) -> None:
+    _run({'OP_SMTP_HOST': 'mail.test', 'OP_SMTP_FROM': 'a@b.test', 'OP_SMTP_PORT': ' 2525 '})
+    assert row.writes[0]['email']['port'] == 2525
+
+
+@pytest.mark.parametrize(('raw', 'kept'), [('-3', 0), ('0', 0), ('7', 7)])
+def test_a_keep_count_of_zero_or_less_keeps_every_export_as_it_did(
+    row: Row, raw: str, kept: int
+) -> None:
+    _run({'OP_EXPORT_KEEP_LAST': raw})
+    assert row.writes[0]['exports'] == {'keep_last': kept}
 
 
 def test_a_refusal_in_one_section_writes_nothing_of_another(row: Row) -> None:
