@@ -26,6 +26,7 @@ describe('hubGroups', () => {
       ['Users', '/admin/users'],
       ['Audit log', '/admin/audit'],
       ['Remote access', '/admin/remote-access'],
+      ['Server settings', '/admin/settings'],
       ['Add a detector', '/admin/models'],
     ]);
   });
@@ -83,6 +84,7 @@ describe('hubCurrent', () => {
     ['/admin/users', '', 'admin:users'],
     ['/admin/audit', '', 'admin:audit'],
     ['/admin/remote-access', '', 'admin:remote-access'],
+    ['/admin/settings', '', 'admin:settings'],
     ['/admin/models', '', 'admin:models'],
     ['/account', '?tab=email', 'account:email'],
     ['/account', '?tab=groups', 'account:groups'],

@@ -44,6 +44,12 @@ const ADMIN_ITEMS = [
     keywords: 'links outside home network reachable',
   },
   {
+    id: 'admin:settings',
+    label: 'Server settings',
+    href: '/admin/settings',
+    keywords: 'sign-in single sign-on email smtp phones videos exports password',
+  },
+  {
     id: 'admin:models',
     label: 'Add a detector',
     href: '/admin/models',
@@ -94,6 +100,7 @@ export function hubCurrent(pathname: string, search: string): string {
   if (pathname === '/admin/users') return 'admin:users';
   if (pathname === '/admin/audit') return 'admin:audit';
   if (pathname === '/admin/remote-access') return 'admin:remote-access';
+  if (pathname === '/admin/settings') return 'admin:settings';
   if (pathname === '/admin/models') return 'admin:models';
   return sectionOfPath(pathname)?.id ?? '';
 }
