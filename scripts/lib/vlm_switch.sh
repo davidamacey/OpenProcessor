@@ -82,7 +82,7 @@ _vlm_env_backup() {
 # _vlm_env_set KEY VALUE -- pure-bash atomic rewrite of .env (mode 600), the
 # value never in an argv (mirrors setup-openprocessor.sh _env_write)
 _vlm_env_set() {
-    local key="$1" value="$2" file="${PROJECT_DIR}/.env" tmp line found=0
+    local key="$1" value="$2" file="${3:-${PROJECT_DIR}/.env}" tmp line found=0
     [[ "$key" =~ ^[A-Z_][A-Z0-9_]*$ ]] || {
         log_error "invalid .env key: ${key}"; return 1
     }
@@ -92,7 +92,7 @@ _vlm_env_set() {
     fi
     tmp="$(
         umask 077
-        mktemp "${PROJECT_DIR}/.env.XXXXXX"
+        mktemp "${file}.XXXXXX"
     )" || return 1
     chmod 600 "$tmp"
     if ! {

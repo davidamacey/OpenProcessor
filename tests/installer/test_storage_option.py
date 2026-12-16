@@ -181,6 +181,30 @@ def test_switching_an_installed_product_is_refused(shimmed: Shimmed, switch: lis
     assert (shimmed.root / 'inst' / '.env').read_text() == before
 
 
+def test_a_local_install_is_pointed_at_the_move_command_not_switched(shimmed: Shimmed) -> None:
+    assert configure(shimmed).returncode == 0
+    before = (shimmed.root / 'inst' / '.env').read_text()
+    result = configure(shimmed, *_bucket_args(shimmed.root))
+    assert result.returncode == 2
+    assert SWITCH_REFUSAL in result.stderr
+    assert './openprocessor storage move --to s3://<bucket>' in result.stderr
+    assert (shimmed.root / 'inst' / '.env').read_text() == before
+
+
+def test_the_installer_agrees_with_an_install_that_a_move_switched(shimmed: Shimmed) -> None:
+    """`storage move` writes the same .env lines the installer does, so a later upgrade keeps the bucket."""
+    assert configure(shimmed).returncode == 0
+    env = shimmed.root / 'inst' / '.env'
+    with env.open('a') as fh:
+        fh.write(
+            'OP_STORAGE_URL=s3://my-photos\nOP_STORAGE_S3_ENDPOINT=\nOP_STORAGE_S3_ALLOW_HTTP=false\n'
+        )
+    again = configure(shimmed)
+    assert again.returncode == 0, again.stderr
+    assert 'storage: bucket (kept)' in again.stdout + again.stderr
+    assert env_file(shimmed)['OP_STORAGE_URL'] == 's3://my-photos'
+
+
 def test_a_rerun_without_the_option_keeps_the_choice(shimmed: Shimmed) -> None:
     assert configure(shimmed, '--storage', 'local-s3').returncode == 0
     assert configure(shimmed).returncode == 0

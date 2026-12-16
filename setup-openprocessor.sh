@@ -2524,7 +2524,7 @@ WORDS
         if ((existing)); then
             if [[ -n "$STORAGE_FLAG" && "$STORAGE_FLAG" != "$installed" ]] \
                 || [[ "$STORAGE_FLAG" == bucket && "$STORAGE_URL_FLAG" != "$(read_env_var "$ENV_FILE" OP_STORAGE_URL || true)" ]]; then
-                die "the storage of an installed product cannot be switched; export your datasets, install fresh, import them" "$EXIT_USAGE"
+                die "the storage of an installed product cannot be switched by the installer; to put a local store into a bucket run ./openprocessor storage move --to s3://<bucket>; for any other change export your datasets, install fresh, import them" "$EXIT_USAGE"
             fi
             STORAGE_MODE="$installed"
         else
@@ -2599,7 +2599,7 @@ WORDS
     # cannot serve with one sentence, before anything is written; then writes the flags' .env lines.
     upload_direct_resolve() {
         if [[ "$STORAGE_MODE" == local ]] && upload_direct_on; then
-            die "direct upload needs a bucket and this install keeps its files in local folders (the storage of an installed product cannot be switched; install fresh with --storage bucket or --storage local-s3)" "$EXIT_USAGE"
+            die "direct upload needs a bucket and this install keeps its files in local folders (run ./openprocessor storage move --to s3://<bucket> first, or install fresh with --storage bucket or --storage local-s3)" "$EXIT_USAGE"
         fi
         if [[ -n "$S3_PUBLIC_ENDPOINT_FLAG" ]]; then
             upload_direct_on || die "--s3-public-endpoint goes with direct upload: add --upload-direct" "$EXIT_USAGE"
