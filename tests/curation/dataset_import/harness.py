@@ -24,6 +24,7 @@ from PIL import Image
 
 from curation.ingest_fakes import bound_recipe
 from src.clients import photo_path, photo_path_keys
+from src.clients.pe_encoder import PE_EMBEDDING_DIM
 from src.config import CurationConfig, DetectionProfile, get_curation_config
 from src.config.project_context import current_project_id
 from src.db.models.datasets import DatasetImport
@@ -177,7 +178,7 @@ def write_yolo_splits(
 
 
 class WidePEEncoder(FakePEEncoder):
-    """The ingest fake at the vector tables' width (they hold ``encoder_embedding_dim`` values,
+    """The ingest fake at the vector tables' width (they hold ``PE_EMBEDDING_DIM`` values,
     the shared fake answers 2)."""
 
     def __init__(self, dim: int) -> None:
@@ -219,7 +220,7 @@ class Harness:
         if detections is not None:
             self.triton = detections
         cfg = get_curation_config()
-        self.pe = WidePEEncoder(cfg.encoder_embedding_dim)
+        self.pe = WidePEEncoder(PE_EMBEDDING_DIM)
         self.cfg = dataclasses.replace(
             cfg if isinstance(cfg, CurationConfig) else CurationConfig(),
         )

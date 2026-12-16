@@ -7,9 +7,11 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from pydantic import ValidationError
 
 from src.core.exceptions import RequestRejectedError
 from src.routers.ingest import directory
+from src.schemas.ingest import REMOVED_SWITCHES, DirectoryIngestRequest
 
 
 def _refuse(**changes: Any) -> RequestRejectedError:
@@ -51,19 +53,42 @@ def test_a_value_the_run_does_not_honour_is_refused_not_ignored(
     assert refused.detail['parameter'] == parameter
 
 
-def test_a_switch_that_is_off_skips_its_stage_for_the_run() -> None:
-    from src.schemas.curation.internal_ingest import CoreOptions
-    from src.services.core_ingest_adapter import override_of
+@pytest.mark.parametrize(('name', 'replacement'), sorted(REMOVED_SWITCHES.items()))
+def test_a_removed_switch_in_the_query_is_refused_naming_its_replacement(
+    name: str, replacement: str
+) -> None:
+    with pytest.raises(RequestRejectedError) as refused:
+        directory.refuse_removed_switches(['directory', name])
+    assert refused.value.status_code == 422
+    assert refused.value.detail['code'] == 'core_switch_removed'
+    assert refused.value.detail['parameter'] == name
+    assert refused.value.detail['replacement'] == replacement
 
-    skipped = override_of(CoreOptions(enable_ocr=False, defer_heavy_ops=True)).skipped()
-    assert skipped == {'ocr': False, 'near_duplicates': False}
+
+def test_the_query_parameters_that_remain_are_not_removed_switches() -> None:
+    kept = ['directory', 'batch_size', 'recursive', 'skip_duplicates', 'max_images']
+    assert directory.removed_switch_of(kept) is None
+    assert directory.removed_switch_of([*kept, 'defer_heavy_ops']) == 'defer_heavy_ops'
 
 
-def test_a_switch_the_query_leaves_out_says_nothing() -> None:
-    from src.schemas.curation.internal_ingest import CoreOptions
-    from src.services.core_ingest_adapter import override_of
+@pytest.mark.parametrize('name', sorted(REMOVED_SWITCHES))
+def test_a_removed_switch_in_the_body_is_refused_naming_its_replacement(name: str) -> None:
+    with pytest.raises(ValidationError, match=REMOVED_SWITCHES[name].split(' ')[0]):
+        DirectoryIngestRequest.model_validate({name: False})
 
-    assert override_of(CoreOptions()).skipped() == {}
+
+def test_the_body_takes_the_same_stages_object_as_the_curation_routes() -> None:
+    body = DirectoryIngestRequest.model_validate(
+        {'stages': {'ocr': False, 'near_duplicates': False}}
+    )
+    assert body.stages is not None
+    assert body.stages.skipped() == {'ocr': False, 'near_duplicates': False}
+    assert DirectoryIngestRequest().stages is None
+
+
+def test_a_body_field_outside_stages_is_refused() -> None:
+    with pytest.raises(ValidationError):
+        DirectoryIngestRequest.model_validate({'stage': {'ocr': False}})
 
 
 def _view(status: str, counters: dict[str, Any], error: str | None = None) -> Any:
@@ -114,3 +139,41 @@ def test_a_finished_run_reports_what_it_indexed_and_its_near_duplicates() -> Non
 @pytest.mark.parametrize('status', ['queued', 'running', 'cancelling', 'interrupted'])
 def test_a_live_run_has_no_result_yet(status: str) -> None:
     assert directory._result(_view(status, {}), '/d') is None
+
+
+@pytest.fixture
+def client(monkeypatch: pytest.MonkeyPatch) -> Any:
+    from fastapi.testclient import TestClient
+
+    from src.core.db_session import get_db
+    from src.main import app
+    from src.routers.core_binding import bind_core
+    from src.routers.curation._common import _registry_dep
+
+    async def no_session() -> Any:
+        yield 'session'
+
+    monkeypatch.setitem(app.dependency_overrides, _registry_dep, lambda: None)
+    monkeypatch.setitem(app.dependency_overrides, bind_core, lambda: None)
+    monkeypatch.setitem(app.dependency_overrides, get_db, no_session)
+    return TestClient(app, raise_server_exceptions=False)
+
+
+def test_the_route_refuses_a_removed_query_switch_before_it_starts_a_run(client: Any) -> None:
+    answer = client.post('/ingest/directory', params={'directory': '/x', 'enable_ocr': 'false'})
+    assert answer.status_code == 422
+    assert answer.json()['detail']['code'] == 'core_switch_removed'
+    assert answer.json()['detail']['replacement'] == 'stages.ocr'
+
+
+def test_the_route_refuses_a_removed_body_switch_and_an_unknown_stage(client: Any) -> None:
+    removed = client.post(
+        '/ingest/directory', params={'directory': '/x'}, json={'defer_heavy_ops': True}
+    )
+    assert removed.status_code == 422
+    assert 'stages.near_duplicates' in removed.json()['detail'][0]['msg']
+    unknown = client.post(
+        '/ingest/directory', params={'directory': '/x'}, json={'stages': {'ocrr': False}}
+    )
+    assert unknown.status_code == 422
+    assert unknown.json()['detail'][0]['loc'] == ['body', 'stages', 'ocrr']

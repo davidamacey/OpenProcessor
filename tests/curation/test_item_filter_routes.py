@@ -235,6 +235,21 @@ def test_the_review_catalog_advertises_the_shared_filters(app: FastAPI) -> None:
         assert SHARED_PARAMS - {'max_rank'} <= set(tab['filters']), tab['id']
 
 
+def test_the_review_catalog_lists_the_face_filters_only_for_a_project_that_stores_the_stage(
+    app: FastAPI, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv('OP_FACES_ENABLED', 'true')
+    face = {'face_eyes', 'face_smiling', 'min_face_sharpness'}
+    url = f'{_common.config.api_prefix}/projects/default/review/tabs'
+    with TestClient(app) as client:
+        assert not face & set(client.get(url).json()['tabs'][0]['filters'])
+    from curation.review_rail_fakes import serve_review_rail
+
+    serve_review_rail(app, monkeypatch, faces=True)
+    with TestClient(app) as client:
+        assert face <= set(client.get(url).json()['tabs'][0]['filters'])
+
+
 def test_every_served_any_option_is_accepted_like_omitting_it(
     app: FastAPI, monkeypatch: pytest.MonkeyPatch
 ) -> None:

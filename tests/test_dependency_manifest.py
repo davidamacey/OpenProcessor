@@ -73,16 +73,6 @@ _ALLOWLIST = {
     # image_serving.py imports it inside a try/except ImportError with a
     # small in-repo LRU stand-in as the fallback, by design.
     'cachetools': 'optional soft dependency with an in-repo fallback on ImportError',
-    # GPU-accelerated clustering overlay (see deploy/compose/docker-compose.gpu-clustering.yml
-    # / `make cluster-gpu`): src/services/curation/clustering/backend.py's
-    # _try_import_cuml() wraps it in a try/except and returns (None, None)
-    # on failure, with every caller falling back to sklearn/umap on CPU.
-    # Not part of any image by design.
-    'cuml': 'optional GPU-clustering overlay dependency with a CPU (sklearn/umap) fallback',
-    # backend.py imports cupy on the line after cuml, inside the same guard: it is reached only
-    # when cuml is installed, and cupy-cuda13x is in no manifest (the export image gets it from
-    # nvidia-modelopt[onnx]).
-    'cupy': 'imported only after cuml, in the same try/except; part of the cuml overlay',
     # src/services/library/render/beats.py imports it inside beat_this_tracker(), which only the
     # library-render worker calls (the beat model file is in that image too); its pin is
     # docker/library-render/requirements.txt (tests/docker/test_render_image_licence.py), and torch

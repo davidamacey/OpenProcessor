@@ -35,6 +35,7 @@ class ProcessingStages(_Wire):
     embed_frame: bool
     faces: bool
     expressions: bool
+    face_traits: bool
     ocr: bool
     plates: bool
     near_duplicates: bool
@@ -56,6 +57,7 @@ class StageOverride(_Wire):
     embed_frame: bool | None = None
     faces: bool | None = None
     expressions: bool | None = None
+    face_traits: bool | None = None
     ocr: bool | None = None
     plates: bool | None = None
     near_duplicates: bool | None = None

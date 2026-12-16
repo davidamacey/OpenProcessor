@@ -12,8 +12,9 @@ import uuid
 from typing import Any
 
 import pytest
+from fixtures.project_features import serve_features, served
 
-from src.services.curation import review_sorts
+from src.services.curation import project_features, review_sorts
 from tests._fake_args import fake_session
 from tests.curation.field_coverage_fakes import install
 
@@ -26,7 +27,11 @@ def _record_probe(monkeypatch: pytest.MonkeyPatch) -> None:
 
 async def _build_sort(sort_id: str | None, *, tab: str) -> Any:
     return await review_sorts.build_sort(
-        sort_id, tab=tab, session=fake_session(), project_id=uuid.uuid4()
+        sort_id,
+        tab=tab,
+        session=fake_session(),
+        project_id=uuid.uuid4(),
+        features=await project_features.current(),
     )
 
 
@@ -82,7 +87,7 @@ async def test_build_sort_default_literal_matches_none(tab: str) -> None:
     ['recent', 'representativeness', 'atypicality', 'uncertainty_entropy', 'region_score'],
 )
 async def test_stable_sorts_resolve_to_their_own_order(sort_id: str) -> None:
-    registry = review_sorts.get_review_sorts()
+    registry = review_sorts.get_review_sorts(served())
     expected = registry[sort_id]
     assert expected.status == 'stable'
     order, applied_id, fallback_reason = await _build_sort(sort_id, tab='all')
@@ -93,7 +98,7 @@ async def test_stable_sorts_resolve_to_their_own_order(sort_id: str) -> None:
 
 def test_representativeness_is_atypicality_flipped() -> None:
     """Same field, opposite direction."""
-    registry = review_sorts.get_review_sorts()
+    registry = review_sorts.get_review_sorts(served())
     assert registry['representativeness'].order == 'cluster_score:desc'
     assert registry['atypicality'].order == 'cluster_score:asc'
 
@@ -104,11 +109,9 @@ async def test_uniqueness_is_disabled_by_default_and_not_selectable(
 ) -> None:
     """D2: uniqueness's status now delegates to
     strategy_flags.effective_scorer_status (like mistakenness) instead
-    of a hardcoded 'shadow' literal, so with no OP_SCORES_ENABLED it reads
+    of a hardcoded 'shadow' literal, so with the scores feature off it reads
     'disabled' — same master-switch behavior every other scorer has."""
-    monkeypatch.delenv('OP_SCORES_ENABLED', raising=False)
-    monkeypatch.delenv('OP_SCORES_SHADOW', raising=False)
-    registry = review_sorts.get_review_sorts()
+    registry = review_sorts.get_review_sorts(served())
     assert registry['uniqueness'].status == 'disabled'
     with pytest.raises(ValueError, match='not selectable'):
         await _build_sort('uniqueness', tab='all')
@@ -121,9 +124,8 @@ async def test_uniqueness_promoted_to_experimental_and_selectable(
     """D2: uniqueness is in strategy_flags.VALIDATED_SCORERS alongside
     mistakenness, so enabling scores (even shadow) promotes it one notch
     to 'experimental' and ?sort=uniqueness is honored."""
-    monkeypatch.setenv('OP_SCORES_ENABLED', '1')
-    monkeypatch.setenv('OP_SCORES_SHADOW', '1')
-    registry = review_sorts.get_review_sorts()
+    serve_features(monkeypatch, scores='shadow')
+    registry = review_sorts.get_review_sorts(served())
     assert registry['uniqueness'].status == 'experimental'
     order, applied_id, fallback_reason = await _build_sort('uniqueness', tab='all')
     assert applied_id == 'uniqueness'
@@ -139,9 +141,7 @@ async def test_unknown_sort_id_raises() -> None:
 
 @pytest.mark.asyncio
 async def test_mistakenness_disabled_by_default(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv('OP_SCORES_ENABLED', raising=False)
-    monkeypatch.delenv('OP_SCORES_SHADOW', raising=False)
-    registry = review_sorts.get_review_sorts()
+    registry = review_sorts.get_review_sorts(served())
     assert registry['mistakenness'].status == 'disabled'
     with pytest.raises(ValueError, match='not selectable'):
         await _build_sort('mistakenness', tab='all')
@@ -153,9 +153,8 @@ async def test_mistakenness_promoted_to_experimental_when_enabled_and_shadow(
 ) -> None:
     """Mirrors strategy_flags.VALIDATED_SCORERS's live promotion — this
     status must NEVER be hardcoded in review_sorts.py, only computed."""
-    monkeypatch.setenv('OP_SCORES_ENABLED', '1')
-    monkeypatch.setenv('OP_SCORES_SHADOW', '1')
-    registry = review_sorts.get_review_sorts()
+    serve_features(monkeypatch, scores='shadow')
+    registry = review_sorts.get_review_sorts(served())
     assert registry['mistakenness'].status == 'experimental'
     order, applied_id, fallback_reason = await _build_sort('mistakenness', tab='all')
     assert applied_id == 'mistakenness'
@@ -167,9 +166,8 @@ async def test_mistakenness_promoted_to_experimental_when_enabled_and_shadow(
 async def test_mistakenness_experimental_when_enabled_not_shadow(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setenv('OP_SCORES_ENABLED', '1')
-    monkeypatch.delenv('OP_SCORES_SHADOW', raising=False)
-    registry = review_sorts.get_review_sorts()
+    serve_features(monkeypatch, scores='on')
+    registry = review_sorts.get_review_sorts(served())
     assert registry['mistakenness'].status == 'experimental'
     await _build_sort('mistakenness', tab='all')  # must not raise
 
@@ -178,7 +176,7 @@ def test_every_review_sort_is_a_sort_of_the_record() -> None:
     """Each review sort reads a sort ``object_sort`` knows."""
     from src.db.repos.item_reads import object_sort
 
-    for rs in review_sorts.get_review_sorts().values():
+    for rs in review_sorts.get_review_sorts(served()).values():
         if not rs.order:
             assert rs.id == 'default'
             continue
@@ -186,7 +184,7 @@ def test_every_review_sort_is_a_sort_of_the_record() -> None:
 
 
 def test_every_review_sort_id_matches_dataclass_id_key() -> None:
-    registry = review_sorts.get_review_sorts()
+    registry = review_sorts.get_review_sorts(served())
     assert registry
     for key, rs in registry.items():
         assert key == rs.id

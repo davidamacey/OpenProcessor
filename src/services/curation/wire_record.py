@@ -20,6 +20,7 @@ from src.domain.item_labels import clarity_label, exposure_label, rank_label
 from src.domain.item_text import item_text_lines_to_wire
 from src.domain.region_boxes import RegionBox, box4
 from src.domain.wire_ids import to_wire
+from src.schemas.curation.project_features import DEFAULT_PROBE_ACTIONABLE_MIN_CONFIDENCE
 from src.services.curation.assist.item_wire import assist_to_wire
 from src.services.curation.capture_wire import capture_to_wire
 from src.services.curation.class_sources import (
@@ -244,7 +245,7 @@ def _record_origin(record: ItemRecord) -> dict[str, Any]:
     }
 
 
-def _record_probe(record: ItemRecord) -> dict[str, Any]:
+def _record_probe(record: ItemRecord, probe_floor: float) -> dict[str, Any]:
     probe = record.probe
     if probe is None:
         return {
@@ -272,6 +273,7 @@ def _record_probe(record: ItemRecord) -> dict[str, Any]:
             probe_in_scope=in_scope,
             probe_disagreement=disagreement,
             probe_pred_confidence=probe.confidence,
+            min_confidence=probe_floor,
         ),
     }
 
@@ -339,13 +341,18 @@ def _triples(flat: list[float] | None) -> list[list[float]] | None:
 
 
 def serialize_record(
-    record: ItemRecord, *, api_prefix: str | None = None, label: str | None = None
+    record: ItemRecord,
+    *,
+    probe_floor: float = DEFAULT_PROBE_ACTIONABLE_MIN_CONFIDENCE,
+    api_prefix: str | None = None,
+    label: str | None = None,
 ) -> dict[str, Any]:
     """Project one typed item record onto the wire item. It serves the photo by ``image_id`` and
     the served URLs and carries no server path.
 
     ``label`` is the region profile's slot label (:func:`slot_label`) when the caller serves many
-    items and looked it up once; ``api_prefix`` defaults to the bound project's base."""
+    items and looked it up once; ``api_prefix`` defaults to the bound project's base. ``probe_floor`` is the
+    project's confidence floor for ``probe_actionable``."""
     prefix = _api_prefix() if api_prefix is None else api_prefix
     s = record.state
     group = record.near_dup
@@ -440,7 +447,7 @@ def serialize_record(
         **open_vocab_provenance(record),
         'mask_polygon': _outline(open_vocab.mask_polygon if open_vocab else None),
         'keypoints': _triples(pose.keypoints if pose else None),
-        **_record_probe(record),
+        **_record_probe(record, probe_floor),
         **_record_scores(record),
         **score_provenance(record),
         'near_dup_group_id': None if group is None else to_wire(group.lineage_id),
@@ -485,19 +492,26 @@ def serialize_record(
     return item
 
 
-def serialize_records(records: Sequence[ItemRecord]) -> list[dict[str, Any]]:
+def serialize_records(records: Sequence[ItemRecord], *, probe_floor: float) -> list[dict[str, Any]]:
     """:func:`serialize_record` over a page with the project base and the region slot label
     looked up once for the page, not once per row."""
     prefix, label = _api_prefix(), slot_label()
-    return [serialize_record(r, api_prefix=prefix, label=label) for r in records]
+    return [
+        serialize_record(r, probe_floor=probe_floor, api_prefix=prefix, label=label)
+        for r in records
+    ]
 
 
 def serialize_record_detail(
-    record: ItemRecord, *, api_prefix: str | None = None, label: str | None = None
+    record: ItemRecord,
+    *,
+    probe_floor: float,
+    api_prefix: str | None = None,
+    label: str | None = None,
 ) -> dict[str, Any]:
     """:func:`serialize_record` with the whole capture block, for ``GET /crops/{id}``: a list row
     carries the two capture times only."""
-    item = serialize_record(record, api_prefix=api_prefix, label=label)
+    item = serialize_record(record, probe_floor=probe_floor, api_prefix=api_prefix, label=label)
     c = record.capture
     if c is not None:
         item['capture'] = capture_to_wire(

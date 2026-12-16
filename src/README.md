@@ -45,7 +45,7 @@ The layer rules (routers import services and clients, never the reverse;
 `src/app/factory.py` builds the app in `create_app()`: middleware, error
 handlers, the core routers (`/health`, `/detect`, `/faces`, `/persons`,
 `/embed`, `/search`, `/ingest`, `/analyze`, `/clusters`, `/query`, `/ocr`,
-`/models`), the `/v1` twin of the core routes and the `/curation` routers.
+`/models`) and the `/curation` routers.
 Shared resources (the model-server pool, the executor) live in `src/app/resources.py`;
 `src/core/dependencies.py` hands them to handlers.
 

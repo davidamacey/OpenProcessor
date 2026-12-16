@@ -82,8 +82,8 @@ METRICS: Final = '/metrics'
 NOT_SERVED_HERE: Final = 'not_served_here'
 NOT_PROXIED: Final = frozenset(
     {
-        'v1', 'metrics', 'health', 'clusters', 'analyze', 'detect', 'embed', 'faces', 'search', 'ocr',
-        'query', 'connection_pool_info', 'jobs', 'persons', 'internal', 'ingest', 'models',
+        'metrics', 'health', 'clusters', 'analyze', 'detect', 'embed', 'faces', 'search', 'ocr',
+        'query', 'jobs', 'persons', 'internal', 'ingest', 'models',
     }
 )  # fmt: skip
 """The first path segments the app origin does not proxy: ``frontend/nginx.conf`` answers each with a JSON 404

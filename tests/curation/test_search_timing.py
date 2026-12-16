@@ -36,7 +36,6 @@ def _client(monkeypatch: pytest.MonkeyPatch, *, encoder=None, stored: bool = Fal
     from src.core.db_session import get_db
     from src.routers.curation import router as curation_router
 
-    monkeypatch.setenv('OP_SEMANTIC_SEARCH_ENABLED', 'true')
     calls = search_fakes.install(monkeypatch)
     if stored:
         calls.stored[1] = '[0.1,0.1,0.1,0.1]'

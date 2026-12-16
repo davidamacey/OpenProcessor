@@ -17,6 +17,7 @@ from unittest.mock import AsyncMock
 import pytest
 from config_store.memory_settings import current
 from fastapi.testclient import TestClient
+from fixtures.project_features import serve_features
 
 from curation import viz_read_fakes
 
@@ -45,19 +46,17 @@ def app_client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
 
 
 def test_rebuild_disabled_400(app_client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv('OP_VIZ_PROJECTION_ENABLED', raising=False)
     r = app_client.post('/curation/projects/default/viz/projection/rebuild')
     assert r.status_code == 400
-    assert 'disabled' in r.json()['detail']
+    assert 'off for this project' in r.json()['detail']
 
 
 def test_get_projection_disabled_400(
     app_client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.delenv('OP_VIZ_PROJECTION_ENABLED', raising=False)
     r = app_client.get('/curation/projects/default/viz/projection')
     assert r.status_code == 400
-    assert 'disabled' in r.json()['detail']
+    assert 'off for this project' in r.json()['detail']
 
 
 def test_status_and_cancel_are_not_gated_by_the_flag(
@@ -66,7 +65,6 @@ def test_status_and_cancel_are_not_gated_by_the_flag(
     """Same convention as scores_status/select_status: read-only lifecycle
     endpoints work regardless of the feature flag, so an operator can
     always see current state."""
-    monkeypatch.delenv('OP_VIZ_PROJECTION_ENABLED', raising=False)
     _job_seam(monkeypatch, None)
     r_status = app_client.get('/curation/projects/default/viz/projection/status')
     assert r_status.status_code == 200
@@ -85,7 +83,7 @@ def test_status_and_cancel_are_not_gated_by_the_flag(
 def test_rebuild_cluster_scope_without_cluster_uid_400(
     app_client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv('OP_VIZ_PROJECTION_ENABLED', '1')
+    serve_features(monkeypatch, viz_projection=True)
     r = app_client.post(
         '/curation/projects/default/viz/projection/rebuild', params={'scope': 'cluster'}
     )
@@ -94,7 +92,7 @@ def test_rebuild_cluster_scope_without_cluster_uid_400(
 
 
 def test_rebuild_unknown_scope_422(app_client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv('OP_VIZ_PROJECTION_ENABLED', '1')
+    serve_features(monkeypatch, viz_projection=True)
     r = app_client.post(
         '/curation/projects/default/viz/projection/rebuild', params={'scope': 'bogus'}
     )
@@ -126,7 +124,7 @@ def _job_seam(monkeypatch: pytest.MonkeyPatch, latest) -> AsyncMock:
 def test_rebuild_queues_the_job_and_answers_202_with_its_state(
     app_client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv('OP_VIZ_PROJECTION_ENABLED', '1')
+    serve_features(monkeypatch, viz_projection=True)
     start = _job_seam(monkeypatch, _queued_view())
     r = app_client.post(
         '/curation/projects/default/viz/projection/rebuild', params={'scope': 'residual'}
@@ -140,7 +138,7 @@ def test_rebuild_queues_the_job_and_answers_202_with_its_state(
 def test_rebuild_cluster_scope_passes_cluster_uid_through(
     app_client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv('OP_VIZ_PROJECTION_ENABLED', '1')
+    serve_features(monkeypatch, viz_projection=True)
     start = _job_seam(monkeypatch, _queued_view('cluster', '6f1c1d3e-0a7e-4c55-9d5e-2f0f8f2a9b11'))
     r = app_client.post(
         '/curation/projects/default/viz/projection/rebuild',
@@ -174,7 +172,7 @@ def test_cancel_reports_whether_a_job_was_cancelled(
 
 
 def test_get_projection_not_built(app_client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv('OP_VIZ_PROJECTION_ENABLED', '1')
+    serve_features(monkeypatch, viz_projection=True)
     current().projection = None
     viz_read_fakes.Reads(monkeypatch)
 
@@ -186,7 +184,7 @@ def test_get_projection_not_built(app_client: TestClient, monkeypatch: pytest.Mo
 def test_get_projection_read_failure_is_503_not_not_built(
     app_client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv('OP_VIZ_PROJECTION_ENABLED', '1')
+    serve_features(monkeypatch, viz_projection=True)
     from src.services.curation.embedding_viz_read import ProjectionUnavailableError
 
     async def _down(*_args: Any, **_kw: Any) -> None:
@@ -202,7 +200,7 @@ def test_get_projection_read_failure_is_503_not_not_built(
 def test_get_projection_serves_cached_points(
     app_client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv('OP_VIZ_PROJECTION_ENABLED', '1')
+    serve_features(monkeypatch, viz_projection=True)
     current().projection = {
         'projection_version': 'umap_viz_v1',
         'fitted_at': '2026-09-11T00:00:00+00:00',
@@ -242,7 +240,7 @@ def test_get_projection_serves_cached_points(
 def test_get_projection_max_points_caps_the_read(
     app_client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv('OP_VIZ_PROJECTION_ENABLED', '1')
+    serve_features(monkeypatch, viz_projection=True)
     current().projection = {'projection_version': 'umap_viz_v1', 'fitted_at': 't0', 'n_points': 0}
     reads = viz_read_fakes.Reads(monkeypatch)
 
@@ -254,7 +252,7 @@ def test_get_projection_max_points_caps_the_read(
 def test_get_projection_max_points_over_ceiling_422(
     app_client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv('OP_VIZ_PROJECTION_ENABLED', '1')
+    serve_features(monkeypatch, viz_projection=True)
     r = app_client.get(
         '/curation/projects/default/viz/projection', params={'max_points': 10_000_000}
     )
@@ -264,7 +262,7 @@ def test_get_projection_max_points_over_ceiling_422(
 def test_an_inverted_viz_box_is_422(
     app_client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv('OP_VIZ_PROJECTION_ENABLED', '1')
+    serve_features(monkeypatch, viz_projection=True)
     r = app_client.get('/curation/projects/default/viz/projection', params={'viz_box': '2,0,1,1'})
     assert r.status_code == 422
     assert 'viz_box' in r.text
@@ -273,7 +271,7 @@ def test_an_inverted_viz_box_is_422(
 def test_the_shared_filter_reaches_the_read_as_sql_and_the_flag_is_served(
     app_client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv('OP_VIZ_PROJECTION_ENABLED', '1')
+    serve_features(monkeypatch, viz_projection=True)
     current().projection = {'projection_version': 'umap_viz_v1', 'fitted_at': 't0', 'n_points': 2}
     reads = viz_read_fakes.Reads(
         monkeypatch,
@@ -302,7 +300,7 @@ def test_get_projection_never_imports_or_calls_fit(
     instead of silently passing."""
     from src.services.curation import embedding_viz
 
-    monkeypatch.setenv('OP_VIZ_PROJECTION_ENABLED', '1')
+    serve_features(monkeypatch, viz_projection=True)
 
     def _boom(*args, **kwargs):
         raise AssertionError('GET /curation/viz/projection must never call fit_projection')

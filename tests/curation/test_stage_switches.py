@@ -65,7 +65,14 @@ async def test_a_deployment_ceiling_turns_a_switch_off_whatever_the_library_says
 
 
 @pytest.mark.asyncio
-async def test_a_workspace_has_no_switch(mode: dict[str, str]) -> None:
+async def test_a_workspace_has_only_the_faces_switch_and_it_follows_the_deployment(
+    mode: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # a workspace has no library settings: the stored stage `face_traits` is its opt-in, so the switch is on while
+    # the deployment allows it, and the privacy row (plates) is never read
+    found = await _switches(None)
+    assert (found.allowed, found.on) == (frozenset({'faces'}), frozenset({'faces'}))
+    monkeypatch.setenv('OP_FACES_ENABLED', 'false')
     assert await _switches(None) == stage_switches.NONE
 
 

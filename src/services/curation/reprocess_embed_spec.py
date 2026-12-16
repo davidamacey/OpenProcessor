@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel
 
-from src.config import get_curation_config
+from src.clients.pe_encoder import PE_EMBEDDING_DIM
 from src.config.project_context import current_project_id, current_project_key
 from src.db.repos.embedding_spaces import get_primary_space
 from src.db.repos.rerun_reads import (
@@ -146,12 +146,11 @@ async def plan_embed_counts(photos: Sequence[StoredPhoto], spec: EmbedSpec) -> d
         1 for t in targets for cid, s in t.items if s.get('bbox_norm') and cid not in t.skip_crop
     )
     to_embed = crops if 'crop' in spec.part_set else 0
-    cfg = get_curation_config()
     return {
         'items': len(items),
         'without_vector': len(read.items) - len(read.have),
         'to_embed': to_embed,
-        'estimated_vector_kb': to_embed * cfg.encoder_embedding_dim * 4 // 1000,
+        'estimated_vector_kb': to_embed * PE_EMBEDDING_DIM * 4 // 1000,
         'images_to_embed': sum(
             target_has_work(t, spec.part_set, only_missing=spec.only_missing) for t in targets
         ),

@@ -15,7 +15,7 @@ from typing import Any
 
 import pytest
 
-from tests.compose._helpers import REPO_ROOT, _load_yaml, _services, overlay
+from tests.compose._helpers import REPO_ROOT, _load_yaml, _services, catalog_rows, overlay
 
 
 WORKER = 'backup-worker'
@@ -193,9 +193,8 @@ def test_the_dev_overlay_builds_the_worker_like_every_python_worker() -> None:
     assert dev[WORKER]['volumes'] == dev['periodic-worker']['volumes']
 
 
-def test_the_settings_template_names_the_backup_folder() -> None:
-    template = (REPO_ROOT / 'env.template').read_text()
-    assert re.search(r'^# OP_BACKUP_DIR=\./library-backup$', template, re.M)
+def test_the_catalog_names_the_backup_folder() -> None:
+    assert catalog_rows()['OP_BACKUP_DIR']['default'] == './library-backup'
 
 
 HARNESS = REPO_ROOT / 'docker' / 'test' / 'compose.yml'

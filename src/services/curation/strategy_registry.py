@@ -3,8 +3,8 @@
 Clustering is not an axis here: ``POST /curation/projects/{project}/clusters/runs`` takes its
 method in the request. Phase 1 adds placeholder entries for the new ``crop_scores/`` scorers
 (``uniqueness`` / ``mistakenness`` / ``near_dup``). Their ``status`` tracks
-the ``OP_SCORES_ENABLED`` feature flag: ``'disabled'`` until an operator
-opts in, ``'shadow'`` (computed + logged, not selectable — ``OP_SCORES_SHADOW``)
+the project's ``scores`` feature: ``'disabled'`` until an operator
+opts in, ``'shadow'`` (computed + logged, not selectable — ``scores`` is ``shadow``)
 once enabled-but-shadow, ``'experimental'`` once out of shadow. The frontend
 renders only ``stable``/``experimental`` entries ("capability-
 discovery linchpin"); ``shadow``/``disabled`` entries are never offered as a
@@ -15,7 +15,7 @@ go/no-go validation protocol against the real ~350k-crop pool.
 ``VALIDATED_SCORERS`` below promotes the scorers whose *complete* gate
 passed (no human-in-the-loop or GPU-training step left unexecuted) one
 notch above the flag-driven status computed for the rest — i.e. from
-``shadow`` to ``experimental`` while ``OP_SCORES_SHADOW`` is still set.
+``shadow`` to ``experimental`` while the project's ``scores`` is ``shadow``.
 ``mistakenness`` and ``uniqueness`` qualify today. ``mistakenness``'s full
 gate (synthetic 5% label-flip AUROC >= 0.80 *and* precision@100 >= 0.50)
 is a pure synthetic check with no human/GPU step, and both bars passed.
@@ -28,7 +28,7 @@ passed its own pre-screen (100% class-coverage retention across a
 validation pass could not execute (50 manually-judged pairs per
 threshold) — it stays at whatever the flag-driven status says
 (``shadow``/``disabled``) until that step runs. This never overrides
-``OP_SCORES_ENABLED=false`` (disabled stays disabled regardless of
+``scores = off`` (disabled stays disabled regardless of
 validation history — the flag is a master kill switch, not a per-method
 opt-in).
 
@@ -44,6 +44,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from src.config.database import DatabaseConfigError
 from src.core.logging import get_logger
+from src.services.curation import project_features
 from src.services.curation.axis_copy import axis_copy, detection_profile_strategies
 from src.services.curation.field_coverage import coverage_total, field_coverage
 from src.services.curation.strategy_builders import (
@@ -54,13 +55,6 @@ from src.services.curation.strategy_builders import (
     _sort_strategies,
 )
 from src.services.curation.strategy_defaults import SETTABLE_DEFAULT_AXES, resolve_effective_default
-from src.services.curation.strategy_flags import (
-    _scores_enabled,
-    _scores_shadow,
-    _select_diverse_enabled,
-    _semantic_search_enabled,
-    _viz_projection_enabled,
-)
 from src.services.curation.vlm_strategies import vlm_strategies
 from src.services.embedding_spaces.readers import item_vector_field
 
@@ -97,17 +91,20 @@ async def get_registry(session: AsyncSession, project_id: uuid.UUID) -> dict[str
     # Fetched once per request so every axis's 'default' flag below reflects a single consistent
     # settings-doc snapshot, and this endpoint issues one settings lookup total rather than one per axis.
     settings_doc = await _settings_doc_or_none()
+    features = await project_features.current()
 
-    sort_default = await resolve_effective_default('sort', settings_doc=settings_doc)
+    sort_default = await resolve_effective_default(
+        'sort', settings_doc=settings_doc, features=features
+    )
     detection_profile_default = await resolve_effective_default(
         'detection_profile', settings_doc=settings_doc
     )
     prompt_pack_default = await resolve_effective_default('prompt_pack', settings_doc=settings_doc)
 
     strategies = [
-        *_sort_strategies(sort_default),
-        *_score_strategies(),
-        *_overlay_strategies(await item_vector_field()),
+        *_sort_strategies(sort_default, features),
+        *_score_strategies(features),
+        *_overlay_strategies(await item_vector_field(), features),
         *_export_strategies(),
         *detection_profile_strategies(detection_profile_default),
         *_prompt_pack_strategies(prompt_pack_default),
@@ -133,11 +130,11 @@ async def get_registry(session: AsyncSession, project_id: uuid.UUID) -> dict[str
     return {
         'strategies': strategies,
         'flags': {
-            'scores_enabled': _scores_enabled(),
-            'scores_shadow': _scores_shadow(),
-            'select_diverse_enabled': _select_diverse_enabled(),
-            'viz_projection_enabled': _viz_projection_enabled(),
-            'semantic_search_enabled': _semantic_search_enabled(),
+            'scores_enabled': features.scores != 'off',
+            'scores_shadow': features.scores == 'shadow',
+            'select_diverse_enabled': features.select_diverse,
+            'viz_projection_enabled': features.viz_projection,
+            'semantic_search_enabled': features.semantic_search,
         },
         'axes': axis_copy(),
     }

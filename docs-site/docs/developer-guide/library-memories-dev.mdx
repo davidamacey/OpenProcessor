@@ -59,8 +59,15 @@ timeline", "Music and slideshow renders", "Events and trips".
 - **Jobs.** `library_memory_from_prompt`, `library_featured_build`, `library_music_analyse` and the
   render job are followed through the generic jobs route; a repeat after a kill finds what it
   already made.
-- **RAW.** The picture of a RAW is the embedded JPEG, made once and kept in the derived files;
-  failures carry the kinds `not_a_raw`, `no_embedded_jpeg`, `undecodable_picture`.
+- **RAW.** `decode_input` (`src/services/curation/raw_preview.py`) picks what the engine gets: the embedded
+  JPEG, made once and kept in the derived files, when `preview_serves` (`src/domain/raw_formats.py`) finds it
+  big enough, else the RAW file itself, which the engine decodes through LibRaw. The rule is the constant
+  `RAW_PREVIEW_MIN_LONG_SIDE` (3,000 px, no setting), the aspect bar `ASPECT_TOLERANCE` of a refreshed photo,
+  and no cut of the call (zoom, share full, print, export) wanting more pixels than the preview has. Full-decode
+  reasons: `preview_small`, `no_embedded_jpeg`, `not_a_jpeg`, `preview_aspect`, `preview_unreadable` (a
+  damaged preview, retried once with the RAW), `cut_too_large`; each decision is counted on
+  `op_raw_decode_source_total{source,reason}`. A RAW the preview served is stored at its full size. Failures
+  carry the kinds `not_a_raw` and `undecodable_picture` (both tries failed); `no_embedded_jpeg` is no failure.
 - **Video playback** serves the original with byte ranges, a remux, or an HLS version made on the
   GPU; the cache bound is `OP_MEDIA_CACHE_MAX_GB`.
 - Frontend: `frontend/src/routes/p/[project]/library/` (`events`, `calendars`, `memories`, `music`,

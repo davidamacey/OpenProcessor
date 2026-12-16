@@ -38,7 +38,7 @@ def test_viz_projection_distinguishes_not_built_from_unavailable(api_client: Any
     if r.status_code == 200:
         assert 'points' in r.json()
     elif r.status_code == 400:
-        pytest.skip('projection disabled (OP_VIZ_PROJECTION_ENABLED unset)')
+        pytest.skip('projection is off for the project (its viz_projection feature)')
     else:
         assert (r.status_code, r.json()['error']) in {
             (404, 'projection_not_built'),

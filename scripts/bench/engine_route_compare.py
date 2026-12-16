@@ -35,6 +35,13 @@ from typing import TYPE_CHECKING, Any, Literal
 import httpx
 import numpy as np
 
+from scripts.bench.api_shape import (
+    API_VERSIONS,
+    Work,
+    analyze_form,
+    analyze_params,
+    near_duplicates_field,
+)
 from scripts.lib import api_auth
 from src.domain.box_overlap import iou
 
@@ -107,7 +114,7 @@ class Req:
     body: dict[str, str] | None = None
 
 
-def routes(detector_model: str) -> tuple[Route, ...]:
+def routes(detector_model: str, api_version: str = '0.8') -> tuple[Route, ...]:
     """Every route lane D3 moves onto the engine."""
     return (
         Route('detect', '/detect', 'one'),
@@ -123,7 +130,13 @@ def routes(detector_model: str) -> tuple[Route, ...]:
         Route('embed_text', '/embed/text', 'text'),
         Route('ocr_predict', '/ocr/predict', 'one'),
         Route('ocr_batch', '/ocr/batch', 'chunk', file_field='images'),
-        Route('analyze', '/analyze', 'one', params={'include_embedding': 'true'}),
+        Route(
+            'analyze',
+            '/analyze',
+            'one',
+            params=analyze_params(api_version, Work(crop_vectors=True)),
+            data=analyze_form(api_version, Work(crop_vectors=True)),
+        ),
         Route('analyze_batch', '/analyze/batch', 'chunk', file_field='images'),
         Route('models_test', f'/models/{detector_model}/test', 'one', file_field='file'),
         Route('search_face', '/search/face', 'one'),
@@ -136,7 +149,7 @@ def routes(detector_model: str) -> tuple[Route, ...]:
             '/ingest/batch',
             'chunk',
             file_field='images',
-            data={'skip_duplicates': 'false', 'detect_near_duplicates': 'false'},
+            data={'skip_duplicates': 'false', **near_duplicates_field(api_version, False)},
         ),
     )
 
@@ -215,12 +228,16 @@ def send(client: httpx.Client, req: Req) -> dict[str, Any]:
 
 
 def record(
-    client: httpx.Client, photos: Sequence[Path], out: Path, detector_model: str
+    client: httpx.Client,
+    photos: Sequence[Path],
+    out: Path,
+    detector_model: str,
+    api_version: str = '0.8',
 ) -> dict[str, int]:
     """Write ``<route>.json`` for every route; return the request count per route."""
     out.mkdir(parents=True, exist_ok=True)
     counts: dict[str, int] = {}
-    for route in routes(detector_model):
+    for route in routes(detector_model, api_version):
         sent = [send(client, req) for req in requests_for(route, photos)]
         doc = {
             'route': route.name,
@@ -379,10 +396,11 @@ def compare(
     *,
     tol: float = 0.0,
     latency_slack: float = 1.0,
+    api_version: str = '0.8',
 ) -> dict[str, list[str]]:
     """Problems per route (empty list = passed)."""
     verdicts: dict[str, list[str]] = {}
-    for route in routes(detector_model):
+    for route in routes(detector_model, api_version):
         res = compare_route(client, route, photos, recorded, tol)
         verdicts[route.name] = judge(res, latency_slack)
     return verdicts
@@ -398,6 +416,12 @@ def _parser() -> argparse.ArgumentParser:
         s.add_argument('--photos', type=Path, required=True)
         s.add_argument('--count', type=int, default=DEFAULT_COUNT)
         s.add_argument('--detector-model', default='yolov11_small')
+        s.add_argument(
+            '--api-version',
+            choices=API_VERSIONS,
+            default='0.8',
+            help='request shape to send: 0.7 flags or 0.8 plan and stages (same intended work)',
+        )
     sub.choices['record'].add_argument('--out', type=Path, required=True)
     sub.choices['compare'].add_argument('--recorded', type=Path, required=True)
     sub.choices['compare'].add_argument('--float-tol', type=float, default=0.0)
@@ -412,7 +436,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         headers=api_auth.headers_for(args.api, args), base_url=args.api, timeout=TIMEOUT_S
     ) as client:
         if args.mode == 'record':
-            counts = record(client, photos, args.out, args.detector_model)
+            counts = record(client, photos, args.out, args.detector_model, args.api_version)
             print(f'recorded {sum(counts.values())} requests over {len(counts)} routes')
             return 0
         verdicts = compare(
@@ -422,6 +446,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             args.detector_model,
             tol=args.float_tol,
             latency_slack=args.latency_slack,
+            api_version=args.api_version,
         )
     for name, problems in verdicts.items():
         print(f'{"FAIL" if problems else "ok  "} {name}')

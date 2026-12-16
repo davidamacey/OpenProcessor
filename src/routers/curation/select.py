@@ -21,10 +21,11 @@ from src.domain.item_filter import ItemFilter
 from src.routers.curation._common import router
 from src.routers.curation._cursor_params import CursorQ, cursor_refused
 from src.routers.curation._item_models import CropsPageResponse
+from src.services.curation import project_features
 from src.services.curation.crop_browse import crops_page
 from src.services.curation.crop_listing import crop_records_by_wire_ids
 from src.services.curation.diverse_limits import DIVERSE_SELECT_MAX_K
-from src.services.curation.diverse_order import diverse_enabled, job_max_n, max_n, sync_max_ops
+from src.services.curation.diverse_order import job_max_n, max_n, sync_max_ops
 from src.services.curation.list_cursor import CursorError
 from src.services.curation.selection import k_center_greedy
 from src.services.curation.selection.pages import SORT_ID, page_slice, stored_selection
@@ -96,10 +97,10 @@ async def select_diverse(payload: SelectDiverseRequest, session: DbSessionDep) -
     ``{job_id, status: 'queued', ...}`` (409 ``job_busy`` while one is active) — poll ``GET /curation/select/status``.
     Read-only: the pool is read from the record and nothing is written.
     """
-    if not diverse_enabled():
+    if not (await project_features.current()).select_diverse:
         raise HTTPException(
             status_code=400,
-            detail='diversity selection is disabled (set OP_SELECT_DIVERSE_ENABLED=1 to enable)',
+            detail='diversity selection is off for this project (turn it on under Features)',
         )
 
     scope = _pool_scope(payload.scope)
@@ -195,7 +196,7 @@ async def select_diverse_items(
         total=len(ids),
         next_cursor=next_cursor,
         limit=limit,
-        crops=serialize_records(found),
+        crops=serialize_records(found, probe_floor=await project_features.probe_floor()),
         sort_applied=SORT_ID,
         method=selection.get('method'),
         version=selection.get('version'),

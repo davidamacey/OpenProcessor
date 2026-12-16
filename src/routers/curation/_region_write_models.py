@@ -43,8 +43,7 @@ class RegionBoxPatchResponse(RegionItemWriteResponse):
 
 
 class RegionBatchWriteResponse(BaseModel):
-    """``POST /regions/batch_status``, ``PUT /crops/batch_regions`` and
-    ``POST /regions/batch_box_state``: ``items`` are rows (the post-write wire
+    """``POST /regions/batch_status`` and ``POST /regions/batch_box_state``: ``items`` are rows (the post-write wire
     item, with ``region_box_id`` null for a whole-set write)."""
 
     updated: int

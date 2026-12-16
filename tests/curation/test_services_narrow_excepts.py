@@ -7,7 +7,6 @@ must reach the caller: a bug is not an empty answer, a default or a "not ready".
 from __future__ import annotations
 
 import contextlib
-from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
@@ -27,7 +26,6 @@ from src.services.curation import (
     strategy_registry,
     vlm_strategies as vlm_strategies_module,
 )
-from src.services.curation.clustering import backend
 from src.services.labeling.vlm_factory import VlmEndpointDeniedError
 
 
@@ -211,31 +209,6 @@ async def test_a_probe_that_raises_is_not_an_unreachable_segmenter(
     assert [i.message for i in issues] == ['segmenter /health returned HTTP 503']
     with pytest.raises(KeyError):
         await open_vocab_validation._check_segmenter(True, bug)
-
-
-# ---- the GPU backend probes ------------------------------------------------------------------
-
-
-def _cupy(error: Exception | None) -> SimpleNamespace:
-    def device() -> int:
-        if error is not None:
-            raise error
-        return 0
-
-    runtime = SimpleNamespace(
-        getDevice=device, getDeviceProperties=lambda _d: {'name': b'RTX A6000'}
-    )
-    return SimpleNamespace(cuda=SimpleNamespace(runtime=runtime))
-
-
-def test_a_cuda_runtime_failure_names_the_gpu_generically() -> None:
-    assert backend._gpu_device_name(_cupy(RuntimeError('cudaErrorNoDevice'))) == (-1, 'GPU')
-    assert backend._gpu_device_name(_cupy(None)) == (0, 'RTX A6000')
-
-
-def test_an_unexpected_failure_reading_the_gpu_surfaces() -> None:
-    with pytest.raises(KeyError):
-        backend._gpu_device_name(_cupy(KeyError('bug')))
 
 
 # ---- the open-vocabulary step after an ingest ------------------------------------------------

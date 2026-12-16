@@ -236,6 +236,8 @@ class ProjectSettings(Base):
     processing: Mapped[Any | None] = mapped_column(JSONB)
     # A library's choice of the tasks that run on its videos (plan 13); NULL reads as the preset ``full``.
     video_processing: Mapped[Any | None] = mapped_column(JSONB)
+    # The project's curation features and labelling words (plan 25 card E8); NULL reads as the defaults.
+    features: Mapped[Any | None] = mapped_column(JSONB)
 
 
 class ProjectKeymap(Base):

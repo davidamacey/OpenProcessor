@@ -317,6 +317,25 @@ def test_env_template_assigns_only_catalog_rows() -> None:
     assert not unknown, f'env.template assigns names that are not catalog rows: {unknown}'
 
 
+def test_the_starter_template_holds_class_a_only() -> None:
+    """The starter holds the class A names, at most 25, each under a one-line comment."""
+    catalog = _real_catalog()
+    lines = (REPO_ROOT / 'env.template').read_text(encoding='utf-8').splitlines()
+    assigned = [m.group(1) for line in lines if (m := _TEMPLATE_ASSIGN_RE.match(line))]
+    class_a = {s.name for s in catalog.settings if s.cls == 'A'}
+    assert len(assigned) == len(set(assigned)), 'a name is assigned twice'
+    assert set(assigned) == class_a, (
+        f'not class A: {sorted(set(assigned) - class_a)}; missing: {sorted(class_a - set(assigned))}'
+    )
+    assert len(assigned) <= 25
+    for index, line in enumerate(lines):
+        if _TEMPLATE_ASSIGN_RE.match(line):
+            above = lines[index - 1] if index else ''
+            message = f'{line!r} has no comment line above it'
+            assert above.startswith('# '), message
+            assert not _TEMPLATE_ASSIGN_RE.match(above), message
+
+
 def test_the_catalog_has_class_a_rows_and_every_row_a_group() -> None:
     catalog = _real_catalog()
     assert [s for s in catalog.settings if s.cls == 'A'], 'the starter template needs class A rows'

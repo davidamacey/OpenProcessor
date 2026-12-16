@@ -67,11 +67,6 @@ def client() -> TestClient:
         _acting_as('user')(request)
         return {'a': 1}
 
-    @application.get('/v1/detect/probe')
-    async def _core_v1(request: Request) -> dict[str, int]:
-        _acting_as('user')(request)
-        return {'a': 1}
-
     @application.get('/detect/stranger')
     async def _core_stranger(request: Request) -> dict[str, int]:
         _acting_as(None)(request)
@@ -97,9 +92,8 @@ def test_a_stranger_or_a_link_visitor_gets_no_timing_header(client: TestClient, 
     assert 'X-Process-Time' not in r.headers
 
 
-@pytest.mark.parametrize('path', ['/detect/probe', '/v1/detect/probe'])
-def test_core_inference_body_keeps_timing_keys(client: TestClient, path: str) -> None:
-    r = client.get(path)
+def test_core_inference_body_keeps_timing_keys(client: TestClient) -> None:
+    r = client.get('/detect/probe')
     body = r.json()
 
     assert body['a'] == 1

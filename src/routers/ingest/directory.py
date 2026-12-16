@@ -2,9 +2,10 @@
 
 A thin adapter over the bulk-ingest run of the curation routes (``POST /ingest/bulk``): the same
 runner, queue, ledger and cancel, on the built-in ``core`` project. The run ingests every photo the
-way ``POST /ingest`` does: the library's own processing choice, narrowed by the ``enable_*``,
-``detect_near_duplicates`` and ``defer_heavy_ops`` switches (a switch that is off skips its stage for the whole
-run; one that is on asks for a stage the choice must have on, else 422 ``stage_not_in_choice``). A value the run
+way ``POST /ingest`` does: the library's own processing choice, narrowed by the body's ``stages`` (a stage
+that is ``false`` is skipped for the whole run; one that is ``true`` asks for a stage the choice must have on, else
+422 ``stage_not_in_choice``). A switch the routes took before (``enable_*``, ``detect_near_duplicates``,
+``defer_heavy_ops``) is refused 422 naming its ``stages`` replacement. A value the run
 cannot honor (``recursive=false``, ``max_images``, ``skip_duplicates=false``) is refused with 422 rather than
 ignored. The folder must lie under a configured source root.
 """
@@ -14,7 +15,7 @@ from __future__ import annotations
 import uuid
 from typing import TYPE_CHECKING, Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 
 from src.config.project_context import current_project_id
 from src.core.db_session import DbSessionDep
@@ -25,14 +26,15 @@ from src.routers.core_binding import bind_core
 from src.routers.curation._common import RegistryDep
 from src.routers.curation._ingest_bulk_wire import open_run
 from src.routers.curation.ingest_sources import start_run_now
-from src.schemas.curation.internal_ingest import CoreOptions
+from src.schemas.curation.processing import StageOverride
 from src.schemas.ingest import (
+    REMOVED_SWITCHES,
     BatchIndexedCounts,
     DirectoryIngestAccepted,
+    DirectoryIngestRequest,
     DirectoryIngestResponse,
     DirectoryIngestStatus,
 )
-from src.services import core_ingest_adapter
 from src.services.curation.bulk_ingest import limits
 from src.services.curation.bulk_ingest.source import (
     BulkSource,
@@ -45,6 +47,8 @@ from src.services.jobs.service import cancel_job
 
 
 if TYPE_CHECKING:
+    from collections.abc import Iterable
+
     from sqlalchemy.ext.asyncio import AsyncSession
 
     from src.schemas.jobs import JobView
@@ -69,6 +73,27 @@ def _refuse(parameter: str, why: str) -> RequestRejectedError:
             'detail': why,
         },
     )
+
+
+def removed_switch_of(names: Iterable[str]) -> str | None:
+    """The first of ``names`` that is a switch the route took before it took ``stages``, if any."""
+    return next((name for name in names if name in REMOVED_SWITCHES), None)
+
+
+def refuse_removed_switches(names: Iterable[str]) -> None:
+    """A switch the route took before it took ``stages`` is refused, naming what replaces it: the
+    query string would otherwise be ignored without a word."""
+    name = removed_switch_of(names)
+    if name is not None:
+        raise RequestRejectedError(
+            status_code=422,
+            detail={
+                'code': 'core_switch_removed',
+                'parameter': name,
+                'replacement': REMOVED_SWITCHES[name],
+                'detail': f'`{name}` was removed: send {REMOVED_SWITCHES[name]} in the JSON body',
+            },
+        )
 
 
 def refuse_unsupported(
@@ -115,9 +140,10 @@ answers 400 naming the roots. The originals are never moved or changed.
   photos of a folder in batches of `batch_size`, formats as the bulk ingest accepts them
 - Partial failures are allowed - check the result for details
 - A re-run of the same directory stores nothing twice: a photo already stored is a duplicate
-- Every sub-folder is walked and each stage the library's processing choice has on runs.
-  `enable_*=false`, `detect_near_duplicates=false` and `defer_heavy_ops=true` skip that stage (and the
-  stages that need it) for the whole run; `enable_*=true` for a stage the choice has off answers 422.
+- Every sub-folder is walked and each stage the library's processing choice has on runs. A JSON body
+  `{"stages": {"ocr": false}}` skips that stage (and the stages that need it) for the whole run; a stage set
+  to `true` that the choice has off answers 422. `enable_*`, `detect_near_duplicates` and
+  `defer_heavy_ops` were removed and answer 422 naming their `stages` replacement.
   `recursive=false`, `max_images` and `skip_duplicates=false` answer 422 (they are not honoured, so
   they are not accepted)
 """,
@@ -125,6 +151,7 @@ answers 400 naming the roots. The originals are never moved or changed.
 async def ingest_directory(
     session: DbSessionDep,
     registry: RegistryDep,
+    request: Request,
     directory: Annotated[
         str,
         Query(description='Absolute path to a directory containing images, under a source root'),
@@ -139,38 +166,17 @@ async def ingest_directory(
         int, Query(ge=1, le=limits.MAX_BATCH_SIZE, description='Photos per batch of the run')
     ] = limits.DEFAULT_BATCH_SIZE,
     skip_duplicates: Annotated[bool, Query(description='Must be true')] = True,
-    detect_near_duplicates: Annotated[
-        bool | None, Query(description='false skips the near-duplicate stage for the run')
-    ] = None,
-    enable_ocr: Annotated[bool | None, Query(description='false skips text reading')] = None,
-    enable_detection: Annotated[
-        bool | None, Query(description='false skips the detector (and what needs it)')
-    ] = None,
-    enable_faces: Annotated[bool | None, Query(description='false skips faces')] = None,
-    enable_clip: Annotated[
-        bool | None, Query(description='false skips the whole-photo vector (and what needs it)')
-    ] = None,
-    defer_heavy_ops: Annotated[
-        bool, Query(description='true skips the near-duplicate stage for the run')
-    ] = False,
+    body: DirectoryIngestRequest | None = None,
     _job_key: JobStartKey = None,
 ) -> DirectoryIngestAccepted:
     """Queue the ingest of a server-side directory and answer with its job."""
+    refuse_removed_switches(request.query_params.keys())
     refuse_unsupported(
         recursive=recursive,
         max_images=max_images,
         skip_duplicates=skip_duplicates,
     )
-    stages = core_ingest_adapter.override_of(
-        CoreOptions(
-            detect_near_duplicates=detect_near_duplicates,
-            enable_ocr=enable_ocr,
-            enable_detection=enable_detection,
-            enable_faces=enable_faces,
-            enable_clip=enable_clip,
-            defer_heavy_ops=defer_heavy_ops,
-        )
-    )
+    stages = body.stages if body is not None and body.stages is not None else StageOverride()
     extensions = normalise_extensions(None)
     try:
         validate_source(BulkSource('folder', directory, extensions))

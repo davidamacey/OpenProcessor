@@ -185,6 +185,16 @@
       {photo.caption ?? 'No caption'}
     </p>
     {@render source(textSource('caption', photo.caption, overrides))}
+    {#if photo.machine_caption}
+      <div class="mt-2" data-testid="info-machine-caption">
+        <p class="text-meta text-fg-2" data-testid="info-machine-caption-label">
+          Written by a model{photo.machine_caption_model
+            ? `: ${photo.machine_caption_model}`
+            : ''}
+        </p>
+        <p class="text-body text-fg-1 whitespace-pre-line">{photo.machine_caption}</p>
+      </div>
+    {/if}
     <div class="mt-2">
       <TextFields
         mediaId={photo.image_id}

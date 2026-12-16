@@ -1092,7 +1092,6 @@ applies to automated writers.
 |---|---|---|---|---|
 | POST | `/crops/{crop_id}/label/undo` | | the restored item | `404` unknown crop, `409` nothing to undo |
 | POST | `/crops/label/undo_batch` | `{crop_ids}` (at most 5,000) | `CropUndoBatchResponse`: `{items[], undone, nothing_to_undo, not_found}` | `409` when no crop had anything to undo. Each crop's newest label, move, resolve or discard operation is withdrawn whole (a bulk accept is not stepped back over); a crop with none has its class cleared unless the operation is a region write. A step-back is itself an operation and is never withdrawn. To undo a whole bulk label or move use `POST /label_ops/{op_id}/undo` |
-| DELETE | `/crops/{crop_id}/label` | | `{crop_id, reset}` | the same restore. With nothing on record it resets the crop to unlabeled instead of `409`. It is itself an undo, so it is not recorded |
 | POST | `/crops/{crop_id}/region/undo` | | the restored item | `404`, `409` nothing to undo |
 | POST | `/crops/region/undo_batch` | `{crop_ids}` | `{items[], undone, nothing_to_undo, not_found}` | `409` when no crop had anything to undo. More than `OP_BATCH_SYNC_MAX` crops answer `202` with a job (pages of 1,000). A move that dropped boxes is not a region write: the crop answers `nothing_to_undo` and the move is undone by `POST /crops/{crop_id}/geometry/undo` |
 | POST | `/crops/{crop_id}/vlm_dismiss/undo` | | the restored item | `409` no dismissal to undo |
@@ -1174,7 +1173,6 @@ client adopts it instead of re-deriving it.
 | Method | Path | Body | Response |
 |---|---|---|---|
 | PUT | `/crops/{crop_id}/regions` | `ItemRegionsRequest` | `{crop_id, item, vector_refresh}` |
-| PUT | `/crops/batch_regions` | `ItemBatchRegionsRequest` | `{updated, conflicts[], invalid[], items[], vector_refresh}` |
 | PATCH | `/crops/{crop_id}/regions/{box_id}` | `BoxPatchRequest` | `{crop_id, box_id, item, vector_refresh}` |
 | POST | `/regions/batch_box_state` | `BatchBoxStateRequest` | `{updated, conflicts[], invalid[], items[], vector_refresh}` (rows: one per targeted box, with `region_box_id`) |
 | PATCH | `/crops/{crop_id}/region_meta` | `ItemRegionMetaRequest` | `{crop_id, updated_fields[], item, vector_refresh}` |
@@ -1206,10 +1204,6 @@ frame, projected through the item's stored `bbox_norm`, `422` if the item has
 none), `region_status` (a whole-set status applied to the built list in the
 same write), `region_label_source` (default `human`) and
 `expected_region_revision`. An empty list is the human "no region visible".
-
-`PUT /crops/batch_regions` replaces each crop's list with the same new boxes
-(typically `[]`). Every element must have `box_id: null` (`422
-box_id_in_batch`).
 
 `PATCH /crops/{crop_id}/regions/{box_id}` takes `state`, `text`,
 `region_label_source` and `expected_region_revision`. At least one of `state`
@@ -1569,7 +1563,6 @@ no longer exist.
 | PUT | `/clusters/activation` | `ClusterActivationRequest` (`target`, `partition_id`, optional `level`, `expected_serving_partition_id`, `expected_revision`); `202` `{job_id, pending_partition_id, revision}`. `409 partition_conflict` when the caller did not see the current serving partition |
 | GET | `/clusters/partitions` | `ClusterPartitionList`; query `target`, `limit`. Method, backend, counts, metrics and stage durations of each run; `serving` and, for the serving partition, `serving_revision`: the `expected_revision` the next activation sends (a first activation sends none) |
 | GET | `/clusters/partitions/{partition_id}` | one partition with its calibration and lineage |
-| POST | `/cluster/umap/rebuild` | refit the UMAP reducer on the residual pool. Returns the clustering summary |
 
 Cards. `ClusterCard` has `cluster_uid`, `display_no` (a short number for the screen), `size`,
 `labelled_count`, `labelled_share`, `validated_count`, `dominant_class_name`, `dominant_count`,
@@ -2117,7 +2110,7 @@ schemas are in `contracts/openapi/curation.json`.
 | Ingest profiles | `/ingest_profiles`, `/ingest_profiles/{name}`, `.../revisions`, `.../revisions/{revision}`, `.../activate`, `.../clone`, `/ingest_profiles/active`, `.../active/rollback`, `/ingest_profiles/deactivate`, `/ingest_profiles/validate`, `/ingest_profiles/schema` | The same revisioned config lifecycle as prompt packs and region profiles (config axis `ingest_profile`). The active profile is the project's ingest detectors (the body's `detectors` list, the first one the main detector); with none active the deployment `OP_INGEST_*` settings apply. Activation checks that Triton serves the models. [Ingest profiles](../../docs-site/docs/guides/ingest-profiles.mdx) |
 | Open vocabulary | `/open_vocab`, `/open_vocab/{name}`, `.../revisions`, `.../activate`, `.../clone`, `/open_vocab/active`, `.../active/rollback`, `/open_vocab/deactivate`, `/open_vocab/validate`, `/open_vocab/schema`, `POST /open_vocab/test` | Open-vocabulary prompt sets, again a revisioned config axis (`open_vocab`) that needs the segmenter. `test` runs one stored image and writes nothing. [Open-vocabulary detection](../../docs-site/docs/guides/open-vocabulary.mdx) |
 | Ingest policy | `GET/PUT /ingest/policy`, `POST /ingest/policy/preview` | The project's `detect` filter, `embedding` mode and `clustering.automatic` switch. `PUT` replaces the document; it applies to future ingests only. `preview` counts what a candidate policy would embed over stored items and writes nothing. The detector is an ingest profile, not a policy part. [Ingest policy](../../docs-site/docs/guides/ingest-policy.mdx) |
-| Object-store ingest | `POST /ingest/objects`, `POST /ingest/objects/presign` | The S3-compatible sibling of `/ingest/upload`: the request carries references and the API fetches the bytes. Which buckets and prefixes may be read is `OP_S3_ALLOWED` (empty means off). Credentials never travel in a request. |
+| Object-store ingest | `POST /ingest/objects` | The S3-compatible sibling of `/ingest/upload`: the request carries references and the API fetches the bytes. Which buckets and prefixes may be read is `OP_S3_ALLOWED` (empty means off). Credentials never travel in a request. |
 | Ingest sources | `/ingest/sources`, `/ingest/sources/{source_id}`, `.../run`, `.../retry-dead`, `.../events` | A registered folder or bucket prefix with watch, schedule or webhook triggers, drained by the one bulk runner. `events` receives S3 event notifications (`409 webhook_disabled` when the source takes none). [Ingest sources](../../docs-site/docs/guides/ingest-sources.mdx) |
 | Region stage | `GET /region_stage`, `POST /region_stage/pause`, `POST /region_stage/resume` | Pause or resume the region stage for this project only (idempotent, loses nothing). `409` until a region profile is active. |
 | Accuracy audit | `POST /audit/start`, `GET /audit/report` | Draws a stratified sample of machine-labelled crops for a human to label in the `audit` review queue through the normal label routes, then reports how often the detector and the VLM agreed with those labels. `409 audit_no_candidates` when nothing is eligible. |
@@ -2815,7 +2808,7 @@ The table lists renamed or restructured wire surfaces.
 | Region attributes with a domain prefix | `region_<attr>`, fixed names independent of storage names |
 | Vendor-named VLM and classifier fields, `class_source` and `label_source` values, review tab and history writer ids | `vlm_*` and `classifier_*`; ingest-profile-derived source ids (`{primary}_proposal`, `{secondary}_model`) |
 | Domain-named statuses | `no_region_box`, `no_region_visible` |
-| Single-box region writes | `PUT /crops/{crop_id}/regions`, `PUT /crops/batch_regions`, `PATCH /crops/{crop_id}/regions/{box_id}`, `POST /regions/batch_box_state` |
+| Single-box region writes | `PUT /crops/{crop_id}/regions`, `PATCH /crops/{crop_id}/regions/{box_id}`, `POST /regions/batch_box_state` |
 | Labeled-dataset import through ingest | `/datasets/*`. `IngestBatchItem` is `{path, source}` and `BatchIngestSummaryResponse` has no label-import counters |
 | Requeue, clear-detection and retry paths | `POST /reprocess` |
 | One configured VLM | the endpoint registry, a per-project `vlm` axis and per-run `?vlm=`. `GET /models/status` VLM rows have `kind: vlm` |

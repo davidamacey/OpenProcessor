@@ -4,9 +4,8 @@
 stored crop or box vector) and ``POST .../search/image`` (from an uploaded or stored image) are
 the paths for curation semantic search. No other ``/search/*`` prefix is used in this module.
 
-Gated end-to-end by ``OP_SEMANTIC_SEARCH_ENABLED`` (default on since #371; set
-``0`` to turn it off, read with ``env_bool``): disabled returns ``400`` with a message telling
-the operator which flag to flip, same shape ``scores.py`` uses.
+Gated end-to-end by the project's ``semantic_search`` feature (default on): off returns ``400`` with a message
+naming where to turn it on, same shape ``scores.py`` uses.
 """
 
 from __future__ import annotations
@@ -75,7 +74,7 @@ async def search_text(
     ``{items, total, page, page_size}`` — same envelope shape as
     ``GET /curation/review/{tab}``.
     """
-    require_search_enabled()
+    await require_search_enabled()
 
     pe_encoder = ready_text_encoder(request, 'semantic search')
 
@@ -147,7 +146,7 @@ async def search_similar(
     ``GET /search/text``; ``semantic_score`` is the similarity to the source crop (or box,
     with ``box_id``).
     """
-    require_search_enabled()
+    await require_search_enabled()
 
     with bind_search_timer('similar') as timer:
         try:

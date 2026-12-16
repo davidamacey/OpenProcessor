@@ -24,8 +24,6 @@ class ProposalTermRulesWire(BaseModel):
     non_object_terms: list[str]
     registry_groups_are_generic: bool
     existing_classes_flagged: bool
-    generic_terms_env: str
-    non_object_terms_env: str
 
 
 class NewClassProposalSummary(BaseModel):

@@ -6,10 +6,9 @@
 pre-commit ceiling). Side-effect import: registers ``@router`` handlers on
 the shared ``_common.router``.
 
-Every scorer this endpoint can run is gated by ``OP_SCORES_ENABLED``
-(default off — nothing behaviorally changes for an operator who doesn't
-touch it). Read-only endpoints (``status``, ``coverage``) work regardless,
-so an operator can always see the current state even with the flag off.
+Every scorer this endpoint can run is gated by the project's ``scores`` feature
+(default off — nothing behaviorally changes until a project turns it on). Read-only endpoints
+(``status``, ``coverage``) work regardless, so the current state is always visible.
 """
 
 from __future__ import annotations
@@ -19,7 +18,6 @@ from typing import Any
 from fastapi import HTTPException
 from pydantic import BaseModel, Field
 
-from src.config.env import env_bool
 from src.config.project_context import current_project_id
 from src.core.db_session import DbSessionDep
 from src.core.job_start_key import JobStartKey
@@ -29,10 +27,7 @@ from src.routers.curation._latest_job_models import (
     ScoresCoverageResponse,
     ScoresState,
 )
-
-
-def _scores_enabled() -> bool:
-    return env_bool('OP_SCORES_ENABLED')
+from src.services.curation import project_features
 
 
 class ScoresComputeRequest(BaseModel):
@@ -47,10 +42,10 @@ async def scores_compute(
     payload: ScoresComputeRequest, session: DbSessionDep, _job_key: JobStartKey = None
 ) -> dict[str, Any]:
     """Queue the scoring job (202 with its state; 409 `job_busy` while one is active)."""
-    if not _scores_enabled():
+    if (await project_features.current()).scores == 'off':
         raise HTTPException(
             status_code=400,
-            detail='curation scoring is disabled (set OP_SCORES_ENABLED=1 to enable)',
+            detail='curation scoring is off for this project (turn it on under Features)',
         )
 
     from src.services.curation.item_scores import available_scorers, job as scores_job

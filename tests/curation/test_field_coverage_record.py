@@ -29,12 +29,6 @@ from tests.curation.field_coverage_fakes import Probe, install
 PROJECT = uuid.uuid4()
 
 
-@pytest.fixture(autouse=True)
-def _flags(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv('OP_SCORES_ENABLED', raising=False)
-    monkeypatch.delenv('OP_SCORES_SHADOW', raising=False)
-
-
 @pytest.mark.asyncio
 async def test_the_registry_serves_zero_none_and_the_exact_total(
     monkeypatch: pytest.MonkeyPatch, memory_settings: object

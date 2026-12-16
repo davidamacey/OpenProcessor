@@ -58,6 +58,8 @@ class TritonModelConfig:
 
     # CLIP Embeddings
     CLIP_IMAGE_MODEL = env_str('CLIP_IMAGE_MODEL', 'mobileclip2_s2_image_encoder')
+    # The width of that model's vectors: a property of the model, not a setting.
+    CLIP_EMBEDDING_DIM = 512
     CLIP_TEXT_MODEL = env_str('CLIP_TEXT_MODEL', 'mobileclip2_s2_text_encoder')
 
     # OCR
@@ -93,40 +95,6 @@ class Settings(BaseSettings):
         default=100, description='Log requests slower than this threshold'
     )
 
-    # Image preprocessing defaults
-    default_max_resize: int = Field(
-        default=1024, ge=640, le=4096, description='Default maximum dimension for image resizing'
-    )
-
-    min_model_size: int = Field(
-        default=640, description='Minimum model input size (no upscaling below this)'
-    )
-
-    # ==========================================================================
-    # Cache Configuration
-    # ==========================================================================
-    embedding_cache_size: int = Field(
-        default=1000, description='Maximum number of embeddings to cache'
-    )
-
-    embedding_cache_ttl: int = Field(default=3600, description='Embedding cache TTL in seconds')
-
-    affine_cache_size: int = Field(
-        default=1000, description='Maximum number of affine matrices to cache'
-    )
-
-    # ==========================================================================
-    # API Configuration
-    # ==========================================================================
-    api_title: str = Field(default='OpenProcessor', description='API title for OpenAPI docs')
-
-    api_description: str = Field(
-        default='Unified visual search with object detection, face recognition, and CLIP embeddings',
-        description='API description for OpenAPI docs',
-    )
-
-    api_version: str = Field(default_factory=_read_version, description='API version')
-
     # ==========================================================================
     # Logging Configuration
     # ==========================================================================
@@ -142,6 +110,11 @@ class Settings(BaseSettings):
     # Computed Properties
     # ==========================================================================
     @property
+    def api_version(self) -> str:
+        """The served version: ``OP_BUILD_VERSION`` or the VERSION file, never a separate setting."""
+        return _read_version()
+
+    @property
     def max_file_size_bytes(self) -> int:
         """Maximum file size in bytes."""
         return self.max_file_size_mb * 1024 * 1024
@@ -153,7 +126,7 @@ class Settings(BaseSettings):
 
     # A bare `.env` in the repo root configures a locally-run process;
     # docker-compose's own .env handling is separate and only covers vars
-    # explicitly interpolated into docker-compose.yml (e.g. OP_API_PREFIX).
+    # explicitly interpolated into docker-compose.yml.
     model_config = SettingsConfigDict(
         env_prefix='',
         case_sensitive=False,

@@ -1,15 +1,20 @@
 /**
  * The auto-label loop (`{prefix}/assist/loops`): start (a dry run by default),
- * list, read, the node table and a node's members, cancel, pause, resume, the budget edit and rollback.
+ * list, read, the node table and a node's members, cancel, pause, resume, the budget edit, rollback, the metrics and the review queues.
  */
 import { apiFetch, qs, scoped } from '$lib/api';
 import type {
+  AssistLoopMetrics,
   AssistLoopRequest,
   AssistLoopState,
   LoopBudgetLimit,
   LoopMembersPage,
   LoopNodePage,
   LoopRollbackResponse,
+  ReviewAnswer,
+  ReviewDecisionIn,
+  ReviewPage,
+  ReviewQueue,
 } from '$lib/types_assistLoop';
 
 export function createAssistLoop(
@@ -126,5 +131,45 @@ export function rollbackAssistLoop(
       method: 'POST',
       body: JSON.stringify(body),
     },
+  );
+}
+
+export function getAssistLoopMetrics(
+  loopId: string,
+  signal?: AbortSignal,
+): Promise<AssistLoopMetrics> {
+  return apiFetch<AssistLoopMetrics>(
+    `${scoped()}/assist/loops/${encodeURIComponent(loopId)}/metrics`,
+    {},
+    signal,
+  );
+}
+
+export function getLoopReviewPage(
+  loopId: string,
+  queue: ReviewQueue,
+  opts: { cursor?: string | null; limit?: number } = {},
+  signal?: AbortSignal,
+): Promise<ReviewPage> {
+  return apiFetch<ReviewPage>(
+    `${scoped()}/assist/loops/${encodeURIComponent(loopId)}/review${qs({
+      queue,
+      cursor: opts.cursor,
+      limit: opts.limit,
+    })}`,
+    {},
+    signal,
+  );
+}
+
+export function postLoopReviewDecisions(
+  loopId: string,
+  decisions: ReviewDecisionIn[],
+  signal?: AbortSignal,
+): Promise<ReviewAnswer> {
+  return apiFetch<ReviewAnswer>(
+    `${scoped()}/assist/loops/${encodeURIComponent(loopId)}/review`,
+    { method: 'POST', body: JSON.stringify({ decisions }) },
+    signal,
   );
 }

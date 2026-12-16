@@ -1,12 +1,12 @@
 """Which names the import knows and where each one lands.
 
 A moved setting (``RETIRED_MOVED_ENV`` of ``scripts/lib/retired_env.sh``) gets one entry here in the card that moves
-it. This card registers none. An entry names the section and the field of the server settings the value lands in;
+it. A server setting's entry names the section and the field of the server settings the value lands in;
 the value is checked by the field's own model (:mod:`src.schemas.curation.admin_settings`), the one definition of its
 type and bounds, so a value the environment reader would have refused is refused here too. A name that needs more
 than the string (a list the environment wrote with spaces) gives ``parse``.
 
-Settings of one project (plan 25 cards E8, E9a, E9b) add their own entry type beside :class:`ServerField`.
+A project's setting (plan 25 cards E8, E9a, E9b) is a :class:`ProjectField`: it lands in every project that has none.
 """
 
 from __future__ import annotations
@@ -37,7 +37,18 @@ class ServerField:
     kept every export, which ``0`` means now)."""
 
 
-type Handler = ServerField
+@dataclass(frozen=True)
+class ProjectField:
+    """A name whose value lands in one field of the features of every project that has none yet (plan 25 card E8).
+
+    The value is read as the start read it (a boolean by :func:`~src.config.env.parse_bool`, the probe floor by
+    :func:`~src.config.env.parse_float`, the term lists as the comma list the environment held); the field's own model
+    then checks it. ``OP_SCORES_ENABLED`` and ``OP_SCORES_SHADOW`` together make the one ``scores`` choice."""
+
+    field: str
+
+
+type Handler = ServerField | ProjectField
 
 
 def read_value(name: str, handler: ServerField, model: type[BaseModel], raw: str) -> Any:
@@ -77,4 +88,12 @@ def handlers() -> dict[str, Handler]:
         'OP_OIDC_ALLOW_HTTP': ServerField('sign_in', 'oidc_allow_http'),
         'OP_OIDC_AUTO_CREATE': ServerField('sign_in', 'oidc_auto_create'),
         'OP_OIDC_BUTTON_TEXT': ServerField('sign_in', 'oidc_button_text'),
+        'OP_SCORES_ENABLED': ProjectField('scores'),
+        'OP_SCORES_SHADOW': ProjectField('scores'),
+        'OP_SEMANTIC_SEARCH_ENABLED': ProjectField('semantic_search'),
+        'OP_VIZ_PROJECTION_ENABLED': ProjectField('viz_projection'),
+        'OP_SELECT_DIVERSE_ENABLED': ProjectField('select_diverse'),
+        'OP_NEW_CLASS_GENERIC_TERMS': ProjectField('generic_terms'),
+        'OP_NEW_CLASS_NON_OBJECT_TERMS': ProjectField('non_object_terms'),
+        'OP_PROBE_ACTIONABLE_MIN_CONFIDENCE': ProjectField('probe_actionable_min_confidence'),
     }

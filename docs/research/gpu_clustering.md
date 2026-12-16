@@ -2,7 +2,7 @@
 
 Status: research snapshot (2026-05); measured on a single 49 GB workstation GPU shared with a segmentation model, plus a 12 GB consumer GPU as the "does not fit" reference; numbers will drift.
 
-Implemented in the public repo: partly. Runtime GPU/CPU backend detection, the cuML UMAP path and per-backend UMAP cache slots are implemented in `src/services/curation/clustering/backend.py` and `src/services/curation/clustering/embedding_reduce.py`; the cuML kNN graph for AHC and the per-cluster refine are not in the code. The compose overlay (`deploy/compose/docker-compose.gpu-clustering.yml`) and the `make cluster-gpu` / `make cluster-cpu` targets described in section 6 are in the public repo. Note that the default clustering method is IVF k-means (see [clustering_methods.md](clustering_methods.md)), and UMAP is no longer a clustering pre-processor by default, so this document matters for the UMAP-based paths and for contributors reusing the GPU backend probe.
+Implemented in the public repo: no longer. The runtime GPU/CPU backend probe (`backend.py`), the cuML UMAP path (`embedding_reduce.py`) and the UMAP rebuild route were deleted in 0.8.0 (plan 23 card A1-1: nothing called the route and the clustering path never read its reducer); the cuML kNN graph for AHC and the per-cluster refine were never in the code. The text below is the research record of what was measured. The compose overlay (`deploy/compose/docker-compose.gpu-clustering.yml`) and the `make cluster-gpu` / `make cluster-cpu` targets described in section 6 are in the public repo. Note that the default clustering method is IVF k-means (see [clustering_methods.md](clustering_methods.md)), and UMAP is no longer a clustering pre-processor by default, so this document matters for the UMAP-based paths and for contributors reusing the GPU backend probe.
 
 ## 1. Goal
 
@@ -73,7 +73,7 @@ Both targets recreate only the worker, so an in-flight recluster is interrupted.
 
 The stock image does not include `cuml` / `cupy` (roughly 1.5 GB). Set `OP_API_IMAGE` to an image that has `cuml-cu13` and the matching `cupy` wheel, or the GPU is passed through and the probe still reports `cpu`. Splitting a worker-only image is an option if the size becomes painful.
 
-The UMAP rebuild (`POST /curation/projects/{project}/cluster/umap/rebuild`) answers with the path that ran (`backend`, `gpu` or `cpu`, and `backend_detail`), and the auto-label status reports `stage_durations` (seconds per stage). Peak VRAM is reported nowhere.
+The auto-label status reports `stage_durations` (seconds per stage). Peak VRAM is reported nowhere.
 
 **No agreement gate.** The 0.6.0 plan was to let the GPU path run only after a validation showed it agrees with the CPU path on a pinned dataset (adjusted Rand index, purity), recorded per method and library version. That gate was never built, and its table (`cluster_backend_validations`) was dropped in revision 0099. The GPU path stays available and runs unchecked: when the probe picks `gpu`, nothing compares its output with a CPU run. Section 7 lists the checks to do by hand before relying on it.
 

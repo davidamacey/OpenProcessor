@@ -110,7 +110,6 @@ analyze skip faces. `./openprocessor faces purge` deletes stored face data.
 
 ```text
 POST /faces/detect
-POST /v1/faces/detect
 ```
 
 Detect faces with SCRFD 10G. Returns face boxes, 5-point landmarks, and confidence scores.
@@ -119,7 +118,6 @@ Detect faces with SCRFD 10G. Returns face boxes, 5-point landmarks, and confiden
 
 ```text
 POST /faces/recognize
-POST /v1/faces/recognize
 ```
 
 Detect faces + extract ArcFace 512-dim embeddings.
@@ -128,7 +126,6 @@ Detect faces + extract ArcFace 512-dim embeddings.
 
 ```text
 POST /faces/verify
-POST /v1/faces/verify
 ```
 
 Compare two face images and return match/no-match with similarity score.
@@ -137,7 +134,6 @@ Compare two face images and return match/no-match with similarity score.
 
 ```text
 POST /faces/search
-POST /v1/faces/search
 ```
 
 Find matching identities for a face among the stored faces.
@@ -146,7 +142,6 @@ Find matching identities for a face among the stored faces.
 
 ```text
 POST /faces/identify
-POST /v1/faces/identify
 ```
 
 Identify all people in image against the face database.

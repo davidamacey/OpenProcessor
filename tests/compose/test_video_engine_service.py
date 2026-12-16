@@ -12,7 +12,7 @@ from typing import Any
 
 import pytest
 
-from compose._helpers import REPO_ROOT, _load_yaml, _services, overlay
+from compose._helpers import REPO_ROOT, _load_yaml, _services, catalog_rows, overlay
 from compose.test_image_policy import final_user, is_root
 
 
@@ -116,9 +116,7 @@ def test_no_default_or_documented_value_is_gpu_1() -> None:
     defaults += re.findall(r'\$\{VIDEO_ENGINE_\d_GPU_ID:-([^}]*)\}', harness)
     assert defaults
     assert '1' not in defaults
-    documented = re.findall(
-        r'^#?\s*VIDEO_ENGINE_\d_GPU_ID=(\S*)', (REPO_ROOT / 'env.template').read_text(), re.M
-    )
+    documented = [catalog_rows()[f'VIDEO_ENGINE_{n}_GPU_ID']['default'] for n in (0, 1)]
     assert documented
     assert '1' not in documented
 
@@ -199,10 +197,9 @@ def test_every_setting_the_entrypoint_reads_is_passed_and_documented(name: str) 
     assert env['OP_VIDEO_ENGINE_SLOTS'] == '${OP_VIDEO_ENGINE_SLOTS:-16}'
     assert env['OP_VIDEO_ENGINE_FRESH_SLOTS'] == '${OP_VIDEO_ENGINE_FRESH_SLOTS:-2}'
     assert env['OP_VIDEO_DETECTOR_PRECISION'] == '${OP_VIDEO_DETECTOR_PRECISION:-fp16}'
-    template = (REPO_ROOT / 'env.template').read_text()
     entrypoint = (REPO_ROOT / 'docker' / 'video-engine' / 'entrypoint.sh').read_text()
     for var in sorted(set(re.findall(r'\bOP_VIDEO_[A-Z_]+', entrypoint))):
-        assert re.search(rf'^#?\s*{var}=', template, re.M), f'{var} is not in env.template'
+        assert var in catalog_rows(), f'{var} is not a catalog row'
         assert var in env, f'{var} is read by the entrypoint but not passed by compose'
 
 

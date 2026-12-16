@@ -16,18 +16,13 @@ from unittest.mock import AsyncMock
 import pytest
 from config_store.memory_settings import install as install_settings, revision_aware
 from fastapi.testclient import TestClient
+from fixtures.project_features import served
 
 from tests._fake_args import fake_session
 from tests.curation.field_coverage_fakes import Probe, install
 
 
 PROJECT = uuid.uuid4()
-
-
-@pytest.fixture(autouse=True)
-def _scores_flags_off(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv('OP_SCORES_ENABLED', raising=False)
-    monkeypatch.delenv('OP_SCORES_SHADOW', raising=False)
 
 
 @pytest.fixture
@@ -43,7 +38,9 @@ def _absent(*fields: str) -> dict[str, bool]:
 async def _build(sort: str | None, tab: str) -> tuple[str, str, str | None]:
     from src.services.curation import review_sorts
 
-    return await review_sorts.build_sort(sort, tab=tab, session=fake_session(), project_id=PROJECT)
+    return await review_sorts.build_sort(
+        sort, tab=tab, session=fake_session(), project_id=PROJECT, features=served()
+    )
 
 
 @pytest.mark.asyncio
@@ -53,7 +50,7 @@ async def test_zero_coverage_tab_default_falls_back_with_reason(probe: Probe) ->
     probe.present = _absent('probe_pred_entropy')
     order, applied, reason = await _build(None, 'disagreements')
     assert applied == 'detector_disagreement_default'
-    assert order == review_sorts.get_review_sorts()['detector_disagreement_default'].order
+    assert order == review_sorts.get_review_sorts(served())['detector_disagreement_default'].order
     assert reason is not None
     assert 'Model disagreement (most confident first)' in reason
 
@@ -68,11 +65,13 @@ async def test_the_sort_the_queue_applied_is_one_of_the_options_it_serves(probe:
     _order, applied, _reason = await _build(None, 'disagreements')
     assert applied == 'detector_disagreement_default'
     session: Any = None  # the field coverage is the fake's
-    plain = await review_sorts.sort_options('disagreements', session, PROJECT)
+    plain = await review_sorts.sort_options('disagreements', session, PROJECT, served())
     assert applied not in {o['id'] for o in plain}
-    served = await review_sorts.sort_options('disagreements', session, PROJECT, applied=applied)
-    assert applied in {o['id'] for o in served}
-    assert [o['id'] for o in served if o['id'] != applied] == [o['id'] for o in plain]
+    listed = await review_sorts.sort_options(
+        'disagreements', session, PROJECT, served(), applied=applied
+    )
+    assert applied in {o['id'] for o in listed}
+    assert [o['id'] for o in listed if o['id'] != applied] == [o['id'] for o in plain]
 
 
 @pytest.mark.asyncio

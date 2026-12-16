@@ -15,18 +15,15 @@ label-coverage ratio, bar >= 1.3x) — that unblocked writing this module.
 The **full gate** (a real training A/B via ``/curation/bakeoff``,
 mAP50-95 >= +1.0pt) has NOT run. Until it does, ``diverse`` stays
 ``experimental`` at most in ``strategy_builders.py`` — never promotable
-to ``stable`` by this module or by flipping ``OP_SELECT_DIVERSE_ENABLED``
+to ``stable`` by this module or by turning a project's ``select_diverse`` feature on
 alone.
 
-Gated end-to-end by ``OP_SELECT_DIVERSE_ENABLED`` (default off, read with
-``env_bool``):
+Gated end-to-end by the project's ``select_diverse`` feature (default off; the callers check it):
 
 * ``GET /curation/crops?order=diverse`` with the flag off behaves exactly like
   today's handling of any other unrecognized ``order`` value — silently
   ignored, default sort — because the crops router's ``order`` branch simply
-  never matches when this module reports "not enabled" (see
-  :func:`compute_diverse_order` — same early-return shape
-  ``compute_outlier_order`` uses for "too large", just for "disabled").
+  never matches while the project's feature is off (``crop_orders._rank``).
 * ``POST /curation/select/diverse`` with the flag off returns ``400`` (matches
   ``scores.py``'s ``scores_compute`` convention for its own disabled
   flag, not a bespoke 404).
@@ -88,7 +85,7 @@ from typing import TYPE_CHECKING, Any
 
 from cachetools import TTLCache
 
-from src.config.env import env_bool, env_float, env_int
+from src.config.env import env_float, env_int
 from src.services.curation.clustering.outliers import make_cache_key
 from src.services.curation.selection import k_center_greedy
 from src.services.curation.selection.pool_fetch import (
@@ -110,14 +107,6 @@ if TYPE_CHECKING:
 DEFAULT_MAX_N = 20_000
 DEFAULT_SYNC_MAX_OPS = 3_000_000
 DEFAULT_JOB_MAX_N = 200_000
-
-
-def diverse_enabled() -> bool:
-    """Read fresh each call (not a module constant) — same reasoning as
-    every other feature flag in this codebase (e.g.
-    ``strategy_flags._scores_enabled``): tests ``monkeypatch.setenv``
-    without reimporting."""
-    return env_bool('OP_SELECT_DIVERSE_ENABLED')
 
 
 def max_n() -> int:
@@ -171,15 +160,12 @@ async def compute_diverse_order(
     is given. The vectors are the primary item space's, read in one statement; the caller's
     session is inside its ``project_tx``.
 
-    Returns ``None`` when diversity selection is disabled or the pool exceeds the inline cap
+    Returns ``None`` when the pool exceeds the inline cap
     (callers - the crops router - fall back to their default sort in every ``None`` case, exactly
     mirroring ``compute_outlier_order``'s contract). Raises
     :class:`~src.services.curation.selection.pool_fetch.PoolSpaceError` when the project has no
     primary item space.
     """
-    if not diverse_enabled():
-        return None
-
     space = await item_space(session, project_id)
     key = _cache_key(project_id, space.vector_table, where, k)
     cached = _ORDER_CACHE.get(key)

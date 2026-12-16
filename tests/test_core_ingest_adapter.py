@@ -9,12 +9,14 @@ from typing import Any
 
 import pytest
 from curation.ingest_fakes import bound_recipe
+from pydantic import ValidationError
 
 from src.core.exceptions import RequestRejectedError
 from src.db.repos import core_ingest_reads as reads
 from src.domain.processing_choice import narrow
 from src.domain.wire_ids import to_wire
 from src.schemas.curation.internal_ingest import CoreOptions, UploadedRequest
+from src.schemas.curation.processing import StageOverride
 from src.services import core_ingest_adapter as adapter
 from src.services.curation.ingest_models import BatchIngestResult, DetectorError, IngestResult
 
@@ -66,7 +68,7 @@ def _code(exc: pytest.ExceptionInfo[RequestRejectedError]) -> str:
 
 @pytest.mark.asyncio
 async def test_a_plain_request_is_the_core_librarys_own_choice() -> None:
-    recipe = await adapter.recipe_of(CoreOptions())
+    recipe = await adapter.recipe_of(CoreOptions(), None)
     assert recipe.route == 'library_ingest'
     assert recipe.stage('near_duplicates')
     assert recipe.runs('faces')
@@ -76,15 +78,15 @@ async def test_a_plain_request_is_the_core_librarys_own_choice() -> None:
 
 
 @pytest.mark.asyncio
-async def test_defer_heavy_ops_drops_only_the_candidate_lookup() -> None:
-    recipe = await adapter.recipe_of(CoreOptions(defer_heavy_ops=True))
+async def test_near_duplicates_false_drops_only_the_candidate_lookup() -> None:
+    recipe = await adapter.recipe_of(CoreOptions(), StageOverride(near_duplicates=False))
     assert not recipe.stage('near_duplicates')
     assert recipe.runs('embed_frame')
 
 
 @pytest.mark.asyncio
-async def test_clip_off_takes_the_candidate_lookup_with_it() -> None:
-    recipe = await adapter.recipe_of(CoreOptions(enable_clip=False))
+async def test_no_frame_vector_takes_the_candidate_lookup_with_it() -> None:
+    recipe = await adapter.recipe_of(CoreOptions(), StageOverride(embed_frame=False))
     assert not recipe.runs('embed_frame')
     assert not recipe.stage('near_duplicates')  # it needs the frame vector
 
@@ -92,18 +94,35 @@ async def test_clip_off_takes_the_candidate_lookup_with_it() -> None:
 @pytest.mark.asyncio
 async def test_skip_duplicates_false_is_refused_not_ignored() -> None:
     with pytest.raises(RequestRejectedError) as refused:
-        await adapter.recipe_of(CoreOptions(skip_duplicates=False))
+        await adapter.recipe_of(CoreOptions(skip_duplicates=False), None)
     assert refused.value.status_code == 422
     assert _code(refused) == 'core_duplicates_not_reingested'
 
 
 @pytest.mark.asyncio
-async def test_a_request_with_every_switch_off_still_stores_signals() -> None:
-    """Every ``enable_*`` off leaves only the stages the request has no switch for."""
+async def test_a_request_with_every_stage_off_still_stores_signals() -> None:
+    """Every stage with a switch off leaves only the stages the request has no switch for."""
     recipe = await adapter.recipe_of(
-        CoreOptions(enable_ocr=False, enable_detection=False, enable_faces=False, enable_clip=False)
+        CoreOptions(),
+        StageOverride(ocr=False, detect=False, faces=False, embed_frame=False),
     )
     assert recipe.plan.branches == ('signals',)
+
+
+@pytest.mark.parametrize(
+    'gone',
+    [
+        'detect_near_duplicates',
+        'enable_ocr',
+        'enable_detection',
+        'enable_faces',
+        'enable_clip',
+        'defer_heavy_ops',
+    ],
+)
+def test_a_removed_switch_is_not_a_field_of_the_core_options(gone: str) -> None:
+    with pytest.raises(ValidationError):
+        CoreOptions.model_validate({gone: False})
 
 
 def test_metadata_and_the_photos_path_are_kept_under_the_keys_the_reads_use() -> None:

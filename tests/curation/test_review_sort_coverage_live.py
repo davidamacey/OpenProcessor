@@ -10,6 +10,7 @@ import uuid
 from typing import Any
 
 import pytest
+from fixtures.project_features import served
 
 from src.services.curation import review_sorts
 from src.services.curation.field_coverage import field_coverage
@@ -30,7 +31,7 @@ def _ids(options: list[Any]) -> set[str]:
 
 
 async def _options(tab: str) -> set[str]:
-    return _ids(await review_sorts.sort_options(tab, fake_session(), PROJECT))
+    return _ids(await review_sorts.sort_options(tab, fake_session(), PROJECT, served()))
 
 
 @pytest.mark.asyncio
@@ -51,6 +52,7 @@ async def test_the_sort_fallback_follows_the_data_at_once(probe: Probe) -> None:
         tab='disagreements',
         session=fake_session(),
         project_id=PROJECT,
+        features=served(),
     )
     assert applied != 'disagreement_entropy_asc'
     assert reason
@@ -60,6 +62,7 @@ async def test_the_sort_fallback_follows_the_data_at_once(probe: Probe) -> None:
         tab='disagreements',
         session=fake_session(),
         project_id=PROJECT,
+        features=served(),
     )
     assert (applied, reason) == ('disagreement_entropy_asc', None)
 

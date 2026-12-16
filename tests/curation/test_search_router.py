@@ -13,6 +13,7 @@ from unittest.mock import MagicMock
 import numpy as np
 import pytest
 from fastapi.testclient import TestClient
+from fixtures.project_features import serve_features
 
 from src.db.repos.vector_search import Hit, Subject
 from tests._fake_args import fastapi_app, stub_attr
@@ -54,7 +55,6 @@ def app_client(monkeypatch: pytest.MonkeyPatch) -> _Client:
     from src.core.db_session import get_db
     from src.routers.curation import router as curation_router
 
-    monkeypatch.setenv('OP_SEMANTIC_SEARCH_ENABLED', 'true')
     calls = search_fakes.install(monkeypatch)
     calls.stored[1] = '[0.5,0.5,0.5,0.5]'
 
@@ -71,17 +71,16 @@ def app_client(monkeypatch: pytest.MonkeyPatch) -> _Client:
 
 
 def test_search_text_disabled_returns_400(monkeypatch: pytest.MonkeyPatch, app_client: _Client):
-    monkeypatch.setenv('OP_SEMANTIC_SEARCH_ENABLED', 'false')
+    serve_features(monkeypatch, semantic_search=False)
     resp = app_client.get(TEXT, params={'q': 'white pickup truck'})
     assert resp.status_code == 400
-    assert 'OP_SEMANTIC_SEARCH_ENABLED' in resp.json()['detail']
+    assert 'off for this project' in resp.json()['detail']
 
 
 def test_search_text_is_on_when_the_flag_is_unset(
     monkeypatch: pytest.MonkeyPatch, app_client: _Client
 ):
     # A fresh install sets nothing: text search must answer, not 400 (#371).
-    monkeypatch.delenv('OP_SEMANTIC_SEARCH_ENABLED', raising=False)
     assert app_client.get(TEXT, params={'q': 'white pickup truck'}).status_code == 200
 
 
@@ -89,7 +88,7 @@ def test_search_text_is_on_when_the_flag_is_unset(
 def test_search_text_explicit_off_still_returns_400(
     monkeypatch: pytest.MonkeyPatch, app_client: _Client, off: str
 ):
-    monkeypatch.setenv('OP_SEMANTIC_SEARCH_ENABLED', off)
+    serve_features(monkeypatch, semantic_search=False)
     assert app_client.get(TEXT, params={'q': 'white pickup truck'}).status_code == 400
 
 
@@ -166,10 +165,10 @@ def test_search_text_503_hides_the_exception_text(
 
 
 def test_search_similar_disabled_returns_400(monkeypatch: pytest.MonkeyPatch, app_client: _Client):
-    monkeypatch.setenv('OP_SEMANTIC_SEARCH_ENABLED', 'false')
+    serve_features(monkeypatch, semantic_search=False)
     resp = app_client.get(SIMILAR, params={'crop_id': CROP})
     assert resp.status_code == 400
-    assert 'OP_SEMANTIC_SEARCH_ENABLED' in resp.json()['detail']
+    assert 'off for this project' in resp.json()['detail']
 
 
 def test_search_similar_needs_no_encoder(app_client: _Client):

@@ -12,11 +12,13 @@ from pathlib import Path
 import pytest
 
 from src.config.retired_env import RETIRED_ENV, reject_retired_env
-from src.services.settings_import.registry import handlers
+from src.services.settings_import.registry import ServerField, handlers
 
 
 LIB = Path(__file__).resolve().parents[2] / 'scripts' / 'lib' / 'retired_env.sh'
-SIGN_IN = {n for n, h in handlers().items() if h.section == 'sign_in'}
+SIGN_IN = {
+    n for n, h in handlers().items() if isinstance(h, ServerField) and h.section == 'sign_in'
+}
 WHERE = 'Settings > Server settings > Sign-in'
 
 

@@ -15,6 +15,7 @@ A missing setting or an unreachable stack FAILS these tests; they are never skip
 
 from __future__ import annotations
 
+import json
 import math
 import os
 from pathlib import Path
@@ -88,10 +89,19 @@ def test_image_and_text_embeddings_share_one_space(api: Any, photo: bytes) -> No
 
 
 def test_analyze_agrees_with_its_own_parts(api: Any, photo: bytes) -> None:
-    body = _post_image(api, '/analyze', photo)
+    plan = {'branches': ['detect', 'embed_frame', 'faces', 'ocr']}
+    resp = api.post(
+        '/analyze',
+        files={'image': ('photo.jpg', photo, 'image/jpeg')},
+        data={'plan': json.dumps(plan)},
+    )
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
     assert body['num_detections'] == len(body['detections'])
     assert body['num_faces'] == len(body['faces'])
     assert body['global_embedding'], 'the whole-photo embedding is present'
+    assert set(body['branches']) == set(plan['branches'])
+    assert {b['status'] for b in body['branches'].values()} == {'ok'}
 
 
 def test_query_stats_totals_are_the_sum_of_the_indexes(api: Any) -> None:

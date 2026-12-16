@@ -1,7 +1,7 @@
 """``migrate_retired_env`` and ``refuse_retired_env`` for the two lists of plan 25 (``RETIRED_MOVED_ENV``,
 ``RETIRED_SECRET_ENV``): a moved setting's value goes to ``.install/settings-import.env`` and out of ``.env``, a secret's
-value goes to its file under ``secrets/``, a commented line is left alone, nothing is ever printed but names. The lists
-are set in the test's own shell, after sourcing (the real entries are checked in ``test_retired_env_sign_in.py``)."""
+value goes to its file under ``secrets/``, a commented line is left alone, nothing is ever printed but names, and the
+secret list ships empty (the moved list is filled by the cards that move a setting). The lists are set in the test's own shell, after sourcing."""
 
 from __future__ import annotations
 
@@ -48,10 +48,13 @@ def _env(tmp_path: Path, text: str) -> Path:
     return env
 
 
-def test_a_name_no_list_holds_is_not_touched(tmp_path: Path) -> None:
+def test_a_current_env_without_a_retired_name_is_not_touched(tmp_path: Path) -> None:
     env = _env(tmp_path, 'OP_TEST_MOVED=x\nKEEP=1\n')
-    done = _bash('migrate_retired_env "$1"', str(env))
-    assert done.returncode == 0, done.stderr
+    done = _bash(
+        'migrate_retired_env "$1"; echo "${#RETIRED_SECRET_ENV[@]}"',
+        str(env),
+    )
+    assert done.stdout.strip() == '0'
     assert env.read_text() == 'OP_TEST_MOVED=x\nKEEP=1\n'
     assert not (tmp_path / '.install').exists()
     assert not (tmp_path / '.env.pre-0.8.0').exists()

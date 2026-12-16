@@ -5,7 +5,8 @@ title: Environment variables
 
 # Environment variables
 
-These are read from the stack's `.env` (the repository root `env.template`). The frontend-only
+These are read from the stack's `.env`. The starter is the repository root `env.template`; every other
+stack setting is on the [environment reference](../../configuration/environment-reference.mdx). The frontend-only
 `frontend/.env.example` covers `npm run dev`.
 
 ## Read by `npm run dev` only (not Docker Compose)

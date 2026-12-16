@@ -8,18 +8,13 @@ at or near the 700-LOC pre-commit ceiling). Side-effect import:
 registers ``@router`` handlers on the shared ``_common.router``.
 
 This is a **visualization-only** overlay, distinct from and never sharing
-state with the retired clustering UMAP path
-(``umap.py``/``embedding_reduce.py``, mounted at
-``POST {prefix}/cluster/umap/rebuild``) — see
+state with the retired clustering UMAP path (deleted) — see
 :mod:`src.services.curation.embedding_viz`'s module docstring for the full
 non-negotiable-rules list (own state slot, never fits on a request path,
 color decorates from the served ``cluster_uid`` rather than inventing a
 second one, additive-only fields).
 
-Gated end-to-end by ``OP_VIZ_PROJECTION_ENABLED`` (default off, read with
-``env_bool``). Both endpoints 400 when the flag is
-off, same convention this codebase uses for other disabled-by-default
-feature flags.
+Gated end-to-end by the project's ``viz_projection`` feature (default off). Both endpoints 400 while it is off.
 
 **Ship-mode status** — see ``strategy_flags.py``'s ``viz_projection``
 entry for how the measured purity maps to this entry's
@@ -35,23 +30,26 @@ from fastapi import HTTPException, Query
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from src.config.env import env_bool, env_int
+from src.config.env import env_int
 from src.config.project_context import current_project_id
 from src.core.db_session import DbSessionDep
 from src.core.job_start_key import JobStartKey
 from src.routers.curation._common import router
 from src.routers.curation._item_filter_params import ItemFilterQuery
 from src.routers.curation._latest_job_models import VizProjectionCancelResponse, VizProjectionState
+from src.services.curation import project_features
 
 
 DEFAULT_MAX_N = 20_000
 
 
-def _viz_enabled() -> bool:
-    """Read fresh each call (not a module constant) — same reasoning as
-    every other feature flag in this codebase: tests
-    ``monkeypatch.setenv`` without reimporting."""
-    return env_bool('OP_VIZ_PROJECTION_ENABLED')
+async def _require_viz_enabled() -> None:
+    """Refuse (400) while the project's ``viz_projection`` feature is off."""
+    if not (await project_features.current()).viz_projection:
+        raise HTTPException(
+            status_code=400,
+            detail='UMAP viz projection is off for this project (turn it on under Features)',
+        )
 
 
 def _max_n() -> int:
@@ -75,11 +73,7 @@ async def viz_projection_rebuild(
 ) -> Any:
     """Queue the UMAP-viz fit job. Never fits inline: answers `202` with the job's state (`409
     job_busy` while one is active); poll ``GET {prefix}/viz/projection/status``."""
-    if not _viz_enabled():
-        raise HTTPException(
-            status_code=400,
-            detail='UMAP viz projection is disabled (set OP_VIZ_PROJECTION_ENABLED=1 to enable)',
-        )
+    await _require_viz_enabled()
     if scope == 'cluster' and cluster_uid is None:
         raise HTTPException(status_code=400, detail='cluster_uid is required when scope=cluster')
 
@@ -171,11 +165,7 @@ async def viz_projection(
     ``503`` ``projection_unavailable``: the read failed; a projection may
     exist, so retry rather than rebuild.
     """
-    if not _viz_enabled():
-        raise HTTPException(
-            status_code=400,
-            detail='UMAP viz projection is disabled (set OP_VIZ_PROJECTION_ENABLED=1 to enable)',
-        )
+    await _require_viz_enabled()
 
     from src.services.curation import embedding_viz_read
 

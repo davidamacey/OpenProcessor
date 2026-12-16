@@ -71,6 +71,7 @@ RETIRED_ENV: dict[str, str] = {
     # The engine runs every model in process: its model-server settings are gone (lane v8-rust-teardown).
     'OP_FRAME_ENGINE_REGION_MIB': 'OP_FRAME_ENGINE_INPUT_MIB',
     'OP_FRAME_ENGINE_TRITON_TIMEOUT_SECONDS': 'OP_FRAME_ENGINE_CALL_TIMEOUT_SECONDS',
+    'OP_PE_TEXT_TRITON_MODEL': 'PE_TEXT_MODEL',
     **dict.fromkeys(
         (
             'OP_FRAME_ENGINE_TRITON_URL',
@@ -97,6 +98,13 @@ RETIRED_ENV: dict[str, str] = {
         ('TRITON_HTTP_PORT', 'TRITON_GRPC_PORT', 'TRITON_METRICS_PORT'),
         f'{_REMOVED} there is no Triton server to publish; FRAME_ENGINE_METRICS_PORT publishes the '
         "engine's metrics",
+    ),
+    # Settings that nothing read, or that only relabelled a number on screen: the one place that decides
+    # each is code (the per-service GPU ids; the encoders' vector widths).
+    'GPU_ID': f'{_REMOVED} nothing read it; the per-service GPU ids (FRAME_ENGINE_GPU_ID and the others) place each service',
+    **dict.fromkeys(
+        ('OP_EMBEDDING_DIM', 'OP_ENCODER_EMBEDDING_DIM'),
+        f'{_REMOVED} the vector width is a property of the model and cannot be set',
     ),
     # No TensorRT engine is built: a model is converted natively into verified weights.
     **dict.fromkeys(
@@ -161,6 +169,21 @@ RETIRED_ENV: dict[str, str] = {
         ),
         f'{_REMOVED} set it in Settings > Server settings > Sign-in; the upgrade imported your value',
     ),
+    # The curation features and labelling words are a project's own settings (plan 25 card E8); the upgrade imports a
+    # 0.7.0 value into every project that has no features yet.
+    **{
+        name: f'{_REMOVED} it is a setting of each project now: {where}; the upgrade imported your value'
+        for name, where in {
+            'OP_SCORES_ENABLED': 'Project settings > Features > Item scores',
+            'OP_SCORES_SHADOW': 'Project settings > Features > Item scores',
+            'OP_SEMANTIC_SEARCH_ENABLED': 'Project settings > Features > Search by meaning',
+            'OP_VIZ_PROJECTION_ENABLED': 'Project settings > Features > Map of the vectors',
+            'OP_SELECT_DIVERSE_ENABLED': 'Project settings > Features > Diverse selection',
+            'OP_NEW_CLASS_GENERIC_TERMS': 'Project settings > Features > Too-general class names',
+            'OP_NEW_CLASS_NON_OBJECT_TERMS': 'Project settings > Features > Names that are not an object',
+            'OP_PROBE_ACTIONABLE_MIN_CONFIDENCE': 'Project settings > Features > Confidence to offer the model class',
+        }.items()
+    },
 }
 
 

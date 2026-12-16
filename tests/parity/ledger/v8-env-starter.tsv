@@ -1,0 +1,5 @@
+# Lane v8-env-starter (E1b): env.template is the 24-name starter, so tests that read B names from it read the env catalog.
+tests/compose/test_control_plane_env_keys.py::test_each_key_has_a_template_line_with_the_documented_default	python: tests/compose/test_control_plane_env_keys.py::test_each_key_is_a_catalog_row_with_the_documented_default
+tests/compose/test_control_plane_env_keys.py::test_every_compose_default_matches_the_template_default	python: tests/compose/test_control_plane_env_keys.py::test_every_compose_default_matches_the_catalog_default
+tests/compose/test_backup_services.py::test_the_settings_template_names_the_backup_folder	python: tests/compose/test_backup_services.py::test_the_catalog_names_the_backup_folder
+tests/test_footprint_tables.py::test_compose_default_and_env_template_agree_on_api_workers	python: tests/test_footprint_tables.py::test_compose_default_and_catalog_agree_on_api_workers

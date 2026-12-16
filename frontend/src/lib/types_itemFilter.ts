@@ -125,6 +125,9 @@ export interface ItemFilter {
   min_blur_ratio?: number | null;
   min_box_sharpness?: number | null;
   max_box_exposure?: number | null;
+  face_eyes?: 'open' | 'closed' | null;
+  face_smiling?: boolean | null;
+  min_face_sharpness?: number | null;
   needs_new_class?: boolean | null;
   on_negative_frame?: boolean | null;
   open_vocab_set?: string | null;

@@ -710,8 +710,11 @@ def test_every_backfill_request_is_one_the_reprocess_route_takes() -> None:
     from src.services.curation.reprocess_models import ReprocessRequest
 
     steps = backfill_steps(ALL, 'library')
-    # previews render on first view, and plates are found by the plate job's own work list
-    assert [s.stage for s in steps] == [s for s in ALL if s not in {'previews', 'plates'}]
+    # previews render on first view, plates are found by the plate job's own work list, and the faces of a workspace's
+    # photos stored before `face_traits` was on have no backfill yet (card F7a built the write at ingest only)
+    assert [s.stage for s in steps] == [
+        s for s in ALL if s not in {'previews', 'plates', 'face_traits'}
+    ]
     for step in steps:
         assert (step.suggested_reprocess is None) != (step.action is None)
         if step.suggested_reprocess is not None:
@@ -739,3 +742,81 @@ def test_a_run_step_carries_the_request_its_route_takes(kind: ChoiceKind, level:
         if step.action is None:
             assert step.near_duplicates_request is None
             assert step.cluster_request is None
+
+
+class TestWorkspaceFaceTraits:
+    """The stage `face_traits` of a workspace over the routes (plan 17 section 3.6, card F7a)."""
+
+    ON = {
+        'preset': 'custom',
+        'stages': {**_stages('detect', 'face_traits'), 'faces': False, 'plates': False},
+    }
+
+    def _put(self, client: TestClient, revision: int, **stages: bool) -> Any:
+        body = {'stages': {**_stages('detect'), **stages, 'faces': False, 'plates': False}}
+        return client.put(URL, json={**body, 'expected_revision': revision})
+
+    def test_it_is_served_off_and_available_while_the_server_allows_faces(
+        self, workspace: TestClient, fake: FakeSettings
+    ) -> None:
+        body = workspace.get(URL).json()
+        row = next(r for r in body['stage_rows'] if r['stage'] == 'face_traits')
+        assert (row['on'], row['available'], row['needs']) == (False, True, ['detect'])
+        assert row['needed_by'] == []
+        assert body['stages']['face_traits'] is False
+
+    def test_it_is_unavailable_while_the_server_has_faces_off(
+        self, workspace: TestClient, fake: FakeSettings, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv('OP_FACES_ENABLED', 'false')
+        row = next(
+            r for r in workspace.get(URL).json()['stage_rows'] if r['stage'] == 'face_traits'
+        )
+        assert row['available'] is False
+        assert row['unavailable_reason'] == 'Face recognition is off for this server.'
+
+    def test_a_library_does_not_offer_it(self, library: TestClient, fake: FakeSettings) -> None:
+        row = next(r for r in library.get(URL).json()['stage_rows'] if r['stage'] == 'face_traits')
+        assert row['available'] is False
+        assert (
+            row['unavailable_reason']
+            == 'Eyes and smiles for filters is not available for this kind of project.'
+        )
+
+    def test_it_is_stored_and_read_back_on(self, workspace: TestClient, fake: FakeSettings) -> None:
+        response = self._put(workspace, 0, face_traits=True)
+        assert response.status_code == 200, response.text
+        assert response.json()['stages']['face_traits'] is True
+        assert fake.writes[0]['processing']['stages']['face_traits'] is True
+        assert workspace.get(URL).json()['stages']['face_traits'] is True
+
+    def test_a_write_naming_it_is_refused_while_the_server_has_faces_off(
+        self, workspace: TestClient, fake: FakeSettings, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv('OP_FACES_ENABLED', 'false')
+        response = self._put(workspace, 0, face_traits=True)
+        assert response.status_code == 422
+        assert _detail(response)['reason'] == 'faces_disabled'
+        assert fake.writes == []
+
+    def test_a_stored_one_stores_nothing_while_the_server_has_faces_off(
+        self, workspace: TestClient, fake: FakeSettings, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        assert self._put(workspace, 0, face_traits=True).status_code == 200
+        monkeypatch.setenv('OP_FACES_ENABLED', 'false')
+        assert workspace.get(URL).json()['stages']['face_traits'] is False
+
+    def test_it_cannot_turn_on_while_a_faces_purge_runs(
+        self, workspace: TestClient, fake: FakeSettings
+    ) -> None:
+        fake.purge_running = True
+        response = self._put(workspace, 0, face_traits=True)
+        assert response.status_code == 409
+        assert _detail(response)['error'] == 'in_use'
+        assert fake.writes == []
+
+    def test_a_purge_does_not_block_a_write_that_leaves_it_off(
+        self, workspace: TestClient, fake: FakeSettings
+    ) -> None:
+        fake.purge_running = True
+        assert self._put(workspace, 0).status_code == 200

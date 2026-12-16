@@ -126,6 +126,7 @@ import src.routers.curation.pipeline_control
 import src.routers.curation.pipeline_events
 import src.routers.curation.probe
 import src.routers.curation.processing
+import src.routers.curation.project_features
 import src.routers.curation.prompt_packs
 import src.routers.curation.quality
 import src.routers.curation.region_profiles
@@ -163,8 +164,7 @@ from src.services.classes.registry import get_class_registry
 
 
 # Side-effect imports: each module registers its endpoints on `router`.
-# `images` (two routers: `router`, `crops_router`), the UMAP-rebuild operator
-# router (`umap.py`) and the training router (`train/`) are separate router
+# `images` (two routers: `router`, `crops_router`) and the training router (`train/`) are separate router
 # objects, mounted by `_mounting.py` rather than registered on `router`. `regions_fp`
 # imports helpers from `regions` directly (not through this package's
 # `__init__`), so there is no import-order requirement between those two

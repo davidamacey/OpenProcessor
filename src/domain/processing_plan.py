@@ -64,6 +64,10 @@ CONDITIONAL: frozenset[Branch] = frozenset({'faces', 'ocr'})
 
 FACE_BRANCHES: frozenset[Branch] = frozenset({'faces', 'face_embed', 'expressions'})
 
+# What a workspace may ask of the faces: where they are and whether eyes are shut or a face smiles, never an identity
+# vector (``face_embed``), so no person and no face cluster can be made from a project's photos (plan 17 section 3.6).
+WORKSPACE_FACE_BRANCHES: frozenset[Branch] = frozenset({'faces', 'expressions'})
+
 ALLOWED: Mapping[RouteKey, frozenset[Branch]] = {
     'analyze': frozenset({'detect', 'embed_frame', 'embed_crops', 'faces', 'face_embed', 'ocr'}),
     'analyze_batch': frozenset(
@@ -85,8 +89,10 @@ ALLOWED: Mapping[RouteKey, frozenset[Branch]] = {
             'signals',
         }
     ),
-    # A workspace has no store for faces, text or quality signals: asking for them is a 422.
-    'curation_ingest': frozenset({'detect', 'pose', 'embed_frame', 'embed_crops', 'region'}),
+    # A workspace has no store for text or quality signals, and none for face vectors: asking for them is a 422. Its
+    # faces and their blink and smile scores answer the face filters of a project.
+    'curation_ingest': frozenset[Branch]({'detect', 'pose', 'embed_frame', 'embed_crops', 'region'})
+    | WORKSPACE_FACE_BRANCHES,
 }
 
 # What a request without a plan returns today (design section 3.4). The ingest routes of projects

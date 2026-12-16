@@ -22,8 +22,9 @@ from src.domain.audit_math import AuditOutcome
 from src.domain.embedding_state import EmbeddingState
 from src.domain.exclude_reasons import ExcludeReason
 from src.domain.geo_box import BOX_MESSAGE, POLYGON_MESSAGE, parse_geo_box, parse_geo_polygon
-from src.domain.item_filter import QUERY_IDS_MAX, ItemFilter, Origin, ReviewStatus
+from src.domain.item_filter import QUERY_IDS_MAX, FaceEyes, ItemFilter, Origin, ReviewStatus
 from src.domain.viz_box import VIZ_BOX_MESSAGE, parse_viz_box
+from src.routers.curation._review_params import UnsetIfEmpty
 
 
 TakenDate = Annotated[
@@ -118,6 +119,36 @@ def item_filter_query(
             ge=0.0,
             le=1.0,
             description='Hide boxes whose dark or bright share (the larger) is above this; boxes never measured stay.',
+        ),
+    ] = None,
+    face_eyes: Annotated[
+        FaceEyes | None,
+        UnsetIfEmpty,
+        Query(
+            description=(
+                'Eyes of the faces inside an object (a labeling project with the stage `face_traits`; 400 elsewhere): '
+                '`closed` keeps objects with a judged face whose eyes are closed, `open` every object without one.'
+            ),
+        ),
+    ] = None,
+    face_smiling: Annotated[
+        bool | None,
+        UnsetIfEmpty,
+        Query(
+            description=(
+                'Smiles of the faces inside an object (a labeling project with the stage `face_traits`; 400 '
+                'elsewhere): `true` keeps objects with a smiling face, `false` every other object.'
+            ),
+        ),
+    ] = None,
+    min_face_sharpness: Annotated[
+        float | None,
+        Query(
+            ge=0.0,
+            description=(
+                'Hide objects with a face inside them blurrier than this (Laplacian variance of the face box; a '
+                'labeling project with the stage `face_traits`, 400 elsewhere); faces never measured stay.'
+            ),
         ),
     ] = None,
     review_tab: Annotated[
@@ -246,6 +277,9 @@ def item_filter_query(
         detector_conf_max=detector_conf_max,
         min_box_sharpness=min_box_sharpness,
         max_box_exposure=max_box_exposure,
+        face_eyes=face_eyes,
+        face_smiling=face_smiling,
+        min_face_sharpness=min_face_sharpness,
         review_tab=review_tab,
         origin=origin or [],
         embedding_state=embedding_state or [],

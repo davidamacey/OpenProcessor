@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+from src.config.faces import faces_enabled
 from src.domain.review_tabs import DEFAULT_MAX_RANK
 from src.services.curation import review_filter_specs
 from src.services.curation.review_filters import REGION_STATUS_DEFAULT
@@ -96,6 +97,9 @@ COMMON_FILTERS: tuple[str, ...] = (
     'taken_from',
     'taken_to',
 )
+# The face filters of a labeling project (stage ``face_traits``, plan 17 section 3.6): served only while the
+# deployment allows faces, as the box-text filter is served only on a text-reading profile.
+FACE_FILTERS: tuple[str, ...] = ('face_eyes', 'face_smiling', 'min_face_sharpness')
 # Tab-only filters, on top of COMMON_FILTERS.
 TAB_EXTRA_FILTERS: dict[str, tuple[str, ...]] = {
     'regions': ('text', 'region_text_match', 'region_status'),
@@ -113,13 +117,15 @@ def default_tab(tabs: Iterable[Mapping[str, Any]]) -> str | None:
     return next((str(t['id']) for t in tabs if t['count'] > 0 or t.get('count_unknown')), None)
 
 
-def tab_filters(tab: str) -> tuple[str, ...]:
+def tab_filters(tab: str, *, faces: bool = False) -> tuple[str, ...]:
     """Query filters ``tab`` applies, in a stable order. The ``regions``
-    tab's ``text`` filter only exists on a text-reading region profile."""
+    tab's ``text`` filter only exists on a text-reading region profile; the face filters only
+    when ``faces`` (the project is a workspace that stores the stage ``face_traits``, the
+    server has faces on)."""
     extra = TAB_EXTRA_FILTERS.get(tab, ())
     if 'text' in extra and not _region_text_enabled():
         extra = tuple(name for name in extra if name not in ('text', 'region_text_match'))
-    return (*COMMON_FILTERS, *extra)
+    return (*COMMON_FILTERS, *extra, *(FACE_FILTERS if faces and faces_enabled() else ()))
 
 
 def _region_text_enabled() -> bool:
@@ -129,7 +135,7 @@ def _region_text_enabled() -> bool:
     return profile is None or profile.reads_text
 
 
-def review_tab_catalog() -> list[dict[str, Any]]:
+def review_tab_catalog(*, faces: bool = False) -> list[dict[str, Any]]:
     """``[{id, label, description, filters, filter_defaults,
     filter_specs}, ...]`` for every ``QUEUES`` entry, EXCEPT
     ``regions`` when no region profile is active (no-profile gating
@@ -146,6 +152,9 @@ def review_tab_catalog() -> list[dict[str, Any]]:
     a matching ``QUEUE_LABELS`` entry -- the same "one source of truth"
     contract ``test_class_sources.py`` enforces for ``class_source``.
 
+    ``faces`` says the bound project is a workspace that stores the stage ``face_traits``: only
+    then are the face filters listed.
+
     The ``regions`` tab's label/description come from the active region
     profile's ``display_name`` when one is configured (e.g. "Wheels"),
     falling back to the generic ``QUEUE_LABELS`` entry ("Regions") when it
@@ -159,14 +168,14 @@ def review_tab_catalog() -> list[dict[str, Any]]:
             'id': tab,
             'label': _tab_label(tab),
             'description': _tab_description(tab),
-            'filters': list(tab_filters(tab)),
+            'filters': list(tab_filters(tab, faces=faces)),
             'filter_defaults': dict(TAB_FILTER_DEFAULTS.get(tab, {})),
             'filter_specs': [
                 {
                     **review_filter_specs.FILTER_SPECS[name],
                     'options': [dict(o) for o in review_filter_specs.FILTER_SPECS[name]['options']],
                 }
-                for name in tab_filters(tab)
+                for name in tab_filters(tab, faces=faces)
             ],
         }
         for tab in QUEUES

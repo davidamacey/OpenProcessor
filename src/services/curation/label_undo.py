@@ -25,6 +25,7 @@ from src.domain.claim_builders import STEP_BACK_OPERATION_KINDS, LiveOperation
 from src.domain.claim_kinds import KINDS, ClaimKind, Layer
 from src.domain.label_ops import live_claims_of
 from src.domain.wire_ids import to_uuid
+from src.services.curation import project_features
 from src.services.curation.crop_listing import crop_records_by_ids
 from src.services.curation.wire import serialize_records
 from src.services.jobs.service import start_job
@@ -99,7 +100,7 @@ async def items_by_ids(ids: Sequence[str]) -> list[dict[str, Any]]:
         records = await crop_records_by_ids(
             session, current_project_id(), [to_uuid(i) for i in ids]
         )
-    return serialize_records(records)
+    return serialize_records(records, probe_floor=await project_features.probe_floor())
 
 
 async def item_by_id(crop_id: str) -> dict[str, Any]:
@@ -143,13 +144,13 @@ def newest_region_write(
 
 
 async def step_back(
-    crop_ids: Sequence[str], *, require_history: bool, kinds: frozenset[ClaimKind] | None = None
+    crop_ids: Sequence[str], *, kinds: frozenset[ClaimKind] | None = None
 ) -> StepBack:
     """Withdraw the newest live operation of each item, as one operation of its own.
 
     ``kinds=None`` is the class step-back: it steps back over a label, batch label, move, resolve
-    or discard (not a bulk accept) and, with no ``require_history``, clears the class when there is
-    none. With ``kinds`` it steps back over the newest operation holding a live claim of those
+    or discard (not a bulk accept); an item with none of those is reported ``nothing_to_undo``.
+    With ``kinds`` it steps back over the newest operation holding a live claim of those
     kinds (a region write, a suggestion dismissal), except one that also moved the item."""
     project = current_project_id()
     nothing: set[str] = set()
@@ -172,7 +173,7 @@ async def step_back(
                 LiveOperation(o, ops.get(o, ('', ''))[0], tuple(c.claim_id for c in cs))
                 for o, cs in live.items()
             ]
-            if require_history and not any(h.kind in STEP_BACK_OPERATION_KINDS for h in history):
+            if not any(h.kind in STEP_BACK_OPERATION_KINDS for h in history):
                 nothing.add(seen.view.crop_id)
                 return Act()
             return Act(
@@ -229,7 +230,7 @@ async def run_region_undo_job(ctx: JobContext) -> dict[str, Any]:
             page = await job_items.read_items(session, ctx.job_id, start=done, limit=UNDO_JOB_PAGE)
         if not page:
             break
-        result = await step_back(page, require_history=True, kinds=REGION_CLAIM_KINDS)
+        result = await step_back(page, kinds=REGION_CLAIM_KINDS)
         by['undone'] += result.undone
         by['nothing_to_undo'] += result.nothing_to_undo
         by['not_found'] += result.not_found
@@ -331,7 +332,13 @@ async def dismiss_probe_disagreement(crop_id: str) -> None:
         keys = await item_keys_by_crop_id(session, project, [crop_id])
         records = await load_item_records(session, list(keys.values()))
         probe = records[0].probe if records else None
-        disagrees = bool(records) and serialize_records(records)[0]['probe_disagreement'] is True
+        disagrees = (
+            bool(records)
+            and serialize_records(records, probe_floor=await project_features.probe_floor())[0][
+                'probe_disagreement'
+            ]
+            is True
+        )
 
         def build(seen: Seen) -> Act:
             if probe is None or probe.class_name is None or not disagrees:

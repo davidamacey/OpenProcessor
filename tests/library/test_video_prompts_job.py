@@ -5,10 +5,8 @@ boxes. The database, the store and the segmenter are fakes; the real statements 
 
 from __future__ import annotations
 
-import json
 import uuid
 from contextlib import asynccontextmanager
-from pathlib import Path
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
@@ -284,7 +282,7 @@ async def test_a_set_with_nothing_enabled_is_a_no_op_that_says_why(
     assert done.result == {'skipped': prompts_job.NO_TARGETS}
 
 
-def test_the_kind_is_registered_on_the_open_vocab_queue_and_is_in_the_job_kinds_contract() -> None:
+def test_the_kind_is_registered_on_the_open_vocab_queue() -> None:
     kind = KINDS[prompts_job.KIND]
     assert (kind.queue, kind.project_scope, kind.exclusive_scope) == (
         'open_vocab',
@@ -292,8 +290,3 @@ def test_the_kind_is_registered_on_the_open_vocab_queue_and_is_in_the_job_kinds_
         'image_id',
     )
     assert not kind.writes_store
-    contract = json.loads(
-        (Path(__file__).resolve().parents[2] / 'contracts/json/job_kinds.json').read_text()
-    )
-    listed = {k['name']: k for k in contract['kinds']}
-    assert listed[prompts_job.KIND]['queue'] == 'open_vocab'

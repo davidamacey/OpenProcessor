@@ -21,7 +21,7 @@ from typing import Any, get_args
 
 from src.config.region_state import RegionStatus
 from src.domain.embedding_state import EmbeddingState
-from src.domain.item_filter import ItemFilter, Origin, ReviewStatus
+from src.domain.item_filter import FaceEyes, ItemFilter, Origin, ReviewStatus
 from src.domain.region_text import TextMatch
 from src.services.curation.review_filters import REGION_STATUS_DEFAULT, ReviewFilters
 
@@ -48,6 +48,11 @@ ON_NEGATIVE_FRAME_FILTER_OPTIONS: tuple[dict[str, str], ...] = (
     {'value': 'false', 'label': 'Hide items on a reviewed-negative frame'},
 )
 
+FACE_SMILING_FILTER_OPTIONS: tuple[dict[str, str], ...] = (
+    {'value': 'true', 'label': 'A smiling face'},
+    {'value': 'false', 'label': 'No smiling face'},
+)
+
 # Selecting it means: omit the parameter (the filter is off).
 UNSET_OPTION: dict[str, str] = {'value': '', 'label': 'Any'}
 
@@ -69,6 +74,15 @@ TEXT_MATCH_LABELS: dict[str, str] = {
     'fuzzy': 'Fuzzy (one edit)',
     'fragment': 'Contains fragment',
 }
+FACE_EYES_LABELS: dict[str, str] = {
+    'open': 'No closed eyes',
+    'closed': 'Closed eyes',
+}
+FACE_FILTER_HELP = (
+    'A face counts for an object when the middle of the face lies inside the object box. Needs the stage '
+    '"Eyes and smiles for filters" and a server that has faces on. Photos added before the stage was turned on '
+    'have no stored faces, so they are never filtered out.'
+)
 REVIEW_STATUS_LABELS: dict[str, str] = {
     'pending': 'Pending review',
     'validated': 'Validated',
@@ -148,6 +162,27 @@ FILTER_SPECS: dict[str, dict[str, Any]] = {
         _spec('min_blur_ratio', 'number', 'Minimum clarity', min_=0.0),
         _spec('min_box_sharpness', 'number', 'Minimum box sharpness', min_=0.0),
         _spec('max_box_exposure', 'number', 'Maximum dark or bright share', min_=0.0, max_=1.0),
+        _spec(
+            'face_eyes',
+            'enum',
+            'Eyes',
+            options=_options(get_args(FaceEyes), FACE_EYES_LABELS),
+            description=FACE_FILTER_HELP,
+        ),
+        _spec(
+            'face_smiling',
+            'enum',
+            'Smiling',
+            options=FACE_SMILING_FILTER_OPTIONS,
+            description=FACE_FILTER_HELP,
+        ),
+        _spec(
+            'min_face_sharpness',
+            'number',
+            'Minimum face sharpness',
+            min_=0.0,
+            description=FACE_FILTER_HELP,
+        ),
         _spec('min_mistakenness', 'number', 'Minimum mistakenness', min_=0.0),
         _spec('hide_near_duplicates', 'bool', 'Hide near-duplicates'),
         _spec('source', 'text', 'Ingest source tag'),

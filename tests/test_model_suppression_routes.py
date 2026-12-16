@@ -39,7 +39,6 @@ def test_a_model_with_no_stored_settings_runs_with_its_own(client: TestClient) -
     assert body['defaults'] == {'conf': 0.25, 'iou': 0.7, 'agnostic': True, 'max_det': 300}
     assert body['settings'] == {'conf': None, 'iou': None, 'agnostic': None, 'max_det': None}
     assert body['effective'] == body['defaults']
-    assert client.get('/v1/models/plain_nms/suppression').json() == body
 
 
 def test_the_per_model_setting_persists_and_wins_over_the_default(

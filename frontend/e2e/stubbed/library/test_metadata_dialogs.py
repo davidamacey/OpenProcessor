@@ -5,6 +5,7 @@ operation and offers Undo."""
 from __future__ import annotations
 
 from harness.constants import ACTION_TIMEOUT_MS
+from harness.screens import shot
 from harness.waits import expect_handled
 from held_reads import HeldReads
 from playwright.sync_api import expect
@@ -197,6 +198,29 @@ def test_title_and_caption_save_only_what_changed_and_offer_undo(stub, page, app
     page.get_by_role('button', name='Undo').click()
     expect(page.get_by_test_id('info-title')).to_have_text('No title')
     assert v.edits[image_id] == {}
+
+
+def test_machine_caption_is_labelled_as_the_models_and_apart_from_the_persons(stub, page, app_url):
+    v = serve_viewer(stub)
+    image_id = photo_id(v.lib.months[0].key, 3)
+    v.machine_captions[image_id] = ('a dog running on a beach', 'Qwen3-VL-4B')
+    for viewport in (DESKTOP, NARROW):
+        page.set_viewport_size(viewport)
+        page.goto(f'{app_url}{LIBRARY_URL}/photo/{image_id}')
+        if viewport['width'] < 768:
+            page.get_by_test_id('viewer-info-toggle').click()
+        block = page.get_by_test_id('info-machine-caption')
+        expect(block).to_contain_text('a dog running on a beach', timeout=ACTION_TIMEOUT_MS)
+        expect(page.get_by_test_id('info-machine-caption-label')).to_contain_text(
+            'Written by a model: Qwen3-VL-4B'
+        )
+        expect(page.get_by_test_id('info-caption')).to_have_text('No caption')
+        shot(page, f'info-machine-caption-{viewport["width"]}')
+
+
+def test_no_machine_caption_block_when_none_is_served(stub, page, app_url):
+    _open(stub, page, app_url)
+    expect(page.get_by_test_id('info-machine-caption')).to_have_count(0)
 
 
 def test_title_and_caption_cancel_writes_nothing(stub, page, app_url):

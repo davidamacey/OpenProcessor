@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import contextlib
 
-from src.config import get_curation_config
+from src.clients.pe_encoder import PE_EMBEDDING_DIM
 from src.config.project_context import current_project_id
 from src.core.db_session import DbSessionDep
 from src.routers._read_only import READ_ONLY_POST
@@ -88,9 +88,7 @@ async def preview_policy(body: IngestPolicyBody, session: DbSessionDep) -> Inges
         would_embed=counts.would_embed,
         would_not_embed=counts.would_not_embed,
         embedded_because_labeled=counts.embedded_because_labeled,
-        estimated_vector_mb=round(
-            counts.would_embed * get_curation_config().encoder_embedding_dim * 4 / 1_000_000, 2
-        ),
+        estimated_vector_mb=round(counts.would_embed * PE_EMBEDDING_DIM * 4 / 1_000_000, 2),
         by_class=[
             PolicyPreviewClass(
                 name=c.name, would_embed=c.would_embed, would_not_embed=c.would_not_embed

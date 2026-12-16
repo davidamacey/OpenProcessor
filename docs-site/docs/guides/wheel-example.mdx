@@ -7,7 +7,12 @@ title: "Worked example: wheels on cars"
 
 The whole pipeline on public data. The primary detector finds cars in COCO photos (CC BY);
 the region stage then finds each wheel on each car. COCO has no wheel labels, so the output
-is machine-proposed wheel boxes a person reviews. Everything needed ships in the repository.
+is machine-proposed wheel boxes a person reviews. The example then goes all the way: it trains a small
+wheel detector on those boxes, promotes it and calls it. Everything needed ships in the repository.
+
+It is a worked example and a test of the round, not a benchmark: a small public subset, a
+training run of minutes, no accuracy target. It passes when every step finishes and the numbers
+are above zero.
 
 ## What each file does
 
@@ -16,9 +21,12 @@ is machine-proposed wheel boxes a person reviews. Everything needed ships in the
 | `examples/region_profiles/vehicle_wheel.json` | Region profile: the segmenter is prompted with `wheel` inside items whose class name is `car` (`parent_classes`). No detector leg until you train and promote one. `max_regions_per_item` 4, `text_reader` `none`, `region_class_name` `wheel`, display names `Wheels` / `Wheel` |
 | `examples/prompt_packs/vehicle_wheel.json` | Prompt pack: classify a car crop and verify each numbered candidate box as a wheel (tire plus rim); names the per-box reply keys a multi-box profile needs; reads no text |
 | `examples/bakeoff/vehicle_wheel/profile.json` | Bake-off profile for wheel detectors you train later (`class_names` `["wheel"]`, COCO car class as context; set `triton_model` to your promoted detector) |
-| `scripts/examples/wheel_example_live.py` | Runs the steps below against a live stack |
-| `tests/integration/test_wheel_example_e2e.py` | The same walk offline with fakes at the model server, segmenter and VLM boundaries |
-| `make sample-coco-cars` | Fetches the 60 car photos |
+| `scripts/examples/wheel_example_live.py` | Runs the eight steps below against a live stack |
+| `scripts/datasets/manifests/coco_car_train_200.json`, `coco_car_heldout_50.json` | The two pinned photo sets (ids and SHA-256), 200 train and 50 held-out COCO car photos |
+| `tests/scripts/test_wheel_example_dry_run.py` | The eight steps against a fake API: a skipped or reordered step, a class name that changes, or a manifest hash that does not match fails it |
+| `tests/integration/test_wheel_example_e2e.py` | The region stage and export offline with fakes at the model server, segmenter and VLM boundaries |
+| `make sample-coco-cars` | Fetches the 60 car photos (the quick start of the region stage only) |
+| `make sample-coco-cars-train` | Fetches the 200 train and 50 held-out photos |
 
 The profile selects items by class **name** (`parent_classes` matches an item's `class_name`
 or the detector's own label); a raw class index is never used.
@@ -27,7 +35,9 @@ or the detector's own label); a raw class index is never used.
 
 - Core stack and `curation` workers up, PE encoders built, a primary detector loaded in the frame engine
   (a stock COCO YOLO is enough). See [Quick start](../getting-started/quick-start.mdx).
-- The segmenter service running (`OP_SEGMENTER_URL`).
+- The `curation`, `segmenter` and `trainer` tiers installed (the segmenter needs a HuggingFace token,
+  see [Installation](../getting-started/installer.mdx)) and the evaluator service for the comparison
+  (`./openprocessor curation up curation-evaluator`).
 - A VLM endpoint registered and activated for the project, unless you accept unverified
   segmenter boxes ([VLM selection](./vlm-selection.mdx)).
 - The image folder mounted read-only at the same path in `api-py` and the detection worker
@@ -37,21 +47,52 @@ or the detector's own label); a raw class index is never used.
 ## Run it with the script
 
 ```bash
-make sample-coco-cars      # 60 CC BY car images into data/samples/coco_car
+make sample-coco-cars-train   # 200 train + 50 held-out CC BY car photos into data/samples/coco_car_wheel
 .venv/bin/python scripts/examples/wheel_example_live.py \
     --api http://localhost:4603 --project wheels \
-    --container-dir /data/source/coco_car/images
+    --data-dir data/samples/coco_car_wheel --container-dir /data/source/coco_car_wheel
 ```
 
 `--container-dir` is the folder as the API container sees it; for example set
-`OP_SOURCE_ROOT_HOST=./data/samples` so `data/samples/coco_car/images` appears as
-`/data/source/coco_car/images`. `--host-dir` (default `data/samples/coco_car/images`) is where
-the script lists files on the host. Other flags: `--api-prefix` (`/curation`),
-`--drain-timeout` (seconds, 1800).
+`OP_SOURCE_ROOT_HOST=./data/samples` so `data/samples/coco_car_wheel` appears as
+`/data/source/coco_car_wheel`. `--data-dir` is the same folder on the host. Other flags:
+`--api-prefix` (`/curation`), `--epochs` (5), `--gpu` (the card of the training job), `--model-name`
+(`wheel_example`), `--results` (a JSON file), `--drain-timeout`, `--train-timeout`, `--job-timeout`
+(seconds), `--fetch-only` (step 1 alone, no stack needed).
 
-The script: creates project `wheels` and classes `car` and `wheel`; saves the example profile
-and pack as `wheel_example` and activates both; ingests in batches of 16; polls the region
-queue until drained; exports the wheel boxes cropped to their car.
+The steps, in this order; the first failure stops the run and names the step:
+
+1. **fetch**: both sets, verified against the pinned manifests (ids and SHA-256).
+2. **teacher**: creates project `wheels` with classes `car` and `wheel`, activates the example profile
+   and pack, ingests the train photos in batches of 16 and waits until the region queue drained. The
+   segmenter is the teacher: no person is in the loop.
+3. **export**: `export/single_class`, class `wheel`, boxes from the region stage.
+4. **train**: `train/preflight`, then `train/start` with YOLO26n and the `probe` profile for a few epochs.
+5. **promote**: `train/promote/{job_id}`; the model must be listed ready by `GET /models/`.
+6. **compare**: the held-out photos are labelled the same way in a second project (`wheels-heldout`), and
+   the bake-off reports mAP50, mAP50-95 and recall of the promoted model against those boxes.
+7. **infer**: `POST /detect` with the promoted model on each held-out photo, counting photos with a
+   `wheel` box and timing the calls.
+8. **results**: one JSON with the counts, times, metrics, model name and manifest hashes.
+
+The class is `wheel` by name at every step. The run passes when every step ends done, the promoted
+model returns a `wheel` box on at least one held-out photo, and the three metrics are above zero.
+
+### What a run reports
+
+The numbers below are the form of the results file; they show that the chain works and are not a
+benchmark (small subset, few epochs, labels from a segmenter, not a person).
+
+| Measure | Value |
+|---|---|
+| Train photos, held-out photos | 200, 50 |
+| Teacher (region stage) time on the train photos | filled in by the round |
+| Epochs, training time | filled in by the round |
+| mAP50, mAP50-95, recall against the teacher's held-out boxes | filled in by the round |
+| Held-out photos with a `wheel` box, images per second | filled in by the round |
+
+The test round runs the script as tier `example-wheel` on the fresh install (it adds the
+`curation`, `segmenter` and `trainer` tiers first) and keeps the results file with the round.
 
 ## The same steps by hand
 
@@ -120,9 +161,9 @@ asserts at every step that a sibling project is untouched and class identity is 
 
 ## Next steps
 
-Review and correct the boxes, export, and train a wheel detector. After promoting it, set
-`detector_model` in the profile to its model name to add the detector leg, and compare it
-with the bake-off profile. See [Use your own domain](./use-your-own-domain.mdx) and
+Review and correct the boxes, then export and train again on the corrected labels. After
+promoting a detector, set `detector_model` in the profile to its model name to add the detector
+leg. See [Use your own domain](./use-your-own-domain.mdx) and
 [Training and promote](../operations/training-and-promote.mdx).
 
 ## Cropwright

@@ -179,11 +179,6 @@ BOX_STATE_ROUTES: tuple[BoxStateRoute, ...] = (
         new_box_default='accepted',
     ),
     BoxStateRoute(
-        route='PUT /crops/batch_regions',
-        states=tuple(BOX_STATE_INFO),
-        new_box_default='accepted',
-    ),
-    BoxStateRoute(
         route='PATCH /crops/{crop_id}/regions/{box_id}',
         states=tuple(BOX_STATE_INFO),
         new_box_default=None,

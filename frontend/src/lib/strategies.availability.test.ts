@@ -39,7 +39,7 @@ describe('isDiverseOverlayAvailable', () => {
     ).toBe(false);
   });
 
-  it('is false when diverse is reported but disabled (OP_SELECT_DIVERSE_ENABLED off)', () => {
+  it('is false when diverse is reported but disabled (diverse selection off)', () => {
     expect(
       isDiverseOverlayAvailable([
         { id: 'diverse', label: 'Diversity', status: 'disabled' },
@@ -80,7 +80,7 @@ describe('isDiverseOverlayAvailable', () => {
  * placeholder id, `'umap_viz'`, has been corrected throughout this file.
  */
 describe('isEmbeddingVizAvailable', () => {
-  it('is false when overlays is empty (pre-Phase-5 backend, or OP_VIZ_PROJECTION_ENABLED off)', () => {
+  it('is false when overlays is empty (pre-Phase-5 backend, or the map of the vectors off)', () => {
     expect(isEmbeddingVizAvailable([])).toBe(false);
   });
 
@@ -100,7 +100,7 @@ describe('isEmbeddingVizAvailable', () => {
     ).toBe(false);
   });
 
-  it('is false when viz_projection is reported but disabled (OP_VIZ_PROJECTION_ENABLED off, or the purity gate failed outright)', () => {
+  it('is false when viz_projection is reported but disabled (the map of the vectors off, or the purity gate failed outright)', () => {
     expect(
       isEmbeddingVizAvailable([
         { id: 'viz_projection', label: 'UMAP scatter', status: 'disabled' },
@@ -136,7 +136,7 @@ describe('isEmbeddingVizAvailable', () => {
  * isEmbeddingVizAvailable above.
  */
 describe('isSemanticSearchAvailable', () => {
-  it('is false when overlays is empty (pre-P2-14 backend, or its OP_ flag off)', () => {
+  it('is false when overlays is empty (pre-P2-14 backend, or its feature off)', () => {
     expect(isSemanticSearchAvailable([])).toBe(false);
   });
 

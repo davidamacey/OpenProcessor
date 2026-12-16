@@ -158,9 +158,9 @@ def test_triton_service_passes_the_gpu_list_through_unsplit() -> None:
 
 def test_env_template_documents_the_gpu_list() -> None:
     text = (ROOT / 'env.template').read_text()
-    block = text.split('FRAME_ENGINE_GPU_ID=0', 1)[0].rsplit('\n\n', 1)[-1]
-    assert 'comma' in block.lower()
-    assert 'PE' in block
+    summary = text.split('FRAME_ENGINE_GPU_ID=0', 1)[0].rsplit('\n', 2)[-2]
+    assert '0,2' in summary
+    assert 'encoder' in summary
 
 
 def test_triton_numbers_its_gpus_by_pci_bus() -> None:

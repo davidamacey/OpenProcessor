@@ -23,7 +23,7 @@ from fastapi.responses import JSONResponse, Response
 from sqlalchemy.exc import SQLAlchemyError
 
 from src.app.startup_gate import startup_probes
-from src.clients.model_client_manager import get_async_model_client, get_client_pool_stats
+from src.clients.model_client_manager import get_async_model_client
 from src.config import get_settings
 from src.config.faces import FRAME_ENGINE_FACE_DETECTOR, FRAME_ENGINE_FACE_RECOGNISER, faces_enabled
 from src.config.frame_engine import frame_engine_url
@@ -116,8 +116,8 @@ async def _probe_core_library() -> tuple[bool, str]:
 async def _probe_triton() -> tuple[bool, str]:
     """Probe Triton via a real ``is_server_live()`` gRPC round-trip.
 
-    Inspecting ``get_client_pool_stats().active_connections`` is not a
-    valid readiness signal: it stays 0 until the first real infer call
+    Counting the open pool connections is not a
+    valid readiness signal: the count stays 0 until the first real infer call
     lands on the pool. Combined with ``depends_on: service_healthy`` on
     dependent containers, that produces a startup deadlock — dependents
     wait for api to report healthy, but nothing is calling Triton
@@ -342,23 +342,18 @@ def root() -> dict[str, Any]:
     return {
         'service': 'Visual AI API',
         'version': settings.api_version,
-        'api_versions': {
-            'current': 'v1',
-            'supported': ['v1'],
-            'deprecated': [],
-        },
         'status': 'running',
         'endpoints': {
-            'detection': '/detect (or /v1/detect)',
-            'faces': '/faces (or /v1/faces)' if faces_on else _FACES_OFF,
-            'embed': '/embed (or /v1/embed)',
-            'search': '/search (or /v1/search)',
-            'ingest': '/ingest (or /v1/ingest)',
-            'analyze': '/analyze (or /v1/analyze)',
-            'ocr': '/ocr (or /v1/ocr)',
-            'clusters': '/clusters (or /v1/clusters)',
-            'query': '/query (or /v1/query)',
-            'persons': '/persons (or /v1/persons)' if faces_on else _FACES_OFF,
+            'detection': '/detect',
+            'faces': '/faces' if faces_on else _FACES_OFF,
+            'embed': '/embed',
+            'search': '/search',
+            'ingest': '/ingest',
+            'analyze': '/analyze',
+            'ocr': '/ocr',
+            'clusters': '/clusters',
+            'query': '/query',
+            'persons': '/persons' if faces_on else _FACES_OFF,
         },
         'models': {
             'detection': settings.models.YOLO_MODEL,
@@ -447,34 +442,3 @@ def metrics() -> Response:
     """Prometheus exposition endpoint (scraped by the monitoring stack)."""
     body, content_type = render_metrics()
     return Response(content=body, media_type=content_type)
-
-
-@router.get('/connection_pool_info', response_model=None)
-def connection_pool_info() -> dict[str, Any]:
-    """
-    Triton gRPC connection pool statistics.
-
-    Useful for monitoring shared client usage and A/B testing.
-    """
-    stats = get_client_pool_stats()
-
-    return {
-        'shared_client_pool': {
-            'active': stats['active_connections'] > 0,
-            'connection_count': stats['active_connections'],
-            'triton_urls': stats['urls'],
-        },
-        'usage_info': {
-            'shared_client_enabled': 'Use ?shared_client=true (default)',
-            'per_request_client': 'Use ?shared_client=false for testing',
-            'performance_impact': {
-                'shared_mode': 'Enables batching, 400-600 RPS (recommended)',
-                'per_request_mode': 'No batching, 50-100 RPS (testing only)',
-            },
-        },
-        'testing': {
-            'example_shared': "curl 'http://localhost:9600/predict/small?shared_client=true' -F 'image=@test.jpg'",
-            'example_per_request': "curl 'http://localhost:9600/predict/small?shared_client=false' -F 'image=@test.jpg'",
-            'check_batching': "docker compose logs frame-engine | grep 'batch size'",
-        },
-    }

@@ -119,12 +119,12 @@ def test_batch_label_updates_every_crop(
         assert placement(crop_id) == placed[crop_id]
 
 
-def test_unlabel_resets_class_provenance(
+def test_undo_restores_the_class_provenance(
     api_client: Any, label_cohort: list[str], class_ids: dict[str, int]
 ) -> None:
     crop_id = label_cohort[2]
     placed = placement(crop_id)
-    resp = api_client.delete(f'/crops/{crop_id}/label')
+    resp = api_client.post(f'/crops/{crop_id}/label/undo')
     assert resp.status_code == 200, resp.text
 
     # Undo restores the state before the most recent human write -- here the

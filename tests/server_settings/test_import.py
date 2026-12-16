@@ -88,7 +88,11 @@ SIGN_IN_NAMES = {
 
 
 def test_the_registry_holds_the_eleven_sign_in_names_and_each_lands_in_its_field() -> None:
-    assert {n: h.field for n, h in registered().items() if h.section == 'sign_in'} == SIGN_IN_NAMES
+    assert {
+        n: h.field
+        for n, h in registered().items()
+        if isinstance(h, ServerField) and h.section == 'sign_in'
+    } == SIGN_IN_NAMES
 
 
 def test_the_importer_carries_the_eleven_sign_in_values_of_a_0_7_install(row: Row) -> None:

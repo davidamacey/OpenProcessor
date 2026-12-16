@@ -18,11 +18,12 @@ from tests.curation.field_coverage_fakes import bind_app
 
 
 def serve_review_rail(
-    app: Any, monkeypatch: Any, *, pending_audit: bool = False, count: int = 0
+    app: Any, monkeypatch: Any, *, pending_audit: bool = False, count: int = 0, faces: bool = False
 ) -> None:
     """Every queue holds ``count`` items, no audit sample is pending (unless ``pending_audit``).
 
-    The request has no session and a project id, and the sort options' field coverage reads the probe
+    ``faces`` says whether the project stores the face stage (the face filters are listed). The request has no
+    session and a project id, and the sort options' field coverage reads the probe
     double of :func:`field_coverage_fakes.bind_app` (every field "not counted")."""
     from src.routers.curation import review as review_router
 
@@ -37,6 +38,9 @@ def serve_review_rail(
     async def audit_pending(_session: Any, _project: Any) -> bool:
         return pending_audit
 
+    async def serves_faces(_session: Any, _project: Any) -> bool:
+        return faces
+
     async def totals(
         _session: Any, _project: Any, tabs: list[str], _filters: Any
     ) -> dict[str, TabTotal]:
@@ -45,6 +49,7 @@ def serve_review_rail(
     monkeypatch.setattr(review_router.review_empty_reason, 'review_tabs_empty_state', empty_state)
     monkeypatch.setattr(review_router, 'has_pending_audit', audit_pending)
     monkeypatch.setattr(review_router, 'review_tab_totals', totals)
+    monkeypatch.setattr(review_router, '_serves_faces', serves_faces)
     bind_app(app, monkeypatch)
 
 

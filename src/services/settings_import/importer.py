@@ -23,7 +23,13 @@ from src.schemas.curation.admin_settings import (
     SignInSettings,
     VideoSettings,
 )
-from src.services.settings_import.registry import ServerField, handlers as registered, read_value
+from src.services.settings_import import project_features
+from src.services.settings_import.registry import (
+    ProjectField,
+    ServerField,
+    handlers as registered,
+    read_value,
+)
 
 
 if TYPE_CHECKING:
@@ -70,7 +76,7 @@ def _wanted(
     by_section: dict[str, dict[str, ServerField]] = {}
     for name in sorted(values):
         handler = handlers.get(name)
-        if handler is None or not values[name].strip():
+        if not isinstance(handler, ServerField) or not values[name].strip():
             continue
         by_section.setdefault(handler.section, {})[name] = handler
     return by_section
@@ -126,6 +132,11 @@ def import_values(
             built[section] = _check(section, names, values)
         except ImportRefusedError as exc:
             problems.extend(exc.problems)
+    try:
+        features = project_features.document_of(values, chosen)
+    except project_features.FeaturesRefusedError as exc:
+        problems.extend(exc.problems)
+        features = None
     if problems:
         raise ImportRefusedError(problems)
     written: set[str] = set()
@@ -151,4 +162,12 @@ def import_values(
         raise ImportRefusedError([(tuple(n for ns in by_section.values() for n in ns), msg)])
     for section, names in by_section.items():
         (report.imported if section in written else report.kept).extend(sorted(names))
+    if features is not None:
+        project_names = sorted(
+            n
+            for n, h in chosen.items()
+            if isinstance(h, ProjectField) and values.get(n, '').strip()
+        )
+        wrote = project_features.write_to_projects(session, features)
+        (report.imported if wrote else report.kept).extend(project_names)
     return report

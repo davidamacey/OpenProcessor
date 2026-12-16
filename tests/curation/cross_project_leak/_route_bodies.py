@@ -203,9 +203,6 @@ def route_bodies(slug: str) -> dict[tuple[str, str], dict[str, Any]]:
         ('POST', '/ingest/sources/{source_id}/retry-dead'): {},
         ('POST', '/ingest/sources/{source_id}/events'): {'json': {'Records': []}},
         ('POST', '/ingest/objects'): {'json': {'items': [{'bucket': 'sweep', 'key': 'k.jpg'}]}},
-        ('POST', '/ingest/objects/presign'): {
-            'json': {'source_identifier': 's3://sweep/k.jpg#etag=e'}
-        },
         ('POST', '/datasets/imports/{import_id}/resume'): {},
         ('POST', '/datasets/imports/{import_id}/undo'): {'json': {'dry_run': True}},
         ('POST', '/datasets/uploads'): {
@@ -220,12 +217,6 @@ def route_bodies(slug: str) -> dict[tuple[str, str], dict[str, Any]]:
         },
         ('PUT', '/crops/{crop_id}/regions'): {
             'json': {'boxes': [{'box_id': None, 'bbox_norm': [0.1, 0.1, 0.4, 0.4]}]}
-        },
-        ('PUT', '/crops/batch_regions'): {
-            'json': {
-                'crop_ids': [wire(3)],
-                'boxes': [{'box_id': None, 'bbox_norm': [0.2, 0.2, 0.5, 0.5]}],
-            }
         },
         ('PATCH', '/crops/{crop_id}/regions/{box_id}'): {'json': {'state': 'accepted'}},
         ('POST', '/regions/batch_box_state'): {
@@ -298,9 +289,11 @@ def route_bodies(slug: str) -> dict[tuple[str, str], dict[str, Any]]:
         # an empty `defaults`, so the sweep actually exercises the
         # config-store write path (`activate` + `bump_config_revision`'s
         # painless script) instead of only the generic settings-doc merge.
-        # PUT /ingest/policy sorts first and moves the settings revision to 1.
+        # PUT /ingest/policy sorts first and moves the settings revision to 1; PATCH /settings/features
+        # (registered after it, before PUT /settings) moves it to 2.
+        ('PATCH', '/settings/features'): {'json': {'scores': 'shadow', 'expected_revision': 1}},
         ('PUT', '/settings'): {
-            'json': {'expected_revision': 1, 'defaults': {'prompt_pack': GENERIC_ITEM_PACK.name}}
+            'json': {'expected_revision': 2, 'defaults': {'prompt_pack': GENERIC_ITEM_PACK.name}}
         },
         # a created project already holds its default keymap row, at revision 1
         ('PUT', '/keymap'): {

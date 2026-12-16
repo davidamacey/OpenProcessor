@@ -19,7 +19,6 @@ hook fails a commit that leaves one stale. This is how the same rule lives in tw
 | `ts/regionStatus.ts`, `ts/classSources.ts`, `ts/curationWire.ts`, `ts/classNames.ts`, `ts/libraryWire.ts` | Enums and wire interfaces | `src/config/region_state.py`, `class_sources.py`, the curation schemas | Frontend |
 | `json/keymap_actions.json` | The keymap action table and grammar | `src/config/keymap_actions.json` | Frontend |
 | `json/frame_engine_v1.json`, `frame_engine_plan_cases.json`, `frame_engine_source_cases.json`, `frame_engine_plan_build_cases.json` | The engine protocol v1: tensors, statuses, decode routes, plan parsing, source documents, plan builders | `src/domain/frame_engine_wire.py`, `decode_route.py`, `src/clients/frame_engine.py` | Both the Python client and the Rust engine, held to the same cases |
-| `json/job_kinds.json` | The job kind table, state machine, lease timing, advisory locks | `src/config/job_kinds/`, `src/domain/job_states.py`, `job_timing.py`, `advisory_locks.py` | The Rust job runner parked on the branch `parked/rust-jobs-db` |
 | `json/retired_env.json` | Variables a process refuses to start with | `src/config/retired_env.py` | Every Rust role |
 | `json/capture_cases.json` | Tag sets of one ExifTool read and what `parse_capture` and the location policy answer | `src/domain/capture_metadata.py`, `location_policy.py` | `engine/crates/op_media` |
 | `json/derived_key_cases.json`, `cors_cases.json`, `csrf_cases.json`, `upload_validation_cases.json`, `quicktime_time_rules.json`, `maintenance_file.json`, `phone_lines.json` | Case tables for rules that exist in both languages (derived-file keys, CORS, CSRF, upload validation, QuickTime time, the maintenance file, phone feed lines) | The Python rule of the same name | Rust front, engine, phone core |
@@ -37,9 +36,9 @@ make contracts-check     # fail when any committed contract is stale
 ```
 
 Generators (each has `--check`): `export_region_status_to_ts.py`, `export_api_contracts.py` (with
-`--only item-wire|class-sources|keymap-actions|openapi|core-openapi|curation-wire|frame-engine|job-kinds`),
+`--only item-wire|class-sources|keymap-actions|openapi|core-openapi|curation-wire|frame-engine`),
 `capture_cases.py`, `retired_env_contract.py`, `front_routes_contract.py`, `cors_cases.py`, `csrf_cases.py`,
-`derived_key_cases.py`, `job_kinds_contract.py`, `maintenance_contract.py`. They always run with default
+`derived_key_cases.py`, `maintenance_contract.py`. They always run with default
 configuration: `OP_*` variables in your shell and any `.env` are ignored, so everyone gets the same bytes.
 `export_api_contracts.py` imports the app, so it re-runs itself under the project venv (`CONTRACTS_PYTHON`
 overrides it), including the main checkout's venv from a worktree.

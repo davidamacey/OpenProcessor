@@ -129,7 +129,7 @@ def resolve_new_class(
 
 
 def clear_class(view: ItemView, *, hidden: Sequence[HiddenOpinion], op_id: str) -> list[ClaimDraft]:
-    """``DELETE /crops/{id}/label`` on an item with no human decision to step back over.
+    """Clear an item's class as a person's decision (a discard, or an undo with nothing to step back over).
     ``hidden`` is every machine result present now (``fold_class.present_opinions``): the clear
     hides those, so a re-run of the same analysers leaves the item cleared (Q10)."""
     payload = ClassCleared(hidden=tuple(hidden))
@@ -178,7 +178,7 @@ def unlabel(
     hidden: Sequence[HiddenOpinion],
     op_id: str,
 ) -> list[ClaimDraft]:
-    """``DELETE /crops/{id}/label``: step back over the item's newest live label operation (a
+    """``POST /crops/{id}/label/undo``: step back over the item's newest live label operation (a
     discard comes back whole); with none, clear the class. ``history`` is oldest first."""
     for operation in reversed(history):
         if operation.kind in STEP_BACK_OPERATION_KINDS and operation.claim_ids:

@@ -28,14 +28,6 @@ match = "GET /metrics"
 reason = "Prometheus scrape of the process registry: read by the monitoring stack, not by a person."
 
 [[route]]
-match = "GET /connection_pool_info"
-reason = "An operator diagnostic of the pool; the audit reads the pool through pg_stat_activity (pass A) instead."
-
-[[route]]
-match = "* /v1"
-reason = "The /v1 twins mount the same handlers as the unversioned core routes, which are scenario rows or excluded here."
-
-[[route]]
 match = "POST /analyze"
 reason = "Needs a GPU model through the frame engine and runs no SQL worth a row; measured by the image-path benches."
 
@@ -194,10 +186,6 @@ reason = "Computes item scores as a background job over every item: measured by 
 [[route]]
 match = "POST {P}/select"
 reason = "Starts diverse selection as a background job over the vectors: measured by the job's statements in pass B."
-
-[[route]]
-match = "POST {P}/cluster"
-reason = "Rebuilds the UMAP for clustering as a background job: measured with the clustering bench."
 
 [[route]]
 match = "POST {P}/clusters"

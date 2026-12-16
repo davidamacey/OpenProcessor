@@ -126,8 +126,6 @@ class ObjectStore(Protocol):
         self, bucket: str, prefix: str, *, token: str | None, delimiter: str | None
     ) -> ListPage: ...
 
-    def presign(self, ref: ObjectRef, expires_in: int) -> str: ...
-
 
 @dataclass(frozen=True)
 class S3Config:
@@ -219,15 +217,6 @@ class Boto3ObjectStore:
         ]
         prefixes = [p['Prefix'] for p in resp.get('CommonPrefixes', [])]
         return ListPage(objects, prefixes, resp.get('NextContinuationToken'))
-
-    def presign(self, ref: ObjectRef, expires_in: int) -> str:
-        params: dict[str, Any] = {'Bucket': ref.bucket, 'Key': ref.key}
-        if ref.version_id:
-            params['VersionId'] = ref.version_id
-        url: str = self._client.generate_presigned_url(
-            'get_object', Params=params, ExpiresIn=expires_in
-        )
-        return url
 
 
 _stores: dict[int, Boto3ObjectStore] = {}

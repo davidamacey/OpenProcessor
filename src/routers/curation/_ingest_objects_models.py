@@ -34,15 +34,3 @@ class IngestObjectsRequest(BaseModel):
         default=None,
         description='The stages this call skips; see `stages` of `POST .../ingest/bulk`.',
     )
-
-
-class ObjectPresignRequest(BaseModel):
-    model_config = ConfigDict(extra='forbid')
-
-    source_identifier: str = Field(min_length=6, max_length=2048)
-    expires_in: int = Field(default=900, ge=60, le=43200)
-
-
-class ObjectPresignResponse(BaseModel):
-    url: str
-    expires_in: int

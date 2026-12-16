@@ -135,12 +135,13 @@ def new_items(
     ]
 
 
-def library_photos(group: _Group) -> list[LibraryPhoto]:
+def library_photos(group: _Group, *, with_refreshed: bool = False) -> list[LibraryPhoto]:
     """The new photos of the group with the faces and text the engine answered; a photo whose
     frame carries no library answer gets no row (its two face ledger rows stay ``pending``, written
-    by :func:`store_new_photos`)."""
+    by :func:`store_new_photos`). With ``with_refreshed`` the photos edited in place come too (a workspace writes
+    their faces again; a library's face rule handles them through :func:`face_rule`)."""
     photos = []
-    for i in sorted(group.inserted):
+    for i in sorted(group.inserted | group.refreshed.keys() if with_refreshed else group.inserted):
         ctx = group.prepared[i].ctx
         answer = ctx.require_frame().library
         if answer is not None:

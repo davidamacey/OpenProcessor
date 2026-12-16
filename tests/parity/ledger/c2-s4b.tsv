@@ -56,7 +56,7 @@ tests/curation/test_regions_boxes_edit.py::test_batch_regions_clears_every_crop	
 tests/curation/test_regions_boxes_edit.py::test_batch_regions_empty_crop_ids_and_valid_payload_is_still_a_noop	python: tests/curation/test_regions_boxes_edit.py::test_an_empty_batch_writes_nothing_and_answers_zero_counts
 tests/curation/test_regions_boxes_edit.py::test_batch_regions_empty_crop_ids_still_validates_state	python: tests/curation/test_regions_boxes_edit.py::test_an_empty_batch_writes_nothing_and_answers_zero_counts
 tests/curation/test_regions_boxes_edit.py::test_batch_regions_prune_leaves_no_box_embeddings	gone: box vectors are rows of the vector tables now, not a nested list on the document; the write is replace_box_vectors (S3), the cascade is tests/db/test_region_box_edits.py
-tests/curation/test_regions_boxes_edit.py::test_batch_regions_rejects_box_id_in_payload	python: tests/curation/test_regions_boxes_edit.py::test_a_batch_put_with_a_stored_box_id_is_refused
+tests/curation/test_regions_boxes_edit.py::test_batch_regions_rejects_box_id_in_payload	gone: PUT /crops/batch_regions is deleted (plan 23 A0 D7, lane v8-api-cleanup-1)
 tests/curation/test_regions_boxes_edit.py::test_batch_regions_unknown_state_is_422	python: tests/curation/test_regions_boxes_edit.py::test_an_unknown_state_is_a_422_before_anything_is_written
 tests/curation/test_regions_boxes_edit.py::test_patch_region_box_accept	python: tests/curation/test_regions_boxes_edit.py::test_accepting_a_false_positive_box_is_one_state_claim
 tests/curation/test_regions_boxes_edit.py::test_patch_region_box_reject_does_not_touch_siblings	python: tests/curation/test_regions_boxes_edit.py::test_a_patch_changes_one_box_and_leaves_its_sibling

@@ -1,11 +1,51 @@
 """Response models for the /ingest endpoints."""
 
-from typing import Literal
+from typing import Any, Final, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from src.config.faces import faces_enabled
+from src.schemas.curation.processing import StageOverride
 from src.schemas.jobs import JobView
+
+
+#: The processing switches the core ingest routes took before they took a ``stages`` object, with what
+#: replaces each. The Rust front keeps the same table for the two upload routes
+#: (``REMOVED_SWITCHES`` in ``engine/crates/op_ingest/src/upload/core.rs``).
+REMOVED_SWITCHES: Final[dict[str, str]] = {
+    'enable_detection': 'stages.detect',
+    'enable_clip': 'stages.embed_frame',
+    'enable_faces': 'stages.faces',
+    'enable_ocr': 'stages.ocr',
+    'detect_near_duplicates': 'stages.near_duplicates',
+    'defer_heavy_ops': 'stages.near_duplicates (false)',
+}
+
+
+class DirectoryIngestRequest(BaseModel):
+    """The optional JSON body of ``POST /ingest/directory``: the processing choice of the run."""
+
+    model_config = ConfigDict(extra='forbid')
+
+    stages: StageOverride | None = Field(
+        default=None,
+        description=(
+            "The stages of the core library's processing choice this run skips: `false` skips one and the "
+            'stages that need it, `true` or absent leaves the choice alone, `true` for a stage the choice has '
+            'off is refused (422 `processing_invalid`, `stage_not_in_choice`). The same object as the `stages` of '
+            '`POST /ingest` and of the curation ingest routes.'
+        ),
+    )
+
+    @model_validator(mode='before')
+    @classmethod
+    def _a_removed_switch_names_its_replacement(cls, data: Any) -> Any:
+        if isinstance(data, dict):
+            for name, replacement in REMOVED_SWITCHES.items():
+                if name in data:
+                    msg = f'`{name}` was removed: send {replacement} in `stages` instead'
+                    raise ValueError(msg)
+        return data
 
 
 class BatchIndexedCounts(BaseModel):

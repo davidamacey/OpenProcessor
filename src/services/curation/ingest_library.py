@@ -116,6 +116,7 @@ def library_answer(
     text_pending: bool = False,
     signals_on: bool = True,
     expressions_on: bool | None = None,
+    vectors: bool = True,
 ) -> LibraryAnswer:
     """Read the faces and text of an engine answer whose frame is ``width`` x ``height`` pixels.
 
@@ -124,7 +125,8 @@ def library_answer(
     false no text branch was (the photo gets no text rows). ``faces_pending`` and ``text_pending`` say the part was
     left for the reprocess (staged ingest): the ledger records ``pending``, not ``skipped``. ``expressions_on`` says
     whether the plan carried the ``expressions`` branch (``None``: the write is not about expressions, so the answer
-    says nothing of them); it matters only while the faces were read.
+    says nothing of them); it matters only while the faces were read. With ``vectors`` false the plan had no ``face_embed``
+    branch (a workspace's ``face_traits``): the faces carry no vector.
     """
     eng = Engine(answer, width, height)
     focus, focus_failed = _focus(eng) if signals_on else (None, None)
@@ -142,7 +144,7 @@ def library_answer(
                 expressions = 'failed' if expressions_reason else 'done'
             elif expressions_on is not None:
                 expressions = 'skipped'
-            faces = face_result(eng, embedded=True, expressions=expressions == 'done')
+            faces = face_result(eng, embedded=vectors, expressions=expressions == 'done')
     text_reason = eng.branch_error('ocr') if text_on else None
     text = (
         None
@@ -254,9 +256,9 @@ def face_id_of(image_id: str, index: int) -> uuid.UUID:
     return uuid.uuid5(to_uuid(image_id), f'face:{index}')
 
 
-def _face_rows(
-    photo: LibraryPhoto, analyser: int
-) -> tuple[list[dict[str, Any]], list[list[float]]]:
+def face_rows(photo: LibraryPhoto, analyser: int) -> tuple[list[dict[str, Any]], list[list[float]]]:
+    """The ``faces`` rows of a photo's answer and their vectors (none for an answer made without ``face_embed``, a
+    workspace's)."""
     faces = photo.answer.faces
     if faces is None:
         return [], []
@@ -293,7 +295,7 @@ def _face_rows(
             row['eyes_closed'] = faces['face_eyes_closed'][i]
             row['smile'] = faces['face_smile'][i]
         rows.append(row)
-    return rows, [[float(v) for v in vec] for vec in faces['face_embeddings']]
+    return rows, [[float(v) for v in vec] for vec in faces.get('face_embeddings', ())]
 
 
 def _trait_row(photo: LibraryPhoto, faces: list[dict[str, Any]], analyser: int) -> dict[str, Any]:
@@ -439,7 +441,7 @@ def library_rows(
     focus: list[dict[str, Any]] = []
     for photo in photos:
         if faces_part:
-            rows, vecs = _face_rows(photo, analysers.face)
+            rows, vecs = face_rows(photo, analysers.face)
             faces += rows
             vectors.update(zip((r['face_id'] for r in rows), vecs, strict=True))
             if photo.answer.expressions != 'absent':

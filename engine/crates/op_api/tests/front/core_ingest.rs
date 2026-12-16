@@ -1,5 +1,5 @@
-//! The core routes of the front (`/ingest`, `/ingest/batch` and their `/v1` twins): the form the
-//! inference API always took goes to the receiver with project `core`, Python is told once with the
+//! The core routes of the front (`/ingest`, `/ingest/batch`): the form the
+//! inference API took goes to the receiver with project `core`, Python is told once with the
 //! form's options, and the answer is the core wire built from Python's per-photo results. The
 //! expected bodies in `golden/core_ingest.json` were recorded from the response models of the
 //! Python routes this replaced; the `python` entries are what the Python call answers.
@@ -61,7 +61,7 @@ async fn a_single_ingest_gets_the_recorded_core_answer() {
             let parts = [
                 Part::FileIn("image", "photo.jpg", BYTES),
                 Part::Text("image_id", id),
-                Part::Text("enable_ocr", "false"),
+                Part::Text("stages", r#"{"ocr": false}"#),
             ];
             let (answer, call) = answered(case, "/ingest", &parts).await;
             let want = golden(case);
@@ -72,47 +72,44 @@ async fn a_single_ingest_gets_the_recorded_core_answer() {
             );
             assert_eq!(call["photos"].as_array().unwrap().len(), 1);
             assert_eq!(call["options"]["image_ids"], json!([id]));
-            assert_eq!(call["options"]["enable_ocr"], false);
-            // a field the form did not carry is null, not true: only an explicit true can be
-            // told from "the library's own choice decides"
-            assert_eq!(call["options"]["enable_faces"], json!(null));
-            assert_eq!(call["options"]["detect_near_duplicates"], json!(null));
+            // the processing switches are the curation upload's `stages`, forwarded as sent
+            assert_eq!(call["stages"], json!({"ocr": false}));
             assert_eq!(call["options"]["skip_duplicates"], true);
+            for gone in [
+                "enable_ocr",
+                "enable_faces",
+                "enable_clip",
+                "enable_detection",
+                "detect_near_duplicates",
+                "defer_heavy_ops",
+            ] {
+                assert!(call["options"].get(gone).is_none(), "{gone}: {call}");
+            }
         }
     })
     .await;
 }
 
 #[tokio::test]
-async fn a_batch_ingest_gets_the_recorded_core_answer_on_both_paths() {
+async fn a_batch_ingest_gets_the_recorded_core_answer() {
     bounded("a_batch_ingest_gets_the_recorded_core_answer", async {
-        for path in ["/ingest/batch", "/v1/ingest/batch"] {
-            let parts = [
-                Part::File("a.jpg", BYTES),
-                Part::File("b.jpg", b"abcd"),
-                Part::File("c.jpg", b"abcde"),
-                Part::Text("image_ids", r#"["client-1", "client-2", "client-3"]"#),
-                Part::Text("defer_heavy_ops", "yes"),
-            ];
-            let (answer, call) = answered("batch_mixed", path, &parts).await;
-            assert_eq!(answer.status, StatusCode::CREATED, "{path}");
-            let want = golden("batch_mixed")["expected"].clone();
-            let mut got = without_time(answer.json());
-            // the deferred count is the front's: the recorded answer was made without the switch
-            assert_eq!(
-                got.as_object_mut().unwrap().remove("deferred_ops"),
-                Some(json!(1))
-            );
-            let mut want = without_time(want);
-            want.as_object_mut().unwrap().remove("deferred_ops");
-            assert_eq!(got, want, "{path}");
-            assert_eq!(call["photos"].as_array().unwrap().len(), 3);
-            assert_eq!(call["options"]["defer_heavy_ops"], true);
-            assert_eq!(
-                call["options"]["image_ids"],
-                json!(["client-1", "client-2", "client-3"])
-            );
-        }
+        let parts = [
+            Part::File("a.jpg", BYTES),
+            Part::File("b.jpg", b"abcd"),
+            Part::File("c.jpg", b"abcde"),
+            Part::Text("image_ids", r#"["client-1", "client-2", "client-3"]"#),
+            Part::Text("stages", r#"{"near_duplicates": false}"#),
+        ];
+        let (answer, call) = answered("batch_mixed", "/ingest/batch", &parts).await;
+        assert_eq!(answer.status, StatusCode::CREATED);
+        let want = golden("batch_mixed")["expected"].clone();
+        assert_eq!(without_time(answer.json()), without_time(want));
+        assert_eq!(call["photos"].as_array().unwrap().len(), 3);
+        assert_eq!(call["stages"], json!({"near_duplicates": false}));
+        assert_eq!(
+            call["options"]["image_ids"],
+            json!(["client-1", "client-2", "client-3"])
+        );
     })
     .await;
 }
@@ -132,7 +129,7 @@ async fn the_core_form_is_checked_as_the_python_route_checked_it() {
                 "/ingest",
                 vec![
                     Part::FileIn("image", "a.jpg", BYTES),
-                    Part::Text("enable_ocr", "maybe"),
+                    Part::Text("skip_duplicates", "maybe"),
                 ],
                 StatusCode::UNPROCESSABLE_ENTITY,
             ),
@@ -271,6 +268,92 @@ async fn the_core_routes_refuse_stages_by_file_as_an_unknown_field() {
             assert_eq!(body["detail"][0]["type"], "extra_forbidden", "{path}");
             assert_eq!(body["detail"][0]["loc"], json!(["body", "stages_by_file"]));
         }
+        assert!(control.uploaded.lock().unwrap().is_empty());
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_removed_switch_is_refused_naming_its_replacement() {
+    bounded(
+        "a_removed_switch_is_refused_naming_its_replacement",
+        async {
+            let (python, control) = fake_python::start(Mode::Ok).await;
+            let front = start_front(python, &[]).await;
+            let removed = [
+                ("enable_detection", "stages.detect"),
+                ("enable_clip", "stages.embed_frame"),
+                ("enable_faces", "stages.faces"),
+                ("enable_ocr", "stages.ocr"),
+                ("detect_near_duplicates", "stages.near_duplicates"),
+                ("defer_heavy_ops", "stages.near_duplicates (false)"),
+            ];
+            for (path, file) in [("/ingest", "image"), ("/ingest/batch", "images")] {
+                for (field, replacement) in removed {
+                    let answer = post(
+                        &front,
+                        path,
+                        multipart(&[
+                            Part::FileIn(file, "a.jpg", BYTES),
+                            Part::Text(field, "false"),
+                        ]),
+                    )
+                    .await;
+                    assert_eq!(
+                        answer.status,
+                        StatusCode::UNPROCESSABLE_ENTITY,
+                        "{path} {field}"
+                    );
+                    let body: Value = serde_json::from_slice(&answer.body).unwrap();
+                    assert_eq!(body["detail"][0]["type"], "removed_field", "{path} {field}");
+                    assert_eq!(body["detail"][0]["loc"], json!(["body", field]));
+                    assert_eq!(body["detail"][0]["replacement"], replacement);
+                }
+            }
+            assert!(control.uploaded.lock().unwrap().is_empty());
+        },
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn a_field_the_core_routes_do_not_know_is_refused_not_ignored() {
+    bounded("a_field_the_core_routes_do_not_know_is_refused", async {
+        let (python, control) = fake_python::start(Mode::Ok).await;
+        let front = start_front(python, &[]).await;
+        let answer = post(
+            &front,
+            "/ingest",
+            multipart(&[
+                Part::FileIn("image", "a.jpg", BYTES),
+                Part::Text("enable_face", "false"),
+            ]),
+        )
+        .await;
+        assert_eq!(answer.status, StatusCode::UNPROCESSABLE_ENTITY);
+        let body: Value = serde_json::from_slice(&answer.body).unwrap();
+        assert_eq!(body["detail"][0]["type"], "extra_forbidden");
+        assert_eq!(body["detail"][0]["loc"], json!(["body", "enable_face"]));
+        assert!(control.uploaded.lock().unwrap().is_empty());
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn the_core_stages_field_must_be_a_json_object() {
+    bounded("the_core_stages_field_must_be_a_json_object", async {
+        let (python, control) = fake_python::start(Mode::Ok).await;
+        let front = start_front(python, &[]).await;
+        let answer = post(
+            &front,
+            "/ingest",
+            multipart(&[
+                Part::FileIn("image", "a.jpg", BYTES),
+                Part::Text("stages", "[1]"),
+            ]),
+        )
+        .await;
+        assert_eq!(answer.status, StatusCode::UNPROCESSABLE_ENTITY);
         assert!(control.uploaded.lock().unwrap().is_empty());
     })
     .await;

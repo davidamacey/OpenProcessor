@@ -73,7 +73,7 @@ def test_the_class_undo_steps_back_over_a_class_decision_and_serves_the_item(
     resp = client.post(f'{BASE}/crops/c1/label/undo')
     assert resp.status_code == 200, resp.text
     assert resp.json() == {'crop_id': 'c1'}
-    assert rec.calls == [(['c1'], {'require_history': True})]
+    assert rec.calls == [(['c1'], {})]
 
 
 def test_the_class_undo_answers_404_for_an_unknown_crop_and_409_for_none_to_undo(
@@ -83,15 +83,6 @@ def test_the_class_undo_answers_404_for_an_unknown_crop_and_409_for_none_to_undo
     assert client.post(f'{BASE}/crops/nope/label/undo').status_code == 404
     rec.result = svc.StepBack([], ['c1'], [])
     assert client.post(f'{BASE}/crops/c1/label/undo').status_code == 409
-
-
-def test_the_legacy_unlabel_clears_the_class_when_there_is_no_history(
-    client: TestClient, rec: Recorder
-) -> None:
-    resp = client.delete(f'{BASE}/crops/c1/label')
-    assert resp.status_code == 200, resp.text
-    assert resp.json() == {'crop_id': 'c1', 'reset': True}
-    assert rec.calls == [(['c1'], {'require_history': False})]
 
 
 def test_the_batch_undo_serves_each_crops_outcome_and_no_conflicts(
@@ -127,7 +118,7 @@ def test_a_dismissal_undo_steps_back_over_only_that_dismissal(
     rec.result = svc.StepBack(['c1'], [], [])
     resp = client.post(f'{BASE}/crops/c1/{path}/undo')
     assert resp.status_code == 200, resp.text
-    assert rec.calls == [(['c1'], {'require_history': True, 'kinds': frozenset({kind})})]
+    assert rec.calls == [(['c1'], {'kinds': frozenset({kind})})]
     rec.result = svc.StepBack([], ['c1'], [])
     assert client.post(f'{BASE}/crops/c1/{path}/undo').status_code == 409
 

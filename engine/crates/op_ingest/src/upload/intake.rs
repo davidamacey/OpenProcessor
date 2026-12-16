@@ -184,10 +184,8 @@ impl<S: PartSink> Intake<S> {
         let file_field = self.dialect.file_field();
         let text_fields = self.dialect.text_fields();
         match (name.as_deref(), is_file) {
-            (Some(STAGES_BY_FILE), _) if self.dialect.is_core() => {
-                Err(Refusal::Validation(vec![refusal::extra_forbidden(
-                    STAGES_BY_FILE,
-                )]))
+            (Some(name), _) if self.dialect.refuses_field(name) => {
+                Err(Refusal::Validation(vec![core::unknown_field(name)]))
             }
             (Some(f), true) if f == file_field => self.image(field).await,
             (Some(f), false) if f == file_field => {
@@ -230,7 +228,7 @@ impl<S: PartSink> Intake<S> {
     }
 
     fn text_field(&mut self, name: &str, text: String) {
-        if self.dialect.is_core() {
+        if self.dialect.is_core() && name != "stages" {
             self.core.set(name, text);
             return;
         }
@@ -416,7 +414,7 @@ impl<S: PartSink> Intake<S> {
             let id = options.image_ids.first().cloned().flatten();
             core::single_answer(&early, core, id.as_deref(), ms)?
         } else {
-            core::batch_answer(&early, core, options.defer_heavy_ops, ms)?
+            core::batch_answer(&early, core, ms)?
         };
         Ok(Answer::Core(answer))
     }

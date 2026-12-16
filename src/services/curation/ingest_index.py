@@ -125,6 +125,7 @@ from src.services.curation.ingest_vectors import (
     write_spaces,
     write_vectors,
 )
+from src.services.curation.ingest_workspace_faces import store_workspace_faces
 from src.services.curation.item_doc import DetectedItem, detector_crop_id
 from src.services.curation.ops_metrics import count_batch_fallback
 from src.services.detection.geometry import bbox_norm as _bbox_norm_fn
@@ -829,6 +830,13 @@ async def _store_group(
             spaces.face,
             library_photos(group),
             replacing=bool(group.faces),
+        )
+    elif service.recipe.runs_face_traits():
+        await store_workspace_faces(
+            session,
+            project,
+            library_photos(group, with_refreshed=True),
+            refreshed=frozenset(group.photo_keys[i] for i in group.refreshed),
         )
     ledger += await pending_marks(
         session, project, exported

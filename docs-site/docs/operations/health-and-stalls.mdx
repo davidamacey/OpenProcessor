@@ -14,7 +14,6 @@ title: Health and stall reasons
 | `GET /health` | Backward-compatible alias of `/ready` | |
 | `GET /health/pe_text` | PE-Core text encoder (backs semantic search) | `200` with the active backend (`onnx` / `triton` / `torch`) once warm; `503` while cold. Local to one process. `make pe-text-status` calls it |
 | `GET /metrics` | Prometheus exposition | Scraped by the monitoring profile's Prometheus alongside the frame engine's `:8002` metrics |
-| `GET /connection_pool_info` | Shared frame engine gRPC client stats | |
 | `GET /` | Service info | Versions, loaded model names, frame engine URL, GPU availability |
 
 ### Required models

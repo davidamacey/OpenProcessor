@@ -1,0 +1,2 @@
+# Lane v8-env-dead (E3): a test renamed with its meaning changed (the env override of the text model is gone).
+tests/curation/test_pe_text_backends.py::TestWarmUp::test_the_model_name_comes_from_the_environment	python: tests/curation/test_pe_text_backends.py::TestWarmUp::test_the_model_name_is_the_one_model_config_name

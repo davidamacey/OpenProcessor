@@ -36,8 +36,6 @@ def test_the_upload_route_the_core_ingest_routes_and_probes_are_listed() -> None
         ('POST', '/curation/shared/albums/{share_id}/upload'),
         ('POST', '/ingest'),
         ('POST', '/ingest/batch'),
-        ('POST', '/v1/ingest'),
-        ('POST', '/v1/ingest/batch'),
     ]
 
 

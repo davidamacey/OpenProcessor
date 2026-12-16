@@ -86,7 +86,7 @@ def test_generated_env_and_template_carry_no_dead_profile_keys(tmp_path: Path) -
     shutil.copy(REPO_ROOT / 'env.template', proj / 'env.template')
     script = (
         f'PROJECT_DIR="{proj}"; source "{REPO_ROOT}/scripts/lib/config.sh"; '
-        'generate_env_file standard 0'
+        'generate_env_file standard'
     )
     done = subprocess.run(
         ['bash', '-c', script], check=False, capture_output=True, text=True, timeout=60
