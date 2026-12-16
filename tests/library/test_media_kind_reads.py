@@ -114,6 +114,12 @@ _put(
     'PHOTOS_PAGE',
 )
 _put(
+    _repo('photo_machine_captions'),
+    'photo_only',
+    'the caption job lists the present stills with no machine caption yet; a video is captioned by its own job (video_captions)',
+    '_ELIGIBLE',
+)
+_put(
     _repo('combine_reads'),
     'photo_only',
     'a combine copies a photo with its items and vectors; a video row has frames and tracks it does not copy',
