@@ -34,7 +34,6 @@ from src.services.config_store.store import reset_config_stores
 from src.services.config_store.vlm_activation import activate_vlm
 from src.services.config_store.vlm_endpoints import record_probe, save_endpoint
 from src.services.curation.vlm_rows import opinion_row
-from src.services.detection import profile_registry
 from src.services.labeling.vlm_client import VlmIdentity
 from src.services.labeling.vlm_endpoint_body import VlmEndpointBody
 from src.services.labeling.vlm_endpoints import active_vlm_endpoint
@@ -94,6 +93,13 @@ def _go_cold() -> None:
     reset_global_config_store()
 
 
+def _segmenter_cls() -> MagicMock:
+    """A segmenter class whose instances close like the real client (an awaitable ``aclose``)."""
+    segmenter = MagicMock()
+    segmenter.aclose = AsyncMock()
+    return MagicMock(return_value=segmenter)
+
+
 class Worker:
     """One worker's collaborators, mirroring ``runner.run``."""
 
@@ -128,7 +134,7 @@ class Worker:
                 get_active_vlm=active_vlm_endpoint,
                 region_detector_cls=MagicMock(),
                 ocr_recognizer_cls=MagicMock(),
-                segmenter_cls=MagicMock(),
+                segmenter_cls=_segmenter_cls(),
                 build_vlm=self._build_vlm,
             )
 
@@ -401,7 +407,7 @@ async def test_the_swap_pins_the_registry_together_with_the_project_store() -> N
             registry=registry,
             args=MagicMock(segmenter_url='', vlm_url=''),
             want=current_want(store, registry),
-            get_active_profile=profile_registry.get_active_region_profile,
+            get_active_profile=lambda: REFERENCE_REGION_PROFILE,
             get_active_pack=resolve_prompt_pack,
             get_active_vlm=capture_active_vlm,
             region_detector_cls=MagicMock(),

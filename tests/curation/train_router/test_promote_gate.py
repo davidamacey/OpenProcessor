@@ -5,7 +5,7 @@ from __future__ import annotations
 import uuid
 from typing import TYPE_CHECKING, Any
 
-from curation._promote_start_fake import install as install_start_fake, run_job
+from curation._promote_start_fake import install as install_start_fake, remap_checkpoint, run_job
 
 
 if TYPE_CHECKING:
@@ -177,7 +177,7 @@ def test_manifest_endpoint_returns_payload_when_present(
 
 
 def test_promote_endpoint_force_bypasses_gate(
-    app_client: TestClient, monkeypatch: pytest.MonkeyPatch
+    app_client: TestClient, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     """force=true skips the gate and proceeds to the (mocked) handoff."""
     from pathlib import Path
@@ -187,7 +187,7 @@ def test_promote_endpoint_force_bypasses_gate(
     fake_status = TrainJobStatus(
         job_id='force-job',
         state='finished',
-        checkpoint_path='/jobs/force-job/best.pt',
+        checkpoint_path=remap_checkpoint(tmp_path, 'force-job'),
         eval={'map50': 0.10, 'per_class': []},
     )
 

@@ -485,6 +485,9 @@ async def test_a_resolved_entry_is_loaded_by_its_stored_key(
 
     monkeypatch.setattr(image_load, 'photo_file_for_key', by_key)
     monkeypatch.setenv('OP_STORAGE_URL', 's3://op-store-test')
+    monkeypatch.setenv(
+        'OP_STORAGE_SCRATCH_ROOT', str(tmp_path / 'scratch')
+    )  # a bucket store has one
     entry = ScanEntry(
         rel_path='images/train/img0.jpg',
         source_stem='img0',

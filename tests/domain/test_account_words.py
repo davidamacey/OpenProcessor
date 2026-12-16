@@ -47,6 +47,7 @@ SECTION_8_CODES = [
     'photo_locked',
     'user_not_found',
     'model_share_other_owner',
+    'server_settings_unreadable',
 ]
 
 

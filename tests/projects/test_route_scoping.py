@@ -206,6 +206,9 @@ GLOBAL_ROUTES = frozenset(
         ('PUT', f'{API}/account/notifications'),
         ('GET', f'{API}/notifications/unsubscribe/{{token}}'),
         ('POST', f'{API}/notifications/unsubscribe/{{token}}'),
+        # the deployment-wide server settings (sign-in, email, phones, videos, exports)
+        ('GET', f'{API}/admin/settings'),
+        ('PATCH', f'{API}/admin/settings'),
         # the server folders an admin lets people ingest from
         ('GET', f'{API}/admin/source_roots'),
         ('PUT', f'{API}/admin/users/{{user_id}}/source_roots'),

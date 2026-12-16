@@ -110,7 +110,7 @@ def test_saving_a_profile_on_a_raw_head_model_is_a_422_naming_the_head(
     (issue,) = r.json()['detail']['report']['errors']
     assert issue['code'] == 'detector_model_unusable'
     assert '[5, 8400]' in issue['message']
-    assert 'export' in issue['message']
+    assert 'upload the model again' in issue['message']
     assert app_client.get(f'{PREFIX}/raw_head').status_code == 404
 
 

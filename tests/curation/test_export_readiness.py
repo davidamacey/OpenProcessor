@@ -17,6 +17,7 @@ from typing import Any
 import pytest
 from _class_registry_fake import InMemoryRegistry
 from _export_source_fake import EXPORT_ID, FakeExportSource, manifest_row
+from _server_settings_fake import serve_server_settings
 from _train_run_fakes import install_run_fakes
 from fastapi.testclient import TestClient
 
@@ -81,6 +82,7 @@ def test_export_router_maps_nothing_to_export_to_422(monkeypatch: pytest.MonkeyP
 
     monkeypatch.setattr(GenericYoloExportService, 'export_dataset', _refuse)
     monkeypatch.setattr('src.routers.curation.export.current_project_id', lambda: uuid.UUID(int=5))
+    serve_server_settings(monkeypatch)  # the route reads the server settings; no database here
     from _curation_app import shared_curation_app
 
     app = shared_curation_app(curation_router)

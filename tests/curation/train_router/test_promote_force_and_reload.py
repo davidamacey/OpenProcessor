@@ -5,10 +5,12 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 from unittest.mock import AsyncMock
 
-from curation._promote_start_fake import install as install_start_fake, run_job
+from curation._promote_start_fake import install as install_start_fake, remap_checkpoint, run_job
 
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     import pytest
     from fastapi.testclient import TestClient
 
@@ -19,7 +21,7 @@ if TYPE_CHECKING:
 
 
 def test_force_promote_returns_gate_report(
-    app_client: TestClient, monkeypatch: pytest.MonkeyPatch
+    app_client: TestClient, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     """Before the fix: the computed gate report is discarded on force=true —
     the 200 response carries no evidence the gate ever ran or what it found."""
@@ -30,7 +32,7 @@ def test_force_promote_returns_gate_report(
     fake_status = TrainJobStatus(
         job_id='force-report-job',
         state='finished',
-        checkpoint_path='/jobs/force-report-job/best.pt',
+        checkpoint_path=remap_checkpoint(tmp_path, 'force-report-job'),
         eval={'map50': 0.10, 'per_class': []},  # well below the 0.65 floor
     )
 
@@ -67,7 +69,7 @@ def test_force_promote_returns_gate_report(
 
 
 def test_force_promote_records_force_used_in_manifest(
-    app_client: TestClient, train_fake: Any, monkeypatch: pytest.MonkeyPatch
+    app_client: TestClient, train_fake: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     """Before the fix: nothing about force=true reaches the manifest at all."""
     from pathlib import Path
@@ -80,7 +82,7 @@ def test_force_promote_records_force_used_in_manifest(
     fake_status = TrainJobStatus(
         job_id=job_id,
         state='finished',
-        checkpoint_path=f'/jobs/{job_id}/best.pt',
+        checkpoint_path=remap_checkpoint(tmp_path, job_id),
         eval={'map50': 0.10, 'per_class': []},
     )
 
@@ -125,6 +127,7 @@ def test_force_promote_records_force_used_in_manifest(
 def test_stamp_failure_is_not_swallowed(
     app_client: TestClient,
     monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
 ) -> None:
     """Before the fix: `except Exception: logger.warning(...)` around the
     stamp call means a real write failure is invisible — the caller gets a
@@ -147,7 +150,7 @@ def test_stamp_failure_is_not_swallowed(
     fake_status = TrainJobStatus(
         job_id=job_id,
         state='finished',
-        checkpoint_path=f'/jobs/{job_id}/best.pt',
+        checkpoint_path=remap_checkpoint(tmp_path, job_id),
         eval={
             'map50': 0.91,
             'per_class': [

@@ -47,7 +47,6 @@ WORKSPACE_ONLY: dict[str, str] = {
     '/map': 'the workspace map of the project photos (a library has its own /library/map)',
     '/table': 'the workspace table of the project photos',
     '/clusters': 'clusters of the project photos',
-    '/cluster': 'rebuilds the project clustering projection',
     '/viz': 'the embedding projection of the project photos',
     '/review': 'the review tabs read the project photos',
     '/regions': 'region boxes of the project photos',

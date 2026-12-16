@@ -47,6 +47,14 @@ def app_client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
         'src.services.models.model_control.ModelControlService.get_repository_index',
         empty_repository_index,
     )
+
+    async def no_deployment_models() -> dict[str, str]:
+        return {}
+
+    # the vocabulary's detector list also reads the deployment's model rows; no database here
+    monkeypatch.setattr(
+        'src.services.models.detector_catalogue.deployment_models', no_deployment_models
+    )
     app = shared_curation_app(curation_router)
     bind_app(app, monkeypatch)
     return TestClient(app)

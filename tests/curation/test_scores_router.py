@@ -107,11 +107,12 @@ def test_unknown_scorer_400(app_client: TestClient) -> None:
 def test_disabled_when_flag_off_400(
     app_client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    serve_features(monkeypatch, scores='off')
     r = app_client.post(
         '/curation/projects/default/scores/compute', json={'scorers': ['uniqueness']}
     )
     assert r.status_code == 400
-    assert 'disabled' in r.json()['detail']
+    assert 'scoring is off for this project' in r.json()['detail']
 
 
 def test_coverage_reports_per_kind_counts_from_the_record(

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import contextlib
 import datetime as dt
+import json
 import uuid
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, cast
@@ -16,6 +17,8 @@ from src.schemas.jobs import JobView
 
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     import pytest
 
 
@@ -75,6 +78,27 @@ def install(monkeypatch: pytest.MonkeyPatch, captured: dict[str, Any]) -> None:
     monkeypatch.setattr('src.services.training.promote_job.start_promote', start_promote)
     monkeypatch.setattr('src.routers.curation.train.promote.job_status.get_job', get_job)
     monkeypatch.setattr('src.routers.curation.train.promote.current_project_id', lambda: PROJECT_ID)
+
+
+def remap_checkpoint(tmp_path: Path, job_id: str) -> str:
+    """A checkpoint path whose weights dir holds the run's class_remap.json (registry id 5 is dense id 0).
+
+    A promote with no class_remap is refused whole, so a test that reaches the promoter needs one."""
+    weights = tmp_path / 'runs' / job_id / 'weights'
+    weights.mkdir(parents=True)
+    (weights / 'best.pt').write_bytes(b'not-a-real-checkpoint')
+    (weights / 'class_remap.json').write_text(
+        json.dumps(
+            {
+                'original_to_new': {'5': 0},
+                'new_to_original': {'0': 5},
+                'single_cls': False,
+                'names': ['x'],
+                'include_classes': None,
+            }
+        )
+    )
+    return str(weights / 'best.pt')
 
 
 def run_job(captured: dict[str, Any]) -> Any:
