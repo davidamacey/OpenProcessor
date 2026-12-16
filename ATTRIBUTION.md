@@ -1062,6 +1062,7 @@ pins; `tests/release/test_attribution_covers_pins.py` fails when a row here diff
 | `prometheus-client` (Python) | 0.26.0 | Apache-2.0 AND BSD-2-Clause | metrics endpoint |
 | `protobuf` (Python) | 6.33.6 | BSD-3-Clause | the Triton and video-engine messages |
 | `psutil` (Python) | 7.2.2 | BSD-3-Clause | host memory and CPU readings for sizing |
+| `pydantic-core` (Python) | 2.50.5 | MIT | the validation and JSON serializer core of Pydantic, used by the wire serializer |
 | `pydantic-settings` (Python) | 2.16.3 | MIT | typed environment settings |
 | `python-multipart` (Python) | 0.0.34 | Apache-2.0 | multipart upload parsing |
 | `pytz` (Python) | 2026.6 | MIT | time zones |
