@@ -40,6 +40,10 @@ class FilterScope:
     item_space_id: uuid.UUID | None = None
     """The project's primary item space (its vector table and id), read when the filter sets
     ``embedding_state``."""
+    faces_served: bool = False
+    """Whether the bound project's faces may answer a face filter: a workspace under a deployment that allows faces,
+    set by :func:`~src.db.repos.item_reads.resolve_scope` when the filter names a face field; a library reads its faces
+    through its own people routes, so this filter refuses them (fail closed)."""
     box_text: BoxTextQuery | None = None
     box_text_keys: tuple[int, ...] | None = None
     """The filter's ``region_text`` resolved by :func:`src.services.curation.region_text_search.

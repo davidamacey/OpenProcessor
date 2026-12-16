@@ -35204,6 +35204,32 @@
             "title": "Excluded Reason",
             "type": "array"
           },
+          "face_eyes": {
+            "anyOf": [
+              {
+                "enum": [
+                  "open",
+                  "closed"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Face Eyes"
+          },
+          "face_smiling": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Face Smiling"
+          },
           "geo_bbox": {
             "anyOf": [
               {
@@ -35399,6 +35425,18 @@
               }
             ],
             "title": "Min Box Sharpness"
+          },
+          "min_face_sharpness": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Face Sharpness"
           },
           "near_dup_group": {
             "anyOf": [
@@ -69930,6 +69968,32 @@
             "title": "Excluded Reason",
             "type": "array"
           },
+          "face_eyes": {
+            "anyOf": [
+              {
+                "enum": [
+                  "open",
+                  "closed"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Face Eyes"
+          },
+          "face_smiling": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Face Smiling"
+          },
           "geo_bbox": {
             "anyOf": [
               {
@@ -70130,6 +70194,18 @@
               }
             ],
             "title": "Min Box Sharpness"
+          },
+          "min_face_sharpness": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Face Sharpness"
           },
           "missing_provenance": {
             "default": false,
@@ -106964,6 +107040,65 @@
             }
           },
           {
+            "description": "Eyes of the faces inside an object (a labeling project with the stage `face_traits`; 400 elsewhere): `closed` keeps objects with a judged face whose eyes are closed, `open` every object without one.",
+            "in": "query",
+            "name": "face_eyes",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "open",
+                    "closed"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Eyes of the faces inside an object (a labeling project with the stage `face_traits`; 400 elsewhere): `closed` keeps objects with a judged face whose eyes are closed, `open` every object without one.",
+              "title": "Face Eyes"
+            }
+          },
+          {
+            "description": "Smiles of the faces inside an object (a labeling project with the stage `face_traits`; 400 elsewhere): `true` keeps objects with a smiling face, `false` every other object.",
+            "in": "query",
+            "name": "face_smiling",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Smiles of the faces inside an object (a labeling project with the stage `face_traits`; 400 elsewhere): `true` keeps objects with a smiling face, `false` every other object.",
+              "title": "Face Smiling"
+            }
+          },
+          {
+            "description": "Hide objects with a face inside them blurrier than this (Laplacian variance of the face box; a labeling project with the stage `face_traits`, 400 elsewhere); faces never measured stay.",
+            "in": "query",
+            "name": "min_face_sharpness",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Hide objects with a face inside them blurrier than this (Laplacian variance of the face box; a labeling project with the stage `face_traits`, 400 elsewhere); faces never measured stay.",
+              "title": "Min Face Sharpness"
+            }
+          },
+          {
             "description": "Only items this review queue or filter preset would show: a queue id from `GET /review/tabs` (`to_label`, `check_machine`, `disagreements`, `new_class_proposals`, `audit`) or an older preset such as `outliers` or `detector_disagreements`; `regions` is not accepted.",
             "in": "query",
             "name": "review_tab",
@@ -108228,6 +108363,65 @@
               ],
               "description": "Hide boxes whose dark or bright share (the larger) is above this; boxes never measured stay.",
               "title": "Max Box Exposure"
+            }
+          },
+          {
+            "description": "Eyes of the faces inside an object (a labeling project with the stage `face_traits`; 400 elsewhere): `closed` keeps objects with a judged face whose eyes are closed, `open` every object without one.",
+            "in": "query",
+            "name": "face_eyes",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "open",
+                    "closed"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Eyes of the faces inside an object (a labeling project with the stage `face_traits`; 400 elsewhere): `closed` keeps objects with a judged face whose eyes are closed, `open` every object without one.",
+              "title": "Face Eyes"
+            }
+          },
+          {
+            "description": "Smiles of the faces inside an object (a labeling project with the stage `face_traits`; 400 elsewhere): `true` keeps objects with a smiling face, `false` every other object.",
+            "in": "query",
+            "name": "face_smiling",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Smiles of the faces inside an object (a labeling project with the stage `face_traits`; 400 elsewhere): `true` keeps objects with a smiling face, `false` every other object.",
+              "title": "Face Smiling"
+            }
+          },
+          {
+            "description": "Hide objects with a face inside them blurrier than this (Laplacian variance of the face box; a labeling project with the stage `face_traits`, 400 elsewhere); faces never measured stay.",
+            "in": "query",
+            "name": "min_face_sharpness",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Hide objects with a face inside them blurrier than this (Laplacian variance of the face box; a labeling project with the stage `face_traits`, 400 elsewhere); faces never measured stay.",
+              "title": "Min Face Sharpness"
             }
           },
           {
@@ -109729,6 +109923,65 @@
               ],
               "description": "Hide boxes whose dark or bright share (the larger) is above this; boxes never measured stay.",
               "title": "Max Box Exposure"
+            }
+          },
+          {
+            "description": "Eyes of the faces inside an object (a labeling project with the stage `face_traits`; 400 elsewhere): `closed` keeps objects with a judged face whose eyes are closed, `open` every object without one.",
+            "in": "query",
+            "name": "face_eyes",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "open",
+                    "closed"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Eyes of the faces inside an object (a labeling project with the stage `face_traits`; 400 elsewhere): `closed` keeps objects with a judged face whose eyes are closed, `open` every object without one.",
+              "title": "Face Eyes"
+            }
+          },
+          {
+            "description": "Smiles of the faces inside an object (a labeling project with the stage `face_traits`; 400 elsewhere): `true` keeps objects with a smiling face, `false` every other object.",
+            "in": "query",
+            "name": "face_smiling",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Smiles of the faces inside an object (a labeling project with the stage `face_traits`; 400 elsewhere): `true` keeps objects with a smiling face, `false` every other object.",
+              "title": "Face Smiling"
+            }
+          },
+          {
+            "description": "Hide objects with a face inside them blurrier than this (Laplacian variance of the face box; a labeling project with the stage `face_traits`, 400 elsewhere); faces never measured stay.",
+            "in": "query",
+            "name": "min_face_sharpness",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Hide objects with a face inside them blurrier than this (Laplacian variance of the face box; a labeling project with the stage `face_traits`, 400 elsewhere); faces never measured stay.",
+              "title": "Min Face Sharpness"
             }
           },
           {
@@ -113648,6 +113901,65 @@
             }
           },
           {
+            "description": "Eyes of the faces inside an object (a labeling project with the stage `face_traits`; 400 elsewhere): `closed` keeps objects with a judged face whose eyes are closed, `open` every object without one.",
+            "in": "query",
+            "name": "face_eyes",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "open",
+                    "closed"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Eyes of the faces inside an object (a labeling project with the stage `face_traits`; 400 elsewhere): `closed` keeps objects with a judged face whose eyes are closed, `open` every object without one.",
+              "title": "Face Eyes"
+            }
+          },
+          {
+            "description": "Smiles of the faces inside an object (a labeling project with the stage `face_traits`; 400 elsewhere): `true` keeps objects with a smiling face, `false` every other object.",
+            "in": "query",
+            "name": "face_smiling",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Smiles of the faces inside an object (a labeling project with the stage `face_traits`; 400 elsewhere): `true` keeps objects with a smiling face, `false` every other object.",
+              "title": "Face Smiling"
+            }
+          },
+          {
+            "description": "Hide objects with a face inside them blurrier than this (Laplacian variance of the face box; a labeling project with the stage `face_traits`, 400 elsewhere); faces never measured stay.",
+            "in": "query",
+            "name": "min_face_sharpness",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Hide objects with a face inside them blurrier than this (Laplacian variance of the face box; a labeling project with the stage `face_traits`, 400 elsewhere); faces never measured stay.",
+              "title": "Min Face Sharpness"
+            }
+          },
+          {
             "description": "Only items this review queue or filter preset would show: a queue id from `GET /review/tabs` (`to_label`, `check_machine`, `disagreements`, `new_class_proposals`, `audit`) or an older preset such as `outliers` or `detector_disagreements`; `regions` is not accepted.",
             "in": "query",
             "name": "review_tab",
@@ -115524,6 +115836,65 @@
             }
           },
           {
+            "description": "Eyes of the faces inside an object (a labeling project with the stage `face_traits`; 400 elsewhere): `closed` keeps objects with a judged face whose eyes are closed, `open` every object without one.",
+            "in": "query",
+            "name": "face_eyes",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "open",
+                    "closed"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Eyes of the faces inside an object (a labeling project with the stage `face_traits`; 400 elsewhere): `closed` keeps objects with a judged face whose eyes are closed, `open` every object without one.",
+              "title": "Face Eyes"
+            }
+          },
+          {
+            "description": "Smiles of the faces inside an object (a labeling project with the stage `face_traits`; 400 elsewhere): `true` keeps objects with a smiling face, `false` every other object.",
+            "in": "query",
+            "name": "face_smiling",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Smiles of the faces inside an object (a labeling project with the stage `face_traits`; 400 elsewhere): `true` keeps objects with a smiling face, `false` every other object.",
+              "title": "Face Smiling"
+            }
+          },
+          {
+            "description": "Hide objects with a face inside them blurrier than this (Laplacian variance of the face box; a labeling project with the stage `face_traits`, 400 elsewhere); faces never measured stay.",
+            "in": "query",
+            "name": "min_face_sharpness",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Hide objects with a face inside them blurrier than this (Laplacian variance of the face box; a labeling project with the stage `face_traits`, 400 elsewhere); faces never measured stay.",
+              "title": "Min Face Sharpness"
+            }
+          },
+          {
             "description": "Only items this review queue or filter preset would show: a queue id from `GET /review/tabs` (`to_label`, `check_machine`, `disagreements`, `new_class_proposals`, `audit`) or an older preset such as `outliers` or `detector_disagreements`; `regions` is not accepted.",
             "in": "query",
             "name": "review_tab",
@@ -116319,6 +116690,65 @@
               ],
               "description": "Hide boxes whose dark or bright share (the larger) is above this; boxes never measured stay.",
               "title": "Max Box Exposure"
+            }
+          },
+          {
+            "description": "Eyes of the faces inside an object (a labeling project with the stage `face_traits`; 400 elsewhere): `closed` keeps objects with a judged face whose eyes are closed, `open` every object without one.",
+            "in": "query",
+            "name": "face_eyes",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "open",
+                    "closed"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Eyes of the faces inside an object (a labeling project with the stage `face_traits`; 400 elsewhere): `closed` keeps objects with a judged face whose eyes are closed, `open` every object without one.",
+              "title": "Face Eyes"
+            }
+          },
+          {
+            "description": "Smiles of the faces inside an object (a labeling project with the stage `face_traits`; 400 elsewhere): `true` keeps objects with a smiling face, `false` every other object.",
+            "in": "query",
+            "name": "face_smiling",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Smiles of the faces inside an object (a labeling project with the stage `face_traits`; 400 elsewhere): `true` keeps objects with a smiling face, `false` every other object.",
+              "title": "Face Smiling"
+            }
+          },
+          {
+            "description": "Hide objects with a face inside them blurrier than this (Laplacian variance of the face box; a labeling project with the stage `face_traits`, 400 elsewhere); faces never measured stay.",
+            "in": "query",
+            "name": "min_face_sharpness",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Hide objects with a face inside them blurrier than this (Laplacian variance of the face box; a labeling project with the stage `face_traits`, 400 elsewhere); faces never measured stay.",
+              "title": "Min Face Sharpness"
             }
           },
           {
@@ -150844,6 +151274,65 @@
             }
           },
           {
+            "description": "Eyes of the faces inside an object (a labeling project with the stage `face_traits`; 400 elsewhere): `closed` keeps objects with a judged face whose eyes are closed, `open` every object without one.",
+            "in": "query",
+            "name": "face_eyes",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "open",
+                    "closed"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Eyes of the faces inside an object (a labeling project with the stage `face_traits`; 400 elsewhere): `closed` keeps objects with a judged face whose eyes are closed, `open` every object without one.",
+              "title": "Face Eyes"
+            }
+          },
+          {
+            "description": "Smiles of the faces inside an object (a labeling project with the stage `face_traits`; 400 elsewhere): `true` keeps objects with a smiling face, `false` every other object.",
+            "in": "query",
+            "name": "face_smiling",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Smiles of the faces inside an object (a labeling project with the stage `face_traits`; 400 elsewhere): `true` keeps objects with a smiling face, `false` every other object.",
+              "title": "Face Smiling"
+            }
+          },
+          {
+            "description": "Hide objects with a face inside them blurrier than this (Laplacian variance of the face box; a labeling project with the stage `face_traits`, 400 elsewhere); faces never measured stay.",
+            "in": "query",
+            "name": "min_face_sharpness",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Hide objects with a face inside them blurrier than this (Laplacian variance of the face box; a labeling project with the stage `face_traits`, 400 elsewhere); faces never measured stay.",
+              "title": "Min Face Sharpness"
+            }
+          },
+          {
             "description": "Only items this review queue or filter preset would show: a queue id from `GET /review/tabs` (`to_label`, `check_machine`, `disagreements`, `new_class_proposals`, `audit`) or an older preset such as `outliers` or `detector_disagreements`; `regions` is not accepted.",
             "in": "query",
             "name": "review_tab",
@@ -154726,6 +155215,65 @@
             }
           },
           {
+            "description": "Eyes of the faces inside an object (a labeling project with the stage `face_traits`; 400 elsewhere): `closed` keeps objects with a judged face whose eyes are closed, `open` every object without one.",
+            "in": "query",
+            "name": "face_eyes",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "open",
+                    "closed"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Eyes of the faces inside an object (a labeling project with the stage `face_traits`; 400 elsewhere): `closed` keeps objects with a judged face whose eyes are closed, `open` every object without one.",
+              "title": "Face Eyes"
+            }
+          },
+          {
+            "description": "Smiles of the faces inside an object (a labeling project with the stage `face_traits`; 400 elsewhere): `true` keeps objects with a smiling face, `false` every other object.",
+            "in": "query",
+            "name": "face_smiling",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Smiles of the faces inside an object (a labeling project with the stage `face_traits`; 400 elsewhere): `true` keeps objects with a smiling face, `false` every other object.",
+              "title": "Face Smiling"
+            }
+          },
+          {
+            "description": "Hide objects with a face inside them blurrier than this (Laplacian variance of the face box; a labeling project with the stage `face_traits`, 400 elsewhere); faces never measured stay.",
+            "in": "query",
+            "name": "min_face_sharpness",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Hide objects with a face inside them blurrier than this (Laplacian variance of the face box; a labeling project with the stage `face_traits`, 400 elsewhere); faces never measured stay.",
+              "title": "Min Face Sharpness"
+            }
+          },
+          {
             "description": "Only items this review queue or filter preset would show: a queue id from `GET /review/tabs` (`to_label`, `check_machine`, `disagreements`, `new_class_proposals`, `audit`) or an older preset such as `outliers` or `detector_disagreements`; `regions` is not accepted.",
             "in": "query",
             "name": "review_tab",
@@ -155613,6 +156161,65 @@
               ],
               "description": "Hide boxes whose dark or bright share (the larger) is above this; boxes never measured stay.",
               "title": "Max Box Exposure"
+            }
+          },
+          {
+            "description": "Eyes of the faces inside an object (a labeling project with the stage `face_traits`; 400 elsewhere): `closed` keeps objects with a judged face whose eyes are closed, `open` every object without one.",
+            "in": "query",
+            "name": "face_eyes",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "open",
+                    "closed"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Eyes of the faces inside an object (a labeling project with the stage `face_traits`; 400 elsewhere): `closed` keeps objects with a judged face whose eyes are closed, `open` every object without one.",
+              "title": "Face Eyes"
+            }
+          },
+          {
+            "description": "Smiles of the faces inside an object (a labeling project with the stage `face_traits`; 400 elsewhere): `true` keeps objects with a smiling face, `false` every other object.",
+            "in": "query",
+            "name": "face_smiling",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Smiles of the faces inside an object (a labeling project with the stage `face_traits`; 400 elsewhere): `true` keeps objects with a smiling face, `false` every other object.",
+              "title": "Face Smiling"
+            }
+          },
+          {
+            "description": "Hide objects with a face inside them blurrier than this (Laplacian variance of the face box; a labeling project with the stage `face_traits`, 400 elsewhere); faces never measured stay.",
+            "in": "query",
+            "name": "min_face_sharpness",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Hide objects with a face inside them blurrier than this (Laplacian variance of the face box; a labeling project with the stage `face_traits`, 400 elsewhere); faces never measured stay.",
+              "title": "Min Face Sharpness"
             }
           },
           {
@@ -159497,6 +160104,65 @@
             }
           },
           {
+            "description": "Eyes of the faces inside an object (a labeling project with the stage `face_traits`; 400 elsewhere): `closed` keeps objects with a judged face whose eyes are closed, `open` every object without one.",
+            "in": "query",
+            "name": "face_eyes",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "open",
+                    "closed"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Eyes of the faces inside an object (a labeling project with the stage `face_traits`; 400 elsewhere): `closed` keeps objects with a judged face whose eyes are closed, `open` every object without one.",
+              "title": "Face Eyes"
+            }
+          },
+          {
+            "description": "Smiles of the faces inside an object (a labeling project with the stage `face_traits`; 400 elsewhere): `true` keeps objects with a smiling face, `false` every other object.",
+            "in": "query",
+            "name": "face_smiling",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Smiles of the faces inside an object (a labeling project with the stage `face_traits`; 400 elsewhere): `true` keeps objects with a smiling face, `false` every other object.",
+              "title": "Face Smiling"
+            }
+          },
+          {
+            "description": "Hide objects with a face inside them blurrier than this (Laplacian variance of the face box; a labeling project with the stage `face_traits`, 400 elsewhere); faces never measured stay.",
+            "in": "query",
+            "name": "min_face_sharpness",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Hide objects with a face inside them blurrier than this (Laplacian variance of the face box; a labeling project with the stage `face_traits`, 400 elsewhere); faces never measured stay.",
+              "title": "Min Face Sharpness"
+            }
+          },
+          {
             "description": "Only items this review queue or filter preset would show: a queue id from `GET /review/tabs` (`to_label`, `check_machine`, `disagreements`, `new_class_proposals`, `audit`) or an older preset such as `outliers` or `detector_disagreements`; `regions` is not accepted.",
             "in": "query",
             "name": "review_tab",
@@ -161376,6 +162042,65 @@
             }
           },
           {
+            "description": "Eyes of the faces inside an object (a labeling project with the stage `face_traits`; 400 elsewhere): `closed` keeps objects with a judged face whose eyes are closed, `open` every object without one.",
+            "in": "query",
+            "name": "face_eyes",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "open",
+                    "closed"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Eyes of the faces inside an object (a labeling project with the stage `face_traits`; 400 elsewhere): `closed` keeps objects with a judged face whose eyes are closed, `open` every object without one.",
+              "title": "Face Eyes"
+            }
+          },
+          {
+            "description": "Smiles of the faces inside an object (a labeling project with the stage `face_traits`; 400 elsewhere): `true` keeps objects with a smiling face, `false` every other object.",
+            "in": "query",
+            "name": "face_smiling",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Smiles of the faces inside an object (a labeling project with the stage `face_traits`; 400 elsewhere): `true` keeps objects with a smiling face, `false` every other object.",
+              "title": "Face Smiling"
+            }
+          },
+          {
+            "description": "Hide objects with a face inside them blurrier than this (Laplacian variance of the face box; a labeling project with the stage `face_traits`, 400 elsewhere); faces never measured stay.",
+            "in": "query",
+            "name": "min_face_sharpness",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Hide objects with a face inside them blurrier than this (Laplacian variance of the face box; a labeling project with the stage `face_traits`, 400 elsewhere); faces never measured stay.",
+              "title": "Min Face Sharpness"
+            }
+          },
+          {
             "description": "Only items this review queue or filter preset would show: a queue id from `GET /review/tabs` (`to_label`, `check_machine`, `disagreements`, `new_class_proposals`, `audit`) or an older preset such as `outliers` or `detector_disagreements`; `regions` is not accepted.",
             "in": "query",
             "name": "review_tab",
@@ -162333,6 +163058,65 @@
             }
           },
           {
+            "description": "Eyes of the faces inside an object (a labeling project with the stage `face_traits`; 400 elsewhere): `closed` keeps objects with a judged face whose eyes are closed, `open` every object without one.",
+            "in": "query",
+            "name": "face_eyes",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "open",
+                    "closed"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Eyes of the faces inside an object (a labeling project with the stage `face_traits`; 400 elsewhere): `closed` keeps objects with a judged face whose eyes are closed, `open` every object without one.",
+              "title": "Face Eyes"
+            }
+          },
+          {
+            "description": "Smiles of the faces inside an object (a labeling project with the stage `face_traits`; 400 elsewhere): `true` keeps objects with a smiling face, `false` every other object.",
+            "in": "query",
+            "name": "face_smiling",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Smiles of the faces inside an object (a labeling project with the stage `face_traits`; 400 elsewhere): `true` keeps objects with a smiling face, `false` every other object.",
+              "title": "Face Smiling"
+            }
+          },
+          {
+            "description": "Hide objects with a face inside them blurrier than this (Laplacian variance of the face box; a labeling project with the stage `face_traits`, 400 elsewhere); faces never measured stay.",
+            "in": "query",
+            "name": "min_face_sharpness",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Hide objects with a face inside them blurrier than this (Laplacian variance of the face box; a labeling project with the stage `face_traits`, 400 elsewhere); faces never measured stay.",
+              "title": "Min Face Sharpness"
+            }
+          },
+          {
             "description": "Only items this review queue or filter preset would show: a queue id from `GET /review/tabs` (`to_label`, `check_machine`, `disagreements`, `new_class_proposals`, `audit`) or an older preset such as `outliers` or `detector_disagreements`; `regions` is not accepted.",
             "in": "query",
             "name": "review_tab",
@@ -163221,6 +164005,65 @@
               ],
               "description": "Hide boxes whose dark or bright share (the larger) is above this; boxes never measured stay.",
               "title": "Max Box Exposure"
+            }
+          },
+          {
+            "description": "Eyes of the faces inside an object (a labeling project with the stage `face_traits`; 400 elsewhere): `closed` keeps objects with a judged face whose eyes are closed, `open` every object without one.",
+            "in": "query",
+            "name": "face_eyes",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "open",
+                    "closed"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Eyes of the faces inside an object (a labeling project with the stage `face_traits`; 400 elsewhere): `closed` keeps objects with a judged face whose eyes are closed, `open` every object without one.",
+              "title": "Face Eyes"
+            }
+          },
+          {
+            "description": "Smiles of the faces inside an object (a labeling project with the stage `face_traits`; 400 elsewhere): `true` keeps objects with a smiling face, `false` every other object.",
+            "in": "query",
+            "name": "face_smiling",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Smiles of the faces inside an object (a labeling project with the stage `face_traits`; 400 elsewhere): `true` keeps objects with a smiling face, `false` every other object.",
+              "title": "Face Smiling"
+            }
+          },
+          {
+            "description": "Hide objects with a face inside them blurrier than this (Laplacian variance of the face box; a labeling project with the stage `face_traits`, 400 elsewhere); faces never measured stay.",
+            "in": "query",
+            "name": "min_face_sharpness",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Hide objects with a face inside them blurrier than this (Laplacian variance of the face box; a labeling project with the stage `face_traits`, 400 elsewhere); faces never measured stay.",
+              "title": "Min Face Sharpness"
             }
           },
           {
@@ -164155,6 +164998,65 @@
               ],
               "description": "Hide boxes whose dark or bright share (the larger) is above this; boxes never measured stay.",
               "title": "Max Box Exposure"
+            }
+          },
+          {
+            "description": "Eyes of the faces inside an object (a labeling project with the stage `face_traits`; 400 elsewhere): `closed` keeps objects with a judged face whose eyes are closed, `open` every object without one.",
+            "in": "query",
+            "name": "face_eyes",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "open",
+                    "closed"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Eyes of the faces inside an object (a labeling project with the stage `face_traits`; 400 elsewhere): `closed` keeps objects with a judged face whose eyes are closed, `open` every object without one.",
+              "title": "Face Eyes"
+            }
+          },
+          {
+            "description": "Smiles of the faces inside an object (a labeling project with the stage `face_traits`; 400 elsewhere): `true` keeps objects with a smiling face, `false` every other object.",
+            "in": "query",
+            "name": "face_smiling",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Smiles of the faces inside an object (a labeling project with the stage `face_traits`; 400 elsewhere): `true` keeps objects with a smiling face, `false` every other object.",
+              "title": "Face Smiling"
+            }
+          },
+          {
+            "description": "Hide objects with a face inside them blurrier than this (Laplacian variance of the face box; a labeling project with the stage `face_traits`, 400 elsewhere); faces never measured stay.",
+            "in": "query",
+            "name": "min_face_sharpness",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Hide objects with a face inside them blurrier than this (Laplacian variance of the face box; a labeling project with the stage `face_traits`, 400 elsewhere); faces never measured stay.",
+              "title": "Min Face Sharpness"
             }
           },
           {
@@ -165105,6 +166007,65 @@
             }
           },
           {
+            "description": "Eyes of the faces inside an object (a labeling project with the stage `face_traits`; 400 elsewhere): `closed` keeps objects with a judged face whose eyes are closed, `open` every object without one.",
+            "in": "query",
+            "name": "face_eyes",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "open",
+                    "closed"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Eyes of the faces inside an object (a labeling project with the stage `face_traits`; 400 elsewhere): `closed` keeps objects with a judged face whose eyes are closed, `open` every object without one.",
+              "title": "Face Eyes"
+            }
+          },
+          {
+            "description": "Smiles of the faces inside an object (a labeling project with the stage `face_traits`; 400 elsewhere): `true` keeps objects with a smiling face, `false` every other object.",
+            "in": "query",
+            "name": "face_smiling",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Smiles of the faces inside an object (a labeling project with the stage `face_traits`; 400 elsewhere): `true` keeps objects with a smiling face, `false` every other object.",
+              "title": "Face Smiling"
+            }
+          },
+          {
+            "description": "Hide objects with a face inside them blurrier than this (Laplacian variance of the face box; a labeling project with the stage `face_traits`, 400 elsewhere); faces never measured stay.",
+            "in": "query",
+            "name": "min_face_sharpness",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Hide objects with a face inside them blurrier than this (Laplacian variance of the face box; a labeling project with the stage `face_traits`, 400 elsewhere); faces never measured stay.",
+              "title": "Min Face Sharpness"
+            }
+          },
+          {
             "description": "Only items this review queue or filter preset would show: a queue id from `GET /review/tabs` (`to_label`, `check_machine`, `disagreements`, `new_class_proposals`, `audit`) or an older preset such as `outliers` or `detector_disagreements`; `regions` is not accepted.",
             "in": "query",
             "name": "review_tab",
@@ -165991,6 +166952,65 @@
               ],
               "description": "Hide boxes whose dark or bright share (the larger) is above this; boxes never measured stay.",
               "title": "Max Box Exposure"
+            }
+          },
+          {
+            "description": "Eyes of the faces inside an object (a labeling project with the stage `face_traits`; 400 elsewhere): `closed` keeps objects with a judged face whose eyes are closed, `open` every object without one.",
+            "in": "query",
+            "name": "face_eyes",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "open",
+                    "closed"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Eyes of the faces inside an object (a labeling project with the stage `face_traits`; 400 elsewhere): `closed` keeps objects with a judged face whose eyes are closed, `open` every object without one.",
+              "title": "Face Eyes"
+            }
+          },
+          {
+            "description": "Smiles of the faces inside an object (a labeling project with the stage `face_traits`; 400 elsewhere): `true` keeps objects with a smiling face, `false` every other object.",
+            "in": "query",
+            "name": "face_smiling",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Smiles of the faces inside an object (a labeling project with the stage `face_traits`; 400 elsewhere): `true` keeps objects with a smiling face, `false` every other object.",
+              "title": "Face Smiling"
+            }
+          },
+          {
+            "description": "Hide objects with a face inside them blurrier than this (Laplacian variance of the face box; a labeling project with the stage `face_traits`, 400 elsewhere); faces never measured stay.",
+            "in": "query",
+            "name": "min_face_sharpness",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Hide objects with a face inside them blurrier than this (Laplacian variance of the face box; a labeling project with the stage `face_traits`, 400 elsewhere); faces never measured stay.",
+              "title": "Min Face Sharpness"
             }
           },
           {
@@ -167333,6 +168353,65 @@
             }
           },
           {
+            "description": "Eyes of the faces inside an object (a labeling project with the stage `face_traits`; 400 elsewhere): `closed` keeps objects with a judged face whose eyes are closed, `open` every object without one.",
+            "in": "query",
+            "name": "face_eyes",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "open",
+                    "closed"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Eyes of the faces inside an object (a labeling project with the stage `face_traits`; 400 elsewhere): `closed` keeps objects with a judged face whose eyes are closed, `open` every object without one.",
+              "title": "Face Eyes"
+            }
+          },
+          {
+            "description": "Smiles of the faces inside an object (a labeling project with the stage `face_traits`; 400 elsewhere): `true` keeps objects with a smiling face, `false` every other object.",
+            "in": "query",
+            "name": "face_smiling",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Smiles of the faces inside an object (a labeling project with the stage `face_traits`; 400 elsewhere): `true` keeps objects with a smiling face, `false` every other object.",
+              "title": "Face Smiling"
+            }
+          },
+          {
+            "description": "Hide objects with a face inside them blurrier than this (Laplacian variance of the face box; a labeling project with the stage `face_traits`, 400 elsewhere); faces never measured stay.",
+            "in": "query",
+            "name": "min_face_sharpness",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Hide objects with a face inside them blurrier than this (Laplacian variance of the face box; a labeling project with the stage `face_traits`, 400 elsewhere); faces never measured stay.",
+              "title": "Min Face Sharpness"
+            }
+          },
+          {
             "description": "Only items this review queue or filter preset would show: a queue id from `GET /review/tabs` (`to_label`, `check_machine`, `disagreements`, `new_class_proposals`, `audit`) or an older preset such as `outliers` or `detector_disagreements`; `regions` is not accepted.",
             "in": "query",
             "name": "review_tab",
@@ -168003,6 +169082,65 @@
               ],
               "description": "Hide boxes whose dark or bright share (the larger) is above this; boxes never measured stay.",
               "title": "Max Box Exposure"
+            }
+          },
+          {
+            "description": "Eyes of the faces inside an object (a labeling project with the stage `face_traits`; 400 elsewhere): `closed` keeps objects with a judged face whose eyes are closed, `open` every object without one.",
+            "in": "query",
+            "name": "face_eyes",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "open",
+                    "closed"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Eyes of the faces inside an object (a labeling project with the stage `face_traits`; 400 elsewhere): `closed` keeps objects with a judged face whose eyes are closed, `open` every object without one.",
+              "title": "Face Eyes"
+            }
+          },
+          {
+            "description": "Smiles of the faces inside an object (a labeling project with the stage `face_traits`; 400 elsewhere): `true` keeps objects with a smiling face, `false` every other object.",
+            "in": "query",
+            "name": "face_smiling",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Smiles of the faces inside an object (a labeling project with the stage `face_traits`; 400 elsewhere): `true` keeps objects with a smiling face, `false` every other object.",
+              "title": "Face Smiling"
+            }
+          },
+          {
+            "description": "Hide objects with a face inside them blurrier than this (Laplacian variance of the face box; a labeling project with the stage `face_traits`, 400 elsewhere); faces never measured stay.",
+            "in": "query",
+            "name": "min_face_sharpness",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Hide objects with a face inside them blurrier than this (Laplacian variance of the face box; a labeling project with the stage `face_traits`, 400 elsewhere); faces never measured stay.",
+              "title": "Min Face Sharpness"
             }
           },
           {
@@ -168740,6 +169878,65 @@
               ],
               "description": "Hide boxes whose dark or bright share (the larger) is above this; boxes never measured stay.",
               "title": "Max Box Exposure"
+            }
+          },
+          {
+            "description": "Eyes of the faces inside an object (a labeling project with the stage `face_traits`; 400 elsewhere): `closed` keeps objects with a judged face whose eyes are closed, `open` every object without one.",
+            "in": "query",
+            "name": "face_eyes",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "open",
+                    "closed"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Eyes of the faces inside an object (a labeling project with the stage `face_traits`; 400 elsewhere): `closed` keeps objects with a judged face whose eyes are closed, `open` every object without one.",
+              "title": "Face Eyes"
+            }
+          },
+          {
+            "description": "Smiles of the faces inside an object (a labeling project with the stage `face_traits`; 400 elsewhere): `true` keeps objects with a smiling face, `false` every other object.",
+            "in": "query",
+            "name": "face_smiling",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Smiles of the faces inside an object (a labeling project with the stage `face_traits`; 400 elsewhere): `true` keeps objects with a smiling face, `false` every other object.",
+              "title": "Face Smiling"
+            }
+          },
+          {
+            "description": "Hide objects with a face inside them blurrier than this (Laplacian variance of the face box; a labeling project with the stage `face_traits`, 400 elsewhere); faces never measured stay.",
+            "in": "query",
+            "name": "min_face_sharpness",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Hide objects with a face inside them blurrier than this (Laplacian variance of the face box; a labeling project with the stage `face_traits`, 400 elsewhere); faces never measured stay.",
+              "title": "Min Face Sharpness"
             }
           },
           {
@@ -171168,6 +172365,65 @@
               ],
               "description": "Hide boxes whose dark or bright share (the larger) is above this; boxes never measured stay.",
               "title": "Max Box Exposure"
+            }
+          },
+          {
+            "description": "Eyes of the faces inside an object (a labeling project with the stage `face_traits`; 400 elsewhere): `closed` keeps objects with a judged face whose eyes are closed, `open` every object without one.",
+            "in": "query",
+            "name": "face_eyes",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "open",
+                    "closed"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Eyes of the faces inside an object (a labeling project with the stage `face_traits`; 400 elsewhere): `closed` keeps objects with a judged face whose eyes are closed, `open` every object without one.",
+              "title": "Face Eyes"
+            }
+          },
+          {
+            "description": "Smiles of the faces inside an object (a labeling project with the stage `face_traits`; 400 elsewhere): `true` keeps objects with a smiling face, `false` every other object.",
+            "in": "query",
+            "name": "face_smiling",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Smiles of the faces inside an object (a labeling project with the stage `face_traits`; 400 elsewhere): `true` keeps objects with a smiling face, `false` every other object.",
+              "title": "Face Smiling"
+            }
+          },
+          {
+            "description": "Hide objects with a face inside them blurrier than this (Laplacian variance of the face box; a labeling project with the stage `face_traits`, 400 elsewhere); faces never measured stay.",
+            "in": "query",
+            "name": "min_face_sharpness",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Hide objects with a face inside them blurrier than this (Laplacian variance of the face box; a labeling project with the stage `face_traits`, 400 elsewhere); faces never measured stay.",
+              "title": "Min Face Sharpness"
             }
           },
           {

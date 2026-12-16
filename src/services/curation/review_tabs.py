@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+from src.config.faces import faces_enabled
 from src.domain.review_tabs import DEFAULT_MAX_RANK
 from src.services.curation import review_filter_specs
 from src.services.curation.review_filters import REGION_STATUS_DEFAULT
@@ -96,6 +97,9 @@ COMMON_FILTERS: tuple[str, ...] = (
     'taken_from',
     'taken_to',
 )
+# The face filters of a labeling project (stage ``face_traits``, plan 17 section 3.6): served only while the
+# deployment allows faces, as the box-text filter is served only on a text-reading profile.
+FACE_FILTERS: tuple[str, ...] = ('face_eyes', 'face_smiling', 'min_face_sharpness')
 # Tab-only filters, on top of COMMON_FILTERS.
 TAB_EXTRA_FILTERS: dict[str, tuple[str, ...]] = {
     'regions': ('text', 'region_text_match', 'region_status'),
@@ -119,7 +123,7 @@ def tab_filters(tab: str) -> tuple[str, ...]:
     extra = TAB_EXTRA_FILTERS.get(tab, ())
     if 'text' in extra and not _region_text_enabled():
         extra = tuple(name for name in extra if name not in ('text', 'region_text_match'))
-    return (*COMMON_FILTERS, *extra)
+    return (*COMMON_FILTERS, *extra, *(FACE_FILTERS if faces_enabled() else ()))
 
 
 def _region_text_enabled() -> bool:
