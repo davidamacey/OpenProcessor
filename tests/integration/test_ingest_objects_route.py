@@ -51,7 +51,6 @@ def client(
     monkeypatch: pytest.MonkeyPatch,
 ) -> Iterator[TestClient]:
     monkeypatch.setenv('OP_S3_ALLOWED', 'imgs/in/')
-    monkeypatch.setattr(ingest_objects, 'get_object_store', lambda: store)
     with curation_app(FakeTritonPool(), monkeypatch, pe_encoder=FakePEEncoder()) as c:
         yield c
 

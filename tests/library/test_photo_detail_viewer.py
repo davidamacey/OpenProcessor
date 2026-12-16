@@ -70,7 +70,7 @@ def served(monkeypatch: pytest.MonkeyPatch, bound_library: Any) -> dict[str, Any
         return dict.fromkeys(keys, CAR)
 
     async def values(_s: Any, _p: Any) -> Any:
-        return SimpleNamespace(faces_enabled=state['faces_on'])
+        return SimpleNamespace(faces_enabled=state['faces_on'], machine_captions=False)
 
     async def quality(_s: Any, _p: Any, keys: Any, *, faces_shown: bool) -> dict[int, Any]:
         state['quality_shown'] = faces_shown

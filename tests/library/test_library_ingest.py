@@ -28,7 +28,7 @@ from src.domain.embedding_spaces import Role, Target
 from src.domain.embedding_state import EMBEDDED
 from src.domain.focus_grid import cell_edges, grid_shape, quantise
 from src.services.curation import ingest_gpu_decode, ingest_index, ingest_library
-from src.services.curation.ingest_gpu_decode import EngineFailure, EngineStaged
+from src.services.curation.ingest_gpu_decode import EngineCall, EngineFailure, EngineStaged
 from src.services.curation.ingest_index import ImageContext, PreparedImage, commit_group
 from src.services.curation.ingest_library import LibraryAnswer, face_id_of, library_answer
 from src.services.curation.ingest_policy import EmbeddingPolicy, IngestPolicy
@@ -170,7 +170,7 @@ def _answer(
 
 
 class Calls:
-    """Stands in for ``call_engine``: records what the stage asked and answers ``make(plan)``."""
+    """Stands in for ``call_engine_decoded``: records what the stage asked and answers ``make(plan)``."""
 
     def __init__(self, **options: Any) -> None:
         self.options = options
@@ -180,13 +180,13 @@ class Calls:
     async def __call__(self, _pool: Any, _photo: Any, plan: wire.EnginePlan, **kw: Any) -> Any:
         self.plans.append(plan)
         self.tolerated.append(kw.get('tolerate', frozenset()))
-        return _answer(plan, **self.options)
+        return EngineCall(_answer(plan, **self.options), None)
 
 
 def _stage(tmp_path: Any, monkeypatch: pytest.MonkeyPatch, **options: Any) -> tuple[Any, Calls]:
     svc, *_ = engine_service(tmp_path)
     calls = Calls(**options)
-    monkeypatch.setattr(ingest_gpu_decode, 'call_engine', calls)
+    monkeypatch.setattr(ingest_gpu_decode, 'call_engine_decoded', calls)
     return svc, calls
 
 
@@ -517,6 +517,7 @@ def _photo(seed: str, answer: LibraryAnswer | None) -> PreparedImage:
             SimpleNamespace(
                 frame=1,
                 storage_key=f'up/{seed}.jpg',
+                photo_size=(W, H),
                 grid_key='grid.jpg',
                 thumbhash=PLACEHOLDER,
                 library=answer,
