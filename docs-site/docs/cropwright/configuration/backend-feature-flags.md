@@ -9,12 +9,12 @@ Every feature below degrades to **absent, not broken**, when the backend
 hasn't enabled it — the nav link or page section simply doesn't render, and
 Cropwright never fires a request against a route the backend hasn't
 mounted. None of this is a Cropwright build flag; it's all read from the
-backend's own `/methods`, `/health`, and feature-specific availability
+backend's own `/methods`, `/curation/health`, and feature-specific availability
 probes at runtime.
 
 | Feature | Backend requirement |
 | --- | --- |
-| Region review tab, Workspace Clusters-view region gallery, sub-box edit | A region profile served on `GET {API_PREFIX}/health` (`region_profile`) |
+| Region review tab, Workspace Clusters-view region gallery, sub-box edit | A region profile served on `GET /curation/projects/{project}/regions/vocabulary` (`region_profile`) |
 | Score chips, mistakenness/uniqueness sort options | Project settings > Features > Item scores is On |
 | Diverse-selection overlay on an open Workspace cluster | Project settings > Features > Diverse selection is on |
 | Embedding-plot lasso tool in the Workspace Clusters view | Project settings > Features > Map of the vectors is on |

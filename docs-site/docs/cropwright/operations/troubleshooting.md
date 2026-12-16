@@ -26,7 +26,7 @@ feature — it is not a bug.
 
 ## `/ingest` shows only an error
 
-The page renders from the served `GET {API_PREFIX}/ingest/config`; the
+The page renders from the served `GET /curation/projects/{project}/ingest/config`; the
 error line is that read's own failure. Check the backend is reachable
 and on a current OpenProcessor release.
 

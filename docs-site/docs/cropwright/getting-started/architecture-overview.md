@@ -50,7 +50,7 @@ the active choice per project. See
 Cropwright ships with **no domain built in**. At most one "region" concept
 (a sub-box within an item crop — a license plate on a vehicle, a tag on a
 part, a defect zone) is active at a time, and it's entirely defined by what
-the backend serves on `GET {API_PREFIX}/health` as `region_profile`. With no
+the backend serves on `GET /curation/projects/{project}/regions/vocabulary` as `region_profile`. With no
 profile served, every region-specific surface (a review tab, a gallery, a
 sub-box editor) simply doesn't render — absent, not disabled.
 
@@ -66,7 +66,7 @@ JSON file (`annotation-profiles.json`) placed next to the built app. See
 Every optional feature (score chips, the embedding-plot lasso tool,
 semantic search, the region surfaces, the single-class export) is gated on
 what the backend serves at runtime — its own `/methods` capability list or
-the `/health` region profile — never a Cropwright build flag. A backend
+the served region profile — never a Cropwright build flag. A backend
 that hasn't enabled a feature simply doesn't get a page section for it.
 
 ## Absent, not disabled

@@ -18,7 +18,7 @@ component directly rather than regex-scanning source. Controllers
 ## Stubbed end-to-end (`npm run test:e2e`)
 
 `e2e/stubbed/` — Playwright + pytest against a `vite preview` build, with
-every `{API_PREFIX}` request intercepted by a fail-closed stub (an
+every `/curation` request intercepted by a fail-closed stub (an
 unregistered request gets a `501` and fails the test, rather than a
 silent `200 {}`). Never touches a live backend.
 
