@@ -183,6 +183,8 @@ This section is the content of 0.8.0 so far: the GPU work moves from NVIDIA Trit
 
 ### Fixed
 
+- **A home install puts the media workers on the API card again.** Since the starter `.env` holds the GPU ids, the installer took the card it had just planned for `MEDIA_GPU_ID` for a value you had set and kept it, so the home layout left the media workers on another card than the API (`MEDIA_GPU_ID` did not follow `API_GPU_ID`). The installer now replaces a value it wrote itself in the same run and still keeps one you set.
+
 - **Add a detector works in a browser.** The page called the core `/models` routes (upload, export status and list, served models, load, unload, delete) at the app address, where the web server answered `not_served_here`. The server now passes exactly those paths to the API, with the 500 MB upload cap; every other `/models` path and the other core routes (`/detect`, `/embed`, ...) are still served only on the API port.
 
 - **The "stop these emails" link in a notification email opens a page that unsubscribes you.** It opened the API's raw JSON, so a person who clicked it was not unsubscribed (only the one-click button of a mail client worked). The link now opens Cropwright's `/unsubscribe/<token>` page, which says what will be switched off and does it on one button. The one-click header keeps the API address.
