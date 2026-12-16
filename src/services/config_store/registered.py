@@ -1,6 +1,6 @@
 """The names of the configurations that exist without a stored document.
 
-A built-in or file prompt pack, an env or registered region profile and the ``env`` VLM endpoint
+A built-in or file prompt pack and the ``env`` VLM endpoint
 are activated by name alone. Activating one stores its body as a system revision (so the
 activation's foreign key points at a real document), but the configuration stays what it was: it
 is not listed as a stored config, its activation shows no revision, and the live body (the file
@@ -19,10 +19,6 @@ def registered_names(axis: str) -> frozenset[str]:
         from src.services.labeling.vlm_prompt_resolution import registered_prompt_packs
 
         return frozenset(registered_prompt_packs())
-    if axis == 'detection_profile':
-        from src.services.detection.profile_registry import registered_profile_names
-
-        return registered_profile_names()
     if axis == 'vlm':
         from src.services.labeling.vlm_endpoints import ENV_ENDPOINT_NAME
 

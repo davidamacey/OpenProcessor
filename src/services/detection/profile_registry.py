@@ -1,23 +1,18 @@
-"""In-memory registry of region :class:`~src.config.DetectionProfile`
-instances, and resolution of the deployment's *active* region profile.
+"""The region :class:`~src.config.DetectionProfile` documents of the bound project, and resolution of
+its *active* region profile.
 
-**Neutral by default.** An unconfigured deployment registers no profile:
+**Neutral by default.** A project with no activation has no active profile:
 :func:`get_active_region_profile` returns ``None``, ``GET /curation/methods``
 advertises an empty ``detection_profile`` axis, and region detection (the
 detection worker's cascade) stays off. Consumers must treat ``None`` as
 "no region detection configured" and degrade cleanly.
 
-The app ships with **no built-in region profile** and reads none from the environment: a
-project's region profiles are config-store documents (``examples/region_profiles/`` holds worked
-examples a person can create from the Region profiles screen), and the active one is the
-project's activation. The upgrade imports the environment's profile a 0.7.0 install ran
-(``OP_REGION_PROFILE_PATH``, ``OP_REGION_DETECTION_<FIELD>``) as the document
-``deployment-default``, activated in each project that had none
-(``src/services/settings_import/region_profile.py``).
-
-A deployment's own startup code can still add a profile with :func:`register_profile`; every
-registered profile is advertised and selectable by name, and the first one registered is the
-default of a project with no activation.
+The app ships with **no built-in region profile** and reads none from the environment or from
+code: a project's region profiles are config-store documents (``examples/region_profiles/``
+holds worked examples a person can create from the Region profiles screen), and the active one
+is the project's activation. The upgrade imports the environment's profile a 0.7.0 install ran
+(``OP_REGION_PROFILE_PATH``, ``OP_REGION_DETECTION_<FIELD>``) as a document of each project
+(``src/services/settings_import/profile_documents.py``).
 """
 
 from __future__ import annotations
@@ -32,23 +27,6 @@ logger = get_logger(__name__)
 
 if TYPE_CHECKING:
     from src.config import DetectionProfile
-
-_REGISTRY: dict[str, DetectionProfile] = {}
-_DEFAULT_NAME: str | None = None
-
-
-def register_profile(profile: DetectionProfile, *, default: bool = False) -> None:
-    """Register (or replace) a profile under its own ``name``.
-
-    The first profile ever registered becomes the default automatically;
-    pass ``default=True`` to make a later registration the default instead
-    (e.g. an operator explicitly re-pointing the default region type).
-    """
-    global _DEFAULT_NAME  # noqa: PLW0603 - module-level registry, mirrors CurationConfig's singleton pattern
-    _REGISTRY[profile.name] = profile
-    if default or _DEFAULT_NAME is None:
-        _DEFAULT_NAME = profile.name
-
 
 #: Profile keys removed from the schema; a stored or submitted document that
 #: still carries one is rejected with a message naming it, never silently
@@ -159,16 +137,9 @@ def _stored_profiles() -> dict[str, DetectionProfile]:
     return profiles
 
 
-def registered_profile_names() -> frozenset[str]:
-    """The names of the code-registered profiles (no stored profiles)."""
-    return frozenset(_REGISTRY)
-
-
 def get_profiles() -> dict[str, DetectionProfile]:
-    """Every registered profile, keyed by ``name`` -- code-registered
-    plus every stored profile in the bound project's config-store
-    snapshot."""
-    return {**_REGISTRY, **_stored_profiles()}
+    """Every stored profile in the bound project's config-store snapshot, keyed by ``name``."""
+    return _stored_profiles()
 
 
 def resolve_region_profile(profile_name: str | None) -> DetectionProfile | None:
@@ -179,66 +150,39 @@ def resolve_region_profile(profile_name: str | None) -> DetectionProfile | None:
 
 
 def get_active_region_profile() -> DetectionProfile | None:
-    """The deployment's active region profile.
+    """The bound project's active region profile, or ``None``.
 
-    The config store's activation wins when set:
-    ``'off'`` (explicit deactivation) returns ``None`` even if a
-    code-registered default exists; a ``(name, revision)`` activation
-    resolves against :func:`get_profiles` (code-registered or stored).
-    With no activation recorded at all, falls back to the code-registered
-    default, if any.
+    The config store's activation decides: ``'off'`` (explicit deactivation) and no activation
+    at all both return ``None``; a ``(name, revision)`` activation serves the body pinned at
+    activation time, so a later ``PUT`` of the document does not go live until a separate
+    activate call re-runs the for-activation checks. A pinned body that cannot be decoded or
+    is missing, and an activated document that no longer exists, fail closed to ``None``
+    (never to the current, possibly-draft document).
     """
     from src.services.config_store import get_config_store
 
     snapshot = get_config_store().current
     ref = snapshot.active_profile
-    if ref == 'off':
+    if ref is None or ref == 'off':
         return None
-    if ref is not None:
-        name, revision = ref
-        # serve the revision pinned at
-        # activation time, not whatever `<name>`'s current doc says now --
-        # a PUT after activation must not go live until a separate
-        # activate call re-runs the for-activation checks.
-        if (
-            snapshot is not None
-            and snapshot.active_profile_body is not None
-            and snapshot.active_profile_body.name == name
-        ):
-            try:
-                return region_profile_from_dict(
-                    {**snapshot.active_profile_body.body, 'name': name}, source=name
-                )
-            except (TypeError, ValueError) as exc:
-                logger.warning(
-                    'active_region_profile_pinned_body_invalid', name=name, error=str(exc)
-                )
-                # a decode failure on the
-                # pinned body must not fail open to the current
-                # (possibly-draft) doc below either.
-                return _REGISTRY.get(_DEFAULT_NAME) if _DEFAULT_NAME is not None else None
-        if revision is not None:
-            # N5 fix: the ref names a specific activated revision with no
-            # pinned copy (a genuine 404 in `_resolve_active_body`,
-            # distinct from "no revision to pin", which never reaches
-            # here). `get_profiles().get(name)` would otherwise silently
-            # serve the CURRENT, unvalidated stored profile under the
-            # active name -- the B1 failure class. Only reuse it when it
-            # genuinely IS that same revision; else fail closed to the
-            # registered default and log loudly.
-            stored_current = snapshot.profiles.get(name) if snapshot is not None else None
-            if stored_current is not None and stored_current.revision == revision:
-                profile = get_profiles().get(name)
-                if profile is not None:
-                    return profile
-            logger.error('active_region_profile_pinned_body_missing', name=name, revision=revision)
-            return _REGISTRY.get(_DEFAULT_NAME) if _DEFAULT_NAME is not None else None
-        profile = get_profiles().get(name)
-        if profile is not None:
-            return profile
-        # Activated id no longer exists (deleted stored profile) -- fall
-        # through to the registered default rather than silently going dark.
-    return _REGISTRY.get(_DEFAULT_NAME) if _DEFAULT_NAME is not None else None
+    name, revision = ref
+    pinned = snapshot.active_profile_body
+    if pinned is not None and pinned.name == name:
+        try:
+            return region_profile_from_dict({**pinned.body, 'name': name}, source=name)
+        except (TypeError, ValueError) as exc:
+            logger.warning('active_region_profile_pinned_body_invalid', name=name, error=str(exc))
+            return None
+    stored_current = snapshot.profiles.get(name)
+    if revision is not None:
+        # The ref names a specific activated revision with no pinned copy: serving the current,
+        # unvalidated stored profile under the active name would be the failure class the pin
+        # exists to prevent. Only reuse it when it genuinely is that same revision.
+        if stored_current is not None and stored_current.revision == revision:
+            return get_profiles().get(name)
+        logger.error('active_region_profile_pinned_body_missing', name=name, revision=revision)
+        return None
+    return get_profiles().get(name)
 
 
 async def confirmed_active_region_profile() -> DetectionProfile | None:
@@ -272,14 +216,6 @@ def region_profile_or_neutral() -> DetectionProfile:
     return active if active is not None else DetectionProfile(name='region')
 
 
-def _reset_registry_for_tests() -> None:
-    """Test-only escape hatch -- the module-level registry otherwise leaks
-    across test cases."""
-    global _DEFAULT_NAME  # noqa: PLW0603  # module-level cache set lazily
-    _REGISTRY.clear()
-    _DEFAULT_NAME = None
-
-
 __all__ = [
     'confirmed_active_region_profile',
     'get_active_region_profile',
@@ -287,6 +223,5 @@ __all__ = [
     'region_profile_from_dict',
     'region_profile_from_file',
     'region_profile_or_neutral',
-    'register_profile',
     'resolve_region_profile',
 ]

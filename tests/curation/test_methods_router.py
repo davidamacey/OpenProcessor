@@ -12,6 +12,7 @@ answered by a probe double (``field_coverage_fakes``); no search dependency is i
 from __future__ import annotations
 
 import pytest
+from _region_profile_fixture import register_profile, reset_registered_profiles
 from fastapi.testclient import TestClient
 from fixtures.project_features import serve_features
 
@@ -229,9 +230,8 @@ def test_detection_profile_axis_is_empty_by_default(app_client: _Client) -> None
     """Neutral default: with no region profile configured, nothing is
     advertised -- the built-in reference plate profile is selectable by
     name but no longer self-registers as the default."""
-    from src.services.detection import profile_registry
 
-    profile_registry._reset_registry_for_tests()
+    reset_registered_profiles()
     r = app_client.get('/curation/projects/default/methods')
     assert r.status_code == 200
     body = r.json()
@@ -261,19 +261,20 @@ def test_detection_profile_axis_advertises_the_selected_profile(
 
 def test_detection_profile_registry_supports_more_than_one_profile() -> None:
     """The mechanism itself must not be hardcoded to a single entry --
-    registering a second profile must surface both, with only the
-    explicitly-default one flagged."""
+    storing a second profile must surface both, with only the
+    active one flagged."""
     from src.config import DetectionProfile
     from src.services.detection import profile_registry
 
     saved = profile_registry.get_profiles()
-    saved_default = profile_registry._DEFAULT_NAME
+    active = profile_registry.get_active_region_profile()
+    saved_default = None if active is None else active.name
     try:
-        profile_registry._reset_registry_for_tests()
+        reset_registered_profiles()
         first = DetectionProfile(name='license_plate')
         second = DetectionProfile(name='shipping_label')
-        profile_registry.register_profile(first, default=True)
-        profile_registry.register_profile(second)
+        register_profile(first, default=True)
+        register_profile(second)
 
         from src.services.curation.axis_copy import detection_profile_strategies
 
@@ -287,9 +288,9 @@ def test_detection_profile_registry_supports_more_than_one_profile() -> None:
         assert entries['shipping_label']['default'] is False
         assert all(e['axis'] == 'detection_profile' for e in entries.values())
     finally:
-        profile_registry._reset_registry_for_tests()
+        reset_registered_profiles()
         for profile in saved.values():
-            profile_registry.register_profile(profile, default=profile.name == saved_default)
+            register_profile(profile, default=profile.name == saved_default)
 
 
 def test_prompt_pack_axis_advertises_the_resolved_pack(app_client: _Client) -> None:

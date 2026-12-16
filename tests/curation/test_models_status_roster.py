@@ -13,15 +13,16 @@ hardcoded id, so a different deployment gets its own roster for free.
 from __future__ import annotations
 
 import pytest
+from _region_profile_fixture import register_profile, reset_registered_profiles
 
 from src.services.detection import profile_registry
 
 
 @pytest.fixture(autouse=True)
 def _reset_profiles():
-    profile_registry._reset_registry_for_tests()
+    reset_registered_profiles()
     yield
-    profile_registry._reset_registry_for_tests()
+    reset_registered_profiles()
 
 
 def test_core_models_includes_primary_proposer(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -61,7 +62,7 @@ def test_core_models_includes_the_segmenter(
 
     active = profile_registry.get_active_region_profile()
     assert active is not None
-    profile_registry.register_profile(replace(active, segmenter_name='seg9'), default=True)
+    register_profile(replace(active, segmenter_name='seg9'), default=True)
     names = {name for name, *_ in models_mod._core_models()}
     assert 'seg9' in names
 
@@ -93,7 +94,7 @@ def test_core_models_roles_do_not_leak_code_identifiers(
 
     monkeypatch.setenv('OP_INGEST_PRIMARY_DETECTOR_MODEL', 'item_proposer_v9')
     monkeypatch.setenv('OP_INGEST_SECONDARY_DETECTOR_MODEL', 'secondary_classifier_x1')
-    profile_registry._reset_registry_for_tests()
+    reset_registered_profiles()
 
     entries = models_mod._core_models()
     assert entries, 'expected a non-empty roster to actually exercise this check'

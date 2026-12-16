@@ -22,7 +22,6 @@ src/services/curation/config_test_limits.py (module container)	1	per-process cou
 src/services/curation/eval_datasets.py (module container)	1	per-process cache keyed by the dataset revision tuple
 src/services/curation/ingest_gpu_decode.py (module container)	1	per-process memo of a capability probe for this process GPU context
 src/services/curation/reprocess_images.py (create_task)	2	tasks owned by one running reprocess job and awaited before it returns (read-ahead and in-flight set)
-src/services/detection/profile_registry.py (module container)	1	per-process copy of the detection profiles resolved from env at first use; env is identical for every process of a deployment
 src/services/detection/segmenter_latency.py (module container)	1	per-process moving average of segmenter latency used only to size local waits
 src/services/embedding_spaces/resolve.py (module container)	2	per-process cache of resolved spaces, invalidated by the polled space epoch
 src/services/engine_inference.py (module container)	1	per-process memo of a model's input size and max batch, re-read from Triton after 30 s; a model promoted at another size or batch limit is picked up by every worker within that time, so it is never the truth

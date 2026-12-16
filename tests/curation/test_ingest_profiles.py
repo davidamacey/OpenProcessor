@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any, cast
 import numpy as np
 import pytest
 import structlog.testing
+from _region_profile_fixture import register_profile, reset_registered_profiles
 
 from src.config import DetectionProfile
 from src.config.ingest_profiles import ingest_primary_profile, ingest_secondary_profile
@@ -39,9 +40,9 @@ def clean_env(monkeypatch: pytest.MonkeyPatch) -> Iterator[pytest.MonkeyPatch]:
     for key in list(os.environ):
         if key.startswith(('OP_INGEST_', 'OP_DETECTION_')):
             monkeypatch.delenv(key)
-    profile_registry._reset_registry_for_tests()
+    reset_registered_profiles()
     yield monkeypatch
-    profile_registry._reset_registry_for_tests()
+    reset_registered_profiles()
 
 
 def test_primary_profile_reads_ingest_primary_namespace(clean_env: pytest.MonkeyPatch) -> None:
@@ -75,7 +76,7 @@ def test_secondary_profile_from_ingest_secondary_namespace(clean_env: pytest.Mon
 
 def test_ingest_and_region_profiles_are_independent(clean_env: pytest.MonkeyPatch) -> None:
     clean_env.setenv('OP_INGEST_PRIMARY_DETECTOR_MODEL', 'item_proposer')
-    profile_registry.register_profile(
+    register_profile(
         DetectionProfile(name='region', detector_model='region_detector_test'), default=True
     )
     region = profile_registry.get_active_region_profile()

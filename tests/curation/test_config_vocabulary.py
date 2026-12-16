@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from _curation_app import shared_curation_app
 from _detector_repo import write_detector
+from _region_profile_fixture import reset_registered_profiles
 from fastapi.testclient import TestClient
 
 from src.routers.curation.config_vocabulary import CHOICE_SOURCES
@@ -19,16 +20,15 @@ if TYPE_CHECKING:
 @pytest.fixture(autouse=True)
 def _reset_caches():
     from src.services.config_store.store import reset_config_stores
-    from src.services.detection import profile_registry
 
     reset_config_stores()
     from _curation_app import mark_config_store_loaded
 
     mark_config_store_loaded()
-    profile_registry._reset_registry_for_tests()
+    reset_registered_profiles()
     yield
     reset_config_stores()
-    profile_registry._reset_registry_for_tests()
+    reset_registered_profiles()
 
 
 @pytest.fixture

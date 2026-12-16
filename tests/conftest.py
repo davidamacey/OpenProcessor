@@ -643,8 +643,8 @@ def reference_region_profile() -> Iterator[None]:
 
     The neutral default has no region profile, so the detection worker's
     cascade refuses to run. Tests that exercise the cascade opt in to the
-    example profile the way a deployment's startup code does (``register_profile``);
-    the environment names no profile. No profile ships built in.
+    example profile as a stored, active document of the project; the environment names
+    no profile. No profile ships built in.
 
     The example now ships the plate detector and reads each plate with the
     reader pair; the cascade tests drive scripted doubles of one detector and
@@ -656,30 +656,16 @@ def reference_region_profile() -> Iterator[None]:
     class names. The example's own shape (detector, pair, vehicle scope) is
     pinned by ``tests/curation/test_plate_example_profile.py``.
     """
-    from dataclasses import replace
-
     from _region_profile_fixture import (
-        EXAMPLE_LICENSE_PLATE_PROFILE,
-        REFERENCE_REGION_DETECTOR_MODEL,
+        REFERENCE_REGION_PROFILE,
+        register_profile,
+        reset_registered_profiles,
     )
 
-    from src.services.detection import profile_registry
-
-    profile_registry._reset_registry_for_tests()
-    profile_registry.register_profile(
-        replace(
-            EXAMPLE_LICENSE_PLATE_PROFILE,
-            parent_classes=frozenset(),
-            detector_model=REFERENCE_REGION_DETECTOR_MODEL,
-            text_reader='both',
-            text_recognizer='ocr',
-            text_line_reader_model='',
-            text_line_reader_version='',
-        ),
-        default=True,
-    )
+    reset_registered_profiles()
+    register_profile(REFERENCE_REGION_PROFILE, default=True)
     yield
-    profile_registry._reset_registry_for_tests()
+    reset_registered_profiles()
 
 
 @pytest.fixture

@@ -26,11 +26,13 @@ def ready_state(monkeypatch):
 
 @pytest.fixture
 def multi_default_registry():
+    from _region_profile_fixture import register_profile, reset_registered_profiles
+
     from src.config import DetectionProfile
     from src.services.detection import profile_registry
 
-    profile_registry._reset_registry_for_tests()
-    profile_registry.register_profile(
+    reset_registered_profiles()
+    register_profile(
         DetectionProfile(
             name='multi',
             detector_model='wheel_detector',
@@ -39,7 +41,7 @@ def multi_default_registry():
         ),
         default=True,
     )
-    profile_registry.register_profile(
+    register_profile(
         DetectionProfile(
             name='base',
             detector_model='wheel_detector',
@@ -48,4 +50,4 @@ def multi_default_registry():
         )
     )
     yield profile_registry
-    profile_registry._reset_registry_for_tests()
+    reset_registered_profiles()

@@ -65,8 +65,8 @@ async def test_bulk_write_stamps_region_profile_and_pack(monkeypatch: pytest.Mon
     assert active_profile is not None
     params = _region_stage_params(record)
     assert params['profile'] == active_profile.name
-    # env-registered (never activated through the store) -- no revision.
-    assert params['revision'] is None
+    # a stored profile, activated at its first revision
+    assert params['revision'] == 1
     assert params['pack']
     # The result row points at this analyser.
     assert record.writes[0].result['analyser_id'] in record.analysers

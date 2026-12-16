@@ -16,6 +16,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from _fake_project_registry import install_static_project_registry
+from _region_profile_fixture import register_profile
 
 from curation.derived_boundary import patch_derived_boundary
 from curation.record_stand_in import RecordStandIn
@@ -30,7 +31,6 @@ from curation.vlm_opt_in import project_opts_in_to_env_vlm
 from scripts.curation.worker import runner as runner_mod
 from scripts.curation.worker.__main__ import parse_args
 from src.services.detection.cascade_detect.candidate import RegionCandidate
-from src.services.detection.profile_registry import register_profile
 from src.services.detection.region_text import OcrLine
 from src.services.labeling.region_overlay import VlmBoxVerdict
 from src.services.labeling.vlm_models import VlmCombinedReply
@@ -279,3 +279,25 @@ class TestBothReaders:
         mocks['ocr'].read_region_lines.assert_not_awaited()
         (box,) = record.writes[0].boxes
         assert [t['reader'] for t in box['texts']] == ['vlm']
+
+
+class TestItemTextIsAProfileField:
+    """Whether the item's own text is read and stored is a field of the active region profile (plan 25 card E9a), the
+    value the upgrade imports from ``OP_ITEM_TEXT_ENABLED``; the worker holds no deployment-wide switch."""
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(('enabled', 'reads'), [(True, True), (False, False)])
+    async def test_the_item_text_read_follows_the_active_profile(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, enabled: bool, reads: bool
+    ) -> None:
+        record = RecordStandIn({'c1': _item()})
+        mocks = await _drive(
+            tmp_path,
+            monkeypatch,
+            record=record,
+            primary=BOX,
+            segmenter=None,
+            vlm_url='',
+            profile_overrides={'item_text_enabled': enabled},
+        )
+        assert (mocks['ocr'].read_lines.await_count > 0) is reads

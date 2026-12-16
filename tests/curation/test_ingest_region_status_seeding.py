@@ -6,6 +6,7 @@ from typing import Any
 
 import pytest
 from _content_fake import offline_file
+from _region_profile_fixture import reset_registered_profiles
 
 from curation.ingest_fakes import _jpeg_bytes, _make_service
 
@@ -21,11 +22,10 @@ pytestmark = pytest.mark.usefixtures('offline_photos')
 @pytest.fixture
 def neutral_region_profile(monkeypatch: pytest.MonkeyPatch) -> Any:
     """No region profile configured (the OSS neutral default)."""
-    from src.services.detection import profile_registry
 
-    profile_registry._reset_registry_for_tests()
+    reset_registered_profiles()
     yield
-    profile_registry._reset_registry_for_tests()
+    reset_registered_profiles()
 
 
 class TestRegionStatusSeeding:

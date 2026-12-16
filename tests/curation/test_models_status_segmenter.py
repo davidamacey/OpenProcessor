@@ -19,8 +19,7 @@ from __future__ import annotations
 
 import httpx
 import pytest
-
-from src.services.detection import profile_registry
+from _region_profile_fixture import reset_registered_profiles
 
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.usefixtures('no_other_projects')]
@@ -28,9 +27,9 @@ pytestmark = [pytest.mark.asyncio, pytest.mark.usefixtures('no_other_projects')]
 
 @pytest.fixture(autouse=True)
 def _reset_profiles():
-    profile_registry._reset_registry_for_tests()
+    reset_registered_profiles()
     yield
-    profile_registry._reset_registry_for_tests()
+    reset_registered_profiles()
 
 
 def _patch_async_client(monkeypatch: pytest.MonkeyPatch, models_mod, handler) -> None:

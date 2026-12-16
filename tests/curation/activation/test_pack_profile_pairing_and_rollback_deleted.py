@@ -191,7 +191,6 @@ def test_rollback_refreshes_stale_snapshot_before_gating(app_client, ready_state
     process's snapshot is stale and older than the TTL). Rolling back to
     the stripped pack must see 'multi' and 422."""
     from src.services.config_store import get_config_store
-    from src.services.config_store.activation_apply import registered_for
     from src.services.config_store.documents import activate
 
     c = app_client
@@ -205,9 +204,8 @@ def test_rollback_refreshes_stale_snapshot_before_gating(app_client, ready_state
         activate(
             axis='detection_profile',
             name='multi',
-            revision=None,
+            revision=1,
             expected_active=exp,
-            registered=registered_for('detection_profile', 'multi'),
         )
     )
     # Age the snapshot past the 1 s TTL without refreshing it.

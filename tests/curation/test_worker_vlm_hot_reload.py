@@ -13,6 +13,7 @@ from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from _region_profile_fixture import REFERENCE_REGION_PROFILE
 
 from curation.conftest import good_probe
 from scripts.curation.worker.bulk_writer import _bulk_update
@@ -102,7 +103,7 @@ class Worker:
         self.stores: dict[str, Any] = {}
         self.built: list[tuple[str, str]] = []  # (endpoint ref, model) per build
         self.detector = MagicMock()
-        self.profile = profile_registry.get_active_region_profile()
+        self.profile = REFERENCE_REGION_PROFILE
         self.pack = resolve_prompt_pack()
 
     def _build_vlm(self, endpoint: Any, _pack: Any) -> Any:

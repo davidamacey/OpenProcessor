@@ -10,6 +10,7 @@ from __future__ import annotations
 from dataclasses import replace
 
 import pytest
+from _region_profile_fixture import reset_registered_profiles
 from fastapi import HTTPException
 
 from src.routers.curation._common import _require_region_profile_dep
@@ -18,7 +19,6 @@ from src.services.config_store.snapshot import _EMPTY_SNAPSHOT, ConfigSnapshot, 
 from src.services.config_store.store import ConfigStore
 from src.services.curation.assist.models import AssistRunRequest
 from src.services.curation.autolabel.run_vlm import RunVlm
-from src.services.detection import profile_registry
 from tests._fake_args import fake_as
 
 
@@ -70,7 +70,7 @@ def db(monkeypatch: pytest.MonkeyPatch) -> _Db:
 
     monkeypatch.setattr(ConfigStore, '_epoch', epoch)
     monkeypatch.setattr(ConfigStore, '_load', load)
-    profile_registry._reset_registry_for_tests()
+    reset_registered_profiles()
     return shared
 
 

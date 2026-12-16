@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import replace
-from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from unittest.mock import AsyncMock, MagicMock
 
@@ -21,6 +20,8 @@ from _fake_project_registry import install_static_project_registry
 from _region_profile_fixture import (
     EXAMPLE_LICENSE_PLATE_PROFILE as REFERENCE_LICENSE_PLATE_PROFILE,
     REFERENCE_REGION_DETECTOR_MODEL,
+    register_profile,
+    reset_registered_profiles,
 )
 
 from curation.record_stand_in import RecordStandIn
@@ -36,14 +37,15 @@ from src.services.detection import profile_registry
 if TYPE_CHECKING:
     import argparse
     from collections.abc import Iterator
+    from pathlib import Path
 
 
 @pytest.fixture
 def region_env(monkeypatch: pytest.MonkeyPatch) -> Iterator[pytest.MonkeyPatch]:
     """A clean profile registry for each test."""
-    profile_registry._reset_registry_for_tests()
+    reset_registered_profiles()
     yield monkeypatch
-    profile_registry._reset_registry_for_tests()
+    reset_registered_profiles()
 
 
 # =============================================================================
@@ -61,31 +63,6 @@ def test_unconfigured_default_is_neutral(region_env: pytest.MonkeyPatch) -> None
     assert profile_registry.get_profiles() == {}
 
 
-def test_importing_cascade_detect_registers_nothing_by_default(
-    region_env: pytest.MonkeyPatch,
-) -> None:
-    """The reference plate profile used to self-register as the default on
-    import; it must now stay an unregistered, selectable example."""
-    import os
-    import subprocess  # nosec B404 - this repo's interpreter on a fixed snippet
-    import sys
-
-    snippet = (
-        'import src.services.detection.cascade_detect\n'
-        'from src.services.detection import profile_registry as r\n'
-        'print(sorted(r._REGISTRY), r._DEFAULT_NAME)\n'
-    )
-    out = subprocess.run(  # nosec B603
-        [sys.executable, '-c', snippet],
-        cwd=Path(__file__).resolve().parents[2],
-        env=dict(os.environ),
-        capture_output=True,
-        text=True,
-        check=True,
-    )
-    assert out.stdout.strip().splitlines()[-1] == '[] None'
-
-
 def test_region_profile_or_neutral_has_no_detector(region_env: pytest.MonkeyPatch) -> None:
     neutral = profile_registry.region_profile_or_neutral()
     assert neutral.name == 'region'
@@ -95,14 +72,14 @@ def test_region_profile_or_neutral_has_no_detector(region_env: pytest.MonkeyPatc
 
 
 def _register(name: str = 'shipping_label', **fields: Any) -> DetectionProfile:
-    """Register a profile the way a deployment's startup code does, as the default."""
+    """Store a profile as a project's document and activate it."""
     profile = replace(DetectionProfile(name=name), **fields)
-    profile_registry.register_profile(profile, default=True)
+    register_profile(profile, default=True)
     return profile
 
 
-def test_a_registered_reference_profile_is_the_active_one(region_env: pytest.MonkeyPatch) -> None:
-    profile_registry.register_profile(REFERENCE_LICENSE_PLATE_PROFILE)
+def test_a_stored_reference_profile_is_the_active_one(region_env: pytest.MonkeyPatch) -> None:
+    register_profile(REFERENCE_LICENSE_PLATE_PROFILE, default=True)
     active = profile_registry.get_active_region_profile()
     assert active == REFERENCE_LICENSE_PLATE_PROFILE
     assert active is not None

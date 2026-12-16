@@ -4,8 +4,9 @@ goes live under a multi-region profile, whichever route or order writes them."""
 from __future__ import annotations
 
 import pytest
+from _region_profile_fixture import register_profile, reset_registered_profiles
 
-from curation.activation.constants import PREFIX, SETTINGS, pack_body, stripped_pack_body
+from curation.activation.constants import PREFIX, RP, SETTINGS, pack_body, stripped_pack_body
 from src.services.labeling.vlm_prompts import GENERIC_ITEM_PACK
 
 
@@ -14,15 +15,14 @@ pytestmark = pytest.mark.usefixtures('vlm_env_active')
 
 def test_settings_two_axes_failure_does_not_commit_first_axis(app_client, monkeypatch):
     from src.config import DetectionProfile
-    from src.services.detection import profile_registry
     from src.services.models.model_control import ModelControlService
 
     async def _repo():
         return []  # detector not READY -> profile gate fails
 
     monkeypatch.setattr(ModelControlService, 'get_repository_index', lambda _s: _repo())
-    profile_registry._reset_registry_for_tests()
-    profile_registry.register_profile(
+    reset_registered_profiles()
+    register_profile(
         DetectionProfile(name='wheel', detector_model='wheel_detector', text_reader='none'),
         default=True,
     )
@@ -38,7 +38,7 @@ def test_settings_two_axes_failure_does_not_commit_first_axis(app_client, monkey
             'PUT /settings 422d but committed the prompt_pack activation'
         )
     finally:
-        profile_registry._reset_registry_for_tests()
+        reset_registered_profiles()
 
 
 @pytest.mark.parametrize('order', ['pack_first', 'profile_first'])
@@ -52,6 +52,7 @@ def test_two_axis_put_cannot_pair_stripped_pack_with_multi_profile(
     assert c.post(PREFIX, json={'name': 'good', 'body': pack_body('GOOD')}).status_code == 201
     assert c.post(PREFIX, json={'name': 'single', 'body': stripped_pack_body()}).status_code == 201
     assert c.post(f'{PREFIX}/good/activate', json={'expected_active': None}).status_code == 200
+    assert c.post(f'{RP}/base/activate', json={'expected_active': None}).status_code == 200
 
     # Controls: each half of the pair is refused on its own once the other is live.
     defaults = (

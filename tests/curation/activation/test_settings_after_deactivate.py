@@ -4,6 +4,7 @@ including from a process whose store is cold."""
 from __future__ import annotations
 
 import pytest
+from _region_profile_fixture import register_profile, reset_registered_profiles
 
 from curation.activation.constants import PREFIX, RP, SETTINGS, pack_body
 
@@ -14,15 +15,14 @@ pytestmark = pytest.mark.usefixtures('vlm_env_active')
 @pytest.mark.parametrize('axis', ['prompt_pack', 'detection_profile'])
 def test_settings_reactivate_after_off(app_client, monkeypatch, axis):
     from src.config import DetectionProfile
-    from src.services.detection import profile_registry
     from src.services.models.model_control import ModelControlService
 
     async def _repo():
         return [{'name': 'wheel_detector', 'state': 'READY', 'version': '1'}]
 
     monkeypatch.setattr(ModelControlService, 'get_repository_index', lambda _s: _repo())
-    profile_registry._reset_registry_for_tests()
-    profile_registry.register_profile(
+    reset_registered_profiles()
+    register_profile(
         DetectionProfile(name='wheel', detector_model='wheel_detector', text_reader='none'),
         default=True,
     )
@@ -36,7 +36,7 @@ def test_settings_reactivate_after_off(app_client, monkeypatch, axis):
         print(axis, r1.status_code, r2.status_code, r3.status_code, r3.text[:120])
         assert (r1.status_code, r2.status_code, r3.status_code) == (200, 200, 200)
     finally:
-        profile_registry._reset_registry_for_tests()
+        reset_registered_profiles()
 
 
 def test_activate_route_after_deactivate_with_served_active(app_client):
@@ -71,7 +71,7 @@ def test_settings_switch_target_through_none(app_client, ready_state, registry, 
 def test_settings_after_deactivate_route(app_client, ready_state, registry):
     c = app_client
     assert c.post(f'{RP}/base/activate', json={'expected_active': None}).status_code == 200
-    d = c.post(f'{RP}/deactivate', json={'expected_active': {'name': 'base', 'revision': None}})
+    d = c.post(f'{RP}/deactivate', json={'expected_active': {'name': 'base', 'revision': 1}})
     assert d.status_code == 200, d.text
     r = c.put(SETTINGS, json={'defaults': {'detection_profile': 'other'}})
     print('after /deactivate ->', r.status_code, r.text[:160])

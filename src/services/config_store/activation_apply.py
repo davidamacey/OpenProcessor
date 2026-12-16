@@ -54,8 +54,8 @@ async def _pinned_body(
 
 
 def registered_for(axis: ConfigAxis, name: str) -> Registered | None:
-    """The body of a built-in or file pack, or an env or registered profile, named ``name``;
-    ``None`` for a name that is not one of those (a stored or unknown name)."""
+    """The body of a built-in or file pack named ``name``; ``None`` for a name that is not one of
+    those (a stored or unknown name, or any region profile: they are all stored documents)."""
     from src.services.config_store.documents import Registered
 
     if axis == 'prompt_pack':
@@ -64,12 +64,6 @@ def registered_for(axis: ConfigAxis, name: str) -> Registered | None:
         pack = build_pack(name)
         if pack is not None and pack.source in ('builtin', 'file'):
             return Registered(pack.body, pack.description)
-    elif axis == 'detection_profile':
-        from src.services.config_store.profiles import build_record as build_profile
-
-        profile = build_profile(name)
-        if profile is not None and profile.source in ('env', 'registered'):
-            return Registered(profile.body, profile.description)
     return None
 
 

@@ -66056,8 +66056,6 @@
             "anyOf": [
               {
                 "enum": [
-                  "env",
-                  "registered",
                   "stored",
                   "template"
                 ],
@@ -66194,8 +66192,6 @@
           },
           "source": {
             "enum": [
-              "env",
-              "registered",
               "stored",
               "template"
             ],
@@ -66706,8 +66702,6 @@
           },
           "source": {
             "enum": [
-              "env",
-              "registered",
               "stored",
               "template"
             ],

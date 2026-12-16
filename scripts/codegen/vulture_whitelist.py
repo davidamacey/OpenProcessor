@@ -75,7 +75,6 @@ _.registry_snapshot_path  # serialised to the wire or the job file by asdict/mod
 _.ocr_error  # serialised to the wire or the job file by asdict/model_dump
 
 # non-test reason to exist (state reset, a contract table the plan requires), so it stays.
-_._reset_registry_for_tests  # src/services/detection/profile_registry.py; called by tests/conftest.py and the profile-registry tests to clear the registry
 _.set_project_registry  # src/services/projects/registry.py; called by tests/conftest.py and the project tests to install the registry they need
 _.CHOICE_SOURCES  # src/routers/curation/config_vocabulary.py; read by tests/curation/test_config_vocabulary.py (contract check against the vocabulary)
 _.ALL_STEPS  # src/services/curation/next_steps.py; enumerated by tests/curation/test_next_steps_paths.py so a new builder must be covered
@@ -177,4 +176,3 @@ _.methods.ahc_cuts  # scripts/research/fine_grained/methods.py; research harness
 _.score.recall_at  # scripts/research/multilingual/score.py; research harness, kept whole (owner decision); tests/research_scripts/test_multilingual.py pins it
 _.user_groups.groups_of_stmt  # src/db/repos/user_groups.py; the groups-of-a-person subquery the members policy runs; tests/db/test_sharing_plans.py pins the index it reads
 _.frame_engine_branch_status.encode_branch_status  # src/domain/frame_engine_branch_status.py; the encoder of the branch-status text the engine sends; the engine fakes (tests/curation/engine_fakes.py) and the wire and native contract tests build the text with it
-_.register_profile  # src/services/detection/profile_registry.py; a deployment's own startup code registers its region profiles (plan 25 card E9a keeps the registry); the profile tests register theirs

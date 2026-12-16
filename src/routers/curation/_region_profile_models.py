@@ -11,7 +11,7 @@ from src.services.curation.region_impact import ActivationImpact
 from src.utils.class_names import confine_labels_path
 
 
-ProfileSourceWire = Literal['env', 'registered', 'stored', 'template']
+ProfileSourceWire = Literal['stored', 'template']
 
 FieldType = Literal[
     'string',
