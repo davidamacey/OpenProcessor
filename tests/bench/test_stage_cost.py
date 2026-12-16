@@ -263,13 +263,23 @@ def test_run_keeps_a_row_per_block_and_marks_a_cell_served_other_stages_invalid(
 
     monkeypatch.setattr(op_cmp, 'timed_block', fake_block)
     out = tmp_path / 'out'
-    argv = ['run', '--pass', 'attribution', '--cells', 'off-faces', '--out-dir', str(out)]
+    argv = [
+        'run',
+        '--pass',
+        'attribution',
+        '--cells',
+        'off-faces',
+        '--round',
+        'k1',
+        '--out-dir',
+        str(out),
+    ]
     assert stage_cost.main([*argv, *_common(tmp_path)]) == 0
     kept = [json.loads(x) for x in (out / 'cells.jsonl').read_text().splitlines()]
     assert [(k['cell'], k['pass'], k['row']['status']) for k in kept] == [
         ('off-faces', 'attribution', 'complete')
     ]
-    assert kept[0]['row']['run_tag'] == 'sc-off-faces-attr-r1'
+    assert kept[0]['row']['run_tag'] == 'sc-off-faces-attr-r1-k1'
 
     monkeypatch.setattr(
         op_cmp,
@@ -285,3 +295,12 @@ def test_run_refuses_an_unknown_cell(tmp_path: Path) -> None:
     argv = ['run', '--pass', 'throughput', '--cells', 'off-everything', '--out-dir', str(tmp_path)]
     with pytest.raises(SystemExit, match='unknown cell'):
         stage_cost.main([*argv, *_common(tmp_path)])
+
+
+def test_run_tags_carry_the_round_so_a_second_round_never_meets_a_retired_slug() -> None:
+    first = stage_cost.run_tag('full', 'attribution', 1, 'a1')
+    again = stage_cost.run_tag('full', 'attribution', 1, 'b2')
+    assert first != again
+    assert first.endswith('a1')
+    slug = op_cmp.project_slug(None, 'coco', first)
+    assert slug != op_cmp.project_slug(None, 'coco', again)
