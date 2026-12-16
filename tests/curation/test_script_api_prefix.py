@@ -117,7 +117,7 @@ async def test_vlm_worker_uses_configured_prefix() -> None:
 
 @pytest.mark.unbound
 @pytest.mark.asyncio
-@pytest.mark.usefixtures('reference_region_profile')
+@pytest.mark.usefixtures('beta_bound', 'reference_region_profile')
 async def test_worker_event_publisher_posts_to_the_bound_project(
     monkeypatch: pytest.MonkeyPatch, beta_bound: Any
 ) -> None:
