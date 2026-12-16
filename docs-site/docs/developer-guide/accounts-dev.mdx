@@ -21,7 +21,7 @@ to. A route nobody classified is closed (401 `not_signed_in`). Handlers read the
 | Credential | Made by | Stored as |
 |---|---|---|
 | Session | Password, passkey or OIDC sign-in, or a one-time setup link (`AuthMethod` in `src/domain/access.py`) | 32 random bytes in the cookie, SHA-256 in `user_sessions.token_sha256`; idle expiry 14 days (moved at most every 5 minutes), absolute 90 days (`services/accounts/sessions.py`); a step-up, a role change or a sign-in with a session cookie issues a new token and revokes the old one |
-| Password | `services/accounts/passwords.py` | Argon2id (argon2-cffi defaults, RFC 9106 low-memory profile); NIST 800-63B-4 policy (`OP_PASSWORD_MIN_LENGTH`, 8 by default, 15 on a public install; optional blocklist `src/domain/common_passwords.txt`); every hash runs through one limiter of concurrent hashes (`hash_limiter.py`) |
+| Password | `services/accounts/passwords.py` | Argon2id (argon2-cffi defaults, RFC 9106 low-memory profile); NIST 800-63B-4 policy (the shortest length is a server setting, 8 by default, 15 on a public install; optional blocklist `src/domain/common_passwords.txt`); every hash runs through one limiter of concurrent hashes (`hash_limiter.py`) |
 | Passkey | `services/accounts/passkeys.py`, `passkeys` table | WebAuthn credentials |
 | OIDC | `services/accounts/oidc.py`, `oidc_provider.py`, `auth_flows` | State, nonce, PKCE verifier kept server side; a browser secret in the cookie `__Host-op_flow` binds the flow to the browser (RFC 9700 4.7) |
 | API key | `services/accounts/api_keys.py` | `op_<prefix>_<secret>`, only a hash kept; scopes from `SCOPES`: `library.read`, `library.write`, `upload`, `curation.read`, `curation.write`, `inference`, `admin`, `events.publish` (services only) |

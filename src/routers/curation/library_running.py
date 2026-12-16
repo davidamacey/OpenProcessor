@@ -18,6 +18,7 @@ from fastapi import Depends, HTTPException, Query
 from src.config.project_context import current_project_id
 from src.core.db_session import DbSessionDep
 from src.core.job_start_key import JobStartKey
+from src.core.sign_in_settings import SignInLoaded
 from src.routers.curation._common import router
 from src.schemas.curation.config_common import JobRefWire
 from src.schemas.curation.library_running import (
@@ -60,10 +61,10 @@ async def refresh_library_statistics(
 
 
 @router.get('/library/outbound', response_model=Outbound, tags=[TAG], dependencies=LIBRARY)
-async def get_library_outbound(session: DbSessionDep) -> Outbound:
+async def get_library_outbound(session: DbSessionDep, loaded: SignInLoaded) -> Outbound:
     """Every place the product can send data off this host with its state now (on, off or not set up), what is
     sent, the setting and where to change it. Derived from the real settings; nothing here is kept by hand."""
-    return await outbound.read_outbound(session, current_project_id())
+    return await outbound.read_outbound(session, current_project_id(), loaded.sign_in)
 
 
 @router.get('/library/health_report', response_model=HealthReport, tags=[TAG], dependencies=LIBRARY)

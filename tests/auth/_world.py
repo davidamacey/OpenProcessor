@@ -23,6 +23,8 @@ from limits.aio.storage import MemoryStorage
 from src.db.repos import accounts, audit_events
 from src.domain.account_records import KeyRecord, SessionRecord, SetupLink, UserRecord
 from src.services.accounts import audit, credentials, rate_limits, setup_links, sign_in
+from src.services.server_settings import store
+from src.services.server_settings.model import ServerSettings, UnreadableServerSettingsError
 
 
 if TYPE_CHECKING:
@@ -46,6 +48,18 @@ class World:
     flows: list[dict[str, Any]] = field(default_factory=list)
     audit: list[dict[str, Any]] = field(default_factory=list)
     touches: int = 0
+    server_settings: dict[str, Any] = field(default_factory=dict)
+    """The stored server settings document (sparse: a section nobody saved is absent)."""
+    settings_revision: int = 1
+    settings_unreadable: bool = False
+
+    def sign_in_is(self, **fields: Any) -> None:
+        """Save these fields of the ``sign_in`` section, as an administrator's change would (a new revision)."""
+        self.server_settings = {
+            **self.server_settings,
+            'sign_in': {**self.server_settings.get('sign_in', {}), **fields},
+        }
+        self.settings_revision += 1
 
     def add_user(self, **changes: Any) -> UserRecord:
         key = len(self.users) + 1
@@ -106,6 +120,17 @@ def install(world: World, monkeypatch: pytest.MonkeyPatch) -> None:
 
     for module in (credentials, audit, sign_in, setup_links):
         monkeypatch.setattr(module, 'credential_tx', tx)
+
+    async def current_sign_in() -> store.SignInRead:
+        if world.settings_unreadable:
+            raise UnreadableServerSettingsError(
+                'the stored server settings do not validate (sign_in)'
+            )
+        return store.SignInRead(
+            ServerSettings.sign_in_from_document(world.server_settings), world.settings_revision
+        )
+
+    monkeypatch.setattr(store, 'current_sign_in', current_sign_in)
 
     def patch(name: str, function: Any) -> None:
         monkeypatch.setattr(accounts, name, function)

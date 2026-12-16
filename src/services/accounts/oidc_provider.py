@@ -81,6 +81,9 @@ class ProviderConfig:
     client_id: str
     client_secret: str
     scopes: tuple[str, ...]
+    settings_revision: int
+    """The revision of the server settings this was built from: the cache below keys on it. Required: a default
+    would equal the revision of "no row" and a caller that forgot it would share that cache slot."""
     allow_http: bool = False
 
 
@@ -104,13 +107,23 @@ class _Entry:
     keys_at: float = 0.0
 
 
-_CACHE: Final[dict[str, _Entry]] = {}
-"""Per issuer, in this process: the document for an hour and the key set for an hour."""
+_CACHE: Final[dict[tuple[int, str], _Entry]] = {}
+"""Per settings revision and issuer, in this process: the document for an hour and the key set for an hour. A
+changed setting is a new revision, so an old document, key set or the rules it was checked under (``allow_http``)
+are never used after a change, and the entries of older revisions are dropped."""
 _clock = time.monotonic
 
 
+def _entry(config: ProviderConfig) -> _Entry:
+    key = (config.settings_revision, config.issuer)
+    if key not in _CACHE:
+        _CACHE.clear()
+        _CACHE[key] = _Entry()
+    return _CACHE[key]
+
+
 def clear_cache() -> None:
-    """Forget every document and key set (a test, or a changed issuer)."""
+    """Forget every document and key set (tests only: a changed setting is a new revision and so a new entry)."""
     _CACHE.clear()
 
 
@@ -208,7 +221,7 @@ def _metadata_from(document: dict[str, Any], config: ProviderConfig) -> Metadata
 
 
 async def _metadata(client: AsyncOAuth2Client, config: ProviderConfig) -> Metadata:
-    entry = _CACHE.setdefault(config.issuer, _Entry())
+    entry = _entry(config)
     if entry.metadata is not None and _clock() - entry.metadata_at < METADATA_TTL:
         return entry.metadata
     url = config.issuer.rstrip('/') + '/.well-known/openid-configuration'
@@ -222,7 +235,7 @@ async def _metadata(client: AsyncOAuth2Client, config: ProviderConfig) -> Metada
 async def _key_set(
     client: AsyncOAuth2Client, config: ProviderConfig, metadata: Metadata, *, refetch: bool
 ) -> KeySet:
-    entry = _CACHE.setdefault(config.issuer, _Entry())
+    entry = _entry(config)
     age = _clock() - entry.keys_at
     if entry.keys is not None and not refetch and age < KEYS_TTL:
         return entry.keys
@@ -307,6 +320,21 @@ async def authorization_url(
                 return str(url)
     except (httpx2.HTTPError, TimeoutError, ValueError, JoseError) as exc:
         raise _failed('authorization', exc) from None
+
+
+async def verify_discovery(config: ProviderConfig) -> None:
+    """One fresh, bounded fetch of the provider's discovery document (never from the cache): the issuer is
+    reachable under the transport rule and the document names every endpoint this server uses.
+    :class:`ProviderError` when it does not hold; the answer is not kept."""
+    url = config.issuer.rstrip('/') + '/.well-known/openid-configuration'
+    if not transport_allowed(url, allow_http=config.allow_http):
+        raise ProviderError('issuer is not https')
+    try:
+        with anyio.fail_after(TOTAL_TIMEOUT):
+            async with _client(config) as client:
+                _metadata_from(await _get_json(client, url), config)
+    except (httpx2.HTTPError, TimeoutError, ValueError, JoseError) as exc:
+        raise _failed('discovery', exc) from None
 
 
 def _failed(step: str, exc: Exception) -> ProviderError:

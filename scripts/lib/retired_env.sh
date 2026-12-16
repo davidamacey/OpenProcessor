@@ -112,6 +112,17 @@ RETIRED_STRIPPED_ENV=(
 # into the database after the migrations (python -m src.services.settings_import), and removes the line from .env.
 # A card that moves a setting adds its names here; src/config/retired_env.py then refuses the name.
 RETIRED_MOVED_ENV=(
+    "OP_PASSWORD_SIGN_IN|Settings > Server settings > Sign-in"
+    "OP_PASSWORD_MIN_LENGTH|Settings > Server settings > Sign-in"
+    "OP_OIDC_ISSUER|Settings > Server settings > Sign-in"
+    "OP_OIDC_CLIENT_ID|Settings > Server settings > Sign-in"
+    "OP_OIDC_SCOPES|Settings > Server settings > Sign-in"
+    "OP_OIDC_ROLE_CLAIM|Settings > Server settings > Sign-in"
+    "OP_OIDC_QUOTA_CLAIM|Settings > Server settings > Sign-in"
+    "OP_OIDC_ADMIN_GROUP|Settings > Server settings > Sign-in"
+    "OP_OIDC_ALLOW_HTTP|Settings > Server settings > Sign-in"
+    "OP_OIDC_AUTO_CREATE|Settings > Server settings > Sign-in"
+    "OP_OIDC_BUTTON_TEXT|Settings > Server settings > Sign-in"
     'OP_SCORES_ENABLED|Project settings > Features > Item scores'
     'OP_SCORES_SHADOW|Project settings > Features > Item scores'
     'OP_SEMANTIC_SEARCH_ENABLED|Project settings > Features > Search by meaning'

@@ -106,8 +106,52 @@
       "was": "removed: it is a setting of each project now: Project settings > Features > Names that are not an object; the upgrade imported your value"
     },
     {
+      "name": "OP_OIDC_ADMIN_GROUP",
+      "was": "removed: set it in Settings > Server settings > Sign-in; the upgrade imported your value"
+    },
+    {
+      "name": "OP_OIDC_ALLOW_HTTP",
+      "was": "removed: set it in Settings > Server settings > Sign-in; the upgrade imported your value"
+    },
+    {
+      "name": "OP_OIDC_AUTO_CREATE",
+      "was": "removed: set it in Settings > Server settings > Sign-in; the upgrade imported your value"
+    },
+    {
+      "name": "OP_OIDC_BUTTON_TEXT",
+      "was": "removed: set it in Settings > Server settings > Sign-in; the upgrade imported your value"
+    },
+    {
+      "name": "OP_OIDC_CLIENT_ID",
+      "was": "removed: set it in Settings > Server settings > Sign-in; the upgrade imported your value"
+    },
+    {
+      "name": "OP_OIDC_ISSUER",
+      "was": "removed: set it in Settings > Server settings > Sign-in; the upgrade imported your value"
+    },
+    {
+      "name": "OP_OIDC_QUOTA_CLAIM",
+      "was": "removed: set it in Settings > Server settings > Sign-in; the upgrade imported your value"
+    },
+    {
+      "name": "OP_OIDC_ROLE_CLAIM",
+      "was": "removed: set it in Settings > Server settings > Sign-in; the upgrade imported your value"
+    },
+    {
+      "name": "OP_OIDC_SCOPES",
+      "was": "removed: set it in Settings > Server settings > Sign-in; the upgrade imported your value"
+    },
+    {
       "name": "OP_ONNX_ASSET_SOURCE",
       "was": "removed: every model is its publisher file, downloaded and converted on the machine; the plate detector, which is not published, is supplied as pytorch_models/plate_detector/plate_detector.pt"
+    },
+    {
+      "name": "OP_PASSWORD_MIN_LENGTH",
+      "was": "removed: set it in Settings > Server settings > Sign-in; the upgrade imported your value"
+    },
+    {
+      "name": "OP_PASSWORD_SIGN_IN",
+      "was": "removed: set it in Settings > Server settings > Sign-in; the upgrade imported your value"
     },
     {
       "name": "OP_PE_TEXT_TRITON_MODEL",

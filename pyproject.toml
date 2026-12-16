@@ -425,6 +425,7 @@ exempt-modules = [
     "src.core.db_session",                          # DbSessionDep
     "src.routers.curation._server_settings_dep",    # ServerSettingsDep
     "src.core.job_start_key",                       # JobStartKey, IdempotencyKeyHeader
+    "src.core.sign_in_settings",                    # SignInLoaded, SignInLoadedOrNone
     "src.core.dependencies",                        # dependency aliases
     "src.routers.curation._item_filter_params",     # ItemFilterQuery
     "src.routers.curation._image_query_params",     # ImageViewQuery

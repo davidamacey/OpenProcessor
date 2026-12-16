@@ -96,7 +96,9 @@ async def _make(world: Shared, **changes: Any) -> Any:
     )
     return await _as_owner(
         world,
-        lambda session: links.create_link(session, world.lib.project, body, _owner_context(world)),
+        lambda session: links.create_link(
+            session, world.lib.project, body, _owner_context(world), 8
+        ),
     )
 
 
@@ -239,6 +241,7 @@ async def test_a_password_change_ends_the_sessions(world: Shared) -> None:
             str(created.link.link_id),
             LinkEdit(password='a new passphrase'),
             _owner_context(world),
+            8,
         ),
     )
     assert _states(world, str(created.link.link_id)) == []

@@ -15,7 +15,7 @@ from src.core.auth import request_context, require_reauth
 from src.routers.curation._api_error import api_error
 from src.routers.curation.projects import global_router
 from src.schemas.curation.admin_settings import ServerSettingsAnswer, ServerSettingsPatch
-from src.services.server_settings import service, store
+from src.services.server_settings import service, sign_in_guard, store
 from src.services.server_settings.model import InvalidSectionError, UnreadableServerSettingsError
 from src.services.server_settings.service import RevisionConflictError
 
@@ -48,9 +48,13 @@ async def patch_server_settings(
 ) -> ServerSettingsAnswer:
     """Change the fields sent of the sections named: a field left out keeps its stored value, `null` clears it, and
     the merged section is validated whole. 409 `revision_conflict` when `expected_revision` is not the stored
-    revision; 422 for a value outside its bounds or a half-set account, naming the field; 500
+    revision; 422 for a value outside its bounds, a half-set account or password sign-in turned off with no single sign-on
+    provider that answers its discovery document, naming the field; 500
     `server_settings_unreadable` while a stored section does not validate and the change leaves it so."""
     try:
+        await sign_in_guard.check_password_off(
+            body.changes(), expected_revision=body.expected_revision
+        )
         saved = await service.save(
             body.changes(),
             expected_revision=body.expected_revision,

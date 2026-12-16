@@ -83,6 +83,11 @@ class SignInSettings(_Section):
         DEFAULT_OIDC_BUTTON_TEXT, description='The words on the provider button.'
     )
 
+    @property
+    def oidc_enabled(self) -> bool:
+        """Single sign-on is on when both the issuer and the client id are set."""
+        return bool(self.oidc_issuer and self.oidc_client_id)
+
     @field_validator(
         'oidc_issuer', 'oidc_client_id', 'oidc_role_claim', 'oidc_quota_claim', mode='before'
     )

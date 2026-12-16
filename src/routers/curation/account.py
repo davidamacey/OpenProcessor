@@ -21,6 +21,7 @@ from src.core.auth import (
     require_reauth,
     require_session,
 )
+from src.core.sign_in_settings import SignInLoaded
 from src.domain.account_words import (
     ACCOUNT_REFUSALS,
     PIN_WORDS,
@@ -131,10 +132,14 @@ async def patch_account(
     tags=['account'],
     dependencies=[SessionOnly, StepUp],
 )
-async def change_password(body: PasswordChange, request: Request) -> Response:
+async def change_password(body: PasswordChange, request: Request, loaded: SignInLoaded) -> Response:
     """A new password; every other session ends."""
     await account.change_password(
-        _record(request), body.current_password, body.new_password, request_context(request)
+        _record(request),
+        body.current_password,
+        body.new_password,
+        request_context(request),
+        loaded.sign_in.password_min_length,
     )
     return Response(status_code=204)
 

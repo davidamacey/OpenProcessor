@@ -774,7 +774,7 @@ def test_the_overlay_pins_dex_by_digest_publishes_nothing_and_reads_its_secrets_
     ]
     assert 'sessions' in config  # the end-session endpoint
     assert config['staticClients'][0]['secretEnv'] == 'DEX_CLIENT_SECRET'
-    assert overlay['services']['api']['environment']['OP_OIDC_ROLE_CLAIM'] == 'groups'
+    assert set(overlay['services']['api']['environment']) == {'OP_OIDC_CLIENT_SECRET_FILE'}
 
 
 # --- operations rows -------------------------------------------------------------------------------------------

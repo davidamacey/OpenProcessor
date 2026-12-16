@@ -14,7 +14,7 @@ if TYPE_CHECKING:
 def test_the_default_passes_the_default_length_rule(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv(tp.TEST_PASSWORD_VAR, raising=False)
     assert tp.generic_password() == tp.DEFAULT_TEST_PASSWORD
-    assert len(tp.DEFAULT_TEST_PASSWORD) >= 8  # the default OP_PASSWORD_MIN_LENGTH
+    assert len(tp.DEFAULT_TEST_PASSWORD) >= 8  # the default shortest password
 
 
 def test_the_variable_overrides_it_and_an_empty_one_does_not(

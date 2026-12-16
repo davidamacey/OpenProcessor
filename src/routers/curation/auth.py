@@ -18,7 +18,7 @@ from urllib.parse import urlsplit
 from fastapi import Depends, Request, Response
 from fastapi.responses import RedirectResponse
 
-from src.config.accounts import BIND_ADDRESS_VAR, account_settings, is_loopback_address
+from src.config.accounts import BIND_ADDRESS_VAR, is_loopback_address
 from src.config.env import env_str
 from src.core.auth import (
     PrincipalDep,
@@ -28,6 +28,7 @@ from src.core.auth import (
     set_session_cookie,
 )
 from src.core.client_ip import request_is_https, request_scheme
+from src.core.sign_in_settings import SignInLoaded, SignInLoadedOrNone
 from src.domain.access import PASSWORD_MAX_LENGTH, SIGN_IN_METHODS, STEP_UP_WINDOW
 from src.domain.account_words import (
     ACCOUNT_HELP,
@@ -66,6 +67,7 @@ from src.services.accounts.sessions import IssuedSession, utc_now
 
 if TYPE_CHECKING:
     from src.domain.account_records import SessionRecord, UserRecord
+    from src.schemas.curation.admin_settings import SignInSettings
 
 
 LOOPBACK_NAMES = frozenset({'localhost', '127.0.0.1', '::1'})
@@ -108,9 +110,8 @@ def _page_origin(request: Request) -> str | None:
     return f'{request_scheme(request)}://{host}' if host else None
 
 
-def _offers(request: Request) -> list[AuthMethodOffer]:
+def _offers(request: Request, settings: SignInSettings) -> list[AuthMethodOffer]:
     """The ways to sign in and whether this server offers each one now, with the reason when it does not."""
-    settings = account_settings()
     passkeys_ok = passkeys.passkeys_offered(_page_origin(request))
     state = {
         'password': (settings.password_sign_in, None),
@@ -193,15 +194,15 @@ def _info_from_record(user: UserRecord, passkeys: int, record: SessionRecord) ->
 
 
 @global_router.get('/auth/status', response_model=AuthStatus, tags=['auth'])
-async def auth_status(request: Request) -> AuthStatus:
+async def auth_status(request: Request, loaded: SignInLoaded) -> AuthStatus:
     """What the sign-in page needs before anyone is known."""
     pending = await credentials.owner_is_pending()
     return AuthStatus(
         setup_required=pending,
         setup_message=ACCOUNT_REFUSALS['setup_required'] if pending else None,
-        methods=_offers(request),
+        methods=_offers(request, loaded.sign_in),
         account_help=ACCOUNT_HELP,
-        password_min_length=account_settings().password_min_length,
+        password_min_length=loaded.sign_in.password_min_length,
         password_max_length=PASSWORD_MAX_LENGTH,
         secure_context=request_is_https(request) or _host_is_loopback(request),
     )
@@ -209,25 +210,33 @@ async def auth_status(request: Request) -> AuthStatus:
 
 @global_router.post('/auth/login', response_model=SessionInfo, tags=['auth'])
 async def login(
-    body: LoginRequest, request: Request, response: Response, _secure: SecureTransport
+    body: LoginRequest,
+    request: Request,
+    response: Response,
+    _secure: SecureTransport,
+    loaded: SignInLoaded,
 ) -> SessionInfo:
     """Sign in with an email and password: a new session in the cookie; the session the request
     presented, if any, ends."""
     signed = await sign_in.sign_in_with_password(
-        body.email, body.password, request_context(request), request.state.session_record
+        body.email,
+        body.password,
+        request_context(request),
+        loaded.sign_in,
+        request.state.session_record,
     )
     set_session_cookie(response, signed.issued.token, signed.issued.expires_at, utc_now())
     return _info_from_issued(signed.user, signed.passkeys, signed.issued, 'password')
 
 
 @global_router.post('/auth/logout', response_model=LogoutAnswer, tags=['auth'])
-async def logout(request: Request, response: Response) -> LogoutAnswer:
+async def logout(request: Request, response: Response, loaded: SignInLoadedOrNone) -> LogoutAnswer:
     """End the session in the cookie and clear the cookie."""
     record: SessionRecord = request.state.session_record
     await sign_in.sign_out(record, request_context(request))
     clear_session_cookie(response)
     return LogoutAnswer(
-        end_session_url=await oidc.end_session_url(record, _request_origin(request))
+        end_session_url=await oidc.end_session_url(record, _request_origin(request), loaded)
     )
 
 
@@ -277,16 +286,18 @@ async def admin_check(_admin: Annotated[object, Depends(require_admin)]) -> Resp
 
 
 @global_router.get('/auth/setup/{token}', response_model=SetupInfo, tags=['auth'])
-async def setup_info(token: str, request: Request, _secure: SecureTransport) -> SetupInfo:
+async def setup_info(
+    token: str, request: Request, _secure: SecureTransport, loaded: SignInLoaded
+) -> SetupInfo:
     """What a person sees before choosing a way to sign in."""
     link = await setup_links.read(token, request_context(request))
     return SetupInfo(
         display_name=link.user.display_name,
         email=link.user.email,
         email_editable=link.user.email is None,
-        methods=_offers(request),
+        methods=_offers(request, loaded.sign_in),
         expires_at=iso(link.expires_at) or '',
-        password_min_length=account_settings().password_min_length,
+        password_min_length=loaded.sign_in.password_min_length,
         password_max_length=PASSWORD_MAX_LENGTH,
         require_passkey=link.user.require_passkey,
     )
@@ -299,6 +310,7 @@ async def setup_password(
     request: Request,
     response: Response,
     _secure: SecureTransport,
+    loaded: SignInLoaded,
 ) -> SessionInfo:
     """Redeem a setup link by choosing a password: signed in with a new session."""
     done = await setup_links.complete_with_password(
@@ -307,6 +319,7 @@ async def setup_password(
         display_name=body.display_name,
         email=body.email,
         context=request_context(request),
+        min_length=loaded.sign_in.password_min_length,
     )
     set_session_cookie(response, done.issued.token, done.issued.expires_at, utc_now())
     return _info_from_issued(done.user, done.passkeys, done.issued, 'setup')
@@ -437,12 +450,15 @@ def _to_provider(started: oidc.Started) -> Response:
 @global_router.get(
     '/auth/oidc/start', status_code=303, response_class=Response, tags=['auth'], response_model=None
 )
-async def oidc_start(request: Request, return_to: str | None = None) -> Response:
+async def oidc_start(
+    request: Request, loaded: SignInLoaded, return_to: str | None = None
+) -> Response:
     """Begin single sign-on: 303 to the provider, with the cookie that binds this browser to the flow."""
     try:
         return _to_provider(
             await oidc.start(
                 request_context(request),
+                loaded=loaded,
                 return_to=return_to,
                 request_origin=_request_origin(request),
             )
@@ -460,6 +476,7 @@ async def oidc_start(request: Request, return_to: str | None = None) -> Response
 )
 async def oidc_callback(
     request: Request,
+    loaded: SignInLoaded,
     code: str | None = None,
     state: str | None = None,
     error: str | None = None,
@@ -469,6 +486,7 @@ async def oidc_callback(
     try:
         done = await oidc.callback(
             request_context(request),
+            loaded=loaded,
             code=code,
             state=state,
             provider_error=error,
@@ -491,7 +509,9 @@ async def oidc_callback(
     tags=['auth'],
     response_model=None,
 )
-async def oidc_reauth(request: Request, return_to: str | None = None) -> Response:
+async def oidc_reauth(
+    request: Request, loaded: SignInLoaded, return_to: str | None = None
+) -> Response:
     """Confirm a signed-in person at the provider: 303 to it asking to sign them in again; the callback
     gives a new session with a fresh step-up window."""
     record: SessionRecord = request.state.session_record
@@ -500,6 +520,7 @@ async def oidc_reauth(request: Request, return_to: str | None = None) -> Respons
             await oidc.start_reauth(
                 record,
                 request_context(request),
+                loaded=loaded,
                 return_to=return_to,
                 request_origin=_request_origin(request),
             )

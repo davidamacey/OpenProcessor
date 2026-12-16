@@ -82,6 +82,17 @@ def handlers() -> dict[str, Handler]:
     """Every registered name, built fresh on each call (a card adds its lines to the literal, no module holds a
     mutable table)."""
     return {
+        'OP_PASSWORD_SIGN_IN': ServerField('sign_in', 'password_sign_in'),
+        'OP_PASSWORD_MIN_LENGTH': ServerField('sign_in', 'password_min_length'),
+        'OP_OIDC_ISSUER': ServerField('sign_in', 'oidc_issuer'),
+        'OP_OIDC_CLIENT_ID': ServerField('sign_in', 'oidc_client_id'),
+        'OP_OIDC_SCOPES': ServerField('sign_in', 'oidc_scopes', str.split),
+        'OP_OIDC_ROLE_CLAIM': ServerField('sign_in', 'oidc_role_claim'),
+        'OP_OIDC_QUOTA_CLAIM': ServerField('sign_in', 'oidc_quota_claim'),
+        'OP_OIDC_ADMIN_GROUP': ServerField('sign_in', 'oidc_admin_group'),
+        'OP_OIDC_ALLOW_HTTP': ServerField('sign_in', 'oidc_allow_http'),
+        'OP_OIDC_AUTO_CREATE': ServerField('sign_in', 'oidc_auto_create'),
+        'OP_OIDC_BUTTON_TEXT': ServerField('sign_in', 'oidc_button_text'),
         'OP_SCORES_ENABLED': ProjectField('scores'),
         'OP_SCORES_SHADOW': ProjectField('scores'),
         'OP_SEMANTIC_SEARCH_ENABLED': ProjectField('semantic_search'),

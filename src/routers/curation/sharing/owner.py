@@ -15,6 +15,7 @@ from src.config.project_context import current_project_id
 from src.core.auth import PrincipalDep, request_context
 from src.core.db_session import DbSessionDep
 from src.core.job_start_key import JobStartKey
+from src.core.sign_in_settings import password_min_length_for
 from src.routers.curation._cursor_params import CursorQ
 from src.routers.curation._project_deps import require_project_owner
 from src.routers.curation.library_people import FACES_ON
@@ -230,13 +231,22 @@ def _no_store(response: Response) -> None:
     '/shares/links', status_code=201, response_model=ShareLinkCreated, dependencies=OWNER_ONLY
 )
 async def post_link(
-    body: LinkCreate, request: Request, response: Response, session: DbSessionDep
+    body: LinkCreate,
+    request: Request,
+    response: Response,
+    session: DbSessionDep,
 ) -> ShareLinkCreated:
     """Make a link to an album or to chosen photos. The answer holds the address once; only its hash is kept.
     409 `share_public_url_missing` or `share_needs_https`; 422 `share_slug_taken`, `share_slug_needs_password`
     or `share_details_refused`."""
     _no_store(response)
-    return await links.create_link(session, current_project_id(), body, request_context(request))
+    return await links.create_link(
+        session,
+        current_project_id(),
+        body,
+        request_context(request),
+        await password_min_length_for(password_is_set=body.password is not None),
+    )
 
 
 @router.get('/shares/links', response_model=ShareLinks, dependencies=OWNER_ONLY)
@@ -258,7 +268,12 @@ async def patch_link(
 ) -> ShareLink:
     """Change a link. A new, changed or removed password ends every visitor session of the link."""
     return await links.edit_link(
-        session, current_project_id(), link_id, body, request_context(request)
+        session,
+        current_project_id(),
+        link_id,
+        body,
+        request_context(request),
+        await password_min_length_for(password_is_set=body.password is not None),
     )
 
 

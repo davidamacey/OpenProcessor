@@ -98,7 +98,11 @@ RAW = {
 
 
 def test_the_email_phone_video_and_export_names_are_registered_with_their_fields() -> None:
-    server_fields = {n: h for n, h in registered().items() if isinstance(h, ServerField)}
+    server_fields = {
+        n: h
+        for n, h in registered().items()
+        if isinstance(h, ServerField) and h.section in {'email', 'phones', 'videos', 'exports'}
+    }
     assert {n: (h.section, h.field) for n, h in server_fields.items()} == {
         n: (section, field) for n, (section, field, _v) in NINE.items()
     }
@@ -134,6 +138,86 @@ def test_a_value_the_start_refused_is_refused_by_the_import_naming_the_variable(
     assert refused.value.problems[0][0] == (name,)
     assert raw not in str(refused.value)
     assert row.writes == []
+
+
+SIGN_IN_NAMES = {
+    'OP_PASSWORD_SIGN_IN': 'password_sign_in',
+    'OP_PASSWORD_MIN_LENGTH': 'password_min_length',
+    'OP_OIDC_ISSUER': 'oidc_issuer',
+    'OP_OIDC_CLIENT_ID': 'oidc_client_id',
+    'OP_OIDC_SCOPES': 'oidc_scopes',
+    'OP_OIDC_ROLE_CLAIM': 'oidc_role_claim',
+    'OP_OIDC_QUOTA_CLAIM': 'oidc_quota_claim',
+    'OP_OIDC_ADMIN_GROUP': 'oidc_admin_group',
+    'OP_OIDC_ALLOW_HTTP': 'oidc_allow_http',
+    'OP_OIDC_AUTO_CREATE': 'oidc_auto_create',
+    'OP_OIDC_BUTTON_TEXT': 'oidc_button_text',
+}
+
+
+def test_the_registry_holds_the_eleven_sign_in_names_and_each_lands_in_its_field() -> None:
+    assert {
+        n: h.field
+        for n, h in registered().items()
+        if isinstance(h, ServerField) and h.section == 'sign_in'
+    } == SIGN_IN_NAMES
+
+
+def test_the_importer_carries_the_eleven_sign_in_values_of_a_0_7_install(row: Row) -> None:
+    values = {
+        'OP_PASSWORD_SIGN_IN': 'false',
+        'OP_PASSWORD_MIN_LENGTH': '15',
+        'OP_OIDC_ISSUER': 'https://idp.example.test',
+        'OP_OIDC_CLIENT_ID': 'op-client',
+        'OP_OIDC_SCOPES': 'openid  email groups',
+        'OP_OIDC_ROLE_CLAIM': 'groups',
+        'OP_OIDC_QUOTA_CLAIM': 'quota_gib',
+        'OP_OIDC_ADMIN_GROUP': 'photo-admins',
+        'OP_OIDC_ALLOW_HTTP': 'true',
+        'OP_OIDC_AUTO_CREATE': 'no',
+        'OP_OIDC_BUTTON_TEXT': 'Sign in with the house',
+    }
+    report = importer.import_values(SESSION, values)
+    assert sorted(report.imported) == sorted(SIGN_IN_NAMES)
+    assert row.writes[0]['sign_in'] == {
+        'password_sign_in': False,
+        'password_min_length': 15,
+        'oidc_issuer': 'https://idp.example.test',
+        'oidc_client_id': 'op-client',
+        'oidc_scopes': ['openid', 'email', 'groups'],
+        'oidc_role_claim': 'groups',
+        'oidc_quota_claim': 'quota_gib',
+        'oidc_admin_group': 'photo-admins',
+        'oidc_allow_http': True,
+        'oidc_auto_create': False,
+        'oidc_button_text': 'Sign in with the house',
+    }
+
+
+@pytest.mark.parametrize(
+    ('name', 'value'),
+    [
+        ('OP_PASSWORD_SIGN_IN', 'maybe'),
+        ('OP_PASSWORD_MIN_LENGTH', '7'),
+        ('OP_PASSWORD_MIN_LENGTH', 'long'),
+        ('OP_OIDC_SCOPES', 'email profile'),
+        ('OP_OIDC_ALLOW_HTTP', 'sometimes'),
+    ],
+)
+def test_a_sign_in_value_the_0_7_start_refused_stops_the_import_naming_the_variable_only(
+    row: Row, name: str, value: str
+) -> None:
+    with pytest.raises(importer.ImportRefusedError) as caught:
+        importer.import_values(SESSION, {name: value})
+    assert [names for names, _why in caught.value.problems] == [(name,)]
+    assert value not in str(caught.value)
+    assert row.writes == []
+
+
+def test_the_import_never_asks_the_provider_a_question(row: Row) -> None:
+    """The upgrade writes what the install ran with; the provider may be down during an upgrade."""
+    importer.import_values(SESSION, {'OP_OIDC_ISSUER': 'https://idp.example.test'})
+    assert row.writes[0]['sign_in']['oidc_issuer'] == 'https://idp.example.test'
 
 
 def test_names_of_one_section_land_in_one_write_checked_by_the_field_models(row: Row) -> None:

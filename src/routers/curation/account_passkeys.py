@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Annotated
 from fastapi import Depends, HTTPException, Query, Request, Response
 
 from src.core.auth import Principal, request_context, require_reauth, require_session
+from src.core.sign_in_settings import SignInLoaded
 from src.domain.access import MAX_PAGE
 from src.domain.account_words import PASSKEY_WORDS
 from src.domain.video_track_time import iso_utc
@@ -132,11 +133,15 @@ async def passkey_rename(
 
 
 @global_router.delete('/account/passkeys/{passkey_id}', status_code=204, tags=['account'])
-async def passkey_remove(passkey_id: str, request: Request, principal: SteppedUp) -> Response:
+async def passkey_remove(
+    passkey_id: str, request: Request, principal: SteppedUp, loaded: SignInLoaded
+) -> Response:
     """Remove a passkey (after a fresh confirmation), unless it is the only way to sign in."""
     user_key, _ = _keys(principal)
     try:
-        await passkeys.remove(user_key, _passkey_id(passkey_id), request_context(request))
+        await passkeys.remove(
+            user_key, _passkey_id(passkey_id), request_context(request), loaded.sign_in
+        )
     except passkeys.PasskeyNotFoundError:
         raise _not_found() from None
     return Response(status_code=204)

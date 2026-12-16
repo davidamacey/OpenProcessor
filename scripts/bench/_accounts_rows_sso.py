@@ -17,6 +17,7 @@ from scripts.bench import (
     _accounts_judge_creds as judge,
     _accounts_wire as wire,
 )
+from scripts.bench._accounts_provider import set_provider
 from scripts.bench._accounts_rows_access import add_person
 
 
@@ -130,6 +131,7 @@ class RunProvider:
 
 def row_oidc(ctx: Ctx) -> dict[str, Any]:
     o: dict[str, Any] = {}
+    set_provider(ctx, dex.DEX_ISSUER)
     provider = RunProvider(ctx)
     person = provider.login
     provider.set_groups([])

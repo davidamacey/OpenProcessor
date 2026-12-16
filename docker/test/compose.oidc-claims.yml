@@ -8,7 +8,7 @@
 #   docker compose -p <name> -f docker/test/compose.yml -f docker/test/compose.oidc-claims.yml up -d --wait
 #
 # The provider is on the compose network only (http://fake-oidc:5556/idp); it has no login page, the row names the
-# person and the claims in the authorization request. Quota claim: `quota_gib` (gibibytes), as OP_OIDC_QUOTA_CLAIM.
+# person and the claims in the authorization request. Quota claim: `quota_gib` (gibibytes), the quota claim of the server setting the row writes.
 # =============================================================================
 services:
   fake-oidc:
@@ -33,15 +33,10 @@ services:
 
   api:
     environment:
-      OP_OIDC_ISSUER: http://fake-oidc:5556/idp
-      OP_OIDC_CLIENT_ID: op-gate
+      # Only the secret file is environment. The provider (issuer http://fake-oidc:5556/idp, client id op-gate,
+      # quota claim quota_gib, plain http allowed) is a server setting the `oidc_claims` row writes through
+      # PATCH /curation/admin/settings (scripts/bench/_accounts_provider.py).
       OP_OIDC_CLIENT_SECRET_FILE: /run/secrets/oidc_client_secret
-      OP_OIDC_SCOPES: openid email profile groups
-      OP_OIDC_ROLE_CLAIM: groups
-      OP_OIDC_QUOTA_CLAIM: quota_gib
-      OP_OIDC_AUTO_CREATE: "true"
-      # The provider is http://fake-oidc:5556/idp on the compose network; the API refuses a plain-http issuer otherwise.
-      OP_OIDC_ALLOW_HTTP: "true"
     secrets:
       - oidc_client_secret
     depends_on:

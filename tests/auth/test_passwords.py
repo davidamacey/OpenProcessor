@@ -11,7 +11,6 @@ import anyio
 import pytest
 from argon2 import PasswordHasher, extract_parameters
 
-from src.config.accounts import account_settings
 from src.services.accounts import AccountRefusalError, hash_limiter, passwords
 
 
@@ -36,40 +35,38 @@ def _fresh_limiter(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
 
 def test_a_password_of_seven_characters_is_refused_under_the_default() -> None:
     with pytest.raises(AccountRefusalError) as caught:
-        passwords.check_policy('x' * 7)
+        passwords.check_policy('x' * 7, 8)
     assert (caught.value.status, caught.value.code) == (422, 'password_too_short')
 
 
 def test_a_password_of_eight_characters_is_accepted_under_the_default() -> None:
-    assert passwords.check_policy('y' * 8) == 'y' * 8
+    assert passwords.check_policy('y' * 8, 8) == 'y' * 8
 
 
-def test_the_shortest_password_is_the_setting(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv('OP_PASSWORD_MIN_LENGTH', '15')
-    account_settings.cache_clear()
+def test_the_shortest_password_is_the_setting() -> None:
     with pytest.raises(AccountRefusalError) as caught:
-        passwords.check_policy('x' * 14)
+        passwords.check_policy('x' * 14, 15)
     assert caught.value.code == 'password_too_short'
-    assert passwords.check_policy('y' * 15) == 'y' * 15
+    assert passwords.check_policy('y' * 15, 15) == 'y' * 15
 
 
 def test_a_password_over_the_longest_is_refused() -> None:
     with pytest.raises(AccountRefusalError) as caught:
-        passwords.check_policy('z' * 257)
+        passwords.check_policy('z' * 257, 8)
     assert caught.value.code == 'password_too_long'
 
 
 def test_a_listed_password_is_refused_whatever_its_case() -> None:
     for candidate in (LISTED, LISTED.upper(), LISTED.title()):
         with pytest.raises(AccountRefusalError) as caught:
-            passwords.check_policy(candidate)
+            passwords.check_policy(candidate, 8)
         assert caught.value.code == 'password_common'
 
 
 def test_length_counts_characters_after_normalisation() -> None:
     wide = 'ａ' * 15  # fullwidth letters: 15 characters, one NFKC form each
-    assert passwords.check_policy(wide) == 'a' * 15
-    assert passwords.check_policy('ﬁ' * 8) == 'fi' * 8  # one ligature normalises to two letters
+    assert passwords.check_policy(wide, 8) == 'a' * 15
+    assert passwords.check_policy('ﬁ' * 8, 8) == 'fi' * 8  # one ligature normalises to two letters
 
 
 @pytest.mark.asyncio
@@ -248,8 +245,8 @@ def test_with_no_list_there_is_no_blocklist_and_no_refusal(
 ) -> None:
     monkeypatch.setattr(passwords, 'COMMON_PASSWORDS_FILE', tmp_path / 'absent.txt')
     passwords._read_common_passwords.cache_clear()
-    assert passwords.check_policy(GOOD) == GOOD
-    assert passwords.check_policy(LISTED) == LISTED
+    assert passwords.check_policy(GOOD, 8) == GOOD
+    assert passwords.check_policy(LISTED, 8) == LISTED
 
 
 def test_the_start_says_so_when_there_is_no_list_and_is_silent_when_there_is_one(
@@ -276,10 +273,10 @@ def test_a_list_put_in_place_later_is_read_on_the_next_check(
     late = tmp_path / 'late.txt'
     monkeypatch.setattr(passwords, 'COMMON_PASSWORDS_FILE', late)
     passwords._read_common_passwords.cache_clear()
-    assert passwords.check_policy('some other listed password') == 'some other listed password'
+    assert passwords.check_policy('some other listed password', 8) == 'some other listed password'
     late.write_text('some other listed password\n', encoding='utf-8')
     with pytest.raises(AccountRefusalError) as caught:
-        passwords.check_policy('some other listed password')
+        passwords.check_policy('some other listed password', 8)
     assert caught.value.code == 'password_common'
 
 

@@ -24,11 +24,12 @@ def test_the_harness_api_lets_the_live_origin_through() -> None:
     assert '${VERIFY_API_PORT:-14701}' in ports.split(',')
 
 
-def test_the_oidc_overlay_allows_the_plain_http_issuer_of_dex() -> None:
-    """Dex is ``http://dex:5556/dex`` on the compose network; a plain-http issuer is refused unless allowed."""
-    env = _service_env('compose.oidc.yml', 'api')
-    assert env['OP_OIDC_ISSUER'].startswith('http://')
-    assert str(env.get('OP_OIDC_ALLOW_HTTP')).lower() == 'true'
+def test_the_oidc_overlays_pass_the_secret_file_and_no_provider_variable() -> None:
+    """The provider is a server setting (the kit writes it through the admin route); the overlays keep only the
+    secret file, which stays a file."""
+    for name in ('compose.oidc.yml', 'compose.oidc-claims.yml'):
+        env = _service_env(name, 'api')
+        assert set(env) == {'OP_OIDC_CLIENT_SECRET_FILE'}, name
 
 
 def test_the_harness_makes_the_service_key_files_before_the_stack_mounts_them() -> None:
@@ -70,14 +71,14 @@ def _services(name: str) -> dict[str, Any]:
     return dict(yaml.safe_load((COMPOSE_DIR / name).read_text(encoding='utf-8'))['services'])
 
 
-def test_the_claims_overlay_points_the_app_at_the_test_provider_and_names_the_quota_claim() -> None:
-    """The `oidc_claims` row needs the quota claim configured and the provider's issuer to be the app's."""
+def test_the_claims_row_sets_the_issuer_and_client_the_test_provider_runs() -> None:
+    """The row writes the provider into the server settings; its issuer and client id are the overlay's."""
+    from scripts.bench._accounts_provider import CLIENT_ID
+    from scripts.bench._accounts_rows_claims import FAKE_ISSUER
+
     services = _services('compose.oidc-claims.yml')
-    env = services['api']['environment']
-    assert env['OP_OIDC_ISSUER'] == services['fake-oidc']['environment']['FAKE_OIDC_ISSUER']
-    assert env['OP_OIDC_QUOTA_CLAIM'] == 'quota_gib'
-    assert str(env['OP_OIDC_ALLOW_HTTP']).lower() == 'true'
-    assert env['OP_OIDC_CLIENT_ID'] == services['fake-oidc']['environment']['FAKE_OIDC_CLIENT_ID']
+    assert services['fake-oidc']['environment']['FAKE_OIDC_ISSUER'] == FAKE_ISSUER
+    assert services['fake-oidc']['environment']['FAKE_OIDC_CLIENT_ID'] == CLIENT_ID
     assert 'ports' not in services['fake-oidc']  # on the compose network only
 
 

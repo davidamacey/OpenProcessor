@@ -154,7 +154,7 @@ async def update_profile(
 
 
 async def change_password(
-    record: SessionRecord, current: str, new: str, context: audit.AuditContext
+    record: SessionRecord, current: str, new: str, context: audit.AuditContext, min_length: int
 ) -> int:
     """Set a new password: the current one is checked first, every other session ends (reason
     ``password_changed``) and the locked folder closes on this one. Answers how many sessions ended."""
@@ -174,7 +174,7 @@ async def change_password(
             detail={'reason': 'current_password_wrong'},
         )
         raise AccountRefusalError(401, 'login_failed')
-    hashed = await passwords.hash_password(passwords.check_policy(new))
+    hashed = await passwords.hash_password(passwords.check_policy(new, min_length))
     now = sessions.utc_now()
     async with credential_tx('password change') as session:
         await accounts.set_password(session, record.user_key, hashed, now)

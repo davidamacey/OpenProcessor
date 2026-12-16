@@ -10,7 +10,6 @@ from src.config.accounts import (
     DEFAULT_OIDC_ADMIN_GROUP,
     DEFAULT_OIDC_BUTTON_TEXT,
     DEFAULT_OIDC_SCOPES,
-    AccountSettings,
 )
 from src.config.env import env_names_with_prefix
 from src.config.smtp import DEFAULT_PORTS
@@ -45,18 +44,15 @@ def test_every_default_is_the_one_the_environment_reader_had(
     """Read from the config the readers still use, with no ``OP_*`` variable set, so the two cannot drift."""
     for name in env_names_with_prefix('OP_'):
         monkeypatch.delenv(name)
-    accounts = AccountSettings.from_env()
     settings = ServerSettings()
     sign_in = settings.sign_in
-    assert sign_in.password_sign_in is accounts.password_sign_in
-    assert (
-        sign_in.password_min_length == accounts.password_min_length == PASSWORD_MIN_LENGTH_DEFAULT
-    )
-    assert sign_in.oidc_scopes == accounts.oidc_scopes == DEFAULT_OIDC_SCOPES
-    assert sign_in.oidc_auto_create is accounts.oidc_auto_create
-    assert sign_in.oidc_allow_http is accounts.oidc_allow_http
-    assert sign_in.oidc_admin_group == accounts.oidc_admin_group == DEFAULT_OIDC_ADMIN_GROUP
-    assert sign_in.oidc_button_text == accounts.oidc_button_text == DEFAULT_OIDC_BUTTON_TEXT
+    assert sign_in.password_sign_in is True
+    assert sign_in.password_min_length == PASSWORD_MIN_LENGTH_DEFAULT
+    assert sign_in.oidc_scopes == DEFAULT_OIDC_SCOPES
+    assert sign_in.oidc_auto_create is True
+    assert sign_in.oidc_allow_http is False
+    assert sign_in.oidc_admin_group == DEFAULT_OIDC_ADMIN_GROUP
+    assert sign_in.oidc_button_text == DEFAULT_OIDC_BUTTON_TEXT
     assert (sign_in.oidc_issuer, sign_in.oidc_client_id) == (None, None)
     assert settings.email == EmailSettings()
     assert settings.email.security == 'starttls'
@@ -173,6 +169,18 @@ def test_a_document_that_still_cannot_be_read_after_the_change_is_refused() -> N
         merged_document(stored, {'videos': {'transcode': 'off'}})
 
 
+def test_a_repair_checks_only_the_sections_it_writes_and_sign_in_reads_only_its_own() -> None:
+    stored = {'email': {'port': 9_999_999}, 'sign_in': {'password_sign_in': False}}
+    with pytest.raises(UnreadableServerSettingsError, match=r'email\.port'):
+        merged_document(stored, {'sign_in': {'password_sign_in': True}})
+    repaired = merged_document(stored, {'sign_in': {'password_sign_in': True}}, whole=False)
+    assert repaired == {'email': {'port': 9_999_999}, 'sign_in': {**repaired['sign_in']}}
+    assert ServerSettings.sign_in_from_document(repaired).password_sign_in is True
+    with pytest.raises(UnreadableServerSettingsError, match=r'sign_in\.password_min_length'):
+        ServerSettings.sign_in_from_document({'sign_in': {'password_min_length': 1}})
+    assert ServerSettings.sign_in_from_document(None) == SignInSettings()
+
+
 def test_an_unknown_section_is_refused() -> None:
     with pytest.raises(ValueError, match='not a section'):
         merged_document(None, {'colours': {}})
@@ -191,3 +199,9 @@ def test_every_section_and_every_field_has_its_words() -> None:
         f'{section}.{field}' for section, model in models.items() for field in model.model_fields
     }
     assert set(FIELD_WORDS) == expected
+
+
+def test_single_sign_on_is_on_only_while_the_issuer_and_the_client_id_are_both_set() -> None:
+    assert not SignInSettings().oidc_enabled
+    assert not SignInSettings(oidc_issuer='https://idp.example.test').oidc_enabled
+    assert SignInSettings(oidc_issuer='https://idp.example.test', oidc_client_id='op').oidc_enabled

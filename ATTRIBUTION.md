@@ -351,7 +351,7 @@ and played through `<hlsjs-video>`, which runs hls.js.
 
 ### Usage in This Project
 
-- `src/services/accounts/oidc_provider.py` makes the authorization URL and the code exchange with Authlib's `AsyncOAuth2Client` and checks the ID token with joserfc; `src/services/accounts/oidc.py` decides who is signed in. None is vendored or modified. A provider is called only when the owner sets `OP_OIDC_ISSUER` and `OP_OIDC_CLIENT_ID` (listed as an opt-in destination in `src/domain/outbound.py`).
+- `src/services/accounts/oidc_provider.py` makes the authorization URL and the code exchange with Authlib's `AsyncOAuth2Client` and checks the ID token with joserfc; `src/services/accounts/oidc.py` decides who is signed in. None is vendored or modified. A provider is called only when an administrator sets the issuer and the client id in the server settings (Sign-in) (listed as an opt-in destination in `src/domain/outbound.py`).
 
 ---
 

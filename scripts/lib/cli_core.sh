@@ -215,6 +215,8 @@ cmd_faces() {
 # user setup-link | reset-link EMAIL: print a one-time setup link (72 hours) for the install owner, or for
 # the person with that email, through scripts.admin.users in the API image. The owner's first link comes
 # only from here; the link is shown once.
+# user password-sign-in on|off: the escape hatch (as Immich's enable-password-login): sets the server setting
+# sign_in.password_sign_in through scripts.admin.users, which needs the database only.
 # user list [--state STATE] | disable EMAIL | enable EMAIL | sessions-revoke EMAIL: look at people, stop or
 # restore one, or end their sessions, through the same script. No password is ever asked for or passed here:
 # a person sets theirs on the page a setup link opens.
@@ -234,7 +236,7 @@ _user_link_flags() {
 cmd_user() {
     local -a link_flags
     read -r -a link_flags <<< "$(_user_link_flags)"
-    local usage="usage: openprocessor user list [--state STATE] | disable EMAIL | enable EMAIL | sessions-revoke EMAIL | setup-link | reset-link EMAIL | service-keys [--rotate] [--service NAME]..."
+    local usage="usage: openprocessor user list [--state STATE] | disable EMAIL | enable EMAIL | sessions-revoke EMAIL | setup-link | reset-link EMAIL | password-sign-in on|off | service-keys [--rotate] [--service NAME]..."
     local sub="${1:-}"
     case "$sub" in
         service-keys)
@@ -247,6 +249,13 @@ cmd_user() {
                 log_error "setup-link takes no argument (reset-link EMAIL is for another person); $usage"; return 2
             fi
             dc_py_run "$PROJECT_DIR" -- python -m scripts.admin.users setup-link ${link_flags[@]+"${link_flags[@]}"}
+            ;;
+        password-sign-in)
+            shift
+            if (($# != 1)) || [[ "$1" != on && "$1" != off ]]; then
+                log_error "password-sign-in takes on or off; $usage"; return 2
+            fi
+            dc_py_run "$PROJECT_DIR" -- python -m scripts.admin.users password-sign-in "$1"
             ;;
         reset-link)
             shift
@@ -630,6 +639,10 @@ People and sign-in (run on the server's terminal; the stack must be up):
   user setup-link | reset-link EMAIL
                       Print a one-time link (72 hours) to set a password: the install owner's
                       (setup-link), or for any person including the owner (reset-link)
+  user password-sign-in on|off
+                      The way back for an administrator who locked everyone out: turn password
+                      sign-in on (needs the database only); off is refused unless the single
+                      sign-on provider is set and answers
   user service-keys [--rotate] [--service NAME]...
                       Make or rotate the API keys of the services that call the API
 

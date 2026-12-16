@@ -313,10 +313,10 @@ async def _chosen_photos(
     return _Photos(keys, len(wanted) - len(keys))
 
 
-async def _password_hash(password: str | None) -> str | None:
+async def _password_hash(password: str | None, min_length: int) -> str | None:
     if password is None:
         return None
-    return await passwords.hash_password(passwords.check_policy(password))
+    return await passwords.hash_password(passwords.check_policy(password, min_length))
 
 
 def _created_sentence(slug: str | None, left_out: int) -> str:
@@ -329,6 +329,7 @@ async def create_link(
     project: uuid.UUID,
     body: LinkCreate,
     context: audit.AuditContext,
+    password_min_length: int,
 ) -> ShareLinkCreated:
     """``POST {L}/shares/links``: make a link and answer its address once.
 
@@ -345,7 +346,7 @@ async def create_link(
         if not valid_slug(body.slug):
             raise rejection(422, 'validation_failed', LINK_SLUG_ADDRESS_FORM_WORDS)
     await _check_details(body.details)
-    password_hash = await _password_hash(body.password)
+    password_hash = await _password_hash(body.password, password_min_length)
     photos = (
         None if body.image_ids is None else await _chosen_photos(session, project, body.image_ids)
     )
@@ -435,7 +436,7 @@ def _upload_values(body: LinkEdit, row: repo.LinkRow) -> dict[str, Any]:
 
 
 async def _changes(
-    body: LinkEdit, row: repo.LinkRow, now: dt.datetime
+    body: LinkEdit, row: repo.LinkRow, now: dt.datetime, password_min_length: int
 ) -> tuple[dict[str, Any], list[str], bool]:
     """The columns to write, the names of the fields that change (for the audit row) and whether the link's
     visitor sessions end (a password set, changed or removed)."""
@@ -461,7 +462,10 @@ async def _changes(
         values.update(password_hash=None, password_changed_at=now)
         ends_sessions = True
     elif body.password is not None:
-        values.update(password_hash=await _password_hash(body.password), password_changed_at=now)
+        values.update(
+            password_hash=await _password_hash(body.password, password_min_length),
+            password_changed_at=now,
+        )
         ends_sessions = True
     names = sorted(
         name.replace('remove_password', 'password') for name in fields if name in _EDITABLE
@@ -478,6 +482,7 @@ async def edit_link(
     link_id: str,
     body: LinkEdit,
     context: audit.AuditContext,
+    password_min_length: int,
 ) -> ShareLink:
     """``PATCH {L}/shares/links/{link_id}``: change the fields sent. A password set, changed or removed ends
     every session of the link in the same transaction.
@@ -490,7 +495,7 @@ async def edit_link(
     rule = await shared_eligibility(session, project)
     async with project_tx(session, project):
         row = await _live_link(session, project, link_id)
-    values, fields, ends_sessions = await _changes(body, row, now)
+    values, fields, ends_sessions = await _changes(body, row, now, password_min_length)
     async with project_tx(session, project):
         if values and not await repo.update_link(session, row.link_key, values):
             raise _not_found()

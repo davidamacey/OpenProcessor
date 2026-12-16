@@ -189,7 +189,7 @@ def world(monkeypatch: pytest.MonkeyPatch) -> World:
     monkeypatch.setattr(links.library_albums, 'album_rows', album_rows)
     monkeypatch.setattr(links.albums, 'album_row', album_row)
     monkeypatch.setattr(links.passwords, 'hash_password', hash_password)
-    monkeypatch.setattr(links.passwords, 'check_policy', lambda p: p)
+    monkeypatch.setattr(links.passwords, 'check_policy', lambda p, _min: p)
     monkeypatch.setattr(links.sessions, 'utc_now', lambda: NOW)
     return w
 
@@ -227,7 +227,7 @@ def _album_link(**changes: Any) -> LinkCreate:
 
 
 async def _create(body: LinkCreate) -> Any:
-    return await links.create_link(SESSION, PROJECT, body, CONTEXT)
+    return await links.create_link(SESSION, PROJECT, body, CONTEXT, 8)
 
 
 async def _no_chosen(
@@ -441,7 +441,7 @@ def test_a_photos_link_of_2001_photos_is_refused() -> None:
 async def test_a_password_change_ends_the_sessions_in_the_same_transaction(world: World) -> None:
     world.row = _row(has_password=True)
     await links.edit_link(
-        SESSION, PROJECT, str(world.row.link_id), LinkEdit(password=PASSWORD), CONTEXT
+        SESSION, PROJECT, str(world.row.link_id), LinkEdit(password=PASSWORD), CONTEXT, 8
     )
     assert 'delete_sessions' in world.names()
     assert dict(world.events)['delete_sessions'] == 1  # called inside one open transaction
@@ -461,6 +461,7 @@ async def test_removing_the_password_ends_the_sessions_too(world: World) -> None
         str(world.row.link_id),
         LinkEdit(remove_password=True),
         CONTEXT,
+        8,
     )
     assert 'delete_sessions' in world.names()
     assert dict(world.events)['update_link']['password_hash'] is None
@@ -480,18 +481,22 @@ async def test_the_switch_is_edited_alone_and_a_link_edit_without_it_leaves_it(
     world: World,
 ) -> None:
     await links.edit_link(
-        SESSION, PROJECT, str(world.row.link_id), LinkEdit(include_plate_text=True), CONTEXT
+        SESSION, PROJECT, str(world.row.link_id), LinkEdit(include_plate_text=True), CONTEXT, 8
     )
     assert dict(world.events)['update_link'] == {'include_plate_text': True}
     assert 'delete_sessions' not in world.names()
     world.events.clear()
-    await links.edit_link(SESSION, PROJECT, str(world.row.link_id), LinkEdit(title='Trip'), CONTEXT)
+    await links.edit_link(
+        SESSION, PROJECT, str(world.row.link_id), LinkEdit(title='Trip'), CONTEXT, 8
+    )
     assert dict(world.events)['update_link'] == {'title': 'Trip'}
 
 
 @pytest.mark.asyncio
 async def test_a_change_that_does_not_weaken_access_leaves_the_sessions(world: World) -> None:
-    await links.edit_link(SESSION, PROJECT, str(world.row.link_id), LinkEdit(title='Trip'), CONTEXT)
+    await links.edit_link(
+        SESSION, PROJECT, str(world.row.link_id), LinkEdit(title='Trip'), CONTEXT, 8
+    )
     assert 'delete_sessions' not in world.names()
     assert dict(world.events)['update_link'] == {'title': 'Trip'}
 
@@ -506,6 +511,7 @@ async def test_a_slug_link_cannot_lose_its_password(world: World) -> None:
             str(world.row.link_id),
             LinkEdit(remove_password=True),
             CONTEXT,
+            8,
         )
     assert refused.value.detail['error'] == 'share_slug_needs_password'
     assert 'update_link' not in world.names()
@@ -520,6 +526,7 @@ async def test_uploads_are_for_an_album_link_only(world: World) -> None:
             str(world.row.link_id),
             LinkEdit(allow_upload=True),
             CONTEXT,
+            8,
         )
     assert refused.value.status_code == 422
 
@@ -528,13 +535,13 @@ async def test_uploads_are_for_an_album_link_only(world: World) -> None:
 async def test_an_unknown_or_revoked_link_cannot_be_edited(world: World) -> None:
     with pytest.raises(RequestRejectedError) as unknown:
         await links.edit_link(
-            SESSION, PROJECT, str(uuid.UUID(int=99)), LinkEdit(title='x'), CONTEXT
+            SESSION, PROJECT, str(uuid.UUID(int=99)), LinkEdit(title='x'), CONTEXT, 8
         )
     assert unknown.value.status_code == 404
     world.row = _row(revoked_at=NOW)
     with pytest.raises(RequestRejectedError) as revoked:
         await links.edit_link(
-            SESSION, PROJECT, str(world.row.link_id), LinkEdit(title='x'), CONTEXT
+            SESSION, PROJECT, str(world.row.link_id), LinkEdit(title='x'), CONTEXT, 8
         )
     assert revoked.value.status_code == 404
 
@@ -603,7 +610,9 @@ def _owner_client(monkeypatch: pytest.MonkeyPatch, calls: list[str]) -> Any:
     from src.schemas.curation.sharing import ShareLink, ShareLinkCreated
     from src.services.library.scope import require_library
 
-    async def create(session: Any, project: Any, body: Any, context: Any) -> ShareLinkCreated:
+    async def create(
+        session: Any, project: Any, body: Any, context: Any, min_length: int
+    ) -> ShareLinkCreated:
         calls.append('create')
         link = ShareLink(**sample(ShareLink))
         return ShareLinkCreated(link=link, url='https://x.example/s/#k', warning=None, sentence='s')
@@ -638,6 +647,31 @@ def test_a_link_answer_is_never_cached_and_only_the_owner_makes_one(
         == 204
     )
     assert calls == ['owner_check', 'revoke']
+
+
+def test_a_link_without_a_password_never_reads_the_sign_in_settings_and_one_with_a_password_does(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Review nit 3: an unreadable sign-in section must not stop a share link that has no password."""
+    from src.core import sign_in_settings
+    from src.services.accounts import AccountRefusalError
+    from src.services.server_settings.model import UnreadableServerSettingsError
+
+    async def unreadable() -> Any:
+        raise UnreadableServerSettingsError('the stored server settings do not validate (sign_in)')
+
+    monkeypatch.setattr(sign_in_settings.store, 'current_sign_in', unreadable)
+    calls: list[str] = []
+    client = _owner_client(monkeypatch, calls)
+    plain = {'target': 'album', 'album_id': 'a', 'details': 'keep'}
+    assert client.post('/curation/projects/lib/library/shares/links', json=plain).status_code == 201
+    with pytest.raises(AccountRefusalError) as refused:  # the app's handler answers it as a 503
+        client.post(
+            '/curation/projects/lib/library/shares/links',
+            json={**plain, 'password': 'a long enough one'},
+        )
+    assert (refused.value.status, refused.value.code) == (503, 'server_settings_unreadable')
+    assert calls == ['owner_check', 'create', 'owner_check']
 
 
 def test_a_link_is_classified_by_the_one_address_function_the_share_dialog_reads(

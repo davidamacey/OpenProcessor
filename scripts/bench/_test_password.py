@@ -2,7 +2,7 @@
 
 A test stack is a closed home network: the password is generic and easy to type, and one place
 sets it. ``OP_TEST_PASSWORD`` overrides the default (the server refuses one shorter than
-``OP_PASSWORD_MIN_LENGTH``, default 8). A password a row needs to be wrong, or a new one that must
+its shortest-password setting, default 8). A password a row needs to be wrong, or a new one that must
 differ from the old, is made by the row itself.
 """
 
