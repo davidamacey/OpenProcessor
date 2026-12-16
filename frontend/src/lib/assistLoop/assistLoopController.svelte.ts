@@ -12,6 +12,8 @@ import {
   createAssistLoop,
   editAssistLoopBudget,
   getAssistLoop,
+  getAssistLoopMetrics,
+  getLoopReviewPage,
   listAssistLoops,
   listLoopNodeMembers,
   listLoopNodes,
@@ -24,12 +26,14 @@ import { vlmRunErrorText } from '$lib/vlm/runErrors';
 import {
   LIVE_LOOP_STATUSES,
   type AssistLoopControl,
+  type AssistLoopMetrics,
   type AssistLoopRequest,
   type AssistLoopState,
   type AssistLoopStatus,
   type LoopBudgetLimit,
   type LoopNode,
   type LoopRollbackResponse,
+  type ReviewQueueSizes,
 } from '$lib/types_assistLoop';
 
 export interface AssistLoopDeps {
@@ -43,6 +47,8 @@ export interface AssistLoopDeps {
   editBudget: typeof editAssistLoopBudget;
   resume: typeof resumeAssistLoop;
   rollback: typeof rollbackAssistLoop;
+  metrics: typeof getAssistLoopMetrics;
+  review: typeof getLoopReviewPage;
   debounceMs: number;
   pollMs: number;
 }
@@ -58,6 +64,8 @@ const DEFAULT_DEPS: AssistLoopDeps = {
   editBudget: editAssistLoopBudget,
   resume: resumeAssistLoop,
   rollback: rollbackAssistLoop,
+  metrics: getAssistLoopMetrics,
+  review: getLoopReviewPage,
   debounceMs: 300,
   pollMs: 2000,
 };
@@ -112,6 +120,12 @@ export class AssistLoopController {
   rollbackPlan = $state<LoopRollbackResponse | null>(null);
   rollbackResult = $state<LoopRollbackResponse | null>(null);
   rollbackNodes = $state<string[] | null>(null);
+
+  /** What the loop achieved, as served; null until read. */
+  metrics = $state<AssistLoopMetrics | null>(null);
+  metricsError = $state<string | null>(null);
+  /** What waits in each review queue, as served with a review page. */
+  reviewPending = $state<ReviewQueueSizes | null>(null);
 
   #deps: AssistLoopDeps;
   #planSeq = 0;
@@ -282,7 +296,7 @@ export class AssistLoopController {
 
   async #adopt(state: AssistLoopState): Promise<void> {
     this.loop = state;
-    await this.loadNodes(true);
+    await Promise.all([this.loadNodes(true), this.loadReviewState()]);
     this.#schedulePoll();
   }
 
@@ -299,11 +313,29 @@ export class AssistLoopController {
       const next = await this.#deps.get(id);
       if (this.#disposed) return;
       this.loop = next;
-      await this.loadNodes(true);
+      await Promise.all([this.loadNodes(true), this.loadReviewState()]);
     } catch (e) {
       this.actionError = vlmRunErrorText(e);
     }
     this.#schedulePoll();
+  }
+
+  /** The metrics block and the review queue sizes of the loop on screen. */
+  async loadReviewState(): Promise<void> {
+    const id = this.loop?.loop_id;
+    if (!id) return;
+    try {
+      const [metrics, page] = await Promise.all([
+        this.#deps.metrics(id),
+        this.#deps.review(id, 'verify', { limit: 1 }),
+      ]);
+      if (this.#disposed) return;
+      this.metrics = metrics;
+      this.reviewPending = page.pending;
+      this.metricsError = null;
+    } catch (e) {
+      this.metricsError = vlmRunErrorText(e);
+    }
   }
 
   async loadNodes(reset: boolean): Promise<void> {
