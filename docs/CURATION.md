@@ -109,16 +109,21 @@ a member.
 A camera RAW with no JPEG of its name beside it is a photo of its own. The library lists the files that
 ExifTool reads as a camera RAW (CR2, NEF, ARW, DNG, RW2 and the other makers' formats, and a `.tif` or
 `.tiff` whose content is a RAW, such as the `.TIF` of a Phase One back) as photos. What the library shows,
-thumbnails, detects and finds on is the full-size JPEG the camera stored inside the RAW, made once per RAW
-and kept in the project's derived files; the RAW stays the original, is the file the photo records, and is
-what Download sends. A TIFF that is no RAW is read as the TIFF it is, and a file with a RAW name that
+thumbnails, detects and finds on is the JPEG the camera stored inside the RAW when its long side is at least
+3,000 px (made once per RAW and kept in the project's derived files), else the RAW itself, decoded in full by
+the engine through LibRaw: neutral development with the camera's white balance, no crop. The preview is also
+passed over when its shape differs from the frame's or a zoom, print or export asks for more pixels than it
+has, so those decode the RAW in full. The 3,000 px bar is a constant (`RAW_PREVIEW_MIN_LONG_SIDE`), not a
+setting. The photo is stored at the RAW's full size. The RAW stays the original, is the file the photo
+records, and is what Download sends. A TIFF that is no RAW is read as the TIFF it is, and a file with a RAW name that
 ExifTool reads as a JPEG, PNG, GIF, BMP, WebP or HEIF (a Raspberry Pi `.raw`, a phone's `.dng` that is a
-JPEG) is that picture. A file ExifTool does not read as a
-camera RAW, or a RAW that carries no JPEG, is not made a photo: the run's failures name the file with the
-kind `not_a_raw` or `no_embedded_jpeg` and the reason, and a RAW stays an orphan file of the media pass.
-So does a RAW whose JPEG, or a TIFF whose picture, no decoder of the engine can read (the kind
-`undecodable_picture`: some Leaf `.MOS` files carry a preview whose bytes were damaged when the file was
-written, so its Huffman tables are invalid). Erasing the photo erases the picture kept for it.
+JPEG) is that picture. A RAW with no JPEG inside, or only a small one (some Panasonic, Phase One and Canon
+R5 Mark II files), is a photo like any other: it is decoded in full. A file ExifTool does not read as a
+camera RAW is not made a photo: the run's failures name the file with the kind `not_a_raw` and the reason,
+and a RAW stays an orphan file of the media pass. So does a RAW or a TIFF whose picture neither the JPEG
+inside nor the engine's own decode can read (the kind `undecodable_picture`). A damaged preview is tried
+once more with the RAW itself. `op_raw_decode_source_total{source,reason}` counts which of the two served each
+photo. Erasing the photo erases the picture kept for it.
 
 ## Exclusion rules
 
@@ -277,7 +282,7 @@ stack routes serve the tops stored before. Nothing is refitted: the numbers are 
 ## Accepted file types
 
 One table, `examples/formats/accepted.tsv`, lists every extension the product takes, with its media
-type, kind (`photo`, `video`, `track`, `member`, `raw`) and the library that decodes it. Python and the
+type, kind (`photo`, `video`, `track`, `member`, `raw`) and the library that decodes it (`libraw` for the camera RAW rows). Python and the
 Rust engine both read it, so the folder walk, the upload dialog (`upload.accepted_extensions` of the
 ingest configuration) and the engine accept the same photo types, and an upload also takes the video types of the
 table (`.mov`, `.mp4`, `.m4v`, `.3gp`; a video is kept and registered as a library item, never decoded as a
@@ -289,7 +294,9 @@ by its name. Limits, each refused by name as an undecodable picture: a Photoshop
 merged image only, 8-bit RGB or gray (CMYK, 16-bit and PSB files are refused, and so is a file saved
 without the merged image); an SVG is drawn once at 1600 pixels on white with no script, no external
 reference and no text; an animated JPEG XL, GIF or AVIF shows its first frame.
-`OP_UPLOAD_ACCEPTED_EXTENSIONS` may only narrow the table of photo and video types: naming an extension it lacks stops the start.
+Camera RAW types (kind `raw`) are uploadable too, but most RAW files are larger than the 50 MB default of
+`MAX_FILE_SIZE_MB`, so raise it to upload them.
+`OP_UPLOAD_ACCEPTED_EXTENSIONS` may only narrow the table of photo, RAW and video types: naming an extension it lacks stops the start.
 
 ## Folders
 
