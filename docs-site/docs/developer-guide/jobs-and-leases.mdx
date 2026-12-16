@@ -50,8 +50,7 @@ A kind is a `JobKind` record (`src/config/job_kinds/<family>.py`; fields in `kin
 project scope (`project`, `deployment`, `target`, `either`), soft and hard time limits, maximum queue wait,
 exclusive group and scope, `auto_resume`, `max_attempts` (3), `pausable`, `slice_s`, GPU affinity, whether
 it is a maintenance kind, the API scopes of the key the runtime mints for the run, and `writes_store`. The
-route to a queue is `src/config/task_routes/<family>.py`. `contracts/json/job_kinds.json` is generated from
-the table so the Rust runner reads the same data.
+route to a queue is `src/config/task_routes/<family>.py`.
 
 | Queue (`TaskQueues`, `src/config/queue.py`) | Consumer (compose service) | Profile |
 |---|---|---|
@@ -155,4 +154,4 @@ sequencer pauses VLM work (`deployment_settings('vlm_paused_for_training')`) ins
 
 There is none in the release: Celery runs every job. A Rust runner of the same semantics (claim, lease, heartbeat,
 fencing, exclusive groups) and its database client are parked on the branch `parked/rust-jobs-db`; the kind table
-(`contracts/json/job_kinds.json`) and the conformance scenarios (`tests/job_conformance/`) are what such a runner reads.
+(`src/config/job_kinds/`) and the conformance scenarios (`tests/job_conformance/`) are what such a runner reads.

@@ -159,6 +159,8 @@ This section is the content of 0.8.0 so far: the GPU work moves from NVIDIA Trit
 
 ### Fixed
 
+- **The "stop these emails" link in a notification email opens a page that unsubscribes you.** It opened the API's raw JSON, so a person who clicked it was not unsubscribed (only the one-click button of a mail client worked). The link now opens Cropwright's `/unsubscribe/<token>` page, which says what will be switched off and does it on one button. The one-click header keeps the API address.
+
 - **`./openprocessor start` ends an upgrade that was run with `--no-start`.** Once the services are up and the API answers ready, it clears the upgrade record (`upgrade_from_version`, `upgrade_from_image_tag`, `upgrade_backup`) from `.install/state.json`, as the installer's own run does; the backup stays in `backups/`. Before, the record stayed for ever.
 
 - **The video engine's detector list no longer fills up for good, and a re-uploaded detector is read again.** The engine holds at most eight video detectors; a name whose model the engine has unloaded gives its place to a new one (all eight serving still refuses the ninth with `too_many_detectors`, and the default is never dropped), and a detector uploaded again with other class names or input size is served with its newest version's, not the first one read.

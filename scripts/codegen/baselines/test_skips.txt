@@ -60,5 +60,4 @@ tests/research_scripts/test_scan_privlib_bursts.py	1	scan privlib bursts: needs 
 tests/scripts/test_print_rules.py	2	needs a TrueType font file (DejaVu or Liberation) because pdfium cannot extract text without one; the round host has one, so tier py-offline (round cpu-a) runs it
 tests/test_compose_gateway.py	1	compose gateway: needs the docker CLI on the host to render compose files; the round host has it, so tier py-offline (round cpu-a) runs it; only a host without docker skips
 tests/test_compose_ui_bind.py	1	compose ui bind: needs the docker CLI on the host to render compose files; the round host has it, so tier py-offline (round cpu-a) runs it; only a host without docker skips
-tests/test_job_kinds_contract.py	1	skipped when an OP_JOB_* variable is set, since the contract is generated from a clean environment; the round sets none, so tier py-offline (round cpu-a) runs it
 tests/test_monitoring_config.py	2	monitoring config: needs the docker CLI and its compose plugin on the host to render compose files; the round host has it, so tier py-offline (round cpu-a) runs it; only a host without docker skips
