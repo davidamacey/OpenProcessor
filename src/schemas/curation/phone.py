@@ -461,7 +461,7 @@ class PhoneConfig(LibraryResponse):
         description='The served sentence of each refusal code the app shows.'
     )
     hints: bool = Field(
-        description='Whether the server keeps what a phone read in its photos (`OP_PHONE_HINTS`); '
+        description='Whether the server keeps what a phone read in its photos (the server setting `phones.hints`); '
         'false: the app reads and sends nothing.'
     )
     hint_kinds: list[phone_words.HintKind] = Field(
@@ -470,7 +470,7 @@ class PhoneConfig(LibraryResponse):
         'switch is off. Empty while `hints` is false.'
     )
     title_drafts: bool = Field(
-        description='Whether the server takes title drafts from phones (`OP_PHONE_TITLE_DRAFTS`, on by default); '
+        description='Whether the server takes title drafts from phones (the server setting `phones.title_drafts`, on by default); '
         'false: the app drafts nothing.'
     )
 

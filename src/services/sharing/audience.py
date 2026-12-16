@@ -37,9 +37,9 @@ async def of_album(
 ) -> Audience | None:
     """The audience of an album, or ``None`` when no one is to be told: the server has no mail account, the
     album is not shared, or no one but ``excluding`` (the person adding the photos) is reached by it."""
-    if not email_enabled():
-        return None
     async with async_session_factory()() as session, project_tx(session, project):
+        if not await email_enabled(session):
+            return None
         share = await album_shares.share_of_album(session, project, album_entity_key)
     if share is None:
         return None

@@ -215,14 +215,14 @@ public address and its scheme, https, the mail account and whether links reach b
 network, and says in one sentence what is wrong. The step-by-step guide is
 [Remote access and share links](docs-site/docs/deployment/remote-access.mdx).
 
-**Email.** Share emails go from your own mail account (`OP_SMTP_HOST` and the settings beside it) and are
+**Email.** Share emails go from your own mail account (Settings, Server settings, Email) and are
 the only mail this server sends. An email holds words, a count and a link to an account page of the share:
 no picture, no file name, no place, no person's name but the sender's and no comment text. Its
 `List-Unsubscribe` address carries a token in the path that can switch off one kind of email for one
 person and nothing else; web server logs keep the path, so treat the token as that small. The mail
 password is read from a file (`secrets/smtp/password`), never from the environment or the database. On the
 scale layout only the periodic worker mounts it; on the home layout the combined `api` container does (see
-[the combined container](#the-combined-container-of-the-home-layout)). Unencrypted mail (`OP_SMTP_SECURITY=none`) is refused to a host that is
+[the combined container](#the-combined-container-of-the-home-layout)). Unencrypted mail (security `none`) is refused to a host that is
 not on your network. The page of what leaves this host (`GET /curation/projects/{project}/library/outbound`)
 lists the mail account when it is set. The provider that sends your mail signs it (DKIM); this server cannot.
 

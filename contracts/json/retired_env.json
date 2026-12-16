@@ -14,6 +14,10 @@
       "was": "removed: the vector width is a property of the model and cannot be set"
     },
     {
+      "name": "OP_EXPORT_KEEP_LAST",
+      "was": "removed: set it in Settings > Server settings > Exports; the upgrade imported your value"
+    },
+    {
       "name": "OP_FRAME_ENGINE_INSTANCE",
       "was": "removed: it named the engine's shared-memory region for the model server, which is gone"
     },
@@ -90,6 +94,10 @@
       "was": "renamed to OP_INGEST_SECONDARY_PLATE_TEXT"
     },
     {
+      "name": "OP_MEDIA_TRANSCODE",
+      "was": "removed: set it in Settings > Server settings > Videos; the upgrade imported your value"
+    },
+    {
       "name": "OP_NEW_CLASS_GENERIC_TERMS",
       "was": "removed: it is a setting of each project now: Project settings > Features > Too-general class names; the upgrade imported your value"
     },
@@ -104,6 +112,14 @@
     {
       "name": "OP_PE_TEXT_TRITON_MODEL",
       "was": "renamed to PE_TEXT_MODEL"
+    },
+    {
+      "name": "OP_PHONE_HINTS",
+      "was": "removed: set it in Settings > Server settings > Phones; the upgrade imported your value"
+    },
+    {
+      "name": "OP_PHONE_TITLE_DRAFTS",
+      "was": "removed: set it in Settings > Server settings > Phones; the upgrade imported your value"
     },
     {
       "name": "OP_PROBE_ACTIONABLE_MIN_CONFIDENCE",
@@ -132,6 +148,26 @@
     {
       "name": "OP_SEMANTIC_SEARCH_ENABLED",
       "was": "removed: it is a setting of each project now: Project settings > Features > Search by meaning; the upgrade imported your value"
+    },
+    {
+      "name": "OP_SMTP_FROM",
+      "was": "removed: set it in Settings > Server settings > Email; the upgrade imported your value"
+    },
+    {
+      "name": "OP_SMTP_HOST",
+      "was": "removed: set it in Settings > Server settings > Email; the upgrade imported your value"
+    },
+    {
+      "name": "OP_SMTP_PORT",
+      "was": "removed: set it in Settings > Server settings > Email; the upgrade imported your value"
+    },
+    {
+      "name": "OP_SMTP_SECURITY",
+      "was": "removed: set it in Settings > Server settings > Email; the upgrade imported your value"
+    },
+    {
+      "name": "OP_SMTP_USERNAME",
+      "was": "removed: set it in Settings > Server settings > Email; the upgrade imported your value"
     },
     {
       "name": "OP_STOP_GRACE_HOME",

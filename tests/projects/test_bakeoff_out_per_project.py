@@ -12,11 +12,9 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from src.config.curation import CurationConfig
 from src.config.curation_accessors import base_curation_config
 from src.config.project_context import bind_project
 from src.config.projects import DEFAULT_SLUG, new_project_record
-from tests._fake_args import fake_as
 
 
 if TYPE_CHECKING:
@@ -77,7 +75,6 @@ def test_export_prune_after_write_pins_the_projects_own_training_run(
 ) -> None:
     """A training run of the project pins its export: the post-export prune reads the bound
     project's ``training_runs`` rows, not a flat directory no run is ever written to."""
-    from types import SimpleNamespace
 
     from src.services.curation import export_retention
     from src.services.curation.export_retention import prune_exports_after_write
@@ -91,8 +88,7 @@ def test_export_prune_after_write_pins_the_projects_own_training_run(
         (export_path(exports_key(name)) / 'manifest.json').write_text('{}')
     oldest = export_path(exports_key(names[0]))
     monkeypatch.setattr(export_retention, '_run_export_dirs', lambda: {str(oldest)})
-    config = SimpleNamespace(export_keep_last=1)
-    prune_exports_after_write(fake_as(CurationConfig, config))
+    prune_exports_after_write(1)
     assert oldest.is_dir(), 'pruned an export a training run still uses'
     assert not export_path(exports_key(names[1])).exists()
 

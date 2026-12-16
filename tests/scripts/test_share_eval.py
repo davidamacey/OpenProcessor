@@ -1108,8 +1108,9 @@ def test_the_mailpit_overlay_pins_the_image_and_publishes_no_port() -> None:
     assert mailpit['image'].endswith('axllent/mailpit:v1.34.1')
     assert 'ports' not in mailpit
     assert mailpit['environment']['MP_ENABLE_CHAOS'] == 'true'
-    for service in ('api', 'periodic-worker'):
-        assert doc['services'][service]['environment']['OP_SMTP_HOST'] == 'mailpit'
+    assert set(doc['services']) == {'mailpit'}, (
+        'the mail server is set through the settings route, not env'
+    )
 
 
 # --- the wire as merged (lane c-ekkits) ------------------------------------------------------------------------

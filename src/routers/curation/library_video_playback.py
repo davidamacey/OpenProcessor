@@ -22,6 +22,7 @@ from typing import TYPE_CHECKING, Annotated, Final
 
 from fastapi import Depends, HTTPException, Query, Request, Response
 
+from src.config.media import transcode_on
 from src.config.project_context import current_project_id
 from src.db.session import async_session_factory, project_tx
 from src.domain.video_codec import HLS_MIME
@@ -29,6 +30,7 @@ from src.routers.curation._accel_send import accel_supported, send_stored_file
 from src.routers.curation._api_error import api_error
 from src.routers.curation._common import router
 from src.routers.curation._library_ids import missing, wire_uuid
+from src.routers.curation._server_settings_dep import ServerSettingsDep
 from src.schemas.curation.library_video import PlaybackPlan, PlaybackQuery, PlaybackRequest
 from src.schemas.curation.privacy_display import VideoRedaction, VideoRedactionQuery
 from src.services.library.scope import require_library
@@ -55,13 +57,17 @@ _SEGMENT_MIME: Final = 'video/mp4'
     dependencies=_LIBRARY,
 )
 async def get_playback_route(
-    image_id: str, query: Annotated[PlaybackQuery, Query()]
+    image_id: str, query: Annotated[PlaybackQuery, Query()], server: ServerSettingsDep
 ) -> PlaybackPlan:
     """How to play this video for what the browser said it can play: the original as it is, a remux,
     or an HLS version made on the server's graphics card, with the state of that version and a served
     sentence. Writes nothing. 404 for an id this library does not hold."""
     found = await playback.plan(
-        async_session_factory(), current_project_id(), wire_uuid('video', image_id), query
+        async_session_factory(),
+        current_project_id(),
+        wire_uuid('video', image_id),
+        query,
+        transcode_on=transcode_on(server.videos),
     )
     if found is None:
         raise missing('video', image_id)
@@ -74,12 +80,18 @@ async def get_playback_route(
     tags=_TAGS,
     dependencies=_LIBRARY,
 )
-async def post_playback_route(image_id: str, body: PlaybackRequest) -> PlaybackPlan:
+async def post_playback_route(
+    image_id: str, body: PlaybackRequest, server: ServerSettingsDep
+) -> PlaybackPlan:
     """Start the preparation of `remux` or `transcode`, or join the one that is running (a repeat
     starts nothing new), and record that the video is being played so the cache keeps it. A mode the
     rules refuse answers the `none` plan and starts nothing. 404 for an id this library does not hold."""
     found = await playback.prepare(
-        async_session_factory(), current_project_id(), wire_uuid('video', image_id), body
+        async_session_factory(),
+        current_project_id(),
+        wire_uuid('video', image_id),
+        body,
+        transcode_on=transcode_on(server.videos),
     )
     if found is None:
         raise missing('video', image_id)

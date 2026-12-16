@@ -120,6 +120,15 @@ RETIRED_MOVED_ENV=(
     'OP_NEW_CLASS_GENERIC_TERMS|Project settings > Features > Too-general class names'
     'OP_NEW_CLASS_NON_OBJECT_TERMS|Project settings > Features > Names that are not an object'
     'OP_PROBE_ACTIONABLE_MIN_CONFIDENCE|Project settings > Features > Confidence to offer the model class'
+    'OP_SMTP_HOST|Settings > Server settings > Email'
+    'OP_SMTP_PORT|Settings > Server settings > Email'
+    'OP_SMTP_SECURITY|Settings > Server settings > Email'
+    'OP_SMTP_USERNAME|Settings > Server settings > Email'
+    'OP_SMTP_FROM|Settings > Server settings > Email'
+    'OP_PHONE_HINTS|Settings > Server settings > Phones'
+    'OP_PHONE_TITLE_DRAFTS|Settings > Server settings > Phones'
+    'OP_MEDIA_TRANSCODE|Settings > Server settings > Videos'
+    'OP_EXPORT_KEEP_LAST|Settings > Server settings > Exports'
 )
 
 # Secrets that were environment values: each entry is NAME|secret file under secrets/|the variable that replaces

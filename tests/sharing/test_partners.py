@@ -38,6 +38,7 @@ from src.services.accounts.audit import AuditContext
 from src.services.library.scope import require_library
 from src.services.sharing import directory, guard, partners
 from src.services.sharing.email import outbox
+from tests._server_settings_fake import mail_enabled
 
 
 PROJECT = uuid.UUID('00000000-0000-4000-8000-0000000000a1')
@@ -731,7 +732,7 @@ async def test_the_partner_is_told_by_email_once_and_the_share_is_audited(
     super_conn: Any,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(outbox, 'email_enabled', lambda: True)
+    monkeypatch.setattr(outbox, 'email_enabled', mail_enabled)
     owner_key = _own(world, super_conn)
     friend, friend_id = named(super_conn, 'Alex')
     made = await _as(owner_key, world, _make(owner_key, world, str(friend_id)))
@@ -758,7 +759,7 @@ async def test_a_refused_share_leaves_no_email_and_no_audit_row(
     super_conn: Any,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(outbox, 'email_enabled', lambda: True)
+    monkeypatch.setattr(outbox, 'email_enabled', mail_enabled)
     owner_key = _own(world, super_conn)
     _friend, friend_id = named(super_conn, 'Alex')
     _sql(

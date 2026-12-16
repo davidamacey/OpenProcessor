@@ -16,9 +16,9 @@ from _exclusion_worlds import _sql
 from _sharing_rows import library
 
 from src.config.accounts import account_settings
-from src.config.smtp import smtp_settings
 from src.services.periodic import share_notify
 from src.services.sharing.email import prefs
+from tests._server_settings_fake import serve_mail
 
 
 if TYPE_CHECKING:
@@ -31,13 +31,10 @@ NOW = dt.datetime.now(dt.UTC)
 
 @pytest.fixture(autouse=True)
 def mail_on(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
-    monkeypatch.setenv('OP_SMTP_HOST', 'mail.example.test')
-    monkeypatch.setenv('OP_SMTP_FROM', 'photos@example.test')
+    serve_mail(monkeypatch)
     monkeypatch.setenv('OP_PUBLIC_URL', 'https://photos.example.test')
-    smtp_settings.cache_clear()
     account_settings.cache_clear()
     yield
-    smtp_settings.cache_clear()
     account_settings.cache_clear()
 
 

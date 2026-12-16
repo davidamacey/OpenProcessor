@@ -148,7 +148,9 @@ def test_email_notifications_are_on_only_while_a_mail_account_is_set_and_name_it
     entry = next(e for e in on.entries if e.entry_id == 'share_email')
     assert entry.state == 'on'
     assert 'mail.example.test' in entry.sends
-    assert entry.setting == 'OP_SMTP_HOST'
+    assert 'OP_SMTP_HOST' not in entry.setting + entry.where_to_change
+    assert entry.setting == 'Server settings, Email: the mail server'
+    assert entry.where_to_change.startswith('Server settings, Email:')
     assert entry.scope == 'deployment'
 
 

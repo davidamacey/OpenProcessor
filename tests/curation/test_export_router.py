@@ -24,7 +24,9 @@ from src.routers.curation.export import (
 )
 from src.routers.curation.near_dup_gate import require_near_dup_fresh
 from src.services.curation.export_models import ExportPreview, ExportResult, SplitCounts
+from src.services.server_settings.model import ServerSettings
 from tests._fake_args import fastapi_app
+from tests._server_settings_fake import serve_server_settings
 
 
 def _assert_names_only(body: Any, *forbidden: str) -> None:
@@ -81,7 +83,7 @@ async def test_export_yolo_handler_passes_version_tag_and_seed_to_service(
     )
 
     payload = ExportYoloRequest(version_tag='audit-smoke-v1', seed=1234, max_images=5)
-    response = await export_yolo_handler(payload, MagicMock())
+    response = await export_yolo_handler(payload, MagicMock(), ServerSettings())
 
     assert captured.get('version_tag') == 'audit-smoke-v1'
     assert captured.get('seed') == 1234
@@ -117,7 +119,9 @@ async def test_export_yolo_handler_passes_the_export_name_to_the_service(
         _fake_export_dataset,
     )
 
-    response = await export_yolo_handler(ExportYoloRequest(export_name='v7'), MagicMock())
+    response = await export_yolo_handler(
+        ExportYoloRequest(export_name='v7'), MagicMock(), ServerSettings()
+    )
 
     assert captured['export_name'] == 'v7'
     assert response['export_name'] == 'v7'
@@ -154,7 +158,7 @@ async def test_export_yolo_handler_passes_the_partial_frame_flag_and_reports_cou
     )
 
     payload = ExportYoloRequest(require_fully_labeled_images=True)
-    response = await export_yolo_handler(payload, MagicMock())
+    response = await export_yolo_handler(payload, MagicMock(), ServerSettings())
 
     assert captured['require_fully_labeled_images'] is True
     assert response['image_count'] == 10
@@ -194,7 +198,7 @@ async def test_export_yolo_response_surfaces_skipped_items(
         _fake_export_dataset,
     )
 
-    response = await export_yolo_handler(ExportYoloRequest(), MagicMock())
+    response = await export_yolo_handler(ExportYoloRequest(), MagicMock(), ServerSettings())
 
     assert response['skipped_items'].model_dump() == {
         'no_image_id': 3,
@@ -218,6 +222,7 @@ def app_client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
     # a fresh near-duplicate state (the refusal itself is covered in tests/near_duplicates)
     app.dependency_overrides[require_near_dup_fresh] = lambda: None
     app.dependency_overrides[get_db] = lambda: None  # the services are fakes; none reads it
+    serve_server_settings(monkeypatch)
     return TestClient(app)
 
 

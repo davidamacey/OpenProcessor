@@ -788,10 +788,9 @@ def test_a_setup_link_sent_by_email_is_queued_and_the_answer_never_holds_it(
 def test_a_setup_link_by_email_with_no_mail_account_is_refused_and_says_to_copy_it(
     client: TestClient, world: World, rworld: AdminWorld, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.delenv('OP_SMTP_HOST', raising=False)
-    from src.config.smtp import smtp_settings
+    from tests._server_settings_fake import serve_server_settings
 
-    smtp_settings.cache_clear()
+    serve_server_settings(monkeypatch)
     headers = _admin(client, world)
     person = world.add_user()
     answer = client.post(

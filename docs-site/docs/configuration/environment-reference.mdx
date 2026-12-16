@@ -1290,7 +1290,7 @@ Prometheus metrics port for the region worker's own /metrics server.
 
 **`OP_SMTP_PASSWORD_FILE`**
 
-The password is read from this file (secrets/smtp/password on the host), never from the environment. Only the periodic worker mounts it. Needed when OP_SMTP_USERNAME is set.
+The password is read from this file (secrets/smtp/password on the host), never from the environment. Only the periodic worker mounts it. Needed when the mail account has a user name (Settings, Server settings, Email); while the file cannot be read, email stays off and the settings page says why.
 
 **`OP_SOURCE_PATH_ALIASES`**
 
@@ -1593,15 +1593,6 @@ upgrade has imported its value, then it is refused at start with the place it mo
 | `OP_OIDC_SCOPES` | server settings, Sign-in | Scopes requested from the single sign-on provider. |
 | `OP_PASSWORD_MIN_LENGTH` | server settings, Sign-in | Shortest password a person may choose, 8 to 64 characters. |
 | `OP_PASSWORD_SIGN_IN` | server settings, Sign-in | Allow password sign-in (a passkey or the provider can be the only way in). |
-| `OP_SMTP_FROM` | server settings, Email | The address emails come from, for example photos@example.test. |
-| `OP_SMTP_HOST` | server settings, Email | Mail server for share links and sign-in emails; empty turns email off. |
-| `OP_SMTP_PORT` | server settings, Email | Mail server port: 587 for starttls, 465 for tls, 25 for none. |
-| `OP_SMTP_SECURITY` | server settings, Email | Mail transport security: starttls, tls or none. |
-| `OP_SMTP_USERNAME` | server settings, Email | Mail account name; its password is the file OP_SMTP_PASSWORD_FILE. |
-| `OP_PHONE_HINTS` | server settings, Phones | Keep what a phone read in a photo (text, labels, codes). |
-| `OP_PHONE_TITLE_DRAFTS` | server settings, Phones | Take title drafts from phones. |
-| `OP_MEDIA_TRANSCODE` | server settings, Videos | Offer an NVIDIA GPU transcode of library videos a browser cannot play: nvenc or off. |
-| `OP_EXPORT_KEEP_LAST` | server settings, Exports | Timestamped exports kept per project after each export; 0 keeps all. |
 | `OP_ITEM_TEXT_ENABLED` | config store: region profile | Store searchable text read from each item's crop. |
 | `OP_ITEM_TEXT_MIN_CONFIDENCE` | config store: region profile | Lines read below this recognition score are not stored. |
 | `OP_REGION_DETECTION_DETECTOR_MODEL` | config store: region profile | Detector model of the region profile, overriding the selected profile. |

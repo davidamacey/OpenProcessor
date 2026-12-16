@@ -170,8 +170,8 @@ OUTBOUND: Final[tuple[OutboundSpec, ...]] = (
         "Short emails to the people you share with, from this server through {where}: the sender's display name, an "
         "album's title, a count and a link. No picture, no file name, no place and no comment text.",
         'deployment',
-        'OP_SMTP_HOST',
-        'Ask the person who runs this server to remove its mail account; no email is sent then.',
+        'Server settings, Email: the mail server',
+        'Server settings, Email: ask the person who runs this server to clear the mail server; no email is sent then.',
         ('src.services.sharing.email.send',),
     ),
     OutboundSpec(

@@ -73,6 +73,11 @@ def _types(annotation: Any) -> tuple[Any, ...]:
     return get_args(annotation) or (annotation,)
 
 
+def _choice(raw: str) -> str:
+    """A choice written in any case (the environment reader compared them without case)."""
+    return raw.strip().lower()
+
+
 def handlers() -> dict[str, Handler]:
     """Every registered name, built fresh on each call (a card adds its lines to the literal, no module holds a
     mutable table)."""
@@ -85,4 +90,13 @@ def handlers() -> dict[str, Handler]:
         'OP_NEW_CLASS_GENERIC_TERMS': ProjectField('generic_terms'),
         'OP_NEW_CLASS_NON_OBJECT_TERMS': ProjectField('non_object_terms'),
         'OP_PROBE_ACTIONABLE_MIN_CONFIDENCE': ProjectField('probe_actionable_min_confidence'),
+        'OP_SMTP_HOST': ServerField('email', 'host'),
+        'OP_SMTP_PORT': ServerField('email', 'port'),
+        'OP_SMTP_SECURITY': ServerField('email', 'security', _choice),
+        'OP_SMTP_USERNAME': ServerField('email', 'username'),
+        'OP_SMTP_FROM': ServerField('email', 'sender'),
+        'OP_PHONE_HINTS': ServerField('phones', 'hints'),
+        'OP_PHONE_TITLE_DRAFTS': ServerField('phones', 'title_drafts'),
+        'OP_MEDIA_TRANSCODE': ServerField('videos', 'transcode', _choice),
+        'OP_EXPORT_KEEP_LAST': ServerField('exports', 'keep_last', floor=0),
     }

@@ -19,6 +19,7 @@ import pytest
 
 from src.core.exceptions import RequestRejectedError
 from src.db.repos import phone_hints as repo
+from src.schemas.curation.admin_settings import PhoneSettings as PhoneSection
 from src.schemas.curation.phone import HintBatch, HintItem
 from src.schemas.curation.phone_hints import LabelsHintPayload, ScoreHintPayload, TextHintPayload
 from src.schemas.curation.phone_titles import TitleDraftBatch, TitleDraftItem
@@ -65,6 +66,10 @@ def _labels(image: str) -> HintItem:
     )
 
 
+ON = PhoneSection()
+"""Both phone features on, the default of the server settings."""
+
+
 @pytest.fixture
 def wired(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     seen: dict[str, Any] = {'upserts': []}
@@ -104,8 +109,6 @@ def wired(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     monkeypatch.setattr(library_settings, 'read_values', values)
 
     monkeypatch.setenv('OP_FACES_ENABLED', '1')
-    monkeypatch.setenv('OP_PHONE_HINTS', '1')
-    monkeypatch.setenv('OP_PHONE_TITLE_DRAFTS', '1')
     return seen
 
 
@@ -113,7 +116,10 @@ def test_a_hint_for_a_photo_outside_the_view_is_dropped_and_counted(wired: dict[
     wired['hidden'] = 2  # IMAGE_B sorts second
     answer = _run(
         hints.store(
-            PROJECT, HintBatch(device_id=DEVICE, items=[_labels(IMAGE_A), _labels(IMAGE_B)]), None
+            PROJECT,
+            HintBatch(device_id=DEVICE, items=[_labels(IMAGE_A), _labels(IMAGE_B)]),
+            None,
+            ON,
         )
     )
     assert (answer.stored, answer.dropped) == (1, 1)
@@ -125,7 +131,7 @@ def test_a_hint_for_a_photo_outside_the_view_is_dropped_and_counted(wired: dict[
 
 def test_a_photo_that_is_not_in_the_library_is_dropped_too(wired: dict[str, Any]) -> None:
     item = _labels(IMAGE_A).model_copy(update={'image_id': 'not-an-id'})
-    answer = _run(hints.store(PROJECT, HintBatch(device_id=DEVICE, items=[item]), None))
+    answer = _run(hints.store(PROJECT, HintBatch(device_id=DEVICE, items=[item]), None, ON))
     assert (answer.stored, answer.dropped) == (0, 1)
     assert wired['upserts'] == [(7, [])]
 
@@ -135,7 +141,7 @@ def test_one_hint_of_a_kind_for_a_photo_is_kept_when_a_batch_names_it_twice(
 ) -> None:
     newer = _labels(IMAGE_A).model_copy(update={'model': 'Vision, iOS 26.2'})
     answer = _run(
-        hints.store(PROJECT, HintBatch(device_id=DEVICE, items=[_labels(IMAGE_A), newer]), None)
+        hints.store(PROJECT, HintBatch(device_id=DEVICE, items=[_labels(IMAGE_A), newer]), None, ON)
     )
     ((_device, rows),) = wired['upserts']
     assert [r['model'] for r in rows] == ['Vision, iOS 26.2']
@@ -149,7 +155,7 @@ def test_the_payload_is_stored_as_the_wire_shape(wired: dict[str, Any]) -> None:
         model='Vision, iOS 26.1',
         payload=ScoreHintPayload(name='faceCaptureQuality', value=0.5),
     )
-    _run(hints.store(PROJECT, HintBatch(device_id=DEVICE, items=[item]), None))
+    _run(hints.store(PROJECT, HintBatch(device_id=DEVICE, items=[item]), None, ON))
     ((_d, rows),) = wired['upserts']
     assert rows[0]['payload'] == {'name': 'faceCaptureQuality', 'value': 0.5}
 
@@ -157,9 +163,15 @@ def test_the_payload_is_stored_as_the_wire_shape(wired: dict[str, Any]) -> None:
 def test_hints_off_refuses_and_stores_nothing(
     wired: dict[str, Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv('OP_PHONE_HINTS', '0')
     with pytest.raises(RequestRejectedError) as caught:
-        _run(hints.store(PROJECT, HintBatch(device_id=DEVICE, items=[_labels(IMAGE_A)]), None))
+        _run(
+            hints.store(
+                PROJECT,
+                HintBatch(device_id=DEVICE, items=[_labels(IMAGE_A)]),
+                None,
+                PhoneSection(hints=False),
+            )
+        )
     assert caught.value.detail['error'] == 'hints_off'
     assert wired['upserts'] == []
 
@@ -167,16 +179,16 @@ def test_hints_off_refuses_and_stores_nothing(
 def test_title_drafts_are_refused_while_the_setting_is_off(
     wired: dict[str, Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv('OP_PHONE_TITLE_DRAFTS', 'false')
+    off = PhoneSection(title_drafts=False)
     memory = str(uuid.uuid4())
     body = TitleDraftBatch(
         device_id=DEVICE, items=[TitleDraftItem(memory_id=memory, facts_revision=1, draft='x')]
     )
     with pytest.raises(RequestRejectedError) as caught:
-        _run(titles.store(PROJECT, body, None))
+        _run(titles.store(PROJECT, body, None, off))
     assert caught.value.detail['error'] == 'title_drafts_off'
     with pytest.raises(RequestRejectedError) as asked:
-        _run(titles.requests(PROJECT, DEVICE, None, None))
+        _run(titles.requests(PROJECT, DEVICE, None, None, off))
     assert asked.value.detail['error'] == 'title_drafts_off'
 
 
@@ -197,7 +209,7 @@ def test_a_draft_the_database_did_not_keep_is_refused_as_facts_changed(
             TitleDraftItem(memory_id=str(stale_id), facts_revision=2, draft='Old'),
         ],
     )
-    answer = _run(titles.store(PROJECT, body, None))
+    answer = _run(titles.store(PROJECT, body, None, ON))
     assert answer.stored == 1
     assert [(r.memory_id, r.code) for r in answer.refused] == [
         (str(stale_id), 'title_facts_changed')
@@ -314,7 +326,7 @@ def test_a_face_quality_hint_is_dropped_while_the_library_has_faces_off(
 ) -> None:
     wired['library_faces'] = False
     body = HintBatch(device_id=DEVICE, items=[_labels(IMAGE_A), _quality(IMAGE_A)])
-    answer = _run(hints.store(PROJECT, body, None))
+    answer = _run(hints.store(PROJECT, body, None, ON))
     assert _stored_kinds(wired) == ['labels']
     assert (answer.stored, answer.dropped) == (1, 1)
     assert answer.dropped_sentence
@@ -324,7 +336,7 @@ def test_a_face_quality_hint_is_dropped_while_the_deployment_has_faces_off(
     wired: dict[str, Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv('OP_FACES_ENABLED', 'false')
-    _run(hints.store(PROJECT, HintBatch(device_id=DEVICE, items=[_quality(IMAGE_A)]), None))
+    _run(hints.store(PROJECT, HintBatch(device_id=DEVICE, items=[_quality(IMAGE_A)]), None, ON))
     assert _stored_kinds(wired) == []
 
 
@@ -333,20 +345,20 @@ def test_an_unreadable_face_switch_keeps_no_face_quality_hint(
 ) -> None:
     monkeypatch.setenv('OP_FACES_ENABLED', 'maybe')
     body = HintBatch(device_id=DEVICE, items=[_labels(IMAGE_A), _quality(IMAGE_A)])
-    _run(hints.store(PROJECT, body, None))
+    _run(hints.store(PROJECT, body, None, ON))
     assert _stored_kinds(wired) == ['labels']
 
 
 def test_a_text_hint_is_kept_with_plate_text_off_or_on(wired: dict[str, Any]) -> None:
     body = HintBatch(device_id=DEVICE, items=[_text(IMAGE_A), _quality(IMAGE_A)])
-    answer = _run(hints.store(PROJECT, body, None))
+    answer = _run(hints.store(PROJECT, body, None, ON))
     assert sorted(_stored_kinds(wired)) == ['quality', 'text']
     assert (answer.stored, answer.dropped, answer.dropped_sentence) == (2, 0, None)
 
 
 def test_every_kind_is_kept_while_faces_are_on(wired: dict[str, Any]) -> None:
     body = HintBatch(device_id=DEVICE, items=[_labels(IMAGE_A), _quality(IMAGE_A), _text(IMAGE_A)])
-    answer = _run(hints.store(PROJECT, body, None))
+    answer = _run(hints.store(PROJECT, body, None, ON))
     assert sorted(_stored_kinds(wired)) == ['labels', 'quality', 'text']
     assert (answer.dropped, answer.dropped_sentence) == (0, None)
 
@@ -357,7 +369,7 @@ def test_a_batch_with_a_kind_off_and_a_photo_out_of_view_says_both(wired: dict[s
     body = HintBatch(
         device_id=DEVICE, items=[_labels(IMAGE_A), _labels(IMAGE_B), _quality(IMAGE_A)]
     )
-    answer = _run(hints.store(PROJECT, body, None))
+    answer = _run(hints.store(PROJECT, body, None, ON))
     assert (answer.stored, answer.dropped) == (1, 2)
     assert answer.dropped_sentence is not None
     assert answer.dropped_sentence.count('.') == 2

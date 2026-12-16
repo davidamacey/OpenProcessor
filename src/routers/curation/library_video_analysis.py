@@ -30,6 +30,7 @@ from typing import Annotated, Any
 
 from fastapi import Depends, HTTPException, Query, Request, Response
 
+from src.config.media import transcode_on
 from src.config.project_context import current_project_id, project_api_base
 from src.core.db_session import DbSessionDep
 from src.core.job_start_key import JobStartKey
@@ -44,6 +45,7 @@ from src.routers.curation._search_params import (
     require_search_enabled,
     search_executor,
 )
+from src.routers.curation._server_settings_dep import ServerSettingsDep
 from src.schemas.curation.config_common import ApiErrorResponse, JobRefWire
 from src.schemas.curation.library_video import (
     MotionPlayback,
@@ -198,13 +200,19 @@ async def get_video_moments(
     dependencies=LIBRARY,
 )
 async def get_motion_playback(
-    image_id: str, query: Annotated[PlaybackQuery, Query()]
+    image_id: str, query: Annotated[PlaybackQuery, Query()], server: ServerSettingsDep
 ) -> MotionPlayback:
     """How to play the clip of a Live or motion photo for what the browser can play: the clip as it is (its url
     is the member file route), or the mode a copy of it would need, with a served sentence. Writes nothing.
     The facts of the clip were stored when it became a member, so nothing is read from the file here.
     404 for a photo this library does not hold, one in the locked folder while it is shut, and one with no clip."""
-    return await motion_play.plan(async_session_factory(), current_project_id(), image_id, query)
+    return await motion_play.plan(
+        async_session_factory(),
+        current_project_id(),
+        image_id,
+        query,
+        transcode_on=transcode_on(server.videos),
+    )
 
 
 @router.post(
@@ -213,12 +221,20 @@ async def get_motion_playback(
     tags=[TAG],
     dependencies=LIBRARY,
 )
-async def post_motion_playback(image_id: str, body: PlaybackRequest) -> MotionPlayback:
+async def post_motion_playback(
+    image_id: str, body: PlaybackRequest, server: ServerSettingsDep
+) -> MotionPlayback:
     """Start the preparation of a copy of a Live or motion photo's clip (`remux` or `transcode`), or join the
     one that is running (a repeat starts nothing new). The copy is served by the video routes under the still's id
     and counts against the cache bound like a video's. A mode the rules refuse answers the `none` plan and starts
     nothing. 404 as for the GET."""
-    return await motion_play.prepare(async_session_factory(), current_project_id(), image_id, body)
+    return await motion_play.prepare(
+        async_session_factory(),
+        current_project_id(),
+        image_id,
+        body,
+        transcode_on=transcode_on(server.videos),
+    )
 
 
 @router.get(
@@ -337,8 +353,15 @@ async def refresh_transcript(image_id: str, _job_key: JobStartKey = None) -> Job
     return await transcript_link.refresh(current_project_id(), wire_uuid('video', image_id))
 
 
-async def _detail_or_missing(session: DbSessionDep, image_id: str) -> VideoDetail:
-    found = await read_detail_for_route(session, current_project_id(), wire_uuid('video', image_id))
+async def _detail_or_missing(
+    session: DbSessionDep, server: ServerSettingsDep, image_id: str
+) -> VideoDetail:
+    found = await read_detail_for_route(
+        session,
+        current_project_id(),
+        wire_uuid('video', image_id),
+        transcode_on=transcode_on(server.videos),
+    )
     if found is None:
         raise missing('video', image_id)
     return found
@@ -350,14 +373,16 @@ async def _detail_or_missing(session: DbSessionDep, image_id: str) -> VideoDetai
     tags=[TAG],
     dependencies=LIBRARY,
 )
-async def put_video_trim(image_id: str, body: VideoTrimEdit, session: DbSessionDep) -> VideoDetail:
+async def put_video_trim(
+    image_id: str, body: VideoTrimEdit, session: DbSessionDep, server: ServerSettingsDep
+) -> VideoDetail:
     """Keep this part of the video; the original is never changed. The answer is the video with its trim.
     404 for a video this library does not show; 422 `video_trim_range` for a part outside the video or under a
     second; 409 `revision_conflict` when the trim changed since it was read (`expected_revision` is `0` while
     the video has none)."""
     if not await trims.set_trim(current_project_id(), wire_uuid('video', image_id), body):
         raise missing('video', image_id)
-    return await _detail_or_missing(session, image_id)
+    return await _detail_or_missing(session, server, image_id)
 
 
 @router.delete(
@@ -366,12 +391,14 @@ async def put_video_trim(image_id: str, body: VideoTrimEdit, session: DbSessionD
     tags=[TAG],
     dependencies=LIBRARY,
 )
-async def delete_video_trim(image_id: str, session: DbSessionDep) -> VideoDetail:
+async def delete_video_trim(
+    image_id: str, session: DbSessionDep, server: ServerSettingsDep
+) -> VideoDetail:
     """Take the trim off, so the video plays whole again; a video with no trim is answered as it is. 404 for a
     video this library does not show."""
     if not await trims.clear_trim(current_project_id(), wire_uuid('video', image_id)):
         raise missing('video', image_id)
-    return await _detail_or_missing(session, image_id)
+    return await _detail_or_missing(session, server, image_id)
 
 
 @router.post(

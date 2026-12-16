@@ -46,7 +46,6 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
 
     from src.clients.storage.roots import RootedStore
-    from src.config import CurationConfig
 
 
 logger = get_logger(__name__)
@@ -169,14 +168,14 @@ def apply_export_prune(names: Sequence[str]) -> dict[str, int]:
     return {'removed': removed, 'removed_bytes': removed_bytes}
 
 
-def prune_exports_after_write(config: CurationConfig) -> None:
+def prune_exports_after_write(keep_last: int) -> None:
     """Synchronous keep-last prune, called after a successful export
-    (``GenericYoloExportService.export_dataset``, via ``asyncio.to_thread``).
+    (``GenericYoloExportService.export_dataset``, via ``asyncio.to_thread``); ``keep_last`` is the server
+    setting ``exports.keep_last`` the caller read.
 
     Pins come from the bound project's training runs and the active bake-offs in PostgreSQL. A
-    no-op when ``export_keep_last <= 0``.
+    no-op when ``keep_last <= 0``.
     """
-    keep_last = config.export_keep_last
     if keep_last <= 0:
         return
     pins = collect_export_pins()

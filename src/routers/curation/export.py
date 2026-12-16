@@ -26,6 +26,7 @@ from src.routers._read_only import READ_ONLY_POST
 from src.routers.curation._api_error import api_error
 from src.routers.curation._common import logger, router
 from src.routers.curation._export_models import ExportYoloRequest
+from src.routers.curation._server_settings_dep import ServerSettingsDep
 from src.routers.curation.near_dup_gate import require_near_dup_fresh
 from src.services.classes.registry import get_class_registry
 from src.services.curation.export import GenericYoloExportService, resolve_current_export_dir
@@ -152,6 +153,7 @@ async def preview_export_yolo(
 async def export_yolo(
     payload: ExportYoloRequest,
     session: DbSessionDep,
+    server: ServerSettingsDep,
 ) -> dict[str, Any]:
     """Kick off a YOLO export job.
 
@@ -164,7 +166,9 @@ async def export_yolo(
     <reason>``) when no image is exportable; nothing is written then.
     """
     service = GenericYoloExportService(
-        DbExportSource(session, current_project_id()), location_policy=get_location_policy
+        DbExportSource(session, current_project_id()),
+        location_policy=get_location_policy,
+        keep_last=server.exports.keep_last,
     )
     try:
         result = await service.export_dataset(

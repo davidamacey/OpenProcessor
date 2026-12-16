@@ -52,6 +52,7 @@ from src.routers.curation._common import router
 from src.routers.curation._common_models import CacheKeyQ
 from src.routers.curation._cursor_params import CursorQ, cursor_refused
 from src.routers.curation._range_send import first_range_scope
+from src.routers.curation._server_settings_dep import ServerSettingsDep
 from src.routers.curation.sharing._pictures import send_download, send_picture
 from src.routers.curation.sharing.scopes import AlbumScopeDep
 from src.schemas.curation.phone import (
@@ -194,13 +195,13 @@ PortDep = Annotated[devices.CredentialPort, Depends(credential_port)]
 
 
 @router.get('/library/phone/config', response_model=PhoneConfig, dependencies=LIBRARY, tags=[TAG])
-async def get_phone_config(session: DbSessionDep) -> PhoneConfig:
+async def get_phone_config(session: DbSessionDep, server: ServerSettingsDep) -> PhoneConfig:
     """What the app needs once it is connected: the upload address (from the server's settings, never the
     request's `Host`), the size limits, the feed kinds and page size, the default cache cap and the
     served sentence of every refusal it may show, and the kinds of reading the library keeps (a kind the
     server would drop is one the app does not read)."""
     kinds = await hints.kept_kinds(session, current_project_id())
-    return phone_config.phone_config(PhoneSettings.from_env(), kinds)
+    return phone_config.phone_config(PhoneSettings.from_env(), server.phones, kinds)
 
 
 @router.get('/library/phone/connect', response_model=PhoneConnect, dependencies=LIBRARY, tags=[TAG])
@@ -314,11 +315,13 @@ async def post_phone_covers(body: PhoneCoverRequest, session: DbSessionDep) -> P
 @router.post(
     '/library/phone/hints', response_model=HintBatchAnswer, dependencies=LIBRARY, tags=[TAG]
 )
-async def post_phone_hints(body: HintBatch, caller: CallerDep) -> HintBatchAnswer:
+async def post_phone_hints(
+    body: HintBatch, caller: CallerDep, server: ServerSettingsDep
+) -> HintBatchAnswer:
     """What the phone read in up to 200 photos (text, labels, a quality or aesthetics score), kept as a
     second opinion beside the server's own values. Photos outside the phone's view are dropped and counted.
     409 `hints_off` while the server does not keep them; 404 `device_not_found`."""
-    return await hints.store(current_project_id(), body, caller.api_key_id)
+    return await hints.store(current_project_id(), body, caller.api_key_id, server.phones)
 
 
 @router.get(
@@ -328,12 +331,14 @@ async def post_phone_hints(body: HintBatch, caller: CallerDep) -> HintBatchAnswe
     tags=[TAG],
 )
 async def get_phone_title_requests(
-    device_id: DeviceId, caller: CallerDep, cursor: CursorQ = None
+    device_id: DeviceId, caller: CallerDep, server: ServerSettingsDep, cursor: CursorQ = None
 ) -> TitleRequests:
     """The memories that want a title draft from this phone (at most 50), each with its facts as words and
     the revision to send back with the draft. 409 `title_drafts_off`; 404 `device_not_found`."""
     try:
-        return await titles.requests(current_project_id(), device_id, cursor, caller.api_key_id)
+        return await titles.requests(
+            current_project_id(), device_id, cursor, caller.api_key_id, server.phones
+        )
     except CursorError as exc:
         raise cursor_refused(exc) from exc
 
@@ -344,11 +349,13 @@ async def get_phone_title_requests(
     dependencies=LIBRARY,
     tags=[TAG],
 )
-async def post_phone_title_drafts(body: TitleDraftBatch, caller: CallerDep) -> TitleDraftAnswer:
+async def post_phone_title_drafts(
+    body: TitleDraftBatch, caller: CallerDep, server: ServerSettingsDep
+) -> TitleDraftAnswer:
     """Up to 50 one-line title drafts, each kept as `offered` while its memory is still at the revision the
     phone read; the others come back in `refused` as `title_facts_changed`. A draft becomes a title only
     when the person uses it. 409 `title_drafts_off`; 404 `device_not_found`."""
-    return await titles.store(current_project_id(), body, caller.api_key_id)
+    return await titles.store(current_project_id(), body, caller.api_key_id, server.phones)
 
 
 class _FirstRange(Response):

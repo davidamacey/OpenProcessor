@@ -17,6 +17,7 @@ from src.config.curation_accessors import base_curation_config
 from src.config.project_context import bind_project
 from src.config.projects import new_project_record
 from src.db.session import async_session_factory, project_tx
+from src.schemas.curation.admin_settings import PhoneSettings as PhoneSection
 from src.schemas.curation.phone_titles import TitleDraftBatch, TitleDraftItem
 from src.services.library.memories import detail
 from src.services.phone import titles
@@ -91,18 +92,13 @@ def project(pg: Any) -> Iterator[uuid.UUID]:
         yield library
 
 
-@pytest.fixture(autouse=True)
-def _on(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv('OP_PHONE_TITLE_DRAFTS', '1')
-
-
 def test_only_ready_memories_without_a_live_draft_are_asked_for(
     pg: Any, project: uuid.UUID
 ) -> None:
     device_id = _device(pg, project)
     _key, wire = _memory(pg, project)
     _memory(pg, project, stage='draft')
-    page = _run(titles.requests(project, device_id, None, None))
+    page = _run(titles.requests(project, device_id, None, None, PhoneSection()))
     assert [(r.memory_id, r.facts_revision) for r in page.items] == [(wire, 3)]
     assert page.items[0].facts.period == 'June 2026'
     assert page.next_cursor is None
@@ -114,10 +110,11 @@ def test_only_ready_memories_without_a_live_draft_are_asked_for(
                 items=[TitleDraftItem(memory_id=wire, facts_revision=3, draft='Five days')],
             ),
             None,
+            PhoneSection(),
         )
     )
     assert answer.stored == 1
-    assert _run(titles.requests(project, device_id, None, None)).items == []
+    assert _run(titles.requests(project, device_id, None, None, PhoneSection())).items == []
 
 
 def test_a_draft_of_an_older_revision_is_refused_and_a_stale_offer_is_asked_again(
@@ -126,7 +123,11 @@ def test_a_draft_of_an_older_revision_is_refused_and_a_stale_offer_is_asked_agai
     device_id = _device(pg, project)
     key, wire = _memory(pg, project)
     item = TitleDraftItem(memory_id=wire, facts_revision=2, draft='Old')
-    answer = _run(titles.store(project, TitleDraftBatch(device_id=device_id, items=[item]), None))
+    answer = _run(
+        titles.store(
+            project, TitleDraftBatch(device_id=device_id, items=[item]), None, PhoneSection()
+        )
+    )
     assert (answer.stored, [r.code for r in answer.refused]) == (0, ['title_facts_changed'])
     _run(
         titles.store(
@@ -135,13 +136,15 @@ def test_a_draft_of_an_older_revision_is_refused_and_a_stale_offer_is_asked_agai
                 device_id=device_id, items=[item.model_copy(update={'facts_revision': 3})]
             ),
             None,
+            PhoneSection(),
         )
     )
     assert _view(project, key, 3).state == 'offered'
     sql(pg, 'UPDATE entity_state SET revision = 4 WHERE entity_key = %s', key)
     assert _view(project, key, 4) is None
     assert [
-        r.facts_revision for r in _run(titles.requests(project, device_id, None, None)).items
+        r.facts_revision
+        for r in _run(titles.requests(project, device_id, None, None, PhoneSection())).items
     ] == [4]
 
 
@@ -153,7 +156,11 @@ def test_setting_an_offer_dismissed_serves_it_so_and_does_not_ask_again(
     device_id = _device(pg, project)
     key, wire = _memory(pg, project)
     item = TitleDraftItem(memory_id=wire, facts_revision=3, draft='Five days')
-    _run(titles.store(project, TitleDraftBatch(device_id=device_id, items=[item]), None))
+    _run(
+        titles.store(
+            project, TitleDraftBatch(device_id=device_id, items=[item]), None, PhoneSection()
+        )
+    )
 
     async def dismiss() -> tuple[bool, bool]:
         async with async_session_factory()() as session, project_tx(session, project):
@@ -163,4 +170,4 @@ def test_setting_an_offer_dismissed_serves_it_so_and_does_not_ask_again(
 
     assert _run(dismiss()) == (True, False)  # only an offered draft changes state
     assert _view(project, key, 3).state == 'dismissed'
-    assert _run(titles.requests(project, device_id, None, None)).items == []
+    assert _run(titles.requests(project, device_id, None, None, PhoneSection())).items == []

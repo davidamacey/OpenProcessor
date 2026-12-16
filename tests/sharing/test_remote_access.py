@@ -15,6 +15,7 @@ from fastapi.testclient import TestClient
 from src.routers.curation._mounting import mount_sharing
 from src.services.sharing import remote_access
 from src.services.sharing.remote_access import Facts, checks_of, host_of
+from tests._server_settings_fake import serve_mail, serve_server_settings
 
 
 if TYPE_CHECKING:
@@ -37,7 +38,7 @@ def facts(**over: object) -> Facts:
         'public_url': PUBLIC,
         'public_locality': 'external',
         'request_https': True,
-        'mail_account_set': True,
+        'mail_off': None,
     }
     return Facts(**{**base, **over})
 
@@ -72,7 +73,8 @@ def test_a_public_https_setup_is_ready_and_every_check_is_ok() -> None:
             'warning',
         ),
         ({'request_https': False}, 'https', 'warning'),
-        ({'mail_account_set': False}, 'mail_account', 'warning'),
+        ({'mail_off': 'not_set'}, 'mail_account', 'warning'),
+        ({'mail_off': 'password_file'}, 'mail_account', 'warning'),
     ],
 )
 def test_each_check_reads_its_own_setting(over: dict[str, object], check: str, state: str) -> None:
@@ -141,7 +143,7 @@ def test_the_route_reads_the_environment_and_the_request_scheme(
 ) -> None:
     monkeypatch.setenv('OP_BIND_ADDRESS', '127.0.0.1')
     monkeypatch.setenv('OP_PUBLIC_URL', PUBLIC)
-    monkeypatch.setenv('OP_SMTP_HOST', 'mail.example')
+    serve_mail(monkeypatch)
     body = client().get('/curation/server/remote_access').json()
     assert {c['check']: c['state'] for c in body['checks']} == dict.fromkeys(ALL_CHECKS, 'ok')
     assert body['links_ready'] is True
@@ -149,8 +151,9 @@ def test_the_route_reads_the_environment_and_the_request_scheme(
 
 
 def test_the_route_says_what_is_missing_on_a_bare_install(monkeypatch: pytest.MonkeyPatch) -> None:
-    for var in ('OP_BIND_ADDRESS', 'OP_PUBLIC_URL', 'OP_SMTP_HOST'):
+    for var in ('OP_BIND_ADDRESS', 'OP_PUBLIC_URL'):
         monkeypatch.delenv(var, raising=False)
+    serve_server_settings(monkeypatch)
     body = client('http').get('/curation/server/remote_access').json()
     got = {c['check']: c['state'] for c in body['checks']}
     assert got == {
@@ -166,6 +169,7 @@ def test_the_route_says_what_is_missing_on_a_bare_install(monkeypatch: pytest.Mo
 
 def test_a_public_name_is_judged_by_what_it_resolves_to(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv('OP_PUBLIC_URL', 'https://photos.example.test')
+    serve_server_settings(monkeypatch)
     monkeypatch.setattr(
         'src.services.labeling.vlm_url_policy._resolve', lambda host: ['100.64.1.2']
     )

@@ -116,7 +116,7 @@ def _normalize(value: Any, export_dir: str, dataset_dir: str = '') -> Any:
 
 async def _run(tmp_path: Path, name: str, kwargs: dict[str, Any]) -> dict[str, Any]:
     # no keep-last prune: it reads the pins (training runs, bake-offs) from PostgreSQL
-    cfg = CurationConfig(export_root=tmp_path / name / 'exports', export_keep_last=0)
+    cfg = CurationConfig(export_root=tmp_path / name / 'exports')
     source = FakeExportSource(rows_from_docs(_items()), negative_rows_from_docs(_negatives()))
     service = GenericYoloExportService(
         source, config=cfg, registry=make_registry(tmp_path / name / 'registry', ['car', 'truck'])

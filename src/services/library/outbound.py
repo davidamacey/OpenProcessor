@@ -20,7 +20,7 @@ from urllib.parse import urlsplit
 from src.config import get_curation_config
 from src.config.accounts import account_settings
 from src.config.env import env_optional_str, env_str
-from src.config.smtp import smtp_settings
+from src.config.smtp import smtp_account
 from src.config.storage import store_is_bucket
 from src.db.repos import library_calendar as calendar_repo
 from src.db.session import project_tx
@@ -44,6 +44,7 @@ from src.services.labeling.vlm_url_policy import (
 from src.services.library import settings as library_settings
 from src.services.library.memories.titles import HOSTED
 from src.services.library.render.music import starter_tracks
+from src.services.server_settings import store as server_settings
 
 
 if TYPE_CHECKING:
@@ -214,10 +215,10 @@ async def _sso_place() -> Place | None:
     )
 
 
-def _mail_place() -> Place | None:
-    """The mail account's host, named; ``None`` while no account is set. Mail goes there whether the host is
-    on this network or not: the entry says which."""
-    account = smtp_settings()
+async def _mail_place(session: AsyncSession) -> Place | None:
+    """The mail account's host (the email section of the server settings), named; ``None`` while no account is set.
+    Mail goes there whether the host is on this network or not: the entry says which."""
+    account = smtp_account((await server_settings.read(session)).email)
     return None if account is None else Place(account.host, True)
 
 
@@ -226,6 +227,7 @@ async def read_facts(session: AsyncSession, project: uuid.UUID) -> Facts:
     async with project_tx(session, project):
         values = await library_settings.read_values(session, project)
         accounts = await calendar_repo.list_accounts(session, project)
+        mail = await _mail_place(session)
     config = get_curation_config()
     tiles = await _place(
         config.map_tile_url.replace('{z}', '0').replace('{x}', '0').replace('{y}', '0')
@@ -243,7 +245,7 @@ async def read_facts(session: AsyncSession, project: uuid.UUID) -> Facts:
         music=await _place(music_url),
         models_offline=env_str('HF_HUB_OFFLINE', '0').strip().lower() in _TRUE,
         sso=await _sso_place(),
-        mail=_mail_place(),
+        mail=mail,
     )
 
 

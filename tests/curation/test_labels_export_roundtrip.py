@@ -28,7 +28,7 @@ async def test_unvalidated_items_are_not_exported(tmp_path: Path) -> None:
     # rather than an empty dataset flipped to `current`.
     registry = InMemoryRegistry()
     registry.add('widget')
-    cfg = CurationConfig(export_root=tmp_path / 'exports', export_keep_last=0)
+    cfg = CurationConfig(export_root=tmp_path / 'exports')
     service = GenericYoloExportService(FakeExportSource(), config=cfg, registry=registry)
 
     with pytest.raises(NothingToExportError):

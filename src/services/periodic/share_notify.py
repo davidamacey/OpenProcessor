@@ -31,7 +31,7 @@ from typing import TYPE_CHECKING, Any
 from src.config.accounts import account_settings
 from src.config.advisory_locks import SHARE_NOTIFY
 from src.config.project_context import bind_project
-from src.config.smtp import SmtpSettings, smtp_settings
+from src.config.smtp import SmtpSettings, smtp_account
 from src.core.logging import get_logger
 from src.db.repos import notifications
 from src.db.session import async_session_factory, deployment_tx, project_tx, system_actor
@@ -53,6 +53,7 @@ from src.domain.wire_ids import parse_dashed
 from src.services.accounts import sessions
 from src.services.library.memories.eligibility import shared_eligibility
 from src.services.periodic.runner import read_tick_projects, tick_lock
+from src.services.server_settings import store
 from src.services.sharing.email import compose, prefs, send
 from src.services.sharing.email.outbox import photos_added_prefix
 
@@ -302,7 +303,7 @@ async def tick(
     """One minute's sending. ``connector`` opens the SMTP connection (a test passes a fake)."""
     moment = now or dt.datetime.now(dt.UTC)
     report = NotifyReport()
-    settings = smtp_settings()
+    settings = smtp_account((await store.current()).email)
     public = account_settings().public_origin
     if settings is None or public is None or not public.startswith('https://'):
         report.disabled = True
@@ -331,7 +332,7 @@ async def tick(
                 if time.monotonic() - started > TICK_BUDGET_SECONDS:
                     report.waiting += 1
                     continue
-                await _one(unit, facts, records, public, mailer, moment, report)
+                await _one(unit, facts, records, public, settings.sender, mailer, moment, report)
     logger.info(
         'share_notify',
         sent=report.sent,
@@ -368,6 +369,7 @@ async def _one(
     facts: Facts,
     records: dict[uuid.UUID, ProjectRecord],
     public: str,
+    sender: str,
     mailer: send.Mailer,
     now: dt.datetime,
     report: NotifyReport,
@@ -398,7 +400,7 @@ async def _one(
         ended(ENDED_GONE)
         return
     try:
-        message = compose.build_message(mail, sender=_sender())
+        message = compose.build_message(mail, sender=sender)
         await _prepare(unit)
         await asyncio.to_thread(mailer.send, message)
     except (send.SendError, compose.ComposeError) as exc:
@@ -410,10 +412,3 @@ async def _one(
         return
     await _finish(unit, now, None)
     report.sent += 1
-
-
-def _sender() -> str:
-    settings = smtp_settings()
-    if settings is None:  # pragma: no cover  tick() has already checked
-        raise send.SendError(SEND_SETTINGS)
-    return settings.sender

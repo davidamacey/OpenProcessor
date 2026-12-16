@@ -548,13 +548,11 @@ def folks(
 ) -> Iterator[SimpleNamespace]:
     """The owner, Alice (contributor), Bob (viewer) and Carol (no share); email on."""
     from src.config.accounts import account_settings
-    from src.config.smtp import smtp_settings
+    from tests._server_settings_fake import serve_mail
 
     named, grant = _db_imports()
-    monkeypatch.setenv('OP_SMTP_HOST', 'mail.example.test')
-    monkeypatch.setenv('OP_SMTP_FROM', 'photos@example.test')
+    serve_mail(monkeypatch)
     monkeypatch.setenv('OP_PUBLIC_URL', 'https://photos.example.test')
-    smtp_settings.cache_clear()
     account_settings.cache_clear()
     bob = named(super_conn, 'Bob')
     grant(super_conn, shared.lib, user=bob[0], role='viewer')
@@ -565,7 +563,6 @@ def folks(
     yield SimpleNamespace(
         owner=shared.lib.owner, alice=shared.alice, alice_id=alice_id, bob=bob, carol=carol
     )
-    smtp_settings.cache_clear()
     account_settings.cache_clear()
 
 

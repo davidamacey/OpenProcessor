@@ -21,6 +21,7 @@ from src.domain.share_words import (
     SHARE_NOT_FOUND_WORDS,
 )
 from src.routers.curation._api_error import api_error
+from src.routers.curation._server_settings_dep import ServerSettingsDep
 from src.routers.curation.auth import iso
 from src.schemas.curation.sharing import MAX_GROUP_MEMBERS
 from src.schemas.curation.sharing_account import (
@@ -219,6 +220,6 @@ async def find_people(
 
 
 @server_router.get('/remote_access', response_model=RemoteAccess)
-async def get_remote_access(request: Request) -> RemoteAccess:
+async def get_remote_access(request: Request, server: ServerSettingsDep) -> RemoteAccess:
     """Can a share link be opened from outside the home network, and what is wrong if not (admin)."""
-    return await remote_access(request_scheme=request.url.scheme)
+    return await remote_access(request_scheme=request.url.scheme, email=server.email)

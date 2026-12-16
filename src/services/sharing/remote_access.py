@@ -7,7 +7,7 @@ frontend holds none. :func:`checks_of` is pure over :class:`Facts`; :func:`read_
 Where each fact comes from: the address the API port is published on (``OP_BIND_ADDRESS``), the address
 links are built from (``OP_PUBLIC_URL``), whether the page was reached over https (the scheme of the
 request, set by Cropwright's nginx from the connection or from a proxy the operator trusts), and
-whether a mail account is set (``OP_SMTP_HOST``). Whether the public address is public is the same rule
+whether a mail account is set (the email section of the server settings, which the route reads). Whether the public address is public is the same rule
 that decides where a model endpoint lives (:func:`~src.services.labeling.vlm_url_policy.acompute_locality`).
 """
 
@@ -18,6 +18,8 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final, Literal
 
 from src.config.env import env_optional_str
+from src.config.smtp import MailOff, mail_off_reason
+from src.domain.share_words import PASSWORD_FILE_SENTENCE
 from src.schemas.curation.sharing_account import RemoteAccess, RemoteAccessCheck
 from src.services.labeling.vlm_url_policy import (
     Locality,
@@ -28,11 +30,11 @@ from src.services.labeling.vlm_url_policy import (
 
 
 if TYPE_CHECKING:
+    from src.schemas.curation.admin_settings import EmailSettings
     from src.schemas.curation.sharing import RemoteCheckId, RemoteCheckState
 
 BIND_ADDRESS_VAR: Final = 'OP_BIND_ADDRESS'
 PUBLIC_URL_VAR: Final = 'OP_PUBLIC_URL'
-SMTP_HOST_VAR: Final = 'OP_SMTP_HOST'
 DEFAULT_BIND_ADDRESS: Final = '127.0.0.1'
 GUIDE_URL: Final = '/OpenProcessor/deployment/remote-access'
 
@@ -64,7 +66,8 @@ class Facts:
     public_locality: Locality | None
     """Where the host of ``public_url`` lives; ``None`` when it is unset or not an address."""
     request_https: bool
-    mail_account_set: bool
+    mail_off: MailOff | None
+    """Why no mail account can send, or ``None`` while one can."""
 
 
 def host_of(address: str) -> Host | None:
@@ -164,8 +167,10 @@ def _https(facts: Facts) -> RemoteAccessCheck:
 
 
 def _mail(facts: Facts) -> RemoteAccessCheck:
-    if facts.mail_account_set:
+    if facts.mail_off is None:
         return _check('mail_account', 'ok', 'A mail account is set: share emails can be sent.')
+    if facts.mail_off == 'password_file':
+        return _check('mail_account', 'warning', PASSWORD_FILE_SENTENCE)
     return _check(
         'mail_account',
         'warning',
@@ -227,8 +232,9 @@ def checks_of(facts: Facts) -> RemoteAccess:
     )
 
 
-async def read_facts(*, request_https: bool) -> Facts:
-    """Read the settings and ask where the public address lives (off the event loop)."""
+async def read_facts(*, request_https: bool, email: EmailSettings) -> Facts:
+    """Read the settings and ask where the public address lives (off the event loop). ``email`` is the email
+    section of the server settings."""
     public_url = env_optional_str(PUBLIC_URL_VAR)
     locality: Locality | None = None
     if public_url is not None and _scheme_and_host(public_url) is not None:
@@ -238,10 +244,10 @@ async def read_facts(*, request_https: bool) -> Facts:
         public_url=public_url,
         public_locality=locality,
         request_https=request_https,
-        mail_account_set=env_optional_str(SMTP_HOST_VAR) is not None,
+        mail_off=mail_off_reason(email),
     )
 
 
-async def remote_access(*, request_scheme: str) -> RemoteAccess:
+async def remote_access(*, request_scheme: str, email: EmailSettings) -> RemoteAccess:
     """The answer of ``GET /curation/server/remote_access``."""
-    return checks_of(await read_facts(request_https=request_scheme == 'https'))
+    return checks_of(await read_facts(request_https=request_scheme == 'https', email=email))

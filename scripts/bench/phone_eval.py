@@ -342,7 +342,7 @@ def build_parser() -> argparse.ArgumentParser:
         '--drafts',
         choices=hints_rows.DRAFT_MODES,
         default='on',
-        help="the install's OP_PHONE_TITLE_DRAFTS: on (judge the draft flow), off (nothing may be stored), skip",
+        help="the install's server setting Phones, title drafts: on (judge the draft flow), off (nothing may be stored), skip",
     )
     hdr = parser.add_argument_group('hdr')
     hdr.add_argument(

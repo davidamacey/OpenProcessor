@@ -238,6 +238,8 @@ async def test_the_route_is_404_for_a_missing_video_and_a_bad_id(
     from fastapi import HTTPException
 
     from src.routers.curation import library_videos
+    from src.schemas.curation.admin_settings import VideoSettings
+    from src.services.server_settings.model import ServerSettings
 
     @asynccontextmanager
     async def tx(*_a: Any) -> Any:
@@ -245,12 +247,12 @@ async def test_the_route_is_404_for_a_missing_video_and_a_bad_id(
 
     monkeypatch.setattr(library_videos, 'project_tx', tx)
     monkeypatch.setattr(library_videos, 'current_project_id', lambda: PROJECT)
-    monkeypatch.setenv('OP_MEDIA_TRANSCODE', 'off')
+    off = ServerSettings(videos=VideoSettings(transcode='off'))
     world.video = None
     for wanted in (to_wire(IMAGE_ID), 'nope'):
         with pytest.raises(HTTPException) as caught:
-            await library_videos.get_video_route(wanted, fake_session())
+            await library_videos.get_video_route(wanted, fake_session(), off)
         assert caught.value.status_code == 404
     world.video = video_row()
-    got = await library_videos.get_video_route(to_wire(IMAGE_ID), fake_session())
+    got = await library_videos.get_video_route(to_wire(IMAGE_ID), fake_session(), off)
     assert [p.key for p in got.probe_types] == ['original', 'remux']

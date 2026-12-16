@@ -12,17 +12,13 @@
 #   probability 100, through `PUT /api/v1/chaos` to make the server refuse mail, then sets `{}` to turn it off. Mailpit's
 #   API has no switch for its SMTP listener, so a refusing server is made this way.
 # * SMTP accepts any login without TLS (MP_SMTP_AUTH_ACCEPT_ANY, MP_SMTP_AUTH_ALLOW_INSECURE) because the mail
-#   settings below use `none` security to a host on the private network, which the locality rule allows.
+#   settings use `none` security to a host on the private network, which the locality rule allows.
+# * The overlay sets no OP_SMTP_* variable: the mail account is the email section of the server settings, and the kit
+#   sets it through `PATCH /curation/admin/settings` (host `mailpit`, port 1025, security `none`, sender
+#   share-eval@example.test) at the start of the email row (scripts/bench/_share_rows_roles.py `set_mail_server`).
 # * The stack's own OP_PUBLIC_URL (chapter 13) must be an `https` address: no email is written otherwise.
 # * Messages live in memory; `DELETE /api/v1/messages` empties the box between cases.
 # =============================================================================
-x-smtp-client: &smtp-client
-  environment:
-    OP_SMTP_HOST: mailpit
-    OP_SMTP_PORT: '1025'
-    OP_SMTP_SECURITY: none
-    OP_SMTP_FROM: share-eval@example.test
-
 services:
   mailpit:
     image: docker.io/axllent/mailpit:v1.34.1
@@ -32,9 +28,3 @@ services:
       MP_SMTP_AUTH_ALLOW_INSECURE: '1'
     networks:
       - verify_net
-
-  # The API writes the outbox rows and the periodic worker sends them (INTERFACE section 9: the share_notify tick).
-  api:
-    <<: *smtp-client
-  periodic-worker:
-    <<: *smtp-client

@@ -24,12 +24,13 @@ from src.schemas.curation.phone import (
 
 if TYPE_CHECKING:
     from src.config.phone import PhoneSettings
+    from src.schemas.curation.admin_settings import PhoneSettings as PhoneSection
 
 
 def phone_config(
-    settings: PhoneSettings, kept_hint_kinds: frozenset[words.HintKind]
+    settings: PhoneSettings, phones: PhoneSection, kept_hint_kinds: frozenset[words.HintKind]
 ) -> PhoneConfig:
-    """The configuration the app needs after it is connected; ``kept_hint_kinds`` are the reading kinds the
+    """The configuration the app needs after it is connected; ``phones`` is the server setting section of what the server takes from phones; ``kept_hint_kinds`` are the reading kinds the
     library keeps now (``hints.kept_kinds``), served in the words module's order."""
     return PhoneConfig(
         upload_base_url=settings.upload_base_url,
@@ -40,11 +41,11 @@ def phone_config(
         page_size=settings.sync_page,
         cache_cap_default_bytes=CACHE_CAP_DEFAULT_BYTES,
         refusals=dict(words.REFUSAL_WORDS),
-        hints=settings.hints,
+        hints=phones.hints,
         hint_kinds=[
-            kind for kind in get_args(words.HintKind) if settings.hints and kind in kept_hint_kinds
+            kind for kind in get_args(words.HintKind) if phones.hints and kind in kept_hint_kinds
         ],
-        title_drafts=settings.title_drafts,
+        title_drafts=phones.title_drafts,
     )
 
 

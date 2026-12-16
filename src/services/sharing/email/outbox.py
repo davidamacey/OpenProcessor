@@ -4,7 +4,7 @@ https://microservices.io/patterns/data/transactional-outbox.html).
 The writer is any bound scope (an owner sharing an album, a visitor's upload); row security lets it insert a row
 for another person and nobody but that person or the system read it back. A writer therefore cannot read the
 person's preferences: the tick leaves a kind that is switched off unsent (``kind_off``). Nothing is written while
-the server has no mail account or no public address (``OP_SMTP_HOST``, ``OP_PUBLIC_URL``), so a server that never
+the server has no mail account (Settings, Server settings, Email) or no public address (``OP_PUBLIC_URL``), so a server that never
 set one up holds no rows. A payload holds wire ids and counts only, except an ``account_link`` row, which holds
 the setup or reset link until it is sent.
 
@@ -19,14 +19,15 @@ from __future__ import annotations
 import datetime as dt
 import hashlib
 import uuid
-from typing import TYPE_CHECKING, Any, Final
+from typing import TYPE_CHECKING, Any, Final, Literal
 
 from src.config.accounts import account_settings
-from src.config.smtp import smtp_settings
+from src.config.smtp import MailOff, mail_off_reason
 from src.db.models.sharing import OUTBOX_KINDS
 from src.db.repos import notifications
 from src.domain.share_words import DIGEST_WINDOW
 from src.domain.wire_ids import parse_dashed, parse_wire
+from src.services.server_settings import store
 
 
 if TYPE_CHECKING:
@@ -43,9 +44,21 @@ class OutboxError(ValueError):
     """A row that must not be written: an unknown kind, or a payload that holds more than ids and counts."""
 
 
-def email_enabled() -> bool:
-    """Whether a row is worth writing: the mail account is set and the server knows its public address."""
-    return smtp_settings() is not None and account_settings().public_origin is not None
+type EmailOff = MailOff | Literal['no_public_address']
+
+
+async def email_off_reason(session: AsyncSession) -> EmailOff | None:
+    """Why no row is worth writing, or ``None`` while email is on: the mail account is set (its section of the
+    server settings, read on the caller's session) and the server knows its public address."""
+    reason = mail_off_reason((await store.read(session)).email)
+    if reason is not None:
+        return reason
+    return None if account_settings().public_origin is not None else 'no_public_address'
+
+
+async def email_enabled(session: AsyncSession) -> bool:
+    """Whether a row is worth writing."""
+    return await email_off_reason(session) is None
 
 
 def photos_added_key(
@@ -126,7 +139,7 @@ async def enqueue(
         OutboxError: an unknown kind, or a payload that is not wire ids and counts.
     """
     _check(kind, payload)
-    if not email_enabled():
+    if not await email_enabled(session):
         return False
     await notifications.insert_outbox(
         session,
@@ -159,7 +172,7 @@ async def tell_photos_added(
     """
     people = sorted(set(user_keys))
     photos = sorted({_dashed(p) for p in image_ids})
-    if not people or not photos or not email_enabled():
+    if not people or not photos or not await email_enabled(session):
         return
     due = digest_due(now or dt.datetime.now(dt.UTC))
     rows: list[notifications.OutboxRow] = []

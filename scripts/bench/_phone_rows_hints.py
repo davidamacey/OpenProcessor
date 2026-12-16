@@ -11,7 +11,7 @@ values of those photos are read before and after, and every one must be unchange
 them (device, model, payload as sent). A hint for a photo outside the phone's view is dropped and counted, and the
 library search for the hint text answers the same photos before and after (a hint is never searched). Part two (``--drafts on``): a draft is a suggestion until
 "Use this title"; a stale revision is refused; undo brings back the template title; a dismissed draft changes
-nothing. With ``--drafts off`` (the install runs ``OP_PHONE_TITLE_DRAFTS`` off) nothing is stored.
+nothing. With ``--drafts off`` (the install has the server setting Phones, title drafts, off) nothing is stored.
 """
 
 from __future__ import annotations

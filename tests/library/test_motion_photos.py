@@ -271,12 +271,12 @@ class _Clip:
             uuid.uuid4(),
             IMAGE_ID,
             PlaybackQuery(supported=supported),
+            transcode_on=True,
         )
 
 
 @pytest.fixture
 def clip(monkeypatch: pytest.MonkeyPatch) -> _Clip:
-    monkeypatch.setenv('OP_MEDIA_TRANSCODE', 'nvenc')
     monkeypatch.setattr(photo_path, 'get_photo_path_client', lambda: _NoFront())
     monkeypatch.setattr(playback, 'project_api_base', lambda: '/curation/projects/demo')
     return _Clip(monkeypatch)
@@ -371,12 +371,20 @@ async def test_a_photo_with_no_clip_is_a_404_on_get_and_post(clip: _Clip) -> Non
     clip.install(None)
     with pytest.raises(RequestRejectedError) as gone:
         await motion_play.plan(
-            fake_sessionmaker(None), uuid.uuid4(), IMAGE_ID, PlaybackQuery(supported=['original'])
+            fake_sessionmaker(None),
+            uuid.uuid4(),
+            IMAGE_ID,
+            PlaybackQuery(supported=['original']),
+            transcode_on=True,
         )
     assert gone.value.status_code == 404
     with pytest.raises(RequestRejectedError) as posted:
         await motion_play.prepare(
-            fake_sessionmaker(None), uuid.uuid4(), IMAGE_ID, PlaybackRequest(mode='remux')
+            fake_sessionmaker(None),
+            uuid.uuid4(),
+            IMAGE_ID,
+            PlaybackRequest(mode='remux'),
+            transcode_on=True,
         )
     assert posted.value.status_code == 404
 
@@ -419,7 +427,11 @@ async def test_a_post_starts_the_copy_of_the_stills_clip_under_the_stills_ids(
     still = uuid.UUID(IMAGE_ID)
 
     got = await motion_play.prepare(
-        cast('Any', Factory()), uuid.uuid4(), IMAGE_ID, PlaybackRequest(mode='remux')
+        cast('Any', Factory()),
+        uuid.uuid4(),
+        IMAGE_ID,
+        PlaybackRequest(mode='remux'),
+        transcode_on=True,
     )
 
     ((source, mode, kind),) = prepared
@@ -449,12 +461,20 @@ async def test_a_clip_of_a_photo_in_the_shut_locked_folder_is_a_404_on_get_and_p
     monkeypatch.setattr(playback, 'find_photo', shut)
     with pytest.raises(RequestRejectedError) as got:
         await motion_play.plan(
-            cast('Any', session), uuid.uuid4(), IMAGE_ID, PlaybackQuery(supported=['original'])
+            cast('Any', session),
+            uuid.uuid4(),
+            IMAGE_ID,
+            PlaybackQuery(supported=['original']),
+            transcode_on=True,
         )
     assert got.value.status_code == 404
     with pytest.raises(RequestRejectedError) as posted:
         await motion_play.prepare(
-            cast('Any', session), uuid.uuid4(), IMAGE_ID, PlaybackRequest(mode='remux')
+            cast('Any', session),
+            uuid.uuid4(),
+            IMAGE_ID,
+            PlaybackRequest(mode='remux'),
+            transcode_on=True,
         )
     assert posted.value.status_code == 404
 

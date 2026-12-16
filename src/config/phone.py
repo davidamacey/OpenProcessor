@@ -50,8 +50,6 @@ UPLOAD_ROOT_VAR: Final = 'OP_PHONE_UPLOAD_ROOT'
 PROCESSING_MAX_PENDING_VAR: Final = 'OP_PHONE_PROCESSING_MAX_PENDING'
 PROCESSING_MAX_PENDING_DEFAULT: Final = 2_000
 PROCESSING_MAX_PENDING_RANGE: Final = (50, 100_000)
-HINTS_VAR: Final = 'OP_PHONE_HINTS'
-TITLE_DRAFTS_VAR: Final = 'OP_PHONE_TITLE_DRAFTS'
 LOCAL_CA_VAR: Final = 'OP_TLS_LOCAL_CA'
 LOCAL_CA_PIN_VAR: Final = 'OP_TLS_PIN_SHA256'
 LOCAL_CA_PATH: Final = '/trust/ca.pem'
@@ -71,17 +69,6 @@ def sync_page() -> int:
 def tombstone_days() -> int:
     """Days a device may stay away before the prune may take the tombstones it has not read."""
     return env_int(TOMBSTONE_DAYS_ENV, TOMBSTONE_DAYS_DEFAULT, minimum=1, maximum=3_650)
-
-
-def hints_enabled() -> bool:
-    """Whether the server keeps what a phone read in a photo (default on)."""
-    return env_bool(HINTS_VAR, True)
-
-
-def title_drafts_enabled() -> bool:
-    """Whether the server takes title drafts from phones (default on; a draft is only a suggestion until a
-    person uses it)."""
-    return env_bool(TITLE_DRAFTS_VAR, True)
 
 
 def local_ca_pin() -> str | None:
@@ -166,10 +153,6 @@ class PhoneSettings:
     """The address people use (``OP_PUBLIC_URL``'s origin); Cropwright on loopback when it is not set."""
     upload_base_url: str
     """Where a phone sends uploads: the base of the upload service, with its path."""
-    hints: bool
-    """Whether the server keeps the readings a phone made of its photos (``OP_PHONE_HINTS``)."""
-    title_drafts: bool
-    """Whether the server takes title drafts from phones (``OP_PHONE_TITLE_DRAFTS``)."""
     local_ca: bool
     """Whether the certificate is signed by the install's own authority (``OP_TLS_LOCAL_CA``, written by the
     installer): a phone must then trust that authority once."""
@@ -182,7 +165,8 @@ class PhoneSettings:
         """``OP_PHONE_SYNC_PAGE``, ``OP_PHONE_TOMBSTONE_DAYS``, ``OP_PHONE_UPLOAD_MAX_BYTES`` (default
         4 GiB), ``OP_PHONE_UPLOAD_EXPIRE_H``, ``OP_PHONE_UPLOAD_ROOT``,
         ``OP_PHONE_UPLOAD_PUBLIC_URL`` (an origin), ``OP_PUBLIC_URL``, ``PHONE_UPLOAD_PORT``,
-        ``OP_PHONE_HINTS``, ``OP_PHONE_TITLE_DRAFTS`` and ``OP_TLS_LOCAL_CA``."""
+        and ``OP_TLS_LOCAL_CA``. Whether the server keeps phone hints and takes title drafts is a server setting
+        (``phones``), read by the route."""
         public = _public_origin()
         local_ca = env_bool(LOCAL_CA_VAR, False)
         server = (
@@ -198,8 +182,6 @@ class PhoneSettings:
             upload_root=upload_root(),
             server_url=server,
             upload_base_url=_upload_origin(public) + UPLOAD_PATH,
-            hints=hints_enabled(),
-            title_drafts=title_drafts_enabled(),
             local_ca=local_ca,
             pin=local_ca_pin() if local_ca else None,
         )

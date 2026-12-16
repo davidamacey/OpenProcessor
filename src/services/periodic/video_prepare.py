@@ -2,7 +2,7 @@
 to show (``services/library/video/prepare_ahead.py``), every 10 minutes.
 
 The tick takes the deployment-wide advisory lock for the start and hands the job the cache bound and whether the
-server has an encoder, because the media workers have no ``.env``. One job at a time (its exclusive group); the key
+server has an encoder (the server setting ``videos.transcode``), because the media workers have no ``.env``. One job at a time (its exclusive group); the key
 names the 10-minute slot, so a message delivered twice starts one job.
 """
 
@@ -12,9 +12,9 @@ import time
 from typing import Final
 
 from src.config.advisory_locks import LIBRARY_VIDEO_PREPARE
-from src.config.media import MediaSettings
 from src.services.library.video import lifecycle, prepare_ahead
 from src.services.periodic.runner import start_job_or_busy, tick_lock
+from src.services.server_settings import store
 
 
 SLOT_S: Final = 600
@@ -33,6 +33,6 @@ async def tick(now: float | None = None) -> bool:
             f'video_prepare:{slot}',
             params={
                 'cap_bytes': str(lifecycle.cache_cap_bytes()),
-                'transcode': MediaSettings.from_env().transcode,
+                'transcode': (await store.current()).videos.transcode,
             },
         )

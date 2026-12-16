@@ -14,7 +14,6 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, cast
 
-from src.config import phone as settings
 from src.config.env import EnvError
 from src.core.logging import get_logger
 from src.db.repos import phone_hints as repo
@@ -37,6 +36,8 @@ if TYPE_CHECKING:
     import uuid
 
     from sqlalchemy.ext.asyncio import AsyncSession
+
+    from src.schemas.curation.admin_settings import PhoneSettings as PhoneSection
 
 logger = get_logger(__name__)
 
@@ -68,14 +69,15 @@ async def kept_kinds(session: AsyncSession, project: uuid.UUID) -> frozenset[pho
 
 
 async def store(
-    project: uuid.UUID, body: HintBatch, credential: uuid.UUID | None
+    project: uuid.UUID, body: HintBatch, credential: uuid.UUID | None, phones: PhoneSection
 ) -> HintBatchAnswer:
-    """Keep the hints of photos in the phone's view; the rest are dropped and counted.
+    """Keep the hints of photos in the phone's view; the rest are dropped and counted. ``phones`` is the server
+    setting section the route read.
 
     Raises:
         RequestRejectedError: 409 ``hints_off``; 404 ``device_not_found``.
     """
-    if not settings.hints_enabled():
+    if not phones.hints:
         raise hints_off()
     async with async_session_factory()() as session, project_tx(session, project):
         device = await acks.device_key(session, project, body.device_id, credential)

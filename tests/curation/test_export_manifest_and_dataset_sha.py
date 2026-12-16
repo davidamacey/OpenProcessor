@@ -217,7 +217,7 @@ async def test_export_is_rederivable_from_recorded_seed(tmp_path):
                 out[f'{split}/{f.name}'] = f.read_bytes()
         return out
 
-    cfg1 = CurationConfig(export_root=tmp_path / 'run1', export_keep_last=0)
+    cfg1 = CurationConfig(export_root=tmp_path / 'run1')
     registry1 = make_registry(tmp_path / 'reg1', ['car', 'truck'])
     service1 = GenericYoloExportService(
         FakeExportSource(rows_from_docs(docs)), config=cfg1, registry=registry1
@@ -225,7 +225,7 @@ async def test_export_is_rederivable_from_recorded_seed(tmp_path):
     result1 = await service1.export_dataset(seed=123, copy_images=False)
     manifest1 = json.loads((Path(result1.export_dir) / 'manifest.json').read_text())
 
-    cfg2 = CurationConfig(export_root=tmp_path / 'run2', export_keep_last=0)
+    cfg2 = CurationConfig(export_root=tmp_path / 'run2')
     registry2 = make_registry(tmp_path / 'reg2', ['car', 'truck'])
     service2 = GenericYoloExportService(
         FakeExportSource(rows_from_docs(docs)), config=cfg2, registry=registry2
@@ -357,7 +357,7 @@ async def test_dataset_sha_differs_for_a_class_rename_with_byte_identical_labels
     ]
     registry = make_registry(tmp_path / 'registry', ['car'])
 
-    cfg_a = CurationConfig(export_root=tmp_path / 'a', export_keep_last=0)
+    cfg_a = CurationConfig(export_root=tmp_path / 'a')
     service_a = GenericYoloExportService(
         FakeExportSource(rows_from_docs(docs)), config=cfg_a, registry=registry
     )
@@ -365,7 +365,7 @@ async def test_dataset_sha_differs_for_a_class_rename_with_byte_identical_labels
 
     registry.rename_class(0, 'automobile')
 
-    cfg_b = CurationConfig(export_root=tmp_path / 'b', export_keep_last=0)
+    cfg_b = CurationConfig(export_root=tmp_path / 'b')
     service_b = GenericYoloExportService(
         FakeExportSource(rows_from_docs(docs)), config=cfg_b, registry=registry
     )
@@ -422,7 +422,7 @@ async def test_export_item_filter_reaches_the_cohort_source_and_is_recorded(tmp_
     from src.domain.item_filter import ItemFilter
 
     docs = _one_doc()
-    cfg = CurationConfig(export_root=tmp_path / 'filtered', export_keep_last=0)
+    cfg = CurationConfig(export_root=tmp_path / 'filtered')
     source = FakeExportSource(rows_from_docs(docs))
     service = GenericYoloExportService(
         source, config=cfg, registry=make_registry(tmp_path / 'reg', ['car'])

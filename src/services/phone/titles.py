@@ -5,7 +5,7 @@ from, as words (:mod:`~src.services.phone.title_facts`): never a picture, never 
 phone's small language model writes one line; the server keeps it as ``offered`` only while the memory is
 still at the revision the facts were read at. A draft is a suggestion: it becomes the title only when the
 person uses it, through the one title edit (:func:`~src.services.library.memories.edits.patch_memory`, a
-person's edit that undo takes back). ``OP_PHONE_TITLE_DRAFTS`` off (it is on by default) refuses every route here.
+person's edit that undo takes back). The server setting ``phones.title_drafts`` off (it is on by default) refuses every route here.
 """
 
 from __future__ import annotations
@@ -13,7 +13,6 @@ from __future__ import annotations
 import uuid
 from typing import TYPE_CHECKING
 
-from src.config import phone as settings
 from src.db.repos import library_memory_views as views, phone_hints as repo
 from src.db.session import async_session_factory, project_tx
 from src.domain import phone_words
@@ -36,6 +35,7 @@ from src.services.rejections import rejection
 
 
 if TYPE_CHECKING:
+    from src.schemas.curation.admin_settings import PhoneSettings as PhoneSection
     from src.schemas.curation.library_create import Memory
 
 SORT_ID = 'title_requests'
@@ -51,21 +51,26 @@ def _changed() -> Exception:
     )
 
 
-def _require_on() -> None:
-    if not settings.title_drafts_enabled():
+def _require_on(phones: PhoneSection) -> None:
+    if not phones.title_drafts:
         raise _off()
 
 
 async def requests(
-    project: uuid.UUID, device_id: str, cursor: str | None, credential: uuid.UUID | None
+    project: uuid.UUID,
+    device_id: str,
+    cursor: str | None,
+    credential: uuid.UUID | None,
+    phones: PhoneSection,
 ) -> TitleRequests:
-    """One page of the memories that want a draft from this phone, after ``cursor`` (a memory key).
+    """One page of the memories that want a draft from this phone, after ``cursor`` (a memory key). ``phones`` is
+    the server setting section the route read.
 
     Raises:
         RequestRejectedError: 409 ``title_drafts_off``; 404 ``device_not_found``.
         CursorError: a cursor this list did not serve.
     """
-    _require_on()
+    _require_on(phones)
     after = 0 if cursor is None else int(decode_cursor(cursor, sort_id=SORT_ID)[0])
     async with async_session_factory()() as session:
         rules = await eligibility(session, project)
@@ -94,14 +99,14 @@ def _uuid(memory_id: str) -> uuid.UUID | None:
 
 
 async def store(
-    project: uuid.UUID, body: TitleDraftBatch, credential: uuid.UUID | None
+    project: uuid.UUID, body: TitleDraftBatch, credential: uuid.UUID | None, phones: PhoneSection
 ) -> TitleDraftAnswer:
     """Keep each draft whose memory is still at the revision the phone read; refuse the rest.
 
     Raises:
         RequestRejectedError: 409 ``title_drafts_off``; 404 ``device_not_found``.
     """
-    _require_on()
+    _require_on(phones)
     rows = {
         wanted: {'memory_id': str(wanted), 'draft': i.draft, 'revision': i.facts_revision}
         for i in body.items
