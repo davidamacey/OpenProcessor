@@ -10,6 +10,7 @@ a working config that quietly does nothing -- e.g. a stale
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -32,7 +33,7 @@ def test_each_retired_name_raises_naming_its_replacement(
     old_name: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv(old_name, 'x')
-    with pytest.raises(RuntimeError, match=RETIRED_ENV[old_name]):
+    with pytest.raises(RuntimeError, match=re.escape(RETIRED_ENV[old_name])):
         reject_retired_env()
 
 
