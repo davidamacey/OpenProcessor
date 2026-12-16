@@ -698,6 +698,7 @@ impl Track {
     /// # Errors
     ///
     /// As [`Self::peak_maps_at`].
+    #[cfg(any(test, feature = "test-support"))]
     pub fn peak_maps(
         &self,
         stream: &CudaStream,
@@ -718,6 +719,7 @@ impl Track {
     /// # Errors
     ///
     /// As [`Self::train_at`].
+    #[cfg(any(test, feature = "test-support"))]
     pub fn peak_maps_at(
         &self,
         stream: &CudaStream,

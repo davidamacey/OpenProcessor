@@ -47,6 +47,7 @@ impl Verdict {
 
 /// `got` over `limit`: 0 when it holds with room, infinity when a zero limit is crossed or the
 /// measurement is NaN (a NaN never passes), the plain quotient otherwise
+#[cfg(any(test, feature = "test-support"))]
 fn ratio(got: f64, limit: f64) -> f64 {
     if got.is_nan() {
         f64::INFINITY
@@ -84,6 +85,7 @@ impl Tolerance {
     /// The largest measured-to-limit ratio over the limits this tolerance sets: below 1 passes,
     /// 2 means the measurement is twice the limit. A limit that cannot be judged (FP16 or scaled
     /// data missing) or a NaN measurement is infinite; a tolerance with no limit gives 0.
+    #[cfg(any(test, feature = "test-support"))]
     pub fn worst_ratio(&self, agreement: &Agreement) -> f64 {
         let ulp = match (self.max_ulp, agreement.max_ulp) {
             (Some(limit), Some(got)) => ratio(f64::from(got), f64::from(limit)),
@@ -107,6 +109,7 @@ impl Tolerance {
     ///
     /// [`ParityError::DefectNotCaught`] when the ratio is below `margin`: the limits are loose
     /// enough to pass a real bug
+    #[cfg(any(test, feature = "test-support"))]
     pub fn check_planted(
         &self,
         agreement: &Agreement,
@@ -307,6 +310,7 @@ impl ToleranceFile {
     /// # Errors
     ///
     /// When the kernel has no row: a kernel nobody measured has no tolerance
+    #[cfg(any(test, feature = "test-support"))]
     pub fn tolerance_for(&self, kernel: &str) -> Result<Tolerance, ParityError> {
         self.kernels
             .get(kernel)
@@ -315,6 +319,7 @@ impl ToleranceFile {
     }
 
     /// Names of the kernels that have a row, sorted
+    #[cfg(any(test, feature = "test-support"))]
     pub fn kernel_names(&self) -> impl Iterator<Item = &str> {
         self.kernels.keys().map(String::as_str)
     }

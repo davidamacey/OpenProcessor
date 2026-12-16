@@ -319,6 +319,7 @@ impl CapturedSession {
 
     /// Whether [`Self::with_rows_read`] was called.
     #[must_use]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn has_rows_read(&self) -> bool {
         self.rows.is_some()
     }

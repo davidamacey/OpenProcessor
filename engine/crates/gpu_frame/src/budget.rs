@@ -336,6 +336,7 @@ impl Admission {
     }
 
     /// Count units held by granted permits.
+    #[cfg(any(test, feature = "test-support"))]
     pub fn count_in_use(&self) -> u64 {
         self.held.count.load(Ordering::Acquire)
     }

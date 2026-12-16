@@ -27,7 +27,7 @@ use super::run_heads::{
 use super::run_ops::{attention, convolve, first_layer, max_blur, no_ids, pool, prelu, window};
 use super::run16::{self, Fp16Kernels};
 use super::segpose;
-use super::seq16::{self, Ocr16Kernels};
+use super::seq16::Ocr16Kernels;
 use super::transformer::{self, Transformer};
 use super::values_ops::load_values;
 use super::views::{Table, f16_weights, f32_weights, i32_ids};
@@ -169,6 +169,7 @@ impl Runner {
     /// # Errors
     ///
     /// [`CudaRunError::AreaNotBuilt`] naming the first area with no embedded variant.
+    #[cfg(any(test, feature = "test-support"))]
     pub fn check_transformer_built() -> Result<(), CudaRunError> {
         check_areas(&transformer::AREAS)
     }
@@ -238,8 +239,9 @@ impl Runner {
     /// # Errors
     ///
     /// [`CudaRunError::AreaNotBuilt`] when the `ocr16` area embeds no variant.
+    #[cfg(any(test, feature = "test-support"))]
     pub fn check_ocr16_built() -> Result<(), CudaRunError> {
-        check_areas(&seq16::AREAS)
+        check_areas(&super::seq16::AREAS)
     }
 
     /// Adds the `ocr16` area (the FP16 pooling window, global average pool and gate product), so

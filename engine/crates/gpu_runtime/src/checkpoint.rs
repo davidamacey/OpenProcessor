@@ -135,6 +135,7 @@ impl<S> FromIterator<(String, Vec<f32>)> for Checkpoint<S> {
 impl<S> Checkpoint<S> {
     /// A checkpoint of `tensors`, unverified (tests that build one in memory).
     #[must_use]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn from_tensors(tensors: BTreeMap<String, Vec<f32>>) -> Self {
         Self(tensors, PhantomData)
     }

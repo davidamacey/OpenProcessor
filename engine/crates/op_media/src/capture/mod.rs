@@ -324,6 +324,7 @@ pub struct CaptureMetadata {
 /// The capture of a file whose read failed (an ExifTool outage): nothing known and no parser
 /// stamp, so the capture is read again later.
 #[must_use]
+#[cfg(any(test, feature = "test-support"))]
 pub fn unknown_capture() -> CaptureMetadata {
     CaptureMetadata {
         parser: None,
@@ -506,6 +507,7 @@ pub fn parse_capture(tags: &Map<String, Value>) -> CaptureMetadata {
 /// The capture fields in `tags` with the XMP sidecar's tags (its own read) merged in: the
 /// sidecar's value beats the embedded one, field by field.
 #[must_use]
+#[cfg(any(test, feature = "test-support"))]
 pub fn parse_capture_with_sidecar(
     tags: &Map<String, Value>,
     sidecar_tags: &Map<String, Value>,
@@ -519,7 +521,7 @@ pub fn parse_capture_with_sidecar(
 /// # Errors
 ///
 /// The pool's [`ExifToolError`] on an ExifTool outage. The caller decides what an outage means:
-/// an ingest records [`unknown_capture`], a backfill stops instead of marking every file unknown.
+/// an ingest records `unknown_capture`, a backfill stops instead of marking every file unknown.
 pub async fn read_capture_file(
     pool: &ExifToolPool,
     path: &Path,

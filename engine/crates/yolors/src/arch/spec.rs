@@ -348,6 +348,7 @@ impl Template {
     /// The template with one more scale `[depth, width, max_channels]`: how a synthetic or
     /// promoted model of a custom size is described.
     #[must_use]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn with_scale(mut self, name: &str, constants: [f64; 3]) -> Self {
         self.scales.insert(name.to_owned(), constants);
         self

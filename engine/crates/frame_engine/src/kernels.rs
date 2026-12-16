@@ -39,8 +39,9 @@ pub use rect_sums::RectSums;
 /// CUDA source of the resample and Laplacian-sum kernels. The engine loads the cubins built from
 /// it (`frame_engine_cubins`); the source stays here for the tests that read it and for the
 /// Python engine, which compiles the same file.
+#[cfg(any(test, feature = "test-support"))]
 pub const PREP_SOURCE: &str = include_str!("../kernels/prep.cu");
-/// CUDA source of the EXIF re-orientation kernel (see [`PREP_SOURCE`]).
+/// CUDA source of the EXIF re-orientation kernel (see `PREP_SOURCE`).
 #[cfg(test)]
 pub const ORIENT_SOURCE: &str = include_str!("../kernels/orient.cu");
 /// `icc_gather`: threads per block and the most blocks (`ColourStep.apply`).

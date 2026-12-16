@@ -8,7 +8,7 @@
 //! D50, `epsilon = 216/24389`, `kappa = 24389/27`). The class of every cell of a table of
 //! [`TABLE_BITS`] bits per channel is found once ([`class_table`], judged at the whole level
 //! `4 * cell + 2`, so the decode is [`srgb_decode_table`]), and a pixel is a table read: the card and
-//! [`host_counts`] answer the same integers, with no floating point per pixel.
+//! `host_counts` answer the same integers, with no floating point per pixel.
 //! `tests/golden_colours.rs` holds the parameters, the table, the centre box and the counts to the
 //! numbers the Python module makes (`scripts/codegen/frame_engine_colour_goldens.py`).
 //!
@@ -340,6 +340,7 @@ pub fn class_table() -> &'static [u8] {
 }
 
 /// The table index of a pixel (what `colour_counts` of `kernels/signals.cu` reads).
+#[cfg(any(test, feature = "test-support"))]
 fn cell(px: [u8; 3]) -> usize {
     let shift = 8 - TABLE_BITS;
     (usize::from(px[0] >> shift) << (2 * TABLE_BITS))
@@ -365,6 +366,7 @@ pub fn centre_box(w: u32, h: u32) -> (u32, u32, u32, u32) {
 /// The pixels of each class in an interleaved `w x h` RGB picture, the whole picture then its centre
 /// box: the integers the device answers as `colour_counts`, on the CPU. Pixels past `w * h` are not
 /// counted.
+#[cfg(any(test, feature = "test-support"))]
 pub fn host_counts(rgb: &[u8], w: u32, h: u32) -> [[i64; CLASSES]; 2] {
     let table = class_table();
     let (x0, x1, y0, y1) = centre_box(w, h);

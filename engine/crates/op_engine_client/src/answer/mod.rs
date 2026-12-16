@@ -93,6 +93,7 @@ impl Answer {
 
     /// The first branch (by name order) that is not `ok`, with its state.
     #[must_use]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn first_unfinished_branch(&self) -> Option<(BranchName, BranchState)> {
         self.branches
             .iter()

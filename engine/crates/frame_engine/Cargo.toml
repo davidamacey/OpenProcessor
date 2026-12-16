@@ -20,6 +20,10 @@ kernels = ["gpu_nn/kernels"]
 # The tests that need a card (`tests/video_convert_device.rs`, `tests/video_analyse_device.rs`); a wave runs them.
 # They run the models, so the kernel tiers of `gpu_nn` are built in.
 gpu-tests = ["kernels"]
+# Items the crate keeps `pub` only so its integration tests (and another crate's tests) can reach them. Off, they are not part
+# of the public API; the tests turn it on through a dev-dependency on the crate itself
+# (https://doc.rust-lang.org/cargo/reference/features.html).
+test-support = []
 
 [dependencies]
 bytes = { workspace = true }
@@ -121,6 +125,13 @@ turbojpeg = { workspace = true, features = ["cmake", "require-simd"] }
 turbojpeg-sys = { workspace = true }
 
 [dev-dependencies]
+# The crate's own `test-support` items, for its integration tests.
+frame_engine = { path = ".", features = ["test-support"] }
+# The test-only items of the crates below that the unit and integration tests call.
+gpu_frame = { path = "../gpu_frame", features = ["test-support"] }
+gpu_trt = { path = "../gpu_trt", features = ["test-support"] }
+yolors = { path = "../yolors", features = ["test-support"] }
+gpu_track = { path = "../gpu_track", features = ["test-support"] }
 base64 = { workspace = true }
 # How a device test reads its inputs: a missing one fails the test (`gpu_parity::inputs`).
 gpu_parity = { path = "../gpu_parity" }

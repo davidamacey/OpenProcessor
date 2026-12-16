@@ -21,6 +21,7 @@ pub use pin::{Pin, PinError};
 pub const PSEUDO_RANDOM: &str = "pseudo-random";
 
 /// The batch sizes of plan 05's row D0.
+#[cfg(any(test, feature = "test-support"))]
 pub const DEFAULT_BATCHES: [usize; 5] = [1, 8, 16, 32, 64];
 
 /// The cudakit the workspace pins (`engine/Cargo.toml`; a test keeps the two equal).

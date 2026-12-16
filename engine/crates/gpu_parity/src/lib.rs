@@ -9,7 +9,7 @@
 //! - [`ToleranceFile`] reads the per-kernel tolerance file: the six classes `exact`, `one_rounding`,
 //!   `accumulation_order`, `fused`, `fp32_reduction` and `probability`, a row for every kernel (a
 //!   kernel without one fails), and a `reason` for every row that loosens its class;
-//! - [`Tolerance::check_planted`] and [`limit_from_figures`] carry the two margin rules: a limit is
+//! - `Tolerance::check_planted` and [`limit_from_figures`] carry the two margin rules: a limit is
 //!   twice the largest of three figures, and a planted defect must miss its limit by at least
 //!   [`PLANTED_MARGIN`].
 //! - [`NpyArray`] reads the frozen golden tensors the Python oracles write (numpy `.npy`).

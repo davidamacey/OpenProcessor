@@ -162,6 +162,7 @@ pub enum Route<'a> {
 
 impl Route<'_> {
     /// Every route without a parameter, for the stub's coverage test.
+    #[cfg(any(test, feature = "test-support"))]
     pub const FIXED: [Route<'static>; 21] = [
         Route::SyncStream,
         Route::SyncAck,
@@ -481,6 +482,7 @@ impl ApiClient {
 
     /// The same client with another retry rule (tests wait for milliseconds).
     #[must_use]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn with_retry(mut self, retry: RetryPolicy) -> Self {
         self.retry = retry;
         self

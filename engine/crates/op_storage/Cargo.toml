@@ -25,6 +25,8 @@ tokio = { workspace = true, features = ["fs", "io-util", "rt"] }
 uuid = { workspace = true, features = ["v4"] }
 
 [dev-dependencies]
+# The crate's own `test-support` items, for its integration tests.
+op_storage = { path = ".", features = ["test-support"] }
 # The inputs of the tests that need a server (feature `s3-tests`): a missing one fails the test.
 gpu_parity = { path = "../gpu_parity" }
 proptest = { workspace = true }
@@ -35,6 +37,10 @@ tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
 [features]
 # The tests of tests/store/s3_tests.rs, which need a real S3-compatible server (tier rust-s3).
 s3-tests = []
+# Items the crate keeps `pub` only so its integration tests (and another crate's tests) can reach them. Off, they are not part
+# of the public API; the tests turn it on through a dev-dependency on the crate itself
+# (https://doc.rust-lang.org/cargo/reference/features.html).
+test-support = []
 
 [lints]
 workspace = true

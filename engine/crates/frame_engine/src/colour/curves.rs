@@ -196,6 +196,7 @@ fn interp(x: f64, table: &[f64]) -> f64 {
 /// straight line of slope 12.92.
 const SRGB_DECODE_KNEE: f64 = 0.04045;
 /// The same knee on the linear side, `0.04045 / 12.92` rounded as the standard writes it.
+#[cfg(any(test, feature = "test-support"))]
 const SRGB_ENCODE_KNEE: f32 = 0.003_130_8;
 
 /// An 8-bit sRGB value to linear light, `0.0..=1.0` (`scripts/bench/icc_srgb.py`'s decoding).
@@ -218,6 +219,7 @@ pub fn srgb_decode_table() -> [f32; 256] {
 /// Linear light to an 8-bit sRGB level before rounding, `0.0..=255.0`: the sum is clamped to
 /// `0..=1` (Lanczos has negative lobes), then the exact power function, in `f32` as the kernel's
 /// `powf` does.
+#[cfg(any(test, feature = "test-support"))]
 pub fn srgb_encode_level(linear: f32) -> f32 {
     let v = linear.clamp(0.0, 1.0);
     let encoded = if v <= SRGB_ENCODE_KNEE {

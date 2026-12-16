@@ -62,6 +62,7 @@ impl Lowered {
     /// The network cut after `stage` and answering its buffer (the whole buffer: a stage that is a
     /// range of channels is read from it), with the stage.
     #[must_use]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn stopped_at(&self, stage: &str) -> Option<(Self, Stage)> {
         let found = *self.stages.get(stage)?;
         let mut cut = self.clone();

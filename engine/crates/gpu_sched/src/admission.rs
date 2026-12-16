@@ -298,6 +298,7 @@ impl fmt::Debug for PermitHold {
 
 impl PermitHold {
     /// Replaces the charged cost with the real one.
+    #[cfg(any(test, feature = "test-support"))]
     pub fn correct(&self, actual: WorkUnits) {
         let actual = actual.sanitized();
         let mut p = lock(&self.0.state);
@@ -335,12 +336,14 @@ impl Permit {
     /// A hold for a GPU unit that cannot be interrupted: the budget is released when both this
     /// permit and the hold are gone.
     #[must_use]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn defer_release(&self) -> PermitHold {
         self.hold.clone()
     }
 
     /// Marks the call as completed, so its release feeds the throughput EWMA behind the retry
     /// hint. A cancelled or failed call does not count as throughput.
+    #[cfg(any(test, feature = "test-support"))]
     pub fn mark_completed(&self) {
         lock(&self.hold.0.state).completed = true;
     }

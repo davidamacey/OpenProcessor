@@ -19,5 +19,13 @@ gpu_ctx_gate = { path = "../gpu_ctx_gate" }
 libloading.workspace = true
 tokio = { workspace = true, features = ["macros", "sync", "time"] }
 
+[features]
+# Items the crate keeps `pub` only so its integration tests (and another crate's tests) can reach them. Off, they are not part
+# of the public API; the tests turn it on through a dev-dependency on the crate itself
+# (https://doc.rust-lang.org/cargo/reference/features.html).
+test-support = []
+
 [dev-dependencies]
+# The crate's own `test-support` items, for its integration tests.
+gpu_frame = { path = ".", features = ["test-support"] }
 tokio = { workspace = true, features = ["macros", "rt", "rt-multi-thread", "test-util"] }

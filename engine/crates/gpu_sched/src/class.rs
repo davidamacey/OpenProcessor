@@ -57,6 +57,7 @@ impl FairnessKey {
     /// Reads a key from the wire: empty means the shared default key; otherwise exactly 16
     /// bytes. `None` for any other length, which the caller refuses as an invalid argument.
     #[must_use]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn from_wire(bytes: &[u8]) -> Option<Self> {
         if bytes.is_empty() {
             return Some(Self::default());

@@ -4,7 +4,7 @@
 //! A frame arrives as the planes NVDEC wrote: luma, then interleaved Cb Cr at half the width and
 //! height. [`Conversion`] holds the studio-swing or full-swing scaling and the matrix of the
 //! stream's [`ColourSpec`] (ITU-T H.273 and the Rec. 601, 709 and 2020 primaries' luma weights); the
-//! kernel and [`to_rgb_host`] apply it the same way, so the card's output is judged against the
+//! kernel and `to_rgb_host` apply it the same way, so the card's output is judged against the
 //! host's. A 10-bit stream is P016: the sample sits in the high bits of 16, so dividing by 256
 //! puts it on the 8-bit scale and the same coefficients serve both.
 //!
@@ -15,6 +15,7 @@
 use gpu_nn::reference::vprep::Coefficients;
 use gpu_video::session::{ColourSpec, Matrix, PixelFormat};
 
+#[cfg(any(test, feature = "test-support"))]
 use super::sampling::Geometry;
 
 /// The coefficients the kernel takes, in its argument order after the geometry.
@@ -116,6 +117,7 @@ impl Planes {
     }
 }
 
+#[cfg(any(test, feature = "test-support"))]
 fn sample(planes: &[u8], format: PixelFormat, byte_offset: usize, index: usize) -> f32 {
     match format {
         PixelFormat::Nv12 => f32::from(planes[byte_offset + index]),
@@ -126,11 +128,13 @@ fn sample(planes: &[u8], format: PixelFormat, byte_offset: usize, index: usize) 
     }
 }
 
+#[cfg(any(test, feature = "test-support"))]
 fn clamp_index(v: i64, hi: usize) -> usize {
     usize::try_from(v.clamp(0, hi as i64 - 1)).unwrap_or(0)
 }
 
 /// The RGB of one output pixel, as the `vprep` kernels compute it.
+#[cfg(any(test, feature = "test-support"))]
 fn pixel(
     planes: &[u8],
     layout: &Planes,
@@ -179,6 +183,7 @@ fn pixel(
 /// `cut` is the crop (left, top, width, height) and `turns` the clockwise quarter turns; the
 /// output is `cut.shown` wide and high.
 #[must_use]
+#[cfg(any(test, feature = "test-support"))]
 pub fn to_rgb_host(
     planes: &[u8],
     layout: &Planes,

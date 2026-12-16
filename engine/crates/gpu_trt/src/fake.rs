@@ -58,7 +58,7 @@ pub struct FakePlan {
     pub weight_alignment: u64,
 }
 
-/// A call [`FakeTrt::fail_next`] can make fail.
+/// A call `FakeTrt::fail_next` can make fail.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum FakeCall {
     /// `createInferRuntime_INTERNAL`.
@@ -178,11 +178,13 @@ impl FakeTrt {
     }
 
     /// `plan` deserializes to `fake`.
+    #[cfg(any(test, feature = "test-support"))]
     pub fn add_plan(&self, plan: &[u8], fake: FakePlan) {
         self.shim.state().plans.push((plan.to_vec(), fake));
     }
 
     /// The next `call` fails, reporting `code` and `description` through the error recorder.
+    #[cfg(any(test, feature = "test-support"))]
     pub fn fail_next(&self, call: FakeCall, code: ErrorCode, description: &str) {
         self.shim
             .state()

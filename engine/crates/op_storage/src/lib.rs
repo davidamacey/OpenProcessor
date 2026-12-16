@@ -15,5 +15,6 @@ pub mod keys;
 pub mod landing;
 pub mod local;
 pub mod originals;
+#[cfg(any(test, feature = "test-support"))]
 pub mod reconcile;
 pub mod source_objects;

@@ -119,7 +119,7 @@ impl CoverCache {
 
 impl ApiClient {
     /// `POST .../phone/photos/redaction`: what to draw over the thumbnails of `image_ids` (at most
-    /// [`crate::wire_covers::MAX_COVER_IDS`]).
+    /// `crate::wire_covers::MAX_COVER_IDS`).
     ///
     /// # Errors
     ///

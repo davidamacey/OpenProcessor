@@ -75,6 +75,7 @@ impl LineSplitter {
 
     /// Whether a line is half received (the stream was cut inside it).
     #[must_use]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn has_partial_line(&self) -> bool {
         !self.pending.is_empty()
     }
