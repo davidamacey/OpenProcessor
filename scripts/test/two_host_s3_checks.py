@@ -13,7 +13,6 @@ original's key ends in its own SHA-256); it exits 1 on the first object that dif
 from __future__ import annotations
 
 import argparse
-import hashlib
 import sys
 from pathlib import Path
 
@@ -57,17 +56,16 @@ def _ingest(args: argparse.Namespace) -> int:
 def _originals() -> int:
     from src.clients.storage.s3 import s3_store
     from src.config.storage import store_s3_settings
+    from src.utils.http_download import sha256_stream
 
     store = s3_store(store_s3_settings())
     checked = 0
     for key in store.list_prefix('projects/'):
         if ORIGINALS_MARKER not in key:
             continue
-        digest = hashlib.sha256()
         with store.open_read(key) as handle:
-            for chunk in iter(lambda: handle.read(1024 * 1024), b''):
-                digest.update(chunk)
-        if digest.hexdigest() != key.rsplit('/', 1)[-1]:
+            digest = sha256_stream(handle)
+        if digest != key.rsplit('/', 1)[-1]:
             print(f'DIFFERS {key}', file=sys.stderr)
             return 1
         checked += 1

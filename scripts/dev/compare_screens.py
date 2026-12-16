@@ -34,7 +34,6 @@ picture the pixels that differ are written in red over the run's picture to ``--
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import os
 import sys
@@ -44,6 +43,13 @@ from typing import Final
 
 import numpy as np
 from PIL import Image, ImageChops
+
+
+_ROOT = Path(__file__).resolve().parents[2]
+if str(_ROOT) not in sys.path:
+    sys.path.insert(0, str(_ROOT))
+
+from src.utils.http_download import sha256_file
 
 
 REFERENCES_ENV: Final = 'OP_PHONE_REFS_IOS'
@@ -74,14 +80,9 @@ class Verdict:
         return not (self.differing or self.resized or self.missing or self.unreferenced)
 
 
-def _digest(path: Path) -> str:
-    with path.open('rb') as handle:
-        return hashlib.file_digest(handle, 'sha256').hexdigest()
-
-
 def _tree(root: Path) -> dict[str, str]:
     return {
-        str(path.relative_to(root)): _digest(path)
+        str(path.relative_to(root)): sha256_file(path)
         for path in sorted(root.rglob('*'))
         if path.is_file()
     }
