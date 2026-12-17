@@ -12,6 +12,7 @@ from the stored rows only. The offline tier is ``tests/config_store/test_actor_l
 
 from __future__ import annotations
 
+import asyncio
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -26,6 +27,7 @@ from fastapi.testclient import TestClient
 
 from src.services.config_store.store import reset_config_stores
 from src.services.labeling.vlm_prompts import GENERIC_ITEM_PACK
+from src.services.projects.registry import ProjectRegistry, set_project_registry
 
 
 pytestmark = [pytest.mark.db, pytest.mark.usefixtures('bound_async_engine', 'api_async_engine')]
@@ -235,6 +237,19 @@ SAVES: dict[str, Save] = {
 @pytest.fixture(scope='module')
 def world(pg: Any) -> Person:
     return make_world(pg)
+
+
+@pytest.fixture(autouse=True)
+def _registry_of_the_world(
+    world: Person, _requests_start_unbound: None, bound_async_engine: Any
+) -> None:
+    """The project registry reads the ``default`` row ``make_world`` made, so its record has the database id
+    that a person's membership is looked up by (the suite's stand-in registry holds a record with no id, which
+    no member can reach: a person's request would answer 404 ``project_not_found``)."""
+    del world, bound_async_engine
+    registry = ProjectRegistry()
+    set_project_registry(registry)
+    asyncio.run(registry.ensure_fresh())
 
 
 @pytest.fixture(autouse=True)
