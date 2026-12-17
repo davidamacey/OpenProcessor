@@ -6,8 +6,14 @@ Revises: 0100_calendar_described
 ``class_registries.migrated_from`` and ``migrated_at`` were written only by the 0.6.0 upgrade loader, which is deleted
 (upgrades come from 0.7.0); nothing reads them. The check constraint on ``migrated_from`` goes with the column.
 
-Official documentation read: Alembic operations ``drop_constraint`` and ``drop_column``
-(https://alembic.sqlalchemy.org/en/latest/ops.html) and PostgreSQL 18 ALTER TABLE (https://www.postgresql.org/docs/18/sql-altertable.html).
+The upgrade is ``IF EXISTS`` throughout: a failed upgrade is run again, and the installed catch-up runs every revision
+over a database that already has the later shape, where the constraint and both columns are gone (the same rule as
+0098 and 0099). Alembic's ``drop_constraint`` and ``drop_column`` have no ``if_exists`` option for a column or a
+constraint, so the statements go through ``op.execute``.
+
+Official documentation read: Alembic operations ``execute``, ``add_column`` and ``create_check_constraint``
+(https://alembic.sqlalchemy.org/en/latest/ops.html) and PostgreSQL 18 ALTER TABLE (``DROP CONSTRAINT [ IF EXISTS ]``,
+``DROP COLUMN [ IF EXISTS ]``; https://www.postgresql.org/docs/18/sql-altertable.html).
 """
 
 from __future__ import annotations
@@ -23,9 +29,11 @@ depends_on = None
 
 
 def upgrade() -> None:
-    op.drop_constraint(op.f('ck_class_registries_migrated_from'), 'class_registries', type_='check')
-    op.drop_column('class_registries', 'migrated_at')
-    op.drop_column('class_registries', 'migrated_from')
+    op.execute(
+        'ALTER TABLE class_registries DROP CONSTRAINT IF EXISTS ck_class_registries_migrated_from'
+    )
+    op.execute('ALTER TABLE class_registries DROP COLUMN IF EXISTS migrated_at')
+    op.execute('ALTER TABLE class_registries DROP COLUMN IF EXISTS migrated_from')
 
 
 def downgrade() -> None:
