@@ -3410,12 +3410,12 @@ activated per project; API keys are never put here or in the API: `openprocessor
 secrets/vlm/<slug> and an endpoint references it as `secret:<slug>`; the built-in endpoint's own key is the
 file secrets/vlm/env_endpoint. G-10: three ways to get a VLM behind
 OP_VLM_URL: 1. Run the shipped `vlm` service: `docker compose --profile vlm up -d`, then
-OP_VLM_URL=http://vlm:8000/v1 (below). See "In-compose VLM (--profile vlm)" further down for its own knobs.
+`OP_VLM_URL=http://vlm:8000/v1` (below). See "In-compose VLM (--profile vlm)" further down for its own knobs.
 2. Point at one already running on THIS host (outside compose):
-OP_VLM_URL=http://host.docker.internal:<port>/v1 -- api and curation-vlm-worker both carry the
+`OP_VLM_URL=http://host.docker.internal:<port>/v1` -- api and curation-vlm-worker both carry the
 `host.docker.internal:host-gateway` extra_hosts entry needed for this to resolve on Linux (Docker Desktop
 adds it for you; the Linux engine does not by default). 3. Point at a VLM on the network somewhere else:
-OP_VLM_URL=http://<host>:<port>/v1.
+`OP_VLM_URL=http://<host>:<port>/v1`.
 """
 service = "api"
 
