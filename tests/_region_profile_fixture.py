@@ -57,8 +57,10 @@ def register_profile(profile: DetectionProfile, *, default: bool = False) -> Non
 
     Both stores a test reads are written: the in-memory config repository (what a route's refresh loads) and the
     process's config-store snapshot (what ``get_active_region_profile`` reads with no refresh in between).
-    Nothing reaches the database. A test that stores profiles resets them with ``reset_registered_profiles``."""
-    from config_store.memory_config import current as memory_config
+    Nothing reaches the database: a ``db`` test has no in-memory repository, so only the snapshot is written
+    and the test seeds its own database rows. A test that stores profiles resets them with
+    ``reset_registered_profiles``."""
+    from config_store.memory_config import installed as memory_config
 
     from src.services.config_store import get_config_store
     from src.services.config_store.profiles import profile_body
@@ -67,8 +69,9 @@ def register_profile(profile: DetectionProfile, *, default: bool = False) -> Non
     body = profile_body(profile)
     slug = _bound_slug()
     revision = 1
-    if slug is not None:
-        revision = memory_config().seed(
+    memory = memory_config()
+    if slug is not None and memory is not None:
+        revision = memory.seed(
             slug,
             'region_profile',
             profile.name,
@@ -87,14 +90,15 @@ def register_profile(profile: DetectionProfile, *, default: bool = False) -> Non
 
 
 def reset_registered_profiles() -> None:
-    """No stored region profile and no activation in the bound project (repository and snapshot)."""
-    from config_store.memory_config import current as memory_config
+    """No stored region profile and no activation in the bound project (repository and snapshot); a ``db`` test
+    has no in-memory repository and its database is reset per test."""
+    from config_store.memory_config import installed as memory_config
 
     from src.services.config_store import get_config_store
 
     slug = _bound_slug()
-    if slug is not None:
-        memory = memory_config()
+    memory = memory_config()
+    if slug is not None and memory is not None:
         pid = memory.project_id(slug)
         memory.docs = {
             i: d
