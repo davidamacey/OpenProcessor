@@ -36,6 +36,7 @@ use frame_engine::models::families::{Family, Folder, Sessions};
 use frame_engine::models::rows::RowsRun;
 use frame_engine::models::trt::TrtSide;
 use frame_engine::models::trt::embed::Rows;
+use frame_engine::models::trt::engine_dir::RECIPE_VERSION;
 use frame_engine::models::trt::needed::needed_for;
 use frame_engine::models::yolo::DetectRun;
 use gpu_frame::DeviceRange;
@@ -148,8 +149,10 @@ struct Home {
     shapes: Vec<(usize, usize)>,
 }
 
-/// The input shapes of `dir`'s engine of `precision` built for the card named `card`: a
-/// repository holds one engine per card it was built on, each with the same shapes.
+/// The input shapes of `dir`'s current engine of `precision` built for the card named `card`: a
+/// repository holds one engine per card it was built on, each with the same shapes. Engines of an
+/// older recipe stay in the folder beside the current one (the builder keeps what it did not
+/// rebuild) and the product never serves them, so they are skipped here too.
 fn engine_shapes(dir: &Path, precision: &str, card: &str) -> Vec<(usize, usize)> {
     let mut found = Vec::new();
     for entry in std::fs::read_dir(dir.join("trt"))
@@ -160,7 +163,10 @@ fn engine_shapes(dir: &Path, precision: &str, card: &str) -> Vec<(usize, usize)>
             continue;
         };
         let record: serde_json::Value = serde_json::from_str(&text).expect("engine.json");
-        if record["build"]["precision"] != precision || record["card"]["name"] != card {
+        if record["build"]["precision"] != precision
+            || record["card"]["name"] != card
+            || record["build"]["recipe"] != RECIPE_VERSION
+        {
             continue;
         }
         for profile in record["profiles"].as_array().expect("profiles") {
