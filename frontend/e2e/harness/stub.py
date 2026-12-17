@@ -35,12 +35,16 @@ REPROCESS_VOCABULARY: dict = {
         {'id': i, 'label': label, 'description': f'{label}: served description'}
         for i, label in [
             ('detect', 'Find objects'),
+            ('pose', 'Poses'),
             ('open_vocab', 'Find by description'),
             ('region', 'Region stage'),
             ('vlm', 'Vision model'),
             ('embed', 'Compute vectors'),
             ('faces', 'Faces'),
+            ('expressions', 'Blinks and smiles'),
             ('ocr', 'Text'),
+            ('signals', 'Colors and sharpness'),
+            ('focus', 'Focus map'),
         ]
     ],
     'filter_fields': [],

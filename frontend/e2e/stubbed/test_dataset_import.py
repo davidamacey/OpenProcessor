@@ -581,12 +581,16 @@ def test_reprocess_confirm_on_cluster_selection(stub, page, app_url):
     expect(dialog.locator('fieldset label')).to_have_text(
         [
             'Find objects',
+            'Poses',
             'Find by description',
             'Region stage',
             'Vision model',
             'Compute vectors',
             'Faces',
+            'Blinks and smiles',
             'Text',
+            'Colors and sharpness',
+            'Focus map',
         ]
     )
     dialog.get_by_label('Region stage', exact=True).check()
