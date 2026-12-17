@@ -123,10 +123,19 @@ def test_the_stored_documents_gain_both_keys_and_a_set_that_ran_on_ingest_turns_
     processing, revision = _settings(pg_own, stored)
     assert processing == {
         'preset': 'custom',
-        # 0089, also at the head, adds the stage to every stored document, off unless its preset is ``full``
-        'stages': {**chosen, 'pose': False, 'open_vocab': False, 'expressions': False},
+        # 0089, also at the head, adds the stage to every stored document, off unless its preset is ``full``;
+        # 0106 adds ``face_traits``, off
+        'stages': {
+            **chosen,
+            'pose': False,
+            'open_vocab': False,
+            'expressions': False,
+            'face_traits': False,
+        },
     }
-    assert revision == before[stored] + 2  # 0078 and 0089 each raise the settings revision once
+    assert (
+        revision == before[stored] + 3
+    )  # 0078, 0089 and 0106 each raise the settings revision once
     processing, _ = _settings(pg_own, ran)
     assert processing['preset'] == 'custom'
     assert processing['stages'] == {
@@ -134,6 +143,7 @@ def test_the_stored_documents_gain_both_keys_and_a_set_that_ran_on_ingest_turns_
         'pose': False,
         'open_vocab': True,
         'expressions': False,
+        'face_traits': False,
     }
     processing, _ = _settings(pg_own, ran_default)
     assert processing['stages'] == {
@@ -141,6 +151,7 @@ def test_the_stored_documents_gain_both_keys_and_a_set_that_ran_on_ingest_turns_
         'pose': False,
         'open_vocab': True,
         'expressions': False,
+        'face_traits': False,
     }
     # no stored choice and no set that ran on ingest: the project stays on the default
     assert _settings(pg_own, quiet) == (None, before[quiet])
