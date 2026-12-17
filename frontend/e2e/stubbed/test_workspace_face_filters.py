@@ -76,7 +76,10 @@ def test_served_face_filters_are_drawn_and_reach_the_cluster_list(stub, page, ap
     eyes = page.get_by_test_id('served-filter-face_eyes').locator('select')
     expect(eyes.locator('option')).to_have_text(['Any', 'Open eyes', 'Closed eyes'])
     eyes.select_option('closed')
-    expect(page.get_by_test_id('item-filter-chip')).to_contain_text('Eyes: Closed')
+    # An enum control shows its own value and the toggle counts it; only the name-like filters
+    # get a removable chip (`CHIP_PARAMS` in `ItemFilterBar.svelte`).
+    expect(eyes).to_have_value('closed')
+    expect(page.get_by_test_id('item-filter-more-toggle')).to_contain_text('More filters (1)')
     page.wait_for_timeout(300)
     assert parse_qs(urlparse(seen[-1].url).query)['face_eyes'] == ['closed']
     eyes.select_option('')
