@@ -539,8 +539,13 @@ def test_db_scale_starts_its_own_migrated_database_and_reads_no_input_for_it(
     up = next(ln for ln in command_lines(full_plan) if ln.startswith('[stack-scale-up] up:'))
     assert 'compose.scale-db.yml' in up
     assert 'VERIFY_POSTGRES_PORT=14790' in up
-    assert 'verify-data-init postgres db-migrate' in up
-    assert '--wait-timeout' in up
+    assert 'up -d --no-build --wait --wait-timeout 1800 postgres ||' in up
+    # a one-shot service that exits 0 is not a service `up --wait` can wait for: db-migrate runs on its own and its
+    # exit code is the step's
+    assert '--exit-code-from db-migrate db-migrate' in up
+    assert '--wait --wait-timeout 1800 postgres db-migrate' not in up
+    assert 'ps -a' in up
+    assert 'logs --no-color --tail 100 postgres' in up
     gate = next(ln for ln in command_lines(full_plan) if ln.startswith('[db-scale] gate:'))
     flat = gate.replace('\\', '')
     for name in (

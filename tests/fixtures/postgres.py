@@ -51,9 +51,9 @@ POSTGRES_IMAGE = 'openprocessor-postgres:test'
 POSTGRES_CONTEXT = Path(__file__).resolve().parents[2] / 'docker' / 'postgres'
 BUILD_TIMEOUT_S = 600
 # The server's start-up, as the postgres service of docker-compose.yml where it shapes a plan or
-# a limit (``random_page_cost``, ``max_connections``, ``shared_buffers``, ``shm_size``: Docker's
-# default /dev/shm is 64 MB), and the settings PostgreSQL's own guide gives for a database that may
-# be lost (https://www.postgresql.org/docs/18/non-durability.html): the data directory in memory
+# a limit (``random_page_cost``, ``max_connections``, ``shared_buffers``, ``shm_size``, below), and the
+# settings PostgreSQL's own guide gives for a database that may be lost
+# (https://www.postgresql.org/docs/18/non-durability.html): the data directory in memory
 # (``with_tmpfs_mount``, https://testcontainers-python.readthedocs.io/en/latest/core/README.html),
 # no fsync, no full-page writes. Seeding a library at 100,000 photos is WAL traffic, and every
 # ``DROP DATABASE`` (one per module) makes the server run an immediate checkpoint and wait for it
@@ -79,7 +79,18 @@ BUILD_TIMEOUT_S = 600
 # 3 test files, two workers: 9.3 GB for one container); two such servers fill a 16 GB hosted runner,
 # which GitHub then shuts down ("The runner has received a shutdown signal", exit 143). 1 GB keeps
 # the WAL small, and a checkpoint on tmpfs is a copy in memory, so it stalls no worker.
-SHM_SIZE = '256m'
+# ``shm_size``: dynamic shared memory is POSIX shared memory, the container's /dev/shm (Docker's default is 64 MB;
+# https://www.postgresql.org/docs/18/runtime-config-resource.html, ``dynamic_shared_memory_type``). A parallel
+# index build takes one segment of ``maintenance_work_mem`` from it (1GB below; pgvector asks for ``--shm-size`` at
+# least that for parallel HNSW builds, https://github.com/pgvector/pgvector#docker). At 256m the plan tests'
+# ``CREATE INDEX ... USING hnsw`` failed with "could not resize shared memory segment to 1070632704 bytes: No space
+# left on device" (round of 17 Dec 2026, 15 tests). A worker is one process with one container and runs one test at
+# a time, so the need is one build segment (1GB) plus the segments of a parallel query (``work_mem`` per worker,
+# well under 1GB): 2g. The size is a limit, not a reservation: a tmpfs takes memory only for what is in it
+# (https://docs.docker.com/reference/compose-file/services/#shm_size), and the data directory (``with_tmpfs_mount``)
+# is the larger use. The persistent seed server, which all workers share, is sized per worker in
+# docker/test/compose.seed.yml.
+SHM_SIZE = '2g'
 PG_VOLUME = '/var/lib/postgresql'
 SERVER_COMMAND = [
     'postgres',
