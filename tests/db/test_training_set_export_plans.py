@@ -28,6 +28,7 @@ from _typed_fakes import as_async_session
 from fixtures.seed_cache import Seed, seed_handle
 
 from src.db.queries.item_filter import FilterScope, item_filter_sql
+from src.db.queries.item_filter.training_set import detector_in_clause, exportable_clause
 from src.db.repos import export_counts as counts
 from src.db.repos.analysers import _DETECTOR_IDS
 from src.db.repos.export_reads import export_cohort
@@ -100,7 +101,7 @@ def planned(pg):
             project = uuid.UUID(seed_handle(pg, PG_SEED)['project'])
         by_size = conn.execute(
             'SELECT detector_analyser_id FROM item_state WHERE project_id = %s '
-            'AND detector_analyser_id IS NOT NULL GROUP BY 1 ORDER BY count(*) DESC',
+            'AND detector_analyser_id IS NOT NULL GROUP BY 1 ORDER BY count(*) DESC, 1',
             (project,),
         ).fetchall()
         ids = [r[0] for r in by_size]
@@ -176,18 +177,31 @@ def test_the_photos_per_class_count_keeps_the_class_index_and_the_photo_lookup(
 
 
 def test_the_unlabeled_count_with_a_choice_keeps_the_photo_index(planned: Planned) -> None:
-    plan = explain(
-        planned.conn,
+    """The walk starts at the labelled side (``_UNLABELED_ON_EXPORTABLE``): it reads at most the
+    exportable items of the choice and stops sooner when the count reaches the cap. When no photo of
+    the labelled side holds an unclassed item of the choice (the scale seed: every unclassed sibling
+    is the switched-off detector's), the count is 0 and the whole labelled side is read, by design."""
+    sql = (
         counts.unlabeled_on_exportable_sql()
         .replace(':project', '%(project)s')
         .replace(':limit', '%(limit)s')
-        .replace(':excluded_detectors', '%(off)s'),
-        {'project': planned.project, 'limit': TOTAL_CAP + 1, 'off': planned.ids[:1]},
-        analyze=True,
+        .replace(':excluded_detectors', '%(off)s')
     )
+    params = {'project': planned.project, 'limit': TOTAL_CAP + 1, 'off': planned.ids[:1]}
+    plan = explain(planned.conn, sql, params, analyze=True)
+    labelled = planned.conn.execute(
+        f'SELECT count(*) FROM item_state v WHERE v.project_id = %(project)s AND '
+        f'{exportable_clause("v")} AND '
+        f'{detector_in_clause("v", "CAST(%(off)s AS integer[])")}',
+        params,
+    ).fetchone()[0]
+    counted = planned.conn.execute(sql, params).fetchone()[0]
     assert 'ix_item_state_photo_rank' in plan, plan
     assert 'Hash' not in plan, plan
-    assert rows_read(plan) <= 10 * TOTAL_CAP, plan
+    # the count's own row is read even when the labelled side is empty
+    assert rows_read(plan) <= max(labelled, 1), (labelled, plan)
+    if counted > TOTAL_CAP:
+        assert rows_read(plan) <= 10 * TOTAL_CAP, plan
 
 
 @pytest.mark.not_at_scale
