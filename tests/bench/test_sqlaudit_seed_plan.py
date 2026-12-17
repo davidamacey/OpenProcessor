@@ -376,9 +376,9 @@ def test_the_gate_keeps_its_twenty_classes_unless_a_scheme_is_given() -> None:
     ctx = _context()
     det, opn, clm = ch2.item_rows(ctx, 0, [11] * 100, list(range(100)), (1, 2))
     assert {d[5] for d in det} == {ch2.class_name(i) for i in range(20)}
-    assert len(det) == 100
+    assert len(det) == 100 - 1  # item 0 is a box a person drew: no detection
     assert len(opn) == 50
-    assert len(clm) == 10 + 1
+    assert len(clm) == 10 + 1 + 1  # the class_set claims, one exclusion, item 0's item_drawn
 
 
 def test_a_class_scheme_names_the_detector_class_and_the_class_a_person_gives() -> None:

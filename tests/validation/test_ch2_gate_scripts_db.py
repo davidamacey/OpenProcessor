@@ -89,3 +89,21 @@ def test_the_two_process_load_acts_as_the_system(seeded: Mapping[str, str]) -> N
         '20',
     )
     assert done.returncode == 0, _explain(done)
+
+
+def test_the_drawn_items_fold_without_a_detector_value(
+    seeded: Mapping[str, str], pg_module_own: PgDatabase
+) -> None:
+    """One item in a hundred is a box a person drew: it folds to a state of its own, with no detector
+    confidence or class name, which is the walk's missing segment the plan tests read at gate size."""
+    with pg_module_own.engine('super').connect() as conn:
+        items, states, missing = conn.exec_driver_sql(
+            'SELECT (SELECT count(*) FROM items i JOIN projects p ON p.id = i.project_id '
+            'WHERE p.slug = %(s)s), count(*), '
+            'count(*) FILTER (WHERE s.detector_confidence IS NULL AND s.detector_class_name IS NULL '
+            "AND s.geometry_source = 'human') "
+            'FROM item_state s JOIN projects p ON p.id = s.project_id WHERE p.slug = %(s)s',
+            {'s': PROJECT},
+        ).one()
+    assert states == items == ROWS
+    assert missing == ROWS // 100
