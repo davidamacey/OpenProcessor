@@ -12,6 +12,7 @@ tested) with neither library installed; ``TensorRtBackend`` is the one that impo
 
 Docs read: TensorRT 11.5 Python API (``Builder``, ``OnnxParser``, ``IBuilderConfig``: ``set_memory_pool_limit``,
 ``builder_optimization_level``, ``clear_flag(BuilderFlag.TF32)``, ``add_optimization_profile``,
+``IOptimizationProfile.extra_memory_target`` (0.0: no weight memory of a profile's own beyond the first's),
 ``create_timing_cache``, ``set_timing_cache``; ``Builder.build_serialized_network``; ``ICudaEngine``:
 ``get_device_memory_size_for_profile_v2``, ``get_engine_stat(EngineStat.TOTAL_WEIGHTS_SIZE)``;
 ``IExecutionContext``: ``set_optimization_profile_async``, ``set_input_shape``, ``get_tensor_shape``; TensorRT 11
@@ -369,12 +370,17 @@ class TensorRtBackend:
         if not tf32:
             config.clear_flag(trt.BuilderFlag.TF32)
         name = network.get_input(0).name
-        for p in profiles:
+        for i, p in enumerate(profiles):
             profile = builder.create_optimization_profile()
             side = (3, *p.shape)
             profile.set_shape(
                 name, (p.min_batch, *side), (p.opt_batch, *side), (p.max_batch, *side)
             )
+            if i:
+                # Unconstrained (1.0, the default), TensorRT may give each further profile weight memory of its own:
+                # the OCR detector's 15 profiles came out at 6.1 GB of weights on an RTX 3080 Ti (119 MB on an A6000).
+                # 0.0 asks for none beyond the first profile's; TensorRT ignores the target on the first.
+                profile.extra_memory_target = 0.0
             config.add_optimization_profile(profile)
         cache = config.create_timing_cache(
             timing_cache.read_bytes() if timing_cache.is_file() else b''

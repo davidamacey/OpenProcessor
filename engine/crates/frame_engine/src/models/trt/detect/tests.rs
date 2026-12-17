@@ -104,7 +104,7 @@ fn record_for(tails: &DetectorTails, order: [&str; 2]) -> EngineRecord {
         build: BuildRecord {
             precision: "fp16".to_owned(),
             tf32: true,
-            recipe: 2,
+            recipe: crate::models::trt::engine_dir::RECIPE_VERSION,
         },
         inputs: vec![InputRecord {
             name: "images".to_owned(),

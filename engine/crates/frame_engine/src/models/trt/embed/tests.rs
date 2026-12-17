@@ -55,7 +55,7 @@ fn record(role: &str, hw: &[(usize, usize)], rows: &[usize], c: i64) -> EngineRe
         build: BuildRecord {
             precision: "fp32".to_owned(),
             tf32: true,
-            recipe: 2,
+            recipe: crate::models::trt::engine_dir::RECIPE_VERSION,
         },
         inputs: vec![InputRecord {
             name: "images".to_owned(),

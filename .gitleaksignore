@@ -5,3 +5,6 @@ engine/crates/libraw_sys/LibRaw/Changelog.txt:generic-api-key:1024
 d9d8499ac78d14601bf8f5d37ef56b4b85880a03:tests/curation/test_trainer_protocol.py:generic-api-key:609
 # False positive, history scan: the usage text "--api-base http://api-host:<port>" of an ingest script; no secret.
 9ce6fe9219f5f0eaa701310591e2ee9a1b24c452:scripts/curation/ingest_upload.py:generic-api-key:44
+# False positive: the "key" fields of the TensorRT engine golden are the first 16 hex digits of a SHA-256 of an
+# engine's build inputs (export/trt/engine_key.py, scripts/codegen/frame_engine_trt_goldens.py); no secret.
+engine/crates/frame_engine/tests/golden/trt_engine_cases.json:generic-api-key:1

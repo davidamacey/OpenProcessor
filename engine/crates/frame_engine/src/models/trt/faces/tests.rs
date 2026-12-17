@@ -61,7 +61,7 @@ fn record(tails: &FaceTails, role: &str, levels: &[i64], width: i64) -> EngineRe
         "trt": {"version": "11.5.0.63", "lib_version": 110_500, "cuda": "cu13"},
         "card": {"compute_capability": "8.6", "name": "NVIDIA RTX A6000"},
         "build": {"precision": "fp32", "tf32": true, "autocast": null, "optimization_level": 3,
-                  "recipe": 2, "calibration_sha256": null, "tool": sha},
+                  "recipe": crate::models::trt::engine_dir::RECIPE_VERSION, "calibration_sha256": null, "tool": sha},
         "io": {"inputs": [{"name": "images", "dtype": "uint8", "layout": "nchw",
                            "shape": [-1, 3, -1, -1]}],
                "outputs": [{"name": role, "dtype": "float32", "layout": "nrc", "role": role,

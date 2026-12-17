@@ -25,7 +25,7 @@ pub const ENGINE_PLAN: &str = "engine.plan";
 pub const TRT_DIR: &str = "trt";
 /// The build recipe this engine accepts (`RECIPE_VERSION` of `export/trt/engine_key.py`): an engine
 /// of another recipe is stale.
-pub const RECIPE_VERSION: i64 = 2;
+pub const RECIPE_VERSION: i64 = 3;
 
 /// The order the checks run in, and the field names of the refusals (`CHECK_ORDER` of
 /// `engine_key.py`). A folder that fails several reports the earliest; of several folders, the one
