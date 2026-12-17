@@ -9,7 +9,7 @@ Notation: `$MAIN` is the main checkout of a repo, `$MAIN-wt/<slug>` a worktree. 
 project venv binaries directly (`.venv/bin/python`, `.venv/bin/pre-commit`), never `source`.
 
 Contents: 1 principles, 2 config that worked, 3 guards, 4 port checklist, 5 pitfalls, 6 results,
-7 what is not portable.
+7 what is not portable, 8 lessons from the 0.8.0 release round (December 2026).
 
 ## 1. Principles
 
@@ -376,6 +376,8 @@ the slower whole-project ones at push (measured on a loaded host).
 | Config paths exist, no single-box region scalars, no request fan-out, the guards' own tests | standards-guard-tests (~1 min) | push |
 | Docs match code | docs-vs-code (~1.5 min) | push |
 
+The ratchets, test-integrity guards and supply-chain gates added in the 0.8.0 round are listed in 8.2 and 8.3.
+
 Not enforced by a hook, by design: vitest and the full pytest suite, coverage floor, pytest timeout
 (CI and the test sweep); changelog entry (CI); Dockerfile digest pinning and version consistency
 (tests in the suite); fail-closed behavior, "comments say why", evidence-first tests and review depth
@@ -437,6 +439,8 @@ Done when `.venv/bin/pre-commit run --all-files` is green and every baseline exi
 | 10 | (optional) perf and docs closeout | as the repo needs | | |
 | 11 | typing ladder | section 2.3 settings, last | 2 to 4 days (see placeholder in 6) | strictness on globally |
 
+After step 11, apply the release-round rows of 4.5 (they build on the guards of step 1).
+
 Rules inside every step: conventional commits, one coherent group per commit, pre-commit green
 before each commit, never `--no-verify`, `CHANGELOG.md` entry under Unreleased (comment-only
 changes need one too, because the changelog CI step looks at the paths), run `--tighten` after
@@ -459,6 +463,21 @@ Splitting rules that worked:
   fixture belongs in the subdirectory it applies to, not in the parent `conftest.py`.
 - Keep test counts identical before and after and compare sorted test ids.
 - A split file's logger name changes; docs that cite old line numbers are history, leave them.
+
+### 4.5 Release-round rows (from section 8)
+
+| # | Row | Done when |
+|---|---|---|
+| 12 | Run strict hooks on the whole repo at the integration branch (8.1) | `pre-commit run --all-files` and the pre-push stage are green before every merge or push |
+| 13 | Add the remaining ratchets: noqa, jscpd, knip, unused Rust items, cargo shear (8.2) | each has a baseline that only shrinks and a plant-a-violation proof |
+| 14 | Test integrity: parity ledger, assertion and skip guards, tier matrix (8.3) | a deleted test without a ledger row fails; a test outside every tier fails |
+| 15 | Generated artifacts with `--check` hooks: contracts, env catalog, retired env contract (8.4) | a hand edit of a generated file fails a hook |
+| 16 | Docs checked against code, MDX placeholders in code spans (8.5) | the docs hook and the docs-site build are green |
+| 17 | Lane and wave workflow written into the agent brief (8.6) | one agent, one worktree inside the repo, shared environments; no `timeout` around `git commit` or `git merge` |
+| 18 | Gated release round with a pinned head (8.7) | a verdict file names the commit and every tier |
+| 19 | Trivy gate, digest pins, rebuilt Go tools (8.8) | the gate fails on a planted HIGH finding; every allowlist line has a reason |
+| 20 | Migration tests: fresh upgrade, round trip, one head, `op.f()` (8.9) | the DB tier upgrades an empty database to head and back |
+| 21 | Build and installer rows (8.10, 8.11) | a process budget test and a `/ready` probe exist |
 
 ### 4.4 Using agents token-efficiently
 
@@ -666,6 +685,181 @@ Decide before starting; each is an owner decision here (marked OC in the plan).
   without them.
 - **Agents.** The Opus-plans/Sonnet-implements split and parallel worktrees assume cheap parallel CI;
   a repo with slow or scarce CI should batch more per PR and merge less often.
+
+## 8. Lessons from the 0.8.0 release round (December 2026)
+
+The 0.8.0 release round ran the guards of sections 1 to 3 against a full test round, an image build and an
+upgrade from the last release. These are the lessons that the earlier sections did not cover. Each has the rule,
+the failure behind it, where it is enforced here and how to apply it elsewhere. Where a lesson only extends an
+earlier section, it points there. A row marked "convention" has no hook; a reviewer checks it.
+
+### 8.1 Hooks run on the whole repo at the integration branch
+
+- **Rule.** Lanes run hooks on the files they touched. The integration branch runs `pre-commit run --all-files`
+  and the pre-push stage before any merge or push. Never bypass a hook.
+- **Why.** A hook that is green on touched files can be red on the merged tree: a ratchet counts a whole tree,
+  and a docs or contract check reads files no lane touched.
+- **Here.** `.pre-commit-config.yaml` (pre-commit and pre-push stages; `standards-guard-tests` and
+  `docs-vs-code` run at push); the round runs both stages on all files (tier `precommit` in
+  `scripts/test/tiers.toml`; `docs/design/v080_rust/21_release_finish_plan.md`, "Gate G0").
+- **Apply.** Put the whole-repo run in the merge checklist. Time each hook; move any hook over about two minutes
+  to the pre-push stage rather than skipping it.
+
+### 8.2 Ratchets, by hook id
+
+Extends 1.1 and 3.2. All baselines are in `scripts/codegen/baselines/` and may only shrink.
+
+| Concern | Hook id | Script and baseline |
+|---|---|---|
+| File size by concern | `max-file-size` | `check_file_size.py`, `file_size.txt` |
+| Per-function complexity, broad except per file | `check-ruff-ratchet` | `check_ruff_ratchet.py`, `complexity.txt`, `broad_except.txt` |
+| Suppression comments per file (noqa, type ignore, eslint-disable, svelte-ignore) | `check-noqa-ratchet` | `check_noqa_ratchet.py`, `noqa.txt`, `type_ignore.txt`, `frontend_suppressions.txt` |
+| Unused Python code | `check-vulture` | `check_vulture.py`, `vulture.txt` |
+| Duplicate code (jscpd) | `check-duplication` | `check_duplication.py`, `duplication.txt` |
+| Frontend unused files, exports, dependencies | `frontend-knip`, `frontend-knip-production` (only tests reach it) | `frontend/knip.json`, `frontend/knip.production.jsonc` |
+| Unused Rust dependencies | `cargo-shear` | `engine/Cargo.toml` (reasoned exceptions) |
+| `pub` Rust items nothing names (rustc never reports these in a library crate) | `check-rust-unused-pub` | `check_rust_unused_pub.py`, `rust_unused_pub.txt` |
+| Private names in the tracked tree | `check-naming-leaks` | `check_naming_leaks.py`, `naming_leak_allowlist.txt` |
+
+- **Why a second knip run.** One run counts tests as users, so an export only a test calls looks used.
+  Production mode counts only shipped code.
+- **Apply.** For each tool, baseline today's findings with a reason per line, make the hook fail on growth, and
+  keep `--tighten` as the only way a baseline changes.
+
+### 8.3 Test integrity
+
+- **Rule.** A deleted or renamed test needs a row in the parity ledger. Every test asserts and has no early
+  return. Skipped and ignored counts only fall. Every test and marker belongs to a tier. A device test never
+  passes by not running.
+- **Why.** A green suite can hide a deleted test, a test with no assertion, or a skip that fires on every host.
+- **Here.**
+
+| Rule | Hook id | Where |
+|---|---|---|
+| Deleted test has a ledger row (`<test id><TAB><replacement>`) | `check-parity-ledger` | `scripts/codegen/check_parity_ledger.py`, `tests/parity/ledger/*.tsv` |
+| Python test asserts, no early return | `check-test-assertions` | `check_test_assertions.py`, `test_assertions.txt` |
+| Skips and ignores only fall (Python, Rust, TypeScript, Swift, Kotlin) | `check-test-skips`, `check-phone-tests` | `check_test_skips.py`, `test_skips.txt` |
+| Every test, marker, feature and folder is in a tier | `check-tier-matrix` | `scripts/test/tiers.toml`, `scripts/test/tiers.py` |
+| Device tests are not skipped on a host without the device | `check-device-tests`, `cargo-check-device-tests` | `check_device_tests.py`, `device_print_only.txt`; strict mode `OP_GATE_STRICT=1` in `round.sh` makes an unlisted skip fail |
+
+- **Apply.** Start the ledger on the day the guard lands. Give each tier an owner of what runs it and what it
+  needs, so a test with no tier is a failure and not a silent omission.
+
+### 8.4 Generated artifacts carry sync checks
+
+Extends the contract-drift row in 3.2.
+
+| Artifact | Source | Hook id |
+|---|---|---|
+| OpenAPI and TypeScript contracts | the routes and models; `make contracts` | `api-contracts-drift` |
+| `env.template`, the docs-site environment reference, the installer's managed keys | `src/config/env_catalog.toml` through `scripts/codegen/env_reference.py` | `env-catalog` |
+| Retired environment variables, refused at startup | `contracts/json/retired_env.json` through `scripts/codegen/retired_env_contract.py` | `retired-env-contract-drift` |
+
+- **Why.** Hand-kept copies of one list drift. One catalog now renders all three outputs, and a
+  `--check` run fails when a committed file differs from what the catalog renders.
+- **Apply.** One source file per fact, one generator with `--check`, one hook that runs it. A second reader (a
+  Rust crate, a shell library) reads the generated file, never a copy.
+
+### 8.5 Docs checked against code
+
+- **Rule.** Docs name only routes, environment variables and links that exist
+  (`scripts/docs/check_docs_vs_code.py`, hook `docs-vs-code`, see 3.2). In MDX, put a URL with a
+  `<placeholder>` part in a code span.
+- **Why.** A bare URL with a `<placeholder>` part broke the docs-site build.
+- **Here.** The docs-site build runs in the round's `release-checks` tier; the placeholder rule is a convention
+  and the build is the check.
+- **Apply.** Run the docs-site build in the release gate, not only the Markdown linter.
+
+### 8.6 Lane and wave workflow
+
+Extends 4.4.
+
+- One agent per lane, each in its own worktree inside the repo (`.claude/worktrees/<name>`), sharing the main
+  checkout's `.venv` and `node_modules`. A lane never installs dependencies.
+- Lanes run light checks only: unit tests, lint, hooks on touched files. The coordinator merges lanes with
+  `--no-ff`, then runs one test wave on the merged tree. A red goes back to one lane.
+- Never wrap `git commit` or `git merge` in `timeout`. A killed merge left half-merges that overlapped and had
+  to be untangled by hand. (Convention.)
+- Plans are files on disk, and an independent agent reviews each card before coding starts. A planning model
+  plans and reviews; a cheaper model implements.
+- **Here.** Plans: `docs/design/v080_rust/` (cards in `23_feature_lane_cards.md`, workflow in
+  `21_release_finish_plan.md`).
+
+### 8.7 The gated release round
+
+- **Tool.** `scripts/test/round.sh`: `--preflight` (tools, inputs, disk, ports, GPUs, about a minute),
+  `--only <tiers>`, `--expect-head <sha>` (pins the commit and requires a clean tree), `--out DIR` (results in
+  `status.tsv`, one verdict file). A red is never retried into green.
+- **Order.** G0, then R, then C1, then C6.
+
+| Step | Content |
+|---|---|
+| G0 | Hooks on all files, release checks (ancestry, released revisions, docs-site build), image build with Trivy, the database tier |
+| R | The full round: installs, upgrade from the last release, GPU, browser, phone |
+| C1 | One fix round; rerun only the tiers the fixes touched |
+| C6 | Final build on the last head, upgrade and fresh install, hand-off |
+
+- **Rule.** Nothing is tagged or pushed until the owner has driven the app.
+- **Why.** A full rerun after each fix is slow. Pinning the head and rerunning only the changed
+  tiers kept the evidence tied to one commit.
+- **Apply.** Define tiers first (8.3), then the round. Keep the verdict as a file the release check reads.
+
+### 8.8 Supply chain
+
+- **Trivy gate.** `scripts/release/build_and_publish.sh` fails on HIGH and CRITICAL findings (`SCAN_SEVERITY`,
+  as in CI). Accepted findings are in `scripts/release/trivy-allowlist.txt`, one `CVE # reason` per line; a line
+  with no reason is rejected.
+- **Digest pins.** Every base image is pinned by digest (`tests/test_dockerfile_hygiene.py`; see 3.2).
+- **Rebuilt Go tools.** A prebuilt Go binary carries the Go standard library it was built with, so a release
+  can fail the gate on a library CVE the tool's own code never touches. Rebuild the tool from a source tarball
+  checked with `ADD --checksum=sha256:...`, on a digest-pinned, patched Go toolchain, with `CGO_ENABLED=0`.
+  Here: the `restic-build` stage in the root `Dockerfile` and the `gosu` stage in `docker/postgres/Dockerfile`.
+- **Size budgets are reports.** `scripts/release/image_budgets.tsv` is read by
+  `scripts/release/image_footprint.py --budgets`; the release build reports an image past its bar and never
+  stops. The budgets are measured numbers. The real rule is to install only what the image needs.
+
+### 8.9 Migrations
+
+- **Rule.** Under a SQLAlchemy `naming_convention`, wrap every explicitly named constraint in `op.f()`. Without
+  it the convention is applied a second time to the name.
+- **Why.** Migration 0101 named a check constraint without `op.f()`. The upgrade dropped
+  `ck_class_registries_ck_class_registries_migrated_from`, which does not exist, and `db-migrate` failed on every
+  fresh database (fixed in commit `1a653b15b6`).
+- **Here.** `src/db/base.py` holds the convention. `tests/db/test_migrations.py` upgrades an empty database to
+  head, runs `test_downgrade_to_base_then_upgrade_again` and pins one head (`test_there_is_exactly_one_head`,
+  `tests/db/_schema_head.py`). `tests/db/test_upgrade_from_release.py` upgrades a database dumped from the last
+  release (`tests/db/released_schemas/`). The DB tier of the round runs them.
+- **Rule.** A released revision carries frozen value lists (for example `PURGE_KINDS_0004` in
+  `src/db/migrations/versions/0004_privacy_purges.py`) and never imports live code, so a later change of the
+  application cannot change what an old revision does.
+- **Apply.** Test a fresh database, not only the upgrade of a long-lived one. A migration that passes on the
+  developer's database and fails on an empty one is the common case.
+
+### 8.10 Build gotchas
+
+- A Rust crate that compiles vendored C++ through `cc-rs` (here `libraw_sys`) needs `g++` in the slim Rust
+  build image, which ships only the C compiler (`docker/op-server/Dockerfile`).
+- Dockerfile hygiene tests pick a stage by its name, never by its position; a new stage would otherwise shift
+  every check (`_named_stages` in `tests/test_dockerfile_hygiene.py`).
+
+### 8.11 Installer
+
+- **Measure the process count and pin it.** One install started about 2,947 processes; after the work it starts
+  900. `tests/installer/test_installer_process_budget.py` fails above 990 and has a ceiling per tool that may only
+  go down.
+- **Refuse a checksum list that did not load.** Verification stops with "the checksum list ... is not loaded"
+  instead of passing every file (`setup-openprocessor.sh`).
+- **Record installer-owned starter values.** The installer writes what it set in `.install/state.json`
+  (`starter_values`), so a later run does not mistake its own value for a person's choice
+  (`tests/installer/test_env_starter_record.py`).
+- **Prove the upgrade from the last release in the round** (tier `acceptance-upgrade`).
+- **Readiness probes use `/ready`, not `/health`.** The installer waits on `/ready`
+  (`scripts/lib/setup_services.sh`); `/ready` reports the models' state, so it is the signal that the stack can serve.
+
+### 8.12 Preflight tooling
+
+With several `gh` accounts stored, plain `gh auth status` succeeds when any account is signed in. Check
+`gh auth status --active` for the account the task needs (`scripts/test/lib/round_preflight.sh`).
 
 Related: [CONTRIBUTING.md](../../CONTRIBUTING.md) (day-to-day rules and the guard table); the nine cleanup
 PRs (#300 to #324) are the record of this series.
