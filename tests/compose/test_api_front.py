@@ -25,7 +25,8 @@ def _mounts(service: dict[str, Any]) -> dict[str, dict[str, Any]]:
 def test_the_front_runs_the_server_binary_in_its_api_role() -> None:
     front = _services()['api']
     assert front['image'].startswith('${OP_SERVER_IMAGE:-')
-    assert front['image'].endswith('openprocessor-server:${OP_IMAGE_TAG:-0.7.0}}')
+    version = (REPO_ROOT / 'VERSION').read_text().strip()
+    assert front['image'].endswith(f'openprocessor-server:${{OP_IMAGE_TAG:-{version}}}}}')
     assert front['command'] == ['api']
 
 

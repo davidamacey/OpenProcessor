@@ -11,7 +11,7 @@ from typing import Any
 
 import pytest
 
-from compose._helpers import _load_compose, _services, overlay
+from compose._helpers import REPO_ROOT, _load_compose, _services, overlay
 
 
 NEW = (
@@ -98,8 +98,10 @@ def test_postgres_volume_connections_and_tcp_healthcheck() -> None:
     probe = ' '.join(pg['healthcheck']['test'])
     assert 'pg_isready' in probe
     assert '-h 127.0.0.1' in probe, 'the socket-only first-init server must not count as ready'
+    version = (REPO_ROOT / 'VERSION').read_text().strip()
     assert pg['image'] == (
-        '${OP_POSTGRES_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor-postgres:${OP_IMAGE_TAG:-0.7.0}}'
+        '${OP_POSTGRES_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor-postgres:'
+        f'${{OP_IMAGE_TAG:-{version}}}}}'
     ), 'the image built from docker/postgres (pgvector plus VectorChord)'
     assert 'ports' not in pg
 
