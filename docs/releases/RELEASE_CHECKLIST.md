@@ -120,12 +120,16 @@ the container with its log naming the variable, a graceful stop).
 |---|---|---|
 | home | fresh, `--layout home --footprint small` (also `tiny` on the constrained host, `standard` once for the throughput note) | every feature works with the front, API, workers and beat in one container; 8 containers |
 | scale | fresh, `--layout scale --footprint standard` | the split layout on the same images |
-| upgrade, `tiny` | a 0.7.0 install, then `--upgrade-from v0.7.0` | the layout derived is `home`, the old `worker`, `worker-fast`, `api-py`, `jobs-beat` and stream workers are removed, no second address for `api-py`, data kept; every class A row of the upgrade ledger carried (below) |
-| upgrade, `standard` | a 0.7.0 install, then `--upgrade-from v0.7.0` | the layout derived is `scale`, no orphan, data kept; the same ledger checks |
+| upgrade, `standard` | a 0.7.0 install (`--footprint standard --profile standard`), then `--upgrade-from v0.7.0` | the layout derived is `scale`, no orphan, data kept; every class A row of the upgrade ledger carried (below) |
+
+A real 0.7.0 install exists only on the `standard` footprint: 0.7.0's `tiny` and `small` never start (its
+`docker-compose.home.yml` caps `api-py` at 1g or 1536m under the base file's 2g reservation, and Docker refuses a limit
+below a reservation), and `tiny`'s micro TensorRT target fails the faces, PE and identity-text builds (opt batch above
+max batch 4). The home-layout upgrade rules are covered by `tests/installer/test_env_upgrade.py`.
 | switch | the home install, `layout set scale`, then `layout set home` | both directions with no data step and no leftover container |
 
 The upgrade rows are two steps. `acceptance_run.sh --upgrade-from v0.7.0 --prepare-only --install-dir DIR
---project-name NAME --old-install-args "--footprint tiny --tiers core,cropwright,curation --port-base 4700"` installs
+--project-name NAME --old-install-args "--footprint standard --profile standard --tiers core,cropwright,curation --port-base 4700"` installs
 the old release from its published installer and seeds the files 0.7.0 had no API for: three legacy detector folders
 holding only `model.plan` (an uploaded one with its source weights, a promoted one, one whose source is gone) listed in
 `OP_TRITON_PRELOAD`, and the retired `.env` lines. Make the owner key, then run the acceptance run with the same
