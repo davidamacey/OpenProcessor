@@ -2,7 +2,8 @@
 ``has_probe_predictions`` (lane S9e-ii), which shares the probe-results read.
 
 Each probe of :func:`src.db.repos.field_presence.fields_present` is an ``EXISTS`` that one index
-row answers: ``ix_item_state_detector_confidence``, ``ix_item_state_review_confidence``,
+row answers: ``ix_item_state_detector_confidence``, ``ix_item_state_review_confidence`` (or
+``ix_item_state_class_confidence``, the same order, when it is the smaller),
 ``ix_cluster_memberships_score``, ``ix_item_projections_project_id``, the vector table's primary key,
 ``ix_item_scores_score``; ``ix_probe_predictions_entropy`` serves the probe results. None of them holds a
 sequential scan of a large table, whether the project carries the field or not (a project beside others
@@ -239,9 +240,19 @@ def test_no_probe_reads_a_large_table_in_full_and_each_names_its_index(planner: 
             if table_name:
                 for plan in plans:
                     assert f'Seq Scan on {table_name}' not in plan, plan
+        # The confidence probe has two indexes of the same order, (project_id, class_confidence,
+        # crop_id): the review one (partial on the review predicate) and the class one (partial on a
+        # confidence). A validated class carries no confidence (the fold's class decision), so the
+        # class index holds no validated item and its filter only skips the excluded or dismissed
+        # ones; the planner reads whichever index is smaller. Our seed gives validated items a
+        # confidence, which makes the review index the smaller; the gate's product-folded world
+        # makes the class index the smaller. Either reads the first row of the probe's order.
+        review = 'ix_item_state_review_confidence'
+        if review not in statement:
+            review = 'ix_item_state_class_confidence'
         for index, alone in (
             ('ix_item_state_detector_confidence', None),
-            ('ix_item_state_review_confidence', None),
+            (review, None),
             ('ix_item_projections_project_id', None),
             ('ix_item_scores_score', 'ix_item_scores_project_id'),
             ('ix_probe_predictions_entropy', 'ix_probe_predictions_project_id'),
