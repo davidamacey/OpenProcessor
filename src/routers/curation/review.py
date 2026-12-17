@@ -16,6 +16,7 @@ from src.config.faces import faces_enabled
 from src.config.project_context import current_project, current_project_id
 from src.core.db_session import DbSessionDep
 from src.db.queries.item_filter import FilterNotMovedError
+from src.db.session import project_tx
 from src.domain.wire_ids import WireIdError, to_uuid
 from src.routers.curation._api_error import api_error
 from src.routers.curation._common import router
@@ -139,11 +140,10 @@ async def _serves_faces(session: AsyncSession, project_id: uuid.UUID) -> bool:
     """Whether the face filters are listed: the project is a workspace that stores the stage ``face_traits`` and
     the server has faces on. A library, or a workspace that never opted in, has no workspace faces to filter."""
     kind = current_project().record.kind
-    return (
-        kind == 'workspace'
-        and faces_enabled()
-        and await processing_store.runs_stage(session, project_id, kind, 'face_traits')
-    )
+    if kind != 'workspace' or not faces_enabled():
+        return False
+    async with project_tx(session, project_id):
+        return await processing_store.runs_stage(session, project_id, kind, 'face_traits')
 
 
 @router.get('/review/tabs', response_model=ReviewTabsResponse)
