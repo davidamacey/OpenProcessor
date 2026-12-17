@@ -42,6 +42,7 @@ import processing_views
 import project_views
 import recipient_views
 import running_views
+import server_pages_views
 import share_link_views
 import sharing_views
 import stacks_views
@@ -1366,6 +1367,7 @@ def _dedicated_views() -> list[View]:
         + videos_list_views.build()
         + account_views.build()
         + share_link_views.build()
+        + server_pages_views.build()
     )
 
 
