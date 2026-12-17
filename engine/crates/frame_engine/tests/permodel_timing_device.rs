@@ -34,6 +34,7 @@ use frame_engine::models::device::CudaSessions;
 use frame_engine::models::executor::{ExecutorChoices, ExecutorSessions};
 use frame_engine::models::families::{Family, Folder, Sessions};
 use frame_engine::models::rows::RowsRun;
+use frame_engine::models::trt::TrtSide;
 use frame_engine::models::trt::embed::Rows;
 use frame_engine::models::trt::needed::needed_for;
 use frame_engine::models::yolo::DetectRun;
@@ -147,7 +148,9 @@ struct Home {
     shapes: Vec<(usize, usize)>,
 }
 
-fn engine_shapes(dir: &Path, precision: &str) -> Vec<(usize, usize)> {
+/// The input shapes of `dir`'s engine of `precision` built for the card named `card`: a
+/// repository holds one engine per card it was built on, each with the same shapes.
+fn engine_shapes(dir: &Path, precision: &str, card: &str) -> Vec<(usize, usize)> {
     let mut found = Vec::new();
     for entry in std::fs::read_dir(dir.join("trt"))
         .expect("the engines' folder")
@@ -157,7 +160,7 @@ fn engine_shapes(dir: &Path, precision: &str) -> Vec<(usize, usize)> {
             continue;
         };
         let record: serde_json::Value = serde_json::from_str(&text).expect("engine.json");
-        if record["build"]["precision"] != precision {
+        if record["build"]["precision"] != precision || record["card"]["name"] != card {
             continue;
         }
         for profile in record["profiles"].as_array().expect("profiles") {
@@ -170,7 +173,7 @@ fn engine_shapes(dir: &Path, precision: &str) -> Vec<(usize, usize)> {
     }
     assert!(
         !found.is_empty(),
-        "{}: no {precision} engine",
+        "{}: no {precision} engine for the {card}",
         dir.display()
     );
     found
@@ -190,7 +193,11 @@ fn home(rig: &Rig, name: &str, native_shapes: Option<Vec<(usize, usize)>>) -> Ho
             max_batch: first.max_batch,
         },
         text: std::fs::read_to_string(first.dir.join("model.json")).expect("model.json"),
-        shapes: native_shapes.unwrap_or_else(|| engine_shapes(&first.dir, "fp32")),
+        shapes: native_shapes.unwrap_or_else(|| {
+            let host =
+                TrtSide::<CudaDevice>::host(&rig.trt).unwrap_or_else(|e| panic!("{name}: {e}"));
+            engine_shapes(&first.dir, "fp32", &host.card_name)
+        }),
     }
 }
 
