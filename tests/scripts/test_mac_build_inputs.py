@@ -63,3 +63,14 @@ def test_the_android_screens_tier_ships_its_references_as_an_input(tmp_path: Pat
     assert '--input android_refs=' in line
     assert line.index('--input') < line.index('r3-android-screens')
     assert '--references ../inputs/android_refs' in line
+
+
+def test_the_android_tiers_split_the_screens_from_the_rest(tmp_path: Path) -> None:
+    """The device tier carries no references, so it must skip the screen check the screens tier owns."""
+    root = make_sandbox(tmp_path / 'repo')
+    done = run_round(root, '--dry-run', '--only', 'android-unit-core-device', check_returncode=True)
+    line = next(ln for ln in done.stdout.splitlines() if 'phone/android/scripts/test.sh' in ln)
+    assert '--device --skip-screens' in line
+    script = (REPO / 'phone/android/scripts/test.sh').read_text()
+    assert '--screens-only)' in script
+    assert '--skip-screens)' in script

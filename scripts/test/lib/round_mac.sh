@@ -61,7 +61,7 @@ _gradle_junit() {
 }
 
 tier_android_unit_core_device() {
-    _mac r3-android 7200 phone/android/scripts/test.sh --device
+    _mac r3-android 7200 phone/android/scripts/test.sh --device --skip-screens
     _gradle_junit "$(tier_get android-unit-core-device junit)"
 }
 
