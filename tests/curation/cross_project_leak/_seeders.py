@@ -262,10 +262,19 @@ def _activate_reference_region_profile(env: Any, slug: str) -> None:
     one answers 409 ``no_active_profile`` on every region route."""
     import asyncio
 
-    asyncio.run(_activate_reference_region_profile_async(env.records[slug]))
+    asyncio.run(_activate_reference_region_profile_async(env.records[slug], store=True))
 
 
-async def _activate_reference_region_profile_async(record: Any) -> None:
+def _reference_region_profile_again(env: Any, slug: str) -> None:
+    """``slug`` runs the stored reference profile again after a route of the region-profile axis: a deactivate or
+    a rollback switches it off, and the reseed before the others leaves the axis never activated, while every
+    route the pass calls later needs an active profile."""
+    import asyncio
+
+    asyncio.run(_activate_reference_region_profile_async(env.records[slug], store=False))
+
+
+async def _activate_reference_region_profile_async(record: Any, *, store: bool) -> None:
     from _region_profile_fixture import REFERENCE_REGION_PROFILE
 
     from src.config.project_context import bind_project
@@ -273,13 +282,16 @@ async def _activate_reference_region_profile_async(record: Any) -> None:
     from src.services.config_store.profiles import profile_body
     from src.services.config_store.store import reset_config_stores
 
+    if not store:
+        await _clear_activations_async(record, ('detection_profile',))
     with bind_project(record):
-        await documents.save_config(
-            kind='region_profile',
-            name='reference',
-            body=profile_body(REFERENCE_REGION_PROFILE),
-            expected_revision=None,
-        )
+        if store:
+            await documents.save_config(
+                kind='region_profile',
+                name='reference',
+                body=profile_body(REFERENCE_REGION_PROFILE),
+                expected_revision=None,
+            )
         await documents.activate(
             axis='detection_profile', name='reference', revision=1, expected_active=None
         )
@@ -557,3 +569,17 @@ PREPARE: dict[tuple[str, str], Any] = {
     ('DELETE', '/open_vocab/{name}'): _stored_open_vocab,
     ('POST', '/open_vocab/{name}/activate'): _stored_open_vocab,
 }
+
+# Run right after the route (after its writes are compared): the routes that leave the bound project with no
+# active region profile, which every later region route of the pass needs.
+RESTORE: dict[tuple[str, str], Any] = dict.fromkeys(
+    [
+        ('POST', '/region_profiles/active/rollback'),
+        ('POST', '/region_profiles/deactivate'),
+        ('PUT', '/region_profiles/{name}'),
+        ('DELETE', '/region_profiles/{name}'),
+        ('POST', '/region_profiles/{name}/activate'),
+        ('POST', '/region_profiles/{name}/clone'),
+    ],
+    _reference_region_profile_again,
+)

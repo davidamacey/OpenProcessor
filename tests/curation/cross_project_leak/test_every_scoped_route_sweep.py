@@ -97,7 +97,7 @@ from curation.cross_project_leak._route_tables import (
     is_library_route,
 )
 from curation.cross_project_leak._row_witness import scoped_tables
-from curation.cross_project_leak._seeders import NAME_FOR, PREPARE
+from curation.cross_project_leak._seeders import NAME_FOR, PREPARE, RESTORE
 from curation.cross_project_leak._store_scope import (
     added_outside_project,
     files_of_project,
@@ -363,6 +363,8 @@ def _sweep(env: LeakEnv, slug: str, foreign: ForeignWitness) -> SweepResult:
                 leaks.append(
                     f'{tag}: mutating route wrote nothing ({response.status_code} {body[:200]})'
                 )
+        if key in RESTORE:
+            RESTORE[key](env, slug)
     return result
 
 
@@ -454,6 +456,7 @@ def test_every_scoped_route_stays_inside_the_bound_project(
         | (set(READ_IMAGE_FOR) - every)
         | (set(UNREACHED_OK) - every)
         | (set(PREPARE) - every)
+        | (set(RESTORE) - every)
     )
     assert not stale, f'entries for routes that no longer exist: {stale}'
 
