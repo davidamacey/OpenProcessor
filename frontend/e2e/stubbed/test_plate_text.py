@@ -203,11 +203,14 @@ def test_the_privacy_mode_saves_against_the_revision_and_shows_a_refusal(stub, p
     expect(modes).to_have_text(['Do not keep text', 'Keep the text'], timeout=ACTION_TIMEOUT_MS)
     expect(page.get_by_test_id('privacy-effective')).to_have_text('Keep the text')
     expect(page.get_by_test_id('privacy-retention')).to_have_value('90')
+    # Shares and exports are offered only while the server covers what leaves the account
+    # (`outbound_covers`, read only; parked in 207368b1ab).
     for subject in ('faces', 'plates'):
-        for surface in ('in_app', 'shares', 'exports'):
-            expect(
-                page.get_by_test_id(f'privacy-{subject}-{surface}').get_by_role('radio')
-            ).to_have_text(['Show', 'Blur', 'Hide'])
+        expect(page.get_by_test_id(f'privacy-{subject}-in_app').get_by_role('radio')).to_have_text(
+            ['Show', 'Blur', 'Hide']
+        )
+        for surface in ('shares', 'exports'):
+            expect(page.get_by_test_id(f'privacy-{subject}-{surface}')).to_have_count(0)
     shot(page, 'plate-text-privacy', widths=(1440, 430))
     page.set_viewport_size({'width': 1440, 'height': 900})
 
@@ -233,6 +236,16 @@ def test_the_privacy_mode_saves_against_the_revision_and_shows_a_refusal(stub, p
     expect(error).to_contain_text('Someone else changed this setting.')
     page.get_by_role('button', name='Reload the settings').click()
     expect(page.get_by_test_id('privacy-error')).to_have_count(0)
+
+
+def test_shares_and_exports_are_offered_when_the_server_covers_what_leaves(stub, page, app_url):
+    serve(stub, policy=privacy_settings(outbound_covers=True))
+    page.goto(f'{app_url}{URL}/privacy')
+    for subject in ('faces', 'plates'):
+        for surface in ('in_app', 'shares', 'exports'):
+            expect(
+                page.get_by_test_id(f'privacy-{subject}-{surface}').get_by_role('radio')
+            ).to_have_text(['Show', 'Blur', 'Hide'], timeout=ACTION_TIMEOUT_MS)
 
 
 def test_a_mode_above_the_ceiling_cannot_be_picked(stub, page, app_url):
