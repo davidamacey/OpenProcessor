@@ -22,6 +22,8 @@ _stack_exports() {
     # server's host port is moved into the stack's own block (docker/test/compose.s3.yml reads S3TEST_PORT, default 5392)
     [[ $overlays == *compose.store-s3.yml* ]] && printf ' OP_UPLOAD_DIRECT=true'
     [[ $overlays == *compose.s3.yml* ]] && printf ' S3TEST_PORT=%s' "$((base + 2))"
+    # compose.real-engine.yml refuses to parse without the model folder, so up, exec and down all need these
+    [[ $overlays == *compose.real-engine.yml* ]] && printf ' OP_TEST_GPU_ID=1 OP_TEST_MODELS=%q' "$(input_value OP_TRT_TEST_MODELS)"
     [[ $overlays == *compose.scale-db.yml* ]] && printf ' VERIFY_POSTGRES_PORT=%s' "$SCALE_PG_PORT"
     return 0
 }
@@ -31,15 +33,13 @@ _stack_args='mapfile -t F < <("'"$PY"'" -c '"'"'import os, sys; sys.path.insert(
 from live.conftest import compose_file_args, compose_profile_args
 sys.stdout.writelines(a + "\n" for a in [*compose_file_args(os.environ), *compose_profile_args(os.environ)])'"'"')'
 
-# _stack_up NAME BASE OVERLAYS [GPU_ID] [SERVICES] [AFTER]: the stack, waited healthy (compose --wait), its data folder
+# _stack_up NAME BASE OVERLAYS [SERVICES] [AFTER]: the stack, waited healthy (compose --wait), its data folder
 # fresh. SERVICES (words) limit what `up` starts, AFTER is shell text that must succeed once it is up. The recipe that
 # takes it down is written first (register_down), so a failed `up`, an interrupt or a crash still tears it down.
 _stack_up() {
-    local name=$1 base=$2 overlays=$3 gpu=${4:-} services=${5:-} after=${6:-}
-    local gpu_env=''
-    [[ -n $gpu ]] && gpu_env="export OP_TEST_GPU_ID=$gpu OP_TEST_MODELS=$(printf '%q' "$(input_value OP_TRT_TEST_MODELS)");"
+    local name=$1 base=$2 overlays=$3 services=${4:-} after=${5:-}
     register_down "$name" "$(_stack_down_text "$name" "$base" "$overlays")"
-    step_sh up 5400 "set -e; $(_stack_exports "$name" "$base" "$overlays"); $gpu_env rm -rf \"\$VERIFY_DATA_DIR\"; mkdir -p \"\$VERIFY_DATA_DIR\"; $_stack_args; $(_stack_up_text "$name" "$services")${after:+; $after}"
+    step_sh up 5400 "set -e; $(_stack_exports "$name" "$base" "$overlays"); rm -rf \"\$VERIFY_DATA_DIR\"; mkdir -p \"\$VERIFY_DATA_DIR\"; $_stack_args; $(_stack_up_text "$name" "$services")${after:+; $after}"
 }
 
 # `up --wait` of the stack; when it fails, the state of every container (`ps -a`, with the exit codes) and the last
@@ -112,19 +112,20 @@ track_gpu0() {
 
 # -- stack-gpu: the real engine on GPU 1 ----------------------------------------------------------------------
 
-_gpu_stack_up() { _stack_up op-r3-gpu 14780 compose.real-engine.yml 1; }
+_gpu_stack_up() { _stack_up op-r3-gpu 14780 compose.real-engine.yml; }
 _gpu_stack_down() { _stack_down op-r3-gpu 14780 compose.real-engine.yml; }
+_gpu_stack_key() { _stack_owner_key op-r3-gpu 14780 compose.real-engine.yml; }
 
 # The real engine of the stack answers on gRPC inside the harness network, its port is not published
 # (docker/test/README.md, "GPU tier"): the address is the container's own, read when the step runs.
 _gpu_engine_addr='addr=$(docker inspect -f '"'"'{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}'"'"' $(docker ps -q --filter label=com.docker.compose.project=op-r3-gpu --filter label=com.docker.compose.service=frame-engine | head -1)):50051; [[ $addr != :* ]] || { echo "no frame-engine container in op-r3-gpu" >&2; exit 1; }'
 
-# tests/gpu drives the engine over gRPC.
+# tests/gpu drives the engine over gRPC and the core routes of the stack's API (OP_API, the owner key of the stack).
 tier_py_gpu() {
     local junit expr
     junit="$OUT/$(tier_get py-gpu junit)"
     expr=$(tier_get py-gpu select)
-    step_sh pytest 7200 "set -e; $_gpu_engine_addr; export OP_TEST_FRAME_ENGINE_GRPC=\$addr OP_TEST_MODEL_GRPC=\$addr; $(ids_collect_text py-gpu tests/gpu "$expr") && exec \"$PY\" -m pytest tests/gpu -q --no-cov -rs -p no:cacheprovider -m '$expr' --junitxml='$junit'"
+    step_sh pytest 7200 "set -e; $_gpu_engine_addr; export OP_TEST_FRAME_ENGINE_GRPC=\$addr OP_TEST_MODEL_GRPC=\$addr OP_API=http://127.0.0.1:14781; export OP_API_KEY=\"\$(< $(printf '%q' "$(keys_dir op-r3-gpu)")/owner.key)\"; $(ids_collect_text py-gpu tests/gpu "$expr") && exec \"$PY\" -m pytest tests/gpu -q --no-cov -rs -p no:cacheprovider -m '$expr' --junitxml='$junit'"
 }
 
 # The native-engine-answers-equal test of op_engine_client (feature stack-tests) against the engine of the real-engine
@@ -177,6 +178,7 @@ tier_py_export() {
 track_stack_gpu() {
     if tier_selected py-gpu || tier_selected rust-stack; then
         stage_run stack-gpu-up _gpu_stack_up op-r3-gpu
+        stage_run stack-gpu-key _gpu_stack_key
         tier_run py-gpu
         tier_run rust-stack
         stage_run stack-gpu-down _gpu_stack_down
@@ -262,7 +264,7 @@ DB_SCALE_BOUND_S=33000
 # attaches to it, prints its log and returns its exit code
 # (https://docs.docker.com/reference/cli/docker/compose/up/; the `--wait` rule is in the same page).
 _scale_up() {
-    _stack_up "$SCALE_STACK" "$SCALE_PG_PORT" "$SCALE_OVERLAY" '' 'postgres' \
+    _stack_up "$SCALE_STACK" "$SCALE_PG_PORT" "$SCALE_OVERLAY" 'postgres' \
         'docker compose -p '"$SCALE_STACK"' "${F[@]}" up --no-build --exit-code-from db-migrate db-migrate'
 }
 _scale_down() { _stack_down "$SCALE_STACK" "$SCALE_PG_PORT" "$SCALE_OVERLAY"; }

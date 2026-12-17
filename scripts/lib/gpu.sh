@@ -96,7 +96,7 @@ check_gpu_memory() {
 # keeps the two equal)
 # minimal:  <12GB  (6-8GB GPUs like RTX 3060, RTX 4060; a 12GB card with other users)
 # small:    12-16GB (12GB GPUs like RTX 3080 Ti, RTX 3060 12GB): all models, one instance
-#           each, engines built with the small TensorRT target (2 GB workspace, half max batch)
+#           each, half the standard max batch
 # standard: 16-40GB (16-24GB GPUs like RTX 4080, RTX 4090)
 # full:     >=40GB (A6000, A100, etc.)
 
