@@ -1336,11 +1336,13 @@ def test_the_front_in_the_api_image_is_built_the_way_the_scale_layouts_front_ima
 def test_the_api_image_carries_the_packages_the_front_image_installs() -> None:
     """ExifTool and Perl read the capture metadata of the front's ingest path: the member must find the
     same ones, not an older set."""
-    front_run = next(
-        rest
-        for kind, rest in _instructions('docker/op-server/Dockerfile')
-        if kind == 'RUN' and 'apt-get install' in rest
+    # The ExifTool stage, not the Rust build stage (whose apt-get only adds the C++ compiler LibRaw needs).
+    exiftool = next(
+        stage
+        for stage in _stages('docker/op-server/Dockerfile')
+        if stage[0][1].split()[-1] == 'exiftool'
     )
+    front_run = next(rest for kind, rest in exiftool if kind == 'RUN' and 'apt-get install' in rest)
     listed = re.search(r'--no-install-recommends\s+(.*?)\s+&&', front_run)
     assert listed, 'the front image installs no packages: not vacuous'
     wanted = set(listed.group(1).split())
