@@ -95,8 +95,8 @@ the database revisions first) and checks health. Documents read: Alembic "Operat
 | `/ready` keeps its `triton` entry, which reports the frame engine | A | — | None |
 | The `/v1` twins of the core API and the core `/clusters` routes are gone (`/v1/detect` is `/detect`); `GET /health` is gone | C | a `/v1` path answers 404 | Call the unversioned path; call `/ready` in place of `/health` (`/curation/health` stays) |
 | `/ingest`, `/ingest/batch`, `/ingest/directory` take one `stages` object in place of `enable_detection`, `enable_clip`, `enable_faces`, `enable_ocr`, `detect_near_duplicates`, `defer_heavy_ops`; `/analyze` and `/analyze/batch` take a `plan` in place of their flags | C | a removed flag answers 422 naming its replacement | Send `stages` or `plan` (examples in `CHANGELOG.md`, Changed) |
-| `GET /curation/projects/{project}/embedding/spaces/{space_key}/evaluations` and the promote request body are gone | C | — | Promote with no body |
-| Five routes nothing called are gone (`GET /connection_pool_info`, the legacy `DELETE /curation/projects/{project}/crops/{crop_id}/label`, `PUT .../crops/batch_regions`, `POST .../cluster/umap/rebuild`, `POST .../ingest/objects/presign`) and the `max_workers` parameter of `POST /ocr/batch` | C | — | Use the replacement the changelog names |
+| The evaluations route of an embedding space and the promote request body are gone | C | — | Promote with no body |
+| Five routes nothing called are gone (the connection-pool diagnostic, the legacy crop-label delete, the batch regions write, the UMAP rebuild and the source-object presign; the replacements are in `CHANGELOG.md`, Removed) and the `max_workers` parameter of `POST /ocr/batch` | C | — | Use the replacement the changelog names |
 
 ## Phones
 
