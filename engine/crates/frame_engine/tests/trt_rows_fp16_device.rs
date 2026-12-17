@@ -9,8 +9,8 @@
 //! input through both and holds the answers to the bars of section 3.4:
 //!
 //! * encoders (PE, MobileCLIP): cosine of the embeddings at least the `embedding` bar of
-//!   `engine/kernels/precision_bars.toml` (0.999) per image, and the nearest neighbour of every image among
-//!   the others unchanged (search recall);
+//!   `engine/kernels/precision_bars.toml` (0.999) per image, and the nearest neighbour of an image among
+//!   the others unchanged (search recall at one) on at least the `neighbour_kept_share_min` share (0.98) of them;
 //! * OCR detector: the binarised probability map (the DB threshold) of each image has an
 //!   intersection over union of at least the `ocr_det` bar (0.95) with the FP32 map's, a stricter test than
 //!   the boxes drawn around it;
@@ -192,15 +192,27 @@ fn encoder_bars(family: Family, (variable, default): (&str, &str), table: AutoPr
         (f64::from(worst), precision_bars().embedding.cosine_min),
         table,
     );
-    // search recall: each image's nearest neighbour among the others, or one as close as FP32's
+    // search recall at one: each image's nearest neighbour among the others, or one as close as FP32's
+    let mut kept = 0usize;
     for i in 0..photos.len() {
         let (n16, n32) = (nearest(i, &a), nearest(i, &b));
         let gap = cosine(&b[i], &b[n32]) - cosine(&b[i], &b[n16]);
-        assert!(
-            n16 == n32 || gap <= 1e-3,
-            "{name}: image {i}: {n16} against {n32}, gap {gap}"
-        );
+        if n16 == n32 || gap <= 1e-3 {
+            kept += 1;
+        } else {
+            println!("{name}: image {i}: nearest {n16} against {n32}, gap {gap}");
+        }
     }
+    let share = kept as f64 / photos.len() as f64;
+    let bar = precision_bars().embedding.neighbour_kept_share_min;
+    println!(
+        "{name}: nearest neighbour kept on {kept} of {} photos",
+        photos.len()
+    );
+    assert!(
+        share >= bar,
+        "{name}: neighbour kept share {share} under {bar}"
+    );
 }
 
 #[test]

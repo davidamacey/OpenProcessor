@@ -8,8 +8,13 @@
 
 # The PE image encoder and the MobileCLIP image tower: the lowest cosine of an FP16 embedding with its FP32 embedding,
 # over every image of the set (00_plan 9.3 "Embeddings (PE, MobileCLIP)").
+# The share of images whose nearest neighbour among the others is the same at FP16 as at FP32, or one as close to
+# the image as the FP32 neighbour (within 1e-3 of cosine): search recall at one. Owner decision of 17 Dec 2026: the
+# PE crop encoder stays FP16 with its measured 63 of 64 (one image's two nearest neighbours, 0.0058 apart, swap
+# places; lowest cosine 0.99962), the speed is worth a difference that small.
 [embedding]
 cosine_min = 0.999
+neighbour_kept_share_min = 0.98
 
 # The PP-OCR detector: the intersection over union of the probability map binarised at the DB threshold (0.3), FP16
 # against FP32, of each photo (a stricter test than the boxes drawn around the mask).

@@ -61,6 +61,8 @@ pub struct PlateReaderBar {
 pub struct EmbeddingBar {
     /// The lowest cosine of an FP16 embedding with its FP32 embedding over every image.
     pub cosine_min: f64,
+    /// The least share of images whose nearest neighbour among the others is kept at FP16 (search recall at one).
+    pub neighbour_kept_share_min: f64,
 }
 
 /// The bar of the OCR detector.
@@ -96,6 +98,7 @@ mod tests {
         let bars = precision_bars();
         for bar in [
             bars.embedding.cosine_min,
+            bars.embedding.neighbour_kept_share_min,
             bars.ocr_det.mask_iou_min,
             bars.ocr_rec.text_identical_share_min,
             bars.plate_reader.slots_identical_share_min,
