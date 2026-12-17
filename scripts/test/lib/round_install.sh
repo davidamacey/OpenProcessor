@@ -61,9 +61,10 @@ _setup_v070() {
         echo "op-r3-v070 is up already: kept" >> "$OUT/$CUR_TIER.log"
         return 0
     fi
+    # These arguments go to the 0.7.0 installer, which names the inference GPU `triton`; 0.8.0 calls it `engine`.
     stepn prepare 3600 scripts/release/acceptance_run.sh --upgrade-from v0.7.0 --prepare-only \
         --install-dir "$(INST_DIR v070)" --project-name op-r3-v070 --models-dir "$(INST_DIR v070)/models" \
-        --old-install-args "--footprint tiny --tiers core,cropwright,curation --port-base $V070_BASE --gpu-plan engine=$V070_GPU" \
+        --old-install-args "--footprint tiny --tiers core,cropwright,curation --port-base $V070_BASE --gpu-plan triton=$V070_GPU" \
         --base-url "$(v070_url)" --project r3-up --images-dir data/samples/coco_va --report "$OUT/acceptance-v070-prepare.json"
 }
 
