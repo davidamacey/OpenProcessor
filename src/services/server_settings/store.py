@@ -19,6 +19,7 @@ from cachetools import TTLCache
 from src.db.repos import server_settings as repo
 from src.db.session import async_session_factory, deployment_tx
 from src.schemas.curation.admin_settings import SignInSettings
+from src.services.accounts.credentials import credential_tx
 from src.services.projects.counter_watch import get_counter_watch
 from src.services.server_settings.model import ServerSettings, UnreadableServerSettingsError
 
@@ -97,7 +98,10 @@ async def read_sign_in(session: AsyncSession) -> SignInRead:
 
 
 async def current_sign_in() -> SignInRead:
-    async with async_session_factory()() as session, deployment_tx(session, 'server settings'):
+    """The sign-in section for the routes that read it before anyone is known (``/auth/status``, sign-in,
+    setup, single sign-on): a credential lookup's transaction, as the system, since no actor is bound yet and
+    the database refuses a transaction with none (``actor_not_set``)."""
+    async with credential_tx('sign-in settings') as session:
         return await read_sign_in(session)
 
 
