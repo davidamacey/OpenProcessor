@@ -27,7 +27,7 @@ final class BackupProgressUITests: CropwrightUITestCase {
   }
 
   func testPickingAnAlbumAsksFirstCancelSendsNothingAndStartBeginsThePass() {
-    let app = openBackup(BackupStub.full + ["-stub-scope", "stub-album-garden", "-stub-upload-hold", "3"])
+    let app = openBackup(BackupStub.full + ["-stub-scope", "stub-album-garden", "-stub-upload-hold", "12"])
     let activity = element(app, "backup.activity")
     XCTAssertTrue(activity.waitForExistence(timeout: 30), "the pass of the launch")
     XCTAssertTrue(waitForGone(activity, timeout: 60), "the launch pass is settled")
