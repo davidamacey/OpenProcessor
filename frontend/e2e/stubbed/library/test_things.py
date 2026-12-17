@@ -45,11 +45,11 @@ def test_the_page_lists_things_under_the_served_headings_with_counts(stub, page,
     expect(page.get_by_test_id('thing-card').locator('img')).to_have_count(5)
     expect(page.get_by_test_id('thing-card')).to_have_text(
         [
-            re.compile(r'^\s*City\s*640 photos$'),
-            re.compile(r'^\s*Nature\s*310 photos$'),
-            re.compile(r'^\s*Beach\s*420 photos$'),
-            re.compile(r'^\s*Snow\s*12 photos$'),
-            re.compile(r'^\s*Dogs\s*10,000\+ photos$'),
+            re.compile(r'^\s*City\s*640 photos\s*$'),
+            re.compile(r'^\s*Nature\s*310 photos\s*$'),
+            re.compile(r'^\s*Beach\s*420 photos\s*$'),
+            re.compile(r'^\s*Snow\s*12 photos\s*$'),
+            re.compile(r'^\s*Dogs\s*10,000\+ photos\s*$'),
         ]
     )
     expect(page.get_by_test_id('things-more')).to_have_count(0)

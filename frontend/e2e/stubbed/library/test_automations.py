@@ -9,7 +9,7 @@ from __future__ import annotations
 import re
 
 from harness.constants import ACTION_TIMEOUT_MS
-from held_reads import HeldReads
+from held_library_reads import HeldReads
 from playwright.sync_api import expect
 from stub_data import LIBRARY_URL
 from tidy_stub import (

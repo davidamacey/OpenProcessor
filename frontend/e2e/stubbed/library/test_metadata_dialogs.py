@@ -7,7 +7,7 @@ from __future__ import annotations
 from harness.constants import ACTION_TIMEOUT_MS
 from harness.screens import shot
 from harness.waits import expect_handled
-from held_reads import HeldReads
+from held_library_reads import HeldReads
 from playwright.sync_api import expect
 from stub_data import LIBRARY_URL, photo_id
 from viewer_stub import serve_viewer

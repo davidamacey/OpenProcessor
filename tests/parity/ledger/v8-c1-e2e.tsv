@@ -1,0 +1,2 @@
+# Lane v8-c1-e2e: tests of frontend/e2e rewritten for a UI change the suite had not followed.
+frontend/e2e/stubbed/test_ingest_policy.py::test_detection_only_mode_and_clustering_off_are_saved	python: frontend/e2e/stubbed/test_ingest_policy.py::test_the_embedding_choice_has_the_two_served_modes_and_the_policy_no_clustering
