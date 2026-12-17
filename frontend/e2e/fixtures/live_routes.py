@@ -225,6 +225,10 @@ _NOT_OPENED = {
         'no list route: a setup link exists only after an admin made one, and opening it spends it '
         '(the accounts tests of the gate open one)'
     ),
+    '/unsubscribe/[token]': (
+        'no list route: the link exists only in an email the server sent, and its button switches '
+        'those emails off'
+    ),
     VIDEO_PAGE_ROUTE: (
         'the screen writes when it opens (it starts the playable version): covered by the '
         f'writes tier, {VIDEO_PAGE_TEST}'
