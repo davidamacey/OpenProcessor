@@ -5,6 +5,7 @@ No ``from __future__ import annotations``: FastAPI reads ``request: Request`` fr
 """
 
 import dataclasses
+import importlib
 import uuid
 from collections.abc import AsyncIterator
 from typing import Any
@@ -55,6 +56,9 @@ def app_as(who: Person | None) -> FastAPI:
     person; ``None`` keeps the test owner, who acts as the system (a machine write)."""
     app = FastAPI()
     mount_curation_routers(app, curation_router)
+    # the registry routes join global_router when their module is imported (as mount_all_curation_routers does);
+    # include_router copies only the routes it holds at that moment
+    importlib.import_module('src.routers.curation.vlm_endpoints')
     app.include_router(global_router, prefix='/curation')
     if who is not None:
         principal = dataclasses.replace(

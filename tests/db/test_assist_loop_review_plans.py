@@ -5,7 +5,8 @@ The world is one project of 20,000 items beside a neighbour of the same shape, a
 its defaults. One loop run holds four propagated nodes (each the label operation of 3,000 items through
 ``class_opinions.op_id``), 2,000 sampled items the VLM answered, 500 decisions already made and 400
 items a person owns. Pass rule: the labels of a run are read from its nodes through ``ix_class_opinions_op``
-and its proposals through their primary key, never by a scan of ``class_opinions`` or ``assist_loop_proposals``;
+and its proposals through an index that leads with the run (the primary key or ``ix_assist_loop_proposals_request``),
+never by a scan of ``class_opinions`` or ``assist_loop_proposals``;
 the decided labels are an anti-join on the unique key of the reviews; the item state is read by its key.
 
 Besides the plans, the cases that need real rows: the seeded hash is stable and puts about 5 percent of the
@@ -182,9 +183,15 @@ def test_a_verify_page_is_one_statement_reading_the_labels_through_their_keys(wo
     conn, project, _labelled = world
     _found, plans = run(conn, project, lambda s: _verify(s, project), sync=True)
     plan = _plan_of(plans)
+    # The proposals of a run are an equality on ``run_id``, the leading column of both the primary key
+    # (run_id, item_id, role) and ix_assist_loop_proposals_request (run_id, request_id); either bounds the read
+    # to the run (PostgreSQL docs, "Multicolumn Indexes"), and the planner takes the narrower one by cost.
     assert_plan(
         plan,
-        ('ix_class_opinions_op', 'pk_assist_loop_proposals|assist_loop_proposals_pkey'),
+        (
+            'ix_class_opinions_op',
+            'pk_assist_loop_proposals|assist_loop_proposals_pkey|ix_assist_loop_proposals_request',
+        ),
         never_scanned=('class_opinions', 'assist_loop_proposals'),
     )
     assert 'Seq Scan on item_state' not in plan, plan
@@ -294,8 +301,9 @@ def _bucket(item: str) -> int:
 
 def test_the_random_share_is_the_seeded_five_percent_and_matches_the_python_hash(world) -> None:
     conn, project, _labelled = world
+    # every pending label: a page cut short on the priority side would inflate the random share
     (priority, random), _ = run(
-        conn, project, lambda s: _verify(s, project, limit=5000, random_limit=5000), sync=True
+        conn, project, lambda s: _verify(s, project, limit=20_000, random_limit=20_000), sync=True
     )
     assert random
     assert priority
@@ -327,12 +335,16 @@ def test_the_verify_order_is_stable_and_serves_a_class_as_one_group_largest_node
 
 def test_a_decided_or_person_owned_label_is_in_no_queue(world) -> None:
     conn, project, labelled = world
-    (priority, random), _ = run(
-        conn, project, lambda s: _verify(s, project, limit=20_000, random_limit=20_000), sync=True
-    )
+
+    def both(s: Any) -> Any:
+        sample = {r.item_id for r in _blind(s, project, limit=200)}
+        return sample, _verify(s, project, limit=20_000, random_limit=20_000)
+
+    (sample, (priority, random)), _ = run(conn, project, both, sync=True)
     served = {r.item_id for r in (*priority, *random)}
     assert not served & set(labelled[:DECIDED]), 'decided in the verify queue'
-    assert len(served) == NODES * PER_NODE + DIRECT - DECIDED - OWNED
+    # the unanswered blind sample is held out of verify until it is answered (its own test)
+    assert len(served) == NODES * PER_NODE + DIRECT - DECIDED - OWNED - len(sample)
 
 
 def test_the_keyset_resumes_after_the_last_row_without_a_gap_or_a_repeat(world) -> None:
