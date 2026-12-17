@@ -335,12 +335,16 @@ def test_the_verify_order_is_stable_and_serves_a_class_as_one_group_largest_node
 
 def test_a_decided_or_person_owned_label_is_in_no_queue(world) -> None:
     conn, project, labelled = world
-    (priority, random), _ = run(
-        conn, project, lambda s: _verify(s, project, limit=20_000, random_limit=20_000), sync=True
-    )
+
+    def both(s: Any) -> Any:
+        sample = {r.item_id for r in _blind(s, project, limit=200)}
+        return sample, _verify(s, project, limit=20_000, random_limit=20_000)
+
+    (sample, (priority, random)), _ = run(conn, project, both, sync=True)
     served = {r.item_id for r in (*priority, *random)}
     assert not served & set(labelled[:DECIDED]), 'decided in the verify queue'
-    assert len(served) == NODES * PER_NODE + DIRECT - DECIDED - OWNED
+    # the unanswered blind sample is held out of verify until it is answered (its own test)
+    assert len(served) == NODES * PER_NODE + DIRECT - DECIDED - OWNED - len(sample)
 
 
 def test_the_keyset_resumes_after_the_last_row_without_a_gap_or_a_repeat(world) -> None:
