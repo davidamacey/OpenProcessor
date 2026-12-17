@@ -15,9 +15,24 @@ _mac() {
     stepn mac-build "$timeout_s" scripts/dev/mac_build.sh --host "$MAC_HOST" --timeout "$timeout_s" --results "$OUT/$CUR_TIER.d" "${MAC_OPTS[@]}" "$name" "$@"
 }
 
+# _ios_junit FILE: every <group>.tests.json the run brought back into <out>/<tier>.d/ converted on its own
+# (junit_from_xcresult.py takes one document), then merged into the tier's FILE. A conversion that fails, or a
+# run that brought no tests JSON back, fails the tier: an iOS tier never passes without its measured tests.
 _ios_junit() {
     [[ $DRY == 1 ]] && return 0
-    "$PY" scripts/dev/junit_from_xcresult.py --results "$OUT/$CUR_TIER.d" --out "$OUT/$1"
+    local json xml
+    local -a files=()
+    for json in "$OUT/$CUR_TIER.d"/*.tests.json; do
+        [[ -e $json ]] || continue
+        xml=${json%.tests.json}.junit.xml
+        stepn "junit-$(basename "${json%.tests.json}")" 300 "$PY" scripts/dev/junit_from_xcresult.py "$json" -o "$xml"
+        [[ -s $xml ]] && files+=("$xml")
+    done
+    if ((${#files[@]} == 0)); then
+        stepn junit-none 10 bash -c 'echo "no <group>.tests.json came back from the Mac" >&2; exit 1'
+        return 0
+    fi
+    stepn junit-merge 300 "$PY" scripts/test/lib/round_junit.py --out "$OUT/$1" --suite "$CUR_TIER" --merge "${files[@]}"
 }
 
 tier_ios_unit_ui() {
@@ -31,11 +46,7 @@ tier_ios_screens() {
     _mac r3-ios-screens 7200 phone/ios/scripts/test.sh --screens-only
     step compare 1800 "$PY" scripts/dev/compare_screens.py --run "$OUT/ios-screens.d/screens/iPhone-17" \
         --references-root "$(input_value OP_PHONE_REFS_IOS)"
-    if [[ $DRY != 1 ]]; then
-        "$PY" scripts/dev/junit_from_xcresult.py --results "$OUT/ios-screens.d" --out "$OUT/ios-screens.tests.xml"
-        "$PY" scripts/test/lib/round_junit.py --out "$OUT/$(tier_get ios-screens junit)" --suite ios-screens \
-            --merge "$OUT/ios-screens.tests.xml"
-    fi
+    _ios_junit "$(tier_get ios-screens junit)"
 }
 
 # The phone is cabled to the Mac, unlocked, Developer Mode on; the Release app is put back on it afterwards.
