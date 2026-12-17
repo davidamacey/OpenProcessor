@@ -1,7 +1,7 @@
 # OpenProcessor: Vision and Goals
 
 This document is the canonical statement of what OpenProcessor is for, what
-each release delivers (v0.7.0 is the current release; v0.8.0 is planned), and the
+each release delivers (v0.8.0 is the current release), and the
 standards the codebase is held to.
 It exists so that anyone — human or AI agent — working in this repository
 can orient quickly: `CLAUDE.md` and `README.md` both link here rather than
@@ -54,8 +54,8 @@ deliberately *not* trimmed to ship faster. Nothing here is a stretch goal.
 
 ## What "done" means
 
-The scope below was set for 0.6.0 and still holds; v0.7.0 added the photo library and moved the record
-to PostgreSQL (see "What 0.7.0 delivered").
+The scope below was set for 0.6.0 and still holds; 0.7.0 added the photo library and moved the record
+to PostgreSQL, and 0.8.0 moved the GPU work to a native engine (see "What 0.7.0 delivered" and "What 0.8.0 delivers").
 
 - **Multiple isolated projects.** Each project is its own dataset
   workspace — its own indexes, its own directories, its own class
@@ -130,9 +130,8 @@ release.
 
 ## What 0.7.0 delivered
 
-v0.7.0 turns OpenProcessor into a photo library and a curation workspace on one engine.
-`CHANGELOG.md` has the full list and the upgrade notes; the release notes are
-[`releases/v0.7.0.md`](releases/v0.7.0.md).
+0.7.0 turned OpenProcessor into a photo library and a curation workspace on one engine.
+`CHANGELOG.md` has the full list.
 
 - **Foundation.** PostgreSQL 18 (pgvector and VectorChord) is the record: projects, classes, items,
   vectors, recognised text, configs, jobs and events. Every long job runs on Celery and Valkey. The
@@ -157,12 +156,27 @@ Decided by the owner for this release:
   the copy of that photo the model saw; the erase dialog says how many stay and in which
   projects.
 
-## The next release: v0.8.0
+## What 0.8.0 delivers
 
 v0.8.0 moves the media path to native Rust for images and video: our own GPU kernels, no Triton, no
-TensorRT, no DeepStream and no PyTorch in a serving image. v0.7.0 is the reference output every
-parity gate compares against. The plan is [`design/v080_rust/00_plan.md`](design/v080_rust/00_plan.md);
-nothing in it is built yet, and its scope may change after measurement.
+TensorRT, no DeepStream path in the product and no PyTorch in a serving image. The release notes are
+[`releases/v0.8.0.md`](releases/v0.8.0.md); the upgrade from 0.7.0 is
+[`releases/upgrade_0.7.0_to_0.8.0.md`](releases/upgrade_0.7.0_to_0.8.0.md). The plan it followed is
+[`design/v080_rust/00_plan.md`](design/v080_rust/00_plan.md).
+
+- **One native engine.** Every model (detectors, faces, OCR, embeddings, the plate reader, the segmenter)
+  runs on kernel runtimes of its own in the engine, FP16 by default, from a frame that stays on the GPU.
+  The TensorRT executor is part of that path.
+- **The user's job, with less friction.** A project runs only the stages it needs (processing choice and
+  presets), an administrator adds a detector from a page and uses it in a project, the library and on video,
+  and the labelling workspace has box and face filters served by the backend.
+- **Settings in the app.** Sign-in, email, phones, video and export settings are server settings, feature
+  switches are per project, and `.env` is a short starter file; secrets are files.
+- **A clean API.** One prefix, no `/v1` twins, no `GET /health`, no legacy request flags (breaking; listed in
+  the upgrade notes).
+
+Left for after the tag: deleting the DeepStream path, the video gate and the tracker default decision, and
+following a vehicle across photos and video.
 
 Not shipped in any release:
 

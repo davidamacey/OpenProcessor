@@ -67,7 +67,7 @@ x-home-split-workers: &home-split-workers
 
 services:
   api:
-    image: ${OP_API_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor:${OP_IMAGE_TAG:-0.7.0}}
+    image: ${OP_API_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor:${OP_IMAGE_TAG:-0.8.0}}
     # s6-overlay is PID 1; Docker's init would take its place. Compose ignores the image's CMD once an
     # entrypoint is set, and the base file's `command: ["api"]` would be handed to /init as the CMD.
     entrypoint: ["/init"]
