@@ -163,6 +163,19 @@ def test_only_a_stack_tier_builds_the_test_images(sandbox: Path) -> None:
     assert sorted(built) == ['images', 'test-images']
 
 
+def test_the_gpu_stack_runs_the_residency_an_install_picks_for_its_card(sandbox: Path) -> None:
+    """RR2: a hand-picked 13-model preload did not fit the 12 GB GPU 1 and the engine exited before the stack came up;
+    the stack takes the preload and on-demand switch of the installer's footprint rule for that card, and a failure
+    to read them fails the step (an assignment, not `eval "$(...)"`, which would swallow it)."""
+    done = run_round(sandbox, '--dry-run', '--only', 'py-gpu', check_returncode=True)
+    up = next(ln for ln in command_lines(done.stdout) if ln.startswith('[stack-gpu-up] up'))
+    assert 'OP_TEST_GPU_ID=1' in up
+    assert 'residency=$(scripts/test/lib/card_residency.sh 1); eval "$residency";' in up.replace(
+        '\\', ''
+    )
+    assert up.index('card_residency.sh') < up.index('docker compose')
+
+
 def test_the_export_tier_runs_in_the_export_image_plus_pytest_built_by_the_round(
     sandbox: Path,
 ) -> None:

@@ -61,9 +61,11 @@ def test_the_real_engine_overlay_runs_the_gpu_pipeline_on_one_gpu() -> None:
 
 
 def test_the_real_engine_preloads_the_models_the_ingest_and_analysis_rows_call() -> None:
-    preload = _env(_services('compose.real-engine.yml')['frame-engine'])[
-        'OP_FRAME_ENGINE_PRELOAD'
-    ].split(',')
+    value = _env(_services('compose.real-engine.yml')['frame-engine'])['OP_FRAME_ENGINE_PRELOAD']
+    # the install's list for the card when the round sets one (scripts/test/lib/card_residency.sh), else this default
+    assert value.startswith('${OP_MODEL_PRELOAD:-')
+    assert value.endswith('}')
+    preload = value.removeprefix('${OP_MODEL_PRELOAD:-').removesuffix('}').split(',')
     assert {
         'yolov11_small_trt_end2end',
         'scrfd_10g_bnkps',

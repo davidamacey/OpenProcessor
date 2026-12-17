@@ -41,6 +41,8 @@ pytestmark = pytest.mark.gpu
 NET_SIZE = 640
 DETECTOR = 'yolov11_small_trt_end2end'
 PE_MODEL = 'pe_image_encoder'
+#: the models the module calls, loaded first when the engine did not preload them (conftest.py)
+ENGINE_MODELS = (PE_MODEL, DETECTOR)
 SAMPLE = Path(__file__).resolve().parents[1] / 'fixtures' / 'sample_image.jpg'
 
 # Explicit tolerances against the CPU path (nvJPEG vs libjpeg decode, CUDA vs Pillow resample).
@@ -77,10 +79,6 @@ def client(url: str) -> Any:
             f'GPU tier needs a model gRPC endpoint (the engine tensor front) at {url} (OP_TEST_MODEL_GRPC): {exc}'
         )
     assert ready, f'the model endpoint at {url} is not ready'
-    for model in (PE_MODEL, DETECTOR):
-        if not c.is_model_ready(model):
-            c.load_model(model)  # explicit model control
-        assert c.is_model_ready(model), f'{model} is not ready on {url}'
     return c
 
 

@@ -37,7 +37,9 @@ sys.stdout.writelines(a + "\n" for a in [*compose_file_args(os.environ), *compos
 _stack_up() {
     local name=$1 base=$2 overlays=$3 gpu=${4:-} services=${5:-} after=${6:-}
     local gpu_env=''
-    [[ -n $gpu ]] && gpu_env="export OP_TEST_GPU_ID=$gpu OP_TEST_MODELS=$(printf '%q' "$(input_value OP_TRT_TEST_MODELS)");"
+    # A stack on a card runs the residency a fresh install picks for that card (card_residency.sh: the installer's
+    # footprint rule gives OP_MODEL_PRELOAD and OP_MODEL_ON_DEMAND; on the 12 GB GPU 1 the `small` footprint, #510).
+    [[ -n $gpu ]] && gpu_env="export OP_TEST_GPU_ID=$gpu OP_TEST_MODELS=$(printf '%q' "$(input_value OP_TRT_TEST_MODELS)"); residency=\$(scripts/test/lib/card_residency.sh $gpu); eval \"\$residency\";"
     register_down "$name" "$(_stack_down_text "$name" "$base" "$overlays")"
     step_sh up 5400 "set -e; $(_stack_exports "$name" "$base" "$overlays"); $gpu_env rm -rf \"\$VERIFY_DATA_DIR\"; mkdir -p \"\$VERIFY_DATA_DIR\"; $_stack_args; $(_stack_up_text "$name" "$services")${after:+; $after}"
 }

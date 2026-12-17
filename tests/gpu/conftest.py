@@ -1,16 +1,55 @@
 """The GPU tier runs only when asked for with ``-m gpu`` (the rule is in ``tests/_tiers.py``): it
-needs a running Triton and frame engine, which no offline gate has."""
+needs a running frame engine, which no offline gate has.
+
+A module names the models it calls in ``ENGINE_MODELS``. The engine preloads what an install of its card preloads
+(``scripts/test/lib/card_residency.sh``; on a 12 GB card the ``small`` footprint's short list), so the module loads
+the others first, as a client of an ``OP_MODEL_ON_DEMAND`` install does (``src/clients/model_residency.py``), and
+unloads them again at its end, so each module has the card the footprint leaves it (the idle unload of a home
+install). A load the engine refuses fails the module; nothing is skipped.
+"""
 
 from __future__ import annotations
 
+import os
 from typing import TYPE_CHECKING
 
+import pytest
 from _tiers import deselect_unless_asked
 
 
 if TYPE_CHECKING:
-    import pytest
+    from collections.abc import Iterator
+
+#: tritonclient ``client_timeout`` of a model load (a TensorRT engine of a few hundred MB loads in seconds).
+LOAD_TIMEOUT_S = 300.0
 
 
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
     deselect_unless_asked(config, items, 'gpu')
+
+
+@pytest.fixture(scope='module', autouse=True)
+def engine_models(request: pytest.FixtureRequest) -> Iterator[None]:
+    names = [n for n in getattr(request.module, 'ENGINE_MODELS', ()) if n]
+    if not names:
+        yield
+        return
+    from tritonclient.grpc import InferenceServerClient
+
+    url = os.environ.get('OP_TEST_MODEL_GRPC') or os.environ.get('OP_TEST_FRAME_ENGINE_GRPC')
+    if not url:
+        pytest.fail(
+            'GPU tier needs the engine gRPC address in OP_TEST_MODEL_GRPC or OP_TEST_FRAME_ENGINE_GRPC'
+        )
+    client = InferenceServerClient(url=url)
+    loaded = []
+    try:
+        for name in dict.fromkeys(names):
+            if not client.is_model_ready(name):
+                client.load_model(name, client_timeout=LOAD_TIMEOUT_S)
+                loaded.append(name)
+            assert client.is_model_ready(name), f'{name} is not ready on {url}'
+        yield
+    finally:
+        for name in reversed(loaded):
+            client.unload_model(name)

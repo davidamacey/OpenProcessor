@@ -23,6 +23,8 @@ from src.domain import frame_engine_outputs as engine_out, frame_engine_wire as 
 
 
 pytestmark = pytest.mark.gpu
+#: the models the module calls, loaded first when the engine did not preload them (conftest.py)
+ENGINE_MODELS = ('pe_image_encoder',)
 
 ROOT = Path(__file__).resolve().parents[1]
 SAMPLE = ROOT / 'fixtures' / 'sample_image.jpg'

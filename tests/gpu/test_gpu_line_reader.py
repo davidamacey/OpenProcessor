@@ -45,6 +45,8 @@ from src.services import engine_inference
 pytestmark = pytest.mark.gpu
 
 READER = engine_inference.LINE_READER_MODEL
+#: the models the module calls, loaded first when the engine did not preload them (conftest.py)
+ENGINE_MODELS = (engine_inference.OCR_DETECTOR, engine_inference.OCR_RECOGNISER, READER)
 CHECK_CROPS = 200
 PARITY_FLOOR = 0.98
 ACCURACY_INTERVAL = (0.872, 0.927)
