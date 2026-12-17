@@ -68,7 +68,7 @@ use video_rig::detections::{native_detections, write_detections};
 use video_rig::drive::{drive, pair};
 use video_rig::gate::{Setup, decode_clip, setup};
 use video_rig::shown::Shown;
-use video_rig::{MIB, clips, models_dir, rig, settings_with};
+use video_rig::{MIB, clips, models_dir, rig, settings_with, shipped_profiles};
 
 /// A request with faces and no still: the gate's runs read the boxes only.
 fn faces_only() -> AnalyseRequest {
@@ -880,6 +880,7 @@ async fn serve_clips_through_the_service() {
             parts: rig.parts,
             repository: Arc::new(rig.native.repository.clone()) as Arc<dyn ModelRepository>,
             model_dir: models,
+            profiles: shipped_profiles(),
             precision: if gpu_parity::inputs::optional("OP_VIDEO_TEST_FP16").is_some() {
                 "fp16"
             } else {

@@ -306,6 +306,8 @@ pub struct Resources<C: VideoCalls> {
     pub repository: Arc<dyn ModelRepository>,
     /// The folder of the repository on disk, for the detectors' manifests.
     pub model_dir: PathBuf,
+    /// The folder a shipped tracker profile is read from ([`SHIPPED_PROFILES`] in the image).
+    pub profiles: PathBuf,
     /// The detectors' precision as `Status` names it.
     pub precision: &'static str,
     /// Where each run's stage totals go ([`crate::video::metrics::VideoMetrics::sink`] in the engine).
@@ -323,8 +325,8 @@ pub fn start<C: VideoCalls>(
     listener: TcpListener,
     res: Resources<C>,
 ) -> Result<VideoTask, String> {
-    let config = analyser_config(&video, &res.model_dir, Path::new(SHIPPED_PROFILES))
-        .map_err(|e| e.to_string())?;
+    let config =
+        analyser_config(&video, &res.model_dir, &res.profiles).map_err(|e| e.to_string())?;
     let encoder_names: Vec<String> = config
         .encoders
         .models()
@@ -445,6 +447,7 @@ pub async fn spawn(
         parts: pipeline.gpu().video_parts(),
         repository,
         model_dir: model_dir.clone(),
+        profiles: PathBuf::from(SHIPPED_PROFILES),
         precision: settings
             .native
             .yolo_precision
