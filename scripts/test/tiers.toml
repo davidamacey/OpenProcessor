@@ -260,7 +260,19 @@ select = "gpu"
 paths = ["tests/gpu"]
 round = "stack-gpu"
 ci = "none: needs a card"
-needs = ["images", "harness:op-r3-gpu", "owner-key:op-r3-gpu", "gpu:1", "input:OP_TRT_TEST_MODELS"]
+needs = [
+    "images",
+    "harness:op-r3-gpu",
+    "owner-key:op-r3-gpu",
+    "gpu:1",
+    "input:OP_TRT_TEST_MODELS",
+    "input:OP_TEST_FACE_IMAGES",
+    "input:OP_TEST_PHOTO_DIR",
+    "input:OP_TEST_FACE_DETECTOR",
+    "input:OP_TEST_FACE_RECOGNISER",
+    "input:OP_TEST_OPENALPR_ROOT",
+    "input:OP_TEST_PLATE_PREDS",
+]
 junit = "py-gpu.xml"
 covers_hooks = []
 
