@@ -69,7 +69,7 @@ MODIFIERS: Final = {
     'real_auth': 'the test builds its own authenticated app',
     'slow': 'a test that waits out real time; with -m native it runs once',
     'live_serial': 'orders the parallel and the serial part of the live tier; the tier expressions name it',
-    'not_at_scale': 'excludes two db tests from the scale gate (scripts/validation/ch2_gate.sh), the db tier runs them',
+    'not_at_scale': 'excludes the db tests that build their own projects from the scale gate (scripts/validation/ch2_gate.sh), the db tier runs them',
     'live': 'the e2e live suite: its tiers override the addopts expression that excludes it',
 }
 _NEEDS = re.compile(

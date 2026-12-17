@@ -268,10 +268,10 @@ def test_no_probe_reads_a_large_table_in_full_and_each_names_its_index(planner: 
             assert f'{table}_pkey' in statement, statement
 
 
+@pytest.mark.not_at_scale
 def test_a_project_without_the_fields_answers_false_from_the_same_probes(planner: Any) -> None:
+    # the bare project is our seed's own; the gate's world holds only the seeded project
     conn, contexts = planner
-    if SEED_PROJECT:
-        pytest.skip('the gate reads one project as it is')
     absent = contexts[1]
     found, _ = run(conn, absent.project, _fields_read(absent), entities=True)
     assert set(found.values()) == {False}, found

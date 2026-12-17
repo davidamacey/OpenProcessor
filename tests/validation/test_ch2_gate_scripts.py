@@ -170,6 +170,10 @@ def test_the_shipped_plan_list_is_valid() -> None:
 NOT_AT_SCALE_TESTS = {
     'tests/db/test_state_plans.py': 'test_a_backlog_that_is_most_of_the_delta_log_is_still_read_by_the_primary_key',
     'tests/db/test_training_set_export_plans.py': 'test_the_analyser_lookup_reads_the_identity_index',
+    'tests/db/test_field_presence_plans.py': (
+        'test_a_project_without_the_fields_answers_false_from_the_same_probes'
+    ),
+    'tests/db/test_refresh_reads_plans.py': 'test_only_the_projects_own_recent_photos_count',
 }
 
 
@@ -185,8 +189,9 @@ def _marks(path: str, name: str) -> list[str]:
 def test_a_plan_test_that_builds_its_own_data_is_marked_not_at_scale_and_never_skipped(
     path: str, name: str
 ) -> None:
-    """The gate seed is the data these two tests would build; a ``skipif`` on the seed project reports them
-    skipped, the marker lets the gate leave them out and every other ``-m db`` run keep them."""
+    """The gate seed is the data these tests would build, or a database they must not write to; a ``skipif``
+    on the seed project reports them skipped, the marker lets the gate leave them out and every other
+    ``-m db`` run keep them."""
     marks = _marks(path, name)
     assert 'pytest.mark.not_at_scale' in marks, marks
     assert not [m for m in marks if 'skip' in m], marks

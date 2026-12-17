@@ -191,8 +191,6 @@ def test_the_held_back_counts_hold_no_sequential_scan_of_the_project(planner: An
 
 
 def test_a_project_the_world_does_not_hold_answers_empty(planner: Any) -> None:
-    if SEED_PROJECT:
-        pytest.skip('the gate reads one project as it is')
     conn, _project = planner
     nobody = uuid.uuid4()
     names, _ = run(conn, nobody, lambda s: detector_names(s, nobody, limit=10), entities=True)

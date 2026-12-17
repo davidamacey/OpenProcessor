@@ -37,9 +37,6 @@ tests/compose/test_scale_render.py	1	scale render: needs the docker CLI on the h
 tests/compose/test_vlm_service_command.py	2	vlm service command: needs the docker CLI and its compose plugin on the host to render compose files; the round host has it, so tier py-offline (round cpu-a) runs it; only a host without docker skips
 tests/curation/test_export_dataset_golden.py	1	export dataset golden: skips when: golden regenerated
 tests/curation/test_region_eval_evaluate_golden.py	1	region eval evaluate golden: skips when: golden regenerated
-tests/db/test_field_presence_plans.py	1	field presence plans: skips when: the gate reads one project as it is
-tests/db/test_label_op_reads_plans.py	1	label op reads plans: skips when: the gate reads one project as it is
-tests/db/test_refresh_reads_plans.py	1	refresh reads plans: skips when: the gate reads one project as it is
 tests/deploy/test_helm_chart.py	1	needs the helm binary (the pre-commit hook fails without it); the round host has it, so tier py-offline (round cpu-a) runs it
 tests/deploy/test_listings.py	1	needs the packer binary (the pre-commit hook fails without it); the round host has it, so tier py-offline (round cpu-a) runs it
 tests/installer/test_compose_config_parse.py	2	needs the docker CLI on the host to render compose files; the round host has it, so tier py-offline (round cpu-a) runs it; only a host without docker skips; the docker compose config call can also be unavailable
