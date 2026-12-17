@@ -643,6 +643,20 @@ def test_every_install_names_its_card(full_plan: str) -> None:
         assert '--gpu-plan' in line.replace('\\', '') or 'gpu-plan' in line, tier
 
 
+def test_the_v070_install_uses_the_footprint_its_installer_can_start(full_plan: str) -> None:
+    """0.7.0 cannot start its home footprints: docker-compose.home.yml caps api-py at 1g (tiny) or 1536m
+    (small) under the base file's 2g reservation, which Docker refuses ("Minimum memory limit can not be
+    less than memory reservation limit"), and tiny's micro TensorRT target builds faces, PE and the
+    identity-text detector with opt batch above max batch 4. Its `standard` footprint (what its `auto`
+    picks on this host) with the `standard` GPU profile starts and keeps the shared card bounded."""
+    line = next(ln for ln in command_lines(full_plan) if ln.startswith('[installs-v070] prepare:'))
+    line = line.replace('\\', '')
+    assert '--footprint standard' in line
+    assert '--profile standard' in line
+    assert '--footprint tiny' not in line
+    assert '--footprint small' not in line
+
+
 def test_each_install_and_stack_gets_an_owner_key_from_a_stage_not_from_the_inputs(
     full_plan: str,
 ) -> None:

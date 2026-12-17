@@ -8,8 +8,8 @@ jobs-beat services (``docker/test/compose.yml``). Run, from the repo root::
 
 ``VERIFY_COMPOSE_PROJECT`` names another harness project. The destructive checks (worker kill,
 broker loss, database restart) put the stack back and prove it consumes jobs again before the next
-one starts. ``/ready`` is judged per service (``services.database.ok``, ``services.queue.ok``): the
-harness has no Triton, so its overall status is 503 by design.
+one starts. ``/ready`` is judged per service (``services.database.ok``, ``services.queue.ok``): each
+check is about one dependency, and the overall status also follows the stub engine's models.
 
 The infra jobs are deployment-wide, so their ``job.state`` events ride the global stream
 (``/curation/events``); the project stream carries only the project's own events.
