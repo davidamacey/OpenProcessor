@@ -105,25 +105,36 @@ def _aligned(img: np.ndarray, lmk: np.ndarray) -> np.ndarray:
     return cv2.resize(wide, (112, 112), interpolation=cv2.INTER_AREA)
 
 
-def _reference(client: Any, data: bytes) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
-    """Boxes, scores, landmarks and unit vectors of the reference path, best score first."""
+def _reference(
+    client: Any, data: bytes, tiles: dict[str, int] | None = None
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """Boxes, scores, landmarks and unit vectors of the reference path, best score first. ``tiles``
+    (``coarse``, ``tile_side``, ``overlap`` of the plan) adds the passes the engine adds: the frame in
+    a square of ``coarse`` pixels and, above ``tile_side``, overlapping windows of the frame scaled
+    to that side."""
     import tritonclient.grpc as grpcclient
 
     img = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR)
     assert img is not None
     h, w = img.shape[:2]
-    nw, nh = scrfd.fit(w, h, 640)
-    canvas = np.zeros((640, 640, 3), np.uint8)
-    canvas[:nh, :nw] = cv2.resize(img, (nw, nh))
-    blob = cv2.dnn.blobFromImage(canvas, 1.0 / 128.0, (640, 640), (127.5,) * 3, swapRB=True)
-    inp = grpcclient.InferInput('input.1', list(blob.shape), 'FP32')
-    inp.set_data_from_numpy(blob.astype(np.float32))
-    res = client.infer('scrfd_10g_bnkps', [inp], client_timeout=60)
-    outs = {n: res.as_numpy(n)[0] for n in scrfd.OUTPUT_NAMES}
     passes = [scrfd.whole_pass(w, h, 640)]
-    faces = scrfd.merge(
-        [scrfd.to_source(passes[0], w, h, *scrfd.decode(outs, 640, 640, 0.5))], 0.4, 128
-    )
+    if tiles:
+        passes.append(scrfd.whole_pass(w, h, min(tiles['coarse'], 640)))
+        if max(w, h) > tiles['tile_side']:
+            passes += scrfd.tile_passes(w, h, 640, tiles['tile_side'] / max(w, h), tiles['overlap'])
+    parts = []
+    for p in passes:
+        scaled = cv2.resize(img, p.scaled)
+        left, top, ww, wh = p.window
+        canvas = np.zeros((640, 640, 3), np.uint8)
+        canvas[:wh, :ww] = scaled[top : top + wh, left : left + ww]
+        blob = cv2.dnn.blobFromImage(canvas, 1.0 / 128.0, (640, 640), (127.5,) * 3, swapRB=True)
+        inp = grpcclient.InferInput('input.1', list(blob.shape), 'FP32')
+        inp.set_data_from_numpy(blob.astype(np.float32))
+        res = client.infer('scrfd_10g_bnkps', [inp], client_timeout=60)
+        outs = {n: res.as_numpy(n)[0] for n in scrfd.OUTPUT_NAMES}
+        parts.append(scrfd.to_source(p, w, h, *scrfd.decode(outs, 640, 640, 0.5)))
+    faces = scrfd.merge(parts, 0.4, 128)
     if not len(faces.scores):
         return faces.boxes, faces.scores, faces.landmarks, np.zeros((0, 512), np.float32)
     crops = np.stack([_aligned(img, k) for k in faces.landmarks])
@@ -153,6 +164,38 @@ def test_faces_and_vectors_agree_with_the_reference(clients: tuple[Any, Any]) ->
         data = f.read_bytes()
         rb, _, _, rv = _reference(clients[0], data)
         out = _engine(clients[1], data)
+        eb = out[engine_out.FACE_BOXES]
+        ev = np.zeros((len(eb), 512), np.float32)
+        if out[engine_out.FACE_EMBEDDED].any():
+            ev[out[engine_out.FACE_EMBEDDED]] = out[engine_out.FACE_EMBEDDINGS]
+        for b, v in zip(rb, rv, strict=True):
+            faces += 1
+            assert len(eb), f'{f.name}: no engine face for {b}'
+            k = int(np.argmin(np.abs(eb - b).max(axis=1)))
+            assert np.abs(eb[k] - b).max() <= BOX_ATOL_PX, f'{f.name}: {eb[k]} vs {b}'
+            cosines.append(float(ev[k] @ v))
+    assert faces >= 10, f'only {faces} reference faces in {len(files)} photos'
+    assert np.percentile(cosines, 1) >= COSINE_P01_MIN, sorted(cosines)[:5]
+
+
+#: Every pass kind: the whole frame, a coarse square and, above 640 pixels, tiles (so WIDER FACE's
+#: 1024-pixel photos are tiled too).
+TILED = {'coarse': 320, 'tile_side': 640, 'overlap': 64}
+
+
+def test_tiled_faces_and_vectors_agree_with_the_reference(clients: tuple[Any, Any]) -> None:
+    """Under a tiled plan every reference face (the reference runs the same coarse square and
+    tiles) has the engine face over it within ``BOX_ATOL_PX`` and the same vector. Catches a tile
+    grid, an edge drop, a per-axis scale, an NMS order or a warp that is not the reference's."""
+    files = sorted(Path(_env('OP_TEST_FACE_IMAGES')).rglob('*.jpg'))[:N_IMAGES]
+    assert files, 'OP_TEST_FACE_IMAGES has no JPEG'
+    plan = _faces_plan(**TILED)
+    cosines: list[float] = []
+    faces = 0
+    for f in files:
+        data = f.read_bytes()
+        rb, _, _, rv = _reference(clients[0], data, TILED)
+        out = _engine(clients[1], data, plan)
         eb = out[engine_out.FACE_BOXES]
         ev = np.zeros((len(eb), 512), np.float32)
         if out[engine_out.FACE_EMBEDDED].any():
