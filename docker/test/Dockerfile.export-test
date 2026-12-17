@@ -19,15 +19,16 @@ USER appuser
 # The runtime images carry no pip (root Dockerfile, stage `base`); ensurepip installs the bundled one for this
 # build and it is removed again at the end. The pin list is bind-mounted for this step only (BuildKit
 # `RUN --mount=type=bind`), so it never lands in a layer and needs no cleanup. The pytest family: pytest-cov reads --no-cov, pytest-timeout the
-# ini `timeout`, pytest-asyncio the async tests (pyproject.toml [tool.pytest.ini_options]).
+# ini `timeout`, pytest-asyncio the async tests (pyproject.toml [tool.pytest.ini_options]); jsonschema-rs the
+# model.json schema checks of tests/export/*_converter.py.
 RUN --mount=type=cache,target=/home/appuser/.cache/pip,uid=1000 \
     --mount=type=bind,source=requirements-test.txt,target=/tmp/requirements-test.txt \
     python -m ensurepip --user --default-pip \
     && python -m pip freeze --user | LC_ALL=C sort > /tmp/image.freeze \
     && grep -v ' @ ' /tmp/image.freeze > /tmp/image.constraints \
-    && grep -E '^(pytest|pytest-cov|pytest-timeout|pytest-asyncio|coverage\[toml\])==' /tmp/requirements-test.txt \
-        > /tmp/test.pins \
-    && test "$(wc -l < /tmp/test.pins)" -eq 5 \
+    && grep -E '^(pytest|pytest-cov|pytest-timeout|pytest-asyncio|coverage\[toml\]|jsonschema-rs)==' \
+        /tmp/requirements-test.txt > /tmp/test.pins \
+    && test "$(wc -l < /tmp/test.pins)" -eq 6 \
     && python -m pip install --user --no-warn-script-location \
         -c /tmp/image.constraints -r /tmp/test.pins \
     && python -m pip freeze --user | LC_ALL=C sort > /tmp/test.freeze \

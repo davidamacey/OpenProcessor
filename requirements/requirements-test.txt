@@ -91,6 +91,10 @@ botocore==1.44.13
 # marked live) -- this is the one non-lazy scikit-learn use in the base suite
 scikit-learn==1.9.1
 
+# tests/export/*_converter.py check each model.json against export's schema; the py-export tier's image
+# (docker/test/Dockerfile.export-test) installs this pin with the pytest family
+jsonschema-rs==0.63.2
+
 # Test runner
 pytest==9.2.0
 pytest-cov==7.1.0

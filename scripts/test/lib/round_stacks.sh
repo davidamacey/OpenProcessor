@@ -181,7 +181,7 @@ tier_py_export() {
         --mount "type=bind,src=$ROOT,dst=/repo,readonly" --mount "type=bind,src=$OUT,dst=/out" ${mounts[@]+"${mounts[@]}"} -w /repo \
         -e PYTHONDONTWRITEBYTECODE=1 -e OP_GATE_STRICT=1 ${env_args[@]+"${env_args[@]}"} \
         "$(export_test_image)" \
-        bash -c "set -o pipefail; python3 -m pytest --collect-only -q -p no:cacheprovider -o addopts= tests/export -m '$expr' | grep '::' > /out/ids_py-export.txt && test -s /out/ids_py-export.txt && exec python3 -m pytest tests/export -q --no-cov -rs -p no:cacheprovider -m '$expr' --junitxml=/out/$(tier_get py-export junit)"
+        bash -c "python3 -m pytest --collect-only -q -p no:cacheprovider -o addopts= tests/export -m '$expr' > /out/collect_py-export.txt 2>&1 || { tail -n 40 /out/collect_py-export.txt; exit 1; }; grep '::' /out/collect_py-export.txt > /out/ids_py-export.txt && test -s /out/ids_py-export.txt && exec python3 -m pytest tests/export -q --no-cov -rs -p no:cacheprovider -m '$expr' --junitxml=/out/$(tier_get py-export junit)"
 }
 
 track_stack_gpu() {
