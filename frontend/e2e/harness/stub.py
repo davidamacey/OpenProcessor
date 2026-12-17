@@ -531,6 +531,13 @@ class Stub:
         self.on('GET', r'/library/search/understand$', self._plain_sentence)
 
         page.route(f'**{api_prefix}/**', self._dispatch)
+        # The core `/models` family sits at the origin root, outside the prefix (`coreApi()` in
+        # `src/lib/api.ts`; the edge proxies exactly those paths). It is answered by the same
+        # fail-closed table, so a test registers `/models/exports` as it does any other route.
+        # Playwright takes a RegExp as the URL pattern and runs the latest matching route first
+        # (https://playwright.dev/python/docs/network#modify-requests): this one never meets an
+        # app page, for there is no page at the root `/models`.
+        page.route(re.compile(r'^https?://[^/]+/models(/[^?]*)?(\?.*)?$'), self._dispatch)
 
     def on(self, method: str, path_regex: str, handler_or_body: Handler | HandlerResult) -> None:
         self._handlers.append((method.upper(), re.compile(path_regex), handler_or_body))
