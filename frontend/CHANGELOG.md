@@ -5,6 +5,12 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- Back from a photo to the search results or a person's faces keeps the list at the photo's place: the position is set again until the tile has stood still for a few frames, because the virtual list's own correction could land after it and leave the list a row off.
+
 ## [0.8.0] - 2026-12-17
 
 ### Added

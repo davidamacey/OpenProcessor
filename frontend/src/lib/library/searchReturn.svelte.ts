@@ -21,6 +21,11 @@ import { libraryPathOf } from '$lib/library/libraryUrl';
 export const SEARCH_SCOPE = 'search';
 /** Frames to wait for a loaded tile to be laid out before giving up. */
 const LAYOUT_FRAMES = 30;
+/** Frames the tile must stand at its place before the list is left alone: a virtual list goes on
+ *  correcting its own scroll position while the rows around the tile are measured, and its
+ *  correction can land after ours. */
+const STABLE_FRAMES = 4;
+const SETTLE_FRAMES = 90;
 
 const nextFrame = (): Promise<void> =>
   new Promise((done) => requestAnimationFrame(() => done()));
@@ -88,22 +93,42 @@ export class SearchReturn {
       if (!hasMore()) return;
       await loadMore();
     }
-    for (let frame = 0; frame < LAYOUT_FRAMES; frame++) {
-      const scroller = this.#scroller();
-      const tile = this.#tile(anchor.imageId);
-      if (scroller && tile) {
-        const s = scroller.getBoundingClientRect();
-        const t = tile.getBoundingClientRect();
-        scroller.scrollTop = scrollTopForTile(
-          { scrollTop: scroller.scrollTop, top: s.top, height: s.height },
-          { top: t.top, height: t.height },
-          anchor.offset,
-        );
-        onTile?.(tile);
-        return;
-      }
+    let tile: HTMLElement | null = null;
+    for (let frame = 0; frame < LAYOUT_FRAMES && !tile; frame++) {
+      tile = this.#tile(anchor.imageId);
+      if (tile) break;
       reveal?.(anchor.imageId);
       await nextFrame();
     }
+    if (!tile) return;
+    this.#place(tile, anchor.offset);
+    onTile?.(tile);
+    await this.#hold(anchor);
+  }
+
+  /** Keeps the tile at its place until it has stood there for a few frames. */
+  async #hold(anchor: GridAnchor): Promise<void> {
+    let stable = 0;
+    for (let frame = 0; frame < SETTLE_FRAMES && stable < STABLE_FRAMES; frame++) {
+      const tile = this.#tile(anchor.imageId);
+      stable = tile && this.#place(tile, anchor.offset) ? stable + 1 : 0;
+      await nextFrame();
+    }
+  }
+
+  /** Puts `tile` where the anchor wants it; true when it already stood there. */
+  #place(tile: HTMLElement, offset: number | null): boolean {
+    const scroller = this.#scroller();
+    if (!scroller) return false;
+    const s = scroller.getBoundingClientRect();
+    const t = tile.getBoundingClientRect();
+    const wanted = scrollTopForTile(
+      { scrollTop: scroller.scrollTop, top: s.top, height: s.height },
+      { top: t.top, height: t.height },
+      offset,
+    );
+    if (wanted === scroller.scrollTop) return true;
+    scroller.scrollTop = wanted;
+    return false;
   }
 }
