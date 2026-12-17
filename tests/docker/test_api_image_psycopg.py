@@ -15,6 +15,10 @@ import pytest
 
 DOCKER_TIMEOUT_S = 120
 
+# `-E` ignores PYTHON* variables only. `-I` would also drop the user site (`-s`), and the image keeps every
+# package there (`/home/appuser/.local`, copied from the builder's `pip install --user`), so `-I` made
+# `import psycopg` fail in a good image (Python docs, "Command line and environment": -I implies -E and -s).
+
 
 @pytest.mark.image
 def test_inside_the_api_image_psycopg_is_the_c_build() -> None:
@@ -29,7 +33,7 @@ def test_inside_the_api_image_psycopg_is_the_c_build() -> None:
             '--entrypoint',
             'python',
             tag,
-            '-I',
+            '-E',
             '-c',
             'import psycopg; print(psycopg.pq.__impl__)',
         ],
