@@ -22,6 +22,7 @@ from src.routers.curation.projects import global_router
 
 
 SLUG = 'default'
+LIBRARY_SLUG = 'photos'
 
 
 @dataclasses.dataclass(frozen=True)
@@ -31,12 +32,15 @@ class Person:
 
 
 def make_world(pg: Any) -> Person:
-    """The project ``default`` (what the unit-test routes bind) owned by one active admin; the admin's key and
-    public id."""
+    """The project ``default`` (what the unit-test routes bind) and the library ``photos`` (the library routes
+    refuse a workspace), both owned by one active admin; the admin's key and public id."""
     project = make_project(pg, SLUG)
+    library = make_project(pg, LIBRARY_SLUG)
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
         user = person(conn, role='admin')
         member(conn, project, user)
+        member(conn, library, user)
+        conn.execute("UPDATE projects SET kind = 'library' WHERE id = %s", (library,))
         conn.execute(
             'INSERT INTO class_registries (project_id) VALUES (%s) ON CONFLICT DO NOTHING',
             (project,),

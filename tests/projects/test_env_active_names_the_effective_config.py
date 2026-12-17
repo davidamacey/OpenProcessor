@@ -1,8 +1,8 @@
 """``GET /region_profiles/active`` and ``/prompt_packs/active`` on a project
-nobody activated through the store: ``source`` is ``env`` and ``active`` names
-the env/file default the worker really applies (the same resolver the worker
-and its ``applied[]`` row use), not a nameless "off". Only an explicit
-deactivation or no env default at all is nameless."""
+nobody activated through the store: ``source`` is ``env``. A prompt pack names
+the default the worker really applies (the same resolver the worker and its
+``applied[]`` row use); the app ships no region profile, so a never-activated
+profile axis is nameless, as is an explicit deactivation (``off``)."""
 
 from __future__ import annotations
 
@@ -30,18 +30,13 @@ def _client(env: LeakEnv) -> TestClient:
     return TestClient(env.app, raise_server_exceptions=False)
 
 
-def test_env_profile_is_named_like_the_worker_names_it(leak_env: LeakEnv) -> None:
+def test_a_never_activated_profile_is_nameless_like_the_worker_names_it(leak_env: LeakEnv) -> None:
     from src.services.detection.profile_registry import get_active_region_profile
 
     body = _client(leak_env).get(f'{BASE}/region_profiles/active').json()
-    effective = get_active_region_profile()
-    assert effective is not None
+    assert get_active_region_profile() is None
     assert body['source'] == 'env'
-    assert body['active'] == {
-        'name': effective.name,
-        'revision': None,
-        'display_name': pack_display_name(effective.name),
-    }
+    assert body['active'] == {'name': None, 'revision': None, 'display_name': None}
 
 
 def test_env_prompt_pack_is_named_like_the_worker_names_it(leak_env: LeakEnv) -> None:

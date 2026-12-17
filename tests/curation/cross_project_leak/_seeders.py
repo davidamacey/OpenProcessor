@@ -256,6 +256,36 @@ async def _activate_detection_profile_async(record: Any, detector: str, name: st
     reset_config_stores()
 
 
+def _activate_reference_region_profile(env: Any, slug: str) -> None:
+    """``slug`` runs the reference region profile, stored and activated through the config store services the
+    routes use: the app ships no profile and reads none from the environment, so a project without an active
+    one answers 409 ``no_active_profile`` on every region route."""
+    import asyncio
+
+    asyncio.run(_activate_reference_region_profile_async(env.records[slug]))
+
+
+async def _activate_reference_region_profile_async(record: Any) -> None:
+    from _region_profile_fixture import REFERENCE_REGION_PROFILE
+
+    from src.config.project_context import bind_project
+    from src.services.config_store import documents
+    from src.services.config_store.profiles import profile_body
+    from src.services.config_store.store import reset_config_stores
+
+    with bind_project(record):
+        await documents.save_config(
+            kind='region_profile',
+            name='reference',
+            body=profile_body(REFERENCE_REGION_PROFILE),
+            expected_revision=None,
+        )
+        await documents.activate(
+            axis='detection_profile', name='reference', revision=1, expected_active=None
+        )
+    reset_config_stores()
+
+
 def _stored_prompt_pack(env: Any, slug: str) -> None:
     """(Re-)seed the ``{slug}-model`` prompt_pack at revision 1 with no activation, through
     the config store; run before each mutating route so it is independent of what an

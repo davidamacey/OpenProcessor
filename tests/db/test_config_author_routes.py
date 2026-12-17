@@ -20,7 +20,7 @@ from typing import Any
 
 import psycopg
 import pytest
-from _config_author_world import SLUG, Person, app_as, make_world
+from _config_author_world import LIBRARY_SLUG, SLUG, Person, app_as, make_world
 from curation._ingest_profile_world import Pool, body as ingest_body
 from curation.cross_project_leak._library_running_rows import rule_body
 from fastapi.testclient import TestClient
@@ -33,6 +33,7 @@ from src.services.projects.registry import ProjectRegistry, set_project_registry
 pytestmark = [pytest.mark.db, pytest.mark.usefixtures('bound_async_engine', 'api_async_engine')]
 
 PROJECT = f'/curation/projects/{SLUG}'
+LIBRARY = f'/curation/projects/{LIBRARY_SLUG}'
 SERVING: dict[str, Any] = {
     'servers': [
         {
@@ -212,7 +213,7 @@ SAVES: dict[str, Save] = {
     'library_automation': Save(
         'library_automation',
         'PUT',
-        f'{PROJECT}/library/automations/{RULE_ID}',
+        f'{LIBRARY}/library/automations/{RULE_ID}',
         lambda _tag: rule_body(),
         name=lambda _tag: RULE_ID,
         wire=False,
@@ -220,7 +221,7 @@ SAVES: dict[str, Save] = {
     'export_template': Save(
         'export_template',
         'PUT',
-        f'{PROJECT}/library/exports/template',
+        f'{LIBRARY}/library/exports/template',
         lambda _tag: {
             'creator': 'A. Person',
             'rights': None,
