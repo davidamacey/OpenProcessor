@@ -160,7 +160,9 @@ def test_pick_reject_and_unflag_keys_mark_the_photo(stub, page, app_url):
         with expect_handled(page, lambda r: r.method == 'POST' and 'annotations' in r.url):
             page.keyboard.press(key)
         marks.append(v.pick[photo_id(first, 3)])
-        page.wait_for_timeout(50)
+        # The page drops a key while the previous mark is still in flight; the favourite button is
+        # disabled for exactly that time, so the next key waits for it rather than for a clock.
+        expect(page.get_by_test_id('viewer-favourite')).to_be_enabled()
     assert marks == ['pick', 'reject', 'none']
 
 
