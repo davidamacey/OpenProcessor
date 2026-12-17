@@ -20,6 +20,11 @@ from src.services.curation.strategy_builders import _overlay_strategies, _score_
 from src.services.curation.strategy_flags import effective_scorer_status
 
 
+# The service's own reader, taken at import: the root conftest serves the defaults through a stand-in for every
+# offline test, and these tests check the reader itself.
+_READ_LOADED = project_features.read_loaded
+
+
 A, B = uuid.uuid4(), uuid.uuid4()
 # the service reaches its rows through patched repository functions, so no session is ever used
 NO_SESSION: Any = None
@@ -69,6 +74,7 @@ def rows(monkeypatch: pytest.MonkeyPatch) -> Rows:
         yield
 
     monkeypatch.setattr(project_features, 'project_tx', project_tx)
+    monkeypatch.setattr(project_features, 'read_loaded', _READ_LOADED)
     return fake
 
 
