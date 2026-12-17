@@ -328,7 +328,10 @@ def test_upgrade_layout_refuses_an_install_that_is_not_the_old_release(fake, sta
     assert 'v0.7.0' in ph['message']
 
 
-def test_prepare_only_installs_the_old_release_from_its_published_installer(fake, tmp_path) -> None:
+@pytest.mark.parametrize('with_key', [True, False], ids=['key-set', 'no-key'])
+def test_prepare_only_installs_the_old_release_from_its_published_installer(
+    fake, tmp_path, with_key
+) -> None:
     bindir = tmp_path / 'bin'
     bindir.mkdir()
     rel = tmp_path / 'rel'
@@ -357,7 +360,7 @@ def test_prepare_only_installs_the_old_release_from_its_published_installer(fake
     proc, _ = run(
         fake(), tmp_path, '--upgrade-from', 'v0.7.0', '--prepare-only', '--install-dir', str(inst),
         '--project-name', NAME, '--old-install-args', '--footprint tiny --port-base 4700',
-        path_prefix=f'{bindir}:',
+        path_prefix=f'{bindir}:', extra_env=None if with_key else {'OP_API_KEY': None},
     )  # fmt: skip
     assert proc.returncode == 0, proc.stdout + proc.stderr
     assert 'release download v0.7.0' in (tmp_path / 'gh.args').read_text()

@@ -222,17 +222,21 @@ def run(
     tmp_path: Path,
     *args: str,
     path_prefix: str = '',
-    extra_env: dict | None = None,
+    extra_env: dict[str, str | None] | None = None,
     workdir: Path | None = None,
 ) -> tuple[subprocess.CompletedProcess, dict]:
     report = tmp_path / 'r.json'
+    merged = {'PATH': f'{path_prefix}/usr/bin:/bin:/usr/local/bin', 'ACC_POLL_S': '0.05', 'HOME': str(tmp_path), 'OP_API_KEY': KEY, **(extra_env or {})}  # fmt: skip
+    env = {
+        k: v for k, v in merged.items() if v is not None
+    }  # extra_env {name: None} removes a variable
     proc = subprocess.run(
         [
             'bash', str(SCRIPT), '--base-url', fake.url, '--project', SLUG,
             '--report', str(report), '--workdir', str(workdir or fresh_workdir(tmp_path)), *args,
         ],
         capture_output=True, text=True, timeout=120, check=False,
-        env={'PATH': f'{path_prefix}/usr/bin:/bin:/usr/local/bin', 'ACC_POLL_S': '0.05', 'HOME': str(tmp_path), 'OP_API_KEY': KEY, **(extra_env or {})},
+        env=env,
     )  # fmt: skip
     data = json.loads(report.read_text()) if report.exists() else {}
     return proc, data
