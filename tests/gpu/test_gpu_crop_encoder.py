@@ -32,6 +32,8 @@ SAMPLE = Path(__file__).resolve().parents[1] / 'fixtures' / 'sample_image.jpg'
 COS_MIN = 0.998  # two JPEG decoders and two bilinear implementations on a natural photo
 SIZE = int(os.environ.get('OP_TEST_CROP_SIZE', '224'))
 MODEL = os.environ.get('OP_TEST_CROP_MODEL', 'pe_crop_encoder')
+#: the models the module calls, loaded first when the engine did not preload them (conftest.py)
+ENGINE_MODELS = (MODEL,)
 
 
 def _client(env: str) -> Any:

@@ -37,7 +37,9 @@ sys.stdout.writelines(a + "\n" for a in [*compose_file_args(os.environ), *compos
 _stack_up() {
     local name=$1 base=$2 overlays=$3 gpu=${4:-} services=${5:-} after=${6:-}
     local gpu_env=''
-    [[ -n $gpu ]] && gpu_env="export OP_TEST_GPU_ID=$gpu OP_TEST_MODELS=$(printf '%q' "$(input_value OP_TRT_TEST_MODELS)");"
+    # A stack on a card runs the residency a fresh install picks for that card (card_residency.sh: the installer's
+    # footprint rule gives OP_MODEL_PRELOAD and OP_MODEL_ON_DEMAND; on the 12 GB GPU 1 the `small` footprint, #510).
+    [[ -n $gpu ]] && gpu_env="export OP_TEST_GPU_ID=$gpu OP_TEST_MODELS=$(printf '%q' "$(input_value OP_TRT_TEST_MODELS)"); residency=\$(scripts/test/lib/card_residency.sh $gpu); eval \"\$residency\";"
     register_down "$name" "$(_stack_down_text "$name" "$base" "$overlays")"
     step_sh up 5400 "set -e; $(_stack_exports "$name" "$base" "$overlays"); $gpu_env rm -rf \"\$VERIFY_DATA_DIR\"; mkdir -p \"\$VERIFY_DATA_DIR\"; $_stack_args; $(_stack_up_text "$name" "$services")${after:+; $after}"
 }
@@ -143,7 +145,7 @@ tier_rust_stack() {
 }
 
 # The converters and exports run inside the export image, which pins the packages they need (Dockerfile target
-# `export`); the repo is mounted read-only, and each part of an input that is an absolute path is mounted read-only at
+# `export`), through its test twin that adds only pytest (export_test_image, built by the item `test-images`); the repo is mounted read-only, and each part of an input that is an absolute path is mounted read-only at
 # the same path. An input can be a `:` list of paths (OP_TEST_ICC_CORPUS=DIR:RECORD), so each part gets its own
 # `--mount type=bind,src=,dst=,readonly` (https://docs.docker.com/engine/storage/bind-mounts/; `-v SRC:DST:ro` reads
 # a second colon as a third field, "too many colons"). A part twice is mounted once (docker refuses two mounts at one
@@ -170,7 +172,7 @@ tier_py_export() {
     stepn pytest 14400 docker run --rm --gpus device=1 --user "$(id -u):$(id -g)" \
         --mount "type=bind,src=$ROOT,dst=/repo,readonly" --mount "type=bind,src=$OUT,dst=/out" ${mounts[@]+"${mounts[@]}"} -w /repo \
         -e PYTHONDONTWRITEBYTECODE=1 -e OP_GATE_STRICT=1 ${env_args[@]+"${env_args[@]}"} \
-        "$(round_image export)" \
+        "$(export_test_image)" \
         bash -c "set -o pipefail; python3 -m pytest --collect-only -q -p no:cacheprovider -o addopts= tests/export -m '$expr' | grep '::' > /out/ids_py-export.txt && test -s /out/ids_py-export.txt && exec python3 -m pytest tests/export -q --no-cov -rs -p no:cacheprovider -m '$expr' --junitxml=/out/$(tier_get py-export junit)"
 }
 

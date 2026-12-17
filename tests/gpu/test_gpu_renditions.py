@@ -26,6 +26,8 @@ pytestmark = pytest.mark.gpu
 
 SAMPLE = Path(__file__).resolve().parents[1] / 'fixtures' / 'sample_image.jpg'
 PE_MODEL = 'pe_image_encoder'
+#: the models the module calls, loaded first when the engine did not preload them (conftest.py)
+ENGINE_MODELS = (PE_MODEL,)
 SIDES = (128, 256)
 PSNR_RAW_MIN = 40.0  # the resample alone, vs Pillow's LANCZOS thumbnail
 PSNR_BYTES_GAP_MAX = (

@@ -163,6 +163,49 @@ def test_only_a_stack_tier_builds_the_test_images(sandbox: Path) -> None:
     assert sorted(built) == ['images', 'test-images']
 
 
+def test_the_gpu_stack_runs_the_residency_an_install_picks_for_its_card(sandbox: Path) -> None:
+    """RR2: a hand-picked 13-model preload did not fit the 12 GB GPU 1 and the engine exited before the stack came up;
+    the stack takes the preload and on-demand switch of the installer's footprint rule for that card, and a failure
+    to read them fails the step (an assignment, not `eval "$(...)"`, which would swallow it)."""
+    done = run_round(sandbox, '--dry-run', '--only', 'py-gpu', check_returncode=True)
+    up = next(ln for ln in command_lines(done.stdout) if ln.startswith('[stack-gpu-up] up'))
+    assert 'OP_TEST_GPU_ID=1' in up
+    assert 'residency=$(scripts/test/lib/card_residency.sh 1); eval "$residency";' in up.replace(
+        '\\', ''
+    )
+    assert up.index('card_residency.sh') < up.index('docker compose')
+
+
+def test_the_export_tier_runs_in_the_export_image_plus_pytest_built_by_the_round(
+    sandbox: Path,
+) -> None:
+    """RR2: `python3 -m pytest` in the shipped export image is "No module named pytest" (it carries none, rightly);
+    the tier runs in a test twin of the round's export image, built by the item `test-images` after `images`."""
+    done = run_round(sandbox, '--dry-run', '--only', 'py-export', check_returncode=True)
+    built = [ln.split()[-1] for ln in done.stdout.splitlines() if ln.startswith('== build item ')]
+    assert built == ['images', 'test-images']
+    lines = [ln.replace('\\', '') for ln in command_lines(done.stdout)]
+    build = next(ln for ln in lines if ln.startswith('[build-test-images] export-test'))
+    assert '-f docker/test/Dockerfile.export-test' in build
+    assert 'EXPORT_IMAGE=op-local/openprocessor-export:9.9.9-r3-' in build
+    assert re.search(r'-t (op-local/openprocessor-export-test:9\.9\.9-r3-\S+)', build)
+    image = re.search(r'-t (\S+)', build)
+    assert image is not None
+    run = next(ln for ln in lines if ln.startswith('[py-export] pytest'))
+    assert f' {image.group(1)} bash -c ' in run
+    assert 'op-local/openprocessor-export:' not in run
+
+
+def test_the_export_test_image_adds_only_the_pinned_pytest_family() -> None:
+    text = (REPO / 'docker' / 'test' / 'Dockerfile.export-test').read_text(encoding='utf-8')
+    assert re.search(r'^FROM \$\{EXPORT_IMAGE\}$', text, re.M)
+    pinned = (REPO / 'requirements' / 'requirements-test.txt').read_text(encoding='utf-8')
+    for name in ('pytest', 'pytest-cov', 'pytest-timeout', 'pytest-asyncio', r'coverage\[toml\]'):
+        assert re.search(rf'^{name}==\S+', pinned, re.M), name
+        assert name.replace('\\', '') in text.replace('\\', ''), name
+    assert 'comm -23 /tmp/image.freeze /tmp/test.freeze' in text
+
+
 def test_the_export_tier_mounts_each_part_of_a_colon_list_input_on_its_own(
     sandbox: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

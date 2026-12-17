@@ -252,7 +252,7 @@ def test_the_keyed_text_holds_the_inputs_only() -> None:
         lambda d: d['trt'].update(cuda='cu12'),
         lambda d: d['card'].update(name='Another card'),
         lambda d: d['build'].update(optimization_level=4),
-        lambda d: d['build'].update(recipe=3),
+        lambda d: d['build'].update(recipe=ek.RECIPE_VERSION + 1),
         lambda d: d['build'].update(calibration_sha256='b' * 64),
         lambda d: d['build']['autocast'].update(data_max=65504),
         lambda d: d['profiles'][0].update(max=64),
@@ -382,7 +382,7 @@ def test_an_output_that_does_not_say_what_it_fills_is_not_an_engine(field: str) 
 
 
 def test_the_recipe_version_is_the_number_the_golden_pins() -> None:
-    assert goldens.base_engine()['build']['recipe'] == ek.RECIPE_VERSION == 2
+    assert goldens.base_engine()['build']['recipe'] == ek.RECIPE_VERSION == 3
 
 
 # ------------------------------------------------------------------------------ the request line

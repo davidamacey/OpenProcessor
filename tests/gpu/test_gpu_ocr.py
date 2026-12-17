@@ -30,6 +30,8 @@ pytestmark = pytest.mark.gpu
 
 DETECTOR = 'paddleocr_det_trt_uint8'
 RECOGNISER = 'paddleocr_rec_trt_uint8'
+#: the models the module calls, loaded first when the engine did not preload them (conftest.py)
+ENGINE_MODELS = (DETECTOR, RECOGNISER)
 
 
 def _spec(**over: Any) -> wire.OcrSpec:

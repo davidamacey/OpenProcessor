@@ -41,6 +41,14 @@ from tests.gpu import alignment, scrfd
 pytestmark = pytest.mark.gpu
 
 SAMPLE = Path(__file__).resolve().parents[1] / 'fixtures' / 'sample_image.jpg'
+#: the models the module calls, loaded first when the engine did not preload them (conftest.py): the engine's uint8
+#: builds of the plan and the served FP32 models of the reference (an unset name fails the test that reads it)
+ENGINE_MODELS = (
+    os.environ.get('OP_TEST_FACE_DETECTOR', ''),
+    os.environ.get('OP_TEST_FACE_RECOGNISER', ''),
+    'scrfd_10g_bnkps',
+    'arcface_w600k_r50',
+)
 N_IMAGES = 40
 BOX_ATOL_PX = 1.0  # same detector at the same size: decode and resample differences only
 COSINE_P01_MIN = 0.995  # the F1 gate, against the oracle of each face

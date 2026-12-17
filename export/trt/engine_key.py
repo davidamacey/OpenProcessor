@@ -65,7 +65,7 @@ ENGINE_PLAN = 'engine.plan'
 KEY_LENGTH = 16
 #: Changes whenever the build recipe (``build_engines.py``, ``sources/``, the cut, the bake) changes what a plan
 #: is; an engine of another recipe is stale. The Rust engine holds the same number.
-RECIPE_VERSION = 2
+RECIPE_VERSION = 3
 _PRINTABLE_ASCII = r'^[\x20-\x7e]+$'
 
 #: The order the checks run in, and what the field of a refusal is called. A folder that fails several

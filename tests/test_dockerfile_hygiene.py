@@ -61,7 +61,13 @@ def _stages(rel: str) -> list[list[tuple[str, str]]]:
     return stages
 
 
-_LOCAL_FFMPEG_BASE = 'op-local/ffmpeg-base:'
+# Images this repository builds itself, so they have no registry digest: the ffmpeg base, built from a source pinned
+# by commit (scripts/release/build_ffmpeg_base.sh), and the round's own export image, which the py-export tier's test
+# twin (docker/test/Dockerfile.export-test) extends with pytest in the same round.
+_LOCAL_BASES = {
+    'op-local/ffmpeg-base:': None,
+    'op-local/openprocessor-export:': 'docker/test/Dockerfile.export-test',
+}
 
 
 @pytest.mark.parametrize('rel', _dockerfiles())
@@ -81,9 +87,8 @@ def test_every_base_image_is_pinned_by_digest(rel: str) -> None:
                 r'^ARG (\w+)=(\S+)$', (REPO_ROOT / rel).read_text(), re.M
             ):
                 expanded = expanded.replace('${' + name + '}', default)
-            # The one exception is the ffmpeg image this repository builds itself from a source
-            # pinned by commit (scripts/release/build_ffmpeg_base.sh): it has no registry digest.
-            if expanded.startswith(_LOCAL_FFMPEG_BASE):
+            local = next((p for p in _LOCAL_BASES if expanded.startswith(p)), None)
+            if local is not None and _LOCAL_BASES[local] in (None, rel):
                 continue
             assert _PINNED_RE.search(expanded), f'{rel}: FROM {ref} is not pinned by digest'
         if len(words) == 3 and words[1].upper() == 'AS':
