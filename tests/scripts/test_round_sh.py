@@ -196,6 +196,28 @@ def test_the_export_tier_mounts_each_part_of_a_colon_list_input_on_its_own(
         assert f'-e {name}' in line
 
 
+def test_the_capture_lines_output_is_the_rounds_own_file(sandbox: Path, tmp_path: Path) -> None:
+    """R1: the capture-lines test wrote OP_MEDIA_OUT into a folder nobody made (NotFound)."""
+    inputs = tmp_path / 'inputs.env'
+    inputs.write_text(f'OP_MEDIA_OUT={tmp_path}/no/such/dir/out.jsonl\n')
+    done = run_round(
+        sandbox,
+        '--dry-run',
+        '--only',
+        'rust-host-data',
+        '--inputs',
+        str(inputs),
+        check_returncode=True,
+    )
+    rust = next(
+        ln.replace('\\', '')
+        for ln in command_lines(done.stdout)
+        if ln.startswith('[rust-host-data] nextest')
+    )
+    assert re.search(r'OP_MEDIA_OUT=\S*/rust-host-data\.media_out\.jsonl ', rust)
+    assert 'no/such/dir' not in rust
+
+
 def test_every_pytest_and_nextest_tier_records_its_ids_for_the_verdict(full_plan: str) -> None:
     """The verdict marks a pytest or nextest tier without an ids file NOT MEASURED."""
     for tier in ROUND_TIERS:

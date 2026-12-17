@@ -96,8 +96,10 @@ tier_rust_host() {
     junit_nextest host
 }
 
+# OP_MEDIA_OUT is where the list test writes its capture lines, an output: the round owns it (the file named in the inputs
+# lived in a folder nobody made, and the write failed with NotFound).
 tier_rust_host_data() {
-    _nextest cpu host-data
+    _nextest cpu host-data 7200 "OP_MEDIA_OUT=$OUT/rust-host-data.media_out.jsonl"
     junit_nextest host-data
 }
 
