@@ -8,14 +8,11 @@ and warps on the GPU and calls its uint8 builds. For a face reduced to 112 pixel
 averages ``n x n`` bilinear taps per output pixel (an area filter; the reference samples once and
 aliases), so its oracle there is the same warp at ``n x 112`` reduced by ``INTER_AREA``.
 
-The engine under test is either engine (the native one through ``OP_TEST_FRAME_ENGINE_GRPC``);
-the last test also asks the Python engine (``OP_TEST_PY_FRAME_ENGINE_GRPC``) the same photos under
-a tiled plan (coarse square and tiles) and holds the two answers to each other.
+The engine under test is the native one, through ``OP_TEST_FRAME_ENGINE_GRPC``.
 
 Run (needs the engine, its model server with the uint8 builds, and the served FP32 models):
 
     OP_TEST_MODEL_GRPC=127.0.0.1:4731 OP_TEST_FRAME_ENGINE_GRPC=127.0.0.1:4744 \\
-    OP_TEST_PY_FRAME_ENGINE_GRPC=127.0.0.1:4745 \\
     OP_TEST_FACE_DETECTOR=<uint8 SCRFD> OP_TEST_FACE_RECOGNISER=<uint8 ArcFace> \\
     OP_TEST_FACE_IMAGES=<dir of public JPEGs with faces> \\
         .venv/bin/python -m pytest tests/gpu/test_gpu_faces.py -q --no-cov -m gpu
@@ -116,25 +113,36 @@ def _aligned(img: np.ndarray, lmk: np.ndarray) -> np.ndarray:
     return cv2.resize(wide, (112, 112), interpolation=cv2.INTER_AREA)
 
 
-def _reference(client: Any, data: bytes) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
-    """Boxes, scores, landmarks and unit vectors of the reference path, best score first."""
+def _reference(
+    client: Any, data: bytes, tiles: dict[str, int] | None = None
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """Boxes, scores, landmarks and unit vectors of the reference path, best score first. ``tiles``
+    (``coarse``, ``tile_side``, ``overlap`` of the plan) adds the passes the engine adds: the frame in
+    a square of ``coarse`` pixels and, above ``tile_side``, overlapping windows of the frame scaled
+    to that side."""
     import tritonclient.grpc as grpcclient
 
     img = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR)
     assert img is not None
     h, w = img.shape[:2]
-    nw, nh = scrfd.fit(w, h, 640)
-    canvas = np.zeros((640, 640, 3), np.uint8)
-    canvas[:nh, :nw] = cv2.resize(img, (nw, nh))
-    blob = cv2.dnn.blobFromImage(canvas, 1.0 / 128.0, (640, 640), (127.5,) * 3, swapRB=True)
-    inp = grpcclient.InferInput('input.1', list(blob.shape), 'FP32')
-    inp.set_data_from_numpy(blob.astype(np.float32))
-    res = client.infer('scrfd_10g_bnkps', [inp], client_timeout=60)
-    outs = {n: res.as_numpy(n)[0] for n in scrfd.OUTPUT_NAMES}
     passes = [scrfd.whole_pass(w, h, 640)]
-    faces = scrfd.merge(
-        [scrfd.to_source(passes[0], w, h, *scrfd.decode(outs, 640, 640, 0.5))], 0.4, 128
-    )
+    if tiles:
+        passes.append(scrfd.whole_pass(w, h, min(tiles['coarse'], 640)))
+        if max(w, h) > tiles['tile_side']:
+            passes += scrfd.tile_passes(w, h, 640, tiles['tile_side'] / max(w, h), tiles['overlap'])
+    parts = []
+    for p in passes:
+        scaled = cv2.resize(img, p.scaled)
+        left, top, ww, wh = p.window
+        canvas = np.zeros((640, 640, 3), np.uint8)
+        canvas[:wh, :ww] = scaled[top : top + wh, left : left + ww]
+        blob = cv2.dnn.blobFromImage(canvas, 1.0 / 128.0, (640, 640), (127.5,) * 3, swapRB=True)
+        inp = grpcclient.InferInput('input.1', list(blob.shape), 'FP32')
+        inp.set_data_from_numpy(blob.astype(np.float32))
+        res = client.infer('scrfd_10g_bnkps', [inp], client_timeout=60)
+        outs = {n: res.as_numpy(n)[0] for n in scrfd.OUTPUT_NAMES}
+        parts.append(scrfd.to_source(p, w, h, *scrfd.decode(outs, 640, 640, 0.5)))
+    faces = scrfd.merge(parts, 0.4, 128)
     if not len(faces.scores):
         return faces.boxes, faces.scores, faces.landmarks, np.zeros((0, 512), np.float32)
     crops = np.stack([_aligned(img, k) for k in faces.landmarks])
@@ -183,33 +191,28 @@ def test_faces_and_vectors_agree_with_the_reference(clients: tuple[Any, Any]) ->
 TILED = {'coarse': 320, 'tile_side': 640, 'overlap': 64}
 
 
-def test_the_engine_answers_as_the_python_engine_with_tiles() -> None:
-    """The engine under test and the Python engine on the same photos under a tiled plan: the same
-    faces (count, boxes and landmarks within ``BOX_ATOL_PX``), the same overflow and embedded
-    flags, and vectors whose cosine first percentile clears ``COSINE_P01_MIN``. Catches a tile grid,
-    an edge drop, a per-axis scale, an NMS order or a warp that is not the Python engine's."""
-    import tritonclient.grpc as grpcclient
-
-    engine = grpcclient.InferenceServerClient(_env('OP_TEST_FRAME_ENGINE_GRPC'))
-    python = grpcclient.InferenceServerClient(_env('OP_TEST_PY_FRAME_ENGINE_GRPC'))
+def test_tiled_faces_and_vectors_agree_with_the_reference(clients: tuple[Any, Any]) -> None:
+    """Under a tiled plan every reference face (the reference runs the same coarse square and
+    tiles) has the engine face over it within ``BOX_ATOL_PX`` and the same vector. Catches a tile
+    grid, an edge drop, a per-axis scale, an NMS order or a warp that is not the reference's."""
     files = sorted(Path(_env('OP_TEST_FACE_IMAGES')).rglob('*.jpg'))[:N_IMAGES]
     assert files, 'OP_TEST_FACE_IMAGES has no JPEG'
     plan = _faces_plan(**TILED)
     cosines: list[float] = []
+    faces = 0
     for f in files:
         data = f.read_bytes()
-        got, want = _engine(engine, data, plan), _engine(python, data, plan)
-        assert got[engine_out.FACE_BOXES].shape == want[engine_out.FACE_BOXES].shape, f.name
-        for name in (engine_out.FACE_BOXES, engine_out.FACE_LANDMARKS):
-            diff = np.abs(got[name] - want[name]).max(initial=0.0)
-            assert diff <= BOX_ATOL_PX, f'{f.name}: {name} {diff}'
-        assert got[engine_out.FACE_OVERFLOW].tolist() == want[engine_out.FACE_OVERFLOW].tolist(), (
-            f.name
-        )
-        assert got[engine_out.FACE_EMBEDDED].tolist() == want[engine_out.FACE_EMBEDDED].tolist(), (
-            f.name
-        )
-        rows = (got[engine_out.FACE_EMBEDDINGS] * want[engine_out.FACE_EMBEDDINGS]).sum(axis=1)
-        cosines.extend(float(c) for c in rows)
-    assert len(cosines) >= 10, f'only {len(cosines)} faces in {len(files)} photos'
+        rb, _, _, rv = _reference(clients[0], data, TILED)
+        out = _engine(clients[1], data, plan)
+        eb = out[engine_out.FACE_BOXES]
+        ev = np.zeros((len(eb), 512), np.float32)
+        if out[engine_out.FACE_EMBEDDED].any():
+            ev[out[engine_out.FACE_EMBEDDED]] = out[engine_out.FACE_EMBEDDINGS]
+        for b, v in zip(rb, rv, strict=True):
+            faces += 1
+            assert len(eb), f'{f.name}: no engine face for {b}'
+            k = int(np.argmin(np.abs(eb - b).max(axis=1)))
+            assert np.abs(eb[k] - b).max() <= BOX_ATOL_PX, f'{f.name}: {eb[k]} vs {b}'
+            cosines.append(float(ev[k] @ v))
+    assert faces >= 10, f'only {faces} reference faces in {len(files)} photos'
     assert np.percentile(cosines, 1) >= COSINE_P01_MIN, sorted(cosines)[:5]

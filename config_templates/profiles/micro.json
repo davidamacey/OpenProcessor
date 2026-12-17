@@ -21,5 +21,5 @@
     "paddleocr_det_trt_uint8",
     "paddleocr_rec_trt_uint8"
   ],
-  "notes": "The tiny footprint's profile: one instance per model, max batch 4, the frame engine at its smallest sizes with one decode lane and one worker, engines built with the micro TensorRT target (1 GB workspace, max batch 4). Only the detector and the library encoder stay resident; the rest load on demand (OP_MODEL_PRELOAD) and ingest is staged. The list names the smallest set, with MobileCLIP2-S2; the encoder chosen with --encoder replaces it (PE-Core where it fits the card). The peak on a card held to 3.2 GiB free is measured in the wave."
+  "notes": "The tiny footprint's profile: one instance per model, max batch 4, the frame engine at its smallest sizes with one decode lane and one worker. Only the detector and the library encoder stay resident; the rest load on demand (OP_MODEL_PRELOAD) and ingest is staged. The list names the smallest set, with MobileCLIP2-S2; the encoder chosen with --encoder replaces it (PE-Core where it fits the card). The peak on a card held to 3.2 GiB free is measured in the wave."
 }
