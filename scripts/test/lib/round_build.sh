@@ -24,14 +24,22 @@ build_images() {
         --namespace op-local --local-tag-suffix "$ROUND_SUFFIX" --report-dir "$OUT/trivy"
 }
 
-# The test-only images the harness stacks run beside the release images (docker/test/compose.built.yml names them
-# under op-local and the round's tag, and `up --no-build` never builds one): the fake VLM endpoint. A build of an
-# unchanged context is a cache hit (https://docs.docker.com/build/cache/), so an item re-run in an old --out is cheap.
-# The video engine image (profile `video`) is built by its own tier and is not part of these stacks.
+# The test-only images the round runs beside the release images, under op-local and the round's tag: the fake VLM
+# endpoint the harness stacks start (docker/test/compose.built.yml names it, and `up --no-build` never builds one),
+# and the py-export tier's image, the round's export image plus pytest (docker/test/Dockerfile.export-test; the
+# shipped image carries no pytest), so this item comes after `images`. A build of an unchanged context is a cache hit
+# (https://docs.docker.com/build/cache/), so an item re-run in an old --out is cheap. The video engine image (profile
+# `video`) is built by its own tier and is not part of these stacks.
 build_test_images() {
     stepn fake-vlm 1800 docker build -f docker/test/Dockerfile.fake-vlm \
         -t "op-local/openprocessor-fake-vlm:$ROUND_IMAGE_TAG" docker/test
+    stepn export-test 1800 docker build -f docker/test/Dockerfile.export-test \
+        --build-arg "EXPORT_IMAGE=$(round_image export)" \
+        -t "$(export_test_image)" requirements
 }
+
+# The image tier py-export runs in (build_test_images).
+export_test_image() { printf 'op-local/openprocessor-export-test:%s' "$ROUND_IMAGE_TAG"; }
 
 # The features every CPU-side Rust tier builds with, from the `features=` of their `select` in tiers.toml (the one
 # list; the GPU tier's own list is GPU_FEATURES below).
