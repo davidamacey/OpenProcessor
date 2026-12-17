@@ -301,8 +301,9 @@ def _bucket(item: str) -> int:
 
 def test_the_random_share_is_the_seeded_five_percent_and_matches_the_python_hash(world) -> None:
     conn, project, _labelled = world
+    # every pending label: a page cut short on the priority side would inflate the random share
     (priority, random), _ = run(
-        conn, project, lambda s: _verify(s, project, limit=5000, random_limit=5000), sync=True
+        conn, project, lambda s: _verify(s, project, limit=20_000, random_limit=20_000), sync=True
     )
     assert random
     assert priority
