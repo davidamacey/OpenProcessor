@@ -65,7 +65,9 @@ _setup_v070() {
     # Its standard footprint (what its auto picks here) with the standard GPU profile: 0.7.0's tiny and small
     # cannot start (docker-compose.home.yml caps api-py below the base file's 2g reservation, which Docker
     # refuses) and tiny's micro TensorRT target builds engines with opt batch above max batch.
-    stepn prepare 3600 scripts/release/acceptance_run.sh --upgrade-from v0.7.0 --prepare-only \
+    # Standard builds every model's engines with 0.7.0's own export toolchain: RR3 was still on the PE group at
+    # 1 h on a shared card, so the bound is 3 h (an interrupted install resumes where it stopped).
+    stepn prepare 10800 scripts/release/acceptance_run.sh --upgrade-from v0.7.0 --prepare-only \
         --install-dir "$(INST_DIR v070)" --project-name op-r3-v070 --models-dir "$(INST_DIR v070)/models" \
         --old-install-args "--footprint standard --profile standard --tiers core,cropwright,curation --port-base $V070_BASE --gpu-plan triton=$V070_GPU" \
         --base-url "$(v070_url)" --project r3-up --images-dir data/samples/coco_va --report "$OUT/acceptance-v070-prepare.json"
