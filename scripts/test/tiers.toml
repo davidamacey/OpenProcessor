@@ -294,7 +294,15 @@ select = "export"
 paths = ["tests/export"]
 round = "stack-gpu"
 ci = "none: needs the export image, a card and the real weights"
-needs = ["images", "gpu:1", "input:OP_TRT_TEST_MODELS"]
+needs = [
+    "images",
+    "gpu:1",
+    "input:OP_TRT_TEST_MODELS",
+    "input:FACE_ONNX_DIR",
+    "input:FACE_LANDMARKER_TASK",
+    "input:PLATE_READER_ONNX",
+    "input:PPOCR_DIR",
+]
 junit = "py-export.xml"
 covers_hooks = []
 
