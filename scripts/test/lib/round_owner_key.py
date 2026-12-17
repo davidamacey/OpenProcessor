@@ -129,9 +129,11 @@ def sign_in(base: str, email: str, password: str) -> dict[str, str]:
 
 
 def make_key(base: str, session: dict[str, str], password: str) -> str:
-    status, _, _ = call(base, 'POST', f'{API}/auth/reauth', {'password': password}, session)
+    # The step-up issues a new session (the old token stops working), so the key is made with the cookie it sets.
+    status, headers, _ = call(base, 'POST', f'{API}/auth/reauth', {'password': password}, session)
     if status not in (200, 204):
         raise RefusedError(f'the step-up answered {status}')
+    session = session_header(headers)
     status, _, text = call(
         base,
         'POST',

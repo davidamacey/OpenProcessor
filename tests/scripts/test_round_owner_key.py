@@ -22,6 +22,8 @@ import pytest
 SCRIPT = Path(__file__).resolve().parents[2] / 'scripts' / 'test' / 'lib' / 'round_owner_key.py'
 KEY = 'op_abcdefgh_' + 'k' * 24
 COOKIE = '__Host-op_session=session-value'
+# The step-up issues a new session and the old token stops working (src/routers/curation/auth.py `reauth`).
+STEPPED_UP_COOKIE = '__Host-op_session=stepped-up-value'
 
 
 class Api(BaseHTTPRequestHandler):
@@ -36,10 +38,10 @@ class Api(BaseHTTPRequestHandler):
         length = int(self.headers.get('content-length') or 0)
         return json.loads(self.rfile.read(length)) if length else None
 
-    def _send(self, status: int, body: Any = None, cookie: bool = False) -> None:
+    def _send(self, status: int, body: Any = None, cookie: str | None = None) -> None:
         self.send_response(status)
         if cookie:
-            self.send_header('set-cookie', f'{COOKIE}; Path=/; Secure; HttpOnly')
+            self.send_header('set-cookie', f'{cookie}; Path=/; Secure; HttpOnly')
         data = b'' if body is None else json.dumps(body).encode()
         self.send_header('content-length', str(len(data)))
         self.end_headers()
@@ -62,14 +64,17 @@ class Api(BaseHTTPRequestHandler):
         path = self.path
         if path.endswith('/password'):
             Api.owner_set_up = True
-            self._send(200, {}, cookie=True)
+            self._send(200, {}, cookie=COOKIE)
         elif path == '/curation/auth/login':
-            self._send(200, {}, cookie=True)
+            self._send(200, {}, cookie=COOKIE)
         elif path == '/curation/auth/reauth':
             ok = self.headers.get('cookie') == COOKIE and not Api.refuse_reauth and body
-            self._send(204 if ok else 401)
+            self._send(204, cookie=STEPPED_UP_COOKIE) if ok else self._send(401)
         elif path == '/curation/account/api_keys':
-            self._send(201, {'key': {'key_id': 'k1'}, 'secret': KEY})
+            if self.headers.get('cookie') == STEPPED_UP_COOKIE:
+                self._send(201, {'key': {'key_id': 'k1'}, 'secret': KEY})
+            else:
+                self._send(401)
         else:
             self._send(404)
 
@@ -139,7 +144,7 @@ def test_the_requests_carry_the_origin_the_session_and_every_scope_a_person_may_
     by_path = {path: (headers, body) for _, path, headers, body in Api.seen}
     headers, body = by_path['/curation/account/api_keys']
     assert headers['Origin'] == api
-    assert headers['Cookie'] == COOKIE
+    assert headers['Cookie'] == STEPPED_UP_COOKIE
     assert set(body['scopes']) == {
         'library.read',
         'library.write',
