@@ -122,6 +122,7 @@ def _prepared(seed: str, dims: dict[Target, int], library: LibraryAnswer | None)
             SimpleNamespace(
                 frame=1,
                 storage_key=f'up/{seed}.jpg',
+                photo_size=(400, 300),
                 grid_key='grid.jpg',
                 thumbhash=b'th',
                 library=library,
