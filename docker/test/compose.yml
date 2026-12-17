@@ -371,6 +371,9 @@ services:
         condition: service_completed_successfully
       db-migrate:
         condition: service_completed_successfully
+      # A one-shot passes `up --wait` only when a service waits for it; without this its exit 0 failed the stack.
+      harness-owner-email:
+        condition: service_completed_successfully
       valkey:
         condition: service_healthy
     networks:
