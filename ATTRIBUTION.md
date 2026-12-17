@@ -1163,7 +1163,7 @@ pins; `tests/release/test_attribution_covers_pins.py` fails when a row here diff
 
 ### Usage in This Project
 
-- The `api` image carries the unmodified official release binary (`restic_0.20.0_linux_amd64.bz2`, checked against its line of the release's `SHA256SUMS` when the image is built) at `/usr/local/bin/restic`. It is a separate program, started as a child process only by `src/clients/restic.py`; nothing links it and no restic source is copied into this repository.
+- The `api` image carries restic built unmodified from the source tarball of the v0.20.0 tag (checked against a pinned SHA-256 when the image is built; the `restic-build` stage of the root `Dockerfile` uses a current Go toolchain and raises `golang.org/x/net` to v0.64.0 to clear published CVEs) at `/usr/local/bin/restic`. It is a separate program, started as a child process only by `src/clients/restic.py`; nothing links it and no restic source is copied into this repository.
 
 ---
 
