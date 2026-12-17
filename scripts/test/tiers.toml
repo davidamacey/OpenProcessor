@@ -139,7 +139,7 @@ select = "host_data"
 paths = ["tests/"]
 round = "cpu-c"
 ci = "none: data only the round host has"
-needs = []
+needs = ["input:OP_VIDEO_SET_V"]
 junit = "py-host-data.xml"
 covers_hooks = []
 

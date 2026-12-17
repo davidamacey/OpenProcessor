@@ -218,6 +218,36 @@ def test_the_capture_lines_output_is_the_rounds_own_file(sandbox: Path, tmp_path
     assert 'no/such/dir' not in rust
 
 
+def test_the_caption_test_gets_video_set_v_under_the_name_it_reads(
+    sandbox: Path, tmp_path: Path
+) -> None:
+    """R1: the caption test reads VIDEO_SET_V_ROOT, the inputs file names the folder OP_VIDEO_SET_V."""
+    set_v = tmp_path / 'set_v'
+    set_v.mkdir()
+    inputs = tmp_path / 'inputs.env'
+    inputs.write_text(f'OP_VIDEO_SET_V={set_v}\n')
+    done = run_round(
+        sandbox,
+        '--dry-run',
+        '--only',
+        'py-host-data',
+        '--inputs',
+        str(inputs),
+        check_returncode=True,
+    )
+    py = next(
+        ln.replace('\\', '')
+        for ln in command_lines(done.stdout)
+        if ln.startswith('[py-host-data] pytest')
+    )
+    assert f'VIDEO_SET_V_ROOT={set_v} ' in py
+
+
+def test_the_python_host_data_tier_needs_the_video_set_input() -> None:
+    tier = next(t for t in TIERS if t['name'] == 'py-host-data')
+    assert 'input:OP_VIDEO_SET_V' in tier['needs']
+
+
 def test_every_pytest_and_nextest_tier_records_its_ids_for_the_verdict(full_plan: str) -> None:
     """The verdict marks a pytest or nextest tier without an ids file NOT MEASURED."""
     for tier in ROUND_TIERS:
