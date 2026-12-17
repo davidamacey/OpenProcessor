@@ -37,13 +37,18 @@
 # 11.5 runtime is baked in, as announced above: libnvinfer.so.11 825 MB and libnvinfer_plugin.so.11 47 MB (872 MB layer)
 # beside libcublasLt and libnvjpeg (523 MB layer). cropwright +518144: UI features of 0.8.0. Needed, not a defect.
 # key	parent	max_bytes
+# 17 Dec 2026, measured with image_footprint.py on the round-4 build (0.8.0-r3-dfb13360): server 195304448 -> 196082688
+# (+778240: op_media now links the vendored LibRaw to read a camera RAW's develop size), frame_engine 1549956096 ->
+# 1551285760 (+1329664), export 5296131072 -> 5296631296 (+500224), cropwright 83742208 -> 83807744 (+65536: the 0.8.0
+# screens), postgres 559835648 -> 559837184 (+1536); the rest is the OS security refresh of the bases (openssl 3.5.10,
+# krb5, zstd). Features and security fixes, not a slimming regression.
 api	-	3109992960
 ml	api	6500000000
-export	ml	5296131072
+export	ml	5296631296
 trainer	ml	800000000
 library_render	ml	1200000000
 segmenter	-	748000000
-frame_engine	-	1549956096
-server	-	195304448
-cropwright	-	83742208
-postgres	-	559835648
+frame_engine	-	1551285760
+server	-	196082688
+cropwright	-	83807744
+postgres	-	559837184
