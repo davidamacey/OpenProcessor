@@ -38,6 +38,13 @@ pytestmark = pytest.mark.db
 
 LARGE = ('photos', 'photo_state', 'photo_machine_captions')
 PAGE = 200
+# ``photo_key`` is unique across projects (``photos`` primary key) and the table keeps a foreign-key index on it
+# beside the primary key, so the planner may read a caption by either index; both are a lookup by key.
+BY_KEY = ('pk_photo_machine_captions', 'ix_photo_machine_captions_photo_key')
+
+
+def _reads_by_key(plan: str) -> bool:
+    return any(index in plan for index in BY_KEY)
 
 
 def _settings(conn: Any, project: uuid.UUID, library_json: str) -> None:
@@ -85,7 +92,7 @@ def test_the_page_of_photos_without_a_caption_reads_the_photo_range_and_each_key
 
     assert 'ix_photos_project_photo' in plan or 'pk_photos' in plan, plan
     assert 'pk_photo_state' in plan, plan
-    assert 'pk_photo_machine_captions' in plan, plan
+    assert _reads_by_key(plan), plan
     for table in LARGE:
         assert f'Seq Scan on {table}' not in plan, plan
 
@@ -108,7 +115,7 @@ def test_the_page_of_captions_reads_the_primary_key(planner: Any) -> None:
     conn, project = planner
     plan = plan_of_call(conn, lambda s: captioned_page(s, project, 0, PAGE), project=project)
 
-    assert 'pk_photo_machine_captions' in plan, plan
+    assert _reads_by_key(plan), plan
     assert 'Seq Scan on photo_machine_captions' not in plan, plan
 
 
@@ -116,14 +123,14 @@ def test_the_read_of_one_caption_reads_the_primary_key(planner: Any) -> None:
     conn, project = planner
     plan = plan_of_call(conn, lambda s: caption_of(s, project, 5), project=project)
 
-    assert 'pk_photo_machine_captions' in plan, plan
+    assert _reads_by_key(plan), plan
 
 
 def test_the_search_refresh_reads_the_caption_and_the_switch_by_their_keys(planner: Any) -> None:
     conn, project = planner
     plan = plan_of(conn, _REFRESH, {'keys': [5, 500, 50_000]}, project=project)
 
-    assert 'pk_photo_machine_captions' in plan, plan
+    assert _reads_by_key(plan), plan
     assert 'Seq Scan on photo_machine_captions' not in plan, plan
 
 
