@@ -48,7 +48,11 @@ def test_a_library_ingest_has_no_import_tab_clustering_or_refused_call(stub, pag
     page.wait_for_load_state('networkidle')
     expect(page.locator('[data-tab="import"]')).to_have_count(0)
     expect(page.locator('[data-tab="upload"]')).to_be_visible()
-    expect(page.get_by_test_id('ingest-pipeline-rail').get_by_text('Cluster')).to_have_count(0)
+    # The rail's Stages card names the served `clustering` stage (a library clusters faces, 90d064deb7);
+    # what a library lacks is the cluster run with its Activate button.
+    expect(
+        page.get_by_test_id('ingest-pipeline-rail').get_by_test_id('cluster-run-panel')
+    ).to_have_count(0)
     expect(page.get_by_text('Clustering', exact=False)).to_have_count(0)
     assert _refused(asked) == []
     shot(page, 'library-ingest', widths=(1440, 430))
