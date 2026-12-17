@@ -14,7 +14,9 @@
 //!   A flagged image is never answered from its infinities, and no FP32 engine is kept for it (one
 //!   precision per loaded model).
 
-use gpu_nn::net::cuda::{BestRead, CompactRead, DeviceSource, TrunkLayout, TrunkRead};
+use gpu_nn::net::cuda::{
+    BestRead, CompactRead, DeviceSource, RowsReadSpec, TrunkLayout, TrunkRead,
+};
 use gpu_nn::net::{BufferId, Program, ProgramInput, Step};
 use gpu_runtime::Fault;
 use yolors::arch::{Spec, Task, lower, lower_tail};
@@ -219,6 +221,17 @@ pub trait TrunkRun: Send {
         parts: &[DeviceSource],
     ) -> Result<TrunkRead, Fault>;
 
+    /// Makes the compact read of `spec` available to [`Self::run_compact`], once, when the session is
+    /// built. A session that cannot gather rows on the card refuses.
+    ///
+    /// # Errors
+    ///
+    /// The session's refusal: a spec its output does not fit, a pinned block too small, or a failed
+    /// allocation.
+    fn with_rows_read(&mut self, _spec: RowsReadSpec) -> Result<(), Fault> {
+        Err(Fault::Failed("this session has no compact read".to_owned()))
+    }
+
     /// The rows the session's compact read gathers, and the flagged images. A session built without
     /// the read refuses.
     ///
@@ -280,6 +293,10 @@ impl TrunkRun for gpu_nn::net::cuda::TrunkSession {
     ) -> Result<TrunkRead, Fault> {
         self.run_from_device(gpu_nn::net::cuda::ContextKey { shape, batch }, parts)
             .map_err(|e| crate::models::wired::fault(&e))
+    }
+
+    fn with_rows_read(&mut self, spec: RowsReadSpec) -> Result<(), Fault> {
+        Self::with_rows_read(self, spec).map_err(|e| crate::models::wired::fault(&e))
     }
 
     fn run_compact(

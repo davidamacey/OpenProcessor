@@ -211,13 +211,26 @@ pub struct TrtFaces {
 }
 
 impl TrtFaces {
-    /// `primary` serving `tails`, counting its images that fail as not finite in `non_finite`.
-    pub fn new(primary: Box<dyn TrunkRun>, non_finite: NonFinite, tails: FaceTails) -> Self {
-        Self {
+    /// `primary` serving `tails`, counting its images that fail as not finite in `non_finite`. A
+    /// detector whose manifest offers a floor has `primary` built with the compact read of that
+    /// floor: its callers ask for cells whenever their threshold is at or above it.
+    ///
+    /// # Errors
+    ///
+    /// The session's refusal of the compact read.
+    pub fn new(
+        mut primary: Box<dyn TrunkRun>,
+        non_finite: NonFinite,
+        tails: FaceTails,
+    ) -> Result<Self, Fault> {
+        if let Some((_, spec)) = tails.compact() {
+            primary.with_rows_read(spec.clone())?;
+        }
+        Ok(Self {
             primary,
             non_finite,
             tails,
-        }
+        })
     }
 
     /// The index of the shape a call's trailing input shape `[c, h, w]` names.

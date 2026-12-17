@@ -228,11 +228,13 @@ impl TrtSide<CudaDevice> for Arc<TrtSessions> {
             ));
         };
         let primary = TrtSessions::primary(self, ctx, at, placement.parts(&placement.tails))?;
-        Ok(Box::new(TrtFaces::new(
+        let faces = TrtFaces::new(
             Box::new(primary),
             NonFinite::of(&self.metrics, ctx.id),
             FaceTails::clone(tails),
-        )))
+        )
+        .map_err(|e| LoadError::Failed(format!("the compact read of the detector: {e}")))?;
+        Ok(Box::new(faces))
     }
 
     fn rows(

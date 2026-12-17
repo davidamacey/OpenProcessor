@@ -6,7 +6,7 @@
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
-use gpu_nn::net::cuda::{ImageRows, KeptRows, TrunkRead};
+use gpu_nn::net::cuda::{ImageRows, KeptRows, RowsReadSpec, TrunkRead};
 use serde_json::{Value, json};
 
 use super::*;
@@ -177,16 +177,26 @@ fn record_of_width(tails: &FaceTails, width: i64) -> EngineRecord {
 /// Each run a session was asked for: kind, shape, batch, and the parts' addresses and sizes.
 type Asked = Arc<Mutex<Vec<(&'static str, usize, usize, Vec<(u64, usize)>)>>>;
 
+/// The compact read a session was built with, as the test sees it.
+type BuiltWith = Arc<Mutex<Option<RowsReadSpec>>>;
+
 /// A session that answers fixed rows and a fixed compact read, flagging some images, and records
-/// what it was asked.
+/// what it was asked. As a real [`gpu_nn::net::cuda::TrunkSession`], it answers a compact read
+/// only once it was built with one.
 struct Canned {
     rows: Vec<f32>,
     flagged: Vec<usize>,
     compact: Vec<Option<ImageRows>>,
     asked: Asked,
+    built_with: BuiltWith,
 }
 
 impl TrunkRun for Canned {
+    fn with_rows_read(&mut self, spec: RowsReadSpec) -> Result<(), Fault> {
+        *self.built_with.lock().expect("lock") = Some(spec);
+        Ok(())
+    }
+
     fn run(
         &mut self,
         shape: usize,
@@ -211,6 +221,11 @@ impl TrunkRun for Canned {
         batch: usize,
         parts: &[DeviceSource],
     ) -> Result<gpu_nn::net::cuda::CompactRead, Fault> {
+        if self.built_with.lock().expect("lock").is_none() {
+            return Err(Fault::Failed(
+                "a compact read asked of a session built without one".to_owned(),
+            ));
+        }
         self.asked.lock().expect("lock").push((
             "compact",
             shape,
@@ -245,9 +260,39 @@ fn rig(tails: FaceTails, primary: Canned) -> Rig {
     let counted = NonFinite::of(&metrics, &gpu_runtime::ModelId::new(BY));
     let asked = Arc::clone(&primary.asked);
     Rig {
-        faces: TrtFaces::new(Box::new(primary), counted, tails),
+        faces: TrtFaces::new(Box::new(primary), counted, tails).expect("the face network"),
         asked,
         metrics,
+    }
+}
+
+/// A session with the full read only: it refuses to be built with a compact read.
+struct FullOnly;
+
+impl TrunkRun for FullOnly {
+    fn run(&mut self, _: usize, _: usize, _: &[DeviceSource]) -> Result<TrunkRead, Fault> {
+        Ok(TrunkRead {
+            rows: Vec::new(),
+            flagged: Vec::new(),
+        })
+    }
+}
+
+#[test]
+fn a_detector_whose_session_refuses_its_compact_read_is_not_built() {
+    let metrics = crate::models::ModelMetrics::default();
+    let counted = || NonFinite::of(&metrics, &gpu_runtime::ModelId::new(BY));
+    let refused = TrtFaces::new(Box::new(FullOnly), counted(), scrfd_tails()).err();
+    assert!(
+        matches!(&refused, Some(Fault::Failed(m)) if m.contains("no compact read")),
+        "{refused:?}"
+    );
+    // the recogniser and a detector offering no floor ask nothing of the session
+    for tails in [
+        FaceTails::of(&manifest("tiny_scrfd"), &[HW]).expect("no floor offered"),
+        arcface_tails(),
+    ] {
+        assert!(TrtFaces::new(Box::new(FullOnly), counted(), tails).is_ok());
     }
 }
 
@@ -268,6 +313,7 @@ fn a_flagged_image_fails_its_call_with_fp16_non_finite_and_is_counted() {
         flagged: vec![2],
         compact: Vec::new(),
         asked: Arc::default(),
+        built_with: Arc::default(),
     };
     let mut rig = rig(tails, primary);
     let bytes = 3 * HW.0 * HW.1;
@@ -302,6 +348,7 @@ fn a_flagged_image_of_a_compact_read_fails_its_call_and_is_never_answered() {
         flagged: vec![1],
         compact: vec![Some(kept), None, Some(ImageRows::Whole(vec![0.25; each]))],
         asked: Arc::default(),
+        built_with: Arc::default(),
     };
     let mut rig = rig(tails, primary);
     let bytes = 3 * HW.0 * HW.1;
@@ -317,6 +364,36 @@ fn a_flagged_image_of_a_compact_read_fails_its_call_and_is_never_answered() {
     assert_eq!(asked[0].0, "compact");
 }
 
+/// The detector's manifest offers a floor, so the photo and video callers ask for cells
+/// (`detector_floor`); its session must be built with the compact read of that floor, or every
+/// face call fails with "a compact read asked of a session built without one" (the RR4 GPU stack,
+/// SCRFD on TensorRT FP16).
+#[test]
+fn a_detector_offering_a_floor_is_built_with_its_compact_read_and_answers_it() {
+    let tails = scrfd_tails();
+    let (floor, spec) = tails.compact().cloned().expect("a floor was offered");
+    let kept = ImageRows::Kept(KeptRows {
+        ids: vec![3, 17],
+        values: vec![0.5; 2 * 30],
+    });
+    let built_with = BuiltWith::default();
+    let primary = Canned {
+        rows: Vec::new(),
+        flagged: Vec::new(),
+        compact: vec![Some(kept.clone())],
+        asked: Arc::default(),
+        built_with: Arc::clone(&built_with),
+    };
+    let mut rig = rig(tails, primary);
+    assert_eq!(*built_with.lock().expect("lock"), Some(spec));
+    let parts = [DeviceSource::new(0x1000_0000, 3 * HW.0 * HW.1)];
+    let answered = rig
+        .faces
+        .compact_rows(&[3, 64, 64], 1, &parts)
+        .expect("the compact read answers");
+    assert_eq!(answered, Some((floor, vec![kept])));
+}
+
 #[test]
 fn a_session_without_a_floor_answers_no_compact_read_and_runs_nothing() {
     for tails in [
@@ -325,11 +402,13 @@ fn a_session_without_a_floor_answers_no_compact_read_and_runs_nothing() {
     ] {
         let trailing = [3, tails.hw[0].0 as i64, tails.hw[0].1 as i64];
         let each = per_image(&tails);
+        let built_with = BuiltWith::default();
         let primary = Canned {
             rows: vec![0.5; each],
             flagged: Vec::new(),
             compact: Vec::new(),
             asked: Arc::default(),
+            built_with: Arc::clone(&built_with),
         };
         let mut rig = rig(tails, primary);
         let parts = [DeviceSource::new(
@@ -343,6 +422,10 @@ fn a_session_without_a_floor_answers_no_compact_read_and_runs_nothing() {
                 .is_none()
         );
         assert!(rig.asked.lock().expect("lock").is_empty(), "nothing ran");
+        assert!(
+            built_with.lock().expect("lock").is_none(),
+            "no compact read is built for a network that offers no floor"
+        );
         // the full read still works, and a clean batch counts nothing
         assert_eq!(
             rig.faces.rows(&trailing, 1, &parts).expect("rows").len(),
@@ -361,6 +444,7 @@ fn a_shape_the_engine_was_not_built_for_is_refused_and_an_unflagged_blank_image_
         flagged: Vec::new(),
         compact: vec![None],
         asked: Arc::default(),
+        built_with: Arc::default(),
     };
     let mut rig = rig(tails, primary);
     let parts = [DeviceSource::new(0x1000_0000, 3 * 64 * 64)];
