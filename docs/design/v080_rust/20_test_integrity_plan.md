@@ -1,6 +1,6 @@
 # Plan 20: test integrity (v0.8 finish)
 
-Status: **partly built.** Built: the test-integrity lanes, merged. Open: the full round (plan 21 C8), and 121 `tests/db` files still on local plan helpers (plan 24, lanes Q2a to Q2d).
+Status: **built. Built: the test-integrity lanes and the plan 24 test cleanup (Q2a to Q2d), merged. Open: none of its own; the full round runs as step R of plan 21.** Built: the test-integrity lanes, merged. Open: the full round (plan 21 C8), and 121 `tests/db` files still on local plan helpers (plan 24, lanes Q2a to Q2d).
 
 Owner, 13 Dec 2026: this repository does GPU processing, so the GPU tests are critical, and the CPU and every
 other test too. No failed, missing, skipped or not-properly-run test anywhere. Fix properly, no shortcuts, and

@@ -1,6 +1,6 @@
 # Plan 25: a minimal env file, settings in the app
 
-Status: plan, not built; **its recommendations are accepted** (coordinator, 15 Dec 2026: section 7). Written
+Status: **built and merged on `int/v080` except E9b, which the owner moved after the tag.** Written
 15 Dec 2026 by lane `v8-env-plan` against `int/v080` at `e01ce23c5b`; reviewed the same day against `8ebd5cdbe5`
 by the plan audit (plan 21 section 9), which corrected what lane `v8-c2-config` had already done (the five
 `CROPWRIGHT_*` refusals are gone), fixed names, gave every card its missing files and put the cards into the waves

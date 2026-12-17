@@ -1,6 +1,6 @@
 # Deployment profiles plan: homelab, cloud box, scale-out (Dec 2026)
 
-Status: **mostly built; four items open** (checked against the code on 14 Dec 2026, `int/v080` at `b426208575`).
+Status: **mostly built; three items open** (lane 12 is moot: no model weights are published since `2e34934ae5`, so there are no ONNX release assets to slim) (checked against the code on 14 Dec 2026, `int/v080` at `b426208575`; final pass 16 Dec 2026).
 Built: the footprint harness and value table (`scripts/bench/footprint/`, `src/config/footprint.py`,
 `scripts/lib/footprint.sh`), idle unload (`src/services/models/idle_unload.py`), GPU profile `micro`, the capability
 document (`src/services/system_capabilities.py`), the installer's `--footprint`, the home GPU sequencer
@@ -8,8 +8,7 @@ document (`src/services/system_capabilities.py`), the installer's `--footprint`,
 listings (`deploy/cloud/`) and the Helm chart (`deploy/helm/`). Later plans changed its ground: Triton is gone in
 0.8.0 (the frame engine is the only model server), and the layouts are in `v080_rust/07_deployment_layouts_plan.md`;
 read the Triton parts of sections 1, 6 and 12 as history. Open: lane 11 (the laptop run and
-`docs-site/docs/deployment/windows-wsl.mdx`, which does not exist), lane 12 (ONNX release assets: no
-`scripts/release/publish_onnx_assets.py`), lane 16 (CPU tier, only on the owner's yes), and the owner steps of
+`docs-site/docs/deployment/windows-wsl.mdx`, which does not exist yet: it waits for the laptop run, plan 21 step C2), lane 16 (CPU tier, only on the owner's yes), and the owner steps of
 section 14 (AWS account, seller registrations). Planned 5 Dec 2026 from a read-only measurement of the shared install `op-combined` and
 a reading of the code on `int/consolidate`. Nothing below has been built yet. An independent review of
 5 Dec 2026 found six blocking and twelve should-fix items; this version applies them (readiness with

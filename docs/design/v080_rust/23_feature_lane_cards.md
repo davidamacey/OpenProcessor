@@ -1,6 +1,6 @@
 # Plan 23: the feature lanes of the 0.8.0 finish (camera RAW, face filters in projects, tracker, sharing screens, issue work, the auto-label review, the car-wheel example, the move to a bucket, captions, the API cleanup)
 
-Status: **plan only; nothing here is built.** Written 14 Dec 2026 on `int/v080` at `7df2d2306e`; revised the same day
+Status: **built and merged on `int/v080`, except what the owner moved after the tag (DS1, C3 and F9, C4) and the held vehicle-following cards F10 and F11 (plan 15 section 14).** Written 14 Dec 2026 on `int/v080` at `7df2d2306e`; revised the same day
 after an independent review (wave placement of F3 and F7, F13's red rule), and again the same day from the owner's
 answers to plan 21 section 3: F10 and F11 (vehicle following) held and moved to plan 15 section 14; new cards F14 to
 F19, A0 and A1, read at `430cd60681`. (The codes F14 and F15 of the review notes in plan 21 section 7 meant two
