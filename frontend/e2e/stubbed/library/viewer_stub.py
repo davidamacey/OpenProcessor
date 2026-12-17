@@ -362,6 +362,10 @@ class Viewer:
         return _answer(before, after, at, self.lib.total)
 
 
+# What the server serves for a picture with no blur or cover to draw (`PictureRedaction`).
+NO_REDACTION = {'redact': [], 'redact_pending': False}
+
+
 def _thumbnail_url(image_id: str) -> str:
     return f'{LIBRARY_PREFIX}/library/photos/{image_id}/thumbnail'
 
@@ -376,6 +380,8 @@ def _answer(before: list[Any], after: list[Any], at: int | None, total: int) -> 
         'after_thumbnail_urls': [_thumbnail_url(i) for i in after],
         'before_preview_urls': [_thumbnail_url(i) for i in before],
         'after_preview_urls': [_thumbnail_url(i) for i in after],
+        'before_redactions': [dict(NO_REDACTION) for _ in before],
+        'after_redactions': [dict(NO_REDACTION) for _ in after],
         'position': at,
         'total': total,
         'total_capped': False,
