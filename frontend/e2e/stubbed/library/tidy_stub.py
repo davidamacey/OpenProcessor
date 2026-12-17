@@ -525,7 +525,7 @@ def serve_tidy(
             else f'Writing {n_photos // 2} of {n_photos} photos.',
         )
 
-    stub.on('GET', r'/library/exports/([^/]+)$', read_export)
+    stub.on('GET', r'/library/exports/(?!template$)([^/]+)$', read_export)
 
     # Readable folder tree and the settings
     stub.on('GET', r'/library/storage_tree$', lambda r, m: d.storage_tree)

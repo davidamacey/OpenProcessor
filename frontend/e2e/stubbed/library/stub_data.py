@@ -228,6 +228,10 @@ def serve_library(stub: Any, total: int = 1204, n_months: int = 24, undated: int
             collecting=None,
         ),
     )
+    # Library settings read the export template (a library starts with none set), and the Photos
+    # empty state reads the phones; a library starts with none paired.
+    stub.on('GET', r'/library/exports/template$', model('ExportTemplate', revision=1))
+    stub.on('GET', r'/library/phone/devices(\?|$)', model('PhoneDevices', devices=[], total=0))
     # Library settings read the ranking that learns; a library starts with it off.
     serve_ranking(stub, 'off')
     # ... and the places-of-interest data set; a library starts without it.
