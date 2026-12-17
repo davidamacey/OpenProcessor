@@ -18,7 +18,7 @@ from curation.cross_project_leak._env_types import _FAKE_VLM_HOST, LeakEnv, _fak
 from curation.cross_project_leak._pg_rows import seed_pg_rows
 from curation.cross_project_leak._pg_world import seed_world_files
 from curation.cross_project_leak._seeded_files import _seed_files, _vec
-from curation.cross_project_leak._seeders import _seed_vlm
+from curation.cross_project_leak._seeders import _activate_reference_region_profile, _seed_vlm
 from curation.derived_fakes import FakeDerivedEngine
 from curation.engine_fakes import Engine
 from src.clients import photo_path
@@ -215,6 +215,7 @@ def leak_env(
     )
     for slug in records:
         _seed_vlm(env, slug)
+        _activate_reference_region_profile(env, slug)
     env.events = captured_events
     env.pg_ids = seed_pg_rows(pg, records, tmp_path)
     env.pg_conninfo = pg.conninfo('super')

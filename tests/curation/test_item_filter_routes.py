@@ -3,6 +3,7 @@ filter and builds its query from it."""
 
 from __future__ import annotations
 
+import asyncio
 import json
 import uuid
 from typing import TYPE_CHECKING, Any
@@ -156,6 +157,32 @@ PARAMS = {
 }
 
 
+def _activate_reference_region_profile(project: uuid.UUID) -> None:
+    """The project's active region profile is a stored document: the region routes read it from the database."""
+    from _region_profile_fixture import REFERENCE_REGION_PROFILE
+
+    from src.services.config_store import documents
+    from src.services.config_store.profiles import profile_body
+
+    async def activate() -> None:
+        await documents.save_config(
+            kind='region_profile',
+            name='reference',
+            body=profile_body(REFERENCE_REGION_PROFILE),
+            expected_revision=None,
+            project_id=project,
+        )
+        await documents.activate(
+            axis='detection_profile',
+            name='reference',
+            revision=1,
+            expected_active=None,
+            project_id=project,
+        )
+
+    asyncio.run(activate())
+
+
 @pytest.mark.parametrize(
     'path', ['/review/to_label', '/stats/classes', '/stats/dataset', '/clusters', '/regions']
 )
@@ -165,10 +192,11 @@ def test_the_filter_reaches_the_query(
     fake_os: _RecordingOS,
     statements: list[str],
     request: pytest.FixtureRequest,
+    world: uuid.UUID,
     path: str,
 ) -> None:
     if path == '/regions':
-        request.getfixturevalue('reference_region_profile')
+        _activate_reference_region_profile(world)
     if path == '/clusters':
         _serve_a_partition(request.getfixturevalue('pg_env'), request.getfixturevalue('world'))
     with TestClient(db_app, raise_server_exceptions=False) as client:

@@ -251,9 +251,8 @@ def test_clone_keymap_axis_all_or_nothing_on_defaults_source_class_clash(
 def test_region_actions_available_with_env_registered_profile(
     leak_env: LeakEnv, reference_region_profile: None
 ) -> None:
-    """B3: with no config-store activation but an env-registered default
-    region profile (get_active_region_profile() falls back to it), every
-    review.region.*/box_edit.* action must be available."""
+    """B3: with a region profile active in the project (the sweep environment activates the
+    reference profile in every project), every review.region.*/box_edit.* action must be available."""
     client = TestClient(leak_env.app, raise_server_exceptions=False)
     body = client.get(f'{SCOPED.format(project="beta")}/keymap').json()
     by_id = {a['id']: a for a in body['actions']}

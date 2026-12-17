@@ -1,0 +1,2 @@
+# Lane v8-c1-dbred: the region profile has no environment default (E9a), so a never-activated project names no profile
+tests/projects/test_env_active_names_the_effective_config.py::test_env_profile_is_named_like_the_worker_names_it	python: tests/projects/test_env_active_names_the_effective_config.py::test_a_never_activated_profile_is_nameless_like_the_worker_names_it
