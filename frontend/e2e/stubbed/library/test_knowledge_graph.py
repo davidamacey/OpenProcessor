@@ -64,8 +64,9 @@ def test_a_person_chip_opens_that_persons_page_and_back_returns(stub, page, app_
     expect(page).to_have_url(f'{app_url}{PEOPLE_URL}/person-001', timeout=ACTION_TIMEOUT_MS)
     expect(page.get_by_role('heading', level=1)).to_have_text('Bruno')
     expect(page.get_by_test_id('person-relations')).to_have_count(0)
+    # Back returns to the People page, not the browser's previous entry (9f4811c2d5).
     page.get_by_test_id('page-back').click()
-    expect(page.get_by_role('heading', level=1)).to_have_text('Ana')
+    expect(page.get_by_role('heading', level=1)).to_have_text('People')
 
 
 def test_a_person_the_graph_has_not_related_shows_no_relations_row(stub, page, app_url):
