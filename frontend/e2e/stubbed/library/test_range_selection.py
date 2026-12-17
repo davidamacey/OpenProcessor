@@ -108,6 +108,7 @@ def test_the_more_menu_lists_its_acts(stub, page, app_url):
             'Send to project',
             'Move to locked folder',
             'Download as zip',
+            'Analyze videos again with...',
             'Make a book or calendar',
         ]
     )
