@@ -79,15 +79,19 @@ def _world(conn: Any, project: uuid.UUID, run: uuid.UUID) -> list[str]:
         (run, PER_NODE, PER_NODE, PER_NODE, ops),
     )
     conn.execute(
-        "INSERT INTO analysers (analyser_id, kind, name, version, params) VALUES (9001, 'classifier', "
-        "'assist_propagate', '1', '{}') ON CONFLICT DO NOTHING"
+        "INSERT INTO analysers (kind, name, version, config_sha256) VALUES ('classifier', "
+        "'assist_propagate', '1', 'plan-seed') ON CONFLICT DO NOTHING"
     )
+    analyser = conn.execute(
+        "SELECT analyser_id FROM analysers WHERE name = 'assist_propagate' AND config_sha256 = 'plan-seed'"
+    ).fetchone()
+    assert analyser is not None
     for n, op in enumerate(ops):
         part = keys[n * PER_NODE : (n + 1) * PER_NODE]
         conn.execute(
             'INSERT INTO class_opinions (item_key, project_id, source, analyser_id, class_name, outcome, '
-            "op_id) SELECT k, %s, 'assist_propagated', 9001, 'car', 'matched', %s FROM unnest(%s::bigint[]) k",
-            (project, op, part),
+            "op_id) SELECT k, %s, 'assist_propagated', %s, 'car', 'matched', %s FROM unnest(%s::bigint[]) k",
+            (project, analyser[0], op, part),
         )
     direct = keys[NODES * PER_NODE : NODES * PER_NODE + DIRECT]
     wire = dict(
