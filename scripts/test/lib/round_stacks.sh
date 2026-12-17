@@ -143,19 +143,32 @@ tier_rust_stack() {
 }
 
 # The converters and exports run inside the export image, which pins the packages they need (Dockerfile target
-# `export`); the repo is mounted read-only, each input that is an absolute path is mounted read-only at the same path.
+# `export`); the repo is mounted read-only, and each part of an input that is an absolute path is mounted read-only at
+# the same path. An input can be a `:` list of paths (OP_TEST_ICC_CORPUS=DIR:RECORD), so each part gets its own
+# `--mount type=bind,src=,dst=,readonly` (https://docs.docker.com/engine/storage/bind-mounts/; `-v SRC:DST:ro` reads
+# a second colon as a third field, "too many colons"). A part twice is mounted once (docker refuses two mounts at one
+# target); a part that does not exist is an output the tier writes (OP_MEDIA_OUT), not an input to mount.
+# LD_LIBRARY_PATH is the host's loader path: the image sets its own (CUDA 13 wheels), so it is not passed in.
 tier_py_export() {
-    local env_args=() mounts=() name value
+    local env_args=() mounts=() name value part
+    local -a parts
+    local -A mounted=()
     while IFS= read -r name; do
-        [[ -n $name ]] || continue
+        [[ -n $name && $name != LD_LIBRARY_PATH ]] || continue
         env_args+=(-e "$name")
         value=$(input_value "$name")
-        [[ $value == /* ]] && mounts+=(-v "$value:$value:ro")
+        [[ $value == /* ]] || continue
+        IFS=: read -ra parts <<< "$value"
+        for part in "${parts[@]}"; do
+            [[ -e $part && -z ${mounted[$part]:-} ]] || continue
+            mounted[$part]=1
+            mounts+=(--mount "type=bind,src=$part,dst=$part,readonly")
+        done
     done < <(tier_input_names py-export | sort -u)
     local expr
     expr=$(tier_get py-export select)
     stepn pytest 14400 docker run --rm --gpus device=1 --user "$(id -u):$(id -g)" \
-        -v "$ROOT:/repo:ro" -v "$OUT:/out" ${mounts[@]+"${mounts[@]}"} -w /repo \
+        --mount "type=bind,src=$ROOT,dst=/repo,readonly" --mount "type=bind,src=$OUT,dst=/out" ${mounts[@]+"${mounts[@]}"} -w /repo \
         -e PYTHONDONTWRITEBYTECODE=1 -e OP_GATE_STRICT=1 ${env_args[@]+"${env_args[@]}"} \
         "$(round_image export)" \
         bash -c "set -o pipefail; python3 -m pytest --collect-only -q -p no:cacheprovider -o addopts= tests/export -m '$expr' | grep '::' > /out/ids_py-export.txt && test -s /out/ids_py-export.txt && exec python3 -m pytest tests/export -q --no-cov -rs -p no:cacheprovider -m '$expr' --junitxml=/out/$(tier_get py-export junit)"

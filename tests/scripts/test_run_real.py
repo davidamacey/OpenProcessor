@@ -441,9 +441,9 @@ def test_the_prepared_set_judge_reads_two_runs_of_one_set_and_holds_the_gate(
 def test_the_device_runner_expands_the_shell_forms_of_the_main_inputs_file() -> None:
     """The host's inputs file is the one a shell sources (`export NAME=${NAME:-default}`); the runner reads it as text and
     expands only these forms, from the environment."""
-    body = re.search(r'^expand_value\(\) \{\n.*?^\}\n', RUNNER_TEXT, re.DOTALL | re.MULTILINE)
-    assert body
-    script = body.group(0) + 'expand_value "$1"\n'
+    lib = (run_real.RUNNER.parent / 'lib' / 'expand_value.sh').read_text(encoding='utf-8')
+    assert 'source "$ROOT/scripts/test/lib/expand_value.sh"' in RUNNER_TEXT
+    script = lib + 'expand_value "$1"\n'
     env = {'PATH': '/usr/bin:/bin', 'HAVE': 'set', 'LD_LIBRARY_PATH': '/old'}
 
     def expand(value: str) -> str:

@@ -163,6 +163,39 @@ def test_only_a_stack_tier_builds_the_test_images(sandbox: Path) -> None:
     assert sorted(built) == ['images', 'test-images']
 
 
+def test_the_export_tier_mounts_each_part_of_a_colon_list_input_on_its_own(
+    sandbox: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`-v DIR:RECORD:DIR:RECORD:ro` is "too many colons" (R1, py-export): one `--mount` per part, each once, the
+    inputs file's own ${NAME} forms expanded, no mount for an output that does not exist yet, and no host
+    LD_LIBRARY_PATH passed into the export image."""
+    corpus, models = tmp_path / 'corpus', tmp_path / 'models'
+    corpus.mkdir()
+    models.mkdir()
+    record = tmp_path / 'record.json'
+    record.write_text('{}')
+    monkeypatch.setenv('ROUND_TEST_INPUT_DIR', str(tmp_path))
+    inputs = tmp_path / 'inputs.env'
+    inputs.write_text(
+        'OP_TEST_ICC_CORPUS=${ROUND_TEST_INPUT_DIR}/corpus:${ROUND_TEST_INPUT_DIR}/record.json\n'
+        f'LD_LIBRARY_PATH={models}${{LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}}\n'
+        f'OP_TRT_TEST_MODELS={models}\nOP_VIDEO_TEST_MODELS={models}\n'
+        f'OP_MEDIA_OUT={tmp_path}/not-yet/capture.jsonl\n'
+    )
+    done = run_round(
+        sandbox, '--dry-run', '--only', 'py-export', '--inputs', str(inputs), check_returncode=True
+    )
+    line = next(ln for ln in command_lines(done.stdout) if ln.startswith('[py-export] pytest'))
+    line = line.replace('\\', '')
+    sources = re.findall(r'--mount type=bind,src=(\S+?),dst=', line)
+    inputs_mounted = [s for s in sources if not s.startswith(str(sandbox))]
+    assert sorted(inputs_mounted) == sorted([str(corpus), str(record), str(models)])
+    assert ' -v ' not in line
+    assert '-e LD_LIBRARY_PATH' not in line
+    for name in ('OP_TEST_ICC_CORPUS', 'OP_TRT_TEST_MODELS', 'OP_MEDIA_OUT'):
+        assert f'-e {name}' in line
+
+
 def test_every_pytest_and_nextest_tier_records_its_ids_for_the_verdict(full_plan: str) -> None:
     """The verdict marks a pytest or nextest tier without an ids file NOT MEASURED."""
     for tier in ROUND_TIERS:

@@ -329,6 +329,7 @@ verdict_run() {
 if [[ $DRY == 1 ]]; then
     printf 'round plan: head %s, out %s, image tag %s\n' "$HEAD_SHA" "$OUT" "$ROUND_IMAGE_TAG"
     printf 'env: OP_GATE_STRICT=1 CARGO_TARGET_DIR=%s OP_SECRETS_DIR=%s\n' "$CARGO_TARGET_DIR" "$OP_SECRETS_DIR"
+    load_inputs # the plan shows the mounts and variables of the inputs file a real round would use
     run_phases
     plan_check
     if ((PLAN_ERRORS > 0)); then

@@ -27,7 +27,7 @@ DETACHED_TRACKS=(scale mac)
 # every Rust tier has its own profile, so tiers running side by side never share a file.
 NEXTEST_STORE="$ROOT/engine/target/nextest"
 
-declare -A SEEN=() RAN=() INPUT_VALUES=()
+declare -A SEEN=() RAN=() INPUT_VALUES=() INPUT_RAW=()
 PLAN_ERRORS=0
 INPUT_NAMES=()
 TRACK_PIDS=()
@@ -141,6 +141,9 @@ step_sh_pinned() {
     local label=$1 timeout_s=$2 script=$3
     _step 1 "$label" "$timeout_s" bash -c "$script"
 }
+
+# shellcheck source=expand_value.sh
+source "$ROOT/scripts/test/lib/expand_value.sh"
 
 # round_image KEY: the round's local image of a release image key, named by the one table every script reads
 # (scripts/lib/image_keys.sh: namespace op-local, the key's image name, the round's tag).
@@ -413,7 +416,9 @@ kill_tracks() {
 # -- inputs ---------------------------------------------------------------------------------------------
 
 # The inputs file is text (NAME=value lines, `export NAME=value` accepted, `#` comments, `[package]` headers); nothing
-# in it is executed. The lines before the first header are the round's inputs; the per-package sections are read by the GPU
+# in it is executed, but a value's ${NAME:-word}, ${NAME:+word} and $NAME are read from the environment once, here
+# (lib/expand_value.sh, the one copy the device runner uses too), so every tier gets the same plain value
+# (`LD_LIBRARY_PATH=/libs${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}` is `/libs` or `/libs:<the old value>`). The lines before the first header are the round's inputs; the per-package sections are read by the GPU
 # runner itself (gpu_device_tests.sh --env-file). An input that a tier names in its `needs` (`input:NAME`) is exported
 # to the tiers that name it only; the others are the shared pool every tier gets (a secret, a database address or the
 # owner's data folder never reaches a tier that did not ask for it).
@@ -427,6 +432,10 @@ load_inputs() {
         name=${line%%=*}
         value=${line#*=}
         [[ $name =~ ^[A-Za-z_][A-Za-z0-9_]*$ && -n $value ]] || continue
+        # the preflight checks the paths the file names, not the ones the shell's own variables add (a stale host loader path)
+        INPUT_RAW[$name]=$value
+        value=$(expand_value "$value")
+        [[ -n $value ]] || continue
         INPUT_VALUES[$name]=$value
         INPUT_NAMES+=("$name")
     done < "$INPUTS_FILE"
