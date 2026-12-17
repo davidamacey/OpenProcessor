@@ -363,9 +363,12 @@ if [[ -n "$(ls -A "$WORKDIR/state" 2> /dev/null)" ]]; then
 fi
 # curl reads the header from a private file (`-H @file`), so the key is never on a command line, and the
 # file is removed by the exit handler of acceptance_lib.sh.
-AUTH_HEADER_FILE="$(mktemp)"
-printf 'Authorization: Bearer %s\n' "$OP_API_KEY" > "$AUTH_HEADER_FILE"
-export AUTH_HEADER_FILE
+# --prepare-only has no stack yet and so no key (checked above), and no phase that sends a request.
+if ((! PREPARE_ONLY)); then
+    AUTH_HEADER_FILE="$(mktemp)"
+    printf 'Authorization: Bearer %s\n' "$OP_API_KEY" > "$AUTH_HEADER_FILE"
+    export AUTH_HEADER_FILE
+fi
 mkdir -p "$WORKDIR/state" || die_usage "cannot create $WORKDIR"
 PHASES_JSONL="$WORKDIR/phases.jsonl"
 : > "$PHASES_JSONL"

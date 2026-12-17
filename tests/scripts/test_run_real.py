@@ -217,6 +217,32 @@ def test_a_missing_source_model_fails_the_row_and_names_the_file(tmp_path: Path)
     assert 'cct_s_v2_global.onnx' in case.message
 
 
+def test_an_unset_models_folder_is_named_not_a_relative_model_path(tmp_path: Path) -> None:
+    """R1 printed `missing input yolo11s/1/model.json` for every row: the folder input was unset and the row's own
+    relative path stood in for it."""
+    ctx = _context(tmp_path, FakeSteps())
+    del ctx.host['OP_PARITY_MODELS']
+    (case,) = run_real.run_row(ctx, TABLE, _plate_row())
+    assert case.status == 'fail'
+    assert case.message.startswith('NOT RUN: missing input OP_PARITY_MODELS')
+
+
+def test_the_inputs_file_may_carry_export_before_a_name(tmp_path: Path) -> None:
+    """The file is the one a shell sources and the device runner accepts `export NAME=value`; the host inputs of the
+    [native_parity] section must read the same lines (R1: every real-weights row was NOT RUN)."""
+    env_file = tmp_path / 'inputs.env'
+    env_file.write_text(
+        'export OP_FP16_INPUTS=/fp16\nOP_TRT_LIB_DIR=/libs\n'
+        '[native_parity]\nexport OP_PARITY_MODELS=/models\nOP_PARITY_SOURCES=/sources\n'
+    )
+    base, sections = run_real.parse_env_file(env_file)
+    assert base == ['OP_FP16_INPUTS=/fp16', 'OP_TRT_LIB_DIR=/libs']
+    assert run_real.host_inputs(sections) == {
+        'OP_PARITY_MODELS': '/models',
+        'OP_PARITY_SOURCES': '/sources',
+    }
+
+
 def test_an_unset_host_input_fails_the_row_and_names_it(tmp_path: Path) -> None:
     ctx = _context(tmp_path, FakeSteps())
     del ctx.host['OP_PARITY_PLATES']
@@ -441,9 +467,9 @@ def test_the_prepared_set_judge_reads_two_runs_of_one_set_and_holds_the_gate(
 def test_the_device_runner_expands_the_shell_forms_of_the_main_inputs_file() -> None:
     """The host's inputs file is the one a shell sources (`export NAME=${NAME:-default}`); the runner reads it as text and
     expands only these forms, from the environment."""
-    body = re.search(r'^expand_value\(\) \{\n.*?^\}\n', RUNNER_TEXT, re.DOTALL | re.MULTILINE)
-    assert body
-    script = body.group(0) + 'expand_value "$1"\n'
+    lib = (run_real.RUNNER.parent / 'lib' / 'expand_value.sh').read_text(encoding='utf-8')
+    assert 'source "$ROOT/scripts/test/lib/expand_value.sh"' in RUNNER_TEXT
+    script = lib + 'expand_value "$1"\n'
     env = {'PATH': '/usr/bin:/bin', 'HAVE': 'set', 'LD_LIBRARY_PATH': '/old'}
 
     def expand(value: str) -> str:

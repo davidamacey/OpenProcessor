@@ -176,7 +176,9 @@ dc() {
     if [[ "$IS_CHECKOUT" == 1 ]]; then
         COMPOSE_PROJECT_NAME="$OP_PROJECT" "${cmd[@]}"
     else
-        env -u COMPOSE_PROFILES -u COMPOSE_FILE -u COMPOSE_ENV_FILES \
+        # an installed folder keeps its secrets in its own ./secrets: a shell's OP_SECRETS_DIR (a worktree's pointer at
+        # the main checkout) would win over it, because compose reads the shell before any env file
+        env -u COMPOSE_PROFILES -u COMPOSE_FILE -u COMPOSE_ENV_FILES -u OP_SECRETS_DIR \
             COMPOSE_PROJECT_NAME="$OP_PROJECT" "${cmd[@]}"
     fi
 }

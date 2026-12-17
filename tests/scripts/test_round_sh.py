@@ -128,6 +128,126 @@ def test_the_image_tests_use_the_image_names_of_the_release_table(full_plan: str
     assert 'openprocessor-api' not in full_plan
 
 
+def test_the_round_builds_every_image_the_built_overlay_names_that_the_release_does_not(
+    full_plan: str,
+) -> None:
+    """`up --no-build` on compose.built.yml pulls an image the round never built and fails with
+    `pull access denied`; the test-only images (the fake VLM) are built by the round's own item."""
+    release = subprocess.run(
+        [
+            'bash',
+            '-c',
+            (
+                'source scripts/lib/image_keys.sh; for k in $(image_keys build); do '
+                'image_key_field "$k" image; done'
+            ),
+        ],
+        cwd=REPO,
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.split()
+    overlay = (REPO / 'docker' / 'test' / 'compose.built.yml').read_text(encoding='utf-8')
+    named = set(re.findall(r'image: op-local/([a-z0-9-]+):\$\{OP_TEST_IMAGE_TAG', overlay))
+    # the video engine is the profile `video` build of its own tier, not part of the stacks
+    test_only = named - set(release) - {'openprocessor-video-engine'}
+    assert test_only == {'openprocessor-fake-vlm'}
+    plan = full_plan.replace('\\', '')
+    for image in test_only:
+        assert f'-t op-local/{image}:9.9.9-r3-' in plan, image
+
+
+def test_only_a_stack_tier_builds_the_test_images(sandbox: Path) -> None:
+    done = run_round(sandbox, '--dry-run', '--only', 'py-live', check_returncode=True)
+    built = [ln.split()[-1] for ln in done.stdout.splitlines() if ln.startswith('== build item ')]
+    assert sorted(built) == ['images', 'test-images']
+
+
+def test_the_export_tier_mounts_each_part_of_a_colon_list_input_on_its_own(
+    sandbox: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`-v DIR:RECORD:DIR:RECORD:ro` is "too many colons" (R1, py-export): one `--mount` per part, each once, the
+    inputs file's own ${NAME} forms expanded, no mount for an output that does not exist yet, and no host
+    LD_LIBRARY_PATH passed into the export image."""
+    corpus, models = tmp_path / 'corpus', tmp_path / 'models'
+    corpus.mkdir()
+    models.mkdir()
+    record = tmp_path / 'record.json'
+    record.write_text('{}')
+    monkeypatch.setenv('ROUND_TEST_INPUT_DIR', str(tmp_path))
+    inputs = tmp_path / 'inputs.env'
+    inputs.write_text(
+        'OP_TEST_ICC_CORPUS=${ROUND_TEST_INPUT_DIR}/corpus:${ROUND_TEST_INPUT_DIR}/record.json\n'
+        f'LD_LIBRARY_PATH={models}${{LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}}\n'
+        f'OP_TRT_TEST_MODELS={models}\nOP_VIDEO_TEST_MODELS={models}\n'
+        f'OP_MEDIA_OUT={tmp_path}/not-yet/capture.jsonl\n'
+    )
+    done = run_round(
+        sandbox, '--dry-run', '--only', 'py-export', '--inputs', str(inputs), check_returncode=True
+    )
+    line = next(ln for ln in command_lines(done.stdout) if ln.startswith('[py-export] pytest'))
+    line = line.replace('\\', '')
+    sources = re.findall(r'--mount type=bind,src=(\S+?),dst=', line)
+    inputs_mounted = [s for s in sources if not s.startswith(str(sandbox))]
+    assert sorted(inputs_mounted) == sorted([str(corpus), str(record), str(models)])
+    assert ' -v ' not in line
+    assert '-e LD_LIBRARY_PATH' not in line
+    for name in ('OP_TEST_ICC_CORPUS', 'OP_TRT_TEST_MODELS', 'OP_MEDIA_OUT'):
+        assert f'-e {name}' in line
+
+
+def test_the_capture_lines_output_is_the_rounds_own_file(sandbox: Path, tmp_path: Path) -> None:
+    """R1: the capture-lines test wrote OP_MEDIA_OUT into a folder nobody made (NotFound)."""
+    inputs = tmp_path / 'inputs.env'
+    inputs.write_text(f'OP_MEDIA_OUT={tmp_path}/no/such/dir/out.jsonl\n')
+    done = run_round(
+        sandbox,
+        '--dry-run',
+        '--only',
+        'rust-host-data',
+        '--inputs',
+        str(inputs),
+        check_returncode=True,
+    )
+    rust = next(
+        ln.replace('\\', '')
+        for ln in command_lines(done.stdout)
+        if ln.startswith('[rust-host-data] nextest')
+    )
+    assert re.search(r'OP_MEDIA_OUT=\S*/rust-host-data\.media_out\.jsonl ', rust)
+    assert 'no/such/dir' not in rust
+
+
+def test_the_caption_test_gets_video_set_v_under_the_name_it_reads(
+    sandbox: Path, tmp_path: Path
+) -> None:
+    """R1: the caption test reads VIDEO_SET_V_ROOT, the inputs file names the folder OP_VIDEO_SET_V."""
+    set_v = tmp_path / 'set_v'
+    set_v.mkdir()
+    inputs = tmp_path / 'inputs.env'
+    inputs.write_text(f'OP_VIDEO_SET_V={set_v}\n')
+    done = run_round(
+        sandbox,
+        '--dry-run',
+        '--only',
+        'py-host-data',
+        '--inputs',
+        str(inputs),
+        check_returncode=True,
+    )
+    py = next(
+        ln.replace('\\', '')
+        for ln in command_lines(done.stdout)
+        if ln.startswith('[py-host-data] pytest')
+    )
+    assert f'VIDEO_SET_V_ROOT={set_v} ' in py
+
+
+def test_the_python_host_data_tier_needs_the_video_set_input() -> None:
+    tier = next(t for t in TIERS if t['name'] == 'py-host-data')
+    assert 'input:OP_VIDEO_SET_V' in tier['needs']
+
+
 def test_every_pytest_and_nextest_tier_records_its_ids_for_the_verdict(full_plan: str) -> None:
     """The verdict marks a pytest or nextest tier without an ids file NOT MEASURED."""
     for tier in ROUND_TIERS:

@@ -96,8 +96,10 @@ tier_rust_host() {
     junit_nextest host
 }
 
+# OP_MEDIA_OUT is where the list test writes its capture lines, an output: the round owns it (the file named in the inputs
+# lived in a folder nobody made, and the write failed with NotFound).
 tier_rust_host_data() {
-    _nextest cpu host-data
+    _nextest cpu host-data 7200 "OP_MEDIA_OUT=$OUT/rust-host-data.media_out.jsonl"
     junit_nextest host-data
 }
 
@@ -111,7 +113,12 @@ tier_precommit() {
 
 tier_py_native() { _pytest 3600; }
 tier_py_families() { _pytest 3600; }
-tier_py_host_data() { _pytest 3600; }
+# Video set V is the folder the Rust device tests call OP_VIDEO_SET_V and the set's own script VIDEO_SET_V_ROOT; the caption
+# test reads the second name, the inputs file holds the first.
+tier_py_host_data() {
+    local -a _pytest_env=(env "VIDEO_SET_V_ROOT=$(input_value OP_VIDEO_SET_V)")
+    _pytest 3600
+}
 
 # The checks that are not hooks (the hooks run in precommit): the release ancestry, the released Alembic
 # revisions, and the documentation site's types and build.

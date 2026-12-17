@@ -100,9 +100,7 @@ pf_inputs() {
     for name in "${INPUT_NAMES[@]}"; do
         [[ $name == OP_API_KEY ]] \
             && pf_fail "the inputs file sets OP_API_KEY: the round makes the owner key of each install itself (round_owner_key.py)"
-        local value
-        value=$(input_value "$name")
-        pf_input_paths "$name" "$value"
+        pf_input_paths "$name" "${INPUT_RAW[$name]:-}"
     done
     local tier need
     while IFS= read -r tier; do

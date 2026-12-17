@@ -204,8 +204,9 @@ __op_define() {
             return 0
         fi
         compose_args_run_up "$@" && compose_remove_leftovers "$project"
+        # -u OP_SECRETS_DIR: the install's secrets are its own ./secrets; compose reads the shell before any env file
         env -u COMPOSE_PROFILES -u COMPOSE_FILE -u COMPOSE_ENV_FILES -u OP_CROPWRIGHT_BIND_ADDRESS \
-            -u OP_CROPWRIGHT_IMAGE -u OP_CROPWRIGHT_PORT COMPOSE_PROJECT_NAME="$project" "${cmd[@]}"
+            -u OP_CROPWRIGHT_IMAGE -u OP_CROPWRIGHT_PORT -u OP_SECRETS_DIR COMPOSE_PROJECT_NAME="$project" "${cmd[@]}"
     }
 
     # load_compose_files_lib DIR -- source DIR/scripts/lib/compose_files.sh, the one compose file list

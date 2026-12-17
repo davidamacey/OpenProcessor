@@ -129,7 +129,10 @@ def parse_env_file(path: Path) -> tuple[list[str], dict[str, list[str]]]:
             raise ValueError(f'{path}: not a NAME=value line: {line}')
         if not match.group(2):
             continue
-        (base if current is None else sections[current]).append(line)
+        # NAME=value without the `export` the file may carry: host_inputs() and the writer's env file read NAME first
+        (base if current is None else sections[current]).append(
+            f'{match.group(1)}={match.group(2)}'
+        )
     return base, sections
 
 
@@ -197,8 +200,10 @@ def resolve(text: str, ctx: Context, values: dict[str, str]) -> str:
                 )
             return ctx.host[key]
         if key in values:
-            if key in ('models', 'sources') and not values[key]:
-                name = 'OP_PARITY_MODELS' if key == 'models' else 'OP_PARITY_SOURCES'
+            if key in ('models', 'sources', 'model_dir') and not ctx.host.get(
+                'OP_PARITY_SOURCES' if key == 'sources' else 'OP_PARITY_MODELS'
+            ):
+                name = 'OP_PARITY_SOURCES' if key == 'sources' else 'OP_PARITY_MODELS'
                 raise NotRunError(
                     f'missing input {name}: {HOST_INPUTS[name]} (section [{HOST_SECTION}] of {ctx.env_file})'
                 )
