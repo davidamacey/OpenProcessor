@@ -1,4 +1,5 @@
-"""A test serves the bound project's features without a database.
+"""A test serves the bound project's features without a database (``current_loaded``, and ``read_loaded`` for a caller that
+names the project and its session).
 
 The root conftest serves the defaults to every test that has no database (``_default_project_features``); a test that
 needs a flag on or off calls :func:`serve_features` with the fields it changes, and a second call adds to the first.
@@ -34,5 +35,9 @@ def serve_features(monkeypatch: pytest.MonkeyPatch, **fields: Any) -> ProjectFea
     async def current_loaded() -> project_features.Loaded:
         return project_features.Loaded(chosen, 1, stored=True)
 
+    async def read_loaded(_session: Any, _project_id: Any) -> project_features.Loaded:
+        return project_features.Loaded(chosen, 1, stored=True)
+
     monkeypatch.setattr(project_features, 'current_loaded', current_loaded)
+    monkeypatch.setattr(project_features, 'read_loaded', read_loaded)
     return chosen

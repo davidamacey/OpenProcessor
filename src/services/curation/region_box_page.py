@@ -266,10 +266,10 @@ async def rows_for_pairs(
             session, project_id, [uuid.UUID(c) for c in dict.fromkeys(c for c, _b, _k in parsed)]
         )
         records = await load_item_records(session, keys)
-    wire = {
-        w['crop_id']: w
-        for w in serialize_records(records, probe_floor=await project_features.probe_floor())
-    }
+        probe_floor = (
+            await project_features.read(session, project_id)
+        ).probe_actionable_min_confidence
+    wire = {w['crop_id']: w for w in serialize_records(records, probe_floor=probe_floor)}
     return [as_row(wire[c], box_id, **row_keys) for c, box_id, row_keys in parsed if c in wire]
 
 

@@ -38,6 +38,14 @@ pytestmark = pytest.mark.db
 
 LARGE = ('photos', 'photo_state', 'photo_machine_captions')
 PAGE = 200
+# A point read: ``photo_key`` is unique across projects (``photos`` primary key) and the table keeps a foreign-key
+# index on it beside the primary key, so the planner may read one caption by either index. A page must read the
+# project-leading primary key.
+BY_KEY = ('pk_photo_machine_captions', 'ix_photo_machine_captions_photo_key')
+
+
+def _reads_by_key(plan: str) -> bool:
+    return any(index in plan for index in BY_KEY)
 
 
 def _settings(conn: Any, project: uuid.UUID, library_json: str) -> None:
@@ -63,8 +71,15 @@ def planner(pg):
     ) as conn:
         project = make_project(conn, f'captions-{uuid.uuid4().hex[:8]}')
         library(conn, project)
-        neighbour(conn, photos=200_000)
+        other = neighbour(conn, photos=200_000)
         _states(conn, project)
+        # the neighbour's photos are captioned too: the project is a minority of the table, so a scan of the
+        # foreign-key index on photo_key alone would read other projects' captions to fill one page
+        conn.execute(
+            'INSERT INTO photo_machine_captions (project_id, photo_key, text, model_label) '
+            "SELECT project_id, photo_key, 'a cat', 'model' FROM photos WHERE project_id = %s",
+            (other,),
+        )
         conn.execute(
             'INSERT INTO photo_machine_captions (project_id, photo_key, text, model_label) '
             "SELECT project_id, photo_key, 'a dog', 'model' FROM photos WHERE project_id = %s "
@@ -116,14 +131,14 @@ def test_the_read_of_one_caption_reads_the_primary_key(planner: Any) -> None:
     conn, project = planner
     plan = plan_of_call(conn, lambda s: caption_of(s, project, 5), project=project)
 
-    assert 'pk_photo_machine_captions' in plan, plan
+    assert _reads_by_key(plan), plan
 
 
 def test_the_search_refresh_reads_the_caption_and_the_switch_by_their_keys(planner: Any) -> None:
     conn, project = planner
     plan = plan_of(conn, _REFRESH, {'keys': [5, 500, 50_000]}, project=project)
 
-    assert 'pk_photo_machine_captions' in plan, plan
+    assert _reads_by_key(plan), plan
     assert 'Seq Scan on photo_machine_captions' not in plan, plan
 
 

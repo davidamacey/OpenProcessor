@@ -13,6 +13,7 @@ from __future__ import annotations
 import contextlib
 import datetime as dt
 import importlib
+import sys
 import uuid
 from dataclasses import replace
 from typing import Any
@@ -408,6 +409,11 @@ def current() -> MemoryConfig:
     return _installed[-1]
 
 
+def installed() -> MemoryConfig | None:
+    """The running test's in-memory config, or ``None`` in a ``db`` test, which uses the database."""
+    return _installed[-1] if _installed else None
+
+
 @contextlib.asynccontextmanager
 async def _tx(reason: str = 'config store'):
     del reason
@@ -438,7 +444,9 @@ def install(monkeypatch: pytest.MonkeyPatch) -> MemoryConfig:
     ):
         importlib.import_module(f'src.services.config_store.{module}')
     memory = MemoryConfig()
-    _installed.append(memory)
+    # monkeypatch undoes this at teardown, so a later ``db`` test finds no in-memory config
+    # instead of the last offline test's.
+    monkeypatch.setattr(sys.modules[__name__], '_installed', [*_installed, memory])
     for name in _REPO_FUNCTIONS:
         monkeypatch.setattr(f'src.db.repos.config.{name}', getattr(memory, name))
     monkeypatch.setattr('src.db.repos.settings.get_state', memory.get_state)

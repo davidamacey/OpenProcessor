@@ -143,6 +143,7 @@ def _prepared(
             SimpleNamespace(
                 frame=1,
                 storage_key=key,
+                photo_size=(size[0], size[1]),
                 grid_key='grid.jpg',
                 thumbhash=b'th',
                 library=library or _library(boxes, dims[Target.FACE]),

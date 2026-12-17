@@ -67,8 +67,9 @@ def test_the_upgrade_adds_a_nullable_jsonb_column_and_changes_no_row(pg_own: PgD
     migrate.upgrade(pg_own.settings, super_user=pg_own.server.super_user)
 
     with psycopg.connect(pg_own.conninfo('super'), autocommit=True) as conn:
-        # the later revision of the video choice adds its own column after it, at the head this upgrade reaches
-        assert _columns(conn) == [*before, 'processing', 'video_processing']
+        # the later revisions add their own columns after it (the video choice, the features), at the head
+        # this upgrade reaches
+        assert _columns(conn) == [*before, 'processing', 'video_processing', 'features']
         column = conn.execute(
             'SELECT data_type, is_nullable, column_default FROM information_schema.columns '
             "WHERE table_name = 'project_settings' AND column_name = 'processing'"
@@ -94,8 +95,10 @@ def test_the_downgrade_drops_only_the_column(pg_own: PgDatabase) -> None:
         )
     _downgrade_to(pg_own, PREVIOUS)
     with psycopg.connect(pg_own.conninfo('super'), autocommit=True) as conn:
-        # 0077's column goes with it: it is a later revision of the same table
-        assert _columns(conn) == [c for c in full if c not in ('processing', 'video_processing')]
+        # the columns of later revisions of the same table (0077, 0104) go with it
+        assert _columns(conn) == [
+            c for c in full if c not in ('processing', 'video_processing', 'features')
+        ]
         assert conn.execute(
             'SELECT count(*) FROM project_settings WHERE project_id = %s', (project,)
         ).fetchone() == (1,)
