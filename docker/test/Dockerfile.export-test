@@ -16,12 +16,13 @@ SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 # The export image's user (uid 1000, root Dockerfile stage `base`); the round runs the tier as that uid.
 USER appuser
 
-COPY requirements-test.txt /tmp/requirements-test.txt
-
 # The runtime images carry no pip (root Dockerfile, stage `base`); ensurepip installs the bundled one for this
-# build and it is removed again at the end. The pytest family: pytest-cov reads --no-cov, pytest-timeout the
+# build and it is removed again at the end. The pin list is bind-mounted for this step only (BuildKit
+# `RUN --mount=type=bind`), so it never lands in a layer and needs no cleanup. The pytest family: pytest-cov reads --no-cov, pytest-timeout the
 # ini `timeout`, pytest-asyncio the async tests (pyproject.toml [tool.pytest.ini_options]).
-RUN --mount=type=cache,target=/home/appuser/.cache/pip,uid=1000 python -m ensurepip --user --default-pip \
+RUN --mount=type=cache,target=/home/appuser/.cache/pip,uid=1000 \
+    --mount=type=bind,source=requirements-test.txt,target=/tmp/requirements-test.txt \
+    python -m ensurepip --user --default-pip \
     && python -m pip freeze --user | LC_ALL=C sort > /tmp/image.freeze \
     && grep -v ' @ ' /tmp/image.freeze > /tmp/image.constraints \
     && grep -E '^(pytest|pytest-cov|pytest-timeout|pytest-asyncio|coverage\[toml\])==' /tmp/requirements-test.txt \
@@ -34,4 +35,4 @@ RUN --mount=type=cache,target=/home/appuser/.cache/pip,uid=1000 python -m ensure
     && { [ -z "$missing" ] || { echo "export image packages changed:" "$missing" >&2; exit 1; }; } \
     && python -m pytest --version \
     && python -m pip uninstall -y pip \
-    && rm -f /tmp/image.freeze /tmp/image.constraints /tmp/test.pins /tmp/test.freeze /tmp/requirements-test.txt
+    && rm -f /tmp/image.freeze /tmp/image.constraints /tmp/test.pins /tmp/test.freeze
