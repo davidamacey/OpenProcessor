@@ -109,8 +109,8 @@ def _world(conn: Any, project: uuid.UUID, run: uuid.UUID) -> list[str]:
     labelled = [wire[k] for k in keys[: NODES * PER_NODE + DIRECT]]
     conn.execute(
         'INSERT INTO assist_loop_reviews (run_id, item_id, queue, machine_source, machine_class_name, '
-        "shown_class_name, decision, served_at) SELECT %s, h, 'verify', 'propagated', 'car', 'car', "
-        "'skip', now() FROM unnest(%s::text[]) h",
+        "shown_class_name, decision, served_at, reviewer) SELECT %s, h, 'verify', 'propagated', 'car', 'car', "
+        "'skip', now(), 'api' FROM unnest(%s::text[]) h",
         (run, labelled[:DECIDED]),
     )
     conn.execute(
