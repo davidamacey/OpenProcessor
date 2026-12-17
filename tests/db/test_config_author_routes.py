@@ -78,6 +78,9 @@ class Save:
     wire: bool = True
     prepare: Callable[[pytest.MonkeyPatch], None] | None = None
     ok: int = 200
+    served_revision: bool = False
+    """The body's ``expected_revision`` is the one a ``GET`` of the path serves (a one-document kind that an
+    earlier test may have saved already)."""
 
 
 def _research(kind: str, path: str, body: dict[str, Any], *, deployment: bool = False) -> Save:
@@ -227,10 +230,10 @@ SAVES: dict[str, Save] = {
             'rights': None,
             'credit': None,
             'usage_terms': None,
-            'expected_revision': 0,
         },
         name=lambda _tag: 'default',
         wire=False,
+        served_revision=True,
     ),
 }
 
@@ -277,7 +280,13 @@ def _save(app: Any, case: Save, monkeypatch: pytest.MonkeyPatch) -> tuple[str, A
         case.prepare(monkeypatch)
     tag = f'a{uuid.uuid4().hex[:10]}'
     path = case.path.replace('{name}', tag)
-    response = TestClient(app).request(case.method, path, json=case.json(tag))
+    client = TestClient(app)
+    body = case.json(tag)
+    if case.served_revision:
+        served = client.get(path)
+        assert served.status_code == 200, f'{case.kind}: {served.status_code} {served.text}'
+        body['expected_revision'] = served.json()['revision']
+    response = client.request(case.method, path, json=body)
     assert response.status_code == case.ok, f'{case.kind}: {response.status_code} {response.text}'
     return case.name(tag), response.json()
 
@@ -322,7 +331,7 @@ def test_the_two_one_document_kinds_show_a_machine_save_after_a_person_s(
     assert _stored(pg, 'library_automation', RULE_ID) == [('system', None, 'system', None)]
 
     template = SAVES['export_template']
-    _save(app_as(world), template, monkeypatch)
+    _name, saved = _save(app_as(world), template, monkeypatch)
     again = TestClient(machine).put(
         template.path,
         json={
@@ -330,7 +339,7 @@ def test_the_two_one_document_kinds_show_a_machine_save_after_a_person_s(
             'rights': None,
             'credit': None,
             'usage_terms': None,
-            'expected_revision': 1,
+            'expected_revision': saved['revision'],
         },
     )
     assert again.status_code == 200, again.text
