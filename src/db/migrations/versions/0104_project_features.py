@@ -20,9 +20,7 @@ https://www.postgresql.org/docs/18/sql-altertable.html); Alembic "Operation Refe
 
 from __future__ import annotations
 
-import sqlalchemy as sa
 from alembic import op
-from sqlalchemy.dialects.postgresql import JSONB
 
 
 revision = '0104_project_features'
@@ -32,7 +30,8 @@ depends_on = None
 
 
 def upgrade() -> None:
-    op.add_column('project_settings', sa.Column('features', JSONB(), nullable=True))
+    # the installed-database catch-up replays a revision over a database already at head
+    op.execute('ALTER TABLE project_settings ADD COLUMN IF NOT EXISTS features jsonb NULL')
 
 
 def downgrade() -> None:
