@@ -54,7 +54,7 @@ RUN echo "${VCHORD_SHA256}  /tmp/vchord.deb" | sha256sum -c - \
     && test -f /out/usr/lib/postgresql/18/lib/vchord.so \
     && test -f /out/usr/share/postgresql/18/extension/vchord.control
 
-FROM golang:1.26-alpine@sha256:ecb67f987aa1a57794c91d19ade7ae0209f2f0f5496aaef9e6ae85ddf92d02ab AS gosu
+FROM golang:1.26.12-alpine@sha256:d34389256c71ba781b9caf896befc399bc5327885fe91de8d3edf449a6c04b2c AS gosu
 ARG GOSU_VERSION=1.20
 ARG GOSU_SHA256=207a2045e890d3ca3326027c5f585733085960b401a49dbc00e3bb628c054cf8
 SHELL ["/bin/ash", "-o", "pipefail", "-c"]
