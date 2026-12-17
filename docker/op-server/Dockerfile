@@ -46,6 +46,12 @@ COPY --from=contracts_json maintenance_file.json /repo/contracts/json/maintenanc
 # several checkouts reused newer artifacts in an older one (unresolved import op_media::motion_photo).
 # The target cache id therefore carries CARGO_CACHE_SCOPE, one value per build line (compose build.args,
 # the bake sets it to the integration branch); two checkouts never share it. sharing=locked: one build at a time.
+# libraw_sys (op_media reads a camera RAW's develop size, engine/crates/op_media/src/raw_size.rs) compiles the
+# vendored LibRaw C++ sources with cc-rs, which needs a C++ compiler; the slim Rust image ships only the C one.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends g++ \
+    && rm -rf /var/lib/apt/lists/*
+
 ARG CARGO_CACHE_SCOPE=default
 RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
     --mount=type=cache,id=cargo-target-${CARGO_CACHE_SCOPE}-op-server,target=/repo/engine/target,sharing=locked \

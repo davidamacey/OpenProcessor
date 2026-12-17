@@ -657,6 +657,12 @@ COPY --from=contracts_json quicktime_time_rules.json /repo/contracts/json/quickt
 # hadolint ignore=DL3022
 COPY --from=contracts_json maintenance_file.json /repo/contracts/json/maintenance_file.json
 # The cache mounts as in op-print-build above: the registry, and a target dir per build line (CARGO_CACHE_SCOPE).
+# libraw_sys (op_media reads a camera RAW's develop size, engine/crates/op_media/src/raw_size.rs) compiles the
+# vendored LibRaw C++ sources with cc-rs, which needs a C++ compiler; the slim Rust image ships only the C one.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends g++ \
+    && rm -rf /var/lib/apt/lists/*
+
 ARG CARGO_CACHE_SCOPE=default
 RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
     --mount=type=cache,id=cargo-target-${CARGO_CACHE_SCOPE}-op-server-api,target=/repo/engine/target,sharing=locked \
