@@ -39,7 +39,17 @@ _stack_up() {
     local gpu_env=''
     [[ -n $gpu ]] && gpu_env="export OP_TEST_GPU_ID=$gpu OP_TEST_MODELS=$(printf '%q' "$(input_value OP_TRT_TEST_MODELS)");"
     register_down "$name" "$(_stack_down_text "$name" "$base" "$overlays")"
-    step_sh up 5400 "set -e; $(_stack_exports "$name" "$base" "$overlays"); $gpu_env rm -rf \"\$VERIFY_DATA_DIR\"; mkdir -p \"\$VERIFY_DATA_DIR\"; $_stack_args; docker compose -p $name \"\${F[@]}\" up -d --no-build --wait --wait-timeout 1800 $services${after:+; $after}"
+    step_sh up 5400 "set -e; $(_stack_exports "$name" "$base" "$overlays"); $gpu_env rm -rf \"\$VERIFY_DATA_DIR\"; mkdir -p \"\$VERIFY_DATA_DIR\"; $_stack_args; $(_stack_up_text "$name" "$services")${after:+; $after}"
+}
+
+# `up --wait` of the stack; when it fails, the state of every container (`ps -a`, with the exit codes) and the last
+# lines of the logs of the services it was asked for (all of them when none was named) are printed before the step
+# fails, so the log of the step names the service that did not come up.
+_stack_up_text() {
+    local name=$1 services=$2
+    printf 'docker compose -p %s "${F[@]}" up -d --no-build --wait --wait-timeout 1800 %s || { rc=$?; ' "$name" "$services"
+    printf 'echo "== up failed (rc=$rc): containers"; docker compose -p %s "${F[@]}" ps -a; ' "$name"
+    printf 'echo "== up failed: logs (last 100 lines per service)"; docker compose -p %s "${F[@]}" logs --no-color --tail 100 %s; exit $rc; }' "$name" "$services"
 }
 
 _stack_down_text() {
@@ -232,9 +242,15 @@ SCALE_PG_PORT=${SCALE_PG_PORT:-14790}
 DB_SCALE_BOUND_S=33000
 
 # The postgres of the stack is answered, and its migrations have run to the end, before the gate starts.
+# `up --wait` waits for the named services to be running or healthy, so only the long-running postgres is waited for
+# (verify-data-init runs first: postgres depends on it with `service_completed_successfully`). db-migrate is a
+# one-shot service that exits 0 and has no dependent in this selection, so `--wait` reported its exit as a failure
+# ("container ... exited (0)", rc=1, round of 17 Dec 2026). It runs after postgres with `--exit-code-from`, which
+# attaches to it, prints its log and returns its exit code
+# (https://docs.docker.com/reference/cli/docker/compose/up/; the `--wait` rule is in the same page).
 _scale_up() {
-    _stack_up "$SCALE_STACK" "$SCALE_PG_PORT" "$SCALE_OVERLAY" '' 'verify-data-init postgres db-migrate' \
-        '[[ $(docker compose -p '"$SCALE_STACK"' "${F[@]}" ps -a --format "{{.ExitCode}}" db-migrate) == 0 ]]'
+    _stack_up "$SCALE_STACK" "$SCALE_PG_PORT" "$SCALE_OVERLAY" '' 'postgres' \
+        'docker compose -p '"$SCALE_STACK"' "${F[@]}" up --no-build --exit-code-from db-migrate db-migrate'
 }
 _scale_down() { _stack_down "$SCALE_STACK" "$SCALE_PG_PORT" "$SCALE_OVERLAY"; }
 
