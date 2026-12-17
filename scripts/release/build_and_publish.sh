@@ -128,7 +128,8 @@ Usage: build_and_publish.sh (--dry-run|--push|--third-party-only) [--only svc1,s
   --report-dir DIR    also write a CRITICAL,HIGH Trivy JSON report per image (never gates)
 
 A build of every image (no --only) also checks each image's size against scripts/release/image_budgets.tsv
-(scripts/release/image_footprint.py --budgets) and fails with exit 1 when an image has regrown past its bar.
+(scripts/release/image_footprint.py --budgets) and reports an image that has grown past its bar; it never stops
+the build (owner, 17 Dec 2026: sizes are cleaned up after the release, as long as no unneeded package goes in).
 EOF
 }
 
@@ -604,11 +605,11 @@ check_size_budgets() {
     log "checking image sizes against $BUDGETS_FILE"
     python3 "$SCRIPT_DIR/image_footprint.py" --docker-bin "$DOCKER_BIN" --budgets "$BUDGETS_FILE" "${refs[@]}" >&2 \
         || {
-            err "an image is over its size budget (or could not be measured); nothing will be pushed"; return 1
+            warn "an image is over its size budget (or could not be measured); reported, the build goes on"; return 0
         }
     ok "image sizes within budget"
 }
-[[ -z "$ONLY" ]] && { check_size_budgets || exit "$EXIT_GATE"; }
+[[ -z "$ONLY" ]] && check_size_budgets
 
 for svc in "${SERVICES[@]}"; do
     scan_image "$svc" "${BUILT_TAGS[$svc]}" || FAILED=true

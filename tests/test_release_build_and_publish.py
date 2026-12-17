@@ -817,14 +817,15 @@ def test_usage_names_the_size_budget_check(sandbox: Path, fake_bin: Path) -> Non
     assert 'image_budgets.tsv' in result.stderr
 
 
-def test_a_full_build_fails_when_an_image_regrew_past_its_budget(
+def test_a_full_build_reports_an_image_past_its_budget_and_goes_on(
     sandbox: Path, fake_bin: Path, tmp_path: Path
 ) -> None:
     budgets = tmp_path / 'tight.tsv'
     budgets.write_text('api\t-\t999\n')
     result = _run(sandbox, fake_bin, ['--dry-run'], {'IMAGE_BUDGETS_FILE': str(budgets)})
-    assert result.returncode == 1
+    assert result.returncode == 0, result.stderr
     assert 'OVER BUDGET api' in result.stderr
+    assert 'reported, the build goes on' in result.stderr
 
 
 def test_a_full_build_within_the_shipped_budgets_passes(sandbox: Path, fake_bin: Path) -> None:

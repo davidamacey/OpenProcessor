@@ -68,7 +68,7 @@ pf_tools() {
     pf_tool ssh ios-unit-ui ios-screens ios-device android-unit-core-device android-screens
     if pf_tier_selected_any acceptance-upgrade py-differential; then
         pf_tool gh acceptance-upgrade py-differential
-        gh auth status > /dev/null 2>&1 || pf_fail "gh is not signed in (the 0.7.0 release is downloaded with it)"
+        gh auth status --active > /dev/null 2>&1 || pf_fail "gh is not signed in (the 0.7.0 release is downloaded with it)"
     fi
 }
 
