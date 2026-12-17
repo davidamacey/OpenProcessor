@@ -48,7 +48,6 @@ POLICY = {
         'mode': 'all',
         'classes': [],
     },
-    'clustering': {'automatic': True},
     'revision': 4,
 }
 
@@ -145,18 +144,20 @@ def test_load_edit_preview_and_save_behind_a_confirm(stub, page, app_url):
     assert body['embedding']['mode'] == 'selected'
 
 
-def test_detection_only_mode_and_clustering_off_are_saved(stub, page, app_url):
+def test_the_embedding_choice_has_the_two_served_modes_and_the_policy_no_clustering(
+    stub, page, app_url
+):
+    # The lazy and none modes and the clustering switch were retired with the processing choice
+    # (001d7a68fb): the form offers two modes and the saved body carries no clustering part.
     _stub_policy(stub, lambda _req, _m: {**POLICY, 'revision': 5, 'unknown_names': []})
     page.goto(f'{app_url}/p/default/settings/ingest-policy')
     page.get_by_test_id('ingest-policy-form').wait_for(timeout=ACTION_TIMEOUT_MS)
-    automatic = page.get_by_test_id('policy-clustering-automatic')
-    expect(automatic).to_be_checked()
+    expect(page.get_by_test_id('policy-mode').locator('option')).to_have_text(
+        ['Every detection', 'Only detections that match']
+    )
+    expect(page.get_by_test_id('policy-clustering-automatic')).to_have_count(0)
 
-    page.get_by_test_id('policy-mode').select_option('none')
-    expect(page.get_by_test_id('ingest-policy-form')).to_contain_text('Detection only')
-    automatic.uncheck()
-    shot(page, 'ingest-policy-detection-only', widths=(1600, 430))
-
+    page.get_by_test_id('policy-mode').select_option('selected')
     page.get_by_test_id('policy-save').click()
     page.get_by_role('dialog').get_by_role('button', name='Save policy').click()
     expect(page.get_by_test_id('policy-save')).to_be_disabled(
@@ -165,8 +166,8 @@ def test_detection_only_mode_and_clustering_off_are_saved(stub, page, app_url):
     puts = [c for c in stub.calls if c[0] == 'PUT']
     assert len(puts) == 1
     body = puts[0][2]
-    assert body['embedding']['mode'] == 'none'
-    assert body['clustering'] == {'automatic': False}
+    assert body['embedding']['mode'] == 'selected'
+    assert 'clustering' not in body
 
 
 def test_a_409_offers_reload_and_keep_my_edits(stub, page, app_url):
@@ -184,7 +185,7 @@ def test_a_409_offers_reload_and_keep_my_edits(stub, page, app_url):
     )
     page.goto(f'{app_url}/p/default/settings/ingest-policy')
     page.get_by_test_id('ingest-policy-form').wait_for(timeout=ACTION_TIMEOUT_MS)
-    page.get_by_test_id('policy-mode').select_option('lazy')
+    page.get_by_test_id('policy-mode').select_option('selected')
     page.get_by_test_id('policy-save').click()
     page.get_by_role('dialog').get_by_role('button', name='Save policy').click()
     conflict = page.get_by_test_id('policy-conflict')
