@@ -6,7 +6,7 @@ from __future__ import annotations
 import pytest
 from collections_stub import PORTUGAL_ID, serve_collections, serve_duplicates
 from harness.constants import ACTION_TIMEOUT_MS
-from held_reads import HeldReads
+from held_library_reads import HeldReads
 from playwright.sync_api import expect
 from stub_data import LIBRARY_URL, serve_library
 from stub_places_search import hold, serve_search
