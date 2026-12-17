@@ -174,7 +174,7 @@ _STAGE_PARENTS = {
     'export': 'ml-base',
     'ml': 'ml-base',
     'ffmpeg-base': '${FFMPEG_BASE_IMAGE}',
-    'restic-fetch': 'builder',
+    'restic-build': 'golang',
     'builder-trainer': 'builder-ml',
     'trainer': 'ml-base',
     'builder-render': 'builder-ml',
@@ -220,7 +220,7 @@ def test_root_dockerfile_stage_graph() -> None:
         for name, stage in _named_stages().items()
     }
     parents = {
-        n: p.split(':', 1)[0] if p.startswith(('python:', 'rust:')) else p
+        n: p.split(':', 1)[0] if p.startswith(('python:', 'rust:', 'golang:')) else p
         for n, p in parents.items()
     }
     assert parents == _STAGE_PARENTS
@@ -887,20 +887,26 @@ def test_api_target_carries_the_one_ffmpeg_binary_its_licence_and_the_cuda_cache
 
 def test_api_target_carries_the_checksum_pinned_restic_binary() -> None:
     """restic is a separate program run as a child process by src/clients/restic.py: the release
-    asset is fetched with ADD --checksum (a differing byte fails the build; the SHA256SUMS line of
-    the pinned version), and only the api image copies the one binary."""
+    source tarball of the tag is fetched with ADD --checksum (a differing byte fails the build), restic
+    is built from it on a pinned Go image with golang.org/x/net raised, and only the api image copies
+    the one binary."""
     stages = _named_stages()
-    assert stages['restic-fetch'][0][1].split()[:3] == ['builder', 'AS', 'restic-fetch']
+    assert re.fullmatch(
+        r'golang:1\.27\.\d+-alpine@sha256:[0-9a-f]{64} AS restic-build',
+        stages['restic-build'][0][1],
+    )
     text = (REPO_ROOT / 'Dockerfile').read_text(encoding='utf-8').replace('\\\n', ' ')
-    fetch = text.split('AS restic-fetch', 1)[1].split('AS builder-trainer', 1)[0]
+    fetch = text.split('AS restic-build', 1)[1].split('AS builder-trainer', 1)[0]
     assert 'ARG RESTIC_VERSION=0.20.0' in fetch
     assert re.search(
-        r'--checksum=sha256:[0-9a-f]{64}\s+https://github\.com/restic/restic/releases/download/'
-        r'v\$\{RESTIC_VERSION\}/restic_\$\{RESTIC_VERSION\}_linux_amd64\.bz2',
+        r'--checksum=sha256:[0-9a-f]{64}\s+https://github\.com/restic/restic/archive/refs/tags/'
+        r'v\$\{RESTIC_VERSION\}\.tar\.gz',
         fetch,
     )
+    assert 'go get golang.org/x/net@v0.64.0' in fetch
+    assert 'go run build.go' in fetch
     copies = {
-        t: [r for k, r in stages[t] if k == 'COPY' and '--from=restic-fetch' in r] for t in _TARGETS
+        t: [r for k, r in stages[t] if k == 'COPY' and '--from=restic-build' in r] for t in _TARGETS
     }
     assert [r for r in copies['api'] if r.endswith('/out/restic /usr/local/bin/restic')]
     assert not [r for t in _TARGETS if t != 'api' for r in copies[t]]
@@ -1235,9 +1241,9 @@ def test_the_export_preflight_checks_that_mobileclip_imports() -> None:
 # own .sha256 files (https://github.com/just-containers/s6-overlay/releases/tag/v3.2.3.2), compared again
 # when they were written here.
 _PINNED_DOWNLOADS = {
-    'restic_${RESTIC_VERSION}_linux_amd64.bz2': (
-        'restic-fetch',
-        '0ccd9fa7885074a24603b051e01bf9bd8b5e45d6a1791e9d9887e9e9372107f7',
+    'v${RESTIC_VERSION}.tar.gz': (
+        'restic-build',
+        '7def5bbe05e62640f7b030b865b6f304701fd876f7836f5a6a603b56e1f4e30a',
     ),
     's6-overlay-noarch.tar.xz': (
         's6-fetch',

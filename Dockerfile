@@ -13,12 +13,12 @@
 #              PE and OpenCLIP packages), ModelOpt for the DeepStream video tier only, and the
 #              model-repo seed. `openprocessor models install` and `export` run in it.
 #
-#   base ------------------------------> runtime-base --+--> api (+ ffmpeg-base and restic-fetch binaries, + op-print)
+#   base ------------------------------> runtime-base --+--> api (+ ffmpeg-base and restic-build binaries, + op-print)
 #   builder (runtime set, freeze)                        \--> ml-base (+ /delta/ml, one layer)
 #     \-> builder-ml (requirements-ml.txt) -> /delta/ml
 #            +-> builder-export -> /delta/export                 +--> ml     (+ builder-eval delta)
 #            +-> builder-eval   -> /delta/eval                   +--> export (+ builder-export delta)
-#     \-> restic-fetch (pinned release binary, never an image); ffmpeg-base (the pinned FROM-scratch ffmpeg image)
+#     \-> restic-build (restic built from its pinned source tarball, never an image); ffmpeg-base (the pinned FROM-scratch ffmpeg image)
 #   op-print-build (the Rust image, never an image itself) --> its binary and assets go into api
 #   op-server-build (the Rust image) --> op-server goes into api;  s6-fetch (pinned release tarballs) --> s6-overlay goes into api
 #
@@ -392,21 +392,32 @@ LABEL org.opencontainers.image.revision=${OP_BUILD_SHA}
 FROM ${FFMPEG_BASE_IMAGE} AS ffmpeg-base
 
 # -----------------------------------------------------------------------------
-# restic-fetch: the pinned restic release binary (never reaches an image by itself)
+# restic-build: restic built from its pinned source tarball (never reaches an image by itself)
 # -----------------------------------------------------------------------------
 # restic 0.20.0 (BSD-2-Clause), the backup engine src/clients/restic.py runs as a child process:
 # https://github.com/restic/restic/releases/tag/v0.20.0
-# The release asset is one bzip2-compressed static binary; the checksum is its line of the
-# release's SHA256SUMS. ADD --checksum fails the build when a byte differs
-# (https://docs.docker.com/reference/dockerfile/#add---checksum) and ADD does not unpack a remote
-# file that is not a tar, so Python's bz2 unpacks it.
-FROM builder AS restic-fetch
+# restic has no release newer than 0.20.0, and its official binary is built with Go 1.27.4 and
+# golang.org/x/net 0.62.0, whose fixable HIGH CVEs fail the release CVE gate. This stage builds the same
+# release from the source tarball of the tag (ADD --checksum fails the build when a byte differs:
+# https://docs.docker.com/reference/dockerfile/#add---checksum) on a current Go toolchain with
+# golang.org/x/net raised to v0.64.0 (`go get` + `go mod tidy`; restic's own code is unmodified). The build is
+# restic's documented one (`go run build.go`, doc/020_installation.rst "From Source": -trimpath, CGO off, version
+# from the tarball's VERSION file), so `restic version` still reports 0.20.0.
+FROM golang:1.27.5-alpine@sha256:5f45016684b61f62471a0fb44e9f5db16a4583df2cd2897c8e601123415c124d AS restic-build
 
 ARG RESTIC_VERSION=0.20.0
-ADD --checksum=sha256:0ccd9fa7885074a24603b051e01bf9bd8b5e45d6a1791e9d9887e9e9372107f7 \
-    https://github.com/restic/restic/releases/download/v${RESTIC_VERSION}/restic_${RESTIC_VERSION}_linux_amd64.bz2 \
-    /tmp/restic.bz2
-RUN python -I -c "import bz2, pathlib; pathlib.Path('/out').mkdir(); pathlib.Path('/out/restic').write_bytes(bz2.decompress(pathlib.Path('/tmp/restic.bz2').read_bytes()))" \
+SHELL ["/bin/ash", "-o", "pipefail", "-c"]
+ENV CGO_ENABLED=0 GOTOOLCHAIN=local
+WORKDIR /src
+ADD --checksum=sha256:7def5bbe05e62640f7b030b865b6f304701fd876f7836f5a6a603b56e1f4e30a \
+    https://github.com/restic/restic/archive/refs/tags/v${RESTIC_VERSION}.tar.gz \
+    /tmp/restic.tar.gz
+# DL3062 reads `go run build.go` as an unpinned package; it is the local build.go of the checksum-pinned tarball.
+# hadolint ignore=DL3062
+RUN tar -xzf /tmp/restic.tar.gz --strip-components=1 \
+    && go get golang.org/x/net@v0.64.0 \
+    && go mod tidy \
+    && go run build.go -o /out/restic \
     && chmod 0755 /out/restic \
     && /out/restic version > /tmp/restic.version \
     && grep -q "^restic ${RESTIC_VERSION} " /tmp/restic.version
@@ -704,7 +715,7 @@ RUN apt-get update \
 FROM runtime-base AS api
 
 # restic (BSD-2-Clause), the backup engine; root-owned, mode 0755, started only by src/clients/restic.py.
-COPY --from=restic-fetch --chown=root:root --chmod=0755 /out/restic /usr/local/bin/restic
+COPY --from=restic-build --chown=root:root --chmod=0755 /out/restic /usr/local/bin/restic
 # ffmpeg (GPL-3.0) is a separate program in this image, run as a child process by the media workers and
 # never linked: the Python code binds no ffmpeg library. GPL-3.0 section 6: the licence text is shipped at
 # /usr/share/doc/media/ and the source is the tag named in the labels. ffprobe, from the same build, is run
