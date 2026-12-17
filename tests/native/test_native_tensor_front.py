@@ -115,7 +115,8 @@ async def test_the_api_text_backend_gets_its_embeddings_through_the_engine(clien
          {'name': 'text_tokens', 'model': PE, 'want': '[-1, -1]', 'got': '[5]'}),
         (PE, ids(1, 5).astype(np.int32), 'INT32', 'tensor_datatype',
          {'name': 'text_tokens', 'want': 'INT64', 'got': 'INT32'}),
-        (PE, ids(33, 2), 'INT64', 'tensor_batch_size', {'model': PE, 'max': '32'}),
+        (PE, ids(MODELS[PE]['max_batch_size'] + 1, 2), 'INT64', 'tensor_batch_size',
+         {'model': PE, 'max': str(MODELS[PE]['max_batch_size'])}),
     ],
 )  # fmt: skip
 async def test_a_wrong_tensor_is_invalid_argument_with_the_contracts_text(
