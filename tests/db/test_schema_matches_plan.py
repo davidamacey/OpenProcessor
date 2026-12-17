@@ -77,6 +77,7 @@ PARTIAL_INDEXES = {
     'ix_jobs_live', 'ix_jobs_queued', 'ix_jobs_interrupted', 'ix_events_cursor_global',
     'ix_dataset_import_images_pending', 'ix_ingest_source_files_pending', 'uq_holdout_current',
     'uq_promotions_live', 'uq_upgrade_step_done', 'ix_ingest_source_files_failed',
+    'ix_calendar_events_described',  # 0100: the entries that hold a description
 }  # fmt: skip
 
 PLAIN_INDEXES = {
