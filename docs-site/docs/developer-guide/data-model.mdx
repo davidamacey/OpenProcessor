@@ -93,7 +93,7 @@ must be live; the system binds any scope). Application code reaches rows only th
 1. Edit the model in `src/db/models/` and add a revision `src/db/migrations/versions/00NN_<name>.py`
    after the current head. A revision listed in `src/db/migrations/released_revisions.txt` is never
    edited (the file carries a checksum per revision, `scripts/db/released_revisions.py`). It lists exactly the
-   latest release's head and its ancestors (`RELEASES` in that script; v0.7.0 ends at `0070_transcript_link_key`),
+   latest release's head and its ancestors (`RELEASES` in that script),
    and a release's revision numbers are never reused: an unreleased revision that collides moves up past them.
 2. A new table with `project_id` gets its row-level-security policy in the same revision, and the grants
    are re-applied by `apply_grants` (`src/db/roles.py`).

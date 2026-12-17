@@ -1,8 +1,6 @@
 # Plan 24: repo quality for 0.8.0 (database queries, dead code and baselines, whole-repo hooks, docs for users and developers, the little details)
 
-Status: **Q1, Q2a, Q2b, Q2c, Q7, Q10 and Q11 merged; the cleanup lanes Q2d, Q3a to Q3d, Q4, Q5 and Q6 (with the
-coordinator's `v8-guard-reds`) running now as wave 0, on the owner's direction that the repo is cleaned first; the rest
-is plan only.** Written 14 Dec 2026 on `int/v080` at `7df2d2306e` from the
+Status: **built and merged on `int/v080`; Q9 (release notes, changelogs, version, vision page, status headers) is the close-out of this release.** Written 14 Dec 2026 on `int/v080` at `7df2d2306e` from the
 owner's additions of 14 Dec 2026 to the last round of 0.8.0; revised the same day after an independent review (Q1's
 staged-diff hooks, Q2d's helper gaps, wave placement for disjoint files, LD2's export-image constraint, LD6 for #498),
 and again from the owner's answers and directions of 14 Dec 2026 (the cleanup first as wave 0, Q8 split, OQ9's per-plan

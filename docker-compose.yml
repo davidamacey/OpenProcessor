@@ -107,7 +107,7 @@ x-media-env: &media-env
   OP_MEDIA_CACHE_MAX_GB: ${OP_MEDIA_CACHE_MAX_GB:-50}
 
 x-media-worker: &media-worker
-  image: ${OP_API_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor:${OP_IMAGE_TAG:-0.7.0}}
+  image: ${OP_API_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor:${OP_IMAGE_TAG:-0.8.0}}
   logging: *default-logging
   security_opt:
     - no-new-privileges:true
@@ -149,7 +149,7 @@ services:
   # and the embedding family OP_CORE_ENCODER does not name; that family loads on demand
   # (src/clients/model_residency.py).
   frame-engine:
-    image: ${OP_FRAME_ENGINE_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor-frame-engine:${OP_IMAGE_TAG:-0.7.0}}
+    image: ${OP_FRAME_ENGINE_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor-frame-engine:${OP_IMAGE_TAG:-0.8.0}}
     logging: *default-logging
     # Docker's own back-off (100 ms doubling to 1 minute, reset after 10 s up) is too quick for a start that
     # fails every time; the engine waits 10 s doubling to 5 minutes itself and says why in /ready
@@ -330,7 +330,7 @@ services:
   # published: only the front is.
   api:
     init: true
-    image: ${OP_SERVER_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor-server:${OP_IMAGE_TAG:-0.7.0}}
+    image: ${OP_SERVER_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor-server:${OP_IMAGE_TAG:-0.8.0}}
     logging: *default-logging
     restart: always
     # uvicorn gave in-flight requests 30 s after SIGTERM; the front gives them the same, and
@@ -429,7 +429,7 @@ services:
   # on port 4613 of the compose network; it publishes no port.
   api-py:
     init: true
-    image: ${OP_API_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor:${OP_IMAGE_TAG:-0.7.0}}
+    image: ${OP_API_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor:${OP_IMAGE_TAG:-0.8.0}}
     logging: *default-logging
     restart: always
     # uvicorn drains in-flight requests for --timeout-graceful-shutdown=30 s after SIGTERM; compose's
@@ -733,7 +733,7 @@ services:
     # fail here (an extension that needs `shared_preload_libraries` does not load without it).
     # Built from docker/postgres (the pinned pgvector image plus VectorChord, the vector index of every
     # embedding space); published with the release images (images.lock key `postgres`).
-    image: &postgres_image ${OP_POSTGRES_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor-postgres:${OP_IMAGE_TAG:-0.7.0}}
+    image: &postgres_image ${OP_POSTGRES_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor-postgres:${OP_IMAGE_TAG:-0.8.0}}
     logging: *default-logging
     security_opt:
       - no-new-privileges:true
@@ -878,7 +878,7 @@ services:
   # https://docs.docker.com/reference/compose-file/services/#depends_on
   volumes-init:
     init: true
-    image: ${OP_API_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor:${OP_IMAGE_TAG:-0.7.0}}
+    image: ${OP_API_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor:${OP_IMAGE_TAG:-0.8.0}}
     logging: *default-logging
     security_opt:
       - no-new-privileges:true
@@ -899,7 +899,7 @@ services:
   # One-shot: Alembic. Every other Python service waits on it (completed).
   db-migrate:
     init: true
-    image: ${OP_API_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor:${OP_IMAGE_TAG:-0.7.0}}
+    image: ${OP_API_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor:${OP_IMAGE_TAG:-0.8.0}}
     logging: *default-logging
     security_opt:
       - no-new-privileges:true
@@ -959,7 +959,7 @@ services:
   # outlasts the 30 s soft shutdown.
   jobs-worker:
     init: true
-    image: ${OP_API_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor:${OP_IMAGE_TAG:-0.7.0}}
+    image: ${OP_API_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor:${OP_IMAGE_TAG:-0.8.0}}
     logging: *default-logging
     security_opt:
       - no-new-privileges:true
@@ -1050,7 +1050,7 @@ services:
   # the kind declares no writes_store).
   phone-ingest-worker:
     init: true
-    image: ${OP_API_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor:${OP_IMAGE_TAG:-0.7.0}}
+    image: ${OP_API_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor:${OP_IMAGE_TAG:-0.8.0}}
     logging: *default-logging
     security_opt:
       - no-new-privileges:true
@@ -1123,7 +1123,7 @@ services:
   # worker, so bulk jobs on the `jobs` queue cannot hold every slot in front of them.
   interactive-worker:
     init: true
-    image: ${OP_API_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor:${OP_IMAGE_TAG:-0.7.0}}
+    image: ${OP_API_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor:${OP_IMAGE_TAG:-0.8.0}}
     logging: *default-logging
     security_opt:
       - no-new-privileges:true
@@ -1193,7 +1193,7 @@ services:
 
   periodic-worker:
     init: true
-    image: ${OP_API_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor:${OP_IMAGE_TAG:-0.7.0}}
+    image: ${OP_API_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor:${OP_IMAGE_TAG:-0.8.0}}
     logging: *default-logging
     security_opt:
       - no-new-privileges:true
@@ -1298,7 +1298,7 @@ services:
   # The backup folder must be writable by the image's user: `./openprocessor backup init` makes it.
   backup-worker:
     init: true
-    image: ${OP_API_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor:${OP_IMAGE_TAG:-0.7.0}}
+    image: ${OP_API_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor:${OP_IMAGE_TAG:-0.8.0}}
     logging: *default-logging
     security_opt:
       - no-new-privileges:true
@@ -1465,7 +1465,7 @@ services:
 
   open-vocab-worker:
     init: true
-    image: ${OP_API_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor:${OP_IMAGE_TAG:-0.7.0}}
+    image: ${OP_API_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor:${OP_IMAGE_TAG:-0.8.0}}
     logging: *default-logging
     security_opt:
       - no-new-privileges:true
@@ -1531,7 +1531,7 @@ services:
   # Research clustering (profile curation): CPU only in 0.7.0; a fresh child per run releases memory.
   cluster-worker:
     init: true
-    image: ${OP_API_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor:${OP_IMAGE_TAG:-0.7.0}}
+    image: ${OP_API_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor:${OP_IMAGE_TAG:-0.8.0}}
     logging: *default-logging
     security_opt:
       - no-new-privileges:true
@@ -1598,7 +1598,7 @@ services:
   # CPU only, a fresh child per job releases memory.
   library-worker:
     init: true
-    image: ${OP_API_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor:${OP_IMAGE_TAG:-0.7.0}}
+    image: ${OP_API_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor:${OP_IMAGE_TAG:-0.8.0}}
     logging: *default-logging
     security_opt:
       - no-new-privileges:true
@@ -1686,7 +1686,7 @@ services:
   # leaves two for the scans of the others.
   library-scan-worker:
     init: true
-    image: ${OP_API_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor:${OP_IMAGE_TAG:-0.7.0}}
+    image: ${OP_API_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor:${OP_IMAGE_TAG:-0.8.0}}
     logging: *default-logging
     security_opt:
       - no-new-privileges:true
@@ -1874,7 +1874,7 @@ services:
   # that the media workers' anchor leaves out, and the store read-write for the stills it keeps.
   media-analyse-worker:
     init: true
-    image: ${OP_API_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor:${OP_IMAGE_TAG:-0.7.0}}
+    image: ${OP_API_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor:${OP_IMAGE_TAG:-0.8.0}}
     logging: *default-logging
     security_opt:
       - no-new-privileges:true
@@ -1950,7 +1950,7 @@ services:
   library-render:
     init: true
     <<: *media-worker
-    image: ${OP_LIBRARY_RENDER_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor-library-render:${OP_IMAGE_TAG:-0.7.0}}
+    image: ${OP_LIBRARY_RENDER_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor-library-render:${OP_IMAGE_TAG:-0.8.0}}
     profiles:
       - render
     command: celery -A src.tasks.app worker -Q media_render -c 1 --max-tasks-per-child=20 --hostname media_render@%h -E
@@ -1983,7 +1983,7 @@ services:
 
   jobs-beat:
     init: true
-    image: ${OP_API_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor:${OP_IMAGE_TAG:-0.7.0}}
+    image: ${OP_API_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor:${OP_IMAGE_TAG:-0.8.0}}
     logging: *default-logging
     security_opt:
       - no-new-privileges:true
@@ -2044,7 +2044,7 @@ services:
 
   flower:
     init: true
-    image: ${OP_API_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor:${OP_IMAGE_TAG:-0.7.0}}
+    image: ${OP_API_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor:${OP_IMAGE_TAG:-0.8.0}}
     logging: *default-logging
     security_opt:
       - no-new-privileges:true
@@ -2091,7 +2091,7 @@ services:
   # ===================================================================
   model-export:
     init: true
-    image: ${OP_EXPORT_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor-export:${OP_IMAGE_TAG:-0.7.0}}
+    image: ${OP_EXPORT_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor-export:${OP_IMAGE_TAG:-0.8.0}}
     logging: *default-logging
     profiles:
       - setup
@@ -2135,7 +2135,7 @@ services:
   # ===================================================================
   engine-build:
     init: true
-    image: ${OP_EXPORT_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor-export:${OP_IMAGE_TAG:-0.7.0}}
+    image: ${OP_EXPORT_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor-export:${OP_IMAGE_TAG:-0.8.0}}
     logging: *default-logging
     profiles:
       - setup
@@ -2172,7 +2172,7 @@ services:
   # ===================================================================
   model-export-worker:
     init: true
-    image: ${OP_EXPORT_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor-export:${OP_IMAGE_TAG:-0.7.0}}
+    image: ${OP_EXPORT_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor-export:${OP_IMAGE_TAG:-0.8.0}}
     logging: *default-logging
     security_opt:
       - no-new-privileges:true
@@ -2246,7 +2246,7 @@ services:
   cropwright:
     profiles: ['cropwright']
     # OP_CROPWRIGHT_IMAGE (a full reference, e.g. a digest pin) wins over the OP_IMAGE_TAG default.
-    image: ${OP_CROPWRIGHT_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/cropwright:${OP_IMAGE_TAG:-0.7.0}}
+    image: ${OP_CROPWRIGHT_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/cropwright:${OP_IMAGE_TAG:-0.8.0}}
     # Soft scheduling floor for the static-file nginx, not a cap.
     mem_reservation: 64m
     restart: unless-stopped
@@ -2333,7 +2333,7 @@ services:
 
   curation-detection-worker:
     init: true
-    image: ${OP_API_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor:${OP_IMAGE_TAG:-0.7.0}}
+    image: ${OP_API_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor:${OP_IMAGE_TAG:-0.8.0}}
     logging: *default-logging
     mem_reservation: 1g
     profiles:
@@ -2428,7 +2428,7 @@ services:
 
   curation-vlm-worker:
     init: true
-    image: ${OP_API_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor:${OP_IMAGE_TAG:-0.7.0}}
+    image: ${OP_API_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor:${OP_IMAGE_TAG:-0.8.0}}
     logging: *default-logging
     mem_reservation: 512m
     profiles:
@@ -2496,7 +2496,7 @@ services:
 
   curation-auto-label-worker:
     init: true
-    image: ${OP_API_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor:${OP_IMAGE_TAG:-0.7.0}}
+    image: ${OP_API_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor:${OP_IMAGE_TAG:-0.8.0}}
     logging: *default-logging
     security_opt:
       - no-new-privileges:true
@@ -2574,7 +2574,7 @@ services:
 
   curation-assist-loop-worker:
     init: true
-    image: ${OP_API_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor:${OP_IMAGE_TAG:-0.7.0}}
+    image: ${OP_API_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor:${OP_IMAGE_TAG:-0.8.0}}
     logging: *default-logging
     security_opt:
       - no-new-privileges:true
@@ -2657,7 +2657,7 @@ services:
   # https://docs.celeryq.dev/en/stable/userguide/routing.html
   curation-probe-worker:
     init: true
-    image: ${OP_ML_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor-ml:${OP_IMAGE_TAG:-0.7.0}}
+    image: ${OP_ML_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor-ml:${OP_IMAGE_TAG:-0.8.0}}
     logging: *default-logging
     security_opt:
       - no-new-privileges:true
@@ -2738,7 +2738,7 @@ services:
   # reserve a GPU for it: `docker compose --profile evaluator up -d curation-evaluator`.
   curation-evaluator:
     init: true
-    image: ${OP_ML_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor-ml:${OP_IMAGE_TAG:-0.7.0}}
+    image: ${OP_ML_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor-ml:${OP_IMAGE_TAG:-0.8.0}}
     logging: *default-logging
     security_opt:
       - no-new-privileges:true
@@ -2816,7 +2816,7 @@ services:
   #     docker compose --profile curation --profile segmenter up -d
   segmenter:
     init: true
-    image: ${OP_SEGMENTER_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor-segmenter:${OP_IMAGE_TAG:-0.7.0}}
+    image: ${OP_SEGMENTER_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor-segmenter:${OP_IMAGE_TAG:-0.8.0}}
     logging: *default-logging
     profiles:
       - segmenter
@@ -2868,7 +2868,7 @@ services:
 
   curation-trainer:
     init: true
-    image: ${OP_TRAINER_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor-trainer:${OP_IMAGE_TAG:-0.7.0}}
+    image: ${OP_TRAINER_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor-trainer:${OP_IMAGE_TAG:-0.8.0}}
     logging: *default-logging
     security_opt:
       - no-new-privileges:true

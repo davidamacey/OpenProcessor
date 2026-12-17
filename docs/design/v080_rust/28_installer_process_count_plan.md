@@ -1,6 +1,6 @@
 # Plan 28: fewer processes in the installer (bash built-ins in its loops)
 
-Status: **plan only; nothing here is built.** Written 16 Dec 2026 by lane `v8-plan-installer-procs` against
+Status: **built: I1 and I2 merged on `int/v080`; the budget follow-up is in the release round.** Written 16 Dec 2026 by lane `v8-plan-installer-procs` against
 `int/v080` at `8241fb412a`. No product code and no test was changed by this lane. Two fix lanes are carded in
 section 5 (I1, I2); both start in wave 3 after plan 25's installer cards E4b and E4a have merged, and before
 Q8b (section 6). Master plan and waves: [21_release_finish_plan.md](21_release_finish_plan.md). The finding this

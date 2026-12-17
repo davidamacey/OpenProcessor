@@ -1,6 +1,6 @@
 # Plan 22: your own YOLO detector as a pipeline stage (plug-in detectors, YOLO family only)
 
-Status: **plan only; nothing here is built.** Written 14 Dec 2026 on `int/v080` at `7df2d2306e` for the last round
+Status: **built and merged on `int/v080` (PD lanes: catalogue, video detector book, administrator page, guide). Open: none.** Written 14 Dec 2026 on `int/v080` at `7df2d2306e` for the last round
 of 0.8.0 (master plan: [21_release_finish_plan.md](21_release_finish_plan.md)). Revised after two reviews and the
 owner's answer to plan 21's OQ12 (a detector a person brings is used in the library **and** in projects; the privacy
 stage stays fixed), then by lane PD0's independent review against the code at `9256ce8b25` (section 8 lists what it

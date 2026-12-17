@@ -3,28 +3,28 @@
   "note": "Hand-maintained, not derived from an issue tracker. 'Shipped' means it is in the latest tagged release; 'Planned' items are design work that has not landed and may change after measurement. Update this file when scope actually changes; never describe work that isn't planned.",
   "releases": [
     {
-      "version": "v0.7.0",
-      "headline": "A photo library and a curation workspace on one engine, PostgreSQL underneath",
+      "version": "v0.8.0",
+      "headline": "The native Rust media backend: no Triton, no TensorRT, one engine",
       "stage": "shipped",
-      "summary": "The record moves from OpenSearch to PostgreSQL 18 with pgvector and VectorChord, jobs run on Celery and Valkey, every photo is decoded once on the GPU by a native Rust frame engine, and Cropwright gains the library: timeline, albums, map, people, memories, search, video, print, sharing, accounts and backup. 0.6.x cannot be upgraded in place; see INSTALLATION.md.",
+      "summary": "Images and video are decoded and processed in native Rust with our own GPU kernels; Triton and TensorRT are gone from the product. Every project chooses its processing stages, an administrator adds a detector from a page, the settings that were environment variables are set in the app, and the API has one prefix and no legacy request flags.",
       "items": [
-        "Photo library in Cropwright: timeline, albums, events, map, people and pets, search by meaning, memories, calendar, print products",
-        "Video as a library item: posters, playback, captions, faces and tracks, search by what is said or shown",
-        "Accounts with passkeys and single sign-on, API keys, sharing with people and public links, backup and restore with restic",
-        "PostgreSQL 18 replaces OpenSearch; Celery and Valkey run the jobs; sign-in is required on every route",
-        "A native Rust frame engine decodes each photo once on the GPU; 11 published images, audited against the committed tree before every push",
-        "Installer tiers render and video, storage in a bucket, a home layout of about ten containers, an encoder choice (PE-Core or MobileCLIP2)"
+        "Native engine: every model runs on kernel runtimes of its own, FP16 by default, with the frame kept on the GPU; the Rust segmenter needs no PyTorch",
+        "Selectable processing stages per project and per request (`stages`, `plan`), and presets such as Like Immich",
+        "Plug-in detectors: add a YOLO model from Settings, Models, and use it in a project, the library and on video",
+        "Settings in the app: sign-in, email, phones, videos and exports for the server, feature switches per project; a short `.env` and secrets as files",
+        "Breaking: GET /health, the core /clusters routes, the /v1 twins and the legacy request flags are gone; see the upgrade notes",
+        "Upgrade from 0.7.0 with `./openprocessor upgrade`: settings, models and the database carry over"
       ]
     },
     {
-      "version": "v0.8.0",
-      "headline": "The native Rust media backend",
+      "version": "v0.9.0",
+      "headline": "Video gate and the work held back from 0.8.0",
       "stage": "next",
-      "summary": "Images and video decoded and processed in native Rust with our own GPU kernels: no Triton, no TensorRT, no DeepStream and no PyTorch in a serving image. Version 0.7.0 is the reference output every parity gate compares against. The plan is in docs/design/v080_rust/00_plan.md; nothing is built yet and the scope may change after measurement.",
+      "summary": "Follow-ups that were left out of 0.8.0 on purpose and may change after measurement.",
       "items": [
-        "A native media path for images and video that keeps each frame on the GPU",
-        "Every model served from the Rust engine, checked against 0.7.0 outputs",
-        "A smaller, faster-starting install for a 4 to 12 GB home card"
+        "The video gate against DeepStream, then deleting the DeepStream path",
+        "The tracker default decision after the gate",
+        "Following a vehicle across photos and video"
       ]
     },
     {
@@ -33,7 +33,7 @@
       "stage": "later",
       "summary": "Follow-ups that are not scheduled to a release yet and may change after measurement.",
       "items": [
-        "The iPhone and Android apps on the shared Rust core: in development, not part of 0.7.0"
+        "The iPhone and Android apps on the shared Rust core: in development, not part of 0.8.0"
       ]
     }
   ]

@@ -1,6 +1,6 @@
 # v0.8.0: the native Rust media backend (master plan)
 
-Status: **release in progress. Built: the native engine, video, deployment, RAW, TensorRT, selectable pipeline and tracker lanes, merged on `int/v080`. Open: the release, the test round and the benchmarks (plans 21 to 24).** Written 2026-12-07/08 from every plan, note and owner
+Status: **built and merged on `int/v080` for 0.8.0 (16 Dec 2026): the native engine, video, deployment, RAW, TensorRT, selectable pipeline, tracker, plug-in detector, env, layout and cleanup lanes of plans 21 to 28. Open after the tag (owner): DS1 (delete the DeepStream path), E9b, C3 and F9 (the tracker default stays A0), C4 (the video gate), and the benchmarks.** Written 2026-12-07/08 from every plan, note and owner
 decision on the native engine so far. Base: `int/consolidate` at `efdbd4835`. This folder is the plan of
 record for v0.8.0's engine work; it replaces four earlier plans (section 13). Paths are relative to the
 repository root; find code by symbol, line numbers drift.

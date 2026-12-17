@@ -40,6 +40,10 @@ the database revisions first) and checks health. Documents read: Alembic "Operat
 | A setting the installer cannot carry | A | `refuse_retired_env` stops the upgrade before anything is changed and names the replacement | Edit the line it names, run the upgrade again |
 | Layout: 0.8.0 adds `OP_LAYOUT` | A | the installer derives it from the footprint (`tiny`, `small`: `home`; `standard`: `scale`) and writes `OP_HOME_APP_MEM_LIMIT`. `tests/installer/test_env_upgrade.py::test_the_installer_rerun_gives_a_v070_home_install_its_layout_and_its_new_limits`, acceptance phase `upgrade_layout` | None |
 | GPU placement key `triton` of `--gpu-plan` is `engine` | A for the install (the kept placement is read from `FRAME_ENGINE_GPU_ID`), C for a script | the installer refuses `--gpu-plan triton=N` naming the keys it takes | A script that passes `--gpu-plan triton=N` must pass `engine=N` |
+| `.env` becomes the short starter file; the installer's computed values are in `.install/managed.env` (a value in `.env` wins) | A | the installer rewrites `.env` once, your own settings kept in one block; the old file is `.env.pre-0.8.0` (`tests/installer/test_env_upgrade.py`) | None |
+| Sign-in and single sign-on, email, phone hints and title drafts, video transcode, export retention, curation feature switches and labelling words, the default region profile, prompt packs and ingest detectors moved into the app (Settings, Server settings; Settings, Features; the config documents) | A | the database step imports the old values by itself (`python -m src.services.settings_import`, `.install/settings-import.env`); a value the app refuses stops the upgrade naming it. In a checkout run the import once and delete the moved lines | Check Settings after the upgrade |
+| `GPU_ID`, `OP_PE_TEXT_TRITON_MODEL` (use `PE_TEXT_MODEL`), `OP_EMBEDDING_DIM`, `OP_ENCODER_EMBEDDING_DIM`, `OP_API_PREFIX`, `OP_API_TAG`, `PUBLIC_API_PREFIX` | A, C for a non-default prefix | the upgrade removes a line holding the default (`/curation`, `Curation`); a different `OP_API_PREFIX` stops the upgrade, because that install served its API elsewhere | Remove the line; the prefix is `/curation` |
+| The Grafana admin password, the Hugging Face token, the OpenTranscribe password and the built-in VLM key are files under `secrets/` | A | each value moves from `.env` into its file (mode 600, never printed) and the line is removed; a name left behind is refused at start with the file to use | None |
 
 ## Services and images
 
@@ -48,6 +52,7 @@ the database revisions first) and checks health. Documents read: Alembic "Operat
 | `triton-server`, `triton-sdk`, and the home layout's `worker` and `worker-fast` are gone; `engine-build` is new | A | the start runs `docker compose up -d --remove-orphans` after `compose_stop_inactive`. `tests/installer/test_compose_stop_inactive.py`, acceptance phase `upgrade_layout` (no `worker` or `worker-fast` left) | None |
 | The Triton image stays in Docker's image store | A (nothing runs it) | none needed | Optional: `docker image rm` the old Triton image to free disk |
 | The segmenter is the Rust `op-segmenter` and reads SAM 3 files from `${OP_MODEL_CACHE_DIR}/sam3` | A | the installer fetches and checks them with the install's HuggingFace token (`scripts/lib/segmenter_weights.sh`, `tests/installer/test_segmenter_weights.py`) | Keep the token the 0.7.0 install used (`HF_TOKEN_FILE`) |
+| The model-export worker starts on every install with the `core` tier | A | the installer turns on the compose profile `export` | A library-only install downloads a larger image |
 
 ## Model files
 
@@ -75,6 +80,7 @@ the database revisions first) and checks health. Documents read: Alembic "Operat
 | The word search reads every text of a photo, plate lines included | A | revision `0086_copy_text_searchable` remakes the affected search documents. `tests/db/test_migration_0086.py` | Optional: lines a 0.7.0 plate purge deleted come back only when the photo's text is read again (reprocess the `ocr` scope) |
 | Jobs that were queued or paused at the upgrade | A | their rows keep their kind (renamed by `0076` where needed) and resume (`auto_resume`) | Let long jobs finish first, as for any upgrade |
 | A restore point taken by 0.7.0 | A by design | the restore checks the dump's revision is in the chain, restores it and runs the revisions up to the head (`src/services/backup/dump_restore.py`); no test restores a 0.7.0 dump yet (proposed) | None |
+| Revisions `0098_drop_unused_schema` and `0099_drop_unbuilt_research` drop `upgrade_runs`, unused columns and the research tables and columns no feature was built on (calibrations, backend validations, evaluation runs, cluster naming and loop preset columns, `cluster_memberships.state`) | A | applied by `db-migrate`; the downgrade adds the columns back empty | None |
 
 ## API, command line and clients
 
@@ -86,7 +92,11 @@ the database revisions first) and checks health. Documents read: Alembic "Operat
 | `GET /models/status` loses `triton_trt` and `triton_trt_end2end` and gains `served` | C | — | A monitor that read the old fields reads `served` |
 | Three lists page by cursor: bulk ingest failures, cluster representatives, dataset import entries (`next_cursor` replaces `offset` or `page`) | C | — | Follow `next_cursor` |
 | Command line: the command `identity-text purge` is `plate-text purge`; the command `download status` and the make targets `download-face-models` and `download-paddleocr` are gone | C | — | Update scripts that call them |
-| `/ready` keeps its `triton` entry, which reports the frame engine; `GET /health`, its alias, is gone | B | — | Call `/ready` instead |
+| `/ready` keeps its `triton` entry, which reports the frame engine | A | — | None |
+| The `/v1` twins of the core API and the core `/clusters` routes are gone (`/v1/detect` is `/detect`); `GET /health` is gone | C | a `/v1` path answers 404 | Call the unversioned path; call `/ready` in place of `/health` (`/curation/health` stays) |
+| `/ingest`, `/ingest/batch`, `/ingest/directory` take one `stages` object in place of `enable_detection`, `enable_clip`, `enable_faces`, `enable_ocr`, `detect_near_duplicates`, `defer_heavy_ops`; `/analyze` and `/analyze/batch` take a `plan` in place of their flags | C | a removed flag answers 422 naming its replacement | Send `stages` or `plan` (examples in `CHANGELOG.md`, Changed) |
+| The evaluations route of an embedding space and the promote request body are gone | C | — | Promote with no body |
+| Five routes nothing called are gone (the connection-pool diagnostic, the legacy crop-label delete, the batch regions write, the UMAP rebuild and the source-object presign; the replacements are in `CHANGELOG.md`, Removed) and the `max_workers` parameter of `POST /ocr/batch` | C | — | Use the replacement the changelog names |
 
 ## Phones
 
@@ -122,6 +132,11 @@ What you may have to do:
   `./setup-openprocessor.sh --repair` retries.
 - **Upgrade the server before the phone apps.** A 0.7.0 phone app keeps working with a 0.8.0 server; a 0.8.0 phone
   app cannot report to a 0.7.0 server.
+- **Breaking API changes**: `GET /health`, the core `/clusters` routes and every `/v1` twin are gone; the legacy request
+  flags of the ingest and analyze routes are replaced by `stages` and `plan`; the embedding-space evaluations route
+  and the promote body are gone; the API prefix is fixed at `/curation`.
+- **`.env` is short now**: moved settings are imported into the app by the upgrade, four secrets become files under
+  `secrets/`, and the old file is kept as `.env.pre-0.8.0`.
 - **Scripts and clients of the API**: identity text is plate text in routes, fields and error codes; removed request
   fields answer 422; three lists page by cursor; `--gpu-plan triton=N` is `engine=N`; the command
   `identity-text purge` is `plate-text purge`.

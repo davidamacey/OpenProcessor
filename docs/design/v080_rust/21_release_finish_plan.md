@@ -1,6 +1,6 @@
 # Plan 21: finishing 0.8.0 (master plan of the last round)
 
-Status: **plan only; the owner answered every question (section 3) on 14 Dec 2026.** Written 14 Dec 2026 on `int/v080`
+Status: **built and merged on `int/v080` (16 Dec 2026: every lane of plans 21 to 28); the test round (step R) runs on that head. Open after the tag (owner): DS1, E9b, C3 and F9, C4, and the windows-wsl docs page (it waits for the laptop run, C2).** Written 14 Dec 2026 on `int/v080`
 at `7df2d2306e`; revised the same day after an independent review (section 7), then from the owner's answers and his
 direction on speed (maximum parallel lanes, tests in rounds only, coding through tag in about 2 to 3 days), names
 re-read at `430cd60681`. Merged since: plans 21 to 24 and lanes Q1, Q2a, Q2b, Q2c, Q7, Q10 and Q11 of plan 24 (`int/v080` at `5155532537`).

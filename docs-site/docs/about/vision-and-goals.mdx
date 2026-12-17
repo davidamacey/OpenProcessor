@@ -21,16 +21,18 @@ The pipeline, end to end: ingest, detection, region stage (one or many boxes per
 embedding and clustering, human and AI review, import of labeled datasets, export,
 training, bake-off, and promotion back into serving.
 
-## What v0.7.0 delivers
+## What v0.8.0 delivers
 
-- A photo library in Cropwright: timeline, albums, map, people, memories, search by meaning, video,
-  print products, sharing, accounts and backup.
-- PostgreSQL 18 as the record (OpenSearch is gone), jobs on Celery and Valkey, and a native Rust frame
-  engine that decodes each photo once on the GPU.
+- A native Rust engine for images and video: every model runs on our own GPU kernels, FP16 by default,
+  with no Triton, no TensorRT and no PyTorch in a serving image.
+- Choose the stages a project runs, add your own detector from a page, and set sign-in, email and video
+  options in the app instead of `.env`.
+- The photo library of 0.7.0 (timeline, albums, map, people, memories, search by meaning, video, print
+  products, sharing, accounts and backup) on PostgreSQL 18, with jobs on Celery and Valkey.
 - The curation workflow of earlier releases: isolated projects, editable prompt packs and region
   profiles, one or many regions per item, a selectable VLM, dataset import and combine with classes
   mapped by name, assist runs, bulk ingest, a one-line installer.
-- Sign-in on every route, and no in-place upgrade from 0.6.x (export your labeled datasets and import them).
+- Sign-in on every route. Upgrade from 0.7.0 with `./openprocessor upgrade`; a clean API with one prefix (breaking changes are in the upgrade notes).
 
 ## Standards the code is held to
 
@@ -43,10 +45,10 @@ training, bake-off, and promotion back into serving.
   operation.
 - Work is merged in waves, each with its own gate.
 
-## After v0.7.0
+## After v0.8.0
 
-The next release, v0.8.0, moves the media path to native Rust for images and video (the plan is in the
-repository file above; nothing in it is built yet). Not shipped in any release: the 1M-image scale step
+Left for after the tag: deleting the DeepStream path, the video gate, and following a vehicle across photos
+and video. Not shipped in any release: the 1M-image scale step
 (a goal, not a claim) and the iPhone and Android apps (in development).
 
 ## More detail
