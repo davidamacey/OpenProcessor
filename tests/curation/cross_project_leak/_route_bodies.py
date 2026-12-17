@@ -179,7 +179,7 @@ def route_bodies(slug: str) -> dict[tuple[str, str], dict[str, Any]]:
         ('POST', '/ingest/policy/preview'): {
             'json': {'embedding': {'mode': 'selected', 'classes': ['car']}}
         },
-        # revision 0 is "no row yet". PUT /ingest/policy is declared earlier and creates the row, so
+        # revision 0 is "no row yet", and a created project holds its settings row (revision 1), so
         # this write is a 409 and the settings revision the later bodies name does not move
         # (see NO_WRITE)
         ('PUT', '/processing'): {'json': {'preset': 'detect_and_label', 'expected_revision': 0}},
@@ -246,9 +246,9 @@ def route_bodies(slug: str) -> dict[tuple[str, str], dict[str, Any]]:
         ('POST', '/images/{image_id}/reprocess'): {'json': {'scopes': ['region']}},
         ('POST', '/crops/{crop_id}/reprocess'): {'json': {'scopes': ['region']}},
         ('POST', '/reprocess/jobs/{job_id}/cancel'): {'json': {}},
-        # runs after PUT /ingest/policy and PUT /vlm/policy, which moved the settings revision to 2
+        # runs after PUT /settings (see there), which moved the settings revision to 4
         ('PUT', '/training_set/detectors'): {
-            'json': {'excluded_detectors': [], 'expected_revision': 2}
+            'json': {'excluded_detectors': [], 'expected_revision': 4}
         },
         # assist runs: a dry run on the seeded item (the sweep binds
         # no VLM, so the plan stops at the VLM gate); cancel names no live run.
@@ -289,11 +289,12 @@ def route_bodies(slug: str) -> dict[tuple[str, str], dict[str, Any]]:
         # an empty `defaults`, so the sweep actually exercises the
         # config-store write path (`activate` + `bump_config_revision`'s
         # painless script) instead of only the generic settings-doc merge.
-        # PUT /ingest/policy sorts first and moves the settings revision to 1; PATCH /settings/features
-        # (registered after it, before PUT /settings) moves it to 2.
-        ('PATCH', '/settings/features'): {'json': {'scores': 'shadow', 'expected_revision': 1}},
+        # A created project holds its settings row at revision 1; PUT /ingest/policy sorts first and
+        # moves it to 2, PATCH /settings/features (registered after it, before PUT /settings) to 3,
+        # PUT /settings to 4 (PUT /training_set/detectors comes next).
+        ('PATCH', '/settings/features'): {'json': {'scores': 'shadow', 'expected_revision': 2}},
         ('PUT', '/settings'): {
-            'json': {'expected_revision': 2, 'defaults': {'prompt_pack': GENERIC_ITEM_PACK.name}}
+            'json': {'expected_revision': 3, 'defaults': {'prompt_pack': GENERIC_ITEM_PACK.name}}
         },
         # a created project already holds its default keymap row, at revision 1
         ('PUT', '/keymap'): {
