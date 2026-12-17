@@ -1,7 +1,7 @@
 #!/bin/bash
 # Build and test the iOS app on the Mac build host over ssh, and leave the Mac exactly as it was found.
 #
-#   scripts/dev/mac_build.sh [--dry-run] [--host <ssh host>] [--timeout <seconds>] [--results <dir>] <name> [command [args...]]
+#   scripts/dev/mac_build.sh [--dry-run] [--host <ssh host>] [--timeout <seconds>] [--results <dir>] [--input NAME=DIR]... <name> [command [args...]]
 #   scripts/dev/mac_build.sh --help
 #
 # <name>      a short name for this run (lower-case letters, digits, dashes; a branch name with its slash turned
@@ -14,6 +14,10 @@
 # --timeout   seconds the command may run (default $OP_MAC_TIMEOUT_S, else 3000).
 # --results   where the summaries and logs come back to (default <repo>/.claude/tmp/mac_build-<name>/); the
 #             *.xcresult bundles stay on the Mac and are deleted with it.
+# --input     NAME=DIR, repeatable: a folder of this host that is not in git (a test input, for example screen
+#             references) is shipped with tar over the same ssh to <scratch>/inputs/NAME, next to src, and
+#             deleted with the scratch. NAME is lower-case letters, digits, _ and -; DIR must exist here. The
+#             command runs from <scratch>/src, so it names the folder as ../inputs/NAME.
 # --dry-run   print what would happen and touch nothing.
 #
 # What a run does:
@@ -40,6 +44,7 @@ set -euo pipefail
 HOST=${OP_MAC_HOST:-macstudio}
 TIMEOUT_S=${OP_MAC_TIMEOUT_S:-3000}
 RESULTS=""
+INPUTS=() # NAME=DIR pairs, checked after the options are read
 DRY=0
 REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 SHIP_PATHS=(phone engine contracts)
@@ -74,6 +79,11 @@ while [[ $# -gt 0 ]]; do
             RESULTS=$2
             shift
             ;;
+        --input)
+            [[ $# -ge 2 ]] || die "--input needs NAME=DIR"
+            INPUTS+=("$2")
+            shift
+            ;;
         --)
             shift; break
             ;;
@@ -100,6 +110,17 @@ COMMAND=("$@")
 for word in "${COMMAND[@]:1}"; do
     [[ $word =~ ^[A-Za-z0-9_./=:,+-]+$ ]] || die "argument '$word' has characters other than letters, digits and _./=:,+-"
 done
+declare -A INPUT_DIRS=()
+INPUT_NAMES=()
+for spec in "${INPUTS[@]}"; do
+    in_name=${spec%%=*}
+    in_dir=${spec#*=}
+    [[ $spec == *=* && $in_name =~ ^[a-z0-9][a-z0-9_-]{0,39}$ ]] || die "bad --input '$spec' (NAME=DIR, NAME lower-case letters, digits, _ and -, at most 40)"
+    [[ -d $in_dir ]] || die "--input $in_name: '$in_dir' is not a folder on this host"
+    [[ -z ${INPUT_DIRS[$in_name]:-} ]] || die "--input $in_name given twice"
+    INPUT_DIRS[$in_name]=$(cd "$in_dir" && pwd)
+    INPUT_NAMES+=("$in_name")
+done
 [[ -n $RESULTS ]] || RESULTS=$REPO/.claude/tmp/mac_build-$NAME
 SCRATCH="op-build/$NAME" # relative to the Mac user's home, where ssh starts
 
@@ -110,6 +131,7 @@ mac_build dry run
   scratch:   ~/$SCRATCH on the Mac (deleted at the end)
   ship:      ${SHIP_PATHS[*]} from $REPO (git-tracked and new files)
   command:   ${COMMAND[*]} (timeout ${TIMEOUT_S}s)
+$(for n in "${INPUT_NAMES[@]}"; do echo "  input:     $n from ${INPUT_DIRS[$n]} to ~/$SCRATCH/inputs/$n (the command sees ../inputs/$n)"; done)
   simulators: opsim-$NAME-* (deleted at the end)
   results:   $RESULTS
 EOF
@@ -213,7 +235,7 @@ trap cleanup EXIT
 trap 'exit 130' INT TERM
 
 echo "== claim ~/$SCRATCH on $HOST"
-if ! "${SSH[@]}" "$HOST" "mkdir -p op-build && mkdir '$SCRATCH' && mkdir '$SCRATCH/src'"; then
+if ! "${SSH[@]}" "$HOST" "mkdir -p op-build && mkdir '$SCRATCH' && mkdir '$SCRATCH/src' '$SCRATCH/inputs'"; then
     die "could not claim ~/$SCRATCH (name already in use, or the Mac is unreachable)" 90
 fi
 CLAIMED=1
@@ -224,6 +246,12 @@ git ls-files -z --cached --others --exclude-standard -- "${SHIP_PATHS[@]}" \
     | while IFS= read -r -d '' file; do [[ -e $file ]] && printf '%s\0' "$file"; done \
     | tar --null -T - -cf - \
     | "${SSH[@]}" "$HOST" "tar -xf - -C '$SCRATCH/src'"
+
+for n in "${INPUT_NAMES[@]}"; do
+    echo "== ship input $n"
+    tar -C "${INPUT_DIRS[$n]}" -cf - . \
+        | "${SSH[@]}" "$HOST" "mkdir '$SCRATCH/inputs/$n' && tar -xf - -C '$SCRATCH/inputs/$n'"
+done
 
 echo "== run: ${COMMAND[*]} (timeout ${TIMEOUT_S}s)"
 STATUS=0

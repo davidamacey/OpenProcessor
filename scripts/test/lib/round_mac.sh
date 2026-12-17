@@ -6,11 +6,13 @@
 # junit_from_xcresult.py (the tests JSON test.sh writes for every group), the Gradle result files
 # are merged.
 
-# _mac TIER_NAME TIMEOUT_S SCRIPT [args...]: the script on the Mac, its results into <out>/<tier>.d/.
+# _mac TIER_NAME TIMEOUT_S SCRIPT [args...]: the script on the Mac, its results into <out>/<tier>.d/. The words of
+# MAC_OPTS (for example --input NAME=DIR) go to mac_build.sh itself, before the run name.
+MAC_OPTS=()
 _mac() {
     local name=$1 timeout_s=$2
     shift 2
-    stepn mac-build "$timeout_s" scripts/dev/mac_build.sh --host "$MAC_HOST" --timeout "$timeout_s" --results "$OUT/$CUR_TIER.d" "$name" "$@"
+    stepn mac-build "$timeout_s" scripts/dev/mac_build.sh --host "$MAC_HOST" --timeout "$timeout_s" --results "$OUT/$CUR_TIER.d" "${MAC_OPTS[@]}" "$name" "$@"
 }
 
 _ios_junit() {
@@ -63,10 +65,13 @@ tier_android_unit_core_device() {
     _gradle_junit "$(tier_get android-unit-core-device junit)"
 }
 
-# The references are the input OP_PHONE_REFS_ANDROID, at the same path on this host and on the Mac; test.sh checks them
-# against screens_reference.sha256 before the screenshot task.
+# The references are the input OP_PHONE_REFS_ANDROID (the folder the paths of screens_reference.sha256 start from). The Mac
+# has no copy of it, so mac_build.sh ships it as the named input android_refs; the command runs from <scratch>/src and
+# finds it at ../inputs/android_refs. test.sh checks it against screens_reference.sha256 before the screenshot task.
 tier_android_screens() {
-    _mac r3-android-screens 7200 phone/android/scripts/test.sh --screens-only --references "$(input_value OP_PHONE_REFS_ANDROID)"
+    MAC_OPTS=(--input "android_refs=$(input_value OP_PHONE_REFS_ANDROID)")
+    _mac r3-android-screens 7200 phone/android/scripts/test.sh --screens-only --references ../inputs/android_refs
+    MAC_OPTS=()
     _gradle_junit "$(tier_get android-screens junit)"
 }
 
