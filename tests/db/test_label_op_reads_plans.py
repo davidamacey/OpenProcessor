@@ -7,7 +7,8 @@ option set):
 * the adoptable counts read ``ix_item_state_adoptable`` (0018b: the unclassed items keyed by the detector's
   label, an index-only range read), the ids ``ix_item_state_adoptable`` or ``ix_item_state_class_updated``;
 * the accept's writable counts and ids read ``ix_item_state_review_confidence`` (its partial predicate is the
-  protections' conjunction);
+  protections' conjunction), or the bar's range of ``ix_item_state_class_confidence`` where that index is the
+  smaller (a validated class carries no confidence, so it holds no validated item);
 * the held-back counts (items the bar matches that a protection holds back) read
   ``ix_item_state_held_back`` (0017f: the protected rows, the complement of the review-confidence index) and
   hold no sequential scan of ``item_state``.
@@ -18,6 +19,7 @@ With ``OP_CH2_SEED_PROJECT`` the gate's project is read as it is.
 from __future__ import annotations
 
 import os
+import re
 import uuid
 from typing import TYPE_CHECKING, Any
 
@@ -139,6 +141,20 @@ def test_the_adoptable_counts_and_ids_read_the_class_index(planner: Any) -> None
     assert 'ix_item_state_adoptable' in id_plans[0] or 'ix_item_state_class_updated' in id_plans[0]
 
 
+_CLASS_INDEX_BAR_RANGE = re.compile(
+    r'(?:using|on) ix_item_state_class_confidence\b[^\n]*\n\s*Index Cond: [^\n]*class_confidence >= '
+)
+
+
+def _bar_range_on_the_class_index(plan: str) -> bool:
+    """Whether the plan reads the bar as a range of ``ix_item_state_class_confidence``, the index of the
+    same order as the review one. A validated class carries no confidence (the fold's class decision),
+    so that index holds no validated item and only the excluded or dismissed ones are filtered out; the
+    planner takes it when it is the smaller of the two, as in the gate's product-folded world. Our seed
+    gives validated items a confidence, so the review index is the smaller there."""
+    return bool(_CLASS_INDEX_BAR_RANGE.search(plan))
+
+
 def test_the_accept_counts_and_ids_read_the_review_confidence_index(planner: Any) -> None:
     conn, project = planner
     where = accept_where(BAR, SOURCES)
@@ -153,7 +169,9 @@ def test_the_accept_counts_and_ids_read_the_review_confidence_index(planner: Any
         assert ids
     for plan in (count_plans[0], id_plans[0]):
         assert 'Seq Scan on item_state' not in plan, plan
-        assert 'ix_item_state_review_confidence' in plan, plan
+        assert 'ix_item_state_review_confidence' in plan or _bar_range_on_the_class_index(plan), (
+            plan
+        )
 
 
 def test_the_held_back_counts_hold_no_sequential_scan_of_the_project(planner: Any) -> None:
@@ -173,8 +191,6 @@ def test_the_held_back_counts_hold_no_sequential_scan_of_the_project(planner: An
 
 
 def test_a_project_the_world_does_not_hold_answers_empty(planner: Any) -> None:
-    if SEED_PROJECT:
-        pytest.skip('the gate reads one project as it is')
     conn, _project = planner
     nobody = uuid.uuid4()
     names, _ = run(conn, nobody, lambda s: detector_names(s, nobody, limit=10), entities=True)

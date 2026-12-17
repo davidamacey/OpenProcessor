@@ -8,7 +8,9 @@ https://www.psycopg.org/psycopg3/docs/basic/copy.html) as the superuser, in batc
 are then filled by the product's own code: ``rebuild_states`` (``src/services/record/rebuild.py``) for
 ``item_state`` and ``box_state``, ``rebuild_tallies`` (``src/db/repos/sum_compact.py``) for the summaries.
 
-Per item ``i`` (see :func:`plan_item`): the detector is one of two analysers (half each); one item in two has a
+Per item ``i`` (see :func:`plan_item`): the detector is one of two analysers (half each); one item in a hundred is
+a box a person drew (an ``item_drawn`` claim and no detection, so the detector's confidence and class name are
+missing on it, as a project that runs a detector looks); one item in two has a
 ``vlm`` class opinion; one in ten a human ``class_set`` claim; one in a hundred a human ``excluded`` claim with
 the reason ``left_out_of_training``; every photo has a capture row, a third of them with a position. The vector
 table of one space holds a vector for every item (the pool of 4096 distinct vectors is reused: the gate's
@@ -65,6 +67,8 @@ VECTOR_POOL: Final = 4096
 SPACE_KEY: Final = 'pe_core_v1'
 EXCLUDE_REASON: Final = 'left_out_of_training'
 BOX: Final = '{0.1,0.1,0.5,0.5}'
+DRAWN_BOX: Final = [0.1, 0.1, 0.5, 0.5]
+""":data:`BOX` as the ``item_drawn`` payload holds it."""
 ANALYSER_DIGEST: Final = 'c' * 64
 EPOCH: Final = datetime(2020, 1, 1, tzinfo=UTC).replace(
     tzinfo=None
@@ -90,6 +94,8 @@ class ItemPlan:
     class_id: int
     opinion: bool
     human_class: bool
+    drawn: bool
+    """A box a person drew and labelled (a subset of ``human_class``): no detection, an ``item_drawn`` claim."""
     excluded: bool
     located: bool
 
@@ -101,6 +107,7 @@ def plan_item(i: int) -> ItemPlan:
         class_id=i % CLASS_COUNT,
         opinion=i % 2 == 0,
         human_class=i % 10 == 0,
+        drawn=i % 100 == 0,
         excluded=i % 100 == 99,
         located=i % 3 == 0,
     )
@@ -332,14 +339,19 @@ def item_rows(
         plan = plan_item(i)
         class_id = plan.class_id if scheme is None else scheme.detector_class(i)
         name = class_name(class_id) if scheme is None else scheme.names[class_id]
-        detections.append(
-            (ctx.project, photo, item, analysers[plan.detector], BOX, name, 0.9)
-        )  # fmt: skip
+        if not plan.drawn:
+            detections.append(
+                (ctx.project, photo, item, analysers[plan.detector], BOX, name, 0.9)
+            )  # fmt: skip
         if plan.opinion:
             opinions.append(
                 (item, ctx.project, 'vlm', analysers[0], name, class_id, 'matched', 0.8)
             )  # fmt: skip
         crop = wire_id(ctx.slug, 'item', i)
+        if plan.drawn:
+            # the drawing and its label are one operation, as POST /images/{image_id}/items writes them
+            drawn = json.dumps({'bbox': DRAWN_BOX})
+            claims.append(_claim(ctx, i, 'item_drawn', photo, crop, drawn, op='class_set'))
         if plan.human_class:
             human_id = (class_id + 1) % CLASS_COUNT if scheme is None else scheme.human_class(i)
             human_name = class_name(human_id) if scheme is None else scheme.names[human_id]
@@ -375,10 +387,18 @@ def capture_rows(
 
 
 def _claim(
-    ctx: SeedContext, i: int, kind: str, photo: int, crop: uuid.UUID, payload: str
+    ctx: SeedContext,
+    i: int,
+    kind: str,
+    photo: int,
+    crop: uuid.UUID,
+    payload: str,
+    *,
+    op: str | None = None,
 ) -> tuple[Any, ...]:
+    """A human claim on item ``i``; ``op`` names the kind whose operation it belongs to (default its own)."""
     return (
-        ctx.project, 'human', 'ch2-seed', wire_id(ctx.slug, f'op-{kind}', i), kind, 'item',
+        ctx.project, 'human', 'ch2-seed', wire_id(ctx.slug, f'op-{op or kind}', i), kind, 'item',
         photo, crop, BOX, 1, payload,
     )  # fmt: skip
 

@@ -92,6 +92,18 @@ def _assert_indexed(plan: str, *indexes: str) -> None:
     assert_plan(plan, ('|'.join(indexes),), never_scanned=LARGE)
 
 
+def _holds_every_photo(conn: psycopg.Connection, project: uuid.UUID) -> bool:
+    """Whether no other project has a photo: two range reads of ``ix_photos_project_photo``, either side
+    of the project."""
+    row = conn.execute(
+        'SELECT EXISTS (SELECT 1 FROM photos WHERE project_id < %(p)s) '
+        'OR EXISTS (SELECT 1 FROM photos WHERE project_id > %(p)s)',
+        {'p': project},
+    ).fetchone()
+    assert row is not None
+    return not row[0]
+
+
 def test_the_capture_work_list_pages_photos_by_the_project_key_index(planner) -> None:
     conn, project = planner
     params = {'kind': 'capture_parser', 'project': project, 'after': 0, 'analyser': 1, 'n': 200}
@@ -99,7 +111,15 @@ def test_the_capture_work_list_pages_photos_by_the_project_key_index(planner) ->
         conn,
         analysers._WORK_LIST.bindparams(**params),  # the statement under test
     )
-    _assert_indexed(plan, 'ix_photos_project_photo')
+    # The gate's world is one project holding every photo: the statistics then give the project
+    # filter a selectivity of 1, so the primary key (``photo_key`` order, the narrower index) with the
+    # project as a filter that rejects no row reads the same 200 rows as the project index, and the
+    # planner takes it. Beside another project's photos (our own seed) the filter would reject rows,
+    # and the project index is the one plan allowed.
+    indexes = ['ix_photos_project_photo']
+    if _holds_every_photo(conn, project):
+        indexes.append('pk_photos')
+    _assert_indexed(plan, *indexes)
 
 
 def test_a_page_of_storage_keys_is_read_by_the_photo_primary_key(planner) -> None:

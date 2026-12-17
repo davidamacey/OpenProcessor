@@ -61,9 +61,9 @@ def test_the_recent_photo_read_uses_the_time_index_and_no_sequential_scan(planne
     assert 'Seq Scan on photos' not in plan, plan
 
 
+@pytest.mark.not_at_scale
 def test_only_the_projects_own_recent_photos_count(planner: Any) -> None:
-    if SEED_PROJECT:
-        pytest.skip('the gate reads one project as it is')
+    # it writes projects and photos of its own, which the gate's seeded database is never given
     conn, _project = planner
     other = make_project(conn, f'ref-{uuid.uuid4().hex[:8]}')
     photos_only(conn, other, 3)  # stored now: recent for the other project only

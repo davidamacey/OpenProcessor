@@ -6,6 +6,7 @@ import importlib.util
 import os
 import subprocess
 import sys
+import uuid
 from pathlib import Path
 from typing import Any
 
@@ -65,6 +66,26 @@ def test_the_plan_marks_half_the_detectors_and_one_percent_excluded() -> None:
     assert sum(p.detector for p in plans) == 5_000
     assert sum(p.excluded for p in plans) == 100
     assert seed.read_plan_tests  # the list parser is the same module
+
+
+def test_one_item_in_a_hundred_is_a_drawn_box_without_a_detection() -> None:
+    """The object list's walk has a segment of the items without a detector confidence or class name
+    (``test_item_reads.py`` reads it on its partial index); a seed where every item has a detection
+    leaves that segment empty at gate size."""
+    plans = [seed.plan_item(i) for i in range(10_000)]
+    assert sum(p.drawn for p in plans) == 100
+    assert all(p.human_class for p in plans if p.drawn)
+
+    class _Conn:
+        pass
+
+    ctx = seed.SeedContext(_Conn(), uuid.uuid4(), 'gate-t', 200, 8, [])
+    det, _opn, clm = seed.item_rows(ctx, 0, list(range(200)), list(range(1000, 1200)), (1, 2))
+    assert sorted({d[2] for d in det} ^ set(range(1000, 1200))) == [1000, 1100]
+    drawn = [c for c in clm if c[4] == 'item_drawn']
+    assert len(drawn) == 2
+    labelled = {c[3] for c in clm if c[4] == 'class_set'}
+    assert all(c[3] in labelled for c in drawn)  # the drawing and its label are one operation
 
 
 def test_photos_are_stored_in_time_order_and_the_last_one_is_newest() -> None:
@@ -170,6 +191,10 @@ def test_the_shipped_plan_list_is_valid() -> None:
 NOT_AT_SCALE_TESTS = {
     'tests/db/test_state_plans.py': 'test_a_backlog_that_is_most_of_the_delta_log_is_still_read_by_the_primary_key',
     'tests/db/test_training_set_export_plans.py': 'test_the_analyser_lookup_reads_the_identity_index',
+    'tests/db/test_field_presence_plans.py': (
+        'test_a_project_without_the_fields_answers_false_from_the_same_probes'
+    ),
+    'tests/db/test_refresh_reads_plans.py': 'test_only_the_projects_own_recent_photos_count',
 }
 
 
@@ -185,8 +210,9 @@ def _marks(path: str, name: str) -> list[str]:
 def test_a_plan_test_that_builds_its_own_data_is_marked_not_at_scale_and_never_skipped(
     path: str, name: str
 ) -> None:
-    """The gate seed is the data these two tests would build; a ``skipif`` on the seed project reports them
-    skipped, the marker lets the gate leave them out and every other ``-m db`` run keep them."""
+    """The gate seed is the data these tests would build, or a database they must not write to; a ``skipif``
+    on the seed project reports them skipped, the marker lets the gate leave them out and every other
+    ``-m db`` run keep them."""
     marks = _marks(path, name)
     assert 'pytest.mark.not_at_scale' in marks, marks
     assert not [m for m in marks if 'skip' in m], marks
