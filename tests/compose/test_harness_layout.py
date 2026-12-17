@@ -3,9 +3,13 @@
 
 from __future__ import annotations
 
+import os
+import subprocess
+import sys
+
 from _scan import scanned
 
-from compose._helpers import REPO_ROOT, _load_yaml
+from compose._helpers import REPO_ROOT, _load_yaml, default_model_preload
 from compose.test_store_volume import env
 
 
@@ -79,3 +83,37 @@ def test_the_data_init_writes_every_password_file_db_migrate_reads() -> None:
     }
     assert wanted == {'super', 'owner', 'app', 'vector'}
     assert wanted <= written
+
+
+def _required_models_under_the_harness_env() -> list[str]:
+    """What the harness API's ``/ready`` requires READY: ``required_model_names`` in a process
+    that sees the harness's literal process env and no ``OP_*`` of the caller (settings read the
+    env when they are imported, so a fresh interpreter is the only honest reading)."""
+    harness = {k: str(v) for k, v in BASE['x-process-env'].items() if '${' not in str(v)}
+    caller = {k: v for k, v in os.environ.items() if not k.startswith('OP_')}
+    code = 'from src.services.models.model_readiness import required_model_names as r; print(",".join(r()))'
+    done = subprocess.run(
+        [sys.executable, '-c', code],
+        env={**caller, **harness},
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=True,
+    )
+    return done.stdout.strip().split(',')
+
+
+def test_the_stub_engine_preloads_every_model_the_harness_api_requires() -> None:
+    """The front's healthcheck asks ``/ready``, which answers 503 while a required model is not
+    READY; the stub engine loads nothing unless its preload names it, so without the list the
+    stack never passes ``up --wait``."""
+    preload = env(SERVICES['frame-engine']).get('OP_FRAME_ENGINE_PRELOAD', '').split(',')
+    missing = [m for m in _required_models_under_the_harness_env() if m not in preload]
+    assert not missing, missing
+
+
+def test_the_stub_engine_preloads_the_product_default_list() -> None:
+    assert env(SERVICES['frame-engine'])['OP_FRAME_ENGINE_PRELOAD'].split(',') == (
+        default_model_preload()
+    )
