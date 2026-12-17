@@ -137,17 +137,27 @@ def test_the_timeout_kills_the_child_and_its_grandchild(tmp_path: Path) -> None:
 
 def test_a_cancel_stops_a_child_that_prints_nothing(tmp_path: Path) -> None:
     pidfile = tmp_path / 'pid'
-    started = time.monotonic()
+    cancelled_at: list[float] = []
+
+    # Cancel once the child has really started (its pid file exists): a fixed delay from launch
+    # can fire before a loaded host has started the interpreter, and then there is no pid file.
+    # The promptness bar is timed from that first cancel, so host start-up time does not count.
+    def cancel_once_started() -> bool:
+        if not cancelled_at and pidfile.exists() and pidfile.stat().st_size > 0:
+            cancelled_at.append(time.monotonic())
+        return bool(cancelled_at)
+
     result = _run(
         '--fake-grandchild',
         str(pidfile),
         '--fake-sleep',
         '30',
-        cancelled=lambda: time.monotonic() - started > 0.5,
+        timeout_s=60,
+        cancelled=cancel_once_started,
     )
     assert result.cancelled
     assert not result.timed_out
-    assert time.monotonic() - started < 5
+    assert time.monotonic() - cancelled_at[0] < 5
     assert _wait_gone(int(pidfile.read_text()))
 
 

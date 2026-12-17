@@ -127,6 +127,24 @@ def _centre(page) -> tuple[float, float]:
     return box['x'] + box['width'] / 2, box['y'] + box['height'] / 2
 
 
+def _click_the_cell(page) -> None:
+    """Clicks the cell once the map shows it under the pointer.
+
+    The click is hit-tested against what the map has drawn so far, so a click made before the cell
+    is drawn lands on nothing. The map says the cell is under the pointer by turning the cursor
+    into a pointer; the pointer is moved a pixel each frame until it does.
+    """
+    x, y = _centre(page)
+    for attempt in range(600):
+        page.mouse.move(x + attempt % 2, y)
+        wait_for_paint(page)
+        if page.locator(CANVAS).evaluate('el => el.style.cursor') == 'pointer':
+            break
+    else:
+        raise AssertionError('the map never put the cell under the pointer')
+    page.mouse.click(x, y)
+
+
 def test_served_counts_and_a_cell_click_shows_the_summary_and_twelve_cards(stub, page, app_url):
     seen = _serve_map(stub, page, app_url, _meta(app_url))
     first = _open(page, app_url)
@@ -169,8 +187,7 @@ def test_served_counts_and_a_cell_click_shows_the_summary_and_twelve_cards(stub,
 def test_a_single_photo_cell_is_a_pin_that_opens_the_image(stub, page, app_url):
     _serve_map(stub, page, app_url, _meta(app_url), pin='img-pin')
     _open(page, app_url)
-    x, y = _centre(page)
-    page.mouse.click(x, y)
+    _click_the_cell(page)
     expect(page).to_have_url(re.compile(r'img-pin'), timeout=ACTION_TIMEOUT_MS)
     assert 'cell' not in parse_qs(urlparse(page.url).query).get('focus', [''])[0]
     expect(page.get_by_test_id('image-details')).to_be_visible(timeout=ACTION_TIMEOUT_MS)

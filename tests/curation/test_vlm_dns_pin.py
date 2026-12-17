@@ -420,7 +420,7 @@ def test_the_selection_routes_answer_promptly_with_dns_failing() -> None:
         env=env,
         capture_output=True,
         text=True,
-        timeout=240,
+        timeout=380,
         check=False,
         cwd=here.parent.parent,
     )

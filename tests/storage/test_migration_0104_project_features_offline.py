@@ -48,7 +48,9 @@ def test_the_revision_follows_0103_and_is_in_the_chain() -> None:
 
 
 def test_the_upgrade_adds_one_nullable_jsonb_column_and_the_downgrade_drops_it() -> None:
-    assert _render('upgrade') == 'ALTER TABLE project_settings ADD COLUMN features JSONB;'
+    assert _render('upgrade') == (
+        'ALTER TABLE project_settings ADD COLUMN IF NOT EXISTS features jsonb NULL;'
+    )
     assert _render('downgrade') == 'ALTER TABLE project_settings DROP COLUMN features;'
 
 
