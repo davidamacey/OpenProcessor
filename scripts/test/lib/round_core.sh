@@ -223,7 +223,7 @@ check_needs() {
                     return 0
                 }
                 ;;
-            images) [[ -e $OUT/.built/images ]] || {
+            images) [[ -e $OUT/.built/images && -e $OUT/.built/test-images ]] || {
                 echo "the images are not built (phase 0)"; return 0
             } ;;
             archive:*)

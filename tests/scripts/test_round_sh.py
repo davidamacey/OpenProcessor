@@ -128,6 +128,41 @@ def test_the_image_tests_use_the_image_names_of_the_release_table(full_plan: str
     assert 'openprocessor-api' not in full_plan
 
 
+def test_the_round_builds_every_image_the_built_overlay_names_that_the_release_does_not(
+    full_plan: str,
+) -> None:
+    """`up --no-build` on compose.built.yml pulls an image the round never built and fails with
+    `pull access denied`; the test-only images (the fake VLM) are built by the round's own item."""
+    release = subprocess.run(
+        [
+            'bash',
+            '-c',
+            (
+                'source scripts/lib/image_keys.sh; for k in $(image_keys build); do '
+                'image_key_field "$k" image; done'
+            ),
+        ],
+        cwd=REPO,
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.split()
+    overlay = (REPO / 'docker' / 'test' / 'compose.built.yml').read_text(encoding='utf-8')
+    named = set(re.findall(r'image: op-local/([a-z0-9-]+):\$\{OP_TEST_IMAGE_TAG', overlay))
+    # the video engine is the profile `video` build of its own tier, not part of the stacks
+    test_only = named - set(release) - {'openprocessor-video-engine'}
+    assert test_only == {'openprocessor-fake-vlm'}
+    plan = full_plan.replace('\\', '')
+    for image in test_only:
+        assert f'-t op-local/{image}:9.9.9-r3-' in plan, image
+
+
+def test_only_a_stack_tier_builds_the_test_images(sandbox: Path) -> None:
+    done = run_round(sandbox, '--dry-run', '--only', 'py-live', check_returncode=True)
+    built = [ln.split()[-1] for ln in done.stdout.splitlines() if ln.startswith('== build item ')]
+    assert sorted(built) == ['images', 'test-images']
+
+
 def test_every_pytest_and_nextest_tier_records_its_ids_for_the_verdict(full_plan: str) -> None:
     """The verdict marks a pytest or nextest tier without an ids file NOT MEASURED."""
     for tier in ROUND_TIERS:

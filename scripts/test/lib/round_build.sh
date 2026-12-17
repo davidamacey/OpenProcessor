@@ -5,7 +5,7 @@
 # `archive-db`; `images`); round.sh builds the items the selected tiers need, or all of them in a full run.
 # The one tier of this phase, video-engine-ctest, is a docker build whose output is its JUnit file.
 
-BUILD_ITEMS=(images archive-cpu archive-gpu archive-native-bin archive-postgres-image partition)
+BUILD_ITEMS=(images test-images archive-cpu archive-gpu archive-native-bin archive-postgres-image partition)
 
 # nextest archive of one feature set (https://nexte.st/docs/features/archiving/): every test binary built once,
 # the tiers run from the file. Cargo runs in engine/, where rust-toolchain.toml pins the toolchain.
@@ -22,6 +22,15 @@ build_images() {
     # script, the round itself refuses a dirty tree (round.sh --require-clean).
     stepn build-and-audit 14400 scripts/release/build_and_publish.sh --dry-run --allow-dirty \
         --namespace op-local --local-tag-suffix "$ROUND_SUFFIX" --report-dir "$OUT/trivy"
+}
+
+# The test-only images the harness stacks run beside the release images (docker/test/compose.built.yml names them
+# under op-local and the round's tag, and `up --no-build` never builds one): the fake VLM endpoint. A build of an
+# unchanged context is a cache hit (https://docs.docker.com/build/cache/), so an item re-run in an old --out is cheap.
+# The video engine image (profile `video`) is built by its own tier and is not part of these stacks.
+build_test_images() {
+    stepn fake-vlm 1800 docker build -f docker/test/Dockerfile.fake-vlm \
+        -t "op-local/openprocessor-fake-vlm:$ROUND_IMAGE_TAG" docker/test
 }
 
 # The features every CPU-side Rust tier builds with, from the `features=` of their `select` in tiers.toml (the one
@@ -81,7 +90,7 @@ needed_items() {
     for tier in "${ONLY[@]}"; do
         while IFS= read -r need; do
             case "$need" in
-                images) echo images ;;
+                images) printf '%s\n' images test-images ;;
                 archive:postgres-image) printf '%s\n' images archive-postgres-image ;;
                 archive:*) echo "archive-${need#archive:}" ;;
             esac
