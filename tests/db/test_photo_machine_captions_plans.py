@@ -38,8 +38,9 @@ pytestmark = pytest.mark.db
 
 LARGE = ('photos', 'photo_state', 'photo_machine_captions')
 PAGE = 200
-# ``photo_key`` is unique across projects (``photos`` primary key) and the table keeps a foreign-key index on it
-# beside the primary key, so the planner may read a caption by either index; both are a lookup by key.
+# A point read: ``photo_key`` is unique across projects (``photos`` primary key) and the table keeps a foreign-key
+# index on it beside the primary key, so the planner may read one caption by either index. A page must read the
+# project-leading primary key.
 BY_KEY = ('pk_photo_machine_captions', 'ix_photo_machine_captions_photo_key')
 
 
@@ -70,8 +71,15 @@ def planner(pg):
     ) as conn:
         project = make_project(conn, f'captions-{uuid.uuid4().hex[:8]}')
         library(conn, project)
-        neighbour(conn, photos=200_000)
+        other = neighbour(conn, photos=200_000)
         _states(conn, project)
+        # the neighbour's photos are captioned too: the project is a minority of the table, so a scan of the
+        # foreign-key index on photo_key alone would read other projects' captions to fill one page
+        conn.execute(
+            'INSERT INTO photo_machine_captions (project_id, photo_key, text, model_label) '
+            "SELECT project_id, photo_key, 'a cat', 'model' FROM photos WHERE project_id = %s",
+            (other,),
+        )
         conn.execute(
             'INSERT INTO photo_machine_captions (project_id, photo_key, text, model_label) '
             "SELECT project_id, photo_key, 'a dog', 'model' FROM photos WHERE project_id = %s "
@@ -92,7 +100,7 @@ def test_the_page_of_photos_without_a_caption_reads_the_photo_range_and_each_key
 
     assert 'ix_photos_project_photo' in plan or 'pk_photos' in plan, plan
     assert 'pk_photo_state' in plan, plan
-    assert _reads_by_key(plan), plan
+    assert 'pk_photo_machine_captions' in plan, plan
     for table in LARGE:
         assert f'Seq Scan on {table}' not in plan, plan
 
@@ -115,7 +123,7 @@ def test_the_page_of_captions_reads_the_primary_key(planner: Any) -> None:
     conn, project = planner
     plan = plan_of_call(conn, lambda s: captioned_page(s, project, 0, PAGE), project=project)
 
-    assert _reads_by_key(plan), plan
+    assert 'pk_photo_machine_captions' in plan, plan
     assert 'Seq Scan on photo_machine_captions' not in plan, plan
 
 
