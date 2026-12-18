@@ -58,6 +58,27 @@ pub struct FakePlan {
     pub weight_alignment: u64,
 }
 
+/// How an output's second extent (its rows) follows the first input's `[batch, channels, h, w]`: what
+/// the network behind a real engine does, declared to the fake for an engine built with a range
+/// profile.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FakeRows {
+    /// One row per pixel: `h * w`.
+    Area,
+    /// One row per `divisor` columns: `w / divisor`.
+    WidthOver(i64),
+}
+
+impl FakeRows {
+    fn of(self, input: &[i64]) -> Option<i64> {
+        match (self, input) {
+            (Self::Area, [_, _, h, w]) => Some(h * w),
+            (Self::WidthOver(divisor), [_, _, _, w]) if divisor > 0 => Some(w / divisor),
+            _ => None,
+        }
+    }
+}
+
 /// A call `FakeTrt::fail_next` can make fail.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum FakeCall {
@@ -134,6 +155,7 @@ struct ContextEntry {
 #[derive(Default)]
 struct State {
     plans: Vec<(Vec<u8>, FakePlan)>,
+    rows: HashMap<String, FakeRows>,
     failures: HashMap<FakeCall, (ErrorCode, String)>,
     runtimes: Vec<RuntimeEntry>,
     engines: Vec<EngineEntry>,
@@ -181,6 +203,14 @@ impl FakeTrt {
     #[cfg(any(test, feature = "test-support"))]
     pub fn add_plan(&self, plan: &[u8], fake: FakePlan) {
         self.shim.state().plans.push((plan.to_vec(), fake));
+    }
+
+    /// The rows of the output `tensor` follow the first input's shape by `rule` once every input
+    /// shape is set (`getTensorShape` on a context); without a rule a dynamic extent after the batch
+    /// stays `-1`.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn resolve_rows(&self, tensor: &str, rule: FakeRows) {
+        self.shim.state().rows.insert(tensor.to_owned(), rule);
     }
 
     /// The next `call` fails, reporting `code` and `description` through the error recorder.
@@ -561,7 +591,8 @@ impl Shim for FakeShim {
 
     /// An input answers its set shape (its declared one before). An output answers its declared shape
     /// with a dynamic leading extent (the batch) taken from the first input once every input shape is
-    /// set; any other dynamic extent stays `-1`, the fake knows no network behind it.
+    /// set, and a dynamic second extent (the rows) by the rule [`FakeTrt::resolve_rows`] gave the
+    /// tensor; any other dynamic extent stays `-1`, the fake knows no network behind it.
     fn context_tensor_shape(&self, raw: &RawContext, name: &CStr) -> Option<Vec<i64>> {
         let mut s = self.state();
         let index = s.context_index(raw)?;
@@ -578,12 +609,18 @@ impl Shim for FakeShim {
             .filter(|t| t.mode == IoMode::Input)
             .all(|t| ctx.shapes.contains_key(&t.name));
         let mut shape = tensor.shape.clone();
-        if let (true, Some(first), Some(batch)) = (
-            all_set,
+        let input = ctx.shapes.get(&first_input.name).filter(|_| all_set);
+        if let (Some(first), Some(batch)) = (
             shape.first_mut().filter(|d| **d == -1),
-            ctx.shapes.get(&first_input.name).and_then(|d| d.first()),
+            input.and_then(|d| d.first()),
         ) {
             *first = *batch;
+        }
+        if let (Some(rows), Some(resolved)) = (
+            shape.get_mut(1).filter(|d| **d == -1),
+            input.and_then(|d| s.rows.get(name)?.of(d)),
+        ) {
+            *rows = resolved;
         }
         Some(shape)
     }

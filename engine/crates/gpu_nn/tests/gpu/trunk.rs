@@ -17,7 +17,7 @@ use std::sync::Arc;
 use cudakit::cudarc::driver::{CudaSlice, CudaStream, DevicePtr, result, sys};
 use gpu_nn::kernels::NnRuntime;
 use gpu_nn::net::cuda::{
-    Bindings, ContextKey, DeviceSource, ImageRows, RowsReadSpec, ShapeProfile, ShapeSpec,
+    Bindings, ContextKey, DeviceSource, ImageRows, ReadMode, RowsReadSpec, ShapeProfile, ShapeSpec,
     SharedSizes, Trunk, TrunkBuffers, TrunkError, TrunkLoad, TrunkOutput, TrunkSession,
     TrunkSessionError, TrunkWeights,
 };
@@ -145,11 +145,21 @@ fn session(
     ))
 }
 
-/// A session on `runtime`, in `shared` when given.
+/// A session on `runtime`, in `shared` when given, reading through the pinned block.
 fn session_in(
     runtime: &Arc<NnRuntime>,
     poison: Option<(usize, f32)>,
     guard: bool,
+    shared: Option<&TrunkBuffers>,
+) -> Result<TrunkSession, TrunkSessionError> {
+    session_with(runtime, poison, (guard, ReadMode::Pinned), shared)
+}
+
+/// A session on `runtime`, in `shared` when given, with the guard and the read mode of `how`.
+fn session_with(
+    runtime: &Arc<NnRuntime>,
+    poison: Option<(usize, f32)>,
+    (guard, read): (bool, ReadMode),
     shared: Option<&TrunkBuffers>,
 ) -> Result<TrunkSession, TrunkSessionError> {
     let stream = Arc::clone(runtime.stream());
@@ -187,6 +197,7 @@ fn session_in(
                 buffers: &[],
                 keep: Box::new(()),
             },
+            read,
             sink: Arc::new(NoSink),
         },
         shared,
@@ -582,5 +593,44 @@ fn a_best_read_of_a_guarded_session_names_the_flagged_image_and_answers_the_othe
         .run_best_from_device(ContextKey { shape: 0, batch: 1 }, &parts, C)
         .expect("the next replay");
     assert!(clean.flagged.is_empty(), "image 0 is finite");
+    Ok(())
+}
+
+#[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
+fn a_pageable_session_answers_the_same_rows_from_a_block_that_holds_none_and_takes_no_guard()
+-> Result<(), cudakit::Error> {
+    let runtime = open()?;
+    let owned = session_in(&runtime, None, false, None).expect("the session loads");
+    // the shared block holds no rows: a pinned session is refused there, a pageable one loads
+    let sizes = SharedSizes::of(owned.layout(), 0);
+    drop(owned);
+    let shared = TrunkBuffers::new(&runtime, sizes, Arc::new(NoSink)).expect("the buffers");
+    let Err(error) = session_in(&runtime, None, false, Some(&shared)) else {
+        panic!("a pinned session loaded into a block of nothing");
+    };
+    assert!(error.to_string().contains("shared"), "{error}");
+    let mut pageable = session_with(&runtime, None, (false, ReadMode::Pageable), Some(&shared))
+        .expect("a pageable session loads");
+    let b = map_b(None);
+    for batch in 1..=MAX_BATCH {
+        let a = map_a(batch);
+        let read = pageable
+            .run(
+                ContextKey { shape: 0, batch },
+                &bytes(&a[..batch * PER_IMAGE]),
+            )
+            .expect("a replay");
+        let want = host_answer(batch, &a, &b);
+        assert_eq!(read.rows.len(), want.len());
+        for (g, w) in read.rows.iter().zip(&want) {
+            assert!((g - w).abs() <= 1e-5 * (1.0 + w.abs()), "{g} against {w}");
+        }
+        assert!(read.flagged.is_empty());
+    }
+    let Err(error) = session_with(&runtime, None, (true, ReadMode::Pageable), None) else {
+        panic!("a guarded session loaded with a pageable read");
+    };
+    assert!(error.to_string().contains("no guard"), "{error}");
     Ok(())
 }

@@ -23,15 +23,20 @@ fn the_accepted_golden_lines_are_this_writers_output_byte_for_byte() {
         }
         let line = case["line"].as_str().expect("a line");
         let parsed: Value = serde_json::from_str(line).expect("JSON");
-        let shapes = parsed["shapes"]
+        let pair = |s: &Value| {
+            (
+                s[0].as_u64().expect("h") as usize,
+                s[1].as_u64().expect("w") as usize,
+            )
+        };
+        let profiles = parsed["profiles"]
             .as_array()
-            .expect("shapes")
+            .expect("profiles")
             .iter()
-            .map(|s| {
-                (
-                    s[0].as_u64().expect("h") as usize,
-                    s[1].as_u64().expect("w") as usize,
-                )
+            .map(|p| ShapeRange {
+                min: pair(&p["min"]),
+                opt: pair(&p["opt"]),
+                max: pair(&p["max"]),
             })
             .collect();
         let needed = Needed {
@@ -42,7 +47,7 @@ fn the_accepted_golden_lines_are_this_writers_output_byte_for_byte() {
                 Some("fp16") => Precision::Fp16,
                 _ => Precision::Fp32,
             },
-            shapes,
+            profiles,
             max_batch: parsed["max_batch"].as_u64().expect("max") as usize,
             opt_batch: parsed["opt_batch"].as_u64().expect("opt") as usize,
             dir: PathBuf::new(),
@@ -51,8 +56,8 @@ fn the_accepted_golden_lines_are_this_writers_output_byte_for_byte() {
         written += 1;
     }
     assert_eq!(
-        written, 7,
-        "the two detector lines and one FP16 line per one-network family"
+        written, 9,
+        "the two detector lines, one FP16 line per one-network family and the two OCR range lines"
     );
 }
 
@@ -86,15 +91,6 @@ fn repository() -> tempfile::TempDir {
     repo
 }
 
-/// The OCR family set to `tensorrt` by name, every other family `auto`: under `auto` the OCR
-/// networks' verdict keeps them on `rust` and no engine of them is needed.
-fn ocr_on_tensorrt() -> ExecutorChoices {
-    ExecutorChoices {
-        default: ExecutorChoice::Auto,
-        families: vec![(Family::Ocr, ExecutorChoice::TensorRt)],
-    }
-}
-
 fn settings(executor: ExecutorChoices, yolo: PrecisionChoice) -> NativeSettings {
     NativeSettings {
         executor,
@@ -111,7 +107,11 @@ fn a_face_network_needs_the_engines_its_precision_setting_asks_for_at_its_own_sh
     let precisions: Vec<Precision> = got.iter().map(|n| n.precision).collect();
     assert_eq!(precisions, [Precision::Fp16, Precision::Fp32]);
     assert_eq!(got[0].family, Family::Faces);
-    assert_eq!(got[0].shapes, [(32, 32)], "the recogniser serves one shape");
+    assert_eq!(
+        got[0].profiles,
+        [ShapeRange::fixed((32, 32))],
+        "the recogniser serves one shape"
+    );
     assert!(got[0].line().contains("\"family\": \"faces\""));
     // the faces precision setting chooses, not the detectors'
     let fixed = NativeSettings {
@@ -154,7 +154,17 @@ fn a_detector_needs_its_fp16_and_fp32_engines_at_its_shape_set() {
     assert_eq!(precisions, [Precision::Fp16, Precision::Fp32]);
     let n = &got[0];
     assert_eq!((n.version, n.family), (1, Family::Yolo));
-    assert_eq!(n.shapes, detector_shapes((64, 64), true));
+    assert_eq!(
+        n.profiles,
+        fixed_profiles(&detector_shapes((64, 64), true)),
+        "a fixed family's profiles are equal triples"
+    );
+    assert!(
+        n.line()
+            .contains("\"profiles\": [{\"min\": [64, 64], \"opt\": [64, 64], \"max\": [64, 64]}"),
+        "{}",
+        n.line()
+    );
     assert!(n.opt_batch >= 1 && n.opt_batch <= n.max_batch);
     // a fixed FP32 needs one engine; `rust` needs none
     let fp32 = settings(ExecutorChoices::default(), PrecisionChoice::Fp32);
@@ -329,7 +339,11 @@ fn an_encoder_or_ocr_network_needs_an_fp16_and_an_fp32_engine_at_the_input_its_c
             "{model}: under auto, the engine of either resolution"
         );
         for n in &got {
-            assert_eq!((n.family, &n.shapes), (family, &shapes), "{model}");
+            assert_eq!(
+                (n.family, &n.profiles),
+                (family, &fixed_profiles(&shapes)),
+                "{model}"
+            );
             // the line is the build's request: a family name the build's SOURCES know
             let line = n.line();
             assert!(
@@ -368,7 +382,7 @@ fn the_encoder_setting_chooses_the_encoders_engines_and_the_ocr_setting_the_ocr_
             ocr.map(|m| engines_of(repo.path(), m, s).len()),
         )
     };
-    let auto = settings(ocr_on_tensorrt(), PrecisionChoice::Auto);
+    let auto = settings(ExecutorChoices::default(), PrecisionChoice::Auto);
     // the detector and the recogniser stay FP32 under `auto` (their FP16 forms miss the 0.95 mask IoU and the 99 %
     // same-reading bars, as on the `rust` executor): one engine each
     assert_eq!(counts(&auto), ([2, 2], [1, 1, 2]));
@@ -404,9 +418,9 @@ fn the_encoder_setting_chooses_the_encoders_engines_and_the_ocr_setting_the_ocr_
 }
 
 #[test]
-fn the_ocr_networks_need_one_profile_per_bucket_of_the_warm_set() {
+fn the_ocr_networks_need_one_fp32_engine_each_with_one_range_profile() {
     let repo = encoder_repository();
-    let auto = settings(ocr_on_tensorrt(), PrecisionChoice::Auto);
+    let auto = settings(ExecutorChoices::default(), PrecisionChoice::Auto);
     let det = needed_for(repo.path(), "paddleocr_det_trt_uint8", &auto).expect("reads");
     let rec = needed_for(repo.path(), "paddleocr_rec_trt_uint8", &auto).expect("reads");
     assert_eq!(
@@ -430,29 +444,6 @@ fn the_ocr_networks_need_one_profile_per_bucket_of_the_warm_set() {
         "a named fp16 builds no FP32 engine to rerun on"
     );
     assert_eq!(det[0].family, Family::Ocr);
-    // the live plan's shapes of common photos (`default_ocr_shapes`) and the narrowest batch
-    assert!(det[0].shapes.contains(&(736, 992)) && det[0].shapes.len() == 15);
-    assert_eq!(rec[0].shapes, [(48, 320)]);
-    // the shapes are distinct: the build refuses a repeated profile
-    let mut distinct = det[0].shapes.clone();
-    distinct.sort_unstable();
-    distinct.dedup();
-    assert_eq!(distinct.len(), det[0].shapes.len());
-    // `auto` for the family asks for nothing: its verdict is `rust` (RR5: the engines miss the
-    // shapes PaddleOCR's preprocess asks for), and the plate reader's fixed input keeps its engine
-    let every_auto = settings(ExecutorChoices::default(), PrecisionChoice::Auto);
-    for model in ["paddleocr_det_trt_uint8", "paddleocr_rec_trt_uint8"] {
-        assert!(
-            needed_for(repo.path(), model, &every_auto)
-                .expect("reads")
-                .is_empty(),
-            "{model}"
-        );
-    }
-    assert_eq!(
-        engines_of(repo.path(), "plate_reader", &every_auto).len(),
-        2
-    );
     // `rust` for the family asks for nothing
     let rust = settings(
         ExecutorChoices {
@@ -466,6 +457,54 @@ fn the_ocr_networks_need_one_profile_per_bucket_of_the_warm_set() {
             .expect("reads")
             .is_empty()
     );
+}
+
+#[test]
+fn the_ocr_profiles_are_the_ranges_of_plan_29_and_their_lines_the_goldens() {
+    let repo = encoder_repository();
+    let auto = settings(ExecutorChoices::default(), PrecisionChoice::Auto);
+    let det = needed_for(repo.path(), "paddleocr_det_trt_uint8", &auto).expect("reads");
+    let rec = needed_for(repo.path(), "paddleocr_rec_trt_uint8", &auto).expect("reads");
+    // one range each (plan 29 section 3.2): every shape the rust executor accepts, tuned for the
+    // plurality shape of the warm photos and the narrowest batch of the text path
+    assert_eq!(
+        det[0].profiles,
+        [ShapeRange {
+            min: (32, 32),
+            opt: (736, 992),
+            max: (1920, 1920),
+        }]
+    );
+    assert_eq!(
+        rec[0].profiles,
+        [ShapeRange {
+            min: (48, 16),
+            opt: (48, 320),
+            max: (48, 2048),
+        }]
+    );
+    // the lines are the golden's accepted range lines, byte for byte
+    let golden: Value = serde_json::from_str(GOLDEN).expect("the golden file");
+    let line_of = |name: &str| {
+        golden["cases"]
+            .as_array()
+            .expect("cases")
+            .iter()
+            .find(|c| c["name"] == name)
+            .and_then(|c| c["line"].as_str())
+            .unwrap_or_else(|| panic!("no accepted case {name}"))
+            .to_owned()
+    };
+    assert_eq!(det[0].line(), line_of("accepted_ocr_det_fp32_range"));
+    assert_eq!(rec[0].line(), line_of("accepted_ocr_rec_fp32_range"));
+    // every warm shape lies in the range its network asks for
+    for shape in default_ocr_shapes() {
+        let (range, hw) = match shape {
+            ppocr_rs::buckets::Shape::Det { h, w } => (det[0].profiles[0], (h, w)),
+            ppocr_rs::buckets::Shape::Rec { w } => (rec[0].profiles[0], (48, w)),
+        };
+        assert!(range.contains(hw), "{shape:?} outside {range}");
+    }
 }
 
 /// The repository with the plate detector (`plate_detector`, the project's own model the

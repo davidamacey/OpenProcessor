@@ -26,8 +26,9 @@ use gpu_runtime::{EvictingGovernor, Fault};
 
 use super::detect::{TrunkRun, finite_best, finite_rows, trunk_lease};
 use super::engine_dir::CurrentEngine;
-use super::engine_json::EngineRecord;
-use super::trunk::{LeasedTails, RoleMaps, TrunkTails};
+use super::engine_json::{EngineRecord, ShapeRange};
+use super::range::RangePlan;
+use super::trunk::{LeasedTails, RoleMaps, TrunkTails, profile_of};
 use crate::models::accuracy::Served;
 use crate::models::executor::Resolution;
 use crate::models::families::Family;
@@ -76,12 +77,22 @@ impl Rows {
     }
 }
 
-/// What the TensorRT executor serves of a model: the kind of its rows and its input shapes.
-pub type Serving = (Rows, Vec<(usize, usize)>);
+/// What the TensorRT executor serves of a model.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Serving {
+    /// The kind of its rows.
+    pub kind: Rows,
+    /// The profiles its engine is built with and found by: one fixed range per input shape, or an
+    /// OCR network's one range ([`super::ocr::range`]).
+    pub profiles: Vec<ShapeRange>,
+    /// The input shapes whose sessions are made at load: every shape of a fixed engine, the warm
+    /// buckets of an OCR network.
+    pub warm: Vec<(usize, usize)>,
+}
 
-/// What the TensorRT executor serves of a model of `family` and `architecture`: the kind of its rows
-/// and its input shapes, from the serving config's input (`[3, h, w]`) or, for the OCR networks,
-/// the buckets of `ocr_buckets`; `None` for a model it builds no engine of (a text tower).
+/// What the TensorRT executor serves of a model of `family` and `architecture`, from the serving
+/// config's input (`[3, h, w]`) or, for the OCR networks, their range and the buckets of
+/// `ocr_buckets`; `None` for a model it builds no engine of (a text tower).
 ///
 /// # Errors
 ///
@@ -100,10 +111,12 @@ pub fn serving(
         _ => return Ok(None),
     };
     if family == Family::Ocr {
-        return Ok(Some((
+        let detector = kind == Rows::Map;
+        return Ok(Some(Serving {
             kind,
-            super::ocr::shapes(kind == Rows::Map, ocr_buckets),
-        )));
+            profiles: vec![super::ocr::range(detector)],
+            warm: super::ocr::shapes(detector, ocr_buckets),
+        }));
     }
     let dims = config
         .proto()
@@ -111,13 +124,17 @@ pub fn serving(
         .first()
         .map_or(&[][..], |i| i.dims.as_slice());
     match dims {
-        [3, h, w] => Ok(Some((
-            kind,
-            vec![(
+        [3, h, w] => {
+            let shape = (
                 usize::try_from(*h).map_err(|_| format!("input height {h}"))?,
                 usize::try_from(*w).map_err(|_| format!("input width {w}"))?,
-            )],
-        ))),
+            );
+            Ok(Some(Serving {
+                kind,
+                profiles: vec![ShapeRange::fixed(shape)],
+                warm: vec![shape],
+            }))
+        }
         other => Err(format!(
             "config.pbtxt names an input of {other:?}, not [3, h, w]"
         )),
@@ -147,7 +164,7 @@ fn view(buf: u32, c: usize) -> View {
 }
 
 /// The tail over a map of `rows` x `c`: `L2Norm` into a second buffer, or the map itself.
-fn tail_of(kind: Rows, (rows, c): (usize, usize)) -> Result<Program, String> {
+pub(super) fn tail_of(kind: Rows, (rows, c): (usize, usize)) -> Result<Program, String> {
     let maps = Maps::new(&[BufferId(0)]).map_err(|e| e.to_string())?;
     let program = if kind == Rows::Embedding {
         Program {
@@ -177,12 +194,14 @@ fn tail_of(kind: Rows, (rows, c): (usize, usize)) -> Result<Program, String> {
 
 impl RowsTails {
     /// The tails of `record`'s engine of `kind` at each of `hw`: its one output must fill the role
-    /// of `kind`, and every shape's profile must resolve it to rows of one width.
+    /// of `kind`, and every shape's profile must resolve it to rows of one width. The rows of a
+    /// shape are the ones its profile records, so the profile must be that one shape: a range
+    /// records its output at its largest shape only.
     ///
     /// # Errors
     ///
     /// The text of the refusal, naming both sides: an engine with more than one output or another
-    /// role, a shape with no profile, a profile that resolves no output.
+    /// role, a shape with no profile or inside a range profile, a profile that resolves no output.
     pub fn of(record: &EngineRecord, hw: &[(usize, usize)], kind: Rows) -> Result<Self, String> {
         let [output] = &record.outputs[..] else {
             return Err(format!(
@@ -207,13 +226,14 @@ impl RowsTails {
             sizes: Vec::new(),
         };
         for &(h, w) in hw {
-            let profile = record
-                .profiles
-                .iter()
-                .find(|p| {
-                    usize::try_from(p.shape.0) == Ok(h) && usize::try_from(p.shape.1) == Ok(w)
-                })
-                .ok_or_else(|| format!("no profile at {h}x{w}"))?;
+            let (_, profile) =
+                profile_of(record, (h, w)).ok_or_else(|| format!("no profile at {h}x{w}"))?;
+            if profile.shapes.only().is_none() {
+                return Err(format!(
+                    "the profile serving {h}x{w} is the range {}, whose rows are recorded at its largest shape only",
+                    profile.shapes
+                ));
+            }
             let shape = profile
                 .outputs
                 .iter()
@@ -371,12 +391,42 @@ impl RowsRun for TrtRows {
     }
 }
 
+/// The shapes a placed engine serves: the tails of a fixed engine's shapes, or the plan of a range
+/// engine, whose sessions are made per shape ([`super::range::RangeRows`]).
+#[derive(Debug, Clone)]
+pub enum RowsShapes {
+    /// One profile per shape, every session made at load.
+    Fixed(Arc<RowsTails>),
+    /// One range profile, the sessions made per shape on first use.
+    Range(Arc<RangePlan>),
+}
+
+impl RowsShapes {
+    /// The channels of one row: the embedding's width, the class count.
+    #[must_use]
+    pub fn channels(&self) -> usize {
+        match self {
+            Self::Fixed(tails) => tails.channels(),
+            Self::Range(plan) => plan.channels,
+        }
+    }
+
+    /// The tails of a fixed engine.
+    #[must_use]
+    pub fn fixed(&self) -> Option<&Arc<RowsTails>> {
+        match self {
+            Self::Fixed(tails) => Some(tails),
+            Self::Range(_) => None,
+        }
+    }
+}
+
 /// A model placed on TensorRT: its current engine, its tails and its lease.
 pub struct TrtRowsPlacement {
     /// The engine that runs.
     pub engine: CurrentEngine,
-    /// The tails of the shapes it serves.
-    pub tails: Arc<RowsTails>,
+    /// The shapes it serves.
+    pub tails: RowsShapes,
     /// The bytes of the session: arena, input and guard flags.
     pub lease: u64,
     /// Whether the session flags an image whose outputs are not finite: an FP16 engine's guard.

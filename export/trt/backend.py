@@ -12,7 +12,8 @@ tested) with neither library installed; ``TensorRtBackend`` is the one that impo
 
 Docs read: TensorRT 11.5 Python API (``Builder``, ``OnnxParser``, ``IBuilderConfig``: ``set_memory_pool_limit``,
 ``builder_optimization_level``, ``clear_flag(BuilderFlag.TF32)``, ``add_optimization_profile``,
-``IOptimizationProfile.extra_memory_target`` (0.0: no weight memory of a profile's own beyond the first's),
+``IOptimizationProfile.set_shape`` (name, min, opt, max: the kernels are tuned for ``opt`` and the input may take any
+shape of ``min..max`` per axis), ``IOptimizationProfile.extra_memory_target`` (0.0: no weight memory of a profile's own beyond the first's),
 ``create_timing_cache``, ``set_timing_cache``; ``Builder.build_serialized_network``; ``ICudaEngine``:
 ``get_device_memory_size_for_profile_v2``, ``get_engine_stat(EngineStat.TOTAL_WEIGHTS_SIZE)``;
 ``IExecutionContext``: ``set_optimization_profile_async``, ``set_input_shape``, ``get_tensor_shape``; TensorRT 11
@@ -76,12 +77,23 @@ class BuildError(Exception):
 
 @dataclass(frozen=True)
 class Profile:
-    """One optimisation profile: a fixed input shape and a batch range."""
+    """One optimisation profile: a range of input shapes (a fixed shape is the range with the three equal) and a
+    batch range."""
 
-    shape: tuple[int, int]
+    shapes: ek.ShapeRange
     min_batch: int
     opt_batch: int
     max_batch: int
+
+
+@dataclass(frozen=True)
+class Resolved:
+    """What an execution context resolves each output to (name to dimensions) with the input at the profile's largest
+    batch and, in turn, its smallest, tuned and largest shape."""
+
+    at_min: dict[str, list[int]]
+    at_opt: dict[str, list[int]]
+    at_max: dict[str, list[int]]
 
 
 @dataclass(frozen=True)
@@ -94,8 +106,8 @@ class Built:
     outputs: list[ek.IoTensor]
     device_memory_bytes: list[int]
     weights_bytes: int
-    #: per profile, each output's shape with the input at its largest batch and shape, as a context resolves it
-    resolved: list[dict[str, list[int]]]
+    #: per profile, each output's shape at the range's three shapes, as a context resolves it
+    resolved: list[Resolved]
 
 
 class Backend(Protocol):
@@ -372,9 +384,11 @@ class TensorRtBackend:
         name = network.get_input(0).name
         for i, p in enumerate(profiles):
             profile = builder.create_optimization_profile()
-            side = (3, *p.shape)
             profile.set_shape(
-                name, (p.min_batch, *side), (p.opt_batch, *side), (p.max_batch, *side)
+                name,
+                (p.min_batch, 3, *p.shapes.min),
+                (p.opt_batch, 3, *p.shapes.opt),
+                (p.max_batch, 3, *p.shapes.max),
             )
             if i:
                 # Unconstrained (1.0, the default), TensorRT may give each further profile weight memory of its own:
@@ -424,7 +438,7 @@ class TensorRtBackend:
 
 def _resolve_profiles(
     trt: Any, engine: Any, profiles: Sequence[Profile], outputs: Sequence[str]
-) -> list[dict[str, list[int]]]:
+) -> list[Resolved]:
     context = engine.create_execution_context()
     if context is None:
         raise BuildError('TensorRT cannot create an execution context for the plan it just built')
@@ -437,9 +451,12 @@ def _resolve_profiles(
     for index, p in enumerate(profiles):
         if not context.set_optimization_profile_async(index, 0):
             raise BuildError(f'TensorRT refuses profile {index}')
-        if not context.set_input_shape(name, (p.max_batch, 3, *p.shape)):
-            raise BuildError(
-                f'TensorRT refuses {p.shape} at batch {p.max_batch} in profile {index}'
-            )
-        found.append({o: [int(d) for d in context.get_tensor_shape(o)] for o in outputs})
+        at: list[dict[str, list[int]]] = []
+        for shape in (p.shapes.min, p.shapes.opt, p.shapes.max):
+            if not context.set_input_shape(name, (p.max_batch, 3, *shape)):
+                raise BuildError(
+                    f'TensorRT refuses {shape} at batch {p.max_batch} in profile {index}'
+                )
+            at.append({o: [int(d) for d in context.get_tensor_shape(o)] for o in outputs})
+        found.append(Resolved(at_min=at[0], at_opt=at[1], at_max=at[2]))
     return found

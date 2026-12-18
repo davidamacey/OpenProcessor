@@ -11,6 +11,8 @@
 //! - [`faces`]: SCRFD and ArcFace: their empty tails, the compact read of the detector, their run.
 //! - [`embed`], [`ocr`]: the one-output networks (the encoders, PP-OCR, the line reader): their
 //!   tails, lease, run and placement.
+//! - [`range`]: an engine whose one profile is a range of shapes (the PP-OCR networks): its plan,
+//!   its per-shape trunk and the sessions made per shape on first use.
 //! - [`device`]: the same on the card ([`device::TrtSessions`]).
 //! - [`needed`]: the engines the settings need, for the build, and their status.
 //! - [`TrtSide`]: what the executor's sessions ask of the TensorRT side, so the choice of executor
@@ -27,6 +29,7 @@ pub mod engine_json;
 pub mod faces;
 pub mod needed;
 pub mod ocr;
+pub mod range;
 pub(crate) mod strict_json;
 #[cfg(test)]
 mod tests;
@@ -39,6 +42,7 @@ use gpu_runtime::{DeviceBackend, LoadContext, LoadError};
 
 use self::embed::TrtRowsPlacement;
 use self::engine_dir::{CurrentEngine, Expected, RECIPE_VERSION, Status, TRT_DIR, sha256_file};
+use self::engine_json::ShapeRange;
 use super::executor::{EngineState, TrtPlacement};
 use super::families::{Family, Folder};
 use super::rows::RowsRun;
@@ -168,7 +172,7 @@ pub fn precision_name(precision: Precision) -> &'static str {
     }
 }
 
-/// What an engine of model `name` (folder `at`) must be to serve `shapes` at `precision` on `host`.
+/// What an engine of model `name` (folder `at`) must be to serve `profiles` at `precision` on `host`.
 ///
 /// # Errors
 ///
@@ -178,7 +182,7 @@ pub fn expected_of(
     name: &str,
     at: &Folder,
     precision: Precision,
-    shapes: &[(usize, usize)],
+    profiles: &[ShapeRange],
 ) -> Result<Expected, String> {
     let w = weights_of(&at.dir)?;
     Ok(Expected {
@@ -193,7 +197,7 @@ pub fn expected_of(
         compute_capability: host.compute_capability.clone(),
         card_name: host.card_name.clone(),
         precision: precision_name(precision).to_owned(),
-        shapes: shapes.to_vec(),
+        profiles: profiles.to_vec(),
         max_batch: at.max_batch,
         tf32: true,
         recipe: RECIPE_VERSION,
@@ -209,7 +213,7 @@ pub struct Found {
     pub current: Option<CurrentEngine>,
 }
 
-/// The engine of model `name` (folder `at`) that may serve `shapes` at `precision`, or why none
+/// The engine of model `name` (folder `at`) that may serve `profiles` at `precision`, or why none
 /// may: no library (`host` is the reason), an unreadable `model.json`, or the refusal of section
 /// 4.4.
 pub fn find_engine(
@@ -217,7 +221,7 @@ pub fn find_engine(
     name: &str,
     at: &Folder,
     precision: Precision,
-    shapes: &[(usize, usize)],
+    profiles: &[ShapeRange],
 ) -> Found {
     let missing = |why: String| Found {
         state: EngineState::Missing(why),
@@ -227,7 +231,7 @@ pub fn find_engine(
         Ok(host) => host,
         Err(why) => return missing(why),
     };
-    let expected = match expected_of(host, name, at, precision, shapes) {
+    let expected = match expected_of(host, name, at, precision, profiles) {
         Ok(expected) => expected,
         Err(why) => return missing(why),
     };

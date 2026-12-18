@@ -78,11 +78,14 @@ The two text towers (`pe_text_encoder` and `mobileclip2_s2_text_encoder`, which 
 no TensorRT engine and the install builds none: they stay FP32 and run on the `rust` executor under every
 setting, `tensorrt` included. The log says so once at each load, and the gauge reason is `text_tower`.
 
-The OCR networks (`paddleocr_det_trt_uint8`, `paddleocr_rec_trt_uint8`) run on the `rust` executor under
-`auto`, and the install builds none of their engines (gauge reason `verdict_rust`). Their input size follows
-each photo, region and line. A TensorRT engine here is built for a fixed list of sizes, and the `rust` executor
-serves the exact size each input needs. Under an explicit `ocr=tensorrt` the engines run, and a call at a size
-they were not built for is refused, naming the sizes built.
+The OCR networks (`paddleocr_det_trt_uint8`, `paddleocr_rec_trt_uint8`) run on TensorRT under `auto`, each
+from one FP32 engine with one range of input sizes (detector sides 32 to 1920 in steps of 32, recognizer widths
+16 to 2048), so every photo, region and line is served at the size it has. The engine makes a context for a size on
+its first call and keeps the most recent ones. An install whose OCR engines are missing or were built for fixed
+sizes (engines of an earlier build) runs OCR on the `rust` executor, with the cause in the log and in
+`op_frame_engine_model_executor` (`engine_missing` or `engine_stale`), until `./openprocessor models engines`
+builds them; the upgrade and the install run that step. Under an explicit `ocr=tensorrt` a missing or fixed-size
+engine is refused, naming the sizes it covers. A size outside the range is refused naming the range.
 
 A new card model or a TensorRT update makes the engines stale until they are built again. Two
 commands of the engine binary say what is needed and what is current:

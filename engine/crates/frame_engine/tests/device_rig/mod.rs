@@ -17,7 +17,7 @@ use frame_engine::models::executor::{ExecutorChoice, ExecutorChoices, ExecutorSe
 use frame_engine::models::families::{Family, Folder, Sessions};
 use frame_engine::models::rows::RowsRun;
 use frame_engine::models::trt::device::TrtSessions;
-use frame_engine::models::trt::embed::Rows;
+use frame_engine::models::trt::embed::{Rows, Serving};
 use frame_engine::models::trt::needed::needed_for;
 use gpu_frame::{Context, DeviceBuf, DeviceCap, FramePool, Stream};
 use gpu_nn::kernels::{NnRuntime, Options};
@@ -198,8 +198,8 @@ pub fn place(rig: &Rig, family: Family, name: &str, kind: Rows, choice: Precisio
     place_at(rig, family, name, kind, choice, None)
 }
 
-/// [`place`] at `shapes` instead of the shapes the current settings serve, for an engine built for
-/// the shapes of an earlier setting (the engine is still found by what it was built for).
+/// [`place`] with the sessions of `shapes` made at load instead of the shape each profile of the
+/// needed engine is tuned for (the one shape of a fixed profile, the `opt` of a range).
 pub fn place_at(
     rig: &Rig,
     family: Family,
@@ -226,14 +226,16 @@ pub fn place_at(
         rig.metrics.models.clone(),
     )
     .with_rows_precisions(rows);
+    let serving = Serving {
+        kind,
+        profiles: first.profiles.clone(),
+        warm: shapes.map_or_else(
+            || first.profiles.iter().map(|p| p.opt).collect(),
+            <[_]>::to_vec,
+        ),
+    };
     let placement = sessions
-        .place_rows(
-            family,
-            name,
-            &at,
-            (kind, shapes.unwrap_or(&first.shapes)),
-            &rig.governor,
-        )
+        .place_rows(family, name, &at, &serving, &rig.governor)
         .unwrap_or_else(|e| panic!("{name}: {e}"));
     let on = placement
         .trt
@@ -251,7 +253,7 @@ pub fn place_at(
         .unwrap_or_else(|e| panic!("{name}: {e}"));
     Placed {
         run,
-        shapes: shapes.unwrap_or(&first.shapes).to_vec(),
+        shapes: serving.warm,
         precision: on.engine.record.build.precision.clone(),
         guarded: on.guard,
         channels: on.tails.channels(),

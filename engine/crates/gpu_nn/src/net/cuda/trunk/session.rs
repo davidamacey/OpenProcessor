@@ -28,7 +28,7 @@ use super::{
 use crate::kernels::NnRuntime;
 use crate::kernels::linear::Math;
 use crate::net::cuda::dual::runner_for;
-use crate::net::cuda::graph::{BatchOutOfRange, PerBatch};
+use crate::net::cuda::graph::{BatchOutOfRange, PerBatch, ReadMode};
 use crate::net::cuda::run::{
     BestRead, Bound, CompactRead, CudaRunError, DeviceArena, DeviceInput, DeviceSource, Readback,
     RowsRead, RowsReadSpec, Runner, expect_total,
@@ -111,6 +111,11 @@ pub struct TrunkLoad<'a> {
     pub guard: bool,
     /// The tails' weights.
     pub weights: TrunkWeights<'a>,
+    /// How [`TrunkSession::run`] and [`TrunkSession::run_from_device`] copy the rows back:
+    /// through the pinned block, or by a pageable copy for an unguarded session whose rows are
+    /// large and whose host mostly reads each row's best class
+    /// ([`TrunkSession::run_best_from_device`]); the block then holds nothing of the rows.
+    pub read: ReadMode,
     /// Where the pinned read-back reports its copies; unused when the session loads into
     /// [`TrunkBuffers`], whose block reports to the sink it was made with.
     pub sink: Arc<dyn TransferSink>,
@@ -167,6 +172,16 @@ impl TrunkBuffers {
         })
     }
 
+    /// The raw `CUstream` every session loaded into these buffers runs on: where an engine's
+    /// context switches its optimisation profile before a session binds it.
+    ///
+    /// # Errors
+    ///
+    /// [`TrunkSessionError::Operands`] for a handle outside 64 bits.
+    pub fn raw_stream(&self) -> Result<u64, TrunkSessionError> {
+        raw_stream(&self.stream)
+    }
+
     /// The bytes the buffers hold (the read-back block rounded up to its allocation granule).
     #[must_use]
     pub fn sizes(&self) -> SharedSizes {
@@ -202,6 +217,7 @@ pub struct TrunkSession {
     guard: Option<Guard>,
     input: Arc<Mutex<DeviceInput>>,
     readback: Arc<Mutex<Readback>>,
+    read: ReadMode,
     rows: Option<RowsRead>,
     layout: TrunkLayout,
     input_per_image: Vec<usize>,
@@ -324,8 +340,10 @@ impl TrunkSession {
             max_batch,
             guard,
             weights,
+            read: read_mode,
             sink,
         } = params;
+        check_read(guard, read_mode)?;
         let card = runtime
             .gpu()
             .context()
@@ -410,7 +428,7 @@ impl TrunkSession {
         }
         drop(views);
         let flag_bytes = if guard.is_some() { 4 * max_batch } else { 0 };
-        let read = reads + flag_bytes;
+        let read = pinned_bytes(read_mode, reads + flag_bytes);
         let readback = readback_for(shared, &runner, &layout, (read, sink))?;
         let input_per_image = shapes.iter().map(|s| s.input_bytes).collect();
         Ok(Self {
@@ -418,6 +436,7 @@ impl TrunkSession {
             guard,
             input,
             readback,
+            read: read_mode,
             rows: None,
             layout,
             input_per_image,
@@ -701,6 +720,12 @@ impl TrunkSession {
         self.write_suppression(key.batch)?;
         let (graph, bound) = context_of(&self.graphs, key)?;
         graph.launch()?;
+        if self.read == ReadMode::Pageable {
+            return Ok(TrunkRead {
+                rows: bound.read_output(&self.runner)?,
+                flagged: Vec::new(),
+            });
+        }
         // The guard's flags come down with the rows in one pinned copy and one wait.
         let read = match &self.guard {
             Some(g) => bound.read_flagged(&self.runner, &mut held(&self.readback), &g.flags)?,
@@ -710,6 +735,25 @@ impl TrunkSession {
             rows: read.rows,
             flagged: read.flagged,
         })
+    }
+}
+
+/// A pageable read copies the rows alone: the guard's flags come down with the rows through the
+/// pinned block, so a guarded session reads pinned.
+fn check_read(guard: bool, read: ReadMode) -> Result<(), TrunkSessionError> {
+    if guard && read == ReadMode::Pageable {
+        return Err(TrunkSessionError::Operands(
+            "a guarded session reads its flags with its rows through the pinned block: a pageable read has no guard".to_owned(),
+        ));
+    }
+    Ok(())
+}
+
+/// The bytes of the pinned block a session of `read` needs for rows and flags of `pinned` bytes.
+fn pinned_bytes(read: ReadMode, pinned: usize) -> usize {
+    match read {
+        ReadMode::Pinned => pinned,
+        ReadMode::Pageable => 0,
     }
 }
 

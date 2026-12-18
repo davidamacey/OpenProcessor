@@ -1,4 +1,4 @@
-"""``engine.json`` (schema 1): what an engine was built from, and every reason to refuse it.
+"""``engine.json`` (schema 2): what an engine was built from, and every reason to refuse it.
 
 An engine is valid for one set of weights, one TensorRT build, one card model and one set of build
 settings. ``engine.json`` records them beside ``engine.plan``; the folder name is the first 16 hex digits
@@ -9,9 +9,14 @@ same rules, held together by ``engine/crates/frame_engine/tests/golden/trt_engin
 
 The digest is the SHA-256 of the canonical JSON (keys sorted, no white space, ASCII only, integers only,
 UTF-8) of the inputs of the build: ``source_sha256``, ``onnx_sha256``, ``safetensors_sha256``, ``trt``, ``card``,
-``build`` (without ``tool``) and ``profiles`` (shape, min, opt, max only). What the build measured or recorded
-(``device_memory_bytes``, the resolved output shapes, ``built_at``, ``tool``, the plan hash) is in ``engine.json``
-but outside the key. Two cards of different models on one host have different keys and live side by side.
+``build`` (without ``tool``) and ``profiles`` (``shape_min``, ``shape_opt``, ``shape_max`` and the batch ``min``,
+``opt``, ``max`` only). What the build measured or recorded (``device_memory_bytes``, the resolved output shapes,
+``built_at``, ``tool``, the plan hash) is in ``engine.json`` but outside the key.
+
+A profile is a range of input shapes (plan 29 section 3.1): ``shape_min <= shape_opt <= shape_max`` on each of the
+two axes, and a batch range ``min``, ``opt``, ``max``. A fixed shape is the range with the three shapes equal; there
+is one code path and one form. An ``engine.json`` of schema 1 (one ``shape`` per profile) is ``stale``, never read.
+The output shapes of a profile are recorded at ``shape_max`` and the profile's largest batch. Two cards of different models on one host have different keys and live side by side.
 
 Refusals are checked in ``CHECK_ORDER`` and each names both values. A stale engine never runs: the status is
 ``missing`` (a file is absent), ``corrupt`` (a symbolic link where a regular file or folder belongs, unreadable
@@ -59,7 +64,9 @@ if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
     from pathlib import Path
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
+#: The fields of a profile that are inputs of the build (the key); the rest of a profile is measured.
+PROFILE_KEYED = ('shape_min', 'shape_opt', 'shape_max', 'min', 'opt', 'max')
 ENGINE_JSON = 'engine.json'
 ENGINE_PLAN = 'engine.plan'
 KEY_LENGTH = 16
@@ -196,8 +203,35 @@ class OutputShape(_Strict):
     shape: Annotated[list[Annotated[Whole, Field(ge=1)]], Field(min_length=1)]
 
 
+Pair = Annotated[list[Whole], Field(min_length=2, max_length=2)]
+
+
+@dataclass(frozen=True)
+class ShapeRange:
+    """The input shapes ``(height, width)`` a profile serves: ``min`` and ``max`` bound each axis, ``opt`` is the shape
+    the kernels are tuned for. A fixed shape is the range with the three equal."""
+
+    min: tuple[int, int]
+    opt: tuple[int, int]
+    max: tuple[int, int]
+
+    @classmethod
+    def fixed(cls, shape: tuple[int, int]) -> ShapeRange:
+        return cls(shape, shape, shape)
+
+    def text(self) -> str:
+        """``HxW..HxW (opt HxW)``: how a refusal prints the range."""
+        return f'{_hw(self.min)}..{_hw(self.max)} (opt {_hw(self.opt)})'
+
+
+def _hw(shape: Sequence[int]) -> str:
+    return f'{shape[0]}x{shape[1]}'
+
+
 class Profile(_Strict):
-    shape: Annotated[list[Whole], Field(min_length=2, max_length=2)]
+    shape_min: Pair
+    shape_opt: Pair
+    shape_max: Pair
     min: Annotated[Whole, Field(ge=1)]
     opt: Whole
     max: Whole
@@ -208,13 +242,25 @@ class Profile(_Strict):
     def _ordered(self) -> Profile:
         if not self.min <= self.opt <= self.max:
             raise ValueError('a profile needs min <= opt <= max')
-        if min(self.shape) < 1:
+        if min(self.shape_min) < 1:
             raise ValueError('a profile shape is positive')
+        if not all(
+            lo <= mid <= hi
+            for lo, mid, hi in zip(self.shape_min, self.shape_opt, self.shape_max, strict=True)
+        ):
+            raise ValueError('a profile needs shape_min <= shape_opt <= shape_max on each axis')
         return self
+
+    def shapes(self) -> ShapeRange:
+        return ShapeRange(
+            (self.shape_min[0], self.shape_min[1]),
+            (self.shape_opt[0], self.shape_opt[1]),
+            (self.shape_max[0], self.shape_max[1]),
+        )
 
 
 class EngineJson(_Strict):
-    schema_version: Literal[1] = 1
+    schema_version: Literal[2] = 2
     model: Text
     version: Annotated[Whole, Field(ge=1)]
     family: Text
@@ -253,7 +299,7 @@ class Expected:
     compute_capability: str
     card_name: str
     precision: str
-    shapes: tuple[tuple[int, int], ...]
+    profiles: tuple[ShapeRange, ...]
     max_batch: int
     tf32: bool = True
     recipe: int = RECIPE_VERSION
@@ -280,7 +326,7 @@ def keyed(engine: EngineJson) -> dict[str, Any]:
     """The inputs of the build, the fields the key is the digest of."""
     body = engine.model_dump(mode='json')
     body['build'] = {k: v for k, v in body['build'].items() if k != 'tool'}
-    body['profiles'] = [{k: p[k] for k in ('shape', 'min', 'opt', 'max')} for p in body['profiles']]
+    body['profiles'] = [{k: p[k] for k in PROFILE_KEYED} for p in body['profiles']]
     return {
         name: body[name]
         for name in (
@@ -400,7 +446,7 @@ def parse_engine_json(text: str) -> EngineJson:
     """
 
     def corrupt(found: str) -> EngineRefusalError:
-        return EngineRefusalError('corrupt', ENGINE_JSON, 'schema 1', found)
+        return EngineRefusalError('corrupt', ENGINE_JSON, 'schema 2', found)
 
     try:
         document = loads_strict(text)
@@ -434,7 +480,7 @@ def read_engine_json(folder: Path) -> EngineJson:
     except FileNotFoundError:
         raise EngineRefusalError('missing', ENGINE_JSON, 'a file', 'absent') from None
     except UnicodeDecodeError:
-        raise EngineRefusalError('corrupt', ENGINE_JSON, 'schema 1', 'not JSON') from None
+        raise EngineRefusalError('corrupt', ENGINE_JSON, 'schema 2', 'not JSON') from None
     except OSError as exc:
         raise EngineRefusalError(
             'corrupt', ENGINE_JSON, 'a readable file', exc.strerror or 'unreadable'
@@ -442,14 +488,14 @@ def read_engine_json(folder: Path) -> EngineJson:
     return parse_engine_json(text)
 
 
-def _covers(engine: EngineJson, shape: tuple[int, int], max_batch: int) -> bool:
-    return any(
-        list(shape) == p.shape and p.min <= 1 and p.max == max_batch for p in engine.profiles
-    )
+def covers(engine: EngineJson, wanted: ShapeRange, max_batch: int) -> bool:
+    """A profile of the engine has the same three shapes as ``wanted``, a smallest batch of 1 and ``max_batch`` as its
+    largest."""
+    return any(p.shapes() == wanted and p.min <= 1 and p.max == max_batch for p in engine.profiles)
 
 
 def _profiles_text(engine: EngineJson) -> str:
-    return '; '.join(f'{p.shape[0]}x{p.shape[1]} batch {p.min}..={p.max}' for p in engine.profiles)
+    return '; '.join(f'{p.shapes().text()} batch {p.min}..={p.max}' for p in engine.profiles)
 
 
 def _autocast_text(autocast: Autocast | None) -> str:
@@ -514,9 +560,9 @@ def check_engine(folder: Path, expected: Expected) -> EngineJson:
     for field, wanted, found in checks:
         if wanted != found:
             raise EngineRefusalError('stale', field, wanted, found)
-    for shape in expected.shapes:
-        if not _covers(engine, shape, expected.max_batch):
-            wanted = f'{shape[0]}x{shape[1]} batch 1..={expected.max_batch}'
+    for wanted_range in expected.profiles:
+        if not covers(engine, wanted_range, expected.max_batch):
+            wanted = f'{wanted_range.text()} batch 1..={expected.max_batch}'
             raise EngineRefusalError('stale', 'profiles', wanted, _profiles_text(engine))
     return engine
 

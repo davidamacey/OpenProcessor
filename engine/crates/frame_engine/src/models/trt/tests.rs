@@ -10,7 +10,7 @@ use crate::models::executor::{
     Executor, ExecutorChoice, ExecutorRefusal, Reason, resolve, verdict,
 };
 
-const SHAPES: [(usize, usize); 1] = [(640, 640)];
+const SHAPE: (usize, usize) = (640, 640);
 
 fn host() -> TrtHost {
     TrtHost {
@@ -39,7 +39,13 @@ fn uploaded_version() -> (tempfile::TempDir, Folder) {
 
 fn missing_engine_of_upload() -> EngineState {
     let (_repository, at) = uploaded_version();
-    let found = find_engine(Ok(&host()), "upload", &at, Precision::Fp16, &SHAPES);
+    let found = find_engine(
+        Ok(&host()),
+        "upload",
+        &at,
+        Precision::Fp16,
+        &[ShapeRange::fixed(SHAPE)],
+    );
     assert!(found.current.is_none());
     found.state
 }

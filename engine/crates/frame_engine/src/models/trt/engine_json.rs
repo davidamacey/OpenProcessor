@@ -1,4 +1,4 @@
-//! `engine.json` schema 1 (plan 09 section 4.2), read as strictly as the Python writer's Pydantic
+//! `engine.json` schema 2 (plan 09 section 4.2, plan 29 section 3.1), read as strictly as the Python writer's Pydantic
 //! models (`export/trt/engine_key.py` `EngineJson`, strict, `extra='forbid'`): the first defect in
 //! field order is refused with the words of the golden file (`missing field <path>`, `unknown field
 //! <path>`, `wrong type at <path>`, `invalid value at <path>`), and the key of the file's inputs is
@@ -8,13 +8,18 @@
 //! value of another JSON type (`*_type`) is `wrong type`, a value the type takes but a constraint,
 //! a literal or a model validator refuses is `invalid value`; fields are checked in definition
 //! order, then the unknown ones in document order.
+//!
+//! A profile is a range of input shapes ([`ShapeRange`]): a fixed shape is the range with the three
+//! equal. A record of schema 1 (one `shape` per profile) is another schema, never read.
 
 use sha2::{Digest, Sha256};
 
 use super::strict_json::{Json, canonical, child, item, parse, shown};
 
 /// The schema this reader takes.
-pub const SCHEMA_VERSION: i64 = 1;
+pub const SCHEMA_VERSION: i64 = 2;
+/// The fields of a profile that are inputs of the build (the key); the rest of a profile is measured.
+const PROFILE_KEYED: [&str; 6] = ["shape_min", "shape_opt", "shape_max", "min", "opt", "max"];
 /// Hex digits of the digest that name an engine's folder.
 pub const KEY_LENGTH: usize = 16;
 
@@ -247,11 +252,66 @@ pub struct OutputRecord {
     pub levels: Vec<i64>,
 }
 
+/// The input shapes `(height, width)` a profile serves: `min` and `max` bound each axis, `opt` is
+/// the shape the kernels are tuned for (TensorRT developer guide, "Optimization Profiles"). A fixed
+/// shape is the range with the three equal.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct ShapeRange {
+    /// The smallest height and width.
+    pub min: (usize, usize),
+    /// The shape the kernels are tuned for.
+    pub opt: (usize, usize),
+    /// The largest height and width.
+    pub max: (usize, usize),
+}
+
+impl ShapeRange {
+    /// The range of one shape.
+    #[must_use]
+    pub fn fixed(shape: (usize, usize)) -> Self {
+        Self {
+            min: shape,
+            opt: shape,
+            max: shape,
+        }
+    }
+
+    /// The one shape of a fixed range; `None` for a range that varies a side.
+    #[must_use]
+    pub fn only(&self) -> Option<(usize, usize)> {
+        (self.min == self.max).then_some(self.min)
+    }
+
+    /// Whether `(h, w)` lies inside the range on both axes.
+    #[must_use]
+    pub fn contains(&self, (h, w): (usize, usize)) -> bool {
+        (self.min.0..=self.max.0).contains(&h) && (self.min.1..=self.max.1).contains(&w)
+    }
+}
+
+/// One fixed range per shape of `shapes`: the profiles of an engine built for fixed input shapes.
+#[must_use]
+pub fn fixed_profiles(shapes: &[(usize, usize)]) -> Vec<ShapeRange> {
+    shapes.iter().copied().map(ShapeRange::fixed).collect()
+}
+
+/// `HxW..HxW (opt HxW)`: how a refusal prints the range (`ShapeRange.text` of `engine_key.py`).
+impl std::fmt::Display for ShapeRange {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let (lo, opt, hi) = (self.min, self.opt, self.max);
+        write!(
+            f,
+            "{}x{}..{}x{} (opt {}x{})",
+            lo.0, lo.1, hi.0, hi.1, opt.0, opt.1
+        )
+    }
+}
+
 /// One optimisation profile.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProfileRecord {
-    /// `[h, w]`.
-    pub shape: (i64, i64),
+    /// `shape_min`, `shape_opt`, `shape_max`.
+    pub shapes: ShapeRange,
     /// Smallest batch.
     pub min: i64,
     /// The batch the tactics were tuned for.
@@ -260,7 +320,7 @@ pub struct ProfileRecord {
     pub max: i64,
     /// `getDeviceMemorySizeForProfileV2`.
     pub device_memory_bytes: i64,
-    /// Each output's shape at the profile's shape and largest batch.
+    /// Each output's shape at `shape_max` and the largest batch.
     pub outputs: Vec<(String, Vec<i64>)>,
 }
 
@@ -452,13 +512,20 @@ fn output_shape(value: &Json, path: &str) -> Checked<(String, Vec<i64>)> {
     Ok((name, shape))
 }
 
+/// `Pair`: a list of exactly two strict integers, `[h, w]`.
+fn pair(f: &mut Fields<'_>, name: &'static str) -> Checked<(i64, i64)> {
+    let (v, p) = f.take(name)?;
+    match whole_list(v, &p, i64::MIN, 0)?[..] {
+        [h, w] => Ok((h, w)),
+        _ => Err(Bad::Invalid(p)),
+    }
+}
+
 fn profile_record(value: &Json, path: &str) -> Checked<ProfileRecord> {
     let mut f = Fields::of(value, path)?;
-    let (v, p) = f.take("shape")?;
-    let shape = whole_list(v, &p, i64::MIN, 0)?;
-    let [h, w] = shape[..] else {
-        return Err(Bad::Invalid(p));
-    };
+    let shape_min = pair(&mut f, "shape_min")?;
+    let shape_opt = pair(&mut f, "shape_opt")?;
+    let shape_max = pair(&mut f, "shape_max")?;
     let (v, p) = f.take("min")?;
     let min = whole(v, &p, 1)?;
     let (v, p) = f.take("opt")?;
@@ -470,11 +537,22 @@ fn profile_record(value: &Json, path: &str) -> Checked<ProfileRecord> {
     let (v, p) = f.take("outputs")?;
     let outputs = list(v, &p, 0, output_shape)?;
     f.done()?;
-    if !(min <= opt && opt <= max) || h.min(w) < 1 {
+    let ordered = |axis: fn(&(i64, i64)) -> i64| {
+        axis(&shape_min) >= 1
+            && axis(&shape_min) <= axis(&shape_opt)
+            && axis(&shape_opt) <= axis(&shape_max)
+    };
+    if !(min <= opt && opt <= max && ordered(|s| s.0) && ordered(|s| s.1)) {
         return Err(Bad::Invalid(path.to_owned()));
     }
+    // every side is at least 1 here, so each is a size
+    let sized = |(h, w): (i64, i64)| (h.unsigned_abs() as usize, w.unsigned_abs() as usize);
     Ok(ProfileRecord {
-        shape: (h, w),
+        shapes: ShapeRange {
+            min: sized(shape_min),
+            opt: sized(shape_opt),
+            max: sized(shape_max),
+        },
         min,
         opt,
         max,
@@ -580,7 +658,7 @@ pub fn read_engine_json(text: &str) -> Result<EngineRecord, ReadError> {
 }
 
 /// The inputs of the build in `document` (a valid `engine.json`): `source_sha256`, `onnx_sha256`,
-/// `safetensors_sha256`, `trt`, `card`, `build` without `tool`, `profiles` as shape, min, opt, max.
+/// `safetensors_sha256`, `trt`, `card`, `build` without `tool`, `profiles` as [`PROFILE_KEYED`].
 fn keyed(document: &Json) -> Json {
     let Json::Object(fields) = document else {
         return Json::Null;
@@ -611,12 +689,9 @@ fn keyed(document: &Json) -> Json {
         ],
     );
     let profiles = match get("profiles") {
-        Json::Array(items) => Json::Array(
-            items
-                .into_iter()
-                .map(|p| only(p, &["shape", "min", "opt", "max"]))
-                .collect(),
-        ),
+        Json::Array(items) => {
+            Json::Array(items.into_iter().map(|p| only(p, &PROFILE_KEYED)).collect())
+        }
         other => other,
     };
     let mut out: Vec<(String, Json)> = ["source_sha256", "onnx_sha256", "safetensors_sha256"]

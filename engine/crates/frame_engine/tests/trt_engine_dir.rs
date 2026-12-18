@@ -11,8 +11,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use frame_engine::models::trt::engine_dir::{
-    CHECK_ORDER, Expected, RECIPE_VERSION, Refusal, Status, check_engine, verdict,
+    CHECK_ORDER, Expected, RECIPE_VERSION, Refusal, Status, check_engine, covers, verdict,
 };
+use frame_engine::models::trt::engine_json::{ShapeRange, read_engine_json};
 use serde_json::Value;
 
 const GOLDEN: &str = include_str!("golden/trt_engine_cases.json");
@@ -42,16 +43,21 @@ fn expected(v: &Value) -> Option<Expected> {
     if INSTALLER_ONLY.iter().any(|k| v.get(*k).is_some()) {
         return None;
     }
-    let shapes = v["shapes"]
+    let pair = |s: &Value| {
+        let pair = s.as_array().expect("a pair");
+        (
+            pair[0].as_u64().expect("h") as usize,
+            pair[1].as_u64().expect("w") as usize,
+        )
+    };
+    let profiles = v["profiles"]
         .as_array()
-        .expect("shapes")
+        .expect("profiles")
         .iter()
-        .map(|s| {
-            let pair = s.as_array().expect("a pair");
-            (
-                pair[0].as_u64().expect("h") as usize,
-                pair[1].as_u64().expect("w") as usize,
-            )
+        .map(|p| ShapeRange {
+            min: pair(&p["min"]),
+            opt: pair(&p["opt"]),
+            max: pair(&p["max"]),
         })
         .collect();
     Some(Expected {
@@ -66,7 +72,7 @@ fn expected(v: &Value) -> Option<Expected> {
         compute_capability: text(v, "compute_capability"),
         card_name: text(v, "card_name"),
         precision: text(v, "precision"),
-        shapes,
+        profiles,
         max_batch: int(v, "max_batch") as usize,
         tf32: v["tf32"].as_bool().expect("tf32"),
         recipe: int(v, "recipe"),
@@ -199,4 +205,48 @@ fn a_profile_built_for_a_larger_batch_is_stale() {
         Err(r) => assert_eq!((r.status, r.field), (Status::Stale, "profiles")),
         Ok(_) => panic!("a batch-64 profile was accepted for a batch-16 config"),
     }
+}
+
+/// The `engine.json` text of the golden case `name`.
+fn engine_json_of(doc: &Value, name: &str) -> String {
+    let case = doc["cases"]
+        .as_array()
+        .expect("cases")
+        .iter()
+        .find(|c| text(c, "name") == name)
+        .unwrap_or_else(|| panic!("no case {name}"));
+    serde_json::to_string(&case["files"]["engine.json"]).expect("a document")
+}
+
+#[test]
+fn a_range_record_reads_as_its_three_shapes_and_covers_only_that_range_and_batch() {
+    let doc = golden();
+    let ocr = ShapeRange {
+        min: (32, 32),
+        opt: (736, 992),
+        max: (1920, 1920),
+    };
+    let record = read_engine_json(&engine_json_of(&doc, "current_fp32_range")).expect("reads");
+    let [profile] = &record.profiles[..] else {
+        panic!("one range profile, got {:?}", record.profiles);
+    };
+    assert_eq!(profile.shapes, ocr);
+    assert_eq!(ocr.to_string(), "32x32..1920x1920 (opt 736x992)");
+    let max = profile.max as usize;
+    assert!(covers(&record, &ocr, max));
+    assert!(!covers(&record, &ocr, max + 1), "another largest batch");
+    // a shape inside the range is served by it, but is not the profile the engine was built by
+    assert!(ocr.contains((736, 992)) && !ocr.contains((1952, 32)) && !ocr.contains((16, 32)));
+    assert!(!covers(&record, &ShapeRange::fixed((736, 992)), max));
+    let other_opt = ShapeRange {
+        opt: (640, 640),
+        ..ocr
+    };
+    assert!(!covers(&record, &other_opt, max));
+    // a fixed engine does not cover the OCR range
+    let fixed = read_engine_json(&engine_json_of(&doc, "current_fp32")).expect("reads");
+    assert!(!covers(&fixed, &ocr, fixed.profiles[0].max as usize));
+    let own = fixed.profiles[0].shapes;
+    assert_eq!(own.only(), Some(own.min), "a fixed shape is one shape");
+    assert!(covers(&fixed, &own, fixed.profiles[0].max as usize));
 }

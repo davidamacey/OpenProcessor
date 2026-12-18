@@ -149,7 +149,8 @@ struct Home {
     shapes: Vec<(usize, usize)>,
 }
 
-/// The input shapes of `dir`'s current engine of `precision` built for the card named `card`: a
+/// The input shapes of `dir`'s current engine of `precision` built for the card named `card` (the
+/// shape each profile is tuned for: the one shape of a fixed profile, the `shape_opt` of a range): a
 /// repository holds one engine per card it was built on, each with the same shapes. Engines of an
 /// older recipe stay in the folder beside the current one (the builder keeps what it did not
 /// rebuild) and the product never serves them, so they are skipped here too.
@@ -170,7 +171,7 @@ fn engine_shapes(dir: &Path, precision: &str, card: &str) -> Vec<(usize, usize)>
             continue;
         }
         for profile in record["profiles"].as_array().expect("profiles") {
-            let shape = &profile["shape"];
+            let shape = &profile["shape_opt"];
             found.push((
                 usize::try_from(shape[0].as_u64().expect("a height")).expect("a height"),
                 usize::try_from(shape[1].as_u64().expect("a width")).expect("a width"),

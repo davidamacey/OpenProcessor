@@ -556,7 +556,7 @@ def _expected_pair(
             version=1,
             family=family,
             precision=precision,
-            shapes=tuple(shapes),
+            profiles=tuple(ek.ShapeRange.fixed(s) for s in shapes),
             max_batch=4,
             opt_batch=2,
         )

@@ -3,7 +3,9 @@
 ``engine/crates/frame_engine/tests/golden/trt_engine_cases.json`` holds the canonical text and key of an engine
 (an FP16 and an FP32 example), one case per refusal of plan 09 section 4.4 (the files of an engine folder, what the
 loaded model and the card ask for, and the refusal the reader must give, ``null`` when the engine may run) and one
-case per choice between several folders (which engine runs, or the refusal that got furthest).
+case per choice between several folders (which engine runs, or the refusal that got furthest). A profile is a range
+of shapes (``shape_min``, ``shape_opt``, ``shape_max``; a fixed shape is the range with the three equal, plan 29
+section 3.1); the request lines carry ``profiles`` as ``{"min": [h, w], "opt": [h, w], "max": [h, w]}``.
 ``engine/crates/frame_engine/tests/golden/engines_needed_cases.json`` holds the lines of the request the
 frame engine prints (``op-frame-engine engines needed``) and the build reads (``export/trt/build_engines.py``), and
 the refusal of each malformed line.
@@ -51,6 +53,9 @@ PLAN_TEXT = 'engine plan bytes of the golden cases'
 OTHER_SHA = '0123456789abcdef' * 4
 BUILT_AT = '2026-12-10T12:00:00Z'
 SHAPES = ((640, 640), (384, 640), (640, 384))
+RANGES = tuple(ek.ShapeRange.fixed(shape) for shape in SHAPES)
+#: a true range, the OCR detector's of plan 29 section 3.2
+OCR_RANGE = ek.ShapeRange(min=(32, 32), opt=(736, 992), max=(1920, 1920))
 #: the strides of the three detector levels, in the order their rows follow each other in a flat buffer
 STRIDES = (8, 16, 32)
 BOX_CHANNELS = 64  # 4 * reg_max, reg_max 16
@@ -82,7 +87,7 @@ def base_engine(
     card_name: str = 'NVIDIA RTX A6000',
     *,
     precision: str = 'fp16',
-    shapes: tuple[tuple[int, int], ...] = SHAPES[:2],
+    ranges: tuple[ek.ShapeRange, ...] = RANGES[:2],
     onnx: str = 'onnx',
     built_at: str = BUILT_AT,
     cls_channels: int = 80,
@@ -92,7 +97,7 @@ def base_engine(
     plan = PLAN_TEXT.encode()
     fp16 = precision == 'fp16'
     return {
-        'schema_version': 1,
+        'schema_version': ek.SCHEMA_VERSION,
         'model': 'yolo26_small_trt',
         'version': 1,
         'family': 'yolo',
@@ -143,14 +148,16 @@ def base_engine(
         ],
         'profiles': [
             {
-                'shape': list(shape),
+                'shape_min': list(shapes.min),
+                'shape_opt': list(shapes.opt),
+                'shape_max': list(shapes.max),
                 'min': 1,
                 'opt': 16,
                 'max': profile_max,
                 'device_memory_bytes': 1_000_000 - 100_000 * index,
-                'outputs': _outputs(shape, profile_max, cls_channels),
+                'outputs': _outputs(shapes.max, profile_max, cls_channels),
             }
-            for index, shape in enumerate(shapes)
+            for index, shapes in enumerate(ranges)
         ],
         'plan_sha256': hashlib.sha256(plan).hexdigest(),
         'plan_bytes': len(plan),
@@ -174,8 +181,8 @@ def expected_of(engine: dict[str, Any]) -> ek.Expected:
         compute_capability=engine['card']['compute_capability'],
         card_name=engine['card']['name'],
         precision=engine['build']['precision'],
-        shapes=tuple((p['shape'][0], p['shape'][1]) for p in engine['profiles']),
-        max_batch=32,
+        profiles=tuple(ek.Profile.model_validate(p).shapes() for p in engine['profiles']),
+        max_batch=engine['profiles'][0]['max'],
         tf32=engine['build']['tf32'],
     )
 
@@ -194,7 +201,7 @@ def _expected_json(expected: ek.Expected) -> dict[str, Any]:
         'compute_capability': expected.compute_capability,
         'card_name': expected.card_name,
         'precision': expected.precision,
-        'shapes': [list(s) for s in expected.shapes],
+        'profiles': [_range_json(r) for r in expected.profiles],
         'max_batch': expected.max_batch,
         'tf32': expected.tf32,
         'recipe': expected.recipe,
@@ -208,8 +215,20 @@ def _expected_json(expected: ek.Expected) -> dict[str, Any]:
     return out
 
 
+def _range_json(shapes: ek.ShapeRange) -> dict[str, list[int]]:
+    return {'min': list(shapes.min), 'opt': list(shapes.opt), 'max': list(shapes.max)}
+
+
 def expected_from_json(body: dict[str, Any]) -> ek.Expected:
-    kwargs = {**body, 'shapes': tuple((s[0], s[1]) for s in body['shapes'])}
+    kwargs = {
+        **body,
+        'profiles': tuple(
+            ek.ShapeRange(
+                (r['min'][0], r['min'][1]), (r['opt'][0], r['opt'][1]), (r['max'][0], r['max'][1])
+            )
+            for r in body['profiles']
+        ),
+    }
     if 'autocast' in body:
         kwargs['autocast'] = ek.Autocast.model_validate(body['autocast'])
     return ek.Expected(**kwargs)
@@ -300,6 +319,17 @@ def _text(engine: dict[str, Any]) -> str:
     return json.dumps(engine, indent=2) + '\n'
 
 
+def _with_profile(engine: dict[str, Any], **change: Any) -> dict[str, Any]:
+    """``engine`` with its first profile's fields replaced or added."""
+    first = {**engine['profiles'][0], **change}
+    return {**engine, 'profiles': [first, *engine['profiles'][1:]]}
+
+
+def _without_profile_field(engine: dict[str, Any], field: str) -> dict[str, Any]:
+    first = {k: v for k, v in engine['profiles'][0].items() if k != field}
+    return {**engine, 'profiles': [first, *engine['profiles'][1:]]}
+
+
 def cases() -> list[dict[str, Any]]:
     base = base_engine()
     want = expected_of(base)
@@ -307,12 +337,14 @@ def cases() -> list[dict[str, Any]]:
     out = [_case('current', _folder_spec(base), want)]
     quoted = base_engine('Test "quoted" \\ card')
     out.append(_case('current_with_escaped_characters', _folder_spec(quoted), expected_of(quoted)))
-    one = base_engine(shapes=SHAPES[:1])
+    one = base_engine(ranges=RANGES[:1])
     out.append(_case('current_one_profile', _folder_spec(one), expected_of(one)))
-    three = base_engine(shapes=SHAPES)
+    three = base_engine(ranges=RANGES)
     out.append(_case('current_three_profiles', _folder_spec(three), expected_of(three)))
     fp32 = base_engine(precision='fp32')
     out.append(_case('current_fp32', _folder_spec(fp32), expected_of(fp32)))
+    ranged = base_engine(precision='fp32', ranges=(OCR_RANGE,))
+    out.append(_case('current_fp32_range', _folder_spec(ranged), expected_of(ranged)))
     # Current only at the config's exact max batch: a profile built for a larger batch is stale, not current.
     larger = base_engine(profile_max=64)
     out.append(
@@ -373,9 +405,9 @@ def cases() -> list[dict[str, Any]]:
         'infinite_number': _swap(good, '"weights_bytes": 23000000', '"weights_bytes": 1e999', 1),
         'document_is_an_array': '[]',
         'schema_version_missing': _text(_drop(base, 'schema_version')),
-        'schema_version_true': _swap(good, '"schema_version": 1', '"schema_version": true', 1),
-        'other_schema': _swap(good, '"schema_version": 1', '"schema_version": 2', 1),
-        'schema_version_float': _swap(good, '"schema_version": 1', '"schema_version": 1.0', 1),
+        'schema_version_true': _swap(good, '"schema_version": 2', '"schema_version": true', 1),
+        'schema_version_1_is_stale': _swap(good, '"schema_version": 2', '"schema_version": 1', 1),
+        'schema_version_float': _swap(good, '"schema_version": 2', '"schema_version": 2.0', 1),
         'missing_field': _text(_drop(base, 'card')),
         'unknown_field': _text({**base, 'extra': 1}),
         'tf32_is_yes': _swap(good, '"tf32": true', '"tf32": "yes"', 1),
@@ -386,12 +418,46 @@ def cases() -> list[dict[str, Any]]:
         'a_nested_field_of_a_list_has_the_wrong_type': _text(
             {**base, 'profiles': [{**base['profiles'][0], 'min': '1'}, base['profiles'][1]]}
         ),
+        'a_range_that_is_not_ordered': _text(_with_profile(base, shape_min=[704, 640])),
+        'a_shape_with_a_zero_side': _text(
+            _with_profile(base, shape_min=[0, 640], shape_opt=[0, 640], shape_max=[0, 640])
+        ),
+        'a_shape_with_three_numbers': _text(_with_profile(base, shape_min=[640, 640, 3])),
+        'a_shape_with_a_float': _swap(
+            good,
+            '"shape_max": [\n        640,\n        640\n      ]',
+            '"shape_max": [\n        640,\n        640.5\n      ]',
+            1,
+        ),
+        'shape_opt_missing': _text(_without_profile_field(base, 'shape_opt')),
+        'a_profile_with_the_old_shape_field': _text(_with_profile(base, shape=[640, 640])),
         'an_unknown_layout': _swap(good, '"layout": "nrc"', '"layout": "nhwc"', 1),
         'a_value_the_schema_forbids': _text({**base, 'source_sha256': 'not a digest'}),
     }
     for name, text in malformed.items():
         out.append(_case(name, _folder_spec(None, folder=key, engine_text=text), want))
 
+    # a range is its three shapes: a wanted range that is only near one built is stale (plan 29 section 3.3)
+    for name, engine, wanted in (
+        ('a_range_wanted_of_a_fixed_engine', base_engine(ranges=RANGES[:1]), (OCR_RANGE,)),
+        (
+            'a_fixed_shape_wanted_of_a_range_engine',
+            ranged,
+            (ek.ShapeRange.fixed(OCR_RANGE.opt),),
+        ),
+        (
+            'a_range_with_another_opt',
+            ranged,
+            (replace(OCR_RANGE, opt=(640, 640)),),
+        ),
+    ):
+        out.append(
+            _case(
+                name,
+                _folder_spec(engine),
+                replace(expected_of(engine), profiles=wanted),
+            )
+        )
     for name, change in (
         ('other_model', {'model': 'yolov11_small_trt_end2end'}),
         ('other_version', {'version': 2}),
@@ -416,7 +482,7 @@ def cases() -> list[dict[str, Any]]:
             },
         ),
         ('calibration_changed', {'calibration_sha256': OTHER_SHA}),
-        ('shape_without_a_profile', {'shapes': ((640, 640), (640, 384))}),
+        ('shape_without_a_profile', {'profiles': (RANGES[0], RANGES[2])}),
         ('batch_above_the_profile_maximum', {'max_batch': 64}),
     ):
         out.append(_case(name, _folder_spec(base, folder=key), replace(want, **change)))
@@ -499,7 +565,7 @@ def verdict_cases() -> list[dict[str, Any]]:
 def key_examples() -> list[dict[str, Any]]:
     out = []
     for precision in ('fp16', 'fp32'):
-        engine = base_engine(precision=precision, shapes=SHAPES)
+        engine = base_engine(precision=precision, ranges=RANGES)
         model = ek.EngineJson.model_validate(engine)
         out.append(
             {
@@ -517,7 +583,7 @@ def document() -> dict[str, Any]:
         'generated_by': GENERATED_BY,
         'canonical': (
             'sorted keys, no white space, ASCII only, integers only; digest = SHA-256 of the UTF-8 text of the '
-            'keyed fields (build without tool, profiles as shape/min/opt/max); key = first 16 hex digits'
+            'keyed fields (build without tool, profiles as shape_min/shape_opt/shape_max/min/opt/max); key = first 16 hex digits'
         ),
         'normative': 'the found text of every refusal is normative',
         'check_order': list(ek.CHECK_ORDER),
@@ -533,19 +599,24 @@ def needed_document() -> dict[str, Any]:
 
     from src.config.settings import TritonModelConfig
 
+    def fixed(*shapes: tuple[int, int]) -> list[dict[str, list[int]]]:
+        return [_range_json(ek.ShapeRange.fixed(shape)) for shape in shapes]
+
+    one = fixed((64, 64))[0]
     good = {
         'model': 'yolo26_small_trt',
         'version': 1,
         'family': 'yolo',
         'precision': 'fp16',
-        'shapes': [[640, 640], [384, 640], [640, 384]],
+        'profiles': fixed((640, 640), (384, 640), (640, 384)),
         'max_batch': 32,
         'opt_batch': 16,
     }
+    rec_range = ek.ShapeRange(min=(48, 16), opt=(48, 320), max=(48, 2048))
     texts: dict[str, str] = {
         'accepted': json.dumps(good),
         'accepted_fp32_one_shape': json.dumps(
-            {**good, 'precision': 'fp32', 'shapes': [[640, 640]]}
+            {**good, 'precision': 'fp32', 'profiles': fixed((640, 640))}
         ),
         # the one-network families (plan 09 section 3.4): an FP16 engine of each, as the frame engine
         # asks for it next to its FP32 rerun engine
@@ -554,7 +625,7 @@ def needed_document() -> dict[str, Any]:
                 **good,
                 'model': TritonModelConfig.PE_CROP_MODEL,
                 'family': 'pe',
-                'shapes': [[224, 224]],
+                'profiles': fixed((224, 224)),
             }
         ),
         'accepted_clip_fp16': json.dumps(
@@ -562,7 +633,7 @@ def needed_document() -> dict[str, Any]:
                 **good,
                 'model': TritonModelConfig.CLIP_IMAGE_MODEL,
                 'family': 'clip',
-                'shapes': [[256, 256]],
+                'profiles': fixed((256, 256)),
             }
         ),
         'accepted_ocr_det_fp16': json.dumps(
@@ -570,7 +641,7 @@ def needed_document() -> dict[str, Any]:
                 **good,
                 'model': 'paddleocr_det_trt_uint8',
                 'family': 'ocr',
-                'shapes': [[480, 480], [480, 640], [640, 480], [640, 640]],
+                'profiles': fixed((480, 480), (480, 640), (640, 480), (640, 640)),
             }
         ),
         'accepted_ocr_rec_fp16': json.dumps(
@@ -578,11 +649,34 @@ def needed_document() -> dict[str, Any]:
                 **good,
                 'model': 'paddleocr_rec_trt_uint8',
                 'family': 'ocr',
-                'shapes': [[48, 96], [48, 160], [48, 224]],
+                'profiles': fixed((48, 96), (48, 160), (48, 224)),
+            }
+        ),
+        # the OCR networks as one range each (plan 29 section 3.2)
+        'accepted_ocr_det_fp32_range': json.dumps(
+            {
+                **good,
+                'model': 'paddleocr_det_trt_uint8',
+                'family': 'ocr',
+                'precision': 'fp32',
+                'profiles': [_range_json(OCR_RANGE)],
+                'max_batch': 1,
+                'opt_batch': 1,
+            }
+        ),
+        'accepted_ocr_rec_fp32_range': json.dumps(
+            {
+                **good,
+                'model': 'paddleocr_rec_trt_uint8',
+                'family': 'ocr',
+                'precision': 'fp32',
+                'profiles': [_range_json(rec_range)],
+                'max_batch': 16,
+                'opt_batch': 16,
             }
         ),
         'accepted_plate_fp16': json.dumps(
-            {**good, 'model': 'plate_reader', 'family': 'plate', 'shapes': [[64, 128]]}
+            {**good, 'model': 'plate_reader', 'family': 'plate', 'profiles': fixed((64, 128))}
         ),
         'not_json': '{no',
         'duplicate_key': _swap(
@@ -592,6 +686,9 @@ def needed_document() -> dict[str, Any]:
         'not_an_object': '[]',
         'missing_field': json.dumps({k: v for k, v in good.items() if k != 'opt_batch'}),
         'unknown_field': json.dumps({**good, 'extra': 1}),
+        'the_old_shapes_field': json.dumps(
+            {**{k: v for k, v in good.items() if k != 'profiles'}, 'shapes': [[640, 640]]}
+        ),
         'version_is_a_float': json.dumps({**good, 'version': 1.0}),
         'version_is_a_string': json.dumps({**good, 'version': '1'}),
         'version_is_a_bool': json.dumps({**good, 'version': True}),
@@ -601,11 +698,28 @@ def needed_document() -> dict[str, Any]:
         'model_too_long': json.dumps({**good, 'model': 'a' * 129}),
         'precision_int8': json.dumps({**good, 'precision': 'int8'}),
         'unknown_family': json.dumps({**good, 'family': 'clip_text'}),
-        'no_shapes': json.dumps({**good, 'shapes': []}),
-        'a_shape_with_three_numbers': json.dumps({**good, 'shapes': [[640, 640, 3]]}),
-        'a_shape_with_a_float': json.dumps({**good, 'shapes': [[640.0, 640]]}),
-        'a_shape_of_zero': json.dumps({**good, 'shapes': [[0, 640]]}),
-        'a_shape_twice': json.dumps({**good, 'shapes': [[640, 640], [640, 640]]}),
+        'no_profiles': json.dumps({**good, 'profiles': []}),
+        'profiles_is_not_a_list': json.dumps({**good, 'profiles': one}),
+        'a_profile_that_is_not_an_object': json.dumps({**good, 'profiles': [[64, 64]]}),
+        'a_profile_without_opt': json.dumps(
+            {**good, 'profiles': [{k: v for k, v in one.items() if k != 'opt'}]}
+        ),
+        'a_profile_with_an_unknown_key': json.dumps(
+            {**good, 'profiles': [{**one, 'step': [32, 32]}]}
+        ),
+        'an_axis_that_is_not_a_list': json.dumps({**good, 'profiles': [{**one, 'min': 64}]}),
+        'an_axis_with_three_numbers': json.dumps(
+            {**good, 'profiles': [{**one, 'min': [64, 64, 3]}]}
+        ),
+        'an_axis_with_a_float': json.dumps({**good, 'profiles': [{**one, 'opt': [64, 64.0]}]}),
+        'an_axis_of_zero': json.dumps({**good, 'profiles': [{**one, 'max': [0, 64]}]}),
+        'a_range_not_ordered_on_one_axis': json.dumps(
+            {**good, 'profiles': [{'min': [64, 64], 'opt': [32, 64], 'max': [96, 64]}]}
+        ),
+        'a_range_twice': json.dumps({**good, 'profiles': [one, one]}),
+        'a_true_range_twice': json.dumps(
+            {**good, 'profiles': [_range_json(OCR_RANGE), _range_json(OCR_RANGE)]}
+        ),
         'opt_above_max': json.dumps({**good, 'opt_batch': 33}),
         'max_batch_zero': json.dumps({**good, 'max_batch': 0, 'opt_batch': 0}),
     }
@@ -616,7 +730,7 @@ def needed_document() -> dict[str, Any]:
             result: dict[str, Any] = {
                 'accepted': {
                     'precision': needed.precision,
-                    'shapes': [list(s) for s in needed.shapes],
+                    'profiles': [_range_json(r) for r in needed.profiles],
                 }
             }
         except be.BuildError as refusal:

@@ -33,7 +33,7 @@ for _dir in (ROOT / 'export', ROOT, Path(__file__).resolve().parent):
 
 import face_tiny as tiny
 from test_build_engines import FakeBackend
-from trt import build_engines as be, engine_key as ek, onnx_cut, uint8_input
+from trt import backend as bk, build_engines as be, engine_key as ek, onnx_cut, uint8_input
 from trt.sources import faces as faces_source
 from weights import arcface, common, public_images, scrfd
 
@@ -282,20 +282,27 @@ def test_the_calibration_photos_are_in_the_domain_of_the_source_graph() -> None:
 DETECTOR, RECOGNISER = 'scrfd_10g_bnkps_uint8', 'arcface_w600k_r50_uint8'
 
 
+def _everywhere(shapes: dict[str, list[int]]) -> bk.Resolved:
+    """A context that resolves the same output shapes at every shape of the range (a size the shape does not set)."""
+    return bk.Resolved(at_min=shapes, at_opt=shapes, at_max=shapes)
+
+
 class _RowsBackend(FakeBackend):
     """``FakeBackend`` whose contexts resolve the recogniser's one row as TensorRT would."""
 
     @staticmethod
-    def resolved(graph: Any, profiles: Sequence[be.Profile]) -> list[dict[str, list[int]]]:
+    def resolved(graph: Any, profiles: Sequence[bk.Profile]) -> list[bk.Resolved]:
         if graph.output[0].name == 'embedding':
             return [
-                {
-                    'embedding': [
-                        p.max_batch,
-                        1,
-                        graph.output[0].type.tensor_type.shape.dim[2].dim_value,
-                    ]
-                }
+                _everywhere(
+                    {
+                        'embedding': [
+                            p.max_batch,
+                            1,
+                            graph.output[0].type.tensor_type.shape.dim[2].dim_value,
+                        ]
+                    }
+                )
                 for p in profiles
             ]
         return FakeBackend.resolved(graph, profiles)
@@ -342,7 +349,7 @@ def _need(model: str, shapes: tuple[tuple[int, int], ...]) -> be.Needed:
         version=1,
         family='faces',
         precision='fp16',
-        shapes=shapes,
+        profiles=tuple(ek.ShapeRange.fixed(s) for s in shapes),
         max_batch=4,
         opt_batch=2,
     )
@@ -364,7 +371,7 @@ def test_the_detector_engine_is_baked_on_its_own_input_domain_prefixed_and_recor
     (out,) = engine.io.outputs
     assert (out.name, out.role, out.levels, out.shape[2]) == ('cells', 'cells', [8, 16, 32], 30)
     assert engine.family == 'faces'
-    assert [(p.shape, p.outputs[0].shape) for p in engine.profiles] == [
+    assert [(p.shape_max, p.outputs[0].shape) for p in engine.profiles] == [
         ([64, 64], [4, 64 + 16 + 4, 30]),
         ([64, 96], [4, 96 + 24 + 6, 30]),
     ]
@@ -392,8 +399,8 @@ def test_the_recogniser_engine_is_one_row_per_image(install: be.Context) -> None
     # an engine of another row count than its record says is refused, not recorded
     class _Wrong(_RowsBackend):
         @staticmethod
-        def resolved(_graph: Any, profiles: Sequence[be.Profile]) -> list[dict[str, list[int]]]:
-            return [{'embedding': [p.max_batch, 2, 12]} for p in profiles]
+        def resolved(_graph: Any, profiles: Sequence[bk.Profile]) -> list[bk.Resolved]:
+            return [_everywhere({'embedding': [p.max_batch, 2, 12]}) for p in profiles]
 
     with pytest.raises(be.BuildError, match='expected'):
         be.build_one(_need(RECOGNISER, ((32, 32),)), install, _Wrong(), None)

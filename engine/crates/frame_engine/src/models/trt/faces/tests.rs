@@ -49,13 +49,13 @@ fn record(tails: &FaceTails, role: &str, levels: &[i64], width: i64) -> EngineRe
         .iter()
         .enumerate()
         .map(|(i, (h, w))| {
-            json!({"shape": [h, w], "min": 1, "opt": 2, "max": MAX_BATCH,
+            json!({"shape_min": [h, w], "shape_opt": [h, w], "shape_max": [h, w], "min": 1, "opt": 2, "max": MAX_BATCH,
                    "device_memory_bytes": 4096,
                    "outputs": [{"name": role, "shape": [MAX_BATCH, rows(i), width]}]})
         })
         .collect();
     let text = json!({
-        "schema_version": 1, "model": "face", "version": 1, "family": "faces",
+        "schema_version": 2, "model": "face", "version": 1, "family": "faces",
         "source_sha256": sha, "onnx_sha256": sha, "model_json_sha256": sha,
         "safetensors_sha256": sha,
         "trt": {"version": "11.5.0.63", "lib_version": 110_500, "cuda": "cu13"},

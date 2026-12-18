@@ -20,8 +20,12 @@ use crate::models::metrics::ModelMetrics;
 use crate::models::rows::RowsRun;
 use crate::models::rows_precision::RowsNet;
 use crate::models::trt::detect::DetectorTails;
-use crate::models::trt::embed::{Rows, RowsPlacement, RowsTails, TrtRowsPlacement, rows_lease};
+use crate::models::trt::embed::{
+    Rows, RowsPlacement, RowsShapes, RowsTails, Serving, TrtRowsPlacement, rows_lease,
+};
+use crate::models::trt::engine_json::{ShapeRange, fixed_profiles};
 use crate::models::trt::faces::FaceTails;
+use crate::models::trt::range::RangePlan;
 use crate::models::trt::{Found, TrtHost, TrtSide, find_engine, precision_name};
 use crate::models::yolo::{DetectRun, has_tensorrt_form};
 
@@ -219,7 +223,13 @@ impl<D: DeviceBackend> ExecutorSessions<D> {
                 ..Placement::rust()
             });
         }
-        let found = find_engine(self.trt.host(), name, at, precision, shapes);
+        let found = find_engine(
+            self.trt.host(),
+            name,
+            at,
+            precision,
+            &fixed_profiles(shapes),
+        );
         let resolution =
             resolve(family, name, choice, verdict(family), &found.state).map_err(failed)?;
         let served = Some(self.served(at, resolution.executor, Some(precision)));
@@ -262,7 +272,7 @@ impl<D: DeviceBackend> ExecutorSessions<D> {
         family: Family,
         name: &str,
         at: &Folder,
-        shapes: &[(usize, usize)],
+        profiles: &[ShapeRange],
         (want, kind): (PrecisionChoice, Rows),
     ) -> (Precision, Found) {
         let what = format!("the {} networks", family.name());
@@ -272,10 +282,10 @@ impl<D: DeviceBackend> ExecutorSessions<D> {
             Err(_) if want == PrecisionChoice::Fp16 => Precision::Fp16,
             Err(_) => Precision::Fp32,
         };
-        let found = find_engine(self.trt.host(), name, at, precision, shapes);
+        let found = find_engine(self.trt.host(), name, at, precision, profiles);
         if precision == Precision::Fp16 && want == PrecisionChoice::Auto && found.current.is_none()
         {
-            let fp32 = find_engine(self.trt.host(), name, at, Precision::Fp32, shapes);
+            let fp32 = find_engine(self.trt.host(), name, at, Precision::Fp32, profiles);
             if fp32.current.is_some() {
                 tracing::warn!(
                     %name,
@@ -399,9 +409,10 @@ impl<D: DeviceBackend> Sessions<D> for ExecutorSessions<D> {
         family: Family,
         name: &str,
         at: &Folder,
-        (kind, shapes): (Rows, &[(usize, usize)]),
+        serving: &Serving,
         governor: &Arc<EvictingGovernor>,
     ) -> Result<RowsPlacement, LoadError> {
+        let kind = serving.kind;
         let choice = self.choices.of(family);
         let want = self.rows_precision.of(family).unwrap_or_default();
         let net = rows_net(family, kind);
@@ -412,7 +423,8 @@ impl<D: DeviceBackend> Sessions<D> for ExecutorSessions<D> {
                 ..RowsPlacement::rust()
             });
         }
-        let (precision, found) = self.find_rows_engine(family, name, at, shapes, (want, kind));
+        let (precision, found) =
+            self.find_rows_engine(family, name, at, &serving.profiles, (want, kind));
         let resolution =
             resolve(family, name, choice, verdict(family), &found.state).map_err(failed)?;
         let Some(engine) = found
@@ -429,8 +441,19 @@ impl<D: DeviceBackend> Sessions<D> for ExecutorSessions<D> {
         let served = Some(self.served(at, Executor::TensorRt, Some(precision)));
         let guard = precision == Precision::Fp16;
         let at_engine = |e: String| failed(format!("{name}: {}: {e}", engine.dir.display()));
-        let tails = Arc::new(RowsTails::of(&engine.record, shapes, kind).map_err(at_engine)?);
-        let lease = rows_lease(&engine.record, &tails, at.max_batch, guard).map_err(at_engine)?;
+        // a true range is one engine served per shape on first use; a fixed engine's shapes are
+        // all made at load
+        let ranged = serving.profiles.iter().any(|p| p.only().is_none());
+        let (tails, lease) = if ranged {
+            let plan = RangePlan::of(&engine.record, serving, at.max_batch).map_err(at_engine)?;
+            let lease = plan.lease(guard).map_err(at_engine)?;
+            (RowsShapes::Range(Arc::new(plan)), lease)
+        } else {
+            let tails = RowsTails::of(&engine.record, &serving.warm, kind).map_err(at_engine)?;
+            let lease =
+                rows_lease(&engine.record, &tails, at.max_batch, guard).map_err(at_engine)?;
+            (RowsShapes::Fixed(Arc::new(tails)), lease)
+        };
         Ok(RowsPlacement {
             served,
             resolution,
