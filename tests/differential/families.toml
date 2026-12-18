@@ -298,5 +298,14 @@ paths = [
     "/",
     "/live",
     "/ready",
+]
+
+[[family]]
+name = "core_metrics"
+contract = "core"
+slice = "R11"
+# the Python API's Prometheus registry: the public front refuses it on purpose (dca59331d2), so its own
+# family holds the reviewed refusal (normalise/core_metrics.toml) and no other route can lean on it
+paths = [
     "/metrics",
 ]

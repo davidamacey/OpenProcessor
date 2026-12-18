@@ -1,10 +1,11 @@
-"""The restore live test reaches the stack as the owner (offline: no stack is called)."""
+"""The restore live test reaches the stack as the owner, through the live suite's session client (offline: no
+stack is called)."""
 
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from tests.live import test_live_restore as live
+from tests.live import conftest as live
 
 
 if TYPE_CHECKING:

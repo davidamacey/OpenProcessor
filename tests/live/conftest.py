@@ -561,10 +561,15 @@ def live_sign_in_headers() -> dict[str, str]:
     return headers
 
 
+def signed_in_client() -> httpx.Client:
+    """An HTTP client bound to the harness API (synchronous by design), signed in as the owner."""
+    return httpx.Client(base_url=API_URL, timeout=180.0, headers=live_sign_in_headers())
+
+
 @pytest.fixture(scope='session')
 def api(harness_safety_guard: None) -> Any:
-    """HTTP client bound to the harness API (synchronous by design), signed in as the owner."""
-    with httpx.Client(base_url=API_URL, timeout=180.0, headers=live_sign_in_headers()) as client:
+    """The session's client of the harness API, signed in as the owner (:func:`signed_in_client`)."""
+    with signed_in_client() as client:
         try:
             client.get('/live').raise_for_status()
         except Exception as exc:

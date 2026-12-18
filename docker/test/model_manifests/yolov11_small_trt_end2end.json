@@ -1,0 +1,9 @@
+{
+  "architecture": "yolo11",
+  "name": "yolov11_small_trt_end2end",
+  "task": "detect",
+  "input_shape": [3, 640, 640],
+  "spec": {
+    "postprocess": {"kind": "nms", "max_det": 300, "conf": 0.25, "iou": 0.7, "agnostic": true}
+  }
+}

@@ -16,7 +16,7 @@ import pytest
 
 from src.domain.item_geometry import crop_revision
 
-from ._record import item_doc
+from ._record import item_doc, served_url
 from .conftest import CLASS_NAMES
 
 
@@ -60,8 +60,11 @@ def test_move_bumps_the_revision_and_changes_the_crop(
         f'/crops/{crop_id}/geometry', json={'bbox_norm': MOVED, 'expected_geometry_revision': 1}
     )
     assert resp.status_code == 200, resp.text
-    # The URL carries the digest of the box the crop cuts, not the edit counter.
-    assert resp.json()['item']['thumbnail_url'].endswith(f'?v={crop_revision(MOVED)}')
+    # The URL carries the digest of the box the crop cuts, not the edit counter, and the photo's cache key.
+    path, query = served_url(resp.json()['item']['thumbnail_url'])
+    assert path.endswith(f'/crops/{crop_id}/thumbnail'), path
+    assert query['v'] == str(crop_revision(MOVED)), query
+    assert query['c'], query
     doc = item_doc(api_client, crop_id)
     assert (doc['geometry_revision'], doc['bbox_norm']) == (2, MOVED)
     # The file is named by the box, so a moved box is a new stored file and a new ETag. Its bytes

@@ -39,11 +39,23 @@ JOB_QUEUES: dict[str, tuple[str, str, dict[str, Any]]] = {
     TaskQueues.GPU_EXPORT: ('export-worker', 'model_export', {'triton_name': 'delivery_probe'}),
     TaskQueues.GPU_EVAL: ('eval-worker', 'bakeoff', {}),
     TaskQueues.GPU_PROBE: ('probe-worker', 'probe', {}),
+    # Real handlers: a media pass over a project with no folder source, and a phone drain with no upload
+    # due, each finish at once with nothing to do.
+    TaskQueues.LIBRARY_SCAN: ('library-scan-worker', 'library_metadata_scan', {}),
+    TaskQueues.PHONE_INGEST: ('phone-ingest-worker', 'phone_upload_process', {}),
 }
-# These three need real inputs (a cluster run, a training set, an assist-loop project); a job on
-# each is claimed and finished by its consumer in test_live_clusters.py, test_live_train.py and
-# test_live_assist_loop.py.
-PROVED_ELSEWHERE = (TaskQueues.ASSIST_LOOP, TaskQueues.CLUSTER, TaskQueues.GPU_TRAIN)
+# The queues whose job above runs its real handler, so its result does not name the queue.
+REAL_HANDLER_QUEUES = frozenset({TaskQueues.JOBS, TaskQueues.LIBRARY_SCAN, TaskQueues.PHONE_INGEST})
+# These need real inputs (a cluster run, a training set, an assist-loop project, a backup place with a
+# restore point); a job on each is claimed and finished by its consumer in test_live_clusters.py,
+# test_live_train.py, test_live_assist_loop.py and test_live_restore.py (backup-worker is the backup
+# queue's one consumer).
+PROVED_ELSEWHERE = (
+    TaskQueues.ASSIST_LOOP,
+    TaskQueues.CLUSTER,
+    TaskQueues.GPU_TRAIN,
+    TaskQueues.BACKUP,
+)
 # The library queue has no job kind of its own yet: each library lane that routes a task module to
 # TaskQueues.LIBRARY proves its job is claimed by library-worker in its own live test.
 # The media queues are consumed by media-remux-worker, media-transcode-worker, media-analyse-worker and
@@ -99,7 +111,7 @@ def test_a_job_on_each_queue_is_claimed_and_finished_by_its_own_worker(queue: st
     assert owners.split(':')[0] in _compose.service_hostnames(service), (
         f'queue {queue}: claimed by {owners}, expected a {service} container'
     )
-    if queue != TaskQueues.JOBS:
+    if queue not in REAL_HANDLER_QUEUES:
         assert result_queue == queue  # the fake handler of that queue ran it
 
 

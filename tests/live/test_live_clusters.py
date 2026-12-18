@@ -74,7 +74,13 @@ def test_cluster_cards_report_agreement_and_unlabeled(api_client: Any) -> None:
 # ---------------------------------------------------------------------------
 
 
+def _serving_region_partition(api_client: Any) -> dict[str, Any] | None:
+    partitions = api_client.get('/clusters/partitions', params={'target': 'region_box'}).json()
+    return next((p for p in partitions['partitions'] if p['serving']), None)
+
+
 def test_region_clustering_partitions_the_region_pool(api_client: Any) -> None:
+    serving_before = _serving_region_partition(api_client)
     started = api_client.post('/clusters/runs', json={'target': 'region_box'})
     assert started.status_code == 202, started.text
     run = wait_job(api_client, started.json()['job_id'], timeout=300.0)
@@ -84,21 +90,27 @@ def test_region_clustering_partitions_the_region_pool(api_client: Any) -> None:
     assert result['n_items'] >= 32, result
     assert result['n_clusters'] >= 2, result
 
-    # A run writes a partition; the serving one keeps serving until it is activated.
-    partitions = api_client.get('/clusters/partitions', params={'target': 'region_box'}).json()
-    serving = next((p for p in partitions['partitions'] if p['serving']), None)
-    activation = api_client.put(
-        '/clusters/activation',
-        json={
-            'target': 'region_box',
-            'partition_id': result['partition_id'],
-            'expected_serving_partition_id': None if serving is None else serving['id'],
-            'expected_revision': None if serving is None else serving['serving_revision'],
-        },
-    )
-    assert activation.status_code == 202, activation.text
-    projected = wait_job(api_client, activation.json()['job_id'], timeout=300.0)
-    assert projected['status'] == 'completed', projected
+    if serving_before is None:
+        # A key with nothing serving takes its first partition whatever the activation mode: the run
+        # activates and fills it itself (db33cba1ec), so there is nothing for a person to activate.
+        assert (result['activated'], result['serving']) == (True, True), result
+    elif not result['activated']:
+        # A replacement keeps the serving partition serving until it is activated.
+        activation = api_client.put(
+            '/clusters/activation',
+            json={
+                'target': 'region_box',
+                'partition_id': result['partition_id'],
+                'expected_serving_partition_id': serving_before['id'],
+                'expected_revision': serving_before['serving_revision'],
+            },
+        )
+        assert activation.status_code == 202, activation.text
+        projected = wait_job(api_client, activation.json()['job_id'], timeout=300.0)
+        assert projected['status'] == 'completed', projected
+    serving = _serving_region_partition(api_client)
+    assert serving is not None, 'no region partition serves after the run'
+    assert serving['id'] == result['partition_id'], serving
 
     cards = _region_cards(api_client)
     assert len(cards) == result['n_clusters'], cards

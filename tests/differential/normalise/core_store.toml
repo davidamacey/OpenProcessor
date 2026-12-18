@@ -4,3 +4,8 @@
 kind = "opaque_id"
 pointer = "/request_id"
 reason = "the request id the API puts in an error body is generated per request (a fresh uuid4 hex); it may differ, but it must be present and the same document may not reuse it for two different ids"
+
+[[rule]]
+kind = "ignore_value"
+pointer = "/total_time_ms"
+reason = "the milliseconds the Python API took to read the run status (GET /ingest/directory/{job_id}, src/routers/ingest/directory.py), measured per call; the reference and the candidate are two calls, so the value differs every time and only its presence and number type are compared"

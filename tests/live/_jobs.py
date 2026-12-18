@@ -20,6 +20,7 @@ from tests.live._compose import compose
 _START = """
 import asyncio, json
 from src.db.session import async_session_factory
+from src.services.projects.script_binding import bind_script_actor
 from src.services.jobs.service import start_job
 
 async def main():
@@ -27,6 +28,7 @@ async def main():
         started = await start_job(session, {kind!r}, None, params={params!r})
     print(json.dumps({{'job_id': str(started.job.id)}}))
 
+bind_script_actor('live harness: start or cancel a job as the system')
 asyncio.run(main())
 """
 
@@ -35,6 +37,7 @@ asyncio.run(main())
 _START_UNDISPATCHED = """
 import asyncio, json
 from src.db.session import async_session_factory
+from src.services.projects.script_binding import bind_script_actor
 from src.services.jobs import service
 
 async def never(*args, **kwargs):
@@ -47,6 +50,7 @@ async def main():
         started = await service.start_job(session, {kind!r}, None, params={params!r})
     print(json.dumps({{'job_id': str(started.job.id)}}))
 
+bind_script_actor('live harness: start or cancel a job as the system')
 asyncio.run(main())
 """
 
@@ -56,6 +60,7 @@ _START_IN_PROJECT = """
 import asyncio, json
 from sqlalchemy import text
 from src.db.session import async_session_factory
+from src.services.projects.script_binding import bind_script_actor
 from src.services.jobs.service import start_job
 
 async def main():
@@ -67,6 +72,7 @@ async def main():
         started = await start_job(session, {kind!r}, project, params={params!r})
     print(json.dumps({{'job_id': str(started.job.id)}}))
 
+bind_script_actor('live harness: start or cancel a job as the system')
 asyncio.run(main())
 """
 
@@ -83,6 +89,7 @@ _START_BURST = """
 import asyncio, json, time
 from sqlalchemy import text
 from src.db.session import async_session_factory
+from src.services.projects.script_binding import bind_script_actor
 from src.services.jobs.service import start_job
 
 SLUGS = {slugs!r}
@@ -103,6 +110,7 @@ async def main():
             )
     print(json.dumps({{'seconds': time.monotonic() - began}}))
 
+bind_script_actor('live harness: start or cancel a job as the system')
 asyncio.run(main())
 """
 
@@ -111,6 +119,7 @@ asyncio.run(main())
 _CANCEL = """
 import asyncio, json, uuid
 from src.db.session import async_session_factory
+from src.services.projects.script_binding import bind_script_actor
 from src.services.jobs.service import cancel_job
 
 async def main():
@@ -121,6 +130,7 @@ async def main():
         )
     print(json.dumps({{'status': done.job.status, 'changed': done.changed}}))
 
+bind_script_actor('live harness: start or cancel a job as the system')
 asyncio.run(main())
 """
 

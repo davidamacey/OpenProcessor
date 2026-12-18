@@ -13,41 +13,17 @@ from __future__ import annotations
 
 from typing import Any, Final
 
-import httpx
 import pytest
 
 from tests.live._compose import psql
-from tests.live.conftest import (
-    API_URL,
-    harness_safety_guard,
-    live_sign_in_headers,
-    wait_job,
-    wait_until,
-)
+from tests.live.conftest import wait_job, wait_until
 
 
 pytestmark = pytest.mark.live
 
-__all__ = ['harness_safety_guard']
-
 RESTORE_S: Final = 3600.0
 """The longest a restore of the gate's library may take, prepare and swap together."""
 POLL_S: Final = 5.0
-
-
-def signed_in_client() -> httpx.Client:
-    """The stack's owner, as every live client is: its key or session (``tests/live/conftest.py``)."""
-    return httpx.Client(base_url=API_URL, timeout=60.0, headers=live_sign_in_headers())
-
-
-@pytest.fixture(scope='module')
-def api(harness_safety_guard: None) -> Any:
-    with signed_in_client() as client:
-        try:
-            client.get('/live').raise_for_status()
-        except httpx.HTTPError as exc:
-            pytest.exit(f'the stack API is not reachable at {API_URL}: {exc}', returncode=3)
-        yield client
 
 
 def _overview(api: Any) -> dict[str, Any]:
