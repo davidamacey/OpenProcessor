@@ -331,6 +331,30 @@ async def test_the_ingest_service_refuses_when_the_active_profile_is_unreadable(
 
 
 @pytest.mark.asyncio
+async def test_a_project_with_no_detector_refuses_ingest_before_any_work(
+    world: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """No active ingest profile and no deployment detector: the ingest service is never built, so no
+    photo reaches the engine or the record (503, fail closed)."""
+    import src.app.resources as resources_module
+    import src.main as main_module
+    from src.core.exceptions import RequestRejectedError
+    from src.routers.curation import ingest as ingest_router
+
+    _client, _fake, _pool, registry = world
+    monkeypatch.delenv('OP_INGEST_PRIMARY_DETECTOR_MODEL')
+    monkeypatch.setattr(resources_module, 'get_async_triton_pool', object)
+    monkeypatch.setattr(main_module.app.state, 'pe_encoder', object(), raising=False)
+    from curation.ingest_fakes import project_has_no_stored_choice
+
+    project_has_no_stored_choice(monkeypatch)
+    with pytest.raises(RequestRejectedError) as info:
+        await ingest_router.get_ingest_service(registry)
+    assert info.value.status_code == 503
+    assert 'No detector configured' in str(info.value.detail)
+
+
+@pytest.mark.asyncio
 async def test_open_vocab_validation_checks_against_the_project_detector(world: Any) -> None:
     from src.services.config_store.open_vocab_inputs import validation_inputs
 
