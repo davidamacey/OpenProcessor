@@ -859,8 +859,173 @@ def test_every_step_that_runs_the_0_7_0_release_drops_the_rounds_secrets_folder(
     full_plan: str,
 ) -> None:
     """0.7.0's installer and CLI hand the shell's OP_SECRETS_DIR to compose; the round's points at the main
-    checkout's secrets, so the 0.7.0 install mounted those (RR4: compose up failed on the missing secrets/tls)."""
-    lines = [line for line in command_lines(full_plan) if '--upgrade-from v0.7.0' in line]
-    assert lines
+    checkout's secrets, so the 0.7.0 install mounted those (RR4: compose up failed on the missing secrets/tls, and
+    the owner key's `user setup-link` printed no link). Every step that runs its installer or its own CLI drops it."""
+    lines = [
+        line
+        for line in command_lines(full_plan)
+        if '--upgrade-from v0.7.0' in line or '/inst/v070/openprocessor' in line
+    ]
+    assert any('setup-link' in line for line in lines)
     for line in lines:
         assert '-u OP_SECRETS_DIR' in line, line
+
+
+def _flag(line: str, name: str) -> str:
+    words = line.replace('\\', '').split()
+    return words[words.index(name) + 1]
+
+
+def test_the_fresh_install_has_the_workspace_tiers_its_tiers_use(full_plan: str) -> None:
+    """RR4: a library-only install refuses a workspace (409 project_tiers_off), so the acceptance run, the
+    label-and-train walk and the workspace screens failed. The tiers are on from the install; the wheel example's
+    second installer run adds the segmenter and drops none of them (INSTALLATION.md "Library, projects, or both")."""
+    install = next(ln for ln in plan_lines(full_plan, 'installs-fresh') if '] install:' in ln)
+    tiers = set(_flag(install, '--tiers').split(','))
+    assert {'core', 'cropwright', 'curation', 'vlm', 'trainer'} <= tiers
+    widen = next(ln for ln in plan_lines(full_plan, 'example-wheel') if '] add-tiers:' in ln)
+    assert set(_flag(widen, '--tiers').split(',')) == tiers | {'segmenter'}
+
+
+def test_every_service_of_the_fresh_install_and_its_training_sit_on_its_card(
+    full_plan: str,
+) -> None:
+    """Plan 21: GPU 2 is the installs' card. A --gpu-plan naming the engine alone lets the installer place the VLM
+    and the trainer elsewhere, and the acceptance run trains on GPU 0 unless told otherwise."""
+    for tier, label in (
+        ('installs-fresh', 'install'),
+        ('install-trt', 'reinstall'),
+        ('example-wheel', 'add-tiers'),
+    ):
+        line = next(ln for ln in plan_lines(full_plan, tier) if f'] {label}:' in ln)
+        plan = dict(kv.split('=') for kv in _flag(line, '--gpu-plan').split(','))
+        assert plan == {'engine': '2', 'segmenter': '2', 'vlm': '2', 'trainer': '2'}, tier
+    acceptance = next(ln for ln in plan_lines(full_plan, 'acceptance') if '] acceptance:' in ln)
+    assert _flag(acceptance, '--train-gpu') == '2'
+
+
+def test_the_browser_tiers_trust_the_installs_own_authority(full_plan: str) -> None:
+    """RR4: every fe-live, fe-live-writes and fe-ui-acceptance test stopped at CERTIFICATE_VERIFY_FAILED on the
+    install's https Cropwright. The install signs it with its own authority, secrets/tls-ca/ca.pem
+    (INSTALLATION.md); Python's ssl trusts it through SSL_CERT_FILE, Playwright's Node driver through
+    NODE_EXTRA_CA_CERTS, the accounts kit through --ca-file. Verification is never turned off."""
+    ca = '/inst/fresh/secrets/tls-ca/ca.pem'
+    steps = {
+        'fe-live': 'pytest',
+        'fe-live-writes': 'pytest',
+        'fe-ui-acceptance': 'prepare',
+        'fe-passkeys': 'accounts-kit',
+    }
+    lines = [
+        ln
+        for tier, label in steps.items()
+        for ln in plan_lines(full_plan, tier)
+        if f'] {label}:' in ln
+    ]
+    lines += [ln for ln in plan_lines(full_plan, 'fe-ui-acceptance') if '] apply:' in ln]
+    assert len(lines) == 5
+    for line in lines:
+        plain = line.replace('\\', '')
+        for name in ('SSL_CERT_FILE', 'NODE_EXTRA_CA_CERTS'):
+            assert f'{name}=' in plain, (name, line)
+            assert plain.split(f'{name}=')[1].split()[0].endswith(ca), (name, line)
+        assert 'insecure' not in plain, line
+    kit = next(ln for ln in lines if '] accounts-kit:' in ln).replace('\\', '')
+    assert _flag(kit, '--ca-file').endswith(ca)
+
+
+def test_the_upgraded_0_7_0_install_has_a_vlm_and_a_trainer_on_its_own_card(full_plan: str) -> None:
+    """L2: the upgrade keeps the tiers of the 0.7.0 install, and the acceptance run after it labels with the VLM
+    and trains, so the 0.7.0 install has those tiers. L3: the upgrade kept 0.7.0's services on GPU 0 only if it
+    says so; the round's bundle arguments used to name the fresh install's card."""
+    prepare = next(ln for ln in plan_lines(full_plan, 'installs-v070') if '] prepare:' in ln)
+    old = prepare.replace('\\', '').split('--old-install-args ')[1]
+    assert set(_flag(old, '--tiers').split(',')) >= {'core', 'curation', 'vlm', 'trainer'}
+    assert _flag(old, '--gpu-plan') == 'triton=0,vlm=0,trainer=0'
+    upgrade = next(
+        ln for ln in plan_lines(full_plan, 'acceptance-upgrade') if '] acceptance:' in ln
+    )
+    args = upgrade.replace('\\', '').split('--installer-args ')[1]
+    assert _flag(args, '--gpu-plan').strip('\'"') == 'engine=0,vlm=0,trainer=0'
+    assert _flag(upgrade, '--train-gpu') == '0'
+
+
+def test_each_ui_acceptance_stage_runs_its_own_test_and_names_the_run_folder(
+    full_plan: str,
+) -> None:
+    """C5: `-m ui_acceptance` alone selects test_prepare and test_apply in each stage, and the test of the
+    other stage skips itself (an unlisted skip under the strict gate). C10: the sheets and verdicts live in
+    <OP_UI_ACCEPTANCE_DIR>/<OP_UI_ACCEPTANCE_RUN> (ui_acceptance_api.run_config), not in the parent folder."""
+    for stage in ('prepare', 'apply'):
+        line = next(
+            ln for ln in plan_lines(full_plan, 'fe-ui-acceptance') if f'] {stage}:' in ln
+        ).replace('\\', '')
+        assert f'e2e/live/test_ui_label_train.py::test_{stage}' in line, line
+        other = 'apply' if stage == 'prepare' else 'prepare'
+        assert f'::test_{other}' not in line
+        assert 'OP_UI_ACCEPTANCE_RUN=r3' in line
+    install = (SCRIPTS / 'lib' / 'round_install.sh').read_text(encoding='utf-8')
+    assert 'sheets in $run/r3/pending' in install
+    assert 'into $run/r3/verdicts' in install
+
+
+def _omit(base: str, inputs: dict[str, str]) -> set[str]:
+    script = (
+        f'source {SCRIPTS}/lib/round_install.sh; declare -A INPUT_VALUES=(); '
+        + ''.join(f'INPUT_VALUES[{k}]={v}; ' for k, v in inputs.items())
+        + 'input_value() { printf "%s" "${INPUT_VALUES[$1]:-}"; }; '
+        + f'_acceptance_omit {base}'
+    )
+    done = subprocess.run(['bash', '-c', script], capture_output=True, text=True, check=True)
+    return set(done.stdout.split(','))
+
+
+def test_an_acceptance_tier_leaves_out_the_phases_that_cannot_apply_to_it(full_plan: str) -> None:
+    """C3: a phase that skips itself is a skipped case, which the verdict does not accept (NOT MEASURED). The
+    phases a tier cannot run are left out by name: the ingest routes the run does not take, and the phases
+    whose round input is unset. The upgrade checks the layout a 0.7.0 standard install lands on (scale)."""
+    assert _omit('installer_uninstall', {}) == {
+        'installer_uninstall', 'ingest', 'ingest_folder', 'video', 'vlm_switch', 'vlm_live',
+    }  # fmt: skip
+    given = {'OP_R3_VIDEO_DIR': '/v', 'OP_R3_VLM_ID': 'qwen'}
+    assert _omit('installer_uninstall', given) == {'installer_uninstall', 'ingest', 'ingest_folder'}
+    install = (SCRIPTS / 'lib' / 'round_install.sh').read_text(encoding='utf-8')
+    assert '"$(_acceptance_omit "$ACCEPTANCE_OMIT_FRESH")"' in install
+    assert '"$(_acceptance_omit installer_uninstall)"' in install
+    upgrade = next(
+        ln for ln in plan_lines(full_plan, 'acceptance-upgrade') if '] acceptance:' in ln
+    )
+    assert _flag(upgrade, '--layout') == 'scale'
+
+
+def test_the_preflight_refuses_a_volume_an_earlier_round_left(tmp_path: Path) -> None:
+    """L1: RR4's install volumes outlived their containers, and an install of the same project name mounts them
+    (an old database whose passwords are not the new secrets). Containers and volumes of op-r3-* projects that
+    this round did not start are refused; the round's own (a recipe in --out) and other projects are not."""
+    bindir, out = tmp_path / 'bin', tmp_path / 'out'
+    (out / '.down').mkdir(parents=True)
+    (out / '.down' / 'inst-op-r3-inst.sh').write_text('true\n')
+    bindir.mkdir()
+    docker = bindir / 'docker'
+    docker.write_text(
+        '#!/bin/bash\n'
+        'case "$1" in\n'
+        '  ps) printf "%s\\n" other-project ;;\n'
+        '  volume) printf "%s\\n" op-r3-v070 op-r3-v070 op-r3-inst other-project "" ;;\n'
+        'esac\n'
+    )
+    docker.chmod(0o755)
+    done = subprocess.run(
+        [
+            'bash',
+            '-c',
+            f'source {SCRIPTS}/lib/round_preflight.sh; pf_no_strays; echo "fails=$PREFLIGHT_FAILS"',
+        ],
+        env={**os.environ, 'PATH': f'{bindir}:{os.environ["PATH"]}', 'OUT': str(out)},
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert done.stdout.strip() == 'fails=1', done.stderr
+    assert 'a volume of compose project op-r3-v070 exists' in done.stderr
+    assert 'op-r3-inst' not in done.stderr

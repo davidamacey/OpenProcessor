@@ -284,8 +284,10 @@ upgrade_seed_legacy_models() {
         env_list_has OP_TRITON_PRELOAD "$model" || fail "OP_TRITON_PRELOAD of the old install does not list ${model}: run --prepare-only first"
     done
     [[ -f "${weights}/${UP_MODEL_UPLOADED}.pt" ]] || fail "${weights}/${UP_MODEL_UPLOADED}.pt is missing: run --prepare-only first"
-    docker compose -p "$PROJECT_NAME" exec -T api mkdir -p "$UP_RUN_DIR" >> "$WORKDIR/upgrade_seed.log" 2>&1 \
-        && docker compose -p "$PROJECT_NAME" cp "${weights}/${UP_MODEL_UPLOADED}.pt" "api:${UP_RUN_DIR}/best.pt" >> "$WORKDIR/upgrade_seed.log" 2>&1 \
+    # In 0.7.0 the state volume (/var/lib/openprocessor) is mounted in api-py; api is the read-only Rust front (v0.7.0
+    # docker-compose.yml, services api and api-py).
+    docker compose -p "$PROJECT_NAME" exec -T api-py mkdir -p "$UP_RUN_DIR" >> "$WORKDIR/upgrade_seed.log" 2>&1 \
+        && docker compose -p "$PROJECT_NAME" cp "${weights}/${UP_MODEL_UPLOADED}.pt" "api-py:${UP_RUN_DIR}/best.pt" >> "$WORKDIR/upgrade_seed.log" 2>&1 \
         || fail "copying the run's best.pt into the old stack failed: $(tail -c 300 "$WORKDIR/upgrade_seed.log")"
     classes="$(jq -Rsc 'split("\n") | map(select(length > 0))' "${_ACC_DIR}/../../models/yolov11_small_trt_end2end/labels.txt")"
     {

@@ -45,6 +45,10 @@ class FakeApi:
         self.detections = 1
         self.map_50 = 0.4
         self.train_state = 'finished'
+        # A create is a background job (docs/CURATION.md): the project stays `building` for this many
+        # reads of GET /curation/projects/{slug}, and every route under it answers 409 meanwhile.
+        self.build_reads = 2
+        self.building: dict[str, int] = {}
 
     def request(self, method: str, url: str, **kwargs: Any) -> FakeResponse:
         path = url.split('://', 1)[1].split('/', 1)[1]
@@ -53,7 +57,34 @@ class FakeApi:
         for (m, suffix), answer in self.overrides.items():
             if m == method and path.endswith(suffix):
                 return answer if isinstance(answer, FakeResponse) else FakeResponse(200, answer)
-        return self._route(method, path, payload, kwargs)
+        lifecycle = self._lifecycle(method, path, payload)
+        return lifecycle or self._route(method, path, payload, kwargs)
+
+    def _lifecycle(self, method: str, path: str, payload: Any) -> FakeResponse | None:
+        """POST /curation/projects (202, building), GET /curation/projects/{slug} and the 409 of a
+        route under a project that is still being created (contracts/openapi/curation.json)."""
+        parts = path.split('/')
+        if parts[:2] != ['curation', 'projects']:
+            return None
+        if len(parts) == 2 and method == 'POST':
+            slug = payload['slug']
+            if slug in self.building:
+                return FakeResponse(409, {'detail': {'error': 'slug_taken', 'project': slug}})
+            self.building[slug] = self.build_reads
+            return FakeResponse(
+                202, {'project': {'slug': slug, 'status': 'building'}, 'job_id': 'c1'}
+            )
+        slug = parts[2]
+        left = self.building.get(slug, 0)
+        if len(parts) == 3 and method == 'GET':
+            self.building[slug] = max(left - 1, 0)
+            return FakeResponse(200, {'slug': slug, 'status': 'building' if left else 'active'})
+        if left:
+            message = f"project '{slug}' is still being created"
+            return FakeResponse(
+                409, {'detail': {'error': 'project_building', 'message': message, 'project': slug}}
+            )
+        return None
 
     def post(self, url: str, **kwargs: Any) -> FakeResponse:
         return self.request('POST', url, **kwargs)
@@ -92,7 +123,7 @@ class FakeApi:
         return [
             (ends('detect'), 200, lambda: {'num_detections': self.detections, 'detections': []}),
             (ends('models/'), 200, {'models': [ready]}),
-            (ends('/projects', '/classes', '/region_profiles', '/prompt_packs'), 201, {}),
+            (ends('/classes', '/region_profiles', '/prompt_packs'), 201, {}),
             (ends('/active'), 200, {'active': {'name': 'wheel_example'}}),
             (ends('/ingest/batch'), 200, {}),
             (ends('/ingest/region_drain'), 200, {'drained': True}),
@@ -286,6 +317,43 @@ def test_a_never_draining_queue_times_out_instead_of_waiting(world: Any) -> None
     cfg, rt, api, _ = world
     api.overrides[('GET', '/ingest/region_drain')] = {'drained': False}
     with pytest.raises(w.WheelError, match=r'step teacher: .*did not finish'):
+        w.run(cfg, rt)
+
+
+def test_a_project_is_used_only_once_its_create_has_finished(world: Any) -> None:
+    cfg, rt, api, _ = world
+    api.build_reads = 3
+    w.run(cfg, rt)
+    for slug in ('wheels', 'wheels-heldout'):
+        reads = [
+            i
+            for i, (m, p, _b) in enumerate(api.calls)
+            if m == 'GET' and p == f'/curation/projects/{slug}'
+        ]
+        first_use = next(
+            i
+            for i, (_m, p, _b) in enumerate(api.calls)
+            if p.startswith(f'/curation/projects/{slug}/')
+        )
+        assert len(reads) == 4  # three while building, then active
+        assert reads[-1] < first_use
+
+
+def test_a_project_whose_create_failed_stops_the_teacher(world: Any) -> None:
+    cfg, rt, api, _ = world
+    api.overrides[('GET', '/projects/wheels')] = {
+        'slug': 'wheels',
+        'status': 'failed',
+        'error': {'code': 'create_failed', 'message': 'disk full'},
+    }
+    with pytest.raises(w.WheelError, match=r'step teacher: project wheels failed: .*disk full'):
+        w.run(cfg, rt)
+
+
+def test_a_create_that_never_finishes_times_out(world: Any) -> None:
+    cfg, rt, api, _ = world
+    api.build_reads = 10_000
+    with pytest.raises(w.WheelError, match=r'step teacher: .*project wheels.*did not finish'):
         w.run(cfg, rt)
 
 

@@ -38,7 +38,7 @@ from scripts.bench import (
     _accounts_wire as wire,
 )
 from scripts.bench._accounts_bars import BARS, ROWS
-from scripts.bench._accounts_ctx import Ctx, Options
+from scripts.bench._accounts_ctx import TREE, Ctx, Options
 from scripts.bench._accounts_rows import ROW_FUNCS
 from scripts.bench._accounts_stack import Stack, StackError
 from scripts.bench._eval_api import EXIT_BARS_MISSED, EXIT_PRECONDITION, refuse
@@ -88,7 +88,7 @@ def build_parser() -> argparse.ArgumentParser:
         '--install-dir',
         type=Path,
         default=_REPO_ROOT,
-        help='holds docker-compose.yml and ./openprocessor',
+        help='holds docker-compose.yml and ./openprocessor: the checkout, or a folder the installer made',
     )
     parser.add_argument(
         '--py-service',
@@ -321,7 +321,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         parser.error('scoring needs --compose-project, --work and --row')
     rows = [r for r in ROWS if r in (set(ROWS) if 'all' in args.row else set(args.row))]
     args.work.mkdir(parents=True, exist_ok=True)
-    specs = contract.load_specs(args.install_dir / CONTRACTS)
+    specs = contract.load_specs(TREE / CONTRACTS)
     missing = preflight(specs)
     if missing:
         refuse('the served contract lacks names the kit speaks: ' + ', '.join(missing))

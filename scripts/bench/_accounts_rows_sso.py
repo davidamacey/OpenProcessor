@@ -17,6 +17,7 @@ from scripts.bench import (
     _accounts_judge_creds as judge,
     _accounts_wire as wire,
 )
+from scripts.bench._accounts_ctx import TREE
 from scripts.bench._accounts_provider import set_provider
 from scripts.bench._accounts_rows_access import add_person
 
@@ -34,7 +35,7 @@ class Login(NamedTuple):
 DEX_RETRIES = 5
 DEX_RETRY_SECONDS = 3.0
 PASSKEY_TIMEOUT = 1800
-FRONTEND = Path(__file__).resolve().parents[2] / 'frontend'
+FRONTEND = TREE / 'frontend'
 PASSKEY_TEST = 'e2e/live/test_passkeys_live.py'
 
 
@@ -115,9 +116,7 @@ class RunProvider:
         folder = self.ctx.options.extra.get('dex_dir')
         if not folder:
             raise RuntimeError('--dex-dir (the folder OP_TEST_DEX_DIR points at) is required')
-        base = (
-            Path(__file__).resolve().parents[2] / 'docker' / 'test' / 'dex' / 'config.yaml'
-        ).read_text()
+        base = (TREE / 'docker' / 'test' / 'dex' / 'config.yaml').read_text()
         config = dex.with_run_user(
             dex.with_origin(base, self.ctx.options.origin),
             email=self.login.email,

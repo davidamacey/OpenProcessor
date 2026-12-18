@@ -668,6 +668,32 @@ def test_every_row_has_a_bar_and_a_function() -> None:
     assert 'sessions' in accounts_eval.bars_text()
 
 
+def test_an_installed_folder_is_checked_against_the_contract_of_the_tree(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An installed folder holds the deploy files only (no contracts/): the preflight reads the contract of
+    the checkout the kit runs from, so it does not call every route missing (RR4 fe-passkeys, exit 8)."""
+    from scripts.bench import accounts_eval
+
+    installed = tmp_path / 'inst'
+    installed.mkdir()
+    (installed / 'docker-compose.yml').write_text('services: {}\n')
+    seen: dict[str, Any] = {}
+
+    def fake_ctx(_args: Any, _stack: Any, specs: list[dict[str, Any]]) -> object:
+        seen['paths'] = {path for spec in specs for path in spec['paths']}
+        return object()
+
+    monkeypatch.setattr(accounts_eval, 'Stack', lambda *_a: object())
+    monkeypatch.setattr(accounts_eval, 'make_ctx', fake_ctx)
+    monkeypatch.setattr(
+        accounts_eval, 'run_rows', lambda _ctx, rows: [{'row': r, 'verdict': 'pass'} for r in rows]
+    )
+    argv = ['--compose-project', 'p', '--work', str(tmp_path / 'w'), '--row', 'bootstrap']
+    assert accounts_eval.main([*argv, '--install-dir', str(installed)]) == 0
+    assert wire.LOGIN in seen['paths']
+
+
 # --- single sign-on and passkeys -----------------------------------------------------------------------------
 
 OIDC_OK: dict[str, Any] = dict.fromkeys(jc.OIDC_REQUIRED, True) | {

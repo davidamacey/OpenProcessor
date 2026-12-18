@@ -47,15 +47,29 @@ case "$1" in
   ps) cat "$S/services" ;;
   inspect)
     case "$3" in
+      *working_dir*) cat "$S/workdir" ;;
+      *config_files*) echo "$(cat "$S/workdir")/docker-compose.yml,$(cat "$S/workdir")/deploy/compose/docker-compose.home.yml" ;;
+      *environment_file*) echo "$(cat "$S/workdir")/.install/managed.env,$(cat "$S/workdir")/.env" ;;
       *Health*) echo healthy ;;
       *ExitCode*) cat "$S/exitcode" 2>/dev/null || echo 0 ;;
       *StopTimeout*) echo 260 ;;
       *StartedAt*) cat "$S/started" ;;
     esac ;;
   compose)
-    shift 3
+    shift
+    envs=()
+    while [[ "$1" == -* ]]; do
+      [[ "$1" == --env-file ]] && envs+=("$2")
+      shift 2
+    done
     case "$1" in
       ps) cat "$S/cid" ;;
+      up)
+        # the container's own settings check (docker/app/lib/settings-check) on what compose hands it
+        if [[ ! -e "$S/no-settings-check" ]] && (( ${{#envs[@]}} )) && grep -qs '^{RETIRED}=' "${{envs[@]}}"; then
+          echo 1 > $S/exitcode; echo "settings-check: retired env var(s) set: {RETIRED} was removed" > $S/containerlog
+        else echo 0 > $S/exitcode; : > $S/containerlog; fi
+        echo cid-$RANDOM > $S/cid; date +%N > $S/started ;;
       stop) : ;;
       logs) cat "$S/containerlog" 2>/dev/null || true ;;
       exec)
@@ -88,11 +102,14 @@ def _fake_cli(inst: Path, state: Path) -> None:
         inst / 'openprocessor',
         f"""S={state}
 echo "$*" >> {state}/cli.log
+# as the real CLI (openprocessor main): a retired name in .env refuses every command but these, before any container
+case "$1" in
+  help | version | upgrade | repair) ;;
+  *) if grep -q '^{RETIRED}=' {inst}/.env; then echo "[ERROR] {RETIRED} is now a secret file" >&2; exit 2; fi ;;
+esac
 case "$1" in
   restart)
-    if grep -q '^{RETIRED}=' {inst}/.env; then
-      echo 1 > $S/exitcode; echo "{RETIRED} is retired" > $S/containerlog
-    else echo 0 > $S/exitcode; : > $S/containerlog; fi
+    echo 0 > $S/exitcode; : > $S/containerlog
     echo cid-$RANDOM > $S/cid; date +%N > $S/started ;;
   reload) f=$S/pid.worker; echo $(( $(cat $f 2>/dev/null || echo 100) + 1 )) > $f ;;
 esac
@@ -109,6 +126,7 @@ def stack(tmp_path):
         d.mkdir()
     (state / 'cid').write_text('cid-first\n')
     (state / 'started').write_text('t0\n')
+    (state / 'workdir').write_text(f'{inst}\n')
     (state / 'services').write_text('\n'.join(HOME_SERVICES) + '\n')
     (inst / '.env').write_text('OP_LAYOUT=home\nOP_FOOTPRINT=tiny\n')
     (inst / '.install' / 'state.json').write_text('{\n  "version": "v0.7.0"\n}\n')
@@ -162,12 +180,12 @@ def images(tmp_path):
     return d
 
 
-def _run_layout(fake, stack, images, layout, routes=None):
+def _run_layout(fake, stack, images, layout, routes=None, args=()):
     prefix = f'{stack["bin"]}:'
     return run(
         fake(routes or _lib_routes()), stack['tmp'], '--only', 'layout', '--layout', layout,
         '--project-name', NAME, '--install-dir', str(stack['inst']), '--images-dir', str(images),
-        path_prefix=prefix,
+        *args, path_prefix=prefix,
     )  # fmt: skip
 
 
@@ -236,6 +254,33 @@ def test_layout_home_passes_and_only_addresses_its_own_project(fake, stack, imag
         assert c.startswith((f'compose -p {NAME} ', 'inspect -f ')) or own_ps, c
 
     assert not any(re.match(r'compose (?!-p )', c) for c in calls)
+    assert (stack['inst'] / '.env').read_text() == 'OP_LAYOUT=home\nOP_FOOTPRINT=tiny\n'
+
+
+def test_layout_home_proves_both_refusals_of_a_retired_variable(fake, stack, images) -> None:
+    proc, data = _run_layout(fake, stack, images, 'home')
+    ph = by_name(data)['layout']
+    assert ph['status'] == 'pass', (ph['message'], ph['evidence'], proc.stderr)
+    assert any(f'CLI refused {RETIRED}' in e for e in ph['evidence'])
+    assert any('retired variable refused: the container stopped' in e for e in ph['evidence'])
+    up = [c for c in _docker_calls(stack) if ' up -d ' in c]
+    inst = stack['inst']
+    want = (
+        f'compose -p {NAME} --project-directory {inst} -f {inst}/docker-compose.yml'
+        f' -f {inst}/deploy/compose/docker-compose.home.yml --env-file {inst}/.install/managed.env'
+        f' --env-file {inst}/.env up -d --force-recreate --no-deps api'
+    )
+    assert up == [want]
+
+
+def test_layout_fails_when_the_container_starts_with_a_retired_variable(
+    fake, stack, images
+) -> None:
+    (stack['state'] / 'no-settings-check').touch()
+    _proc, data = _run_layout(fake, stack, images, 'home', args=('--phase-timeout', '5'))
+    ph = by_name(data)['layout']
+    assert ph['status'] == 'fail'
+    assert f'a retired variable ({RETIRED}) did not stop the container' in ph['message']
     assert (stack['inst'] / '.env').read_text() == 'OP_LAYOUT=home\nOP_FOOTPRINT=tiny\n'
 
 

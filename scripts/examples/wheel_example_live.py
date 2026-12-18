@@ -231,13 +231,33 @@ def step_fetch(cfg: Config, rt: Runtime, out: dict[str, Any]) -> None:
 # --- step 2: the teacher -----------------------------------------------------------------------
 
 
+def create_project(cfg: Config, rt: Runtime, slug: str) -> None:
+    """Create the project (or keep the one a previous run made) and wait until it is ``active``.
+
+    A create is a background job: ``POST /projects`` answers 202 with the project ``building``, every
+    route under it answers 409 ``project_building`` until the job ends, and ``GET /projects/{slug}``
+    shows the status (docs/CURATION.md, docs/design/curation_api_contract.md "Status")."""
+    base = f'{cfg.api}{cfg.prefix}'
+    created = rt.session.post(
+        f'{base}/projects', json={'slug': slug, 'display_name': slug.title()}, timeout=TIMEOUT
+    )
+    taken = created.status_code == 409 and created.json()['detail']['error'] == 'slug_taken'
+    if created.status_code not in (200, 202) and not taken:  # slug_taken: a previous run made it
+        raise WheelError(f'POST {base}/projects -> {created.status_code}: {created.text[:500]}')
+
+    def active() -> Any:
+        project = rt.call('GET', f'{base}/projects/{slug}')
+        if project['status'] == 'failed':
+            raise WheelError(f'project {slug} failed: {project.get("error")}')
+        return project if project['status'] == 'active' else None
+
+    rt.poll(f'the create of project {slug}', cfg.job_timeout, active)
+
+
 def prepare_project(cfg: Config, rt: Runtime, slug: str) -> str:
     """Create the project, its classes, and activate the example profile and pack. Idempotent."""
-    base = f'{cfg.api}{cfg.prefix}'
-    scoped = f'{base}/projects/{slug}'
-    rt.session.post(
-        f'{base}/projects', json={'slug': slug, 'display_name': slug.title()}, timeout=TIMEOUT
-    )  # 409 when it exists: fine, the rest is idempotent
+    scoped = f'{cfg.api}{cfg.prefix}/projects/{slug}'
+    create_project(cfg, rt, slug)
     for name in (PARENT_CLASS, CLASS_NAME):
         rt.session.post(f'{scoped}/classes', json={'name': name}, timeout=TIMEOUT)  # 409 = exists
     for kind in ('region_profiles', 'prompt_packs'):

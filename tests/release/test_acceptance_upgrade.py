@@ -476,6 +476,20 @@ def test_the_old_install_is_seeded_before_the_upgrade_and_only_the_given_project
         assert c.startswith((f'compose -p {NAME} ', 'ps ', 'inspect ')), c
 
 
+def test_the_promoted_models_run_is_copied_into_the_service_that_holds_the_0_7_0_state(
+    fake, world
+) -> None:
+    """C2: in 0.7.0 `api` is the read-only Rust front with no state volume; the volume mounted at
+    /var/lib/openprocessor is api-py's (v0.7.0 docker-compose.yml), so the seed writes there."""
+    _whole(world, fake(_routes(world['inst'])))
+    calls = world['log'].read_text().splitlines()
+    run_dir = '/var/lib/openprocessor/training_runs/acc-legacy'
+    assert f'compose -p {NAME} exec -T api-py mkdir -p {run_dir}' in calls
+    cps = [c for c in calls if c.startswith(f'compose -p {NAME} cp ')]
+    assert cps
+    assert all(c.endswith(f' api-py:{run_dir}/best.pt') for c in cps), cps
+
+
 @pytest.mark.parametrize(
     ('flaw', 'fragment'),
     [

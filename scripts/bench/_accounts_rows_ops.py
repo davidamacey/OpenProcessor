@@ -18,6 +18,7 @@ from scripts.bench import (
     _accounts_sources as sources,
     _accounts_wire as wire,
 )
+from scripts.bench._accounts_ctx import TREE
 from scripts.bench._accounts_rows_access import (
     add_person,
     make_key_with_id,
@@ -274,7 +275,7 @@ def row_headers(ctx: Ctx) -> dict[str, Any]:
         p: judge.header_problems(dict(client.send('GET', p).headers), hsts=expect_hsts)
         for p in pages
     }
-    frontend = ctx.options.install_dir / 'frontend'
+    frontend = TREE / 'frontend'
     shot = subprocess.run(  # nosec B603  fixed argv; the page list is the kit's own
         [str(frontend / 'e2e/.venv/bin/python'), '-c', CSP_SCRIPT, ctx.options.app_url, json.dumps(pages)],
         cwd=frontend, capture_output=True, text=True, timeout=1800, check=False,
@@ -350,7 +351,7 @@ def row_zap(ctx: Ctx) -> dict[str, Any]:
     scans = 1
     for name in ('curation', 'core'):
         shutil.copy(
-            ctx.options.install_dir / 'contracts' / 'openapi' / f'{name}.json',
+            TREE / 'contracts' / 'openapi' / f'{name}.json',
             folder / f'{name}.json',
         )
         _zap(
