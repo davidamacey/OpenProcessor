@@ -10,6 +10,12 @@ to ``--out``: a header with the plan text, then ``{"path": ..., "expected": ...}
 (``summarise`` below). The ignored test ``native_engine`` of
 ``op_engine_client`` replays the list through the Rust client and compares field by field.
 
+Before the first photo it loads every model of the plan the engine does not serve (the engine's own load,
+as the product does before a photo, ``engine_inference.plan_models``): a stack on a small card preloads no crop
+encoder, and a branch the engine answers with an error carries no output to compare. A decoded photo with a
+branch that did not run is written as an error line and the script exits 1, so the Rust test never runs against a
+file that leaves a branch out.
+
 Run it in a GPU hold, against the engine the Rust client is run against, one photo in flight so
 that the model server's batch composition does not move a vector:
 ``CUDA_VISIBLE_DEVICES`` is the engine's business, not this script's. The photo list is one path
@@ -66,6 +72,33 @@ def engine_service(profile: Any) -> Any:
     )
 
 
+async def load_plan_models(control: Any, plan: Any) -> list[str]:
+    """Load each model of ``plan`` that ``control`` (an ``EngineControl`` on the engine) does not report
+    ready; the names loaded. A load the engine refuses raises."""
+    from src.services.engine_inference import plan_models
+
+    loaded: list[str] = []
+    for name in dict.fromkeys(plan_models(plan)):
+        if not await control.is_ready(name):
+            await control.load(name)
+            loaded.append(name)
+    return loaded
+
+
+def unfinished_branches(answer: Any) -> str:
+    """The branches of a decoded ``answer`` that did not run (``name=state reason``), or ``''``.
+
+    A photo the engine did not decode keeps its status, which the Rust test compares; a decoded photo with a
+    branch that did not run has nothing to compare for that branch."""
+    if answer.status != 'ok':
+        return ''
+    return ', '.join(
+        f'{name}={state} {reason}'.strip()
+        for name, (state, reason) in sorted(answer.branches.items())
+        if state != 'ok'
+    )
+
+
 def summarise(answer: Any, engine_out: Any) -> dict[str, Any]:
     """What the Python client read (an ``EngineAnswer``) as the fields the Rust parser is held to:
     the status, the route, the branch states, and each output's datatype, shape and bytes."""
@@ -93,6 +126,7 @@ async def run(args: argparse.Namespace) -> int:
     sys.path.insert(0, str(ROOT))
     os.environ['OP_FRAME_ENGINE_URL'] = args.url
     from src.clients import frame_engine
+    from src.clients.engine_control import EngineControl
     from src.config import DetectionProfile
     from src.domain import frame_engine_outputs as engine_out
     from src.services.curation import ingest_gpu_decode
@@ -104,6 +138,8 @@ async def run(args: argparse.Namespace) -> int:
         letterbox_fill=(args.fill,) * 3,
     )
     plan = ingest_gpu_decode.ingest_engine_plan(engine_service(profile))
+    loaded = await load_plan_models(EngineControl(args.url), plan)
+    sys.stdout.write(f'loaded before the first photo: {", ".join(loaded) or "none"}\n')
     pool = await frame_engine.open_pool(pool_size=1, max_concurrent=1)
     failed = 0
     with args.out.open('w', encoding='utf-8') as out:
@@ -120,6 +156,14 @@ async def run(args: argparse.Namespace) -> int:
             except frame_engine.EngineCallError as exc:
                 failed += 1
                 out.write(json.dumps({'path': str(path), 'error': str(exc)}) + '\n')
+                continue
+            unfinished = unfinished_branches(answer)
+            if unfinished:
+                failed += 1
+                out.write(
+                    json.dumps({'path': str(path), 'error': f'branches not ok: {unfinished}'})
+                    + '\n'
+                )
                 continue
             out.write(
                 json.dumps({'path': str(path), 'expected': summarise(answer, engine_out)}) + '\n'
