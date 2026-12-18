@@ -42,18 +42,27 @@ PLAN_STAGES = ('detect', 'embed_frame', 'embed_crops')
 
 def engine_service(profile: Any) -> Any:
     """What ``ingest_engine_plan`` reads of an ingest service: the profile, the default policy and the
-    recipe of a workspace that runs :data:`PLAN_STAGES` with the PE encoders."""
+    recipe of a workspace that runs :data:`PLAN_STAGES` with the PE encoders.
+
+    The encoders of a recipe follow the bound project's kind and the script binds none, so the recipe is built
+    with a workspace record bound that has no database behind it (``new_project_record``): unbound, the build
+    raised ``ProjectNotBoundError`` before the first photo (round RR4, tier rust-stack)."""
+    from src.config.curation_accessors import base_curation_config
+    from src.config.project_context import bind_project
+    from src.config.projects import new_project_record
     from src.domain.processing_choice import resolve_choice
     from src.services.curation.ingest_policy import IngestPolicy
     from src.services.curation.ingest_recipe import curation_recipe
 
     choice = resolve_choice('workspace', stages=PLAN_STAGES, allowed=frozenset())
+    with bind_project(new_project_record('r1e-answers', base_curation_config())):
+        recipe = curation_recipe(None, choice)
     return SimpleNamespace(
         profile=profile,
         policy=IngestPolicy(),
         later_profiles=(),
         suppression={},
-        recipe=curation_recipe(None, choice),
+        recipe=recipe,
     )
 
 

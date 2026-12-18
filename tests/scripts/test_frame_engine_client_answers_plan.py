@@ -2,16 +2,20 @@
 
 The writer's stand-in service carried no recipe after the plan builder started reading one, so the rust-stack
 tier failed before its first photo (``AttributeError: 'types.SimpleNamespace' object has no attribute
-'recipe'``, round RR4, 17 Dec 2026).
+'recipe'``, round RR4, 17 Dec 2026). The script binds no project, so the test runs unbound (``unbound``): with
+the default project the autouse fixture binds, it passed while the script still raised ``ProjectNotBoundError``.
 """
 
 from __future__ import annotations
+
+import pytest
 
 from scripts.bench.frame_engine_client_answers import engine_service
 from src.config import DetectionProfile
 from src.services.curation import ingest_gpu_decode
 
 
+@pytest.mark.unbound
 def test_the_writer_plan_detects_and_embeds_the_frame_and_every_box() -> None:
     profile = DetectionProfile(
         name='sweep',
