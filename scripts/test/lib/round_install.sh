@@ -100,13 +100,15 @@ _setup_fresh() {
 
 # The owner key of an install, made through its own CLI (`openprocessor user setup-link`) and routes: the files are in
 # keys/<project>/ (mode 600): owner.key, owner.email, owner.password (round_owner_key.py).
+# A command after the URL runs the CLI under it (`env -u OP_SECRETS_DIR` for 0.7.0, whose CLI hands the shell's value to compose).
 _owner_key() {
     local project=$1 dir=$2 url=$3
+    shift 3
     stepn key 900 "$PY" scripts/test/lib/round_owner_key.py --base-url "$url" --out-dir "$(keys_dir "$project")" \
-        --setup-cmd "$dir/openprocessor" user setup-link
+        --setup-cmd "$@" "$dir/openprocessor" user setup-link
 }
 
-_key_v070() { _owner_key op-r3-v070 "$(INST_DIR v070)" "$(v070_url)"; }
+_key_v070() { _owner_key op-r3-v070 "$(INST_DIR v070)" "$(v070_url)" env -u OP_SECRETS_DIR; }
 _key_fresh() { _owner_key op-r3-inst "$(INST_DIR fresh)" "$(inst_url)"; }
 
 # with_key PROJECT CMD...: script text that puts the owner key of the project into OP_API_KEY from its file when the

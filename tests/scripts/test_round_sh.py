@@ -859,9 +859,14 @@ def test_every_step_that_runs_the_0_7_0_release_drops_the_rounds_secrets_folder(
     full_plan: str,
 ) -> None:
     """0.7.0's installer and CLI hand the shell's OP_SECRETS_DIR to compose; the round's points at the main
-    checkout's secrets, so the 0.7.0 install mounted those (RR4: compose up failed on the missing secrets/tls)."""
-    lines = [line for line in command_lines(full_plan) if '--upgrade-from v0.7.0' in line]
-    assert lines
+    checkout's secrets, so the 0.7.0 install mounted those (RR4: compose up failed on the missing secrets/tls, and
+    the owner key's `user setup-link` printed no link). Every step that runs its installer or its own CLI drops it."""
+    lines = [
+        line
+        for line in command_lines(full_plan)
+        if '--upgrade-from v0.7.0' in line or '/inst/v070/openprocessor' in line
+    ]
+    assert any('setup-link' in line for line in lines)
     for line in lines:
         assert '-u OP_SECRETS_DIR' in line, line
 
