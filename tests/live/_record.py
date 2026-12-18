@@ -73,6 +73,15 @@ def served_url(url: str) -> tuple[str, dict[str, str]]:
     return parts.path, query
 
 
+def crop_files(image_id: str, slug: str = PROJECT_SLUG) -> set[str]:
+    """The crop files a folder store holds for one photo: the names under
+    ``<store>/projects/<key>/derived/crops/<image id>/`` (``storage_keys`` names a crop by its box)."""
+    slug = slug.replace("'", "''")
+    key = int(psql(f"SELECT lock_key FROM projects WHERE slug = '{slug}'"))  # nosec B608
+    folder = VERIFY_DATA_DIR / 'store' / 'projects' / str(key) / 'derived' / 'crops' / image_id
+    return {p.name for p in folder.iterdir()} if folder.is_dir() else set()
+
+
 def exports_dir(slug: str = PROJECT_SLUG) -> Path:
     """The host side of a project's exports folder: ``<store>/projects/<key>/derived/exports``, the
     key being ``projects.lock_key`` (no route serves it)."""

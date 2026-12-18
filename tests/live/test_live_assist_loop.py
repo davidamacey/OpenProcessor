@@ -27,6 +27,7 @@ from .conftest import (
     create_project,
     probe_vlm_endpoint,
     run_near_duplicates,
+    wait_job,
     wait_until,
 )
 
@@ -456,8 +457,10 @@ def test_a_review_round_labels_what_a_person_accepts_and_measures_the_loop(
     print(f'LOOP-METRICS {loop_id}: {got}')
 
     # Undo the review and the loop so the next tests start from the seeded labels.
-    undo = api.post(f'{PREFIX}/label_ops/{op_id}/undo')
-    assert undo.status_code in (200, 202), undo.text
+    # The default is a dry run (counts only); the real undo is a job, finished before the rollback.
+    undo = api.post(f'{PREFIX}/label_ops/{op_id}/undo', json={'dry_run': False})
+    assert undo.status_code == 202, undo.text
+    assert wait_job(api, undo.json()['job_id'], prefix=PREFIX)['status'] == 'completed'
     done = api.post(
         f'{PREFIX}/assist/loops/{loop_id}/rollback', json={'node_paths': None, 'dry_run': False}
     )
