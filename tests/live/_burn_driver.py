@@ -248,7 +248,7 @@ def _frames(
     out = work / f'{name}.yuv'
     argv = [
         '-y', '-ss', f'{max(0.0, start_s):.6f}', *ffmpeg.input_args('mp4', path), '-map', '0:v:0',
-        '-frames:v', str(count), '-f', 'rawvideo', '-pix_fmt', 'yuv420p', str(out),
+        '-frames:v', str(count), '-fps_mode', 'passthrough', '-f', 'rawvideo', '-pix_fmt', 'yuv420p', str(out),
     ]  # fmt: skip
     if not ffmpeg.run(argv, timeout_s=TIMEOUT_S).ok:
         raise RuntimeError(f'raw frames of {name} failed')
@@ -286,9 +286,14 @@ def _pixels(
             mask[r.y1 : r.y2, r.x1 : r.x2] = True
             sa, sb = a[i, r.y1 : r.y2, r.x1 : r.x2], b[i, r.y1 : r.y2, r.x1 : r.x2]
             if r.style == 'cover':
-                stats['cover_max_dev'] = max(
-                    stats['cover_max_dev'], int(np.abs(sb.astype(int) - 16).max())
-                )
+                dev = np.abs(sb.astype(int) - 16)
+                if int(dev.max()) > stats['cover_max_dev']:
+                    y, x = np.unravel_index(int(dev.argmax()), dev.shape)
+                    stats['cover_max_dev'] = int(dev.max())
+                    stats['cover_worst'] = {
+                        'frame': index,
+                        'edge_px': int(min(x, y, dev.shape[1] - 1 - x, dev.shape[0] - 1 - y)),
+                    }
             else:
                 base = _laplacian_var(sa)
                 kept = _laplacian_var(sb) / base if base > 0 else 0.0
