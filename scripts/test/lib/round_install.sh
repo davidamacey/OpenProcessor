@@ -49,26 +49,20 @@ seed_root() { printf '%s/seed-source' "$OUT"; }
 SEED_PHASES=project_create,library_ingest,exclusion_rule,send_to_project,detect_embed,cluster,vlm_label,confirm_labels,near_dup,holdout,export,dataset_import,combine
 
 # The downloaded model files (the hub cache, the vLLM cache, the source weights) are the same every round: the optional
-# input OP_R3_MODEL_CACHE names one host folder that outlives a round and each install keeps its downloads in a
-# subfolder of it (--model-cache, INSTALLATION.md "One folder for the model files"; 0.7.0 has the option too). Unset,
-# an install downloads into its own folder under <out>. A folder per install, not one for both: the upgrade seed plants
-# weights in the 0.7.0 install's folder (acceptance_phases_upgrade.sh, weights_dir) that the fresh install must not see.
-# _model_cache NAME: that install's folder, or nothing.
-_model_cache() {
+# input OP_R3_MODEL_CACHE names one host folder that outlives a round and the fresh install keeps its downloads in its
+# `fresh` subfolder (--model-cache, INSTALLATION.md "One folder for the model files"). Unset, it downloads into its own
+# folder under <out>. The 0.7.0 install gets no cache, on purpose: the upgrade must prove that its ./pytorch_models moves
+# to ./cache (acceptance_phases_upgrade.sh), which an install with a cache folder would not show.
+# _model_cache_args: the installer option as words, one per line.
+_model_cache_args() {
     local root
     root=$(input_value OP_R3_MODEL_CACHE)
-    [[ -z $root ]] || printf '%s/%s' "$root" "$1"
-}
-# _model_cache_args NAME: the installer option as words, one per line.
-_model_cache_args() {
-    local dir
-    dir=$(_model_cache "$1")
-    [[ -z $dir ]] || printf '%s\n' --model-cache "$dir"
+    [[ -z $root ]] || printf '%s\n' --model-cache "$root/fresh"
 }
 
 # _fresh_args: what every installer run of the fresh install carries besides its own options, one word per line.
 _fresh_args() {
-    _model_cache_args fresh
+    _model_cache_args
     printf '%s\n' --extra-source-root "seed=$(seed_root)"
 }
 
@@ -122,14 +116,9 @@ _setup_v070() {
     # compose up failed on the checkout's missing secrets/tls). 0.8.0 drops it itself (setup-openprocessor.sh).
     # The workspace tiers with a VLM and the trainer: the upgrade keeps an install's tiers, and the acceptance run after it
     # labels with the VLM and trains (vlm_label, train, promote). Every service on the 0.7.0 card, before and after the upgrade.
-    # With a model cache the source weights are still this round's own: the seed plants files among them and the
-    # upgrade renames them, so what an earlier round left is removed and only the hub and vLLM downloads are kept.
-    local cache
-    cache=$(_model_cache v070)
-    [[ -z $cache ]] || stepn weights-reset 300 rm -rf "$cache/pytorch_models"
     stepn prepare 10800 env -u OP_SECRETS_DIR scripts/release/acceptance_run.sh --upgrade-from v0.7.0 --prepare-only \
         --install-dir "$(INST_DIR v070)" --project-name op-r3-v070 --models-dir "$(INST_DIR v070)/models" \
-        --old-install-args "--footprint standard --profile standard --tiers core,cropwright,curation,vlm,trainer --port-base $V070_BASE --gpu-plan triton=$V070_GPU,vlm=$V070_GPU,trainer=$V070_GPU${cache:+ --model-cache $cache}" \
+        --old-install-args "--footprint standard --profile standard --tiers core,cropwright,curation,vlm,trainer --port-base $V070_BASE --gpu-plan triton=$V070_GPU,vlm=$V070_GPU,trainer=$V070_GPU" \
         --base-url "$(v070_url)" --project r3-up --images-dir data/samples/coco_va --report "$OUT/acceptance-v070-prepare.json"
 }
 

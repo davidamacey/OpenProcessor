@@ -1279,24 +1279,25 @@ def _install_lines(sandbox: Path, *args: str) -> dict[str, str]:
     return {name: next(ln for ln in lines if ln.startswith(head)) for name, head in wanted.items()}
 
 
-def test_the_installs_keep_their_model_downloads_in_the_cache_the_inputs_name(
+def test_only_the_fresh_install_keeps_its_model_downloads_in_the_cache_the_inputs_name(
     sandbox: Path, tmp_path: Path
 ) -> None:
-    """Both installs put the hub cache, the vLLM cache and the source weights under <out>/inst/*/cache, so every
-    round downloaded them again. OP_R3_MODEL_CACHE names one host folder that outlives a round (--model-cache,
-    INSTALLATION.md "One folder for the model files"), a subfolder per install: the upgrade seed plants weights in
-    the 0.7.0 install's folder, which the fresh install must not see."""
+    """The fresh install puts the hub cache, the vLLM cache and the source weights in the host folder
+    OP_R3_MODEL_CACHE names (--model-cache, INSTALLATION.md "One folder for the model files"), so a round does
+    not download them again. The 0.7.0 install gets none: with a cache its ./pytorch_models would not be a folder
+    of the install, and the upgrade would no longer prove that it moves to ./cache."""
     cache = tmp_path / 'model-cache'
     cache.mkdir()
     inputs = tmp_path / 'inputs.env'
     inputs.write_text(f'OP_R3_MODEL_CACHE={cache}\n')
     lines = _install_lines(sandbox, '--inputs', str(inputs))
     for name, line in lines.items():
-        folder = 'v070' if name.startswith('installs-v070') else 'fresh'
-        assert f'--model-cache {cache}/{folder}' in line, name
-    assert f'rm -rf {cache}/v070/pytorch_models' in run_round(
-        sandbox, '--dry-run', '--inputs', str(inputs), check_returncode=True
-    ).stdout.replace('\\', '')
+        if name.startswith('installs-v070'):
+            assert '--model-cache' not in line, name
+        else:
+            assert f'--model-cache {cache}/fresh' in line, name
+    plan = run_round(sandbox, '--dry-run', '--inputs', str(inputs), check_returncode=True).stdout
+    assert 'weights-reset' not in plan
     for name, line in _install_lines(sandbox).items():
         assert '--model-cache' not in line, name
 
