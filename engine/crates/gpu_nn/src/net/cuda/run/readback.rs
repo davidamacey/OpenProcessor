@@ -50,7 +50,7 @@ pub struct Read {
 
 /// A pinned host block the passes of one session are read into.
 pub struct Readback {
-    /// `None` only while `drop` hands it to the free list.
+    /// `None` for a block of zero bytes, and while `drop` hands it to the free list.
     block: Option<PinnedHostSlice<u8>>,
     ordinal: usize,
     sink: Arc<dyn TransferSink>,
@@ -77,7 +77,9 @@ impl Drop for Readback {
 
 impl Readback {
     /// A block of at least `bytes` of page-locked memory on `stream`'s context, from the free list
-    /// when one fits, else newly allocated. Its reads are reported to `sink`.
+    /// when one fits, else newly allocated. Its reads are reported to `sink`. Zero `bytes` (a
+    /// session that reads by a pageable copy) holds no block at all: it neither allocates one nor
+    /// takes a pooled one another session could use, and every read through it is refused.
     ///
     /// # Errors
     ///
@@ -92,7 +94,14 @@ impl Readback {
         sink: Arc<dyn TransferSink>,
     ) -> Result<Self, CudaRunError> {
         let ordinal = stream.context().ordinal();
-        let wanted = bytes.max(1).next_multiple_of(GRANULE);
+        if bytes == 0 {
+            return Ok(Self {
+                block: None,
+                ordinal,
+                sink,
+            });
+        }
+        let wanted = bytes.next_multiple_of(GRANULE);
         let reused = {
             let mut free = FREE_BLOCKS.lock().unwrap_or_else(PoisonError::into_inner);
             free.iter()
