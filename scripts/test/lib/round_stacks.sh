@@ -163,11 +163,15 @@ tier_rust_stack() {
 # `--mount type=bind,src=,dst=,readonly` (https://docs.docker.com/engine/storage/bind-mounts/; `-v SRC:DST:ro` reads
 # a second colon as a third field, "too many colons"). A part twice is mounted once (docker refuses two mounts at one
 # target); a part that does not exist is an output the tier writes (OP_MEDIA_OUT), not an input to mount.
+# A file the tier names by `input:` is mounted with its folder: a model file comes with the files its converter reads
+# beside it (the plate reader's cct_s_v2_global_plate_config.yaml beside PLATE_READER_ONNX, test_inputs.env.example;
+# round RR4 failed on it). A file of the shared pool keeps a mount of its own.
 # LD_LIBRARY_PATH is the host's loader path: the image sets its own (CUDA 13 wheels), so it is not passed in.
 tier_py_export() {
-    local env_args=() mounts=() name value part
+    local env_args=() mounts=() name value part own
     local -a parts
     local -A mounted=()
+    own=$(tier_get py-export needs | sed -n 's/^input://p')
     while IFS= read -r name; do
         [[ -n $name && $name != LD_LIBRARY_PATH ]] || continue
         env_args+=(-e "$name")
@@ -175,6 +179,7 @@ tier_py_export() {
         [[ $value == /* ]] || continue
         IFS=: read -ra parts <<< "$value"
         for part in "${parts[@]}"; do
+            [[ -f $part ]] && grep -qx -- "$name" <<< "$own" && part=$(dirname "$part")
             [[ -e $part && -z ${mounted[$part]:-} ]] || continue
             mounted[$part]=1
             mounts+=(--mount "type=bind,src=$part,dst=$part,readonly")

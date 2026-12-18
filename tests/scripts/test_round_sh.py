@@ -239,6 +239,31 @@ def test_the_export_tier_mounts_each_part_of_a_colon_list_input_on_its_own(
         assert f'-e {name}' in line
 
 
+def test_a_file_the_export_tier_names_comes_with_its_folder(sandbox: Path, tmp_path: Path) -> None:
+    """RR4 py-export: the plate reader's converter reads cct_s_v2_global_plate_config.yaml beside PLATE_READER_ONNX
+    (test_inputs.env.example says so), and only the .onnx file was mounted. A file the tier names by `input:` is
+    mounted with its folder; a file of the shared pool keeps a mount of its own."""
+    plate = tmp_path / 'plate_reader'
+    plate.mkdir()
+    onnx = plate / 'cct_s_v2_global.onnx'
+    onnx.write_bytes(b'')
+    (plate / 'cct_s_v2_global_plate_config.yaml').write_text('{}')
+    pooled = tmp_path / 'pool' / 'record.json'
+    pooled.parent.mkdir()
+    pooled.write_text('{}')
+    inputs = tmp_path / 'inputs.env'
+    inputs.write_text(f'PLATE_READER_ONNX={onnx}\nOP_TEST_ICC_CORPUS={pooled}\n')
+    done = run_round(
+        sandbox, '--dry-run', '--only', 'py-export', '--inputs', str(inputs), check_returncode=True
+    )
+    line = next(ln for ln in command_lines(done.stdout) if ln.startswith('[py-export] pytest'))
+    line = line.replace('\\', '')
+    sources = re.findall(r'--mount type=bind,src=(\S+?),dst=(\S+?),readonly', line)
+    inputs_mounted = sorted(s for s in sources if not s[0].startswith(str(sandbox)))
+    assert inputs_mounted == sorted([(str(plate), str(plate)), (str(pooled), str(pooled))])
+    assert '-e PLATE_READER_ONNX' in line
+
+
 def test_the_capture_lines_output_is_the_rounds_own_file(sandbox: Path, tmp_path: Path) -> None:
     """R1: the capture-lines test wrote OP_MEDIA_OUT into a folder nobody made (NotFound)."""
     inputs = tmp_path / 'inputs.env'
