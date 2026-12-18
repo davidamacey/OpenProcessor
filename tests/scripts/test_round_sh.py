@@ -1263,3 +1263,38 @@ def test_the_wheel_example_checks_its_evaluator_runs_and_has_time_for_its_own_wa
     found = re.search(r'--kill-after=60 (\d+) ', example)
     assert found is not None
     assert int(found.group(1)) >= 900 * 2 + 900 + 600 + 600
+
+
+def _install_lines(sandbox: Path, *args: str) -> dict[str, str]:
+    """The installer runs of a dry round, by `<stage or tier> <step>`."""
+    done = run_round(sandbox, '--dry-run', *args, check_returncode=True)
+    wanted = {
+        'installs-v070 prepare': '[installs-v070] prepare:',
+        'installs-fresh install': '[installs-fresh] install:',
+        'example-wheel add-tiers': '[example-wheel] add-tiers:',
+        'install-trt reinstall': '[install-trt] reinstall:',
+    }
+    lines = [ln.replace('\\', '') for ln in command_lines(done.stdout)]
+    return {name: next(ln for ln in lines if ln.startswith(head)) for name, head in wanted.items()}
+
+
+def test_the_installs_keep_their_model_downloads_in_the_cache_the_inputs_name(
+    sandbox: Path, tmp_path: Path
+) -> None:
+    """Both installs put the hub cache, the vLLM cache and the source weights under <out>/inst/*/cache, so every
+    round downloaded them again. OP_R3_MODEL_CACHE names one host folder that outlives a round (--model-cache,
+    INSTALLATION.md "One folder for the model files"), a subfolder per install: the upgrade seed plants weights in
+    the 0.7.0 install's folder, which the fresh install must not see."""
+    cache = tmp_path / 'model-cache'
+    cache.mkdir()
+    inputs = tmp_path / 'inputs.env'
+    inputs.write_text(f'OP_R3_MODEL_CACHE={cache}\n')
+    lines = _install_lines(sandbox, '--inputs', str(inputs))
+    for name, line in lines.items():
+        folder = 'v070' if name.startswith('installs-v070') else 'fresh'
+        assert f'--model-cache {cache}/{folder}' in line, name
+    assert f'rm -rf {cache}/v070/pytorch_models' in run_round(
+        sandbox, '--dry-run', '--inputs', str(inputs), check_returncode=True
+    ).stdout.replace('\\', '')
+    for name, line in _install_lines(sandbox).items():
+        assert '--model-cache' not in line, name

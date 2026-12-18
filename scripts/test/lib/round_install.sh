@@ -35,6 +35,24 @@ INST_GPU_PLAN="engine=$INST_GPU,segmenter=$INST_GPU,vlm=$INST_GPU,trainer=$INST_
 # OP_IMAGE_REPO/<image>:<tag> and OP_IMAGE_REPO defaults to the published namespace (setup-openprocessor.sh, apply_image_pins).
 LOCAL_REPO=op-local
 
+# The downloaded model files (the hub cache, the vLLM cache, the source weights) are the same every round: the optional
+# input OP_R3_MODEL_CACHE names one host folder that outlives a round and each install keeps its downloads in a
+# subfolder of it (--model-cache, INSTALLATION.md "One folder for the model files"; 0.7.0 has the option too). Unset,
+# an install downloads into its own folder under <out>. A folder per install, not one for both: the upgrade seed plants
+# weights in the 0.7.0 install's folder (acceptance_phases_upgrade.sh, weights_dir) that the fresh install must not see.
+# _model_cache NAME: that install's folder, or nothing.
+_model_cache() {
+    local root
+    root=$(input_value OP_R3_MODEL_CACHE)
+    [[ -z $root ]] || printf '%s/%s' "$root" "$1"
+}
+# _model_cache_args NAME: the installer option as words, one per line.
+_model_cache_args() {
+    local dir
+    dir=$(_model_cache "$1")
+    [[ -z $dir ]] || printf '%s\n' --model-cache "$dir"
+}
+
 # needs_install NAME: does a selected tier need that install?
 needs_install() {
     local tier
@@ -85,9 +103,14 @@ _setup_v070() {
     # compose up failed on the checkout's missing secrets/tls). 0.8.0 drops it itself (setup-openprocessor.sh).
     # The workspace tiers with a VLM and the trainer: the upgrade keeps an install's tiers, and the acceptance run after it
     # labels with the VLM and trains (vlm_label, train, promote). Every service on the 0.7.0 card, before and after the upgrade.
+    # With a model cache the source weights are still this round's own: the seed plants files among them and the
+    # upgrade renames them, so what an earlier round left is removed and only the hub and vLLM downloads are kept.
+    local cache
+    cache=$(_model_cache v070)
+    [[ -z $cache ]] || stepn weights-reset 300 rm -rf "$cache/pytorch_models"
     stepn prepare 10800 env -u OP_SECRETS_DIR scripts/release/acceptance_run.sh --upgrade-from v0.7.0 --prepare-only \
         --install-dir "$(INST_DIR v070)" --project-name op-r3-v070 --models-dir "$(INST_DIR v070)/models" \
-        --old-install-args "--footprint standard --profile standard --tiers core,cropwright,curation,vlm,trainer --port-base $V070_BASE --gpu-plan triton=$V070_GPU,vlm=$V070_GPU,trainer=$V070_GPU" \
+        --old-install-args "--footprint standard --profile standard --tiers core,cropwright,curation,vlm,trainer --port-base $V070_BASE --gpu-plan triton=$V070_GPU,vlm=$V070_GPU,trainer=$V070_GPU${cache:+ --model-cache $cache}" \
         --base-url "$(v070_url)" --project r3-up --images-dir data/samples/coco_va --report "$OUT/acceptance-v070-prepare.json"
 }
 
@@ -97,9 +120,11 @@ _setup_fresh() {
         echo "op-r3-inst is up already: kept" >> "$OUT/$CUR_TIER.log"
         return 0
     fi
+    local -a cache=()
+    mapfile -t cache < <(_model_cache_args fresh)
     stepn install 5400 env "OP_IMAGE_REPO=$LOCAL_REPO" "$OUT/release/setup-openprocessor.sh" --unattended --dir "$(INST_DIR fresh)" \
         --project op-r3-inst --port-base "$INST_BASE" --executor rust --layout home --footprint small --tiers "$INST_TIERS" \
-        --gpu-plan "$INST_GPU_PLAN" --release-dir "$OUT/release" --version "v$(< "$ROOT/VERSION")" --image-tag "$ROUND_IMAGE_TAG"
+        "${cache[@]}" --gpu-plan "$INST_GPU_PLAN" --release-dir "$OUT/release" --version "v$(< "$ROOT/VERSION")" --image-tag "$ROUND_IMAGE_TAG"
 }
 
 # The owner key of an install, made through its own CLI (`openprocessor user setup-link`) and routes: the files are in
@@ -188,8 +213,10 @@ _acceptance_junit() {
 
 # The installer again on the fresh install with the TensorRT executor (engines built on the card), then health.
 tier_install_trt() {
+    local -a cache=()
+    mapfile -t cache < <(_model_cache_args fresh)
     stepn reinstall 14400 env "OP_IMAGE_REPO=$LOCAL_REPO" "$OUT/release/setup-openprocessor.sh" --unattended --dir "$(INST_DIR fresh)" \
-        --project op-r3-inst --port-base "$INST_BASE" --executor tensorrt --gpu-plan "$INST_GPU_PLAN" \
+        --project op-r3-inst --port-base "$INST_BASE" --executor tensorrt "${cache[@]}" --gpu-plan "$INST_GPU_PLAN" \
         --release-dir "$OUT/release" --version "v$(< "$ROOT/VERSION")" --image-tag "$ROUND_IMAGE_TAG"
     stepn health 900 curl -fsS --max-time 60 --retry 10 --retry-delay 30 --retry-connrefused "$(inst_url)/ready"
     junit_steps
@@ -203,11 +230,13 @@ tier_install_trt() {
 # a service of its own profile on every layout, started by name.
 tier_example_wheel() {
     local coco token script
+    local -a cache=()
+    mapfile -t cache < <(_model_cache_args fresh)
     coco=$(input_value OP_EXAMPLE_COCO_CARS_DIR)
     token=$(input_value OP_EXAMPLE_HF_TOKEN_FILE)
     stepn add-tiers 14400 env "OP_IMAGE_REPO=$LOCAL_REPO" "HF_TOKEN_FILE=$token" "$OUT/release/setup-openprocessor.sh" --unattended \
         --dir "$(INST_DIR fresh)" --project op-r3-inst --port-base "$INST_BASE" --executor rust --layout home --footprint small \
-        --tiers "$INST_TIERS,segmenter" --source-root "$coco" --gpu-plan "$INST_GPU_PLAN" \
+        --tiers "$INST_TIERS,segmenter" --source-root "$coco" "${cache[@]}" --gpu-plan "$INST_GPU_PLAN" \
         --release-dir "$OUT/release" --version "v$(< "$ROOT/VERSION")" --image-tag "$ROUND_IMAGE_TAG"
     stepn health 900 curl -fsS --max-time 60 --retry 10 --retry-delay 20 --retry-connrefused "$(inst_url)/ready"
     # The bake-off of the example is read by the evaluator alone: a start that leaves no container fails here, not
