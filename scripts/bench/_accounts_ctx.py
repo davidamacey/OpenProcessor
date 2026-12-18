@@ -7,6 +7,7 @@ import os
 import re
 import secrets
 from dataclasses import asdict, dataclass, field
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from scripts.bench import _accounts_wire as wire
@@ -14,10 +15,11 @@ from scripts.bench._accounts_http import Client
 
 
 if TYPE_CHECKING:
-    from pathlib import Path
-
     from scripts.bench._accounts_stack import Stack
 
+# The checkout the kit runs from. The contract, the password list and the browser tests are files of the
+# tree; an installed folder (`--install-dir`, made by setup-openprocessor.sh) holds the deploy files only.
+TREE = Path(__file__).resolve().parents[2]
 STATE_NAME = 'people.json'
 KEY_PATTERN = re.compile(r'op_[^\s"_]{8}_[A-Za-z0-9_-]{20,}')
 PASSWORD_BYTES = 18
