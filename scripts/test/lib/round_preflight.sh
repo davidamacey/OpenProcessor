@@ -266,7 +266,7 @@ pf_link_shared() {
         'frontend/node_modules:fe-unit fe-e2e'
         'frontend/e2e/.venv:fe-e2e fe-live fe-live-writes fe-ui-acceptance'
         'docs-site/node_modules:release-checks'
-        'data/samples/coco_va:acceptance acceptance-upgrade'
+        'data/samples/coco_va:acceptance acceptance-upgrade example-wheel install-trt py-install-cli fe-live fe-live-writes fe-passkeys fe-ui-acceptance'
         'test_images/coco:fe-live-writes'
     )
     # how the main checkout gets a folder that is not an install of its own

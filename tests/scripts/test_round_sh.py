@@ -756,6 +756,7 @@ def test_each_install_and_stack_gets_an_owner_key_from_a_stage_not_from_the_inpu
         '== stage installs-v070-key',
         '== stage installs-fresh',
         '== stage installs-fresh-key',
+        '== stage installs-fresh-seed',
     ]
     assert 'round_owner_key.py --base-url http://127.0.0.1:' in full_plan
     assert 'OP_API_KEY=' not in re.sub(r'OP_API_KEY="\\?\$', '', full_plan.replace('\\', ''))
@@ -1298,3 +1299,79 @@ def test_the_installs_keep_their_model_downloads_in_the_cache_the_inputs_name(
     ).stdout.replace('\\', '')
     for name, line in _install_lines(sandbox).items():
         assert '--model-cache' not in line, name
+
+
+def _stage_lines(plan: str, stage: str) -> list[str]:
+    return [ln.replace('\\', '') for ln in command_lines(plan) if ln.startswith(f'[{stage}] ')]
+
+
+def test_the_fresh_install_is_seeded_with_public_data_before_the_browser_tiers(
+    full_plan: str,
+) -> None:
+    """The acceptance run deletes what it made, so fe-live and fe-live-writes opened an install with no library, no
+    clusters and no region profile, and every data test skipped (a failure under strict mode). The seed stage runs
+    after the acceptance tier and before both tiers, through the product's own tools and routes."""
+    heads = [ln for ln in full_plan.splitlines() if ln.startswith(('== tier ', '== stage '))]
+    seed = heads.index('== stage installs-fresh-seed')
+    tier = {name: next(i for i, h in enumerate(heads) if h.startswith(f'== tier {name} ')) for name in ('acceptance', 'fe-live', 'fe-live-writes')}  # fmt: skip
+    assert tier['acceptance'] < seed < tier['fe-live-writes'] < tier['fe-live']
+    steps = _stage_lines(full_plan, 'installs-fresh-seed')
+    labels = [ln.split('] ', 1)[1].split(':', 1)[0] for ln in steps]
+    assert labels == ['people-library', 'clips', 'workspace', 'documents', 'workspace-photos', 'check']  # fmt: skip
+    by_label = dict(zip(labels, steps, strict=True))
+    kit = by_label['people-library']
+    assert 'scripts/bench/accounts_eval.py' in kit
+    assert _flag(kit, '--a-library') == 'r3-lib=/data/seed/library'
+    assert _flag(kit, '--b-upload-folder').endswith('/seed-source/library')
+    assert kit.rstrip().endswith('/seed/.people-library')
+    assert '--row bootstrap' in kit
+    assert ') && : > ' in kit
+    assert '--project r3-lib --folder /data/seed/clips' in by_label['clips']
+    workspace = by_label['workspace']
+    assert 'scripts/release/acceptance_run.sh --keep-data --only ' in workspace
+    only = _flag(workspace, '--only').split(',')
+    assert not {'teardown', 'model_delete', 'train'} & set(only)
+    assert {'cluster', 'vlm_label', 'dataset_import', 'combine'} <= set(only)
+    assert _flag(workspace, '--project') == 'r3-ws'
+    assert _flag(workspace, '--images-dir') == 'data/samples/coco_va'
+    assert _flag(by_label['documents'], '--people').endswith('/seed/accounts/state/people.json')
+    assert 'send --project r3-lib --target r3-ws' in by_label['workspace-photos']
+    assert 'round_seed.py check ' in by_label['check']
+    for line in steps:
+        assert 'OP_API_KEY="$(< ' in line or 'accounts_eval.py' in line
+
+
+def test_the_seed_stage_runs_only_for_a_browser_tier_that_reads_it(sandbox: Path) -> None:
+    done = run_round(sandbox, '--dry-run', '--only', 'acceptance', check_returncode=True)
+    assert 'installs-fresh-seed' not in done.stdout
+    done = run_round(sandbox, '--dry-run', '--only', 'fe-live', check_returncode=True)
+    assert '== stage installs-fresh-seed' in done.stdout
+
+
+def test_the_browser_tiers_open_the_seeded_library_and_workspace(full_plan: str) -> None:
+    for tier in ('fe-live', 'fe-live-writes'):
+        line = next(ln for ln in _stage_lines(full_plan, tier) if '] pytest:' in ln)
+        assert ' OP_CROPWRIGHT_LIVE_PROJECT=r3-ws ' in line
+        assert ' OP_CROPWRIGHT_LIVE_LIBRARY_PROJECT=r3-lib ' in line
+
+
+def test_every_installer_run_of_the_fresh_install_mounts_the_seed_folder(sandbox: Path) -> None:
+    """The folder exists before the install (Docker makes a missing mount source as an empty folder of root) and a
+    later installer run names it again, so the seeded library keeps its files."""
+    plan = run_round(sandbox, '--dry-run', check_returncode=True).stdout
+    fresh = _stage_lines(plan, 'installs-fresh')
+    assert [ln.split('] ', 1)[1].split(':', 1)[0] for ln in fresh] == ['seed-folder', 'install']
+    assert ' folder --out ' in fresh[0]
+    assert '--photos data/samples/coco_va/images' in fresh[0]
+    root = _flag(fresh[0], '--out')
+    assert root.endswith('/seed-source')
+    lines = _install_lines(sandbox, '--out', str(Path(root).parent))
+    del lines['installs-v070 prepare']
+    for name, line in lines.items():
+        assert _flag(line, '--extra-source-root') == f'seed={root}', name
+
+
+def test_the_passkey_tier_loads_a_kit_library_for_its_bootstrap_row(full_plan: str) -> None:
+    """The row passes only with a kit library loaded; the tier passed none, so the kit exited 1."""
+    kit = next(ln for ln in _stage_lines(full_plan, 'fe-passkeys') if '] accounts-kit:' in ln)
+    assert _flag(kit, '--a-library') == 'r3-kit=/data/seed/library'

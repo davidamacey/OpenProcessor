@@ -35,6 +35,19 @@ INST_GPU_PLAN="engine=$INST_GPU,segmenter=$INST_GPU,vlm=$INST_GPU,trainer=$INST_
 # OP_IMAGE_REPO/<image>:<tag> and OP_IMAGE_REPO defaults to the published namespace (setup-openprocessor.sh, apply_image_pins).
 LOCAL_REPO=op-local
 
+# The public data the browser tiers read (stage installs-fresh-seed, _seed_fresh): the acceptance run deletes what it
+# made, so without a seed fe-live and fe-live-writes would open an install that holds nothing. The round copies public
+# files (COCO photos of data/samples/coco_va and a clip of the video engine's own test fixtures; never a private set)
+# into <out>/seed-source, which the fresh install mounts as an extra source root (alias `seed`, /data/seed inside the
+# services; INSTALLATION.md "More than one source root") on every installer run.
+SEED_LIBRARY=r3-lib
+SEED_WORKSPACE=r3-ws
+SEED_CLIP=engine/video_engine/tests/fixtures/video/lead_video_audio.mp4
+seed_root() { printf '%s/seed-source' "$OUT"; }
+# The phases of the acceptance run that fill the seed workspace: photos through a library, regions, clusters, labels
+# of the VLM, near duplicates, an export, a dataset import and a combine job. No training and no teardown.
+SEED_PHASES=project_create,library_ingest,exclusion_rule,send_to_project,detect_embed,cluster,vlm_label,confirm_labels,near_dup,holdout,export,dataset_import,combine
+
 # The downloaded model files (the hub cache, the vLLM cache, the source weights) are the same every round: the optional
 # input OP_R3_MODEL_CACHE names one host folder that outlives a round and each install keeps its downloads in a
 # subfolder of it (--model-cache, INSTALLATION.md "One folder for the model files"; 0.7.0 has the option too). Unset,
@@ -51,6 +64,12 @@ _model_cache_args() {
     local dir
     dir=$(_model_cache "$1")
     [[ -z $dir ]] || printf '%s\n' --model-cache "$dir"
+}
+
+# _fresh_args: what every installer run of the fresh install carries besides its own options, one word per line.
+_fresh_args() {
+    _model_cache_args fresh
+    printf '%s\n' --extra-source-root "seed=$(seed_root)"
 }
 
 # needs_install NAME: does a selected tier need that install?
@@ -116,15 +135,17 @@ _setup_v070() {
 
 _setup_fresh() {
     register_down inst-op-r3-inst "$(_inst_down_text op-r3-inst "$(INST_DIR fresh)")"
+    # before the install: Docker makes a mount source that is missing as an empty folder of root
+    stepn seed-folder 600 "$PY" scripts/test/lib/round_seed.py folder --out "$(seed_root)" --photos data/samples/coco_va/images --clip "$SEED_CLIP"
     if install_alive op-r3-inst "$(inst_url)"; then
         echo "op-r3-inst is up already: kept" >> "$OUT/$CUR_TIER.log"
         return 0
     fi
-    local -a cache=()
-    mapfile -t cache < <(_model_cache_args fresh)
+    local -a extra=()
+    mapfile -t extra < <(_fresh_args)
     stepn install 5400 env "OP_IMAGE_REPO=$LOCAL_REPO" "$OUT/release/setup-openprocessor.sh" --unattended --dir "$(INST_DIR fresh)" \
         --project op-r3-inst --port-base "$INST_BASE" --executor rust --layout home --footprint small --tiers "$INST_TIERS" \
-        "${cache[@]}" --gpu-plan "$INST_GPU_PLAN" --release-dir "$OUT/release" --version "v$(< "$ROOT/VERSION")" --image-tag "$ROUND_IMAGE_TAG"
+        "${extra[@]}" --gpu-plan "$INST_GPU_PLAN" --release-dir "$OUT/release" --version "v$(< "$ROOT/VERSION")" --image-tag "$ROUND_IMAGE_TAG"
 }
 
 # The owner key of an install, made through its own CLI (`openprocessor user setup-link`) and routes: the files are in
@@ -213,10 +234,10 @@ _acceptance_junit() {
 
 # The installer again on the fresh install with the TensorRT executor (engines built on the card), then health.
 tier_install_trt() {
-    local -a cache=()
-    mapfile -t cache < <(_model_cache_args fresh)
+    local -a extra=()
+    mapfile -t extra < <(_fresh_args)
     stepn reinstall 14400 env "OP_IMAGE_REPO=$LOCAL_REPO" "$OUT/release/setup-openprocessor.sh" --unattended --dir "$(INST_DIR fresh)" \
-        --project op-r3-inst --port-base "$INST_BASE" --executor tensorrt "${cache[@]}" --gpu-plan "$INST_GPU_PLAN" \
+        --project op-r3-inst --port-base "$INST_BASE" --executor tensorrt "${extra[@]}" --gpu-plan "$INST_GPU_PLAN" \
         --release-dir "$OUT/release" --version "v$(< "$ROOT/VERSION")" --image-tag "$ROUND_IMAGE_TAG"
     stepn health 900 curl -fsS --max-time 60 --retry 10 --retry-delay 30 --retry-connrefused "$(inst_url)/ready"
     junit_steps
@@ -230,13 +251,13 @@ tier_install_trt() {
 # a service of its own profile on every layout, started by name.
 tier_example_wheel() {
     local coco token script
-    local -a cache=()
-    mapfile -t cache < <(_model_cache_args fresh)
+    local -a extra=()
+    mapfile -t extra < <(_fresh_args)
     coco=$(input_value OP_EXAMPLE_COCO_CARS_DIR)
     token=$(input_value OP_EXAMPLE_HF_TOKEN_FILE)
     stepn add-tiers 14400 env "OP_IMAGE_REPO=$LOCAL_REPO" "HF_TOKEN_FILE=$token" "$OUT/release/setup-openprocessor.sh" --unattended \
         --dir "$(INST_DIR fresh)" --project op-r3-inst --port-base "$INST_BASE" --executor rust --layout home --footprint small \
-        --tiers "$INST_TIERS,segmenter" --source-root "$coco" "${cache[@]}" --gpu-plan "$INST_GPU_PLAN" \
+        --tiers "$INST_TIERS,segmenter" --source-root "$coco" "${extra[@]}" --gpu-plan "$INST_GPU_PLAN" \
         --release-dir "$OUT/release" --version "v$(< "$ROOT/VERSION")" --image-tag "$ROUND_IMAGE_TAG"
     stepn health 900 curl -fsS --max-time 60 --retry 10 --retry-delay 20 --retry-connrefused "$(inst_url)/ready"
     # The bake-off of the example is read by the evaluator alone: a start that leaves no container fails here, not
@@ -249,7 +270,8 @@ tier_example_wheel() {
     junit_steps
 }
 
-# The browser tiers against the fresh install's Cropwright, with the e2e venv scripts/run-e2e.mjs makes.
+# The browser tiers against the fresh install's Cropwright, with the e2e venv scripts/run-e2e.mjs makes. They open the
+# seeded library and workspace, by name.
 _fe_live() {
     local tier=$1 expr=$2 junit=$3
     local -a ca=()
@@ -258,6 +280,7 @@ _fe_live() {
     fe_collect_ids "$tier" "$expr" "$@"
     CUR_DIR="$ROOT/frontend"
     step_sh pytest 7200 "$(with_owner op-r3-inst env "${ca[@]}" "OP_CROPWRIGHT_LIVE_URL=$(inst_cw_url)" "OP_BASE_URL=$(inst_url)" \
+        "OP_CROPWRIGHT_LIVE_PROJECT=$SEED_WORKSPACE" "OP_CROPWRIGHT_LIVE_LIBRARY_PROJECT=$SEED_LIBRARY" \
         e2e/.venv/bin/pytest -c e2e/pytest.ini "$@" -m "$expr" -p no:cacheprovider -rs --junitxml="$OUT/$junit")"
 }
 
@@ -274,11 +297,56 @@ tier_fe_live_writes() {
 # starts inherits the same trust from the environment. The kit gives that pytest its own --junitxml
 # (<work>/passkeys_junit.xml, scripts/bench/_accounts_rows_sso.py) and pytest takes the later of two, so the tier's JUnit
 # file is a copy of that one, never a second --junitxml in PYTEST_ADDOPTS.
-tier_fe_passkeys() {
-    local keys work="$OUT/accounts"
+# _accounts_kit WORK ARG...: the command line of the accounts kit against the fresh install, as script text.
+_accounts_kit() {
+    local keys work=$1
+    shift
     keys=$(keys_dir op-r3-inst)
-    step_sh accounts-kit 3600 "export $(inst_ca_env | while IFS= read -r kv; do printf '%q ' "$kv"; done); exec \"$PY\" scripts/bench/accounts_eval.py --work $(printf '%q' "$work") --compose-project op-r3-inst --install-dir $(printf '%q' "$(INST_DIR fresh)") --app-url $(inst_cw_url) --origin $(inst_cw_url) --ca-file $(printf '%q' "$(inst_ca)") --owner-email \"\$(< $(printf '%q' "$keys/owner.email"))\" --owner-password-file $(printf '%q' "$keys/owner.password") --row bootstrap --row passkeys"
+    printf 'export %s; exec %q scripts/bench/accounts_eval.py --work %q --compose-project op-r3-inst --install-dir %q --app-url %s --origin %s --ca-file %q --owner-email "$(< %q)" --owner-password-file %q %s' \
+        "$(inst_ca_env | while IFS= read -r kv; do printf '%q ' "$kv"; done)" "$PY" "$work" "$(INST_DIR fresh)" "$(inst_cw_url)" "$(inst_cw_url)" \
+        "$(inst_ca)" "$keys/owner.email" "$keys/owner.password" "$(printf '%q ' "$@")"
+}
+
+# The bootstrap row passes only with a kit library loaded (scripts/bench/_accounts_rows_access.py): a library of its
+# own from the seed folder the install mounts.
+tier_fe_passkeys() {
+    local work="$OUT/accounts"
+    step_sh accounts-kit 3600 "$(_accounts_kit "$work" --a-library "r3-kit=/data/seed/library" --row bootstrap --row passkeys)"
     stepn junit 60 cp "$work/passkeys_junit.xml" "$OUT/$(tier_get fe-passkeys junit)"
+}
+
+# _seed_once NAME BOUND SCRIPT: a seed step that writes; a resumed stage does not run it a second time (a second load
+# would add the source again, a second acceptance run would refuse its own project).
+_seed_once() {
+    local done_file="$OUT/seed/.$1"
+    step_sh "$1" "$2" "[[ -e $(printf '%q' "$done_file") ]] && exit 0; mkdir -p $(printf '%q' "$OUT/seed"); ( $3 ) && : > $(printf '%q' "$done_file")"
+}
+
+# The seed of the fresh install, after the acceptance run (which wants the install as the installer left it) and before
+# the browser tiers. Every step goes through the product's own routes with public data:
+#   people-library  the accounts kit's bootstrap row: a second person with a key, the library $SEED_LIBRARY loaded
+#                   from the mounted folder (run, metadata scan and people grouping awaited,
+#                   scripts/validation/ch4_load_library.py) and the second person's own library by upload;
+#   clips           the clip, as a second folder of the library, on its own so a refused clip fails this step only;
+#   workspace       the acceptance run's phases $SEED_PHASES into $SEED_WORKSPACE, kept (--keep-data);
+#   documents       what a person makes by hand in the library, and the two shares of the second person (round_seed.py);
+#   workspace-photos  placed photos of the library sent to the workspace;
+#   check           every route of the sweep has a real id and the data tests have their data, else the step fails
+#                   and its log names each thing a browser test will not find (round_seed.py check).
+_seed_fresh() {
+    local api work="$OUT/seed"
+    api=$(inst_url)
+    _seed_once people-library 7200 "$(_accounts_kit "$work/accounts" --a-library "$SEED_LIBRARY=/data/seed/library" --b-upload-folder "$(seed_root)/library" --row bootstrap)"
+    _seed_once clips 3600 "$(with_key op-r3-inst "$PY" scripts/validation/ch4_load_library.py --api "$api" run --project "$SEED_LIBRARY" --folder /data/seed/clips)"
+    _seed_once workspace 10800 "$(with_key op-r3-inst scripts/release/acceptance_run.sh --keep-data --only "$SEED_PHASES" --base-url "$api" \
+        --project-name op-r3-inst --install-dir "$(INST_DIR fresh)" --project "$SEED_WORKSPACE" --images-dir data/samples/coco_va \
+        --with-library --exclude-class person --workdir "$work/acceptance" --report "$work/acceptance.json")"
+    step_sh documents 3600 "$(with_key op-r3-inst "$PY" scripts/test/lib/round_seed.py documents --api "$api" --library "$SEED_LIBRARY" \
+        --people "$work/accounts/state/people.json")"
+    _seed_once workspace-photos 1800 "$(with_key op-r3-inst "$PY" scripts/validation/ch4_load_library.py --api "$api" send --project "$SEED_LIBRARY" \
+        --target "$SEED_WORKSPACE" --count 20)"
+    step_sh check 1200 "$(with_key op-r3-inst "$PY" scripts/test/lib/round_seed.py check --api "$api" --library "$SEED_LIBRARY" \
+        --workspace "$SEED_WORKSPACE" --wait 600)"
 }
 
 # Two stages with the coordinator between them: prepare writes one contact sheet per cluster; a hosted model reads
@@ -349,8 +417,13 @@ track_inst() {
         stage_run installs-fresh-key _key_fresh
     fi
     tier_run acceptance
-    tier_run fe-live
+    if tier_selected fe-live || tier_selected fe-live-writes; then
+        stage_run installs-fresh-seed _seed_fresh
+    fi
+    # the writes tier first: it makes the documents the read-only sweep needs a real id of
+    # (frontend/e2e/live/test_seed_sweep_ids.py) and opens the video page the sweep leaves to it
     tier_run fe-live-writes
+    tier_run fe-live
     tier_run fe-passkeys
     tier_run fe-ui-acceptance
     tier_run acceptance-upgrade
