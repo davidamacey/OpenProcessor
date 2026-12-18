@@ -1199,3 +1199,16 @@ def test_the_browser_tiers_sign_the_browser_in_as_the_owner_the_round_made(full_
             .endswith('/keys/op-r3-inst/owner.password;')
         ), line
         assert 'OP_API_KEY="$(< ' in plain, line
+
+
+def test_the_passkey_tier_takes_its_junit_file_from_the_one_the_kit_writes(full_plan: str) -> None:
+    """The kit starts the browser test with its own --junitxml (<work>/passkeys_junit.xml) and pytest takes the
+    later of two: a --junitxml in PYTEST_ADDOPTS never wrote the tier's file, so the verdict read NOT RUN."""
+    lines = [ln.replace('\\', '') for ln in plan_lines(full_plan, 'fe-passkeys')]
+    assert not [ln for ln in lines if 'PYTEST_ADDOPTS' in ln]
+    kit = next(ln for ln in lines if '] accounts-kit:' in ln)
+    work = _flag(kit, '--work')
+    copy = next(ln for ln in lines if '] junit:' in ln)
+    assert f' cp {work}/passkeys_junit.xml ' in copy
+    assert copy.rstrip().endswith('/fe-passkeys.xml')
+    assert lines.index(copy) > lines.index(kit)

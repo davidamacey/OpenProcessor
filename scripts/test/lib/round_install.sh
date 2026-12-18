@@ -237,12 +237,15 @@ tier_fe_live_writes() {
 
 # Chromium's virtual authenticator needs https; the kit signs in as the owner the round made (keys/op-r3-inst/owner.email
 # and owner.password: the owner is set up already, so the kit has no setup link to use) and runs
-# frontend/e2e/live/test_passkeys_live.py, whose JUnit file PYTEST_ADDOPTS asks for. The kit trusts the install's authority
-# (--ca-file) and the browser test it starts inherits the same trust from the environment.
+# frontend/e2e/live/test_passkeys_live.py. The kit trusts the install's authority (--ca-file) and the browser test it
+# starts inherits the same trust from the environment. The kit gives that pytest its own --junitxml
+# (<work>/passkeys_junit.xml, scripts/bench/_accounts_rows_sso.py) and pytest takes the later of two, so the tier's JUnit
+# file is a copy of that one, never a second --junitxml in PYTEST_ADDOPTS.
 tier_fe_passkeys() {
-    local keys
+    local keys work="$OUT/accounts"
     keys=$(keys_dir op-r3-inst)
-    step_sh accounts-kit 3600 "export PYTEST_ADDOPTS=--junitxml=$(printf '%q' "$OUT/$(tier_get fe-passkeys junit)") $(inst_ca_env | while IFS= read -r kv; do printf '%q ' "$kv"; done); exec \"$PY\" scripts/bench/accounts_eval.py --work $(printf '%q' "$OUT/accounts") --compose-project op-r3-inst --install-dir $(printf '%q' "$(INST_DIR fresh)") --app-url $(inst_cw_url) --origin $(inst_cw_url) --ca-file $(printf '%q' "$(inst_ca)") --owner-email \"\$(< $(printf '%q' "$keys/owner.email"))\" --owner-password-file $(printf '%q' "$keys/owner.password") --row bootstrap --row passkeys"
+    step_sh accounts-kit 3600 "export $(inst_ca_env | while IFS= read -r kv; do printf '%q ' "$kv"; done); exec \"$PY\" scripts/bench/accounts_eval.py --work $(printf '%q' "$work") --compose-project op-r3-inst --install-dir $(printf '%q' "$(INST_DIR fresh)") --app-url $(inst_cw_url) --origin $(inst_cw_url) --ca-file $(printf '%q' "$(inst_ca)") --owner-email \"\$(< $(printf '%q' "$keys/owner.email"))\" --owner-password-file $(printf '%q' "$keys/owner.password") --row bootstrap --row passkeys"
+    stepn junit 60 cp "$work/passkeys_junit.xml" "$OUT/$(tier_get fe-passkeys junit)"
 }
 
 # Two stages with the coordinator between them: prepare writes one contact sheet per cluster; a hosted model reads
