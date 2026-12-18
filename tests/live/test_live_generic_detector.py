@@ -11,6 +11,11 @@ import pytest
 pytestmark = pytest.mark.live
 
 
+# A candidate embedding policy other than the default `all` (embedding.mode lazy and none were retired
+# for the processing choice's embed stages, a652d46f37): `selected` needs a criterion.
+SELECTED = {'mode': 'selected', 'min_confidence': 0.5}
+
+
 def _policy(api_client: Any) -> dict[str, Any]:
     resp = api_client.get('/ingest/policy')
     resp.raise_for_status()
@@ -19,10 +24,9 @@ def _policy(api_client: Any) -> dict[str, Any]:
 
 def test_policy_round_trip_and_revision_check(api_client: Any) -> None:
     before = _policy(api_client)
-    assert before['embedding']['mode'] in {'all', 'selected', 'lazy'}
+    assert before['embedding']['mode'] in {'all', 'selected'}
     put = api_client.put(
-        '/ingest/policy',
-        json={'expected_revision': before['revision'], 'embedding': {'mode': 'lazy'}},
+        '/ingest/policy', json={'expected_revision': before['revision'], 'embedding': SELECTED}
     )
     put.raise_for_status()
     assert put.json()['revision'] == before['revision'] + 1
@@ -31,7 +35,8 @@ def test_policy_round_trip_and_revision_check(api_client: Any) -> None:
         json={'expected_revision': before['revision'], 'embedding': {'mode': 'all'}},
     )
     assert stale.status_code == 409
-    assert _policy(api_client)['embedding']['mode'] == 'lazy'
+    stored = _policy(api_client)['embedding']
+    assert {k: stored[k] for k in SELECTED} == SELECTED
     restore = api_client.put(
         '/ingest/policy',
         json={'expected_revision': put.json()['revision'], 'embedding': {'mode': 'all'}},
@@ -50,7 +55,7 @@ def test_selected_mode_needs_a_criterion(api_client: Any) -> None:
 
 def test_preview_counts_the_stored_items_and_writes_nothing(api_client: Any) -> None:
     total = api_client.get('/stats/dataset').json()['total_crops']
-    r = api_client.post('/ingest/policy/preview', json={'embedding': {'mode': 'lazy'}})
+    r = api_client.post('/ingest/policy/preview', json={'embedding': SELECTED})
     r.raise_for_status()
     body = r.json()
     assert body['total_items'] == total
