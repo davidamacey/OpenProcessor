@@ -287,6 +287,19 @@ needs = ["archive:cpu", "harness:op-r3-gpu", "input:OP_R1E_LIST"]
 junit = "rust-stack.xml"
 covers_hooks = []
 
+# The video burn-in (tests/live/test_video_burn_*.py): ffmpeg in media-transcode-worker on the GPU stack's card
+# (docker/test/compose.media-gpu.yml), video set V as VIDEO_SET_V_ROOT; after py-gpu and rust-stack on the same stack.
+[[tier]]
+name = "py-live-burn"
+kind = "pytest"
+select = "live_burn"
+paths = ["tests/live"]
+round = "stack-gpu"
+ci = "none: needs NVENC on a card and video set V"
+needs = ["images", "harness:op-r3-gpu", "owner-key:op-r3-gpu", "gpu:1", "input:OP_VIDEO_SET_V"]
+junit = "py-live-burn.xml"
+covers_hooks = []
+
 [[tier]]
 name = "py-export"
 kind = "pytest"
@@ -309,7 +322,7 @@ covers_hooks = []
 [[tier]]
 name = "py-live"
 kind = "pytest"
-select = "live and not live_s3 and not live_direct and not live_serial"
+select = "live and not live_s3 and not live_direct and not live_burn and not live_serial"
 paths = ["tests/live"]
 round = "stack-live"
 ci = "none: the harness runs the release images, which CI does not build"
@@ -320,7 +333,7 @@ covers_hooks = []
 [[tier]]
 name = "py-live-serial"
 kind = "pytest"
-select = "live and live_serial and not live_s3 and not live_direct"
+select = "live and live_serial and not live_s3 and not live_direct and not live_burn"
 paths = ["tests/live"]
 round = "stack-live"
 ci = "none: the harness runs the release images, which CI does not build"
@@ -361,14 +374,16 @@ needs = ["images"]
 junit = "py-image.xml"
 covers_hooks = []
 
+# The differential runner on op-r3-live: its Python API (reference, compose.py-api.yml) against its Rust front
+# (candidate), reads only; what the runner was made for (tests/differential/runner.py).
 [[tier]]
 name = "py-differential"
 kind = "pytest"
 select = "differential"
 paths = ["tests/differential/"]
-round = "inst"
-ci = "none: needs the 0.7.0 install as reference"
-needs = ["install:op-r3-v070", "install:op-r3-inst", "owner-key:op-r3-v070", "owner-key:op-r3-inst"]
+round = "stack-live"
+ci = "none: the harness runs the release images, which CI does not build"
+needs = ["images", "harness:op-r3-live", "owner-key:op-r3-live"]
 junit = "py-differential.xml"
 covers_hooks = []
 

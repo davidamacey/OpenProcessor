@@ -22,12 +22,19 @@ _stack_exports() {
     printf 'VERIFY_DATA_DIR=%q OP_TEST_IMAGE_TAG=%s VERIFY_COMPOSE_OVERLAYS=%q ' "$OUT/stacks/$name" "$ROUND_IMAGE_TAG" "$overlays"
     printf 'VERIFY_API_URL=http://127.0.0.1:%s VERIFY_FAKE_VLM_URL=http://127.0.0.1:%s' "$((base + 1))" "$((base + 4))"
     # the stack that keeps the product's own store on S3 takes direct uploads (plan 20 P-C8, tier py-live-s3); its S3
-    # server's host port is moved into the stack's own block (docker/test/compose.s3.yml reads S3TEST_PORT, default 5392)
-    [[ $overlays == *compose.store-s3.yml* ]] && printf ' OP_UPLOAD_DIRECT=true'
+    # server's host port is moved into the stack's own block (docker/test/compose.s3.yml reads S3TEST_PORT, default 5392).
+    # OP_STORAGE_S3_PUBLIC_ENDPOINT is the S3 address the uploading client reaches when it is not the store's endpoint
+    # (INSTALLATION.md, --s3-public-endpoint): here the host, through that published port. Unset, the API signed for
+    # http://minio:9000, a name only the stack's network resolves (round RR5 audit).
+    [[ $overlays == *compose.store-s3.yml* ]] && printf ' OP_UPLOAD_DIRECT=true OP_STORAGE_S3_PUBLIC_ENDPOINT=http://127.0.0.1:%s' "$((base + 2))"
     [[ $overlays == *compose.s3.yml* ]] && printf ' S3TEST_PORT=%s' "$((base + 2))"
-    # compose.real-engine.yml refuses to parse without the model folder, so up, exec and down all need these
-    [[ $overlays == *compose.real-engine.yml* ]] && printf ' OP_TEST_GPU_ID=%s OP_TEST_MODELS=%q' "$_GPU_STACK_CARD" "$(input_value OP_TRT_TEST_MODELS)"
+    # compose.real-engine.yml refuses to parse without the model folder, so up, exec and down all need these; the card
+    # is also the one compose.media-gpu.yml gives the media worker
+    [[ $overlays == *compose.real-engine.yml* || $overlays == *compose.media-gpu.yml* ]] && printf ' OP_TEST_GPU_ID=%s' "$_GPU_STACK_CARD"
+    [[ $overlays == *compose.real-engine.yml* ]] && printf ' OP_TEST_MODELS=%q' "$(input_value OP_TRT_TEST_MODELS)"
     [[ $overlays == *compose.scale-db.yml* ]] && printf ' VERIFY_POSTGRES_PORT=%s' "$SCALE_PG_PORT"
+    # the Python API beside the front, for the differential runner (compose.py-api.yml, tier py-differential)
+    [[ $overlays == *compose.py-api.yml* ]] && printf ' VERIFY_PY_API_PORT=%s' "$((base + 3))"
     return 0
 }
 
@@ -86,13 +93,14 @@ _stack_owner_key() {
 }
 
 # _stack_pytest NAME BASE OVERLAYS TIMEOUT_S [pytest args...]: the tier's selection against the stack, host-side.
+# `_stack_env` (assignments as shell text, set by the caller) is exported for the tests as well.
 _stack_pytest() {
     local name=$1 base=$2 overlays=$3 timeout_s=$4 expr junit paths
     shift 4
     expr=$(tier_get "$CUR_TIER" select)
     junit="$OUT/$(tier_get "$CUR_TIER" junit)"
     paths=$(tier_get "$CUR_TIER" paths | paste -sd' ' -)
-    step_sh pytest "$timeout_s" "$(_stack_exports "$name" "$base" "$overlays"); export OP_API_KEY=\"\$(< $(printf '%q' "$(keys_dir "$name")")/owner.key)\"; $(ids_collect_text "$CUR_TIER" "$paths" "$expr") && exec \"$PY\" -m pytest $paths -q --no-cov -rs -p no:cacheprovider -m '$expr' --junitxml='$junit' $*"
+    step_sh pytest "$timeout_s" "$(_stack_exports "$name" "$base" "$overlays"); export ${_stack_env:+$_stack_env }OP_API_KEY=\"\$(< $(printf '%q' "$(keys_dir "$name")")/owner.key)\"; $(ids_collect_text "$CUR_TIER" "$paths" "$expr") && exec \"$PY\" -m pytest $paths -q --no-cov -rs -p no:cacheprovider -m '$expr' --junitxml='$junit' $*"
 }
 
 # -- GPU 0, phase 1 ------------------------------------------------------------------------------------------
@@ -121,9 +129,12 @@ track_gpu0() {
 
 # -- stack-gpu: the real engine on GPU 1 ----------------------------------------------------------------------
 
-_gpu_stack_up() { _stack_up op-r3-gpu 14780 compose.real-engine.yml; }
-_gpu_stack_down() { _stack_down op-r3-gpu 14780 compose.real-engine.yml; }
-_gpu_stack_key() { _stack_owner_key op-r3-gpu 14780 compose.real-engine.yml; }
+# The media worker gets the stack's card too (compose.media-gpu.yml), for the video burn-in of py-live-burn; the real
+# engine's overlay goes last (its header).
+_GPU_STACK_OVERLAYS=compose.media-gpu.yml,compose.real-engine.yml
+_gpu_stack_up() { _stack_up op-r3-gpu 14780 "$_GPU_STACK_OVERLAYS"; }
+_gpu_stack_down() { _stack_down op-r3-gpu 14780 "$_GPU_STACK_OVERLAYS"; }
+_gpu_stack_key() { _stack_owner_key op-r3-gpu 14780 "$_GPU_STACK_OVERLAYS"; }
 
 # The real engine of the stack answers on gRPC inside the harness network, its port is not published
 # (docker/test/README.md, "GPU tier"): the address is the container's own, read when the step runs, and the port is
@@ -154,17 +165,29 @@ tier_rust_stack() {
     junit_nextest stack-tests
 }
 
+# The video burn-in tests (marker live_burn) against the GPU stack, serial (one report cache, the card not shared), after
+# py-gpu and rust-stack. Video set V is OP_VIDEO_SET_V in the inputs file and VIDEO_SET_V_ROOT for the tests (as py-host-data).
+tier_py_live_burn() {
+    local _stack_env
+    _stack_env="VIDEO_SET_V_ROOT=$(printf '%q' "$(input_value OP_VIDEO_SET_V)")"
+    _stack_pytest op-r3-gpu 14780 "$_GPU_STACK_OVERLAYS" 7200 -p no:xdist
+}
+
 # The converters and exports run inside the export image, which pins the packages they need (Dockerfile target
 # `export`), through its test twin that adds only pytest (export_test_image, built by the item `test-images`); the repo is mounted read-only, and each part of an input that is an absolute path is mounted read-only at
 # the same path. An input can be a `:` list of paths (OP_TEST_ICC_CORPUS=DIR:RECORD), so each part gets its own
 # `--mount type=bind,src=,dst=,readonly` (https://docs.docker.com/engine/storage/bind-mounts/; `-v SRC:DST:ro` reads
 # a second colon as a third field, "too many colons"). A part twice is mounted once (docker refuses two mounts at one
 # target); a part that does not exist is an output the tier writes (OP_MEDIA_OUT), not an input to mount.
+# A file the tier names by `input:` is mounted with its folder: a model file comes with the files its converter reads
+# beside it (the plate reader's cct_s_v2_global_plate_config.yaml beside PLATE_READER_ONNX, test_inputs.env.example;
+# round RR4 failed on it). A file of the shared pool keeps a mount of its own.
 # LD_LIBRARY_PATH is the host's loader path: the image sets its own (CUDA 13 wheels), so it is not passed in.
 tier_py_export() {
-    local env_args=() mounts=() name value part
+    local env_args=() mounts=() name value part own
     local -a parts
     local -A mounted=()
+    own=$(tier_get py-export needs | sed -n 's/^input://p')
     while IFS= read -r name; do
         [[ -n $name && $name != LD_LIBRARY_PATH ]] || continue
         env_args+=(-e "$name")
@@ -172,6 +195,7 @@ tier_py_export() {
         [[ $value == /* ]] || continue
         IFS=: read -ra parts <<< "$value"
         for part in "${parts[@]}"; do
+            [[ -f $part ]] && grep -qx -- "$name" <<< "$own" && part=$(dirname "$part")
             [[ -e $part && -z ${mounted[$part]:-} ]] || continue
             mounted[$part]=1
             mounts+=(--mount "type=bind,src=$part,dst=$part,readonly")
@@ -187,11 +211,12 @@ tier_py_export() {
 }
 
 track_stack_gpu() {
-    if tier_selected py-gpu || tier_selected rust-stack; then
+    if tier_selected py-gpu || tier_selected rust-stack || tier_selected py-live-burn; then
         stage_run stack-gpu-up _gpu_stack_up op-r3-gpu
         stage_run stack-gpu-key _gpu_stack_key
         tier_run py-gpu
         tier_run rust-stack
+        tier_run py-live-burn
         stage_run stack-gpu-down _gpu_stack_down
     fi
     tier_run py-export
@@ -199,16 +224,32 @@ track_stack_gpu() {
 
 # -- stack-live: stub engine, then the S3 overlays ------------------------------------------------------------
 
-_live_stack_up() { _stack_up op-r3-live 14760 ''; }
-_live_stack_down() { _stack_down op-r3-live 14760 ''; }
+# The live stack publishes its Python API too (compose.py-api.yml), the reference of py-differential.
+_LIVE_STACK_OVERLAYS=compose.py-api.yml
+_live_stack_up() { _stack_up op-r3-live 14760 "$_LIVE_STACK_OVERLAYS"; }
+_live_stack_down() { _stack_down op-r3-live 14760 "$_LIVE_STACK_OVERLAYS"; }
 _s3_stack_up() { _stack_up op-r3-s3 14770 compose.s3.yml,compose.store-s3.yml; }
 _s3_stack_down() { _stack_down op-r3-s3 14770 compose.s3.yml,compose.store-s3.yml; }
-_live_stack_key() { _stack_owner_key op-r3-live 14760 ''; }
+_live_stack_key() { _stack_owner_key op-r3-live 14760 "$_LIVE_STACK_OVERLAYS"; }
 _s3_stack_key() { _stack_owner_key op-r3-s3 14770 compose.s3.yml,compose.store-s3.yml; }
 
 # The parallel part runs on four workers; the stack-acting modules (live_serial) run one by one after it.
-tier_py_live() { _stack_pytest op-r3-live 14760 '' 14400 -n 4; }
-tier_py_live_serial() { _stack_pytest op-r3-live 14760 '' 14400 -p no:xdist; }
+tier_py_live() { _stack_pytest op-r3-live 14760 "$_LIVE_STACK_OVERLAYS" 14400 -n 4; }
+tier_py_live_serial() { _stack_pytest op-r3-live 14760 "$_LIVE_STACK_OVERLAYS" 14400 -p no:xdist; }
+
+# The differential runner (tests/differential/test_stacks.py, runner.py) compares one build's Python API, the reference,
+# with its Rust front, the candidate, operation by operation under the reviewed normalisation lists (compare.py,
+# normalise/). Both are the live stack's (the API at base + 3, compose.py-api.yml; the front at base + 1) and share one
+# database and one owner key, so the run reads only (OP_DIFF_METHODS=GET: no write of one side changes what the other
+# answers). It runs after the live tiers, which leave the seeded data the providers read.
+tier_py_differential() {
+    local junit expr key
+    junit="$OUT/$(tier_get py-differential junit)"
+    expr=$(tier_get py-differential select)
+    key=$(printf '%q' "$(keys_dir op-r3-live)/owner.key")
+    step collect-ids 3600 env "GATE_PYTHON=$PY" scripts/dev/gate_collect_ids.sh py-differential "$OUT" tests/differential/test_stacks.py -m "$expr"
+    step_sh pytest 7200 "export OP_DIFF_REFERENCE_URL=http://127.0.0.1:14763 OP_DIFF_CANDIDATE_URL=http://127.0.0.1:14761 OP_DIFF_METHODS=GET OP_DIFF_OUT_DIR=$(printf '%q' "$OUT/differential") OP_DIFF_REFERENCE_KEY=\"\$(< $key)\" OP_DIFF_CANDIDATE_KEY=\"\$(< $key)\"; exec \"$PY\" -m pytest tests/differential/test_stacks.py -q --no-cov -rs -p no:cacheprovider -m '$expr' --junitxml='$junit'"
+}
 tier_py_live_s3() { _stack_pytest op-r3-s3 14770 compose.s3.yml,compose.store-s3.yml 7200 -p no:xdist; }
 
 # The S3 store tests of op_storage (feature s3-tests) against the S3 server of this stack: its host port is
@@ -221,11 +262,12 @@ tier_rust_s3() {
 }
 
 track_stack_live() {
-    if tier_selected py-live || tier_selected py-live-serial; then
+    if tier_selected py-live || tier_selected py-live-serial || tier_selected py-differential; then
         stage_run stack-live-up _live_stack_up op-r3-live
         stage_run stack-live-key _live_stack_key
         tier_run py-live
         tier_run py-live-serial
+        tier_run py-differential
         stage_run stack-live-down _live_stack_down
     fi
     if tier_selected py-live-s3 || tier_selected rust-s3; then

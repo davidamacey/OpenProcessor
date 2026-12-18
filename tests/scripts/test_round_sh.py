@@ -239,6 +239,31 @@ def test_the_export_tier_mounts_each_part_of_a_colon_list_input_on_its_own(
         assert f'-e {name}' in line
 
 
+def test_a_file_the_export_tier_names_comes_with_its_folder(sandbox: Path, tmp_path: Path) -> None:
+    """RR4 py-export: the plate reader's converter reads cct_s_v2_global_plate_config.yaml beside PLATE_READER_ONNX
+    (test_inputs.env.example says so), and only the .onnx file was mounted. A file the tier names by `input:` is
+    mounted with its folder; a file of the shared pool keeps a mount of its own."""
+    plate = tmp_path / 'plate_reader'
+    plate.mkdir()
+    onnx = plate / 'cct_s_v2_global.onnx'
+    onnx.write_bytes(b'')
+    (plate / 'cct_s_v2_global_plate_config.yaml').write_text('{}')
+    pooled = tmp_path / 'pool' / 'record.json'
+    pooled.parent.mkdir()
+    pooled.write_text('{}')
+    inputs = tmp_path / 'inputs.env'
+    inputs.write_text(f'PLATE_READER_ONNX={onnx}\nOP_TEST_ICC_CORPUS={pooled}\n')
+    done = run_round(
+        sandbox, '--dry-run', '--only', 'py-export', '--inputs', str(inputs), check_returncode=True
+    )
+    line = next(ln for ln in command_lines(done.stdout) if ln.startswith('[py-export] pytest'))
+    line = line.replace('\\', '')
+    sources = re.findall(r'--mount type=bind,src=(\S+?),dst=(\S+?),readonly', line)
+    inputs_mounted = sorted(s for s in sources if not s[0].startswith(str(sandbox)))
+    assert inputs_mounted == sorted([(str(plate), str(plate)), (str(pooled), str(pooled))])
+    assert '-e PLATE_READER_ONNX' in line
+
+
 def test_the_capture_lines_output_is_the_rounds_own_file(sandbox: Path, tmp_path: Path) -> None:
     """R1: the capture-lines test wrote OP_MEDIA_OUT into a folder nobody made (NotFound)."""
     inputs = tmp_path / 'inputs.env'
@@ -284,6 +309,46 @@ def test_the_caption_test_gets_video_set_v_under_the_name_it_reads(
         if ln.startswith('[py-host-data] pytest')
     )
     assert f'VIDEO_SET_V_ROOT={set_v} ' in py
+
+
+def test_the_video_burn_tier_runs_on_the_gpu_stack_with_a_card_for_the_media_worker(
+    sandbox: Path, tmp_path: Path
+) -> None:
+    """RR5 audit C6: the burn tests need VIDEO_SET_V_ROOT and NVENC in media-transcode-worker. Their tier runs on the
+    real-engine stack of card 1 after the other GPU tiers, with the overlay that gives the worker that card, and gets
+    the video set under the name the tests read."""
+    set_v = tmp_path / 'set_v'
+    set_v.mkdir()
+    inputs = tmp_path / 'inputs.env'
+    inputs.write_text(f'OP_VIDEO_SET_V={set_v}\n')
+    done = run_round(
+        sandbox,
+        '--dry-run',
+        '--only',
+        'py-live-burn',
+        '--inputs',
+        str(inputs),
+        check_returncode=True,
+    )
+    order = [ln for ln in done.stdout.splitlines() if ln.startswith(('== stage ', '== tier '))]
+    assert [ln.split(' (')[0] for ln in order] == [
+        '== stage stack-gpu-up',
+        '== stage stack-gpu-key',
+        '== tier py-live-burn',
+        '== stage stack-gpu-down',
+    ]
+    lines = [ln.replace('\\', '') for ln in command_lines(done.stdout)]
+    up = next(ln for ln in lines if ln.startswith('[stack-gpu-up] up'))
+    run = next(ln for ln in lines if ln.startswith('[py-live-burn] pytest'))
+    for line in (up, run):
+        assert 'VERIFY_COMPOSE_OVERLAYS=compose.media-gpu.yml,compose.real-engine.yml ' in line
+        assert ' OP_TEST_GPU_ID=1 ' in line
+    assert 'VERIFY_COMPOSE_PROJECT=op-r3-gpu ' in run
+    assert f'VIDEO_SET_V_ROOT={set_v} ' in run
+    assert "-m 'live_burn'" in run
+    full = run_round(sandbox, '--dry-run', check_returncode=True).stdout
+    tiers = [ln.split()[2] for ln in full.splitlines() if ln.startswith('== tier ')]
+    assert tiers.index('py-live-burn') > tiers.index('rust-stack') > tiers.index('py-gpu')
 
 
 def test_the_python_host_data_tier_needs_the_video_set_input() -> None:
@@ -357,6 +422,20 @@ def test_a_stack_tier_brings_its_stack_up_and_down(sandbox: Path) -> None:
         '== tier py-live-s3 (track stack-live, needs: images,harness:op-r3-s3,owner-key:op-r3-s3)',
         '== stage stack-s3-down',
     ]
+
+
+def test_the_direct_upload_stack_signs_for_the_address_its_test_host_reaches(sandbox: Path) -> None:
+    """RR5 audit C8: with OP_UPLOAD_DIRECT on and no public endpoint the API signs for the store's own
+    `http://minio:9000`, which the host's upload tool cannot resolve. The public endpoint is the S3 server's
+    published port of the stack (S3TEST_PORT, compose.s3.yml), set for `up` (compose reads it into the API's
+    environment) and for the tests alike."""
+    out = run_round(sandbox, '--dry-run', '--only', 'py-live-s3', check_returncode=True).stdout
+    lines = [ln.replace('\\', '') for ln in command_lines(out)]
+    up = next(ln for ln in lines if ln.startswith('[stack-s3-up] up'))
+    pytest_line = next(ln for ln in lines if ln.startswith('[py-live-s3] pytest'))
+    for line in (up, pytest_line):
+        assert ' S3TEST_PORT=14772' in line
+        assert ' OP_UPLOAD_DIRECT=true OP_STORAGE_S3_PUBLIC_ENDPOINT=http://127.0.0.1:14772' in line
 
 
 def test_an_unknown_tier_is_a_misuse(sandbox: Path) -> None:
@@ -687,6 +766,50 @@ def test_the_differential_tier_sends_each_stacks_key(full_plan: str) -> None:
     line = next(ln for ln in command_lines(full_plan) if ln.startswith('[py-differential] pytest:'))
     assert 'OP_DIFF_REFERENCE_KEY' in line
     assert 'OP_DIFF_CANDIDATE_KEY' in line
+
+
+def test_the_differential_tier_compares_the_live_stacks_python_api_with_its_front(
+    sandbox: Path,
+) -> None:
+    """RR5 audit C4: the runner compares one build's Python API (reference) with its Rust front (candidate)
+    (tests/differential/runner.py: `--reference http://127.0.0.1:4603 --candidate http://127.0.0.1:4613`), and 0.7.0
+    against 0.8.0 differs in 91 response schemas and in data. The tier runs on op-r3-live, which publishes the Python API
+    on loopback in its own port block (compose.py-api.yml, base + 3), reads only (GET, one database behind both) and
+    needs neither install."""
+    tier = next(t for t in TIERS if t['name'] == 'py-differential')
+    assert tier['round'] == 'stack-live'
+    assert tier['needs'] == ['images', 'harness:op-r3-live', 'owner-key:op-r3-live']
+    out = run_round(
+        sandbox, '--dry-run', '--only', 'py-live-serial,py-differential', check_returncode=True
+    ).stdout
+    order = [
+        ln.split(' (')[0] for ln in out.splitlines() if ln.startswith(('== stage ', '== tier '))
+    ]
+    assert order == [
+        '== stage stack-live-up',
+        '== stage stack-live-key',
+        '== tier py-live-serial',
+        '== tier py-differential',
+        '== stage stack-live-down',
+    ]
+    lines = [ln.replace('\\', '') for ln in command_lines(out)]
+    up = next(ln for ln in lines if ln.startswith('[stack-live-up] up'))
+    serial = next(ln for ln in lines if ln.startswith('[py-live-serial] pytest'))
+    run = next(ln for ln in lines if ln.startswith('[py-differential] pytest'))
+    # every compose call of the live tests names the overlay too, or a recreate drops the published port
+    for line in (up, serial):
+        assert 'VERIFY_COMPOSE_OVERLAYS=compose.py-api.yml ' in line
+        assert ' VERIFY_PY_API_PORT=14763' in line
+    assert (
+        'OP_DIFF_REFERENCE_URL=http://127.0.0.1:14763 OP_DIFF_CANDIDATE_URL=http://127.0.0.1:14761 '
+        in run
+    )
+    assert 'OP_DIFF_METHODS=GET ' in run
+    key = re.findall(r'OP_DIFF_(?:REFERENCE|CANDIDATE)_KEY="\$\(< (\S+)\)"', run)
+    assert len(key) == 2
+    assert key[0] == key[1]
+    assert key[0].endswith('/keys/op-r3-live/owner.key')
+    assert 'installs-' not in out
 
 
 def test_db_scale_runs_on_its_own_track_within_the_sum_of_the_gates_part_bounds(

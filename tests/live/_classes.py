@@ -108,6 +108,20 @@ NEEDS_S3_OVERLAY = frozenset(
 # reaches). The conftest marks it ``live_direct``; tier ``py-live-s3`` selects it with the S3 modules.
 NEEDS_DIRECT_UPLOAD = frozenset({'test_live_direct_upload'})
 
+# Burns video with ffmpeg inside media-transcode-worker on its card (NVDEC, the CUDA tone map, NVENC) and reads video set
+# V (VIDEO_SET_V_ROOT). The conftest marks each ``live_burn``: tier ``py-live-burn`` runs them on the real-engine stack,
+# whose media worker has a card (docker/test/compose.media-gpu.yml), with the set's folder; the other live tiers deselect
+# them. Each is classified in one of the sets above as well.
+NEEDS_MEDIA_GPU = frozenset(
+    {
+        'test_video_burn_fallbacks',
+        'test_video_burn_packets',
+        'test_video_burn_pixels',
+        'test_video_burn_resume',
+        'test_video_burn_sync',
+    }
+)
+
 # Names whose use makes a module stack-acting: they stop, restart or kill a service, switch the
 # fake engine's mode, change replica or worker counts, or switch the fake VLM's mode.
 STACK_ACTING_NAMES = frozenset(

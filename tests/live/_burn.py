@@ -1,10 +1,11 @@
-"""The video burn-in on the test stack's GPU (plan 15 section 4.11; pending the coordinator's GPU window).
+"""The video burn-in on the test stack's GPU (plan 15 section 4.11).
 
 Each check burns a public clip of video set V (``scripts/datasets/video_set_v.py``, manifest
 ``manifests/video_set_v.json``, files under ``$VIDEO_SET_V_ROOT``) inside the ``media-transcode-worker`` container of
-the ``-p`` test stack, where the image's own ffmpeg and ffprobe and the card's NVENC and NVDEC are (the coordinator
-starts the stack with ``MEDIA_GPU_ID`` on GPU 0 or 1, never 2). The clip is copied in with ``docker compose cp``; the
-driver (``_burn_driver.py``) runs the job's own steps on it with synthetic boxes, so no face or plate need be in the
+the ``-p`` test stack, where the image's own ffmpeg and ffprobe and the card's NVENC and NVDEC are
+(``docker/test/compose.media-gpu.yml`` gives the worker ``OP_TEST_GPU_ID``, GPU 0 or 1, never 2; tier ``py-live-burn``
+runs these modules, marker ``live_burn``, on the round's GPU stack with ``VIDEO_SET_V_ROOT`` set). The clip is copied
+in with ``docker compose cp``; the driver (``_burn_driver.py``) runs the job's own steps on it with synthetic boxes, so no face or plate need be in the
 picture, and prints one JSON report. A report is made once per clip and mode in a session and shared by the five
 modules (they are serial, so they run on one worker). A missing clip, a stack without the worker or a driver that
 fails is a failure, never a skip.

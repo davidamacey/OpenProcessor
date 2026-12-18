@@ -443,18 +443,24 @@ def pytest_configure(config: pytest.Config) -> None:
         'live_direct: live tests of direct upload into the bucket store (OP_UPLOAD_DIRECT=true, a public S3 '
         'address); set by tests/live/conftest.py from _classes.NEEDS_DIRECT_UPLOAD; run by tier py-live-s3',
     )
+    config.addinivalue_line(
+        'markers',
+        'live_burn: live tests that burn video in media-transcode-worker on a card and read video set V '
+        '(VIDEO_SET_V_ROOT); set by tests/live/conftest.py from _classes.NEEDS_MEDIA_GPU; run by tier py-live-burn '
+        '(docker/test/compose.media-gpu.yml), deselected from py-live and py-live-serial',
+    )
 
 
 @pytest.hookimpl(tryfirst=True)
 def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
-    """Mark every live test whose module is not classified isolated ``live_serial``, and the modules that
-    need an S3 stack ``live_s3`` or ``live_direct``.
+    """Mark every live test whose module is not classified isolated ``live_serial``, the modules that
+    need an S3 stack ``live_s3`` or ``live_direct``, and those that need a card in the media worker ``live_burn``.
 
     ``-m 'live and not live_serial'`` is the part that may run on several xdist workers; see
     ``_classes.py``. Runs first so the ``-m`` expression sees the markers. A module that needs a stack
     the run lacks is deselected by its tier's expression, never skipped.
     """
-    from tests.live._classes import ISOLATED, NEEDS_DIRECT_UPLOAD, NEEDS_S3_OVERLAY
+    from tests.live._classes import ISOLATED, NEEDS_DIRECT_UPLOAD, NEEDS_MEDIA_GPU, NEEDS_S3_OVERLAY
 
     live_dir = Path(__file__).parent
     for item in items:
@@ -464,6 +470,8 @@ def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
             item.add_marker(pytest.mark.live_s3)
         if item.path.stem in NEEDS_DIRECT_UPLOAD:
             item.add_marker(pytest.mark.live_direct)
+        if item.path.stem in NEEDS_MEDIA_GPU:
+            item.add_marker(pytest.mark.live_burn)
 
 
 @pytest.fixture(scope='session', autouse=True)

@@ -123,16 +123,6 @@ with_key() {
     printf 'export OP_API_KEY="$(< %q)"; exec %s' "$(keys_dir "$project")/owner.key" "$(printf '%q ' "$@")"
 }
 
-tier_py_differential() {
-    local junit expr keys_ref keys_cand
-    junit="$OUT/$(tier_get py-differential junit)"
-    expr=$(tier_get py-differential select)
-    keys_ref=$(keys_dir op-r3-v070)/owner.key
-    keys_cand=$(keys_dir op-r3-inst)/owner.key
-    step collect-ids 3600 env "GATE_PYTHON=$PY" scripts/dev/gate_collect_ids.sh py-differential "$OUT" tests/differential/test_stacks.py -m "$expr"
-    step_sh pytest 7200 "export OP_DIFF_REFERENCE_KEY=\"\$(< $(printf '%q' "$keys_ref"))\" OP_DIFF_CANDIDATE_KEY=\"\$(< $(printf '%q' "$keys_cand"))\" OP_DIFF_REFERENCE_URL=$(v070_url) OP_DIFF_CANDIDATE_URL=$(inst_url); exec \"$PY\" -m pytest tests/differential/test_stacks.py -q --no-cov -rs -p no:cacheprovider -m '$expr' --junitxml='$junit'"
-}
-
 # The scripted acceptance run, every phase required (--strict: an optional phase that fails fails the run). Its report
 # becomes JUnit, one case per phase (round_junit.py --acceptance): a phase that skipped itself is a skipped case, which the
 # verdict does not accept. The phases that cannot apply to this install are left out by name, here and nowhere else:
@@ -287,7 +277,7 @@ _inst_stage_prepare() { _release_bundle; }
 # Which installs this round needs, and a bundle for them; each stage keeps an install that is up already.
 track_inst() {
     local any=0 t
-    for t in py-differential acceptance acceptance-upgrade example-wheel install-trt fe-live fe-live-writes fe-passkeys fe-ui-acceptance; do
+    for t in acceptance acceptance-upgrade example-wheel install-trt fe-live fe-live-writes fe-passkeys fe-ui-acceptance; do
         tier_selected "$t" && any=1
     done
     ((any == 1)) || return 0
@@ -300,7 +290,6 @@ track_inst() {
         stage_run installs-fresh _setup_fresh op-r3-inst
         stage_run installs-fresh-key _key_fresh
     fi
-    tier_run py-differential
     tier_run acceptance
     tier_run fe-live
     tier_run fe-live-writes
