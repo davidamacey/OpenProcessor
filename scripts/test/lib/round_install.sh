@@ -15,6 +15,11 @@ v070_url() { printf 'http://127.0.0.1:%s' "$((V070_BASE + 3))"; }
 inst_url() { printf 'http://127.0.0.1:%s' "$((INST_BASE + 3))"; }
 inst_cw_url() { printf 'https://localhost:%s' "$((INST_BASE + 584))"; }
 INST_DIR() { printf '%s/inst/%s' "$OUT" "$1"; }
+# The fresh install's Cropwright speaks https with a certificate signed by the install's own authority, whose public
+# certificate is secrets/tls-ca/ca.pem (INSTALLATION.md; scripts/lib/setup_access.sh provision_lan_tls). The browser tiers
+# trust it as a device would: Python's ssl reads SSL_CERT_FILE, the Node driver of Playwright reads NODE_EXTRA_CA_CERTS.
+inst_ca() { printf '%s/secrets/tls-ca/ca.pem' "$(INST_DIR fresh)"; }
+inst_ca_env() { printf '%s\n' "SSL_CERT_FILE=$(inst_ca)" "NODE_EXTRA_CA_CERTS=$(inst_ca)"; }
 # Where the 0.7.0 install and the fresh one put the engine: GPU 0, then GPU 2 (plan 20 section 5.2), by --gpu-plan
 # (setup-openprocessor.sh --help; the installer places the services itself without it).
 V070_GPU=0
@@ -197,10 +202,12 @@ tier_example_wheel() {
 # The browser tiers against the fresh install's Cropwright, with the e2e venv scripts/run-e2e.mjs makes.
 _fe_live() {
     local tier=$1 expr=$2 junit=$3
+    local -a ca=()
     shift 3
+    mapfile -t ca < <(inst_ca_env)
     fe_collect_ids "$tier" "$expr" "$@"
     CUR_DIR="$ROOT/frontend"
-    step_sh pytest 7200 "$(with_key op-r3-inst env "OP_CROPWRIGHT_LIVE_URL=$(inst_cw_url)" "OP_BASE_URL=$(inst_url)" \
+    step_sh pytest 7200 "$(with_key op-r3-inst env "${ca[@]}" "OP_CROPWRIGHT_LIVE_URL=$(inst_cw_url)" "OP_BASE_URL=$(inst_url)" \
         e2e/.venv/bin/pytest -c e2e/pytest.ini "$@" -m "$expr" -p no:cacheprovider -rs --junitxml="$OUT/$junit")"
 }
 
@@ -213,11 +220,12 @@ tier_fe_live_writes() {
 
 # Chromium's virtual authenticator needs https; the kit signs in as the owner the round made (keys/op-r3-inst/owner.email
 # and owner.password: the owner is set up already, so the kit has no setup link to use) and runs
-# frontend/e2e/live/test_passkeys_live.py, whose JUnit file PYTEST_ADDOPTS asks for.
+# frontend/e2e/live/test_passkeys_live.py, whose JUnit file PYTEST_ADDOPTS asks for. The kit trusts the install's authority
+# (--ca-file) and the browser test it starts inherits the same trust from the environment.
 tier_fe_passkeys() {
     local keys
     keys=$(keys_dir op-r3-inst)
-    step_sh accounts-kit 3600 "export PYTEST_ADDOPTS=--junitxml=$(printf '%q' "$OUT/$(tier_get fe-passkeys junit)"); exec \"$PY\" scripts/bench/accounts_eval.py --work $(printf '%q' "$OUT/accounts") --compose-project op-r3-inst --install-dir $(printf '%q' "$(INST_DIR fresh)") --app-url $(inst_cw_url) --origin $(inst_cw_url) --owner-email \"\$(< $(printf '%q' "$keys/owner.email"))\" --owner-password-file $(printf '%q' "$keys/owner.password") --row bootstrap --row passkeys"
+    step_sh accounts-kit 3600 "export PYTEST_ADDOPTS=--junitxml=$(printf '%q' "$OUT/$(tier_get fe-passkeys junit)") $(inst_ca_env | while IFS= read -r kv; do printf '%q ' "$kv"; done); exec \"$PY\" scripts/bench/accounts_eval.py --work $(printf '%q' "$OUT/accounts") --compose-project op-r3-inst --install-dir $(printf '%q' "$(INST_DIR fresh)") --app-url $(inst_cw_url) --origin $(inst_cw_url) --ca-file $(printf '%q' "$(inst_ca)") --owner-email \"\$(< $(printf '%q' "$keys/owner.email"))\" --owner-password-file $(printf '%q' "$keys/owner.password") --row bootstrap --row passkeys"
 }
 
 # Two stages with the coordinator between them: prepare writes one contact sheet per cluster; a hosted model reads
@@ -228,7 +236,9 @@ tier_fe_passkeys() {
 # them down at its end.
 _ui_stage() {
     local stage=$1 run=$2 report=$3
-    step_sh "$stage" 7200 "$(with_key op-r3-inst env "OP_CROPWRIGHT_LIVE_URL=$(inst_cw_url)" "OP_BASE_URL=$(inst_url)" "OP_UI_ACCEPTANCE_STAGE=$stage" \
+    local -a ca=()
+    mapfile -t ca < <(inst_ca_env)
+    step_sh "$stage" 7200 "$(with_key op-r3-inst env "${ca[@]}" "OP_CROPWRIGHT_LIVE_URL=$(inst_cw_url)" "OP_BASE_URL=$(inst_url)" "OP_UI_ACCEPTANCE_STAGE=$stage" \
         OP_UI_ACCEPTANCE_RUN=r3 "OP_UI_ACCEPTANCE_DIR=$run" "OP_UI_ACCEPTANCE_DATA_ROOT=$(input_value OP_UI_ACCEPTANCE_DATA_ROOT)" \
         e2e/.venv/bin/pytest -c e2e/pytest.ini e2e/live/test_ui_label_train.py -m ui_acceptance -p no:cacheprovider -rs \
         --junitxml="$report")"

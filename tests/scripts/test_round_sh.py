@@ -897,3 +897,33 @@ def test_every_service_of_the_fresh_install_and_its_training_sit_on_its_card(
         assert plan == {'engine': '2', 'segmenter': '2', 'vlm': '2', 'trainer': '2'}, tier
     acceptance = next(ln for ln in plan_lines(full_plan, 'acceptance') if '] acceptance:' in ln)
     assert _flag(acceptance, '--train-gpu') == '2'
+
+
+def test_the_browser_tiers_trust_the_installs_own_authority(full_plan: str) -> None:
+    """RR4: every fe-live, fe-live-writes and fe-ui-acceptance test stopped at CERTIFICATE_VERIFY_FAILED on the
+    install's https Cropwright. The install signs it with its own authority, secrets/tls-ca/ca.pem
+    (INSTALLATION.md); Python's ssl trusts it through SSL_CERT_FILE, Playwright's Node driver through
+    NODE_EXTRA_CA_CERTS, the accounts kit through --ca-file. Verification is never turned off."""
+    ca = '/inst/fresh/secrets/tls-ca/ca.pem'
+    steps = {
+        'fe-live': 'pytest',
+        'fe-live-writes': 'pytest',
+        'fe-ui-acceptance': 'prepare',
+        'fe-passkeys': 'accounts-kit',
+    }
+    lines = [
+        ln
+        for tier, label in steps.items()
+        for ln in plan_lines(full_plan, tier)
+        if f'] {label}:' in ln
+    ]
+    lines += [ln for ln in plan_lines(full_plan, 'fe-ui-acceptance') if '] apply:' in ln]
+    assert len(lines) == 5
+    for line in lines:
+        plain = line.replace('\\', '')
+        for name in ('SSL_CERT_FILE', 'NODE_EXTRA_CA_CERTS'):
+            assert f'{name}=' in plain, (name, line)
+            assert plain.split(f'{name}=')[1].split()[0].endswith(ca), (name, line)
+        assert 'insecure' not in plain, line
+    kit = next(ln for ln in lines if '] accounts-kit:' in ln).replace('\\', '')
+    assert _flag(kit, '--ca-file').endswith(ca)
