@@ -47,12 +47,12 @@ def history(api_client: Any, crop_id: str) -> list[dict[str, Any]]:
 
 def placement(crop_id: str, slug: str = PROJECT_SLUG) -> dict[str, Any]:
     """The serving item partition's placement of an item: ``partition_id``, ``cluster_uid``,
-    ``state``, ``score``, ``margin`` (``{}`` when the item has none). The item's own ``cluster``
+    ``score``, ``margin`` (``{}`` when the item has none). The item's own ``cluster``
     field is not served by ``GET /crops/{id}``, so the membership row is the witness."""
     slug = slug.replace("'", "''")
     out = psql(
-        'SELECT row_to_json(x) FROM (SELECT m.partition_id, m.cluster_uid, m.state, m.score, '  # nosec B608
-        'm.margin FROM cluster_memberships m JOIN cluster_activations a '
+        'SELECT row_to_json(x) FROM (SELECT m.partition_id, m.cluster_uid, m.score, m.margin '  # nosec B608
+        'FROM cluster_memberships m JOIN cluster_activations a '
         "ON a.serving_partition_id = m.partition_id AND a.target = 'item' "
         f"WHERE a.project_id = (SELECT id FROM projects WHERE slug = '{slug}') "
         'AND m.subject_key = (SELECT item_key FROM items WHERE project_id = a.project_id '
@@ -121,12 +121,11 @@ def newest_vlm_raw_label(crop_id: str, slug: str = PROJECT_SLUG) -> str | None:
 
 def placements(slug: str) -> dict[str, dict[str, Any]]:
     """The serving item partition's placement of every placed item of a project, by wire crop id
-    (``partition_id``, ``cluster_uid``, ``state``)."""
+    (``partition_id``, ``cluster_uid``)."""
     slug = slug.replace("'", "''")
     out = psql(
         "SELECT coalesce(json_object_agg(replace(i.crop_id::text, '-', ''), "  # nosec B608
-        "json_build_object('partition_id', m.partition_id, 'cluster_uid', m.cluster_uid, "
-        "'state', m.state)), '{}') "
+        "json_build_object('partition_id', m.partition_id, 'cluster_uid', m.cluster_uid)), '{}') "
         'FROM cluster_memberships m JOIN cluster_activations a '
         "ON a.serving_partition_id = m.partition_id AND a.target = 'item' "
         'JOIN items i ON i.item_key = m.subject_key AND i.project_id = a.project_id '
