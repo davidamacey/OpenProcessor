@@ -24,6 +24,11 @@ Rule kinds (``pointer`` is a JSON pointer whose segments may be ``*`` for any ke
                     default the whole element); the key must not itself be an ``opaque_id``
 * ``message_text``  a string compared only unless one side matches ``except_pattern`` (kept exact)
 * ``drop``          the member is removed from both sides: an intended change of the slice
+* ``candidate_refuses``  pointer ``""``: the candidate refuses the route on purpose (a reviewed change, such as
+                    a private path the public front answers 404): for the reference statuses the rule names,
+                    the candidate's answer must be exactly ``candidate_status`` with the JSON body
+                    ``candidate_body``, and then nothing else of the two answers is compared; any other
+                    answer of the candidate is compared as usual
 """
 
 from __future__ import annotations
@@ -39,7 +44,16 @@ from typing import Any
 
 
 NORMALISE_DIR = Path(__file__).resolve().parent / 'normalise'
-KINDS = ('opaque_id', 'timestamp', 'ignore_value', 'approx', 'unordered', 'message_text', 'drop')
+KINDS = (
+    'opaque_id',
+    'timestamp',
+    'ignore_value',
+    'approx',
+    'unordered',
+    'message_text',
+    'drop',
+    'candidate_refuses',
+)
 MAX_DIFFERENCES = 50
 
 
@@ -98,6 +112,15 @@ def parse_rules(entries: list[dict[str, Any]], source: str) -> tuple[Rule, ...]:
             raise ValueError(f'{source}: rule {kind} has no pointer')
         known = {'kind', 'pointer', 'reason', 'status'}
         options = tuple(sorted((k, v) for k, v in entry.items() if k not in known))
+        if kind == 'candidate_refuses' and (
+            entry['pointer'] != ''
+            or not isinstance(entry.get('candidate_status'), int)
+            or 'candidate_body' not in entry
+        ):
+            raise ValueError(
+                f'{source}: rule candidate_refuses needs the pointer "", an integer '
+                'candidate_status and a candidate_body'
+            )
         rules.append(
             Rule(
                 kind,
@@ -176,6 +199,12 @@ def compare_observed(
     reference: Observed, candidate: Observed, norm: Normalisation
 ) -> list[Difference]:
     """Every difference between two answers; an empty list means they agree."""
+    if any(
+        refused_as_written(candidate, r)
+        for r in norm.for_status(reference.status)
+        if r.kind == 'candidate_refuses'
+    ):
+        return []
     found: list[Difference] = []
     if reference.status != candidate.status:
         found.append(Difference('status', 'changed', reference.status, candidate.status))
@@ -189,6 +218,19 @@ def compare_observed(
             found.append(Difference(f'header:{name}', 'changed', a, b))
     found += compare_bodies(reference, candidate, norm)
     return found
+
+
+def refused_as_written(candidate: Observed, rule: Rule) -> bool:
+    """Whether the candidate's answer is the refusal ``rule`` writes down, status and JSON body exactly."""
+    if candidate.status != rule.option('candidate_status') or not is_json_media(
+        candidate.media_type
+    ):
+        return False
+    try:
+        body = json.loads(candidate.body or b'null')
+    except ValueError:
+        return False
+    return bool(body == rule.option('candidate_body'))
 
 
 def compare_bodies(

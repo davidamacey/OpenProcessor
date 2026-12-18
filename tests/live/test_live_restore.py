@@ -1,7 +1,11 @@
 """A restore, its undo and the discard of the kept library against a real stack (``-m live``, the gate's rollback).
 
-Needs the harness's ``backup-worker`` and ``backup-verify-db`` (``docker/test/compose.yml``) and a target with at
-least one restore point. It reaches the stack through the routes, under the live suite's guard
+Needs the harness's ``backup-worker`` and ``backup-verify-db`` (``docker/test/compose.yml``). The module first does
+what an install does before anyone can restore: ``backup init`` (the default place and its repository, as
+``./openprocessor backup init`` runs it in ``backup-worker``) and one backup through the route, so the restore
+point is the stack as it is when the module starts and the tests after it keep their data. That backup and the
+restores are also the ``backup`` queue's delivery check (``test_queue_delivery.PROVED_ELSEWHERE``). It reaches
+the stack through the routes, under the live suite's guard
 (``tests/live/conftest.py``: a local 147xx API, never a real deployment), and reads the table owners with ``psql``
 in the harness's own database container. It is in ``_classes.STACK_ACTING``: a restore swaps the stack's database.
 Every wait is bounded.
@@ -13,41 +17,21 @@ from __future__ import annotations
 
 from typing import Any, Final
 
-import httpx
 import pytest
 
-from tests.live._compose import psql
-from tests.live.conftest import (
-    API_URL,
-    harness_safety_guard,
-    live_sign_in_headers,
-    wait_job,
-    wait_until,
-)
+from tests.live._compose import compose, psql
+from tests.live.conftest import VERIFY_DATA_DIR, wait_job, wait_until
 
 
 pytestmark = pytest.mark.live
 
-__all__ = ['harness_safety_guard']
-
 RESTORE_S: Final = 3600.0
 """The longest a restore of the gate's library may take, prepare and swap together."""
 POLL_S: Final = 5.0
-
-
-def signed_in_client() -> httpx.Client:
-    """The stack's owner, as every live client is: its key or session (``tests/live/conftest.py``)."""
-    return httpx.Client(base_url=API_URL, timeout=60.0, headers=live_sign_in_headers())
-
-
-@pytest.fixture(scope='module')
-def api(harness_safety_guard: None) -> Any:
-    with signed_in_client() as client:
-        try:
-            client.get('/live').raise_for_status()
-        except httpx.HTTPError as exc:
-            pytest.exit(f'the stack API is not reachable at {API_URL}: {exc}', returncode=3)
-        yield client
+BACKUP_S: Final = 1800.0
+"""The longest the module's own backup of the harness library may take."""
+DEFAULT_TARGET: Final = 'local'
+"""The place ``backup init`` makes (``scripts/backup/cli.py``)."""
 
 
 def _overview(api: Any) -> dict[str, Any]:
@@ -71,6 +55,25 @@ def _wait_off(api: Any, seen: set[str]) -> None:
     assert wait_until(off, timeout=RESTORE_S, interval=POLL_S), f'maintenance still on; seen {seen}'
 
 
+@pytest.fixture(scope='module', autouse=True)
+def backed_up(api: Any) -> None:
+    """The default backup place exists and holds a backup made now."""
+    compose(
+        'run', '--rm', '--no-deps', '-T', 'backup-worker',
+        'python', '-m', 'scripts.backup.cli', 'init',
+        '--host-dir', str(VERIFY_DATA_DIR / 'backup' / 'local'),
+        timeout=600,
+    )  # fmt: skip
+    targets = {t['name']: t for t in _overview(api)['targets']}
+    assert DEFAULT_TARGET in targets, (
+        f'backup init made no place {DEFAULT_TARGET!r}: {sorted(targets)}'
+    )
+    resp = api.post(f'/curation/backup/targets/{targets[DEFAULT_TARGET]["target_id"]}/run')
+    assert resp.status_code == 202, resp.text
+    job = wait_job(api, resp.json()['id'], timeout=BACKUP_S, prefix='/curation')
+    assert job['status'] == 'completed', job
+
+
 def _point(api: Any) -> tuple[str, dict[str, Any]]:
     for target in _overview(api)['targets']:
         resp = api.get(
@@ -80,9 +83,7 @@ def _point(api: Any) -> tuple[str, dict[str, Any]]:
         points = resp.json()['points']
         if points:
             return str(target['target_id']), points[0]
-    pytest.fail(
-        'no target holds a restore point: run a backup first (the gate runbook)', pytrace=False
-    )
+    pytest.fail("no target holds a restore point after the module's own backup", pytrace=False)
 
 
 def _restore(api: Any) -> set[str]:

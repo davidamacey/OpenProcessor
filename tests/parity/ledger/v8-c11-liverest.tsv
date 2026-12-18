@@ -1,0 +1,3 @@
+# Lane v8-c11-liverest: the harness names no secondary detector (seeded_classifier was served only by the deleted fake model server).
+tests/compose/test_harness_real_engine_overlay.py::test_the_stub_stack_names_the_seeded_classifier_and_every_carrier_is_cleared_by_the_real_engine	python: tests/compose/test_harness_real_engine_overlay.py::test_no_harness_file_names_a_secondary_detector
+tests/compose/test_harness_real_engine_overlay.py::test_no_other_overlay_sets_the_seeded_classifier	python: tests/compose/test_harness_real_engine_overlay.py::test_no_harness_file_names_a_secondary_detector

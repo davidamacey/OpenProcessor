@@ -88,6 +88,10 @@ def test_no_compose_file_names_a_cache_folder_without_the_setting(name: str) -> 
 
 
 WEIGHTS_FILES = [*COMPOSE_FILES, 'docker/test/compose.yml']
+# Where the live harness's API stages an uploaded checkpoint for its export worker: the stack's own disposable
+# data folder. It is not a second copy of the source weights, and a live upload must never land in the
+# checkout's cache.
+HARNESS_UPLOADS = '${VERIFY_DATA_DIR:-./verify-data}/pytorch_models:/app/pytorch_models'
 
 
 def _weights_sources(doc: dict) -> list[str]:
@@ -96,7 +100,7 @@ def _weights_sources(doc: dict) -> list[str]:
         for item in (body or {}).get('volumes') or []:
             # A short-form entry is kept whole: its ${VAR:-default} holds a colon.
             host = item.get('source', '') if isinstance(item, dict) else item
-            if 'pytorch_models' in host:
+            if 'pytorch_models' in host and host != HARNESS_UPLOADS:
                 sources.append(host)
     return sources
 

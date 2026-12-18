@@ -7,7 +7,7 @@ Run (GPU tier; needs the frame engine image and its Triton with ``plate_reader``
 
     OP_TEST_FRAME_ENGINE_GRPC=<engine host:port> \\
     OP_TEST_OPENALPR_ROOT=<the OpenALPR benchmark checkout R7 read> \\
-    OP_TEST_PLATE_PREDS=<artifacts_local/research/R7/dry/preds_openalpr_cct-s-v2-global-model.jsonl> \\
+    OP_TEST_PLATE_PREDS=<artifacts_local/research/R7/full/preds_openalpr_cct-s-v2-global-model.jsonl> \\
         .venv/bin/python -m pytest tests/gpu/test_gpu_line_reader.py -q --no-cov -m gpu
 
 An unreachable engine or a missing input FAILS these tests; they are never skipped. Readings are
@@ -35,6 +35,7 @@ from typing import Any
 import cv2
 import numpy as np
 import pytest
+from tenacity import Retrying, retry_if_exception, stop_after_delay, wait_exponential_jitter
 
 from scripts.research.plates import product
 from scripts.research.plates.read_plates import Item, load_openalpr
@@ -53,6 +54,9 @@ ACCURACY_INTERVAL = (0.872, 0.927)
 IN_FLIGHT = 32
 REPETITIONS = 3
 CALL_TIMEOUT_S = 120
+#: How long one call waits for the engine's budget across overload retries (the product's worker
+#: deadline, ``frame_engine.DEADLINE_SECONDS``).
+OVERLOAD_WAIT_S = 120
 #: The shorter side a region cut is raised to, as the profile's ``text_crop_min_height`` default.
 REGION_MIN_SIDE = 56
 
@@ -106,6 +110,28 @@ def _plan(*, line_reader: bool) -> wire.EnginePlan:
     return wire.EnginePlan(branches=('ocr',), ocr=spec)
 
 
+def _infer_waiting_its_turn(engine: Any, inputs: list[Any]) -> Any:
+    """One engine call, an overload (``RESOURCE_EXHAUSTED``) retried with a jittered backoff until
+    ``OVERLOAD_WAIT_S``: a photo waits its turn, as the product client does
+    (``src/clients/frame_engine.py``, ``process``)."""
+    from tritonclient.utils import InferenceServerException
+
+    def overloaded(exc: BaseException) -> bool:
+        return isinstance(exc, InferenceServerException) and 'RESOURCE_EXHAUSTED' in str(
+            exc.status()
+        )
+
+    for attempt in Retrying(
+        retry=retry_if_exception(overloaded),
+        wait=wait_exponential_jitter(initial=0.05, max=2.0, jitter=0.2),
+        stop=stop_after_delay(OVERLOAD_WAIT_S),
+        reraise=True,
+    ):
+        with attempt:
+            return engine.infer(wire.MODEL_NAME, inputs, client_timeout=CALL_TIMEOUT_S)
+    raise AssertionError('unreachable')
+
+
 def _read(engine: Any, picture: bytes, plan_text: bytes) -> str:
     """The normalised text of the picture: every line the engine answers, joined."""
     from tritonclient.grpc import InferInput
@@ -115,7 +141,7 @@ def _read(engine: Any, picture: bytes, plan_text: bytes) -> str:
         inp = InferInput(name, [1], 'BYTES')
         inp.set_data_from_numpy(np.array([value], dtype=np.object_))
         inputs.append(inp)
-    result = engine.infer(wire.MODEL_NAME, inputs, client_timeout=CALL_TIMEOUT_S)
+    result = _infer_waiting_its_turn(engine, inputs)
     status = json.loads(result.as_numpy('branch_status')[0])
     assert status == {'ocr': {'status': 'ok'}}, status
     texts = [t.decode() if isinstance(t, bytes) else str(t) for t in result.as_numpy('ocr_texts')]
@@ -142,6 +168,11 @@ def test_the_engine_reads_what_the_research_script_read(
     check = check_crops
     assert len(check) == CHECK_CROPS, len(check)
     research = _research_readings()
+    missing = [i.id for i in check if i.id not in research]
+    assert not missing, (
+        f'OP_TEST_PLATE_PREDS has no reading for {len(missing)} of the {len(check)} check crops: '
+        'point it at the full R7 run (R7/full), not the 50-crop dry run'
+    )
     got = _read_all(engine, check, line_reader=True)
     same = sum(1 for item, text in zip(check, got, strict=True) if text == research[item.id])
     assert same / len(check) >= PARITY_FLOOR, f'{same} of {len(check)} readings equal'

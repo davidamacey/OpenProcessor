@@ -6,12 +6,15 @@ import sys
 import uuid
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
+from unittest.mock import AsyncMock, MagicMock
 
 import psycopg
 import pytest
 
 from curation.capture_backfill_fakes import BackfillCtx, CaptureRecord, bind_backfill
+from src.db.models.photos import PhotoCapture
+from src.db.repos.photos import located_captures
 from src.db.session import async_session_factory, project_tx
 from src.domain.gps_track import TrackFix
 from src.domain.location_policy import COARSE_DECIMALS
@@ -25,6 +28,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'db'))
 
 if TYPE_CHECKING:
     from fixtures.postgres import PgDatabase
+    from sqlalchemy.ext.asyncio import AsyncSession
 
 
 @pytest.fixture(autouse=True)
@@ -200,6 +204,26 @@ def test_a_purged_row_is_what_ingest_stores_under_the_policy() -> None:
         assert location_purge.within_policy(stored, policy) == capture_row(
             meta, policy, photo_key=1, analyser_id=5
         )
+
+
+@pytest.mark.asyncio
+async def test_a_located_capture_row_carries_no_generated_column() -> None:
+    """The purge writes the rows it read back through the capture upsert, and PostgreSQL refuses a value
+    for a generated column (``camera_digest``): the read must leave such a column out."""
+    stored = PhotoCapture(photo_key=7, analyser_id=5, exif_status='ok', lat=1.0, lon=2.0)
+    stored.camera_digest = 'd' * 32
+    found = MagicMock()
+    found.scalars.return_value = [stored]
+    session = MagicMock()
+    session.execute = AsyncMock(return_value=found)
+
+    (row,) = await located_captures(cast('AsyncSession', session), [7])
+
+    generated = {c.key for c in PhotoCapture.__table__.columns if c.computed is not None}
+    assert generated == {'camera_digest'}
+    assert not generated & set(row)
+    assert row['photo_key'] == 7
+    assert row['lat'] == 1.0
 
 
 @pytest.mark.asyncio

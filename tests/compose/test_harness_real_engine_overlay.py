@@ -25,30 +25,18 @@ def _env(service: dict[str, Any]) -> dict[str, Any]:
     return env
 
 
-def test_the_stub_stack_names_the_seeded_classifier_and_every_carrier_is_cleared_by_the_real_engine() -> (
-    None
-):
-    """``seeded_classifier`` exists only in the stub engine's repository: the real engine answers every ingest 503 ``engine_unavailable``."""
-    carriers = {n for n, s in _services('compose.yml').items() if SECONDARY in _env(s)}
-    assert {'api', 'jobs-worker', 'detection-worker'} <= carriers
-    assert {_env(s)[SECONDARY] for n, s in _services('compose.yml').items() if n in carriers} == {
-        'seeded_classifier'
-    }
-    cleared = {n for n, s in _services('compose.real-engine.yml').items() if SECONDARY in _env(s)}
-    assert cleared == carriers
-    assert {
-        _env(s)[SECONDARY]
-        for s in _services('compose.real-engine.yml').values()
-        if SECONDARY in _env(s)
-    } == {''}
-
-
-def test_no_other_overlay_sets_the_seeded_classifier() -> None:
-    others = [p for p in HARNESS.glob('compose.*.yml') if p.name != 'compose.yml']
-    for path in others:
-        for name, service in _services(path.name).items():
-            value = _env(service).get(SECONDARY)
-            assert value in (None, ''), f'{path.name} {name}'
+def test_no_harness_file_names_a_secondary_detector() -> None:
+    """An install has no secondary ingest detector (the catalog default is empty). The engine loads every detector
+    of an ingest, so a name its repository does not hold answers every ingest 503 ``engine_unavailable``: the
+    harness once named ``seeded_classifier``, which only the deleted fake model server knew."""
+    files = sorted(HARNESS.glob('compose*.yml'))
+    assert {'compose.yml', 'compose.real-engine.yml'} <= {path.name for path in files}
+    for path in files:
+        document = _load_yaml(path)
+        blocks = {k: v for k, v in document.items() if k.startswith('x-') and isinstance(v, dict)}
+        blocks |= {n: _env(s) for n, s in document['services'].items()}
+        for name, env in blocks.items():
+            assert not env.get(SECONDARY), f'{path.name} {name}'
 
 
 def test_the_real_engine_overlay_runs_the_gpu_pipeline_on_one_gpu() -> None:

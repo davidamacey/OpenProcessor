@@ -54,6 +54,7 @@ services:
     build: !reset null
     volumes: !override
       - ${VERIFY_DATA_DIR:-./verify-data}:/verify-data
+      - ${VERIFY_DATA_DIR:-./verify-data}/pytorch_models:/app/pytorch_models
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/valkey/password:/run/secrets/op_valkey/password:ro
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/transcribe:/run/secrets/op_transcribe:ro
@@ -191,6 +192,7 @@ services:
     volumes: !override
       - ./fake_trainer.py:/opt/fake_trainer/fake_trainer.py:ro
       - ./fake_onnx.py:/opt/fake_trainer/fake_onnx.py:ro
+      - ../trainer:/opt/trainer:ro
       - ${VERIFY_DATA_DIR:-./verify-data}:/verify-data
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/valkey/password:/run/secrets/op_valkey/password:ro
@@ -213,10 +215,12 @@ services:
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/vlm:/run/secrets/op_vlm:ro
 
   export-worker:
-    image: op-local/openprocessor:${OP_TEST_IMAGE_TAG:?set OP_TEST_IMAGE_TAG}
+    image: op-local/openprocessor-export:${OP_TEST_IMAGE_TAG:?set OP_TEST_IMAGE_TAG}
+    build: !reset null
     volumes: !override
-      - ./fake_consumers.py:/opt/fake_consumers/fake_consumers.py:ro
+      - ./export_consumer.py:/opt/export_consumer/export_consumer.py:ro
       - ${VERIFY_DATA_DIR:-./verify-data}:/verify-data
+      - ${VERIFY_DATA_DIR:-./verify-data}/pytorch_models:/app/pytorch_models
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/valkey/password:/run/secrets/op_valkey/password:ro
 

@@ -31,6 +31,12 @@ def _body(**over: Any) -> dict[str, Any]:
     return body
 
 
+def _active(api_client: Any) -> dict[str, Any]:
+    """The active set as ``{name, revision}``: what an activation sends as ``expected_active``."""
+    active: dict[str, Any] = api_client.get('/open_vocab/active').json()['active']
+    return active
+
+
 @pytest.fixture
 def named_set(api_client: Any) -> Any:
     name = f'live-{uuid.uuid4().hex[:8]}'
@@ -66,11 +72,16 @@ def test_lifecycle_and_activation_gate(api_client: Any, named_set: str) -> None:
     )
     assert (stale.status_code, stale.json()['detail']['error']) == (409, 'revision_conflict')
 
-    gated = api_client.post(f'/open_vocab/{named_set}/activate', json={})
+    gated = api_client.post(
+        f'/open_vocab/{named_set}/activate', json={'expected_active': _active(api_client)}
+    )
     if gated.status_code == 422:  # no segmenter in the harness: refused, not silently active
         codes = {e['code'] for e in gated.json()['detail']['report']['errors']}
         assert codes <= {'segmenter_not_configured', 'segmenter_unreachable'}
-    forced = api_client.post(f'/open_vocab/{named_set}/activate', json={'force': True})
+    forced = api_client.post(
+        f'/open_vocab/{named_set}/activate',
+        json={'force': True, 'expected_active': _active(api_client)},
+    )
     assert forced.status_code == 200, forced.text
     assert forced.json()['active']['name'] == named_set
 
@@ -80,7 +91,11 @@ def test_lifecycle_and_activation_gate(api_client: Any, named_set: str) -> None:
 
 def test_reprocess_dry_run_estimates_without_writing(api_client: Any, named_set: str) -> None:
     before = count_rows(PROJECT_SLUG, 'items')
-    api_client.post(f'/open_vocab/{named_set}/activate', json={'force': True})
+    activated = api_client.post(
+        f'/open_vocab/{named_set}/activate',
+        json={'force': True, 'expected_active': _active(api_client)},
+    )
+    assert activated.status_code == 200, activated.text
 
     resp = api_client.post(
         '/reprocess',

@@ -523,6 +523,12 @@ pub struct DeviceInput {
 }
 
 impl DeviceInput {
+    /// Bytes the buffer holds.
+    #[must_use]
+    pub fn bytes(&self) -> usize {
+        self.buffer.len()
+    }
+
     /// The device address of the buffer's first byte (the input of a `TensorRT` context), valid for
     /// as long as the input lives.
     pub(super) fn base_address(&self, stream: &CudaStream) -> u64 {

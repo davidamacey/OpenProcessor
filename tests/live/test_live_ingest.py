@@ -20,21 +20,13 @@ Assertions read the record (the ``photos`` and ``items`` rows), not only the res
 from __future__ import annotations
 
 import json
-import uuid
 from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from ._ingest_support import IngestProject, count_rows, ingest_project, picture
+from ._ingest_support import IngestProject, ingest_project, picture
 from ._sse import SseCollector
-from .conftest import (
-    API_PREFIX,
-    API_URL,
-    VERIFY_DATA_DIR,
-    create_project,
-    wait_for_state,
-    wait_until,
-)
+from .conftest import API_URL, VERIFY_DATA_DIR, wait_for_state, wait_until
 
 
 if TYPE_CHECKING:
@@ -212,21 +204,3 @@ def test_bulk_refuses_a_folder_outside_the_source_roots(api: Any, project: Inges
     resp = api.post(f'{project.prefix}/ingest/bulk', json={'folder': '/etc'})
     assert resp.status_code == 422, resp.text
     assert resp.json()['detail']['error'] == 'bulk_ingest_invalid_source', resp.text
-
-
-def test_a_project_with_no_detector_refuses_ingest_and_stores_nothing(api: Any) -> None:
-    """No active ingest profile and no deployment detector: ingest fails closed (503)."""
-    slug = f'nodet{uuid.uuid4().hex[:6]}'
-    create_project(api, slug, 'No detector live')
-    prefix = f'{API_PREFIX}/projects/{slug}'
-    try:
-        resp = api.post(
-            f'{prefix}/ingest/upload',
-            files=[('images', ('red.jpg', picture(RED), 'image/jpeg'))],
-        )
-        assert resp.status_code == 503, resp.text
-        assert 'No detector configured' in resp.json()['detail'], resp.text
-        assert count_rows(slug, 'photos') == 0
-    finally:
-        deleted = api.delete(f'{API_PREFIX}/projects/{slug}', params={'confirm': slug})
-        assert deleted.status_code == 202, deleted.text

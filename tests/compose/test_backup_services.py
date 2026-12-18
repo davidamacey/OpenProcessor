@@ -309,3 +309,19 @@ def test_the_harness_backup_worker_starts_without_the_api_like_the_deploy_one() 
     assert 'api' not in depends
     assert depends['db-migrate']['condition'] == 'service_completed_successfully'
     assert depends['postgres']['condition'] == 'service_healthy'
+
+
+def test_the_live_harness_makes_the_backup_secrets_an_install_makes() -> None:
+    """``backup init`` refuses a place with no password file, so a harness without the files of
+    ``ensure_backup_secrets`` can make no backup place and no restore point (``tests/live/test_live_restore.py``)."""
+    library = (REPO_ROOT / 'scripts' / 'lib' / 'secrets_control_plane.sh').read_text(
+        encoding='utf-8'
+    )
+    body = library[library.index('ensure_backup_secrets() {') :]
+    made = re.findall(r'_cp_ensure_base64_file "\$sdir/([\w/]+)"', body[: body.index('\n}\n')])
+    assert made == ['local/repository_password', 'verify_db_password']
+    harness = _load_yaml(REPO_ROOT / 'docker' / 'test' / 'compose.yml')['services']
+    script = ' '.join(harness['verify-data-init']['entrypoint'])
+    for name in made:
+        assert f'> /verify-data/secrets/backup/{name}\n' in script, name
+    assert _mounts(harness[WORKER])['/run/secrets/op_backup']['read_only']

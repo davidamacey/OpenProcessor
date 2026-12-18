@@ -1,0 +1,9 @@
+# What may differ between two answers of the Python API's metrics route (family core_metrics); adds to _defaults.toml.
+
+[[rule]]
+kind = "candidate_refuses"
+pointer = ""
+status = [200]
+candidate_status = 404
+candidate_body = { detail = "Not Found" }
+reason = "the Python API's /metrics names projects and models, so the public front answers 404 to /metrics and everything under it and forwards nothing (dca59331d2, chapter 13 finding B1); Prometheus reads the registry on api-py inside the compose network. The reference serves it, the candidate must refuse it exactly as written"

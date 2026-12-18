@@ -59,7 +59,8 @@ def _request(loop_project: dict[str, Any], **over: Any) -> dict[str, Any]:
 def _docs(cohorts: list[str] | None, api: Any) -> dict[str, dict[str, Any]]:
     """The items of the given seeded cohorts (``None``: every item of the project) as the loop
     project serves them (held out and excluded ones too), with the serving partition's placement
-    of each as ``cluster_uid``, ``cluster_partition_id`` and ``cluster_state``."""
+    of each as ``cluster_uid`` (``None`` for a member left out of every cluster) and
+    ``cluster_partition_id``."""
     wanted = (
         None
         if cohorts is None
@@ -75,7 +76,6 @@ def _docs(cohorts: list[str] | None, api: Any) -> dict[str, dict[str, Any]]:
             **crop,
             'cluster_uid': where.get('cluster_uid'),
             'cluster_partition_id': where.get('partition_id'),
-            'cluster_state': where.get('state'),
         }
     return dict(sorted(docs.items()))
 
@@ -123,7 +123,7 @@ def _serve_partition(api: Any) -> list[str]:
     for cohort in COHORTS:
         counts: dict[str, int] = {}
         for doc in _docs([cohort], api).values():
-            if doc.get('cluster_state') == 'assigned':
+            if doc.get('cluster_uid'):
                 counts[doc['cluster_uid']] = counts.get(doc['cluster_uid'], 0) + 1
         assert counts, f'no member of {cohort} was assigned to a cluster'
         uids.append(max(counts, key=lambda uid: counts[uid]))

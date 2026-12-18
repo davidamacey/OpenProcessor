@@ -98,8 +98,8 @@ pub use run::{
 pub use segpose::{ConvT2Op, KeypointsOp, MasksOp, RowsExtraOp};
 pub use suppression::SuppressionSlot;
 pub use trunk::{
-    Bindings, ContextKey, ContextLayout, LayoutError, ShapeProfile, ShapeSpec, Trunk, TrunkError,
-    TrunkLayout, TrunkLoad, TrunkOutput, TrunkRead, TrunkSession, TrunkSessionError, TrunkWeights,
-    bind_contexts, check_scratch_alignment,
+    Bindings, ContextKey, ContextLayout, LayoutError, ShapeProfile, ShapeSpec, SharedSizes, Trunk,
+    TrunkBuffers, TrunkError, TrunkLayout, TrunkLoad, TrunkOutput, TrunkRead, TrunkSession,
+    TrunkSessionError, TrunkWeights, bind_contexts, check_scratch_alignment,
 };
 pub use values_ops::LoadOp;
