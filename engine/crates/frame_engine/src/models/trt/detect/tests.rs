@@ -19,7 +19,7 @@ use yolors::manifest::Manifest;
 
 use super::*;
 use crate::models::trt::engine_json::{
-    BuildRecord, CardRecord, InputRecord, OutputRecord, ProfileRecord, TrtRecord,
+    BuildRecord, CardRecord, InputRecord, OutputRecord, ProfileRecord, ShapeRange, TrtRecord,
 };
 use crate::models::trt::trunk::TrtTrunk;
 
@@ -70,7 +70,7 @@ fn record_for(tails: &DetectorTails, order: [&str; 2]) -> EngineRecord {
         .iter()
         .enumerate()
         .map(|(i, &(h, w))| ProfileRecord {
-            shape: (h as i64, w as i64),
+            shapes: ShapeRange::fixed((h, w)),
             min: 1,
             opt: 2,
             max: MAX_BATCH as i64,
@@ -218,13 +218,13 @@ fn fake_engine(record: &EngineRecord, scratch: [u64; 2]) -> (FakeTrt, Engine) {
         .iter()
         .zip(scratch)
         .map(|(p, device_memory)| {
-            let dims = |b: i64| vec![b, 3, p.shape.0, p.shape.1];
+            let dims = |b: i64, (h, w): (usize, usize)| vec![b, 3, h as i64, w as i64];
             FakeProfile {
                 inputs: vec![ProfileShape {
                     name: "images".to_owned(),
-                    min: dims(p.min),
-                    opt: dims(p.opt),
-                    max: dims(p.max),
+                    min: dims(p.min, p.shapes.min),
+                    opt: dims(p.opt, p.shapes.opt),
+                    max: dims(p.max, p.shapes.max),
                 }],
                 device_memory,
             }

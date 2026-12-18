@@ -10,7 +10,7 @@ use gpu_nn::net::cuda::{BestRead, DeviceSource, TrunkRead};
 use super::*;
 use crate::models::non_finite::NonFinite;
 use crate::models::trt::engine_json::{
-    BuildRecord, CardRecord, InputRecord, OutputRecord, ProfileRecord, TrtRecord,
+    BuildRecord, CardRecord, InputRecord, OutputRecord, ProfileRecord, ShapeRange, TrtRecord,
 };
 use crate::models::trt::ocr::rec_forward;
 use crate::models::wired::{Forward, test_support::job_of};
@@ -27,7 +27,7 @@ fn record(role: &str, hw: &[(usize, usize)], rows: &[usize], c: i64) -> EngineRe
         .iter()
         .zip(rows)
         .map(|(&(h, w), &r)| ProfileRecord {
-            shape: (h as i64, w as i64),
+            shapes: ShapeRange::fixed((h, w)),
             min: 1,
             opt: 2,
             max: MAX_BATCH as i64,
@@ -472,4 +472,18 @@ fn the_guard_adds_its_flags_to_the_lease() {
     let plain = rows_lease(&r, &tails, MAX_BATCH, false).expect("a lease");
     let guarded = rows_lease(&r, &tails, MAX_BATCH, true).expect("a lease");
     assert_eq!(guarded, plain + 4 * MAX_BATCH as u64, "one word per image");
+}
+
+#[test]
+fn a_shape_inside_a_range_profile_has_no_tail_read_from_the_record() {
+    let mut ranged = record("map", &[(64, 96)], &[64 * 96], 1);
+    ranged.profiles[0].shapes = ShapeRange {
+        min: (32, 32),
+        opt: (64, 96),
+        max: (128, 128),
+    };
+    let why = RowsTails::of(&ranged, &[(64, 96)], Rows::Map).expect_err("a range profile");
+    assert!(why.contains("32x32..128x128 (opt 64x96)"), "{why}");
+    let why = RowsTails::of(&ranged, &[(160, 96)], Rows::Map).expect_err("outside the range");
+    assert_eq!(why, "no profile at 160x96");
 }

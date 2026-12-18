@@ -9,6 +9,9 @@
 //! arena is leased for is computed from the record alone ([`PlannedTrunk`]), before the engine is
 //! deserialized, and is the same layout the engine is then bound in.
 //!
+//! A shape is served by the first profile whose range contains it (plan 29 section 3.4): a fixed
+//! engine's profiles are ranges of one shape, so that is equality for them.
+//!
 //! Docs read (TensorRT 11.5, the vendored `NvInferRuntime.h` and the developer guide):
 //! `IExecutionContext` ("each execution context in concurrent use must use a separate optimization
 //! profile": the contexts here run one at a time on one stream, so they share a profile and the
@@ -96,12 +99,13 @@ struct Plan {
     scratch: u64,
 }
 
-fn profile_of(record: &EngineRecord, (h, w): (usize, usize)) -> Option<(u32, &ProfileRecord)> {
+/// The first profile of `record` whose range contains `(h, w)`, and its index in the engine.
+pub fn profile_of(record: &EngineRecord, (h, w): (usize, usize)) -> Option<(u32, &ProfileRecord)> {
     record
         .profiles
         .iter()
         .enumerate()
-        .find(|(_, p)| usize::try_from(p.shape.0) == Ok(h) && usize::try_from(p.shape.1) == Ok(w))
+        .find(|(_, p)| p.shapes.contains((h, w)))
         .map(|(i, p)| (i as u32, p))
 }
 
@@ -120,8 +124,8 @@ fn output_bytes(profile: &ProfileRecord, name: &str) -> Result<u64, Mismatch> {
         .find(|(n, _)| n == name)
         .ok_or_else(|| {
             mismatch(format!(
-                "profile {}x{} resolves no shape for output {name}",
-                profile.shape.0, profile.shape.1
+                "profile {} resolves no shape for output {name}",
+                profile.shapes
             ))
         })?;
     let [batch, rows, c] = shape[..] else {
@@ -310,22 +314,22 @@ fn check_profiles(engine: &Engine, record: &EngineRecord) -> Result<(), Mismatch
         )));
     }
     for (index, (got, want)) in profiles.iter().zip(&record.profiles).enumerate() {
-        let (h, w) = want.shape;
         let input = &record.inputs[0];
-        let dims = |batch: i64| vec![batch, input.shape[1], h, w];
+        let dims =
+            |batch: i64, (h, w): (usize, usize)| vec![batch, input.shape[1], h as i64, w as i64];
         let same = match &got.inputs[..] {
             [only] => {
                 only.name == input.name
-                    && only.min == dims(want.min)
-                    && only.opt == dims(want.opt)
-                    && only.max == dims(want.max)
+                    && only.min == dims(want.min, want.shapes.min)
+                    && only.opt == dims(want.opt, want.shapes.opt)
+                    && only.max == dims(want.max, want.shapes.max)
             }
             _ => false,
         };
         if !same {
             return Err(mismatch(format!(
-                "profile {index} is {:?}, engine.json says {h}x{w} batch {} to {} (opt {})",
-                got.inputs, want.min, want.max, want.opt
+                "profile {index} is {:?}, engine.json says {} batch {} to {} (opt {})",
+                got.inputs, want.shapes, want.min, want.max, want.opt
             )));
         }
         let scratch = engine

@@ -31,7 +31,7 @@ use super::rows::{
     BlendshapeForward, EmbedForward, LandmarkForward, OcrDetForward, OcrRecForward, PlateForward,
     Reduction, RowsRun, ScrfdForward,
 };
-use super::trt::embed::{self, Rows, RowsPlacement, TrtRowsPlacement};
+use super::trt::embed::{self, RowsPlacement, Serving, TrtRowsPlacement};
 use super::trt::ocr as trt_ocr;
 use super::wired::{Forward, Open, WiredBuilder, Wiring};
 use super::yolo::{DetectRun, RowKind, YoloBuilder, YoloForward};
@@ -210,8 +210,8 @@ pub trait Sessions<D: DeviceBackend>: Send + Sync + 'static {
         self.faces(ctx, at, manifest, shapes)
     }
 
-    /// The executor a one-output network (an encoder, a PP-OCR network, the line reader: `kind`
-    /// says which rows, `shapes` the inputs it serves) loads on, decided once per load and before
+    /// The executor a one-output network (an encoder, a PP-OCR network, the line reader: `serving`
+    /// says which rows, the profiles of its engine and the inputs made at load) loads on, decided once per load and before
     /// its arena is leased from `governor` (plan 09 section 4.4). Sessions with one executor place
     /// every network on it.
     ///
@@ -223,10 +223,10 @@ pub trait Sessions<D: DeviceBackend>: Send + Sync + 'static {
         family: Family,
         name: &str,
         at: &Folder,
-        (kind, shapes): (Rows, &[(usize, usize)]),
+        serving: &Serving,
         governor: &Arc<EvictingGovernor>,
     ) -> Result<RowsPlacement, LoadError> {
-        let _ = (family, name, at, kind, shapes, governor);
+        let _ = (family, name, at, serving, governor);
         Ok(RowsPlacement::rust())
     }
 
@@ -445,11 +445,11 @@ impl<D: DeviceBackend> Job<'_, D> {
         family: Family,
         ocr_buckets: &[Shape],
     ) -> Result<RowsPlacement, FamilyError> {
-        let (kind, shapes) = embed::serving(family, &self.architecture, self.config, ocr_buckets)
+        let serving = embed::serving(family, &self.architecture, self.config, ocr_buckets)
             .map_err(|e| refused(self.name, e))?
             .ok_or_else(|| refused(self.name, "the TensorRT executor serves no engine of it"))?;
         self.sessions
-            .place_rows(family, self.name, &self.at, (kind, &shapes), &self.governor)
+            .place_rows(family, self.name, &self.at, &serving, &self.governor)
             .map_err(|e| refused(self.name, e))
     }
 

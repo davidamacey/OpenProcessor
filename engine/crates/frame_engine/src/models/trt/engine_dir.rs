@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 
 use sha2::{Digest, Sha256};
 
-use super::engine_json::{EngineRecord, ReadError, SCHEMA_VERSION, read_engine_json};
+use super::engine_json::{EngineRecord, ReadError, SCHEMA_VERSION, ShapeRange, read_engine_json};
 
 /// The engine's description beside its plan.
 pub const ENGINE_JSON: &str = "engine.json";
@@ -151,8 +151,9 @@ pub struct Expected {
     pub card_name: String,
     /// `fp16` or `fp32`.
     pub precision: String,
-    /// Every input shape `(height, width)` the session serves.
-    pub shapes: Vec<(usize, usize)>,
+    /// Every range of input shapes the session serves: an engine must hold a profile of the same
+    /// three shapes for each (a fixed shape is the range with the three equal).
+    pub profiles: Vec<ShapeRange>,
     /// The largest batch the session serves.
     pub max_batch: usize,
     /// `true`: a product engine (TF32 allowed); the parity tier's strict FP32 engine never runs here.
@@ -192,7 +193,8 @@ fn strerror(error: &std::io::Error) -> String {
 }
 
 fn read_record(folder: &Path) -> Result<EngineRecord, Refusal> {
-    let corrupt = |found: &str| Refusal::new(Status::Corrupt, ENGINE_JSON, "schema 1", found);
+    let schema = format!("schema {SCHEMA_VERSION}");
+    let corrupt = |found: &str| Refusal::new(Status::Corrupt, ENGINE_JSON, &schema, found);
     let bytes = match fs::read(folder.join(ENGINE_JSON)) {
         Ok(bytes) => bytes,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
@@ -305,7 +307,7 @@ fn profiles_text(record: &EngineRecord) -> String {
     record
         .profiles
         .iter()
-        .map(|p| format!("{}x{} batch {}..={}", p.shape.0, p.shape.1, p.min, p.max))
+        .map(|p| format!("{} batch {}..={}", p.shapes, p.min, p.max))
         .collect::<Vec<_>>()
         .join("; ")
 }
@@ -375,15 +377,18 @@ fn stale_fields(record: &EngineRecord, expected: &Expected) -> Result<(), Refusa
     Ok(())
 }
 
-fn covers(record: &EngineRecord, (h, w): (usize, usize), max_batch: usize) -> bool {
-    let (Ok(h), Ok(w), Ok(max)) = (i64::try_from(h), i64::try_from(w), i64::try_from(max_batch))
-    else {
+/// Whether a profile of `record` has the same three shapes as `wanted`, a smallest batch of 1 and
+/// `max_batch` as its largest (`covers` of `engine_key.py`). A range engine does not cover a fixed
+/// shape inside its range, nor a fixed engine a range: the request names the profile it was built by.
+#[must_use]
+pub fn covers(record: &EngineRecord, wanted: &ShapeRange, max_batch: usize) -> bool {
+    let Ok(max) = i64::try_from(max_batch) else {
         return false;
     };
     record
         .profiles
         .iter()
-        .any(|p| p.shape == (h, w) && p.min <= 1 && p.max == max)
+        .any(|p| p.shapes == *wanted && p.min <= 1 && p.max == max)
 }
 
 /// The record of `folder` when its engine may serve `expected`.
@@ -394,12 +399,12 @@ fn covers(record: &EngineRecord, (h, w): (usize, usize), max_batch: usize) -> bo
 pub fn check_engine(folder: &Path, expected: &Expected) -> Result<EngineRecord, Refusal> {
     let record = check_files(folder)?;
     stale_fields(&record, expected)?;
-    for &(h, w) in &expected.shapes {
-        if !covers(&record, (h, w), expected.max_batch) {
+    for wanted in &expected.profiles {
+        if !covers(&record, wanted, expected.max_batch) {
             return Err(Refusal::new(
                 Status::Stale,
                 "profiles",
-                &format!("{h}x{w} batch 1..={}", expected.max_batch),
+                &format!("{wanted} batch 1..={}", expected.max_batch),
                 &profiles_text(&record),
             ));
         }

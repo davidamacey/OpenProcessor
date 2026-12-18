@@ -3,8 +3,10 @@
 //! (`export/trt/build_engines.py --needed`), and `op-frame-engine engines check` the status of each.
 //! One source of truth: the build never re-derives the families, shapes or batch sizes.
 //!
-//! A request line is the JSON object `{"model", "version", "family", "precision", "shapes",
-//! "max_batch", "opt_batch"}`, written as Python's `json.dumps` writes it (the accepted lines of
+//! A request line is the JSON object `{"model", "version", "family", "precision", "profiles",
+//! "max_batch", "opt_batch"}`, each profile `{"min": [h, w], "opt": [h, w], "max": [h, w]}` (a fixed
+//! shape is the range with the three equal; the OCR networks ask for one true range each, plan 29
+//! section 3.2), written as Python's `json.dumps` writes it (the accepted lines of
 //! `tests/golden/engines_needed_cases.json` are this writer's output, byte for byte). `auto`
 //! precision asks for an FP16 and an FP32 engine, so the engine of either resolution is built
 //! whatever card the build runs on; a named precision asks for its engine only (one precision per
@@ -20,8 +22,9 @@ use gpu_nn::net::fp16::Precision;
 use yolors::arch::Task;
 
 use super::device::host_of;
-use super::embed::{self, Rows};
+use super::embed::{self, Rows, Serving};
 use super::engine_dir::{CurrentEngine, verdict};
+use super::engine_json::{ShapeRange, fixed_profiles};
 use super::{SERVED, TrtHost, expected_of, precision_name};
 use crate::engine::native::default_ocr_shapes;
 use crate::models::config::{NativeSettings, PrecisionChoice};
@@ -42,8 +45,8 @@ pub struct Needed {
     pub family: Family,
     /// The engine's precision.
     pub precision: Precision,
-    /// Every input shape served, `(height, width)`.
-    pub shapes: Vec<(usize, usize)>,
+    /// Every optimisation profile of the engine: a range of input shapes `(height, width)`.
+    pub profiles: Vec<ShapeRange>,
     /// The largest batch.
     pub max_batch: usize,
     /// The batch the tactics are tuned for: the largest preferred size, else the largest.
@@ -56,18 +59,26 @@ impl Needed {
     /// The request line.
     #[must_use]
     pub fn line(&self) -> String {
-        let shapes: Vec<String> = self
-            .shapes
+        let pair = |(h, w): (usize, usize)| format!("[{h}, {w}]");
+        let profiles: Vec<String> = self
+            .profiles
             .iter()
-            .map(|(h, w)| format!("[{h}, {w}]"))
+            .map(|p| {
+                format!(
+                    "{{\"min\": {}, \"opt\": {}, \"max\": {}}}",
+                    pair(p.min),
+                    pair(p.opt),
+                    pair(p.max)
+                )
+            })
             .collect();
         format!(
-            "{{\"model\": \"{}\", \"version\": {}, \"family\": \"{}\", \"precision\": \"{}\", \"shapes\": [{}], \"max_batch\": {}, \"opt_batch\": {}}}",
+            "{{\"model\": \"{}\", \"version\": {}, \"family\": \"{}\", \"precision\": \"{}\", \"profiles\": [{}], \"max_batch\": {}, \"opt_batch\": {}}}",
             self.model,
             self.version,
             self.family.name(),
             precision_name(self.precision),
-            shapes.join(", "),
+            profiles.join(", "),
             self.max_batch,
             self.opt_batch
         )
@@ -95,14 +106,14 @@ fn architecture(dir: &Path) -> Result<String, String> {
         .ok_or_else(|| format!("{} names no architecture", path.display()))
 }
 
-/// What the TensorRT executor serves of a model: its input shapes, the setting that chooses the
+/// What the TensorRT executor serves of a model: its profiles, the setting that chooses the
 /// precisions of its engines and, for the one-network families, what its rows are.
-type Served = (Vec<(usize, usize)>, PrecisionChoice, Option<Rows>);
+type Served = (Vec<ShapeRange>, PrecisionChoice, Option<Rows>);
 
-/// The input shapes `family`'s model (`manifest` its `model.json` text, `architecture` its
-/// `architecture`, `config` its serving config) is served at, one profile each, and the precision
-/// setting that chooses its engines: photos and video share the detectors' shape set, the
-/// recogniser serves its one. The encoders and the OCR networks take the precision of their own
+/// The profiles `family`'s model (`manifest` its `model.json` text, `architecture` its
+/// `architecture`, `config` its serving config) is served by, and the precision setting that
+/// chooses its engines: one fixed profile per input shape (photos and video share the detectors'
+/// shape set, the face recogniser serves its one), one range for each OCR network. The encoders and the OCR networks take the precision of their own
 /// settings, as the detectors and the face networks do. `None` for a model the executor builds no
 /// engine of (a text tower).
 fn served_shapes(
@@ -120,7 +131,7 @@ fn served_shapes(
                 return Ok(None);
             }
             Ok(Some((
-                detector_shapes(own, true),
+                fixed_profiles(&detector_shapes(own, true)),
                 settings.yolo_precision,
                 None,
             )))
@@ -132,7 +143,7 @@ fn served_shapes(
             let own = manifest_hw(&m).map_err(|e| e.to_string())?;
             let detector = m.architecture == "scrfd";
             Ok(Some((
-                detector_shapes(own, detector),
+                fixed_profiles(&detector_shapes(own, detector)),
                 settings.faces_precision,
                 None,
             )))
@@ -147,7 +158,7 @@ fn served_shapes(
                 .ok_or_else(|| format!("{} has no rows precision setting", family.name()))?;
             Ok(
                 embed::serving(family, architecture, config, &default_ocr_shapes())?
-                    .map(|(kind, shapes)| (shapes, choice, Some(kind))),
+                    .map(|Serving { kind, profiles, .. }| (profiles, choice, Some(kind))),
             )
         }
     }
@@ -184,7 +195,7 @@ pub fn needed_for(
     }
     let text =
         fs::read_to_string(version_dir.join("model.json")).map_err(|e| format!("{name}: {e}"))?;
-    let Some((shapes, setting, kind)) =
+    let Some((profiles, setting, kind)) =
         served_shapes(family, (&architecture, &text), &config, settings)
             .map_err(|e| format!("{name}: {e}"))?
     else {
@@ -205,7 +216,7 @@ pub fn needed_for(
             version,
             family,
             precision,
-            shapes: shapes.clone(),
+            profiles: profiles.clone(),
             max_batch,
             opt_batch,
             dir: version_dir.clone(),
@@ -346,7 +357,7 @@ pub fn check_line(needed: &Needed, host: Result<&TrtHost, String>) -> (String, b
     let found: Result<CurrentEngine, (String, String)> = host
         .map_err(|why| ("missing".to_owned(), why))
         .and_then(|host| {
-            expected_of(host, &needed.model, &at, needed.precision, &needed.shapes)
+            expected_of(host, &needed.model, &at, needed.precision, &needed.profiles)
                 .map_err(|why| ("missing".to_owned(), why))
         })
         .and_then(|expected| {

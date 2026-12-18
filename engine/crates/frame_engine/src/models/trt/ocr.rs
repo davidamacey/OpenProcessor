@@ -11,7 +11,10 @@
 //! these sessions run only under an explicit `tensorrt` for `ocr`.
 
 use ppocr_rs::buckets::Shape;
+use ppocr_rs::graph::{MAX_SIDE, MAX_WIDTH, MIN_SIDE, MIN_WIDTH};
 use ppocr_rs::spec::REC_HEIGHT;
+
+use super::engine_json::ShapeRange;
 
 use crate::models::rows::{OcrDetForward, OcrRecForward, RowsRun};
 
@@ -26,6 +29,32 @@ pub fn shapes(detector: bool, buckets: &[Shape]) -> Vec<(usize, usize)> {
             _ => None,
         })
         .collect()
+}
+
+/// The shape the detector's kernels are tuned for: a 4032 x 3024 photo after `det_size`, the
+/// plurality of the warm photos (plan 29 section 3.2).
+const DET_OPT: (usize, usize) = (736, 992);
+/// The width the recogniser's kernels are tuned for: the narrowest batch of the text path.
+const REC_OPT_WIDTH: usize = 320;
+
+/// The one range profile of the detector (`detector`) or the recogniser: every shape the `rust`
+/// executor accepts (the bounds of [`ppocr_rs::graph`]). The detector's sides must also be
+/// multiples of 32, which a profile cannot say: that is the session's check.
+#[must_use]
+pub fn range(detector: bool) -> ShapeRange {
+    if detector {
+        ShapeRange {
+            min: (MIN_SIDE, MIN_SIDE),
+            opt: DET_OPT,
+            max: (MAX_SIDE, MAX_SIDE),
+        }
+    } else {
+        ShapeRange {
+            min: (REC_HEIGHT, MIN_WIDTH),
+            opt: (REC_HEIGHT, REC_OPT_WIDTH),
+            max: (REC_HEIGHT, MAX_WIDTH),
+        }
+    }
 }
 
 /// The detector's forward pass over an engine's rows.
