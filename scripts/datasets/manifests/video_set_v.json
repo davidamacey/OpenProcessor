@@ -6815,6 +6815,184 @@
     },
     {
       "also_licences": [],
+      "author": "(CC) Blender Foundation | durian.blender.org",
+      "derive": {
+        "args": [
+          "-hide_banner",
+          "-nostdin",
+          "-y",
+          "-loglevel",
+          "error",
+          "-ss",
+          "60",
+          "-t",
+          "60",
+          "-i",
+          "$ROOT/films/Sintel.2010.1080p.mkv",
+          "-map",
+          "0:v:0",
+          "-map",
+          "0:a:0?",
+          "-vf",
+          "scale=1920:1080:force_original_aspect_ratio=decrease:force_divisible_by=2,pad=1920:1080:(ow-iw)/2:(oh-ih)/2,fps=30",
+          "-c:v",
+          "libx264",
+          "-preset",
+          "medium",
+          "-crf",
+          "23",
+          "-pix_fmt",
+          "yuv420p",
+          "-profile:v",
+          "main",
+          "-bf",
+          "0",
+          "-g",
+          "60",
+          "-keyint_min",
+          "60",
+          "-sc_threshold",
+          "0",
+          "-x264-params",
+          "open-gop=0",
+          "-c:a",
+          "aac",
+          "-b:a",
+          "128k",
+          "-ac",
+          "2",
+          "-movflags",
+          "+faststart",
+          "-threads",
+          "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
+          "$ROOT/derived/burn/dashcam_h264.mp4"
+        ],
+        "op": "dashcam_h264"
+      },
+      "derived_from": [
+        "sintel_1080p"
+      ],
+      "facts": {
+        "audio_codec": "aac",
+        "audio_rate": 48000,
+        "codec_tag": "avc1",
+        "container": "mov,mp4,m4a,3gp,3g2,mj2",
+        "duration_s": 60.0,
+        "fps": 30.0,
+        "height": 1080,
+        "pix_fmt": "yuv420p",
+        "profile": "Main",
+        "transfer": "unknown",
+        "video_codec": "h264",
+        "width": 1920
+      },
+      "id": "d_dashcam_h264",
+      "kind": "derived",
+      "licence": "CC-BY-3.0",
+      "licence_basis": "page",
+      "licence_text": "CC-BY-3.0",
+      "path": "derived/burn/dashcam_h264.mp4",
+      "sha256": "e465719e80129ce8ffaf8be4a450b0d9a078126b651bc37e6a1fe0a598638b80",
+      "size": 17300525,
+      "source_id": "sintel",
+      "source_url": "https://durian.blender.org/download/",
+      "time_offset_s": 60.0,
+      "truth_ok": true
+    },
+    {
+      "also_licences": [],
+      "author": "(CC) Blender Foundation | durian.blender.org",
+      "derive": {
+        "args": [
+          "-hide_banner",
+          "-nostdin",
+          "-y",
+          "-loglevel",
+          "error",
+          "-ss",
+          "0",
+          "-t",
+          "600",
+          "-i",
+          "$ROOT/films/Sintel.2010.1080p.mkv",
+          "-map",
+          "0:v:0",
+          "-map",
+          "0:a:0?",
+          "-vf",
+          "scale=1920:1080:force_original_aspect_ratio=decrease:force_divisible_by=2,pad=1920:1080:(ow-iw)/2:(oh-ih)/2,fps=30",
+          "-c:v",
+          "libx264",
+          "-preset",
+          "medium",
+          "-crf",
+          "23",
+          "-pix_fmt",
+          "yuv420p",
+          "-profile:v",
+          "main",
+          "-bf",
+          "0",
+          "-g",
+          "60",
+          "-keyint_min",
+          "60",
+          "-sc_threshold",
+          "0",
+          "-x264-params",
+          "open-gop=0",
+          "-c:a",
+          "aac",
+          "-b:a",
+          "128k",
+          "-ac",
+          "2",
+          "-movflags",
+          "+faststart",
+          "-threads",
+          "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
+          "$ROOT/derived/burn/dashcam_h264_long.mp4"
+        ],
+        "op": "dashcam_h264_long"
+      },
+      "derived_from": [
+        "sintel_1080p"
+      ],
+      "facts": {
+        "audio_codec": "aac",
+        "audio_rate": 48000,
+        "codec_tag": "avc1",
+        "container": "mov,mp4,m4a,3gp,3g2,mj2",
+        "duration_s": 600.0,
+        "fps": 30.0,
+        "height": 1080,
+        "pix_fmt": "yuv420p",
+        "profile": "Main",
+        "transfer": "unknown",
+        "video_codec": "h264",
+        "width": 1920
+      },
+      "id": "d_dashcam_h264_long",
+      "kind": "derived",
+      "licence": "CC-BY-3.0",
+      "licence_basis": "page",
+      "licence_text": "CC-BY-3.0",
+      "path": "derived/burn/dashcam_h264_long.mp4",
+      "sha256": "82c6dfdc40be902c82a01fd91cc79823b252485de43e238430d09240f59cdd0a",
+      "size": 266242312,
+      "source_id": "sintel",
+      "source_url": "https://durian.blender.org/download/",
+      "time_offset_s": 0.0,
+      "truth_ok": true
+    },
+    {
+      "also_licences": [],
       "author": "R-E-AL (talk | contribs | Gallery)\u00a0\u00a0(German Wikipedia)",
       "derive": {
         "args": [
@@ -6845,6 +7023,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/fps60/cv_10489479.mp4"
         ],
         "op": "fps60"
@@ -6910,6 +7091,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/fps60/cv_12633248.mp4"
         ],
         "op": "fps60"
@@ -6974,6 +7158,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/fps60/cv_16728476.mp4"
         ],
         "op": "fps60"
@@ -7038,6 +7225,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/fps60/cv_2910880.mp4"
         ],
         "op": "fps60"
@@ -7103,6 +7293,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/fps60/cv_2981967.mp4"
         ],
         "op": "fps60"
@@ -7168,6 +7361,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/fps60/cv_3106738.mp4"
         ],
         "op": "fps60"
@@ -7233,6 +7429,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/fps60/cv_37146281.mp4"
         ],
         "op": "fps60"
@@ -7295,6 +7494,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/fps60/cv_43846145.mp4"
         ],
         "op": "fps60"
@@ -7359,6 +7561,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/fps60/cv_7672113.mp4"
         ],
         "op": "fps60"
@@ -7423,6 +7628,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/fps60/cv_7910613.mp4"
         ],
         "op": "fps60"
@@ -7492,6 +7700,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_1003102.mp4"
         ],
         "op": "phone_h264"
@@ -7560,6 +7771,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_1003409.mp4"
         ],
         "op": "phone_h264"
@@ -7628,6 +7842,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_10291653.mp4"
         ],
         "op": "phone_h264"
@@ -7696,6 +7913,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_10344511.mp4"
         ],
         "op": "phone_h264"
@@ -7764,6 +7984,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_10489208.mp4"
         ],
         "op": "phone_h264"
@@ -7832,6 +8055,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_10489267.mp4"
         ],
         "op": "phone_h264"
@@ -7900,6 +8126,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_10489479.mp4"
         ],
         "op": "phone_h264"
@@ -7969,6 +8198,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_10779958.mp4"
         ],
         "op": "phone_h264"
@@ -8037,6 +8269,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_10794007.mp4"
         ],
         "op": "phone_h264"
@@ -8103,6 +8338,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_10794146.mp4"
         ],
         "op": "phone_h264"
@@ -8169,6 +8407,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_10794633.mp4"
         ],
         "op": "phone_h264"
@@ -8237,6 +8478,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_1084749.mp4"
         ],
         "op": "phone_h264"
@@ -8303,6 +8547,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_11024142.mp4"
         ],
         "op": "phone_h264"
@@ -8372,6 +8619,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_11024244.mp4"
         ],
         "op": "phone_h264"
@@ -8441,6 +8691,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_1156417.mp4"
         ],
         "op": "phone_h264"
@@ -8507,6 +8760,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_1156463.mp4"
         ],
         "op": "phone_h264"
@@ -8573,6 +8829,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_11676619.mp4"
         ],
         "op": "phone_h264"
@@ -8641,6 +8900,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_12106792.mp4"
         ],
         "op": "phone_h264"
@@ -8709,6 +8971,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_12107018.mp4"
         ],
         "op": "phone_h264"
@@ -8778,6 +9043,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_12107047.mp4"
         ],
         "op": "phone_h264"
@@ -8847,6 +9115,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_12107104.mp4"
         ],
         "op": "phone_h264"
@@ -8916,6 +9187,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_12107281.mp4"
         ],
         "op": "phone_h264"
@@ -8985,6 +9259,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_12107368.mp4"
         ],
         "op": "phone_h264"
@@ -9054,6 +9331,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_12107622.mp4"
         ],
         "op": "phone_h264"
@@ -9123,6 +9403,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_12107841.mp4"
         ],
         "op": "phone_h264"
@@ -9192,6 +9475,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_12107912.mp4"
         ],
         "op": "phone_h264"
@@ -9261,6 +9547,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_12108007.mp4"
         ],
         "op": "phone_h264"
@@ -9330,6 +9619,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_12633132.mp4"
         ],
         "op": "phone_h264"
@@ -9398,6 +9690,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_12633248.mp4"
         ],
         "op": "phone_h264"
@@ -9466,6 +9761,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_12634764.mp4"
         ],
         "op": "phone_h264"
@@ -9534,6 +9832,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_126659.mp4"
         ],
         "op": "phone_h264"
@@ -9603,6 +9904,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_126867.mp4"
         ],
         "op": "phone_h264"
@@ -9669,6 +9973,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_127348.mp4"
         ],
         "op": "phone_h264"
@@ -9738,6 +10045,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_127350.mp4"
         ],
         "op": "phone_h264"
@@ -9807,6 +10117,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_1275072.mp4"
         ],
         "op": "phone_h264"
@@ -9875,6 +10188,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_130353.mp4"
         ],
         "op": "phone_h264"
@@ -9942,6 +10258,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_13057571.mp4"
         ],
         "op": "phone_h264"
@@ -10010,6 +10329,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_1310297.mp4"
         ],
         "op": "phone_h264"
@@ -10078,6 +10400,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_13111634.mp4"
         ],
         "op": "phone_h264"
@@ -10146,6 +10471,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_1315697.mp4"
         ],
         "op": "phone_h264"
@@ -10213,6 +10541,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_1363658.mp4"
         ],
         "op": "phone_h264"
@@ -10280,6 +10611,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_14163882.mp4"
         ],
         "op": "phone_h264"
@@ -10346,6 +10680,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_14760491.mp4"
         ],
         "op": "phone_h264"
@@ -10414,6 +10751,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_1656758.mp4"
         ],
         "op": "phone_h264"
@@ -10483,6 +10823,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_16728476.mp4"
         ],
         "op": "phone_h264"
@@ -10551,6 +10894,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_1708329.mp4"
         ],
         "op": "phone_h264"
@@ -10619,6 +10965,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_17277625.mp4"
         ],
         "op": "phone_h264"
@@ -10687,6 +11036,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_1779710.mp4"
         ],
         "op": "phone_h264"
@@ -10754,6 +11106,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_18113389.mp4"
         ],
         "op": "phone_h264"
@@ -10822,6 +11177,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_18804134.mp4"
         ],
         "op": "phone_h264"
@@ -10890,6 +11248,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_18871538.mp4"
         ],
         "op": "phone_h264"
@@ -10958,6 +11319,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_19006510.mp4"
         ],
         "op": "phone_h264"
@@ -11026,6 +11390,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_19220124.mp4"
         ],
         "op": "phone_h264"
@@ -11094,6 +11461,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_19469734.mp4"
         ],
         "op": "phone_h264"
@@ -11162,6 +11532,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_19910347.mp4"
         ],
         "op": "phone_h264"
@@ -11230,6 +11603,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_2068254.mp4"
         ],
         "op": "phone_h264"
@@ -11299,6 +11675,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_22055291.mp4"
         ],
         "op": "phone_h264"
@@ -11367,6 +11746,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_23666797.mp4"
         ],
         "op": "phone_h264"
@@ -11436,6 +11818,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_24030471.mp4"
         ],
         "op": "phone_h264"
@@ -11504,6 +11889,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_24879583.mp4"
         ],
         "op": "phone_h264"
@@ -11573,6 +11961,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_24901165.mp4"
         ],
         "op": "phone_h264"
@@ -11639,6 +12030,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_24901296.mp4"
         ],
         "op": "phone_h264"
@@ -11705,6 +12099,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_25099034.mp4"
         ],
         "op": "phone_h264"
@@ -11773,6 +12170,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_2569957.mp4"
         ],
         "op": "phone_h264"
@@ -11841,6 +12241,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_2629911.mp4"
         ],
         "op": "phone_h264"
@@ -11910,6 +12313,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_26433234.mp4"
         ],
         "op": "phone_h264"
@@ -11978,6 +12384,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_26541467.mp4"
         ],
         "op": "phone_h264"
@@ -12046,6 +12455,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_2746368.mp4"
         ],
         "op": "phone_h264"
@@ -12112,6 +12524,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_28117706.mp4"
         ],
         "op": "phone_h264"
@@ -12180,6 +12595,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_2908955.mp4"
         ],
         "op": "phone_h264"
@@ -12246,6 +12664,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_2909038.mp4"
         ],
         "op": "phone_h264"
@@ -12312,6 +12733,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_2910880.mp4"
         ],
         "op": "phone_h264"
@@ -12381,6 +12805,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_2952801.mp4"
         ],
         "op": "phone_h264"
@@ -12450,6 +12877,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_2957142.mp4"
         ],
         "op": "phone_h264"
@@ -12518,6 +12948,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_2981967.mp4"
         ],
         "op": "phone_h264"
@@ -12587,6 +13020,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_30510217.mp4"
         ],
         "op": "phone_h264"
@@ -12653,6 +13089,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_3055238.mp4"
         ],
         "op": "phone_h264"
@@ -12722,6 +13161,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_3106738.mp4"
         ],
         "op": "phone_h264"
@@ -12791,6 +13233,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_3106759.mp4"
         ],
         "op": "phone_h264"
@@ -12860,6 +13305,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_31827279.mp4"
         ],
         "op": "phone_h264"
@@ -12928,6 +13376,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_31827280.mp4"
         ],
         "op": "phone_h264"
@@ -12996,6 +13447,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_3386025.mp4"
         ],
         "op": "phone_h264"
@@ -13065,6 +13519,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_3446258.mp4"
         ],
         "op": "phone_h264"
@@ -13134,6 +13591,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_3446288.mp4"
         ],
         "op": "phone_h264"
@@ -13203,6 +13663,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_3475768.mp4"
         ],
         "op": "phone_h264"
@@ -13270,6 +13733,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_3475943.mp4"
         ],
         "op": "phone_h264"
@@ -13337,6 +13803,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_3476023.mp4"
         ],
         "op": "phone_h264"
@@ -13404,6 +13873,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_3476034.mp4"
         ],
         "op": "phone_h264"
@@ -13471,6 +13943,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_34817380.mp4"
         ],
         "op": "phone_h264"
@@ -13539,6 +14014,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_35089619.mp4"
         ],
         "op": "phone_h264"
@@ -13607,6 +14085,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_35109478.mp4"
         ],
         "op": "phone_h264"
@@ -13675,6 +14156,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_3526123.mp4"
         ],
         "op": "phone_h264"
@@ -13743,6 +14227,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_3579834.mp4"
         ],
         "op": "phone_h264"
@@ -13812,6 +14299,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_37146281.mp4"
         ],
         "op": "phone_h264"
@@ -13878,6 +14368,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_37504477.mp4"
         ],
         "op": "phone_h264"
@@ -13946,6 +14439,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_3947141.mp4"
         ],
         "op": "phone_h264"
@@ -14015,6 +14511,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_3951399.mp4"
         ],
         "op": "phone_h264"
@@ -14084,6 +14583,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_3963056.mp4"
         ],
         "op": "phone_h264"
@@ -14153,6 +14655,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_3963148.mp4"
         ],
         "op": "phone_h264"
@@ -14222,6 +14727,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_3966616.mp4"
         ],
         "op": "phone_h264"
@@ -14291,6 +14799,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_4061981.mp4"
         ],
         "op": "phone_h264"
@@ -14360,6 +14871,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_41698997.mp4"
         ],
         "op": "phone_h264"
@@ -14429,6 +14943,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_4339208.mp4"
         ],
         "op": "phone_h264"
@@ -14498,6 +15015,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_4374889.mp4"
         ],
         "op": "phone_h264"
@@ -14565,6 +15085,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_4374933.mp4"
         ],
         "op": "phone_h264"
@@ -14632,6 +15155,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_4374959.mp4"
         ],
         "op": "phone_h264"
@@ -14701,6 +15227,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_43846145.mp4"
         ],
         "op": "phone_h264"
@@ -14769,6 +15298,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_45541777.mp4"
         ],
         "op": "phone_h264"
@@ -14838,6 +15370,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_46646305.mp4"
         ],
         "op": "phone_h264"
@@ -14907,6 +15442,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_48458258.mp4"
         ],
         "op": "phone_h264"
@@ -14974,6 +15512,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_489072.mp4"
         ],
         "op": "phone_h264"
@@ -15041,6 +15582,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_5011476.mp4"
         ],
         "op": "phone_h264"
@@ -15110,6 +15654,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_5018211.mp4"
         ],
         "op": "phone_h264"
@@ -15178,6 +15725,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_50307530.mp4"
         ],
         "op": "phone_h264"
@@ -15247,6 +15797,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_5154109.mp4"
         ],
         "op": "phone_h264"
@@ -15315,6 +15868,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_5158596.mp4"
         ],
         "op": "phone_h264"
@@ -15384,6 +15940,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_5492298.mp4"
         ],
         "op": "phone_h264"
@@ -15452,6 +16011,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_5641896.mp4"
         ],
         "op": "phone_h264"
@@ -15520,6 +16082,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_5848616.mp4"
         ],
         "op": "phone_h264"
@@ -15589,6 +16154,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_664250.mp4"
         ],
         "op": "phone_h264"
@@ -15658,6 +16226,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_6859010.mp4"
         ],
         "op": "phone_h264"
@@ -15725,6 +16296,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_694486.mp4"
         ],
         "op": "phone_h264"
@@ -15793,6 +16367,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_695853.mp4"
         ],
         "op": "phone_h264"
@@ -15861,6 +16438,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_700111.mp4"
         ],
         "op": "phone_h264"
@@ -15929,6 +16509,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_70944815.mp4"
         ],
         "op": "phone_h264"
@@ -15997,6 +16580,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_7228996.mp4"
         ],
         "op": "phone_h264"
@@ -16066,6 +16652,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_7231410.mp4"
         ],
         "op": "phone_h264"
@@ -16135,6 +16724,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_7276814.mp4"
         ],
         "op": "phone_h264"
@@ -16201,6 +16793,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_7534396.mp4"
         ],
         "op": "phone_h264"
@@ -16269,6 +16864,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_7637724.mp4"
         ],
         "op": "phone_h264"
@@ -16337,6 +16935,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_7671926.mp4"
         ],
         "op": "phone_h264"
@@ -16405,6 +17006,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_7671997.mp4"
         ],
         "op": "phone_h264"
@@ -16473,6 +17077,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_7672055.mp4"
         ],
         "op": "phone_h264"
@@ -16541,6 +17148,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_7672113.mp4"
         ],
         "op": "phone_h264"
@@ -16609,6 +17219,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_7672132.mp4"
         ],
         "op": "phone_h264"
@@ -16677,6 +17290,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_7672139.mp4"
         ],
         "op": "phone_h264"
@@ -16745,6 +17361,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_7784870.mp4"
         ],
         "op": "phone_h264"
@@ -16814,6 +17433,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_789339.mp4"
         ],
         "op": "phone_h264"
@@ -16882,6 +17504,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_7910613.mp4"
         ],
         "op": "phone_h264"
@@ -16951,6 +17576,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_8233003.mp4"
         ],
         "op": "phone_h264"
@@ -17018,6 +17646,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_837233.mp4"
         ],
         "op": "phone_h264"
@@ -17085,6 +17716,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_8533251.mp4"
         ],
         "op": "phone_h264"
@@ -17154,6 +17788,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_8559780.mp4"
         ],
         "op": "phone_h264"
@@ -17223,6 +17860,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_8669834.mp4"
         ],
         "op": "phone_h264"
@@ -17292,6 +17932,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_8670271.mp4"
         ],
         "op": "phone_h264"
@@ -17361,6 +18004,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_8701532.mp4"
         ],
         "op": "phone_h264"
@@ -17427,6 +18073,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_8812617.mp4"
         ],
         "op": "phone_h264"
@@ -17496,6 +18145,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_8812644.mp4"
         ],
         "op": "phone_h264"
@@ -17565,6 +18217,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_8813881.mp4"
         ],
         "op": "phone_h264"
@@ -17634,6 +18289,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_8900130.mp4"
         ],
         "op": "phone_h264"
@@ -17703,6 +18361,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_894242.mp4"
         ],
         "op": "phone_h264"
@@ -17769,6 +18430,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_9078811.mp4"
         ],
         "op": "phone_h264"
@@ -17838,6 +18502,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_9078963.mp4"
         ],
         "op": "phone_h264"
@@ -17907,6 +18574,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_9504648.mp4"
         ],
         "op": "phone_h264"
@@ -17973,6 +18643,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_9504710.mp4"
         ],
         "op": "phone_h264"
@@ -18039,6 +18712,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_9504743.mp4"
         ],
         "op": "phone_h264"
@@ -18105,6 +18781,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_9788597.mp4"
         ],
         "op": "phone_h264"
@@ -18173,6 +18852,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_h264/cv_9992274.mp4"
         ],
         "op": "phone_h264"
@@ -18248,6 +18930,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/hdr10/netflix_chimera.mp4"
         ],
         "op": "hdr10_excerpt"
@@ -18324,6 +19009,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/hdr10/netflix_meridian.mp4"
         ],
         "op": "hdr10_excerpt"
@@ -18397,6 +19085,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_hevc/cv_10291653.mov"
         ],
         "op": "phone_hevc"
@@ -18469,6 +19160,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_hevc/cv_10489208.mov"
         ],
         "op": "phone_hevc"
@@ -18541,6 +19235,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_hevc/cv_10794007.mov"
         ],
         "op": "phone_hevc"
@@ -18611,6 +19308,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_hevc/cv_10794146.mov"
         ],
         "op": "phone_hevc"
@@ -18681,6 +19381,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_hevc/cv_10794633.mov"
         ],
         "op": "phone_hevc"
@@ -18753,6 +19456,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_hevc/cv_1156417.mov"
         ],
         "op": "phone_hevc"
@@ -18823,6 +19529,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_hevc/cv_12106792.mov"
         ],
         "op": "phone_hevc"
@@ -18895,6 +19604,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_hevc/cv_12107368.mov"
         ],
         "op": "phone_hevc"
@@ -18968,6 +19680,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_hevc/cv_12107912.mov"
         ],
         "op": "phone_hevc"
@@ -19041,6 +19756,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_hevc/cv_12634764.mov"
         ],
         "op": "phone_hevc"
@@ -19113,6 +19831,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_hevc/cv_13057571.mov"
         ],
         "op": "phone_hevc"
@@ -19185,6 +19906,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_hevc/cv_1310297.mov"
         ],
         "op": "phone_hevc"
@@ -19257,6 +19981,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_hevc/cv_1363658.mov"
         ],
         "op": "phone_hevc"
@@ -19328,6 +20055,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_hevc/cv_17277625.mov"
         ],
         "op": "phone_hevc"
@@ -19400,6 +20130,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_hevc/cv_19006510.mov"
         ],
         "op": "phone_hevc"
@@ -19472,6 +20205,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_hevc/cv_19220124.mov"
         ],
         "op": "phone_hevc"
@@ -19544,6 +20280,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_hevc/cv_19469734.mov"
         ],
         "op": "phone_hevc"
@@ -19616,6 +20355,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_hevc/cv_22055291.mov"
         ],
         "op": "phone_hevc"
@@ -19688,6 +20430,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_hevc/cv_23666797.mov"
         ],
         "op": "phone_hevc"
@@ -19761,6 +20506,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_hevc/cv_24030471.mov"
         ],
         "op": "phone_hevc"
@@ -19833,6 +20581,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_hevc/cv_24879583.mov"
         ],
         "op": "phone_hevc"
@@ -19906,6 +20657,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_hevc/cv_24901296.mov"
         ],
         "op": "phone_hevc"
@@ -19976,6 +20730,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_hevc/cv_25099034.mov"
         ],
         "op": "phone_hevc"
@@ -20048,6 +20805,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_hevc/cv_2746368.mov"
         ],
         "op": "phone_hevc"
@@ -20118,6 +20878,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_hevc/cv_28117706.mov"
         ],
         "op": "phone_hevc"
@@ -20190,6 +20953,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_hevc/cv_2910880.mov"
         ],
         "op": "phone_hevc"
@@ -20263,6 +21029,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_hevc/cv_2952801.mov"
         ],
         "op": "phone_hevc"
@@ -20336,6 +21105,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_hevc/cv_3106759.mov"
         ],
         "op": "phone_hevc"
@@ -20409,6 +21181,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_hevc/cv_31827280.mov"
         ],
         "op": "phone_hevc"
@@ -20481,6 +21256,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_hevc/cv_3446258.mov"
         ],
         "op": "phone_hevc"
@@ -20554,6 +21332,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_hevc/cv_3476023.mov"
         ],
         "op": "phone_hevc"
@@ -20625,6 +21406,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_hevc/cv_34817380.mov"
         ],
         "op": "phone_hevc"
@@ -20697,6 +21481,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_hevc/cv_35109478.mov"
         ],
         "op": "phone_hevc"
@@ -20769,6 +21556,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_hevc/cv_3526123.mov"
         ],
         "op": "phone_hevc"
@@ -20841,6 +21631,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_hevc/cv_3579834.mov"
         ],
         "op": "phone_hevc"
@@ -20914,6 +21707,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_hevc/cv_37504477.mov"
         ],
         "op": "phone_hevc"
@@ -20986,6 +21782,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_hevc/cv_3966616.mov"
         ],
         "op": "phone_hevc"
@@ -21059,6 +21858,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_hevc/cv_4061981.mov"
         ],
         "op": "phone_hevc"
@@ -21132,6 +21934,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_hevc/cv_4339208.mov"
         ],
         "op": "phone_hevc"
@@ -21205,6 +22010,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_hevc/cv_4374889.mov"
         ],
         "op": "phone_hevc"
@@ -21276,6 +22084,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_hevc/cv_45541777.mov"
         ],
         "op": "phone_hevc"
@@ -21349,6 +22160,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_hevc/cv_46646305.mov"
         ],
         "op": "phone_hevc"
@@ -21422,6 +22236,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_hevc/cv_489072.mov"
         ],
         "op": "phone_hevc"
@@ -21493,6 +22310,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_hevc/cv_5492298.mov"
         ],
         "op": "phone_hevc"
@@ -21565,6 +22385,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_hevc/cv_5848616.mov"
         ],
         "op": "phone_hevc"
@@ -21638,6 +22461,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_hevc/cv_664250.mov"
         ],
         "op": "phone_hevc"
@@ -21711,6 +22537,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_hevc/cv_70944815.mov"
         ],
         "op": "phone_hevc"
@@ -21783,6 +22612,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_hevc/cv_7228996.mov"
         ],
         "op": "phone_hevc"
@@ -21856,6 +22688,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_hevc/cv_7534396.mov"
         ],
         "op": "phone_hevc"
@@ -21928,6 +22763,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_hevc/cv_7671926.mov"
         ],
         "op": "phone_hevc"
@@ -22000,6 +22838,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_hevc/cv_7671997.mov"
         ],
         "op": "phone_hevc"
@@ -22072,6 +22913,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_hevc/cv_7672055.mov"
         ],
         "op": "phone_hevc"
@@ -22144,6 +22988,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_hevc/cv_7672113.mov"
         ],
         "op": "phone_hevc"
@@ -22216,6 +23063,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_hevc/cv_7672132.mov"
         ],
         "op": "phone_hevc"
@@ -22288,6 +23138,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_hevc/cv_8233003.mov"
         ],
         "op": "phone_hevc"
@@ -22359,6 +23212,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_hevc/cv_8533251.mov"
         ],
         "op": "phone_hevc"
@@ -22432,6 +23288,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_hevc/cv_9078963.mov"
         ],
         "op": "phone_hevc"
@@ -22505,6 +23364,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_hevc/cv_9504648.mov"
         ],
         "op": "phone_hevc"
@@ -22575,6 +23437,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_hevc/cv_9504743.mov"
         ],
         "op": "phone_hevc"
@@ -22645,6 +23510,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/phone_hevc/cv_9788597.mov"
         ],
         "op": "phone_hevc"
@@ -22721,6 +23589,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/live_clip/cv_10489479.mov"
         ],
         "op": "live_clip"
@@ -22799,6 +23670,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/live_clip/cv_10794007.mov"
         ],
         "op": "live_clip"
@@ -22874,6 +23748,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/live_clip/cv_10794633.mov"
         ],
         "op": "live_clip"
@@ -22951,6 +23828,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/live_clip/cv_11024142.mov"
         ],
         "op": "live_clip"
@@ -23029,6 +23909,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/live_clip/cv_12107047.mov"
         ],
         "op": "live_clip"
@@ -23107,6 +23990,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/live_clip/cv_12107104.mov"
         ],
         "op": "live_clip"
@@ -23185,6 +24071,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/live_clip/cv_12107622.mov"
         ],
         "op": "live_clip"
@@ -23263,6 +24152,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/live_clip/cv_12107841.mov"
         ],
         "op": "live_clip"
@@ -23341,6 +24233,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/live_clip/cv_12107912.mov"
         ],
         "op": "live_clip"
@@ -23419,6 +24314,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/live_clip/cv_12108007.mov"
         ],
         "op": "live_clip"
@@ -23497,6 +24395,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/live_clip/cv_127348.mov"
         ],
         "op": "live_clip"
@@ -23575,6 +24476,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/live_clip/cv_13057571.mov"
         ],
         "op": "live_clip"
@@ -23652,6 +24556,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/live_clip/cv_13111634.mov"
         ],
         "op": "live_clip"
@@ -23729,6 +24636,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/live_clip/cv_1315697.mov"
         ],
         "op": "live_clip"
@@ -23805,6 +24715,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/live_clip/cv_1656758.mov"
         ],
         "op": "live_clip"
@@ -23883,6 +24796,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/live_clip/cv_19006510.mov"
         ],
         "op": "live_clip"
@@ -23960,6 +24876,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/live_clip/cv_19220124.mov"
         ],
         "op": "live_clip"
@@ -24037,6 +24956,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/live_clip/cv_19469734.mov"
         ],
         "op": "live_clip"
@@ -24114,6 +25036,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/live_clip/cv_25099034.mov"
         ],
         "op": "live_clip"
@@ -24191,6 +25116,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/live_clip/cv_26541467.mov"
         ],
         "op": "live_clip"
@@ -24268,6 +25196,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/live_clip/cv_3386025.mov"
         ],
         "op": "live_clip"
@@ -24346,6 +25277,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/live_clip/cv_3446288.mov"
         ],
         "op": "live_clip"
@@ -24424,6 +25358,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/live_clip/cv_3475768.mov"
         ],
         "op": "live_clip"
@@ -24500,6 +25437,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/live_clip/cv_3475943.mov"
         ],
         "op": "live_clip"
@@ -24576,6 +25516,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/live_clip/cv_34817380.mov"
         ],
         "op": "live_clip"
@@ -24653,6 +25596,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/live_clip/cv_3963056.mov"
         ],
         "op": "live_clip"
@@ -24731,6 +25677,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/live_clip/cv_4374889.mov"
         ],
         "op": "live_clip"
@@ -24807,6 +25756,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/live_clip/cv_4374933.mov"
         ],
         "op": "live_clip"
@@ -24883,6 +25835,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/live_clip/cv_4374959.mov"
         ],
         "op": "live_clip"
@@ -24961,6 +25916,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/live_clip/cv_48458258.mov"
         ],
         "op": "live_clip"
@@ -25037,6 +25995,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/live_clip/cv_5158596.mov"
         ],
         "op": "live_clip"
@@ -25115,6 +26076,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/live_clip/cv_694486.mov"
         ],
         "op": "live_clip"
@@ -25192,6 +26156,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/live_clip/cv_695853.mov"
         ],
         "op": "live_clip"
@@ -25269,6 +26236,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/live_clip/cv_7228996.mov"
         ],
         "op": "live_clip"
@@ -25347,6 +26317,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/live_clip/cv_7672055.mov"
         ],
         "op": "live_clip"
@@ -25424,6 +26397,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/live_clip/cv_837233.mov"
         ],
         "op": "live_clip"
@@ -25500,6 +26476,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/live_clip/cv_8701532.mov"
         ],
         "op": "live_clip"
@@ -25575,6 +26554,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/live_clip/cv_8812617.mov"
         ],
         "op": "live_clip"
@@ -25653,6 +26635,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/live_clip/cv_894242.mov"
         ],
         "op": "live_clip"
@@ -25728,6 +26713,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/live_clip/cv_9504648.mov"
         ],
         "op": "live_clip"
@@ -25799,6 +26787,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/motion_clip/cv_10489208.mp4"
         ],
         "op": "motion_clip"
@@ -25872,6 +26863,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/motion_clip/cv_10489267.mp4"
         ],
         "op": "motion_clip"
@@ -25945,6 +26939,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/motion_clip/cv_1084749.mp4"
         ],
         "op": "motion_clip"
@@ -26016,6 +27013,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/motion_clip/cv_12107018.mp4"
         ],
         "op": "motion_clip"
@@ -26090,6 +27090,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/motion_clip/cv_12107912.mp4"
         ],
         "op": "motion_clip"
@@ -26164,6 +27167,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/motion_clip/cv_12633132.mp4"
         ],
         "op": "motion_clip"
@@ -26237,6 +27243,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/motion_clip/cv_12634764.mp4"
         ],
         "op": "motion_clip"
@@ -26310,6 +27319,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/motion_clip/cv_126659.mp4"
         ],
         "op": "motion_clip"
@@ -26384,6 +27396,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/motion_clip/cv_1310297.mp4"
         ],
         "op": "motion_clip"
@@ -26457,6 +27472,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/motion_clip/cv_19006510.mp4"
         ],
         "op": "motion_clip"
@@ -26530,6 +27548,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/motion_clip/cv_26541467.mp4"
         ],
         "op": "motion_clip"
@@ -26603,6 +27624,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/motion_clip/cv_28117706.mp4"
         ],
         "op": "motion_clip"
@@ -26676,6 +27700,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/motion_clip/cv_2981967.mp4"
         ],
         "op": "motion_clip"
@@ -26750,6 +27777,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/motion_clip/cv_31827279.mp4"
         ],
         "op": "motion_clip"
@@ -26823,6 +27853,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/motion_clip/cv_3446288.mp4"
         ],
         "op": "motion_clip"
@@ -26897,6 +27930,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/motion_clip/cv_34817380.mp4"
         ],
         "op": "motion_clip"
@@ -26970,6 +28006,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/motion_clip/cv_3966616.mp4"
         ],
         "op": "motion_clip"
@@ -27044,6 +28083,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/motion_clip/cv_4061981.mp4"
         ],
         "op": "motion_clip"
@@ -27118,6 +28160,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/motion_clip/cv_4374959.mp4"
         ],
         "op": "motion_clip"
@@ -27192,6 +28237,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/motion_clip/cv_43846145.mp4"
         ],
         "op": "motion_clip"
@@ -27265,6 +28313,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/motion_clip/cv_5492298.mp4"
         ],
         "op": "motion_clip"
@@ -27338,6 +28389,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/motion_clip/cv_7671926.mp4"
         ],
         "op": "motion_clip"
@@ -27411,6 +28465,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/motion_clip/cv_7672113.mp4"
         ],
         "op": "motion_clip"
@@ -27484,6 +28541,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/motion_clip/cv_7672139.mp4"
         ],
         "op": "motion_clip"
@@ -27557,6 +28617,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/motion_clip/cv_7784870.mp4"
         ],
         "op": "motion_clip"
@@ -27631,6 +28694,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/motion_clip/cv_789339.mp4"
         ],
         "op": "motion_clip"
@@ -27704,6 +28770,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/motion_clip/cv_8669834.mp4"
         ],
         "op": "motion_clip"
@@ -27778,6 +28847,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/motion_clip/cv_8812617.mp4"
         ],
         "op": "motion_clip"
@@ -27852,6 +28924,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/motion_clip/cv_8812644.mp4"
         ],
         "op": "motion_clip"
@@ -27926,6 +29001,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/motion_clip/cv_9504648.mp4"
         ],
         "op": "motion_clip"
@@ -28048,6 +29126,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/mov_text/sintel_00.mp4"
         ],
         "op": "mov_text"
@@ -28159,6 +29240,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/mov_text/sintel_01.mp4"
         ],
         "op": "mov_text"
@@ -28260,6 +29344,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/mov_text/sintel_02.mp4"
         ],
         "op": "mov_text"
@@ -28356,6 +29443,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/mov_text/sintel_03.mp4"
         ],
         "op": "mov_text"
@@ -28452,6 +29542,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/mov_text/sintel_04.mp4"
         ],
         "op": "mov_text"
@@ -28548,6 +29641,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/mov_text/sintel_05.mp4"
         ],
         "op": "mov_text"
@@ -28654,6 +29750,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/mov_text/tos_00.mp4"
         ],
         "op": "mov_text"
@@ -28754,6 +29853,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/mov_text/tos_01.mp4"
         ],
         "op": "mov_text"
@@ -28879,6 +29981,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/mov_text/tos_02.mp4"
         ],
         "op": "mov_text"
@@ -29009,6 +30114,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/mov_text/tos_03.mp4"
         ],
         "op": "mov_text"
@@ -29129,6 +30237,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/mov_text/tos_04.mp4"
         ],
         "op": "mov_text"
@@ -29249,6 +30360,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/mov_text/tos_05.mp4"
         ],
         "op": "mov_text"
@@ -29369,6 +30483,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/mov_text/tos_06.mp4"
         ],
         "op": "mov_text"
@@ -29499,6 +30616,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/mov_text/tos_07.mp4"
         ],
         "op": "mov_text"
@@ -29639,6 +30759,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/mov_text/tos_08.mp4"
         ],
         "op": "mov_text"
@@ -29774,6 +30897,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/mov_text/tos_09.mp4"
         ],
         "op": "mov_text"
@@ -29884,6 +31010,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/mov_text/tos_10.mp4"
         ],
         "op": "mov_text"
@@ -29989,6 +31118,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/mov_text/tos_11.mp4"
         ],
         "op": "mov_text"
@@ -30099,6 +31231,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/mov_text/tos_12.mp4"
         ],
         "op": "mov_text"
@@ -30199,6 +31334,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/mov_text/tos_13.mp4"
         ],
         "op": "mov_text"
@@ -30235,6 +31373,89 @@
     },
     {
       "also_licences": [],
+      "author": "(CC) Blender Foundation | durian.blender.org",
+      "derive": {
+        "args": [
+          "-hide_banner",
+          "-nostdin",
+          "-y",
+          "-loglevel",
+          "error",
+          "-ss",
+          "120",
+          "-t",
+          "20",
+          "-i",
+          "$ROOT/films/Sintel.2010.1080p.mkv",
+          "-map",
+          "0:v:0",
+          "-map",
+          "0:a:0?",
+          "-vf",
+          "scale=1280:-2,fps=30",
+          "-c:v",
+          "libx264",
+          "-preset",
+          "medium",
+          "-crf",
+          "23",
+          "-pix_fmt",
+          "yuv420p",
+          "-bf",
+          "3",
+          "-g",
+          "60",
+          "-x264-params",
+          "open-gop=1",
+          "-c:a",
+          "aac",
+          "-b:a",
+          "128k",
+          "-ac",
+          "2",
+          "-movflags",
+          "+faststart",
+          "-threads",
+          "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
+          "$ROOT/derived/burn/open_gop_h264.mp4"
+        ],
+        "op": "open_gop_h264"
+      },
+      "derived_from": [
+        "sintel_1080p"
+      ],
+      "facts": {
+        "audio_codec": "aac",
+        "audio_rate": 48000,
+        "codec_tag": "avc1",
+        "container": "mov,mp4,m4a,3gp,3g2,mj2",
+        "duration_s": 20.0,
+        "fps": 30.0,
+        "height": 546,
+        "pix_fmt": "yuv420p",
+        "profile": "High",
+        "transfer": "unknown",
+        "video_codec": "h264",
+        "width": 1280
+      },
+      "id": "d_open_gop_h264",
+      "kind": "derived",
+      "licence": "CC-BY-3.0",
+      "licence_basis": "page",
+      "licence_text": "CC-BY-3.0",
+      "path": "derived/burn/open_gop_h264.mp4",
+      "sha256": "c5b454e3b6c7265471c70135df99eefa9f38ed7d79b64688c5bbe8ceafb9489b",
+      "size": 2684587,
+      "source_id": "sintel",
+      "source_url": "https://durian.blender.org/download/",
+      "time_offset_s": 120.0,
+      "truth_ok": true
+    },
+    {
+      "also_licences": [],
       "author": "Prskavka",
       "derive": {
         "args": [
@@ -30249,6 +31470,9 @@
           "$ROOT/derived/phone_h264/cv_1003409.mp4",
           "-c",
           "copy",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/rot90/cv_1003409.mp4"
         ],
         "op": "rot90"
@@ -30299,6 +31523,9 @@
           "$ROOT/derived/phone_h264/cv_10291653.mp4",
           "-c",
           "copy",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/rot90/cv_10291653.mp4"
         ],
         "op": "rot90"
@@ -30349,6 +31576,9 @@
           "$ROOT/derived/phone_h264/cv_10489267.mp4",
           "-c",
           "copy",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/rot90/cv_10489267.mp4"
         ],
         "op": "rot90"
@@ -30399,6 +31629,9 @@
           "$ROOT/derived/phone_h264/cv_13057571.mp4",
           "-c",
           "copy",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/rot90/cv_13057571.mp4"
         ],
         "op": "rot90"
@@ -30449,6 +31682,9 @@
           "$ROOT/derived/phone_h264/cv_22055291.mp4",
           "-c",
           "copy",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/rot90/cv_22055291.mp4"
         ],
         "op": "rot90"
@@ -30499,6 +31735,9 @@
           "$ROOT/derived/phone_h264/cv_24030471.mp4",
           "-c",
           "copy",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/rot90/cv_24030471.mp4"
         ],
         "op": "rot90"
@@ -30549,6 +31788,9 @@
           "$ROOT/derived/phone_h264/cv_24901165.mp4",
           "-c",
           "copy",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/rot90/cv_24901165.mp4"
         ],
         "op": "rot90"
@@ -30597,6 +31839,9 @@
           "$ROOT/derived/phone_h264/cv_26541467.mp4",
           "-c",
           "copy",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/rot90/cv_26541467.mp4"
         ],
         "op": "rot90"
@@ -30647,6 +31892,9 @@
           "$ROOT/derived/phone_h264/cv_2952801.mp4",
           "-c",
           "copy",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/rot90/cv_2952801.mp4"
         ],
         "op": "rot90"
@@ -30698,6 +31946,9 @@
           "$ROOT/derived/phone_h264/cv_30510217.mp4",
           "-c",
           "copy",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/rot90/cv_30510217.mp4"
         ],
         "op": "rot90"
@@ -30746,6 +31997,9 @@
           "$ROOT/derived/phone_h264/cv_3106738.mp4",
           "-c",
           "copy",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/rot90/cv_3106738.mp4"
         ],
         "op": "rot90"
@@ -30797,6 +32051,9 @@
           "$ROOT/derived/phone_h264/cv_31827279.mp4",
           "-c",
           "copy",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/rot90/cv_31827279.mp4"
         ],
         "op": "rot90"
@@ -30847,6 +32104,9 @@
           "$ROOT/derived/phone_h264/cv_3475943.mp4",
           "-c",
           "copy",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/rot90/cv_3475943.mp4"
         ],
         "op": "rot90"
@@ -30896,6 +32156,9 @@
           "$ROOT/derived/phone_h264/cv_3579834.mp4",
           "-c",
           "copy",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/rot90/cv_3579834.mp4"
         ],
         "op": "rot90"
@@ -30947,6 +32210,9 @@
           "$ROOT/derived/phone_h264/cv_4374933.mp4",
           "-c",
           "copy",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/rot90/cv_4374933.mp4"
         ],
         "op": "rot90"
@@ -30996,6 +32262,9 @@
           "$ROOT/derived/phone_h264/cv_43846145.mp4",
           "-c",
           "copy",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/rot90/cv_43846145.mp4"
         ],
         "op": "rot90"
@@ -31046,6 +32315,9 @@
           "$ROOT/derived/phone_h264/cv_5154109.mp4",
           "-c",
           "copy",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/rot90/cv_5154109.mp4"
         ],
         "op": "rot90"
@@ -31096,6 +32368,9 @@
           "$ROOT/derived/phone_h264/cv_6859010.mp4",
           "-c",
           "copy",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/rot90/cv_6859010.mp4"
         ],
         "op": "rot90"
@@ -31145,6 +32420,9 @@
           "$ROOT/derived/phone_h264/cv_700111.mp4",
           "-c",
           "copy",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/rot90/cv_700111.mp4"
         ],
         "op": "rot90"
@@ -31195,6 +32473,9 @@
           "$ROOT/derived/phone_h264/cv_9504710.mp4",
           "-c",
           "copy",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/rot90/cv_9504710.mp4"
         ],
         "op": "rot90"
@@ -31310,6 +32591,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/sidecar/sintel_00.mp4"
         ],
         "op": "sidecar_video"
@@ -31482,6 +32766,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/sidecar/sintel_01.mp4"
         ],
         "op": "sidecar_video"
@@ -31629,6 +32916,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/sidecar/sintel_02.mp4"
         ],
         "op": "sidecar_video"
@@ -31751,6 +33041,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/sidecar/sintel_03.mp4"
         ],
         "op": "sidecar_video"
@@ -31878,6 +33171,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/sidecar/sintel_04.mp4"
         ],
         "op": "sidecar_video"
@@ -32045,6 +33341,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/sidecar/tos_00.mp4"
         ],
         "op": "sidecar_video"
@@ -32226,6 +33525,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/sidecar/tos_01.mp4"
         ],
         "op": "sidecar_video"
@@ -32367,6 +33669,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/sidecar/tos_02.mp4"
         ],
         "op": "sidecar_video"
@@ -32483,6 +33788,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/sidecar/tos_03.mp4"
         ],
         "op": "sidecar_video"
@@ -32629,6 +33937,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/sidecar/tos_04.mp4"
         ],
         "op": "sidecar_video"
@@ -32815,6 +34126,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/sidecar/tos_05.mp4"
         ],
         "op": "sidecar_video"
@@ -32976,6 +34290,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/sidecar/tos_06.mp4"
         ],
         "op": "sidecar_video"
@@ -33112,6 +34429,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/sidecar/tos_07.mp4"
         ],
         "op": "sidecar_video"
@@ -33258,6 +34578,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/sidecar/tos_08.mp4"
         ],
         "op": "sidecar_video"
@@ -33424,6 +34747,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/sidecar/tos_09.mp4"
         ],
         "op": "sidecar_video"
@@ -33625,6 +34951,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/sidecar/tos_10.mp4"
         ],
         "op": "sidecar_video"
@@ -33826,6 +35155,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/sidecar/tos_11.mp4"
         ],
         "op": "sidecar_video"
@@ -33997,6 +35329,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/sidecar/tos_12.mp4"
         ],
         "op": "sidecar_video"
@@ -34133,6 +35468,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/sidecar/tos_13.mp4"
         ],
         "op": "sidecar_video"
@@ -34259,6 +35597,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/sidecar/tos_14.mp4"
         ],
         "op": "sidecar_video"
@@ -34375,6 +35716,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/speech/cv_1003102__ls_1089-134691-0008.mp4"
         ],
         "op": "speech"
@@ -34452,6 +35796,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/speech/cv_1003409__ls_1221-135767-0011.mp4"
         ],
         "op": "speech"
@@ -34529,6 +35876,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/speech/cv_126659__ls_1221-135767-0016.mp4"
         ],
         "op": "speech"
@@ -34607,6 +35957,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/speech/cv_127348__ls_1320-122617-0016.mp4"
         ],
         "op": "speech"
@@ -34685,6 +36038,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/speech/cv_127350__ls_1580-141083-0006.mp4"
         ],
         "op": "speech"
@@ -34763,6 +36119,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/speech/cv_1275072__ls_1580-141084-0023.mp4"
         ],
         "op": "speech"
@@ -34840,6 +36199,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/speech/cv_130353__ls_2094-142345-0057.mp4"
         ],
         "op": "speech"
@@ -34918,6 +36280,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/speech/cv_1363658__ls_2300-131720-0018.mp4"
         ],
         "op": "speech"
@@ -34996,6 +36361,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/speech/cv_1708329__ls_2300-131720-0022.mp4"
         ],
         "op": "speech"
@@ -35073,6 +36441,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/speech/cv_19006510__ls_3570-5694-0009.mp4"
         ],
         "op": "speech"
@@ -35150,6 +36521,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/speech/cv_19220124__ls_3575-170457-0026.mp4"
         ],
         "op": "speech"
@@ -35227,6 +36601,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/speech/cv_22055291__ls_3575-170457-0043.mp4"
         ],
         "op": "speech"
@@ -35304,6 +36681,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/speech/cv_24030471__ls_3729-6852-0001.mp4"
         ],
         "op": "speech"
@@ -35381,6 +36761,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/speech/cv_25099034__ls_3729-6852-0005.mp4"
         ],
         "op": "speech"
@@ -35458,6 +36841,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/speech/cv_26433234__ls_3729-6852-0032.mp4"
         ],
         "op": "speech"
@@ -35535,6 +36921,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/speech/cv_2908955__ls_3729-6852-0041.mp4"
         ],
         "op": "speech"
@@ -35612,6 +37001,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/speech/cv_3055238__ls_4077-13754-0005.mp4"
         ],
         "op": "speech"
@@ -35690,6 +37082,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/speech/cv_3106738__ls_4446-2271-0016.mp4"
         ],
         "op": "speech"
@@ -35768,6 +37163,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/speech/cv_3106759__ls_4507-16021-0031.mp4"
         ],
         "op": "speech"
@@ -35846,6 +37244,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/speech/cv_3475768__ls_4970-29095-0033.mp4"
         ],
         "op": "speech"
@@ -35924,6 +37325,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/speech/cv_3475943__ls_5105-28233-0009.mp4"
         ],
         "op": "speech"
@@ -36002,6 +37406,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/speech/cv_3476023__ls_5105-28240-0006.mp4"
         ],
         "op": "speech"
@@ -36080,6 +37487,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/speech/cv_3476034__ls_5639-40744-0028.mp4"
         ],
         "op": "speech"
@@ -36158,6 +37568,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/speech/cv_3526123__ls_5639-40744-0032.mp4"
         ],
         "op": "speech"
@@ -36235,6 +37648,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/speech/cv_3963056__ls_6930-81414-0004.mp4"
         ],
         "op": "speech"
@@ -36313,6 +37729,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/speech/cv_3963148__ls_7127-75946-0002.mp4"
         ],
         "op": "speech"
@@ -36391,6 +37810,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/speech/cv_4061981__ls_8224-274381-0005.mp4"
         ],
         "op": "speech"
@@ -36469,6 +37891,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/speech/cv_4374889__ls_8224-274384-0008.mp4"
         ],
         "op": "speech"
@@ -36547,6 +37972,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/speech/cv_4374933__ls_8455-210777-0001.mp4"
         ],
         "op": "speech"
@@ -36625,6 +38053,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/speech/cv_4374959__ls_908-157963-0015.mp4"
         ],
         "op": "speech"
@@ -36692,6 +38123,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/text/cv_126659.mp4"
         ],
         "op": "text_h264"
@@ -36764,6 +38198,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/text/cv_126867.mp4"
         ],
         "op": "text_h264"
@@ -36833,6 +38270,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/text/cv_1656758.mp4"
         ],
         "op": "text_h264"
@@ -36905,6 +38345,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/text/cv_16728476.mp4"
         ],
         "op": "text_h264"
@@ -36976,6 +38419,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/text/cv_17277625.mp4"
         ],
         "op": "text_h264"
@@ -37047,6 +38493,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/text/cv_18871538.mp4"
         ],
         "op": "text_h264"
@@ -37118,6 +38567,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/text/cv_19006510.mp4"
         ],
         "op": "text_h264"
@@ -37189,6 +38641,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/text/cv_2068254.mp4"
         ],
         "op": "text_h264"
@@ -37261,6 +38716,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/text/cv_24901165.mp4"
         ],
         "op": "text_h264"
@@ -37330,6 +38788,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/text/cv_24901296.mp4"
         ],
         "op": "text_h264"
@@ -37399,6 +38860,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/text/cv_2629911.mp4"
         ],
         "op": "text_h264"
@@ -37471,6 +38935,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/text/cv_2746368.mp4"
         ],
         "op": "text_h264"
@@ -37540,6 +39007,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/text/cv_30510217.mp4"
         ],
         "op": "text_h264"
@@ -37609,6 +39079,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/text/cv_3055238.mp4"
         ],
         "op": "text_h264"
@@ -37681,6 +39154,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/text/cv_3446288.mp4"
         ],
         "op": "text_h264"
@@ -37753,6 +39229,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/text/cv_3475943.mp4"
         ],
         "op": "text_h264"
@@ -37823,6 +39302,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/text/cv_37146281.mp4"
         ],
         "op": "text_h264"
@@ -37892,6 +39374,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/text/cv_5154109.mp4"
         ],
         "op": "text_h264"
@@ -37963,6 +39448,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/text/cv_5641896.mp4"
         ],
         "op": "text_h264"
@@ -38034,6 +39522,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/text/cv_695853.mp4"
         ],
         "op": "text_h264"
@@ -38105,6 +39596,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/text/cv_7228996.mp4"
         ],
         "op": "text_h264"
@@ -38177,6 +39671,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/text/cv_7231410.mp4"
         ],
         "op": "text_h264"
@@ -38249,6 +39746,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/text/cv_7637724.mp4"
         ],
         "op": "text_h264"
@@ -38320,6 +39820,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/text/cv_7672113.mp4"
         ],
         "op": "text_h264"
@@ -38391,6 +39894,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/text/cv_7672139.mp4"
         ],
         "op": "text_h264"
@@ -38462,6 +39968,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/text/cv_7910613.mp4"
         ],
         "op": "text_h264"
@@ -38534,6 +40043,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/text/cv_8701532.mp4"
         ],
         "op": "text_h264"
@@ -38603,6 +40115,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/text/cv_894242.mp4"
         ],
         "op": "text_h264"
@@ -38672,6 +40187,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/text/cv_9078963.mp4"
         ],
         "op": "text_h264"
@@ -38744,6 +40262,9 @@
           "+faststart",
           "-threads",
           "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
           "$ROOT/derived/text/cv_9992274.mp4"
         ],
         "op": "text_h264"
@@ -39494,6 +41015,76 @@
       "truth_ok": true
     },
     {
+      "also_licences": [],
+      "author": "(CC) Blender Foundation | durian.blender.org",
+      "derive": {
+        "args": [
+          "-hide_banner",
+          "-nostdin",
+          "-y",
+          "-loglevel",
+          "error",
+          "-ss",
+          "150",
+          "-t",
+          "20",
+          "-i",
+          "$ROOT/films/Sintel.2010.1080p.mkv",
+          "-map",
+          "0:v:0",
+          "-an",
+          "-vf",
+          "scale=1280:-2,fps=30,select='not(eq(mod(n,7),3))'",
+          "-c:v",
+          "libx264",
+          "-preset",
+          "medium",
+          "-crf",
+          "23",
+          "-pix_fmt",
+          "yuv420p",
+          "-fps_mode",
+          "passthrough",
+          "-movflags",
+          "+faststart",
+          "-threads",
+          "4",
+          "-map_chapters",
+          "-1",
+          "-dn",
+          "$ROOT/derived/burn/vfr_h264.mp4"
+        ],
+        "op": "vfr_h264"
+      },
+      "derived_from": [
+        "sintel_1080p"
+      ],
+      "facts": {
+        "codec_tag": "avc1",
+        "container": "mov,mp4,m4a,3gp,3g2,mj2",
+        "duration_s": 19.97,
+        "fps": 25.74,
+        "height": 546,
+        "pix_fmt": "yuv420p",
+        "profile": "High",
+        "transfer": "unknown",
+        "video_codec": "h264",
+        "width": 1280
+      },
+      "id": "d_vfr_h264",
+      "kind": "derived",
+      "licence": "CC-BY-3.0",
+      "licence_basis": "page",
+      "licence_text": "CC-BY-3.0",
+      "path": "derived/burn/vfr_h264.mp4",
+      "sha256": "256cc10d873b4047010d8fbd4d59226392d32d9eb46905b5df4b65a23e922b85",
+      "size": 3233043,
+      "source_id": "sintel",
+      "source_url": "https://durian.blender.org/download/",
+      "time_offset_s": 150.0,
+      "truth_ok": true
+    },
+    {
       "author": "GoPro",
       "facts": {},
       "id": "ex_derived_hero8_track",
@@ -40030,7 +41621,7 @@
       "licence_text": "CC BY-SA 3.0 nl",
       "live_group": "IMG_0001",
       "path": "live/pairs/IMG_0001.JPG",
-      "sha256": "cfadfe635020fe87ad94cafc3e0386f1950ca8399831f70d7c10aa2bc6597aad",
+      "sha256": "b9525608871b807d6c0af90ca523840fb005a674e851a77df0036fe2c081b143",
       "size": 4495909,
       "source_id": "commons",
       "source_url": "https://commons.wikimedia.org/wiki/File:526452-Fort_Pampus.jpg",
@@ -40254,7 +41845,7 @@
       "licence_text": "CC BY-SA 3.0",
       "live_group": "IMG_0005",
       "path": "live/pairs/IMG_0005.JPG",
-      "sha256": "87fd623b70e049e0ee123d15540fdfb821546e65a56e15aaade82b16177093d8",
+      "sha256": "8cfdefbefb6c082174bcee6818c8b5309273d3ddb8c0f13fbcc2ca54d3a292d2",
       "size": 4781929,
       "source_id": "commons",
       "source_url": "https://commons.wikimedia.org/wiki/File:205kei_train_in_JR_Nikko_line_02.JPG",
@@ -40368,7 +41959,7 @@
       "licence_text": "CC BY-SA 2.0",
       "live_group": "IMG_0007",
       "path": "live/pairs/IMG_0007.JPG",
-      "sha256": "68684193025327cee0eb73a94f710d9812c386f707f279dd588d95343beed0a2",
+      "sha256": "8cc6543abd90a68f76630fc62ad006bb1814d95f20601cf2853a562de8f460f7",
       "size": 2077374,
       "source_id": "commons",
       "source_url": "https://commons.wikimedia.org/wiki/File:2013_Porsche_911_Carrera_4S_(991)_(9626546987).jpg",
@@ -40539,7 +42130,7 @@
       "licence_text": "CC BY-SA 2.5",
       "live_group": "IMG_0010",
       "path": "live/pairs/IMG_0010.JPG",
-      "sha256": "f80be22b37ebdee024c7c9f761839d88d469d6dd813430c1576f2c14f1f5b2ea",
+      "sha256": "40b125adf91d09b8a75b078d231762ca5426fe2a68e75004549c0fa8e324fe87",
       "size": 1729233,
       "source_id": "commons",
       "source_url": "https://commons.wikimedia.org/wiki/File:8210_Brewery_in_Abbaye_Notre-Dame_de_Saint-Remy_Rochefort_2007_Luca_Galuzzi.jpg",
@@ -40763,8 +42354,8 @@
       "licence_text": "Public domain",
       "live_group": "IMG_0014",
       "path": "live/pairs/IMG_0014.JPG",
-      "sha256": "6bd9f5261153882626990a54ca57378ad8ea9162c90bd2ad8c2758fa97ff4348",
-      "size": 1789709,
+      "sha256": "08a7edd4f7cb06c6c37e0a5aef0e9f0e1deacbfc4a39d3747403d39f587c3fff",
+      "size": 1789697,
       "source_id": "commons",
       "source_url": "https://commons.wikimedia.org/wiki/File:1580_Zelandicarum_v_Deventer.jpg",
       "stem_collision": false,
@@ -40932,8 +42523,8 @@
       "licence_text": "CC BY 1.0",
       "live_group": "IMG_0017",
       "path": "live/pairs/IMG_0017.JPG",
-      "sha256": "4936d1392ee3d39b77b0b0f50bca53d38b5900d03ecca575255b0693b86ea60c",
-      "size": 517562,
+      "sha256": "6ec85aaf61463e328bbb04dce9d96bf63e0f3670839b48bec756ac60e18cc923",
+      "size": 517550,
       "source_id": "commons",
       "source_url": "https://commons.wikimedia.org/wiki/File:A_storm_at_Pors-Loubous.jpg",
       "stem_collision": false,
@@ -40988,7 +42579,7 @@
       "licence_text": "CC BY-SA 2.5",
       "live_group": "IMG_0018",
       "path": "live/pairs/IMG_0018.JPG",
-      "sha256": "78c8952b009ba7cb288e4b545978956ed48b307a81188e3573da7a70786a9d13",
+      "sha256": "bf256972588daef9a7f4279b1cc49cf6a5af9a041d2f90004cb5e011dd4ae3e7",
       "size": 1256432,
       "source_id": "commons",
       "source_url": "https://commons.wikimedia.org/wiki/File:04-09-12-Schaupfl%C3%BCgen-Fahrenwalde-RalfR-IMG_1232.jpg",
@@ -41157,7 +42748,7 @@
       "licence_text": "Public domain",
       "live_group": "IMG_0021",
       "path": "live/pairs/IMG_0021.JPG",
-      "sha256": "011723949d4c48936215bb473909709953c6ef04ed65130de1128ad22f29f152",
+      "sha256": "bf56a899327547316dae8b24362ace485778763baa1a8c4ecf809fecd7f3eb3d",
       "size": 2236361,
       "source_id": "commons",
       "source_url": "https://commons.wikimedia.org/wiki/File:20080406165033!V-22_Osprey_refueling_edit1.jpg",
@@ -41214,8 +42805,8 @@
       "licence_text": "Public domain",
       "live_group": "IMG_0022",
       "path": "live/pairs/IMG_0022.JPG",
-      "sha256": "a60fbf2e72d037c25c82018bc23d50c0a6450ff80a869b568f20a8ef43bf900c",
-      "size": 2469118,
+      "sha256": "311e3aa0de7fc11e9bf8766f6ab9c077734b96e83c062da0974c571253cda776",
+      "size": 2469106,
       "source_id": "commons",
       "source_url": "https://commons.wikimedia.org/wiki/File:%22The_School_of_Athens%22_by_Raffaello_Sanzio_da_Urbino.jpg",
       "stem_collision": false,
@@ -41269,8 +42860,8 @@
       "licence_text": "CC BY 3.0",
       "live_group": "IMG_0023",
       "path": "live/pairs/IMG_0023.JPG",
-      "sha256": "84c361021a798d5dfd1634050467f7f817ac3989fb1d015e7a3d1eb3da0448b2",
-      "size": 1836136,
+      "sha256": "9516afabf855d52688d4ae7cd7a1887a260a1e91fb9a7cbd11ea9b701726357d",
+      "size": 1836124,
       "source_id": "commons",
       "source_url": "https://commons.wikimedia.org/wiki/File:2008-08-01_Solar_eclipse_progression.jpg",
       "stem_collision": false,
@@ -41324,8 +42915,8 @@
       "licence_text": "CC BY-SA 3.0",
       "live_group": "IMG_0024",
       "path": "live/pairs/IMG_0024.JPG",
-      "sha256": "2f764407970968558e6f525935ecf15ca88b98b210bd2ae8c1e2e4e69b199c29",
-      "size": 299231,
+      "sha256": "eaeb9507194055637314fe1c81bf0bd673f83f68143c640726e41e7daaf38a0e",
+      "size": 299219,
       "source_id": "commons",
       "source_url": "https://commons.wikimedia.org/wiki/File:2006-01-14_Surface_waves.jpg",
       "stem_collision": false,
@@ -41380,8 +42971,8 @@
       "licence_text": "CC BY-SA 3.0",
       "live_group": "IMG_0025",
       "path": "live/pairs/IMG_0025.JPG",
-      "sha256": "4d1b02fe539ddb3403155eb3ac3b387e4bb59fc95bf174d61448b6aab35dadb5",
-      "size": 376750,
+      "sha256": "c5708f91ae43d2eefaa970233d45c3e7e4f312ad50bd8528410436450a11360f",
+      "size": 376738,
       "source_id": "commons",
       "source_url": "https://commons.wikimedia.org/wiki/File:2006-01-21_Detaching_drop.jpg",
       "stem_collision": false,
@@ -41492,8 +43083,8 @@
       "licence_text": "CC BY-SA 3.0",
       "live_group": "IMG_0027",
       "path": "live/pairs/IMG_0027.JPG",
-      "sha256": "3a9484ef07a4e47765cc340cd961ee94d8db4c7887c51225ef8561372b6a3e81",
-      "size": 1513002,
+      "sha256": "cd77f23bd960fdfe881c96d76421f7a34b1e82bb64bcff2faa6db32e10ba2193",
+      "size": 1512990,
       "source_id": "commons",
       "source_url": "https://commons.wikimedia.org/wiki/File:2006-02-13_Drop-impact.jpg",
       "stem_collision": false,
@@ -41659,8 +43250,8 @@
       "licence_text": "Public domain",
       "live_group": "IMG_0030",
       "path": "live/pairs/IMG_0030.JPG",
-      "sha256": "6f5e70dd7afc4bfcd497a8d581c622d10ed3c8cded31a1f78422b1d4eaf88aae",
-      "size": 602217,
+      "sha256": "dc691c1f9aadaf061e6555046dea89f98c0b091f8159b7d54a3b34d18bd6c50f",
+      "size": 602205,
       "source_id": "commons",
       "source_url": "https://commons.wikimedia.org/wiki/File:2007_Matterhorn.jpg",
       "stem_collision": false,
@@ -41772,8 +43363,8 @@
       "licence_text": "CC BY-SA 3.0",
       "live_group": "IMG_0032",
       "path": "live/collisions/IMG_0032.JPG",
-      "sha256": "639ef019b9f072d39d23e478320753d500bcfdb144b1649f3fd979f6d937ef99",
-      "size": 1588385,
+      "sha256": "5c178087c46431cf5891452c250facb7646ef91ec2006da43b1e9289c3642287",
+      "size": 1588373,
       "source_id": "commons",
       "source_url": "https://commons.wikimedia.org/wiki/File:2006-01-28_Drop-impact.jpg",
       "stem_collision": true,
@@ -41941,8 +43532,8 @@
       "licence_text": "Public domain",
       "live_group": "IMG_0035",
       "path": "live/collisions/IMG_0035.JPG",
-      "sha256": "faa72fa810b674b6a4854dc381e60a2559588c424f0a2af2c52dcfcc6585e916",
-      "size": 5061839,
+      "sha256": "05f3d7709d74b56e0c447d7825abdae7f3ee304418746b485cf43fe46f45208f",
+      "size": 5061827,
       "source_id": "commons",
       "source_url": "https://commons.wikimedia.org/wiki/File:2008_Yongsan_Fall_Festival-01.jpg",
       "stem_collision": true,
@@ -42161,7 +43752,7 @@
       "licence_text": "CC BY-SA 3.0",
       "live_group": "IMG_0039",
       "path": "live/collisions/IMG_0039.JPG",
-      "sha256": "d59b32472311d95054e3fdaad4eebb9260370c00820589c4d9f37d6870e6b785",
+      "sha256": "5551449522e6bdca011539d3522302ca81b834db7911e3f4c3891d8fc6e72374",
       "size": 2656223,
       "source_id": "commons",
       "source_url": "https://commons.wikimedia.org/wiki/File:A_Larva_of_Papilio_memnon_09sai.jpg",
