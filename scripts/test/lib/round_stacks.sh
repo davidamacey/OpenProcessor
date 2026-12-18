@@ -33,6 +33,8 @@ _stack_exports() {
     [[ $overlays == *compose.real-engine.yml* || $overlays == *compose.media-gpu.yml* ]] && printf ' OP_TEST_GPU_ID=%s' "$_GPU_STACK_CARD"
     [[ $overlays == *compose.real-engine.yml* ]] && printf ' OP_TEST_MODELS=%q' "$(input_value OP_TRT_TEST_MODELS)"
     [[ $overlays == *compose.scale-db.yml* ]] && printf ' VERIFY_POSTGRES_PORT=%s' "$SCALE_PG_PORT"
+    # the Python API beside the front, for the differential runner (compose.py-api.yml, tier py-differential)
+    [[ $overlays == *compose.py-api.yml* ]] && printf ' VERIFY_PY_API_PORT=%s' "$((base + 3))"
     return 0
 }
 
@@ -222,16 +224,32 @@ track_stack_gpu() {
 
 # -- stack-live: stub engine, then the S3 overlays ------------------------------------------------------------
 
-_live_stack_up() { _stack_up op-r3-live 14760 ''; }
-_live_stack_down() { _stack_down op-r3-live 14760 ''; }
+# The live stack publishes its Python API too (compose.py-api.yml), the reference of py-differential.
+_LIVE_STACK_OVERLAYS=compose.py-api.yml
+_live_stack_up() { _stack_up op-r3-live 14760 "$_LIVE_STACK_OVERLAYS"; }
+_live_stack_down() { _stack_down op-r3-live 14760 "$_LIVE_STACK_OVERLAYS"; }
 _s3_stack_up() { _stack_up op-r3-s3 14770 compose.s3.yml,compose.store-s3.yml; }
 _s3_stack_down() { _stack_down op-r3-s3 14770 compose.s3.yml,compose.store-s3.yml; }
-_live_stack_key() { _stack_owner_key op-r3-live 14760 ''; }
+_live_stack_key() { _stack_owner_key op-r3-live 14760 "$_LIVE_STACK_OVERLAYS"; }
 _s3_stack_key() { _stack_owner_key op-r3-s3 14770 compose.s3.yml,compose.store-s3.yml; }
 
 # The parallel part runs on four workers; the stack-acting modules (live_serial) run one by one after it.
-tier_py_live() { _stack_pytest op-r3-live 14760 '' 14400 -n 4; }
-tier_py_live_serial() { _stack_pytest op-r3-live 14760 '' 14400 -p no:xdist; }
+tier_py_live() { _stack_pytest op-r3-live 14760 "$_LIVE_STACK_OVERLAYS" 14400 -n 4; }
+tier_py_live_serial() { _stack_pytest op-r3-live 14760 "$_LIVE_STACK_OVERLAYS" 14400 -p no:xdist; }
+
+# The differential runner (tests/differential/test_stacks.py, runner.py) compares one build's Python API, the reference,
+# with its Rust front, the candidate, operation by operation under the reviewed normalisation lists (compare.py,
+# normalise/). Both are the live stack's (the API at base + 3, compose.py-api.yml; the front at base + 1) and share one
+# database and one owner key, so the run reads only (OP_DIFF_METHODS=GET: no write of one side changes what the other
+# answers). It runs after the live tiers, which leave the seeded data the providers read.
+tier_py_differential() {
+    local junit expr key
+    junit="$OUT/$(tier_get py-differential junit)"
+    expr=$(tier_get py-differential select)
+    key=$(printf '%q' "$(keys_dir op-r3-live)/owner.key")
+    step collect-ids 3600 env "GATE_PYTHON=$PY" scripts/dev/gate_collect_ids.sh py-differential "$OUT" tests/differential/test_stacks.py -m "$expr"
+    step_sh pytest 7200 "export OP_DIFF_REFERENCE_URL=http://127.0.0.1:14763 OP_DIFF_CANDIDATE_URL=http://127.0.0.1:14761 OP_DIFF_METHODS=GET OP_DIFF_OUT_DIR=$(printf '%q' "$OUT/differential") OP_DIFF_REFERENCE_KEY=\"\$(< $key)\" OP_DIFF_CANDIDATE_KEY=\"\$(< $key)\"; exec \"$PY\" -m pytest tests/differential/test_stacks.py -q --no-cov -rs -p no:cacheprovider -m '$expr' --junitxml='$junit'"
+}
 tier_py_live_s3() { _stack_pytest op-r3-s3 14770 compose.s3.yml,compose.store-s3.yml 7200 -p no:xdist; }
 
 # The S3 store tests of op_storage (feature s3-tests) against the S3 server of this stack: its host port is
@@ -244,11 +262,12 @@ tier_rust_s3() {
 }
 
 track_stack_live() {
-    if tier_selected py-live || tier_selected py-live-serial; then
+    if tier_selected py-live || tier_selected py-live-serial || tier_selected py-differential; then
         stage_run stack-live-up _live_stack_up op-r3-live
         stage_run stack-live-key _live_stack_key
         tier_run py-live
         tier_run py-live-serial
+        tier_run py-differential
         stage_run stack-live-down _live_stack_down
     fi
     if tier_selected py-live-s3 || tier_selected rust-s3; then

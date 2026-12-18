@@ -66,8 +66,8 @@ pf_tools() {
     pf_tool setpriv rust-host-data py-host-data
     pf_tool nvidia-smi rust-gpu-device native-parity-real py-gpu py-export
     pf_tool ssh ios-unit-ui ios-screens ios-device android-unit-core-device android-screens
-    if pf_tier_selected_any acceptance-upgrade py-differential; then
-        pf_tool gh acceptance-upgrade py-differential
+    if pf_tier_selected_any acceptance-upgrade; then
+        pf_tool gh acceptance-upgrade
         gh auth status --active > /dev/null 2>&1 || pf_fail "gh is not signed in (the 0.7.0 release is downloaded with it)"
     fi
 }
@@ -227,7 +227,7 @@ pf_scale_port() {
 }
 
 pf_stack_ports() {
-    pf_needed '^harness:op-r3-live$' && pf_ports op-r3-live 14761 14764 14765
+    pf_needed '^harness:op-r3-live$' && pf_ports op-r3-live 14761 14763 14764 14765
     pf_needed '^harness:op-r3-s3$' && pf_ports op-r3-s3 14771 14772 14774 14775
     pf_needed '^harness:op-r3-gpu$' && pf_ports op-r3-gpu 14781 14784 14785
     return 0
@@ -332,7 +332,7 @@ pf_mac() {
 }
 
 pf_release() {
-    pf_tier_selected_any acceptance-upgrade py-differential || return 0
+    pf_tier_selected_any acceptance-upgrade || return 0
     command -v gh > /dev/null || return 0
     timeout 60 gh release view v0.7.0 > /dev/null 2>&1 || pf_fail "the release v0.7.0 cannot be read with gh"
 }

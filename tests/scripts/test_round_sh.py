@@ -768,6 +768,50 @@ def test_the_differential_tier_sends_each_stacks_key(full_plan: str) -> None:
     assert 'OP_DIFF_CANDIDATE_KEY' in line
 
 
+def test_the_differential_tier_compares_the_live_stacks_python_api_with_its_front(
+    sandbox: Path,
+) -> None:
+    """RR5 audit C4: the runner compares one build's Python API (reference) with its Rust front (candidate)
+    (tests/differential/runner.py: `--reference http://127.0.0.1:4603 --candidate http://127.0.0.1:4613`), and 0.7.0
+    against 0.8.0 differs in 91 response schemas and in data. The tier runs on op-r3-live, which publishes the Python API
+    on loopback in its own port block (compose.py-api.yml, base + 3), reads only (GET, one database behind both) and
+    needs neither install."""
+    tier = next(t for t in TIERS if t['name'] == 'py-differential')
+    assert tier['round'] == 'stack-live'
+    assert tier['needs'] == ['images', 'harness:op-r3-live', 'owner-key:op-r3-live']
+    out = run_round(
+        sandbox, '--dry-run', '--only', 'py-live-serial,py-differential', check_returncode=True
+    ).stdout
+    order = [
+        ln.split(' (')[0] for ln in out.splitlines() if ln.startswith(('== stage ', '== tier '))
+    ]
+    assert order == [
+        '== stage stack-live-up',
+        '== stage stack-live-key',
+        '== tier py-live-serial',
+        '== tier py-differential',
+        '== stage stack-live-down',
+    ]
+    lines = [ln.replace('\\', '') for ln in command_lines(out)]
+    up = next(ln for ln in lines if ln.startswith('[stack-live-up] up'))
+    serial = next(ln for ln in lines if ln.startswith('[py-live-serial] pytest'))
+    run = next(ln for ln in lines if ln.startswith('[py-differential] pytest'))
+    # every compose call of the live tests names the overlay too, or a recreate drops the published port
+    for line in (up, serial):
+        assert 'VERIFY_COMPOSE_OVERLAYS=compose.py-api.yml ' in line
+        assert ' VERIFY_PY_API_PORT=14763' in line
+    assert (
+        'OP_DIFF_REFERENCE_URL=http://127.0.0.1:14763 OP_DIFF_CANDIDATE_URL=http://127.0.0.1:14761 '
+        in run
+    )
+    assert 'OP_DIFF_METHODS=GET ' in run
+    key = re.findall(r'OP_DIFF_(?:REFERENCE|CANDIDATE)_KEY="\$\(< (\S+)\)"', run)
+    assert len(key) == 2
+    assert key[0] == key[1]
+    assert key[0].endswith('/keys/op-r3-live/owner.key')
+    assert 'installs-' not in out
+
+
 def test_db_scale_runs_on_its_own_track_within_the_sum_of_the_gates_part_bounds(
     full_plan: str,
 ) -> None:

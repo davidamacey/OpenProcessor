@@ -374,14 +374,16 @@ needs = ["images"]
 junit = "py-image.xml"
 covers_hooks = []
 
+# The differential runner on op-r3-live: its Python API (reference, compose.py-api.yml) against its Rust front
+# (candidate), reads only; what the runner was made for (tests/differential/runner.py).
 [[tier]]
 name = "py-differential"
 kind = "pytest"
 select = "differential"
 paths = ["tests/differential/"]
-round = "inst"
-ci = "none: needs the 0.7.0 install as reference"
-needs = ["install:op-r3-v070", "install:op-r3-inst", "owner-key:op-r3-v070", "owner-key:op-r3-inst"]
+round = "stack-live"
+ci = "none: the harness runs the release images, which CI does not build"
+needs = ["images", "harness:op-r3-live", "owner-key:op-r3-live"]
 junit = "py-differential.xml"
 covers_hooks = []
 

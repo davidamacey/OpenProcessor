@@ -1,0 +1,16 @@
+# =============================================================================
+# Opt-in overlay: the Python API (service `api`, uvicorn on 8000) published on loopback beside the Rust
+# front, so the differential runner can send the same requests to both (tests/differential/runner.py:
+# the reference is one build's Python API, the candidate its front; tier py-differential). The two share
+# one database, so the tier sends reads only (OP_DIFF_METHODS=GET).
+#
+#   export VERIFY_PY_API_PORT=<a free loopback port>       # the round: the stack's base + 3
+#   docker compose -p <name> -f docker/test/compose.yml -f docker/test/compose.py-api.yml up -d --wait
+#
+# Compose merges `ports` by appending (https://docs.docker.com/reference/compose-file/merge/); the base
+# file publishes no port of `api`.
+# =============================================================================
+services:
+  api:
+    ports:
+      - 127.0.0.1:${VERIFY_PY_API_PORT:?set VERIFY_PY_API_PORT}:8000
