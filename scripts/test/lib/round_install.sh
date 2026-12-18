@@ -67,7 +67,10 @@ _setup_v070() {
     # refuses) and tiny's micro TensorRT target builds engines with opt batch above max batch.
     # Standard builds every model's engines with 0.7.0's own export toolchain: RR3 was still on the PE group at
     # 1 h on a shared card, so the bound is 3 h (an interrupted install resumes where it stopped).
-    stepn prepare 10800 scripts/release/acceptance_run.sh --upgrade-from v0.7.0 --prepare-only \
+    # The round exports OP_SECRETS_DIR (the main checkout's secrets, for the harness stacks); 0.7.0's installer and CLI
+    # pass the shell's value to compose, so the install would mount the checkout's secrets instead of its own (RR4: its
+    # compose up failed on the checkout's missing secrets/tls). 0.8.0 drops it itself (setup-openprocessor.sh).
+    stepn prepare 10800 env -u OP_SECRETS_DIR scripts/release/acceptance_run.sh --upgrade-from v0.7.0 --prepare-only \
         --install-dir "$(INST_DIR v070)" --project-name op-r3-v070 --models-dir "$(INST_DIR v070)/models" \
         --old-install-args "--footprint standard --profile standard --tiers core,cropwright,curation --port-base $V070_BASE --gpu-plan triton=$V070_GPU" \
         --base-url "$(v070_url)" --project r3-up --images-dir data/samples/coco_va --report "$OUT/acceptance-v070-prepare.json"
@@ -140,7 +143,7 @@ tier_acceptance() {
 tier_acceptance_upgrade() {
     local -a flags=()
     mapfile -t flags < <(_acceptance_flags)
-    step_sh acceptance 14400 "$(with_key op-r3-v070 env "OP_IMAGE_REPO=$LOCAL_REPO" scripts/release/acceptance_run.sh --strict --upgrade-from v0.7.0 \
+    step_sh acceptance 14400 "$(with_key op-r3-v070 env -u OP_SECRETS_DIR "OP_IMAGE_REPO=$LOCAL_REPO" scripts/release/acceptance_run.sh --strict --upgrade-from v0.7.0 \
         --base-url "$(v070_url)" --project-name op-r3-v070 --install-dir "$(INST_DIR v070)" --models-dir "$(INST_DIR v070)/models" \
         --project acc-r3-up --images-dir data/samples/coco_va --upgrade-version v0.7.0 "${flags[@]}" \
         --installer-args "$(_installer_args)" --report "$OUT/acceptance-upgrade.json")"
