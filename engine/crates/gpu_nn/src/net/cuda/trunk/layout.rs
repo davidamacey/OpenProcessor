@@ -158,6 +158,16 @@ pub enum LayoutError {
         /// The second.
         second: u64,
     },
+    /// A buffer shared between sessions is smaller than this session needs.
+    #[error("the shared {what} holds {have} bytes, this session needs {need}")]
+    SharedTooSmall {
+        /// Which buffer: the arena, the input or the read-back block.
+        what: &'static str,
+        /// Bytes the session needs.
+        need: u64,
+        /// Bytes the shared buffer holds.
+        have: u64,
+    },
     /// A tail program is not runnable.
     #[error(transparent)]
     Program(#[from] ProgramError),
@@ -190,6 +200,50 @@ pub struct TrunkLayout {
     max_batch: usize,
     arena_bytes: u64,
     input_bytes: usize,
+}
+
+/// The bytes of the three buffers sessions of one engine can share (arena, input, pinned
+/// read-back block), what one session needs of them or what shared ones hold.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SharedSizes {
+    /// Bytes of the arena.
+    pub arena: u64,
+    /// Bytes of the input buffer.
+    pub input: usize,
+    /// Bytes of the read-back block.
+    pub read: usize,
+}
+
+impl SharedSizes {
+    /// What a session of `layout` needs, with a read-back of `read` bytes (the tail's output and
+    /// the guard's flags at the session's largest batch).
+    #[must_use]
+    pub fn of(layout: &TrunkLayout, read: usize) -> Self {
+        Self {
+            arena: layout.arena_bytes,
+            input: layout.input_bytes,
+            read,
+        }
+    }
+
+    /// Whether buffers of these sizes hold what `need` asks of them.
+    ///
+    /// # Errors
+    ///
+    /// [`LayoutError::SharedTooSmall`] naming the first buffer that is too small.
+    pub fn check_holds(self, need: Self) -> Result<(), LayoutError> {
+        let parts = [
+            ("arena", need.arena, self.arena),
+            ("input", need.input as u64, self.input as u64),
+            ("read-back block", need.read as u64, self.read as u64),
+        ];
+        for (what, need, have) in parts {
+            if need > have {
+                return Err(LayoutError::SharedTooSmall { what, need, have });
+            }
+        }
+        Ok(())
+    }
 }
 
 /// `bytes` rounded up to the alignment of the engine's scratch.

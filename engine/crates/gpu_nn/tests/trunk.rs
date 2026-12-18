@@ -163,8 +163,8 @@ fn the_ids_come_back_in_the_order_given() {
 
 mod layout {
     use gpu_nn::net::cuda::{
-        Bindings, ContextKey, LayoutError, ShapeProfile, ShapeSpec, Trunk, TrunkError, TrunkLayout,
-        TrunkOutput, bind_contexts,
+        Bindings, ContextKey, LayoutError, ShapeProfile, ShapeSpec, SharedSizes, Trunk, TrunkError,
+        TrunkLayout, TrunkOutput, bind_contexts,
     };
     use gpu_nn::net::heads::Softmax;
     use gpu_nn::net::{BufferDesc, BufferId, Maps, Program, ProgramInput, Step, View};
@@ -537,5 +537,86 @@ mod layout {
         let base = layout.arena_bytes() + layout.input_bytes() as u64 + 1;
         assert_eq!(layout.device_bytes(false), base);
         assert_eq!(layout.device_bytes(true), base + 12);
+    }
+
+    /// A session of one shape alone, as a range engine's group of one `(shape, batch)` is.
+    fn alone(rows: usize, batch: usize) -> (TrunkLayout, Fake) {
+        let tail = tail(rows);
+        let fake = Fake::new(vec![profile(rows, batch)]);
+        let spec = [ShapeSpec {
+            tail: &tail,
+            input_bytes: if rows == 16 { 3 * 16 * 16 } else { 3 * 32 * 32 },
+        }];
+        let layout = TrunkLayout::plan(&spec, &fake, batch).expect("a layout");
+        (layout, fake)
+    }
+
+    const READ: usize = 4096;
+
+    #[test]
+    fn two_sessions_bind_into_the_one_arena_sized_for_the_larger() {
+        let ((small, mut one), (large, mut two)) = (alone(16, 2), alone(40, 4));
+        assert!(small.arena_bytes() < large.arena_bytes());
+        let shared = SharedSizes::of(&large, READ);
+        assert_eq!(shared.arena, large.arena_bytes());
+        assert_eq!(shared.input, large.input_bytes());
+        // Both sessions fit what the larger one sized; each binds every context at the same
+        // base address, inside the shared bytes.
+        for layout in [&small, &large] {
+            shared
+                .check_holds(SharedSizes::of(layout, READ))
+                .expect("the shared buffers hold it");
+            for c in layout.contexts() {
+                assert!(c.bytes <= shared.arena, "{:?}", c.key);
+            }
+        }
+        let at = (0x10_0000, 0x90_0000);
+        bind_contexts(&small, &mut one, at, STREAM).expect("binds");
+        bind_contexts(&large, &mut two, at, STREAM).expect("binds");
+        for fake in [&one, &two] {
+            assert!(fake.bound.iter().all(|(_, b, _)| b.input == at.1));
+        }
+    }
+
+    #[test]
+    fn a_layout_larger_than_the_shared_buffers_is_refused_naming_the_buffer() {
+        let (small, _) = alone(16, 2);
+        let (large, _) = alone(40, 4);
+        let shared = SharedSizes::of(&small, READ);
+        assert_eq!(
+            shared.check_holds(SharedSizes::of(&large, READ)),
+            Err(LayoutError::SharedTooSmall {
+                what: "arena",
+                need: large.arena_bytes(),
+                have: small.arena_bytes()
+            })
+        );
+        // The arena is large enough; the input is not.
+        let arena_only = SharedSizes {
+            arena: large.arena_bytes(),
+            ..shared
+        };
+        let error = arena_only
+            .check_holds(SharedSizes::of(&large, READ))
+            .expect_err("the input is too small");
+        assert!(
+            error.to_string().contains("input") && error.to_string().contains("bytes"),
+            "{error}"
+        );
+        // Both are large enough; the read-back block is not.
+        let block = SharedSizes::of(&large, READ - 1);
+        assert_eq!(
+            block.check_holds(SharedSizes::of(&large, READ)),
+            Err(LayoutError::SharedTooSmall {
+                what: "read-back block",
+                need: READ as u64,
+                have: READ as u64 - 1
+            })
+        );
+        assert!(
+            SharedSizes::of(&large, READ)
+                .check_holds(SharedSizes::of(&small, READ))
+                .is_ok()
+        );
     }
 }
