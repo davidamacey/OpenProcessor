@@ -98,6 +98,8 @@ void op_trt_context_destroy(OpTrtContext* context);
 // `setOptimizationProfileAsync`; `stream` is a `cudaStream_t` (a `CUstream`) as an integer.
 bool op_trt_context_set_profile(OpTrtContext* context, int32_t profile, uint64_t stream);
 bool op_trt_context_set_input_shape(OpTrtContext* context, const char* name, const OpTrtDims* dims);
+// `IExecutionContext::getTensorShape`; `nb_dims == -1` on failure.
+OpTrtDims op_trt_context_tensor_shape(const OpTrtContext* context, const char* name);
 // `setTensorAddress`; `address` is a device pointer as an integer.
 bool op_trt_context_set_tensor_address(OpTrtContext* context, const char* name, uint64_t address);
 // `setDeviceMemoryV2`; TensorRT returns nothing, a refusal goes to `report_error`.

@@ -189,6 +189,24 @@ impl Context {
             .call(call, || shim.set_input_shape(raw, &c, dims).then_some(()))
     }
 
+    /// `getTensorShape` of the context: the shape of IO tensor `name` under the input shapes set so far.
+    /// TensorRT 11.5 C++ API, `IExecutionContext::getTensorShape`: an output's dimension is a `-1`
+    /// wildcard while `setInputShape` has not been called for the inputs it depends on, and is
+    /// resolved once it has; read it after the input shapes are set.
+    ///
+    /// # Errors
+    ///
+    /// `name` is not an IO tensor, or TensorRT reported no shape.
+    pub fn tensor_shape(&mut self, name: &str) -> Result<Vec<i64>, TrtError> {
+        let call = "getTensorShape";
+        self.io_mode(call, name)?;
+        let c = c_name(call, name)?;
+        let (shim, raw) = (Arc::clone(&self.rt().shim), &self.raw);
+        self.engine
+            .runtime
+            .call(call, || shim.context_tensor_shape(raw, &c))
+    }
+
     /// `setTensorAddress`: bind IO tensor `name` to the device address.
     ///
     /// # Errors

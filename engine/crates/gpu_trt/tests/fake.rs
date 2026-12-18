@@ -154,6 +154,26 @@ fn two_contexts_share_one_scratch_range_and_switch_profiles() {
 }
 
 #[test]
+fn an_output_shape_is_read_after_the_input_shape_is_set() {
+    let fake = fake();
+    let memory = common::Memory::new(Mode::Aligned);
+    let (rt, _) = runtime(&fake, &memory, 64 * MIB);
+    let engine = Engine::deserialize(&rt, PLAN).unwrap();
+    let mut ctx = Context::new_user_managed(&engine).unwrap();
+    ctx.set_profile(0, STREAM).unwrap();
+    // `getTensorShape` before the input shape is set: the dynamic extent is still -1.
+    assert_eq!(ctx.tensor_shape("boxes").unwrap(), [-1, 64, 8400]);
+    ctx.set_input_shape("images", &[4, 3, 640, 640]).unwrap();
+    assert_eq!(ctx.tensor_shape("boxes").unwrap(), [4, 64, 8400]);
+    assert_eq!(ctx.tensor_shape("scores").unwrap(), [4, 80, 8400]);
+    assert_eq!(ctx.tensor_shape("images").unwrap(), [4, 3, 640, 640]);
+    ctx.set_input_shape("images", &[2, 3, 640, 640]).unwrap();
+    assert_eq!(ctx.tensor_shape("boxes").unwrap(), [2, 64, 8400]);
+    let err = ctx.tensor_shape("nothing").unwrap_err();
+    assert!(matches!(err, TrtError::Refused { .. }), "{err:?}");
+}
+
+#[test]
 fn enqueue_is_refused_until_every_rule_holds() {
     let fake = fake();
     let memory = common::Memory::new(Mode::Aligned);

@@ -434,6 +434,17 @@ bool op_trt_context_set_input_shape(OpTrtContext* context, char const* name, OpT
     return context_of(context)->setInputShape(name, shape);
 }
 
+// `IExecutionContext::getTensorShape`: the shape under the context's input shapes; an extent not yet known
+// is -1.
+OpTrtDims op_trt_context_tensor_shape(OpTrtContext const* context, char const* name)
+{
+    if (context == nullptr || name == nullptr)
+    {
+        return no_dims();
+    }
+    return to_c(context_of(context)->getTensorShape(name));
+}
+
 // `IExecutionContext::setTensorAddress`.
 bool op_trt_context_set_tensor_address(OpTrtContext* context, char const* name, uint64_t address)
 {
