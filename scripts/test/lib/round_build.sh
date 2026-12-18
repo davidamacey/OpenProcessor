@@ -5,7 +5,7 @@
 # `archive-db`; `images`); round.sh builds the items the selected tiers need, or all of them in a full run.
 # The one tier of this phase, video-engine-ctest, is a docker build whose output is its JUnit file.
 
-BUILD_ITEMS=(images test-images archive-cpu archive-gpu archive-native-bin archive-postgres-image partition)
+BUILD_ITEMS=(images test-images engines-0 engines-1 archive-cpu archive-gpu archive-native-bin archive-postgres-image partition)
 
 # nextest archive of one feature set (https://nexte.st/docs/features/archiving/): every test binary built once,
 # the tiers run from the file. Cargo runs in engine/, where rust-toolchain.toml pins the toolchain.
@@ -39,6 +39,24 @@ build_test_images() {
         --build-arg "EXPORT_IMAGE=$(round_image export)" \
         -t "$(export_test_image)" requirements
 }
+
+# The TensorRT test engines of one card, built the way an install builds them (scripts/test/build_test_engines.sh builds
+# only the engines that are not current for the card, so a repeat is cheap). The engine record has a schema
+# (plan 29: schema 2); an engine of an older schema fails the tests that read it as stale, so the round builds them
+# first, after the images it runs (the frame-engine image names the engines needed, the export image builds them).
+# Cards: 0 for the Rust device tests (gpu0), 1 for the real-engine stack and the export tier. A build that fails leaves no
+# marker `.built/engines-N`, and a tier that names `engines:N` is then NOT RUN (check_needs), never run on stale engines.
+# OP_TRT_TEST_CACHE holds pytorch_models/ and tensorrt_timing/ (default: the main checkout's cache/).
+ENGINE_BUILD_TIMEOUT_S=7200
+_build_engines() {
+    local card=$1 models cache
+    models=$(input_value OP_TRT_TEST_MODELS)
+    cache=$(input_value OP_TRT_TEST_CACHE)
+    stepn "engines-card-$card" "$ENGINE_BUILD_TIMEOUT_S" scripts/test/build_test_engines.sh --card "$card" \
+        --tag "$ROUND_IMAGE_TAG" --models "${models:-<OP_TRT_TEST_MODELS>}" --cache "${cache:-$MAIN_ROOT/cache}"
+}
+build_engines_0() { _build_engines 0; }
+build_engines_1() { _build_engines 1; }
 
 # The image tier py-export runs in (build_test_images).
 export_test_image() { printf 'op-local/openprocessor-export-test:%s' "$ROUND_IMAGE_TAG"; }
@@ -101,6 +119,7 @@ needed_items() {
         while IFS= read -r need; do
             case "$need" in
                 images) printf '%s\n' images test-images ;;
+                engines:*) printf '%s\n' images "engines-${need#engines:}" ;;
                 archive:postgres-image) printf '%s\n' images archive-postgres-image ;;
                 archive:*) echo "archive-${need#archive:}" ;;
             esac

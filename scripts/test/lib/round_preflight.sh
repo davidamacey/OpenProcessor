@@ -113,6 +113,15 @@ pf_inputs() {
     done < <(tier_names)
 }
 
+# The engine build (round_build.sh) reads the source checkpoints from <cache>/pytorch_models.
+pf_engine_cache() {
+    pf_needed '^engines:' || return 0
+    local cache
+    cache=$(input_value OP_TRT_TEST_CACHE)
+    cache=${cache:-$MAIN_ROOT/cache}
+    [[ -d $cache/pytorch_models ]] || pf_fail "the engine build needs $cache/pytorch_models (OP_TRT_TEST_CACHE names the folder that holds it)"
+}
+
 # The phone screen references are inputs outside git: each must match its committed checksum list before a tier uses it.
 pf_phone_refs() {
     local dir
@@ -360,6 +369,7 @@ preflight() {
     PREFLIGHT_FAILS=0
     pf_tools
     pf_inputs
+    pf_engine_cache
     pf_phone_refs
     pf_wheel_inputs
     pf_disk

@@ -235,6 +235,12 @@ check_needs() {
                     echo "$need is not built (phase 0)"; return 0
                 }
                 ;;
+            engines:*)
+                name=${need#engines:}
+                [[ -e $OUT/.built/engines-$name ]] || {
+                    echo "the TensorRT test engines of card $name were not built (build-engines-$name.log)"; return 0
+                }
+                ;;
             owner-key:*)
                 name=${need#owner-key:}
                 [[ -s $(keys_dir "$name")/owner.key ]] || {

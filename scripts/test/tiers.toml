@@ -11,7 +11,8 @@
 #   paths         where its tests live
 #   round         the round.sh track (build, cpu-a..cpu-d, gpu0, scale, mac, stack-gpu, stack-live, image, inst) or "none: <reason>"
 #   ci            "<workflow>#<job>" or "none: <reason>" (a tier with `round = none` must name a job)
-#   needs         images | archive:<name> | harness:<project> | install:<project> | owner-key:<project> | gpu:<n> | input:<NAME> | mac
+#   needs         images | archive:<name> | engines:<card> | harness:<project> | install:<project> | owner-key:<project> | gpu:<n> | input:<NAME> | mac
+#                 (engines:<card>: the TensorRT test engines of that card, built by the round; the tier is NOT RUN if the build failed)
 #                 (an `input:NAME` a tier names is exported to the tiers that name it only; owner-key: is the owner's API key
 #                 the round made for that stack or install, in <out>/keys/<project>/owner.key)
 #   junit         the file the tier writes into the round folder
@@ -183,7 +184,7 @@ select = "profile=gpu-device"
 paths = ["engine/"]
 round = "gpu0"
 ci = "none: needs a card"
-needs = ["archive:gpu", "gpu:0", "input:OP_TRT_TEST_MODELS"]
+needs = ["archive:gpu", "engines:0", "gpu:0", "input:OP_TRT_TEST_MODELS"]
 junit = "rust-gpu-device.xml"
 covers_hooks = ["cargo-check-device-tests"]
 
@@ -262,6 +263,7 @@ round = "stack-gpu"
 ci = "none: needs a card"
 needs = [
     "images",
+    "engines:1",
     "harness:op-r3-gpu",
     "owner-key:op-r3-gpu",
     "gpu:1",
@@ -283,7 +285,7 @@ select = "profile=stack-tests features=op_engine_client/stack-tests"
 paths = ["engine/"]
 round = "stack-gpu"
 ci = "none: needs the real-engine stack on a card"
-needs = ["archive:cpu", "harness:op-r3-gpu", "input:OP_R1E_LIST"]
+needs = ["archive:cpu", "engines:1", "harness:op-r3-gpu", "input:OP_R1E_LIST"]
 junit = "rust-stack.xml"
 covers_hooks = []
 
@@ -296,7 +298,7 @@ select = "live_burn"
 paths = ["tests/live"]
 round = "stack-gpu"
 ci = "none: needs NVENC on a card and video set V"
-needs = ["images", "harness:op-r3-gpu", "owner-key:op-r3-gpu", "gpu:1", "input:OP_VIDEO_SET_V"]
+needs = ["images", "engines:1", "harness:op-r3-gpu", "owner-key:op-r3-gpu", "gpu:1", "input:OP_VIDEO_SET_V"]
 junit = "py-live-burn.xml"
 covers_hooks = []
 
@@ -309,6 +311,7 @@ round = "stack-gpu"
 ci = "none: needs the export image, a card and the real weights"
 needs = [
     "images",
+    "engines:1",
     "gpu:1",
     "input:OP_TRT_TEST_MODELS",
     "input:FACE_ONNX_DIR",

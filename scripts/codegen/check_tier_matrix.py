@@ -4,7 +4,7 @@
 Static mode (the pre-commit hook; no test is collected, under a second):
 
 * the tier list loads (``scripts/test/tiers.py``), ``junit`` names are unique, every ``needs`` entry is a known
-  kind (``images``, ``archive:<name>``, ``harness:<project>``, ``install:<project>``, ``owner-key:<project>``,
+  kind (``images``, ``archive:<name>``, ``engines:<card>``, ``harness:<project>``, ``install:<project>``, ``owner-key:<project>``,
   ``gpu:<n>``, ``input:<NAME>``, ``mac``), every ``covers_hooks`` entry is a hook id of ``.pre-commit-config.yaml``;
 * every ``round`` track is a track of ``scripts/test/round.sh`` (``PHASE_TRACKS``) and every ``ci`` job
   (``workflow.yml#job``) exists in its workflow under ``.github/workflows``;
@@ -73,7 +73,7 @@ MODIFIERS: Final = {
     'live': 'the e2e live suite: its tiers override the addopts expression that excludes it',
 }
 _NEEDS = re.compile(
-    r'^(?:images|mac|archive:[\w-]+|harness:[\w-]+|install:[\w-]+|owner-key:[\w-]+|gpu:\d+|input:[A-Z][A-Z0-9_]*)$'
+    r'^(?:images|mac|archive:[\w-]+|engines:\d+|harness:[\w-]+|install:[\w-]+|owner-key:[\w-]+|gpu:\d+|input:[A-Z][A-Z0-9_]*)$'
 )
 _PYTEST_KINDS: Final = {'pytest'}
 # Which tier kinds may run the tests of a file kind.
