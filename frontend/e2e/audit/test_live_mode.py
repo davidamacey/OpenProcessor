@@ -324,6 +324,20 @@ def test_a_view_has_a_folder_safe_slug_per_route():
     assert all(s.replace('-', '').isalnum() for s in slugs)
 
 
+def test_the_sweep_has_no_test_for_a_route_that_could_only_skip():
+    """Under the gate's strict mode a skip no line of scripts/dev/gate_skips.txt names is a failure. A route no
+    deployment can open (no screen, or a one-time token) has no sweep test; the video page keeps its test
+    because the list names the writes-tier test that opens it."""
+    swept = live_routes.sweep_routes()
+    left_out = set(live_routes.app_routes()) - set(swept)
+    assert left_out == {'/[...unmatched]', '/setup/[token]', '/unsubscribe/[token]'}
+    never = resolve(sorted(left_out), library_lists())
+    assert all(r.path is None and not r.required for r in never.values())
+    assert live_routes.VIDEO_PAGE_ROUTE in swept
+    skips = (REPO / 'scripts' / 'dev' / 'gate_skips.txt').read_text()
+    assert 'library/videos/\\[imageId\\]' in skips
+
+
 # ---- the login
 
 
