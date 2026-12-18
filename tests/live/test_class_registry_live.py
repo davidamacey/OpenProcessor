@@ -33,9 +33,12 @@ import asyncio, json, multiprocessing as mp, pathlib, sys, tempfile
 WORKER = """
 import asyncio
 from src.services.classes.registry import registry_for
+from src.services.projects.script_binding import bind_script_actor
 
 
 def work(prefix, number, barrier):
+    bind_script_actor('live harness: class registry race')
+
     async def run():
         store = registry_for('default')
         barrier.wait()
@@ -58,7 +61,9 @@ if __name__ == '__main__':
     (tmp / 'race_worker.py').write_text(WORKER)
     sys.path.insert(0, str(tmp))
     import race_worker
+    from src.services.projects.script_binding import bind_script_actor
 
+    bind_script_actor('live harness: read the class registry after the race')
     ctx = mp.get_context('spawn')
     barrier = ctx.Barrier(processes)
     procs = [
