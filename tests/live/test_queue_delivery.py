@@ -36,7 +36,6 @@ JOB_QUEUES: dict[str, tuple[str, str, dict[str, Any]]] = {
     TaskQueues.JOBS: ('jobs-worker', 'noop', {}),
     TaskQueues.OPEN_VOCAB: ('open-vocab-worker', 'open_vocab_drain', {}),
     TaskQueues.AUTOLABEL: ('autolabel-worker', 'autolabel', {}),
-    TaskQueues.GPU_EXPORT: ('export-worker', 'model_export', {'triton_name': 'delivery_probe'}),
     TaskQueues.GPU_EVAL: ('eval-worker', 'bakeoff', {}),
     TaskQueues.GPU_PROBE: ('probe-worker', 'probe', {}),
     # Real handlers: a media pass over a project with no folder source, and a phone drain with no upload
@@ -46,15 +45,17 @@ JOB_QUEUES: dict[str, tuple[str, str, dict[str, Any]]] = {
 }
 # The queues whose job above runs its real handler, so its result does not name the queue.
 REAL_HANDLER_QUEUES = frozenset({TaskQueues.JOBS, TaskQueues.LIBRARY_SCAN, TaskQueues.PHONE_INGEST})
-# These need real inputs (a cluster run, a training set, an assist-loop project, a backup place with a
-# restore point); a job on each is claimed and finished by its consumer in test_live_clusters.py,
-# test_live_train.py, test_live_assist_loop.py and test_live_restore.py (backup-worker is the backup
-# queue's one consumer).
+# These need real inputs (a cluster run, a training set, an assist-loop project, a backup place, an
+# uploaded checkpoint); a job on each is claimed and finished by its consumer in test_live_clusters.py,
+# test_live_train.py, test_live_assist_loop.py, test_live_restore.py (it makes the backup place and a
+# backup itself; backup-worker is the backup queue's one consumer) and test_live_models_promote.py
+# (export-worker runs the product's model_export handler, which converts real weights).
 PROVED_ELSEWHERE = (
     TaskQueues.ASSIST_LOOP,
     TaskQueues.CLUSTER,
     TaskQueues.GPU_TRAIN,
     TaskQueues.BACKUP,
+    TaskQueues.GPU_EXPORT,
 )
 # The library queue has no job kind of its own yet: each library lane that routes a task module to
 # TaskQueues.LIBRARY proves its job is claimed by library-worker in its own live test.

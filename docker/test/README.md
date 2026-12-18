@@ -50,6 +50,7 @@ ordinary `pytest tests/` never touches any of this.
 | `frame-engine` | — | the native frame engine on its stub pipeline (`op-frame-engine --pipeline stub --stub-decode --stub-mode-file /verify-data/fake_engine_mode`, built from `docker/frame-engine/Dockerfile`), with the API's `OP_FRAME_ENGINE_URL` pointing at it. Its answers follow `engine/crates/frame_engine/src/stub.rs`. A test makes it refuse (`not_ready`, `unavailable`, `overloaded`) and recover with `tests/live/_engine.py` (`engine_refuses`). It proves the protocol, the 503 `engine_unavailable` mapping, the retries and waits of a bulk run, the whole-photo writes, a restart and the write path into PostgreSQL; it does not prove nvJPEG decode, pixels on a GPU, real vectors or the engine's memory budget: those are the GPU tier |
 | `jobs-worker`, `periodic-worker`, `backup-worker`, `jobs-beat` | — | the Celery consumers and the one beat (same image, mounts and environment as the API); scale with `--scale jobs-worker=2`. `verify-data-init` writes the two backup secrets an install's `ensure_backup_secrets` makes; the backup place itself is made by `backup init`, which `tests/live/test_live_restore.py` runs in `backup-worker` before it takes its own backup |
 | `backup-verify-db` | — | the scratch Postgres a backup verify restores into (same image and command as `postgres`) |
+| `export-worker` | — | the `gpu_export` consumer: the export image (the one image with PyTorch and Ultralytics) on the CPU, running `export_consumer.py`. `model_export` is the product's handler whole (restricted load, native conversion verified against PyTorch, placement in `verify-data/models`, load into the engine's stub); `promote` is the real handler with the conversion replaced. It shares `verify-data/pytorch_models` (`/app/pytorch_models`) with `api`, which stages an upload there |
 | `assist-loop-worker` | — | the `assist_loop` queue consumer |
 | `trainer` | — | the fake `gpu_train` consumer (`fake_trainer.py`) |
 | `detection-worker` | — (profile `region-worker`) | the region cascade, bound to one project by a test (`run -d --no-deps detection-worker python -m scripts.curation.worker --continuous --project <slug>`, see `tests/live/test_live_region_text.py`); not in the default stack because it would also work the seeded `default` project's pending items |
@@ -118,7 +119,7 @@ are the only ones that are:
 
 | Endpoint | Why |
 |---|---|
-| the conversion of `POST {prefix}/train/promote/{job_id}` | needs PyTorch and the checkpoint's modules; the export worker (`fake_consumers.py`) runs the real promote handler with only the conversion faked, so placement, rows, config, load and warm-up are exercised in `tests/live/test_live_train_promote.py` |
+| the conversion of `POST {prefix}/train/promote/{job_id}` | needs PyTorch and the checkpoint's modules; the export worker (`export_consumer.py`) runs the real promote handler with only the conversion replaced (the fake trainer's checkpoint is not a model), so placement, rows, config, load and warm-up are exercised in `tests/live/test_live_train_promote.py` |
 | `DELETE {prefix}/models/{model_name}` | unloads a model from a live engine |
 | `POST {prefix}/pipeline/auto_label` and `/auto_label/start` | run the detector cascade, i.e. real inference |
 | the evaluation half of `POST {prefix}/bakeoff/run` | runs a model over an eval dataset |

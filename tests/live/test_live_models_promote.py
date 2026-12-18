@@ -1,11 +1,13 @@
 """Live: model upload, re-export and promote, to the depth the harness allows.
 
-What is real: the API's checkpoint validation (Ultralytics' restricted loader, on a tiny untrained
-detector the test builds inside the API image), the ``model_export`` job and its status, the
-``models`` registry version, and the promote route's gates against a run the fake trainer
-finished. What is not: the TensorRT build. ``export-worker`` is ``fake_consumers.py``'s
-``model_export`` handler, which completes a job without building an engine, so ``triton_loaded``
-stays false and no engine exists. The promote success path is ``test_live_train_promote.py``.
+What is real: the upload route, the ``model_export`` job and its status, and the job's whole handler in
+the harness's ``export-worker``, which is the export image on the CPU (``docker/test/export_consumer.py``):
+the restricted load of the checkpoint (Ultralytics' loader, on a tiny untrained detector the test builds
+inside that image), the native conversion verified against PyTorch, the placement in the model repository,
+the class-name check, the ``models`` registry version and the load into the engine's stub; and the promote
+route's gates against a run the fake trainer finished. What is not: a served model's answers (the engine
+is the stub). The promote success path is ``test_live_train_promote.py``. The uploads here are also the
+``gpu_export`` queue's delivery check (``test_queue_delivery.PROVED_ELSEWHERE``).
 """
 
 from __future__ import annotations
@@ -15,13 +17,16 @@ from typing import Any
 
 import pytest
 
+from ._compose import psql, service_hostnames
 from .conftest import API_PREFIX, VERIFY_DATA_DIR, compose, wait_for_state
 
 
 pytestmark = pytest.mark.live
 
 TERMINAL_EXPORT = ('completed', 'failed', 'cancelled')
-# The API's own YOLO checkpoint, with no download: build from the architecture file and save.
+# The one service with PyTorch and Ultralytics: it builds the checkpoints and runs the export jobs.
+EXPORT_WORKER = 'export-worker'
+# A YOLO checkpoint with no download: build from the architecture file and save.
 _BUILD_TINY_CHECKPOINT = 'from ultralytics import YOLO; m = YOLO("yolo11n.yaml"); m.save("/verify-data/images/{name}.pt")'
 # Two classes whose names fold to one registry class (`car` and `Car`): class identity is the name.
 _BUILD_FOLDING_CHECKPOINT = (
@@ -37,7 +42,7 @@ def tiny_checkpoint() -> bytes:
     proc = compose(
         'exec',
         '-T',
-        'api',
+        EXPORT_WORKER,
         'python3',
         '-c',
         _BUILD_TINY_CHECKPOINT.format(name=name),
@@ -58,7 +63,7 @@ def folding_checkpoint() -> bytes:
     proc = compose(
         'exec',
         '-T',
-        'api',
+        EXPORT_WORKER,
         'python3',
         '-c',
         _BUILD_FOLDING_CHECKPOINT.format(name=name),
@@ -114,6 +119,10 @@ def test_upload_validates_queues_and_completes_through_the_worker(
     assert task['num_classes'] == 80, task
     assert task['triton_loaded'] is False
     assert started['task_id'] in {t['task_id'] for t in api.get('/models/exports').json()}
+    # The job ran once, on the `gpu_export` consumer and no other worker.
+    owners = psql(f"SELECT owner FROM job_attempts WHERE job_id = '{started['task_id']}'::uuid")
+    assert owners.count(':') == 1, owners
+    assert owners.split(':')[0] in service_hostnames(EXPORT_WORKER), owners
 
     # A re-export of the stored weights is another job on the same worker.
     again = api.post(f'/models/{name}/export', json={'auto_load': False})
