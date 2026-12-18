@@ -95,7 +95,12 @@ def read_items(api: Any, project: IngestProject, worker: str) -> list[dict[str, 
         },
     )
     assert created.status_code == 201, created.text
-    activated = api.post(f'{project.prefix}/region_profiles/{PROFILE}/activate', json={})
+    held = api.get(f'{project.prefix}/region_profiles/active')
+    assert held.status_code == 200, held.text
+    activated = api.post(
+        f'{project.prefix}/region_profiles/{PROFILE}/activate',
+        json={'expected_active': held.json()['active']},
+    )
     assert activated.status_code == 200, activated.text
 
     uploaded = api.post(
