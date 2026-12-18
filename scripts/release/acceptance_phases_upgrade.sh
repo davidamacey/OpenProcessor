@@ -288,7 +288,7 @@ upgrade_seed_legacy_models() {
     # docker-compose.yml, services api and api-py).
     docker compose -p "$PROJECT_NAME" exec -T api-py mkdir -p "$UP_RUN_DIR" >> "$WORKDIR/upgrade_seed.log" 2>&1 \
         && docker compose -p "$PROJECT_NAME" cp "${weights}/${UP_MODEL_UPLOADED}.pt" "api-py:${UP_RUN_DIR}/best.pt" >> "$WORKDIR/upgrade_seed.log" 2>&1 \
-        || fail "copying the run's best.pt into the old stack failed: $(tail -c 300 "$WORKDIR/upgrade_seed.log")"
+        || fail "copying the run's best.pt into the old stack failed: $(tail -c 300 "$WORKDIR/upgrade_seed.log")" # layout-ok: the 0.7.0 install predates the layouts, its state volume is mounted in the split service api-py
     classes="$(jq -Rsc 'split("\n") | map(select(length > 0))' "${_ACC_DIR}/../../models/yolov11_small_trt_end2end/labels.txt")"
     {
         printf "SELECT set_config('op.scope', 'deployment', true), set_config('acc.slug', :'slug', true), set_config('acc.name', :'name', true), set_config('acc.ckpt', :'ckpt', true), set_config('acc.classes', :'classes', true);\n"
