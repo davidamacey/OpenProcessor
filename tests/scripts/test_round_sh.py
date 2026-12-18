@@ -359,6 +359,20 @@ def test_a_stack_tier_brings_its_stack_up_and_down(sandbox: Path) -> None:
     ]
 
 
+def test_the_direct_upload_stack_signs_for_the_address_its_test_host_reaches(sandbox: Path) -> None:
+    """RR5 audit C8: with OP_UPLOAD_DIRECT on and no public endpoint the API signs for the store's own
+    `http://minio:9000`, which the host's upload tool cannot resolve. The public endpoint is the S3 server's
+    published port of the stack (S3TEST_PORT, compose.s3.yml), set for `up` (compose reads it into the API's
+    environment) and for the tests alike."""
+    out = run_round(sandbox, '--dry-run', '--only', 'py-live-s3', check_returncode=True).stdout
+    lines = [ln.replace('\\', '') for ln in command_lines(out)]
+    up = next(ln for ln in lines if ln.startswith('[stack-s3-up] up'))
+    pytest_line = next(ln for ln in lines if ln.startswith('[py-live-s3] pytest'))
+    for line in (up, pytest_line):
+        assert ' S3TEST_PORT=14772' in line
+        assert ' OP_UPLOAD_DIRECT=true OP_STORAGE_S3_PUBLIC_ENDPOINT=http://127.0.0.1:14772' in line
+
+
 def test_an_unknown_tier_is_a_misuse(sandbox: Path) -> None:
     done = run_round(sandbox, '--dry-run', '--only', 'no-such-tier')
     assert done.returncode == 2

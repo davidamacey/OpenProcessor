@@ -22,8 +22,11 @@ _stack_exports() {
     printf 'VERIFY_DATA_DIR=%q OP_TEST_IMAGE_TAG=%s VERIFY_COMPOSE_OVERLAYS=%q ' "$OUT/stacks/$name" "$ROUND_IMAGE_TAG" "$overlays"
     printf 'VERIFY_API_URL=http://127.0.0.1:%s VERIFY_FAKE_VLM_URL=http://127.0.0.1:%s' "$((base + 1))" "$((base + 4))"
     # the stack that keeps the product's own store on S3 takes direct uploads (plan 20 P-C8, tier py-live-s3); its S3
-    # server's host port is moved into the stack's own block (docker/test/compose.s3.yml reads S3TEST_PORT, default 5392)
-    [[ $overlays == *compose.store-s3.yml* ]] && printf ' OP_UPLOAD_DIRECT=true'
+    # server's host port is moved into the stack's own block (docker/test/compose.s3.yml reads S3TEST_PORT, default 5392).
+    # OP_STORAGE_S3_PUBLIC_ENDPOINT is the S3 address the uploading client reaches when it is not the store's endpoint
+    # (INSTALLATION.md, --s3-public-endpoint): here the host, through that published port. Unset, the API signed for
+    # http://minio:9000, a name only the stack's network resolves (round RR5 audit).
+    [[ $overlays == *compose.store-s3.yml* ]] && printf ' OP_UPLOAD_DIRECT=true OP_STORAGE_S3_PUBLIC_ENDPOINT=http://127.0.0.1:%s' "$((base + 2))"
     [[ $overlays == *compose.s3.yml* ]] && printf ' S3TEST_PORT=%s' "$((base + 2))"
     # compose.real-engine.yml refuses to parse without the model folder, so up, exec and down all need these
     [[ $overlays == *compose.real-engine.yml* ]] && printf ' OP_TEST_GPU_ID=%s OP_TEST_MODELS=%q' "$_GPU_STACK_CARD" "$(input_value OP_TRT_TEST_MODELS)"
