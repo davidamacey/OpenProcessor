@@ -72,6 +72,8 @@ Working with the members:
   starts. A retired setting in `.env` stops the whole container and its log names the variable.
 - `./openprocessor curation up|down` prints that the curation workers follow the installed tier; change the tier
   with `./openprocessor upgrade --tiers LIST`.
+- `./openprocessor curation up curation-evaluator` (and `down`) starts and stops the bake-off evaluator: it is
+  a service of its own on this layout too, since nothing in the combined container reads its queue.
 
 The scale layout (`docker-compose.yml` alone) keeps one container per worker as in the first table.
 

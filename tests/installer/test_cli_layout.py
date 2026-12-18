@@ -268,6 +268,39 @@ def test_the_curation_commands_on_home_say_the_workers_are_members_and_touch_not
     assert not [ln for ln in shimmed.log_lines('docker compose') if 'curation' in ln]
 
 
+def test_the_evaluator_named_on_home_is_started_as_the_service_of_its_own_profile(
+    shimmed: Shimmed, inst: Path
+) -> None:
+    """The bake-off evaluator is no member of the combined container: nothing else reads its queue, so
+    `curation up curation-evaluator` (the documented way to start it) must start it on home as well."""
+    shimmed.flag('allow_mutations')
+    _install_layout(inst, 'home')
+    done = _run(shimmed, inst, 'curation', 'up', 'curation-evaluator')
+    assert done.returncode == 0, done.stderr
+    ups = [ln for ln in shimmed.mutating_docker_calls() if ' up -d' in ln]
+    assert len(ups) == 1, shimmed.mutating_docker_calls()
+    assert ups[0].endswith(' --profile evaluator up -d curation-evaluator')
+
+
+def test_the_evaluator_named_on_home_is_stopped_alone(shimmed: Shimmed, inst: Path) -> None:
+    shimmed.flag('allow_mutations')
+    _install_layout(inst, 'home')
+    done = _run(shimmed, inst, 'curation', 'down', 'curation-evaluator')
+    assert done.returncode == 0, done.stderr
+    calls = shimmed.mutating_docker_calls()
+    assert len(calls) == 1, calls
+    assert calls[0].endswith(' --profile evaluator rm --stop --force curation-evaluator')
+
+
+def test_a_member_named_on_home_still_starts_no_service(shimmed: Shimmed, inst: Path) -> None:
+    shimmed.flag('allow_mutations')
+    _install_layout(inst, 'home')
+    done = _run(shimmed, inst, 'curation', 'up', 'curation-vlm-worker', 'curation-evaluator')
+    assert done.returncode == 0, done.stderr
+    assert 'run inside the api container' in done.stdout + done.stderr
+    assert shimmed.mutating_docker_calls() == []
+
+
 def test_status_on_home_lists_the_combined_api_and_asks_it_for_its_members(
     shimmed: Shimmed, inst: Path
 ) -> None:
