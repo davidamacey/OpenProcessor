@@ -214,6 +214,36 @@ def test_drop_removes_an_intended_change_from_both_sides() -> None:
     assert diffs(answer({'a': 1}), answer({'a': 2}), rules)
 
 
+def test_a_reviewed_refusal_by_the_candidate_passes_only_as_written() -> None:
+    rules = norm(
+        rule(
+            'candidate_refuses',
+            '',
+            status=[200],
+            candidate_status=404,
+            candidate_body={'detail': 'Not Found'},
+        )
+    )
+    metrics = answer(b'# HELP up 1\nup 1\n', 200, 'text/plain')
+    refusal = answer({'detail': 'Not Found'}, 404)
+    assert diffs(metrics, refusal, rules) == []
+    # anything but the written refusal is still a difference
+    assert diffs(metrics, answer({'detail': 'Gone'}, 404), rules)
+    assert diffs(metrics, answer({'detail': 'Not Found'}, 403), rules)
+    assert diffs(metrics, answer(b'Not Found', 404, 'text/plain'), rules)
+    # and the rule holds only for the reference status it names
+    assert diffs(answer({'a': 1}, 500), refusal, rules)
+
+
+def test_a_refusal_rule_needs_its_status_and_body() -> None:
+    with pytest.raises(ValueError, match='candidate_refuses'):
+        cmp.parse_rules([rule('candidate_refuses', '', candidate_status=404)], 'x.toml')
+    with pytest.raises(ValueError, match='candidate_refuses'):
+        cmp.parse_rules(
+            [rule('candidate_refuses', '/a', candidate_status=404, candidate_body={})], 'x.toml'
+        )
+
+
 def test_a_wildcard_matches_any_key_and_index() -> None:
     rules = norm(rule('ignore_value', '/*/n/*'))
     assert diffs(answer({'x': {'n': [1, 2]}}), answer({'x': {'n': [3, 4]}}), rules) == []
@@ -323,27 +353,31 @@ def test_the_request_id_of_an_error_may_differ_but_not_be_missing() -> None:
     assert diffs(answer(not_found, 404), answer(other, 404))  # not a default
 
 
-def prometheus(text: str, media: str = 'text/plain') -> cmp.Observed:
-    return answer(text.encode(), media=media)
+def test_the_time_a_run_status_took_may_differ_but_must_still_be_a_number() -> None:
+    store = cmp.load_normalisation('core_store')
+    a = answer({'status': 'completed', 'total_time_ms': 23.17})
+    assert diffs(a, answer({'status': 'completed', 'total_time_ms': 13.75}), store) == []
+    assert diffs(a, answer({'status': 'completed', 'total_time_ms': 'slow'}), store)
+    assert diffs(a, answer({'status': 'completed'}), store)
+    assert diffs(a, answer({'status': 'failed', 'total_time_ms': 23.17}), store)
+    assert diffs(a, answer({'status': 'completed', 'total_time_ms': 13.75}))  # not a default
 
 
-def test_the_metrics_text_may_differ_only_under_the_rule_and_only_as_text() -> None:
-    health = cmp.load_normalisation('core_health')
-    a = prometheus('op_requests_total 10\nop_up 1\n')
-    b = prometheus('op_requests_total 99\nop_up 1\n')
-    assert diffs(a, b)  # not a default: exact bytes
-    assert diffs(a, b, health) == []
-    assert diffs(
-        a, prometheus('x', media='application/octet-stream'), health
-    )  # content type still compared
-    assert diffs(a, answer(b'oops', 500, media='text/plain'), health)  # status still compared
-    assert diffs(
-        answer({'status': 'ok'}), answer({'status': 'degraded'}), health
-    )  # JSON never ignored
+def test_the_public_front_refuses_the_metrics_route_and_nothing_else_passes() -> None:
+    metrics = cmp.load_normalisation('core_metrics')
+    served = answer(b'op_requests_total 10\nop_up 1\n', media='text/plain')
+    assert diffs(served, answer({'detail': 'Not Found'}, 404), metrics) == []
+    assert diffs(served, answer({'detail': 'Not Found'}, 404))  # not a default
+    # a front that forwards the registry is a difference, whatever the text
+    assert diffs(served, answer(b'op_requests_total 99\nop_up 1\n', media='text/plain'), metrics)
+    assert diffs(served, served, metrics) == []  # the same answer is still the same
+    assert diffs(served, answer({'detail': 'Forbidden'}, 403), metrics)
+    # the family's JSON answers are not touched by the refusal rule
+    assert diffs(answer({'status': 'ok'}), answer({'status': 'degraded'}), metrics)
 
 
 def test_every_committed_family_file_loads_and_every_rule_in_it_has_a_reason() -> None:
-    for family in ('core_health', 'core_store'):
+    for family in ('core_health', 'core_metrics', 'core_store'):
         merged = cmp.load_normalisation(family)
         assert len(merged.rules) > len(DEFAULTS.rules)
         assert all(r.reason for r in merged.rules)
