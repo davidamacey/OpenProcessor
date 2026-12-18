@@ -38,7 +38,7 @@ from src.core.cache_headers import keep_share_refusal_out_of_caches
 from src.core.client_ip import client_address, refresh_trusted_fronts
 from src.core.request_path import matched_template
 from src.db.session import bind_user_actor, system_actor
-from src.domain.access import ADMIN_SCOPE, DATABASE_FREE_ROUTES, PERSON_KEY_SCOPES, SESSION_COOKIE
+from src.domain.access import ADMIN_SCOPE, CREDENTIAL_FREE_ROUTES, PERSON_KEY_SCOPES, SESSION_COOKIE
 from src.domain.account_words import ACCOUNT_REFUSALS
 from src.domain.share_words import link_cookie_name
 from src.domain.wire_ids import parse_dashed
@@ -400,7 +400,7 @@ async def authenticate(request: Request) -> AsyncIterator[None]:
     request.state.link_session = None
     await refresh_trusted_fronts()
     klass, template = request_class(request)
-    if (request.method, template) in DATABASE_FREE_ROUTES:
+    if (request.method, template) in CREDENTIAL_FREE_ROUTES:
         yield
         return
     if klass == 'link':
