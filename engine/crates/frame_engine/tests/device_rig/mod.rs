@@ -13,7 +13,7 @@ use std::time::Duration;
 use frame_engine::metrics::Metrics;
 use frame_engine::models::config::{NativeSettings, PrecisionChoice, RowsPrecisions};
 use frame_engine::models::device::CudaSessions;
-use frame_engine::models::executor::{ExecutorChoices, ExecutorSessions};
+use frame_engine::models::executor::{ExecutorChoice, ExecutorChoices, ExecutorSessions};
 use frame_engine::models::families::{Family, Folder, Sessions};
 use frame_engine::models::rows::RowsRun;
 use frame_engine::models::trt::device::TrtSessions;
@@ -28,6 +28,23 @@ use gpu_runtime::{
 };
 
 pub const MAX_PHOTOS: usize = 64;
+
+/// Every family set to `tensorrt` by name: these tests hold the TensorRT engines, so a family whose
+/// `auto` verdict is `rust` (the OCR networks) is still listed and placed on its engine.
+pub fn on_tensorrt() -> ExecutorChoices {
+    ExecutorChoices {
+        default: ExecutorChoice::TensorRt,
+        families: Vec::new(),
+    }
+}
+
+/// The default settings with every family on TensorRT ([`on_tensorrt`]).
+pub fn tensorrt_settings() -> NativeSettings {
+    NativeSettings {
+        executor: on_tensorrt(),
+        ..NativeSettings::default()
+    }
+}
 
 /// `count` planar `uint8` images in device memory, one after another.
 pub struct Batch {
@@ -191,8 +208,8 @@ pub fn place_at(
     choice: PrecisionChoice,
     shapes: Option<&[(usize, usize)]>,
 ) -> Placed {
-    let settings = NativeSettings::default();
-    let wanted = needed_for(&rig.root, name, &settings).expect("the models' engines are listed");
+    let wanted =
+        needed_for(&rig.root, name, &tensorrt_settings()).expect("the models' engines are listed");
     let first = wanted.first().expect("the model needs engines");
     let at = Folder {
         dir: first.dir.clone(),
@@ -205,7 +222,7 @@ pub fn place_at(
     let sessions = ExecutorSessions::new(
         Arc::clone(&rig.rust) as Arc<dyn Sessions<CudaDevice>>,
         Arc::new(Arc::clone(&rig.trt)),
-        ExecutorChoices::default(),
+        on_tensorrt(),
         rig.metrics.models.clone(),
     )
     .with_rows_precisions(rows);

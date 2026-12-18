@@ -28,10 +28,10 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Instant;
 
-use device_rig::{Rig, photos, place_at, planes, rig};
-use frame_engine::models::config::{MatmulChoice, NativeSettings, PrecisionChoice, RowsPrecisions};
+use device_rig::{Rig, on_tensorrt, photos, place_at, planes, rig, tensorrt_settings};
+use frame_engine::models::config::{MatmulChoice, PrecisionChoice, RowsPrecisions};
 use frame_engine::models::device::CudaSessions;
-use frame_engine::models::executor::{ExecutorChoices, ExecutorSessions};
+use frame_engine::models::executor::ExecutorSessions;
 use frame_engine::models::families::{Family, Folder, Sessions};
 use frame_engine::models::rows::RowsRun;
 use frame_engine::models::trt::TrtSide;
@@ -188,8 +188,8 @@ fn engine_shapes(dir: &Path, precision: &str, card: &str) -> Vec<(usize, usize)>
 /// `name`'s folder and the shapes of its FP32 engine, or `native_shapes` when the model has no
 /// engine at them (a row of the native executor only).
 fn home(rig: &Rig, name: &str, native_shapes: Option<Vec<(usize, usize)>>) -> Home {
-    let wanted = needed_for(&rig.root, name, &NativeSettings::default())
-        .unwrap_or_else(|e| panic!("{name}: {e}"));
+    let wanted =
+        needed_for(&rig.root, name, &tensorrt_settings()).unwrap_or_else(|e| panic!("{name}: {e}"));
     let first = wanted
         .first()
         .unwrap_or_else(|| panic!("{name}: no engines are needed"));
@@ -297,7 +297,7 @@ fn load_trt(rig: &Rig, model: &Model, home: &Home, setting: Setting) -> Runner {
     let executor = ExecutorSessions::new(
         native_sessions(rig, setting) as Arc<dyn Sessions<CudaDevice>>,
         Arc::new(Arc::clone(&rig.trt)),
-        ExecutorChoices::default(),
+        on_tensorrt(),
         rig.metrics.models.clone(),
     )
     .with_rows_precisions(rows);

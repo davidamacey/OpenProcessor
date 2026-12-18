@@ -11,14 +11,17 @@
 #   --help            this text
 #
 # The request lines are the frame engine's own (`op-frame-engine engines needed --all`, plan 09 section 4.3), made
-# twice: once under the default settings (what an install builds) and once with OP_FRAME_ENGINE_OCR_PRECISION=fp16,
-# because the FP16 rows of trt_rows_fp16_device measure the OCR networks' FP16 engines, which `auto` never asks for
-# (RowsNet::auto_stays_fp32). The union goes to export/trt/build_engines.py, which builds only the engines that are
-# not current for this card and keeps the engines of other cards (two cards on one host live side by side).
+# three times: under the default settings (what an install builds), and with the OCR family on TensorRT by name
+# (OP_FRAME_ENGINE_EXECUTOR_FAMILIES=ocr=tensorrt) at its default precision and at OP_FRAME_ENGINE_OCR_PRECISION=fp16.
+# Under `auto` the OCR networks run on `rust` (their verdict, VERDICTS in models/executor.rs) and an install builds
+# none of their engines; the device tests still hold those engines, and the FP16 rows of trt_rows_fp16_device measure
+# the FP16 ones, which `auto` never asks for (RowsNet::auto_stays_fp32). The union goes to
+# export/trt/build_engines.py, which builds only the engines that are not current for this card and keeps the
+# engines of other cards (two cards on one host live side by side).
 # Containers run as the calling user, memory-capped; one card per run.
 set -euo pipefail
 
-usage() { sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//'; }
 
 card='' tag='' models='' cache='' print_needed=0
 while [[ $# -gt 0 ]]; do
@@ -75,7 +78,8 @@ needed() {
 
 lines=$({
     needed
-    needed OP_FRAME_ENGINE_OCR_PRECISION=fp16
+    needed OP_FRAME_ENGINE_EXECUTOR_FAMILIES=ocr=tensorrt
+    needed OP_FRAME_ENGINE_EXECUTOR_FAMILIES=ocr=tensorrt OP_FRAME_ENGINE_OCR_PRECISION=fp16
 } | sort -u)
 if [[ $print_needed -eq 1 ]]; then
     printf '%s\n' "$lines"

@@ -298,6 +298,15 @@ fn encoder_at(encoder: PrecisionChoice) -> RowsPrecisions {
     }
 }
 
+/// Every family `auto` but OCR, set to `tensorrt` by name: under `auto` its verdict keeps it on
+/// `rust`, so the placement of its engines is asked for by name.
+fn ocr_on_tensorrt() -> ExecutorChoices {
+    ExecutorChoices {
+        default: ExecutorChoice::Auto,
+        families: vec![(Family::Ocr, ExecutorChoice::TensorRt)],
+    }
+}
+
 fn every(choice: ExecutorChoice) -> ExecutorChoices {
     ExecutorChoices {
         default: choice,
@@ -907,7 +916,7 @@ fn the_encoder_setting_does_not_choose_the_ocr_or_plate_precision() {
 #[test]
 fn the_ocr_detector_and_recogniser_stay_fp32_under_auto_as_on_the_rust_executor() {
     let f = fixture_card();
-    let (auto, _) = sessions(&f, Ok(host()), every(ExecutorChoice::Auto));
+    let (auto, _) = sessions(&f, Ok(host()), ocr_on_tensorrt());
     let place = |s: &ExecutorSessions<FakeDevice>, role: &str, kind: Rows| {
         let (_both, at) = model(None);
         for precision in ["fp16", "fp32"] {
@@ -932,7 +941,7 @@ fn the_ocr_detector_and_recogniser_stay_fp32_under_auto_as_on_the_rust_executor(
     let (named, _) = sessions_at(
         &f,
         Ok(host()),
-        every(ExecutorChoice::Auto),
+        ocr_on_tensorrt(),
         RowsPrecisions {
             ocr: PrecisionChoice::Fp16,
             ..RowsPrecisions::default()

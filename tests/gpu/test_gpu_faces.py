@@ -1,16 +1,19 @@
 """GPU tier: the frame engine's ``faces`` and ``face_embed`` branches against the reference path.
 
 The reference is InsightFace ``v0.7`` (``SCRFD.detect`` + ``norm_crop`` + ``ArcFaceONNX``) run on the
-CPU around the served FP32 models: OpenCV decode, the letterbox (top-left, ``cv2.resize``), the
-same anchor decode and NMS (``tests/gpu/scrfd.py``, numpy), ``cv2.warpAffine`` to the ArcFace
-template, the recogniser input ``(x - 127.5) / 127.5``. The engine decodes with nvJPEG, resamples
+CPU around the served uint8 models, called as tensor models: OpenCV decode, the letterbox (top-left,
+``cv2.resize``), the same anchor decode and NMS (``tests/gpu/scrfd.py``, numpy), ``cv2.warpAffine`` to the
+ArcFace template. The uint8 builds apply the source graphs' normalisations (``(x - 127.5) / 128`` and
+``(x - 127.5) / 127.5``) in the graph, so their RGB planes are the same input as the reference's float blobs. The FP32
+pair (``scrfd_10g_bnkps``, ``arcface_w600k_r50``) is not served natively (plan 00 section 5.2): every native
+session reads uint8 planes and refuses its float input by name. The engine decodes with nvJPEG, resamples
 and warps on the GPU and calls its uint8 builds. For a face reduced to 112 pixels the engine
 averages ``n x n`` bilinear taps per output pixel (an area filter; the reference samples once and
 aliases), so its oracle there is the same warp at ``n x 112`` reduced by ``INTER_AREA``.
 
 The engine under test is the native one, through ``OP_TEST_FRAME_ENGINE_GRPC``.
 
-Run (needs the engine, its model server with the uint8 builds, and the served FP32 models):
+Run (needs the engine and its model server with the uint8 builds):
 
     OP_TEST_MODEL_GRPC=127.0.0.1:4731 OP_TEST_FRAME_ENGINE_GRPC=127.0.0.1:4744 \\
     OP_TEST_FACE_DETECTOR=<uint8 SCRFD> OP_TEST_FACE_RECOGNISER=<uint8 ArcFace> \\
@@ -39,12 +42,10 @@ pytestmark = pytest.mark.gpu
 
 SAMPLE = Path(__file__).resolve().parents[1] / 'fixtures' / 'sample_image.jpg'
 #: the models the module calls, loaded first when the engine did not preload them (conftest.py): the engine's uint8
-#: builds of the plan and the served FP32 models of the reference (an unset name fails the test that reads it)
+#: builds, which the plan and the reference both call (an unset name fails the test that reads it)
 ENGINE_MODELS = (
     os.environ.get('OP_TEST_FACE_DETECTOR', ''),
     os.environ.get('OP_TEST_FACE_RECOGNISER', ''),
-    'scrfd_10g_bnkps',
-    'arcface_w600k_r50',
 )
 N_IMAGES = 40
 BOX_ATOL_PX = 1.0  # same detector at the same size: decode and resample differences only
@@ -136,20 +137,20 @@ def _reference(
         left, top, ww, wh = p.window
         canvas = np.zeros((640, 640, 3), np.uint8)
         canvas[:wh, :ww] = scaled[top : top + wh, left : left + ww]
-        blob = cv2.dnn.blobFromImage(canvas, 1.0 / 128.0, (640, 640), (127.5,) * 3, swapRB=True)
-        inp = grpcclient.InferInput('input.1', list(blob.shape), 'FP32')
-        inp.set_data_from_numpy(blob.astype(np.float32))
-        res = client.infer('scrfd_10g_bnkps', [inp], client_timeout=60)
+        planes = np.ascontiguousarray(canvas[:, :, ::-1].transpose(2, 0, 1)[None])
+        inp = grpcclient.InferInput('images', list(planes.shape), 'UINT8')
+        inp.set_data_from_numpy(planes)
+        res = client.infer(_env('OP_TEST_FACE_DETECTOR'), [inp], client_timeout=60)
         outs = {n: res.as_numpy(n)[0] for n in scrfd.OUTPUT_NAMES}
         parts.append(scrfd.to_source(p, w, h, *scrfd.decode(outs, 640, 640, 0.5)))
     faces = scrfd.merge(parts, 0.4, 128)
     if not len(faces.scores):
         return faces.boxes, faces.scores, faces.landmarks, np.zeros((0, 512), np.float32)
     crops = np.stack([_aligned(img, k) for k in faces.landmarks])
-    x = (crops[:, :, :, ::-1].transpose(0, 3, 1, 2).astype(np.float32) - 127.5) / 127.5
-    inp = grpcclient.InferInput('input', list(x.shape), 'FP32')
-    inp.set_data_from_numpy(np.ascontiguousarray(x))
-    v = client.infer('arcface_w600k_r50', [inp], client_timeout=60).as_numpy('output')
+    x = np.ascontiguousarray(crops[:, :, :, ::-1].transpose(0, 3, 1, 2))
+    inp = grpcclient.InferInput('images', list(x.shape), 'UINT8')
+    inp.set_data_from_numpy(x)
+    v = client.infer(_env('OP_TEST_FACE_RECOGNISER'), [inp], client_timeout=60).as_numpy('output')
     return faces.boxes, faces.scores, faces.landmarks, v / np.linalg.norm(v, axis=1, keepdims=True)
 
 

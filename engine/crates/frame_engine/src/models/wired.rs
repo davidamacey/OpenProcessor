@@ -26,6 +26,9 @@ use gpu_sched::Batch;
 
 use super::job::{InferJob, InputSpan, Outputs, ShapeKey, rows as call_rows};
 
+/// The datatype of the image planes every session [`first_inputs`] feeds reads.
+const PLANES_DATATYPE: &str = "UINT8";
+
 /// A family's forward pass over a batch of jobs.
 pub trait Forward: Send + 'static {
     /// One answer per job, in order: every output of the model for that job's rows.
@@ -389,17 +392,34 @@ pub fn fault(error: &dyn std::error::Error) -> Fault {
 /// range carries its writer's event (the session's stream waits for it) and the place the
 /// session leaves the event of its read.
 ///
+/// Every session that reads its input this way (both executors) reads `uint8` planes: the `rust`
+/// executor's first layer reads [`gpu_nn::net::ProgramInput::Planes`] and every TensorRT engine is
+/// built with the `uint8` input prefix (`export/trt/uint8_input.py`). A call whose config tables
+/// another datatype (the FP32 face pair, `scrfd_10g_bnkps` and `arcface_w600k_r50`, which plan 00
+/// section 5.2 does not serve natively) is refused by name here, before its bytes reach a session
+/// sized for planes.
+///
 /// # Errors
 ///
-/// [`Fault::Failed`] for a job with no input or one whose batch dimension is not a positive count.
+/// [`Fault::Failed`] for a job with no input or one whose batch dimension is not a positive count;
+/// [`Fault::Refused`] for a job whose input is not `UINT8`.
 pub fn first_inputs(jobs: &[&InferJob]) -> Result<(Vec<DeviceSource>, Vec<usize>), Fault> {
     let mut parts = Vec::with_capacity(jobs.len());
     let mut rows = Vec::with_capacity(jobs.len());
-    for job in jobs {
+    for (at, job) in jobs.iter().enumerate() {
         let span: &InputSpan = job
             .inputs
             .first()
             .ok_or_else(|| Fault::Failed("a call with no input".into()))?;
+        if span.datatype != PLANES_DATATYPE {
+            return Err(Fault::Refused {
+                job: at,
+                message: format!(
+                    "input {:?} is {}: the native sessions of this model read {PLANES_DATATYPE} image planes (its uint8 build is the one served)",
+                    span.name, span.datatype
+                ),
+            });
+        }
         let n = span
             .shape
             .first()
@@ -685,6 +705,27 @@ mod tests {
             self.runs.push(rows);
             Ok(jobs.iter().map(|_| Vec::new()).collect())
         }
+    }
+
+    /// RR5 py-gpu: `scrfd_10g_bnkps` tables `input.1` as FP32 `[3, 640, 640]`, and its TensorRT
+    /// session (built with the uint8 prefix, like every engine) failed deep inside with "a device
+    /// input of Some(4915200) bytes ..., 1228800 bytes expected". The call is refused by name before
+    /// any session sees it, and only that call: the plane call batched beside it still runs.
+    #[test]
+    fn an_input_that_is_not_uint8_planes_is_refused_by_name_before_a_session_reads_it() {
+        let planes = job_of(1, &[1, 3, 640, 640], 0x1000);
+        let mut float = job_of(2, &[1, 3, 640, 640], 0x2000);
+        float.inputs[0].name = "input.1".into();
+        float.inputs[0].datatype = "FP32".into();
+        float.inputs[0].len *= 4;
+        let refused = first_inputs(&[&planes, &float]).expect_err("refused");
+        assert!(
+            matches!(&refused, Fault::Refused { job: 1, message }
+                if message.contains("\"input.1\" is FP32") && message.contains("UINT8 image planes")),
+            "{refused:?}"
+        );
+        let (parts, rows) = first_inputs(&[&planes]).expect("planes are read");
+        assert_eq!((parts.len(), rows), (1, vec![1]));
     }
 
     #[test]
