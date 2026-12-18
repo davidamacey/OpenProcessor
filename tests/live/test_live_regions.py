@@ -10,7 +10,7 @@ from typing import Any
 
 import pytest
 
-from ._record import box_placements, cohort_crop_ids, item_doc
+from ._record import box_placements, cohort_crop_ids, item_doc, served_url
 
 
 pytestmark = pytest.mark.live
@@ -196,7 +196,10 @@ def test_region_browse_reflects_the_human_edits(api_client: Any) -> None:
     row = body['items'][0]
     box = next(b for b in row['region_boxes'] if b['box_id'] == row['region_box_id'])
     assert box['detector'] == HUMAN_DETECTOR
-    assert box['thumbnail_url'].endswith(f'/region_thumbnail?box_id={box["box_id"]}')
+    path, query = served_url(box['thumbnail_url'])
+    assert path.endswith(f'/crops/{row["crop_id"]}/region_thumbnail'), path
+    assert query['box_id'] == box['box_id'], query
+    assert query['c'], query
 
 
 def test_training_candidate_cohorts_are_queryable(api_client: Any) -> None:

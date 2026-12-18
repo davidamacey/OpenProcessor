@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 from typing import TYPE_CHECKING, Any
+from urllib.parse import parse_qs, urlsplit
 
 from scripts.curation.seed_live_harness import COHORTS, seed_crop_id
 
@@ -59,6 +60,17 @@ def placement(crop_id: str, slug: str = PROJECT_SLUG) -> dict[str, Any]:
         f"AND crop_id = '{crop_id}'::uuid) LIMIT 1) x"
     )
     return dict(json.loads(out)) if out else {}
+
+
+def served_url(url: str) -> tuple[str, dict[str, str]]:
+    """A picture URL the wire serves as its path and its query, one value per name. A crop, region or
+    photo picture URL carries the cache key of the photo's content as ``c`` (fc32578b59) and a crop's
+    the digest of its box as ``v``."""
+    parts = urlsplit(url)
+    query = {
+        name: values[-1] for name, values in parse_qs(parts.query, strict_parsing=True).items()
+    }
+    return parts.path, query
 
 
 def exports_dir(slug: str = PROJECT_SLUG) -> Path:

@@ -12,6 +12,7 @@ from typing import Any
 import pytest
 
 from ._ingest_support import count_rows
+from ._record import served_url
 from .conftest import PROJECT_SLUG
 
 
@@ -52,7 +53,10 @@ def test_gallery_counts_sum_to_the_record(api_client: Any) -> None:
     for card in cards:
         counts = card['counts']
         assert counts['labeled'] + counts['unlabeled'] == counts['items'], card['image_id']
-        assert card['thumbnail_url'].endswith(f'/images/{card["image_id"]}/thumbnail')
+        path, query = served_url(card['thumbnail_url'])
+        assert path.endswith(f'/images/{card["image_id"]}/thumbnail'), path
+        assert set(query) == {'c'}, query
+        assert query['c'], query
 
 
 def test_gallery_sort_and_cursor_are_stable(api_client: Any) -> None:
