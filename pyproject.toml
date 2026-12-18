@@ -292,6 +292,7 @@ dummy-variable-rgx = "^(_+|(_+[a-zA-Z0-9_]*[a-zA-Z0-9]+?))$"
 "scripts/dev/compare_screens.py" = ["E402"]
 "tests/scripts/test_segmenter_gate2.py" = ["E402"]
 "scripts/curation/seed_live_harness.py" = ["E402"]
+"scripts/test/lib/round_seed.py" = ["E402"]
 # Standalone scripts put the repo root on sys.path before importing `src`/`scripts` (they run as
 # `python scripts/...` from a checkout or the image), so their imports cannot precede that setup.
 "scripts/bench/**/*.py" = ["E402"]

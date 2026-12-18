@@ -257,16 +257,20 @@ pf_no_strays() {
     done < <(_pf_stray_projects docker volume ls --format '{{.Label "com.docker.compose.project"}}')
 }
 
-# The environments a checkout shares with the main one (worktree rule): link them, never install. Each is needed by
-# some tiers only.
+# The environments and public inputs a checkout shares with the main one (worktree rule): link them, never install.
+# Each is needed by some tiers only. test_images/coco holds the public COCO photo frontend/e2e/live/test_writes.py
+# uploads (git-ignored: COCO photos are never committed).
 pf_link_shared() {
     local entry rel
     local -a want=(
         'frontend/node_modules:fe-unit fe-e2e'
         'frontend/e2e/.venv:fe-e2e fe-live fe-live-writes fe-ui-acceptance'
         'docs-site/node_modules:release-checks'
-        'data/samples/coco_va:acceptance acceptance-upgrade'
+        'data/samples/coco_va:acceptance acceptance-upgrade example-wheel install-trt py-install-cli fe-live fe-live-writes fe-passkeys fe-ui-acceptance'
+        'test_images/coco:fe-live-writes'
     )
+    # how the main checkout gets a folder that is not an install of its own
+    local -A fetch=(['test_images/coco']='make download-test-images')
     [[ -x $PY ]] || pf_fail "the Python $PY is missing (the main checkout's .venv, by absolute path)"
     for entry in "${want[@]}"; do
         rel=${entry%%:*}
@@ -277,7 +281,7 @@ pf_link_shared() {
             mkdir -p "$(dirname "$ROOT/$rel")"
             ln -s "$MAIN_ROOT/$rel" "$ROOT/$rel" || pf_fail "cannot link $rel from $MAIN_ROOT"
         else
-            pf_fail "$ROOT/$rel is missing (a worktree links it from the main checkout; the main checkout sets it up)"
+            pf_fail "$ROOT/$rel is missing (a worktree links it from the main checkout; the main checkout sets it up${fetch[$rel]:+: ${fetch[$rel]}})"
         fi
     done
 }

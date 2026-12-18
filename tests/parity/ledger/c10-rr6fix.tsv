@@ -1,0 +1,1 @@
+tests/scripts/test_round_sh.py::test_the_installs_keep_their_model_downloads_in_the_cache_the_inputs_name	python: tests/scripts/test_round_sh.py::test_only_the_fresh_install_keeps_its_model_downloads_in_the_cache_the_inputs_name

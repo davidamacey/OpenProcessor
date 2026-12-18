@@ -12,7 +12,7 @@
 # Needs only bash, curl and jq. Writes a machine-readable JSON report and
 # prints a human summary. Exit status is non-zero when any required phase
 # failed. A cleanup trap ALWAYS deletes the throwaway project and the models
-# this run promoted (and nothing else).
+# this run promoted (and nothing else); only --keep-data, a seed run, leaves them.
 #
 # Safety: the only docker calls are `docker compose -p <--project-name> ...`
 # and `docker ps --filter label=com.docker.compose.project=<--project-name>`;
@@ -71,6 +71,7 @@ REPORT="acceptance-report.json"
 ONLY=""
 SKIP=""
 NO_INSTALLER_PHASES=0
+KEEP_DATA=0
 STRICT=0
 WITH_LIBRARY=0
 EXCLUDE_CLASS=""
@@ -125,6 +126,9 @@ Options:
   --no-installer-phases  keep --install-dir (the evaluator and the other phases that use the CLI) but never
                          run installer_rerun, installer_repair, installer_upgrade or installer_uninstall:
                          for a gate against an install that must not be re-run or repaired
+  --keep-data            leave the projects and models of this run in place (no cleanup at the end, none on a
+                         failure): a seed of a stack that something reads next, with public photos through the
+                         product's own routes. Needs --only, without teardown and model_delete
   --installer-args "A.." extra arguments for the installer_rerun/repair/upgrade phases, e.g. for a stack
                          installed from a local bundle: "--release-dir DIR --image-tag TAG"
                          (without them the installer re-downloads the published release over the install).
@@ -256,6 +260,9 @@ while (($#)); do
         --no-installer-phases)
             NO_INSTALLER_PHASES=1; shift
             ;;
+        --keep-data)
+            KEEP_DATA=1; shift
+            ;;
         --vlm-switch-id)
             VLM_SWITCH_ID="${2:?}"; shift 2
             ;;
@@ -335,6 +342,10 @@ command -v jq > /dev/null || die_usage "jq is required"
 [[ "$SLUG" =~ ^[a-z0-9][a-z0-9-]{1,40}$ ]] || die_usage "--project must match [a-z0-9][a-z0-9-]{1,40}"
 [[ -z "$VLM_LIVE_ID" || -n "$INSTALL_DIR" ]] || die_usage "--vlm-live needs --install-dir (it runs the CLI's vlm use)"
 [[ -z "$EXCLUDE_CLASS" ]] || ((WITH_LIBRARY)) || die_usage "--exclude-class needs --with-library"
+if ((KEEP_DATA)); then
+    [[ -n "$ONLY" ]] || die_usage "--keep-data needs --only: the full run ends with the teardown"
+    case ",${ONLY}," in *,teardown,* | *,model_delete,*) die_usage "--keep-data cannot run teardown or model_delete" ;; esac
+fi
 BASE_URL="${BASE_URL%/}"
 ((PREPARE_ONLY)) || [[ -n "${OP_API_KEY:-}" ]] || die_usage "no API key: pass --api-key or set OP_API_KEY"
 if [[ "$BASE_URL" == http://* && "${ALLOW_INSECURE_HTTP:-0}" != 1 ]]; then

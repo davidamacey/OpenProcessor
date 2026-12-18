@@ -293,7 +293,7 @@ def test_global_route_mounts_cleanly(
     _assert_route_clean(gp, path, screenshot_run_dir)
 
 
-APP_ROUTES = live_routes.app_routes()
+APP_ROUTES = live_routes.sweep_routes()
 AXE_WIDTHS = (1440, 430)
 AXE_HEIGHT = 1000
 

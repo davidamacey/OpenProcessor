@@ -91,8 +91,11 @@ def steady_problems(url: str) -> list[str]:
     assert spec.loader is not None
     steady = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(steady)
+    headers = _auth_headers(url)  # the health route needs a signed-in caller
     return steady.run_checks(  # type: ignore[no-any-return]
-        steady.LiveApi(url), steady.LiveApi(url), os.environ.get('OP_LIVE_STEADY_PROJECT') or None
+        steady.LiveApi(url, headers),
+        steady.LiveApi(url, headers),
+        os.environ.get('OP_LIVE_STEADY_PROJECT') or None,
     )
 
 
@@ -125,7 +128,7 @@ def _origin_of(url: str) -> str:
 
 
 def _session_token(base_url: str) -> str | None:
-    """The owner's session cookie value (signed in once per run), or None with a key or no login."""
+    """The owner's session cookie value (signed in once per run), or None with no login."""
     try:
         return live_auth.session_cookie(base_url)
     except live_auth.LiveAuthError as exc:

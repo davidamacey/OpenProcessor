@@ -449,7 +449,8 @@ cmd_download() {
 
 # Every service in the curation profile, plus the on-demand evaluator (profile
 # `evaluator`, so a bare `curation up` leaves it alone).
-CURATION_SERVICES="curation-detection-worker curation-vlm-worker curation-auto-label-worker curation-assist-loop-worker curation-evaluator"
+CURATION_EVALUATOR=curation-evaluator
+CURATION_SERVICES="curation-detection-worker curation-vlm-worker curation-auto-label-worker curation-assist-loop-worker $CURATION_EVALUATOR"
 
 cmd_curation() {
     local subcommand="${1:-status}"
@@ -458,6 +459,18 @@ cmd_curation() {
     cd "$PROJECT_DIR"
 
     # On the home layout the curation workers are members of the combined api container, not services of their own.
+    # The on-demand evaluator is a service of its own profile on every layout (docker-compose.yml, profile
+    # `evaluator`; nothing else reads queue gpu_eval), so naming it starts or stops it here too.
+    if compose_home_layout "$PROJECT_DIR" && [[ "$subcommand" =~ ^(up|down)$ && "$*" == "$CURATION_EVALUATOR" ]]; then
+        if [[ "$subcommand" == up ]]; then
+            log_step "Starting $CURATION_EVALUATOR..."
+            dc --profile evaluator up -d "$CURATION_EVALUATOR"
+        else
+            log_step "Stopping $CURATION_EVALUATOR..."
+            dc --profile evaluator rm --stop --force "$CURATION_EVALUATOR"
+        fi
+        return
+    fi
     if compose_home_layout "$PROJECT_DIR" && [[ "$subcommand" =~ ^(up|down|logs|status)$ ]]; then
         log_info "on the home layout the curation workers run inside the api container (curation-detection and curation-vlm; its worker reads the auto-label and assist-loop queues) and follow the installed tier, not this command"
         log_info "tiers: ./openprocessor upgrade --tiers LIST; one member: ./openprocessor reload curation-detection; its lines: ./openprocessor logs curation-detection"

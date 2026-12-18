@@ -1,9 +1,11 @@
 """The sign-in of a live deployment, for every live tool: the owner's key or session.
 
-`OP_API_KEY` is the owner's key, sent as `Authorization: Bearer`. Without it the tools sign in once as the
-owner: `OP_LIVE_OWNER_EMAIL` plus `OP_LIVE_OWNER_PASSWORD_FILE` (a path; the password itself is never an
+`OP_API_KEY` is the owner's key, sent as `Authorization: Bearer` by the plain HTTP calls. The login is
+`OP_LIVE_OWNER_EMAIL` plus `OP_LIVE_OWNER_PASSWORD_FILE` (a path; the password itself is never an
 env var or an argument), or a ready session cookie value in the file `OP_LIVE_SESSION_FILE` (what the
-gate's bootstrap row made). A half-set login, or an unreadable or empty file, is an error rather than a
+gate's bootstrap row made): the tools sign in once as the owner and the session is what a browser gets, with
+or without a key, and what the plain calls send when there is no key. A run that opens pages needs the
+login. A half-set login, or an unreadable or empty file, is an error rather than a
 silent unauthenticated run. `session_cookie` signs in once per process.
 
 This module is the one reader: the live tier (`e2e/live`), the audit scripts in live mode (`e2e/audit`)
@@ -29,11 +31,10 @@ _SESSIONS: dict[str, str] = {}
 
 
 def session_cookie(base_url: str, environ: dict[str, str] | None = None) -> str | None:
-    """The owner's session cookie value for the deployment at `base_url`, or None when the tools use a
-    key or no login is configured. Signed in once per process; the password is read from its file."""
+    """The owner's session cookie value for the deployment at `base_url`, or None when no login is
+    configured (a key alone is none: a browser cannot send it). Signed in once per process; the password
+    is read from its file."""
     env = os.environ if environ is None else environ
-    if env.get('OP_API_KEY'):
-        return None
     if base_url in _SESSIONS:
         return _SESSIONS[base_url]
     token = None

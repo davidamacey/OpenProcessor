@@ -133,6 +133,11 @@ wait_project_gone() {
 
 cleanup_resources() {
     [[ "$(st_get cleaned)" == 1 ]] && return 0
+    # --keep-data: the projects stay; an evaluator this run started is still stopped
+    if ((KEEP_DATA)); then
+        stop_evaluator
+        return
+    fi
     local rc=0 m
     local models
     models="$(st_get promoted_models)"

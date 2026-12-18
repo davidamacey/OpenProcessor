@@ -756,6 +756,7 @@ def test_each_install_and_stack_gets_an_owner_key_from_a_stage_not_from_the_inpu
         '== stage installs-v070-key',
         '== stage installs-fresh',
         '== stage installs-fresh-key',
+        '== stage installs-fresh-seed',
     ]
     assert 'round_owner_key.py --base-url http://127.0.0.1:' in full_plan
     assert 'OP_API_KEY=' not in re.sub(r'OP_API_KEY="\\?\$', '', full_plan.replace('\\', ''))
@@ -1167,3 +1168,211 @@ def test_the_install_cli_tier_runs_last_on_the_inst_track_against_the_fresh_inst
     assert 'OP_TEST_INSTALL_DIR=' in plain
     assert plain.split('OP_TEST_INSTALL_DIR=')[1].split()[0].endswith('/inst/fresh')
     assert 'tests/install' in plain
+
+
+def test_the_scale_database_comes_up_only_for_the_tier_that_reads_it(sandbox: Path) -> None:
+    """RR4 and RR5 brought the scale database up and down on runs without db-scale, on a port nothing had checked."""
+    done = run_round(sandbox, '--dry-run', '--only', 'py-offline', check_returncode=True)
+    assert 'stack-scale' not in done.stdout
+    done = run_round(sandbox, '--dry-run', '--only', 'db-scale', check_returncode=True)
+    assert '== stage stack-scale-up' in done.stdout
+    assert '== stage stack-scale-down' in done.stdout
+
+
+def test_the_browser_tiers_sign_the_browser_in_as_the_owner_the_round_made(full_plan: str) -> None:
+    """A browser cannot send a key: with only OP_API_KEY every page of fe-live, fe-live-writes and both
+    fe-ui-acceptance stages opened on the sign-in screen. The login is the owner of keys/op-r3-inst (the e-mail
+    read from its file when the step runs, the password by its path), beside the key of the plain HTTP calls."""
+    steps = [('fe-live', 'pytest'), ('fe-live-writes', 'pytest')]
+    steps += [('fe-ui-acceptance', 'prepare'), ('fe-ui-acceptance', 'apply')]
+    for tier, label in steps:
+        line = next(ln for ln in plan_lines(full_plan, tier) if f'] {label}:' in ln)
+        plain = line.replace('\\', '')
+        assert 'OP_LIVE_OWNER_EMAIL="$(< ' in plain, line
+        assert (
+            plain.split('OP_LIVE_OWNER_EMAIL="$(< ')[1]
+            .split(')')[0]
+            .endswith('/keys/op-r3-inst/owner.email')
+        ), line
+        assert (
+            plain.split('OP_LIVE_OWNER_PASSWORD_FILE=')[1]
+            .split()[0]
+            .endswith('/keys/op-r3-inst/owner.password;')
+        ), line
+        assert 'OP_API_KEY="$(< ' in plain, line
+
+
+def test_the_passkey_tier_takes_its_junit_file_from_the_one_the_kit_writes(full_plan: str) -> None:
+    """The kit starts the browser test with its own --junitxml (<work>/passkeys_junit.xml) and pytest takes the
+    later of two: a --junitxml in PYTEST_ADDOPTS never wrote the tier's file, so the verdict read NOT RUN."""
+    lines = [ln.replace('\\', '') for ln in plan_lines(full_plan, 'fe-passkeys')]
+    assert not [ln for ln in lines if 'PYTEST_ADDOPTS' in ln]
+    kit = next(ln for ln in lines if '] accounts-kit:' in ln)
+    work = _flag(kit, '--work')
+    copy = next(ln for ln in lines if '] junit:' in ln)
+    assert f' cp {work}/passkeys_junit.xml ' in copy
+    assert copy.rstrip().endswith('/fe-passkeys.xml')
+    assert lines.index(copy) > lines.index(kit)
+
+
+def _link_shared(root: Path, main: Path) -> subprocess.CompletedProcess[str]:
+    """`pf_link_shared` of a checkout at `root` whose main checkout is `main`, with every tier selected."""
+    script = (
+        f'source {SCRIPTS}/lib/round_preflight.sh; pf_tier_selected_any() {{ return 0; }}; '
+        'pf_link_shared; echo "fails=$PREFLIGHT_FAILS"'
+    )
+    env = {**os.environ, 'ROOT': str(root), 'MAIN_ROOT': str(main), 'PY': '/bin/true'}
+    return subprocess.run(
+        ['bash', '-c', script], env=env, capture_output=True, text=True, check=True
+    )
+
+
+def test_the_writes_tier_gets_the_public_sample_photo_of_the_main_checkout(tmp_path: Path) -> None:
+    """frontend/e2e/live/test_writes.py uploads test_images/coco/000000001584.jpg, which is git-ignored (COCO photos
+    are never committed): a worktree links the folder like the other shared inputs, and a host without it is told
+    the documented command before any install starts, not by four failed tests hours later."""
+    root, main = tmp_path / 'wt', tmp_path / 'main'
+    shared = ('frontend/node_modules', 'frontend/e2e/.venv', 'docs-site/node_modules')
+    for rel in (*shared, 'data/samples/coco_va'):
+        (main / rel).mkdir(parents=True)
+    root.mkdir()
+    done = _link_shared(root, main)
+    assert done.stdout.strip() == 'fails=1', done.stderr
+    assert 'test_images/coco is missing' in done.stderr
+    assert 'make download-test-images' in done.stderr
+    (main / 'test_images' / 'coco').mkdir(parents=True)
+    (main / 'test_images' / 'coco' / '000000001584.jpg').write_bytes(b'jpeg')
+    done = _link_shared(root, main)
+    assert done.stdout.strip() == 'fails=0', done.stderr
+    assert (root / 'test_images' / 'coco' / '000000001584.jpg').read_bytes() == b'jpeg'
+    assert (root / 'test_images' / 'coco').is_symlink()
+
+
+def test_the_wheel_example_checks_its_evaluator_runs_and_has_time_for_its_own_waits(
+    full_plan: str,
+) -> None:
+    """RR4: the evaluator step exited 0 and started nothing, and the example then waited ten minutes for a bake-off
+    no worker read. The step fails at once when no evaluator container runs. The example's own bounds (two drains
+    of 900 s, a training run of 900 s, a promotion of 600 s and a bake-off of 600 s) add up to more than 1800 s."""
+    lines = [ln.replace('\\', '') for ln in plan_lines(full_plan, 'example-wheel')]
+    evaluator = next(ln for ln in lines if '] evaluator:' in ln)
+    assert 'openprocessor curation up curation-evaluator' in evaluator
+    assert 'docker ps -q' in evaluator
+    assert 'label=com.docker.compose.project=op-r3-inst' in evaluator
+    assert 'label=com.docker.compose.service=curation-evaluator' in evaluator
+    example = next(ln for ln in lines if '] wheel-example:' in ln)
+    found = re.search(r'--kill-after=60 (\d+) ', example)
+    assert found is not None
+    assert int(found.group(1)) >= 900 * 2 + 900 + 600 + 600
+
+
+def _install_lines(sandbox: Path, *args: str) -> dict[str, str]:
+    """The installer runs of a dry round, by `<stage or tier> <step>`."""
+    done = run_round(sandbox, '--dry-run', *args, check_returncode=True)
+    wanted = {
+        'installs-v070 prepare': '[installs-v070] prepare:',
+        'installs-fresh install': '[installs-fresh] install:',
+        'example-wheel add-tiers': '[example-wheel] add-tiers:',
+        'install-trt reinstall': '[install-trt] reinstall:',
+    }
+    lines = [ln.replace('\\', '') for ln in command_lines(done.stdout)]
+    return {name: next(ln for ln in lines if ln.startswith(head)) for name, head in wanted.items()}
+
+
+def test_only_the_fresh_install_keeps_its_model_downloads_in_the_cache_the_inputs_name(
+    sandbox: Path, tmp_path: Path
+) -> None:
+    """The fresh install puts the hub cache, the vLLM cache and the source weights in the host folder
+    OP_R3_MODEL_CACHE names (--model-cache, INSTALLATION.md "One folder for the model files"), so a round does
+    not download them again. The 0.7.0 install gets none: with a cache its ./pytorch_models would not be a folder
+    of the install, and the upgrade would no longer prove that it moves to ./cache."""
+    cache = tmp_path / 'model-cache'
+    cache.mkdir()
+    inputs = tmp_path / 'inputs.env'
+    inputs.write_text(f'OP_R3_MODEL_CACHE={cache}\n')
+    lines = _install_lines(sandbox, '--inputs', str(inputs))
+    for name, line in lines.items():
+        if name.startswith('installs-v070'):
+            assert '--model-cache' not in line, name
+        else:
+            assert f'--model-cache {cache}/fresh' in line, name
+    plan = run_round(sandbox, '--dry-run', '--inputs', str(inputs), check_returncode=True).stdout
+    assert 'weights-reset' not in plan
+    for name, line in _install_lines(sandbox).items():
+        assert '--model-cache' not in line, name
+
+
+def _stage_lines(plan: str, stage: str) -> list[str]:
+    return [ln.replace('\\', '') for ln in command_lines(plan) if ln.startswith(f'[{stage}] ')]
+
+
+def test_the_fresh_install_is_seeded_with_public_data_before_the_browser_tiers(
+    full_plan: str,
+) -> None:
+    """The acceptance run deletes what it made, so fe-live and fe-live-writes opened an install with no library, no
+    clusters and no region profile, and every data test skipped (a failure under strict mode). The seed stage runs
+    after the acceptance tier and before both tiers, through the product's own tools and routes."""
+    heads = [ln for ln in full_plan.splitlines() if ln.startswith(('== tier ', '== stage '))]
+    seed = heads.index('== stage installs-fresh-seed')
+    tier = {name: next(i for i, h in enumerate(heads) if h.startswith(f'== tier {name} ')) for name in ('acceptance', 'fe-live', 'fe-live-writes')}  # fmt: skip
+    assert tier['acceptance'] < seed < tier['fe-live-writes'] < tier['fe-live']
+    steps = _stage_lines(full_plan, 'installs-fresh-seed')
+    labels = [ln.split('] ', 1)[1].split(':', 1)[0] for ln in steps]
+    assert labels == ['people-library', 'clips', 'workspace', 'documents', 'workspace-photos', 'check']  # fmt: skip
+    by_label = dict(zip(labels, steps, strict=True))
+    kit = by_label['people-library']
+    assert 'scripts/bench/accounts_eval.py' in kit
+    assert _flag(kit, '--a-library') == 'r3-lib=/data/seed/library'
+    assert _flag(kit, '--b-upload-folder').endswith('/seed-source/library')
+    assert kit.rstrip().endswith('/seed/.people-library')
+    assert '--row bootstrap' in kit
+    assert ') && : > ' in kit
+    assert '--project r3-lib --folder /data/seed/clips' in by_label['clips']
+    workspace = by_label['workspace']
+    assert 'scripts/release/acceptance_run.sh --keep-data --only ' in workspace
+    only = _flag(workspace, '--only').split(',')
+    assert not {'teardown', 'model_delete', 'train'} & set(only)
+    assert {'cluster', 'vlm_label', 'dataset_import', 'combine'} <= set(only)
+    assert _flag(workspace, '--project') == 'r3-ws'
+    assert _flag(workspace, '--images-dir') == 'data/samples/coco_va'
+    assert _flag(by_label['documents'], '--people').endswith('/seed/accounts/state/people.json')
+    assert 'send --project r3-lib --target r3-ws' in by_label['workspace-photos']
+    assert 'round_seed.py check ' in by_label['check']
+    for line in steps:
+        assert 'OP_API_KEY="$(< ' in line or 'accounts_eval.py' in line
+
+
+def test_the_seed_stage_runs_only_for_a_browser_tier_that_reads_it(sandbox: Path) -> None:
+    done = run_round(sandbox, '--dry-run', '--only', 'acceptance', check_returncode=True)
+    assert 'installs-fresh-seed' not in done.stdout
+    done = run_round(sandbox, '--dry-run', '--only', 'fe-live', check_returncode=True)
+    assert '== stage installs-fresh-seed' in done.stdout
+
+
+def test_the_browser_tiers_open_the_seeded_library_and_workspace(full_plan: str) -> None:
+    for tier in ('fe-live', 'fe-live-writes'):
+        line = next(ln for ln in _stage_lines(full_plan, tier) if '] pytest:' in ln)
+        assert ' OP_CROPWRIGHT_LIVE_PROJECT=r3-ws ' in line
+        assert ' OP_CROPWRIGHT_LIVE_LIBRARY_PROJECT=r3-lib ' in line
+
+
+def test_every_installer_run_of_the_fresh_install_mounts_the_seed_folder(sandbox: Path) -> None:
+    """The folder exists before the install (Docker makes a missing mount source as an empty folder of root) and a
+    later installer run names it again, so the seeded library keeps its files."""
+    plan = run_round(sandbox, '--dry-run', check_returncode=True).stdout
+    fresh = _stage_lines(plan, 'installs-fresh')
+    assert [ln.split('] ', 1)[1].split(':', 1)[0] for ln in fresh] == ['seed-folder', 'install']
+    assert ' folder --out ' in fresh[0]
+    assert '--photos data/samples/coco_va/images' in fresh[0]
+    root = _flag(fresh[0], '--out')
+    assert root.endswith('/seed-source')
+    lines = _install_lines(sandbox, '--out', str(Path(root).parent))
+    del lines['installs-v070 prepare']
+    for name, line in lines.items():
+        assert _flag(line, '--extra-source-root') == f'seed={root}', name
+
+
+def test_the_passkey_tier_loads_a_kit_library_for_its_bootstrap_row(full_plan: str) -> None:
+    """The row passes only with a kit library loaded; the tier passed none, so the kit exited 1."""
+    kit = next(ln for ln in _stage_lines(full_plan, 'fe-passkeys') if '] accounts-kit:' in ln)
+    assert _flag(kit, '--a-library') == 'r3-kit=/data/seed/library'

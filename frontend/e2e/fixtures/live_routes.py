@@ -87,6 +87,14 @@ def app_routes(routes_dir: Path = ROUTES_DIR) -> list[str]:
     return [r.removesuffix('/') or '/' for r in found]
 
 
+def sweep_routes(routes_dir: Path = ROUTES_DIR) -> list[str]:
+    """The routes the read-only sweep has a test for: every route of the app but those no deployment
+    can open and no other live test opens in their place (no screen, a one-time token). A test that
+    could only skip is no test, and a skip the gate's list does not name fails a strict run. The video
+    page stays: the writes tier opens it and `scripts/dev/gate_skips.txt` names that test."""
+    return [r for r in app_routes(routes_dir) if r not in _NOT_OPENED or r == VIDEO_PAGE_ROUTE]
+
+
 def http_get_json(base_url: str, path: str, environ: dict[str, str] | None = None) -> Any:
     """A GET signed in as the owner (`live_auth.sign_in_headers`); the answer parsed as JSON."""
     request = urllib.request.Request(  # the URL is the operator's own deployment
