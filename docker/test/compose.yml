@@ -65,13 +65,9 @@ x-process-env: &process-env
   OP_STORAGE_S3_PUBLIC_ENDPOINT: ${OP_STORAGE_S3_PUBLIC_ENDPOINT:-}
   OP_UPLOAD_DIRECT: ${OP_UPLOAD_DIRECT:-false}
   OP_PHOTO_PATH_URL: http://front:8001
-  # The deployment's secondary classifier. It is what makes `secondary_model` a classifier
-  # class_source (the seeded cls* rows carry it) and what a project WITHOUT an active ingest
-  # profile (`default`) uses, which then takes the host stage (`engine_stage_applies`). A project
-  # with an active ingest profile takes its secondary from the profile, none in the harness's
-  # `harness_detector`, so it takes the engine stage. No secondary model is ever called.
-  OP_INGEST_SECONDARY_DETECTOR_MODEL: seeded_classifier
   # The deployment's primary item proposer (env.template documents this model as the default); the engine's stub serves it.
+  # No secondary detector (OP_INGEST_SECONDARY_DETECTOR_MODEL), as an install: the engine loads every detector of an
+  # ingest, and a name its repository does not hold answers every ingest 503 `engine_unavailable`.
   OP_INGEST_PRIMARY_DETECTOR_MODEL: yolov11_small_trt_end2end
   # A bulk-ingest run in the jobs worker sends its batches to the API over HTTP at this address
   # (as docker-compose.yml sets for the real worker).
@@ -117,17 +113,21 @@ services:
       - sh
       - -c
       - |
-        mkdir -p /verify-data/models /verify-data/state /verify-data/state/projects /verify-data/state/maintenance /verify-data/source /verify-data/images /verify-data/archive /verify-data/store/landing /verify-data/secrets/postgres /verify-data/secrets/valkey /verify-data/secrets/vlm /verify-data/secrets/library /verify-data/secrets/smtp /verify-data/secrets/transcribe /verify-data/secrets/storage_s3 /verify-data/secrets/service_keys /verify-data/store-cache /verify-data/secrets/backup /verify-data/backup/local /verify-data/backup/pgdata
+        mkdir -p /verify-data/models /verify-data/pytorch_models /verify-data/state /verify-data/state/projects /verify-data/state/maintenance /verify-data/source /verify-data/images /verify-data/archive /verify-data/store/landing /verify-data/secrets/postgres /verify-data/secrets/valkey /verify-data/secrets/vlm /verify-data/secrets/library /verify-data/secrets/smtp /verify-data/secrets/transcribe /verify-data/secrets/storage_s3 /verify-data/secrets/service_keys /verify-data/store-cache /verify-data/secrets/backup/local /verify-data/backup/local /verify-data/backup/pgdata
         : > /verify-data/secrets/storage_s3/access_key_id
         : > /verify-data/secrets/storage_s3/secret_access_key
         # a bind mount of a missing file makes a directory; scripts.admin.service_keys writes the keys
         for n in detection-worker vlm-worker; do : > /verify-data/secrets/service_keys/$${n}; done
         for n in super owner app vector; do printf 'verify-%s-password' "$$n" > /verify-data/secrets/postgres/$${n}_password; done
+        # the two files an install's ensure_backup_secrets makes (scripts/lib/secrets_control_plane.sh): the default
+        # backup place's repository password and the scratch server's; `backup init` then finds the first
+        printf 'verify-repository-password' > /verify-data/secrets/backup/local/repository_password
         printf 'verify-scratch-password' > /verify-data/secrets/backup/verify_db_password
         printf 'verify-queue-password' > /verify-data/secrets/valkey/password
         printf 'requirepass verify-queue-password\n' > /verify-data/secrets/valkey/valkey.conf
         printf '%s\n' 'FpEnfVoUo4F02GwjgzrhcFWiyiAeJgxYl7H02xbEyxA=' > /verify-data/secrets/library/token_key
-        chmod 600 /verify-data/secrets/postgres/* /verify-data/secrets/valkey/* /verify-data/secrets/library/* /verify-data/secrets/service_keys/* /verify-data/secrets/backup/*
+        chmod 600 /verify-data/secrets/postgres/* /verify-data/secrets/valkey/* /verify-data/secrets/library/* /verify-data/secrets/service_keys/* /verify-data/secrets/backup/verify_db_password /verify-data/secrets/backup/local/repository_password
+        chmod 700 /verify-data/secrets/backup /verify-data/secrets/backup/local
         # the tracked config.pbtxt and labels.txt of every model, each with a version folder: the engine's
         # stub serves them from this repository, beside whatever a promote writes. A detector's classes are
         # named by its labels.txt (the ingest config, the class seed, the catalogue), and the catalogue offers
@@ -373,6 +373,9 @@ services:
       # previous ad-hoc harness mounted none of these and every registry
       # write / export vanished into the container layer.
       - ${VERIFY_DATA_DIR:-./verify-data}:/verify-data
+      # An uploaded checkpoint is staged here and the export worker converts it from here (docker-compose.yml
+      # mounts the same folder in api-py and model-export-worker).
+      - ${VERIFY_DATA_DIR:-./verify-data}/pytorch_models:/app/pytorch_models
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/valkey/password:/run/secrets/op_valkey/password:ro
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/transcribe:/run/secrets/op_transcribe:ro
@@ -939,14 +942,33 @@ services:
     networks:
       - verify_net
 
+  # The consumer of `gpu_export`, the twin of `model-export-worker`: the export image (the one image with PyTorch
+  # and Ultralytics), with no card. `model_export` is the product's handler whole: the restricted load, the
+  # native conversion verified against PyTorch (on the CPU), the placement in /verify-data/models and the load
+  # into the engine's stub. `promote` runs its real handler with the conversion replaced (export_consumer.py
+  # says why). It shares /app/pytorch_models with the API, which stages an upload there, as docker-compose.yml
+  # mounts it in api-py and model-export-worker.
   export-worker:
-    image: ${VERIFY_CONTAINER_PREFIX:-op-verify}-api:latest
-    volumes: *fake-volumes
-    environment: *fake-env
-    command: celery -A fake_consumers:app worker -Q gpu_export --pool=prefork --concurrency=1 --hostname gpu_export@%h -E
+    build:
+      context: ../..
+      dockerfile: Dockerfile
+      target: export
+    image: ${VERIFY_CONTAINER_PREFIX:-op-verify}-export:latest
+    volumes:
+      - ./export_consumer.py:/opt/export_consumer/export_consumer.py:ro
+      - ../../src:/app/src:ro
+      - ../../export:/app/export:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}:/verify-data
+      - ${VERIFY_DATA_DIR:-./verify-data}/pytorch_models:/app/pytorch_models
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/valkey/password:/run/secrets/op_valkey/password:ro
+    environment:
+      <<: *process-env
+      PYTHONPATH: /app:/opt/export_consumer
+    command: celery -A export_consumer:app worker -Q gpu_export -c 1 --max-tasks-per-child=1 --hostname gpu_export@%h -E
     depends_on: *worker-deps
     healthcheck:
-      test: ["CMD-SHELL", "celery -A fake_consumers:app inspect ping --timeout 10 -d \"gpu_export@$$(hostname)\" > /dev/null || exit 1"]
+      test: ["CMD", "python", "/app/scripts/healthcheck/celery_pool_healthcheck.py", "gpu_export"]
       interval: 15s
       timeout: 15s
       start_period: 60s

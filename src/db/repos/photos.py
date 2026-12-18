@@ -427,11 +427,16 @@ async def located_captures(
     session: AsyncSession, photo_keys: Iterable[int]
 ) -> list[dict[str, Any]]:
     """The located capture rows of ``photo_keys`` as ``store_states(capture=...)`` rows (every column
-    but ``project_id``), locked until the caller's transaction ends."""
+    a writer may set: not ``project_id``, not a generated column, which PostgreSQL lets no statement
+    write), locked until the caller's transaction ends."""
     keys = sorted(set(photo_keys))
     if not keys:
         return []
-    columns = [c.key for c in PhotoCapture.__table__.columns if c.key != 'project_id']
+    columns = [
+        c.key
+        for c in PhotoCapture.__table__.columns
+        if c.key != 'project_id' and c.computed is None
+    ]
     found = await session.execute(located_captures_statement(keys))
     return [{c: getattr(row, c) for c in columns} for row in found.scalars()]
 

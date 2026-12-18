@@ -55,6 +55,6 @@ def test_the_harness_api_names_the_deployments_primary_ingest_detector() -> None
     model = next(row['default'] for row in rows['setting'] if row['name'] == 'YOLO_MODEL')
     document = yaml.safe_load((HARNESS / 'compose.yml').read_text(encoding='utf-8'))
     shared = {k: v for k, v in document.items() if k.startswith('x-') and isinstance(v, dict)}
-    envs = [v for v in shared.values() if 'OP_INGEST_SECONDARY_DETECTOR_MODEL' in v]
+    envs = [v for v in shared.values() if 'OP_INGEST_PRIMARY_DETECTOR_MODEL' in v]
     assert envs, 'the shared api environment block'
-    assert envs[0].get('OP_INGEST_PRIMARY_DETECTOR_MODEL') == model
+    assert envs[0]['OP_INGEST_PRIMARY_DETECTOR_MODEL'] == model
