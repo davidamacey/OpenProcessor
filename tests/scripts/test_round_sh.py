@@ -996,3 +996,36 @@ def test_an_acceptance_tier_leaves_out_the_phases_that_cannot_apply_to_it(full_p
         ln for ln in plan_lines(full_plan, 'acceptance-upgrade') if '] acceptance:' in ln
     )
     assert _flag(upgrade, '--layout') == 'scale'
+
+
+def test_the_preflight_refuses_a_volume_an_earlier_round_left(tmp_path: Path) -> None:
+    """L1: RR4's install volumes outlived their containers, and an install of the same project name mounts them
+    (an old database whose passwords are not the new secrets). Containers and volumes of op-r3-* projects that
+    this round did not start are refused; the round's own (a recipe in --out) and other projects are not."""
+    bindir, out = tmp_path / 'bin', tmp_path / 'out'
+    (out / '.down').mkdir(parents=True)
+    (out / '.down' / 'inst-op-r3-inst.sh').write_text('true\n')
+    bindir.mkdir()
+    docker = bindir / 'docker'
+    docker.write_text(
+        '#!/bin/bash\n'
+        'case "$1" in\n'
+        '  ps) printf "%s\\n" other-project ;;\n'
+        '  volume) printf "%s\\n" op-r3-v070 op-r3-v070 op-r3-inst other-project "" ;;\n'
+        'esac\n'
+    )
+    docker.chmod(0o755)
+    done = subprocess.run(
+        [
+            'bash',
+            '-c',
+            f'source {SCRIPTS}/lib/round_preflight.sh; pf_no_strays; echo "fails=$PREFLIGHT_FAILS"',
+        ],
+        env={**os.environ, 'PATH': f'{bindir}:{os.environ["PATH"]}', 'OUT': str(out)},
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert done.stdout.strip() == 'fails=1', done.stderr
+    assert 'a volume of compose project op-r3-v070 exists' in done.stderr
+    assert 'op-r3-inst' not in done.stderr

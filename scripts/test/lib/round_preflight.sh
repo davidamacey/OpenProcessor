@@ -233,14 +233,28 @@ pf_stack_ports() {
     return 0
 }
 
-# A container of an op-r3-* project that this round did not start would be torn down with the round's own, or break it.
-pf_no_strays() {
+# _pf_stray_projects LISTCMD...: the op-r3-* compose projects that LISTCMD (a `docker ... --format` of the project label)
+# names and that this round did not start (no marker, no teardown recipe in --out).
+_pf_stray_projects() {
     local project
     while IFS= read -r project; do
         [[ $project == op-r3-* ]] || continue
         [[ -e $OUT/.up/$project || -e $OUT/.down/$project.sh || -e $OUT/.down/inst-$project.sh ]] && continue
+        printf '%s\n' "$project"
+    done < <("$@" 2> /dev/null | sort -u)
+}
+
+# A container of an op-r3-* project that this round did not start would be torn down with the round's own, or break it.
+# A volume of one (an earlier round's install whose containers went without -v) would be mounted by this round's install of
+# the same name: an old database whose passwords are not the new install's secrets (RR4's volumes, found before RR5).
+pf_no_strays() {
+    local project
+    while IFS= read -r project; do
         pf_fail "a container of compose project $project is running and is not this round's (stop it, or use another --out)"
-    done < <(docker ps --format '{{.Label "com.docker.compose.project"}}' 2> /dev/null | sort -u)
+    done < <(_pf_stray_projects docker ps --format '{{.Label "com.docker.compose.project"}}')
+    while IFS= read -r project; do
+        pf_fail "a volume of compose project $project exists and is not this round's (docker compose -p $project down -v, or docker volume rm it)"
+    done < <(_pf_stray_projects docker volume ls --format '{{.Label "com.docker.compose.project"}}')
 }
 
 # The environments a checkout shares with the main one (worktree rule): link them, never install. Each is needed by
