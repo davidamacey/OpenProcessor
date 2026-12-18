@@ -97,7 +97,9 @@ def test_a_bulk_run_started_while_the_engine_refuses_waits_and_completes_when_it
             'folder': f'{project.container_dir}/wait',
             'source': 'engine_wait',
             'batch_size': 2,
-            'concurrency': 1,
+            # both batches are in flight together, so their files wait together: one after the other,
+            # the first batch's retry time would pass while the sender still retries the second
+            'concurrency': 2,
         }
 
         def fetch() -> dict[str, Any]:
@@ -107,11 +109,18 @@ def test_a_bulk_run_started_while_the_engine_refuses_waits_and_completes_when_it
             started = api.post(f'{project.prefix}/ingest/bulk', json=body)
             assert started.status_code == 202, started.text
             run_id = started.json()['run_id']
-            # the sender retries each batch's 503 for about 40 s, then records the files as
-            # waiting; the run reports them and goes on running
-            assert wait_until(
-                lambda: fetch()['progress'].get('waiting') == FILES, timeout=240, interval=2.0
-            ), fetch()
+            # the sender retries each batch's 503 ten times (``BUSY_MAX_ATTEMPTS``: the longer of the
+            # 5 s ``Retry-After`` and a backoff doubling to 30 s, about 160 s in all), then records
+            # the files as waiting for 60 s; the run reports them and goes on running
+            if not wait_until(
+                lambda: fetch()['progress'].get('waiting') == FILES, timeout=300, interval=2.0
+            ):
+                seen = fetch()
+                pytest.fail(
+                    f'progress.waiting never reached {FILES}; status {seen["status"]!r}\n'
+                    f'progress: {json.dumps(seen["progress"], sort_keys=True)}\n'
+                    f'ledger (status, attempts, has a retry time): {_ledger(run_id)}'
+                )
             assert fetch()['status'] == 'running', fetch()
             assert _ledger(run_id) == [('failed', 0, True)] * FILES, (
                 'a waiting file uses no attempt'
