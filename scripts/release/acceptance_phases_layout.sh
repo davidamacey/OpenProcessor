@@ -70,9 +70,25 @@ assert_layout_services() {
     ev "layout ${layout}: $(wc -l <<< "$running") services running, the layout's ${#must_run[@]} present, ${#must_not[@]} of the other layout absent"
 }
 
-# app_cid: the id of the running `api` container (the combined one on home).
+# app_cid [-a]: the id of the running `api` container (the combined one on home); -a: a stopped one too.
 app_cid() {
-    docker compose -p "$PROJECT_NAME" ps -q api | head -n 1
+    docker compose -p "$PROJECT_NAME" ps ${1:+"$1"} -q api | head -n 1
+}
+# compose_as_installed ARGS...: `docker compose` on the compose files, project folder and env files the
+# install's api container was made with (compose's own labels on it), not through the install's CLI; the
+# shell's compose and secrets variables are dropped as the CLI drops them (openprocessor, dc).
+compose_as_installed() {
+    local cid f
+    local -a args=(-p "$PROJECT_NAME") files envs
+    cid="$(app_cid -a)"
+    [[ -n "$cid" ]] || fail "the install has no api container"
+    label() { inspect_field "{{index .Config.Labels \"com.docker.compose.project.$1\"}}" "$cid"; }
+    args+=(--project-directory "$(label working_dir)")
+    IFS=, read -ra files <<< "$(label config_files)"
+    IFS=, read -ra envs <<< "$(label environment_file)"
+    for f in "${files[@]}"; do args+=(-f "$f"); done
+    for f in "${envs[@]}"; do args+=(--env-file "$f"); done
+    env -u COMPOSE_PROFILES -u COMPOSE_FILE -u COMPOSE_ENV_FILES -u OP_SECRETS_DIR docker compose "${args[@]}" "$@"
 }
 # s6 SUBCOMMAND ARGS...: an s6 tool inside the combined container, by absolute path (not on the image PATH).
 s6() {
@@ -148,8 +164,10 @@ layout_supervision() {
     layout_verbs
 }
 
-# E1-c: a retired variable in .env stops the container (nonzero exit code: s6-rc halts with its own code and
-# the refusal's 78 is only in the log) and the log names the variable.
+# E1-c: a retired variable in .env is refused twice. The install's CLI refuses every command before it touches a
+# container (openprocessor main, refuse_retired_env), so the container is then made the way a plain `docker compose up`
+# would make it, and it stops itself (nonzero exit code: s6-rc halts with its own code and the refusal's 78 is only in
+# the log, docker/app/lib/settings-check) with the log naming the variable.
 layout_refusal() {
     local retired envfile="${INSTALL_DIR}/.env" backup="$WORKDIR/env.layout.bak" code cid
     retired="$(jq -r '.retired[0].name' "${_ACC_DIR}/../../contracts/json/retired_env.json" 2> /dev/null)"
@@ -158,13 +176,19 @@ layout_refusal() {
     # restores the install's .env however the phase ends (the phase runs in its own subshell)
     trap 'cp -p "'"$backup"'" "'"$envfile"'"' EXIT
     printf '%s=1\n' "$retired" >> "$envfile"
-    op_cli restart api >> "$WORKDIR/layout.log" 2>&1 || true
     cid="$(app_cid)"
+    if op_cli restart api > "$WORKDIR/refusal.cli.log" 2>&1; then
+        fail "the install's CLI restarted api with a retired variable (${retired}) in .env"
+    fi
+    grep -q -- "$retired" "$WORKDIR/refusal.cli.log" || fail "the CLI's refusal does not name ${retired}: $(tail -c 300 "$WORKDIR/refusal.cli.log")"
+    [[ "$(app_cid)" == "$cid" ]] || fail "the CLI refused ${retired} but the api container was replaced"
+    ev "the install's CLI refused ${retired} and left the container alone"
+    compose_as_installed up -d --force-recreate --no-deps api >> "$WORKDIR/layout.log" 2>&1 || true
     _refused() {
-        code="$(inspect_field '{{.State.ExitCode}}' "$(app_cid)")"
+        code="$(inspect_field '{{.State.ExitCode}}' "$(app_cid -a)")"
         [[ "$code" =~ ^[0-9]+$ && "$code" != 0 ]]
     }
-    poll 120 _refused || fail "a retired variable (${retired}) did not stop the container with a nonzero exit code (last: ${code:-none})"
+    poll "$PHASE_TIMEOUT" _refused || fail "a retired variable (${retired}) did not stop the container with a nonzero exit code (last: ${code:-none})"
     docker compose -p "$PROJECT_NAME" logs --no-color api 2>&1 | grep -q -- "$retired" \
         || fail "the refusal of ${retired} is not visible in the container log"
     ev "retired variable refused: the container stopped with exit code ${code} and the log names ${retired}"
