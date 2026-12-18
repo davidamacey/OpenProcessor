@@ -1167,3 +1167,12 @@ def test_the_install_cli_tier_runs_last_on_the_inst_track_against_the_fresh_inst
     assert 'OP_TEST_INSTALL_DIR=' in plain
     assert plain.split('OP_TEST_INSTALL_DIR=')[1].split()[0].endswith('/inst/fresh')
     assert 'tests/install' in plain
+
+
+def test_the_scale_database_comes_up_only_for_the_tier_that_reads_it(sandbox: Path) -> None:
+    """RR4 and RR5 brought the scale database up and down on runs without db-scale, on a port nothing had checked."""
+    done = run_round(sandbox, '--dry-run', '--only', 'py-offline', check_returncode=True)
+    assert 'stack-scale' not in done.stdout
+    done = run_round(sandbox, '--dry-run', '--only', 'db-scale', check_returncode=True)
+    assert '== stage stack-scale-up' in done.stdout
+    assert '== stage stack-scale-down' in done.stdout

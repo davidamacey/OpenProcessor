@@ -340,8 +340,9 @@ tier_db_scale() {
 }
 
 # Its own track: it runs for hours beside phases 1 to 3 and phase 4 waits for it (DETACHED_TRACKS). The database is
-# taken down as soon as the gate is done.
+# taken down as soon as the gate is done. A round without the tier starts no database.
 track_scale() {
+    tier_selected db-scale || return 0
     stage_run stack-scale-up _scale_up "$SCALE_STACK"
     tier_run db-scale
     stage_run stack-scale-down _scale_down
