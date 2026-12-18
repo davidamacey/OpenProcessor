@@ -151,7 +151,7 @@ def test_the_round_builds_every_image_the_built_overlay_names_that_the_release_d
     named = set(re.findall(r'image: op-local/([a-z0-9-]+):\$\{OP_TEST_IMAGE_TAG', overlay))
     # the video engine is the profile `video` build of its own tier, not part of the stacks
     test_only = named - set(release) - {'openprocessor-video-engine'}
-    assert test_only == {'openprocessor-fake-vlm'}
+    assert test_only == {'openprocessor-fake-vlm', 'openprocessor-fake-segmenter'}
     plan = full_plan.replace('\\', '')
     for image in test_only:
         assert f'-t op-local/{image}:9.9.9-r3-' in plan, image

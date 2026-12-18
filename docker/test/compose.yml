@@ -44,6 +44,9 @@ x-process-env: &process-env
   # OpenAI-compatible endpoint (src/services/labeling/vlm_client.py).
   OP_VLM_URL: http://fake-vlm:8000/v1
   OP_VLM_MODEL: fake-vlm
+  # A stand-in segmenter (fake-segmenter below): the region profile of the harness has no detector, and the
+  # product refuses such a profile (422 no_candidate_source) when no segmenter is configured.
+  OP_SEGMENTER_URL: http://fake-segmenter:8000
   # The frame engine every photo of an ingest goes to: the native engine's stub pipeline below.
   OP_FRAME_ENGINE_URL: frame-engine:8001
   # The engine's preload and the on-demand switch, as an install writes them for its card (unset: the defaults);
@@ -330,6 +333,23 @@ services:
     networks:
       - verify_net
 
+  fake-segmenter:
+    build:
+      context: .
+      dockerfile: Dockerfile.fake-segmenter
+    image: ${VERIFY_CONTAINER_PREFIX:-op-verify}-fake-segmenter:latest
+    healthcheck:
+      test:
+        - CMD
+        - python3
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    networks:
+      - verify_net
+
   api:
     build:
       context: ../..
@@ -376,6 +396,8 @@ services:
       start_period: 30s
     depends_on:
       fake-vlm:
+        condition: service_healthy
+      fake-segmenter:
         condition: service_healthy
       frame-engine:
         condition: service_healthy

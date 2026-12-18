@@ -14,35 +14,14 @@
 
 services:
   api:
-    depends_on:
-      fake-segmenter:
-        condition: service_healthy
     environment:
       # The documented container paths, so no screenshot shows a harness-only one.
       - OP_SOURCE_ROOT=/data/source
       - OP_STATE_DIR=/var/lib/openprocessor
       - OP_PROJECTS_DATA_ROOT=/var/lib/openprocessor/projects
-      # A stub: region profiles that name a segmenter can be activated and tested.
-      - OP_SEGMENTER_URL=http://fake-segmenter:8000
     volumes:
       - ${VERIFY_DATA_DIR:-./verify-data}/source:/data/source
       - ${VERIFY_DATA_DIR:-./verify-data}/state:/var/lib/openprocessor
-
-  # Region profiles need a segmenter to activate; this serves fixed wheel-shaped
-  # candidates so "Test on a crop" runs without a GPU. Reuses the API image for
-  # python3 only; it runs no application code.
-  fake-segmenter:
-    image: ${VERIFY_CONTAINER_PREFIX:-op-verify}-api:latest
-    volumes:
-      - ./fake_segmenter.py:/opt/fake_segmenter.py:ro
-    command: ["python3", "-u", "/opt/fake_segmenter.py"]
-    healthcheck:
-      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
-      interval: 5s
-      timeout: 5s
-      retries: 20
-    networks:
-      - verify_net
 
   # What the stand-in VLM answers, so the worker's region stage and the prompt-pack
   # test have something to show: cars, a visible region, and per box

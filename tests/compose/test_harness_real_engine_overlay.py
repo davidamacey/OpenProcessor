@@ -115,3 +115,18 @@ def test_the_media_gpu_overlay_gives_the_transcode_worker_a_card_with_its_video_
         'capabilities': ['gpu'],
     }
     assert 'deploy' not in _services('compose.yml')['media-transcode-worker']
+
+
+def test_the_base_harness_has_a_fake_segmenter_and_every_reader_of_its_url_points_at_it() -> None:
+    """The harness region profile has no detector, so the product refuses it (422 ``no_candidate_source``)
+    unless ``OP_SEGMENTER_URL`` is set; the stand-in lives in the base file, not in one overlay."""
+    services = _services('compose.yml')
+    assert 'fake-segmenter' in services
+    assert 'build' in services['fake-segmenter']
+    assert services['api']['depends_on']['fake-segmenter']['condition'] == 'service_healthy'
+    readers = {n for n, s in services.items() if 'OP_SEGMENTER_URL' in _env(s)}
+    assert {'api', 'jobs-worker', 'detection-worker'} <= readers
+    assert {_env(services[n])['OP_SEGMENTER_URL'] for n in readers} == {
+        'http://fake-segmenter:8000'
+    }
+    assert 'fake-segmenter' not in _services('compose.docs-shots.yml')

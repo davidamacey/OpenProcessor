@@ -1,6 +1,6 @@
 """Live checks of the open-vocabulary routes against the disposable harness.
 
-The harness has no segmenter, so these cover everything that does not need one:
+The harness segmenter is a stand-in (fake-segmenter), so these cover everything that does not need a real one:
 the prompt-set lifecycle (activation through ``force``, which bypasses only the
 segmenter checks), the dry-run estimate of the ``open_vocab`` reprocess scope,
 the image-level selectors, and that the test route reports a missing segmenter

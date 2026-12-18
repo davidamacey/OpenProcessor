@@ -117,7 +117,11 @@ def _release_image_names() -> set[str]:
 
 
 # Images the harness builds or builds locally, which the release script does not publish.
-_NOT_RELEASE_IMAGES = {'openprocessor-fake-vlm', 'openprocessor-video-engine'}
+_NOT_RELEASE_IMAGES = {
+    'openprocessor-fake-vlm',
+    'openprocessor-fake-segmenter',
+    'openprocessor-video-engine',
+}
 
 
 def test_the_built_overlay_names_release_images_as_the_image_table_does() -> None:

@@ -45,6 +45,7 @@ ordinary `pytest tests/` never touches any of this.
 | `api` | — | this repo's API image, `--workers=1`; no host port (the front is the way in) |
 | `front` | 14701 | the Rust front (`op-server api`) in front of `api`: every request of a run crosses the forwarder. It writes the store (`verify-data/store`, the landing folder inside) and reads the sources parent `/data/keys`. Its internal listener (8001, the photo-path calls of Python, `OP_PHOTO_PATH_URL=http://front:8001`) is not published |
 | `fake-vlm` | 14704 | ~200-line stdlib OpenAI-compatible chat endpoint |
+| `fake-segmenter` | — | stdlib stand-in for the segmenter (`fake_segmenter.py`: fixed wheel-shaped candidates); `OP_SEGMENTER_URL` points every harness process at it, so the harness region profile (no detector, a segmenter prompt) is accepted instead of refused with 422 `no_candidate_source` |
 | `frame-engine` | — | the engine's stub pipeline (`engine/crates/frame_engine/src/stub.rs`) on the repository in `verify-data/models`, which `verify-data-init` seeds with the tracked `config.pbtxt` of every model and a promote adds to: it serves the repository calls (index, load, unload, ready, config, statistics) and deterministic tensor answers for every model the tracked configs name (the fused detector `yolov11_small_trt_end2end` with one box per picture, the PE and MobileCLIP encoders with a vector from the picture's colour layout, `scrfd_10g_bnkps` and `arcface_w600k_r50` with one face, and their uint8 builds); a promoted model answers through the dynamic tensor rules of its `config.pbtxt`. The photo calls follow `docs-site/docs/architecture/frame-engine-and-ingest.mdx` |
 | `frame-engine` | — | the native frame engine on its stub pipeline (`op-frame-engine --pipeline stub --stub-decode --stub-mode-file /verify-data/fake_engine_mode`, built from `docker/frame-engine/Dockerfile`), with the API's `OP_FRAME_ENGINE_URL` pointing at it. Its answers follow `engine/crates/frame_engine/src/stub.rs`. A test makes it refuse (`not_ready`, `unavailable`, `overloaded`) and recover with `tests/live/_engine.py` (`engine_refuses`). It proves the protocol, the 503 `engine_unavailable` mapping, the retries and waits of a bulk run, the whole-photo writes, a restart and the write path into PostgreSQL; it does not prove nvJPEG decode, pixels on a GPU, real vectors or the engine's memory budget: those are the GPU tier |
 | `jobs-worker`, `periodic-worker`, `backup-worker`, `jobs-beat` | — | the Celery consumers and the one beat (same image, mounts and environment as the API); scale with `--scale jobs-worker=2` |
@@ -133,9 +134,7 @@ say so.
 
 ## The docs-screenshot overlay
 
-`compose.docs-shots.yml` adds Cropwright, a stand-in segmenter
-(`fake_segmenter.py`: fixed wheel-shaped candidates, so a region profile can be
-activated and tested without a GPU), the documented `/data/source` and
+`compose.docs-shots.yml` adds Cropwright, the documented `/data/source` and
 `/var/lib/openprocessor` paths, and fake-VLM defaults (`FAKE_VLM_CLASS`,
 `FAKE_VLM_REGION_VISIBLE`, `FAKE_VLM_BOX_VERDICTS`). The capture script seeds it
 and captures the docs screenshots; the whole flow is in
@@ -176,7 +175,7 @@ python -m pytest tests/live -q --no-cov -m live
 ```
 
 Without these variables the stack runs as compose project `op-live-verify` and builds
-the images `op-verify-api:latest` and `op-verify-fake-vlm:latest`. A `docker compose up
+the images `op-verify-api:latest`, `op-verify-fake-vlm:latest` and `op-verify-fake-segmenter:latest`. A `docker compose up
 --build` under the default names replaces those images for every checkout that shares
 them, so a second checkout or a parallel run sets both variables as above. `-p` must
 equal `VERIFY_COMPOSE_PROJECT`: `tests/live/conftest.py` uses it to find the stack's
@@ -200,7 +199,7 @@ one of its tests.
 `compose.built.yml` runs the harness on the release images with no `src/`, `scripts/` or
 `VERSION` bind mount, so a file missing from the image, a wrong entrypoint or a permission
 problem for the non-root user fails here. `OP_TEST_IMAGE_TAG` selects the
-`op-local/openprocessor` and `op-local/openprocessor-fake-vlm` tag (the api name is the one the release
+`op-local/openprocessor`, `op-local/openprocessor-fake-vlm` and `op-local/openprocessor-fake-segmenter` tag (the api name is the one the release
 script and the sweep tag, `op-local/openprocessor:<tag>`); start with `--no-build`:
 
 ```bash
