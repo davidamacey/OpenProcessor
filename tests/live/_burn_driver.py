@@ -54,6 +54,9 @@ from src.services.privacy.video_burn.run import FfmpegEngine
 
 
 TIMEOUT_S = 3600.0
+PROJECT_KEY = (
+    1  # a real key is a positive ``projects.lock_key``; the driver's store folder is its own
+)
 AUDIO_STRINGS = {'aac': 'mp4a.40.2', 'opus': 'opus', 'flac': 'flac', 'mp3': 'mp4a.6B'}
 
 
@@ -172,7 +175,7 @@ def _copy(src: Path, facts: VideoFacts, key: outbound.VideoKey, styles: str) -> 
         dt.datetime.now(dt.UTC), key.stamp, None,
     )  # fmt: skip
     video = {'path': str(src), 'source_state': 'present', 'start_offset_s': 0.0}
-    return job._Copy(row, 0, 'clip', video, facts, key)
+    return job._Copy(row, PROJECT_KEY, 'clip', video, facts, key)
 
 
 def _ctx(resume: dict[str, Any] | None, seen: list[dict[str, Any]]) -> Any:
