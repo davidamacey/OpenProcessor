@@ -311,6 +311,46 @@ def test_the_caption_test_gets_video_set_v_under_the_name_it_reads(
     assert f'VIDEO_SET_V_ROOT={set_v} ' in py
 
 
+def test_the_video_burn_tier_runs_on_the_gpu_stack_with_a_card_for_the_media_worker(
+    sandbox: Path, tmp_path: Path
+) -> None:
+    """RR5 audit C6: the burn tests need VIDEO_SET_V_ROOT and NVENC in media-transcode-worker. Their tier runs on the
+    real-engine stack of card 1 after the other GPU tiers, with the overlay that gives the worker that card, and gets
+    the video set under the name the tests read."""
+    set_v = tmp_path / 'set_v'
+    set_v.mkdir()
+    inputs = tmp_path / 'inputs.env'
+    inputs.write_text(f'OP_VIDEO_SET_V={set_v}\n')
+    done = run_round(
+        sandbox,
+        '--dry-run',
+        '--only',
+        'py-live-burn',
+        '--inputs',
+        str(inputs),
+        check_returncode=True,
+    )
+    order = [ln for ln in done.stdout.splitlines() if ln.startswith(('== stage ', '== tier '))]
+    assert [ln.split(' (')[0] for ln in order] == [
+        '== stage stack-gpu-up',
+        '== stage stack-gpu-key',
+        '== tier py-live-burn',
+        '== stage stack-gpu-down',
+    ]
+    lines = [ln.replace('\\', '') for ln in command_lines(done.stdout)]
+    up = next(ln for ln in lines if ln.startswith('[stack-gpu-up] up'))
+    run = next(ln for ln in lines if ln.startswith('[py-live-burn] pytest'))
+    for line in (up, run):
+        assert 'VERIFY_COMPOSE_OVERLAYS=compose.media-gpu.yml,compose.real-engine.yml ' in line
+        assert ' OP_TEST_GPU_ID=1 ' in line
+    assert 'VERIFY_COMPOSE_PROJECT=op-r3-gpu ' in run
+    assert f'VIDEO_SET_V_ROOT={set_v} ' in run
+    assert "-m 'live_burn'" in run
+    full = run_round(sandbox, '--dry-run', check_returncode=True).stdout
+    tiers = [ln.split()[2] for ln in full.splitlines() if ln.startswith('== tier ')]
+    assert tiers.index('py-live-burn') > tiers.index('rust-stack') > tiers.index('py-gpu')
+
+
 def test_the_python_host_data_tier_needs_the_video_set_input() -> None:
     tier = next(t for t in TIERS if t['name'] == 'py-host-data')
     assert 'input:OP_VIDEO_SET_V' in tier['needs']

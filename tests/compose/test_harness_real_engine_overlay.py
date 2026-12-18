@@ -100,3 +100,18 @@ def test_the_harness_gives_the_install_owner_an_email_after_the_migrations() -> 
     assert 'WHERE is_owner AND email IS NULL' in script
     assert _env(service)['OWNER_EMAIL'] == '${OP_TEST_OWNER_EMAIL:-owner@harness.test}'
     assert '@' in _env(service)['OWNER_EMAIL'].rsplit(':-', 1)[1]
+
+
+def test_the_media_gpu_overlay_gives_the_transcode_worker_a_card_with_its_video_engines() -> None:
+    """The burn-in runs NVDEC and NVENC in media-transcode-worker; the base harness gives it no card (RR5 audit C6).
+    The overlay gives it the stack's card and the `video` capability, as docker-compose.yml does for MEDIA_GPU_ID."""
+    worker = _services('compose.media-gpu.yml')['media-transcode-worker']
+    assert set(_services('compose.media-gpu.yml')) == {'media-transcode-worker'}
+    assert _env(worker)['NVIDIA_DRIVER_CAPABILITIES'] == 'compute,video,utility'
+    (device,) = worker['deploy']['resources']['reservations']['devices']
+    assert device == {
+        'driver': 'nvidia',
+        'device_ids': ['${OP_TEST_GPU_ID:-0}'],
+        'capabilities': ['gpu'],
+    }
+    assert 'deploy' not in _services('compose.yml')['media-transcode-worker']

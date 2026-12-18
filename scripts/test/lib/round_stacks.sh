@@ -28,8 +28,10 @@ _stack_exports() {
     # http://minio:9000, a name only the stack's network resolves (round RR5 audit).
     [[ $overlays == *compose.store-s3.yml* ]] && printf ' OP_UPLOAD_DIRECT=true OP_STORAGE_S3_PUBLIC_ENDPOINT=http://127.0.0.1:%s' "$((base + 2))"
     [[ $overlays == *compose.s3.yml* ]] && printf ' S3TEST_PORT=%s' "$((base + 2))"
-    # compose.real-engine.yml refuses to parse without the model folder, so up, exec and down all need these
-    [[ $overlays == *compose.real-engine.yml* ]] && printf ' OP_TEST_GPU_ID=%s OP_TEST_MODELS=%q' "$_GPU_STACK_CARD" "$(input_value OP_TRT_TEST_MODELS)"
+    # compose.real-engine.yml refuses to parse without the model folder, so up, exec and down all need these; the card
+    # is also the one compose.media-gpu.yml gives the media worker
+    [[ $overlays == *compose.real-engine.yml* || $overlays == *compose.media-gpu.yml* ]] && printf ' OP_TEST_GPU_ID=%s' "$_GPU_STACK_CARD"
+    [[ $overlays == *compose.real-engine.yml* ]] && printf ' OP_TEST_MODELS=%q' "$(input_value OP_TRT_TEST_MODELS)"
     [[ $overlays == *compose.scale-db.yml* ]] && printf ' VERIFY_POSTGRES_PORT=%s' "$SCALE_PG_PORT"
     return 0
 }
@@ -89,13 +91,14 @@ _stack_owner_key() {
 }
 
 # _stack_pytest NAME BASE OVERLAYS TIMEOUT_S [pytest args...]: the tier's selection against the stack, host-side.
+# `_stack_env` (assignments as shell text, set by the caller) is exported for the tests as well.
 _stack_pytest() {
     local name=$1 base=$2 overlays=$3 timeout_s=$4 expr junit paths
     shift 4
     expr=$(tier_get "$CUR_TIER" select)
     junit="$OUT/$(tier_get "$CUR_TIER" junit)"
     paths=$(tier_get "$CUR_TIER" paths | paste -sd' ' -)
-    step_sh pytest "$timeout_s" "$(_stack_exports "$name" "$base" "$overlays"); export OP_API_KEY=\"\$(< $(printf '%q' "$(keys_dir "$name")")/owner.key)\"; $(ids_collect_text "$CUR_TIER" "$paths" "$expr") && exec \"$PY\" -m pytest $paths -q --no-cov -rs -p no:cacheprovider -m '$expr' --junitxml='$junit' $*"
+    step_sh pytest "$timeout_s" "$(_stack_exports "$name" "$base" "$overlays"); export ${_stack_env:+$_stack_env }OP_API_KEY=\"\$(< $(printf '%q' "$(keys_dir "$name")")/owner.key)\"; $(ids_collect_text "$CUR_TIER" "$paths" "$expr") && exec \"$PY\" -m pytest $paths -q --no-cov -rs -p no:cacheprovider -m '$expr' --junitxml='$junit' $*"
 }
 
 # -- GPU 0, phase 1 ------------------------------------------------------------------------------------------
@@ -124,9 +127,12 @@ track_gpu0() {
 
 # -- stack-gpu: the real engine on GPU 1 ----------------------------------------------------------------------
 
-_gpu_stack_up() { _stack_up op-r3-gpu 14780 compose.real-engine.yml; }
-_gpu_stack_down() { _stack_down op-r3-gpu 14780 compose.real-engine.yml; }
-_gpu_stack_key() { _stack_owner_key op-r3-gpu 14780 compose.real-engine.yml; }
+# The media worker gets the stack's card too (compose.media-gpu.yml), for the video burn-in of py-live-burn; the real
+# engine's overlay goes last (its header).
+_GPU_STACK_OVERLAYS=compose.media-gpu.yml,compose.real-engine.yml
+_gpu_stack_up() { _stack_up op-r3-gpu 14780 "$_GPU_STACK_OVERLAYS"; }
+_gpu_stack_down() { _stack_down op-r3-gpu 14780 "$_GPU_STACK_OVERLAYS"; }
+_gpu_stack_key() { _stack_owner_key op-r3-gpu 14780 "$_GPU_STACK_OVERLAYS"; }
 
 # The real engine of the stack answers on gRPC inside the harness network, its port is not published
 # (docker/test/README.md, "GPU tier"): the address is the container's own, read when the step runs, and the port is
@@ -155,6 +161,14 @@ tier_rust_stack() {
     CUR_DIR="$ROOT/engine"
     step_sh nextest 3600 "set -e; $_gpu_engine_addr; export OP_R1E_URL=\$addr OP_R1E_EXPECTED='$OUT/r1e_expected.jsonl'; \"$PY\" '$ROOT/scripts/bench/frame_engine_client_answers.py' --url \$addr --list \"\$OP_R1E_LIST\" --out \"\$OP_R1E_EXPECTED\" --detector $R1E_DETECTOR; exec cargo nextest run --archive-file '$OUT/archives/cpu.tar.zst' --extract-to '$extract' --extract-overwrite --profile stack-tests --no-fail-fast"
     junit_nextest stack-tests
+}
+
+# The video burn-in tests (marker live_burn) against the GPU stack, serial (one report cache, the card not shared), after
+# py-gpu and rust-stack. Video set V is OP_VIDEO_SET_V in the inputs file and VIDEO_SET_V_ROOT for the tests (as py-host-data).
+tier_py_live_burn() {
+    local _stack_env
+    _stack_env="VIDEO_SET_V_ROOT=$(printf '%q' "$(input_value OP_VIDEO_SET_V)")"
+    _stack_pytest op-r3-gpu 14780 "$_GPU_STACK_OVERLAYS" 7200 -p no:xdist
 }
 
 # The converters and exports run inside the export image, which pins the packages they need (Dockerfile target
@@ -195,11 +209,12 @@ tier_py_export() {
 }
 
 track_stack_gpu() {
-    if tier_selected py-gpu || tier_selected rust-stack; then
+    if tier_selected py-gpu || tier_selected rust-stack || tier_selected py-live-burn; then
         stage_run stack-gpu-up _gpu_stack_up op-r3-gpu
         stage_run stack-gpu-key _gpu_stack_key
         tier_run py-gpu
         tier_run rust-stack
+        tier_run py-live-burn
         stage_run stack-gpu-down _gpu_stack_down
     fi
     tier_run py-export

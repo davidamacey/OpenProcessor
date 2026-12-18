@@ -1,0 +1,26 @@
+# =============================================================================
+# Opt-in overlay: a card for the harness's media-transcode-worker, as the product gives it one
+# (docker-compose.yml, media-transcode-worker: `device_ids: [MEDIA_GPU_ID]` and the `video` driver
+# capability, which exposes NVDEC and NVENC to the container,
+# https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/docker-specialized.html; the
+# reservation form is https://docs.docker.com/compose/how-tos/gpu-support/). The video burn-in tests
+# (tests/live/test_video_burn_*.py, marker `live_burn`, tier py-live-burn) run ffmpeg in that worker.
+#
+#   export OP_TEST_IMAGE_TAG=<tag of the built images>      # the worker comes from the built product image
+#   export OP_TEST_GPU_ID=1                                 # default 0; never GPU 2 on the development host
+#   docker compose -p <name> -f docker/test/compose.yml -f docker/test/compose.built.yml \
+#     -f docker/test/compose.media-gpu.yml [-f docker/test/compose.real-engine.yml] up -d --no-build --wait
+#
+# The round puts it on the real-engine stack of card 1, before compose.real-engine.yml (which goes last).
+# =============================================================================
+services:
+  media-transcode-worker:
+    environment:
+      NVIDIA_DRIVER_CAPABILITIES: compute,video,utility
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              device_ids: ["${OP_TEST_GPU_ID:-0}"]
+              capabilities: [gpu]

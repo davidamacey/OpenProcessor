@@ -287,6 +287,19 @@ needs = ["archive:cpu", "harness:op-r3-gpu", "input:OP_R1E_LIST"]
 junit = "rust-stack.xml"
 covers_hooks = []
 
+# The video burn-in (tests/live/test_video_burn_*.py): ffmpeg in media-transcode-worker on the GPU stack's card
+# (docker/test/compose.media-gpu.yml), video set V as VIDEO_SET_V_ROOT; after py-gpu and rust-stack on the same stack.
+[[tier]]
+name = "py-live-burn"
+kind = "pytest"
+select = "live_burn"
+paths = ["tests/live"]
+round = "stack-gpu"
+ci = "none: needs NVENC on a card and video set V"
+needs = ["images", "harness:op-r3-gpu", "owner-key:op-r3-gpu", "gpu:1", "input:OP_VIDEO_SET_V"]
+junit = "py-live-burn.xml"
+covers_hooks = []
+
 [[tier]]
 name = "py-export"
 kind = "pytest"
@@ -309,7 +322,7 @@ covers_hooks = []
 [[tier]]
 name = "py-live"
 kind = "pytest"
-select = "live and not live_s3 and not live_direct and not live_serial"
+select = "live and not live_s3 and not live_direct and not live_burn and not live_serial"
 paths = ["tests/live"]
 round = "stack-live"
 ci = "none: the harness runs the release images, which CI does not build"
@@ -320,7 +333,7 @@ covers_hooks = []
 [[tier]]
 name = "py-live-serial"
 kind = "pytest"
-select = "live and live_serial and not live_s3 and not live_direct"
+select = "live and live_serial and not live_s3 and not live_direct and not live_burn"
 paths = ["tests/live"]
 round = "stack-live"
 ci = "none: the harness runs the release images, which CI does not build"

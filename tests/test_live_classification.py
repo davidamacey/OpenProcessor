@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import ast
+import importlib.util
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -12,6 +14,7 @@ from tests.live import _classes as classes
 
 
 LIVE_DIR = Path(__file__).parent / 'live'
+REPO_ROOT = Path(__file__).resolve().parents[1]
 # Generic verbs are stack-acting only as `_compose.<verb>` or imported from `_compose`.
 COMPOSE_ONLY = {'kill', 'stop', 'start', 'up'}
 
@@ -124,3 +127,60 @@ def test_a_live_module_carries_no_skipif_on_the_overlays() -> None:
     for stem in sorted(classes.NEEDS_S3_OVERLAY | classes.NEEDS_DIRECT_UPLOAD):
         source = (LIVE_DIR / f'{stem}.py').read_text()
         assert 'skipif' not in source, stem
+
+
+def _matrix() -> Any:
+    """``scripts/codegen/check_tier_matrix.py``: the rule that gives each collected test its tier."""
+    path = REPO_ROOT / 'scripts' / 'codegen' / 'check_tier_matrix.py'
+    spec = importlib.util.spec_from_file_location('check_tier_matrix', path)
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_the_video_burn_modules_run_in_a_tier_whose_stack_has_a_card_and_the_video_set(
+    pytestconfig: pytest.Config,
+) -> None:
+    """RR5 audit C6: the burn modules were in py-live-serial, whose stack gives media-transcode-worker no card and
+    whose tier exports no VIDEO_SET_V_ROOT, so all 26 tests failed there. Their markers, as the conftest sets
+    them, must put them in exactly one tier, on a card, with the video set as an input."""
+    from tests.live import conftest
+
+    conftest.pytest_configure(pytestconfig)
+    burn = sorted(m for m in live_modules() if m.startswith('test_video_burn_'))
+    assert len(burn) == 5
+
+    class Item:
+        def __init__(self, stem: str) -> None:
+            self.path = LIVE_DIR / f'{stem}.py'
+            self.marks: list[str] = ['live']
+
+        def add_marker(self, marker: pytest.MarkDecorator) -> None:
+            self.marks.append(marker.name)
+
+    items = {stem: Item(stem) for stem in sorted(live_modules())}
+    conftest.pytest_collection_modifyitems(fake_as(list, list(items.values())))
+    matrix = _matrix()
+    tiers = matrix.tier_list.load()
+    by_name = {t.name: t for t in tiers}
+    marks = {f'tests/live/{stem}.py::t': item.marks for stem, item in items.items()}
+    orphans, doubles = matrix.assign_ids(REPO_ROOT, tiers, marks)
+    assert orphans == []
+    assert doubles == {}
+    for stem in burn:
+        (owner,) = [
+            t.name
+            for t in tiers
+            if t.kind == 'pytest'
+            and any(f'tests/live/{stem}.py'.startswith(p) for p in t.paths)
+            and matrix.expression_class()
+            .compile(matrix.tier_list.marker_expression(t, REPO_ROOT / 'pyproject.toml'))
+            .evaluate(matrix._Marks(set(items[stem].marks)))
+        ]
+        needs = by_name[owner].needs
+        assert any(n.startswith('gpu:') for n in needs), (stem, owner)
+        assert 'input:OP_VIDEO_SET_V' in needs, (stem, owner)
+        assert by_name[owner].round == 'stack-gpu', (stem, owner)
+    assert set(burn) == classes.NEEDS_MEDIA_GPU
