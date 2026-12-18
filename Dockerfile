@@ -637,10 +637,14 @@ COPY engine /repo/engine
 # several checkouts reused newer artifacts in an older one (unresolved import op_media::motion_photo).
 # The target cache id therefore carries CARGO_CACHE_SCOPE, one value per build line (compose build.args,
 # the bake sets it to the integration branch); two checkouts never share it. sharing=locked: one build at a time.
+# The RUN first touches every input under /repo (the target mount excepted) so the workspace crates always
+# rebuild and only registry crates come from the cache: cargo freshness is by mtime and a `git archive` export
+# has commit-time mtimes (the reason is written out in docker/frame-engine/Dockerfile).
 ARG CARGO_CACHE_SCOPE=default
 RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
     --mount=type=cache,id=cargo-target-${CARGO_CACHE_SCOPE}-op-print,target=/repo/engine/target,sharing=locked \
-    cargo build --release --locked --manifest-path engine/Cargo.toml -p op_print \
+    find /repo -path /repo/engine/target -prune -o -type f -exec touch {} + \
+    && cargo build --release --locked --manifest-path engine/Cargo.toml -p op_print \
     && install -D -m 0755 engine/target/release/op-print /out/usr/local/bin/op-print \
     && install -D -m 0644 -t /out/usr/local/share/op-print/fonts engine/crates/op_print/assets/fonts/*.ttf engine/crates/op_print/assets/fonts/OFL.txt \
     && install -D -m 0644 -t /out/usr/local/share/op-print/profiles engine/crates/op_print/assets/profiles/*.icc engine/crates/op_print/assets/profiles/*.txt
@@ -667,7 +671,8 @@ COPY --from=contracts_json retired_env.json /repo/contracts/json/retired_env.jso
 COPY --from=contracts_json quicktime_time_rules.json /repo/contracts/json/quicktime_time_rules.json
 # hadolint ignore=DL3022
 COPY --from=contracts_json maintenance_file.json /repo/contracts/json/maintenance_file.json
-# The cache mounts as in op-print-build above: the registry, and a target dir per build line (CARGO_CACHE_SCOPE).
+# The cache mounts and the source touch as in op-print-build above: the registry, and a target dir per build
+# line (CARGO_CACHE_SCOPE).
 # libraw_sys (op_media reads a camera RAW's develop size, engine/crates/op_media/src/raw_size.rs) compiles the
 # vendored LibRaw C++ sources with cc-rs, which needs a C++ compiler; the slim Rust image ships only the C one.
 RUN apt-get update \
@@ -677,7 +682,8 @@ RUN apt-get update \
 ARG CARGO_CACHE_SCOPE=default
 RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
     --mount=type=cache,id=cargo-target-${CARGO_CACHE_SCOPE}-op-server-api,target=/repo/engine/target,sharing=locked \
-    cargo build --release --locked --manifest-path engine/Cargo.toml -p op_server \
+    find /repo -path /repo/engine/target -prune -o -type f -exec touch {} + \
+    && cargo build --release --locked --manifest-path engine/Cargo.toml -p op_server \
     && install -D -m 0755 engine/target/release/op-server /out/usr/local/bin/op-server
 
 # -----------------------------------------------------------------------------
