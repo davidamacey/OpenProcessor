@@ -90,6 +90,7 @@ code, tests or other docs still cite them (the "Kept because" column).
 |---|---|---|---|
 | [code_cleanup_plan.md](code_cleanup_plan.md) | mostly done; open code items listed in its header | n/a | plan 21 wave 2 reads the open list |
 | [db_test_speed_plan.md](db_test_speed_plan.md) | partly built (seed cache, seed server, scheduling, recipes); L8, L9, L10 open | n/a | `CLAUDE.md`, `CONTRIBUTING.md` and test fixtures cite it |
+| [round_speed_plan.md](round_speed_plan.md) | plan only; nothing built | n/a | cards RS0 to RS8 (a 2 hour release round, health runs of the live and GPU tiers after each merge batch) are its work |
 | [deployment_profiles_plan.md](deployment_profiles_plan.md) | mostly built; lanes 11, 12, 16 and the owner steps open | n/a | lanes 11, 12, 16 are still its work |
 | [storage_layout_plan.md](storage_layout_plan.md) | open; a dev-machine plan the owner runs | n/a | steps 2 to 10 are not done |
 | [release_acceptance_plan.md](release_acceptance_plan.md) | scripted (`scripts/release/acceptance_run.sh`); the 0.8.0 run is open | #54 | the method the script implements |
