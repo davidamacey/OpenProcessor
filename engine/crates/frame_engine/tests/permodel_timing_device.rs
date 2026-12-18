@@ -37,6 +37,7 @@ use frame_engine::models::rows::RowsRun;
 use frame_engine::models::trt::TrtSide;
 use frame_engine::models::trt::embed::Rows;
 use frame_engine::models::trt::engine_dir::RECIPE_VERSION;
+use frame_engine::models::trt::engine_json::SCHEMA_VERSION;
 use frame_engine::models::trt::needed::needed_for;
 use frame_engine::models::yolo::DetectRun;
 use gpu_frame::DeviceRange;
@@ -153,9 +154,11 @@ struct Home {
 /// shape each profile is tuned for: the one shape of a fixed profile, the `shape_opt` of a range): a
 /// repository holds one engine per card it was built on, each with the same shapes. Engines of an
 /// older recipe stay in the folder beside the current one (the builder keeps what it did not
-/// rebuild) and the product never serves them, so they are skipped here too.
+/// rebuild) and the product never serves them, so they are skipped here too; so are records of an
+/// older record schema (the product reads them as stale), and the failure names them.
 fn engine_shapes(dir: &Path, precision: &str, card: &str) -> Vec<(usize, usize)> {
     let mut found = Vec::new();
+    let mut stale = Vec::new();
     for entry in std::fs::read_dir(dir.join("trt"))
         .expect("the engines' folder")
         .flatten()
@@ -170,6 +173,14 @@ fn engine_shapes(dir: &Path, precision: &str, card: &str) -> Vec<(usize, usize)>
         {
             continue;
         }
+        if record["schema_version"] != SCHEMA_VERSION {
+            stale.push(format!(
+                "{} (schema_version {})",
+                entry.path().join("engine.json").display(),
+                record["schema_version"]
+            ));
+            continue;
+        }
         for profile in record["profiles"].as_array().expect("profiles") {
             let shape = &profile["shape_opt"];
             found.push((
@@ -180,7 +191,7 @@ fn engine_shapes(dir: &Path, precision: &str, card: &str) -> Vec<(usize, usize)>
     }
     assert!(
         !found.is_empty(),
-        "{}: no {precision} engine for the {card}",
+        "{}: no current {precision} engine for the {card}; records of an older schema (expected {SCHEMA_VERSION}, rebuild them with scripts/test/build_test_engines.sh): {stale:?}",
         dir.display()
     );
     found

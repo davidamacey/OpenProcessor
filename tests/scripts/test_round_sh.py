@@ -1376,3 +1376,60 @@ def test_the_passkey_tier_loads_a_kit_library_for_its_bootstrap_row(full_plan: s
     """The row passes only with a kit library loaded; the tier passed none, so the kit exited 1."""
     kit = next(ln for ln in _stage_lines(full_plan, 'fe-passkeys') if '] accounts-kit:' in ln)
     assert _flag(kit, '--a-library') == 'r3-kit=/data/seed/library'
+
+
+def test_the_engine_stage_runs_once_per_needed_card_before_the_gpu_tiers(
+    sandbox: Path, tmp_path: Path
+) -> None:
+    """Plan 29 moved the engine record to schema 2; the round read stale engines. The round builds them itself,
+    for card 0 (rust-gpu-device) and card 1 (py-gpu's stack), after the images and before either tier."""
+    models, cache = tmp_path / 'models', tmp_path / 'cache'
+    models.mkdir()
+    cache.mkdir()
+    inputs = tmp_path / 'inputs.env'
+    inputs.write_text(f'OP_TRT_TEST_MODELS={models}\nOP_TRT_TEST_CACHE={cache}\n')
+    done = run_round(
+        sandbox,
+        '--dry-run',
+        '--only',
+        'rust-gpu-device,py-gpu',
+        '--inputs',
+        str(inputs),
+        check_returncode=True,
+    )
+    lines = done.stdout.splitlines()
+    items = [ln for ln in lines if ln.startswith('== build item ')]
+    assert items.index('== build item engines-0') + 1 == items.index('== build item engines-1')
+    assert items.index('== build item images') < items.index('== build item engines-0')
+    for card in (0, 1):
+        row = next(
+            ln for ln in command_lines(done.stdout) if ln.startswith(f'[build-engines-{card}] ')
+        )
+        assert f'scripts/test/build_test_engines.sh --card {card} --tag 9.9.9-r3-' in row
+        assert f'--models {models} --cache {cache}' in row
+        assert re.search(r'timeout --kill-after=60 [0-9]+ ', row)
+    first_tier = min(lines.index(ln) for ln in lines if ln.startswith('== tier '))
+    assert lines.index('== build item engines-1') < first_tier
+
+
+def test_the_engine_stage_cache_defaults_to_the_main_checkout_cache(sandbox: Path) -> None:
+    done = run_round(sandbox, '--dry-run', '--only', 'rust-gpu-device', check_returncode=True)
+    row = next(ln for ln in command_lines(done.stdout) if ln.startswith('[build-engines-0] '))
+    assert f'--cache {sandbox}/cache' in row
+    assert 'engines-1' not in done.stdout
+
+
+def test_no_engine_stage_without_a_tier_that_reads_the_engines(sandbox: Path) -> None:
+    done = run_round(sandbox, '--dry-run', '--only', 'py-offline', check_returncode=True)
+    assert 'engines' not in done.stdout
+    done = run_round(sandbox, '--dry-run', '--only', 'native-parity-real', check_returncode=True)
+    assert 'build-engines' not in done.stdout
+
+
+def test_a_tier_that_reads_the_engines_is_not_run_when_their_build_failed() -> None:
+    """A tier names `engines:N`; check_needs reads the marker only a successful build leaves."""
+    for tier in ('rust-gpu-device', 'py-gpu', 'py-live-burn', 'rust-stack', 'py-export'):
+        needs = next(t for t in TIERS if t['name'] == tier)['needs']
+        assert any(n.startswith('engines:') for n in needs), tier
+    core = (SCRIPTS / 'lib' / 'round_core.sh').read_text(encoding='utf-8')
+    assert 'engines:*)' in core
