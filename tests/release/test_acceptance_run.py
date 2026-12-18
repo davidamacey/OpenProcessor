@@ -11,6 +11,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 from urllib.parse import parse_qs, urlsplit
 
+import pytest
+
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -480,6 +482,25 @@ def test_cleanup_trap_deletes_project_after_failure(fake, tmp_path):
     assert proc.returncode == 1
     assert by_name(data)['ingest']['status'] == 'fail'
     assert f.count('DELETE', P) == 1, f.requests
+
+
+def test_keep_data_leaves_the_project_for_whoever_reads_it_next(fake, tmp_path):
+    """A seed of an install the browser tests read next: the phases run, nothing is deleted."""
+    f = fake()
+    proc, data = run(f, tmp_path, '--keep-data', '--only', 'health,project_create')
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert by_name(data)['project_create']['status'] == 'pass'
+    assert f.count('DELETE', P) == 0, f.requests
+    assert data['cleanup_complete'] is False
+
+
+@pytest.mark.parametrize('phases', [(), ('--only', 'project_create,teardown')])
+def test_keep_data_is_refused_with_a_phase_that_deletes(fake, tmp_path, phases):
+    f = fake()
+    proc, _data = run(f, tmp_path, '--keep-data', *phases)
+    assert proc.returncode == 2, proc.stdout + proc.stderr
+    assert '--keep-data' in proc.stderr
+    assert f.requests == []
 
 
 def test_cleanup_trap_runs_on_sigterm(fake, tmp_path):
