@@ -129,7 +129,7 @@ max batch 4). The home-layout upgrade rules are covered by `tests/installer/test
 | switch | the home install, `layout set scale`, then `layout set home` | both directions with no data step and no leftover container |
 
 The upgrade rows are two steps. `acceptance_run.sh --upgrade-from v0.7.0 --prepare-only --install-dir DIR
---project-name NAME --old-install-args "--footprint standard --profile standard --tiers core,cropwright,curation --port-base 4700"` installs
+--project-name NAME --old-install-args "--footprint standard --profile standard --tiers core,cropwright,curation,vlm,trainer --port-base 4700"` installs
 the old release from its published installer and seeds the files 0.7.0 had no API for: three legacy detector folders
 holding only `model.plan` (an uploaded one with its source weights, a promoted one, one whose source is gone) listed in
 `OP_TRITON_PRELOAD`, and the retired `.env` lines. Make the owner key, then run the acceptance run with the same

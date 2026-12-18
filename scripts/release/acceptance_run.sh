@@ -176,7 +176,7 @@ Options:
                          OP_TRITON_PRELOAD, source weights, retired .env lines). Make the owner key, then run
                          the acceptance run for step 2
   --old-install-args "A.."  extra arguments of the old installer in --prepare-only, e.g.
-                         "--footprint standard --profile standard --tiers core,cropwright,curation --port-base 4700"
+                         "--footprint standard --profile standard --tiers core,cropwright,curation,vlm,trainer --port-base 4700"
   --video-dir DIR        folder inside the stack's source root that holds ONE public video clip; enables the
                          video phase (a library project, bulk ingest, analyse, poster, objects and face
                          tracks read back). Required when the video tier is installed

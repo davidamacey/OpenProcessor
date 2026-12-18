@@ -932,3 +932,19 @@ def test_the_browser_tiers_trust_the_installs_own_authority(full_plan: str) -> N
         assert 'insecure' not in plain, line
     kit = next(ln for ln in lines if '] accounts-kit:' in ln).replace('\\', '')
     assert _flag(kit, '--ca-file').endswith(ca)
+
+
+def test_the_upgraded_0_7_0_install_has_a_vlm_and_a_trainer_on_its_own_card(full_plan: str) -> None:
+    """L2: the upgrade keeps the tiers of the 0.7.0 install, and the acceptance run after it labels with the VLM
+    and trains, so the 0.7.0 install has those tiers. L3: the upgrade kept 0.7.0's services on GPU 0 only if it
+    says so; the round's bundle arguments used to name the fresh install's card."""
+    prepare = next(ln for ln in plan_lines(full_plan, 'installs-v070') if '] prepare:' in ln)
+    old = prepare.replace('\\', '').split('--old-install-args ')[1]
+    assert set(_flag(old, '--tiers').split(',')) >= {'core', 'curation', 'vlm', 'trainer'}
+    assert _flag(old, '--gpu-plan') == 'triton=0,vlm=0,trainer=0'
+    upgrade = next(
+        ln for ln in plan_lines(full_plan, 'acceptance-upgrade') if '] acceptance:' in ln
+    )
+    args = upgrade.replace('\\', '').split('--installer-args ')[1]
+    assert _flag(args, '--gpu-plan').strip('\'"') == 'engine=0,vlm=0,trainer=0'
+    assert _flag(upgrade, '--train-gpu') == '0'

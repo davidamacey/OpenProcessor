@@ -62,8 +62,10 @@ _release_bundle() {
     step_sh bundle 900 "[[ -e '$OUT/release/SHA256SUMS' ]] || ALLOW_UNPINNED_LOCK=1 scripts/release/build_deploy_bundle.sh v$(< "$ROOT/VERSION") . '$OUT/release'"
 }
 
+# _installer_args GPU: the round's bundle for an installer run on an install whose services all sit on card GPU.
 _installer_args() {
-    printf -- '--release-dir %s --version v%s --image-tag %s --gpu-plan engine=%s' "$OUT/release" "$(< "$ROOT/VERSION")" "$ROUND_IMAGE_TAG" "$INST_GPU"
+    printf -- '--release-dir %s --version v%s --image-tag %s --gpu-plan engine=%s,vlm=%s,trainer=%s' "$OUT/release" \
+        "$(< "$ROOT/VERSION")" "$ROUND_IMAGE_TAG" "$1" "$1" "$1"
 }
 
 _setup_v070() {
@@ -81,9 +83,11 @@ _setup_v070() {
     # The round exports OP_SECRETS_DIR (the main checkout's secrets, for the harness stacks); 0.7.0's installer and CLI
     # pass the shell's value to compose, so the install would mount the checkout's secrets instead of its own (RR4: its
     # compose up failed on the checkout's missing secrets/tls). 0.8.0 drops it itself (setup-openprocessor.sh).
+    # The workspace tiers with a VLM and the trainer: the upgrade keeps an install's tiers, and the acceptance run after it
+    # labels with the VLM and trains (vlm_label, train, promote). Every service on the 0.7.0 card, before and after the upgrade.
     stepn prepare 10800 env -u OP_SECRETS_DIR scripts/release/acceptance_run.sh --upgrade-from v0.7.0 --prepare-only \
         --install-dir "$(INST_DIR v070)" --project-name op-r3-v070 --models-dir "$(INST_DIR v070)/models" \
-        --old-install-args "--footprint standard --profile standard --tiers core,cropwright,curation --port-base $V070_BASE --gpu-plan triton=$V070_GPU" \
+        --old-install-args "--footprint standard --profile standard --tiers core,cropwright,curation,vlm,trainer --port-base $V070_BASE --gpu-plan triton=$V070_GPU,vlm=$V070_GPU,trainer=$V070_GPU" \
         --base-url "$(v070_url)" --project r3-up --images-dir data/samples/coco_va --report "$OUT/acceptance-v070-prepare.json"
 }
 
@@ -158,8 +162,8 @@ tier_acceptance_upgrade() {
     mapfile -t flags < <(_acceptance_flags)
     step_sh acceptance 14400 "$(with_key op-r3-v070 env -u OP_SECRETS_DIR "OP_IMAGE_REPO=$LOCAL_REPO" scripts/release/acceptance_run.sh --strict --upgrade-from v0.7.0 \
         --base-url "$(v070_url)" --project-name op-r3-v070 --install-dir "$(INST_DIR v070)" --models-dir "$(INST_DIR v070)/models" \
-        --project acc-r3-up --images-dir data/samples/coco_va --upgrade-version v0.7.0 "${flags[@]}" \
-        --installer-args "$(_installer_args)" --report "$OUT/acceptance-upgrade.json")"
+        --project acc-r3-up --images-dir data/samples/coco_va --upgrade-version v0.7.0 --train-gpu "$V070_GPU" "${flags[@]}" \
+        --installer-args "$(_installer_args "$V070_GPU")" --report "$OUT/acceptance-upgrade.json")"
     _acceptance_junit "$OUT/acceptance-upgrade.json" ""
 }
 
