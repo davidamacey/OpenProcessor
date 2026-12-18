@@ -78,7 +78,10 @@ def test_a_profile_built_for_a_larger_batch_is_stale(tmp_path: Path) -> None:
         ('nan_number', 'corrupt', 'engine.json'),
         ('tf32_is_yes', 'corrupt', 'engine.json'),
         ('schema_version_true', 'corrupt', 'engine.json'),
-        ('other_schema', 'stale', 'schema_version'),
+        ('schema_version_1_is_stale', 'stale', 'schema_version'),
+        ('a_range_that_is_not_ordered', 'corrupt', 'engine.json'),
+        ('shape_opt_missing', 'corrupt', 'engine.json'),
+        ('a_profile_with_the_old_shape_field', 'corrupt', 'engine.json'),
         ('plan_bytes_changed', 'corrupt', 'plan_sha256'),
         ('tampered_trt_version_under_the_old_key', 'corrupt', 'key'),
         ('folder_renamed', 'corrupt', 'key'),
@@ -99,6 +102,9 @@ def test_a_profile_built_for_a_larger_batch_is_stale(tmp_path: Path) -> None:
         ('autocast_changed', 'stale', 'build.autocast'),
         ('calibration_changed', 'stale', 'build.calibration_sha256'),
         ('shape_without_a_profile', 'stale', 'profiles'),
+        ('a_range_wanted_of_a_fixed_engine', 'stale', 'profiles'),
+        ('a_fixed_shape_wanted_of_a_range_engine', 'stale', 'profiles'),
+        ('a_range_with_another_opt', 'stale', 'profiles'),
         ('batch_above_the_profile_maximum', 'stale', 'profiles'),
     ],
 )
@@ -131,6 +137,12 @@ def test_each_refusal_names_its_status_field_and_both_values(
         ('tf32_is_one', 'wrong type at build.tf32'),
         ('plan_bytes_is_a_float', 'wrong type at plan_bytes'),
         ('a_nested_field_of_a_list_has_the_wrong_type', 'wrong type at profiles[0].min'),
+        ('a_range_that_is_not_ordered', 'invalid value at profiles[0]'),
+        ('a_shape_with_a_zero_side', 'invalid value at profiles[0]'),
+        ('a_shape_with_three_numbers', 'invalid value at profiles[0].shape_min'),
+        ('a_shape_with_a_float', 'wrong type at profiles[0].shape_max[1]'),
+        ('shape_opt_missing', 'missing field profiles[0].shape_opt'),
+        ('a_profile_with_the_old_shape_field', 'unknown field profiles[0].shape'),
         ('an_unknown_layout', 'invalid value at io.outputs[0].layout'),
         ('a_value_the_schema_forbids', 'invalid value at source_sha256'),
     ],
@@ -143,9 +155,49 @@ def test_a_malformed_document_is_refused_in_words_the_reader_builds(
     assert (got.status, got.field, got.expected, got.found) == (
         'corrupt',
         'engine.json',
-        'schema 1',
+        'schema 2',
         found,
     )
+
+
+def test_a_profiles_refusal_prints_each_range_with_its_opt_and_batch(tmp_path: Path) -> None:
+    got = _check(CASES['a_range_with_another_opt'], tmp_path)
+    assert got is not None
+    assert (got.expected, got.found) == (
+        '32x32..1920x1920 (opt 640x640) batch 1..=32',
+        '32x32..1920x1920 (opt 736x992) batch 1..=32',
+    )
+    got = _check(CASES['a_fixed_shape_wanted_of_a_range_engine'], tmp_path / 'fixed')
+    assert got is not None
+    assert got.expected == '736x992..736x992 (opt 736x992) batch 1..=32'
+    assert got.found == '32x32..1920x1920 (opt 736x992) batch 1..=32'
+
+
+def test_a_range_covers_only_the_same_three_shapes_and_the_same_largest_batch() -> None:
+    engine = ek.EngineJson.model_validate(CASES['current_fp32_range']['files'][ek.ENGINE_JSON])
+    ocr = ek.ShapeRange(min=(32, 32), opt=(736, 992), max=(1920, 1920))
+    assert ek.covers(engine, ocr, 32)
+    assert not ek.covers(engine, ocr, 16)
+    assert not ek.covers(engine, ek.ShapeRange(min=(32, 32), opt=(640, 640), max=(1920, 1920)), 32)
+    assert not ek.covers(engine, ek.ShapeRange.fixed((736, 992)), 32)
+    fixed = ek.EngineJson.model_validate(CASES['current']['files'][ek.ENGINE_JSON])
+    assert ek.covers(fixed, ek.ShapeRange.fixed((640, 640)), 32)
+    assert not ek.covers(fixed, ocr, 32)
+
+
+def test_a_fixed_shape_is_the_range_with_three_equal_ends() -> None:
+    fixed = ek.ShapeRange.fixed((640, 384))
+    assert (fixed.min, fixed.opt, fixed.max) == ((640, 384),) * 3
+    profile = CASES['current']['files'][ek.ENGINE_JSON]['profiles'][0]
+    assert profile['shape_min'] == profile['shape_opt'] == profile['shape_max'] == [640, 640]
+    assert 'shape' not in profile
+
+
+def test_an_engine_json_of_schema_1_is_stale_and_no_reader_is_left_for_it(tmp_path: Path) -> None:
+    got = _check(CASES['schema_version_1_is_stale'], tmp_path)
+    assert got is not None
+    assert (got.status, got.field, got.expected, got.found) == ('stale', 'schema_version', '2', '1')
+    assert ek.SCHEMA_VERSION == 2
 
 
 def test_a_symlink_names_what_is_linked(tmp_path: Path) -> None:
@@ -241,7 +293,10 @@ def test_the_keyed_text_holds_the_inputs_only() -> None:
         'trt',
     ]
     assert 'tool' not in keyed['build']
-    assert all(sorted(p) == ['max', 'min', 'opt', 'shape'] for p in keyed['profiles'])
+    assert all(
+        sorted(p) == ['max', 'min', 'opt', 'shape_max', 'shape_min', 'shape_opt']
+        for p in keyed['profiles']
+    )
 
 
 @pytest.mark.parametrize(
@@ -256,6 +311,8 @@ def test_the_keyed_text_holds_the_inputs_only() -> None:
         lambda d: d['build'].update(calibration_sha256='b' * 64),
         lambda d: d['build']['autocast'].update(data_max=65504),
         lambda d: d['profiles'][0].update(max=64),
+        lambda d: d['profiles'][0].update(shape_opt=[640, 640], shape_max=[704, 640]),
+        lambda d: d['profiles'][0].update(shape_min=[320, 320]),
         lambda d: d.update(onnx_sha256='b' * 64),
     ],
 )
@@ -310,7 +367,9 @@ def test_a_profile_records_the_resolved_output_shapes_of_a_one_and_a_three_profi
     [
         {'build': {'precision': 'fp16', 'autocast': None, 'calibration_sha256': None}},
         {'build': {'precision': 'fp32'}},
-        {'profiles': [{'shape': [640, 640], 'min': 4, 'opt': 2, 'max': 8}]},
+        {'profiles': [{'min': 4, 'opt': 2, 'max': 8}]},
+        {'profiles': [{'shape_min': [704, 640], 'shape_opt': [640, 640]}]},
+        {'profiles': [{'shape_min': [0, 640], 'shape_opt': [0, 640], 'shape_max': [0, 640]}]},
         {'card': {'compute_capability': '8', 'name': 'x'}},
         {'card': {'compute_capability': '8.6', 'name': 'café'}},
         {'trt': {'version': '11.5'}},
@@ -398,7 +457,9 @@ def test_every_request_line_gets_the_answer_the_golden_records(name: str) -> Non
     else:
         needed = be.Needed.parse(case['line'])
         assert needed.precision == case['accepted']['precision']
-        assert [list(s) for s in needed.shapes] == case['accepted']['shapes']
+        assert [
+            {'min': list(r.min), 'opt': list(r.opt), 'max': list(r.max)} for r in needed.profiles
+        ] == case['accepted']['profiles']
 
 
 @pytest.mark.parametrize(
@@ -415,8 +476,18 @@ def test_every_request_line_gets_the_answer_the_golden_records(name: str) -> Non
         ('version_is_a_bool', 'wrong type at version'),
         ('model_with_a_path_part', 'invalid value at model'),
         ('model_too_long', 'invalid value at model'),
-        ('a_shape_with_a_float', 'wrong type at shapes[0][0]'),
-        ('a_shape_with_three_numbers', 'invalid value at shapes[0]'),
+        ('the_old_shapes_field', 'unknown field shapes'),
+        ('no_profiles', 'invalid value at profiles'),
+        ('profiles_is_not_a_list', 'wrong type at profiles'),
+        ('a_profile_that_is_not_an_object', 'wrong type at profiles[0]'),
+        ('a_profile_without_opt', 'missing field profiles[0].opt'),
+        ('a_profile_with_an_unknown_key', 'unknown field profiles[0].step'),
+        ('an_axis_that_is_not_a_list', 'wrong type at profiles[0].min'),
+        ('an_axis_with_three_numbers', 'invalid value at profiles[0].min'),
+        ('an_axis_with_a_float', 'wrong type at profiles[0].opt[1]'),
+        ('an_axis_of_zero', 'invalid value at profiles[0].max'),
+        ('a_range_not_ordered_on_one_axis', 'invalid value at profiles[0]'),
+        ('a_range_twice', 'invalid value at profiles'),
         ('opt_above_max', 'invalid value at opt_batch'),
     ],
 )

@@ -10,10 +10,17 @@ JSON object per line::
         'version': 1,
         'family': 'yolo',
         'precision': 'fp16',
-        'shapes': [[640, 640], [384, 640], [640, 384]],
+        'profiles': [
+            {'min': [640, 640], 'opt': [640, 640], 'max': [640, 640]},
+            {'min': [384, 640], 'opt': [384, 640], 'max': [384, 640]},
+            {'min': [640, 384], 'opt': [640, 384], 'max': [640, 384]},
+        ],
         'max_batch': 32,
         'opt_batch': 16,
     }
+
+A profile is a range of input shapes, ``min <= opt <= max`` on each axis (``[height, width]``); a fixed shape is the
+range with the three equal. The PP-OCR networks ask for one wide range each (plan 29).
 
 This script never derives a shape, a batch size or a precision: the line is the one source of truth. For each
 line it finds the engine of ``<models>/<model>/<version>/trt/<key>/`` that may serve it
@@ -27,7 +34,7 @@ shapes) and builds the engine only when there is none (or ``--rebuild``):
    (``keep_io_types``, nodes whose values exceed ``data_max`` stay FP32); FP32: the graph as it is (TensorRT runs
    FP32 layers on TF32 tensor cores unless ``--strict-fp32`` clears the flag, which only the parity tier uses);
 3. the ``uint8`` input prefix (``uint8_input.py``), then the TensorRT build: one optimisation profile per input
-   shape (batch ``1`` to ``max_batch``), a persistent timing cache per compute capability and TensorRT version;
+   range (batch ``1`` to ``max_batch``), a persistent timing cache per compute capability and TensorRT version;
 4. ``engine.plan`` and ``engine.json`` are written into a scratch folder and moved to ``trt/<key>/`` in one
    rename, so a reader sees a whole engine or none.
 
@@ -65,6 +72,8 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
+
+import onnx
 
 from src.utils.http_download import sha256_file
 
@@ -137,9 +146,14 @@ class Needed:
     version: int
     family: str
     precision: str
-    shapes: tuple[tuple[int, int], ...]
+    profiles: tuple[ek.ShapeRange, ...]
     max_batch: int
     opt_batch: int
+
+    @property
+    def opt_shapes(self) -> tuple[tuple[int, int], ...]:
+        """The shape each profile is tuned for: what the sources prepare the graph and the calibration at."""
+        return tuple(r.opt for r in self.profiles)
 
     @classmethod
     def parse(cls, line: str) -> Needed:
@@ -161,13 +175,13 @@ class Needed:
                 raise BuildError(f'missing field {key}')
         text = {k: _string(raw, k) for k in ('model', 'family', 'precision')}
         whole = {k: _whole(raw[k], k) for k in ('version', 'max_batch', 'opt_batch')}
-        shapes = _shapes(raw['shapes'])
+        profiles = _parse_profiles(raw['profiles'])
         needed = cls(
             model=text['model'],
             version=whole['version'],
             family=text['family'],
             precision=text['precision'],
-            shapes=shapes,
+            profiles=profiles,
             max_batch=whole['max_batch'],
             opt_batch=whole['opt_batch'],
         )
@@ -186,11 +200,12 @@ class Needed:
         for field, wrong in bad:
             if wrong:
                 raise BuildError(f'invalid value at {field}')
-        if len(set(self.shapes)) != len(self.shapes):
-            raise BuildError('invalid value at shapes')
+        if len(set(self.profiles)) != len(self.profiles):
+            raise BuildError('invalid value at profiles')
 
 
-REQUEST_FIELDS = ('model', 'version', 'family', 'precision', 'shapes', 'max_batch', 'opt_batch')
+REQUEST_FIELDS = ('model', 'version', 'family', 'precision', 'profiles', 'max_batch', 'opt_batch')
+PROFILE_FIELDS = ('min', 'opt', 'max')
 MAX_MODEL_NAME = 128
 
 
@@ -217,23 +232,41 @@ def _whole(value: Any, path: str) -> int:
     return int(value)
 
 
-def _shapes(value: Any) -> tuple[tuple[int, int], ...]:
+def _parse_profiles(value: Any) -> tuple[ek.ShapeRange, ...]:
     if not isinstance(value, list):
-        raise BuildError('wrong type at shapes')
+        raise BuildError('wrong type at profiles')
     out = []
-    for index, pair in enumerate(value):
-        where = f'shapes[{index}]'
-        if not isinstance(pair, list):
-            raise BuildError(f'wrong type at {where}')
-        if len(pair) != 2:
-            raise BuildError(f'invalid value at {where}')
-        height, width = (_whole(v, f'{where}[{i}]') for i, v in enumerate(pair))
-        if height < 1 or width < 1:
-            raise BuildError(f'invalid value at {where}')
-        out.append((height, width))
+    for index, entry in enumerate(value):
+        out.append(_range(entry, f'profiles[{index}]'))
     if not out:
-        raise BuildError('invalid value at shapes')
+        raise BuildError('invalid value at profiles')
     return tuple(out)
+
+
+def _range(entry: Any, where: str) -> ek.ShapeRange:
+    if not isinstance(entry, dict):
+        raise BuildError(f'wrong type at {where}')
+    for key in entry:
+        if key not in PROFILE_FIELDS:
+            raise BuildError(f'unknown field {where}.{key}')
+    for key in PROFILE_FIELDS:
+        if key not in entry:
+            raise BuildError(f'missing field {where}.{key}')
+    low, mid, high = (_shape(entry[key], f'{where}.{key}') for key in PROFILE_FIELDS)
+    if not all(lo <= m <= hi for lo, m, hi in zip(low, mid, high, strict=True)):
+        raise BuildError(f'invalid value at {where}')
+    return ek.ShapeRange(low, mid, high)
+
+
+def _shape(pair: Any, where: str) -> tuple[int, int]:
+    if not isinstance(pair, list):
+        raise BuildError(f'wrong type at {where}')
+    if len(pair) != 2:
+        raise BuildError(f'invalid value at {where}')
+    height, width = (_whole(v, f'{where}[{i}]') for i, v in enumerate(pair))
+    if height < 1 or width < 1:
+        raise BuildError(f'invalid value at {where}')
+    return (height, width)
 
 
 def parse_needed(text: str) -> list[Needed]:
@@ -313,7 +346,7 @@ def expected_for(needed: Needed, folder: Path, backend: Backend, ctx: Context) -
         compute_capability=capability,
         card_name=name,
         precision=needed.precision,
-        shapes=needed.shapes,
+        profiles=needed.profiles,
         max_batch=needed.max_batch,
         tf32=ctx.tf32,
         autocast=autocast_for(needed, ctx) if fp16 else None,
@@ -386,7 +419,7 @@ def scratch_in_use(folder: Path, now: float | None = None) -> bool:
 
 
 def _profiles(needed: Needed) -> list[Profile]:
-    return [Profile(shape, 1, needed.opt_batch, needed.max_batch) for shape in needed.shapes]
+    return [Profile(shapes, 1, needed.opt_batch, needed.max_batch) for shapes in needed.profiles]
 
 
 class PreparedCache:
@@ -436,7 +469,9 @@ def build_one(
         scratch = work / 'scratch'
         scratch.mkdir()
         prepared = own.get(
-            needed, trt_dir, lambda root: source.prepare(folder, checkpoint, root, needed.shapes)
+            needed,
+            trt_dir,
+            lambda root: source.prepare(folder, checkpoint, root, needed.opt_shapes),
         )
         typed, calibration = prepared.onnx_path, None
         if needed.precision == 'fp16':
@@ -455,6 +490,7 @@ def build_one(
         engine_onnx = uint8_input.add_prefix(
             typed, scratch / 'engine.onnx', mean=prepared.mean, std=prepared.std
         )
+        require_free_sides(engine_onnx, needed)
         timing = ctx.cache_dir / TIMING_DIR / f'{want.compute_capability}_{want.trt_version}.cache'
         built = backend.build(
             engine_onnx,
@@ -472,6 +508,27 @@ def build_one(
         shutil.rmtree(work, ignore_errors=True)
         if cache is None:
             own.close()
+
+
+def require_free_sides(engine_onnx: Path, needed: Needed) -> None:
+    """Refuse an engine graph that fixes the height or the width of its input where a profile's range varies it.
+
+    A profile range only works when the graph's own axis is free (``-1`` or a name): TensorRT would refuse the build
+    late, and a baked side would make every shape but one wrong. A fixed side is fine on an axis the profiles hold
+    constant.
+
+    Raises:
+        BuildError: A fixed axis of the graph input that some profile varies.
+    """
+    graph = onnx.load(str(engine_onnx), load_external_data=False).graph
+    dims = graph.input[0].type.tensor_type.shape.dim
+    for axis, name in ((2, 'height'), (3, 'width')):
+        fixed = dims[axis].dim_value if dims[axis].HasField('dim_value') else 0
+        if fixed and any(r.min[axis - 2] != r.max[axis - 2] for r in needed.profiles):
+            raise BuildError(
+                f'{needed.model}: the graph fixes its input {name} at {fixed} but a profile varies it '
+                f'({"; ".join(r.text() for r in needed.profiles)})'
+            )
 
 
 def calibration_data(source: ModuleType, prepared: Any, photos: Sequence[Any]) -> Any:
@@ -494,29 +551,37 @@ def _profile_outputs(
     prepared: Any,
     outputs: Sequence[ek.OutputTensor],
 ) -> list[list[ek.OutputShape]]:
-    """Each profile's resolved output shapes, after checking that TensorRT resolves every output at every profile
-    to ``[max batch, rows, C]``, ``rows`` being what the family's ``output_rows`` says an output of that role has at
-    that profile's input shape (for a detector the anchors of its levels, ``H / stride * W / stride`` each). A size
-    baked into the graph, a wrong level or a missing level shows here, whatever the sizes of the other outputs."""
+    """Each profile's resolved output shapes, after checking that TensorRT resolves every output at the range's three
+    shapes (``shape_min``, ``shape_opt``, ``shape_max``) to ``[max batch, rows, C]``, ``rows`` being what the family's
+    ``output_rows`` says an output of that role has at that input shape (for a detector the anchors of its levels,
+    ``H / stride * W / stride`` each). A size baked into the graph, a wrong level or a missing level shows here,
+    whatever the sizes of the other outputs. The shapes at ``shape_max`` are recorded; the other two are checked
+    only."""
     cuts = prepared.cut
     rows_of = SOURCES[needed.family].output_rows
     per_profile = []
-    for (height, width), resolved in zip(needed.shapes, built.resolved, strict=True):
-        shapes = []
-        for out, cut in zip(outputs, cuts, strict=True):
-            shape = resolved[out.name]
-            anchors = rows_of(prepared, cut, (height, width))
-            if (
-                height % min(out.levels)
-                or width % min(out.levels)
-                or shape != [needed.max_batch, anchors, cut.shape[2]]
-            ):
-                raise BuildError(
-                    f'{needed.model}: {out.name} resolves to {shape} at {height}x{width}, '
-                    f'expected [{needed.max_batch}, {anchors}, {cut.shape[2]}]'
-                )
-            shapes.append(ek.OutputShape(name=out.name, shape=shape))
-        per_profile.append(shapes)
+    for wanted, resolved in zip(needed.profiles, built.resolved, strict=True):
+        recorded: list[ek.OutputShape] = []
+        for point, (height, width) in (
+            (resolved.at_min, wanted.min),
+            (resolved.at_opt, wanted.opt),
+            (resolved.at_max, wanted.max),
+        ):
+            recorded = []
+            for out, cut in zip(outputs, cuts, strict=True):
+                shape = point[out.name]
+                anchors = rows_of(prepared, cut, (height, width))
+                if (
+                    height % min(out.levels)
+                    or width % min(out.levels)
+                    or shape != [needed.max_batch, anchors, cut.shape[2]]
+                ):
+                    raise BuildError(
+                        f'{needed.model}: {out.name} resolves to {shape} at {height}x{width}, '
+                        f'expected [{needed.max_batch}, {anchors}, {cut.shape[2]}]'
+                    )
+                recorded.append(ek.OutputShape(name=out.name, shape=shape))
+        per_profile.append(recorded)
     return per_profile
 
 
@@ -533,8 +598,8 @@ def _engine_json(
         raise BuildError(
             f'{needed.model}: the engine outputs {[o.name for o in built.outputs]} are not the cut {cut_names}'
         )
-    if len(built.device_memory_bytes) != len(needed.shapes) or len(built.resolved) != len(
-        needed.shapes
+    if len(built.device_memory_bytes) != len(needed.profiles) or len(built.resolved) != len(
+        needed.profiles
     ):
         raise BuildError(
             f'{needed.model}: the engine has {len(built.device_memory_bytes)} profiles'
@@ -583,7 +648,9 @@ def _engine_json(
         ],
         profiles=[
             ek.Profile(
-                shape=list(p.shape),
+                shape_min=list(p.shapes.min),
+                shape_opt=list(p.shapes.opt),
+                shape_max=list(p.shapes.max),
                 min=p.min_batch,
                 opt=p.opt_batch,
                 max=p.max_batch,

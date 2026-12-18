@@ -20,7 +20,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'export'))
 
-from trt import backend as bk
+from trt import backend as bk, engine_key as ek
 
 
 class _Profile:
@@ -105,7 +105,10 @@ def test_every_profile_after_the_first_asks_for_no_weight_memory_of_its_own(
     monkeypatch.setitem(sys.modules, 'tensorrt', _fake_tensorrt(config))
     monkeypatch.delenv(bk.TF32_VARIABLE, raising=False)
     shapes = [(736, 992), (992, 736), (1440, 1920), (1920, 1440)]
-    profiles = [bk.Profile(shape=s, min_batch=1, opt_batch=1, max_batch=1) for s in shapes]
+    profiles = [
+        bk.Profile(shapes=ek.ShapeRange.fixed(s), min_batch=1, opt_batch=1, max_batch=1)
+        for s in shapes
+    ]
     with pytest.raises(bk.BuildError, match='returned no plan'):
         bk.TensorRtBackend().build(
             tmp_path / 'model.onnx',

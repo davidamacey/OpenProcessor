@@ -74,7 +74,7 @@ class FakeBackend:
     def build(
         self,
         onnx_path: Path,
-        profiles: Sequence[be.Profile],
+        profiles: Sequence[bk.Profile],
         *,
         tf32: bool,
         optimization_level: int,
@@ -110,18 +110,23 @@ class FakeBackend:
         )
 
     @staticmethod
-    def resolved(graph: Any, profiles: Sequence[be.Profile]) -> list[dict[str, list[int]]]:
-        """What a context would say: the rows of the three levels of a detector, strides 8, 16, 32."""
-        out = []
-        for p in profiles:
-            rows = sum((p.shape[0] // s) * (p.shape[1] // s) for s in (8, 16, 32))
-            out.append(
-                {
-                    o.name: [p.max_batch, rows, o.type.tensor_type.shape.dim[2].dim_value]
-                    for o in graph.output
-                }
+    def resolved(graph: Any, profiles: Sequence[bk.Profile]) -> list[bk.Resolved]:
+        """What a context would say at the range's three shapes, at the largest batch: the rows of the three
+        levels of a detector, strides 8, 16, 32."""
+
+        def at(profile: bk.Profile, shape: tuple[int, int]) -> dict[str, list[int]]:
+            rows = sum((shape[0] // s) * (shape[1] // s) for s in (8, 16, 32))
+            return {
+                o.name: [profile.max_batch, rows, o.type.tensor_type.shape.dim[2].dim_value]
+                for o in graph.output
+            }
+
+        return [
+            bk.Resolved(
+                at_min=at(p, p.shapes.min), at_opt=at(p, p.shapes.opt), at_max=at(p, p.shapes.max)
             )
-        return out
+            for p in profiles
+        ]
 
 
 def _images() -> dict[str, np.ndarray]:
@@ -184,10 +189,26 @@ def need(precision: str = 'fp16', **kw: Any) -> be.Needed:
         version=1,
         family='yolo',
         precision=precision,
-        shapes=kw.get('shapes', ((64, 64), (32, 64))),
+        profiles=kw.get('profiles', (ek.ShapeRange.fixed((64, 64)), ek.ShapeRange.fixed((32, 64)))),
         max_batch=kw.get('max_batch', 8),
         opt_batch=kw.get('opt_batch', 4),
     )
+
+
+def line_of(needed: be.Needed, **change: Any) -> str:
+    """The request line the frame engine prints for ``needed``, with fields replaced by ``change``."""
+    body: dict[str, Any] = {
+        'model': needed.model,
+        'version': needed.version,
+        'family': needed.family,
+        'precision': needed.precision,
+        'profiles': [
+            {'min': list(r.min), 'opt': list(r.opt), 'max': list(r.max)} for r in needed.profiles
+        ],
+        'max_batch': needed.max_batch,
+        'opt_batch': needed.opt_batch,
+    }
+    return json.dumps({**body, **change})
 
 
 def engines(ctx: be.Context) -> list[Path]:
@@ -221,9 +242,11 @@ def test_an_fp16_engine_is_baked_prefixed_built_and_keyed(ctx: be.Context) -> No
     assert [(i.name, i.dtype) for i in engine.io.inputs] == [('images', 'uint8')]
     assert [o.name for o in engine.io.outputs] == [c.tensor for c in engine.cut]
     assert [c.buffer for c in engine.cut] == ['box', 'cls']
-    assert [(p.shape, p.min, p.opt, p.max) for p in engine.profiles] == [
-        ([64, 64], 1, 4, 8),
-        ([32, 64], 1, 4, 8),
+    assert [
+        (p.shape_min, p.shape_opt, p.shape_max, p.min, p.opt, p.max) for p in engine.profiles
+    ] == [
+        ([64, 64], [64, 64], [64, 64], 1, 4, 8),
+        ([32, 64], [32, 64], [32, 64], 1, 4, 8),
     ]
     assert [p.device_memory_bytes for p in engine.profiles] == [1000, 2000]
     assert engine.weights_bytes == 4096
@@ -248,6 +271,79 @@ def test_io_holds_what_the_engine_reports_and_each_profile_what_a_context_resolv
     ]
 
 
+RANGE = ek.ShapeRange(min=(32, 64), opt=(64, 64), max=(96, 64))
+
+
+def test_a_range_profile_is_built_with_its_three_shapes_and_recorded_at_the_largest(
+    ctx: be.Context,
+) -> None:
+    backend = FakeBackend()
+    folder = be.build_one(need(profiles=(RANGE,)), ctx, backend)
+    (built,) = backend.builds[0]['profiles']
+    assert (built.shapes, built.min_batch, built.opt_batch, built.max_batch) == (RANGE, 1, 4, 8)
+    engine = ek.read_engine_json(folder)
+    (profile,) = engine.profiles
+    assert (profile.shape_min, profile.shape_opt, profile.shape_max) == (
+        [32, 64],
+        [64, 64],
+        [96, 64],
+    )
+    # the rows recorded are the ones at shape_max and the largest batch: 12 * 8 + 6 * 4 + 3 * 2
+    assert [o.shape for o in profile.outputs] == [[8, 126, 4], [8, 126, 2]]
+    want = be.expected_for(need(profiles=(RANGE,)), folder.parents[1], backend, ctx)
+    assert ek.check_engine(folder, want).model == MODEL
+
+
+@pytest.mark.parametrize('point', ['at_min', 'at_opt', 'at_max'])
+def test_an_output_that_is_wrong_at_any_of_a_ranges_three_shapes_is_refused(
+    ctx: be.Context, point: str
+) -> None:
+    class Baked(FakeBackend):
+        def build(self, *args: Any, **kw: Any) -> be.Built:
+            built = super().build(*args, **kw)
+            (resolved,) = built.resolved
+            wrong = {name: [8, 7, shape[2]] for name, shape in getattr(resolved, point).items()}
+            return dataclasses.replace(
+                built, resolved=[dataclasses.replace(resolved, **{point: wrong})]
+            )
+
+    with pytest.raises(be.BuildError, match='resolves to') as refused:
+        be.build_one(need(profiles=(RANGE,)), ctx, Baked())
+    shape = {'at_min': '32x64', 'at_opt': '64x64', 'at_max': '96x64'}[point]
+    assert f'at {shape}' in str(refused.value)
+    assert engines(ctx) == []
+
+
+def test_a_graph_that_fixes_a_side_cannot_serve_a_range(tmp_path: Path) -> None:
+    def graph(height: int | str, width: int | str) -> Path:
+        info = onnx.helper.make_tensor_value_info(
+            'images', onnx.TensorProto.UINT8, ['n', 3, height, width]
+        )
+        out = onnx.helper.make_tensor_value_info(
+            'y', onnx.TensorProto.UINT8, ['n', 3, height, width]
+        )
+        model = onnx.helper.make_model(
+            onnx.helper.make_graph(
+                [onnx.helper.make_node('Identity', ['images'], ['y'])], 'g', [info], [out]
+            )
+        )
+        path = tmp_path / f'g_{height}_{width}.onnx'
+        onnx.save(model, str(path))
+        return path
+
+    ranged, fixed = need(profiles=(RANGE,)), need(profiles=(ek.ShapeRange.fixed((64, 64)),))
+    be.require_free_sides(graph('h', 'w'), ranged)
+    be.require_free_sides(graph(64, 64), fixed)
+    with pytest.raises(be.BuildError, match='fixes its input height') as refused:
+        be.require_free_sides(graph(64, 'w'), ranged)
+    assert MODEL in str(refused.value)
+    wide = need(profiles=(ek.ShapeRange(min=(64, 32), opt=(64, 64), max=(64, 96)),))
+    with pytest.raises(be.BuildError, match='fixes its input width'):
+        be.require_free_sides(graph('h', 64), wide)
+    # a side the range holds constant (width 64 at all three shapes) may be fixed in the graph
+    be.require_free_sides(graph('h', 64), ranged)
+
+
 def test_an_output_that_keeps_one_profiles_size_in_another_is_refused(ctx: be.Context) -> None:
     class Baked(FakeBackend):
         def build(self, *args: Any, **kw: Any) -> be.Built:
@@ -256,7 +352,11 @@ def test_an_output_that_keeps_one_profiles_size_in_another_is_refused(ctx: be.Co
             return dataclasses.replace(built, resolved=[first, first])
 
     with pytest.raises(be.BuildError, match='resolves to'):
-        be.build_one(need(shapes=((64, 64), (96, 64))), ctx, Baked())
+        be.build_one(
+            need(profiles=(ek.ShapeRange.fixed((64, 64)), ek.ShapeRange.fixed((96, 64)))),
+            ctx,
+            Baked(),
+        )
     assert engines(ctx) == []
 
 
@@ -528,16 +628,21 @@ def test_an_engine_whose_outputs_are_not_the_cut_is_refused(ctx: be.Context) -> 
     assert engines(ctx) == []
 
 
+FIXED_LINE = {'min': [64, 64], 'opt': [64, 64], 'max': [64, 64]}
+
+
 @pytest.mark.parametrize(
     'line',
     [
         '{not json',
         '{"model": "m"}',
-        json.dumps({**need().__dict__, 'precision': 'int8', 'shapes': [[64, 64]]}),
-        json.dumps({**need().__dict__, 'shapes': []}),
-        json.dumps({**need().__dict__, 'shapes': [[64, 64], [64, 64]]}),
-        json.dumps({**need().__dict__, 'opt_batch': 99, 'shapes': [[64, 64]]}),
-        json.dumps({**need().__dict__, 'family': 'nonesuch', 'shapes': [[64, 64]]}),
+        line_of(need(), precision='int8'),
+        line_of(need(), profiles=[]),
+        line_of(need(), profiles=[FIXED_LINE, FIXED_LINE]),
+        line_of(need(), opt_batch=99),
+        line_of(need(), family='nonesuch'),
+        line_of(need(), profiles=[{'min': [64, 64], 'opt': [32, 64], 'max': [96, 64]}]),
+        json.dumps({**json.loads(line_of(need())), 'shapes': [[64, 64]]}),
     ],
 )
 def test_a_request_that_is_not_an_engine_is_refused(line: str) -> None:
@@ -546,8 +651,9 @@ def test_a_request_that_is_not_an_engine_is_refused(line: str) -> None:
 
 
 def test_a_request_line_round_trips() -> None:
-    line = json.dumps({**need().__dict__, 'shapes': [[64, 64], [32, 64]]})
-    assert be.parse_needed(line + '\n\n') == [need()]
+    assert be.parse_needed(line_of(need()) + '\n\n') == [need()]
+    ranged = need(profiles=(ek.ShapeRange(min=(32, 64), opt=(64, 64), max=(96, 64)),))
+    assert be.parse_needed(line_of(ranged)) == [ranged]
 
 
 # --------------------------------------------------------------------------- idempotence and prune
@@ -893,7 +999,7 @@ def _main(
 
 def test_the_command_line_checks_builds_and_checks_again(ctx: be.Context, tmp_path: Path) -> None:
     needed = tmp_path / 'needed.jsonl'
-    needed.write_text(json.dumps({**need().__dict__, 'shapes': [[64, 64], [32, 64]]}) + '\n')
+    needed.write_text(line_of(need()) + '\n')
     assert _main(ctx, needed, '--check')[0] == 1
     code, lines = _main(ctx, needed)
     assert (code, lines[0]['status']) == (0, 'built')
@@ -905,14 +1011,14 @@ def test_the_command_line_exits_1_when_a_build_fails_and_2_on_a_bad_request(
     ctx: be.Context, tmp_path: Path
 ) -> None:
     needed = tmp_path / 'needed.jsonl'
-    needed.write_text(json.dumps({**need().__dict__, 'shapes': [[64, 64]]}) + '\n')
+    needed.write_text(line_of(need(), profiles=[FIXED_LINE]) + '\n')
     broken = FakeBackend()
     broken.fail = be.BuildError('no plan')
     code, lines = _main(ctx, needed, backend=broken)
     assert (code, lines[0]['status']) == (1, 'failed')
     needed.write_text('{bad')
     assert _main(ctx, needed)[0] == 2
-    needed.write_text(json.dumps({**need('fp16').__dict__, 'shapes': [[64, 64]]}) + '\n')
+    needed.write_text(line_of(need('fp16'), profiles=[FIXED_LINE]) + '\n')
     assert _main(ctx, needed, '--strict-fp32')[0] == 2
     assert _main(ctx, needed, '--data-max', '65504')[0] == 2
 
