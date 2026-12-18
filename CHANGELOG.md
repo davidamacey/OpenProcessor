@@ -187,6 +187,8 @@ This release moves the GPU work from NVIDIA Triton and TensorRT to a native Rust
 
 ### Fixed
 
+- **Text is read in every photo, region and line again on a default install.** Under `auto` the OCR detector and recognizer ran on their TensorRT engines, which are built for a fixed list of input sizes (15 detector sizes, one recognizer width), so text in a region cut, in a photo of an uncommon size or in a line wider than the list was refused (`model_error`). The OCR networks now run on the native executor under `auto`, which serves the exact size each input needs, and the install builds none of their engines. An explicit `ocr=tensorrt` keeps the engines and refuses a size they were not built for.
+
 - **A home install puts the media workers on the API card again.** Since the starter `.env` holds the GPU ids, the installer took the card it had just planned for `MEDIA_GPU_ID` for a value you had set and kept it, so the home layout left the media workers on another card than the API (`MEDIA_GPU_ID` did not follow `API_GPU_ID`). The installer now replaces a value it wrote itself in the same run and still keeps one you set.
 
 - **Add a detector works in a browser.** The page called the core `/models` routes (upload, export status and list, served models, load, unload, delete) at the app address, where the web server answered `not_served_here`. The server now passes exactly those paths to the API, with the 500 MB upload cap; every other `/models` path and the other core routes (`/detect`, `/embed`, ...) are still served only on the API port.

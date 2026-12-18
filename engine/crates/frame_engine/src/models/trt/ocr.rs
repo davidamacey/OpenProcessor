@@ -7,6 +7,8 @@
 //! probabilities per time step with no padding to a tile, so its reader's row stride is the class
 //! count. A shape outside the buckets has no profile: the call is refused naming the shapes built,
 //! never resized (the `rust` executor lowers any valid shape on its first call; an engine cannot).
+//! That is why `auto` serves the family on the `rust` executor ([`crate::models::executor::VERDICTS`]):
+//! these sessions run only under an explicit `tensorrt` for `ocr`.
 
 use ppocr_rs::buckets::Shape;
 use ppocr_rs::spec::REC_HEIGHT;
