@@ -116,3 +116,35 @@ def test_under_strict_mode_a_flapping_stack_is_a_red_before_any_browser_runs():
         thread.join(timeout=5)
     assert result.returncode != 0
     assert 'not steady' in result.stdout
+
+
+def test_the_steady_check_asks_for_health_signed_in(monkeypatch):
+    """`/curation/health` needs a signed-in caller: asked without the login it answered 401 three times, the
+    stack read as not steady and every test of the live tiers went red before a page opened."""
+    seen: list[str | None] = []
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *_args: object) -> None:
+            pass
+
+        def do_GET(self) -> None:
+            if self.path.endswith('/health'):
+                seen.append(self.headers.get('Authorization'))
+            signed_in = self.headers.get('Authorization') == 'Bearer op_k'
+            self.send_response(200 if signed_in or not self.path.endswith('/health') else 401)
+            self.end_headers()
+            self.wfile.write(b'{}')
+
+    server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    monkeypatch.setenv('OP_API_KEY', 'op_k')
+    monkeypatch.delenv('OP_LIVE_STEADY_PROJECT', raising=False)
+    try:
+        problems = load_live_conftest().steady_problems(f'http://127.0.0.1:{server.server_port}')
+    finally:
+        server.shutdown()
+        thread.join(timeout=5)
+    assert seen
+    assert set(seen) == {'Bearer op_k'}
+    assert not [p for p in problems if 'health answered' in p], problems

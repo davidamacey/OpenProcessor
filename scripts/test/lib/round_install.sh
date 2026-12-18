@@ -123,6 +123,18 @@ with_key() {
     printf 'export OP_API_KEY="$(< %q)"; exec %s' "$(keys_dir "$project")/owner.key" "$(printf '%q ' "$@")"
 }
 
+# with_owner PROJECT CMD...: with_key, plus the login of the owner the round made (keys/<project>/owner.email and
+# owner.password, round_owner_key.py) for a step that opens pages: a browser cannot send a key, so it signs in as the
+# owner (frontend/e2e/fixtures/live_auth.py). The e-mail is read from its file when the step runs and the password
+# travels as its path, so neither is in a command line, log or plan.
+with_owner() {
+    local project=$1 keys
+    shift
+    keys=$(keys_dir "$project")
+    printf 'export OP_LIVE_OWNER_EMAIL="$(< %q)" OP_LIVE_OWNER_PASSWORD_FILE=%q; %s' "$keys/owner.email" "$keys/owner.password" \
+        "$(with_key "$project" "$@")"
+}
+
 # The scripted acceptance run, every phase required (--strict: an optional phase that fails fails the run). Its report
 # becomes JUnit, one case per phase (round_junit.py --acceptance): a phase that skipped itself is a skipped case, which the
 # verdict does not accept. The phases that cannot apply to this install are left out by name, here and nowhere else:
@@ -212,7 +224,7 @@ _fe_live() {
     mapfile -t ca < <(inst_ca_env)
     fe_collect_ids "$tier" "$expr" "$@"
     CUR_DIR="$ROOT/frontend"
-    step_sh pytest 7200 "$(with_key op-r3-inst env "${ca[@]}" "OP_CROPWRIGHT_LIVE_URL=$(inst_cw_url)" "OP_BASE_URL=$(inst_url)" \
+    step_sh pytest 7200 "$(with_owner op-r3-inst env "${ca[@]}" "OP_CROPWRIGHT_LIVE_URL=$(inst_cw_url)" "OP_BASE_URL=$(inst_url)" \
         e2e/.venv/bin/pytest -c e2e/pytest.ini "$@" -m "$expr" -p no:cacheprovider -rs --junitxml="$OUT/$junit")"
 }
 
@@ -244,7 +256,7 @@ _ui_stage() {
     local stage=$1 run=$2 report=$3
     local -a ca=()
     mapfile -t ca < <(inst_ca_env)
-    step_sh "$stage" 7200 "$(with_key op-r3-inst env "${ca[@]}" "OP_CROPWRIGHT_LIVE_URL=$(inst_cw_url)" "OP_BASE_URL=$(inst_url)" "OP_UI_ACCEPTANCE_STAGE=$stage" \
+    step_sh "$stage" 7200 "$(with_owner op-r3-inst env "${ca[@]}" "OP_CROPWRIGHT_LIVE_URL=$(inst_cw_url)" "OP_BASE_URL=$(inst_url)" "OP_UI_ACCEPTANCE_STAGE=$stage" \
         OP_UI_ACCEPTANCE_RUN=r3 "OP_UI_ACCEPTANCE_DIR=$run" "OP_UI_ACCEPTANCE_DATA_ROOT=$(input_value OP_UI_ACCEPTANCE_DATA_ROOT)" \
         e2e/.venv/bin/pytest -c e2e/pytest.ini "e2e/live/test_ui_label_train.py::test_$stage" -m ui_acceptance -p no:cacheprovider -rs \
         --junitxml="$report")"

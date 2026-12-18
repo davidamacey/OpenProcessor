@@ -354,6 +354,19 @@ def test_the_session_comes_from_its_file_as_a_cookie_with_the_origin_the_server_
     assert live_auth.sign_in_headers('http://app', env)['Origin'] == 'https://front'
 
 
+def test_with_a_key_and_a_login_the_calls_send_the_key_and_the_browser_still_gets_a_session(
+    tmp_path, fresh_sessions
+):
+    """A browser cannot send a key: with only the key in the environment every page of a live run opened
+    on the sign-in screen. The key stays the header of the plain HTTP calls."""
+    session = tmp_path / 'session'
+    session.write_text('tok123\n')
+    env = {'OP_API_KEY': 'op_k', 'OP_LIVE_SESSION_FILE': str(session)}
+    assert live_auth.session_cookie('http://app', env) == 'tok123'
+    assert live_auth.sign_in_headers('http://app', env) == {'Authorization': 'Bearer op_k'}
+    assert live_auth.session_cookie('http://other', {'OP_API_KEY': 'op_k'}) is None
+
+
 def test_a_half_set_or_unreadable_login_is_an_error_not_an_anonymous_run(tmp_path, fresh_sessions):
     with pytest.raises(live_auth.LiveAuthError, match='cannot read'):
         live_auth.sign_in_headers('http://app', {'OP_LIVE_OWNER_EMAIL': 'o@example.org'})

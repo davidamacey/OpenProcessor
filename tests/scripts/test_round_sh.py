@@ -1176,3 +1176,26 @@ def test_the_scale_database_comes_up_only_for_the_tier_that_reads_it(sandbox: Pa
     done = run_round(sandbox, '--dry-run', '--only', 'db-scale', check_returncode=True)
     assert '== stage stack-scale-up' in done.stdout
     assert '== stage stack-scale-down' in done.stdout
+
+
+def test_the_browser_tiers_sign_the_browser_in_as_the_owner_the_round_made(full_plan: str) -> None:
+    """A browser cannot send a key: with only OP_API_KEY every page of fe-live, fe-live-writes and both
+    fe-ui-acceptance stages opened on the sign-in screen. The login is the owner of keys/op-r3-inst (the e-mail
+    read from its file when the step runs, the password by its path), beside the key of the plain HTTP calls."""
+    steps = [('fe-live', 'pytest'), ('fe-live-writes', 'pytest')]
+    steps += [('fe-ui-acceptance', 'prepare'), ('fe-ui-acceptance', 'apply')]
+    for tier, label in steps:
+        line = next(ln for ln in plan_lines(full_plan, tier) if f'] {label}:' in ln)
+        plain = line.replace('\\', '')
+        assert 'OP_LIVE_OWNER_EMAIL="$(< ' in plain, line
+        assert (
+            plain.split('OP_LIVE_OWNER_EMAIL="$(< ')[1]
+            .split(')')[0]
+            .endswith('/keys/op-r3-inst/owner.email')
+        ), line
+        assert (
+            plain.split('OP_LIVE_OWNER_PASSWORD_FILE=')[1]
+            .split()[0]
+            .endswith('/keys/op-r3-inst/owner.password;')
+        ), line
+        assert 'OP_API_KEY="$(< ' in plain, line
