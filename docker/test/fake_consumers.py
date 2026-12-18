@@ -18,6 +18,7 @@ import socket
 from typing import TYPE_CHECKING, Any
 
 from src.config.job_kinds import KINDS
+from src.domain.suppression import MAX_DET
 from src.services.training.promote_handler import make_promote_handler
 from src.tasks.runtime.gpu_app import make_app
 from src.tasks.runtime.register import register_job
@@ -49,12 +50,20 @@ for _kind in FAKE_KINDS:
 
 async def _fake_convert(checkpoint: Path, out_dir: Path, *, name: str, version: int) -> None:
     """The conversion replaced (it needs PyTorch): the trained checkpoint must be readable, the
-    model folder is a marker pair the engine's stub loads from the config alone."""
+    model folder is a marker pair the engine's stub loads from the config alone. The manifest carries
+    what the converter records for the fake trainer's detector (``fake_onnx.py``: YOLO26's NMS-free
+    ``[N, 300, 6]`` head, so the ``topk`` recipe of ``export/weights/yolo_spec.py``), which is what the
+    detector catalogue and the suppression settings read."""
     out_dir.mkdir(parents=True)
     (out_dir / 'model.safetensors').write_bytes(b'fake-weights:' + checkpoint.read_bytes()[:16])
-    (out_dir / 'model.json').write_text(
-        json.dumps({'architecture': 'yolo26', 'name': name, 'version': version}), encoding='utf-8'
-    )
+    manifest = {
+        'architecture': 'yolo26',
+        'name': name,
+        'version': version,
+        'task': 'detect',
+        'spec': {'postprocess': {'kind': 'topk', 'max_det': MAX_DET, 'agnostic': False}},
+    }
+    (out_dir / 'model.json').write_text(json.dumps(manifest), encoding='utf-8')
 
 
 # The promote runs its real handler (head check, placement, rows, config, engine load, warm-up

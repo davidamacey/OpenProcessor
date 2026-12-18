@@ -861,19 +861,21 @@ services:
     networks:
       - verify_net
 
-  # The fake trainer is a real `gpu_train` consumer (fake_trainer.py), no GPU.
+  # The fake trainer is a real `gpu_train` consumer (fake_trainer.py), no GPU. It runs the real
+  # trainer's dataset step (docker/trainer, read-only), which writes the run's class remap.
   trainer:
     image: ${VERIFY_CONTAINER_PREFIX:-op-verify}-api:latest
     volumes:
       - ./fake_trainer.py:/opt/fake_trainer/fake_trainer.py:ro
       - ./fake_onnx.py:/opt/fake_trainer/fake_onnx.py:ro
+      - ../trainer:/opt/trainer:ro
       - ../../src:/app/src:ro
       - ${VERIFY_DATA_DIR:-./verify-data}:/verify-data
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/valkey/password:/run/secrets/op_valkey/password:ro
     environment:
       <<: *process-env
-      PYTHONPATH: /app:/opt/fake_trainer
+      PYTHONPATH: /app:/opt/fake_trainer:/opt/trainer
       FAKE_TRAINER_EPOCHS: '3'
       FAKE_TRAINER_EPOCH_S: '1'
     command: celery -A fake_trainer:app worker -Q gpu_train --pool=prefork --concurrency=1 --hostname gpu_train@%h

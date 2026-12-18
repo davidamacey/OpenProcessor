@@ -191,6 +191,7 @@ services:
     volumes: !override
       - ./fake_trainer.py:/opt/fake_trainer/fake_trainer.py:ro
       - ./fake_onnx.py:/opt/fake_trainer/fake_onnx.py:ro
+      - ../trainer:/opt/trainer:ro
       - ${VERIFY_DATA_DIR:-./verify-data}:/verify-data
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/valkey/password:/run/secrets/op_valkey/password:ro
