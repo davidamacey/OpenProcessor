@@ -467,6 +467,25 @@ async fn the_front_answers_the_repository_calls_and_the_readiness_of_a_loaded_mo
     assert_eq!(missing.code(), Code::NotFound);
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn a_shipped_model_reports_the_batch_limit_its_calls_get_not_an_older_file() {
+    let name = "arcface_w600k_r50_uint8";
+    let c = card(8 * MIB, &[name]);
+    let front = front_over(&c);
+    // the file says 4 (an older install); the contract the calls are held to says 32
+    let config = front
+        .model_config(Request::new(ModelConfigRequest {
+            name: name.into(),
+            version: String::new(),
+        }))
+        .await
+        .expect("config")
+        .into_inner()
+        .config
+        .expect("a config");
+    assert_eq!(config.max_batch_size, 32);
+}
+
 /// The front of a stub engine, built as `main` builds it: the repository is the stub pipeline's.
 pub(super) fn stub_front(dir: &std::path::Path, preload: &[String]) -> Front<StubPipeline> {
     let metrics = Metrics::new();

@@ -71,10 +71,15 @@ impl<P: Pipeline> Front<P> {
         &self,
         request: ModelConfigRequest,
     ) -> Result<ModelConfigResponse, Status> {
-        let config = self
+        let mut config = self
             .repository()?
             .config(&request.name, &request.version)
             .await?;
+        // A shipped model's calls are held to the contract's batch limit, not the file's (an
+        // install's file can be older), so the config states the limit the calls get.
+        if let Some(shipped) = super::tensor::shipped(&request.name) {
+            config.max_batch_size = i32::try_from(shipped.max_batch_size).unwrap_or(i32::MAX);
+        }
         Ok(ModelConfigResponse {
             config: Some(config),
         })
