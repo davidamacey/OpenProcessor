@@ -19,9 +19,10 @@ mod session;
 
 use crate::net::BufferId;
 
-pub use layout::{ContextLayout, LayoutError, ShapeSpec, TrunkLayout, bind_contexts};
+pub use layout::{ContextLayout, LayoutError, ShapeSpec, SharedSizes, TrunkLayout, bind_contexts};
 pub use session::{
-    TrunkLoad, TrunkRead, TrunkSession, TrunkSessionError, TrunkWeights, check_scratch_alignment,
+    TrunkBuffers, TrunkLoad, TrunkRead, TrunkSession, TrunkSessionError, TrunkWeights,
+    check_scratch_alignment,
 };
 
 /// One execution context of the engine: an input shape (an index into [`Trunk::shapes`]) at a

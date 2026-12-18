@@ -15,9 +15,11 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use cudakit::cudarc::driver::{CudaSlice, CudaStream, DevicePtr, result, sys};
+use gpu_nn::kernels::NnRuntime;
 use gpu_nn::net::cuda::{
-    Bindings, ContextKey, DeviceSource, ImageRows, RowsReadSpec, ShapeProfile, ShapeSpec, Trunk,
-    TrunkError, TrunkLoad, TrunkOutput, TrunkSession, TrunkWeights,
+    Bindings, ContextKey, DeviceSource, ImageRows, RowsReadSpec, ShapeProfile, ShapeSpec,
+    SharedSizes, Trunk, TrunkBuffers, TrunkError, TrunkLoad, TrunkOutput, TrunkSession,
+    TrunkSessionError, TrunkWeights,
 };
 use gpu_nn::net::heads::Softmax;
 use gpu_nn::net::host::{self, Feed};
@@ -138,7 +140,18 @@ fn session(
     guard: bool,
 ) -> Result<Option<TrunkSession>, cudakit::Error> {
     let runtime = open()?;
-    let runtime = Arc::new(runtime);
+    Ok(Some(
+        session_in(&runtime, poison, guard, None).expect("the session loads"),
+    ))
+}
+
+/// A session on `runtime`, in `shared` when given.
+fn session_in(
+    runtime: &Arc<NnRuntime>,
+    poison: Option<(usize, f32)>,
+    guard: bool,
+    shared: Option<&TrunkBuffers>,
+) -> Result<TrunkSession, TrunkSessionError> {
     let stream = Arc::clone(runtime.stream());
     let b = stream.clone_htod(&map_b(poison)).expect("a source");
     let outputs = [("a", 0), ("b", 1)]
@@ -160,8 +173,8 @@ fn session(
         bound: HashMap::new(),
     };
     let tail = tail();
-    let session = TrunkSession::load(
-        &runtime,
+    TrunkSession::load_in(
+        runtime,
         Box::new(engine),
         TrunkLoad {
             shapes: vec![ShapeSpec {
@@ -176,9 +189,8 @@ fn session(
             },
             sink: Arc::new(NoSink),
         },
+        shared,
     )
-    .expect("the session loads");
-    Ok(Some(session))
 }
 
 /// [`session`] able to answer a compact read of `spec`.
@@ -289,6 +301,48 @@ fn a_batch_the_session_was_not_built_for_is_refused_and_the_session_still_runs()
     session
         .run(key, &bytes(&a[..PER_IMAGE]))
         .expect("a session that refused a call runs the next");
+    Ok(())
+}
+
+#[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
+fn two_sessions_in_one_set_of_buffers_answer_as_each_alone_and_a_small_set_is_refused()
+-> Result<(), cudakit::Error> {
+    let runtime = open()?;
+    let owned = session_in(&runtime, None, false, None).expect("the session loads");
+    let read = MAX_BATCH * PER_IMAGE * 4;
+    let sizes = SharedSizes::of(owned.layout(), read);
+    drop(owned);
+    let shared = TrunkBuffers::new(&runtime, sizes, Arc::new(NoSink)).expect("the buffers");
+    let mut one = session_in(&runtime, None, false, Some(&shared)).expect("the first loads");
+    let mut two = session_in(&runtime, None, false, Some(&shared)).expect("the second loads");
+    let b = map_b(None);
+    // Alternating sessions on the one input and arena: each answer is still the host's.
+    for round in 0..4 {
+        let session = if round % 2 == 0 { &mut one } else { &mut two };
+        let batch = round % MAX_BATCH + 1;
+        let a = map_a(round);
+        let read = session
+            .run(
+                ContextKey { shape: 0, batch },
+                &bytes(&a[..batch * PER_IMAGE]),
+            )
+            .expect("a replay");
+        let want = host_answer(batch, &a, &b);
+        for (g, w) in read.rows.iter().zip(&want) {
+            assert!((g - w).abs() <= 1e-5 * (1.0 + w.abs()), "{g} against {w}");
+        }
+    }
+    let small = TrunkBuffers::new(
+        &runtime,
+        SharedSizes { arena: 1, ..sizes },
+        Arc::new(NoSink),
+    )
+    .expect("the buffers");
+    let Err(error) = session_in(&runtime, None, false, Some(&small)) else {
+        panic!("a session loaded into an arena of 1 byte");
+    };
+    assert!(error.to_string().contains("shared arena"), "{error}");
     Ok(())
 }
 

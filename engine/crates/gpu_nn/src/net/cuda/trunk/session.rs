@@ -13,16 +13,18 @@
 //! `Drop` waits for the stream.
 
 use std::any::Any;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use cudakit::Graph;
-use cudakit::cudarc::driver::CudaSlice;
 use cudakit::cudarc::driver::sys::CUdevice_attribute;
+use cudakit::cudarc::driver::{CudaSlice, CudaStream};
 use gpu_runtime::TransferSink;
 use gpu_runtime::gated;
 use gpu_runtime::planner::CONTEXT_MEMORY_ALIGNMENT;
 
-use super::{ContextKey, LayoutError, ShapeSpec, Trunk, TrunkError, TrunkLayout, bind_contexts};
+use super::{
+    ContextKey, LayoutError, ShapeSpec, SharedSizes, Trunk, TrunkError, TrunkLayout, bind_contexts,
+};
 use crate::kernels::NnRuntime;
 use crate::kernels::linear::Math;
 use crate::net::cuda::dual::runner_for;
@@ -109,8 +111,71 @@ pub struct TrunkLoad<'a> {
     pub guard: bool,
     /// The tails' weights.
     pub weights: TrunkWeights<'a>,
-    /// Where the pinned read-back reports its copies.
+    /// Where the pinned read-back reports its copies; unused when the session loads into
+    /// [`TrunkBuffers`], whose block reports to the sink it was made with.
     pub sink: Arc<dyn TransferSink>,
+}
+
+/// The arena, the input buffer and the pinned read-back block of several sessions of one engine
+/// (a range engine's `(shape, batch)` groups), allocated once for the largest of them. Clones
+/// share the allocations. The sessions run one after another on the runtime's one stream, so they
+/// never use the buffers at the same time; each run takes the input and the block for its
+/// own duration.
+#[derive(Clone)]
+pub struct TrunkBuffers {
+    stream: Arc<CudaStream>,
+    arena: DeviceArena,
+    input: Arc<Mutex<DeviceInput>>,
+    readback: Arc<Mutex<Readback>>,
+}
+
+impl std::fmt::Debug for TrunkBuffers {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("TrunkBuffers")
+            .field("sizes", &self.sizes())
+            .finish_non_exhaustive()
+    }
+}
+
+/// The lock of a buffer a session holds; a run that panicked left it usable.
+fn held<T>(buffer: &Mutex<T>) -> MutexGuard<'_, T> {
+    buffer.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+impl TrunkBuffers {
+    /// Allocates the buffers of `sizes` on `runtime`'s stream (the arena and the input zeroed, the
+    /// block pinned), reporting the block's copies to `sink`. Size them for the largest session
+    /// loaded into them: [`SharedSizes::of`] its layout.
+    ///
+    /// # Errors
+    ///
+    /// [`TrunkSessionError::Cuda`] for a missing kernel area or a failed allocation.
+    pub fn new(
+        runtime: &Arc<NnRuntime>,
+        sizes: SharedSizes,
+        sink: Arc<dyn TransferSink>,
+    ) -> Result<Self, TrunkSessionError> {
+        let runner = Runner::load(runtime)?;
+        let arena = runner.alloc_arena(sizes.arena)?;
+        let input = runner.alloc_input(sizes.input)?;
+        let readback = Readback::new(runner.stream(), sizes.read, sink)?;
+        Ok(Self {
+            stream: Arc::clone(runner.stream()),
+            arena,
+            input: Arc::new(Mutex::new(input)),
+            readback: Arc::new(Mutex::new(readback)),
+        })
+    }
+
+    /// The bytes the buffers hold (the read-back block rounded up to its allocation granule).
+    #[must_use]
+    pub fn sizes(&self) -> SharedSizes {
+        SharedSizes {
+            arena: self.arena.bytes() as u64,
+            input: held(&self.input).bytes(),
+            read: held(&self.readback).bytes(),
+        }
+    }
 }
 
 /// What a replay answered.
@@ -135,8 +200,8 @@ pub struct TrunkSession {
     // contexts after every graph that enqueues them, the runner (and its stream) last.
     graphs: Vec<PerBatch<(Graph, Bound)>>,
     guard: Option<Guard>,
-    input: DeviceInput,
-    readback: Readback,
+    input: Arc<Mutex<DeviceInput>>,
+    readback: Arc<Mutex<Readback>>,
     rows: Option<RowsRead>,
     layout: TrunkLayout,
     input_per_image: Vec<usize>,
@@ -215,7 +280,24 @@ impl Pass<'_> {
 }
 
 impl TrunkSession {
-    /// Lays out, binds, runs and captures every context of `trunk` on `runtime`'s card.
+    /// Lays out, binds, runs and captures every context of `trunk` on `runtime`'s card, in an
+    /// arena, an input buffer and a read-back block of the session's own.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::load_in`], less the shared buffers'.
+    pub fn load(
+        runtime: &Arc<NnRuntime>,
+        trunk: Box<dyn Trunk>,
+        params: TrunkLoad<'_>,
+    ) -> Result<Self, TrunkSessionError> {
+        Self::load_in(runtime, trunk, params, None)
+    }
+
+    /// [`Self::load`] into `shared`, when given, instead of buffers of the session's own: the
+    /// buffers of [`TrunkBuffers::new`], on the same `runtime`, at least as large as this
+    /// session's layout and read need. The contexts are bound at the shared arena's and input's
+    /// addresses.
     ///
     /// # Errors
     ///
@@ -223,15 +305,19 @@ impl TrunkSession {
     /// not satisfy; [`TrunkSessionError::Layout`] for tails that do not match the engine's outputs or a profile
     /// shorter than `max_batch`; [`TrunkSessionError::Trunk`] for a refused binding or a failed
     /// enqueue; [`TrunkSessionError::Cuda`] for a missing kernel area, a failed allocation or eager
-    /// pass; [`TrunkSessionError::Graph`] for a capture that fails or comes back empty.
+    /// pass; [`TrunkSessionError::Graph`] for a capture that fails or comes back empty;
+    /// [`LayoutError::SharedTooSmall`] (as [`TrunkSessionError::Layout`]) naming the arena, the input or the
+    /// read-back block of `shared` when it is smaller than the session needs, and
+    /// [`TrunkSessionError::Operands`] for buffers made on another stream.
     #[expect(
         unsafe_code,
         reason = "stream capture is cudakit's unsafe call; the buffer contract is kept by ownership"
     )]
-    pub fn load(
+    pub fn load_in(
         runtime: &Arc<NnRuntime>,
         mut trunk: Box<dyn Trunk>,
         params: TrunkLoad<'_>,
+        shared: Option<&TrunkBuffers>,
     ) -> Result<Self, TrunkSessionError> {
         let TrunkLoad {
             shapes,
@@ -247,13 +333,15 @@ impl TrunkSession {
             .map_err(CudaRunError::from)?;
         check_scratch_alignment(i64::from(card))?;
         let layout = TrunkLayout::plan(&shapes, trunk.as_ref(), max_batch)?;
+        if let Some(shared) = shared {
+            shared.sizes().check_holds(SharedSizes::of(&layout, 0))?;
+        }
         let tails: Vec<&Program> = shapes.iter().map(|s| s.tail).collect();
         let suppression = suppression_of(&tails)?;
         let runner = runner_for(runtime, &tails, None, Math::Fp32)?;
         suppression.prime(&runner)?;
         let stream = Arc::clone(runner.stream());
-        let arena = runner.alloc_arena(layout.arena_bytes())?;
-        let input = runner.alloc_input(layout.input_bytes())?;
+        let (arena, input) = device_buffers(shared, &runner, &layout)?;
         let empty = runner.alloc_input(1)?;
         // Declared after the allocations, so it runs before they are freed: any error from here
         // (a refused binding, a failed capture) leaves nothing queued on the stream.
@@ -261,7 +349,10 @@ impl TrunkSession {
         bind_contexts(
             &layout,
             trunk.as_mut(),
-            (arena.base_address(&stream), input.base_address(&stream)),
+            (
+                arena.base_address(&stream),
+                held(&input).base_address(&stream),
+            ),
             raw_stream(&stream)?,
         )?;
         let mut guard = guard
@@ -319,7 +410,8 @@ impl TrunkSession {
         }
         drop(views);
         let flag_bytes = if guard.is_some() { 4 * max_batch } else { 0 };
-        let readback = Readback::new(&stream, reads + flag_bytes, sink)?;
+        let read = reads + flag_bytes;
+        let readback = readback_for(shared, &runner, &layout, (read, sink))?;
         let input_per_image = shapes.iter().map(|s| s.input_bytes).collect();
         Ok(Self {
             graphs,
@@ -406,10 +498,10 @@ impl TrunkSession {
                 need = need.max(bound.compact_bytes(&rows) + flag_bytes);
             }
         }
-        if need > self.readback.bytes() {
+        let have = held(&self.readback).bytes();
+        if need > have {
             return Err(CudaRunError::Operands(format!(
-                "a pinned block of {} bytes for compact reads of {need}",
-                self.readback.bytes()
+                "a pinned block of {have} bytes for compact reads of {need}"
             ))
             .into());
         }
@@ -454,7 +546,8 @@ impl TrunkSession {
             ));
         }
         expect_total(parts, self.input_bytes(key)?)?;
-        self.runner.copy_input_from_device(parts, &mut self.input)?;
+        self.runner
+            .copy_input_from_device(parts, &mut held(&self.input))?;
         self.write_suppression(key.batch)?;
         let (graph, bound) = context_of(&self.graphs, key)?;
         graph.launch()?;
@@ -462,10 +555,13 @@ impl TrunkSession {
             unreachable!("checked above")
         };
         Ok(match &self.guard {
-            Some(g) => {
-                bound.read_compact_flagged(&self.runner, &mut self.readback, rows, &g.flags)?
-            }
-            None => bound.read_compact(&self.runner, &mut self.readback, rows)?,
+            Some(g) => bound.read_compact_flagged(
+                &self.runner,
+                &mut held(&self.readback),
+                rows,
+                &g.flags,
+            )?,
+            None => bound.read_compact(&self.runner, &mut held(&self.readback), rows)?,
         })
     }
 
@@ -495,13 +591,14 @@ impl TrunkSession {
     }
 
     fn run_best_unsettled(
-        &mut self,
+        &self,
         key: ContextKey,
         parts: &[DeviceSource],
         columns: usize,
     ) -> Result<BestRead, TrunkSessionError> {
         expect_total(parts, self.input_bytes(key)?)?;
-        self.runner.copy_input_from_device(parts, &mut self.input)?;
+        self.runner
+            .copy_input_from_device(parts, &mut held(&self.input))?;
         let (graph, bound) = context_of(&self.graphs, key)?;
         graph.launch()?;
         if let Some(g) = &self.guard {
@@ -521,7 +618,7 @@ impl TrunkSession {
         &self.layout
     }
 
-    /// The bytes of the session's one arena allocation.
+    /// The bytes of the arena the session runs in: its own allocation, or the shared one.
     #[must_use]
     pub fn arena_bytes(&self) -> usize {
         self.arena.bytes()
@@ -559,7 +656,7 @@ impl TrunkSession {
                 input.len()
             )));
         }
-        self.runner.upload_input(input, &mut self.input)?;
+        self.runner.upload_input(input, &mut held(&self.input))?;
         self.replay(key)
     }
 
@@ -595,7 +692,8 @@ impl TrunkSession {
         parts: &[DeviceSource],
     ) -> Result<TrunkRead, TrunkSessionError> {
         expect_total(parts, self.input_bytes(key)?)?;
-        self.runner.copy_input_from_device(parts, &mut self.input)?;
+        self.runner
+            .copy_input_from_device(parts, &mut held(&self.input))?;
         self.replay(key)
     }
 
@@ -605,13 +703,55 @@ impl TrunkSession {
         graph.launch()?;
         // The guard's flags come down with the rows in one pinned copy and one wait.
         let read = match &self.guard {
-            Some(g) => bound.read_flagged(&self.runner, &mut self.readback, &g.flags)?,
-            None => bound.read(&self.runner, &mut self.readback)?,
+            Some(g) => bound.read_flagged(&self.runner, &mut held(&self.readback), &g.flags)?,
+            None => bound.read(&self.runner, &mut held(&self.readback))?,
         };
         Ok(TrunkRead {
             rows: read.rows,
             flagged: read.flagged,
         })
+    }
+}
+
+/// The arena and the input of a session: the shared ones, when they are on the session's stream,
+/// else new ones of the layout's size.
+fn device_buffers(
+    shared: Option<&TrunkBuffers>,
+    runner: &Runner,
+    layout: &TrunkLayout,
+) -> Result<(DeviceArena, Arc<Mutex<DeviceInput>>), TrunkSessionError> {
+    match shared {
+        Some(shared) if !Arc::ptr_eq(&shared.stream, runner.stream()) => {
+            Err(TrunkSessionError::Operands(
+                "shared buffers made on another stream than this session's runtime".to_owned(),
+            ))
+        }
+        Some(shared) => Ok((shared.arena.clone(), Arc::clone(&shared.input))),
+        None => Ok((
+            runner.alloc_arena(layout.arena_bytes())?,
+            Arc::new(Mutex::new(runner.alloc_input(layout.input_bytes())?)),
+        )),
+    }
+}
+
+/// The read-back block of a session that reads `read` bytes at most: the shared one when it holds
+/// them, else a new one reporting to the load's sink.
+fn readback_for(
+    shared: Option<&TrunkBuffers>,
+    runner: &Runner,
+    layout: &TrunkLayout,
+    (read, sink): (usize, Arc<dyn TransferSink>),
+) -> Result<Arc<Mutex<Readback>>, TrunkSessionError> {
+    match shared {
+        Some(shared) => {
+            shared.sizes().check_holds(SharedSizes::of(layout, read))?;
+            Ok(Arc::clone(&shared.readback))
+        }
+        None => Ok(Arc::new(Mutex::new(Readback::new(
+            runner.stream(),
+            read,
+            sink,
+        )?))),
     }
 }
 
