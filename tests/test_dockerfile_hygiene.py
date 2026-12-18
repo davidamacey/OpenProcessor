@@ -1162,6 +1162,26 @@ def test_a_cargo_build_never_mounts_a_shared_target_cache() -> None:
     assert not bad, f'cargo target cache missing, unscoped or not sharing=locked in {bad}'
 
 
+_FRESH_SOURCES = 'find /repo -path /repo/engine/target -prune -o -type f -exec touch {} +'
+
+
+def test_a_cargo_build_on_a_cached_target_first_makes_the_sources_newer_than_any_artifact() -> None:
+    # The scope keeps checkouts apart, not two commits of one line: `git archive` (the release script)
+    # gives every file the commit time, so a later build of a commit older than the last build's run
+    # had sources older than the cached artifacts and cargo (mtime freshness, checksum freshness is
+    # nightly-only on 1.100) shipped the previous binary. Touching every input under /repo, the target
+    # mount excepted, in the same RUN makes the workspace crates rebuild; registry crates stay cached.
+    runs = _cargo_build_runs()
+    assert runs, 'no cargo build found: the check would pass vacuously'
+    bad = [
+        rel
+        for rel, rest in runs
+        if _FRESH_SOURCES not in rest.split('cargo build')[0]
+        or '/repo/engine/target' not in rest.split('cargo build')[0]
+    ]
+    assert not bad, f'cargo build reuses a target cache without touching the sources first in {bad}'
+
+
 def test_a_scoped_cargo_cache_has_its_scope_arg_declared_with_a_default() -> None:
     for rel in {rel for rel, _ in _cargo_build_runs()}:
         args = [rest for kind, rest in _instructions(rel) if kind == 'ARG']
