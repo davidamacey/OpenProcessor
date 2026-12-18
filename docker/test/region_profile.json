@@ -1,5 +1,5 @@
 {
-  "_comment": "Region profile for the live harness: a text-bearing region, so the text routes are enabled. Nothing here is ever called (no detector, no OCR model is loaded in the harness).",
+  "_comment": "Region profile for the live harness: a text-bearing region, so the text routes are enabled. The candidates come from the harness's stand-in segmenter (fake-segmenter, OP_SEGMENTER_URL); no detector and no OCR model is loaded in the harness.",
   "name": "label_text",
   "detector_model": "",
   "segmenter_name": "sam3",

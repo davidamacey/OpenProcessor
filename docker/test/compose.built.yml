@@ -248,3 +248,7 @@ services:
   fake-vlm:
     image: op-local/openprocessor-fake-vlm:${OP_TEST_IMAGE_TAG:?set OP_TEST_IMAGE_TAG}
     build: !reset null
+
+  fake-segmenter:
+    image: op-local/openprocessor-fake-segmenter:${OP_TEST_IMAGE_TAG:?set OP_TEST_IMAGE_TAG}
+    build: !reset null
