@@ -7,6 +7,9 @@ from __future__ import annotations
 
 import io
 import math
+import os
+import subprocess
+import sys
 from functools import cache
 from itertools import groupby
 from typing import TYPE_CHECKING, Any
@@ -14,7 +17,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from . import families as fam, runner
-from .test_stacks import families_in_scope
+from .test_stacks import NOTHING_IN_SCOPE, NOTHING_IN_SCOPE_EXIT, families_in_scope, run_cli
 
 
 if TYPE_CHECKING:
@@ -61,3 +64,41 @@ def test_a_read_only_run_leaves_out_the_family_that_only_has_posts() -> None:
     read_only = families_in_scope('get,head,options')
     assert 'core_inference' not in read_only
     assert 'core_health' in read_only
+
+
+def _stack_run_ids(methods: str | None) -> list[str]:
+    """The ids `pytest --collect-only` lists for the stack run, with `OP_DIFF_METHODS` set to `methods` or unset."""
+    env = {k: v for k, v in os.environ.items() if k != 'OP_DIFF_METHODS'}
+    if methods:
+        env['OP_DIFF_METHODS'] = methods
+    # the command line of scripts/dev/gate_collect_ids.sh
+    collect = ['--collect-only', '-q', '-p', 'no:cacheprovider', '-o', 'addopts=']
+    select = ['tests/differential/test_stacks.py', '-m', 'differential']
+    done = subprocess.run(
+        [sys.executable, '-m', 'pytest', *collect, *select],
+        cwd=fam.REPO_ROOT,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    return sorted(line for line in done.stdout.splitlines() if '::' in line)
+
+
+def test_the_stack_run_has_the_same_ids_whatever_methods_it_sends() -> None:
+    """The round lists the ids of a tier without the tier's environment and the verdict compares that list with the
+    ids that ran: a family that is in the list only when `OP_DIFF_METHODS` is unset is a test that "never ran"."""
+    every = _stack_run_ids(None)
+    assert len(every) == len(fam.load_families())
+    assert _stack_run_ids('GET') == every
+
+
+def test_the_runner_refuses_a_family_with_no_operation_of_the_methods_before_it_sends() -> None:
+    """What the stack run expects of such a family; the address answers nothing, so a request would be an error."""
+    (post_only,) = set(families_in_scope(None)) - set(families_in_scope('GET'))
+    nowhere = 'http://127.0.0.1:9'
+    done = run_cli(
+        '--reference', nowhere, '--candidate', nowhere, '--families', post_only, '--methods', 'GET'
+    )
+    assert done.returncode == NOTHING_IN_SCOPE_EXIT, done.stdout + done.stderr
+    assert NOTHING_IN_SCOPE in done.stderr

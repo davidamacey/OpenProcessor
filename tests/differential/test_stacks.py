@@ -6,8 +6,9 @@ stack are ``test_operation_cases.py``, offline.
 * ``test_family_answers_the_same`` sends one family's cases to ``OP_DIFF_REFERENCE_URL`` and
   ``OP_DIFF_CANDIDATE_URL`` and fails on any difference. A missing URL fails the test, it does not skip it.
   ``OP_DIFF_SEED``, ``OP_DIFF_MAX_EXAMPLES``, ``OP_DIFF_METHODS`` and ``OP_DIFF_CHECK_SCHEMA`` (``1``) are
-  passed on; a family with no operation of the chosen methods is left out of the run (a read-only run
-  has nothing to send to a family of POST operations only); the JSON-lines results go to ``OP_DIFF_OUT_DIR`` (default: the test's temporary directory).
+  passed on; for a family with no operation of the chosen methods (a read-only run has nothing to send to
+  a family of POST operations only) the runner must say so and send nothing: every family is a test whatever the methods,
+  so the ids a round lists without the run's environment are the ids that run; the JSON-lines results go to ``OP_DIFF_OUT_DIR`` (default: the test's temporary directory).
 
 Each run is the command line in a fresh interpreter, not an in-process call: Hypothesis draws from the
 literals of the local modules a process has loaded, and a pytest process has loaded many.
@@ -28,6 +29,9 @@ from . import families as fam
 pytestmark = pytest.mark.differential
 
 REPO = fam.REPO_ROOT
+# What the runner answers, before it sends anything, for a family with no operation of the chosen methods.
+NOTHING_IN_SCOPE = 'nothing is in scope'
+NOTHING_IN_SCOPE_EXIT = 2
 
 
 def run_cli(*args: str) -> subprocess.CompletedProcess[str]:
@@ -49,7 +53,7 @@ def families_in_scope(methods: str | None) -> list[str]:
     )
 
 
-@pytest.mark.parametrize('family', families_in_scope(os.environ.get('OP_DIFF_METHODS')))
+@pytest.mark.parametrize('family', families_in_scope(None))
 def test_family_answers_the_same(family: str, tmp_path: Path) -> None:
     reference, candidate = (
         os.environ.get('OP_DIFF_REFERENCE_URL'),
@@ -67,4 +71,8 @@ def test_family_answers_the_same(family: str, tmp_path: Path) -> None:
     if os.environ.get('OP_DIFF_CHECK_SCHEMA') == '1':
         args.append('--check-schema')
     done = run_cli('--reference', reference, '--candidate', candidate, *args)
-    assert done.returncode == 0, done.stdout + done.stderr
+    if family in families_in_scope(os.environ.get('OP_DIFF_METHODS')):
+        assert done.returncode == 0, done.stdout + done.stderr
+    else:
+        assert done.returncode == NOTHING_IN_SCOPE_EXIT, done.stdout + done.stderr
+        assert NOTHING_IN_SCOPE in done.stderr
