@@ -262,7 +262,9 @@ def test_engine_image_builds_the_gpu_runtime_and_carries_cublas() -> None:
     """
     dockerfile = (ROOT / 'docker' / 'frame-engine' / 'Dockerfile').read_text(encoding='utf-8')
     build = next(
-        line for line in dockerfile.splitlines() if line.strip().startswith('cargo build --release')
+        line
+        for line in dockerfile.splitlines()
+        if line.strip().removeprefix('&& ').startswith('cargo build --release')
     )
     assert '-p frame_engine --features kernels' in build
     features = tomllib.loads(

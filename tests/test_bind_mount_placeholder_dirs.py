@@ -25,8 +25,11 @@ touches that directory, so it can never be blocked by its ownership.
 
 from __future__ import annotations
 
+import os
 import re
+import shutil
 import subprocess
+import tempfile
 from pathlib import Path
 
 
@@ -35,13 +38,22 @@ MAKEFILE = (REPO_ROOT / 'Makefile').read_text()
 
 
 def _git_check_ignore(path: str) -> bool:
-    """True if `path` is gitignored (exit 0), False if not (exit 1)."""
-    result = subprocess.run(
-        ['git', 'check-ignore', '--quiet', path],
-        check=False,
-        cwd=REPO_ROOT,
-        timeout=10,
-    )
+    """True if the repo's .gitignore ignores `path`.
+
+    Asked of a scratch repo that holds only the .gitignore: a checkout that
+    links ./test_images or ./secrets to a shared folder makes git refuse any
+    path beyond the link, which says nothing about the ignore rules.
+    """
+    with tempfile.TemporaryDirectory() as scratch:
+        shutil.copy(REPO_ROOT / '.gitignore', Path(scratch) / '.gitignore')
+        subprocess.run(['git', 'init', '--quiet', scratch], check=True, timeout=10)
+        result = subprocess.run(
+            ['git', 'check-ignore', '--quiet', path],
+            check=False,
+            cwd=scratch,
+            timeout=10,
+            env={k: v for k, v in os.environ.items() if not k.startswith('GIT_')},
+        )
     return result.returncode == 0
 
 
