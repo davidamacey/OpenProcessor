@@ -864,3 +864,36 @@ def test_every_step_that_runs_the_0_7_0_release_drops_the_rounds_secrets_folder(
     assert lines
     for line in lines:
         assert '-u OP_SECRETS_DIR' in line, line
+
+
+def _flag(line: str, name: str) -> str:
+    words = line.replace('\\', '').split()
+    return words[words.index(name) + 1]
+
+
+def test_the_fresh_install_has_the_workspace_tiers_its_tiers_use(full_plan: str) -> None:
+    """RR4: a library-only install refuses a workspace (409 project_tiers_off), so the acceptance run, the
+    label-and-train walk and the workspace screens failed. The tiers are on from the install; the wheel example's
+    second installer run adds the segmenter and drops none of them (INSTALLATION.md "Library, projects, or both")."""
+    install = next(ln for ln in plan_lines(full_plan, 'installs-fresh') if '] install:' in ln)
+    tiers = set(_flag(install, '--tiers').split(','))
+    assert {'core', 'cropwright', 'curation', 'vlm', 'trainer'} <= tiers
+    widen = next(ln for ln in plan_lines(full_plan, 'example-wheel') if '] add-tiers:' in ln)
+    assert set(_flag(widen, '--tiers').split(',')) == tiers | {'segmenter'}
+
+
+def test_every_service_of_the_fresh_install_and_its_training_sit_on_its_card(
+    full_plan: str,
+) -> None:
+    """Plan 21: GPU 2 is the installs' card. A --gpu-plan naming the engine alone lets the installer place the VLM
+    and the trainer elsewhere, and the acceptance run trains on GPU 0 unless told otherwise."""
+    for tier, label in (
+        ('installs-fresh', 'install'),
+        ('install-trt', 'reinstall'),
+        ('example-wheel', 'add-tiers'),
+    ):
+        line = next(ln for ln in plan_lines(full_plan, tier) if f'] {label}:' in ln)
+        plan = dict(kv.split('=') for kv in _flag(line, '--gpu-plan').split(','))
+        assert plan == {'engine': '2', 'segmenter': '2', 'vlm': '2', 'trainer': '2'}, tier
+    acceptance = next(ln for ln in plan_lines(full_plan, 'acceptance') if '] acceptance:' in ln)
+    assert _flag(acceptance, '--train-gpu') == '2'

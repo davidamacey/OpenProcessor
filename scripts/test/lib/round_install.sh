@@ -19,6 +19,12 @@ INST_DIR() { printf '%s/inst/%s' "$OUT" "$1"; }
 # (setup-openprocessor.sh --help; the installer places the services itself without it).
 V070_GPU=0
 INST_GPU=2
+# The fresh install holds the library and the projects side (INSTALLATION.md "Library, projects, or both"): the acceptance
+# run, the label-and-train walk (fe-ui-acceptance) and the workspace screens of fe-live need a workspace, a VLM and the
+# trainer, and a library-only install refuses a workspace (409 project_tiers_off). The example-wheel tier's second
+# installer run then adds the segmenter to an install that holds data. Every service of the install sits on its card.
+INST_TIERS=core,cropwright,render,curation,vlm,trainer
+INST_GPU_PLAN="engine=$INST_GPU,segmenter=$INST_GPU,vlm=$INST_GPU,trainer=$INST_GPU"
 
 # The installs run the round's own images, which carry the namespace op-local: in tag mode the installer asks for
 # OP_IMAGE_REPO/<image>:<tag> and OP_IMAGE_REPO defaults to the published namespace (setup-openprocessor.sh, apply_image_pins).
@@ -83,8 +89,8 @@ _setup_fresh() {
         return 0
     fi
     stepn install 5400 env "OP_IMAGE_REPO=$LOCAL_REPO" "$OUT/release/setup-openprocessor.sh" --unattended --dir "$(INST_DIR fresh)" \
-        --project op-r3-inst --port-base "$INST_BASE" --executor rust --layout home --footprint small --gpu-plan "engine=$INST_GPU" \
-        --release-dir "$OUT/release" --version "v$(< "$ROOT/VERSION")" --image-tag "$ROUND_IMAGE_TAG"
+        --project op-r3-inst --port-base "$INST_BASE" --executor rust --layout home --footprint small --tiers "$INST_TIERS" \
+        --gpu-plan "$INST_GPU_PLAN" --release-dir "$OUT/release" --version "v$(< "$ROOT/VERSION")" --image-tag "$ROUND_IMAGE_TAG"
 }
 
 # The owner key of an install, made through its own CLI (`openprocessor user setup-link`) and routes: the files are in
@@ -135,7 +141,7 @@ tier_acceptance() {
     mapfile -t flags < <(_acceptance_flags)
     step_sh acceptance 14400 "$(with_key op-r3-inst scripts/release/acceptance_run.sh --strict --no-installer-phases --base-url "$(inst_url)" \
         --project-name op-r3-inst --install-dir "$(INST_DIR fresh)" --models-dir "$(INST_DIR fresh)/models" --project acc-r3 \
-        --images-dir data/samples/coco_va --layout home "${flags[@]}" --report "$OUT/acceptance.json")"
+        --images-dir data/samples/coco_va --layout home --train-gpu "$INST_GPU" "${flags[@]}" --report "$OUT/acceptance.json")"
     _acceptance_junit "$OUT/acceptance.json" "$ACCEPTANCE_OMIT_FRESH"
 }
 
@@ -161,15 +167,16 @@ _acceptance_junit() {
 # The installer again on the fresh install with the TensorRT executor (engines built on the card), then health.
 tier_install_trt() {
     stepn reinstall 14400 env "OP_IMAGE_REPO=$LOCAL_REPO" "$OUT/release/setup-openprocessor.sh" --unattended --dir "$(INST_DIR fresh)" \
-        --project op-r3-inst --port-base "$INST_BASE" --executor tensorrt --gpu-plan "engine=$INST_GPU" \
+        --project op-r3-inst --port-base "$INST_BASE" --executor tensorrt --gpu-plan "$INST_GPU_PLAN" \
         --release-dir "$OUT/release" --version "v$(< "$ROOT/VERSION")" --image-tag "$ROUND_IMAGE_TAG"
     stepn health 900 curl -fsS --max-time 60 --retry 10 --retry-delay 30 --retry-connrefused "$(inst_url)/ready"
     junit_steps
 }
 
-# The wheel example (scripts/examples/wheel_example_live.py) on the fresh install. The install is made with the small footprint
-# and no --tiers (core,cropwright), so the first step is a second installer run that adds the tiers the example needs (a second
-# run keeps the data, INSTALLATION.md "Library, projects, or both") and mounts the COCO folder at /data/source. The segmenter's
+# The wheel example (scripts/examples/wheel_example_live.py) on the fresh install. The install has the tiers of INST_TIERS, so
+# the first step is a second installer run that adds the segmenter the example needs to an install that holds the acceptance
+# run's data (a second run keeps the data, INSTALLATION.md "Library, projects, or both") and mounts the COCO folder at
+# /data/source. The segmenter's
 # HuggingFace token reaches the installer as HF_TOKEN_FILE; this file never reads it. The evaluator (bake-off) is on demand.
 tier_example_wheel() {
     local coco token script
@@ -177,7 +184,7 @@ tier_example_wheel() {
     token=$(input_value OP_EXAMPLE_HF_TOKEN_FILE)
     stepn add-tiers 14400 env "OP_IMAGE_REPO=$LOCAL_REPO" "HF_TOKEN_FILE=$token" "$OUT/release/setup-openprocessor.sh" --unattended \
         --dir "$(INST_DIR fresh)" --project op-r3-inst --port-base "$INST_BASE" --executor rust --layout home --footprint small \
-        --tiers core,cropwright,render,curation,segmenter,trainer --source-root "$coco" --gpu-plan "engine=$INST_GPU" \
+        --tiers "$INST_TIERS,segmenter" --source-root "$coco" --gpu-plan "$INST_GPU_PLAN" \
         --release-dir "$OUT/release" --version "v$(< "$ROOT/VERSION")" --image-tag "$ROUND_IMAGE_TAG"
     stepn health 900 curl -fsS --max-time 60 --retry 10 --retry-delay 20 --retry-connrefused "$(inst_url)/ready"
     stepn evaluator 900 "$(INST_DIR fresh)/openprocessor" curation up curation-evaluator
