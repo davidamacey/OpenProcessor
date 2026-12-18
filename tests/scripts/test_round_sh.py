@@ -1212,3 +1212,36 @@ def test_the_passkey_tier_takes_its_junit_file_from_the_one_the_kit_writes(full_
     assert f' cp {work}/passkeys_junit.xml ' in copy
     assert copy.rstrip().endswith('/fe-passkeys.xml')
     assert lines.index(copy) > lines.index(kit)
+
+
+def _link_shared(root: Path, main: Path) -> subprocess.CompletedProcess[str]:
+    """`pf_link_shared` of a checkout at `root` whose main checkout is `main`, with every tier selected."""
+    script = (
+        f'source {SCRIPTS}/lib/round_preflight.sh; pf_tier_selected_any() {{ return 0; }}; '
+        'pf_link_shared; echo "fails=$PREFLIGHT_FAILS"'
+    )
+    env = {**os.environ, 'ROOT': str(root), 'MAIN_ROOT': str(main), 'PY': '/bin/true'}
+    return subprocess.run(
+        ['bash', '-c', script], env=env, capture_output=True, text=True, check=True
+    )
+
+
+def test_the_writes_tier_gets_the_public_sample_photo_of_the_main_checkout(tmp_path: Path) -> None:
+    """frontend/e2e/live/test_writes.py uploads test_images/coco/000000001584.jpg, which is git-ignored (COCO photos
+    are never committed): a worktree links the folder like the other shared inputs, and a host without it is told
+    the documented command before any install starts, not by four failed tests hours later."""
+    root, main = tmp_path / 'wt', tmp_path / 'main'
+    shared = ('frontend/node_modules', 'frontend/e2e/.venv', 'docs-site/node_modules')
+    for rel in (*shared, 'data/samples/coco_va'):
+        (main / rel).mkdir(parents=True)
+    root.mkdir()
+    done = _link_shared(root, main)
+    assert done.stdout.strip() == 'fails=1', done.stderr
+    assert 'test_images/coco is missing' in done.stderr
+    assert 'make download-test-images' in done.stderr
+    (main / 'test_images' / 'coco').mkdir(parents=True)
+    (main / 'test_images' / 'coco' / '000000001584.jpg').write_bytes(b'jpeg')
+    done = _link_shared(root, main)
+    assert done.stdout.strip() == 'fails=0', done.stderr
+    assert (root / 'test_images' / 'coco' / '000000001584.jpg').read_bytes() == b'jpeg'
+    assert (root / 'test_images' / 'coco').is_symlink()
