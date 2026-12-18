@@ -126,8 +126,10 @@ _gpu_stack_down() { _stack_down op-r3-gpu 14780 compose.real-engine.yml; }
 _gpu_stack_key() { _stack_owner_key op-r3-gpu 14780 compose.real-engine.yml; }
 
 # The real engine of the stack answers on gRPC inside the harness network, its port is not published
-# (docker/test/README.md, "GPU tier"): the address is the container's own, read when the step runs.
-_gpu_engine_addr='addr=$(docker inspect -f '"'"'{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}'"'"' $(docker ps -q --filter label=com.docker.compose.project=op-r3-gpu --filter label=com.docker.compose.service=frame-engine | head -1)):50051; [[ $addr != :* ]] || { echo "no frame-engine container in op-r3-gpu" >&2; exit 1; }'
+# (docker/test/README.md, "GPU tier"): the address is the container's own, read when the step runs, and the port is
+# the one the stack's API calls it on (OP_FRAME_ENGINE_URL of the api service, docker/test/compose.yml), never a
+# number of its own: a hard-coded 50051 left every tests/gpu test unable to connect (round RR4, 17 Dec 2026).
+_gpu_engine_addr='ids() { docker ps -q --filter label=com.docker.compose.project=op-r3-gpu --filter label=com.docker.compose.service=$1 | head -1; }; ip=$(docker inspect -f '"'"'{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}'"'"' $(ids frame-engine)); port=$(docker inspect -f '"'"'{{range .Config.Env}}{{println .}}{{end}}'"'"' $(ids api) | sed -n '"'"'s/^OP_FRAME_ENGINE_URL=.*:\([0-9][0-9]*\)$/\1/p'"'"'); [[ -n $ip && -n $port ]] || { echo "no frame-engine address in op-r3-gpu (ip=$ip port=$port)" >&2; exit 1; }; addr=$ip:$port'
 
 # tests/gpu drives the engine over gRPC and the core routes of the stack's API (OP_API, the owner key of the stack).
 tier_py_gpu() {

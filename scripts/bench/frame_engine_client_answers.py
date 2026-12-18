@@ -36,6 +36,27 @@ def _paths(list_path: Path) -> list[Path]:
     return [Path(line) for line in lines if line and not line.startswith('#')]
 
 
+PLAN_STAGES = ('detect', 'embed_frame', 'embed_crops')
+"""The workspace stages the plan runs: detect, the frame vector and a vector for every box."""
+
+
+def engine_service(profile: Any) -> Any:
+    """What ``ingest_engine_plan`` reads of an ingest service: the profile, the default policy and the
+    recipe of a workspace that runs :data:`PLAN_STAGES` with the PE encoders."""
+    from src.domain.processing_choice import resolve_choice
+    from src.services.curation.ingest_policy import IngestPolicy
+    from src.services.curation.ingest_recipe import curation_recipe
+
+    choice = resolve_choice('workspace', stages=PLAN_STAGES, allowed=frozenset())
+    return SimpleNamespace(
+        profile=profile,
+        policy=IngestPolicy(),
+        later_profiles=(),
+        suppression={},
+        recipe=curation_recipe(None, choice),
+    )
+
+
 def summarise(answer: Any, engine_out: Any) -> dict[str, Any]:
     """What the Python client read (an ``EngineAnswer``) as the fields the Rust parser is held to:
     the status, the route, the branch states, and each output's datatype, shape and bytes."""
@@ -66,7 +87,6 @@ async def run(args: argparse.Namespace) -> int:
     from src.config import DetectionProfile
     from src.domain import frame_engine_outputs as engine_out
     from src.services.curation import ingest_gpu_decode
-    from src.services.curation.ingest_policy import IngestPolicy
 
     profile = DetectionProfile(
         name='sweep',
@@ -74,11 +94,7 @@ async def run(args: argparse.Namespace) -> int:
         input_size=args.input_size,
         letterbox_fill=(args.fill,) * 3,
     )
-    # the plan builder reads only the profile and the policy of the service
-    service: Any = SimpleNamespace(
-        profile=profile, policy=IngestPolicy(), later_profiles=(), suppression={}
-    )
-    plan = ingest_gpu_decode.ingest_engine_plan(service)
+    plan = ingest_gpu_decode.ingest_engine_plan(engine_service(profile))
     pool = await frame_engine.open_pool(pool_size=1, max_concurrent=1)
     failed = 0
     with args.out.open('w', encoding='utf-8') as out:

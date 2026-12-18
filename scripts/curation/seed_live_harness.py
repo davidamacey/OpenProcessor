@@ -44,7 +44,7 @@ import sys
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Final
 
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -690,12 +690,20 @@ async def _serve_partition(docs: list[dict[str, Any]]) -> int:
     return sum(1 for m in members if m.cluster_uid is not None)
 
 
-def empty_folder(folder: Path) -> None:
-    """Delete what is inside ``folder`` and keep the folder: the front and the frame engine
-    bind-mount these, and Docker re-creates a missing host folder as root."""
+KEPT_STATE: Final = frozenset({'maintenance'})
+"""What a wipe leaves in the state folder: the install's maintenance folder (``src/domain/maintenance.py``),
+mounted read-only into the front and the migrator. Without it every process reads a broken mount and the
+API refuses every request (503 ``maintenance_unreadable``); a missing file in it is ``off``."""
+
+
+def empty_folder(folder: Path, keep: frozenset[str] = frozenset()) -> None:
+    """Delete what is inside ``folder`` but the entries named in ``keep``, and keep the folder: the
+    front and the frame engine bind-mount these, and Docker re-creates a missing host folder as root."""
     if not folder.is_dir():
         return
     for child in folder.iterdir():
+        if child.name in keep:
+            continue
         if child.is_dir() and not child.is_symlink():
             shutil.rmtree(child)
         else:
@@ -709,8 +717,8 @@ async def _seed(args: argparse.Namespace) -> int:
         await require_harness_database(session)
     await require_store_matches_database(Path(args.data_root) / 'store' / 'projects')
     if args.wipe:
-        for sub in ('projects', 'state'):
-            empty_folder(Path(args.data_root) / sub)
+        empty_folder(Path(args.data_root) / 'projects')
+        empty_folder(Path(args.data_root) / 'state', keep=KEPT_STATE)
         jobs_dir = Path(args.data_root) / 'jobs'
         if jobs_dir.is_dir():
             for stale_job in jobs_dir.iterdir():
