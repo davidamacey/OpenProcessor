@@ -53,10 +53,12 @@ def _write_jpeg(path: Path, tags: dict[str, Any] | None) -> None:
             et.set_tags(str(path), tags, params=['-overwrite_original', '-n'])
 
 
-def _wait_job(
-    project: IngestProject, api: Any, job_id: str, timeout: float = 120.0
-) -> dict[str, Any]:
-    return wait_job(api, job_id, timeout=timeout, prefix=project.prefix)
+def _purged(project: IngestProject, api: Any, job_id: str) -> None:
+    """The purge job ran to ``completed``; a failure shows the job as served (its ``error``) and its row."""
+    job = wait_job(api, job_id, timeout=120.0, prefix=project.prefix)
+    if job['status'] != 'completed':
+        row = psql(f"SELECT row_to_json(j) FROM jobs j WHERE j.id = '{job_id}'::uuid")
+        pytest.fail(f'the location purge ended {job["status"]!r}\njob: {job}\nrow: {row}')
 
 
 def _capture(project: IngestProject, image_id: str) -> dict[str, Any]:
@@ -209,7 +211,7 @@ def test_store_coarse_rounds_the_stored_point(api: Any, capture_project: dict[st
     project = capture_project['project']
     purge = _set_policy(api, project.prefix, 'store_coarse')['purge_job_id']
     assert purge, 'a stricter policy starts the purge'
-    assert _wait_job(project, api, purge)['status'] == 'completed'
+    _purged(project, api, purge)
 
     block = _capture(project, capture_project['ids']['gps'])
     assert block['location_precision'] == 'coarse'
@@ -230,7 +232,7 @@ def test_drop_removes_the_point_everywhere(api: Any, capture_project: dict[str, 
     project = capture_project['project']
     purge = _set_policy(api, project.prefix, 'drop')['purge_job_id']
     assert purge
-    assert _wait_job(project, api, purge)['status'] == 'completed'
+    _purged(project, api, purge)
 
     block = _capture(project, capture_project['ids']['gps'])
     assert block['lat'] is None
