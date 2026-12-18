@@ -102772,7 +102772,7 @@
     },
     "/curation/events": {
       "get": {
-        "description": "SSE stream of global events only (``project: null``): project\nlifecycle (``project.*``) and ``combine.*`` (``GLOBAL_EVENT_PREFIXES``), only those about\nthe projects the signed-in person owns, and the deployment-wide ``vlm.*``. The stream ends\nwhen the person's session or key stops standing.\nA ``combine.*`` event names the project it builds in ``target``. No\nproject's own events are ever delivered here; a project's config\nchanges (``config.changed``) ride that project's own stream. Frames carry\n``id`` and resume through ``Last-Event-ID`` like the project stream.",
+        "description": "SSE stream of global events only (``project: null``): project\nlifecycle (``project.*``) and ``combine.*`` (``GLOBAL_EVENT_PREFIXES``), only those about\nthe projects the signed-in person owns, the deployment-wide ``vlm.*``, and for an\nadministrator the ``job.state`` and ``job.progress`` of the jobs that belong to no project\n(the ones ``GET /jobs`` lists). The stream ends when the person's session or key stops\nstanding.\nA ``combine.*`` event names the project it builds in ``target``. No\nproject's own events are ever delivered here; a project's config\nchanges (``config.changed``) ride that project's own stream. Frames carry\n``id`` and resume through ``Last-Event-ID`` like the project stream.",
         "operationId": "global_events_curation_events_get",
         "parameters": [
           {

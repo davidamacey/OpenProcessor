@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Any
 
 from src.services.events.cursor import START, Cursor, InvalidCursorError
 from src.services.events.listener import Overflow, Subscription, get_listener
-from src.services.events.publish import DEPLOYMENT_WIDE_PREFIXES, OWNER_FIELD
+from src.services.events.publish import DEPLOYMENT_JOB_PREFIX, DEPLOYMENT_WIDE_PREFIXES, OWNER_FIELD
 
 
 if TYPE_CHECKING:
@@ -51,8 +51,11 @@ def wire_event(slug: str | None, row: EventRow) -> dict[str, Any]:
     }
 
 
-def _owned_by(row: EventRow, person: int) -> bool:
-    """A global event is for a person when it is about a project they own, or about the deployment."""
+def _owned_by(row: EventRow, person: int, *, admin: bool = False) -> bool:
+    """A global event is for a person when it is about a project they own, or about the deployment; the
+    events of a deployment-level job are for an administrator (``GET /jobs`` is theirs)."""
+    if admin and row.type.startswith(DEPLOYMENT_JOB_PREFIX):
+        return True
     return row.type.startswith(DEPLOYMENT_WIDE_PREFIXES) or row.payload.get(OWNER_FIELD) == person
 
 
@@ -73,8 +76,10 @@ def _frame(
     topic: str | None,
     class_id: int | None,
     person: int | None = None,
+    *,
+    admin: bool = False,
 ) -> Frame | None:
-    if person is not None and not _owned_by(row, person):
+    if person is not None and not _owned_by(row, person, admin=admin):
         return None
     data = wire_event(sub.slug, row)
     if not _wanted(data, topic, class_id):
@@ -111,13 +116,14 @@ async def event_stream(
     topic: str | None = None,
     class_id: int | None = None,
     person: int | None = None,
+    admin: bool = False,
     guard: StreamGuard | None = None,
 ) -> AsyncIterator[Frame]:
     """Replay from ``last_event_id`` up to the cursor the subscription joined at, then go live.
 
     ``person`` is the viewer of the global stream: only the events about their projects (and the
-    deployment-wide ones) are framed; ``None`` frames every event, as a project stream does (its
-    project was checked when it opened). ``guard`` is asked at most every heartbeat whether the credential
+    deployment-wide ones; with ``admin`` also the events of the jobs of no project) are framed;
+    ``None`` frames every event, as a project stream does (its project was checked when it opened). ``guard`` is asked at most every heartbeat whether the credential
     still stands; the stream ends when it does not (finding F12)."""
     listener = get_listener()
     position = sub.start
@@ -140,7 +146,9 @@ async def event_stream(
                     break
                 for row in rows:
                     resume = Cursor(row.xid, row.id)
-                    if (frame := _frame(sub, row, topic, class_id, person)) is not None:
+                    if (
+                        frame := _frame(sub, row, topic, class_id, person, admin=admin)
+                    ) is not None:
                         yield frame
             position = max(resume, sub.start)
     while True:
@@ -154,5 +162,5 @@ async def event_stream(
             return
         if Cursor(item.xid, item.id) <= position:
             continue
-        if (frame := _frame(sub, item, topic, class_id, person)) is not None:
+        if (frame := _frame(sub, item, topic, class_id, person, admin=admin)) is not None:
             yield frame

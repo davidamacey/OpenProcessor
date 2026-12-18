@@ -426,3 +426,19 @@ async def test_the_dashboard_stream_ends_when_its_credential_goes(
     standing['now'] = False
     with pytest.raises(StopAsyncIteration):
         await asyncio.wait_for(frames.__anext__(), 5)
+
+
+@pytest.mark.asyncio
+async def test_the_events_of_a_job_of_no_project_reach_an_administrator_only() -> None:
+    """A deployment-level job (``op.infra.*``, a project create or delete) writes its ``job.state`` and
+    ``job.progress`` rows to the global stream; ``GET /jobs`` lists those jobs to an administrator, and the
+    stream shows their events to the same person and to nobody else."""
+    rows = [
+        _owned(1, 'job.state', None, job_id='j1', status='queued'),
+        _owned(2, 'job.progress', None, job_id='j1', progress={'done': 1}),
+        _owned(3, 'project.created', OTHER, target='theirs'),
+    ]
+    admin = await _frames(_subscription([*rows, OVERFLOW]), person=PERSON, admin=True)
+    assert [f.event for f in admin] == ['job.state', 'job.progress', 'reconnect']
+    person = await _frames(_subscription([*rows, OVERFLOW]), person=PERSON)
+    assert [f.event for f in person] == ['reconnect']

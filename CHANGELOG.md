@@ -187,6 +187,8 @@ This release moves the GPU work from NVIDIA Triton and TensorRT to a native Rust
 
 ### Fixed
 
+- **An administrator sees the jobs of no project on the global event stream again.** Since a person's global stream carries only their own projects, the `job.state` and `job.progress` events of the deployment-level jobs (the ones `GET /jobs` lists) reached nobody. `GET /curation/events` now sends them to an administrator.
+
 - **`/ready` names a stopped database to a caller that sends a key.** The probes looked up the key first, so with PostgreSQL down a monitor or script that sent its key got an error of the key lookup instead of the readiness body. `/live`, `/ready` and `/metrics` now look at no credential.
 
 - **Text is read in every photo, region and line again on a default install.** The OCR detector and recognizer TensorRT engines were built for a fixed list of input sizes (15 detector sizes, one recognizer width), so text in a region cut, in a photo of an uncommon size or in a line wider than the list was refused (`model_error`). Each network is now one FP32 engine with one range of sizes (detector sides 32 to 1920, recognizer widths 16 to 2048), served on TensorRT under `auto`. An install whose OCR engines are missing or fixed-size runs OCR on the native executor until the install or `./openprocessor models engines` builds them.
