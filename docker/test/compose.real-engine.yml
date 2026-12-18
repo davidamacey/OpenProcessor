@@ -12,9 +12,6 @@
 #
 # Put this file LAST among the harness files that touch these services. It needs the NVIDIA runtime on the host.
 #
-# * `OP_INGEST_SECONDARY_DETECTOR_MODEL` names `seeded_classifier` in compose.yml: a model only the stub engine
-#   serves. The real engine does not know it and every ingest answers 503 `engine_unavailable`, so every service
-#   that carries the setting empties it here (tests/test_harness_compose_real_engine.py proves the list is whole).
 # * Compose merge rules (https://docs.docker.com/reference/compose-file/merge/): `!override` replaces a list or map
 #   outright, a plain key merges.
 # =============================================================================
@@ -40,73 +37,3 @@ services:
             - driver: nvidia
               device_ids: ["${OP_TEST_GPU_ID:-0}"]
               capabilities: [gpu]
-
-  api:
-    environment:
-      OP_INGEST_SECONDARY_DETECTOR_MODEL: ""
-  jobs-worker:
-    environment:
-      OP_INGEST_SECONDARY_DETECTOR_MODEL: ""
-  interactive-worker:
-    environment:
-      OP_INGEST_SECONDARY_DETECTOR_MODEL: ""
-  periodic-worker:
-    environment:
-      OP_INGEST_SECONDARY_DETECTOR_MODEL: ""
-  jobs-beat:
-    environment:
-      OP_INGEST_SECONDARY_DETECTOR_MODEL: ""
-  assist-loop-worker:
-    environment:
-      OP_INGEST_SECONDARY_DETECTOR_MODEL: ""
-  cluster-worker:
-    environment:
-      OP_INGEST_SECONDARY_DETECTOR_MODEL: ""
-  library-worker:
-    environment:
-      OP_INGEST_SECONDARY_DETECTOR_MODEL: ""
-  library-scan-worker:
-    environment:
-      OP_INGEST_SECONDARY_DETECTOR_MODEL: ""
-  phone-ingest-worker:
-    environment:
-      OP_INGEST_SECONDARY_DETECTOR_MODEL: ""
-  backup-worker:
-    environment:
-      OP_INGEST_SECONDARY_DETECTOR_MODEL: ""
-  media-remux-worker:
-    environment:
-      OP_INGEST_SECONDARY_DETECTOR_MODEL: ""
-  media-transcode-worker:
-    environment:
-      OP_INGEST_SECONDARY_DETECTOR_MODEL: ""
-  media-analyse-worker:
-    environment:
-      OP_INGEST_SECONDARY_DETECTOR_MODEL: ""
-  library-render:
-    environment:
-      OP_INGEST_SECONDARY_DETECTOR_MODEL: ""
-  trainer:
-    environment:
-      OP_INGEST_SECONDARY_DETECTOR_MODEL: ""
-  open-vocab-worker:
-    environment:
-      OP_INGEST_SECONDARY_DETECTOR_MODEL: ""
-  autolabel-worker:
-    environment:
-      OP_INGEST_SECONDARY_DETECTOR_MODEL: ""
-  export-worker:
-    environment:
-      OP_INGEST_SECONDARY_DETECTOR_MODEL: ""
-  probe-worker:
-    environment:
-      OP_INGEST_SECONDARY_DETECTOR_MODEL: ""
-  detection-worker:
-    environment:
-      OP_INGEST_SECONDARY_DETECTOR_MODEL: ""
-  eval-worker:
-    environment:
-      OP_INGEST_SECONDARY_DETECTOR_MODEL: ""
-  arbiter-worker:
-    environment:
-      OP_INGEST_SECONDARY_DETECTOR_MODEL: ""

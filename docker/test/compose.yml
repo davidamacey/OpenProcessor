@@ -65,13 +65,9 @@ x-process-env: &process-env
   OP_STORAGE_S3_PUBLIC_ENDPOINT: ${OP_STORAGE_S3_PUBLIC_ENDPOINT:-}
   OP_UPLOAD_DIRECT: ${OP_UPLOAD_DIRECT:-false}
   OP_PHOTO_PATH_URL: http://front:8001
-  # The deployment's secondary classifier. It is what makes `secondary_model` a classifier
-  # class_source (the seeded cls* rows carry it) and what a project WITHOUT an active ingest
-  # profile (`default`) uses, which then takes the host stage (`engine_stage_applies`). A project
-  # with an active ingest profile takes its secondary from the profile, none in the harness's
-  # `harness_detector`, so it takes the engine stage. No secondary model is ever called.
-  OP_INGEST_SECONDARY_DETECTOR_MODEL: seeded_classifier
   # The deployment's primary item proposer (env.template documents this model as the default); the engine's stub serves it.
+  # No secondary detector (OP_INGEST_SECONDARY_DETECTOR_MODEL), as an install: the engine loads every detector of an
+  # ingest, and a name its repository does not hold answers every ingest 503 `engine_unavailable`.
   OP_INGEST_PRIMARY_DETECTOR_MODEL: yolov11_small_trt_end2end
   # A bulk-ingest run in the jobs worker sends its batches to the API over HTTP at this address
   # (as docker-compose.yml sets for the real worker).
