@@ -559,6 +559,35 @@ impl Shim for FakeShim {
         true
     }
 
+    /// An input answers its set shape (its declared one before). An output answers its declared shape
+    /// with a dynamic leading extent (the batch) taken from the first input once every input shape is
+    /// set; any other dynamic extent stays `-1`, the fake knows no network behind it.
+    fn context_tensor_shape(&self, raw: &RawContext, name: &CStr) -> Option<Vec<i64>> {
+        let mut s = self.state();
+        let index = s.context_index(raw)?;
+        let ctx = &s.contexts[index];
+        let name = name.to_str().ok()?;
+        let tensors = &s.engines[ctx.engine].plan.tensors;
+        let tensor = tensors.iter().find(|t| t.name == name)?;
+        if tensor.mode == IoMode::Input {
+            return Some(ctx.shapes.get(name).unwrap_or(&tensor.shape).clone());
+        }
+        let first_input = tensors.iter().find(|t| t.mode == IoMode::Input)?;
+        let all_set = tensors
+            .iter()
+            .filter(|t| t.mode == IoMode::Input)
+            .all(|t| ctx.shapes.contains_key(&t.name));
+        let mut shape = tensor.shape.clone();
+        if let (true, Some(first), Some(batch)) = (
+            all_set,
+            shape.first_mut().filter(|d| **d == -1),
+            ctx.shapes.get(&first_input.name).and_then(|d| d.first()),
+        ) {
+            *first = *batch;
+        }
+        Some(shape)
+    }
+
     fn set_tensor_address(&self, raw: &mut RawContext, name: &CStr, address: u64) -> bool {
         let mut s = self.state();
         let Some(index) = s.context_index(raw) else {

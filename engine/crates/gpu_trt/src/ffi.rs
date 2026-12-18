@@ -133,6 +133,7 @@ unsafe extern "C" {
         name: *const c_char,
         dims: *const OpTrtDims,
     ) -> bool;
+    fn op_trt_context_tensor_shape(context: *const OpTrtContext, name: *const c_char) -> OpTrtDims;
     fn op_trt_context_set_tensor_address(
         context: *mut OpTrtContext,
         name: *const c_char,
@@ -246,6 +247,8 @@ pub trait Shim: Send + Sync + 'static {
     fn set_profile(&self, context: &mut RawContext, profile: i32, stream: u64) -> bool;
     /// `op_trt_context_set_input_shape`; at most [`MAX_DIMS`] extents.
     fn set_input_shape(&self, context: &mut RawContext, name: &CStr, dims: &[i64]) -> bool;
+    /// `op_trt_context_tensor_shape`.
+    fn context_tensor_shape(&self, context: &RawContext, name: &CStr) -> Option<Vec<i64>>;
     /// `op_trt_context_set_tensor_address`.
     fn set_tensor_address(&self, context: &mut RawContext, name: &CStr, address: u64) -> bool;
     /// `op_trt_context_set_device_memory`.
@@ -427,6 +430,11 @@ impl Shim for CShim {
         };
         // SAFETY: impl note; `dims` lives on this frame for the call.
         unsafe { op_trt_context_set_input_shape(context(raw), name.as_ptr(), &raw const dims) }
+    }
+
+    fn context_tensor_shape(&self, raw: &RawContext, name: &CStr) -> Option<Vec<i64>> {
+        // SAFETY: impl note; a const query, `name` is NUL terminated.
+        unsafe { op_trt_context_tensor_shape(context(raw), name.as_ptr()) }.extents()
     }
 
     fn set_tensor_address(&self, raw: &mut RawContext, name: &CStr, address: u64) -> bool {
