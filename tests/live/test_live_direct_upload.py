@@ -92,12 +92,18 @@ def test_photos_go_straight_to_the_bucket_and_are_ingested(api: Any, tmp_path: P
         assert _direct_is_served(api, project.prefix), DIRECT_OFF
         slug, prefix = project.slug, project_prefix(project.slug)
         uploads_before = _front_uploads()
+        # The sign-in goes to the API only, as the CLI sends it: a presigned store request that also
+        # carries the API's Authorization header is refused by the S3 server (400).
         cfg = UploadConfig(
-            api_base=f'{API_URL}{project.prefix}', path_lookup=False, direct=True, batch_size=4
+            api_base=f'{API_URL}{project.prefix}',
+            path_lookup=False,
+            direct=True,
+            batch_size=4,
+            api_headers=dict(live_sign_in_headers()),
         )
 
         async def go() -> Any:
-            async with httpx.AsyncClient(headers=live_sign_in_headers()) as http:
+            async with httpx.AsyncClient() as http:
                 return await UploadRunner(cfg, http).run(paths)
 
         counts = asyncio.run(go())

@@ -8,10 +8,10 @@ original is in the store (``originals_present``). The assertions read the record
 
 - the target holds every source photo, each with the object reference of the version that was
   fetched, and the source is untouched;
-- each target photo's original is a file of the store under the target's own key, named by the
-  SHA-256 of its bytes, and is served;
-- the combine writes nothing to the bucket: the harness store is a folder (``OP_STORAGE_URL`` is a
-  ``file://`` URL), so the copies are in the store folder and the bucket keeps exactly its objects.
+- each target photo's original is in the store under the target's own key, named by the SHA-256 of
+  its bytes, and is served; the store is a folder, or the bucket ``op-store-test`` when the stack
+  carries ``compose.store-s3.yml`` too (tier ``py-live-s3`` does), and the check reads whichever it is;
+- the combine writes nothing to the source bucket: it keeps exactly its objects.
 
 Needs ``compose.s3.yml``: marked ``live_s3`` (``_classes.NEEDS_S3_OVERLAY``): tier ``py-live-s3`` runs it on a stack with the overlay, tier ``py-live`` deselects it; it never skips for a missing overlay.
 """
@@ -25,7 +25,7 @@ from typing import Any
 
 import pytest
 
-from . import _compose
+from . import _bucket, _compose
 from ._combine_support import combine, delete_project
 from ._ingest_support import count_rows, ingest_project, picture
 from ._s3_support import bucket_client, keys_under, put_pictures, reference, stored_references
@@ -62,9 +62,14 @@ def _kept_originals(keys: list[str]) -> tuple[str, set[str]]:
 
 
 def _assert_file_in_store(key: str) -> None:
-    path = VERIFY_DATA_DIR / key
-    assert path.is_file(), f'{key} is not a file of the harness store'
-    assert path.name == hashlib.sha256(path.read_bytes()).hexdigest(), path
+    """The kept original ``key`` (Python's ``store/...`` form) is in the store and its bytes hash to its name."""
+    if _bucket.overlays_named():
+        data = _bucket.object_bytes(_bucket.store_client(), key.removeprefix('store/'))
+    else:
+        path = VERIFY_DATA_DIR / key
+        assert path.is_file(), f'{key} is not a file of the harness store'
+        data = path.read_bytes()
+    assert key.rsplit('/', 1)[-1] == hashlib.sha256(data).hexdigest(), key
 
 
 def test_combine_of_a_project_ingested_from_s3_copies_its_originals_into_the_target(

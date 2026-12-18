@@ -5,18 +5,20 @@ create form, the combine wizard) and the System status page.
 Registered on the projects ``global_router``: they answer with nothing
 bound. The project's own ``/health`` and ``/events`` live under
 ``{api_prefix}/projects/{project}``. The global stream carries only
-``project: null`` events (``project.*``, ``combine.*``).
+``project: null`` events (``project.*``, ``combine.*``, ``vlm.*``, and for an
+administrator the events of the jobs of no project).
 """
 
 from __future__ import annotations
 
 from typing import Annotated, Any, Literal
 
-from fastapi import Header, Query
+from fastapi import Header, Query, Request
 from fastapi.sse import EventSourceResponse
 from pydantic import BaseModel
 
 from src.config import get_settings
+from src.core.auth import current_principal
 from src.core.dependencies import AsyncTritonDep
 from src.routers.curation._event_streams import GlobalSubscriptionDep, StreamGuardDep, to_sse
 from src.routers.curation.health import database_reachable, triton_status, vlm_status
@@ -79,6 +81,7 @@ async def global_system_status() -> SystemStatus:
 
 @global_router.get('/events', response_class=EventSourceResponse)
 async def global_events(
+    request: Request,
     sub: GlobalSubscriptionDep,
     guard: StreamGuardDep,
     topic: str | None = Query(default=None, description='Optional topic filter.'),
@@ -89,13 +92,20 @@ async def global_events(
 ) -> Any:
     """SSE stream of global events only (``project: null``): project
     lifecycle (``project.*``) and ``combine.*`` (``GLOBAL_EVENT_PREFIXES``), only those about
-    the projects the signed-in person owns, and the deployment-wide ``vlm.*``. The stream ends
-    when the person's session or key stops standing.
+    the projects the signed-in person owns, the deployment-wide ``vlm.*``, and for an
+    administrator the ``job.state`` and ``job.progress`` of the jobs that belong to no project
+    (the ones ``GET /jobs`` lists). The stream ends when the person's session or key stops
+    standing.
     A ``combine.*`` event names the project it builds in ``target``. No
     project's own events are ever delivered here; a project's config
     changes (``config.changed``) ride that project's own stream. Frames carry
     ``id`` and resume through ``Last-Event-ID`` like the project stream."""
     async for frame in event_stream(
-        sub, last_event_id, topic=topic, person=acting_person(), guard=guard
+        sub,
+        last_event_id,
+        topic=topic,
+        person=acting_person(),
+        admin=current_principal(request).is_admin,
+        guard=guard,
     ):
         yield to_sse(frame)

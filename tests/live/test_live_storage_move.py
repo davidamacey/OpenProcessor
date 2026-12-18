@@ -100,7 +100,15 @@ def test_a_changed_object_in_the_bucket_fails_the_verify(
     store, client, bucket, prefix = bucket_store
     move_store(folder, store, install_id=INSTALL_ID, dry_run=False, switch=lambda: None)
     key = 'projects/1/derived/crops/a.jpg'
-    client.put_object(Bucket=bucket, Key=f'{prefix}/{key}', Body=os.urandom(SIZES[key]))
+    # Bit rot under the recorded hash: same size and metadata, so the copy step takes the object as
+    # already there and only the read-back verify can catch it (a missing hash is a copy conflict).
+    digest = hashlib.sha256((folder / key).read_bytes()).hexdigest()
+    client.put_object(
+        Bucket=bucket,
+        Key=f'{prefix}/{key}',
+        Body=os.urandom(SIZES[key]),
+        Metadata={SHA256_METADATA: digest},
+    )
 
     switched: list[bool] = []
     with pytest.raises(VerifyError):

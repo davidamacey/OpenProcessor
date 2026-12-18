@@ -177,8 +177,12 @@ PUBLIC_ROUTES: Final[tuple[tuple[str, str], ...]] = (
 )
 """The public routes (method, path): the walk test and the docs read this one list."""
 
-DATABASE_FREE_ROUTES: Final[frozenset[tuple[str, str]]] = frozenset({MAINTENANCE_ROUTE})
-"""Public routes that never read the database, a credential included: ``authenticate`` looks at none."""
+CREDENTIAL_FREE_ROUTES: Final[frozenset[tuple[str, str]]] = frozenset(
+    {MAINTENANCE_ROUTE, *(('GET', path) for path in PROBE_ROUTES)}
+)
+"""Public routes whose answer is the same with or without a credential: ``authenticate`` looks at none, so
+checking a key or a session never reads the database for them. A probe must answer while the database is down
+(``/ready`` names it), also to a caller that sends a key."""
 
 CLASS_SCOPES: Final[dict[str, tuple[str, ...]]] = {
     'public': (),

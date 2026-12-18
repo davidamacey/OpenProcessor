@@ -46,6 +46,10 @@ about. The global stream delivers the event to that person only and never sends 
 DEPLOYMENT_WIDE_PREFIXES: Final[tuple[str, ...]] = ('vlm.',)
 """Global event families about the whole deployment (the VLM endpoint registry), not a project: every
 signed-in person may see them."""
+DEPLOYMENT_JOB_PREFIX: Final = 'job.'
+"""The ``job.state`` and ``job.progress`` rows of a job that belongs to no project (``op.infra.*``, a project
+create or delete): they ride the global stream, and only an administrator, who reads the same jobs at
+``GET /jobs``, sees them there."""
 _RESERVED_KEYS = frozenset({'type', 'topic', 'project'})
 _WAKES = 'op_event_wakes'
 

@@ -16,7 +16,7 @@ import pytest
 
 from src.domain.item_geometry import crop_revision
 
-from ._record import item_doc, served_url
+from ._record import crop_files, item_doc, served_url
 from .conftest import CLASS_NAMES
 
 
@@ -51,11 +51,13 @@ def test_a_drawn_item_exists_with_a_human_class(api_client: Any, drawn: dict[str
 
 
 def test_move_bumps_the_revision_and_changes_the_crop(
-    api_client: Any, drawn: dict[str, Any]
+    api_client: Any, image_id: str, drawn: dict[str, Any]
 ) -> None:
     crop_id = drawn['item']['crop_id']
     before = api_client.get(f'/crops/{crop_id}/thumbnail')
     assert before.status_code == 200, before.text
+    files_before = crop_files(image_id)
+    assert files_before, 'the drawn box has no crop file in the store'
     resp = api_client.patch(
         f'/crops/{crop_id}/geometry', json={'bbox_norm': MOVED, 'expected_geometry_revision': 1}
     )
@@ -67,11 +69,12 @@ def test_move_bumps_the_revision_and_changes_the_crop(
     assert query['c'], query
     doc = item_doc(api_client, crop_id)
     assert (doc['geometry_revision'], doc['bbox_norm']) == (2, MOVED)
-    # The file is named by the box, so a moved box is a new stored file and a new ETag. Its bytes
-    # cannot differ here: the harness's stub engine writes the same JPEG for every file.
+    # The file is named by the box, so a moved box is a new stored file. Its bytes cannot differ
+    # here (the harness's stub engine writes the same JPEG for every file), and a stored picture
+    # carries no ETag (the front sends the object Python names), so the store itself is the witness.
     after = api_client.get(f'/crops/{crop_id}/thumbnail')
     assert after.status_code == 200, after.text
-    assert after.headers['etag'] != before.headers['etag']
+    assert crop_files(image_id) - files_before, 'the moved box reused the old file'
 
 
 def test_two_edits_with_the_same_revision_one_wins(api_client: Any, drawn: dict[str, Any]) -> None:

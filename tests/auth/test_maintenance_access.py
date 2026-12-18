@@ -13,7 +13,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from src.core import auth
-from src.domain.access import DATABASE_FREE_ROUTES, MAINTENANCE_ROUTE, PUBLIC_ROUTES
+from src.domain.access import CREDENTIAL_FREE_ROUTES, MAINTENANCE_ROUTE, PUBLIC_ROUTES
 from src.routers._access import route_class
 
 
@@ -39,7 +39,7 @@ BACKUP_ROUTES = [
 
 def test_the_maintenance_route_is_public_and_database_free() -> None:
     assert MAINTENANCE_ROUTE in PUBLIC_ROUTES
-    assert MAINTENANCE_ROUTE in DATABASE_FREE_ROUTES
+    assert MAINTENANCE_ROUTE in CREDENTIAL_FREE_ROUTES
     assert route_class(*MAINTENANCE_ROUTE) == 'public'
 
 
