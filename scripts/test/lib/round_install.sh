@@ -236,7 +236,8 @@ tier_fe_passkeys() {
 
 # Two stages with the coordinator between them: prepare writes one contact sheet per cluster; a hosted model reads
 # each sheet and writes <run>/verdicts/<sheet>.json (the stand-in for the person); apply clicks the verdicts and
-# trains (frontend/e2e/live/test_ui_label_train.py). `--ui-stage prepare|apply` runs one; a full run prepares, leaves
+# trains (frontend/e2e/live/test_ui_label_train.py; each stage selects its own test, the other one would skip itself).
+# `--ui-stage prepare|apply` runs one; a full run prepares, leaves
 # the tier NOT RUN and the installs up (.keep-installs) until the apply stage has run; a run of the apply stage (--only
 # fe-ui-acceptance --ui-stage apply, then --phase 4 for the verdict of the whole round) finds the installs up and takes
 # them down at its end.
@@ -246,7 +247,7 @@ _ui_stage() {
     mapfile -t ca < <(inst_ca_env)
     step_sh "$stage" 7200 "$(with_key op-r3-inst env "${ca[@]}" "OP_CROPWRIGHT_LIVE_URL=$(inst_cw_url)" "OP_BASE_URL=$(inst_url)" "OP_UI_ACCEPTANCE_STAGE=$stage" \
         OP_UI_ACCEPTANCE_RUN=r3 "OP_UI_ACCEPTANCE_DIR=$run" "OP_UI_ACCEPTANCE_DATA_ROOT=$(input_value OP_UI_ACCEPTANCE_DATA_ROOT)" \
-        e2e/.venv/bin/pytest -c e2e/pytest.ini e2e/live/test_ui_label_train.py -m ui_acceptance -p no:cacheprovider -rs \
+        e2e/.venv/bin/pytest -c e2e/pytest.ini "e2e/live/test_ui_label_train.py::test_$stage" -m ui_acceptance -p no:cacheprovider -rs \
         --junitxml="$report")"
 }
 
@@ -267,7 +268,7 @@ tier_fe_ui_acceptance() {
         fi
     elif [[ $DRY != 1 ]]; then
         : > "$OUT/.keep-installs"
-        echo "pending: the verdicts of the sheets in $run/pending are written by the coordinator; then run --only fe-ui-acceptance --ui-stage apply --out $OUT, and --phase 4 --out $OUT for the verdict of the whole round" >> "$OUT/$CUR_TIER.log"
+        echo "pending: the verdicts of the sheets in $run/r3/pending are written by the coordinator into $run/r3/verdicts; then run --only fe-ui-acceptance --ui-stage apply --out $OUT, and --phase 4 --out $OUT for the verdict of the whole round" >> "$OUT/$CUR_TIER.log"
         TIER_RC=4
     fi
 }

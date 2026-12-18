@@ -948,3 +948,22 @@ def test_the_upgraded_0_7_0_install_has_a_vlm_and_a_trainer_on_its_own_card(full
     args = upgrade.replace('\\', '').split('--installer-args ')[1]
     assert _flag(args, '--gpu-plan').strip('\'"') == 'engine=0,vlm=0,trainer=0'
     assert _flag(upgrade, '--train-gpu') == '0'
+
+
+def test_each_ui_acceptance_stage_runs_its_own_test_and_names_the_run_folder(
+    full_plan: str,
+) -> None:
+    """C5: `-m ui_acceptance` alone selects test_prepare and test_apply in each stage, and the test of the
+    other stage skips itself (an unlisted skip under the strict gate). C10: the sheets and verdicts live in
+    <OP_UI_ACCEPTANCE_DIR>/<OP_UI_ACCEPTANCE_RUN> (ui_acceptance_api.run_config), not in the parent folder."""
+    for stage in ('prepare', 'apply'):
+        line = next(
+            ln for ln in plan_lines(full_plan, 'fe-ui-acceptance') if f'] {stage}:' in ln
+        ).replace('\\', '')
+        assert f'e2e/live/test_ui_label_train.py::test_{stage}' in line, line
+        other = 'apply' if stage == 'prepare' else 'prepare'
+        assert f'::test_{other}' not in line
+        assert 'OP_UI_ACCEPTANCE_RUN=r3' in line
+    install = (SCRIPTS / 'lib' / 'round_install.sh').read_text(encoding='utf-8')
+    assert 'sheets in $run/r3/pending' in install
+    assert 'into $run/r3/verdicts' in install
