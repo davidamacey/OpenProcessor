@@ -271,7 +271,11 @@ fn trt_failed(error: &TrtError) -> Mismatch {
 }
 
 /// Step 8 of section 4.4: the engine's IO tensors, layouts, profiles and scratch are the record's.
-fn check_engine(engine: &Engine, record: &EngineRecord) -> Result<(), Mismatch> {
+///
+/// # Errors
+///
+/// [`Mismatch`] naming what differs.
+pub fn check_engine(engine: &Engine, record: &EngineRecord) -> Result<(), Mismatch> {
     let io = engine.io_tensors().map_err(|e| trt_failed(&e))?;
     let described = |t: &IoTensor| (t.name.clone(), dtype_name(t.dtype), t.shape.clone());
     let of_mode = |mode| io.iter().filter(move |t| t.mode == mode);

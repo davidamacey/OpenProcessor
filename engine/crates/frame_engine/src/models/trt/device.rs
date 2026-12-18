@@ -20,20 +20,21 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use gpu_nn::net::cuda::{TrunkLoad, TrunkSession, TrunkWeights};
+use gpu_nn::net::cuda::{ReadMode, ShapeSpec, TrunkBuffers, TrunkLoad, TrunkSession, TrunkWeights};
 use gpu_runtime::{
-    CudaDevice, DeviceBackend, EvictingGovernor, GpuError, LoadContext, LoadError, ModelId,
+    CudaDevice, DeviceBackend, EvictingGovernor, Fault, GpuError, LoadContext, LoadError, ModelId,
 };
 
 use crate::models::executor::{PlacedTails, TrtPlacement};
 use gpu_trt::{Allocator, DeviceBlock, DeviceMemory, Engine, Library, Runtime, TrtVersion};
 use sha2::{Digest, Sha256};
 
-use super::detect::{DetectorTails, TrtDetect};
-use super::embed::{TrtRows, TrtRowsPlacement};
+use super::detect::{DetectorTails, TrtDetect, TrunkRun};
+use super::embed::{RowsShapes, TrtRows, TrtRowsPlacement, tail_of};
 use super::engine_dir::CurrentEngine;
 use super::faces::{FaceTails, TrtFaces};
-use super::trunk::{LeasedTails, TrtTrunk, TrunkTails};
+use super::range::{MakeShape, RangePlan, RangeProbe, RangeRows, RangeTrunk};
+use super::trunk::{CHANNELS, LeasedTails, TrtTrunk, TrunkTails, check_engine};
 use super::{TRT_CUDA, TrtHost, TrtSide};
 use crate::models::device::CudaSessions;
 use crate::models::families::Folder;
@@ -123,19 +124,14 @@ impl TrtSessions {
         }
     }
 
-    /// A session of `engine` serving `tails` at batches up to `max_batch`.
-    fn session(
+    /// The engine of `engine`'s plan, deserialized once its bytes are shown to be the ones the
+    /// checks of section 4.4 accepted; its weights are leased from `governor` for `id`.
+    fn open_engine(
         &self,
-        (id, device, sink): (
-            &ModelId,
-            &Arc<CudaDevice>,
-            Arc<dyn gpu_runtime::TransferSink>,
-        ),
+        (id, device): (&ModelId, &Arc<CudaDevice>),
         governor: &Arc<EvictingGovernor>,
         engine: &CurrentEngine,
-        tails: &impl TrunkTails,
-        (max_batch, guard): (usize, bool),
-    ) -> Result<TrunkSession, LoadError> {
+    ) -> Result<Engine, LoadError> {
         let library = self
             .library
             .as_ref()
@@ -159,7 +155,23 @@ impl TrtSessions {
             Arc::new(CardMemory(Arc::clone(device))),
         );
         let runtime = Runtime::new(library, allocator)?;
-        let deserialized = Engine::deserialize(&runtime, &plan)?;
+        Ok(Engine::deserialize(&runtime, &plan)?)
+    }
+
+    /// A session of `engine` serving `tails` at batches up to `max_batch`.
+    fn session(
+        &self,
+        (id, device, sink): (
+            &ModelId,
+            &Arc<CudaDevice>,
+            Arc<dyn gpu_runtime::TransferSink>,
+        ),
+        governor: &Arc<EvictingGovernor>,
+        engine: &CurrentEngine,
+        tails: &impl TrunkTails,
+        (max_batch, guard): (usize, bool),
+    ) -> Result<TrunkSession, LoadError> {
+        let deserialized = self.open_engine((id, device), governor, engine)?;
         let trunk = TrtTrunk::new(deserialized, &engine.record, tails.hw(), tails.roles())
             .map_err(|e| LoadError::Failed(e.to_string()))?;
         let session_runtime = self.cuda.session_runtime()?;
@@ -174,10 +186,90 @@ impl TrtSessions {
                     buffers: &[],
                     keep: Box::new(()),
                 },
+                read: ReadMode::Pinned,
                 sink,
             },
         )
         .map_err(|e| LoadError::Failed(e.to_string()))
+    }
+
+    /// The sessions of a range engine (plan 29 section 3.5): the engine checked against its record,
+    /// one arena, input and read-back block sized for the range's largest shape and batch, the warm
+    /// shapes' sessions made now and every other shape's on its first call.
+    fn range_rows(
+        &self,
+        ctx: &LoadContext<'_, CudaDevice>,
+        placement: &TrtRowsPlacement,
+        plan: &Arc<RangePlan>,
+    ) -> Result<RangeRows, LoadError> {
+        let failed = |e: &dyn std::fmt::Display| LoadError::Failed(e.to_string());
+        let engine =
+            self.open_engine((ctx.id, ctx.device), &placement.governor, &placement.engine)?;
+        check_engine(&engine, &placement.engine.record).map_err(|e| failed(&e))?;
+        let runtime = self.cuda.session_runtime()?;
+        let sink = Arc::clone(ctx.weights.sink());
+        let sizes = plan.ceiling(placement.guard).map_err(|e| failed(&e))?;
+        let buffers =
+            TrunkBuffers::new(&runtime, sizes, Arc::clone(&sink)).map_err(|e| failed(&e))?;
+        let stream = buffers.raw_stream().map_err(|e| failed(&e))?;
+        let probe = RangeProbe::new(&engine, plan, stream).map_err(|e| failed(&e))?;
+        let shapes = RangeShapes {
+            probe,
+            engine,
+            plan: Arc::clone(plan),
+            runtime,
+            buffers,
+            guard: placement.guard,
+            sink,
+        };
+        RangeRows::new(
+            Box::new(shapes),
+            Arc::clone(plan),
+            NonFinite::of(&self.metrics, ctx.id),
+        )
+        .map_err(|e| failed(&e))
+    }
+}
+
+/// Makes a range engine's session of one shape on the card, in the engine's shared buffers.
+struct RangeShapes {
+    // Field order is drop order: the probe's context goes before the engine it was made from.
+    probe: RangeProbe,
+    engine: Engine,
+    plan: Arc<RangePlan>,
+    runtime: Arc<gpu_nn::kernels::NnRuntime>,
+    buffers: TrunkBuffers,
+    guard: bool,
+    sink: Arc<dyn gpu_runtime::TransferSink>,
+}
+
+impl MakeShape for RangeShapes {
+    fn make(&mut self, hw: (usize, usize)) -> Result<Box<dyn TrunkRun>, Fault> {
+        let plan = &self.plan;
+        let rows = self.probe.rows(plan, hw).map_err(Fault::Failed)?;
+        let tail = tail_of(plan.kind, (rows, plan.channels)).map_err(Fault::Failed)?;
+        let trunk = RangeTrunk::at(self.engine.clone(), plan, hw, rows);
+        let session = TrunkSession::load_in(
+            &self.runtime,
+            Box::new(trunk),
+            TrunkLoad {
+                shapes: vec![ShapeSpec {
+                    tail: &tail,
+                    input_bytes: CHANNELS * hw.0 * hw.1,
+                }],
+                max_batch: plan.max_batch,
+                guard: self.guard,
+                weights: TrunkWeights {
+                    buffers: &[],
+                    keep: Box::new(()),
+                },
+                read: plan.read_mode(self.guard),
+                sink: Arc::clone(&self.sink),
+            },
+            Some(&self.buffers),
+        )
+        .map_err(|e| crate::models::wired::fault(&e))?;
+        Ok(Box::new(session))
     }
 }
 
@@ -243,9 +335,15 @@ impl TrtSide<CudaDevice> for Arc<TrtSessions> {
         at: &Folder,
         placement: &TrtRowsPlacement,
     ) -> Result<Box<dyn RowsRun>, LoadError> {
+        let tails = match &placement.tails {
+            RowsShapes::Range(plan) => {
+                return Ok(Box::new(self.range_rows(ctx, placement, plan)?));
+            }
+            RowsShapes::Fixed(tails) => tails,
+        };
         let parts = SessionParts {
             engine: &placement.engine,
-            tails: &placement.tails,
+            tails,
             governor: &placement.governor,
             guard: placement.guard,
         };
@@ -253,7 +351,7 @@ impl TrtSide<CudaDevice> for Arc<TrtSessions> {
         Ok(Box::new(TrtRows::new(
             Box::new(primary),
             NonFinite::of(&self.metrics, ctx.id),
-            &placement.tails,
+            tails,
         )))
     }
 }

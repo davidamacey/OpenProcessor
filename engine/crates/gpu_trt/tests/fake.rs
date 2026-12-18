@@ -13,7 +13,7 @@ use std::sync::Arc;
 
 use common::{MIB, Mode, PLAN, fake, fake_logging, recording_logger, runtime};
 use gpu_runtime::ModelId;
-use gpu_trt::fake::{FakeCall, FakeEvent};
+use gpu_trt::fake::{FakeCall, FakeEvent, FakeRows};
 use gpu_trt::{
     Allocator, Context, DataType, DeviceMemory, Engine, ErrorCode, IoMode, Runtime, Severity,
     TensorFormat, TrtError,
@@ -171,6 +171,33 @@ fn an_output_shape_is_read_after_the_input_shape_is_set() {
     assert_eq!(ctx.tensor_shape("boxes").unwrap(), [2, 64, 8400]);
     let err = ctx.tensor_shape("nothing").unwrap_err();
     assert!(matches!(err, TrtError::Refused { .. }), "{err:?}");
+}
+
+#[test]
+fn an_outputs_rows_follow_the_input_shape_by_the_rule_the_fake_was_given() {
+    // a range engine: the output's rows are dynamic and follow the input's height and width
+    let mut plan = common::detector_plan();
+    plan.tensors[1].shape = vec![-1, -1, 1];
+    plan.tensors[2].shape = vec![-1, -1, 80];
+    plan.profiles.truncate(1);
+    plan.profiles[0].inputs[0].min = vec![1, 3, 32, 32];
+    plan.profiles[0].inputs[0].max = vec![32, 3, 1920, 1920];
+    let fake = fake();
+    fake.add_plan(b"a range plan", plan);
+    fake.resolve_rows("boxes", FakeRows::Area);
+    fake.resolve_rows("scores", FakeRows::WidthOver(8));
+    let memory = common::Memory::new(Mode::Aligned);
+    let (rt, _) = runtime(&fake, &memory, 64 * MIB);
+    let engine = Engine::deserialize(&rt, b"a range plan").unwrap();
+    let mut ctx = Context::new_user_managed(&engine).unwrap();
+    ctx.set_profile(0, STREAM).unwrap();
+    // before the input shape is set nothing is resolved
+    assert_eq!(ctx.tensor_shape("boxes").unwrap(), [-1, -1, 1]);
+    ctx.set_input_shape("images", &[2, 3, 64, 96]).unwrap();
+    assert_eq!(ctx.tensor_shape("boxes").unwrap(), [2, 64 * 96, 1]);
+    assert_eq!(ctx.tensor_shape("scores").unwrap(), [2, 12, 80]);
+    ctx.set_input_shape("images", &[1, 3, 736, 992]).unwrap();
+    assert_eq!(ctx.tensor_shape("boxes").unwrap(), [1, 736 * 992, 1]);
 }
 
 #[test]

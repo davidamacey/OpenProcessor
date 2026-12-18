@@ -27,6 +27,7 @@ use gpu_runtime::{EvictingGovernor, Fault};
 use super::detect::{TrunkRun, finite_best, finite_rows, trunk_lease};
 use super::engine_dir::CurrentEngine;
 use super::engine_json::{EngineRecord, ShapeRange};
+use super::range::RangePlan;
 use super::trunk::{LeasedTails, RoleMaps, TrunkTails, profile_of};
 use crate::models::accuracy::Served;
 use crate::models::executor::Resolution;
@@ -163,7 +164,7 @@ fn view(buf: u32, c: usize) -> View {
 }
 
 /// The tail over a map of `rows` x `c`: `L2Norm` into a second buffer, or the map itself.
-fn tail_of(kind: Rows, (rows, c): (usize, usize)) -> Result<Program, String> {
+pub(super) fn tail_of(kind: Rows, (rows, c): (usize, usize)) -> Result<Program, String> {
     let maps = Maps::new(&[BufferId(0)]).map_err(|e| e.to_string())?;
     let program = if kind == Rows::Embedding {
         Program {
@@ -390,12 +391,42 @@ impl RowsRun for TrtRows {
     }
 }
 
+/// The shapes a placed engine serves: the tails of a fixed engine's shapes, or the plan of a range
+/// engine, whose sessions are made per shape ([`super::range::RangeRows`]).
+#[derive(Debug, Clone)]
+pub enum RowsShapes {
+    /// One profile per shape, every session made at load.
+    Fixed(Arc<RowsTails>),
+    /// One range profile, the sessions made per shape on first use.
+    Range(Arc<RangePlan>),
+}
+
+impl RowsShapes {
+    /// The channels of one row: the embedding's width, the class count.
+    #[must_use]
+    pub fn channels(&self) -> usize {
+        match self {
+            Self::Fixed(tails) => tails.channels(),
+            Self::Range(plan) => plan.channels,
+        }
+    }
+
+    /// The tails of a fixed engine.
+    #[must_use]
+    pub fn fixed(&self) -> Option<&Arc<RowsTails>> {
+        match self {
+            Self::Fixed(tails) => Some(tails),
+            Self::Range(_) => None,
+        }
+    }
+}
+
 /// A model placed on TensorRT: its current engine, its tails and its lease.
 pub struct TrtRowsPlacement {
     /// The engine that runs.
     pub engine: CurrentEngine,
-    /// The tails of the shapes it serves.
-    pub tails: Arc<RowsTails>,
+    /// The shapes it serves.
+    pub tails: RowsShapes,
     /// The bytes of the session: arena, input and guard flags.
     pub lease: u64,
     /// Whether the session flags an image whose outputs are not finite: an FP16 engine's guard.

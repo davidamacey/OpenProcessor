@@ -91,15 +91,6 @@ fn repository() -> tempfile::TempDir {
     repo
 }
 
-/// The OCR family set to `tensorrt` by name, every other family `auto`: under `auto` the OCR
-/// networks' verdict keeps them on `rust` and no engine of them is needed.
-fn ocr_on_tensorrt() -> ExecutorChoices {
-    ExecutorChoices {
-        default: ExecutorChoice::Auto,
-        families: vec![(Family::Ocr, ExecutorChoice::TensorRt)],
-    }
-}
-
 fn settings(executor: ExecutorChoices, yolo: PrecisionChoice) -> NativeSettings {
     NativeSettings {
         executor,
@@ -391,7 +382,7 @@ fn the_encoder_setting_chooses_the_encoders_engines_and_the_ocr_setting_the_ocr_
             ocr.map(|m| engines_of(repo.path(), m, s).len()),
         )
     };
-    let auto = settings(ocr_on_tensorrt(), PrecisionChoice::Auto);
+    let auto = settings(ExecutorChoices::default(), PrecisionChoice::Auto);
     // the detector and the recogniser stay FP32 under `auto` (their FP16 forms miss the 0.95 mask IoU and the 99 %
     // same-reading bars, as on the `rust` executor): one engine each
     assert_eq!(counts(&auto), ([2, 2], [1, 1, 2]));
@@ -429,7 +420,7 @@ fn the_encoder_setting_chooses_the_encoders_engines_and_the_ocr_setting_the_ocr_
 #[test]
 fn the_ocr_networks_need_one_fp32_engine_each_with_one_range_profile() {
     let repo = encoder_repository();
-    let auto = settings(ocr_on_tensorrt(), PrecisionChoice::Auto);
+    let auto = settings(ExecutorChoices::default(), PrecisionChoice::Auto);
     let det = needed_for(repo.path(), "paddleocr_det_trt_uint8", &auto).expect("reads");
     let rec = needed_for(repo.path(), "paddleocr_rec_trt_uint8", &auto).expect("reads");
     assert_eq!(
@@ -453,21 +444,6 @@ fn the_ocr_networks_need_one_fp32_engine_each_with_one_range_profile() {
         "a named fp16 builds no FP32 engine to rerun on"
     );
     assert_eq!(det[0].family, Family::Ocr);
-    // `auto` for the family asks for nothing: its verdict is `rust` (RR5: the engines miss the
-    // shapes PaddleOCR's preprocess asks for), and the plate reader's fixed input keeps its engine
-    let every_auto = settings(ExecutorChoices::default(), PrecisionChoice::Auto);
-    for model in ["paddleocr_det_trt_uint8", "paddleocr_rec_trt_uint8"] {
-        assert!(
-            needed_for(repo.path(), model, &every_auto)
-                .expect("reads")
-                .is_empty(),
-            "{model}"
-        );
-    }
-    assert_eq!(
-        engines_of(repo.path(), "plate_reader", &every_auto).len(),
-        2
-    );
     // `rust` for the family asks for nothing
     let rust = settings(
         ExecutorChoices {
@@ -486,7 +462,7 @@ fn the_ocr_networks_need_one_fp32_engine_each_with_one_range_profile() {
 #[test]
 fn the_ocr_profiles_are_the_ranges_of_plan_29_and_their_lines_the_goldens() {
     let repo = encoder_repository();
-    let auto = settings(ocr_on_tensorrt(), PrecisionChoice::Auto);
+    let auto = settings(ExecutorChoices::default(), PrecisionChoice::Auto);
     let det = needed_for(repo.path(), "paddleocr_det_trt_uint8", &auto).expect("reads");
     let rec = needed_for(repo.path(), "paddleocr_rec_trt_uint8", &auto).expect("reads");
     // one range each (plan 29 section 3.2): every shape the rust executor accepts, tuned for the

@@ -11,6 +11,8 @@
 //! - [`faces`]: SCRFD and ArcFace: their empty tails, the compact read of the detector, their run.
 //! - [`embed`], [`ocr`]: the one-output networks (the encoders, PP-OCR, the line reader): their
 //!   tails, lease, run and placement.
+//! - [`range`]: an engine whose one profile is a range of shapes (the PP-OCR networks): its plan,
+//!   its per-shape trunk and the sessions made per shape on first use.
 //! - [`device`]: the same on the card ([`device::TrtSessions`]).
 //! - [`needed`]: the engines the settings need, for the build, and their status.
 //! - [`TrtSide`]: what the executor's sessions ask of the TensorRT side, so the choice of executor
@@ -27,6 +29,7 @@ pub mod engine_json;
 pub mod faces;
 pub mod needed;
 pub mod ocr;
+pub mod range;
 pub(crate) mod strict_json;
 #[cfg(test)]
 mod tests;

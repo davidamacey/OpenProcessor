@@ -115,24 +115,21 @@ impl ExecutorChoices {
 /// expected to be at least as fast on every card); an entry becomes `Rust` only on a measured row
 /// of window WT2 or a kernel lane, cited here beside it.
 ///
-/// - `Ocr`: `Rust`, on the py-gpu row of release round RR5 (`tests/gpu/test_gpu_ocr.py`,
-///   `tests/gpu/test_gpu_line_reader.py`): every call at a shape outside the build's warm set was
-///   refused ("no session at the input shape (64, 128); this model was built for [...]"). The
-///   engines hold one fixed profile per shape (15 detector shapes, the recogniser at width 320
-///   only), while PaddleOCR's preprocess asks for the shape each input makes (`DetResizeForTest`
-///   rounds each side to 32, so a region cut raised to 56 pixels asks for `(64, 128)`; a line batch
-///   is as wide as its widest line). The `rust` executor lowers each exact shape on first use
-///   (`ppocr_rs::buckets::ShapeSlots`); padding onto a built shape is not the same network output
-///   (the detector's squeeze-excite gates average the whole map), which `ppocr_rs::buckets` rules
-///   out. TensorRT serves the family again once its engines cover the shapes the preprocess asks
-///   for (one range profile per network, built lazily per shape).
+/// - `Ocr`: `TensorRt`, by plan 29. Release round RR5 found the family's engines refusing every
+///   shape outside the build's warm set (one fixed profile per shape, while PaddleOCR's preprocess
+///   asks for the shape each input makes), so `auto` served it on `rust` until its engines covered
+///   those shapes. They now do: one range profile per network
+///   ([`crate::models::trt::ocr::range`]), a session made per shape on first use
+///   ([`crate::models::trt::range::RangeRows`]). The measured rows of plan 29 section 7 (latency
+///   per shape class against `rust`, the ingest of S1) are owed by the GPU wave; a shape class
+///   where `rust` wins gets its own range profile, not a return to `rust`.
 pub const VERDICTS: [(Family, Executor); 7] = [
     (Family::Yolo, Executor::TensorRt),
     (Family::Pe, Executor::TensorRt),
     (Family::Clip, Executor::TensorRt),
     (Family::Plate, Executor::TensorRt),
     (Family::Faces, Executor::TensorRt),
-    (Family::Ocr, Executor::Rust),
+    (Family::Ocr, Executor::TensorRt),
     (Family::Reid, Executor::TensorRt),
 ];
 
@@ -426,44 +423,63 @@ mod tests {
             .map_err(|e| e.to_string())
     }
 
-    /// RR5 py-gpu: under `auto` the OCR family ran on its TensorRT engines and every detector call
-    /// at a shape outside the warm set was refused, region cuts all of them. Its verdict is `rust`, so
-    /// `auto` serves it on the `rust` executor even with a current engine; an explicit `tensorrt`
-    /// still runs the engine.
+    /// Plan 29: the OCR engines hold one range profile per network, so `auto` serves the family on
+    /// TensorRT again: every shape the preprocess makes (`det_size` for the warm photos, a region
+    /// cut raised to its 56-pixel minimum and a sign photo; `plan_batches` from the narrowest to
+    /// the widest line) lies in the range the engines are asked for.
     #[test]
-    fn auto_serves_the_ocr_networks_on_rust_whose_engines_miss_the_shapes_the_preprocess_asks_for()
-    {
-        use crate::branches::ocr::lines::det_size;
+    fn every_shape_the_ocr_preprocess_asks_for_lies_in_the_range_the_engines_are_built_for() {
+        use crate::branches::ocr::REC_MAX_WIDTH;
+        use crate::branches::ocr::lines::{det_size, plan_batches};
         use crate::engine::native::default_ocr_shapes;
+        use crate::models::trt::ocr::range;
         use ppocr_rs::buckets::Shape;
 
-        let warm = default_ocr_shapes();
-        // a region cut raised to its 56-pixel minimum, and a sign photo of 520 x 214
-        for (h, w, side) in [(100, 200, 56), (214, 520, 736)] {
-            let (rh, rw) = det_size(h, w, side, "min", 1920).expect("a known limit");
-            let asked = Shape::det(rh as usize, rw as usize).expect("a detector shape");
-            assert!(!warm.contains(&asked), "{asked:?} is built");
+        let (det, rec) = (range(true), range(false));
+        for shape in default_ocr_shapes() {
+            let served = match shape {
+                Shape::Det { h, w } => det.contains((h, w)),
+                Shape::Rec { w } => rec.contains((48, w)),
+            };
+            assert!(served, "{shape:?}");
         }
-        assert_eq!(verdict(Family::Ocr), Executor::Rust);
-        let current = EngineState::Current;
-        let on = |choice| {
+        for (h, w, side) in [
+            (100, 200, 56),
+            (214, 520, 736),
+            (1, 4000, 56),
+            (9000, 12, 736),
+        ] {
+            let (rh, rw) = det_size(h, w, side, "min", 1920).expect("a known limit");
+            let asked = (rh as usize, rw as usize);
+            assert!(det.contains(asked), "{asked:?} for a {w}x{h} input");
+            assert!(Shape::det(asked.0, asked.1).is_ok(), "{asked:?}");
+        }
+        let ratios = [0.2, 1.0, 320.0 / 48.0, 9.1, 25.0, 42.6, 400.0];
+        for batch in plan_batches(&ratios, 3, REC_MAX_WIDTH) {
+            assert!(rec.contains((48, batch.width as usize)), "{batch:?}");
+        }
+        assert_eq!(verdict(Family::Ocr), Executor::TensorRt);
+        let on = |choice, engine: &EngineState| {
             resolve(
                 Family::Ocr,
                 "paddleocr_det_trt_uint8",
                 choice,
                 verdict(Family::Ocr),
-                &current,
+                engine,
             )
             .map(|r| (r.executor, r.reason))
             .map_err(|e| e.to_string())
         };
+        let [current, _, stale] = states();
         assert_eq!(
-            on(ExecutorChoice::Auto),
-            Ok((Executor::Rust, Reason::VerdictRust))
-        );
-        assert_eq!(
-            on(ExecutorChoice::TensorRt),
+            on(ExecutorChoice::Auto, &current),
             Ok((Executor::TensorRt, Reason::Chosen))
+        );
+        // an install whose OCR engines are of the old record (schema 1, fixed profiles) is not
+        // current: `auto` runs the family on `rust`, loudly
+        assert_eq!(
+            on(ExecutorChoice::Auto, &stale),
+            Ok((Executor::Rust, Reason::EngineStale))
         );
     }
 
@@ -527,9 +543,9 @@ mod tests {
     }
 
     #[test]
-    fn every_family_but_ocr_starts_at_tensorrt_and_a_family_override_wins() {
+    fn every_family_starts_at_tensorrt_and_a_family_override_wins() {
         assert_eq!(VERDICTS.len(), Family::ALL.len());
-        for family in Family::ALL.into_iter().filter(|f| *f != Family::Ocr) {
+        for family in Family::ALL {
             assert_eq!(verdict(family), Executor::TensorRt, "{family:?}");
         }
         let choices = ExecutorChoices {

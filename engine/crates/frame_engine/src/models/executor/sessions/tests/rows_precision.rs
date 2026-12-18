@@ -2,6 +2,8 @@
 //! under `auto`, the named precision otherwise, and the OCR networks FP32 under `auto`.
 
 use super::*;
+use crate::models::trt::embed::RowsShapes;
+use crate::models::trt::ocr;
 
 /// The embedding model `det` with its FP16 and FP32 engines for the card of the fake host, as the
 /// install builds them.
@@ -28,7 +30,7 @@ fn under_auto_an_encoder_runs_its_fp16_engine_guarded_and_opens_no_other_engine(
     assert_eq!(precision_of(p), "fp16", "compute capability 8.6: FP16");
     assert_eq!(
         placement.lease(),
-        Some(rows_lease(&p.engine.record, &p.tails, MAX_BATCH, true).expect("a lease")),
+        Some(rows_lease(&p.engine.record, fixed_tails(p), MAX_BATCH, true).expect("a lease")),
         "the guard's flags are in the lease"
     );
     assert!(p.guard, "an FP16 engine runs with the guard");
@@ -55,7 +57,7 @@ fn a_named_fp32_runs_the_fp32_engine_with_no_guard() {
     assert!(!p.guard);
     assert_eq!(
         placement.lease(),
-        Some(rows_lease(&p.engine.record, &p.tails, MAX_BATCH, false).expect("a lease"))
+        Some(rows_lease(&p.engine.record, fixed_tails(p), MAX_BATCH, false).expect("a lease"))
     );
 }
 
@@ -200,7 +202,7 @@ fn the_encoder_setting_does_not_choose_the_ocr_or_plate_precision() {
 #[test]
 fn the_ocr_detector_and_recogniser_stay_fp32_under_auto_as_on_the_rust_executor() {
     let f = fixture_card();
-    let (auto, _) = sessions(&f, Ok(host()), ocr_on_tensorrt());
+    let (auto, _) = sessions(&f, Ok(host()), every(ExecutorChoice::Auto));
     let place = |s: &ExecutorSessions<FakeDevice>, role: &str, kind: Rows| {
         let (_both, at) = model(None);
         for precision in ["fp16", "fp32"] {
@@ -225,7 +227,7 @@ fn the_ocr_detector_and_recogniser_stay_fp32_under_auto_as_on_the_rust_executor(
     let (named, _) = sessions_at(
         &f,
         Ok(host()),
-        ocr_on_tensorrt(),
+        every(ExecutorChoice::Auto),
         RowsPrecisions {
             ocr: PrecisionChoice::Fp16,
             ..RowsPrecisions::default()
@@ -238,4 +240,92 @@ fn the_ocr_detector_and_recogniser_stay_fp32_under_auto_as_on_the_rust_executor(
             "a named fp16 runs the {role} network FP16 anyway"
         );
     }
+}
+
+/// The OCR detector `det` with a range engine as plan 29 builds it: the one profile of
+/// [`ocr::range`], its map resolved at the range's largest shape.
+fn detector_with_a_range_engine() -> (tempfile::TempDir, Folder, Serving) {
+    let (dir, at) = model(None);
+    let shapes = ocr::range(true);
+    let rows = (shapes.max.0 * shapes.max.1) as i64;
+    write_one_output_engine(
+        &at,
+        "NVIDIA RTX A6000",
+        &Output {
+            model: ("det", "ocr"),
+            name: ("map_rows", "map"),
+            declared_rows: -1,
+            resolved: (rows, 1),
+            levels: &[1],
+            source: "map",
+            shapes,
+            precision: "fp32",
+        },
+    );
+    let serving = Serving {
+        kind: Rows::Map,
+        profiles: vec![shapes],
+        warm: vec![(736, 992)],
+    };
+    (dir, at, serving)
+}
+
+#[test]
+fn under_auto_an_ocr_network_runs_its_range_engine_with_one_lease_for_every_shape() {
+    let f = fixture_card();
+    let (auto, _) = sessions(&f, Ok(host()), every(ExecutorChoice::Auto));
+    let (_dir, at, serving) = detector_with_a_range_engine();
+    let placement = auto
+        .place_rows(Family::Ocr, "det", &at, &serving, &f.governor)
+        .expect("places");
+    assert_eq!(placement.resolution.executor, Executor::TensorRt);
+    let p = placement.trt.as_ref().expect("the range engine");
+    assert_eq!((precision_of(p), p.guard), ("fp32", false));
+    let RowsShapes::Range(plan) = &p.tails else {
+        panic!("a range engine was placed on fixed tails");
+    };
+    assert_eq!(plan.range, ocr::range(true));
+    assert_eq!(plan.warm, [(736, 992)]);
+    assert_eq!(p.tails.channels(), 1);
+    // the lease is the plan's, from the record alone: one arena at the range's largest shape
+    assert_eq!(placement.lease(), Some(plan.lease(false).expect("a lease")));
+    assert!(p.lease >= (1920 * 1920 * 4 + 3 * 1920 * 1920) as u64);
+}
+
+#[test]
+fn an_ocr_engine_of_fixed_profiles_is_stale_under_auto_it_runs_on_rust_and_tensorrt_refuses_it() {
+    let f = fixture_card();
+    let (_dir, at) = model(None);
+    // the engine of an older build: one fixed profile
+    write_rows_engine_at(&at, "NVIDIA RTX A6000", ("map", 64 * 64, 1), "fp32");
+    let serving = Serving {
+        kind: Rows::Map,
+        profiles: vec![ocr::range(true)],
+        warm: vec![(736, 992)],
+    };
+    let (auto, _) = sessions(&f, Ok(host()), every(ExecutorChoice::Auto));
+    let placement = auto
+        .place_rows(Family::Ocr, "det", &at, &serving, &f.governor)
+        .expect("places");
+    assert_eq!(
+        (placement.resolution.executor, placement.resolution.reason),
+        (Executor::Rust, Reason::EngineStale)
+    );
+    assert!(placement.trt.is_none());
+    let (named, _) = sessions(
+        &f,
+        Ok(host()),
+        ExecutorChoices {
+            default: ExecutorChoice::Auto,
+            families: vec![(Family::Ocr, ExecutorChoice::TensorRt)],
+        },
+    );
+    let why = named
+        .place_rows(Family::Ocr, "det", &at, &serving, &f.governor)
+        .expect_err("refused")
+        .to_string();
+    assert!(
+        why.contains("profiles") && why.contains("32x32..1920x1920 (opt 736x992)"),
+        "{why}"
+    );
 }

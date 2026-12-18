@@ -21,10 +21,11 @@ use crate::models::rows::RowsRun;
 use crate::models::rows_precision::RowsNet;
 use crate::models::trt::detect::DetectorTails;
 use crate::models::trt::embed::{
-    Rows, RowsPlacement, RowsTails, Serving, TrtRowsPlacement, rows_lease,
+    Rows, RowsPlacement, RowsShapes, RowsTails, Serving, TrtRowsPlacement, rows_lease,
 };
 use crate::models::trt::engine_json::{ShapeRange, fixed_profiles};
 use crate::models::trt::faces::FaceTails;
+use crate::models::trt::range::RangePlan;
 use crate::models::trt::{Found, TrtHost, TrtSide, find_engine, precision_name};
 use crate::models::yolo::{DetectRun, has_tensorrt_form};
 
@@ -440,9 +441,19 @@ impl<D: DeviceBackend> Sessions<D> for ExecutorSessions<D> {
         let served = Some(self.served(at, Executor::TensorRt, Some(precision)));
         let guard = precision == Precision::Fp16;
         let at_engine = |e: String| failed(format!("{name}: {}: {e}", engine.dir.display()));
-        let tails =
-            Arc::new(RowsTails::of(&engine.record, &serving.warm, kind).map_err(at_engine)?);
-        let lease = rows_lease(&engine.record, &tails, at.max_batch, guard).map_err(at_engine)?;
+        // a true range is one engine served per shape on first use; a fixed engine's shapes are
+        // all made at load
+        let ranged = serving.profiles.iter().any(|p| p.only().is_none());
+        let (tails, lease) = if ranged {
+            let plan = RangePlan::of(&engine.record, serving, at.max_batch).map_err(at_engine)?;
+            let lease = plan.lease(guard).map_err(at_engine)?;
+            (RowsShapes::Range(Arc::new(plan)), lease)
+        } else {
+            let tails = RowsTails::of(&engine.record, &serving.warm, kind).map_err(at_engine)?;
+            let lease =
+                rows_lease(&engine.record, &tails, at.max_batch, guard).map_err(at_engine)?;
+            (RowsShapes::Fixed(Arc::new(tails)), lease)
+        };
         Ok(RowsPlacement {
             served,
             resolution,

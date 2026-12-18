@@ -35,6 +35,11 @@ mod no_tensorrt_form;
 mod rows_precision;
 const HW: (usize, usize) = (64, 64);
 
+/// The tails of a placement on a fixed engine.
+fn fixed_tails(p: &TrtRowsPlacement) -> &RowsTails {
+    p.tails.fixed().expect("a fixed engine's tails")
+}
+
 /// A one-output network of `kind` served at the one fixed shape `HW`.
 fn serving(kind: Rows) -> Serving {
     Serving {
@@ -309,15 +314,6 @@ fn encoder_at(encoder: PrecisionChoice) -> RowsPrecisions {
     }
 }
 
-/// Every family `auto` but OCR, set to `tensorrt` by name: under `auto` its verdict keeps it on
-/// `rust`, so the placement of its engines is asked for by name.
-fn ocr_on_tensorrt() -> ExecutorChoices {
-    ExecutorChoices {
-        default: ExecutorChoice::Auto,
-        families: vec![(Family::Ocr, ExecutorChoice::TensorRt)],
-    }
-}
-
 fn every(choice: ExecutorChoice) -> ExecutorChoices {
     ExecutorChoices {
         default: choice,
@@ -464,11 +460,12 @@ struct Output<'a> {
     name: (&'a str, &'a str),
     /// The rows `shape` declares (`-1`: free).
     declared_rows: i64,
-    /// The rows and channels the profile at `hw` resolves it to.
+    /// The rows and channels the profile resolves it to at its largest shape.
     resolved: (i64, i64),
     levels: &'a [i64],
     source: &'a str,
-    hw: (usize, usize),
+    /// The profile's shapes.
+    shapes: ShapeRange,
     /// `fp32` or `fp16`.
     precision: &'a str,
 }
@@ -490,6 +487,7 @@ fn write_one_output_engine(at: &Folder, card: &str, out: &Output<'_>) {
         || json!({"data_max": 512, "init_max": 65504, "nodes_to_exclude": [], "reason": "default"}),
     );
     let calibration = fp16.then(|| sha.clone());
+    let pair = |(h, w): (usize, usize)| json!([h, w]);
     let engine = json!({
         "schema_version": 2, "model": out.model.0, "version": 1, "family": out.model.1,
         "source_sha256": manifest["source"]["sha256"], "onnx_sha256": sha,
@@ -506,8 +504,8 @@ fn write_one_output_engine(at: &Folder, card: &str, out: &Output<'_>) {
                             "shape": [-1, out.declared_rows, c], "levels": out.levels,
                             "sources": [out.source]}]},
         "cut": [],
-        "profiles": [{"shape_min": [out.hw.0, out.hw.1], "shape_opt": [out.hw.0, out.hw.1],
-                      "shape_max": [out.hw.0, out.hw.1], "min": 1, "opt": 2, "max": MAX_BATCH,
+        "profiles": [{"shape_min": pair(out.shapes.min), "shape_opt": pair(out.shapes.opt),
+                      "shape_max": pair(out.shapes.max), "min": 1, "opt": 2, "max": MAX_BATCH,
                       "device_memory_bytes": 4096,
                       "outputs": [{"name": name, "shape": [MAX_BATCH, rows, c]}]}],
         "plan_sha256": plan_sha256, "plan_bytes": PLAN.len(), "weights_bytes": 0,
@@ -544,7 +542,7 @@ fn write_rows_engine_at(
             resolved: (rows, c),
             levels: &[1],
             source: "embedding",
-            hw: HW,
+            shapes: ShapeRange::fixed(HW),
             precision,
         },
     );
@@ -589,7 +587,7 @@ fn write_face_engine(at: &Folder, card: &str) {
             resolved: (desc.rows as i64, desc.c as i64),
             levels: &[8, 16, 32],
             source: "score_8",
-            hw: FACE_HW,
+            shapes: ShapeRange::fixed(FACE_HW),
             precision: "fp32",
         },
     );
@@ -680,7 +678,7 @@ fn a_current_embedding_engine_runs_on_tensorrt_with_the_lease_of_its_record() {
     let p = placement.trt.as_ref().expect("an engine");
     assert_eq!(
         placement.lease(),
-        Some(rows_lease(&p.engine.record, &p.tails, MAX_BATCH, false).expect("a lease"))
+        Some(rows_lease(&p.engine.record, fixed_tails(p), MAX_BATCH, false).expect("a lease"))
     );
     assert_eq!(p.tails.channels(), 8);
     assert_eq!(
