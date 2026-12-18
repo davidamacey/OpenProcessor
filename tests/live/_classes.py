@@ -42,7 +42,6 @@ STACK_ACTING = frozenset(
         'test_job_load',
         'test_job_recovery_real_handlers',
         'test_live_assist_loop',
-        'test_live_backup_cli',
         'test_live_bulk_restart',
         'test_live_engine_unavailable',
         'test_live_models_promote',

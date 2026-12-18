@@ -1152,3 +1152,18 @@ def test_the_preflight_refuses_a_volume_an_earlier_round_left(tmp_path: Path) ->
     assert done.stdout.strip() == 'fails=1', done.stderr
     assert 'a volume of compose project op-r3-v070 exists' in done.stderr
     assert 'op-r3-inst' not in done.stderr
+
+
+def test_the_install_cli_tier_runs_last_on_the_inst_track_against_the_fresh_install(
+    full_plan: str,
+) -> None:
+    """The checkout's command line refuses the harness project, so the backup tests run against the round's install,
+    after install-trt (a backup holds the library's maintenance state)."""
+    headers = tier_headers(full_plan)
+    assert headers.index('py-install-cli') == headers.index('install-trt') + 1
+    assert headers.index('py-install-cli') > headers.index('fe-ui-acceptance')
+    line = next(ln for ln in plan_lines(full_plan, 'py-install-cli') if '] pytest:' in ln)
+    plain = line.replace('\\', '')
+    assert 'OP_TEST_INSTALL_DIR=' in plain
+    assert plain.split('OP_TEST_INSTALL_DIR=')[1].split()[0].endswith('/inst/fresh')
+    assert 'tests/install' in plain

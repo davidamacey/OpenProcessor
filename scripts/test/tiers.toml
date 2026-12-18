@@ -435,6 +435,20 @@ needs = ["install:op-r3-inst"]
 junit = "install-trt.xml"
 covers_hooks = []
 
+# The backup command line of the fresh install (tests/install/test_backup_cli.py): the checkout's command line refuses a
+# project that is not its own install, so the harness cannot take it. Runs last on the track: a backup holds the library's
+# maintenance state.
+[[tier]]
+name = "py-install-cli"
+kind = "pytest"
+select = "install_cli"
+paths = ["tests/install"]
+round = "inst"
+ci = "none: needs a real install"
+needs = ["install:op-r3-inst", "owner-key:op-r3-inst"]
+junit = "py-install-cli.xml"
+covers_hooks = []
+
 [[tier]]
 name = "fe-live"
 kind = "playwright"
