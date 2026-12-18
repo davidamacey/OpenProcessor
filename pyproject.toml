@@ -568,6 +568,7 @@ markers = [
     "slow: a test that waits out real time for more than a minute (an idle channel's keepalive pings); with -m native it runs once",
     "export: tests that need the packages and real weights of the export image (perception_models, mobileclip, onnxscript, the converters' source models); selected only by -m export, run inside the built export image (tests/_tiers.py)",
     "image: tests that run inside a built image named by OP_LIBRARY_RENDER_IMAGE, OP_API_IMAGE or OP_TRAINER_IMAGE; selected only by -m image (tests/_tiers.py); with the variable unset they fail",
+    "install_cli: tests of the command line of a real install, run from its folder (OP_TEST_INSTALL_DIR); selected only by -m install_cli (tests/_tiers.py), tier py-install-cli",
     "host_data: tests that need data only the round host holds (video set V, VIDEO_SET_V_ROOT); selected only by -m host_data (tests/_tiers.py)",
     "not_at_scale: db tests that build their own data and do not apply to a seeded project of gate size; every -m db run keeps them, the scale gate (scripts/validation/ch2_gate.sh) selects -m 'db and not not_at_scale'",
 ]

@@ -80,7 +80,6 @@ def test_a_stack_acting_module_really_uses_one(module: str) -> None:
     # Stack-wide assertions without a helper (all exports, the whole queue, the swap of the library's database
     # by a restore, the maintenance state a backup holds) are named here.
     assert stack_acting_uses(source) or module in {
-        'test_live_backup_cli',
         'test_live_models_promote',
         'test_live_restore',
         'test_live_train_promote',
@@ -184,3 +183,23 @@ def test_the_video_burn_modules_run_in_a_tier_whose_stack_has_a_card_and_the_vid
         assert 'input:OP_VIDEO_SET_V' in needs, (stem, owner)
         assert by_name[owner].round == 'stack-gpu', (stem, owner)
     assert set(burn) == classes.NEEDS_MEDIA_GPU
+
+
+def test_the_backup_command_line_test_runs_in_the_install_tier_and_in_no_live_tier(
+    pytestconfig: pytest.Config,
+) -> None:
+    """The checkout's command line refuses the harness project (assert_project_owned), so the module lives in
+    tests/install and its one tier is py-install-cli."""
+    assert 'test_live_backup_cli' not in live_modules()
+    matrix = _matrix()
+    tiers = matrix.tier_list.load()
+    marks = {'tests/install/test_backup_cli.py::t': ['install_cli']}
+    orphans, doubles = matrix.assign_ids(REPO_ROOT, tiers, marks)
+    assert orphans == []
+    assert doubles == {}
+    only = [t for t in tiers if t.name == 'py-install-cli']
+    assert [t.select for t in only] == ['install_cli']
+    # no other tier takes it: assign_ids reports a test two tiers take as a double
+    other = [t for t in tiers if t.name != 'py-install-cli']
+    orphans, _ = matrix.assign_ids(REPO_ROOT, other, marks)
+    assert orphans == ['tests/install/test_backup_cli.py::t']

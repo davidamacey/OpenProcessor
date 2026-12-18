@@ -82,7 +82,6 @@ starts a container of its own; stays serial until each test is shown to touch on
 | test_job_load | b | `start_burst` of jobs and replica-count compose calls (l.85) |
 | test_job_recovery_real_handlers | b | `_compose.kill('jobs-worker')` (l.176), pause, `restart api` (l.282) |
 | test_live_assist_loop | b | `fake_vlm.post('/__control', ...)` (l.371) |
-| test_live_backup_cli | b | `./openprocessor backup now` holds the library's maintenance state; a restore swaps its database |
 | test_live_bulk_restart | b | `_compose.compose('restart', 'api')` (l.68) |
 | test_live_engine_unavailable | b | `engine_refuses(...)` (l.59, l.106) |
 | test_live_models_promote | b | asserts the whole `/models/exports` list is unchanged (l.59-66) |

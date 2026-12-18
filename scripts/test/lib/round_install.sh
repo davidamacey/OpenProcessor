@@ -274,10 +274,20 @@ tier_fe_ui_acceptance() {
 
 _inst_stage_prepare() { _release_bundle; }
 
+# The backup command line of the fresh install; tests/install/test_backup_cli.py runs the install's own openprocessor.
+tier_py_install_cli() {
+    local expr junit
+    expr=$(tier_get py-install-cli select)
+    junit="$OUT/$(tier_get py-install-cli junit)"
+    step collect-ids 3600 env "GATE_PYTHON=$PY" scripts/dev/gate_collect_ids.sh py-install-cli "$OUT" tests/install -m "$expr"
+    step pytest 3600 env "OP_TEST_INSTALL_DIR=$(INST_DIR fresh)" \
+        "$PY" -m pytest tests/install -q --no-cov -rs -p no:cacheprovider -m "$expr" --junitxml="$junit"
+}
+
 # Which installs this round needs, and a bundle for them; each stage keeps an install that is up already.
 track_inst() {
     local any=0 t
-    for t in acceptance acceptance-upgrade example-wheel install-trt fe-live fe-live-writes fe-passkeys fe-ui-acceptance; do
+    for t in acceptance acceptance-upgrade example-wheel install-trt py-install-cli fe-live fe-live-writes fe-passkeys fe-ui-acceptance; do
         tier_selected "$t" && any=1
     done
     ((any == 1)) || return 0
@@ -298,4 +308,5 @@ track_inst() {
     tier_run acceptance-upgrade
     tier_run example-wheel
     tier_run install-trt
+    tier_run py-install-cli
 }

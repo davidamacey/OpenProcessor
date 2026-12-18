@@ -1,20 +1,15 @@
-"""`./openprocessor backup now|list|restore|recovery-sheet` against a live stack (``-m live``, stack-acting).
+"""`./openprocessor backup now|list|restore|recovery-sheet` of a real install (``-m install_cli``).
 
 Replaces the test of the old ``db backup`` and ``db restore`` commands. The ownership of the vector and text tables
 after a restore is checked where the restore is: ``tests/db/test_backup_dump_restore_db.py`` and, through the
-stack's routes, ``test_live_restore.py``. This test drives the command line the way a person does, on the compose
-project of the live harness (``VERIFY_COMPOSE_PROJECT``, ``conftest.COMPOSE_PROJECT``), and never names another
-project. It lives directly in ``tests/live`` so the live conftest classifies it ``live_serial`` (it is in
-``_classes.STACK_ACTING``: a backup holds the library's maintenance state and a restore swaps its database).
+stack's routes, ``tests/live/test_live_restore.py``. This test drives the command line the way a person does, from
+the folder of an install: the command line builds its compose files from the folder it lives in and refuses a
+project whose containers came from another folder (``assert_project_owned`` in ``openprocessor``), so it cannot
+reach the docker test harness. ``OP_TEST_INSTALL_DIR`` names the install (tier py-install-cli, which the round runs
+last: a backup holds the library's maintenance state and a restore swaps its database); the install's own ``.env``
+names its compose project.
 
-Known-unproven until pass 3: the command line builds its compose file list from the checkout it lives in
-(``scripts/lib/compose_files.sh``) and refuses a project whose containers came from another folder
-(``assert_project_owned`` in ``openprocessor``), so it reaches the harness only if the harness was started
-from this checkout's own compose files. The harness (``docker/test/compose.yml``) was not, and these tests are
-expected red there until pass 3 either starts the product stack for them or moves them to the install phase.
-A red is a result for the pass-3 fix lane, never a reason to skip.
-
-Run: ``.venv/bin/python -m pytest tests/live/test_live_backup_cli.py -m live``.
+Run: ``OP_TEST_INSTALL_DIR=<dir> .venv/bin/python -m pytest tests/install -m install_cli``.
 """
 
 from __future__ import annotations
@@ -26,19 +21,26 @@ from typing import Final
 
 import pytest
 
-from tests.live.conftest import COMPOSE_PROJECT
 
+pytestmark = pytest.mark.install_cli
 
-pytestmark = pytest.mark.live
-
-REPO_ROOT: Final = Path(__file__).resolve().parents[2]
 RUN_S: Final = 3600.0
 
 
+def _install_dir() -> Path:
+    raw = os.environ.get('OP_TEST_INSTALL_DIR', '')
+    assert raw, (
+        'OP_TEST_INSTALL_DIR names the folder of the install to drive (tier py-install-cli sets it)'
+    )
+    path = Path(raw)
+    assert (path / 'openprocessor').is_file(), f'no openprocessor command line in {path}'
+    return path
+
+
 def _cli(*args: str, timeout: float = RUN_S) -> subprocess.CompletedProcess[str]:
-    env = {**os.environ, 'OP_PROJECT': COMPOSE_PROJECT}
-    return subprocess.run(  # nosec B603  fixed argv, the checkout's own CLI
-        [str(REPO_ROOT / 'openprocessor'), *args],
+    env = {k: v for k, v in os.environ.items() if k != 'OP_PROJECT'}
+    return subprocess.run(  # nosec B603  fixed argv, the install's own CLI
+        [str(_install_dir() / 'openprocessor'), *args],
         capture_output=True,
         text=True,
         timeout=timeout,
@@ -73,5 +75,5 @@ def test_the_recovery_sheet_names_the_default_place_and_no_secret() -> None:
     done = _cli('backup', 'recovery-sheet', timeout=300)
     assert done.returncode == 0, done.stderr
     assert 'secrets/backup/local/repository_password' in done.stdout
-    password = (REPO_ROOT / 'secrets' / 'backup' / 'local' / 'repository_password').read_text()
+    password = (_install_dir() / 'secrets' / 'backup' / 'local' / 'repository_password').read_text()
     assert password not in done.stdout
