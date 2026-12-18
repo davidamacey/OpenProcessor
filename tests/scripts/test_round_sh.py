@@ -1245,3 +1245,21 @@ def test_the_writes_tier_gets_the_public_sample_photo_of_the_main_checkout(tmp_p
     assert done.stdout.strip() == 'fails=0', done.stderr
     assert (root / 'test_images' / 'coco' / '000000001584.jpg').read_bytes() == b'jpeg'
     assert (root / 'test_images' / 'coco').is_symlink()
+
+
+def test_the_wheel_example_checks_its_evaluator_runs_and_has_time_for_its_own_waits(
+    full_plan: str,
+) -> None:
+    """RR4: the evaluator step exited 0 and started nothing, and the example then waited ten minutes for a bake-off
+    no worker read. The step fails at once when no evaluator container runs. The example's own bounds (two drains
+    of 900 s, a training run of 900 s, a promotion of 600 s and a bake-off of 600 s) add up to more than 1800 s."""
+    lines = [ln.replace('\\', '') for ln in plan_lines(full_plan, 'example-wheel')]
+    evaluator = next(ln for ln in lines if '] evaluator:' in ln)
+    assert 'openprocessor curation up curation-evaluator' in evaluator
+    assert 'docker ps -q' in evaluator
+    assert 'label=com.docker.compose.project=op-r3-inst' in evaluator
+    assert 'label=com.docker.compose.service=curation-evaluator' in evaluator
+    example = next(ln for ln in lines if '] wheel-example:' in ln)
+    found = re.search(r'--kill-after=60 (\d+) ', example)
+    assert found is not None
+    assert int(found.group(1)) >= 900 * 2 + 900 + 600 + 600

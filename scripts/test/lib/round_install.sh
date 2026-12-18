@@ -199,7 +199,8 @@ tier_install_trt() {
 # the first step is a second installer run that adds the segmenter the example needs to an install that holds the acceptance
 # run's data (a second run keeps the data, INSTALLATION.md "Library, projects, or both") and mounts the COCO folder at
 # /data/source. The segmenter's
-# HuggingFace token reaches the installer as HF_TOKEN_FILE; this file never reads it. The evaluator (bake-off) is on demand.
+# HuggingFace token reaches the installer as HF_TOKEN_FILE; this file never reads it. The evaluator (bake-off) is on demand:
+# a service of its own profile on every layout, started by name.
 tier_example_wheel() {
     local coco token script
     coco=$(input_value OP_EXAMPLE_COCO_CARS_DIR)
@@ -209,10 +210,13 @@ tier_example_wheel() {
         --tiers "$INST_TIERS,segmenter" --source-root "$coco" --gpu-plan "$INST_GPU_PLAN" \
         --release-dir "$OUT/release" --version "v$(< "$ROOT/VERSION")" --image-tag "$ROUND_IMAGE_TAG"
     stepn health 900 curl -fsS --max-time 60 --retry 10 --retry-delay 20 --retry-connrefused "$(inst_url)/ready"
-    stepn evaluator 900 "$(INST_DIR fresh)/openprocessor" curation up curation-evaluator
+    # The bake-off of the example is read by the evaluator alone: a start that leaves no container fails here, not
+    # after the example's ten-minute wait for a bake-off nothing runs.
+    step_sh evaluator 900 "$(printf '%q' "$(INST_DIR fresh)/openprocessor") curation up curation-evaluator && [[ -n \"\$(docker ps -q --filter label=com.docker.compose.project=op-r3-inst --filter label=com.docker.compose.service=curation-evaluator)\" ]] || { echo 'no curation-evaluator container of op-r3-inst runs' >&2; exit 1; }"
     script=$(with_key op-r3-inst "$PY" scripts/examples/wheel_example_live.py --api "$(inst_url)" --project wheels \
         --data-dir "$coco" --container-dir /data/source --gpu "$INST_GPU" --results "$OUT/wheel-example.json")
-    step_sh wheel-example 1800 "$script"
+    # the example's own waits: two drains of 900 s, a training run of 900 s, a promotion and a bake-off of 600 s each
+    step_sh wheel-example 5400 "$script"
     junit_steps
 }
 
