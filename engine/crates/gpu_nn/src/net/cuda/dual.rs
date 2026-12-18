@@ -350,7 +350,7 @@ impl PrecisionSessions {
                 .iter()
                 .map(|b| (b.plan().batch, b.plan().input_bytes, b.plan().output.len)),
         )?;
-        // A pageable session reads nothing through its block: the smallest one the pool gives.
+        // A pageable session reads nothing through its block, so it holds none.
         let pinned = match options.read {
             ReadMode::Pinned => bounds.iter().map(Bound::read_bytes).max().unwrap_or(0),
             ReadMode::Pageable => 0,

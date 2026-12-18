@@ -182,7 +182,8 @@ impl TrunkBuffers {
         raw_stream(&self.stream)
     }
 
-    /// The bytes the buffers hold (the read-back block rounded up to its allocation granule).
+    /// The bytes the buffers hold (the read-back block rounded up to its allocation granule, zero
+    /// when the buffers were made for pageable sessions alone).
     #[must_use]
     pub fn sizes(&self) -> SharedSizes {
         SharedSizes {
