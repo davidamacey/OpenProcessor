@@ -148,9 +148,15 @@ def _reference(
         return faces.boxes, faces.scores, faces.landmarks, np.zeros((0, 512), np.float32)
     crops = np.stack([_aligned(img, k) for k in faces.landmarks])
     x = np.ascontiguousarray(crops[:, :, :, ::-1].transpose(0, 3, 1, 2))
-    inp = grpcclient.InferInput('images', list(x.shape), 'UINT8')
-    inp.set_data_from_numpy(x)
-    v = client.infer(_env('OP_TEST_FACE_RECOGNISER'), [inp], client_timeout=60).as_numpy('output')
+    recogniser = _env('OP_TEST_FACE_RECOGNISER')
+    # a crowd photo has more faces than the model's batch: the engine chunks, so the reference does
+    step = int(client.get_model_config(recogniser).config.max_batch_size) or len(x)
+    rows = []
+    for i in range(0, len(x), step):
+        inp = grpcclient.InferInput('images', list(x[i : i + step].shape), 'UINT8')
+        inp.set_data_from_numpy(np.ascontiguousarray(x[i : i + step]))
+        rows.append(client.infer(recogniser, [inp], client_timeout=60).as_numpy('output'))
+    v = np.concatenate(rows)
     return faces.boxes, faces.scores, faces.landmarks, v / np.linalg.norm(v, axis=1, keepdims=True)
 
 
