@@ -139,6 +139,14 @@ tier_py_differential() {
 # the three upgrade phases are the other tier's, and the installer phases would re-run, repair and uninstall the install the
 # browser tiers use next (the installer itself is exercised by installs-fresh, install-trt and the upgrade tier).
 ACCEPTANCE_OMIT_FRESH=upgrade_seed,upgrade_layout,upgrade_carry,installer_rerun,installer_repair,installer_upgrade,installer_uninstall
+# _acceptance_omit BASE: BASE, the two ingest routes the run does not take (--with-library puts the photos in through a
+# library, and there is no --source-dir) and the phases whose round input is unset (each one's own skip names the option).
+_acceptance_omit() {
+    local omit="$1,ingest,ingest_folder"
+    [[ -n $(input_value OP_R3_VIDEO_DIR) ]] || omit+=",video"
+    [[ -n $(input_value OP_R3_VLM_ID) ]] || omit+=",vlm_switch,vlm_live"
+    printf '%s' "$omit"
+}
 _acceptance_flags() {
     printf '%s\n' --with-library --exclude-class person
     [[ -n $(input_value OP_R3_VIDEO_DIR) ]] && printf '%s\n' --video-dir "$(input_value OP_R3_VIDEO_DIR)"
@@ -153,18 +161,19 @@ tier_acceptance() {
     step_sh acceptance 14400 "$(with_key op-r3-inst scripts/release/acceptance_run.sh --strict --no-installer-phases --base-url "$(inst_url)" \
         --project-name op-r3-inst --install-dir "$(INST_DIR fresh)" --models-dir "$(INST_DIR fresh)/models" --project acc-r3 \
         --images-dir data/samples/coco_va --layout home --train-gpu "$INST_GPU" "${flags[@]}" --report "$OUT/acceptance.json")"
-    _acceptance_junit "$OUT/acceptance.json" "$ACCEPTANCE_OMIT_FRESH"
+    _acceptance_junit "$OUT/acceptance.json" "$(_acceptance_omit "$ACCEPTANCE_OMIT_FRESH")"
 }
 
-# The upgrade of the prepared 0.7.0 install to the round's build, then the same run.
+# The upgrade of the prepared 0.7.0 install to the round's build, then the same run. A 0.7.0 standard install lands on the
+# scale layout (layout_for_footprint), which the layout phase then checks; the uninstall is never run on it.
 tier_acceptance_upgrade() {
     local -a flags=()
     mapfile -t flags < <(_acceptance_flags)
     step_sh acceptance 14400 "$(with_key op-r3-v070 env -u OP_SECRETS_DIR "OP_IMAGE_REPO=$LOCAL_REPO" scripts/release/acceptance_run.sh --strict --upgrade-from v0.7.0 \
         --base-url "$(v070_url)" --project-name op-r3-v070 --install-dir "$(INST_DIR v070)" --models-dir "$(INST_DIR v070)/models" \
-        --project acc-r3-up --images-dir data/samples/coco_va --upgrade-version v0.7.0 --train-gpu "$V070_GPU" "${flags[@]}" \
+        --project acc-r3-up --images-dir data/samples/coco_va --upgrade-version v0.7.0 --layout scale --train-gpu "$V070_GPU" "${flags[@]}" \
         --installer-args "$(_installer_args "$V070_GPU")" --report "$OUT/acceptance-upgrade.json")"
-    _acceptance_junit "$OUT/acceptance-upgrade.json" ""
+    _acceptance_junit "$OUT/acceptance-upgrade.json" "$(_acceptance_omit installer_uninstall)"
 }
 
 # _acceptance_junit REPORT OMIT: the report as the tier's JUnit file; a run that wrote no report leaves no file (NOT RUN).

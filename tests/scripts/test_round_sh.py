@@ -967,3 +967,32 @@ def test_each_ui_acceptance_stage_runs_its_own_test_and_names_the_run_folder(
     install = (SCRIPTS / 'lib' / 'round_install.sh').read_text(encoding='utf-8')
     assert 'sheets in $run/r3/pending' in install
     assert 'into $run/r3/verdicts' in install
+
+
+def _omit(base: str, inputs: dict[str, str]) -> set[str]:
+    script = (
+        f'source {SCRIPTS}/lib/round_install.sh; declare -A INPUT_VALUES=(); '
+        + ''.join(f'INPUT_VALUES[{k}]={v}; ' for k, v in inputs.items())
+        + 'input_value() { printf "%s" "${INPUT_VALUES[$1]:-}"; }; '
+        + f'_acceptance_omit {base}'
+    )
+    done = subprocess.run(['bash', '-c', script], capture_output=True, text=True, check=True)
+    return set(done.stdout.split(','))
+
+
+def test_an_acceptance_tier_leaves_out_the_phases_that_cannot_apply_to_it(full_plan: str) -> None:
+    """C3: a phase that skips itself is a skipped case, which the verdict does not accept (NOT MEASURED). The
+    phases a tier cannot run are left out by name: the ingest routes the run does not take, and the phases
+    whose round input is unset. The upgrade checks the layout a 0.7.0 standard install lands on (scale)."""
+    assert _omit('installer_uninstall', {}) == {
+        'installer_uninstall', 'ingest', 'ingest_folder', 'video', 'vlm_switch', 'vlm_live',
+    }  # fmt: skip
+    given = {'OP_R3_VIDEO_DIR': '/v', 'OP_R3_VLM_ID': 'qwen'}
+    assert _omit('installer_uninstall', given) == {'installer_uninstall', 'ingest', 'ingest_folder'}
+    install = (SCRIPTS / 'lib' / 'round_install.sh').read_text(encoding='utf-8')
+    assert '"$(_acceptance_omit "$ACCEPTANCE_OMIT_FRESH")"' in install
+    assert '"$(_acceptance_omit installer_uninstall)"' in install
+    upgrade = next(
+        ln for ln in plan_lines(full_plan, 'acceptance-upgrade') if '] acceptance:' in ln
+    )
+    assert _flag(upgrade, '--layout') == 'scale'
