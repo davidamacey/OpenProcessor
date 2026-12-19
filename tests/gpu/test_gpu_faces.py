@@ -50,6 +50,13 @@ ENGINE_MODELS = (
 N_IMAGES = 40
 BOX_ATOL_PX = 1.0  # same detector at the same size: decode and resample differences only
 COSINE_P01_MIN = 0.995  # the F1 gate, against the oracle of each face
+#: A candidate's score, engine against reference. nvJPEG and the GPU bilinear give the detector
+#: other pixels than OpenCV, which moves its FP16 scores (steps of 2**-11 near 0.9): over the 40
+#: tiled photos of RR12 the median gap was one step, the largest 0.0093 (19 steps).
+SCORE_ATOL = 0.02
+SCORE_MIN, NMS, MAX_FACES = 0.5, 0.4, 128
+#: ``max_faces`` of the plan that returns every candidate (``nms`` 1.0 suppresses nothing)
+ALL_CANDIDATES = 100_000
 #: detector passes per engine call (`PASSES_PER_CALL` in engine/crates/frame_engine/src/branches/faces/mod.rs)
 PASSES_PER_CALL = 8
 
@@ -71,15 +78,15 @@ def clients() -> tuple[Any, Any]:
     )
 
 
-def _faces_plan(**extra: int) -> str:
+def _faces_plan(**extra: float) -> str:
     faces = {
         'detector': _env('OP_TEST_FACE_DETECTOR'),
         'input_size': 640,
         'recogniser': _env('OP_TEST_FACE_RECOGNISER'),
         'batch': 32,
-        'score_min': 0.5,
-        'nms': 0.4,
-        'max_faces': 128,
+        'score_min': SCORE_MIN,
+        'nms': NMS,
+        'max_faces': MAX_FACES,
         **extra,
     }
     return json.dumps({'version': 1, 'branches': ['faces', 'face_embed'], 'crops': 'none',
@@ -116,17 +123,21 @@ def _aligned(img: np.ndarray, lmk: np.ndarray) -> np.ndarray:
     return cv2.resize(wide, (112, 112), interpolation=cv2.INTER_AREA)
 
 
-def _reference(
-    client: Any, data: bytes, tiles: dict[str, int] | None = None
-) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
-    """Boxes, scores, landmarks and unit vectors of the reference path, best score first. ``tiles``
-    (``coarse``, ``tile_side``, ``overlap`` of the plan) adds the passes the engine adds: the frame in
-    a square of ``coarse`` pixels and, above ``tile_side``, overlapping windows of the frame scaled
-    to that side."""
-    import tritonclient.grpc as grpcclient
-
+def _decode(data: bytes) -> np.ndarray:
     img = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR)
     assert img is not None
+    return img
+
+
+def _ref_candidates(
+    client: Any, img: np.ndarray, tiles: dict[str, int] | None = None
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Every pass's detections at ``SCORE_MIN`` in source pixels, before NMS: scores, boxes and
+    landmarks ``[n, 5, 2]``. ``tiles`` (``coarse``, ``tile_side``, ``overlap`` of the plan) adds the
+    passes the engine adds: the frame in a square of ``coarse`` pixels and, above ``tile_side``,
+    overlapping windows of the frame scaled to that side."""
+    import tritonclient.grpc as grpcclient
+
     h, w = img.shape[:2]
     passes = [scrfd.whole_pass(w, h, 640)]
     if tiles:
@@ -140,10 +151,7 @@ def _reference(
         canvas = np.zeros((640, 640, 3), np.uint8)
         canvas[:wh, :ww] = scaled[top : top + wh, left : left + ww]
         canvases.append(canvas[:, :, ::-1].transpose(2, 0, 1))
-    # The engine sends a photo's passes to the detector together, in calls of PASSES_PER_CALL; an
-    # engine's answer for one image can depend on the batch it rides in (other tactics), and across
-    # passes NMS keeps the best score, so a reference called one pass at a time can pick another
-    # pass's box for the same face. Calling in the engine's batches compares like with like.
+    # the engine's calls of PASSES_PER_CALL passes, so a batch-dependent answer compares like with like
     parts = []
     for at in range(0, len(passes), PASSES_PER_CALL):
         planes = np.ascontiguousarray(np.stack(canvases[at : at + PASSES_PER_CALL]))
@@ -152,11 +160,22 @@ def _reference(
         res = client.infer(_env('OP_TEST_FACE_DETECTOR'), [inp], client_timeout=60)
         for i, p in enumerate(passes[at : at + PASSES_PER_CALL]):
             outs = {n: res.as_numpy(n)[i] for n in scrfd.OUTPUT_NAMES}
-            parts.append(scrfd.to_source(p, w, h, *scrfd.decode(outs, 640, 640, 0.5)))
-    faces = scrfd.merge(parts, 0.4, 128)
-    if not len(faces.scores):
-        return faces.boxes, faces.scores, faces.landmarks, np.zeros((0, 512), np.float32)
-    crops = np.stack([_aligned(img, k) for k in faces.landmarks])
+            parts.append(scrfd.to_source(p, w, h, *scrfd.decode(outs, 640, 640, SCORE_MIN)))
+    return (
+        np.concatenate([q[0] for q in parts]).astype(np.float32),
+        np.concatenate([q[1] for q in parts]).astype(np.float32),
+        np.concatenate([q[2] for q in parts]).astype(np.float32),
+    )
+
+
+def _ref_vectors(client: Any, img: np.ndarray, landmarks: np.ndarray) -> np.ndarray:
+    """Unit ArcFace vectors of the faces at ``landmarks`` ``[n, 5, 2]``: the reference warp
+    (``_aligned``) and the recogniser."""
+    import tritonclient.grpc as grpcclient
+
+    if not len(landmarks):
+        return np.zeros((0, 512), np.float32)
+    crops = np.stack([_aligned(img, k) for k in landmarks])
     x = np.ascontiguousarray(crops[:, :, :, ::-1].transpose(0, 3, 1, 2))
     recogniser = _env('OP_TEST_FACE_RECOGNISER')
     # a crowd photo has more faces than the model's batch: the engine chunks, so the reference does
@@ -167,7 +186,38 @@ def _reference(
         inp.set_data_from_numpy(np.ascontiguousarray(x[i : i + step]))
         rows.append(client.infer(recogniser, [inp], client_timeout=60).as_numpy('output'))
     v = np.concatenate(rows)
-    return faces.boxes, faces.scores, faces.landmarks, v / np.linalg.norm(v, axis=1, keepdims=True)
+    return v / np.linalg.norm(v, axis=1, keepdims=True)
+
+
+def _reference(client: Any, data: bytes) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """Boxes, scores, landmarks and unit vectors of the reference path, best score first."""
+    img = _decode(data)
+    faces = scrfd.merge([_ref_candidates(client, img)], NMS, MAX_FACES)
+    return faces.boxes, faces.scores, faces.landmarks, _ref_vectors(client, img, faces.landmarks)
+
+
+def _engine_vectors(out: dict[str, Any]) -> np.ndarray:
+    """One row per engine face, zeros for a face the engine did not embed."""
+    ev = np.zeros((len(out[engine_out.FACE_BOXES]), 512), np.float32)
+    if out[engine_out.FACE_EMBEDDED].any():
+        ev[out[engine_out.FACE_EMBEDDED]] = out[engine_out.FACE_EMBEDDINGS]
+    return ev
+
+
+def _unmatched(
+    boxes: np.ndarray, scores: np.ndarray, other_boxes: np.ndarray, other_scores: np.ndarray
+) -> list[str]:
+    """The candidates scored ``SCORE_MIN + SCORE_ATOL`` or more that have no candidate on the
+    other side within ``BOX_ATOL_PX`` and ``SCORE_ATOL``. Below that floor a candidate's twin may
+    fall under ``SCORE_MIN`` on the other side, so its absence proves nothing."""
+    out = []
+    for b, s in zip(boxes, scores, strict=True):
+        if s < SCORE_MIN + SCORE_ATOL:
+            continue
+        near = np.abs(other_boxes.reshape(-1, 4) - b).max(axis=1, initial=0.0) <= BOX_ATOL_PX
+        if not near.any() or np.abs(other_scores[near] - s).min() > SCORE_ATOL:
+            out.append(f'{np.round(b, 2).tolist()} at {s:.4f}')
+    return out
 
 
 def test_a_photo_without_a_face_answers_no_face(clients: tuple[Any, Any]) -> None:
@@ -189,10 +239,7 @@ def test_faces_and_vectors_agree_with_the_reference(clients: tuple[Any, Any]) ->
         data = f.read_bytes()
         rb, _, _, rv = _reference(clients[0], data)
         out = _engine(clients[1], data)
-        eb = out[engine_out.FACE_BOXES]
-        ev = np.zeros((len(eb), 512), np.float32)
-        if out[engine_out.FACE_EMBEDDED].any():
-            ev[out[engine_out.FACE_EMBEDDED]] = out[engine_out.FACE_EMBEDDINGS]
+        eb, ev = out[engine_out.FACE_BOXES], _engine_vectors(out)
         for b, v in zip(rb, rv, strict=True):
             faces += 1
             assert len(eb), f'{f.name}: no engine face for {b}'
@@ -209,27 +256,51 @@ TILED = {'coarse': 320, 'tile_side': 640, 'overlap': 64}
 
 
 def test_tiled_faces_and_vectors_agree_with_the_reference(clients: tuple[Any, Any]) -> None:
-    """Under a tiled plan every reference face (the reference runs the same coarse square and
-    tiles) has the engine face over it within ``BOX_ATOL_PX`` and the same vector. Catches a tile
-    grid, an edge drop, a per-axis scale, an NMS order or a warp that is not the reference's."""
+    """Under a tiled plan the engine's candidates (every pass's detections before NMS, asked
+    for with ``nms`` 1.0) and the reference's (the same coarse square and tiles) pair up within
+    ``BOX_ATOL_PX`` and ``SCORE_ATOL``; the engine's answer is, to the bit, the reference NMS
+    applied to the engine's own candidates; and each answered face has the reference vector at
+    its landmarks. Catches a tile grid, an edge drop, a per-axis scale, a coarse pass mapped back
+    at the wrong scale, an NMS order or threshold, and a warp that is not the reference's.
+
+    The answer is not compared with the reference's answer box by box: across passes NMS keeps
+    the best score, and one face seen by two passes can score within one FP16 step in both. On
+    ``12_Group_Group_12_Group_Group_12_253.jpg`` (RR12) the face at x 772, y 41 scores 0.887207
+    in the whole pass and 0.888184 in the coarse one on the reference (OpenCV pixels), 0.887695
+    and 0.887207 on the engine (nvJPEG and GPU bilinear pixels): each pass's box agrees within
+    0.05 px, but the coarse box wins on one side and the whole-frame box, 7.25 px taller, on the
+    other. The FP32 source model on the CPU puts the two at 0.887287 and 0.887658, 3.7e-4 apart,
+    under one FP16 step (4.9e-4): which pass wins such a tie is the pixels' rounding, not the
+    engine's logic, so the test checks the two well-conditioned halves the answer is made of."""
     files = sorted(Path(_env('OP_TEST_FACE_IMAGES')).rglob('*.jpg'))[:N_IMAGES]
     assert files, 'OP_TEST_FACE_IMAGES has no JPEG'
     plan = _faces_plan(**TILED)
+    every_plan = _faces_plan(**TILED, nms=1.0, max_faces=ALL_CANDIDATES)
     cosines: list[float] = []
     faces = 0
     for f in files:
         data = f.read_bytes()
-        rb, _, _, rv = _reference(clients[0], data, TILED)
+        img = _decode(data)
+        rs, rb, _ = _ref_candidates(clients[0], img, TILED)
+        every = _engine(clients[1], data, every_plan)
+        assert every[engine_out.FACE_OVERFLOW].tolist() == [0], f'{f.name}: candidates past the cap'
+        es, eb = every[engine_out.FACE_SCORES], every[engine_out.FACE_BOXES]
+        ek = every[engine_out.FACE_LANDMARKS].reshape(-1, 5, 2)
+        missing, extra = _unmatched(rb, rs, eb, es), _unmatched(eb, es, rb, rs)
+        assert not missing, f'{f.name}: reference candidates the engine lacks: {missing[:5]}'
+        assert not extra, f'{f.name}: engine candidates the reference lacks: {extra[:5]}'
+
         out = _engine(clients[1], data, plan)
-        eb = out[engine_out.FACE_BOXES]
-        ev = np.zeros((len(eb), 512), np.float32)
-        if out[engine_out.FACE_EMBEDDED].any():
-            ev[out[engine_out.FACE_EMBEDDED]] = out[engine_out.FACE_EMBEDDINGS]
-        for b, v in zip(rb, rv, strict=True):
-            faces += 1
-            assert len(eb), f'{f.name}: no engine face for {b}'
-            k = int(np.argmin(np.abs(eb - b).max(axis=1)))
-            assert np.abs(eb[k] - b).max() <= BOX_ATOL_PX, f'{f.name}: {eb[k]} vs {b}'
-            cosines.append(float(ev[k] @ v))
-    assert faces >= 10, f'only {faces} reference faces in {len(files)} photos'
+        want = scrfd.merge([(es, eb, ek)], NMS, MAX_FACES)
+        np.testing.assert_array_equal(out[engine_out.FACE_BOXES], want.boxes, err_msg=f.name)
+        np.testing.assert_array_equal(out[engine_out.FACE_SCORES], want.scores, err_msg=f.name)
+        np.testing.assert_array_equal(
+            out[engine_out.FACE_LANDMARKS].reshape(-1, 5, 2), want.landmarks, err_msg=f.name
+        )
+        assert out[engine_out.FACE_OVERFLOW].tolist() == [want.overflow], f.name
+
+        rv, ev = _ref_vectors(clients[0], img, want.landmarks), _engine_vectors(out)
+        faces += len(rv)
+        cosines += [float(a @ b) for a, b in zip(ev, rv, strict=True)]
+    assert faces >= 10, f'only {faces} faces in {len(files)} photos'
     assert np.percentile(cosines, 1) >= COSINE_P01_MIN, sorted(cosines)[:5]
