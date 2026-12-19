@@ -61,7 +61,10 @@ installer run starts and cards the two lanes that replace the external commands 
 [`29_ocr_range_profiles_plan.md`](v080_rust/29_ocr_range_profiles_plan.md) puts the OCR networks back on TensorRT
 under `auto` with one range optimisation profile per network and contexts made per shape on first use.
 [`31_round_and_install_speed_plan.md`](v080_rust/31_round_and_install_speed_plan.md) measures where the release
-round and an install spend their time and ranks the changes that remove the idle and repeated work. This folder replaces four earlier Rust plans, deleted on 8 Dec 2026 (readable at `efdbd4835`).
+round and an install spend their time and ranks the changes that remove the idle and repeated work.
+[`32_release_completion_plan.md`](v080_rust/32_release_completion_plan.md) finishes 0.8.0 with the items moved into
+the release (docs and README, the 12 GB card, the Triton rename, the leak check, the speed runs) on one schedule
+and one full round. This folder replaces four earlier Rust plans, deleted on 8 Dec 2026 (readable at `efdbd4835`).
 
 ## Reference docs
 
