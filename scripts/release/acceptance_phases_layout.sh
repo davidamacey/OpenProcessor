@@ -164,6 +164,14 @@ layout_supervision() {
     layout_verbs
 }
 
+# _refusal_restore ENVFILE BACKUP: the install's .env back, and the api container made again from it. A container made
+# with the retired variable stops itself at every start (restart: always), so it is made again however the phase ends:
+# RR11 left it down after a failed check, and the teardown and every later tier met a dead API.
+_refusal_restore() {
+    cp -p "$2" "$1" || return 1
+    op_cli restart api >> "$WORKDIR/layout.log" 2>&1
+}
+
 # E1-c: a retired variable in .env is refused twice. The install's CLI refuses every command before it touches a
 # container (openprocessor main, refuse_retired_env), so the container is then made the way a plain `docker compose up`
 # would make it, and it stops itself (nonzero exit code: s6-rc halts with its own code and the refusal's 78 is only in
@@ -173,8 +181,10 @@ layout_refusal() {
     retired="$(jq -r '.retired[0].name' "${_ACC_DIR}/../../contracts/json/retired_env.json" 2> /dev/null)"
     [[ -n "$retired" && "$retired" != null ]] || fail "contracts/json/retired_env.json names no retired variable"
     cp -p "$envfile" "$backup"
-    # restores the install's .env however the phase ends (the phase runs in its own subshell)
-    trap 'cp -p "'"$backup"'" "'"$envfile"'"' EXIT
+    # restores the install's .env and container however the phase ends (the phase runs in its own subshell, so the
+    # two globals the trap reads live only as long as it)
+    REFUSAL_ENVFILE="$envfile" REFUSAL_BACKUP="$backup"
+    trap '_refusal_restore "$REFUSAL_ENVFILE" "$REFUSAL_BACKUP" || echo "layout: the api container was not made again after the refusal" >&2' EXIT
     printf '%s=1\n' "$retired" >> "$envfile"
     cid="$(app_cid)"
     if op_cli restart api > "$WORKDIR/refusal.cli.log" 2>&1; then
@@ -189,12 +199,15 @@ layout_refusal() {
         [[ "$code" =~ ^[0-9]+$ && "$code" != 0 ]]
     }
     poll "$PHASE_TIMEOUT" _refused || fail "a retired variable (${retired}) did not stop the container with a nonzero exit code (last: ${code:-none})"
-    docker compose -p "$PROJECT_NAME" logs --no-color api 2>&1 | grep -q -- "$retired" \
+    # The log is read whole into a file before it is searched: `docker compose logs | grep -q` under pipefail fails when
+    # grep stops at the match while compose still writes (SIGPIPE, exit 141), and the restarting container's log is long.
+    docker compose -p "$PROJECT_NAME" logs --no-color api > "$WORKDIR/refusal.container.log" 2>&1 \
+        || fail "cannot read the api container log: $(tail -c 300 "$WORKDIR/refusal.container.log")"
+    grep -q -- "$retired" "$WORKDIR/refusal.container.log" \
         || fail "the refusal of ${retired} is not visible in the container log"
     ev "retired variable refused: the container stopped with exit code ${code} and the log names ${retired}"
-    cp -p "$backup" "$envfile"
     trap - EXIT
-    op_cli restart api >> "$WORKDIR/layout.log" 2>&1 || fail "restart of api after removing ${retired} failed"
+    _refusal_restore "$envfile" "$backup" || fail "restart of api after removing ${retired} failed"
     wait_stack_ready "after the refusal was cleared"
     ev "the install's .env restored; the stack is healthy again (container ${cid:0:12} replaced)"
 }
@@ -217,8 +230,9 @@ layout_stop_order() {
     code="$(inspect_field '{{.State.ExitCode}}' "$cid")"
     [[ "$code" == 0 ]] || fail "the api container stopped with exit code ${code}, not 0"
     [[ "$grace" =~ ^[0-9]+$ ]] && ((secs < grace)) || fail "the stop took ${secs}s against a grace period of ${grace:-?}s"
-    ! docker compose -p "$PROJECT_NAME" logs --no-color api 2>&1 | grep -qiE 'sigkill|killed process|signal 9' \
-        || fail "the stop log shows a SIGKILL"
+    docker compose -p "$PROJECT_NAME" logs --no-color api > "$WORKDIR/stop.container.log" 2>&1 \
+        || fail "cannot read the api container log: $(tail -c 300 "$WORKDIR/stop.container.log")"
+    ! grep -qiE 'sigkill|killed process|signal 9' "$WORKDIR/stop.container.log" || fail "the stop log shows a SIGKILL"
     ev "stop: exit code 0 after ${secs}s (grace ${grace}s), no SIGKILL in the log"
     op_cli start >> "$WORKDIR/layout.log" 2>&1 || fail "start after the stop failed"
     wait_stack_ready "after the stop and start"

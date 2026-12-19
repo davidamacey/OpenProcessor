@@ -88,7 +88,7 @@ env_has_name() { grep -q -- "^${1}=" "$2" 2> /dev/null; }
 # env_list_has KEY NAME [FILE]: NAME is a whole item of the last KEY= list of the .env (or FILE).
 env_list_has() {
     local file="${3:-${INSTALL_DIR}/.env}"
-    sed -n -E "s/^${1}=//p" "$file" | tail -n 1 | tr -d "\"'" | tr ',' '\n' | grep -qx -- "$2"
+    grep -qx -- "$2" <<< "$(sed -n -E "s/^${1}=//p" "$file" | tail -n 1 | tr -d "\"'" | tr ',' '\n')"
 }
 
 # upgrade_fetch_checkpoint DEST: the public yolo11s.pt, checked against its pinned SHA-256.
