@@ -83,6 +83,31 @@ install_alive() {
     [[ -e $OUT/.up/$1 ]] && curl -fsS --max-time 20 "$2/ready" > /dev/null 2>&1
 }
 
+# install_url NAME: the API address of one of the round's installs.
+install_url() {
+    case "$1" in
+        op-r3-inst) inst_url ;;
+        op-r3-v070) v070_url ;;
+        *) return 1 ;;
+    esac
+}
+
+# install_ready NAME: the install's API answers /ready, with curl's own retries (INSTALL_READY_RETRIES, about 2 min).
+# The tiers of the inst track share one install, so a tier that leaves it down would otherwise hand every later tier
+# connection resets and 502s (RR11: the acceptance run left op-r3-inst down; the seed and four browser tiers failed).
+install_ready() {
+    local url
+    url=$(install_url "$1") || return 0
+    curl -fsS --max-time 20 --retry "${INSTALL_READY_RETRIES:-6}" --retry-delay 20 --retry-connrefused \
+        --retry-all-errors "$url/ready" > /dev/null 2>&1
+}
+
+# install_down_reason NAME: why a tier or stage that needs the install is not run.
+install_down_reason() {
+    printf 'install:%s does not answer %s/ready after %s: that step left it down (see %s.log); nothing that needs it runs' \
+        "$1" "$(install_url "$1")" "${LAST_TIER:-the install}" "${LAST_TIER:-installs-fresh}"
+}
+
 _inst_down_text() {
     printf '[[ -d %q ]] || exit 0; cd %q; docker compose -p %s down -v --remove-orphans' "$2" "$2" "$1"
 }
@@ -325,6 +350,11 @@ _seed_once() {
 _seed_fresh() {
     local api work="$OUT/seed"
     api=$(inst_url)
+    if [[ $DRY != 1 ]] && ! install_ready op-r3-inst; then
+        printf 'NOT RUN: %s\n' "$(install_down_reason op-r3-inst)" >> "$OUT/$CUR_TIER.log"
+        TIER_RC=4
+        return 0
+    fi
     _seed_once people-library 7200 "$(_accounts_kit "$work/accounts" --a-library "$SEED_LIBRARY=/data/seed/library" --b-upload-folder "$(seed_root)/library" --row bootstrap)"
     _seed_once clips 3600 "$(with_key op-r3-inst "$PY" scripts/validation/ch4_load_library.py --api "$api" run --project "$SEED_LIBRARY" --folder /data/seed/clips)"
     _seed_once workspace 10800 "$(with_key op-r3-inst scripts/release/acceptance_run.sh --keep-data --only "$SEED_PHASES" --base-url "$api" \
