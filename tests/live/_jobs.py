@@ -93,6 +93,7 @@ from src.services.projects.script_binding import bind_script_actor
 from src.services.jobs.service import start_job
 
 SLUGS = {slugs!r}
+PROJECT_KIND = {project_kind!r}
 
 async def main():
     ids = {{}}
@@ -101,13 +102,22 @@ async def main():
             ids[slug] = (await session.execute(
                 text('SELECT id FROM projects WHERE slug = :s'), {{'s': slug}}
             )).scalar_one()
+    # With a project kind, the {count} jobs of the main kind are deployment-wide and each slug
+    # gets one project job, spread evenly through the flood.
+    step = max(1, {count} // len(SLUGS)) if PROJECT_KIND else 0
     began = time.monotonic()
     for i in range({count}):
         async with async_session_factory()() as session:
-            await start_job(
-                session, {kind!r}, ids[SLUGS[i % len(SLUGS)]],
-                params={{'crop_ids': [], 'load_run': {run!r}, 'i': i}},
-            )
+            params = {{'crop_ids': [], 'load_run': {run!r}, 'i': i}}
+            if PROJECT_KIND:
+                await start_job(session, {kind!r}, None, params={{'load_run': {run!r}, 'i': i}})
+            else:
+                await start_job(session, {kind!r}, ids[SLUGS[i % len(SLUGS)]], params=params)
+        if PROJECT_KIND and i % step == 0 and i // step < len(SLUGS):
+            async with async_session_factory()() as session:
+                await start_job(
+                    session, PROJECT_KIND, ids[SLUGS[i // step]], params=params,
+                )
     print(json.dumps({{'seconds': time.monotonic() - began}}))
 
 bind_script_actor('live harness: start or cancel a job as the system')
@@ -172,11 +182,19 @@ def start_job_in_project(kind: str, *, slug: str = 'default', **params: Any) -> 
     return str(json.loads(proc.stdout.strip().splitlines()[-1])['job_id'])
 
 
-def start_burst(count: int, run: str, slugs: list[str], kind: str) -> float:
-    """Start ``count`` ``kind`` jobs over the projects ``slugs``; the seconds the starts took."""
+def start_burst(
+    count: int, run: str, slugs: list[str], kind: str, project_kind: str | None = None
+) -> float:
+    """Start ``count`` ``kind`` jobs over the projects ``slugs``; the seconds the starts took.
+
+    With ``project_kind`` the ``count`` jobs of ``kind`` are deployment-wide (no project) and each
+    slug also gets one ``project_kind`` job, started among them (``count`` + len(slugs) jobs).
+    """
     proc = compose(
         'exec', '-T', 'api', 'python', '-',
-        stdin=_START_BURST.format(count=count, run=run, slugs=slugs, kind=kind),
+        stdin=_START_BURST.format(
+            count=count, run=run, slugs=slugs, kind=kind, project_kind=project_kind
+        ),
         check=False, timeout=900,
     )  # fmt: skip
     if proc.returncode != 0:
