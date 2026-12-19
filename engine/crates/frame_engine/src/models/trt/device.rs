@@ -181,6 +181,7 @@ impl TrtSessions {
             TrunkLoad {
                 shapes: tails.specs(),
                 max_batch,
+                only_batch: None,
                 guard,
                 weights: TrunkWeights {
                     buffers: &[],
@@ -258,6 +259,7 @@ impl MakeShape for RangeShapes {
                     input_bytes: CHANNELS * hw.0 * hw.1,
                 }],
                 max_batch: plan.max_batch,
+                only_batch: None,
                 guard: self.guard,
                 weights: TrunkWeights {
                     buffers: &[],

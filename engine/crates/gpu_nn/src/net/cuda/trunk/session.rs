@@ -5,7 +5,7 @@
 //! The capture follows `TensorRT` 11.5 "Inference with CUDA Graphs": the engine's
 //! enqueue is called once eagerly for a context before its capture (`TensorRT` does its deferred
 //! shape and resource updates on the first call), a graph is bound to its context's addresses
-//! (fixed by [`bind_contexts`] before any pass), and a capture that fails is an error of the load:
+//! (fixed by [`bind_batches`] before any pass), and a capture that fails is an error of the load:
 //! the session never falls back to eager launches, which is the executor's decision.
 //! [`Gpu::capture_nonempty`](cudakit::Gpu::capture_nonempty) is the one `unsafe` call, with the
 //! contract `graph.rs` documents, kept here by ownership: the arena, the input, the
@@ -13,6 +13,7 @@
 //! `Drop` waits for the stream.
 
 use std::any::Any;
+use std::ops::RangeInclusive;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use cudakit::Graph;
@@ -23,7 +24,7 @@ use gpu_runtime::gated;
 use gpu_runtime::planner::CONTEXT_MEMORY_ALIGNMENT;
 
 use super::{
-    ContextKey, LayoutError, ShapeSpec, SharedSizes, Trunk, TrunkError, TrunkLayout, bind_contexts,
+    ContextKey, LayoutError, ShapeSpec, SharedSizes, Trunk, TrunkError, TrunkLayout, bind_batches,
 };
 use crate::kernels::NnRuntime;
 use crate::kernels::linear::Math;
@@ -104,8 +105,15 @@ pub struct TrunkWeights<'a> {
 pub struct TrunkLoad<'a> {
     /// The tail of each input shape of the engine, in the engine's order.
     pub shapes: Vec<ShapeSpec<'a>>,
-    /// The largest batch served; every size `1..=max_batch` gets a graph.
+    /// The largest batch served; every size `1..=max_batch` gets a graph unless `only_batch`
+    /// names one.
     pub max_batch: usize,
+    /// The one batch size the session binds and captures, every other refused at run: a range
+    /// engine's shape made on its first call binds the engine's context of the size asked and no
+    /// other (an execution context costs a creation and device memory of its own). `None` binds
+    /// and captures every size `1..=max_batch`. The layout is planned for `max_batch` either way,
+    /// so a one-size session fits the buffers of a session of every size.
+    pub only_batch: Option<usize>,
     /// Whether each replay flags the images whose trunk outputs hold a NaN or an infinity
     /// ([`TrunkRead::flagged`]): the guard of an FP16 engine.
     pub guard: bool,
@@ -297,8 +305,9 @@ impl Pass<'_> {
 }
 
 impl TrunkSession {
-    /// Lays out, binds, runs and captures every context of `trunk` on `runtime`'s card, in an
-    /// arena, an input buffer and a read-back block of the session's own.
+    /// Lays out, binds, runs and captures every context of `trunk` (those of
+    /// [`TrunkLoad::only_batch`] when it names one) on `runtime`'s card, in an arena, an input
+    /// buffer and a read-back block of the session's own.
     ///
     /// # Errors
     ///
@@ -339,18 +348,15 @@ impl TrunkSession {
         let TrunkLoad {
             shapes,
             max_batch,
+            only_batch,
             guard,
             weights,
             read: read_mode,
             sink,
         } = params;
         check_read(guard, read_mode)?;
-        let card = runtime
-            .gpu()
-            .context()
-            .attribute(CUdevice_attribute::CU_DEVICE_ATTRIBUTE_TEXTURE_ALIGNMENT)
-            .map_err(CudaRunError::from)?;
-        check_scratch_alignment(i64::from(card))?;
+        let sizes = batch_sizes(only_batch, max_batch)?;
+        check_card_alignment(runtime)?;
         let layout = TrunkLayout::plan(&shapes, trunk.as_ref(), max_batch)?;
         if let Some(shared) = shared {
             shared.sizes().check_holds(SharedSizes::of(&layout, 0))?;
@@ -365,7 +371,7 @@ impl TrunkSession {
         // Declared after the allocations, so it runs before they are freed: any error from here
         // (a refused binding, a failed capture) leaves nothing queued on the stream.
         let _settle = Settle(&stream);
-        bind_contexts(
+        bind_batches(
             &layout,
             trunk.as_mut(),
             (
@@ -373,6 +379,7 @@ impl TrunkSession {
                 held(&input).base_address(&stream),
             ),
             raw_stream(&stream)?,
+            sizes.clone(),
         )?;
         let mut guard = guard
             .then(|| stream.alloc_zeros::<u32>(max_batch))
@@ -387,7 +394,7 @@ impl TrunkSession {
         let mut reads = 0;
         for (shape, spec) in shapes.iter().enumerate() {
             let per_image = output_floats(spec.tail, shape)?;
-            let captured = PerBatch::capture(max_batch, |batch| {
+            let captured = PerBatch::capture_sizes(sizes.clone(), |batch| {
                 let key = ContextKey { shape, batch };
                 let context = layout.context(key)?;
                 let mut bound = Bound::new(&runner, spec.tail, &context.plan, batch, &arena)?;
@@ -414,7 +421,7 @@ impl TrunkSession {
                 // capture, (3) a queued replay finishes before the buffers go. (1): the arena, the
                 // input, the flags, the weight aliases and the engine (whose contexts hold the
                 // bound addresses) are fields of the session, none ever replaced, and the bound
-                // addresses never change after `bind_contexts`. (2): the session is built on one
+                // addresses never change after `bind_batches`. (2): the session is built on one
                 // thread and its stream is its own (one runtime per session). (3): `Drop`
                 // synchronizes the stream, and the graphs drop before everything else (field
                 // order).
@@ -506,7 +513,7 @@ impl TrunkSession {
         };
         let mut need = 0;
         for per_shape in &self.graphs {
-            for batch in 1..=max_batch {
+            for batch in per_shape.sizes() {
                 let (_, bound) = per_shape.get(batch)?;
                 if !bound.compact_fits(&rows) {
                     return Err(CudaRunError::Operands(format!(
@@ -736,6 +743,30 @@ impl TrunkSession {
             rows: read.rows,
             flagged: read.flagged,
         })
+    }
+}
+
+/// [`check_scratch_alignment`] of the CUDA memory alignment of `runtime`'s card.
+fn check_card_alignment(runtime: &NnRuntime) -> Result<(), TrunkSessionError> {
+    let card = runtime
+        .gpu()
+        .context()
+        .attribute(CUdevice_attribute::CU_DEVICE_ATTRIBUTE_TEXTURE_ALIGNMENT)
+        .map_err(CudaRunError::from)?;
+    check_scratch_alignment(i64::from(card))
+}
+
+/// The batch sizes a session binds and captures: `only` alone, or every size `1..=max_batch`.
+fn batch_sizes(
+    only: Option<usize>,
+    max_batch: usize,
+) -> Result<RangeInclusive<usize>, TrunkSessionError> {
+    match only {
+        None => Ok(1..=max_batch),
+        Some(batch) if (1..=max_batch).contains(&batch) => Ok(batch..=batch),
+        Some(batch) => Err(TrunkSessionError::Operands(format!(
+            "a session of the one batch {batch}, of a layout of batches 1 to {max_batch}"
+        ))),
     }
 }
 

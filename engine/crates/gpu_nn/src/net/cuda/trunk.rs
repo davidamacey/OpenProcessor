@@ -19,7 +19,9 @@ mod session;
 
 use crate::net::BufferId;
 
-pub use layout::{ContextLayout, LayoutError, ShapeSpec, SharedSizes, TrunkLayout, bind_contexts};
+pub use layout::{
+    ContextLayout, LayoutError, ShapeSpec, SharedSizes, TrunkLayout, bind_batches, bind_contexts,
+};
 pub use session::{
     TrunkBuffers, TrunkLoad, TrunkRead, TrunkSession, TrunkSessionError, TrunkWeights,
     check_scratch_alignment,
