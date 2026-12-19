@@ -1,15 +1,18 @@
 """The 1,000-job load check (the job-queue plan step 24, owner decision D-83).
 
 ``VERIFY_LOAD_JOBS`` sets the job count (default 1000; use 50 for a smoke run of the same path).
-It queues that many ``vlm_label_batch`` jobs (empty crop list) over 10 projects against 4 ``jobs-worker`` processes (2 replicas, concurrency 2)
-and requires: every job ends ``completed``; none is lost or run twice (one ``job_attempts`` row
+It queues that many deployment-wide ``noop`` jobs, with one project-scoped ``vlm_label_batch`` job
+(empty crop list) in each of 10 projects started among them, against 4 ``jobs-worker`` processes
+(2 replicas, concurrency 2) and requires: every job ends ``completed``; none is lost or run twice (one ``job_attempts`` row
 per job); no deadlock in the worker logs; the peak of ``pg_stat_activity`` stays inside the
 connection budget (``max_connections - 13``, 02b section 8); the run ends inside the bound of
 1.2 s per job (20 minutes for 1,000). The timings are printed and written to
 ``docker/test/verify-data/job_load_<N>.json`` (git-ignored) for the report.
 
-Fairness (plan step 24): every project's first job must start within 60 s. The kind is the
-cheapest project-scoped one with no exclusive group; the infra ``noop`` is deployment-wide.
+Fairness (plan step 24): every project's first job must start within 60 s, so project jobs are
+not starved behind the deployment flood. The flood is ``noop`` because commit 3b792af7c7 gave every
+project-scoped kind on queue ``jobs`` an exclusive group (one active ``vlm_label_batch`` per
+project, so a project can no longer hold 100 of them); ``noop`` is deployment-wide with none.
 Heartbeat lag is recorded when a job beat before it ended (-1 otherwise).
 """
 
@@ -36,9 +39,12 @@ COUNT = int(os.environ.get('VERIFY_LOAD_JOBS', '1000'))
 REPLICAS = 2
 PROJECTS = 10
 FIRST_START_WITHIN_S = 60.0
-# The cheapest project-scoped kind: queue `jobs`, no exclusive group (so a project can hold many),
-# and an empty crop list makes its real handler return at once.
-KIND = 'vlm_label_batch'
+# The flood: queue `jobs`, deployment scope, no exclusive group (a project-scoped kind admits one
+# active job per project since 3b792af7c7). The per-project job is the cheapest project kind: an
+# empty crop list makes the real handler return at once.
+KIND = 'noop'
+PROJECT_KIND = 'vlm_label_batch'
+TOTAL = COUNT + PROJECTS
 BOUND_S_PER_JOB = 1.2
 ACTIVE = ('queued', 'running', 'cancelling')
 CONNECTION_RESERVE = 13
@@ -49,7 +55,7 @@ PROJECT_SETUP_S = 120  # ten projects created and a VLM endpoint activated on ea
 # bounds inside it. At the default 400 s a 224 s run was cut short inside the scale-down, which
 # left the second jobs-worker replica running for every later test.
 ITEM_TIMEOUT_S = int(
-    SCALE_S + PROJECT_SETUP_S + max(120.0, COUNT * BOUND_S_PER_JOB) + LOGS_S + SCALE_S
+    SCALE_S + PROJECT_SETUP_S + max(120.0, TOTAL * BOUND_S_PER_JOB) + LOGS_S + SCALE_S
 )
 pytestmark = [pytest.mark.live, pytest.mark.timeout(ITEM_TIMEOUT_S)]
 
@@ -116,24 +122,24 @@ def test_a_burst_of_small_jobs_all_complete_once(api: Any, four_job_workers: Non
     max_connections = int(_compose.psql('SHOW max_connections'))
     with _ConnectionSampler() as sampler:
         began = time.monotonic()
-        enqueue_s = start_burst(COUNT, run, slugs, KIND)
-        bound_s = max(120.0, COUNT * BOUND_S_PER_JOB)
+        enqueue_s = start_burst(COUNT, run, slugs, KIND, PROJECT_KIND)
+        bound_s = max(120.0, TOTAL * BOUND_S_PER_JOB)
         status: dict[str, int] = {}
         while time.monotonic() - began < bound_s:
             status = _by_status(run)
-            if sum(status.values()) == COUNT and not any(status.get(s) for s in ACTIVE):
+            if sum(status.values()) == TOTAL and not any(status.get(s) for s in ACTIVE):
                 break
             time.sleep(3.0)
         total_s = time.monotonic() - began
 
-    assert status == {'completed': COUNT}, (
+    assert status == {'completed': TOTAL}, (
         f'after {total_s:.0f} s (bound {bound_s:.0f} s): {status}'
     )
     attempts = _compose.psql(
         'SELECT count(*), count(DISTINCT a.job_id), max(a.attempt) FROM job_attempts a '
         f"JOIN jobs j ON j.id = a.job_id WHERE j.params->>'load_run' = '{run}'"
     )
-    assert attempts == f'{COUNT}|{COUNT}|1', f'a job ran twice or was lost: {attempts}'
+    assert attempts == f'{TOTAL}|{TOTAL}|1', f'a job ran twice or was lost: {attempts}'
     claim = _compose.psql(
         'SELECT extract(epoch FROM percentile_cont(0.5) WITHIN GROUP (ORDER BY a.started_at - j.created_at)), '
         'extract(epoch FROM max(a.started_at - j.created_at)) FROM job_attempts a '
@@ -143,7 +149,8 @@ def test_a_burst_of_small_jobs_all_complete_once(api: Any, four_job_workers: Non
     first = _compose.psql(
         'SELECT extract(epoch FROM max(f)) FROM (SELECT min(a.started_at - j.created_at) AS f '
         'FROM job_attempts a JOIN jobs j ON j.id = a.job_id '
-        f"WHERE j.params->>'load_run' = '{run}' GROUP BY j.project_id) t"
+        f"WHERE j.params->>'load_run' = '{run}' AND j.project_id IS NOT NULL "
+        'GROUP BY j.project_id) t'
     )
     worst_first = float(first)
     assert worst_first <= FIRST_START_WITHIN_S, (
@@ -162,15 +169,17 @@ def test_a_burst_of_small_jobs_all_complete_once(api: Any, four_job_workers: Non
         f'peak {sampler.peak} connections of {max_connections}'
     )
     report: dict[str, Any] = {
-        'jobs': COUNT,
+        'jobs': TOTAL,
+        'deployment_jobs': COUNT,
         'workers': f'{REPLICAS} replicas x concurrency 2',
         'enqueue_s': round(enqueue_s, 1),
         'total_s': round(total_s, 1),
-        'jobs_per_s': round(COUNT / total_s, 2),
+        'jobs_per_s': round(TOTAL / total_s, 2),
         'claim_p50_s': round(p50, 2),
         'claim_max_s': round(worst, 2),
         'projects': PROJECTS,
         'kind': KIND,
+        'project_kind': PROJECT_KIND,
         'worst_first_start_s': round(worst_first, 2),
         'heartbeat_after_start_p50_s': round(float(beat), 2),  # -1: no job beat before it ended
         'peak_connections': sampler.peak,
