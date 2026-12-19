@@ -379,14 +379,16 @@ tier_fe_ui_acceptance() {
 
 _inst_stage_prepare() { _release_bundle; }
 
-# The backup command line of the fresh install; tests/install/test_backup_cli.py runs the install's own openprocessor.
+# The backup command line of the fresh install; tests/install/test_backup_cli.py runs the install's own openprocessor
+# with the owner's key, as the owner would: `backup now|list` go through the API's admin routes, which take the
+# caller's OP_API_KEY (scripts/lib/cli_backup.sh; RR11 ran without it: "no API key: pass --api-key or set OP_API_KEY").
 tier_py_install_cli() {
     local expr junit
     expr=$(tier_get py-install-cli select)
     junit="$OUT/$(tier_get py-install-cli junit)"
     step collect-ids 3600 env "GATE_PYTHON=$PY" scripts/dev/gate_collect_ids.sh py-install-cli "$OUT" tests/install -m "$expr"
-    step pytest 3600 env "OP_TEST_INSTALL_DIR=$(INST_DIR fresh)" \
-        "$PY" -m pytest tests/install -q --no-cov -rs -p no:cacheprovider -m "$expr" --junitxml="$junit"
+    step_sh pytest 3600 "$(with_key op-r3-inst env "OP_TEST_INSTALL_DIR=$(INST_DIR fresh)" \
+        "$PY" -m pytest tests/install -q --no-cov -rs -p no:cacheprovider -m "$expr" --junitxml="$junit")"
 }
 
 # Which installs this round needs, and a bundle for them; each stage keeps an install that is up already.

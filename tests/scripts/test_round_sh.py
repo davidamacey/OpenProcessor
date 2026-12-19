@@ -1168,6 +1168,9 @@ def test_the_install_cli_tier_runs_last_on_the_inst_track_against_the_fresh_inst
     assert 'OP_TEST_INSTALL_DIR=' in plain
     assert plain.split('OP_TEST_INSTALL_DIR=')[1].split()[0].endswith('/inst/fresh')
     assert 'tests/install' in plain
+    # RR11: `backup now|list` go through the API with the caller's key, and the tier passed none
+    assert 'export OP_API_KEY="$(< ' in plain
+    assert '/keys/op-r3-inst/owner.key' in plain
 
 
 def test_the_scale_database_comes_up_only_for_the_tier_that_reads_it(sandbox: Path) -> None:
