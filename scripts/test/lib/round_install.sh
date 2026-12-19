@@ -37,9 +37,10 @@ LOCAL_REPO=op-local
 
 # The public data the browser tiers read (stage installs-fresh-seed, _seed_fresh): the acceptance run deletes what it
 # made, so without a seed fe-live and fe-live-writes would open an install that holds nothing. The round copies public
-# files (COCO photos of data/samples/coco_va and a clip of the video engine's own test fixtures; never a private set)
-# into <out>/seed-source, which the fresh install mounts as an extra source root (alias `seed`, /data/seed inside the
-# services; INSTALLATION.md "More than one source root") on every installer run.
+# files (COCO photos of data/samples/coco_va, a clip of the video engine's own test fixtures and, with the optional
+# input OP_R3_SEED_FACES, the public-domain photos of one person of the Wikimedia Commons face set; never a private
+# set) into <out>/seed-source, which the fresh install mounts as an extra source root (alias `seed`, /data/seed inside
+# the services; INSTALLATION.md "More than one source root") on every installer run (round_seed.py folder).
 SEED_LIBRARY=r3-lib
 SEED_WORKSPACE=r3-ws
 SEED_CLIP=engine/video_engine/tests/fixtures/video/lead_video_audio.mp4
@@ -58,6 +59,14 @@ _model_cache_args() {
     local root
     root=$(input_value OP_R3_MODEL_CACHE)
     [[ -z $root ]] || printf '%s\n' --model-cache "$root/fresh"
+}
+
+# _seed_faces_args: the face set the seed folder takes its person from, as words, one per line (none when unset:
+# the library then has no person and the check says so).
+_seed_faces_args() {
+    local faces
+    faces=$(input_value OP_R3_SEED_FACES)
+    [[ -z $faces ]] || printf '%s\n' --faces "$faces"
 }
 
 # _fresh_args: what every installer run of the fresh install carries besides its own options, one word per line.
@@ -150,7 +159,9 @@ _setup_v070() {
 _setup_fresh() {
     register_down inst-op-r3-inst "$(_inst_down_text op-r3-inst "$(INST_DIR fresh)")"
     # before the install: Docker makes a mount source that is missing as an empty folder of root
-    stepn seed-folder 600 "$PY" scripts/test/lib/round_seed.py folder --out "$(seed_root)" --photos data/samples/coco_va/images --clip "$SEED_CLIP"
+    local -a faces=()
+    mapfile -t faces < <(_seed_faces_args)
+    stepn seed-folder 600 "$PY" scripts/test/lib/round_seed.py folder --out "$(seed_root)" --photos data/samples/coco_va/images --clip "$SEED_CLIP" "${faces[@]}"
     if install_alive op-r3-inst "$(inst_url)"; then
         echo "op-r3-inst is up already: kept" >> "$OUT/$CUR_TIER.log"
         return 0
@@ -343,8 +354,9 @@ _seed_once() {
 #                   scripts/validation/ch4_load_library.py) and the second person's own library by upload;
 #   clips           the clip, as a second folder of the library, on its own so a refused clip fails this step only;
 #   workspace       the acceptance run's phases $SEED_PHASES into $SEED_WORKSPACE, kept (--keep-data);
-#   documents       what a person makes by hand in the library, and the two shares of the second person (round_seed.py);
-#   workspace-photos  placed photos of the library sent to the workspace;
+#   documents       what a person makes by hand in the workspace (its config documents, a served region profile) and
+#                   in the library (places, times, documents, a plate reading), the placed photos sent to the
+#                   workspace, the builds and the two shares of the second person (round_seed.py);
 #   check           every route of the sweep has a real id and the data tests have their data, else the step fails
 #                   and its log names each thing a browser test will not find (round_seed.py check).
 _seed_fresh() {
@@ -361,9 +373,7 @@ _seed_fresh() {
         --project-name op-r3-inst --install-dir "$(INST_DIR fresh)" --project "$SEED_WORKSPACE" --images-dir data/samples/coco_va \
         --with-library --exclude-class person --workdir "$work/acceptance" --report "$work/acceptance.json")"
     step_sh documents 3600 "$(with_key op-r3-inst "$PY" scripts/test/lib/round_seed.py documents --api "$api" --library "$SEED_LIBRARY" \
-        --people "$work/accounts/state/people.json")"
-    _seed_once workspace-photos 1800 "$(with_key op-r3-inst "$PY" scripts/validation/ch4_load_library.py --api "$api" send --project "$SEED_LIBRARY" \
-        --target "$SEED_WORKSPACE" --count 20)"
+        --workspace "$SEED_WORKSPACE" --people "$work/accounts/state/people.json")"
     step_sh check 1200 "$(with_key op-r3-inst "$PY" scripts/test/lib/round_seed.py check --api "$api" --library "$SEED_LIBRARY" \
         --workspace "$SEED_WORKSPACE" --wait 600)"
 }

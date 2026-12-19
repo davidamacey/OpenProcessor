@@ -1291,7 +1291,7 @@ def test_the_fresh_install_is_seeded_with_public_data_before_the_browser_tiers(
     assert tier['acceptance'] < seed < tier['fe-live-writes'] < tier['fe-live']
     steps = _stage_lines(full_plan, 'installs-fresh-seed')
     labels = [ln.split('] ', 1)[1].split(':', 1)[0] for ln in steps]
-    assert labels == ['people-library', 'clips', 'workspace', 'documents', 'workspace-photos', 'check']  # fmt: skip
+    assert labels == ['people-library', 'clips', 'workspace', 'documents', 'check']  # fmt: skip
     by_label = dict(zip(labels, steps, strict=True))
     kit = by_label['people-library']
     assert 'scripts/bench/accounts_eval.py' in kit
@@ -1309,7 +1309,7 @@ def test_the_fresh_install_is_seeded_with_public_data_before_the_browser_tiers(
     assert _flag(workspace, '--project') == 'r3-ws'
     assert _flag(workspace, '--images-dir') == 'data/samples/coco_va'
     assert _flag(by_label['documents'], '--people').endswith('/seed/accounts/state/people.json')
-    assert 'send --project r3-lib --target r3-ws' in by_label['workspace-photos']
+    assert _flag(by_label['documents'], '--workspace') == 'r3-ws'
     assert 'round_seed.py check ' in by_label['check']
     for line in steps:
         assert 'OP_API_KEY="$(< ' in line or 'accounts_eval.py' in line
@@ -1343,6 +1343,23 @@ def test_every_installer_run_of_the_fresh_install_mounts_the_seed_folder(sandbox
     del lines['installs-v070 prepare']
     for name, line in lines.items():
         assert _flag(line, '--extra-source-root') == f'seed={root}', name
+
+
+def test_the_seed_folder_takes_its_person_from_the_face_set_the_inputs_name(
+    sandbox: Path, tmp_path: Path
+) -> None:
+    """COCO's strangers never make a person (three matching faces), so the people screens had no id; the
+    optional input OP_R3_SEED_FACES names the public Commons face set the seed takes one person from."""
+    faces = tmp_path / 'commons_faces'
+    faces.mkdir()
+    inputs = tmp_path / 'inputs.env'
+    inputs.write_text(f'OP_R3_SEED_FACES={faces}\n')
+    plan = run_round(sandbox, '--dry-run', '--inputs', str(inputs), check_returncode=True).stdout
+    folder = next(ln for ln in _stage_lines(plan, 'installs-fresh') if '] seed-folder:' in ln)
+    assert _flag(folder, '--faces') == str(faces)
+    plan = run_round(sandbox, '--dry-run', check_returncode=True).stdout
+    folder = next(ln for ln in _stage_lines(plan, 'installs-fresh') if '] seed-folder:' in ln)
+    assert '--faces' not in folder
 
 
 def test_the_passkey_tier_loads_a_kit_library_for_its_bootstrap_row(full_plan: str) -> None:

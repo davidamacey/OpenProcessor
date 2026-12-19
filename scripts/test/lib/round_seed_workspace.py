@@ -1,0 +1,85 @@
+"""The workspace part of the round's seed (`round_seed.py documents --workspace SLUG`).
+
+Three settings screens open a config document by name (`/settings/open-vocab/[name]`,
+`/settings/ingest-profiles/[name]`, `/settings/region-profiles/[name]`) and the region screens of the
+Workspace exist only while the project serves a region profile (`GET {W}/health` `region_profile`). The
+seed makes each document through the config-store routes with the bodies of the browser tests' own seeds
+(`frontend/e2e/fixtures/live_seeds.py`, one source of truth) and activates the region profile when the
+workspace serves none.
+
+A region the verifier rejected comes from the region worker only: an item of a parent class that arrives
+while the profile is active is detected, and the VLM judges each proposed box (combined stage,
+`scripts/curation/worker/combined_resolve.py`; all boxes wrong while the region is visible is
+`verify_rejected`). The seed's profile asks for wheels on vehicles with the general detector, whose boxes
+inside a vehicle are the vehicle or its neighbours, so the verifier honestly finds them wrong. The items come
+from the placed library photos the seed sends to the workspace (`send_to_project`): a photo new to the
+workspace also carries its place there, which gives the workspace its map (a photo already in the workspace is
+a duplicate and gets no place, `src/services/projects/combine/record_copy.py`).
+"""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Callable
+from typing import Any
+from urllib.parse import quote
+
+from ch4_live_api import ApiError, LiveApi  # a sibling script, not a package
+
+
+Step = tuple[str, Callable[[], None]]
+WaitJob = Callable[[str | None], None]
+
+
+def live_seed_post(api: LiveApi) -> Callable[[str, dict[str, Any]], tuple[int, str]]:
+    """`live_seeds`' create call over `LiveApi`, which raises on an answer that is not 2xx: a create route
+    answers 201 (the contract), so a 2xx is reported as 201 and a refusal as its own status and body."""
+
+    def post(path: str, body: dict[str, Any]) -> tuple[int, str]:
+        try:
+            return 201, json.dumps(api.post(path, body))
+        except ApiError as exc:
+            return exc.status, exc.body
+
+    return post
+
+
+def activate_region_profile(api: LiveApi, prefix: str, name: str) -> None:
+    """Activate `name` unless the workspace serves a region profile already (any served one does)."""
+    held = api.get(f'{prefix}/region_profiles/active').get('active')
+    if held and held.get('name'):
+        return
+    api.post(f'{prefix}/region_profiles/{quote(name, safe="")}/activate', {'expected_active': held})
+
+
+def workspace_steps(api: LiveApi, prefix: str, seeds: Any) -> list[Step]:
+    """The config documents of the workspace, by name and only when missing; then the served region
+    profile. `seeds` is the `live_seeds` module."""
+
+    def ensure(seed: Any) -> Callable[[], None]:
+        def step() -> None:
+            seeds.ensure_seed(seed, prefix, api.get, live_seed_post(api))
+
+        return step
+
+    def region() -> None:
+        ensure(seeds.REGION_PROFILE)()
+        activate_region_profile(api, prefix, seeds.REGION_PROFILE.name)
+
+    return [
+        ('open_vocab', ensure(seeds.OPEN_VOCAB)),
+        ('ingest_profile', ensure(seeds.INGEST_PROFILE)),
+        ('region_profile', region),
+    ]
+
+
+def send_step(
+    api: LiveApi, library_prefix: str, workspace: str, ids: list[str], wait: WaitJob
+) -> Step:
+    """The placed photos of the library sent to the workspace, after its region profile is served."""
+
+    def send() -> None:
+        body = {'selection': {'image_ids': ids}, 'target': {'slug': workspace}}
+        wait(api.post(f'{library_prefix}/library/send_to_project', body).get('job_id'))
+
+    return ('send_to_workspace', send)
