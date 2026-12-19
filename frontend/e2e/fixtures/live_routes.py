@@ -3,8 +3,8 @@
 The route sweep, the live axe check and the audit scripts in `--live` mode all visit "the whole app".
 For a route with an id in it (`/library/albums/[albumId]`) the id has to be one that exists, so
 this module reads it from the same list route the screen reads (`GET .../library/albums`, `/people`,
-`/tracks`, `/smart_albums`, `/memories`, `/stacks`, the first month of `/timeline/photos`, and the config-store
-lists). Nothing is made up and nothing is written: every call is a GET.
+`/tracks`, `/smart_albums`, `/memories`, `/stacks`, `/prints`, `/vehicles`, the first month of
+`/timeline/photos`, and the config-store lists). Nothing is made up and nothing is written: every call is a GET.
 
 The routes themselves come from the `+page.svelte` files under `src/routes`, so a page added to the
 app is in the sweep without a list to keep. A route whose id cannot be read is returned with
@@ -186,6 +186,9 @@ _LIBRARY_IDS: dict[str, Callable[[_Scope], str | None]] = {
         s, '/library/memories?limit=1', 'memories', 'memory_id'
     ),
     '/library/photo/[photoId]': _first_photo,
+    '/library/prints/[print_id]': lambda s: _first(
+        s, '/library/prints?limit=1', 'prints', 'print_id'
+    ),
     '/library/smart-albums/[smartAlbumId]': lambda s: _first(
         s, '/library/smart_albums?limit=1', 'smart_albums', 'smart_album_id'
     ),
@@ -197,6 +200,9 @@ _LIBRARY_IDS: dict[str, Callable[[_Scope], str | None]] = {
     ),
     '/library/tracks/[trackId]': lambda s: _first(
         s, '/library/tracks?limit=1', 'tracks', 'track_id'
+    ),
+    '/library/vehicles/[vehicleId]': lambda s: _first(
+        s, '/library/vehicles?limit=1', 'vehicles', 'vehicle_id'
     ),
 }
 
