@@ -1054,10 +1054,13 @@ def test_each_ui_acceptance_stage_runs_its_own_test_and_names_the_run_folder(
         assert f'e2e/live/test_ui_label_train.py::test_{stage}' in line, line
         other = 'apply' if stage == 'prepare' else 'prepare'
         assert f'::test_{other}' not in line
-        assert 'OP_UI_ACCEPTANCE_RUN=r3' in line
+        assert 'OP_UI_ACCEPTANCE_RUN=round3' in line
+        name = re.search(r'OP_UI_ACCEPTANCE_RUN=(\S+)', line)
+        assert name is not None
+        assert re.fullmatch(r'[a-z0-9][a-z0-9_-]{2,40}', name.group(1)), name.group(1)
     install = (SCRIPTS / 'lib' / 'round_install.sh').read_text(encoding='utf-8')
-    assert 'sheets in $run/r3/pending' in install
-    assert 'into $run/r3/verdicts' in install
+    assert 'sheets in $run/round3/pending' in install
+    assert 'into $run/round3/verdicts' in install
 
 
 def _omit(base: str, inputs: dict[str, str]) -> set[str]:

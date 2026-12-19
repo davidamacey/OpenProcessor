@@ -49,7 +49,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from fixtures import live_auth, live_routes
+from fixtures import ca_trust, live_auth, live_routes
 from fixtures.read_only_posts import (
     REFUSED_STATUS,
     is_allowed_request,
@@ -217,16 +217,23 @@ def live_project(live_url: str) -> dict[str, Any]:
 
 
 @pytest.fixture(scope='session')
-def browser_type_launch_args(browser_type_launch_args: dict[str, Any]) -> dict[str, Any]:
+def browser_type_launch_args(
+    browser_type_launch_args: dict[str, Any], live_url: str
+) -> dict[str, Any]:
     """Headless Chromium with WebGL2 for the map (MapLibre needs it): ANGLE on EGL (D-20).
 
     SwiftShader gave no WebGL2 on this host (wf-1d). `DISPLAY` is dropped so a stale X display
-    cannot break GPU-process init.
+    cannot break GPU-process init. An https install with its own authority (`SSL_CERT_FILE`) is
+    trusted by pinning its server key (`fixtures/ca_trust.py`): Chromium ignores that variable.
     """
     env = {k: v for k, v in os.environ.items() if k != 'DISPLAY'}
     return {
         **browser_type_launch_args,
-        'args': ['--use-gl=angle', '--use-angle=gl-egl'],
+        'args': [
+            '--use-gl=angle',
+            '--use-angle=gl-egl',
+            *ca_trust.chromium_trust_args(os.environ, live_url),
+        ],
         'env': env,
     }
 
@@ -255,8 +262,9 @@ def browser_context_args(browser_context_args: dict[str, Any], live_url: str) ->
     return {
         **browser_context_args,
         'viewport': {'width': 1280, 'height': 720},
-        # A gate deployment serves a self-signed certificate over https.
-        'ignore_https_errors': True,
+        # A gate deployment with no named authority serves a self-signed certificate over https; one
+        # with `SSL_CERT_FILE` is trusted through the launch args, not by ignoring every error.
+        'ignore_https_errors': not os.environ.get(ca_trust.CA_VARIABLE, '').strip(),
         **extra,
     }
 
