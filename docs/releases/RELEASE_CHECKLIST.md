@@ -145,6 +145,8 @@ Record each report with the go/no-go record.
 CI runs on pull requests to `main` and on pushes to `main` and `int/**`; the client workflows (`frontend.yml`, `phone-*.yml`) keep their path filters. Run each gate here first. `scripts/test/round.sh` runs every tier of `scripts/test/tiers.toml` once; the `ci` field of each tier names the job below that runs it, and the `-m` expressions come from `scripts/test/tiers.py`. Take the
 shared host lock and cap `-n` when other sessions are running; `uptime` shows the load.
 
+The browser tiers of the round (`fe-live`, `fe-live-writes`, `fe-passkeys`, `fe-ui-acceptance`) need the udev rule `scripts/test/host/99-openprocessor-veth-no-ipv6.rules` on the host (install command in its header): without it every container start fails Chromium's pending requests with `ERR_NETWORK_CHANGED`, and the round's preflight refuses these tiers.
+
 | Workflow and job | Local command |
 |---|---|
 | `ci.yml` `docs-tests` (docs-only changes) | `$PY scripts/docs/check_docs_vs_code.py`, then the tests that read docs: `mapfile -t f < <(git grep -lE "\.mdx?['\"]\|['\"]docs/\|docs-site\|README\|CHANGELOG\|CLAUDE\.md" -- 'tests/*.py' ':!tests/live/*' ':!*conftest.py'); $PY -m pytest "${f[@]}" -q -n 16 --no-cov -m 'not live and not families and not db and not native'` |
