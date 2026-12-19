@@ -24,7 +24,10 @@ BUILTIN = 'yolov11_small_trt_end2end'
 def _bash(
     root: Path, body: str, *, dc: str = 'dc() { return 0; }'
 ) -> subprocess.CompletedProcess[str]:
-    script = f'source {LIB}/model_groups.sh; source {LIB}/legacy_models.sh; {dc}; ROOT="$1"; {body}'
+    script = (
+        f'source {LIB}/model_setup.sh; source {LIB}/legacy_models.sh; {dc}; ROOT="$1"; OP_DIR="$1"; '
+        f'sleep() {{ :; }}; {body}'
+    )
     return subprocess.run(
         ['bash', '-c', script, 'x', str(root)],
         capture_output=True,
@@ -125,7 +128,11 @@ def test_the_dry_run_changes_nothing_and_says_what_it_would_do(tmp_path: Path) -
 
 
 def _dc(answer: str) -> str:
-    return f'dc() {{ printf "%s\\n" "$*" > "$ROOT/dc.args"; printf \'{answer}\'; }}'
+    """A ``dc`` that answers the conversion with ``answer`` and records each call, one per line."""
+    return (
+        f'dc() {{ printf "%s\\n" "$*" >> "$ROOT/dc.args"; '
+        f'case "$*" in *convert_legacy*) printf \'{answer}\';; esac; }}'
+    )
 
 
 def test_a_converted_model_goes_back_into_the_list_and_its_row_goes(tmp_path: Path) -> None:
@@ -143,7 +150,7 @@ def test_a_converted_model_goes_back_into_the_list_and_its_row_goes(tmp_path: Pa
     assert 'restored=1' in done.stdout
     assert f'OP_MODEL_PRELOAD={BUILTIN},car\n' in env.read_text()
     assert _rows(tmp_path) == []
-    assert (tmp_path / 'dc.args').read_text().strip() == (
+    assert (tmp_path / 'dc.args').read_text().splitlines()[0] == (
         'run --rm --no-deps -T --entrypoint python model-export-worker '
         '/app/export/convert_legacy.py car'
     )
@@ -165,6 +172,56 @@ def test_a_converted_model_that_was_not_preloaded_is_not_added_to_the_list(
     assert 'restored=0' in done.stdout
     assert f'OP_MODEL_PRELOAD={BUILTIN}\n' in env.read_text()
     assert _rows(tmp_path) == []
+
+
+NEEDED = (
+    '{"model": "car", "version": 1, "family": "yolo", "precision": "fp16", "profiles": [], '
+    '"max_batch": 8, "opt_batch": 8, "required": true}'
+)
+
+
+def _engines_dc() -> str:
+    """A ``dc`` that converts ``car``, lists an engine of ``car`` and of ``other`` and keeps what the build got."""
+    other = NEEDED.replace('"car"', '"other"')
+    return (
+        'dc() { printf "%s\\n" "$*" >> "$ROOT/dc.args"; case "$*" in '
+        "*convert_legacy*) printf 'converted\\tcar\\t1\\n';; "
+        f"*'engines needed'*) printf '%s\\n' '{NEEDED}' '{other}';; "
+        '*build_engines*) cat > "$ROOT/built.txt";; esac; }'
+    )
+
+
+def test_the_converted_models_get_their_tensorrt_engines_from_the_engines_step(
+    tmp_path: Path,
+) -> None:
+    """The installer's engines group ran before the stack started, when the 0.7.0 model had no weights; its
+    engines are built once it is converted, by the same step (owner decision 18 Dec)."""
+    _legacy(tmp_path, 'car')
+    _env(tmp_path, BUILTIN)
+    _bash(tmp_path, 'legacy_models_hold "$ROOT"')
+
+    done = _bash(tmp_path, 'legacy_models_convert "$ROOT"', dc=_engines_dc())
+
+    assert done.returncode == 0, done.stderr
+    calls = (tmp_path / 'dc.args').read_text().splitlines()
+    assert calls[1] == 'run --rm --no-deps -T frame-engine engines needed --all --model-dir /models'
+    assert calls[2].startswith(
+        'run --rm --no-deps -T engine-build python /app/export/trt/build_engines.py'
+    )
+    assert (tmp_path / 'built.txt').read_text() == NEEDED + '\n', 'only the converted model'
+
+
+def test_the_rust_executor_builds_no_engine_for_a_converted_model(tmp_path: Path) -> None:
+    _legacy(tmp_path, 'car')
+    _env(tmp_path, BUILTIN)
+    _bash(tmp_path, 'legacy_models_hold "$ROOT"')
+
+    done = _bash(
+        tmp_path, 'OP_FRAME_ENGINE_EXECUTOR=rust legacy_models_convert "$ROOT"', dc=_engines_dc()
+    )
+
+    assert done.returncode == 0, done.stderr
+    assert len((tmp_path / 'dc.args').read_text().splitlines()) == 1
 
 
 def test_a_model_that_could_not_be_converted_stays_out_of_the_list_and_is_named(

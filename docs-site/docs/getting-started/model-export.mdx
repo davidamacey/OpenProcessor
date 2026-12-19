@@ -101,6 +101,33 @@ log names it. The install uses `--all`, so the encoder the engine does not serve
 and MobileCLIP) has its engines too and switching to it is not refused. Under `auto` a model gets its FP16 and its FP32 engine, so a card of either resolution has one; a named
 `fp16` builds the FP16 engine only (no engine is kept to rerun an image on). The
 build reads those lines (`python export/trt/build_engines.py --needed <file>` in the export image).
+Each line also says whether the engine is `required` (the family is set to `tensorrt`, so the model is refused
+without it). An engine of a shipped model that fails, or a required one, fails the build; a model of yours that
+`auto` only prefers on TensorRT keeps its `failed` line, runs on `rust`, and the installer names it in a warning.
+
+### Your promoted and uploaded models
+
+A model you promote from a training run or upload gets its TensorRT engines from the same build as the shipped
+models, on the card that runs it:
+
+1. The conversion keeps the checkpoint it was converted from beside the weights
+   (`models/<name>/<version>/source.pt` or `source.onnx`, the file whose SHA-256 `model.json` records).
+2. The `model-export-worker` asks the running frame engine which engines the model needs (the lines
+   `engines needed` prints for it, from the engine's own settings) and builds them with
+   `export/trt/build_engines.py`, before the model is loaded. The worker reserves the frame engine's card
+   (`FRAME_ENGINE_GPU_ID`), as `engine-build` does, because an engine is tuned for the card it is built on.
+3. The installer's engines step (install, `--repair`, upgrade) and `./openprocessor models engines` build them
+   again when the card or the TensorRT version changes, as they do for the shipped models.
+
+| Setting for the family | Engine built | Engine cannot be built |
+|---|---|---|
+| `tensorrt` | Served on TensorRT | The promote or upload fails (`engine_build_failed`) and the model is not added |
+| `auto` (default) | Served on TensorRT | The model is added and served on `rust`; the export status `message` and the promote result `engine_message` say why |
+| `rust` | No engine is built | |
+
+The build exports a `.pt` with Ultralytics (`dynamic=True`) or uses an uploaded Ultralytics ONNX as it is, so an
+original YOLOv5 checkpoint and an ONNX exported with a fixed input size get no engine and run on `rust`. A model
+made before models kept their source has none: promote the run again with `"overwrite": true`, or upload it again.
 
 ## YOLO26 alongside YOLO11
 
@@ -198,8 +225,9 @@ The ONNX export of the original repository is not converted: upload its `.pt`.
 A file over 500 MB is refused (413) before it is read. A refused job carries a stable `error_code` beside its
 words (`model_refused`, `family_not_served` for a family the engine builds no template for, such as YOLOv3, YOLOv6,
 YOLOv7, YOLOv9, YOLOv10 and YOLO12, and `class_names_invalid`), and a model the engine refused to load shows the
-engine's sentence in `load_message`. Under `auto` an uploaded detector has no TensorRT engine and runs on the native
-executor; under `yolo=tensorrt` its load is refused. The full limits table, with both ways of using a detector, is in
+engine's sentence in `load_message`. The job builds the detector's TensorRT engines before it loads it (see
+[Your promoted and uploaded models](#your-promoted-and-uploaded-models)); an engine `yolo=tensorrt` requires that
+cannot be built refuses the upload with `engine_build_failed`. The full limits table, with both ways of using a detector, is in
 [Your own detector](../guides/your-own-detector.mdx).
 
 A training run you promote from the curation subsystem is written into

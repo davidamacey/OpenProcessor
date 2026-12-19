@@ -59,13 +59,14 @@ as a `.pt` only.
 | An ONNX with custom widths or depths | Only exact architectures match | Upload the `.pt` |
 | An ONNX with external data | Refused | Export with the weights inside the file |
 | The original YOLOv5 as ONNX | A raw one-to-many head | Upload the `.pt` |
-| TensorRT engines for your detector | Engines cover the pinned defaults | Under `auto` it runs on the native executor |
-| Your detector under an explicit `tensorrt` setting for the `yolo` family | `tensorrt` refuses a model without an engine; the export status shows `load_message` | Leave the executor on `auto` |
+| A TensorRT engine for an original YOLOv5 `.pt` or a fixed-size ONNX | The engine build exports with Ultralytics at a free input size | Under `auto` it runs on the native executor; upload an Ultralytics `.pt` for TensorRT |
 | Training other families | The trainer accepts `yolo26` only | Later release |
 
 ## The executor rule
 
 The frame engine picks an executor per family (`OP_FRAME_ENGINE_EXECUTOR`, `OP_FRAME_ENGINE_EXECUTOR_FAMILIES`).
-Under `auto` an uploaded detector has no TensorRT engine, so it runs on the native `rust` executor and works. If
-you set `yolo=tensorrt`, the load is refused, fail closed, and the refusal is shown on the upload page and in the
-export status. See [Model export](../getting-started/model-export.mdx).
+An uploaded or promoted detector gets its TensorRT engines when it is added, from the checkpoint kept beside its
+weights, by the build the shipped models use, on the frame engine's card. Under `auto` it runs on TensorRT, or on the
+native `rust` executor when its engine could not be built (the export status says why). Under `yolo=tensorrt` an
+engine that cannot be built refuses the upload or the promote, fail closed. See
+[Model export](../getting-started/model-export.mdx#your-promoted-and-uploaded-models).

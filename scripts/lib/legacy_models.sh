@@ -2,7 +2,7 @@
 # =============================================================================
 # legacy_models.sh - the 0.8.0 upgrade of detectors uploaded or promoted in 0.7.0
 # =============================================================================
-# Sourced by setup-openprocessor.sh next to model_renames.sh (needs model_groups.sh sourced first, and dc() for the
+# Sourced by setup-openprocessor.sh next to model_renames.sh (needs model_setup.sh sourced first, and dc() for the
 # conversion). A detector made by POST /models/upload or by promoting a training run has, in 0.7.0, only a
 # TensorRT engine (models/NAME/VERSION/model.plan), which the 0.8.0 engine cannot load, and the engine refuses to
 # start when a model it cannot load is in OP_MODEL_PRELOAD. So the upgrade does two things:
@@ -14,9 +14,11 @@
 #   2. legacy_models_convert (once the stack is healthy, because a promoted model's checkpoint is found through the
 #      database): export/convert_legacy.py in the model-export-worker image converts each again, in the SAME version
 #      folder (same version number, the old engine file stays), from the weights the upload kept or from the
-#      checkpoint of the run behind the live promotion. A converted model that was preloaded goes back into
-#      OP_MODEL_PRELOAD. A model that cannot be converted stays out of the list and is named by
-#      legacy_models_summary with what to do.
+#      checkpoint of the run behind the live promotion, and keeps that checkpoint beside the weights. The TensorRT
+#      engines of the converted models are then built from it by the engines step (_ms_engines_build, when the
+#      executor uses TensorRT): the installer's engines group ran before them, when they had no weights yet. A
+#      converted model that was preloaded goes back into OP_MODEL_PRELOAD. A model that cannot be converted stays
+#      out of the list and is named by legacy_models_summary with what to do.
 #
 # Nothing here is a compatibility shim: it moves data once and is deleted with the other 0.8.0 upgrade code.
 # State file rows: NAME<TAB>held|failed|skipped<TAB>1 if it was in OP_MODEL_PRELOAD<TAB>detail.
@@ -156,8 +158,8 @@ legacy_models_hold() {
 # Sets LEGACY_MODELS_RESTORED=1 when a model went back into OP_MODEL_PRELOAD. Never fails the install: what is
 # left is named by legacy_models_summary.
 legacy_models_convert() {
-    local root="$1" file log out status name detail was
-    local -a names=()
+    local root="$1" file log out status name detail was engines_rc=0
+    local -a names=() converted=()
     LEGACY_MODELS_RESTORED=0
     file="$(_lm_state "$root")"
     [[ -s "$file" ]] || return 0
@@ -179,6 +181,7 @@ legacy_models_convert() {
                     LEGACY_MODELS_RESTORED=1
                 }
                 _lm_set "$root" "$name" remove "$was" ""
+                converted+=("$name")
                 _lm_say "${name} is converted (version ${detail}, in place)$([[ $was == 1 ]] && echo "; back in OP_MODEL_PRELOAD")"
                 ;;
             failed | skipped)
@@ -191,6 +194,13 @@ legacy_models_convert() {
                 ;;
         esac
     done
+    ((${#converted[@]})) || return 0
+    model_setup_engines_enabled || engines_rc=$?
+    ((engines_rc == 1)) && return 0
+    # the engines of the converted models, as the engines group builds every other model's (a failure is named
+    # and the install goes on: the auto executor serves the model on rust, ./openprocessor models engines retries)
+    _ms_retry3 legacy_engines _ms_engines_build "${converted[@]}" \
+        || _lm_warn "the TensorRT engines of ${converted[*]} were not built; run ./openprocessor models engines"
 }
 
 # legacy_models_summary ROOT -- the installer's summary lines for what is still not converted.

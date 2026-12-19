@@ -48,7 +48,7 @@ with `PYTHONPATH=/app`.
 | `hub_pins.py` | A Hugging Face file pinned to a commit and a SHA-256 |
 | `preflight.py`, `sync_model_seed.py` | The image's self-check and the sync of the committed model-repository seed |
 | `video_models.py`, `video_quantize.py`, `fused_onnx.py`, `scrfd_end2end.py` | The DeepStream video tier's FP32 and INT8 ONNX (see below) |
-| `trt/` | The TensorRT engine build: `build_engines.py`, the calibration photo list, the engine key, the ONNX cut and the per-model sources in `trt/sources/` |
+| `trt/` | The TensorRT engine build: `build_engines.py` (the shipped models from their recipes' checkpoints, a promoted or uploaded model from the `source.pt` or `source.onnx` kept beside its weights), the calibration photo list, the engine key, the ONNX cut and the per-model sources in `trt/sources/` |
 | `weights/*_numpy.py`, `weights/reference.py` | NumPy and reference forward passes the converters check their ONNX against |
 | `convert_legacy.py` | The 0.8.0 upgrade: converts again, in place, a detector uploaded or promoted in 0.7.0 |
 | `download_pe_weights.py`, `pe_text_constants.py` | The PE-Core checkpoint download and the variant and parity prompts the converters read |
