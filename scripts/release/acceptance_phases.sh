@@ -100,8 +100,7 @@ create_project_and_wait() {
 }
 
 ph_project_create() {
-    api GET "${PROJECT_API}"
-    [[ "$HTTP_CODE" == 404 ]] || fail "project '${SLUG}' already exists (HTTP ${HTTP_CODE}); refusing to reuse and later delete it"
+    need_absent project "${SLUG}" "${PROJECT_API}"
     create_project_and_wait "$SLUG" project_created
 }
 

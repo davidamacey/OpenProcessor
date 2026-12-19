@@ -20,8 +20,7 @@ ph_library_ingest() {
     ((WITH_LIBRARY)) || skip "needs --with-library"
     local lib="${SLUG}-lib" lib_api stored total summed
     lib_api="${API_PREFIX}/projects/${lib}"
-    api GET "$lib_api"
-    [[ "$HTTP_CODE" == 404 ]] || fail "library '${lib}' already exists (HTTP ${HTTP_CODE}); refusing to reuse and later delete it"
+    need_absent library "${lib}" "$lib_api"
     track_extra_project "$lib"
     st_set library_slug "$lib"
     create_project_and_wait "$lib" "" library
@@ -174,8 +173,7 @@ send_in_parts() {
     half=$((n / 2))
     printf '%s\n' "${ids[@]:0:half}" > "$WORKDIR/part1.ids"
     printf '%s\n' "${ids[@]:half}" > "$WORKDIR/part2.ids"
-    api GET "${API_PREFIX}/projects/${slug}"
-    [[ "$HTTP_CODE" == 404 ]] || fail "project '${slug}' already exists (HTTP ${HTTP_CODE}); refusing to reuse and later delete it"
+    need_absent project "${slug}" "${API_PREFIX}/projects/${slug}"
     track_extra_project "$slug"
     local new_target existing_target dry_sum=0 part names=""
     new_target="$(jq -nc --arg s "$slug" '{new:{slug:$s, display_name:("Acceptance " + $s)}}')"
@@ -254,8 +252,7 @@ ph_video() {
     fi
     local lib="${SLUG}-vid" lib_api run_id id state objects poster
     lib_api="${API_PREFIX}/projects/${lib}"
-    api GET "$lib_api"
-    [[ "$HTTP_CODE" == 404 ]] || fail "library '${lib}' already exists (HTTP ${HTTP_CODE}); refusing to reuse and later delete it"
+    need_absent library "${lib}" "$lib_api"
     track_extra_project "$lib"
     create_project_and_wait "$lib" "" library
     api_json POST "${lib_api}/ingest/bulk" "$(jq -nc --arg f "$VIDEO_DIR" '{folder:$f, source:"acceptance_video"}')"

@@ -23,8 +23,7 @@ track_extra_project() {
 # create_extra_project SLUG: a throwaway project, recorded for cleanup before it exists.
 create_extra_project() {
     track_extra_project "$1"
-    api GET "${API_PREFIX}/projects/$1"
-    [[ "$HTTP_CODE" == 404 ]] || fail "project '$1' already exists (HTTP ${HTTP_CODE}); refusing to reuse and later delete it"
+    need_absent project "$1" "${API_PREFIX}/projects/$1"
     create_project_and_wait "$1"
 }
 

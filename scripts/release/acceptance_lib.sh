@@ -47,6 +47,20 @@ expect() {
     fail "HTTP ${HTTP_CODE} (wanted $*): $(snippet)"
 }
 jqb() { jq -r "$1" "$BODY" 2> /dev/null; }
+# transport_error: curl's last line (HTTP_CODE 000 means no HTTP answer at all).
+transport_error() { tail -n 1 "$WORKDIR/curl.err" 2> /dev/null; }
+# need_absent WHAT NAME PATH: the phase may create NAME only when GET PATH answers 404. A 200 means it exists, and
+# the run refuses to reuse it and later delete what it did not make. Any other answer fails with what was said: a
+# transport failure (HTTP 000) is a down API, never "exists".
+need_absent() {
+    api GET "$3"
+    case "$HTTP_CODE" in
+        404) return 0 ;;
+        200) fail "$1 '$2' already exists; refusing to reuse and later delete it" ;;
+        000) fail "cannot check whether $1 '$2' exists: the API at ${BASE_URL} does not answer ($(transport_error))" ;;
+        *) fail "cannot check whether $1 '$2' exists: HTTP ${HTTP_CODE}: $(snippet)" ;;
+    esac
+}
 # poll TIMEOUT_S CMD...: run CMD every POLL_S until it returns 0.
 poll() {
     local timeout="$1" deadline
@@ -131,12 +145,27 @@ wait_project_gone() {
     return 1
 }
 
+# api_answers: the API gives any HTTP answer on /live (the front answers it without the database).
+api_answers() {
+    api GET /live
+    [[ "$HTTP_CODE" != 000 ]]
+}
+
 cleanup_resources() {
     [[ "$(st_get cleaned)" == 1 ]] && return 0
     # --keep-data: the projects stay; an evaluator this run started is still stopped
     if ((KEEP_DATA)); then
         stop_evaluator
         return
+    fi
+    # Every delete below is a bounded poll; against a down API each one would wait its whole bound (RR11: 90 min in the
+    # teardown, then the exit trap again until the tier's timeout). No answer within API_DOWN_TIMEOUT: give up at once.
+    if [[ -n "$(st_get promoted_models)$(st_get extra_projects)" || "$(st_get project_created)" == 1 ]] \
+        && ! poll "$API_DOWN_TIMEOUT" api_answers; then
+        GONE_MSG="the API at ${BASE_URL} gave no answer for ${API_DOWN_TIMEOUT}s ($(transport_error)): the stack is down, so nothing of project ${SLUG} could be deleted"
+        echo "acceptance_run.sh: ${GONE_MSG}" >&2
+        stop_evaluator || true
+        return 1
     fi
     local rc=0 m
     local models

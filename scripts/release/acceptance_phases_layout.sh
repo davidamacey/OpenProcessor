@@ -204,8 +204,7 @@ layout_refusal() {
 layout_stop_order() {
     local lib="${SLUG}-lay" lib_api cid grace t0 secs code sent stored
     lib_api="${API_PREFIX}/projects/${lib}"
-    api GET "$lib_api"
-    [[ "$HTTP_CODE" == 404 ]] || fail "project '${lib}' already exists (HTTP ${HTTP_CODE}); refusing to reuse and later delete it"
+    need_absent project "${lib}" "$lib_api"
     track_extra_project "$lib"
     create_project_and_wait "$lib" "" library
     ingest_images_into "$lib_api" async
@@ -322,8 +321,7 @@ ph_upgrade_layout() {
     ev "old install ${recorded} (footprint ${footprint:-<unset>}) is up; expected layout after the upgrade: ${want}"
     lib="${SLUG}-up"
     lib_api="${API_PREFIX}/projects/${lib}"
-    api GET "$lib_api"
-    [[ "$HTTP_CODE" == 404 ]] || fail "project '${lib}' already exists (HTTP ${HTTP_CODE}); refusing to reuse and later delete it"
+    need_absent project "${lib}" "$lib_api"
     track_extra_project "$lib"
     create_project_and_wait "$lib" "" library
     ingest_images_into "$lib_api"
