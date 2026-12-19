@@ -354,6 +354,26 @@ def expected_for(needed: Needed, folder: Path, backend: Backend, ctx: Context) -
     )
 
 
+# The source URLs the converter records for a model a person made on this install (export/promote_tasks.py,
+# export/export_worker.py, export/convert_legacy.py): its checkpoint lives in a training run or came from an upload,
+# not in a recipe of model_sources.py, so this builder has no source to export it from.
+USER_MODEL_ORIGINS = ('training-run:', 'upload:', 'upgrade:')
+
+
+def user_model_origin(model: str, folder: Path) -> str | None:
+    """The recorded source URL of ``model`` when it is a person's own model that no recipe names, else ``None``
+    (a model of the product's recipes, or one whose manifest cannot be read: the build then fails as before)."""
+    import model_sources
+
+    if model_sources.recipe_of(model) is not None:
+        return None
+    try:
+        url = common.load_manifest(folder).source.url
+    except common.VerificationError:
+        return None
+    return url if url.startswith(USER_MODEL_ORIGINS) else None
+
+
 def source_checkpoint(model: str, source_dir: Path, source_sha256: str) -> Path:
     """The pinned checkpoint of ``model``'s recipe in ``source_dir``; its SHA-256 must be ``model.json``'s."""
     import model_sources
@@ -772,8 +792,21 @@ def run(
     for item in needed:
         trt_dir = ctx.trt_dir(item)
         line = {'model': item.model, 'precision': item.precision}
+        folder = ctx.models_dir / item.model / str(item.version)
+        origin = user_model_origin(item.model, folder)
+        if origin is not None:
+            # RR11 install-trt: a model the acceptance run promoted failed the whole engines group ("no recipe
+            # names its source"), so a re-run, repair or upgrade of an install with a promoted model failed.
+            reason = (
+                f"{item.model} is a model made on this install ({origin}), not one of the product's recipes: "
+                'the installer builds no TensorRT engine for it; the auto executor runs it on rust, the '
+                'tensorrt executor refuses it until it has one'
+            )
+            logger.warning('%s %s: skipped: %s', item.model, item.precision, reason)
+            lines.append({**line, 'status': 'skipped', 'reason': reason})
+            continue
         try:
-            want = expected_for(item, ctx.models_dir / item.model / str(item.version), backend, ctx)
+            want = expected_for(item, folder, backend, ctx)
             groups.setdefault(trt_dir, []).append(want)
             found = ek.verdict(trt_dir, want)
             if found.current is not None and (check_only or not rebuild):
