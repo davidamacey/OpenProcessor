@@ -193,6 +193,40 @@ def test_write_full_class_remap_for_a_whole_export_run_with_a_registry_gap(
     assert labels != identity_guess
 
 
+def test_write_full_class_remap_names_a_region_export_by_its_region_class(
+    export_dir: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A region export's ``classes`` are only the parent filter (``car``); its one dataset class
+    (``wheel``, registry id 7) is named in ``names``. The remap carries that name, and promote's
+    ``labels.txt`` names the model's class ``wheel``, never the parent."""
+    monkeypatch.setattr(job_spec, 'TMP_ROOT', tmp_path / 'tmp')
+    (export_dir / 'class_registry.json').write_text(
+        json.dumps(
+            {
+                'box_source': 'region',
+                'dataset_kind': 'single_class',
+                'classes': [{'class_id': 3, 'class_name': 'car'}],
+                'export_id_map': {'7': 0},
+                'names': ['wheel'],
+            }
+        )
+    )
+    spec = make_spec(dataset_export_dir=str(export_dir))
+
+    written = dataset_prep.write_full_class_remap(spec)
+    assert written is not None
+    payload = json.loads(written.read_text())
+    assert payload['original_to_new'] == {'7': 0}
+    assert payload['names'] == ['wheel']
+    save_dir = tmp_path / 'run'
+    save_dir.mkdir()
+    assert dataset_prep.copy_class_remap_to_weights_dir(spec, save_dir) is True
+    weights_remap = save_dir / 'weights' / 'class_remap.json'
+    remap = resolve_class_remap(job_id=spec.job_id, checkpoint_path=weights_remap, manifest=None)
+    assert remap.source == 'weights_dir'
+    assert build_class_id_to_name(remap=remap, full_registry={3: 'car', 7: 'wheel'}) == {0: 'wheel'}
+
+
 def test_text_classes_resolve_by_name_against_the_training_data_yaml(export_dir: Path) -> None:
     spec = make_spec(
         dataset_export_dir=str(export_dir),

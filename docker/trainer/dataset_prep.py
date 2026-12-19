@@ -247,7 +247,7 @@ def write_full_class_remap(spec: JobSpec) -> Path | None:
         logger.warning(
             'full_class_remap_no_export_id_map',
             job_id=spec.job_id,
-            note='export predates the dense-id remap; promote refuses a run with no class_remap',
+            note='export has no class id map (training preflight refuses it); promote refuses a run with no class_remap',
         )
         return None
     try:
@@ -260,9 +260,18 @@ def write_full_class_remap(spec: JobSpec) -> Path | None:
         for c in payload.get('classes') or []
         if 'class_id' in c and 'class_name' in c
     }
+    # A single-class export lists its dataset names by dense id; a region export's ``classes``
+    # are only the parent filter, so its region class is named there and nowhere else.
+    dense_names = payload.get('names')
+    if not isinstance(dense_names, list):
+        dense_names = []
     names_by_dense_id: dict[int, str] = {}
     for registry_id, dense_id in export_id_map.items():
-        names_by_dense_id[dense_id] = name_by_registry_id.get(registry_id, f'class_{registry_id}')
+        names_by_dense_id[dense_id] = (
+            str(dense_names[dense_id])
+            if 0 <= dense_id < len(dense_names)
+            else name_by_registry_id.get(registry_id, f'class_{registry_id}')
+        )
     names = [names_by_dense_id[i] for i in sorted(names_by_dense_id)]
     remap_payload = {
         'original_to_new': {str(k): v for k, v in export_id_map.items()},

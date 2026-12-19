@@ -178,6 +178,33 @@ def _negative_image(image_id: str, **extra) -> dict:
     }
 
 
+async def test_region_export_maps_the_region_class_by_name_not_the_parent(tmp_path: Path) -> None:
+    """The one class of a region export is the region class: its export id map names the registry
+    class called ``plate`` (id 2), never the parent filter (``car``, id 0), so training and promote
+    name the model ``plate``. The import still reads the parent filter from ``classes``."""
+    export_dir, _ = await export_region_whole_frame(
+        tmp_path, _region_docs(), registry_names=('car', 'truck', 'plate')
+    )
+    registry = json.loads((export_dir / 'class_registry.json').read_text())
+    assert registry['export_id_map'] == {'2': 0}
+    assert registry['names'] == ['plate']
+    manifest = json.loads((export_dir / 'manifest.json').read_text())
+    assert manifest['eval_summary']['export_id_map'] == {'2': 0}
+    info = read_op_export(export_dir).op_export
+    assert info is not None
+    assert info.parent_classes == ['car']
+
+
+async def test_region_export_with_an_unregistered_region_class_has_no_id_map(
+    tmp_path: Path,
+) -> None:
+    """No registry class carries the region name: the map stays empty (training refuses the
+    export up front) instead of naming the parent class."""
+    export_dir, _ = await export_region_whole_frame(tmp_path, _region_docs())
+    registry = json.loads((export_dir / 'class_registry.json').read_text())
+    assert registry['export_id_map'] == {}
+
+
 async def test_region_export_backgrounds_strata_and_names(tmp_path: Path) -> None:
     images = {
         'bgImport': _negative_image('bgImport', import_stratum='bg:imported', dataset_split='val'),

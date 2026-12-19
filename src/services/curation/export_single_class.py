@@ -277,7 +277,7 @@ class SingleClassExportService:
                 label_content_sha, resolved_dir, None, truncate=16, split='test'
             )
             test_split = await asyncio.to_thread(
-                eval_summary, resolved_dir, names, single_class_id_map(self.profile)
+                eval_summary, resolved_dir, names, single_class_id_map(self.profile, registry_doc)
             )
             finished = datetime.now(UTC)
 
