@@ -261,3 +261,74 @@ def test_text_classes_fall_back_to_the_deployment_default(
     # Unknown names are ignored rather than raising -- a subset run drops
     # classes legitimately.
     assert dataset_prep.resolve_text_classes(spec, export_dir / 'data.yaml') == {1}
+
+
+def _write_region_wheel_export(export_dir: Path) -> None:
+    """The shape the wheel example trains on: a region export of one class, ``wheel`` (registry
+    id 1), whose ``classes`` list is empty-filter parent metadata."""
+    (export_dir / 'data.yaml').write_text(
+        'path: .\ntrain: images/train\nval: images/val\ntest: images/test\n'
+        "nc: 1\nnames: ['wheel']\n"
+    )
+    (export_dir / 'class_registry.json').write_text(
+        json.dumps(
+            {
+                'box_source': 'region',
+                'classes': [],
+                'dataset_kind': 'single_class',
+                'export_id_map': {'1': 0},
+                'names': ['wheel'],
+            }
+        )
+    )
+    for split in ('train', 'val', 'test'):
+        (export_dir / 'labels' / split / f'{split}0.txt').write_text('0 0.5 0.5 0.2 0.2\n')
+
+
+def test_single_cls_without_include_classes_carries_its_class_remap_to_promote(
+    export_dir: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """``single_cls`` with no ``include_classes`` is one subset-shaped run over every class of the
+    export: the remap reaches the manifest and the weights dir, and promote serves ``wheel``."""
+    monkeypatch.setattr(job_spec, 'TMP_ROOT', tmp_path / 'tmp')
+    _write_region_wheel_export(export_dir)
+    spec = make_spec(dataset_export_dir=str(export_dir), single_cls=True)
+    assert spec.include_classes is None
+
+    dataset_prep.prepare_dataset(spec)
+
+    manifest_remap = dataset_prep.read_class_remap(spec)
+    assert manifest_remap is not None
+    assert manifest_remap['original_to_new'] == {'1': 0}
+    assert manifest_remap['single_cls'] is True
+    save_dir = tmp_path / 'run'
+    save_dir.mkdir()
+    assert dataset_prep.copy_class_remap_to_weights_dir(spec, save_dir) is True
+
+    remap = resolve_class_remap(
+        job_id=spec.job_id, checkpoint_path=save_dir / 'weights' / 'best.pt', manifest=None
+    )
+    assert remap.source == 'weights_dir'
+    assert build_class_id_to_name(remap=remap, full_registry={1: 'wheel'}) == {0: 'wheel'}
+    # The trainer's own names say wheel too, so a registry that lost the id still serves it.
+    assert build_class_id_to_name(remap=remap, full_registry={}) == {0: 'wheel'}
+
+
+def test_single_cls_without_include_classes_collapses_every_class_of_the_export(
+    export_dir: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    import yaml
+
+    monkeypatch.setattr(job_spec, 'TMP_ROOT', tmp_path / 'tmp')
+    spec = make_spec(dataset_export_dir=str(export_dir), single_cls=True)
+
+    data_yaml, _ = dataset_prep.prepare_dataset(spec)
+
+    doc = yaml.safe_load(data_yaml.read_text())
+    assert doc['nc'] == 1
+    rows = (spec.subset_dir / 'labels' / 'train' / 'train0.txt').read_text().splitlines()
+    assert [row.split()[0] for row in rows] == ['0', '0', '0']
+    remap = dataset_prep.read_class_remap(spec)
+    assert remap is not None
+    assert remap['original_to_new'] == {'5': 0, '9': 0, '12': 0}
+    assert remap['names'] == ['object']
