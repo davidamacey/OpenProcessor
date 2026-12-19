@@ -22,7 +22,12 @@ accepted, named exclusion: not judged, printed as `EXCLUDED <tier>: <reason>`, a
     gate_verdict.py --round DIR [--tiers FILE] [--only TIER ...] [--status FILE] [--partition] [same options]
 
 A skip is legitimate only when the same test passes in another tier of the same run
-(`covered-by:<tier>` in the list, plan 20 decision 1). With `--junit` a tier is named by the file's stem;
+(`covered-by:<tier>` in the list, plan 20 decision 1). A Rust test that a tier's selection left out (nextest's
+`report-skipped = "all"` lists it as skipped: "does not match the run-ignored option", "filtered out by the profile's
+default-filter") needs no line: it is accounted to the tier that runs it, which must pass it in the same round. That
+tier is the one whose ids hold it; for a real-weights writer, `native-parity-real`, whose cases are the rows of
+`scripts/native_parity/real_models.toml` that name the writer (all must pass); for a child test, the tier of the parent
+its `#[ignore = "child of <parent>, ..."]` names. A left-out test no tier of the round runs stays NOT MEASURED. With `--junit` a tier is named by the file's stem;
 with `--round DIR` the tiers are the rows of the tier list (`tiers.toml` in `scripts/test`, read through
 `scripts/test/tiers.py`) that a round track runs (`--only` narrows them), each tier's junit is
 `DIR/<tier.junit>` (a file, or a folder whose `*.xml` are one tier), and `DIR/ids_<tier>.txt` holds the
@@ -43,8 +48,11 @@ all appear in its junit, is NOT MEASURED.
 from __future__ import annotations
 
 import argparse
+import functools
 import importlib.util
+import re
 import sys
+import tomllib
 import xml.etree.ElementTree as ET  # nosec B405  the run's own junit files, never downloaded data
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -63,6 +71,17 @@ PYTEST_ID_KINDS: Final = frozenset({'pytest', 'playwright'})
 IDS_REQUIRED_KINDS: Final = frozenset({'pytest', 'nextest', 'playwright'})
 UNIVERSE_KINDS: Final = {'pytest': frozenset({'pytest'}), 'nextest': frozenset({'nextest'})}
 MAX_NAMED: Final = 3
+#: nextest's skip reasons for a test the run did not select (https://nexte.st/docs/machine-readable/junit/): the tier's
+#: `--run-ignored` choice or its profile's default-filter left it to another tier.
+NOT_SELECTED: Final = (
+    'test does not match the run-ignored option',
+    "test is filtered out by the profile's default-filter",
+)
+PARITY_TIER: Final = 'native-parity-real'
+PARITY_CLASS: Final = 'native_parity_real'
+WRITERS_TABLE: Final = ROOT / 'scripts' / 'native_parity' / 'real_models.toml'
+CRATES: Final = ROOT / 'engine' / 'crates'
+_CHILD = re.compile(r'#\[ignore\s*=\s*"child of (\w+)[^"]*"\]\s*(?:#\[[^\]]*\]\s*)*fn (\w+)\b')
 
 
 def _load_by_path(name: str, path: Path) -> ModuleType:
@@ -138,6 +157,83 @@ def missing_from_run(ids: list[str], tier: Tier) -> list[str]:
     return [i for i in ids if i not in tier.ran_ids]
 
 
+@functools.cache
+def _writer_rows() -> dict[tuple[str, str], frozenset[str]]:
+    """``(package, writer) -> the native-parity-real case ids of its rows`` (a row's case is its name, or
+    ``<name>::<judge>`` when it has several judges: scripts/native_parity/run_real.py)."""
+    rows: dict[tuple[str, str], set[str]] = {}
+    for row in tomllib.loads(WRITERS_TABLE.read_text(encoding='utf-8')).get('model', []):
+        rows.setdefault((row['package'], row['writer']), set()).add(
+            f'{PARITY_CLASS}::{row["name"]}'
+        )
+    return {key: frozenset(names) for key, names in rows.items()}
+
+
+@functools.cache
+def _test_source(package: str, binary: str) -> str:
+    """The text of an integration-test binary of an engine crate (its ``[[test]] path``, else ``tests/<binary>.rs``)."""
+    crate = CRATES / package
+    manifest = crate / 'Cargo.toml'
+    path = crate / 'tests' / f'{binary}.rs'
+    if manifest.is_file():
+        for target in tomllib.loads(manifest.read_text(encoding='utf-8')).get('test', []):
+            if target.get('name') == binary and target.get('path'):
+                path = crate / target['path']
+    return path.read_text(encoding='utf-8') if path.is_file() else ''
+
+
+def child_parent(test_id: str) -> str | None:
+    """The id of the parent test that runs ``test_id`` itself (its ``#[ignore = "child of <parent>, ..."]``), or None."""
+    package, _, rest = test_id.partition('::')
+    binary, _, name = rest.partition('::')
+    if not name:
+        return None
+    bare = name.rsplit('::', 1)[-1]
+    for parent, child in _CHILD.findall(_test_source(package, binary)):
+        if child == bare:
+            return f'{test_id.rsplit("::", 1)[0]}::{parent}'
+    return None
+
+
+def owner_of(
+    test_id: str, here: str, selected: dict[str, set[str]]
+) -> tuple[str, frozenset[str]] | None:
+    """The tier that runs a Rust test tier ``here`` did not select, and the case ids it must pass; None when no tier
+    of the round runs it."""
+    for name, ids in selected.items():
+        if name != here and test_id in ids:
+            return name, frozenset({test_id})
+    package = test_id.partition('::')[0]
+    rows = _writer_rows().get((package, test_id.rsplit('::', 1)[-1]))
+    if rows:
+        return PARITY_TIER, rows
+    parent = child_parent(test_id)
+    return owner_of(parent, '', selected) if parent else None
+
+
+def owner_problem(owner: str, cases: frozenset[str], tiers: dict[str, Tier]) -> str:
+    """Why the owning tier does not account for the test ('' when it ran every case and passed it)."""
+    cover = tiers.get(owner)
+    if cover is None or cover.problem or cover.excluded:
+        return f'left to {owner}, which this round did not run'
+    for want in cases:
+        ran = [i for i in cover.ran_ids if i == want or i.startswith(f'{want}::')]
+        if not ran or any(i not in cover.passed_ids for i in ran):
+            return f'left to {owner}, which did not pass it'
+    return ''
+
+
+def left_out_problem(
+    test_id: str, reason: str, here: str, selected: dict[str, set[str]], tiers: dict[str, Tier]
+) -> str:
+    """A Rust test tier ``here`` did not select: '' when the tier that runs it passed it, else the finding."""
+    owner = owner_of(test_id, here, selected)
+    if owner is None:
+        return f'selected by no tier of this round: {test_id} ({reason})'
+    why = owner_problem(*owner, tiers)
+    return f'{why}: {test_id}' if why else ''
+
+
 def head_problems(head_file: Path | None, expect: str | None, *, clean: bool) -> list[str]:
     """The run's head record: the commit it ran on and whether the tree was clean."""
     if head_file is None:
@@ -176,6 +272,31 @@ def coverage_problem(entry: gate_skips.SkipEntry, test_id: str, tiers: dict[str,
     return f'{entry.tier} did not pass {what}'
 
 
+def skip_findings(
+    tier: Tier,
+    entries: list[gate_skips.SkipEntry],
+    selected: dict[str, set[str]],
+    tiers: dict[str, Tier],
+) -> list[str]:
+    """The skips of ``tier`` nothing accounts for: a Rust test its selection left out that the tier running it did not
+    pass, or a skip no line of the list covers (or whose covering tier did not pass it)."""
+    found: list[str] = []
+    for test_id, reason in tier.skipped:
+        if any(r in reason for r in NOT_SELECTED):
+            why = left_out_problem(test_id, reason, tier.name, selected, tiers)
+            if why:
+                found.append(f'{tier.name}: skipped, {why}')
+            continue
+        entry = gate_skips.find_entry(entries, test_id, reason)
+        if entry is None:
+            found.append(f'{tier.name}: skipped, not on the list: {test_id} ({reason})')
+            continue
+        why = coverage_problem(entry, test_id, tiers)
+        if why:
+            found.append(f'{tier.name}: skipped, not covered: {test_id} ({why})')
+    return found
+
+
 def judge(
     tiers: list[Tier],
     entries: list[gate_skips.SkipEntry],
@@ -190,6 +311,7 @@ def judge(
     red: list[str] = [f'head: {h}' for h in head] + partition[0]
     unmeasured: list[str] = list(partition[1])
     by_name = {t.name: t for t in tiers}
+    selected = {name: set(listed) for name, listed in ids.items()}
     for tier in tiers:
         if tier.excluded:
             continue
@@ -202,14 +324,7 @@ def judge(
             red.append(f'{tier.name}: the runner exited {code} but its report shows no failure')
         if tier.tests == 0:
             unmeasured.append(f'{tier.name}: zero tests ran')
-        for test_id, reason in tier.skipped:
-            entry = gate_skips.find_entry(entries, test_id, reason)
-            if entry is None:
-                unmeasured.append(f'{tier.name}: skipped, not on the list: {test_id} ({reason})')
-                continue
-            why = coverage_problem(entry, test_id, by_name)
-            if why:
-                unmeasured.append(f'{tier.name}: skipped, not covered: {test_id} ({why})')
+        unmeasured += skip_findings(tier, entries, selected, by_name)
         if tier.name in ids:
             if not ids[tier.name]:
                 unmeasured.append(f'{tier.name}: the tier selected zero test ids')
@@ -311,7 +426,12 @@ def partition_findings(
         listed = read_ids(file)
         every = {junit_id(i) for i in listed} if kind == 'pytest' else set(listed)
         taken = {i for name, found in ids.items() if kinds.get(name) in tier_kinds for i in found}
-        orphans = sorted(every - taken)
+        selected = {name: set(found) for name, found in ids.items()}
+        orphans = [
+            i
+            for i in sorted(every - taken)
+            if kind != 'nextest' or owner_of(i, '', selected) is None
+        ]
         if not every:
             unmeasured.append(f'partition not proven: {file.name} holds no test')
         elif orphans:

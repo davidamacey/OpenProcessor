@@ -47,12 +47,30 @@ def _card(cid, size, flags=(), **extra):
     }  # fmt: skip
 
 
+def _partition(pid, *, serving, revision=None):
+    return {
+        'id': pid, 'status': 'ready', 'serving': serving, 'serving_revision': revision,
+        'n_clusters': 3, 'n_items': 100,
+    }  # fmt: skip
+
+
+def _clustering_routes(partitions=None, job_status='completed'):
+    """The product's clustering of the items: a cluster_run job, then its partition (serving on a first run)."""
+    return {
+        ('POST', f'{P}/clusters/runs'): (202, {'job_id': 'cr1'}),
+        ('GET', f'{P}/jobs/cr1'): (200, {'id': 'cr1', 'status': job_status}),
+        ('GET', f'{P}/clusters/partitions'): (
+            200,
+            {'partitions': partitions or [_partition('p1', serving=True, revision=1)]},
+        ),
+    }
+
+
 def _cluster_routes(cards, facets_ok=True):
     """A fake clusters + crops pair whose counts agree (or, with facets_ok False, not)."""
     routes = _happy_routes()
     routes[('POST', f'{P}/classes/seed_from_detector')] = (200, {'created': []})
-    routes[('POST', f'{P}/pipeline/auto_label')] = (200, {})
-    routes[('GET', f'{P}/pipeline/auto_label/status')] = (200, {'status': 'idle'})
+    routes.update(_clustering_routes())
 
     def listing(_p, q):
         out = list(cards)
@@ -440,3 +458,45 @@ def test_loop_fails_when_dry_run_returns_a_loop_id(fake, tmp_path):
     )  # fmt: skip
     _proc, data = run(fake(routes), tmp_path, '--only', 'loop')
     assert by_name(data)['loop']['status'] == 'fail'
+
+
+def test_cluster_runs_the_item_clustering_the_loop_reads(fake, tmp_path):
+    # RR11 to RR13: the phase called /pipeline/auto_label (which no longer clusters), no partition was served,
+    # and the loop's dry run was refused 422 no_roots.
+    (proc, data), f = _cluster_run(fake, tmp_path, GOOD_CARDS)
+    ph = by_name(data)['cluster']
+    assert ph['status'] == 'pass', proc.stdout + json.dumps(ph)
+    run_post = [r for r in f.raw if r[0] == 'POST' and r[1].endswith('/clusters/runs')]
+    assert [json.loads(r[2]) for r in run_post] == [{'target': 'item'}]
+    assert f.count('GET', f'{P}/jobs/cr1') >= 1
+    assert 'the item partition p1 serves' in json.dumps(ph['evidence'])
+    assert f.count('PUT', f'{P}/clusters/activation') == 0
+
+
+def test_cluster_activates_a_new_partition_over_the_serving_one(fake, tmp_path):
+    routes, _listing, _crops = _cluster_routes(GOOD_CARDS)
+    routes.update(
+        _clustering_routes(
+            [_partition('p2', serving=False), _partition('p1', serving=True, revision=4)]
+        )
+    )
+    routes[('PUT', f'{P}/clusters/activation')] = (202, {})
+    routes[('GET', f'{P}/clusters/partitions/p2')] = (
+        200,
+        _partition('p2', serving=True, revision=5),
+    )
+    f = fake(routes)
+    proc, data = run(f, tmp_path, '--only', 'cluster')
+    assert by_name(data)['cluster']['status'] == 'pass', proc.stdout
+    put = next(r for r in f.raw if r[0] == 'PUT')
+    assert json.loads(put[2]) == {
+        'target': 'item', 'partition_id': 'p2',
+        'expected_serving_partition_id': 'p1', 'expected_revision': 4,
+    }  # fmt: skip
+
+
+def test_cluster_fails_when_the_clustering_job_fails(fake, tmp_path):
+    routes, _listing, _crops = _cluster_routes(GOOD_CARDS)
+    routes.update(_clustering_routes(job_status='failed'))
+    proc, data = run(fake(routes), tmp_path, '--only', 'cluster')
+    assert by_name(data)['cluster']['status'] == 'fail', proc.stdout

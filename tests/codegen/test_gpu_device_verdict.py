@@ -153,3 +153,27 @@ def test_the_merged_report_names_neither_the_carved_tests_nor_the_host_tests(tmp
     assert names == ['a', 'b']
     suite = next(ET.parse(out).getroot().iter('testsuite'))
     assert (suite.get('tests'), suite.get('skipped')) == ('2', '0')
+
+
+def test_the_unit_tests_of_a_package_library_are_its_own_and_kept_in_the_merged_report(tmp_path):
+    # nextest names a library's unit-test binary by the crate alone (`gpu_frame`, no `::<binary>`): RR11 to RR13 ran the
+    # five `gpu_frame::cuda::tests` on the card, and the merge dropped them as another package's, so the round saw five
+    # collected tests that never ran. A crate whose name only starts with the package's is still another package.
+    suites = {
+        'zz': '<testcase name="cuda::tests::a"><failure message="boom"/></testcase>',
+        'zz_other': '<testcase name="b"><failure message="not ours"/></testcase>',
+        **_device('<testcase name="c"/>'),
+    }
+    done = _run(tmp_path, suites)
+    assert done.returncode == 1
+    assert 'FAILED: zz cuda::tests::a' in done.stdout
+    assert 'zz_other' not in done.stdout
+    out = tmp_path / 'merged.xml'
+    suites['zz'] = '<testcase name="cuda::tests::a"/>'
+    done = _run(tmp_path, suites, 'zz', '--merge-out', str(out))
+    assert done.returncode == 0, done.stdout
+    assert '2 test(s)' in done.stdout
+    cases = {
+        (s.get('name'), c.get('name')) for s in ET.parse(out).getroot().iter('testsuite') for c in s
+    }
+    assert cases == {('zz', 'cuda::tests::a'), ('zz::t', 'c')}
