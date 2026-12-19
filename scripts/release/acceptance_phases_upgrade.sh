@@ -159,6 +159,25 @@ upgrade_search_top() {
     jqb '[.photos[:5][].image_id] | join(",")'
 }
 
+# upgrade_library_top API: the first five image ids of the library's timeline (the first month that holds photos, the
+# undated ones last), comma separated. Not the search: with no words, no example and no filter it lists no photo, in
+# 0.7.0 as now (src/services/library/search.py search_library).
+upgrade_library_top() {
+    local api_base="$1" key ids
+    local -a keys
+    api GET "${api_base}/library/timeline/buckets"
+    expect 200
+    mapfile -t keys < <(jqb '.buckets[].key')
+    (($(jqb '.undated_count // 0') > 0)) && keys+=(undated)
+    for key in "${keys[@]}"; do
+        api GET "${api_base}/library/timeline/photos" -G --data-urlencode "bucket=${key}" --data-urlencode limit=5
+        expect 200
+        ids="$(jqb '[.photos[:5][].image_id] | join(",")')"
+        [[ -n "$ids" ]] && echo "$ids" && return 0
+    done
+    return 0
+}
+
 # upgrade_job_counts API: {kind: count} of the project's jobs (one page of 200).
 upgrade_job_counts() {
     api GET "${1}/jobs?limit=200"
@@ -194,8 +213,8 @@ upgrade_seed_ingest_profile() {
 
 upgrade_seed_searches() {
     local lib_api="$1" text image example
-    example="$(upgrade_search_top "$lib_api" | cut -d, -f1)"
-    [[ -n "$example" ]] || fail "the old install's library search lists no photo: nothing to compare after the upgrade"
+    example="$(upgrade_library_top "$lib_api" | cut -d, -f1)"
+    [[ -n "$example" ]] || fail "the old install's library timeline lists no photo: nothing to compare after the upgrade"
     text="$(upgrade_search_top "$lib_api" --data-urlencode "q=a person walking")"
     image="$(upgrade_search_top "$lib_api" --data-urlencode "example_image_id=${example}")"
     [[ -n "$text" && -n "$image" ]] || fail "the old install's text search found '${text}' and its image search '${image}': both must find photos"
@@ -207,7 +226,7 @@ upgrade_seed_searches() {
 
 upgrade_seed_share() {
     local lib_api="$1" slug="${SLUG}-shr" ids link
-    ids="$(jq -Rc 'split(",")[:3]' <<< "$(upgrade_search_top "$lib_api")")"
+    ids="$(jq -Rc 'split(",")[:3]' <<< "$(upgrade_library_top "$lib_api")")"
     api_json POST "${lib_api}/library/shares/links" "$(jq -nc --arg s "$slug" --argjson ids "$ids" '
         {target:"photos", image_ids:$ids, details:"keep", slug:$s, title:"acceptance upgrade", allow_download:true}')"
     expect 200 201
