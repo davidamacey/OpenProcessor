@@ -239,18 +239,42 @@ ph_cluster() {
     api POST "${PROJECT_API}/classes/seed_from_detector" -H 'Content-Type: application/json' --data '{"dry_run":false}'
     expect 200
     ev "classes seeded from detector: $(jqb '(.created // []) | length') created"
-    api POST "${PROJECT_API}/pipeline/auto_label?run_vlm=false&train_clusters=true"
-    expect 200
-    _clustered() {
-        api GET "${PROJECT_API}/pipeline/auto_label/status"
-        [[ "$HTTP_CODE" == 200 ]] || return 1
-        case "$(jqb '.status')" in running | queued | started | pending) return 1 ;; esac
-    }
-    poll "$PHASE_TIMEOUT" _clustered || fail "auto_label never finished"
-    [[ "$(jqb '.status')" != error && "$(jqb '.status')" != failed ]] || fail "auto_label: $(jqb '.error // "error"')"
-    ev "auto_label $(jqb '.status // "done"')"
+    cluster_items
     check_cluster_list
     check_cluster_facets
+}
+
+# cluster_items: the product's clustering of the project's items: POST clusters/runs queues a cluster_run job; the
+# project's first partition serves itself when the run ends, a later one is activated (PUT clusters/activation) and
+# served by its fill. The cluster cards and the loop phase read the serving item partition (the loop's dry run is
+# 422 no_roots without one).
+cluster_items() {
+    local job partition serving revision
+    api_json POST "${PROJECT_API}/clusters/runs" '{"target":"item"}'
+    expect 202
+    job="$(jqb '.job_id // empty')"
+    [[ -n "$job" ]] || fail "cluster run returned no job_id: $(snippet)"
+    poll "$PHASE_TIMEOUT" job_done "$job" || fail "cluster run ${job} not finished in ${PHASE_TIMEOUT}s: $(snippet)"
+    api GET "${PROJECT_API}/clusters/partitions?target=item&limit=50"
+    expect 200
+    partition="$(jqb '.partitions[0].id // empty')"
+    [[ -n "$partition" && "$(jqb '.partitions[0].status')" == ready ]] \
+        || fail "cluster run ${job} left no ready item partition: $(snippet)"
+    ev "cluster run ${job}: partition ${partition}, $(jqb '.partitions[0].n_clusters') clusters of $(jqb '.partitions[0].n_items') items"
+    if [[ "$(jqb '.partitions[0].serving')" != true ]]; then
+        serving="$(jqb '[.partitions[] | select(.serving)][0].id // empty')"
+        revision="$(jqb '[.partitions[] | select(.serving)][0].serving_revision // empty')"
+        api_json PUT "${PROJECT_API}/clusters/activation" "$(jq -nc --arg p "$partition" --arg s "$serving" --arg r "$revision" \
+            '{target:"item", partition_id:$p, expected_serving_partition_id:(if $s == "" then null else $s end), expected_revision:(if $r == "" then null else ($r | tonumber) end)}')"
+        expect 202
+        _served() {
+            api GET "${PROJECT_API}/clusters/partitions/${partition}"
+            [[ "$HTTP_CODE" == 200 && "$(jqb '.serving')" == true ]]
+        }
+        poll "$PHASE_TIMEOUT" _served || fail "partition ${partition} not serving after its activation: $(snippet)"
+        ev "partition ${partition} activated"
+    fi
+    ev "the item partition ${partition} serves"
 }
 
 # The endpoint to activate: --vlm-endpoint, else the built-in `env` when the

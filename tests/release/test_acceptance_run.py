@@ -925,8 +925,16 @@ def test_cluster_seeds_classes_for_real(fake, tmp_path):
     # seed_from_detector is a dry run unless dry_run=false is sent
     routes = _happy_routes()
     routes[('POST', f'{P}/classes/seed_from_detector')] = (200, {'created': [{'class_id': 0}]})
-    routes[('POST', f'{P}/pipeline/auto_label')] = (200, {'stages': {}})
-    routes[('GET', f'{P}/pipeline/auto_label/status')] = (200, {'status': 'idle'})
+    routes[('POST', f'{P}/clusters/runs')] = (202, {'job_id': 'cr1'})
+    routes[('GET', f'{P}/jobs/cr1')] = (200, {'id': 'cr1', 'status': 'completed'})
+    routes[('GET', f'{P}/clusters/partitions')] = (
+        200,
+        {
+            'partitions': [
+                {'id': 'p1', 'status': 'ready', 'serving': True, 'n_clusters': 0, 'n_items': 0}
+            ]
+        },
+    )
     routes[('GET', f'{P}/clusters')] = (
         200,
         {'items': [], 'total': 0, 'truncated': False, 'sort_options': [{'id': 'size_desc'}]},
