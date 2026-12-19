@@ -25,6 +25,7 @@ from compose._helpers import render
 from compose._members import queues as member_queues
 from compose.test_consumers_after_b2 import consumers
 from src.config import footprint as fp
+from src.config.model_repo import DEFAULT_MODEL_REPO
 from src.config.queue import QUEUE_PROFILE, TaskQueues
 from src.db.engine import CHILD_POOL_SIZE
 
@@ -382,6 +383,23 @@ NOT_IN_THE_COMBINED_CONTAINER = (
     '/install/.env',
     '/install/docker-compose.yml',
 )
+
+
+@pytest.mark.parametrize(('files', 'service'), [((BASE, HOME), 'api'), ((BASE,), 'api-py')])
+def test_the_python_api_can_write_the_model_repository_it_reads(
+    files: tuple[str, ...], service: str
+) -> None:
+    """RR11: the home layout's api read OP_MODEL_REPO=/models, a read-only mount (the periodic worker's), so the
+    delete of a promoted model failed with EROFS (HTTP 500). The Python API writes the repository it reads."""
+    svc = render(_env('core'), *files, profiles=TIERS['core'])[service]
+    repo = (svc.get('environment') or {}).get('OP_MODEL_REPO') or str(DEFAULT_MODEL_REPO)
+    mount = next((m for m in _mounts(svc) if m['target'] == repo), None)
+    assert mount is not None, (
+        f'{service} reads the model repository at {repo}, which nothing mounts'
+    )
+    assert not mount.get('read_only'), (
+        f'{service} reads the model repository at {repo}, mounted read-only'
+    )
 
 
 def test_the_combined_api_mounts_no_owner_superuser_or_backup_secret() -> None:

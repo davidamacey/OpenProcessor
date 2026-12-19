@@ -119,7 +119,6 @@ services:
       OP_API: http://api:8000
       OP_EVENT_API_URL: http://api:8000
       OP_FRAME_ENGINE_URL: frame-engine:8001
-      OP_MODEL_REPO: /models
       OP_CORE_ENCODER: ${OP_CORE_ENCODER:-}
       OP_MODEL_PRELOAD: ${OP_MODEL_PRELOAD:-}
       OP_PLATE_TEXT_MAX_MODE: ${OP_PLATE_TEXT_MAX_MODE:-}
@@ -183,7 +182,6 @@ services:
       - ${OP_SECRETS_DIR:-./secrets}/service_keys/detection-worker:/run/secrets/op_service_keys/detection-worker:ro
       - ${OP_SECRETS_DIR:-./secrets}/service_keys/vlm-worker:/run/secrets/op_service_keys/vlm-worker:ro
       - ./models:/app/models
-      - ./models:/models:ro
       - ${OP_MODEL_CACHE_DIR:-./cache}/pytorch_models:/app/pytorch_models
       - ./data:/app/data
       - openprocessor-state:/var/lib/openprocessor
