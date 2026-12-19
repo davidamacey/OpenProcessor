@@ -50,6 +50,14 @@ def gated_targets(packages: list[str]) -> set[str]:
     return found
 
 
+def _owned(suite: ET.Element, package: str) -> bool:
+    """A suite of ``package``: ``<package>::<binary>``, or ``<package>`` alone, the binary of its library's unit tests
+    (the binary id, the key of `rust-suites` in https://nexte.st/docs/machine-readable/list/). Any other suite is another package's, listed as
+    skipped by report-skipped = "all"."""
+    name = suite.get('name') or ''
+    return name == package or name.startswith(f'{package}::')
+
+
 def _text(element: ET.Element, tag: str) -> str:
     return ''.join((child.text or '') + (child.get('message') or '') for child in element.iter(tag))
 
@@ -86,8 +94,8 @@ def check(
     missing: set[str] = set()
     for package, root in reports.items():
         for suite in root.iter('testsuite'):
-            if not (suite.get('name') or '').startswith(f'{package}::'):
-                continue  # another package's tests, listed as skipped by report-skipped = "all"
+            if not _owned(suite, package):
+                continue
             suites.add(suite.get('name', ''))
             for case in suite.iter('testcase'):
                 name = f'{suite.get("name")} {case.get("name")}'
@@ -125,7 +133,7 @@ def merge(
     merged = ET.Element('testsuites', name='gpu-device')
     for package, root in reports.items():
         for suite in root.iter('testsuite'):
-            if not (suite.get('name') or '').startswith(f'{package}::'):
+            if not _owned(suite, package):
                 continue
             for case in [
                 c for c in suite.findall('testcase') if _left_out(c, carved, carved_except)
