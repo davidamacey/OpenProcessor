@@ -53,8 +53,10 @@ weights_dir() {
 
 # The settings plan 25 moved out of .env or keeps there, one of each kind, as a person of 0.7.0 set them: names the
 # upgrade imports into the app (a server setting, a sign-in setting, a project feature), a secret that becomes a file
-# under secrets/, and a setting that stays in .env after the rewrite.
-UP_MOVED_ENV=(OP_SMTP_HOST=smtp.acceptance.test OP_PASSWORD_MIN_LENGTH=12 OP_SCORES_ENABLED=true)
+# under secrets/, and a setting that stays in .env after the rewrite. Every set is one 0.7.0 itself starts with: its
+# mail account is the host with its sender, because 0.7.0 refused a host without OP_SMTP_FROM before the app served
+# (v0.7.0 src/config/smtp.py SmtpSettings.from_env, called by src/app/factory.py create_app).
+UP_MOVED_ENV=(OP_SMTP_HOST=smtp.acceptance.test OP_SMTP_FROM=photos@acceptance.test OP_PASSWORD_MIN_LENGTH=12 OP_SCORES_ENABLED=true)
 UP_SECRET_NAME=OP_VLM_API_KEY
 UP_SECRET_VALUE=acceptance-secret-value-never-printed
 UP_KEPT_ENV=OP_STOP_GRACE_JOBS=75
@@ -157,6 +159,25 @@ upgrade_search_top() {
     jqb '[.photos[:5][].image_id] | join(",")'
 }
 
+# upgrade_library_top API: the first five image ids of the library's timeline (the first month that holds photos, the
+# undated ones last), comma separated. Not the search: with no words, no example and no filter it lists no photo, in
+# 0.7.0 as now (src/services/library/search.py search_library).
+upgrade_library_top() {
+    local api_base="$1" key ids
+    local -a keys
+    api GET "${api_base}/library/timeline/buckets"
+    expect 200
+    mapfile -t keys < <(jqb '.buckets[].key')
+    (($(jqb '.undated_count // 0') > 0)) && keys+=(undated)
+    for key in "${keys[@]}"; do
+        api GET "${api_base}/library/timeline/photos" -G --data-urlencode "bucket=${key}" --data-urlencode limit=5
+        expect 200
+        ids="$(jqb '[.photos[:5][].image_id] | join(",")')"
+        [[ -n "$ids" ]] && echo "$ids" && return 0
+    done
+    return 0
+}
+
 # upgrade_job_counts API: {kind: count} of the project's jobs (one page of 200).
 upgrade_job_counts() {
     api GET "${1}/jobs?limit=200"
@@ -192,8 +213,8 @@ upgrade_seed_ingest_profile() {
 
 upgrade_seed_searches() {
     local lib_api="$1" text image example
-    example="$(upgrade_search_top "$lib_api" | cut -d, -f1)"
-    [[ -n "$example" ]] || fail "the old install's library search lists no photo: nothing to compare after the upgrade"
+    example="$(upgrade_library_top "$lib_api" | cut -d, -f1)"
+    [[ -n "$example" ]] || fail "the old install's library timeline lists no photo: nothing to compare after the upgrade"
     text="$(upgrade_search_top "$lib_api" --data-urlencode "q=a person walking")"
     image="$(upgrade_search_top "$lib_api" --data-urlencode "example_image_id=${example}")"
     [[ -n "$text" && -n "$image" ]] || fail "the old install's text search found '${text}' and its image search '${image}': both must find photos"
@@ -205,7 +226,7 @@ upgrade_seed_searches() {
 
 upgrade_seed_share() {
     local lib_api="$1" slug="${SLUG}-shr" ids link
-    ids="$(jq -Rc 'split(",")[:3]' <<< "$(upgrade_search_top "$lib_api")")"
+    ids="$(jq -Rc 'split(",")[:3]' <<< "$(upgrade_library_top "$lib_api")")"
     api_json POST "${lib_api}/library/shares/links" "$(jq -nc --arg s "$slug" --argjson ids "$ids" '
         {target:"photos", image_ids:$ids, details:"keep", slug:$s, title:"acceptance upgrade", allow_download:true}')"
     expect 200 201
@@ -408,7 +429,9 @@ carry_settings() {
     expect 200
     [[ "$(jqb '.email.host')" == "${UP_MOVED_ENV[0]#*=}" ]] \
         || fail "OP_SMTP_HOST was not imported: GET ${API_PREFIX}/admin/settings has email.host '$(jqb '.email.host')'"
-    [[ "$(jqb '.sign_in.password_min_length')" == "${UP_MOVED_ENV[1]#*=}" ]] \
+    [[ "$(jqb '.email.sender')" == "${UP_MOVED_ENV[1]#*=}" ]] \
+        || fail "OP_SMTP_FROM was not imported: GET ${API_PREFIX}/admin/settings has email.sender '$(jqb '.email.sender')'"
+    [[ "$(jqb '.sign_in.password_min_length')" == "${UP_MOVED_ENV[2]#*=}" ]] \
         || fail "OP_PASSWORD_MIN_LENGTH was not imported: sign_in.password_min_length is '$(jqb '.sign_in.password_min_length')'"
     api GET "${lib_api}/settings/features"
     expect 200

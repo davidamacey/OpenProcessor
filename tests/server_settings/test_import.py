@@ -325,6 +325,26 @@ def test_a_half_set_mail_account_is_refused_as_the_start_check_refused_it(row: R
     assert row.writes == []
 
 
+@pytest.mark.parametrize(
+    ('values', 'named'),
+    [
+        ({'OP_SMTP_HOST': SECRET_HOST}, ('OP_SMTP_HOST', 'OP_SMTP_FROM')),
+        ({'OP_SMTP_FROM': 'a@b.test'}, ('OP_SMTP_FROM', 'OP_SMTP_HOST')),
+    ],
+)
+def test_a_half_set_mail_account_names_the_variable_to_add(
+    row: Row, values: dict[str, str], named: tuple[str, ...]
+) -> None:
+    """RR12: a host alone was refused as "OP_SMTP_HOST: ... sender: must be set", which sent the person to the one
+    line that was right; the refusal names the missing variable too."""
+    with pytest.raises(importer.ImportRefusedError) as refused:
+        _run(values)
+    ((names, _why),) = refused.value.problems
+    assert names == named
+    assert SECRET_HOST not in str(refused.value)
+    assert row.writes == []
+
+
 def test_a_section_the_app_already_holds_is_never_overwritten(row: Row) -> None:
     row.stored = repo.Stored({'email': {'host': 'ui.example', 'sender': 'x@y.test'}}, 3)
     report = _run(

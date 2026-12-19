@@ -16,6 +16,8 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
+from src.services.settings_import import importer
+from src.services.settings_import.registry import ServerField, handlers as registered
 from tests.release.test_acceptance_layout_phases import (
     HOME_SERVICES,
     N,
@@ -24,6 +26,7 @@ from tests.release.test_acceptance_layout_phases import (
     _lib_routes,
 )
 from tests.release.test_acceptance_run import KEY, REPO_ROOT, SCRIPT, SLUG, by_name, run
+from tests.server_settings.test_import import SESSION, Row
 
 
 if TYPE_CHECKING:
@@ -33,6 +36,7 @@ NAME = 'op-acc-test'
 LIB = f'{SLUG}-sd'
 L = f'/curation/projects/{LIB}'
 LEGACY = ('acc_legacy_up', 'acc_legacy_pr', 'acc_legacy_gone')
+UPGRADE_PHASES = REPO_ROOT / 'scripts' / 'release' / 'acceptance_phases_upgrade.sh'
 LABELS = REPO_ROOT / 'models' / 'yolov11_small_trt_end2end' / 'labels.txt'
 _HASH = hashlib.md5(f'{SLUG}-acceptance-phone'.encode(), usedforsecurity=False).hexdigest()
 DEVICE = f'{_HASH[:8]}-{_HASH[8:12]}-{_HASH[12:16]}-{_HASH[16:20]}-{_HASH[20:32]}'
@@ -40,8 +44,8 @@ NOTE = '0.8.0 upgrade: "output": "raw" removed from detector 2; the detector now
 OLD_ENV = (
     'OP_FOOTPRINT=tiny\nOP_TRITON_PRELOAD=yolov11_small_trt_end2end,acc_legacy_up,acc_legacy_pr,acc_legacy_gone\n'
     'OP_INGEST_SECONDARY_DETECTOR_OUTPUT=fused\nOP_TRT_WORKSPACE_GB=8\nOP_REGION_DETECTION_IDENTITY_TEXT=true\n'
-    'OP_SMTP_HOST=smtp.acceptance.test\nOP_PASSWORD_MIN_LENGTH=12\nOP_SCORES_ENABLED=true\n'
-    'OP_VLM_API_KEY=acceptance-secret-value-never-printed\nOP_STOP_GRACE_JOBS=75\n'
+    'OP_SMTP_HOST=smtp.acceptance.test\nOP_SMTP_FROM=photos@acceptance.test\nOP_PASSWORD_MIN_LENGTH=12\n'
+    'OP_SCORES_ENABLED=true\nOP_VLM_API_KEY=acceptance-secret-value-never-printed\nOP_STOP_GRACE_JOBS=75\n'
 )
 
 
@@ -59,8 +63,8 @@ case "$1" in
       -e '/^OP_REGION_DETECTION_IDENTITY_TEXT=/d' .env
     # plan 25: the moved settings are imported into the app (the routes answer for it) and leave .env; the secret
     # becomes a file under secrets/ and leaves .env; a setting of the B kind stays
-    [[ "$FAKE_UPGRADE_LOSES" == env ]] || sed -i -e '/^OP_SMTP_HOST=/d' -e '/^OP_PASSWORD_MIN_LENGTH=/d' \\
-      -e '/^OP_SCORES_ENABLED=/d' -e '/^OP_VLM_API_KEY=/d' .env
+    [[ "$FAKE_UPGRADE_LOSES" == env ]] || sed -i -e '/^OP_SMTP_HOST=/d' -e '/^OP_SMTP_FROM=/d' \\
+      -e '/^OP_PASSWORD_MIN_LENGTH=/d' -e '/^OP_SCORES_ENABLED=/d' -e '/^OP_VLM_API_KEY=/d' .env
     mkdir -p secrets/vlm
     [[ "$FAKE_UPGRADE_LOSES" == secret ]] || (umask 077; printf %s acceptance-secret-value-never-printed > secrets/vlm/env_endpoint)
     echo OP_LAYOUT=home >> .env
@@ -94,6 +98,8 @@ def _routes(inst: Path, **flaws: Any) -> dict:
     life: dict[str, Any] = {'total': 0, 'paused': False, 'resumed': False}
     projects: set[str] = set()
     up = f'{SLUG}-up'
+    # where the old library's photos sit on the timeline: a month, the undated bucket, or nowhere
+    held = {'dated': '2024-05', 'undated': 'undated'}.get(flaws.get('timeline', 'dated'))
 
     def create(payload: str):
         projects.add(json.loads(payload)['slug'])
@@ -140,12 +146,12 @@ def _routes(inst: Path, **flaws: Any) -> dict:
         return 200, {}
 
     def search(_payload: str, query: dict):
+        # as in 0.7.0 and now: neither words, nor an example, nor a filter lists no photo
+        top: list[str] = []
         if 'q' in query:
             top = ['t1', 't2', 't3', 't4', 't5']
         elif 'example_image_id' in query:
             top = ['i1', 'i2', 'i3', 'i4', 'i5']
-        else:
-            top = ['p1', 'p2', 'p3', 'p4', 'p5']
         if upgraded() and flaws.get('search') and 'q' in query:
             top = ['x1', *top[1:]]
         return 200, {'photos': [{'image_id': i} for i in top]}
@@ -208,7 +214,10 @@ def _routes(inst: Path, **flaws: Any) -> dict:
     def server_settings(_payload: str):
         done = upgraded() and not flaws.get('settings')
         return 200, {
-            'email': {'host': 'smtp.acceptance.test' if done else ''},
+            'email': {
+                'host': 'smtp.acceptance.test' if done else '',
+                'sender': 'photos@acceptance.test' if done else '',
+            },
             'sign_in': {'password_min_length': 12 if done else 8},
         }
 
@@ -220,6 +229,23 @@ def _routes(inst: Path, **flaws: Any) -> dict:
     routes[('POST', f'{L}/ingest/upload')] = (200, upload)
     routes[('GET', f'{L}/ingest/status')] = (200, lambda _p: (200, {'total': life['total']}))
     routes[('GET', f'{L}/library/search')] = (200, search)
+    routes[('GET', f'{L}/library/timeline/buckets')] = (
+        200,
+        lambda _p: (
+            200,
+            {
+                'buckets': [{'key': '2023-01'}] + ([{'key': held}] if held == '2024-05' else []),
+                'undated_count': 5 if held == 'undated' else 0,
+            },
+        ),
+    )
+
+    def timeline_photos(_payload: str, query: dict):
+        assert int(query['limit'][0]) == 5
+        ids = [f'p{i}' for i in range(1, 6)] if query['bucket'] == [held] else []
+        return 200, {'photos': [{'image_id': i} for i in ids]}
+
+    routes[('GET', f'{L}/library/timeline/photos')] = (200, timeline_photos)
     routes[('POST', f'{L}/ingest_profiles')] = (201, {})
     routes[('GET', f'{L}/ingest_profiles')] = (
         200,
@@ -340,12 +366,39 @@ def test_the_checkpoint_pin_is_the_one_of_the_model_sources() -> None:
         sources,
     )
     assert block, 'YOLO11S is no longer in export/model_sources.py'
-    script = (REPO_ROOT / 'scripts' / 'release' / 'acceptance_phases_upgrade.sh').read_text()
+    script = UPGRADE_PHASES.read_text()
     assert (
         f'UP_CHECKPOINT_URL=https://github.com/ultralytics/assets/releases/download/{block[1]}'
         in script
     )
     assert f'UP_CHECKPOINT_SHA256={block[2]}' in script
+
+
+def _seeded_moved_env() -> dict[str, str]:
+    """UP_MOVED_ENV of the upgrade phases, read by bash from the script itself."""
+    out = subprocess.run(
+        ['bash', '-c', 'source "$1" && printf "%s\\n" "${UP_MOVED_ENV[@]}"', '_', str(UPGRADE_PHASES)],
+        capture_output=True, text=True, check=True,
+    ).stdout  # fmt: skip
+    return dict(line.split('=', 1) for line in out.splitlines())
+
+
+def test_the_seeded_server_settings_are_a_set_the_real_import_takes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The seed plays a person of 0.7.0, so its mail account must be one 0.7.0 started with (a host needs its sender,
+    v0.7.0 src/config/smtp.py) and the 0.8.0 import takes it without a refusal (RR12: a host alone stopped it)."""
+    row = Row()
+    monkeypatch.setattr(importer.repo, 'read_sync', row.read_sync)
+    monkeypatch.setattr(importer.repo, 'write_sync', row.write_sync)
+    seeded = _seeded_moved_env()
+    server = {n: v for n, v in seeded.items() if isinstance(registered().get(n), ServerField)}
+    assert {'OP_SMTP_HOST', 'OP_PASSWORD_MIN_LENGTH'} <= set(server), seeded
+    report = importer.import_values(SESSION, server)
+    assert sorted(report.imported) == sorted(server)
+    (written,) = row.writes
+    assert written['email']['host'] == seeded['OP_SMTP_HOST']
+    assert written['email']['sender'] == seeded['OP_SMTP_FROM']
 
 
 # --- prepare: the files 0.7.0 had no API for -----------------------------------------------------------------
@@ -396,6 +449,7 @@ def test_prepare_seeds_the_legacy_models_and_the_old_env_lines(fake, tmp_path) -
         'OP_TRT_WORKSPACE_GB=8',
         'OP_REGION_DETECTION_IDENTITY_TEXT=true',
         'OP_SMTP_HOST=smtp.acceptance.test',
+        'OP_SMTP_FROM=photos@acceptance.test',
         'OP_PASSWORD_MIN_LENGTH=12',
         'OP_SCORES_ENABLED=true',
         'OP_VLM_API_KEY=acceptance-secret-value-never-printed',
@@ -586,6 +640,31 @@ def test_the_seed_refuses_an_install_that_was_not_prepared(fake, world) -> None:
     ph = by_name(data)['upgrade_seed']
     assert ph['status'] == 'fail'
     assert 'run --prepare-only first' in ph['message']
+
+
+@pytest.mark.parametrize('timeline', ['dated', 'undated'])
+def test_the_seed_takes_its_example_photo_from_the_timeline_not_an_empty_search(
+    fake, world, timeline
+) -> None:
+    """RR12: 0.7.0's search with no words, example or filter lists no photo, by design; the example and the shared
+    photos come from the first timeline bucket that holds photos, the undated one included."""
+    f = fake(_routes(world['inst'], timeline=timeline))
+    _proc, data = _run(world, f, 'upgrade_seed')
+    ph = by_name(data)['upgrade_seed']
+    assert ph['status'] == 'pass', ph
+    assert any('image search (like p1)' in e for e in ph['evidence']), ph['evidence']
+    searches = [r[1] for r in f.raw if r[0] == 'GET' and r[1].startswith(f'{L}/library/search')]
+    assert searches, 'the seed ran no search'
+    assert all('q=' in r or 'example_image_id=' in r for r in searches), searches
+    share = next(r for r in f.raw if r[0] == 'POST' and r[1] == f'{L}/library/shares/links')
+    assert json.loads(share[2])['image_ids'] == ['p1', 'p2', 'p3']
+
+
+def test_the_seed_says_when_the_old_timeline_holds_no_photo(fake, world) -> None:
+    _proc, data = _run(world, fake(_routes(world['inst'], timeline='empty')), 'upgrade_seed')
+    ph = by_name(data)['upgrade_seed']
+    assert ph['status'] == 'fail'
+    assert 'library timeline lists no photo' in ph['message']
 
 
 def test_the_seed_needs_four_images(fake, world) -> None:

@@ -103,17 +103,37 @@ def _section_input(
     return out
 
 
-def _check(section: str, names: Mapping[str, ServerField], values: Mapping[str, str]) -> BaseModel:
-    """The section built from the imported fields over the defaults, or :class:`ImportRefusedError`."""
+def _owner(
+    error_loc: tuple[int | str, ...],
+    msg: str,
+    names: Mapping[str, ServerField],
+    fields: Mapping[str, str],
+) -> tuple[str, ...]:
+    """The variables a refusal names: the field's own, or for a rule across fields the ones given plus the variable
+    of the field the sentence leads with ("sender: must be set when a host is" names ``OP_SMTP_FROM``, the one to
+    add, not only the host that was given)."""
     by_field = {h.field: n for n, h in names.items()}
+    if error_loc and str(error_loc[0]) in by_field:
+        return (by_field[str(error_loc[0])],)
+    lead = fields.get(msg.removeprefix('Value error, ').partition(':')[0])
+    return (*names, lead) if lead is not None and lead not in names else tuple(names)
+
+
+def _check(
+    section: str,
+    names: Mapping[str, ServerField],
+    values: Mapping[str, str],
+    fields: Mapping[str, str],
+) -> BaseModel:
+    """The section built from the imported fields over the defaults, or :class:`ImportRefusedError`. ``fields``
+    maps each field of the section to its variable, given or not."""
     try:
         return MODELS[section].model_validate(_section_input(section, names, values))
     except ValidationError as exc:
-        problems: list[tuple[tuple[str, ...], str]] = []
-        for error in exc.errors(include_input=False, include_url=False):
-            loc = error['loc']
-            owner = (by_field[str(loc[0])],) if loc and str(loc[0]) in by_field else tuple(names)
-            problems.append((owner, error['msg']))
+        problems = [
+            (_owner(error['loc'], error['msg'], names, fields), error['msg'])
+            for error in exc.errors(include_input=False, include_url=False)
+        ]
         raise ImportRefusedError(problems) from None
     except (ValueError, TypeError):
         raise ImportRefusedError([(tuple(names), 'a value cannot be read')]) from None
@@ -192,7 +212,12 @@ def import_values(
     built: dict[str, BaseModel] = {}
     for section, names in by_section.items():
         try:
-            built[section] = _check(section, names, values)
+            fields = {
+                h.field: n
+                for n, h in chosen.items()
+                if isinstance(h, ServerField) and h.section == section
+            }
+            built[section] = _check(section, names, values, fields)
         except ImportRefusedError as exc:
             problems.extend(exc.problems)
     try:
