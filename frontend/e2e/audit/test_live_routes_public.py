@@ -51,22 +51,28 @@ def test_a_share_link_with_a_custom_address_is_opened_at_its_slug():
         {
             LINKS: {
                 'links': [
-                    {'link_id': 'l-1', 'slug': None},
-                    {'link_id': 'l-2', 'slug': 'gate-share'},
+                    {'link_id': 'l-1', 'slug': 'old-share', 'state': 'revoked'},
+                    {'link_id': 'l-2', 'slug': None, 'state': 'active'},
+                    {'link_id': 'l-3', 'slug': 'gate-share', 'state': 'active'},
                 ]
             }
         }
     )
     found = resolve([SLUG_ROUTE, RESUME_ROUTE], world)
     assert found[SLUG_ROUTE].path == '/s/gate-share'
-    assert found[RESUME_ROUTE].path == '/s/l/l-1'
+    assert found[RESUME_ROUTE].path == '/s/l/l-2'
     assert found[SLUG_ROUTE].required and found[RESUME_ROUTE].required
 
 
 def test_no_share_link_is_a_failure_that_says_so_and_never_the_unfilled_pattern():
-    found = resolve([SLUG_ROUTE, RESUME_ROUTE], deployment({LINKS: {'links': []}}))
+    """A revoked or expired link counts as none: the server answers 404 or 410 for it."""
+    links = [
+        {'link_id': 'l-1', 'slug': 'gate-share', 'state': 'revoked'},
+        {'link_id': 'l-2', 'slug': 'other-share', 'state': 'expired'},
+    ]
+    found = resolve([SLUG_ROUTE, RESUME_ROUTE], deployment({LINKS: {'links': links}}))
     for route in found.values():
-        assert not route.resolved and route.required and 'share link' in route.reason
+        assert not route.resolved and route.required and 'active share link' in route.reason
 
 
 def test_an_album_and_a_partner_shared_with_the_owner_are_opened_by_their_ids():

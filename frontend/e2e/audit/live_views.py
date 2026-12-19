@@ -110,9 +110,12 @@ def failures_of(routes: list[Any]) -> list[str]:
 
 @functools.cache
 def guard_patterns() -> tuple[re.Pattern[str], ...]:
-    """The read-only POSTs of the contract, read once: parsing the 3 MB spec for every page of a
-    press run cost tens of milliseconds a time."""
-    return tuple(read_only_posts.load_read_only_post_patterns())
+    """The read-only POSTs of the contract and its visitor handshakes, read once: parsing the 3 MB
+    spec for every page of a press run cost tens of milliseconds a time."""
+    return tuple(
+        read_only_posts.load_read_only_post_patterns()
+        + read_only_posts.load_visitor_session_post_patterns()
+    )
 
 
 @functools.cache

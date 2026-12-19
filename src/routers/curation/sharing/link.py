@@ -26,6 +26,7 @@ from src.domain.share_words import (
     link_cookie_name,
 )
 from src.domain.wire_ids import parse_dashed
+from src.routers._read_only import VISITOR_SESSION_POST
 from src.routers.curation._common_models import CacheKeyQ
 from src.routers.curation._cursor_params import CursorQ, cursor_refused
 from src.routers.curation.sharing import _pictures, _videos
@@ -78,7 +79,7 @@ def _answer(response: Response, visit: link_access.Visit) -> LinkGate:
     return visit.gate
 
 
-@router.post('/open', response_model=LinkGate)
+@router.post('/open', response_model=LinkGate, openapi_extra=VISITOR_SESSION_POST)
 async def open_link(body: LinkOpen, request: Request, response: Response) -> LinkGate:
     """Open a link by its key (taken from the address fragment) or its custom address. One 404 for a link nobody
     made and for a revoked one; 410 for an expired one. The answer holds no key and sets the link's cookie."""

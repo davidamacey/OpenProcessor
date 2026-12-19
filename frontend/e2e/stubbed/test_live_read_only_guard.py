@@ -9,6 +9,7 @@ from fixtures.read_only_posts import (
     is_telemetry_request,
     load_read_only_post_patterns,
     load_telemetry_post_patterns,
+    load_visitor_session_post_patterns,
 )
 
 
@@ -100,3 +101,11 @@ def test_the_committed_contract_marks_the_view_beacon_and_nothing_else_a_write()
     assert is_telemetry_request('POST', f'{base}/library/photos/viewed', beacons)
     for write in ('/library/photos/trash', '/library/photos/restore', '/export/yolo', '/classes'):
         assert not is_telemetry_request('POST', f'{base}{write}', beacons), write
+
+
+def test_the_committed_contract_lets_the_share_handshake_through_and_no_other_share_write() -> None:
+    handshakes = load_visitor_session_post_patterns()
+    assert is_allowed_request('POST', '/curation/s/open', handshakes)
+    for write in ('/curation/s/01a2/password', '/curation/s/01a2/zip', '/curation/s/open/extra'):
+        assert not is_allowed_request('POST', write, handshakes), write
+    assert not is_allowed_request('POST', '/curation/s/open', load_read_only_post_patterns())
