@@ -2407,6 +2407,7 @@ Training preflight adds export checks (`export_readiness.py`):
 |---|---|
 | `export_not_empty` | the manifest has 0 images |
 | `export_splits_nonempty` | train or val has 0 images |
+| `export_class_map` | a run without `include_classes` on an export whose `class_registry.json` `export_id_map` does not map project classes onto every dense id `0..N-1`; `/train/start` refuses it `422 export_class_map_missing` even with `force` |
 | `export_class_split_coverage` | a trained class has fewer than `min_train_per_class` train or `min_val_per_class` val objects. Not applicable to a single-class export |
 | `export_unlabeled_objects` | never; `warn` when unlabeled objects remain on exported images |
 

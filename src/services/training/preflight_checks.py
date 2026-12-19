@@ -41,6 +41,7 @@ CHECK_LABELS: dict[str, str] = {
     'class_balance': 'Class balance',
     'dataset_export': 'Dataset export',
     'empty_labels': 'Empty labels',
+    'export_class_map': 'Classes by name',
     'export_class_split_coverage': 'Class coverage in the splits',
     'export_manifest': 'Export manifest',
     'export_not_empty': 'Export has images',
@@ -367,6 +368,54 @@ def unresolvable_include_classes(
     if not isinstance(export_id_map, dict):
         return list(include_classes)
     return [c for c in include_classes if str(c) not in export_id_map]
+
+
+def _class_map_gap(payload: Any) -> str | None:
+    """Why ``class_registry.json``'s ``export_id_map`` cannot name every dense class (``None`` when
+    it maps registry ids onto exactly ``0..N-1``, N the export's class count)."""
+    if not isinstance(payload, dict):
+        return 'class_registry.json is not a JSON object'
+    raw = payload.get('export_id_map')
+    try:
+        dense = sorted(int(v) for v in raw.values()) if isinstance(raw, dict) else []
+    except (TypeError, ValueError):
+        return 'class_registry.json has a malformed export_id_map'
+    names = payload.get('names')
+    expected = len(names) if isinstance(names, list) else len(dense)
+    if dense and dense == list(range(expected)):
+        return None
+    if payload.get('box_source') == 'region' and isinstance(names, list) and names:
+        return (
+            f'no class of the project is named {names[0]!r}, the class of this region export: '
+            f'add a class named {names[0]!r} and export again'
+        )
+    return 'class_registry.json maps no registry class to the export classes: export again'
+
+
+def export_class_map_check(dataset_export_dir: str | None) -> PreflightCheck | None:
+    """A whole-export run's classes resolve by name through the export's ``export_id_map``.
+
+    The trainer turns that map into ``class_remap.json`` and promote names the model's classes
+    from it; an export without one would train for nothing and fail deep in the trainer, so the
+    run is refused here (``None`` when there is no export to read: another row blocks that)."""
+    if not dataset_export_dir:
+        return None
+    path = Path(dataset_export_dir) / 'class_registry.json'
+    try:
+        gap = _class_map_gap(json.loads(path.read_text(encoding='utf-8')))
+    except (OSError, ValueError) as exc:
+        gap = f'class_registry.json is unreadable: {exc}'
+    if gap is not None:
+        return PreflightCheck(
+            name='export_class_map',
+            severity='block',
+            message=f'this export cannot be trained: {gap}',
+        )
+    return PreflightCheck(
+        name='export_class_map',
+        severity='ok',
+        message='every export class resolves to a project class by name',
+    )
 
 
 # Export manifests whose data sufficiency must be judged from the manifest

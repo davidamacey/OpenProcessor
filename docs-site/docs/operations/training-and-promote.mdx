@@ -69,6 +69,10 @@ curl -s "$T/status"
   empty validation split is never bypassable: it answers
   `422 empty_val_split` (the trainer cannot validate on an empty val folder).
   Re-export with enough non-holdout validated items instead.
+  An export whose classes do not resolve to project classes by name is never
+  bypassable either: it answers `422 export_class_map_missing` (preflight row
+  `export_class_map`). For a region export, add a class named like the region
+  class (`region_class_name`) and export again.
 - **GPUs:** `cuda_visible_devices` names host GPU ids, restricted to
   `OP_GPU_ALLOWED_IDS`; `GET /train/gpus` lists the options. An id outside
   that list, or a GPU the trainer container is not attached to (preflight
