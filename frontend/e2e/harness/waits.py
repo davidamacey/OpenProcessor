@@ -165,3 +165,24 @@ def wait_for_paint(page: Any) -> None:
     page.evaluate(
         '() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))'
     )
+
+
+def click_the_map_cell(page: Any, canvas: str) -> None:
+    """Click the cell at the centre of a map once the map shows it under the pointer.
+
+    A map hit-tests a click against what it has drawn so far, so a click made before the cell is drawn
+    lands on nothing (a loaded host drew it late: three stubbed tests clicked too early). The map says the
+    cell is under the pointer by turning the cursor into a pointer; the pointer is moved a pixel each
+    frame until it does.
+    """
+    box = page.locator(canvas).bounding_box()
+    assert box is not None
+    x, y = box['x'] + box['width'] / 2, box['y'] + box['height'] / 2
+    for attempt in range(600):
+        page.mouse.move(x + attempt % 2, y)
+        wait_for_paint(page)
+        if page.locator(canvas).evaluate('el => el.style.cursor') == 'pointer':
+            break
+    else:
+        raise AssertionError('the map never put the cell under the pointer')
+    page.mouse.click(x, y)

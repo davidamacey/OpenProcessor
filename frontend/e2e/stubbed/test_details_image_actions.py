@@ -7,9 +7,10 @@ from __future__ import annotations
 import re
 
 from harness.constants import ACTION_TIMEOUT_MS
+from harness.waits import click_the_map_cell
 from playwright.sync_api import expect
 from test_gallery_view import serve as serve_gallery
-from test_map_view import CANVAS, _centre, _meta, _open, _serve_map
+from test_map_view import CANVAS, _meta, _open, _serve_map
 
 
 def _open_details(page, app_url):
@@ -58,8 +59,7 @@ def test_back_to_the_cell_restores_the_cell_thumbnails(stub, page, app_url):
     _open(page, app_url)
     page.set_viewport_size({'width': 1600, 'height': 1000})
     page.locator(CANVAS).wait_for(timeout=ACTION_TIMEOUT_MS)
-    x, y = _centre(page)
-    page.mouse.click(x, y)
+    click_the_map_cell(page, CANVAS)
     expect(page.get_by_test_id('cell-card').first).to_be_visible(timeout=ACTION_TIMEOUT_MS)
     page.get_by_test_id('cell-card').first.click()
     expect(page.get_by_test_id('image-details')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
