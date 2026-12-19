@@ -7,6 +7,7 @@
 use std::path::{Path, PathBuf};
 
 use frame_engine::models::pe::{PeError, PePlan};
+use gpu_nn::net::fp16::Precision;
 use vit_rs::SpecError;
 use vit_rs::arch::{PeSpec, Stop, lower};
 use vit_rs::manifest::Manifest;
@@ -143,7 +144,7 @@ fn a_rectangular_bucket_is_planned_and_served_beside_the_square_one() {
     ] {
         let lowered = lower(&spec, hw, Stop::Embedding).unwrap_or_else(|e| panic!("{hw:?}: {e}"));
         assert_eq!(lowered.bucket.tokens, tokens, "{hw:?}");
-        let plan = PePlan::of(&spec, hw).unwrap_or_else(|e| panic!("{hw:?}: {e}"));
+        let plan = PePlan::of(&spec, hw, Precision::Fp32).unwrap_or_else(|e| panic!("{hw:?}: {e}"));
         assert_eq!(plan.hw(), hw);
     }
 }
@@ -154,7 +155,7 @@ fn a_bucket_the_manifest_does_not_list_is_refused_by_the_plan() {
     for hw in [(256, 192), (192, 192), (224, 256)] {
         assert!(
             matches!(
-                PePlan::of(&spec, hw),
+                PePlan::of(&spec, hw, Precision::Fp32),
                 Err(PeError::Spec(SpecError::UnsupportedBucket { .. }))
             ),
             "{hw:?}"

@@ -31,6 +31,7 @@ use super::rows::{
     BlendshapeForward, EmbedForward, LandmarkForward, OcrDetForward, OcrRecForward, PlateForward,
     Reduction, RowsRun, ScrfdForward,
 };
+use super::rows_precision::RowsNet;
 use super::trt::embed::{self, RowsPlacement, Serving, TrtRowsPlacement};
 use super::trt::ocr as trt_ocr;
 use super::wired::{Forward, Open, WiredBuilder, Wiring};
@@ -122,6 +123,14 @@ pub trait Sessions<D: DeviceBackend>: Send + Sync + 'static {
 
     /// The precision the face networks' sessions are built at: their arena lease is planned for it.
     fn faces_precision(&self) -> Precision;
+
+    /// The precision the `rust` executor builds the session of the one-network family `net` at (the
+    /// image encoders and the plate reader): their arena lease is planned for it.
+    ///
+    /// # Errors
+    ///
+    /// The refusal of a precision the card cannot run (a named `fp16` below compute capability 8.0).
+    fn rows_precision(&self, net: RowsNet) -> Result<Precision, LoadError>;
 
     /// A box detector, served at each of `shapes` (`(height, width)`) from one arena: the manifest's
     /// own size, and with the rect set the two rectangles of [`DetShape`].
@@ -546,7 +555,11 @@ impl<D: DeviceBackend> Job<'_, D> {
                 wiring,
             )));
         }
-        let builder = PeBuilder::new(&manifest, hw, wiring);
+        let precision = self
+            .sessions
+            .rows_precision(RowsNet::Pe)
+            .map_err(|e| refused(self.name, e))?;
+        let builder = PeBuilder::new(&manifest, hw, wiring, precision);
         self.finish(builder)
     }
 
@@ -614,7 +627,7 @@ impl<D: DeviceBackend> Job<'_, D> {
                     spec.context_length,
                 )))
             });
-            let builder = ClipBuilder::new(&manifest, self.wiring(make));
+            let builder = ClipBuilder::new(&manifest, self.wiring(make), Precision::Fp32);
             return self.finish(builder);
         }
         let placement = self.rows_placement(Family::Clip, &[])?;
@@ -637,7 +650,11 @@ impl<D: DeviceBackend> Job<'_, D> {
                 wiring,
             )));
         }
-        let builder = ClipBuilder::new(&manifest, wiring);
+        let precision = self
+            .sessions
+            .rows_precision(RowsNet::ClipImage)
+            .map_err(|e| refused(self.name, e))?;
+        let builder = ClipBuilder::new(&manifest, wiring, precision);
         self.finish(builder)
     }
 
@@ -668,7 +685,11 @@ impl<D: DeviceBackend> Job<'_, D> {
                 wiring,
             )));
         }
-        let builder = PlateReaderBuilder::new(&manifest, wiring);
+        let precision = self
+            .sessions
+            .rows_precision(RowsNet::Plate)
+            .map_err(|e| refused(self.name, e))?;
+        let builder = PlateReaderBuilder::new(&manifest, wiring, precision);
         self.finish(builder)
     }
 
