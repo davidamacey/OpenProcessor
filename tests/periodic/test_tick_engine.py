@@ -8,13 +8,14 @@ lock would not be safe to pool.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 from sqlalchemy.pool import NullPool
 
 from src.db import engine as db_engine
 from src.db.engine import TICK_POOL_SIZE, TICK_POOL_TIMEOUT_S, current_async_engine
+from src.db.repos import tick_locks
 from src.services.periodic.runner import run_periodic
 
 
@@ -57,3 +58,32 @@ def test_the_engine_is_disposed_when_the_body_raises(monkeypatch: pytest.MonkeyP
     with pytest.raises(RuntimeError, match='tick failed'):
         run_periodic('boom', boom())
     assert disposed == [True]
+
+
+class _RecordingConn:
+    """An async connection that records each statement and answers the lock's one row."""
+
+    def __init__(self) -> None:
+        self.sent: list[tuple[str, dict[str, Any]]] = []
+
+    async def execute(self, statement: Any, params: dict[str, Any]) -> Any:
+        self.sent.append((str(statement), params))
+
+        class _Row:
+            def one(self) -> tuple[str, bool]:
+                return (params['idle'], True)
+
+        return _Row()
+
+
+@pytest.mark.asyncio
+async def test_the_lock_transaction_may_stay_idle_for_the_longest_tick() -> None:
+    """RR11: the role's 60 s idle-in-transaction bound ended op.periodic.model_idle_unload while it held the lock
+    and loaded models; the bound is raised for the lock's own transaction (the database proof is in
+    tests/db/test_tick_locks_repo.py)."""
+    conn = _RecordingConn()
+    assert await tick_locks.try_xact_lock(cast('Any', conn), 7, 9) is True
+    ((sql, params),) = conn.sent
+    assert "set_config('idle_in_transaction_session_timeout', :idle, true)" in sql
+    assert 'pg_try_advisory_xact_lock(:class, :obj)' in sql
+    assert params == {'idle': tick_locks.TICK_IDLE_TIMEOUT, 'class': 7, 'obj': 9}
