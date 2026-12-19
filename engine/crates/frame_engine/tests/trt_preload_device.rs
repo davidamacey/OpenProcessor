@@ -20,71 +20,16 @@
 //! `OP_TRT_TEST_DETECTOR` names another detector (default `yolov11_small_trt_end2end`).
 #![cfg(feature = "gpu-tests")]
 
-use std::path::{Path, PathBuf};
-use std::sync::Arc;
+mod device_rig;
+
 use std::time::Duration;
 
-use frame_engine::engine::native::{Native, NativeConfig, Probes, default_ocr_shapes};
-use frame_engine::metrics::Metrics;
-use frame_engine::models::device::CudaSessions;
-use frame_engine::models::executor::{ExecutorChoice, ExecutorChoices, ExecutorSessions};
-use frame_engine::models::families::Sessions;
-use frame_engine::models::trt::device::TrtSessions;
-use gpu_nn::kernels::{NnRuntime, Options};
-use gpu_nn::net::fp16::Precision;
-use gpu_runtime::{CudaDevice, DeviceSelection, GpuError, MemoryProbe};
-
-struct Declared;
-
-impl MemoryProbe for Declared {
-    fn bytes(&self) -> Result<u64, GpuError> {
-        Ok(0)
-    }
-}
-
-fn env_path(name: &str) -> PathBuf {
-    gpu_parity::inputs::required_path(name, "a path the TensorRT device tests read")
-}
+use device_rig::{env_path, native_on_tensorrt};
+use frame_engine::engine::native::{NativeConfig, default_ocr_shapes};
 
 /// The engine's start on card 0 with every family on `tensorrt`, `model` preloaded: what
 /// `engine::gpu_native::open` does, without the settings.
 fn start(model: &str) -> Result<(), String> {
-    let metrics = Metrics::new();
-    let selected = DeviceSelection::new(0)
-        .resolve_system()
-        .map_err(|e| e.to_string())?;
-    let runtime = Arc::new(NnRuntime::open(0, Options::default()).map_err(|e| e.to_string())?);
-    let dev = Arc::new(
-        CudaDevice::open_on(&selected, runtime.gpu().context().clone())
-            .map_err(|e| e.to_string())?,
-    );
-    let capability = runtime.gpu().compute_capability();
-    let rust = Arc::new(CudaSessions::new(
-        Arc::clone(&runtime),
-        Precision::Fp32,
-        metrics.models.clone(),
-    ));
-    let lib_dir = gpu_parity::inputs::optional("OP_TRT_LIB_DIR")
-        .unwrap_or_else(|| "/opt/nvidia/lib".to_owned());
-    let trt = Arc::new(TrtSessions::open(
-        (Path::new(&lib_dir), true),
-        (
-            (capability.major, capability.minor),
-            &selected.card().name.clone(),
-        ),
-        Arc::clone(&rust),
-        metrics.models.clone(),
-    ));
-    let choices = ExecutorChoices {
-        default: ExecutorChoice::TensorRt,
-        families: Vec::new(),
-    };
-    let sessions: Arc<dyn Sessions<CudaDevice>> = Arc::new(ExecutorSessions::new(
-        rust,
-        Arc::new(trt),
-        choices,
-        metrics.models.clone(),
-    ));
     let cfg = NativeConfig {
         pool_bytes: 256 << 20,
         reserve_bytes: 1 << 30,
@@ -94,12 +39,7 @@ fn start(model: &str) -> Result<(), String> {
         preload: vec![model.to_owned()],
         rect_shapes: false,
     };
-    let probes = Probes {
-        vram: dev.clone(),
-        pool: Arc::new(Declared),
-    };
-    let native =
-        Native::start(dev, probes, &cfg, sessions, &metrics.models).map_err(|e| e.to_string())?;
+    let (native, _) = native_on_tensorrt(&cfg, None)?;
     // The engine's own close: every model's thread ends, and with it the TensorRT engine and
     // contexts it owns, before the process does. A repository dropped instead leaves those threads
     // destroying TensorRT objects while the process exits, which crashed in libnvinfer in about one
@@ -123,11 +63,11 @@ fn a_detector_set_to_tensorrt_preloads_with_its_scratch_placed_where_tensorrt_ac
 }
 
 /// After a model is unloaded and the process exits, TensorRT 11.5 printed "Myelin free callback ...
-/// invalid MyelinAllocator" eight times (a device check of 10 Dec 2026 on the card). The teardown order of
+/// invalid `MyelinAllocator`" eight times (a device check of 10 Dec 2026 on the card). The teardown order of
 /// `gpu_trt` is the one the headers require (a context before its engine, an engine before its runtime,
 /// the runtime's allocator and error recorder after the runtime: `NvInferRuntime.h`, "The lifetime of an
-/// IGpuAsyncAllocator object must exceed that of all objects that use it" and "Destroying the IRuntime
-/// before destroying all associated ICudaEngine instances results in undefined behavior"), so whatever
+/// `IGpuAsyncAllocator` object must exceed that of all objects that use it" and "Destroying the `IRuntime`
+/// before destroying all associated `ICudaEngine` instances results in undefined behavior"), so whatever
 /// frees a Myelin allocation late is not visible from a Rust drop order. This test watches the real
 /// thing: the preload test above runs in a child process and the child's whole output, stdout and stderr
 /// up to the process exit, must not carry the complaint.

@@ -276,6 +276,53 @@ fn a_model_loads_again_after_an_unload() {
     );
 }
 
+/// Stands for a load that makes memory no lease names (TensorRT's execution contexts and the CUDA
+/// graphs captured from them): the card's free memory falls by the weights and by `unnamed` more.
+struct Unnamed {
+    inner: TestBuilder,
+    probe: Arc<gpu_runtime::fake::FakeProbe>,
+    free_after: u64,
+}
+
+impl ModelBuilder<FakeDevice> for Unnamed {
+    type Model = common::TestModel;
+
+    fn build(&self, ctx: &LoadContext<'_, FakeDevice>) -> Result<Self::Model, LoadError> {
+        let model = self.inner.build(ctx)?;
+        self.probe.set_free(self.free_after);
+        Ok(model)
+    }
+}
+
+#[test]
+fn what_a_load_holds_beyond_its_leases_is_measured_onto_the_ledger_until_it_unloads() {
+    let s = stack(100 * MIB);
+    let dir = tempfile::tempdir().unwrap();
+    let (inner, _) = builder(&s, dir.path(), "m.safetensors", &[tensor("w", 1000, 1)]);
+    let unnamed = 10 * MIB;
+    let b = Unnamed {
+        inner,
+        probe: Arc::clone(&s.probe),
+        free_after: 100 * MIB - 1000 - unnamed,
+    };
+    s.registry.load(&id("m"), b, batcher(4, &[])).unwrap();
+    assert_eq!(
+        s.gov.leased_to(&id("m")),
+        1000 + unnamed,
+        "the weights' lease and the memory the load made beside it"
+    );
+    // a later load is admitted against the card as it really is
+    let refused = s
+        .gov
+        .lease_weights(&id("next"), 100 * MIB - 1000 - unnamed + 1);
+    assert!(
+        matches!(refused, Err(VramError::OverBudget { .. })),
+        "{refused:?}"
+    );
+    s.registry.unload(&id("m"), Duration::from_secs(1)).unwrap();
+    assert_eq!(s.gov.leased_to(&id("m")), 0, "the unload hands it all back");
+}
+
 #[test]
 fn a_call_with_the_wrong_types_or_for_an_unknown_model_is_refused() {
     let s = stack(MIB);
