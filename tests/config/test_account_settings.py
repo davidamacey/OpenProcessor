@@ -24,7 +24,10 @@ VARS = (
     'OP_TRUSTED_PROXIES',
 )
 LOOPBACK_4603_5184 = {
-    f'http://{host}:{port}' for port in (4603, 5184) for host in ('localhost', '127.0.0.1', '[::1]')
+    f'{scheme}://{host}:{port}'
+    for port in (4603, 5184)
+    for host in ('localhost', '127.0.0.1', '[::1]')
+    for scheme in ('http', 'https')
 }
 
 
@@ -71,6 +74,39 @@ def test_a_loopback_port_the_product_does_not_publish_is_not_allowed(
     assert f'http://localhost:{port}' not in origins
     assert f'http://127.0.0.1:{port}' not in origins
     assert f'http://[::1]:{port}' not in origins
+
+
+def test_https_on_a_loopback_name_is_allowed_on_the_installs_own_cropwright_port(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv('OP_LOOPBACK_PORTS', '4603,5484')
+    origins = set(AccountSettings.from_env().allowed_origins())
+    assert {'https://localhost:5484', 'https://127.0.0.1:5484', 'https://[::1]:5484'} <= origins
+    assert 'https://localhost:5184' not in origins
+    assert 'https://localhost:9999' not in origins
+    assert 'https://localhost' not in origins
+    assert 'https://192.0.2.20:5484' not in origins
+
+
+def test_the_csrf_rule_accepts_a_sign_in_from_https_localhost_on_the_cropwright_port(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from src.core.csrf import request_allowed
+
+    monkeypatch.setenv('OP_PUBLIC_URL', 'https://192.0.2.20:5484')
+    monkeypatch.setenv('OP_LOOPBACK_PORTS', '4603,5484')
+    allowed = AccountSettings.from_env().allowed_origins()
+    for origin, ok in (
+        ('https://localhost:5484', True),
+        ('https://localhost:9999', False),
+        ('https://192.168.1.20:5484', False),
+    ):
+        assert (
+            request_allowed(
+                'POST', {'origin': origin}, allowed, has_cookie=False, public_auth_post=True
+            )
+            is ok
+        ), origin
 
 
 def test_the_loopback_ports_and_extra_origins_are_settings(monkeypatch: pytest.MonkeyPatch) -> None:

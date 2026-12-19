@@ -40,6 +40,7 @@ DEFAULT_OIDC_SECRET_FILE: Final = '/run/secrets/oidc/client_secret'  # nosec B10
 DEFAULT_OIDC_BUTTON_TEXT: Final = 'Sign in with single sign-on'
 DEFAULT_OIDC_ADMIN_GROUP: Final = 'openprocessor-admin'
 LOOPBACK_HOSTS: Final[tuple[str, ...]] = ('localhost', '127.0.0.1', '[::1]')
+LOOPBACK_SCHEMES: Final[tuple[str, ...]] = ('http', 'https')
 _SERVICE_NAME = re.compile(r'^[A-Za-z0-9]([A-Za-z0-9_.-]{0,62}[A-Za-z0-9])?$')
 _DEFAULT_PORTS = {'http': 80, 'https': 443}
 
@@ -154,9 +155,13 @@ class AccountSettings:
 
     def allowed_origins(self) -> tuple[str, ...]:
         """The origins CORS and the CSRF rule accept: the public one, the loopback names on each of
-        the product's ports, and the extra ones. Never any other port."""
+        the product's ports over http and https (the Cropwright edge serves https on
+        ``https://localhost:<port>``), and the extra ones. Never any other port."""
         loopback = (
-            f'http://{host}:{port}' for port in self.loopback_ports for host in LOOPBACK_HOSTS
+            f'{scheme}://{host}:{port}'
+            for port in self.loopback_ports
+            for host in LOOPBACK_HOSTS
+            for scheme in LOOPBACK_SCHEMES
         )
         public = () if self.public_origin is None else (self.public_origin,)
         return tuple(dict.fromkeys((*public, *loopback, *self.extra_origins)))

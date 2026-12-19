@@ -53,11 +53,17 @@ ENV = {
 ALLOWED_ORIGINS = (
     'https://photos.example.test:5184',
     'http://localhost:4603',
+    'https://localhost:4603',
     'http://localhost:5184',
+    'https://localhost:5184',
     'http://127.0.0.1:4603',
+    'https://127.0.0.1:4603',
     'http://127.0.0.1:5184',
+    'https://127.0.0.1:5184',
     'http://[::1]:4603',
+    'https://[::1]:4603',
     'http://[::1]:5184',
+    'https://[::1]:5184',
     'http://localhost:5173',
 )
 REFUSED_ORIGINS = (
@@ -79,8 +85,9 @@ REFUSED_ORIGINS = (
     'http://127.0.0.1',
     'http://127.0.0.1:9999',
     'http://[::1]:9999',
-    'https://localhost:5184',
-    'https://127.0.0.1:4603',
+    'https://localhost:9999',
+    'https://127.0.0.1:9999',
+    'https://[::1]:9999',
     # the configured origin, but not the same scheme, host or port
     'https://photos.example.test',
     'https://photos.example.test:443',
@@ -116,6 +123,7 @@ REFUSED_ORIGINS = (
 # Preflight origins crossed with every other preflight header; the rest get one request method.
 PREFLIGHT_ORIGINS = (
     'http://localhost:5184',
+    'https://localhost:5184',
     'https://photos.example.test:5184',
     'http://localhost:9999',
     'http://192.168.1.20:5184',

@@ -1,6 +1,6 @@
 //! CORS with the rule and the answers of Starlette's `CORSMiddleware` as `src/core/cors.py`
 //! configures it: a page on the configured public origin (`OP_PUBLIC_URL`), on `localhost`,
-//! `127.0.0.1` or `[::1]` at one of the product's own ports (`OP_LOOPBACK_PORTS`, default 4603 and
+//! `127.0.0.1` or `[::1]` over http or https at one of the product's own ports (`OP_LOOPBACK_PORTS`, default 4603 and
 //! 5184) or on an origin of `OP_EXTRA_ORIGINS` may call the API with credentials. A page on a
 //! private-network address or on any other loopback port may not: with credentials it would make
 //! every device on the LAN a cross-site request path for the session cookie. The list is read
@@ -52,6 +52,7 @@ pub const EXTRA_ORIGINS: &str = "OP_EXTRA_ORIGINS";
 
 const DEFAULT_LOOPBACK_PORTS: [u16; 2] = [4603, 5184];
 const LOOPBACK_HOSTS: [&str; 3] = ["localhost", "127.0.0.1", "[::1]"];
+const LOOPBACK_SCHEMES: [&str; 2] = ["http", "https"];
 
 /// Why an origin setting is refused.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -98,11 +99,11 @@ impl AllowedOrigins {
         }
         let ports = loopback_ports(&text(LOOPBACK_PORTS)?)?;
         for port in ports {
-            origins.extend(
-                LOOPBACK_HOSTS
-                    .iter()
-                    .map(|host| format!("http://{host}:{port}")),
-            );
+            for host in LOOPBACK_HOSTS {
+                for scheme in LOOPBACK_SCHEMES {
+                    origins.push(format!("{scheme}://{host}:{port}"));
+                }
+            }
         }
         for item in list(&text(EXTRA_ORIGINS)?) {
             origins.push(origin_of(item, EXTRA_ORIGINS)?);
@@ -333,16 +334,20 @@ mod tests {
         let set = origins(&[]).unwrap();
         for port in [4603, 5184] {
             for host in ["localhost", "127.0.0.1", "[::1]"] {
-                assert!(
-                    allows(&set, &format!("http://{host}:{port}")),
-                    "{host}:{port}"
-                );
+                for scheme in ["http", "https"] {
+                    assert!(
+                        allows(&set, &format!("{scheme}://{host}:{port}")),
+                        "{scheme}://{host}:{port}"
+                    );
+                }
             }
         }
         for refused in [
             "http://localhost",
+            "https://localhost",
             "http://localhost:9999",
-            "https://localhost:5184",
+            "https://localhost:9999",
+            "https://192.168.1.20:5184",
             "http://192.168.1.20:5184",
             "http://10.0.0.5",
             "http://host.docker.internal",
