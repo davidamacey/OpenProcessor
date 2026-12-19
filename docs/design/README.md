@@ -59,7 +59,9 @@ and cards the lanes that make both tiers fast without losing a test, with a boun
 [`28_installer_process_count_plan.md`](v080_rust/28_installer_process_count_plan.md) counts the processes one
 installer run starts and cards the two lanes that replace the external commands of its loops by bash built-ins;
 [`29_ocr_range_profiles_plan.md`](v080_rust/29_ocr_range_profiles_plan.md) puts the OCR networks back on TensorRT
-under `auto` with one range optimisation profile per network and contexts made per shape on first use. This folder replaces four earlier Rust plans, deleted on 8 Dec 2026 (readable at `efdbd4835`).
+under `auto` with one range optimisation profile per network and contexts made per shape on first use.
+[`31_round_and_install_speed_plan.md`](v080_rust/31_round_and_install_speed_plan.md) measures where the release
+round and an install spend their time and ranks the changes that remove the idle and repeated work. This folder replaces four earlier Rust plans, deleted on 8 Dec 2026 (readable at `efdbd4835`).
 
 ## Reference docs
 
