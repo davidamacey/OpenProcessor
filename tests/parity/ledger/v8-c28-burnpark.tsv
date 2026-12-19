@@ -1,0 +1,1 @@
+tests/scripts/test_round_sh.py::test_the_video_burn_tier_runs_on_the_gpu_stack_with_a_card_for_the_media_worker	python: tests/scripts/test_round_excluded_tier.py::test_the_video_burn_tier_runs_on_the_gpu_stack_with_a_card_for_the_media_worker

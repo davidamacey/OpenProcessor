@@ -13,6 +13,8 @@
 #   ci            "<workflow>#<job>" or "none: <reason>" (a tier with `round = none` must name a job)
 #   needs         images | archive:<name> | engines:<card> | harness:<project> | install:<project> | owner-key:<project> | gpu:<n> | input:<NAME> | mac
 #                 (engines:<card>: the TensorRT test engines of that card, built by the round; the tier is NOT RUN if the build failed)
+#                 (feature:<name>: a product flag of FEATURES in tiers.py; while it is off the tier is an accepted, named exclusion:
+#                 NOT RUN in the round with the reason, EXCLUDED in the verdict; it runs unchanged when the flag is on)
 #                 (an `input:NAME` a tier names is exported to the tiers that name it only; owner-key: is the owner's API key
 #                 the round made for that stack or install, in <out>/keys/<project>/owner.key)
 #   junit         the file the tier writes into the round folder
@@ -291,6 +293,8 @@ covers_hooks = []
 
 # The video burn-in (tests/live/test_video_burn_*.py): ffmpeg in media-transcode-worker on the GPU stack's card
 # (docker/test/compose.media-gpu.yml), video set V as VIDEO_SET_V_ROOT; after py-gpu and rust-stack on the same stack.
+# Parked while OUTBOUND_COVERS_ENABLED is False (the burn is part of the covers feature); open quality misses in
+# docs/design/v080_rust/15_plates_vehicles_privacy_plan.md.
 [[tier]]
 name = "py-live-burn"
 kind = "pytest"
@@ -298,7 +302,7 @@ select = "live_burn"
 paths = ["tests/live"]
 round = "stack-gpu"
 ci = "none: needs NVENC on a card and video set V"
-needs = ["images", "engines:1", "harness:op-r3-gpu", "owner-key:op-r3-gpu", "gpu:1", "input:OP_VIDEO_SET_V"]
+needs = ["feature:outbound-covers", "images", "engines:1", "harness:op-r3-gpu", "owner-key:op-r3-gpu", "gpu:1", "input:OP_VIDEO_SET_V"]
 junit = "py-live-burn.xml"
 covers_hooks = []
 

@@ -1741,3 +1741,21 @@ plan test needs it. It never re-adds an index that exists.
   a look alert shows no plate text; the settings form refuses out-of-bounds values with the server's words.
 - **Light checks:** `npm run check`, lint, vitest on touched files, the stubbed e2e files it adds.
 - **Pending wave run:** plan 15 row W6 (screens at desktop and 430 px, viewed) for Following.
+
+## 15. Open: outbound covers are off in 0.8.0, burn quality misses to fix before they return
+
+`OUTBOUND_COVERS_ENABLED` is `False` in `src/domain/redaction.py` (owner decision 13 Dec 2026, reconfirmed 18 Dec:
+keep it disabled, no fixing in 0.8.0). The round tier `py-live-burn` (the video burn-in tests, marker `live_burn`)
+depends on that flag (`feature:outbound-covers` in `scripts/test/tiers.toml`): while it is off the round reports it NOT
+RUN with the reason and the verdict lists it as `EXCLUDED`; the tests are unchanged and run again the moment the flag
+is `True`.
+
+Measured in round RR12 (`artifacts_local/rounds/v080-RR12/py-live-burn.log`): 22 of 26 burn tests failed on real
+quality bars. The release that turns the feature on fixes these first:
+
+- cover deviation: `cover_max_dev` 5 against a bar of 3;
+- picture quality: `psnr_min` 33.8 against a bar of at least 35;
+- blur not strong enough: `blur_kept_max` 0.68 against a bar of at most 0.2;
+- one `unsupported_input` `BurnRunError` (a source the burn refuses).
+
+Done when `py-live-burn` passes with the flag on and the exclusion is removed with the flag.

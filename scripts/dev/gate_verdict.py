@@ -14,6 +14,9 @@ by `gate_skips.py`) and the run's `head.txt`, prints one table and exits:
      test never ran
   2  misuse
 
+A tier whose `needs` has `feature:<name>` while that product flag is off (`scripts/test/tiers.py`, FEATURES) is an
+accepted, named exclusion: not judged, printed as `EXCLUDED <tier>: <reason>`, and the exit code ignores it.
+
     gate_verdict.py --junit DIR_OR_FILE [...] [--skips FILE] [--head-file FILE] [--expect-head SHA] [--require-clean]
                     [--stale] [--ids TIER=FILE ...]
     gate_verdict.py --round DIR [--tiers FILE] [--only TIER ...] [--status FILE] [--partition] [same options]
@@ -85,6 +88,7 @@ class Tier:
     ran_ids: set[str] = field(default_factory=set)
     passed_ids: set[str] = field(default_factory=set)
     problem: str = ''
+    excluded: str = ''
 
 
 def read_junit(path: Path) -> Tier:
@@ -187,6 +191,8 @@ def judge(
     unmeasured: list[str] = list(partition[1])
     by_name = {t.name: t for t in tiers}
     for tier in tiers:
+        if tier.excluded:
+            continue
         if tier.problem:
             unmeasured.append(f'{tier.name}: {tier.problem}')
             continue
@@ -229,8 +235,13 @@ def table(tiers: list[Tier]) -> list[str]:
     return rows
 
 
+def exclusion_lines(tiers: list[Tier]) -> list[str]:
+    """The accepted, named exclusions: a tier a product flag turns off is neither a pass nor a silent skip."""
+    return [f'EXCLUDED {t.name}: {t.excluded}' for t in tiers if t.excluded]
+
+
 def round_tiers(
-    round_dir: Path, tiers_file: Path | None, only: list[str]
+    round_dir: Path, tiers_file: Path | None, only: list[str], root: Path = ROOT
 ) -> tuple[list[Tier], dict[str, list[str]], dict[str, str]]:
     """The tiers a round track runs, read from `<round>/<tier.junit>`, and the ids each selected."""
     tiers_module = _load_by_path('tiers', ROOT / 'scripts' / 'test' / 'tiers.py')
@@ -246,7 +257,8 @@ def round_tiers(
     ids: dict[str, list[str]] = {}
     kinds = {spec.name: spec.kind for spec in chosen}
     for spec in chosen:
-        tier = read_junit(round_dir / spec.junit)
+        reason = tiers_module.excluded_reason(spec, root)
+        tier = Tier(spec.name, excluded=reason) if reason else read_junit(round_dir / spec.junit)
         tier.name = spec.name
         read.append(tier)
         ids_file = round_dir / f'ids_{spec.name}.txt'
@@ -255,7 +267,7 @@ def round_tiers(
             ids[spec.name] = (
                 [junit_id(i) for i in listed] if spec.kind in PYTEST_ID_KINDS else listed
             )
-        elif spec.kind in IDS_REQUIRED_KINDS and not tier.problem:
+        elif spec.kind in IDS_REQUIRED_KINDS and not tier.problem and not tier.excluded:
             tier.problem = f'no ids file {ids_file.name}: what the tier selected was not recorded'
     return read, ids, kinds
 
@@ -327,6 +339,9 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
         '--require-clean', action='store_true', help='fail when head.txt says dirty'
     )
     parser.add_argument('--stale', action='store_true')
+    parser.add_argument(
+        '--root', type=Path, default=ROOT, help='the tree whose product flags decide the exclusions'
+    )
     parser.add_argument('--ids', nargs='*', default=[], metavar='TIER=FILE')
     parser.add_argument(
         '--status', type=Path, help="the round's status.tsv: exit code of each tier"
@@ -346,7 +361,7 @@ def main(argv: list[str] | None = None) -> int:
         status = read_status(args.status) if args.status else None
         partition: tuple[list[str], list[str]] = ([], [])
         if args.round is not None:
-            tiers, ids, kinds = round_tiers(args.round, args.tiers, args.only)
+            tiers, ids, kinds = round_tiers(args.round, args.tiers, args.only, args.root)
             partition = partition_findings(args.round, ids, kinds, universe=args.partition)
         else:
             files = collect_files(args.junit)
@@ -363,7 +378,7 @@ def main(argv: list[str] | None = None) -> int:
     code, lines = judge(
         tiers, entries, ids, stale=args.stale, head=head, status=status, partition=partition
     )
-    sys.stdout.write('\n'.join(table(tiers) + lines) + '\n')
+    sys.stdout.write('\n'.join(table(tiers) + exclusion_lines(tiers) + lines) + '\n')
     verdict = {EXIT_OK: 'PASS', EXIT_FAILED: 'FAIL', EXIT_NOT_MEASURED: 'NOT MEASURED'}[code]
     skipped = sum(len(t.skipped) for t in tiers)
     sys.stdout.write(f'{verdict} (skipped: {skipped})\n')

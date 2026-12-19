@@ -215,11 +215,26 @@ junit_nextest() {
 
 # -- tiers ----------------------------------------------------------------------------------------------
 
+# tier_excluded_reason TIER: why the tier is an accepted exclusion of this release (a `feature:` need whose product flag
+# is off, read from the code by scripts/test/tiers.py), or nothing.
+tier_excluded_reason() {
+    python3 "$ROOT/scripts/test/tiers.py" --tiers "$ROOT/scripts/test/tiers.toml" excluded "$1" --root "$ROOT" || die "reading the feature flag of tier $1 failed" 3
+}
+
+# excluded_collect_ids TIER: an excluded tier still records the ids it would select, so the verdict's partition proof holds.
+excluded_collect_ids() {
+    step_sh collect-ids 3600 "$(ids_collect_text "$1" "$(tier_get "$1" paths | paste -sd' ' -)" "$(tier_get "$1" select)")"
+}
+
+# tier_active TIER: selected and not excluded (what a stack is brought up for).
+tier_active() { tier_selected "$1" && [[ -z $(tier_excluded_reason "$1") ]]; }
+
 check_needs() {
     local tier=$1 need name
     while IFS= read -r need; do
         [[ -z $need ]] && continue
         case "$need" in
+            feature:*) tier_excluded_reason "$tier" | grep . && return 0 ;;
             input:*)
                 name=${need#input:}
                 [[ -n $(input_value "$name") ]] || {
@@ -305,6 +320,12 @@ tier_run() {
     TIER_RC=0
     if [[ $DRY == 1 ]]; then
         local needs
+        reason=$(tier_excluded_reason "$tier")
+        if [[ -n $reason ]]; then
+            printf '== tier %s NOT RUN: %s\n' "$tier" "$reason"
+            excluded_collect_ids "$tier"
+            return 0
+        fi
         needs=$(tier_get "$tier" needs | paste -sd, -)
         printf '== tier %s (track %s, needs: %s)\n' "$tier" "$(tier_get "$tier" round)" "${needs:-nothing}"
         "$fn"
@@ -317,6 +338,7 @@ tier_run() {
         printf 'NOT RUN: %s\n' "$reason" >> "$OUT/$tier.log"
         printf 'rc=4\n' >> "$OUT/$tier.log"
         printf '%s\t4\tNOT RUN: %s\n' "$tier" "$reason" >> "$OUT/status.tsv"
+        [[ -n $(tier_excluded_reason "$tier") ]] && excluded_collect_ids "$tier"
         return 0
     fi
     local start

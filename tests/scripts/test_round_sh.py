@@ -52,6 +52,9 @@ def make_sandbox(root: Path) -> Path:
     # what round.sh reads besides scripts/test: the version, the pytest -m expression, the image table
     (root / 'VERSION').write_text('9.9.9\n')
     shutil.copy(REPO / 'pyproject.toml', root / 'pyproject.toml')
+    # the product flag a `feature:` need reads (scripts/test/tiers.py FEATURES): its source file, parsed never imported
+    (root / 'src' / 'domain').mkdir(parents=True)
+    shutil.copy(REPO / 'src' / 'domain' / 'redaction.py', root / 'src' / 'domain' / 'redaction.py')
     (root / 'scripts' / 'lib').mkdir()
     shutil.copy(
         REPO / 'scripts' / 'lib' / 'image_keys.sh', root / 'scripts' / 'lib' / 'image_keys.sh'
@@ -107,6 +110,10 @@ def test_the_dry_run_prints_no_command_line_twice(full_plan: str) -> None:
 def test_every_pytest_tier_selects_what_tiers_toml_says(full_plan: str) -> None:
     for tier in ROUND_TIERS:
         if tier['kind'] == 'pytest':
+            if f'== tier {tier["name"]} NOT RUN: ' in full_plan:
+                # an excluded tier (a `feature:` need whose flag is off) plans no command; its own test pins the reason
+                assert any(n.startswith('feature:') for n in tier['needs']), tier['name']
+                continue
             expected = subprocess.run(
                 ['python3', str(SCRIPTS / 'tiers.py'), 'marker', tier['name']],
                 capture_output=True,
@@ -309,46 +316,6 @@ def test_the_caption_test_gets_video_set_v_under_the_name_it_reads(
         if ln.startswith('[py-host-data] pytest')
     )
     assert f'VIDEO_SET_V_ROOT={set_v} ' in py
-
-
-def test_the_video_burn_tier_runs_on_the_gpu_stack_with_a_card_for_the_media_worker(
-    sandbox: Path, tmp_path: Path
-) -> None:
-    """RR5 audit C6: the burn tests need VIDEO_SET_V_ROOT and NVENC in media-transcode-worker. Their tier runs on the
-    real-engine stack of card 1 after the other GPU tiers, with the overlay that gives the worker that card, and gets
-    the video set under the name the tests read."""
-    set_v = tmp_path / 'set_v'
-    set_v.mkdir()
-    inputs = tmp_path / 'inputs.env'
-    inputs.write_text(f'OP_VIDEO_SET_V={set_v}\n')
-    done = run_round(
-        sandbox,
-        '--dry-run',
-        '--only',
-        'py-live-burn',
-        '--inputs',
-        str(inputs),
-        check_returncode=True,
-    )
-    order = [ln for ln in done.stdout.splitlines() if ln.startswith(('== stage ', '== tier '))]
-    assert [ln.split(' (')[0] for ln in order] == [
-        '== stage stack-gpu-up',
-        '== stage stack-gpu-key',
-        '== tier py-live-burn',
-        '== stage stack-gpu-down',
-    ]
-    lines = [ln.replace('\\', '') for ln in command_lines(done.stdout)]
-    up = next(ln for ln in lines if ln.startswith('[stack-gpu-up] up'))
-    run = next(ln for ln in lines if ln.startswith('[py-live-burn] pytest'))
-    for line in (up, run):
-        assert 'VERIFY_COMPOSE_OVERLAYS=compose.media-gpu.yml,compose.real-engine.yml ' in line
-        assert ' OP_TEST_GPU_ID=1 ' in line
-    assert 'VERIFY_COMPOSE_PROJECT=op-r3-gpu ' in run
-    assert f'VIDEO_SET_V_ROOT={set_v} ' in run
-    assert "-m 'live_burn'" in run
-    full = run_round(sandbox, '--dry-run', check_returncode=True).stdout
-    tiers = [ln.split()[2] for ln in full.splitlines() if ln.startswith('== tier ')]
-    assert tiers.index('py-live-burn') > tiers.index('rust-stack') > tiers.index('py-gpu')
 
 
 def test_the_python_host_data_tier_needs_the_video_set_input() -> None:

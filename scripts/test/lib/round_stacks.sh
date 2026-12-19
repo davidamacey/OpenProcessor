@@ -212,14 +212,16 @@ tier_py_export() {
 
 track_stack_gpu() {
     # no stack on engines the round could not build: its tiers are NOT RUN with the reason (check_needs)
-    if { tier_selected py-gpu || tier_selected rust-stack || tier_selected py-live-burn; } && [[ $DRY == 1 || -e $OUT/.built/engines-1 ]]; then
+    if { tier_selected py-gpu || tier_selected rust-stack || tier_active py-live-burn; } && [[ $DRY == 1 || -e $OUT/.built/engines-1 ]]; then
         stage_run stack-gpu-up _gpu_stack_up op-r3-gpu
         stage_run stack-gpu-key _gpu_stack_key
         tier_run py-gpu
         tier_run rust-stack
-        tier_run py-live-burn
+        tier_active py-live-burn && tier_run py-live-burn
         stage_run stack-gpu-down _gpu_stack_down
     fi
+    # an excluded tier needs no stack: it is reported NOT RUN with its reason (tier_run)
+    tier_active py-live-burn || tier_run py-live-burn
     tier_run py-export
 }
 

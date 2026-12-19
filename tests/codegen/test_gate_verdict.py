@@ -448,3 +448,51 @@ def test_the_tree_after_the_round_must_be_clean_too(tmp_path):
 
 def test_a_playwright_tier_must_record_its_ids_like_a_pytest_one():
     assert 'playwright' in gv.IDS_REQUIRED_KINDS
+
+
+FEATURE_TIERS = (
+    TIERS
+    + """
+[[tier]]
+name = "py-live-burn"
+kind = "pytest"
+select = "live_burn"
+paths = ["tests/live"]
+round = "stack-gpu"
+ci = "none: needs NVENC"
+needs = ["feature:outbound-covers"]
+junit = "py-live-burn.xml"
+"""
+)
+
+
+def feature_root(tmp_path: Path, *, enabled: bool) -> Path:
+    root = tmp_path / 'tree'
+    (root / 'src' / 'domain').mkdir(parents=True)
+    (root / 'src' / 'domain' / 'redaction.py').write_text(
+        f'from typing import Final\n\nOUTBOUND_COVERS_ENABLED: Final = {enabled}\n'
+    )
+    return root
+
+
+def test_a_tier_of_a_disabled_feature_is_a_named_exclusion_not_a_pass(tmp_path):
+    out = round_dir(tmp_path)
+    (tmp_path / 'tiers.toml').write_text(FEATURE_TIERS)
+    root = feature_root(tmp_path, enabled=False)
+    code, text = run_round(tmp_path, out, '--root', str(root))
+    assert code == 0, text
+    assert (
+        'EXCLUDED py-live-burn: outbound covers are off in this release '
+        '(src/domain/redaction.py OUTBOUND_COVERS_ENABLED)'
+    ) in text
+    assert 'PASS' in text
+
+
+def test_the_same_tier_is_judged_when_the_feature_is_on(tmp_path):
+    out = round_dir(tmp_path)
+    (tmp_path / 'tiers.toml').write_text(FEATURE_TIERS)
+    root = feature_root(tmp_path, enabled=True)
+    code, text = run_round(tmp_path, out, '--root', str(root))
+    assert code == 4, text
+    assert 'EXCLUDED' not in text
+    assert 'py-live-burn: NOT RUN' in text
