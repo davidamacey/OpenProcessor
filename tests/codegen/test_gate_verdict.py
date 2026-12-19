@@ -496,3 +496,147 @@ def test_the_same_tier_is_judged_when_the_feature_is_on(tmp_path):
     assert code == 4, text
     assert 'EXCLUDED' not in text
     assert 'py-live-burn: NOT RUN' in text
+
+
+# -- a Rust test one tier's selection leaves out is accounted to the tier that runs it -----------------------------
+
+RUN_IGNORED = 'Skipped: test does not match the run-ignored option'
+DEFAULT_FILTER = "Skipped: test is filtered out by the profile's default-filter"
+OWNED_TIERS = (
+    TIERS
+    + """
+[[tier]]
+name = "rust-gpu-device"
+kind = "nextest"
+select = "profile=gpu-device"
+round = "gpu0"
+ci = "none: needs a card"
+junit = "rust-gpu-device.xml"
+
+[[tier]]
+name = "native-parity-real"
+kind = "script"
+select = "all"
+round = "gpu0"
+ci = "none: needs a card"
+junit = "native-parity-real.xml"
+"""
+)
+# Real names: the writer is a row of scripts/native_parity/real_models.toml, the child's parent is named by its
+# `#[ignore = "child of ..."]` in engine/crates/gpu_track/tests/device.rs.
+WRITER = 'yolors::real_model_host::a_real_model_on_the_host_writes_its_rows'
+CHILD = 'gpu_track::device::driver_call_rounds'
+PARENT = (
+    'gpu_track::device',
+    'a_steady_state_round_creates_no_event_and_waits_for_its_stream_once',
+)
+
+
+def owned_round(tmp_path: Path, *, device: str = 'ok', parity: str = 'ok') -> Path:
+    """RR13's rust-host: a device test, a writer and a child listed as skipped by the host profile."""
+    out = round_dir(tmp_path)
+    (tmp_path / 'tiers.toml').write_text(OWNED_TIERS)
+    junit(
+        out / 'rust-host' / 'b.xml',
+        [
+            ('op_x', 'two', 'ok', ''),
+            ('gpu_frame', 'cuda::tests::a_2d_memset_writes_its_rows_only', 'skipped', RUN_IGNORED),
+            ('yolors::real_model_host', WRITER.rsplit('::', 1)[1], 'skipped', RUN_IGNORED),
+            ('gpu_track::device', 'driver_call_rounds', 'skipped', RUN_IGNORED),
+        ],
+    )
+    junit(
+        out / 'rust-gpu-device.xml',
+        [
+            ('gpu_frame', 'cuda::tests::a_2d_memset_writes_its_rows_only', device, 'boom'),
+            (*PARENT, 'ok', ''),
+        ],
+    )
+    (out / 'ids_rust-gpu-device.txt').write_text(
+        f'gpu_frame::cuda::tests::a_2d_memset_writes_its_rows_only\n{"::".join(PARENT)}\n'
+    )
+    junit(
+        out / 'native-parity-real.xml',
+        [('native_parity_real', 'yolo11s-detect-host', parity, 'bar')],
+    )
+    return out
+
+
+def test_a_rust_test_the_tier_did_not_select_is_accounted_to_the_tier_that_ran_it(tmp_path):
+    code, text = run_round(tmp_path, owned_round(tmp_path))
+    assert code == 0, text
+    assert 'not on the list' not in text
+
+
+def test_a_left_out_test_the_owning_tier_did_not_pass_is_not_measured(tmp_path):
+    code, text = run_round(tmp_path, owned_round(tmp_path, device='skipped'))
+    assert code == 4, text
+    assert (
+        'rust-host: skipped, left to rust-gpu-device, which did not pass it: '
+        'gpu_frame::cuda::tests::a_2d_memset_writes_its_rows_only'
+    ) in text
+
+
+def test_a_writer_is_left_to_native_parity_real_and_needs_its_rows_passed(tmp_path):
+    code, text = run_round(tmp_path, owned_round(tmp_path, parity='failure'))
+    assert code == 1, text
+    assert (
+        f'rust-host: skipped, left to native-parity-real, which did not pass it: {WRITER}' in text
+    )
+    partial = tmp_path / 'partial'
+    out = owned_round(partial)
+    (out / 'native-parity-real.xml').unlink()
+    code, text = run_round(partial, out, '--only', 'rust-host', 'rust-gpu-device')
+    assert code == 4, text
+    assert (
+        f'rust-host: skipped, left to native-parity-real, which this round did not run: {WRITER}'
+        in text
+    )
+
+
+def test_a_child_is_accounted_to_the_tier_that_passed_its_parent(tmp_path):
+    out = owned_round(tmp_path)
+    junit(
+        out / 'rust-gpu-device.xml',
+        [
+            ('gpu_frame', 'cuda::tests::a_2d_memset_writes_its_rows_only', 'ok', ''),
+            (*PARENT, 'failure', 'x'),
+        ],
+    )
+    code, text = run_round(tmp_path, out)
+    assert code == 1, text
+    assert f'rust-host: skipped, left to rust-gpu-device, which did not pass it: {CHILD}' in text
+
+
+def test_a_left_out_test_that_no_tier_selects_is_still_not_measured(tmp_path):
+    out = owned_round(tmp_path)
+    junit(
+        out / 'rust-host' / 'b.xml',
+        [('op_x', 'two', 'ok', ''), ('op_s3', 's3_tests::a_put', 'skipped', DEFAULT_FILTER)],
+    )
+    code, text = run_round(tmp_path, out)
+    assert code == 4, text
+    assert (
+        f'rust-host: skipped, selected by no tier of this round: op_s3::s3_tests::a_put ({DEFAULT_FILTER})'
+        in text
+    )
+
+
+def test_the_partition_counts_a_writer_and_a_child_as_their_tiers_tests(tmp_path):
+    out = owned_round(tmp_path)
+    write_universe(
+        out,
+        'tests/test_a.py::test_x\n',
+        f'op_x::one\nop_x::two\ngpu_frame::cuda::tests::a_2d_memset_writes_its_rows_only\n{"::".join(PARENT)}\n'
+        f'{WRITER}\n{CHILD}\n',
+    )
+    code, text = run_round(tmp_path, out, '--partition')
+    assert code == 0, text
+    write_universe(
+        out,
+        'tests/test_a.py::test_x\n',
+        'op_x::one\nop_x::two\nyolors::real_model_host::not_a_writer\n',
+    )
+    code, text = run_round(tmp_path, out, '--partition')
+    assert code == 4, text
+    assert '1 nextest test(s) are in no tier' in text
