@@ -268,12 +268,17 @@ def prepare_project(cfg: Config, rt: Runtime, slug: str) -> str:
         )
         if created.status_code not in (201, 409):  # 409: a previous run saved it
             raise WheelError(f'POST {scoped}/{kind} -> {created.status_code}: {created.text[:500]}')
-        active = rt.call('GET', f'{scoped}/{kind}/active')['active']
-        if active['name'] != 'wheel_example':
+        current = rt.call('GET', f'{scoped}/{kind}/active')
+        stored = current['source'] == 'stored'
+        if not (stored and current['active']['name'] == 'wheel_example'):
+            # The compare-and-set names what the store holds: `env` (the deployment default, which
+            # `active` still names) and `off` both mean nothing is activated, sent as null.
+            held = current['active']
+            expected = {'name': held['name'], 'revision': held['revision']} if stored else None
             rt.call(
                 'POST',
                 f'{scoped}/{kind}/wheel_example/activate',
-                json={'expected_active': active if active['name'] else None},
+                json={'expected_active': expected},
             )
     return scoped
 

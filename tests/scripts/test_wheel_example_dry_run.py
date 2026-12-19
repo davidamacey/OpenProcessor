@@ -49,6 +49,12 @@ class FakeApi:
         # reads of GET /curation/projects/{slug}, and every route under it answers 409 meanwhile.
         self.build_reads = 2
         self.building: dict[str, int] = {}
+        # GET .../{kind}/active as the server serves it (ActiveConfigResponse) and its compare-and-set
+        # (src/db/repos/config_activations.py): `env` and `off` are "nothing activated".
+        self.active: dict[str, dict[str, Any]] = {
+            kind: {'active': {'name': 'wheel_example', 'revision': 1}, 'source': 'stored'}
+            for kind in ('region_profiles', 'prompt_packs')
+        }
 
     def request(self, method: str, url: str, **kwargs: Any) -> FakeResponse:
         path = url.split('://', 1)[1].split('/', 1)[1]
@@ -57,7 +63,9 @@ class FakeApi:
         for (m, suffix), answer in self.overrides.items():
             if m == method and path.endswith(suffix):
                 return answer if isinstance(answer, FakeResponse) else FakeResponse(200, answer)
-        lifecycle = self._lifecycle(method, path, payload)
+        lifecycle = self._lifecycle(method, path, payload) or self._activation(
+            method, path, payload
+        )
         return lifecycle or self._route(method, path, payload, kwargs)
 
     def _lifecycle(self, method: str, path: str, payload: Any) -> FakeResponse | None:
@@ -84,6 +92,30 @@ class FakeApi:
             return FakeResponse(
                 409, {'detail': {'error': 'project_building', 'message': message, 'project': slug}}
             )
+        return None
+
+    def _activation(self, method: str, path: str, payload: Any) -> FakeResponse | None:
+        parts = path.split('/')
+        if method == 'GET' and parts[-1] == 'active' and parts[-2] in self.active:
+            return FakeResponse(200, self.active[parts[-2]])
+        if (
+            method == 'POST'
+            and parts[-1] == 'activate'
+            and len(parts) > 3
+            and parts[-3] in self.active
+        ):
+            kind, name = parts[-3], parts[-2]
+            current = self.active[kind]
+            held = current['active'] if current['source'] == 'stored' else None
+            ref = None if held is None else {'name': held['name'], 'revision': held['revision']}
+            sent = (payload or {}).get('expected_active')
+            expected = (
+                None if sent is None else {'name': sent['name'], 'revision': sent['revision']}
+            )
+            if expected == ref or (ref is None and (expected or {}).get('name') is None):
+                self.active[kind] = {'active': {'name': name, 'revision': 1}, 'source': 'stored'}
+                return FakeResponse(200, self.active[kind])
+            return FakeResponse(409, {'detail': {'error': 'active_conflict', 'current': held}})
         return None
 
     def post(self, url: str, **kwargs: Any) -> FakeResponse:
@@ -124,7 +156,6 @@ class FakeApi:
             (ends('detect'), 200, lambda: {'num_detections': self.detections, 'detections': []}),
             (ends('models/'), 200, {'models': [ready]}),
             (ends('/classes', '/region_profiles', '/prompt_packs'), 201, {}),
-            (ends('/active'), 200, {'active': {'name': 'wheel_example'}}),
             (ends('/ingest/batch'), 200, {}),
             (ends('/ingest/region_drain'), 200, {'drained': True}),
             (ends('/export/single_class'), 200, lambda: self._export(payload)),
@@ -318,6 +349,36 @@ def test_a_never_draining_queue_times_out_instead_of_waiting(world: Any) -> None
     api.overrides[('GET', '/ingest/region_drain')] = {'drained': False}
     with pytest.raises(w.WheelError, match=r'step teacher: .*did not finish'):
         w.run(cfg, rt)
+
+
+@pytest.mark.parametrize(
+    ('current', 'sent'),
+    [
+        # never activated: `active` names the deployment default, the store holds nothing (RR11: a 409)
+        ({'active': {'name': 'default_pack', 'revision': None}, 'source': 'env'}, None),
+        ({'active': {'name': None, 'revision': None}, 'source': 'off'}, None),
+        (
+            {
+                'active': {'name': 'other', 'revision': 4, 'display_name': 'Other'},
+                'source': 'stored',
+            },
+            {'name': 'other', 'revision': 4},
+        ),
+    ],
+)
+def test_the_teacher_activates_against_what_the_store_holds(
+    world: Any, current: dict[str, Any], sent: dict[str, Any] | None
+) -> None:
+    cfg, rt, api, _ = world
+    api.active['prompt_packs'] = current
+    w.run(cfg, rt)
+    activations = [
+        b
+        for m, p, b in api.calls
+        if m == 'POST' and p.endswith('/prompt_packs/wheel_example/activate')
+    ]
+    assert activations[0] == {'expected_active': sent}
+    assert api.active['prompt_packs']['active']['name'] == 'wheel_example'
 
 
 def test_a_project_is_used_only_once_its_create_has_finished(world: Any) -> None:
