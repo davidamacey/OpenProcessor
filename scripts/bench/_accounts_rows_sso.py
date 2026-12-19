@@ -197,6 +197,9 @@ def row_passkeys(ctx: Ctx) -> dict[str, Any]:
         'OP_CROPWRIGHT_LIVE_URL': ctx.options.app_url, 'OP_PASSKEY_USER': person.email,
         'OP_PASSKEY_PASSWORD_FILE': str(pw_files['user']), 'OP_PASSKEY_ADMIN': owner.email,
         'OP_PASSKEY_ADMIN_PASSWORD_FILE': str(pw_files['admin']),
+        # The live tier's preflight reads the global health route as a signed-in caller
+        # (frontend/e2e/fixtures/live_auth.py); without a login it answers 401 and every test is skipped.
+        'OP_LIVE_OWNER_EMAIL': owner.email, 'OP_LIVE_OWNER_PASSWORD_FILE': str(pw_files['admin']),
     }  # fmt: skip
     argv = [
         'e2e/.venv/bin/python',

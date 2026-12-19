@@ -713,6 +713,32 @@ def test_oidc_fails_when_any_case_breaks(case: str) -> None:
     assert jc.judge_oidc({**OIDC_OK, case: None})['verdict'] == 'fail'
 
 
+def test_the_passkeys_row_gives_the_live_preflight_a_login(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The live tier reads the global health route as a signed-in caller before any test; the row passed only
+    the passkey logins, so the preflight answered 401 and every test was skipped (RR13 fe-passkeys)."""
+    from scripts.bench import _accounts_rows_sso as sso
+
+    owner = Person('a', 'owner@example.test', 'owner-pw')
+    ctx: Any = SimpleNamespace(
+        people={'a': owner},
+        work=tmp_path,
+        options=SimpleNamespace(app_url='https://localhost:5284'),
+    )
+    (tmp_path / 'state').mkdir()
+    monkeypatch.setattr(sso, 'add_person', lambda *_a: Person('k1', 'k1@example.test', 'k1-pw'))
+    seen: dict[str, str] = {}
+
+    def fake_run(*_a: Any, env: dict[str, str], **_k: Any) -> None:
+        seen.update(env)
+
+    monkeypatch.setattr(sso.subprocess, 'run', fake_run)
+    sso.row_passkeys(ctx)
+    assert seen['OP_LIVE_OWNER_EMAIL'] == owner.email
+    assert Path(seen['OP_LIVE_OWNER_PASSWORD_FILE']).read_text() == owner.password
+
+
 def test_passkeys_need_every_test_to_run_and_none_skipped() -> None:
     ok = {'tests': 4, 'failures': 0, 'errors': 0, 'skipped': 0}
     assert jc.judge_passkeys(ok)['verdict'] == 'pass'
