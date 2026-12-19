@@ -12,7 +12,7 @@ from __future__ import annotations
 import re
 
 from harness.constants import ACTION_TIMEOUT_MS
-from harness.waits import wait_for_paint
+from harness.waits import click_the_map_cell, wait_for_paint
 from people_stub import serve_people
 from playwright.sync_api import expect
 from stub_data import LIBRARY_URL, photo_id, serve_library
@@ -69,8 +69,7 @@ def test_the_map_is_in_the_address_and_back_from_a_cell_returns_to_that_view(stu
         re.compile(r'center=-9\.2%2C38\.75&zoom=8$|center=-9\.2,38\.75&zoom=8$')
     )
     before = page.url
-    box = page.locator(CANVAS).bounding_box()
-    page.mouse.click(box['x'] + box['width'] / 2, box['y'] + box['height'] / 2)
+    click_the_map_cell(page, CANVAS)
     expect(page).to_have_url(re.compile(r'/search\?bbox='), timeout=ACTION_TIMEOUT_MS)
     page.go_back()
     expect(page.locator(CANVAS)).to_be_visible(timeout=ACTION_TIMEOUT_MS)

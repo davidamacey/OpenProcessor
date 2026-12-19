@@ -180,10 +180,10 @@ def test_the_export_tier_runs_in_the_export_image_plus_pytest_built_by_the_round
     sandbox: Path,
 ) -> None:
     """RR2: `python3 -m pytest` in the shipped export image is "No module named pytest" (it carries none, rightly);
-    the tier runs in a test twin of the round's export image, built by the item `test-images` after `images`."""
+    the tier runs in a test twin of the round's export image, built by the item `test-images` after `images`; the tier also needs the card-1 engines."""
     done = run_round(sandbox, '--dry-run', '--only', 'py-export', check_returncode=True)
     built = [ln.split()[-1] for ln in done.stdout.splitlines() if ln.startswith('== build item ')]
-    assert built == ['images', 'test-images']
+    assert built == ['images', 'test-images', 'engines-1']
     lines = [ln.replace('\\', '') for ln in command_lines(done.stdout)]
     build = next(ln for ln in lines if ln.startswith('[build-test-images] export-test'))
     assert '-f docker/test/Dockerfile.export-test' in build

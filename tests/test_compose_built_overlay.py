@@ -12,7 +12,7 @@ import yaml
 
 
 TEST_DIR = Path(__file__).resolve().parents[1] / 'docker' / 'test'
-BAKED_INTO_IMAGE = {'../../src', '../../scripts', '../../VERSION'}
+BAKED_INTO_IMAGE = {'../../src', '../../scripts', '../../VERSION', '../../export'}
 
 
 class _Loader(yaml.SafeLoader):

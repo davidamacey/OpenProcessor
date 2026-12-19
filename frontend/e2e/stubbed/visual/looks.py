@@ -25,8 +25,16 @@ MOVING = ['video', '[role=progressbar]', '[data-testid=video-analysis-progress]'
 
 
 def settle(page) -> None:
-    """Fonts loaded, every video sized and two frames painted, so a picture is taken of a finished screen."""
+    """Fonts loaded, every image loaded and decoded, every video sized and two frames painted, so a picture
+    is taken of a finished screen. An image's own size can set its box (the review crop), so a picture taken
+    before it loads shows another layout: a loaded host did that to the review queue at 430 px."""
     page.evaluate('document.fonts.ready')
+    # Only the images in the viewport: a lazy one below it does not load and would never settle.
+    page.evaluate(
+        """Promise.all([...document.images]
+            .filter(i => i.getBoundingClientRect().top < innerHeight)
+            .map(i => i.decode().catch(() => undefined)))"""
+    )
     page.wait_for_function(
         "[...document.querySelectorAll('video')].every(v => v.readyState >= 1 || v.error)"
     )

@@ -30,9 +30,10 @@ Docs read: Ultralytics 8.4.220 ``cfg/models/v8/yolov8.yaml``, ``cfg/models/v8/yo
 from __future__ import annotations
 
 import argparse
+import functools
 import itertools
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from importlib import metadata
 from pathlib import Path
@@ -170,6 +171,29 @@ def load_pt(path: Path, url: str) -> Loaded:
     )
 
 
+def _yaml_stem(family: str, scale: str) -> str:
+    # Ultralytics names the anchor-free YOLOv5 yaml `yolov5su.yaml` (scale before the `u`) and a P6 yaml
+    # `yolov8s-p6.yaml`, `yolov5s-p6.yaml`.
+    if family.endswith('-p6'):
+        return f'{family.removesuffix("-p6").removesuffix("u")}{scale}-p6'
+    if family == 'yolov5u':
+        return f'{family[:-1]}{scale}u'
+    return f'{family}{scale}'
+
+
+@functools.cache
+def _layer_count(family: str) -> int:
+    """The layers a family's yaml lists: every scale of a family has as many, and reading the yaml builds nothing."""
+    from ultralytics.nn.tasks import yaml_model_load
+
+    cfg = yaml_model_load(f'{_yaml_stem(family, _SCALES[0])}.yaml')
+    return len(cfg['backbone']) + len(cfg['head'])
+
+
+def _weight_layer_count(names: Iterable[str]) -> int:
+    return 1 + max(int(n.split('.')[1]) for n in names if n.startswith('model.'))
+
+
 def _skeleton(family: str, scale: str, nc: int, tower_nc: int) -> Any:
     """The architecture of ``family``/``scale``: built for ``tower_nc`` classes (the class tower's width
     follows ``min(nc, 100)``), then the last class convolutions are re-made for ``nc``, as a model that was
@@ -177,14 +201,7 @@ def _skeleton(family: str, scale: str, nc: int, tower_nc: int) -> Any:
     from torch import nn
     from ultralytics.nn.tasks import DetectionModel
 
-    # Ultralytics names the anchor-free YOLOv5 yaml `yolov5su.yaml` (scale before the `u`) and a P6 yaml
-    # `yolov8s-p6.yaml`, `yolov5s-p6.yaml`.
-    if family.endswith('-p6'):
-        stem = f'{family.removesuffix("-p6").removesuffix("u")}{scale}-p6'
-    elif family == 'yolov5u':
-        stem = f'{family[:-1]}{scale}u'
-    else:
-        stem = f'{family}{scale}'
+    stem = _yaml_stem(family, scale)
     model: Any = DetectionModel(f'{stem}.yaml', ch=3, nc=tower_nc, verbose=False).train(False)
     head = model.model[-1]
     if nc != tower_nc:
@@ -210,6 +227,9 @@ def load_onnx(path: Path, url: str) -> Loaded:
     hint = yolo_onnx.family_hint(meta)
     candidates = [hint] if hint else []
     candidates += [(f, s) for f in _FAMILIES for s in _SCALES if (f, s) != hint]
+    layers = _weight_layer_count(weights)
+    # A wrong family is told by its layer count, before a model is built for it: a build costs about half a second.
+    candidates = [(f, s) for f, s in candidates if _layer_count(f) == layers]
     for (family, scale), tower_nc in itertools.product(candidates, dict.fromkeys((len(names), 80))):
         model = _skeleton(family, scale, len(names), tower_nc)
         spec, _ = yolo_spec.describe_model(model, imgsz, with_tensors=False)

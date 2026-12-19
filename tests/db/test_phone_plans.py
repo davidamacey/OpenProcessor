@@ -638,7 +638,13 @@ async def test_the_feed_page_extras_members_marks_and_stacks_read_their_keys(fee
             await phone_sync.members(session, pairs)
             recorder.step('file names', ('pk_photos', 'ix_photos_project_photo'))
             await phone_sync.file_name_parts(session, project, keys)
-            recorder.step('covered keys', ('pk_photo_state', 'ix_photo_state_added'))
+            # `s.hidden` implies the predicate of the partial index `ix_photo_state_hidden_archived`
+            # (src/db/queries/library_filter/visibility.py); the planner takes it over the key order once
+            # the table is analysed, and the key order before, so either is the documented plan.
+            recorder.step(
+                'covered keys',
+                ('pk_photo_state', 'ix_photo_state_added', 'ix_photo_state_hidden_archived'),
+            )
             await phone_sync.covered_keys(session, project, ['s.hidden'], {}, 0, 100)
             recorder.step('mark photos', 'pk_photos')
             await phone_sync.mark_photos(session, project, keys)

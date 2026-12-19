@@ -1363,6 +1363,27 @@ def test_a_planted_wrong_tensor_of_the_fourth_level_fails_the_numeric_check(
         _convert_and_verify(dataclasses.replace(src, tensors=bad), tmp_path)
 
 
+def test_an_onnx_source_builds_only_models_of_the_families_with_its_layer_count(
+    legacy: tuple[Path, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A model costs about half a second to build and an unmatched family's layer count is known from its yaml:
+    the full scan of every family and scale ran 25 s here and passed 400 s on a loaded host (RR11)."""
+    pt, family = legacy
+    built: list[tuple[str, str]] = []
+    real = yolo._skeleton
+
+    def counted(fam: str, scale: str, nc: int, tower_nc: int) -> Any:
+        built.append((fam, scale))
+        return real(fam, scale, nc, tower_nc)
+
+    monkeypatch.setattr(yolo, '_skeleton', counted)
+    assert yolo.load_onnx(_export_onnx(pt, True), URL).family == family
+    assert {f for f, _ in built} <= {
+        f for f in yolo._FAMILIES if yolo._layer_count(f) == yolo._layer_count(family)
+    }
+    assert len(built) <= 2 * len(yolo._SCALES) * 2
+
+
 def test_legacy_onnx_export_converts_and_verifies_against_onnx_runtime(
     legacy: tuple[Path, str], tmp_path: Path
 ) -> None:
