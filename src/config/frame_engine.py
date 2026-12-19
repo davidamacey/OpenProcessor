@@ -35,3 +35,18 @@ def max_message_mib() -> int:
     """The largest file, in MiB, the frame engine reads."""
     low, high = MAX_MESSAGE_MIB_LIMITS
     return env_int(MAX_MESSAGE_MIB_VAR, MAX_MESSAGE_MIB_DEFAULT, minimum=low, maximum=high)
+
+
+METRICS_PORT_VAR: Final = 'OP_FRAME_ENGINE_METRICS_PORT'
+METRICS_PORT_DEFAULT: Final = 8002
+"""The engine's metrics port (``Settings::default`` in ``settings.rs``; a test keeps the two equal)."""
+ENGINES_NEEDED_PATH: Final = '/engines/needed'
+"""Where the engine's metrics port answers the engines a model needs (``needed::NEEDED_PATH``)."""
+
+
+def engines_needed_url() -> str:
+    """The URL of the running engine's ``engines needed`` answer: the host of :func:`frame_engine_url` and the
+    engine's metrics port (``.env`` reaches both services, so both read the same variable)."""
+    host = frame_engine_url().rsplit(':', 1)[0]
+    port = env_int(METRICS_PORT_VAR, METRICS_PORT_DEFAULT, minimum=1, maximum=65_535)
+    return f'http://{host}:{port}{ENGINES_NEEDED_PATH}'

@@ -6,7 +6,10 @@ with no database in it, so it runs (and is tested) on its own. ``POST /models/up
 converter of the family (``weights.yolo``: verified FP32 safetensors plus ``model.json``, the
 numbers checked against PyTorch or ONNX Runtime on two public photos) and places the result in the
 model repository the frame engine serves (``src/services/models/native_export.py``), with the
-uploaded file kept beside it as the model's source (its TensorRT engine is built from it).
+uploaded file kept beside it as the model's source. The TensorRT engines the frame engine's settings
+need for the model are then built from that source by the script that builds the product's engines
+(``src/services/models/engine_build.py``), before the upload replaces the stored weights: an engine the
+settings require that cannot be built refuses the export and puts the repository back.
 """
 
 from __future__ import annotations
@@ -20,8 +23,10 @@ from typing import TYPE_CHECKING, Any
 
 from weights import common
 
+from src.clients.engine_needs import EngineNeedsUnavailableError
 from src.domain.job_failure import JobFailedError
 from src.services.models import convert_run, model_folder, native_export
+from src.services.models.engine_build import EngineBuild, EngineBuilder, EngineBuildFailedError
 from src.services.models.model_export import SOURCE_SUFFIXES, StagedUpload, validate_pytorch_model
 
 
@@ -31,6 +36,8 @@ if TYPE_CHECKING:
 STAGED_UPLOAD_GLOBS = tuple(f'.upload-*{suffix}' for suffix in SOURCE_SUFFIXES)
 STAGED_UPLOAD_MAX_AGE_S = 6 * 3600.0
 _CONVERTED = 'native'
+ENGINE_BUILD_FAILED = 'engine_build_failed'
+ENGINE_UNAVAILABLE = 'engine_unavailable'
 
 
 @dataclass(frozen=True)
@@ -39,6 +46,7 @@ class BuiltModel:
 
     version: int
     converted: native_export.ConvertedModel
+    engines: EngineBuild
 
 
 def check_source(source: Path) -> None:
@@ -127,23 +135,42 @@ async def convert_source(
     return built
 
 
+async def _engines(
+    name: str, models_dir: Path, build_engines: EngineBuilder, cancelled: Callable[[], bool]
+) -> EngineBuild | None:
+    """The engines of the placed model ``name``; ``None`` when cancelled.
+
+    Raises:
+        JobFailedError: ``engine_build_failed`` or ``engine_unavailable``, with the reason.
+    """
+    try:
+        return await build_engines(name, models_dir, cancelled=cancelled)
+    except EngineBuildFailedError as exc:
+        raise JobFailedError(ENGINE_BUILD_FAILED, str(exc)) from exc
+    except EngineNeedsUnavailableError as exc:
+        raise JobFailedError(ENGINE_UNAVAILABLE, str(exc)) from exc
+
+
 async def build_model(
     job: dict[str, Any],
     models_dir: Path,
     *,
     cancelled: Callable[[], bool],
     on_stage: Callable[[str], Awaitable[None]],
+    build_engines: EngineBuilder,
 ) -> BuiltModel | None:
-    """Convert the job's weights and place them in ``models_dir`` as a new version of the model.
+    """Convert the job's weights, place them in ``models_dir`` as a new version of the model and build its
+    TensorRT engines with ``build_engines``.
 
     ``None`` when the job was cancelled, with nothing left behind. A refused model raises
     ``JobFailedError`` and leaves the repository as it found it. An upload replaces the stored
-    weights only after the conversion was verified, so a refused upload replaces nothing; a
-    staged file that was not placed is removed, a stored file never.
+    weights only after the conversion was verified and the engines were built, so a refused upload
+    replaces nothing; a staged file that was not placed is removed, a stored file never.
 
     Raises:
         FileNotFoundError: the weights are not there.
-        JobFailedError: ``model_refused``.
+        JobFailedError: ``model_refused``; ``engine_build_failed`` (an engine the settings require could
+            not be built); ``engine_unavailable`` (the frame engine did not say which engines it needs).
     """
     name = str(job['triton_name'])
     stored = Path(job['source_file'])
@@ -159,6 +186,8 @@ async def build_model(
         await on_stage('exporting')
         model_dir = models_dir / name
         version = model_folder.next_version(model_dir)
+        saved = await asyncio.to_thread(model_folder.read_model_level_files, model_dir)
+        keep_folder = bool(model_folder.existing_versions(model_dir))
         with tempfile.TemporaryDirectory(prefix='op-export-') as scratch:
             built = await convert_source(
                 source, Path(scratch), name=name, version=version, cancelled=cancelled
@@ -175,10 +204,26 @@ async def build_model(
                 max_batch=int(job['max_batch']),
                 converted=converted,
             )
+        await on_stage('building')
+        engines: EngineBuild | None = None
+        try:
+            engines = await _engines(name, models_dir, build_engines, cancelled)
+        finally:
+            # a refused, failed or cancelled engine build takes the placed version back out
+            if engines is None:
+                await asyncio.to_thread(
+                    model_folder.roll_back,
+                    model_dir,
+                    model_dir / str(version),
+                    saved,
+                    keep_folder=keep_folder,
+                )
+        if engines is None:
+            return None
         if upload:
             upload.place()
         placed = True
-        return BuiltModel(version, converted)
+        return BuiltModel(version, converted, engines)
     finally:
         if upload and not placed:
             upload.discard()

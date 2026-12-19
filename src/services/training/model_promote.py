@@ -9,11 +9,15 @@ warms and serves it through its repository API (``src/clients/engine_control.py`
 2. The run's ``best.onnx`` (next to ``best.pt``) must carry the NMS-free ``[300, 6]`` head.
 3. The injected :class:`NativeConverter` (``export/promote_tasks.py``) writes the converted model
    folder into a scratch directory, outside the repository.
-4. Only then is ``models/<name>/<version>/`` (the converted files) placed, the ``models`` and
-   ``promotions`` rows stored, and ``config.pbtxt`` (the fused-detector config,
+4. Only then is ``models/<name>/<version>/`` (the converted files and the kept checkpoint) placed,
+   the ``models`` and ``promotions`` rows stored, and ``config.pbtxt`` (the fused-detector config,
    ``src/domain/fused_detector_config.py``), ``labels.txt`` and ``class_remap.json`` written from
    the rows.
-5. The engine loads the model, and two warm-up inferences (batch 1 and the max batch) run.
+5. The injected :class:`~src.services.models.engine_build.EngineBuilder` builds the TensorRT engines
+   the frame engine's settings need for the model, from the kept checkpoint, with the script that
+   builds the product's engines (``export/trt/build_engines.py``); an engine the settings require
+   that cannot be built fails the promote.
+6. The engine loads the model, and two warm-up inferences (batch 1 and the max batch) run.
 
 A promote that cannot complete leaves the repository as it found it: the rows are withdrawn, the
 new version directory goes, a model with no earlier version loses its whole folder (never a
@@ -52,6 +56,7 @@ from src.services.training.yolo_labels import DEFAULT_INPUT_SIZE, render_labels_
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Mapping, Sequence
 
+    from src.services.models.engine_build import EngineBuild, EngineBuilder
     from src.services.training.job_models import TrainJobStatus
 
 
@@ -112,6 +117,8 @@ class PromoteResult:
     # loaded, so the first real request does not pay the engine's first-run setup. True only
     # when that did not fully happen (the engine unreachable or a warm-up request failed).
     cold_start_expected_on_first_inference: bool = True
+    # Set when an engine the settings only prefer (`auto`) was not built: the model is served on rust.
+    engine_message: str | None = None
 
 
 @dataclass(frozen=True)
@@ -160,16 +167,18 @@ class ModelPromoter(ModelLoadControl):
         triton_name: str,
         recorder: PromotionRecorder,
         native_converter: NativeConverter,
+        engine_builder: EngineBuilder,
         max_batch_size: int = DEFAULT_MAX_BATCH,
         input_size: int = DEFAULT_INPUT_SIZE,
         overwrite: bool = False,
         on_phase: Callable[[str], Awaitable[None]] | None = None,
     ) -> PromoteResult:
-        """Convert the checkpoint, place it as a new version, record it, load it and warm it up.
+        """Convert the checkpoint, place it as a new version, record it, build its TensorRT engines,
+        load it and warm it up.
 
         ``on_phase`` (optional) is told ``'exporting'`` (checks of the trained ONNX),
-        ``'building'`` (the conversion), ``'loading'`` (placing the version, the rows and
-        the engine load) and ``'warming'`` (warm-up inferences) as each begins.
+        ``'building'`` (the conversion, placing the version, the rows and the TensorRT engines),
+        ``'loading'`` (the engine load) and ``'warming'`` (warm-up inferences) as each begins.
 
         Args:
             status: The trained run's TrainJobStatus; ``checkpoint_path`` locates the ONNX.
@@ -180,6 +189,8 @@ class ModelPromoter(ModelLoadControl):
             native_converter: Converts the checkpoint for the frame engine (the export image's
                 converter; the engine reads FP32 weights and takes its batching from
                 ``config.pbtxt``).
+            engine_builder: Builds the TensorRT engines the frame engine needs for the placed model
+                (``engine_build.build_model_engines`` in the export image).
             max_batch_size: The model's ``max_batch_size`` in ``config.pbtxt``.
             input_size: Square input side of the model.
             overwrite: Refuse (409) when the name already serves a version, unless ``True``;
@@ -233,8 +244,6 @@ class ModelPromoter(ModelLoadControl):
                     f'job {status.job_id}: the conversion of {onnx_src.name} returned but left '
                     f'no {model_folder.MANIFEST_FILE} and {model_folder.WEIGHTS_FILE}'
                 )
-            if on_phase:
-                await on_phase('loading')
             saved = await asyncio.to_thread(model_folder.read_model_level_files, model_dir)
             await asyncio.to_thread(model_folder.place_native, built, version_dir)
 
@@ -261,6 +270,9 @@ class ModelPromoter(ModelLoadControl):
                     json.dumps({**remap, 'version': str(next_version)}, indent=2, sort_keys=True),
                     encoding='utf-8',
                 )
+            engines = await self._build_engines(engine_builder, triton_name)
+            if on_phase:
+                await on_phase('loading')
             loaded = await self._trigger_load(triton_name)
             warmed = loaded and await self._warm_up(
                 triton_name, input_size, max_batch_size, on_phase=on_phase
@@ -300,11 +312,34 @@ class ModelPromoter(ModelLoadControl):
             version=str(next_version),
             class_remap_source=str(remap['source']) if remap is not None else 'none',
             cold_start_expected_on_first_inference=not warmed,
+            engine_message=engines.message,
         )
 
     # ------------------------------------------------------------------
     # Helpers
     # ------------------------------------------------------------------
+
+    async def _build_engines(self, engine_builder: EngineBuilder, triton_name: str) -> EngineBuild:
+        """The model's TensorRT engines (none when the settings need none).
+
+        Raises:
+            EngineBuildError: An engine the settings require could not be built, or the frame engine did
+                not say which engines it needs (a promote is not interrupted mid-build: see the handler).
+        """
+        from src.clients.engine_needs import EngineNeedsUnavailableError
+        from src.services.models.engine_build import EngineBuildFailedError
+
+        try:
+            built = await engine_builder(triton_name, self.triton_models_dir)
+        except (EngineBuildFailedError, EngineNeedsUnavailableError) as exc:
+            raise EngineBuildError(str(exc), status_code=502) from exc
+        if built is None:  # nothing cancels the build here
+            raise EngineBuildError(f'the TensorRT engine build of {triton_name} was stopped')
+        if built.message:
+            logger.warning(
+                'train_promote_engine_not_built', triton_name=triton_name, why=built.message
+            )
+        return built
 
     @staticmethod
     def _locate_onnx(status: TrainJobStatus) -> Path:
@@ -385,6 +420,7 @@ async def promote_yolo26(
     triton_name: str,
     recorder: PromotionRecorder,
     native_converter: NativeConverter,
+    engine_builder: EngineBuilder,
     max_batch_size: int = DEFAULT_MAX_BATCH,
     input_size: int = DEFAULT_INPUT_SIZE,
     overwrite: bool = False,
@@ -398,6 +434,7 @@ async def promote_yolo26(
         triton_name=triton_name,
         recorder=recorder,
         native_converter=native_converter,
+        engine_builder=engine_builder,
         max_batch_size=max_batch_size,
         input_size=input_size,
         overwrite=overwrite,

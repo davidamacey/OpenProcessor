@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
+from src.services.models.engine_build import EngineBuild
 from src.services.training.model_promote import ModelPromoter
 
 
@@ -49,6 +50,34 @@ class FakeConverter:
         (out_dir / 'model.json').write_text('{"architecture": "yolo26"}')
         # the real converter keeps the checkpoint beside the weights (model_folder.keep_source)
         (out_dir / 'source.pt').write_bytes(b'FAKE-CHECKPOINT')
+
+
+@dataclass
+class FakeEngines:
+    """Stands in for ``engine_build.build_model_engines``: records each call with what the repository held
+    then (the model's config is written before its engines are built), returns ``built`` or raises ``fail``."""
+
+    built: EngineBuild = field(default_factory=EngineBuild)
+    fail: BaseException | None = None
+    calls: list[dict[str, Any]] = field(default_factory=list)
+
+    async def __call__(
+        self, name: str, models_dir: Path, *, cancelled: Any = None
+    ) -> EngineBuild | None:
+        model_dir = models_dir / name
+        self.calls.append(
+            {
+                'name': name,
+                'models_dir': models_dir,
+                'config': (model_dir / 'config.pbtxt').is_file(),
+                'source': sorted(
+                    str(p.relative_to(model_dir)) for p in model_dir.rglob('source.*')
+                ),
+            }
+        )
+        if self.fail is not None:
+            raise self.fail
+        return self.built
 
 
 CLASS_MAP = {0: 'pickup', 1: 'sedan'}

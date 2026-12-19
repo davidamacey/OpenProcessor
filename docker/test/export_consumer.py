@@ -4,8 +4,9 @@
 uploaded ``.pt``, the native conversion verified against PyTorch, the placement in the model repository,
 the class names on the ``models`` row and the load into the engine (here the engine's stub). It needs
 PyTorch and Ultralytics, which only the export image carries, and no card. ``promote`` runs its real
-handler too (head check, placement, rows, config, engine load, warm-up); only its conversion is
-replaced, because the harness's trainer is a fake and its checkpoint is not a model::
+handler too (head check, placement, rows, config, the TensorRT engine step, engine load, warm-up); only its
+conversion is replaced, because the harness's trainer is a fake and its checkpoint is not a model. The engine's
+stub runs no network (``OP_FRAME_ENGINE_EXECUTOR=rust`` in ``compose.yml``), so the engine step builds nothing::
 
     celery -A export_consumer:app worker -Q gpu_export -c 1 --max-tasks-per-child=1
 
@@ -23,6 +24,7 @@ import json
 from typing import TYPE_CHECKING
 
 from src.domain.suppression import MAX_DET
+from src.services.models import engine_build, model_folder
 from src.services.training.promote_handler import make_promote_handler
 from src.tasks.runtime.gpu_app import make_app
 from src.tasks.runtime.register import register_job
@@ -53,6 +55,7 @@ async def _fake_convert(checkpoint: Path, out_dir: Path, *, name: str, version: 
         'spec': {'postprocess': {'kind': 'topk', 'max_det': MAX_DET, 'agnostic': False}},
     }
     (out_dir / 'model.json').write_text(json.dumps(manifest), encoding='utf-8')
+    model_folder.keep_source(checkpoint, out_dir)
 
 
-register_job('promote', make_promote_handler(_fake_convert))
+register_job('promote', make_promote_handler(_fake_convert, engine_build.build_model_engines))

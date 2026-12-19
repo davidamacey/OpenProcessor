@@ -9,8 +9,9 @@ The same consumer runs the ``promote`` job (``export/promote_tasks.py``).
 converter of the family and places the verified result in the model repository
 (``export/export_worker.py``), records the class names on the ``models`` row, and loads the model
 into the frame engine when asked. The phases are the job's ``progress.stage`` (``validating``, which
-runs the restricted load of a ``.pt``, ``exporting``, ``loading``); a cancel is honoured between
-phases and while the conversion runs. The kind's time limit (4 h) replaces the old watchdog: when
+runs the restricted load of a ``.pt``, ``exporting``, ``building``: the model's TensorRT engines, built
+on the frame engine's card by the script that builds the product's engines, ``loading``); a cancel is
+honoured between phases and while the conversion or the engine build runs. The kind's time limit (4 h) replaces the old watchdog: when
 the wrapper cancels the handler at the soft limit, the conversion subprocess is killed there.
 
 Celery: https://docs.celeryq.dev/en/stable/userguide/workers.html (``-c 1`` with
@@ -31,6 +32,7 @@ from celery.signals import worker_init
 from src.config.model_repo import model_repo_dir
 from src.config.retired_env import reject_retired_env
 from src.db.repos import jobs as jobs_repo, model_uploads
+from src.services.models import engine_build
 from src.services.models.model_control import ModelControlService
 from src.tasks.runtime.gpu_app import make_app
 from src.tasks.runtime.log_context import install_log_context
@@ -52,10 +54,11 @@ logger = logging.getLogger('export_tasks')
 app = make_app(include=['export.export_tasks', 'export.promote_tasks'])
 install_log_context()
 
-_PROGRESS = {'validating': 5, 'exporting': 20, 'loading': 90}
+_PROGRESS = {'validating': 5, 'exporting': 20, 'building': 40, 'loading': 90}
 _STEPS = {
     'validating': 'Validating the export request',
     'exporting': 'Converting and verifying the weights',
+    'building': 'Building the TensorRT engines on the frame engine card',
     'loading': 'Loading into the frame engine',
 }
 
@@ -142,7 +145,14 @@ async def export_model(ctx: JobContext) -> dict[str, Any]:
         await _stage(ctx, stage, step_times=step_times)
 
     try:
-        built = await build_model(job, model_repo_dir(), cancelled=ctx.cancelled, on_stage=on_stage)
+        models_dir = model_repo_dir()
+        built = await build_model(
+            job,
+            models_dir,
+            cancelled=ctx.cancelled,
+            on_stage=on_stage,
+            build_engines=engine_build.build_model_engines,
+        )
     except BaseException:
         await asyncio.shield(_drop_unbuilt_version(ctx))
         raise
@@ -169,6 +179,8 @@ async def export_model(ctx: JobContext) -> dict[str, Any]:
         'version': built.version,
         'num_classes': len(built.converted.class_names),
         'class_names': list(built.converted.class_names),
+        'engines': list(built.engines.statuses),
+        'engine_message': built.engines.message,
     }
 
 

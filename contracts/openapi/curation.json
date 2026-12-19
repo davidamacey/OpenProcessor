@@ -62817,6 +62817,17 @@
             "title": "Config Path",
             "type": "string"
           },
+          "engine_message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Engine Message"
+          },
           "force_used": {
             "default": false,
             "title": "Force Used",

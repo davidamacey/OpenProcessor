@@ -8,7 +8,13 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from curation.model_promote._helpers import CLASS_MAP, FakeConverter, FakeRecorder, _promoter
+from curation.model_promote._helpers import (
+    CLASS_MAP,
+    FakeConverter,
+    FakeEngines,
+    FakeRecorder,
+    _promoter,
+)
 from src.services.training.model_promote import ModelPromoter, PromoteResult
 
 
@@ -54,6 +60,7 @@ async def test_promote_restores_previous_version_on_failure(
             triton_name=triton_name,
             recorder=FakeRecorder(CLASS_MAP),
             native_converter=FakeConverter(),
+            engine_builder=FakeEngines(),
             overwrite=True,
         )
 
@@ -90,6 +97,7 @@ async def test_promote_config_write_failure_also_rolls_back_new_version(
             triton_name=triton_name,
             recorder=FakeRecorder(CLASS_MAP),
             native_converter=FakeConverter(),
+            engine_builder=FakeEngines(),
         )
     assert not (scratch_models_dir / triton_name).exists()
 
@@ -118,6 +126,7 @@ async def test_promote_records_the_version_and_writes_labels_from_the_recorded_r
         triton_name=triton_name,
         recorder=recorder,
         native_converter=FakeConverter(),
+        engine_builder=FakeEngines(),
     )
 
     assert recorder.recorded == [(triton_name, 1)]
@@ -143,12 +152,14 @@ async def test_a_re_promote_records_the_next_version(
         triton_name='op_smoke_v1',
         recorder=recorder,
         native_converter=FakeConverter(),
+        engine_builder=FakeEngines(),
     )
     await promoter.promote(
         status=fake_status,
         triton_name='op_smoke_v1',
         recorder=recorder,
         native_converter=FakeConverter(),
+        engine_builder=FakeEngines(),
         overwrite=True,
     )
 
@@ -178,6 +189,7 @@ async def test_a_failed_load_withdraws_the_recorded_promotion_and_the_new_versio
             triton_name='op_smoke_v1',
             recorder=recorder,
             native_converter=FakeConverter(),
+            engine_builder=FakeEngines(),
         )
 
     assert recorder.recorded == [('op_smoke_v1', 1)]
@@ -202,6 +214,7 @@ async def test_a_fail_soft_load_keeps_the_promotion(
         triton_name='op_smoke_v1',
         recorder=recorder,
         native_converter=FakeConverter(),
+        engine_builder=FakeEngines(),
     )
     assert result.triton_loaded is False
     assert recorder.withdrawn == 0
@@ -352,6 +365,7 @@ async def test_promote_copies_the_stored_class_remap_into_model_dir(
         triton_name='op_smoke_remap',
         recorder=FakeRecorder({0: 'pickup', 1: 'license_plate'}, class_remap=stored),
         native_converter=FakeConverter(),
+        engine_builder=FakeEngines(),
     )
     assert result.class_remap_source == 'manifest'
     remap_dest = json.loads(

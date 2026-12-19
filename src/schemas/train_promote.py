@@ -61,6 +61,9 @@ class PromoteResponse(BaseModel):
     # Truthful static hint, not a live measurement: see
     # ModelPromoter.PromoteResult.cold_start_expected_on_first_inference.
     cold_start_expected_on_first_inference: bool = True
+    # Why no TensorRT engine was built when the settings only prefer one (`auto`): the frame engine
+    # serves the model on rust. None when every engine was built or none is needed.
+    engine_message: str | None = None
 
 
 class PromoteJobStatus(BaseModel):

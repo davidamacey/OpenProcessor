@@ -95,11 +95,15 @@ def export_env(
     import export_tasks
     from export_worker import BuiltModel
 
+    from src.services.models.engine_build import EngineBuild
+
     models_dir = tmp_path / 'models'
     models_dir.mkdir()
     env = ExportEnv(models_dir=models_dir, loads=[])
 
-    async def build(job: dict[str, Any], _models: Path, *, cancelled: Any, on_stage: Any) -> Any:
+    async def build(
+        job: dict[str, Any], _models: Path, *, cancelled: Any, on_stage: Any, build_engines: Any
+    ) -> Any:
         env.builds.append(str(job['triton_name']))
         await on_stage('validating')
         await on_stage('exporting')
@@ -111,7 +115,7 @@ def export_env(
             with deployment_session(get_sync_engine()) as session:
                 repo.cancel(session, env.running, 'test')
             return None
-        return BuiltModel(1, env.converted)
+        return BuiltModel(1, env.converted, EngineBuild())
 
     async def load(name: str) -> tuple[bool, str]:
         env.loads.append(name)

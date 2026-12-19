@@ -110,6 +110,10 @@ def run_job(captured: dict[str, Any]) -> Any:
 
     return asyncio.run(
         execute_promote(
-            captured['plan'], captured['payload'], cast('Any', object()), cast('Any', object())
+            captured['plan'],
+            captured['payload'],
+            cast('Any', object()),
+            cast('Any', object()),
+            cast('Any', object()),
         )
     )

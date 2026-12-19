@@ -22,7 +22,12 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 from curation._promote_start_fake import no_database
-from curation.model_promote._helpers import FakeConverter, FakeRecorder, write_float_image_onnx
+from curation.model_promote._helpers import (
+    FakeConverter,
+    FakeEngines,
+    FakeRecorder,
+    write_float_image_onnx,
+)
 
 from src.config.curation_accessors import base_curation_config
 from src.config.project_context import bind_project
@@ -111,6 +116,7 @@ async def test_promote_records_the_namespaced_name(
             triton_name=triton_name,
             recorder=recorder,
             native_converter=FakeConverter(),
+            engine_builder=FakeEngines(),
         )
 
     assert result.triton_name == 'beta__detector_v3'
@@ -145,6 +151,7 @@ async def test_default_promote_name_is_unprefixed(
             triton_name=triton_name,
             recorder=FakeRecorder({0: 'car'}),
             native_converter=FakeConverter(),
+            engine_builder=FakeEngines(),
         )
     assert result.triton_name == 'detector_v3'
 
