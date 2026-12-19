@@ -981,7 +981,7 @@ The name of the registered endpoint that reaches the in-compose vLLM (the instal
 
 **`OP_LOOPBACK_PORTS`**
 
-The ports the product publishes on localhost (comma separated). Another page on any other local port is not trusted: a cookie would ride its requests. The installer sets it to the API and Cropwright ports it chose and keeps a value you set yourself.
+The ports the product publishes on localhost (comma separated), reached as `http://` or `https://` on `localhost`, `127.0.0.1` or `[::1]`. Another page on any other local port is not trusted: a cookie would ride its requests. The installer sets it to the API and Cropwright ports it chose and keeps a value you set yourself.
 
 **`OP_MODEL_IDLE_UNLOAD_S`**
 

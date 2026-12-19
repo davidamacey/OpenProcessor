@@ -188,6 +188,7 @@ This release moves the GPU work from NVIDIA Triton and TensorRT to a native Rust
 
 ### Fixed
 
+- **Sign-in from `https://localhost:<port>` is accepted on an install with TLS at the Cropwright edge.** The origin rule allowed the loopback names (`localhost`, `127.0.0.1`, `[::1]`) on the product's ports over `http` only, so the address `./openprocessor network status` prints for this computer answered 403 `csrf_origin_mismatch`. The rule, in the Python API and the Rust front alike, now allows `http` and `https` on those names; any other port, and any private-network address other than `OP_PUBLIC_URL`, is still refused.
 - **The engines step of an upgrade no longer stops at a detector from 0.7.0.** `op-frame-engine engines needed --all` read every installed version's `model.json`, and a 0.7.0 upload or promotion holds only its old `model.plan` until the upgrade converts it, so the list failed and the engines group with it under a TensorRT executor. Such a version now counts as not installed, and its engines are built once it is converted.
 - **An administrator sees the jobs of no project on the global event stream again.** Since a person's global stream carries only their own projects, the `job.state` and `job.progress` events of the deployment-level jobs (the ones `GET /jobs` lists) reached nobody. `GET /curation/events` now sends them to an administrator.
 
