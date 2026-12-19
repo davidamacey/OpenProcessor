@@ -235,6 +235,10 @@ INTERNAL: Final[tuple[InternalCall, ...]] = (
         'address is refused before a request): only the sound of a video is sent, and only after a library turns '
         'on transcripts',
     ),
+    InternalCall(
+        'src.clients.engine_needs',
+        f"the frame engine's metrics port (which TensorRT engines a model needs): {_COMPOSE}",
+    ),
     InternalCall('src.clients.photo_path', f'the photo-path server (op-api): {_COMPOSE}'),
     InternalCall('src.services.curation.bulk_ingest.sender', 'this API itself, by its own address'),
     InternalCall('src.services.detection.segmenter_health', f'the segmenter: {_COMPOSE}'),
