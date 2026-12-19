@@ -16,6 +16,7 @@ from src.services.training.job_models import TrainCampaignSpec, TrainStartReques
 from src.services.training.preflight_checks import PreflightReport
 from src.services.training.preflight_run import (
     refuse_empty_val_split,
+    refuse_export_class_map_missing,
     refuse_unknown_augmentation_preset,
     run_preflight,
 )
@@ -44,7 +45,9 @@ async def start_train(
 
     Returns 422 with the full preflight report if any check is blocking
     and ``force=False``; 422 for an unknown augmentation preset and 422
-    ``empty_val_split`` (empty validation split) even with ``force``, and 422 ``export_not_found``
+    ``empty_val_split`` (empty validation split) and 422 ``export_class_map_missing`` (an export
+    whose classes do not resolve to project classes by name) even with ``force``, and 422
+    ``export_not_found``
     for a ``dataset_export`` the project does not have. The trainer consumes the ``gpu_train`` queue.
     """
     refuse_unknown_augmentation_preset(request.augmentation)
@@ -54,6 +57,7 @@ async def start_train(
         raise export_not_found(exc) from exc
     report = await run_preflight(spec, session)
     refuse_empty_val_split(report)
+    refuse_export_class_map_missing(report)
     # Active run gets 409 specifically (precedes the generic 422). Without
     # ``force``, active-run is non-overridable: the trainer only handles
     # one run at a time.
@@ -111,6 +115,7 @@ async def start_campaign(
     probe_spec = job_campaigns.run_spec_of(campaign, campaign.runs[0], dataset)
     report = await run_preflight(probe_spec, session)
     refuse_empty_val_split(report)
+    refuse_export_class_map_missing(report)
     if report.blocked and not force:
         raise HTTPException(
             status_code=422,

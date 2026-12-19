@@ -118,9 +118,10 @@ async def export_region_whole_frame(
     images: dict[str, dict[str, Any]] | None = None,
     image_mode: ImageMode = 'whole_frame',
     empty_bg_ratio: float = 10.0,
+    registry_names: tuple[str, ...] = ('car', 'truck'),
     **kwargs: Any,
 ) -> tuple[Path, FakeExportSource]:
-    reg = multi_registry(tmp_path / 'reg', ['car', 'truck'])
+    reg = multi_registry(tmp_path / 'reg', list(registry_names))
     source = export_source(docs, images)
     service = SingleClassExportService(
         source=source,

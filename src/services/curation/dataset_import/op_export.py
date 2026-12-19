@@ -204,7 +204,8 @@ def _dense_names(
     never from a position in the *importing* project's registry:
 
     * region export: ``names`` holds the one region class; ``classes`` is the
-      parent filter (its ``export_id_map`` indexes parents, not names);
+      parent filter (``export_id_map`` maps the region class's registry id, absent from
+      ``classes``, to dense id 0);
     * single-class / subset item export: ``names`` is the dense order;
     * multi-class export: invert ``export_id_map`` over ``classes``.
     """

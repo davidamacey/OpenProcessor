@@ -33,6 +33,7 @@ from src.services.curation.export_support import (
     atomic_write_text,
     source_frozen_test_sha,
 )
+from src.utils.class_names import resolve_class_by_name
 
 
 if TYPE_CHECKING:
@@ -106,9 +107,25 @@ def write_label_stats_from_disk(export_dir: Path, names: list[str]) -> None:
     )
 
 
-def single_class_id_map(profile: SingleClassExportProfile) -> dict[int, int]:
-    """Registry class id to dense label id of a single-class export: the profile's class order."""
-    return {cid: i for i, cid in enumerate(profile.class_ids)}
+def single_class_id_map(profile: SingleClassExportProfile, registry: RegistryDoc) -> dict[int, int]:
+    """Registry class id to dense label id of a single-class export.
+
+    Item mode: the profile's class order. Region mode: the one dataset class is the region class,
+    found in the registry by its name (``profile.class_ids`` there only filter the parent items,
+    so mapping them would name the trained model after the parent class). ``{}`` when the
+    registry has no active class of that name: training refuses such an export up front
+    (``export_class_map_missing``), since a model's classes cross the boundary by name.
+    """
+    if profile.box_source != 'region':
+        return {cid: i for i, cid in enumerate(profile.class_ids)}
+    found = resolve_class_by_name(registry.classes, profile.region_class_name).active
+    if found is None:
+        logger.warning(
+            'single_class_export_region_class_unregistered',
+            region_class_name=profile.region_class_name,
+        )
+        return {}
+    return {found.class_id: 0}
 
 
 def write_class_registry(
@@ -124,7 +141,7 @@ def write_class_registry(
     id means; reading the live registry instead would silently describe
     a different dataset once the registry moves on.
     """
-    export_id_map = {str(cid): i for cid, i in single_class_id_map(profile).items()}
+    export_id_map = {str(cid): i for cid, i in single_class_id_map(profile, registry).items()}
     payload = {
         'version': 1,
         'exported_at': datetime.now(UTC).isoformat(),

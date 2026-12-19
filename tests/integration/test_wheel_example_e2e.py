@@ -581,7 +581,13 @@ def test_wheel_example_end_to_end(
     # The export itself is sound for a single-class run: pairing, emptiness and
     # splits all pass. What blocks is only the environment (no trainer worker and no trainer
     # volume in this process) and the 5-frame size of the toy dataset.
-    for name in ('region_pairing', 'empty_labels', 'export_not_empty', 'export_splits_nonempty'):
+    for name in (
+        'region_pairing',
+        'empty_labels',
+        'export_not_empty',
+        'export_splits_nonempty',
+        'export_class_map',
+    ):
         assert checks[name] == 'ok', (name, pre.json())
     assert {n for n, sev in checks.items() if sev == 'block'} == {
         'free_disk',

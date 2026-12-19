@@ -125,3 +125,55 @@ def test_force_still_bypasses_an_empty_train_only_block(
     ):
         r = app_client.post('/curation/projects/default/train/start?force=true', json=body)
     assert r.status_code == 201, r.text
+
+
+def _region_export_without_class_map(root: Path) -> dict[str, Any]:
+    """A region export whose region class (``wheel``) no project class is named after: the
+    exporter leaves its ``export_id_map`` empty."""
+    import json
+
+    ref = named_export(root, 'wheels', manifest={'dataset_kind': 'single_class'})
+    (root / 'wheels' / 'class_registry.json').write_text(
+        json.dumps(
+            {
+                'box_source': 'region',
+                'dataset_kind': 'single_class',
+                'classes': [],
+                'export_id_map': {},
+                'names': ['wheel'],
+            }
+        )
+    )
+    return ref
+
+
+def test_preflight_blocks_an_export_whose_class_is_not_mapped_by_name(
+    app_client: TestClient, project_export_root: Path
+) -> None:
+    ref = _region_export_without_class_map(project_export_root)
+    r = app_client.post(
+        '/curation/projects/default/train/preflight',
+        json={'dataset_export': ref, 'model_size': 'n', 'profile': 'medium'},
+    )
+    assert r.status_code == 200, r.text
+    check = next(c for c in r.json()['checks'] if c['name'] == 'export_class_map')
+    assert check['severity'] == 'block'
+    assert "named 'wheel'" in check['message']
+
+
+@pytest.mark.parametrize('route', ['start', 'start_campaign'])
+def test_force_does_not_bypass_an_export_without_a_class_map(
+    app_client: TestClient, project_export_root: Path, route: str
+) -> None:
+    """The trainer cannot write ``class_remap.json`` for such an export and promote refuses a run
+    without it, so the run is refused before it is queued, ``force`` or not."""
+    ref = _region_export_without_class_map(project_export_root)
+    body: dict[str, Any] = (
+        {'dataset_export': ref, 'profile': 'medium'}
+        if route == 'start'
+        else {'dataset_export': ref, 'runs': [{'profile': 'nano', 'model_size': 'n'}]}
+    )
+    r = app_client.post(f'/curation/projects/default/train/{route}?force=true', json=body)
+    assert r.status_code == 422, r.text
+    assert r.json()['detail']['error'] == 'export_class_map_missing'
+    assert 'wheel' in r.json()['detail']['message']

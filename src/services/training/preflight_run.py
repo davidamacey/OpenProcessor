@@ -39,6 +39,7 @@ from src.services.training.preflight_checks import (
     augmentation_preset_error,
     class_balance_check,
     classes_to_judge,
+    export_class_map_check,
     free_gb,
     ingest_idle_check,
     read_export_manifest,
@@ -86,6 +87,15 @@ def refuse_empty_val_split(report: PreflightReport) -> None:
         return
     if 'val' in ((row.detail or {}).get('empty_splits') or []):
         raise rejection(422, 'empty_val_split', row.message)
+
+
+def refuse_export_class_map_missing(report: PreflightReport) -> None:
+    """422 ``export_class_map_missing`` even with ``force``: an export whose classes do not
+    resolve to project classes by name gives a model nobody can promote, so the run is refused
+    before it claims a GPU instead of failing in the trainer."""
+    row = next((c for c in report.checks if c.name == 'export_class_map'), None)
+    if row is not None and row.severity == 'block':
+        raise rejection(422, 'export_class_map_missing', row.message)
 
 
 def _dataset_export_check(spec: TrainJobSpec) -> PreflightCheck | None:
@@ -468,6 +478,12 @@ async def _run_checks(spec: TrainJobSpec, session: AsyncSession) -> PreflightRep
     checks.append(await _active_run_check())
 
     manifest = _read_manifest(spec, checks)
+    # A subset run resolves its classes through the same map (``include_classes_resolvable``).
+    if (
+        not spec.include_classes
+        and (class_map := export_class_map_check(spec.dataset_export_dir)) is not None
+    ):
+        checks.append(class_map)
     is_single_class = manifest.get('dataset_kind') in SINGLE_CLASS_DATASET_KINDS
     judged = await _data_checks(spec, session, manifest, checks, is_single_class=is_single_class)
     checks.extend(_export_readiness_checks(manifest, judged, is_single_class=is_single_class))

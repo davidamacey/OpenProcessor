@@ -111,6 +111,7 @@ ErrorCode = Literal[
     'unknown_column',
     'export_not_found',
     'empty_val_split',
+    'export_class_map_missing',
     'model_not_found',
     'project_owned_model',
     'class_hotkey_conflict',
