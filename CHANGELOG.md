@@ -11,7 +11,7 @@ history of this codebase and was never published. This release is `[0.8.0]`.
 
 ## [0.8.0] - 2026-12-17
 
-This release moves the GPU work from NVIDIA Triton and TensorRT to a native Rust engine. Entries marked **Breaking** change what a script, a setting or a command must use; the upgrade notes at the end of this section list who is affected, and `docs/releases/upgrade_0.7.0_to_0.8.0.md` lists every change and what the upgrade does with it.
+This release moves the GPU work from NVIDIA Triton to a native Rust engine, which runs each network on a TensorRT engine built on the install's card or, where none is current, on its own GPU kernels. Entries marked **Breaking** change what a script, a setting or a command must use; the upgrade notes at the end of this section list who is affected, and `docs/releases/upgrade_0.7.0_to_0.8.0.md` lists every change and what the upgrade does with it.
 
 ### Changed
 
@@ -84,9 +84,10 @@ This release moves the GPU work from NVIDIA Triton and TensorRT to a native Rust
   `OP_HOME_CURATION_QUEUES`, `OP_STOP_GRACE_HOME` and the per-service `OP_HOME_*_MEM_LIMIT` keys are replaced by
   `OP_HOME_APP_MEM_LIMIT`, one limit for the combined container. The PgBouncer overlay is refused on home.
 - The frame engine is the only model server. `/health` and `/ready` keep their `triton` entry, which now reports the frame engine.
-- `models install` and `models repair` fetch hash-verified weight pairs (`model.safetensors` and `model.json`) instead of building
-  engines; `models status` reads `models/` and works while the engine is down. The `model-export` and `model-export-worker`
-  services convert checkpoints instead of building TensorRT engines.
+- `models install` and `models repair` fetch hash-verified weight pairs (`model.safetensors` and `model.json`), and the
+  `engines` group then builds the TensorRT engines the frame engine's settings need on its card (none with `--executor rust`);
+  `models status` reads `models/` and works while the engine is down. The `model-export` and `model-export-worker`
+  services convert checkpoints and build those engines; Triton's `.plan` builds are gone.
 - The GPU placement key `triton` of `--gpu-plan` is `engine`.
 - The Triton settings and the TensorRT build settings `OP_TRT_BUILD_TARGET` and `OP_TRT_WORKSPACE_GB` are retired and refused at start; `./openprocessor upgrade` removes them from `.env`.
 - The Rust workspace moved from `native/` to `engine/`: workspace files in `engine/`, every crate in `engine/crates/<crate>/`, the C++ video engine in `engine/video_engine/`. Crate names, the `native` CI job and the `native` pytest marker are unchanged; build output is `engine/target/`.
@@ -181,8 +182,8 @@ This release moves the GPU work from NVIDIA Triton and TensorRT to a native Rust
 - **Unused schema is dropped by revisions `0098_drop_unused_schema` and `0099_drop_unbuilt_research`.** The table `upgrade_runs`, ten columns nothing read (engine build and parity columns of `model_engines`, `gpu_devices.cuda_index`, `cluster_partitions.peak_vram_mb`, `near_dup_runs.summaries_named_at`, `claims.subject_key_hint`) and the research tables and columns no feature was built on (`cluster_calibrations`, `cluster_backend_validations`, `embedding_evaluation_runs`, cluster naming and anchoring columns, loop preset columns, `cluster_memberships.state`). The upgrade applies them with no step; a restore point taken before the upgrade still restores.
 - **Dead code the new gates found.** Thirteen `pub` engine items nothing used (`has_fp16`, `check_clip_built`, `linear_plans`, `stream_priority_range`, the fake device's `refuse_allocations` and the fake probe's `set_free`, `buffers_mut`, `Refusal::missing_images`, `JOBS_CHANNEL`, the job context's `slice_due` and its `started` field, `default_owner`, `source_objects::allowlist`, `run_image_from_device`), seven frontend helpers only their own specs called (`hasAcceptedBox`, `dominantShareTitle`, `conditionAt`, `orderOf`, `rejectKeyGlyph`, `endpointForTab`, `putBatchRegions` and the unused locals and parameters `tsc` reports), seventeen stale `vulture_whitelist.py` lines, the Triton-era label files under `pytorch_models/`, `scripts/create_ocr_test_images.py`, `scripts/validation/scrfd_pipeline_check.py` with its two helpers (it needed Triton), and the finished batch record `cc10_vlm_batch_evidence.md`.
 
-- NVIDIA Triton, the TensorRT engine builds and the `.plan` files, the Triton model-server path in the API and the benchmark scripts
-  that read Triton's metrics.
+- NVIDIA Triton, its model repository of `.plan` files and their builds, the Triton model-server path in the API and the benchmark
+  scripts that read Triton's metrics.
 - The promote request's `fp16` field (precision is the engine's setting).
 - The Python segmenter: `docker/segmenter/{main.py,sam3_backend.py,requirements.txt}`, the `builder-segmenter` and `segmenter` stages of the root `Dockerfile`, the unused `POST /segment/batch` route, and the `segmenter-wire-cases-drift` hook with its generator (`contracts/json/segmenter_wire_cases.json` stays, frozen and guarded by the Rust tests).
 
