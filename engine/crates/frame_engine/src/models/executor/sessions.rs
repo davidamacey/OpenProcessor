@@ -334,6 +334,10 @@ impl<D: DeviceBackend> Sessions<D> for ExecutorSessions<D> {
         self.rust.faces_precision()
     }
 
+    fn rows_precision(&self, net: RowsNet) -> Result<Precision, LoadError> {
+        self.rust.rows_precision(net)
+    }
+
     fn place_yolo(
         &self,
         name: &str,

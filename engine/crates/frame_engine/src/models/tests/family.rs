@@ -18,6 +18,7 @@ use super::*;
 use crate::models::clip::TextRun;
 use crate::models::families::{Family, Folder, NativeFamilies, Sessions};
 use crate::models::rows::RowsRun;
+use crate::models::rows_precision::RowsNet;
 use crate::models::wired::Wiring;
 use crate::models::wired::test_support::{best_of_run, rows_by, rows_of_run};
 use crate::models::yolo::{DetectRun, YoloBuilder, YoloForward};
@@ -142,6 +143,10 @@ impl Sessions<FakeDevice> for FakeSessions {
 
     fn faces_precision(&self) -> Precision {
         Precision::Fp32
+    }
+
+    fn rows_precision(&self, _net: RowsNet) -> Result<Precision, LoadError> {
+        Ok(Precision::Fp32)
     }
 
     fn yolo(

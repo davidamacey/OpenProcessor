@@ -510,6 +510,10 @@ impl Sessions<CudaDevice> for CudaSessions {
             .resolve((capability.major, capability.minor), "the face networks")
     }
 
+    fn rows_precision(&self, net: RowsNet) -> Result<Precision, LoadError> {
+        Self::rows_precision(self, net)
+    }
+
     fn yolo(
         &self,
         ctx: &LoadContext<'_, CudaDevice>,

@@ -48,6 +48,19 @@ def test_the_real_engine_overlay_runs_the_gpu_pipeline_on_one_gpu() -> None:
     assert device['device_ids'] == ['${OP_TEST_GPU_ID:-0}']
 
 
+def test_the_real_engine_runs_the_executor_an_install_runs() -> None:
+    """``auto``, the engine's default and the installer's: TensorRT for a model whose engine for the card is current,
+    rust for the rest. The stub of compose.yml runs ``rust`` (it builds no engine) and the overlay's environment is
+    merged onto it key by key (https://docs.docker.com/reference/compose-file/merge/), so without its own value the
+    real engine inherited ``rust`` (RR13: the PE crop encoder asked for the rust plan's 756285440 bytes, not its
+    TensorRT engine's)."""
+    assert _env(_services('compose.yml')['frame-engine'])['OP_FRAME_ENGINE_EXECUTOR'] == 'rust'
+    assert (
+        _env(_services('compose.real-engine.yml')['frame-engine'])['OP_FRAME_ENGINE_EXECUTOR']
+        == 'auto'
+    )
+
+
 def test_the_real_engine_preloads_the_models_the_ingest_and_analysis_rows_call() -> None:
     value = _env(_services('compose.real-engine.yml')['frame-engine'])['OP_FRAME_ENGINE_PRELOAD']
     # the install's list for the card when the round sets one (scripts/test/lib/card_residency.sh), else this default
