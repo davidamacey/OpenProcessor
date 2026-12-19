@@ -50,6 +50,8 @@ ENGINE_MODELS = (
 N_IMAGES = 40
 BOX_ATOL_PX = 1.0  # same detector at the same size: decode and resample differences only
 COSINE_P01_MIN = 0.995  # the F1 gate, against the oracle of each face
+#: detector passes per engine call (`PASSES_PER_CALL` in engine/crates/frame_engine/src/branches/faces/mod.rs)
+PASSES_PER_CALL = 8
 
 
 def _env(name: str) -> str:
@@ -131,18 +133,26 @@ def _reference(
         passes.append(scrfd.whole_pass(w, h, min(tiles['coarse'], 640)))
         if max(w, h) > tiles['tile_side']:
             passes += scrfd.tile_passes(w, h, 640, tiles['tile_side'] / max(w, h), tiles['overlap'])
-    parts = []
+    canvases = []
     for p in passes:
         scaled = cv2.resize(img, p.scaled)
         left, top, ww, wh = p.window
         canvas = np.zeros((640, 640, 3), np.uint8)
         canvas[:wh, :ww] = scaled[top : top + wh, left : left + ww]
-        planes = np.ascontiguousarray(canvas[:, :, ::-1].transpose(2, 0, 1)[None])
+        canvases.append(canvas[:, :, ::-1].transpose(2, 0, 1))
+    # The engine sends a photo's passes to the detector together, in calls of PASSES_PER_CALL; an
+    # engine's answer for one image can depend on the batch it rides in (other tactics), and across
+    # passes NMS keeps the best score, so a reference called one pass at a time can pick another
+    # pass's box for the same face. Calling in the engine's batches compares like with like.
+    parts = []
+    for at in range(0, len(passes), PASSES_PER_CALL):
+        planes = np.ascontiguousarray(np.stack(canvases[at : at + PASSES_PER_CALL]))
         inp = grpcclient.InferInput('images', list(planes.shape), 'UINT8')
         inp.set_data_from_numpy(planes)
         res = client.infer(_env('OP_TEST_FACE_DETECTOR'), [inp], client_timeout=60)
-        outs = {n: res.as_numpy(n)[0] for n in scrfd.OUTPUT_NAMES}
-        parts.append(scrfd.to_source(p, w, h, *scrfd.decode(outs, 640, 640, 0.5)))
+        for i, p in enumerate(passes[at : at + PASSES_PER_CALL]):
+            outs = {n: res.as_numpy(n)[i] for n in scrfd.OUTPUT_NAMES}
+            parts.append(scrfd.to_source(p, w, h, *scrfd.decode(outs, 640, 640, 0.5)))
     faces = scrfd.merge(parts, 0.4, 128)
     if not len(faces.scores):
         return faces.boxes, faces.scores, faces.landmarks, np.zeros((0, 512), np.float32)
