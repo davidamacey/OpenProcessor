@@ -1140,7 +1140,7 @@ The 40-hex commit of VLM_MODEL on the Hugging Face hub that vLLM serves (--revis
 | `OP_LOG_SOURCE` | unset | wiring | api | Name a member of the combined container puts in its log lines. |
 | `OP_MAINTENANCE_FILE` | `/run/op-maintenance/state.json` | wiring | front | State file a restore writes and the front reads; a bad file refuses every request. |
 | `OP_MLFLOW_PORT` | `4609` | wiring | api | MLflow port the served resource links use; compose derives it from MLFLOW_PORT. |
-| `OP_MODEL_REPO` | `/models` | wiring | api | Model repository the API and trainer read promoted and incumbent models from. |
+| `OP_MODEL_REPO` | `/app/models` | wiring | api | Model repository the API and trainer read promoted and incumbent models from. |
 | `OP_OIDC_CLIENT_SECRET_FILE` | `/run/secrets/oidc/client_secret` | wiring | api | File holding the single sign-on client secret (mount it read-only). |
 | `OP_PHONE_UPLOAD_PUBLISH_ADDRESS` | unset | wiring | compose | Publish address of the phone upload service; compose derives it. |
 | `OP_PHONE_UPLOAD_ROOT` | `/data/store/phone-uploads` | wiring | api | Folder the phone upload service writes to; it must be on the store volume. |

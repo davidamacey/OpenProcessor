@@ -33,6 +33,7 @@ INPUT_NAMES=()
 TRACK_PIDS=()
 DETACHED_PIDS=()
 LAST_RC=0
+LAST_TIER=""
 CUR_TIER=""
 CUR_CORES=""
 CUR_DIR=""
@@ -252,6 +253,10 @@ check_needs() {
                 [[ -e $OUT/.up/$name ]] || {
                     echo "$need is not up"; return 0
                 }
+                # marked up once, but an earlier tier may have left it down since (round_install.sh)
+                if [[ $need == install:* ]] && declare -F install_ready > /dev/null && ! install_ready "$name"; then
+                    install_down_reason "$name"; return 0
+                fi
                 ;;
             gpu:*)
                 name=${need#gpu:}
@@ -322,6 +327,7 @@ tier_run() {
     rm -rf -- "$(nextest_extract_dir "$tier")"
     printf 'rc=%s\n' "$TIER_RC" >> "$OUT/$tier.log"
     printf '%s\t%s\t%s\t%s\n' "$tier" "$TIER_RC" "$start" "$(date -u +%FT%TZ)" >> "$OUT/status.tsv"
+    LAST_TIER=$tier
 }
 
 # Phase 0 builds are not tiers (they have no JUnit); they keep a log, `build-<item>.log`, and a marker
@@ -367,6 +373,7 @@ stage_run() {
     "$fn"
     printf 'rc=%s\n' "$TIER_RC" >> "$OUT/$stage.log"
     printf '%s\t%s\n' "$stage" "$TIER_RC" >> "$OUT/status.tsv"
+    LAST_TIER=$stage
     if [[ -n $marker ]]; then
         ((TIER_RC == 0)) && mark_up "$marker"
     fi

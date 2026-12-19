@@ -1168,6 +1168,9 @@ def test_the_install_cli_tier_runs_last_on_the_inst_track_against_the_fresh_inst
     assert 'OP_TEST_INSTALL_DIR=' in plain
     assert plain.split('OP_TEST_INSTALL_DIR=')[1].split()[0].endswith('/inst/fresh')
     assert 'tests/install' in plain
+    # RR11: `backup now|list` go through the API with the caller's key, and the tier passed none
+    assert 'export OP_API_KEY="$(< ' in plain
+    assert '/keys/op-r3-inst/owner.key' in plain
 
 
 def test_the_scale_database_comes_up_only_for_the_tier_that_reads_it(sandbox: Path) -> None:
@@ -1433,3 +1436,62 @@ def test_a_tier_that_reads_the_engines_is_not_run_when_their_build_failed() -> N
         assert any(n.startswith('engines:') for n in needs), tier
     core = (SCRIPTS / 'lib' / 'round_core.sh').read_text(encoding='utf-8')
     assert 'engines:*)' in core
+
+
+def _check_needs_of_fe_live(out: Path, inst_base: int) -> str:
+    """``check_needs fe-live`` of the real libraries, the install marked up, its API at ``inst_base + 3``."""
+    (out / '.up').mkdir(parents=True)
+    (out / '.up' / 'op-r3-inst').touch()
+    script = f"""
+set -u
+ROOT={REPO}; OUT={out}; DRY=0
+source {SCRIPTS}/lib/round_core.sh
+source {SCRIPTS}/lib/round_install.sh
+tier_get() {{ [[ $2 == needs ]] && printf 'install:op-r3-inst\\n'; return 0; }}
+INST_BASE={inst_base}; INSTALL_READY_RETRIES=0; LAST_TIER=acceptance
+check_needs fe-live
+"""
+    done = subprocess.run(
+        ['bash', '-c', script], capture_output=True, text=True, timeout=120, check=True
+    )
+    return done.stdout.strip()
+
+
+def _free_port() -> int:
+    import socket
+
+    with socket.socket() as s:
+        s.bind(('127.0.0.1', 0))
+        return int(s.getsockname()[1])
+
+
+def test_a_tier_after_one_that_left_the_install_down_is_not_run_naming_it(tmp_path: Path) -> None:
+    """RR11: the acceptance tier left op-r3-inst down (still marked up); the seed and four browser tiers then ran
+    into connection resets and 502s. A tier that needs the install now checks it answers, and says who left it."""
+    port = _free_port()  # nothing listens there
+    reason = _check_needs_of_fe_live(tmp_path / 'down', port - 3)
+    assert reason.startswith(
+        f'install:op-r3-inst does not answer http://127.0.0.1:{port}/ready after acceptance'
+    )
+    assert 'acceptance.log' in reason
+
+
+def test_a_tier_runs_when_the_install_answers(tmp_path: Path) -> None:
+    import http.server
+    import threading
+
+    class Ready(http.server.BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            self.send_response(200 if self.path == '/ready' else 404)
+            self.end_headers()
+
+        def log_message(self, *_a: object) -> None:
+            return
+
+    srv = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Ready)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        assert _check_needs_of_fe_live(tmp_path / 'up', srv.server_address[1] - 3) == ''
+    finally:
+        srv.shutdown()
+        srv.server_close()

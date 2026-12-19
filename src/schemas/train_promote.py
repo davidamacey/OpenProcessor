@@ -14,7 +14,7 @@ class PromoteRequest(BaseModel):
     triton_name: str = Field(
         ...,
         description=(
-            'Desired Triton model name (alphanumeric, underscore, hyphen). The model is served as '
+            'Desired Triton model name (lowercase letters, digits, underscore, hyphen). The model is served as '
             '`<project>__<triton_name>` (no prefix for `default`); the final name is returned as '
             '`triton_name` in the promote result and job status.'
         ),

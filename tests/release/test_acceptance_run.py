@@ -713,6 +713,47 @@ def test_teardown_fails_with_the_last_state_when_the_project_never_goes(fake, tm
     assert 'still resolves after 1s (last HTTP 200)' in ph['message'], ph
 
 
+def test_teardown_gives_up_at_once_when_the_api_is_down(fake, tmp_path):
+    """RR11: the stack went down mid-run and every delete of the teardown, then of the exit trap, polled its whole
+    bound against it (90 min, then the tier's timeout). No answer at all is a down stack, said as such."""
+    import time
+
+    f = fake()
+    serve_project = cast('Any', f.routes[('GET', P)][1])
+
+    def project_then_down(payload: str):
+        code, body = serve_project(payload)
+        if code == 200 and body['status'] == 'active':
+            f.srv.shutdown()
+            f.srv.server_close()  # connection refused from now on, as a stopped container's port
+        return code, body
+
+    f.routes[('GET', P)] = (200, project_then_down)
+    started = time.monotonic()
+    proc, data = run(
+        f, tmp_path, '--only', 'project_create,teardown', '--phase-timeout', '30',
+        extra_env={'ACC_API_DOWN_S': '1'},
+    )  # fmt: skip
+    assert time.monotonic() - started < 20, proc.stderr
+    assert proc.returncode == 1, proc.stdout + proc.stderr
+    ph = by_name(data)['teardown']
+    assert ph['status'] == 'fail', ph
+    assert 'gave no answer for 1s' in ph['message'], ph
+    assert 'the stack is down' in ph['message'], ph
+
+
+def test_an_existence_check_that_gets_no_answer_says_so_not_exists(fake, tmp_path):
+    """RR11: a down API read as "project already exists (HTTP 000)"."""
+    f = fake()
+    f.srv.shutdown()
+    f.srv.server_close()
+    _proc, data = run(f, tmp_path, '--only', 'project_create')
+    ph = by_name(data)['project_create']
+    assert ph['status'] == 'fail', ph
+    assert 'already exists' not in ph['message'], ph
+    assert f"cannot check whether project '{SLUG}' exists: the API at" in ph['message'], ph
+
+
 def test_every_call_carries_the_key_and_the_key_is_not_left_on_disk(fake, tmp_path):
     f = fake()
     proc, _ = run(f, tmp_path, '--only', 'health,project_create,teardown')

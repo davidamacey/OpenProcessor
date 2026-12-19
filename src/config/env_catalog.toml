@@ -4047,7 +4047,7 @@ name = "OP_MODEL_REPO"
 class = "B"
 group = "Set by compose"
 kind = "wiring"
-default = "/models"
+default = "/app/models"
 summary = "Model repository the API and trainer read promoted and incumbent models from."
 detail = """
 The model repository (OP_MODEL_REPO). Read by the trainer (to read an incumbent's labels.txt so comparison

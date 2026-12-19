@@ -25,6 +25,7 @@ from compose._helpers import render
 from compose._members import queues as member_queues
 from compose.test_consumers_after_b2 import consumers
 from src.config import footprint as fp
+from src.config.model_repo import DEFAULT_MODEL_REPO
 from src.config.queue import QUEUE_PROFILE, TaskQueues
 from src.db.engine import CHILD_POOL_SIZE
 
@@ -340,7 +341,7 @@ def _covering(mounts: list[dict[str, Any]], old: dict[str, Any]) -> dict[str, An
 
 
 # The two stream workers mount different keys on one target in the base file; the combined container
-# gives each its own (plan section 3.4), so the target differs and each run script names its own.
+# mounts their folder (plan section 3.4), and each run script names its own file in it.
 SERVICE_KEY_TARGET = '/run/secrets/op_service_key'
 SERVICE_KEY_TARGETS = {
     'curation-detection-worker': '/run/secrets/op_service_keys/detection-worker',
@@ -354,8 +355,12 @@ def test_the_combined_api_mounts_everything_the_service_it_replaces_mounted(old_
     old, new = services[old_name], services['api']
     for mount in _mounts(old):
         if mount['target'] == SERVICE_KEY_TARGET:
-            key = next(m for m in _mounts(new) if m['target'] == SERVICE_KEY_TARGETS[old_name])
-            assert key['source'] == mount['source'], old_name
+            folder = SERVICE_KEY_TARGETS[old_name].rsplit('/', 1)[0]
+            key = next(m for m in _mounts(new) if m['target'] == folder)
+            assert (
+                f'{key["source"]}/{SERVICE_KEY_TARGETS[old_name].rsplit("/", 1)[1]}'
+                == mount['source']
+            )
             continue
         covering = _covering(_mounts(new), mount)
         assert covering is not None, f'{old_name} mounted {mount["target"]} and api does not'
@@ -365,11 +370,17 @@ def test_the_combined_api_mounts_everything_the_service_it_replaces_mounted(old_
     assert _devices(old) <= _devices(new), old_name
 
 
-def test_the_two_service_keys_have_two_targets() -> None:
+def test_the_service_keys_are_one_folder_mount_with_a_file_per_worker() -> None:
+    """A single-file bind mount pins the file the container started with; the key is written later by an atomic
+    rename, so only a folder mount shows it to a restarted member (RR11: curation-vlm crash-looped on an empty key;
+    https://github.com/moby/moby/issues/15793)."""
     mounts = _mounts(_home('core')['api'])
     assert SERVICE_KEY_TARGET not in {m['target'] for m in mounts}
-    targets = [m['target'] for m in mounts if 'service_keys' in m['source']]
-    assert sorted(targets) == sorted(SERVICE_KEY_TARGETS.values())
+    keys = [m for m in mounts if 'service_keys' in m['source']]
+    folders = {t.rsplit('/', 1)[0] for t in SERVICE_KEY_TARGETS.values()}
+    assert [m['target'] for m in keys] == sorted(folders)
+    assert keys[0]['source'].endswith('/secrets/service_keys')
+    assert keys[0].get('read_only')
 
 
 NOT_IN_THE_COMBINED_CONTAINER = (
@@ -382,6 +393,23 @@ NOT_IN_THE_COMBINED_CONTAINER = (
     '/install/.env',
     '/install/docker-compose.yml',
 )
+
+
+@pytest.mark.parametrize(('files', 'service'), [((BASE, HOME), 'api'), ((BASE,), 'api-py')])
+def test_the_python_api_can_write_the_model_repository_it_reads(
+    files: tuple[str, ...], service: str
+) -> None:
+    """RR11: the home layout's api read OP_MODEL_REPO=/models, a read-only mount (the periodic worker's), so the
+    delete of a promoted model failed with EROFS (HTTP 500). The Python API writes the repository it reads."""
+    svc = render(_env('core'), *files, profiles=TIERS['core'])[service]
+    repo = (svc.get('environment') or {}).get('OP_MODEL_REPO') or str(DEFAULT_MODEL_REPO)
+    mount = next((m for m in _mounts(svc) if m['target'] == repo), None)
+    assert mount is not None, (
+        f'{service} reads the model repository at {repo}, which nothing mounts'
+    )
+    assert not mount.get('read_only'), (
+        f'{service} reads the model repository at {repo}, mounted read-only'
+    )
 
 
 def test_the_combined_api_mounts_no_owner_superuser_or_backup_secret() -> None:

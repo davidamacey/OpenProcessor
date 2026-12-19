@@ -1235,8 +1235,6 @@ services:
       # The two-minute transcript tick starts nothing while OpenTranscribe is not configured.
       - OP_TRANSCRIBE_URL=${OP_TRANSCRIBE_URL:-}
       - OP_TRANSCRIBE_TOKEN_FILE=${OP_TRANSCRIBE_TOKEN_FILE:-}
-      # reload_promoted reads the model repository and asks the engine to load.
-      - OP_MODEL_REPO=/models
       # The front's internal listener (never published): share_sweep and library_zip_expire erase zips, backup_maintenance
       # and the upload sweeps reach photo paths and derived files through it.
       - OP_PHOTO_PATH_URL=http://api:8001
@@ -1262,7 +1260,9 @@ services:
       - ${OP_SECRETS_DIR:-./secrets}/storage_s3:/run/secrets/op_s3:ro
       - ${OP_SOURCE_ROOT_HOST:-./data/source}:/data/source:ro
       - ./data:/app/data
-      - ./models:/models:ro
+      # reload_promoted reads the model repository and asks the engine to load: read-only, at the path the Python
+      # code reads by default (src/config/model_repo.py), the one api-py writes.
+      - ./models:/app/models:ro
     healthcheck:
       test: ["CMD", "python", "/app/scripts/healthcheck/celery_pool_healthcheck.py", "periodic"]
       interval: 30s

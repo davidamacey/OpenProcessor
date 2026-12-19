@@ -54,7 +54,10 @@ class ModelHead:
 
 
 def _latest_manifest(model_name: str) -> Path:
-    name = checked_model_name(model_name)
+    try:
+        name = checked_model_name(model_name)
+    except ValueError as exc:
+        raise ModelHeadError('model_not_found', str(exc)) from exc
     directory = resolve_load_dir(model_repo_dir(), name)
     versions = existing_versions(directory) if directory is not None else []
     if directory is None or not versions:

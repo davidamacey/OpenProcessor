@@ -67,11 +67,18 @@ case "$1" in
       up)
         # the container's own settings check (docker/app/lib/settings-check) on what compose hands it
         if [[ ! -e "$S/no-settings-check" ]] && (( ${{#envs[@]}} )) && grep -qs '^{RETIRED}=' "${{envs[@]}}"; then
-          echo 1 > $S/exitcode; echo "settings-check: retired env var(s) set: {RETIRED} was removed" > $S/containerlog
+          echo 1 > $S/exitcode
+          if [[ -e "$S/no-refusal-log" ]]; then : > $S/containerlog
+          else
+            echo "settings-check: retired env var(s) set: {RETIRED} was removed" > $S/containerlog
+            # a container that keeps restarting: its log goes on long after the refusal line
+            [[ -e "$S/long-log" ]] && seq 400000 >> $S/containerlog
+          fi
         else echo 0 > $S/exitcode; : > $S/containerlog; fi
         echo cid-$RANDOM > $S/cid; date +%N > $S/started ;;
       stop) : ;;
-      logs) cat "$S/containerlog" 2>/dev/null || true ;;
+      # as compose: a reader that leaves early stops the writer (SIGPIPE), and the exit status says so
+      logs) if [[ -e "$S/containerlog" ]]; then exec cat "$S/containerlog"; fi ;;
       exec)
         shift 3
         case "$1" in
@@ -282,6 +289,31 @@ def test_layout_fails_when_the_container_starts_with_a_retired_variable(
     assert ph['status'] == 'fail'
     assert f'a retired variable ({RETIRED}) did not stop the container' in ph['message']
     assert (stack['inst'] / '.env').read_text() == 'OP_LAYOUT=home\nOP_FOOTPRINT=tiny\n'
+
+
+def test_the_refusal_is_found_in_a_long_container_log(fake, stack, images) -> None:
+    """RR11: `docker compose logs | grep -q` under pipefail failed on a match (grep left, compose took SIGPIPE)."""
+    (stack['state'] / 'long-log').touch()
+    proc, data = _run_layout(fake, stack, images, 'home')
+    ph = by_name(data)['layout']
+    assert ph['status'] == 'pass', (ph['message'], ph['evidence'], proc.stderr)
+    assert any('retired variable refused: the container stopped' in e for e in ph['evidence'])
+
+
+def test_a_failed_refusal_check_makes_the_api_container_again(fake, stack, images) -> None:
+    """RR11: the check failed after the container was made with the retired variable; only .env came back, the
+    container kept stopping itself, and every later phase and tier met a dead API."""
+    (stack['state'] / 'no-refusal-log').touch()
+    proc, data = _run_layout(fake, stack, images, 'home')
+    ph = by_name(data)['layout']
+    assert ph['status'] == 'fail', (ph['evidence'], proc.stderr)
+    assert f'the refusal of {RETIRED} is not visible in the container log' in ph['message']
+    assert (stack['inst'] / '.env').read_text() == 'OP_LAYOUT=home\nOP_FOOTPRINT=tiny\n'
+    restarts = [
+        c for c in (stack['state'] / 'cli.log').read_text().splitlines() if c == 'restart api'
+    ]
+    assert len(restarts) == 2, restarts  # the refused one, then the one from the restored .env
+    assert (stack['state'] / 'exitcode').read_text().strip() == '0'
 
 
 def test_layout_home_fails_when_a_split_service_runs(fake, stack, images) -> None:

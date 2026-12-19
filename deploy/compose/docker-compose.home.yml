@@ -119,7 +119,6 @@ services:
       OP_API: http://api:8000
       OP_EVENT_API_URL: http://api:8000
       OP_FRAME_ENGINE_URL: frame-engine:8001
-      OP_MODEL_REPO: /models
       OP_CORE_ENCODER: ${OP_CORE_ENCODER:-}
       OP_MODEL_PRELOAD: ${OP_MODEL_PRELOAD:-}
       OP_PLATE_TEXT_MAX_MODE: ${OP_PLATE_TEXT_MAX_MODE:-}
@@ -178,12 +177,13 @@ services:
       - ${OP_SECRETS_DIR:-./secrets}/library:/run/secrets/op_library:ro
       - ${OP_SECRETS_DIR:-./secrets}/transcribe:/run/secrets/op_transcribe:ro
       - ${OP_SECRETS_DIR:-./secrets}/smtp:/run/secrets/op_smtp:ro
-      # The two stream workers' API keys, on two targets: each run script names its own
-      # (OP_SERVICE_KEY_FILE). The installer makes both files, empty, whatever the tiers.
-      - ${OP_SECRETS_DIR:-./secrets}/service_keys/detection-worker:/run/secrets/op_service_keys/detection-worker:ro
-      - ${OP_SECRETS_DIR:-./secrets}/service_keys/vlm-worker:/run/secrets/op_service_keys/vlm-worker:ro
+      # The two stream workers' API keys: each run script names its own file in the folder (OP_SERVICE_KEY_FILE).
+      # The folder, not each file: the installer makes the files empty before the container starts and
+      # `openprocessor user service-keys` replaces them by an atomic rename, and a single-file bind mount keeps the
+      # old (empty) file for the container's whole life, so a member restart never saw its key (RR11:
+      # curation-vlm crash-looped; https://github.com/moby/moby/issues/15793). A folder mount looks the name up again.
+      - ${OP_SECRETS_DIR:-./secrets}/service_keys:/run/secrets/op_service_keys:ro
       - ./models:/app/models
-      - ./models:/models:ro
       - ${OP_MODEL_CACHE_DIR:-./cache}/pytorch_models:/app/pytorch_models
       - ./data:/app/data
       - openprocessor-state:/var/lib/openprocessor

@@ -574,6 +574,39 @@ def test_a_missing_checkpoint_and_an_unknown_recipe_are_refused(
         be.source_checkpoint('no_such_model', ctx.source_dir, 'a' * 64)
 
 
+def _copy_model(ctx: be.Context, name: str, url: str | None = None) -> be.Needed:
+    """The test model again under ``name``, its manifest naming the source ``url`` (as a promote records it)."""
+    folder = ctx.models_dir / name / '1'
+    shutil.copytree(ctx.models_dir / MODEL / '1', folder)
+    manifest = common.load_manifest(folder)
+    source = manifest.source if url is None else manifest.source.model_copy(update={'url': url})
+    common.store_manifest(folder, manifest.model_copy(update={'name': name, 'source': source}))
+    return dataclasses.replace(need('fp32'), model=name)
+
+
+@pytest.mark.parametrize('url', ['training-run:weights', 'upload:mine', 'upgrade:mine'])
+def test_a_model_made_on_the_install_is_skipped_and_the_others_still_build(
+    ctx: be.Context, url: str
+) -> None:
+    """RR11 install-trt: the model the acceptance run promoted (acc-r3__acc_acc_r3, source training-run:weights)
+    failed the engines group with "no recipe names its source", so the reinstall failed (rc 8)."""
+    promoted = _copy_model(ctx, 'acc-r3__acc_acc_r3', url)
+    lines, whole = be.run([need('fp32'), promoted], ctx, FakeBackend())
+    assert whole, lines
+    assert [line['status'] for line in lines] == ['built', 'skipped']
+    assert url in lines[1]['reason']
+    assert 'tensorrt executor refuses it' in lines[1]['reason']
+    assert not (ctx.models_dir / 'acc-r3__acc_acc_r3' / '1' / be.TRT_DIR).exists()
+
+
+def test_a_product_model_no_recipe_names_still_fails(ctx: be.Context) -> None:
+    unknown = _copy_model(ctx, 'no_such_model')
+    lines, whole = be.run([unknown], ctx, FakeBackend())
+    assert not whole
+    assert lines[0]['status'] == 'failed'
+    assert 'no recipe names its source' in lines[0]['reason']
+
+
 def test_a_supplied_models_missing_source_says_where_to_put_it(tmp_path: Path) -> None:
     # the plate detector is the project's own: no publisher, so "run the weights step" cannot fetch it
     with pytest.raises(be.BuildError) as refused:

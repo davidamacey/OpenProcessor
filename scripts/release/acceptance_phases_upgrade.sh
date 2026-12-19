@@ -88,7 +88,7 @@ env_has_name() { grep -q -- "^${1}=" "$2" 2> /dev/null; }
 # env_list_has KEY NAME [FILE]: NAME is a whole item of the last KEY= list of the .env (or FILE).
 env_list_has() {
     local file="${3:-${INSTALL_DIR}/.env}"
-    sed -n -E "s/^${1}=//p" "$file" | tail -n 1 | tr -d "\"'" | tr ',' '\n' | grep -qx -- "$2"
+    grep -qx -- "$2" <<< "$(sed -n -E "s/^${1}=//p" "$file" | tail -n 1 | tr -d "\"'" | tr ',' '\n')"
 }
 
 # upgrade_fetch_checkpoint DEST: the public yolo11s.pt, checked against its pinned SHA-256.
@@ -306,8 +306,7 @@ ph_upgrade_seed() {
     [[ -n "$PROJECT_NAME" ]] || fail "needs --project-name"
     upgrade_assert_old_install
     local lib="${SLUG}-sd" lib_api="${API_PREFIX}/projects/${SLUG}-sd" n stored
-    api GET "$lib_api"
-    [[ "$HTTP_CODE" == 404 ]] || fail "project '${lib}' already exists (HTTP ${HTTP_CODE}); refusing to reuse and later delete it"
+    need_absent project "${lib}" "$lib_api"
     track_extra_project "$lib"
     create_project_and_wait "$lib" "" library
     # three photos stay out of the first ingest: the check after the upgrade ingests them
