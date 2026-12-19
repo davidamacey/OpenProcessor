@@ -9,6 +9,7 @@ from __future__ import annotations
 import pytest
 from harness.constants import ACTION_TIMEOUT_MS
 from looks import LOOKS, compare
+from playwright.sync_api import expect
 from stub_data import LIBRARY_URL
 from stub_video import VIDEO_ID
 from stub_video_screens import serve_video_viewer
@@ -36,6 +37,9 @@ def test_analyse_with_dialog_of_a_video(stub, page, app_url, assert_snapshot, lo
     page.goto(f'{app_url}{VIEWER_URL}')
     page.get_by_test_id('video-analyse-with').click()
     page.get_by_test_id('analyse-dialog').wait_for(timeout=ACTION_TIMEOUT_MS)
+    # The count of videos arrives 250 ms after the dialog opens (the preview call is debounced) and
+    # enables Analyze; a picture taken before it shows a skeleton and a disabled button.
+    expect(page.get_by_test_id('analyse-start')).to_be_enabled(timeout=ACTION_TIMEOUT_MS)
     compare(assert_snapshot, page, f'analyse-with-{look["width"]}.png')
 
 
