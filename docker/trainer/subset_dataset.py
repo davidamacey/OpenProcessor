@@ -113,6 +113,12 @@ def _read_export_id_map(export_dir: Path) -> dict[int, int]:
     return {int(k): int(v) for k, v in raw_map.items()}
 
 
+def export_registry_ids(export_dir: Path) -> list[int]:
+    """Every registry id of this export, ordered by its dense label id."""
+    export_id_map = _read_export_id_map(Path(export_dir))
+    return sorted(export_id_map, key=export_id_map.__getitem__)
+
+
 def _rewrite_label_file(
     src: Path,
     dst: Path,
@@ -194,7 +200,8 @@ def build_subset_view(
             own ``class_registry.json:export_id_map`` before matching against
             the label files, which already carry dense export ids.
         single_cls: When ``True``, all included classes collapse to a single
-            ``object`` class with ID ``0``; ``include_classes`` still controls
+            class with ID ``0``, named ``object`` (or the source class's own name
+            when only one is included); ``include_classes`` still controls
             which rows survive the filter.
         out_dir: Target dir for the rewritten labels + data.yaml.
 
@@ -238,7 +245,12 @@ def build_subset_view(
     # REGISTRY, not the export's dense id space).
     if single_cls:
         class_remap: dict[int, int] = dict.fromkeys(include_classes, 0)
-        new_names: dict[int, str] = {0: 'object'}
+        # One source class keeps its own name; several collapse into the generic one.
+        new_names: dict[int, str] = {
+            0: src_names.get(export_id_map[include_classes[0]], 'object')
+            if len(include_classes) == 1
+            else 'object'
+        }
     else:
         class_remap = {orig: i for i, orig in enumerate(include_classes)}
         new_names = {

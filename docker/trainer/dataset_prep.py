@@ -132,11 +132,14 @@ def prepare_dataset(spec: JobSpec) -> tuple[Path, set[int]]:
     tmp_root = spec.tmp_root
     tmp_root.mkdir(parents=True, exist_ok=True)
 
-    if spec.include_classes:
+    if spec.is_subset_run:
         print(f'[trainer] subset rewrite -> {spec.subset_dir}')
         subset_result = subset_mod.build_subset_view(
             export_dir=spec.dataset_export_dir,
-            include_classes=spec.include_classes,
+            # ``single_cls`` alone means every class of the export collapsed to one; the
+            # manifest keeps the submitted ``include_classes`` (None), only this call expands it.
+            include_classes=spec.include_classes
+            or subset_mod.export_registry_ids(spec.dataset_export_dir),
             single_cls=spec.single_cls,
             out_dir=spec.subset_dir,
         )
@@ -183,7 +186,7 @@ def _build_augmented_view(spec: JobSpec, data_yaml_path: Path, text_classes: set
     )
     # A subset run augments the *rewritten* tree (renumbered labels); a
     # whole-export run augments the export itself.
-    aug_in = spec.subset_dir if spec.include_classes else spec.dataset_export_dir
+    aug_in = spec.subset_dir if spec.is_subset_run else spec.dataset_export_dir
     if not (aug_in / 'images' / 'train').is_dir():
         aug_in = spec.dataset_export_dir
     aug_result = augment_mod.build_augmented_dataset(in_dir=aug_in, out_dir=aug_out, config=aug_cfg)
