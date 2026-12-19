@@ -303,6 +303,50 @@ def test_the_preflight_alone_passes_on_a_good_setup(rnd: Round) -> None:
     assert 'preflight: ok' in done.stdout
 
 
+VETH_RULE = 'scripts/test/host/99-openprocessor-veth-no-ipv6.rules'
+
+
+def test_the_preflight_refuses_a_browser_tier_without_the_veth_rule(
+    rnd: Round, tmp_path: Path
+) -> None:
+    rules = tmp_path / 'rules.d'
+    rules.mkdir()
+    done = rnd.run('--preflight', '--only', 'fe-live', ROUND_UDEV_RULES_DIR=str(rules))
+    assert done.returncode == 3, done.stdout + done.stderr
+    assert 'udev rule' in done.stderr
+    assert 'sudo install -m 0644 ' + VETH_RULE in done.stderr
+
+
+def test_the_preflight_refuses_a_veth_rule_that_differs_from_the_repo_file(
+    rnd: Round, tmp_path: Path
+) -> None:
+    rules = tmp_path / 'rules.d'
+    rules.mkdir()
+    (rules / Path(VETH_RULE).name).write_text('# stale\n')
+    done = rnd.run('--preflight', '--only', 'fe-passkeys', ROUND_UDEV_RULES_DIR=str(rules))
+    assert done.returncode == 3
+    assert 'udev rule' in done.stderr
+
+
+def test_the_preflight_accepts_a_browser_tier_with_the_veth_rule_installed(
+    rnd: Round, tmp_path: Path
+) -> None:
+    rules = tmp_path / 'rules.d'
+    rules.mkdir()
+    shutil.copy(REPO / VETH_RULE, rules)
+    done = rnd.run('--preflight', '--only', 'fe-live', ROUND_UDEV_RULES_DIR=str(rules))
+    assert 'udev rule' not in done.stderr, done.stderr
+
+
+def test_the_preflight_does_not_ask_for_the_veth_rule_without_a_browser_tier(
+    rnd: Round, tmp_path: Path
+) -> None:
+    rules = tmp_path / 'rules.d'
+    rules.mkdir()
+    done = rnd.run('--preflight', '--only', 'py-image', ROUND_UDEV_RULES_DIR=str(rules))
+    assert done.returncode == 0, done.stdout + done.stderr
+
+
 def test_the_preflight_names_a_missing_inputs_file(rnd: Round) -> None:
     rnd.inputs.unlink()
     done = rnd.run('--preflight', '--only', 'py-image')

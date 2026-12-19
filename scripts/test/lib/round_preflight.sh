@@ -364,6 +364,19 @@ pf_release() {
     timeout 60 gh release view v0.7.0 > /dev/null 2>&1 || pf_fail "the release v0.7.0 cannot be read with gh"
 }
 
+# Chromium fails every pending request (net::ERR_NETWORK_CHANGED) when a new host-side veth gets an IPv6 link-local
+# address, which happens whenever any container starts: the browser tiers that drive a live stack need the udev rule that
+# turns that address off. ROUND_UDEV_RULES_DIR moves the folder (the tests use it), it does not switch the check off.
+PF_BROWSER_LIVE_TIERS=(fe-live fe-live-writes fe-passkeys fe-ui-acceptance)
+PF_VETH_RULE=99-openprocessor-veth-no-ipv6.rules
+
+pf_veth_rule() {
+    pf_tier_selected_any "${PF_BROWSER_LIVE_TIERS[@]}" || return 0
+    local installed=${ROUND_UDEV_RULES_DIR:-/etc/udev/rules.d}/$PF_VETH_RULE
+    cmp -s "$ROOT/scripts/test/host/$PF_VETH_RULE" "$installed" && return 0
+    pf_fail "the udev rule $installed is missing or differs from scripts/test/host/$PF_VETH_RULE; without it every container start fails the browser tiers with ERR_NETWORK_CHANGED. Install: sudo install -m 0644 scripts/test/host/$PF_VETH_RULE /etc/udev/rules.d/ && sudo udevadm control --reload"
+}
+
 # The whole preflight; exit 3 when anything failed.
 preflight() {
     PREFLIGHT_FAILS=0
@@ -384,6 +397,7 @@ preflight() {
     pf_gpus
     pf_mac
     pf_release
+    pf_veth_rule
     if ((PREFLIGHT_FAILS > 0)); then
         printf 'preflight: %s check(s) failed\n' "$PREFLIGHT_FAILS" >&2
         return 3

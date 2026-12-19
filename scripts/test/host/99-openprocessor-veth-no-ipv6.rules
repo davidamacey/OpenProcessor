@@ -1,0 +1,17 @@
+# Host-side veth interfaces get no IPv6 address (udev rule for the machine that runs the live browser tiers of
+# scripts/test/round.sh).
+#
+# Why: every container Docker starts or stops adds or removes a host-side veth interface, which gets an IPv6 link-local
+# address. Chromium's netlink address tracker counts that as a network change and fails every pending request with
+# net::ERR_NETWORK_CHANGED, so the browser tiers (fe-live, fe-live-writes, fe-passkeys, fe-ui-acceptance) fail whenever
+# any container on the host starts or stops (round RR13: 101 veth link events in two minutes). Docker's own options
+# (--ipv6=false, endpoint sysctls) do not touch the host side of the pair.
+# Sources: https://github.com/dam-agents/dam/pull/5264, https://github.com/polandy/honeycomb/pull/434,
+# https://github.com/flexdinesh/servef/pull/49; syntax: udev(7) (RUN+= with %k, the kernel name of the device).
+#
+# Install:  sudo install -m 0644 scripts/test/host/99-openprocessor-veth-no-ipv6.rules /etc/udev/rules.d/ && sudo udevadm control --reload
+# Remove:   sudo rm /etc/udev/rules.d/99-openprocessor-veth-no-ipv6.rules && sudo udevadm control --reload
+#
+# Only host-side veth interfaces created after the install are affected. The containers' own interfaces keep their IPv6
+# settings (the Docker bridges here carry no IPv6). The round's preflight refuses the browser tiers without this file.
+ACTION=="add", SUBSYSTEM=="net", KERNEL=="veth*", RUN+="/usr/sbin/sysctl -q -w net.ipv6.conf.%k.disable_ipv6=1"
