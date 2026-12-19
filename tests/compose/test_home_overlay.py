@@ -341,7 +341,7 @@ def _covering(mounts: list[dict[str, Any]], old: dict[str, Any]) -> dict[str, An
 
 
 # The two stream workers mount different keys on one target in the base file; the combined container
-# gives each its own (plan section 3.4), so the target differs and each run script names its own.
+# mounts their folder (plan section 3.4), and each run script names its own file in it.
 SERVICE_KEY_TARGET = '/run/secrets/op_service_key'
 SERVICE_KEY_TARGETS = {
     'curation-detection-worker': '/run/secrets/op_service_keys/detection-worker',
@@ -355,8 +355,12 @@ def test_the_combined_api_mounts_everything_the_service_it_replaces_mounted(old_
     old, new = services[old_name], services['api']
     for mount in _mounts(old):
         if mount['target'] == SERVICE_KEY_TARGET:
-            key = next(m for m in _mounts(new) if m['target'] == SERVICE_KEY_TARGETS[old_name])
-            assert key['source'] == mount['source'], old_name
+            folder = SERVICE_KEY_TARGETS[old_name].rsplit('/', 1)[0]
+            key = next(m for m in _mounts(new) if m['target'] == folder)
+            assert (
+                f'{key["source"]}/{SERVICE_KEY_TARGETS[old_name].rsplit("/", 1)[1]}'
+                == mount['source']
+            )
             continue
         covering = _covering(_mounts(new), mount)
         assert covering is not None, f'{old_name} mounted {mount["target"]} and api does not'
@@ -366,11 +370,17 @@ def test_the_combined_api_mounts_everything_the_service_it_replaces_mounted(old_
     assert _devices(old) <= _devices(new), old_name
 
 
-def test_the_two_service_keys_have_two_targets() -> None:
+def test_the_service_keys_are_one_folder_mount_with_a_file_per_worker() -> None:
+    """A single-file bind mount pins the file the container started with; the key is written later by an atomic
+    rename, so only a folder mount shows it to a restarted member (RR11: curation-vlm crash-looped on an empty key;
+    https://github.com/moby/moby/issues/15793)."""
     mounts = _mounts(_home('core')['api'])
     assert SERVICE_KEY_TARGET not in {m['target'] for m in mounts}
-    targets = [m['target'] for m in mounts if 'service_keys' in m['source']]
-    assert sorted(targets) == sorted(SERVICE_KEY_TARGETS.values())
+    keys = [m for m in mounts if 'service_keys' in m['source']]
+    folders = {t.rsplit('/', 1)[0] for t in SERVICE_KEY_TARGETS.values()}
+    assert [m['target'] for m in keys] == sorted(folders)
+    assert keys[0]['source'].endswith('/secrets/service_keys')
+    assert keys[0].get('read_only')
 
 
 NOT_IN_THE_COMBINED_CONTAINER = (

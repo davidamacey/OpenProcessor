@@ -90,11 +90,16 @@ def test_the_combined_container_carries_the_mounts_of_the_front(api: dict[str, A
 
 
 def test_the_stream_workers_keys_are_where_their_run_scripts_look(api: dict[str, Any]) -> None:
-    targets = set(_mounts(api))
+    """Each key file is inside the one read-only folder mount of the keys (a folder, so a key written later by an
+    atomic rename is seen: tests/compose/test_home_overlay.py)."""
+    mounts = _mounts(api)
     for member in ('curation-detection', 'curation-vlm'):
         key_file = run_environment(member)['OP_SERVICE_KEY_FILE']
-        assert key_file in targets, member
-        assert _mounts(api)[key_file]['read_only'] is True
+        folder, name = key_file.rsplit('/', 1)
+        assert folder in mounts, member
+        assert mounts[folder]['read_only'] is True
+        assert mounts[folder]['source'].endswith('/secrets/service_keys'), member
+        assert name in ('detection-worker', 'vlm-worker'), member
 
 
 def test_the_container_check_is_the_one_the_plan_names(api: dict[str, Any]) -> None:

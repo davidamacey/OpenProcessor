@@ -106,8 +106,8 @@ SINGLE_SETTER_SAFE = {
     },
 }
 # The one target two replaced services mount from two sources: the two stream workers' API keys
-# (src/services/accounts/service_keys.py, SERVICE_KEY_FILE). The combined container mounts them on
-# two targets and each run script names its own (OP_SERVICE_KEY_FILE).
+# (src/services/accounts/service_keys.py, SERVICE_KEY_FILE). The combined container mounts their folder
+# and each run script names its own file in it (OP_SERVICE_KEY_FILE).
 CONFLICTING_MOUNT_TARGETS = {'/run/secrets/op_service_key'}
 
 
