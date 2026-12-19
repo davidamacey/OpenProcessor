@@ -50,6 +50,7 @@ class FakeConverter:
         (out_dir / 'model.json').write_text(
             json.dumps({'architecture': 'yolo26', 'name': name, 'version': version})
         )
+        (out_dir / 'source.pt').write_bytes(b'checkpoint')
 
 
 @pytest.fixture
@@ -101,7 +102,11 @@ async def test_a_native_promote_converts_places_loads_and_warms_on_the_engine(
     [call] = converter.calls
     assert (call['checkpoint'].name, call['name'], call['version']) == ('best.pt', NAME, 1)
     version_dir = repo / NAME / '1'
-    assert sorted(p.name for p in version_dir.iterdir()) == ['model.json', 'model.safetensors']
+    assert sorted(p.name for p in version_dir.iterdir()) == [
+        'model.json',
+        'model.safetensors',
+        'source.pt',
+    ]
     assert (repo / NAME / 'config.pbtxt').is_file()
     assert (repo / NAME / 'labels.txt').read_text().split() == ['pickup', 'sedan']
     # loaded on the engine, and warmed at batch 1 and the max batch with blank uint8 pixels

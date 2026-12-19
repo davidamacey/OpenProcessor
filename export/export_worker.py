@@ -5,8 +5,8 @@ with no database in it, so it runs (and is tested) on its own. ``POST /models/up
 ``POST /models/{name}/export`` start the job; the worker converts the weights with the native
 converter of the family (``weights.yolo``: verified FP32 safetensors plus ``model.json``, the
 numbers checked against PyTorch or ONNX Runtime on two public photos) and places the result in the
-model repository the frame engine serves (``src/services/models/native_export.py``). Nothing is
-built for a particular GPU: the engine reads the weights itself.
+model repository the frame engine serves (``src/services/models/native_export.py``), with the
+uploaded file kept beside it as the model's source (its TensorRT engine is built from it).
 """
 
 from __future__ import annotations
@@ -98,6 +98,9 @@ async def convert_source(
 ) -> Path | None:
     """Convert ``source`` into ``scratch``; the folder, or ``None`` when the job was cancelled.
 
+    The folder keeps ``source`` beside the converted pair (``model_folder.keep_source``): the model's
+    TensorRT engine is built from it (``export/trt/build_engines.py``).
+
     Raises:
         JobFailedError: ``model_refused``: the converter refused the model or its numbers differ.
         RuntimeError: the converter crashed, which says nothing about the model.
@@ -120,6 +123,7 @@ async def convert_source(
         common.require_loadable(built)
     except common.VerificationError as exc:
         raise JobFailedError(native_export.REFUSED, str(exc)) from exc
+    model_folder.keep_source(source, built)
     return built
 
 
