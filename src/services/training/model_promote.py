@@ -35,6 +35,7 @@ from src.core.logging import get_logger
 from src.domain.fused_detector_config import DEFAULT_MAX_BATCH, render_fused_config
 from src.domain.onnx_head import nms_free_head_problem
 from src.services.models import model_folder
+from src.services.models.model_repository import REPOSITORY_NAME_RE
 from src.services.training import model_registry
 from src.services.training.model_load import ModelLoadControl
 from src.services.training.promote_errors import (
@@ -188,8 +189,8 @@ class ModelPromoter(ModelLoadControl):
         Returns:
             :class:`PromoteResult` with the on-disk paths and load status.
         """
-        if not triton_name or not triton_name.replace('_', '').replace('-', '').isalnum():
-            msg = f'invalid triton_name {triton_name!r}: must be alphanumeric with optional _ or -'
+        if not REPOSITORY_NAME_RE.fullmatch(triton_name):
+            msg = f'invalid triton_name {triton_name!r}: must be lowercase letters and digits with optional _ or -'
             raise PromoteError(msg, status_code=400)
 
         if on_phase:

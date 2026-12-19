@@ -15,6 +15,7 @@ from src.config import get_curation_config
 from src.core.exceptions import RequestRejectedError
 from src.core.logging import get_logger
 from src.schemas.train_promote import PromoteRequest, PromoteResponse
+from src.services.models.model_repository import REPOSITORY_NAME_RE
 from src.services.training import job_manifest, jobs as train_jobs
 from src.services.training.promote_gate import (
     PROMOTE_GATE_MAP50_MIN,
@@ -221,6 +222,17 @@ async def prepare_promote(job_id: str, payload: PromoteRequest) -> PromotePlan:
     """Run every gate; raise ``RequestRejectedError`` for the first that refuses."""
     _check_triton_name(payload.triton_name)
     triton_name = f'{get_curation_config().model_prefix}{payload.triton_name}'
+    if not REPOSITORY_NAME_RE.fullmatch(triton_name):
+        raise RequestRejectedError(
+            status_code=422,
+            detail={
+                'code': 'triton_name_invalid',
+                'message': (
+                    f'triton_name {payload.triton_name!r}: use lowercase letters, digits, "_" or "-" '
+                    '(the model repository resolves no other name)'
+                ),
+            },
+        )
     job_status = await _read_promote_ready_status(job_id)
     gate_report, gate_failures = _evaluate_gate(job_status, force=payload.force)
     class_remap, class_id_to_name = await _resolve_class_names(job_id, job_status)

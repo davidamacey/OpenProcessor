@@ -9,8 +9,10 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from src.config.projects import PROJECT_SLUG_MAX_LEN, new_project_names
 from src.domain.suppression import SuppressionRefusedError, SuppressionSettings
 from src.services.models import suppression as service
+from src.services.models.model_repository import checked_model_name
 from tests._suppression_fake import NMS, TOPK, write_model
 
 
@@ -47,6 +49,30 @@ async def test_a_model_is_read_and_parsed_once_however_many_requests_ask(
     assert all(h == heads[0] for h in heads)
     assert heads[0].has_nms is True
     assert len(parses) == 1
+
+
+@pytest.mark.asyncio
+async def test_a_model_a_hyphenated_project_promoted_is_read(repo: Path) -> None:
+    """RR11: ``acc-r3__acc_acc_r3`` was refused by the export's slug rule and /detect answered 500."""
+    name = f'{new_project_names("acc-r3").model_prefix}acc_acc_r3'
+    write_model(repo, name, NMS)
+    assert (await service.head_of(name)).has_nms is True
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('name', ['../det', 'a/b', '', '.hidden', 'Det', 'x' * 129])
+async def test_a_name_no_model_can_have_is_not_found_not_a_crash(repo: Path, name: str) -> None:
+    with pytest.raises(service.ModelHeadError) as refused:
+        await service.head_of(name)
+    assert refused.value.code == 'model_not_found'
+
+
+def test_the_longest_promoted_name_is_a_repository_name() -> None:
+    """The promote's name (64 characters) under the longest project slug, with hyphens."""
+    slug = 'a' + '-b' * ((PROJECT_SLUG_MAX_LEN - 1) // 2)
+    assert len(slug) <= PROJECT_SLUG_MAX_LEN
+    name = f'{new_project_names(slug).model_prefix}my-model_' + 'x' * 55
+    assert checked_model_name(name) == name
 
 
 @pytest.mark.asyncio

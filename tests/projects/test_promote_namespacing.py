@@ -177,6 +177,28 @@ def test_requested_name_with_reserved_separator_is_rejected(
     assert resp.json()['detail']['code'] == 'triton_name_reserved_separator'
 
 
+@pytest.mark.parametrize('name', ['Detector', 'det.v1', 'dét'])
+def test_a_requested_name_no_repository_lookup_accepts_is_rejected_before_the_job(
+    tmp_path, monkeypatch, not_stale_registry, name: str
+) -> None:
+    """A promote may only make a name the repository resolves (``REPOSITORY_NAME_RE``): RR11's /detect could not
+    address a model whose served name the promote had accepted; a name refused there is refused here, at once."""
+    del not_stale_registry
+    no_database(monkeypatch)
+
+    from _curation_app import SCOPED, shared_curation_app
+    from fastapi.testclient import TestClient
+
+    from src.routers.curation.train import router as curation_train_router
+
+    app = shared_curation_app(curation_train_router)
+
+    with TestClient(app) as client:
+        resp = client.post(f'{SCOPED}/train/promote/nonexistent-job', json={'triton_name': name})
+    assert resp.status_code == 422
+    assert resp.json()['detail']['code'] == 'triton_name_invalid'
+
+
 @pytest.mark.asyncio
 async def test_project_owns_model_prefix_isolation() -> None:
     """A project only owns model names under its own prefix; default
