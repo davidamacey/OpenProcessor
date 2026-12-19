@@ -142,7 +142,9 @@ tier_fe_unit() {
 tier_fe_e2e() {
     CUR_DIR="$ROOT/frontend"
     fe_collect_ids fe-e2e 'not live and not writes and not ui_acceptance' e2e/stubbed e2e/audit
-    step e2e 7200 env "PYTEST_ADDOPTS=--junitxml=$OUT/$(tier_get fe-e2e junit)" xvfb-run -a npm run test:e2e
+    # A snapshot mismatch writes expected, actual and diff pictures to the plugin's failures path; it goes into the round
+    # folder so a red is read from there (the plugin documents the ini option `playwright_visual_snapshot_failures_path`).
+    step e2e 7200 env "PYTEST_ADDOPTS=--junitxml=$OUT/$(tier_get fe-e2e junit) -o playwright_visual_snapshot_failures_path=$OUT/fe-e2e.visual-failures" xvfb-run -a npm run test:e2e
 }
 
 # fe_collect_ids TIER EXPR PATH...: the ids a Playwright tier selects. The tiers are pytest runs of frontend/e2e (its own
