@@ -17,6 +17,7 @@ JSON object per line::
         ],
         'max_batch': 32,
         'opt_batch': 16,
+        'required': False,
     }
 
 A profile is a range of input shapes, ``min <= opt <= max`` on each axis (``[height, width]``); a fixed shape is the
@@ -27,9 +28,12 @@ line it finds the engine of ``<models>/<model>/<version>/trt/<key>/`` that may s
 (``engine_key.verdict``: same weights, same TensorRT build, same card, same precision, profiles that cover the
 shapes) and builds the engine only when there is none (or ``--rebuild``):
 
-1. the pinned checkpoint of the model's recipe (``model_sources.py``), whose SHA-256 must be the one
-   ``model.json`` records, is exported to ONNX and cut at the network's end (``sources/<family>.py``), and the cut
-   graph is proved to carry ``model.safetensors``' weights;
+1. the source checkpoint, whose SHA-256 must be the one ``model.json`` records, is exported to ONNX and cut at the
+   network's end (``sources/<family>.py``), and the cut graph is proved to carry ``model.safetensors``' weights. A
+   product model's source is the pinned checkpoint of its recipe (``model_sources.py``); a model a person made on
+   this install (a promote, an upload, the 0.8.0 upgrade of a 0.7.0 one) keeps its own beside its weights
+   (``<version>/source.pt`` or ``source.onnx``, ``src/services/models/model_folder.py``), so it is built by the
+   same steps, into the same engine record, on the same card;
 2. FP16: ModelOpt AutoCast bakes the mixed precision into the graph on the calibration photos
    (``keep_io_types``, nodes whose values exceed ``data_max`` stay FP32); FP32: the graph as it is (TensorRT runs
    FP32 layers on TF32 tensor cores unless ``--strict-fp32`` clears the flag, which only the parity tier uses);
@@ -37,6 +41,13 @@ shapes) and builds the engine only when there is none (or ``--rebuild``):
    range (batch ``1`` to ``max_batch``), a persistent timing cache per compute capability and TensorRT version;
 4. ``engine.plan`` and ``engine.json`` are written into a scratch folder and moved to ``trt/<key>/`` in one
    rename, so a reader sees a whole engine or none.
+
+``required`` is true when the settings name ``tensorrt`` for the family (the engine refuses the model without the
+engine). An engine that fails is a ``failed`` line with the model, the precision and the reason, and the next engine
+is still built. The run fails (exit 1) when a product model's engine failed, or an engine a person's model requires;
+a person's model whose engine ``auto`` only prefers stays served on ``rust``, so its ``failed`` line does not fail the
+run (the installer shows it as a warning). A person's model whose source is gone fails with the reason and what
+makes it again (promote the run again, upload it again).
 
 ``--check`` only reports. ``--prune`` removes what is not current afterwards: scratch folders, engines of other
 weights or another TensorRT build, older duplicates; engines of another card are kept (two cards on one host live
@@ -83,6 +94,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # export/: weights
 
 from weights import common
 
+from src.services.models import model_folder
 from src.utils.atomic_write import atomic_write_bytes
 from trt import engine_key as ek, uint8_input
 from trt.backend import Backend, BuildError, Built, Profile, TensorRtBackend, select_gpu
@@ -149,6 +161,7 @@ class Needed:
     profiles: tuple[ek.ShapeRange, ...]
     max_batch: int
     opt_batch: int
+    required: bool = False
 
     @property
     def opt_shapes(self) -> tuple[tuple[int, int], ...]:
@@ -175,6 +188,8 @@ class Needed:
                 raise BuildError(f'missing field {key}')
         text = {k: _string(raw, k) for k in ('model', 'family', 'precision')}
         whole = {k: _whole(raw[k], k) for k in ('version', 'max_batch', 'opt_batch')}
+        if type(raw['required']) is not bool:
+            raise BuildError('wrong type at required')
         profiles = _parse_profiles(raw['profiles'])
         needed = cls(
             model=text['model'],
@@ -184,6 +199,7 @@ class Needed:
             profiles=profiles,
             max_batch=whole['max_batch'],
             opt_batch=whole['opt_batch'],
+            required=bool(raw['required']),
         )
         needed.validate()
         return needed
@@ -204,7 +220,16 @@ class Needed:
             raise BuildError('invalid value at profiles')
 
 
-REQUEST_FIELDS = ('model', 'version', 'family', 'precision', 'profiles', 'max_batch', 'opt_batch')
+REQUEST_FIELDS = (
+    'model',
+    'version',
+    'family',
+    'precision',
+    'profiles',
+    'max_batch',
+    'opt_batch',
+    'required',
+)
 PROFILE_FIELDS = ('min', 'opt', 'max')
 MAX_MODEL_NAME = 128
 
@@ -354,34 +379,39 @@ def expected_for(needed: Needed, folder: Path, backend: Backend, ctx: Context) -
     )
 
 
-# The source URLs the converter records for a model a person made on this install (export/promote_tasks.py,
-# export/export_worker.py, export/convert_legacy.py): its checkpoint lives in a training run or came from an upload,
-# not in a recipe of model_sources.py, so this builder has no source to export it from.
-USER_MODEL_ORIGINS = ('training-run:', 'upload:', 'upgrade:')
+# How a model a person made on this install is made again, by the source URL its converter recorded
+# (export/promote_tasks.py, export/export_worker.py, export/convert_legacy.py).
+REMAKE = (
+    ('training-run:', 'promote the run again with "overwrite": true'),
+    ('upload:', 'upload its weights again (POST /models/upload)'),
+    ('upgrade:', 'upload its weights again (POST /models/upload) or promote its run again'),
+)
 
 
-def user_model_origin(model: str, folder: Path) -> str | None:
-    """The recorded source URL of ``model`` when it is a person's own model that no recipe names, else ``None``
-    (a model of the product's recipes, or one whose manifest cannot be read: the build then fails as before)."""
+def is_product_model(model: str) -> bool:
+    """A model of the product's recipes (``model_sources.py``), as against one a person made on this install."""
     import model_sources
 
-    if model_sources.recipe_of(model) is not None:
-        return None
-    try:
-        url = common.load_manifest(folder).source.url
-    except common.VerificationError:
-        return None
-    return url if url.startswith(USER_MODEL_ORIGINS) else None
+    return model_sources.recipe_of(model) is not None
 
 
-def source_checkpoint(model: str, source_dir: Path, source_sha256: str) -> Path:
-    """The pinned checkpoint of ``model``'s recipe in ``source_dir``; its SHA-256 must be ``model.json``'s."""
+def source_checkpoint(model: str, folder: Path, source_dir: Path, source_sha256: str) -> Path:
+    """The source checkpoint of ``model`` (version folder ``folder``); its SHA-256 must be ``model.json``'s.
+
+    A product model's is the pinned checkpoint of its recipe in ``source_dir``; a model a person made on this
+    install keeps its own in ``folder`` (``source.pt`` or ``source.onnx``).
+
+    Raises:
+        BuildError: The checkpoint is not there (with what puts it back), or it is not the file converted.
+    """
     import model_sources
 
     recipe = model_sources.recipe_of(model)
     if recipe is None:
-        raise BuildError(f'{model}: no recipe names its source')
-    if recipe.supplied:
+        found = [p for p in (model_folder.kept_source(folder),) if p is not None]
+        if not found:
+            raise BuildError(_no_kept_source(model, folder))
+    elif recipe.supplied:
         wanted = [source_dir / recipe.models[0] / n for n in recipe.supplied]
         found = [p for p in wanted if p.is_file()]
         if not found:
@@ -402,6 +432,24 @@ def source_checkpoint(model: str, source_dir: Path, source_sha256: str) -> Path:
             f'{found[0]}: SHA-256 {actual} is not the {source_sha256} that model.json was converted from'
         )
     return found[0]
+
+
+def _no_kept_source(model: str, folder: Path) -> str:
+    """Why a model no recipe names has no source, and what makes it again when a person made it."""
+    stem = folder / model_folder.SOURCE_STEM
+    missing = f'{model}: no recipe names its source, and no {stem}.pt or {stem}.onnx is kept beside its weights'
+    try:
+        url = common.load_manifest(folder).source.url
+    except common.VerificationError:
+        return missing
+    for origin, how in REMAKE:
+        if url.startswith(origin):
+            return (
+                f'{missing}: it was made on this install ({url}) before models kept their source, or the file '
+                f'was removed; {how} to give it one (the tensorrt executor refuses it until it has an engine, '
+                'auto serves it on rust)'
+            )
+    return missing
 
 
 # --------------------------------------------------------------------------------------- building
@@ -480,7 +528,7 @@ def build_one(
     except (common.VerificationError, OSError) as exc:
         raise BuildError(f'{needed.model}: the weights are not loadable: {exc}') from exc
     source = SOURCES[needed.family]
-    checkpoint = source_checkpoint(needed.model, ctx.source_dir, want.source_sha256)
+    checkpoint = source_checkpoint(needed.model, folder, ctx.source_dir, want.source_sha256)
     trt_dir = ctx.trt_dir(needed)
     trt_dir.mkdir(parents=True, exist_ok=True)
     work = Path(tempfile.mkdtemp(dir=trt_dir, prefix=scratch_prefix()))
@@ -793,18 +841,6 @@ def run(
         trt_dir = ctx.trt_dir(item)
         line = {'model': item.model, 'precision': item.precision}
         folder = ctx.models_dir / item.model / str(item.version)
-        origin = user_model_origin(item.model, folder)
-        if origin is not None:
-            # RR11 install-trt: a model the acceptance run promoted failed the whole engines group ("no recipe
-            # names its source"), so a re-run, repair or upgrade of an install with a promoted model failed.
-            reason = (
-                f"{item.model} is a model made on this install ({origin}), not one of the product's recipes: "
-                'the installer builds no TensorRT engine for it; the auto executor runs it on rust, the '
-                'tensorrt executor refuses it until it has one'
-            )
-            logger.warning('%s %s: skipped: %s', item.model, item.precision, reason)
-            lines.append({**line, 'status': 'skipped', 'reason': reason})
-            continue
         try:
             want = expected_for(item, folder, backend, ctx)
             groups.setdefault(trt_dir, []).append(want)
@@ -826,9 +862,18 @@ def run(
             # raised a bare KeyError, which an exception list missed and which ended the whole run): the
             # line names the model, the precision and the exception type, and the run exits 1.
             reason = f'{type(exc).__name__}: {exc}'
-            logger.error('%s %s: %s', item.model, item.precision, reason)
+            fatal = item.required or is_product_model(item.model)
+            if not fatal:
+                reason += '; the auto executor serves this model on rust'
+            logger.log(
+                logging.ERROR if fatal else logging.WARNING,
+                '%s %s: %s',
+                item.model,
+                item.precision,
+                reason,
+            )
             lines.append({**line, 'status': 'failed', 'reason': reason})
-            whole = False
+            whole = whole and not fatal
     cache.close()
     if prune_after and not check_only:
         for trt_dir, wanted in groups.items():

@@ -47,6 +47,8 @@ class FakeConverter:
         out_dir.mkdir(parents=True)
         (out_dir / 'model.safetensors').write_bytes(WEIGHTS_BYTES)
         (out_dir / 'model.json').write_text('{"architecture": "yolo26"}')
+        # the real converter keeps the checkpoint beside the weights (model_folder.keep_source)
+        (out_dir / 'source.pt').write_bytes(b'FAKE-CHECKPOINT')
 
 
 CLASS_MAP = {0: 'pickup', 1: 'sedan'}

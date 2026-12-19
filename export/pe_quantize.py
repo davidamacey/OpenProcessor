@@ -256,7 +256,7 @@ def main(argv: list[str] | None = None) -> int:
     folder = args.models_dir / SOURCE_MODEL / '1'
     manifest = common.require_loadable(folder)
     checkpoint = build_engines.source_checkpoint(
-        SOURCE_MODEL, args.source_dir, manifest.source.sha256
+        SOURCE_MODEL, folder, args.source_dir, manifest.source.sha256
     )
     args.out.mkdir(parents=True, exist_ok=True)
     prepared = pe_source.prepare(folder, checkpoint, args.out / 'work', [(SIZE, SIZE)])

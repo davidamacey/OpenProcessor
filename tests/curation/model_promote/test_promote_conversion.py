@@ -49,6 +49,7 @@ async def test_promote_places_the_converted_model_with_a_fused_detector_config(
     assert sorted(p.name for p in (model_dir / '1').iterdir()) == [
         'model.json',
         'model.safetensors',
+        'source.pt',
     ]
     config = (model_dir / 'config.pbtxt').read_text()
     assert 'onnxruntime' not in config

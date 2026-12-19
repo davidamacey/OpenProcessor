@@ -192,6 +192,7 @@ def need(precision: str = 'fp16', **kw: Any) -> be.Needed:
         profiles=kw.get('profiles', (ek.ShapeRange.fixed((64, 64)), ek.ShapeRange.fixed((32, 64)))),
         max_batch=kw.get('max_batch', 8),
         opt_batch=kw.get('opt_batch', 4),
+        required=kw.get('required', False),
     )
 
 
@@ -207,6 +208,7 @@ def line_of(needed: be.Needed, **change: Any) -> str:
         ],
         'max_batch': needed.max_batch,
         'opt_batch': needed.opt_batch,
+        'required': needed.required,
     }
     return json.dumps({**body, **change})
 
@@ -571,46 +573,119 @@ def test_a_missing_checkpoint_and_an_unknown_recipe_are_refused(
     with pytest.raises(be.BuildError, match='not in'):
         be.build_one(need(), empty, FakeBackend())
     with pytest.raises(be.BuildError, match='no recipe'):
-        be.source_checkpoint('no_such_model', ctx.source_dir, 'a' * 64)
+        be.source_checkpoint('no_such_model', tmp_path / 'none', ctx.source_dir, 'a' * 64)
 
 
-def _copy_model(ctx: be.Context, name: str, url: str | None = None) -> be.Needed:
-    """The test model again under ``name``, its manifest naming the source ``url`` (as a promote records it)."""
+def _copy_model(
+    ctx: be.Context,
+    name: str,
+    url: str | None = None,
+    *,
+    keep: str | None = '.pt',
+    required: bool = False,
+) -> be.Needed:
+    """The test model again under ``name``, its manifest naming the source ``url`` (as a promote records it), with
+    its checkpoint kept beside the weights as ``source<keep>`` (none when ``keep`` is ``None``), as
+    ``model_folder.keep_source`` leaves a promoted or uploaded model."""
     folder = ctx.models_dir / name / '1'
     shutil.copytree(ctx.models_dir / MODEL / '1', folder)
     manifest = common.load_manifest(folder)
     source = manifest.source if url is None else manifest.source.model_copy(update={'url': url})
     common.store_manifest(folder, manifest.model_copy(update={'name': name, 'source': source}))
-    return dataclasses.replace(need('fp32'), model=name)
+    if keep is not None:
+        shutil.copy(ctx.source_dir / 'yolo26s.pt', folder / f'source{keep}')
+    return dataclasses.replace(need('fp32', required=required), model=name)
 
 
 @pytest.mark.parametrize('url', ['training-run:weights', 'upload:mine', 'upgrade:mine'])
-def test_a_model_made_on_the_install_is_skipped_and_the_others_still_build(
+def test_a_model_made_on_the_install_is_built_from_its_kept_checkpoint_like_a_product_model(
     ctx: be.Context, url: str
 ) -> None:
-    """RR11 install-trt: the model the acceptance run promoted (acc-r3__acc_acc_r3, source training-run:weights)
-    failed the engines group with "no recipe names its source", so the reinstall failed (rc 8)."""
+    """Owner decision 18 Dec: a promoted or uploaded model gets its engine through the product's own build. RR11
+    install-trt: the model the acceptance run promoted (acc-r3__acc_acc_r3) failed the engines group with "no
+    recipe names its source"; a stopgap then skipped such models, leaving them without an engine."""
+    (ctx.source_dir / 'yolo26s.pt').rename(
+        ctx.source_dir / 'moved.pt'
+    )  # the recipe's file plays no part
+    shutil.copy(ctx.source_dir / 'moved.pt', ctx.source_dir / 'yolo26s.pt')
     promoted = _copy_model(ctx, 'acc-r3__acc_acc_r3', url)
-    lines, whole = be.run([need('fp32'), promoted], ctx, FakeBackend())
+    (ctx.source_dir / 'yolo26s.pt').unlink()
+
+    lines, whole = be.run([promoted], ctx, FakeBackend())
+
     assert whole, lines
-    assert [line['status'] for line in lines] == ['built', 'skipped']
-    assert url in lines[1]['reason']
-    assert 'tensorrt executor refuses it' in lines[1]['reason']
-    assert not (ctx.models_dir / 'acc-r3__acc_acc_r3' / '1' / be.TRT_DIR).exists()
+    assert [line['status'] for line in lines] == ['built']
+    trt_dir = ctx.trt_dir(promoted)
+    [engine] = [p for p in trt_dir.iterdir() if not p.name.startswith('.')]
+    record = json.loads((engine / ek.ENGINE_JSON).read_text())
+    assert record['model'] == 'acc-r3__acc_acc_r3'
+    assert record['source_sha256'] == sha256_file(trt_dir.parent / 'source.pt')
+    ek.check_engine(engine, be.expected_for(promoted, trt_dir.parent, FakeBackend(), ctx))
 
 
-def test_a_product_model_no_recipe_names_still_fails(ctx: be.Context) -> None:
-    unknown = _copy_model(ctx, 'no_such_model')
-    lines, whole = be.run([unknown], ctx, FakeBackend())
+@pytest.mark.parametrize('suffix', ['.pt', '.onnx'])
+def test_the_kept_checkpoint_is_the_source_and_must_be_the_file_converted(
+    tmp_path: Path, suffix: str
+) -> None:
+    (tmp_path / f'source{suffix}').write_bytes(b'the users detector')
+    digest = sha256_file(tmp_path / f'source{suffix}')
+    assert (
+        be.source_checkpoint('mine', tmp_path, tmp_path / 'none', digest)
+        == tmp_path / f'source{suffix}'
+    )
+    with pytest.raises(be.BuildError, match='is not the'):
+        be.source_checkpoint('mine', tmp_path, tmp_path / 'none', 'b' * 64)
+
+
+@pytest.mark.parametrize(
+    ('url', 'how'),
+    [
+        ('training-run:weights', 'promote the run again'),
+        ('upload:mine', 'upload its weights again'),
+        ('upgrade:mine', 'upload its weights again'),
+    ],
+)
+def test_a_users_model_whose_source_is_gone_fails_naming_the_file_and_how_to_make_it_again(
+    ctx: be.Context, url: str, how: str
+) -> None:
+    gone = _copy_model(ctx, 'mine', url, keep=None, required=True)
+
+    lines, whole = be.run([need('fp32'), gone], ctx, FakeBackend())
+
+    assert not whole, 'the settings require the engine (tensorrt): the run fails'
+    assert [line['status'] for line in lines] == ['built', 'failed']
+    reason = lines[1]['reason']
+    assert str(ctx.models_dir / 'mine' / '1' / 'source') + '.pt' in reason
+    assert url in reason
+    assert how in reason
+    assert not any((ctx.models_dir / 'mine' / '1' / be.TRT_DIR).glob('[!.]*'))
+
+
+def test_a_users_engine_auto_only_prefers_fails_its_line_but_not_the_run(ctx: be.Context) -> None:
+    """Under ``auto`` the frame engine serves the model on rust without the engine: the failure is named (the
+    installer warns), and a re-run or repair of the install does not fail for it."""
+    gone = _copy_model(ctx, 'mine', 'upload:mine', keep=None, required=False)
+
+    lines, whole = be.run([gone], ctx, FakeBackend())
+
+    assert whole, lines
+    assert lines[0]['status'] == 'failed'
+    assert lines[0]['reason'].endswith('the auto executor serves this model on rust')
+
+
+def test_a_product_models_failure_fails_the_run_even_under_auto(ctx: be.Context) -> None:
+    backend = FakeBackend()
+    backend.fail = be.BuildError('the builder returned no plan')
+    lines, whole = be.run([need('fp32', required=False)], ctx, backend)
     assert not whole
     assert lines[0]['status'] == 'failed'
-    assert 'no recipe names its source' in lines[0]['reason']
+    assert 'serves this model on rust' not in lines[0]['reason']
 
 
 def test_a_supplied_models_missing_source_says_where_to_put_it(tmp_path: Path) -> None:
     # the plate detector is the project's own: no publisher, so "run the weights step" cannot fetch it
     with pytest.raises(be.BuildError) as refused:
-        be.source_checkpoint('plate_detector', tmp_path, 'a' * 64)
+        be.source_checkpoint('plate_detector', tmp_path / '1', tmp_path, 'a' * 64)
     text = str(refused.value)
     assert str(tmp_path / 'plate_detector' / 'plate_detector.pt') in text
     assert 'plate_detector.onnx' in text
@@ -624,9 +699,9 @@ def test_a_supplied_models_file_is_its_source_checkpoint(tmp_path: Path, name: s
     folder.mkdir()
     (folder / name).write_bytes(b'the users detector')
     digest = sha256_file(folder / name)
-    assert be.source_checkpoint('plate_detector', tmp_path, digest) == folder / name
+    assert be.source_checkpoint('plate_detector', tmp_path / '1', tmp_path, digest) == folder / name
     with pytest.raises(be.BuildError, match='is not the'):
-        be.source_checkpoint('plate_detector', tmp_path, 'b' * 64)
+        be.source_checkpoint('plate_detector', tmp_path / '1', tmp_path, 'b' * 64)
 
 
 def test_a_cut_graph_that_does_not_carry_the_weights_builds_no_engine(

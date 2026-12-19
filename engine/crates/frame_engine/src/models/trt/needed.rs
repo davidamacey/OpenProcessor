@@ -4,7 +4,7 @@
 //! One source of truth: the build never re-derives the families, shapes or batch sizes.
 //!
 //! A request line is the JSON object `{"model", "version", "family", "precision", "profiles",
-//! "max_batch", "opt_batch"}`, each profile `{"min": [h, w], "opt": [h, w], "max": [h, w]}` (a fixed
+//! "max_batch", "opt_batch", "required"}`, each profile `{"min": [h, w], "opt": [h, w], "max": [h, w]}` (a fixed
 //! shape is the range with the three equal; the OCR networks ask for one true range each, plan 29
 //! section 3.2), written as Python's `json.dumps` writes it (the accepted lines of
 //! `tests/golden/engines_needed_cases.json` are this writer's output, byte for byte). `auto`
@@ -13,7 +13,13 @@
 //! loaded model: no FP32 engine is kept to rerun a flagged image on). That holds
 //! for every family: the detectors (`OP_FRAME_ENGINE_YOLO_PRECISION`), the face networks
 //! (`..._FACES_PRECISION`), the image encoders (`..._ENCODER_PRECISION`) and the OCR networks
-//! with the plate reader (`..._OCR_PRECISION`).
+//! with the plate reader (`..._OCR_PRECISION`). `required` is true when the settings name `tensorrt`
+//! for the model's family: the engine then refuses the model without the engine, where `auto` serves
+//! it on `rust` (the build treats a failed engine of a person's model by that flag).
+//!
+//! The running engine answers the lines of one model at `GET /engines/needed?model=<name>` on its
+//! metrics port ([`NeedsSource`]): a job that places a model (an upload, a promote) asks there and
+//! hands the lines to the same build.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -51,6 +57,9 @@ pub struct Needed {
     pub max_batch: usize,
     /// The batch the tactics are tuned for: the largest preferred size, else the largest.
     pub opt_batch: usize,
+    /// The settings name `tensorrt` for the family: without this engine the model is refused (under
+    /// `auto` it is served on `rust`).
+    pub required: bool,
     /// `<repository>/<model>/<version>`.
     pub dir: PathBuf,
 }
@@ -73,14 +82,15 @@ impl Needed {
             })
             .collect();
         format!(
-            "{{\"model\": \"{}\", \"version\": {}, \"family\": \"{}\", \"precision\": \"{}\", \"profiles\": [{}], \"max_batch\": {}, \"opt_batch\": {}}}",
+            "{{\"model\": \"{}\", \"version\": {}, \"family\": \"{}\", \"precision\": \"{}\", \"profiles\": [{}], \"max_batch\": {}, \"opt_batch\": {}, \"required\": {}}}",
             self.model,
             self.version,
             self.family.name(),
             precision_name(self.precision),
             profiles.join(", "),
             self.max_batch,
-            self.opt_batch
+            self.opt_batch,
+            self.required
         )
     }
 }
@@ -201,6 +211,7 @@ pub fn needed_for(
     else {
         return Ok(Vec::new());
     };
+    let required = choice == ExecutorChoice::TensorRt;
     let max_batch = batcher.max_batch as usize;
     let opt_batch = batcher
         .preferred_batch_sizes
@@ -219,6 +230,7 @@ pub fn needed_for(
             profiles: profiles.clone(),
             max_batch,
             opt_batch,
+            required,
             dir: version_dir.clone(),
         })
         .collect())
@@ -276,10 +288,16 @@ fn unsupplied(root: &Path, name: &str) -> Option<String> {
     ))
 }
 
-/// Whether the repository at `root` holds a version of `name`: the seed puts the `config.pbtxt` of
+/// Whether the repository at `root` holds the weights of `name`: the seed puts the `config.pbtxt` of
 /// every model there, and an install adds the version folder of the models whose weights it installed.
+/// A newest version with no `model.json` holds no weights the engine reads: a detector uploaded or
+/// promoted in 0.7.0 keeps only its old engine file there until the upgrade converts it again
+/// (`export/convert_legacy.py`), which then builds its engines.
 fn installed(root: &Path, name: &str) -> bool {
-    !versions(&root.join(name)).is_empty()
+    let dir = root.join(name);
+    versions(&dir)
+        .last()
+        .is_some_and(|v| dir.join(v.to_string()).join("model.json").is_file())
 }
 
 /// Every engine the models of `root` need under `settings`: the models of the start list
@@ -315,6 +333,62 @@ pub fn needed(root: &Path, settings: &NativeSettings, all: bool) -> Result<Needs
         out.engines.extend(needed_for(root, name, settings)?);
     }
     Ok(out)
+}
+
+/// The path of the running engine's answer to `engines needed` for one model.
+pub const NEEDED_PATH: &str = "/engines/needed";
+
+/// The repository and the settings the running engine answers [`NEEDED_PATH`] from: the lines
+/// `engines needed --all` prints for one model, so a job that places a model builds the engines the
+/// engine will ask for, from the same settings it loads the model with.
+#[derive(Debug, Clone)]
+pub struct NeedsSource {
+    /// The model repository.
+    pub root: PathBuf,
+    /// The engine's settings.
+    pub settings: NativeSettings,
+}
+
+/// An answer of [`NeedsSource::answer`]: the HTTP status and the body.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Answer {
+    /// 200, 400 (no or a bad model name), 404 (no such model) or 500 (its files cannot be read).
+    pub status: u16,
+    /// The request lines (one per line, none when no engine is needed), or the sentence of a refusal.
+    pub body: String,
+}
+
+impl NeedsSource {
+    /// The answer to the query string `query` (`model=<name>`; a model name needs no escaping).
+    #[must_use]
+    pub fn answer(&self, query: Option<&str>) -> Answer {
+        let refuse = |status, body: String| Answer { status, body };
+        let name = query
+            .into_iter()
+            .flat_map(|q| q.split('&'))
+            .find_map(|pair| pair.strip_prefix("model="));
+        let Some(name) = name.filter(|n| crate::models::config::valid_name(n)) else {
+            return refuse(
+                400,
+                "ask for one model: ?model=<repository name>".to_owned(),
+            );
+        };
+        if !self.root.join(name).join("config.pbtxt").is_file() {
+            return refuse(404, format!("{name}: no such model in the repository"));
+        }
+        let wanted = if self.settings.executor.may_use_tensorrt() && installed(&self.root, name) {
+            needed_for(&self.root, name, &self.settings)
+        } else {
+            Ok(Vec::new())
+        };
+        match wanted {
+            Ok(engines) => Answer {
+                status: 200,
+                body: engines.iter().map(|n| n.line() + "\n").collect(),
+            },
+            Err(why) => refuse(500, why),
+        }
+    }
 }
 
 /// The library of `settings` and card 0 of this process (as `CUDA_VISIBLE_DEVICES` numbers it),

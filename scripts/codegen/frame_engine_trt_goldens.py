@@ -611,10 +611,13 @@ def needed_document() -> dict[str, Any]:
         'profiles': fixed((640, 640), (384, 640), (640, 384)),
         'max_batch': 32,
         'opt_batch': 16,
+        'required': False,
     }
     rec_range = ek.ShapeRange(min=(48, 16), opt=(48, 320), max=(48, 2048))
     texts: dict[str, str] = {
         'accepted': json.dumps(good),
+        # the family set to `tensorrt`: the engine refuses the model without this engine
+        'accepted_required': json.dumps({**good, 'required': True}),
         'accepted_fp32_one_shape': json.dumps(
             {**good, 'precision': 'fp32', 'profiles': fixed((640, 640))}
         ),
@@ -689,6 +692,8 @@ def needed_document() -> dict[str, Any]:
         'the_old_shapes_field': json.dumps(
             {**{k: v for k, v in good.items() if k != 'profiles'}, 'shapes': [[640, 640]]}
         ),
+        'required_is_a_string': json.dumps({**good, 'required': 'true'}),
+        'required_is_a_number': json.dumps({**good, 'required': 1}),
         'version_is_a_float': json.dumps({**good, 'version': 1.0}),
         'version_is_a_string': json.dumps({**good, 'version': '1'}),
         'version_is_a_bool': json.dumps({**good, 'version': True}),
