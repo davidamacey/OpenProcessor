@@ -53,8 +53,10 @@ weights_dir() {
 
 # The settings plan 25 moved out of .env or keeps there, one of each kind, as a person of 0.7.0 set them: names the
 # upgrade imports into the app (a server setting, a sign-in setting, a project feature), a secret that becomes a file
-# under secrets/, and a setting that stays in .env after the rewrite.
-UP_MOVED_ENV=(OP_SMTP_HOST=smtp.acceptance.test OP_PASSWORD_MIN_LENGTH=12 OP_SCORES_ENABLED=true)
+# under secrets/, and a setting that stays in .env after the rewrite. Every set is one 0.7.0 itself starts with: its
+# mail account is the host with its sender, because 0.7.0 refused a host without OP_SMTP_FROM before the app served
+# (v0.7.0 src/config/smtp.py SmtpSettings.from_env, called by src/app/factory.py create_app).
+UP_MOVED_ENV=(OP_SMTP_HOST=smtp.acceptance.test OP_SMTP_FROM=photos@acceptance.test OP_PASSWORD_MIN_LENGTH=12 OP_SCORES_ENABLED=true)
 UP_SECRET_NAME=OP_VLM_API_KEY
 UP_SECRET_VALUE=acceptance-secret-value-never-printed
 UP_KEPT_ENV=OP_STOP_GRACE_JOBS=75
@@ -408,7 +410,9 @@ carry_settings() {
     expect 200
     [[ "$(jqb '.email.host')" == "${UP_MOVED_ENV[0]#*=}" ]] \
         || fail "OP_SMTP_HOST was not imported: GET ${API_PREFIX}/admin/settings has email.host '$(jqb '.email.host')'"
-    [[ "$(jqb '.sign_in.password_min_length')" == "${UP_MOVED_ENV[1]#*=}" ]] \
+    [[ "$(jqb '.email.sender')" == "${UP_MOVED_ENV[1]#*=}" ]] \
+        || fail "OP_SMTP_FROM was not imported: GET ${API_PREFIX}/admin/settings has email.sender '$(jqb '.email.sender')'"
+    [[ "$(jqb '.sign_in.password_min_length')" == "${UP_MOVED_ENV[2]#*=}" ]] \
         || fail "OP_PASSWORD_MIN_LENGTH was not imported: sign_in.password_min_length is '$(jqb '.sign_in.password_min_length')'"
     api GET "${lib_api}/settings/features"
     expect 200
