@@ -28,6 +28,9 @@ pytestmark = pytest.mark.writes
 
 SAMPLE_IMAGE = Path(__file__).resolve().parents[3] / 'test_images' / 'coco' / '000000001584.jpg'
 POLL_TIMEOUT_S = 90.0
+# The API's bound on one ingest call to the frame engine (`src/clients/frame_engine.py` DEADLINE_SECONDS): the first
+# upload of a fresh install loads its models on demand (RR13: the PE crop encoder took 29 s), past Playwright's 30 s.
+UPLOAD_TIMEOUT_S = 120.0
 POLL_STEP_S = 0.5
 # Several drains of 60 s: a busy host can need the delete asked again after a drain that timed out.
 DELETE_TIMEOUT_S = 300.0
@@ -141,6 +144,7 @@ def ingested_crop_id(
             },
             'source': 'e2e-writes',
         },
+        timeout=UPLOAD_TIMEOUT_S * 1000,
     )
     assert upload.status == 200, upload.text()
     assert upload.json()['summary']['failed'] == 0, upload.json()
