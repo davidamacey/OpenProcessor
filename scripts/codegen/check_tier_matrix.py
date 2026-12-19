@@ -73,7 +73,7 @@ MODIFIERS: Final = {
     'live': 'the e2e live suite: its tiers override the addopts expression that excludes it',
 }
 _NEEDS = re.compile(
-    r'^(?:images|mac|archive:[\w-]+|engines:\d+|harness:[\w-]+|install:[\w-]+|owner-key:[\w-]+|gpu:\d+|input:[A-Z][A-Z0-9_]*)$'
+    r'^(?:images|mac|feature:[\w-]+|archive:[\w-]+|engines:\d+|harness:[\w-]+|install:[\w-]+|owner-key:[\w-]+|gpu:\d+|input:[A-Z][A-Z0-9_]*)$'
 )
 _PYTEST_KINDS: Final = {'pytest'}
 # Which tier kinds may run the tests of a file kind.

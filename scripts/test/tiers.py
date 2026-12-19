@@ -12,6 +12,11 @@ in `pyproject.toml`, so no runner copies that expression.
     tiers.py list [--round] [--kind KIND]      tier names, one per line
     tiers.py get NAME FIELD                    one field (lists are one item per line)
     tiers.py marker NAME                       the pytest `-m` expression of a pytest tier
+    tiers.py excluded NAME [--root DIR]        why the tier is excluded from this release ('' when it is not)
+
+A `feature:<name>` entry of `needs` ties a tier to a product flag (FEATURES below), read from the code
+itself so no second constant exists: while the flag is False the tier is an accepted, named exclusion
+(NOT RUN in the round with the reason, listed as EXCLUDED in the verdict), never a pass or a silent skip.
 
 Library use: `load(path)` returns `Tier` objects, `marker_expression(tier)` resolves `select`.
 """
@@ -19,6 +24,7 @@ Library use: `load(path)` returns `Tier` objects, `marker_expression(tier)` reso
 from __future__ import annotations
 
 import argparse
+import ast
 import sys
 import tomllib
 from dataclasses import dataclass, field
@@ -31,6 +37,13 @@ DEFAULT_TIERS: Final = ROOT / 'scripts' / 'test' / 'tiers.toml'
 KINDS: Final = frozenset(
     {'pytest', 'nextest', 'ctest', 'vitest', 'playwright', 'xcode', 'gradle', 'script'}
 )
+FEATURES: Final = {
+    'outbound-covers': (
+        'src/domain/redaction.py',
+        'OUTBOUND_COVERS_ENABLED',
+        'outbound covers are off in this release (src/domain/redaction.py OUTBOUND_COVERS_ENABLED)',
+    ),
+}
 REQUIRED: Final = ('name', 'kind', 'select', 'round', 'ci', 'junit')
 
 
@@ -125,6 +138,37 @@ def marker_expression(tier: Tier, pyproject: Path = ROOT / 'pyproject.toml') -> 
     return pyproject_marker_expression(pyproject) if tier.select == 'pyproject' else tier.select
 
 
+def feature_flag(name: str, root: Path = ROOT) -> bool:
+    """The value of a feature's constant, read from its module's source (never imported)."""
+    if name not in FEATURES:
+        raise TiersError(f'unknown feature {name!r}; known: {sorted(FEATURES)}')
+    rel, constant, _ = FEATURES[name]
+    try:
+        module = ast.parse((root / rel).read_text(encoding='utf-8'))
+    except (OSError, SyntaxError) as exc:
+        raise TiersError(f'feature {name}: cannot read {rel}: {exc}') from exc
+    for node in module.body:
+        if (
+            isinstance(node, ast.AnnAssign)
+            and isinstance(node.target, ast.Name)
+            and node.target.id == constant
+            and isinstance(node.value, ast.Constant)
+            and isinstance(node.value.value, bool)
+        ):
+            return node.value.value
+    raise TiersError(f'feature {name}: {rel} has no literal bool {constant}')
+
+
+def excluded_reason(tier: Tier, root: Path = ROOT) -> str:
+    """Why a tier is excluded (a `feature:` need whose flag is off), or '' when it applies."""
+    for need in tier.needs:
+        if need.startswith('feature:'):
+            name = need.removeprefix('feature:')
+            if not feature_flag(name, root):
+                return FEATURES[name][2]
+    return ''
+
+
 def _find(tiers: list[Tier], name: str) -> Tier:
     for tier in tiers:
         if tier.name == name:
@@ -147,6 +191,9 @@ def main(argv: list[str] | None = None) -> int:
     getting.add_argument('field')
     marker = sub.add_parser('marker')
     marker.add_argument('name')
+    excluded = sub.add_parser('excluded')
+    excluded.add_argument('name')
+    excluded.add_argument('--root', type=Path, default=ROOT)
     args = parser.parse_args(argv)
     try:
         tiers = load(args.tiers)
@@ -161,6 +208,8 @@ def main(argv: list[str] | None = None) -> int:
                 raise TiersError(f'no field {args.field}')
             for item in value if isinstance(value, tuple) else [value]:
                 sys.stdout.write(f'{item}\n')
+        elif args.command == 'excluded':
+            sys.stdout.write(excluded_reason(_find(tiers, args.name), args.root) + '\n')
         else:
             sys.stdout.write(marker_expression(_find(tiers, args.name), args.pyproject) + '\n')
     except (OSError, TiersError, tomllib.TOMLDecodeError) as exc:
