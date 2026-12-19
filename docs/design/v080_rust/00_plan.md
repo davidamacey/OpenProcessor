@@ -292,7 +292,10 @@ dropped call is cancelled before dispatch, its outputs discarded after.
 - **One ledger**: NVML total minus other processes minus `OP_FRAME_ENGINE_VRAM_RESERVE_MIB`, covering the
   frame pool, nvJPEG lane buffers (capped at the measured knee, F3: 5.3 GB at 24 lanes for 26 MP today),
   weight store and arena; a load beyond budget is refused with a reason; the GPU tier asserts it against
-  NVML's per-process figure.
+  NVML's per-process figure. Every lease is also checked against the card's free memory (`cuMemGetInfo`,
+  the default pool trimmed first) with the arena leases of the load in progress and the reserve kept free,
+  and what a load holds beyond its leases (TensorRT contexts and graphs) is measured onto the ledger until
+  it unloads (RR12: the budget alone admitted a load the driver refused; `frame_engine/tests/trt_lease_device.rs`).
 - **Load**: safetensors mmap, pinned staging, skip resident tensors, warm-up. Exact cubins for our cards,
   so no JIT; cuBLASLt algorithms persisted per card and library version.
 - **Policy stays in Python**: preload list, on-demand, idle unload and the home GPU sequencer talk to the

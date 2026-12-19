@@ -1244,7 +1244,7 @@ class = "B"
 group = "Frame engine"
 kind = "tuning"
 default = "1024"
-summary = "Card memory the engine's ledger leaves unused, in MiB."
+summary = "Card memory the engine's ledger leaves out and keeps free at every load, in MiB."
 service = "engine"
 
 [[setting]]
@@ -3853,7 +3853,9 @@ network of the setting FP16, those two too, and refuses a card below 8.0. The te
 PE_PRECISION is auto (default), fp32 or tf32 for the linear layers of the PE image encoder on the rust
 executor: auto is TF32 tensor cores on compute capability 8.0 or newer and FP32 below; tf32 on an older card
 refuses the model. VRAM_RESERVE_MIB is card memory the engine's ledger leaves out (the CUDA context, library
-workspaces, what other processes on the card grow into). The frame pool (OP_FRAME_ENGINE_POOL_MIB) is leased
+workspaces, what other processes on the card grow into), and each lease of a load is granted only while the
+card's own free memory still holds it, the rest of that load and the reserve; a load that does not fit is refused
+with the figures (RESOURCE_EXHAUSTED), before the driver is asked. The frame pool (OP_FRAME_ENGINE_POOL_MIB) is leased
 from the same ledger, and a pool that does not fit the card refuses the start.
 """
 service = "engine"

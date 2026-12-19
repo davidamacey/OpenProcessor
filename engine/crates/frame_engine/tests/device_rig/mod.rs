@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
+use frame_engine::engine::native::{Native, NativeConfig, Probes};
 use frame_engine::metrics::Metrics;
 use frame_engine::models::config::{NativeSettings, PrecisionChoice, RowsPrecisions};
 use frame_engine::models::device::CudaSessions;
@@ -23,8 +24,8 @@ use gpu_frame::{Context, DeviceBuf, DeviceCap, FramePool, Stream};
 use gpu_nn::kernels::{NnRuntime, Options};
 use gpu_nn::net::fp16::Precision;
 use gpu_runtime::{
-    CudaDevice, DeviceBackend, DeviceSelection, EvictingGovernor, LoadContext, ModelId, NoSink,
-    PinnedPool, VramBudget, WeightStore,
+    CudaDevice, DeviceBackend, DeviceSelection, EvictingGovernor, GpuError, LoadContext,
+    MemoryProbe, ModelId, NoSink, PinnedPool, VramBudget, VramProbe, WeightStore,
 };
 
 pub const MAX_PHOTOS: usize = 64;
@@ -130,7 +131,7 @@ pub fn rig() -> Rig {
     let dev = Arc::new(
         CudaDevice::open_on(&selected, runtime.gpu().context().clone()).expect("the card"),
     );
-    let (_, total) = dev.mem_info().expect("the card's memory");
+    let (_, total) = DeviceBackend::mem_info(&*dev).expect("the card's memory");
     let governor = Arc::new(
         EvictingGovernor::new(
             VramBudget {
@@ -261,4 +262,61 @@ pub fn place_at(
         channels: on.tails.channels(),
         lease: on.lease,
     }
+}
+
+/// What the frame pool holds is not read back in these tests: the declared lease is the figure.
+struct Declared;
+
+impl MemoryProbe for Declared {
+    fn bytes(&self) -> Result<u64, GpuError> {
+        Ok(0)
+    }
+}
+
+/// The engine's start on card 0 with every family on `tensorrt` (what `engine::gpu_native::open`
+/// does, without the settings), its ledger reading the card's free memory through `vram` (the card
+/// itself when `None`). Returns the engine and the card.
+pub fn native_on_tensorrt(
+    cfg: &NativeConfig,
+    vram: Option<Arc<dyn VramProbe>>,
+) -> Result<(Native<CudaDevice>, Arc<CudaDevice>), String> {
+    let metrics = Metrics::new();
+    let selected = DeviceSelection::new(0)
+        .resolve_system()
+        .map_err(|e| e.to_string())?;
+    let runtime = Arc::new(NnRuntime::open(0, Options::default()).map_err(|e| e.to_string())?);
+    let dev = Arc::new(
+        CudaDevice::open_on(&selected, runtime.gpu().context().clone())
+            .map_err(|e| e.to_string())?,
+    );
+    let capability = runtime.gpu().compute_capability();
+    let rust = Arc::new(CudaSessions::new(
+        Arc::clone(&runtime),
+        Precision::Fp32,
+        metrics.models.clone(),
+    ));
+    let lib_dir = gpu_parity::inputs::optional("OP_TRT_LIB_DIR")
+        .unwrap_or_else(|| "/opt/nvidia/lib".to_owned());
+    let trt = Arc::new(TrtSessions::open(
+        (Path::new(&lib_dir), true),
+        (
+            (capability.major, capability.minor),
+            &selected.card().name.clone(),
+        ),
+        Arc::clone(&rust),
+        metrics.models.clone(),
+    ));
+    let sessions: Arc<dyn Sessions<CudaDevice>> = Arc::new(ExecutorSessions::new(
+        rust,
+        Arc::new(trt),
+        on_tensorrt(),
+        metrics.models.clone(),
+    ));
+    let probes = Probes {
+        vram: vram.unwrap_or_else(|| dev.clone()),
+        pool: Arc::new(Declared),
+    };
+    let native = Native::start(Arc::clone(&dev), probes, cfg, sessions, &metrics.models)
+        .map_err(|e| e.to_string())?;
+    Ok((native, dev))
 }

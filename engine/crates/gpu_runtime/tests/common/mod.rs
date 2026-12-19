@@ -20,6 +20,9 @@ pub const MIB: u64 = 1 << 20;
 /// A fake card and everything the runtime builds on it.
 pub struct Stack {
     pub dev: Arc<FakeDevice>,
+    /// What the governor reads as the card's free memory; a test moves it to stand for
+    /// allocations no lease names.
+    pub probe: Arc<FakeProbe>,
     pub gov: Arc<EvictingGovernor>,
     pub store: Arc<WeightStore<FakeDevice>>,
     pub registry: ModelRegistry<FakeDevice>,
@@ -33,7 +36,7 @@ pub fn stack(budget_bytes: u64) -> Stack {
         reserved_external_bytes: 0,
     };
     let probe = Arc::new(FakeProbe::new(budget_bytes, budget_bytes));
-    let gov = Arc::new(EvictingGovernor::new(budget, probe).unwrap());
+    let gov = Arc::new(EvictingGovernor::new(budget, probe.clone()).unwrap());
     let staging = Arc::new(PinnedPool::new(Arc::clone(&dev), 64, 2).unwrap());
     let store = Arc::new(WeightStore::new(
         Arc::clone(&dev),
@@ -54,6 +57,7 @@ pub fn stack(budget_bytes: u64) -> Stack {
     );
     Stack {
         dev,
+        probe,
         gov,
         store,
         registry,

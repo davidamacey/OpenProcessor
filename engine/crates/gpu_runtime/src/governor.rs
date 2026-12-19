@@ -9,16 +9,30 @@
 //!
 //! [`EvictingGovernor`] sums leases against a budget that shrinks by whatever other processes hold
 //! beyond what the deployment declared (NVML, fed by [`crate::NvmlSampler`]); each lease is also
-//! checked against what the device reports free. A lease beyond the budget is **refused, never
-//! over-committed**, and the refusal says by how much. The governor never frees anything: unloading
-//! is the registry's, called by the policy that knows which model is idle.
+//! checked against what the device reports free (`cuMemGetInfo`, CUDA Driver API "Memory
+//! Management"). A lease beyond the budget is **refused, never over-committed**, and the refusal
+//! says by how much. The governor never frees anything: unloading is the registry's, called by the
+//! policy that knows which model is idle.
+//!
+//! The device check is what keeps the ledger truthful about memory no lease names: the CUDA
+//! context, the libraries' handles and grow-only pools (the nvJPEG lane buffers, the colour tables),
+//! the part of a lease that fills later (the frame pool up to its cap) and other processes. Those can
+//! outgrow the headroom the budget leaves out, and then the budget alone says yes to a load the card
+//! cannot hold (RR12: the driver refused a load with `CUDA_ERROR_OUT_OF_MEMORY` that the budget
+//! admitted). So a lease is granted only when the device's free memory holds it, the workspace
+//! leases of loads still in progress (leased before their allocations are made, so the device does
+//! not show them yet: [`EvictingGovernor::settle`]) and the headroom, which stays free on the card
+//! for what grows without a lease. Before the card is read, memory this process's pool keeps cached
+//! is given back ([`VramProbe::release_cached`]), and what a load was measured to hold beyond its
+//! leases goes on the books until the model unloads ([`EvictingGovernor::adopt`], called by the
+//! registry), so the budget counts TensorRT's execution contexts and graphs too.
 //!
 //! Leases follow Triton's rate limiter model (`docs/user_guide/rate_limiter.md`): a request names what
 //! it needs, is granted a lease or refused, and gives the lease back when done.
 
 mod external;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -110,6 +124,16 @@ pub trait VramProbe: Send + Sync {
     ///
     /// The driver or NVML call failed.
     fn mem_info(&self) -> Result<(u64, u64), GpuError>;
+
+    /// Give memory this process's allocators keep cached but no allocation holds back to the
+    /// device, so the free memory read next counts it as free. Nothing by default.
+    ///
+    /// # Errors
+    ///
+    /// The driver call failed.
+    fn release_cached(&self) -> Result<(), GpuError> {
+        Ok(())
+    }
 }
 
 /// Why a lease was refused.
@@ -132,10 +156,13 @@ pub enum VramError {
         /// The usable budget, after what other processes hold.
         usable: u64,
     },
-    /// The device has less free memory than the request, whatever the budget says.
+    /// The device's free memory cannot hold the request beside the leases still to be allocated
+    /// and the headroom, whatever the budget says: memory no lease names (the CUDA context,
+    /// library pools, other processes) holds more than the headroom.
     #[error(
-        "{model} {kind}: {requested} bytes requested but the device reports {free} free; \
-         another process holds more than was declared"
+        "{model} {kind}: {requested} bytes requested but the device reports {free} free, of which \
+         {pending} are leased to allocations still being made and {headroom} must stay free \
+         (memory no lease names: the CUDA context, library pools, other processes)"
     )]
     DeviceFull {
         /// The model asking.
@@ -146,6 +173,10 @@ pub enum VramError {
         requested: u64,
         /// Bytes the device reports free.
         free: u64,
+        /// Bytes of workspace leases whose loads are still in progress.
+        pending: u64,
+        /// Bytes that must stay free after the lease.
+        headroom: u64,
     },
     /// The device could not be asked.
     #[error("reading device memory: {0}")]
@@ -243,7 +274,9 @@ impl Lease {
 
 impl Drop for Lease {
     fn drop(&mut self) {
-        lock(&self.ledger).leases.remove(&self.id);
+        let mut ledger = lock(&self.ledger);
+        ledger.leases.remove(&self.id);
+        ledger.pending.remove(&self.id);
     }
 }
 
@@ -251,6 +284,8 @@ impl Drop for Lease {
 struct Ledger {
     next_id: u64,
     leases: BTreeMap<u64, LeaseInfo>,
+    /// The workspace leases of loads still in progress: granted, their allocations not made yet.
+    pending: BTreeSet<u64>,
 }
 
 impl Ledger {
@@ -258,6 +293,14 @@ impl Ledger {
         self.leases
             .values()
             .filter(|e| keep(e))
+            .map(|e| e.bytes)
+            .fold(0, u64::saturating_add)
+    }
+
+    fn pending_bytes(&self) -> u64 {
+        self.pending
+            .iter()
+            .filter_map(|id| self.leases.get(id))
             .map(|e| e.bytes)
             .fold(0, u64::saturating_add)
     }
@@ -272,6 +315,7 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 /// The VRAM governor (module docs). Share it behind an `Arc`.
 pub struct EvictingGovernor {
     usable: u64,
+    headroom: u64,
     reserved_external: u64,
     external: AtomicU64,
     probe: Arc<dyn VramProbe>,
@@ -298,6 +342,7 @@ impl EvictingGovernor {
     pub fn new(budget: VramBudget, probe: Arc<dyn VramProbe>) -> Result<Self, VramError> {
         Ok(Self {
             usable: budget.usable_bytes()?,
+            headroom: budget.headroom_bytes,
             reserved_external: budget.reserved_external_bytes,
             external: AtomicU64::new(0),
             probe,
@@ -346,22 +391,81 @@ impl EvictingGovernor {
         lock(&self.caps).entry(model.clone()).or_default().clone()
     }
 
-    /// Lease memory for a model's weights.
+    /// Lease memory for a model's weights. The caller allocates them at once, so the device shows
+    /// them from the next lease on.
     ///
     /// # Errors
     ///
     /// [`VramError`]: the budget or the device cannot hold `bytes` more.
     pub fn lease_weights(&self, model: &ModelId, bytes: u64) -> Result<Lease, VramError> {
-        self.lease(model, LeaseKind::Weights, bytes)
+        self.lease(model, LeaseKind::Weights, bytes, false)
     }
 
-    /// Lease memory for a model's or the engine's workspace.
+    /// Lease memory for a model's or the engine's workspace, before its allocations are made: until
+    /// [`Self::settle`] names `model`, every later lease's device check counts these bytes as
+    /// taken.
     ///
     /// # Errors
     ///
     /// [`VramError`]: the budget or the device cannot hold `bytes` more.
     pub fn lease_workspace(&self, model: &ModelId, bytes: u64) -> Result<Lease, VramError> {
-        self.lease(model, LeaseKind::Workspace, bytes)
+        self.lease(model, LeaseKind::Workspace, bytes, true)
+    }
+
+    /// Device bytes in use now, by anyone: total less free, after memory this process keeps
+    /// cached is given back ([`VramProbe::release_cached`]).
+    ///
+    /// # Errors
+    ///
+    /// [`VramError::Probe`]: the device could not be asked.
+    pub fn device_used(&self) -> Result<u64, VramError> {
+        self.probe.release_cached()?;
+        let (free, total) = self.probe.mem_info()?;
+        Ok(total.saturating_sub(free))
+    }
+
+    /// Bytes leased to `model` now.
+    #[must_use]
+    pub fn leased_to(&self, model: &ModelId) -> u64 {
+        lock(&self.ledger).total(|e| &e.model == model)
+    }
+
+    /// Put on the books `bytes` a load of `model` was measured to hold outside its leases (the
+    /// device's growth over the load less what the load leased: TensorRT's execution contexts and the
+    /// CUDA graphs captured from them, a session's kernel runtime). The memory is already held, so
+    /// nothing is checked; the lease makes the budget say so until it is dropped with the model.
+    pub fn adopt(&self, model: &ModelId, bytes: u64) -> Lease {
+        let mut ledger = lock(&self.ledger);
+        self.grant(&mut ledger, model, LeaseKind::Workspace, bytes)
+    }
+
+    /// Records a lease on `ledger` (held locked by the caller) and hands it out.
+    fn grant(&self, ledger: &mut Ledger, model: &ModelId, kind: LeaseKind, bytes: u64) -> Lease {
+        let id = ledger.next_id;
+        ledger.next_id = ledger.next_id.wrapping_add(1);
+        ledger.leases.insert(
+            id,
+            LeaseInfo {
+                model: model.clone(),
+                kind,
+                bytes,
+            },
+        );
+        Lease {
+            ledger: Arc::clone(&self.ledger),
+            id,
+            bytes,
+        }
+    }
+
+    /// The load of `model` is over (ready or failed): its workspace allocations are made, so the
+    /// device's free memory shows them and the device check stops counting them a second time.
+    pub fn settle(&self, model: &ModelId) {
+        let mut ledger = lock(&self.ledger);
+        let Ledger {
+            leases, pending, ..
+        } = &mut *ledger;
+        pending.retain(|id| leases.get(id).is_some_and(|e| &e.model != model));
     }
 
     /// Lease `declared_bytes` for an allocator the engine does not own (the nvJPEG lane buffers,
@@ -377,7 +481,7 @@ impl EvictingGovernor {
         declared_bytes: u64,
         probe: Arc<dyn MemoryProbe>,
     ) -> Result<ExternalLease, VramError> {
-        let lease = self.lease(model, LeaseKind::Workspace, declared_bytes)?;
+        let lease = self.lease(model, LeaseKind::Workspace, declared_bytes, false)?;
         Ok(ExternalLease::new(
             model.clone(),
             lease,
@@ -387,7 +491,13 @@ impl EvictingGovernor {
         ))
     }
 
-    fn lease(&self, model: &ModelId, kind: LeaseKind, bytes: u64) -> Result<Lease, VramError> {
+    fn lease(
+        &self,
+        model: &ModelId,
+        kind: LeaseKind,
+        bytes: u64,
+        pending: bool,
+    ) -> Result<Lease, VramError> {
         // The lock is held across the probe so two leases cannot both pass the free check
         // for the same bytes.
         let mut ledger = lock(&self.ledger);
@@ -402,30 +512,24 @@ impl EvictingGovernor {
                 usable,
             });
         }
+        self.probe.release_cached()?;
         let (free, _total) = self.probe.mem_info()?;
-        if bytes > free {
+        let taken = ledger.pending_bytes();
+        if bytes.saturating_add(taken).saturating_add(self.headroom) > free {
             return Err(VramError::DeviceFull {
                 model: model.clone(),
                 kind,
                 requested: bytes,
                 free,
+                pending: taken,
+                headroom: self.headroom,
             });
         }
-        let id = ledger.next_id;
-        ledger.next_id = ledger.next_id.wrapping_add(1);
-        ledger.leases.insert(
-            id,
-            LeaseInfo {
-                model: model.clone(),
-                kind,
-                bytes,
-            },
-        );
-        Ok(Lease {
-            ledger: Arc::clone(&self.ledger),
-            id,
-            bytes,
-        })
+        let lease = self.grant(&mut ledger, model, kind, bytes);
+        if pending {
+            ledger.pending.insert(lease.id);
+        }
+        Ok(lease)
     }
 
     /// Budget, leases by kind, and what the device reports.

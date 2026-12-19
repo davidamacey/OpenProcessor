@@ -34,7 +34,7 @@ use gpu_sched::{
 };
 
 use crate::device::DeviceBackend;
-use crate::governor::{EvictingGovernor, ModelId};
+use crate::governor::{EvictingGovernor, Lease as VramLease, ModelId, VramError};
 use crate::model::{Job, LoadContext, LoadError, Model, ModelBuilder};
 use crate::residency::ModelStatus;
 use crate::runner::{ModelRunner, RunnerError, RunnerHandle, SubmitError};
@@ -151,6 +151,8 @@ impl Entry {
 struct Live {
     runner: Box<dyn ErasedRunner>,
     handle: Arc<dyn Any + Send + Sync>,
+    /// What the load was measured to hold on the card beyond its leases ([`EvictingGovernor::adopt`]).
+    unnamed: Option<VramLease>,
 }
 
 struct Shared<D: DeviceBackend> {
@@ -305,7 +307,13 @@ impl<D: DeviceBackend> ModelRegistry<D> {
                 .loading
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner);
-            self.start(id, builder, &cfg, core)
+            let before = self.0.gov.device_used();
+            let started = self.start(id, builder, &cfg, core);
+            // Ready or failed, the load's allocations are made (or handed back): the device's free
+            // memory shows them from here, so the governor stops counting its workspace leases
+            // a second time.
+            self.0.gov.settle(id);
+            started.map(|live| self.true_up(id, live, before))
         };
         match started {
             Ok(live) => {
@@ -336,6 +344,34 @@ impl<D: DeviceBackend> ModelRegistry<D> {
                 Err(source)
             }
         }
+    }
+
+    /// Put on the books what the load of `id` holds on the card beyond its leases: the device's
+    /// growth since `before` (loads take turns, so it is this load's, plus whatever else the card did
+    /// meanwhile, which errs on the side of refusing) less the model's leases. Without it the
+    /// execution contexts and graphs a load makes stay off the books, and the budget admits a load
+    /// the card cannot hold (RR12). A device that cannot be read leaves the books as they are; the
+    /// next lease's device check still reads the card.
+    fn true_up(&self, id: &ModelId, mut live: Live, before: Result<u64, VramError>) -> Live {
+        let gov = &self.0.gov;
+        match (before, gov.device_used()) {
+            (Ok(before), Ok(after)) => {
+                let unnamed = after
+                    .saturating_sub(before)
+                    .saturating_sub(gov.leased_to(id));
+                if unnamed > 0 {
+                    tracing::info!(
+                        model = %id, bytes = unnamed,
+                        "the load holds memory beyond its leases; it is on the ledger until the model unloads"
+                    );
+                    live.unnamed = Some(gov.adopt(id, unnamed));
+                }
+            }
+            (Err(e), _) | (_, Err(e)) => {
+                tracing::warn!(model = %id, "the card's memory could not be read around the load: {e}");
+            }
+        }
+        live
     }
 
     fn start<B: ModelBuilder<D>>(
@@ -383,6 +419,7 @@ impl<D: DeviceBackend> ModelRegistry<D> {
         Ok(Live {
             runner: Box::new(runner),
             handle,
+            unnamed: None,
         })
     }
 
@@ -461,10 +498,16 @@ impl<D: DeviceBackend> ModelRegistry<D> {
             .get_mut(id)
             .and_then(|e| e.live.take())
             .ok_or_else(|| RegistryError::Unknown(id.clone()))?;
-        let Live { runner, handle } = live;
+        let Live {
+            runner,
+            handle,
+            unnamed,
+        } = live;
         drop(handle);
         // The thread owns the model: it frees the weights when it exits.
         runner.shutdown(self.0.settings.shutdown_timeout)?;
+        // and with it what the load held beyond its leases
+        drop(unnamed);
         residency
             .finish_unload()
             .map_err(|source| RegistryError::State {

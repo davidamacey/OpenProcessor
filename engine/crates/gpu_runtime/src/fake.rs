@@ -18,20 +18,29 @@ use crate::{GpuError, MemoryProbe, ModelId, RuntimeEvents, VramProbe};
 /// A [`VramProbe`] whose free memory the test sets.
 #[derive(Debug)]
 pub struct FakeProbe {
-    free: u64,
+    free: AtomicU64,
     total: u64,
 }
 
 impl FakeProbe {
     /// A device of `total` bytes with `free` bytes free.
     pub fn new(free: u64, total: u64) -> Self {
-        Self { free, total }
+        Self {
+            free: AtomicU64::new(free),
+            total,
+        }
+    }
+
+    /// What the device reports free from now on: what allocations no lease names have taken.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn set_free(&self, free: u64) {
+        self.free.store(free, Ordering::Relaxed);
     }
 }
 
 impl VramProbe for FakeProbe {
     fn mem_info(&self) -> Result<(u64, u64), GpuError> {
-        Ok((self.free, self.total))
+        Ok((self.free.load(Ordering::Relaxed), self.total))
     }
 }
 

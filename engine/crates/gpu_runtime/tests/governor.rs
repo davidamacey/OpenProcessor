@@ -64,6 +64,91 @@ fn the_device_is_asked_even_when_the_books_say_yes() {
 }
 
 #[test]
+fn memory_no_lease_names_past_the_headroom_refuses_a_lease_the_budget_admits() {
+    // RR12: the books said 1.6 GB was left, but the CUDA context, the library pools and the execution
+    // contexts no lease named held more than the headroom, and the driver refused the load.
+    // Here a 100 MiB card holds 70 MiB nobody leased; the headroom is 10 MiB.
+    let gov = governor(100 * MIB, 10 * MIB, 0, 30 * MIB);
+    let model = ModelId::new("pe_crop_encoder");
+    let err = gov.lease_weights(&model, 25 * MIB).unwrap_err();
+    assert!(
+        matches!(
+            err,
+            VramError::DeviceFull { requested, free, pending: 0, headroom, .. }
+                if (requested, free, headroom) == (25 * MIB, 30 * MIB, 10 * MIB)
+        ),
+        "{err}"
+    );
+    assert!(err.to_string().contains("must stay free"), "{err}");
+    assert!(
+        gov.lease_weights(&model, 20 * MIB).is_ok(),
+        "what leaves the headroom free is granted"
+    );
+}
+
+#[test]
+fn a_loads_workspace_counts_against_the_device_until_the_load_settles() {
+    let probe = Arc::new(FakeProbe::new(100 * MIB, 200 * MIB));
+    let gov = EvictingGovernor::new(
+        VramBudget {
+            budget_bytes: 200 * MIB,
+            headroom_bytes: 0,
+            reserved_external_bytes: 0,
+        },
+        probe.clone(),
+    )
+    .unwrap();
+    let model = ModelId::new("pe_crop_encoder");
+    // the arena is leased before it is allocated: the device still reports 100 MiB free
+    let arena = gov.lease_workspace(&model, 60 * MIB).unwrap();
+    let err = gov.lease_weights(&model, 50 * MIB).unwrap_err();
+    assert!(
+        matches!(err, VramError::DeviceFull { pending, .. } if pending == 60 * MIB),
+        "{err}"
+    );
+    let weights = gov.lease_weights(&model, 40 * MIB).unwrap();
+    // weights are allocated as they are leased, the arena when the session opens; the load ends
+    probe.set_free(0);
+    gov.settle(&model);
+    drop((arena, weights));
+    probe.set_free(100 * MIB);
+    assert!(
+        gov.lease_weights(&ModelId::new("next"), 100 * MIB).is_ok(),
+        "nothing is pending once the leases are gone"
+    );
+}
+
+#[test]
+fn allocated_weights_and_settled_workspaces_are_not_counted_twice() {
+    let probe = Arc::new(FakeProbe::new(100 * MIB, 100 * MIB));
+    let gov = EvictingGovernor::new(
+        VramBudget {
+            budget_bytes: 100 * MIB,
+            headroom_bytes: 0,
+            reserved_external_bytes: 0,
+        },
+        probe.clone(),
+    )
+    .unwrap();
+    let (a, b) = (ModelId::new("a"), ModelId::new("b"));
+    let _w = gov.lease_weights(&a, 30 * MIB).unwrap();
+    probe.set_free(70 * MIB);
+    let _s = gov.lease_workspace(&a, 30 * MIB).unwrap();
+    probe.set_free(40 * MIB);
+    // another model's load does not settle this one
+    gov.settle(&b);
+    assert!(
+        gov.lease_weights(&b, 40 * MIB).is_err(),
+        "a's arena is still pending"
+    );
+    gov.settle(&a);
+    assert!(
+        gov.lease_weights(&b, 40 * MIB).is_ok(),
+        "only the device's own figure counts"
+    );
+}
+
+#[test]
 fn nvml_shrinks_the_budget_by_what_others_hold_beyond_the_reservation() {
     let gov = governor(100 * MIB, 0, 20 * MIB, 100 * MIB);
     assert_eq!(gov.effective_budget(), 80 * MIB);

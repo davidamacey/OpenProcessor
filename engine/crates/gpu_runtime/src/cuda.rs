@@ -178,6 +178,23 @@ impl VramProbe for CudaDevice {
     fn mem_info(&self) -> Result<(u64, u64), GpuError> {
         DeviceBackend::mem_info(self)
     }
+
+    /// `cuMemPoolTrimTo(pool, 0)` on the card's default memory pool, the one cudarc's
+    /// `cuMemAllocAsync` and `cuMemFreeAsync` go through: what an unloaded model freed stays reserved
+    /// by the pool until the next synchronisation (release threshold 0, CUDA Programming Guide
+    /// "Stream-Ordered Memory Allocator", "Physical Page Caching Behavior"), and `cuMemGetInfo`
+    /// counts it as used. Trimming gives it back to the driver, so the free memory read next is
+    /// what any allocation can have, a library's own `cuMemAlloc` included.
+    fn release_cached(&self) -> Result<(), GpuError> {
+        // SAFETY: `cu_device` is the device this context was created on, as
+        // `cuDeviceGetDefaultMemPool` asks; the pool it returns lives as long as the device, and
+        // trimming releases only memory no allocation holds.
+        unsafe {
+            let pool = result::device::get_default_mem_pool(self.context.cu_device())
+                .map_err(driver("cuDeviceGetDefaultMemPool"))?;
+            result::mem_pool::trim_to(pool, 0).map_err(driver("cuMemPoolTrimTo"))
+        }
+    }
 }
 
 impl DeviceBackend for CudaDevice {

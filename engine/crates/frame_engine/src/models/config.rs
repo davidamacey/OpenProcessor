@@ -177,7 +177,8 @@ pub struct NativeSettings {
     /// `<name>/<version>/model.safetensors` and `model.json` from. Absolute.
     pub model_dir: Option<PathBuf>,
     /// `OP_FRAME_ENGINE_VRAM_RESERVE_MIB`: card memory left out of the ledger, for the CUDA
-    /// context, the libraries' workspaces and what the other processes of the card grow into.
+    /// context, the libraries' workspaces and what the other processes of the card grow into; every
+    /// lease also keeps it free on the card itself (`gpu_runtime::EvictingGovernor`).
     pub vram_reserve_mib: u32,
     /// `OP_FRAME_ENGINE_PRELOAD`: the models loaded before the engine serves, in this order, as
     /// Triton's `--load-model` loads them in explicit mode. A model that is refused (unknown, no
