@@ -189,13 +189,6 @@ def _ref_vectors(client: Any, img: np.ndarray, landmarks: np.ndarray) -> np.ndar
     return v / np.linalg.norm(v, axis=1, keepdims=True)
 
 
-def _reference(client: Any, data: bytes) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
-    """Boxes, scores, landmarks and unit vectors of the reference path, best score first."""
-    img = _decode(data)
-    faces = scrfd.merge([_ref_candidates(client, img)], NMS, MAX_FACES)
-    return faces.boxes, faces.scores, faces.landmarks, _ref_vectors(client, img, faces.landmarks)
-
-
 def _engine_vectors(out: dict[str, Any]) -> np.ndarray:
     """One row per engine face, zeros for a face the engine did not embed."""
     ev = np.zeros((len(out[engine_out.FACE_BOXES]), 512), np.float32)
@@ -209,7 +202,15 @@ def _unmatched(
 ) -> list[str]:
     """The candidates scored ``SCORE_MIN + SCORE_ATOL`` or more that have no candidate on the
     other side within ``BOX_ATOL_PX`` and ``SCORE_ATOL``. Below that floor a candidate's twin may
-    fall under ``SCORE_MIN`` on the other side, so its absence proves nothing."""
+    fall under ``SCORE_MIN`` on the other side, so its absence proves nothing.
+
+    Measured in RR13: the 8 x 11 px face at x 980, y 288 of
+    ``12_Group_Group_12_Group_Group_12_179.jpg`` scores 0.500488 on the reference (OpenCV pixels)
+    and 0.499512 on the engine (nvJPEG and GPU bilinear pixels) under the ``rust`` executor, one
+    FP16 step (2**-11) on each side of ``SCORE_MIN``, and 0.500000 under ``tensorrt``; the two
+    boxes agree within 0.03 px. Over the 444 faces of the 40 photos that pair up at
+    ``score_min`` 0.3, the score gap is 0.00049 at the median, 0.0059 at the 99th percentile and
+    0.0115 at most, under either executor, inside ``SCORE_ATOL``."""
     out = []
     for b, s in zip(boxes, scores, strict=True):
         if s < SCORE_MIN + SCORE_ATOL:
@@ -228,26 +229,19 @@ def test_a_photo_without_a_face_answers_no_face(clients: tuple[Any, Any]) -> Non
 
 
 def test_faces_and_vectors_agree_with_the_reference(clients: tuple[Any, Any]) -> None:
-    """Every reference face has the engine face over it within ``BOX_ATOL_PX`` and the same
-    vector (cosine first percentile). Catches a colour swap, a normalisation off the reference, a
-    shifted letterbox or warp, a filter that is not the area average, and a dropped face."""
-    files = sorted(Path(_env('OP_TEST_FACE_IMAGES')).rglob('*.jpg'))[:N_IMAGES]
-    assert files, 'OP_TEST_FACE_IMAGES has no JPEG'
-    cosines: list[float] = []
-    faces = 0
-    for f in files:
-        data = f.read_bytes()
-        rb, _, _, rv = _reference(clients[0], data)
-        out = _engine(clients[1], data)
-        eb, ev = out[engine_out.FACE_BOXES], _engine_vectors(out)
-        for b, v in zip(rb, rv, strict=True):
-            faces += 1
-            assert len(eb), f'{f.name}: no engine face for {b}'
-            k = int(np.argmin(np.abs(eb - b).max(axis=1)))
-            assert np.abs(eb[k] - b).max() <= BOX_ATOL_PX, f'{f.name}: {eb[k]} vs {b}'
-            cosines.append(float(ev[k] @ v))
-    assert faces >= 10, f'only {faces} reference faces in {len(files)} photos'
-    assert np.percentile(cosines, 1) >= COSINE_P01_MIN, sorted(cosines)[:5]
+    """The default plan (the whole frame, no tiles) against the reference, checked as
+    :func:`_agrees_with_the_reference` says. Catches a colour swap, a normalisation off the
+    reference, a shifted letterbox or warp, a filter that is not the area average, an NMS order or
+    threshold, and a dropped face.
+
+    Neither answer is compared with the other face by face. A face near ``SCORE_MIN`` is in one
+    answer and not the other (RR13, ``_unmatched``), and inside one pass two overlapping candidates
+    more than ``BOX_ATOL_PX`` apart can score within one FP16 step, so NMS may keep one on each
+    side. Over the 40 photos the six closest such pairs are all within one step (4.9e-4): the
+    engine's candidate at 0.658691 on ``12_Group_Group_12_Group_Group_12_249.jpg`` ties its
+    suppressor exactly under both executors, as do reference candidates on ``_315`` and ``_519``
+    (``rust``) and on ``_434`` and ``_578`` (``tensorrt``)."""
+    _agrees_with_the_reference(clients, None)
 
 
 #: Every pass kind: the whole frame, a coarse square and, above 640 pixels, tiles (so WIDER FACE's
@@ -256,12 +250,10 @@ TILED = {'coarse': 320, 'tile_side': 640, 'overlap': 64}
 
 
 def test_tiled_faces_and_vectors_agree_with_the_reference(clients: tuple[Any, Any]) -> None:
-    """Under a tiled plan the engine's candidates (every pass's detections before NMS, asked
-    for with ``nms`` 1.0) and the reference's (the same coarse square and tiles) pair up within
-    ``BOX_ATOL_PX`` and ``SCORE_ATOL``; the engine's answer is, to the bit, the reference NMS
-    applied to the engine's own candidates; and each answered face has the reference vector at
-    its landmarks. Catches a tile grid, an edge drop, a per-axis scale, a coarse pass mapped back
-    at the wrong scale, an NMS order or threshold, and a warp that is not the reference's.
+    """A tiled plan against the reference (the same coarse square and tiles), checked as
+    :func:`_agrees_with_the_reference` says. Catches a tile grid, an edge drop, a per-axis scale,
+    a coarse pass mapped back at the wrong scale, an NMS order or threshold, and a warp that is
+    not the reference's.
 
     The answer is not compared with the reference's answer box by box: across passes NMS keeps
     the best score, and one face seen by two passes can score within one FP16 step in both. On
@@ -272,16 +264,25 @@ def test_tiled_faces_and_vectors_agree_with_the_reference(clients: tuple[Any, An
     other. The FP32 source model on the CPU puts the two at 0.887287 and 0.887658, 3.7e-4 apart,
     under one FP16 step (4.9e-4): which pass wins such a tie is the pixels' rounding, not the
     engine's logic, so the test checks the two well-conditioned halves the answer is made of."""
+    _agrees_with_the_reference(clients, TILED)
+
+
+def _agrees_with_the_reference(clients: tuple[Any, Any], tiles: dict[str, int] | None) -> None:
+    """Under the plan of ``tiles`` (``None``: the whole frame only) the engine's candidates (every
+    pass's detections before NMS, asked for with ``nms`` 1.0) and the reference's pair up within
+    ``BOX_ATOL_PX`` and ``SCORE_ATOL`` on both sides, from the floor of :func:`_unmatched` up; the
+    engine's answer is, to the bit, the reference NMS applied to the engine's own candidates; and
+    each answered face has the reference vector at its landmarks (cosine first percentile)."""
     files = sorted(Path(_env('OP_TEST_FACE_IMAGES')).rglob('*.jpg'))[:N_IMAGES]
     assert files, 'OP_TEST_FACE_IMAGES has no JPEG'
-    plan = _faces_plan(**TILED)
-    every_plan = _faces_plan(**TILED, nms=1.0, max_faces=ALL_CANDIDATES)
+    plan = _faces_plan(**(tiles or {}))
+    every_plan = _faces_plan(**(tiles or {}), nms=1.0, max_faces=ALL_CANDIDATES)
     cosines: list[float] = []
     faces = 0
     for f in files:
         data = f.read_bytes()
         img = _decode(data)
-        rs, rb, _ = _ref_candidates(clients[0], img, TILED)
+        rs, rb, _ = _ref_candidates(clients[0], img, tiles)
         every = _engine(clients[1], data, every_plan)
         assert every[engine_out.FACE_OVERFLOW].tolist() == [0], f'{f.name}: candidates past the cap'
         es, eb = every[engine_out.FACE_SCORES], every[engine_out.FACE_BOXES]
