@@ -1,11 +1,12 @@
-//! A range engine's sessions without a card: the plan from a record, the refusals by name, the
-//! slots over a fake maker (made on first use, reused, the least recently used lazy shape dropped
-//! and never a warm one) and the per-shape trunk over the fake TensorRT (one context per
-//! `(shape, batch)`, each held to the rows the engine resolves).
+//! A range engine's sessions without a card: the plan from a record and its lease, the refusals by
+//! name, the slots over a fake maker (a warm shape at every batch, any other `(shape, batch)` made
+//! on first use at that batch alone, reused, the least recently used lazy key dropped and never a
+//! warm shape) and the per-shape trunk over the fake TensorRT (one context per `(shape, batch)`,
+//! each held to the rows the engine resolves, taken from the engine's pool and given back).
 
 use std::sync::{Arc, Mutex};
 
-use gpu_nn::net::cuda::{BestRead, TrunkRead, bind_contexts};
+use gpu_nn::net::cuda::{BestRead, TrunkRead, bind_batches, bind_contexts};
 use gpu_runtime::fake::FakeProbe;
 use gpu_runtime::{EvictingGovernor, GpuError, ModelId, VramBudget};
 use gpu_trt::fake::{FakeEvent, FakePlan, FakeProfile, FakeRows, FakeTensor, FakeTrt};
@@ -116,10 +117,15 @@ fn the_plan_is_the_records_range_at_its_ceiling_and_the_lease_comes_from_the_rec
     let map = 1920 * 1920 * 4;
     assert!(sizes.arena >= (map + SCRATCH as usize) as u64, "{sizes:?}");
     assert_eq!((sizes.input, sizes.read), (3 * 1920 * 1920, map));
-    // one arena whatever the number of shapes held, and a few bytes per session
+    // one arena whatever the number of shapes held, and every context the caps let the engine
+    // hold with its graph: the warm shape's one batch, the lazy keys, the one a new key is made with
     let lease = det.lease(false).expect("a lease");
-    let held = (1 + ppocr_rs::buckets::MAX_LAZY_DET) as u64;
-    assert_eq!(lease, sizes.arena + sizes.input as u64 + held);
+    let contexts = (1 + ppocr_rs::buckets::MAX_LAZY_DET + 1) as u64;
+    assert_eq!(det.max_contexts(), contexts);
+    assert_eq!(
+        lease,
+        sizes.arena + sizes.input as u64 + contexts * (CONTEXT_BYTES + 1)
+    );
     // an FP32 recogniser reads by a pageable copy: no pinned block of its probabilities
     let rec = rec_plan();
     assert_eq!(
@@ -135,6 +141,25 @@ fn the_plan_is_the_records_range_at_its_ceiling_and_the_lease_comes_from_the_rec
         256 * CLASSES * 4 * 16 + 4 * 16
     );
     assert_eq!(det.read_mode(false), ReadMode::Pinned);
+}
+
+#[test]
+fn the_recognisers_lease_holds_a_context_per_warm_batch_and_per_lazy_key() {
+    let rec = rec_plan();
+    // the warm width at its 16 batches, 32 lazy keys and the one being made
+    let contexts = (16 + ppocr_rs::buckets::MAX_LAZY + 1) as u64;
+    assert_eq!(rec.max_contexts(), contexts);
+    let sizes = rec.ceiling(false).expect("sizes");
+    assert_eq!(
+        rec.lease(false).expect("a lease"),
+        sizes.arena + sizes.input as u64 + contexts * (CONTEXT_BYTES + 1)
+    );
+    // with the guard each context's session holds its flags too
+    let sizes = rec.ceiling(true).expect("sizes");
+    assert_eq!(
+        rec.lease(true).expect("a lease"),
+        sizes.arena + sizes.input as u64 + contexts * (CONTEXT_BYTES + 1 + 4 * 16)
+    );
 }
 
 #[test]
@@ -173,10 +198,11 @@ fn a_record_or_a_request_that_is_not_one_range_is_refused_naming_both() {
     assert!(why.contains("736x1000"), "{why}");
 }
 
-/// What a fake maker's sessions saw: the shapes made, in order, and the runs `(hw, batch)`.
+/// What a fake maker's sessions saw: the shapes made with the one batch asked (`None`: every
+/// batch), in order, and the runs `(hw, batch)`.
 #[derive(Default)]
 struct Seen {
-    made: Vec<(usize, usize)>,
+    made: Vec<((usize, usize), Option<usize>)>,
     runs: Vec<((usize, usize), usize)>,
     best: Vec<((usize, usize), usize, usize)>,
 }
@@ -224,8 +250,12 @@ impl TrunkRun for FakeSession {
 }
 
 impl MakeShape for FakeMaker {
-    fn make(&mut self, hw: (usize, usize)) -> Result<Box<dyn TrunkRun>, Fault> {
-        self.0.lock().expect("lock").made.push(hw);
+    fn make(
+        &mut self,
+        hw: (usize, usize),
+        only_batch: Option<usize>,
+    ) -> Result<Box<dyn TrunkRun>, Fault> {
+        self.0.lock().expect("lock").made.push((hw, only_batch));
         Ok(Box::new(FakeSession {
             hw,
             seen: Arc::clone(&self.0),
@@ -257,8 +287,8 @@ fn a_shape_inside_the_range_is_made_on_first_use_and_reused() {
     let (mut rows, seen) = rows_of(&det_plan(&[(736, 992)]));
     assert_eq!(
         seen.lock().expect("lock").made,
-        [(736, 992)],
-        "warm at load"
+        [((736, 992), None)],
+        "warm at load, at every batch"
     );
     // a region cut's shape, far from the warm set: made once, then reused
     for _ in 0..3 {
@@ -266,8 +296,54 @@ fn a_shape_inside_the_range_is_made_on_first_use_and_reused() {
     }
     assert_eq!(rows.rows(&[3, 736, 992], 1, &[]).expect("rows"), [992.0]);
     let seen = seen.lock().expect("lock");
-    assert_eq!(seen.made, [(736, 992), (64, 128)]);
+    assert_eq!(seen.made, [((736, 992), None), ((64, 128), Some(1))]);
     assert_eq!(seen.runs.len(), 4);
+}
+
+#[test]
+fn a_new_width_is_made_at_the_batch_asked_alone_and_the_warm_width_serves_every_batch() {
+    let (mut rows, seen) = rows_of(&rec_plan());
+    for batch in [16, 3, 1] {
+        rows.rows(&[3, 48, 320], batch, &[])
+            .expect("the warm width");
+    }
+    rows.rows(&[3, 48, 437], 4, &[]).expect("rows");
+    rows.rows(&[3, 48, 437], 4, &[]).expect("rows");
+    rows.rows(&[3, 48, 437], 1, &[]).expect("rows");
+    let seen = seen.lock().expect("lock");
+    assert_eq!(
+        seen.made,
+        [
+            ((48, 320), None),
+            ((48, 437), Some(4)),
+            ((48, 437), Some(1))
+        ]
+    );
+    let rec = |w| Shape::Rec { w };
+    assert_eq!(rows.warm(), [rec(320)]);
+    assert_eq!(rows.lazy(), [(rec(437), 4), (rec(437), 1)]);
+}
+
+#[test]
+fn the_recognisers_lazy_cap_counts_width_and_batch_keys() {
+    let (mut rows, seen) = rows_of(&rec_plan());
+    let cap = ppocr_rs::buckets::MAX_LAZY;
+    // one width at 16 batches and then new widths at one batch: the cap holds keys, not widths
+    for batch in 1..=16 {
+        rows.rows(&[3, 48, 500], batch, &[]).expect("rows");
+    }
+    for w in 0..cap {
+        rows.rows(&[3, 48, 600 + w as i64], 2, &[]).expect("rows");
+    }
+    let lazy = rows.lazy();
+    assert_eq!(lazy.len(), cap, "the cap holds");
+    assert!(
+        lazy.iter()
+            .all(|(shape, _)| *shape != Shape::Rec { w: 500 }),
+        "the 16 oldest keys went: {lazy:?}"
+    );
+    assert_eq!(rows.warm().len(), 1, "the warm width stays");
+    assert_eq!(seen.lock().expect("lock").made.len(), 1 + 16 + cap);
 }
 
 #[test]
@@ -309,7 +385,10 @@ fn a_shape_outside_the_range_or_off_the_step_or_a_batch_too_large_is_refused_by_
     assert!(why.contains("a batch of 17"), "{why}");
     // nothing was made for a refused call
     assert!(seen.lock().expect("lock").made.is_empty());
-    assert_eq!(rec_seen.lock().expect("lock").made, [(48, 320), (48, 437)]);
+    assert_eq!(
+        rec_seen.lock().expect("lock").made,
+        [((48, 320), None), ((48, 437), Some(16))]
+    );
 }
 
 #[test]
@@ -323,15 +402,15 @@ fn the_65th_detector_shape_drops_the_least_recently_used_lazy_one_and_never_a_wa
     for i in 0..cap {
         rows.rows(&dims(lazy(i)), 1, &[]).expect("rows");
     }
-    assert_eq!(rows.held().len(), 1 + cap);
+    assert_eq!((rows.warm().len(), rows.lazy().len()), (1, cap));
     // the first lazy shape is used again, so the second is now the least recently used
     rows.rows(&dims(lazy(0)), 1, &[]).expect("rows");
     rows.rows(&[3, 64, 1920], 1, &[])
         .expect("the 65th lazy shape");
-    let held = rows.held();
-    assert_eq!(held.len(), 1 + cap, "the cap holds");
-    let has = |(h, w): (usize, usize)| held.contains(&Shape::Det { h, w });
-    assert!(has(warm), "a warm shape is never dropped");
+    let held = rows.lazy();
+    assert_eq!(held.len(), cap, "the cap holds");
+    let has = |(h, w): (usize, usize)| held.contains(&(Shape::Det { h, w }, 1));
+    assert_eq!(rows.warm(), [Shape::Det { h: 736, w: 992 }]);
     assert!(has(lazy(0)) && has((64, 1920)));
     assert!(!has(lazy(1)), "the least recently used lazy shape went");
     // the dropped shape is made again when asked for; the warm one never is
@@ -340,7 +419,7 @@ fn the_65th_detector_shape_drops_the_least_recently_used_lazy_one_and_never_a_wa
     rows.rows(&[3, 736, 992], 1, &[]).expect("rows");
     let seen = seen.lock().expect("lock");
     assert_eq!(seen.made.len(), made + 1);
-    assert_eq!(seen.made.iter().filter(|hw| **hw == warm).count(), 1);
+    assert_eq!(seen.made.iter().filter(|(hw, _)| *hw == warm).count(), 1);
 }
 
 #[test]
@@ -460,7 +539,8 @@ fn a_shape_binds_one_context_per_batch_on_the_range_profile_at_the_shape_asked()
     let mut probe = RangeProbe::new(&engine, &plan, STREAM).expect("a probe");
     let rows = probe.rows(&plan, hw).expect("rows");
     assert_eq!(rows, 55);
-    let mut trunk = RangeTrunk::at(engine, &plan, hw, rows);
+    let pool = ContextPool::default();
+    let mut trunk = RangeTrunk::at((engine, &pool), &plan, hw, rows);
     assert_eq!(trunk.rows(), 55);
     let tail = tail_of(plan.kind, (rows, plan.channels)).expect("a tail");
     let spec = ShapeSpec {
@@ -515,7 +595,7 @@ fn a_context_whose_rows_differ_from_the_probes_and_a_planned_trunk_are_refused_a
     let plan = rec_plan();
     let hw = (48, 440);
     // the trunk is told 54 rows; the engine resolves 55 at every batch
-    let mut trunk = RangeTrunk::at(engine, &plan, hw, 54);
+    let mut trunk = RangeTrunk::at((engine, &ContextPool::default()), &plan, hw, 54);
     let at = Bindings {
         input: 0x8000_0000,
         outputs: vec![0x4000_0000],
@@ -527,4 +607,95 @@ fn a_context_whose_rows_differ_from_the_probes_and_a_planned_trunk_are_refused_a
     let mut planned = RangeTrunk::planned(&plan, plan.max_rows);
     let why = planned.bind(key, &at, STREAM).expect_err("no engine");
     assert!(why.to_string().contains("no engine"), "{why}");
+}
+
+#[test]
+fn a_new_key_binds_the_context_a_dropped_key_gave_back_at_its_own_shape_and_addresses() {
+    let record = record(false, 16);
+    let (fake, engine) = fake_engine(&record, FakeRows::WidthOver(8));
+    let plan = rec_plan();
+    let pool = ContextPool::default();
+    let mut probe = RangeProbe::new(&engine, &plan, STREAM).expect("a probe");
+    let created = |fake: &FakeTrt| {
+        fake.events()
+            .iter()
+            .filter(|e| matches!(e, FakeEvent::ContextCreated(_)))
+            .count()
+    };
+    let made_by_probe = created(&fake);
+    // one key: a width at one batch binds one context, created as the pool is empty
+    let mut bound = |hw: (usize, usize), batch: usize, arena: u64| {
+        let rows = probe.rows(&plan, hw).expect("rows");
+        let mut trunk = RangeTrunk::at((engine.clone(), &pool), &plan, hw, rows);
+        let tail = tail_of(plan.kind, (rows, plan.channels)).expect("a tail");
+        let spec = ShapeSpec {
+            tail: &tail,
+            input_bytes: CHANNELS * hw.0 * hw.1,
+        };
+        let layout = TrunkLayout::plan(&[spec], &trunk, plan.max_batch).expect("a layout");
+        bind_batches(
+            &layout,
+            &mut trunk,
+            (arena, 0x8000_0000),
+            STREAM,
+            batch..=batch,
+        )
+        .expect("binds");
+        trunk
+    };
+    let mut first = bound((48, 440), 4, 0x4000_0000);
+    assert_eq!(first.contexts.len(), 1, "the batch asked alone");
+    assert_eq!(created(&fake), made_by_probe + 1);
+    first
+        .enqueue(ContextKey { shape: 0, batch: 4 }, STREAM)
+        .expect("enqueues");
+    drop(first);
+    assert_eq!(pool.len(), 1, "a dropped trunk gives its context back");
+    // another width at another batch: the same context, no new one, set to the new key
+    let mut second = bound((48, 1000), 7, 0x6000_0000);
+    assert_eq!(created(&fake), made_by_probe + 1, "no context was created");
+    assert_eq!(pool.len(), 0);
+    second
+        .enqueue(ContextKey { shape: 0, batch: 7 }, STREAM)
+        .expect("enqueues");
+    let enqueued: Vec<_> = fake
+        .events()
+        .into_iter()
+        .filter_map(|e| match e {
+            FakeEvent::Enqueued {
+                context,
+                shapes,
+                addresses,
+                scratch,
+                ..
+            } => Some((context, shapes, addresses, scratch)),
+            _ => None,
+        })
+        .collect();
+    let [
+        (a, a_shapes, a_addresses, _),
+        (b, b_shapes, b_addresses, b_scratch),
+    ] = &enqueued[..]
+    else {
+        panic!("two enqueues: {enqueued:?}");
+    };
+    assert_eq!(a, b, "one context served both keys");
+    assert_eq!(a_shapes, &[("images".to_owned(), vec![4, 3, 48, 440])]);
+    assert_eq!(b_shapes, &[("images".to_owned(), vec![7, 3, 48, 1000])]);
+    assert_ne!(
+        a_addresses, b_addresses,
+        "bound again at the new key's addresses"
+    );
+    assert!(
+        b_addresses.iter().all(|(_, at)| *at >= 0x6000_0000),
+        "{b_addresses:?}"
+    );
+    assert_eq!(b_scratch.map(|(_, bytes)| bytes), Some(SCRATCH));
+    assert!(
+        !fake
+            .events()
+            .iter()
+            .any(|e| matches!(e, FakeEvent::Violation(_))),
+        "no use of a destroyed handle"
+    );
 }

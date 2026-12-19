@@ -33,7 +33,7 @@ use super::detect::{DetectorTails, TrtDetect, TrunkRun};
 use super::embed::{RowsShapes, TrtRows, TrtRowsPlacement, tail_of};
 use super::engine_dir::CurrentEngine;
 use super::faces::{FaceTails, TrtFaces};
-use super::range::{MakeShape, RangePlan, RangeProbe, RangeRows, RangeTrunk};
+use super::range::{ContextPool, MakeShape, RangePlan, RangeProbe, RangeRows, RangeTrunk};
 use super::trunk::{CHANNELS, LeasedTails, TrtTrunk, TrunkTails, check_engine};
 use super::{TRT_CUDA, TrtHost, TrtSide};
 use crate::models::device::CudaSessions;
@@ -195,8 +195,9 @@ impl TrtSessions {
     }
 
     /// The sessions of a range engine (plan 29 section 3.5): the engine checked against its record,
-    /// one arena, input and read-back block sized for the range's largest shape and batch, the warm
-    /// shapes' sessions made now and every other shape's on its first call.
+    /// one arena, input and read-back block sized for the range's largest shape and batch, one pool
+    /// of execution contexts, the warm shapes' sessions made now and every other `(shape, batch)`'s
+    /// on its first call.
     fn range_rows(
         &self,
         ctx: &LoadContext<'_, CudaDevice>,
@@ -216,6 +217,7 @@ impl TrtSessions {
         let probe = RangeProbe::new(&engine, plan, stream).map_err(|e| failed(&e))?;
         let shapes = RangeShapes {
             probe,
+            pool: ContextPool::default(),
             engine,
             plan: Arc::clone(plan),
             runtime,
@@ -232,10 +234,12 @@ impl TrtSessions {
     }
 }
 
-/// Makes a range engine's session of one shape on the card, in the engine's shared buffers.
+/// Makes a range engine's session of one shape on the card, in the engine's shared buffers, its
+/// contexts from the engine's pool.
 struct RangeShapes {
-    // Field order is drop order: the probe's context goes before the engine it was made from.
+    // Field order is drop order: the contexts go before the engine they were made from.
     probe: RangeProbe,
+    pool: ContextPool,
     engine: Engine,
     plan: Arc<RangePlan>,
     runtime: Arc<gpu_nn::kernels::NnRuntime>,
@@ -245,11 +249,15 @@ struct RangeShapes {
 }
 
 impl MakeShape for RangeShapes {
-    fn make(&mut self, hw: (usize, usize)) -> Result<Box<dyn TrunkRun>, Fault> {
+    fn make(
+        &mut self,
+        hw: (usize, usize),
+        only_batch: Option<usize>,
+    ) -> Result<Box<dyn TrunkRun>, Fault> {
         let plan = &self.plan;
         let rows = self.probe.rows(plan, hw).map_err(Fault::Failed)?;
         let tail = tail_of(plan.kind, (rows, plan.channels)).map_err(Fault::Failed)?;
-        let trunk = RangeTrunk::at(self.engine.clone(), plan, hw, rows);
+        let trunk = RangeTrunk::at((self.engine.clone(), &self.pool), plan, hw, rows);
         let session = TrunkSession::load_in(
             &self.runtime,
             Box::new(trunk),
@@ -259,7 +267,7 @@ impl MakeShape for RangeShapes {
                     input_bytes: CHANNELS * hw.0 * hw.1,
                 }],
                 max_batch: plan.max_batch,
-                only_batch: None,
+                only_batch,
                 guard: self.guard,
                 weights: TrunkWeights {
                     buffers: &[],

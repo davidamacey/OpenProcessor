@@ -192,6 +192,8 @@ pub struct Placed {
     pub guarded: bool,
     /// The values of one row of the answer: the class count of a classifier.
     pub channels: usize,
+    /// The device bytes the placement leases for its sessions (arena, input, the sessions held).
+    pub lease: u64,
 }
 
 pub fn place(rig: &Rig, family: Family, name: &str, kind: Rows, choice: PrecisionChoice) -> Placed {
@@ -257,5 +259,6 @@ pub fn place_at(
         precision: on.engine.record.build.precision.clone(),
         guarded: on.guard,
         channels: on.tails.channels(),
+        lease: on.lease,
     }
 }
