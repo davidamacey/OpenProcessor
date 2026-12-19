@@ -204,6 +204,31 @@ fn a_detector_keeps_more_lazy_shapes_than_a_recogniser() {
 }
 
 #[test]
+fn keys_of_a_shape_and_a_batch_count_against_the_cap_of_their_shapes_network() {
+    use ppocr_rs::buckets::{MAX_LAZY, ShapeSlots};
+    let rec = |w| Shape::rec(w).expect("a width");
+    let mut slots: ShapeSlots<(), (Shape, usize)> = ShapeSlots::new([]);
+    // one width at every batch fills the cap as well as as many widths at one batch
+    for batch in 1..=MAX_LAZY {
+        slots
+            .get_or_make((rec(437), batch), || Ok::<_, ()>(()))
+            .expect("made");
+    }
+    assert_eq!(slots.shapes().len(), MAX_LAZY);
+    slots
+        .get_or_make((rec(438), 1), || Ok::<_, ()>(()))
+        .expect("made");
+    assert_eq!(slots.shapes().len(), MAX_LAZY, "the cap counts keys");
+    assert!(slots.get((rec(437), 1)).is_none(), "the oldest key went");
+    assert!(slots.get((rec(437), 2)).is_some() && slots.get((rec(438), 1)).is_some());
+    // a detector key evicts no recogniser key
+    slots
+        .get_or_make((det(64, 96), 1), || Ok::<_, ()>(()))
+        .expect("made");
+    assert_eq!(slots.shapes().len(), MAX_LAZY + 1);
+}
+
+#[test]
 fn a_shape_that_fails_to_be_made_is_not_held() {
     use ppocr_rs::buckets::ShapeSlots;
     let mut slots: ShapeSlots<u8> = ShapeSlots::new([]);

@@ -155,12 +155,23 @@ fn session_in(
     session_with(runtime, poison, (guard, ReadMode::Pinned), shared)
 }
 
-/// A session on `runtime`, in `shared` when given, with the guard and the read mode of `how`.
+/// [`session_of`] at every batch.
 fn session_with(
     runtime: &Arc<NnRuntime>,
     poison: Option<(usize, f32)>,
-    (guard, read): (bool, ReadMode),
+    how: (bool, ReadMode),
     shared: Option<&TrunkBuffers>,
+) -> Result<TrunkSession, TrunkSessionError> {
+    session_of(runtime, poison, how, (shared, None))
+}
+
+/// A session on `runtime`, in `shared` when given, with the guard and the read mode of `how`, of
+/// every batch or of `only_batch` alone.
+fn session_of(
+    runtime: &Arc<NnRuntime>,
+    poison: Option<(usize, f32)>,
+    (guard, read): (bool, ReadMode),
+    (shared, only_batch): (Option<&TrunkBuffers>, Option<usize>),
 ) -> Result<TrunkSession, TrunkSessionError> {
     let stream = Arc::clone(runtime.stream());
     let b = stream.clone_htod(&map_b(poison)).expect("a source");
@@ -192,6 +203,7 @@ fn session_with(
                 input_bytes: INPUT_BYTES,
             }],
             max_batch: MAX_BATCH,
+            only_batch,
             guard,
             weights: TrunkWeights {
                 buffers: &[],
@@ -632,5 +644,42 @@ fn a_pageable_session_answers_the_same_rows_from_a_block_that_holds_none_and_tak
         panic!("a guarded session loaded with a pageable read");
     };
     assert!(error.to_string().contains("no guard"), "{error}");
+    Ok(())
+}
+
+#[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
+fn a_session_of_one_batch_captures_that_batch_alone_and_refuses_the_others()
+-> Result<(), cudakit::Error> {
+    let runtime = open()?;
+    let mut session = session_of(&runtime, None, (false, ReadMode::Pinned), (None, Some(2)))
+        .expect("the session loads");
+    let (a, b) = (map_a(1), map_b(None));
+    let read = session
+        .run(
+            ContextKey { shape: 0, batch: 2 },
+            &bytes(&a[..2 * PER_IMAGE]),
+        )
+        .expect("the batch it holds");
+    let want = host_answer(2, &a, &b);
+    for (g, w) in read.rows.iter().zip(&want) {
+        assert!((g - w).abs() <= 1e-5 * (1.0 + w.abs()), "{g} against {w}");
+    }
+    for batch in [1, 3] {
+        let error = session
+            .run(
+                ContextKey { shape: 0, batch },
+                &bytes(&a[..batch * PER_IMAGE]),
+            )
+            .expect_err("a batch it does not hold");
+        assert!(
+            error.to_string().contains("built for 2 to 2"),
+            "{batch}: {error}"
+        );
+    }
+    let Err(error) = session_of(&runtime, None, (false, ReadMode::Pinned), (None, Some(4))) else {
+        panic!("a batch past the layout's loaded");
+    };
+    assert!(error.to_string().contains("batches 1 to 3"), "{error}");
     Ok(())
 }

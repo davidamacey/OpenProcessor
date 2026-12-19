@@ -111,16 +111,24 @@ New type `RangeRows` in `frame_engine/src/models/trt/range.rs` (the `RowsRun` of
 
 - **One allocation set, sized once at load for the range's largest shape and batch:** one arena (the output at
   `shape_max` x `max_batch`, the guard flags, the engine scratch of the profile), one input buffer, one pinned
-  read-back block. The lease (`rows_lease`) is computed from `engine.json` alone, as today, at the ceiling.
-- **Per `(shape, batch)`, on first use:** a `gpu_trt::Context` (user-managed memory, the profile set on the session
-  stream, `setInputShape`, addresses bound to the shared arena), the output's rows read with
+  read-back block. The lease (`RangePlan::lease`) is computed from `engine.json` alone at the ceiling, plus every
+  execution context the caps let the engine hold with its graph (`RangePlan::max_contexts` x `CONTEXT_BYTES`, 4 MiB
+  measured on an A6000: no API reports a context's or a graph's own device memory), so the governor refuses before
+  the card fills.
+- **Per `(shape, batch)`, on first use (a warm shape at every batch at load, any other shape at the one batch the call
+  asks):** a `gpu_trt::Context` (user-managed memory, the profile set on the session stream when it is created,
+  `setInputShape`, addresses bound to the shared arena) taken from the engine's `ContextPool` and created only when
+  the pool is empty: creating a context is the slow step (170 to 330 ms each for the recogniser, measured; the first
+  answer made all 16 batches of a new width, 3 to 5.5 s and 58 to 94 MiB per width), rebinding one is not. A session
+  gives its contexts back when it is dropped, after its graphs. The output's rows read with
   `getTensorShape` and checked (rank 3, the asked batch, the record's channels, `rows * C * 4 * batch` inside the
   output range of the arena), one eager `enqueueV3`, then the captured graph `[enqueue] + [non-finite guard]`. The
   OCR tails are empty programs (the detector's map and the recogniser's probabilities are the engine's rows), so the
   "tail" is only the map buffer.
-- **Bounded cache:** at most `ppocr_rs::buckets::MAX_LAZY_DET` (64) detector shapes and `MAX_LAZY` (32) recogniser
-  widths (each with its batches) held, least recently used dropped first; the shapes of `default_ocr_shapes()` are
-  made at load and never dropped (the same warm set and caps as `ShapeSlots`, reused, not copied).
+- **Bounded cache:** at most `ppocr_rs::buckets::MAX_LAZY_DET` (64) detector and `MAX_LAZY` (32) recogniser
+  `(shape, batch)` keys held (`ShapeSlots` keyed by `(Shape, usize)`), least recently used dropped first, its
+  context back to the pool for the next key; the warm shapes are made at load at every batch and never dropped (the
+  same warm set and caps as `ShapeSlots`, reused, not copied).
 - **Refusal, fail closed:** a shape outside the range, a detector side that is not a multiple of 32, a batch past
   `max_batch`, or an output that does not resolve as above fails the call naming the shape and the range.
 - **Reads:** the recogniser's product read is `run_best` (arg-max on the card, two words per row), so the pinned
@@ -129,8 +137,9 @@ New type `RangeRows` in `frame_engine/src/models/trt/range.rs` (the `RowsRun` of
   `rust` executor's FP32 recogniser does (`ReadMode::Pageable`).
 
 `gpu_nn` change: `TrunkSession::load` gains the shared-buffers form that `PrecisionSessions::load_in_with` already
-has (arena, input and read-back passed in, the session binding into them), so `RangeRows` holds one `TrunkSession`
-per `(shape, batch)` group sharing them, all on the runtime's one stream (`Runner::load` takes
+has (arena, input and read-back passed in, the session binding into them), and `TrunkLoad::only_batch` binds and
+captures one batch size alone, so `RangeRows` holds one `TrunkSession` per warm shape and per lazy `(shape, batch)`
+key sharing them, all on the runtime's one stream (`Runner::load` takes
 `runtime.stream()`), so they never overlap. `gpu_trt` change: one shim call, `IExecutionContext::getTensorShape`
 (header, `op_trt_shim.cpp`, `ffi.rs`, the fake, `Context::tensor_shape`). Fixed-profile engines keep today's path
 (every shape warm at load); only an engine whose profile is a true range gets `RangeRows`.

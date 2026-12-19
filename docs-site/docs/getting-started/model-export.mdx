@@ -80,8 +80,8 @@ setting, `tensorrt` included. The log says so once at each load, and the gauge r
 
 The OCR networks (`paddleocr_det_trt_uint8`, `paddleocr_rec_trt_uint8`) run on TensorRT under `auto`, each
 from one FP32 engine with one range of input sizes (detector sides 32 to 1920 in steps of 32, recognizer widths
-16 to 2048), so every photo, region and line is served at the size it has. The engine makes a context for a size on
-its first call and keeps the most recent ones. An install whose OCR engines are missing or were built for fixed
+16 to 2048), so every photo, region and line is served at the size it has. The engine makes a context for a size and
+batch on its first call, reusing the context of the least recently used one, and keeps the most recent ones. An install whose OCR engines are missing or were built for fixed
 sizes (engines of an earlier build) runs OCR on the `rust` executor, with the cause in the log and in
 `op_frame_engine_model_executor` (`engine_missing` or `engine_stale`), until `./openprocessor models engines`
 builds them; the upgrade and the install run that step. Under an explicit `ocr=tensorrt` a missing or fixed-size

@@ -25,6 +25,7 @@ mod launch;
 mod timing;
 
 use std::any::Any;
+use std::ops::RangeInclusive;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -41,18 +42,22 @@ pub use eager::EagerRule;
 use launch::Blocks;
 pub use launch::Launched;
 
-/// One value per batch size `1..=max`, made in size order exactly once.
+/// One value per batch size of a run of sizes (`1..=max`, or one size alone), made in size order
+/// exactly once.
 #[derive(Debug)]
 pub struct PerBatch<G> {
+    first: usize,
     items: Vec<G>,
 }
 
 /// A batch size the session was not built for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
-#[error("a batch of {batch} on a session built for 1 to {max}")]
+#[error("a batch of {batch} on a session built for {min} to {max}")]
 pub struct BatchOutOfRange {
     /// The batch asked for.
     pub batch: usize,
+    /// The smallest the session holds.
+    pub min: usize,
     /// The largest the session holds.
     pub max: usize,
 }
@@ -63,30 +68,55 @@ impl<G> PerBatch<G> {
     /// # Errors
     ///
     /// The first error of `make`.
-    pub fn capture<E>(max: usize, mut make: impl FnMut(usize) -> Result<G, E>) -> Result<Self, E> {
-        let items = (1..=max).map(&mut make).collect::<Result<Vec<_>, E>>()?;
-        Ok(Self { items })
+    pub fn capture<E>(max: usize, make: impl FnMut(usize) -> Result<G, E>) -> Result<Self, E> {
+        Self::capture_sizes(1..=max, make)
+    }
+
+    /// Calls `make` once for each size of `sizes`, in order: `1..=max`, or `b..=b` for a session
+    /// of the one size `b`.
+    ///
+    /// # Errors
+    ///
+    /// The first error of `make`.
+    pub fn capture_sizes<E>(
+        sizes: RangeInclusive<usize>,
+        mut make: impl FnMut(usize) -> Result<G, E>,
+    ) -> Result<Self, E> {
+        let first = *sizes.start();
+        let items = sizes.map(&mut make).collect::<Result<Vec<_>, E>>()?;
+        Ok(Self { first, items })
+    }
+
+    /// The sizes held, smallest first.
+    #[must_use]
+    pub fn sizes(&self) -> RangeInclusive<usize> {
+        self.first..=self.max()
     }
 
     /// The largest batch held.
     #[must_use]
     pub fn max(&self) -> usize {
-        self.items.len()
+        self.first + self.items.len() - 1
+    }
+
+    fn out_of_range(&self, batch: usize) -> BatchOutOfRange {
+        BatchOutOfRange {
+            batch,
+            min: self.first,
+            max: self.max(),
+        }
     }
 
     /// The value of `batch`.
     ///
     /// # Errors
     ///
-    /// [`BatchOutOfRange`] for 0 or a size past the largest.
+    /// [`BatchOutOfRange`] for a size the run does not hold.
     pub fn get(&self, batch: usize) -> Result<&G, BatchOutOfRange> {
         batch
-            .checked_sub(1)
+            .checked_sub(self.first)
             .and_then(|i| self.items.get(i))
-            .ok_or(BatchOutOfRange {
-                batch,
-                max: self.items.len(),
-            })
+            .ok_or_else(|| self.out_of_range(batch))
     }
 
     /// The value of `batch`, mutably.
@@ -95,11 +125,11 @@ impl<G> PerBatch<G> {
     ///
     /// As [`Self::get`].
     pub fn get_mut(&mut self, batch: usize) -> Result<&mut G, BatchOutOfRange> {
-        let max = self.items.len();
+        let missing = self.out_of_range(batch);
         batch
-            .checked_sub(1)
+            .checked_sub(self.first)
             .and_then(|i| self.items.get_mut(i))
-            .ok_or(BatchOutOfRange { batch, max })
+            .ok_or(missing)
     }
 }
 
@@ -472,8 +502,43 @@ mod tests {
     #[test]
     fn a_size_outside_the_range_is_refused_not_captured_late() {
         let per = PerBatch::capture(2, Ok::<usize, Boom>).unwrap();
-        assert_eq!(per.get(0), Err(BatchOutOfRange { batch: 0, max: 2 }));
-        assert_eq!(per.get(3), Err(BatchOutOfRange { batch: 3, max: 2 }));
+        let out = |batch| {
+            Err(BatchOutOfRange {
+                batch,
+                min: 1,
+                max: 2,
+            })
+        };
+        assert_eq!(per.get(0), out(0));
+        assert_eq!(per.get(3), out(3));
+    }
+
+    #[test]
+    fn a_run_of_one_size_holds_that_size_alone() {
+        let mut captured = Vec::new();
+        let per = PerBatch::capture_sizes(6..=6, |b| {
+            captured.push(b);
+            Ok::<_, Boom>(b * 10)
+        })
+        .unwrap();
+        assert_eq!(captured, [6]);
+        assert_eq!(*per.get(6).unwrap(), 60);
+        assert_eq!(per.sizes(), 6..=6);
+        for batch in [1, 5, 7] {
+            let refused = per.get(batch).unwrap_err();
+            assert_eq!(
+                refused,
+                BatchOutOfRange {
+                    batch,
+                    min: 6,
+                    max: 6
+                }
+            );
+            assert_eq!(
+                refused.to_string(),
+                format!("a batch of {batch} on a session built for 6 to 6")
+            );
+        }
     }
 
     #[test]

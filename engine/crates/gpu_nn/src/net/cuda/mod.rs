@@ -100,6 +100,6 @@ pub use suppression::SuppressionSlot;
 pub use trunk::{
     Bindings, ContextKey, ContextLayout, LayoutError, ShapeProfile, ShapeSpec, SharedSizes, Trunk,
     TrunkBuffers, TrunkError, TrunkLayout, TrunkLoad, TrunkOutput, TrunkRead, TrunkSession,
-    TrunkSessionError, TrunkWeights, bind_contexts, check_scratch_alignment,
+    TrunkSessionError, TrunkWeights, bind_batches, bind_contexts, check_scratch_alignment,
 };
 pub use values_ops::LoadOp;

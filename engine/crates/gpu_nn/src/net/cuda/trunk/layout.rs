@@ -10,6 +10,8 @@
 //! session's one arena is the largest of them and starts at a multiple of 512 (`cuMemAlloc`'s, which
 //! [`bind_contexts`] checks), so every offset keeps its alignment as an address.
 
+use std::ops::RangeInclusive;
+
 use gpu_runtime::PlanError;
 use gpu_runtime::planner::{ALIGNMENT, CONTEXT_MEMORY_ALIGNMENT};
 
@@ -473,10 +475,31 @@ impl TrunkLayout {
 pub fn bind_contexts(
     layout: &TrunkLayout,
     trunk: &mut dyn Trunk,
-    (arena_addr, input_addr): (u64, u64),
+    addresses: (u64, u64),
     stream: u64,
 ) -> Result<(), TrunkError> {
-    let Some(first) = layout.contexts().first() else {
+    bind_batches(layout, trunk, addresses, stream, 1..=layout.max_batch())
+}
+
+/// [`bind_contexts`] for the contexts of the batch sizes `batches` alone: a session that serves
+/// one size binds the engine's context of that size and no other.
+///
+/// # Errors
+///
+/// As [`bind_contexts`].
+pub fn bind_batches(
+    layout: &TrunkLayout,
+    trunk: &mut dyn Trunk,
+    (arena_addr, input_addr): (u64, u64),
+    stream: u64,
+    batches: RangeInclusive<usize>,
+) -> Result<(), TrunkError> {
+    let mut contexts = layout
+        .contexts()
+        .iter()
+        .filter(|c| batches.contains(&c.key.batch))
+        .peekable();
+    let Some(first) = contexts.peek() else {
         return Ok(());
     };
     for (what, address, alignment) in [
@@ -490,7 +513,7 @@ pub fn bind_contexts(
             });
         }
     }
-    for context in layout.contexts() {
+    for context in contexts {
         let at = |offset: u64| {
             arena_addr
                 .checked_add(offset)

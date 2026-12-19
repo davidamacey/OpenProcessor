@@ -6,17 +6,26 @@
 //!   range, and for the detector each side a multiple of 32, which a profile cannot say.
 //! - [`RangeProbe`]: one execution context kept to ask the engine for the rows of its output at a
 //!   shape (`IExecutionContext::getTensorShape`, once every input shape is set).
-//! - [`RangeTrunk`]: the [`Trunk`] of one shape. Each batch gets its own execution context when the
-//!   session binds it, held to the rows the probe read.
+//! - [`RangeTrunk`]: the [`Trunk`] of one shape. Each batch it serves gets an execution context
+//!   when the session binds it, held to the rows the probe read.
+//! - [`ContextPool`]: the engine's execution contexts no session holds. A session takes its
+//!   contexts from the pool and gives them back when it is dropped; a context is created only when
+//!   the pool is empty. Creating a context is the expensive step of a new shape (about 170 to 330
+//!   ms each for the recogniser on an A6000, measured), setting its input shape, addresses and
+//!   scratch again is not.
 //! - [`RangeRows`]: the [`RowsRun`] of the engine. The sessions of the warm shapes are made at load
-//!   and never dropped; any other shape of the range is made on its first call and kept up to the
-//!   caps of [`ppocr_rs::buckets`] (the least recently used lazy shape goes first), the same slots
-//!   and caps as the `rust` executor's `ShapeSessions`. A shape outside the range, a detector side
-//!   that is not a multiple of 32 or a batch past the largest fails the call naming both.
+//!   at every batch and never dropped; any other shape of the range is made on its first call at
+//!   the one batch asked, keyed `(shape, batch)` (one context and one graph), and kept up to the
+//!   caps of [`ppocr_rs::buckets`] counted in keys (the least recently used lazy key goes first,
+//!   and its context goes back to the pool for the next key). A shape outside the range, a
+//!   detector side that is not a multiple of 32 or a batch past the largest fails the call naming
+//!   both.
 //!
 //! Every session of the engine shares one arena, one input buffer and one read-back block, sized
 //! once for the range's largest shape and batch ([`RangePlan::ceiling`]); they run one after
-//! another on the runtime's one stream.
+//! another on the runtime's one stream. [`RangePlan::lease`] declares those and every context the
+//! caps let the engine hold with its graph ([`CONTEXT_BYTES`]), so the governor refuses before the
+//! card fills.
 //!
 //! Docs read (TensorRT 11.5): developer guide, "Working with Dynamic Shapes" (a dimension built as
 //! `-1` takes any extent inside the profile's `min..=max`; `setInputShape` after
@@ -24,11 +33,27 @@
 //! `IExecutionContext::getTensorShape` (an output's dimensions are resolved once every input shape
 //! is set) and `ICudaEngine::getDeviceMemorySizeForProfileV2` (the scratch of a context of the
 //! profile at its largest shapes: one range serves every context that does not run concurrently);
-//! "Optimizing TensorRT Performance", CUDA Graphs (a graph is valid for the shapes and addresses
-//! it was captured with; one execution context per captured graph).
+//! "Optimizing TensorRT Performance", CUDA Graphs ("Graphs captured with TensorRT are specific to
+//! the input size and the state of the execution context"; "Modifying the context from which the
+//! graph was captured will result in undefined behavior when executing the graph"; "after changing
+//! the shapes of inputs ... call `enqueueV3()` once to flush deferred updates before capturing the
+//! graph"; one execution context per captured graph, their memory shared through
+//! `kUSER_MANAGED`). A pooled context is bound again only after the graph captured from it is
+//! destroyed: a session drops its graphs before its trunk, whose drop gives the contexts back.
+//!
+//! Prior art: trtutils PR 285 (PP-OCR recognition on TensorRT) keeps a pool of contexts, one per
+//! input shape, all in one `kUSER_MANAGED` device-memory block (about 2 MiB a context, as here),
+//! so a context's shape never changes and its graphs always replay; it sets the input shape on
+//! every new context, as [`RangeTrunk`] does on every bind. Two departures: an evicted key's
+//! context is bound again for the next key instead of destroyed (creating one is the slow step,
+//! which trtutils pays again after each eviction), and widths are not rounded up to a bucket:
+//! [`ppocr_rs::buckets`] runs a call at the shape asked, never a near one, and the PR's own table
+//! shows a coarse bucket (128) changing the recognised text (CER 2.41 % to 3.09 %). With
+//! contexts reused, a width never seen costs one bind, one eager pass and one capture, so the
+//! number of distinct widths does not need a bound beyond the cap of keys.
 
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use gpu_nn::net::BufferId;
 use gpu_nn::net::cuda::{
@@ -45,6 +70,14 @@ use super::engine_json::{EngineRecord, ShapeRange};
 use super::trunk::CHANNELS;
 use crate::models::non_finite::NonFinite;
 use crate::models::rows::{BestRows, RowsRun};
+
+/// Device bytes one execution context of a range engine holds with the CUDA graph captured from
+/// it and its session's own small buffers, outside TensorRT's allocator (whose allocations, the
+/// context's own included, are leased as they are made). No API reports them, so they are measured
+/// (`trt_ocr_range_device`, RTX A6000, TensorRT 11.5, the FP32 OCR engines, the driver's free
+/// memory read at its 2 MiB granularity): 33 recogniser contexts took 60 MiB (1.8 MiB each), 40
+/// detector contexts 108 MiB (2.7 MiB each). Rounded up to 4 MiB.
+pub const CONTEXT_BYTES: u64 = 4 << 20;
 
 /// What a range engine's record says of its one range profile, and what is served from it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -179,7 +212,7 @@ impl RangePlan {
         .map_err(|e| format!("the input shape {h}x{w} is not one of the range {range}: {e}"))
     }
 
-    /// The most lazy shapes held beyond the warm ones.
+    /// The most lazy `(shape, batch)` keys held beyond the warm shapes.
     #[must_use]
     pub fn max_lazy(&self) -> usize {
         if self.kind == Rows::Map {
@@ -226,9 +259,18 @@ impl RangePlan {
         Ok(SharedSizes::of(&layout, read))
     }
 
-    /// The device bytes of the engine's sessions: the shared arena and input, and for each session
-    /// held (the warm ones and the lazy cap) its own one-byte tail input and, with the guard, its
-    /// flags. Computed from the record alone, before the engine is deserialized.
+    /// The most execution contexts the engine holds: one per batch of each warm shape, one per
+    /// lazy key up to the cap, and the one a new key is made with before the least recently used
+    /// key gives its own back ([`ShapeSlots::get_or_make`] makes, then drops).
+    #[must_use]
+    pub fn max_contexts(&self) -> u64 {
+        (self.warm.len() * self.max_batch + self.max_lazy() + 1) as u64
+    }
+
+    /// The device bytes of the engine's sessions: the shared arena and input, and for each context
+    /// the engine may hold ([`Self::max_contexts`]) its device memory and graph
+    /// ([`CONTEXT_BYTES`]), its session's one-byte tail input and, with the guard, its flags.
+    /// Computed from the record alone, before the engine is deserialized.
     ///
     /// # Errors
     ///
@@ -236,8 +278,7 @@ impl RangePlan {
     pub fn lease(&self, guard: bool) -> Result<u64, String> {
         let shared = self.ceiling(guard)?;
         let flags = if guard { 4 * self.max_batch as u64 } else { 0 };
-        let held = (self.warm.len() + self.max_lazy()) as u64;
-        Ok(shared.arena + shared.input as u64 + held * (1 + flags))
+        Ok(shared.arena + shared.input as u64 + self.max_contexts() * (CONTEXT_BYTES + 1 + flags))
     }
 }
 
@@ -303,10 +344,49 @@ fn resolve_rows(
     })
 }
 
+/// The execution contexts of a range engine that no session holds, on the engine's range profile
+/// (module docs). Clones share the pool.
+#[derive(Clone, Default)]
+pub struct ContextPool(Arc<Mutex<Vec<Context>>>);
+
+impl ContextPool {
+    fn idle(&self) -> std::sync::MutexGuard<'_, Vec<Context>> {
+        // Every update is one push or pop, so a panic elsewhere leaves the list whole.
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// A context of `engine` on the profile of `plan`, switched on `stream` when it is created: an
+    /// idle one, else a new one.
+    ///
+    /// # Errors
+    ///
+    /// TensorRT made no context or refused the profile.
+    fn take(&self, engine: &Engine, plan: &RangePlan, stream: u64) -> Result<Context, TrtError> {
+        let idle = self.idle().pop();
+        if let Some(context) = idle {
+            return Ok(context);
+        }
+        let mut context = Context::new_user_managed(engine)?;
+        context.set_profile(plan.profile, stream)?;
+        Ok(context)
+    }
+
+    fn give(&self, contexts: impl IntoIterator<Item = Context>) {
+        self.idle().extend(contexts);
+    }
+
+    /// The contexts no session holds.
+    #[cfg(test)]
+    fn len(&self) -> usize {
+        self.idle().len()
+    }
+}
+
 /// One shape of a range engine as the trunk of a session (module docs).
 pub struct RangeTrunk {
     // Field order is drop order: the contexts go before the engine they were made from.
     contexts: HashMap<usize, Context>,
+    pool: ContextPool,
     shape: [ShapeProfile; 1],
     hw: (usize, usize),
     plan: RangePlan,
@@ -323,7 +403,11 @@ impl std::fmt::Debug for RangeTrunk {
 }
 
 impl RangeTrunk {
-    fn build(plan: &RangePlan, hw: (usize, usize), rows: usize, engine: Option<Engine>) -> Self {
+    fn build(
+        plan: &RangePlan,
+        (hw, rows): ((usize, usize), usize),
+        (engine, pool): (Option<Engine>, ContextPool),
+    ) -> Self {
         let output = TrunkOutput {
             name: plan.output.clone(),
             map: BufferId(0),
@@ -331,6 +415,7 @@ impl RangeTrunk {
         };
         Self {
             contexts: HashMap::new(),
+            pool,
             shape: [ShapeProfile {
                 min_batch: 1,
                 max_batch: plan.max_batch,
@@ -346,13 +431,19 @@ impl RangeTrunk {
     /// The range's largest shape with `rows` rows, for the layout of the shared buffers: it has no
     /// engine and binds nothing.
     fn planned(plan: &RangePlan, rows: usize) -> Self {
-        Self::build(plan, plan.range.max, rows, None)
+        Self::build(plan, (plan.range.max, rows), (None, ContextPool::default()))
     }
 
-    /// The shape `hw` of `engine`, whose output has `rows` rows there ([`RangeProbe::rows`]).
+    /// The shape `hw` of `engine`, whose output has `rows` rows there ([`RangeProbe::rows`]), its
+    /// contexts taken from `pool` and given back to it when the trunk is dropped.
     #[must_use]
-    pub fn at(engine: Engine, plan: &RangePlan, hw: (usize, usize), rows: usize) -> Self {
-        Self::build(plan, hw, rows, Some(engine))
+    pub fn at(
+        (engine, pool): (Engine, &ContextPool),
+        plan: &RangePlan,
+        hw: (usize, usize),
+        rows: usize,
+    ) -> Self {
+        Self::build(plan, (hw, rows), (Some(engine), pool.clone()))
     }
 
     /// The rows of one image of the output at this shape.
@@ -373,9 +464,9 @@ impl RangeTrunk {
             ));
         };
         let refused = |e: TrtError| e.to_string();
-        let mut context = Context::new_user_managed(engine).map_err(refused)?;
-        context
-            .set_profile(self.plan.profile, stream)
+        let mut context = self
+            .pool
+            .take(engine, &self.plan, stream)
             .map_err(refused)?;
         let rows = resolve_rows(&mut context, &self.plan, self.hw, batch)?;
         if rows != self.rows() {
@@ -394,6 +485,15 @@ impl RangeTrunk {
             .set_device_memory(at.scratch, self.plan.scratch)
             .map_err(refused)?;
         Ok(context)
+    }
+}
+
+impl Drop for RangeTrunk {
+    fn drop(&mut self) {
+        // The session drops its graphs before its trunk: no graph captured from these contexts is
+        // left when they are bound again.
+        self.pool
+            .give(self.contexts.drain().map(|(_, context)| context));
     }
 }
 
@@ -428,21 +528,27 @@ impl Trunk for RangeTrunk {
     }
 }
 
-/// Makes the session of one shape of a range engine: every batch `1..=max_batch` of it, in the
-/// engine's shared buffers.
+/// Makes the session of one shape of a range engine in the engine's shared buffers: at every batch
+/// `1..=max_batch`, or at one batch alone.
 pub trait MakeShape: Send {
-    /// The session of `(h, w)`, its one shape.
+    /// The session of `(h, w)`, its one shape, binding and capturing the batch `only_batch` alone
+    /// when it names one, else every batch.
     ///
     /// # Errors
     ///
     /// The engine's or the session's refusal.
-    fn make(&mut self, hw: (usize, usize)) -> Result<Box<dyn TrunkRun>, Fault>;
+    fn make(
+        &mut self,
+        hw: (usize, usize),
+        only_batch: Option<usize>,
+    ) -> Result<Box<dyn TrunkRun>, Fault>;
 }
 
 /// A range engine's sessions as the family's rows run reads them (module docs).
 pub struct RangeRows {
     // Field order is drop order: the sessions go before the maker, which holds the engine.
-    slots: ShapeSlots<Box<dyn TrunkRun>>,
+    warm: Vec<(Shape, Box<dyn TrunkRun>)>,
+    lazy: ShapeSlots<Box<dyn TrunkRun>, (Shape, usize)>,
     maker: Box<dyn MakeShape>,
     plan: Arc<RangePlan>,
     non_finite: NonFinite,
@@ -463,24 +569,31 @@ impl RangeRows {
         let mut warm = Vec::with_capacity(plan.warm.len());
         for &hw in &plan.warm {
             let shape = plan.shape_of(hw).map_err(Fault::Failed)?;
-            warm.push((shape, maker.make(hw)?));
+            warm.push((shape, maker.make(hw, None)?));
         }
         Ok(Self {
-            slots: ShapeSlots::new(warm),
+            warm,
+            lazy: ShapeSlots::new([]),
             maker,
             plan,
             non_finite,
         })
     }
 
-    /// The shapes held, the warm ones first.
+    /// The warm shapes, held at every batch.
     #[must_use]
-    pub fn held(&self) -> Vec<Shape> {
-        self.slots.shapes()
+    pub fn warm(&self) -> Vec<Shape> {
+        self.warm.iter().map(|(shape, _)| *shape).collect()
     }
 
-    /// The session of the input `trailing` (`[3, h, w]`) for a batch of `batch`, made when it is
-    /// not held.
+    /// The lazy `(shape, batch)` keys held.
+    #[must_use]
+    pub fn lazy(&self) -> Vec<(Shape, usize)> {
+        self.lazy.shapes()
+    }
+
+    /// The session of the input `trailing` (`[3, h, w]`) for a batch of `batch`: a warm shape's, or
+    /// the lazy key's, made at that batch when it is not held.
     fn session(&mut self, trailing: &[i64], batch: usize) -> Result<&mut Box<dyn TrunkRun>, Fault> {
         let hw = match trailing {
             [3, h, w] => (
@@ -500,8 +613,12 @@ impl RangeRows {
                 hw.0, hw.1, self.plan.range, self.plan.max_batch
             )));
         }
+        if let Some(at) = self.warm.iter().position(|(warm, _)| *warm == shape) {
+            return Ok(&mut self.warm[at].1);
+        }
         let maker = &mut self.maker;
-        self.slots.get_or_make(shape, || maker.make(hw))
+        self.lazy
+            .get_or_make((shape, batch), || maker.make(hw, Some(batch)))
     }
 }
 

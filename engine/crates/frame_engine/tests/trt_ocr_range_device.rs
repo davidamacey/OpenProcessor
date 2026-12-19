@@ -12,7 +12,13 @@
 //!   identical on at least the `ocr_rec` share of the strips, at every width, at a batch of 1 and
 //!   of 16;
 //! * a shape outside the range, or a detector side that is not a multiple of 32, is refused naming
-//!   the shape and the range.
+//!   the shape and the range;
+//! * a `(shape, batch)` never seen, of either network, costs its first call less than a runner's
+//!   share of the call deadline (`call_timeout_seconds / workers`: a runner's queue of new shapes
+//!   still answers in time), and the card memory the new keys take stays inside the contexts the
+//!   placement's lease declares for them (`CONTEXT_BYTES` each, the lazy cap and one) plus what
+//!   TensorRT's allocator leases as it goes; more recogniser keys than its cap are asked, so the
+//!   oldest give their contexts back.
 //!
 //! ```text
 //! CUDA_DEVICE_ORDER=PCI_BUS_ID CUDA_VISIBLE_DEVICES=2 \
@@ -28,6 +34,7 @@
 mod device_rig;
 
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use device_rig::{Placed, Rig, model_name, photos, place, planes, rig};
 use frame_engine::models::config::{PrecisionChoice, RowsPrecisions};
@@ -35,11 +42,13 @@ use frame_engine::models::device::CudaSessions;
 use frame_engine::models::families::{Family, Folder, Sessions};
 use frame_engine::models::rows::RowsRun;
 use frame_engine::models::trt::embed::Rows;
+use frame_engine::models::trt::range::CONTEXT_BYTES;
+use frame_engine::settings::Settings;
 use gpu_frame::DeviceRange;
 use gpu_nn::net::cuda::DeviceSource;
 use gpu_nn::net::fp16::Precision;
 use gpu_parity::bars::precision_bars;
-use gpu_runtime::{LoadContext, ModelId};
+use gpu_runtime::{DeviceBackend, LoadContext, ModelId};
 use ppocr_rs::decode::{best_classes, unshuffle_map};
 
 /// The probability the DB post-processing binarises the detector's map at.
@@ -276,4 +285,160 @@ fn a_shape_outside_the_range_is_refused_by_name() {
         .rows(&[3, 64, 128], 1, &[part])
         .unwrap_or_else(|e| panic!("{det_name} at 64x128 after a refusal: {e}"));
     assert_eq!(map.len(), 64 * 128);
+}
+
+/// New shapes of each network after the warm one: more keys than the recogniser's lazy cap.
+const NEW_SHAPES: usize = 40;
+/// The batch of a new width's first calls: a few lines of one photo; then a batch of 1 at the same
+/// width, another key of the width.
+const NEW_WIDTH_BATCH: usize = 4;
+
+const MIB: f64 = 1024.0 * 1024.0;
+
+/// What the new shapes of one network cost: the slowest first call of a key, and how far the card's
+/// free memory fell below its level after the warm calls, and TensorRT's allocator's share of it.
+struct NewShapes {
+    slowest: Duration,
+    grown: u64,
+    allocator: u64,
+}
+
+/// Runs `keys` (each `(hw, batch)` called twice, the first call timed) on `placed`, after the warm
+/// shape's calls `warm`, printing each first call's time and the card memory it took.
+fn new_shapes(
+    rig: &Rig,
+    name: &str,
+    placed: &mut Placed,
+    warm: &[((usize, usize), usize)],
+    keys: &[((usize, usize), usize)],
+) -> NewShapes {
+    let classes = placed.channels;
+    let free = || rig.dev.mem_info().expect("the card's memory").0;
+    let leased = || rig.governor.snapshot().leased_bytes();
+    let mut call = |(h, w): (usize, usize), batch: usize| {
+        let data = vec![128u8; batch * 3 * h * w];
+        let (_held, part) = uploaded(rig, &data);
+        let trailing = [3, h as i64, w as i64];
+        let started = Instant::now();
+        if placed.channels == 1 {
+            let map = placed.run.rows(&trailing, batch, &[part]).expect("the map");
+            assert_eq!(map.len(), batch * h * w, "{name} at {h}x{w}");
+        } else {
+            let steps = best(
+                placed.run.as_mut(),
+                (&trailing, batch),
+                &part,
+                (classes, classes),
+            );
+            assert_eq!(steps.len() % batch, 0, "{name} at {h}x{w}");
+        }
+        started.elapsed()
+    };
+    for &(hw, batch) in warm {
+        call(hw, batch);
+    }
+    let (free_at_start, leased_at_start) = (free(), leased());
+    let mut lowest = free_at_start;
+    let mut slowest = Duration::ZERO;
+    for &((h, w), batch) in keys {
+        let before = free();
+        let first = call((h, w), batch);
+        let after = free();
+        let again = call((h, w), batch);
+        lowest = lowest.min(free());
+        slowest = slowest.max(first);
+        println!(
+            "{name}: {h}x{w} batch {batch}: first call {:.1} ms (+{:.1} MiB), again {:.2} ms",
+            first.as_secs_f64() * 1e3,
+            before.saturating_sub(after) as f64 / MIB,
+            again.as_secs_f64() * 1e3,
+        );
+    }
+    NewShapes {
+        slowest,
+        grown: free_at_start.saturating_sub(lowest),
+        allocator: leased().saturating_sub(leased_at_start),
+    }
+}
+
+/// Holds `cost` to the bars of the module docs: a first call under a runner's share of the call
+/// deadline, and the card's growth inside the contexts the lazy cap lets the engine hold with their
+/// graphs ([`CONTEXT_BYTES`] each, which the placement leases) plus what TensorRT's allocator leased
+/// as it went.
+fn hold_to_the_bars(
+    name: &str,
+    placed: &Placed,
+    cost: &NewShapes,
+    (keys, max_lazy): (usize, usize),
+) {
+    let settings = Settings::default();
+    let share =
+        Duration::from_secs_f64(settings.call_timeout_seconds / f64::from(settings.workers));
+    let contexts = (keys.min(max_lazy) + 1) as u64;
+    let declared = contexts * CONTEXT_BYTES;
+    println!(
+        "{name}: the card grew {:.1} MiB at most (TensorRT's allocator leased {:.1} MiB more); {contexts} lazy contexts are declared as {:.1} MiB of the placement's lease of {:.1} MiB; slowest first call {:.1} ms against a share of {:.0} ms",
+        cost.grown as f64 / MIB,
+        cost.allocator as f64 / MIB,
+        declared as f64 / MIB,
+        placed.lease as f64 / MIB,
+        cost.slowest.as_secs_f64() * 1e3,
+        share.as_secs_f64() * 1e3,
+    );
+    assert!(
+        cost.slowest < share,
+        "{name}: a new key's first call took {:?}, a runner's share of the deadline is {share:?}",
+        cost.slowest
+    );
+    assert!(
+        cost.grown <= declared + cost.allocator,
+        "{name}: the card grew {} bytes over the new keys; the lease declares {declared} for the lazy contexts and TensorRT's allocator leased {}",
+        cost.grown,
+        cost.allocator
+    );
+}
+
+#[test]
+#[ignore = "needs a card, TensorRT and the built engines"]
+fn new_recogniser_widths_are_cheap_in_time_and_inside_the_lease() {
+    let rig = rig();
+    let name = model_name("OP_TRT_TEST_OCR_REC", "paddleocr_rec_trt_uint8");
+    let mut rec = on_tensorrt(&rig, &name, Rows::Probabilities);
+    let warm = rec.shapes[0];
+    assert_eq!(warm.0, 48);
+    // the warm width at the batches the test uses: no session is made by these
+    let warm_calls = [(warm, NEW_WIDTH_BATCH), (warm, 1)];
+    // two keys per width: more than the lazy cap, so the least recently used give their contexts back
+    let keys: Vec<_> = (0..NEW_SHAPES)
+        .map(|i| (48, 333 + 41 * i))
+        .inspect(|hw| assert_ne!(*hw, warm))
+        .flat_map(|hw| [(hw, NEW_WIDTH_BATCH), (hw, 1)])
+        .collect();
+    let cost = new_shapes(&rig, &name, &mut rec, &warm_calls, &keys);
+    hold_to_the_bars(
+        &name,
+        &rec,
+        &cost,
+        (keys.len(), ppocr_rs::buckets::MAX_LAZY),
+    );
+}
+
+#[test]
+#[ignore = "needs a card, TensorRT and the built engines"]
+fn new_detector_shapes_are_cheap_in_time_and_inside_the_lease() {
+    let rig = rig();
+    let name = model_name("OP_TRT_TEST_OCR_DET", "paddleocr_det_trt_uint8");
+    let mut det = on_tensorrt(&rig, &name, Rows::Map);
+    let warm = det.shapes[0];
+    let keys: Vec<_> = (0..NEW_SHAPES)
+        .map(|i| ((64 + 32 * (i % 10), 128 + 64 * (i / 10)), 1))
+        .inspect(|(hw, _)| assert_ne!(*hw, warm))
+        .collect();
+    let cost = new_shapes(&rig, &name, &mut det, &[(warm, 1)], &keys);
+    hold_to_the_bars(
+        &name,
+        &det,
+        &cost,
+        (keys.len(), ppocr_rs::buckets::MAX_LAZY_DET),
+    );
 }

@@ -164,7 +164,7 @@ fn the_ids_come_back_in_the_order_given() {
 mod layout {
     use gpu_nn::net::cuda::{
         Bindings, ContextKey, LayoutError, ShapeProfile, ShapeSpec, SharedSizes, Trunk, TrunkError,
-        TrunkLayout, TrunkOutput, bind_contexts,
+        TrunkLayout, TrunkOutput, bind_batches, bind_contexts,
     };
     use gpu_nn::net::heads::Softmax;
     use gpu_nn::net::{BufferDesc, BufferId, Maps, Program, ProgramInput, Step, View};
@@ -329,6 +329,30 @@ mod layout {
                 assert_eq!(addr % 256, 0);
             }
         }
+    }
+
+    #[test]
+    fn a_session_of_one_batch_binds_that_batch_of_each_shape_alone_at_the_same_addresses() {
+        let (a, b) = (tail(16), tail(40));
+        let mut fake = Fake::new(vec![profile(16, 3), profile(40, 3)]);
+        let layout = TrunkLayout::plan(&specs(&a, &b), &fake, 3).expect("a layout");
+        bind_batches(&layout, &mut fake, (0x10_0000, 0x90_0000), STREAM, 2..=2).expect("binds");
+        let keys: Vec<(usize, usize)> = fake
+            .bound
+            .iter()
+            .map(|(k, ..)| (k.shape, k.batch))
+            .collect();
+        assert_eq!(keys, [(0, 2), (1, 2)]);
+        for (key, at, _) in &fake.bound {
+            let c = layout.context(*key).expect("a context");
+            assert_eq!(at.scratch, 0x10_0000 + c.scratch);
+        }
+        // the alignment is checked for a one-batch session too
+        let mut other = Fake::new(vec![profile(16, 3), profile(40, 3)]);
+        let error = bind_batches(&layout, &mut other, (0x10_0100, 0x90_0000), STREAM, 3..=3)
+            .expect_err("misaligned");
+        assert!(error.to_string().contains("multiple of 512"), "{error}");
+        assert!(other.bound.is_empty());
     }
 
     #[test]

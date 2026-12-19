@@ -81,8 +81,17 @@ pub const MAX_LAZY: usize = 32;
 /// detector's one runner thread) where a held one costs about 25 MiB of graphs on the card.
 pub const MAX_LAZY_DET: usize = 64;
 
-impl Shape {
-    /// The lazy cap of this shape's network.
+/// What [`ShapeSlots`] holds a value per: a shape, or a shape and a batch size. Keys of one network
+/// share its lazy cap.
+pub trait SlotKey: Copy + PartialEq {
+    /// The most lazy keys of this key's network held at once.
+    fn max_lazy(self) -> usize;
+
+    /// Whether `other` counts against the same cap.
+    fn same_network(self, other: Self) -> bool;
+}
+
+impl SlotKey for Shape {
     fn max_lazy(self) -> usize {
         match self {
             Self::Det { .. } => MAX_LAZY_DET,
@@ -98,8 +107,20 @@ impl Shape {
     }
 }
 
-struct Slot<T> {
-    shape: Shape,
+/// A shape at one batch size: the key of a session that binds one execution context per
+/// `(shape, batch)` on first use (the `TensorRT` range engines), capped as its shape's network.
+impl SlotKey for (Shape, usize) {
+    fn max_lazy(self) -> usize {
+        self.0.max_lazy()
+    }
+
+    fn same_network(self, other: Self) -> bool {
+        self.0.same_network(other.0)
+    }
+}
+
+struct Slot<T, K> {
+    shape: K,
     pinned: bool,
     used: u64,
     value: T,
@@ -113,15 +134,18 @@ struct Slot<T> {
 /// up to 1920 and any width up to 2048), and what PaddleOCR's own preprocess asks for follows the
 /// photo, so no table fixed beforehand covers it. A call is never run at a near shape: the shape
 /// asked for is the one made.
-pub struct ShapeSlots<T> {
-    slots: Vec<Slot<T>>,
+///
+/// The key is a [`Shape`] by default; a session that holds one value per shape and batch size keys
+/// its slots by `(Shape, usize)` under the same caps.
+pub struct ShapeSlots<T, K = Shape> {
+    slots: Vec<Slot<T, K>>,
     tick: u64,
 }
 
-impl<T> ShapeSlots<T> {
-    /// The slots of the shapes a session is loaded with, which are never dropped.
+impl<T, K: SlotKey> ShapeSlots<T, K> {
+    /// The slots of the keys a session is loaded with, which are never dropped.
     #[must_use]
-    pub fn new(warm: impl IntoIterator<Item = (Shape, T)>) -> Self {
+    pub fn new(warm: impl IntoIterator<Item = (K, T)>) -> Self {
         let slots = warm
             .into_iter()
             .map(|(shape, value)| Slot {
@@ -134,15 +158,15 @@ impl<T> ShapeSlots<T> {
         Self { slots, tick: 0 }
     }
 
-    /// The shapes held, loaded ones first.
+    /// The keys held, loaded ones first.
     #[must_use]
-    pub fn shapes(&self) -> Vec<Shape> {
+    pub fn shapes(&self) -> Vec<K> {
         self.slots.iter().map(|s| s.shape).collect()
     }
 
     /// The value held for `shape`, if any.
     #[must_use]
-    pub fn get(&self, shape: Shape) -> Option<&T> {
+    pub fn get(&self, shape: K) -> Option<&T> {
         self.slots
             .iter()
             .find(|s| s.shape == shape)
@@ -156,7 +180,7 @@ impl<T> ShapeSlots<T> {
     /// What `make` answers; nothing is held for a shape that failed.
     pub fn get_or_make<E>(
         &mut self,
-        shape: Shape,
+        shape: K,
         make: impl FnOnce() -> Result<T, E>,
     ) -> Result<&mut T, E> {
         self.tick += 1;
@@ -181,8 +205,8 @@ impl<T> ShapeSlots<T> {
 
     /// Makes room for `incoming`: the least recently used lazy shape of its network goes when the
     /// network's cap is reached.
-    fn drop_least_recent(&mut self, incoming: Shape) {
-        let lazy = |s: &Slot<T>| !s.pinned && s.shape.same_network(incoming);
+    fn drop_least_recent(&mut self, incoming: K) {
+        let lazy = |s: &Slot<T, K>| !s.pinned && s.shape.same_network(incoming);
         if self.slots.iter().filter(|s| lazy(s)).count() < incoming.max_lazy() {
             return;
         }
