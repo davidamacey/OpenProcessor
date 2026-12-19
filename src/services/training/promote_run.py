@@ -31,6 +31,7 @@ from src.services.training.promote_gate import (
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
 
+    from src.services.models.engine_build import EngineBuilder
     from src.services.training.class_remap import ClassRemapResult
     from src.services.training.job_models import TrainJobStatus
     from src.services.training.model_promote import NativeConverter, PromotionRecorder
@@ -278,10 +279,11 @@ async def execute_promote(
     payload: PromoteRequest,
     recorder: PromotionRecorder,
     native_converter: NativeConverter,
+    engine_builder: EngineBuilder,
     on_phase: Callable[[str], Awaitable[None]] | None = None,
 ) -> PromoteResponse:
-    """Convert the run for ``plan`` (the frame engine's model folder), serve it, and stamp the
-    run's lineage."""
+    """Convert the run for ``plan`` (the frame engine's model folder), build its TensorRT engines,
+    serve it, and stamp the run's lineage."""
     from src.services.training.model_promote import promote_yolo26
     from src.services.training.promote_errors import (
         CheckpointNotFoundError,
@@ -296,6 +298,7 @@ async def execute_promote(
             triton_name=plan.triton_name,
             recorder=recorder,
             native_converter=native_converter,
+            engine_builder=engine_builder,
             max_batch_size=payload.max_batch_size,
             input_size=payload.input_size,
             overwrite=payload.overwrite,
@@ -323,4 +326,5 @@ async def execute_promote(
         lineage_stamped=lineage_stamped,
         class_remap_source=plan.class_remap.source,
         cold_start_expected_on_first_inference=result.cold_start_expected_on_first_inference,
+        engine_message=result.engine_message,
     )

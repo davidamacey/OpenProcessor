@@ -50,14 +50,15 @@ fn the_accepted_golden_lines_are_this_writers_output_byte_for_byte() {
             profiles,
             max_batch: parsed["max_batch"].as_u64().expect("max") as usize,
             opt_batch: parsed["opt_batch"].as_u64().expect("opt") as usize,
+            required: parsed["required"].as_bool().expect("required"),
             dir: PathBuf::new(),
         };
         assert_eq!(needed.line(), line, "{}", case["name"]);
         written += 1;
     }
     assert_eq!(
-        written, 9,
-        "the two detector lines, one FP16 line per one-network family and the two OCR range lines"
+        written, 10,
+        "the two detector lines and a required one, one FP16 line per one-network family and the two OCR range lines"
     );
 }
 
@@ -623,4 +624,143 @@ fn a_model_the_start_list_names_still_stops_the_list_when_it_is_not_installed() 
     let listed = listing(&["yolo26_small_trt", "arcface_w600k_r50"]);
     let why = needed(repo.path(), &listed, false).expect_err("the start list is loud");
     assert!(why.contains("no version directory"), "{why}");
+}
+
+/// `repository()` with `name`, a detector made on this install (a promote or an upload): the
+/// detector's folder again, its config naming `name`.
+fn repository_with_a_users_model(name: &str) -> tempfile::TempDir {
+    let repo = repository();
+    let from = repo.path().join("yolo26_small_trt");
+    let dir = repo.path().join(name);
+    fs::create_dir_all(dir.join("1")).expect("a version");
+    for file in ["1/model.json", "1/model.safetensors"] {
+        if from.join(file).is_file() {
+            fs::copy(from.join(file), dir.join(file)).expect("the weights");
+        }
+    }
+    let config = fs::read_to_string(from.join("config.pbtxt")).expect("the config");
+    fs::write(
+        dir.join("config.pbtxt"),
+        config.replace("\"yolo26_small_trt\"", &format!("\"{name}\"")),
+    )
+    .expect("the users config");
+    repo
+}
+
+fn tensorrt_for_yolo() -> NativeSettings {
+    settings(
+        ExecutorChoices {
+            default: ExecutorChoice::Auto,
+            families: vec![(Family::Yolo, ExecutorChoice::TensorRt)],
+        },
+        PrecisionChoice::Fp16,
+    )
+}
+
+#[test]
+fn a_model_made_on_this_install_is_listed_like_a_shipped_detector() {
+    let repo = repository_with_a_users_model("acc-r3__wheels");
+    let auto = settings(ExecutorChoices::default(), PrecisionChoice::Fp16);
+    let got = needed(repo.path(), &auto, true).expect("every model");
+    let users: Vec<&Needed> = got
+        .engines
+        .iter()
+        .filter(|n| n.model == "acc-r3__wheels")
+        .collect();
+    assert_eq!(users.len(), 1, "{:?}", got.engines);
+    assert_eq!(users[0].family, Family::Yolo);
+    let shipped = needed_for(repo.path(), "yolo26_small_trt", &auto).expect("reads");
+    assert_eq!(
+        users[0].profiles, shipped[0].profiles,
+        "the same shapes as the detector it copies"
+    );
+}
+
+#[test]
+fn an_engine_is_required_only_where_the_settings_name_tensorrt() {
+    let repo = repository();
+    let auto = settings(ExecutorChoices::default(), PrecisionChoice::Fp16);
+    let got = needed_for(repo.path(), "yolo26_small_trt", &auto).expect("reads");
+    assert!(!got[0].required, "auto serves the model on rust without it");
+    assert!(
+        got[0].line().ends_with(", \"required\": false}"),
+        "{}",
+        got[0].line()
+    );
+    let named = needed_for(repo.path(), "yolo26_small_trt", &tensorrt_for_yolo()).expect("reads");
+    assert!(named[0].required);
+    assert!(
+        named[0].line().ends_with(", \"required\": true}"),
+        "{}",
+        named[0].line()
+    );
+    // the recogniser's family is still `auto`
+    let faces =
+        needed_for(repo.path(), "arcface_w600k_r50_uint8", &tensorrt_for_yolo()).expect("reads");
+    assert!(faces.iter().all(|n| !n.required));
+}
+
+#[test]
+fn a_version_with_only_a_0_7_0_engine_is_not_installed_and_does_not_stop_the_list() {
+    let repo = repository();
+    let dir = repo.path().join("old_upload");
+    fs::create_dir_all(dir.join("1")).expect("a version");
+    fs::write(dir.join("1/model.plan"), b"engine-0.7.0").expect("the old engine");
+    let config =
+        fs::read_to_string(repo.path().join("yolo26_small_trt/config.pbtxt")).expect("the config");
+    fs::write(
+        dir.join("config.pbtxt"),
+        config.replace("\"yolo26_small_trt\"", "\"old_upload\""),
+    )
+    .expect("its config");
+    let auto = settings(ExecutorChoices::default(), PrecisionChoice::Fp16);
+    let got = needed(repo.path(), &auto, true).expect("the list is made");
+    assert_eq!(got.not_installed, ["old_upload"]);
+    assert!(got.engines.iter().all(|n| n.model != "old_upload"));
+}
+
+#[test]
+fn the_running_engine_answers_one_models_lines_as_engines_needed_prints_them() {
+    let repo = repository_with_a_users_model("wheels");
+    let source = NeedsSource {
+        root: repo.path().to_owned(),
+        settings: settings(ExecutorChoices::default(), PrecisionChoice::Fp16),
+    };
+    let answer = source.answer(Some("model=wheels"));
+    assert_eq!(answer.status, 200, "{}", answer.body);
+    let printed: String = needed_for(repo.path(), "wheels", &source.settings)
+        .expect("reads")
+        .iter()
+        .map(|n| n.line() + "\n")
+        .collect();
+    assert_eq!(answer.body, printed);
+    assert_eq!(answer.body.lines().count(), 1);
+    // the family on `rust`: nothing to build
+    let rust = NeedsSource {
+        settings: settings(
+            ExecutorChoices {
+                default: ExecutorChoice::Rust,
+                families: Vec::new(),
+            },
+            PrecisionChoice::Fp16,
+        ),
+        ..source.clone()
+    };
+    assert_eq!(
+        rust.answer(Some("model=wheels")),
+        Answer {
+            status: 200,
+            body: String::new()
+        }
+    );
+    assert_eq!(source.answer(Some("model=absent")).status, 404);
+    for bad in [
+        None,
+        Some(""),
+        Some("name=wheels"),
+        Some("model=../x"),
+        Some("model="),
+    ] {
+        assert_eq!(source.answer(bad).status, 400, "{bad:?}");
+    }
 }

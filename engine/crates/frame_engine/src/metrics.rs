@@ -1,6 +1,7 @@
 //! The engine's Prometheus series: the names, kinds and labels of `frame_engine/stage_metrics.py`
 //! (the generated contract lists them: `metrics` and `stages`), plus the process series of
-//! Python's `ProcessCollector`, read from `/proc/self`. Served on `OP_FRAME_ENGINE_METRICS_PORT`.
+//! Python's `ProcessCollector`, read from `/proc/self`. Served on `OP_FRAME_ENGINE_METRICS_PORT`,
+//! which also answers `GET /engines/needed?model=<name>` ([`needed::NeedsSource`]).
 //!
 //! The text is OpenMetrics (`prometheus-client` 0.26 writes no other): a counter family `x`
 //! appears as `x_total`, as in the Python engine's, but without its `_created` series.
@@ -25,6 +26,7 @@ use prometheus_client::registry::Registry;
 use tokio::net::TcpListener;
 
 use crate::models::ModelMetrics;
+use crate::models::trt::needed;
 use crate::video::metrics::VideoMetrics;
 
 /// The content type of [`Metrics::render`] (OpenMetrics 1.0).
@@ -573,13 +575,56 @@ impl Collector for ProcessSeries {
     }
 }
 
-/// Serves the exposition on `listener` to every GET, whatever the path (as the Python engine's
-/// `start_http_server` does), until `stop` completes.
+/// The answer to `request`: the engines `needs` says a model needs at [`needed::NEEDED_PATH`]
+/// (read from disk off the network threads), the exposition at every other path (as the Python
+/// engine's `start_http_server` does).
+async fn answer(
+    request: &Request<hyper::body::Incoming>,
+    metrics: &Metrics,
+    needs: Option<&Arc<needed::NeedsSource>>,
+) -> Response<Full<Bytes>> {
+    let reply = |status: u16, kind: &str, body: Bytes| {
+        Response::builder()
+            .status(status)
+            .header("content-type", kind)
+            .body(Full::new(body))
+            .expect("a response with a valid status and one header")
+    };
+    if request.uri().path() != needed::NEEDED_PATH {
+        return reply(200, CONTENT_TYPE, Bytes::from(metrics.render()));
+    }
+    let Some(needs) = needs else {
+        return reply(
+            404,
+            TEXT,
+            Bytes::from_static(b"this engine serves no model repository"),
+        );
+    };
+    let needs = Arc::clone(needs);
+    let query = request.uri().query().map(str::to_owned);
+    let answered = tokio::task::spawn_blocking(move || needs.answer(query.as_deref())).await;
+    match answered {
+        Ok(a) => reply(a.status, TEXT, Bytes::from(a.body)),
+        Err(e) => reply(500, TEXT, Bytes::from(e.to_string())),
+    }
+}
+
+/// The content type of the answers that are not the exposition.
+const TEXT: &str = "text/plain; charset=utf-8";
+
+/// Serves the exposition on `listener` to every GET, whatever the path, and the engines a model
+/// needs at [`needed::NEEDED_PATH`] (from `needs`; 404 without a repository), until `stop`
+/// completes.
 ///
 /// # Panics
 ///
-/// Never in practice: building the response with one valid header cannot fail.
-pub async fn serve(listener: TcpListener, metrics: Arc<Metrics>, stop: impl Future<Output = ()>) {
+/// Never in practice: building a response with a valid status and one header cannot fail.
+pub async fn serve(
+    listener: TcpListener,
+    metrics: Arc<Metrics>,
+    needs: Option<Arc<needed::NeedsSource>>,
+    stop: impl Future<Output = ()>,
+) {
     tokio::pin!(stop);
     loop {
         let stream = tokio::select! {
@@ -590,21 +635,16 @@ pub async fn serve(listener: TcpListener, metrics: Arc<Metrics>, stop: impl Futu
             },
         };
         let metrics = Arc::clone(&metrics);
+        let needs = needs.clone();
         tokio::spawn(async move {
-            let answer = service_fn(move |_request: Request<hyper::body::Incoming>| {
-                let body = Bytes::from(metrics.render());
-                async move {
-                    Ok::<_, Infallible>(
-                        Response::builder()
-                            .header("content-type", CONTENT_TYPE)
-                            .body(Full::new(body))
-                            .expect("a response with one header"),
-                    )
-                }
+            let service = service_fn(move |request: Request<hyper::body::Incoming>| {
+                let metrics = Arc::clone(&metrics);
+                let needs = needs.clone();
+                async move { Ok::<_, Infallible>(answer(&request, &metrics, needs.as_ref()).await) }
             });
             // a scraper that hangs up mid-answer is its own business
             let _ = hyper::server::conn::http1::Builder::new()
-                .serve_connection(TokioIo::new(stream), answer)
+                .serve_connection(TokioIo::new(stream), service)
                 .await;
         });
     }
@@ -879,7 +919,7 @@ mod tests {
         let m = Metrics::new();
         m.set_in_flight_source(|| 7);
         let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
-        let server = tokio::spawn(serve(listener, m, async {
+        let server = tokio::spawn(serve(listener, m, None, async {
             let _ = stopped.await;
         }));
         let mut client = tokio::net::TcpStream::connect(addr).await.expect("connect");
@@ -897,6 +937,59 @@ mod tests {
             "{reply}"
         );
         assert!(reply.contains("op_frame_engine_in_flight 7"), "{reply}");
+        stop.send(()).expect("stop");
+        server.await.expect("the server ends when told to");
+    }
+
+    async fn get(addr: std::net::SocketAddr, target: &str) -> String {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let mut client = tokio::net::TcpStream::connect(addr).await.expect("connect");
+        client
+            .write_all(
+                format!("GET {target} HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n").as_bytes(),
+            )
+            .await
+            .expect("send");
+        let mut reply = String::new();
+        client.read_to_string(&mut reply).await.expect("read");
+        reply
+    }
+
+    #[tokio::test]
+    async fn the_engines_path_answers_from_the_repository_and_without_one_is_not_found() {
+        let repo = tempfile::tempdir().expect("a repository");
+        let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+        let addr = listener.local_addr().expect("addr");
+        let needs = Arc::new(needed::NeedsSource {
+            root: repo.path().to_owned(),
+            settings: crate::models::config::NativeSettings::default(),
+        });
+        let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
+        let server = tokio::spawn(serve(listener, Metrics::new(), Some(needs), async {
+            let _ = stopped.await;
+        }));
+        let missing = get(addr, "/engines/needed?model=nothing_here").await;
+        assert!(missing.starts_with("HTTP/1.1 404"), "{missing}");
+        assert!(missing.contains("nothing_here: no such model"), "{missing}");
+        let bad = get(addr, "/engines/needed?model=../etc").await;
+        assert!(bad.starts_with("HTTP/1.1 400"), "{bad}");
+        // every other path is still the exposition
+        let scrape = get(addr, "/metrics").await;
+        assert!(
+            scrape.starts_with("HTTP/1.1 200") && scrape.contains("# EOF"),
+            "{scrape}"
+        );
+        stop.send(()).expect("stop");
+        server.await.expect("the server ends when told to");
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+        let addr = listener.local_addr().expect("addr");
+        let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
+        let server = tokio::spawn(serve(listener, Metrics::new(), None, async {
+            let _ = stopped.await;
+        }));
+        let none = get(addr, "/engines/needed?model=a").await;
+        assert!(none.starts_with("HTTP/1.1 404"), "{none}");
         stop.send(()).expect("stop");
         server.await.expect("the server ends when told to");
     }

@@ -22,6 +22,7 @@ from src.config.project_context import bind_project
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
 
+    from src.services.models.engine_build import EngineBuilder
     from src.services.training.model_promote import NativeConverter
     from src.tasks.runtime.context import JobContext
 
@@ -29,18 +30,20 @@ REQUESTED_BY = 'job'
 
 
 def make_promote_handler(
-    native_converter: NativeConverter,
+    native_converter: NativeConverter, engine_builder: EngineBuilder
 ) -> Callable[[JobContext], Awaitable[dict[str, Any]]]:
     """The ``promote`` handler that converts the checkpoint for the frame engine with
-    ``native_converter``."""
+    ``native_converter`` and builds the model's TensorRT engines with ``engine_builder``."""
 
     async def promote(ctx: JobContext) -> dict[str, Any]:
-        return await run_promote(ctx, native_converter)
+        return await run_promote(ctx, native_converter, engine_builder)
 
     return promote
 
 
-async def run_promote(ctx: JobContext, native_converter: NativeConverter) -> dict[str, Any]:
+async def run_promote(
+    ctx: JobContext, native_converter: NativeConverter, engine_builder: EngineBuilder
+) -> dict[str, Any]:
     """Run one ``promote`` job to its response (an exception fails the job)."""
     from src.services.projects.registry import get_project_registry
     from src.services.training import promote_job
@@ -68,5 +71,7 @@ async def run_promote(ctx: JobContext, native_converter: NativeConverter) -> dic
             await ctx.progress(promote_job.RUNNING_PHASES.index(phase), steps, phase)
 
     with bind_project(record):
-        response = await execute_promote(plan, payload, recorder, native_converter, on_phase)
+        response = await execute_promote(
+            plan, payload, recorder, native_converter, engine_builder, on_phase
+        )
     return response.model_dump()

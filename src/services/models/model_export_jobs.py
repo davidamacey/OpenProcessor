@@ -40,6 +40,8 @@ LIST_LIMIT = 200
 _STAGES = {
     'validating': ExportStatus.VALIDATING,
     'exporting': ExportStatus.EXPORTING,
+    # the engine build is part of the export a client sees; `current_step` names it
+    'building': ExportStatus.EXPORTING,
     'loading': ExportStatus.LOADING,
 }
 _FAMILY = 'yolo'
@@ -187,6 +189,8 @@ def task_status(row: jobs_repo.JobRow) -> ExportTaskStatus:
         message = 'Export canceled'
     elif status is ExportStatus.COMPLETED:
         message = f'Model {params.get("triton_name")} exported successfully'
+        if result.get('engine_message'):
+            message += f'; {result["engine_message"]}'
     else:
         message = step
     return ExportTaskStatus(

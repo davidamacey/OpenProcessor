@@ -164,7 +164,9 @@ async def test_the_registered_task_records_the_promotion_and_completes_the_job(
         started = await promote_job.start_promote(session, project, plan, payload, requested_by='t')
     job_id = started.job.id
 
-    async def fake_execute(the_plan, the_payload, recorder, native_converter, on_phase=None):
+    async def fake_execute(
+        the_plan, the_payload, recorder, native_converter, engine_builder, on_phase=None
+    ):
         await on_phase('exporting')
         recorded = await recorder.record(triton_name=the_plan.triton_name, triton_version=1)
         await on_phase('loading')
@@ -218,7 +220,9 @@ async def test_a_failing_promote_fails_the_job_and_leaves_no_promotion(
         started = await promote_job.start_promote(session, project, plan, payload, requested_by='t')
     job_id = started.job.id
 
-    async def failing(the_plan, the_payload, recorder, native_converter, on_phase=None):
+    async def failing(
+        the_plan, the_payload, recorder, native_converter, engine_builder, on_phase=None
+    ):
         await recorder.record(triton_name=the_plan.triton_name, triton_version=1)
         await recorder.withdraw()
         raise RequestRejectedError(502, 'triton refused the load')

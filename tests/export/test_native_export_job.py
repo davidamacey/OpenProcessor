@@ -21,6 +21,7 @@ import torch
 from yolo_tiny import export_onnx, save, synthetic
 
 from src.domain.job_failure import JobFailedError
+from src.services.models.engine_build import EngineBuild, EngineBuildFailedError
 
 
 EXPORT_DIR = Path(__file__).resolve().parents[2] / 'export'
@@ -61,9 +62,39 @@ def _job(stored: Path, staged: Path | None, *, name: str = 'car') -> dict[str, A
     return job
 
 
-def _build(job: dict[str, Any], models: Path, cancelled: bool = False) -> Any:
+class _Engines:
+    """Stands in for ``engine_build.build_model_engines``: records what the repository held when it ran,
+    and answers ``built``, ``None`` (cancelled) or raises ``fail``."""
+
+    def __init__(
+        self,
+        built: EngineBuild | None = None,
+        fail: BaseException | None = None,
+        *,
+        cancel: bool = False,
+    ) -> None:
+        self.built = None if cancel else built or EngineBuild()
+        self.fail = fail
+        self.seen: list[list[str]] = []
+
+    async def __call__(self, name: str, models_dir: Path, *, cancelled: Any = None) -> Any:
+        self.seen.append(sorted(p.name for p in (models_dir / name).rglob('*') if p.is_file()))
+        if self.fail is not None:
+            raise self.fail
+        return self.built
+
+
+def _build(
+    job: dict[str, Any], models: Path, cancelled: bool = False, engines: _Engines | None = None
+) -> Any:
     return asyncio.run(
-        export_worker.build_model(job, models, cancelled=lambda: cancelled, on_stage=_stage)
+        export_worker.build_model(
+            job,
+            models,
+            cancelled=lambda: cancelled,
+            on_stage=_stage,
+            build_engines=engines or _Engines(),
+        )
     )
 
 
@@ -101,6 +132,85 @@ def test_an_uploaded_pt_becomes_a_verified_pair_with_its_config_and_labels(
     assert 'dims: [ 3, 64, 64 ]' in config
     assert (models / 'car' / 'labels.txt').read_text() == '0\n1\n'
     assert stored.read_bytes() == tiny_pt.read_bytes()
+    assert not staged.exists()
+    # the upload is kept as the model's source: its TensorRT engine is built from it
+    assert (version / 'source.pt').read_bytes() == tiny_pt.read_bytes()
+    assert manifest['source']['url'] == 'upload:car'
+
+
+def test_the_engines_are_built_for_the_placed_model_before_the_upload_replaces_the_stored_weights(
+    tiny_pt: Path, tmp_path: Path
+) -> None:
+    stored, models = tmp_path / 'car.pt', tmp_path / 'models'
+    staged = tmp_path / '.upload-abc.pt'
+    staged.write_bytes(tiny_pt.read_bytes())
+    line = {'model': 'car', 'precision': 'fp16', 'status': 'built', 'key': 'k'}
+    engines = _Engines(built=EngineBuild((line,)))
+
+    built = _build(_job(stored, staged), models, engines=engines)
+
+    assert engines.seen == [
+        ['config.pbtxt', 'labels.txt', 'model.json', 'model.safetensors', 'source.pt']
+    ]
+    assert built.engines.statuses == (line,)
+    assert built.engines.message is None
+
+
+@pytest.mark.parametrize(
+    ('failure', 'code'),
+    [
+        (EngineBuildFailedError('fp16: BuildError: no plan'), 'engine_build_failed'),
+        (
+            export_worker.EngineNeedsUnavailableError('the frame engine did not say'),
+            'engine_unavailable',
+        ),
+    ],
+)
+def test_an_engine_the_settings_require_that_fails_refuses_the_upload_and_puts_everything_back(
+    tiny_pt: Path, tmp_path: Path, failure: BaseException, code: str
+) -> None:
+    stored, models = tmp_path / 'car.pt', tmp_path / 'models'
+    stored.write_bytes(b'earlier weights')
+    staged = tmp_path / '.upload-abc.pt'
+    staged.write_bytes(tiny_pt.read_bytes())
+
+    with pytest.raises(JobFailedError) as refused:
+        _build(_job(stored, staged), models, engines=_Engines(fail=failure))
+
+    assert refused.value.code == code
+    assert str(failure) in str(refused.value)
+    assert not (models / 'car').exists()
+    assert stored.read_bytes() == b'earlier weights'
+    assert not staged.exists()
+
+
+def test_a_failed_engine_build_of_a_re_export_keeps_the_served_version(
+    tiny_pt: Path, tmp_path: Path
+) -> None:
+    stored, models = tmp_path / 'car.pt', tmp_path / 'models'
+    stored.write_bytes(tiny_pt.read_bytes())
+    _build(_job(stored, None), models)
+    config = (models / 'car' / 'config.pbtxt').read_bytes()
+
+    with pytest.raises(JobFailedError):
+        _build(_job(stored, None), models, engines=_Engines(fail=EngineBuildFailedError('no')))
+
+    assert sorted(p.name for p in (models / 'car').iterdir()) == ['1', 'config.pbtxt', 'labels.txt']
+    assert (models / 'car' / 'config.pbtxt').read_bytes() == config
+
+
+def test_a_job_cancelled_during_the_engine_build_leaves_nothing_behind(
+    tiny_pt: Path, tmp_path: Path
+) -> None:
+    stored, models = tmp_path / 'car.pt', tmp_path / 'models'
+    staged = tmp_path / '.upload-abc.pt'
+    staged.write_bytes(tiny_pt.read_bytes())
+    stopped = _Engines(cancel=True)
+
+    assert _build(_job(stored, staged), models, engines=stopped) is None
+
+    assert not (models / 'car').exists()
+    assert not stored.exists()
     assert not staged.exists()
 
 

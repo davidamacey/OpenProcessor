@@ -1,7 +1,10 @@
 """The files of one model in the repository the frame engine serves, and how a version is placed.
 
 ``models/<name>/<version>/`` holds ``model.safetensors`` and ``model.json`` (the converter's output,
-``export/weights/common.py``); ``models/<name>/`` holds the model-level files (``config.pbtxt``,
+``export/weights/common.py``) and, for a model made on this install, the checkpoint they were converted from
+(``source.pt`` or ``source.onnx``, the file whose SHA-256 ``model.json`` records): the TensorRT engine of the model
+is built from it on the card it runs on (``export/trt/build_engines.py``), as the product's models are built from
+their recipes' checkpoints, so it must outlive the training run or the upload it came from. ``models/<name>/`` holds the model-level files (``config.pbtxt``,
 ``labels.txt``, ``class_remap.json``) the engine and the routes read. The promote of a trained run
 (``src/services/training/model_promote.py``) and the export of an uploaded model
 (``src/services/models/native_export.py``) both place a converted folder as a new version through
@@ -23,6 +26,9 @@ MODEL_LEVEL_FILES = ('config.pbtxt', 'labels.txt', 'class_remap.json')
 #: The files of a converted model: the manifest the engine reads first and the weights it names.
 MANIFEST_FILE = 'model.json'
 WEIGHTS_FILE = 'model.safetensors'
+#: The kept checkpoint of a model made on this install: ``source`` with the checkpoint's own suffix.
+SOURCE_STEM = 'source'
+SOURCE_SUFFIXES = ('.pt', '.onnx')
 
 
 def existing_versions(model_dir: Path) -> list[int]:
@@ -50,6 +56,44 @@ def is_native_model(folder: Path) -> bool:
     return all((folder / name).is_file() for name in (MANIFEST_FILE, WEIGHTS_FILE))
 
 
+def kept_source(folder: Path) -> Path | None:
+    """The checkpoint kept in ``folder`` (``source.pt`` or ``source.onnx``), or ``None``."""
+    for suffix in SOURCE_SUFFIXES:
+        path = folder / f'{SOURCE_STEM}{suffix}'
+        if path.is_file():
+            return path
+    return None
+
+
+def keep_source(checkpoint: Path, built: Path) -> Path:
+    """Copy ``checkpoint`` into the converted folder ``built`` as its kept source; the copy.
+
+    Raises:
+        ValueError: The checkpoint is neither a ``.pt`` nor an ``.onnx`` file.
+    """
+    if checkpoint.suffix not in SOURCE_SUFFIXES:
+        raise ValueError(f'{checkpoint.name}: a kept source is a .pt or an .onnx file')
+    kept = built / f'{SOURCE_STEM}{checkpoint.suffix}'
+    shutil.copyfile(checkpoint, kept)
+    return kept
+
+
+def _placed_files(built: Path) -> tuple[str, ...]:
+    """The files of ``built`` a placement copies, in order: the kept source, the weights, the manifest last.
+
+    Raises:
+        FileNotFoundError: ``built`` keeps no source (:func:`keep_source` was not called): the model's TensorRT
+            engine could never be built.
+    """
+    source = kept_source(built)
+    if source is None:
+        raise FileNotFoundError(
+            f'{built} keeps no {SOURCE_STEM}.pt or {SOURCE_STEM}.onnx: a model made on this install keeps the '
+            'checkpoint its weights were converted from'
+        )
+    return (source.name, WEIGHTS_FILE, MANIFEST_FILE)
+
+
 def read_model_level_files(model_dir: Path) -> dict[str, bytes]:
     """The model-level files as they are before a placement rewrites them."""
     return {
@@ -60,14 +104,18 @@ def read_model_level_files(model_dir: Path) -> dict[str, bytes]:
 
 
 def place_native(built: Path, version_dir: Path) -> None:
-    """Make ``version_dir`` hold the converted model; the directory appears complete.
+    """Make ``version_dir`` hold the converted model and its kept source; the directory appears complete.
 
     Each file is copied under a dotted name and renamed, the manifest last: the engine loads the
     latest numbered version and reads ``model.json`` first, so a half-written version is never one.
+
+    Raises:
+        FileNotFoundError: ``built`` keeps no source (nothing is placed).
     """
+    names = _placed_files(built)
     version_dir.mkdir(parents=True, exist_ok=False)
     try:
-        for name in (WEIGHTS_FILE, MANIFEST_FILE):
+        for name in names:
             staging = version_dir / f'.{name}.partial'
             shutil.copyfile(built / name, staging)
             staging.replace(version_dir / name)
@@ -85,16 +133,17 @@ def place_native_over(built: Path, version_dir: Path) -> None:
     failure removes what this call wrote and nothing else.
 
     Raises:
-        FileNotFoundError: ``version_dir`` is not a folder.
+        FileNotFoundError: ``version_dir`` is not a folder, or ``built`` keeps no source.
         FileExistsError: ``version_dir`` already holds a converted model.
     """
+    names = _placed_files(built)
     if not version_dir.is_dir():
         raise FileNotFoundError(f'{version_dir} is not a model version folder')
     if is_native_model(version_dir):
         raise FileExistsError(f'{version_dir} already holds a converted model')
     written: list[Path] = []
     try:
-        for name in (WEIGHTS_FILE, MANIFEST_FILE):
+        for name in names:
             staging = version_dir / f'.{name}.partial'
             written.append(staging)
             shutil.copyfile(built / name, staging)

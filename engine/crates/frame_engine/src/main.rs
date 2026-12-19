@@ -486,7 +486,13 @@ async fn run<P: Pipeline>(
     let mut term = signal(SignalKind::terminate())?;
     let mut int = signal(SignalKind::interrupt())?;
     let (stop_metrics, metrics_stopped) = tokio::sync::oneshot::channel::<()>();
-    let metrics_server = tokio::spawn(metrics::serve(scrape, Arc::clone(&metrics), async {
+    let needs = settings.native.model_dir.clone().map(|root| {
+        Arc::new(needed::NeedsSource {
+            root,
+            settings: settings.native.clone(),
+        })
+    });
+    let metrics_server = tokio::spawn(metrics::serve(scrape, Arc::clone(&metrics), needs, async {
         let _ = metrics_stopped.await;
     }));
     let config = front_config(&settings);

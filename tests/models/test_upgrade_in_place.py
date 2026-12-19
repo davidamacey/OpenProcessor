@@ -23,6 +23,7 @@ def _built(tmp_path: Path) -> Path:
     folder.mkdir(exist_ok=True)
     (folder / model_folder.WEIGHTS_FILE).write_bytes(b'weights')
     (folder / model_folder.MANIFEST_FILE).write_text('{}', encoding='utf-8')
+    (folder / 'source.pt').write_bytes(b'checkpoint')
     return folder
 
 
@@ -42,6 +43,7 @@ def test_the_pair_lands_beside_the_old_engine_which_stays(tmp_path: Path) -> Non
         'model.json',
         'model.plan',
         'model.safetensors',
+        'source.pt',
     ]
 
 
@@ -56,7 +58,7 @@ def test_the_manifest_is_the_last_file_placed(tmp_path: Path, monkeypatch) -> No
 
     monkeypatch.setattr(model_folder.shutil, 'copyfile', copy)
     model_folder.place_native_over(_built(tmp_path), version)
-    assert seen == [False, False]
+    assert seen == [False, False, False]
 
 
 def test_a_failure_leaves_the_folder_as_it_was(tmp_path: Path, monkeypatch) -> None:

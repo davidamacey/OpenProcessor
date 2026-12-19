@@ -13,6 +13,7 @@ from curation.model_promote._helpers import (
     WEIGHTS_BYTES,
     FakeConverter,
     FakeEngineControl,
+    FakeEngines,
     FakeRecorder,
     _promoter,
 )
@@ -67,6 +68,7 @@ async def test_promote_does_not_rmtree_before_copy(
         triton_name=triton_name,
         recorder=FakeRecorder(CLASS_MAP),
         native_converter=FakeConverter(),
+        engine_builder=FakeEngines(),
         overwrite=True,
     )
 
@@ -97,6 +99,7 @@ async def test_promote_fresh_model_uses_version_1(
         triton_name='op_smoke_v1',
         recorder=FakeRecorder(CLASS_MAP),
         native_converter=FakeConverter(),
+        engine_builder=FakeEngines(),
     )
     assert result.version == '1'
     assert (scratch_models_dir / 'op_smoke_v1' / '1' / 'model.safetensors').is_file()
@@ -116,6 +119,7 @@ async def test_promote_result_flags_cold_start(
         triton_name='op_smoke_cold_start',
         recorder=FakeRecorder(CLASS_MAP),
         native_converter=FakeConverter(),
+        engine_builder=FakeEngines(),
     )
     assert result.cold_start_expected_on_first_inference is True
 
@@ -133,6 +137,7 @@ async def test_promote_warm_up_runs_batch_1_and_max_batch_after_the_load_and_cle
         triton_name='op_warm_up_ok',
         recorder=FakeRecorder(CLASS_MAP),
         native_converter=FakeConverter(),
+        engine_builder=FakeEngines(),
     )
     assert engine.load_calls == ['op_warm_up_ok']
     # batch 1 AND the config's max_batch_size, with blank uint8 pixels
@@ -156,6 +161,7 @@ async def test_promote_warm_up_failure_keeps_the_cold_flag_and_does_not_fail_the
         triton_name='op_warm_up_bad',
         recorder=FakeRecorder(CLASS_MAP),
         native_converter=FakeConverter(),
+        engine_builder=FakeEngines(),
     )
     assert result.triton_loaded is True
     assert result.cold_start_expected_on_first_inference is True
@@ -179,6 +185,7 @@ async def test_promote_without_overwrite_still_conflicts(
             triton_name='op_smoke_v1',
             recorder=FakeRecorder(CLASS_MAP),
             native_converter=FakeConverter(),
+            engine_builder=FakeEngines(),
             overwrite=False,
         )
 
@@ -207,6 +214,7 @@ async def test_promote_refuses_a_raw_one_to_many_head(
             triton_name='raw_head_v1',
             recorder=FakeRecorder(CLASS_MAP),
             native_converter=FakeConverter(),
+            engine_builder=FakeEngines(),
         )
 
     assert err.value.status_code == 422

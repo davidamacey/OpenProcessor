@@ -2164,9 +2164,11 @@ services:
       - op_net
 
   # ===================================================================
-  # model-export-worker: the consumer of queue `gpu_export`: runs the engine builds the API
-  # queues for POST /models/upload and POST /models/{model_name}/export, and the promote of a
-  # trained run (its TensorRT engine). Opt in with
+  # model-export-worker: the consumer of queue `gpu_export`: converts the models the API queues
+  # for POST /models/upload and POST /models/{model_name}/export and the promote of a trained run,
+  # then builds their TensorRT engines with export/trt/build_engines.py, the script engine-build
+  # runs for the product's models. It reserves the frame engine's card (FRAME_ENGINE_GPU_ID, as
+  # engine-build does): an engine is tuned for the card it is built on. Opt in with
   # `--profile export`, or `--profile training` with the trainer; the routes answer 503 naming
   # this service while it is down.
   # ===================================================================
@@ -2186,6 +2188,7 @@ services:
     env_file: *env-files
     environment:
       - OP_FRAME_ENGINE_URL=frame-engine:8001
+      - CUDA_DEVICE_ORDER=PCI_BUS_ID
       - REMAP_SIGTERM=SIGQUIT
       - HF_HOME=/home/appuser/.cache/huggingface
       - HF_HUB_CACHE=/home/appuser/.cache/huggingface/hub
@@ -2202,6 +2205,8 @@ services:
       - ./models:/app/models
       - ${OP_MODEL_CACHE_DIR:-./cache}/pytorch_models:/app/pytorch_models
       - ${OP_MODEL_CACHE_DIR:-./cache}/huggingface:/home/appuser/.cache/huggingface
+      # the engine builds' timing caches, shared with engine-build
+      - ${OP_MODEL_CACHE_DIR:-./cache}/tensorrt_timing:/app/cache/tensorrt_timing
       # A promote reads the run's best.onnx at the `checkpoint_path` the trainer recorded, so the
       # run outputs are mounted at the trainer's path (read-only: the build works on a copy).
       - openprocessor-state:/var/lib/openprocessor:ro
@@ -2221,7 +2226,7 @@ services:
           memory: 2g
           devices:
             - driver: nvidia
-              device_ids: [ '${API_GPU_ID:-0}' ]
+              device_ids: [ '${FRAME_ENGINE_GPU_ID:-0}' ]
               capabilities:
                 - gpu
     depends_on:

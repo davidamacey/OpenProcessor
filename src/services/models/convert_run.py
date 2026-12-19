@@ -1,7 +1,8 @@
-"""Run the converter of an upload, an export or a promote in a process of its own.
+"""Run the converter of an upload, an export or a promote, and its engine build, in a process of their own.
 
 The weights are converted by ``python -m weights.yolo convert`` (``export/weights/yolo.py``) in the
-export image, the one image that carries PyTorch and Ultralytics. It runs as a subprocess, so those
+export image, the one image that carries PyTorch and Ultralytics, and the model's TensorRT engines are
+built by ``export/trt/build_engines.py`` (``engine_build.py``). Each runs as a subprocess, so those
 libraries never touch the job worker's process state, and a cancelled job can stop it.
 """
 
@@ -76,13 +77,15 @@ def convert_command(
 
 
 async def run_convert(
-    cmd: list[str], *, cancelled: Callable[[], bool] | None = None
+    cmd: list[str], *, cancelled: Callable[[], bool] | None = None, stdin: str | None = None
 ) -> ConvertResult:
     """Run ``cmd`` from ``export/`` with the repository root on ``PYTHONPATH``, as the converter's
-    docstring says; stop it when ``cancelled()`` turns true (checked every ``POLL_S`` seconds and on
-    each printed line). A cancelled job, or the kind's time limit, never leaves it running."""
+    docstring says, with ``stdin`` as its input (none when ``None``); stop it when ``cancelled()``
+    turns true (checked every ``POLL_S`` seconds and on each printed line). A cancelled job, or the
+    kind's time limit, never leaves it running."""
     proc = await asyncio.create_subprocess_exec(
         *cmd,
+        stdin=None if stdin is None else asyncio.subprocess.PIPE,
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.STDOUT,
         cwd=EXPORT_DIR,
@@ -93,6 +96,11 @@ async def run_convert(
     tail: deque[str] = deque(maxlen=TAIL_LINES)
     stopped = False
     try:
+        if stdin is not None:
+            assert proc.stdin is not None  # PIPE was requested above
+            proc.stdin.write(stdin.encode())
+            await proc.stdin.drain()
+            proc.stdin.close()
         while True:
             try:
                 raw = await asyncio.wait_for(proc.stdout.readline(), POLL_S)

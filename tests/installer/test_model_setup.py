@@ -164,6 +164,45 @@ def test_a_failed_engine_build_step_says_why_and_is_not_retried(tmp_path: Path, 
     assert 'pe_image_encoder fp32: ValidationError: 1 validation error for SourceEntry' in out, out
 
 
+def test_an_engine_build_that_passes_with_a_users_model_unbuilt_warns_naming_it(
+    tmp_path: Path, bash
+) -> None:
+    """build_engines.py exits 0 when the only failed engine is a person's model that ``auto`` serves on rust: the
+    step passes and the model and its reason are said, not left in the log."""
+    fake_step = tmp_path / 'fake_step.sh'
+    line = {
+        'model': 'acc-r3__wheels',
+        'precision': 'fp16',
+        'status': 'failed',
+        'reason': 'BuildError: the graph fixes its input height at 640; '
+        'the auto executor serves this model on rust',
+    }
+    built = {'model': 'yolo26_small_trt', 'precision': 'fp16', 'status': 'built', 'key': 'k'}
+    fake_step.write_text(
+        f"#!/bin/bash\necho '{json.dumps(built)}'\necho '{json.dumps(line)}'\nexit 0\n"
+    )
+    script = _source(
+        f'MODEL_SETUP_LOGDIR="{tmp_path}/logs" retry_step engines_build 3 -- bash "{fake_step}"'
+    )
+    result = bash(script)
+    out = result.stdout + result.stderr
+    assert result.returncode == 0, out
+    assert 'step engines_build: ok' in out, out
+    assert 'no TensorRT engine for: acc-r3__wheels fp16: BuildError: the graph fixes' in out, out
+    assert 'yolo26_small_trt' not in out.split('no TensorRT engine for:')[1], out
+
+
+def test_a_step_with_no_failed_engine_line_passes_quietly(tmp_path: Path, bash) -> None:
+    fake_step = tmp_path / 'fake_step.sh'
+    fake_step.write_text("#!/bin/bash\necho 'converted'\nexit 0\n")
+    script = _source(
+        f'MODEL_SETUP_LOGDIR="{tmp_path}/logs" retry_step yolo 3 -- bash "{fake_step}"'
+    )
+    result = bash(script)
+    assert result.returncode == 0
+    assert 'no TensorRT engine' not in result.stdout + result.stderr
+
+
 def test_retry_step_retries_on_transient_then_succeeds(tmp_path: Path, bash) -> None:
     # A fake step that fails once with a transient signature, then succeeds.
     marker = tmp_path / 'attempt_count'

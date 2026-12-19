@@ -114,9 +114,12 @@ def stub_convert(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
 async def test_the_converter_runs_the_command_and_leaves_the_model_folder(
     stub_convert: Any, tmp_path: Path
 ) -> None:
+    (tmp_path / 'best.pt').write_bytes(b'the run checkpoint')
     await stub_convert.convert_native(tmp_path / 'best.pt', tmp_path / 'out', name='m', version=1)
 
     assert (tmp_path / 'out' / 'model.json').is_file()
+    # the checkpoint stays with the model: its TensorRT engine is built from it
+    assert (tmp_path / 'out' / 'source.pt').read_bytes() == b'the run checkpoint'
 
 
 @pytest.mark.asyncio

@@ -5,14 +5,16 @@ Only the export image carries PyTorch and Ultralytics, so a promote runs here
 this module gives it the converter: ``weights.yolo convert`` (``export/weights/yolo.py``) reads the
 run's ``best.pt`` and writes the verified ``model.json`` and ``model.safetensors`` the frame engine
 loads, in its own process like the ``model_export`` work (``export_tasks.py``), so PyTorch and
-Ultralytics never touch the worker's process state.
+Ultralytics never touch the worker's process state; ``engine_build.build_model_engines`` then builds the
+model's TensorRT engines with the script that builds the product's engines.
 """
 
 from __future__ import annotations
 
+import asyncio
 from typing import TYPE_CHECKING
 
-from src.services.models import convert_run
+from src.services.models import convert_run, engine_build, model_folder
 from src.services.training.promote_errors import EngineBuildError
 from src.services.training.promote_handler import make_promote_handler
 from src.tasks.runtime.register import register_job
@@ -34,8 +36,8 @@ def convert_command(checkpoint: Path, out_dir: Path, *, name: str, version: int)
 
 
 async def convert_native(checkpoint: Path, out_dir: Path, *, name: str, version: int) -> None:
-    """Convert ``checkpoint`` to the engine's model folder at ``out_dir``, verified;
-    :class:`EngineBuildError` with the output's tail."""
+    """Convert ``checkpoint`` to the engine's model folder at ``out_dir``, verified, and keep the checkpoint
+    there (the model's TensorRT engine is built from it); :class:`EngineBuildError` with the output's tail."""
     cmd = convert_command(checkpoint, out_dir, name=name, version=version)
     result = await convert_run.run_convert(cmd)
     if result.returncode != 0:
@@ -43,6 +45,7 @@ async def convert_native(checkpoint: Path, out_dir: Path, *, name: str, version:
             f'conversion of {checkpoint.name} failed (exit {result.returncode}):\n'
             + '\n'.join(result.tail)
         )
+    await asyncio.to_thread(model_folder.keep_source, checkpoint, out_dir)
 
 
-register_job('promote', make_promote_handler(convert_native))
+register_job('promote', make_promote_handler(convert_native, engine_build.build_model_engines))

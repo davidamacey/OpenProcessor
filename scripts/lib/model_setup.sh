@@ -200,6 +200,12 @@ retry_step() {
             "$@" 2>&1 | model_setup_redact > "$logfile"; exit "${PIPESTATUS[0]}"
         ); then
             log_success "step ${name}: ok (attempt ${attempt})"
+            # build_engines.py fails the run only for an engine that must exist (a product model's, or one
+            # the settings require); a person's model whose engine auto only prefers keeps its failed line
+            # and runs on rust, so it is named here rather than left in the log.
+            if grep -qE "$ENGINE_FAILED_LINE" "$logfile"; then
+                log_warn "step ${name}: no TensorRT engine for: $(engine_build_failures "$logfile") (full reasons in ${logfile})"
+            fi
             return 0
         else
             last_rc=$?

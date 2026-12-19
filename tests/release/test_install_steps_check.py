@@ -33,8 +33,8 @@ case "$1" in
         case "$*" in
             *"engines needed"*)
                 [[ -e "$SHIM_STATE/empty_needed" ]] && exit 0
-                echo '{"model": "m_one", "version": 1, "family": "yolo", "precision": "fp16", "profiles": [{"min": [640, 640], "opt": [640, 640], "max": [640, 640]}], "max_batch": 8, "opt_batch": 4}'
-                echo '{"model": "m_two", "version": 1, "family": "yolo", "precision": "fp16", "profiles": [{"min": [640, 640], "opt": [640, 640], "max": [640, 640]}], "max_batch": 8, "opt_batch": 4}'
+                echo '{"model": "m_one", "version": 1, "family": "yolo", "precision": "fp16", "profiles": [{"min": [640, 640], "opt": [640, 640], "max": [640, 640]}], "max_batch": 8, "opt_batch": 4, "required": false}'
+                echo '{"model": "m_two", "version": 1, "family": "yolo", "precision": "fp16", "profiles": [{"min": [640, 640], "opt": [640, 640], "max": [640, 640]}], "max_batch": 8, "opt_batch": 4, "required": false}'
                 ;;
         esac
         # A failing call still printed its output first: the step's exit code is what must stop the engine builds.

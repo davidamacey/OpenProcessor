@@ -15,9 +15,11 @@ from curation.model_promote._helpers import (
     CLASS_MAP,
     WEIGHTS_BYTES,
     FakeConverter,
+    FakeEngines,
     FakeRecorder,
     _promoter,
 )
+from src.services.models.engine_build import EngineBuild, EngineBuildFailedError
 from src.services.training.model_promote import ModelPromoter
 from src.services.training.promote_errors import EngineBuildError, TritonLoadError
 
@@ -40,6 +42,7 @@ async def test_promote_places_the_converted_model_with_a_fused_detector_config(
         triton_name='op_plan',
         recorder=FakeRecorder(CLASS_MAP),
         native_converter=builder,
+        engine_builder=FakeEngines(),
         max_batch_size=4,
         input_size=512,
     )
@@ -49,6 +52,7 @@ async def test_promote_places_the_converted_model_with_a_fused_detector_config(
     assert sorted(p.name for p in (model_dir / '1').iterdir()) == [
         'model.json',
         'model.safetensors',
+        'source.pt',
     ]
     config = (model_dir / 'config.pbtxt').read_text()
     assert 'onnxruntime' not in config
@@ -61,6 +65,87 @@ async def test_promote_places_the_converted_model_with_a_fused_detector_config(
     assert builder.repo_during_build == []
     assert result.triton_loaded is True
     assert result.version == '1'
+
+
+@pytest.mark.asyncio
+async def test_the_engines_are_built_from_the_kept_checkpoint_after_the_config_and_before_the_load(
+    fake_status: TrainJobStatus, scratch_models_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Owner decision 18 Dec: a promoted model gets its TensorRT engines through the script the product's
+    models use; it reads the model's config (shapes, batch) and its kept checkpoint, and the load comes after."""
+    engines = FakeEngines()
+    order: list[str] = []
+
+    async def load(_self: ModelPromoter, _name: str) -> bool:
+        order.append(f'load after {len(engines.calls)} build(s)')
+        return True
+
+    monkeypatch.setattr(ModelPromoter, '_trigger_load', load)
+    await _promoter(scratch_models_dir).promote(
+        status=fake_status,
+        triton_name='op_engines',
+        recorder=FakeRecorder(CLASS_MAP),
+        native_converter=FakeConverter(),
+        engine_builder=engines,
+    )
+
+    assert engines.calls == [
+        {
+            'name': 'op_engines',
+            'models_dir': scratch_models_dir,
+            'config': True,
+            'source': ['1/source.pt'],
+        }
+    ]
+    assert order == ['load after 1 build(s)']
+
+
+@pytest.mark.asyncio
+async def test_an_engine_the_settings_require_that_fails_fails_the_promote_and_puts_the_repository_back(
+    fake_status: TrainJobStatus, scratch_models_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    load = AsyncMock(return_value=True)
+    monkeypatch.setattr(ModelPromoter, '_trigger_load', load)
+    recorder = FakeRecorder(CLASS_MAP)
+    failing = FakeEngines(fail=EngineBuildFailedError('fp16: BuildError: no plan'))
+
+    with pytest.raises(EngineBuildError, match='fp16: BuildError: no plan') as refused:
+        await _promoter(scratch_models_dir).promote(
+            status=fake_status,
+            triton_name='op_engine_fails',
+            recorder=recorder,
+            native_converter=FakeConverter(),
+            engine_builder=failing,
+        )
+
+    assert refused.value.status_code == 502
+    assert not (scratch_models_dir / 'op_engine_fails').exists()
+    assert recorder.withdrawn
+    load.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_an_engine_auto_only_prefers_that_was_not_built_is_said_in_the_result(
+    fake_status: TrainJobStatus, scratch_models_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(ModelPromoter, '_trigger_load', AsyncMock(return_value=True))
+    status = {
+        'model': 'op_rust',
+        'precision': 'fp16',
+        'status': 'failed',
+        'reason': 'BuildError: x',
+    }
+    result = await _promoter(scratch_models_dir).promote(
+        status=fake_status,
+        triton_name='op_rust',
+        recorder=FakeRecorder(CLASS_MAP),
+        native_converter=FakeConverter(),
+        engine_builder=FakeEngines(built=EngineBuild((status,))),
+    )
+    assert result.engine_message is not None
+    assert 'serves the model on rust' in result.engine_message
+    assert 'fp16: BuildError: x' in result.engine_message
+    assert (scratch_models_dir / 'op_rust' / '1' / 'model.json').is_file()
 
 
 @pytest.mark.asyncio
@@ -77,6 +162,7 @@ async def test_a_failed_conversion_leaves_no_model_folder_and_records_nothing(
             triton_name='op_build_fails',
             recorder=recorder,
             native_converter=FakeConverter(fail=EngineBuildError('conversion failed')),
+            engine_builder=FakeEngines(),
         )
 
     assert list(scratch_models_dir.iterdir()) == []
@@ -99,6 +185,7 @@ async def test_a_conversion_that_writes_no_model_fails_closed(
             triton_name='op_no_plan',
             recorder=FakeRecorder(CLASS_MAP),
             native_converter=silent,
+            engine_builder=FakeEngines(),
         )
     assert list(scratch_models_dir.iterdir()) == []
 
@@ -120,6 +207,7 @@ async def test_a_refused_load_of_a_new_model_removes_the_whole_model_folder(
             triton_name='op_refused',
             recorder=recorder,
             native_converter=FakeConverter(),
+            engine_builder=FakeEngines(),
         )
 
     assert not (scratch_models_dir / 'op_refused').exists()
@@ -144,6 +232,7 @@ async def test_a_leftover_config_only_folder_is_replaced_and_removed_on_failure(
             triton_name='op_leftover',
             recorder=FakeRecorder(CLASS_MAP),
             native_converter=FakeConverter(),
+            engine_builder=FakeEngines(),
         )
     assert not leftover.exists()
 
@@ -168,6 +257,7 @@ async def test_a_failed_re_promote_restores_the_served_versions_files(
             triton_name='op_served',
             recorder=FakeRecorder(CLASS_MAP, class_remap=stored),
             native_converter=FakeConverter(),
+            engine_builder=FakeEngines(),
             overwrite=True,
         )
 
@@ -193,6 +283,7 @@ async def test_phases_run_in_the_order_the_work_happens(
         triton_name='op_phases',
         recorder=FakeRecorder(CLASS_MAP),
         native_converter=FakeConverter(),
+        engine_builder=FakeEngines(),
         on_phase=record_phase,
     )
     assert phases[:3] == ['exporting', 'building', 'loading']

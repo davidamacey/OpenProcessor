@@ -159,8 +159,11 @@ also claims its GPU through the arbiter, like training.
 `POST /curation/projects/{project}/train/promote/{job_id}` takes a finished
 run's checkpoint (`best.pt`, next to its ONNX export), converts it to the frame engine's own
 format (`model.json` and `model.safetensors`, numerically checked against the checkpoint),
-places it in the model repository (`models/<name>/<version>/` plus a `config.pbtxt` and a
-`labels.txt`), asks the engine to load it and runs two warm-up inferences. The
+places it in the model repository (`models/<name>/<version>/`, with the checkpoint kept beside the weights as
+`source.pt`, plus a `config.pbtxt` and a `labels.txt`), builds the TensorRT engines the frame engine's settings
+need for it with the build the shipped models use (see
+[Model export](../getting-started/model-export.mdx#your-promoted-and-uploaded-models)), asks the engine to load
+it and runs two warm-up inferences. The
 conversion needs PyTorch, so it runs on the
 model-export worker (`model-export-worker`, which `--profile training` starts
 with the trainer); while it is down the call answers `503`.
@@ -168,8 +171,8 @@ with the trainer); while it is down the call answers `503`.
 That takes minutes, so the call validates the request (gate, class remap,
 name) and returns `202` with a `promote_id`. Poll
 `GET .../train/promote/{job_id}/jobs/{promote_id}`: `status` moves through
-`queued`, `exporting` (checks of the ONNX), `building` (the conversion),
-`loading` (placing the model and the engine load), `warming` (warm-up at
+`queued`, `exporting` (checks of the ONNX), `building` (the conversion, placing the model and its
+TensorRT engines), `loading` (the engine load), `warming` (warm-up at
 batch 1 and the max batch) and ends at `done` (with `result`) or `failed`
 (with `error`). The latest promote also appears as `promote` in
 `GET .../train/status/{job_id}`. A second promote of the same name while

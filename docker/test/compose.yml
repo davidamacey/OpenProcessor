@@ -282,6 +282,9 @@ services:
       # The repository the stub serves (the tracked configs, seeded by verify-data-init, and what a
       # promote writes): index, load, unload, ready, config and the tensor calls of every model.
       OP_FRAME_ENGINE_MODEL_DIR: /verify-data/models
+      # The stub runs no network, so no TensorRT engine is wanted: the export worker's engine step
+      # (src/services/models/engine_build.py) asks this engine and builds nothing.
+      OP_FRAME_ENGINE_EXECUTOR: rust
       # The product's stock start list (docker-compose.yml's default of OP_MODEL_PRELOAD): the
       # engine loads only what this names, and the API's /ready (the front's healthcheck) is 503
       # until every model it requires is READY, so without it the stack never passes `up --wait`.

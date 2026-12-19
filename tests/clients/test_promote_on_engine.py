@@ -12,7 +12,12 @@ from typing import Any
 import grpc
 import pytest
 from clients._engine_server import TENSOR_MODELS, YOLO, Running
-from curation.model_promote._helpers import CLASS_MAP, FakeRecorder, write_float_image_onnx
+from curation.model_promote._helpers import (
+    CLASS_MAP,
+    FakeEngines,
+    FakeRecorder,
+    write_float_image_onnx,
+)
 
 from src.config.model_repo import model_repo_dir
 from src.services.training import model_registry, model_reload
@@ -50,6 +55,7 @@ class FakeConverter:
         (out_dir / 'model.json').write_text(
             json.dumps({'architecture': 'yolo26', 'name': name, 'version': version})
         )
+        (out_dir / 'source.pt').write_bytes(b'checkpoint')
 
 
 @pytest.fixture
@@ -85,6 +91,7 @@ async def _promote(repo: Path, status: TrainJobStatus, converter: FakeConverter,
         triton_name=NAME,
         recorder=kw.pop('recorder', FakeRecorder(CLASS_MAP)),
         native_converter=converter,
+        engine_builder=FakeEngines(),
         max_batch_size=4,
         **kw,
     )
@@ -101,7 +108,11 @@ async def test_a_native_promote_converts_places_loads_and_warms_on_the_engine(
     [call] = converter.calls
     assert (call['checkpoint'].name, call['name'], call['version']) == ('best.pt', NAME, 1)
     version_dir = repo / NAME / '1'
-    assert sorted(p.name for p in version_dir.iterdir()) == ['model.json', 'model.safetensors']
+    assert sorted(p.name for p in version_dir.iterdir()) == [
+        'model.json',
+        'model.safetensors',
+        'source.pt',
+    ]
     assert (repo / NAME / 'config.pbtxt').is_file()
     assert (repo / NAME / 'labels.txt').read_text().split() == ['pickup', 'sedan']
     # loaded on the engine, and warmed at batch 1 and the max batch with blank uint8 pixels

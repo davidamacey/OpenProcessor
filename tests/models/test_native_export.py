@@ -37,6 +37,7 @@ def _built(tmp_path: Path, **changes: Any) -> Path:
     folder.mkdir(exist_ok=True)
     (folder / 'model.safetensors').write_bytes(b'weights')
     (folder / 'model.json').write_text(json.dumps(_manifest(**changes)), encoding='utf-8')
+    (folder / 'source.pt').write_bytes(b'checkpoint')
     return folder
 
 
@@ -53,6 +54,7 @@ def test_a_verified_detector_is_placed_with_its_config_and_labels(tmp_path: Path
     _install(_built(tmp_path), model_dir)
 
     assert (model_dir / '1' / 'model.safetensors').read_bytes() == b'weights'
+    assert (model_dir / '1' / 'source.pt').read_bytes() == b'checkpoint'
     assert json.loads((model_dir / '1' / 'model.json').read_text())['task'] == 'detect'
     config = (model_dir / 'config.pbtxt').read_text()
     assert 'name: "car"' in config
@@ -74,7 +76,22 @@ def test_the_manifest_is_the_last_file_placed(tmp_path: Path, monkeypatch) -> No
 
     _install(_built(tmp_path), tmp_path / 'models' / 'car')
 
-    assert placed == ['model.safetensors', 'model.json']
+    assert placed == ['source.pt', 'model.safetensors', 'model.json']
+
+
+def test_a_converted_folder_that_keeps_no_source_is_refused_and_leaves_nothing(
+    tmp_path: Path,
+) -> None:
+    """The kept checkpoint is what the model's TensorRT engine is built from: without it no engine could ever be
+    built, so the model is not placed."""
+    built = _built(tmp_path)
+    (built / 'source.pt').unlink()
+    model_dir = tmp_path / 'models' / 'car'
+
+    with pytest.raises(FileNotFoundError, match=r'keeps no source\.pt or source\.onnx'):
+        _install(built, model_dir)
+
+    assert not model_dir.exists()
 
 
 @pytest.mark.parametrize(

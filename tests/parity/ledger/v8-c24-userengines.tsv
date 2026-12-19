@@ -1,0 +1,3 @@
+# Lane v8-c24-userengines: a promoted or uploaded model gets its TensorRT engine from the product's build (owner decision 18 Dec); the stopgap that skipped it is gone.
+tests/export/test_build_engines.py::test_a_model_made_on_the_install_is_skipped_and_the_others_still_build	python: tests/export/test_build_engines.py::test_a_model_made_on_the_install_is_built_from_its_kept_checkpoint_like_a_product_model
+tests/export/test_build_engines.py::test_a_product_model_no_recipe_names_still_fails	python: tests/export/test_build_engines.py::test_a_users_model_whose_source_is_gone_fails_naming_the_file_and_how_to_make_it_again
