@@ -370,7 +370,13 @@ def seed_world_files(
     )
 
     export.mkdir(parents=True)
-    for name in ('class_registry.json', 'manifest.json', 'label_stats.json'):
+    for name in ('manifest.json', 'label_stats.json'):
         (export / name).write_text(json.dumps({'owner': slug}), encoding='utf-8')
+    # A real export maps each registry class to its dense id; training refuses one that does not
+    # (``export_class_map_check``), so the train routes would answer 422 before their isolation is read.
+    (export / 'class_registry.json').write_text(
+        json.dumps({'owner': slug, 'names': [f'{slug}_class'], 'export_id_map': {'1': 0}}),
+        encoding='utf-8',
+    )
     (export / 'data.yaml').write_text(f'names: [{slug}_class]\n', encoding='utf-8')
     (export_root / 'current').symlink_to(export.name)
