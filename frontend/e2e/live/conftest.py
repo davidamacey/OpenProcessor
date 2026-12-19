@@ -56,6 +56,7 @@ from fixtures.read_only_posts import (
     is_telemetry_request,
     load_read_only_post_patterns,
     load_telemetry_post_patterns,
+    load_visitor_session_post_patterns,
     refused_write_body,
 )
 
@@ -110,8 +111,9 @@ SCREENSHOT_ROOT = ROOT / 'artifacts_local' / 'cw-live' / 'live-shots'
 # and a contract-marked read-only POST); everything else is aborted and recorded.
 # POSTs the generated contract marks `x-op-read-only` (a preview or preflight: a read with a body
 # that writes nothing, declared by the backend with `openapi_extra`) pass too; see
-# `fixtures/read_only_posts.py`. Nothing is listed here by hand.
-_READ_ONLY_POSTS = load_read_only_post_patterns()
+# `fixtures/read_only_posts.py`. Nothing is listed here by hand. A POST marked `x-op-visitor-session`
+# (the share link's handshake, which opens the visitor's session the share page reads under) passes too.
+_READ_ONLY_POSTS = load_read_only_post_patterns() + load_visitor_session_post_patterns()
 # A POST marked `x-op-telemetry` (the view beacon) is the product's own side effect of viewing: the
 # guard answers it 204 itself, so it never reaches the backend and is not an attempted write.
 _TELEMETRY_POSTS = load_telemetry_post_patterns()
@@ -414,15 +416,24 @@ def route_url(live_url: str, path: str) -> str:
 
 
 ALLOWED_4XX_5XX = {
-    # (method, path-regex): documented reason a non-2xx response here is
+    # (method, path-regex, status): documented reason a non-2xx response here is
     # expected UI behavior, not a bug — keep this list short and
     # explicit; a route sweep failure should default to "real bug", not
     # "add it to the allow-list".
+    #
+    # `/s/l/<link_id>` resumes a visit this browser opened. The sweep's browser opened none (its
+    # handshake needs the link's key or its password), so the server answers its one 404
+    # (src/core/auth.py `_resolve_link`, src/services/sharing/guard.py `judge_link_session`) and
+    # the page shows the refusal screen the sweep then checks.
+    ('GET', r'^/curation/s/[0-9a-f-]+$', 404),
 }
 
 
 def is_allowlisted_bad_response(method: str, path: str, status: int) -> bool:
-    return any(m == method and re.search(pattern, path) for m, pattern in ALLOWED_4XX_5XX)
+    return any(
+        m == method and code == status and re.search(pattern, path)
+        for m, pattern, code in ALLOWED_4XX_5XX
+    )
 
 
 def int_field(payload: dict, *keys: str) -> int:

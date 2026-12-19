@@ -3,8 +3,8 @@
 The route sweep, the live axe check and the audit scripts in `--live` mode all visit "the whole app".
 For a route with an id in it (`/library/albums/[albumId]`) the id has to be one that exists, so
 this module reads it from the same list route the screen reads (`GET .../library/albums`, `/people`,
-`/tracks`, `/smart_albums`, `/memories`, `/stacks`, the first month of `/timeline/photos`, and the config-store
-lists). Nothing is made up and nothing is written: every call is a GET.
+`/tracks`, `/smart_albums`, `/memories`, `/stacks`, `/prints`, `/vehicles`, the first month of
+`/timeline/photos`, and the config-store lists). Nothing is made up and nothing is written: every call is a GET.
 
 The routes themselves come from the `+page.svelte` files under `src/routes`, so a page added to the
 app is in the sweep without a list to keep. A route whose id cannot be read is returned with
@@ -186,6 +186,9 @@ _LIBRARY_IDS: dict[str, Callable[[_Scope], str | None]] = {
         s, '/library/memories?limit=1', 'memories', 'memory_id'
     ),
     '/library/photo/[photoId]': _first_photo,
+    '/library/prints/[print_id]': lambda s: _first(
+        s, '/library/prints?limit=1', 'prints', 'print_id'
+    ),
     '/library/smart-albums/[smartAlbumId]': lambda s: _first(
         s, '/library/smart_albums?limit=1', 'smart_albums', 'smart_album_id'
     ),
@@ -197,6 +200,9 @@ _LIBRARY_IDS: dict[str, Callable[[_Scope], str | None]] = {
     ),
     '/library/tracks/[trackId]': lambda s: _first(
         s, '/library/tracks?limit=1', 'tracks', 'track_id'
+    ),
+    '/library/vehicles/[vehicleId]': lambda s: _first(
+        s, '/library/vehicles?limit=1', 'vehicles', 'vehicle_id'
     ),
 }
 
@@ -306,13 +312,15 @@ def _resolve_one(
     return _resolve_with_ids(route, sub, scope, api, base, others if scope is lib else [])
 
 
-# Pages outside a project whose id comes from a list the owner reads: a share link with a custom address
-# is `/s/<slug>`, one already opened in the browser `/s/l/<link_id>` (the writes tier makes one,
-# `live_seeds.SHARE_LINK`); an album or a partner shared with the owner; a combine job is found
-# through the project it built. Value: what is missing when the list is empty, and whether that fails.
+# Pages outside a project whose id comes from a list the owner reads: an active share link with a custom
+# address is `/s/<slug>` (the seed and the writes tier make one, `live_seeds.ensure_share_link`); an active
+# link is `/s/l/<link_id>`, the page that resumes a visit this browser opened: the sweep's fresh browser has
+# none, so the server answers its one 404 and the page shows the refusal (`ALLOWED_4XX_5XX` of
+# `live/conftest.py`); an album or a partner shared with the owner; a combine job is found through the
+# project it built. Value: what is missing when the list is empty, and whether that fails.
 _PUBLIC_IDS = {
-    '/s/[slug]': ('the library project has no share link with a custom address', True),
-    '/s/l/[link_id]': ('the library project has no share link', True),
+    '/s/[slug]': ('the library project has no active share link with a custom address', True),
+    '/s/l/[link_id]': ('the library project has no active share link', True),
     '/shared/albums/[share_id]': ('no album is shared with the owner', True),
     '/shared/partners/[partner_id]': ('no partner shares with the owner', True),
     '/projects/combine/[job_id]': ('no combine job exists: the acceptance run makes one', True),
@@ -339,9 +347,10 @@ def _public_id(route: str, api: GetJson, lib: _Scope, projects: dict[str, Any]) 
     if route == '/shared/partners/[partner_id]':
         return _first_of(api(f'{API_PREFIX}/shared/partners'), 'partners', 'partner_id')
     links = lib.get(f'/library/shares/links?limit={LINK_PAGE_LIMIT}').get('links') or []
+    active = [link for link in links if link.get('state') == 'active']
     if route == '/s/l/[link_id]':
-        return str(links[0]['link_id']) if links else None
-    return next((str(link['slug']) for link in links if link.get('slug')), None)
+        return str(active[0]['link_id']) if active else None
+    return next((str(link['slug']) for link in active if link.get('slug')), None)
 
 
 def _first_of(page: dict[str, Any], key: str, field: str) -> str | None:

@@ -1,14 +1,22 @@
-"""The three documents a deployment needs before the read-only route sweep can open their pages with
-a real id: a smart album in the library project, an open-vocab set and a region profile in the
+"""The documents a deployment needs before the read-only route sweep can open their pages with a real id:
+a smart album in the library project; an open-vocab set, an ingest profile and a region profile in the
 workspace project.
 
-The writes tier creates them through the public API (`live/test_seed_sweep_ids.py`), by name and only
-when the name is not there yet, so a run is repeatable and the later read-only sweep
-(`fixtures/live_routes.py`) finds a real id on `/library/smart-albums/[id]`,
-`/settings/open-vocab/[name]` and `/settings/region-profiles/[name]`. Every request body follows the
+The round's seed makes them before the browser tiers (`scripts/test/lib/round_seed.py documents`) and the
+writes tier makes sure of them through the public API (`live/test_seed_sweep_ids.py`), by name and only when
+the name is not there yet, so a run is repeatable and the later read-only sweep (`fixtures/live_routes.py`)
+finds a real id on `/library/smart-albums/[id]`, `/settings/open-vocab/[name]`,
+`/settings/ingest-profiles/[name]` and `/settings/region-profiles/[name]`. Every request body follows the
 request schema of `contracts/openapi/curation.json`; `stubbed/test_live_seeds.py` checks that.
-A share link with a custom address is the fourth: its body names one photo of the library, so it is built
-from that photo (`share_link_body`) and made by `ensure_share_link`. The names are neutral on purpose: nothing of a real library or domain.
+A share link with a custom address is the fifth: its body names one photo of the library, so it is built
+from that photo (`share_link_body`) and made by `ensure_share_link`. The names are neutral on purpose: nothing
+of a real library or domain.
+
+The region profile is the one the seed activates in the workspace, so the region screens exist and the
+verifier has boxes to judge: wheels on vehicles (the public example domain of `examples/region_profiles/
+vehicle_wheel.json`) with the general detector instead of the segmenter, which is not installed then. That
+detector boxes the vehicle or its neighbours inside a vehicle, never a wheel, so the VLM verifier rejects its
+boxes while a wheel is visible: the regions it rejected (`verify_rejected`) are a real verdict.
 """
 
 from __future__ import annotations
@@ -20,8 +28,8 @@ from typing import Any
 from urllib.parse import quote
 
 
-# The detector and text reader a region profile of the writes tier names (the same as the throwaway
-# project of `live/test_writes.py`, which the deployment accepts).
+# The detector the profiles name: the shipped COCO detector (the same as the throwaway project of
+# `live/test_writes.py`, which the deployment accepts).
 SEED_DETECTOR = 'yolov11_small_trt_end2end'
 LIST_PAGE_LIMIT = 500  # the smart-album list's maximum page
 
@@ -78,6 +86,22 @@ OPEN_VOCAB = Seed(
     },
     request_schema='OpenVocabCreateRequest',
 )
+INGEST_PROFILE = Seed(
+    label='ingest profile',
+    scope='workspace',
+    list_path='/ingest_profiles',
+    rows_key='profiles',
+    name_key='name',
+    name='gate-ingest',
+    create_path='/ingest_profiles',
+    body={
+        'name': 'gate-ingest',
+        'description': 'Made by the round seed so the route sweep has a profile to open.',
+        # examples/ingest_profiles/coco80.json: the shipped detector, at its own input size
+        'body': {'detectors': [{'model': SEED_DETECTOR, 'version': '1', 'input_size': 640}]},
+    },
+    request_schema='IngestProfileCreateRequest',
+)
 REGION_PROFILE = Seed(
     label='region profile',
     scope='workspace',
@@ -88,18 +112,21 @@ REGION_PROFILE = Seed(
     create_path='/region_profiles',
     body={
         'name': 'gate-region',
-        'description': 'Made by the live writes tier so the route sweep has a profile to open.',
+        'description': 'Made by the round seed so the region screens and the verifier have work.',
         'body': {
             'detector_model': SEED_DETECTOR,
-            'region_class_name': 'object',
-            'display_name': 'Objects',
-            'display_name_singular': 'Object',
+            'parent_classes': ['car', 'truck', 'bus'],
+            'max_regions_per_item': 4,
+            'region_class_name': 'wheel',
+            'display_name': 'Wheels',
+            'display_name_singular': 'Wheel',
             'text_reader': 'none',
+            'text_hint_enabled': False,
         },
     },
     request_schema='RegionProfileCreateRequest',
 )
-SEEDS = (SMART_ALBUM, OPEN_VOCAB, REGION_PROFILE)
+SEEDS = (SMART_ALBUM, OPEN_VOCAB, INGEST_PROFILE, REGION_PROFILE)
 
 
 def existing_names(seed: Seed, prefix: str, get: Get) -> set[str]:

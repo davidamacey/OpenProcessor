@@ -14,6 +14,7 @@ from fixtures.read_only_posts import CONTRACT
 
 
 SCHEMAS = json.loads(CONTRACT.read_text())['components']['schemas']
+REPO = CONTRACT.parents[2]
 PREFIX = '/curation/projects/p'
 SCALARS = {
     'string': str,
@@ -110,8 +111,13 @@ def test_the_checker_itself_catches_an_unknown_key_a_missing_key_and_a_wrong_typ
 
 
 def test_the_names_are_neutral_and_each_seed_lives_in_one_kind_of_project() -> None:
-    assert [s.name for s in live_seeds.SEEDS] == ['gate smart album', 'gate-vocab', 'gate-region']
-    assert [s.scope for s in live_seeds.SEEDS] == ['library', 'workspace', 'workspace']
+    assert [s.name for s in live_seeds.SEEDS] == [
+        'gate smart album',
+        'gate-vocab',
+        'gate-ingest',
+        'gate-region',
+    ]
+    assert [s.scope for s in live_seeds.SEEDS] == ['library', 'workspace', 'workspace', 'workspace']
 
 
 class FakeDeployment:
@@ -180,10 +186,11 @@ def test_a_refused_create_is_an_error_with_the_servers_answer_not_a_quiet_skip()
 
 
 def test_the_route_sweep_reads_a_real_id_from_the_documents_the_seeds_make() -> None:
-    """A sweep over a deployment holding only the seeds resolves the three routes it could not."""
+    """A sweep over a deployment holding only the seeds resolves the four routes it could not."""
     made = {
         live_seeds.SMART_ALBUM.label: [{'title': 'gate smart album', 'smart_album_id': 'sa-1'}],
         live_seeds.OPEN_VOCAB.label: [{'name': 'gate-vocab'}],
+        live_seeds.INGEST_PROFILE.label: [{'name': 'gate-ingest'}],
         live_seeds.REGION_PROFILE.label: [{'name': 'gate-region'}],
     }
     projects = {
@@ -206,10 +213,20 @@ def test_the_route_sweep_reads_a_real_id_from_the_documents_the_seeds_make() -> 
         '/p/[project]/library/smart-albums/[smartAlbumId]',
         '/p/[project]/settings/open-vocab/[name]',
         '/p/[project]/settings/region-profiles/[name]',
+        '/p/[project]/settings/ingest-profiles/[name]',
     ]
     found = {r.pattern: r.path for r in live_routes.resolve_routes(routes, api, projects)}
     assert found == {
         routes[0]: '/p/lib/library/smart-albums/sa-1',
         routes[1]: '/p/ws/settings/open-vocab/gate-vocab',
         routes[2]: '/p/ws/settings/region-profiles/gate-region',
+        routes[3]: '/p/ws/settings/ingest-profiles/gate-ingest',
     }
+
+
+def test_the_region_profile_names_parent_classes_of_the_shipped_detector() -> None:
+    """The region worker only takes items of a parent class: they must be classes the shipped COCO
+    detector names, or no item reaches the verifier."""
+    labels = live_seeds.REGION_PROFILE.body['body']
+    coco = set((REPO / 'models' / live_seeds.SEED_DETECTOR / 'labels.txt').read_text().splitlines())
+    assert labels['parent_classes'] and set(labels['parent_classes']) <= coco

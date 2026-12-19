@@ -35,6 +35,9 @@ READ_ONLY_POSTS = (
 TELEMETRY_POSTS = (f'{SCOPED}/library/photos/viewed',)
 
 
+VISITOR_SESSION_POSTS = ('/curation/s/open',)
+
+
 @pytest.fixture(scope='module')
 def paths() -> dict[str, Any]:
     from src.main import app
@@ -69,3 +72,16 @@ def test_the_telemetry_flag_is_on_exactly_the_view_beacon(paths: dict[str, Any])
     }
     assert flagged == {('POST', path) for path in TELEMETRY_POSTS}
     assert not flagged & _flagged(paths), 'a route is a beacon or a read, never both'
+
+
+def test_the_visitor_session_flag_is_on_exactly_the_share_link_handshake(
+    paths: dict[str, Any],
+) -> None:
+    flagged = {
+        (method.upper(), path)
+        for path, operations in paths.items()
+        for method, operation in operations.items()
+        if isinstance(operation, dict) and operation.get('x-op-visitor-session') is True
+    }
+    assert flagged == {('POST', path) for path in VISITOR_SESSION_POSTS}
+    assert not flagged & _flagged(paths), 'a handshake writes a session row: it is not a read'

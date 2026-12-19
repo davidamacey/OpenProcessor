@@ -174223,7 +174223,8 @@
         "summary": "Open Link",
         "tags": [
           "Sharing: links"
-        ]
+        ],
+        "x-op-visitor-session": true
       }
     },
     "/curation/s/{link_id}": {

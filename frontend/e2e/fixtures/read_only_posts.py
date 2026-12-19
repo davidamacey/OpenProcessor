@@ -3,7 +3,9 @@
 ``contracts/openapi/curation.json`` carries ``x-op-read-only: true`` on a POST operation that
 reads and writes nothing (a preview, a preflight; set by the backend with ``openapi_extra``). The
 live tier's guard allows GET and HEAD, and a POST whose path matches one of these patterns;
-a POST marked ``x-op-telemetry: true`` is answered locally; everything else is blocked.
+a POST marked ``x-op-telemetry: true`` is answered locally; a POST marked ``x-op-visitor-session: true``
+(the handshake that opens a share link's visitor session, as signing in does: it writes the session row and
+nothing of a library) passes too, or no share page could be opened; everything else is blocked.
 """
 
 from __future__ import annotations
@@ -45,6 +47,14 @@ def load_telemetry_post_patterns(spec: dict[str, Any] | None = None) -> list[re.
     """One pattern per path whose POST operation has ``x-op-telemetry: true``: a write the product
     sends on its own as a side effect of viewing (the view beacon)."""
     return _flagged_post_patterns('x-op-telemetry', spec)
+
+
+def load_visitor_session_post_patterns(
+    spec: dict[str, Any] | None = None,
+) -> list[re.Pattern[str]]:
+    """One pattern per path whose POST operation has ``x-op-visitor-session: true``: the handshake a
+    share page makes before it can read."""
+    return _flagged_post_patterns('x-op-visitor-session', spec)
 
 
 def is_allowed_request(method: str, path: str, patterns: list[re.Pattern[str]]) -> bool:

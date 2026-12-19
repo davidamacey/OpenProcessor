@@ -1,9 +1,9 @@
 """Live tier (writes): the documents the read-only route sweep needs a real id of.
 
-Four pages of the app open by the name or id of a document the deployment may not have yet: a smart
+Five pages of the app open by the name or id of a document the deployment may not have yet: a smart
 album (`/library/smart-albums/[id]`, in the library project), a share link with a custom address
-(`/s/[slug]`), an open-vocab set and a region profile
-(`/settings/open-vocab/[name]`, `/settings/region-profiles/[name]`, in the workspace project). This
+(`/s/[slug]`), an open-vocab set, an ingest profile and a region profile (`/settings/open-vocab/[name]`,
+`/settings/ingest-profiles/[name]`, `/settings/region-profiles/[name]`, in the workspace project). This
 module makes sure each exists, through the public API and by name (`fixtures/live_seeds.py`): a
 document that is already there is reused, so running it twice creates nothing the second time.
 
@@ -59,6 +59,12 @@ def test_an_open_vocab_set_exists_in_the_workspace_project(
     api: Any, live_workspace: dict[str, Any]
 ) -> None:
     _seed(api, live_seeds.OPEN_VOCAB, live_workspace)
+
+
+def test_an_ingest_profile_exists_in_the_workspace_project(
+    api: Any, live_workspace: dict[str, Any]
+) -> None:
+    _seed(api, live_seeds.INGEST_PROFILE, live_workspace)
 
 
 def test_a_region_profile_exists_in_the_workspace_project(

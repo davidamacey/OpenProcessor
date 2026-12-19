@@ -1,11 +1,13 @@
-"""The seed of the round's fresh install (`scripts/test/lib/round_seed.py`): the folder it copies, the documents
-it makes and the check of what the browser tests will find.
+"""The seed of the round's fresh install (`scripts/test/lib/round_seed.py`, `round_seed_workspace.py`): the folder
+it writes, the documents it makes in the library and the workspace and the check of what the browser tests will
+find.
 
 No stack: a fake of the API records the calls, and every body sent is held against the request schema of
 `contracts/openapi/curation.json`, so a body the product would refuse fails here."""
 
 from __future__ import annotations
 
+import datetime as dt
 import importlib.util
 import json
 import re
@@ -27,7 +29,9 @@ seed = importlib.util.module_from_spec(_SPEC)
 _SPEC.loader.exec_module(seed)
 
 LIB = '/curation/projects/lib'
+WS = '/curation/projects/ws'
 IDS = [f'{n:032x}' for n in range(1, 25)]
+PLATE_ID = IDS[3]
 
 
 def request_schema(path: str) -> dict[str, Any]:
@@ -65,12 +69,14 @@ def problems(value: Any, schema: dict[str, Any], where: str = 'body') -> list[st
 
 
 class FakeApi:
-    """The library of a loaded install: lists that start empty, acts that answer as the contract says."""
+    """A loaded install: lists that start empty, acts that answer as the contract says."""
 
-    def __init__(self, *, fail: str = '', shared: bool = False) -> None:
+    def __init__(self, *, fail: str = '', shared: bool = False, active: str | None = None) -> None:
         self.posts: list[tuple[str, dict[str, Any]]] = []
         self.fail = fail
         self.shared = shared
+        self.active = active
+        self.albums: list[dict[str, str]] = []
 
     def get(self, path: str) -> Any:
         if 'timeline/buckets' in path:
@@ -84,6 +90,19 @@ class FakeApi:
             return {'albums': [{'share_id': 's'}] if self.shared else []}
         if path == '/curation/shared/partners':
             return {'partners': [{'partner_id': 'p'}] if self.shared else []}
+        return self.documents(path)
+
+    def documents(self, path: str) -> Any:
+        if '/library/albums?' in path:
+            return {'albums': self.albums}
+        if path.endswith('/region_profiles/active'):
+            return {'active': {'name': self.active, 'revision': None, 'display_name': None}}
+        if path.endswith('/plate_text'):
+            return {'image_id': PLATE_ID, 'readings': [], 'hidden': False}
+        if '/library/photos/' in path:
+            image_id = path.rsplit('/', 1)[1]
+            name = seed.PLATE_FILE if image_id == PLATE_ID else f'{image_id}.jpg'
+            return {'image_id': image_id, 'file_name': name}
         return {}
 
     def post(self, path: str, body: dict[str, Any] | None = None) -> Any:
@@ -91,49 +110,207 @@ class FakeApi:
         if self.fail and path.endswith(self.fail):
             raise seed.ApiError(409, 'POST', path, 'refused')
         if path.endswith('/library/albums'):
+            self.albums.append({'album_id': 'alb-1', 'title': (body or {})['title']})
             return {'album_id': 'alb-1'}
         if path.endswith(('/rebuild', '/build')):
             return {'id': 'job-1'}
+        if path.endswith('/library/prints'):
+            return {'print_id': 'prn-1', 'job_id': 'job-2'}
+        if path.endswith('/send_to_project'):
+            return {'job_id': 'job-3', 'n_photos': 24}
         return {'job_id': None}
 
     def wait_event(self, _path: str, _wait_s: float) -> bool:
         return True
 
 
-def test_the_folder_holds_the_first_photos_of_the_public_set_and_the_clips(tmp_path: Path) -> None:
+def sent_routes(api: FakeApi, prefix: str) -> list[str]:
+    return [path.removeprefix(prefix) for path, _body in api.posts]
+
+
+def assert_contract_bodies(api: FakeApi) -> None:
+    for path, body in api.posts:
+        assert problems(body, request_schema(path)) == [], path
+
+
+def write_photos(folder: Path, names: list[str]) -> None:
+    folder.mkdir(parents=True)
+    for name in names:
+        (folder / name).write_bytes(name.encode())
+
+
+def test_the_folder_takes_the_last_photos_of_the_set_the_plate_photo_and_a_track(
+    tmp_path: Path,
+) -> None:
+    """The acceptance run fills the workspace with the set's first photos; the library's must be new there."""
     photos, out = tmp_path / 'coco', tmp_path / 'seed'
-    photos.mkdir()
-    for name in ('b.jpg', 'a.JPG', 'c.jpeg', 'notes.txt'):
-        (photos / name).write_bytes(name.encode())
+    write_photos(photos, ['b.jpg', 'a.JPG', 'c.jpeg', 'notes.txt', seed.PLATE_FILE])
     clip = tmp_path / 'clip.mp4'
     clip.write_bytes(b'clip')
-    assert seed.build_folder(out, photos, 2, [clip]) == {'photos': 2, 'clips': 1}
-    assert sorted(p.name for p in (out / 'library').iterdir()) == ['a.JPG', 'b.jpg']
+    report = seed.build_folder(out, photos, 2, [clip])
+    assert report == {'photos': 3, 'clips': 1, 'faces': 0, 'tracks': 1}
+    library = sorted(p.name for p in (out / 'library').iterdir() if p.is_file())
+    assert library == sorted(['b.jpg', 'c.jpeg', seed.PLATE_FILE])
     assert (out / 'clips' / 'clip.mp4').read_bytes() == b'clip'
-    assert seed.build_folder(out, photos, 2, [clip]) == {'photos': 2, 'clips': 1}
+    track = (out / 'library' / 'tracks' / seed.TRACK_FILE).read_text()
+    assert track.count('<trkpt ') == seed.TRACK_POINTS
+    assert '<gpx version="1.1"' in track
+    assert seed.build_folder(out, photos, 2, [clip]) == report
     with pytest.raises(seed.SeedError, match='holds no photo'):
         seed.build_folder(out, tmp_path, 2, [])
     with pytest.raises(seed.SeedError, match='no such clip'):
         seed.build_folder(out, photos, 2, [tmp_path / 'missing.mp4'])
 
 
-def test_every_body_the_owner_sends_follows_the_contract() -> None:
+def test_the_track_is_a_gpx_file_the_product_reads_as_one_segment() -> None:
+    from src.domain.gps_track import parse_gpx
+
+    _creator, segments = parse_gpx(seed.track_gpx().encode(), max_bytes=1 << 20)
+    assert [len(s) for s in segments] == [seed.TRACK_POINTS]
+
+
+def test_the_faces_are_the_public_domain_photos_of_the_person_with_most_of_them(
+    tmp_path: Path,
+) -> None:
+    faces, out = tmp_path / 'faces', tmp_path / 'seed'
+    rows = [('ana', f'a{i}', 'Public domain') for i in range(10)]
+    rows += [('bo', f'b{i}', 'CC0') for i in range(12)]
+    rows += [('cy', f'c{i}', 'CC BY 2.0') for i in range(20)]
+    lines = []
+    for person, name, licence in rows:
+        path = f'images/{person}/{name}.jpg'
+        (faces / 'images' / person).mkdir(parents=True, exist_ok=True)
+        (faces / path).write_bytes(name.encode())
+        lines.append(json.dumps({'identity': person, 'path': path, 'licence': licence}))
+    (faces / 'labels.jsonl').write_text('\n'.join(lines))
+    write_photos(tmp_path / 'coco', ['a.jpg'])
+    report = seed.build_folder(out, tmp_path / 'coco', 1, [], faces)
+    assert report['faces'] == seed.FACE_PHOTOS
+    people = sorted(p.name for p in (out / 'library' / 'people').iterdir())
+    assert people == sorted(f'b{i}.jpg' for i in range(12))[: seed.FACE_PHOTOS]
+    (faces / 'labels.jsonl').write_text(lines[-1])
+    with pytest.raises(seed.SeedError, match='no public-domain photo'):
+        seed.face_photos(faces)
+
+
+def test_the_seeded_times_make_one_event_that_stands_out_and_is_big_enough_for_a_memory() -> None:
+    """Run through the product's own segmenter and standout rule: the evening is one notable event of two
+    days with enough photos for an event memory, the short days are events of their own."""
+    from src.domain.event_standout import EventFacts, listed_keys, standouts
+    from src.domain.library_events import Shot, segment
+    from src.schemas.curation.memories_profile import MemoriesProfileBody
+
+    profile = MemoriesProfileBody()
+    times = [dt.datetime.fromisoformat(t) for t in seed.moment_times(seed.SEED_PHOTOS)]
+    assert len(set(times)) == seed.SEED_PHOTOS
+    shots = [
+        Shot(i, t.replace(tzinfo=dt.UTC), t, seed.PLACE['lat'], seed.PLACE['lon'])
+        for i, t in enumerate(times)
+    ]
+    found = segment(shots).events
+    assert [len(e.photo_keys) for e in found] == [seed.EVENING_PHOTOS] + [seed.SHORT_DAY_PHOTOS] * 4
+    facts = [
+        EventFacts(n, 'event', e.start_local, e.end_local, len(e.photo_keys))
+        for n, e in enumerate(found)
+    ]
+    judged = standouts(facts, profile.standout)
+    assert listed_keys(facts, judged, profile.minimums.event_moments) == [0]
+    assert found[0].end_local.date() > found[0].start_local.date()
+    assert len(found[0].photo_keys) >= profile.minimums.event_photos
+    assert seed.moment_times(3) == seed.moment_times(seed.SEED_PHOTOS)[:3]
+
+
+def test_every_body_the_owner_sends_in_the_library_follows_the_contract() -> None:
     api = FakeApi()
     ids = seed.photo_ids(api, LIB, seed.SEED_PHOTOS)
     assert ids == IDS
     report = seed.run_steps(seed.owner_steps(api, LIB, ids, 5.0))
     assert set(report.values()) == {'ok'}, report
     assert list(report) == [
-        'place', 'capture_time', 'album', 'stack', 'exclusion_rule', 'events', 'meanings', 'memories'
+        'place', 'capture_time', 'album', 'stack', 'exclusion_rule', 'smart_album', 'share_link',
+        'plate_reading',
     ]  # fmt: skip
-    sent = [path.removeprefix(LIB) for path, _body in api.posts]
-    assert sent == [
-        '/library/media/location', '/library/media/capture_time', '/library/albums',
+    assert sent_routes(api, LIB) == [
+        '/library/media/location', *['/library/media/capture_time'] * len(IDS), '/library/albums',
         '/library/albums/alb-1/photos', '/library/stacks', '/library/exclusions',
-        '/library/events/rebuild', '/library/meanings/build', '/library/memories/build',
+        '/library/smart_albums', '/library/shares/links', f'/library/photos/{PLATE_ID}/plate_text',
     ]  # fmt: skip
-    for path, body in api.posts:
-        assert problems(body, request_schema(path)) == [], path
+    times = [b for p, b in api.posts if p.endswith('/capture_time')]
+    assert [b['selection']['media_ids'] for b in times] == [[i] for i in IDS]
+    assert [b['set_taken_local'] for b in times] == seed.moment_times(len(IDS))
+    assert api.posts[-1][1] == {'bbox_norm': list(seed.PLATE_BOX), 'text': seed.PLATE_TEXT}
+    assert_contract_bodies(api)
+
+
+def test_the_builds_run_after_the_acts_and_the_album_is_laid_out_as_a_contact_sheet() -> None:
+    api = FakeApi()
+    api.albums.append({'album_id': 'alb-1', 'title': seed.ALBUM_TITLE})
+    report = seed.run_steps(seed.build_steps(api, LIB, 5.0))
+    assert report == {'events': 'ok', 'meanings': 'ok', 'memories': 'ok', 'print': 'ok'}
+    assert sent_routes(api, LIB) == [
+        '/library/events/rebuild', '/library/meanings/build', '/library/memories/build',
+        '/library/prints',
+    ]  # fmt: skip
+    assert api.posts[-1][1]['source'] == {'album_id': 'alb-1'}
+    assert_contract_bodies(api)
+    empty = FakeApi()
+    assert seed.run_steps(seed.build_steps(empty, LIB, 5.0))['print'].startswith('SeedError')
+
+
+def test_the_workspace_gets_its_documents_and_a_served_region_profile_before_the_photos() -> None:
+    api = FakeApi()
+    steps = seed.document_steps(api, 'lib', 'ws', IDS, 5.0)
+    names = [name for name, _step in steps]
+    assert names[:3] == ['open_vocab', 'ingest_profile', 'region_profile']
+    assert names.index('send_to_workspace') < names.index('events')
+    assert names.index('place') < names.index('send_to_workspace')
+    report = seed.run_steps(steps)
+    assert set(report.values()) == {'ok'}, report
+    ws = sent_routes(api, WS)[:4]
+    assert ws == [
+        '/open_vocab', '/ingest_profiles', '/region_profiles', '/region_profiles/gate-region/activate'
+    ]  # fmt: skip
+    activate = api.posts[3][1]
+    assert activate == {'expected_active': {'name': None, 'revision': None, 'display_name': None}}
+    send = next(b for p, b in api.posts if p.endswith('/send_to_project'))
+    assert send == {'selection': {'image_ids': IDS}, 'target': {'slug': 'ws'}}
+    assert_contract_bodies(api)
+
+
+def test_a_workspace_that_serves_a_region_profile_keeps_it() -> None:
+    api = FakeApi(active='their-profile')
+    seed.run_steps(seed.workspace.workspace_steps(api, WS, seed.live_seeds))
+    assert not any(p.endswith('/activate') for p, _b in api.posts)
+
+
+def test_a_refused_document_is_reported_with_the_servers_answer() -> None:
+    api = FakeApi(fail='/ingest_profiles')
+    report = seed.run_steps(seed.workspace.workspace_steps(api, WS, seed.live_seeds))
+    assert report['ingest_profile'].startswith('RuntimeError: creating the ingest profile')
+    assert report['open_vocab'] == report['region_profile'] == 'ok'
+
+
+def test_the_plate_is_read_once_and_a_library_without_its_photo_says_so() -> None:
+    class Read(FakeApi):
+        def get(self, path: str) -> Any:
+            if path.endswith('/plate_text'):
+                return {'readings': [{'text': seed.PLATE_TEXT}]}
+            return super().get(path)
+
+    api = Read()
+    steps = dict(seed.owner_steps(api, LIB, IDS, 5.0))
+    steps['plate_reading']()
+    assert not any(p.endswith('/plate_text') for p, _b in api.posts)
+
+    class NoPlate(FakeApi):
+        def get(self, path: str) -> Any:
+            if '/library/photos/' in path and not path.endswith('/plate_text'):
+                return {'file_name': 'other.jpg'}
+            return super().get(path)
+
+    steps = dict(seed.owner_steps(NoPlate(), LIB, IDS, 5.0))
+    with pytest.raises(seed.SeedError, match=r'no photo 000000018837\.jpg'):
+        steps['plate_reading']()
 
 
 def test_a_step_the_product_refuses_is_reported_and_the_others_still_run() -> None:
@@ -148,7 +325,7 @@ def test_a_job_that_does_not_complete_fails_its_step() -> None:
         def get(self, path: str) -> Any:
             return {'status': 'failed'} if '/jobs/' in path else super().get(path)
 
-    report = seed.run_steps(seed.owner_steps(Failing(), LIB, IDS, 5.0))
+    report = seed.run_steps(seed.build_steps(Failing(), LIB, 5.0))
     assert report['events'] == 'SeedError: job job-1 ended failed'
 
 
@@ -167,8 +344,7 @@ def test_the_second_person_shares_an_album_and_a_partner_view_with_the_owner(
     partner = ('/curation/projects/b-lib/library/partners', {'user_id': 'owner-1', 'details': 'keep'})  # fmt: skip
     assert grant in other.posts
     assert partner in other.posts
-    for path, body in other.posts:
-        assert problems(body, request_schema(path)) == [], path
+    assert_contract_bodies(other)
     again = FakeApi()
     seed.run_steps(seed.share_steps(FakeApi(shared=True), again, 'owner-1', 'b-lib', 5.0))
     assert again.posts == []

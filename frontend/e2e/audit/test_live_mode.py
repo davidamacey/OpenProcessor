@@ -172,6 +172,20 @@ def test_a_memory_and_a_stack_are_opened_by_the_first_of_their_lists():
     assert found[STACK_ROUTE].path == '/p/lib/library/stacks/grp-1'
 
 
+PRINT_ROUTE = '/p/[project]/library/prints/[print_id]'
+VEHICLE_ROUTE = '/p/[project]/library/vehicles/[vehicleId]'
+
+
+def test_a_print_and_a_vehicle_are_opened_by_the_first_of_their_lists():
+    answers = library_lists() | {
+        '/curation/projects/lib/library/prints': {'prints': [{'print_id': 'prn-1'}]},
+        '/curation/projects/lib/library/vehicles': {'vehicles': [{'vehicle_id': 'veh-1'}]},
+    }
+    found = resolve([PRINT_ROUTE, VEHICLE_ROUTE], answers)
+    assert found[PRINT_ROUTE].path == '/p/lib/library/prints/prn-1'
+    assert found[VEHICLE_ROUTE].path == '/p/lib/library/vehicles/veh-1'
+
+
 def test_a_list_that_is_empty_in_the_chosen_library_is_read_from_another_library_project():
     # project `lib` is the first library, `core` the reserved one; the rules and the memories sit in `other`
     rows = projects_payload()['projects']

@@ -8,11 +8,8 @@ a live OpenProcessor backend). For each we assert:
   * no `pageerror` (guaranteed by `guarded_page`'s teardown — see
     conftest.py);
   * no `**/curation/**` response >= 400, except a documented allow-list
-    entry (`is_allowlisted_bad_response`, conftest.py) — empty today,
-    because every route this backend serves came back 200/204 in manual
-    verification (`curl` against :5184/curation/{classes,methods,
-    regions/statuses,regions/vocabulary,review/tabs,class_sources,
-    settings,bakeoff/runs,stats/dataset,training_cohorts}`);
+    entry (`is_allowlisted_bad_response`, conftest.py): only the one 404 a
+    share link's resume page gets in a browser that never opened the link;
   * no literal "NaN" or "undefined" in the rendered body text — the
     classic symptom of an unmapped/undefined field leaking into a
     template;
