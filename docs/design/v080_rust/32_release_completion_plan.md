@@ -117,13 +117,13 @@ py-live-serial, acceptance (fresh), fe-live-writes, fe-passkeys, fe-ui-acceptanc
 
 ### 1.4 Every cause that was inferred or lost: where its evidence is, and its short reproduction
 
-No full round is run to see a log again. Each row is proven by a step of minutes in session E1 (section 11.1),
+No full round is run to see a log again. Each row is proven by a step of minutes in session E1a (section 11.1),
 beside the lanes, so the lanes fix proven causes and RR15 confirms. `<X>` is a throwaway round folder.
 
 | Id | Cause | Evidence that still exists | Reproduction (command, card, minutes, what it saves) |
 |---|---|---|---|
-| X1 | R2: after the upgrade the engine never loads two required models; readiness waits for them | none of the logs (the archive has six lines of `acceptance-upgrade.log`); the kept 0.7.0 install folder is the state **before** the upgrade | Offline, seconds, no card: lane S0's red test `.venv/bin/python -m pytest tests/services/test_readiness_by_task.py -q --no-cov` (with the seed's own list, three of the five required models, `models_not_ready` reports exactly the two models RR14 waited for; after the fix it reports none) and lane F1's `tests/installer/test_env_upgrade.py -k start_list` (the seed's `.env` lines through `migrate_retired_env`). The red lines go into the lane reports. Live: the first slice of RR15, where a readiness failure now ends within one poll with the engine log saved (lane R2) |
-| X2 | What each model holds on a 12 GB card | the engine records beside every built engine (TensorRT's own device-memory figure per profile, section 4.3.1); RR14 saved no memory reading | **M0**: `scripts/bench/model_vram_table.sh --card 1` (lane V0, section 4.3.8), GPU 1, about 10 minutes after its engines exist; writes `vram_table.json` and `.md` |
+| X1 | R2: after the upgrade the engine never loads two required models; readiness waits for them | none of the logs (the archive has six lines of `acceptance-upgrade.log`); the kept 0.7.0 install folder is the state **before** the upgrade | Offline, seconds, no card: lane S0's red test `.venv/bin/python -m pytest tests/services/test_readiness_by_set.py -q --no-cov` (with the seed's own list, three of the five required models, `models_not_ready` reports exactly the two models RR14 waited for; after the fix it reports none) and lane F1's `tests/installer/test_env_upgrade.py -k start_list` (the seed's `.env` lines through `migrate_retired_env`). The red lines go into the lane reports. Live: the first slice of RR15, where a readiness failure now ends within one poll with the engine log saved (lane R2) |
+| X2 | What each model holds on a 12 GB card | the engine records beside every built engine (TensorRT's own device-memory figure per profile, section 4.3.1); RR14 saved no memory reading | **M0**: `scripts/bench/model_vram_table.sh --card 1 ...` (lane V0, section 4.3.8), GPU 1, about 15 minutes once the images and V0's first commit exist (about T0+2.5 h); writes `vram_table.json` and `.md` |
 | X3 | R5: the 12 GB refusal came from engines sized for a 48 GB card | the engine records and the two sets of configs [M + E] | first M0 (X2): the library ingest set and each task model load on engines of the card's profile with no refusal; then the proof wave: `scripts/test/round.sh --out <X> --only py-gpu,vram-table` on the head that holds lanes V0, F3 and F3a; GPU 1; tests 10 minutes after the build. Expected: all 97 tests of `py-gpu` green with no eviction counted |
 | X4 | R18: `GET .../ingest_profiles` answers 502 | none | lane F4's new live test (4.4 item 5) in the proof wave: `--only py-live` (stub engine, CPU, tests 3 minutes after the build); the stack's API and front logs are saved by lane R2's capture. If it is green there, the same call runs on the seeded install of X5, whose API log is saved too |
 | X5 | R16: no map and no rejected region in the seed workspace; R17 with the face set; R11 to R15 on a real install; R4 | the seed log (gaps only) | the proof wave: `--only fe-live-writes,fe-live,example-wheel` (a fresh install, the seed, the check, the browser tiers, the wheel example); GPU 2; about 75 minutes, in the background |
@@ -180,70 +180,81 @@ reproduction is exact, the readiness now fails within one poll, and the slice ke
 
 ## 3. The lanes
 
-One coding wave, then one test wave. Sizes are agent wall time [I].
+Two coding sessions (E1a, E1b), then one test round (E2), then the release material (E3); section 11 has the clock. Sizes are agent wall time and are estimates [I].
 
 | Lane | Branch `lane/...` | Goal in one line | Model, effort | Size | Starts |
 |---|---|---|---|---|---|
-| V0 | `v8-vram-table` | One command measures each model's memory on engines built for the card; the 12 GB stack runs those engines | Sonnet, medium | 2.5 h | GO; its first commit within 1 h, merges first |
-| F1 | `v8-fix-upgrade-settings` | The upgrade migrates every setting by a table; readiness names what blocks it; one phase proves every model works | Sonnet, high; Opus review | 5 h | GO |
-| F2 | `v8-fix-installer-waits` | Step timings, health waits that stop on a dead container, config files at 0644, no root-owned leftovers | Sonnet, medium | 3 h | GO |
-| F3 | `v8-fix-12gb` | A refused load makes room and retries; a typed refusal; the 12 GB class gets its profile | Sonnet, high; Opus review | 5 h | GO |
-| F3a | `v8-fix-12gb-refusal` | The engine reports every card-full refusal with one status | Sonnet, high | 2 h | GO |
-| F3b | `v8-fix-12gb-engine` | Engine-side memory cuts, only if M0's rule asks | Sonnet, high; Opus review | up to 4 h | after M0 |
-| S0 | `v8-models-by-task` | Every model loads for its task; the library ingest set at start; YOLO26 the one default detector | Sonnet, high; Opus review | 7 h | GO |
-| S1 | `v8-model-catalog` | The model catalog route, the stored on/off choice, refusals by name | Sonnet, high; Opus review | 7 h | S0's commit 1 |
-| U0 | `v8-upload-as-model` | An uploaded detector is a model like any other: its task, its purpose, the same residency, pass and storage, proven on a real public checkpoint | Sonnet, high; Opus review | 5 h | GO |
-| S2 | `v8-model-screen` | The Cropwright screen: every model, its memory, on and off, uploaded detectors in the same list, the upload form's new fields | Sonnet, high | 5.5 h | S1's commit 1 |
-| F4 | `v8-fix-product-reds` | Vehicles list, video tile, badge, event-stream log, the 502, the two harness lines | Sonnet, high | 4 h | GO |
-| F5 | `v8-fix-load-tests` | Four tests made deterministic under host load | Sonnet, medium | 2.5 h | GO |
-| F6 | `v8-fix-seed-examples` | Wheel example served name, seed gaps, waiters that cannot spin | Sonnet, high | 4 h | GO |
-| R1 | `v8-round-build` | Scan as its own step and only when its inputs change, pinned OS refresh, small timing budget | Sonnet, medium | 2 h | GO |
-| R2 | `v8-round-evidence` | Every new round flag, named tier sets, the round's own tier list, known reds skipped, evidence before teardown, cleanup in the round | Sonnet, high | 4 h | GO; merges first of the round lanes |
-| R3 | `v8-round-scheduler` | A dependency scheduler, three install tracks, the frozen 0.7.0 snapshot, engine reuse, the card-size tiers | Sonnet, high; Opus review | 7 h + 0.5 h joining | GO |
-| R4 | `v8-round-release-tiers` | Speed runs, leak runs, screenshots and the owner stack as committed round steps | Sonnet, high | 4 h + 0.5 h joining | GO |
-| P1 | `v8-speed-engine-cache` | Prepared ONNX and FP16 graphs kept between engine builds | Sonnet, high; Opus review of the key | 4 h | GO |
-| L0 | `v8-leak-check` | A bounded memory leak check with pass bars | Sonnet, medium | 3 h | GO |
-| T1 | `v8-rename-backend` | The old model server's name leaves wire, code and database (Python side) | Sonnet, high; Opus review | 6 h | GO |
-| T2 | `v8-rename-frontend` | The same in the frontend | Sonnet, medium | 2.5 h | T1's commit 2 |
-| T3 | `v8-rename-engine` | The same in the Rust engine, dashboards, Docker files | Sonnet, medium | 1.5 h | GO |
-| H0 | `v8-hero-boxes` | Box overlay proven right; the README hero made from `/detect` and checked | Sonnet, high | 3.5 h | GO |
-| D1 | `v8-docs-text` | Docs site and READMEs say what 0.8.0 does; the models page; roadmap and the feature index | Sonnet, medium | 5 h + 1 h after T1 | GO; its last part when T1 has merged |
-| D2 | `v8-readme-landing` | The README and the landing page as the front door | Sonnet, high; Opus reviews the copy | 2 h | GO |
-| D3 | `v8-docs-shots` | Every screenshot re-shot from the final install and looked at | Sonnet, medium (+ a Sonnet vision review) | 2.5 h | RR15 green |
-| D4 | `v8-changelog` | CHANGELOG, release notes, upgrade notes | Sonnet, medium | 2 h draft + 1 h final | GO (draft); final after the speed runs |
-| C1 | `v8-repo-cleanup` | Reusable private scripts become committed tooling with tests | Sonnet, medium | 2.5 h | RR15 green |
+| V0 | `v8-vram-table` | One command measures each model's memory on engines built for the card; the 12 GB stack runs those engines | Sonnet, medium | 3 h | E1a, GO; its first commit after about 2 h; merges first |
+| F1 | `v8-fix-upgrade-settings` | The upgrade migrates every setting by a table; readiness names what blocks it | Sonnet, high; Opus review | 4.5 h | E1a, GO |
+| F2 | `v8-fix-installer-waits` | Step timings, health waits that stop on a dead container, config files at 0644, no root-owned leftovers | Sonnet, medium | 3 h | E1a, GO |
+| F3 | `v8-fix-12gb` | A refused load makes room and retries; a typed refusal; the 12 GB class gets its profile | Sonnet, high; Opus review | 5 h | E1a, GO; its commit 1 (the signatures) after about 1.5 h |
+| F3a | `v8-fix-12gb-refusal` | The engine reports every card-full refusal with one status, and when each model was last used | Sonnet, high | 3.5 h | E1a, GO |
+| F3b | `v8-fix-12gb-engine` | Engine-side memory cuts, only if M0's rule asks | Sonnet, high; Opus review | up to 4 h | E1a, after M0 |
+| S0 | `v8-models-by-set` | Every model loads for the work that needs it; the library ingest set at start; YOLO26 the one default detector; the on-demand switch retired; video and the GPU sequencer under the new rule | Sonnet, high; Opus review | 8 h | E1a, from F3's commit 1 |
+| S1 | `v8-model-catalog` | The model catalog route, the stored on/off list, the stages of a model that is off, refusals by name | Sonnet, high; Opus review | 7 h | E1b, from the head E1a ends on |
+| U0 | `v8-upload-as-model` | An uploaded detector is a model like any other: its purpose, its task read by the backend, a conversion that makes room, the two acceptance phases | Sonnet, high; Opus review | 6 h | E1a, GO |
+| S2 | `v8-model-screen` | The Cropwright screen: every model, its memory, on and off, uploaded detectors in the same list, the upload form's purpose field | Sonnet, high | 5.5 h | E1b, from S1's commit 1 |
+| F4 | `v8-fix-product-reds` | Vehicles list, video tile, badge, event-stream log, the 502, the two harness lines | Sonnet, high | 4 h | E1a, GO |
+| F5 | `v8-fix-load-tests` | Four tests made deterministic under host load | Sonnet, medium | 2.5 h | E1a, GO |
+| F6 | `v8-fix-seed-examples` | Wheel example served name, seed gaps, waiters that cannot spin | Sonnet, high | 4 h | E1a, GO |
+| R1 | `v8-round-build` | Scan as its own step and only when its inputs change, pinned OS refresh, small timing budget | Sonnet, medium | 2 h | E1a, GO |
+| R2 | `v8-round-evidence` | Every new round flag, named tier sets, the round's own tier list, known reds skipped, evidence before teardown, cleanup in the round | Sonnet, high | 4 h | E1a, GO; merges first of the round lanes |
+| R3 | `v8-round-scheduler` | A dependency scheduler, three install tracks, the frozen 0.7.0 snapshot, engine reuse, the card-size tiers | Sonnet, high; Opus review | 7 h + 0.5 h joining | E1a, GO |
+| R4 | `v8-round-release-tiers` | Speed runs, leak runs, screenshots and the owner stack as committed round steps | Sonnet, high | 4 h + 0.5 h joining | E1a, GO |
+| P1 | `v8-speed-engine-cache` | Prepared ONNX and FP16 graphs kept between engine builds | Sonnet, high; Opus review of the key | 4 h | E1a, GO |
+| L0 | `v8-leak-check` | A bounded memory leak check with pass bars | Sonnet, medium | 3 h | E1a, GO |
+| T1 | `v8-rename-backend` | The old model server's name leaves wire, code and database (Python side) | Sonnet, high; Opus review | 6 h in E1a, 1.5 h in E1b | E1a, GO (the branch, reviewed, not merged); E1b: a fresh agent re-runs its codemod on the merged head |
+| T2 | `v8-rename-frontend` | The same in the frontend | Sonnet, medium | 2.5 h in E1a, 0.5 h in E1b | E1a, from T1's commit 2 (the branch, not merged); E1b: applied again after S2 |
+| T3 | `v8-rename-engine` | The same in the Rust engine, dashboards, Docker files | Sonnet, medium | 1.5 h | E1a, GO |
+| H0 | `v8-hero-boxes` | Box overlay proven right; the README hero made from `/detect` and checked | Sonnet, high | 3.5 h | E1a, GO |
+| D1 | `v8-docs-text` | Docs site and READMEs say what 0.8.0 does; the models page; roadmap and the feature index | Sonnet, medium | 4 h in E1a, 2.5 h in E1b | E1a, GO (items 1 to 4); E1b: the models guide and the rename wording |
+| D2 | `v8-readme-landing` | The README and the landing page as the front door | Sonnet, high; Opus reviews the copy | 2 h | E1a, GO |
+| D3 | `v8-docs-shots` | Every screenshot re-shot from the final install and looked at | Sonnet, medium (+ a Sonnet vision review) | 2.5 h | E3, RR15 green |
+| D4 | `v8-changelog` | CHANGELOG, release notes, upgrade notes | Sonnet, medium | 2 h draft + 1 h final | E1a, GO (draft); final in E3 after the speed runs |
+| C1 | `v8-repo-cleanup` | Reusable private scripts become committed tooling with tests | Sonnet, medium | 2.5 h | E3, RR15 green |
 
-28 lanes; 23 start at GO or within the first two hours. No Opus lane. Opus reviews before the merge: F1 (the
-upgrade rules), F3 (eviction policy), F3b (if it runs), S0 (residency and the retired switch), S1 (the
-catalog's rules and refusals), U0 (the registry change and the audit), R3 (scheduler), P1 (cache key), T1 (schemas, migration, error codes), the README
-copy. The plan itself was reviewed twice: by a Sonnet reviewer against the code, then by this independent
-second pass (Appendix B).
+28 lanes. Session E1a runs 24 of them (21 start at GO; S0 and T2 start from another lane's commit; F3b runs
+only if M0 asks); session E1b runs S1 and S2 and finishes T1, T2 and D1; session E3 runs D3, C1 and D4's
+final part. No Opus lane. Opus reviews before the merge: F1 (the upgrade rules), F3 (eviction policy), F3b (if
+it runs), S0 (residency, the retired switch, video and the sequencer), U0 (the registry change and the claim),
+S1 (the catalog's rules, the stages of a model that is off, the refusals), R3 (scheduler), P1 (cache key), T1
+(schemas, migration, error codes), the README copy. The plan itself was reviewed three times: by a Sonnet
+reviewer against the code, by an independent second planning pass, and by an Opus reviewer whose every
+blocker and fix is resolved in this text (Appendix B).
 
-**Joining.** R3 and R4 are written against the head at GO, where lane R2's flags do not exist yet. Their own
-done commands use nothing of R2 (stated in each brief). After R2 has merged, the coordinator resumes the R3
-agent and then the R4 agent for one joining commit each on the merged head; the commands of that step are in
-the brief too. S1 starts from S0's first commit and S2 from S1's first commit, the way T2 starts from T1's
-second. The docs lanes D1, D2 and D4 start at GO with the names of section 7.3; only D1's last part waits for
-T1. Haiku: the mechanical file moves of section 9.2 (coordinator's own, not a lane).
+**Bases and joining commits.** A lane's done commands run on its own base, named in its brief. Three lanes
+start from another lane's commit instead of the session's head: S0 from F3's commit 1 (the signatures it
+wires), T2 from T1's commit 2, S2 from S1's commit 1. R3 and R4 are written against the head at GO, where
+lane R2's flags do not exist yet; after R2 and R1 have merged, the coordinator resumes the R3 agent and then
+the R4 agent, in the same session, for one joining commit each on the merged head (the commands are in their
+briefs). A session cannot resume another session's agents: T1 and T2 finish their branches in E1a, and in
+E1b a fresh agent gets the same brief plus "the branch `lane/<name>` holds the work: re-run its codemod on
+this head, fix what the new code needs, run the done commands". The docs lanes D1, D2 and D4 use the names of
+section 7.3 from the start. Haiku: the mechanical file moves of section 9.2 (coordinator's own, not a lane).
+
+**After every merge the coordinator regenerates what several lanes generate**, so no lane resolves a conflict
+in a generated file: `make contracts` (lanes F3, S0, U0, S1, T1 change `contracts/`),
+`.venv/bin/python scripts/codegen/env_reference.py` (lanes F1, S0, F3b change the settings catalog), then the
+offline guard tests.
 
 ### 3.1 Who touches what, and the merge order
 
 | Lane | Files it owns | Shared with | Rule |
 |---|---|---|---|
-| V0 | new `scripts/test/profile_test_models.sh`, `scripts/bench/model_vram_table.py` and `.sh`, their tests; `scripts/bench/gpu_memory_budget.py` (`--budget-mib`); `scripts/test/lib/round_build.sh` (the engines function, lines 43-57); `scripts/test/lib/round_stacks.sh` (`_stack_exports`, the `stack-gpu` track's body, the new tier's runner); `scripts/test/tiers.toml` (the row `vram-table`); `scripts/test/lib/card_residency.sh` (header) | R1, R3 (`round_build.sh`: other functions), R1 and S0 (`round_stacks.sh`: other lines), R2 to R4 (`tiers.toml`: other rows), F3 and S0 (`card_residency.sh`), L0 (imports the budget tool's parsers) | **first** |
-| F1 | `scripts/lib/retired_env.sh`, `src/config/retired_env.py`, `contracts/json/retired_env.json`, `scripts/lib/api_ready.sh` (`_api_ready_failed`, `_api_ready_assess`, `api_ready_wait`), `src/services/models/model_wait.py`, `setup-openprocessor.sh` (the migration call and the summary lines named in 4.1), `src/config/env_catalog.toml` with its generated `docs-site/docs/configuration/environment-reference.mdx` and `scripts/lib/env_managed_keys.sh` (one row, `OP_READY_STALL_S`), `scripts/release/acceptance_phases_upgrade.sh`, `scripts/release/acceptance_run.sh` (the stop rule and its line of the phase list), new `scripts/release/acceptance_phases_models.sh`, new `scripts/release/env_keyset_diff.py` and its allow file, `tests/installer/test_env_upgrade*.py`, `tests/installer/test_api_ready.py`, `tests/test_model_wait.py`, `tests/release/test_acceptance_*.py`, `tests/release/test_env_keyset_diff.py` | F2, F3, S0, S1 (`setup-openprocessor.sh`: other functions), F2 (`api_ready.sh`: `wait_http`), S0 and F3b (the catalog: other rows), U0 (`acceptance_run.sh`: one line of the phase list) | after F3, before F2 and S0 |
-| F2 | `setup-openprocessor.sh` (`log_step`, `run_health`, the timings summary), `scripts/lib/api_ready.sh` (`wait_http`), `scripts/lib/model_setup.sh` (`retry_step`), `scripts/lib/config.sh` (`config_replace` and the two writers at 152 and 193), the uninstall path, new `tests/installer/test_wait_http.py` and `test_install_timings.py` | F1, F3, S0 (`setup-openprocessor.sh`), F3b and S0 (`config.sh`: the model lists) | after F1 |
-| F3 | `src/clients/model_residency.py` (`_ready_after_failed_load`, `ensure_loaded`, `ensure_loaded_sync`, `load_unloaded`, `call_reloading`, the `MakeRoom` protocol), `src/clients/model_client.py`, `src/clients/engine_control.py`, `src/services/models/idle_unload.py` (`make_room`), `src/routers/analyze.py`, `src/core/error_handlers.py`, `src/schemas/curation/config_common.py` (`model_memory_full`), `src/core/metrics.py` (one counter), `scripts/lib/footprint.sh` (`footprint_gpu_profile`, the two constants), `src/config/footprint.py` (the same constants), `setup-openprocessor.sh` (`_profile_for_free_gb` and its callers), `scripts/test/lib/card_residency.sh` (the unit of its call), `config_templates/profiles/small.json`, `tests/clients/**`, `tests/test_footprint_tables.py`, `tests/scripts/test_card_residency.py` | S0 (`model_residency.py`, `idle_unload.py`, `footprint.sh`, `footprint.py`: other functions), S1 (`config_common.py`: another code), F1, F2, S0 (`setup-openprocessor.sh`), T1 (renames) | before F1, S0 and T1 |
-| F3a | `engine/crates/gpu_trt/src/context.rs`, `errors.rs`, `engine/crates/frame_engine/src/repository/native.rs`, `engine/crates/frame_engine/src/models/trt/**` (only where a context is created), their tests | F3b, T3 (comments) | before F3b and T3 |
+| V0 | new `scripts/test/profile_test_models.sh`, `scripts/bench/model_vram_table.py` and `.sh`, their tests; `scripts/bench/gpu_memory_budget.py` (`--budget-mib`); `scripts/test/lib/round_build.sh` (the engines function, lines 43-57); `scripts/test/lib/round_stacks.sh` (`_stack_exports`, the `stack-gpu` track's body, the new tier's runner); `scripts/test/tiers.toml` (the row `vram-table`); `scripts/test/lib/card_residency.sh` (header); `tests/scripts/test_round_sh.py` (its own test functions) | R1, R3 (`round_build.sh`: other functions), R1 and S0 (`round_stacks.sh`: other lines), R2 to R4 (`tiers.toml`: other rows), F3 and S0 (`card_residency.sh`), R1, R2, R3 (`test_round_sh.py`: each adds test functions, none edits another's), L0 (imports the budget tool's parsers) | **first** |
+| F1 | `scripts/lib/retired_env.sh` (the four names, the reset list), `src/config/retired_env.py`, `contracts/json/retired_env.json`, `scripts/lib/api_ready.sh` (`_api_ready_failed`, `_api_ready_assess`, `api_ready_wait`), `src/services/models/model_wait.py`, `setup-openprocessor.sh` (the migration call and the summary lines named in 4.1), `src/config/env_catalog.toml` with its generated `docs-site/docs/configuration/environment-reference.mdx` and `scripts/lib/env_managed_keys.sh` (one row, `OP_READY_STALL_S`), `scripts/release/acceptance_phases_upgrade.sh`, `scripts/release/acceptance_run.sh` (the stop rule), new `scripts/release/env_keyset_diff.py` and its allow file, `tests/installer/test_env_upgrade*.py`, `tests/installer/test_api_ready.py`, `tests/test_model_wait.py`, `tests/release/test_acceptance_upgrade.py`, `test_acceptance_run.py`, `tests/release/test_env_keyset_diff.py` | F2, F3, S0, S1 (`setup-openprocessor.sh`: other functions), F2 (`api_ready.sh`: `wait_http`), S0 (the retired lists and the universe test: the on-demand names; `acceptance_phases_upgrade.sh`: `carry_env`), S0 and F3b (the settings catalog: other rows), U0 (`acceptance_run.sh`: the phase list) | after F3, before F2 and S0 |
+| F2 | `setup-openprocessor.sh` (`log_step`, `run_health`, the timings summary), `scripts/lib/api_ready.sh` (`wait_http`), `scripts/lib/model_setup.sh` (`retry_step`), `scripts/lib/config.sh` (`config_replace` and the two writers at 152 and 193), the uninstall path, new `tests/installer/test_wait_http.py` and `test_install_timings.py`; it hands lane D1 its two lines for `INSTALLATION.md` in its report | F1, F3, S0 (`setup-openprocessor.sh`), F3, F3b and S0 (`config.sh`: other functions) | after F1 |
+| F3 | `src/clients/model_residency.py` (`_ready_after_failed_load`, `ensure_loaded`, `ensure_loaded_sync`, `load_unloaded`, `call_reloading`, the `MakeRoom` and `_SyncClient` protocols), `src/clients/model_client.py`, `src/clients/engine_control.py`, `src/services/models/idle_unload.py` (`make_room`), `src/routers/analyze.py`, `src/core/error_handlers.py`, `src/schemas/curation/config_common.py` (`model_memory_full`), `contracts/**` (that code), `src/core/metrics.py` (one counter), `scripts/lib/footprint.sh` (`footprint_gpu_profile`, the two constants), `src/config/footprint.py` (the same constants), `setup-openprocessor.sh` (`_profile_for_free_gb` and its three callers, the two calls that pass free memory), `scripts/lib/config.sh` (`generate_env_file`: the unit of its call), `scripts/test/lib/card_residency.sh` (the unit of its call), `config_templates/profiles/small.json`, `tests/clients/**`, `tests/test_footprint_tables.py`, `tests/scripts/test_card_residency.py` | S0 (`model_residency.py`, `idle_unload.py`, `footprint.sh`, `footprint.py`: other functions; `tests/clients/**`: the tests that set the on-demand switch), S1 (`config_common.py`: another code), F1, F2, S0 (`setup-openprocessor.sh`), F2, F3b, S0 (`config.sh`), T1 (renames) | after F3a; before F1, S0 and T1 |
+| F3a | `engine/crates/gpu_trt/src/context.rs`, `errors.rs`, `engine/crates/frame_engine/src/repository/native.rs`, `repository/statistics.rs`, `engine/crates/frame_engine/src/models/metrics.rs` (one value per model), `engine/crates/frame_engine/src/models/trt/**` (only where a context is created), their tests | F3b, T3 (the metric's rename in `metrics.rs`, comments) | before F3, F3b and T3 |
 | F3b | `scripts/lib/config.sh` and `config_models.sh` (the per-profile batches), `engine/crates/ppocr_rs/src/buckets.rs`, `engine/crates/frame_engine/src/models/trt/range.rs`, `engine/crates/frame_engine/src/models/config.rs`, one footprint cell with its twin, one catalog row with its generated files | F2 and S0 (`config.sh`), F3 and S0 (footprint files), F1 and S0 (the catalog), F3a, T3 | after F3a, F1 and F2; before S0 |
-| S0 | new `src/domain/model_tasks.py`, new `src/services/models/task_residency.py`, `src/config/settings.py` (`YOLO_MODEL`), `src/clients/model_residency.py` (`on_demand`, `loads_on_demand`), `src/services/models/model_readiness.py`, `src/services/models/idle_unload.py` (`BASE_MODELS`, the candidates of `run_pass`), `src/services/engine_inference.py` and `src/services/sync_model.py` (the wiring), `src/schemas/models.py` (the note list), `scripts/lib/model_groups.sh`, `scripts/lib/compose_files.sh`, `scripts/lib/footprint.sh` (`footprint_preload`, the residency cells and lines), `src/config/footprint.py` (the same cells), `scripts/lib/config.sh` (the detector's entry), `scripts/lib/cli_core.sh:428`, `setup-openprocessor.sh` (the ingest detector default and the start-list callers), `docker-compose.yml` (lines 146-172), `docker/test/compose.real-engine.yml`, the two detector `config.pbtxt` counts, `examples/ingest_profiles/coco80.json`, the catalog rows of the retired switch with the generated files, `scripts/test/lib/card_residency.sh` (the switch), `scripts/test/lib/round_stacks.sh:157`, `frontend/e2e/fixtures/live_seeds.py:33`, `INSTALLATION.md`, `docs-site/docs/operations/ingest-load-profile.mdx`, its tests | F3, F1, F2, F3b, V0 (above), S1 (`task_residency.py`: S1 adds one call), U0 (`schemas/models.py`: another class), T1 (renames), T3 (config comments) | after F3, F1, F2, (F3b); before S1 and T1 |
-| S1 | new `src/schemas/model_catalog.py`, `src/services/models/model_catalog.py`, `src/routers/models_catalog.py` and its mount in `src/app/factory.py`, `src/services/server_settings/**`, `src/schemas/curation/admin_settings.py`, `src/routers/curation/admin_settings.py`, `src/services/system_capabilities.py`, `src/domain/processing_choice.py` (the switch of a stage whose model is off), `src/schemas/curation/config_common.py` (`model_disabled`), `src/services/models/task_residency.py` (the `require_on` call), `setup-openprocessor.sh` (the settings import line of the plate add-on), `docs/design/curation_api_contract.md`, `contracts/**`, its tests | S0, F3 (above), F4 (`factory.py`), U0 (`contracts/**`; the catalog reads U0's columns), T1 (renames), S2 (reads the contract) | after S0; before U0, T1 and S2's merge |
-| U0 | `src/db/models/training.py` (two columns of `Model`), new revision `0107_model_purpose`, `src/db/repos/model_uploads.py`, `src/routers/models_export.py` (the form fields of `upload_model`), `src/schemas/models.py` (`ExportTaskStatus`, the upload answer), `src/services/models/model_export_jobs.py` and `model_export.py` (carrying the fields), `src/domain/model_families.py` (the task list), `src/services/models/model_catalog.py` (the three fields of an uploaded row, after S1), new `scripts/release/acceptance_phases_upload.sh`, `scripts/release/acceptance_run.sh` (one line of the phase list), `tests/models/**`, new `tests/services/test_uploads_are_models.py`, `tests/release/test_acceptance_uploaded_detector.py`, `contracts/**` | F1 (`acceptance_run.sh`), S0, S1 (above), T1 (renames; its revision follows this one) | after S1; before T1 and S2's merge |
-| S2 | `frontend/src/routes/admin/models/+page.svelte`, new `frontend/src/lib/models/modelCatalog.ts`, `modelCatalogController.svelte.ts`, new `frontend/src/lib/components/models/ModelCatalogTable.svelte`, `CardMemoryBar.svelte`, `frontend/src/lib/components/models/AddDetectorPage.svelte` and `frontend/src/lib/models/detectorUploadController.svelte.ts` (two form fields), their tests, one live test, `frontend/CHANGELOG.md` `[Unreleased]` | T2 (renames), F4 and H0 (the changelog file: one line each) | after S1 and U0; before T2 |
+| S0 | new `src/domain/model_sets.py`, new `src/services/models/residency.py`, `src/config/settings.py` (`YOLO_MODEL`), `src/clients/model_residency.py` (`on_demand`, `loads_on_demand`), `src/services/models/model_readiness.py`, `src/services/models/idle_unload.py` (the docstring, `BASE_MODELS`, the `allow` of `run_pass` and `serve_claims`), `src/services/periodic/model_idle_unload.py`, `src/services/periodic/home_sequencer.py` (the list it passes), `src/services/engine_inference.py` and `src/services/sync_model.py` (the wiring), `src/services/library/video/analyse_job.py` (`_stream_loading_model`), `src/clients/video_engine.py` (the error's model), `src/schemas/models.py` (the note list), `scripts/lib/retired_env.sh`, `src/config/retired_env.py` and `contracts/json/retired_env.json` (the on-demand names only), `tests/installer/test_env_upgrade_universe.py` (one line), `scripts/release/acceptance_phases_upgrade.sh` (`carry_env`'s expectation), `scripts/lib/model_groups.sh`, `scripts/lib/compose_files.sh`, `scripts/lib/footprint.sh` (`footprint_preload`, the residency cells and lines), `src/config/footprint.py` (the same cells, `sequencer_enabled`), `scripts/lib/config.sh` (the detector's entry), `scripts/lib/cli_core.sh:428`, `setup-openprocessor.sh` (the ingest detector default and the start-list callers), `docker-compose.yml` (lines 146-172), `docker/test/compose.real-engine.yml`, the two detector `config.pbtxt` counts, `examples/ingest_profiles/coco80.json`, the settings catalog rows of the retired switch with the generated files, `scripts/test/lib/card_residency.sh` (the switch), `scripts/test/lib/round_stacks.sh:157`, `frontend/e2e/fixtures/live_seeds.py:33`, `docs-site/docs/operations/ingest-load-profile.mdx`, its new tests and every existing test that names the switch (`tests/clients/**` among them) | F3, F1, F2, F3b, V0 (above), S1 (`residency.py`: S1 adds one argument), U0 (`schemas/models.py`: another class), T1 (renames), T3 (config comments) | after F3, F1, F2, (F3b), U0; before T3, S1 and T1 |
+| S1 | new `src/schemas/model_catalog.py`, `src/services/models/model_catalog.py`, `src/routers/models_catalog.py` and its mount in `src/app/factory.py`, new `src/db/repos/model_usage.py`, `src/db/scope_allowlist.py` (one entry), `tests/db/test_models_site_plans.py` (one test), `src/services/server_settings/**`, `src/schemas/curation/admin_settings.py`, `src/routers/curation/admin_settings.py`, `src/services/system_capabilities.py`, `src/services/curation/stage_switches.py`, `src/domain/processing_choice.py` (`family_for`), the callers of `FAMILIES`, `src/schemas/curation/config_common.py` (`model_disabled`), `src/services/models/residency.py` (the `off` argument), `tests/services/test_uploads_are_models.py` (case (e)), `setup-openprocessor.sh` (the settings import line of the plate detector), `docs/design/curation_api_contract.md`, `contracts/**`, its tests | all merged before it starts (its base is the head E1a ends on); S2 (reads the contract), T1 (renames) | first of E1b; before S2's merge and T1 |
+| U0 | `src/db/models/training.py` (two columns of `Model`), new revision `0107_model_purpose`, `src/db/repos/model_uploads.py`, `src/routers/models_export.py` (the form of `upload_model`), `src/schemas/models.py` (`ExportTaskStatus`), `src/services/models/model_export_jobs.py` and `model_export.py` (carrying the fields, reading the task, the card claim), `src/domain/model_families.py` (`MODEL_TASKS`), new `scripts/release/acceptance_phases_models.sh`, `scripts/release/acceptance_run.sh` (two entries of the phase list), `tests/models/**`, `tests/release/test_acceptance_models_work.py`, `test_acceptance_uploaded_detector.py`, `contracts/**` | F1 (`acceptance_run.sh`: the stop rule), S0 (`schemas/models.py`: another class), T1 (renames; its revision follows this one) | after F1; before S0 (so the one-head check of every later lane sees 0107) |
+| S2 | `frontend/src/routes/admin/models/+page.svelte`, new `frontend/src/lib/models/modelCatalog.ts`, `modelCatalogController.svelte.ts`, new `frontend/src/lib/components/models/ModelCatalogTable.svelte`, `CardMemoryBar.svelte`, `frontend/src/lib/components/models/AddDetectorPage.svelte` and `frontend/src/lib/models/detectorUploadController.svelte.ts` (the purpose field), their tests, one live test, `frontend/CHANGELOG.md` `[Unreleased]` | T2 (renames), F4 and H0 (the changelog file: one line each) | after S1; before T2 |
 | F4 | `src/db/repos/library_vehicle_reads.py`, `frontend/src/lib/components/library/PhotoTile.svelte`, `frontend/src/lib/components/CropCard.svelte`, new `src/core/stream_disconnect.py` and its mount in `src/app/factory.py` (or the two `requirements` pins), `src/services/library/tiles.py`, `src/domain/video_words.py`, `frontend/e2e/fixtures/live_routes.py`, `scripts/dev/gate_skips.txt`, new `tests/live/test_live_ingest_profiles_list.py`, their tests | S1 (`factory.py`), T1, T2 | before S1, T1 and T2 |
 | F5 | `tests/test_gpu_core_routes_inputs.py`, `tests/gpu/conftest.py`, `tests/curation/test_bulk_ingest_preflight.py`, `tests/test_triton_reconnect.py` (renamed, see 4.5), `tests/live/test_live_derived_files.py` | T1 (the renamed test file) | before T1 |
 | F6 | `scripts/examples/wheel_example_live.py`, `scripts/release/acceptance_phases.sh`, `scripts/test/lib/round_seed.py`, `scripts/test/lib/round_seed_workspace.py`, `scripts/validation/ch4_live_api.py`, their tests | T1 (`triton_name` in the example) | before T1 |
-| R1 | `scripts/test/lib/round_build.sh` (`build_images`, new `build_scan`, `BUILD_ITEMS`), `round_stacks.sh` (`tier_rust_gpu_device`), `round_preflight.sh`, `scripts/test/test_inputs.env.example`, `scripts/release/build_and_publish.sh` (a scan-only mode) | V0, R3 (`round_build.sh`: other functions; `round_preflight.sh`: new track names) | R2, then R1, then R3 |
+| R1 | `scripts/test/lib/round_build.sh` (`build_images`, new `build_scan`, `BUILD_ITEMS`), `round_stacks.sh` (`tier_rust_gpu_device`), `round_preflight.sh` (the scan's tool, the face-set input), `scripts/test/test_inputs.env.example`, `scripts/release/build_and_publish.sh` (a scan-only mode), `tests/scripts/test_round_sh.py` (its own test functions) | V0, R3 (`round_build.sh`: other functions), R3 (`round_preflight.sh`: the new track names), V0, R2, R3 (`test_round_sh.py`) | R2, then R1, then R3 |
 | R2 | `scripts/test/round.sh` (**all** argument parsing: `--set`, `--scan`, `--keep`, `--resume-green`, `--snapshot-from`, the named phases; `phase4`, `verdict_args`, `cleanup_notes`, `on_exit`), `round_core.sh` (`tier_run`, `teardown_all`, `register_down`, new `EXTRA_PHASES`), new `lib/round_evidence.sh`, new `lib/round_cleanup.sh`, new `scripts/test/known_red.tsv`, `scripts/test/tiers.py`, `tiers.toml` (`[sets]` only), `scripts/codegen/check_tier_matrix.py`, `scripts/dev/gate_verdict.py` | R1, R3, R4, V0 | **first** of the round lanes |
 | R3 | `scripts/test/round.sh` (`PHASE_TRACKS`, `run_phase`, `run_phases`, `wait_detached`, `plan_check`; no argument parsing), `round_core.sh` (`TRACK_PHASE`, `TRACK_CORES`, `DETACHED_TRACKS`, `kill_tracks`, new `NODE_AFTER`), `round_build.sh` (`track_build`), `round_install.sh`, new `lib/v070_snapshot.sh`, `tiers.toml` (`round` and `needs` of install tiers, the new install and card-size tiers) | R1, R2, R4, V0 | after R2 and R1; then its joining commit |
 | R4 | new `scripts/test/lib/round_release.sh`, new `scripts/release/owner_stack.sh`, new `docker/test/compose.video-service.yml`, `tiers.toml` (new rows only), `docs/releases/RELEASE_CHECKLIST.md`; in its joining commit one `source` line in `round.sh` and its entries in `EXTRA_PHASES` | R2, R3 (`tiers.toml` rows) | after R3; then its joining commit |
@@ -253,24 +264,32 @@ T1. Haiku: the mechanical file moves of section 9.2 (coordinator's own, not a la
 | T2 | `frontend/src/**` | F4, H0, S2 | after F4, H0, S2 and T1 |
 | T3 | `engine/**` (one metric, comments), `models/**` comments, `docker/**`, `monitoring/**` | F3b, S0 | after F3b and S0 |
 | H0 | overlay components and tests, `scripts/docs/render_detect_hero.py` (new), `scripts/docs/create-workflow-gif.sh`, `scripts/docs/capture_backend_screens.py` | T2 | before T2 |
-| D1, D2, D4 | docs (section 8). The root `README.md` and `docs-site/site.config.ts` are D2's alone; `CHANGELOG.md`, `frontend/CHANGELOG.md` `[0.8.0]` and `docs/releases/**` are D4's alone (a fix lane adds its line under `[Unreleased]` of `frontend/CHANGELOG.md` only, and hands D4 its upgrade-note row in its report); `INSTALLATION.md` and `ingest-load-profile.mdx` are S0's until it merges; everything else is D1's, `gpu-sizing.mdx` included | each other only through links | D2, D4 draft, then D1's last part |
+| D1, D2, D4 | docs (section 8). The root `README.md` and `docs-site/site.config.ts` are D2's alone; `CHANGELOG.md`, `frontend/CHANGELOG.md` `[0.8.0]` and `docs/releases/**` are D4's alone (a fix lane adds its line under `[Unreleased]` of `frontend/CHANGELOG.md` only, and hands D4 its upgrade-note row in its report); `INSTALLATION.md` and `gpu-sizing.mdx` are D1's alone (lanes F2 and S0 hand it their lines); `ingest-load-profile.mdx` is S0's; everything else is D1's | each other only through links | D2, D4 draft, D1's first part in E1a; D1's last part (the models guide, the rename wording) last in E1b |
 | D3, C1 | section 8.5, section 9 | none | after RR15 |
 
-**Five lanes edit `setup-openprocessor.sh`** (F3, F1, F2, S0, S1), each in the functions the table names; they
-merge in that order and each brief forbids touching another function of the file. **Merge order (all `--no-ff`,
-one at a time, hash checked, the offline guard tests after each):** V0, P1, L0, F5, F6, F4, F3, F3a, F1, F2,
-(F3b), S0, S1, U0, T3, H0, S2, R2, R1, R3 (+ joining), R4 (+ joining), D2, D4's draft, D1's first part, then T1
-(codemod re-run, Opus review first), T2, then D1's last part. After each merge: `git worktree remove`, branch
-delete, `.claude/tmp/<lane>` removed, `cargo clean` of a Rust lane's target.
+**Five lanes edit `setup-openprocessor.sh`** (F3, F1, F2, S0, S1) and four edit `scripts/lib/config.sh` (F2,
+F3, F3b, S0), each in the functions the table names; they merge in that order and each brief forbids touching
+another function of the file. `tests/scripts/test_round_real.py` is shared by R2 and R3 the way
+`test_round_sh.py` is: each lane adds its own test functions.
+
+**The one merge order (all `--no-ff`, one at a time, hash checked; after each: the regeneration of section 3
+and the offline guard tests).**
+Session E1a: V0, P1, L0, F5, F6, F4, F3a, F3, F1, F2, (F3b), U0, R2, R1, *the proof wave runs on this head*,
+then H0, R3 (+ joining), R4 (+ joining), S0, T3, D2, D4's draft, D1's first part.
+Session E1b: S1, S2, T1 (its codemod re-run on this head, Opus review of the result), T2, D1's last part.
+After each merge: `git worktree remove`, branch delete, `.claude/tmp/<lane>` removed, `cargo clean` of a Rust
+lane's target. The branches of T1 and T2 and the codemod in `.claude/tmp/v8-rename-backend/` are kept from
+E1a to E1b (they are not merged yet, so the cleanup rule does not apply to them).
 
 ## 4. The fix wave: one lane brief per group of reds
 
-### 4.1 Lane F1 `v8-fix-upgrade-settings` (Sonnet, high, 5 h; Opus reviews the upgrade rules)
+### 4.1 Lane F1 `v8-fix-upgrade-settings` (Sonnet, high, 4.5 h; Opus reviews the upgrade rules; base: the GO head)
 
-**Goal.** An upgrade from 0.7.0 carries every setting by a written rule; a readiness wait that cannot end
-stops and names the model; and one acceptance phase proves on any install that every model loads and works.
-The residency half of R2 (a required model outside the start list) is fixed at its root by lane S0: every model
-loads on demand, so such a model only has to be loadable.
+**Goal.** An upgrade from 0.7.0 carries every setting by a written rule, and a readiness wait that cannot end
+stops and names the model. The residency half of R2 (a required model outside the start list) is fixed at its
+root by lane S0: every model loads on demand, so such a model only has to be loadable; lane S0 also retires
+the on-demand switch, in the one commit that removes its readers, so this lane does not touch that name. The
+acceptance phase that proves every model works is lane U0's (4.7.7 item 4).
 
 #### 4.1.1 Root causes [E]
 
@@ -302,8 +321,8 @@ A 0.7.0 install has two files: `.env` (a person's values, and in 0.7.0 also a co
 | Class | Rule on upgrade | Where it is written | Names in the list [E] |
 |---|---|---|---|
 | **keep** | the name is in the 0.8.0 catalog (`src/config/env_catalog.toml`); the line stays as it is | nothing to do | 392 of the 488 |
-| **rename** | same meaning, new name; the value moves under the new name in the file that held it | `RETIRED_RENAMED_ENV` (14 names today, 13 after this lane) | 13 |
-| **drop** | configured a part that no longer exists; the line is deleted, nothing is lost | `RETIRED_STRIPPED_ENV` | 32 today, 37 after this lane (the universe test is the authority on every count of this table) |
+| **rename** | same meaning, new name; the value moves under the new name in the file that held it | `RETIRED_RENAMED_ENV` (14 names; 13 once lane S0 has merged) | 14 |
+| **drop** | configured a part that no longer exists; the line is deleted, nothing is lost | `RETIRED_STRIPPED_ENV` | 32 today, 36 after this lane, 37 once lane S0 has merged (the universe test is the authority on every count of this table) |
 | **refuse** | removed with no safe default; the upgrade stops and names what to do | `RETIRED_REMOVED_ENV` minus the stripped ones | 7 |
 | **move into the app** | the value is imported into the database (`.install/settings-import.env`) and the line removed | `RETIRED_MOVED_ENV`, `RETIRED_MOVED_ENV_PREFIXES` (`OP_REGION_DETECTION_*`) | 34 names + 1 prefix |
 | **move into a secret file** | the value is written to a mode-600 file and the line removed | `RETIRED_SECRET_ENV` (4 names) | 4 |
@@ -320,7 +339,7 @@ The names an installed system actually carries (RR14, both installs, 26 names) [
 |---|---|---|---|---|
 | `OP_MODEL_PRELOAD` (was `OP_TRITON_PRELOAD`) | yes | no | **rename + reset** | Renamed as today. Then the reset rule: an installer-computed value (equal in `.env` and `managed.env`, or only in `managed.env`) is dropped from `.env` and computed again (lane S0's start list). A person's value is kept as it is: it only says what is warm at start, and every other model loads on first use (owner's answer to Q2: the upgrade must work; with lane S0 it works with any list). The install summary prints the kept list and the line "every other model loads on first use" |
 | `OP_MODEL_IDLE_UNLOAD_S`, `OP_MODEL_REPO` (were `OP_TRITON_*`) | when set | no | rename | unchanged rule |
-| `OP_TRITON_ON_DEMAND` and its 0.8.0 name `OP_MODEL_ON_DEMAND` | when set | no | **drop (new)** | the entry leaves `RETIRED_RENAMED_ENV`; both names go into `RETIRED_REMOVED_ENV` and `RETIRED_STRIPPED_ENV` with the reason "every model loads on first use; `OP_MODEL_PRELOAD` says what is loaded at start" and into `RETIRED_ENV` (owner decision M4, section 4.7.2) |
+| `OP_TRITON_ON_DEMAND` and its 0.8.0 name `OP_MODEL_ON_DEMAND` | when set | no | rename today; **drop** once lane S0 has merged | **not this lane's edit.** Lane S0 (4.7.4 item 3) moves both names to the drop class in the same commit that deletes every writer and reader of the switch, so that no merged head refuses its own settings (`reject_retired_env` runs at every process entry, `src/config/retired_env.py`, and `scripts/lib/footprint.sh` writes the name into every install until then). This lane's universe test classes the 0.7.0 name as a rename; lane S0 changes that one line |
 | `FRAME_ENGINE_GPU_ID` (was `TRITON_GPU_ID`) | yes | yes | rename | unchanged rule |
 | `API_GPU_ID`, `API_PORT`, `MEDIA_GPU_ID`, `SEGMENTER_GPU_ID`, `VLM_GPU_ID`, `PHONE_UPLOAD_PORT` | yes | yes | keep | |
 | `COMPOSE_PROFILES`, `COMPOSE_PROJECT_NAME`, `OP_TIERS`, `OP_FOOTPRINT`, `OP_LAYOUT`, `OP_IMAGE_TAG`, `OP_CORE_ENCODER` | yes | yes | keep (installer-owned: rewritten by `env_set` on every run) | `OP_LAYOUT` is new in 0.8.0: the upgrade writes it from the footprint (`write_footprint_env`) |
@@ -350,10 +369,9 @@ The names an installed system actually carries (RR14, both installs, 26 names) [
    rule with a test).
 4. **A person's start list on an upgrade.** No completion and no stop: the list is kept (4.1.2). Tests in
    `tests/installer/test_env_upgrade.py`: `test_a_persons_start_list_is_kept_on_upgrade` (the seed's own lines,
-   `acceptance_phases_upgrade.sh:35,132`, through `migrate_retired_env`: the list is there under its new name
-   and the on-demand switch of either name is gone); `test_a_computed_start_list_is_replaced_not_kept`. The
-   expectation of `carry_env` (`acceptance_phases_upgrade.sh:397-404`) follows: the person's list is carried,
-   `OP_MODEL_ON_DEMAND` is absent.
+   `acceptance_phases_upgrade.sh:35,132`, through `migrate_retired_env`: the list is there under its new
+   name); `test_a_computed_start_list_is_replaced_not_kept`. The expectation of `carry_env`
+   (`acceptance_phases_upgrade.sh:397-404`) stays as it is in this lane: the person's list is carried.
 5. **Readiness names what blocks it.** With lane S0 a model can block readiness only when it is missing,
    misconfigured or failed to load, and `_api_ready_failed` (`scripts/lib/api_ready.sh:57-66`) already stops
    for the first two and for an `UNAVAILABLE` with a reason. What is missing is the line a person reads: the
@@ -382,29 +400,16 @@ The names an installed system actually carries (RR14, both installs, 26 names) [
    lacks that the allow file (`scripts/release/env_keyset_allow.tsv`: name, side, reason; seeded with the three
    harness and person rows of 4.1.2: `OP_STOP_GRACE_JOBS`, `OP_MODEL_CACHE_DIR`, `OP_SOURCE_EXTRA_ROOTS`) does not explain. `--table` prints the settings table. Test
    `tests/release/test_env_keyset_diff.py` with two temp folders. Lane R3 calls it as a stage of the 0.7.0 track.
-9. **One phase proves that every model loads and works.** New `scripts/release/acceptance_phases_models.sh`
-   with `ph_models_work`, registered in `PHASES` of `scripts/release/acceptance_run.sh` (`models_work:0`,
-   required when named in `--only`): on any install it reads `GET /models/catalog` (lane S1; until that lane
-   has merged, `GET /models/` and `OP_REQUIRED_MODELS`), then calls each family through the product's routes
-   with one public photo that holds a person, a face and text (`data/samples/coco_va`): `/detect` (the
-   detector), `/faces` (the face pair and, with the expression fields asked for, the two expression models),
-   `/embed/image` and `/search/text` (the image encoder and the text tower), `/ocr` (the OCR pair), `/analyze`
-   with every branch (the crop encoder; the plate pair when the add-on is on). Each answer must hold what the
-   family returns (a box, a face with an embedding of the catalog's size, a vector, a line of text); a failure
-   prints `models_work: <model>: <the route's answer>`. At the end every model it called is `READY` in the
-   index and `/ready` answers 200. Red test in `tests/release/test_acceptance_models_work.py` with the
-   acceptance fake: a fake that answers `/ocr` with a 503 fails the phase naming the OCR detector.
-
 **Docs read first.** Docker Compose "Set, use, and manage variables in a Compose file" (precedence of several
 `--env-file` values: later files win); the project's `scripts/lib/retired_env.sh` header;
 `docs/design/v080_rust/25_env_minimal_plan.md` section 4.4.
 
 **Done when** these pass in the lane:
-`.venv/bin/python -m pytest tests/installer/test_env_upgrade_universe.py tests/installer/test_env_upgrade.py tests/installer/test_api_ready.py tests/test_model_wait.py tests/test_env_surface.py tests/release/test_acceptance_upgrade.py tests/release/test_acceptance_run.py tests/release/test_env_keyset_diff.py tests/release/test_acceptance_models_work.py -q --no-cov`;
+`.venv/bin/python -m pytest tests/installer/test_env_upgrade_universe.py tests/installer/test_env_upgrade.py tests/installer/test_api_ready.py tests/test_model_wait.py tests/test_env_surface.py tests/release/test_acceptance_upgrade.py tests/release/test_acceptance_run.py tests/release/test_env_keyset_diff.py -q --no-cov`;
 `.venv/bin/python scripts/docs/check_docs_vs_code.py`; `make contracts-check`; pre-commit on touched files.
 **Standards.** Shell and Python hooks; `cargo test -p op_config` (it reads the retired contract). **Pending
-wave run:** `acceptance-upgrade` from the frozen 0.7.0 snapshot reaches `ready` and runs every later phase,
-`models_work` among them; the card-size tiers of section 5.4 item 6. The first slice also keeps what RR14 lost:
+wave run:** `acceptance-upgrade` from the frozen 0.7.0 snapshot reaches `ready` and runs every later phase
+(`models_work` among them, lane U0's). The first slice also keeps what RR14 lost:
 the installer's readiness lines, `GET /ready`'s body and the frame engine's log of the upgraded install (lane
 R2's evidence folder); if they contradict root cause R2, the coordinator stops and re-reads before any further
 fix.
@@ -484,8 +489,9 @@ times. The records of the test model repository the 12 GB stack mounted, for tha
 
 The stack's configs carried the `full` profile's batches (detector 64, face detector 64, face embedder 128;
 `count: 4` too, which the engine does not read). So its five preloaded models held about 5,560 MiB plus the
-text tower's arena where an install's hold about 3,460 [I]: **about 2.1 GiB too much, against a shortfall of
-0.23 GiB: the refusal was the harness's.** Nothing in the product was shown unable to fit.
+text tower's arena where an install's hold about 3,240 [I] (310 + 343 + 232 + 1,003 + 1,350): **about 2.3
+GiB too much (3,095 against 775 MiB of working memory for the three models), against a shortfall of 0.23
+GiB: the refusal was the harness's.** Nothing in the product was shown unable to fit.
 
 **What else is on the card [E unless marked].**
 
@@ -509,8 +515,8 @@ text tower's arena where an install's hold about 3,460 [I]: **about 2.1 GiB too 
 **The estimate for a 12 GB card [I, replaced by M0].** The library ingest set of section 4.7.2 (one detector,
 the face pair, the two face-expression models, the OCR pair, PE image and PE text): 310 + 343 + 232 + 1,502 +
 662 + 1,003 + 1,400 = 5,452 MiB plus the two expression models (unknown, small networks). Fixed parts at
-most 1,100 MiB, unnamed memory between 336 and 1,670 MiB. **Total 7.0 to 8.5 GiB of the 11.0 GiB a 12 GB card
-has after the reserve**: the set fits resident together, with 2.5 GiB or more for the task models that come and
+most 1,100 MiB, unnamed memory between 336 and 1,670 MiB. **Total 7.0 to 8.5 GiB of the 10.9 GiB a 12 GB card
+has after the reserve** (12,206 free less 1,024): the set fits resident together, with 2.5 GiB or more for the task models that come and
 go (the crop encoder 785, the plate pair 196, an uploaded detector about 310, a second embedding family).
 
 #### 4.3.2 What the official documents offer (read for the pinned versions)
@@ -544,7 +550,7 @@ go (the crop encoder 785, the plate pair 196, an uploaded detector about 310, a 
 
 | # | Reduction | Mechanism (document) | Expected saving on a 12 GB card | Risk | Where |
 |---|---|---|---|---|---|
-| 1 | The test stack's engines follow the card's profile | profile maximum decides the reservation (`ICudaEngine`) | about 2,100 MiB in the harness; none in the product | none | lane V0, always |
+| 1 | The test stack's engines follow the card's profile | profile maximum decides the reservation (`ICudaEngine`) | about 2,320 MiB in the harness; none in the product | none | lane V0, always |
 | 2 | Models load by task; idle ones are evicted to make room | Triton explicit model control | everything outside the running task | a reload of seconds when tasks alternate | lanes S0, F3, always |
 | 3 | PE image and crop encoders: largest batch 32 to 16 on `small`, `minimal`, `micro` | dynamic-shape profile maximum | about 200 + 90 MiB | lower peak throughput for crops; one worker runs on these profiles | F3b option A |
 | 4 | OCR recogniser: largest batch 16 to 8 on those profiles | same | about 295 MiB | slower on text-heavy photos | F3b option B |
@@ -558,14 +564,15 @@ encoders (one copy of the 606 MiB of weights instead of two); an FP16 text tower
 
 #### 4.3.4 M0: the measurement (coordinator; minutes on the 12 GB card, while the lanes code)
 
-The tool is lane V0's (section 4.3.8); the coordinator runs it from the lane's first commit, so the numbers
-exist about 1.5 hours after GO.
+The tool is lane V0's (section 4.3.8); the coordinator runs it from the lane's first commit (two scripts, a
+wrapper and their red tests: about 2 hours of lane time), so the numbers exist about 2.5 hours after GO. That
+is still before any lane that depends on them ends.
 
 1. At GO, in the background, the images the test stack needs: `scripts/test/round.sh --out <M0> --only py-gpu
    --phase 0` (the round builds only the items the named tier reads; about 20 minutes on the warm build cache).
 2. Book GPU 1 over the host's relay. Then one command:
    `scripts/bench/model_vram_table.sh --card 1 --tag <the round's image tag> --models <the test model
-   repository> --profile small --out <M0>/vram`. It makes the profile's view of the repository, builds the
+   repository> --cache <the round's model cache> --profile small --out <M0>/vram`. It makes the profile's view of the repository, builds the
    engines that view lacks (about 10 minutes the first time, seconds after), starts the engine alone, measures
    and stops it. Measuring takes about 5 minutes.
 3. It writes `vram_table.json` and `vram_table.md`: for each model its weights, its working memory, the
@@ -573,21 +580,33 @@ exist about 1.5 hours after GO.
    unnamed memory `U`); the library ingest set loaded together (`S`); then each task model added in turn,
    with the first refusal and its figures if one comes.
 
-**The rule, written before the measurement.** `C` is the card's total (12,288 MiB), `R` the reserve (1,024).
+**The rule, written before the measurement.** `F` is what the card has free before the engine starts (12,206
+MiB on this host's card: 12,288 total, 82 held by the display), `R` the reserve (1,024).
 
-- `S + R <= C - 1536` (the set fits with 1.5 GiB for task models): the plan stands. `small.json`
-  `vram_budget_mib` becomes `S` plus the largest task set, rounded up to 128; `SMALL_MIN_FREE_MIB` stays 11,264
-  unless `S + R + 1536` is larger, in which case it becomes that figure rounded up to 256.
+- `S + R <= F - 1536` (the set fits with 1.5 GiB for the models that come and go): the plan stands. The
+  coordinator sets, in one commit with the table in its body, `small.json` `vram_budget_mib` to `S` plus the
+  largest other model set, rounded up to 128, and `library.json`'s the same way from the set alone (lane S0
+  item 4); `SMALL_MIN_FREE_MIB` stays 11,264 unless `S + R + 1536` is larger, in which case it becomes that
+  figure rounded up to 256.
 - Else: lane F3b with options A, B, C in that order until the rule holds on the tool's second run; then row 6;
-  then the owner is shown the table and asked about row 7.
+  then the owner is shown the table and asked about row 7. A second run costs the coordinator a rebuild first:
+  the engines of the changed models for A and B (about 15 minutes), and for C a new frame-engine image as
+  well (about 30 to 45 minutes together). F3b (up to 4 hours from about T0+2.5 h) then merges at about
+  T0+7 h, before lane S0, whose merge waits for it.
 - The table goes into section 4.3.7 of this file, into `docs-site/docs/deployment/gpu-sizing.mdx` (lane D1),
   and into the catalog's figures (lane S1 reads the same records).
 
-#### 4.3.5 Lane F3 brief (Sonnet, high; Opus reviews before merge; 5 h)
+#### 4.3.5 Lane F3 brief (Sonnet, high; Opus reviews before merge; 5 h; session E1a; base: the GO head)
 
 **Goal.** A refused load makes room and retries, on the API path and the worker path; a refusal that stands is
 a typed 503 that says what holds the card; the card thresholds are in MiB; two concurrent loaders never race.
-Lane S0 (section 4.7.4) wires this into every task; this lane delivers the parts.
+Lane S0 (section 4.7.4) wires this into every caller; this lane delivers the parts.
+
+**Commit 1, within about 1.5 hours (lane S0 starts from it):** the signatures only, with their tests green on
+"no `make_room` given behaves as today": the `MakeRoom` protocol and its sync twin, `ensure_loaded(model_name,
+*, keep=(), make_room=None)`, the same two arguments on `ensure_loaded_sync`, `load_unloaded` and
+`call_reloading`, and `make_room(control, wanted, keep, candidates, *, now)` in `idle_unload.py` returning the
+names it unloaded (an empty list in this commit). The behaviour follows in the later commits.
 
 Changes, each red first:
 
@@ -608,25 +627,37 @@ Changes, each red first:
      matching; lane F3a makes that status complete) and with a `make_room`, call it and retry the load while
      it returns a name. `load_unloaded` and `call_reloading` pass their whole model list as `keep` and hand
      `make_room` through. `ensure_loaded_sync` (line 112, the worker path through
-     `src/clients/model_client.py:53`) gets the same two arguments with the sync twin.
-   - `src/services/models/idle_unload.py`: new `make_room(control, wanted, keep, candidates)` beside
-     `run_pass`, reusing its parts (`use_from_statistics`, the marker store): candidates are the names the
-     caller passes (this lane's tests pass `BASE_MODELS`, line 57; lane S0 passes every model of the
-     repository, an uploaded detector like a built-in one) that are READY, not in `keep`, not named by an active region profile (the `protected` rule of `run_pass`), and
-     idle for at least 30 s by the later of their last inference and their load time; least recently used
-     first; one unload per call through the existing unload path. Unlike `run_pass` (line 196) a **preloaded**
-     model is a candidate; the next call that needs it loads it back.
-   - The wiring into the callers is lane S0's (`src/services/models/task_residency.py`); this lane adds the
+     `src/clients/model_client.py:53`) gets the same two arguments with the sync twin. The sync policy needs
+     more than `_SyncClient` has today (ready and load, lines 55-57): the protocol gains the three calls the
+     sync `tritonclient.grpc` client already offers, `get_model_repository_index`, `get_inference_statistics`
+     and `unload_model`, each with `client_timeout`.
+   - `src/services/models/idle_unload.py`: new `make_room(control, wanted, keep, candidates, *, now)` beside
+     `run_pass`: among the `candidates` the caller passes (this lane's tests pass `BASE_MODELS`, line 57; lane
+     S0 passes every model the index lists) it takes those that are READY, not in `keep`, and **idle for at
+     least 30 s by the engine's own clock**: `now - last_inference` of the model's statistics, where
+     `last_inference` is, from lane F3a on, the time of the last answered call **or of the load when no call
+     was answered since** (the engine fills neither today, `engine/crates/frame_engine/src/repository/statistics.rs:6-8`;
+     the reader `use_from_statistics`, line 141, already parses the field). Least recently used first; one
+     unload per call through the existing unload path. A model of the start list is a candidate too; the next
+     call that needs it loads it back. An unload the engine refuses because the model is in use
+     (`FAILED_PRECONDITION`: the registry's `StillLeased`, `engine/crates/frame_engine/src/repository/native.rs:389-391`)
+     is not an error here: the candidate is skipped and the next one tried. The policy reads the engine and
+     nothing else: no marker, no database.
+   - The wiring into the callers is lane S0's (`src/services/models/residency.py`); this lane adds the
      constructor argument to `ModelClient` (`src/clients/model_client.py:53`) and proves the parts with the fake
      engine.
-3. **No lock.** A session advisory lock held across a load is ruled out: the opt-in PgBouncer overlay is
-   transaction pooling (`deploy/compose/docker-compose.pgbouncer.yml`), where session locks are not valid, and
-   `src/db/schema_upgrade.py:76-90` records why a blocking advisory lock held across a wait deadlocks. None is
-   needed: the engine already loads one model at a time and refuses a second load of a loading model, and the
-   30 s floor (counted from the load time too) means a model one caller just loaded can never be another
+3. **No lock, and why two callers cannot fight.** A session advisory lock held across a load is ruled out: the
+   opt-in PgBouncer overlay is transaction pooling (`deploy/compose/docker-compose.pgbouncer.yml`), where
+   session locks are not valid, and `src/db/schema_upgrade.py:76-90` records why a blocking advisory lock held
+   across a wait deadlocks. None is needed, by three facts of the engine: it loads one model at a time and
+   refuses a second load of a loading model; it refuses to unload a model that has a call in flight; and the
+   30 s floor is counted from the load too (lane F3a), so a model one caller just loaded can never be another
    caller's candidate. Two callers that race end READY, or one gets the typed refusal of item 4 with a
    `Retry-After` and comes back. Every eviction reads the engine's index and statistics again; nothing is
-   decided from a remembered state. `make_room` touches no database.
+   decided from a remembered state. Until lane F3a's change is in the engine (it merges before this lane),
+   `last_inference` reads 0 and every READY model outside `keep` looks idle: the tests of this lane set the
+   field in the fake engine, and one test pins that a model with `last_inference` 0 **is** a candidate (a
+   model loaded by an engine older than the change must not be kept for ever).
 4. **A refusal that stands.** When `make_room` returns nothing `ensure_loaded` raises `EngineControlError` with
    the engine's text plus "unloaded: a, b; still short". `src/routers/analyze.py:124`: `RetryExhaustedError` joins
    the tuple that is re-raised, so the handler of `src/core/error_handlers.py:41` answers 503; that handler
@@ -639,8 +670,8 @@ Changes, each red first:
    in `src/core/metrics.py`), incremented by the services-side `make_room`.
 6. **Thresholds in MiB, and the 12 GB class gets its profile (owner decision, 4.3.3).**
    `footprint_gpu_profile FOOTPRINT FREE_MIB` (`scripts/lib/footprint.sh:149-163`) and the installer's
-   `_profile_for_free_gb` (`setup-openprocessor.sh:1241`, renamed to take MiB, with its two callers at about
-   lines 1431 and 1458) compare MiB with named constants: `SMALL_MIN_FREE_MIB=11264` (the 12 GB class: `small`),
+   `_profile_for_free_gb` (`setup-openprocessor.sh:1241`, renamed to take MiB, with its three callers at about
+   lines 1431, 1458 and 1494) compare MiB with named constants: `SMALL_MIN_FREE_MIB=11264` (the 12 GB class: `small`),
    `MINIMAL_MIN_FREE_MIB=8192`; the callers that pass whole GiB (`scripts/test/lib/card_residency.sh:36`,
    `setup-openprocessor.sh` at about 2562 and 2587, `scripts/lib/config.sh` `generate_env_file`) pass MiB; the
    Python twin `src/config/footprint.py` holds the same constants and `tests/test_footprint_tables.py` keeps
@@ -656,7 +687,8 @@ Changes, each red first:
    never unload each other's fresh load and each ends READY or with the typed refusal; a preloaded model that
    was evicted loads back on its next call, and a run of ingest calls with the detector in `keep` unloads the
    detector zero times; the sync path makes room the same way; nothing to unload raises with the figures;
-   `ensure_loaded` with no `make_room` behaves as today.
+   a candidate whose unload the engine refuses as in use is skipped and the next one goes; `ensure_loaded`
+   with no `make_room` behaves as today.
    `.venv/bin/python scripts/codegen/check_layering.py` and `tests/tasks/test_no_cuda_import.py` stay green.
 
 **Docs read first.** Triton model management and the model repository extension (links in
@@ -665,12 +697,13 @@ Changes, each red first:
 
 **Done when:**
 `.venv/bin/python -m pytest tests/clients tests/tasks/test_no_cuda_import.py tests/test_footprint_tables.py tests/scripts/test_card_residency.py -q --no-cov`
-and `.venv/bin/python scripts/codegen/check_layering.py` pass and `make contracts-check` is clean.
+and `.venv/bin/python scripts/codegen/check_layering.py` pass and `make contracts-check` is clean (the new
+error code changes `contracts/`: `make contracts` in that commit).
 **Standards.** Python hooks, the layering check, contracts. **Pending wave run:** tier `py-gpu` on the 12 GB
 card (all 97 tests); a new row in `tests/gpu/`: with the card filled by loaded models, load one that needs room
 and assert one eviction and a READY model; tier `vram-budget-small` (lane R3).
 
-#### 4.3.6 Lane F3a `v8-fix-12gb-refusal` (Sonnet, high, 2 h): one status for a full card
+#### 4.3.6 Lane F3a `v8-fix-12gb-refusal` (Sonnet, high, 3.5 h): one status for a full card, and the engine says when a model was last used
 
 **Goal.** A load the card cannot hold is refused as `RESOURCE_EXHAUSTED` wherever the governor says no, so the
 three `test_gpu_line_reader` reds of RR14 take the same path as the other eight.
@@ -690,7 +723,22 @@ first with the crate's fake (`engine/crates/gpu_trt/src/fake.rs`): a context cre
 governor refuses yields the typed refusal, not a call error; and in `frame_engine`'s repository tests: such a
 load maps to `RepositoryError::OverBudget`. Device leg (pending wave): tier `py-gpu`.
 
-**Docs read first.** TensorRT `NvInferRuntime.h`, `IGpuAllocator` and `createExecutionContext`. **Done when:**
+**Second change: the last use of a model.** The eviction of lane F3 and the idle timer need to know when a
+model was last used, and the engine does not say: its statistics leave `last_inference` unset
+(`engine/crates/frame_engine/src/repository/statistics.rs:6-8`) and its index has no load time. Add one value
+per model to `ModelMetrics` (`engine/crates/frame_engine/src/models/metrics.rs`, beside `inference_count`,
+line 81): milliseconds since the epoch, held in an atomic, **not** exported as a metric family (the golden
+`metrics_families.json` does not change), set where `inference_count` is counted (the call answered, about
+line 351) and where a load completes (`NativeRepository::load`, `repository/native.rs:421`).
+`repository/statistics.rs` fills `last_inference` with it; its header says what the field means here ("the
+last answered call, or the load when none was answered since": the field of the statistics extension, read
+our way, so that a model just loaded never looks idle). Red tests in `statistics.rs`'s own tests: after a
+counted call the field is the call's time; after a load with no call it is the load's time; a model never
+loaded reports 0. No Python changes: `use_from_statistics` already reads the field.
+
+**Docs read first.** TensorRT `NvInferRuntime.h`, `IGpuAllocator` and `createExecutionContext`; the statistics
+extension of the KServe protocol as linked from `statistics.rs` (`last_inference`: milliseconds since the
+epoch). **Standards.** Rust hooks scoped to `^engine/`; no `unwrap` outside tests. **Done when:**
 `cargo test -p gpu_trt -p frame_engine` (host tests) and `cargo clippy -p gpu_trt -p frame_engine` pass.
 
 #### 4.3.7 Lane F3b `v8-fix-12gb-engine` (only if M0's rule asks; Sonnet, high; Opus review; up to 4 h)
@@ -720,20 +768,29 @@ Device leg (pending wave): OCR lines byte-equal on the public text set before an
 |---|---|---|---|---|
 | (filled by M0) | | | | |
 
-#### 4.3.8 Lane V0 `v8-vram-table` (Sonnet, medium, 2.5 h; merges first)
+#### 4.3.8 Lane V0 `v8-vram-table` (Sonnet, medium, 3 h; merges first; its commit 1 after about 2 h)
 
 **Goal.** One command measures what each model holds on a card, on engines built the way an install of that
 card builds them; the 12 GB test stack runs those engines.
 
 1. **The profile's view of a model repository (commit 1 with item 2; the coordinator runs M0 from it).** New
-   `scripts/test/profile_test_models.sh --from DIR --to DIR --profile NAME [--gpu N]` (header, `--help`): a
-   hard-link copy of the repository (`cp -al`: no second copy of the weights, and a directory safe to mount in
-   a container, which links pointing outside the mount are not), then each model's `config.pbtxt` replaced by
-   the **tracked** `models/<name>/config.pbtxt` passed through the installer's own profile functions
-   (`generate_all_configs`, `scripts/lib/config.sh`, with `PROJECT_DIR` set so that `MODELS_DIR` is the view),
-   written as a new file, never through the link. Run again it only adds what is missing. Red test
-   `tests/scripts/test_profile_test_models.py` on a three-model fixture: the view's detector has the profile's
-   batch, the source's files are untouched (same inode content, same mtime), a second run changes nothing.
+   `scripts/test/profile_test_models.sh --from DIR --to DIR --profile NAME [--gpu N] [--diff]` (header,
+   `--help`). `--to` must be on the same filesystem as `--from` (compare `stat -c %d`; else stop with "the view
+   must be on the filesystem of the source: hard links cannot cross it"); the round uses the sibling folder
+   `<source>-<profile>`. Steps: a hard-link copy of the repository (`cp -al`: no second copy of the weights or
+   of the engines already built, and a folder safe to mount in a container, which links pointing outside the
+   mount are not); then, for each model, **remove the view's `config.pbtxt` first** (the installer's config
+   writers write with `cat > "$config_file"`, `scripts/lib/config_models.sh:63,165,217`, which through a hard
+   link would change the source repository) and copy the **tracked** `models/<name>/config.pbtxt` in its
+   place; then run the installer's own profile functions on the view (`generate_all_configs`,
+   `scripts/lib/config.sh`, with `PROJECT_DIR` set so that `MODELS_DIR` is the view) and delete the `.backup`
+   files they leave (`config.sh:60-65`). Models that function does not list (`config.sh:250-262`:
+   `yolo26_small_trt` and the PE models among them) keep the tracked copy, which is what an install has. Run
+   again it only adds what is missing. `--diff` prints, without changing anything, each model whose config in
+   `--from` differs from the tracked one. Red test `tests/scripts/test_profile_test_models.py` on a
+   three-model fixture: the view's detector has the profile's batch; **every file of the source has the same
+   bytes and the same mtime as before** (the test that catches a write through a link); no `.backup` is
+   left; a second run changes nothing; another filesystem is refused.
 2. **The measurement.** New `scripts/bench/model_vram_table.py` (imports the parsers of
    `scripts/bench/gpu_memory_budget.py`; arguments `--container`, `--metrics-url`, `--gpu`, `--set` and
    `--task-models` lists, `--out`): through the engine's model control (the `tritonclient.grpc` calls
@@ -741,8 +798,8 @@ card builds them; the 12 GB test stack runs those engines.
    and reads `op_frame_engine_model_device_bytes{model}`, the ledger by kind and the process's MiB, unloads and
    reads again (a model that does not give its memory back is reported), loads the set together (`S`), then
    adds each task model and records the first refusal's text. Every wait is a bounded read of the index. And
-   the wrapper `scripts/bench/model_vram_table.sh --card N --tag TAG --models DIR --profile NAME --out DIR`:
-   the view (item 1), `scripts/test/build_test_engines.sh --card N --models <view>`, the frame engine alone
+   the wrapper `scripts/bench/model_vram_table.sh --card N --tag TAG --models DIR --cache DIR --profile NAME --out DIR`:
+   the view (item 1), `scripts/test/build_test_engines.sh --card N --tag TAG --models <view> --cache DIR` (the wrapper takes `--cache` too and hands both on), the frame engine alone
    under its own compose project (`docker compose -p op-vram-<N> -f docker/test/compose.yml -f
    docker/test/compose.built.yml -f docker/test/compose.real-engine.yml up -d --no-build --wait frame-engine`
    with the variables `_stack_exports` sets, `scripts/test/lib/round_stacks.sh:18-40`, and an empty start
@@ -753,13 +810,14 @@ card builds them; the 12 GB test stack runs those engines.
    `--profile-json` (the card-size tiers of lane R3 use it). Test in `tests/bench/` beside its tests.
 4. **The 12 GB stack runs the card's engines (commit 2).** `scripts/test/lib/round_build.sh` (the engines
    function, lines 43-57): for the card of the real-engine stack (`_GPU_STACK_CARD`) the models folder is the
-   view of the card's profile (made under the round's model cache input, so it outlives the round);
+   view of the card's profile (the sibling folder of the test repository, so it outlives the round);
    `scripts/test/lib/round_stacks.sh` `_stack_exports` (line 34) hands the same view to the stack. A new tier
    `vram-table` (`scripts/test/tiers.toml`, round `stack-gpu`, `needs = ["gpu:1"]`, after `py-gpu` and
    `rust-stack` in the track's body) runs the wrapper's measurement against the stack's engine and writes the
-   table into the round folder; exit 1 when the library ingest set is refused. The preflight prints, without
-   failing, each model whose test-repository config differs from the tracked one (the device tiers of GPU 0
-   keep the repository as it is; refreshing it is the coordinator's call after reading that list).
+   table into the round folder; exit 1 when the library ingest set is refused. The tier's log starts with
+   `profile_test_models.sh --diff` (the models whose test-repository config differs from the tracked one; the
+   device tiers of GPU 0 keep the repository as it is, and refreshing it is the coordinator's call after
+   reading that list). The round's preflight file is not touched by this lane.
    `scripts/test/lib/card_residency.sh`: the header says what it copies. Red tests in
    `tests/scripts/test_round_sh.py`: the dry run's engines line of card 1 and the stack's `OP_TEST_MODELS`
    name the view; `check_tier_matrix.py` accepts the tier.
@@ -954,7 +1012,7 @@ waiters can spin or wait on a gap that cannot fill.
 passes. **Pending wave run:** the first slice of RR15 (`installs-fresh-seed` check with nothing missing,
 `example-wheel` through `promote`, `compare`, `infer`).
 
-### 4.7 Models by task: what loads, why, and who chooses (owner decision, 19 Dec; lanes S0, S1, S2)
+### 4.7 Models by task: what loads, why, and who chooses (owner decision, 19 Dec; lanes S0, S1, U0, S2)
 
 The owner's rule: **models are never all resident at once.** The library ingest set is loaded together so one
 photo is processed in one pass; every other model loads for the task that needs it and is evicted when idle and
@@ -1005,269 +1063,389 @@ Other holders of card memory, each a process with a CUDA context of its own:
 | M1 | **One detector: YOLO26.** `yolo26_small_trt` is the default detector of photos as it already is of video | `YOLO_MODEL` default, the preload, the required list, the examples. Nothing found that YOLO26 lacks [E]: both families answer the same fused output (`src/schemas/models.py:118`), both have a native family and a TensorRT engine, both carry the COCO 80 names (lane S0 proves the two label files equal), and every trained or promoted detector is already YOLO26. The old default stays installed and loads on demand for a profile that names it; it is no longer loaded at start or required |
 | M2 | **One embedding family at a time**, the one the active space uses | the inactive family is never loaded at start, also on an install with MobileCLIP and workspaces; it loads when a library or space that chose it is used. The default family stays PE-Core (the standard-benchmark note `docs/research/wb2_standard_benchmarks.md` kept it; the installer already falls back to MobileCLIP2-S2 where PE does not fit) |
 | M3 | **The library ingest set** is loaded together: one detector, the face pair, the two face-expression models, the OCR pair, the active family's image encoder and text tower: **9 models** in place of 12 to 14 | resident at start on a card of the 12 GB class and larger; on a smaller card the set loads at the first photo and the timer frees it |
-| M4 | **Everything else loads by task** and is evicted, least recently used first, when another task needs the room: the crop encoder (clusters, the assist loop), poses, the other embedding family, every uploaded or promoted detector, the plate pair | `OP_MODEL_ON_DEMAND` is retired: every model loads on first use on every footprint |
-| M5 | **Plates are an add-on, off by default**: the plate detector a user supplies plus the reader, turned on in the model screen | never loaded at start. No dependency forbids it [E]: the reader only reads cuts the detector makes, an install without a supplied detector already reports the feature unavailable (`src/services/system_capabilities.py:250-290`), and plate text a person types stays (R11) |
+| M4 | **Everything else loads for the work that needs it** and is evicted, least recently used first, when another task needs the room: the crop encoder (clusters, the assist loop), poses, the other embedding family, every uploaded or promoted detector, the plate pair | `OP_MODEL_ON_DEMAND` is retired: every model loads on first use on every footprint |
+| M5 | **Plates are an add-on, off by default**: the plate detector a user supplies, and the reader beside it if wanted, turned on in the model screen | never loaded at start. No dependency forbids it [E]: plates need the detector and the OCR pair, the reader is optional (with the detector alone PP-OCR reads the plates, `plate_text_status_of`, `src/services/system_capabilities.py:250-286`); an install without a supplied detector already reports the feature unavailable; plate text a person types stays (R11). This reverses the default of 6 Dec (plate text read by default when a detector is there): the later decision wins, lane D4 lists it as a breaking change, and an upgraded install that has a detector keeps plates on |
 | M6 | **The segmenter only for project-space segmentation** | already so at the tier level [E]: it is a service of the `segmenter` tier and no library-only install has it. In 0.8.0 the model screen shows it with its memory and its tier; loading SAM 3 on the first request instead of at service start is a change inside another service and is listed in section 10 |
 | M7 | **A person chooses the models**: one screen lists built-in models and uploaded detectors with on/off, state, memory and the tasks that use them; the choice is stored in the server settings, not in a variable | lanes S1 and S2 |
-| M8 | **An uploaded model is a model like any other**: the same registry, residency, pass and storage. Uploadable in 0.8.0: **YOLO detectors** (`POST /models/upload`, a `.pt` or `.onnx` file, `src/routers/models_export.py:85-123`); the person states its task (`detect`) and what it is for; the backend converts it. An embedding model, a face model, an OCR model, a classifier, a segmenter or a plate reader cannot be uploaded: the task list names them as future types | lanes U0, S1, S2; said on the screen and in the docs; section 10 |
+| M8 | **An uploaded model is a model like any other**: the same registry, residency, pass and storage. Uploadable in 0.8.0: **YOLO detectors** (`POST /models/upload`, a `.pt` or `.onnx` file, `src/routers/models_export.py:85-123`); the backend converts it and reads its task from the file (`detect`); the person says what it is for. An embedding model, a face model, an OCR model, a classifier, a segmenter or a plate reader cannot be uploaded: the task list names them as future types | lanes U0, S1, S2; said on the screen and in the docs; section 10 |
 
 #### 4.7.3 What exists and what is missing
 
 | Need | Exists [E] | Missing |
 |---|---|---|
 | Load a model when a call needs it | `ensure_loaded`, `load_unloaded`, `call_reloading` (`src/clients/model_residency.py`); `plan_models` lists an ingest plan's models (`src/services/engine_inference.py:291-308`) | on by a switch that is off on `standard`; `plan_models` does not name the two expression models the faces spec carries (`engine_faces.py:81`) |
-| Unload idle models | `run_pass` on a timer (`src/services/models/idle_unload.py`), `OP_MODEL_IDLE_UNLOAD_S`, markers in `deployment_settings` | eviction when a load is refused (lane F3) |
+| Unload idle models | `run_pass` on a timer (`src/services/models/idle_unload.py`), `OP_MODEL_IDLE_UNLOAD_S`, markers in `deployment_settings`; the GPU sequencer of the home footprints (`serve_claims`) | eviction when a load is refused (lane F3); a last-use time from the engine (lane F3a: it reports none today); both act on a fixed list that leaves out uploaded and promoted models |
 | Load and unload by hand | `POST /models/{model_name}/load`, `/unload`, `GET /models/`, `GET /models/{model_name}/status` (`src/routers/models_lifecycle.py`), the guard of what may be unloaded (`src/services/models/model_unload_guard.py`) | nothing |
 | A short list at start | `compose_library_preload` (the text tower alone for a library-only install), `footprint_preload` | one rule for every install, by the card |
-| Which features a model serves | the stages and features of `src/domain/processing_choice.py`; the install groups of `scripts/lib/model_groups.sh`; `system_capabilities.py` | a table from model to tasks, read by code and by the screen |
+| Which features a model serves | the stages and features of `src/domain/processing_choice.py`; the install groups of `scripts/lib/model_groups.sh`; `system_capabilities.py`; the `built` set of a stage family and the switches (`src/domain/stage_choice.py:104`, `src/services/curation/stage_switches.py`) | a table from model to stages, read by code and by the screen |
 | A model's memory | the engine record of every built engine (4.3.1); `op_frame_engine_model_device_bytes{model}` when loaded | a route that serves it |
 | A stored choice | the server settings document with sections and a revision (`src/services/server_settings/`, `GET` and `PATCH` in `src/routers/curation/admin_settings.py`) | a `models` section |
 | A screen | `/admin/models` with the Add a detector page (`frontend/src/lib/components/models/AddDetectorPage.svelte`, `frontend/src/lib/models/detectorUploadController.svelte.ts`) | the list with on/off and the card's memory |
 | A refusal that says what to do | the closed error vocabulary (`src/schemas/curation/config_common.py`) | `model_memory_full` (lane F3), `model_disabled` (lane S1) |
 
-#### 4.7.4 Lane S0 `v8-models-by-task` (Sonnet, high; Opus reviews before merge; 7 h)
+#### 4.7.4 Lane S0 `v8-models-by-set` (Sonnet, high; Opus reviews before merge; 8 h; base: lane F3's commit 1)
 
-**Goal.** Every model loads for the task that needs it, on every footprint; an install starts with the library
+**Goal.** Every model loads for the work that needs it, on every footprint; an install starts with the library
 ingest set where the card holds it; YOLO26 is the one default detector; the installer, the compose file and the
-API agree on one table.
+API agree on one table; the video service and the GPU sequencer keep working under the new rule.
+
+**Base and words.** The lane starts from lane F3's first commit (the `MakeRoom` protocol and the new
+arguments of `ensure_loaded`; about T0+1.5 h), not from the GO head. "Model set" is this lane's word for a group
+of models that load together; a model's **task** stays the registry's word (`Model.task`: `detect`, lane U0).
 
 Changes, each red first:
 
-1. **One table of tasks (commit 1, the base of lane S1).** New `src/domain/model_tasks.py` (imports only
-   `config`): the task sets and, per model, its purpose in one sentence, the stages that use it and its kind
-   (`built_in`, `add_on`, `uploaded`):
+1. **One table of model sets (commit 1).** New `src/domain/model_sets.py` (imports only `config`): the sets
+   and, per model, its purpose in one sentence, the stages of `src/domain/processing_choice.py` that need it,
+   and its kind (`built_in`, `add_on`, `uploaded`):
 
-   | Task set | Models | Loads |
+   | Model set | Models | Loads |
    |---|---|---|
    | `library_ingest` | the default detector, the face pair, the two expression models, the OCR pair, the active family's image encoder and text tower | at start on a card of the 12 GB class or larger; else at the first photo |
    | `box_vectors` | the active family's crop encoder | first use of `embed_crops` (clusters, the assist loop) |
-   | `plates` (add-on, off by default) | `plate_detector`, `plate_reader` | first use of `plates`, when turned on |
+   | `plates` (add-on, off by default) | `plate_detector`; `plate_reader` when it is on too | first use of `plates` |
    | `poses` | the pose model | first use of `pose` |
    | `other_family` | the models of the family `OP_CORE_ENCODER` does not name | first use by a library or space that chose it |
    | `detectors` | every uploaded or promoted detector, and the old default | first call that names it |
 
-   Test `tests/domain/test_model_tasks.py`: every model of `scripts/lib/model_groups.sh` is in exactly one set
-   (the test reads the shell file, like `tests/test_footprint_tables.py` reads `footprint.sh`); `plan_models`
-   of a plan with every stage on equals the union of the sets its stages name (red today: the expression
-   models are missing from `plan_models`).
+   Functions: `models_of(stages, *, encoder)` (the models a set of stages needs), `stages_without(models_off)`
+   (the stages that cannot run when those models are off: lane S1 uses it), `start_list(...)` (item 4's rule,
+   the Python twin of the shell function). Test `tests/domain/test_model_sets.py`: every model of
+   `scripts/lib/model_groups.sh` is in exactly one set (the test reads the shell file, as
+   `tests/test_footprint_tables.py` reads `footprint.sh`); `plan_models` of a plan with every stage on equals
+   `models_of` of those stages (red today: `plan_models`, `src/services/engine_inference.py:291-308`, leaves
+   out the two expression models the faces spec carries, `src/services/engine_faces.py:81`; the fix adds them).
 2. **The default detector (M1).** `src/config/settings.py:40` `YOLO_MODEL` default `yolo26_small_trt`;
    `docker-compose.yml:172`; `scripts/lib/model_groups.sh` (`model_setup_service_loaded_models` loses the
-   detector: it is in the preload now, and the video service finds it loaded); the detector config's
-   `count: 2` becomes 1 in `models/yolo26_small_trt/config.pbtxt` and `models/yolov11_small_trt_end2end/config.pbtxt`;
-   `examples/ingest_profiles/coco80.json`; `scripts/lib/cli_core.sh:428`; the installer's
-   `env_set_default OP_INGEST_PRIMARY_DETECTOR_MODEL` (`setup-openprocessor.sh:5013`: read how that value is
-   carried on an upgrade, lane F1's table, and make an upgraded install follow the new default unless a person
-   chose another detector; the summary names the switch); `BASE_MODELS` (`idle_unload.py:57`) gains
-   `yolo26_small_trt`; the note list of `src/schemas/models.py:116-123`; `frontend/e2e/fixtures/live_seeds.py:33`
-   and `scripts/test/lib/round_stacks.sh:157` (`R1E_DETECTOR`). Tests that call the old detector **by name**
-   keep doing so: it stays a model of the repository. Red tests: `tests/test_default_detector.py`: the default
-   of `/detect` is `yolo26_small_trt`; the two `labels.txt` files hold the same names in the same order; the
-   compose default, `footprint_preload` and `YOLO_MODEL` name one detector.
-3. **`OP_MODEL_ON_DEMAND` is retired (M4).** Lane F1 puts the name into the retired lists (drop: "every model
-   loads on demand"); this lane deletes its readers: `on_demand()` and the switch in `loads_on_demand`
+   detector: it is in the start list now); `count: 2` becomes 1 in `models/yolo26_small_trt/config.pbtxt` and
+   `models/yolov11_small_trt_end2end/config.pbtxt`; `examples/ingest_profiles/coco80.json`;
+   `scripts/lib/cli_core.sh:428`; the installer's `env_set_default OP_INGEST_PRIMARY_DETECTOR_MODEL`
+   (`setup-openprocessor.sh:5013`: read how that value is carried on an upgrade and make an upgraded install
+   follow the new default unless a person chose another detector; the summary names the switch); the note list
+   of `src/schemas/models.py:116-123`; `frontend/e2e/fixtures/live_seeds.py:33` and
+   `scripts/test/lib/round_stacks.sh:157` (`R1E_DETECTOR`). Tests that call the old detector **by name** keep
+   doing so: it stays a model of the repository. Red tests `tests/test_default_detector.py`: the default of
+   `/detect` is `yolo26_small_trt`; the two `labels.txt` files hold the same names in the same order; the
+   compose default, the start list and `YOLO_MODEL` name one detector.
+3. **`OP_MODEL_ON_DEMAND` is retired here, readers and name in one commit (M4).** So that every merged head
+   starts: in this one commit the name (and its 0.7.0 form `OP_TRITON_ON_DEMAND`) goes into
+   `RETIRED_REMOVED_ENV` and `RETIRED_STRIPPED_ENV` (`scripts/lib/retired_env.sh`; the entry leaves
+   `RETIRED_RENAMED_ENV`), into `RETIRED_ENV` (`src/config/retired_env.py`, then
+   `scripts/codegen/retired_env_contract.py` renders `contracts/json/retired_env.json`), and every writer and
+   reader goes: `FOOTPRINT_ENV_KEYS` and the row in `_footprint_row` (`scripts/lib/footprint.sh:71,236`),
+   `LIBRARY_ON_DEMAND`, `LIBRARY_IDLE_UNLOAD_S`, `residency_lines` and `tiers_lack_curation`'s use of them
+   (`footprint.sh:238-260`), the twins in `src/config/footprint.py` (the cell, `LIBRARY_RESIDENCY`,
+   `residency_for`, `triton_on_demand`, and `sequencer_enabled`, which becomes "a home footprint"),
+   `scripts/test/lib/card_residency.sh:41`, `on_demand()` and the switch in `loads_on_demand`
    (`src/clients/model_residency.py:60-92`: every model of the repository loads on demand),
    `on_demand_model_names` (`src/services/models/model_readiness.py:150-159`: a required model that is not in
-   the preload list only has to be loadable; `MISSING`, `MISCONFIGURED` and a failed load still fail), the
-   cells in `scripts/lib/footprint.sh` (`_footprint_row`, `FOOTPRINT_ENV_KEYS`, `LIBRARY_ON_DEMAND`,
-   `residency_lines`) and the twin `src/config/footprint.py`, `src/config/env_catalog.toml` with its generated
-   files, `scripts/test/lib/card_residency.sh`, the docs pages that name it (`rg -l OP_MODEL_ON_DEMAND`: 28
+   the start list only has to be loadable; `MISSING`, `MISCONFIGURED` and a failed load still fail), the early
+   return of `tick()` (`src/services/periodic/model_idle_unload.py:98-100`), `src/config/env_catalog.toml`
+   with its generated files, the upgrade seed's expectation (`scripts/release/acceptance_phases_upgrade.sh`
+   `carry_env`), the universe test's class of the old name (`tests/installer/test_env_upgrade_universe.py`,
+   lane F1's file: one line), and every test and docs page that names it (`rg -l OP_MODEL_ON_DEMAND`: 28
    places in `src`, 78 in `tests`, 14 in `scripts`, 16 in `docs-site`). `OP_MODEL_IDLE_UNLOAD_S` stays: 300 on
-   `tiny` and `small`, 0 on `standard` (a loaded model stays until room is needed). Red test, which is also
-   reproduction X1: `tests/services/test_readiness_by_task.py::test_a_required_model_outside_the_start_list_is_loadable_not_awaited`:
-   with the upgrade seed's list (three of the five required models) `models_not_ready` reports nothing for the
-   two that are in the repository; red today, it reports both.
+   `tiny` and `small`, 0 on `standard`. Red test, which is also reproduction X1:
+   `tests/services/test_readiness_by_set.py::test_a_required_model_outside_the_start_list_is_loadable_not_awaited`:
+   with the upgrade seed's list (three of the five required models) `models_not_ready` reports nothing for
+   the two that are in the repository; red today, it reports both. And `tests/test_env_surface.py` stays
+   green: no file writes a retired name.
 4. **One start list for every install (M2, M3, M5).** `scripts/lib/model_groups.sh`: new
-   `model_start_list TIERS ENCODER FACES FREE_MIB` built **from the task table's shell twin** (not by
-   subtracting from the compose file): the library ingest set when `FREE_MIB >= SMALL_MIN_FREE_MIB` (lane F3's
-   constant), else the active text tower alone; faces and expression models leave with faces off.
+   `model_start_list TIERS ENCODER FACES FREE_MIB` built from the shell twin of the table (not by subtracting
+   from the compose file): the library ingest set when `FREE_MIB >= SMALL_MIN_FREE_MIB` (lane F3's constant),
+   else the active text tower alone; the face and expression models leave with faces off.
    `compose_model_preload`, `compose_library_preload`, `compose_inactive_encoder_models` and
    `footprint_preload` become callers of it or go (no second rule); `docker-compose.yml:172`'s fallback is the
    list for the default encoder on a large card, kept equal by a test; `docker/test/compose.real-engine.yml:29`
-   the same. Red tests in `tests/installer/test_model_start_list.py`: a 12 GB card gets the nine models; an
-   8 GB card gets the text tower; `--encoder mobileclip` with the `curation` tier names no PE model; no list
-   names a plate model, the crop encoder or the old detector; the compose fallback equals the function.
-5. **One entry for a task's models.** New `src/services/models/task_residency.py`: `prepare(models, *, keep)`
-   (async) and `prepare_sync`: make sure each is loaded through `ensure_loaded` with lane F3's `make_room`
-   (lane F3 merges first and delivers the client side and the policy; **this lane does the wiring**):
+   the same. **A library-only install follows the same rule** (owner decision M3 replaces plan 19's rule that
+   such an install starts with the text tower alone): on a 12 GB class card or larger it starts with the nine
+   models; its idle value is its footprint's (300 or 0). `config_templates/profiles/library.json`'s
+   `vram_budget_mib` (5,120, sized for the old rule) and `small.json`'s are set by the coordinator from M0's
+   table in one commit (4.3.4). Red tests in `tests/installer/test_model_start_list.py`: a 12 GB card gets the
+   nine models; an 8 GB card gets the text tower; `--encoder mobileclip` with the `curation` tier names no PE
+   model; a library-only install on a large card gets the nine; no list names a plate model, the crop encoder
+   or the old detector; the compose fallback equals the function.
+5. **One entry for the models of a job or request.** New `src/services/models/residency.py`:
+   `async prepare(models, *, keep)` and `prepare_sync(...)`: each model is made ready through
+   `ensure_loaded(model, keep=keep, make_room=...)` with lane F3's `make_room`, whose `candidates` are **every
+   model the engine's index lists READY** (today the idle timer and any eviction look only at the fixed list
+   `BASE_MODELS`, so an uploaded or promoted detector, once loaded, is never unloaded: red test). Wiring:
    `src/services/engine_inference.py` (`plan_models` line 291, `process_reloading` line 444, the load at line
    526), `src/services/sync_model.py:23`, and every other caller of `load_unloaded`, `call_reloading` and
-   `ensure_loaded` (`rg -n "load_unloaded|call_reloading|ensure_loaded" src`): each passes its whole task set as
-   `keep`, so a task never evicts its own models. The candidates of an eviction and of the idle timer
-   (`run_pass`) are **every model of the repository index**, not the fixed list `BASE_MODELS`: today an uploaded
-   or promoted detector, once loaded, is never unloaded by either (red test: an idle uploaded detector is a
-   candidate). Tests in `tests/services/test_task_residency.py` with the fake
-   engine: a library ingest with the set resident loads and evicts nothing; a clustering job loads the crop
-   encoder and, on a full card, evicts the least recently used idle model outside its set; two tasks that
-   alternate reload at most once per switch.
-6. **The profile's batch for the default detector.** `scripts/lib/config.sh:69,251`: `yolo26_small_trt` keeps
+   `ensure_loaded` (`rg -n "load_unloaded|call_reloading|ensure_loaded" src`): each passes its whole model list
+   as `keep`, so a job never evicts its own models. `run_pass` gets the same wide `allow` and keeps its rule
+   that a model of the start list or of an active region profile is not unloaded by the **timer** (it can
+   still be evicted to make room). `idle_unload.py`'s module docstring is rewritten: the old rule ("only the
+   allow-list; a promoted model is never unloaded") protected models that nothing loaded back; now every model
+   loads on first use through this one entry, so any idle model may go. Tests in
+   `tests/services/test_residency.py` with the fake engine: a library ingest with the set resident loads and
+   evicts nothing; a clustering job loads the crop encoder and, on a full card, evicts the least recently used
+   idle model outside its list; two jobs that alternate reload at most once per switch; and
+   `tests/services/test_uploads_are_models.py`, one test body run with a built-in detector and with a registry
+   row of origin `uploaded`: (a) it is in the set `detectors`, (b) it is loaded by `prepare` and evicted by
+   `make_room`, (c) `build_plan` plans it beside the default detector when an ingest profile names both, (d)
+   its boxes are written through `src/domain/region_boxes.py` with its own `detector` name and classes by name.
+6. **The video service keeps working (the service loads its models once, at its start,
+   `engine/crates/frame_engine/src/video/wiring.rs:272-287`).** Two facts make eviction safe and one gap is
+   closed here. Safe: a model with a call in flight cannot be unloaded (the registry waits its grace period
+   and then refuses, `RegistryError::StillLeased`, which lane F3's `make_room` skips); and a video job whose
+   detector was unloaded between two videos already loads it and asks again
+   (`src/services/library/video/analyse_job.py:570-592`). The gap: that retry covers the detector only, while
+   the engine answers `model_not_loaded: <name>` for the face model and the encoders too
+   (`engine/crates/frame_engine/src/video/analysers.rs:232-270`), and the video service's own `LoadModel`
+   takes detectors only. Change `_stream_loading_model`: on `VideoEngineModelNotLoadedError` the named model
+   is read from the error (`src/clients/video_engine.py:111-113`: give the error a `model` attribute parsed
+   from the engine's text), the detector goes through `ports.engine.load_model` as today and any other model
+   through `residency.prepare`; one retry per distinct model of the plan, then the refusal as today. Red test
+   beside the video job's tests (`rg -l _stream_loading_model tests`): a fake engine that answers
+   `model_not_loaded` for the face model once is loaded and the video finishes; a second refusal for the same
+   model is the refusal.
+7. **The GPU sequencer (`serve_claims`, `idle_unload.py:252-297`, driven by
+   `src/services/periodic/home_sequencer.py`) under the new rule.** On a home footprint a train, probe or
+   bake-off job reserves the card and the sequencer takes the models off it. It now takes **every READY model**
+   off (the wide list of item 5: an uploaded detector holds memory like any other), still less what the claim
+   needs (`needed`, empty today); when the claims end it loads the **start list** again, as today with the
+   preload list. While a claim is confirmed the two queues that would load models back stay held
+   (`SEQUENCER_QUEUES`, unchanged) and the idle timer waits (unchanged); an interactive call may still load a
+   model, as today, and gets `model_memory_full` when the claim's process holds the card (it never waits on
+   the claim). Test in the sequencer's test file (`rg -l serve_claims tests`): with a claim, an uploaded
+   detector is unloaded too; without, the start list comes back and the uploaded one is left to its next call.
+8. **The profile's batch for the default detector.** `scripts/lib/config.sh:69,251`: `yolo26_small_trt` keeps
    its committed largest batch (16) on every profile: one frame per photo and at most 16 workers
    (`_frame_engine_sizes_for_profile`) can never fill more; the old detector's profile rewrite stays for
-   installs that still call it. One sentence in `gpu-sizing.mdx`.
-7. Docs of this lane: `INSTALLATION.md` (what loads at start), `docs-site/docs/operations/ingest-load-profile.mdx`.
+   installs that still call it.
+9. Docs of this lane: `docs-site/docs/operations/ingest-load-profile.mdx` (what loads at start and by set).
+   `INSTALLATION.md` and `gpu-sizing.mdx` are not this lane's: it hands lane D1 the paragraphs in its report.
 
 **Standards.** Python and shell hooks on touched files; the layering check (`src/domain` imports only `config`;
-`src/clients` never imports `src.services`); `make contracts-check` (the note list is wire); the twin tests of
-`footprint.sh` and `footprint.py`. **Docs read first.** Triton "Model Management" (explicit model control);
-Docker Compose "Interpolation" (the `${VAR:-default}` form); plan 19 sections 2.1 and 5.
-**Done when:**
-`.venv/bin/python -m pytest tests/domain/test_model_tasks.py tests/test_default_detector.py tests/services/test_readiness_by_task.py tests/services/test_task_residency.py tests/installer/test_model_start_list.py tests/test_footprint_tables.py tests/clients tests/tasks/test_no_cuda_import.py -q --no-cov`,
-`.venv/bin/python scripts/codegen/check_layering.py`, `.venv/bin/python scripts/docs/check_docs_vs_code.py` and
-`make contracts-check` pass. **Pending wave run:** `py-gpu`, `acceptance`, `acceptance-small` (section 4.7.8).
+`src/clients` never imports `src.services`); `make contracts-check` (the note list and the retired contract
+are generated); the twin tests of `footprint.sh` and `footprint.py`; `cargo test -p op_config` (it reads the
+retired contract). **Docs read first.** Triton "Model Management" (explicit model control); Docker Compose
+"Interpolation" (the `${VAR:-default}` form); plan 19 sections 2.1 and 5; PostgreSQL "Explicit Locking"
+(advisory locks, as cited by `home_sequencer.py`).
+**Done when** (on this lane's base, which holds lane F3's first commit):
+`.venv/bin/python -m pytest tests/domain/test_model_sets.py tests/test_default_detector.py tests/services/test_readiness_by_set.py tests/services/test_residency.py tests/services/test_uploads_are_models.py tests/installer/test_model_start_list.py tests/test_footprint_tables.py tests/test_env_surface.py tests/installer/test_env_upgrade_universe.py tests/tasks/test_no_cuda_import.py -q --no-cov`
+and every existing test file the lane edited (it lists them), `.venv/bin/python scripts/codegen/check_layering.py`,
+`.venv/bin/python scripts/docs/check_docs_vs_code.py` and `make contracts-check` pass. Lane F3's later commits
+arrive by the merge; the coordinator runs `tests/clients` and `tests/services` once on the merged head.
+**Pending wave run:** `py-gpu`, `acceptance`, `acceptance-small` (section 4.7.8).
 
-#### 4.7.5 Lane S1 `v8-model-catalog` (Sonnet, high; Opus reviews before merge; 7 h; from lane S0's commit 1)
+#### 4.7.5 Lane S1 `v8-model-catalog` (Sonnet, high; Opus reviews before merge; 7 h; session E1b; base: the head session E1a ends on)
+
+Its base holds lanes F3, S0 and U0, so nothing here waits for another lane.
 
 **Goal.** One route tells what every model is, what it costs and whether it is on; one stored setting turns a
-model on or off; a call to a model that is off is refused by name.
+model on or off; work that needs a model that is off is not offered, and a call that names one is refused.
 
 1. **The catalog (commit 1 with the wire models and `make contracts`: lane S2's base).** New
    `src/schemas/model_catalog.py`, `src/services/models/model_catalog.py`, route `GET /models/catalog` in a new
-   `src/routers/models_catalog.py` mounted beside `models_lifecycle` (administrators only, like the other
-   model routes: read `src/routers/_access.py`). Per model: `name`, `display_name`
-   (`src/domain/display_names.py`), `kind` (`built_in`, `add_on`, `uploaded`), `purpose`, `tasks` (the stages,
-   with the words the processing-choice screen uses), `task_set`, `in_start_list`, `enabled`, `can_turn_off`
-   with `locked_reason` (the default detector and the active family while a library uses them: the rule of
-   `model_unload_guard.py`, reused, not copied), `built` (weights present; for the TensorRT executor an engine
-   current for this card), `state` (the engine's index: `READY`, `LOADING`, `UNAVAILABLE` with its reason),
-   `disk_mib`, `vram_mib` with `vram_source` (`engine_record`: weights plus the largest profile's device memory
-   of the current engine's `engine.json`; `measured`: `op_frame_engine_model_device_bytes` while it is loaded;
-   `unknown`), `last_used_at` (the idle-unload markers), `used_by` (the ingest profiles, region profiles and the
-   video choice that name it, with their library or project, from the detector catalogue's own sources,
-   `src/services/models/detector_catalogue.py`) and, for an uploaded model, `class_names`, and after lane U0
-   `purpose`, `task` and `conversion` (state, step, progress, code and words of its newest export job). Uploaded
-   and promoted detectors come from the same registry rows and repository index `GET /models/` and the detector
-   catalogue read: one list, no second source. And once for the card: `card_total_mib`, `card_used_mib`, `engine_mib`,
-   `reserve_mib`, `free_for_models_mib` (through the status service, `src/services/models/server_status.py`),
-   and the list of other services on the card with their tier (segmenter, VLM) as words, no figures we do not
-   have. The answer carries every word and list the screen shows. Tests with a fake engine and a temp model
-   folder: one row per repository model; an uploaded detector appears with kind `uploaded` and the task
-   `detect`; a model with no engine says `unknown`, never 0.
-2. **The choice.** A `models` section in the server settings (`src/services/server_settings/model.py`,
-   `src/schemas/curation/admin_settings.py` `SECTIONS`, the `PATCH` of `src/routers/curation/admin_settings.py`
-   with its `expected_revision`): `turned_off: list[str]` and `add_ons_on: list[str]`; the document is JSON, so
-   no revision of the schema is needed (check `tests/db` for a frozen shape of that row first). Defaults: every
-   built-in on, the `plates` add-on off; on an upgrade from 0.7.0 `plates` is on when the install holds a
-   supplied plate detector (it was in use), written by the installer's settings import
-   (`.install/settings-import.env`, the path lane F1's table calls "move into the app"). Tests: a PATCH turns
-   the add-on on and the catalog shows it; a stale revision answers 409; an unknown name answers 422.
-3. **Enforcement, fail closed.** `task_residency.prepare` (lane S0) asks `model_catalog.require_on(names)`
-   first: a model that is off raises the typed error `model_disabled` (409; the closed vocabulary; the message
-   names the model and the screen). A stage whose models are off is not offered: `system_capabilities.py`
-   reports it off with the reason, and the processing choice drops it through the mechanism the faces switch
-   uses (`switched`, `src/domain/processing_choice.py:219`), so an ingest never fails photo by photo for it.
-   Turning a model off unloads it through the existing unload route's service (the guard applies). The worker
-   path reads the same setting through its own session (`deployment_tx`). Tests: `/detect?model_name=` of an
-   off detector answers 409 `model_disabled`; a library ingest with the add-on off runs no `plates` stage and
-   loads no plate model; with it on, the stage runs and the pair loads at the first photo; turning it off
-   again unloads the pair.
-4. **A refusal that names what to turn off.** Lane F3's `model_memory_full` (503) gets its detail filled here:
-   `needed_mib`, `free_mib` and `resident`: each loaded model with its MiB, its task set and whether it could
-   be evicted (busy, in the caller's set, protected). The screen renders it; the API never guesses a model to
-   switch off by itself.
-5. `docs/design/curation_api_contract.md` and `make contracts` in the commit of each wire change.
+   `src/routers/models_catalog.py` mounted beside `models_lifecycle` (administrators only: read
+   `src/routers/_access.py`). It is deployment-wide and not paged: the list is bounded
+   (`MAX_CATALOG_MODELS = 200`, the built-ins first; past it the answer says `more_not_listed`, the pattern of
+   the detector catalogue's `MAX_OFFERED_DETECTORS`), which is why no cursor is needed. Per model: `name`,
+   `display_name` (`src/domain/display_names.py`), `kind` (`built_in`, `add_on`, `uploaded`, `promoted`),
+   `purpose` (lane S0's sentence; for an uploaded model the person's text, lane U0's column), `task` (the
+   registry's, lane U0), `stages` (with the words the processing-choice screen uses), `model_set`,
+   `in_start_list`, `on`, `can_turn_off` with `locked_reason` (false for a model an active ingest or region
+   profile runs: the rule of `src/services/models/model_unload_guard.py`, called, not copied; false with the
+   reason "off by `OP_FACES_ENABLED`" for the face models when that switch is off), `built` (weights present;
+   for the TensorRT executor an engine current for this card), `state` (the engine's index: `READY`,
+   `LOADING`, `UNAVAILABLE` with its reason), `disk_mib`, `vram_mib` with `vram_source` (`engine_record`:
+   weights plus the largest profile's device memory of the current engine's `engine.json`; `measured`:
+   `op_frame_engine_model_device_bytes` while it is loaded; `unknown`, never 0), `last_used_at` (the engine's
+   statistics, lane F3a), `class_names` for a detector, `conversion` for an uploaded model (state, step,
+   progress, code and words of its newest export job), and `used_by`. Once for the card: `card_total_mib`,
+   `card_used_mib`, `engine_mib`, `reserve_mib`, `free_for_models_mib` (through
+   `src/services/models/server_status.py`), and the other services on the card with their tier (segmenter,
+   VLM) as words, no figures we do not have. Uploaded and promoted models of **every** project are listed for
+   the administrator, each with its project's slug. The answer carries every word and list the screen shows.
+2. **`used_by` without a query per project.** The detector catalogue is scoped to one project (row-level
+   security, `src/services/models/detector_catalogue.py:1-16`); this list is deployment-wide. One new
+   repository function `model_users(session, *, limit_per_model)` in a new `src/db/repos/model_usage.py`,
+   run in `deployment_tx`: **one** statement that selects the active ingest-profile and region-profile
+   documents of every project with the project's slug (read `src/db/repos/config_base.py` and
+   `src/services/curation/ingest_detector.py` `project_ingest_profiles` for the tables; the detector names
+   are parsed from the bodies in Python) plus the video default. It reads project tables outside a project
+   scope, so it gets its entry in `src/db/scope_allowlist.py` with the reason, and its plan test in
+   `tests/db/test_models_site_plans.py` (no sequential scan of the documents table at the test's size). At
+   most 20 users are named per model, with a count of the rest.
+3. **The choice: one list, no third plate switch.** A `models` section in the server settings
+   (`src/services/server_settings/model.py`, `src/schemas/curation/admin_settings.py` `SECTIONS`, the `PATCH`
+   of `src/routers/curation/admin_settings.py` with its `expected_revision`) with one field, `turned_off:
+   list[str]` (model names; unknown names answer 422). The document is JSON, so no revision of the schema is
+   needed (check `tests/db` for a frozen shape of that row first). Default of a fresh install: the two plate
+   models; on an upgrade from 0.7.0 the list is empty when the install holds a supplied plate detector (it
+   was in use), written by the installer's settings import (`.install/settings-import.env`). **What the other
+   switches stay for:** `OP_PLATE_TEXT_MAX_MODE` is the deployment's ceiling on what plate text may be kept
+   (`src/config/plate_text.py`: a privacy rule, not a model switch) and a library's own plate mode chooses
+   within it; `OP_FACES_ENABLED` is the deployment's privacy switch for faces. None of them is replaced. The
+   model list answers a different question (is the model allowed to hold the card), and the rule joins them:
+   a stage runs only when the privacy rule allows it **and** its models are on and built. The plate add-on
+   needs the detector and the OCR pair; the reader is optional, as the capability code already says
+   (`plate_text_status_of`, `src/services/system_capabilities.py:250-286`: with the detector alone PP-OCR
+   reads the plates): turning on the detector alone costs about 80 MiB, both about 200.
+4. **From a model that is off to the stages that do not run.** `model_sets.stages_without(turned_off)` (lane
+   S0) gives the stages. They reach the product through the two mechanisms that exist, not a new one:
+   - the switched stages `faces` and `plates`: `deployment_allowed()`
+     (`src/services/curation/stage_switches.py:52-62`) takes the off stages as an argument and leaves a
+     switch out when its stage is off;
+   - every other stage (`ocr`, `expressions`, `embed_crops`, `embed_frame`, `detect`, `pose`): the family's
+     `built` set (`src/domain/stage_choice.py:104`; `_family`, `src/domain/processing_choice.py:210-226`,
+     today `built=frozenset(STAGES)` in a module constant) becomes `STAGES` less the off stages, through a
+     function `family_for(kind, stages_off)` that the callers of `FAMILIES` use. A stored choice that names
+     such a stage is **not rewritten**: on a write the existing check answers `stage_not_built`
+     (`check_runnable`, `stage_choice.py:236-243`); on an ingest the stage is left out of the plan exactly as
+     a switched-off stage is (read `engine_branches`, `processing_choice.py:330`, and the reader of the faces
+     switch for the pattern), and the photo records that analysis as not run, the state it has for a stage
+     that was off. `system_capabilities.py` reports the feature off with the reason "model turned off" and
+     the screen of the processing choice shows it from there.
+5. **Where the setting is read, and how often.** Once per request by the dependency that already reads the
+   server settings (`src/routers/curation/_server_settings_dep.py`) and once per job when its handler builds
+   its plan (`deployment_tx`); never per photo, never from an in-process cache. A plan therefore never names
+   a model that is off, on the API path and on the worker path alike (the worker's `ModelClient`,
+   `src/clients/model_client.py:53`, only loads what the plan names). A call that names a model directly
+   (`/detect?model_name=`, `POST /models/{model_name}/load`, a profile activation) goes through
+   `residency.prepare(models, keep=..., off=...)`, which raises the typed error `model_disabled` (409; the
+   closed vocabulary; the message names the model and the screen). Turning a model off unloads it through the
+   unload route's service (the guard applies). **A job that is already running** keeps the stages it started
+   with and finishes; the change holds for every job that starts after it, and the settings answer says so in
+   its served words.
+6. **A refusal that names what to turn off.** Lane F3's `model_memory_full` (503) gets its detail filled:
+   `needed_mib`, `free_mib` and `resident`: each loaded model with its MiB, its model set and whether it could
+   be evicted (in use, in the caller's list, protected). The API never picks a model to switch off by itself.
+7. `docs/design/curation_api_contract.md` and `make contracts` in the commit of each wire change.
 
-**Standards.** API: thin handlers, the service decides; SQL only through the settings repository; one session
-per request; contracts generated; frontend types generated from them. **Docs read first.** FastAPI "Bigger
-Applications" (routers); Pydantic v2 "Models" (`extra='forbid'`, frozen); the project's `migration-safety`
-rules (to confirm that no revision is needed). **Done when:**
-`.venv/bin/python -m pytest tests/services/test_model_catalog.py tests/routers/test_models_catalog.py tests/services/test_server_settings_models.py tests/services/test_task_residency.py -q --no-cov`
-(the lane places each file beside the existing tests of that module), `make contracts-check`,
-`check_layering.py` and `check_docs_vs_code.py` pass. **Pending wave run:** `py-live` (the routes on a stack),
-`py-db` (the settings row), `acceptance`, `acceptance-small`.
+Tests, red first (each beside the existing tests of its module): the catalog with a fake engine and a temp
+model folder (one row per repository model; an uploaded detector with kind `uploaded`, its purpose and its
+classes; `unknown` memory, never 0); the settings section (a PATCH turns the plate detector on and the catalog
+shows it; a stale revision answers 409; an unknown name 422); the stages (`stages_without` of the OCR
+detector gives `ocr` and `plates`; a library ingest with it off plans no OCR model and marks the text as not
+run; with the plate detector on, the `plates` stage is planned and the model loads at the first photo; turned
+off again it is unloaded); `/detect?model_name=` of an off detector answers 409 `model_disabled`, the same
+test body for a built-in and an uploaded one (case (e) of lane S0's `test_uploads_are_models.py`).
 
-#### 4.7.6 Lane S2 `v8-model-screen` (Sonnet, high, 4.5 h; from lane S1's commit 1)
+**Standards.** API: thin handlers, the service decides; SQL only in `src/db/repos/`, one set query, its plan
+test; one session per request; contracts generated; frontend types generated from them. **Docs read first.**
+FastAPI "Bigger Applications" (routers); Pydantic v2 "Models" (`extra='forbid'`, frozen); PostgreSQL 18 "Row
+Security Policies"; the project's `migration-safety` rules (to confirm that no revision is needed).
+**Done when:**
+`.venv/bin/python -m pytest tests/services tests/routers tests/domain -q --no-cov -k "catalog or server_settings or residency or model_sets or stage or uploads_are_models"`,
+`make contracts-check`, `check_layering.py` and `check_docs_vs_code.py` pass. **Pending wave run:** `py-live`
+(the routes on a stack), `py-db` (the settings row, the plan test), `acceptance`, `acceptance-small`.
+
+#### 4.7.6 Lane S2 `v8-model-screen` (Sonnet, high, 5.5 h; session E1b; base: lane S1's commit 1)
+
+Its base holds the catalog's contract and, through session E1a's head, lane U0's upload fields.
 
 **Goal.** A person sees every model, what it is for and what it holds, and turns it on or off; the screen
 decides nothing.
 
 1. `/admin/models` (`frontend/src/routes/admin/models/+page.svelte`): the model list first, the existing Add a
-   detector page reached by a button on the same screen. Its form gains what lane U0 serves: the task (a
-   served list; `detect` is the one that can be chosen, the future types are shown disabled with the served
-   words) and "what it is for" (the purpose text); the file, the name and the progress of the conversion stay
-   as they are (the page follows the export job; the browser converts nothing). An upload that finishes
-   reloads the list, where the new detector is a row of kind `uploaded` with its purpose, its class names and
-   "used by"; the row's "Use in processing" opens the ingest profile editor of the chosen library or project
-   with the detector preselected (the existing editor and its vocabulary; no second way to add a detector to
-   a pass).
+   detector page reached by a button on the same screen. Its form gains one field, "what it is for" (the
+   purpose text, lane U0); the file, the name and the progress of the conversion stay as they are (the page
+   follows the export job; the browser converts nothing and asks for no task: the backend reads it from the
+   file and the page shows it when the job is done). An upload that finishes reloads the list, where the new
+   detector is a row of kind `uploaded` with its purpose, its task, its class names and "used by"; the row's
+   "Use in processing" opens the ingest profile editor of the chosen library or project with the detector
+   preselected (the existing editor and its vocabulary; no second way to add a detector to a pass).
 2. New `frontend/src/lib/models/modelCatalog.ts` (the client and the generated types),
    `modelCatalogController.svelte.ts`, `frontend/src/lib/components/models/ModelCatalogTable.svelte`,
-   `CardMemoryBar.svelte`. A row: name, kind, purpose, the tasks that use it, state, memory ("about 1.0 GB",
+   `CardMemoryBar.svelte`. A row: name, kind, purpose, the stages that use it, state, memory ("about 1.0 GB",
    or "not measured yet"), on/off. The switch is disabled with the served reason when `can_turn_off` is false.
-   Groups in the served order: loaded together for the library; loaded by task; add-ons; your detectors. The
-   bar shows the card's total, what the engine holds and what is free for models, from the served figures.
-   One line, served, says what cannot be uploaded (M8). A `model_memory_full` or `model_disabled` answer is
-   shown with its served detail.
-3. Tests, red first: vitest for the controller (optimistic switch rolled back on a 409 with the new revision
-   read again), the table (a locked row cannot be switched; "not measured yet" for `unknown`), the contract
-   tests (`frontend/src/lib/contract/*Contract.test.ts`, `wireKeys.test.ts`); `frontend/e2e/live/`: the route
-   sweep already opens `/admin/models` (add the list's test id), one live test turns the add-on on and off.
-   Accessible names on every switch (the lesson of R13). US spelling. `frontend/CHANGELOG.md` entry.
+   Groups in the served order: loaded together for the library; loaded when needed; add-ons; your detectors.
+   The bar shows the card's total, what the engine holds and what is free for models, from the served
+   figures. One served line says what cannot be uploaded (M8) and one that a change applies to jobs that
+   start after it. A `model_memory_full` or `model_disabled` answer is shown with its served detail.
+3. Tests, red first: vitest for the controller (an optimistic switch rolled back on a 409, the new revision
+   read again), the table (a locked row cannot be switched; "not measured yet" for `unknown`), the upload
+   form's purpose field, the contract tests (`frontend/src/lib/contract/*Contract.test.ts`,
+   `wireKeys.test.ts`); `frontend/e2e/live/`: the route sweep already opens `/admin/models` (add the list's
+   test id), one live test turns the plate detector on and off. Accessible names on every switch (the lesson
+   of R13). US spelling. `frontend/CHANGELOG.md` entry.
 
 **Standards.** Svelte 5 runes, TypeScript, `$lib` aliases, Prettier; no data rule in the component.
 **Docs read first.** Svelte 5 "Runes" (`$state`, `$derived`); WAI-ARIA Authoring Practices, "Switch".
 **Done when:** `cd frontend && npm run check` and the touched vitest files pass. **Pending wave run:**
-`fe-live`, `fe-e2e`; the page opened in a browser at 1440 and 430 px in the proof wave; a screenshot for lane D3.
+`fe-live`, `fe-e2e`; the page opened in a browser at 1440 and 430 px in RR15's first slice; a screenshot for
+lane D3.
 
-#### 4.7.7 Lane U0 `v8-upload-as-model` (Sonnet, high; Opus reviews before merge; 5 h)
+#### 4.7.7 Lane U0 `v8-upload-as-model` (Sonnet, high; Opus reviews before merge; 6 h; session E1a; base: the GO head)
 
 **Goal (owner, 19 Dec).** A model a person uploads works in the processing pipeline exactly like a built-in
 one: the same registry, the same residency, the same pass, the same storage of results, no special case. The
-backend converts; the browser sends a form and shows the state.
+backend converts and reads what the model is; the person says what it is for; the browser sends a form and
+shows the state. This lane needs nothing of lanes S0 and S1 on its base: the parts that do are theirs (the
+residency test body in S0's item 5, the `model_disabled` case and the catalog's fields in S1).
 
 What exists [E] (plan 22, built): `POST /models/upload` takes a `.pt` or `.onnx` YOLO detector up to 500 MB
-(`src/routers/models_export.py:85-135`); the conversion is a `model_export` job of the export worker with a
-status route (`GET /models/export/{task_id}`: state, step, progress, typed `error_code`, class names); the
-model is a row of `models` (`src/db/models/training.py:79-113`: name, version, origin, family, task, labels by
-name); the detector catalogue offers it wherever a detector is chosen
-(`src/services/models/detector_catalogue.py`): the ingest profile of a library or a project, whose `detectors`
-list holds one or several, and the video choice; its boxes are stored like every detector's (`region_boxes`,
-field `detector`, class found by name). Live tests cover upload, conversion, the offer and an activated profile
-on the stub engine (`tests/live/test_live_models_promote.py`, `test_live_detector_catalogue.py`).
+(`src/routers/models_export.py:85-135`); a `.pt` is loaded in the restricted mode only
+(`export/weights/yolov5_pt.py:7-9,166-167`: `weights_only=True` with an allow list), so a pickle cannot run
+code; the conversion is a `model_export` job of the export worker with a status route (`GET
+/models/export/{task_id}`: state, step, progress, typed `error_code`, class names); the model is a row of
+`models` (`src/db/models/training.py:79-113`: name, version, origin, family, task, labels by name); the
+detector catalogue offers it wherever a detector is chosen (the ingest profile of a library or a project,
+whose `detectors` list holds one or several, and the video choice); its boxes are stored like every
+detector's (`region_boxes`, field `detector`, class found by name). Live tests cover upload, conversion, the
+offer and an activated profile on the stub engine (`tests/live/test_live_models_promote.py`,
+`test_live_detector_catalogue.py`). So the pass can run an uploaded detector today; what is missing is below.
 
-What is missing, and so this lane's work, each red first:
+Changes, each red first:
 
 1. **The registry says what the model is for.** `Model` gains `purpose` (text, at most 256 characters, null
-   for the rows that exist) and `source_sha256` (the uploaded file's digest); revision
-   `0107_model_purpose` (`op.add_column`, both nullable; `downgrade()` drops them; `op.f` names), a round trip
-   test in `tests/db/`. The task is the existing column: the closed list of tasks lives in
-   `src/domain/model_families.py` as `MODEL_TASKS` with `detect` marked served and `classify`, `embed`,
-   `segment`, `ocr` marked "not in this release": the catalog and the form show them from this one list.
-2. **The upload form.** `upload_model` gains `task: str = Form('detect')` and `purpose: str = Form(...)`; a
-   task that is not served is refused with the typed code `task_not_served` naming the served ones; an empty
-   or too long purpose with `purpose_invalid`; the existing refusals stay (the extension, the size cap, the
-   name rule, `family_not_served`, `class_names_invalid`). Class names are read from the checkpoint and stored
-   by name; nobody types an index. The handler stores the bytes and queues the job as today: it converts
-   nothing. The job carries `purpose`, `task` and the digest into the registry row. `make contracts`. Tests in
-   `tests/models/`: one per refusal; a queued upload's row holds the three fields after the job.
-3. **No special case: the audit and its guard.** Read every place that treats an upload apart
-   (`rg -n "uploaded|origin" src/services src/clients src/tasks src/routers`) and list each in the report with
-   "same path as a built-in" or the fix. Known today: the eviction and idle candidates (fixed in lane S0); the
-   catalog's source (lane S1). New `tests/services/test_uploads_are_models.py`: with the fake engine and a
-   registry row of origin `uploaded`, the model (a) is in the task set `detectors` of `model_tasks`, (b) is
-   loaded through `task_residency.prepare` and evicted by `make_room` like `yolo26_small_trt`, (c) is planned
-   by `build_plan` when an ingest profile names it beside the default detector (two detectors in one pass),
-   (d) has its boxes written through `src/domain/region_boxes.py` with its own `detector` name and classes by
-   name, (e) is refused with `model_disabled` when turned off. Each assertion is written against the built-in
-   detector first and then run again with the uploaded one: the same test body, two parameters.
-4. **The proof on a real public checkpoint: acceptance phase `uploaded_detector`.** New
-   `scripts/release/acceptance_phases_upload.sh` (`ph_uploaded_detector`, registered in `PHASES` as
-   `uploaded_detector:0`): fetch the pinned public checkpoint the upgrade seed already uses
-   (`UP_CHECKPOINT_URL` and its SHA-256, `scripts/release/acceptance_phases_upgrade.sh:30-31`); `POST
-   /models/upload` with a task and a purpose; follow the job to its end (bounded); the catalog lists it as
-   `uploaded`, on, with its class names; add it to a new library's ingest profile **beside** the default
-   detector and activate the profile; ingest one public photo; the item's boxes hold at least one box whose
-   `detector` is the uploaded name and whose class is one of its names, and at least one of the default
-   detector; `/detect?model_name=` answers with named classes; turn it off: the same call answers 409
-   `model_disabled` and the index shows it unloaded; turn it on, delete it. Red test
-   `tests/release/test_acceptance_uploaded_detector.py` with the acceptance fake.
+   for the rows that exist) and `source_sha256` (the uploaded file's digest); revision `0107_model_purpose`
+   (`op.add_column`, both nullable; `downgrade()` drops them; `op.f` names), a round trip test in `tests/db/`
+   (pending wave). The task is the existing column. The closed list of tasks lives in
+   `src/domain/model_families.py` as `MODEL_TASKS`: `detect` is served; `classify`, `embed`, `segment` and
+   `ocr` are named as not in this release, for the screen and the refusal.
+2. **The backend reads the task; the person gives the purpose.** `upload_model` gains `purpose: str =
+   Form(...)` (empty or longer than 256 characters: 422 `purpose_invalid`) and takes **no** task field. The
+   export job reads the task from the model's head, as it already reads the family
+   (`src/services/models/suppression.py` `head_of`, `src/domain/model_families.py:88-96`), stores it in the
+   row, and refuses a model that is not a detector with the typed code `task_not_served`, naming the task it
+   found and the served ones (today such a file is refused in words only, `models_export.py:105-106`). Class
+   names are read from the file and stored by name; nobody types an index. The handler stores the bytes and
+   queues the job as today: it converts nothing. The job carries `purpose` and the digest into the row;
+   `ExportTaskStatus` gains `task`. `make contracts`. Tests in `tests/models/`: one per refusal; a queued
+   upload's row holds the three fields after the job.
+3. **A conversion makes room on a one-card install.** The export job builds its engine on the card, in the
+   export worker's own process, which no eviction reaches. On a home footprint it takes a GPU claim around
+   the build, the way the probe job does (`src/services/curation/probe_job.py:95-110`: `claim_cards`,
+   `release_cards`, `src/tasks/runtime/gpu_claim.py`; `claims_served()` makes it a no-op where no sequencer
+   runs), so the sequencer takes the engine's models off the card for the minutes of the build and puts the
+   start list back after (lane S0 item 7). Test beside the export job's tests with a fake claim: claimed
+   before the build, released after it and after a failure.
+4. **The two acceptance phases that prove models on a real install.** New
+   `scripts/release/acceptance_phases_models.sh`, both registered in `PHASES` of
+   `scripts/release/acceptance_run.sh` (`models_work:0 uploaded_detector:0`, required when named in `--only`):
+   - `ph_models_work` (the release requirement of section 0): read `GET /models/catalog`; for **every** row
+     that is on and built, the old default detector, the pose model and the other embedding family included:
+     load it through `POST /models/{model_name}/load`, wait for `READY` (bounded), call it (a detector of any
+     kind through `/detect?model_name=`; the families the core routes reach through `/faces`,
+     `/embed/image`, `/search/text`, `/ocr`, `/analyze` with every branch, on one public photo of
+     `data/samples/coco_va` that holds a person, a face and text; a model with no route of its own is loaded
+     and left at that), and check the answer holds what the family returns. A failure prints `models_work:
+     <model>: <the answer>`. At the end `/ready` answers 200. On a 12 GB card this walk makes room several
+     times; it reports the count of evictions it read from `/metrics`.
+   - `ph_uploaded_detector`: fetch the pinned public checkpoint the upgrade seed already uses
+     (`UP_CHECKPOINT_URL` and its SHA-256, `scripts/release/acceptance_phases_upgrade.sh:30-31`); `POST
+     /models/upload` with a purpose; follow the job to its end (bounded); the catalog lists it as `uploaded`,
+     on, with its task and class names; add it to a new library's ingest profile **beside** the default
+     detector and activate the profile; ingest one public photo; the item's boxes hold at least one box whose
+     `detector` is the uploaded name and whose class is one of its names, and at least one of the default
+     detector; `/detect?model_name=` answers with named classes; turn it off: the same call answers 409
+     `model_disabled` and the index shows it unloaded; turn it on, delete it.
+   Both are written against the catalog and settings routes as section 4.7.5 fixes them. Red tests
+   `tests/release/test_acceptance_models_work.py` and `test_acceptance_uploaded_detector.py` with the
+   acceptance fake serving those answers: a fake that answers `/ocr` with a 503 fails `models_work` naming
+   the OCR detector; a fake whose boxes carry only the default detector fails `uploaded_detector`.
 
-**Standards.** Database (the revision, the repository function with its plan test in
-`tests/db/test_models_site_plans.py`), API, Python and shell hooks. **Docs read first.** Alembic "Operation
-Reference" (`add_column`); FastAPI "Request Forms and Files"; plan 22 sections 4.1 to 4.5.
-**Done when:**
-`.venv/bin/python -m pytest tests/models tests/services/test_uploads_are_models.py tests/release/test_acceptance_uploaded_detector.py -q --no-cov`
-and `make contracts-check` pass (item 3's cases (b) and (e) are marked pending in the report until lanes S0 and
-S1 have merged; the coordinator runs them on the merged head). **Pending wave run:** the phase
-`uploaded_detector` in tiers `acceptance` (an A6000) and `acceptance-small` (the 12 GB card); the DB tier.
+**Standards.** Database (the revision; the repository function with its plan test in
+`tests/db/test_models_site_plans.py`), API (the handler queues, the worker converts), Python and shell hooks.
+**Docs read first.** Alembic "Operation Reference" (`add_column`); FastAPI "Request Forms and Files"; plan 22
+sections 4.1 to 4.5. **Done when** (on the GO head):
+`.venv/bin/python -m pytest tests/models tests/release/test_acceptance_models_work.py tests/release/test_acceptance_uploaded_detector.py -q --no-cov`
+and `make contracts-check` pass. **Pending wave run:** the DB tier; both phases in tiers `acceptance` (an
+A6000), `acceptance-small` (the 12 GB card) and the card tiers of section 5.4 item 6.
 
 #### 4.7.8 The proof that a 12 GB card runs every feature by swapping (tiers of lane R3, section 5.4 item 6)
 
@@ -1277,11 +1455,12 @@ On the real 12 GB card, a fresh install with `--footprint auto`:
 2. A library ingest of public photos with the default preset: every stage of the set answers, and
    `op_model_evictions_total` does not move (the set stays together).
 3. A text search; then the project side: send to a workspace, box vectors and clusters (the crop encoder loads),
-   a trained detector promoted and called (it loads); the phase `uploaded_detector` (4.7.7); the plate add-on
-   turned on through the settings route and an ingest with `plates` when the round has a plate detector input,
-   else the step says so; poses.
-4. After each task the catalog route's states are read: the models of the task are `READY`; at the end the
-   counter of evictions is at least 1 and no call answered `model_memory_full`.
+   a training run and a promotion (the job claims the card, the sequencer takes the models off and puts the
+   start list back: lane S0 item 7), the promoted detector called; the phase `uploaded_detector` (its
+   conversion claims the card the same way: lane U0 item 3); the plate detector turned on through the settings
+   route and an ingest with `plates` when the round has a plate detector input, else the step says so; poses.
+4. The phase `models_work`: every model of the catalog is loaded and called in turn; at the end the counter of
+   evictions is at least 1 and no call answered `model_memory_full`.
 5. `vram-budget-small` at the ingest peak; `leak-check-small` (bar 5: each model loads at most once per cycle).
 
 ## 5. The round and the install: speed, evidence, cleanup
@@ -1308,7 +1487,7 @@ Expected timeline of a full round with every lane of this section [I, from the R
 | `rust-gpu-device` on GPU 0 (26 with the small timing budget), `native-parity-real` | 30 | 62 | 40, from minute 70 |
 | stack on GPU 1: `py-gpu`, `rust-stack`, `vram-table` 8, `py-export` | 28 | 46 | from minute 110 |
 | 12 GB install track on GPU 1: install 13, `acceptance-small` about 35, `vram-budget-small` | 46 | 100 | new |
-| live stack: `py-live`, `py-live-serial` 37, `py-differential`, S3 tiers | 28 | 85 | from minute 110 |
+| live stack: `py-live`, `py-live-serial` 37, `py-differential`, S3 tiers (it waits for the cores of `cpu-c`: the CPU archive, then `precommit` 21, `rust-host` 6, `py-native`, `release-checks`) | 38 | 95 | from minute 110 |
 | fresh install track on GPU 2: install 13, `acceptance` 22 (with the two new phases), seed 15, browser tiers 15, UI prepare 5, `example-wheel` 12, `fresh-card-24` 10, `install-trt` 16 warm, `py-install-cli` 2 | 28 | 140 | serial with the 0.7.0 chain, from minute 152 |
 | 0.7.0 track on GPU 0 (after `rust-gpu-device`): restore 6, upgrade 25 warm or 80 cold, key-set check, `acceptance-upgrade` about 25, `upgrade-card-48` 10, `upgrade-card-12` 15 (on GPU 1, free from minute 100) | 62 | 145 warm, 200 cold | 128 after a 47 minute install |
 | UI apply (second call, verdicts written meanwhile), verdict, cleanup | 145 | 155 | 10 |
@@ -1373,7 +1552,7 @@ registers `cleanup`; lane R4 registers `speed`, `shots` and `owner-stack` in its
 round lanes.
 
 1. **Named tier sets.** `scripts/test/tiers.toml` gains a `[sets]` table. This lane writes the set `rr14` (the
-   18 tiers, for the record); the sets `release-0.8.0` (section 11.3) and `first-run-paths` (section 11.2) name
+   18 tiers, for the record); the sets `release-0.8.0` (section 11.4) and `first-run-paths` (section 11.3) name
    tiers lane R3 creates and are added in R3's joining commit. `scripts/test/tiers.py`
    (the only reader) gets `set <name>`; `round.sh --set NAME` expands it into `ONLY`;
    `scripts/codegen/check_tier_matrix.py` refuses a set that names an unknown tier. Red test in
@@ -1392,7 +1571,7 @@ round lanes.
    `status.tsv` row is 0 and whose JUnit file exists is not run again (the log says so). Builds need nothing
    new: an `--out` keeps its `.built/<item>` markers and a resumed round does not rebuild (`item_run`,
    `round_core.sh:357-381`), and stacks and installs that are up are kept (`install_alive`). This is what lets the
-   first slice of section 11.2 and the rest be one round.
+   first slice of section 11.3 and the rest be one round.
 5. **Evidence before teardown (lesson 3): a red never needs a second run to see its logs.** New
    `scripts/test/lib/round_evidence.sh`: `register_evidence NAME TEXT` beside `register_down`
    (`round_core.sh:415`); `evidence_collect NAME` writes into `<out>/evidence/<name>/`:
@@ -1401,7 +1580,7 @@ round lanes.
      the workers of the tier) with `docker compose logs --no-color --timestamps`, and the last 20,000 lines of
      every other service, one file per service;
    - `GET /ready` (the body, also when it is not 200), `GET /models/` and `GET /models/catalog` with the
-     round's owner key, the front's `/metrics/front` (its counter of forward failures by kind) and the
+     round's owner key (an answer that is not 200 is saved as it is: the catalog route exists from lane S1 on), the front's `/metrics/front` (its counter of forward failures by kind) and the
      engine's `/metrics`;
    - for an install: the installer's own log and the newest `timings-*.tsv` of `.install/`, `.install/state.json`,
      the **key names only** of `.env` and `.install/managed.env`, the acceptance run's work folder;
@@ -1493,8 +1672,8 @@ by a container is refused); bash manual `trap`. **Done when:**
 6. **Every card size, a fresh install and an upgrade: six named proofs (owner, 19 Dec).** The host has two
    48 GB cards and one 12 GB card and no 24 GB card, so the 24 GB cells run the profile a 24 GB card gets
    (`standard`) on a 48 GB card and are held to a 24 GB card's memory by a bar, said so in the tier's name and
-   in the release notes. Each cell ends with the acceptance phase `models_work` (lane F1: every model loads
-   and answers, a failure names the model) and a memory bar (`scripts/bench/gpu_memory_budget.py`, lane V0's
+   in the release notes. Each cell ends with the acceptance phase `models_work` (lane U0: every model of the
+   catalog loads and answers, a failure names the model) and a memory bar (`scripts/bench/gpu_memory_budget.py`, lane V0's
    `--budget-mib`; the engine's own MiB plus the 1,024 MiB reserve must stay under the card size).
 
    | Cell | Tier | What it does | Card | Bar (own MiB) |
@@ -1697,7 +1876,7 @@ name that contains the word.
 | `TritonModelConfig` | `ServedModels` | `src/config/settings.py` and its uses |
 | `TritonClientFactory`, `AsyncTritonDep`, `get_async_triton` | `FrameEngineClientFactory`, `AsyncFrameEngineDep`, `get_async_frame_engine` | `src/core/dependencies.py` |
 | `TritonDeadlineError`, `TritonLoadError`, `TritonUnloadError`, `TRITON_CALL_ERRORS` | `FrameEngineDeadlineError`, `ModelLoadError`, `ModelUnloadError`, `MODEL_CALL_ERRORS` | `src/utils/retry.py`, model lifecycle |
-| `triton_on_demand`, `ResidencyTriton`, `SequencedTriton`, `TritonTextBackend`, `check_triton_name`, `TRITON_NAME_RE`, `triton_models_dir` | `model_on_demand`, `ResidencyServer`, `SequencedServer`, `FrameEngineTextBackend`, `check_served_name`, `SERVED_NAME_RE`, `model_repo_dir` | `src/config/footprint.py`, `idle_unload.py`, `pe_text_backends.py`, export and promote |
+| `ResidencyTriton`, `SequencedTriton`, `TritonTextBackend`, `check_triton_name`, `TRITON_NAME_RE`, `triton_models_dir` | `ResidencyServer`, `SequencedServer`, `FrameEngineTextBackend`, `check_served_name`, `SERVED_NAME_RE`, `engine_models_dir` (a dataclass field, `src/services/training/model_load.py:35`; not `model_repo_dir`, which is already the function of `src/config/model_repo.py:14`); `triton_on_demand` is gone by then (lane S0) | `src/config/footprint.py`, `idle_unload.py`, `pe_text_backends.py`, export and promote |
 
 | wire field `triton_model_name` (one place in `contracts/`) | `served_name` | the lane finds its schema with `rg -n triton_model_name src/schemas` |
 | code-only families the first version's table missed [M: `rg -io` over `src`]: `triton_url` (29), `*triton_pool*` (`triton_pool`, `async_triton_pool`, `get_async_triton_pool`, `open_triton_pool`, `job_triton_pool`, `triton_pool_for_job`: 72 together), `triton_client*` and `_make_triton_client` (19), `triton_reachable`, `triton_state`, `triton_ok`, `triton_detail`, `_probe_triton` (30), `triton_channels`, `triton_inflight` and their `_total` and `_floor` forms (12), `triton_unavailable_response`, `triton_unavailable_retry_after_seconds`, `triton_deadline_response`, `triton_sync_client_timeout_s` (12), `format_detections_from_triton`, `generate_triton_name`, `dedupe_triton_rows`, `_build_triton_entry` (18) | `frame_engine_url` (the function of that name exists already: the lane merges the two, it does not add a twin), `*model_pool*`, `model_client*`, `frame_engine_reachable`, `_state`, `_ok`, `_detail`, `_probe_frame_engine`, `model_channels`, `model_inflight`, `frame_engine_unavailable_response` and its siblings, `format_detections`, `generate_served_name`, `dedupe_served_rows`, `_build_served_entry` | `src/core/dependencies.py`, `src/clients/model_pool.py`, `src/config/api_pools.py`, `src/routers/health.py`, `src/services/config_store/profile_dependency_checks.py`, `src/services/curation/region_dependency_health.py`, `src/utils/retry.py` |
@@ -1705,7 +1884,14 @@ name that contains the word.
 A name the table does not cover: the lane decides by the rule and lists it in its report. No environment
 variable holds the old name outside the retired lists (checked: `src/config/env_catalog.toml` has none).
 
-### 7.4 Lane T1 `v8-rename-backend` (Sonnet, high; Opus review; 6 h)
+### 7.4 Lane T1 `v8-rename-backend` (Sonnet, high; Opus review; 6 h in session E1a, 1.5 h in E1b; base: the GO head)
+
+**Two sessions.** In E1a the lane does commits 1 to 5 on its branch from the GO head, runs the touched test
+folders, and stops; the branch is reviewed by Opus and **not merged**; the codemod stays in
+`.claude/tmp/v8-rename-backend/` with a `README` of how to run it. In E1b, after lanes S1 and S2 have merged,
+a fresh agent with this brief merges the session's head into the branch, re-runs the codemod (the catalog,
+the residency module and the model screen's wire are new since), fixes what it flags, and runs the done
+commands; then the merge.
 
 Commits, in order:
 
@@ -1741,7 +1927,7 @@ runs the touched test folders).
 
 ### 7.5 Lanes T2 and T3
 
-- **T2 `v8-rename-frontend`** (Sonnet, medium, 2.5 h; from T1's commit 2): `types_models.ts`,
+- **T2 `v8-rename-frontend`** (Sonnet, medium, 2.5 h in session E1a from T1's commit 2, the branch not merged; in E1b a fresh agent merges the head that holds S2 and T1 into it and applies the same renames to the model screen's files, 0.5 h): `types_models.ts`,
   `types_train.ts`, `types_bakeoff.ts`, `types_health.ts`, `api*.ts`, `promote.ts`, `modelStatus.ts`,
   `modelUnload.ts`, the components and stores that read them, tests and fixtures; user-visible text says
   "frame engine" or "model server" in US spelling. The contract tests
@@ -1804,9 +1990,9 @@ runs the touched test folders).
 **Done when:** `npm run check`, the touched vitest files and
 `.venv/bin/python -m pytest tests/test_render_detect_hero.py -q --no-cov` pass.
 
-### 8.3 Lane D1 `v8-docs-text` (Sonnet, medium, 5 h + 1 h): what the pages say, the models page, the roadmap, the feature index
+### 8.3 Lane D1 `v8-docs-text` (Sonnet, medium, 4 h in E1a + 2.5 h in E1b): what the pages say, the models page, the roadmap, the feature index
 
-Items 1 to 4 and 6 start at GO and use the names of section 7.3. Item 5 is the lane's last part: the coordinator
+Items 1 to 4 start at GO in session E1a and use the names of section 7.3. Items 5 and 6 are the lane's last part, in session E1b (a fresh agent with this brief and the branch): item 6 names routes that exist only when lane S1 has merged. Of item 5: the coordinator
 resumes the agent when T1 has merged. The root `README.md` and `docs-site/site.config.ts` are lane D2's and
 this lane does not edit them (its audit lists their stale claims for D2).
 
@@ -1990,6 +2176,7 @@ kept. Nothing on the list is on the network storage.
 | Phone and iOS tiers | paused until everything here works end to end |
 | Weight streaming, the upgrade that serves before its engines are built, image builds side by side, CI as the proof of the CPU tiers, the installer items of 5.7, the `vlm` service as a non-root user | each changes behaviour or release images with no red behind it |
 | Soak tests, the full published benchmark, re-runs of the comparison stacks | after the release; 0.8.0 publishes preliminary numbers only |
+| Writing an upload to disk as it arrives instead of reading it into memory first (`src/routers/models_export.py:128`) | unchanged by this release: the read is bounded by the 500 MB cap, checked before and after; a streaming write is a later item |
 | Uploading a model that is not a YOLO detector (an embedding model, a face model, an OCR model, a classifier, a segmenter, a plate reader) | each needs a family in the engine and a place in the pass; the task list names them as future types (lane U0) |
 | The segmenter loading its model on the first request and unloading it when idle | a change inside another service with its own health rule; it exists only with its tier already (4.7.2 M6) |
 | One engine for the PE image and crop encoders (one copy of the weights), an FP16 text tower | new engine layouts; about 600 and 675 MiB (4.3.3) |
@@ -1998,47 +2185,58 @@ kept. Nothing on the list is on the network storage.
 ## 11. Order of work
 
 Short single-purpose sessions, each started from the coordinator's hand-off file and ending by updating it.
+Four sessions: E1a (the fix wave and its proof), E1b (the model catalog, the screen, the rename), E2 (the
+round RR15), E3 (numbers, pictures, issues, the owner's stack).
 
 ### 11.0 What the owner provides before GO
 
 Nothing but the word GO: every question of section 13 is decided. The coordinator fills the round inputs
-itself (11.1 step E1.0) and books the cards over the host's relay. Later, in session E3, the owner is needed
+itself (step E1a.0) and books the cards over the host's relay. Later, in session E3, the owner is needed
 twice: to read the hand-off, and for the deletes of Appendix A, which only he runs.
 
-### 11.1 Session E1: the coding wave (about 13 h of wall time, lanes in parallel; a seam after about 8.5 h)
+### 11.1 Session E1a: the fix wave and its proof (about 11 h of wall time, lanes in parallel)
 
 | Step | What | Clock | Machine |
 |---|---|---|---|
-| E1.0 | Fill the round inputs (key names in `scripts/test/test_inputs.env.example`): `OP_R3_SEED_FACES` (the public face set, `scripts/datasets/fetch_commons_faces.py`), `OP_R3_VLM_ID` (a catalog id, so the acceptance run's `vlm_switch` and `vlm_live` phases run: issue #498), `OP_R3_HISTORY_DIR`, `OP_R3_SCAN_CACHE`, `OP_R3_V070_SNAPSHOT`, `OP_R3_MODEL_CACHE`. Start in the background: `scripts/test/round.sh --out <M0> --only py-gpu --phase 0` (the images M0 needs) | T0 | CPU |
-| E1.1 | Spawn at once: V0, F1, F2, F3, F3a, F4, F5, F6, S0, U0, R1, R2, R3, R4, P1, L0, T1, T3, H0, D1 (items 1 to 4 and 6), D2, D4 (draft): 22 lanes; each gets section 2, its own brief and nothing else. S1 when S0's commit 1 exists (about T0+1.5 h), S2 when S1's commit 1 exists (about T0+4.5 h), T2 at T1's commit 2 | T0 | CPU, light |
-| E1.2 | **M0** (section 4.3.4) from lane V0's first commit: `scripts/bench/model_vram_table.sh --card 1 ...`; apply the rule; spawn F3b or record "not needed"; write the table into 4.3.7 and send the numbers to the owner | T0+1 h to T0+1.5 h | GPU 1 |
-| E1.3 | Merge in the order of section 3.1 as lanes report: V0, P1, L0, F5, F6, F4, F3, F3a, F1, F2, (F3b), R2, R1; the offline guard tests after each merge | T0+2.5 h to T0+5.5 h | CPU |
-| E1.4 | **The proof wave** (reproductions X3 to X5 and X7 of section 1.4), one call on the head of E1.3, in the background: `scripts/test/round.sh --out <PW> --only py-gpu,vram-table,py-live,fe-live-writes,fe-live,example-wheel`. About 105 minutes: builds 25 on the warm cache, the two stacks 20, the fresh install with its seed, the browser tiers and the wheel example 60. Its evidence folder holds the logs of every stack and of the install. A red goes back to its lane, which is still open, with the files | T0+5.5 h to T0+7.3 h | GPUs 1 and 2 |
-| E1.5 | Opus reviews as lanes finish (F1, F3, S0, P1's keys, R3); merge S0 (about T0+8.5 h), T3, H0, R3 with its joining commit, R4 with its joining commit, D2, D4's draft, D1's first part | T0+6 h to T0+9.5 h | CPU |
-| E1.6 | **Engine prewarm**, in the background once P1 and V0 are in: for GPU 0 and GPU 2 the profiles `standard` and `full`, and for GPU 1 `small`: `scripts/test/profile_test_models.sh` then `scripts/test/build_test_engines.sh` with the round's model cache, so that RR15's installs and card tiers find their engines in lane P1's cache (if the keys of an install's engines differ from these, RR15's upgrade is cold, as budgeted) | T0+6 h, about 60 min | GPUs 0, 1, 2, one at a time per card |
-| E1.7 | Merge S1 (Opus review first), U0 (Opus review first; its pending cases run now), S2; then T1 (codemod re-run on the merged head, Opus review first), T2; then D1's last part (the rename wording, the guard's last pending entries) | T0+9.5 h to T0+12 h | CPU |
-| E1.8 | **Merged-tree gate:** the offline suite once (`CLAUDE.md`'s command, `-n 24`), `make contracts-check`, `scripts/test/round.sh --dry-run --set release-0.8.0`, `check_tier_matrix.py`, `check_layering.py`, `.venv/bin/pre-commit run --all-files`, `cd frontend && npm run check && npm run build`, `cd docs-site && npm run build` | T0+12 h to T0+13 h | CPU |
-| E1.9 | Cleanup report, hand-off file, the prompt of session E2; push `int/v080` as a backup (owner's yes, Q8). Stop | T0+13 h | |
+| E1a.0 | Fill the round inputs (key names in `scripts/test/test_inputs.env.example`): `OP_R3_SEED_FACES` (the public face set, `scripts/datasets/fetch_commons_faces.py`), `OP_R3_VLM_ID` (a catalog id, so the acceptance run's `vlm_switch` and `vlm_live` phases run: issue #498), `OP_R3_HISTORY_DIR`, `OP_R3_SCAN_CACHE`, `OP_R3_V070_SNAPSHOT`, `OP_R3_MODEL_CACHE`. Start in the background: `scripts/test/round.sh --out <M0> --only py-gpu --phase 0` (the images M0 needs) | T0 | CPU |
+| E1a.1 | Spawn at once, each with section 2, its own brief and nothing else: V0, F1, F2, F3, F3a, F4, F5, F6, U0, R1, R2, R3, R4, P1, L0, T1, T3, H0, D1 (items 1 to 4), D2, D4 (draft): 21 lanes. S0 when F3's commit 1 exists (about T0+1.5 h); T2 at T1's commit 2 | T0 | CPU, light |
+| E1a.2 | **M0** (section 4.3.4) from lane V0's first commit: `scripts/bench/model_vram_table.sh --card 1 ...`; apply the rule; spawn F3b or record "not needed"; write the table into 4.3.7, commit the two budget values, send the numbers to the owner | about T0+2 h to T0+2.5 h | GPU 1 |
+| E1a.3 | Merge in the order of section 3.1 as lanes report: V0, P1, L0, F5, F6, F4, F3a, F3 (Opus review first), F1 (Opus review first), F2, (F3b), U0 (Opus review first), R2, R1 | T0+3 h to T0+6.5 h | CPU |
+| E1a.4 | **The proof wave** (reproductions X3 to X5 and X7 of section 1.4), one call on the head of E1a.3, in the background: `scripts/test/round.sh --out <PW> --only py-gpu,vram-table,py-live,fe-live-writes,fe-live,example-wheel`. About 105 minutes: builds 25 on the warm cache, the two stacks 20, the fresh install with its seed, the browser tiers and the wheel example 60. Its evidence folder holds the logs of every stack and of the install. A red goes back to its lane, which is still open, with the files | about T0+6.5 h to T0+8.3 h | GPUs 1 and 2 |
+| E1a.5 | Merge H0, R3 (Opus review; its joining commit), R4 (its joining commit); Opus reviews T1's branch (not merged) and P1's keys | T0+6.5 h to T0+9 h | CPU |
+| E1a.6 | **Engine prewarm**, in the background once P1 and V0 are in: for GPU 0 and GPU 2 the profiles `standard` and `full`, and for GPU 1 `small`: `scripts/test/profile_test_models.sh` then `scripts/test/build_test_engines.sh` with the round's model cache, so that RR15's installs and card tiers find their engines in lane P1's cache (if the keys of an install's engines differ from these, RR15's upgrade is cold, as budgeted) | from T0+7 h, about 60 min | GPUs 0, 1, 2, one build per card at a time, after the proof wave has left the card |
+| E1a.7 | Merge S0 (Opus review first; about T0+10 h: 8 h of lane time from F3's commit 1), T3, D2, D4's draft, D1's first part. On this head: the offline suite of the touched folders (`tests/clients tests/services tests/installer tests/models tests/domain`), `make contracts-check`, `check_layering.py`, `scripts/test/round.sh --dry-run` | T0+10 h to T0+10.7 h | CPU |
+| E1a.8 | Cleanup report, hand-off file (the proof wave's verdict, the branches of T1 and T2), the prompt of session E1b; push `int/v080` as a backup (owner's yes, Q8). Stop | T0+11 h | |
 
-**The seam.** If the session must end sooner, it ends after E1.4 and S0's merge (about T0+8.5 h): every fix
-lane is merged and proven, and the hand-off names the lanes still open (S1, U0, S2, T1, T2, the docs' last
-part) with their branches. A new session cannot resume another session's agents: it starts each open lane
-again from its branch with the same brief and "continue from the commits on this branch".
+If lane F3b runs (M0's rule asked), it merges at about T0+7 h and lane S0's merge waits for it; the steps
+after E1a.4 do not move.
 
-### 11.2 Session E2: one round, RR15 (about 5 h with one fix pass)
+### 11.2 Session E1b: the catalog, the screen, the rename (about 10.5 h)
+
+| Step | What | Clock | Machine |
+|---|---|---|---|
+| E1b.1 | Spawn S1 from this session's head; spawn D1's last part (item 6, the models guide, written from the contract of section 4.7.5 and checked again when S1 has merged) | T1 | CPU, light |
+| E1b.2 | S2 from S1's commit 1 (about T1+2.5 h) | T1+2.5 h | |
+| E1b.3 | Merge S1 (Opus review first; about T1+7.5 h); then a fresh T1 agent on the merged head: the same brief plus "the branch `lane/v8-rename-backend` holds the work; merge this head into it, re-run its codemod, fix what the new code needs (the catalog, the residency module), run the done commands"; Opus reviews the result; merge T1 | T1+7.5 h to T1+9 h | CPU |
+| E1b.4 | Merge S2 (about T1+8.2 h); a fresh T2 agent applies its branch on the head that holds S2 and T1; merge T2; D1's last part finishes (the rename wording, the guard's last pending entries, the guide checked against the merged routes); merge | T1+8.2 h to T1+9.5 h | CPU |
+| E1b.5 | **Merged-tree gate:** the offline suite once (`CLAUDE.md`'s command, `-n 24`, about 20 minutes), `make contracts-check`, `scripts/test/round.sh --dry-run --set release-0.8.0`, `check_tier_matrix.py`, `check_layering.py`, `.venv/bin/pre-commit run --all-files` (21 minutes in RR14), `cd frontend && npm run check && npm run build`, `cd docs-site && npm run build`; the two frontend steps beside the Python ones | T1+9.5 h to T1+10.3 h | CPU |
+| E1b.6 | Cleanup report, hand-off file, the prompt of session E2; push `int/v080` as a backup (Q8). Stop | T1+10.5 h | |
+
+### 11.3 Session E2: one round, RR15 (about 5 h with one fix pass)
 
 1. Book GPUs 0, 1 and 2 over the host's relay. `scripts/test/round.sh --preflight --set release-0.8.0`.
-2. **The first slice: what the proof wave could not show** (it ran before lanes S0, S1, U0, R3 and T1
+2. **The first slice: what the proof wave could not show** (it ran before lanes S0, S1, S2, R3 and T1
    merged): `scripts/test/round.sh --out <RR15> --set first-run-paths` (no scan yet): `py-gpu` and
    `vram-table` (the 12 GB stack with the new start list), the 12 GB install track (`installs-small`,
    `acceptance-small`, `vram-budget-small`), `acceptance-upgrade` from the snapshot (through readiness, every
    later phase, `models_work`), `upgrade-card-48`, `upgrade-card-12`, and on the fresh install `acceptance`
-   (with `uploaded_detector` and `models_work`), `installs-fresh-seed`, `fe-live-writes`, `fe-live`. About 2
-   hours on a warm engine cache.
+   (with `uploaded_detector` and `models_work`), `installs-fresh-seed`, `fe-live-writes`, `fe-live` (the model
+   screen opened at 1440 and 430 px). About 2 hours on a warm engine cache.
 3. A red here: its evidence is already in `<RR15>/evidence/`; one fix lane for all reds of the slice (briefed
    like section 4), merged. A new head is a new image tag: the round runs again on a new `--out`, rebuilding
    on the warm build cache (about 17 minutes, RR11's figure), restoring the 0.7.0 snapshot and reusing the
-   engine caches; budget 60 to 90 minutes for that pass, once.
+   engine caches; budget 60 to 90 minutes for that pass, once. A second fix pass is a new session, and the
+   hand-off says so.
 4. A green slice continues as the same round on the same `--out`: `scripts/test/round.sh --out <RR15> --set
    release-0.8.0 --scan always --resume-green --keep inst-op-r3-inst`. The build items are kept by their
    markers; only the `scan` item runs now (lane R1), so the final dated scan covers exactly the images the
@@ -2048,7 +2246,7 @@ again from its branch with the same brief and "continue from the commits on this
 6. Write RR15's per-step times beside section 5.1's table (the "after" of the speed lanes) and each lane's
    measured saving. Push `int/v080` as a backup (Q8). Hand-off file, the prompt of session E3. Stop.
 
-### 11.3 RR15's tier set `release-0.8.0`
+### 11.4 RR15's tier set `release-0.8.0`
 
 `py-offline`, `py-db`, `py-db-events`, `precommit`, `release-checks`, `rust-host`, `py-native`, `fe-unit`,
 `fe-e2e`, `rust-gpu-device`, `native-parity-real`, `py-gpu`, `vram-table`, `rust-stack`, `py-export`,
@@ -2062,7 +2260,7 @@ again from its branch with the same brief and "continue from the commits on this
 `py-host-data`, `rust-host-data`, `py-families` (inputs and code untouched; the coordinator confirms with the
 tier matrix). `scripts/test/known_red.tsv` is empty.
 
-### 11.4 Session E3: numbers, pictures, issues, the owner's stack (about 5 h)
+### 11.5 Session E3: numbers, pictures, issues, the owner's stack (about 5 h)
 
 | Step | What | Machine |
 |---|---|---|
@@ -2074,12 +2272,14 @@ tier matrix). `scripts/test/known_red.tsv` is empty.
 | E3.6 | **Issues** (section 13.2): run each row's evidence check; close the issues whose check holds, with the note that names the head and the tier; the others stay open and the hand-off says why | CPU |
 | E3.7 | Section 9.2. Hand-off report: the verdict, the stack's address and where its key is, the speed tables, the leak verdict, the 12 GB table, the round's time against section 5.1, the issues closed, Appendix A for the owner, what section 15 needs. **STOP** | |
 
-**Critical path.** Session E1: S0 (7 h and its review), then S1 (7 h from S0's first commit) and S2, then the
-rename's re-run and the gate. T1 (6 h) and R3 (7 h plus its joining) run beside them. The install tracks bound
-RR15; the quiet window bounds E3. **Total from GO: about 23 hours of wall time in three sessions** (13, 5 and
-5), of which about 3.5 are the round. The first version of this plan said 19: the four hours more are the
-model selection, the per-task loading and the upload work the owner put into 0.8.0 on 19 Dec, and the honest
-figure for the round with six card-size proofs.
+**Critical path.** E1a: lane S0 (8 hours from F3's first commit, then its review) ends the session; the proof
+wave and R3 (7 hours plus its joining) fit beside it. E1b: lane S1 (7 hours and its review), then the
+rename's re-run and the gate. The install tracks bound RR15; the quiet window bounds E3. **Total from GO:
+about 31 to 32 hours of wall time in four sessions** (11, 10.5, 5 and 5), of which about 3.5 are the round.
+All lane sizes are estimates; the first version of this plan said 19 hours in three sessions. The difference
+is the model catalog, the per-set loading, the upload work and the six card-size proofs the owner put into
+0.8.0 on 19 Dec, an honest count of the reviews and merges after the last lane, and the rule that a lane's
+done commands run on a base that holds what they call (S1 and S2 therefore start in their own session).
 
 ## 12. Traceability
 
@@ -2090,7 +2290,7 @@ figure for the round with six card-size proofs.
 | 1 | Upgrades need a settings migration table | the class table and the generated per-name table (4.1.2), the universe test, the reset class, the key-set check of the two installs | F1, R3 |
 | 2 | Every wait fails fast with a reason | a model outside the start list no longer blocks readiness at all (S0); a model that cannot load ends the wait naming it and the repair (F1); the stall bound; health waits that stop on a dead container; the seed check; the waiter that cannot spin | S0, F1, F2, F6 |
 | 3 | Capture evidence before teardown | `round_evidence.sh`: whole logs of the services a cause is read from, `/ready`, the model states, the metrics, setting names, the installer's log, on every red and before every teardown, green or red; every JUnit file kept | R2 |
-| 4 | Short real checks of first-run paths before the full round | the reproductions of section 1.4 and the proof wave in session E1; then the tier set `first-run-paths`, run first with `--resume-green` making it part of RR15 | E1.4, R2, R3, 11.2 |
+| 4 | Short real checks of first-run paths before the full round | the reproductions of section 1.4 and the proof wave in session E1a; then the tier set `first-run-paths`, run first with `--resume-green` making it part of RR15 | E1.4, R2, R3, 11.2 |
 | 5 | Do not run a tier with a known open red | `scripts/test/known_red.tsv`, `KNOWN RED` in the verdict, refused on a final round | R2 |
 | 6 | The round records its own tier list | `<out>/tiers.txt`, read by a bare `--phase 4`; named sets | R2 |
 | 7 | Engine rebuild is the biggest single cost | prepared-graph and engine caches, progress per engine, the round reuses them on the upgrade and builds the two cards' sets side by side, the prewarm, the time documented for users. Builds side by side on **one** card are deferred with the reason (5.7) | P1, R3, D4 |
@@ -2101,14 +2301,14 @@ figure for the round with six card-size proofs.
 | 12 | UI acceptance: preflight the host rule, apply early | the preflight exists (`pf_veth_rule`); the apply stage is the fresh track's last step with the verdicts written meanwhile | R3 |
 | 13 | The round's critical paths | the scheduler: a tier starts when its needs are met (the CPU tiers at minute 1, not 70; the stacks when the images exist); three install tracks. `rust-host` stays behind `precommit`: it is off the critical path now | R3 |
 | 14 | Cleanup is part of the round | `round_cleanup.sh`: archive, installs, archives, tags, the seed server | R2 |
-| 15 | Short single-purpose sessions | section 11: three execution sessions, each from the hand-off file; briefs a Sonnet lane executes alone | this plan |
+| 15 | Short single-purpose sessions | section 11: four execution sessions of 5 to 11 hours, each from the hand-off file; no lane's agent has to outlive its session; briefs a Sonnet lane executes alone | this plan |
 
 ### 12.2 Every red of RR14
 
 | Red (section 1.2) | Cause | Lane | Proven by |
 |---|---|---|---|
 | R1 | verified | F1 | `acceptance-upgrade` |
-| R2, R3 | verified in code; X1 | S0 (the residency), F1 (the wait, the settings) | X1 offline; `acceptance-upgrade` in the first slice |
+| R2, R3 | verified in code; X1 | S0 (the residency, the retired switch), F1 (the wait, the settings) | X1 offline; `acceptance-upgrade` in the first slice |
 | R4 | verified | F6 | `example-wheel` in the proof wave |
 | R5 | verified: the harness's engines (X3), then the product gaps | V0, F3a (the three `INTERNAL` ones), F3, S0, (F3b) | M0; `py-gpu`, `vram-table` in the proof wave; `vram-budget-small` |
 | R6 | verified | F3 | `py-offline` |
@@ -2132,18 +2332,20 @@ figure for the round with six card-size proofs.
 |---|---|
 | The server's name: frame engine, for now | 7.1, 7.3; lanes T1 to T3, D1 |
 | The 12 GB card must work for ingest and processing with the full model set; what takes the memory? | 4.3.1 (the answer, per model), 4.3.3, M0, lanes V0, F3, F3a, S0, (F3b); the tiers of 5.4 item 6 and 4.7.8 |
-| No 4-hour round to get logs again | 1.4 (X1 to X7), the proof wave (E1.4), lane R2's capture |
-| The models must work; upgrades and installs must work | section 0; `models_work` (F1); the six card cells (R3, 5.4 item 6); readiness (S0, F1) |
+| No 4-hour round to get logs again | 1.4 (X1 to X7), the proof wave (E1a.4), lane R2's capture |
+| The models must work; upgrades and installs must work | section 0; `models_work` (U0); the six card cells (R3, 5.4 item 6); readiness (S0, F1) |
 | Close the issues the plan completes | 13.2, step E3.6 |
 | Give me the delete commands | Appendix A |
 | One detector, YOLO26 | M1; lane S0 item 2 |
 | MobileCLIP and PE never both loaded | M2; lane S0 item 4 |
 | The library set loaded together: detector, faces, expressions, OCR, one embedding family | M3; lane S0 items 1 and 4; 4.7.8 step 1 and 2 |
 | Everything else by task, swapped; not everyone has a 48 GB card | M4; lanes S0, F3; 4.7.8 |
-| Plates are an add-on, turned on as needed like other models | M5; lanes S0, S1, S2 |
+| Plates are an add-on, turned on as needed like other models; plate reading can be done with OCR | M5; lanes S0, S1, S2; the reader is optional in the add-on (4.7.5 item 3) |
 | The segmenter only for project-space segmentation | M6; the catalog shows it; section 10 for the load on first request |
 | The user selects in the UI which models are on; all of it in 0.8.0 | M7; lanes S1, S2 |
-| An uploaded model works in the pipeline like any other; the backend converts, the user says what it is for | M8; lanes U0, S1, S2; phase `uploaded_detector` in RR15 |
+| An uploaded model works in the pipeline like any other; the backend converts and reads the task, the user says what it is for | M8; lanes U0 (registry, form, conversion, the phase), S0 (the same residency and pass: one test body for both), S1, S2; phase `uploaded_detector` in RR15's set |
+| Issue #507 is not needed any more | 13.2: closed as not planned at the hand-off |
+| An Opus review, and a plan Sonnet agents can execute end to end | section 3 (each lane's base, joining commits, reviews); Appendix B part 2 (every blocker and fix of the Opus review) |
 | An A6000 for the owner's stack; weighted box fusion later; README and docs by best practice; the round smart, not serial | E3.5; section 10; section 8; section 5 |
 | Fable plans, Sonnet builds; the review by a stronger reader | section 3 (Opus reviews of the risky lanes; this plan reviewed twice) |
 
@@ -2158,11 +2360,12 @@ figure for the round with six card-size proofs.
 | Q5 | Screenshot sizes (8.5) | **Yes** |
 | Q6 | The public roadmap as release themes (8.3) | **Yes** |
 | Q7 | Serve before the engines are built | **Not in 0.8.0.** The requirement is that the models work after an install and after an upgrade on every supported card (section 0, 5.4 item 6) |
-| Q8 | Push `int/v080` as a backup after session E1's merges and after RR15 | **Yes** (every pre-push hook still runs) |
+| Q8 | Push `int/v080` as a backup after the merges of sessions E1a and E1b and after RR15 | **Yes** (every pre-push hook still runs) |
 | Q9 | Which issues to close | **Those this work completes**, at the hand-off, each with its evidence (13.2) |
 | Q10 | The owner's delete list | **He runs the deletes himself** from Appendix A; the coordinator runs none of them |
 | Q11 | A 12 GB card on the `small` profile with OCR loaded at start | **Yes**, and more: the whole library ingest set (4.7.2 M3) |
 | Q12 | Model selection, loading by task and uploads as ordinary models: split across releases? | **No split: all in 0.8.0** (4.7) |
+| Q13 | Issue #507, the optional CUDA MPS overlay | **Not needed: close as not planned** (13.2) |
 
 ### 13.1 Decisions this plan took where the owner's words leave room
 
@@ -2174,9 +2377,10 @@ stays PE-Core; the 24 GB card is proven by its profile and a memory bar on a 48 
 no 24 GB card; loading the segmenter's model on first request is after 0.8.0 (it is a service of its own tier
 already).
 
-**One question is left (Q13):** issue #507 (an optional CUDA MPS overlay) asks to be closed as not planned when its
-premise is gone. Its premise, time slicing between several model-server instances, does not exist in 0.8.0
-(one engine process, 4.3.1). Recommendation: close it as not planned at the hand-off. Yes or no.
+**No question is open.** Issue #507 (an optional CUDA MPS overlay) is closed as not planned at the hand-off
+(owner, 19 Dec: it is not needed any more; its premise, time slicing between several model-server instances,
+does not exist with one engine process). What remains the owner's is not a question of this plan: the word
+GO, and for each row of Appendix A whether he runs its delete.
 
 ### 13.2 The open issues (20 on 19 Dec): what this plan completes, and the commands
 
@@ -2194,7 +2398,7 @@ closing note; the notes below follow it. A note is public: no private name, no l
 | #84 car-wheel example end to end | train, promote, compare on public COCO; the loop runs from a clean project | F6 (the promote step), tier `example-wheel` | `example-wheel` green through `promote`, `compare`, `infer`; the wheel guide holds the small table | close |
 | #512 assist-loop review queue and measured rate | routes with contracts, a live test, numbers in `docs/research/` | the queue and the metrics route are built | **the note of numbers it names (`docs/research/assist_loop_rate.md`) is not in the tree**: close only if the E3 check finds the measured rate in a tracked file | stays open unless found |
 | #483 S3-compatible storage | contract tests on both backends, a two-host install, the move of an install | the backend, the S3 tiers and `storage move` are built | `py-live-s3` and `rust-s3` green; a record of the two-host run in a tracked file (`rg -n "two-host" docs docs-site`) | close only if the record exists |
-| #507 optional CUDA MPS overlay | its own rule: close when no time-slicing gap remains | nothing: the premise is gone | the owner's answer to the one open question | close as not planned on a yes |
+| #507 optional CUDA MPS overlay | its own rule: close when no time-slicing gap remains | nothing: the premise is gone (one engine process, 4.3.1) | none: the owner decided on 19 Dec | close as not planned |
 | #506 public benchmark ladders | the 1M ladder and subsets | after the release (section 10) | | stays open |
 | #514, #367 | training more model families; a second segmenter backend | later (plan 21) | | stay open |
 | #406, #400, #398, #365, #348, #347, #346 | research | none is done (plan 21 section 2.1a) | | stay open |
@@ -2212,7 +2416,7 @@ gh issue close 84 --comment "Done in 0.8.0. The car-wheel example runs end to en
 # only if the checks of the table hold:
 gh issue close 512 --comment "Done in 0.8.0: the review queue, the metrics route and the measured numbers (see docs/research). Closing."
 gh issue close 483 --comment "Done in 0.8.0: the S3 backend ships and is tested in the live S3 tiers, an install's local store moves into a bucket with a verify, and a two-host run is recorded. Closing."
-# only on the owner's yes:
+# decided by the owner (19 Dec):
 gh issue close 507 --reason "not planned" --comment "Closing as not planned: 0.8.0 runs every model in one engine process, so the time slicing between model-server instances this overlay was meant for no longer exists."
 ```
 
@@ -2222,23 +2426,25 @@ No new issue is opened for a future feature (owner rule); the feature index of s
 
 | Risk | Likelihood | What bounds it |
 |---|---|---|
-| The model work (S0, S1, U0, S2) is new product surface in the last wave: a route, a settings section, a screen, a changed default detector, a retired switch | **high** | the owner decided it; each lane is red first; Opus reviews S0, S1 and U0; the same test body runs a built-in and an uploaded detector; the 12 GB walk of 4.7.8 and both acceptance phases run on an A6000 and on the real 12 GB card; one fix pass is in E2's budget; a second one would be a new session, said in the hand-off |
+| The model work (S0, S1, U0, S2) is new product surface in the last wave: a route, a settings section, a screen, a changed default detector, a retired switch, a last-use time in the engine | **high** | the owner decided it; each lane is red first and its done commands run on a base that holds what they call; Opus reviews F3, S0, S1 and U0; the same test body runs a built-in and an uploaded detector; the 12 GB walk of 4.7.8 and both acceptance phases run on an A6000 and on the real 12 GB card; one fix pass is in E2's budget; a second one would be a new session, said in the hand-off |
 | Changing the default detector moves results that tests or pictures pinned | medium | tests that mean the old detector call it by name and it stays installed; the lane proves the two label sets equal; the hero check (lane H0) recomputes against ground truth; RR15's full set |
 | Loading on first use costs seconds at the first photo or the first task switch | medium | the library ingest set is loaded at start on a 12 GB class card and larger; `standard` never unloads on a timer; the leak check's bar 5 counts reloads; the speed run reports the first-photo time |
-| The rename (T1) breaks something far from its tests (about 4,000 lines), now on top of the model lanes | medium | the mapping table with the missed families added, the codemod re-run on the merged head, the guard, contract tests on both sides, the migration round trip, the Opus review, the full offline suite in E1.8 and every tier of RR15 |
+| The rename (T1) breaks something far from its tests (about 4,000 lines), now on top of the model lanes | medium | the mapping table with the missed families added, the codemod re-run on the merged head, the guard, contract tests on both sides, the migration round trip, the Opus review, the full offline suite of the gate (E1b.5) and every tier of RR15 |
 | Five lanes edit the installer script, four the round's shell files | medium | function-level ownership (3.1) and a fixed merge order; lane R2 owns every flag; each lane's done commands work on its own base; R3 and R4 are resumed for one joining commit each; the dry run and the fake-node tests after every merge |
 | The scheduler runs more at once and load makes tests red | medium | lane F5 removes the known timing tests; `load.tsv` is read after RR15; the node table can serialize a pair by one edge; a red is fixed in the test, never by the scheduler |
 | Eviction thrashes (load, evict, load) on a small card, or two processes evict against each other | low to medium | the `keep` set of a task, the 30 s floor counted from the load too, no remembered state, the typed refusal with `Retry-After`, the leak check's bar 5, the 12 GB track |
 | M0 shows the library ingest set does not fit after every reduction | low (the estimate leaves 2.5 GiB) | the order of 4.3.3; the owner sees the table before row 7 |
 | An installer re-run that changes card or profile fails on an install that holds data (the card tiers) | medium: never run before | it is the release requirement, so a failure is a release bug with its evidence; found in the first slice, not at the end |
-| The seed's map and rejected-region cause is inferred, the 502's is unknown | medium | both are reproduced in the proof wave of session E1 with the logs kept |
+| The seed's map and rejected-region cause is inferred, the 502's is unknown | medium | both are reproduced in the proof wave of session E1a with the logs kept |
 | The frozen 0.7.0 snapshot hides a real install problem | low | 0.7.0 is frozen and pinned by digest; the key covers card, driver and arguments; a full 0.7.0 install still runs when the key changes |
 | The engine cache serves a wrong engine | low | the cache key is the engine's own digest, the reader's verdict is checked on every hit, a mismatch deletes the entry; `rust-gpu-device` and the stacks prove the engines |
 | A quiet GPU window is not agreed in session E3 | medium | the speed and leak tiers refuse to start; the hand-off then says "numbers pending" and nothing else waits |
-| Session E1 is 13 hours with up to 23 lanes at once on a shared host | medium | lanes run light checks only; the heavy runs (M0, the proof wave, the prewarm, the gate) are the coordinator's, in the background; the seam at 8.5 h |
+| Session E1a runs up to 23 lanes at once on a shared host for about 11 hours | medium | lanes run light checks only; the heavy runs (M0, the proof wave, the prewarm) are the coordinator's, in the background; lane sizes are estimates, and a lane that runs long moves its merge, not another lane's base |
+| Eviction takes a model the video service or a running job needs | low | a model with a call in flight cannot be unloaded (the engine refuses, `make_room` skips it); a video job loads any model the engine reports missing and asks again (S0 item 6); a train, probe or bake-off job and a conversion hold the card through the sequencer's claim (S0 item 7, U0 item 3) |
+| Turning a model off leaves photos without that analysis, and people do not notice | medium | the stage shows as off with its reason in the processing choice and the capabilities; a stored choice is never rewritten; the photo records the analysis as not run, so a reprocess after turning the model on fills it |
 | Scope during the freeze | high by the owner's own decision | every product change here has a red or an owner decision behind it (12.2, 12.3); section 10 names what stays out |
 
-## 15. After the hand-off (only on the owner's explicit yes; not part of the three sessions)
+## 15. After the hand-off (only on the owner's explicit yes; not part of the four sessions)
 
 1. Merge `int/v080` into `main` with a merge commit; annotated tag `v0.8.0`; `main` merged back.
 2. Re-read the dependency alert list (102 alerts on `main` at 0.7.0: 8 critical, 40 high); fix what the release
@@ -2373,7 +2579,42 @@ No reusable script is lost by these rows: the scripts worth keeping are promoted
    missing from `plan_models`; the plate reader resident on installs with no plate detector; lane F3's wiring
    moved to one entry point; the docs page ownership; the private Mac build helpers and five more private
    tools that lane C1's table did not name.
-10. **Schedule:** honest totals (23 hours in three sessions, a round of about 2.5 to 3 hours), what is
+10. **Schedule:** totals (first 23 hours in three sessions; corrected in part 2 to about 31 to 32 hours in
+    four sessions; a round of about 2.5 to 3 hours), what is
     measured and what is estimated, the seam, the prewarm, what the owner provides before GO (nothing but GO).
 11. **Appendix A:** the owner's delete commands, listing first, with sizes; one row removed (the caches it
     named are 5 MB, not gigabytes).
+
+### Part 2: the Opus review of that pass (19 Dec 2026), every blocker and fix resolved
+
+Each point was checked against the code before it was written in.
+
+| Review item | Resolution, and where |
+|---|---|
+| B1 the engine gives no idle signal | One mechanism: the engine reports a last-use time (the last answered call, or the load when none since) in the statistics field it left empty; lane F3a adds it (Rust, no new metric family), lane F3's `make_room` reads it and nothing else, so "30 s floor" and "no database" both hold (4.3.5 items 2 and 3, 4.3.6) |
+| B2 the video service loads its models once | No exclusion list. A model in use cannot be unloaded (the engine refuses, `make_room` skips); the video job's existing retry is widened from the detector to any model the engine reports missing (4.7.4 item 6) |
+| B3 the GPU sequencer | It takes every READY model off the card for a claim and puts the start list back; `sequencer_enabled` no longer depends on the retired switch; the old "promoted models are never unloaded" rule is reversed with its reason; a conversion takes a claim too (4.7.4 items 5 and 7, 4.7.7 item 3) |
+| B4 the retirement order | `OP_MODEL_ON_DEMAND` is retired in lane S0, in the one commit that removes every writer and reader; lane F1 no longer touches the name (4.7.4 item 3, 4.1) |
+| B5 bases | Every brief names its base. S0 starts from F3's commit 1; U0 from the GO head with nothing of S0 or S1; S1 and S2 run in their own session on a head that holds F3, S0 and U0; no joining commit is needed for them (section 3, 4.7.4 to 4.7.7) |
+| B6 the plate switches and the stages of a model that is off | One list of models that are off; the privacy switches stay and are joined by a rule; a model that is off removes its stages through the two existing mechanisms (the switches, the family's `built` set); a stored choice is never rewritten; the default change for plates is said and goes to the changelog (4.7.2 M5, 4.7.5 items 3 to 5) |
+| FIX-1, FIX-2 | The view removes each config before one is written, copies the tracked config, deletes the backups, checks the filesystem; the wrapper passes `--tag` and `--cache`; the preflight file is not touched; V0's first commit is budgeted at 2 hours (4.3.8) |
+| FIX-3 | 3,240 MiB and 2.3 GiB; the M0 rule uses the card's free memory at start (4.3.1, 4.3.3, 4.3.4) |
+| FIX-4 | Three callers; `config.sh` and `contracts/` in F3's row; a refused unload is skipped; the sync client's three calls named (4.3.5, 3.1) |
+| FIX-5 | One set query in a new repository module, in the scope allow list, with a plan test; bounded; every project's models listed for the administrator (4.7.5 items 1 and 2) |
+| FIX-6 | The setting is read once per request and once per job; the plan never names a model that is off, on both paths; a running job finishes with its stages (4.7.5 item 5) |
+| FIX-7 | The backend reads the task from the file; the form has the purpose only; "model set" and "task" are two words now (4.7.7 item 2, 4.7.4) |
+| FIX-8 | A conversion takes a GPU claim on a home footprint; training already does; the 12 GB walk names both (4.7.7 item 3, 4.7.8) |
+| FIX-9 | `models_work` loads and calls every row of the catalog, written once against the catalog, owned by lane U0 (4.7.7 item 4) |
+| FIX-10, FIX-11 | One merge order, in 3.1, and section 11 follows it; the shared test files, `config.sh`, the generated files (regenerated by the coordinator after every merge) and the docs pages declared; the models guide moved to D1's last part |
+| FIX-12 | A library-only install follows the one rule; its budget is set from M0 (4.7.4 item 4, 4.3.4) |
+| FIX-13, FIX-15 | The second M0 run is budgeted; M0 lands at about T0+2.5 h and F3b's effect on S0's merge is stated (4.3.4, 11.1) |
+| FIX-14 | Four sessions: E1a 11 h, E1b 10.5 h, E2 5 h, E3 5 h; about 31 to 32 hours in all (11) |
+| FIX-16 | The live stack starts at about minute 38 (5.1) |
+| FIX-17 | #507 closes as not planned; the plate reader is optional in the add-on (13, 13.2, 4.7.5 item 3) |
+| FIX-18 | Gone with B4 |
+| Nits | S2 is 5.5 h everywhere; the lane counts agree; the catalog is bounded, not paged, with the reason; the renamed field is `engine_models_dir`; the restricted `.pt` load is cited; the in-memory upload read is listed in section 10 |
+
+Not taken as written, with the reason: the review's B2 asked for a keep set read from the video status; the
+code already refuses to unload a model in use and already retries a missing detector, so the smaller change
+(widen that retry) keeps one rule for every caller. The review's FIX-14 put E1 at 17 to 18 hours; counted
+lane by lane with the bases of B5 it is about 21.5.
