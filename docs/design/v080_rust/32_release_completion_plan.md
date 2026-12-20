@@ -1442,11 +1442,11 @@ Short single-purpose sessions, each started from the coordinator's hand-off file
 |---|---|---|---|
 | E1.0 | The owner's answers to section 13 (at least Q1). Fill the round inputs: `OP_R3_SEED_FACES` (the public face set), `OP_R3_HISTORY_DIR`, `OP_R3_SCAN_CACHE`, `OP_R3_V070_SNAPSHOT` | T0 | |
 | E1.1 | Spawn at once: F1, F2, F3, F3a, F4, F5, F6, R1, R2, R3, R4, P1, L0, T1, T3, H0, D1 (items 1 to 4), D2, D4 (draft): 19 lanes; each gets section 2, its own brief and nothing else | T0 | CPU, light |
-| E1.2 | **M0** (section 4.3.4) on the 12 GB card, booked over the host's relay; apply the decision rule; spawn F3b or record "not needed"; put Q11 to the owner with the numbers | T0 to T0+1.5 h | GPU 1 |
+| E1.2 | **M0** (section 4.3.4) on the 12 GB card, booked over the host's relay; apply the decision rule; spawn F3b or record "not needed"; report the numbers to the owner (Q11 is answered yes) | T0 to T0+1.5 h | GPU 1 |
 | E1.3 | Merge in the order of section 3.1 as lanes report; the offline guard tests after each merge; T2 starts from T1's commit 2 | T0+2 h to T0+7 h | CPU |
 | E1.4 | After R2 and R1 merged: merge R3, resume its agent for the joining commit; then the same for R4 | about T0+6.5 h to T0+7.5 h | CPU |
 | E1.5 | Opus reviews (F3, R3, P1's keys, T1, F3b if it ran) before their merges; T1's codemod re-run on the merged head; merge T1, T2 | T0+7 h to T0+8 h | |
-| E1.6 | D1's last part (the rename wording, the guard's last pending entries) on the merged head; the coordinator's 12 GB value commit if Q11 is yes | T0+8 h to T0+9 h | |
+| E1.6 | D1's last part (the rename wording, the guard's last pending entries) on the merged head; the coordinator's 12 GB value commit (Q11 is yes; it lands only if M0's rule holds) | T0+8 h to T0+9 h | |
 | E1.7 | **Merged-tree gate:** the offline suite once (`CLAUDE.md`'s command, `-n 24`), `make contracts-check`, `scripts/test/round.sh --dry-run --set release-0.8.0`, `check_tier_matrix.py`, `check_layering.py`, `.venv/bin/pre-commit run --all-files`, `cd frontend && npm run check && npm run build`, `cd docs-site && npm run build` | T0+9 h to T0+10 h | CPU |
 | E1.8 | Cleanup report, hand-off file, the prompt of session E2. Stop | T0+10 h | |
 
@@ -1548,23 +1548,57 @@ is longer than about 10 hours.
 
 ## 13. Questions for the owner (each with a recommendation)
 
-| Id | Question | Recommendation |
-|---|---|---|
-| Q1 | The name for the server in wire, code and database (section 7.1): A frame engine, B image engine, C media engine, D neutral model words, E a coined name, F imager or framer? | **A, with `served_name` for a model's name.** No new rename, matches the crates; "image engine" stays as display text. B only as its own later item |
-| Q2 | The upgrade completes a person's preload list with the models readiness requires and says so (4.1.2), instead of stopping and asking? | yes: an upgrade must work; the summary names every added model |
-| Q3 | The prepared-graph and engine caches (lane P1) are a product change during the freeze. In? | yes: it is the fix for the hour every upgrading user pays, and it changes no result (the keys are digests of every input) |
-| Q4 | If the full model set still does not fit 12 GB after lane F3 and every option of F3b: ship "`full` runs in two model groups on 12 GB" in 0.8.0, or document `photo_library` as the 12 GB default? | decide on M0's numbers; RR14's shortfall was 231 MiB, so this is unlikely to be needed |
-| Q5 | Screenshot sizes (8.5): 1280 x 800 at scale 2 and 390 x 844 at scale 3, hero GIF 960 px, renaming every picture file? | yes; the lane measures the rendered widths first and adjusts |
-| Q6 | The public roadmap as release themes with goals and exit criteria, generated lists from the one feature index, no dates (8.3). The four proposed themes? | yes; edit the theme sentences freely |
-| Q7 | After 0.8.0: let an upgrade serve on the Rust executor at once and build the TensorRT engines afterwards? | yes as a plan after the release; not now (new install behaviour) |
-| Q8 | May `int/v080` be pushed again as a backup after session E1's merges and after RR15? | yes to both (each push still runs every pre-push hook) |
-| Q9 | Which open issues to close as done in 0.8.0: the coordinator proposes a list per issue at session E3 | approve the list then |
-| Q10 | The rows of section 9.3 | answer per row at the hand-off |
-| Q11 | A 12 GB card today gets the 8 GB profile (`minimal`) and no OCR preload, because the rule compares whole GiB. After M0: move it to the `small` profile and preload OCR (4.3.3 item 3)? | yes if M0's rule holds with the `small` budget; it is what "the full model set on a consumer card" means, and it goes into the upgrade notes |
+| Id | Question | Recommendation | Owner's answer (19 Dec) |
+|---|---|---|---|
+| Q1 | The name for the server in wire, code and database (section 7.1): A frame engine, B image engine, C media engine, D neutral model words, E a coined name, F imager or framer? | **A, with `served_name` for a model's name.** No new rename, matches the crates; "image engine" stays as display text. B only as its own later item | **OPEN (needed before T1 and D1 start).** Candidates A to F above |
+| Q2 | The upgrade completes a person's preload list with the models readiness requires and says so (4.1.2), instead of stopping and asking? | yes: an upgrade must work; the summary names every added model | **Yes** (owner, 19 Dec). The upgrade must work |
+| Q3 | The prepared-graph and engine caches (lane P1) are a product change during the freeze. In? | yes: it is the fix for the hour every upgrading user pays, and it changes no result (the keys are digests of every input) | **Yes** (owner, 19 Dec) |
+| Q4 | If the full model set still does not fit 12 GB after lane F3 and every option of F3b: ship "`full` runs in two model groups on 12 GB" in 0.8.0, or document `photo_library` as the 12 GB default? | decide on M0's numbers; RR14's shortfall was 231 MiB, so this is unlikely to be needed | **OPEN, leaning two groups.** The owner's rule (Q11) is that a 12 GB card runs ingest and processing with the full set, so the fallback is "two model groups", never a smaller documented default |
+| Q5 | Screenshot sizes (8.5): 1280 x 800 at scale 2 and 390 x 844 at scale 3, hero GIF 960 px, renaming every picture file? | yes; the lane measures the rendered widths first and adjusts | **Yes** (owner, 19 Dec) |
+| Q6 | The public roadmap as release themes with goals and exit criteria, generated lists from the one feature index, no dates (8.3). The four proposed themes? | yes; edit the theme sentences freely | **Yes** (owner, 19 Dec) |
+| Q7 | After 0.8.0: let an upgrade serve on the Rust executor at once and build the TensorRT engines afterwards? | yes as a plan after the release; not now (new install behaviour) | **OPEN, recommendation: after 0.8.0.** What the question is: see 13.1 |
+| Q8 | May `int/v080` be pushed again as a backup after session E1's merges and after RR15? | yes to both (each push still runs every pre-push hook) | **Yes** (owner, 19 Dec): after E1's merges and after RR15 |
+| Q9 | Which open issues to close as done in 0.8.0: the coordinator proposes a list per issue at session E3 | approve the list then | **OPEN, answered at E3.** The candidate list is in 13.1 |
+| Q10 | The rows of section 9.3 | answer per row at the hand-off | **OPEN, per row at the hand-off.** Each row with its recommendation is in 13.1 |
+| Q11 | A 12 GB card today gets the 8 GB profile (`minimal`) and no OCR preload, because the rule compares whole GiB. After M0: move it to the `small` profile and preload OCR (4.3.3 item 3)? | yes if M0's rule holds with the `small` budget; it is what "the full model set on a consumer card" means, and it goes into the upgrade notes | **Yes** (owner, 19 Dec: the 12 GB card must be usable for ingest and processing). M0 still has to show that the rule holds with the `small` budget; if it does not, F3b and Q4 apply, not a smaller default |
 
 Already answered and built into this plan: the owner's stack runs on an A6000; the 12 GB goal is the full model
 set; weighted box fusion is later; README and docs follow best practice; RR14 documented the errors; the round
 must be smart, not serial; the scheduler is argued for now (5.1).
+
+### 13.1 What the open questions mean
+
+- **Q1, the server's name.** One word is needed for "the thing that loads and runs the models" in error codes,
+  wire fields and the database. Six candidates (7.1): A frame engine (today's name in the code, the compose
+  service and the 49 settings, so no second rename), B image engine, C media engine, D no engine name on the
+  wire at all, E a coined brand word, F imager or framer. Whatever is chosen, a model's own name becomes
+  `served_name`. A and D cost nothing extra; B, C, E and F are a second rename of about 7,250 places.
+- **Q4, if the full set still does not fit 12 GB.** After F3 (evict idle models to make room) and F3b (memory
+  cuts), RR14's shortfall of 231 MiB may be gone. If M0 still shows the whole set cannot be resident at once, the
+  choices are: (a) the `full` set runs as two model groups on a 12 GB card, swapping groups as work changes, so
+  every feature works but a group switch costs a load; (b) document `photo_library` (fewer models) as the 12 GB
+  default. The owner's rule that a 12 GB card is usable for ingest and processing points to (a).
+- **Q7, serve before the engines are built.** After an upgrade today, the TensorRT engines are rebuilt and
+  nothing answers until the hour is over. Lane P1 removes the repeat cost (an engine cache). Q7 asks whether, in a
+  later release, an upgraded stack should answer at once on the Rust executor (the `auto` executor already falls
+  back per model) while the engines build in the background. It is a new install behaviour, so it is not in 0.8.0.
+- **Q9, issues to close.** 19 issues are open and almost all are future features that stay open (the owner's
+  rule: no new issues for future features). The only ones 0.8.0 may finish are
+  #510 (verify the small GPU profile on a 12 GB card: M0 and RR15's `installs-small` do exactly this) and
+  possibly #498 (live check of the VLM path on the final images) and #513 (remaining audit evidence items). The
+  coordinator checks each against RR15's evidence at E3 and proposes the list; nothing is closed before the
+  owner's yes.
+- **Q10, the owner's delete list (9.3).** Each row is data only the owner may delete. Recommendation per row:
+  regenerable GPU-baseline image sets, near-duplicate study copies, old report and screenshot folders, old sweep
+  logs, cluster-search caches and the stale ledger: delete (all regenerable or already summarized in a plan);
+  raw outputs of the one research question: keep until its result is in a plan, then delete; the private memories
+  research data: keep; the kept 0.7.0 install: delete only after R3's snapshot exists and one round restored
+  from it; Docker images and volumes not made by a round: the owner reviews the list at the hand-off; the 12
+  Dependabot branches: close after the alert re-read in section 15.
+
+The owner's standing rule for this release, 19 Dec: **an install and an upgrade from 0.7.0 must work.** Lanes F1,
+F2, R3 and the first slice of RR15 (`acceptance-upgrade`, `installs-fresh-seed`) carry it; a red there stops the
+round before anything else runs.
 
 ## 14. Risks
 
