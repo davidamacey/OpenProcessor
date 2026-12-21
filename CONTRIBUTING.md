@@ -32,7 +32,7 @@ GPU; the other tiers (see "Test tiers") add what their row names.
    cd OpenProcessor
    python3 -m venv .venv
    .venv/bin/pip install --index-url https://download.pytorch.org/whl/cpu torch==2.15.0 torchvision==0.29.1
-   .venv/bin/pip install -r requirements/requirements-test.txt pre-commit
+   .venv/bin/pip install -r requirements/requirements-test.txt pre-commit prek==0.6.1
    .venv/bin/python -c "import src.main"
    ```
 
@@ -63,9 +63,12 @@ GPU; the other tiers (see "Test tiers") add what their row names.
    The two cargo tools are the versions CI installs. Run cargo from `engine/`; "The native engine (Rust)" below
    says why, and where the build goes.
 
-5. **Hooks.** `.venv/bin/pre-commit install` sets up all four hook types (pre-commit, pre-merge-commit, commit-msg,
+5. **Hooks.** `.venv/bin/prek install` sets up all four hook types (pre-commit, pre-merge-commit, commit-msg,
    pre-push) from `default_install_hook_types`, so a `git merge --no-ff` runs the commit-stage hooks too. Run it once in
-   each clone (worktrees share the hooks of their repository). The frontend hooks need step 3; the Rust hooks need step 4.
+   each clone (worktrees share the hooks of their repository); a clone that already has pre-commit's hooks replaces them
+   with `.venv/bin/prek install --force`. [prek](https://prek.j178.dev) reads `.pre-commit-config.yaml` and runs the
+   hooks of one `priority` side by side; upstream `pre-commit` (CI, the round, `lane_check.sh`) reads the same file,
+   runs them one by one and warns about the `priority` key. The frontend hooks need step 3; the Rust hooks need step 4.
    How code is written here, and which checks run when: [docs/development/code_standards.md](docs/development/code_standards.md).
 
 6. **Check the checkout.** Run the offline suite ("Running the offline test suite" below), then the native tier:
@@ -94,9 +97,9 @@ runs at pre-push. Both ratchets have baselines in `scripts/codegen/baselines/` t
 
 ```bash
 .venv/bin/python -m pytest tests/ -q
-.venv/bin/pre-commit run --all-files
-.venv/bin/pre-commit run ruff --all-files
-.venv/bin/pre-commit run mypy --all-files
+.venv/bin/prek run --all-files
+.venv/bin/prek run ruff-check --all-files
+.venv/bin/prek run mypy --all-files
 ```
 
 `source .venv/bin/activate && ...` works, but it's not this project's
@@ -473,7 +476,7 @@ Never add a line to hide a new finding; fix it.
 | `check_naming_leaks.py` | no private product or domain names in the tracked tree |
 | `frontend-prettier`, `frontend-eslint` | staged files under `frontend/` pass the app's own prettier and eslint (through `frontend/node_modules`; run `npm ci` in `frontend/` first, a missing install fails the hook instead of passing). svelte-check and vitest stay in CI and the gate |
 | ruff on `frontend/**/*.py` | the Playwright e2e suite and the docs-screenshot scripts are linted and formatted by the same ruff hooks as `src/`, with a short `per-file-ignores` block for test idioms (`pyproject.toml`) |
-| `frontend-knip` | no unused file, export or dependency in `frontend/` (whole-project, so it takes no file names; it runs `svelte-kit sync` first because the config extends the generated tsconfig) |
+| `frontend-knip` | no unused file, export or dependency in `frontend/` (whole-project, so it takes no file names; the `frontend-svelte-sync` hook runs `svelte-kit sync` before it, because the config extends the generated tsconfig; on a fresh checkout run that hook too when you run this one by name) |
 | `frontend-knip-production` | `knip --production -c knip.production.jsonc`: with only the code that ships counted, no export or file that only tests use. A test seam production also calls is tagged `/** @internal */`; test support files are listed with `!` negations in `knip.production.jsonc`, and each exception there carries its reason |
 | `check_rust_unused_pub.py` | no `pub` Rust item that nothing under `engine/` (or, for the phone core's UniFFI surface, `phone/` Kotlin and Swift) names: rustc's `dead_code` cannot see a `pub` item of a library crate. Delete it, or make it private if only its own file uses it; `baselines/rust_unused_pub.txt` only shrinks. Not scanned: `engine/kernels/` (offline device crates), the bindgen output `libraw_sys/src/bindings.rs`, `engine/video_engine/` |
 | `check_unreferenced_files.py` | every tracked file of the resource areas (`scripts docs docker examples deploy monitoring config_templates tools data benchmarks export`) is named by a file that is itself reached, starting from source, tests, the Makefile, CI and the root configs. A tool or loader that reaches a file without its name (a Helm chart, a `.gitkeep`) is listed in `unreferenced_allowlist.txt` with the reason; the list only shrinks. `docs/benchmarks/` and `scripts/research/` are never scanned (research and benchmark data stay) |

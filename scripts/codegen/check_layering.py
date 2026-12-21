@@ -57,6 +57,10 @@ from pathlib import Path
 from typing import Any
 
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import _ast_scan
+
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
 # ``path -> module`` : reason. Keep this list to what cannot move.
@@ -565,20 +569,23 @@ def violated(rel: str, module: str) -> bool:
     return False
 
 
+def _violations_in(source: str, rel: str) -> list[str]:
+    tree = ast.parse(source, filename=rel)
+    return [module for module in imported_modules(rel, tree) if violated(rel, module)]
+
+
 def scan(repo_root: Path, files: list[str] | None = None) -> tuple[dict[str, int], list[str]]:
     """Return ``({"path -> module": statements}, unparseable files)``."""
     found: dict[str, int] = {}
     broken: list[str] = []
-    for rel in files if files is not None else tracked_python(repo_root):
-        try:
-            tree = ast.parse((repo_root / rel).read_text(encoding='utf-8'), filename=rel)
-        except (SyntaxError, UnicodeDecodeError, OSError):
+    rels = files if files is not None else tracked_python(repo_root)
+    for rel, modules in _ast_scan.scan_sources(repo_root, rels, _violations_in):
+        if modules is None:
             broken.append(rel)
             continue
-        for module in imported_modules(rel, tree):
-            if violated(rel, module):
-                key = f'{rel} -> {module}'
-                found[key] = found.get(key, 0) + 1
+        for module in modules:
+            key = f'{rel} -> {module}'
+            found[key] = found.get(key, 0) + 1
     return found, broken
 
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Pre-commit guard: no new unused code (vulture, min confidence 60) in production sources.
 
-Runs vulture over ``src scripts export docker`` (tests are not scanned, so code
+Runs vulture (on the worker pool, ``_vulture_pool.py``) over ``src scripts export docker`` (tests are not scanned, so code
 used only by tests is reported: production code with no production caller is dead).
 Route handlers and validators are registered by decorator and are ignored; fields
 declared in a class body (pydantic and dataclass fields, enum members) are data and
@@ -19,14 +19,15 @@ from __future__ import annotations
 import argparse
 import ast
 import re
-import subprocess
 import sys
 from pathlib import Path
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import _ast_scan
 import _baseline
 import _unreferenced_names
+import _vulture_pool
 
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -57,11 +58,9 @@ def findings(root: Path) -> dict[str, int]:
     targets = [t for t in TARGETS if (root / t).is_dir()]
     if not targets:
         return {}
-    proc = subprocess.run(  # nosec B603  fixed argv, our own interpreter
+    report = _vulture_pool.report(
+        root,
         [
-            sys.executable,
-            '-m',
-            'vulture',
             *targets,
             '--min-confidence',
             MIN_CONFIDENCE,
@@ -69,29 +68,20 @@ def findings(root: Path) -> dict[str, int]:
             GENERATED_PATHS,
             '--ignore-decorators',
             IGNORE_DECORATORS,
+            '--config',
+            str(root / 'pyproject.toml'),
         ],
-        cwd=root,
-        capture_output=True,
-        text=True,
-        check=False,
     )
-    if proc.returncode not in (0, 3):
-        msg = (
-            f'vulture failed (exit {proc.returncode}): {proc.stderr.strip() or proc.stdout.strip()}'
-        )
-        raise RuntimeError(msg)
-    body_lines: dict[str, set[int]] = {}
+    matches = [match for raw in report if (match := _FINDING.match(raw))]
+    data = sorted({m['path'] for m in matches if m['kind'] in ('variable', 'attribute')})
+    body_lines = dict(
+        zip(data, _ast_scan.map_files(_class_body_lines, [root / p for p in data]), strict=True)
+    )
     found: dict[str, int] = {}
-    for raw in proc.stdout.splitlines():
-        match = _FINDING.match(raw)
-        if match is None:
-            continue
+    for match in matches:
         path, kind, name = match['path'], match['kind'], match['name']
-        if kind in ('variable', 'attribute'):
-            if path not in body_lines:
-                body_lines[path] = _class_body_lines(root / path)
-            if int(match['line']) in body_lines[path]:
-                continue
+        if kind in ('variable', 'attribute') and int(match['line']) in body_lines[path]:
+            continue
         key = f'{path}::{kind} {name}'
         found[key] = found.get(key, 0) + 1
     reported = {key.partition('::')[0] + '::' + key.rpartition(' ')[2] for key in found}

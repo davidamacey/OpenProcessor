@@ -23,12 +23,12 @@ shared state across processes: use a database claim, OCC or a lease (``src/db/re
 from __future__ import annotations
 
 import ast
-import subprocess
 import sys
 from pathlib import Path
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import _ast_scan
 import _baseline
 
 
@@ -60,13 +60,6 @@ CONTAINER_CALLS = frozenset(
 KIND_TASK = 'create_task'
 KIND_PRIMITIVE = 'module lock'
 KIND_CONTAINER = 'module container'
-
-
-def tracked_files(repo_root: Path) -> list[str]:
-    out = subprocess.run(  # nosec B603 B607  fixed argv, git from PATH
-        ['git', 'ls-files', '-z'], cwd=repo_root, capture_output=True, text=True, check=True
-    ).stdout
-    return [p for p in out.split('\0') if p]
 
 
 def _call_name(node: ast.Call) -> tuple[str, str]:
@@ -156,20 +149,28 @@ def _primitive_count(tree: ast.Module) -> tuple[int, int]:
     return locks, containers
 
 
+def _uses_in(source: str, rel: str) -> tuple[int, int, int]:
+    """``(locks, containers, tasks)`` of one module."""
+    tree = ast.parse(source, filename=rel)
+    locks, containers = _primitive_count(tree)
+    spawns = rel.startswith(TASK_SCOPE) and _ast_scan.may_name(source, ('create_task',))
+    return locks, containers, _create_tasks(tree) if spawns else 0
+
+
 def scan(repo_root: Path, files: list[str] | None = None) -> tuple[dict[str, int], list[str]]:
     """Return ``({"path (kind)": uses}, unreadable files)``."""
     found: dict[str, int] = {}
     broken: list[str] = []
-    for rel in files if files is not None else tracked_files(repo_root):
-        if not (rel.endswith('.py') and rel.startswith(STATE_SCOPE)):
-            continue
-        try:
-            tree = ast.parse((repo_root / rel).read_text(encoding='utf-8'), filename=rel)
-        except (SyntaxError, UnicodeDecodeError, OSError):
+    rels = [
+        rel
+        for rel in (files if files is not None else _ast_scan.tracked_files(repo_root))
+        if rel.endswith('.py') and rel.startswith(STATE_SCOPE)
+    ]
+    for rel, uses in _ast_scan.scan_sources(repo_root, rels, _uses_in):
+        if uses is None:
             broken.append(rel)
             continue
-        locks, containers = _primitive_count(tree)
-        tasks = _create_tasks(tree) if rel.startswith(TASK_SCOPE) else 0
+        locks, containers, tasks = uses
         for kind, n in ((KIND_PRIMITIVE, locks), (KIND_CONTAINER, containers), (KIND_TASK, tasks)):
             if n:
                 found[f'{rel} ({kind})'] = n

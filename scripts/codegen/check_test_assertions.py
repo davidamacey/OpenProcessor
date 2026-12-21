@@ -29,6 +29,8 @@ it reads only those (helpers are resolved wherever they are), with no file names
 from __future__ import annotations
 
 import ast
+import functools
+import itertools
 import re
 import sys
 from dataclasses import dataclass, field
@@ -50,6 +52,8 @@ _WAITS = frozenset({'wait_for', 'wait_for_function', 'wait_for_url', 'wait_for_s
 _SCAN_ATTRS = frozenset({'glob', 'rglob', 'iterdir'})
 _ROOT_NAMES = frozenset({'REPO_ROOT', 'ROOT', 'REPO', 'PROJECT_ROOT', 'REPO_DIR'})
 _HELPER_DEPTH = 2
+#: Numbers the scans of this process, so a second scan never reads files a first one cached.
+_SCANS = itertools.count()
 
 Func = ast.FunctionDef | ast.AsyncFunctionDef
 
@@ -400,15 +404,31 @@ def check_module(repo: Repo, module: Module) -> list[Finding]:
     return found
 
 
+@functools.cache
+def _repo_of(scan_key: tuple[Path, int]) -> Repo:
+    """One :class:`Repo` per scan in each worker, so a helper module is parsed once per process."""
+    return Repo(scan_key[0])
+
+
+def _check_file(scan_key: tuple[Path, int], rel: str) -> tuple[list[Finding], list[str]]:
+    repo = _repo_of(scan_key)
+    module = repo.load(rel)
+    return ([] if module is None else check_module(repo, module)), list(repo.broken)
+
+
 def find_violations(root: Path, only: set[str] | None = None) -> tuple[list[Finding], list[str]]:
-    repo = Repo(root)
+    rels = [
+        rel
+        for rel in (sorted(only) if only is not None else _ast_scan.tracked_files(root))
+        if _test_paths.is_python_test(rel)
+    ]
+    check = functools.partial(_check_file, (root, next(_SCANS)))
     found: list[Finding] = []
-    for rel in sorted(only) if only is not None else _ast_scan.tracked_files(root):
-        if _test_paths.is_python_test(rel):
-            module = repo.load(rel)
-            if module is not None:
-                found.extend(check_module(repo, module))
-    return found, sorted(repo.broken)
+    broken: set[str] = set()
+    for findings, unreadable in _ast_scan.map_files(check, rels):
+        found.extend(findings)
+        broken.update(unreadable)
+    return found, sorted(broken)
 
 
 def scan(root: Path, only: set[str] | None = None) -> tuple[dict[str, int], list[str]]:

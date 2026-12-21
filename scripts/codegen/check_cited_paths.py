@@ -48,9 +48,9 @@ def missing_citations(repo_root: Path, rel: str) -> int:
 def scan(repo_root: Path) -> tuple[dict[str, int], list[str]]:
     found: dict[str, int] = {}
     broken: list[str] = []
-    for rel in ids.tracked_files(repo_root):
-        if not ids.in_content_scope(rel):
-            continue
+    rels = [rel for rel in ids.tracked_files(repo_root) if ids.in_content_scope(rel)]
+    ids.prime_text_cache(repo_root, rels)
+    for rel in rels:
         try:
             n = missing_citations(repo_root, rel)
         except (SyntaxError, tokenize.TokenError, UnicodeDecodeError, OSError):

@@ -17,9 +17,12 @@ from __future__ import annotations
 
 import argparse
 import ast
-import subprocess
 import sys
 from pathlib import Path
+
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import _ast_scan
 
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -28,13 +31,6 @@ SCOPE = ('src/', 'scripts/', 'export/', 'docker/')
 LOCK_HELPERS = frozenset({'exclusive_start_lock', 'exclusive_file_lock'})
 FCNTL_CALLS = frozenset({'flock', 'lockf'})
 LOCK_PACKAGES = frozenset({'filelock', 'portalocker'})
-
-
-def tracked_files(repo_root: Path) -> list[str]:
-    out = subprocess.run(  # nosec B603 B607  fixed argv, git from PATH
-        ['git', 'ls-files', '-z'], cwd=repo_root, capture_output=True, text=True, check=True
-    ).stdout
-    return [p for p in out.split('\0') if p]
 
 
 def _uses(tree: ast.AST) -> int:
@@ -57,19 +53,25 @@ def _uses(tree: ast.AST) -> int:
     return count
 
 
+def _uses_in(source: str, rel: str) -> int:
+    tree = ast.parse(source, filename=rel)
+    named = _ast_scan.may_name(source, LOCK_HELPERS | FCNTL_CALLS | LOCK_PACKAGES)
+    return _uses(tree) if named else 0
+
+
 def scan(repo_root: Path, files: list[str] | None = None) -> tuple[dict[str, int], list[str]]:
     """Return ``({path: uses}, unreadable files)``."""
     found: dict[str, int] = {}
     broken: list[str] = []
-    for rel in files if files is not None else tracked_files(repo_root):
-        if not (rel.endswith('.py') and rel.startswith(SCOPE)):
-            continue
-        try:
-            n = _uses(ast.parse((repo_root / rel).read_text(encoding='utf-8'), filename=rel))
-        except (SyntaxError, UnicodeDecodeError, OSError):
+    rels = [
+        rel
+        for rel in (files if files is not None else _ast_scan.tracked_files(repo_root))
+        if rel.endswith('.py') and rel.startswith(SCOPE)
+    ]
+    for rel, n in _ast_scan.scan_sources(repo_root, rels, _uses_in):
+        if n is None:
             broken.append(rel)
-            continue
-        if n:
+        elif n:
             found[rel] = n
     return found, broken
 
