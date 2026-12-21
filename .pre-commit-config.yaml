@@ -371,6 +371,9 @@ repos:
       # gets none, as in CI), keeps a baseline that only shrinks and runs without the venv.
       - id: check-test-assertions
         priority: 100
+        # one process for all the files handed over: in batches, every batch that holds one non-test file
+        # scanned the whole tree again (about 50 times the CPU); the guard spreads the parsing itself
+        require_serial: true
         name: A Python test has an assertion, no early return, no unchecked repo scan (G2)
         entry: python3 scripts/codegen/check_test_assertions.py
         language: system
@@ -378,6 +381,9 @@ repos:
 
       - id: check-test-skips
         priority: 100
+        # one process for all the files handed over: in batches, every batch that holds one non-test file
+        # scanned the whole tree again (about 50 times the CPU); the guard spreads the parsing itself
+        require_serial: true
         name: Skipped and ignored tests only fall in number (G7)
         entry: python3 scripts/codegen/check_test_skips.py
         language: system

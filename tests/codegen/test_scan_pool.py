@@ -15,6 +15,7 @@ import check_parity_ledger
 import check_process_ids
 import check_process_state
 import check_sql_layer
+import check_test_assertions
 import check_unreferenced_files
 import check_vulture
 import pytest
@@ -193,3 +194,19 @@ def test_a_vulture_that_keeps_more_state_is_refused(monkeypatch: pytest.MonkeyPa
     monkeypatch.setattr(pool, '_JOINED', pool._JOINED[:-1])
     with pytest.raises(RuntimeError, match='used_names'):
         pool._new([], [])
+
+
+def test_a_pooled_assertion_scan_reports_the_test_and_the_unparsable_helper(
+    scratch_repo: ScratchRepo,
+) -> None:
+    for i in range(_ast_scan.MIN_PARALLEL + 8):
+        scratch_repo.write(f'tests/test_{i:03d}.py', 'def test_ok():\n    assert True\n')
+    scratch_repo.write('tests/helper_broken.py', 'def broken(:\n')
+    scratch_repo.write(
+        'tests/test_bad.py', 'from helper_broken import check\n\n\ndef test_bad():\n    check()\n'
+    )
+    found, broken = check_test_assertions.scan(scratch_repo.root)
+    assert found == {'tests/test_bad.py::test_bad#no-assertion': 1}
+    assert broken == ['tests/helper_broken.py']
+    scratch_repo.write('tests/helper_broken.py', 'def check():\n    assert True\n')
+    assert check_test_assertions.scan(scratch_repo.root) == ({}, [])

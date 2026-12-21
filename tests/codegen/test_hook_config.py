@@ -218,6 +218,12 @@ def test_a_hook_that_rewrites_files_finishes_before_the_checks_read_them() -> No
     )
 
 
+def test_the_tree_wide_test_guards_get_their_files_in_one_process() -> None:
+    """In batches, each batch holding a non-test file scanned the whole tree again."""
+    for hook_id in ('check-test-assertions', 'check-test-skips'):
+        assert HOOKS[hook_id].get('require_serial') is True, hook_id
+
+
 def test_cargo_builds_take_turns() -> None:
     assert len({_priority(h) for h in CARGO_BUILDS}) == len(CARGO_BUILDS), (
         'two cargo hooks would wait on one target folder lock'

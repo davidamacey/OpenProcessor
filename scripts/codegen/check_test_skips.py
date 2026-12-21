@@ -25,6 +25,7 @@ it reads only those, with no file names (CI) the whole tree.
 from __future__ import annotations
 
 import ast
+import functools
 import re
 import sys
 from pathlib import Path
@@ -120,19 +121,28 @@ def reads(rel: str) -> bool:
     )
 
 
+def _sites_of(root: Path, rel: str) -> int | None:
+    """The skip sites of one file, or None when it cannot be read."""
+    try:
+        text = (root / rel).read_text(encoding='utf-8')
+    except (OSError, UnicodeDecodeError):
+        return None
+    return sites_in(rel, text)
+
+
 def scan(root: Path, only: set[str] | None = None) -> tuple[dict[str, int], list[str]]:
     found: dict[str, int] = {}
     broken: list[str] = []
-    for rel in sorted(only) if only is not None else _ast_scan.tracked_files(root):
-        if not reads(rel) or not (root / rel).is_file():
-            continue
-        try:
-            text = (root / rel).read_text(encoding='utf-8')
-        except (OSError, UnicodeDecodeError):
+    rels = [
+        rel
+        for rel in (sorted(only) if only is not None else _ast_scan.tracked_files(root))
+        if reads(rel) and (root / rel).is_file()
+    ]
+    counts = _ast_scan.map_files(functools.partial(_sites_of, root), rels)
+    for rel, count in zip(rels, counts, strict=True):
+        if count is None:
             broken.append(rel)
-            continue
-        count = sites_in(rel, text)
-        if count:
+        elif count:
             found[rel] = count
     return found, broken
 
