@@ -1,6 +1,15 @@
 # Pre-commit configuration for OpenProcessor
-# Install: .venv/bin/pre-commit install   (hook types come from default_install_hook_types)
-# Run manually: .venv/bin/pre-commit run --all-files
+# Install: .venv/bin/prek install   (hook types come from default_install_hook_types)
+# Run manually: .venv/bin/prek run --all-files
+#
+# The hooks run with prek (https://prek.j178.dev), which reads this file and runs hooks of one `priority`
+# side by side (https://prek.j178.dev/reference/configuration/#priority). Upstream pre-commit (CI) also reads
+# it: it runs the hooks one by one in file order and warns about the unknown key `priority`.
+# Every hook has a priority, lower first (tests/codegen/test_hook_config.py):
+#   1-5   hooks that rewrite files: none shares a number with a hook that touches the same files
+#   8     `svelte-kit sync`, whose output three checks read
+#   20-24 cargo hooks that build: they share one target folder and its lock, so they take turns
+#   100   read-only checks, all side by side
 
 repos:
   # Meta hooks (https://pre-commit.com/#meta-hooks): every hook below applies to at least one file of the repo,
@@ -9,9 +18,13 @@ repos:
   - repo: meta
     hooks:
       - id: check-hooks-apply
+        priority: 100
       - id: check-useless-excludes
+        priority: 100
 
-  # Standard pre-commit hooks (basic file checks)
+  # Standard pre-commit hooks (basic file checks). `language: python` is what the hooks already are; naming it
+  # keeps prek on the pinned implementation instead of its bundled Rust copy, which checks differently (it
+  # refuses the NaN of the benchmark JSON, for one): https://prek.j178.dev, "fast path".
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: v6.0.0
     hooks:
@@ -20,10 +33,16 @@ repos:
       # (its SHA-256 is pinned in engine/crates/libraw_sys/VERSION), with CRLF files and no final newline
       # in some: a fixer would change third-party bytes the pin vouches for
       - id: trailing-whitespace
+        language: python
+        priority: 1
         exclude: ^(.*\.md|.*\.txt|src/static/docs/|engine/crates/frame_engine/tests/golden/formats/|engine/crates/libraw_sys/LibRaw/)
       - id: end-of-file-fixer
+        language: python
+        priority: 2
         exclude: ^(.*\.md|.*\.txt|src/static/docs/|engine/crates/frame_engine/tests/golden/formats/|engine/crates/libraw_sys/LibRaw/)
       - id: check-yaml
+        language: python
+        priority: 100
         args: [--unsafe]  # Allow custom YAML tags for docker-compose
         # nvtracker configs open with NVIDIA's `%YAML:1.0` line, which PyYAML refuses; the video
         # engine checks them itself with yaml-cpp (engine/video_engine/src/pipeline/config_check.cpp). The tracker
@@ -31,27 +50,47 @@ repos:
         # reader checks the fixtures of its tests.
         exclude: ^(engine/video_engine/(configs|tests/fixtures/configs)/.*\.yml|engine/crates/frame_engine/configs/tracker/.*\.yml|scripts/research/video/tracker_profiles/.*\.yml|engine/crates/gpu_track/tests/fixtures/nvidia/.*\.yml|deploy/helm/[^/]+/templates/.*)$
       - id: check-json
+        language: python
+        priority: 100
       - id: check-toml
+        language: python
+        priority: 100
       - id: check-added-large-files
+        language: python
+        priority: 100
         args: [--maxkb=10240]  # Allow model files up to 10MB
       - id: check-merge-conflict
+        language: python
+        priority: 100
       - id: check-case-conflict
+        language: python
+        priority: 100
       - id: mixed-line-ending
+        language: python
+        priority: 3
         args: [--fix=lf]
         # LibRaw's source has CRLF files (see the fixers above)
         exclude: ^engine/crates/libraw_sys/LibRaw/
       - id: check-executables-have-shebangs
+        language: python
+        priority: 100
       - id: check-shebang-scripts-are-executable
+        language: python
+        priority: 100
       - id: detect-private-key
+        language: python
+        priority: 100
 
   # Ruff: Fast Python linter and formatter (replaces black, isort, flake8)
   - repo: https://github.com/astral-sh/ruff-pre-commit
     rev: v0.17.6
     hooks:
       - id: ruff-check
+        priority: 4
         args: [--fix, --show-fixes]
         types_or: [python, pyi]
       - id: ruff-format
+        priority: 5
         types_or: [python, pyi]
 
   # Additional Python checks
@@ -59,17 +98,22 @@ repos:
     rev: v1.10.0
     hooks:
       - id: python-check-blanket-noqa
+        priority: 100
       - id: python-check-blanket-type-ignore
+        priority: 100
       - id: python-no-eval
+        priority: 100
         # PyTorch model.eval() is safe; it is not the eval() builtin.
         exclude: ^export/
       - id: python-use-type-annotations
+        priority: 100
 
   # Every coded noqa says why, in every Python file of the repo (the rule found no violation outside the folders it
   # once listed). A bare `# noqa: CODE` is how a silenced rule is forgotten.
   - repo: local
     hooks:
       - id: noqa-needs-reason
+        priority: 100
         name: noqa carries a reason
         language: pygrep
         entry: '# noqa: ?[A-Z][A-Z0-9, ]*$'
@@ -81,6 +125,7 @@ repos:
     rev: v23.1.5
     hooks:
       - id: clang-format
+        priority: 5
         types_or: [c++, c, proto]
         files: ^engine/video_engine/.*\.(cpp|hpp|h|proto)$
 
@@ -90,6 +135,7 @@ repos:
     rev: v1.38.0
     hooks:
       - id: yamllint
+        priority: 100
         args: [--strict, -c, .yamllint.yaml]
         # Helm templates are Go templates, not YAML until rendered; the helm-chart hook checks the render.
         exclude: ^deploy/helm/[^/]+/templates/
@@ -100,6 +146,7 @@ repos:
     rev: v0.9.3
     hooks:
       - id: taplo-format
+        priority: 5
 
   # GitHub Actions workflows: syntax, expressions, action inputs and the shell of every `run:` (through the
   # shellcheck on PATH). https://github.com/rhysd/actionlint
@@ -107,6 +154,7 @@ repos:
     rev: v1.7.12
     hooks:
       - id: actionlint
+        priority: 100
 
   # Markdown structure with the rules of .markdownlint-cli2.yaml (headings, lists, fences, tables; no line-length
   # rule, the prose is one paragraph per line). https://github.com/DavidAnson/markdownlint-cli2
@@ -114,6 +162,7 @@ repos:
     rev: v0.24.2
     hooks:
       - id: markdownlint-cli2
+        priority: 100
         language_version: system
 
   # Dockerfile linting with hadolint
@@ -121,6 +170,7 @@ repos:
     rev: v2.15.1
     hooks:
       - id: hadolint-docker
+        priority: 100
         name: Lint Dockerfiles
         files: Dockerfile.*
         entry: hadolint
@@ -134,8 +184,10 @@ repos:
       # second entry below (an alias, https://pre-commit.com/#hooks-alias) scans every commit of the history,
       # the whole-repo check, at push (about 100 s on 16 cores, so not at every commit).
       - id: gitleaks
+        priority: 100
         args: [--verbose, --no-banner]
       - id: gitleaks
+        priority: 100
         alias: gitleaks-history
         name: Detect hardcoded secrets (whole history)
         entry: gitleaks git --redact --no-banner --log-level warn
@@ -147,6 +199,7 @@ repos:
     rev: 1.9.4
     hooks:
       - id: bandit
+        priority: 100
         args: [-c, pyproject.toml]
         additional_dependencies: ["bandit[toml]"]
         exclude: ^(tests/|models/|frontend/)
@@ -156,6 +209,7 @@ repos:
     rev: v0.11.0.1-1
     hooks:
       - id: shellcheck
+        priority: 100
         args: [--severity=warning]
 
   # Shell formatting with shfmt (https://github.com/mvdan/sh, `shfmt --help`): 4-space indent, `case` branches
@@ -165,6 +219,7 @@ repos:
     rev: v3.15.0-1
     hooks:
       - id: shfmt
+        priority: 5
         args: [-w, -i, "4", -ci, -sr, -bn]
         # The Gradle wrapper script is generated by `gradle wrapper`, not written here.
         exclude: ^phone/android/gradlew$
@@ -175,18 +230,21 @@ repos:
   - repo: local
     hooks:
       - id: golangci-lint
+        priority: 100
         name: golangci-lint
         entry: bash -c 'export PATH="$HOME/go/bin:$PATH" && cd scripts/bench/ingest_go && for f in "$@"; do fname=$(basename "$f"); if [[ "$fname" == *"_batch"* ]]; then tag="batch"; else tag="single"; fi; golangci-lint run --build-tags "$tag" --config .golangci.yml "$fname" || exit 1; done' --
         language: system
         files: ^scripts/bench/ingest_go/.*\.go$
         types: [go]
       - id: go-build
+        priority: 100
         name: go-build
         entry: bash -c 'cd scripts/bench/ingest_go && for f in "$@"; do fname=$(basename "$f"); if [[ "$fname" == *"_batch"* ]]; then tag="batch"; else tag="single"; fi; go build -tags "$tag" -o /dev/null "$fname" || exit 1; done' --
         language: system
         files: ^scripts/bench/ingest_go/.*\.go$
         types: [go]
       - id: max-file-size
+        priority: 100
         name: File size (warn 700, fail 1000 unless cohesive; CLAUDE.md 400)
         entry: python3 scripts/codegen/check_file_size.py
         language: system
@@ -196,6 +254,7 @@ repos:
         # by concern; do not collapse lines to fit.
 
       - id: check-layering
+        priority: 100
         name: Layering contract (routers > services > clients; fastapi only in routers)
         entry: python3 scripts/codegen/check_layering.py
         language: system
@@ -203,6 +262,7 @@ repos:
         files: ^(src|scripts)/.*\.py$
 
       - id: check-crate-layering
+        priority: 100
         name: Crate layering (engine/ workspace crates depend only as plan 18a section 2.2 allows)
         entry: bash -c 'py=python3; [ -x .venv/bin/python ] && py=.venv/bin/python; exec "$py" scripts/codegen/check_layering.py --crates'
         language: system
@@ -210,6 +270,7 @@ repos:
         files: ^engine/(.*/)?Cargo\.toml$|^scripts/codegen/check_layering\.py$
 
       - id: check-device-tests
+        priority: 100
         name: Device tests never pass by not running (ignored, inputs through gpu_parity::inputs, no early return)
         entry: python3 scripts/codegen/check_device_tests.py
         language: system
@@ -217,6 +278,7 @@ repos:
         files: ^engine/crates/[^/]+/(tests|src|benches)/.*\.rs$|^scripts/codegen/(check_device_tests|_baseline)\.py$|^scripts/codegen/baselines/device_print_only\.txt$
 
       - id: check-crate-externals
+        priority: 100
         name: Crate externals (cudakit, cudarc, tonic, axum, extern "C" only where the v0.8.0 plan section 4.2 allows)
         entry: bash -c 'py=python3; [ -x .venv/bin/python ] && py=.venv/bin/python; exec "$py" scripts/codegen/check_layering.py --crate-externals'
         language: system
@@ -225,6 +287,7 @@ repos:
 
       # Both ratchets run ruff from the project interpreter, so they use the pinned version.
       - id: check-ruff-ratchet
+        priority: 100
         name: Complexity (per function) and broad-except (per file) ratchets
         entry: bash -c 'py=python3; [ -x .venv/bin/python ] && py=.venv/bin/python; exec "$py" scripts/codegen/check_ruff_ratchet.py'
         language: system
@@ -232,6 +295,7 @@ repos:
         files: ^(src|scripts|docker|export|models)/.*\.py$|^scripts/codegen/baselines/(complexity|broad_except)\.txt$
 
       - id: check-noqa-ratchet
+        priority: 100
         name: Suppression comments per file may not grow (noqa, type ignore, eslint-disable, svelte-ignore)
         entry: python3 scripts/codegen/check_noqa_ratchet.py
         language: system
@@ -239,6 +303,7 @@ repos:
         files: \.py$|^frontend/src/.*\.(js|ts|svelte)$|^scripts/codegen/baselines/(noqa|type_ignore|frontend_suppressions)\.txt$
 
       - id: check-process-ids
+        priority: 100
         name: No work-package ids or history names in comments, docstrings or file names
         entry: python3 scripts/codegen/check_process_ids.py
         language: system
@@ -246,6 +311,7 @@ repos:
         always_run: true
 
       - id: check-file-locks
+        priority: 100
         name: No file locks guard cross-process state (use a job lease)
         entry: python3 scripts/codegen/check_file_locks.py
         language: system
@@ -253,6 +319,7 @@ repos:
         always_run: true
 
       - id: check-process-state
+        priority: 100
         name: The API keeps no per-process state outside the reasoned baseline
         entry: python3 scripts/codegen/check_process_state.py
         language: system
@@ -260,6 +327,7 @@ repos:
         pass_filenames: false
 
       - id: check-rls-leakproof
+        priority: 100
         name: No SQL qual under src/db that row-level security keeps from an index
         entry: python3 scripts/codegen/check_rls_leakproof.py
         language: system
@@ -267,6 +335,7 @@ repos:
         pass_filenames: false
 
       - id: check-sql-layer
+        priority: 100
         name: SQL, statement execution and connections live in src/db, no OFFSET paging
         entry: python3 scripts/codegen/check_sql_layer.py
         language: system
@@ -274,6 +343,7 @@ repos:
         pass_filenames: false
 
       - id: check-plan-coverage
+        priority: 100
         name: Every SQL site of src/db is named by a plan test under tests/db
         entry: python3 scripts/codegen/check_plan_coverage.py
         language: system
@@ -281,6 +351,7 @@ repos:
         pass_filenames: false
 
       - id: check-cited-paths
+        priority: 100
         name: Comments and docstrings cite files that exist
         entry: python3 scripts/codegen/check_cited_paths.py
         language: system
@@ -288,6 +359,7 @@ repos:
         always_run: true
 
       - id: check-parity-ledger
+        priority: 100
         name: A deleted Python test has a row in the parity ledger
         entry: python3 scripts/codegen/check_parity_ledger.py
         language: system
@@ -298,18 +370,21 @@ repos:
       # The test-integrity guards (plan 20, section 3). Each reads the test files it is handed (all of them when it
       # gets none, as in CI), keeps a baseline that only shrinks and runs without the venv.
       - id: check-test-assertions
+        priority: 100
         name: A Python test has an assertion, no early return, no unchecked repo scan (G2)
         entry: python3 scripts/codegen/check_test_assertions.py
         language: system
         files: ^((tests|frontend/e2e)/|scripts/.*/tests/).*\.py$|^scripts/codegen/(check_test_assertions|_ast_scan|_baseline|_test_paths)\.py$|^scripts/codegen/baselines/test_assertions\.txt$
 
       - id: check-test-skips
+        priority: 100
         name: Skipped and ignored tests only fall in number (G7)
         entry: python3 scripts/codegen/check_test_skips.py
         language: system
         files: ^((tests|frontend/e2e)/|scripts/.*/tests/).*\.py$|^engine/.*\.rs$|^frontend/.*\.(test|spec)\.ts$|^phone/(ios/[^/]*Tests|android/.*/src/[^/]*[Tt]est[^/]*)/.*\.(swift|kt)$|^scripts/codegen/(check_test_skips|check_device_tests|_baseline|_test_paths)\.py$|^scripts/codegen/baselines/test_skips\.txt$
 
       - id: check-tier-matrix
+        priority: 100
         name: Every test, marker, feature and test folder belongs to a tier of scripts/test/tiers.toml (G6)
         entry: python3 scripts/codegen/check_tier_matrix.py
         language: system
@@ -318,12 +393,14 @@ repos:
         # Static mode, under a second; the collection mode (--ids) runs in the round and the CI pytest job.
 
       - id: check-phone-tests
+        priority: 100
         name: A Swift or Kotlin test has an assertion and is not skipped on the quiet (G4)
         entry: python3 scripts/codegen/check_phone_tests.py
         language: system
         files: ^phone/(ios/[^/]*Tests|android/.*/src/[^/]*[Tt]est[^/]*)/.*\.(swift|kt)$|^scripts/(codegen/(check_phone_tests|_source_mask|_test_paths)|dev/(gate_skips\.py|gate_skips\.txt))$
 
       - id: check-vulture
+        priority: 100
         name: No new unused code (vulture)
         entry: bash -c 'py=python3; [ -x .venv/bin/python ] && py=.venv/bin/python; exec "$py" scripts/codegen/check_vulture.py'
         language: system
@@ -333,6 +410,7 @@ repos:
       # rustc's dead_code never fires on a `pub` item of a library crate, so a name-based scan of the
       # engine (and the phone's Kotlin and Swift for the UniFFI surface) finds the ones nothing names.
       - id: check-rust-unused-pub
+        priority: 100
         name: No pub Rust item nothing names (baseline only shrinks)
         entry: python3 scripts/codegen/check_rust_unused_pub.py
         language: system
@@ -343,6 +421,7 @@ repos:
       # names. Whole-tree by nature (any file can be the reference), so it takes no filenames; it runs when a
       # resource area, a root that references resources or the check itself changes.
       - id: check-unreferenced-files
+        priority: 100
         name: No tracked resource file that nothing reaches
         entry: python3 scripts/codegen/check_unreferenced_files.py
         language: system
@@ -354,6 +433,7 @@ repos:
       # back to python3, where CI has the dependencies installed. Targets and the
       # pydantic plugin are in [tool.mypy] in pyproject.toml.
       - id: mypy
+        priority: 100
         name: mypy
         entry: bash -c 'py=python3; [ -x .venv/bin/python ] && py=.venv/bin/python; exec "$py" -m mypy'
         language: system
@@ -361,6 +441,7 @@ repos:
         files: ^(src|scripts|docker|export|tests)/.*\.py$|^(pyproject\.toml|requirements/requirements-test\.txt)$
 
       - id: check-mypy-tests
+        priority: 100
         name: The list of test modules mypy still skips only shrinks
         entry: python3 scripts/codegen/check_mypy_tests.py
         language: system
@@ -372,6 +453,7 @@ repos:
       # vitest stays in CI and the lane checks, both too slow for a commit hook. A missing
       # node_modules fails the hook instead of passing vacuously.
       - id: frontend-prettier
+        priority: 100
         name: frontend prettier --check (staged files)
         entry: bash -c 'cd frontend && exec node_modules/.bin/prettier --check --ignore-unknown "${@#frontend/}"' --
         language: system
@@ -383,20 +465,30 @@ repos:
       # is the base (not type-aware) one: ESLint's cache does not track dependencies between
       # files, which only rules that read other files (type-aware, import resolution) need.
       - id: frontend-eslint
+        priority: 100
         name: frontend eslint (staged files)
         entry: bash -c 'cd frontend && h=$(sha256sum package-lock.json | cut -c1-16) && exec node_modules/.bin/eslint --no-warn-ignored --cache --cache-strategy content --cache-location ".cache/eslint/$h/" "${@#frontend/}"' --
         language: system
         files: ^frontend/.*\.(js|mjs|ts|svelte)$
+      # `svelte-kit sync` writes .svelte-kit and node_modules/$app/tsconfig.json, which tsconfig.json extends
+      # and vite.config.ts needs; without it knip cannot load the vite config, loses the $lib/$components/$stores
+      # aliases and reports every aliased import as unresolved and its target file as unused
+      # (https://knip.dev/reference/known-issues, "Error loading vite.config.ts"). It runs once, before knip
+      # (both modes) and svelte-check, which run side by side and only read. Its `files:` is the union of theirs.
+      - id: frontend-svelte-sync
+        priority: 8
+        name: frontend svelte-kit sync (for knip and svelte-check)
+        entry: bash -c 'cd frontend && exec node_modules/.bin/svelte-kit sync'
+        language: system
+        pass_filenames: false
+        stages: [pre-commit, pre-merge-commit, pre-push]
+        files: ^frontend/(src|scripts|static)/|^frontend/(knip\.json|knip\.production\.jsonc|package(-lock)?\.json|svelte\.config\.js|sveltekit\.options\.js|vite\.config\.ts|tsconfig\.json)$
       # knip is whole-project (a file is unused only relative to every entry point), so
       # it takes no filenames and runs whenever frontend source, config or deps change.
-      # `svelte-kit sync` first: it writes node_modules/$app/tsconfig.json, which
-      # tsconfig.json extends and vite.config.ts needs; without it knip cannot load the
-      # vite config, loses the $lib/$components/$stores aliases and reports every
-      # aliased import as unresolved and its target file as unused
-      # (https://knip.dev/reference/known-issues, "Error loading vite.config.ts").
       - id: frontend-knip
+        priority: 100
         name: frontend knip (unused files, exports, dependencies)
-        entry: bash -c 'cd frontend && node_modules/.bin/svelte-kit sync && exec node_modules/.bin/knip'
+        entry: bash -c 'cd frontend && exec node_modules/.bin/knip'
         language: system
         pass_filenames: false
         files: ^frontend/(src|scripts|static)/|^frontend/(knip\.json|package(-lock)?\.json|svelte\.config\.js|sveltekit\.options\.js|vite\.config\.ts|tsconfig\.json)$
@@ -404,8 +496,9 @@ repos:
       # counted, an export or a file that only tests reach is reported. Its own config, because one pattern
       # without `!` in `project` turns production mode off; the reasons for each exception are in it.
       - id: frontend-knip-production
+        priority: 100
         name: frontend knip --production (exports and files only tests use)
-        entry: bash -c 'cd frontend && node_modules/.bin/svelte-kit sync && exec node_modules/.bin/knip --production -c knip.production.jsonc'
+        entry: bash -c 'cd frontend && exec node_modules/.bin/knip --production -c knip.production.jsonc'
         language: system
         pass_filenames: false
         files: ^frontend/(src|static)/|^frontend/(knip\.production\.jsonc|package(-lock)?\.json|svelte\.config\.js|sveltekit\.options\.js|vite\.config\.ts|tsconfig\.json)$
@@ -413,6 +506,7 @@ repos:
       # Frontend twin of the Python complexity ratchet. Scans only the staged files (~2 s)
       # and checks only their baseline entries; the config adds ESLint's `complexity` (15).
       - id: check-frontend-complexity
+        priority: 100
         name: Frontend per-function complexity ratchet (staged files)
         entry: python3 scripts/codegen/check_frontend_complexity.py
         language: system
@@ -421,6 +515,7 @@ repos:
       # jscpd clone detector over src, scripts, engine (Rust) and frontend/src (~1.5 s). Whole-project
       # because a clone is a pair of files, so it takes no filenames.
       - id: check-duplication
+        priority: 100
         name: No new duplicated code (jscpd ratchet)
         entry: python3 scripts/codegen/check_duplication.py
         language: system
@@ -429,8 +524,9 @@ repos:
 
       # Whole-project type check, too slow (~30 s) for every commit: runs on git push.
       - id: frontend-svelte-check
+        priority: 100
         name: frontend svelte-check (0 errors)
-        entry: bash -c 'cd frontend && node_modules/.bin/svelte-kit sync && exec node_modules/.bin/svelte-check --tsconfig ./tsconfig.json --threshold error'
+        entry: bash -c 'cd frontend && exec node_modules/.bin/svelte-check --tsconfig ./tsconfig.json --threshold error'
         language: system
         pass_filenames: false
         stages: [pre-push]
@@ -441,6 +537,7 @@ repos:
       # so pre-push; the docs-vs-code check (routes, OP_* vars, links) is ~1.5 min and
       # runs here for the same reason.
       - id: standards-guard-tests
+        priority: 100
         name: Standards guard tests (tooling config, region scalars, fan-out, codegen)
         entry: bash -c 'py=python3; [ -x .venv/bin/python ] && py=.venv/bin/python; exec "$py" -m pytest tests/codegen tests/test_tooling_config.py tests/test_no_legacy_region_scalars.py tests/test_no_request_fan_out.py -q --no-cov -n 4 -p no:cacheprovider'
         language: system
@@ -452,6 +549,7 @@ repos:
       # (docs/releases/RELEASE_CHECKLIST.md, step 12). The script reads the pushed ref from pre-commit's
       # PRE_COMMIT_REMOTE_BRANCH / PRE_COMMIT_TO_REF and passes every other push; stdlib and git only.
       - id: release-ancestry
+        priority: 100
         name: The latest release tag is an ancestor of a push to int/*
         entry: python3 scripts/release/check_release_ancestry.py --pre-push
         language: system
@@ -459,6 +557,7 @@ repos:
         always_run: true
         stages: [pre-push]
       - id: docs-vs-code
+        priority: 100
         name: Docs name only routes, OP_* variables and links that exist
         entry: bash -c 'py=python3; [ -x .venv/bin/python ] && py=.venv/bin/python; exec "$py" scripts/docs/check_docs_vs_code.py'
         language: system
@@ -480,6 +579,7 @@ repos:
       # Cargo.lock, the workspace manifest, a toolchain file, .cargo/ and a merge with an unknown diff. Nothing
       # is skipped: CI (job `native`) and the wave run the whole workspace; `OP_CARGO_SCOPE=workspace` forces it here.
       - id: cargo-fmt
+        priority: 100
         name: cargo fmt --check (engine/)
         entry: scripts/dev/native_cargo.sh cargo fmt --all -- --check
         language: system
@@ -487,6 +587,7 @@ repos:
         files: ^engine/
         exclude: ^engine/video_engine/
       - id: cargo-clippy
+        priority: 20
         name: cargo clippy -D warnings (engine/)
         entry: scripts/dev/native_cargo_scoped.sh clippy
         language: system
@@ -497,6 +598,7 @@ repos:
       # rustdoc lints (broken links, bare URLs, bad HTML) are warnings; -D warnings makes them errors
       # (https://doc.rust-lang.org/rustdoc/lints.html). The `missing_docs` check is in clippy above.
       - id: cargo-doc
+        priority: 21
         name: cargo doc, warnings denied (engine/)
         entry: scripts/dev/native_cargo_scoped.sh doc
         language: system
@@ -505,6 +607,7 @@ repos:
         files: ^engine/
         exclude: ^engine/video_engine/
       - id: cargo-test
+        priority: 22
         name: cargo test (engine/, no GPU, no network)
         entry: scripts/dev/native_cargo_scoped.sh test
         language: system
@@ -517,6 +620,7 @@ repos:
       # (`cargo check --tests`, no card, no run) with those features; the check reuses the clippy build's
       # dependency artifacts.
       - id: cargo-check-device-tests
+        priority: 23
         name: cargo check device tests, GPU features on (engine/, no GPU)
         entry: scripts/dev/native_cargo.sh cargo check --workspace --tests --locked --features frame_engine/gpu-tests,gpu_nn/kernels,yolors/kernels,faces_rs/kernels,ppocr_rs/kernels,vit_rs/kernels,gpu_track/gpu-tests,gpu_video/gpu-tests
         language: system
@@ -524,6 +628,7 @@ repos:
         files: ^engine/
         exclude: ^engine/video_engine/
       - id: cargo-deny
+        priority: 100
         name: cargo deny licenses, bans, sources (engine/)
         entry: scripts/dev/native_cargo.sh cargo deny check licenses bans sources
         language: system
@@ -535,6 +640,7 @@ repos:
       # It also sees dev-dependencies, which Cargo's own lint does not. The three crates it cannot see (generated
       # code, a feature pin) are listed with reasons under [workspace.metadata.cargo-shear] in engine/Cargo.toml.
       - id: cargo-shear
+        priority: 100
         name: cargo shear, unused dependencies and unlinked files (engine/)
         entry: scripts/dev/native_cargo.sh cargo shear --deny-warnings --locked
         language: system
@@ -548,6 +654,7 @@ repos:
       # no GPU, CUDA toolkit, nightly or Docker. The byte-for-byte cubin rebuild (`--rebuild`) needs the pinned
       # ptxas and NVRTC and runs in the builder image (docker/kernel-builder/run.sh).
       - id: engine-kernels
+        priority: 24
         name: cargo xtask kernels check (engine/, no GPU)
         entry: scripts/dev/native_cargo.sh cargo xtask kernels check
         language: system
@@ -555,6 +662,7 @@ repos:
         files: ^engine/(kernels/|xtask/|crates/(gpu_nn|gpu_kernels_ptx_[a-z0-9]+|frame_engine_cubins|frame_engine/kernels)/|Cargo\.(toml|lock)$)
       # The RustSec database is fetched from the network, so this one waits for the push.
       - id: cargo-deny-advisories
+        priority: 100
         name: cargo deny advisories (engine/, needs network)
         entry: scripts/dev/native_cargo.sh cargo deny check advisories
         language: system
@@ -569,6 +677,7 @@ repos:
       # pip-audit comes from the hook's own environment; it asks pip for the wheels the pins resolve to, so the
       # interpreter is pinned to the one the images use.
       - id: advisories-pip
+        priority: 100
         name: pip-audit of the pinned requirements (needs network)
         entry: scripts/dev/audit_advisories.sh pip
         language: python
@@ -578,6 +687,7 @@ repos:
         stages: [pre-push]
         files: ^(requirements/requirements[^/]*\.txt|docker/(library-render|trainer)/requirements\.txt|scripts/curation/bakeoff/requirements\.txt|frontend/e2e/requirements\.txt|scripts/release/pip-audit-allowlist\.txt|scripts/dev/audit_advisories\.sh)$
       - id: advisories-npm
+        priority: 100
         name: npm audit of the lock files, high and above (needs network)
         entry: scripts/dev/audit_advisories.sh npm
         language: system
@@ -589,6 +699,7 @@ repos:
       # rendered objects (Kubernetes schemas and the KEDA CRDs). A missing tool fails the hook. The schemas
       # come from the network the first time and are cached in .claude/tmp/kubeconform-cache.
       - id: helm-chart
+        priority: 100
         name: Helm chart lints, renders and passes kubeconform
         entry: scripts/deploy/validate_helm_chart.sh
         language: system
@@ -599,6 +710,7 @@ repos:
       # The cloud box's cloud-init document is generated from deploy/cloud/*.sh and the licence table; a
       # stale copy fails here and in tests/deploy/test_cloud_init.py.
       - id: cloud-init-render
+        priority: 100
         name: Cloud-init user data is current with deploy/cloud
         entry: bash -c 'py=python3; [ -x .venv/bin/python ] && py=.venv/bin/python; exec "$py" scripts/release/render_cloud_init.py --check'
         language: system
@@ -608,6 +720,7 @@ repos:
       # Packer templates of the marketplace images (deploy/cloud/*/*.pkr.hcl): `packer fmt -check` and
       # `packer validate -syntax-only`. A missing packer fails the hook.
       - id: packer-templates
+        priority: 100
         name: Packer templates are formatted and valid
         entry: scripts/deploy/validate_packer_templates.sh
         language: system
@@ -615,6 +728,7 @@ repos:
         files: ^(deploy/cloud/.*\.pkr\.hcl|scripts/deploy/validate_packer_templates\.sh)$
 
       - id: check-naming-leaks
+        priority: 100
         name: Ban private-company and domain-vendor naming leaks (naming sweep)
         entry: python3 scripts/codegen/check_naming_leaks.py
         language: system
@@ -628,6 +742,7 @@ repos:
         # scripts/codegen/naming_leak_allowlist.txt.
 
       - id: region-status-ts-drift
+        priority: 100
         name: RegionStatus TypeScript contract is in sync
         entry: python3 scripts/codegen/export_region_status_to_ts.py --check
         language: system
@@ -638,6 +753,7 @@ repos:
       # with a scrubbed env; it only fires when Python source or its own
       # outputs change. Regenerate with `make contracts`.
       - id: api-contracts-drift
+        priority: 100
         name: Item wire / class-source / curation and core OpenAPI contracts are in sync
         # Imports the app (src.main), so it needs the project's dependencies: prefer the
         # venv the repo tells you to use, and fall back to python3 where CI has them installed.
@@ -649,6 +765,7 @@ repos:
       # The Rust duplicate hash (engine/crates/op_media) is held to the Python `imohash` package by
       # goldens; the generator imports the package, so it runs under the project venv when one exists.
       - id: imohash-goldens-drift
+        priority: 100
         name: imohash goldens for the Rust port are in sync with the Python package
         entry: bash -c 'py=python3; [ -x .venv/bin/python ] && py=.venv/bin/python; exec "$py" scripts/codegen/imohash_goldens.py --check'
         language: system
@@ -657,6 +774,7 @@ repos:
 
       # The linear-light rendition goldens (engine/crates/frame_engine) are held to the float64 reference.
       - id: frame-engine-pixel-goldens-drift
+        priority: 100
         name: linear-light rendition goldens are in sync with their float64 reference
         entry: bash -c 'py=python3; [ -x .venv/bin/python ] && py=.venv/bin/python; exec "$py" scripts/codegen/frame_engine_pixel_goldens.py --check'
         language: system
@@ -667,6 +785,7 @@ repos:
       # integers over run R5's definitions; the generator imports numpy and R5's module, so it runs
       # under the project venv when one exists.
       - id: signals-goldens-drift
+        priority: 100
         name: signals goldens for the engine's quality sums are in sync with numpy
         entry: bash -c 'py=python3; [ -x .venv/bin/python ] && py=.venv/bin/python; exec "$py" scripts/codegen/frame_engine_signals_goldens.py --check'
         language: system
@@ -677,6 +796,7 @@ repos:
       # of src/domain/colours.py: names, prototypes, the 64-level table and the counts of seeded
       # pictures; the generator imports numpy and the domain module, so it runs under the venv.
       - id: colour-goldens-drift
+        priority: 100
         name: colour goldens for the engine's colour counts are in sync with the palette
         entry: bash -c 'py=python3; [ -x .venv/bin/python ] && py=.venv/bin/python; exec "$py" scripts/codegen/frame_engine_colour_goldens.py --check'
         language: system
@@ -687,6 +807,7 @@ repos:
       # apply_location_policy by cases; the generator imports the domain package (pydantic), so it
       # runs under the project venv when one exists.
       - id: capture-cases-drift
+        priority: 100
         name: capture cases for the Rust mapping are in sync with the Python functions
         entry: bash -c 'py=python3; [ -x .venv/bin/python ] && py=.venv/bin/python; exec "$py" scripts/codegen/capture_cases.py --check'
         language: system
@@ -696,6 +817,7 @@ repos:
       # The key rule of derived files (box id, crop variant, thumbnail table, store key): the Rust
       # engine and op_storage are held to the Python functions by cases.
       - id: derived-key-cases-drift
+        priority: 100
         name: derived-file key cases are in sync with the Python key rule
         entry: bash -c 'py=python3; [ -x .venv/bin/python ] && py=.venv/bin/python; exec "$py" scripts/codegen/derived_key_cases.py --check'
         language: system
@@ -705,6 +827,7 @@ repos:
       # The plan texts the Python client writes, for op_engine_client's plan builder: runs the
       # real ingest and reprocess plan builders, so it needs the venv's dependencies.
       - id: frame-engine-plan-build-cases-drift
+        priority: 100
         name: op_engine_client plan-build cases are in sync
         entry: bash -c 'py=python3; [ -x .venv/bin/python ] && py=.venv/bin/python; exec "$py" scripts/codegen/frame_engine_plan_build_cases.py --check'
         language: system
@@ -715,6 +838,7 @@ repos:
       # (engine/crates/op_config, module retired). It imports src.config, so it runs under the project
       # interpreter like the hook above; a bare python3 lacks pydantic_settings.
       - id: retired-env-contract-drift
+        priority: 100
         name: Retired environment variable contract is in sync
         entry: bash -c 'py=python3; [ -x .venv/bin/python ] && py=.venv/bin/python; exec "$py" scripts/codegen/retired_env_contract.py --check'
         language: system
@@ -724,6 +848,7 @@ repos:
       # The box-detector architectures the engine serves (engine/crates/yolors, tests/served_architectures.rs).
       # The source module is stdlib only, so a bare python3 is enough.
       - id: yolo-architectures-contract-drift
+        priority: 100
         name: YOLO architectures contract is in sync
         entry: python3 scripts/codegen/yolo_architectures_contract.py --check
         language: system
@@ -733,6 +858,7 @@ repos:
       # The env catalog (src/config/env_catalog.toml) renders the environment reference page and the
       # installer's list of computed keys. Stdlib only, so a bare python3 is enough.
       - id: env-catalog
+        priority: 100
         name: Env catalog outputs are in sync
         entry: python3 scripts/codegen/env_reference.py --check
         language: system
@@ -742,6 +868,7 @@ repos:
       # The routes the Rust front serves itself, read by the docs check and the frontend's endpoint
       # catalog. Stdlib only, so a bare python3 is enough.
       - id: front-routes-contract-drift
+        priority: 100
         name: Front routes contract is in sync
         entry: python3 scripts/codegen/front_routes_contract.py --check
         language: system
@@ -749,6 +876,7 @@ repos:
         files: ^(contracts/json/front_routes\.json|engine/crates/op_api/src/health\.rs|engine/crates/op_ingest/src/upload/mod\.rs|scripts/codegen/(front_routes_contract|_case_file)\.py)$
 
       - id: cors-cases-drift
+        priority: 100
         name: CORS cases for the Rust front are in sync with Starlette's CORSMiddleware
         entry: bash -c 'py=python3; [ -x .venv/bin/python ] && py=.venv/bin/python; exec "$py" scripts/codegen/cors_cases.py --check'
         language: system
@@ -756,6 +884,7 @@ repos:
         files: ^(contracts/json/cors_cases\.json|scripts/codegen/cors_cases\.py|src/core/cors\.py|requirements/requirements(-test)?\.txt)$
 
       - id: csrf-cases-drift
+        priority: 100
         name: Cross-site request cases for the Rust front are in sync with src/core/csrf.py
         entry: bash -c 'py=python3; [ -x .venv/bin/python ] && py=.venv/bin/python; exec "$py" scripts/codegen/csrf_cases.py --check'
         language: system
@@ -763,6 +892,7 @@ repos:
         files: ^(contracts/json/csrf_cases\.json|scripts/codegen/csrf_cases\.py|src/core/csrf\.py)$
 
       - id: video-choice-fixture-drift
+        priority: 100
         name: The frontend video choice fixture is in sync with build_video_view
         entry: bash -c 'py=python3; [ -x .venv/bin/python ] && py=.venv/bin/python; exec "$py" scripts/codegen/video_choice_fixture.py --check'
         language: system
@@ -770,6 +900,7 @@ repos:
         files: ^(frontend/src/lib/test/fixtures/processingVideoServed\.json|scripts/codegen/video_choice_fixture\.py|src/(domain/(video_choice|stage_choice|processing_words)|services/curation/(processing_view_video|stage_rows))\.py)$
 
       - id: model-manifest-drift
+        priority: 100
         name: The model.json schema is in sync with export/weights/common.py
         entry: bash -c 'py=python3; [ -x .venv/bin/python ] && py=.venv/bin/python; exec "$py" scripts/codegen/model_manifest_contract.py --check'
         language: system
@@ -777,6 +908,7 @@ repos:
         files: ^(contracts/json/model_manifest_v1\.json|scripts/codegen/model_manifest_contract\.py|export/weights/common\.py)$
 
       - id: precision-accuracy-drift
+        priority: 100
         name: The precision accuracy evidence is rendered from its committed measurements
         entry: bash -c 'py=python3; [ -x .venv/bin/python ] && py=.venv/bin/python; exec "$py" scripts/codegen/precision_accuracy_contract.py --check'
         language: system
@@ -791,6 +923,7 @@ repos:
   - repo: local
     hooks:
       - id: ktlint-android
+        priority: 100
         name: ktlint (Android app)
         entry: nice -n 19 phone/android/gradlew -p phone/android --max-workers=4 --console=plain ktlintCheck
         language: system
@@ -803,6 +936,7 @@ repos:
     rev: v4.5.0
     hooks:
       - id: conventional-pre-commit
+        priority: 100
         stages: [commit-msg]
         args: [feat, fix, docs, style, refactor, perf, test, build, ci, chore, revert, security]
 
@@ -811,12 +945,14 @@ repos:
   - repo: local
     hooks:
       - id: swiftlint
+        priority: 100
         name: swiftlint (iPhone app)
         entry: swiftlint lint --strict --config phone/ios/.swiftlint.yml
         language: system
         files: ^phone/ios/.*\.swift$
         stages: [manual]
       - id: swift-format
+        priority: 100
         name: swift-format lint (iPhone app)
         entry: swift-format lint --strict --configuration phone/ios/.swift-format
         language: system
@@ -826,6 +962,7 @@ repos:
       # settings in phone/ios/.periphery.yml). It needs the index store of a build, so it runs on the Mac build
       # host as a step of test.sh (`--dead-code-only` runs just that step), one Mac run at a time.
       - id: periphery
+        priority: 100
         name: periphery, unused code (iPhone app, Mac build host)
         entry: tools/mac_build.sh periphery phone/ios/scripts/test.sh --dead-code-only
         language: system

@@ -177,6 +177,72 @@ def test_every_commit_stage_hook_also_runs_on_a_merge_commit() -> None:
     assert not missing, f'run at commit but not at a merge commit: {missing}'
 
 
+# prek runs the hooks of one `priority` side by side (https://prek.j178.dev/reference/configuration/#priority).
+FIXERS = (
+    'trailing-whitespace',
+    'end-of-file-fixer',
+    'mixed-line-ending',
+    'ruff-check',
+    'ruff-format',
+    'clang-format',
+    'taplo-format',
+    'shfmt',
+)
+CARGO_BUILDS = (
+    'cargo-clippy',
+    'cargo-doc',
+    'cargo-test',
+    'cargo-check-device-tests',
+    'engine-kernels',
+)
+
+
+def _priority(hook_id: str) -> int:
+    return int(HOOKS[hook_id]['priority'])
+
+
+def test_every_hook_has_a_priority() -> None:
+    missing = sorted(hook_id for hook_id, hook in HOOKS.items() if 'priority' not in hook)
+    assert not missing, f'no priority, so prek does not know what they may run beside: {missing}'
+
+
+def test_a_hook_that_rewrites_files_finishes_before_the_checks_read_them() -> None:
+    late = sorted(hook_id for hook_id in FIXERS if _priority(hook_id) >= _priority('mypy'))
+    assert not late, f'rewrites files while the checks run: {late}'
+    everything = ['trailing-whitespace', 'end-of-file-fixer', 'mixed-line-ending']
+    assert len({_priority(h) for h in everything}) == len(everything), (
+        'two fixers of every file at once'
+    )
+    assert (
+        max(_priority(h) for h in everything) < _priority('ruff-check') < _priority('ruff-format')
+    )
+
+
+def test_cargo_builds_take_turns() -> None:
+    assert len({_priority(h) for h in CARGO_BUILDS}) == len(CARGO_BUILDS), (
+        'two cargo hooks would wait on one target folder lock'
+    )
+
+
+def test_svelte_kit_sync_runs_once_before_the_hooks_that_read_its_output() -> None:
+    sync = HOOKS['frontend-svelte-sync']
+    for hook_id in ('frontend-knip', 'frontend-knip-production', 'frontend-svelte-check'):
+        assert 'svelte-kit sync' not in HOOKS[hook_id]['entry'], f'{hook_id} syncs beside readers'
+        assert _priority('frontend-svelte-sync') < _priority(hook_id)
+        assert _stages(HOOKS[hook_id]) <= _stages(sync), f'no sync at a stage of {hook_id}'
+        for path in ('frontend/src/a.ts', 'frontend/static/a.svg', 'frontend/package.json'):
+            if re.search(HOOKS[hook_id]['files'], path):
+                assert re.search(sync['files'], path), f'{path} runs {hook_id} without a sync'
+
+
+def test_pre_commit_hooks_runs_its_pinned_code_and_not_prek_s_copy() -> None:
+    """prek swaps these hooks for its own Rust versions unless the hook names a language, and they differ
+    (its check-json refuses the NaN that the pinned checker accepts)."""
+    (repo,) = [r for r in CONFIG['repos'] if r['repo'].endswith('/pre-commit-hooks')]
+    swapped = sorted(h['id'] for h in repo['hooks'] if h.get('language') != 'python')
+    assert not swapped, f'prek would run its own version of: {swapped}'
+
+
 LANE_CHECK = REPO_ROOT / 'scripts' / 'dev' / 'lane_check.sh'
 
 
