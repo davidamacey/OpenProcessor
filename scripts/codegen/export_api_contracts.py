@@ -43,6 +43,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import gc
 import json
 import re
 import sys
@@ -693,6 +694,9 @@ def main(argv: list[str] | None = None) -> int:
             child_argv += ['--only', name]
         result: int = _contract_runtime.reexec(Path(__file__).resolve(), child_argv)
         return result
+    # This process imports the app, renders and exits. Cycle collection over the app's objects
+    # (https://docs.python.org/3/library/gc.html#gc.disable) took about a sixth of the run.
+    gc.disable()
     return run(args.out_dir, check_only=args.check, only=args.only)
 
 
