@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import argparse
 import ast
+import functools
 import json
 import re
 import subprocess
@@ -27,6 +28,7 @@ from typing import cast
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import _ast_scan
 import _baseline
 
 
@@ -112,27 +114,36 @@ def _is_broad_suppress(node: ast.AST) -> bool:
     return name == 'suppress' and any(isinstance(a, ast.Name) and a.id in _BROAD for a in node.args)
 
 
+def _suppresses(root: Path, rel: str) -> int:
+    """The broad ``suppress`` items of one file; raises ``RuntimeError`` when it cannot be parsed."""
+    path = root / rel
+    source = path.read_text(encoding='utf-8')
+    try:
+        tree = ast.parse(source, filename=str(path))
+    except SyntaxError as exc:
+        msg = f'could not parse {rel}: {exc.msg}'
+        raise RuntimeError(msg) from exc
+    if not _ast_scan.may_name(source, ('suppress',)):
+        return 0
+    return sum(
+        _is_broad_suppress(item.context_expr)
+        for node in ast.walk(tree)
+        if isinstance(node, (ast.With, ast.AsyncWith))
+        for item in node.items
+    )
+
+
 def suppress_counts(root: Path) -> dict[str, int]:
     """Per file, the ``with suppress(Exception)`` items: a swallowed outage with no handler to flag."""
-    counts: dict[str, int] = {}
-    for target in TARGETS:
-        for path in sorted((root / target).rglob('*.py')) if (root / target).is_dir() else ():
-            if _SKIPPED_DIRS.intersection(path.relative_to(root).parts):
-                continue
-            try:
-                tree = ast.parse(path.read_text(encoding='utf-8'), filename=str(path))
-            except SyntaxError as exc:
-                msg = f'could not parse {path.relative_to(root).as_posix()}: {exc.msg}'
-                raise RuntimeError(msg) from exc
-            n = sum(
-                _is_broad_suppress(item.context_expr)
-                for node in ast.walk(tree)
-                if isinstance(node, (ast.With, ast.AsyncWith))
-                for item in node.items
-            )
-            if n:
-                counts[path.relative_to(root).as_posix()] = n
-    return counts
+    rels = [
+        path.relative_to(root).as_posix()
+        for target in TARGETS
+        if (root / target).is_dir()
+        for path in sorted((root / target).rglob('*.py'))
+        if not _SKIPPED_DIRS.intersection(path.relative_to(root).parts)
+    ]
+    counts = _ast_scan.map_files(functools.partial(_suppresses, root), rels)
+    return {rel: n for rel, n in zip(rels, counts, strict=True) if n}
 
 
 def broad_except_counts(root: Path) -> dict[str, int]:

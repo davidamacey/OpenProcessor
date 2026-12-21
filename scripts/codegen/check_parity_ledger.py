@@ -48,7 +48,15 @@ import sys
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
+
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import _ast_scan
 
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -229,14 +237,61 @@ def history_deleted_ids(root: Path, since: str | None) -> list[str]:
     return [test_id for test_id in removed if not defined(root, test_id)]
 
 
+@dataclass(frozen=True)
+class Known:
+    """What one test file holds, parsed once on the worker pool: its test ids (None when it cannot be
+    parsed) and the markers of the ids a ``python:`` row asks for."""
+
+    ids: set[tuple[str, str]] | None
+    markers: dict[str, list[str]]
+
+
+def _test_key(rest: str) -> tuple[str, str]:
+    *owners, function = rest.split('::')
+    return '::'.join(owners), function
+
+
+def _facts(root: Path, item: tuple[str, tuple[str, ...]]) -> Known | None:
+    path, wanted = item
+    file = root / path
+    if not file.is_file():
+        return None
+    source = file.read_text(encoding='utf-8')
+    try:
+        ids = test_ids_in(source, path)
+    except SyntaxError:
+        return Known(None, {})
+    markers = {
+        test_id: python_target_markers(source, path, test_id)
+        for test_id in wanted
+        if _test_key(test_id.partition('::')[2]) in ids
+    }
+    return Known(ids, markers)
+
+
+def known_tests(root: Path, rows: list[Row]) -> dict[str, Known]:
+    """:class:`Known` of every file the rows name (a ledger of thousands of rows names about a thousand)."""
+    wanted: dict[str, set[str]] = {}
+    for row in rows:
+        wanted.setdefault(row.test_id.partition('::')[0], set())
+        form, _, body = row.replacement.partition(':')
+        body = body.strip()
+        if form == 'python' and '::' in body:
+            wanted.setdefault(body.partition('::')[0], set()).add(body)
+    items = [(path, tuple(sorted(ids))) for path, ids in sorted(wanted.items())]
+    facts = _ast_scan.map_files(functools.partial(_facts, root), items)
+    return {path: found for (path, _), found in zip(items, facts, strict=True) if found is not None}
+
+
 def read_rows(root: Path) -> tuple[list[Row], list[str]]:
     rows: list[Row] = []
     problems: list[str] = []
     for ledger in sorted((root / LEDGER_DIR).glob('*.tsv')):
+        name = ledger.relative_to(root).as_posix()
         for number, raw in enumerate(ledger.read_text(encoding='utf-8').splitlines(), start=1):
             if not raw.strip() or raw.startswith('#'):
                 continue
-            where = f'{ledger.relative_to(root).as_posix()}:{number}'
+            where = f'{name}:{number}'
             test_id, tab, replacement = raw.partition('\t')
             if not tab or not test_id.strip() or not replacement.strip():
                 problems.append(f'{where}: want "<test id><TAB><replacement>"')
@@ -245,14 +300,18 @@ def read_rows(root: Path) -> tuple[list[Row], list[str]]:
     return rows, problems
 
 
-def defined(root: Path, test_id: str) -> bool:
+def defined(root: Path, test_id: str, known: Mapping[str, Known] | None = None) -> bool:
     path, _, rest = test_id.partition('::')
-    file = root / path
-    if not file.is_file() or not rest:
+    if not rest:
         return False
-    *owners, function = rest.split('::')
+    if known is not None and path in known:
+        ids = known[path].ids
+        return ids is not None and _test_key(rest) in ids
+    file = root / path
+    if not file.is_file():
+        return False
     try:
-        return ('::'.join(owners), function) in test_ids_in(file.read_text(encoding='utf-8'), path)
+        return _test_key(rest) in test_ids_in(file.read_text(encoding='utf-8'), path)
     except SyntaxError:
         return False
 
@@ -326,11 +385,15 @@ def check_rust(root: Path, row: Row, body: str, view: TierView) -> str | None:
 
 
 def check_python(root: Path, row: Row, body: str, view: TierView) -> str | None:
-    if not defined(root, body):
+    if not defined(root, body, view.known):
         return f'{row.where}: no Python test {body} in the tree (want <path>::<name>)'
     if view.available:
         path = body.partition('::')[0]
-        view.python_marks[body] = (row.where, python_target_markers(view.text(path), path, body))
+        found = view.known.get(path)
+        marks = found.markers.get(body) if found else None
+        if marks is None:
+            marks = python_target_markers(view.text(path), path, body)
+        view.python_marks[body] = (row.where, marks)
     return None
 
 
@@ -346,6 +409,7 @@ class TierView:
         self._features: tuple[Any, set[tuple[str, str]]] | None = None
         self._texts: dict[str, str] = {}
         self.python_marks: dict[str, tuple[str, list[str]]] = {}
+        self.known: dict[str, Known] = {}
 
     def text(self, rel: str) -> str:
         if rel not in self._texts:
@@ -511,12 +575,13 @@ def check_diff(root: Path, row: Row, body: str) -> str | None:
 def ledger_problems(root: Path) -> tuple[list[Row], list[str]]:
     rows, problems = read_rows(root)
     view = TierView(root)
+    view.known = known_tests(root, rows)
     seen: dict[str, str] = {}
     for row in rows:
         if row.test_id in seen:
             problems.append(f'{row.where}: {row.test_id} already has a row at {seen[row.test_id]}')
         seen[row.test_id] = row.where
-        if defined(root, row.test_id):
+        if defined(root, row.test_id, view.known):
             problems.append(f'{row.where}: {row.test_id} still exists, so it needs no row')
         replacement_problem = check_replacement(root, row, view)
         if replacement_problem:

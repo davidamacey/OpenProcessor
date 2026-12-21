@@ -153,12 +153,13 @@ def scan(repo_root: Path, files: list[str] | None = None) -> tuple[dict[str, int
     """Return ``({"path (rule)": sites}, unreadable files)`` over the product scope."""
     found: dict[str, int] = {}
     broken: list[str] = []
-    for rel in files if files is not None else _ast_scan.tracked_files(repo_root):
-        if not in_product_scope(rel):
-            continue
-        try:
-            counts = count_rules((repo_root / rel).read_text(encoding='utf-8'), rel)
-        except (SyntaxError, UnicodeDecodeError, OSError):
+    rels = [
+        rel
+        for rel in (files if files is not None else _ast_scan.tracked_files(repo_root))
+        if in_product_scope(rel)
+    ]
+    for rel, counts in _ast_scan.scan_sources(repo_root, rels, count_rules):
+        if counts is None:
             broken.append(rel)
             continue
         for rule, n in counts.items():

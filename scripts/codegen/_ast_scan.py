@@ -1,14 +1,68 @@
-"""Shared helpers of the guards that read tracked Python files with ``ast`` (see ``_baseline.py``)."""
+"""Shared helpers of the guards that read tracked Python files with ``ast`` (see ``_baseline.py``).
+
+Parsing is what those guards spend their time on, so :func:`map_files` spreads it over a few worker
+processes (https://docs.python.org/3/library/concurrent.futures.html#processpoolexecutor). The bound is
+low on purpose: the hooks themselves run side by side (``priority`` in ``.pre-commit-config.yaml``).
+"""
 
 from __future__ import annotations
 
 import ast
+import functools
+import os
 import subprocess
+import unicodedata
+from concurrent.futures import ProcessPoolExecutor
 from typing import TYPE_CHECKING
 
 
 if TYPE_CHECKING:
+    from collections.abc import Callable, Iterable, Sequence
     from pathlib import Path
+
+
+MAX_WORKERS = 8
+#: Below this many items starting the workers costs more than it saves.
+MIN_PARALLEL = 64
+
+
+def map_files[Item, Result](func: Callable[[Item], Result], items: Sequence[Item]) -> list[Result]:
+    """``[func(item) for item in items]``, in order, on up to :data:`MAX_WORKERS` processes.
+
+    ``func`` is a module-level function (or a ``functools.partial`` of one); an exception it raises is
+    raised here."""
+    workers = min(MAX_WORKERS, os.cpu_count() or 1)
+    if workers <= 1 or len(items) < MIN_PARALLEL:
+        return [func(item) for item in items]
+    with ProcessPoolExecutor(max_workers=workers) as pool:
+        return list(pool.map(func, items, chunksize=max(1, len(items) // (workers * 8))))
+
+
+def _read_one[Result](
+    repo_root: Path, func: Callable[[str, str], Result], rel: str
+) -> Result | None:
+    try:
+        return func((repo_root / rel).read_text(encoding='utf-8'), rel)
+    except (SyntaxError, UnicodeDecodeError, OSError):
+        return None
+
+
+def scan_sources[Result](
+    repo_root: Path, rels: Sequence[str], func: Callable[[str, str], Result]
+) -> list[tuple[str, Result | None]]:
+    """``(rel, func(source, rel))`` for every file; ``None`` for one that cannot be read or parsed."""
+    return list(
+        zip(rels, map_files(functools.partial(_read_one, repo_root, func), rels), strict=True)
+    )
+
+
+def may_name(source: str, names: Iterable[str]) -> bool:
+    """``False`` only when no identifier of the module can be one of ``names``, so a walk for them can be
+    skipped. The parser NFKC-normalises identifiers (https://docs.python.org/3/reference/lexical_analysis.html#identifiers),
+    so a non-ASCII source is normalised the same way before the text search."""
+    if not source.isascii():
+        source = unicodedata.normalize('NFKC', source)
+    return any(name in source for name in names)
 
 
 def tracked_files(repo_root: Path) -> list[str]:

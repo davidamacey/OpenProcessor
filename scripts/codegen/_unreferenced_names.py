@@ -26,13 +26,15 @@ from the registry).
 from __future__ import annotations
 
 import ast
+import functools
 import re
+import sys
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING
+from pathlib import Path
 
 
-if TYPE_CHECKING:
-    from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import _ast_scan
 
 
 WHITELIST_NAME = 'vulture_whitelist.py'
@@ -219,30 +221,38 @@ def _whitelisted(modules: list[_Module]) -> set[str]:
     }
 
 
+def _scan_file(root: Path, rel: str) -> _Module | None:
+    return _scan(rel, (root / rel).read_text(encoding='utf-8'))
+
+
 def unreferenced(root: Path, targets: tuple[str, ...], excluded: str) -> dict[str, int]:
     """``path::unreferenced name`` -> 1 for every top-level name nothing refers to."""
+    rels = [
+        rel
+        for target in targets
+        for file in sorted((root / target).rglob('*.py'))
+        if not (rel := file.relative_to(root).as_posix()).startswith(excluded)
+    ]
     modules: list[_Module] = []
-    for target in targets:
-        for file in sorted((root / target).rglob('*.py')):
-            rel = file.relative_to(root).as_posix()
-            if rel.startswith(excluded):
-                continue
-            scanned = _scan(rel, file.read_text(encoding='utf-8'))
-            if scanned is not None:
-                if rel.startswith(SKIPPED_DIRS):
-                    scanned.defs = {}
-                modules.append(scanned)
+    for scanned in _ast_scan.map_files(functools.partial(_scan_file, root), rels):
+        if scanned is not None:
+            if scanned.path.startswith(SKIPPED_DIRS):
+                scanned.defs = {}
+            modules.append(scanned)
     reviewed = _whitelisted(modules)
     index = _Index(modules)
     found: dict[str, int] = {}
     for owner in modules:
         if owner.path.endswith(WHITELIST_NAME):
             continue
+        loaded: dict[str, list[int]] = {}
+        for load, line in owner.loads:
+            loaded.setdefault(load, []).append(line)
         for name, (start, end) in owner.defs.items():
             stem = owner.dotted.rpartition('.')[2]
             if name in reviewed or f'{stem}.{name}' in reviewed or name in index.words:
                 continue
-            if any(n == name and not start <= line <= end for n, line in owner.loads):
+            if any(not start <= line <= end for line in loaded.get(name, ())):
                 continue
             if index.referenced(name, owner):
                 continue

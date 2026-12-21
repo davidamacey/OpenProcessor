@@ -27,11 +27,16 @@ from __future__ import annotations
 
 import argparse
 import fnmatch
+import functools
 import re
 import subprocess
 import sys
 from collections import defaultdict
 from pathlib import Path
+
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import _ast_scan
 
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -50,13 +55,6 @@ MAX_BYTES = 3_000_000
 _TOKEN = re.compile(r'[\w.\-]+')
 
 
-def tracked_files(root: Path) -> list[str]:
-    out = subprocess.run(  # nosec B603 B607  fixed argv, git from PATH
-        ['git', 'ls-files', '-z'], cwd=root, capture_output=True, text=True, check=True
-    ).stdout
-    return [p for p in out.split('\0') if p]
-
-
 def is_candidate(rel: str) -> bool:
     return CANDIDATES.match(rel) is not None and not rel.startswith(KEPT_FOR_THE_PAPER)
 
@@ -69,7 +67,7 @@ def reference_key(rel: str) -> str:
 
 def _tokens(text: str) -> set[str]:
     found: set[str] = set()
-    for raw in _TOKEN.findall(text):
+    for raw in set(_TOKEN.findall(text)):
         token = raw.strip('.-')
         found.add(token)
         if '.' in token:
@@ -77,22 +75,27 @@ def _tokens(text: str) -> set[str]:
     return found
 
 
+def _names_in(root: Path, wanted: frozenset[str], rel: str) -> frozenset[str]:
+    """The wanted tokens one file writes."""
+    if NOT_A_REFERENCE.search(rel):
+        return frozenset()
+    path = root / rel
+    try:
+        if path.stat().st_size > MAX_BYTES:
+            return frozenset()
+        text = path.read_text(encoding='utf-8')
+    except (OSError, UnicodeDecodeError):
+        return frozenset()
+    return wanted & _tokens(text)
+
+
 def reached(root: Path, files: list[str]) -> set[str]:
     """Every candidate file that is reached from a root, by the names in the files that are reached."""
     keys = {rel: reference_key(rel) for rel in files if is_candidate(rel)}
-    wanted = set(keys.values())
+    named = _ast_scan.map_files(functools.partial(_names_in, root, frozenset(keys.values())), files)
     named_in: dict[str, set[str]] = defaultdict(set)
-    for rel in files:
-        if NOT_A_REFERENCE.search(rel):
-            continue
-        path = root / rel
-        try:
-            if path.stat().st_size > MAX_BYTES:
-                continue
-            text = path.read_text(encoding='utf-8')
-        except (OSError, UnicodeDecodeError):
-            continue
-        for token in _tokens(text) & wanted:
+    for rel, tokens in zip(files, named, strict=True):
+        for token in tokens:
             named_in[token].add(rel)
     alive = {rel for rel in files if not is_candidate(rel)}
     pending = dict(keys)
@@ -123,15 +126,16 @@ def load_allowlist(path: Path) -> list[tuple[str, str]]:
 
 
 def check(root: Path, allowlist: Path) -> list[str]:
-    files = tracked_files(root)
+    files = _ast_scan.tracked_files(root)
     alive = reached(root, files)
     unreached = sorted(rel for rel in files if is_candidate(rel) and rel not in alive)
+    missed = set(unreached)
     entries = load_allowlist(allowlist)
     errors: list[str] = []
     covered: set[str] = set()
     for glob, _reason in entries:
         matches = [rel for rel in files if fnmatch.fnmatchcase(rel, glob)]
-        hit = [rel for rel in matches if rel in unreached]
+        hit = [rel for rel in matches if rel in missed]
         if not matches:
             errors.append(f'{glob}: allow-list entry matches no tracked file (delete the line)')
         elif not hit:

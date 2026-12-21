@@ -20,18 +20,19 @@ Today's hits live in ``baselines/process_ids.txt`` (``path<TAB>hits<TAB>reason``
 from __future__ import annotations
 
 import ast
+import functools
 import hashlib
 import io
 import json
 import os
 import re
-import subprocess
 import sys
 import tokenize
 from pathlib import Path
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import _ast_scan
 import _baseline
 
 
@@ -71,11 +72,7 @@ NAME_PATTERN = re.compile(
 _TRAILING_SLASHES = re.compile(r'(?:^|\s)//\s?(.*)$')
 
 
-def tracked_files(repo_root: Path) -> list[str]:
-    out = subprocess.run(  # nosec B603 B607  fixed argv, git from PATH
-        ['git', 'ls-files', '-z'], cwd=repo_root, capture_output=True, text=True, check=True
-    ).stdout
-    return [p for p in out.split('\0') if p]
+tracked_files = _ast_scan.tracked_files
 
 
 def _is_dockerfile(rel: str) -> bool:
@@ -150,6 +147,24 @@ def _comment_texts_other(source: str, rel: str) -> list[str]:
     return texts
 
 
+def _extract(source: str, rel: str) -> list[str]:
+    python = rel.endswith('.py')
+    return _comment_texts_python(source, rel) if python else _comment_texts_other(source, rel)
+
+
+def _digest(source: str) -> str:
+    return hashlib.sha256(source.encode()).hexdigest()
+
+
+def _cache_entry(repo_root: Path, rel: str) -> list[object] | None:
+    """The cache entry of one file, or None: the sequential read then raises and reports it."""
+    try:
+        source = (repo_root / rel).read_text(encoding='utf-8')
+        return [_digest(source), _extract(source, rel)]
+    except (SyntaxError, tokenize.TokenError, UnicodeDecodeError, OSError):
+        return None
+
+
 class _TextCache:
     """Comments and docstrings per file, keyed by the file's content hash.
 
@@ -174,18 +189,31 @@ class _TextCache:
             self.files = {}
 
     def texts(self, rel: str, source: str) -> list[str]:
-        digest = hashlib.sha256(source.encode()).hexdigest()
+        digest = _digest(source)
         hit = self.files.get(rel)
         if hit is not None and hit[0] == digest and isinstance(hit[1], list):
             return [str(t) for t in hit[1]]
-        found = (
-            _comment_texts_python(source, rel)
-            if rel.endswith('.py')
-            else _comment_texts_other(source, rel)
-        )
+        found = _extract(source, rel)
         self.files[rel] = [digest, found]
         self.dirty = True
         return found
+
+    def prime(self, rels: list[str]) -> None:
+        """Extract the files with no current entry on the worker pool."""
+        stale = []
+        for rel in rels:
+            try:
+                source = (self.root / rel).read_text(encoding='utf-8')
+            except (UnicodeDecodeError, OSError):
+                continue
+            hit = self.files.get(rel)
+            if hit is None or hit[0] != _digest(source):
+                stale.append(rel)
+        entries = _ast_scan.map_files(functools.partial(_cache_entry, self.root), stale)
+        for rel, entry in zip(stale, entries, strict=True):
+            if entry is not None:
+                self.files[rel] = entry
+                self.dirty = True
 
     def save(self) -> None:
         if not self.dirty:
@@ -204,11 +232,20 @@ class _TextCache:
 _CACHES: dict[Path, _TextCache] = {}
 
 
-def comment_texts(repo_root: Path, rel: str) -> list[str]:
-    """The comments and docstrings of ``rel`` (cached by content; see :class:`_TextCache`)."""
+def _cache_of(repo_root: Path) -> _TextCache:
     cache = _CACHES.get(repo_root)
     if cache is None:
         cache = _CACHES[repo_root] = _TextCache(repo_root)
+    return cache
+
+
+def prime_text_cache(repo_root: Path, rels: list[str]) -> None:
+    _cache_of(repo_root).prime(rels)
+
+
+def comment_texts(repo_root: Path, rel: str) -> list[str]:
+    """The comments and docstrings of ``rel`` (cached by content; see :class:`_TextCache`)."""
+    cache = _cache_of(repo_root)
     return cache.texts(rel, (repo_root / rel).read_text(encoding='utf-8'))
 
 
@@ -235,7 +272,9 @@ def scan(repo_root: Path, files: list[str] | None = None) -> tuple[dict[str, int
     """Return ``({key: hits}, unreadable files)``."""
     found: dict[str, int] = {}
     broken: list[str] = []
-    for rel in files if files is not None else tracked_files(repo_root):
+    rels = files if files is not None else tracked_files(repo_root)
+    prime_text_cache(repo_root, [rel for rel in rels if in_content_scope(rel)])
+    for rel in rels:
         if rel.startswith(NAME_DIRS) and NAME_PATTERN.search(rel):
             found[f'{rel} (file name)'] = 1
         if not in_content_scope(rel):
