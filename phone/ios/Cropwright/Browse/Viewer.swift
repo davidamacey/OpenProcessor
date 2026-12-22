@@ -152,7 +152,7 @@ struct ViewerScreen: View {
         Task { await model.toggleFavourite() }
       } label: {
         Label(
-          favourite ? LocalizedStringKey("Remove from favourites") : LocalizedStringKey("Add to favourites"),
+          favourite ? LocalizedStringKey("Remove from favorites") : LocalizedStringKey("Add to favorites"),
           systemImage: favourite ? "heart.fill" : "heart")
       }
       .disabled(model.photo == nil)

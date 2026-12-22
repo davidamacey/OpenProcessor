@@ -43,7 +43,7 @@ final class BrowseUITests: CropwrightUITestCase {
     XCTAssertTrue(firstTile(app).waitForExistence(timeout: 20), "the album's photo")
     app.navigationBars.buttons.firstMatch.tap()
     app.buttons["albums.favourites"].tap()
-    XCTAssertTrue(element(app, "No favourites yet").waitForExistence(timeout: 15), "no favourites yet")
+    XCTAssertTrue(element(app, "No favorites yet").waitForExistence(timeout: 15), "no favorites yet")
   }
 
   func testViewerTogglesTheHeartShowsTheOriginalAndTheInfo() {
@@ -52,10 +52,10 @@ final class BrowseUITests: CropwrightUITestCase {
     firstTile(app).tap()
     let heart = app.buttons["viewer.favourite"]
     XCTAssertTrue(heart.waitForExistence(timeout: 15), "the viewer opens")
-    XCTAssertEqual(heart.label, "Add to favourites")
+    XCTAssertEqual(heart.label, "Add to favorites")
     heart.tap()
     let marked = expectation(
-      for: NSPredicate(format: "label == %@", "Remove from favourites"), evaluatedWith: heart)
+      for: NSPredicate(format: "label == %@", "Remove from favorites"), evaluatedWith: heart)
     wait(for: [marked], timeout: 15)
     let original = app.buttons["viewer.original"]
     XCTAssertTrue(original.waitForExistence(timeout: 15), "the original is offered")

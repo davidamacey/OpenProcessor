@@ -72,7 +72,7 @@ private struct InfoList: View {
         row("Size", ByteCountFormatter.string(fromByteCount: Int64(info.fileSizeBytes), countStyle: .file))
         row("Format", info.fileFormat)
         row("Dimensions", "\(info.width) × \(info.height)")
-        row("Colour", info.hdrLabel)
+        row("Color", info.hdrLabel)
         row("Panorama", info.panorama)
         row("Motion", info.motionNote)
       }

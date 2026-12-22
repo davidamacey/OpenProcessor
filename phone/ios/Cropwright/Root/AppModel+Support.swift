@@ -82,7 +82,7 @@ extension AppModel {
     case .Offline(let message): return message
     case .Refused(_, _, let message): return message
     case .Server(let status): return String(localized: "The server failed (\(status)). Try again.")
-    case .Cancelled: return String(localized: "Cancelled.")
+    case .Cancelled: return String(localized: "Canceled.")
     case .Gone: return String(localized: "This photo is no longer in this iPhone's copy of the library.")
     case .Failed(let message): return message
     }

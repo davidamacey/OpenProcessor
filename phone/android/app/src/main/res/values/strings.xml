@@ -18,15 +18,15 @@
     <string name="picture_unreadable">This picture could not be read.</string>
     <string name="photo_fallback_description">Photo</string>
     <string name="tile_open">Open photo</string>
-    <string name="favourite_badge">Favourite</string>
+    <string name="favourite_badge">Favorite</string>
     <string name="video_badge">Video</string>
 
     <string name="timeline_undated">Undated</string>
     <string name="timeline_empty_title">No photos in this library yet</string>
     <string name="timeline_empty_help">Back up this phone\'s photos, or add photos on your server, then check again.</string>
 
-    <string name="favourites_title">Favourites</string>
-    <string name="favourites_empty_title">No favourites yet</string>
+    <string name="favourites_title">Favorites</string>
+    <string name="favourites_empty_title">No favorites yet</string>
     <string name="favourites_empty_help">Open a photo and tap the heart to keep it here.</string>
 
     <string name="albums_empty_title">No albums yet</string>
@@ -42,8 +42,8 @@
     <string name="album_empty_help">Photos added to this album on your server appear here.</string>
 
     <string name="viewer_close">Close the viewer</string>
-    <string name="viewer_favourite_add">Add to favourites</string>
-    <string name="viewer_favourite_remove">Remove from favourites</string>
+    <string name="viewer_favourite_add">Add to favorites</string>
+    <string name="viewer_favourite_remove">Remove from favorites</string>
     <string name="viewer_info">Photo info</string>
     <string name="viewer_show_original">Show original</string>
     <string name="viewer_show_original_size">Show original (%1$s)</string>
@@ -89,7 +89,7 @@
     <string name="error_pairing_expired">The code ran out before this phone was approved. Show a new code on your computer and scan it.</string>
     <string name="error_no_sign_in">This server does not offer sign-in yet.</string>
     <string name="error_server_failed">The server failed (%1$d). Try again.</string>
-    <string name="cancelled">Cancelled.</string>
+    <string name="cancelled">Canceled.</string>
     <string name="error_photo_gone">This photo is no longer in your library.</string>
 
     <string name="connect_title">Connect</string>

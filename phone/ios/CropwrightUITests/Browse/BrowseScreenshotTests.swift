@@ -54,7 +54,7 @@ final class BrowseScreenshotTests: ScreenshotUITestCase {
       Shot(name: "favourites-empty", scenario: "full") { test, app in
         app.tabBars.buttons["Albums"].tap()
         app.buttons["albums.favourites"].tap()
-        return test.element(app, "No favourites yet")
+        return test.element(app, "No favorites yet")
       },
       Shot(name: "album-full", scenario: "full") { test, app in
         app.tabBars.buttons["Albums"].tap()

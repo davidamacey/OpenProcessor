@@ -21,7 +21,7 @@ struct AlbumsScreen: View {
         NavigationLink {
           FavouritesScreen()
         } label: {
-          Label("Favourites", systemImage: "heart")
+          Label("Favorites", systemImage: "heart")
         }
         .accessibilityIdentifier("albums.favourites")
       }
