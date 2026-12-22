@@ -290,7 +290,7 @@ def test_a_count_under_a_rule_equals_the_photos_the_filtered_list_keeps(
 
     async def listed() -> int:
         async with async_session_factory()() as session, project_tx(session, w.project):
-            scope = await query.library_scope(session, w.project, positions=False)
+            scope = await query.library_scope(session, w.project)
             built = query.build(scope, query.ListSpec(LibraryFilterSpec()))
             found = await reads.counts_under_rules(
                 session, w.project, [w.keys['beach']], built.where, built.params
@@ -480,7 +480,7 @@ def test_the_stored_matches_of_a_thing_come_best_first_inside_the_filter(
 
     async def best(limit: int) -> list[int]:
         async with async_session_factory()() as session, project_tx(session, w.project):
-            scope = await query.library_scope(session, w.project, positions=False)
+            scope = await query.library_scope(session, w.project)
             built = query.build(scope, query.ListSpec(LibraryFilterSpec()))
             return await reads.top_photos_of_meaning(
                 session, w.project, w.keys['beach'], limit, where=built.where, params=built.params

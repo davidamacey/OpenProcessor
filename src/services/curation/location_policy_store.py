@@ -26,6 +26,8 @@ if TYPE_CHECKING:
 
 POLICY_CACHE_TTL_S = 5.0
 _cache: TTLCache[uuid.UUID, tuple[str, int]] = TTLCache(maxsize=64, ttl=POLICY_CACHE_TTL_S)
+_FORGOTTEN = {'location_purged_policy': None, 'events_cut_policy': None}
+"""The machine settings that say what was done under the previous policy."""
 
 
 async def read_location_policy(*, fresh: bool = False) -> tuple[str, int]:
@@ -48,6 +50,7 @@ async def get_location_policy() -> str:
 async def write_location_policy(policy: str, *, expected_revision: int) -> tuple[str, int]:
     """Store ``policy`` when ``expected_revision`` is the settings revision (else
     :class:`~src.db.repos.config.RevisionConflictError`); returns the policy and its new revision.
+    The same transaction forgets what was purged and cut under the previous policy, so both are due again.
 
     Raises:
         RequestRejectedError: 409 ``place_rules_enabled`` for ``drop`` while an enabled exclusion
@@ -71,6 +74,9 @@ async def write_location_policy(policy: str, *, expected_revision: int) -> tuple
             project_id,
             expected_revision=expected_revision,
             changes={'location_policy': policy},
+        )
+        await settings_repo.merge_library_keys(
+            session, project_id, _FORGOTTEN, by='location policy'
         )
     _cache.pop(project_id, None)
     return row.location_policy, row.revision

@@ -149,7 +149,7 @@ async def list_meanings(
             return MeaningPage(items=[], groups=[], next_cursor=None)
         rows = await reads.list_meanings_page(session, project, asked, after, limit + 1)
         page = rows[:limit]
-        scope = await query.library_scope(session, project, positions=False)
+        scope = await query.library_scope(session, project)
         counts = await _counts(session, project, scope, page)
         covers = await _covers(session, project, scope, page)
     scored = [(r, cur.limits.get(r.name)) for r in page]
@@ -184,7 +184,7 @@ async def read_meaning(session: AsyncSession, project: uuid.UUID, meaning_id: st
         limits = cur.limits.get(row.name)
         if not cur.on or limits is None:
             raise not_found(meaning_id)
-        scope = await query.library_scope(session, project, positions=False)
+        scope = await query.library_scope(session, project)
         counts = await _counts(session, project, scope, [row])
         covers = await _covers(session, project, scope, [row])
     return _item(row, cur, limits, counts[row.entity_key], covers.get(row.entity_key))

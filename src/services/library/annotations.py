@@ -179,7 +179,6 @@ async def selection_scope(
     return await query.library_scope(
         session,
         project,
-        positions=False,
         class_names=[] if f is None else f.class_name or [],
         smart_albums=() if f is None or f.smart_album is None else (f.smart_album,),
         rules=() if f is None or f.rule is None else (filter_rule(f.rule),),

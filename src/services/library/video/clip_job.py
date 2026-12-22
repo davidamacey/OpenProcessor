@@ -315,7 +315,7 @@ async def _span_for(
     if source == 'trim':
         stored = await video_trim_reads.trim_of(session, project, video['photo_key'])
         return None if stored is None else (float(stored['start_s']), float(stored['end_s']))
-    scope = await query.library_scope(session, project, positions=False)
+    scope = await query.library_scope(session, project)
     found = await highlights.highlight_view(session, project, scope, video['photo_key'])
     return None if found is None else (found.start_s, found.end_s)
 

@@ -61,7 +61,12 @@ def _stub_store(monkeypatch: pytest.MonkeyPatch, *, place_rule: bool) -> list[st
     monkeypatch.setattr(store, 'bound_project_id', project_id)
     monkeypatch.setattr(store, 'lock_rules', lock)
     monkeypatch.setattr(store, 'place_rule_enabled', enabled)
+
+    async def merge(_s: object, _p: object, _keys: object, **_k: Any) -> None:
+        return None
+
     monkeypatch.setattr(store.settings_repo, 'put_settings', put)
+    monkeypatch.setattr(store.settings_repo, 'merge_library_keys', merge)
     return calls
 
 
@@ -170,8 +175,8 @@ def test_every_surface_reads_the_real_policy_while_a_place_rule_is_enabled(
 
     async def scopes() -> tuple[str | None, str | None]:
         async with async_session_factory()() as session, project_tx(session, world['project']):
-            bare = await query.library_scope(session, world['project'], positions=False)
-            listed = await query.library_scope(session, world['project'], positions=True)
+            bare = await query.library_scope(session, world['project'])
+            listed = await query.library_scope(session, world['project'])
         return bare.location_policy, listed.location_policy
 
     assert asyncio.run(scopes()) == ('store_coarse', 'store_coarse')

@@ -223,7 +223,7 @@ async def visible(
         RequestRejectedError: 400 ``plate_text_off``.
     """
     await plate_text_filter.require_reading_on(session, project)
-    scope = await query.library_scope(session, project, positions=False)
+    scope = await query.library_scope(session, project)
     return scope, query.build(scope, query.ListSpec(LibraryFilterSpec()))
 
 

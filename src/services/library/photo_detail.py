@@ -24,7 +24,7 @@ from src.domain.capture_metadata import CaptureLocation, CaptureMetadata, serial
 from src.domain.country_names import country_name
 from src.domain.derived_keys import cache_key
 from src.domain.fold_photo import CORRECTED_TIME_SOURCE
-from src.domain.location_policy import apply_location_policy
+from src.domain.location_policy import apply_location_policy, serves_places, serves_towns
 from src.domain.motion_photo import motion_note
 from src.domain.person_age import age_on
 from src.domain.phone_words import HDR_KIND_WORDS, HdrKind
@@ -140,12 +140,17 @@ def effective_capture(row: Mapping[str, Any], policy: str, parser: str | None) -
     )
 
 
-async def place_of(session: AsyncSession, photo_key: int) -> PlaceWire | None:
+async def place_of(session: AsyncSession, photo_key: int, policy: str) -> PlaceWire | None:
     """Where the photo was taken, level by level, from its ``photo_places`` row (``None`` when it has
     none). The country is named from the GeoNames country names; a first-level name needs the town
     (``geonames_id``), so a coarse place shows the code. A landmark within 100 m (``point_gers_id``, under the
     ``store`` policy only) is the ``point`` and puts "Near <name>" in front of the label; a point the
-    loaded data set no longer holds is not named."""
+    loaded data set no longer holds is not named.
+
+    ``policy`` is the project's location policy now: a stored row can be finer than it until the purge has run, so
+    a town and a landmark are served under ``store`` only and nothing under ``drop``."""
+    if not serves_places(policy):
+        return None
     row = await reads.place_row(session, photo_key)
     if row is None:
         return None
@@ -158,13 +163,13 @@ async def place_of(session: AsyncSession, photo_key: int) -> PlaceWire | None:
     )
     town = (
         None
-        if row['geonames_id'] is None or locality is None
+        if not serves_towns(policy) or row['geonames_id'] is None or locality is None
         else PlaceRef(key=f'locality:{row["geonames_id"]}', name=locality)
     )
     label = ', '.join(p.name for p in (town or first, country) if p is not None)
     landmark = (
         None
-        if row['point_gers_id'] is None or row['point_name'] is None
+        if not serves_towns(policy) or row['point_gers_id'] is None or row['point_name'] is None
         else PlaceRef(key=point_key(row['point_gers_id']), name=row['point_name'])
     )
     if landmark is not None:
@@ -362,7 +367,7 @@ async def read_photo_detail(
         width=base['width'],
         height=base['height'],
         capture=effective_capture(base, policy, parser),
-        place=await place_of(session, photo_key),
+        place=await place_of(session, photo_key, policy),
         objects=[
             ObjectCount(class_name=n, count=c)
             for n, c in await reads.object_counts(session, project, photo_key)

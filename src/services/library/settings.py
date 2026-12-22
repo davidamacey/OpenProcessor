@@ -40,6 +40,7 @@ from src.domain import people_words
 from src.domain.country_names import country_name
 from src.domain.graph_places import HOME, INFERRED, home_model
 from src.domain.library_day import local_day, local_hour, zone_names
+from src.domain.location_policy import serves_places, serves_towns
 from src.domain.place_keys import parse_place_key
 from src.domain.query_sentence_text import shipped_languages
 from src.domain.storage_tree import BUCKET_REFUSAL, TOKENS
@@ -122,6 +123,13 @@ class LibraryValues:
     home_model_cut: str | None = None
     """A machine key (never patched, never on the wire): the fingerprint of the home the events were last cut with
     (:mod:`src.services.library.graph.home_cut`)."""
+    location_purged_policy: str | None = None
+    """A machine key (never patched, never on the wire): the location policy the last whole location purge ran
+    under (:mod:`src.services.source_backfill.location_purge`); ``None`` since the policy was last written. A
+    value other than a tightened policy means a purge is still due (:func:`src.domain.location_policy.purge_due`)."""
+    events_cut_policy: str | None = None
+    """A machine key (never patched, never on the wire): the location policy the events and trips were last cut
+    under; ``None`` since the policy was last written."""
     revision: int = 0
 
 
@@ -334,14 +342,25 @@ async def home_inferred(
 ) -> HomeInferred | None:
     """The residence the graph inferred that is valid on the library's day, ``None`` when it found none. A home that
     comes from the ``home_place`` setting is not an inference and is never offered back to the person.
-    ``session`` is inside ``project_tx``."""
+    ``session`` is inside ``project_tx``. It is derived from positions, so it is named only as the location policy
+    allows: nothing under ``drop``, and no town but under ``store`` (the graph can be older than the policy)."""
+    policy = await repo.location_policy_in(session, project_id)
+    if not serves_places(policy):
+        return None
     stored = await graph_entities.frequent_places(session, project_id)
     inferred = [s.fact for s in stored if s.fact.kind == HOME and s.fact.source == INFERRED]
     centre = home_model(inferred, None, None).at(day_of(values, now))
     current = next((f for f in inferred if f.centre == centre), None)
     if current is None:
         return None
-    return HomeInferred(await place_ref(session, current.within), current.first_seen)
+    within = current.within
+    if (
+        within is not None
+        and not serves_towns(policy)
+        and parse_place_key(within).level == 'locality'
+    ):
+        within = None
+    return HomeInferred(await place_ref(session, within), current.first_seen)
 
 
 async def labeler_on_this_host(labeler: VlmLabeler) -> bool:

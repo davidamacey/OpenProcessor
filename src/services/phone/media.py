@@ -48,7 +48,7 @@ async def require_in_view(session: AsyncSession, project: uuid.UUID, image_id: s
     """
     found = await find_photo(session, project, image_id)
     async with project_tx(session, project):
-        scope = await query.library_scope(session, project, positions=False)
+        scope = await query.library_scope(session, project)
         visible = await view.phone_view_keys(session, scope, [found.photo_key])
     if found.photo_key not in visible:
         raise withheld()
