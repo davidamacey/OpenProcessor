@@ -80,7 +80,7 @@ final class BrowseScreenshotTests: ScreenshotUITestCase {
       },
       Shot(name: "viewer-failed", scenario: "offline", afterFill: true) { test, app in
         test.openViewer(app)
-        return test.element(app, "viewer.failure")
+        return test.element(app, "viewer.cover.failure")
       },
       Shot(name: "info-full", scenario: "full") { test, app in
         test.openViewer(app)

@@ -49,6 +49,23 @@ final class PageModel {
   private let hdr: HdrContext
   private var token = CancelToken()
 
+  /// One sentence of something that failed on this page; the identifier says what failed.
+  struct Failure: Identifiable {
+    let id: String
+    let sentence: String
+  }
+
+  /// What failed, each sentence once: a server that is away fails the cover, the picture and a download alike.
+  var failures: [Failure] {
+    var all: [Failure] = []
+    if let coverFailure { all.append(Failure(id: "viewer.cover.failure", sentence: coverFailure)) }
+    if case .failed(let sentence) = preview { all.append(Failure(id: "viewer.failure", sentence: sentence)) }
+    if case .failed(let sentence) = transfer { all.append(Failure(id: "viewer.transfer.failure", sentence: sentence)) }
+    return all.enumerated().filter { index, failure in
+      !all.prefix(index).contains { $0.sentence == failure.sentence }
+    }.map(\.element)
+  }
+
   init(viewer: ViewerModel, imageId: String) {
     self.viewer = viewer
     self.imageId = imageId
@@ -82,6 +99,15 @@ final class PageModel {
     } catch {
       coverFailure = BrowseWords.sentence(for: error)
     }
+  }
+
+  /// Try again: the cover, and the picture if it failed too.
+  func retry() async {
+    if case .failed = preview {
+      preview = .loading
+      await loadPreview()
+    }
+    await loadCover()
   }
 
   /// The original's size, for the button; the info sheet asks the same call, which keeps its answer.
@@ -263,22 +289,17 @@ struct ViewerPage: View {
 
   @ViewBuilder private var controls: some View {
     VStack(spacing: 8) {
-      if let failure = page.coverFailure {
-        Text(verbatim: failure).font(.footnote).accessibilityIdentifier("viewer.cover.failure")
-        Button("Try again") { Task { await page.loadCover() } }
+      ForEach(page.failures) { failure in
+        Text(verbatim: failure.sentence).font(.footnote).accessibilityIdentifier(failure.id)
+      }
+      if page.coverFailure != nil {
+        Button("Try again") { Task { await page.retry() } }
           .buttonStyle(.bordered)
           .accessibilityIdentifier("viewer.cover.retry")
       }
-      if case .failed(let sentence) = page.preview {
-        Text(verbatim: sentence).font(.footnote).accessibilityIdentifier("viewer.failure")
-      }
-      switch page.transfer {
-      case .running(let fraction):
+      if case .running(let fraction) = page.transfer {
         running(fraction)
-      case .failed(let sentence):
-        Text(verbatim: sentence).font(.footnote).accessibilityIdentifier("viewer.transfer.failure")
-        actions
-      case .idle:
+      } else {
         actions
       }
     }

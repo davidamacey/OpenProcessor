@@ -103,6 +103,8 @@ final class BrowseUITests: CropwrightUITestCase {
     XCTAssertTrue(failure.waitForExistence(timeout: 20), "a photo that stays covered says why")
     let retry = app.buttons["viewer.cover.retry"]
     XCTAssertTrue(retry.exists)
+    let said = app.staticTexts.matching(NSPredicate(format: "label == %@", failure.label))
+    XCTAssertEqual(said.count, 1, "the cover and the picture failed alike: said once")
     retry.tap()
     XCTAssertTrue(failure.waitForExistence(timeout: 15), "still offline, still said")
   }
