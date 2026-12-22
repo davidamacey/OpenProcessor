@@ -190,7 +190,8 @@ def validate_pytorch_model(file_path: Path) -> tuple[bool, str, dict[str, Any]]:
         names = model.names
 
         model_info = {
-            # read from the head: a saved checkpoint need not record a task
+            # a saved checkpoint need not record a task: Ultralytics takes model.args['task']
+            # first, then the yaml, then the head modules
             'task': guess_model_task(model) or 'detect',
             'num_classes': len(names),
             'class_names': list(names.values()) if isinstance(names, dict) else [],
