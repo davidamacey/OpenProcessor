@@ -25,7 +25,9 @@ Two subcommands, both against a stack holding public sample data only:
     either, the Grafana captures are skipped.
 
 Every URL is refused if its port is in 4600-4799 (ports reserved for
-non-public stacks). Needs Playwright with Chromium inside a venv.
+non-public stacks). ``--round-install-base PORT`` names a release round's own
+install instead: then every URL must be one of its 20 ports on this host.
+Needs Playwright with Chromium inside a venv.
 """
 
 from __future__ import annotations
@@ -59,6 +61,10 @@ if TYPE_CHECKING:
 WIDTH = 1600
 MANIFEST = Path(__file__).resolve().parents[1] / 'datasets/manifests/coco_va_200.json'
 COCO_HOST = 'http://images.cocodataset.org'
+# The default stack's ports, and the size of the block a release round gives one install
+# (scripts/test/lib/round_preflight.sh).
+DEFAULT_STACK_PORTS = range(4600, 4620)
+INSTALL_PORTS = 20
 # Read-only routes only; /embed/image is read-only.
 TRAFFIC_ROUTES = [
     '/detect',
@@ -324,7 +330,25 @@ def capture(args: argparse.Namespace) -> None:
         browser.close()
 
 
-def main() -> int:
+def _guard(url: str, round_base: int | None) -> None:
+    """Refuse a stack that may hold data that is not public."""
+    if round_base is None:
+        _guard_api(url)
+        return
+    block = range(round_base, round_base + INSTALL_PORTS)
+    if block.start < DEFAULT_STACK_PORTS.stop and DEFAULT_STACK_PORTS.start < block.stop:
+        sys.exit(
+            f'refusing --round-install-base {round_base}: it covers ports of the default stack'
+        )
+    parts = urllib.parse.urlsplit(url)
+    if parts.hostname not in ('localhost', '127.0.0.1') or parts.port not in block:
+        sys.exit(
+            f'refusing to capture from {url}: not a port of the round install at {round_base} '
+            'on this host'
+        )
+
+
+def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
@@ -342,13 +366,20 @@ def main() -> int:
     c.add_argument('--mlflow')
     c.add_argument('--minutes', type=int, default=5, help='Grafana time range, in minutes')
     c.add_argument('--out', type=Path, required=True)
-    args = ap.parse_args()
+    for command in (t, c):
+        command.add_argument(
+            '--round-install-base',
+            type=int,
+            metavar='PORT',
+            help='capture the release-round install whose ports start at PORT, on this host only',
+        )
+    args = ap.parse_args(argv)
 
     for name in ('api', 'prometheus', 'grafana', 'mlflow'):
         url = getattr(args, name, None)
         if url:
             url = url.rstrip('/')
-            _guard_api(url)
+            _guard(url, args.round_install_base)
             setattr(args, name, url)
     if args.cmd == 'traffic':
         traffic(
