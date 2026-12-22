@@ -118,6 +118,9 @@ struct Journal {
     _updated_at: String,
     #[serde(default, rename = "error")]
     _error: Option<String>,
+    /// Each job the drain paused: its id and its project's.
+    #[serde(default, rename = "paused_jobs")]
+    _paused_jobs: Vec<(String, Option<String>)>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -489,6 +492,14 @@ mod journal_tests {
     #[test]
     fn a_well_formed_journal_is_accepted() {
         assert!(parse(&file(FULL), 5).is_ok());
+    }
+
+    #[test]
+    fn the_jobs_the_drain_paused_are_accepted() {
+        let paused = FULL.replace('}', r#","paused_jobs":[["j","p"],["k",null]]}"#);
+        assert!(parse(&file(&paused), 5).is_ok());
+        let wrong = FULL.replace('}', r#","paused_jobs":["j"]}"#);
+        assert!(parse(&file(&wrong), 5).is_err());
     }
 
     #[test]

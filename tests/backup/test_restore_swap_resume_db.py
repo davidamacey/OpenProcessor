@@ -125,6 +125,7 @@ def _executor(settings: DatabaseSettings, clock: _Clock) -> swap.SwapDeps:
             swap.super_engine(settings, MAINTENANCE_DATABASE, autocommit=True), settings.name
         ),
         stop_work=lambda: 0,
+        resume=lambda _paused: None,
         settle=settle,
         reconcile=nothing,
         restore_files=nothing,

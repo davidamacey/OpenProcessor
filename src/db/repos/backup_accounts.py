@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any, Final, cast
 from sqlalchemy import and_, bindparam, delete, func, insert, or_, select, text, update
 
 from src.db.models.accounts import ApiKey, AuditEvent, AuthFlow, Passkey, User, UserSession
+from src.db.models.phone import PhoneConnectCode
 from src.db.repos.deployment_counters import bump_accounts_revision_sync
 from src.db.rowcount import rows_affected
 
@@ -36,6 +37,7 @@ _SESSIONS: Final = cast('Table', UserSession.__table__)
 _KEYS: Final = cast('Table', ApiKey.__table__)
 _PASSKEYS: Final = cast('Table', Passkey.__table__)
 _FLOWS: Final = cast('Table', AuthFlow.__table__)
+_CODES: Final = cast('Table', PhoneConnectCode.__table__)
 _AUDIT: Final = cast('Table', AuditEvent.__table__)
 
 SEQUENCES: Final = (
@@ -276,6 +278,11 @@ def revoke_services_not_in(session: Session, live_ids: Sequence[uuid.UUID]) -> i
 def clear_auth_flows(session: Session) -> int:
     """Setup links and ceremonies of the backup's day are no use today."""
     return rows_affected(session.execute(delete(_FLOWS)))
+
+
+def clear_connect_codes(session: Session) -> int:
+    """A phone connect code of the backup's day may have been used or given up since."""
+    return rows_affected(session.execute(delete(_CODES)))
 
 
 def append_audit(session: Session, rows: Sequence[Mapping[str, Any]]) -> None:

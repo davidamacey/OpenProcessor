@@ -143,3 +143,5 @@ def test_the_flows_sessions_and_job_keys_a_restore_ends_use_their_partial_indexe
     assert_plan(job_keys, ('ix_api_keys_job',))
     flows = plan_of_call(conn, _call(repo.clear_auth_flows), sync=True)
     assert flows.count('Scan on auth_flows') == 1, flows
+    codes = plan_of_call(conn, _call(repo.clear_connect_codes), sync=True)
+    assert codes.count('Scan on phone_connect_codes') == 1, codes

@@ -155,6 +155,30 @@
             "default": null,
             "title": "Error"
           },
+          "paused_jobs": {
+            "items": {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "type": "string"
+                },
+                {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              ],
+              "type": "array"
+            },
+            "title": "Paused Jobs",
+            "type": "array"
+          },
           "restore_db": {
             "title": "Restore Db",
             "type": "string"

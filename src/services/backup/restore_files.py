@@ -26,7 +26,7 @@ import asyncio
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Any, Final
 
 from src.clients.storage.roots import build_rooted_store
 from src.clients.storage.scratch import ScratchFolder
@@ -45,6 +45,8 @@ if TYPE_CHECKING:
 
     from src.clients.restic import ResticClient
     from src.clients.storage.roots import RootedStore
+    from src.db.repos.backup_runs import RunRow
+    from src.db.repos.backup_targets import TargetRow
     from src.domain.maintenance import RestoreJournal
 
 logger = get_logger(__name__)
@@ -157,16 +159,30 @@ def _folders(promoted: Sequence[str]) -> list[Path]:
     ]
 
 
-async def _point_and_client(journal: RestoreJournal) -> tuple[str, ResticClient] | None:
-    """The point the restore brought back and its target's client; ``None`` for an undo, whose library is the one
-    this server had before the restore (a restore writes no file away, so nothing is missing)."""
+async def _target_and_row(
+    target_id: uuid.UUID, run_id: uuid.UUID
+) -> tuple[TargetRow | None, RunRow | None]:
+    """A backup place and the restore's row on it, in the database the settings name."""
     async with async_session_factory()() as session, deployment_tx(session, _REASON):
-        target = await targets_repo.get_by_id(session, uuid.UUID(journal.target_id))
+        target = await targets_repo.get_by_id(session, target_id)
         row = (
             None
             if target is None
-            else await runs_repo.run_by_id(session, target.target_key, uuid.UUID(journal.run_id))
+            else await runs_repo.run_by_id(session, target.target_key, run_id)
         )
+    return target, row
+
+
+async def restore_detail(target_id: uuid.UUID, run_id: uuid.UUID) -> dict[str, Any] | None:
+    """What a finished restore wrote on its row (the offline command says what it could not put back)."""
+    _target, row = await _target_and_row(target_id, run_id)
+    return None if row is None else row.detail
+
+
+async def _point_and_client(journal: RestoreJournal) -> tuple[str, ResticClient] | None:
+    """The point the restore brought back and its target's client; ``None`` for an undo, whose library is the one
+    this server had before the restore (a restore writes no file away, so nothing is missing)."""
+    target, row = await _target_and_row(uuid.UUID(journal.target_id), uuid.UUID(journal.run_id))
     if row is not None and row.kind == UNDO_KIND:
         return None
     point = (row.detail or {}).get('point') if row is not None else None
