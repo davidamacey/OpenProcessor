@@ -1,5 +1,5 @@
 """The 12 GB card of a round: its engines and stack use the view of the card's profile, and the tier
-`vram-table` measures that stack's engine. Dry runs only."""
+`vram-table` measures an engine of its own on that card. Dry runs only."""
 
 from __future__ import annotations
 
@@ -42,14 +42,18 @@ def test_the_device_tests_engines_stay_in_the_test_repository(full_plan: str) ->
     assert not any(ln.startswith('[build-engines-0] view-card') for ln in lines)
 
 
-def test_the_vram_table_measures_the_gpu_stacks_engine_after_its_tests(full_plan: str) -> None:
+def test_the_vram_table_measures_an_engine_of_its_own_after_the_gpu_stack_is_down(
+    full_plan: str,
+) -> None:
+    """The live stack's engine holds models and its workers load the start list again every minute."""
     tiers = tier_headers(full_plan)
     assert tiers.index('vram-table') > tiers.index('rust-stack') > tiers.index('py-gpu')
     lines = [ln.replace('\\', '') for ln in command_lines(full_plan)]
     diff, measure = [ln for ln in lines if ln.startswith('[vram-table] ')]
     assert 'profile_test_models.sh --from <OP_TRT_TEST_MODELS> --diff' in diff
-    assert 'com.docker.compose.project=op-r3-gpu' in measure
-    assert 'scripts/bench/model_vram_table.py --container $(ids frame-engine)' in measure
-    assert lines.index(measure) < next(
+    assert 'scripts/bench/model_vram_table.sh --card 1 --tag ' in measure
+    assert '--models <OP_TRT_TEST_MODELS> ' in measure
+    assert '--profile small --out ' in measure
+    assert lines.index(measure) > next(
         i for i, ln in enumerate(lines) if ln.startswith('[stack-gpu-down] ')
     )
