@@ -90,9 +90,7 @@ class _World:
     async def _prints(self, *_a: Any) -> dict[str, Any]:
         return {}
 
-    async def _store(
-        self, _s: Any, _p: Any, _k: Any, _pol: Any, _src: Any, changed: Any, *_a: Any
-    ) -> None:
+    async def _store(self, _s: Any, _p: Any, _k: Any, _src: Any, changed: Any, *_a: Any) -> None:
         self.stored += [key for (_entry, key, _read), _known in changed]
 
     async def scan(self, tmp_path: Path, key: str, *, linked: bool) -> None:
@@ -108,7 +106,6 @@ class _World:
             fake_photo_path_client(object()),
             uuid.uuid4(),
             1,
-            'store',
             'media_scan',
             {entry: key},
             ScanCounts(),
@@ -178,9 +175,6 @@ async def test_each_sources_clips_are_paired_before_the_next_source_is_read(
     async def bound(_ctx: Any) -> AsyncIterator[uuid.UUID]:
         yield uuid.uuid4()
 
-    async def policy() -> str:
-        return 'store'
-
     async def listed() -> list[_Source]:
         return sources
 
@@ -198,7 +192,6 @@ async def test_each_sources_clips_are_paired_before_the_next_source_is_read(
         order.append('orphans')
 
     monkeypatch.setattr(scan, 'bound_job_project', bound)
-    monkeypatch.setattr(scan, 'get_location_policy', policy)
     monkeypatch.setattr(scan, 'get_photo_path_client', lambda: object())
     monkeypatch.setattr(scan, 'current_project_key', lambda: 7)
     monkeypatch.setattr(scan, 'list_sources', listed)

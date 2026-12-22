@@ -38,8 +38,36 @@ curl -X PUT $API/curation/projects/demo/location_policy \
 
 A change that keeps less starts the `location_purge` backfill step and answers
 its `purge_job_id`. If a backfill is already running the call answers
-`409 job_busy`; start the purge later with `POST .../source_backfill/runs` and
-`{"steps": ["location_purge"]}`. Loosening restores nothing: re-ingest.
+`409 job_busy`: the policy is saved and the purge starts by itself after that
+backfill ends. In a library the photo page, the grid's alternative text, search
+suggestions, the chips of a typed sentence, the Places list and filter, the map
+and the GPS tracks follow the new policy at once, before the purge has finished.
+
+A rule that keeps photos out never keeps fewer out because the policy was
+tightened. `store_coarse` keeps no town, so an exclusion rule that hides a town,
+and a smart album or filter rule that says "not in" a town or a landmark, then
+leaves out the town's whole region or what lies around the landmark. The photos
+that lost their town stay covered after `store` is set again, and an exclusion
+rule with a drawn box also covers positions that were rounded out of it. `drop`
+keeps no place at all: it is refused while an enabled place rule exists, and
+since no photo can then be shown to be outside a place, a smart album or filter
+that says "not in" a place shows no photo.
+
+A change of the policy waits for the writes of positions and places that are
+already under way, and whatever is written after it, by a running job too,
+follows the new policy. Under `store_coarse` a photo keeps the country and
+region named from its exact position, also when a new places data set is loaded.
+
+The policy covers every stored position: the file's, one a person, an import or
+a GPS track gave a photo, the places computed from them, the positions in a
+video's own capture and of the objects seen in it, and the centers of places such
+as home that the library worked out.
+
+Loosening restores nothing that was read from a file: re-ingest. A position a
+person or an import set stays in the library's edit history, so after `store` is
+set again it can come back the next time that photo is updated. Files made
+before the change (slideshow videos, saved print layouts, `.xmp` files and zips
+that have not expired) keep the place they were made with.
 
 A `drop` project's exports strip the GPS tags from the copied image files
 losslessly; the stored originals keep their bytes. A combine keeps a copied

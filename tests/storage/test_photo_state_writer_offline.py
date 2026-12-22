@@ -55,9 +55,16 @@ def _written(
 
 
 def _store(*written: Row) -> FakeSession:
-    # the lock, the capture rows, the claims, the camera clocks, then the upsert
+    # the lock, the capture rows, the claims, the camera clocks, the hold on the location policy, the policy,
+    # then the upsert
     session = FakeSession(
-        FakeResult(), FakeResult(), FakeResult(), FakeResult(), FakeResult(list(written))
+        FakeResult(),
+        FakeResult(),
+        FakeResult(),
+        FakeResult(),
+        FakeResult(),
+        FakeResult(),
+        FakeResult(list(written)),
     )
     run(photo_state.store_photo_states(session, PROJECT, [r.k for r in written] or [1]))
     return session
@@ -230,11 +237,16 @@ class Hook:
         }.items():
             monkeypatch.setattr(state, name, fn)
         monkeypatch.setattr(state, 'tally_context', _empty_context)
+        monkeypatch.setattr(state.settings_repo, 'location_policy_for_write', _stored_in_full)
         monkeypatch.setattr(state.tallies, 'tally_deltas', lambda *_a: [])
 
 
 async def _empty_context(*_a: Any) -> Any:
     return None
+
+
+async def _stored_in_full(*_a: Any) -> str:
+    return 'store'
 
 
 def _store_states(**kwargs: Any) -> None:
@@ -245,7 +257,9 @@ def test_the_hook_writes_the_rows_of_new_photos_and_of_captures_on_a_library(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     hook = Hook(monkeypatch, library=True)
-    _store_states(photos_added=[3, 1], capture=[{'photo_key': 3}, {'photo_key': 7}])
+    _store_states(
+        photos_added=[3, 1], capture=[{'photo_key': 3, 'lat': None}, {'photo_key': 7, 'lat': None}]
+    )
     assert ('store', [1, 3, 7]) in hook.calls
     assert hook.calls.index(('lock', [3, 7])) < hook.calls.index(('capture', []))
     assert hook.calls.index(('capture', [])) < hook.calls.index(('store', [1, 3, 7]))
@@ -262,7 +276,7 @@ def test_the_hook_writes_nothing_on_a_workspace_and_reads_nothing_for_an_item_wr
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     hook = Hook(monkeypatch, library=False)
-    _store_states(photos_added=[1], capture=[{'photo_key': 1}], delete_photos=[2])
+    _store_states(photos_added=[1], capture=[{'photo_key': 1, 'lat': None}], delete_photos=[2])
     assert not [c for c in hook.calls if c[0] in ('store', 'delete')]
     hook.calls.clear()
     _store_states(delete_items=[5])
@@ -306,6 +320,8 @@ def test_the_writers_input_reads_the_media_kind_of_the_photo_and_a_rebuild_keeps
         session = FakeSession(
             FakeResult(),
             FakeResult([_photo_row(1, kind)]),
+            FakeResult(),
+            FakeResult(),
             FakeResult(),
             FakeResult(),
             FakeResult([_written(1, None, (None, None, False, False))]),

@@ -10,8 +10,9 @@ fails closed.
 from __future__ import annotations
 
 import math
+from collections.abc import Mapping
 from dataclasses import replace
-from typing import Final
+from typing import Any, Final
 
 from src.domain.capture_metadata import CaptureLocation, CaptureMetadata
 from src.domain.geo_box import GeoBox
@@ -40,6 +41,78 @@ def apply_location_policy(meta: CaptureMetadata, policy: str) -> CaptureMetadata
     if policy == 'drop':
         return replace(meta, location=None)
     return replace(meta, location=coarse_location(meta.location))
+
+
+_ROW_POSITION: Final = (
+    'lat', 'lon', 'altitude_m', 'location_accuracy_m', 'heading_deg', 'location_precision',
+    'gps_speed_mps', 'gps_direction_ref', 'gps_datum',
+)  # fmt: skip
+
+
+def capture_row_within(row: Mapping[str, Any], policy: str) -> dict[str, Any]:
+    """``row`` (a ``photo_capture`` row, every column) with its position as ``policy`` allows."""
+    if row['lat'] is None:
+        return dict(row)
+    stored = CaptureLocation(
+        latitude=row['lat'],
+        longitude=row['lon'],
+        altitude_m=row['altitude_m'],
+        accuracy_m=row['location_accuracy_m'],
+        heading_deg=row['heading_deg'],
+        precision=row['location_precision'],
+        speed_mps=row['gps_speed_mps'],
+        direction_ref=row['gps_direction_ref'],
+        datum=row['gps_datum'],
+    )
+    meta = CaptureMetadata(exif_status=row['exif_status'], location=stored)
+    place = apply_location_policy(meta, policy).location
+    kept = (
+        dict.fromkeys(_ROW_POSITION)
+        if place is None
+        else {
+            'lat': place.latitude,
+            'lon': place.longitude,
+            'altitude_m': place.altitude_m,
+            'location_accuracy_m': place.accuracy_m,
+            'heading_deg': place.heading_deg,
+            'location_precision': place.precision,
+            'gps_speed_mps': place.speed_mps,
+            'gps_direction_ref': place.direction_ref,
+            'gps_datum': place.datum,
+        }
+    )
+    return {**row, **kept}
+
+
+def serves_places(policy: str | None) -> bool:
+    """Whether any name of where a photo was taken (a country, a region) may be stored or served: every
+    policy but ``drop``. No policy, or one this build does not know, names nothing."""
+    return policy in ('store', 'store_coarse')
+
+
+def serves_towns(policy: str | None) -> bool:
+    """Whether a town or a landmark may be stored or served. They are finer than the rounded position, so
+    under ``store`` only."""
+    return policy == 'store'
+
+
+def position_within(
+    lat: float | None, lon: float | None, policy: str | None
+) -> tuple[float, float] | None:
+    """``(lat, lon)`` as ``policy`` lets it be stored or served; ``None`` for no position, one the policy
+    keeps none of (no policy and an unknown one included) or one that rounds to (0, 0)."""
+    if lat is None or lon is None or not serves_places(policy):
+        return None
+    if policy == 'store':
+        return lat, lon
+    kept = coarse_location(CaptureLocation(latitude=lat, longitude=lon))
+    return None if kept is None else (kept.latitude, kept.longitude)
+
+
+def purge_due(policy: str, purged: str | None) -> bool:
+    """Whether what a project stores may be finer than ``policy``: a tightened policy with no purge
+    recorded for it (``purged`` is the machine setting ``location_purged_policy``)."""
+    return policy not in ('store', purged)
 
 
 def _check_policy(policy: str) -> None:
@@ -89,6 +162,10 @@ __all__ = [
     'LOCATION_POLICIES',
     'apply_location_policy',
     'coarse_location',
+    'position_within',
+    'purge_due',
+    'serves_places',
+    'serves_towns',
     'snap_box',
     'snap_polygon',
 ]

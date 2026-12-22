@@ -53,6 +53,11 @@ _PENDING = text(
 _POSITIONS = text(
     'SELECT photo_key, lat, lon FROM photo_state WHERE photo_key = ANY(:keys) AND lat IS NOT NULL'
 ).bindparams(bindparam('keys', type_=ARRAY(BigInteger())))
+_STRIP_TOWNS = text(
+    'UPDATE photo_places SET geonames_id = NULL, locality = NULL, point_gers_id = NULL '
+    'WHERE photo_key = ANY(:keys) '
+    'AND (geonames_id IS NOT NULL OR locality IS NOT NULL OR point_gers_id IS NOT NULL)'
+).bindparams(bindparam('keys', type_=ARRAY(BigInteger())))
 NEAREST = text(
     f"""
     SELECT t.photo_key, coalesce(p.geonames_id, g.geonames_id) AS geonames_id,
@@ -186,6 +191,11 @@ _SEED = text(
     SELECT s.photo_key, s.project_id, 'geocoder', :analyser, 'pending'
     FROM photo_state s
     WHERE s.lat IS NOT NULL AND s.photo_key > :after AND s.photo_key <= :upto
+        -- a position on the coarse grid was rounded by the location policy: the country and region kept for
+        -- it came from the exact point, and naming them again from the rounded one could cross a border
+        AND NOT (s.lat = round(s.lat::numeric, 2)::float8 AND s.lon = round(s.lon::numeric, 2)::float8
+            AND EXISTS (SELECT 1 FROM photo_places pp WHERE pp.photo_key = s.photo_key
+                AND pp.project_id = s.project_id))
     ON CONFLICT (photo_key, kind) DO UPDATE SET analyser_id = :analyser, state = 'pending',
         updated_at = now()
     WHERE analysis_ledger.analyser_id <> :analyser AND analysis_ledger.state = 'done'
@@ -401,6 +411,15 @@ async def clear_places(session: AsyncSession, photo_keys: Sequence[int]) -> int:
     result = await session.execute(
         delete(PhotoPlace).where(any_of(PhotoPlace.photo_key, photo_keys))
     )
+    return rows_affected(result)
+
+
+async def strip_towns(session: AsyncSession, photo_keys: Sequence[int]) -> int:
+    """Take the town and the landmark out of the photos' places (a policy that keeps country and region only),
+    by the ``photo_places`` primary key; the rows changed."""
+    if not photo_keys:
+        return 0
+    result = await session.execute(_STRIP_TOWNS, {'keys': sorted(set(photo_keys))})
     return rows_affected(result)
 
 

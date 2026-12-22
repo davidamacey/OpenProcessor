@@ -53,8 +53,11 @@ def world(monkeypatch: pytest.MonkeyPatch) -> _World:
     async def analyser(_s: Any) -> int:
         return 5
 
-    async def scope(_s: Any, _p: Any) -> Any:
-        return SimpleNamespace(location_policy='store')
+    async def policy(_s: Any, _p: Any) -> str:
+        return 'store'
+
+    async def lock(_s: Any, keys: Any) -> list[int]:
+        return list(keys)
 
     async def needing(
         _s: Any, _p: Any, *, analyser_id: int, after_video_key: int = 0, limit: int
@@ -82,7 +85,8 @@ def world(monkeypatch: pytest.MonkeyPatch) -> _World:
     monkeypatch.setattr(job, '_plates_skip', plates_off)
     monkeypatch.setattr(job, 'bound_job_project', bound)
     monkeypatch.setattr(job.track_places, 'places_analyser', analyser)
-    monkeypatch.setattr(job, 'library_scope', scope)
+    monkeypatch.setattr(job.settings_repo, 'location_policy_for_write', policy)
+    monkeypatch.setattr(job, 'lock_photos', lock)
     monkeypatch.setattr(job.places, 'videos_needing_places', needing)
     monkeypatch.setattr(job.track_places, 'place_video', place_video)
     return w
@@ -282,8 +286,9 @@ def _track_choice(monkeypatch: pytest.MonkeyPatch, d: _Db, *, state: Any, policy
         d.reads.append(f'choose:{given}:{video["video_key"]}')
         return SimpleNamespace(state=state, rows=[{'policy_applied': policy}], embedded=True)
 
-    async def read(_s: Any, _choice: Any, _video: Any) -> Any:
+    async def read(_s: Any, _choice: Any, _video: Any, given: str) -> Any:
         d.reads.append('read')
+        assert given in ('store', 'store_coarse')
         return 'sample_time', [[_p(0.0, 0.0), _p(10.0, 0.010)]], 1
 
     monkeypatch.setattr(track_places.video_track, 'choose_track', choose)

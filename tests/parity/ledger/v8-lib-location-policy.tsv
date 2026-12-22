@@ -1,0 +1,4 @@
+# Lane v8-lib-location-policy: the rule tests moved to their own file, which covers both polarities.
+tests/library/test_location_policy_window.py::test_a_rule_that_hides_a_town_hides_its_region_once_no_town_is_kept	gone: replaced by tests/library/test_location_rules_never_less.py, which asserts the store and store_coarse cases and drop
+tests/library/test_location_rules_never_less.py::test_a_place_rule_reads_the_rows_until_the_purge_has_run_under_drop	gone: under drop a place rule now covers every photo (test_a_place_rule_covers_every_photo_under_drop), which hides no less than the rows did
+tests/library/test_location_rules_never_less.py::test_not_in_a_country_still_reads_the_rows	gone: renamed test_not_in_a_country_still_reads_the_rows_under_store_coarse; drop is test_not_in_a_place_finds_nothing_under_drop

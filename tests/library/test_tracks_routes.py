@@ -358,7 +358,7 @@ async def test_an_uploaded_gpx_is_stored_as_tracks_and_a_refused_one_stores_noth
 ) -> None:
     project = world['project']
     async with async_session_factory()() as session:
-        stored = await service.upload_gpx(session, project, [('day.gpx', GPX)], 'store')
+        stored = await service.upload_gpx(session, project, [('day.gpx', GPX)])
     assert stored.total == 1
     assert (stored.tracks[0].file_name, stored.tracks[0].source_kind, stored.tracks[0].device) == (
         'day.gpx',
@@ -371,7 +371,6 @@ async def test_an_uploaded_gpx_is_stored_as_tracks_and_a_refused_one_stores_noth
             session,
             project,
             [('bomb.gpx', bomb), ('ok.gpx', GPX), ('junk.gpx', b'<html/>')],
-            'store',
         )
     assert [(f.file_name, f.accepted, f.code) for f in mixed.files] == [
         ('bomb.gpx', False, 'dtd_forbidden'),
@@ -383,6 +382,12 @@ async def test_an_uploaded_gpx_is_stored_as_tracks_and_a_refused_one_stores_noth
     after = await _list(project, TracksQuery())
     assert sorted(t.file_name for t in after.tracks) == ['day.gpx', 'ok.gpx']
 
+    with psycopg.connect(world['pg'].conninfo('super'), autocommit=True) as conn:
+        conn.execute(
+            'INSERT INTO project_settings (project_id, location_policy, updated_by) '
+            "VALUES (%s, 'drop', 'test') ON CONFLICT (project_id) DO UPDATE SET location_policy = 'drop'",
+            (project,),
+        )
     async with async_session_factory()() as session:
-        dropped = await service.upload_gpx(session, project, [('c.gpx', GPX)], 'drop')
+        dropped = await service.upload_gpx(session, project, [('c.gpx', GPX)])
     assert dropped.total == 0

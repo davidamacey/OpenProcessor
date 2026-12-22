@@ -124,7 +124,6 @@ async def _read(session: AsyncSession, project: uuid.UUID, rows: list[dict[str, 
     scope = await query.library_scope(
         session,
         project,
-        positions=False,
         class_names=sorted(
             {r['subject']['class_name'] for r in rows if r['subject_kind'] == 'class'}
         ),

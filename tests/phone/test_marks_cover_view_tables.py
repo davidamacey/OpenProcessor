@@ -24,7 +24,10 @@ from src.db.repos.library_tiles import TILES_SQL
 from src.domain.library_visibility import ActiveRule, view_clauses
 
 
-_TABLE = re.compile(r'\b(?:FROM|JOIN)\s+(?:public\.)?([a-z_][a-z0-9_]*)\b(?!\s*\()', re.IGNORECASE)
+# ``IS DISTINCT FROM`` compares values: what follows it is no table
+_TABLE = re.compile(
+    r'\b(?:(?<!DISTINCT )FROM|JOIN)\s+(?:public\.)?([a-z_][a-z0-9_]*)\b(?!\s*\()', re.IGNORECASE
+)
 _CALL = re.compile(r'\bpublic\.([a-z_][a-z0-9_]*)\s*\(')
 _DEFINED = re.compile(r'FUNCTION public\.(\w+)\(')
 
@@ -100,6 +103,11 @@ CASES = [
 
 def _unwatched(sql: str) -> set[str]:
     return tables_read(sql) - phone_marks.trigger_tables() - set(phone_marks.READ_TIME_ONLY)
+
+
+def test_a_distinct_comparison_reads_no_table() -> None:
+    sql = 'SELECT 1 FROM geo_places xg WHERE xg.admin1_code IS NOT DISTINCT FROM pp.admin1'
+    assert tables_read(sql) == {'geo_places'}
 
 
 def test_every_rule_kind_the_view_serves_is_compiled() -> None:

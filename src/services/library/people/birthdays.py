@@ -40,7 +40,7 @@ class BirthdayToday:
 async def left_out_people(session: AsyncSession, project: uuid.UUID) -> set[int]:
     """The people a created output leaves out: those a ``block`` or ``hide`` person rule names and those
     whose erasure runs (the session is inside ``project_tx``)."""
-    scope = await library_scope(session, project, positions=False)
+    scope = await library_scope(session, project)
     left_out = {
         r.person_key
         for r in rules_of(scope)

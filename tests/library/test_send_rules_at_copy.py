@@ -90,11 +90,11 @@ def test_the_send_job_carries_the_created_clauses_of_the_library(
 def test_still_sendable_keeps_what_the_created_clauses_keep(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    async def scope(_s: Any, project: uuid.UUID, *, positions: bool) -> str:
-        return f'scope:{project}:{positions}'
+    async def scope(_s: Any, project: uuid.UUID) -> str:
+        return f'scope:{project}'
 
     async def created(_s: Any, scope: str, keys: Sequence[int]) -> list[int]:
-        return [k for k in keys if k != 2] if scope == f'scope:{PROJECT}:False' else []
+        return [k for k in keys if k != 2] if scope == f'scope:{PROJECT}' else []
 
     monkeypatch.setattr(send_to_project.query, 'library_scope', scope)
     monkeypatch.setattr(send_to_project, 'created_photo_keys', created)

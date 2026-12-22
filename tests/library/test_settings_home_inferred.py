@@ -41,6 +41,10 @@ def stored(monkeypatch: pytest.MonkeyPatch) -> list[StoredPlace]:
     async def ref(_s: Any, key: str | None) -> Any:
         return None if key is None else SimpleNamespace(key=key)
 
+    async def policy(*_a: Any) -> str:
+        return 'store'
+
+    monkeypatch.setattr(settings.repo, 'location_policy_in', policy)
     monkeypatch.setattr(settings.graph_entities, 'frequent_places', frequent)
     monkeypatch.setattr(settings, 'place_ref', ref)
     return rows

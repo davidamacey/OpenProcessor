@@ -19,12 +19,17 @@ import datetime as dt
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
-from src.db.repos import library_search_reads as search_reads, library_vocabulary_reads as reads
+from src.db.repos import (
+    library_search_reads as search_reads,
+    library_vocabulary_reads as reads,
+    settings as settings_repo,
+)
 from src.db.session import project_tx
 from src.domain import query_question as qq, query_sentence as qs
 from src.domain.colours import PALETTE
 from src.domain.country_hemisphere import SOUTHERN_COUNTRIES
 from src.domain.country_names import COUNTRY_NAMES, country_name
+from src.domain.location_policy import serves_places, serves_towns
 from src.domain.place_keys import admin1_key, country_key, locality_key, parse_place_key
 from src.domain.query_language import ENGLISH, query_language, query_language_without_names
 from src.domain.query_sentence_text import first_of_word
@@ -97,7 +102,11 @@ async def _places(
     served: Mapping[str, Any],
 ) -> dict[str, list[qs.Reading]]:
     """Countries (by name, kept to those the library holds), first-level regions and towns. A region the
-    sentence named by one of its aliases is labelled with the alias, then the region in brackets."""
+    sentence named by one of its aliases is labelled with the alias, then the region in brackets. Only as the
+    location policy names them: no town but under ``store``, none at all under ``drop``."""
+    policy = await settings_repo.location_policy_in(session, project_id)
+    if not serves_places(policy):
+        return {}
     wanted = {c for candidates in by_key.values() for c in candidates}
     codes = {code: qs.folded(name) for code, name in COUNTRY_NAMES.items()}
     asked = [code for code, name in codes.items() if name in wanted]
@@ -121,7 +130,7 @@ async def _places(
             )
             reading = qs.Reading('place', key, shown, r.photos, {'place': [key]})
             found.append(((hit,), reading))
-    for t in towns:
+    for t in towns if serves_towns(policy) else ():
         key = locality_key(t.geonames_id)
         found.append((t.keys, qs.Reading('place', key, t.name, t.photos, {'place': [key]})))
     for candidate, readings in _keyed(found, by_key).items():

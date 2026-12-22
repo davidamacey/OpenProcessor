@@ -67,3 +67,17 @@ async def test_forgetting_a_centre_writes_by_the_primary_key(library) -> None:
     check(
         conn, st, project, never_scanned=('place_details',), indexes=('pk_place_details',), count=1
     )
+
+
+@pytest.mark.parametrize('policy', ['drop', 'store_coarse'])
+async def test_limiting_the_centres_reads_the_places_of_the_project(library, policy: str) -> None:
+    conn, project = library
+    st = await captured(lambda s: graph_entities.limit_centres(s, project, policy), project)
+    check(
+        conn,
+        st,
+        project,
+        never_scanned=('place_details',),
+        indexes=('ix_place_details_kind',),
+        count=1,
+    )

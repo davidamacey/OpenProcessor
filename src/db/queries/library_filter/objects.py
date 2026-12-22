@@ -132,6 +132,26 @@ class LibraryScope(FilterScope):
     """The library's day (its time zone's date), set once per request by ``library_scope``: the rule
     fields ``on_this_day`` and ``taken_within_days`` count from it. ``None`` (a scope that is not a
     library's) falls back to the database's own clock."""
+    hides: bool = False
+    """A photo the test being compiled matches is kept out of what is shown (an exclusion rule, or an odd
+    number of negations): a place test then covers more where the location policy keeps less, never less."""
+
+
+def hides(scope: FilterScope) -> bool:
+    """Whether a match of the test being compiled keeps the photo out."""
+    return isinstance(scope, LibraryScope) and scope.hides
+
+
+def hiding(scope: FilterScope) -> FilterScope:
+    """``scope`` for the test of an exclusion rule."""
+    return dataclasses.replace(scope, hides=True) if isinstance(scope, LibraryScope) else scope
+
+
+def negated(scope: FilterScope) -> FilterScope:
+    """``scope`` for the tests under one more negation."""
+    if not isinstance(scope, LibraryScope):
+        return scope
+    return dataclasses.replace(scope, hides=not scope.hides)
 
 
 def _names(value: Any) -> list[str]:

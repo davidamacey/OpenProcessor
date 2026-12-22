@@ -8,7 +8,8 @@ cleared is read again only by re-ingesting the file.
 
 The write commits before the job is queued (``start_job`` owns its transaction). If a
 ``source_backfill`` job is already running the start is refused with 409 ``job_busy`` *after* the
-policy was saved; the message names the call that starts the purge once that job ends.
+policy was saved; the places tick starts the purge once that job ends
+(:mod:`src.services.periodic.library_places`).
 """
 
 from __future__ import annotations
@@ -62,8 +63,8 @@ async def change_policy(
             msg = (
                 f'location_policy was saved as {stored!r} (revision {revision}); the purge of the '
                 'coordinates already stored could not start because a source backfill is '
-                'running. Start it when that job ends: POST /source_backfill/runs with '
-                '{"steps": ["location_purge"]}'
+                'running. It starts by itself when that job ends (the location_purge step of '
+                'source_backfill)'
             )
             raise RequestRejectedError(
                 409, {'error': 'job_busy', 'message': msg, 'revision': revision}

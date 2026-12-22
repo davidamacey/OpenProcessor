@@ -88,7 +88,7 @@ def test_a_page_of_memories_is_read_with_one_statement_of_each_kind(
         return {}
 
     async def settings(_s: Any, _p: Any) -> Any:
-        return SimpleNamespace(location_policy='keep')
+        return SimpleNamespace(location_policy='store')
 
     async def language(_s: Any, _p: Any) -> str:
         return 'en'

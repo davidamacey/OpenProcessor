@@ -250,7 +250,7 @@ async def _reconcile(
         ]
         # trips first: an event's ``parent_trip_key`` names a trip row
         rows.sort(key=lambda r: r['parent_trip_key'] is not None)
-        await repo.write_details(session, project, rows)
+        await repo.write_details(session, project, rows, policy)
     return keys[EVENT], keys[TRIP], len(spared)
 
 

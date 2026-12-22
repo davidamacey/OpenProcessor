@@ -281,7 +281,7 @@ async def get_memory(session: AsyncSession, project: uuid.UUID, memory_id: str) 
         if not members:
             raise not_found(memory_id)
         stored = await views.chapters(session, row.entity_key)
-        scope = await query.library_scope(session, project, positions=False)
+        scope = await query.library_scope(session, project)
         tiles = dict(await keyed_tiles_for(session, scope, [m.photo_key for m in members]))
         picked = await list_moments.highlights(
             session, project, list_moments.video_keys_of(list(tiles.items()))
@@ -425,7 +425,7 @@ async def candidates(
         raise not_found(memory_id)
     e = await eligibility(session, project)
     async with project_tx(session, project):
-        scope = await query.library_scope(session, project, positions=False)
+        scope = await query.library_scope(session, project)
         built = query.build(scope, query.ListSpec(LibraryFilterSpec()), prefix='mc')
         row = await views.memory_row(session, project, wanted, e.excluded_persons)
         if row is None:
