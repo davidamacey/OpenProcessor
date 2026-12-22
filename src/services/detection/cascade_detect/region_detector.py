@@ -73,14 +73,13 @@ class RegionDetector:
                 f'region_letterbox_fill_not_one_grey: {self.profile.letterbox_fill} (the engine '
                 f'fills the canvas with one value)'
             )
+        settings = await model_suppression.for_plan([self.model_name], floor=self.confidence_floor)
         spec = wire.RegionDetectorSpec(
             model=self.model_name,
             input_size=self.profile.input_size,
             letterbox_fill=fills.pop(),
             confidence_floor=self.confidence_floor,
-            suppression=(await model_suppression.stored_for([self.model_name])).get(
-                self.model_name, SuppressionSettings()
-            ),
+            suppression=settings.get(self.model_name, SuppressionSettings()),
         )
         return wire.EnginePlan(branches=('region',), region_detector=spec)
 

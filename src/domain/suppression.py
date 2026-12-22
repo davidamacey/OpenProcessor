@@ -15,6 +15,9 @@ from typing import Any, Final
 
 MAX_DET: Final = 300
 """Rows an answer has room for (the arena of the detector's output)."""
+TOPK_DEFAULT_CONF: Final = 0.25
+"""The floor of a head with no suppression when nothing says another: Ultralytics' predict default. Its rows
+come with near-zero scores that no caller wants."""
 NO_NMS_FIELDS: Final = ('iou', 'agnostic')
 """The fields a head without suppression refuses."""
 

@@ -57,7 +57,7 @@ from src.domain.processing_plan import (
     unmet_need,
 )
 from src.domain.raw_formats import PREVIEW_UNREADABLE
-from src.domain.suppression import SuppressionSettings
+from src.domain.suppression import TOPK_DEFAULT_CONF, SuppressionSettings
 from src.services.core_encoder import CoreEncoder, EncoderUse, install_encoder
 from src.services.curation.raw_preview import (
     UNAVAILABLE,
@@ -330,7 +330,9 @@ async def detector_spec(
 
 async def pose_spec(suppression: SuppressionSettings | None = None) -> wire.PoseSpec:
     """The key-point model (``OP_POSE_MODEL``) at the square input size it serves, read as
-    :func:`detector_spec` reads a detector's. The model is outside the preload, so it is loaded first.
+    :func:`detector_spec` reads a detector's, asking the engine for ``suppression`` (``None``: the default floor
+    of a head that keeps its top rows, which the pose model has). The model is outside the preload, so it is
+    loaded first.
 
     Raises:
         UpstreamError: the engine cannot say what the model's input is.
@@ -338,7 +340,10 @@ async def pose_spec(suppression: SuppressionSettings | None = None) -> wire.Pose
     model = ServedModels.POSE_MODEL
     served = await _served_input(model)
     return wire.PoseSpec(
-        model, served.input_size, DETECTOR_FILL, suppression or SuppressionSettings()
+        model,
+        served.input_size,
+        DETECTOR_FILL,
+        suppression or SuppressionSettings(conf=TOPK_DEFAULT_CONF),
     )
 
 

@@ -113,7 +113,7 @@ async def _import_service(
         location_policy=get_location_policy,
         class_ensurer=ensure_detector_classes,
         recipe=await project_recipe(stages),
-        suppression=await model_suppression.stored_for(
+        suppression=await model_suppression.for_plan(
             [profile.detector_model, *(p.detector_model for p in later)]
         ),
     )
