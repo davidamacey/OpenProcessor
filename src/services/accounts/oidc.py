@@ -211,6 +211,13 @@ async def start(
     )
 
 
+async def can_reauth(user_key: int, issuer: str | None) -> bool:
+    """Whether the person has an account at the provider the server uses now."""
+    async with credential_tx('oidc reauth lookup') as session:
+        linked = await oidc_flows.linked_subject(session, user_key)
+    return linked is not None and linked[0] == issuer
+
+
 async def start_reauth(
     record: SessionRecord,
     context: audit.AuditContext,
@@ -221,9 +228,7 @@ async def start_reauth(
 ) -> Started:
     """Begin a confirmation of a signed-in person: the provider is asked to sign them in again."""
     config = _config(loaded.sign_in, account_settings(), loaded.revision)
-    async with credential_tx('oidc reauth lookup') as session:
-        linked = await oidc_flows.linked_subject(session, record.user_key)
-    if linked is None or linked[0] != config.issuer:
+    if not await can_reauth(record.user_key, config.issuer):
         raise AccountRefusalError(403, 'oidc_account_not_linked')
     return await _begin(
         'oidc_reauth',
