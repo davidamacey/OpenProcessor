@@ -1,8 +1,8 @@
 """The library's operations: the list, the undo of any of them, and the job that finishes a large act.
 
 ``label_operations`` holds the library's and labelling's operations side by side; the list serves the
-library kinds only, newest first. One left ``writing`` by a job that died is served as ``interrupted``
-and can be undone. The undo is the gallery's own walk
+library kinds only, newest first. One left ``writing`` by a job or a request that died is served as
+``interrupted`` and can be undone. The undo is the gallery's own walk
 (``src.services.record.human.undo_gallery_operation``): it withdraws the operation's live claims, so
 a later claim on the same photo is kept. Up to :data:`INLINE_UNDO_MAX` photos undo in the request,
 more through job ``library_bulk_op`` (action ``undo``).
@@ -21,7 +21,7 @@ from src.db.repos.library_operations import (
     list_library_operations,
     operation_photo_keys,
 )
-from src.db.repos.records import RecordNotFoundError, get_label_operation
+from src.db.repos.records import RecordNotFoundError, get_label_operation, save_label_operation
 from src.db.session import async_session_factory, current_actor, project_tx
 from src.domain import job_states as js, people_words
 from src.domain.automation_words import undo_sentence as automation_undo_sentence
@@ -69,6 +69,7 @@ from src.services.library.calendar import albums as calendar_albums
 from src.services.library.people import faces_drawn
 from src.services.library.tiles import keyed_tiles_for
 from src.services.record.human import undo_gallery_operation
+from src.utils.timeutil import now_iso
 
 
 if TYPE_CHECKING:
@@ -80,6 +81,10 @@ if TYPE_CHECKING:
     from src.tasks.runtime.context import JobContext
 
 INLINE_UNDO_MAX = INLINE_MAX_PHOTOS
+ABANDONED_AFTER = dt.timedelta(seconds=cleanup_merge.INLINE_DEADLINE_S + 60)
+"""How long a request may leave its own operation ``writing`` before it is taken to have died: past the
+deadline of the longest inline walk. A writer that is slower than this can still be undone safely, because
+it writes nothing more once the undo begins (:func:`~src.services.record.human.undo_started`)."""
 _SORT_ID = 'library_operations'
 _PHOTOS_SORT = 'library_operation_photos:'
 
@@ -116,20 +121,37 @@ def _cursor_point(cursor: str) -> tuple[dt.datetime, uuid.UUID]:
     return stamp, key
 
 
+def abandoned(row: LabelOperationRow | OperationListRow, now: dt.datetime) -> bool:
+    """A request's own act whose writer died: no job, still ``writing``, past :data:`ABANDONED_AFTER`."""
+    return row.status == 'writing' and row.job_id is None and now - row.created_at > ABANDONED_AFTER
+
+
+async def close_abandoned(project: uuid.UUID, row: LabelOperationRow) -> None:
+    """Close an :func:`abandoned` operation; its count died with its writer, so it says so."""
+    async with async_session_factory()() as session, project_tx(session, project):
+        await save_label_operation(
+            session,
+            project,
+            row.id,
+            status='written',
+            params={**row.params, 'abandoned': True, 'finished_at': now_iso()},
+        )
+
+
 def _state(
     row: LabelOperationRow | OperationListRow, job_status: str | None, now: dt.datetime
 ) -> str | None:
     """``writing`` or ``interrupted`` for an operation that is not finished, else ``None``.
 
     The pattern of :func:`~src.services.curation.label_ops.store.served_status`: the row says it is
-    being written and no job owns the work. A paused or resumable job still owns it (it writes on), so
-    only a finished one lets go. With no job id a request is writing, unless retention pruned the job of
-    a bulk act (its params keep the walk's watermark) or the request of a clean-up merge died.
+    being written and no writer owns the work. A paused or resumable job still owns it (it writes on),
+    so only a finished one lets go. With no job a request wrote it itself, or retention pruned the job
+    of a finished act: either is let go by its age (:func:`abandoned`).
     """
     if row.status != 'writing':
         return None
     if row.job_id is None:
-        dead = 'watermark' in row.params or cleanup_merge.abandoned(row, now)
+        dead = abandoned(row, now)
     else:
         dead = job_status is None or job_status in js.TERMINAL
     return 'interrupted' if dead else 'writing'
@@ -321,9 +343,9 @@ async def undo_operation(project: uuid.UUID, op_id: str) -> MetadataOpResponse:
     key = row.id
     if row.status == 'undone':
         return MetadataOpResponse(dry_run=False, n_media=0, samples=[], op_id=op_id, job_id=None)
-    if cleanup_merge.abandoned(row, dt.datetime.now(dt.UTC)):
+    if abandoned(row, dt.datetime.now(dt.UTC)):
         # its size died with the request that wrote it, so its undo runs as the job
-        await cleanup_merge.close_abandoned(project, row)
+        await close_abandoned(project, row)
         return await _undo_as_job(project, key, photo_count(row.params), op_id)
     if row.status == 'writing':
         async with async_session_factory()() as session, project_tx(session, project):

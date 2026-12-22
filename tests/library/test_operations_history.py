@@ -331,7 +331,9 @@ def test_a_finished_operation_has_no_state_and_a_request_still_writing_is_in_pro
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     done = _row(status='written', job_status='completed')
-    request = _row(kind='keyword_edit', job_id=None, params={'count': 0})
+    request = _row(
+        kind='keyword_tag', job_id=None, params={'add': ['a']}, created_at=dt.datetime.now(dt.UTC)
+    )
     pruned = _row(job_id=None)
     assert _served(monkeypatch, done, request, pruned) == [
         (None, None),
@@ -374,3 +376,40 @@ def test_undo_while_a_job_still_owns_the_operation_is_refused(
 ) -> None:
     with pytest.raises(operations.OperationBusyError):
         _undo(monkeypatch, _row(), job_status)
+
+
+REQUEST_WRITTEN = (
+    ('keyword_tag', {'add': ['a']}),
+    ('album_add', {'album': 'x'}),
+    ('cleanup_merge', {'all': True}),
+)
+"""Kinds a request writes itself, with no job: the row first, then the claims a chunk at a time."""
+
+
+@pytest.mark.parametrize(('kind', 'params'), REQUEST_WRITTEN)
+def test_an_act_whose_request_died_is_interrupted_once_no_request_can_still_be_writing(
+    monkeypatch: pytest.MonkeyPatch, kind: str, params: dict[str, Any]
+) -> None:
+    old = _row(kind=kind, job_id=None, params=params)
+    new = _row(kind=kind, job_id=None, params=params, created_at=dt.datetime.now(dt.UTC))
+    assert _served(monkeypatch, old, new) == [
+        ('interrupted', 'Interrupted'),
+        ('writing', 'In progress'),
+    ]
+
+
+@pytest.mark.parametrize(('kind', 'params'), REQUEST_WRITTEN)
+def test_undo_of_an_act_whose_request_died_closes_it_and_runs_as_the_job(
+    monkeypatch: pytest.MonkeyPatch, kind: str, params: dict[str, Any]
+) -> None:
+    saved: list[str] = []
+
+    async def save(*_args: Any, **kw: Any) -> None:
+        saved.append(kw['status'])
+
+    monkeypatch.setattr(operations, 'save_label_operation', save, raising=False)
+    row = _row(kind=kind, job_id=None, params=params)
+    answer, started = _undo(monkeypatch, row, 'completed')
+    assert saved == ['written']
+    assert started == [('library_bulk_op', {'op_id': str(row.id), 'action': 'undo'})]
+    assert answer.job_id is not None
