@@ -68,7 +68,7 @@ ratchets). So the rule is that every stage runs on everything, at every handover
 | Every commit | the commit-stage hooks on the staged files (`pre-commit`) and the message check (`commit-msg`) | automatically; never `--no-verify`, never bypass signing |
 | Every merge commit | the same commit-stage hooks on what the merge brings in (`pre-merge-commit`) | automatically, once `.venv/bin/prek install` has set up all four hook types |
 | A lane, before hand-back | `scripts/dev/lane_check.sh [--base <ref>]`: both stages over every file the lane changed since its base, summary line, non-zero on any red | green, or the lane is not handed back |
-| The coordinator, on the integration branch | `.venv/bin/pre-commit run --all-files` and `.venv/bin/pre-commit run --all-files --hook-stage pre-push` | after every merge batch and before any test round |
+| The coordinator, on the integration branch | `.venv/bin/prek run --all-files` and `.venv/bin/prek run --all-files --hook-stage pre-push` | after every merge batch and before any test round |
 | CI | both of the above on all files | every push and pull request |
 
 A red whole-repo hook blocks the next wave: the lane that broke it, or the coordinator, fixes it first; a baseline

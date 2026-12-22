@@ -1176,7 +1176,7 @@ def test_each_node_starts_when_its_waits_have_ended_and_no_later_phase_holds_it(
         'archive-cpu': [],
         'archive-native-bin': [],
         'cpu-a': [],
-        'cpu-c': ['archive-cpu', 'archive-native-bin'],
+        'cpu-c': ['archive-cpu', 'archive-native-bin', 'cpu-d'],
         'cpu-d': [],
         'stack-gpu': ['images', 'test-images', 'engines-1', 'archive-cpu', 'cpu-a'],
         'stack-live': ['images', 'test-images', 'archive-cpu', 'cpu-c', 'cpu-d'],

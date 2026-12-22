@@ -50,7 +50,7 @@
 # it are in scripts/test/tiers.toml, read through tiers.py. A tier is one function
 # `tier_<name>` in scripts/test/lib/round_*.sh. The groups (plan docs/design/v080_rust/20_test_integrity_plan.md,
 # section 5; the scheduler: 32_release_completion_plan.md section 5.4): 0 builds everything once (images, nextest
-# archives, the release binary, the video engine's ctest); 1 the CPU tracks (A cores 0-15, B 16-25, C 26-37, D 38-47,
+# archives, the release binary, the video engine's ctest); 1 the CPU tracks (A cores 0-15, B 16-25, D then C 26-47,
 # each pinned with taskset), GPU 0 and the two long tracks, db-scale and the Mac, which nothing waits for before the
 # verdict; 2 the stacks (each its own compose project op-r3-*, its own 147xx ports, its own owner key); 3 the three
 # install tracks (a fresh one on GPU 2, the 0.7.0 upgrade on OP_ROUND_UPGRADE_CARD, a fresh small one on GPU 1; ports

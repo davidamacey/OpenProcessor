@@ -8,8 +8,8 @@
 # --version (default: the VERSION file) and that CHANGELOG.md and frontend/CHANGELOG.md have a
 # [X.Y.Z] section. Then runs, each under `timeout` with its own log in --out (default: a mktemp dir):
 #   ancestry    scripts/release/check_release_ancestry.py: the latest v* tag is an ancestor of HEAD
-#   precommit   pre-commit --all-files, SKIP = the cargo hooks (the CI `native` job covers them)
-#   prepush     pre-commit --all-files --hook-stage pre-push
+#   precommit   prek --all-files, SKIP = the cargo hooks (the CI `native` job covers them)
+#   prepush     prek --all-files --hook-stage pre-push
 #   contracts   scripts/codegen/generate_contracts.py --check
 #   naming      scripts/codegen/check_naming_leaks.py
 #   versions    tests/test_version_consistency.py
@@ -17,7 +17,7 @@
 #   trivy_fs    trivy fs, exactly as security-scan.yml (plus skip-dirs for node_modules and venvs)
 # Prints "== <step> rc=N" per step and a summary; exits 1 if any step failed, 2 on a refused start.
 #
-# Python comes from ${PY:-.venv/bin/python}, pre-commit from ${PRE_COMMIT:-.venv/bin/pre-commit};
+# Python comes from ${PY:-.venv/bin/python}, prek from ${PREK:-.venv/bin/prek};
 # both are called directly, never sourced. Needs the tools the CI pre-commit job needs (go,
 # golangci-lint, hadolint, actionlint, shellcheck, shfmt, Docker) and trivy.
 # =============================================================================
@@ -25,7 +25,7 @@ set -uo pipefail
 
 SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 PY="${PY:-.venv/bin/python}"
-PRE_COMMIT="${PRE_COMMIT:-.venv/bin/pre-commit}"
+PREK="${PREK:-.venv/bin/prek}"
 CARGO_SKIP="cargo-fmt,cargo-clippy,cargo-doc,cargo-test,cargo-deny,cargo-deny-advisories,cargo-shear"
 VERSION=""
 OUT=""
@@ -82,8 +82,8 @@ step() {
 }
 
 step ancestry "$PY" scripts/release/check_release_ancestry.py
-step precommit env "SKIP=${CARGO_SKIP}" "$PRE_COMMIT" run --all-files
-step prepush "$PRE_COMMIT" run --all-files --hook-stage pre-push
+step precommit env "SKIP=${CARGO_SKIP}" "$PREK" run --all-files
+step prepush "$PREK" run --all-files --hook-stage pre-push
 step contracts "$PY" scripts/codegen/generate_contracts.py --check
 step naming "$PY" scripts/codegen/check_naming_leaks.py
 step versions "$PY" -m pytest -q --no-cov -p no:cacheprovider tests/test_version_consistency.py
