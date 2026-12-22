@@ -54,6 +54,7 @@ from src.schemas.curation.accounts import (
     SetupPasswordRequest,
     UserSelf,
 )
+from src.schemas.curation.admin_settings import SignInSettings
 from src.services.accounts import (
     AccountRefusalError,
     credentials,
@@ -67,7 +68,6 @@ from src.services.accounts.sessions import IssuedSession, utc_now
 
 if TYPE_CHECKING:
     from src.domain.account_records import SessionRecord, UserRecord
-    from src.schemas.curation.admin_settings import SignInSettings
 
 
 LOOPBACK_NAMES = frozenset({'localhost', '127.0.0.1', '::1'})
@@ -110,6 +110,12 @@ def _page_origin(request: Request) -> str | None:
     return f'{request_scheme(request)}://{host}' if host else None
 
 
+_FAILURE_MESSAGES = {
+    'passkey': ACCOUNT_REFUSALS['passkey_failed'],
+    'oidc': ACCOUNT_REFUSALS['oidc_failed'],
+}
+
+
 def _offers(request: Request, settings: SignInSettings) -> list[AuthMethodOffer]:
     """The ways to sign in and whether this server offers each one now, with the reason when it does not."""
     passkeys_ok = passkeys.passkeys_offered(_page_origin(request))
@@ -129,9 +135,30 @@ def _offers(request: Request, settings: SignInSettings) -> list[AuthMethodOffer]
                 reason_code=code,
                 reason=None if code is None else ACCOUNT_REFUSALS[code],
                 button_text=settings.oidc_button_text if method == 'oidc' and offered else None,
+                failure_message=_FAILURE_MESSAGES.get(method),
             )
         )
     return offers
+
+
+async def _reauth_offers(
+    request: Request, settings: SignInSettings, user: UserRecord, n_passkeys: int
+) -> list[AuthMethodOffer]:
+    """The ways this person can confirm who they are: of the ways of the server, those they have. The
+    password is one whenever they have a password (``POST /auth/reauth`` takes it even where people do
+    not sign in with one)."""
+    linked = settings.oidc_enabled and await oidc.can_reauth(user.user_key, settings.oidc_issuer)
+    has = {'password': user.password_hash is not None, 'passkey': n_passkeys > 0, 'oidc': linked}
+    return [
+        o.model_copy(
+            update={
+                'label': AUTH_METHOD_LABELS[o.method],
+                'offered': o.offered or o.method == 'password',
+            }
+        )
+        for o in _offers(request, settings)
+        if has[o.method]
+    ]
 
 
 def user_self(user: UserRecord, passkeys: int) -> UserSelf:
@@ -258,7 +285,9 @@ def _info_from_key(user: UserRecord, passkeys: int, scopes: frozenset[str]) -> S
 
 
 @global_router.get('/auth/session', response_model=SessionInfo, tags=['auth'])
-async def session_info(request: Request, principal: PrincipalDep) -> SessionInfo:
+async def session_info(
+    request: Request, principal: PrincipalDep, loaded: SignInLoadedOrNone
+) -> SessionInfo:
     """The signed-in person and this session; for a key, the person it acts for and its scopes."""
     record: SessionRecord | None = request.state.session_record
     if principal.user_key is None:  # a service key acts for no person
@@ -266,7 +295,11 @@ async def session_info(request: Request, principal: PrincipalDep) -> SessionInfo
     user, passkeys = await credentials.load_self(principal.user_key)
     if record is None:
         return _info_from_key(user, passkeys, principal.scopes)
-    return _info_from_record(user, passkeys, record)
+    # Unreadable settings leave no provider; a password and a passkey do not depend on them.
+    settings = SignInSettings() if loaded is None else loaded.sign_in
+    return _info_from_record(user, passkeys, record).model_copy(
+        update={'reauth_methods': await _reauth_offers(request, settings, user, passkeys)}
+    )
 
 
 @global_router.post('/auth/reauth', status_code=204, tags=['auth'])
