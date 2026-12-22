@@ -181,7 +181,12 @@ async fn the_directory_answers_before_any_library_is_open_and_in_every_scenario(
     assert_eq!(libraries.len(), 1);
     assert!(!libraries[0].slug.is_empty() && !libraries[0].display_name.is_empty());
     let gone = full
-        .forget_device(libraries[0].slug.clone(), DEVICE.into(), CancelToken::new())
+        .forget_device(
+            libraries[0].slug.clone(),
+            DEVICE.into(),
+            false,
+            CancelToken::new(),
+        )
         .await
         .unwrap();
     assert_ne!(gone.state_label, "");

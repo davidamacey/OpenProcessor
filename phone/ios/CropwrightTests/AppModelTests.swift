@@ -127,6 +127,35 @@ import Testing
     #expect(rig.model.phase == .connect)
   }
 
+  @Test func aStoreThatFailsToOpenAtLaunchSaysWhyOnTheLibraryScreen() async throws {
+    let rig = ModelRig()
+    await signedIn(rig)
+    await rig.model.choose(FakeDirectory.library)
+    let store = rig.model.environment.paths.data(for: "family")
+    try FileManager.default.removeItem(at: store)
+    try Data("not a folder".utf8).write(to: store)
+
+    let again = AppModel(environment: rig.model.environment, center: BackupCenter())
+    await again.start()
+
+    #expect(again.phase == .chooseLibrary)
+    guard case .failed(let sentence) = again.libraries else {
+      Issue.record("the failure was not kept: \(again.libraries)")
+      return
+    }
+    #expect(!sentence.isEmpty)
+  }
+
+  @Test func reconnectingSignsOutWithoutAskingTheServerThatRefused() async {
+    let rig = ModelRig()
+    await signedIn(rig)
+    await rig.model.choose(FakeDirectory.library)
+    await rig.model.reconnect()
+    #expect(rig.model.phase == .connect)
+    #expect(rig.secrets.read(SecretAccount.deviceKey) == nil)
+    #expect(rig.directory.forgotten.isEmpty)
+  }
+
   @Test func relaunchWithTheKeyAndLibraryStartsOnTheTabs() async {
     let rig = ModelRig()
     await signedIn(rig)

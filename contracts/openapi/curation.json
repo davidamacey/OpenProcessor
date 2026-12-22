@@ -136225,7 +136225,7 @@
     },
     "/curation/projects/{project}/library/phone/devices/{device_id}": {
       "delete": {
-        "description": "Forget a phone: its key is ended (its next request is a 401), its row and checkpoints are deleted\nand the act is audited. The photos it backed up stay. Answers the device that was forgotten.",
+        "description": "Forget a phone: its key is ended (its next request is a 401), its row and checkpoints are deleted\nand the act is audited. The photos it backed up stay. Answers the device that was forgotten.\n\n`keep_key=true` (change library) does the same but leaves the key working, so the phone can register in\nanother library. Only the phone's own key may ask for it; a browser session or another key is answered\n404 `device_not_found` and nothing is deleted.",
         "operationId": "delete_phone_device_curation_projects__project__library_phone_devices__device_id__delete",
         "parameters": [
           {
@@ -136245,6 +136245,16 @@
             "schema": {
               "title": "Project",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "keep_key",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Keep Key",
+              "type": "boolean"
             }
           }
         ],

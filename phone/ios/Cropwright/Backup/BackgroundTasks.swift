@@ -166,6 +166,12 @@ final class BackUpNow {
   }
 }
 
+/// The backup an upload session was made for. The session may outlive it, so it is held weakly.
+@MainActor
+private final class SessionOwner {
+  weak var controller: BackupController?
+}
+
 /// Holds the backup of the library the app is connected to, for the screens and for the system's calls
 /// that arrive with no screen open (the background session's events, the background tasks). In stub
 /// mode the library, the uploads and the path are stand-ins and nothing is scheduled with the system.
@@ -173,6 +179,11 @@ final class BackUpNow {
 @Observable
 final class BackupCenter {
   static let shared = BackupCenter()
+
+  /// How an upload of one library's session ended, told to the backup it was made for.
+  typealias UploadEnded = @Sendable (ResourceKey, UploadEnd) -> Void
+  /// What sends one library's files and what watches the path; a test hands in its own.
+  typealias Transport = @MainActor (Backup, ResourceExporter, @escaping UploadEnded) -> (any Uploader, any NetworkWatch)
 
   private(set) var controller: BackupController?
   private(set) var core: Core?
@@ -186,25 +197,30 @@ final class BackupCenter {
   @ObservationIgnored private var eventsFinished: (() -> Void)?
   @ObservationIgnored private let path = PathWatch()
   @ObservationIgnored private var foreground: (any NSObjectProtocol)?
+  @ObservationIgnored private let transport: Transport?
+
+  init(transport: Transport? = nil) {
+    self.transport = transport
+  }
 
   /// Called whenever the app's core changes: opened at launch (also when the system relaunched the app
   /// for its uploads), opened after registering, closed at sign-out.
   func attach(core: Core?, library: String?, environment: AppEnvironment, settings: DeviceSettings) {
     guard let core, let library else { return detach() }
     guard attached != ObjectIdentifier(core) else { return }
+    controller?.end()
     session?.cancelAll()
     session = nil
     let backup = core.backup()
     let data = environment.paths.data(for: library)
     let describeQueue = DescribeQueue(folder: data)
     let reader = Self.library(environment)
-    let exporter = ResourceExporter(
-      writer: reader,
-      folder: environment.paths.caches.appendingPathComponent("export", isDirectory: true)
-        .appendingPathComponent(library, isDirectory: true))
-    let ended: @Sendable (ResourceKey, UploadEnd) -> Void = { key, end in
+    let exporter = ResourceExporter(writer: reader, folder: environment.paths.export(for: library))
+    // The session's late answers go to the backup they were handed over by, never to a later one.
+    let owner = SessionOwner()
+    let ended: UploadEnded = { key, end in
       if end == .accepted { describeQueue.add(key.localRef) }
-      Task { @MainActor in BackupCenter.shared.controller?.uploadEnded(end) }
+      Task { @MainActor in owner.controller?.uploadEnded(end) }
     }
     let (uploader, network) = uploading(backup: backup, exporter: exporter, environment: environment, ended: ended)
     let scopeStore = ScopeStore(folder: data)
@@ -224,6 +240,7 @@ final class BackupCenter {
           if scheduled { BackgroundScheduler.schedule(refreshIn: delay) }
         }))
     controller = backupController
+    owner.controller = backupController
     attachSpace(core: core, library: library, environment: environment, settings: settings, reader: reader)
     startHeartbeat(backupController)
     attached = ObjectIdentifier(core)
@@ -233,6 +250,13 @@ final class BackupCenter {
     if environment.stub == nil { BackgroundScheduler.schedule() }
   }
 
+  /// Before a library is left: its backup is shut down (`BackupController.shutDown`). The next `attach` builds a new
+  /// one, for the same core too, so a library that could not be left backs up again.
+  func shutDown() async {
+    attached = nil
+    await controller?.shutDown()
+  }
+
   /// What sends the files and what watches the path: the background session and the path monitor in the app; in stub
   /// mode a stand-in server that answers at once, after `-stub-upload-hold` seconds, or (`-stub-upload refusing`)
   /// with a refusal, and a path that never changes.
@@ -240,6 +264,7 @@ final class BackupCenter {
     backup: Backup, exporter: ResourceExporter, environment: AppEnvironment,
     ended: @escaping @Sendable (ResourceKey, UploadEnd) -> Void
   ) -> (any Uploader, any NetworkWatch) {
+    if let transport { return transport(backup, exporter, ended) }
     if environment.stub != nil {
       let arguments = ProcessInfo.processInfo.arguments
       let stand = StubUploader(
@@ -250,7 +275,7 @@ final class BackupCenter {
     }
     let session = UploadSession(
       ledger: CoreLedger(backup: backup), exporter: exporter, trust: environment.trust,
-      onEventsFinished: { Task { @MainActor in BackupCenter.shared.finishEvents() } }, onEnded: ended)
+      onEventsFinished: { [weak self] in Task { @MainActor in self?.finishEvents() } }, onEnded: ended)
     session.connect()
     self.session = session
     return (session, path)
@@ -265,6 +290,7 @@ final class BackupCenter {
 
   /// The core is gone (sign-out): everything built over it goes with it.
   private func detach() {
+    controller?.end()
     session?.cancelAll()
     session = nil
     heartbeat?.stop()
@@ -337,18 +363,18 @@ final class BackupCenter {
     guard foreground == nil else { return }
     foreground = NotificationCenter.default.addObserver(
       forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main
-    ) { _ in
+    ) { [weak self] _ in
       MainActor.assumeIsolated {
-        guard let controller = BackupCenter.shared.controller else { return }
-        BackupCenter.shared.heartbeat?.start()
+        guard let self, let controller = self.controller else { return }
+        self.heartbeat?.start()
         Task { await controller.run(.appOpen) }
       }
     }
     let resign = UIApplication.willResignActiveNotification
-    NotificationCenter.default.addObserver(forName: resign, object: nil, queue: .main) { _ in
+    NotificationCenter.default.addObserver(forName: resign, object: nil, queue: .main) { [weak self] _ in
       MainActor.assumeIsolated {
-        BackupCenter.shared.heartbeat?.stop()
-        BackupCenter.shared.controller?.stopRecheck()
+        self?.heartbeat?.stop()
+        self?.controller?.stopRecheck()
       }
     }
   }

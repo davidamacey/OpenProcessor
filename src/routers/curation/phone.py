@@ -5,7 +5,8 @@ the phone's media).
 - ``GET    {L}/phone/connect``              the address and library slug the web page draws as a QR code
 - ``PUT    {L}/phone/devices/{device_id}``   a phone registers or reports (only its own key)
 - ``GET    {L}/phone/devices``               the Phones list, most recently seen first
-- ``DELETE {L}/phone/devices/{device_id}``   forget a phone: its key is ended, its rows deleted
+- ``DELETE {L}/phone/devices/{device_id}``   forget a phone: its rows deleted, its key ended (kept with
+  ``keep_key=true``, which only the phone's own key may ask)
 - ``POST   {L}/phone/backup/check``          which of these files the library holds (planning only)
 - ``POST   {L}/phone/backup/verify``         whether each stored copy is safe (the only proof)
 - ``GET    {L}/phone/photos/{image_id}/thumbnail|preview|original|members/{role}``  the photo's bytes,
@@ -250,12 +251,26 @@ async def get_phone_devices(
     tags=[TAG],
 )
 async def delete_phone_device(
-    device_id: DeviceId, caller: CallerDep, port: PortDep, session: DbSessionDep
+    device_id: DeviceId,
+    caller: CallerDep,
+    port: PortDep,
+    session: DbSessionDep,
+    keep_key: Annotated[bool, Query()] = False,
 ) -> PhoneDevice:
     """Forget a phone: its key is ended (its next request is a 401), its row and checkpoints are deleted
-    and the act is audited. The photos it backed up stay. Answers the device that was forgotten."""
+    and the act is audited. The photos it backed up stay. Answers the device that was forgotten.
+
+    `keep_key=true` (change library) does the same but leaves the key working, so the phone can register in
+    another library. Only the phone's own key may ask for it; a browser session or another key is answered
+    404 `device_not_found` and nothing is deleted."""
     return await devices.forget_device(
-        session, current_project_id(), device_id, caller, port, now=dt.datetime.now(dt.UTC)
+        session,
+        current_project_id(),
+        device_id,
+        caller,
+        port,
+        keep_key=keep_key,
+        now=dt.datetime.now(dt.UTC),
     )
 
 

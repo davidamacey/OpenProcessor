@@ -151,11 +151,19 @@ final class FakeWriter: ResourceWriter {
   struct State {
     var writes: [ResourceKey] = []
     var icloudOnly: Set<String> = []
+    var failing = false
+    /// While set, a write waits before it writes.
+    var held = false
+    var waiting = 0
   }
 
   let state = Mutex(State())
 
   func write(_ kind: ResourceKind, of identifier: String, to file: URL, network: Bool) async throws {
+    state.withLock { $0.waiting += 1 }
+    while state.withLock({ $0.held }) { try await Task.sleep(for: .milliseconds(10)) }
+    state.withLock { $0.waiting -= 1 }
+    if state.withLock({ $0.failing }) { throw ExportFailure.failed }
     let refuse = state.withLock { !network && $0.icloudOnly.contains(identifier) }
     if refuse { throw ExportFailure.needsNetwork }
     try Data((identifier + "/" + kind.word).utf8).write(to: file)
@@ -164,22 +172,43 @@ final class FakeWriter: ResourceWriter {
 
   var writes: [ResourceKey] { state.withLock { $0.writes } }
 
+  /// Every write fails from now on.
+  func failEveryWrite() { state.withLock { $0.failing = true } }
+
+  /// Holds every write until `release`.
+  func hold() { state.withLock { $0.held = true } }
+
+  func release() { state.withLock { $0.held = false } }
+
+  /// A write is under way and held.
+  var isWaiting: Bool { state.withLock { $0.waiting > 0 } }
+
   func onlyInICloud(_ identifier: String) { state.withLock { _ = $0.icloudOnly.insert(identifier) } }
 }
 
-/// A path the test sets.
+/// A path the test sets; its watcher hears of each change, as the path monitor's does.
 final class FakePath: NetworkWatch {
   let path = Mutex(PathSnapshot(satisfied: true, constrained: false, expensive: false))
+  private let handler = Mutex<(@Sendable () -> Void)?>(nil)
 
   var current: PathSnapshot { path.withLock { $0 } }
 
-  func set(_ snapshot: PathSnapshot) { path.withLock { $0 = snapshot } }
+  func onChange(_ handler: @escaping @Sendable () -> Void) { self.handler.withLock { $0 = handler } }
+
+  func set(_ snapshot: PathSnapshot) {
+    setUnheard(snapshot)
+    handler.withLock { $0 }?()
+  }
+
+  /// A path the watcher is not told of: for a pass that is to send nothing, which the path coming back must not undo.
+  func setUnheard(_ snapshot: PathSnapshot) { path.withLock { $0 = snapshot } }
 }
 
 /// Takes the uploads a pass hands over and records their start in the core, as the session does.
 final class FakeUploader: Uploader {
   let ledger: any UploadLedger
   let sent = Mutex<[(key: ResourceKey, request: UploadRequest)]>([])
+  private let handed = Mutex<[ResourceKey]>([])
 
   init(ledger: any UploadLedger) {
     self.ledger = ledger
@@ -193,7 +222,14 @@ final class FakeUploader: Uploader {
   func enqueue(_ key: ResourceKey, request: UploadRequest, policy: NetworkPolicy) throws {
     try ledger.started(key)
     sent.withLock { $0.append((key, request)) }
+    handed.withLock { $0.append(key) }
   }
+
+  /// Every upload ever handed over, ended ones too.
+  var everyKey: [ResourceKey] { handed.withLock { $0 } }
+
+  /// The session is done with this upload.
+  func finish(_ key: ResourceKey) { sent.withLock { $0.removeAll { $0.key == key } } }
 
   var keys: [ResourceKey] { sent.withLock { $0.map(\.key) } }
 
@@ -233,11 +269,19 @@ final class StubCoreFolder {
   let core: Core
   let folder: URL
 
-  init(_ scenario: StubScenario = .full) throws {
+  /// With `server`, the core speaks HTTP to that address instead of to the stub.
+  init(_ scenario: StubScenario = .full, server: String? = nil) throws {
     folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
-    core = try Core.openStub(
-      dataDir: folder.appendingPathComponent("data").path, cacheDir: folder.appendingPathComponent("cache").path,
-      deviceId: "test-device", scenario: scenario)
+    let data = folder.appendingPathComponent("data").path
+    let cache = folder.appendingPathComponent("cache").path
+    if let server {
+      core = try Core.open(
+        config: CoreConfig(
+          dataDir: data, cacheDir: cache, serverUrl: server, library: "family", deviceId: "test-device",
+          credential: "op_revoked_key", cacheCapBytes: nil, serverPin: nil))
+    } else {
+      core = try Core.openStub(dataDir: data, cacheDir: cache, deviceId: "test-device", scenario: scenario)
+    }
   }
 
   deinit {
@@ -269,13 +313,15 @@ final class BackupRig {
   /// `recheckSleep` is what the controller waits with between looks at files the server is still processing.
   init(
     _ assets: [LibraryAsset] = [], access: LibraryAccess = .full, scenario: StubScenario = .full,
-    recheckSleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
+    recheckSleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
+    budgetBytes: Int64 = 1_000_000_000, batch: UInt32 = 50, server: String? = nil
   ) throws {
     library = FakeLibrary(assets, access: access)
-    stub = try StubCoreFolder(scenario)
+    stub = try StubCoreFolder(scenario, server: server)
     (defaults, suite) = makeDefaults()
     history = ChangeHistory(history: library, folder: stub.folder.appendingPathComponent("data"))
-    exporter = ResourceExporter(writer: writer, folder: stub.folder.appendingPathComponent("export"))
+    exporter = ResourceExporter(
+      writer: writer, folder: stub.folder.appendingPathComponent("export"), budgetBytes: budgetBytes, batch: batch)
     uploader = FakeUploader(ledger: CoreLedger(backup: stub.core.backup()))
     describeQueue = DescribeQueue(folder: stub.folder.appendingPathComponent("data"))
     controller = BackupController(
@@ -298,9 +344,9 @@ final class BackupRig {
   /// A pass that hands nothing to the uploader (an unusable path), so the plans stay queued.
   func runWithoutUploading() async {
     let before = path.current
-    path.set(PathSnapshot(satisfied: false, constrained: false, expensive: false))
+    path.setUnheard(PathSnapshot(satisfied: false, constrained: false, expensive: false))
     await controller.run(.appOpen)
-    path.set(before)
+    path.setUnheard(before)
   }
 
   /// The uploads the core queued, whatever their back-off.
