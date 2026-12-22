@@ -18,7 +18,8 @@ fn repo_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..")
 }
 
-fn fake_exiftool() -> String {
+/// The path of the fake ExifTool of `op_media`, for `OP_EXIFTOOL_BIN`.
+pub fn fake_exiftool() -> String {
     repo_root()
         .join("engine/crates/op_media/tests/fixtures/fake_exiftool.sh")
         .display()

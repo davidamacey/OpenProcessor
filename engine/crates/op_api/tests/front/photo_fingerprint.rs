@@ -12,6 +12,7 @@ use op_api::settings::ApiSettings;
 use op_local_file::imohash::hash_reader;
 use serde_json::{Value, json};
 
+use crate::photo_capture::fake_exiftool;
 use crate::support::{Answer, Front, bounded, request, send, settings, start_both};
 
 const UNUSED_UPSTREAM: &str = "127.0.0.1:9";
@@ -442,12 +443,14 @@ async fn without_the_size_flag_no_header_is_read_and_no_size_is_answered() {
 
 /// A call of 512 keys on a pool of one process, with more items in flight than the pool admits
 /// (`OP_PHOTO_PATH_BLOCKING` 32 against 1 process and 4 waiting): the call queues for the pool
-/// and no item is answered `busy`.
-async fn a_512_key_call_on_a_one_process_pool(path: &str, with_size: bool) {
-    let store = Store::new(&[
+/// and no item is answered `busy`. `extra` are more settings of the front.
+async fn a_512_key_call_on_a_one_process_pool(path: &str, with_size: bool, extra: &[(&str, &str)]) {
+    let mut settings = vec![
         ("OP_EXIFTOOL_POOL_SIZE", "1"),
         ("OP_PHOTO_PATH_BLOCKING", "32"),
-    ]);
+    ];
+    settings.extend_from_slice(extra);
+    let store = Store::new(&settings);
     let key = store.landing("small.u.0", &host_image(SMALL));
     let keys = vec![key; 512];
     let (_public, internal) = start_both(store.settings.clone()).await;
@@ -470,15 +473,23 @@ async fn a_512_key_call_on_a_one_process_pool(path: &str, with_size: bool) {
 #[tokio::test]
 async fn a_full_fingerprint_call_with_sizes_queues_for_a_small_pool() {
     bounded("fingerprint_512_one_process", async {
-        a_512_key_call_on_a_one_process_pool(CALL, true).await;
+        a_512_key_call_on_a_one_process_pool(CALL, true, &[]).await;
     })
     .await;
 }
 
+/// The fake ExifTool reads here: 512 real capture reads one after another take seconds of processor time, which on a
+/// loaded host passed the request's 20 s, and this test is about the queue (real capture reads: `photo_capture.rs`).
 #[tokio::test]
 async fn a_full_capture_call_queues_for_a_small_pool() {
     bounded("capture_512_one_process", async {
-        a_512_key_call_on_a_one_process_pool("/internal/photo-path/v1/capture", false).await;
+        let fake = fake_exiftool();
+        a_512_key_call_on_a_one_process_pool(
+            "/internal/photo-path/v1/capture",
+            false,
+            &[("OP_EXIFTOOL_BIN", &fake)],
+        )
+        .await;
     })
     .await;
 }
