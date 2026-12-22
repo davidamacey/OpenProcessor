@@ -189,6 +189,35 @@ def _preflight_fails(snippet: str, **env: str) -> subprocess.CompletedProcess[st
     return _bash(f'source {SCRIPTS}/lib/round_preflight.sh\n{snippet}', **env)
 
 
+@pytest.mark.parametrize(
+    ('value', 'selected', 'fails'),
+    [
+        ('', 'fe-live', 1),
+        ('empty', 'fe-live', 1),
+        ('blank', 'fe-live', 1),
+        ('set', 'fe-live', 0),
+        ('', 'py-live', 0),
+    ],
+)
+def test_a_browser_tier_needs_the_face_set(
+    tmp_path: Path, value: str, selected: str, fails: int
+) -> None:
+    (tmp_path / 'empty').mkdir()
+    (tmp_path / 'set').mkdir()
+    (tmp_path / 'set' / 'labels.jsonl').write_text('{}\n')
+    (tmp_path / 'blank').mkdir()
+    (tmp_path / 'blank' / 'labels.jsonl').touch()
+    faces = str(tmp_path / value) if value else ''
+    done = _preflight_fails(
+        f'tier_selected() {{ [[ $1 == {selected} ]]; }}\n'
+        f'input_value() {{ echo "{faces}"; }}\n'
+        'INPUTS_FILE=i.env; pf_seed_faces; echo "fails=$PREFLIGHT_FAILS"'
+    )
+    assert f'fails={fails}' in done.stdout, done.stderr
+    if fails:
+        assert 'OP_R3_SEED_FACES' in done.stderr
+
+
 def test_the_preflight_does_not_want_the_scan_cache_to_exist_yet(tmp_path: Path) -> None:
     inputs = tmp_path / 'inputs.env'
     inputs.touch()

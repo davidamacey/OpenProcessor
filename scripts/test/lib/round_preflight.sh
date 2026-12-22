@@ -384,6 +384,15 @@ pf_veth_rule() {
     pf_fail "the udev rule $installed is missing or differs from scripts/test/host/$PF_VETH_RULE; without it every container start fails the browser tiers with ERR_NETWORK_CHANGED. Install: sudo install -m 0644 scripts/test/host/$PF_VETH_RULE /etc/udev/rules.d/ && sudo udevadm control --reload"
 }
 
+# The seed of the fresh install takes its person from the face set; without it a live browser tier finds no person.
+pf_seed_faces() {
+    pf_tier_selected_any "${PF_BROWSER_LIVE_TIERS[@]}" || return 0
+    local dir
+    dir=$(input_value OP_R3_SEED_FACES)
+    [[ -n $dir && -s $dir/labels.jsonl ]] \
+        || pf_fail "input OP_R3_SEED_FACES must name a folder holding a non-empty labels.jsonl (scripts/datasets/fetch_commons_faces.py); $INPUTS_FILE has ${dir:-nothing}"
+}
+
 # The whole preflight; exit 3 when anything failed.
 preflight() {
     PREFLIGHT_FAILS=0
@@ -405,6 +414,7 @@ preflight() {
     pf_mac
     pf_release
     pf_veth_rule
+    pf_seed_faces
     if ((PREFLIGHT_FAILS > 0)); then
         printf 'preflight: %s check(s) failed\n' "$PREFLIGHT_FAILS" >&2
         return 3
