@@ -5,6 +5,7 @@
    * kind. The order, the kinds and their sentences are the server's.
    */
   import { onDestroy } from 'svelte';
+  import type { PrintCard } from '$contracts/ts/libraryWire';
   import CollectionGrid from '$components/library/collections/CollectionGrid.svelte';
   import InfiniteFooter from '$components/ui/InfiniteFooter.svelte';
   import Button from '$components/ui/Button.svelte';
@@ -13,6 +14,7 @@
   import Icon from '$components/ui/Icon.svelte';
   import PageHeader from '$components/ui/PageHeader.svelte';
   import PageShell from '$components/ui/PageShell.svelte';
+  import DeletePrintDialog from './DeletePrintDialog.svelte';
   import PrintCreateDialog from './PrintCreateDialog.svelte';
   import PrintListCard from './PrintListCard.svelte';
   import { PrintsList } from './printsList.svelte';
@@ -20,6 +22,7 @@
 
   const list = new PrintsList();
   let creating = $state(false);
+  let deleting = $state<PrintCard | null>(null);
 
   void list.open();
   onDestroy(() => list.close());
@@ -88,7 +91,22 @@
   {:else}
     <CollectionGrid>
       {#each list.cards as print (print.print_id)}
-        <PrintListCard {print} kindLabel={labelOf(print.kind)} />
+        <div class="flex min-w-0 flex-col items-start gap-1">
+          <div class="w-full">
+            <PrintListCard {print} kindLabel={labelOf(print.kind)} />
+          </div>
+          <Button
+            size="sm"
+            variant="ghost"
+            class="touch:min-h-11"
+            icon="trash"
+            aria-label="Delete {print.title}"
+            data-testid="print-delete"
+            onclick={() => (deleting = print)}
+          >
+            Delete
+          </Button>
+        </div>
       {/each}
     </CollectionGrid>
     {#if list.nextCursor}
@@ -106,6 +124,17 @@
     {/if}
   {/if}
 </PageShell>
+
+{#if deleting}
+  <DeletePrintDialog
+    print={deleting}
+    onclose={() => (deleting = null)}
+    ondeleted={(id) => {
+      list.remove(id);
+      deleting = null;
+    }}
+  />
+{/if}
 
 {#if creating}
   <PrintCreateDialog onclose={() => (creating = false)} />

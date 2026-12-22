@@ -18,11 +18,12 @@ from __future__ import annotations
 import datetime as dt
 from typing import TYPE_CHECKING
 
-from src.db.repos import library_calendar as repo
+from src.db.repos import library_calendar as repo, library_people_reads
 from src.db.session import project_tx
 from src.domain.calendar_events import zone_of
 from src.domain.calendar_words import PRIVATE_SUMMARY, PRIVATE_VISIBILITIES
 from src.schemas.curation.library_calendar import (
+    CalendarEntryRow,
     CalendarEventRow,
     CalendarEvents,
     CalendarEventsQuery,
@@ -98,6 +99,17 @@ def entry_row(entry: repo.EntryRow) -> CalendarEventRow:
     )
 
 
+def _linked_row(
+    entry: repo.EntryRow, persons: dict[int, library_people_reads.PersonRow]
+) -> CalendarEntryRow:
+    person = persons.get(entry.person_entity_key) if entry.person_entity_key is not None else None
+    return CalendarEntryRow(
+        **entry_row(entry).model_dump(),
+        person_id=None if person is None else str(person.person_id),
+        person_name=None if person is None else person.name,
+    )
+
+
 async def list_events(
     session: AsyncSession, project: uuid.UUID, q: CalendarEventsQuery
 ) -> CalendarEvents:
@@ -110,11 +122,18 @@ async def list_events(
     lo, hi, first, last = window_of(q)
     after = _after(q.cursor)
     async with project_tx(session, project):
-        found = await repo.window_page(session, project, lo, hi, first, last, after, q.limit + 1)
-        total = await repo.window_total(session, project, lo, hi, first, last)
-    page = found[: q.limit]
+        found = await repo.window_page(
+            session, project, lo, hi, first, last, after, q.limit + 1, q.event_type
+        )
+        total = await repo.window_total(session, project, lo, hi, first, last, q.event_type)
+        page = found[: q.limit]
+        persons = await library_people_reads.persons_of_keys(
+            session,
+            project,
+            [e.person_entity_key for e in page if e.person_entity_key is not None],
+        )
     return CalendarEvents(
-        events=[entry_row(e) for e in page],
+        events=[_linked_row(e, persons) for e in page],
         next_cursor=(
             encode_cursor(
                 SORT_ID,

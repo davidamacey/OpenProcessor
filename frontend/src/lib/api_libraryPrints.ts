@@ -56,6 +56,13 @@ export function listPrints(cursor: string | null, signal?: AbortSignal): Promise
   );
 }
 
+/** `DELETE {L}/prints/{print_id}`: deletes the document, its exported files included. */
+export function deletePrint(printId: string): Promise<void> {
+  return apiFetch<void>(`${scoped()}/library/prints/${id(printId)}`, {
+    method: 'DELETE',
+  });
+}
+
 /** `PUT {L}/prints/{print_id}`: one edit against the revision on screen; 409 when it is behind,
  *  422 with the served sentence when the edit would cut a face, break a crop's shape or a text's
  *  length. Answers the document as it now stands. */
