@@ -199,7 +199,7 @@ class DbPromotionRecorder:
         self._remap = plan.class_remap
         self._promotion_id: uuid.UUID | None = None
 
-    async def record(self, *, served_name: str, triton_version: int) -> Recorded:
+    async def record(self, *, served_name: str, served_version: int) -> Recorded:
         new = repo.NewModel(
             project_id=self._project_id,
             name=served_name,
@@ -207,15 +207,15 @@ class DbPromotionRecorder:
             family='yolo26',
             task='detect',
             labels=self._labels,
-            artifact_storage_key=f'models/{served_name}/{triton_version}/{model_folder.WEIGHTS_FILE}',
+            artifact_storage_key=f'models/{served_name}/{served_version}/{model_folder.WEIGHTS_FILE}',
             created_by=self._requested_by,
         )
         async with self._sessions() as session:
             model, promotion = await repo.record_promotion(
                 session,
                 model=new,
-                triton_model_name=served_name,
-                triton_version=triton_version,
+                served_name=served_name,
+                served_version=served_version,
                 class_remap=remap_document(self._remap, self._run_job_id),
                 job_id=self._job_id,
                 promoted_by=self._requested_by,

@@ -56,6 +56,6 @@ async def test_the_stored_artifact_is_the_weights_file_of_the_version(
         requested_by='job',
     )
 
-    await recorder.record(served_name='cars__det', triton_version=3)
+    await recorder.record(served_name='cars__det', served_version=3)
 
     assert seen[0].artifact_storage_key == f'models/cars__det/3/{model_folder.WEIGHTS_FILE}'

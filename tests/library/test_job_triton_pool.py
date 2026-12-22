@@ -54,10 +54,10 @@ async def test_with_on_demand_the_job_asks_for_its_triton_pool(
     pool = await job_pool.triton_pool_for_job(fake_job_context(ctx))
 
     assert cast('Any', pool) is ctx.pool
-    assert ctx.asked == [TRITON]
+    assert ctx.asked == [POOL]
 
 
-TRITON = TRITON_CLIENT
+POOL = TRITON_CLIENT
 
 
 @pytest.mark.asyncio
@@ -71,7 +71,7 @@ async def test_without_on_demand_the_job_still_asks_for_its_pool(
     pool = await job_pool.triton_pool_for_job(fake_job_context(ctx))
 
     assert cast('Any', pool) is ctx.pool
-    assert ctx.asked == [TRITON]
+    assert ctx.asked == [POOL]
 
 
 def test_the_pool_is_the_apps_for_the_body_and_the_old_value_comes_back() -> None:
@@ -164,7 +164,7 @@ async def test_the_video_job_asks_for_the_triton_pool_without_on_demand_too(
 
     await analyse_run.run_job(fake_job_context(ctx))
 
-    assert TRITON in ctx.asked
+    assert POOL in ctx.asked
 
 
 @pytest.mark.asyncio
@@ -232,5 +232,5 @@ async def test_a_choice_with_pose_gives_the_ports_and_the_boxes_the_pose_model_o
 def test_both_workers_register_the_triton_client() -> None:
     from src.tasks import library_video_analyse
 
-    assert TRITON in library_video_analyse.CLIENT_FACTORIES
+    assert POOL in library_video_analyse.CLIENT_FACTORIES
     assert region_text.TRITON_CLIENT is TRITON_CLIENT

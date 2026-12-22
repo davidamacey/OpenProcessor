@@ -126,7 +126,7 @@ class Marker:
 
 
 def markers_from_json(raw: Any) -> dict[str, Marker]:
-    """The markers of the stored document (``deployment_settings('triton_model_residency')``); an entry that
+    """The markers of the stored document (``deployment_settings('model_residency')``); an entry that
     does not parse is dropped, so the model starts a new idle period (a wrong marker could only unload a model
     early, never keep one for ever)."""
     markers: dict[str, Marker] = {}

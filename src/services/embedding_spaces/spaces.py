@@ -146,7 +146,7 @@ async def register_space(
             else await session.run_sync(repo.ready_engine_contracts)
         )
     if ensure_loaded is not None:
-        await ensure_loaded([n for n in (model.triton_image_model, model.triton_text_model) if n])
+        await ensure_loaded([n for n in (model.image_model, model.text_model) if n])
     async with project_tx(session, project_id):
         state = availability(model, engines)
         if not state.available:

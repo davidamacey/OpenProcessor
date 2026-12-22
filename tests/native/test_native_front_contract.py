@@ -57,7 +57,7 @@ CASES = json.loads((CONTRACTS / 'frame_engine_plan_cases.json').read_text(encodi
 READ_BY_KEY = PROTOCOL['read_by_key']
 
 
-class Triton:
+class ModelServer:
     """``tritonclient``'s asyncio client on an engine, for the cases that go through it."""
 
     def __init__(self, engine: RustEngine) -> None:
@@ -74,10 +74,10 @@ class Triton:
 
 @pytest_asyncio.fixture
 async def triton() -> Any:
-    opened: list[Triton] = []
+    opened: list[ModelServer] = []
 
-    def open_(engine: RustEngine) -> Triton:
-        opened.append(Triton(engine))
+    def open_(engine: RustEngine) -> ModelServer:
+        opened.append(ModelServer(engine))
         return opened[-1]
 
     yield open_
@@ -419,7 +419,7 @@ async def test_readiness_follows_the_pipeline_and_draining(start: StartEngine, t
     )
 
 
-async def _not_ready(t: Triton) -> bool:
+async def _not_ready(t: ModelServer) -> bool:
     return not await t.client.is_server_ready()
 
 

@@ -32,6 +32,14 @@ tests/research_scripts/test_bench3_*.py	-	tests of the three-stack comparison be
 scripts/datasets/manifests/commons_events.json	Tritons[_ ](desde|en)	a public data file name that holds the word (7.2)
 src/schemas/renamed_fields.py	'triton_(name|model)'	the old request fields a 422 names with their replacement
 tests/test_renamed_request_fields.py	-	sends the old request fields and expects the refusal
+src/db/migrations/versions/0108_served_names.py	-	the revision that renames the old names (7.3)
+tests/db/test_migration_0108_served_names.py	-	seeds the old names the revision renames
+tests/db/test_upgrade_from_release.py	p\.triton_(model_name|version)|'triton_(model_name|version)'	reads the 0.7.0 install under its own column names (7.2)
+scripts/release/upgrade_seed/*	-	SQL run against the 0.7.0 schema (7.2)
+tests/storage/test_triton_model_residency_offline.py	-	pins the SQL of released revision 0060
+tests/storage/test_migration_0103_server_settings_key_offline.py	-	pins the SQL of released revision 0103
+tests/storage/test_transcript_link_key_offline.py	-	pins the SQL of released revision 0070
+tests/storage/test_video_start_offset_offline.py	-	pins released revision 0061 and the chain before it
 scripts/codegen/check_backend_names.py	-	this guard
 tests/codegen/test_check_backend_names.py	-	the tests of this guard
 
@@ -40,7 +48,7 @@ tests/codegen/test_check_backend_names.py	-	the tests of this guard
 .test_durations	-	pending: T1
 ATTRIBUTION.md	-	pending: D1
 Dockerfile	-	pending: T3
-LICENSE	-	pending: T1
+LICENSE	-	pending: D1
 SECURITY.md	-	pending: D1
 contracts/json/frame_engine_v1.json	-	pending: T3
 docker/test/compose.docs-shots.yml	-	pending: T3
@@ -170,7 +178,6 @@ engine/crates/op_engine_client/tests/codec_goldens.rs	-	pending: T3
 engine/video_engine/src/server/server.cpp	-	pending: T3
 examples/bakeoff/license_plate/profile.json	-	pending: T1
 examples/bakeoff/vehicle_wheel/profile.json	-	pending: T1
-examples/embedding/catalog.tsv	-	pending: T1
 examples/region_profiles/license_plate.json	-	pending: T1
 examples/region_profiles/vehicle_wheel.json	-	pending: T1
 export/scrfd_onnx.py	-	pending: T1
@@ -289,11 +296,9 @@ scripts/docs/capture_hero_frames.py	-	pending: T1
 scripts/docs/check_docs_vs_code.py	-	pending: T1
 scripts/docs/create-workflow-gif.sh	-	pending: T1
 scripts/lib/api_auth_httpx.py	-	pending: T1
-scripts/lib/cli_gpu.sh	-	pending: T1
 scripts/release/acceptance_phases.sh	-	pending: T1
 scripts/release/audit_image_files.py	-	pending: T1
 scripts/release/trivy-allowlist.txt	-	pending: T1
-scripts/release/upgrade_seed/promoted_model.sql	-	pending: T1
 scripts/research/cluster_diag/requirements_e_means.txt	-	pending: T1
 scripts/research/near_dup/live_ingest.py	-	pending: T1
 scripts/research/near_dup/requirements.lock	-	pending: T1
@@ -301,7 +306,6 @@ scripts/research/near_dup/trt_vectors.py	-	pending: T1
 scripts/research/title_model/requirements.txt	-	pending: T1
 scripts/research/title_model/scene_words_embed.py	-	pending: T1
 scripts/test/lib/round_install.sh	-	pending: T1
-scripts/validation/ch2_seed_rows.py	-	pending: T1
 src/app/factory.py	-	pending: T1
 src/app/lifespan.py	-	pending: T1
 src/app/resources.py	-	pending: T1
@@ -336,11 +340,7 @@ src/db/migrations/schema_0001/domain.py	-	pending: T1
 src/db/migrations/schema_0002/embeddings.py	-	pending: T1
 src/db/migrations/schema_0060/__init__.py	-	pending: T1
 src/db/migrations/schema_0060/apply.py	-	pending: T1
-src/db/models/embeddings.py	-	pending: T1
-src/db/models/projects.py	-	pending: T1
 src/db/models/serving.py	-	pending: T1
-src/db/models/training.py	-	pending: T1
-src/db/repos/embedding_spaces.py	-	pending: T1
 src/db/repos/model_residency.py	-	pending: T1
 src/db/repos/models.py	-	pending: T1
 src/db/repos/serving_reports.py	-	pending: T1
@@ -368,8 +368,6 @@ src/routers/models_export.py	-	pending: T1
 src/routers/models_lifecycle.py	-	pending: T1
 src/schemas/curation/processing.py	-	pending: T1
 src/services/analyze_pipeline.py	-	pending: T1
-src/services/backup/restore_files.py	-	pending: T1
-src/services/backup/runs.py	-	pending: T1
 src/services/clip_text_encoder.py	-	pending: T1
 src/services/config_store/activation_gate.py	-	pending: T1
 src/services/config_store/ingest_profile_validation.py	-	pending: T1
@@ -400,11 +398,8 @@ src/services/detection/region_text.py	-	pending: T1
 src/services/detection/region_text_read.py	-	pending: T1
 src/services/detection/segmenter_health.py	-	pending: T1
 src/services/embedding_spaces/catalog.py	-	pending: T1
-src/services/embedding_spaces/encoder_guard.py	-	pending: T1
 src/services/embedding_spaces/engine_state.py	-	pending: T1
 src/services/embedding_spaces/reindex.py	-	pending: T1
-src/services/embedding_spaces/reindex_encoder.py	-	pending: T1
-src/services/embedding_spaces/resolve.py	-	pending: T1
 src/services/embedding_spaces/spaces.py	-	pending: T1
 src/services/embedding_spaces/text_towers.py	-	pending: T1
 src/services/engine_inference.py	-	pending: T1
@@ -414,7 +409,6 @@ src/services/library/meanings/phrases.py	-	pending: T1
 src/services/library/memories/from_prompt.py	-	pending: T1
 src/services/library/plate_job.py	-	pending: T1
 src/services/library/plate_pass.py	-	pending: T1
-src/services/library/video/analyse_ports.py	-	pending: T1
 src/services/library/video/analyse_run.py	-	pending: T1
 src/services/library/video/objects_job.py	-	pending: T1
 src/services/library/video/video_plates.py	-	pending: T1
@@ -466,7 +460,6 @@ src/utils/class_names.py	-	pending: T1
 src/utils/retry.py	-	pending: T1
 src/utils/stage_timing.py	-	pending: T1
 src/utils/uint8_input.py	-	pending: T1
-tests/_embedding_registry_fake.py	-	pending: T1
 tests/_fake_model_registry.py	-	pending: T1
 tests/backup/test_maintenance.py	-	pending: T1
 tests/bench/test_final_bench.py	-	pending: T1
@@ -582,26 +575,17 @@ tests/curation/train_router/test_promote_gate.py	-	pending: T1
 tests/curation/trainer_runs/test_eval_summary_and_comparison.py	-	pending: T1
 tests/curation/trainer_runs/test_run_job_lifecycle.py	-	pending: T1
 tests/curation/worker_hot_reload/test_worker_runtime_holder_isolation.py	-	pending: T1
-tests/db/_research_seed.py	-	pending: T1
-tests/db/_rls_seed.py	-	pending: T1
 tests/db/test_config_author_routes.py	-	pending: T1
-tests/db/test_core_scope_and_seams.py	-	pending: T1
 tests/db/test_embedding_registry_schema.py	-	pending: T1
-tests/db/test_models_site_plans.py	-	pending: T1
 tests/db/test_plate_text_pass_db.py	-	pending: T1
-tests/db/test_upgrade_from_release.py	-	pending: T1
 tests/domain/test_display_names.py	-	pending: T1
 tests/embedding_spaces/_reindex_fakes.py	-	pending: T1
-tests/embedding_spaces/_seed.py	-	pending: T1
-tests/embedding_spaces/_switch_world.py	-	pending: T1
 tests/embedding_spaces/conftest.py	-	pending: T1
 tests/embedding_spaces/test_catalog.py	-	pending: T1
 tests/embedding_spaces/test_encoder_guard.py	-	pending: T1
 tests/embedding_spaces/test_engine_state.py	-	pending: T1
-tests/embedding_spaces/test_face_space.py	-	pending: T1
 tests/embedding_spaces/test_reindex_encoder.py	-	pending: T1
 tests/embedding_spaces/test_reindex_resume.py	-	pending: T1
-tests/embedding_spaces/test_resolve.py	-	pending: T1
 tests/embedding_spaces/test_switch.py	-	pending: T1
 tests/embedding_spaces/test_switch_db.py	-	pending: T1
 tests/embedding_spaces/test_text_towers.py	-	pending: T1
@@ -635,8 +619,6 @@ tests/integration/test_request_id_propagation.py	-	pending: T1
 tests/integration/wheel_worker.py	-	pending: T1
 tests/jobs/test_perf_summary.py	-	pending: T1
 tests/library/test_caldav_environment.py	-	pending: T1
-tests/library/test_exclusion_inherit.py	-	pending: T1
-tests/library/test_exclusion_sweep.py	-	pending: T1
 tests/library/test_job_triton_pool.py	-	pending: T1
 tests/library/test_library_encoder_hold.py	-	pending: T1
 tests/library/test_library_encoder_route.py	-	pending: T1
@@ -667,16 +649,13 @@ tests/periodic/test_gpu_arbiter_tick.py	-	pending: T1
 tests/periodic/test_model_idle_unload_region_guard.py	-	pending: T1
 tests/periodic/test_model_idle_unload_tick.py	-	pending: T1
 tests/periodic/test_serving_inventory_tick.py	-	pending: T1
-tests/projects/_promoted_seed.py	-	pending: T1
 tests/projects/test_clone_activations.py	-	pending: T1
 tests/projects/test_delete_model_unload.py	-	pending: T1
 tests/projects/test_delete_shared_model_in_use.py	-	pending: T1
 tests/projects/test_promote_namespacing.py	-	pending: T1
 tests/projects/test_route_scoping.py	-	pending: T1
 tests/promote/test_builtin_engine_contracts.py	-	pending: T1
-tests/promote/test_model_share_by_name.py	-	pending: T1
 tests/promote/test_promote_job.py	-	pending: T1
-tests/promote/test_promoted_artifact_key.py	-	pending: T1
 tests/records/test_region_dependency_health_pg.py	-	pending: T1
 tests/region_text/test_reread_whole_library.py	-	pending: T1
 tests/release/test_acceptance_review_phases.py	-	pending: T1
@@ -686,12 +665,7 @@ tests/scripts/test_api_auth_httpx.py	-	pending: T1
 tests/scripts/test_round_sh.py	-	pending: T1
 tests/services/test_home_sequencer.py	-	pending: T1
 tests/services/test_idle_unload.py	-	pending: T1
-tests/storage/test_deployment_setting_keys_offline.py	-	pending: T1
 tests/storage/test_migration_0059_count_offline.py	-	pending: T1
-tests/storage/test_migration_0103_server_settings_key_offline.py	-	pending: T1
-tests/storage/test_transcript_link_key_offline.py	-	pending: T1
-tests/storage/test_triton_model_residency_offline.py	-	pending: T1
-tests/storage/test_video_start_offset_offline.py	-	pending: T1
 tests/test_app_lifespan.py	-	pending: T1
 tests/test_bulk_sender_busy_retry.py	-	pending: T1
 tests/test_class_names.py	-	pending: T1
@@ -735,4 +709,3 @@ tests/test_triton_reconnect.py	-	pending: T1
 tests/test_triton_retry_predicate.py	-	pending: T1
 tests/test_triton_sync_deadline.py	-	pending: T1
 tests/trainer/test_train_handler.py	-	pending: T1
-tests/training/test_promoted_source.py	-	pending: T1

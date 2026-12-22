@@ -85,8 +85,8 @@ class Lab:
         self.dim = int(self.space.dim)
         with self.w.bound():
             resolved = asyncio.run(search.frame_space())
-        assert resolved.triton_text_model is not None
-        tower = _Tower(resolved.triton_text_model, self.dim)
+        assert resolved.text_model is not None
+        tower = _Tower(resolved.text_model, self.dim)
         monkeypatch.setattr(text_towers, 'clip_text_encoder', lambda: tower)
         self.encoder = search.TextEncoder(get=lambda _space: tower, executor=None)
         self.keys = [self.w.photo(n) for n in range(PHOTOS)]

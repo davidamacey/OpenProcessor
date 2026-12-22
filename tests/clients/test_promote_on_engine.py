@@ -254,7 +254,7 @@ async def test_the_periodic_reload_asks_the_engine_for_a_native_model_and_loads_
     async def live() -> list[Any]:
         from types import SimpleNamespace
 
-        return [SimpleNamespace(promotion=SimpleNamespace(triton_model_name=NAME))]
+        return [SimpleNamespace(promotion=SimpleNamespace(served_name=NAME))]
 
     monkeypatch.setattr(model_registry, 'all_live', live)
 
@@ -275,7 +275,7 @@ async def test_the_reload_reports_an_engine_that_cannot_be_asked(
     async def live() -> list[Any]:
         from types import SimpleNamespace
 
-        return [SimpleNamespace(promotion=SimpleNamespace(triton_model_name=NAME))]
+        return [SimpleNamespace(promotion=SimpleNamespace(served_name=NAME))]
 
     monkeypatch.setattr(model_registry, 'all_live', live)
 

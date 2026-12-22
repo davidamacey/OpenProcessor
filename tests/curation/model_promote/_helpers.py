@@ -96,8 +96,8 @@ class FakeRecorder:
     def labels(self) -> list[str]:
         return [self.class_id_to_name[i] for i in sorted(self.class_id_to_name)]
 
-    async def record(self, *, served_name: str, triton_version: int) -> FakeRecorder:
-        self.recorded.append((served_name, triton_version))
+    async def record(self, *, served_name: str, served_version: int) -> FakeRecorder:
+        self.recorded.append((served_name, served_version))
         return self
 
     async def withdraw(self) -> None:

@@ -52,7 +52,7 @@ async def _shared_model_users(record: ProjectRecord) -> list[SharedModel]:
     """
     return [
         SharedModel(
-            name=live.promotion.triton_model_name,
+            name=live.promotion.served_name,
             trained=live.model.origin == 'trained',
             consumers=tuple(consumers),
         )

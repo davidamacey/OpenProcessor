@@ -215,7 +215,7 @@ def test_a_text_query_of_a_mobileclip_library_uses_the_mobileclip_tower_on_a_pe_
     from tests.test_library_encoder_plan import _mobile_space
 
     frame = dataclasses.replace(
-        _mobile_space(Target.FRAME), triton_text_model=TritonModelConfig.CLIP_TEXT_MODEL
+        _mobile_space(Target.FRAME), text_model=TritonModelConfig.CLIP_TEXT_MODEL
     )
     tower = text_tower_for(frame, None)
     assert tower.text_model == TritonModelConfig.CLIP_TEXT_MODEL

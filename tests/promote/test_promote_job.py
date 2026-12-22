@@ -53,8 +53,8 @@ async def promote(project, name: str, version: int, labels=('car', 'truck')):
         return await repo.record_promotion(
             session,
             model=new_model(project, name, labels),
-            triton_model_name=name,
-            triton_version=version,
+            served_name=name,
+            served_version=version,
             class_remap=None,
             job_id=None,
             promoted_by='test',
@@ -64,8 +64,8 @@ async def promote(project, name: str, version: int, labels=('car', 'truck')):
 def live_rows(pg, name: str):
     return sql(
         pg,
-        'SELECT triton_version, superseded_at IS NULL FROM promotions '
-        'WHERE triton_model_name = %s ORDER BY triton_version',
+        'SELECT served_version, superseded_at IS NULL FROM promotions '
+        'WHERE served_name = %s ORDER BY served_version',
         name,
     )
 
@@ -168,7 +168,7 @@ async def test_the_registered_task_records_the_promotion_and_completes_the_job(
         the_plan, the_payload, recorder, native_converter, engine_builder, on_phase=None
     ):
         await on_phase('exporting')
-        recorded = await recorder.record(served_name=the_plan.served_name, triton_version=1)
+        recorded = await recorder.record(served_name=the_plan.served_name, served_version=1)
         await on_phase('loading')
         assert list(recorded.labels) == ['car', 'truck']
         return PromoteResponse(
@@ -199,8 +199,8 @@ async def test_the_registered_task_records_the_promotion_and_completes_the_job(
     assert result['served_name'] == 'cars__task'
     assert sql(
         pg,
-        'SELECT m.labels, p.triton_version, p.job_id = %s FROM promotions p '
-        "JOIN models m ON m.id = p.model_id WHERE p.triton_model_name = 'cars__task'",
+        'SELECT m.labels, p.served_version, p.job_id = %s FROM promotions p '
+        "JOIN models m ON m.id = p.model_id WHERE p.served_name = 'cars__task'",
         job_id,
     ) == [(['car', 'truck'], 1, True)]
     assert sql(
@@ -223,7 +223,7 @@ async def test_a_failing_promote_fails_the_job_and_leaves_no_promotion(
     async def failing(
         the_plan, the_payload, recorder, native_converter, engine_builder, on_phase=None
     ):
-        await recorder.record(served_name=the_plan.served_name, triton_version=1)
+        await recorder.record(served_name=the_plan.served_name, served_version=1)
         await recorder.withdraw()
         raise RequestRejectedError(502, 'triton refused the load')
 

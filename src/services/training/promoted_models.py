@@ -174,13 +174,13 @@ async def discover_promoted_models() -> list[dict[str, Any]]:
     """
     return [
         {
-            'name': live.promotion.triton_model_name,
+            'name': live.promotion.served_name,
             'job_id': live.run_job_id,
-            'version': str(live.promotion.triton_version),
+            'version': str(live.promotion.served_version),
             'promoted_at': live.promotion.promoted_at.isoformat(),
         }
         for live in await model_registry.owned_live(get_curation_config().project_slug)
-        if not is_core_model(live.promotion.triton_model_name)
+        if not is_core_model(live.promotion.served_name)
     ]
 
 

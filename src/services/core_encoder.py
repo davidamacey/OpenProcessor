@@ -134,10 +134,10 @@ def use_of_version(model_key: str, version: int, target: Target) -> EncoderUse:
             model, or its resize rule is no engine recipe.
     """
     row = _row(model_key, version)
-    if row.triton_image_model is None:
+    if row.image_model is None:
         msg = f'the embedding catalog row {model_key} v{version} has no image model'
         raise CoreEncoderError(msg)
-    return _use(row, row.triton_image_model, target)
+    return _use(row, row.image_model, target)
 
 
 def encoder_name_of_space(space: str) -> str:

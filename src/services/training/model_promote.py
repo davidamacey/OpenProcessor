@@ -96,7 +96,7 @@ class PromotionRecorder(Protocol):
     in PostgreSQL are the source and the files their rendering.
     """
 
-    async def record(self, *, served_name: str, triton_version: int) -> RecordedPromotion: ...
+    async def record(self, *, served_name: str, served_version: int) -> RecordedPromotion: ...
 
     async def withdraw(self) -> None: ...
 
@@ -251,7 +251,7 @@ class ModelPromoter(ModelLoadControl):
         # so the registry, not a side file, says what the model's outputs mean (class identity is
         # the name). Any failure from here withdraws the rows and puts the repository back.
         try:
-            recorded = await recorder.record(served_name=served_name, triton_version=next_version)
+            recorded = await recorder.record(served_name=served_name, served_version=next_version)
             config_path = model_dir / 'config.pbtxt'
             labels_path = model_dir / 'labels.txt'
             config = render_fused_config(served_name, max_batch_size, input_size=input_size)

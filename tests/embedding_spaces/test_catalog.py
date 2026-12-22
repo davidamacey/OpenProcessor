@@ -35,8 +35,8 @@ def _version(model_key: str = 'pe_core_l14_336', version: int = 1) -> repo.Model
         weights_ref=e.weights_ref,
         weights_sha256=e.weights_sha256,
         precision=e.precision,
-        triton_image_model=e.triton_image_model,
-        triton_text_model=e.triton_text_model,
+        image_model=e.image_model,
+        text_model=e.text_model,
         engine_parity_min_cos=None,
         licence=e.licence,
         status=e.status,
@@ -72,9 +72,9 @@ def test_the_default_spaces_are_catalog_versions_and_crops_use_the_crop_encoder(
     by_key = {(e.model_key, e.version): e for e in load_catalog()}
     frame, crop = by_key[FRAME_ENCODER], by_key[crop_encoder()]
     assert crop.model_key == f'pe_core_l14_crop{size}'
-    assert frame.triton_image_model == PE_IMAGE_MODEL
-    assert crop.triton_image_model == PE_CROP_MODEL
-    assert crop.triton_text_model == frame.triton_text_model  # one text tower for both spaces
+    assert frame.image_model == PE_IMAGE_MODEL
+    assert crop.image_model == PE_CROP_MODEL
+    assert crop.text_model == frame.text_model  # one text tower for both spaces
     assert (crop.weights_ref, crop.weights_sha256) == (frame.weights_ref, frame.weights_sha256)
     image = crop.input_spec['image']
     assert image['size'] == [size, size]
@@ -130,7 +130,7 @@ def test_mobileclip_version_2_takes_uint8_and_version_1_is_retired() -> None:
     assert (one.status, two.status) == ('retired', 'available')
     assert (one.input_spec['image']['dtype'], two.input_spec['image']['dtype']) == ('fp32', 'uint8')
     assert two.input_spec['image']['normalize'] == 'in_graph'
-    same = ('modalities', 'native_dim', 'weights_ref', 'weights_sha256', 'triton_image_model')
+    same = ('modalities', 'native_dim', 'weights_ref', 'weights_sha256', 'image_model')
     assert [getattr(one, k) for k in same] == [getattr(two, k) for k in same]
     assert not availability(_version('mobileclip2_s2', 1), shipped_engines()).available
 
@@ -204,8 +204,8 @@ def test_the_face_row_parses_and_its_image_spec_is_the_uint8_contract_of_the_fac
     face = by_key[FACE_SPACE_ENCODER]
     assert (face.modalities, face.native_dim, face.matryoshka_dims) == (('image',), 512, ())
     assert (face.distance, face.precision, face.status) == ('cosine', 'fp16', 'available')
-    assert face.triton_image_model == FRAME_ENGINE_FACE_RECOGNISER
-    assert face.triton_text_model is None
+    assert face.image_model == FRAME_ENGINE_FACE_RECOGNISER
+    assert face.text_model is None
     assert set(face.input_spec) == {'image'}
     contract = {e.name: e.input_contract for e in builtin.SHIPPED}[FRAME_ENGINE_FACE_RECOGNISER]
     assert contract.model_dump(mode='json', exclude_none=True) == face.input_spec['image']

@@ -506,8 +506,8 @@ def seed_space(
         if found
         else conn.execute(
             'INSERT INTO embedding_model_versions (model_key, version, modalities, native_dim, distance, '
-            'input_spec, input_spec_sha256, weights_ref, weights_sha256, precision, triton_image_model, '
-            "triton_text_model, licence, status, created_by) VALUES (%s, 1, ARRAY['image', 'text'], %s, "
+            'input_spec, input_spec_sha256, weights_ref, weights_sha256, precision, image_model, '
+            "text_model, licence, status, created_by) VALUES (%s, 1, ARRAY['image', 'text'], %s, "
             "'cosine', '{}', 'sha', 'hf:x@y', 'w', 'fp16', 'img', 'txt', 'apache-2.0', 'available', 'ch2-gate') "
             'RETURNING id',
             (model_key, ctx.vector_dim),

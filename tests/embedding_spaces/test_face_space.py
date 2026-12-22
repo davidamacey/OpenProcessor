@@ -100,5 +100,5 @@ def test_the_face_encoder_build_is_the_frame_engines_uint8_recogniser_at_112() -
     build = served_encoder_for(Target.FACE)
     assert (build.model, build.size) == (FRAME_ENGINE_FACE_RECOGNISER, 112)
     face = {(e.model_key, e.version): e for e in load_catalog()}[FACE_SPACE_ENCODER]
-    assert face.triton_image_model == build.model
+    assert face.image_model == build.model
     assert face.input_spec['image']['size'] == [build.size, build.size]

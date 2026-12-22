@@ -406,7 +406,7 @@ def seed_builtin_engines(session: Session, models_dir: Path = MODELS_DIR) -> lis
         session.add(
             ModelEngine(
                 model_id=model.id,
-                triton_model_name=shipped.name,
+                served_name=shipped.name,
                 precision=shipped.precision,
                 input_size=shipped.input_size,
                 input_contract=_dump(shipped.input_contract),

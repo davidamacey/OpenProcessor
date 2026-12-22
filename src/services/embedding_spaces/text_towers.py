@@ -1,7 +1,7 @@
 """Which text tower answers a query for a space: the one of the space's own text model.
 
 A space is registered for a model version, and the version names its text model
-(``triton_text_model``). Library search, the meanings build and a memory from words encode the
+(``text_model``). Library search, the meanings build and a memory from words encode the
 query with that model's tower: PE-Core's (:class:`~src.clients.pe_encoder.PEEncoder`) or
 MobileCLIP's (:class:`~src.services.clip_text_encoder.ClipTextEncoder`). A space of any other text
 model is refused (422), never encoded with the wrong tower.
@@ -41,7 +41,7 @@ def text_tower_for(space: ResolvedSpace, pe_encoder: TextEncoding | None) -> Tex
         EmbeddingSpaceError: ``embedding_model_unavailable`` (422), the space needs a text model
             this API does not serve (or PE's, with no PE tower open).
     """
-    model = space.triton_text_model
+    model = space.text_model
     if model == TritonModelConfig.CLIP_TEXT_MODEL:
         return clip_text_encoder()
     if pe_encoder is not None and model == pe_encoder.text_model:

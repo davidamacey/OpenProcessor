@@ -77,7 +77,7 @@ class Lab:
             version = await run_repo(
                 'read the version', get_model_version_by_id, self.track_space.model_version_id
             )
-            return None if version is None else version.triton_image_model
+            return None if version is None else version.image_model
 
         return asyncio.run(read())
 

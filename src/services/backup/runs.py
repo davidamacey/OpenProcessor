@@ -489,7 +489,7 @@ async def run_backup_job(ctx: JobContext) -> dict[str, Any]:
         refs = await targets_repo.sources_by_id(
             session, [uuid.UUID(s) for s in target.include_sources]
         )
-    promoted = tuple(m.promotion.triton_model_name for m in await model_registry.all_live())
+    promoted = tuple(m.promotion.served_name for m in await model_registry.all_live())
     folders = {str(i): Path(r.path) for i, r in refs.items() if r.path is not None}
     env = sources.source_env(promoted, folders)
     try:

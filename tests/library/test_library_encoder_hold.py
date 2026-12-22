@@ -81,7 +81,7 @@ async def test_a_workspace_of_another_encoder_is_still_a_409(
     pe_space = _space_of('pe', Target.ITEM)
 
     async def embedding_space(_target: Target) -> ResolvedSpace:
-        return ResolvedSpace(**{**pe_space.__dict__, 'triton_image_model': 'older_image'})
+        return ResolvedSpace(**{**pe_space.__dict__, 'image_model': 'older_image'})
 
     monkeypatch.setattr(encoder_guard, 'embedding_space', embedding_space)
     with bind_project(_record(kind='workspace')), pytest.raises(EmbeddingSpaceError) as err:

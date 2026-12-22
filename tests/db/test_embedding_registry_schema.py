@@ -98,7 +98,7 @@ def test_a_model_version_needs_its_triton_models_for_its_modalities(conn) -> Non
         conn.execute(
             'INSERT INTO embedding_model_versions (model_key, version, modalities, native_dim, '
             'distance, input_spec, input_spec_sha256, weights_ref, weights_sha256, precision, '
-            "triton_image_model, licence, status, created_by) VALUES ('textless', 1, "
+            "image_model, licence, status, created_by) VALUES ('textless', 1, "
             "ARRAY['image', 'text'], 512, 'cosine', '{}', 's', 'r', 'w', 'fp16', 'img', 'mit', "
             "'available', 'test')"
         )

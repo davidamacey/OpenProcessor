@@ -1,6 +1,6 @@
 """``op.periodic.model_idle_unload``: the tick on a real database, with a fake Triton.
 
-The marker is ``deployment_settings('triton_model_residency')``; the GPU arbiter's document is never touched.
+The marker is ``deployment_settings('model_residency')``; the GPU arbiter's document is never touched.
 Pending wave run (needs the database fixture).
 """
 

@@ -90,5 +90,10 @@ def test_the_downgrade_deletes_the_settings_row_and_restores_both_lists() -> Non
 
 
 def test_the_model_and_the_domain_list_name_the_new_values() -> None:
-    assert (*SETTING_KEYS, 'server_settings') == DEPLOYMENT_SETTING_KEYS
+    # revision 0108 renames one key and adds none
+    at_head = tuple(
+        'model_residency' if key == 'triton_model_residency' else key
+        for key in (*SETTING_KEYS, 'server_settings')
+    )
+    assert at_head == DEPLOYMENT_SETTING_KEYS
     assert 'server_settings_changed' in AUDIT_KINDS

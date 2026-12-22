@@ -110,8 +110,8 @@ def _core_space(target: Target) -> ResolvedSpace:
         dim=row.native_dim,
         model_key=row.model_key,
         model_version=row.version,
-        triton_image_model=row.triton_image_model,
-        triton_text_model=row.triton_text_model,
+        image_model=row.image_model,
+        text_model=row.text_model,
         vector_table='t',
         input_size=image_input_size(row.input_spec),
     )

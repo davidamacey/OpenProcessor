@@ -127,7 +127,7 @@ async def discover_foreign_shared_models() -> list[dict[str, Any]]:
     (a ``model_shares`` row), for ``?include_other_projects=true``."""
     return [
         {
-            'name': live.promotion.triton_model_name,
+            'name': live.promotion.served_name,
             'job_id': live.run_job_id,
             'promoted_at': live.promotion.promoted_at.isoformat(),
             'project': live.owner_slug,

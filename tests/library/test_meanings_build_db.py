@@ -128,8 +128,8 @@ class Lab:
             dim=self.dim,
             model_key='test_encoder',
             model_version=1,
-            triton_image_model=None,
-            triton_text_model=None,
+            image_model=None,
+            text_model=None,
             vector_table=self.space.vector_table,
             input_size=None,
         )

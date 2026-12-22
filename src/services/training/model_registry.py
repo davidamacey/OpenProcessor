@@ -70,7 +70,7 @@ async def owned_live(slug: str) -> list[repo.LiveModel]:
 
 
 async def owned_names(slug: str) -> list[str]:
-    return [m.promotion.triton_model_name for m in await owned_live(slug)]
+    return [m.promotion.served_name for m in await owned_live(slug)]
 
 
 async def owned_shares(slug: str) -> list[tuple[repo.LiveModel, list[str]]]:
@@ -83,7 +83,7 @@ async def owned_shares(slug: str) -> list[tuple[repo.LiveModel, list[str]]]:
             return []
         grouped: dict[str, tuple[repo.LiveModel, list[str]]] = {}
         for live, consumer in await repo.list_live_shares(session, owner.id):
-            grouped.setdefault(live.promotion.triton_model_name, (live, []))[1].append(consumer)
+            grouped.setdefault(live.promotion.served_name, (live, []))[1].append(consumer)
         return list(grouped.values())
 
     return await _read('models a project shares', work)
@@ -116,7 +116,7 @@ async def promoted_source(served_name: str) -> PromotedSource | None:
             else await session.run_sync(lambda sync: runs_repo.get(sync, run_id))
         )
         return PromotedSource(
-            live.promotion.triton_version,
+            live.promotion.served_version,
             None if run is None else checkpoint_path_of(run),
             live.owner_slug,
             live.run_job_id,

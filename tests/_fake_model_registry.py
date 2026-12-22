@@ -59,8 +59,8 @@ class FakeModelRegistry:
             id=uuid.uuid4(),
             project_id=model.project_id or uuid.uuid4(),
             model_id=model.id,
-            triton_model_name=served_name,
-            triton_version=version,
+            served_name=served_name,
+            served_version=version,
             class_remap=None,
             job_id=None,
             promoted_at=_NOW,
@@ -81,7 +81,7 @@ class FakeModelRegistry:
         return [m for _, m in sorted(self.live.items()) if m.owner_slug == slug]
 
     async def owned_names(self, slug: str) -> list[str]:
-        return [m.promotion.triton_model_name for m in await self.owned_live(slug)]
+        return [m.promotion.served_name for m in await self.owned_live(slug)]
 
     async def all_live(self) -> list[repo.LiveModel]:
         return [m for _, m in sorted(self.live.items())]

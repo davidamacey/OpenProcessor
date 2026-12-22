@@ -71,7 +71,7 @@ def library() -> Iterator[None]:
 def _mobile_space(target: Target) -> ResolvedSpace:
     return dataclasses.replace(
         default_space(target, key=MOBILE_SPACE, dim=512),
-        triton_image_model=TritonModelConfig.CLIP_IMAGE_MODEL,
+        image_model=TritonModelConfig.CLIP_IMAGE_MODEL,
         input_size=256,
     )
 
@@ -222,7 +222,7 @@ async def test_core_under_mobileclip_passes_the_guard_finish_photos_makes(  # sm
 
     face = dataclasses.replace(
         default_space(Target.FACE, FACE_SPACE, 512),
-        triton_image_model=served_encoder_for(Target.FACE).model,
+        image_model=served_encoder_for(Target.FACE).model,
         input_size=served_encoder_for(Target.FACE).size,
     )
     embedding_registry.add(face, primary=True)

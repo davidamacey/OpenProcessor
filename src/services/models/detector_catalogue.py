@@ -130,7 +130,7 @@ async def _candidates(include_shared: bool, default: str) -> list[_Candidate]:
         )
     if include_shared:
         for live in await model_registry.shared_with(slug):
-            name = live.promotion.triton_model_name
+            name = live.promotion.served_name
             found.setdefault(
                 name,
                 _Candidate(

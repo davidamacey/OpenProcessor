@@ -86,7 +86,7 @@ def wired(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
         return SimpleNamespace(
             model_key=model_key,
             version=version,
-            triton_image_model=build.model,
+            image_model=build.model,
             input_spec={'image': {'size': [build.size, build.size]}},
         )
 

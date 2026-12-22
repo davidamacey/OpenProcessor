@@ -108,7 +108,7 @@ def ready_text_tower(request: Request, what: str, space: ResolvedSpace) -> Any:
     library the 503 also names the encoder choice route: a library whose model this install lacks is
     given a way out (choose a built encoder, which re-embeds it), not only a missing model."""
     pe = getattr(request.app.state, 'pe_encoder', None)
-    model = space.triton_text_model
+    model = space.text_model
     if pe is None and model == TritonModelConfig.PE_TEXT_MODEL:
         tower = None
     else:

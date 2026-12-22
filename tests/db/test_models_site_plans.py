@@ -88,8 +88,8 @@ async def test_the_model_statements_read_their_indexes(world) -> None:
             _, promotion = await models.record_promotion(
                 session,
                 model=new,
-                triton_model_name='plan-model',
-                triton_version=1,
+                served_name='plan-model',
+                served_version=1,
                 class_remap=None,
                 job_id=None,
                 promoted_by='plan',

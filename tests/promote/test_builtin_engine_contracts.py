@@ -121,7 +121,7 @@ def test_every_shipped_engine_has_a_ready_row_with_a_valid_contract(pg) -> None:
 
     rows = sql(
         pg,
-        'SELECT e.triton_model_name, e.status, e.input_contract, e.output_contract, e.max_batch, '
+        'SELECT e.served_name, e.status, e.input_contract, e.output_contract, e.max_batch, '
         'm.origin, m.project_id FROM model_engines e JOIN models m ON m.id = e.model_id '
         "WHERE m.origin = 'builtin' ORDER BY 1",
     )
@@ -142,13 +142,13 @@ def test_seeding_twice_inserts_nothing_and_keeps_a_measured_figure(pg) -> None:
         builtin.seed_builtin_engines(session)
     sql(
         pg,
-        "UPDATE model_engines SET device_mib_measured = 4321 WHERE triton_model_name = 'pe_image_encoder'",
+        "UPDATE model_engines SET device_mib_measured = 4321 WHERE served_name = 'pe_image_encoder'",
     )
     with deployment_session(pg.engine('app')) as session:
         assert builtin.seed_builtin_engines(session) == []
     assert sql(
         pg,
-        "SELECT device_mib_measured FROM model_engines WHERE triton_model_name = 'pe_image_encoder'",
+        "SELECT device_mib_measured FROM model_engines WHERE served_name = 'pe_image_encoder'",
     ) == [(4321,)]
 
 
@@ -167,23 +167,23 @@ def test_the_catalogued_encoders_are_available_with_the_seeded_engines(pg) -> No
         if entry.status == 'retired':  # a retired version's contract is no longer served
             continue
         wanted = EncoderInputSpec.model_validate(entry.input_spec).image
-        assert entry.triton_image_model is not None
-        engine = EngineInputContract.model_validate(ready[entry.triton_image_model])
+        assert entry.image_model is not None
+        engine = EngineInputContract.model_validate(ready[entry.image_model])
         state = availability(cast('Any', entry), ready)
         if entry.model_key in other_crop_rows:
             assert wanted != engine, (
-                f'{entry.model_key} is of another size than the seeded {entry.triton_image_model}'
+                f'{entry.model_key} is of another size than the seeded {entry.image_model}'
                 f' ({engine.size}); the seeded contract must be the configured size only'
             )
             assert not state.available, entry.model_key
             assert state.reason == (
-                f'The installed engine for {model_display_name(entry.triton_image_model)} was built '
+                f'The installed engine for {model_display_name(entry.image_model)} was built '
                 'for a different image input than this model expects. Rebuild the engine to use it.'
             ), entry.model_key
         else:
             assert wanted == engine, (
                 f'{entry.model_key}: catalog image contract {wanted} differs from the seeded '
-                f'{entry.triton_image_model} contract {engine}'
+                f'{entry.image_model} contract {engine}'
             )
             assert state.available is True, entry.model_key
 

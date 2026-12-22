@@ -58,7 +58,7 @@ async def reload_promoted_models(
 
     promoted_names = [
         name
-        for name in (m.promotion.triton_model_name for m in live)
+        for name in (m.promotion.served_name for m in live)
         if (p.triton_models_dir / name).is_dir()
         and not (honor_unloaded and (p.triton_models_dir / name / UNLOADED_MARKER).exists())
     ]

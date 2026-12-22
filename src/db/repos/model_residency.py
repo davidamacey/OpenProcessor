@@ -1,4 +1,4 @@
-"""The idle-unload markers of Triton's models: ``deployment_settings('triton_model_residency')``.
+"""The idle-unload markers of Triton's models: ``deployment_settings('model_residency')``.
 
 One row whose jsonb value maps a model name to ``{since, count}`` (``src/services/models/idle_unload.py``). Every
 function takes the caller's sync ``Session`` inside a deployment transaction and never commits. Only the idle-unload
@@ -17,7 +17,7 @@ from sqlalchemy import text
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
-KEY = 'triton_model_residency'
+KEY = 'model_residency'
 UPDATED_BY = 'model_idle_unload'
 
 #: The two statements as text (``tests/db/test_model_residency_plans.py`` reads their plans).
