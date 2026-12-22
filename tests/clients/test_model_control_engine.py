@@ -6,7 +6,6 @@ repository and tensor rules, so the clients connect, load, unload, read and infe
 
 from __future__ import annotations
 
-import threading
 import time
 from typing import TYPE_CHECKING
 
@@ -64,13 +63,21 @@ async def test_a_load_the_engine_refuses_fails_with_its_reason(engine: Running) 
 async def test_a_model_another_caller_is_loading_is_waited_for(
     engine: Running, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(model_residency, 'LOADING_POLL_S', 0.05)
+    monkeypatch.setattr(model_residency, 'LOADING_POLL_S', 0.01)
     engine.engine.states[YOLO] = 'LOADING'
-    threading.Timer(0.3, lambda: engine.engine.states.__setitem__(YOLO, 'READY')).start()
-    started = time.monotonic()
+    engine.engine.ready_on_index[YOLO] = 3
     assert await model_residency.ensure_loaded(YOLO) is True
-    assert time.monotonic() - started >= 0.25
+    assert [c for c in engine.engine.calls if c[0] == 'index'] == [('index', '')] * 3
     assert [c for c in engine.engine.calls if c[0] == 'load'] == [('load', YOLO)]
+
+
+@pytest.mark.asyncio
+async def test_a_model_that_turns_ready_between_two_reads_is_ready(engine: Running) -> None:
+    """The load is refused because another caller's load is running, and that load ends before the
+    engine is asked again: the first read after the refusal already says READY."""
+    engine.engine.states[YOLO] = 'LOADING'
+    engine.engine.ready_on_index[YOLO] = 1
+    assert await model_residency.ensure_loaded(YOLO) is True
 
 
 @pytest.mark.asyncio

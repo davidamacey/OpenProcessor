@@ -328,6 +328,23 @@ with its files and labels, and only loses the link that names the erased library
 training set is not missing an image and no count of missing images is needed. The same answer is in the
 `kept_for_models` field of the dry run and of the finished job.
 
+## An erasure that stops
+
+The rows of an erased photo are deleted first; its copies in other projects and its files follow. A job that
+stops in between is shown as failed, and the daily trash tick finishes what it left, with at most one such job
+a day for each project. It reaches no further than the erasure did and acts as the person who asked. A photo
+you added again in the meantime keeps its files and copies, and a file that any library still holds is not
+moved into quarantine. When the person who asked is no longer an active account, the erased photos' files still
+go, no copy in another project is removed, their ids stay on the erasure's row and the job says why.
+
+- **Paused and archived projects are not swept.** What an erasure left there stays on disk until the project is
+  resumed, or deleted.
+- Files in a project's uploads folder wait while a combine or a dataset import of that project is queued,
+  running, paused or interrupted.
+- **After an upgrade from 0.7.0**, the first tick finishes what stopped erasures left, which includes deleting
+  their photos' old copies in other projects. Where the record of the job itself is gone, no copy in another
+  project is removed: the log says for how many photos, and their ids stay on the erasure's row.
+
 ## Quarantine
 
 When you empty a library's trash, the photos you threw away leave the library, and the files they were read
@@ -636,7 +653,7 @@ and a box a person draws is kept without its text. Copy text, the photo's own te
 removed or hidden by the mode, in a library or in a workspace.
 
 A reading is kept as long as its photo unless the setting `raw_retention_days` ("keep for N days", 1 or more; none by default)
-is set in the privacy settings. Once a day (02:50, server time) a check starts the `plate_text_purge` job with that bound for each
+is set in the privacy settings. Once a day (UTC) an hourly check starts the `plate_text_purge` job with that bound for each
 project that has the setting and a reading run older than it. The job removes the readings of an item whose readings were
 all made more than that many days ago (the age is the start of the reading's run), in any mode, without pausing the region
 stage; an item with one newer reading stays whole. A workspace whose active region profile marks no plate text is skipped.

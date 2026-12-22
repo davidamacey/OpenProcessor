@@ -13,11 +13,16 @@ import type {
   CalendarAlbums,
   CalendarAccounts,
   CalendarDisconnect,
+  CalendarEvents,
+  CalendarEventsQuery,
   CalendarMatchResult,
   CalendarMatches,
   CalendarMatchesQuery,
   CalendarSources,
   CalendarSourceToggle,
+  BirthdayLink,
+  BirthdayLinkRequest,
+  CaldavRequest,
   Event,
   Events,
   EventPatch,
@@ -100,6 +105,15 @@ export function addIcsLink(url: string): Promise<CalendarAccount> {
   });
 }
 
+/** `POST {L}/calendar/accounts/caldav`: connects a CalDAV server. The same server address and
+ *  user name again replace that account's password; its calendars and events stay. */
+export function connectCaldav(body: CaldavRequest): Promise<CalendarAccount> {
+  return apiFetch<CalendarAccount>(`${scoped()}/library/calendar/accounts/caldav`, {
+    method: 'POST',
+    ...json(body),
+  });
+}
+
 /** `DELETE {L}/calendar/accounts/{account_id}`: disconnects; with `purge` the stored events and
  *  matches go too. The answer has the counts. */
 export function disconnectAccount(
@@ -146,6 +160,32 @@ export function syncAccount(accountId: string): Promise<JobRefWire> {
   return apiFetch<JobRefWire>(
     `${scoped()}/library/calendar/accounts/${encodeURIComponent(accountId)}/sync`,
     { method: 'POST' },
+  );
+}
+
+/** `GET {L}/calendar/events`: the entries that start in the window, in start order, cursor
+ *  paged; `event_type: 'birthday'` lists the birthdays only. */
+export function getCalendarEvents(
+  query: Pick<CalendarEventsQuery, 'from' | 'to' | 'event_type' | 'cursor'>,
+  signal?: AbortSignal,
+): Promise<CalendarEvents> {
+  return apiFetch<CalendarEvents>(
+    `${scoped()}/library/calendar/events${qs({ ...query, limit: EVENTS_PAGE_LIMIT })}`,
+    {},
+    signal,
+  );
+}
+
+/** `PUT {L}/calendar/events/{calendar_event_id}/person`: says whose birthday the entry is, for
+ *  every year of it; null clears the link. */
+export function linkBirthdayPerson(
+  calendarEventId: string,
+  personId: string | null,
+): Promise<BirthdayLink> {
+  const body: BirthdayLinkRequest = { person_id: personId };
+  return apiFetch<BirthdayLink>(
+    `${scoped()}/library/calendar/events/${encodeURIComponent(calendarEventId)}/person`,
+    { method: 'PUT', ...json(body) },
   );
 }
 

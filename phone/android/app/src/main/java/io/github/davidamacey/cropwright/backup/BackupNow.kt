@@ -32,6 +32,18 @@ object BackupNow {
   private const val POLL_MS = 3000L
   private const val UNKNOWN_BYTES = JobInfo.NETWORK_BYTES_UNKNOWN.toLong()
 
+  /** Ends a "Back up now" that is waiting or running, however the system was asked for it. */
+  fun cancelAll(
+    context: Context,
+    sdk: Int = Build.VERSION.SDK_INT,
+  ) {
+    WorkManager.getInstance(context).cancelUniqueWork(WORK_NAME)
+    // The job exists from Android 14; below that the id could be one of WorkManager's own jobs.
+    if (sdk >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+      context.getSystemService(JobScheduler::class.java).cancel(JOB_ID)
+    }
+  }
+
   /** Whether the system took the request. False when the app is not in a state that lets the job start. */
   fun start(
     context: Context,

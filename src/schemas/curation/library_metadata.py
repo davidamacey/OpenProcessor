@@ -545,6 +545,8 @@ class OperationRow(LibraryResponse):
         created_at='2026-11-20T10:00:00Z',
         n_media=40,
         undone=False,
+        state=None,
+        state_label=None,
     )
 
     op_id: str
@@ -553,6 +555,12 @@ class OperationRow(LibraryResponse):
     created_at: str
     n_media: int
     undone: bool
+    state: Literal['writing', 'interrupted'] | None = Field(
+        description='Null when the act finished. `writing`: it is still being made, and undo is '
+        'refused (409). `interrupted`: its job died part way; `n_media` counts what was written '
+        'so far (0 when the act records its count at the end) and undo withdraws it.'
+    )
+    state_label: str | None = Field(description='The words for `state`; null with it.')
 
 
 class OperationsQuery(PageQuery):

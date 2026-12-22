@@ -36,7 +36,8 @@ FIRST_NIGHT = dt.datetime(2026, 10, 20, 3, 0, tzinfo=dt.UTC)
 
 
 class Repository:
-    """Nightly runs of ``db`` and ``files`` snapshots; ``forget`` keeps the newest run of each of the last days."""
+    """Nightly runs of ``db`` and ``files`` snapshots; ``forget`` keeps the dumps of the newest run of each of the
+    last days, as the policy over ``--tag db`` does."""
 
     def __init__(self) -> None:
         self.snapshots_list: list[Snapshot] = []
@@ -51,7 +52,9 @@ class Repository:
                         id=f'{night:02d}{kind[0]}{minute}'.ljust(64, '0'),
                         time=when + dt.timedelta(minutes=minute),
                         tags=('op', f'run:{run}', kind),
-                        paths=(),
+                        paths=('/scratch/jobs/0b2c0000-0000-4000-8000-000000000000/manifest',)
+                        if minute == 8
+                        else (),
                         hostname='openprocessor',
                     )
                 )
@@ -67,14 +70,18 @@ class Repository:
     def unlock(self, *, timeout_s: float) -> None:
         self.unlocked += 1
 
-    def forget(self, policy: Any, *, prune: bool, timeout_s: float) -> Any:
+    def forget(self, policy: Any, *, timeout_s: float) -> Any:
         assert policy.keep_daily == KEEP_DAILY
         kept = self.kept_runs()
-        gone = [s for s in self.snapshots_list if _run_of(s) not in kept]
-        self.snapshots_list = [s for s in self.snapshots_list if _run_of(s) in kept]
-        return SimpleNamespace(
-            removed=tuple(s.id for s in gone), kept_count=len(self.snapshots_list)
-        )
+        gone = [s.id for s in self.snapshots_list if 'db' in s.tags and _run_of(s) not in kept]
+        self.forget_snapshots(gone, timeout_s=timeout_s)
+        return SimpleNamespace(removed=tuple(gone), kept_count=len(kept))
+
+    def forget_snapshots(self, snapshots: Sequence[str], *, timeout_s: float) -> None:
+        self.snapshots_list = [s for s in self.snapshots_list if s.id not in snapshots]
+
+    def prune(self, *, timeout_s: float) -> None:
+        pass
 
 
 def _run_of(snapshot: Snapshot) -> uuid.UUID:

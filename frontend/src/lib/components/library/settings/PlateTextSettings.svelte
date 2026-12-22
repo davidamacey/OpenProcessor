@@ -47,7 +47,7 @@
     <PlateTurnOnEstimate />
   {/if}
   {#if !sw.on}
-    <PlateTextRemove />
+    <PlateTextRemove {onchanged} />
   {/if}
   {#if sw.on && sw.singleReader}
     <p class="text-meta text-fg-2" data-testid="plate-single-reader">

@@ -57,9 +57,18 @@ class _Recorder:
     def check(self, *, timeout_s: float, read_data_subset: tuple[int, int]) -> None:
         self.calls.append('check')
 
-    def forget(self, policy: Any, *, prune: bool, timeout_s: float) -> Any:
+    def snapshots(self, *, timeout_s: float, tags: Any = ()) -> list[Any]:
+        return []
+
+    def forget(self, policy: Any, *, timeout_s: float) -> Any:
         self.calls.append('forget')
         return SimpleNamespace(removed=(), kept_count=1)
+
+    def forget_snapshots(self, snapshots: Any, *, timeout_s: float) -> None:
+        self.calls.append('forget_snapshots')
+
+    def prune(self, *, timeout_s: float) -> None:
+        self.calls.append('prune')
 
 
 def test_a_verify_unlocks_the_repository_before_it_reads_it() -> None:
@@ -76,4 +85,4 @@ def test_a_prune_unlocks_the_repository_before_it_forgets() -> None:
 
     target = SimpleNamespace(target_key=1, keep_daily=7, keep_weekly=4, keep_monthly=6)
     asyncio.run(retention.prune(fake_as(TargetRow, target), client, reconcile=reconciled))
-    assert client.calls == ['unlock', 'forget']
+    assert client.calls == ['unlock', 'forget', 'prune']

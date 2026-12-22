@@ -9,8 +9,8 @@ import kotlinx.serialization.json.Json
 
 /**
  * What the last complete scan of one volume saw. A scan reads only the items modified since `generation` while the
- * `version` and the folder choice (`scope`) are the same; any change of either starts a full scan. Generation
- * numbers are reset when the version changes
+ * `version`, the folder choice (`scope`) and the `access` to the library are the same; any change of one starts a full
+ * scan, because granting more photos changes no row. Generation numbers are reset when the version changes
  * (https://developer.android.com/reference/android/provider/MediaStore.MediaColumns#GENERATION_MODIFIED).
  */
 @Serializable
@@ -18,6 +18,8 @@ data class VolumeMark(
   val version: String,
   val generation: Long,
   val scope: String,
+  /** `null` in a mark that does not say, which matches no access. */
+  val access: MediaAccess? = null,
 )
 
 /** The marks of every volume, in one small file in the app's private folder. */
@@ -35,6 +37,10 @@ class Generations(
     volume: String,
     mark: VolumeMark,
   ) = write(read() + (volume to mark))
+
+  fun forget() {
+    file.delete()
+  }
 
   private fun read(): Map<String, VolumeMark> =
     if (!file.isFile) {

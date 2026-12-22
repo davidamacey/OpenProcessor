@@ -201,6 +201,13 @@ impl Engine {
         self.rt().call(call, f)
     }
 
+    /// The load's workspace arena is on the card: the governor stops counting its lease against
+    /// the card's free memory, which now shows it, before this engine's contexts ask for theirs.
+    /// Call it only where the arena is known to exist.
+    pub fn workspace_allocated(&self) {
+        self.rt().workspace_allocated();
+    }
+
     /// `getNbOptimizationProfiles` (always at least 1).
     ///
     /// # Errors

@@ -109,7 +109,10 @@ class ModelsNotLoadableError(JobFailedError):
         rows = '; '.join(
             f'{m["name"]} ({m["state"]}): {m["reason"] or "no reason given"}' for m in state.broken
         )
-        super().__init__('model_unavailable', f'a required model will not load: {rows}')
+        super().__init__(
+            'model_unavailable',
+            f'a required model will not load: {rows}. Repair them with ./openprocessor models repair',
+        )
 
 
 class ModelsStillLoadingError(JobFailedError):

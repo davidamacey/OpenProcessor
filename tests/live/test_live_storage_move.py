@@ -94,6 +94,26 @@ def test_a_folder_of_several_sizes_moves_whole_and_a_rerun_copies_nothing(
     assert switched == [True, True]
 
 
+def test_a_moved_folder_with_a_readable_tree_keeps_one_object_per_original(
+    folder: Path, bucket_store: tuple[S3Store, Any, str, str]
+) -> None:
+    store, _, _, _ = bucket_store
+    key = 'projects/1/originals/ab/small'
+    link = folder / 'readable' / 'cars' / '2024' / 'a.jpg'
+    link.parent.mkdir(parents=True)
+    link.hardlink_to(folder / key)
+
+    moved = move_store(folder, store, install_id=INSTALL_ID, dry_run=False, switch=lambda: None)
+
+    assert (moved.copied, moved.skipped) == (3, 1)
+    assert not [found for found in store.list_keys() if found.startswith('readable/')]
+    # what an erasure removes of the original: its own key, after which no object holds the photo
+    store.delete_keys([key])
+    assert sorted(found for found in store.list_keys() if found != MARKER_KEY) == sorted(
+        k for k in SIZES if k != key
+    )
+
+
 def test_a_changed_object_in_the_bucket_fails_the_verify(
     folder: Path, bucket_store: tuple[S3Store, Any, str, str]
 ) -> None:

@@ -3,9 +3,14 @@
 //! (<https://github.com/triton-inference-server/server/blob/main/docs/protocol/extension_statistics.md>).
 //! The counts are those of `op_frame_engine_model_*` (plan 6.5); one source, two readers.
 //!
-//! Filled: `inference_count`, `execution_count`, and the `queue` and `compute_infer` durations of
-//! `inference_stats`, each with its count. Everything else (`last_inference`, batch statistics,
-//! `memory_usage`, the cache and per-phase timings the runtime does not separate) stays unset.
+//! Filled: `inference_count`, `execution_count`, `last_inference`, and the `queue` and
+//! `compute_infer` durations of `inference_stats`, each with its count. Everything else (batch
+//! statistics, `memory_usage`, the cache and per-phase timings the runtime does not separate) stays
+//! unset.
+//!
+//! `last_inference` (the extension's field, milliseconds since the epoch) is read our way here: the
+//! last answered call, or the load when none was answered since, so that a model just loaded never
+//! looks idle. A model never loaded reports 0.
 
 use crate::models::metrics::{ByModel, ModelMetrics};
 use crate::proto::{InferStatistics, ModelStatistics, StatisticDuration};
@@ -25,6 +30,7 @@ pub fn of(metrics: &ModelMetrics, model: &str, version: &str) -> ModelStatistics
         version: version.to_owned(),
         inference_count: inferences,
         execution_count: executions,
+        last_inference: metrics.last_used_ms(model),
         inference_stats: Some(InferStatistics {
             queue: Some(StatisticDuration {
                 count: inferences,
@@ -48,7 +54,25 @@ fn nanos(seconds: f64) -> u64 {
 
 #[cfg(test)]
 mod tests {
+    use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
     use super::*;
+
+    fn at(ms: u64) -> SystemTime {
+        UNIX_EPOCH + Duration::from_millis(ms)
+    }
+
+    #[test]
+    fn last_inference_is_the_last_use_the_load_until_a_call_is_answered() {
+        let metrics = ModelMetrics::default();
+        // the load, no call answered yet
+        metrics.used("m", at(1_000));
+        assert_eq!(of(&metrics, "m", "1").last_inference, 1_000);
+        // a call answered later
+        metrics.used("m", at(2_500));
+        assert_eq!(of(&metrics, "m", "1").last_inference, 2_500);
+        assert_eq!(of(&metrics, "other", "1").last_inference, 0);
+    }
 
     #[test]
     fn the_counts_of_the_series_are_the_statistics() {
@@ -86,6 +110,7 @@ mod tests {
         let metrics = ModelMetrics::default();
         let s = of(&metrics, "idle", "1");
         assert_eq!((s.inference_count, s.execution_count), (0, 0));
+        assert_eq!(s.last_inference, 0, "never loaded");
         assert!(
             metrics
                 .inference_count

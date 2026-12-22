@@ -2,6 +2,7 @@ package io.github.davidamacey.cropwright.backup
 
 import io.github.davidamacey.cropwright.core.AssetDescription
 import io.github.davidamacey.cropwright.core.BackupInterface
+import io.github.davidamacey.cropwright.core.BackupStatus
 import io.github.davidamacey.cropwright.core.CancelToken
 import io.github.davidamacey.cropwright.core.CheckSummary
 import io.github.davidamacey.cropwright.core.DescribeSummary
@@ -29,11 +30,13 @@ import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -65,7 +68,14 @@ class PlannerCore {
   val reports = mutableListOf<DeviceInfo>()
   var checks = 0
   var uploadFails: PhoneException? = null
+
+  /** The server took the upload's creation before it failed, so the core kept its address beside the file. */
+  var addressKept = false
   val resets = mutableListOf<List<UploadKey>>()
+  val dropped = mutableListOf<List<String>>()
+
+  /** Told when an upload has been taken by the server. */
+  var onSent: () -> Unit = {}
 
   /** Originals the server has accepted and not finished with: a description of one of them is skipped. */
   val notProved = mutableSetOf<String>()
@@ -74,6 +84,16 @@ class PlannerCore {
   var killedMidUpload = false
 
   init {
+    every { core.status() } answers
+      { BackupStatus(sent.size.toULong(), 0UL, (toRead.size + due.size).toULong(), 0UL) }
+    every { core.dropOutsideScope(any()) } answers
+      {
+        val kept = firstArg<List<String>>()
+        dropped += kept
+        toRead.removeAll { it.localRef !in kept }
+        due.removeAll { it.localRef !in kept && it.localRef !in inFlight }
+        0UL
+      }
     every { core.list(any()) } answers
       {
         val listed = firstArg<List<LocalResource>>()
@@ -128,6 +148,7 @@ class PlannerCore {
           killedMidUpload = false
           kotlinx.coroutines.awaitCancellation()
         }
+        if (addressKept) File(thirdArg<String>() + ".tus").writeText("https://server/uploads/1")
         // A refused upload is recorded by the core itself, which backs the resource off: it is no longer due.
         uploadFails?.let {
           due.removeAll { plan -> plan.localRef == ref }
@@ -137,6 +158,7 @@ class PlannerCore {
         sent[ref] = File(thirdArg<String>()).readBytes()
         due.removeAll { it.localRef == ref }
         inFlight -= ref
+        onSent()
         UploadResult("id-$ref", "accepted")
       }
     every { core.reconcilePresent(any(), any()) } answers
@@ -172,10 +194,12 @@ class BackupControllerTest {
   private var network: NetworkFacts? = WIFI
   private var rule = UploadNetwork(cellular = false)
   private var settings = DeviceSettingsValues()
+  private var chosen = FolderScope()
 
   private fun controller(
     scope: TestScope,
     opener: OriginalOpener = originals,
+    reporting: suspend (suspend () -> Unit) -> Unit = { it() },
   ): BackupController {
     val io = StandardTestDispatcher(scope.testScheduler)
     val generations = Generations(File(tmp.root, "generations.json"))
@@ -184,7 +208,7 @@ class BackupControllerTest {
       scanner = MediaScanner(library, generations, planner.core, io),
       reader = ResourceReader(library, opener, File(tmp.root, "exports"), io),
       access = { access },
-      folders = { FolderScope() },
+      folders = { chosen },
       network = { rule },
       probe = { network },
       newCancel = { token },
@@ -193,7 +217,15 @@ class BackupControllerTest {
       device = DeviceFacts("Pixel", "16", "0.1.0"),
       settings = { settings },
       backlog = DescribeBacklog(File(tmp.root, "describe_backlog.json")),
+      reporting = reporting,
     )
+  }
+
+  private fun addPhotosInFolders(vararg folders: Pair<Long, String>) {
+    val rows =
+      folders.map { (id, folder) -> FakeRow(photo(id, folder).copy(size = "bytes of $id".length.toLong()), id) }
+    library.volumes["external_primary"] = FakeLibrary.Volume("v1", 10, rows.toMutableList())
+    folders.forEach { (id, _) -> originals.bytes[id] = "bytes of $id".toByteArray() }
   }
 
   private fun addPhotos(vararg ids: Long) {
@@ -503,6 +535,32 @@ class BackupControllerTest {
     }
 
   @Test
+  fun aServerFailureDuringATransferKeepsTheCopyAndItsAddressForTheNextTry() =
+    runTest {
+      addPhotos(1)
+      planner.addressKept = true
+      planner.uploadFails = PhoneException.Server(500.toUShort())
+
+      val report = controller(this).run()
+
+      assertEquals(1, report.failed)
+      assertFalse(report.offline)
+      val kept = File(tmp.root, "exports").list().orEmpty().toSet()
+      assertEquals(setOf("${ref(1)}-image", "${ref(1)}-image.tus"), kept)
+    }
+
+  @Test
+  fun aServerThatRefusesToStartAnUploadLeavesNoCopyBehind() =
+    runTest {
+      addPhotos(1, 2)
+      planner.uploadFails = PhoneException.Server(503.toUShort())
+
+      controller(this).run()
+
+      assertEquals(emptyList<String>(), File(tmp.root, "exports").list().orEmpty().toList())
+    }
+
+  @Test
   fun aRefusedUploadIsTheCoresToRetryAndTheRunGoesOn() =
     runTest {
       addPhotos(1)
@@ -560,5 +618,94 @@ class BackupControllerTest {
       verify(exactly = 0) { planner.core.uploadFailed(any(), any(), any(), any()) }
       assertTrue(File(tmp.root, "exports").listFiles().orEmpty().isNotEmpty())
       assertNull(planner.sent[ref(1)])
+    }
+
+  @Test
+  fun aNarrowedChoiceDropsWhatWaitsOutsideTheChosenFolders() =
+    runTest {
+      addPhotosInFolders(1L to "DCIM/Camera/", 2L to "WhatsApp/Images/")
+      chosen = FolderScope(setOf("DCIM/Camera/"))
+
+      controller(this).run()
+
+      assertEquals(listOf(listOf(ref(1))), planner.dropped)
+    }
+
+  @Test
+  fun underSelectedPhotosAccessNothingIsDroppedForTheChoice() =
+    runTest {
+      addPhotosInFolders(1L to "DCIM/Camera/", 2L to "WhatsApp/Images/")
+      chosen = FolderScope(setOf("DCIM/Camera/"))
+      access = BackupAccess(MediaAccess.Partial, originals = true)
+
+      controller(this).run()
+
+      assertTrue(planner.dropped.isEmpty())
+    }
+
+  @Test
+  fun withAVolumeMissingNothingIsDroppedForTheChoice() =
+    runTest {
+      addPhotosInFolders(1L to "DCIM/Camera/")
+      library.volumes["1234-ABCD"] =
+        FakeLibrary.Volume("sd", 5, mutableListOf(FakeRow(photo(5, volume = "1234-ABCD"), 1)))
+      originals.bytes[5] = ByteArray(0)
+      controller(this).run()
+      planner.dropped.clear()
+
+      library.volumes.getValue("1234-ABCD").version = null
+      chosen = FolderScope(setOf("DCIM/Camera/"))
+      controller(this).run()
+
+      assertTrue(planner.dropped.isEmpty())
+    }
+
+  @Test
+  fun aFolderUntickedWhileTheRunUploadsIsNotSent() =
+    runTest {
+      addPhotosInFolders(1L to "DCIM/Camera/", 2L to "WhatsApp/Images/")
+      planner.onSent = { chosen = FolderScope(setOf("DCIM/Camera/")) }
+
+      val report = controller(this).run()
+
+      assertEquals(setOf(ref(1)), planner.sent.keys)
+      assertEquals(1, report.uploaded)
+    }
+
+  @Test
+  fun theRunSendsItsReportAsAReportSoLeavingCanWaitForIt() =
+    runTest {
+      addPhotos(1)
+
+      controller(this, reporting = {}).run()
+
+      assertTrue(planner.reports.isEmpty())
+    }
+
+  @Test
+  fun aRunLeftBehindByLeavingTheLibraryWritesNoBacklog() =
+    runTest {
+      addPhotos(1, 2)
+      val stuck = CompletableDeferred<Unit>()
+      coEvery { planner.core.tusUpload(any(), any(), any(), any(), any()) } coAnswers
+        {
+          withContext(NonCancellable) { stuck.await() }
+          UploadResult("id", "accepted")
+        }
+      val gate = BackupGate()
+      val controller = controller(this)
+      val run = launch { gate.run { controller.run() } }
+      advanceUntilIdle()
+      var left = false
+      val stop = launch { gate.stopped { left = true } }
+      advanceUntilIdle()
+      val leftWhileStuck = left
+
+      stuck.complete(Unit)
+      run.join()
+      stop.join()
+
+      assertTrue(leftWhileStuck)
+      assertEquals(emptyList<MediaItem>(), DescribeBacklog(File(tmp.root, "describe_backlog.json")).items())
     }
 }

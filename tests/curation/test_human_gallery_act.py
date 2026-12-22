@@ -408,6 +408,42 @@ def test_a_replayed_act_appends_nothing_and_a_photo_gone_is_skipped(
     assert keys[0] == keys[1]
 
 
+def _statuses(monkeypatch: pytest.MonkeyPatch, *statuses: str) -> None:
+    """The operation's row reads ``statuses`` in turn, then the last of them."""
+    left = list(statuses)
+
+    async def locked(*_args: Any) -> str:
+        return left.pop(0) if len(left) > 1 else left[0]
+
+    monkeypatch.setattr(human, 'lock_label_operation_status', locked)
+
+
+@pytest.mark.parametrize('status', ['undoing', 'undone'])
+def test_a_writer_writes_no_chunk_once_its_operation_is_undone(
+    monkeypatch: pytest.MonkeyPatch, status: str
+) -> None:
+    rec = Recorder(monkeypatch)
+    _statuses(monkeypatch, 'writing', status)
+    result = run(
+        human.write_gallery_act(
+            PROJECT, OP, params={}, photo_keys=list(range(1, 2501)), build_for=_heart_for
+        )
+    )
+    assert result.written == 1000, 'the chunk before the undo, and nothing after it'
+    assert len(rec.applied) == 1
+    assert rec.saved == [], 'the row is not put back to written'
+
+
+def test_a_writer_does_not_close_an_operation_undone_after_its_last_chunk(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    rec = Recorder(monkeypatch, photos=(1, 2))
+    _statuses(monkeypatch, 'writing', 'undoing')
+    run(human.write_gallery_act(PROJECT, OP, params={}, photo_keys=[1, 2], build_for=_heart_for))
+    assert len(rec.applied) == 1
+    assert rec.saved == []
+
+
 class _EntityTable:
     """The ``entities`` table as far as ``create_entity`` reaches it: the unique wire id, a server
     default when none is given, and ``ON CONFLICT DO NOTHING``."""

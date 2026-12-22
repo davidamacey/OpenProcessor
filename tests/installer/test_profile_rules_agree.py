@@ -41,7 +41,8 @@ def _profile_json(name: str) -> dict:
 
 
 def _installer(expr: str) -> str:
-    done = run_bash(f'OP_SOURCE_ONLY=1 source "{SCRIPT}"; {expr}')
+    footprint = REPO_ROOT / 'scripts' / 'lib' / 'footprint.sh'
+    done = run_bash(f'OP_SOURCE_ONLY=1 source "{SCRIPT}"; source "{footprint}"; {expr}')
     assert done.returncode == 0, done.stderr
     return done.stdout.strip()
 
@@ -63,14 +64,23 @@ def test_the_checkout_setup_and_the_installer_pick_the_same_profile(
     tmp_path: Path, card_gb: int
 ) -> None:
     assert _checkout_profile(tmp_path, card_gb * 1024, 0) == _installer(
-        f'_profile_for_free_gb {card_gb}'
+        f'_profile_for_free_mib {card_gb * 1024}'
     )
 
 
 def test_the_checkout_setup_counts_free_memory_not_total(tmp_path: Path) -> None:
-    free_gb = 11
-    assert _checkout_profile(tmp_path, 12 * 1024, 1024 + 512) == _installer(
-        f'_profile_for_free_gb {free_gb}'
+    used_mib = 1024 + 512
+    assert _checkout_profile(tmp_path, 12 * 1024, used_mib) == _installer(
+        f'_profile_for_free_mib {12 * 1024 - used_mib}'
+    )
+
+
+@pytest.mark.parametrize('free_mib', [8192, 11263, 11264, 12206, 16383, 16384, 40959, 40960])
+def test_the_checkout_setup_and_the_installer_agree_at_each_threshold(
+    tmp_path: Path, free_mib: int
+) -> None:
+    assert _checkout_profile(tmp_path, free_mib, 0) == _installer(
+        f'_profile_for_free_mib {free_mib}'
     )
 
 

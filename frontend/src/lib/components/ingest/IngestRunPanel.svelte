@@ -1,16 +1,23 @@
 <script lang="ts">
-  import ScrollRegion from '$components/ui/ScrollRegion.svelte';
   /**
    * Source tag / identifier prefix / skip-lookup controls, Start/Pause/
-   * Resume/Cancel, a progress bar, totals chips, and paged per-file
-   * results with a CSV download
-   * (Ingest UI plan §A.2/§A.4).
+   * Resume/Cancel, a progress bar, totals chips and the per-file results
+   * (Ingest UI plan §A.2/§A.4). A library has no curation detail: no source
+   * tag, crop or vector counts, and a link to Photos when the run is over.
    */
+  import { resolve } from '$app/paths';
+  import IngestRunResults, {
+    resultTabs,
+  } from '$lib/components/ingest/IngestRunResults.svelte';
   import Disclosure from '$components/ui/Disclosure.svelte';
   import Button from '$components/ui/Button.svelte';
   import SkipStages from '$components/processing/SkipStages.svelte';
   import { untrack } from 'svelte';
   import { beforeNavigate } from '$app/navigation';
+  import { formatBytes } from '$lib/format/bytes';
+  import { projectHref } from '$lib/projectPaths';
+  import { panelFor } from '$lib/projects/projectPanels';
+  import { projectsStore } from '$stores/projects.svelte';
   import { ingestPathLookup, ingestUpload } from '$lib/api_ingest';
   import { directUpload } from '$lib/ingest/directUpload';
   import type { IngestFile } from '$lib/ingest/fileSource';
@@ -49,18 +56,25 @@
   });
   let concurrency = $state(DEFAULT_UPLOAD_CONCURRENCY);
   let activeTab = $state<IngestResultKind>('failed');
-  // BA-7: the Failed tab's error_kind filter chip. `null` = no filter
-  // (every failed result shows). Only meaningful on the 'failed' tab.
-  let errorKindFilter = $state<string | null>(null);
-  let notEmbeddedOnly = $state(false);
-  const PAGE_SIZE = 100;
-  let pageOffset = $state<Record<IngestResultKind, number>>({
-    ingested: 0,
-    duplicate: 0,
-    failed: 0,
-    skipped: 0,
-    not_sent: 0,
-  });
+  /** Each run and retry gets fresh filters and pages in the results. */
+  let runNumber = $state(0);
+  const internals = $derived(panelFor(projectsStore.kind, 'ingest-internals'));
+  /** A curation upload counts indexed items; a library's owner reads about photos. */
+  const words = $derived(
+    internals
+      ? {
+          queued: 'queued',
+          skipped: 'skipped',
+          successful: 'successful',
+          skipLabel: 'Skip the already-indexed check',
+        }
+      : {
+          queued: 'to upload',
+          skipped: 'already there',
+          successful: 'added',
+          skipLabel: 'Skip the already-in-library check',
+        },
+  );
 
   $effect(() => {
     if (!identifierPrefixTouched) identifierPrefix = `${source}/`;
@@ -89,33 +103,31 @@
   const isRunning = $derived(run.state === 'uploading' || run.state === 'prefiltering');
   const isPaused = $derived(run.state === 'paused');
 
+  /** Land on a tab that has rows: a duplicate-only re-upload would otherwise open on an
+   *  empty Failed tab. */
+  function showRows(): void {
+    if (run.results.countOf(activeTab) > 0) return;
+    activeTab =
+      resultTabs(internals).find((t) => run.results.countOf(t.kind) > 0)?.kind ??
+      'failed';
+  }
+
   async function start(): Promise<void> {
-    pageOffset = { ingested: 0, duplicate: 0, failed: 0, skipped: 0, not_sent: 0 };
+    runNumber += 1;
     await run.start(files, {
       source,
       identifierPrefix,
       skipLookup,
+      photoWords: !internals,
       stages: skipsOf(skippedStages),
     });
-    // land on a tab that actually has rows (a duplicate-only
-    // re-upload otherwise opened on an empty Failed tab).
-    if (run.results.countOf(activeTab) === 0) {
-      activeTab = TABS.find((t) => run.results.countOf(t.kind) > 0)?.kind ?? activeTab;
-    }
+    showRows();
   }
 
   async function retryFailed(): Promise<void> {
+    runNumber += 1;
     await run.retryFailed();
-  }
-
-  function downloadCsv(): void {
-    const blob = new Blob([run.results.toCsv()], { type: 'text/csv' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'ingest-results.csv';
-    a.click();
-    URL.revokeObjectURL(url);
+    showRows();
   }
 
   function onBeforeUnload(e: BeforeUnloadEvent): void {
@@ -140,21 +152,15 @@
   });
 
   const progressPct = $derived(
-    run.totals.queued > 0
-      ? Math.round(
-          ((run.totals.successful + run.totals.duplicates + run.totals.failed) /
-            run.totals.queued) *
-            100,
-        )
+    run.totals.queued_bytes > 0
+      ? Math.round((run.totals.uploaded_bytes / run.totals.queued_bytes) * 100)
       : 0,
   );
-
-  const TABS: { kind: IngestResultKind; label: string }[] = [
-    { kind: 'failed', label: 'Failed' },
-    { kind: 'duplicate', label: 'Duplicate' },
-    { kind: 'ingested', label: 'Ingested' },
-    { kind: 'skipped', label: 'Skipped' },
-  ];
+  const allSent = $derived(run.totals.uploaded_bytes >= run.totals.queued_bytes);
+  const notSent = $derived(run.results.countOf('not_sent'));
+  const inLibrary = $derived(
+    run.totals.successful + run.totals.duplicates + run.totals.skipped_known,
+  );
 </script>
 
 <div class="space-y-3">
@@ -186,9 +192,9 @@
         Cancel
       </button>
     {/if}
-    {#if run.results.retryable().length > 0 && !isRunning}
+    {#if run.results.retryable().length > 0 && !isRunning && !isPaused}
       <button class="btn" type="button" onclick={() => void retryFailed()}>
-        Retry failed
+        {notSent > 0 ? 'Retry' : 'Retry failed'}
       </button>
     {/if}
   </div>
@@ -203,31 +209,37 @@
       <span class="flex flex-col">
         <span>Advanced</span>
         <span class="text-caption text-fg-3">
-          Source tag, identifier prefix, the already-indexed check and upload speed.
+          {internals
+            ? 'Source tag, identifier prefix, the already-indexed check and upload speed.'
+            : 'The already-in-library check and upload speed.'}
         </span>
       </span>
     {/snippet}
     <div class="mt-2 flex flex-wrap items-end gap-3 rounded border border-line p-3">
-      <label class="text-meta text-fg-2">
-        Source tag
-        <input class="input input-sm block" bind:value={source} disabled={isRunning} />
-      </label>
+      {#if internals}
+        <label class="text-meta text-fg-2">
+          Source tag
+          <input class="input input-sm block" bind:value={source} disabled={isRunning} />
+        </label>
+      {/if}
       <label class="flex items-center gap-1.5 text-meta text-fg-2">
         <input type="checkbox" bind:checked={skipLookup} disabled={isRunning} />
-        Skip the already-indexed check
+        {words.skipLabel}
       </label>
-      <label class="text-meta text-fg-2">
-        Identifier prefix
-        <input
-          class="input input-sm block"
-          value={identifierPrefix}
-          disabled={isRunning}
-          oninput={(e) => {
-            identifierPrefixTouched = true;
-            identifierPrefix = (e.currentTarget as HTMLInputElement).value;
-          }}
-        />
-      </label>
+      {#if internals}
+        <label class="text-meta text-fg-2">
+          Identifier prefix
+          <input
+            class="input input-sm block"
+            value={identifierPrefix}
+            disabled={isRunning}
+            oninput={(e) => {
+              identifierPrefixTouched = true;
+              identifierPrefix = (e.currentTarget as HTMLInputElement).value;
+            }}
+          />
+        </label>
+      {/if}
       <label class="text-meta text-fg-2">
         Concurrency
         <input
@@ -254,42 +266,68 @@
     <p class="text-meta text-warn-text">Paused — {run.pauseReason}</p>
   {/if}
   {#if run.errorReason}
-    <p class="text-meta text-danger-text">{run.errorReason}</p>
+    <p class="text-meta text-danger-text" role="alert" data-testid="ingest-run-error">
+      {run.errorReason}
+    </p>
   {/if}
 
   {#if run.totals.queued === 0 && run.totals.skipped_known > 0 && run.state === 'done'}
     <!-- Every selected file was already indexed, so nothing was
          sent. Say so instead of rendering nothing. -->
     <p class="text-meta text-fg-2" data-testid="ingest-all-skipped">
-      Nothing uploaded: {run.totals.skipped_known} already indexed (the backend already has
-      these files). Tick "Skip the already-indexed check" to send them anyway.
+      {#if internals}
+        Nothing uploaded: {run.totals.skipped_known} already indexed (the backend already has
+        these files).
+      {:else}
+        Nothing uploaded: {run.totals.skipped_known} already in your library.
+      {/if}
+      Tick "{words.skipLabel}" to send them anyway.
     </p>
   {/if}
 
   {#if run.totals.queued > 0 || run.results.size > 0}
-    <div class="h-2 w-full overflow-hidden rounded bg-surface-2">
+    <div
+      class="h-2 w-full overflow-hidden rounded bg-surface-2"
+      role="progressbar"
+      aria-label="Upload progress"
+      aria-valuemin="0"
+      aria-valuemax="100"
+      aria-valuenow={progressPct}
+    >
       <div
         class="h-full bg-accent-fill transition-[width]"
         style="width: {progressPct}%"
       ></div>
     </div>
+    {#if run.totals.queued_bytes > 0}
+      <p class="text-meta text-fg-2" data-testid="ingest-progress-text">
+        {formatBytes(run.totals.uploaded_bytes)} of {formatBytes(run.totals.queued_bytes)} sent{#if isRunning && allSent}.
+          Waiting for the server to read it.{/if}
+      </p>
+    {/if}
     <div class="flex flex-wrap gap-2 text-meta">
-      <span class="chip">queued {run.totals.queued}</span>
-      <span class="chip">skipped {run.totals.skipped_known}</span>
-      <span class="chip">successful {run.totals.successful}</span>
+      <span class="chip">{words.queued} {run.totals.queued}</span>
+      <span class="chip">{words.skipped} {run.totals.skipped_known}</span>
+      <span class="chip">{words.successful} {run.totals.successful}</span>
       <span class="chip">duplicate {run.totals.duplicates}</span>
       <span class="chip">failed {run.totals.failed}</span>
-      <span class="chip">crops indexed {run.totals.crops_indexed}</span>
-      <span class="chip" data-testid="ingest-embedding-totals">
-        embedded {run.totals.n_embedded} · not embedded {run.totals
-          .n_not_embedded}{#if run.totals.n_embed_failed > 0}
-          · encoder failed {run.totals.n_embed_failed}{/if}{#if run.totals.n_filtered > 0}
-          · filtered out {run.totals.n_filtered}{/if}
-      </span>
+      {#if notSent > 0}
+        <span class="chip border-danger-line text-danger-text">not sent {notSent}</span>
+      {/if}
+      {#if internals}
+        <span class="chip">crops indexed {run.totals.crops_indexed}</span>
+        <span class="chip" data-testid="ingest-embedding-totals">
+          embedded {run.totals.n_embedded} · not embedded {run.totals
+            .n_not_embedded}{#if run.totals.n_embed_failed > 0}
+            · encoder failed {run.totals
+              .n_embed_failed}{/if}{#if run.totals.n_filtered > 0}
+            · filtered out {run.totals.n_filtered}{/if}
+        </span>
+      {/if}
       {#if run.totals.detector_failures > 0}
         <span
           class="chip border-warn-line text-warn-text"
-          title="These images ingested, but a later detector failed on them (only the other detectors' boxes were stored). See the Ingested tab."
+          title="These images ingested, but a later detector failed on them (only the other detectors' boxes were stored). See the per-file results."
           data-testid="ingest-secondary-failures"
         >
           detector failed {run.totals.detector_failures}
@@ -297,126 +335,18 @@
       {/if}
     </div>
 
-    <div>
-      <div class="flex gap-1 border-b border-line text-meta">
-        {#each TABS as t (t.kind)}
-          <button
-            class="px-2 py-1 {activeTab === t.kind
-              ? 'border-b-2 border-accent text-white'
-              : 'text-fg-2'}"
-            type="button"
-            onclick={() => {
-              activeTab = t.kind;
-              errorKindFilter = null;
-            }}
-          >
-            {t.label} ({run.results.countOf(t.kind)})
-          </button>
-        {/each}
-        <span class="grow"></span>
-        <button class="btn btn-sm" type="button" onclick={downloadCsv}>
-          Download CSV
-        </button>
-      </div>
+    {#if !internals && !isRunning && !isPaused && inLibrary > 0}
+      <a
+        class="btn inline-flex"
+        href={resolve(projectHref('/library'))}
+        data-testid="ingest-see-photos"
+      >
+        See your photos
+      </a>
+    {/if}
 
-      {#if activeTab === 'failed' && run.results.errorKindCounts().length > 0}
-        <!-- BA-7: group/filter Failed by the served error_kind. -->
-        <div class="flex flex-wrap gap-1 border-b border-line py-2 text-meta">
-          <button
-            class="chip {errorKindFilter === null
-              ? 'bg-accent-soft text-accent-text'
-              : ''}"
-            type="button"
-            onclick={() => (errorKindFilter = null)}
-          >
-            all ({run.totals.failed})
-          </button>
-          {#each run.results.errorKindCounts() as [kind, count] (kind)}
-            <button
-              class="chip {errorKindFilter === kind
-                ? 'bg-accent-soft text-accent-text'
-                : ''}"
-              type="button"
-              onclick={() => (errorKindFilter = kind)}
-            >
-              {kind} ({count})
-            </button>
-          {/each}
-        </div>
-      {/if}
-
-      {#if activeTab === 'ingested' && run.results.countNotEmbedded() > 0}
-        <div class="flex gap-1 border-b border-line py-2 text-meta">
-          <button
-            class="chip border-warn-line text-warn-text {notEmbeddedOnly
-              ? 'bg-warn-soft'
-              : ''}"
-            type="button"
-            data-testid="ingest-not-embedded-chip"
-            onclick={() => (notEmbeddedOnly = !notEmbeddedOnly)}
-          >
-            not embedded ({run.results.countNotEmbedded()})
-          </button>
-        </div>
-      {/if}
-      <ScrollRegion label="Ingest results" class="max-h-64">
-        <ul class="text-meta">
-          {#each run.results.page(activeTab, pageOffset[activeTab], PAGE_SIZE, activeTab === 'failed' ? (errorKindFilter ?? undefined) : undefined, activeTab === 'ingested' && notEmbeddedOnly) as [id, r] (id)}
-            <li class="border-b border-line py-1">
-              <code>{r.identifier}</code>
-              {#if r.error_kind}
-                <span class="text-fg-3"> [{r.error_kind}]</span>
-              {/if}
-              {#if r.error}
-                <span class="text-danger-text"> — {r.error}</span>
-              {/if}
-              {#if r.n_embedded != null || r.n_not_embedded}
-                <span class="text-fg-3">
-                  — embedded {r.n_embedded ?? 0} / not embedded {r.n_not_embedded ??
-                    0}{#if r.n_embed_failed}
-                    ({r.n_embed_failed} encoder failed){/if}
-                </span>
-              {/if}
-              {#each r.detector_errors ?? [] as e (e.detector)}
-                <span class="text-warn-text">
-                  — detector {e.model} failed: {e.error}
-                </span>
-              {/each}
-            </li>
-          {/each}
-        </ul>
-      </ScrollRegion>
-      {#if (activeTab === 'failed' && errorKindFilter !== null ? run.results.countOfErrorKind(errorKindFilter) : run.results.countOf(activeTab)) > PAGE_SIZE}
-        <div class="flex justify-between text-meta">
-          <button
-            class="btn btn-sm"
-            type="button"
-            disabled={pageOffset[activeTab] === 0}
-            onclick={() =>
-              (pageOffset = {
-                ...pageOffset,
-                [activeTab]: Math.max(0, pageOffset[activeTab] - PAGE_SIZE),
-              })}
-          >
-            Prev
-          </button>
-          <button
-            class="btn btn-sm"
-            type="button"
-            disabled={pageOffset[activeTab] + PAGE_SIZE >=
-              (activeTab === 'failed' && errorKindFilter !== null
-                ? run.results.countOfErrorKind(errorKindFilter)
-                : run.results.countOf(activeTab))}
-            onclick={() =>
-              (pageOffset = {
-                ...pageOffset,
-                [activeTab]: pageOffset[activeTab] + PAGE_SIZE,
-              })}
-          >
-            Next
-          </button>
-        </div>
-      {/if}
-    </div>
+    {#key runNumber}
+      <IngestRunResults results={run.results} {internals} bind:activeTab />
+    {/key}
   {/if}
 </div>

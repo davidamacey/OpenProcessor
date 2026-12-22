@@ -17,6 +17,8 @@
   import PlateTextSettings from '$components/library/settings/PlateTextSettings.svelte';
   import ExportTemplateSettings from '$components/library/settings/ExportTemplateSettings.svelte';
   import PeopleSettings from '$components/library/settings/PeopleSettings.svelte';
+  import SettingRefusal from '$components/library/settings/SettingRefusal.svelte';
+  import { setSettingRefusal } from '$components/library/settings/settingRefusal';
   import PointsSettings from '$components/library/settings/PointsSettings.svelte';
   import TidySettings from '$components/library/settings/TidySettings.svelte';
   import Section from '$components/ui/Section.svelte';
@@ -59,10 +61,17 @@
   let things = $state.raw<MeaningStatus | null>(null);
   let thingsFailed = $state(false);
   let busy = $state(false);
-  let error = $state<string | null>(null);
+  let refusal = $state<{ fields: string[]; text: string } | null>(null);
   let country = $state('');
   let subdivision = $state('');
   let attempt = $state(0);
+
+  setSettingRefusal({
+    get refusal() {
+      return refusal;
+    },
+    reload: () => attempt++,
+  });
 
   const dirty = $derived(
     settings !== null &&
@@ -84,7 +93,7 @@
     void attempt;
     const ctrl = new AbortController();
     status = 'loading';
-    error = null;
+    refusal = null;
     getLibrarySettings(ctrl.signal).then(
       (got) => {
         adopt(got);
@@ -116,7 +125,7 @@
   ): Promise<boolean> {
     if (!settings || busy) return false;
     busy = true;
-    error = null;
+    refusal = null;
     try {
       adopt(
         await patchLibrarySettings({ ...change, expected_revision: settings.revision }),
@@ -136,7 +145,7 @@
       });
       return true;
     } catch (e) {
-      error = apiErrorText(e);
+      refusal = { fields: Object.keys(change), text: apiErrorText(e) };
       return false;
     } finally {
       busy = false;
@@ -207,17 +216,6 @@
       onretry={() => attempt++}
     />
   {:else}
-    {#if error}
-      <p
-        class="mb-4 flex flex-wrap items-center gap-3 rounded-card border border-danger-line bg-danger-soft px-3 py-2 text-body text-danger-text"
-        role="alert"
-        data-testid="settings-error"
-      >
-        {error}
-        <Button size="sm" onclick={() => attempt++}>Reload settings</Button>
-      </p>
-    {/if}
-
     <Section
       title="Processing"
       description="Which stages new photos go through: faces, text, duplicates, vectors and more."
@@ -258,6 +256,7 @@
             Only the languages this version ships titles for are listed.
           </span>
         </label>
+        <SettingRefusal fields={['language']} />
         <label class="block text-body">
           <span class="mb-1 block text-meta text-fg-2">Who writes memory titles</span>
           <select
@@ -284,6 +283,7 @@
             dates and places as text, never pictures.
           </span>
         </label>
+        <SettingRefusal fields={['vlm_titles']} />
       </div>
     </Section>
 
@@ -319,6 +319,7 @@
             </label>
           {/each}
         </fieldset>
+        <SettingRefusal fields={['search_languages']} />
         <label class="block text-body">
           <span class="mb-1 block text-meta text-fg-2">Translating what you type</span>
           <select
@@ -346,6 +347,7 @@
             typed them. A hosted model gets text only, never a picture.
           </span>
         </label>
+        <SettingRefusal fields={['search_translation']} />
       </div>
     </Section>
 
@@ -359,6 +361,7 @@
         checked={settings.memories_enabled}
         disabled={busy}
         testid="setting-memories-enabled"
+        field="memories_enabled"
         onchange={toggle('memories_enabled', 'Making memories')}
       />
       <label class="mt-2 block text-body">
@@ -378,7 +381,10 @@
             const known = settings!.time_zone_options;
             if (next === (settings!.time_zone ?? '')) return;
             if (next !== '' && !known.includes(next)) {
-              error = 'Choose a time zone from the list.';
+              refusal = {
+                fields: ['time_zone'],
+                text: 'Choose a time zone from the list.',
+              };
               field.value = settings!.time_zone ?? '';
               return;
             }
@@ -400,6 +406,7 @@
           Europe/Lisbon, and pick it from the list. Leave empty to use this computer's.
         </span>
       </label>
+      <SettingRefusal fields={['time_zone']} />
     </Section>
 
     <RankingSection />
@@ -440,6 +447,7 @@
           disabled={busy}
           onpick={(key, name) => setHome(key, name)}
         />
+        <SettingRefusal fields={['home_place']} />
         <form class="flex flex-col gap-3" onsubmit={saveHoliday}>
           <HolidayPlacePicker
             country={country || null}
@@ -463,6 +471,7 @@
             </Button>
           </div>
         </form>
+        <SettingRefusal fields={['holiday_country', 'holiday_subdivision']} />
       </div>
     </Section>
 
@@ -473,6 +482,7 @@
         checked={settings.calendar_store_descriptions}
         disabled={busy}
         testid="setting-calendar-descriptions"
+        field="calendar_store_descriptions"
         onchange={toggle('calendar_store_descriptions', 'Keeping calendar descriptions')}
       />
       <p class="mt-2 text-meta text-fg-2">
@@ -497,6 +507,7 @@
         checked={settings.hide_low_quality}
         disabled={busy}
         testid="setting-hide-low-quality"
+        field="hide_low_quality"
         onchange={toggle('hide_low_quality', 'Hiding low-quality photos')}
       />
       <SettingSwitch
@@ -505,6 +516,7 @@
         checked={settings.body_link}
         disabled={busy}
         testid="setting-body-link"
+        field="body_link"
         onchange={toggle('body_link', 'Suggesting people seen from behind')}
       />
       <SettingSwitch
@@ -513,6 +525,7 @@
         checked={settings.machine_captions}
         disabled={busy}
         testid="setting-machine-captions"
+        field="machine_captions"
         onchange={toggle('machine_captions', 'Writing captions')}
       />
     </Section>

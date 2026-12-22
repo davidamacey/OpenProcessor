@@ -34,6 +34,8 @@ if TYPE_CHECKING:
 
 MANIFEST_FORMAT: Final = 1
 MANIFEST_FILE: Final = 'manifest.json'
+MANIFEST_FOLDER: Final = 'manifest'
+"""The folder of the job's scratch that holds the manifest: only a run's last file pass carries it."""
 APPLICATION_NAME: Final = 'op-backup-snapshot'
 
 

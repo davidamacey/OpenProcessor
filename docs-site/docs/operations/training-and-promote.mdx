@@ -181,7 +181,8 @@ batch 1 and the max batch) and ends at `done` (with `result`) or `failed`
 (with `error`). The latest promote also appears as `promote` in
 `GET .../train/status/{job_id}`. A second promote of the same name while
 one is active is `409 job_busy`. A promote that fails leaves the repository as
-it was: no new version, and no model folder without a version.
+it was: no new version, and no model folder without a version. On a home footprint the promote holds the card
+while it builds the engines, and a card that stays busy fails it with `gpu_busy`.
 
 Promote is gated on the run's metrics (mAP50, per-class precision and support). To
 bypass the gate, send `"force": true` in the JSON body or add `?force=true` to the

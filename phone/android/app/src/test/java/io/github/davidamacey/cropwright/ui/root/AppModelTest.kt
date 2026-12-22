@@ -12,8 +12,11 @@ import io.mockk.mockk
 import io.mockk.verify
 import java.io.File
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -348,6 +351,7 @@ class AppModelTest {
           .single()
           .first,
       )
+      assertEquals("sign-out ends the key", listOf(false), rig.directory.kept)
       assertEquals(Phase.Connect, model.state.value.phase)
       assertNull(rig.secrets.held["device-key"])
       assertNull(rig.plain.held["library_slug"])
@@ -390,6 +394,81 @@ class AppModelTest {
     }
 
   @Test
+  fun signingOutAtTheLibraryChoiceEndsTheKey() =
+    runTest {
+      val model = model { signedInBefore() }
+      model.signOut()
+      advanceUntilIdle()
+      assertEquals("no library, so no device to forget", 0, rig.directory.forgotten.size)
+      assertEquals(1, rig.directory.revokes)
+      assertEquals(Phase.Connect, model.state.value.phase)
+      assertNull(rig.secrets.held["device-key"])
+    }
+
+  @Test
+  fun signingOutAfterLeavingALibraryEndsTheKeptKey() =
+    runTest {
+      val model = model()
+      signedIn(model)
+      model.choose(FakeDirectory.FAMILY)
+      advanceUntilIdle()
+      model.changeLibrary()
+      advanceUntilIdle()
+      assertEquals("leaving keeps the key", false, rig.directory.keyEnded)
+      model.signOut()
+      advanceUntilIdle()
+      assertEquals(true, rig.directory.keyEnded)
+      assertEquals(Phase.Connect, model.state.value.phase)
+    }
+
+  @Test
+  fun signingOutWithNoDeviceRowStillEndsTheKey() =
+    runTest {
+      val model = model()
+      signedIn(model)
+      model.choose(FakeDirectory.FAMILY)
+      advanceUntilIdle()
+      rig.directory.forget = Result.failure(refused(404, "No such device."))
+      model.signOut()
+      advanceUntilIdle()
+      assertEquals(1, rig.directory.revokes)
+      assertEquals(Phase.Connect, model.state.value.phase)
+    }
+
+  @Test
+  fun signingOutOfALibraryThatRefusesTheForgetStillEndsTheKey() =
+    runTest {
+      for (status in listOf(403, 409)) {
+        val model = model()
+        signedIn(model)
+        model.choose(FakeDirectory.FAMILY)
+        advanceUntilIdle()
+        rig.directory.forget = Result.failure(refused(status, "This library is archived."))
+        model.signOut()
+        advanceUntilIdle()
+        assertEquals("status $status", 1, rig.directory.revokes)
+        assertEquals("status $status", Phase.Connect, model.state.value.phase)
+      }
+    }
+
+  @Test
+  fun signOutAtTheLibraryChoiceThatCannotEndTheKeyStaysAndSaysWhy() =
+    runTest {
+      val model = model { signedInBefore() }
+      rig.directory.revoke = Result.failure(PhoneException.Offline("No route to host."))
+      model.signOut()
+      advanceUntilIdle()
+      assertEquals(Phase.ChooseLibrary, model.state.value.phase)
+      assertEquals(UiText.Served("No route to host."), model.state.value.signOutIssue)
+      assertEquals("op_secret", rig.secrets.held["device-key"])
+
+      rig.directory.revoke = Result.failure(refused(401, "The key is revoked."))
+      model.signOut()
+      advanceUntilIdle()
+      assertEquals("a key that ended already is done", Phase.Connect, model.state.value.phase)
+    }
+
+  @Test
   fun changingTheLibraryKeepsTheKeyForgetsThisPhoneInTheOldLibraryAndClearsItsQueue() =
     runTest {
       val model = model()
@@ -403,12 +482,171 @@ class AppModelTest {
 
       val forgotten = rig.directory.forgotten.single()
       assertEquals("family", forgotten.first)
+      assertEquals(listOf(true), rig.directory.kept)
       assertEquals("op_secret", rig.secrets.held["device-key"])
       assertEquals(Phase.ChooseLibrary, model.state.value.phase)
       assertNull(model.state.value.librarySlug)
       assertNull(rig.plain.held["library_slug"])
       assertFalse(old.exists())
       assertEquals(LibrariesState.Loaded(listOf(FakeDirectory.FAMILY)), model.state.value.libraries)
+    }
+
+  @Test
+  fun aLibraryThatRefusesTheForgetCanStillBeLeft() =
+    runTest {
+      val model = model()
+      signedIn(model)
+      model.choose(FakeDirectory.FAMILY)
+      advanceUntilIdle()
+      val old = File(folder, "app/data/family").also { it.mkdirs() }
+      rig.directory.forget = Result.failure(refused(409, "This library is archived."))
+
+      model.changeLibrary()
+      advanceUntilIdle()
+
+      assertEquals(Phase.ChooseLibrary, model.state.value.phase)
+      assertNull(model.state.value.librarySlug)
+      assertNull(model.state.value.changeLibraryIssue)
+      assertFalse(old.exists())
+      assertEquals("the sign-in stays", "op_secret", rig.secrets.held["device-key"])
+      assertEquals(0, rig.directory.revokes)
+    }
+
+  @Test
+  fun changingTheLibraryEndsTheBackupRunsBeforeThisPhoneIsForgottenThere() =
+    runTest {
+      val model = model()
+      signedIn(model)
+      model.choose(FakeDirectory.FAMILY)
+      advanceUntilIdle()
+      val order = mutableListOf<String>()
+      var startedWhileLeaving: String? = "not tried"
+      val run =
+        launch {
+          rig.backups.run<Unit> {
+            try {
+              awaitCancellation()
+            } finally {
+              order += "run ended"
+            }
+          }
+        }
+      runCurrent()
+      rig.directory.onForget = {
+        order += "forgotten"
+        startedWhileLeaving = rig.backups.run { "ran" }
+      }
+
+      model.changeLibrary()
+      advanceUntilIdle()
+
+      try {
+        assertEquals(listOf("run ended", "forgotten"), order)
+        assertNull(startedWhileLeaving)
+      } finally {
+        run.cancel()
+      }
+    }
+
+  @Test
+  fun signingOutEndsTheBackupRunsBeforeThisPhoneIsForgotten() =
+    runTest {
+      val model = model()
+      signedIn(model)
+      model.choose(FakeDirectory.FAMILY)
+      advanceUntilIdle()
+      val order = mutableListOf<String>()
+      var startedWhileLeaving: String? = "not tried"
+      val run =
+        launch {
+          rig.backups.run<Unit> {
+            try {
+              awaitCancellation()
+            } finally {
+              order += "run ended"
+            }
+          }
+        }
+      runCurrent()
+      rig.directory.onForget = {
+        order += "forgotten"
+        startedWhileLeaving = rig.backups.run { "ran" }
+      }
+
+      model.signOut()
+      advanceUntilIdle()
+
+      try {
+        assertEquals(listOf("run ended", "forgotten"), order)
+        assertNull(startedWhileLeaving)
+      } finally {
+        run.cancel()
+      }
+    }
+
+  @Test
+  fun signingOutAnywayEndsTheBackupRunsWhileTheKeyIsStillHeld() =
+    runTest {
+      val model = model()
+      signedIn(model)
+      model.choose(FakeDirectory.FAMILY)
+      advanceUntilIdle()
+      var keyWhenTheRunEnded: String? = "the run did not end"
+      val run =
+        launch {
+          rig.backups.run<Unit> {
+            try {
+              awaitCancellation()
+            } finally {
+              keyWhenTheRunEnded = rig.secrets.held["device-key"]
+            }
+          }
+        }
+      runCurrent()
+
+      model.signOut(force = true)
+      advanceUntilIdle()
+
+      try {
+        assertEquals("op_secret", keyWhenTheRunEnded)
+        assertNull(rig.secrets.held["device-key"])
+      } finally {
+        run.cancel()
+      }
+    }
+
+  @Test
+  fun changingTheLibraryEndsAQueuedBackupBeforeAnotherCanStart() =
+    runTest {
+      val model = model()
+      signedIn(model)
+      model.choose(FakeDirectory.FAMILY)
+      advanceUntilIdle()
+      val order = mutableListOf<String>()
+      rig.directory.onForget = { order += "forgotten" }
+      rig.onQueuedBackupsCancelled = { order += "queued backup ended" }
+
+      model.changeLibrary()
+      advanceUntilIdle()
+
+      assertEquals(listOf("forgotten", "queued backup ended"), order)
+    }
+
+  @Test
+  fun aChangeOfLibraryThatDidNotHappenKeepsTheQueuedBackup() =
+    runTest {
+      val model = model()
+      signedIn(model)
+      model.choose(FakeDirectory.FAMILY)
+      advanceUntilIdle()
+      var cancelled = 0
+      rig.onQueuedBackupsCancelled = { cancelled++ }
+      rig.directory.forget = Result.failure(PhoneException.Offline("No route to host."))
+
+      model.changeLibrary()
+      advanceUntilIdle()
+
+      assertEquals(0, cancelled)
     }
 
   @Test
@@ -426,6 +664,7 @@ class AppModelTest {
       assertEquals(Phase.Ready, model.state.value.phase)
       assertEquals("family", model.state.value.librarySlug)
       assertEquals(UiText.Served("No route to host."), model.state.value.changeLibraryIssue)
+      assertEquals("backup runs again after a change that did not happen", "ran", rig.backups.run { "ran" })
     }
 
   @Test

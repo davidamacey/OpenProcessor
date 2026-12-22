@@ -9,7 +9,7 @@ use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use crate::cancel::Cancelled;
-use crate::client::tus::{OnProgress, UploadJob, UploadOutcome, upload_fields};
+use crate::client::tus::{OnProgress, UploadFailure, UploadJob, UploadOutcome, upload_fields};
 use crate::client::{ApiClient, CancelToken, ClientError};
 use crate::content_key::{FileHashes, hash_file};
 use crate::import_batches::batches;
@@ -113,8 +113,8 @@ fn failure_words(
 ) -> (String, Option<String>) {
     match error {
         ClientError::Refused { code, message, .. } => refusal_words(code, message, refusals),
-        ClientError::Server { .. } => ("server".to_owned(), None),
-        other => ("offline".to_owned(), Some(other.to_string())),
+        ClientError::Offline(_) => ("offline".to_owned(), Some(error.to_string())),
+        other => ("server".to_owned(), Some(other.to_string())),
     }
 }
 
@@ -469,7 +469,8 @@ impl Backup {
     }
 
     /// Upload one due resource over tus 1.0, from the offset the server holds, and record the
-    /// outcome: success moves it to `uploaded`, a lost connection to the back-off, a cancel
+    /// outcome: success moves it to `uploaded`, an answer of the server is recorded as
+    /// [`Self::upload_answered`] records it, a lost connection goes to the back-off, a cancel
     /// changes nothing (the next call continues).
     ///
     /// # Errors
@@ -501,19 +502,28 @@ impl Backup {
         };
         match self
             .client
-            .tus_upload(&config.upload_base_url, &job, on_progress, cancel)
+            .tus_send(&config.upload_base_url, &job, on_progress, cancel)
             .await
         {
             Ok(outcome) => {
                 self.uploaded(key, &outcome.image_id)?;
                 Ok(outcome)
             }
-            Err(ClientError::Cancelled) => {
+            Err(UploadFailure::Answered(answer)) => {
+                let raw = RawAnswer {
+                    status: answer.status,
+                    headers: &answer.headers,
+                    body: &answer.body,
+                };
+                self.upload_answered(&config.refusals, key, &raw, now)?;
+                Err(ClientError::from(UploadFailure::Answered(answer)).into())
+            }
+            Err(UploadFailure::Client(ClientError::Cancelled)) => {
                 // Leave it queued so the next run continues from the server's offset.
                 self.requeue_now(key)?;
                 Err(ClientError::Cancelled.into())
             }
-            Err(error) => {
+            Err(UploadFailure::Client(error)) => {
                 let (code, sentence) = failure_words(&error, &config.refusals);
                 self.record_refusal(key, now, &code, sentence.as_deref())?;
                 Err(error.into())

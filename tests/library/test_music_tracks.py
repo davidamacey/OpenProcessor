@@ -307,6 +307,69 @@ def test_a_full_library_is_409_and_the_file_is_removed(world: World) -> None:
     assert list(world.store.folder.rglob('*.*')) == []
 
 
+# --- slideshow videos off: nothing consumes the analysis ------------------------------------------
+
+OFF_WORDS = 'run the installer again with --tiers core,cropwright,render'
+
+
+@pytest.fixture
+def render_off(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv('OP_TIERS', 'core,cropwright')
+
+
+@pytest.mark.usefixtures('render_off')
+def test_an_upload_with_slideshows_off_is_stored_queues_no_analysis_and_says_why(
+    world: World,
+) -> None:
+    served = _upload(world, _fields(), 'a.mp3', b'abc')
+    [added] = world.added
+    assert (world.store.folder / added.storage_key).read_bytes() == b'abc'
+    assert served.analysed is False
+    assert served.analysis_off is not None
+    assert OFF_WORDS in served.analysis_off
+    assert world.jobs == []
+
+
+@pytest.mark.usefixtures('render_off')
+def test_a_full_library_with_slideshows_off_is_still_409_and_keeps_no_file(world: World) -> None:
+    world.room = False
+    refused = _refused(lambda: _upload(world, _fields(), 'a.mp3', b'abc'))
+    assert refused.status_code == 409
+    assert list(world.store.folder.rglob('*.*')) == []
+
+
+@pytest.mark.usefixtures('render_off')
+def test_with_slideshows_off_the_starter_tracks_are_listed_with_why_and_never_queued(
+    world: World,
+) -> None:
+    assert asyncio.run(service.pick_for(fake_session(), PROJECT, 'warm', 30.0)) is None
+    listed = asyncio.run(service.list_tracks(fake_session(), PROJECT))
+    assert listed.tracks
+    assert all(t.analysis_off and OFF_WORDS in t.analysis_off for t in listed.tracks)
+    assert world.jobs == []
+
+
+@pytest.mark.usefixtures('render_off')
+def test_an_analysed_track_says_nothing_about_slideshows_being_off(world: World) -> None:
+    world.rows = [world.row(1)]
+    listed = asyncio.run(service.list_tracks(fake_session(), PROJECT)).tracks[0]
+    assert (listed.analysed, listed.analysis_off) == (True, None)
+
+
+@pytest.mark.usefixtures('render_off')
+def test_an_unfetched_starter_track_is_not_promised_when_nothing_would_fetch_it(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    key = music.music_key('home', music.starter_tracks()[0].file_name)
+    row = world.row(8, storage_key=key, analysed_at=None, beats_key=None)
+    world.rows = [row]
+    got = _audio_client(world, monkeypatch).get(f'/audio/{row.track_id}')
+    assert got.status_code == 409
+    assert got.json()['detail']['error'] == 'feature_off'
+    assert OFF_WORDS in got.json()['detail']['message']
+    assert world.jobs == []
+
+
 # --- a delete -------------------------------------------------------------------------------------
 
 

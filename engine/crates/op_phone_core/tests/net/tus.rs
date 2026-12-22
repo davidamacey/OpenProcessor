@@ -7,14 +7,22 @@ use axum::Router;
 use axum::body::Bytes;
 use axum::extract::State;
 use axum::http::{HeaderMap, HeaderValue, StatusCode};
-use axum::response::IntoResponse;
+use axum::response::{IntoResponse, Response};
 use axum::routing::{head, post};
+use op_phone_core::backup::{Backup, BackupError};
 use op_phone_core::client::tus::{CHUNK_BYTES, OnProgress, UploadJob};
 use op_phone_core::client::{CancelToken, ClientError};
-use op_phone_core::store::assets::UploadRole;
+use op_phone_core::content_key::FileHashes;
+use op_phone_core::planner::{apply_check, check_batch, list_assets, record_hashes};
+use op_phone_core::store::Store;
+use op_phone_core::store::assets::{
+    self, AssetKey, AssetState, LocalAsset, ResourceKind, UploadRole,
+};
+use op_phone_core::store::uploads::{self, UploadState};
+use op_phone_core::wire::{BackupPresence, CheckResult, PhoneConfig};
 use tempfile::TempDir;
 
-use super::common::{SECRET, client_for, serve};
+use super::common::{SECRET, client_for, serve, shared_store};
 
 #[derive(Default)]
 struct Tus {
@@ -23,6 +31,22 @@ struct Tus {
     log: Vec<String>,
     metadata: String,
     refuse_creation: bool,
+    /// The creation answers this instead.
+    creation_answer: Option<Answer>,
+    /// The `PATCH` that brings the last byte keeps the bytes and answers this.
+    last_byte_answer: Option<Answer>,
+}
+
+/// A status, a body and a `Retry-After`.
+#[derive(Clone, Copy)]
+struct Answer(u16, &'static str, Option<u64>);
+
+fn answered(Answer(status, body, retry_after): Answer) -> Response {
+    let mut headers = tus_headers();
+    if let Some(secs) = retry_after {
+        headers.insert("retry-after", HeaderValue::from(secs));
+    }
+    (StatusCode::from_u16(status).unwrap(), headers, body).into_response()
 }
 
 type Shared = Arc<Mutex<Tus>>;
@@ -46,6 +70,9 @@ async fn create(State(tus): State<Shared>, headers: HeaderMap) -> impl IntoRespo
             r#"{"detail":{"error":"quota_exceeded","message":"Your library is full."}}"#,
         )
             .into_response();
+    }
+    if let Some(answer) = tus.creation_answer {
+        return answered(answer);
     }
     tus.log.push("POST".into());
     tus.length = headers["upload-length"].to_str().unwrap().parse().unwrap();
@@ -82,6 +109,11 @@ async fn append(State(tus): State<Shared>, headers: HeaderMap, body: Bytes) -> i
         return (StatusCode::CONFLICT, tus_headers()).into_response();
     }
     tus.data.extend_from_slice(&body);
+    if tus.data.len() as u64 == tus.length
+        && let Some(answer) = tus.last_byte_answer
+    {
+        return answered(answer);
+    }
     let mut out = tus_headers();
     out.insert("upload-offset", HeaderValue::from(tus.data.len()));
     if tus.data.len() as u64 == tus.length {
@@ -235,5 +267,150 @@ async fn a_refusal_of_the_creation_is_the_servers_served_answer() {
             code: "quota_exceeded".into(),
             message: "Your library is full.".into()
         }
+    );
+}
+
+/// One photo `L1`, hashed and queued for upload.
+fn queued(store: &Mutex<Store>) -> AssetKey {
+    let mut store = store.lock().unwrap();
+    let key = AssetKey {
+        local_ref: "L1".into(),
+        kind: ResourceKind::Photo,
+    };
+    let listed = [LocalAsset {
+        key: key.clone(),
+        modified_ms: 1,
+        size: Some(1000),
+        created_ms: 1,
+        original_name: None,
+    }];
+    list_assets(&mut store, &listed).unwrap();
+    let hashes = FileHashes {
+        size: 1000,
+        sha256: "ab".repeat(32),
+        imohash: "cd".repeat(16),
+        image_id: "img1".into(),
+    };
+    record_hashes(&mut store, &key, &hashes).unwrap();
+    let results: Vec<CheckResult> = check_batch(&store)
+        .unwrap()
+        .into_iter()
+        .map(|item| CheckResult {
+            item_ref: item.item_ref,
+            state: BackupPresence::Absent,
+        })
+        .collect();
+    apply_check(&mut store, &results).unwrap();
+    key
+}
+
+const NOW: i64 = 1_000_000;
+
+/// The backup's tus upload of the queued photo against `tus`: the error, the store and the sidecar.
+async fn refused_backup(tus: Tus) -> (BackupError, Arc<Mutex<Store>>, AssetKey, bool) {
+    let tus: Shared = Arc::new(Mutex::new(tus));
+    let server = server(&tus).await;
+    let dir = TempDir::new().unwrap();
+    let (job, _) = job(&dir, 1000);
+    let store = shared_store();
+    let key = queued(&store);
+    let config = PhoneConfig {
+        upload_base_url: format!("{}/phone/v1/uploads/", server.url),
+        upload_max_bytes: 1 << 30,
+        check_max_items: 1000,
+        verify_max_items: 500,
+        feed_kinds: vec![],
+        page_size: 1000,
+        cache_cap_default_bytes: 1 << 30,
+        refusals: std::collections::BTreeMap::new(),
+        hints: false,
+        hint_kinds: vec![],
+        title_drafts: false,
+    };
+    let error = Backup::new(Arc::clone(&store), client_for(&server.url))
+        .tus_upload(&config, &key, &job.file, NOW, None, &CancelToken::new())
+        .await
+        .unwrap_err();
+    let kept = job.file.with_extension("bin.tus").exists();
+    (error, store, key, kept)
+}
+
+#[tokio::test]
+async fn a_busy_server_makes_the_upload_wait_as_asked_without_a_failure() {
+    let (error, store, key, _) = refused_backup(Tus {
+        creation_answer: Some(Answer(
+            503,
+            r#"{"detail":{"error":"processing_backlog","message":"Still busy."}}"#,
+            Some(60),
+        )),
+        ..Tus::default()
+    })
+    .await;
+
+    assert!(
+        matches!(
+            error,
+            BackupError::Client(ClientError::Server { status: 503 })
+        ),
+        "{error:?}"
+    );
+    let row = uploads::get(store.lock().unwrap().conn(), &key)
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        (row.state, row.attempts, row.next_attempt_at),
+        (UploadState::Queued, 0, NOW + 60)
+    );
+}
+
+#[tokio::test]
+async fn a_failed_server_is_a_server_error_with_a_counted_failure() {
+    let (error, store, key, _) = refused_backup(Tus {
+        creation_answer: Some(Answer(500, "boom", None)),
+        ..Tus::default()
+    })
+    .await;
+
+    assert!(
+        matches!(
+            error,
+            BackupError::Client(ClientError::Server { status: 500 })
+        ),
+        "{error:?}"
+    );
+    let row = uploads::get(store.lock().unwrap().conn(), &key)
+        .unwrap()
+        .unwrap();
+    assert_eq!(row.attempts, 1);
+    assert_eq!(row.last_code.as_deref(), Some("server"));
+}
+
+#[tokio::test]
+async fn a_digest_mismatch_sends_the_resource_back_to_be_read_again() {
+    let (error, store, key, sidecar_kept) = refused_backup(Tus {
+        last_byte_answer: Some(Answer(
+            422,
+            r#"{"detail":{"error":"digest_mismatch","message":"The file changed."}}"#,
+            None,
+        )),
+        ..Tus::default()
+    })
+    .await;
+
+    assert!(
+        matches!(
+            &error,
+            BackupError::Client(ClientError::Refused { code, .. }) if code == "digest_mismatch"
+        ),
+        "{error:?}"
+    );
+    let store = store.lock().unwrap();
+    let row = assets::get(store.conn(), &key).unwrap().unwrap();
+    assert_eq!(row.state, AssetState::New, "exported and hashed again");
+    assert_eq!(row.sha256, None);
+    assert!(uploads::get(store.conn(), &key).unwrap().is_none());
+    assert!(
+        !sidecar_kept,
+        "an upload the server refused is not continued"
     );
 }

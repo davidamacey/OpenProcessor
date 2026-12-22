@@ -195,8 +195,10 @@ image; the API image has no PyTorch). Start it with
 `docker compose --profile export up -d model-export-worker`; while it is down both routes answer
 `503` naming it. An upload is a `.pt` or the `.onnx` of an Ultralytics export; the worker converts it
 with the native converter of the family, checks the written weights against PyTorch (or ONNX Runtime) on two
-public photos, and places a new version of the model under its own name. A file that fails the check, is not a
-detector, or names a model no upload created is refused with a typed error and leaves nothing behind. Precision
+public photos, and places a new version of the model under its own name. An upload also says what the model is
+for, in the form field `purpose` (1 to 256 characters; the Add a detector page asks for it). The job reads the
+task from the model itself. A file that fails the check, is not a detector, or names a model no upload created is
+refused with a typed error and leaves nothing behind. Precision
 is the engine's setting (`OP_FRAME_ENGINE_YOLO_PRECISION`: `auto`, the default, runs FP16 on compute capability 8.0 and newer and FP32 below, for example on an sm_75 card; `fp32` and `fp16` name it), not an option of the job.
 
 ### Which YOLO versions upload
@@ -223,11 +225,14 @@ the list, such as a module a fork of the repository added, is refused and the me
 The ONNX export of the original repository is not converted: upload its `.pt`.
 
 A file over 500 MB is refused (413) before it is read. A refused job carries a stable `error_code` beside its
-words (`model_refused`, `family_not_served` for a family the engine builds no template for, such as YOLOv3, YOLOv6,
-YOLOv7, YOLOv9, YOLOv10 and YOLO12, and `class_names_invalid`), and a model the engine refused to load shows the
+words (`model_refused`, `task_not_served` for a model that is not a detector, `family_not_served` for a family the
+engine builds no template for, such as YOLOv3, YOLOv6, YOLOv7, YOLOv9, YOLOv10 and YOLO12, `class_names_invalid`,
+and `gpu_busy`), and a model the engine refused to load shows the
 engine's sentence in `load_message`. The job builds the detector's TensorRT engines before it loads it (see
 [Your promoted and uploaded models](#your-promoted-and-uploaded-models)); an engine `yolo=tensorrt` requires that
-cannot be built refuses the upload with `engine_build_failed`. The full limits table, with both ways of using a detector, is in
+cannot be built refuses the upload with `engine_build_failed`. On a home footprint the job holds the card while it
+builds, so the served models leave it and come back on their next call; a card that stays busy fails the job with
+`gpu_busy`. The full limits table, with both ways of using a detector, is in
 [Your own detector](../guides/your-own-detector.mdx).
 
 A training run you promote from the curation subsystem is written into

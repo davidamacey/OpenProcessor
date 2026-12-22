@@ -21,6 +21,13 @@ export const PROVIDER_ICONS: Record<string, IconName> = {
   caldav: 'calendar',
 };
 
+/** Why an account needs reconnecting: the codes the sync stores as `last_error`. */
+export const RECONNECT_REASONS: Record<string, string> = {
+  grant_revoked: 'Google no longer accepts this connection.',
+  caldav_auth_failed: 'The server refused the user name or password.',
+  secret_unreadable: 'The stored password or sign-in can no longer be read.',
+};
+
 export const STATUS_LABELS: Record<string, string> = {
   active: 'Connected',
   needs_reauth: 'Needs reconnecting',

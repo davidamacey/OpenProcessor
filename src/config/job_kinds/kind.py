@@ -15,6 +15,9 @@ MAX_ATTEMPTS = 3  # D-20: every kind
 # The longest wait for a slice boundary is one VLM request; a sliced kind's soft limit must
 # clear the slice plus this, or the limit would fire at a boundary.
 VLM_REQUEST_TIMEOUT_S = 300
+# The queue wait of a nightly job: its idempotency key carries the day, so the later ticks of that
+# day answer the failed job and the whole night's work is lost if it gives up sooner.
+NIGHT_WAIT_S = 24 * 3600
 
 
 @dataclass(frozen=True)

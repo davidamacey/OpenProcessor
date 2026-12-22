@@ -17,7 +17,7 @@ from src.db.queries.library_filter.objects import LibraryScope
 from src.domain.library_rules_schema import FacetSpec, RuleFieldSpecRow
 from src.domain.location_policy import DEFAULT_LOCATION_POLICY, serves_places, serves_towns
 from src.domain.place_keys import parse_place_key, parse_point_key
-from src.domain.points_of_interest import POINT_NOT_LOADED
+from src.domain.points_of_interest import POINT_NOT_LOADED, LandmarkNotLoadedError
 
 
 if TYPE_CHECKING:
@@ -48,7 +48,7 @@ def _one(key: str, scope: FilterScope, b: Binder) -> str:
             msg = f'place: {key!r} was not resolved for this request'
             raise ValueError(msg)
         if not resolved[str(point)]:
-            raise ValueError(POINT_NOT_LOADED.format(key=key))
+            raise LandmarkNotLoadedError(POINT_NOT_LOADED.format(key=key))
         return f'pp.point_gers_id = {b.bind(point, cast="uuid")}'
     parsed = parse_place_key(key)
     if parsed.level == 'country':

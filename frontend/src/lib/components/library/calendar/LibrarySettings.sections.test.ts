@@ -97,7 +97,7 @@ describe('the settings page with its real people and tidy sections', () => {
     expect(getLibrarySettings).toHaveBeenCalledTimes(1);
   });
 
-  it('shows a refusal from either section on the page error line only', async () => {
+  it('shows a refusal once, beside the control that was refused', async () => {
     vi.mocked(getLibrarySettings).mockResolvedValue(librarySettings());
     vi.mocked(patchLibrarySettings).mockRejectedValue(
       new Error('The settings changed since you opened them.'),
@@ -113,5 +113,33 @@ describe('the settings page with its real people and tidy sections', () => {
       ),
     );
     expect(host.querySelectorAll('[role=alert]')).toHaveLength(1);
+    const alert = host.querySelector('[data-testid=settings-error]')!;
+    expect(
+      alert.previousElementSibling!.querySelector('[data-testid=setting-quarantine]'),
+    ).not.toBeNull();
+  });
+
+  it.each([
+    ['setting-faces-enabled'],
+    ['setting-memories-enabled'],
+    ['setting-machine-captions'],
+  ])('puts the refusal of %s beside it', async (testid) => {
+    vi.mocked(getLibrarySettings).mockResolvedValue(librarySettings());
+    vi.mocked(patchLibrarySettings).mockRejectedValue(new Error('Refused.'));
+    const host = mountUi(LibrarySettings);
+    const box = await vi.waitFor(() => {
+      const el = host.querySelector<HTMLInputElement>(`[data-testid=${testid}]`);
+      expect(el).not.toBeNull();
+      return el!;
+    });
+    box.click();
+    await vi.waitFor(() =>
+      expect(host.querySelector('[data-testid=settings-error]')).not.toBeNull(),
+    );
+    expect(
+      host
+        .querySelector('[data-testid=settings-error]')!
+        .previousElementSibling!.querySelector(`[data-testid=${testid}]`),
+    ).not.toBeNull();
   });
 });
