@@ -49,8 +49,14 @@ and a smart album or filter rule that says "not in" a town or a landmark, then
 leaves out the town's whole region or what lies around the landmark. The photos
 that lost their town stay covered after `store` is set again, and an exclusion
 rule with a drawn box also covers positions that were rounded out of it. `drop`
-keeps no place at all: it is refused while an enabled place rule exists, and a
-smart album that says "not in" a place then has nothing to leave out.
+keeps no place at all: it is refused while an enabled place rule exists, and
+since no photo can then be shown to be outside a place, a smart album or filter
+that says "not in" a place shows no photo.
+
+A change of the policy waits for the writes of positions and places that are
+already under way, and whatever is written after it, by a running job too,
+follows the new policy. Under `store_coarse` a photo keeps the country and
+region named from its exact position, also when a new places data set is loaded.
 
 The policy covers every stored position: the file's, one a person, an import or
 a GPS track gave a photo, the places computed from them, the positions in a

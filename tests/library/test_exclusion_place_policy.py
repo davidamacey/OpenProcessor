@@ -65,6 +65,10 @@ def _stub_store(monkeypatch: pytest.MonkeyPatch, *, place_rule: bool) -> list[st
     async def merge(_s: object, _p: object, _keys: object, **_k: Any) -> None:
         return None
 
+    async def hold(*_a: Any) -> None:
+        return None
+
+    monkeypatch.setattr(store.settings_repo, 'lock_location_policy_change', hold)
     monkeypatch.setattr(store.settings_repo, 'put_settings', put)
     monkeypatch.setattr(store.settings_repo, 'merge_library_keys', merge)
     return calls

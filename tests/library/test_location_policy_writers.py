@@ -14,12 +14,24 @@ from typing import Any, cast
 
 import pytest
 
-from src.db.repos import graph_entities, library_videos, photo_state, settings as settings_repo
+from src.db.repos import (
+    graph_entities,
+    library_events,
+    library_places,
+    library_videos,
+    photo_state,
+    settings as settings_repo,
+    state,
+)
+from src.domain.capture_metadata import CaptureLocation, CaptureMetadata
+from src.services.curation import location_policy_store
 from src.services.curation.bulk_ingest.folder_scan import MediaEntry
 from src.services.library import places
-from src.services.library.metadata import scan
+from src.services.library.metadata import scan, tracks
 from src.services.library.prints import edits
 from src.services.library.video import objects_job, uploads
+from src.services.source_backfill import location_purge
+from src.services.source_backfill.capture import capture_row
 from tests._fake_args import fake_job_context, fake_session, present
 
 
@@ -36,12 +48,14 @@ async def _tx(*_a: Any, **_k: Any) -> Any:
 
 
 def _policy(monkeypatch: pytest.MonkeyPatch, policy: str, order: list[str] | None = None) -> None:
+    """The policy a writer reads: the read that holds the policy to the end of its transaction."""
+
     async def read(*_a: Any) -> str:
         if order is not None:
             order.append('policy')
         return policy
 
-    monkeypatch.setattr(settings_repo, 'location_policy_in', read)
+    monkeypatch.setattr(settings_repo, 'location_policy_for_write', read)
 
 
 # --- rounding a position is no move ----------------------------------------------------------------
@@ -290,7 +304,11 @@ def test_a_print_edit_names_a_town_only_under_store(
     monkeypatch.setattr(edits, 'photo_names', names)
     monkeypatch.setattr(edits.reads, 'photo_facts', facts)
     monkeypatch.setattr(edits.library_place_reads, 'photo_towns', towns)
-    _policy(monkeypatch, policy)
+
+    async def read(*_a: Any) -> str:
+        return policy
+
+    monkeypatch.setattr(settings_repo, 'location_policy_in', read)
 
     said = run(edits._read_said(fake_session(), PROJECT, [5]))
 
@@ -332,7 +350,7 @@ def test_the_places_job_reads_the_policy_after_it_has_locked_the_photos(
         yield fake_session()
 
     monkeypatch.setattr(places, 'bound_job_project', bound)
-    monkeypatch.setattr(places, '_versions', versions)
+    monkeypatch.setattr(places, '_job_versions', versions)
     monkeypatch.setattr(places.repo, 'pending_photos', pending)
     monkeypatch.setattr(places, 'lock_photos', lock)
     monkeypatch.setattr(places, 'place_batch', batch)
@@ -371,3 +389,245 @@ def test_the_video_places_step_reads_the_policy_after_it_has_locked_the_video(
 
     assert order == ['lock', 'policy', 'write under store_coarse']
     assert present(done) == (1, 1)
+
+
+# --- no write outlives a change of the policy ---------------------------------------------------------
+
+
+def test_the_read_for_a_write_holds_the_policy_before_it_reads_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    order: list[str] = []
+
+    async def execute(statement: Any, params: Any = None) -> None:
+        order.append(str(statement))
+        assert params == {'project': PROJECT}
+
+    async def read(*_a: Any) -> str:
+        order.append('read')
+        return 'drop'
+
+    monkeypatch.setattr(settings_repo, 'location_policy_in', read)
+    session = fake_session(SimpleNamespace(execute=execute))
+
+    assert run(settings_repo.location_policy_for_write(session, PROJECT)) == 'drop'
+    assert 'pg_advisory_xact_lock_shared' in order[0]
+    assert order[1] == 'read'
+
+
+def test_a_change_of_the_policy_waits_for_the_writes_in_flight(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    order: list[str] = []
+
+    async def bound() -> uuid.UUID:
+        return PROJECT
+
+    async def lock(*_a: Any) -> None:
+        order.append('lock')
+
+    async def put(*_a: Any, **_k: Any) -> Any:
+        order.append('write')
+        return SimpleNamespace(location_policy='store_coarse', revision=2)
+
+    async def merge(*_a: Any, **_k: Any) -> None:
+        return None
+
+    @contextlib.asynccontextmanager
+    async def opened() -> Any:
+        yield fake_session()
+
+    monkeypatch.setattr(location_policy_store, 'bound_project_id', bound)
+    monkeypatch.setattr(location_policy_store, 'async_session_factory', lambda: opened)
+    monkeypatch.setattr(location_policy_store, 'project_tx', _tx)
+    monkeypatch.setattr(settings_repo, 'lock_location_policy_change', lock)
+    monkeypatch.setattr(settings_repo, 'put_settings', put)
+    monkeypatch.setattr(settings_repo, 'merge_library_keys', merge)
+
+    run(location_policy_store.write_location_policy('store_coarse', expected_revision=1))
+
+    assert order == ['lock', 'write']
+
+
+@pytest.mark.parametrize(
+    ('policy', 'stored'), [('store_coarse', (38.72, -9.12, 'coarse')), ('drop', (None, None, None))]
+)
+def test_a_capture_written_after_a_tightening_is_brought_within_it(
+    monkeypatch: pytest.MonkeyPatch, policy: str, stored: tuple[Any, ...]
+) -> None:
+    """An ingest, an import or a combine that read the policy before the change writes through here."""
+    written: list[dict[str, Any]] = []
+
+    async def is_library(*_a: Any) -> bool:
+        return False
+
+    async def capture(_s: Any, _p: Any, rows: Any) -> list[Any]:
+        written.extend(rows)
+        return []
+
+    async def context(*_a: Any) -> Any:
+        return None
+
+    async def deltas(*_a: Any) -> int:
+        return 0
+
+    monkeypatch.setattr(state, 'is_library', is_library)
+    monkeypatch.setattr(state, '_store_capture', capture)
+    monkeypatch.setattr(state, 'tally_context', context)
+    monkeypatch.setattr(state, '_insert_deltas', deltas)
+    monkeypatch.setattr(state.tallies, 'tally_deltas', lambda *_a: [])
+    _policy(monkeypatch, policy)
+    row = capture_row(
+        CaptureMetadata(
+            exif_status='ok', location=CaptureLocation(latitude=38.7234567, longitude=-9.1234567)
+        ),
+        'store',
+        photo_key=5,
+        analyser_id=1,
+    )
+
+    run(state.store_states(fake_session(), PROJECT, capture=[row]))
+
+    assert [(r['lat'], r['lon'], r['location_precision']) for r in written] == [stored]
+
+
+@pytest.mark.parametrize(
+    ('policy', 'labelled_under', 'centre', 'label'),
+    [('store', 'store', (38.7234567, -9.1234567), 'Sintra'),
+     ('store_coarse', 'store_coarse', (38.72, -9.12), 'Sintra'),
+     ('store_coarse', 'store', (38.72, -9.12), None),
+     ('drop', 'store', (None, None), None)],
+)  # fmt: skip
+def test_an_event_written_after_a_tightening_keeps_no_finer_centre(
+    monkeypatch: pytest.MonkeyPatch,
+    policy: str,
+    labelled_under: str,
+    centre: tuple[float | None, float | None],
+    label: str | None,
+) -> None:
+    written: list[dict[str, Any]] = []
+
+    async def upsert(_s: Any, _model: Any, rows: list[dict[str, Any]], **_k: Any) -> int:
+        written.extend(rows)
+        return len(rows)
+
+    monkeypatch.setattr(library_events, 'upsert_distinct', upsert)
+    _policy(monkeypatch, policy)
+    row = {
+        'entity_key': 1,
+        'centre_lat': 38.7234567,
+        'centre_lon': -9.1234567,
+        'place_label': 'Sintra',
+    }
+
+    run(library_events.write_details(fake_session(), PROJECT, [row], labelled_under))
+
+    assert [((r['centre_lat'], r['centre_lon']), r['place_label']) for r in written] == [
+        (centre, label)
+    ]
+
+
+@pytest.mark.parametrize(
+    ('policy', 'kept'),
+    [('store', (38.7234567, -9.1234567, 90.0)), ('store_coarse', (38.72, -9.12, 90.0)),
+     ('drop', (None, None, None))],
+)  # fmt: skip
+def test_a_place_of_the_graph_written_after_a_tightening_keeps_no_finer_centre(
+    monkeypatch: pytest.MonkeyPatch, policy: str, kept: tuple[float | None, ...]
+) -> None:
+    written: list[dict[str, Any]] = []
+
+    async def upsert(_s: Any, _model: Any, rows: list[dict[str, Any]], **_k: Any) -> int:
+        written.extend(rows)
+        return len(rows)
+
+    monkeypatch.setattr(graph_entities, 'upsert_distinct', upsert)
+    _policy(monkeypatch, policy)
+    row = {'entity_key': 1, 'centre_lat': 38.7234567, 'centre_lon': -9.1234567, 'radius_m': 90.0}
+
+    run(graph_entities.write_place_details(fake_session(), PROJECT, [row]))
+
+    assert [(r['centre_lat'], r['centre_lon'], r['radius_m']) for r in written] == [kept]
+
+
+def test_an_uploaded_gpx_file_is_stored_under_the_policy_read_in_its_transaction(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    order: list[str] = []
+    sent: list[str] = []
+
+    @contextlib.asynccontextmanager
+    async def tx(*_a: Any) -> Any:
+        order.append('open')
+        yield
+
+    async def nothing(*_a: Any) -> list[Any]:
+        return []
+
+    async def store(*_a: Any, policy: str, **_k: Any) -> list[int]:
+        sent.append(policy)
+        return []
+
+    monkeypatch.setattr(tracks, 'parse_gpx', lambda *_a, **_k: ('maker', []))
+    monkeypatch.setattr(tracks, 'project_tx', tx)
+    monkeypatch.setattr(tracks, 'clear_tombstones', nothing)
+    monkeypatch.setattr(tracks, 'store_segments', store)
+    monkeypatch.setattr(tracks, 'cards_by_keys', nothing)
+    _policy(monkeypatch, 'store_coarse', order)
+
+    run(tracks.upload_gpx(fake_session(), PROJECT, [('day.gpx', b'<gpx/>')]))
+
+    assert order == ['open', 'policy']
+    assert sent == ['store_coarse']
+
+
+# --- a new places data set, and a photo still waiting for its place ----------------------------------
+
+
+def test_a_new_places_data_set_reopens_no_photo_whose_position_was_rounded() -> None:
+    """Its country and region stay the ones of the exact point: named again from the rounded one they
+    could fall across a border, outside a rule that hides the region."""
+    sql = str(library_places._SEED)
+    assert 'round(s.lat::numeric, 2)' in sql
+    assert 'round(s.lon::numeric, 2)' in sql
+    assert 'FROM photo_places pp' in sql
+
+
+@pytest.mark.parametrize(('policy', 'placed'), [('store_coarse', True), ('drop', False)])
+def test_the_purge_places_a_waiting_photo_before_it_rounds_its_position(
+    monkeypatch: pytest.MonkeyPatch, policy: str, placed: bool
+) -> None:
+    order: list[str] = []
+
+    def record(name: str, value: Any = None) -> Any:
+        async def call(*_a: Any, **_k: Any) -> Any:
+            order.append(name)
+            return value
+
+        return call
+
+    async def batch(_s: Any, _p: Any, keys: list[int], **kw: Any) -> None:
+        order.append(f'place {keys} under {kw["policy"]}')
+
+    monkeypatch.setattr(location_purge, 'photo_page', record('page', [3, 5, 8]))
+    monkeypatch.setattr(location_purge, 'lock_photos', record('lock'))
+    monkeypatch.setattr(location_purge, 'located_captures', record('captures', []))
+    monkeypatch.setattr(location_purge, 'is_library', record('library', True))
+    monkeypatch.setattr(location_purge, 'store_photo_states', record('refold', 0))
+    monkeypatch.setattr(location_purge.places_repo, 'pending_photos', record('pending', [5, 8, 11]))
+    monkeypatch.setattr(location_purge.places, 'versions', record('versions', ('points', 9)))
+    monkeypatch.setattr(location_purge.places, 'place_batch', batch)
+    for module, name in (
+        (location_purge.places_repo, 'clear_places'),
+        (location_purge.places_repo, 'strip_towns'),
+        (location_purge.track_places_repo, 'limit_positions'),
+        (location_purge.videos_repo, 'limit_captures'),
+    ):
+        monkeypatch.setattr(module, name, record(name))
+
+    run(location_purge.purge_page(fake_session(), PROJECT, policy, 0))
+
+    done = [o for o in order if o.startswith('place ')]
+    assert done == (['place [5, 8] under store_coarse'] if placed else [])
+    if placed:
+        assert order.index(done[0]) < order.index('refold')

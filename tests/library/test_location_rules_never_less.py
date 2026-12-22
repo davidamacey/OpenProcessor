@@ -50,24 +50,29 @@ def test_a_town_rule_still_covers_the_rows_that_keep_no_town_once_the_policy_is_
     assert 'xp.geonames_id IS NULL' in hidden
 
 
-@pytest.mark.parametrize('policy', ['store_coarse', 'drop'])
-def test_a_town_rule_covers_the_region_where_no_town_is_kept(policy: str) -> None:
-    tested, hidden, _ = _tested(TOWN_RULE, policy)
+def test_a_town_rule_covers_the_region_where_no_town_is_kept() -> None:
+    tested, hidden, _ = _tested(TOWN_RULE, 'store_coarse')
     assert 'xg.admin1_code' in tested
     assert 'pp.geonames_id' not in tested
     assert 'xp.admin1 = xg.admin1_code' in hidden
     assert 'xp.geonames_id' not in hidden
 
 
-def test_a_place_rule_reads_the_rows_until_the_purge_has_run_under_drop() -> None:
-    tested, hidden, _ = _tested(COUNTRY_RULE, 'drop')
-    assert 'pp.country_code' in tested
-    assert 'xp.country_code' in hidden
+@pytest.mark.parametrize(
+    'rule', [TOWN_RULE, COUNTRY_RULE, BOX_RULE], ids=['town', 'country', 'box']
+)
+def test_a_place_rule_covers_every_photo_under_drop(rule: ActiveRule) -> None:
+    """No place is kept, so none can be proven outside the rule's (a place rule is refused while the policy
+    is ``drop``; this is what a rule that is there all the same does)."""
+    tested, hidden, bound = _tested(rule, 'drop')
+    assert tested in ('TRUE', '(TRUE)')
+    assert 'SELECT s.photo_key FROM photo_state s WHERE s.project_id' in hidden
+    assert 'photo_places' not in hidden
+    assert bound == []
 
 
-@pytest.mark.parametrize('policy', ['store_coarse', 'drop'])
-def test_a_box_rule_covers_the_snapped_box_where_positions_are_rounded(policy: str) -> None:
-    tested, hidden, bound = _tested(BOX_RULE, policy)
+def test_a_box_rule_covers_the_snapped_box_where_positions_are_rounded() -> None:
+    tested, hidden, bound = _tested(BOX_RULE, 'store_coarse')
     assert 's.lat' in tested
     assert 's.lat' in hidden
     assert {-9.24, 38.67, -9.12, 38.77} <= set(bound)
@@ -109,10 +114,27 @@ def test_not_near_a_landmark_leaves_out_what_is_around_it_under_store_coarse(rul
     assert LANDMARK in b.params.values()
 
 
-@pytest.mark.parametrize('policy', ['store_coarse', 'drop'])
-def test_not_in_a_country_still_reads_the_rows(policy: str) -> None:
-    sql = compile_rule(_not_in('country:PT'), _scope(policy), Binder())
+def test_not_in_a_country_still_reads_the_rows_under_store_coarse() -> None:
+    sql = compile_rule(_not_in('country:PT'), _scope('store_coarse'), Binder())
     assert 'pp.country_code' in sql
+
+
+@pytest.mark.parametrize('rule', [_not_in, _none_of], ids=['contains_none', 'match_none'])
+@pytest.mark.parametrize('key', ['country:PT', f'locality:{TOWN}', f'point:{LANDMARK}'])
+def test_not_in_a_place_finds_nothing_under_drop(rule: Any, key: str) -> None:
+    """No photo keeps a place, so none can be shown to be outside it."""
+    b = Binder()
+    sql = compile_rule(rule(key), _scope('drop'), b)
+    assert sql in ('(NOT TRUE)', 'NOT (TRUE)')
+    assert b.params == {}
+
+
+def test_in_a_place_finds_nothing_under_drop() -> None:
+    rule = {
+        'match': 'all',
+        'rules': [{'field': 'place', 'op': 'contains_any', 'value': ['country:PT']}],
+    }
+    assert compile_rule(rule, _scope('drop'), Binder()) == '(FALSE)'
 
 
 def test_not_in_a_town_leaves_out_the_rows_that_keep_no_town_once_the_policy_is_set_back() -> None:

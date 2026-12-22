@@ -75,7 +75,8 @@ def in_bbox(bbox: tuple[float, ...], scope: FilterScope, b: Binder) -> str:
     west, south, east, north = bbox
     drawn = GeoBox(west=west, south=south, east=east, north=north)
     if hides(scope):
-        return _kept_out(drawn, _policy(scope), b)
+        # with no position kept, no photo can be shown to be outside the box
+        return 'TRUE' if _policy(scope) == 'drop' else _kept_out(drawn, _policy(scope), b)
     box = snap_box(drawn, _policy(scope))
     return 'FALSE' if box is None else f'{_LOCATED} AND {_inside(box, b)}'
 

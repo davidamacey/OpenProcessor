@@ -130,6 +130,9 @@ def _any_of(value: Any, scope: FilterScope, b: Binder, *, keeping_out: bool) -> 
         raise ValueError(msg)
     policy = scope.location_policy or DEFAULT_LOCATION_POLICY
     keys = sorted(set(value))
+    if keeping_out and not serves_places(policy):
+        # no place is kept, so no photo can be shown to be outside one: every photo is left out
+        return 'TRUE'
     if keeping_out:
         tests = ' OR '.join(_covering(k, scope, b) for k in keys)
     else:

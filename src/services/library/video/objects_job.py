@@ -113,7 +113,7 @@ async def _place_page(
             break
         async with ctx.session() as session:
             await lock_photos(session, [video.photo_key])
-            policy = await settings_repo.location_policy_in(session, project)
+            policy = await settings_repo.location_policy_for_write(session, project)
             placed = await track_places.place_video(
                 session, project, video.photo_key, analyser=analyser, policy=policy
             )

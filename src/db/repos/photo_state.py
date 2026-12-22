@@ -215,7 +215,7 @@ async def store_photo_states(
     captures, files, bodies = await _inputs(session, keys)
     claims = await load_photo_claims(session, keys)
     clocks = await clocks_of_library(session, project)
-    policy = await settings_repo.location_policy_in(session, project)
+    policy = await settings_repo.location_policy_for_write(session, project)
     now = datetime.now(UTC)
     rows = [
         {

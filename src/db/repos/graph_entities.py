@@ -24,10 +24,11 @@ from sqlalchemy import ARRAY, BigInteger, bindparam, select, text
 from sqlalchemy.dialects.postgresql import UUID
 
 from src.db.models.library_graph import GroupDetail, HolidayDetail, PlaceDetail
+from src.db.repos import settings as settings_repo
 from src.db.repos.gallery_state import create_machine_entities
 from src.db.repos.upserts import upsert_distinct
 from src.domain.graph_places import FREQUENT, GAZETTEER_KINDS, HOME, WORK, PlaceFact, StoredPlace
-from src.domain.location_policy import COARSE_DECIMALS, serves_places, serves_towns
+from src.domain.location_policy import COARSE_DECIMALS, position_within, serves_places, serves_towns
 from src.domain.place_keys import parse_place_key
 
 
@@ -193,15 +194,26 @@ async def create_places(
     return [ref.entity_key for ref in refs]
 
 
+def _centre_within(row: Mapping[str, Any], policy: str) -> dict[str, Any]:
+    if 'centre_lat' not in row:
+        return dict(row)
+    centre = position_within(row['centre_lat'], row.get('centre_lon'), policy)
+    if centre is None:
+        return {**row, 'centre_lat': None, 'centre_lon': None, 'radius_m': None}
+    return {**row, 'centre_lat': centre[0], 'centre_lon': centre[1]}
+
+
 async def write_place_details(
     session: AsyncSession, project: uuid.UUID, rows: Sequence[Mapping[str, Any]]
 ) -> int:
     """Upsert ``place_details`` rows (``entity_key``, ``analyser_id`` and the columns of the model); the rows
-    inserted or changed. A row that holds the same values writes nothing."""
+    inserted or changed. A row that holds the same values writes nothing. A centre is stored as the location
+    policy of this transaction allows, whatever the policy its build started under."""
+    policy = await settings_repo.location_policy_for_write(session, project)
     return await upsert_distinct(
         session,
         PlaceDetail,
-        [{'project_id': project, **row} for row in rows],
+        [{'project_id': project, **_centre_within(row, policy)} for row in rows],
         key=('entity_key',),
     )
 

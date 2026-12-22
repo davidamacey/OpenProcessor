@@ -101,7 +101,7 @@ async def register_landed_videos(
         readable.append((video, read))
     async with async_session_factory()() as session, project_tx(session, project):
         # read here, after the files: a policy tightened while they were read holds for these rows too
-        policy = await settings_repo.location_policy_in(session, project)
+        policy = await settings_repo.location_policy_for_write(session, project)
         ready = [
             (
                 video,

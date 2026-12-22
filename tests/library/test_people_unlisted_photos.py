@@ -79,6 +79,7 @@ def _store(*written: Row) -> FakeSession:
         FakeResult(),
         FakeResult(),
         FakeResult(),
+        FakeResult(),
         FakeResult(list(written)),
     )
     asyncio.run(photo_state.store_photo_states(session, PROJECT, [r.k for r in written]))

@@ -17,7 +17,7 @@ from src.db.models.photos import PhotoCapture
 from src.db.repos.photos import located_captures
 from src.db.session import async_session_factory, project_tx
 from src.domain.gps_track import TrackFix
-from src.domain.location_policy import COARSE_DECIMALS
+from src.domain.location_policy import COARSE_DECIMALS, capture_row_within
 from src.services.library.metadata import tracks as track_service
 from src.services.source_backfill import job, location_purge
 from src.tasks.runtime.context import JobResult
@@ -206,7 +206,7 @@ def test_a_purged_row_is_what_ingest_stores_under_the_policy() -> None:
     )
     stored = capture_row(meta, 'store', photo_key=1, analyser_id=5)
     for policy in ('drop', 'store_coarse'):
-        assert location_purge.within_policy(stored, policy) == capture_row(
+        assert capture_row_within(stored, policy) == capture_row(
             meta, policy, photo_key=1, analyser_id=5
         )
 

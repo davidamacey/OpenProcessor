@@ -191,6 +191,11 @@ _SEED = text(
     SELECT s.photo_key, s.project_id, 'geocoder', :analyser, 'pending'
     FROM photo_state s
     WHERE s.lat IS NOT NULL AND s.photo_key > :after AND s.photo_key <= :upto
+        -- a position on the coarse grid was rounded by the location policy: the country and region kept for
+        -- it came from the exact point, and naming them again from the rounded one could cross a border
+        AND NOT (s.lat = round(s.lat::numeric, 2)::float8 AND s.lon = round(s.lon::numeric, 2)::float8
+            AND EXISTS (SELECT 1 FROM photo_places pp WHERE pp.photo_key = s.photo_key
+                AND pp.project_id = s.project_id))
     ON CONFLICT (photo_key, kind) DO UPDATE SET analyser_id = :analyser, state = 'pending',
         updated_at = now()
     WHERE analysis_ledger.analyser_id <> :analyser AND analysis_ledger.state = 'done'

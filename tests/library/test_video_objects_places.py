@@ -85,7 +85,7 @@ def world(monkeypatch: pytest.MonkeyPatch) -> _World:
     monkeypatch.setattr(job, '_plates_skip', plates_off)
     monkeypatch.setattr(job, 'bound_job_project', bound)
     monkeypatch.setattr(job.track_places, 'places_analyser', analyser)
-    monkeypatch.setattr(job.settings_repo, 'location_policy_in', policy)
+    monkeypatch.setattr(job.settings_repo, 'location_policy_for_write', policy)
     monkeypatch.setattr(job, 'lock_photos', lock)
     monkeypatch.setattr(job.places, 'videos_needing_places', needing)
     monkeypatch.setattr(job.track_places, 'place_video', place_video)

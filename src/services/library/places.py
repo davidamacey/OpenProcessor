@@ -147,17 +147,19 @@ async def place_batch(
     return {'placed': len(placed), 'cleared': cleared}
 
 
-async def _versions(ctx: JobContext) -> tuple[str | None, int] | None:
+async def versions(session: Any) -> tuple[str | None, int] | None:
     """The points version loaded now and the analyser of the combined data sets (``None``: no towns data set)."""
-    async with ctx.session() as session:
-        version = await repo.dataset_version(session)
-        if version is None:
-            return None
-        points_version = await points_repo.loaded_version(session)
-        analyser_id = await geocoder_analyser(
-            session, poi.analysed_version(version, points_version)
-        )
+    version = await repo.dataset_version(session)
+    if version is None:
+        return None
+    points_version = await points_repo.loaded_version(session)
+    analyser_id = await geocoder_analyser(session, poi.analysed_version(version, points_version))
     return points_version, analyser_id
+
+
+async def _job_versions(ctx: JobContext) -> tuple[str | None, int] | None:
+    async with ctx.session() as session:
+        return await versions(session)
 
 
 async def run_places_job(ctx: JobContext) -> dict[str, Any]:
@@ -169,7 +171,7 @@ async def run_places_job(ctx: JobContext) -> dict[str, Any]:
     after = 0
     restarts = 0
     async with bound_job_project(ctx) as project:
-        current = await _versions(ctx)
+        current = await _job_versions(ctx)
         if current is None:
             return {**totals, 'reason': 'no_dataset'}
         points_version, analyser_id = current
@@ -180,7 +182,7 @@ async def run_places_job(ctx: JobContext) -> dict[str, Any]:
                     if not keys:
                         break
                     await lock_photos(session, keys)
-                    policy = await settings_repo.location_policy_in(session, project)
+                    policy = await settings_repo.location_policy_for_write(session, project)
                     counts = await place_batch(
                         session,
                         project,
@@ -191,7 +193,7 @@ async def run_places_job(ctx: JobContext) -> dict[str, Any]:
                     )
             except PointsChangedError:
                 restarts += 1
-                renewed = await _versions(ctx)
+                renewed = await _job_versions(ctx)
                 if restarts > MAX_RESTARTS or renewed is None:
                     return {**totals, 'reason': 'points_changing'}
                 points_version, analyser_id = renewed

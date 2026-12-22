@@ -34,7 +34,7 @@ from src.db.queries.library_filter.objects import LibraryScope, hiding
 from src.domain.fold_face import ASSIGNED, CONFIRMED, SUGGESTED
 from src.domain.library_filter import UNDATED_BUCKET
 from src.domain.library_visibility import CREATED_LEVELS, PERSON_RULE, VIEW_LEVELS, ActiveRule
-from src.domain.location_policy import DEFAULT_LOCATION_POLICY, serves_towns
+from src.domain.location_policy import DEFAULT_LOCATION_POLICY, serves_places, serves_towns
 from src.domain.place_keys import admin1_key, country_key, locality_key, parse_place_key
 from src.domain.tallies import BUCKET_SQL
 
@@ -466,6 +466,8 @@ def _place_keys(
     A town rule covers the rows of the town's region that keep no town (all of its rows where the location
     policy keeps none), as :func:`_place` tests one photo."""
     bbox = subject.get('bbox')
+    if not serves_places(scope.location_policy or DEFAULT_LOCATION_POLICY):
+        return [f'SELECT s.photo_key FROM photo_state s WHERE s.project_id = {project}']  # nosec B608  constant fragments; values are bound
     if bbox is not None:
         box = location.in_bbox(tuple(float(v) for v in bbox), hiding(scope), b)
         return [f'SELECT s.photo_key FROM photo_state s WHERE s.project_id = {project} AND {box}']  # nosec B608  constant fragments; values are bound

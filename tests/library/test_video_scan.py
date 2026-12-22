@@ -240,7 +240,7 @@ async def test_the_scan_counts_what_registration_answered_and_refreshes_a_known_
         return 'store'
 
     monkeypatch.setattr(scan, 'store_files', store_files)
-    monkeypatch.setattr(scan.settings_repo, 'location_policy_in', policy)
+    monkeypatch.setattr(scan.settings_repo, 'location_policy_for_write', policy)
     counts = scan.ScanCounts()
     keys = ['source/a.mp4', 'source/b.mp4', 'source/c.mp4', 'source/d.mp4']
     fresh = [

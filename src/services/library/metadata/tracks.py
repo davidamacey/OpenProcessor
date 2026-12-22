@@ -496,10 +496,9 @@ async def upload_gpx(
     session: AsyncSession,
     project_id: uuid.UUID,
     files: Sequence[tuple[str, bytes]],
-    policy: str,
 ) -> GpxUpload:
     """Parse the uploaded GPX files off the event loop and store the segments of those that read (``gpx_upload``,
-    under ``policy``), in one transaction. The files themselves are not kept. A file that is not a GPX
+    under the location policy read in that transaction), in one transaction. The files themselves are not kept. A file that is not a GPX
     file, is over :data:`~src.core.upload_limits.GPX_MAX_BYTES` or has a DTD is refused by name in its
     own entry of ``files`` and stops no other file."""
     results: dict[int, GpxFileResult] = {}
@@ -520,6 +519,7 @@ async def upload_gpx(
     keys: list[int] = []
     keys_of: dict[int, list[int]] = {}
     async with project_tx(session, project_id):
+        policy = await settings_repo.location_policy_for_write(session, project_id)
         # an upload is an explicit re-add: a GPX file erased from a source folder may come back
         await clear_tombstones(
             session, project_id, [hashlib.sha256(files[i][1]).digest() for i, *_ in parsed]

@@ -512,7 +512,7 @@ def job_world(monkeypatch: pytest.MonkeyPatch) -> _JobWorld:
 
     monkeypatch.setattr(job, 'bound_job_project', bound)
     monkeypatch.setattr(job, '_plates_skip', skip)
-    monkeypatch.setattr(job.settings_repo, 'location_policy_in', policy)
+    monkeypatch.setattr(job.settings_repo, 'location_policy_for_write', policy)
     monkeypatch.setattr(job, 'lock_photos', lock)
     monkeypatch.setattr(job.track_places, 'places_analyser', places_analyser)
     monkeypatch.setattr(job.track_places, 'place_video', place_video)

@@ -10,8 +10,9 @@ fails closed.
 from __future__ import annotations
 
 import math
+from collections.abc import Mapping
 from dataclasses import replace
-from typing import Final
+from typing import Any, Final
 
 from src.domain.capture_metadata import CaptureLocation, CaptureMetadata
 from src.domain.geo_box import GeoBox
@@ -40,6 +41,47 @@ def apply_location_policy(meta: CaptureMetadata, policy: str) -> CaptureMetadata
     if policy == 'drop':
         return replace(meta, location=None)
     return replace(meta, location=coarse_location(meta.location))
+
+
+_ROW_POSITION: Final = (
+    'lat', 'lon', 'altitude_m', 'location_accuracy_m', 'heading_deg', 'location_precision',
+    'gps_speed_mps', 'gps_direction_ref', 'gps_datum',
+)  # fmt: skip
+
+
+def capture_row_within(row: Mapping[str, Any], policy: str) -> dict[str, Any]:
+    """``row`` (a ``photo_capture`` row, every column) with its position as ``policy`` allows."""
+    if row['lat'] is None:
+        return dict(row)
+    stored = CaptureLocation(
+        latitude=row['lat'],
+        longitude=row['lon'],
+        altitude_m=row['altitude_m'],
+        accuracy_m=row['location_accuracy_m'],
+        heading_deg=row['heading_deg'],
+        precision=row['location_precision'],
+        speed_mps=row['gps_speed_mps'],
+        direction_ref=row['gps_direction_ref'],
+        datum=row['gps_datum'],
+    )
+    meta = CaptureMetadata(exif_status=row['exif_status'], location=stored)
+    place = apply_location_policy(meta, policy).location
+    kept = (
+        dict.fromkeys(_ROW_POSITION)
+        if place is None
+        else {
+            'lat': place.latitude,
+            'lon': place.longitude,
+            'altitude_m': place.altitude_m,
+            'location_accuracy_m': place.accuracy_m,
+            'heading_deg': place.heading_deg,
+            'location_precision': place.precision,
+            'gps_speed_mps': place.speed_mps,
+            'gps_direction_ref': place.direction_ref,
+            'gps_datum': place.datum,
+        }
+    )
+    return {**row, **kept}
 
 
 def serves_places(policy: str | None) -> bool:

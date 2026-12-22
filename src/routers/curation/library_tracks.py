@@ -28,7 +28,6 @@ from src.schemas.curation.library_metadata import (
 from src.schemas.curation.library_organise import PageQuery
 from src.schemas.curation.library_trash import MediaTrashRequest, MediaTrashResponse
 from src.services.curation.list_cursor import CursorError
-from src.services.curation.location_policy_store import get_location_policy
 from src.services.library import media_trash
 from src.services.library.metadata import tracks as service
 from src.services.library.scope import require_library
@@ -96,9 +95,7 @@ async def upload_gpx_route(
     received = [(f.filename or 'upload.gpx', await f.read(GPX_MAX_BYTES + 1)) for f in files]
     if any(len(data) > GPX_MAX_BYTES for _, data in received):
         raise UploadTooLargeError(cap_mb=GPX_MAX_MB)
-    return await service.upload_gpx(
-        session, current_project_id(), received, await get_location_policy()
-    )
+    return await service.upload_gpx(session, current_project_id(), received)
 
 
 @router.get(

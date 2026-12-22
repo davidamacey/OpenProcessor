@@ -12,9 +12,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import func, select, update
+from sqlalchemy import func, select, text, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
+from src.config.advisory_locks import LIBRARY_LOCATION_POLICY
 from src.db.models.config import (
     PROJECT_STATE_KEYS,
     ProjectionState,
@@ -141,6 +142,27 @@ async def location_policy_in(session: AsyncSession, project_id: uuid.UUID) -> st
     seconds old)."""
     row = await get_settings(session, project_id)
     return DEFAULT_LOCATION_POLICY if row is None else row.location_policy
+
+
+_HOLD_POLICY = text(
+    f'SELECT pg_advisory_xact_lock_shared({LIBRARY_LOCATION_POLICY}, hashtext(CAST(:project AS text)))'  # nosec B608  an int constant
+)
+_HOLD_POLICY_CHANGE = text(
+    f'SELECT pg_advisory_xact_lock({LIBRARY_LOCATION_POLICY}, hashtext(CAST(:project AS text)))'  # nosec B608  an int constant
+)
+
+
+async def location_policy_for_write(session: AsyncSession, project_id: uuid.UUID) -> str:
+    """:func:`location_policy_in` for a writer of a position or a place: the policy cannot change until the
+    caller's transaction ends, so what is written under it is committed under it."""
+    await session.execute(_HOLD_POLICY, {'project': project_id})
+    return await location_policy_in(session, project_id)
+
+
+async def lock_location_policy_change(session: AsyncSession, project_id: uuid.UUID) -> None:
+    """Wait for every write made under the current policy to commit, and hold new ones back, until the
+    caller's transaction ends."""
+    await session.execute(_HOLD_POLICY_CHANGE, {'project': project_id})
 
 
 async def merge_library_keys(

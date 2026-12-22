@@ -68,6 +68,11 @@ def test_a_written_policy_forgets_what_was_purged_and_cut_under_the_old_one(
     monkeypatch.setattr(store.settings_repo, 'put_settings', put)
     monkeypatch.setattr(store.settings_repo, 'merge_library_keys', merge)
 
+    async def hold(*_a: Any) -> None:
+        return None
+
+    monkeypatch.setattr(store.settings_repo, 'lock_location_policy_change', hold)
+
     run(store.write_location_policy('store', expected_revision=3))
 
     assert merged == [{'location_purged_policy': None, 'events_cut_policy': None}]
@@ -138,7 +143,7 @@ def test_the_writer_folds_under_the_policy_read_in_its_own_transaction(
     monkeypatch.setattr(photo_state, '_inputs', inputs)
     monkeypatch.setattr(photo_state, 'load_photo_claims', claims)
     monkeypatch.setattr(photo_state, 'upsert_returning', upsert)
-    monkeypatch.setattr(settings_repo, 'location_policy_in', policy)
+    monkeypatch.setattr(settings_repo, 'location_policy_for_write', policy)
 
     run(photo_state.store_photo_states(fake_session(), PROJECT, [5]))
 
@@ -168,6 +173,7 @@ def test_a_purge_page_locks_refolds_and_limits_places_and_video_tracks(
     monkeypatch.setattr(location_purge, 'located_captures', record('located_captures', []))
     monkeypatch.setattr(location_purge, 'is_library', record('is_library', True))
     monkeypatch.setattr(location_purge, 'store_photo_states', record('store_photo_states', 1))
+    monkeypatch.setattr(location_purge.places_repo, 'pending_photos', record('pending_photos', []))
     monkeypatch.setattr(location_purge.places_repo, 'clear_places', record('clear_places', 0))
     monkeypatch.setattr(location_purge.places_repo, 'strip_towns', record('strip_towns', 0))
     monkeypatch.setattr(location_purge.track_places_repo, 'limit_positions', record('video'))

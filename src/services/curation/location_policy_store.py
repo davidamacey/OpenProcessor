@@ -69,6 +69,8 @@ async def write_location_policy(policy: str, *, expected_revision: int) -> tuple
                     'an enabled exclusion rule names a place: disable or delete it before '
                     'switching the location policy to drop',
                 )
+        # after the rule lock (taken first), before the settings row: no write of a place is in flight
+        await settings_repo.lock_location_policy_change(session, project_id)
         row = await settings_repo.put_settings(
             session,
             project_id,

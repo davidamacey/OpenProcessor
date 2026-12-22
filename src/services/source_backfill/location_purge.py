@@ -23,7 +23,7 @@ window is then still caught.
 from __future__ import annotations
 
 import asyncio
-from typing import TYPE_CHECKING, Any, Final, NamedTuple
+from typing import TYPE_CHECKING, Final, NamedTuple
 
 from src.db.repos import (
     graph_entities as graph_repo,
@@ -36,9 +36,9 @@ from src.db.repos.photo_locks import lock_photos
 from src.db.repos.photo_state import is_library, store_photo_states
 from src.db.repos.photos import located_captures, photo_page
 from src.db.repos.state import store_states
-from src.domain.capture_metadata import CaptureLocation, CaptureMetadata
-from src.domain.location_policy import apply_location_policy, serves_places, serves_towns
+from src.domain.location_policy import capture_row_within, serves_places, serves_towns
 from src.services.curation.location_policy_store import POLICY_CACHE_TTL_S
+from src.services.library import places
 from src.services.library.metadata.tracks import purge_tracks
 
 
@@ -50,11 +50,6 @@ if TYPE_CHECKING:
 PURGE_BATCH: Final = 1000
 SETTLE_S: Final = POLICY_CACHE_TTL_S + 1
 
-_POSITION: Final = (
-    'lat', 'lon', 'altitude_m', 'location_accuracy_m', 'heading_deg', 'location_precision',
-    'gps_speed_mps', 'gps_direction_ref', 'gps_datum',
-)  # fmt: skip
-
 
 class PageCounts(NamedTuple):
     """What one page did: the last photo key it covered (``None``: the walk is done) and the
@@ -62,39 +57,6 @@ class PageCounts(NamedTuple):
 
     last_photo_key: int | None
     updated: int
-
-
-def within_policy(row: dict[str, Any], policy: str) -> dict[str, Any]:
-    """``row`` (a located ``photo_capture`` row) with its position as ``policy`` allows."""
-    stored = CaptureLocation(
-        latitude=row['lat'],
-        longitude=row['lon'],
-        altitude_m=row['altitude_m'],
-        accuracy_m=row['location_accuracy_m'],
-        heading_deg=row['heading_deg'],
-        precision=row['location_precision'],
-        speed_mps=row['gps_speed_mps'],
-        direction_ref=row['gps_direction_ref'],
-        datum=row['gps_datum'],
-    )
-    meta = CaptureMetadata(exif_status=row['exif_status'], location=stored)
-    place = apply_location_policy(meta, policy).location
-    kept = (
-        dict.fromkeys(_POSITION)
-        if place is None
-        else {
-            'lat': place.latitude,
-            'lon': place.longitude,
-            'altitude_m': place.altitude_m,
-            'location_accuracy_m': place.accuracy_m,
-            'heading_deg': place.heading_deg,
-            'location_precision': place.precision,
-            'gps_speed_mps': place.speed_mps,
-            'gps_direction_ref': place.direction_ref,
-            'gps_datum': place.datum,
-        }
-    )
-    return {**row, **kept}
 
 
 async def purge_page(
@@ -108,21 +70,46 @@ async def purge_page(
         await graph_repo.limit_centres(session, project_id, policy)
         return PageCounts(None, 0)
     await lock_photos(session, keys)
+    library = await is_library(session, project_id)
+    if library and serves_places(policy):
+        await _place_waiting(session, project_id, keys, policy, after_photo_key)
     changed = [
         kept
         for row in await located_captures(session, keys)
-        if (kept := within_policy(row, policy)) != row
+        if (kept := capture_row_within(row, policy)) != row
     ]
     if changed:
         await store_states(session, project_id, capture=changed)
     refolded = 0
-    if await is_library(session, project_id):
+    if library:
         # a claim's position wins over the capture row, so the photos are folded again under the policy
         refolded = await store_photo_states(session, project_id, keys)
     await _limit_places(session, keys, policy)
     await track_places_repo.limit_positions(session, keys, policy)
     await videos_repo.limit_captures(session, keys, policy)
     return PageCounts(keys[-1], len(changed) + refolded)
+
+
+async def _place_waiting(
+    session: AsyncSession, project_id: uuid.UUID, keys: list[int], policy: str, after_photo_key: int
+) -> None:
+    """Name the country and region of the page's photos that still wait for their place, while their stored
+    positions are exact: a rounded point can lie across a border, and the place job does not read it again."""
+    waiting = await places_repo.pending_photos(
+        session, project_id, after=after_photo_key, limit=len(keys)
+    )
+    held = [k for k in waiting if k in set(keys)]
+    if not held or (found := await places.versions(session)) is None:
+        return
+    points_version, analyser_id = found
+    await places.place_batch(
+        session,
+        project_id,
+        held,
+        policy=policy,
+        analyser_id=analyser_id,
+        points_version=points_version,
+    )
 
 
 async def _limit_places(session: AsyncSession, keys: list[int], policy: str) -> None:
@@ -159,5 +146,4 @@ __all__ = [
     'purge_page',
     'record_purged',
     'settle',
-    'within_policy',
 ]

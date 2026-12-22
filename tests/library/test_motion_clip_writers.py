@@ -141,7 +141,7 @@ async def test_the_scan_hands_a_found_clip_to_the_member_writer_with_its_facts(
         return 'store'
 
     monkeypatch.setattr(scan, 'link_members', link)
-    monkeypatch.setattr(scan.settings_repo, 'location_policy_in', policy)
+    monkeypatch.setattr(scan.settings_repo, 'location_policy_for_write', policy)
     file = tmp_path / 'IMG_1.MOV'
     file.write_bytes(b'x' * 900)
     entry = MediaEntry(file, 900, file.stat().st_mtime_ns)

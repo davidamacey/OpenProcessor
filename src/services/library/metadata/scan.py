@@ -302,7 +302,7 @@ async def _store_videos(
     replaced on the photo they have, and the embedded tracks of both, written as sets. The location policy is
     read in this transaction: a pass runs for minutes, and what it read before could be finer than a purge
     that ran since allows."""
-    policy = await settings_repo.location_policy_in(session, project_id)
+    policy = await settings_repo.location_policy_for_write(session, project_id)
     registered = await register_videos(
         session,
         project_id,
@@ -392,7 +392,7 @@ async def _scan_gpx(
                 file_name=entry.path.name,
                 device=creator,
                 segments=segments,
-                policy=await settings_repo.location_policy_in(session, project_id),
+                policy=await settings_repo.location_policy_for_write(session, project_id),
                 source_sha256=digest,
             )
         )
