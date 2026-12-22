@@ -50,7 +50,15 @@ if ((prepare)); then
     printf '{\n  "version": "v0.7.0",\n  "project": "op-r3-v070",\n  "install_dir": "%s",\n  "footprint": "standard",\n  "tiers": "core curation cropwright vlm trainer",\n  "gpu_plan": "triton=2,vlm=2,trainer=2",\n  "ports": "API_PORT=4903"\n}\n' "$dir" > "$dir/.install/state.json"
     printf 'MODELS=%s/models\nGPU_PROFILE=standard\n' "$dir" > "$dir/.env"
     printf 'engine\n' > "$dir/models/engine.plan"
-    printf '#!/bin/bash\necho "cli $* VLM_REASONING_PARSER=[${VLM_REASONING_PARSER-unset}]" >> "$FAKE_LOG"\n' > "$dir/openprocessor"
+    cat > "$dir/openprocessor" << 'CLI'
+#!/bin/bash
+echo "cli $* VLM_REASONING_PARSER=[${VLM_REASONING_PARSER-unset}] OP_SECRETS_DIR=[${OP_SECRETS_DIR-unset}]" >> "$FAKE_LOG"
+case $1 in
+    start) : > "$FAKE_VOLUMES/.running" ;;
+    stop) [[ -n ${FAKE_STUCK:-} ]] || rm -f "$FAKE_VOLUMES/.running" ;;
+esac
+CLI
+    : > "$FAKE_VOLUMES/.running"
     chmod +x "$dir/openprocessor"
     exit "${FAKE_PREPARE_RC:-0}"
 else
@@ -74,7 +82,8 @@ if [[ $1 == release && $2 == download ]]; then
 fi
 exit 0
 """
-# Named volumes are folders of $FAKE_VOLUMES; `run` runs the named program on the host with the mounts substituted.
+# Named volumes are folders of $FAKE_VOLUMES and .running there says that the stack is up: only the install's own CLI
+# stops all of it (the compose file of another folder names other services), and a copy of a running one is refused. `run` runs the named program on the host with the mounts substituted.
 FAKE_VOLUME_DOCKER = r"""#!__PYTHON__
 import os, shutil, subprocess, sys
 from pathlib import Path
@@ -88,12 +97,18 @@ elif args[:1] == ['compose'] and 'down' in args:
     project = args[args.index('-p') + 1]
     for folder in volumes.glob(project + '_*'):
         shutil.rmtree(folder)
+    (volumes / '.running').unlink(missing_ok=True)
+elif args[:2] == ['ps', '-q'] and not any('service=' in a for a in args):
+    if (volumes / '.running').exists():
+        print('c1')
 elif args[:2] == ['volume', 'ls'] and '-q' in args:
     project = args[-1].rpartition('=')[2]
     print('\n'.join(sorted(p.name for p in volumes.glob(project + '_*'))))
 elif args[:2] == ['volume', 'create']:
     (volumes / args[-1]).mkdir(parents=True, exist_ok=True)
 elif args[:1] == ['run']:
+    if '-cpf' in args and (volumes / '.running').exists():
+        sys.exit('a copy of a stack that runs')
     mounts, entry, i = [], None, 1
     while args[i].startswith('-'):
         if args[i] == '-v':
@@ -256,6 +271,27 @@ def test_a_failed_install_of_0_7_0_saves_nothing_and_keeps_the_good_snapshot(
     assert v070.installed(), second.stdout + second.stderr
     assert saved_snapshots(v070) == good
     assert status_codes(v070.rnd.out)['installs-v070'] != '0'
+
+
+def test_the_snapshot_is_taken_with_every_container_of_the_install_stopped(v070: V070Round) -> None:
+    """`docker compose -p NAME stop` in the checkout reads the checkout's compose file: the services 0.8.0 no longer
+    has and those of a profile that is off go on writing. The install's own command stops them all."""
+    first = v070.round('r1')
+    assert len(saved_snapshots(v070)) == 1, first.stdout + first.stderr
+    calls = v070.rnd.calls()
+    assert 'cli stop' in calls
+    assert 'OP_SECRETS_DIR=[unset]' in next(ln for ln in calls.splitlines() if 'cli stop' in ln)
+    assert calls.index('cli stop') < calls.index('install.tar') < calls.index('cli start')
+
+
+def test_an_install_that_does_not_stop_is_not_saved_and_runs_on(v070: V070Round) -> None:
+    done = v070.round('r1', FAKE_STUCK='1')
+    assert v070.installed(), done.stdout + done.stderr
+    assert saved_snapshots(v070) == []
+    assert not (v070.store / '.new').exists()
+    assert 'install.tar' not in v070.rnd.calls()
+    assert 'cli start' in v070.rnd.calls()
+    assert 'still running' in (v070.rnd.out / 'installs-v070-key.log').read_text()
 
 
 def existing_install(v070: V070Round) -> Path:

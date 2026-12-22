@@ -3,7 +3,7 @@
 # The test round: every tier of scripts/test/tiers.toml run once on the merged tree, then one verdict.
 #
 #   scripts/test/round.sh [--out DIR] [--expect-head SHA] [--inputs FILE] [--only TIER,...] [--phase 0|1|2|3|4]
-#                         [--set NAME] [--scan always] [--snapshot-from DIR]
+#                         [--set NAME] [--scan always] [--true-fresh] [--snapshot-from DIR]
 #                         [--resume-green] [--no-reuse] [--keep NAME] [--final]
 #                         [--mac-host HOST] [--device-udid UDID --team ID] [--ui-stage prepare|apply]
 #                         [--preflight] [--dry-run] [--help]
@@ -25,6 +25,10 @@
 #   --scan always     a final round: the image scan runs whatever its inputs did (exports ROUND_SCAN, read by
 #                     scripts/test/lib/round_build.sh) and every tier runs, as with --no-reuse; refused while
 #                     scripts/test/known_red.tsv has a row
+#   --true-fresh      the round before a publish: the installs of this version start from nothing. No model cache, no
+#                     converted models and no engines of an earlier round are used (exports ROUND_TRUE_FRESH, read by
+#                     scripts/test/lib/round_install.sh), and no tier result is reused. The frozen 0.7.0 install may
+#                     still come from its snapshot
 #   --snapshot-from DIR  where the round takes the snapshot of the earlier release from (exports ROUND_SNAPSHOT_FROM,
 #                     read by scripts/test/lib/round_install.sh)
 #   --resume-green    on an --out of the same head: a tier whose last status.tsv row is 0 and whose JUnit file exists is
@@ -70,7 +74,8 @@
 # device tests.
 # OP_ROUND_UPGRADE_CARD=N (environment, 2 or 0, default 2) is the card of the 0.7.0 install and of the upgrade tiers.
 # On 2 it takes turns with the fresh install: the upgrade waits for the fresh install's tiers, stops it, and starts it
-# again where something still needs it (a pending UI stage, --keep). The 48 GB cell needs a 48 GB card.
+# again where something still needs it (a pending UI stage, --keep). On 0 the two run at the same time, which is the
+# faster round; two of these installs never fit one 48 GB card. The snapshot of the 0.7.0 install is per card number.
 # Environment set for every tier: OP_GATE_STRICT=1 (an unlisted skip fails), CARGO_TARGET_DIR (the round's own
 # folder: <cargo cache folder>/round3, the folder is ROUND_CARGO_ROOT or git config op.cargoScratch), OP_SECRETS_DIR (the main checkout's secrets). Every step has a timeout.
 # A red is never retried into green: it goes to the fix lane and the next round runs what it touched. A tier with a
@@ -139,6 +144,10 @@ while [[ $# -gt 0 ]]; do
             }
             export ROUND_SCAN=always
             REUSE=0; shift 2
+            ;;
+        --true-fresh)
+            export ROUND_TRUE_FRESH=1
+            REUSE=0; shift
             ;;
         --snapshot-from)
             ROUND_SNAPSHOT_FROM=$(cd "${2:?--snapshot-from needs a folder}" && pwd) || exit 2

@@ -158,7 +158,11 @@ of any command (`--dry-run`) prints its steps and runs nothing.
 
 The 0.7.0 upgrade install of a round runs on card `OP_ROUND_UPGRADE_CARD` (2 by default, or 0). On card 2 it takes
 turns with the fresh install: the round stops the fresh one for the upgrade and starts it again where it is still
-wanted. The owner's stack takes card `OWNER_GPU` (2 by default).
+wanted. The owner's stack takes card `OWNER_GPU` (2 by default). With a second free 48 GB card, set it to 0 and the
+upgrade runs beside the fresh install's tiers.
+
+A round reuses the downloads, converted models and engines in `OP_R3_MODEL_CACHE`. The last round before a publish runs
+with `--true-fresh`, so its installs of this version start from nothing.
 
 ## CI parity: every gate, run locally before the release PR
 

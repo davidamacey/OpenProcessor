@@ -87,7 +87,7 @@ def test_a_change_the_tier_reads_or_nobody_knows_runs_it(green: Round, path: str
     assert path in done.stderr
 
 
-@pytest.mark.parametrize('flags', [('--no-reuse',), ('--scan', 'always')])
+@pytest.mark.parametrize('flags', [('--no-reuse',), ('--scan', 'always'), ('--true-fresh',)])
 def test_a_forced_and_a_final_round_run_everything(green: Round, flags: tuple[str, ...]) -> None:
     new_out(green, 'second')
     done = green.run('--only', 'py-image', *flags)

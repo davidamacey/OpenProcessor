@@ -67,11 +67,21 @@ SEED_PHASES=project_create,library_ingest,exclusion_rule,send_to_project,detect_
 # inside the container. Unset, each downloads into its own folder under <out>. The 0.7.0 install gets no cache, on
 # purpose: the upgrade must prove that its ./pytorch_models moves to ./cache (acceptance_phases_upgrade.sh), which an
 # install with a cache folder would not show.
+# A round with --true-fresh (ROUND_TRUE_FRESH) uses no cache at all: every download, conversion and engine build is made again.
+_model_cache_root() { [[ -n ${ROUND_TRUE_FRESH:-} ]] || input_value OP_R3_MODEL_CACHE; }
 # _model_cache_args NAME: the installer option as words, one per line.
 _model_cache_args() {
     local root
-    root=$(input_value OP_R3_MODEL_CACHE)
+    root=$(_model_cache_root)
     [[ -z $root ]] || printf '%s\n' --model-cache "$root/$1"
+}
+
+# _weights_step NAME: a step of lib/weights_store.sh (seed or save) between the cache and the fresh install's models. The small
+# install never gets one: it converts every model itself, in an empty folder, in every round.
+_weights_step() {
+    local root
+    root=$(_model_cache_root)
+    [[ -z $root ]] || step_sh "weights-$1" 1800 "source scripts/test/lib/weights_store.sh && key=\$(weights_key .) && weights_$1 $(_words "$root/weights")\"\$key\" $(_words "$(INST_DIR fresh)/models")"
 }
 
 # _seed_faces_args: the face set the seed folder takes its person from, as words, one per line (none when unset:
@@ -225,9 +235,14 @@ _setup_fresh() {
     fi
     local -a extra=()
     mapfile -t extra < <(_fresh_args)
+    _weights_step seed
+    # a seeded models/ makes the folder one the installer did not create
+    [[ -z $(_model_cache_root) ]] || extra+=(--force-existing-dir)
     stepn install 5400 env "OP_IMAGE_REPO=$LOCAL_REPO" "$OUT/release/setup-openprocessor.sh" --unattended --dir "$(INST_DIR fresh)" \
         --project op-r3-inst --port-base "$INST_BASE" --executor rust --layout home --footprint small --tiers "$INST_TIERS" \
         "${extra[@]}" --gpu-plan "$INST_GPU_PLAN" --release-dir "$OUT/release" --version "v$(< "$ROOT/VERSION")" --image-tag "$ROUND_IMAGE_TAG"
+    [[ $DRY == 1 ]] || ((LAST_RC == 0)) || return 0
+    _weights_step save
 }
 
 # The owner key of an install, made through its own CLI (`openprocessor user setup-link`) and routes: the files are in
@@ -298,6 +313,9 @@ with_owner() {
         "$(with_key "$project" "$@")"
 }
 
+# The acceptance runs ask once a second whether a thing is done; the script's own 5 s is for a person's machine.
+export ACC_POLL_S=${ACC_POLL_S:-1}
+
 # The scripted acceptance run, every phase required (--strict: an optional phase that fails fails the run). Its report
 # becomes JUnit, one case per phase (round_junit.py --acceptance): a phase that skipped itself is a skipped case, which the
 # verdict does not accept. The phases that cannot apply to this install are left out by name, here and nowhere else:
@@ -330,6 +348,10 @@ _fresh_acceptance() {
     if [[ $name == op-r3-small ]]; then
         flags=(--skip vlm_label)
         omit+=,vlm_label,vlm_switch,vlm_live
+    elif tier_selected acceptance-small; then
+        # kills, refusals, stop order and restarts of the same home container: once a round, on the small install,
+        # which no other tier waits for
+        flags+=(--no-layout-supervision)
     fi
     step_sh acceptance 14400 "$(with_owner "$name" scripts/release/acceptance_run.sh --strict --no-installer-phases --base-url "$url" \
         --project-name "$name" --install-dir "$dir" --models-dir "$dir/models" --project acc-r3 \
@@ -539,14 +561,16 @@ tier_example_wheel() {
 # seeded library and workspace, by name.
 _fe_live() {
     local tier=$1 expr=$2 junit=$3
-    local -a ca=()
+    local -a ca=() workers=()
     shift 3
+    # the sweep only reads, so its tests share the install; the writes tier stays in order
+    [[ $tier != fe-live ]] || workers=(-n "${ROUND_FE_LIVE_WORKERS:-4}" --dist worksteal)
     mapfile -t ca < <(inst_ca_env)
     fe_collect_ids "$tier" "$expr" "$@"
     CUR_DIR="$ROOT/frontend"
     step_sh pytest 7200 "$(with_owner op-r3-inst env "${ca[@]}" "OP_CROPWRIGHT_LIVE_URL=$(inst_cw_url)" "OP_BASE_URL=$(inst_url)" \
         "OP_CROPWRIGHT_LIVE_PROJECT=$SEED_WORKSPACE" "OP_CROPWRIGHT_LIVE_LIBRARY_PROJECT=$SEED_LIBRARY" \
-        e2e/.venv/bin/pytest -c e2e/pytest.ini "$@" -m "$expr" -p no:cacheprovider -rs --junitxml="$OUT/$junit")"
+        e2e/.venv/bin/pytest -c e2e/pytest.ini "$@" "${workers[@]}" -m "$expr" -p no:cacheprovider -rs --junitxml="$OUT/$junit")"
 }
 
 tier_fe_live() { _fe_live fe-live "$(tier_get fe-live select)" "$(tier_get fe-live junit)" e2e/live; }
@@ -703,7 +727,7 @@ track_inst_fresh() {
 # still be reading and writing `fresh`.
 _v070_cache_in() {
     local root to from script
-    root=$(input_value OP_R3_MODEL_CACHE) to="$(INST_DIR v070)/cache"
+    root=$(_model_cache_root) to="$(INST_DIR v070)/cache"
     script="mkdir -p $(_words "$to")"
     for from in fresh v070; do
         script+="&& $(_v070_call cache_copy "$root/$from" "$to" "$(round_image postgres)")"
@@ -713,12 +737,12 @@ _v070_cache_in() {
 
 _v070_cache_out() {
     local from to
-    from="$(INST_DIR v070)/cache" to="$(input_value OP_R3_MODEL_CACHE)/v070"
+    from="$(INST_DIR v070)/cache" to="$(_model_cache_root)/v070"
     step_sh engine-cache-back 1800 "mkdir -p $(_words "$to")&& $(_v070_call cache_copy "$from" "$to" "$(round_image postgres)")"
 }
 
 _v070_cache_back() {
-    [[ -z $(input_value OP_R3_MODEL_CACHE) ]] || stage_run installs-v070-cache-back _v070_cache_out
+    [[ -z $(_model_cache_root) ]] || stage_run installs-v070-cache-back _v070_cache_out
 }
 
 # -- one card for two installs (V070_GPU on INST_GPU) -------------------------------------------------------------
@@ -747,7 +771,7 @@ track_inst_v070() {
     ! _shares_card || stage_run installs-fresh-stop _fresh_stop
     stage_run installs-v070 _setup_v070 op-r3-v070
     stage_run installs-v070-key _key_v070
-    [[ -z $(input_value OP_R3_MODEL_CACHE) ]] || stage_run installs-v070-cache _v070_cache_in
+    [[ -z $(_model_cache_root) ]] || stage_run installs-v070-cache _v070_cache_in
     tier_run acceptance-upgrade
     tier_run upgrade-card-48
     [[ -n ${NODE_ACTIVE['inst-v070-card12']:-} ]] && return 0
