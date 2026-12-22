@@ -12,6 +12,8 @@ import contextlib
 import uuid
 from typing import TYPE_CHECKING, Any, Final
 
+from src.clients import video_engine as engine_client
+from src.clients.engine_control import EngineControlError
 from src.config.job_kinds import KINDS
 from src.config.project_context import current_project, current_project_key
 from src.config.storage import storage_root_paths
@@ -57,6 +59,7 @@ from src.services.library.video import (
 from src.services.library.video.analyse_choice import ChoiceInputs, RunChoice, choice_inputs
 from src.services.library.video.analyse_job import CopyState, Ports
 from src.services.library.video.register import ANALYSER_KIND, video_analyser
+from src.services.models import residency
 from src.services.periodic.runner import start_job_or_busy
 from src.utils.class_names import normalize_class_name
 
@@ -454,6 +457,18 @@ async def open_db(ctx: JobContext, project: uuid.UUID) -> tuple[_Db, repo.VideoJ
     return None if facts is None else (db, facts)
 
 
+async def prepare_models(models: Sequence[str]) -> None:
+    """:attr:`Ports.prepare`: each of ``models`` READY on the frame engine; none of them is unloaded for another.
+
+    Raises:
+        VideoEngineUnavailableError: the engine refused or could not load one now; the job waits and tries again.
+    """
+    try:
+        await residency.prepare(models)
+    except EngineControlError as exc:
+        raise engine_client.VideoEngineUnavailableError(str(exc)) from exc
+
+
 def track_crop_encoder(
     values: library_settings.LibraryValues, *, has_track_space: bool
 ) -> str | None:
@@ -521,6 +536,7 @@ def open_ports(
         class_names=_class_names,
         media_path=media_path,
         still_key=lambda t_s: video_keys.still_file(project_key, image_id, t_s),
+        prepare=prepare_models,
         plan=plan,
         crop_encoder=track_crop_encoder(db.values, has_track_space=db.spaces.track is not None),
     )

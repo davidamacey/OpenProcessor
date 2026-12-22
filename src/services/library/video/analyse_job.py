@@ -186,6 +186,9 @@ class Ports:
     """``media_path(route)``: an async context manager yielding the local file for ``video_gpu`` (the original) or
     ``video_prepared`` (the analysis copy)."""
     still_key: Callable[[float], str]
+    prepare: Callable[[Sequence[str]], Awaitable[None]]
+    """Loads the named models on the frame engine, unloading idle ones for them on a full card; raises
+    :class:`~src.clients.video_engine.VideoEngineUnavailableError` when they cannot be loaded now."""
     plan: RunChoice
     """The tasks of this run: what the request states, what each still runs, what the first window records."""
     crop_encoder: str | None = None
@@ -576,21 +579,28 @@ async def _stream_loading_model(
     request: pb.AnalyseRequest,
     status: pb.EngineStatus,
 ) -> Stop | Finished | Refused:
-    """The stream, with the detector loaded first when the engine does not list it ready, and once more after
-    ``model_not_loaded`` (an idle unload between ``Status`` and the call). A second ``model_not_loaded`` is
+    """The stream, with the detector loaded first when the engine does not list it ready. After
+    ``model_not_loaded`` (an idle unload between ``Status`` and the call) the model it names is loaded, the
+    detector by the video engine and any other through :attr:`Ports.prepare`, and the call is made again. A
+    second ``model_not_loaded`` for one model, or one that names none, is
     :class:`~src.clients.video_engine.VideoEngineModelNotLoadedError` to the caller, which refuses the video."""
     model = ports.plan.tasks.object_model
     stated = request.tasks_version >= engine_client.TASKS_VERSION
     if stated and model is not None and not model_ready(status, model):
         await ports.engine.load_model(url, model)
     wait_s = _event_wait_s(status)
-    try:
-        return await _read_stream(ctx, ports, facts, state, url, request, wait_s)
-    except engine_client.VideoEngineModelNotLoadedError:
-        if not stated or model is None:
-            raise
-        await ports.engine.load_model(url, model)
-        return await _read_stream(ctx, ports, facts, state, url, request, wait_s)
+    loaded: set[str] = set()
+    while True:
+        try:
+            return await _read_stream(ctx, ports, facts, state, url, request, wait_s)
+        except engine_client.VideoEngineModelNotLoadedError as exc:
+            if not stated or exc.model is None or exc.model in loaded:
+                raise
+            loaded.add(exc.model)
+            if exc.model == model:
+                await ports.engine.load_model(url, model)
+            else:
+                await ports.prepare([exc.model])
 
 
 async def _attempt(

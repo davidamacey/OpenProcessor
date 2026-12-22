@@ -109,8 +109,13 @@ class VideoEngineTimeoutError(VideoEngineError):
 
 
 class VideoEngineModelNotLoadedError(VideoEngineError):
-    """The detector the request names is not loaded in the engine (``FAILED_PRECONDITION``,
-    ``model_not_loaded: <name>``); an idle unload can take it between ``Status`` and the call. Load it and ask again."""
+    """A model the request needs is not loaded in the engine (``FAILED_PRECONDITION``,
+    ``model_not_loaded: <name>``); an idle unload can take it between ``Status`` and the call. ``model`` is the
+    name the engine gives, ``None`` when it gives none. Load it and ask again."""
+
+    def __init__(self, detail: str) -> None:
+        super().__init__(detail)
+        self.model: str | None = detail.partition(':')[2].strip() or None
 
 
 class VideoEngineRejectedError(VideoEngineError):

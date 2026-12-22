@@ -314,6 +314,7 @@ class World:
     paths: list[str] = field(default_factory=list)
     plan: RunChoice | None = None
     crop_encoder: str | None = None
+    prepared: list[list[str]] = field(default_factory=list)
 
     def run_plan(self) -> RunChoice:
         """The tasks of the run: the one a test set, else what the video's facts and the library's choice resolve to."""
@@ -348,6 +349,9 @@ class World:
         async def sleep(seconds: float) -> None:
             self.sleeps.append(seconds)
 
+        async def prepare(models: Sequence[str]) -> None:
+            self.prepared.append(list(models))
+
         return Ports(
             engine=self.engine,
             db=self.db,
@@ -357,6 +361,7 @@ class World:
             follow_ups=follow_ups,
             class_names=class_names,
             media_path=media_path,
+            prepare=prepare,
             still_key=lambda t_s: f'stills/{t_s:06.1f}.jpg',
             plan=self.run_plan(),
             crop_encoder=self.crop_encoder,
