@@ -180,6 +180,7 @@ async fn the_directory_answers_before_any_library_is_open_and_in_every_scenario(
     let libraries = full.list_libraries(CancelToken::new()).await.unwrap();
     assert_eq!(libraries.len(), 1);
     assert!(!libraries[0].slug.is_empty() && !libraries[0].display_name.is_empty());
+    full.revoke_own_key(CancelToken::new()).await.unwrap();
     let gone = full
         .forget_device(
             libraries[0].slug.clone(),
