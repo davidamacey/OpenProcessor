@@ -757,8 +757,8 @@ kind = "tuning"
 default = "600"
 summary = "Seconds an outlier computation is cached."
 detail = """
-A project turns automatic clustering off with the ingest policy field clustering.automatic=false (no ingest
-placement, no refresh, no idle retrain).
+A project turns automatic clustering off with the `clustering` stage of its processing choice (no ingest
+placement, no refresh).
 """
 service = "api"
 
@@ -1467,7 +1467,7 @@ name = "YOLO_MODEL"
 class = "B"
 group = "Model names"
 kind = "tuning"
-default = "yolov11_small_trt_end2end"
+default = "yolo26_small_trt"
 summary = "Repository name of the default object detector."
 service = "api"
 
@@ -1493,6 +1493,21 @@ Free-disk thresholds, as a percentage of each watched volume (the data volume). 
 import and upload starts refuse with 507 insufficient_storage.
 """
 service = "api"
+
+[[setting]]
+name = "OP_READY_STALL_S"
+class = "B"
+group = "Monitoring and health"
+kind = "tuning"
+default = "600"
+summary = "Seconds with no model loading and no change after which the readiness wait stops."
+detail = """
+Read by the installer's and `./openprocessor start`'s wait for the API to be ready, from the environment of the
+shell that runs them only: a line in `.env` has no effect. When the frame engine answers, no model it holds back is loading and nothing has changed for this long,
+the wait stops and names each model with its state, the engine's reason and the command that repairs it.
+A model that is still loading, or an engine that does not answer yet, never ends the wait this way.
+"""
+service = "installer"
 
 [[setting]]
 name = "OP_GRAFANA_URL"
@@ -1609,9 +1624,9 @@ class = "B"
 group = "Phone upload"
 kind = "tuning"
 default = "72"
-summary = "Hours an unfinished phone upload may sit before the daily sweep removes it."
+summary = "Hours an unfinished phone upload may sit before the hourly sweep removes it."
 detail = """
-Hours an unfinished upload may sit untouched before the daily sweep removes it (1 to 8760).
+Hours an unfinished upload may sit untouched before the hourly sweep removes it (1 to 8760).
 """
 service = "api"
 
@@ -3058,30 +3073,14 @@ name = "OP_MODEL_IDLE_UNLOAD_S"
 class = "B"
 group = "Set by the installer"
 kind = "managed"
-default = "300"
+default = "0"
 summary = "Seconds a base model may go uncalled before it is unloaded; 0 keeps it loaded."
 detail = """
 Seconds a base model (the detector, the face, OCR and encoder models) may go without a call before it is
-unloaded to free card memory, with OP_MODEL_ON_DEMAND=true; the next call loads it again (a call that fails
-because of the unload is run once more). Models in OP_MODEL_PRELOAD and promoted project models are never
-unloaded. 0 turns it off. Default 300; the installer writes 300 for tiny and small and for an install
-without the curation tier, 0 for the rest.
-"""
-service = "api"
-
-[[setting]]
-name = "OP_MODEL_ON_DEMAND"
-class = "B"
-group = "Set by the installer"
-kind = "managed"
-default = "false"
-summary = "Load base models on first use instead of at start (the footprint decides)."
-detail = """
-true: a model the engine did not preload loads when a client is about to call it (a few seconds, once), and
-/ready counts it as loadable, not as missing. /faces, /embed, /ocr, /search and /analyze still answer. A
-model that cannot load (a missing engine, a card that is full) fails the call, never silently. Replaces the
-retired ingest load profile setting, which the stack refuses to start with. The installer writes true for
-the footprints tiny and small and for an install without the curation tier, false otherwise.
+unloaded to free card memory; the next call loads it again (a call that fails because of the unload is run
+once more). Models in OP_MODEL_PRELOAD and models a region profile runs are never unloaded by the timer. 0 (the default)
+turns the timer off; the installer writes 300 for tiny and small. A full card still unloads the least recently
+used idle model to make room for one that is needed.
 """
 service = "api"
 
@@ -3090,18 +3089,15 @@ name = "OP_MODEL_PRELOAD"
 class = "B"
 group = "Set by the installer"
 kind = "managed"
-default = "yolov11_small_trt_end2end,pe_image_encoder,pe_crop_encoder,pe_text_encoder"
-summary = "Models the engine loads at start; the installer writes it from the tiers."
+default = "yolo26_small_trt,scrfd_10g_bnkps_uint8,arcface_w600k_r50_uint8,facemesh_v2,blendshape_v2,paddleocr_det_trt_uint8,paddleocr_rec_trt_uint8,pe_image_encoder,pe_text_encoder"
+summary = "Models the engine loads at start: the library ingest set, or the text tower on a small card."
 detail = """
-The models the engine loads at start (OP_FRAME_ENGINE_PRELOAD): a comma list of model names. Unset: every
-model the API can call. A shorter list leaves the others unloaded and frees their GPU memory (the face,
-MobileCLIP and OCR models are about 27 GB on the measured card, which the frame engine can use); a model
-that is not listed and not loaded is refused by the engine unless OP_MODEL_ON_DEMAND=true. The installer
-writes it from the install's footprint; with faces off the CLI and the Makefile drop the face models from
-the default themselves. An install without the curation tier (a library only) loads on demand, so its
-derived list is the text tower of the library encoder alone (OP_CORE_ENCODER), whatever the footprint; one
-with the tier keeps the list above. Needs an engine restart. See
-docs-site/docs/operations/ingest-load-profile.mdx.
+The start list (OP_FRAME_ENGINE_PRELOAD): the models the engine loads before it serves, a comma list of
+model names. Every other model loads on the first call that needs it. Unset: the library ingest set of the
+library encoder (OP_CORE_ENCODER), so one photo is processed in one pass; the face and expression models
+leave it with faces off (OP_FACES_ENABLED), and the CLI and the Makefile pass that list themselves. The
+installer writes the text tower alone on a card with less than 11 GiB free. A shorter list frees card
+memory. Needs an engine restart. See docs-site/docs/operations/ingest-load-profile.mdx.
 """
 service = "api"
 
@@ -3190,7 +3186,9 @@ kind = "managed"
 default = ""
 summary = "Extra models /ready requires before it reports ready."
 detail = """
-served models /ready requires to be READY (comma list). Unset = the YOLO, SCRFD and ArcFace models, the
+Models /ready requires (comma list). A required model must be READY or loadable (it loads on its next
+use); only a start-list model (OP_MODEL_PRELOAD) that is still loading is waited for. A missing model or a
+failed load is never ready. Unset = the YOLO, SCRFD and ArcFace models, the
 image, crop and text models of the core encoder (OP_CORE_ENCODER) and the PE image and crop models. The
 installer rewrites this key on every run, from the model groups it installs (PE with the curation tier or
 the pe library encoder, MobileCLIP with the mobileclip one; both with --encoder both). The engines of the
@@ -5065,20 +5063,6 @@ The release and the build time About shows (GET /curation/about). The release sc
 image; unset, About reports the VERSION file and no build time.
 """
 service = "api"
-
-[[setting]]
-name = "OP_CLUSTER_GPU_DEVICE"
-class = "B"
-group = "Developer, test and build"
-kind = "developer"
-default = "0"
-summary = "Host GPU index of the auto-label worker under make cluster-gpu."
-detail = """
-Host GPU index the auto-label worker gets under `make cluster-gpu`
-(deploy/compose/docker-compose.gpu-clustering.yml). cuML clustering needs a worker image with cuml + cupy;
-see docs/research/gpu_clustering.md.
-"""
-service = "compose"
 
 [[setting]]
 name = "OP_CURATION_PROJECT"

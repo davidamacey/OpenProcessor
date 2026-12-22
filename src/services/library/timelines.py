@@ -66,6 +66,7 @@ from src.services.curation.image_facts import preview_url
 from src.services.library import music_tracks as music_service
 from src.services.library.memories import clips
 from src.services.library.memories.eligibility import eligibility
+from src.services.library.memories.shown_titles import shown_titles
 from src.services.library.memory_subjects import photo_subjects
 from src.services.library.render import music
 from src.services.record import human
@@ -158,17 +159,22 @@ async def _built_on_read(
     )
     kept = [m for m in members if m.photo_key in eligible]
     _videos, spans = await clips.video_spans(session, project, [m.photo_key for m in kept])
+    titles = await shown_titles(session, project)
+    name = titles.title(memory)
+    only = len({m.chapter_idx for m in members if m.chapter_idx is not None}) == 1
     seeds: list[ShotSeed] = []
     previous: int | None = None
     for m in kept:
         title = m.chapter_title if m.chapter_idx != previous else None
+        if title is not None:
+            title = titles.chapter(memory, title, only=only)
         previous = m.chapter_idx
         wire = to_wire(m.image_id)
         span = spans.get(m.photo_key)
         seeds.append(ShotSeed(wire, title, m.caption, None if span is None else span.of(wire)))
     style, _seed = _plan_of(memory)
     timeline = build_timeline(
-        seeds, preset=DEFAULT_PRESET, title=memory.name, subtitle=memory.subtitle, style=style
+        seeds, preset=DEFAULT_PRESET, title=name, subtitle=memory.subtitle, style=style
     )
     length_s = LENGTH_S[length] if length else _runs_s(timeline)
     seed = await music_service.default_seed(session, project, memory.mood, length_s)
@@ -176,7 +182,7 @@ async def _built_on_read(
         timeline = build_timeline(
             seeds,
             preset=DEFAULT_PRESET,
-            title=memory.name,
+            title=name,
             subtitle=memory.subtitle,
             music=seed,
             style=style,

@@ -1,7 +1,7 @@
 """The old model server's name leaves the database: five columns, one settings key and the stored JSON keys.
 
-Revision ID: 0108_served_names
-Revises: 0107_model_purpose
+Revision ID: 0110_served_names
+Revises: 0109_music_analysis_attempted
 
 Plan 32, section 7. A model's name as served is ``served_name``; the frame engine is the server.
 
@@ -32,8 +32,8 @@ import sqlalchemy as sa
 from alembic import op
 
 
-revision = '0108_served_names'
-down_revision = '0107_model_purpose'
+revision = '0110_served_names'
+down_revision = '0109_music_analysis_attempted'
 branch_labels = None
 depends_on = None
 

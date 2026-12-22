@@ -1,8 +1,7 @@
 """A worker's pool on the frame engine, so an engine call can load and reload a model on demand.
 
-With ``OP_MODEL_ON_DEMAND=true`` (and for the models of the inactive embedding family on any install) the engine
-calls (``src/services/engine_inference.py``) ask the frame engine to load the models of a plan and, after an idle unload took
-one, to load it again and run the call once more (``src/clients/model_residency.py``). They read the model pool from ``AppResources``, which the API fills in its
+The engine calls (``src/services/engine_inference.py``) ask the engine to load the models of a plan and, after an
+idle unload took one, to load it again and run the call once more (``src/clients/model_residency.py``). They read the model pool from ``AppResources``, which the API fills in its
 lifespan and the ingest workers fill themselves (``WorkerIngest``). A job that only holds a frame-engine pool
 (the video analysis and the text re-read) has none, so it registers :func:`open_model_pool` as a client factory
 and wraps its body in ``job_model_pool(await model_pool_for_job(ctx))``.
@@ -29,8 +28,7 @@ async def open_model_pool() -> AsyncModelPool:
 
 
 async def model_pool_for_job(ctx: JobContext) -> AsyncModelPool:
-    """The job's model pool. The models of the embedding family ``OP_CORE_ENCODER`` does not name load on
-    demand on every install (``model_residency.inactive_encoder_models``), and a library may use that
-    family, so a job that calls the engine always has the pool a load needs (two channels, closed with the job)."""
+    """The job's model pool. A model outside the start list loads when a call needs it, so a job that calls
+    the engine always has the pool a load needs (two channels, closed with the job)."""
     pool: AsyncModelPool = await ctx.client(MODEL_CLIENT)
     return pool

@@ -36,7 +36,9 @@ A video is analyzed with the tasks the library's video choice names (see
    several parts and is refused here; choose fewer.
 2. Pick **Library default** (the video follows the library's choice again) or **Choose tasks** and set
    the tasks, detector, still interval and keep stills as on the Processing page. The dialog says how
-   many videos it would analyze.
+   many videos it would analyze. In 0.8.0 videos run only with the default detector on every class: a run with
+   another detector, a class list or detection off waits, and the video says "No video engine here can run the
+   tasks chosen for this video, so it waits."
 3. Press **Analyze**. When the new run would replace or drop results already stored, such as objects
    found by another detector, a second step lists each of them in the server's words. Nothing is sent
    until you press **Replace and analyze**; **Change the choice** returns to the tasks.

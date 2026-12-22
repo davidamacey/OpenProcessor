@@ -37,6 +37,23 @@ async def trashed_at_of(
     return {r.photo_key: r.trashed_at for r in rows}
 
 
+async def hidden_of(
+    session: AsyncSession, project: uuid.UUID, photo_keys: Iterable[int]
+) -> set[int]:
+    """The photos of ``photo_keys`` that are hidden, one statement (``photo_state``'s primary key)."""
+    wanted = sorted(set(photo_keys))
+    if not wanted:
+        return set()
+    rows = await session.execute(
+        select(PhotoState.photo_key).where(
+            PhotoState.project_id == project,
+            any_of(PhotoState.photo_key, wanted),
+            PhotoState.hidden,
+        )
+    )
+    return {r.photo_key for r in rows}
+
+
 @dataclass(frozen=True)
 class TrashCounts:
     """What emptying the trash up to a watermark erases: photos, the objects found on them (``items``

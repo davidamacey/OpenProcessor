@@ -48,12 +48,13 @@ from src.schemas.curation.library_create import (
 from src.schemas.curation.library_today import MemoryCandidate, MemoryCandidates
 from src.services.curation.image_facts import picture_thumbnail_url
 from src.services.curation.list_cursor import CursorError, decode_cursor, encode_cursor
-from src.services.library import query, settings as library_settings
+from src.services.library import event_places, query, settings as library_settings
 from src.services.library.meanings import answers as meaning_answers
 from src.services.library.memories.candidate_types import RECURRING_KINDS, midnight
 from src.services.library.memories.eligibility import eligibility
 from src.services.library.memories.facts import period_facts
 from src.services.library.memories.served_about import about_facts
+from src.services.library.memories.shown_titles import ShownTitles, shown_titles
 from src.services.library.tiles import keyed_tiles_for
 from src.services.library.video import list_moments, moments
 from src.services.privacy.cover_redaction import covers_by_key, served
@@ -100,18 +101,20 @@ def memory_reasons(raw: Any, shown: int) -> list[ReasonItem]:
 
 def memory_card(
     row: views.MemoryRow,
+    titles: ShownTitles,
     n: int,
     cover: PictureRef,
     redaction: PhotoRedaction,
     surfaced: ReasonItem | None = None,
 ) -> MemoryCard:
-    """The card of a memory with its eligible photo count and cover (``redaction``: what is drawn over it);
-    ``surfaced`` is why it is shown today."""
+    """The card of a memory with its title as ``titles`` serves it, its eligible photo count and cover
+    (``redaction``: what is drawn over it); ``surfaced`` is why it is shown today."""
+    title = titles.title(row)
     return MemoryCard.model_validate(
         {
             'memory_id': str(row.entity_id),
             'kind': row.kind,
-            'title': row.name or '',
+            'title': title,
             'subtitle': row.description or row.subtitle,
             'cover_url': picture_thumbnail_url(project_api_base(), cover),
             'period_start': row.period_start.isoformat(),
@@ -123,7 +126,7 @@ def memory_card(
             'stage': row.stage,
             'n_new_photos': row.n_new_photos,
             'recurring': row.kind in RECURRING_KINDS,
-            'title_is_date': str(row.period_start.year) in (row.name or ''),
+            'title_is_date': str(row.period_start.year) in title,
             'surfaced': None if surfaced is None else surfaced.model_dump(),
             **served(redaction),
         }
@@ -173,6 +176,7 @@ async def list_memories(session: AsyncSession, project: uuid.UUID, q: MemoriesQu
     title_q = title_prefix_query(q.q)
     e = await eligibility(session, project)
     async with project_tx(session, project):
+        titles = await shown_titles(session, project)
         rows = await views.list_page(
             session,
             project,
@@ -183,6 +187,7 @@ async def list_memories(session: AsyncSession, project: uuid.UUID, q: MemoriesQu
             limit=q.limit + 1,
             excluded=e.excluded_persons,
             title_q=title_q,
+            typed_titles_only=not titles.as_stored,
         )
         page = rows[: q.limit]
         keys = [r.entity_key for r in page]
@@ -202,6 +207,7 @@ async def list_memories(session: AsyncSession, project: uuid.UUID, q: MemoriesQu
             params=e.params,
             excluded=e.excluded_persons,
             title_q=title_q,
+            typed_titles_only=not titles.as_stored,
         )
         by_kind = await views.kind_counts(
             session,
@@ -230,6 +236,7 @@ async def list_memories(session: AsyncSession, project: uuid.UUID, q: MemoriesQu
         cards = [
             memory_card(
                 r,
+                titles,
                 counts[r.entity_key],
                 ids[covers[r.entity_key]],
                 redactions[covers[r.entity_key]],
@@ -281,7 +288,8 @@ async def get_memory(session: AsyncSession, project: uuid.UUID, memory_id: str) 
         if not members:
             raise not_found(memory_id)
         stored = await views.chapters(session, row.entity_key)
-        scope = await query.library_scope(session, project, positions=False)
+        titles = await shown_titles(session, project)
+        scope = await query.library_scope(session, project)
         tiles = dict(await keyed_tiles_for(session, scope, [m.photo_key for m in members]))
         picked = await list_moments.highlights(
             session, project, list_moments.video_keys_of(list(tiles.items()))
@@ -297,7 +305,7 @@ async def get_memory(session: AsyncSession, project: uuid.UUID, memory_id: str) 
         note = (await words.notes_of(session, [row.entity_key]))[row.entity_key].note
         facts = await period_facts(session, project, row.kind, row.period_start, row.period_end, e)
         n_added = await views.added_count(session, project, row.entity_key, e.added_where, e.params)
-        title_draft = await draft_view(session, row.entity_key, row.revision)
+        title_draft = await draft_view(session, project, row.entity_key, row.revision)
         language = (await library_settings.read_values(session, project)).language
         templates = load_templates(language)
         about = await about_facts(session, project, row.entity_key, language, templates)
@@ -320,12 +328,14 @@ async def get_memory(session: AsyncSession, project: uuid.UUID, memory_id: str) 
                 reasons=_items({'items': m.reasons or []}),
             )
         )
-    titles = {c.idx: c for c in stored}
+    by_idx = {c.idx: c for c in stored}
     chapters = [
         MemoryChapter(
             idx=idx,
-            title=titles[idx].title if idx in titles else '',
-            caption=titles[idx].caption if idx in titles else None,
+            title=titles.chapter(row, by_idx[idx].title, only=len(stored) == 1)
+            if idx in by_idx
+            else '',
+            caption=by_idx[idx].caption if idx in by_idx else None,
             photos=photos,
         )
         for idx, photos in sorted(by_chapter.items())
@@ -333,6 +343,7 @@ async def get_memory(session: AsyncSession, project: uuid.UUID, memory_id: str) 
     ]
     card = memory_card(
         row,
+        titles,
         counts[row.entity_key],
         cover_ids[covers[row.entity_key]],
         redactions[covers[row.entity_key]],
@@ -362,12 +373,22 @@ def _terms(raw: Any) -> dict[str, float]:
     return found if isinstance(found, dict) else {}
 
 
+async def readable_draft(
+    session: AsyncSession, project: uuid.UUID, memory_key: int
+) -> drafts.Draft | None:
+    """The stored draft of a memory, ``None`` too while the policy was tightened and the titles not yet cut
+    under it: a draft written before may name a town (the session is inside ``project_tx``)."""
+    if not (await event_places.names_now(session, project)).stored_titles:
+        return None
+    return await drafts.draft_of(session, memory_key)
+
+
 async def draft_view(
-    session: AsyncSession, memory_key: int, revision: int
+    session: AsyncSession, project: uuid.UUID, memory_key: int, revision: int
 ) -> TitleDraftView | None:
     """The draft the memory's detail serves: an offered draft only while it is of the memory's revision
     (the session is inside the project's ``project_tx``)."""
-    found = await drafts.draft_of(session, memory_key)
+    found = await readable_draft(session, project, memory_key)
     if found is None or (found.state == 'offered' and found.facts_revision != revision):
         return None
     names = await drafts.device_names(
@@ -425,7 +446,7 @@ async def candidates(
         raise not_found(memory_id)
     e = await eligibility(session, project)
     async with project_tx(session, project):
-        scope = await query.library_scope(session, project, positions=False)
+        scope = await query.library_scope(session, project)
         built = query.build(scope, query.ListSpec(LibraryFilterSpec()), prefix='mc')
         row = await views.memory_row(session, project, wanted, e.excluded_persons)
         if row is None:

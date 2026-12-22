@@ -8,6 +8,7 @@ ExifTool in ``engine/crates/op_media/tests/location_real.rs`` (``-G1``, a file t
 
 from __future__ import annotations
 
+import contextlib
 import datetime as dt
 import hashlib
 import os
@@ -340,12 +341,21 @@ def _row(status: str, *, finished_hours_ago: float | None, key: str | None) -> A
 
 @pytest.fixture
 def status_world(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
-    world = SimpleNamespace(row=None, present=True)
+    world = SimpleNamespace(row=None, present=True, policy='store')
 
     async def job(*_a: Any) -> Any:
         return world.row
 
+    async def policy(*_a: Any) -> str:
+        return world.policy
+
+    @contextlib.asynccontextmanager
+    async def tx(*_a: Any) -> Any:
+        yield
+
     monkeypatch.setattr(zip_export, '_job', job)
+    monkeypatch.setattr(zip_export, 'project_tx', tx)
+    monkeypatch.setattr(zip_export.settings_repo, 'location_policy_in', policy)
     monkeypatch.setattr(zip_export, '_file_present', lambda _key: world.present)
     monkeypatch.setattr(
         zip_export, 'current_project', lambda: SimpleNamespace(record=SimpleNamespace(slug='home'))
@@ -406,6 +416,73 @@ async def test_a_running_zip_serves_its_progress_and_has_no_file_yet(
     with pytest.raises(RequestRejectedError) as early:
         await zip_export.export_file(fake_session(object()), uuid.uuid4(), 'x', now=NOW)
     assert early.value.status_code == 404
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ('choice', 'policy'), [('keep', 'store_coarse'), ('keep', 'drop'), ('coarse', 'drop')]
+)
+@pytest.mark.parametrize('status', ['completed', 'running'])
+async def test_a_zip_with_more_location_than_the_policy_now_allows_answers_410(
+    status_world: SimpleNamespace, choice: str, policy: str, status: str
+) -> None:
+    finished = None if status == 'running' else 2
+    status_world.row = _row(
+        status, finished_hours_ago=finished, key=None if status == 'running' else 'store/k.zip'
+    )
+    status_world.row.params['location'] = choice
+    status_world.policy = policy
+    for call in (zip_export.read_export, zip_export.export_file):
+        with pytest.raises(RequestRejectedError) as gone:
+            await call(fake_session(object()), uuid.uuid4(), 'x', now=NOW)
+        assert gone.value.status_code == 410
+        assert gone.value.detail['error'] == 'zip_expired'
+
+
+@pytest.mark.asyncio
+async def test_a_zip_within_the_tightened_policy_is_still_served(
+    status_world: SimpleNamespace,
+) -> None:
+    status_world.row = _row('completed', finished_hours_ago=2, key='store/k.zip')
+    status_world.row.params['location'] = 'coarse'
+    status_world.policy = 'store_coarse'
+    got = await zip_export.export_file(fake_session(object()), uuid.uuid4(), 'x', now=NOW)
+    assert got.key == 'store/k.zip'
+
+
+@pytest.mark.asyncio
+async def test_the_files_of_a_librarys_zips_are_removed_through_the_front(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    jobs = [uuid.UUID(int=1)]
+    forgotten: list[tuple[int, list[str]]] = []
+
+    class Front:
+        async def forget_derived(self, project_key: int, *, paths: list[str]) -> int:
+            forgotten.append((project_key, paths))
+            return len(paths)
+
+    @contextlib.asynccontextmanager
+    async def tx(*_a: Any) -> Any:
+        yield
+
+    async def zip_jobs(_s: Any, _p: Any) -> list[uuid.UUID]:
+        return jobs
+
+    monkeypatch.setattr(zip_export.repo, 'library_zip_jobs', zip_jobs)
+    monkeypatch.setattr(zip_export, 'async_session_factory', lambda: tx)
+    monkeypatch.setattr(zip_export, 'project_tx', tx)
+    monkeypatch.setattr(zip_export, 'get_photo_path_client', Front)
+
+    assert await zip_export.delete_files(uuid.UUID(int=9), 4) == 2
+    assert forgotten == [
+        (4, [f'exports/library_zip/{jobs[0]}.zip', f'exports/library_zip/{jobs[0]}.zip.part'])
+    ]
+
+    jobs.clear()
+    forgotten.clear()
+    assert await zip_export.delete_files(uuid.UUID(int=9), 4) == 0
+    assert forgotten == []
 
 
 def test_the_expiry_removes_only_what_is_older_than_72_hours(tmp_path: Path) -> None:

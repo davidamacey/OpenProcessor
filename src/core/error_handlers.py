@@ -9,6 +9,7 @@ logic lives in exactly one place per exception type.
 
 from __future__ import annotations
 
+import asyncio
 from typing import TYPE_CHECKING
 
 from fastapi.responses import JSONResponse
@@ -16,11 +17,13 @@ from fastapi.responses import JSONResponse
 from src.core.cache_headers import keep_share_refusal_out_of_caches
 from src.core.logging import get_logger, get_request_id
 from src.core.request_path import logged_path
+from src.schemas.curation.config_common import error_body
 
 
 if TYPE_CHECKING:
     from fastapi import Request
 
+    from src.clients.engine_control import EngineControlError
     from src.config.faces import FacesDisabledError
     from src.core.exceptions import EngineUnavailableError, RequestRejectedError
     from src.domain.wire_ids import WireIdError
@@ -34,6 +37,8 @@ FRAME_ENGINE_UNAVAILABLE_RETRY_AFTER_SECONDS = 5
 #: An engine restart is ready again in seconds (the engine's own start-up), a model-server restart
 #: in about half a minute: the bulk run's sender retries with its own backoff on top of this hint.
 ENGINE_UNAVAILABLE_RETRY_AFTER_SECONDS = 5
+#: No model is unloaded to make room within 30 s of its last use, so an earlier retry finds the same card.
+MODEL_MEMORY_FULL_RETRY_AFTER_SECONDS = 30
 #: The models read in a 503 answer must not hold the answer up when the frame engine is the thing that is down.
 MODELS_PROBE_TIMEOUT_S = 2.0
 
@@ -50,7 +55,14 @@ async def frame_engine_unavailable_response(
     :class:`RetryExhaustedError` unchanged instead of wrapping it in a
     generic ``HTTPException``, so this is the single place that decides
     the status code and ``Retry-After`` value for a frame engine outage.
+
+    A load the card cannot hold is not an outage and gets its own typed answer.
     """
+    # Imported here: engine_control rests on tritonclient, which this module does not need to load.
+    from src.clients.engine_control import EngineControlError
+
+    if isinstance(exc, EngineControlError) and exc.card_full:
+        return await _model_memory_full_response(request, exc)
     req_id = get_request_id()
     logger.warning(
         'engine_unavailable',
@@ -69,6 +81,44 @@ async def frame_engine_unavailable_response(
         headers={
             'Retry-After': str(FRAME_ENGINE_UNAVAILABLE_RETRY_AFTER_SECONDS),
         },
+    )
+
+
+async def _resident_models() -> list[str] | None:
+    """The models the engine holds loaded; ``None`` when it cannot be asked in time."""
+    # Imported here for the reason given in frame_engine_unavailable_response.
+    from src.clients.engine_control import EngineControl, EngineControlError
+
+    try:
+        async with asyncio.timeout(MODELS_PROBE_TIMEOUT_S):
+            rows = await EngineControl().index()
+    except (EngineControlError, TimeoutError):
+        return None
+    return sorted({row['name'] for row in rows if row['state'] == 'READY'})
+
+
+async def _model_memory_full_response(request: Request, exc: EngineControlError) -> JSONResponse:
+    """The card cannot hold a model the call needs and no idle one could make room -> 503 with
+    ``Retry-After`` and the typed ``model_memory_full`` detail."""
+    req_id = get_request_id()
+    logger.warning(
+        'model_memory_full',
+        request_id=req_id,
+        method=request.method,
+        path=logged_path(request),
+        error=str(exc),
+    )
+    detail = error_body(
+        'model_memory_full',
+        'The GPU does not have room for this model now. Retry shortly.',
+        needed_mib=exc.needed_mib,
+        free_mib=exc.free_mib,
+        resident=await _resident_models(),
+    )
+    return JSONResponse(
+        status_code=503,
+        content={'detail': detail, 'request_id': req_id},
+        headers={'Retry-After': str(MODEL_MEMORY_FULL_RETRY_AFTER_SECONDS)},
     )
 
 

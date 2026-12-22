@@ -2,7 +2,8 @@
 
 On this tree there is exactly one place the default detector model name
 is hardcoded — ``src/config/settings.py``'s
-``ServedModels.YOLO_MODEL`` default. ``src/routers/detect.py`` and
+``DEFAULT_DETECTOR_MODEL`` (the default of
+``ServedModels.YOLO_MODEL``). ``src/routers/detect.py`` and
 ``src/services/inference.py`` both read that single settings default
 rather than hardcoding their own, so the expected hardcode count here is
 1.
@@ -14,7 +15,7 @@ import ast
 from pathlib import Path
 
 
-LITERAL = 'yolov11_small_trt_end2end'
+LITERAL = 'yolo26_small_trt'
 
 # Every module that mentions the literal at all, so a future added
 # hardcode anywhere gets caught, not just at the one known site.
@@ -71,10 +72,8 @@ def test_no_module_hardcodes_the_model_name_except_the_settings_default() -> Non
     )
 
 
-def test_settings_default_is_byte_identical_to_the_historical_value() -> None:
-    """The default MUST stay exactly what was always hardcoded, so
-    behavior is unchanged until someone explicitly overrides it via the
-    ``YOLO_MODEL`` env var."""
+def test_settings_default_is_the_one_default_detector() -> None:
+    """Without the ``YOLO_MODEL`` env var the settings default is :data:`LITERAL`."""
     import importlib.util
 
     import src.config.settings as settings_mod

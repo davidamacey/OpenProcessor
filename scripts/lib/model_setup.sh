@@ -181,6 +181,17 @@ _model_setup_logdir() {
 # The last attempt's output is written, redacted and mode 600, to
 # <logdir>/<NAME>.log.
 retry_step() {
+    local t0="" rc=0
+    # the installer records one timing row per model step (the CLI has no timings)
+    ! declare -F op_now_us > /dev/null || op_now_us t0
+    _ms_retry_attempts "$@" || rc=$?
+    if [[ -n "$t0" ]]; then
+        op_timing_row "$1" "$t0" "$( ((rc == 0)) && echo ok || echo failed)"
+    fi
+    return "$rc"
+}
+
+_ms_retry_attempts() {
     local name="$1" max="${2:-3}"
     shift 2
     [[ "${1:-}" == "--" ]] && shift
@@ -195,10 +206,12 @@ retry_step() {
     while ((attempt <= max)); do
         # `if` keeps errexit out of play without touching the caller's
         # shell options; PIPESTATUS[0] is the step's own exit code.
+        # fd 9 is the console: a long step's progress lines go there, past the step log.
         if (
             umask 077
+            _MS_PROGRESS_FD=9
             "$@" 2>&1 | model_setup_redact > "$logfile"; exit "${PIPESTATUS[0]}"
-        ); then
+        ) 9>&1; then
             log_success "step ${name}: ok (attempt ${attempt})"
             # build_engines.py fails the run only for an engine that must exist (a product model's, or one
             # the settings require); a person's model whose engine auto only prefers keeps its failed line
@@ -249,9 +262,9 @@ _ms_install_weights() { _ms_export python /app/export/install_weights.py --model
 
 # _ms_engines_needed: the engines of every model the install has put in the repository (`op-frame-engine engines
 # needed --all`, the one source of truth for models, shapes and batch sizes), one JSON request line each, on stdout.
-# `--all` and not the start list: the start list leaves out the encoder family the install does not serve by default
-# (compose_inactive_encoder_models), and that family needs its engines for the switch to it; the engine leaves out a
-# model whose weights are not installed (the repository holds its config only).
+# `--all` and not the start list: the start list is the library ingest set alone (model_start_list), and every other
+# installed model needs its engines for its first use; the engine leaves out a model whose weights are not installed
+# (the repository holds its config only).
 _ms_engines_needed() { dc run --rm --no-deps -T frame-engine engines needed --all --model-dir /models; }
 
 # _ms_engines_build_from FILE: build the engines FILE lists (request lines of `engines needed`) on the engine's card;
@@ -279,6 +292,41 @@ _ms_engines_keep() {
     return "$rc"
 }
 
+# _ms_engines_build_each FILE: FILE's engines built one model at a time, each with a progress line and a timing
+# row. One model's lines stay together: --prune removes, in that model's folder, what its lines do not name.
+# A failed model does not stop the next; exit 137 (out of memory) does.
+_ms_engines_build_each() {
+    local file="$1" line name part t0="" rc=0 one n=0
+    local -a names=()
+    local -A lines=()
+    while IFS= read -r line; do
+        [[ -n "$line" ]] || continue
+        if ! [[ "$line" =~ \"model\":\ *\"([^\"]+)\" ]]; then
+            log_error "not an engine request line: ${line}"
+            return 1
+        fi
+        name="${BASH_REMATCH[1]}"
+        [[ -n "${lines[$name]:-}" ]] || names+=("$name")
+        lines[$name]+="${line}"$'\n'
+    done < "$file"
+    part="$(mktemp)" || return 1
+    for name in ${names[@]+"${names[@]}"}; do
+        n=$((n + 1))
+        printf '[INFO] engine %d of %d: %s\n' "$n" "${#names[@]}" "$name" >&"${_MS_PROGRESS_FD:-1}"
+        printf '%s' "${lines[$name]}" > "$part"
+        ! declare -F op_now_us > /dev/null || op_now_us t0
+        one=0
+        _ms_engines_build_from "$part" || one=$?
+        if [[ -n "$t0" ]]; then
+            op_timing_row "engine ${name}" "$t0" "$( ((one == 0)) && echo ok || echo failed)"
+        fi
+        ((one == 0)) || rc=$one
+        ((one != 137)) || break
+    done
+    rm -f -- "$part"
+    return "$rc"
+}
+
 # _ms_engines_build [MODEL...]: the needed engines (see the helpers above), built: every installed model's, or only
 # the named MODELs'. Nothing to build for the named models is not a failure.
 _ms_engines_build() {
@@ -294,7 +342,11 @@ _ms_engines_build() {
         return 0
     fi
     if ((rc == 0)); then
-        _ms_engines_build_from "$needed" || rc=$?
+        if [[ "${OP_DRY_RUN:-0}" == "1" ]]; then
+            _ms_engines_build_from "$needed" || rc=$?
+        else
+            _ms_engines_build_each "$needed" || rc=$?
+        fi
     fi
     rm -f -- "$needed"
     return "$rc"

@@ -58,6 +58,8 @@ logger = logging.getLogger(__name__)
 
 #: Fixed on every call that reads or writes snapshots (see the module doc).
 HOST: Final = 'openprocessor'
+DUMP_TAG: Final = 'db'
+"""The tag of a run's database dump, the one snapshot of a run the retention policy sees."""
 MAX_LINE_BYTES: Final = 8 * 1024 * 1024
 """The longest stdout line read, and the most a one-document command (``snapshots``, ``cat config``) may print."""
 MAX_DETAIL_CHARS: Final = 2000
@@ -377,7 +379,7 @@ class ResticClient:
         """Remove the repository's stale locks, and only those.
 
         A worker killed in the middle of a restic call leaves its lock in the repository, and the next job that
-        takes an exclusive one (``forget --prune``) or meets one fails with exit 11 (:class:`RepositoryLockedError`).
+        takes an exclusive one (``forget``, ``prune``) or meets one fails with exit 11 (:class:`RepositoryLockedError`).
         ``restic unlock`` "removes stale locks that have been created by other restic processes"; a lock a live
         process holds is kept unless ``--remove-all`` is given, which this client never does
         (https://restic.readthedocs.io/en/stable/manual_rest.html, the ``unlock`` command). Its output is text.
@@ -635,9 +637,15 @@ class ResticClient:
             suggest_prune=bool(s.get('suggest_prune')),
         )
 
-    def forget(self, policy: RetentionPolicy, *, prune: bool, timeout_s: float) -> ForgetResult:
-        """Apply the retention policy to this host's snapshots, grouped by host and paths."""
-        args = ['forget', '--json', '--host', HOST, '--group-by', 'host,paths']
+    def forget(self, policy: RetentionPolicy, *, timeout_s: float) -> ForgetResult:
+        """Apply the retention policy to this host's database dumps, one group, and prune nothing.
+
+        A run has one dump (tag ``db``) and file passes whose paths differ between runs, so the policy is applied
+        to the dumps and the caller removes the rest of a removed run by id (restic "forget": ``--tag`` picks the
+        snapshots the policy sees, ``--group-by`` how it groups them,
+        https://restic.readthedocs.io/en/stable/060_forget.html).
+        """
+        args = ['forget', '--json', '--host', HOST, '--tag', DUMP_TAG, '--group-by', 'host']
         for flag, count in (
             ('--keep-daily', policy.keep_daily),
             ('--keep-weekly', policy.keep_weekly),
@@ -645,8 +653,6 @@ class ResticClient:
         ):
             if count:
                 args += [flag, str(count)]
-        if prune:
-            args.append('--prune')
         groups: list[list[Any]] = []
         out = self._run(
             'forget',
@@ -655,12 +661,7 @@ class ResticClient:
             on_value=lambda v: groups.append(v) if isinstance(v, list) else None,
             stdout='document',
         )
-        if out.exit_code == 3:
-            raise SourceUnreadableError(
-                f'restic forget could not remove snapshots: {out.detail}', exit_code=3
-            )
-        if out.exit_code != 0:
-            raise _failure('forget', out)
+        _check_forget(out)
         if len(groups) != 1:
             raise ResticFailedError('restic forget gave no list of groups')
         removed: list[str] = []
@@ -670,6 +671,19 @@ class ResticClient:
             removed += [str(_as_dict(s)['id']) for s in g.get('remove') or ()]
             kept += len(g.get('keep') or ())
         return ForgetResult(removed=tuple(removed), kept_count=kept)
+
+    def forget_snapshots(self, snapshots: Sequence[str], *, timeout_s: float) -> None:
+        """Remove exactly these snapshots; their data stays until :meth:`prune`."""
+        if not snapshots:
+            raise ValueError('forget_snapshots needs at least one snapshot')
+        ids = [_snapshot_ref(s) for s in snapshots]
+        _check_forget(self._run('forget', ['forget', *ids], timeout_s, stdout='discard'))
+
+    def prune(self, *, timeout_s: float) -> None:
+        """Delete the data no snapshot holds. ``--max-unused 0``: by default restic leaves up to 5% of the
+        repository unused, which would keep what was erased (restic "Customize pruning",
+        https://restic.readthedocs.io/en/stable/060_forget.html)."""
+        self._ok('prune', ['prune', '--max-unused', '0'], timeout_s, stdout='discard')
 
     def stats(self, *, timeout_s: float, mode: str = 'raw-data') -> RepoStats:
         """The repository's size (``raw-data``: bytes on disk) and counts for this host's snapshots."""
@@ -922,6 +936,15 @@ def _as_dict(value: Any) -> dict[str, Any]:
     if not isinstance(value, dict):
         raise ResticFailedError('restic printed a JSON value of an unexpected shape')
     return value
+
+
+def _check_forget(out: _Outcome) -> None:
+    if out.exit_code == 3:
+        raise SourceUnreadableError(
+            f'restic forget could not remove snapshots: {out.detail}', exit_code=3
+        )
+    if out.exit_code != 0:
+        raise _failure('forget', out)
 
 
 def _snapshot_ref(ref: str) -> str:

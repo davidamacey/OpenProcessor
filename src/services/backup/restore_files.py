@@ -26,7 +26,7 @@ import asyncio
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Any, Final
 
 from src.clients.storage.roots import build_rooted_store
 from src.clients.storage.scratch import ScratchFolder
@@ -36,7 +36,7 @@ from src.core.logging import get_logger
 from src.db.engine import run_with_engine
 from src.db.repos import backup_runs as runs_repo, backup_targets as targets_repo
 from src.db.session import async_session_factory, deployment_tx
-from src.services.backup import dump_restore, sources, targets, verify
+from src.services.backup import dump_restore, reconcile, sources, targets, verify
 from src.services.training import model_registry
 
 
@@ -45,6 +45,8 @@ if TYPE_CHECKING:
 
     from src.clients.restic import ResticClient
     from src.clients.storage.roots import RootedStore
+    from src.db.repos.backup_runs import RunRow
+    from src.db.repos.backup_targets import TargetRow
     from src.domain.maintenance import RestoreJournal
 
 logger = get_logger(__name__)
@@ -100,11 +102,15 @@ def still_missing(missing_keys: Sequence[str], store_dir: Path | None) -> list[s
 
 
 def newest_first(client: ResticClient, point_run_id: str) -> list[str]:
-    """The file snapshots of the point's run, newest first (the repository is the truth of what it holds)."""
+    """The file snapshots of the point's run, newest first (the repository is the truth of what it holds). The last
+    pass is known by its manifest folder, not by its time: a host's clock can step back inside a run."""
     found = client.snapshots(
         timeout_s=SNAPSHOTS_TIMEOUT_S, tags=['op', f'run:{point_run_id}', 'files']
     )
-    return [s.id for s in sorted(found, key=lambda s: s.time, reverse=True)]
+    ordered = sorted(
+        found, key=lambda s: (bool(reconcile.manifest_folders(s)), s.time), reverse=True
+    )
+    return [s.id for s in ordered]
 
 
 def put_back(
@@ -153,16 +159,30 @@ def _folders(promoted: Sequence[str]) -> list[Path]:
     ]
 
 
-async def _point_and_client(journal: RestoreJournal) -> tuple[str, ResticClient] | None:
-    """The point the restore brought back and its target's client; ``None`` for an undo, whose library is the one
-    this server had before the restore (a restore writes no file away, so nothing is missing)."""
+async def _target_and_row(
+    target_id: uuid.UUID, run_id: uuid.UUID
+) -> tuple[TargetRow | None, RunRow | None]:
+    """A backup place and the restore's row on it, in the database the settings name."""
     async with async_session_factory()() as session, deployment_tx(session, _REASON):
-        target = await targets_repo.get_by_id(session, uuid.UUID(journal.target_id))
+        target = await targets_repo.get_by_id(session, target_id)
         row = (
             None
             if target is None
-            else await runs_repo.run_by_id(session, target.target_key, uuid.UUID(journal.run_id))
+            else await runs_repo.run_by_id(session, target.target_key, run_id)
         )
+    return target, row
+
+
+async def restore_detail(target_id: uuid.UUID, run_id: uuid.UUID) -> dict[str, Any] | None:
+    """What a finished restore wrote on its row (the offline command says what it could not put back)."""
+    _target, row = await _target_and_row(target_id, run_id)
+    return None if row is None else row.detail
+
+
+async def _point_and_client(journal: RestoreJournal) -> tuple[str, ResticClient] | None:
+    """The point the restore brought back and its target's client; ``None`` for an undo, whose library is the one
+    this server had before the restore (a restore writes no file away, so nothing is missing)."""
+    target, row = await _target_and_row(uuid.UUID(journal.target_id), uuid.UUID(journal.run_id))
     if row is not None and row.kind == UNDO_KIND:
         return None
     point = (row.detail or {}).get('point') if row is not None else None

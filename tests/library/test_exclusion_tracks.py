@@ -104,7 +104,7 @@ async def _served(world: dict[str, Any], ids: list[str]) -> tuple[set[str], int,
             )
         found.append(detail is not None)
     async with async_session_factory()() as session, project_tx(session, project):
-        scope = await query.library_scope(session, project, positions=False)
+        scope = await query.library_scope(session, project)
         counted = await summary.library_summary(session, scope)
     return {t.track_id for t in page.tracks}, page.total, found, counted.tracks_total
 

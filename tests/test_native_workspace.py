@@ -49,7 +49,7 @@ SCOPED_WRAPPER = 'scripts/dev/native_cargo_scoped.sh'
 SCOPED_HOOKS = {
     'cargo-clippy': ('clippy', 'cargo clippy $scope --all-targets --locked -- -D warnings'),
     'cargo-doc': ('doc', 'cargo doc $scope --no-deps --locked'),
-    'cargo-test': ('test', 'cargo test $scope --locked'),
+    'cargo-test': ('test', 'cargo nextest run $scope --locked'),
 }
 
 
@@ -75,7 +75,9 @@ def test_scoped_cargo_hook_passes_its_files_to_the_scoped_wrapper(
     mode, command = mode_and_command
     hook = _hooks()[hook_id]
     assert hook['entry'] == f'{SCOPED_WRAPPER} {mode}'
-    assert hook['files'] == '^engine/'
+    # the engine's tests also parse the tracked model configs, so their hook watches them too
+    watched = r'^(engine/|models/[^/]+/config\.pbtxt$)' if mode == 'test' else '^engine/'
+    assert hook['files'] == watched
     assert hook['pass_filenames'] is True
     assert hook['require_serial'] is True
     assert hook['language'] == 'system'

@@ -19,8 +19,13 @@ schemas, open the running API's `/docs`.
 `model_name` selects any loaded detector, YOLO11 end2end or YOLO26 alike:
 the output format is resolved from the model's metadata.
 
+Every route on this page except the probes needs a signed-in account or an API key. The examples
+send a key, made in Cropwright under Account, API keys:
+
 ```bash
-curl -X POST "http://localhost:4603/detect?confidence=0.3&iou=0.5" -F "image=@photo.jpg"
+export OP_API_KEY=...   # your key
+AUTH="Authorization: Bearer $OP_API_KEY"
+curl -H "$AUTH" -X POST "http://localhost:4603/detect?confidence=0.3&iou=0.5" -F "image=@photo.jpg"
 ```
 
 `confidence` (rows score strictly above it), `iou` (a box is dropped when a better one overlaps it above this),
@@ -72,7 +77,7 @@ and the range depends on the encoder) and to `0.45` for the face searches (`/sea
 face to a person automatically; 0.30 to 0.45 is a possible match.
 
 ```bash
-curl -X POST "http://localhost:4603/search/text?text=sunset+beach&top_k=10"
+curl -H "$AUTH" -X POST "http://localhost:4603/search/text?text=sunset+beach&top_k=10"
 ```
 
 ## Ingest and analysis
@@ -95,7 +100,7 @@ the `stages` key that replaces each; so does any other form field the upload rou
 copies of `/ingest` and `/ingest/batch` were removed.
 
 ```bash
-curl -X POST http://localhost:4603/ingest -F image=@photo.jpg -F 'stages={"ocr": false}'
+curl -H "$AUTH" -X POST http://localhost:4603/ingest -F image=@photo.jpg -F 'stages={"ocr": false}'
 ```
 
 ## OCR
@@ -118,7 +123,7 @@ curl -X POST http://localhost:4603/ingest -F image=@photo.jpg -F 'stages={"ocr":
 | Method | Path | Purpose |
 |---|---|---|
 | GET | `/models` | Models in the model repository |
-| POST | `/models/upload` | Upload a checkpoint (`file`, at most 500 MB, else 413; form `triton_name`, `max_batch`, `formats`, `auto_load`). A refused job's status carries `error_code` (`model_refused`, `family_not_served`, `class_names_invalid`) beside `error`, and `load_message` when the engine refused the auto-load |
+| POST | `/models/upload` | Upload a checkpoint (`file`, at most 500 MB, else 413; form `purpose`, required: what the model is for, 1 to 256 characters, else 422 `purpose_invalid`; `triton_name`, `max_batch`, `formats`, `auto_load`). A refused or failed job's status carries `error_code` (`model_refused`, `task_not_served`, `family_not_served`, `class_names_invalid`, `gpu_busy`) beside `error`, and `load_message` when the engine refused the auto-load |
 | POST | `/models/{model_name}/export` | Export in the background |
 | GET | `/models/export/{task_id}`, `/models/exports` | Export task status (`error_code`, `load_message`) |
 | GET | `/models/{model_name}/status` | Load status |
@@ -225,7 +230,7 @@ replacement.
 
 ```bash
 # Before: curl -X POST "$API/analyze?include_embedding=true&enable_ocr=false" -F image=@scene.jpg
-curl -X POST "$API/analyze" -F image=@scene.jpg \
+curl -H "$AUTH" -X POST "$API/analyze" -F image=@scene.jpg \
   -F 'plan={"branches": ["detect", "embed_frame", "embed_crops", "faces"]}'
 ```
 

@@ -12,6 +12,7 @@ from _fake_project_registry import install_static_project_registry
 from _image_helpers import make_jpeg
 from _region_profile_fixture import register_profile
 
+from curation.crop_encoder_index import crop_encoder_index
 from curation.derived_boundary import patch_derived_boundary
 from curation.vlm_opt_in import project_opts_in_to_env_vlm
 from scripts.curation.worker import runner as runner_mod
@@ -173,11 +174,10 @@ async def _drive_worker(
 
     ``region_embed_ready`` (R-M1 re-review fix gate, 2026-09-27): every
     other test leaves this False, which is exactly the pre-existing gap
-    the re-review flagged -- ``run()``'s readiness probe
-    (``model_residency.is_ready(...)``) finds no engine, so the
+    the re-review flagged -- ``run()`` finds no crop encoder installed, so the
     region-embed stage is silently disabled and no
-    test here ever drove it. Passing True stubs ``model_residency.is_ready``
-    to succeed so a caller can also patch
+    test here ever drove it. Passing True lists the crop encoder as installed
+    so a caller can also patch
     ``src.clients.pe_encoder.PEEncoder`` and assert on the REAL written
     ``F.embedding`` / published event, instead of spying on an internal
     helper.
@@ -188,9 +188,7 @@ async def _drive_worker(
         register_profile(dataclasses.replace(_profile(), **profile_overrides), default=True)
 
     pool = MagicMock(initialize=AsyncMock(), close=AsyncMock())
-    monkeypatch.setattr(
-        runner_mod.model_residency, 'is_ready', AsyncMock(return_value=region_embed_ready)
-    )
+    monkeypatch.setattr(runner_mod, 'ModelControlService', crop_encoder_index(region_embed_ready))
     monkeypatch.setattr(runner_mod, 'open_routed_pool', AsyncMock(return_value=pool))
     monkeypatch.setattr(runner_mod, 'sync_router', AsyncMock())
     record.install(monkeypatch)

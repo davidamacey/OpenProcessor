@@ -46,7 +46,7 @@ async def read(
     wires = {i: _wire(i) for i in asked}
     async with project_tx(session, project):
         keys = await photo_keys_by_image_id(session, project, [w for w in wires.values() if w])
-        scope = await query.library_scope(session, project, positions=False)
+        scope = await query.library_scope(session, project)
         in_view = await phone_view_keys(session, scope, keys.values())
         found = await covers_by_key(session, project, in_view)
     items = []

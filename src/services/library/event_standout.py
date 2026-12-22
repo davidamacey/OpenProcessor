@@ -15,8 +15,8 @@ from typing import TYPE_CHECKING, Final
 from src.db.repos import library_memory_person_reads as person_reads, library_memory_reads as reads
 from src.domain.event_standout import EventFacts, Standout, standouts
 from src.services.curation.location_policy_store import read_location_policy
-from src.services.library import events as library_events
 from src.services.library.event_graph_facts import GraphFacts, graph_facts
+from src.services.library.graph import home_cut
 from src.services.library.memories.candidate_types import PAGE
 
 
@@ -66,7 +66,7 @@ async def graph_of(
     """The graph's facts of the events among ``rows``, read against the library's home as it is now (none under
     the ``drop`` location policy: no position is kept, so no first visit is claimed)."""
     policy, _revision = await read_location_policy(fresh=True)
-    home = await library_events.home_model(session, project, policy)
+    home = await home_cut.home_model(session, project, policy)
     return await graph_facts(session, project, rows, profile, excluded, home)
 
 

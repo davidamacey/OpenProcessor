@@ -28,7 +28,8 @@ after a crash or a stall and carries on. ``journal.step`` is the last step done;
 Before step 4 a failure is taken back: the live database accepts connections again, the restore database is
 dropped (never while no live database exists), the failure is recorded in the live database and maintenance ends.
 From step 4 on the executor only goes forward: a failed step is tried ``FORWARD_TRIES`` times, then the install
-stays ``offline`` and the beat tick ``backup_maintenance`` sends the executor again. Exactly one database carries
+stays ``offline`` and the beat tick ``backup_maintenance`` sends the executor again. An undo needs nothing from the
+repository, so its step 8 is left to the next prune when the repository cannot be listed. Exactly one database carries
 the live name at every moment: PostgreSQL refuses a rename onto an existing name, and the two renames commit together.
 
 What a kill leaves at each journal step, and what the next executor does (it reads the journal and ``pg_database``;
@@ -81,9 +82,15 @@ from src.config.job_kinds import KINDS
 from src.core.exceptions import RequestRejectedError
 from src.core.logging import get_logger
 from src.db.engine import run_with_engine, server_engine
-from src.db.repos import backup_runs as runs_repo, backup_targets as targets_repo
+from src.db.repos import (
+    backup_runs as runs_repo,
+    backup_targets as targets_repo,
+    job_events,
+    jobs as jobs_repo,
+)
 from src.db.session import async_session_factory, deployment_tx
-from src.domain import backup_policy as policy
+from src.domain import backup_policy as policy, backup_words as words
+from src.domain.job_failure import JobFailedError
 from src.domain.maintenance import REASON_RESTORE, REASON_RESTORE_STOPPED, STEPS_TOTAL
 from src.services.backup import (
     maintenance_writer as writer,
@@ -93,7 +100,7 @@ from src.services.backup import (
     targets,
 )
 from src.services.backup.maintenance_writer import MaintenanceWriteError
-from src.services.jobs.service import cancel_job, pause_job
+from src.services.jobs.service import cancel_job, pause_job, resume_job, withdraw_pause
 from src.services.library.health_report import JOB_KIND as HEALTH_KIND
 from src.services.periodic.runner import TickProject, for_each_project, start_job_or_busy
 from src.utils import maintenance_state
@@ -107,7 +114,7 @@ if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
 
     from src.db.repos.queue_controls import RunningJob
-    from src.domain.maintenance import RestoreJournal
+    from src.domain.maintenance import PausedJob, RestoreJournal
 
 logger = get_logger(__name__)
 
@@ -260,6 +267,8 @@ class SwapDeps:
     live: str
     cluster: Cluster
     stop_work: Callable[[], int]
+    resume: Callable[[Sequence[PausedJob]], None]
+    """Run again what the prepare's drain paused, when the swap is rolled back."""
     """Ask every running job outside the backup group to stop; how many were still running."""
     settle: Callable[[RestoreJournal, post_restore.KeptFacts], None]
     reconcile: Callable[[RestoreJournal], None]
@@ -393,6 +402,7 @@ def _roll_back(deps: SwapDeps, journal: RestoreJournal, code: str | None) -> Non
         deps.cluster.drop(journal.restore_db)
     deps.record_rollback(journal, code)
     writer.leave()
+    deps.resume(journal.paused_jobs)
 
 
 def _tried(deps: SwapDeps, journal: RestoreJournal, step: int) -> RestoreJournal:
@@ -430,7 +440,12 @@ def _forward(deps: SwapDeps, journal: RestoreJournal, step: int) -> RestoreJourn
     if step == STEP_READ_ONLY:
         return _advance(journal, step, 'read_only')
     if step == STEP_RECONCILE:
-        deps.reconcile(journal)
+        try:
+            deps.reconcile(journal)
+        except ResticError as exc:
+            if not is_undo(journal, deps.live):
+                raise
+            logger.warning('restore_undo_reconcile_skipped', error=str(exc))
         return _advance(journal, step, 'read_only')
     if step == STEP_FILES:
         deps.restore_files(journal)
@@ -490,6 +505,34 @@ def _check_swapped(deps: SwapDeps, journal: RestoreJournal) -> None:
 # --- the real collaborators --------------------------------------------------------------------------------
 
 
+def drain_running_work(
+    paused: list[PausedJob],
+    *,
+    sleep: Callable[[float], None] = time.sleep,
+    clock: Callable[[], float] = time.monotonic,
+) -> None:
+    """Before a prepare or an undo reads the live database's security state: the requests in flight finish
+    (``DRAIN_S``, the front's grace) and running work stops, so no change of theirs is missed.
+
+    A job that can pause is asked to; the others are waited for. Nothing is canceled, so a restore that does not
+    happen loses no work: ``paused`` gets what this drain paused, and the caller resumes it then.
+
+    Raises:
+        JobFailedError: ``jobs_still_running`` when work still runs after ``QUIESCE_S``.
+    """
+    sleep(policy.DRAIN_S)
+    deadline = clock() + policy.QUIESCE_S
+    while True:
+        running, newly = pause_work()
+        paused += newly
+        if not running:
+            return
+        if clock() >= deadline:
+            code = 'jobs_still_running'
+            raise JobFailedError(code, words.ERROR_WORDS[code])
+        sleep(QUIESCE_POLL_S)
+
+
 def super_engine(settings: DatabaseSettings, database: str, *, autocommit: bool) -> Engine:
     """An unpooled engine as the superuser on ``database`` of the direct host (never through a pooler)."""
     return server_engine(settings, database, APPLICATION, autocommit=autocommit)
@@ -513,6 +556,66 @@ async def _stop_work() -> int:
         for job in live:
             await _ask_to_stop(session, job)
     return len(live)
+
+
+async def _pause_work() -> tuple[int, list[PausedJob]]:
+    paused: list[PausedJob] = []
+    async with async_session_factory()() as session:
+        async with deployment_tx(session, _REASON):
+            live = await runs_repo.live_work(session)
+        for job in live:
+            kind = KINDS.get(job.kind)
+            if kind is None or not kind.pausable or job.status != 'running':
+                continue
+            try:
+                asked = await pause_job(session, job.id, job.project_id, reason='user')
+            except RequestRejectedError as exc:
+                logger.info('restore_pause_refused', job_id=str(job.id), detail=str(exc))
+                continue
+            if asked.changed:  # a pause a person asked for stays theirs
+                project = None if job.project_id is None else str(job.project_id)
+                paused.append((str(job.id), project))
+    return len(live), paused
+
+
+def pause_work() -> tuple[int, list[PausedJob]]:
+    """The drain's look: how many jobs still run outside the backup group, and those it just asked to pause."""
+    return asyncio.run(run_with_engine(_pause_work(), f'{APPLICATION}-drain', one_shot=True))
+
+
+async def _resume_jobs(paused: Sequence[PausedJob]) -> None:
+    async with async_session_factory()() as session:
+        for job_id, project_id in paused:
+            job = uuid.UUID(job_id)
+            project = None if project_id is None else uuid.UUID(project_id)
+            try:
+                if not await withdraw_pause(session, job, project):
+                    await resume_job(session, job, project)
+            except (RequestRejectedError, SQLAlchemyError) as exc:
+                logger.warning('restore_resume_failed', job_id=job_id, detail=str(exc))
+
+
+def resume_jobs(paused: Sequence[PausedJob]) -> None:
+    """Run again what a drain paused: the restore did not happen. A job that cannot be resumed stays paused."""
+    if paused:
+        asyncio.run(run_with_engine(_resume_jobs(paused), f'{APPLICATION}-resume', one_shot=True))
+
+
+def requeue_drained(session: Session, since: dt.datetime) -> None:
+    """Put the jobs a drain paused from ``since`` on back in their queue, in ``session``'s database: the drain's
+    list is gone (its prepare died, or its restore is being undone)."""
+    for row in jobs_repo.requeue_drained(session, since):
+        job_events.emit_state(session, row)
+
+
+def requeue_drained_live(settings: DatabaseSettings, since: dt.datetime) -> None:
+    """:func:`requeue_drained` in the live database, as the superuser."""
+    engine = super_engine(settings, settings.name, autocommit=False)
+    try:
+        with Session(engine) as session, session.begin():
+            requeue_drained(session, since)
+    finally:
+        engine.dispose()
 
 
 def stop_work() -> int:
@@ -589,6 +692,7 @@ def swap_deps(settings: DatabaseSettings) -> SwapDeps:
             super_engine(settings, MAINTENANCE_DATABASE, autocommit=True), settings.name
         ),
         stop_work=stop_work,
+        resume=resume_jobs,
         settle=settler(settings),
         reconcile=reconcile_target,
         restore_files=restore_files.restore_files,

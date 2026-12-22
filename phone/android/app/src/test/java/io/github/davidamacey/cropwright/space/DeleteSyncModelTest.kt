@@ -30,9 +30,9 @@ import org.junit.Test
 class DeleteSyncModelTest {
   private val core: BackupInterface = mockk(relaxed = true)
   private val token: CancelToken = mockk(relaxed = true)
-  private val items = (1L..4L).map { photo(it) }
-  private val refs = items.map { AssetRef.of(it) }
-  private val deleter = RecordingDeleter()
+  private var items = (1L..4L).map { photo(it) }
+  private val refs get() = items.map { AssetRef.of(it) }
+  private var deleter = RecordingDeleter()
   private var settings = DeviceSettingsValues()
   private var access = BackupAccess(MediaAccess.Full, originals = true)
 
@@ -40,7 +40,7 @@ class DeleteSyncModelTest {
     val assets = FakeAssets(items)
     return DeleteSyncModel(
       core = core,
-      phone = PhoneDeleter(assets, deleter),
+      phone = PhoneDeleter(core, assets, deleter, { token }, StandardTestDispatcher(testScheduler)),
       settings = { settings },
       setSwitch = { change -> settings = change(settings) },
       access = { access },
@@ -225,5 +225,33 @@ class DeleteSyncModelTest {
       verify { core.backUpAgain(listOf(refs[2], refs[3])) }
       coVerify { core.check(token) }
       assertTrue(deleter.calls.isEmpty())
+    }
+
+  @Test
+  fun aBatchThatFailsLeavesTheEarlierOnesToldToTheCoreAndOffTheList() =
+    runTest {
+      items = (1L..501L).map { photo(it) }
+      settings = DeviceSettingsValues(deleteSyncDown = true)
+      every { core.deletedOnServer(any(), any()) } returns HeldPage(deletedThere(*IntArray(501) { it }), null)
+      var asked = 0
+      deleter =
+        RecordingDeleter { batch ->
+          if (asked++ > 0) throw PhoneException.Failed("the media store failed")
+          batch.map { AssetRef.of(it) }.toSet()
+        }
+      val model = model()
+      model.refresh()
+      advanceUntilIdle()
+
+      model.deleteHere()
+      advanceUntilIdle()
+
+      verify { core.phoneDeleted(refs.take(500), 42L) }
+      assertTrue(model.state.value.load is DeleteSyncLoad.Failed)
+      assertEquals(
+        listOf(refs[500]),
+        model.state.value.deletedThere
+          .map { it.localRef },
+      )
     }
 }

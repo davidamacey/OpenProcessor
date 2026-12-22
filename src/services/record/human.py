@@ -33,7 +33,7 @@ from sqlalchemy.exc import IntegrityError
 
 from src.config.project_context import current_project_key
 from src.db.params import chunked
-from src.db.repos.claims import live_claims_of_operation
+from src.db.repos.claims import changed_since_asked, live_claims_of_operation
 from src.db.repos.entities import lock_entities
 from src.db.repos.events import insert_events_async
 from src.db.repos.faces import face_keys_by_id, face_refs, lock_faces
@@ -63,6 +63,7 @@ from src.domain.claim_builders import ItemView, withdraw_claim
 from src.domain.claim_kinds import SubjectKind
 from src.domain.fold import fold_item
 from src.domain.fold_class import chosen_detection, present_opinions
+from src.domain.later_changes import CHANGE_KINDS, is_queued_change, without_changed
 from src.domain.library_operations import (
     LIBRARY_BULK_OPS_KEEP,
     LIBRARY_OPERATION_KINDS,
@@ -239,6 +240,14 @@ async def open_operation(
             exclude_kinds=LIBRARY_OPERATION_KINDS,
         )
     return key
+
+
+async def undo_started(session: AsyncSession, project: uuid.UUID, op_id: uuid.UUID) -> bool:
+    """A person's undo of the operation has begun, so a writer that is still going writes nothing
+    more. Takes the row lock :func:`_start_undo` takes: a chunk commits before the undo's walk, which
+    then withdraws it, or not at all. The caller's transaction takes it before its subjects."""
+    status = await lock_label_operation_status(session, project, op_id)
+    return status in ('undoing', 'undone')
 
 
 async def lock_scope(session: AsyncSession, keys: Sequence[int], *, ranked: bool) -> list[int]:
@@ -579,6 +588,8 @@ class GalleryChunkOutcome:
     missing: GallerySubjects = field(default_factory=GallerySubjects)
     applied: GalleryOutcome | None = None
     """``None`` when the builder made nothing."""
+    drafts: tuple[ClaimDraft, ...] = ()
+    """The claims handed to the write: the builder's, less what the person changed since."""
 
 
 @dataclass(frozen=True)
@@ -666,6 +677,19 @@ def require_revision(
         raise RevisionConflictError(kind, key, expected, revisions[key])
 
 
+async def _without_later_changes(
+    session: AsyncSession, drafts: list[ClaimDraft]
+) -> list[ClaimDraft]:
+    """A queued act writes nothing over what the person changed after asking for it
+    (:mod:`src.domain.later_changes`). Read under the photo locks, so no later change slips in."""
+    asked = [d for d in drafts if d.op_id is not None and is_queued_change(d)]
+    if not asked:
+        return drafts
+    photos = sorted({d.subject.photo_key for d in asked if d.subject.photo_key is not None})
+    later = await changed_since_asked(session, str(asked[0].op_id), photos, CHANGE_KINDS)
+    return without_changed(drafts, later)
+
+
 async def write_gallery_chunk(
     session: AsyncSession,
     project: uuid.UUID,
@@ -678,14 +702,16 @@ async def write_gallery_chunk(
         msg = f'a chunk holds at most {CHUNK} photos, got {len(set(subjects.photo_keys))}'
         raise ValueError(msg)
     seen = await lock_gallery(session, project, subjects)
-    drafts = list(build(seen))
+    drafts = await _without_later_changes(session, list(build(seen)))
     if not drafts:
         return GalleryChunkOutcome(missing=seen.missing)
     face_keys = {ref.face_id: key for key, ref in seen.faces.items()}
     applied = await apply_gallery(
         session, project, claims=drafts, scope=gallery_scope(drafts, face_keys=face_keys)
     )
-    return GalleryChunkOutcome(len(drafts), len(applied.appended), seen.missing, applied)
+    return GalleryChunkOutcome(
+        len(drafts), len(applied.appended), seen.missing, applied, tuple(drafts)
+    )
 
 
 def _merged(a: GallerySubjects, b: GallerySubjects) -> GallerySubjects:
@@ -739,6 +765,8 @@ async def write_gallery_act(
     missing = GallerySubjects()
     for page in list(chunked(sorted(set(photo_keys)), 1, cap=CHUNK)) or [[]]:
         async with async_session_factory()() as session, project_tx(session, project):
+            if await undo_started(session, project, op_id):
+                return GalleryActResult(op_id, written, appended, missing)
             build = await build_for(session, str(op_id))
             subjects = GallerySubjects(tuple(page), tuple(sorted(set(entity_keys))))
             outcome = await write_gallery_chunk(session, project, subjects, build)
@@ -746,13 +774,14 @@ async def write_gallery_act(
         appended += outcome.appended
         missing = _merged(missing, outcome.missing)
     async with async_session_factory()() as session, project_tx(session, project):
-        await save_label_operation(
-            session,
-            project,
-            op_id,
-            status='written',
-            params={**params, 'count': written, 'finished_at': now_iso()},
-        )
+        if not await undo_started(session, project, op_id):
+            await save_label_operation(
+                session,
+                project,
+                op_id,
+                status='written',
+                params={**params, 'count': written, 'finished_at': now_iso()},
+            )
     return GalleryActResult(op_id, written, appended, missing)
 
 
@@ -872,7 +901,11 @@ async def _undo_page(project: uuid.UUID, op: str, after: int, *, people: bool) -
 
 
 async def undo_gallery_operation(
-    project: uuid.UUID, op_id: uuid.UUID, *, ctx: JobContext | None = None
+    project: uuid.UUID,
+    op_id: uuid.UUID,
+    *,
+    ctx: JobContext | None = None,
+    total: int | None = None,
 ) -> GalleryUndoTally:
     """Undo a library operation: withdraw every live claim it made, page by page.
 
@@ -896,7 +929,7 @@ async def undo_gallery_operation(
         withdrawn += page.appended
         faces_gone += page.faces_gone
         if ctx is not None:
-            await ctx.progress(withdrawn, None, 'undoing')
+            await ctx.progress(withdrawn, total, 'undoing')
     async with async_session_factory()() as session, project_tx(session, project):
         row = await get_label_operation(session, project, op_id)
         await save_label_operation(

@@ -160,10 +160,12 @@ class FakeEngineControl:
         self.infers: list[tuple[str, tuple[int, ...], str]] = []
 
     def install(self, monkeypatch: pytest.MonkeyPatch) -> FakeEngineControl:
-        for module in ('model_load', 'model_reload'):
-            monkeypatch.setattr(
-                f'src.services.training.{module}.EngineControl', lambda *_a, **_k: self
-            )
+        for module in (
+            'src.services.training.model_load',
+            'src.services.training.model_reload',
+            'src.clients.engine_control',  # residency loads through this one
+        ):
+            monkeypatch.setattr(f'{module}.EngineControl', lambda *_a, **_k: self)
         return self
 
     async def index(self) -> list[dict[str, str]]:

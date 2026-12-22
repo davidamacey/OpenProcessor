@@ -109,8 +109,13 @@ class VideoEngineTimeoutError(VideoEngineError):
 
 
 class VideoEngineModelNotLoadedError(VideoEngineError):
-    """The detector the request names is not loaded in the engine (``FAILED_PRECONDITION``,
-    ``model_not_loaded: <name>``); an idle unload can take it between ``Status`` and the call. Load it and ask again."""
+    """A model the request needs is not loaded in the engine (``FAILED_PRECONDITION``,
+    ``model_not_loaded: <name>``); an idle unload can take it between ``Status`` and the call. ``model`` is the
+    name the engine gives, ``None`` when it gives none. Load it and ask again."""
+
+    def __init__(self, detail: str) -> None:
+        super().__init__(detail)
+        self.model: str | None = detail.partition(':')[2].strip() or None
 
 
 class VideoEngineRejectedError(VideoEngineError):
@@ -134,8 +139,23 @@ class ReplicaStatus:
     reason: str = ''
 
     @property
+    def unloaded(self) -> list[str]:
+        """The models a not-ready engine says it only has to have loaded (``model <name> is not loaded``); an
+        engine of a fixed task set, a draining one and one whose load failed have none."""
+        status = self.status
+        if (
+            status is None
+            or status.ready
+            or status.tasks_version < TASKS_VERSION
+            or not status.not_ready_reason.endswith(' is not loaded')
+        ):
+            return []
+        return [m.name for m in status.models if not m.engine_built]
+
+    @property
     def usable(self) -> bool:
-        return self.status is not None and self.status.ready
+        """Takes a video: ready, or ready once its unloaded models are loaded."""
+        return self.status is not None and (self.status.ready or bool(self.unloaded))
 
     def runs_tasks(self, *, stated: bool) -> bool:
         """Whether this ready engine runs a set of tasks: one that takes a task statement runs any; one that runs a

@@ -60,6 +60,10 @@ LIBRARY_CALENDAR_ALBUMS = 82
 # pg_advisory_xact_lock(83, hashtext(<project id>)): every pin of a person in one library, so the count of
 # pinned people and the pin's claim are one step and two pins never pass the limit of 50.
 LIBRARY_PEOPLE_PINS = 83
+# pg_advisory_xact_lock_shared(84, hashtext(<project id>)): every write of a position or a place, held from its
+# read of the location policy to its commit; a change of the policy takes it exclusively, so no write made under
+# the policy before commits after the change.
+LIBRARY_LOCATION_POLICY = 84
 # pg_advisory_xact_lock(80, hashtext(<project id>)): the daily pick of one library, so two pickers never
 # choose the same day at once.
 LIBRARY_TODAY_PICK = 80

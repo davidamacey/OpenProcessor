@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushSync } from 'svelte';
 import { setScopedPrefix } from '$lib/api';
 import { mountUi } from '$lib/test/mountUi';
@@ -14,6 +14,21 @@ vi.mock('$lib/api_libraryRunning', () => ({
   setFindingDismissed: (...a: unknown[]) => setFindingDismissed(...a),
 }));
 
+const getJob = vi.fn();
+vi.mock('$lib/api_jobs', () => ({ getJob: (...a: unknown[]) => getJob(...a) }));
+
+const jobView = (status: string, over: Record<string, unknown> = {}) => ({
+  id: 'job-1',
+  status,
+  progress: {},
+  error_message: null,
+  pause_reason: null,
+  ...over,
+});
+const elapse = async (ms: number) => {
+  await vi.advanceTimersByTimeAsync(ms);
+  flushSync();
+};
 const settle = async () => {
   await new Promise((r) => setTimeout(r, 0));
   flushSync();
@@ -50,6 +65,10 @@ beforeEach(() => {
   vi.clearAllMocks();
   toastStore.toasts = [];
   setScopedPrefix('/curation/projects/p');
+});
+
+afterEach(() => {
+  vi.useRealTimers();
 });
 
 describe('HealthReport', () => {
@@ -150,5 +169,82 @@ describe('HealthReport', () => {
     const el = mountUi(HealthReport);
     await settle();
     expect(el.textContent).toContain('The report could not be read.');
+  });
+
+  it('never says nothing needs attention before the first run', async () => {
+    getHealthReport.mockResolvedValue(
+      report([], { last_run_at: null, sentence: 'The check has not run yet.' }),
+    );
+    const el = mountUi(HealthReport);
+    await settle();
+    expect(el.textContent).not.toContain('Nothing needs attention');
+    expect(el.querySelector('[data-testid="empty-state"]')!.textContent).toContain(
+      'Not checked yet',
+    );
+  });
+
+  const run = async (el: HTMLElement) => {
+    el.querySelector<HTMLButtonElement>('[data-testid="health-run"]')!.click();
+    await elapse(0);
+  };
+
+  it('follows the check it started and reads the report again when it ends', async () => {
+    vi.useFakeTimers();
+    getHealthReport
+      .mockResolvedValueOnce(report([], { last_run_at: null }))
+      .mockResolvedValue(report([finding('a', 'unknown_file', 'A is unknown.')]));
+    runHealthCheck.mockResolvedValue({ id: 'job-1', label: 'Health check' });
+    getJob
+      .mockResolvedValueOnce(jobView('queued', { queue_ahead: 2 }))
+      .mockResolvedValue(jobView('completed'));
+    const el = mountUi(HealthReport);
+    await elapse(0);
+    await run(el);
+    const line = () => el.querySelector('[data-testid="followed-job"]')!.textContent;
+    expect(line()).toContain('Queued, 2 ahead');
+    expect(getHealthReport).toHaveBeenCalledTimes(1);
+    expect(
+      el.querySelector<HTMLButtonElement>('[data-testid="health-run"]')!.disabled,
+    ).toBe(true);
+    await elapse(5_000);
+    expect(line()).toContain('Health check finished');
+    expect(getHealthReport).toHaveBeenCalledTimes(2);
+    expect(el.textContent).toContain('A is unknown.');
+    expect(
+      el.querySelector<HTMLButtonElement>('[data-testid="health-run"]')!.disabled,
+    ).toBe(false);
+  });
+
+  it('shows the message of a check that failed', async () => {
+    vi.useFakeTimers();
+    getHealthReport.mockResolvedValue(report([]));
+    runHealthCheck.mockResolvedValue({ id: 'job-1', label: 'Health check' });
+    getJob.mockResolvedValue(
+      jobView('failed', { error_message: 'The folder is not connected.' }),
+    );
+    const el = mountUi(HealthReport);
+    await elapse(0);
+    await run(el);
+    const alert = el.querySelector('[data-testid="followed-job"] [role="alert"]')!;
+    expect(alert.textContent).toContain('The folder is not connected.');
+  });
+
+  it('says when the state of the check cannot be read, and reads it again on request', async () => {
+    vi.useFakeTimers();
+    getHealthReport.mockResolvedValue(report([]));
+    runHealthCheck.mockResolvedValue({ id: 'job-1', label: 'Health check' });
+    getJob.mockRejectedValue(new Error('No route.'));
+    const el = mountUi(HealthReport);
+    await elapse(0);
+    await run(el);
+    await elapse(10_000);
+    const alert = el.querySelector('[data-testid="followed-job"] [role="alert"]')!;
+    expect(alert.textContent).toContain('No route.');
+    getJob.mockResolvedValue(jobView('completed'));
+    el.querySelector<HTMLButtonElement>('[data-testid="followed-job-retry"]')!.click();
+    await elapse(0);
+    expect(el.querySelector('[data-testid="followed-job"]')!.textContent).toContain(
+      'Health check finished',
+    );
   });
 });

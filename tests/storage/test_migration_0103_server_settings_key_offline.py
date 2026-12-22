@@ -90,7 +90,7 @@ def test_the_downgrade_deletes_the_settings_row_and_restores_both_lists() -> Non
 
 
 def test_the_model_and_the_domain_list_name_the_new_values() -> None:
-    # revision 0108 renames one key and adds none
+    # revision 0110 renames one key and adds none
     at_head = tuple(
         'model_residency' if key == 'triton_model_residency' else key
         for key in (*SETTING_KEYS, 'server_settings')

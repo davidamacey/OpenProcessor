@@ -88,8 +88,9 @@ async def test_an_error_mid_chunk_resumes_to_the_same_result(
     assert reference.status == 'completed', reference.error
     world.settled.clear()
 
-    # the worker dies after the second page committed and before its checkpoint was written
-    run = await run_job(world, request, kill_at=2)
+    # the worker dies after the second page committed and before its checkpoint was written (a page has two:
+    # what it is about to place, then that it is written)
+    run = await run_job(world, request, kill_at=4)
     assert run.status == 'failed'
     assert world.settled[-1] is False
     assert len(fold(world, 'combined')) > 0

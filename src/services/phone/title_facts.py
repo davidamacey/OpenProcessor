@@ -4,24 +4,24 @@ Words only: a period, a length, the towns, regions and countries of the memory's
 named, a season and the words of the event meanings the memory matches. They are the inputs the memory's template
 title is filled from (``src/services/library/memories/builder.py``: place, people, event kind), read for stored
 memories by one set statement per kind for the whole page, never one per memory, over the photos the person may see
-now. The place words follow the library's location policy: ``drop`` serves none.
+now. The place words follow the library's location policy: ``drop`` serves none, ``store_coarse`` no town.
 """
 
 from __future__ import annotations
 
 import calendar
 from collections import defaultdict
+from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from src.db.repos import (
     library_memory_title_facts as reads,
     library_place_reads as place_reads,
     meaning_reads,
-    settings as settings_repo,
 )
 from src.domain.country_hemisphere import SOUTHERN_COUNTRIES
 from src.domain.country_names import country_name
-from src.domain.location_policy import DEFAULT_LOCATION_POLICY
+from src.domain.location_policy import serves_places, serves_towns
 from src.domain.seasons import season_of
 from src.schemas.curation.phone_titles import MAX_FACT_WORDS, TitleFacts
 from src.services.library import settings as library_settings
@@ -98,14 +98,18 @@ async def read(
     project: uuid.UUID,
     memories: Sequence[WantingMemory],
     e: Eligibility,
+    policy: str,
 ) -> dict[int, TitleFacts]:
-    """The facts of each memory of the page, by its entity key. The session is inside ``project_tx``."""
+    """The facts of each memory of the page, by its entity key, naming places as the location ``policy`` allows.
+    The session is inside ``project_tx``."""
     keys = [m.entity_key for m in memories]
-    row = await settings_repo.get_settings(session, project)
-    policy = DEFAULT_LOCATION_POLICY if row is None else row.location_policy
     places = (
-        [] if policy == 'drop' else await reads.places_of(session, project, keys, e.where, e.params)
+        await reads.places_of(session, project, keys, e.where, e.params)
+        if serves_places(policy)
+        else []
     )
+    if not serves_towns(policy):  # the rows may still name the town until the purge ends
+        places = [replace(p, locality=None) for p in places]
     people = await reads.people_of(session, project, keys, e.where, e.params)
     event_keys = [m.event_key for m in memories if m.event_key is not None]
     meanings = await meaning_reads.meanings_of_events(session, event_keys)

@@ -270,7 +270,7 @@ def test_a_memory_from_words_checks_the_tower_of_the_librarys_own_frame_space(
     monkeypatch.setattr(ServedModels, 'CORE_ENCODER', 'mobileclip')
     monkeypatch.setattr(serving_router, 'open_routed_pool', open_pool)
     monkeypatch.setattr(from_prompt.search, 'frame_space', frame_space)
-    monkeypatch.setattr(pe_module, 'PEEncoder', lambda model_pool: pe_tower)
+    monkeypatch.setattr(pe_module, 'PEEncoder', lambda model_pool, **_kwargs: pe_tower)
     monkeypatch.setattr(
         text_towers, 'clip_text_encoder', lambda: _Tower(CLIP_MODEL, 512, ready=clip_ready)
     )

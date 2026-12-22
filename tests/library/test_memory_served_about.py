@@ -14,6 +14,7 @@ import pytest
 from src.db.repos import graph_fact_reads as facts
 from src.db.repos.graph_trigger_reads import About
 from src.domain.memory_titles import load_templates, why_lines
+from src.domain.place_names import PlaceNames
 from src.services.library.memories import detail, served_about
 
 
@@ -78,6 +79,11 @@ def world(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(served_about.graph_fact_reads, 'entity_labels', labels)
     monkeypatch.setattr(served_about.graph_fact_reads, 'group_members', members)
     monkeypatch.setattr(served_about.match_reads, 'event_rows', events)
+
+    async def names(*_a: Any) -> PlaceNames:
+        return PlaceNames(places=True, towns=True, event_labels=True)
+
+    monkeypatch.setattr(served_about.event_places, 'names_now', names)
 
 
 def test_the_subjects_are_named_strongest_first_and_an_unnamable_one_is_left_out(

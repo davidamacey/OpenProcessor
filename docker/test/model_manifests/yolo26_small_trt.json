@@ -1,0 +1,9 @@
+{
+  "architecture": "yolo26",
+  "name": "yolo26_small_trt",
+  "task": "detect",
+  "input_shape": [3, 640, 640],
+  "spec": {
+    "postprocess": {"kind": "topk", "max_det": 300}
+  }
+}

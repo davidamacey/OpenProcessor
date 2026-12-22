@@ -13,9 +13,12 @@ Order (chapter 11, ``INTERFACE.md`` section 6, "A backup run"):
 
 An upload committed between pass A and the export is in the dump and in pass B. A restic exit 3 still wrote its
 snapshot; the run is ``partial`` only when every unreadable path is a file the manifest does not name or one erased
-inside the run, otherwise ``failed`` with ``source_unreadable``. A restic snapshot cannot be re-tagged by the
-client, so a failed run's snapshots are recorded on its (failed) row; the reconcile never lists a row that is not
-a succeeded run as a restore point.
+inside the run, otherwise ``failed`` with ``source_unreadable``.
+
+A failed run's snapshots are recorded on its (failed) row. A database without that row (an older restored copy, a
+new install) sees only the repository, and a run that failed after its last pass started looks complete there. A
+restic snapshot cannot be re-tagged by the client, so such a run writes one more small snapshot tagged ``op``,
+``run:<id>``, ``failed``, which the reconcile reads. A run whose worker was killed writes none.
 
 ``execute`` holds the order and is given its collaborators (:class:`Deps`) so it needs no database to be tested;
 ``run_backup_job`` is the job handler that supplies the real ones. ``pg_dump`` is started only by restic, from the
@@ -38,6 +41,7 @@ from typing import TYPE_CHECKING, Any, Final, Protocol
 from sqlalchemy.exc import SQLAlchemyError
 
 from src.clients.restic import (
+    DUMP_TAG,
     RepositoryLockedError,
     RepositoryMissingError,
     ResticError,
@@ -49,8 +53,9 @@ from src.core.logging import get_logger
 from src.db.repos import backup_runs as runs_repo, backup_targets as targets_repo
 from src.domain import backup_policy as policy, backup_words as words
 from src.domain.job_failure import JobFailedError
-from src.services.backup import manifest as manifest_mod, sources, targets
+from src.services.backup import manifest as manifest_mod, reconcile, sources, targets
 from src.services.training import model_registry
+from src.utils import maintenance_state
 
 
 if TYPE_CHECKING:
@@ -71,9 +76,9 @@ CAT_TIMEOUT_S: Final = 300.0
 FILES_PASS_TIMEOUT_S: Final = 8 * 3600.0
 DUMP_TIMEOUT_S: Final = 2 * 3600.0
 LAST_PASS_TIMEOUT_S: Final = 3600.0
+MARKER_TIMEOUT_S: Final = 300.0
 """The calls of one run add up to under the job kind's soft limit (``config/job_kinds/backup.py``)."""
 DUMP_FILENAME: Final = 'openprocessor.dump'
-MANIFEST_FOLDER: Final = 'manifest'
 _SNAPSHOT_ID: Final = re.compile(r'[0-9A-Fa-f]{1,16}(-[0-9A-Fa-f]{1,16}){1,2}')
 
 
@@ -352,6 +357,7 @@ async def execute(setup: RunSetup, deps: Deps) -> RunResult:
     db_snapshot: str | None = None
     stage = 'check'
     snapshot: Snapshot | None = None
+    judged = False
     try:
         await _check_target(setup, deps)
         listed = _file_list(setup)
@@ -383,7 +389,7 @@ async def execute(setup: RunSetup, deps: Deps) -> RunResult:
             lambda: deps.client.backup_stdin_command(
                 dump_command(setup.database, snapshot.snapshot_id if snapshot else ''),
                 filename=DUMP_FILENAME,
-                tags=_tags(setup.run_id, 'db'),
+                tags=_tags(setup.run_id, DUMP_TAG),
                 timeout_s=DUMP_TIMEOUT_S,
                 producer_env={'PGPASSFILE': str(pgpass), 'PGSSLMODE': setup.database.sslmode},
                 on_progress=_progress_for(loop, deps, 'database'),
@@ -404,7 +410,7 @@ async def execute(setup: RunSetup, deps: Deps) -> RunResult:
             unreadable=unreadable,
             bytes_total=dump.total_bytes_processed,
         )
-        folder = setup.scratch / MANIFEST_FOLDER
+        folder = setup.scratch / manifest_mod.MANIFEST_FOLDER
         folder.mkdir()
         (folder / manifest_mod.MANIFEST_FILE).write_bytes(manifest_mod.manifest_bytes(document))
         last = await _pinging(
@@ -426,6 +432,7 @@ async def execute(setup: RunSetup, deps: Deps) -> RunResult:
         document['bytes_total'] += last.total_bytes_processed
         document['snapshots'] = {'db_snapshot': db_snapshot, 'files_snapshots': list(files)}
         document['unreadable'] = unreadable
+        judged = True
         return RunResult(
             status=status,
             db_snapshot=db_snapshot,
@@ -446,8 +453,32 @@ async def execute(setup: RunSetup, deps: Deps) -> RunResult:
             _code(exc, stage), db_snapshot=db_snapshot, files_snapshots=files
         ) from exc
     finally:
-        if snapshot is not None:
-            await asyncio.to_thread(snapshot.close)
+        try:
+            if stage == 'last' and not judged:
+                await _mark_failed(setup, deps)
+        finally:
+            # closing a dead connection raises, which must not cost the marker
+            if snapshot is not None:
+                await asyncio.to_thread(snapshot.close)
+
+
+async def _mark_failed(setup: RunSetup, deps: Deps) -> None:
+    """Tell the repository this run failed: it may hold the run's dump and last file pass.
+
+    The next prune removes a marked run's snapshots, the marker with them (:mod:`retention`); until then the
+    reconcile leaves the run out. A marker that cannot be written is logged; the run keeps its own failure.
+    """
+    try:
+        path = setup.scratch / f'failed-{setup.run_id}'
+        path.write_text(f'run {setup.run_id} failed\n', encoding='utf-8')
+        await asyncio.to_thread(
+            deps.client.backup_paths,
+            [str(path)],
+            tags=_tags(setup.run_id, reconcile.FAILED_TAG),
+            timeout_s=MARKER_TIMEOUT_S,
+        )
+    except (ResticError, OSError) as exc:
+        logger.warning('backup_failed_marker_not_written', error=type(exc).__name__)
 
 
 def _stop_if_cancelled(deps: Deps, db_snapshot: str | None, files: Sequence[str]) -> None:
@@ -479,11 +510,16 @@ async def run_backup_job(ctx: JobContext) -> dict[str, Any]:
     wire_id = str(ctx.params.get('target_id') or '')
     run_id = uuid.uuid4()
     started = dt.datetime.now(dt.UTC)
+    if maintenance_state.restore_held():
+        raise JobFailedError('restore_running', words.ERROR_WORDS['restore_running'])
     async with ctx.session() as session:
         target = await targets_repo.get_by_id(session, uuid.UUID(wire_id))
         if target is None:
             raise JobFailedError('not_found', f'There is no backup place {wire_id}.')
-        await runs_repo.fail_stale(session, target.target_key)
+    listed = await _adopt_complete_runs(target)
+    async with ctx.session() as session:
+        if listed:
+            await runs_repo.fail_stale(session, target.target_key)
         await runs_repo.insert_running(session, run_id, target.target_key, ctx.job_id)
         last_bytes = await runs_repo.last_bytes_added(session, target.target_key)
         refs = await targets_repo.sources_by_id(
@@ -538,6 +574,20 @@ async def run_backup_job(ctx: JobContext) -> dict[str, Any]:
             bytes_added=result.bytes_added,
         )
     return {'run_id': str(run_id), 'status': result.status, 'bytes_added': result.bytes_added}
+
+
+async def _adopt_complete_runs(target: TargetRow) -> bool:
+    """Close the ``running`` rows whose run the repository holds completely (:mod:`reconcile`), before the rest of
+    them are failed. False when the repository cannot say what it holds: the rows then stay ``running``, since a run
+    marked failed is pruned."""
+    client = targets.restic_client_for(target)
+    try:
+        await asyncio.to_thread(client.unlock, timeout_s=CAT_TIMEOUT_S)
+        await reconcile.reconcile(client, target.target_key)
+    except ResticError as exc:
+        logger.warning('backup_stale_runs_unjudged', error=str(exc))
+        return False
+    return True
 
 
 async def _keys_held(ctx: JobContext, keys: Sequence[str]) -> set[str]:

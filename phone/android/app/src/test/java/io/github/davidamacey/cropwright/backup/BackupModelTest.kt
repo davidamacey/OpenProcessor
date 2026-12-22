@@ -218,6 +218,112 @@ class BackupModelTest {
       )
     }
 
+  private fun cameraAndScreenshots(vararg extra: FakeRow) {
+    library.volumes["external_primary"] =
+      FakeLibrary.Volume(
+        "v1",
+        5,
+        mutableListOf(
+          FakeRow(photo(1), 1),
+          FakeRow(video(3), 3),
+          FakeRow(photo(4, folder = "Pictures/Screenshots/"), 4),
+          *extra,
+        ),
+      )
+  }
+
+  @Test
+  fun aNewChoiceOfFoldersAsksWithItsCountAndSizeAndChangesNothing() =
+    runTest {
+      status()
+      every { core.failures(any(), any()) } returns FailurePage(emptyList(), null)
+      cameraAndScreenshots()
+      val model = model(this)
+
+      model.reviewFolders(setOf("DCIM/Camera/"))
+      runCurrent()
+
+      assertEquals(
+        ScopeReview(setOf("DCIM/Camera/"), Measure(2, photo(1).size + video(3).size), wifiOnly = true),
+        model.state.value.review,
+      )
+      assertEquals(FolderScope(), model.state.value.scope)
+      assertEquals("nothing starts before Start backup", 0, started)
+    }
+
+  @Test
+  fun anItemWithNoSizeIsCountedAndNotGuessed() =
+    runTest {
+      status()
+      cameraAndScreenshots(FakeRow(photo(2).copy(size = 0), 2))
+      val model = model(this)
+
+      model.reviewFolders(setOf("DCIM/Camera/"))
+      runCurrent()
+
+      assertEquals(
+        Measure(3, photo(1).size + video(3).size, unsized = 1),
+        model.state.value.review
+          ?.estimate,
+      )
+    }
+
+  @Test
+  fun startBackupKeepsTheReviewedChoiceAndStartsARun() =
+    runTest {
+      status()
+      every { core.failures(any(), any()) } returns FailurePage(emptyList(), null)
+      cameraAndScreenshots()
+      val model = model(this)
+      model.reviewFolders(setOf("DCIM/Camera/"))
+      runCurrent()
+
+      model.startReview()
+      runCurrent()
+
+      assertEquals(FolderScope(setOf("DCIM/Camera/")), model.state.value.scope)
+      assertNull(model.state.value.review)
+      assertEquals(1, started)
+    }
+
+  @Test
+  fun cancelKeepsTheChoiceThatWasInForce() =
+    runTest {
+      status()
+      every { core.failures(any(), any()) } returns FailurePage(emptyList(), null)
+      cameraAndScreenshots()
+      val model = model(this)
+      model.reviewFolders(setOf("DCIM/Camera/"))
+
+      model.cancelReview()
+      runCurrent()
+      model.startReview()
+      model.refresh()
+      runCurrent()
+
+      assertNull(model.state.value.review)
+      assertEquals(FolderScope(), model.state.value.scope)
+      assertEquals(0, started)
+    }
+
+  @Test
+  fun aChoiceConfirmedWhileBackupIsPausedIsKeptAndSendsNothing() =
+    runTest {
+      status()
+      every { core.failures(any(), any()) } returns FailurePage(emptyList(), null)
+      cameraAndScreenshots()
+      pause.paused = true
+      val model = model(this)
+      model.reviewFolders(setOf("DCIM/Camera/"))
+      runCurrent()
+
+      model.startReview()
+      runCurrent()
+
+      assertEquals(FolderScope(setOf("DCIM/Camera/")), model.state.value.scope)
+      assertEquals(0, started)
+    }
+
   @Test
   fun theChosenFoldersAreKeptAndShown() =
     runTest {
@@ -225,7 +331,9 @@ class BackupModelTest {
       every { core.failures(any(), any()) } returns FailurePage(emptyList(), null)
       val model = model(this)
 
-      model.chooseFolders(setOf("DCIM/Camera/"))
+      model.reviewFolders(setOf("DCIM/Camera/"))
+      runCurrent()
+      model.startReview()
       runCurrent()
 
       assertEquals(FolderScope(setOf("DCIM/Camera/")), model.state.value.scope)

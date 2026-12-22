@@ -15,6 +15,8 @@ data class BackupConfirm(
 data class Measure(
   val count: Int,
   val bytes: Long,
+  /** Items the media store gives no size for: counted, never guessed. */
+  val unsized: Int = 0,
 )
 
 object BackupEstimate {
@@ -41,6 +43,7 @@ suspend fun MediaLibrary.measure(
   withContext(io) {
     var count = 0
     var bytes = 0L
+    var unsized = 0
     for (volume in volumes()) {
       for (kind in MediaKind.entries) {
         items(volume, kind, null).use { rows ->
@@ -51,11 +54,12 @@ suspend fun MediaLibrary.measure(
             val chunk = read.filter(scope::contains)
             count += chunk.size
             bytes += chunk.sumOf { it.size.coerceAtLeast(0) }
+            unsized += chunk.count { it.size <= 0 }
           }
         }
       }
     }
-    Measure(count, bytes)
+    Measure(count, bytes, unsized)
   }
 
 private const val MEASURE_CHUNK = 1000

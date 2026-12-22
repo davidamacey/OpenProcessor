@@ -36,7 +36,11 @@ final class AppModel {
     case failed(String)
   }
 
-  private enum Stored {
+  /// A sign-out or a change of library under way (waiting for the backup can take a few seconds): the screens say so
+  /// and take no further taps.
+  private(set) var leaving: Leaving?
+
+  enum Stored {
     static let server = "server_url"
     static let library = "library_slug"
     static let libraryName = "library_name"
@@ -65,9 +69,11 @@ final class AppModel {
   var pairingCode: String?
   var pairingTask: Task<Void, Never>?
   private let cancel = CancelToken()
+  private let center: BackupCenter
 
-  init(environment: AppEnvironment) {
+  init(environment: AppEnvironment, center: BackupCenter = .shared) {
     self.environment = environment
+    self.center = center
     settings = DeviceSettings(defaults: environment.defaults)
     if environment.stub?.reset == true { forgetEverything() }
     seedStubStart()
@@ -75,13 +81,6 @@ final class AppModel {
   }
 
   // MARK: Stored state
-
-  var deviceID: String {
-    if let held = environment.secrets.read(SecretAccount.deviceID) { return held }
-    let made = UUID().uuidString.lowercased()
-    try? environment.secrets.write(made, account: SecretAccount.deviceID)
-    return made
-  }
 
   var serverText: String { server?.absoluteString ?? "" }
   var libraryText: String { libraryName ?? librarySlug ?? "" }
@@ -100,6 +99,7 @@ final class AppModel {
         attachBackup()
         phase = .ready
       } catch {
+        libraries = .failed(Self.sentence(for: error))
         phase = .chooseLibrary
       }
     } else {
@@ -107,22 +107,12 @@ final class AppModel {
     }
   }
 
-  private func seedStubStart() {
-    guard let stub = environment.stub, stub.start != .connect,
-      environment.secrets.read(SecretAccount.deviceKey) == nil
-    else { return }
-    try? environment.secrets.write(StubLaunch.seededSecret, account: SecretAccount.deviceKey)
-    environment.defaults.set(StubLaunch.seededServer, forKey: Stored.server)
-    if stub.start == .tabs {
-      environment.defaults.set(StubLaunch.seededLibrary, forKey: Stored.library)
-      environment.defaults.set("Family photos", forKey: Stored.libraryName)
-    }
-  }
-
   private func forgetEverything() {
     environment.secrets.remove(SecretAccount.deviceKey)
     environment.secrets.remove(SecretAccount.deviceID)
     for key in [Stored.server, Stored.library, Stored.libraryName] { environment.defaults.removeObject(forKey: key) }
+    StatusTracker.forget(in: environment.defaults)
+    SpaceLog.forget(in: environment.defaults)
     environment.trust.forget()
     settings.forget()
     environment.paths.removeAll()
@@ -266,18 +256,21 @@ final class AppModel {
 
   // MARK: Sign out
 
-  /// Forget this device at the server, then here. A refusal of the key (already revoked) or an unknown
-  /// device means the server has forgotten it; any other failure leaves the person signed in and says why
-  /// (`force` signs out anyway).
+  /// Ends this iPhone's key at the server (with its row in the library, when it has one), then forgets it here. A
+  /// failure leaves the person signed in and says why, because the key would live on. `force` asks nothing of the
+  /// server and waits for nothing: the key was refused, or the person signs out anyway. Otherwise the backup is shut
+  /// down first, so nothing of it reaches the server afterwards.
   func signOut(force: Bool = false) async {
-    if let server, let slug = librarySlug, let secret = environment.secrets.read(SecretAccount.deviceKey), !force {
+    guard leaving == nil else { return }
+    leaving = .signingOut
+    defer { leaving = nil }
+    if !force {
+      await center.shutDown()
       do {
-        try await environment.directory.forgetDevice(
-          server: server, secret: secret, library: slug, deviceID: deviceID)
-      } catch PhoneError.Refused(let status, _, _) where status == 401 || status == 404 {
-        // The server already forgot this device or the key: nothing left to forget there.
+        try await endKey(library: librarySlug)
       } catch {
         signOutIssue = Self.sentence(for: error)
+        resumeBackup()
         return
       }
     }
@@ -295,20 +288,33 @@ final class AppModel {
     phase = .connect
   }
 
+  /// The server refused this iPhone's key, so there is nothing to ask of it: sign out here, and connect again.
+  func reconnect() async {
+    await signOut(force: true)
+  }
+
   /// Settings, Change library: one library at a time, because the core is bound to one. The sign-in and this
   /// iPhone's pairing stay; the old library forgets this iPhone, its queue and files here are cleared (what
-  /// it already holds stays there), and the person picks another. A server that cannot be reached leaves
-  /// everything as it was and says why, so the old library does not keep listing an iPhone that left.
+  /// it already holds stays there), and the person picks another. A server that cannot be reached, or refuses while
+  /// the row stays, leaves everything as it was and says why, so the old library does not keep listing an iPhone that
+  /// left. The backup is shut down before the old library is told, so that no report of it registers this iPhone there
+  /// again.
   func changeLibrary() async {
-    guard let server, let slug = librarySlug, let secret = environment.secrets.read(SecretAccount.deviceKey) else {
-      return
-    }
+    guard leaving == nil, let server, let slug = librarySlug,
+      let secret = environment.secrets.read(SecretAccount.deviceKey)
+    else { return }
+    leaving = .changingLibrary
+    await center.shutDown()
     do {
-      try await environment.directory.forgetDevice(server: server, secret: secret, library: slug, deviceID: deviceID)
-    } catch PhoneError.Refused(let status, _, _) where status == 401 || status == 404 {
-      // The server already forgot this device: nothing left to forget there.
+      try await environment.directory.forgetDevice(
+        server: server, secret: secret, library: slug, deviceID: deviceID, keepKey: true)
+    } catch PhoneError.Refused(let status, _, _) where [401, 404, 409].contains(status) {
+      // The key has ended, no row is left, or the library is being deleted and its rows go with it: the phone leaves.
+      // Any other refusal leaves the row in a library still in use, where a later Forget of it would end the one key.
     } catch {
       changeLibraryIssue = Self.sentence(for: error)
+      resumeBackup()
+      leaving = nil
       return
     }
     changeLibraryIssue = nil
@@ -316,53 +322,29 @@ final class AppModel {
     attachBackup()
     try? FileManager.default.removeItem(at: environment.paths.data(for: slug))
     try? FileManager.default.removeItem(at: environment.paths.cache(for: slug))
+    try? FileManager.default.removeItem(at: environment.paths.export(for: slug))
     environment.defaults.removeObject(forKey: Stored.library)
     environment.defaults.removeObject(forKey: Stored.libraryName)
+    StatusTracker.forget(in: environment.defaults)
     librarySlug = nil
     libraryName = nil
     libraryHint = nil
     phase = .chooseLibrary
     libraries = .loading
+    leaving = nil
     await loadLibraries()
   }
 
-  // MARK: Helpers
+  // MARK: Backup
 
   /// The backup follows the open core (and stops with it at sign-out).
   private func attachBackup() {
-    BackupCenter.shared.attach(core: core, library: librarySlug, environment: environment, settings: settings)
+    center.attach(core: core, library: librarySlug, environment: environment, settings: settings)
   }
 
-  private func openCore(library: String?, secret: String?) throws -> Core {
-    let data = environment.paths.data(for: library).path
-    let cache = environment.paths.cache(for: library).path
-    if let stub = environment.stub {
-      let scenario: StubScenario = (library != nil && stub.stage == .register) ? stub.scenario.core : .full
-      return try Core.openStub(dataDir: data, cacheDir: cache, deviceId: deviceID, scenario: scenario)
-    }
-    guard let server else { throw PhoneError.Failed(message: String(localized: "No server address is held.")) }
-    return try Core.open(
-      config: CoreConfig(
-        dataDir: data, cacheDir: cache, serverUrl: server.absoluteString, library: library ?? "",
-        deviceId: deviceID, credential: secret, cacheCapBytes: settings.capBytes,
-        serverPin: environment.trust.pin?.base64))
-  }
-
-  /// The sentence to show for a failure: the server's own for a refusal, the core's for the rest.
-  static func sentence(for error: Error) -> String {
-    guard let failure = error as? PhoneError else { return error.localizedDescription }
-    switch failure {
-    case .Offline(let message): return message
-    case .Refused(_, _, let message): return message
-    case .Server(let status): return String(localized: "The server failed (\(status)). Try again.")
-    case .Cancelled: return String(localized: "Cancelled.")
-    case .Gone: return String(localized: "This photo is no longer in this iPhone's copy of the library.")
-    case .Failed(let message): return message
-    }
-  }
-
-  private static func refusalLines(_ status: AuthStatus) -> String {
-    let lines = status.offerLines.joined(separator: "\n")
-    return lines.isEmpty ? String(localized: "This server does not offer sign-in yet.") : lines
+  /// The library could not be left: its backup is built again and takes up what shutting it down cancelled.
+  private func resumeBackup() {
+    attachBackup()
+    if let controller = center.controller { Task { await controller.run(.appOpen) } }
   }
 }

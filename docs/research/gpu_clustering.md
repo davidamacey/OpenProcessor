@@ -2,7 +2,7 @@
 
 Status: research snapshot (2026-05); measured on a single 49 GB workstation GPU shared with a segmentation model, plus a 12 GB consumer GPU as the "does not fit" reference; numbers will drift.
 
-Implemented in the public repo: no longer. The runtime GPU/CPU backend probe (`backend.py`), the cuML UMAP path (`embedding_reduce.py`) and the UMAP rebuild route were deleted in 0.8.0 (plan 23 card A1-1: nothing called the route and the clustering path never read its reducer); the cuML kNN graph for AHC and the per-cluster refine were never in the code. The text below is the research record of what was measured. The compose overlay (`deploy/compose/docker-compose.gpu-clustering.yml`) and the `make cluster-gpu` / `make cluster-cpu` targets described in section 6 are in the public repo. Note that the default clustering method is IVF k-means (see [clustering_methods.md](clustering_methods.md)), and UMAP is no longer a clustering pre-processor by default, so this document matters for the UMAP-based paths and for contributors reusing the GPU backend probe.
+Implemented in the public repo: no longer. The runtime GPU/CPU backend probe (`backend.py`), the cuML UMAP path (`embedding_reduce.py`) and the UMAP rebuild route were deleted in 0.8.0 (plan 23 card A1-1: nothing called the route and the clustering path never read its reducer); the cuML kNN graph for AHC and the per-cluster refine were never in the code. The text below is the research record of what was measured. The compose overlay and make targets of section 6 were removed in 0.8.0 too. Note that the default clustering method is IVF k-means (see [clustering_methods.md](clustering_methods.md)), and UMAP is no longer a clustering pre-processor by default, so this document matters for the UMAP-based paths and for contributors reusing the GPU backend probe.
 
 ## 1. Goal
 
@@ -60,18 +60,12 @@ VRAM budget on 90k x 1024:
 - The job result carries per-stage durations, and the dashboard shows a backend chip (`gpu` or `cpu` with library versions).
 - The per-cluster refine endpoint runs sklearn AHC inside `asyncio.to_thread` so a large refine cannot block the API event loop.
 
-## 6. Deployment
+## 6. Deployment (removed in 0.8.0)
 
-`deploy/compose/docker-compose.gpu-clustering.yml` gives only the auto-label worker (`curation-auto-label-worker`) GPU access: `runtime: nvidia` and one device, selected by `OP_CLUSTER_GPU_DEVICE` (host GPU index, default `0`; see `nvidia-smi -L`).
-
-```bash
-make cluster-gpu   # recreate the worker with the overlay
-make cluster-cpu   # recreate the worker without it
-```
-
-Both targets recreate only the worker, so an in-flight recluster is interrupted. Docker cannot detach a device from a running container, so there is no "strip GPU access without restarting" target; recreate with `make cluster-cpu`. Because detection is per call, no other switch is needed.
-
-The stock image does not include `cuml` / `cupy` (roughly 1.5 GB). Set `OP_API_IMAGE` to an image that has `cuml-cu13` and the matching `cupy` wheel, or the GPU is passed through and the probe still reports `cpu`. Splitting a worker-only image is an option if the size becomes painful.
+A compose overlay gave only the auto-label worker (`curation-auto-label-worker`) GPU access (`runtime: nvidia`, one
+device), with a make target each way that recreated that worker alone, so an in-flight recluster was interrupted.
+It was removed because no clustering code used a GPU. The stock image never included `cuml` / `cupy`
+(roughly 1.5 GB).
 
 The auto-label status reports `stage_durations` (seconds per stage). Peak VRAM is reported nowhere.
 

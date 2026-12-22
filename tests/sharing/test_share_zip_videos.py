@@ -191,6 +191,10 @@ async def test_the_zip_walks_a_link_under_the_rule_that_serves_videos(
     assert seen == [('shown',)]  # not the photo-only rule
 
 
+async def _stored_in_full(*_a: Any) -> str:
+    return 'store'
+
+
 @pytest.mark.asyncio
 async def test_the_withdrawal_check_reads_the_same_rule(monkeypatch: pytest.MonkeyPatch) -> None:
     seen: list[Any] = []
@@ -200,7 +204,11 @@ async def test_the_withdrawal_check_reads_the_same_rule(monkeypatch: pytest.Monk
         return len(set(keys))
 
     monkeypatch.setattr(share_zip.repo, 'still_shared', still)
-    row = fake_as(JobRow, SimpleNamespace(result={'photo_keys': [1, 2, 4]}))
+    monkeypatch.setattr(share_zip.settings_repo, 'location_policy_in', _stored_in_full)
+    row = fake_as(
+        JobRow,
+        SimpleNamespace(params={'location': 'drop'}, result={'photo_keys': [1, 2, 4]}),
+    )
     scope = fake_as(ShareScope, SimpleNamespace(project_id=PROJECT, rule=RULE))
     await share_zip._refuse_if_stale(SESSION, scope, row)
     assert seen == [('shown',)]
@@ -278,7 +286,7 @@ async def test_a_finished_zip_says_how_many_videos_it_left_out(
         kind='share_zip',
         scope=str(LINK_ID),
         status='completed_with_errors',
-        params={'n_photos': 3},
+        params={'n_photos': 3, 'location': 'drop'},
         progress={},
         result={
             'key': f'store/projects/{PROJECT_KEY}/derived/exports/library_zip/77.zip',
@@ -297,6 +305,7 @@ async def test_a_finished_zip_says_how_many_videos_it_left_out(
 
     monkeypatch.setattr(share_zip.views, 'share_read', share_read)
     monkeypatch.setattr(share_zip.repo, 'still_shared', still)
+    monkeypatch.setattr(share_zip.settings_repo, 'location_policy_in', _stored_in_full)
     monkeypatch.setattr(share_zip, '_file_present', lambda _key: True)
     scope = fake_as(ShareScope, SimpleNamespace(project_id=PROJECT, rule=RULE, allow_download=True))
     status = await share_zip.read_zip(scope, LINK_ID, str(row.id))

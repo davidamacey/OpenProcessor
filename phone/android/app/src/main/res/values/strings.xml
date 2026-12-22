@@ -18,15 +18,15 @@
     <string name="picture_unreadable">This picture could not be read.</string>
     <string name="photo_fallback_description">Photo</string>
     <string name="tile_open">Open photo</string>
-    <string name="favourite_badge">Favourite</string>
+    <string name="favourite_badge">Favorite</string>
     <string name="video_badge">Video</string>
 
     <string name="timeline_undated">Undated</string>
     <string name="timeline_empty_title">No photos in this library yet</string>
     <string name="timeline_empty_help">Back up this phone\'s photos, or add photos on your server, then check again.</string>
 
-    <string name="favourites_title">Favourites</string>
-    <string name="favourites_empty_title">No favourites yet</string>
+    <string name="favourites_title">Favorites</string>
+    <string name="favourites_empty_title">No favorites yet</string>
     <string name="favourites_empty_help">Open a photo and tap the heart to keep it here.</string>
 
     <string name="albums_empty_title">No albums yet</string>
@@ -42,8 +42,8 @@
     <string name="album_empty_help">Photos added to this album on your server appear here.</string>
 
     <string name="viewer_close">Close the viewer</string>
-    <string name="viewer_favourite_add">Add to favourites</string>
-    <string name="viewer_favourite_remove">Remove from favourites</string>
+    <string name="viewer_favourite_add">Add to favorites</string>
+    <string name="viewer_favourite_remove">Remove from favorites</string>
     <string name="viewer_info">Photo info</string>
     <string name="viewer_show_original">Show original</string>
     <string name="viewer_show_original_size">Show original (%1$s)</string>
@@ -89,7 +89,7 @@
     <string name="error_pairing_expired">The code ran out before this phone was approved. Show a new code on your computer and scan it.</string>
     <string name="error_no_sign_in">This server does not offer sign-in yet.</string>
     <string name="error_server_failed">The server failed (%1$d). Try again.</string>
-    <string name="cancelled">Cancelled.</string>
+    <string name="cancelled">Canceled.</string>
     <string name="error_photo_gone">This photo is no longer in your library.</string>
 
     <string name="connect_title">Connect</string>
@@ -127,6 +127,7 @@
     <string name="library_none">You do not own a library on this server yet.</string>
     <string name="library_none_help">Create a library on the server\'s web page, then check again.</string>
     <string name="library_check_again">Check again</string>
+    <string name="library_signing_out">Signing out</string>
     <string name="sign_out">Sign out</string>
 
     <string name="register_title">This phone</string>
@@ -142,6 +143,7 @@
     <string name="settings_cache">Picture cache</string>
     <string name="settings_cache_value">%1$d GB</string>
     <string name="settings_free_up">Free up space after</string>
+    <string name="settings_free_up_never">Never</string>
     <plurals name="settings_free_up_value">
         <item quantity="one">%1$d day</item>
         <item quantity="other">%1$d days</item>
@@ -160,6 +162,7 @@
     <string name="sign_out_message">This phone is removed from the library\'s Phones page. Photos on this phone and in the library stay.</string>
     <string name="sign_out_failed_title">Could not sign out</string>
     <string name="sign_out_anyway">Sign out anyway</string>
+    <string name="sign_out_anyway_key">If you sign out anyway, this phone\'s key stays active. You can remove it on your Account page under API keys.</string>
     <string name="stay_signed_in">Stay signed in</string>
 
     <string name="backup_channel_name">Backup</string>
@@ -227,11 +230,25 @@
         <item quantity="other">%1$d folders</item>
     </plurals>
     <string name="backup_folders_title">Folders to back up</string>
-    <string name="backup_folders_help">Choose none to back up every folder.</string>
+    <string name="backup_folders_help">Choose none to back up every folder. Nothing is sent until you start the backup.</string>
     <string name="backup_folders_count">%1$d</string>
     <string name="backup_folders_none">No photos or videos found.</string>
     <string name="backup_folders_done">Done</string>
     <string name="backup_folders_clear">Back up every folder</string>
+    <string name="backup_folders_review">Review and start</string>
+    <string name="backup_review_title">Back up this choice?</string>
+    <plurals name="backup_review_items">
+        <item quantity="one">%1$d item</item>
+        <item quantity="other">%1$d items</item>
+    </plurals>
+    <string name="backup_review_summary">%1$s · %2$s</string>
+    <string name="backup_review_size_about">about %1$s</string>
+    <string name="backup_review_size_at_least">at least %1$s, size unknown for some</string>
+    <string name="backup_review_size_unknown">size unknown</string>
+    <string name="backup_review_nothing">Nothing to back up in this choice</string>
+    <string name="backup_review_wifi">Photos and videos already on your server are skipped. They are sent over Wi-Fi only.</string>
+    <string name="backup_review_networks">Photos and videos already on your server are skipped. They are sent over the networks you allowed.</string>
+    <string name="backup_review_start">Start backup</string>
 
     <string name="backup_failed_title">Did not back up</string>
     <string name="backup_failed_more">And more. Shown: the first %1$d.</string>
@@ -255,6 +272,8 @@
     <string name="space_link">Free up space</string>
     <string name="space_link_deleting">Deleting</string>
     <string name="space_title">Free up space</string>
+    <string name="space_off_title">Freeing up space is off</string>
+    <string name="space_off_body">\"Free up space after\" is set to Never. Choose a number of days in Settings to use it.</string>
     <string name="space_checking">Asking your server which photos it holds</string>
     <plurals name="space_checked">
         <item quantity="one">Checked %1$d photo with your server</item>

@@ -48,7 +48,7 @@ def test_the_detector_never_gates_readiness(bash) -> None:
     for tiers in ('core', 'core curation'):
         required = bash(_source(f'model_setup_required_models "{tiers}"')).stdout.strip().split(',')
         assert MODEL not in required, tiers
-        assert 'yolov11_small_trt_end2end' in required
+        assert 'yolo26_small_trt' in required
 
 
 def test_the_group_installs_its_one_model(bash) -> None:
@@ -64,14 +64,7 @@ def test_the_group_converts_a_detector_the_user_supplies() -> None:
     assert recipe.supplied == ('plate_detector.pt', 'plate_detector.onnx')
 
 
-def test_the_standard_footprint_loads_the_detector_at_start_and_the_home_ones_on_demand(
-    bash,
-) -> None:
+def test_the_plate_detector_is_never_in_the_start_list_and_loads_on_first_use() -> None:
     from compose._helpers import default_model_preload
 
-    assert MODEL in default_model_preload()
-    for footprint, free in (('tiny', 4), ('small', 8), ('small', 12)):
-        listed = bash(
-            f'source scripts/lib/footprint.sh; footprint_preload {footprint} {free}'
-        ).stdout.strip()
-        assert MODEL not in listed.split(','), footprint
+    assert MODEL not in default_model_preload()

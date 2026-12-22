@@ -53,8 +53,13 @@ class ExportTaskStatus(BaseModel):
     error: str | None = None
     error_code: str | None = Field(
         default=None,
-        description='Stable code of a refused or failed export (`model_refused`, `family_not_served`, '
-        '`class_names_invalid`, ...): what a client acts on; `error` is the words',
+        description='Stable code of a refused or failed export (`model_refused`, `task_not_served`, '
+        '`family_not_served`, `class_names_invalid`, `gpu_busy`, ...): what a client acts on; '
+        '`error` is the words',
+    )
+    task: str | None = Field(
+        default=None,
+        description="The task read from the model's head (`detect`); null until the conversion finished",
     )
     num_classes: int | None = None
     class_names: list[str] | None = None
@@ -117,7 +122,7 @@ class ModelListResponse(BaseModel):
         default_factory=lambda: [
             'Model names ending with _trt_end2end or _trt serve the same fused output0 [300, 6]',
             'Use model_name parameter to specify which model to use',
-            'Default model is yolov11_small_trt_end2end if not specified',
+            'Default model is yolo26_small_trt if not specified',
             'Uploaded models appear here after successful export',
         ],
         description='Important notes about model usage',

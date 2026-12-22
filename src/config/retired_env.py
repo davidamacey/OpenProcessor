@@ -42,6 +42,9 @@ _DETECTOR_OUTPUT_REMOVED = (
     f'{_REMOVED} every detector answers fused rows; the suppression is set per model on the '
     'model routes'
 )
+_ON_DEMAND_REMOVED = (
+    f'{_REMOVED} every model the start list leaves out loads on first use; delete the line'
+)
 REGION_DETECTION_PREFIX: Final = 'OP_REGION_DETECTION_'
 REGION_PROFILE_WHERE: Final = (
     'the Region profiles screen, where the upgrade made your profile a document'
@@ -55,9 +58,11 @@ RETIRED_ENV: dict[str, str] = {
     'OP_FRAME_ENGINE_SWITCH_INTERVAL_MS': (
         f'{_REMOVED} the engine is native and has no interpreter lock to tune'
     ),
+    # There is no on-demand switch: the engine loads the start list and every other model on first use.
+    'OP_MODEL_ON_DEMAND': _ON_DEMAND_REMOVED,
+    'OP_TRITON_ON_DEMAND': _ON_DEMAND_REMOVED,
     # The native frame engine serves the models: Triton, its image, its ports and its settings are gone.
     'OP_TRITON_PRELOAD': 'OP_MODEL_PRELOAD',
-    'OP_TRITON_ON_DEMAND': 'OP_MODEL_ON_DEMAND',
     'OP_TRITON_IDLE_UNLOAD_S': 'OP_MODEL_IDLE_UNLOAD_S',
     'OP_TRITON_MODEL_REPO': 'OP_MODEL_REPO',
     'TRITON_GPU_ID': 'FRAME_ENGINE_GPU_ID',
@@ -105,6 +110,7 @@ RETIRED_ENV: dict[str, str] = {
     ),
     # Settings that nothing read, or that only relabelled a number on screen: the one place that decides
     # each is code (the per-service GPU ids; the encoders' vector widths).
+    'OP_CLUSTER_GPU_DEVICE': f'{_REMOVED} clustering runs on the CPU; the GPU clustering overlay is gone',
     'GPU_ID': f'{_REMOVED} nothing read it; the per-service GPU ids (FRAME_ENGINE_GPU_ID and the others) place each service',
     **dict.fromkeys(
         ('OP_EMBEDDING_DIM', 'OP_ENCODER_EMBEDDING_DIM'),
@@ -117,6 +123,12 @@ RETIRED_ENV: dict[str, str] = {
         f'{_REMOVED} the curation routes are always under /curation',
     ),
     'OP_API_TAG': f'{_REMOVED} the OpenAPI tag of the curation routes is always Curation',
+    # 0.7.0's Rust database client and job runner are not shipped; Celery runs every job on the Python client.
+    **dict.fromkeys(
+        ('OP_DB_SSLROOTCERT', 'OP_JOB_DRAIN_S', 'OP_JOB_MAX_RUNNING', 'OP_JOB_POLL_INTERVAL_S'),
+        f'{_REMOVED} the Rust database client and job runner are not part of this release; Celery runs '
+        'every job',
+    ),
     # No TensorRT engine is built: a model is converted natively into verified weights.
     **dict.fromkeys(
         ('OP_TRT_BUILD_TARGET', 'OP_TRT_WORKSPACE_GB'),

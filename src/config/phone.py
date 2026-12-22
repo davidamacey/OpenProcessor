@@ -8,7 +8,7 @@ holds the same values (it calls those readers).
 
 ``OP_PHONE_UPLOAD_MAX_BYTES`` defaults to 4 GiB so a long phone video backs up (tus resumes it chunk by
 chunk; the person's storage quota still bounds the total); a larger file is refused at creation. ``OP_PHONE_UPLOAD_EXPIRE_H``
-is how long an unfinished upload may sit before the daily sweep removes it. ``OP_PHONE_UPLOAD_ROOT`` is
+is how long an unfinished upload may sit before the hourly sweep removes it. ``OP_PHONE_UPLOAD_ROOT`` is
 the folder tusd writes to and the Rust front's ``adopt_upload`` reads from; it is on the same volume as
 the landing folder, so the move is a rename.
 

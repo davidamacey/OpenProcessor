@@ -48,7 +48,7 @@ from src.domain import job_perf, job_states as js, job_timing
 from src.domain.embedding_spaces import EmbeddingSpaceError
 from src.domain.job_failure import JobFailedError
 from src.tasks.runtime import hooks, job_keys, job_metrics
-from src.tasks.runtime.context import JobContext, JobResult, Paused, Yield
+from src.tasks.runtime.context import TIME_LIMIT_CANCEL, JobContext, JobResult, Paused, Yield
 from src.tasks.runtime.event_wakeup import wake
 from src.tasks.runtime.heartbeat import JobHeartbeat
 from src.tasks.runtime.job_error import failure_message
@@ -370,7 +370,7 @@ async def _main(
     def soft_limit() -> None:
         nonlocal timed_out
         timed_out = True
-        task.cancel()
+        task.cancel(TIME_LIMIT_CANCEL)
 
     timer = loop.call_later(
         kind.soft_limit_s - min(SOFT_LIMIT_LEAD_S, kind.soft_limit_s * 0.1), soft_limit
@@ -497,7 +497,10 @@ def _write_returned(
     if isinstance(value, Paused) or (isinstance(value, Yield) and beat.pause_requested.is_set()):
         if kind.pausable:
             reason = value.reason if isinstance(value, Paused) else None
-            return repo.pause_running(session, job.id, token, reason), False
+            moved = repo.pause_running(session, job.id, token, reason)
+            if moved is None and reason is None:  # taken back after the handler saw it: run again
+                return repo.queue_yield(session, job.id, token), True
+            return moved, False
         return _fail(session, job, 'job_not_pausable', f'{kind.name} cannot pause', 'failed'), False
     if isinstance(value, Yield):
         if kind.slice_s is None:

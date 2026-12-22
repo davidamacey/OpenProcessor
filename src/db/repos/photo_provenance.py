@@ -16,10 +16,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import Select, delete, select
+from sqlalchemy import Select, delete, exists, or_, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
-from src.db.models.photos import PhotoProvenance
+from src.db.models.photos import Photo, PhotoProvenance
 from src.db.params import chunked_rows
 from src.db.repos.upserts import any_of
 from src.db.rowcount import rows_affected
@@ -92,6 +92,34 @@ async def insert_provenance(
     return stored
 
 
+async def photos_only_of_origins(
+    session: AsyncSession,
+    project_id: uuid.UUID,
+    photo_keys: Sequence[int],
+    run_tag: str,
+    origin_image_ids: Sequence[uuid.UUID],
+) -> list[int]:
+    """The photos among ``photo_keys`` that ingest run ``run_tag`` wrote and that no provenance row
+    names anything but ``origin_image_ids`` (``pk_photos``, the provenance rows by photo)."""
+    another = exists().where(
+        PhotoProvenance.project_id == project_id,
+        PhotoProvenance.photo_key == Photo.photo_key,
+        or_(
+            PhotoProvenance.origin_image_id.is_(None),
+            ~any_of(PhotoProvenance.origin_image_id, list(origin_image_ids)),
+        ),
+    )
+    found = await session.execute(
+        select(Photo.photo_key).where(
+            Photo.project_id == project_id,
+            any_of(Photo.photo_key, list(photo_keys)),
+            Photo.ingest_run_tag == run_tag,
+            ~another,
+        )
+    )
+    return [r.photo_key for r in found]
+
+
 def import_provenance_statement(
     project_id: uuid.UUID, import_id: uuid.UUID, after_provenance_key: int, limit: int = PAGE
 ) -> Select[*tuple[Any, ...]]:
@@ -127,6 +155,7 @@ def provenance_of_photos_statement(
             PhotoProvenance.photo_key,
             PhotoProvenance.kind,
             PhotoProvenance.import_id,
+            PhotoProvenance.combine_job_id,
             PhotoProvenance.origin_project_slug,
             PhotoProvenance.origin_image_id,
             PhotoProvenance.dataset_split,
@@ -162,16 +191,17 @@ def item_wire_provenance_statement(photo_keys: Sequence[int]) -> Select[*tuple[A
 
 async def combined_origins(
     session: AsyncSession, project_id: uuid.UUID, photo_keys: Sequence[int]
-) -> set[tuple[int, str, str]]:
-    """The ``(photo_key, origin slug, origin image id)`` of every combine row of the photos: what
-    tells a replayed source's photo from a duplicate of another source's (the copy's check)."""
+) -> dict[tuple[int, str, str], uuid.UUID | None]:
+    """The job that wrote each combine row of the photos, by ``(photo_key, origin slug, origin image
+    id)``: what tells a photo this job already copied from one another job copied, and both from a
+    duplicate of another source's (the copy's check)."""
     if not photo_keys:
-        return set()
+        return {}
     rows = await session.execute(
         provenance_of_photos_statement(project_id, photo_keys, kinds=('combine',))
     )
     return {
-        (r.photo_key, r.origin_project_slug, to_wire(r.origin_image_id))
+        (r.photo_key, r.origin_project_slug, to_wire(r.origin_image_id)): r.combine_job_id
         for r in rows
         if r.origin_project_slug is not None and r.origin_image_id is not None
     }

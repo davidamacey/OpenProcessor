@@ -3,8 +3,9 @@
 Writers mark members stale (``enqueue_pending``); the rescore tick turns pending rows into an
 incremental ``near_dup_rescore`` job per project and level, so grouping is never done at request
 time. A level that was never built has nothing to rescore and is left to its first full build.
-The weekly tick starts a full ``near_dup_score`` of the image level (the item level follows it) to
-bound the drift an incremental path accumulates. Both start jobs of an exclusive group, so a level
+The weekly build is a full ``near_dup_score`` of the image level (the item level follows it) to
+bound the drift an incremental path accumulates; a library without a build of this ISO week is asked for
+one each day, so a failed or cancelled build is retried the next day. Both start jobs of an exclusive group, so a level
 with a job in flight answers ``job_busy`` and is skipped until the next tick; the idempotency key
 carries the time slot, so a message delivered twice starts one job.
 """
@@ -84,13 +85,24 @@ async def rescore_tick(*, now: float | None = None) -> TickReport:
     return await for_each_project(NEAR_DUP_RESCORE, one, task='op.periodic.near_dup_rescore')
 
 
+async def _image_run_started(project: TickProject) -> dt.datetime | None:
+    """When the current image-level run began; ``None`` when the level was never built."""
+    async with async_session_factory()() as session, project_tx(session, project.id):
+        run = await repo.current_run(session, project.id, 'image')
+    return None if run is None else run.started_at
+
+
 async def full_build_tick(*, today: dt.date | None = None) -> TickReport:
-    year, week, _ = (today or dt.datetime.now(dt.UTC).date()).isocalendar()
+    day = today or dt.datetime.now(dt.UTC).date()
+    week_start = day - dt.timedelta(days=day.weekday())
 
     async def one(project: TickProject) -> None:
-        if not await _built_levels(project, ('image',)) or not await _has_profile(project):
+        started = await _image_run_started(project)
+        if started is None or started.astimezone(dt.UTC).date() >= week_start:
             return
-        key = f'near_dup_full_build:{project.id}:{year}-W{week:02d}'
+        if not await _has_profile(project):
+            return
+        key = f'near_dup_full_build:{project.id}:{day.isoformat()}'
         await start_job_or_busy(project.id, 'near_dup_score', key, params={'level': 'image'})
 
     return await for_each_project(NEAR_DUP_RESCORE, one, task='op.periodic.near_dup_full_build')

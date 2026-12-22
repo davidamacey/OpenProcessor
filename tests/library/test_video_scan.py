@@ -20,6 +20,7 @@ import psycopg
 import pytest
 
 from src.clients.photo_path_errors import PhotoPathError
+from src.db.repos import settings as settings_repo
 from src.db.repos.library_videos import KnownVideo
 from src.domain.capture_metadata import CaptureLocation, CaptureMetadata
 from src.domain.content_ref import ContentRef
@@ -234,7 +235,12 @@ async def test_the_scan_counts_what_registration_answered_and_refreshes_a_known_
 
     monkeypatch.setattr(scan, 'register_videos', register)
     monkeypatch.setattr(scan, 'upsert_videos', upsert)
+
+    async def policy(*_a: Any) -> str:
+        return 'store'
+
     monkeypatch.setattr(scan, 'store_files', store_files)
+    monkeypatch.setattr(scan.settings_repo, 'location_policy_for_write', policy)
     counts = scan.ScanCounts()
     keys = ['source/a.mp4', 'source/b.mp4', 'source/c.mp4', 'source/d.mp4']
     fresh = [
@@ -245,9 +251,7 @@ async def test_the_scan_counts_what_registration_answered_and_refreshes_a_known_
     known = KnownVideo(9, 77, 4096, datetime.now(UTC), TRACKS_READER_VERSION)
 
     session: Any = None  # the writers are replaced, nothing reads it
-    await scan._store_videos(
-        session, uuid.uuid4(), 7, 'store', 'media_scan', [(old, known)], fresh, counts
-    )
+    await scan._store_videos(session, uuid.uuid4(), 7, 'media_scan', [(old, known)], fresh, counts)
 
     assert (counts.videos, counts.duplicates, counts.unreadable, counts.failed) == (2, 1, 1, 1)
     assert sent['source'] == 'media_scan'
@@ -300,8 +304,16 @@ def _entry(tmp_path: Path, name: str, size: int = 4096) -> MediaEntry:
 async def _scan(
     ctx: _Ctx, client: _Client, project: uuid.UUID, policy: str, entries: list[MediaEntry]
 ) -> Any:
+    async with ctx.session() as session:
+        row = await settings_repo.get_settings(session, project)
+        await settings_repo.put_settings(
+            session,
+            project,
+            expected_revision=0 if row is None else row.revision,
+            changes={'location_policy': policy},
+        )
     return await scan.scan_chunk(
-        cast('Any', ctx), cast('Any', client), project, 7, policy, 'media_scan', entries
+        cast('Any', ctx), cast('Any', client), project, 7, 'media_scan', entries
     )
 
 

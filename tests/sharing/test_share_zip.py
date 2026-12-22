@@ -390,7 +390,7 @@ def _job(**changes: Any) -> Any:
         'kind': 'share_zip',
         'scope': str(LINK_ID),
         'status': 'completed',
-        'params': {'n_photos': 3},
+        'params': {'n_photos': 3, 'location': 'strip'},
         'progress': {},
         'result': {
             'key': f'store/projects/{PROJECT_KEY}/derived/exports/library_zip/77.zip',
@@ -409,6 +409,7 @@ class _Reads:
         self.still = 3
         self.present = True
         self.asked: list[Any] = []
+        self.policy = 'store'
 
 
 @pytest.fixture
@@ -427,7 +428,11 @@ def reads(monkeypatch: pytest.MonkeyPatch) -> _Reads:
         r.asked.append(sorted(keys))
         return r.still
 
+    async def policy(_s: Any, _project: Any) -> str:
+        return r.policy
+
     monkeypatch.setattr(share_zip.views, 'share_read', share_read)
+    monkeypatch.setattr(share_zip.settings_repo, 'location_policy_in', policy)
     monkeypatch.setattr(share_zip.repo, 'still_shared', still_shared)
     monkeypatch.setattr(share_zip.jobs_repo, 'get', lambda _sync, _id, _project: r.job)
     monkeypatch.setattr(share_zip, '_file_present', lambda _key: r.present)
@@ -478,6 +483,42 @@ async def test_a_zip_whose_photo_is_no_longer_shared_is_withdrawn_with_410(reads
             await call(_scope(), LINK_ID, str(reads.job.id))
         assert stale.value.status_code == 410
         assert stale.value.detail['error'] == 'share_zip_stale'
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ('choice', 'policy'), [('keep', 'store_coarse'), ('keep', 'drop'), ('coarse', 'drop')]
+)
+@pytest.mark.parametrize('status', ['completed', 'running'])
+async def test_a_zip_built_with_more_location_than_the_policy_now_allows_is_withdrawn_with_410(
+    reads: _Reads, choice: str, policy: str, status: str
+) -> None:
+    """Built before the policy was tightened, or still being built across the change: it may hold exact
+    positions."""
+    reads.policy = policy
+    params = {'n_photos': 3, 'location': choice}
+    if status == 'running':
+        reads.job = _job(params=params, status='running', result=None, finished_at=None)
+    else:
+        reads.job = _job(params=params)
+    for call in (share_zip.read_zip, share_zip.zip_file):
+        with pytest.raises(RequestRejectedError) as gone:
+            await call(_scope(), LINK_ID, str(reads.job.id))
+        assert gone.value.status_code == 410
+        assert gone.value.detail['error'] == 'share_zip_stale'
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ('choice', 'policy'),
+    [('keep', 'store'), ('coarse', 'store_coarse'), ('drop', 'drop'), ('strip', 'drop')],
+)
+async def test_a_zip_within_the_policy_is_still_served(
+    reads: _Reads, choice: str, policy: str
+) -> None:
+    reads.policy = policy
+    reads.job = _job(params={'n_photos': 3, 'location': choice})
+    assert (await share_zip.zip_file(_scope(), LINK_ID, str(reads.job.id))).key.endswith('/77.zip')
 
 
 @pytest.mark.asyncio

@@ -13,7 +13,7 @@ import re
 from typing import TYPE_CHECKING
 
 import pytest
-from installer_harness import REPO_ROOT
+from installer_harness import REPO_ROOT, run_bash
 
 
 if TYPE_CHECKING:
@@ -57,9 +57,10 @@ def test_the_shipped_config_runs_one_instance(model: str) -> None:
 
 @pytest.mark.parametrize('model', PROFILE_SIZED)
 def test_the_detector_and_the_image_encoder_keep_their_own_count(model: str) -> None:
-    """The detector runs two instances and the MobileCLIP image encoder one; the review changed neither."""
+    """The previous default detector and the MobileCLIP image encoder run one instance each: the engine holds
+    every instance of the start list on the card, and a detector outside it loads on first use."""
     text = (REPO_ROOT / 'models' / model / 'config.pbtxt').read_text()
-    assert _counts(text) == [{'yolov11_small_trt_end2end': 2}.get(model, 1)]
+    assert _counts(text) == [1]
 
 
 def _model_dir(tmp_path: Path, model: str, count: int) -> Path:
@@ -108,3 +109,21 @@ def test_a_model_without_a_cap_still_follows_the_profile(
     )
     assert result.returncode == 0, result.stderr
     assert _counts(cfg.read_text()) == [expected]
+
+
+@pytest.mark.parametrize(
+    'writer', ['update_config_profile_settings', 'update_config_instance_settings']
+)
+def test_a_rewritten_model_config_keeps_its_mode(tmp_path: Path, writer: str) -> None:
+    """The frame engine runs as another user: a config rewritten to 0600 (a bare `mktemp`) is one it cannot read."""
+    cfg = tmp_path / 'config.pbtxt'
+    cfg.write_text('max_batch_size: 1\ninstance_group [\n  { count: 1 gpus: [ 0 ] }\n]\n')
+    cfg.chmod(0o644)
+    done = run_bash(
+        f'set -euo pipefail; source scripts/lib/config.sh; load_profile small; '
+        f'{writer} "{cfg}" small 1'
+    )
+    assert done.returncode == 0, done.stderr
+    assert cfg.stat().st_mode & 0o777 == 0o644
+    assert 'gpus: [ 1 ]' in cfg.read_text()
+    assert list(tmp_path.iterdir()) == [cfg]

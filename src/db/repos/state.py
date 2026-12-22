@@ -41,12 +41,13 @@ from src.db.models.clustering import ClusterActivation, ClusterMembership
 from src.db.models.item_state import BoxStateRow, ItemStateRow
 from src.db.models.near_dup import NearDupMember, NearDupRun
 from src.db.models.photos import Photo, PhotoCapture
-from src.db.repos import text_search
+from src.db.repos import settings as settings_repo, text_search
 from src.db.repos.gallery_state import delete_photo_memberships
 from src.db.repos.photo_locks import lock_photos
 from src.db.repos.photo_state import delete_photo_states, is_library, store_photo_states
 from src.db.repos.upserts import any_of, fill_template, upsert_returning
 from src.domain import tallies
+from src.domain.location_policy import capture_row_within
 from src.domain.wire_ids import to_uuid
 
 
@@ -596,6 +597,11 @@ async def store_states(
         # the photo lock before the capture rows: photo_state's writer folds under it, and an erasure
         # holds the photos before it deletes their captures, so the order is the same for both
         await lock_photos(session, sorted({r['photo_key'] for r in capture}))
+    if capture:
+        # the writer's own read of the policy may be from before a change: the stored row follows the
+        # policy of this transaction, held until it commits
+        policy = await settings_repo.location_policy_for_write(session, project_id)
+        capture = [capture_row_within(r, policy) for r in capture]
     captures = await _store_capture(session, project_id, capture) if capture else []
     gone: list[tallies.PhotoGone] = []
     if delete_photos:

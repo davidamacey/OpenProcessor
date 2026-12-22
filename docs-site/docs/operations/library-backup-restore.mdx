@@ -66,9 +66,53 @@ You can:
 
 The whole install shows the **maintenance screen**: it follows the restore step by step, reads are
 served (read-only) and every change is refused with a short "please wait". The restored library is
-built beside the live one and switched in at the end; any failure removes the copy and leaves the app
-as it was. Afterwards the previous library is kept: **undo** the restore, or **discard** the old library
-to free the space. The app never removes it by itself.
+built beside the live one and switched in at the end; a failure before the switch removes the copy and
+leaves the app as it was. Afterwards the previous library is kept: **undo** the restore, or **discard**
+the old library to free the space. The app never removes it by itself. Undo works while the backup place is
+away.
+
+If the server loses power or the backup worker is killed while the copy is being built, the app ends the
+maintenance by itself a few minutes after the worker is back, drops the half-made copy and changes
+nothing. A kill during the switch is carried on from the step it had reached.
+
+## What a restore brings back
+
+A restore puts the library back as it was at the restore point, so **photos you erased since then come
+back**. They come back in the Trash, hidden and archived, so no share shows them, and the finished restore says
+how many. To keep one, restore it from the Trash, then unhide it and unarchive it. The Trash erases a photo 30
+days after it went in (one that was already in the Trash at the restore point keeps that date), so do this soon
+after the restore. To erase them all again at once, empty the Trash. Uploaded originals come back from the backup when the place copies them. When some cannot be
+put back, the finished restore says how many and names the first few, and the library health report
+lists them.
+
+A restore, and its undo, **never gives back access or shows more in a share than just before it**. On an
+install that has been used, these stay as they are now: accounts, passwords, passkeys, keys, people and
+sign-in rules. A share, link, group membership, folder grant or comment that was ended or removed stays
+ended. A photo you hid, archived, locked, moved to the trash or took out of a shared album stays that way, a
+photo you moved stays where you put it (its place name returns once places are worked out again), and
+keep-out rules, the releases you undid and the location and privacy settings keep their current values. Phones and other devices whose
+key the current library does not hold must sign in again. A restore onto a new install brings the backup's
+accounts and sharing with it.
+
+One limit: a keep-out rule about a class, a text, a date or a place reads the restored photos. A photo that such
+a rule covered only through something added after the restore point (a label, a text line, a corrected date) can
+show in a share again. Check your shares after a restore.
+
+One limit of the undo: a photo that was added after the restore point, added again inside the restored library
+and then deleted there for good comes back with the undo, because nothing records the deletion of an upload.
+Delete it again afterwards.
+
+A restore point taken before the upgrade to 0.8.0 holds none of the settings the upgrade moved from
+`.env` into the app. Restoring it keeps the values the upgrade imported: server settings (sign-in,
+email and the rest) and project features, unless someone saved them again since, and region profiles
+and prompt packs. When a project's features were saved again, the finished restore says so: check them in the
+project's settings. The original values stay in `.env.pre-0.8.0`.
+
+## Work that is running
+
+A restore, and its undo, first wait for running work to finish. Work that can pause is paused and runs
+again if the restore does not happen, or when you undo it. Nothing is canceled at this point: when some work does not stop in
+time, the restore is not done and says so.
 
 ## Limits
 
@@ -77,9 +121,14 @@ to free the space. The app never removes it by itself.
   shows where it stopped. Fix the cause and run the same command again. A restore refused before it changed anything
   (an unknown restore point id, `--fresh` over a library that holds photos) says "nothing was changed"; the library is
   as it was and `./openprocessor start` brings it back. Either way "stopped" means the apps; PostgreSQL and Valkey
-  keep running.
+  keep running. If the command itself was killed and the app then shows "Restoring your library" without end,
+  `./openprocessor backup maintenance resume` ends it. An offline restore that could not put back some originals
+  says so before `restore done`.
 - Originals on a bucket store are not copied by the backup (the bucket's own versioning protects them).
 - A backup made by a newer version cannot be restored by an older one.
+- A backup that failed is not offered as a restore point, also after a restore or on a new install. A backup that
+  failed in version 0.7.0 carries no such mark: after a restore or on a new install it can be listed as good.
+  Check the date against your failed backups before you restore one made with that version.
 - A restore is refused when another restore is running, a previous library is still kept, the backup
   queue is paused, or a connection pooler sits in front of the database.
 - Developer view: [Backup and restore, for developers](../developer-guide/library-backup-dev.mdx).

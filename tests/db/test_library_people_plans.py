@@ -56,11 +56,13 @@ def _psycopg(statement: Any) -> str:
     return re.sub(r'(?<!:):(\w+)', r'%(\1)s', str(statement))
 
 
-def _page(sort_name: str, after: list[Any] | None) -> str:
+def _page(sort_name: str, after: list[Any] | None, *, titled: bool = False) -> str:
     sort = reads.PEOPLE_SORTS[sort_name]
     clause = keyset_clause(sort, after)
     return _psycopg(
-        reads.people_page_statement(sort, include_hidden=False, named=None, keyset_sql=clause.sql)
+        reads.people_page_statement(
+            sort, include_hidden=False, named=None, keyset_sql=clause.sql, titled=titled
+        )
     )
 
 
@@ -74,6 +76,7 @@ CASES: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
     ('people by photos after', 'ix_entity_state_list', ('entity_state',), _page('photos', [5, 0])),
     ('people by name', 'ix_entity_state_list', ('entity_state',), _page('name', None)),
     ('people by change', 'ix_entity_state_list', ('entity_state',), _page('recent', None)),
+    ('people by photos searched', 'ix_entity_state_list', ('entity_state',), _page('photos', None, titled=True)),
     ('persons by wire id', 'uq_entities_entity_id', ('entities',), _psycopg(reads._PERSON_KEYS)),
     ('merge chains', 'pk_entity_state', ('entity_state',), _psycopg(reads._CHAIN_ENDS)),
     ('person cards', 'pk_entity_state', ('entity_state',), _psycopg(reads._PERSONS)),
@@ -177,6 +180,20 @@ STATUS_CASES: tuple[tuple[str, str, tuple[str, ...], str, dict[str, Any]], ...] 
         ('jobs',),
         _psycopg(reads._LAST_RUN),
         {'group_kind': 'library_people_group', 'assign_kind': 'library_people_assign'},
+    ),
+    (
+        'persons of the project and whether a person acted on each',
+        'ix_entity_state_list',
+        ('entity_state',),
+        _psycopg(person_faces._PERSONS),
+        {},
+    ),
+    (
+        'documents a person saved',
+        'ix_smart_albums_state|ix_print_documents_recent|uq_config_documents_project_id_kind_name',
+        (),
+        _psycopg(reads._SAVED_DOCUMENTS),
+        {},
     ),
     (
         'last full run mark and grouping digest',
@@ -285,6 +302,7 @@ def planner(pg):
                 'ks0': 5,
                 'ks1': 0,
                 'cap': 10_001,
+                'title_q': 'ada:*',
                 'mark': _recent_mark(conn, people.project),
             },
         )

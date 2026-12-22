@@ -5,7 +5,7 @@
 # `archive-db`; `images`); round.sh builds the items the selected tiers need, or all of them in a full run.
 # The one tier of this phase, video-engine-ctest, is a docker build whose output is its JUnit file.
 
-BUILD_ITEMS=(images test-images engines-0 engines-1 archive-cpu archive-gpu archive-native-bin archive-postgres-image partition)
+BUILD_ITEMS=(images scan test-images engines-0 engines-1 archive-cpu archive-gpu archive-native-bin archive-postgres-image partition)
 
 # nextest archive of one feature set (https://nexte.st/docs/features/archiving/): every test binary built once,
 # the tiers run from the file. Cargo runs in engine/, where rust-toolchain.toml pins the toolchain.
@@ -17,11 +17,115 @@ _archive() {
 }
 
 build_images() {
-    # The images of the release, built from the committed tree under the local namespace op-local and the round's tag suffix (never :latest), scanned by
-    # Trivy and audited against git, with the size budgets; `--allow-dirty` only skips the release-tag gate of the
-    # script, the round itself refuses a dirty tree (round.sh --require-clean).
-    stepn build-and-audit 14400 scripts/release/build_and_publish.sh --dry-run --allow-dirty \
-        --namespace op-local --local-tag-suffix "$ROUND_SUFFIX" --report-dir "$OUT/trivy"
+    # The images of the release, built from the committed tree under the local namespace op-local and the round's tag
+    # suffix (never :latest) and audited against git, with the size budgets; the vulnerability scan is its own item
+    # (build_scan). `--allow-dirty` only skips the release-tag gate of the script, the round itself refuses a dirty tree
+    # (round.sh --require-clean). OP_R3_OS_REFRESH pins the OS package upgrade so a warm build cache stays warm; the
+    # final build (ROUND_SCAN=always) takes today's date.
+    local pin
+    local -a refresh=()
+    pin=$(input_value OP_R3_OS_REFRESH)
+    [[ -n $pin && ${ROUND_SCAN:-} != always ]] && refresh=(--os-refresh "$pin")
+    stepn build-and-audit 14400 scripts/release/build_and_publish.sh --dry-run --allow-dirty --no-scan \
+        --namespace op-local --local-tag-suffix "$ROUND_SUFFIX" "${refresh[@]}"
+}
+
+# -- the vulnerability scan ------------------------------------------------------------------------------------
+# One Trivy scan per image (https://trivy.dev/latest/docs/target/container_image/: it reads the image's OS packages
+# and the language lock files in it). An image whose scan inputs did not change since its last passing scan is not
+# scanned again: OP_R3_SCAN_CACHE names the file, one `key <TAB> files-hash <TAB> packages-hash <TAB> date` line each.
+# ROUND_SCAN=always scans every image. A dry run runs no container, so it compares the files hash only.
+
+# The committed files that decide what an image holds: its Dockerfile (base images are pinned by digest there), the
+# requirements, lock and pin files it copies, the Trivy allowlist, and for the root Dockerfile the ffmpeg build.
+# Empty when the Dockerfile is not in the tree, which never matches a cache line.
+scan_static_hash() {
+    local key=$1 dockerfile context=.
+    dockerfile=$(image_key_field "$key" dockerfile)
+    [[ -f $ROOT/$dockerfile ]] || return 0
+    [[ $key == cropwright ]] && context=frontend
+    local -a sources=() words=()
+    local line word
+    while read -r line; do
+        [[ $line =~ ^(COPY|ADD)[[:space:]] && $line != *--from=* ]] || continue
+        read -ra words <<< "$line"
+        for word in "${words[@]:1:${#words[@]}-2}"; do
+            [[ $word == --* ]] || sources+=("$word")
+        done
+    done < <(sed -e ':a' -e '/\\$/{N;s/\\\n/ /;ba' -e '}' "$ROOT/$dockerfile")
+    local -a extra=("$dockerfile" scripts/release/trivy-allowlist.txt)
+    [[ $dockerfile == Dockerfile ]] && extra+=(scripts/release/build_ffmpeg_base.sh)
+    {
+        git -C "$ROOT" ls-files -s -- "${extra[@]}"
+        ((${#sources[@]} == 0)) || git -C "$ROOT/$context" ls-files -s -- "${sources[@]}" \
+            | rg '(requirements[^/]*\.txt|\.lock|package(-lock)?\.json|go\.(mod|sum)|\.pin|pins\.txt)$'
+        [[ $dockerfile != Dockerfile ]] || printf 'FFMPEG_BASE_IMAGE=%s\n' "${FFMPEG_BASE_IMAGE:-}"
+    } | sha256sum | cut -d' ' -f1
+}
+
+# The OS packages of the built image (dpkg, or apk on the Alpine frontend). Empty when they cannot be listed.
+scan_packages_hash() {
+    local listed
+    listed=$(docker run --rm --network none --entrypoint sh "$(round_image "$1")" \
+        -c 'if command -v dpkg-query > /dev/null; then dpkg-query -W; else apk info -v; fi' 2> /dev/null) || return 0
+    [[ -z $listed ]] || sort <<< "$listed" | sha256sum | cut -d' ' -f1
+}
+
+# The date of the passing scan that still covers KEY's inputs; nothing when the image has to be scanned.
+scan_unchanged_since() {
+    local key=$1 static=$2 packages=$3 cache=$4 name old_static old_packages date
+    [[ -n $static && -f $cache ]] || return 1
+    while IFS=$'\t' read -r name old_static old_packages date; do
+        [[ $name == "$key" && $old_static == "$static" ]] || continue
+        [[ $DRY == 1 || (-n $packages && $old_packages == "$packages") ]] || return 1
+        printf '%s' "$date"
+        return 0
+    done < "$cache"
+    return 1
+}
+
+scan_record() {
+    local key=$1 static=$2 packages=$3 cache=$4
+    [[ -n $cache && -n $static && -n $packages ]] || return 0
+    mkdir -p "$(dirname "$cache")"
+    {
+        [[ ! -f $cache ]] || awk -F'\t' -v key="$key" '$1 != key' "$cache"
+        printf '%s\t%s\t%s\t%s\n' "$key" "$static" "$packages" "$(date -u +%F)"
+    } > "$cache.tmp" && mv "$cache.tmp" "$cache"
+}
+
+# A kept --out has its scan marked done; ROUND_SCAN=always scans the images already built again.
+scan_reopen() {
+    [[ $DRY == 1 || ${ROUND_SCAN:-} != always ]] || rm -f "$OUT/.built/scan"
+}
+
+build_scan() {
+    local mode=${ROUND_SCAN:-changed} cache key static packages since failed=0
+    [[ $mode == changed || $mode == always ]] || die "ROUND_SCAN is '$mode': 'always', or unset" 2
+    cache=$(input_value OP_R3_SCAN_CACHE)
+    for key in $(image_keys build); do
+        static="" packages="" since=""
+        if [[ -n $cache ]]; then
+            static=$(scan_static_hash "$key")
+            [[ $DRY == 1 ]] || packages=$(scan_packages_hash "$key")
+        fi
+        if [[ $mode == changed ]] && since=$(scan_unchanged_since "$key" "$static" "$packages" "$cache"); then
+            local note="$key: scan skipped: inputs unchanged since $since"
+            if [[ $DRY == 1 ]]; then say "$note"; else say "$note" | tee -a "$OUT/$CUR_TIER.log"; fi
+            continue
+        fi
+        stepn "scan-$key" 3600 scripts/release/build_and_publish.sh --scan-only --only "$key" --allow-dirty \
+            --namespace op-local --local-tag-suffix "$ROUND_SUFFIX" --report-dir "$OUT/trivy"
+        [[ $DRY == 1 ]] && continue
+        if ((LAST_RC == 0)); then
+            scan_record "$key" "$static" "$packages" "$cache"
+        else
+            failed=1
+        fi
+    done
+    # The verdict judges tiers, not build items: without the images marker a failed scan leaves every tier that
+    # needs the images NOT RUN, so it cannot pass unseen.
+    ((failed == 0)) || rm -f "$OUT/.built/images"
 }
 
 # The test-only images the round runs beside the release images, under op-local and the round's tag: the fake VLM
@@ -44,18 +148,34 @@ build_test_images() {
 # only the engines that are not current for the card, so a repeat is cheap). The engine record has a schema
 # (plan 29: schema 2); an engine of an older schema fails the tests that read it as stale, so the round builds them
 # first, after the images it runs (the frame-engine image names the engines needed, the export image builds them).
-# Cards: 0 for the Rust device tests (gpu0), 1 for the real-engine stack and the export tier. A build that fails leaves no
+# Cards: DEVICE_CARD (2 by default) for the Rust device tests (gpu0), 1 for the real-engine stack and the export tier. A build that fails leaves no
 # marker `.built/engines-N`, and a tier that names `engines:N` is then NOT RUN (check_needs), never run on stale engines.
 # OP_TRT_TEST_CACHE holds pytorch_models/ and tensorrt_timing/ (default: the main checkout's cache/).
 ENGINE_BUILD_TIMEOUT_S=7200
 _build_engines() {
-    local card=$1 models cache
+    local card=$1 models view cache
     models=$(input_value OP_TRT_TEST_MODELS)
+    models=${models:-<OP_TRT_TEST_MODELS>}
     cache=$(input_value OP_TRT_TEST_CACHE)
+    # the card of the real-engine stack runs the engines of its profile's view of the repository
+    if [[ $card == "$_GPU_STACK_CARD" ]]; then
+        view=$(_card_models)
+        stepn "view-card-$card" 1800 scripts/test/profile_test_models.sh --from "$models" --to "$view" \
+            --profile "$_GPU_STACK_PROFILE"
+        models=$view
+    fi
     stepn "engines-card-$card" "$ENGINE_BUILD_TIMEOUT_S" scripts/test/build_test_engines.sh --card "$card" \
-        --tag "$ROUND_IMAGE_TAG" --models "${models:-<OP_TRT_TEST_MODELS>}" --cache "${cache:-$MAIN_ROOT/cache}"
+        --tag "$ROUND_IMAGE_TAG" --models "$models" --cache "${cache:-$MAIN_ROOT/cache}"
 }
-build_engines_0() { _build_engines 0; }
+# The item keeps the name of the default card. On the stack's own card it runs after engines-1 (round.sh) and builds
+# nothing of its own: one command builds a card's engines once.
+build_engines_0() {
+    if [[ $DEVICE_CARD == 1 ]] && grep -qx engines-1 <<< "$NODE_ITEMS"; then
+        [[ $DRY == 1 || -e $OUT/.built/engines-1 ]] || TIER_RC=1
+        return 0
+    fi
+    _build_engines "$DEVICE_CARD"
+}
 build_engines_1() { _build_engines 1; }
 
 # The image tier py-export runs in (build_test_images).
@@ -118,9 +238,9 @@ needed_items() {
     for tier in "${ONLY[@]}"; do
         while IFS= read -r need; do
             case "$need" in
-                images) printf '%s\n' images test-images ;;
-                engines:*) printf '%s\n' images "engines-${need#engines:}" ;;
-                archive:postgres-image) printf '%s\n' images archive-postgres-image ;;
+                images) printf '%s\n' images scan test-images ;;
+                engines:*) printf '%s\n' images scan "engines-${need#engines:}" ;;
+                archive:postgres-image) printf '%s\n' images scan archive-postgres-image ;;
                 archive:*) echo "archive-${need#archive:}" ;;
             esac
         done < <(tier_get "$tier" needs)
@@ -142,11 +262,5 @@ tier_video_engine_ctest() {
     fi
 }
 
-track_build() {
-    local item needed
-    needed=$(needed_items)
-    for item in "${BUILD_ITEMS[@]}"; do
-        grep -qx "$item" <<< "$needed" && item_run "$item"
-    done
-    tier_run video-engine-ctest
-}
+# The build items are nodes of their own (round.sh, the scheduler); this track is the one tier among them.
+track_build() { tier_run video-engine-ctest; }

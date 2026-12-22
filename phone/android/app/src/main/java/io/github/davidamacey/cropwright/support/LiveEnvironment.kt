@@ -5,6 +5,7 @@ import android.os.Build
 import android.provider.Settings
 import androidx.datastore.preferences.preferencesDataStore
 import io.github.davidamacey.cropwright.BuildConfig
+import io.github.davidamacey.cropwright.backup.BackupNow
 import io.github.davidamacey.cropwright.core.CancelToken
 import io.github.davidamacey.cropwright.core.Core
 import io.github.davidamacey.cropwright.core.Directory
@@ -38,6 +39,7 @@ fun liveEnvironment(context: Context): LiveEnvironment {
       directory = { server, credential, pin -> Directory.open(server, credential, pin) },
       openCore = { Core.open(it) },
       newCancel = { CancelToken() },
+      cancelQueuedBackups = { BackupNow.cancelAll(app) },
       signIn =
         SignInStarter { request ->
           requests.send(request.url())

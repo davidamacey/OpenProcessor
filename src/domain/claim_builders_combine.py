@@ -21,6 +21,7 @@ from src.domain.claim_payloads import (
     CLASS_LABEL_SOURCES,
     AuditSampled,
     BoxCreated,
+    CaptureCorrected,
     ClassSet,
     CombineConflict,
     HoldoutFrozen,
@@ -29,13 +30,15 @@ from src.domain.claim_payloads import (
     Origin,
     Payload,
     ProbeDismissed,
+    TextSet,
     VlmDismissed,
 )
 from src.domain.claims import CARRIABLE_DECIDERS, ClaimDraft, Subject
 
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Sequence
+    from collections.abc import Callable, Mapping, Sequence
+    from typing import Any
 
     from src.domain.claim_payloads import Box4
     from src.domain.claims import Claim
@@ -47,6 +50,48 @@ dropped (the claim that names it is not carried). Class identity is the name."""
 _NOT_CARRIED = frozenset(
     {ClaimKind.WITHDRAW, ClaimKind.DUPLICATE_VERDICT, ClaimKind.HOLDOUT_FROZEN}
 )
+
+
+def carried_photo_values(
+    photo_key: int,
+    row: Mapping[str, Any],
+    said: frozenset[str],
+    *,
+    job_id: str,
+    source_slug: str,
+    op_id: str,
+) -> list[ClaimDraft]:
+    """The claims of a copied photo's values a person set (``said``, see
+    :mod:`src.domain.person_capture`), read from the capture row the target gets, so a position its
+    location policy dropped is in no claim. A position is only marked as held by that row: no claim
+    names a coordinate."""
+    taken = row['taken_local'] if 'time' in said else None
+    placed = 'place' in said and row['lat'] is not None
+    payloads: list[tuple[ClaimKind, Payload]] = []
+    if taken is not None or placed:
+        corrected = CaptureCorrected(
+            taken_local=taken,
+            offset_minutes=None if taken is None else row['offset_minutes'],
+            place_held=placed,
+            location_source='user',
+        )
+        payloads.append((ClaimKind.CAPTURE_CORRECTED, corrected))
+    texts = {k: row[k] or '' for k in ('title', 'caption') if k in said}
+    if texts:
+        payloads.append((ClaimKind.TEXT_SET, TextSet(**texts)))
+    subject = Subject(SubjectKind.MEDIA, photo_key=photo_key)
+    return [
+        ClaimDraft(
+            ActorKind.COMBINE,
+            combine_actor(job_id, source_slug),
+            op_id,
+            kind,
+            subject,
+            payload,
+            carried_actor_kind=ActorKind.HUMAN,
+        )
+        for kind, payload in payloads
+    ]
 
 
 def combine_actor(job_id: str, source_slug: str | None = None) -> str:

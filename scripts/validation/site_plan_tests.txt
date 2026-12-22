@@ -2,7 +2,9 @@ tests/db/test_accounts_site_plans.py
 tests/db/test_album_share_site_plans.py
 tests/db/test_assist_loop_site_plans.py
 tests/db/test_backup_accounts_site_plans.py
+tests/db/test_backup_shares_site_plans.py
 tests/db/test_backup_site_plans.py
+tests/db/test_backup_visibility_site_plans.py
 tests/db/test_bakeoff_site_plans.py
 tests/db/test_calendar_album_site_plans.py
 tests/db/test_calendar_site_plans.py

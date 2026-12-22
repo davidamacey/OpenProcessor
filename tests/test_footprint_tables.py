@@ -13,7 +13,6 @@ import tomllib
 from pathlib import Path
 
 import pytest
-from compose._helpers import default_model_preload
 
 from src.config import footprint as fp
 from src.config.env import EnvError
@@ -65,43 +64,41 @@ def _shell(call: str) -> subprocess.CompletedProcess[str]:
 
 
 @pytest.mark.parametrize(
-    ('footprint', 'free_gb', 'profile'),
+    ('footprint', 'free_mib', 'profile'),
     [
-        ('tiny', 3, 'micro'),
-        ('tiny', 24, 'micro'),
-        ('small', 8, 'minimal'),
-        ('small', 11, 'minimal'),
-        ('small', 12, 'small'),
-        ('small', 24, 'small'),
-        ('standard', 24, ''),
+        ('tiny', 3277, 'micro'),
+        ('tiny', 24576, 'micro'),
+        ('small', 8192, 'minimal'),
+        ('small', 11263, 'minimal'),
+        ('small', 11264, 'small'),
+        # a 12 GB card with a display on it: 12,288 MiB total, 82 used
+        ('small', 12206, 'small'),
+        ('small', 24576, 'small'),
+        ('standard', 24576, ''),
     ],
 )
 def test_gpu_profile_follows_the_table_of_plan_section_4(
-    footprint: str, free_gb: int, profile: str
+    footprint: str, free_mib: int, profile: str
 ) -> None:
-    result = _shell(f'footprint_gpu_profile {footprint} {free_gb}')
+    result = _shell(f'footprint_gpu_profile {footprint} {free_mib}')
     assert result.returncode == 0, result.stderr
     assert result.stdout.strip() == profile
 
 
+def test_the_card_thresholds_are_equal_in_bash_and_python() -> None:
+    result = _shell('echo "$SMALL_MIN_FREE_MIB $MINIMAL_MIN_FREE_MIB"')
+    assert result.stdout.split() == [str(fp.SMALL_MIN_FREE_MIB), str(fp.MINIMAL_MIN_FREE_MIB)]
+
+
 def test_a_card_under_8_gb_is_refused_for_small_and_junk_is_refused() -> None:
-    assert _shell('footprint_gpu_profile small 7').returncode != 0
-    assert _shell('footprint_gpu_profile huge 12').returncode != 0
+    assert _shell('footprint_gpu_profile small 8191').returncode != 0
+    assert _shell('footprint_gpu_profile huge 12288').returncode != 0
     assert _shell('footprint_gpu_profile small many').returncode != 0
-    assert _shell('footprint_preload huge 12').returncode != 0
+    assert _shell('footprint_env_lines huge 12206').returncode != 0
 
 
-def test_preload_lists_grow_with_the_footprint_and_standard_keeps_the_compose_list() -> None:
-    tiny = _shell('footprint_preload tiny 4').stdout.strip().split(',')
-    small8 = _shell('footprint_preload small 8').stdout.strip().split(',')
-    small12 = _shell('footprint_preload small 12').stdout.strip().split(',')
-    assert tiny == ['yolov11_small_trt_end2end', 'pe_image_encoder']
-    assert set(tiny) < set(small8) < set(small12)
-    assert {'paddleocr_det_trt_uint8', 'paddleocr_rec_trt_uint8'} <= set(small12) - set(small8)
-    assert _shell('footprint_preload standard 24').stdout.strip() == ''
-    default = default_model_preload()
-    for model in small12:
-        assert model in default
+def test_the_start_list_floor_is_one_figure_in_shell_and_python() -> None:
+    assert _shell('echo "$SMALL_MIN_FREE_MIB"').stdout.strip() == str(fp.SMALL_MIN_FREE_MIB)
 
 
 @pytest.mark.parametrize('footprint', fp.FOOTPRINTS)
@@ -164,7 +161,6 @@ def test_footprint_is_read_from_the_environment_and_unknown_is_refused(
 
 def test_the_home_footprints_stage_only_where_the_plan_says() -> None:
     assert [fp.value(f, 'OP_STAGED_INGEST') for f in fp.FOOTPRINTS] == ['true', 'false', 'false']
-    assert [fp.value(f, 'OP_MODEL_ON_DEMAND') for f in fp.FOOTPRINTS] == ['true', 'true', 'false']
 
 
 def test_floors_rise_with_the_footprint() -> None:

@@ -27,6 +27,8 @@ import pytest
 
 pytestmark = pytest.mark.gpu
 
+REQUIRED_INPUTS = ('OP_API', 'OP_API_KEY', 'OP_TEST_FACE_IMAGES')
+
 
 def _env(name: str) -> str:
     value = os.environ.get(name, '')

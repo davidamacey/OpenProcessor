@@ -1,6 +1,6 @@
 """``op.periodic.phone_sync_prune``: drop the tombstones no phone seen within the retention still needs.
 
-Daily, per library (advisory lock ``PHONE_SYNC_PRUNE``), in batches of ``PRUNE_BATCH`` (S8, chapter 16
+Hourly, per library (advisory lock ``PHONE_SYNC_PRUNE``), in batches of ``PRUNE_BATCH`` (S8, chapter 16
 INTERFACE section 5 item 8). The cutoff is the horizon the prune reads when it runs, held back to the
 lowest ack of every checkpoint that moved within ``OP_PHONE_TOMBSTONE_DAYS``: a phone seen within the
 retention has acked at or above it, so it never misses a tombstone; a phone away longer finds its
@@ -9,7 +9,7 @@ a tombstone's own xid), and is reset once. A caught-up phone acked the horizon o
 is never under a later floor. The expired one-time connect codes go with the same tick.
 
 A tick is short (``soft_time_limit`` 120 s): a library with more tombstones than :data:`BUDGET_S` allows
-is finished on the next day's tick, from where this one stopped.
+is finished on the next hour's tick, from where this one stopped.
 """
 
 from __future__ import annotations

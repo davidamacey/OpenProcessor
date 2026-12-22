@@ -2,7 +2,7 @@
   /**
    * Statistics: the last snapshot of the library (counts, bytes, photos added per day, photos
    * per capture year) with the time it was computed. Every figure and sentence is served;
-   * "Refresh" starts the job that computes the snapshot again.
+   * "Refresh" starts the job that computes the snapshot again and follows it to its end.
    */
   import { onMount } from 'svelte';
   import Button from '$components/ui/Button.svelte';
@@ -13,19 +13,23 @@
   import PageShell from '$components/ui/PageShell.svelte';
   import Section from '$components/ui/Section.svelte';
   import Skeleton from '$components/ui/Skeleton.svelte';
-  import type { LibraryStatistics } from '$contracts/ts/libraryWire';
+  import type { JobRefWire, LibraryStatistics } from '$contracts/ts/libraryWire';
   import { apiErrorText } from '$lib/api_errors';
   import { getStatistics, refreshStatistics } from '$lib/api_libraryRunning';
   import { formatBytes } from '$lib/format/bytes';
   import { formatCount } from '$lib/format/count';
   import { formatInstant } from '$lib/format/date';
+  import { JOB_DONE_STATUSES, type JobView } from '$lib/types_jobs';
   import { toastStore } from '$stores/toast.svelte';
+  import FollowedJob from './FollowedJob.svelte';
   import UploadHeatmap from './UploadHeatmap.svelte';
 
   let stats = $state<LibraryStatistics | null>(null);
   let status = $state<'loading' | 'ready' | 'failed'>('loading');
   let error = $state<unknown>(null);
   let refreshing = $state(false);
+  let count = $state<JobRefWire | null>(null);
+  let counting = $state(false);
   const ctrl = new AbortController();
 
   async function load(): Promise<void> {
@@ -43,13 +47,17 @@
     if (refreshing) return;
     refreshing = true;
     try {
-      const job = await refreshStatistics();
-      toastStore.success(`${job.label} started`);
+      count = await refreshStatistics();
+      toastStore.success(`${count.label} started`);
     } catch (e) {
       toastStore.error(apiErrorText(e));
     } finally {
       refreshing = false;
     }
+  }
+
+  function countEnded(job: JobView): void {
+    if (JOB_DONE_STATUSES.includes(job.status)) void load();
   }
 
   onMount(() => {
@@ -93,7 +101,7 @@
       {#if stats?.computed_at}
         <Button
           icon="refresh-cw"
-          loading={refreshing}
+          loading={refreshing || counting}
           data-testid="stats-refresh"
           onclick={() => void refresh()}
         >
@@ -102,6 +110,19 @@
       {/if}
     {/snippet}
   </PageHeader>
+
+  {#if count}
+    <div class="mb-4">
+      {#key count}
+        <FollowedJob
+          jobId={count.id}
+          label={count.label}
+          bind:busy={counting}
+          onended={countEnded}
+        />
+      {/key}
+    </div>
+  {/if}
 
   {#if status === 'loading'}
     <div data-testid="stats-loading"><Skeleton lines={6} /></div>
@@ -120,7 +141,7 @@
         <Button
           variant="primary"
           icon="refresh-cw"
-          loading={refreshing}
+          loading={refreshing || counting}
           data-testid="stats-refresh"
           onclick={() => void refresh()}
         >

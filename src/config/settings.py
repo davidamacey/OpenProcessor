@@ -29,15 +29,20 @@ def _read_version() -> str:
         return '0.0.0'
 
 
+#: The one default detector of photos and of video (``YOLO_MODEL``; in the engine's start list).
+DEFAULT_DETECTOR_MODEL = 'yolo26_small_trt'
+#: The default before it: still installed, loaded only when a profile or a call names it.
+PREVIOUS_DETECTOR_MODEL = 'yolov11_small_trt_end2end'
+
+
 class ServedModels:
     """Model configurations for visual search pipeline."""
 
     # Object Detection — default detector for endpoints that don't pass an
-    # explicit model_name. Override via YOLO_MODEL env to switch families
-    # (e.g. YOLO_MODEL=yolo26_small_trt); the output-format adapter is
-    # resolved per model from frame engine metadata; every family serves the fused
-    # [300, 6] tensor, so any exported engine works interchangeably.
-    YOLO_MODEL = env_str('YOLO_MODEL', 'yolov11_small_trt_end2end')
+    # explicit model_name. Override via YOLO_MODEL env to name another one
+    # (an uploaded model or PREVIOUS_DETECTOR_MODEL); every family serves the
+    # fused [300, 6] tensor, so any exported engine works interchangeably.
+    YOLO_MODEL = env_str('YOLO_MODEL', DEFAULT_DETECTOR_MODEL)
 
     # Key points: the model of the photo engine's `pose` branch (rows of a box and its key points).
     # Installed by the `pose` model group, never preloaded; it loads on first use

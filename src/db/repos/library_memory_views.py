@@ -45,8 +45,11 @@ if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
 
 TOTAL_CAP = 10_000
+# the titles a person typed or a calendar entry gave: the only ones a search may match while a stored generated
+# title can still name a town the location policy no longer allows
+_TYPED_TITLE = "AND (d.title_source = 'calendar' OR es.name IS DISTINCT FROM e.machine_name) "
 _CARD = (
-    'SELECT d.entity_key, e.entity_id, d.kind, es.name, d.subtitle, es.description, d.period_start, '
+    'SELECT d.entity_key, e.entity_id, d.kind, es.name, e.machine_name, d.subtitle, es.description, d.period_start, '
     'd.period_end, d.mood, d.title_source, d.reasons, es.state, d.seen_at, es.cover_photo_key, '
     'es.revision, d.stage, d.n_new_photos, d.score_terms FROM memory_details d JOIN entities e ON e.entity_key = d.entity_key '
     'JOIN entity_state es ON es.entity_key = d.entity_key '
@@ -59,6 +62,8 @@ class MemoryRow:
     entity_id: uuid.UUID
     kind: str
     name: str | None
+    machine_name: str | None
+    """The generator's title; a ``name`` that differs is one a person typed."""
     subtitle: str | None
     description: str | None
     period_start: dt.date
@@ -111,12 +116,14 @@ async def list_page(
     limit: int,
     excluded: Collection[int],
     title_q: str | None = None,
+    typed_titles_only: bool = False,
 ) -> list[MemoryRow]:
     """A page of the memories of one ``stage``, newest period first, after a keyset position. ``title_q``
     (:func:`src.domain.title_words.title_prefix_query`) keeps the memories whose title begins with its
-    words (through ``ix_entity_state_words``). A memory about one of the ``excluded`` persons, or about a group
+    words (through ``ix_entity_state_words``); with ``typed_titles_only`` a generated title is not
+    searched. A memory about one of the ``excluded`` persons, or about a group
     with one among its members, is left out (:data:`NOT_ABOUT_EXCLUDED`)."""
-    titled = f'AND {title_match("d.entity_key", "es.name")} ' if title_q is not None else ''
+    titled = '' if title_q is None else _title_conjuncts(typed_titles_only)
     rows = await session.execute(
         text(
             f'{_CARD}WHERE d.project_id = :project {_FILTERS}{titled}'  # nosec B608  constant fragments; values are bound
@@ -140,17 +147,33 @@ async def list_page(
     return [MemoryRow(**dict(r._mapping)) for r in rows]
 
 
-def _served(state: str | None, where: Sequence[str], *, titled: bool = False) -> str:
+def _title_conjuncts(typed_titles_only: bool) -> str:
+    """The conjuncts of a title search (``:title_q`` bound); ``es`` and, with ``typed_titles_only``, ``d`` and
+    ``e`` are in scope."""
+    return (
+        f'AND {title_match("d.entity_key", "es.name")} {_TYPED_TITLE if typed_titles_only else ""}'
+    )
+
+
+def _served(
+    state: str | None,
+    where: Sequence[str],
+    *,
+    titled: bool = False,
+    typed_titles_only: bool = False,
+) -> str:
     """The memories the list would serve, up to the cap: ``total`` counts them, ``kind_counts`` groups them.
     One probe with LIMIT 1 per memory: the planner cannot turn it into a scan of every membership."""
     by_state = (
         'JOIN entity_state es ON es.entity_key = d.entity_key AND es.project_id = :project '
         "AND es.kind = 'memory' "
         + ('AND es.state = CAST(:state AS text) ' if state is not None else '')
-        + (f'AND {title_match("d.entity_key", "es.name")} ' if titled else '')
+        + (_title_conjuncts(typed_titles_only) if titled else '')
         if state is not None or titled
         else ''
     )
+    if titled and typed_titles_only:
+        by_state = f'JOIN entities e ON e.entity_key = d.entity_key {by_state}'
     return (
         f'SELECT d.kind FROM memory_details d {by_state}'  # nosec B608  constant fragments; values are bound
         'JOIN LATERAL (SELECT 1 FROM membership_state m JOIN photo_state s ON s.photo_key = m.subject_key '
@@ -193,6 +216,7 @@ async def total(
     params: Mapping[str, Any],
     excluded: Collection[int],
     title_q: str | None = None,
+    typed_titles_only: bool = False,
 ) -> tuple[int, bool]:
     """How many memories the list would serve, counted up to :data:`TOTAL_CAP`; whether there are more.
 
@@ -200,7 +224,8 @@ async def total(
     number never includes a memory whose photos are all hidden by a rule, a trash or a stack (a count
     never reveals what the list does not show). The state of a memory is read (``entity_state``, bounded
     by project and kind) only when the list is narrowed by it or by a title query ``title_q``."""
-    sql = f'SELECT count(*) FROM ({_served(state, where, titled=title_q is not None)}) c'  # nosec B608  constant fragments; values are bound
+    served = _served(state, where, titled=title_q is not None, typed_titles_only=typed_titles_only)
+    sql = f'SELECT count(*) FROM ({served}) c'  # nosec B608  constant fragments; values are bound
     value = (
         await session.execute(
             text(sql), _served_params(project, state, kind, stage, params, excluded, title_q)

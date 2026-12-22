@@ -16,6 +16,7 @@ scripts/release/acceptance_phases_upgrade.sh	-	the 0.7.0 upgrade path (7.2)
 scripts/release/acceptance_run.sh	OP_TRITON_PRELOAD	the 0.7.0 upgrade path seeds the retired name (7.2)
 tests/release/test_acceptance_upgrade.py	-	the 0.7.0 upgrade path (7.2)
 tests/installer/test_env_upgrade*.py	-	the 0.7.0 upgrade path (7.2)
+tests/installer/fixtures/v070_env_keys.txt	-	the setting names of a 0.7.0 install, read by the upgrade tests (7.2)
 src/db/migrations/versions/00*.py	-	released revisions are frozen (7.2)
 tests/db/released_schemas/v0.7.0.sql	-	the released 0.7.0 schema (7.2)
 CHANGELOG.md	@released-before-0.9.0	released sections (7.2), and the 0.8.0 section: its rename table and removal notes name the old server on purpose
@@ -31,8 +32,8 @@ tests/research_scripts/test_bench3_*.py	-	tests of the three-stack comparison be
 scripts/datasets/manifests/commons_events.json	Tritons[_ ](desde|en)	a public data file name that holds the word (7.2)
 src/schemas/renamed_fields.py	'triton(_(name|model))?'	the old request fields and backend value a 422 names with their replacement
 tests/test_renamed_request_fields.py	-	sends the old request fields and expects the refusal
-src/db/migrations/versions/0108_served_names.py	-	the revision that renames the old names (7.3)
-tests/db/test_migration_0108_served_names.py	-	seeds the old names the revision renames
+src/db/migrations/versions/0110_served_names.py	-	the revision that renames the old names (7.3)
+tests/db/test_migration_0110_served_names.py	-	seeds the old names the revision renames
 tests/db/test_upgrade_from_release.py	p\.triton_(model_name|version)|'triton_(model_name|version)'	reads the 0.7.0 install under its own column names (7.2)
 scripts/release/upgrade_seed/*	-	SQL run against the 0.7.0 schema (7.2)
 tests/storage/test_triton_model_residency_offline.py	-	pins the SQL of released revision 0060
@@ -48,7 +49,6 @@ tests/compose/test_frame_engine_service.py	'triton' in [nd]\b|'TRITON' in n\b	as
 *	\btriton==[0-9][0-9.]*	the PyPI GPU kernel compiler of the same name, a torch dependency
 scripts/release/trivy-allowlist.txt	\(triton(, segmenter)?\)	the image an accepted finding was found in; the release scan re-checks each entry
 *	triton-face-recognition	a cited upstream repository
-tests/scripts/test_round_sh.py	== 'triton=0,vlm=0,trainer=0'	the GPU option of the 0.7.0 installer, the upgrade path (7.2)
 scripts/test/lib/round_install.sh	`triton`|triton=\$	the GPU option of the 0.7.0 installer, the upgrade path (7.2)
 .gitignore	benchmarks/triton_bench	the ignore rule of a local build output that keeps its name
 scripts/codegen/check_backend_names.py	-	this guard
@@ -78,7 +78,6 @@ docs-site/docs/api-reference/core.mdx	-	pending: D1
 docs-site/docs/api-reference/curation.mdx	-	pending: D1
 docs-site/docs/cropwright/user-guide/ingest-policy.md	-	pending: D1
 docs-site/docs/deployment/gpu-sizing.mdx	-	pending: D1
-docs-site/docs/developer-guide/image-engine.mdx	-	pending: D1
 docs-site/docs/developer-guide/inference-path.mdx	-	pending: D1
 docs-site/docs/developer-guide/testing.mdx	-	pending: D1
 docs-site/docs/getting-started/quick-start.mdx	-	pending: D1
@@ -92,14 +91,11 @@ docs-site/docs/operations/ingest-load-profile.mdx	-	pending: D1
 docs-site/docs/operations/training-and-promote.mdx	-	pending: D1
 docs-site/docs/operations/upgrade-and-backup.mdx	-	pending: D1
 docs-site/docs/reference/performance.mdx	-	pending: D1
-docs-site/src/data/backend_screenshots.json	-	pending: D1
-docs-site/src/data/roadmap.json	-	pending: D1
 docs-site/static/architecture/backend-modules.html	-	pending: D1
 docs-site/static/architecture/cropwright-system-overview.html	-	pending: D1
 docs-site/static/architecture/deployment-tiers.html	-	pending: D1
 docs-site/static/architecture/inference-and-ingest.html	-	pending: D1
 docs-site/static/architecture/system-overview.html	-	pending: D1
-docs-site/static/img/screenshots/backend-grafana-triton.png	-	pending: D1
 docs/PERFORMANCE.md	-	pending: D1
 docs/VISION_AND_GOALS.md	-	pending: D1
 docs/WHITEPAPER.md	-	pending: D1

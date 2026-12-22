@@ -19,7 +19,7 @@ import dataclasses
 import uuid
 from collections import Counter
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Final
+from typing import TYPE_CHECKING, Any
 
 from src.config.env import env_int
 from src.config.project_context import bind_project
@@ -30,10 +30,10 @@ from src.services.classes.registry import get_class_registry
 from src.services.curation.dataset_import.mapping import MapTarget
 from src.services.curation.next_steps import recluster_items
 from src.services.curation.plate_text_gate import texts_admitted
-from src.services.projects.combine import holdout, record_copy
+from src.services.projects.combine import holdout, record_copy, region_seed, source_hold
 from src.services.projects.combine.mapping import CombineMapping
 from src.services.projects.combine.models import CombineRequest
-from src.services.projects.combine.source import read_page
+from src.services.projects.combine.source import LEFT_OUT_BY_RULES, read_page
 from src.services.projects.combine.spaces import plan_space_copy
 from src.services.record.human import open_operation
 from src.utils.timeutil import now_iso
@@ -48,9 +48,6 @@ if TYPE_CHECKING:
     from src.tasks.runtime.context import JobContext
 
 logger = get_logger(__name__)
-
-LEFT_OUT_BY_RULES: Final = 'images_left_out_by_rules'
-"""The report count of a send's photos the exclusion rules took when their page was copied."""
 
 
 class LeaseLostError(Exception):
@@ -227,6 +224,8 @@ async def _run(
         dedup_iou=plan.request.dedup_iou,
         holdout=plan.request.holdout,
         texts_admitted=await _target_admits_texts(target),
+        region_parents=await region_seed.region_parents(),
+        keep=None if plan.selection is None else plan.selection.keep,
     )
     plans = [await plan_space_copy(s, target) for s in sources]
     cancelled, counts = await _copy_all(ctx, plan, page_ctx, plans)
@@ -268,6 +267,8 @@ async def _copy_all(
     last = _ints(cursor.get('last'))
     written = _ints(cursor.get('claims'))
     chunk = int(cursor.get('chunk', 0))
+    if placing := cursor.get('placing'):  # the page a job that stopped was copying
+        await source_hold.settle_placed(page_ctx.target, placing['source'], placing['photos'])
     report: Counter[str] = Counter(
         {k: v for k, v in (cursor.get('counts') or {}).items() if isinstance(v, int)}
     )
@@ -290,9 +291,19 @@ async def _copy_all(
                 selection=plan.selection,
             )
             after = page.last_key
+            before = {
+                'chunk': chunk,
+                'last': {str(k): v for k, v in last.items()},
+                'claims': {str(k): v for k, v in written.items()},
+                'counts': dict(report),
+            }
             if page.n_left_out_by_rules:
                 report[LEFT_OUT_BY_RULES] += page.n_left_out_by_rules
             if page.photos:
+                photos = [[p.storage_key, p.content_sha256.hex()] for p in page.photos]
+                placing = {'source': record.slug, 'photos': photos}
+                await ctx.checkpoint({**before, 'placing': placing})
+                check_lease(ctx)  # nothing is placed that the job's row does not name
                 result = await record_copy.copy_page(source_ctx, index, page)
                 report.update(result.counts)
                 written[index] = written.get(index, 0) + result.claims

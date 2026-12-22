@@ -20,6 +20,7 @@ from src.db.session import async_session_factory
 from src.schemas.curation.library_create import MemoriesQuery, MemoryCard
 from src.services.library.memories import builder, detail, refresh
 from src.services.library.memories.candidates import BuildContext, Candidate, Producer
+from src.services.library.memories.shown_titles import ShownTitles
 from src.services.library.memories.store import MemoryPlan
 from src.services.library.settings import LibraryValues
 from tests._fake_args import fake_session
@@ -149,6 +150,10 @@ def test_the_list_shows_ready_memories_unless_it_is_asked_for_drafts(
     async def values(*_a: Any) -> Any:
         return LibraryValues(language='en')
 
+    async def as_stored(*_a: Any) -> ShownTitles:
+        return ShownTitles(None)
+
+    monkeypatch.setattr(detail, 'shown_titles', as_stored)
     monkeypatch.setattr(detail, 'eligibility', eligible)
     monkeypatch.setattr(detail, 'project_tx', lambda *_a: Tx())
     monkeypatch.setattr(detail.views, 'list_page', page)

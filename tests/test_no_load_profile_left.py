@@ -1,8 +1,8 @@
 """``OP_LOAD_PROFILE`` and its two overlay files are gone: no tracked file may still use them.
 
-``OP_MODEL_PRELOAD`` (the models the frame engine loads at start) and ``OP_MODEL_ON_DEMAND`` (load the
-others on first use) replaced them (docs/design/deployment_profiles_plan.md, section 6.1). The
-retired name stays where it is refused, and in history files that record what was true then.
+``OP_MODEL_PRELOAD`` (the models the engine loads at start; every other model loads on first
+use) replaced them (docs/design/deployment_profiles_plan.md, section 6.1). The retired name stays
+where it is refused, and in history files that record what was true then.
 """
 
 from __future__ import annotations

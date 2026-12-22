@@ -43,8 +43,8 @@ domain, a model vendor or a frontend.
 
 ### Prefix and project scoping
 
-- Every path is relative to `CurationConfig.api_prefix` (`OP_API_PREFIX`,
-  default `/curation`). Clients should not hardcode the prefix.
+- Every path starts with the fixed prefix `/curation` (`CURATION_PREFIX`, in
+  `src/config/curation.py`); it is not a setting.
 - Data and per-project configuration live under
   `/curation/projects/{project}/...`. In the tables below these paths are
   written without that prefix. For example `/crops` means
@@ -125,15 +125,15 @@ surfaces raise a typed body:
 `force_allowed`; an issue has `code`, `severity`, `message`, `field`, `detail`,
 `bypassable`).
 
-Error bodies carry no exception class name: a 500 and the Triton-unavailable 503 hold
+Error bodies carry no exception class name: a 500 and the frame-engine-unavailable 503 hold
 `detail` and `request_id` only (the server log records the class). `/curation` JSON bodies
 carry no `total_time_ms` or `request_id`; the `X-Request-ID` response header remains, and `X-Process-Time`
 (sent to a signed-in person or key only, never to a stranger or a link visitor, so an answer's time
-tells nothing about a share link), and core inference routes and their `/v1` aliases keep the body keys.
+tells nothing about a share link), and core inference routes keep the body keys.
 
 A singleton job that is already running answers `409` with the family's busy code
 (`reprocess_busy`, `import_busy`, `assist_busy`, `assist_loop_busy`, `label_op_busy`, or a
-plain 409 for scores, selection and projection). If OpenSearch cannot be reached to take the
+plain 409 for scores, selection and projection). If the database cannot be reached to take the
 job lease the start answers `503`. `POST /search/object` (a core route) answers
 `422 object_class_not_indexed` for a box whose class is neither a vehicle nor a person.
 
@@ -147,11 +147,11 @@ failures of a request body are the standard FastAPI `422` list.
 | `403` | `read_only` (a non-stored pack, profile or endpoint), region-detector models in `DELETE /models/{model_name}` |
 | `409` | `crop_not_embedded`, `box_not_embedded` (`GET /search/similar`), `project_archived`, `project_read_only`, `project_building`, `project_deleting`, `project_failed`, `project_busy`, `project_protected`, `slug_taken`, `slug_deleting`, `slug_retired`, `last_active_project`, `shard_budget_exceeded`, `invalid_transition`, `target_not_empty`, `clone_source_not_ready`, `in_use`, `name_conflict`, `revision_conflict`, `active_conflict`, `no_previous`, `previous_deleted`, `no_active_profile`, `preview_stale`, `assist_loop_running`, `audit_no_candidates`, `detector_in_use`, `project_owned_model`, `webhook_disabled`, `combine_not_resumable`, `import_busy`, `import_resumable`, `import_not_resumable`, `import_not_undoable`, `protected_by_model`, `dataset_changed`, `reprocess_busy`, `class_hotkey_conflict`, `hotkey_taken`, `region_conflict`, `vlm_not_configured`, `vlm_endpoint_unavailable`, `no_local_vlm`, `finish_in_progress`, `no_classes` |
 | `413` | `upload_too_large` (also `POST /search/image`: over `OP_SEARCH_IMAGE_MAX_BYTES`, or too many pixels for the engine), an upload or batch over its per-request limit |
-| `422` | `validation_failed`, `slug_invalid`, `confirm_mismatch`, `combine_invalid`, `class_mapping_incomplete`, `class_mapping_invalid`, `import_blocked`, `format_undetected`, `dataset_path_not_allowed`, `archive_invalid`, `reprocess_targets_invalid`, `region_profile_required`, `unknown_pack`, `unknown_profile`, `unknown_detector_names`, `ingest_source_invalid`, `too_few_items`, `unknown_vlm`, `vlm_external_not_acknowledged`, `unknown_catalog_id`, `vlm_catalog_does_not_fit`, `export_not_found`, `pack_invalid`, `profile_invalid`, `no_box_to_verify`, `too_many_crops`, `too_many_crop_ids`, `too_many_boxes`, `region_text_disabled`, `box_id_in_batch`, `box_id_required` |
+| `422` | `validation_failed`, `slug_invalid`, `confirm_mismatch`, `combine_invalid`, `class_mapping_incomplete`, `class_mapping_invalid`, `import_blocked`, `format_undetected`, `dataset_path_not_allowed`, `archive_invalid`, `reprocess_targets_invalid`, `region_profile_required`, `unknown_pack`, `unknown_profile`, `unknown_detector_names`, `ingest_source_invalid`, `too_few_items`, `unknown_vlm`, `vlm_external_not_acknowledged`, `unknown_catalog_id`, `vlm_catalog_does_not_fit`, `export_not_found`, `pack_invalid`, `profile_invalid`, `no_box_to_verify`, `too_many_crops`, `too_many_crop_ids`, `too_many_boxes`, `region_text_disabled`, `box_id_in_batch`, `box_id_required`, `purpose_invalid` |
 | `429` | `probe_busy` (VLM endpoint probe), `test_busy` (test-on-crop) |
 | `500` | `internal_isolation_error` (a cross-project access was refused), `path_escape` |
-| `502` | `vlm_transport_error`, `segmenter_error`, `detector_error`, a Triton load refusal on promote |
-| `503` | `config_store_unavailable`, `detector_unavailable` (`POST /classes/seed_from_detector`), `vlm_unreachable` (`POST /vlm/label_batch`: no crop got an answer, nothing was written), an OpenSearch outage on a read, ingest unavailable before the encoder has loaded, `engine_unavailable` (an ingest request while the image engine is not ready or when it took none of the new photos: nothing was stored, `Retry-After: 5`), `database_busy` (no database connection in time, or a lock wait past the role's `lock_timeout`; nothing stored) |
+| `502` | `vlm_transport_error`, `segmenter_error`, `detector_error`, a model load refusal on promote |
+| `503` | `config_store_unavailable`, `detector_unavailable` (`POST /classes/seed_from_detector`), `vlm_unreachable` (`POST /vlm/label_batch`: no crop got an answer, nothing was written), a database outage on a read, ingest unavailable before the encoder has loaded, `engine_unavailable` (an ingest request while the image engine is not ready or when it took none of the new photos: nothing was stored, `Retry-After: 5`), `database_busy` (no database connection in time, or a lock wait past the role's `lock_timeout`; nothing stored) |
 | `504` | `test_timeout` |
 
 **An uploaded `.pt` is checked twice.** `POST /models/upload` and `POST /models/{model_name}/export` answer
@@ -161,6 +161,10 @@ allow-list) is the first step of the `model_export` job in the export image: a f
 or that names a class outside the allow-list, answers as a failed job (`error_code` `model_refused`, the reason in
 `error_message`), not as a `400`. An upload stays under a `.upload-*.pt` name until the job accepted it, so a refused
 upload leaves the earlier weights of that name in place and the job removes only its own staged file.
+
+**An upload says what the model is for, never what it is.** `POST /models/upload` takes a `purpose` of 1 to 256
+characters (`422` `purpose_invalid` otherwise). The job reads the task from the model's head and fails with
+`error_code` `task_not_served`, naming the task it found, for anything but a detector.
 
 The full code enumeration is `ConfigErrorDetail.error` in the OpenAPI
 document. The validation issue codes are `ValidationIssue.code`.
@@ -356,7 +360,7 @@ target.
 
 | Method | Path | Response |
 |---|---|---|
-| GET | `/curation/health` | `GlobalHealthResponse`: `status` (`ok`, `degraded`, `down`), `triton`, `opensearch`, `vlm` (the active endpoint), `mlflow_public_url`, `version`, `api_version` |
+| GET | `/curation/health` | `GlobalHealthResponse`: `status` (`ok`, `degraded`, `down`), `triton` (the frame engine), `vlm` (the active endpoint), `mlflow_public_url`, `version`, `api_version` |
 | GET | `/health` | `HealthResponse`: the same facts plus `project`, `registry` and `region_profile` (`name`, `display_name`, `display_name_singular`, `region_class_name`, `text_reader`, `reads_text`, `text_hint_enabled`, `limits.max_boxes_per_write`; `null` when no profile is active) |
 
 `mlflow_public_url` (`OP_MLFLOW_PUBLIC_URL`) is the browser-reachable MLflow
@@ -452,9 +456,9 @@ that serves every model choice a form needs:
 
 | Field | Content |
 |---|---|
-| `detectors[]` | Triton detector models (`name`, `source`, `ready`, `state`, `versions`, `job_id`, `promoted_at`, `choice`) |
+| `detectors[]` | detector models of the frame engine (`name`, `source`, `ready`, `state`, `versions`, `job_id`, `promoted_at`, `choice`) |
 | `segmenters[]` | segmenter services (`name`, `endpoint`, `status`, `masks`, `default_min_score`, `max_candidates`) |
-| `ocr` | `available`, `det_models[]`, `rec_models[]`, `line_reader_models[]` (the models of the opt-in `plate_text` install group; `state` says whether Triton has it) |
+| `ocr` | `available`, `det_models[]`, `rec_models[]`, `line_reader_models[]` (the models of the opt-in `plate_text` install group; `state` says whether the frame engine has it) |
 | `vlm` | `active` and `endpoints[]` from the registry |
 | `text_reader_modes[]` | `none`, `vlm`, `ocr`, `vlm_then_ocr`, `both`, each with `reads_text`, `needs_vlm`, `needs_ocr` |
 | `text_recognizers[]` | `ocr` (the text detector and recogniser) and `line_reader` (one model reads the whole region cut as one line), each with `needs_line_reader_model` |
@@ -821,7 +825,7 @@ Endpoint-specific extra keys on top of the item:
 - `probe_actionable` is the server's accept decision for the probe's top-1
   class. It is `true` only when `probe_in_scope` and `probe_disagreement` are
   `true` and the probe's confidence is at least
-  `OP_PROBE_ACTIONABLE_MIN_CONFIDENCE` (default 0.5, echoed as
+  the project's `probe_actionable_min_confidence` feature (default 0.5, echoed as
   `actionable_min_confidence` on `GET /probe/status`). Offer "accept model
   class" only when it is `true`. `probe_disagreement` is `null` when the
   item's class is outside the probe's class set.
@@ -829,12 +833,11 @@ Endpoint-specific extra keys on top of the item:
   auto-confirm sets `region_auto_confirmed` instead: the region is accepted
   but unreviewed and stays in the `regions` review tab.
 - `thumbnail_url` and each box's `thumbnail_url` are built from the
-  configured prefix, so `OP_API_PREFIX` and a frontend proxy prefix must
-  match.
+  fixed `/curation` prefix, so a frontend proxy must keep it.
 - `item_text_lines` is every OCR line read on the item crop
   (`{text, box_norm, confidence, rel_height}`), `[]` when none. It is
-  filled only when item text is enabled (`OP_ITEM_TEXT_ENABLED`; lines below
-  `OP_ITEM_TEXT_MIN_CONFIDENCE` are not stored). The normalized search tokens
+  filled only when the active region profile has `item_text_enabled` (lines below
+  its `item_text_min_confidence` are not stored). The normalized search tokens
   are storage-only and back the `item_text` filter of `GET /crops`.
 
 ### VLM class suggestion
@@ -1477,8 +1480,8 @@ and the resolve route share one selection, so counts agree. Each term is
 |---|---|---|
 | `null` | worth creating | create a class |
 | `existing_class` | the normalized name is an active class (`class_id` set) | resolve with `class_id` |
-| `generic_parent` | the whole name is in `OP_NEW_CLASS_GENERIC_TERMS`, or is a registry group name | assign a specific class |
-| `non_object` | the name or one of its `_` tokens matches `OP_NEW_CLASS_NON_OBJECT_TERMS` (supports `prefix_*` and `*_suffix`) | discard or exclude |
+| `generic_parent` | the whole name is in the project's `generic_terms` feature, or is a registry group name | assign a specific class |
+| `non_object` | the name or one of its `_` tokens matches the project's `non_object_terms` feature (supports `prefix_*` and `*_suffix`) | discard or exclude |
 
 Both term lists are empty by default. `term_rules` serves the active rules.
 
@@ -1642,9 +1645,9 @@ embedding space create, build and retire; `POST /near_duplicates/runs`; `POST /s
 |---|---|---|
 | GET | `/curation/embedding/models` | the encoder versions the deployment can serve |
 | GET | `/embedding/spaces` | the project's spaces (`target` filter): `space_key`, target, dimension, role (`primary`, `optional`, `candidate`), status, the model version, `vector_field` |
-| POST | `/embedding/spaces` | `EmbeddingSpaceRegisterRequest` (`model_key`, `model_version`, `target`, optional `dim`); `202` with `space_key`, `bytes_estimate`, `job_id`, `run_id`. `409 embedding_space_exists`, `409 embedding_model_unavailable`, `409 embedding_capacity_unknown`, `503 embedding_model_loading` (Triton is still loading the model; `Retry-After`) |
+| POST | `/embedding/spaces` | `EmbeddingSpaceRegisterRequest` (`model_key`, `model_version`, `target`, optional `dim`); `202` with `space_key`, `bytes_estimate`, `job_id`, `run_id`. `409 embedding_space_exists`, `409 embedding_model_unavailable`, `409 embedding_capacity_unknown`, `503 embedding_model_loading` (the frame engine is still loading the model; `Retry-After`) |
 | POST | `/embedding/spaces/{space_key}/build` | fill the space (`202`, a reindex run) |
-| POST | `/embedding/spaces/{space_key}/promote` | make it the primary of its target (one fenced transaction; the old primary becomes optional; starts a cluster run and a near-duplicate score on the new primary). `409 embedding_space_not_ready`, `409 embedding_evaluation_missing` |
+| POST | `/embedding/spaces/{space_key}/promote` | make it the primary of its target (one fenced transaction; the old primary becomes optional; starts a cluster run and a near-duplicate score on the new primary). `409 embedding_space_not_ready`. It takes no body |
 | POST | `/embedding/spaces/{space_key}/retire` | `202`; removes the space and its field |
 | GET | `/embedding/reindex-runs/{run_id}` | the run's progress |
 | POST | `/embedding/reindex-runs/{run_id}/cancel` | abandon the build; `404 embedding_run_not_found` |
@@ -1718,7 +1721,7 @@ open-vocabulary profiles add `clone`, `revisions`, `revisions/{revision}` and `a
   kept. A start while a job runs is `409`.
 - `?cluster_uid=` on `/pipeline/auto_label[/start]` scopes the whole job to one
   cluster: it runs only the VLM stage over every member whose class is not locked
-  (not validated, not held out, not excluded), does no re-clustering or auto-promote and applies no
+  (not validated, not held out, not excluded) and applies no
   cap. A sampled or per-selection run is an assist run.
 
 ## Assist runs
@@ -1927,19 +1930,16 @@ holdout freeze, keeps it and counts it in `kept_changed`. The check runs again i
 A second rollback finds nothing. `409 assist_loop_running` while the loop is live.
 
 Refusals of `POST /assist/loops`: `409 assist_loop_busy` (one loop per project; `loop_id` names
-the live one), `409 vlm_not_configured`, `409 clustering_running` (an auto-label job is live),
+the live one), `409 vlm_not_configured`, `409 clustering_running` (a clustering run or fill is live),
 `422 invalid_request`, `422 no_class_names`, `422 no_roots` (no cluster is big enough),
 `422 unknown_vlm` and the external-endpoint refusals for the main or the audit endpoint.
 `404 not_found` for an unknown loop or node; `409 assist_loop_not_resumable` for a resume of a
 loop that is not stopped.
 
-**Holds while a loop is live** (`queued` or `running`): `POST /pipeline/auto_label/start` and
-`POST /pipeline/auto_label` with `train_clusters=true` answer `409 assist_loop_running` (`loop_id`
-names the loop; cancel it first), the cluster-refresh daemon neither retrains nor auto-promotes
-that project, and the auto-label worker's idle centroid retrain stays off. Ingest-time
-nearest-centroid assignment continues. A `paused` loop does not hold; if clusters moved by the
-time it resumes, the affected nodes turn `stale` and nothing is written to a member that left its
-cluster.
+**Holds while a loop is live** (`queued` or `running`): the periodic cluster refresh starts no run
+for that project. Ingest-time assignment to the serving partition continues. A `paused` loop does
+not hold; if clusters moved by the time it resumes, the affected nodes turn `stale` and nothing is
+written to a member that left its cluster.
 
 ## Capture, location policy and the map
 
@@ -1961,7 +1961,7 @@ a coordinate. `taken_local` has no zone; `taken_utc` is set only when the UTC of
 
 `409 revision_conflict` on a stale `expected_revision`. A policy that keeps less than the old one (or
 the same again) starts `source_backfill` with `{"steps": ["location_purge"]}`; if one is running the
-policy is saved and the answer is `409 job_busy` with the call that starts the purge later.
+policy is saved, the answer is `409 job_busy` and the purge starts by itself after that run ends.
 `POST /source_backfill/runs` takes an optional body `{"steps": ["capture" | "location_purge" | "source_version"]}`;
 omitted, all three run in that order. `source_version` records each folder file's version so a later edit in place is recognised.
 
@@ -2091,7 +2091,7 @@ under `store_coarse` cells are at most precision 15 and markers are rounded to 0
   `detail`) and `stall_reason`. `drained` is `true` only after
   `total_unfinished` has read `0` for `stable_polls`
   (`OP_REGION_DRAIN_STABLE_POLLS`, default 3) consecutive polls.
-  `region_dependencies` is checked against Triton's repository index and is
+  `region_dependencies` is checked against the frame engine's repository index and is
   empty with no region profile. `stall_reason` is `null` when nothing is
   pending or every dependency is ready. Items stay `pending_detection` while a
   dependency is down; the worker never writes a terminal status on an
@@ -2107,9 +2107,9 @@ schemas are in `contracts/openapi/curation.json`.
 
 | Family | Routes | Semantics |
 |---|---|---|
-| Ingest profiles | `/ingest_profiles`, `/ingest_profiles/{name}`, `.../revisions`, `.../revisions/{revision}`, `.../activate`, `.../clone`, `/ingest_profiles/active`, `.../active/rollback`, `/ingest_profiles/deactivate`, `/ingest_profiles/validate`, `/ingest_profiles/schema` | The same revisioned config lifecycle as prompt packs and region profiles (config axis `ingest_profile`). The active profile is the project's ingest detectors (the body's `detectors` list, the first one the main detector); with none active the deployment `OP_INGEST_*` settings apply. Activation checks that Triton serves the models. [Ingest profiles](../../docs-site/docs/guides/ingest-profiles.mdx) |
+| Ingest profiles | `/ingest_profiles`, `/ingest_profiles/{name}`, `.../revisions`, `.../revisions/{revision}`, `.../activate`, `.../clone`, `/ingest_profiles/active`, `.../active/rollback`, `/ingest_profiles/deactivate`, `/ingest_profiles/validate`, `/ingest_profiles/schema` | The same revisioned config lifecycle as prompt packs and region profiles (config axis `ingest_profile`). The active profile is the project's ingest detectors (the body's `detectors` list, the first one the main detector); with none active the deployment `OP_INGEST_*` settings apply. Activation checks that the frame engine serves the models. [Ingest profiles](../../docs-site/docs/guides/ingest-profiles.mdx) |
 | Open vocabulary | `/open_vocab`, `/open_vocab/{name}`, `.../revisions`, `.../activate`, `.../clone`, `/open_vocab/active`, `.../active/rollback`, `/open_vocab/deactivate`, `/open_vocab/validate`, `/open_vocab/schema`, `POST /open_vocab/test` | Open-vocabulary prompt sets, again a revisioned config axis (`open_vocab`) that needs the segmenter. `test` runs one stored image and writes nothing. [Open-vocabulary detection](../../docs-site/docs/guides/open-vocabulary.mdx) |
-| Ingest policy | `GET/PUT /ingest/policy`, `POST /ingest/policy/preview` | The project's `detect` filter, `embedding` mode and `clustering.automatic` switch. `PUT` replaces the document; it applies to future ingests only. `preview` counts what a candidate policy would embed over stored items and writes nothing. The detector is an ingest profile, not a policy part. [Ingest policy](../../docs-site/docs/guides/ingest-policy.mdx) |
+| Ingest policy | `GET/PUT /ingest/policy`, `POST /ingest/policy/preview` | The project's `detect` filter and `embedding` mode (`all` or `selected`). `PUT` replaces the document; it applies to future ingests only. `preview` counts what a candidate policy would embed over stored items and writes nothing. The detector is an ingest profile, not a policy part. [Ingest policy](../../docs-site/docs/guides/ingest-policy.mdx) |
 | Object-store ingest | `POST /ingest/objects` | The S3-compatible sibling of `/ingest/upload`: the request carries references and the API fetches the bytes. Which buckets and prefixes may be read is `OP_S3_ALLOWED` (empty means off). Credentials never travel in a request. |
 | Ingest sources | `/ingest/sources`, `/ingest/sources/{source_id}`, `.../run`, `.../retry-dead`, `.../events` | A registered folder or bucket prefix with watch, schedule or webhook triggers, drained by the one bulk runner. `events` receives S3 event notifications (`409 webhook_disabled` when the source takes none). [Ingest sources](../../docs-site/docs/guides/ingest-sources.mdx) |
 | Region stage | `GET /region_stage`, `POST /region_stage/pause`, `POST /region_stage/resume` | Pause or resume the region stage for this project only (idempotent, loses nothing). `409` until a region profile is active. |
@@ -2511,20 +2511,22 @@ trained it.
 
 ### Promote
 
-`POST /train/promote/{job_id}` copies the run's ONNX export into the Triton
-model repository, writes the config and `labels.txt`, and asks Triton to load
-it. Request: `triton_name`, `force`, `fp16`, `input_size`, `max_batch_size`,
-`overwrite`. `force` may also be given as the query parameter `?force=true`
-(either one bypasses the gate). Response: `triton_name`, `onnx_path`, `config_path`,
-`labels_path`, `triton_loaded`, `class_remap_source`, `force_used`,
-`gate_report`, `lineage_stamped`, `cold_start_expected_on_first_inference`.
+`POST /train/promote/{job_id}` queues a `promote` job on the model-export worker. It converts the
+run's checkpoint into `models/<name>/<version>/`, builds the TensorRT engines the frame engine's
+settings need and has the engine load and warm the model. Request: `triton_name`, `force`,
+`input_size`, `max_batch_size`, `overwrite`. `force` may also be given as the query parameter
+`?force=true` (either one bypasses the gate). Result: `triton_name`, `onnx_path`, `config_path`,
+`labels_path`, `triton_loaded`, `class_remap_source`, `force_used`, `gate_report`,
+`lineage_stamped`, `cold_start_expected_on_first_inference` and `engine_message` (why no TensorRT
+engine was built when the setting is `auto`; the model then runs on `rust`).
 
 - The model is stored as `<slug>__<triton_name>` for every project except
   `default`. `triton_name` may not contain `__` (`422`). An existing name is
   `409` unless `overwrite`.
 - Errors: `404` unknown job or no ONNX export; `422` the run is not
   `finished` or `exporting`, the promote gate failed, or class identity cannot
-  be proven; `502` Triton refused the load.
+  be proven; `502` the frame engine refused the load; `engine_build_failed` when the
+  settings require a TensorRT engine and it cannot be built.
 - A `422` body is `{detail: {message, failures[], force_allowed, override,
   thresholds}}`, each failure `{code, message, class_name?}`. `force_allowed`
   says whether `force=true` can pass that failure. `force` bypasses only the
@@ -2542,7 +2544,7 @@ it. Request: `triton_name`, `force`, `fp16`, `input_size`, `max_batch_size`,
 
 | Method | Path | Body or query | Response | Errors |
 |---|---|---|---|---|
-| GET | `/models/status` | `include_other_projects` | `{models[]}`: Triton models and the segmenter and VLM services. Exactly one `kind: external` segmenter row is always listed (named by the region profile's `segmenter_name`, else `sam3`) with `status` `ready`, `unavailable` or `not_configured`; the same fact is `GET /open_vocab` `segmenter {configured, reachable}`. Each Triton entry carries `project`, `shared`, `owned`, `sharing_revision`, `class_mapping`, `optional`. VLM rows are one per registered endpoint with `kind: vlm`, `active` and `active_in` (the bound project only) | |
+| GET | `/models/status` | `include_other_projects` | `{models[]}`: the frame engine's models and the segmenter and VLM services. Exactly one `kind: external` segmenter row is always listed (named by the region profile's `segmenter_name`, else `sam3`) with `status` `ready`, `unavailable` or `not_configured`; the same fact is `GET /open_vocab` `segmenter {configured, reachable}`. Each model entry carries `project`, `shared`, `owned`, `sharing_revision`, `class_mapping`, `optional`. VLM rows are one per registered endpoint with `kind: vlm`, `active` and `active_in` (the bound project only) | |
 | GET | `/models/{model_name}/class_mapping` | | `{model, model_project, project, entries[], unmapped[], not_covered[], labels}` | `404 model_not_found` |
 | PUT | `/models/{model_name}/sharing` | `{shared, expected_revision}`, query `force` | `{name, project, shared, revision, used_by[]}` | `404 model_not_found`, `409 revision_conflict`, `409 in_use` (another project's active detection profile uses the model; typed `ModelSharingConflictResponse`: `detail.projects[]` slugs and `detail.used_by[]` rows `{project, profile}`; `force` bypasses), `503 config_store_unavailable` (typed `ModelSharingUnavailableResponse`; `force` bypasses) |
 | DELETE | `/models/{model_name}` | query `force` | `{triton_name, triton_unloaded, directory_removed, forced, warning}` | `404`, `400`, `403`, `409` |
@@ -2553,7 +2555,7 @@ it. Request: `triton_name`, `force`, `fp16`, `input_size`, `max_batch_size`,
 - Only the owning project may share a model or delete it (`404` for anyone
   else). Sharing is opt-in.
 - `status: not_installed` (instead of `not_ready`) marks an optional detector
-  that is absent from Triton's repository index.
+  that is absent from the frame engine's repository index.
 - `DELETE /models/{model_name}`: an external-service model is `400`. A
   region-detector or OCR model of the active profile is `403` always. Other
   core pipeline models need `force=true` (`409` without it).
@@ -2600,22 +2602,22 @@ classes are reported.
 
 | Method | Path | Notes |
 |---|---|---|
-| POST | `/scores/compute` | `{scorers?}`. Starts a scoring job. `400` when `OP_SCORES_ENABLED` is off or a scorer is unknown, `409` while one runs |
+| POST | `/scores/compute` | `{scorers?}`. Starts a scoring job. `400` when the project's `scores` feature is off or a scorer is unknown, `409` while one runs |
 | GET | `/scores/status` | job state |
 | POST | `/scores/cancel` | |
 | GET | `/scores/coverage` | `{coverage}`: how many items carry each score field. Read-only routes work with the flag off |
-| POST | `/select/diverse` | `{k, scope: {cluster_uid, review_tab, item_filter}, seed_crop_id}`. Answers inline with `{crop_ids, method, version, n_pool}` (`200`) when the pool is small enough (`OP_SELECT_SYNC_MAX_OPS`), otherwise starts a background job (`202`). `400` when `OP_SELECT_DIVERSE_ENABLED` is off, `409` while a job runs |
+| POST | `/select/diverse` | `{k, scope: {cluster_uid, review_tab, item_filter}, seed_crop_id}`. Answers inline with `{crop_ids, method, version, n_pool}` (`200`) when the pool is small enough (`OP_SELECT_SYNC_MAX_OPS`), otherwise starts a background job (`202`). `400` when the project's `select_diverse` feature is off, `409` while a job runs |
 | GET | `/select/status` | job state. `result` (`crop_ids`, `method`, `version`, `n_pool`) is set once `status` is `completed` |
 | POST | `/select/cancel` | |
-| GET | `/viz/projection` | the shared item filter (including `viz_box=x1,y1,x2,y2`, a box drawn on the scatter; an inverted box is `422`), `max_points` (default 50000). Points the filter leaves out are served with `matched: false`; `legend` lists `{class_name, colour_index, count}`. `400` when `OP_VIZ_PROJECTION_ENABLED` is off |
+| GET | `/viz/projection` | the shared item filter (including `viz_box=x1,y1,x2,y2`, a box drawn on the scatter; an inverted box is `422`), `max_points` (default 50000). Points the filter leaves out are served with `matched: false`; `legend` lists `{class_name, colour_index, count}`. `400` when the project's `viz_projection` feature is off |
 | POST | `/viz/projection/rebuild` | `scope` (`residual` default, or `cluster` with `cluster_uid`). `202` |
 | GET | `/viz/projection/status` | |
 | POST | `/viz/projection/cancel` | |
 | POST | `/probe/run` | `{job_id, architecture, gpu, resume}`. Runs the active-learning probe from a finished training job (`409` when that job is unknown, not `finished`, has no checkpoint, or the GPU cannot be claimed; one job at a time) |
 | GET | `/probe/status` | `ProbeStatusResponse` (`status`, `job_id`, `train_job_id`, `model_path`, `gpu`, `updated_count`, `error`, `actionable_min_confidence`) |
 | POST | `/probe/cancel` | |
-| GET | `/search/text` | `q` (required), `page`, `page_size`, `cluster_uid`, `tab`, `date_from`, `date_to`, `max_rank`, `min_blur_ratio`, `hide_near_duplicates`, `min_score`, `include_test`, `target` (`item` default, or `box`). Items plus `semantic_score`; with `target=box` the query ranks the per-box vectors and each item carries `matched_box_id` and `matched_box_stale`. `400` when `OP_SEMANTIC_SEARCH_ENABLED` is set off (it is on by default), `503` while the text encoder is not ready. A `200` carries a `Server-Timing` header with the wall milliseconds of each stage (`bootstrap`, `encode`, `filter_build`, `knn_page`, `knn`, `unembedded_count`, `hydrate`, plus `encode_cache_hit` and `os_took_ms`); `knn` and `unembedded_count` run together, so `knn_page` is their wall span, not their sum. The same stages feed the `op_search_stage_seconds{route,stage}` histogram. The JSON body is unchanged |
-| GET | `/search/similar` | `crop_id` (required), `box_id` (use that box's stored vector as the query), `target`, `exclude_self` (default true; with `box_id` and `target=box` it drops only that box, so the crop's other boxes can still match), `page`, `page_size` and the `/search/text` filters. kNN over items from the stored `pe_embedding` of `crop_id`; no encode. Items plus `semantic_score`, `unembedded_in_scope`. `400` when `OP_SEMANTIC_SEARCH_ENABLED` is set off, `404 not_found` for a crop that is not in this project (`box_not_found` for a box it lacks), `409 crop_not_embedded` (`box_not_embedded`) for a crop or box without a vector. Hides validated, dismissed, excluded and holdout items, like text search. Same `Server-Timing` header (`source_vector` replaces `encode`) |
+| GET | `/search/text` | `q` (required), `page`, `page_size`, `cluster_uid`, `tab`, `date_from`, `date_to`, `max_rank`, `min_blur_ratio`, `hide_near_duplicates`, `min_score`, `include_test`, `target` (`item` default, or `box`). Items plus `semantic_score`; with `target=box` the query ranks the per-box vectors and each item carries `matched_box_id` and `matched_box_stale`. `400` when the project's `semantic_search` feature is off (it is on by default), `503` while the text encoder is not ready. A `200` carries a `Server-Timing` header with the wall milliseconds of each stage (`bootstrap`, `encode`, `filter_build`, `knn_page`, `knn`, `unembedded_count`, `hydrate`, plus `encode_cache_hit` and `os_took_ms`); `knn` and `unembedded_count` run together, so `knn_page` is their wall span, not their sum. The same stages feed the `op_search_stage_seconds{route,stage}` histogram. The JSON body is unchanged |
+| GET | `/search/similar` | `crop_id` (required), `box_id` (use that box's stored vector as the query), `target`, `exclude_self` (default true; with `box_id` and `target=box` it drops only that box, so the crop's other boxes can still match), `page`, `page_size` and the `/search/text` filters. kNN over items from the stored `pe_embedding` of `crop_id`; no encode. Items plus `semantic_score`, `unembedded_in_scope`. `400` when the project's `semantic_search` feature is off, `404 not_found` for a crop that is not in this project (`box_not_found` for a box it lacks), `409 crop_not_embedded` (`box_not_embedded`) for a crop or box without a vector. Hides validated, dismissed, excluded and holdout items, like text search. Same `Server-Timing` header (`source_vector` replaces `encode`) |
 | POST | `/search/image` | Multipart: `image` (the picture) or `image_id` (an image already in this project), exactly one; `box` (optional normalized `x1,y1,x2,y2`, search by that region). Query params as `/search/similar` minus `crop_id`/`box_id`/`exclude_self`, plus `target`. The picture is decoded once (EXIF upright), cut to `box`, encoded with the PE image tower and ranked like `/search/similar`; nothing is stored. `400` for `invalid_request`, `bad_box`, `image_unreadable` or the flag set off, `404 image_not_found`, `413 upload_too_large`, `503 image_encoder_unavailable` |
 | GET | `/stats` | project counts, disk, jobs |
 | GET | `/stats/classes` | per-class counts with `thresholds`, `adequacy`, `trainable`, `trainable_gap`, `aug_target`, `aug_gap` |
@@ -2782,7 +2784,7 @@ Fetch the images with `make sample-coco-cars`.
 The walk, in order (it is what `scripts/examples/wheel_example_live.py`
 runs against a live stack, and what
 `tests/integration/test_wheel_example_e2e.py` runs offline with fakes at the
-OpenSearch, Triton, segmenter and VLM boundaries):
+database, frame-engine, segmenter and VLM boundaries):
 
 | Step | Call |
 |---|---|
@@ -2821,7 +2823,7 @@ The table lists renamed or restructured wire surfaces.
 | Class merge dry run | `validations_carried_over` (a merge keeps `class_validated`) |
 | `GET /clusters` | `representatives` filled only for the `offset`/`limit` window |
 | `GET /crops` | `classifier_conf_lt`, `limit`, `sort`, `conf_min`, `conf_max`, `k`, `item_text`, `import_id`, `dataset_split`, `on_negative_frame`, `proposed_by_import` |
-| `GET /health` | `vlm` (the active endpoint), `region_profile`, `mlflow_public_url` |
+| `GET /health` (under a project) | `vlm` (the active endpoint), `region_profile`, `mlflow_public_url` |
 | Environment variables | VLM and segmenter connection variables are `OP_VLM_*` and `OP_SEGMENTER_*`; retired names are listed in `src/config/retired_env.py` |
 | Item key count | The list in `contracts/json/item_wire.json` is authoritative (123 keys at this writing) |
 
@@ -2835,7 +2837,7 @@ The table lists renamed or restructured wire surfaces.
   `GET /regions/vocabulary`. They serve labels, options and defaults, so a
   client does not hardcode vocabulary.
 - A backend outage is `503`. An empty list always means no matching data.
-- Not on the wire: backend OpenSearch field names, the internal tracking
+- Not on the wire: database column names, the internal tracking
   host, API keys, and filesystem paths of training artifacts.
 
 ## Selection summary
@@ -2961,9 +2963,9 @@ its writers until its re-embed finishes, and `{L}` below is `/curation/projects/
 
 | Method | Path | Request | Response | Errors |
 |---|---|---|---|---|
-| GET | `{L}/encoder` | | `LibraryEncoder` (`encoder`, `label`, `model` as `key@version` of the vectors, `chosen_encoder`, `chosen_label`, `install_encoder`, `install_label`, `options`: each encoder with `label` and `built` (null when Triton cannot be asked), `revision` of the library settings, `state`: `ready`, `switch_needed`, `re_embedding` or `failed` against the chosen encoder, `reason` a served sentence, `progress` while re-embedding, `job_ids`) | `409 project_not_library` |
-| PUT | `{L}/encoder` | `LibraryEncoderChoice` (`encoder`, `expected_revision`); optional `Idempotency-Key`; the library's owner only | `202 LibraryEncoder` when the switch queued builds, `200` when there was nothing to queue | `404` for anyone but the owner, `409 encoder_fixed` (`core`), `409 encoder_not_built` (the install has not built the encoder's models; the sentence names them and the install command), `409 revision_conflict`, `503 embedding_model_unavailable` (Triton cannot be asked or the models cannot load), and the refusals of `re_embed` |
-| POST | `{L}/encoder/re_embed` | `Idempotency-Key` header (8 to 190 characters; one build takes it with `:frame`, `:item` or `:box` appended) | `202 LibraryEncoder` when builds were queued, `200 LibraryEncoder` when there is nothing to queue (the library is on its chosen encoder, or its builds are running) | `409 project_not_library`, `409 embedding_capacity_unknown`, `409 embedding_space_state` (the old vectors of a space of the encoder are still being cleared; start the re-embed again when that finishes), `422 embedding_model_unavailable`, `503 embedding_model_loading` (Triton is still loading the install's encoder; `Retry-After`: ask again) |
+| GET | `{L}/encoder` | | `LibraryEncoder` (`encoder`, `label`, `model` as `key@version` of the vectors, `chosen_encoder`, `chosen_label`, `install_encoder`, `install_label`, `options`: each encoder with `label` and `built` (null when the frame engine cannot be asked), `revision` of the library settings, `state`: `ready`, `switch_needed`, `re_embedding` or `failed` against the chosen encoder, `reason` a served sentence, `progress` while re-embedding, `job_ids`) | `409 project_not_library` |
+| PUT | `{L}/encoder` | `LibraryEncoderChoice` (`encoder`, `expected_revision`); optional `Idempotency-Key`; the library's owner only | `202 LibraryEncoder` when the switch queued builds, `200` when there was nothing to queue | `404` for anyone but the owner, `409 encoder_fixed` (`core`), `409 encoder_not_built` (the install has not built the encoder's models; the sentence names them and the install command), `409 revision_conflict`, `503 embedding_model_unavailable` (the frame engine cannot be asked or the models cannot load), and the refusals of `re_embed` |
+| POST | `{L}/encoder/re_embed` | `Idempotency-Key` header (8 to 190 characters; one build takes it with `:frame`, `:item` or `:box` appended) | `202 LibraryEncoder` when builds were queued, `200 LibraryEncoder` when there is nothing to queue (the library is on its chosen encoder, or its builds are running) | `409 project_not_library`, `409 embedding_capacity_unknown`, `409 embedding_space_state` (the old vectors of a space of the encoder are still being cleared; start the re-embed again when that finishes), `422 embedding_model_unavailable`, `503 embedding_model_loading` (the frame engine is still loading the install's encoder; `Retry-After`: ask again) |
 
 The re-embed registers (or builds again) the encoder's three spaces and queues one `embedding_reindex`
 build each. A space the library held and retired (a switch back to an earlier encoder) is built again
@@ -3041,14 +3043,15 @@ The rules behind `probe_types` are in `src/domain/video_codec.py` (one copy; the
 to the models). `original` is always tested, with the stored `codec_string`; `remux` is offered for
 a file with an `hev1` sample entry, audio a browser cannot decode (`lpcm`, `sowt`, `ac-3`) or a `mov`
 container, never for ProRes, and its strings read `hvc1` and AAC; `transcode` is offered only when
-`OP_MEDIA_TRANSCODE=nvenc` (read in `src/config/media.py`, with `OP_MEDIA_CACHE_MAX_GB`, which must
-be above 0; a bad value refuses the start).
+the server setting `videos` turns graphics-card video preparation on (`PATCH
+/curation/admin/settings`), with `OP_MEDIA_CACHE_MAX_GB` above 0 (read in `src/config/media.py`; a bad value
+refuses the start).
 
 A project has a `kind`, `workspace` or `library`: `CreateProjectRequest.kind` (default `workspace`) and `ProjectSummary.kind`. It is fixed at create (`PatchProjectRequest` refuses unknown fields, so a `kind` on `PATCH` is a 422). A library route on a workspace project answers `409 project_not_library`. The reverse holds too: a library hides trashed and hidden photos (and its exclusion rules) only on its own `{L}` routes, so every other route under `/projects/{project}` that reads the photos answers a library `409 project_is_library` (`{"detail": {"error": "project_is_library", "message": ..., "project": slug}}`, the shape of `project_not_library`). The routes a library keeps are listed with a reason each in `src/routers/curation/_library_routes.py` (`LIBRARY_OPEN_ROUTES`: health, events, settings, keymap, jobs, location policy, near duplicates, ingest and its profiles, the class registry, the config documents, the model and embedding settings, and the thumbnail and file of an image the library's own URLs point to); a route not listed is refused.
 
 ## Library routes: people
 
-`GET {L}/people` lists the people with at least one photo (most photos first, or `sort=name`, or `recent`; hidden people only with `include_hidden`); its first page starts with the pinned people the filter keeps (at most 50, in pin order whatever the sort), the pages after it never list them again, and `pinned` is on the card; `GET {L}/people/{person_id}` is one person with its face counts and the `revision` a write is checked against; `.../faces` lists the faces the person owns (`assigned` and `confirmed`, or the one `state` asked for) and `.../suggestions` the faces that may be the person, highest score first; `GET {L}/faces/{face_id}/thumbnail` serves a face crop written once by the image engine (`size` 32 to 512). A person's `photo_count` is the number of distinct photos holding one of its faces; a person left with no photo is not listed but stays readable by id. A `person_id` of a person merged into another answers as the person at the end of the chain; a deleted (forgotten) or unknown one is `404 not_found`. The routes are for library projects (`409 project_not_library`).
+`GET {L}/people` lists the people with at least one photo (most photos first, or `sort=name`, or `recent`; hidden people only with `include_hidden`; `q` keeps those whose name has a word beginning with each typed word, ignoring case and accents); its first page starts with the pinned people the filter keeps (at most 50, in pin order whatever the sort), the pages after it never list them again, and `pinned` is on the card; `GET {L}/people/{person_id}` is one person with its face counts and the `revision` a write is checked against; `.../faces` lists the faces the person owns (`assigned` and `confirmed`, or the one `state` asked for) and `.../suggestions` the faces that may be the person, highest score first; `GET {L}/faces/{face_id}/thumbnail` serves a face crop written once by the image engine (`size` 32 to 512). A person's `photo_count` is the number of distinct photos holding one of its faces; a person left with no photo is not listed but stays readable by id. A `person_id` of a person merged into another answers as the person at the end of the chain; a deleted (forgotten) or unknown one is `404 not_found`. The routes are for library projects (`409 project_not_library`).
 
 `PATCH {L}/people/{person_id}` (`name`, `hidden`, `cover_face_id`, `birth_date`, `pinned`, `expected_revision`) names, hides or unhides a person and sets its cover to one of its own faces (`422` for another face); `POST {L}/people/merge` (`person_ids`, `into_person_id`, `expected_revisions` for every person named) merges people into the target, a person already merged into it being left as it is; `POST {L}/people/{person_id}/faces/confirm` and `/reject` say a face is, or is not, the person, and a rejected face is never added back by a grouping run; `POST {L}/people/{person_id}/faces/move` (`into_person_id`) takes faces the person holds, or is suggested, to another person for good. The three name their faces by `face_ids` or by `select` (`source` `faces` with an optional `state`, or `suggestions`; `except_face_ids`), at most 5,000 faces (`422` past it), read on the photos the library's view leaves in; a `dry_run` writes nothing and answers `n_faces`, `n_photos` and `n_skipped` (a yes on a face already confirmed is left), and the write over a `select` sends the `n_faces` seen as `expected_count` (`409 confirm_mismatch` when the list changed). A move or a list is one operation (`face_confirm`) with one undo; `POST {L}/people/{person_id}/split` (`face_ids` the person holds, `new_name`) moves faces to a new person and answers `{person, new_person}`. A stale revision is `409 revision_conflict`; a person whose forget runs is `409 in_use`; an unknown or deleted person or face is `404 not_found`. Each write is one library operation (`person_edit`, `person_merge`, `person_split`, `face_confirm`) undone by `POST {L}/operations/{op_id}/undo`; the acts hold the project's people lock first, so they wait for a running grouping chunk instead of racing it.
 
@@ -3113,7 +3116,7 @@ map draws.
 
 ## The `core` library routes (lane K1a, chapter 4)
 
-`/search/{image,text,face,object,ocr}` and `/query/{image/{image_id},stats}` (also under `/v1`) keep their paths and wire models
+`/search/{image,text,face,object,ocr}` and `/query/{image/{image_id},stats}` keep their paths and wire models
 (`src/schemas/search.py`, `src/schemas/query.py`) and read the reserved library `core` (`bind_core`, `src/routers/core_binding.py`):
 the frame space for `/search/image` and `/search/text` (the text tower of `OP_CORE_ENCODER`), the face space for `/search/face`, the
 item space among the items of the query object's category for `/search/object` (`class_id` and `category` are derived from the stored
@@ -3130,17 +3133,18 @@ when the budget ended (the interrupted row is resumed by a worker); an id `core`
 
 ### Core library ingest (lane K1b)
 
-`POST /ingest`, `POST /ingest/batch` and their `/v1` twins are answered by the Rust front (they are in
+`POST /ingest` and `POST /ingest/batch` are answered by the Rust front (they are in
 `contracts/json/front_routes.json`, not in `contracts/openapi/core.json`) and ingest into the built-in `core` library.
 The wire is the one the Python routes had; this section is its record for clients.
 
 **Request.** `POST /ingest` is `multipart/form-data` with one file in `image` and the fields `image_id` (the client's id),
-`image_path`, `metadata` (a JSON object as text), `skip_duplicates`, `detect_near_duplicates`, `enable_ocr`,
-`enable_detection`, `enable_faces`, `enable_clip`. `POST /ingest/batch` takes up to 64 files in `images` and the same
-switches, `image_ids` and `image_paths` as JSON arrays (one entry per image), and `defer_heavy_ops`.
-Every `enable_*` switch removes its branch from the engine call: nothing is computed and nothing is stored for it, and
-with all of them off the photo is stored with no analysis (a library stores any photo). `enable_faces` is off whatever it
-says when `OP_FACES_ENABLED=false`. `defer_heavy_ops` (and `detect_near_duplicates=false`) skip the candidate lookup.
+`image_path`, `metadata` (a JSON object as text), `skip_duplicates` and `stages`. `POST /ingest/batch` takes up to 64
+files in `images`, `image_ids` and `image_paths` as JSON arrays (one entry per image), `skip_duplicates` and `stages`.
+`stages` is a JSON object: a `false` skips that stage, and the stages that need it, for this request; a `true` for a
+stage the library's processing choice has off answers 422. With every analysis stage off the photo is stored with no
+analysis (a library stores any photo). Faces stay off when `OP_FACES_ENABLED=false`. The switches the routes took
+before (`enable_detection`, `enable_clip`, `enable_faces`, `enable_ocr`, `detect_near_duplicates`, `defer_heavy_ops`)
+answer 422 naming the `stages` key that replaces each, and so does any other field the routes do not know.
 
 **What is stored where.** The photo is the content: one copy per content hash, so `skip_duplicates=false` is refused
 `422 core_duplicates_not_reingested` (erase the photo with `DELETE /query/image/{image_id}` to send it again). A client's
@@ -3160,19 +3164,20 @@ stored (stored vectors are unit length) and `0.0` otherwise. For a duplicate `ex
 stored photos at or above the project's image dedup cut, nearest first (one statement for all new photos of a request); the
 duplicate groups appear when the project's near-duplicate run has grouped them. `/ingest/batch` answers
 `BatchIngestResponse`: `status`, `total`, `processed`, `duplicates`, `errors_count`, `indexed`, `near_duplicates`,
-`deferred_ops`, `duplicate_details`, `error_details`, `near_duplicate_candidates`, `total_time_ms`, `faces_enabled`.
+`duplicate_details`, `error_details`, `near_duplicate_candidates`, `total_time_ms`, `faces_enabled`.
 
 **Directory.** `POST /ingest/directory?directory=...` starts the bulk-ingest run of the `core` library over a folder under a
 source root (`202 {job_id, status, status_url}`; `409 bulk_ingest_busy` while a run is live; `400` for a folder outside the
 roots); `GET /ingest/directory/{job_id}` reads the run (`job` and, once finished, `result`); `POST /ingest/directory/{job_id}/cancel`
 stops it after the batches in flight. `batch_size` maps to the run's batch size. `recursive=false`, `max_images`,
-`skip_duplicates=false`, `defer_heavy_ops=true` and a switched-off `enable_*` or `detect_near_duplicates` answer
-`422 core_directory_parameter_unsupported`: a directory run walks every sub-folder and runs every analysis, and a field that is not
-honoured is not accepted. The job id is the run id of `/curation/projects/core/ingest/bulk/{run_id}`; `result.indexed` is zero
+and `skip_duplicates=false` answer
+`422 core_directory_parameter_unsupported`: a directory run walks every sub-folder, and a field that is not
+honoured is not accepted. A JSON body `{"stages": {...}}` skips stages for the whole run; the removed `enable_*`,
+`detect_near_duplicates` and `defer_heavy_ops` parameters answer `422 core_switch_removed`. The job id is the run id of `/curation/projects/core/ingest/bulk/{run_id}`; `result.indexed` is zero
 (the run does not count per kind).
 ## The `core` people, cluster and duplicate routes (lane K2, chapter 4)
 
-`/persons`, `/clusters`, `/query/duplicates`, `/faces/search` and `/faces/identify` (also under `/v1`) keep their paths and models and
+`/persons`, `/query/duplicates`, `/faces/search` and `/faces/identify` keep their paths and models and
 read the reserved library `core` (`bind_core`). `/persons` is the library's people service: `person_id` is the person's uuid,
 `reference_thumbnail` and `thumbnail_b64` are the stored face crop (read, never made; null while none is stored), `DELETE` queues an
 erasure and answers `202` with a `job_id`, and `POST /persons/cluster` queues the library's grouping run and takes no parameters.
@@ -3208,6 +3213,7 @@ library models to `contracts/openapi/library_models.json` and `contracts/ts/libr
 | `GET {L}/holiday-countries/{country}/regions` | | `HolidayRegions` |
 | `GET {L}/calendar/accounts`, `POST .../google/start`, `.../google/complete`, `.../{account_id}/reconnect` | `GoogleStartRequest`, `GoogleCompleteRequest` | `CalendarAccounts`, `OAuthStart`, `CalendarAccount` |
 | `POST {L}/calendar/accounts/ics`, `.../caldav` | `IcsUrlRequest` (or a file), `CaldavRequest` | `CalendarAccount` |
+| `GET {L}/calendar/accounts/{account_id}/caldav` | none | `CaldavConnection` (`server_url`, `username`; never the password): the reconnect form's starting values |
 | `DELETE {L}/calendar/accounts/{account_id}`, `GET`, `PATCH .../sources` | `CalendarDisconnectQuery`, `CalendarSourcesPatch` | `CalendarDisconnect`, `CalendarSources` |
 | `GET {L}/calendar/albums`, `POST {L}/calendar/albums`, `POST .../calendar/albums/{smart_album_id}/save`, `/dismiss` | `PageQuery`, `CalendarAlbumCreate` | `CalendarAlbums` (the suggestions, newest first, each with its entry, its count and cover through the album's own test), `SmartAlbum`; `404 not_found`, `409 invalid_transition` (a saved album dismissed) |
 | `POST {L}/smart_albums/{smart_album_id}/photos`, `.../photos/remove`, `PATCH .../mode` | `SmartAlbumPhotosRequest` (at most 500 ids), `SmartAlbumModePatch` | `SmartAlbum` (`n_added`, `n_removed`); `404 not_found`, `409 invalid_transition` for an album that is not of kind `calendar_album` |
@@ -3680,6 +3686,7 @@ with both the cookie and an `Authorization` header is 400 `two_credentials`.
 | `POST /curation/auth/login` | public | `SessionInfo` and the cookie; 401 `login_failed`; 429 `too_many_attempts` with `Retry-After`; 503 `rate_limiter_unavailable`, `sign_in_busy` |
 | `POST /curation/auth/logout` | session | `LogoutAnswer`; the cookie is cleared |
 | `GET /curation/auth/session` | user | `SessionInfo` |
+| `DELETE /curation/auth/device/key` | user, a person's key only, no scope | 204; the key that signed the request is ended (a phone's sign-out with no device row); a session, a service key or a job's key is 403 `scope_missing` |
 | `POST /curation/auth/reauth` | session | 204 and a new cookie; the step-up window is ten minutes |
 | `GET /curation/auth/admin_check` | admin | 204 (nginx `auth_request`) |
 | `GET /curation/auth/setup/{token}`, `POST /curation/auth/setup/{token}/password` | public | `SetupInfo`; `SessionInfo` and the cookie; 404 `setup_link_invalid` |

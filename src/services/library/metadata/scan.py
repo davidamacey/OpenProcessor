@@ -32,6 +32,7 @@ from src.clients.photo_path_errors import PhotoPathError
 from src.clients.photo_path_keys import UnservablePathError, file_key, key_path
 from src.config.project_context import current_project_key
 from src.core.upload_limits import GPX_MAX_BYTES
+from src.db.repos import settings as settings_repo
 from src.db.repos.library_files import orphans_page, photos_after
 from src.db.repos.library_videos import KnownVideo, NewVideo, known_videos, upsert_videos
 from src.db.session import async_session_factory
@@ -47,7 +48,6 @@ from src.services.curation.bulk_ingest.folder_scan import (
 from src.services.curation.bulk_ingest.s3_listing import WATERMARK_OVERLAP_S
 from src.services.curation.bulk_ingest.sources import list_sources, source_queue
 from src.services.curation.bulk_ingest.walk import WalkStats
-from src.services.curation.location_policy_store import get_location_policy
 from src.services.jobs.bound import bound_job_project
 from src.services.library.erased_originals import erased_new_files, gpx_erased
 from src.services.library.metadata.aae import AaeError, parse_aae
@@ -208,7 +208,6 @@ async def _scan_videos(
     client: PhotoPathClient,
     project_id: uuid.UUID,
     lock_key: int,
-    policy: str,
     source: str,
     keyed: dict[MediaEntry, str],
     counts: ScanCounts,
@@ -266,7 +265,6 @@ async def _scan_videos(
             session,
             project_id,
             lock_key,
-            policy,
             source,
             [(t, known[t[1]]) for t in stored if t[1] in known],
             [(t, prints[t[1]]) for t in fresh if t[1] in prints],
@@ -295,14 +293,16 @@ async def _store_videos(
     session: AsyncSession,
     project_id: uuid.UUID,
     lock_key: int,
-    policy: str,
     source: str,
     changed: Sequence[tuple[tuple[MediaEntry, str, VideoRead], KnownVideo]],
     fresh: Sequence[tuple[tuple[MediaEntry, str, VideoRead], ContentRef]],
     counts: ScanCounts,
 ) -> None:
     """The videos of a page: the new ones registered as library items, the facts of the changed ones
-    replaced on the photo they have, and the embedded tracks of both, written as sets."""
+    replaced on the photo they have, and the embedded tracks of both, written as sets. The location policy is
+    read in this transaction: a pass runs for minutes, and what it read before could be finer than a purge
+    that ran since allows."""
+    policy = await settings_repo.location_policy_for_write(session, project_id)
     registered = await register_videos(
         session,
         project_id,
@@ -361,7 +361,7 @@ async def _store_videos(
 
 
 async def _scan_gpx(
-    ctx: JobContext, project_id: uuid.UUID, policy: str, entry: MediaEntry, counts: ScanCounts
+    ctx: JobContext, project_id: uuid.UUID, entry: MediaEntry, counts: ScanCounts
 ) -> None:
     if entry.size > GPX_MAX_BYTES:
         counts.refused += 1
@@ -392,7 +392,7 @@ async def _scan_gpx(
                 file_name=entry.path.name,
                 device=creator,
                 segments=segments,
-                policy=policy,
+                policy=await settings_repo.location_policy_for_write(session, project_id),
                 source_sha256=digest,
             )
         )
@@ -462,7 +462,6 @@ async def scan_chunk(
     client: PhotoPathClient,
     project_id: uuid.UUID,
     lock_key: int,
-    policy: str,
     source: str,
     entries: Sequence[MediaEntry],
 ) -> ScanCounts:
@@ -471,10 +470,10 @@ async def scan_chunk(
     counts = ScanCounts()
     keyed = await asyncio.to_thread(_keys_of, entries, counts)
     videos = {e: k for e, k in keyed.items() if e.kind == 'video'}
-    await _scan_videos(ctx, client, project_id, lock_key, policy, source, videos, counts)
+    await _scan_videos(ctx, client, project_id, lock_key, source, videos, counts)
     for entry in keyed:
         if entry.kind == 'track':
-            await _scan_gpx(ctx, project_id, policy, entry, counts)
+            await _scan_gpx(ctx, project_id, entry, counts)
     members = {e: k for e, k in keyed.items() if e.kind == 'member'}
     if members:
         await _scan_members(ctx, client, project_id, lock_key, members, counts)
@@ -631,13 +630,12 @@ async def _read_slice(
     client: PhotoPathClient,
     project_id: uuid.UUID,
     lock_key: int,
-    policy: str,
     source: str,
     queue: SourceQueue,
     seen_gpx: dict[str, str],
     entries: list[MediaEntry],
 ) -> JobResult | Yield | Paused | None:
-    done = await scan_chunk(ctx, client, project_id, lock_key, policy, source, entries)
+    done = await scan_chunk(ctx, client, project_id, lock_key, source, entries)
     state.counts.add(done)
     if not (done.failed or done.missing):
         read = {str(e.path): _stamp(e) for e in entries if e.kind == 'track'}
@@ -664,7 +662,6 @@ async def _scan_source(
     client: PhotoPathClient,
     project_id: uuid.UUID,
     lock_key: int,
-    policy: str,
     source: IngestSource,
 ) -> JobResult | Yield | Paused | None:
     """The media pass of one folder source; ``None`` once it ended. The listing is whole; what is read
@@ -689,7 +686,6 @@ async def _scan_source(
         client,
         project_id,
         lock_key,
-        policy,
         source.source_tag,
         queue,
         seen_gpx,
@@ -717,7 +713,6 @@ async def run(ctx: JobContext) -> JobResult | Yield | Paused:
     """``library_metadata_scan``: the media of every folder source of the project."""
     state = _State.restore(dict(ctx.resume_from or {}))
     async with bound_job_project(ctx) as project_id:
-        policy = await get_location_policy()
         client = get_photo_path_client()
         lock_key = current_project_key()
         sources = [s for s in await list_sources() if s.backend == 'folder']
@@ -725,7 +720,7 @@ async def run(ctx: JobContext) -> JobResult | Yield | Paused:
             state.source_index = index
             source = sources[index]
             if (
-                stop := await _scan_source(ctx, state, client, project_id, lock_key, policy, source)
+                stop := await _scan_source(ctx, state, client, project_id, lock_key, source)
             ) is not None:
                 return stop
             # a source's clips and edits are paired as its pass ends: a later source that fails the job

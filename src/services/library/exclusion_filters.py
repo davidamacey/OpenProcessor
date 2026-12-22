@@ -154,7 +154,7 @@ def with_locked_out(view: ViewFilter, project: uuid.UUID) -> ViewFilter:
 async def view_filter(session: AsyncSession, project: uuid.UUID) -> ViewFilter:
     """The :class:`ViewFilter` of the library's enabled rules, read once, and of its locked photos while it
     holds any."""
-    view = view_filter_of(await query.library_scope(session, project, positions=False))
+    view = view_filter_of(await query.library_scope(session, project))
     return with_locked_out(view, project) if await any_locked(session, project) else view
 
 

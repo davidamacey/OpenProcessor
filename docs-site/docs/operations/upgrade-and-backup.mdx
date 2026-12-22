@@ -108,6 +108,11 @@ The installer, in order:
 A re-run keeps your installed tiers, your VLM catalog choice and your GPU
 placement. Pass `--tiers`, `--vlm-model-id` or `--gpu-plan` only to change them.
 
+It also keeps your installed model profile and frame engine sizes, with or without
+`--gpu-plan`. Pass `--profile` to change them. They are sized again when the
+footprint changes, when the curation tier is added or dropped, or when
+`--gpu-plan` moves the engine to a card too small to hold the installed profile.
+
 A re-run that goes on to start services stops this install's running services before it
 plans the GPUs, so the plan and the model exports see the VRAM they will really have. If
 another project holds a card, the plan still refuses it, and the installer then starts the

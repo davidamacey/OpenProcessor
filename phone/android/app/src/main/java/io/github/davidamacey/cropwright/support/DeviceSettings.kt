@@ -93,7 +93,10 @@ class DeviceSettings(
 
     /** The choices the screen offers, in the iPhone app's order. */
     val CACHE_CHOICES = listOf(1, 2, 5, 10)
-    val FREE_UP_CHOICES = listOf(0, 7, 30, 60, 90, 180)
+
+    /** The free-up setting that turns freeing up off; every other choice is an age in days. */
+    const val FREE_UP_NEVER = 0
+    val FREE_UP_CHOICES = listOf(FREE_UP_NEVER, 7, 30, 60, 90, 180)
 
     private val wifiOnly = booleanPreferencesKey(WIFI_ONLY)
     private val cellular = booleanPreferencesKey(CELLULAR)

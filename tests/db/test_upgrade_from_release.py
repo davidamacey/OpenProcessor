@@ -408,7 +408,7 @@ LIVE_PROMOTION = (
     "JOIN training_runs r ON r.job_id = (j.params ->> 'run_job_id')::uuid "
     'WHERE p.superseded_at IS NULL AND p.triton_model_name = %s'
 )
-#: The same read of the head, where revision 0108 has renamed the columns.
+#: The same read of the head, where revision 0110 has renamed the columns.
 LIVE_PROMOTION_AT_HEAD = LIVE_PROMOTION.replace('triton_model_name', 'served_name').replace(
     'triton_version', 'served_version'
 )

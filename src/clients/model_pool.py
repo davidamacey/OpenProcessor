@@ -17,7 +17,7 @@ Usage:
 import asyncio
 import logging
 import time
-from collections.abc import Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -25,7 +25,7 @@ import grpc
 import tritonclient.grpc.aio as grpcclient_aio
 from tritonclient.utils import InferenceServerException
 
-from src.clients.model_residency import LOAD_TIMEOUT_S, READY_TIMEOUT_S, ensure_loaded
+from src.clients.model_residency import READY_TIMEOUT_S, MakeRoom, call_reloading
 from src.clients.model_router import ModelRouter, NoServerError
 from src.utils.retry import RetryExhaustedError, is_retryable_error
 
@@ -155,6 +155,7 @@ class AsyncModelPool:
         verbose: bool = False,
         router: ModelRouter | None = None,
         channel_options: Sequence[tuple[str, Any]] | None = None,
+        make_room: MakeRoom | None = None,
     ):
         """
         Initialize the async frame engine connection pool.
@@ -169,12 +170,15 @@ class AsyncModelPool:
             channel_options: The gRPC channel arguments of every channel; None is
                 :data:`GRPC_CHANNEL_OPTIONS`, the model server's. A pool to another kind of server
                 passes the options that server's ping policy agrees with.
+            make_room: Frees the card when a model this pool loads does not fit
+                (:func:`~src.clients.model_residency.ensure_loaded`).
         """
         self.url = url
         self.router = router or ModelRouter.single(url)
         self.pool_size = pool_size
         self.max_concurrent = max_concurrent
         self.verbose = verbose
+        self._make_room = make_room
         self._channel_options = tuple(
             GRPC_CHANNEL_OPTIONS if channel_options is None else channel_options
         )
@@ -293,10 +297,30 @@ class AsyncModelPool:
             self._indexes[server_url] = (idx + 1) % self.pool_size
             return idx
 
-    async def _next_client(self, model_name: str) -> grpcclient_aio.InferenceServerClient:
-        """A channel to the server the router picks for ``model_name`` (metadata reads)."""
+    async def _reloading[T](
+        self, model_name: str, server_url: str, call: Callable[[], Awaitable[T]]
+    ) -> T:
+        """Run ``call``; when it fails on the pool's own engine and the model turns out not to be loaded
+        (never asked for, idled out or evicted), load it there and run ``call`` once more. A call that
+        answers costs nothing extra. A call routed to another server of a serving profile loads
+        nothing."""
+        if server_url != self.url:
+            return await call()
+        return await call_reloading(
+            (model_name,),
+            call,
+            errors=(InferenceServerException, RetryExhaustedError),
+            failed=lambda outcome: isinstance(outcome, Exception),
+            make_room=self._make_room,
+            url=server_url,
+        )
+
+    async def _next_client(
+        self, model_name: str
+    ) -> tuple[str, grpcclient_aio.InferenceServerClient]:
+        """The server the router picks for ``model_name`` and a channel to it (metadata reads)."""
         with self.router.route(model_name) as route:
-            return self._channels(route.url)[await self._get_client_index(route.url)]
+            return route.url, self._channels(route.url)[await self._get_client_index(route.url)]
 
     async def infer(
         self,
@@ -325,9 +349,14 @@ class AsyncModelPool:
         if not self._initialized or self._semaphore is None:
             raise RuntimeError('AsyncModelPool not initialized. Call initialize() first.')
 
+        semaphore = self._semaphore
         with self.router.route(model_name) as route:
-            return await self._infer_on(
-                route.url, self._semaphore, model_name, inputs, outputs, timeout, retries
+            return await self._reloading(
+                model_name,
+                route.url,
+                lambda: self._infer_on(
+                    route.url, semaphore, model_name, inputs, outputs, timeout, retries
+                ),
             )
 
     async def _infer_on(
@@ -340,8 +369,6 @@ class AsyncModelPool:
         timeout: float,
         retries: int,
     ) -> Any:
-        await ensure_loaded(model_name)
-
         # Backpressure, bounded: a call that finds no free slot within its own timeout fails like
         # an exhausted retry (503) instead of waiting behind the others without limit.
         try:
@@ -432,9 +459,12 @@ class AsyncModelPool:
             return cached[1]
         if not self._initialized:
             raise RuntimeError('AsyncModelPool not initialized. Call initialize() first.')
-        client = await self._next_client(model_name)
-        await ensure_loaded(model_name)
-        metadata = await client.get_model_metadata(model_name, as_json=True, client_timeout=timeout)
+        server_url, client = await self._next_client(model_name)
+        metadata = await self._reloading(
+            model_name,
+            server_url,
+            lambda: client.get_model_metadata(model_name, as_json=True, client_timeout=timeout),
+        )
         for tensor in metadata.get('outputs', []):
             if tensor.get('name') == output_name:
                 shape = tuple(int(d) for d in tensor.get('shape', []))
@@ -446,9 +476,12 @@ class AsyncModelPool:
     async def _metadata_names(self, model_name: str, key: str, timeout: float) -> list[str]:
         if not self._initialized:
             raise RuntimeError('AsyncModelPool not initialized. Call initialize() first.')
-        client = await self._next_client(model_name)
-        await ensure_loaded(model_name)
-        metadata = await client.get_model_metadata(model_name, as_json=True, client_timeout=timeout)
+        server_url, client = await self._next_client(model_name)
+        metadata = await self._reloading(
+            model_name,
+            server_url,
+            lambda: client.get_model_metadata(model_name, as_json=True, client_timeout=timeout),
+        )
         return [str(t.get('name', '')) for t in metadata.get(key, [])]
 
     def get_stats(self) -> dict[str, Any]:
@@ -516,13 +549,6 @@ class AsyncModelPool:
         return bool(
             await clients[channel % len(clients)].is_model_ready(model_name, client_timeout=timeout)
         )
-
-    async def load_model(self, model_name: str, *, client_timeout: float = LOAD_TIMEOUT_S) -> None:
-        """Ask the server (explicit model control) to load ``model_name``; raises on failure,
-        and when the server does not answer within ``client_timeout``."""
-        if not self._initialized:
-            raise RuntimeError('AsyncModelPool not initialized. Call initialize() first.')
-        await self._first_server().load_model(model_name, client_timeout=client_timeout)
 
     async def close(self) -> None:
         """Close all client connections."""

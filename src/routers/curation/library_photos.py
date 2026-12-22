@@ -65,7 +65,7 @@ async def get_library_summary(session: DbSessionDep) -> LibrarySummary:
     and people signals have got (pending and failed photos; a skipped one counts as done)."""
     project = current_project_id()
     async with project_tx(session, project):
-        scope = await query.library_scope(session, project, positions=False)
+        scope = await query.library_scope(session, project)
         return await library_summary(session, scope)
 
 

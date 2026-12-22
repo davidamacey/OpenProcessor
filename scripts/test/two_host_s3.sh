@@ -8,21 +8,23 @@
 #   scripts/test/two_host_s3.sh --down     remove both projects, their volumes and the run folder
 #
 # Property under test: no shared file system. Project `op-s3-a` (this script's HOST A: PostgreSQL, Valkey, the API,
-# the frame engine on GPU 2, the local S3 server) keeps its data under $ROOT/a; project `op-s3-b` (HOST B: the jobs,
-# curation, export and trainer workers on GPU 0) has its own install folder, volumes and data under $ROOT/b and is
+# the frame engine, the local S3 server) keeps its data under $ROOT/a; project `op-s3-b` (HOST B: the jobs,
+# curation, export and trainer workers) has its own install folder, volumes and data under $ROOT/b and is
 # joined to A's compose network as an external network (docker/test/compose.second_host.yml). B has no mount of A's
 # data folder; it learns the bucket from its own .env and the database and broker passwords from copies of A's files.
-# One machine does it because it is the only one with NVIDIA GPUs for the engine and the trainer.
+# One machine does it because it is the only one with NVIDIA GPUs for the engine and the trainer. Both hosts use one
+# card, OP_S3_GPU (default 2).
 #
 # Environment (all optional): OP_S3_ROOT (default <repo>/.claude/tmp/two_host_s3), OP_S3_DATA_DIR (the sample photos
 # folder, default <repo>/data/samples/coco_car_wheel), OP_TWO_HOST_INSTALL_ARGS (extra installer options, for
-# example --image-tag TAG or --release-dir DIR --version vX.Y.Z), OP_API_KEY.
+# example --image-tag TAG or --release-dir DIR --version vX.Y.Z), OP_S3_GPU, OP_API_KEY.
 # Docs read: Docker Compose external networks (https://docs.docker.com/compose/how-tos/networking/), the compose
 # merge rules for `!override` (https://docs.docker.com/reference/compose-file/merge/).
 set -euo pipefail
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 ROOT="${OP_S3_ROOT:-${REPO}/.claude/tmp/two_host_s3}"
+CARD="${OP_S3_GPU:-2}"
 A_PROJECT=op-s3-a
 B_PROJECT=op-s3-b
 A_DIR="${ROOT}/a"
@@ -38,19 +40,19 @@ READY_TIMEOUT_S=600
 MARKER=.two_host_s3_run
 
 STEPS=(
-    "preflight: docker, GPUs 0 and 2 visible, neither project exists, the sample photos exist"
-    "install A with a local store: setup-openprocessor.sh --dir ${A_DIR} --project ${A_PROJECT} --storage local, frame engine on GPU 2, not started"
+    "preflight: docker, GPU ${CARD} visible, neither project exists, the sample photos exist"
+    "install A with a local store: setup-openprocessor.sh --dir ${A_DIR} --project ${A_PROJECT} --storage local, frame engine on GPU ${CARD}, not started"
     "start A's services (postgres, valkey, db-migrate, api, frame-engine) and wait for the API"
     "ingest 20 public COCO photos on A (their originals are files of A's local store)"
     "start the local S3 server of A and run: ./openprocessor storage move --to s3://${BUCKET} --yes (copy, verify every SHA-256, switch)"
-    "bring up B: its own folder with a copy of A's compose files, secrets and .env (new project name, data folder, GPU 0), joined to A's network, workers only"
+    "bring up B: its own folder with a copy of A's compose files, secrets and .env (new project name, data folder, GPU ${CARD}), joined to A's network, workers only"
     "check B has no mount of A's data folder, and every original in the bucket read from B has the SHA-256 of its key"
     "ingest the example's photos on A, train on B (the trainer's probe profile, a few epochs), export and promote (scripts/examples/wheel_example_live.py)"
     "read the photos and the promoted model back on A (the example's detect step) and check the originals again from B"
     "report: every step done; no file of A's data folder opened by B"
 )
 
-usage() { sed -n '3,19p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '3,20p' "$0" | sed 's/^# \{0,1\}//'; }
 log() { printf '== %s\n' "$*"; }
 die() {
     printf 'two_host_s3: %s\n' "$*" >&2; exit 1
@@ -110,7 +112,7 @@ wait_for() { # wait_for SECONDS DESCRIPTION COMMAND...: a bounded wait on a sign
 
 step_preflight() {
     command -v docker > /dev/null || die "docker is not installed"
-    nvidia-smi -i 0,2 --query-gpu=index --format=csv,noheader > /dev/null || die "GPUs 0 and 2 are not both visible"
+    nvidia-smi -i "$CARD" --query-gpu=index --format=csv,noheader > /dev/null || die "GPU ${CARD} is not visible"
     local project
     for project in "$A_PROJECT" "$B_PROJECT"; do
         [[ -z "$(docker ps -aq --filter "label=com.docker.compose.project=${project}")" ]] \
@@ -127,8 +129,8 @@ step_install_a() {
         --tiers core,curation,trainer --port-base "$A_PORT_BASE" --data-dir "${A_DIR}/data" \
         --source-root "$(dirname "$SAMPLE_DIR")" --no-start \
         ${OP_TWO_HOST_INSTALL_ARGS:-}
-    env_put "${A_DIR}/.env" FRAME_ENGINE_GPU_ID 2
-    env_put "${A_DIR}/.env" API_GPU_ID 2
+    env_put "${A_DIR}/.env" FRAME_ENGINE_GPU_ID "$CARD"
+    env_put "${A_DIR}/.env" API_GPU_ID "$CARD"
 }
 
 step_start_a() {
@@ -187,8 +189,8 @@ step_bring_up_b() {
     cp -a "${A_DIR}/.env" "${B_DIR}/.env"
     env_put "${B_DIR}/.env" COMPOSE_PROJECT_NAME "$B_PROJECT"
     env_put "${B_DIR}/.env" OP_DATA_DIR "${B_DIR}/data"
-    env_put "${B_DIR}/.env" API_GPU_ID 0
-    env_put "${B_DIR}/.env" OP_TRAIN_GPU_ORDER 0
+    env_put "${B_DIR}/.env" API_GPU_ID "$CARD"
+    env_put "${B_DIR}/.env" OP_TRAIN_GPU_ORDER "$CARD"
     # B's tier workers read the bucket and database through A's service names; it publishes no port.
     dc_b up -d --wait "${B_SERVICES[@]}"
 }
@@ -216,7 +218,7 @@ originals_from_b() {
 step_application() {
     need_key 8
     "${REPO}/.venv/bin/python" "${REPO}/scripts/examples/wheel_example_live.py" --api "http://localhost:${A_API_PORT}" \
-        --data-dir "$SAMPLE_DIR" --container-dir "$SAMPLE_IN_CONTAINER" --gpu 0 --epochs 3 \
+        --data-dir "$SAMPLE_DIR" --container-dir "$SAMPLE_IN_CONTAINER" --gpu "$CARD" --epochs 3 \
         --results "${ROOT}/results.json"
 }
 

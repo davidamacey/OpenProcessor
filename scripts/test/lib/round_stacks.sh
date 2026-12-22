@@ -13,6 +13,17 @@
 
 # The card of the stack on real engines: the 12 GB GPU 1, so it runs the small footprint an install picks there (#510).
 _GPU_STACK_CARD=1
+# The GPU profile an install of that card gets: its engines and configs are the view of this profile.
+_GPU_STACK_PROFILE=small
+
+# _card_models: the model repository of the real-engine stack, the view of its card's profile beside the test
+# repository (scripts/test/profile_test_models.sh), so it outlives the round.
+_card_models() {
+    local models
+    models=$(input_value OP_TRT_TEST_MODELS)
+    models=${models:-<OP_TRT_TEST_MODELS>}
+    printf '%s-%s' "${models%/}" "$_GPU_STACK_PROFILE"
+}
 
 # _stack_exports NAME BASE OVERLAYS: the variables of one harness stack, as shell text for a step.
 _stack_exports() {
@@ -31,7 +42,7 @@ _stack_exports() {
     # compose.real-engine.yml refuses to parse without the model folder, so up, exec and down all need these; the card
     # is also the one compose.media-gpu.yml gives the media worker
     [[ $overlays == *compose.real-engine.yml* || $overlays == *compose.media-gpu.yml* ]] && printf ' OP_TEST_GPU_ID=%s' "$_GPU_STACK_CARD"
-    [[ $overlays == *compose.real-engine.yml* ]] && printf ' OP_TEST_MODELS=%q' "$(input_value OP_TRT_TEST_MODELS)"
+    [[ $overlays == *compose.real-engine.yml* ]] && printf ' OP_TEST_MODELS=%q' "$(_card_models)"
     [[ $overlays == *compose.scale-db.yml* ]] && printf ' VERIFY_POSTGRES_PORT=%s' "$SCALE_PG_PORT"
     # the Python API beside the front, for the differential runner (compose.py-api.yml, tier py-differential)
     [[ $overlays == *compose.py-api.yml* ]] && printf ' VERIFY_PY_API_PORT=%s' "$((base + 3))"
@@ -50,7 +61,7 @@ _stack_up() {
     local name=$1 base=$2 overlays=$3 services=${4:-} after=${5:-}
     local residency=''
     # A stack on a card runs the residency a fresh install picks for that card (card_residency.sh: the installer's
-    # footprint rule gives OP_MODEL_PRELOAD and OP_MODEL_ON_DEMAND; on the 12 GB GPU 1 the `small` footprint, #510).
+    # footprint rule gives OP_MODEL_PRELOAD; on the 12 GB GPU 1 the `small` footprint, #510).
     # An assignment, not `eval "$(...)"`, so that a failure to read them fails the step under `set -e`.
     [[ $overlays == *compose.real-engine.yml* ]] \
         && residency="residency=\$(scripts/test/lib/card_residency.sh $_GPU_STACK_CARD); eval \"\$residency\"; "
@@ -103,22 +114,23 @@ _stack_pytest() {
     step_sh pytest "$timeout_s" "$(_stack_exports "$name" "$base" "$overlays"); export ${_stack_env:+$_stack_env }OP_API_KEY=\"\$(< $(printf '%q' "$(keys_dir "$name")")/owner.key)\"; $(ids_collect_text "$CUR_TIER" "$paths" "$expr") && exec \"$PY\" -m pytest $paths -q --no-cov -rs -p no:cacheprovider -m '$expr' --junitxml='$junit' $*"
 }
 
-# -- GPU 0, phase 1 ------------------------------------------------------------------------------------------
+# -- the device card, phase 1 ------------------------------------------------------------------------------------------
 
-# The device tests of the Rust engine on card 0 from the one all-features archive, with the inputs of the host
+# The device tests of the Rust engine on DEVICE_CARD from the one all-features archive, with the inputs of the host
 # (gpu_device_tests.sh, plan 20 decision 7 and 8; its own JUnit file is the tier's). The ids are those the runner runs:
 # its ignored card tests only, under its own filter (its packages less the carved-out writers), read from the runner so
 # the two cannot drift.
 tier_rust_gpu_device() {
     ids_nextest gpu gpu-device only "$("$ROOT/scripts/test/gpu_device_tests.sh" --print-filter 2> /dev/null)"
     CUR_DIR=$ROOT
-    step_sh runner 28800 "scripts/test/gpu_device_tests.sh --gpu 0 --env-file '$INPUTS_FILE' --archive '$OUT/archives/gpu.tar.zst' --junit '$OUT/$(tier_get rust-gpu-device junit)' --log '$OUT/rust-gpu-device.runner.log'"
+    # the timing tables assert answers, not times: a small sample budget is enough
+    step_sh runner 28800 "export OP_PERMODEL_BUDGET_MS=2000; scripts/test/gpu_device_tests.sh --gpu $DEVICE_CARD --env-file '$INPUTS_FILE' --archive '$OUT/archives/gpu.tar.zst' --junit '$OUT/$(tier_get rust-gpu-device junit)' --log '$OUT/rust-gpu-device.runner.log'"
 }
 
 # The real-weights writers of every native model and the judges that compare them (plan 20 R-P1): one JUnit case
 # per model from the judge's exit code (run_real.py, lane v8-ti-parity).
 tier_native_parity_real() {
-    step run-real 14400 "$PY" scripts/native_parity/run_real.py --gpu 0 --env-file "$INPUTS_FILE" \
+    step run-real 14400 "$PY" scripts/native_parity/run_real.py --gpu "$DEVICE_CARD" --env-file "$INPUTS_FILE" \
         --archive "$OUT/archives/gpu.tar.zst" --junit "$OUT/$(tier_get native-parity-real junit)"
 }
 
@@ -154,7 +166,7 @@ tier_py_gpu() {
 # stack; its photo list (OP_R1E_LIST) is an input of the host, the Python client's answers (OP_R1E_EXPECTED) are
 # written by the round from that same engine (scripts/bench/frame_engine_client_answers.py, one photo in flight)
 # into the out folder, just before the test reads them. The detector is the fused one the stack preloads.
-R1E_DETECTOR=yolov11_small_trt_end2end
+R1E_DETECTOR=yolo26_small_trt
 tier_rust_stack() {
     local extract
     extract=$(nextest_extract_dir "$CUR_TIER")
@@ -171,6 +183,17 @@ tier_py_live_burn() {
     local _stack_env
     _stack_env="VIDEO_SET_V_ROOT=$(printf '%q' "$(input_value OP_VIDEO_SET_V)")"
     _stack_pytest op-r3-gpu 14780 "$_GPU_STACK_OVERLAYS" 7200 -p no:xdist
+}
+
+# What each model holds on the 12 GB card (scripts/bench/model_vram_table.py) against the stack's own engine; the
+# log starts with the models whose test-repository config differs from the tracked one (the device tiers of GPU 0
+# keep that repository as it is). Exit 1 when a model of the library ingest set is refused.
+tier_vram_table() {
+    local models
+    models=$(input_value OP_TRT_TEST_MODELS)
+    stepn config-diff 600 scripts/test/profile_test_models.sh --from "${models:-<OP_TRT_TEST_MODELS>}" --diff
+    step_sh measure 3600 "set -e; $_gpu_engine_addr; exec \"$PY\" scripts/bench/model_vram_table.py --container \$(ids frame-engine) --engine-url \$addr --metrics-url http://\$ip:8002/metrics --gpu $_GPU_STACK_CARD --out '$OUT/vram'"
+    junit_steps
 }
 
 # The converters and exports run inside the export image, which pins the packages they need (Dockerfile target
@@ -212,12 +235,14 @@ tier_py_export() {
 
 track_stack_gpu() {
     # no stack on engines the round could not build: its tiers are NOT RUN with the reason (check_needs)
-    if { tier_selected py-gpu || tier_selected rust-stack || tier_active py-live-burn; } && [[ $DRY == 1 || -e $OUT/.built/engines-1 ]]; then
+    if { tier_selected py-gpu || tier_selected rust-stack || tier_selected vram-table || tier_active py-live-burn; } && [[ $DRY == 1 || -e $OUT/.built/engines-1 ]]; then
         stage_run stack-gpu-up _gpu_stack_up op-r3-gpu
         stage_run stack-gpu-key _gpu_stack_key
         tier_run py-gpu
         tier_run rust-stack
         tier_active py-live-burn && tier_run py-live-burn
+        # last: it leaves the engine with nothing loaded
+        tier_run vram-table
         stage_run stack-gpu-down _gpu_stack_down
     fi
     # an excluded tier needs no stack: it is reported NOT RUN with its reason (tier_run)

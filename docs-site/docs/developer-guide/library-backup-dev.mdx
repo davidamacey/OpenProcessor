@@ -40,6 +40,15 @@ run (`SourcesError`). A bucket store is protected by the bucket, not read here.
 
 ## A backup run (`runs.py`, job kind in the exclusive group `backup`)
 
+A run is refused (`restore_running`) while a restore holds the install, the command line's `backup now --direct`
+included. Before it fails the rows a stopped run left `running`, it unlocks and reconciles the repository (below),
+so a run that finished its last file pass is closed as a `partial` point instead (restorable and never pruned, but
+its unreadable-file check never ran); if the repository cannot be listed the rows
+stay `running`.
+
+One limit: if a run fails after its last pass started and neither the `failed` marker nor the row's end can be
+written, the next run closes it as such a `partial` point.
+
 1. `restic cat config`: a missing repository is `target_missing` (never initialized by a run), a wrong password
    `wrong_password`, a local target with too little room `target_full`.
 2. **File pass A**: the included folders and files, tagged `op`, `run:<id>`, `files`.
@@ -53,9 +62,25 @@ run (`SourcesError`). A bucket store is protected by the bucket, not read here.
 A restic exit 3 still wrote its snapshot: the run is `partial` only when every unreadable path is a file the
 manifest does not name or one erased inside the run, otherwise `failed` with `source_unreadable`. After a run,
 the tick starts, never the backup itself, the follow-ups: the check, the periodic restore test, the prune
-(`retention.py`: `restic forget --group-by host,paths --keep-* --prune`) and then the **reconcile**
+(`retention.py`, below) and then the **reconcile**
 (`reconcile.py`): the repository is the truth of which restore points exist and `backup_runs` is its served
-index; a run is a restore point when it holds a dump and a later file pass.
+index; a run is a restore point when it holds a dump and its last file pass (known by the job's manifest folder,
+`jobs/<job id>/manifest`, among its paths, not by its time), and no `failed` marker.
+
+A run that ends failed once its last file pass has started writes a small snapshot tagged `op`, `run:<id>`,
+`failed` (restic cannot add a tag to the run's own snapshots from this client). The next prune removes the run,
+the marker with it. Until then the reconcile leaves a marked run out, so a database
+without the run's failed row (an older restored copy, a new install) does not list it. A run whose worker was
+killed has no marker.
+
+Retention thins whole runs, because a run's file passes have paths of their own and grouping by paths never
+thins them. The prune removes, in order: the snapshots of runs that are no restore point (marked `failed`,
+stopped before their last pass, or failed by their row), never a run whose row says succeeded or partial, so a
+failed run never takes a good run's place; then
+`restic forget --tag db --group-by host --keep-*` picks the dumps to keep; then every other snapshot of a removed
+dump's run goes by id; then `restic prune --max-unused 0` deletes the data, so erased files do not stay in the
+repository's unused space (restic [Removing backup snapshots](https://restic.readthedocs.io/en/stable/060_forget.html)).
+A file erased from the library stays in the backups until the last run that holds it is thinned.
 
 ## Verify: prove it by restoring
 
@@ -74,8 +99,23 @@ are removed at the end, on a failure too.
 `<live>_restore_<stamp>` with the live database's owner, encoding and collation, then migrate to head (a dump
 this build cannot read is `schema_too_new`); copy the live access list and role settings; compare exact counts
 (`verify_mismatch`); inside the restore database, keep the live `backup_targets` and the live accounts
-(`restore_accounts.py`: passwords, revoked keys, passkeys, people, audit rows) over the restored copy; write the
-journal and send `op.backup.swap`.
+(`restore_accounts.py`: passwords, revoked keys, passkeys, people, sign-in rules, audit rows) over the restored
+copy; unless the accounts came from the backup, narrow the copy's shares and grants (`restore_shares.py`) and what a
+live share shows (`restore_visibility.py`: photo marks and positions, keep-out rules and undone releases,
+shared-album members, location and privacy policies) to what the live database holds, and revoke the person keys it
+does not hold. A photo of a live library that only the copy holds was erased since: it comes back trashed, hidden and
+archived (`accounts.photos_in_trash`); the restore records the photos the copy does not hold, added after the dump or while it
+ran, as runs of photo keys (`photos_added_since`, small whatever the library's size) so the undo does not take them
+for erased. The requests in flight and running work are drained first
+(`swap.drain_running_work`), here and in the undo: a pausable job is paused, the others are waited for, none is
+canceled, and `jobs_still_running` stops the restore. What the drain paused is resumed when the prepare or undo
+fails, and, from the journal's `paused_jobs`, when the swap is rolled back. A prepare that was killed and an undo
+have no such list: they queue again the jobs paused since the maintenance began, or since the undone restore started
+(`swap.requeue_drained`); a job a person had paused before stays paused. For a point
+older than revision `0104`, carry the settings the upgrade imported (`restore_settings.py`); write the journal and
+send `op.backup.swap` (a refused send leaves the journal for the stall tick). A prepare whose job loses its lease
+before the journal is taken back: the tick sends the executor, which drops the restore database and ends
+maintenance.
 
 **Swap** (`swap.py`): not a job, because a job's heartbeat loses its lease when the database goes away. A
 journal in `maintenance/state.json` outlives every service; each step reads `pg_database` and the journal,
@@ -83,9 +123,11 @@ does only what is not done, then advances it, so the executor can be sent again 
 drain requests and stop running work (`jobs_still_running` stops the restore); `ALLOW_CONNECTIONS false` and
 terminate other sessions; **one transaction on the cluster's `postgres` database that renames live to
 `<before>` and the restored database to the live name**; check; the **post-restore transaction**
-(`post_restore.py`: empty `events`, settle `added_xid` columns, move phone sync marks); `read_only`; reconcile;
+(`post_restore.py`: empty `events`, settle `added_xid` columns, move phone sync marks, remove the `running`
+backup row the dump holds, which the reconcile lists again from the repository); `read_only`; reconcile;
 restore missing files from the point (never overwriting); `off`; the health report of every library. Before
-the rename a failure is taken back; after it the executor only goes forward and the beat tick
+the rename a failure is taken back; after it the executor only goes forward (an undo goes on past a reconcile it
+cannot do, because it needs nothing from the repository; the next prune reconciles) and the beat tick
 `backup_maintenance` sends it again while the install is `offline`. The beat lock is on the cluster's
 `postgres` database so it survives the swap. Undo and discard of the kept database are the job
 `backup_restore_finish`.

@@ -191,7 +191,10 @@ ANALYSIS_TILE_WORDS: Final[dict[str, str]] = {
     'analysing': 'Analyzing',
     'refused': 'Could not be analyzed',
 }
-"""The short line a video tile shows while it has no analysis; a ``done`` video shows none."""
+"""The short line a video tile shows while it has no analysis."""
+
+NO_PREVIEW_TILE_WORDS: Final = 'No preview'
+"""The line of an analysed video that has no poster (no still was usable, or the photo engine refused it)."""
 
 
 def time_left_words(seconds: float) -> str:

@@ -64,14 +64,14 @@ const GOLDEN: &[Golden] = &[
     g("scrfd_10g_bnkps", 16, &[4, 8, 16], 5000, 4096, 1),
     g("scrfd_10g_bnkps_uint8", 16, &[4, 8, 16], 5000, 4096, 1),
     g("yolo26_small_pose", 8, &[8], 5000, 4096, 1),
-    g("yolo26_small_trt", 16, &[4, 8, 16], 5000, 4096, 2),
+    g("yolo26_small_trt", 16, &[4, 8, 16], 5000, 4096, 1),
     g(
         "yolov11_small_trt_end2end",
         64,
         &[8, 16, 32, 64],
         5000,
         4096,
-        2,
+        1,
     ),
 ];
 

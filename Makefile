@@ -39,7 +39,6 @@ PYTHON ?= $(if $(wildcard .venv/bin/python),.venv/bin/python,python3)
 API_SERVICE := api-py
 # One-shot export-image container: the converters and the export scripts are not in the API image.
 EXPORT_RUN = $(COMPOSE) run --rm --no-deps -T model-export
-AUTO_LABEL_SERVICE := curation-auto-label-worker
 # The key goes to curl on stdin as a header file (curl -H @-, https://curl.se/docs/manpage.html#-H), so it never
 # shows in the process list; ab has no such option and takes the header on its command line.
 API_CURL = printf 'Authorization: Bearer %s\n' "$$OP_API_KEY" | curl -H @-
@@ -141,16 +140,6 @@ up: layout-guard ensure-host-bind-mount-dirs ## Start the core stack (frame engi
 	@echo "Services starting. Check status with: make status"
 	@echo "API available at: http://localhost:$(API_PORT)"
 	@echo "Monitoring (Prometheus/Grafana/Loki/dcgm) is opt-in: make up-monitoring"
-
-.PHONY: cluster-gpu
-cluster-gpu: layout-guard ## Recreate the auto-label worker with one GPU (OP_CLUSTER_GPU_DEVICE, default 0) for cuML clustering
-	$(COMPOSE) -f deploy/compose/docker-compose.gpu-clustering.yml --profile curation up -d --no-deps --force-recreate $(AUTO_LABEL_SERVICE)
-	@echo "Worker recreated with GPU passthrough. The next recluster probes free VRAM and reports backend gpu or cpu in the auto-label status."
-
-.PHONY: cluster-cpu
-cluster-cpu: layout-guard ## Recreate the auto-label worker without GPU passthrough (sklearn / umap-learn)
-	$(COMPOSE) --profile curation up -d --no-deps --force-recreate $(AUTO_LABEL_SERVICE)
-	@echo "Worker recreated without GPU passthrough (clustering runs on CPU)."
 
 .PHONY: up-monitoring
 up-monitoring: layout-guard ensure-host-bind-mount-dirs ## Start the core stack PLUS monitoring (opt-in on a shared host -- alloy mounts docker.sock and tails every container, dcgm-exporter reserves all GPUs)

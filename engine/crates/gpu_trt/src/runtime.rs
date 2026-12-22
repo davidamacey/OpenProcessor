@@ -167,6 +167,11 @@ pub(crate) struct RuntimeInner {
 }
 
 impl RuntimeInner {
+    /// The load's workspace arena is allocated (see [`crate::Engine::workspace_allocated`]).
+    pub(crate) fn workspace_allocated(&self) {
+        self.state.allocator.workspace_allocated();
+    }
+
     /// Runs one TensorRT call: `None` from `f`, or an error recorded on this thread meanwhile, fails it
     /// with what was recorded (a refused allocation first).
     pub(crate) fn call<T>(

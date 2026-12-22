@@ -135,6 +135,26 @@ def test_a_replayed_photo_an_earlier_source_created_counts_as_a_duplicate() -> N
     assert {m.photo.photo_key: m.copied_here for m in plan.replayed} == {1: False, 2: True}
 
 
+def test_a_photo_another_job_brought_from_this_source_is_held_and_counts_as_a_duplicate() -> None:
+    one, two = photo(1, item(1, cls='car'), item(2, cls='bus')), photo(2, item(3, cls='car'))
+    held = {one.content_sha256: (70, 'x' * 32), two.content_sha256: (71, 'y' * 32)}
+    theirs, ours = (70, 'b', one.image_id), (71, 'b', two.image_id)
+    plan = _split([one, two], held=held, combined={theirs, ours}, other_jobs={theirs})
+    assert [(m.photo.photo_key, m.target_key) for m in plan.held] == [(1, 70)]
+    assert [m.photo.photo_key for m in plan.replayed] == [2]
+    assert not plan.duplicate
+    actions = {i.keys.crop_id: Action('copy', 'car') for p in (one, two) for i in p.items}
+    actions[one.items[1].keys.crop_id] = Action('skip')
+    assert dict(counts_of(plan, actions, {})) == {
+        'images_failed': 0,
+        'images_copied': 1,
+        'images_duplicate': 1,
+        'items_copied': 1,
+        'items_merged': 1,
+        'items_skipped': 1,
+    }
+
+
 def test_every_item_is_decided_by_its_class_name_through_the_mapping() -> None:
     items = (
         item(1, cls='car'),

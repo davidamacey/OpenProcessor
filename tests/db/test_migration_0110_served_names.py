@@ -1,5 +1,4 @@
-"""``0108_served_names`` on an install at ``0107_model_purpose``, up and down (pending the wave run: needs
-PostgreSQL 18 and revision 0107, which is not on the rename lane's base).
+"""``0110_served_names`` on an install at ``0109_music_analysis_attempted``, up and down.
 
 Rows of every kind the revision touches are written with their old names, upgraded, read through the repositories
 under their new names, downgraded and compared with what was written.
@@ -25,7 +24,7 @@ if TYPE_CHECKING:
 
 pytestmark = [pytest.mark.db, pytest.mark.asyncio]
 
-PREVIOUS = '0107_model_purpose'
+PREVIOUS = '0109_music_analysis_attempted'
 NAME = 'cars'
 RECIPE = {'max_batch': 8}
 
@@ -41,7 +40,7 @@ def _move(pg: PgDatabase, revision: str, *, down: bool) -> None:
 
 
 def _seed(pg: PgDatabase) -> dict[str, Any]:
-    """One row of each stored shape, with the names of ``0107``."""
+    """One row of each stored shape, with the names of ``0109``."""
     project = make_project(pg)
     train = insert_row(pg, project, 'completed', 'train')
     sql(
@@ -135,7 +134,7 @@ def _seed(pg: PgDatabase) -> dict[str, Any]:
 
 
 def _stored(pg: PgDatabase) -> dict[str, list[tuple[Any, ...]]]:
-    """What the seeded install holds, by the names of ``0107``."""
+    """What the seeded install holds, by the names of ``0109``."""
     return {
         'promotions': sql(pg, 'SELECT triton_model_name, triton_version FROM promotions'),
         'engines': sql(

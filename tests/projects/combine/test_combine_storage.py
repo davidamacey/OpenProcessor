@@ -57,14 +57,14 @@ class FakeFront:
 
 
 def test_a_kept_original_is_kept_into_the_target(state: Path) -> None:
-    plan = target_key(KEPT, source=_record('src', 7), target=_record('tgt', 9))
+    plan = target_key(KEPT, source_slug='src', target=_record('tgt', 9))
     assert plan == KeyPlan('kept', KEPT, None)
 
 
 def test_a_dataset_import_file_lands_under_combined_not_under_datasets(state: Path) -> None:
     source, target = _record('src', 7), _record('tgt', 9)
     key = 'source/project_state/src/uploads/datasets/0123456789abcdef/img.jpg'
-    plan = target_key(key, source=source, target=target)
+    plan = target_key(key, source_slug=source.slug, target=target)
     assert plan.kind == 'copied'
     assert plan.path == state / 'projects/src/uploads/datasets/0123456789abcdef/img.jpg'
     assert plan.dest == (
@@ -84,14 +84,14 @@ def test_a_dataset_import_file_lands_under_combined_not_under_datasets(state: Pa
     ],
 )
 def test_any_other_key_is_shared_as_it_is(state: Path, key: str) -> None:
-    plan = target_key(key, source=_record('src', 7), target=_record('tgt', 9))
+    plan = target_key(key, source_slug='src', target=_record('tgt', 9))
     assert plan == KeyPlan('shared', key, key)
 
 
 def test_a_key_that_climbs_out_is_refused(state: Path) -> None:
     key = 'source/project_state/src/uploads/../../tgt/uploads/x.jpg'
     with pytest.raises(ValueError, match='unsafe storage key part'):
-        target_key(key, source=_record('src', 7), target=_record('tgt', 9))
+        target_key(key, source_slug='src', target=_record('tgt', 9))
 
 
 @pytest.mark.asyncio
@@ -111,7 +111,7 @@ async def test_place_files_counts_each_kind(state: Path, monkeypatch: pytest.Mon
         'source/project_state/src/uploads/datasets/d1/b.jpg',
         'source/archive/x.jpg',
     ]
-    plans = [target_key(k, source=source, target=target) for k in keys]
+    plans = [target_key(k, source_slug=source.slug, target=target) for k in keys]
     # b.jpg is already in the target (a replayed page)
     dest = plans[3].dest
     assert dest is not None
@@ -139,7 +139,7 @@ async def test_a_keep_error_names_the_key_and_the_reason(
 ) -> None:
     front = FakeFront([PhotoPathError(KEPT, 'not_found', 'no such file')])
     monkeypatch.setattr(storage, 'get_photo_path_client', lambda: front)
-    plan = target_key(KEPT, source=_record('src', 7), target=_record('tgt', 9))
+    plan = target_key(KEPT, source_slug='src', target=_record('tgt', 9))
     with pytest.raises(RuntimeError, match=f'combine could not place {KEPT}: not_found'):
         await place_files(_record('tgt', 9), [plan])
 
@@ -148,14 +148,14 @@ async def test_a_keep_error_names_the_key_and_the_reason(
 async def test_a_missing_import_file_fails_the_page(state: Path) -> None:
     source, target = _record('src', 7), _record('tgt', 9)
     key = 'source/project_state/src/uploads/datasets/d1/gone.jpg'
-    plan = target_key(key, source=source, target=target)
+    plan = target_key(key, source_slug=source.slug, target=target)
     with pytest.raises(RuntimeError, match=f'combine could not place {key}'):
         await place_files(target, [plan])
 
 
 @pytest.mark.asyncio
 async def test_a_kept_original_needs_the_target_key(state: Path) -> None:
-    plan = target_key(KEPT, source=_record('src', 7), target=_record('tgt', None))
+    plan = target_key(KEPT, source_slug='src', target=_record('tgt', None))
     with pytest.raises(ProjectHasNoKeyError):
         await place_files(_record('tgt', None), [plan])
 
@@ -190,7 +190,7 @@ def _imported(state: Path) -> KeyPlan:
     source, target = _record('src', 7), _record('tgt', 9)
     _upload(source, 'datasets', 'd1', 'x.jpg')
     key = 'source/project_state/src/uploads/datasets/d1/x.jpg'
-    plan = target_key(key, source=source, target=target)
+    plan = target_key(key, source_slug=source.slug, target=target)
     assert plan.kind == 'copied'
     assert plan.path is not None
     assert plan.path.exists()

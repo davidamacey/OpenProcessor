@@ -109,6 +109,7 @@ describe('sendParts', () => {
       .mockResolvedValueOnce(
         job({
           n_photos_copied: 2,
+          n_photos_failed: 1,
           n_items_copied: 3,
           n_classes_copied: 1,
           n_left_out_by_rules: 0,
@@ -120,6 +121,7 @@ describe('sendParts', () => {
       .mockResolvedValueOnce(
         job({
           n_photos_copied: 5,
+          n_photos_failed: 2,
           n_items_copied: 1,
           n_classes_copied: 2,
           n_left_out_by_rules: 1,
@@ -134,6 +136,7 @@ describe('sendParts', () => {
       slug: 'cars',
       total: {
         n_photos_copied: 7,
+        n_photos_failed: 3,
         n_items_copied: 4,
         n_classes_copied: 2,
         n_left_out_by_rules: 1,

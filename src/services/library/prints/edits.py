@@ -24,11 +24,17 @@ import re
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Final
 
-from src.db.repos import library_memory_reads as reads, library_place_reads, print_documents as repo
+from src.db.repos import (
+    library_memory_reads as reads,
+    library_place_reads,
+    print_documents as repo,
+    settings as settings_repo,
+)
 from src.db.repos.photos import photo_keys_by_image_id, photo_names
 from src.db.session import project_tx
 from src.domain import print_words
 from src.domain.date_words import day_words
+from src.domain.location_policy import serves_towns
 from src.domain.print_geometry import (
     PageFrame,
     PageSize,
@@ -534,12 +540,17 @@ def _wants_pages(body: PrintEdit) -> int:
 async def _read_said(
     session: AsyncSession, project: uuid.UUID, keys: Sequence[int]
 ) -> dict[int, Said]:
-    """File name, day and town of each photo, by set."""
+    """File name, day and, where the location policy serves one, town of each photo, by set."""
     if not keys:
         return {}
     names = await photo_names(session, project, keys)
     facts = {f.photo_key: f.taken_local for f in await reads.photo_facts(session, project, keys)}
-    towns = await library_place_reads.photo_towns(session, project, keys)
+    policy = await settings_repo.location_policy_in(session, project)
+    towns = (
+        await library_place_reads.photo_towns(session, project, keys)
+        if serves_towns(policy)
+        else {}
+    )
     return {
         k: Said(
             stored_file_name(*names[k]) if k in names else None,
@@ -760,7 +771,7 @@ async def candidates(
         )
         shown = found[:limit]
         keys = [c.photo_key for c in shown]
-        scope = await query.library_scope(session, project, positions=False)
+        scope = await query.library_scope(session, project)
         tiles = await keyed_tiles_for(session, scope, keys)
         subjects = await photo_subjects(session, project, keys)
     last = shown[-1] if len(found) > limit and shown else None

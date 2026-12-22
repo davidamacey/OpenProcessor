@@ -179,12 +179,20 @@ In this build:
   the web app (an exclusion), then use "Check again": it must disappear from the phone.
 - **Offline.** Open the app in airplane mode and note what shows and what the app says about it; it
   must say so in words, never a blank screen.
-- **Connect and forget.** Pair, press Forget on the Phones page, and note what the app says next.
-
-Not in this build, so there is nothing to test yet: freeing up space on the phone, deletes that follow
-between phone and library (the Settings switches are saved but do nothing), shared albums, the phone's own
-text hints and draft memory titles on screen, HDR display on iPhone, and an upload that continues while
-the iPhone app is closed. The Settings switches for freeing space and for deleting stay off; leave them off.
+- **Connect and forget.** Pair, press Forget on the Phones page, and note what the app says next. On iPhone the
+  Backup tab offers "Connect again".
+- **Change library and sign out.** With two libraries, use Settings, "Change library" while a backup runs: the
+  old library's Phones page loses the phone, the new one gains it, and you are not asked to sign in. Sign out and
+  check the phone's key is gone from your Account page under "API keys".
+- **A large backup and a lost network (iPhone).** Back up more than 1 GB from one tap and keep the app open: it
+  goes on until nothing waits. Switch Wi-Fi off in the middle and on again: it starts again by itself. Close the
+  app during an upload and open it later.
+- **Free up space.** Choose a number of days under "Free up space after", check the offered count and size,
+  confirm, and find the photos in Recently Deleted (iPhone). Set "Never" and check the screen says it is off.
+  Use photos you have a second copy of.
+- **Delete sync.** Switch on one direction at a time and check that every act asks first.
+- **Shared albums, readings and titles.** Open an album shared with you, and a photo's info sheet after the
+  phone has read it ("Read on your phones"). On iPhone also try HDR photos, Live Text and memory title drafts.
 
 ## Runbook: the next session on the phone
 

@@ -9,6 +9,13 @@ Bring an already-labeled dataset into a project. Classes are mapped by name, nev
 index; a dataset's class order is not trusted. Examples assume `API=http://localhost:4603`
 and project `cars`.
 
+The `curl` calls on this page send an API key (Cropwright, Account, API keys) with the **Read workspaces** and **Change workspaces** permissions.
+
+```bash
+export OP_API_KEY=...   # your key
+AUTH="Authorization: Bearer $OP_API_KEY"
+```
+
 ## Formats
 
 `source.format` is `auto` (default) or one of:
@@ -74,7 +81,7 @@ If the dataset is not under a source root, upload one `.zip`, `.tar` or `.tar.gz
 field `file`):
 
 ```bash
-curl -s -X POST "$API/curation/projects/cars/datasets/uploads" -F 'file=@my_dataset.zip'
+curl -s -H "$AUTH" -X POST "$API/curation/projects/cars/datasets/uploads" -F 'file=@my_dataset.zip'
 ```
 
 The answer is 202 with `upload_id`, `job_id` and `status` (`queued`): the archive is stored
@@ -93,7 +100,7 @@ start with. A first preview with `"mapping": []` is for reading the suggestions;
 `mapping` (and `accept_suggestions`) in a second preview and take the key from that one.
 
 ```bash
-curl -s -X POST "$API/curation/projects/cars/datasets/preview" \
+curl -s -H "$AUTH" -X POST "$API/curation/projects/cars/datasets/preview" \
   -H 'Content-Type: application/json' \
   -d '{"source": {"path": "/data/source/my_dataset", "format": "auto"},
        "mapping": [], "accept_suggestions": false,
@@ -129,7 +136,7 @@ for one outside them, a relative path included.
 ## Start
 
 ```bash
-curl -s -X POST "$API/curation/projects/cars/datasets/imports" \
+curl -s -H "$AUTH" -X POST "$API/curation/projects/cars/datasets/imports" \
   -H 'Content-Type: application/json' \
   -d '{"source": {"path": "/data/source/my_dataset"},
        "mapping": [
@@ -148,11 +155,11 @@ since the preview, which includes a key taken from a preview made with a differe
 ## Follow and control
 
 ```bash
-curl -s "$API/curation/projects/cars/datasets/imports/IMPORT_ID"
-curl -s "$API/curation/projects/cars/datasets/imports/IMPORT_ID/entries?status=failed&page_size=100"
-curl -s "$API/curation/projects/cars/datasets/imports/IMPORT_ID/issues?code=label_file_missing"
-curl -s -X POST "$API/curation/projects/cars/datasets/imports/IMPORT_ID/cancel"
-curl -s -X POST "$API/curation/projects/cars/datasets/imports/IMPORT_ID/resume"
+curl -s -H "$AUTH" "$API/curation/projects/cars/datasets/imports/IMPORT_ID"
+curl -s -H "$AUTH" "$API/curation/projects/cars/datasets/imports/IMPORT_ID/entries?status=failed&page_size=100"
+curl -s -H "$AUTH" "$API/curation/projects/cars/datasets/imports/IMPORT_ID/issues?code=label_file_missing"
+curl -s -H "$AUTH" -X POST "$API/curation/projects/cars/datasets/imports/IMPORT_ID/cancel"
+curl -s -H "$AUTH" -X POST "$API/curation/projects/cars/datasets/imports/IMPORT_ID/resume"
 ```
 
 `status` is one of `queued`, `running`, `paused_backpressure`, `completed`,
@@ -170,7 +177,7 @@ new version lacks, except those a person or a held-out freeze touched.
 A dry run is the default and writes nothing:
 
 ```bash
-curl -s -X POST "$API/curation/projects/cars/datasets/imports/IMPORT_ID/undo" \
+curl -s -H "$AUTH" -X POST "$API/curation/projects/cars/datasets/imports/IMPORT_ID/undo" \
   -H 'Content-Type: application/json' \
   -d '{"dry_run": true, "remove_images": true, "deprecate_created_classes": true}'
 ```

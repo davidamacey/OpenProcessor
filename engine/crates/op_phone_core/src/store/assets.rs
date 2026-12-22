@@ -310,7 +310,7 @@ pub fn sync(conn: &Connection, listed: &[LocalAsset]) -> Result<SyncSummary, Sto
                 summary.added += 1;
             }
             Some(row) if row.state == AssetState::ServerDeleted => summary.unchanged += 1,
-            Some(row) if row.modified_ms == asset.modified_ms && same_size(&row, asset) => {
+            Some(row) if unchanged(&row, asset) => {
                 if row.size.is_none() && size.is_some() {
                     conn.execute(
                         "UPDATE local_assets SET size = ?3 WHERE local_ref = ?1 AND resource_kind = ?2",
@@ -358,13 +358,24 @@ pub fn sync(conn: &Connection, listed: &[LocalAsset]) -> Result<SyncSummary, Sto
     Ok(summary)
 }
 
-/// Whether the listed size says the stored file changed: an unknown size on either side is no
-/// evidence, so the modification date alone decides.
-fn same_size(row: &AssetRow, asset: &LocalAsset) -> bool {
-    match (row.size, asset.size) {
-        (Some(stored), Some(listed)) => stored == listed,
-        _ => true,
-    }
+/// Whether the phone still lists the resource as the row knows it. An unknown size on either side is no
+/// evidence of a change, so the modification date alone decides then.
+#[must_use]
+pub fn unchanged(row: &AssetRow, asset: &LocalAsset) -> bool {
+    row.modified_ms == asset.modified_ms
+        && match (row.size, asset.size) {
+            (Some(stored), Some(listed)) => stored == listed,
+            _ => true,
+        }
+}
+
+/// Whether the resource still holds the file with this SHA-256.
+///
+/// # Errors
+///
+/// A SQLite error.
+pub fn holds(conn: &Connection, key: &AssetKey, sha256: &str) -> Result<bool, StoreError> {
+    Ok(get(conn, key)?.is_some_and(|row| row.sha256.as_deref() == Some(sha256)))
 }
 
 /// One resource.
@@ -599,6 +610,14 @@ pub const DROP_OUTSIDE_SCOPE_SQL: &str = "DELETE FROM local_assets
 /// Forget the listed assets whatever their state (`?1` the refs).
 pub const FORGET_SQL: &str = "DELETE FROM local_assets WHERE local_ref IN rarray(?1)";
 
+/// Drop the deletion marks of other references that hold the same photo as a live one about to be
+/// forgotten (`?1` the refs forgotten). The shell removed that copy from the phone itself (free up
+/// space), so the library keeps the photo: an earlier mark must not offer it for the library's trash.
+pub const FORGET_OTHER_MARKS_SQL: &str = "DELETE FROM local_assets
+     WHERE local_deleted_ms IS NOT NULL AND image_id IN
+         (SELECT image_id FROM local_assets
+          WHERE local_ref IN rarray(?1) AND local_deleted_ms IS NULL AND image_id IS NOT NULL)";
+
 pub(super) fn ref_list(local_refs: &[String]) -> Rc<Vec<Value>> {
     Rc::new(
         local_refs
@@ -608,10 +627,28 @@ pub(super) fn ref_list(local_refs: &[String]) -> Rc<Vec<Value>> {
     )
 }
 
+/// The assets the app was removing itself among the listed ones (`?1` the refs).
+pub const FREED_DELETED_SQL: &str = "SELECT local_ref FROM freeing WHERE local_ref IN rarray(?1)";
+/// [`FREED_DELETED_SQL`] for the assets the phone no longer lists.
+pub const FREED_MISSING_SQL: &str =
+    "SELECT local_ref FROM freeing WHERE local_ref NOT IN rarray(?1)";
+
+/// Forget the assets the app was removing itself that are gone, before the rest is taken for what the
+/// person deleted; `which` names them.
+fn forget_freed(conn: &Connection, which: &str, list: &Rc<Vec<Value>>) -> Result<(), StoreError> {
+    let freed: Vec<String> = conn
+        .prepare(which)?
+        .query_map([list], |row| row.get(0))?
+        .collect::<Result<_, _>>()?;
+    forget(conn, &freed)?;
+    Ok(())
+}
+
 /// The phone says these assets were deleted from it. Resources the server does not hold (`new`,
 /// `hashed`, `absent`, `server_deleted`) are forgotten at once with their queued uploads, since
 /// nothing is left to sync; those it holds keep their state and image id and get the time as
-/// `local_deleted_ms` (a mark is set once). Returns how many resources were marked.
+/// `local_deleted_ms` (a mark is set once). An asset the app was removing itself ([`set_freeing`]) is
+/// forgotten whatever its state: the person did not delete it. Returns how many resources were marked.
 ///
 /// # Errors
 ///
@@ -625,6 +662,7 @@ pub fn phone_deleted(
         return Ok(0);
     }
     let list = ref_list(local_refs);
+    forget_freed(conn, FREED_DELETED_SQL, &list)?;
     conn.execute(FORGET_DELETED_SQL, params![&list])?;
     Ok(conn.execute(MARK_DELETED_SQL, params![&list, now_ms])? as u64)
 }
@@ -643,6 +681,7 @@ pub fn reconcile_present(
     now_ms: i64,
 ) -> Result<u64, StoreError> {
     let list = ref_list(all_local_refs);
+    forget_freed(conn, FREED_MISSING_SQL, &list)?;
     conn.execute(FORGET_MISSING_SQL, params![&list])?;
     Ok(conn.execute(MARK_MISSING_SQL, params![&list, now_ms])? as u64)
 }
@@ -659,8 +698,24 @@ pub fn drop_outside_scope(conn: &Connection, in_scope_refs: &[String]) -> Result
     Ok(conn.execute(DROP_OUTSIDE_SCOPE_SQL, params![ref_list(in_scope_refs)])? as u64)
 }
 
-/// Forget assets that left the phone and need no more care (the shell acted on them): one
-/// statement for the whole list. Returns how many resources.
+/// The shell is about to remove these assets from the phone itself (`local_refs` replaces the list; an
+/// empty one says it is done): see [`phone_deleted`].
+///
+/// # Errors
+///
+/// A SQLite error.
+pub fn set_freeing(conn: &Connection, local_refs: &[String]) -> Result<(), StoreError> {
+    conn.execute("DELETE FROM freeing", [])?;
+    conn.execute(
+        "INSERT OR IGNORE INTO freeing (local_ref) SELECT value FROM rarray(?1)",
+        [ref_list(local_refs)],
+    )?;
+    Ok(())
+}
+
+/// Forget assets that left the phone and need no more care (the shell acted on them), with the
+/// older deletion marks of the same photos ([`FORGET_OTHER_MARKS_SQL`]): two statements for the
+/// whole list. Returns how many resources of `local_refs`.
 ///
 /// # Errors
 ///
@@ -669,7 +724,13 @@ pub fn forget(conn: &Connection, local_refs: &[String]) -> Result<u64, StoreErro
     if local_refs.is_empty() {
         return Ok(0);
     }
-    Ok(conn.execute(FORGET_SQL, params![ref_list(local_refs)])? as u64)
+    let list = ref_list(local_refs);
+    conn.execute(
+        "DELETE FROM freeing WHERE local_ref IN rarray(?1)",
+        params![&list],
+    )?;
+    conn.execute(FORGET_OTHER_MARKS_SQL, params![&list])?;
+    Ok(conn.execute(FORGET_SQL, params![&list])? as u64)
 }
 
 /// An original the phone no longer has and the server holds.
@@ -687,13 +748,27 @@ pub struct DeletedAsset {
     pub verified: bool,
 }
 
+/// True for a row of `local_assets` whose image id no row still on the phone holds: an identical
+/// copy, or the same file under a new id, keeps the photo on the phone.
+macro_rules! no_live_copy {
+    () => {
+        "NOT EXISTS (SELECT 1 FROM local_assets live WHERE live.image_id = local_assets.image_id
+                     AND live.local_deleted_ms IS NULL)"
+    };
+}
+pub(super) use no_live_copy;
+
 macro_rules! deleted_on_phone_select {
     () => {
-        "SELECT local_ref, resource_kind, image_id, local_deleted_ms, state = 'verified'
-         FROM local_assets
-         WHERE local_deleted_ms IS NOT NULL
-           AND resource_kind IN ('photo', 'video', 'alternate_photo')
-           AND state IN ('present', 'uploaded', 'verified')"
+        concat!(
+            "SELECT local_ref, resource_kind, image_id, local_deleted_ms, state = 'verified'
+             FROM local_assets
+             WHERE local_deleted_ms IS NOT NULL
+               AND resource_kind IN ('photo', 'video', 'alternate_photo')
+               AND state IN ('present', 'uploaded', 'verified')
+               AND ",
+            no_live_copy!()
+        )
     };
 }
 
@@ -743,7 +818,8 @@ fn deleted_row(row: &Row<'_>) -> rusqlite::Result<Keyed<DeletedAsset>> {
     )))
 }
 
-/// The originals deleted from the phone that the server holds, oldest deletion first, keyset-paged
+/// The originals deleted from the phone that the server holds and the phone holds under no other
+/// reference, oldest deletion first, keyset-paged
 /// (`after` is the `next` of the page before; the limit is held between 1 and 500).
 ///
 /// # Errors

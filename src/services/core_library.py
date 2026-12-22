@@ -159,8 +159,8 @@ async def _require_engines_ready(encoder: CoreEncoder) -> None:
     A default install holds only the ``config.pbtxt`` of the MobileCLIP models until
     ``./openprocessor models install --only mobileclip`` builds them; a switch accepted without
     them leaves every embed and ingest answering 503. Read from the frame engine's repository index
-    (``POST v2/repository/index``), so an engine that is built but fails to load is refused. With ``OP_MODEL_ON_DEMAND`` an engine
-    that is only unloaded passes (the rule of ``/ready``): the first call loads it.
+    (``POST v2/repository/index``), so an engine that is built but fails to load is refused. A built engine that is
+    only unloaded passes (the rule of ``/ready``): the first call loads it.
     An unreachable frame engine refuses as well: the switch cannot be shown safe.
     """
     wanted = active_core_models()

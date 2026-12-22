@@ -21,6 +21,8 @@ if TYPE_CHECKING:
 
 
 MANIFEST_DIR = w.MANIFESTS
+# Outside the `default` project a promoted model is served as `<slug>__<name>` (src/config/projects.py).
+SERVED = 'wheels__wheel_example'
 
 
 class FakeResponse:
@@ -39,6 +41,7 @@ class FakeApi:
 
     def __init__(self) -> None:
         self.calls: list[tuple[str, str, Any]] = []
+        self.detect_models: list[str] = []
         self.overrides: dict[tuple[str, str], Any] = {}
         self.exports: list[dict[str, Any]] = []
         self.eval_class = w.CLASS_NAME
@@ -60,6 +63,8 @@ class FakeApi:
         path = url.split('://', 1)[1].split('/', 1)[1]
         payload = kwargs.get('json')
         self.calls.append((method, '/' + path, payload))
+        if path == 'detect':
+            self.detect_models.append(kwargs['params']['model_name'])
         for (m, suffix), answer in self.overrides.items():
             if m == method and path.endswith(suffix):
                 return answer if isinstance(answer, FakeResponse) else FakeResponse(200, answer)
@@ -151,7 +156,7 @@ class FakeApi:
         def has(part: str) -> Any:
             return lambda path: part in path
 
-        ready = {'name': 'wheel_example', 'status': 'READY', 'num_classes': 1}
+        ready = {'name': SERVED, 'status': 'READY', 'num_classes': 1}
         return [
             (ends('detect'), 200, lambda: {'num_detections': self.detections, 'detections': []}),
             (ends('models/'), 200, {'models': [ready]}),
@@ -166,7 +171,7 @@ class FakeApi:
                 200,
                 lambda: {'state': self.train_state, 'eval': {'map50': 0.3}},
             ),
-            (has('/train/promote/job1/jobs/'), 200, {'status': 'done'}),
+            (has('/train/promote/job1/jobs/'), 200, {'status': 'done', 'served_name': SERVED}),
             (has('/train/promote/job1'), 202, {'promote_id': 'p1'}),
             (
                 ends('/bakeoff/eval_datasets'),
@@ -243,7 +248,7 @@ def test_every_step_runs_in_order_and_the_results_are_written(world: Any) -> Non
     assert out['steps'] == list(w.STEPS)
     written = json.loads(cfg.results.read_text())
     assert written['class_name'] == 'wheel'
-    assert written['promote']['model'] == 'wheel_example'
+    assert written['promote']['model'] == SERVED
     assert written['compare']['map_50'] > 0
     assert written['infer']['photos_with_wheel'] == 50
     assert set(written['manifests']) == {'train', 'heldout'}
@@ -260,6 +265,16 @@ def test_every_step_runs_in_order_and_the_results_are_written(world: Any) -> Non
         )
     ]
     assert order == sorted(order)
+
+
+def test_compare_and_infer_call_the_model_by_the_name_the_promote_job_served(world: Any) -> None:
+    cfg, rt, api, _ = world
+    w.run(cfg, rt)
+    promote = next(b for m, p, b in api.calls if m == 'POST' and p.endswith('/train/promote/job1'))
+    assert promote['served_name'] == 'wheel_example'  # the request names it without the project
+    bakeoff = next(b for _m, p, b in api.calls if p.endswith('/bakeoff/run'))
+    assert [(m['name'], m['served_model']) for m in bakeoff['models']] == [(SERVED, SERVED)]
+    assert set(api.detect_models) == {SERVED}
 
 
 def test_the_class_is_wheel_by_name_in_export_and_training(world: Any) -> None:

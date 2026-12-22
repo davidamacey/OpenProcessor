@@ -11,7 +11,9 @@ points-of-interest data set is loaded (``geo_points``), the nearest landmark wit
 :data:`src.domain.points_of_interest.MAX_DISTANCE_M` is found in the same batch (PL1) and kept as
 ``photo_places.point_gers_id`` (the landmark's stable id, so a reinstalled data set keeps it); a re-run after a new towns or points version replaces it.
 
-The location policy (``src/domain/location_policy.py``): ``drop`` writes no place and clears any;
+The location policy (``src/domain/location_policy.py``), read in each batch's transaction after its photos are
+locked (so a batch never writes a place under a policy older than a purge of the same photos): ``drop`` writes no
+place and clears any;
 ``store_coarse`` keeps country, first and second level only (no town, no ``geonames_id``, no landmark) and
 so names no more than the rounded coordinate already shows; ``store`` keeps the town and the landmark. A position with
 no town within :data:`MAX_KM` (Antarctica, Greenland's ice, the outback) is placed by the country
@@ -23,11 +25,14 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from src.db.repos import library_places as repo, library_points as points_repo
+from src.db.repos import (
+    library_places as repo,
+    library_points as points_repo,
+    settings as settings_repo,
+)
 from src.db.repos.analysers import LedgerEntry, geocoder_analyser, record_ledger
 from src.db.repos.photo_locks import lock_photos
 from src.domain import points_of_interest as poi
-from src.services.curation.location_policy_store import read_location_policy
 from src.services.jobs.bound import bound_job_project
 
 
@@ -142,17 +147,19 @@ async def place_batch(
     return {'placed': len(placed), 'cleared': cleared}
 
 
-async def _versions(ctx: JobContext) -> tuple[str | None, int] | None:
+async def versions(session: Any) -> tuple[str | None, int] | None:
     """The points version loaded now and the analyser of the combined data sets (``None``: no towns data set)."""
-    async with ctx.session() as session:
-        version = await repo.dataset_version(session)
-        if version is None:
-            return None
-        points_version = await points_repo.loaded_version(session)
-        analyser_id = await geocoder_analyser(
-            session, poi.analysed_version(version, points_version)
-        )
+    version = await repo.dataset_version(session)
+    if version is None:
+        return None
+    points_version = await points_repo.loaded_version(session)
+    analyser_id = await geocoder_analyser(session, poi.analysed_version(version, points_version))
     return points_version, analyser_id
+
+
+async def _job_versions(ctx: JobContext) -> tuple[str | None, int] | None:
+    async with ctx.session() as session:
+        return await versions(session)
 
 
 async def run_places_job(ctx: JobContext) -> dict[str, Any]:
@@ -164,8 +171,7 @@ async def run_places_job(ctx: JobContext) -> dict[str, Any]:
     after = 0
     restarts = 0
     async with bound_job_project(ctx) as project:
-        policy, _revision = await read_location_policy(fresh=True)
-        current = await _versions(ctx)
+        current = await _job_versions(ctx)
         if current is None:
             return {**totals, 'reason': 'no_dataset'}
         points_version, analyser_id = current
@@ -175,6 +181,8 @@ async def run_places_job(ctx: JobContext) -> dict[str, Any]:
                     keys = await repo.pending_photos(session, project, after=after, limit=BATCH)
                     if not keys:
                         break
+                    await lock_photos(session, keys)
+                    policy = await settings_repo.location_policy_for_write(session, project)
                     counts = await place_batch(
                         session,
                         project,
@@ -185,7 +193,7 @@ async def run_places_job(ctx: JobContext) -> dict[str, Any]:
                     )
             except PointsChangedError:
                 restarts += 1
-                renewed = await _versions(ctx)
+                renewed = await _job_versions(ctx)
                 if restarts > MAX_RESTARTS or renewed is None:
                     return {**totals, 'reason': 'points_changing'}
                 points_version, analyser_id = renewed

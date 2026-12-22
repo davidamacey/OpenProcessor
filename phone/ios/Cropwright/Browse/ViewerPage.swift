@@ -43,9 +43,28 @@ final class PageModel {
   private(set) var sizeBytes: UInt64?
   /// What the server said to draw over the picture; unknown (covered whole) until the detail has been read.
   private(set) var cover: PictureCover = .unknown
+  /// Why the cover could not be read, while the picture stays covered for that reason.
+  private(set) var coverFailure: String?
   private let viewer: ViewerModel
   private let hdr: HdrContext
   private var token = CancelToken()
+
+  /// One sentence of something that failed on this page; the identifier says what failed.
+  struct Failure: Identifiable {
+    let id: String
+    let sentence: String
+  }
+
+  /// What failed, each sentence once: a server that is away fails the cover, the picture and a download alike.
+  var failures: [Failure] {
+    var all: [Failure] = []
+    if let coverFailure { all.append(Failure(id: "viewer.cover.failure", sentence: coverFailure)) }
+    if case .failed(let sentence) = preview { all.append(Failure(id: "viewer.failure", sentence: sentence)) }
+    if case .failed(let sentence) = transfer { all.append(Failure(id: "viewer.transfer.failure", sentence: sentence)) }
+    return all.enumerated().filter { index, failure in
+      !all.prefix(index).contains { $0.sentence == failure.sentence }
+    }.map(\.element)
+  }
 
   init(viewer: ViewerModel, imageId: String) {
     self.viewer = viewer
@@ -65,12 +84,30 @@ final class PageModel {
     }
   }
 
-  /// What to draw over the picture, from the photo's detail; a read that failed leaves the picture covered whole
-  /// and is tried again when the page next becomes the current one.
+  /// What to draw over the picture, from the photo's detail; a read that failed leaves the picture covered whole,
+  /// says why, and is tried again by the person or when the page next becomes the current one.
   func loadCover() async {
     if case .served(_, false) = cover { return }
-    guard let info = try? await viewer.info(for: imageId) else { return }
-    cover = .served(boxes: info.redact, pending: info.redactPending)
+    coverFailure = nil
+    do {
+      let info = try await viewer.info(for: imageId)
+      cover = .served(boxes: info.redact, pending: info.redactPending)
+    } catch PhoneError.Gone {
+      viewer.remove(imageId)
+    } catch PhoneError.Cancelled {
+      return
+    } catch {
+      coverFailure = BrowseWords.sentence(for: error)
+    }
+  }
+
+  /// Try again: the cover, and the picture if it failed too.
+  func retry() async {
+    if case .failed = preview {
+      preview = .loading
+      await loadPreview()
+    }
+    await loadCover()
   }
 
   /// The original's size, for the button; the info sheet asks the same call, which keeps its answer.
@@ -252,16 +289,17 @@ struct ViewerPage: View {
 
   @ViewBuilder private var controls: some View {
     VStack(spacing: 8) {
-      if case .failed(let sentence) = page.preview {
-        Text(verbatim: sentence).font(.footnote).accessibilityIdentifier("viewer.failure")
+      ForEach(page.failures) { failure in
+        Text(verbatim: failure.sentence).font(.footnote).accessibilityIdentifier(failure.id)
       }
-      switch page.transfer {
-      case .running(let fraction):
+      if page.coverFailure != nil {
+        Button("Try again") { Task { await page.retry() } }
+          .buttonStyle(.bordered)
+          .accessibilityIdentifier("viewer.cover.retry")
+      }
+      if case .running(let fraction) = page.transfer {
         running(fraction)
-      case .failed(let sentence):
-        Text(verbatim: sentence).font(.footnote).accessibilityIdentifier("viewer.transfer.failure")
-        actions
-      case .idle:
+      } else {
         actions
       }
     }

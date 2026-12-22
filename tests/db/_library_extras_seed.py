@@ -28,6 +28,7 @@ TOMBSTONES = 50_000
 VECTORS = 20_000
 FACES = 30_000
 EVENT_COUNT = 2_000
+PHOTOS_PER_EVENT = 20
 CLAIMS = 40_000
 RULE_IDS = 200
 TABLES = (
@@ -88,7 +89,8 @@ def _calendar(conn: Any, project: uuid.UUID) -> None:
     conn.execute(
         'INSERT INTO calendar_events (project_id, source_key, external_id, summary, time_zone, event_type, '
         'status, visibility, updated_at, start_at, end_at, start_date, recurrence, description) '
-        "SELECT %(p)s, s.source_key, 'e' || g, 'entry ' || g, 'UTC', 'default', 'confirmed', 'default', now(), "
+        "SELECT %(p)s, s.source_key, 'e' || g, 'entry ' || g, 'UTC', "
+        "CASE WHEN g %% 100 = 0 THEN 'birthday' ELSE 'default' END, 'confirmed', 'default', now(), "
         "now() - g * interval '1 hour', now() - g * interval '1 hour' + interval '30 minutes', "
         "(now() - g * interval '1 hour')::date, CASE WHEN g %% 500 = 0 THEN ARRAY['RRULE:FREQ=DAILY'] END, CASE WHEN g %% 50 = 0 THEN 'described' END "
         'FROM (SELECT source_key FROM calendar_sources WHERE project_id = %(p)s ORDER BY 1 LIMIT 1) s, '
@@ -177,18 +179,22 @@ def _events(conn: Any, project: uuid.UUID) -> None:
         'INSERT INTO event_details (entity_key, project_id, start_local, end_local, photo_count, '
         'away_from_home, segmenter_version, analyser_id) SELECT e.entity_key, e.project_id, '
         "now() - e.entity_key * interval '1 hour', now() - e.entity_key * interval '1 hour' + interval '1 hour', "
-        "20, false, 'v1', (SELECT min(analyser_id) FROM analysers) FROM entities e "
+        "%(each)s, false, 'v1', (SELECT min(analyser_id) FROM analysers) FROM entities e "
         "WHERE e.project_id = %(p)s AND e.kind = 'event'",
-        {'p': project},
+        {'p': project, 'each': PHOTOS_PER_EVENT},
     )
+    # Each event holds the next run of photos. The event's key is read by its number, not joined on a range of
+    # photo numbers: a range join can only be a nested loop (every event against every photo), which took
+    # minutes of the seed's build.
     conn.execute(
         'INSERT INTO membership_state (entity_key, project_id, subject_kind, subject_key, source) '
-        "SELECT e.entity_key, %(p)s, 'photo', p.photo_key, 'machine' "
-        'FROM (SELECT entity_key, row_number() OVER (ORDER BY entity_key) AS r FROM entities '
-        "WHERE project_id = %(p)s AND kind = 'event') e "
-        'JOIN (SELECT photo_key, row_number() OVER (ORDER BY photo_key) AS r FROM photos '
-        'WHERE project_id = %(p)s) p ON p.r BETWEEN (e.r - 1) * 20 + 1 AND e.r * 20',
-        {'p': project},
+        "SELECT (k.keys)[(1 + (p.r - 1) / %(each)s)::int], %(p)s, 'photo', p.photo_key, 'machine' "
+        'FROM (SELECT photo_key, row_number() OVER (ORDER BY photo_key) AS r FROM photos '
+        'WHERE project_id = %(p)s) p '
+        'CROSS JOIN (SELECT array_agg(entity_key ORDER BY entity_key) AS keys FROM entities '
+        "WHERE project_id = %(p)s AND kind = 'event') k "
+        'WHERE p.r <= cardinality(k.keys) * %(each)s ORDER BY p.photo_key',
+        {'p': project, 'each': PHOTOS_PER_EVENT},
     )
 
 

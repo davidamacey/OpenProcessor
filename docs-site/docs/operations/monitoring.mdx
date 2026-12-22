@@ -326,8 +326,15 @@ the Docker socket.
 
 For a quick check, the API reports each model's state directly:
 
+The `curl` call below sends an API key (Cropwright, Account, API keys) with the **Read workspaces** permission.
+
 ```bash
-curl -s http://localhost:4603/models/ | jq -c '.models[] | {name, status, backend, max_batch_size}'
+export OP_API_KEY=...   # your key
+AUTH="Authorization: Bearer $OP_API_KEY"
+```
+
+```bash
+curl -s -H "$AUTH" http://localhost:4603/models/ | jq -c '.models[] | {name, status, backend, max_batch_size}'
 ```
 
 <Screenshot

@@ -388,7 +388,7 @@ class _Walk:
         """A kept original or a dataset-import file is placed in the target (D4 a, b); any other
         key is shared as it is and costs nothing."""
         try:
-            plan = target_key(photo.storage_key, source=record, target=self.target)
+            plan = target_key(photo.storage_key, source_slug=record.slug, target=self.target)
         except ValueError:
             return
         if plan.kind in ('kept', 'copied'):

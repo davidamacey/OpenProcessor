@@ -223,8 +223,8 @@ async def choose(
 
     The order is the order of what can refuse without leaving anything behind: the built-in
     library (409 ``encoder_fixed``), an encoder this install has not built (409
-    ``encoder_not_built``), its served models not loadable now (503, loaded here under
-    ``OP_MODEL_ON_DEMAND``), a stale ``expected_revision`` (409 ``revision_conflict``). Then the
+    ``encoder_not_built``), its served models not loadable now (503, loaded here when
+    outside the start list), a stale ``expected_revision`` (409 ``revision_conflict``). Then the
     choice is saved and the switch started (:func:`re_embed`'s builds); the second item is whether a
     build was queued now. A refusal of the switch itself (a wanted space still being cleared)
     leaves the choice saved: the status says a re-embed is needed and ``re_embed`` starts it.

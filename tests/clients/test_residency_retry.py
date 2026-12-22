@@ -82,11 +82,6 @@ async def _reload(calls: _Calls, models: tuple[str, ...] = ('arcface_w600k_r50_u
     )
 
 
-@pytest.fixture(autouse=True)
-def _on_demand(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv('OP_MODEL_ON_DEMAND', 'true')
-
-
 @pytest.mark.asyncio
 async def test_an_engine_that_answers_unavailable_after_an_unload_loads_the_model_and_retries_once(
     monkeypatch: pytest.MonkeyPatch,
@@ -147,24 +142,6 @@ async def test_a_good_answer_asks_the_engine_nothing(monkeypatch: pytest.MonkeyP
     calls = _Calls([], answer='analysed')
 
     await _reload(calls)
-
-    assert model_server.asked == 0
-    assert calls.runs == 1
-
-
-@pytest.mark.asyncio
-async def test_without_on_demand_a_failure_is_raised_and_the_engine_is_not_asked(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setenv('OP_MODEL_ON_DEMAND', 'false')
-
-    model_server = _ModelServer().install(monkeypatch)
-    calls = _Calls([_outage()])
-
-    with pytest.raises(frame_engine.EngineCallError):
-        await residency.call_reloading(
-            ('m',), calls, errors=(frame_engine.EngineCallError,), failed=_never_ok
-        )
 
     assert model_server.asked == 0
     assert calls.runs == 1
@@ -292,3 +269,25 @@ async def test_the_engine_is_called_as_it_was_before_the_retry_existed(
     )
 
     assert seen == [('pool', b'jpeg', plan, None, 5.0)]
+
+
+@pytest.mark.asyncio
+async def test_an_engine_that_cannot_be_asked_leaves_the_calls_own_error_standing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Every model loads on demand, so a down engine is also asked what it has loaded: that question
+    failing is not what the caller's work reports."""
+
+    class Down(_ModelServer):
+        async def is_ready(self, name: str) -> bool:
+            raise engine_control.EngineControlError(
+                'engine ready: UNAVAILABLE', status='UNAVAILABLE'
+            )
+
+    Down().install(monkeypatch)
+    calls = _Calls([_outage()])
+
+    with pytest.raises(frame_engine.EngineCallError):
+        await _reload(calls)
+
+    assert calls.runs == 1

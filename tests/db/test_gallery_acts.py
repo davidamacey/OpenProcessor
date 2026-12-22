@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import uuid
 from typing import Any
 
 import psycopg
@@ -36,6 +37,7 @@ from src.services.record import human
 pytestmark = [pytest.mark.db, pytest.mark.usefixtures('bound_async_engine')]
 
 HEART = builder_for(ClaimKind.FAVOURITE_SET, FlagSet(value=True))
+UNHEART = builder_for(ClaimKind.FAVOURITE_SET, FlagSet(value=False))
 TIMEOUT_S = 60
 
 
@@ -122,6 +124,72 @@ def test_row_security_keeps_every_writer_inside_its_project(pg) -> None:
     assert (bulk.written, bulk.missing.photo_keys) == (0, (other,))
     assert _claims(pg, other) == 0
     assert _row(pg, other) == (False, False, False, 0)
+
+
+def _queued_job(pg: Any, project: Any) -> uuid.UUID:
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        row = conn.execute(
+            'INSERT INTO jobs (project_id, kind, queue, status, max_queue_wait, requested_by) '
+            "VALUES (%s, 'library_bulk_op', 'interactive', 'queued', interval '1 day', 'test') "
+            'RETURNING id',
+            (project,),
+        ).fetchone()
+    assert row is not None
+    return row[0]
+
+
+async def _queued_act(pg: Any, project: Any) -> uuid.UUID:
+    job = _queued_job(pg, project)
+    async with async_session_factory()() as session, project_tx(session, project):
+        return await human.open_operation(
+            session,
+            project,
+            kind='annotate',
+            created_by=human.LIBRARY_WRITER,
+            params={},
+            job_id=job,
+        )
+
+
+def _write(project: Any, op: uuid.UUID, keys: list[int], build_for: Any) -> Any:
+    return human.write_gallery_act(project, op, params={}, photo_keys=keys, build_for=build_for)
+
+
+def test_a_queued_act_leaves_what_the_person_changed_after_asking_for_it(pg) -> None:
+    project = library_project(pg, 'queued-later')
+
+    async def scenario() -> tuple[list[int], Any]:
+        changed, untouched = await library_photos(project, 2)
+        op = await _queued_act(pg, project)
+        await human.run_gallery_one(
+            project,
+            kind='annotate',
+            params={},
+            subjects=human.GallerySubjects(photo_keys=(changed,)),
+            build_for=UNHEART,
+        )
+        result = await _write(project, op, [changed, untouched], HEART)
+        return [changed, untouched], result
+
+    (changed, untouched), result = asyncio.run(scenario())
+    assert result.written == 1
+    assert _row(pg, changed) == (False, False, False, 1)
+    assert _row(pg, untouched) == (True, False, False, 1)
+
+
+def test_an_earlier_queued_act_that_ran_late_does_not_stop_a_newer_one(pg) -> None:
+    project = library_project(pg, 'queued-order')
+
+    async def scenario() -> tuple[int, Any]:
+        (key,) = await library_photos(project, 1)
+        older = await _queued_act(pg, project)
+        newer = await _queued_act(pg, project)
+        await _write(project, older, [key], HEART)
+        return key, await _write(project, newer, [key], UNHEART)
+
+    key, result = asyncio.run(scenario())
+    assert result.written == 1
+    assert _row(pg, key) == (False, False, False, 2)
 
 
 async def _erase_chunk(project: Any, photo_key: int) -> None:

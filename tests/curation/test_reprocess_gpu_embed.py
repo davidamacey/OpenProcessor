@@ -37,6 +37,7 @@ from src.services.curation.reprocess_embed import EmbedTarget, reembed_items
 from src.services.curation.reprocess_embed_spec import EmbedSpec
 from src.services.curation.reprocess_gpu_embed import gpu_embed_route
 from src.services.curation.reprocess_images import process_images
+from tests._engine_fake import HoldsEveryModel
 
 
 if TYPE_CHECKING:
@@ -261,6 +262,7 @@ async def test_an_engine_that_cannot_take_the_call_refuses_the_pass(
     # an overload is retried until the photo's deadline (a few tries here), then refused
     monkeypatch.setattr(frame_engine, 'DEADLINE_SECONDS', 0.05)
     monkeypatch.setattr(frame_engine, 'RETRY_SLEEP', tick)
+    monkeypatch.setattr('src.clients.engine_control.EngineControl', HoldsEveryModel)
     model_server = Engine()
     model_server.fail = fail
     service, _data, target = _world(tmp_path, monkeypatch, model_server, photo_front)

@@ -24,6 +24,7 @@ from src.db.engine import dispose_engines
 from src.db.session import system_actor
 from src.domain.query_language import warm_detector
 from src.domain.query_sentence import warm_dates
+from src.services.models import residency
 from src.utils.cpu_pool import shutdown_cpu_executor
 from src.utils.metrics_processes import forget_process
 
@@ -102,6 +103,7 @@ async def _start_pools() -> None:
         max_concurrent=inflight,
         verbose=False,
         router=await build_router(frame_engine_url()),
+        make_room=residency.make_room,
     )
     await AppResources.async_model_pool.initialize()
     logger.info('model_pool_initialized', channels=channels, max_concurrent=inflight)
@@ -200,7 +202,10 @@ def _warm_pe_encoder(app: FastAPI) -> None:
 
     from src.clients.pe_encoder import PEEncoder
 
-    app.state.pe_encoder = PEEncoder(model_pool=AppResources.async_model_pool)
+    app.state.pe_encoder = PEEncoder(
+        model_pool=AppResources.async_model_pool,
+        make_room=residency.make_room_sync(frame_engine_url()),
+    )
     try:
         app.state.pe_encoder.warm_text_encoder()
         app.state.pe_encoder.prime_text_backend()

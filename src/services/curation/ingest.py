@@ -72,6 +72,7 @@ from src.services.curation.ingest_models import (
 )
 from src.services.curation.ingest_policy import IngestPolicy
 from src.services.curation.open_vocab_ingest import schedule_open_vocab_after_ingest
+from src.services.models import residency
 from src.services.near_duplicates.content_key import content_image_id
 
 
@@ -145,8 +146,11 @@ class CurationIngestService(IngestDedupMixin, IngestItemsMixin):
         frame_engine: AsyncModelPool | Any | None = None,
         recipe: IngestRecipe,
         suppression: Mapping[str, SuppressionSettings] | None = None,
+        load_models: Callable[..., Awaitable[object]] = residency.prepare,
     ) -> None:
         self.model_pool = model_pool
+        # Makes the engine stage's models resident before a batch (``residency.prepare``).
+        self.load_models = load_models
         # Which stages, branches and encoders the engine call uses (src/services/curation/ingest_recipe.py).
         self.recipe = recipe
         # A pool on the frame engine's address (src/clients/frame_engine.py); None: no GPU decode.

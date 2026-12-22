@@ -1,7 +1,7 @@
 <script lang="ts">
   /**
-   * The people faces can move to: the named people, most photos first, read page by page. A press
-   * picks one; the person the faces leave is not offered.
+   * A person to pick: the named people, most photos first, read page by page, narrowed by the
+   * server to the names that have the typed words. A press picks one; `exceptId` is not offered.
    */
   import { onMount } from 'svelte';
   import ErrorState from '$components/ui/ErrorState.svelte';
@@ -14,17 +14,30 @@
   import { plural } from '$lib/format/plural';
 
   interface Props {
-    /** The person the faces leave. */
+    /** A person not offered: the one faces leave, or the one already chosen. */
     exceptId: string;
+    /** What it says when there is nobody to offer. */
+    emptyText?: string;
     onpick: (person: PersonCard) => void;
   }
-  let { exceptId, onpick }: Props = $props();
+  let {
+    exceptId,
+    emptyText = 'No other named person yet. Name a person first, then move faces to them.',
+    onpick,
+  }: Props = $props();
+
+  const QUERY_PAUSE_MS = 250;
+  let typed = $state('');
+  // The words the list on screen was asked for.
+  let asked = $state('');
+  let pause: ReturnType<typeof setTimeout> | null = null;
 
   const people = new CursorList<PersonCard>((cursor, signal) =>
     getPeople(
       {
         include_hidden: false,
         named: true,
+        q: asked || null,
         sort: 'photos',
         cursor,
         limit: PEOPLE_PAGE_LIMIT,
@@ -34,12 +47,40 @@
   );
   onMount(() => {
     void people.load();
-    return () => people.dispose();
+    return () => {
+      if (pause !== null) clearTimeout(pause);
+      people.dispose();
+    };
   });
+
+  /** Asks for the typed words after a pause in typing, at once when they are cleared. */
+  function search(): void {
+    if (pause !== null) clearTimeout(pause);
+    const words = typed.trim();
+    const ask = (): void => {
+      asked = words;
+      void people.load(true);
+    };
+    pause = null;
+    if (words === '') ask();
+    else pause = setTimeout(ask, QUERY_PAUSE_MS);
+  }
   const others = $derived(people.items.filter((p) => p.person_id !== exceptId));
 </script>
 
 <div data-testid="person-picker">
+  <label class="mb-2 block text-body">
+    <span class="mb-1 block text-meta text-fg-2">Search people</span>
+    <input
+      class="input w-full touch:min-h-11"
+      type="search"
+      maxlength="80"
+      autocomplete="off"
+      bind:value={typed}
+      oninput={search}
+      data-testid="picker-search"
+    />
+  </label>
   {#if people.status === 'loading'}
     <Skeleton lines={4} />
   {:else if people.status === 'failed'}
@@ -48,9 +89,9 @@
       error={people.error}
       onretry={() => void people.load()}
     />
-  {:else if others.length === 0}
+  {:else if others.length === 0 && people.nextCursor === null}
     <p class="text-body text-fg-2" data-testid="picker-empty">
-      No other named person yet. Name a person first, then move faces to them.
+      {asked ? `No person matches "${asked}".` : emptyText}
     </p>
   {:else}
     <ul class="flex max-h-72 flex-col gap-1 overflow-y-auto" aria-label="People">

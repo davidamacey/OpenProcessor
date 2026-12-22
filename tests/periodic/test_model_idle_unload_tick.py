@@ -45,7 +45,6 @@ class FakeModelServer:
 @pytest.fixture
 def world(pg, monkeypatch: pytest.MonkeyPatch):
     sql(pg, 'DELETE FROM deployment_settings WHERE key = %s', repo.KEY)
-    monkeypatch.setenv('OP_MODEL_ON_DEMAND', 'true')
     monkeypatch.setenv('OP_MODEL_PRELOAD', 'yolov11_small_trt_end2end')
     monkeypatch.setenv('OP_MODEL_IDLE_UNLOAD_S', '300')
     monkeypatch.setattr(model_idle_unload, '_ModelServer', FakeModelServer)
@@ -115,9 +114,13 @@ def test_an_unload_that_fails_fails_the_tick(world) -> None:
         tick()
 
 
-def test_without_a_preload_list_the_tick_does_nothing(
+def test_without_a_preload_list_the_stock_start_list_stays_loaded(
     world, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    _, clock = world
     monkeypatch.delenv('OP_MODEL_PRELOAD')
+    FakeModelServer.ready = {OCR}
+    tick()
+    clock[0] = NOW + 301
 
-    assert 'OP_MODEL_PRELOAD' in tick()['skipped']
+    assert tick()['unloaded'] == []

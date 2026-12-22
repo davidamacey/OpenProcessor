@@ -219,7 +219,7 @@ async def write_memory(
         named = cand.entity_key if cand.kind in ENTITY_KINDS else None
         locked = await lock_entities(session, [key] if named is None else [key, named])
         if existing is not None and (title := refreshed_title(plan)) is not None:
-            await writes.rename_machine(session, key, title)
+            await writes.rename_machines(session, {key: title})
         held = set(await lock_photos(session, [p.shot.photo_key for p in plan.selection.picks]))
         picks = [p for p in plan.selection.picks if p.shot.photo_key in held]
         await writes.write_details(

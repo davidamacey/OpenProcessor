@@ -509,6 +509,18 @@ def checkpoint(
     return _control(row)
 
 
+_DROP_BEGUN_COPY = text(
+    "UPDATE jobs SET checkpoint = (checkpoint - 'placing') #- '{stills,landing}' "
+    'WHERE id = :id AND (status = ANY(:over) '
+    "OR (status = 'interrupted' AND NOT auto_resume))"
+)
+
+
+def drop_begun_copy(session: Session, job_id: uuid.UUID) -> None:
+    """Forget what a stopped copy job had begun, once it is settled. A job that runs again keeps it."""
+    session.execute(_DROP_BEGUN_COPY, {'id': job_id, 'over': sorted(js.TERMINAL)})
+
+
 # The totals of a run that settles several batches at once: each statement adds its delta to what the
 # row holds when it runs (one count per key; ``decode_routes`` one per route, the routes of both sides
 # kept), so no settlement overwrites another's. A key the checkpoint holds and the delta does not name
@@ -613,7 +625,8 @@ _INTERRUPT = text(
 _PAUSE_RUNNING = text(
     "UPDATE jobs SET status = 'paused', pause_reason = coalesce(pause_reason, :reason, 'user'), "
     'owner = NULL, lease_expires_at = NULL, updated_at = now(), retry_count = retry_count + :bump '
-    "WHERE id = :id AND fencing_token = :token AND status = 'running' RETURNING *"
+    "WHERE id = :id AND fencing_token = :token AND status = 'running' "
+    'AND (pause_requested_at IS NOT NULL OR CAST(:reason AS varchar) IS NOT NULL) RETURNING *'
 )
 _QUEUE_YIELD = text(
     "UPDATE jobs SET status = 'queued', queued_at = now(), last_dispatched_at = NULL, "
@@ -759,6 +772,41 @@ def pause(session: Session, job_id: uuid.UUID, reason: str) -> JobRow | None:
         .first()
     )
     return None if row is None else _to_row(row)
+
+
+def withdraw_pause(session: Session, job_id: uuid.UUID) -> JobRow | None:
+    """Clear the pause asked of a job that is still ``running``; ``None``: there was none to clear."""
+    row = (
+        session.execute(
+            text(
+                'UPDATE jobs SET pause_requested_at = NULL, pause_reason = NULL, updated_at = now() '
+                "WHERE id = :id AND status = 'running' AND pause_requested_at IS NOT NULL "
+                'RETURNING *'
+            ),
+            {'id': job_id},
+        )
+        .mappings()
+        .first()
+    )
+    return None if row is None else _to_row(row)
+
+
+_REQUEUE_DRAINED = text(
+    "UPDATE jobs SET status = CASE WHEN status = 'paused' THEN 'queued' ELSE status END, "
+    "queued_at = CASE WHEN status = 'paused' THEN now() ELSE queued_at END, "
+    "last_dispatched_at = CASE WHEN status = 'paused' THEN NULL ELSE last_dispatched_at END, "
+    'pause_requested_at = NULL, pause_reason = NULL, updated_at = now() '
+    "WHERE status IN ('paused', 'running') AND pause_reason = 'user' AND pause_requested_at >= :since "
+    'RETURNING *'
+)
+
+
+def requeue_drained(session: Session, since: dt.datetime) -> list[JobRow]:
+    """Take back what a restore's drain did in this database from ``since`` on, when the maintenance already
+    refused every person's write: a job it paused is queued again (the reaper dispatches it) and a pause it had
+    only asked for is withdrawn. A pause asked for before ``since`` stays. Returns the jobs changed."""
+    found = session.execute(_REQUEUE_DRAINED, {'since': since}).mappings()
+    return [_to_row(r) for r in found]
 
 
 def resume(session: Session, job_id: uuid.UUID) -> JobRow | None:

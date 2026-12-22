@@ -7,17 +7,59 @@
 # Globals set by round.sh before use: ROOT, MAIN_ROOT, OUT, DRY, ONLY (array), PY, MAC_HOST, INPUTS_FILE, UI_STAGE.
 # Globals kept here: CUR_TIER, CUR_CORES, CUR_DIR, STEP_RESULTS, TIER_RC, LAST_RC, SEEN, RAN, PLAN_ERRORS.
 
+# The phases --phase takes besides 0 to 4: a name and the function that runs it, on the folder of a round.
+declare -A EXTRA_PHASES=([cleanup]=phase_cleanup [speed]=release_speed [shots]=release_shots ['owner-stack']=release_owner_stack)
+
 declare -A TRACK_PHASE=(
-    [build]=0
+    [build]=0 [speed]=speed
     ['cpu-a']=1 ['cpu-b']=1 ['cpu-c']=1 ['cpu-d']=1 [gpu0]=1 [scale]=1 [mac]=1
     ['stack-gpu']=2 ['stack-live']=2 [image]=2
-    [inst]=3
+    [bundle]=3 ['fresh-setup']=3 ['inst-fresh']=3 ['inst-v070']=3 ['inst-small']=3 ['inst-v070-card12']=3
 )
-# Host cores a track's host processes are pinned to (taskset(1)); a track with no entry is not pinned.
+# Host cores a track's host processes are pinned to (taskset(1)); a track with no entry is not pinned. Two nodes whose
+# sets overlap never run together: one waits for the other (NODE_AFTER).
 declare -A TRACK_CORES=(
     ['cpu-a']=0-15 ['cpu-b']=16-25 ['cpu-c']=26-37 ['cpu-d']=38-47 [scale]=16-25
-    ['stack-gpu']=0-23 ['stack-live']=24-47
+    ['stack-gpu']=0-15 ['stack-live']=26-47 [image]=26-47
 )
+# What a node (a build item of BUILD_ITEMS or a track) waits for before it starts: something it reads, a core set or a
+# card it takes over. Cards: GPU 1 engines-1, stack-gpu, inst-small, inst-v070-card12; GPU 2 engines-0 and gpu0
+# (round.sh, OP_ROUND_DEVICE_CARD), then fresh-setup, inst-fresh, then inst-v070 (OP_ROUND_UPGRADE_CARD). A node with no entry waits for nothing; one that is not part of a run passes its waits
+# on to the nodes behind it (round.sh, the scheduler). `bundle` is the release bundle the installers read; `fresh-setup`
+# is the fresh install and its key, which the 0.7.0 track's key-set check reads. Every node that runs the images waits
+# for `scan`, the vulnerability scan of the images: a scan that fails leaves them NOT RUN.
+declare -A NODE_AFTER=(
+    [scan]="images"
+    ['test-images']="images" ['engines-0']="images" ['engines-1']="images" ['archive-postgres-image']="images"
+    [partition]="archive-cpu" [build]="images"
+    ['cpu-b']="archive-postgres-image" ['cpu-c']="archive-cpu archive-native-bin"
+    [gpu0]="archive-gpu engines-0" [scale]="images scan test-images cpu-b"
+    ['stack-gpu']="images scan test-images engines-1 archive-cpu cpu-a"
+    ['stack-live']="images scan test-images archive-cpu cpu-c cpu-d"
+    [image]="images scan test-images cpu-c cpu-d stack-live"
+    ['fresh-setup']="images scan bundle"
+    ['inst-fresh']="images scan bundle fresh-setup"
+    ['inst-v070']="images scan bundle fresh-setup inst-fresh"
+    ['inst-small']="images scan bundle stack-gpu"
+    ['inst-v070-card12']="images scan bundle inst-v070 inst-small"
+)
+# The waits whose failure makes the node NOT RUN (the other waits only order it: a red tier frees its cores and card).
+# What one tier alone needs (an archive, an engine set) is its own check (check_needs).
+declare -A NODE_NEEDS=(
+    [scan]="images"
+    ['test-images']="images" ['engines-0']="images" ['engines-1']="images" ['archive-postgres-image']="images"
+    [partition]="archive-cpu" [scale]="images scan"
+    ['stack-gpu']="images scan test-images" ['stack-live']="images scan test-images" [image]="images scan"
+    ['fresh-setup']="images scan bundle" ['inst-fresh']="images scan bundle" ['inst-v070']="images scan bundle"
+    ['inst-small']="images scan bundle" ['inst-v070-card12']="images scan bundle"
+)
+# A node that takes a card over from a stack or an install does not run while that one is still up: its recipe stays in
+# <out>/.down until a teardown succeeded. GPU 1 goes stack-gpu, inst-small, inst-v070-card12.
+declare -A NODE_TAKES_OVER=(
+    ['inst-small']="op-r3-gpu" ['inst-v070-card12']="op-r3-gpu inst-op-r3-small"
+)
+# Set by the scheduler in the shell of a node whose hard need failed: its tiers and stages are NOT RUN with this reason.
+NODE_BLOCKED=""
 # Tracks that phase 1 starts and phase 4 waits for: db-scale runs for hours and the Mac is another machine, and
 # neither may hold phase 2 and 3 back (plan 20 section 5.2: "runs on through phases 2-3 within its own bounds").
 DETACHED_TRACKS=(scale mac)
@@ -27,13 +69,20 @@ DETACHED_TRACKS=(scale mac)
 # every Rust tier has its own profile, so tiers running side by side never share a file.
 NEXTEST_STORE="$ROOT/engine/target/nextest"
 
-declare -A SEEN=() RAN=() INPUT_VALUES=() INPUT_RAW=()
+declare -A ON_REQUEST=()
+declare -A SEEN=() RAN=() INPUT_VALUES=() INPUT_RAW=() GREEN=()
 PLAN_ERRORS=0
 INPUT_NAMES=()
 TRACK_PIDS=()
 DETACHED_PIDS=()
+# the start time of each process the round may signal (start_of)
+declare -A PID_START=()
+# how long a stopped step gets before its process group is killed: timeout(1)'s own --kill-after=60 and a margin
+STOP_WAIT_S=90
 LAST_RC=0
 LAST_TIER=""
+# The teardown recipes this track registered, the latest last (each track is its own subshell).
+TRACK_RECIPES=()
 CUR_TIER=""
 CUR_CORES=""
 CUR_DIR=""
@@ -64,6 +113,10 @@ for t in tiers.load():
         row["select"] = tiers.marker_expression(t)
     rows.append(row)
 print(json.dumps(rows))' "$ROOT/scripts/test") || die "reading scripts/test/tiers.toml through tiers.py failed" 3
+    local name
+    while IFS= read -r name; do
+        [[ -z $name ]] || ON_REQUEST[$name]=1
+    done < <(tiers_json | jq -r '.[] | select(.on_request) | .name')
 }
 
 tiers_json() { printf '%s' "$TIERS_JSON"; }
@@ -83,10 +136,69 @@ tier_track() {
 }
 
 tier_selected() {
-    ((${#ONLY[@]} == 0)) && return 0
+    [[ -z ${GREEN[$1]:-} ]] || return 1
+    # with no list every tier of a full round: one on request runs only where it is named (release_speed)
+    if ((${#ONLY[@]} == 0)); then
+        [[ -z ${ON_REQUEST[$1]:-} ]]
+        return
+    fi
     local t
     for t in "${ONLY[@]}"; do [[ $t == "$1" ]] && return 0; done
     return 1
+}
+
+# -- tiers this --out already passed (--resume-green) -----------------------------------------------------------
+
+# A selected tier whose last status.tsv row is 0 and whose JUnit file exists is done: it is not run again and nothing is
+# brought up for it. The verdict still judges it, on that file.
+mark_green() {
+    [[ -f $OUT/status.tsv ]] || return 0
+    local tier rc
+    while IFS= read -r tier; do
+        tier_selected "$tier" || continue
+        rc=$(awk -F'\t' -v tier="$tier" '$1 == tier {rc = $2} END {print rc}' "$OUT/status.tsv")
+        [[ $rc == 0 && -f $OUT/$(tier_get "$tier" junit) ]] && GREEN[$tier]=1
+    done < <(tier_names)
+    ((${#GREEN[@]} == 0)) \
+        || say "resume-green: already green in this --out, not run again: $(printf '%s\n' "${!GREEN[@]}" | sort | paste -sd' ' -)"
+}
+
+# -- known reds (scripts/test/known_red.tsv: tier, reason, lane) -------------------------------------------------
+
+KNOWN_RED="$ROOT/scripts/test/known_red.tsv"
+
+known_red_rows() { grep -v -e '^#' -e '^$' "$KNOWN_RED"; }
+
+# known_red_reason TIER: why the tier is not run, or nothing.
+known_red_reason() { awk -F'\t' -v tier="$1" '$1 == tier {print $2; exit}' "$KNOWN_RED"; }
+
+# Every row has its three fields and names a tier the round runs; a list that cannot be read is not taken as empty.
+check_known_red() {
+    [[ -r $KNOWN_RED ]] || die "$KNOWN_RED cannot be read" 3
+    local bad known name
+    bad=$(awk -F'\t' '!/^(#|$)/ && (NF != 3 || $1 == "" || $2 == "" || $3 == "")' "$KNOWN_RED")
+    [[ -z $bad ]] || die "$KNOWN_RED: a row is not tier<TAB>reason<TAB>lane: $bad" 3
+    known=$(python3 "$ROOT/scripts/test/tiers.py" list --round) || die "reading the tier list failed" 3
+    while IFS=$'\t' read -r name _; do
+        [[ -z $name ]] || grep -qx -- "$name" <<< "$known" || die "$KNOWN_RED names an unknown tier: $name" 3
+    done < <(known_red_rows)
+}
+
+# A known red tier is recorded and not run (status 5). A pytest tier still records the ids it selects, so the partition
+# proof of the verdict holds.
+known_red_skip() {
+    local tier=$1 reason=$2 kind
+    kind=$(tier_get "$tier" kind)
+    if [[ $DRY == 1 ]]; then
+        printf '== tier %s NOT RUN: known red: %s\n' "$tier" "$reason"
+        [[ $kind != pytest ]] || excluded_collect_ids "$tier"
+        return 0
+    fi
+    tier_clean "$tier"
+    : > "$OUT/$tier.log"
+    [[ $kind != pytest ]] || excluded_collect_ids "$tier"
+    printf 'NOT RUN: known red: %s\nrc=5\n' "$reason" >> "$OUT/$tier.log"
+    printf '%s\t5\tNOT RUN: known red: %s\n' "$tier" "$reason" >> "$OUT/status.tsv"
 }
 
 # -- steps ----------------------------------------------------------------------------------------------
@@ -122,7 +234,7 @@ _step() {
     mkdir -p "$OUT/.pids"
     (cd "$dir" && exec "${full[@]}") >> "$log" 2>&1 &
     pid=$!
-    printf '%s\n' "$pid" > "$OUT/.pids/$BASHPID"
+    printf '%s %s\n' "$pid" "$(start_of "$pid")" > "$OUT/.pids/$BASHPID"
     wait "$pid"
     rc=$?
     rm -f "$OUT/.pids/$BASHPID"
@@ -145,6 +257,8 @@ step_sh_pinned() {
 
 # shellcheck source=expand_value.sh
 source "$ROOT/scripts/test/lib/expand_value.sh"
+# shellcheck source=round_evidence.sh
+source "$ROOT/scripts/test/lib/round_evidence.sh"
 
 # round_image KEY: the round's local image of a release image key, named by the one table every script reads
 # (scripts/lib/image_keys.sh: namespace op-local, the key's image name, the round's tag).
@@ -229,8 +343,23 @@ excluded_collect_ids() {
 # tier_active TIER: selected and not excluded (what a stack is brought up for).
 tier_active() { tier_selected "$1" && [[ -z $(tier_excluded_reason "$1") ]]; }
 
+# need_card TIER N: the card a `gpu:N` need of the tier stands for. tiers.toml names card 0 for the device tests (the
+# gpu0 track) and card 2 for the 0.7.0 install (inst-v070); the round runs them on DEVICE_CARD and UPGRADE_CARD. Every
+# other tier's need is the card it names.
+need_card() {
+    case "$2:$(tier_get "$1" round)" in
+        0:gpu0) printf '%s\n' "$DEVICE_CARD" ;;
+        2:inst-v070) printf '%s\n' "$UPGRADE_CARD" ;;
+        *) printf '%s\n' "$2" ;;
+    esac
+}
+
 check_needs() {
     local tier=$1 need name
+    [[ -z $NODE_BLOCKED ]] || {
+        printf '%s\n' "$NODE_BLOCKED"
+        return 0
+    }
     while IFS= read -r need; do
         [[ -z $need ]] && continue
         case "$need" in
@@ -274,7 +403,7 @@ check_needs() {
                 fi
                 ;;
             gpu:*)
-                name=${need#gpu:}
+                name=$(need_card "$tier" "${need#gpu:}")
                 nvidia-smi -i "$name" --query-gpu=index --format=csv,noheader > /dev/null 2>&1 || {
                     echo "GPU $name is not there"; return 0
                 }
@@ -318,6 +447,11 @@ tier_run() {
     CUR_DIR=$ROOT
     STEP_RESULTS=()
     TIER_RC=0
+    reason=$(known_red_reason "$tier")
+    if [[ -n $reason ]]; then
+        known_red_skip "$tier" "$reason"
+        return 0
+    fi
     if [[ $DRY == 1 ]]; then
         local needs
         reason=$(tier_excluded_reason "$tier")
@@ -344,12 +478,32 @@ tier_run() {
     local start
     start=$(date -u +%FT%TZ)
     export_tier_inputs "$tier"
-    "$fn"
+    # the acceptance run makes its work folder with mktemp: in the round's folder it is part of the evidence
+    local tier_paths
+    tier_paths=$(tier_get "$tier" paths)
+    if grep -qx scripts/release/acceptance_run.sh <<< "$tier_paths"; then
+        mkdir -p "$OUT/tmp/$tier"
+        TMPDIR="$OUT/tmp/$tier" "$fn"
+    else
+        "$fn"
+    fi
     unset_tier_inputs
     rm -rf -- "$(nextest_extract_dir "$tier")"
     printf 'rc=%s\n' "$TIER_RC" >> "$OUT/$tier.log"
     printf '%s\t%s\t%s\t%s\n' "$tier" "$TIER_RC" "$start" "$(date -u +%FT%TZ)" >> "$OUT/status.tsv"
     LAST_TIER=$tier
+    ((TIER_RC == 0)) || collect_tier_evidence "$tier"
+}
+
+# collect_tier_evidence TIER: the stacks and installs a red tier needed, saved while they still hold what happened.
+collect_tier_evidence() {
+    local tier=$1 need
+    while IFS= read -r need; do
+        case $need in
+            harness:*) evidence_collect "${need#*:}" "$tier" ;;
+            install:*) evidence_collect "inst-${need#*:}" "$tier" ;;
+        esac
+    done < <(tier_get "$tier" needs)
 }
 
 # Phase 0 builds are not tiers (they have no JUnit); they keep a log, `build-<item>.log`, and a marker
@@ -392,7 +546,19 @@ stage_run() {
         return 0
     fi
     : > "$OUT/$stage.log"
-    "$fn"
+    # a stage that takes the latest stack down, or one that failed, is the last chance to read it
+    local latest=""
+    ((${#TRACK_RECIPES[@]} == 0)) || latest=${TRACK_RECIPES[-1]}
+    [[ -n $latest && $stage == *-down ]] && evidence_collect "$latest" "$stage"
+    if [[ -n $NODE_BLOCKED ]]; then
+        printf 'NOT RUN: %s\n' "$NODE_BLOCKED" >> "$OUT/$stage.log"
+        TIER_RC=4
+    else
+        "$fn"
+    fi
+    if ((TIER_RC != 0)) && [[ -z $NODE_BLOCKED && $stage != *-down ]] && ((${#TRACK_RECIPES[@]} > 0)); then
+        evidence_collect "${TRACK_RECIPES[-1]}" "$stage"
+    fi
     printf 'rc=%s\n' "$TIER_RC" >> "$OUT/$stage.log"
     printf '%s\t%s\n' "$stage" "$TIER_RC" >> "$OUT/status.tsv"
     LAST_TIER=$stage
@@ -416,15 +582,19 @@ register_down() {
     [[ $DRY == 1 ]] && return 0
     mkdir -p "$OUT/.down"
     printf '#!/bin/bash\nset -e\ncd %q\n%s\n' "$ROOT" "$2" > "$OUT/.down/$1.sh"
+    TRACK_RECIPES+=("$1")
 }
 
-# teardown_all: run every recipe; installs are kept while a UI stage is pending (<out>/.keep-installs).
+# teardown_all: run every recipe, its evidence saved first (green or red); installs are kept while a UI stage is
+# pending (<out>/.keep-installs), and an install named by --keep stays (<out>/.keep).
 teardown_all() {
     local file name rc=0
     for file in "$OUT"/.down/*.sh; do
         [[ -f $file ]] || continue
         name=$(basename "$file" .sh)
         [[ $name == inst-* && -e $OUT/.keep-installs ]] && continue
+        [[ -e $OUT/.keep/$name ]] && continue
+        evidence_collect "$name" teardown
         if timeout --kill-after=30 900 bash "$file" >> "$OUT/cleanup.log" 2>&1; then
             rm -f "$file" "$OUT/.up/${name#inst-}" "$OUT/.up/$name"
         else
@@ -435,16 +605,49 @@ teardown_all() {
     return "$rc"
 }
 
-# kill_tracks: stop the tracks (they would go on to the next step) and every running step, then wait a bounded time.
+# start_of PID: the start time of the process, field 22 of /proc/PID/stat (proc_pid_stat(5); the command name, field 2,
+# may hold spaces, so the fields are counted from its closing bracket). Non-zero when there is no such process. A pid
+# number is used again; a pid with its start time is not.
+start_of() {
+    local stat
+    local -a field
+    { stat=$(< "/proc/$1/stat"); } 2> /dev/null || return 1
+    read -r -a field <<< "${stat##*) }"
+    printf '%s' "${field[19]}"
+}
+
+# still_is PID START: is PID still the process that was recorded?
+still_is() { [[ -n $2 && $(start_of "$1") == "$2" ]]; }
+
+# kill_tracks: stop the tracks (they would go on to the next step) and every running step, then wait for both, so that
+# nothing is taken down while an installer or a `compose up` still creates it. A step is a timeout(1), which leads a
+# process group of its own and passes the signal to it; a group that is still there after STOP_WAIT_S is killed. A pid
+# file that does not name a process with its recorded start time is left alone: that number is someone else's now.
 kill_tracks() {
-    local pid file
-    for pid in "${TRACK_PIDS[@]}" "${DETACHED_PIDS[@]}"; do kill -TERM "$pid" 2> /dev/null; done
+    local pid start file end
+    local -a tracks=() groups=()
+    for pid in "${TRACK_PIDS[@]}" "${DETACHED_PIDS[@]}"; do
+        still_is "$pid" "${PID_START[$pid]:-}" || continue
+        kill -TERM "$pid" 2> /dev/null
+        tracks+=("$pid")
+    done
     for file in "$OUT"/.pids/*; do
         [[ -f $file ]] || continue
-        kill -TERM "$(< "$file")" 2> /dev/null
+        read -r pid start < "$file"
+        still_is "$pid" "$start" || continue
+        kill -TERM "$pid" 2> /dev/null
+        groups+=("$pid")
     done
-    for pid in "${TRACK_PIDS[@]}" "${DETACHED_PIDS[@]}"; do
-        timeout 120 tail --pid="$pid" -f /dev/null 2> /dev/null
+    for pid in "${tracks[@]}"; do timeout 120 tail --pid="$pid" -f /dev/null 2> /dev/null; done
+    end=$((SECONDS + STOP_WAIT_S))
+    for pid in "${groups[@]}"; do
+        while kill -0 -- "-$pid" 2> /dev/null; do
+            ((SECONDS < end)) || {
+                kill -KILL -- "-$pid" 2> /dev/null
+                break
+            }
+            sleep 0.2
+        done
     done
 }
 

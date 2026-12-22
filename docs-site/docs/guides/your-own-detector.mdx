@@ -6,12 +6,13 @@ title: Your own detector
 # Your own detector
 
 An existing detector finds the objects; you label them in your own classes and train. If your detector is a
-YOLO model you already have, upload it once and use it wherever a detector is chosen: in a project, in the
-photo library, and on video. Only an administrator can add one.
+YOLO model you already have, upload it once and use it on photos: in a project and in the photo library.
+Videos keep the default detector in 0.8.0. Only an administrator can add one. When a detector loads, and how much
+room it needs, is on [Models and GPU memory](./models.mdx).
 
 ## Add it
 
-1. Open **Settings, Models, Add a detector**.
+1. Open **Settings, Administration, Add a detector**.
 2. Pick the `.pt` file (or the `.onnx` of an Ultralytics export), type a name, keep the batch size default
    and upload.
 3. The page follows the job through checking, converting and loading, and shows each refusal in the server's
@@ -29,9 +30,10 @@ so and names the start command. A file over 500 MB is refused with a 413 before 
 - **Photos, in the library:** the same page in the library's own settings (**Settings, Ingest policy**). The
   info panel then lists the classes, the search class filter finds photos by a class name, and Show objects opens
   them.
-- **Video:** pick it as the **Detector** in the video choice ([Processing](./processing.mdx)) or in
-  **Analyze videos again with...** ([Videos](./library-videos.mdx)). Tracks carry its class names, and a class
-  filter works by name. If more detectors exist than the picker lists, it says so.
+- **Video:** not in 0.8.0. The video choice ([Processing](./processing.mdx)) and **Analyze videos again with...**
+  ([Videos](./library-videos.mdx)) list your detector, but a shipped install runs videos only with the default
+  detector on every class. Choosing yours leaves videos waiting: the Processing page says "No video engine here
+  can run this; videos will wait."
 
 Classes are kept by name, never by index: two detectors that list the same names in a different order feed the
 same class. A name needs at least one letter or digit a-z, 0-9; a label in non-Latin script only must be renamed

@@ -21,7 +21,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from weights import common
+from weights import common, yolo_onnx
 
 from src.clients.engine_needs import EngineNeedsUnavailableError
 from src.domain.job_failure import JobFailedError
@@ -49,24 +49,41 @@ class BuiltModel:
     engines: EngineBuild
 
 
+def _declared_task(source: Path) -> str | None:
+    """The task an Ultralytics ONNX export declares in its metadata; ``None`` when the file declares none or cannot
+    be read (the conversion then refuses it with its reason)."""
+    try:
+        return yolo_onnx.metadata(yolo_onnx.load_onnx(source)).get('task')
+    except common.ConversionError:
+        return None
+
+
 def check_source(source: Path) -> None:
     """The restricted load of a ``.pt``: it must be a YOLO detection model of a family the engine serves.
 
     The load refuses anything but the Ultralytics allow-list of classes, so a pickle that names
-    another function is never run. The family is read from the loaded checkpoint (YOLOv9, YOLOv10 and
-    YOLO12 load fine and would only fail later in the converter with a module message). An ``.onnx`` is
-    read by the conversion, which refuses a graph that is not an Ultralytics detection export;
-    ``native_export.read_converted`` holds the family check again for every source.
+    another function is never run. The task is read from the model's head, and the family from the loaded
+    checkpoint (YOLOv9, YOLOv10 and YOLO12 load fine and would only fail later in the converter with a
+    module message). An ``.onnx`` says its task in its metadata; the rest of it is read by the
+    conversion, which refuses a graph that is not an Ultralytics detection export.
+    ``native_export.read_converted`` holds the task and family checks again for every source.
 
     Raises:
-        JobFailedError: ``model_refused``, with the load's message; ``family_not_served``.
+        JobFailedError: ``task_not_served``; ``model_refused``, with the load's message;
+            ``family_not_served``.
     """
-    if source.suffix != '.pt':
+    if source.suffix == '.onnx':
+        task = _declared_task(source)
+        refusal = None if task is None else native_export.refuse_task(task)
+    elif source.suffix == '.pt':
+        is_valid, message, info = validate_pytorch_model(source)
+        refusal = native_export.refuse_task(info['task']) if 'task' in info else None
+        if refusal is None:
+            if not is_valid:
+                raise JobFailedError(native_export.REFUSED, message)
+            refusal = native_export.refuse_family(info['architecture'])
+    else:
         return
-    is_valid, message, info = validate_pytorch_model(source)
-    if not is_valid:
-        raise JobFailedError(native_export.REFUSED, message)
-    refusal = native_export.refuse_family(info['architecture'])
     if refusal is not None:
         raise refusal
 

@@ -48,7 +48,7 @@ from src.db.queries.library_filter import (
 )
 from src.db.queries.library_filter.exclusions import ExclusionSql, rules_of
 from src.db.queries.library_filter.meanings import utility_clause
-from src.db.queries.library_filter.objects import CalendarAlbumScope, LibraryScope
+from src.db.queries.library_filter.objects import CalendarAlbumScope, LibraryScope, negated
 from src.domain.library_filter import set_fields
 from src.domain.library_rules import (
     MEANING_FIELD,
@@ -353,7 +353,8 @@ def compile_rule(rule: Mapping[str, Any], scope: FilterScope, b: Binder) -> str:
         ValueError: a field no family serves or a malformed value (a stored rule the schema no longer
             accepts fails closed).
     """
-    parts = [_rule_item(item, scope, b) for item in rule['rules']]
+    inner = negated(scope) if rule['match'] == 'none' else scope
+    parts = [_rule_item(item, inner, b) for item in rule['rules']]
     if rule['match'] == 'all':
         return '(' + ' AND '.join(parts) + ')'
     joined = '(' + ' OR '.join(parts) + ')'
@@ -622,15 +623,17 @@ def row_sql(
     reverse: bool,
     ordered: bool = True,
     limit_param: str | None = None,
+    joins: str = '',
 ) -> str:
-    """The photos of ``where`` with the sort's columns ``k0..``: the first ``:limit_param`` of
+    """The photos of ``where`` (through the order's ``joins``) with the sort's columns ``k0..``: the first ``:limit_param`` of
     the segment ``where`` names in the order of ``sort`` (``reverse``: read backwards, the rows right before
     another, nearest first), one when no parameter is named, or, when not ``ordered``, the one row
     ``where`` names (a photo by its key)."""
     order = f' ORDER BY {index_order(sort, reverse=reverse)}' if ordered else ''
     limit = '1' if limit_param is None else f':{limit_param}'
+    joined = f' {joins}' if joins else ''
     return (
-        f'SELECT s.photo_key, {sort.select_list()} FROM photo_state s '  # nosec B608  constant fragments; values are bound
+        f'SELECT s.photo_key, {sort.select_list()} FROM photo_state s{joined} '  # nosec B608  constant fragments; values are bound
         f'WHERE {" AND ".join(where)}{order} LIMIT {limit}'
     )
 

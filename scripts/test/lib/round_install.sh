@@ -1,18 +1,23 @@
 # shellcheck shell=bash
 # shellcheck disable=SC2034  # the globals are read by round.sh and the other libraries
-# Phase 3 of scripts/test/round.sh: the installs (plan 20 section 5.2). Two installs of the merged tree on their
+# Phase 3 of scripts/test/round.sh: the installs (plan 20 section 5.2, plan 32 section 5.4). Three installs on their
 # own compose projects and port blocks (the installer's --port-base shifts the 46xx block and puts Cropwright at
-# base + 584, see `setup-openprocessor.sh --help`): op-r3-v070, the 0.7.0 release prepared for the upgrade run, and
-# op-r3-inst, a fresh install of the round's own images from a release bundle built from the tree. The tiers
-# that need them run in the order the plan names; each install gets an owner key made through its own CLI and routes
-# (keys/<project>/, round_owner_key.py), never taken from the inputs file.
+# base + 584, see `setup-openprocessor.sh --help`), each on its own track: op-r3-v070, the 0.7.0 release restored or
+# installed for the upgrade run (OP_ROUND_UPGRADE_CARD); op-r3-inst, a fresh install of the round's own images from a release bundle
+# built from the tree (GPU 2); and op-r3-small, the same fresh install left to pick its footprint on the 12 GB card
+# (GPU 1). Each install gets an owner key made through its own CLI and routes (keys/<project>/, round_owner_key.py),
+# never taken from the inputs file. Every card size is proven twice, fresh and upgraded (tier_card_cell and the small
+# install): the installer's own re-run changes footprint, profile or card, then every model loads and answers
+# (acceptance phase models_work) and the engine holds a memory bar.
 
 # The port blocks are chosen by the preflight among free ones and kept in <out>/.bases (round_preflight.sh); these are the
 # values of a plan that touches nothing.
 V070_BASE=${V070_BASE:-4900}
 INST_BASE=${INST_BASE:-4700}
+SMALL_BASE=${SMALL_BASE:-5100}
 v070_url() { printf 'http://127.0.0.1:%s' "$((V070_BASE + 3))"; }
 inst_url() { printf 'http://127.0.0.1:%s' "$((INST_BASE + 3))"; }
+small_url() { printf 'http://127.0.0.1:%s' "$((SMALL_BASE + 3))"; }
 inst_cw_url() { printf 'https://localhost:%s' "$((INST_BASE + 584))"; }
 INST_DIR() { printf '%s/inst/%s' "$OUT" "$1"; }
 # The fresh install's Cropwright speaks https with a certificate signed by the install's own authority, whose public
@@ -20,10 +25,13 @@ INST_DIR() { printf '%s/inst/%s' "$OUT" "$1"; }
 # trust it as a device would: Python's ssl reads SSL_CERT_FILE, the Node driver of Playwright reads NODE_EXTRA_CA_CERTS.
 inst_ca() { printf '%s/secrets/tls-ca/ca.pem' "$(INST_DIR fresh)"; }
 inst_ca_env() { printf '%s\n' "SSL_CERT_FILE=$(inst_ca)" "NODE_EXTRA_CA_CERTS=$(inst_ca)"; }
-# Where the 0.7.0 install and the fresh one put the engine: GPU 0, then GPU 2 (plan 20 section 5.2), by --gpu-plan
-# (setup-openprocessor.sh --help; the installer places the services itself without it).
-V070_GPU=0
+# Where the 0.7.0 install, the fresh one and the small one put the engine: round.sh's UPGRADE_CARD (GPU 2 unless told),
+# GPU 2 and the 12 GB GPU 1 (plan 20 section 5.2), by --gpu-plan (setup-openprocessor.sh --help; the installer places
+# the services itself without it).
+V070_GPU=${UPGRADE_CARD:-2}
 INST_GPU=2
+SMALL_GPU=1
+SMALL_GPU_PLAN="engine=$SMALL_GPU,segmenter=$SMALL_GPU,vlm=$SMALL_GPU,trainer=$SMALL_GPU"
 # The fresh install holds the library and the projects side (INSTALLATION.md "Library, projects, or both"): the acceptance
 # run, the label-and-train walk (fe-ui-acceptance) and the workspace screens of fe-live need a workspace, a VLM and the
 # trainer, and a library-only install refuses a workspace (409 project_tiers_off). The example-wheel tier's second
@@ -50,15 +58,17 @@ seed_root() { printf '%s/seed-source' "$OUT"; }
 SEED_PHASES=project_create,library_ingest,exclusion_rule,send_to_project,detect_embed,cluster,vlm_label,confirm_labels,near_dup,holdout,export,dataset_import,combine
 
 # The downloaded model files (the hub cache, the vLLM cache, the source weights) are the same every round: the optional
-# input OP_R3_MODEL_CACHE names one host folder that outlives a round and the fresh install keeps its downloads in its
-# `fresh` subfolder (--model-cache, INSTALLATION.md "One folder for the model files"). Unset, it downloads into its own
-# folder under <out>. The 0.7.0 install gets no cache, on purpose: the upgrade must prove that its ./pytorch_models moves
-# to ./cache (acceptance_phases_upgrade.sh), which an install with a cache folder would not show.
-# _model_cache_args: the installer option as words, one per line.
+# input OP_R3_MODEL_CACHE names one host folder that outlives a round; each fresh install keeps its downloads in a
+# subfolder of its own (--model-cache, INSTALLATION.md "One folder for the model files"): `fresh` and `small` run side by
+# side, and the engine builds of one folder would take each other's scratch folders, which are named by the process id
+# inside the container. Unset, each downloads into its own folder under <out>. The 0.7.0 install gets no cache, on
+# purpose: the upgrade must prove that its ./pytorch_models moves to ./cache (acceptance_phases_upgrade.sh), which an
+# install with a cache folder would not show.
+# _model_cache_args NAME: the installer option as words, one per line.
 _model_cache_args() {
     local root
     root=$(input_value OP_R3_MODEL_CACHE)
-    [[ -z $root ]] || printf '%s\n' --model-cache "$root/fresh"
+    [[ -z $root ]] || printf '%s\n' --model-cache "$root/$1"
 }
 
 # _seed_faces_args: the face set the seed folder takes its person from, as words, one per line (none when unset:
@@ -71,7 +81,7 @@ _seed_faces_args() {
 
 # _fresh_args: what every installer run of the fresh install carries besides its own options, one word per line.
 _fresh_args() {
-    _model_cache_args
+    _model_cache_args fresh
     printf '%s\n' --extra-source-root "seed=$(seed_root)"
 }
 
@@ -79,9 +89,8 @@ _fresh_args() {
 needs_install() {
     local tier
     while IFS= read -r tier; do
-        tier_selected "$tier" || continue
-        tier_get "$tier" needs | grep -qx "install:$1" && return 0
-    done < <(tier_names)
+        tier_selected "$tier" && return 0
+    done < <(tiers_json | jq -r --arg n "install:$1" '.[] | select((.needs // []) | index($n)) | .name')
     return 1
 }
 
@@ -97,6 +106,7 @@ install_url() {
     case "$1" in
         op-r3-inst) inst_url ;;
         op-r3-v070) v070_url ;;
+        op-r3-small) small_url ;;
         *) return 1 ;;
     esac
 }
@@ -127,17 +137,51 @@ _release_bundle() {
     step_sh bundle 900 "[[ -e '$OUT/release/SHA256SUMS' ]] || ALLOW_UNPINNED_LOCK=1 scripts/release/build_deploy_bundle.sh v$(< "$ROOT/VERSION") . '$OUT/release'"
 }
 
-# _installer_args GPU: the round's bundle for an installer run on an install whose services all sit on card GPU.
+# _installer_args GPU: the round's bundle for the upgrade of an install whose services all sit on card GPU. The upgrade
+# is the 24 GB class cell, so its profile is named: a 48 GB card would otherwise plan `full` for an install that has
+# recorded none.
 _installer_args() {
-    printf -- '--release-dir %s --version v%s --image-tag %s --gpu-plan engine=%s,vlm=%s,trainer=%s' "$OUT/release" \
+    printf -- '--release-dir %s --version v%s --image-tag %s --profile standard --gpu-plan engine=%s,vlm=%s,trainer=%s' "$OUT/release" \
         "$(< "$ROOT/VERSION")" "$ROUND_IMAGE_TAG" "$1" "$1" "$1"
 }
 
+# _words WORD...: the words quoted for a step's script text.
+_words() { printf '%q ' "$@"; }
+
+# A call of a function of lib/v070_snapshot.sh as a step's script text (no `set -e`: its exit 3 is an answer).
+_v070_call() { printf 'source scripts/test/lib/v070_snapshot.sh && %s' "$(_words "$@")"; }
+
+_v070_old_args() {
+    printf -- '--footprint standard --profile standard --tiers core,cropwright,curation,vlm,trainer --port-base %s --gpu-plan frame_engine=%s,vlm=%s,trainer=%s' \
+        "$V070_BASE" "$V070_GPU" "$V070_GPU" "$V070_GPU"
+}
+
+# How this invocation came by the 0.7.0 install: installed, restored, adopted, kept (it was up already) or failed. Only an
+# install that was made or adopted here is saved: a failed one is not an install, and a kept one may be upgraded by now.
+V070_FROM=kept
+
 _setup_v070() {
+    local store
     register_down inst-op-r3-v070 "$(_inst_down_text op-r3-v070 "$(INST_DIR v070)")"
+    # where the install came from and the card it was made on; never $OUT/v070/key, the snapshot's API key
+    register_evidence inst-op-r3-v070 "for f in $(_words "$OUT/v070/from" "$(INST_DIR v070)/.install/round-card"); do
+    [[ ! -f \$f ]] || cp -- \"\$f\" \"\$EVIDENCE_DIR/\"
+done"
+    V070_FROM=kept
     if install_alive op-r3-v070 "$(v070_url)"; then
         echo "op-r3-v070 is up already: kept" >> "$OUT/$CUR_TIER.log"
         return 0
+    fi
+    V070_FROM=failed
+    store=$(input_value OP_R3_V070_SNAPSHOT)
+    if [[ -n $store ]]; then
+        step_sh restore 5400 "$(_v070_call v070_fill "$store" "$OUT/v070" "$(INST_DIR v070)" "$(keys_dir op-r3-v070)" \
+            op-r3-v070 "$(round_image postgres)" "$(v070_url)" "$V070_GPU" "$V070_BASE" "$(_v070_old_args)" "${ROUND_SNAPSHOT_FROM:-}")"
+        [[ $DRY == 1 ]] || ((LAST_RC == 0)) || return 0
+        if [[ $DRY != 1 && -s $OUT/v070/from ]]; then
+            V070_FROM=$(< "$OUT/v070/from")
+            return 0
+        fi
     fi
     # These arguments go to the 0.7.0 installer, which names the inference GPU `triton`; 0.8.0 calls it `engine`.
     # Its standard footprint (what its auto picks here) with the standard GPU profile: 0.7.0's tiny and small
@@ -152,8 +196,12 @@ _setup_v070() {
     # labels with the VLM and trains (vlm_label, train, promote). Every service on the 0.7.0 card, before and after the upgrade.
     stepn prepare 10800 env -u OP_SECRETS_DIR scripts/release/acceptance_run.sh --upgrade-from v0.7.0 --prepare-only \
         --install-dir "$(INST_DIR v070)" --project-name op-r3-v070 --models-dir "$(INST_DIR v070)/models" \
-        --old-install-args "--footprint standard --profile standard --tiers core,cropwright,curation,vlm,trainer --port-base $V070_BASE --gpu-plan triton=$V070_GPU,vlm=$V070_GPU,trainer=$V070_GPU" \
+        --old-install-args "$(_v070_old_args)" \
         --base-url "$(v070_url)" --project r3-up --images-dir data/samples/coco_va --report "$OUT/acceptance-v070-prepare.json"
+    [[ $DRY == 1 ]] || ((LAST_RC == 0)) || return 0
+    step_sh card 60 "$(_v070_call v070_record_card "$(INST_DIR v070)" "$V070_GPU")"
+    [[ $DRY == 1 ]] || ((LAST_RC == 0)) || return 0
+    V070_FROM=installed
 }
 
 _setup_fresh() {
@@ -161,6 +209,8 @@ _setup_fresh() {
     # before the install: Docker makes a mount source that is missing as an empty folder of root
     local -a faces=()
     mapfile -t faces < <(_seed_faces_args)
+    # a browser tier reads the person of the face set: a seed without it must fail here, not in the browser
+    pf_tier_selected_any "${PF_BROWSER_LIVE_TIERS[@]}" && faces+=(--require-faces)
     stepn seed-folder 600 "$PY" scripts/test/lib/round_seed.py folder --out "$(seed_root)" --photos data/samples/coco_va/images --clip "$SEED_CLIP" "${faces[@]}"
     if install_alive op-r3-inst "$(inst_url)"; then
         echo "op-r3-inst is up already: kept" >> "$OUT/$CUR_TIER.log"
@@ -183,8 +233,43 @@ _owner_key() {
         --setup-cmd "$@" "$dir/openprocessor" user setup-link
 }
 
-_key_v070() { _owner_key op-r3-v070 "$(INST_DIR v070)" "$(v070_url)" env -u OP_SECRETS_DIR; }
-_key_fresh() { _owner_key op-r3-inst "$(INST_DIR fresh)" "$(inst_url)"; }
+_key_v070() {
+    local store
+    if [[ $V070_FROM == restored ]]; then
+        echo "the restored install has its owner and keys already" >> "$OUT/$CUR_TIER.log"
+        return 0
+    fi
+    _owner_key op-r3-v070 "$(INST_DIR v070)" "$(v070_url)" env -u OP_SECRETS_DIR
+    store=$(input_value OP_R3_V070_SNAPSHOT)
+    [[ -n $store && ($DRY == 1 || $V070_FROM == installed || $V070_FROM == adopted) ]] || return 0
+    [[ $DRY == 1 ]] || ((LAST_RC == 0)) || return 0
+    # the key of the snapshot is the one the restore step made (<out>/v070/key), read when the step runs
+    step_sh snapshot 5400 "source scripts/test/lib/v070_snapshot.sh && v070_save $(_words "$store")\"\$(< $(_words "$OUT/v070/key"))\" $(_words \
+        "$(INST_DIR v070)" "$(keys_dir op-r3-v070)" op-r3-v070 "$(round_image postgres)" "$(v070_url)")"
+}
+
+_key_fresh() {
+    _owner_key op-r3-inst "$(INST_DIR fresh)" "$(inst_url)"
+    if needs_install op-r3-v070; then _fresh_keyset; fi
+}
+
+# The key names of the fresh install as it was installed, for the 0.7.0 track's key-set check: the later tiers
+# reconfigure this install. Names only (`NAME=`), never a value; an empty list of names is a failure.
+_fresh_keyset() {
+    local from to names
+    from=$(printf '%q' "$(INST_DIR fresh)") to=$(printf '%q' "$OUT/keyset/fresh")
+    names=$(printf '%q' 's/^[[:space:]]*(export[[:space:]]+)?([A-Za-z_][A-Za-z0-9_]*)=.*/\2=/p')
+    step_sh keyset 120 "mkdir -p $to/.install && for f in .env .install/managed.env; do [[ ! -f $from/\$f ]] || sed -nE $names $from/\$f > $to/\$f || exit 1; done && [[ -s $to/.env ]]"
+}
+
+_key_small() {
+    if [[ $DRY != 1 && ! -e $OUT/.up/op-r3-small ]]; then
+        echo "NOT RUN: op-r3-small was not installed" >> "$OUT/$CUR_TIER.log"
+        TIER_RC=4
+        return 0
+    fi
+    _owner_key op-r3-small "$(INST_DIR small)" "$(small_url)"
+}
 
 # with_key PROJECT CMD...: script text that puts the owner key of the project into OP_API_KEY from its file when the
 # step runs, so the key is in no command line, log or plan.
@@ -228,25 +313,166 @@ _acceptance_flags() {
     return 0
 }
 
-tier_acceptance() {
+# _fresh_acceptance PROJECT DIR URL GPU REPORT: the full run against a fresh install of the round's images. A full run
+# signs in as the owner too (with_owner): the phase uploaded_detector turns a model off, which a key may not.
+_fresh_acceptance() {
+    local name=$1 dir=$2 url=$3 gpu=$4 report=$5
     local -a flags=()
     mapfile -t flags < <(_acceptance_flags)
-    step_sh acceptance 14400 "$(with_key op-r3-inst scripts/release/acceptance_run.sh --strict --no-installer-phases --base-url "$(inst_url)" \
-        --project-name op-r3-inst --install-dir "$(INST_DIR fresh)" --models-dir "$(INST_DIR fresh)/models" --project acc-r3 \
-        --images-dir data/samples/coco_va --layout home --train-gpu "$INST_GPU" "${flags[@]}" --report "$OUT/acceptance.json")"
-    _acceptance_junit "$OUT/acceptance.json" "$(_acceptance_omit "$ACCEPTANCE_OMIT_FRESH")"
+    step_sh acceptance 14400 "$(with_owner "$name" scripts/release/acceptance_run.sh --strict --no-installer-phases --base-url "$url" \
+        --project-name "$name" --install-dir "$dir" --models-dir "$dir/models" --project acc-r3 \
+        --images-dir data/samples/coco_va --layout home --train-gpu "$gpu" "${flags[@]}" --report "$report")"
+    _acceptance_junit "$report" "$(_acceptance_omit "$ACCEPTANCE_OMIT_FRESH")"
+}
+
+tier_acceptance() {
+    _fresh_acceptance op-r3-inst "$(INST_DIR fresh)" "$(inst_url)" "$INST_GPU" "$OUT/acceptance.json"
+}
+
+tier_acceptance_small() {
+    _fresh_acceptance op-r3-small "$(INST_DIR small)" "$(small_url)" "$SMALL_GPU" "$OUT/acceptance-small.json"
 }
 
 # The upgrade of the prepared 0.7.0 install to the round's build, then the same run. A 0.7.0 standard install lands on the
-# scale layout (layout_for_footprint), which the layout phase then checks; the uninstall is never run on it.
+# scale layout (layout_for_footprint), which the layout phase then checks; the uninstall is never run on it. After the
+# run: the upgraded install has every setting the fresh one has (when the round has one), and it holds the 24 GB bar.
 tier_acceptance_upgrade() {
     local -a flags=()
+    local fresh="$OUT/keyset/fresh"
     mapfile -t flags < <(_acceptance_flags)
-    step_sh acceptance 14400 "$(with_key op-r3-v070 env -u OP_SECRETS_DIR "OP_IMAGE_REPO=$LOCAL_REPO" scripts/release/acceptance_run.sh --strict --upgrade-from v0.7.0 \
+    step_sh acceptance 14400 "$(with_owner op-r3-v070 env -u OP_SECRETS_DIR "OP_IMAGE_REPO=$LOCAL_REPO" scripts/release/acceptance_run.sh --strict --upgrade-from v0.7.0 \
         --base-url "$(v070_url)" --project-name op-r3-v070 --install-dir "$(INST_DIR v070)" --models-dir "$(INST_DIR v070)/models" \
         --project acc-r3-up --images-dir data/samples/coco_va --upgrade-version v0.7.0 --layout scale --train-gpu "$V070_GPU" "${flags[@]}" \
         --installer-args "$(_installer_args "$V070_GPU")" --report "$OUT/acceptance-upgrade.json")"
+    if needs_install op-r3-inst; then
+        step_sh installs-env-diff 300 "[[ -f $(_words "$fresh/.env") ]] || { echo 'no key names of the fresh install were kept' >&2; exit 1; }; exec $(_words \
+            "$PY" scripts/release/env_keyset_diff.py --upgraded "$(INST_DIR v070)" --fresh "$fresh" --allow scripts/release/env_keyset_allow.tsv)"
+    fi
+    _cell_check "$(INST_DIR v070)" 'standard standard auto'
+    _memory_bar op-r3-v070 "$V070_BASE" "$V070_GPU" 23040
     _acceptance_junit "$OUT/acceptance-upgrade.json" "$(_acceptance_omit installer_uninstall)"
+    _junit_add_checks
+}
+
+# The steps after the first one as cases of their own in the tier's file, so the verdict names the one that failed.
+_junit_add_checks() {
+    [[ $DRY == 1 ]] && return 0
+    local file
+    file="$OUT/$(tier_get "$CUR_TIER" junit)"
+    [[ -f $file ]] && ((${#STEP_RESULTS[@]} > 1)) || return 0
+    "$PY" "$ROOT/scripts/test/lib/round_junit.py" --out "$file" --suite "$CUR_TIER" --base "$file" \
+        --log "$CUR_TIER.log" "${STEP_RESULTS[@]:1}"
+}
+
+# -- the card sizes -------------------------------------------------------------------------------------------
+
+# _memory_bar PROJECT PORT_BASE GPU BAR: the engine's own memory on its card stays within BAR, a number of MiB or a
+# profile file whose vram_budget_mib is the bar (scripts/bench/gpu_memory_budget.py).
+_memory_bar() {
+    local project=$1 port=$(($2 + 13)) gpu=$3 bar=$4 flag=--budget-mib
+    [[ $bar != *.json ]] || flag=--profile-json
+    step_sh budget 300 "id=\$(docker ps -q --filter label=com.docker.compose.project=$project --filter label=com.docker.compose.service=frame-engine | head -1); [[ -n \$id ]] || { echo 'no frame-engine container of $project runs' >&2; exit 1; }; exec $(_words \
+        "$PY" scripts/bench/gpu_memory_budget.py)--container \"\$id\" $(_words --metrics-url "http://127.0.0.1:$port/metrics" --gpu "$gpu" "$flag" "$bar")"
+}
+
+# _cell_check DIR EXPECT: the install records the footprint, GPU profile and executor this cell is about
+# (EXPECT is "footprint profile executor", lib/cell_state.sh).
+_cell_check() {
+    local -a cell=()
+    read -r -a cell <<< "$2"
+    step_sh cell 120 "source scripts/test/lib/cell_state.sh && cell_state $(_words "$1" "${cell[@]}")"
+}
+
+# _card_checks PROJECT DIR URL PORT_BASE GPU BAR EXPECT: the install is ready, it runs what the cell is about
+# (_cell_check), every model of the catalog loads and answers, and the engine holds the bar. A command before the run
+# (`env -u OP_SECRETS_DIR` for the 0.7.0 install) follows EXPECT.
+_card_checks() {
+    local name=$1 dir=$2 url=$3 base=$4 gpu=$5 bar=$6 expect=$7
+    shift 7
+    # the answer is the cell's evidence, one file per tier
+    stepn health 900 curl -fsS --max-time 60 --retry 10 --retry-delay 30 --retry-connrefused -o "$OUT/$CUR_TIER.ready.json" "$url/ready"
+    _cell_check "$dir" "$expect"
+    step_sh models-work 3600 "$(with_key "$name" "$@" scripts/release/acceptance_run.sh --strict --no-installer-phases \
+        --only health,models_work --base-url "$url" --project-name "$name" --install-dir "$dir" --models-dir "$dir/models" \
+        --images-dir data/samples/coco_va --report "$OUT/$CUR_TIER.models.json")"
+    _memory_bar "$name" "$base" "$gpu" "$bar"
+}
+
+# tier_card_cell INSTALL GPU FOOTPRINT PROFILE BAR EXPECT: the installer's own re-run moves a finished install to a
+# footprint, a profile or a card (an empty word keeps the installed one), then _card_checks.
+tier_card_cell() {
+    local name=$1 gpu=$2 footprint=$3 profile=$4 bar=$5 expect=$6 dir url base
+    local -a extra=() args=() drop=()
+    case "$name" in
+        op-r3-inst)
+            dir=$(INST_DIR fresh) url=$(inst_url) base=$INST_BASE
+            mapfile -t extra < <(_fresh_args)
+            args=(--gpu-plan "engine=$gpu,segmenter=$gpu,vlm=$gpu,trainer=$gpu")
+            ;;
+        op-r3-v070)
+            dir=$(INST_DIR v070) url=$(v070_url) base=$V070_BASE
+            drop=(env -u OP_SECRETS_DIR)
+            args=(--gpu-plan "engine=$gpu,vlm=$gpu,trainer=$gpu")
+            ;;
+        *) die "tier_card_cell: no install $name" 3 ;;
+    esac
+    [[ -z $footprint ]] || args+=(--footprint "$footprint")
+    [[ -z $profile ]] || args+=(--profile "$profile")
+    stepn reinstall 14400 "${drop[@]}" env "OP_IMAGE_REPO=$LOCAL_REPO" "$OUT/release/setup-openprocessor.sh" --unattended --dir "$dir" \
+        --project "$name" --port-base "$base" "${args[@]}" "${extra[@]}" --release-dir "$OUT/release" --version "v$(< "$ROOT/VERSION")" \
+        --image-tag "$ROUND_IMAGE_TAG"
+    _card_checks "$name" "$dir" "$url" "$base" "$gpu" "$bar" "$expect" "${drop[@]}"
+    junit_steps
+}
+
+tier_fresh_card_24() { tier_card_cell op-r3-inst "$INST_GPU" standard standard 23040 'standard standard rust'; }
+tier_upgrade_card_48() { tier_card_cell op-r3-v070 "$V070_GPU" '' full 46000 'standard full auto'; }
+# `--footprint auto` keeps the installed footprint; the profile follows the 12 GB card
+tier_upgrade_card_12() {
+    tier_card_cell op-r3-v070 "$SMALL_GPU" auto '' config_templates/profiles/small.json 'standard small auto'
+}
+
+# -- the small install on the 12 GB card ----------------------------------------------------------------------
+
+_setup_small() {
+    register_down inst-op-r3-small "$(_inst_down_text op-r3-small "$(INST_DIR small)")"
+    if install_alive op-r3-small "$(small_url)"; then
+        echo "op-r3-small is up already: kept" >> "$OUT/$CUR_TIER.log"
+        return 0
+    fi
+    local -a extra=()
+    mapfile -t extra < <(_model_cache_args small)
+    extra+=(${SMALL_EXTRA_ARGS[@]+"${SMALL_EXTRA_ARGS[@]}"})
+    stepn install 5400 env "OP_IMAGE_REPO=$LOCAL_REPO" "$OUT/release/setup-openprocessor.sh" --unattended --dir "$(INST_DIR small)" \
+        --project op-r3-small --port-base "$SMALL_BASE" --executor auto --layout home --footprint auto --tiers "$INST_TIERS" \
+        "${extra[@]}" --gpu-plan "$SMALL_GPU_PLAN" --release-dir "$OUT/release" --version "v$(< "$ROOT/VERSION")" --image-tag "$ROUND_IMAGE_TAG"
+    stepn health 900 curl -fsS --max-time 60 --retry 10 --retry-delay 30 --retry-connrefused "$(small_url)/ready"
+}
+
+tier_installs_small() {
+    _setup_small
+    ((TIER_RC != 0)) || mark_up op-r3-small
+    # after the marker: a wrong profile fails this tier, and the walk on the install still runs and says more
+    _cell_check "$(INST_DIR small)" 'small small auto'
+    junit_steps
+}
+
+# The memory of the engine right after a library ingest, with the ingest set resident.
+tier_vram_budget_small() {
+    step_sh ingest 3600 "$(with_key op-r3-small scripts/release/acceptance_run.sh --strict --no-installer-phases \
+        --only health,project_create,library_ingest --with-library --base-url "$(small_url)" --project-name op-r3-small \
+        --install-dir "$(INST_DIR small)" --project vram-r3 --images-dir data/samples/coco_va --report "$OUT/vram-budget-small.ingest.json")"
+    _memory_bar op-r3-small "$SMALL_BASE" "$SMALL_GPU" config_templates/profiles/small.json
+    junit_steps
+}
+
+# The 12 GB card is the upgraded install's next (tier upgrade-card-12): the small install goes down with its track.
+_small_down() {
+    step_sh down 900 "$(_inst_down_text op-r3-small "$(INST_DIR small)")"
+    if ((LAST_RC == 0)); then
+        mark_down op-r3-small
+        [[ $DRY == 1 ]] || rm -f "$OUT/.down/inst-op-r3-small.sh"
+    fi
 }
 
 # _acceptance_junit REPORT OMIT: the report as the tier's JUnit file; a run that wrote no report leaves no file (NOT RUN).
@@ -257,14 +483,15 @@ _acceptance_junit() {
         --acceptance "$1" ${2:+--omit "$2"}
 }
 
-# The installer again on the fresh install with the TensorRT executor (engines built on the card), then health.
+# The installer again on the fresh install with the TensorRT executor (engines built on the card) at the 48 GB
+# profile, then the checks of a card cell.
 tier_install_trt() {
     local -a extra=()
     mapfile -t extra < <(_fresh_args)
     stepn reinstall 14400 env "OP_IMAGE_REPO=$LOCAL_REPO" "$OUT/release/setup-openprocessor.sh" --unattended --dir "$(INST_DIR fresh)" \
-        --project op-r3-inst --port-base "$INST_BASE" --executor tensorrt "${extra[@]}" --gpu-plan "$INST_GPU_PLAN" \
+        --project op-r3-inst --port-base "$INST_BASE" --executor tensorrt --profile full "${extra[@]}" --gpu-plan "$INST_GPU_PLAN" \
         --release-dir "$OUT/release" --version "v$(< "$ROOT/VERSION")" --image-tag "$ROUND_IMAGE_TAG"
-    stepn health 900 curl -fsS --max-time 60 --retry 10 --retry-delay 30 --retry-connrefused "$(inst_url)/ready"
+    _card_checks op-r3-inst "$(INST_DIR fresh)" "$(inst_url)" "$INST_BASE" "$INST_GPU" 46000 'small full tensorrt'
     junit_steps
 }
 
@@ -289,9 +516,10 @@ tier_example_wheel() {
     # after the example's ten-minute wait for a bake-off nothing runs.
     step_sh evaluator 900 "$(printf '%q' "$(INST_DIR fresh)/openprocessor") curation up curation-evaluator && [[ -n \"\$(docker ps -q --filter label=com.docker.compose.project=op-r3-inst --filter label=com.docker.compose.service=curation-evaluator)\" ]] || { echo 'no curation-evaluator container of op-r3-inst runs' >&2; exit 1; }"
     script=$(with_key op-r3-inst "$PY" scripts/examples/wheel_example_live.py --api "$(inst_url)" --project wheels \
-        --data-dir "$coco" --container-dir /data/source --gpu "$INST_GPU" --results "$OUT/wheel-example.json")
-    # the example's own waits: two drains of 900 s, a training run of 900 s, a promotion and a bake-off of 600 s each
-    step_sh wheel-example 5400 "$script"
+        --data-dir "$coco" --container-dir /data/source --gpu "$INST_GPU" --job-timeout 1800 --results "$OUT/wheel-example.json")
+    # the example's own waits: two drains of 900 s, a training run of 900 s, a promotion (an export and two TensorRT
+    # builds) and a bake-off of 1800 s each
+    step_sh wheel-example 7200 "$script"
     junit_steps
 }
 
@@ -431,22 +659,16 @@ tier_py_install_cli() {
         "$PY" -m pytest tests/install -q --no-cov -rs -p no:cacheprovider -m "$expr" --junitxml="$junit")"
 }
 
-# Which installs this round needs, and a bundle for them; each stage keeps an install that is up already.
-track_inst() {
-    local any=0 t
-    for t in acceptance acceptance-upgrade example-wheel install-trt py-install-cli fe-live fe-live-writes fe-passkeys fe-ui-acceptance; do
-        tier_selected "$t" && any=1
-    done
-    ((any == 1)) || return 0
-    stage_run installs-prepare _inst_stage_prepare
-    if needs_install op-r3-v070; then
-        stage_run installs-v070 _setup_v070 op-r3-v070
-        stage_run installs-v070-key _key_v070
-    fi
-    if needs_install op-r3-inst; then
-        stage_run installs-fresh _setup_fresh op-r3-inst
-        stage_run installs-fresh-key _key_fresh
-    fi
+# -- the tracks (round.sh schedules them; NODE_AFTER in round_core.sh) ----------------------------------------
+
+track_bundle() { stage_run installs-prepare _inst_stage_prepare; }
+
+track_fresh_setup() {
+    stage_run installs-fresh _setup_fresh op-r3-inst
+    stage_run installs-fresh-key _key_fresh
+}
+
+track_inst_fresh() {
     tier_run acceptance
     if tier_selected fe-live || tier_selected fe-live-writes; then
         stage_run installs-fresh-seed _seed_fresh
@@ -457,8 +679,84 @@ track_inst() {
     tier_run fe-live
     tier_run fe-passkeys
     tier_run fe-ui-acceptance
-    tier_run acceptance-upgrade
     tier_run example-wheel
+    tier_run fresh-card-24
     tier_run install-trt
     tier_run py-install-cli
+}
+
+# The prepared graphs and engines of the round's model caches go into the 0.7.0 install's ./cache before the upgrade,
+# the fresh install's and those an earlier upgrade built (no product setting: the upgrade still proves that
+# ./pytorch_models moves). What the upgrade built is kept in a cache folder of its own, `v070`: the fresh install may
+# still be reading and writing `fresh`.
+_v070_cache_in() {
+    local root to from script
+    root=$(input_value OP_R3_MODEL_CACHE) to="$(INST_DIR v070)/cache"
+    script="mkdir -p $(_words "$to")"
+    for from in fresh v070; do
+        script+="&& $(_v070_call cache_copy "$root/$from" "$to" "$(round_image postgres)")"
+    done
+    step_sh engine-cache 1800 "$script"
+}
+
+_v070_cache_out() {
+    local from to
+    from="$(INST_DIR v070)/cache" to="$(input_value OP_R3_MODEL_CACHE)/v070"
+    step_sh engine-cache-back 1800 "mkdir -p $(_words "$to")&& $(_v070_call cache_copy "$from" "$to" "$(round_image postgres)")"
+}
+
+_v070_cache_back() {
+    [[ -z $(input_value OP_R3_MODEL_CACHE) ]] || stage_run installs-v070-cache-back _v070_cache_out
+}
+
+# -- one card for two installs (V070_GPU on INST_GPU) -------------------------------------------------------------
+# The 0.7.0 nodes start after the fresh install's tiers (round.sh); the fresh install is still up, so it is stopped
+# (`openprocessor stop` keeps its volumes) and started again only where something still needs it.
+_shares_card() {
+    ((V070_GPU == INST_GPU)) || return 1
+    if [[ $DRY == 1 ]]; then needs_install op-r3-inst; else [[ -e $OUT/.up/op-r3-inst ]]; fi
+}
+_fresh_wanted() {
+    if [[ $DRY == 1 ]]; then tier_selected fe-ui-acceptance; else [[ -e $OUT/.keep-installs || -e $OUT/.keep/inst-op-r3-inst ]]; fi
+}
+_fresh_stop() { stepn stop 900 "$(INST_DIR fresh)/openprocessor" stop; }
+_v070_stop() { stepn stop 900 env -u OP_SECRETS_DIR "$(INST_DIR v070)/openprocessor" stop; }
+_fresh_start() {
+    step_sh start 1800 "$(_words "$(INST_DIR fresh)/openprocessor" start)&& curl -fsS --max-time 20 --retry 30 --retry-delay 20 --retry-connrefused --retry-all-errors -o /dev/null $(_words "$(inst_url)/ready")"
+}
+# The end of the 0.7.0 chain: the fresh install gets the card back when it is still wanted.
+_fresh_back() {
+    _shares_card && _fresh_wanted || return 0
+    stage_run installs-v070-stop _v070_stop
+    stage_run installs-fresh-start _fresh_start
+}
+
+track_inst_v070() {
+    ! _shares_card || stage_run installs-fresh-stop _fresh_stop
+    stage_run installs-v070 _setup_v070 op-r3-v070
+    stage_run installs-v070-key _key_v070
+    [[ -z $(input_value OP_R3_MODEL_CACHE) ]] || stage_run installs-v070-cache _v070_cache_in
+    tier_run acceptance-upgrade
+    tier_run upgrade-card-48
+    [[ -n ${NODE_ACTIVE['inst-v070-card12']:-} ]] && return 0
+    _v070_cache_back
+    _fresh_back
+}
+
+track_inst_v070_card12() {
+    tier_run upgrade-card-12
+    _v070_cache_back
+    _fresh_back
+}
+
+track_inst_small() {
+    if tier_selected installs-small; then
+        tier_run installs-small
+    else
+        stage_run installs-small-up _setup_small op-r3-small
+    fi
+    stage_run installs-small-key _key_small
+    tier_run acceptance-small
+    tier_run vram-budget-small
+    stage_run installs-small-down _small_down
 }

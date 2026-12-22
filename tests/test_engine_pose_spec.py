@@ -39,7 +39,7 @@ def served(monkeypatch: pytest.MonkeyPatch) -> Iterator[dict[str, Any]]:
         answer: dict[str, Any] = state['config']
         return answer
 
-    async def ensure_loaded(name: str) -> bool:
+    async def ensure_loaded(name: str, **_kw: object) -> bool:
         state['loaded'].append(name)
         return True
 

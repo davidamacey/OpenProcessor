@@ -20,7 +20,7 @@ const MAX_IDS = 5000;
 
 /** What the selection needs from the timeline: the served months and the loaded photos. */
 export interface SelectionSource {
-  buckets: readonly TimelineBucket[];
+  buckets: readonly Pick<TimelineBucket, 'key' | 'count'>[];
   /** A month's photo ids in the served order; null while it is not loaded. */
   photosOf(key: string): readonly string[] | null;
 }

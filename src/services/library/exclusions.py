@@ -124,7 +124,6 @@ async def _read(session: AsyncSession, project: uuid.UUID, rows: list[dict[str, 
     scope = await query.library_scope(
         session,
         project,
-        positions=False,
         class_names=sorted(
             {r['subject']['class_name'] for r in rows if r['subject_kind'] == 'class'}
         ),
@@ -532,6 +531,8 @@ async def undo_rule_delete(
             library holds :data:`RULES_MAX` rules already."""
     rule = params['rule']
     async with project_tx(session, project):
+        # before any photo lock: a switch to drop holds the rule lock while it waits for the writers
+        await lock_rules(session, project)
         if await lock_label_operation_status(session, project, op_id) != 'written':
             raise rejection(409, 'already_undone', f'{op_id} was already undone')
         decided = await live_decision_photos(session, rule['rule_id'])

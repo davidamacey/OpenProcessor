@@ -43,14 +43,13 @@ def _install_keeping_tiers(shimmed: Shimmed, *extra: str) -> dict[str, str]:
     return env_file(shimmed)
 
 
-def test_a_fresh_library_only_install_writes_the_library_profile_and_on_demand_residency(
+def test_a_fresh_library_only_install_writes_the_library_profile_and_no_idle_timer(
     shimmed: Shimmed,
 ) -> None:
     env = _install(shimmed, LIBRARY)
     assert env['GPU_PROFILE'] == 'library'
     assert {key: env[key] for key in LIBRARY_SIZES} == LIBRARY_SIZES
-    assert env['OP_MODEL_ON_DEMAND'] == 'true'
-    assert env['OP_MODEL_IDLE_UNLOAD_S'] == '300'
+    assert env.get('OP_MODEL_IDLE_UNLOAD_S', '0') == '0'
     assert not env.get('OP_MODEL_PRELOAD'), (
         'the preload list is derived from the tiers at start, not written'
     )
@@ -60,7 +59,6 @@ def test_a_fresh_install_with_the_curation_tier_keeps_the_project_values(shimmed
     env = _install(shimmed, PROJECT)
     assert env['GPU_PROFILE'] != 'library'
     assert env['OP_FRAME_ENGINE_INPUT_MIB'] != LIBRARY_SIZES['OP_FRAME_ENGINE_INPUT_MIB']
-    assert env.get('OP_MODEL_ON_DEMAND', 'false') == 'false'
     assert env.get('OP_MODEL_IDLE_UNLOAD_S', '0') == '0'
 
 
@@ -72,8 +70,7 @@ def test_adding_the_curation_tier_moves_the_install_back_to_the_project_values(
     assert env['GPU_PROFILE'] == 'standard'
     assert env['OP_FRAME_ENGINE_INPUT_MIB'] == '64'
     assert env['OP_FRAME_ENGINE_LANES'] == '1'
-    assert env['OP_MODEL_ON_DEMAND'] == fp.value('standard', 'OP_MODEL_ON_DEMAND')
-    assert env['OP_MODEL_IDLE_UNLOAD_S'] == fp.value('standard', 'OP_MODEL_IDLE_UNLOAD_S')
+    assert env.get('OP_MODEL_IDLE_UNLOAD_S', '0') == fp.value('standard', 'OP_MODEL_IDLE_UNLOAD_S')
 
 
 def test_dropping_the_curation_tier_gives_the_library_values_again(shimmed: Shimmed) -> None:
@@ -81,14 +78,13 @@ def test_dropping_the_curation_tier_gives_the_library_values_again(shimmed: Shim
     env = _install(shimmed, LIBRARY)
     assert env['GPU_PROFILE'] == 'library'
     assert {key: env[key] for key in LIBRARY_SIZES} == LIBRARY_SIZES
-    assert env['OP_MODEL_ON_DEMAND'] == 'true'
 
 
 def test_a_rerun_of_a_library_install_changes_nothing(shimmed: Shimmed) -> None:
     first = _install(shimmed, LIBRARY)
     again = _install(shimmed, LIBRARY)
-    for key in ('GPU_PROFILE', 'OP_MODEL_ON_DEMAND', 'OP_MODEL_IDLE_UNLOAD_S', *LIBRARY_SIZES):
-        assert again[key] == first[key], key
+    for key in ('GPU_PROFILE', 'OP_MODEL_IDLE_UNLOAD_S', *LIBRARY_SIZES):
+        assert again.get(key) == first.get(key), key
 
 
 def test_an_idle_time_the_user_set_survives_a_rerun(shimmed: Shimmed) -> None:

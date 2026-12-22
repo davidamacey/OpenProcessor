@@ -15,6 +15,8 @@ Statements and the index each uses (plans in ``tests/db/test_phone2_plans.py``, 
   (the purge of faces and of text). H7 :data:`PROJECTS_HOLDING_KINDS`: the projects that
   hold a hint of some kinds, ``ix_phone_hints_project_id`` per project.
 * :data:`SET_DRAFT_STATE`: ``used`` or ``dismissed`` for an offered draft, ``pk_memory_title_drafts``.
+* :data:`DELETE_DRAFTS`: every draft of the project, ``ix_memory_title_drafts_project_id`` (the location policy
+  was tightened).
 
 PostgreSQL 18 ``INSERT ... ON CONFLICT``: https://www.postgresql.org/docs/18/sql-insert.html#SQL-ON-CONFLICT
 """
@@ -94,6 +96,7 @@ SET_DRAFT_STATE: Final = (
     'UPDATE memory_title_drafts SET state = :state '
     "WHERE memory_entity_key = :memory AND state = 'offered' RETURNING memory_entity_key"
 )
+DELETE_DRAFTS: Final = 'DELETE FROM memory_title_drafts WHERE project_id = :project'
 
 
 @dataclass(frozen=True)
@@ -220,6 +223,12 @@ async def store_drafts(
         {'project': project, 'device': device_key, 'rows': json.dumps(list(rows))},
     )
     return set(found.scalars())
+
+
+async def forget_drafts(session: AsyncSession, project: uuid.UUID) -> None:
+    """Delete every title draft of the project: a draft is free text from a phone, so a town in it cannot be
+    taken out."""
+    await session.execute(text(DELETE_DRAFTS), {'project': project})
 
 
 async def set_draft_state(session: AsyncSession, memory_key: int, state: str) -> bool:

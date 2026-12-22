@@ -30,7 +30,7 @@ from urllib.parse import quote
 
 # The detector the profiles name: the shipped COCO detector (the same as the throwaway project of
 # `live/test_writes.py`, which the deployment accepts).
-SEED_DETECTOR = 'yolov11_small_trt_end2end'
+SEED_DETECTOR = 'yolo26_small_trt'
 LIST_PAGE_LIMIT = 500  # the smart-album list's maximum page
 
 Get = Callable[[str], Any]

@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from src.config.curation_accessors import get_curation_config
+from src.config.frame_engine import frame_engine_url
 from src.db.repos import dataset_import_rows
 from src.domain.job_failure import JobFailedError
 from src.services.classes.registry import get_class_registry
@@ -37,6 +38,7 @@ from src.services.curation.dataset_import.runner import (
 )
 from src.services.curation.dataset_import.undo import undo_record
 from src.services.curation.next_steps import cluster_regions
+from src.services.models import residency
 from src.tasks.runtime.context import JobResult
 
 
@@ -79,7 +81,11 @@ async def open_ingest_runtime() -> IngestRuntime:
 
     pool = await open_routed_pool(pool_size=2, max_concurrent=16)
     engine = await open_pool(pool_size=2, max_concurrent=16)
-    return IngestRuntime(pool, engine, PEEncoder(model_pool=pool))
+    return IngestRuntime(
+        pool,
+        engine,
+        PEEncoder(model_pool=pool, make_room=residency.make_room_sync(frame_engine_url())),
+    )
 
 
 async def _import_service(

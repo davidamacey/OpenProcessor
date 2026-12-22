@@ -133,6 +133,27 @@ def test_cluster_checks_sort_flag_and_facets(fake, tmp_path):
     assert any('flag=mixed' in r[1] for r in f.raw)
 
 
+def test_cluster_waits_for_the_busy_job_then_queues_its_run(fake, tmp_path):
+    routes, _listing, _crops = _cluster_routes(GOOD_CARDS)
+    calls: list[int] = []
+
+    def run_cluster(_payload):
+        calls.append(1)
+        if len(calls) == 1:
+            return 409, {'detail': {'error': 'job_busy', 'active_job_id': 'cr0'}}
+        return 202, {'job_id': 'cr1'}
+
+    routes[('POST', f'{P}/clusters/runs')] = (202, run_cluster)
+    routes[('GET', f'{P}/jobs/cr0')] = (200, {'id': 'cr0', 'status': 'completed'})
+    f = fake(routes)
+    proc, data = run(f, tmp_path, '--only', 'cluster')
+    ph = by_name(data)['cluster']
+    assert ph['status'] == 'pass', proc.stdout + json.dumps(ph)
+    assert len(calls) == 2
+    assert f.count('GET', f'{P}/jobs/cr0') == 1
+    assert 'job cr0 is active' in json.dumps(ph['evidence'])
+
+
 def test_cluster_fails_when_a_card_serves_label_purity(fake, tmp_path):
     cards = [*GOOD_CARDS, _card(4, 9, label_purity=0.5)]
     (_proc, data), _f = _cluster_run(fake, tmp_path, cards)

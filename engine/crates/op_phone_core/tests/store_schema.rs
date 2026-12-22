@@ -33,6 +33,7 @@ fn a_new_store_has_the_tables_and_the_current_version() {
             "album_members",
             "albums",
             "checkpoints",
+            "freeing",
             "hint_queue",
             "local_assets",
             "photos",
@@ -329,4 +330,26 @@ fn a_version_8_file_gains_the_hinted_mark_with_every_asset_kept_unread() {
     assert_eq!(hinted, None, "an asset is unread until the reader marks it");
     let listed = op_phone_core::store::hint_assets::uploaded_assets(store.conn(), None, 5).unwrap();
     assert_eq!(listed.items.len(), 1);
+}
+
+#[test]
+fn a_version_10_file_gains_the_list_of_photos_being_freed_with_every_asset_kept() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("v10.sqlite");
+    {
+        let conn = rusqlite::Connection::open(&path).unwrap();
+        for script in &MIGRATIONS[..10] {
+            conn.execute_batch(script).unwrap();
+        }
+        conn.pragma_update(None, "user_version", 10).unwrap();
+        conn.execute(
+            "INSERT INTO local_assets (local_ref, resource_kind, modified_ms, size, created_ms, image_id, state)
+             VALUES ('a', 'photo', 1, 10, 100, 'img-a', 'verified')",
+            [],
+        )
+        .unwrap();
+    }
+    let store = Store::open(&path).unwrap();
+    assert_eq!(count(&store, "freeing"), 0);
+    assert_eq!(count(&store, "local_assets"), 1);
 }

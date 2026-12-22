@@ -131,20 +131,38 @@ def test_a_project_without_an_active_profile_starts_nothing(pg) -> None:
     assert jobs(pg, project) == []
 
 
-def test_the_weekly_full_build_starts_one_image_score_per_week_and_only_for_built_projects(
-    pg,
-) -> None:
+def test_the_weekly_full_build_is_asked_each_day_until_the_week_has_one(pg) -> None:
     built, unbuilt = new_project(pg), new_project(pg)
     build_level(built, 'image')
-    week = dt.date(2026, 11, 9)
+    sql(pg, "UPDATE near_dup_runs SET started_at = '2026-11-03' WHERE project_id = %s", built)
+    monday = dt.date(2026, 11, 9)
 
     def build(today: dt.date) -> None:
         run_periodic('near_dup_full_build', near_dup_ticks.full_build_tick(today=today))
 
-    build(week)
-    build(week + dt.timedelta(days=2))  # the same ISO week: the idempotency key repeats
-
+    build(monday)
+    build(monday)  # the same day: the idempotency key repeats
     assert jobs(pg, built) == [('near_dup_score', 'image')]
+
+    sql(pg, "UPDATE jobs SET status = 'failed', finished_at = now() WHERE project_id = %s", built)
+    build(monday + dt.timedelta(days=1))
+    assert jobs(pg, built) == [('near_dup_score', 'image')] * 2
+
+    sql(
+        pg,
+        "UPDATE jobs SET status = 'running', owner = 'w:1', "
+        "lease_expires_at = now() + interval '2 minutes' WHERE project_id = %s AND status = 'queued'",
+        built,
+    )
+    sql(
+        pg,
+        "UPDATE jobs SET status = 'completed', finished_at = now() "
+        "WHERE project_id = %s AND status = 'running'",
+        built,
+    )
+    sql(pg, "UPDATE near_dup_runs SET started_at = '2026-11-10' WHERE project_id = %s", built)
+    build(monday + dt.timedelta(days=2))
+    assert jobs(pg, built) == [('near_dup_score', 'image')] * 2
     assert jobs(pg, unbuilt) == []
 
 

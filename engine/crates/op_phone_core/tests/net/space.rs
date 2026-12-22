@@ -13,6 +13,7 @@ use op_phone_core::backup::{Backup, BackupError};
 use op_phone_core::client::CancelToken;
 use op_phone_core::content_key::FileHashes;
 use op_phone_core::planner::{list_assets, plan_uploads, record_hashes};
+use op_phone_core::space::DeletionVerdict;
 use op_phone_core::store::assets::{self, AssetKey, AssetState, LocalAsset, ResourceKind};
 use op_phone_core::store::{Store, StoreError};
 use op_phone_core::wire::PhoneConfig;
@@ -36,23 +37,30 @@ fn config(verify: u32) -> PhoneConfig {
     }
 }
 
-/// Assets `A0..` each with a photo and a paired video, 10 bytes each, verified.
-fn verified(store: &Arc<Mutex<Store>>, names: &[&str]) {
-    let mut store = store.lock().unwrap();
-    for name in names {
-        let listed: Vec<LocalAsset> = [ResourceKind::Photo, ResourceKind::PairedVideo]
-            .iter()
-            .map(|kind| LocalAsset {
+/// The photo and the clip of each asset as the phone's library lists them, unchanged since [`verified`].
+fn listing(names: &[&str]) -> Vec<LocalAsset> {
+    names
+        .iter()
+        .flat_map(|name| {
+            [ResourceKind::Photo, ResourceKind::PairedVideo].map(|kind| LocalAsset {
                 key: AssetKey {
                     local_ref: (*name).into(),
-                    kind: *kind,
+                    kind,
                 },
                 modified_ms: 1,
                 size: Some(10),
                 created_ms: 1,
                 original_name: None,
             })
-            .collect();
+        })
+        .collect()
+}
+
+/// Assets `A0..` each with a photo and a paired video, 10 bytes each, verified.
+fn verified(store: &Arc<Mutex<Store>>, names: &[&str]) {
+    let mut store = store.lock().unwrap();
+    for name in names {
+        let listed = listing(&[name]);
         list_assets(&mut store, &listed).unwrap();
         for item in &listed {
             let id = format!("{}-{}", name, item.key.kind.as_str());
@@ -137,6 +145,7 @@ async fn only_an_asset_every_resource_of_which_the_server_proves_is_offered() {
         .verify_for_deletion(
             &config(3),
             &strings(&["A", "B", "C", "D"]),
+            &listing(&["A", "B", "C", "D"]),
             &CancelToken::new(),
         )
         .await
@@ -200,7 +209,12 @@ async fn an_asset_the_server_still_processes_is_not_offered_and_nothing_is_queue
     let backup = Backup::new(Arc::clone(&store), client_for(&server.url));
 
     let verdict = backup
-        .verify_for_deletion(&config(500), &strings(&["A", "D"]), &CancelToken::new())
+        .verify_for_deletion(
+            &config(500),
+            &strings(&["A", "D"]),
+            &listing(&["A", "D"]),
+            &CancelToken::new(),
+        )
         .await
         .unwrap();
 
@@ -247,7 +261,12 @@ async fn a_resource_never_hashed_keeps_its_asset_out_without_a_call_for_it() {
     let backup = Backup::new(store, client_for(&server.url));
 
     let verdict = backup
-        .verify_for_deletion(&config(500), &strings(&["A"]), &CancelToken::new())
+        .verify_for_deletion(
+            &config(500),
+            &strings(&["A"]),
+            &listing(&["A"]),
+            &CancelToken::new(),
+        )
         .await
         .unwrap();
 
@@ -262,13 +281,99 @@ async fn a_batch_over_the_limit_is_refused_before_any_call() {
     let too_many: Vec<String> = (0..501).map(|i| format!("r{i}")).collect();
 
     let outcome = backup
-        .verify_for_deletion(&config(500), &too_many, &CancelToken::new())
+        .verify_for_deletion(&config(500), &too_many, &[], &CancelToken::new())
         .await;
 
     assert!(matches!(
         outcome,
         Err(BackupError::Store(StoreError::Invalid { .. }))
     ));
+}
+
+fn offered(verdict: &DeletionVerdict) -> Vec<&str> {
+    verdict
+        .offered
+        .iter()
+        .map(|a| a.local_ref.as_str())
+        .collect()
+}
+
+#[tokio::test]
+async fn an_asset_edited_on_the_phone_since_it_was_backed_up_is_not_offered() {
+    let store = shared_store();
+    let names = [
+        "same", "edited", "resized", "gained", "unlisted", "reverted",
+    ];
+    verified(&store, &names);
+    let server = serve(
+        Router::new()
+            .route(&route("phone/backup/verify"), post(verdicts))
+            .with_state((Calls::default(), (|_| "kept") as Verdict)),
+    )
+    .await;
+    let backup = Backup::new(Arc::clone(&store), client_for(&server.url));
+    let mut now = listing(&["same", "edited", "resized", "gained", "reverted"]);
+    now[2].modified_ms = 2;
+    now[5].size = Some(11);
+    // The person cropped it: the library lists a rendered edit the core has never seen.
+    now.push(LocalAsset {
+        key: AssetKey {
+            local_ref: "gained".into(),
+            kind: ResourceKind::FullSizePhoto,
+        },
+        ..now[6].clone()
+    });
+    // A resource the library no longer lists is held by the server all the same: nothing is lost with it.
+    now.retain(|r| r.key.local_ref != "reverted" || r.key.kind == ResourceKind::Photo);
+
+    let verdict = backup
+        .verify_for_deletion(&config(500), &strings(&names), &now, &CancelToken::new())
+        .await
+        .unwrap();
+
+    assert_eq!(offered(&verdict), ["same", "reverted"]);
+    assert_eq!(verdict.refused, 4);
+}
+
+/// A server that says `kept`, after the backup's listing found the photo edited while it was asked.
+async fn edited_meanwhile(
+    State(store): State<Arc<Mutex<Store>>>,
+    body: Bytes,
+) -> impl IntoResponse {
+    let mut edited = listing(&["A"]);
+    edited[0].modified_ms = 2;
+    list_assets(&mut store.lock().unwrap(), &edited).unwrap();
+    verdicts(State((Calls::default(), (|_| "kept") as Verdict)), body).await
+}
+
+#[tokio::test]
+async fn an_asset_listed_as_edited_while_the_server_was_asked_is_not_offered() {
+    let store = shared_store();
+    verified(&store, &["A", "B"]);
+    let server = serve(
+        Router::new()
+            .route(&route("phone/backup/verify"), post(edited_meanwhile))
+            .with_state(Arc::clone(&store)),
+    )
+    .await;
+    let backup = Backup::new(Arc::clone(&store), client_for(&server.url));
+
+    let verdict = backup
+        .verify_for_deletion(
+            &config(500),
+            &strings(&["A", "B"]),
+            &listing(&["A", "B"]),
+            &CancelToken::new(),
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(offered(&verdict), ["B"]);
+    assert_eq!(
+        state(&store, "A", ResourceKind::Photo),
+        AssetState::New,
+        "the edit is still to be read and sent"
+    );
 }
 
 /// The trash route: answers `changed(n)` photos for a call naming `n`; records the ids.

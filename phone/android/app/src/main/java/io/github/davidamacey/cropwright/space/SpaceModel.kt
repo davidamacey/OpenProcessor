@@ -3,9 +3,11 @@ package io.github.davidamacey.cropwright.space
 import io.github.davidamacey.cropwright.backup.BackupAccess
 import io.github.davidamacey.cropwright.backup.BackupModel
 import io.github.davidamacey.cropwright.backup.MediaAccess
+import io.github.davidamacey.cropwright.backup.toLocalResource
 import io.github.davidamacey.cropwright.core.BackupInterface
 import io.github.davidamacey.cropwright.core.CancelToken
 import io.github.davidamacey.cropwright.core.PhoneException
+import io.github.davidamacey.cropwright.support.DeviceSettings
 import io.github.davidamacey.cropwright.support.DeviceSettingsValues
 import io.github.davidamacey.cropwright.support.UiText
 import kotlinx.coroutines.CoroutineDispatcher
@@ -29,11 +31,16 @@ data class SpaceOffer(
   val notProven: Int,
 ) {
   val bytes: Long get() = sizes.values.sum()
+
+  fun bytesOf(refs: List<String>): Long = refs.sumOf { sizes[it] ?: 0L }
 }
 
 /** Where freeing up space is: checking, nothing to free, ready, deleting, done, failed. */
 sealed interface SpacePhase {
   data object Idle : SpacePhase
+
+  /** The setting is Never: nothing is offered and nobody is asked. */
+  data object Off : SpacePhase
 
   /** Asking the server; `checked` photos so far. */
   data class Checking(
@@ -57,6 +64,8 @@ sealed interface SpacePhase {
     val deleted: Int,
     val bytes: Long,
     val declined: Boolean,
+    /** Photos of the offer that stayed: edited since, or no longer proved by the server. */
+    val notProven: Int = 0,
   ) : SpacePhase
 
   data class Failed(
@@ -74,9 +83,10 @@ data class SpaceUiState(
 
 /**
  * Free up space: the backed-up photos older than the setting and outside the keep folders, each proved by the server
- * byte for byte right before it is offered, trashed from the phone in batches the person confirmed. The core decides
- * what may be offered (`freeUpCandidates`, `verifyForDeletion`); this class pages through its answers, asks the media
- * store to trash and tells the core what went.
+ * byte for byte right before it is offered and again right before it is trashed, in batches the person confirmed. An
+ * offer stands only while the person looks at it: it is dropped when they come back to the app. The core decides what
+ * may be offered (`freeUpCandidates`, `verifyForDeletion`); this class pages through its answers, asks the media store
+ * to trash and tells the core what went.
  */
 class SpaceModel(
   private val core: BackupInterface,
@@ -117,6 +127,16 @@ class SpaceModel(
     checkJob?.cancel()
   }
 
+  /**
+   * The person came back to the app: in between a photo may have been edited or deleted, so the offer goes and is made
+   * again from the library as it is now. The system's own question pauses the app too, so a deletion under way goes on.
+   */
+  fun resumed() {
+    if (mutable.value.phase !is SpacePhase.Ready) return
+    mutable.update { it.copy(phase = SpacePhase.Idle) }
+    check()
+  }
+
   /** Counts what can go; nothing is deleted here. */
   fun check() {
     if (mutable.value.phase == SpacePhase.Deleting) return
@@ -125,6 +145,11 @@ class SpaceModel(
   }
 
   private suspend fun checkNow() {
+    val days = settings().freeUpDays
+    if (days == DeviceSettings.FREE_UP_NEVER) {
+      mutable.update { it.copy(days = days, phase = SpacePhase.Off) }
+      return
+    }
     if (access().media != MediaAccess.Full) {
       mutable.update { it.copy(phase = SpacePhase.NeedsAccess) }
       return
@@ -133,7 +158,6 @@ class SpaceModel(
     cancel = token
     mutable.update { it.copy(phase = SpacePhase.Checking(0)) }
     try {
-      val days = settings().freeUpDays
       val keep = store.keep()
       mutable.update { it.copy(days = days, keep = keep) }
       val keptRefs = if (keep.isEmpty()) emptySet() else assets.refsIn(keep)
@@ -160,10 +184,13 @@ class SpaceModel(
     var after: String? = null
     do {
       val page = withContext(io) { core.freeUpCandidates(cutoff, after, PhoneDeleter.BATCH.toUInt()) }
-      val wanted = page.items.filter { it.localRef !in keptRefs }
-      keptByFolder += page.items.size - wanted.size
+      val free = page.items.map { it.localRef }.filter { it !in keptRefs }
+      keptByFolder += page.items.size - free.size
+      val current = if (free.isEmpty()) emptyMap() else assets.resolve(free.toSet())
+      // What the person deleted since the last run is neither offered nor counted as not proved.
+      val wanted = free.filter { it in current }
       if (wanted.isNotEmpty()) {
-        val verdict = core.verifyForDeletion(wanted.map { it.localRef }, token)
+        val verdict = core.verifyForDeletion(wanted, current.values.map { it.toLocalResource() }, token)
         verdict.offered.forEach {
           refs += it.localRef
           sizes[it.localRef] = it.sizeBytes.toLong()
@@ -183,21 +210,36 @@ class SpaceModel(
     }
   }
 
-  /** Trashes the offer from the phone, one system call per batch of 500; the system asks the person each time. */
+  /**
+   * Trashes the offer from the phone, one system call per batch of 500, each batch proved once more first; the system
+   * asks the person each time. What went is forgotten by the core and added to the log batch by batch.
+   */
   fun deleteOffered() {
     val found = (mutable.value.phase as? SpacePhase.Ready)?.offer ?: return
     mutable.update { it.copy(phase = SpacePhase.Deleting) }
     scope.launch {
       try {
-        val result = phone.delete(found.refs)
-        val gone = result.deleted + result.missing
-        if (gone.isNotEmpty()) withContext(io) { core.forget(gone) }
-        val bytes = result.deleted.sumOf { found.sizes[it] ?: 0L }
-        if (result.deleted.isNotEmpty()) store.record(result.deleted.size, bytes, clock())
-        mutable.update { it.copy(phase = SpacePhase.Done(result.deleted.size, bytes, result.declined)) }
+        val result =
+          phone.delete(found.refs, proving = true) { batch ->
+            if (batch.gone.isNotEmpty()) withContext(io) { core.forget(batch.gone) }
+            if (batch.deleted.isNotEmpty()) store.record(batch.deleted.size, found.bytesOf(batch.deleted), clock())
+          }
+        mutable.update { it.copy(phase = outcome(found, result)) }
       } catch (error: PhoneException) {
         mutable.update { it.copy(phase = SpacePhase.Failed(BackupModel.failureWords(error))) }
       }
+    }
+  }
+
+  private fun outcome(
+    offer: SpaceOffer,
+    result: PhoneDeletion,
+  ): SpacePhase {
+    val notProven = result.unproven.size
+    return if (result.deleted.isEmpty() && notProven > 0 && !result.declined) {
+      SpacePhase.NothingToFree(notProven)
+    } else {
+      SpacePhase.Done(result.deleted.size, offer.bytesOf(result.deleted), result.declined, notProven)
     }
   }
 

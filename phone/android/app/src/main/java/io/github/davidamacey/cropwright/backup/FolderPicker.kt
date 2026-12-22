@@ -39,6 +39,9 @@ fun FolderPicker(
   onDismiss: () -> Unit,
   @StringRes title: Int = R.string.backup_folders_title,
   @StringRes help: Int = R.string.backup_folders_help,
+  @StringRes confirm: Int = R.string.backup_folders_review,
+  /** Whether confirming the choice as it was is allowed: a review of no change has nothing to ask. */
+  confirmUnchanged: Boolean = false,
 ) {
   var selection by rememberSaveable { mutableStateOf(chosen.toList()) }
   AlertDialog(
@@ -82,8 +85,12 @@ fun FolderPicker(
       }
     },
     confirmButton = {
-      TextButton(onClick = { onDone(selection.toSet()) }, modifier = Modifier.testTag("folders.done")) {
-        Text(stringResource(R.string.backup_folders_done))
+      TextButton(
+        onClick = { onDone(selection.toSet()) },
+        enabled = confirmUnchanged || selection.toSet() != chosen,
+        modifier = Modifier.testTag("folders.done"),
+      ) {
+        Text(stringResource(confirm))
       }
     },
     dismissButton = {

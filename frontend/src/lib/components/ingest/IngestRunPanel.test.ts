@@ -8,6 +8,10 @@ import { directUpload } from '$lib/ingest/directUpload';
 import type { IngestFile } from '$lib/ingest/fileSource';
 import type { CurationBatchIngestResponse } from '$contracts/ts/curationWire';
 import { getProcessing } from '$lib/api_processing';
+import { ApiError } from '$lib/api_errors';
+import { projectsStore } from '$stores/projects.svelte';
+import { toastStore } from '$stores/toast.svelte';
+import { testProject } from '$lib/test/fixtures/projects';
 import { processingView } from '$lib/test/fixtures/processing';
 
 vi.mock('$lib/api_ingest', async () => {
@@ -480,5 +484,126 @@ describe('IngestRunPanel', () => {
       expect(ingestUpload).not.toHaveBeenCalled();
       expect(target.textContent).toContain('decode failed');
     });
+  });
+});
+
+describe('IngestRunPanel, a run that did not send everything', () => {
+  const config = resolveIngestConfig(servedIngestConfig());
+
+  function button(label: string): HTMLButtonElement | undefined {
+    return [...target.querySelectorAll('button')].find(
+      (b) => b.textContent?.trim() === label,
+    );
+  }
+
+  function start(files: IngestFile[]): void {
+    instance = mount(IngestRunPanel, { target, props: { files, config } });
+    flushSync();
+    button('Start')!.click();
+  }
+
+  afterEach(() => {
+    projectsStore.current = null;
+  });
+
+  it('says why, lists the unsent files and offers Retry', async () => {
+    vi.mocked(ingestPathLookup).mockResolvedValue({ known_paths: {} });
+    vi.mocked(ingestUpload).mockRejectedValue(new TypeError('Failed to fetch'));
+    start([mkFile('a.jpg'), mkFile('b.jpg')]);
+
+    await vi.waitFor(() => {
+      flushSync();
+      expect(
+        target.querySelector('[data-testid="ingest-run-error"]')?.textContent,
+      ).toContain('2 files were not sent: The server could not be reached');
+    });
+    expect(target.textContent).toContain('not sent 2');
+    expect(button('Not sent (2)')).toBeDefined();
+    // The run lands on the tab that has the rows.
+    expect(target.textContent).toContain('upload/a.jpg');
+    expect(button('Retry')).toBeDefined();
+  });
+
+  it('shows the bytes of the batch in flight', async () => {
+    vi.mocked(ingestPathLookup).mockResolvedValue({ known_paths: {} });
+    let report: ((fraction: number) => void) | undefined;
+    vi.mocked(ingestUpload).mockImplementation((_req, _signal, onProgress) => {
+      report = onProgress;
+      return new Promise(() => {});
+    });
+    start([{ ...mkFile('a.mp4'), size: 4_000_000 }]);
+    await vi.waitFor(() => expect(report).toBeTypeOf('function'));
+    report!(0.25);
+    flushSync();
+
+    const bar = target.querySelector('[role="progressbar"]')!;
+    expect(bar.getAttribute('aria-valuenow')).toBe('25');
+    expect(
+      target.querySelector('[data-testid="ingest-progress-text"]')!.textContent,
+    ).toContain('1.0 MB of 4.0 MB sent');
+
+    report!(1);
+    flushSync();
+    expect(
+      target.querySelector('[data-testid="ingest-progress-text"]')!.textContent,
+    ).toContain('Waiting for the server to read it.');
+  });
+
+  it('offers no Retry while paused: it would drop the files still queued', async () => {
+    vi.mocked(ingestPathLookup).mockResolvedValue({ known_paths: {} });
+    vi.mocked(ingestUpload)
+      .mockReset()
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      .mockRejectedValue(new ApiError(503, 'x', { detail: 'detector not configured' }));
+    instance = mount(IngestRunPanel, {
+      target,
+      props: {
+        files: [mkFile('a.jpg'), mkFile('b.jpg'), mkFile('c.jpg')],
+        config: { ...config, uploadMaxImages: 1 },
+      },
+    });
+    flushSync();
+    button('Start')!.click();
+
+    await vi.waitFor(() => {
+      flushSync();
+      expect(button('Resume')).toBeDefined();
+      expect(target.textContent).toContain('not sent 1');
+    });
+    expect(button('Retry')).toBeUndefined();
+  });
+
+  it("speaks of photos, not crops, to a library's owner and links to Photos", async () => {
+    projectsStore.current = testProject({ slug: 'holiday', kind: 'library' });
+    vi.mocked(ingestPathLookup).mockResolvedValue({ known_paths: {} });
+    vi.mocked(ingestUpload).mockResolvedValue({
+      status: 'success',
+      summary: { successful: 1, crops_indexed: 4, n_embedded: 4 },
+      results: [
+        {
+          status: 'success',
+          image_path: 'upload/a.jpg',
+          source_identifier: 'upload/a.jpg',
+          n_crops: 4,
+        },
+      ],
+    } as unknown as CurationBatchIngestResponse);
+    const info = vi.spyOn(toastStore, 'info');
+    start([mkFile('a.jpg')]);
+
+    await vi.waitFor(() => {
+      flushSync();
+      expect(target.querySelector('[data-testid="ingest-see-photos"]')).not.toBeNull();
+    });
+    expect(info).toHaveBeenCalledWith('Upload started (1 photo)');
+    expect(
+      target.querySelector('[data-testid="ingest-see-photos"]')!.getAttribute('href'),
+    ).toBe('/p/holiday/library');
+    expect(target.textContent).toContain('added 1');
+    expect(button('Added (1)')).toBeDefined();
+    expect(target.textContent).not.toContain('crops');
+    expect(target.textContent).not.toContain('embedded');
+    expect(target.textContent).not.toContain('Source tag');
+    expect(target.textContent).not.toContain('Identifier prefix');
   });
 });

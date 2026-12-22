@@ -33,6 +33,7 @@ from src.services.curation import (
     object_ingest,
     upload_ingest,
 )
+from src.services.record import person_capture
 from src.services.record.attach import AttachOutcome
 
 
@@ -60,6 +61,14 @@ class _Session:
 
     def in_transaction(self) -> bool:
         return False
+
+
+async def _not_a_library(_session: Any, _project: Any) -> bool:
+    return False
+
+
+async def _no_claims(_session: Any, _keys: Any) -> dict[int, list[Any]]:
+    return {}
 
 
 def _space(target: Target, key: str) -> Any:
@@ -570,6 +579,8 @@ class Record:
             monkeypatch.setattr(module, 'bound_project_id', bound)
             monkeypatch.setattr(module, 'photos_by_sha256', self.photos_by_sha256)
             monkeypatch.setattr(module, 'photo_keys_by_image_id', self.photo_keys_by_image_id)
+        monkeypatch.setattr(person_capture, 'is_library', _not_a_library)
+        monkeypatch.setattr(person_capture, 'load_photo_claims', _no_claims)
         monkeypatch.setattr(ingest_dedup, 'stored_at_keys', self.stored_at_keys)
         monkeypatch.setattr(ingest_dedup, 'set_source_versions', self.set_source_versions)
         monkeypatch.setattr(object_ingest, 'async_session_factory', lambda: _Session)

@@ -23,6 +23,7 @@ from src.services.library.video import analyse_run, analyse_stills
 from src.services.library.video.analyse_stills import StillAnalyser, StillFailure
 from src.services.models.job_pool import MODEL_CLIENT
 from src.tasks import library_video_analyse
+from tests._engine_fake import HoldsEveryModel
 
 
 if TYPE_CHECKING:
@@ -70,6 +71,7 @@ async def test_a_still_is_sent_through_the_pool_the_analyser_was_given(
         raise frame_engine.EngineCallError('down', overloaded=False)
 
     monkeypatch.setattr(engine_inference, 'ensure_loaded', ensure_loaded)
+    monkeypatch.setattr('src.clients.engine_control.EngineControl', HoldsEveryModel)
     monkeypatch.setattr(engine_inference, 'fit_batches', fit_batches)
     monkeypatch.setattr(engine_inference, 'decode_input', decode_input)
     monkeypatch.setattr(engine_inference.frame_engine, 'process', process)

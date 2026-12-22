@@ -5,12 +5,14 @@ import {
   createAlbum,
   deleteSmartAlbum,
   emptyTrash,
+  getAlbumPhotos,
   getRuleSchema,
   listAlbums,
   listKeywords,
   listTrash,
   previewRule,
   removeFromAlbum,
+  reorderAlbum,
   restorePhotos,
   saveSmartAlbum,
 } from '$lib/api_libraryCollections';
@@ -42,6 +44,28 @@ describe('collection routes', () => {
     expect(call(1).url.pathname).toBe('/curation/projects/holiday/library/keywords');
     expect(call(1).url.searchParams.get('cursor')).toBe('c1');
     expect(call(2).url.pathname).toBe('/curation/projects/holiday/library/trash');
+  });
+
+  it('reads an album in its own order and posts a move against its revision', async () => {
+    await getAlbumPhotos('a/1', 'c2');
+    await reorderAlbum('a/1', {
+      image_ids: ['p1'],
+      after_image_id: null,
+      expected_revision: 3,
+    });
+    expect(call(0).url.pathname).toBe(
+      '/curation/projects/holiday/library/albums/a%2F1/photos',
+    );
+    expect(call(0).url.searchParams.get('cursor')).toBe('c2');
+    expect(call(1).url.pathname).toBe(
+      '/curation/projects/holiday/library/albums/a%2F1/photos/reorder',
+    );
+    expect(call(1).init.method).toBe('POST');
+    expect(JSON.parse(call(1).init.body as string)).toEqual({
+      image_ids: ['p1'],
+      after_image_id: null,
+      expected_revision: 3,
+    });
   });
 
   it('writes an album and a selection removal as JSON', async () => {

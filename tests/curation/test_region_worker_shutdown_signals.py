@@ -8,6 +8,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
+from curation.crop_encoder_index import crop_encoder_index
 from curation.record_stand_in import RecordStandIn
 from curation.vlm_opt_in import project_opts_in_to_env_vlm
 from scripts.curation.worker import runner as runner_mod
@@ -29,7 +30,8 @@ def _worker_fakes(monkeypatch: pytest.MonkeyPatch) -> tuple[MagicMock, RecordSta
     pool = MagicMock()
     pool.initialize = AsyncMock()
     pool.close = AsyncMock()
-    monkeypatch.setattr(runner_mod.model_residency, 'is_ready', AsyncMock(return_value=False))
+    # no crop encoder installed: the worker builds no embedder
+    monkeypatch.setattr(runner_mod, 'ModelControlService', crop_encoder_index())
     monkeypatch.setattr(runner_mod, 'open_routed_pool', AsyncMock(return_value=pool))
     monkeypatch.setattr(runner_mod, 'sync_router', AsyncMock())
 
@@ -125,12 +127,14 @@ class TestModelsStillLoading:
         monkeypatch.setattr(model_wait, 'read_models_state', read)
         probed_after: list[int] = []
 
-        async def crop_encoder_ready(_model: str) -> bool:
+        async def installed() -> list[dict[str, str]]:
             probed_after.append(len(asked))
-            return True
+            return [{'name': 'pe_crop_encoder', 'version': '1', 'state': 'READY', 'reason': ''}]
 
         monkeypatch.setattr(
-            runner_mod.model_residency, 'is_ready', AsyncMock(side_effect=crop_encoder_ready)
+            runner_mod.ModelControlService,
+            'get_repository_index',
+            AsyncMock(side_effect=installed),
         )
         args = parse_args(
             [

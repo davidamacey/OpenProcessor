@@ -47,7 +47,6 @@ from src.db.repos.training_set import read_choice
 from src.domain.embedding_spaces import Target
 from src.domain.item_text import item_text_words
 from src.domain.list_totals import T_SORT, TOTAL_CAP, Total, path_for_estimate
-from src.domain.location_policy import DEFAULT_LOCATION_POLICY
 from src.domain.training_choice import detector_ref
 from src.utils.class_names import normalize_class_name
 
@@ -209,11 +208,6 @@ async def class_ids_by_name(session: AsyncSession, project_id: uuid.UUID) -> lis
 _LOCATION_FIELDS = frozenset({'geo_bbox', 'geo_polygon', 'has_location'})
 
 
-async def _location_policy(session: AsyncSession, project_id: uuid.UUID) -> str:
-    row = await settings_repo.get_settings(session, project_id)
-    return DEFAULT_LOCATION_POLICY if row is None else row.location_policy
-
-
 _FACE_FIELDS = frozenset({'face_eyes', 'face_smiling', 'min_face_sharpness'})
 
 
@@ -296,7 +290,11 @@ async def resolve_scope(
     (so the caller's session is inside its ``project_tx``). The detectors of a ``detectors`` or
     ``in_training_set`` filter become analyser ids (see :func:`_training_scope`)."""
     fields = set_fields(f)
-    policy = await _location_policy(session, project_id) if fields & _LOCATION_FIELDS else None
+    policy = (
+        await settings_repo.location_policy_in(session, project_id)
+        if fields & _LOCATION_FIELDS
+        else None
+    )
     space = await _item_space(session, project_id) if 'embedding_state' in fields else {}
     if fields & _FACE_FIELDS:
         space['faces_served'] = await _faces_served(session, project_id)

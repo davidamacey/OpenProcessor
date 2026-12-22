@@ -13,8 +13,10 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from src.config import get_settings
+from src.config.frame_engine import frame_engine_url
 from src.services.clip_text_encoder import clip_text_encoder
 from src.services.core_encoder import install_encoder
+from src.services.models import residency
 from src.utils.cache import get_text_cache
 
 
@@ -29,7 +31,10 @@ def _pe_text_encoder() -> 'PEEncoder':
     from src.app.resources import AppResources
     from src.clients.pe_encoder import PEEncoder  # imported late: it loads a tokenizer
 
-    encoder = PEEncoder(model_pool=AppResources.async_model_pool)
+    encoder = PEEncoder(
+        model_pool=AppResources.async_model_pool,
+        make_room=residency.make_room_sync(frame_engine_url()),
+    )
     encoder.warm_text_encoder()
     return encoder
 

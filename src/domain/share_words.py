@@ -420,6 +420,10 @@ LINK_ZIP_LIMIT_WORDS: Final = 'This link has already made {n} zip files today. T
 LINK_ZIP_TOO_BIG_WORDS: Final = (
     'These photos are too many or too large for one zip. Download them one by one.'
 )
+LINK_ZIP_LOCATION_WORDS: Final = (
+    'This zip holds more about where the photos were taken than the library now shares, so the file was '
+    'withdrawn.'
+)
 LINK_ZIP_STALE_WORDS: Final = (
     'A photo in this zip is no longer shared, so the file was withdrawn. Make a new zip.'
 )

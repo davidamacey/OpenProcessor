@@ -18,8 +18,10 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from src.clients.pe_encoder import PEEncoder
+from src.config.frame_engine import frame_engine_url
 from src.services.embedding_spaces.text_towers import text_tower_for
 from src.services.library.search import encode_query_text
+from src.services.models import residency
 from src.services.serving_router import open_routed_pool
 
 
@@ -59,7 +61,10 @@ async def text_encoder(space: ResolvedSpace) -> AsyncIterator[TextEncoding]:
     """
     pool = await open_routed_pool(pool_size=1, max_concurrent=4)
     try:
-        encoder = text_tower_for(space, PEEncoder(model_pool=pool))
+        encoder = text_tower_for(
+            space,
+            PEEncoder(model_pool=pool, make_room=residency.make_room_sync(frame_engine_url())),
+        )
         if not await asyncio.to_thread(encoder.ensure_text_ready):
             msg = f'the text model {encoder.text_model} is not ready'
             raise TextModelNotReadyError(msg)

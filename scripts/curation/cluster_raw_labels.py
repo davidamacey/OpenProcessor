@@ -55,6 +55,7 @@ _REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
+from src.config.frame_engine import frame_engine_url
 from src.config.project_context import current_project_id
 from src.db.engine import run_with_engine
 from src.db.repos import raw_labels
@@ -67,6 +68,7 @@ from src.services.curation.raw_label_clusters import (
     hash_embed,
     rank_clusters,
 )
+from src.services.models import residency
 from src.services.projects.script_binding import add_project_argument, bind_script_project
 
 
@@ -87,7 +89,7 @@ logger = logging.getLogger('cluster_raw_labels')
 def _pe_embedder() -> Callable[[list[str]], np.ndarray]:
     from src.clients.pe_encoder import PEEncoder
 
-    encoder = PEEncoder()
+    encoder = PEEncoder(make_room=residency.make_room_sync(frame_engine_url()))
     encoder.warm_text_encoder()
     return encoder.encode_text
 

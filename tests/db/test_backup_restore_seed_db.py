@@ -79,6 +79,28 @@ def _shown_to(pg: PgDatabase, job_id: uuid.UUID) -> int | None:
     return found.row.requested_by_user_key
 
 
+def _paused_job(pg: PgDatabase, group: str, *, asked_at: dt.datetime) -> uuid.UUID:
+    with deployment_session(pg.engine('app')) as session:
+        job = jobs_repo.insert_queued(
+            session,
+            new_job(
+                None,
+                'backup_restore',
+                queue='backup',
+                exclusive_group=group,
+                params={},
+                max_queue_wait=dt.timedelta(hours=2),
+            ),
+        ).job
+    sql(
+        pg,
+        "UPDATE jobs SET status = 'paused', pause_reason = 'user', pause_requested_at = %s WHERE id = %s",
+        asked_at,
+        job.id,
+    )
+    return job.id
+
+
 def _a_person(pg: PgDatabase) -> int:
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
         return person(conn, role='admin')
@@ -153,10 +175,14 @@ def test_the_undos_own_job_row_is_committed_into_the_kept_database(
     [(target_id,)] = sql(pg, 'SELECT target_id FROM backup_targets WHERE name = %s', name)
     started_by = _a_person(pg)
     carried = _job_row_elsewhere(pg, finish.JOB_KIND, by=started_by)
+    # the kept database holds the jobs the restore's drain paused, and one a person had paused before it
+    restored_at = swap.started_at(STAMP)
+    drained = _paused_job(pg, 'drained', asked_at=restored_at + dt.timedelta(seconds=30))
+    theirs = _paused_job(pg, 'theirs', asked_at=restored_at - dt.timedelta(hours=1))
     monkeypatch.setattr(swap, 'super_engine', lambda *_a, **_k: pg.engine('super'))
     request = finish.UndoRequest(
         run_id=carried.row.id,
-        kept=finish.Kept(name=pg.settings.name, target_id=target_id),
+        kept=finish.Kept(name=pg.settings.name, target_id=target_id, restored_at=restored_at),
         live=pg.settings.name,
         stamp=STAMP,
         live_targets=(),
@@ -167,6 +193,12 @@ def test_the_undos_own_job_row_is_committed_into_the_kept_database(
         ('completed', finish.undo_result(request))
     ]
     assert _shown_to(pg, carried.row.id) == started_by
+    assert sql(pg, 'SELECT status, pause_reason FROM jobs WHERE id = %s', drained) == [
+        ('queued', None)
+    ]
+    assert sql(pg, 'SELECT status, pause_reason FROM jobs WHERE id = %s', theirs) == [
+        ('paused', 'user')
+    ]
     assert sql(pg, 'SELECT kind FROM backup_runs WHERE run_id = %s', request.run_id) == [
         (swap.UNDO_KIND,)
     ]

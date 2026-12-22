@@ -9,7 +9,7 @@
 use op_phone_ffi::{
     AssetDescription, CancelToken, Core, Directory, FailureStage, HintKind, HintPayload,
     HintReading, HttpHeader, LabelScore, LocalResource, PhoneError, PictureKind, ResourceKind,
-    StubScenario, TitleDraft, UploadAnswer, UploadKey,
+    ServerReply, StubScenario, TitleDraft, UploadAnswer, UploadKey,
 };
 use tempfile::TempDir;
 
@@ -180,8 +180,14 @@ async fn the_directory_answers_before_any_library_is_open_and_in_every_scenario(
     let libraries = full.list_libraries(CancelToken::new()).await.unwrap();
     assert_eq!(libraries.len(), 1);
     assert!(!libraries[0].slug.is_empty() && !libraries[0].display_name.is_empty());
+    full.revoke_own_key(CancelToken::new()).await.unwrap();
     let gone = full
-        .forget_device(libraries[0].slug.clone(), DEVICE.into(), CancelToken::new())
+        .forget_device(
+            libraries[0].slug.clone(),
+            DEVICE.into(),
+            false,
+            CancelToken::new(),
+        )
         .await
         .unwrap();
     assert_ne!(gone.state_label, "");
@@ -390,6 +396,20 @@ async fn deletions_on_the_phone_are_marked_listed_and_forgotten_over_the_stub() 
     assert!(backup.deleted_on_phone(None, 10).unwrap().items.is_empty());
 }
 
+fn reply(status: u16, headers: &[(&str, &str)], body: &str) -> ServerReply {
+    ServerReply {
+        status,
+        headers: headers
+            .iter()
+            .map(|(name, value)| HttpHeader {
+                name: (*name).into(),
+                value: (*value).into(),
+            })
+            .collect(),
+        body: body.into(),
+    }
+}
+
 #[tokio::test]
 async fn the_shells_own_upload_session_asks_the_core_for_the_request_and_hands_back_the_answer() {
     let dir = TempDir::new().unwrap();
@@ -432,6 +452,7 @@ async fn the_shells_own_upload_session_asks_the_core_for_the_request_and_hands_b
     };
     assert_eq!(header("OP-Role").as_deref(), Some("original"));
     assert_eq!(header("OP-Sha256"), Some(hashes.sha256.clone()));
+    assert_eq!(request.sha256, hashes.sha256);
     assert_eq!(header("OP-Local-Ref").as_deref(), Some("L1"));
     assert_eq!(
         header("Authorization").as_deref(),
@@ -445,9 +466,12 @@ async fn the_shells_own_upload_session_asks_the_core_for_the_request_and_hands_b
         .upload_answered(
             "L1".into(),
             ResourceKind::Photo,
-            413,
-            vec![],
-            br#"{"detail":{"error":"quota_exceeded","message":"Your library is full."}}"#.to_vec(),
+            hashes.sha256.clone(),
+            reply(
+                413,
+                &[],
+                r#"{"detail":{"error":"quota_exceeded","message":"Your library is full."}}"#,
+            ),
             100,
         )
         .unwrap();
@@ -468,12 +492,8 @@ async fn the_shells_own_upload_session_asks_the_core_for_the_request_and_hands_b
         .upload_answered(
             "L1".into(),
             ResourceKind::Photo,
-            204,
-            vec![HttpHeader {
-                name: "OP-Image-Id".into(),
-                value: "srv-1".into(),
-            }],
-            vec![],
+            request.sha256,
+            reply(204, &[("OP-Image-Id", "srv-1")], ""),
             200,
         )
         .unwrap();
@@ -672,7 +692,7 @@ async fn freeing_up_space_offers_only_what_the_server_proves_and_the_syncs_trash
             original_name: None,
         });
     }
-    backup.list(resources).unwrap();
+    backup.list(resources.clone()).unwrap();
     for local_ref in ["L1", "L2"] {
         let file = dir.path().join(format!("{local_ref}.jpg"));
         backup
@@ -722,7 +742,11 @@ async fn freeing_up_space_offers_only_what_the_server_proves_and_the_syncs_trash
     );
 
     let verdict = backup
-        .verify_for_deletion(vec!["L1".into(), "L2".into()], CancelToken::new())
+        .verify_for_deletion(
+            vec!["L1".into(), "L2".into()],
+            resources,
+            CancelToken::new(),
+        )
         .await
         .unwrap();
     assert_eq!(verdict.offered.len(), 2);

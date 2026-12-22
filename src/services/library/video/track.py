@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any, Final
 
 from src.db.repos import library_video_reads as reads
 from src.db.repos.library_track_reads import track_by_id
+from src.domain.gps_track import TrackFix, apply_track_policy
 from src.domain.list_totals import Total
 from src.domain.video_track_time import (
     Alignment,
@@ -119,8 +120,23 @@ def _stored(row: Mapping[str, Any]) -> StoredPoint:
     )
 
 
+def _within(points: list[StoredPoint], policy: str) -> list[StoredPoint]:
+    """The points as ``policy`` serves them: a track still stored in full after the policy was
+    tightened is thinned and rounded as the purge will store it."""
+    if policy == 'store':
+        return points
+    fixes = [
+        TrackFix(p.t_utc, p.lat, p.lon, p.t_media_s, p.alt_m, p.speed_mps, p.heading_deg)
+        for p in points
+    ]
+    return [
+        StoredPoint(seq, f.t_utc, f.lat, f.lon, f.alt_m, f.speed_mps, f.heading_deg, f.t_media_s)
+        for seq, f in enumerate(apply_track_policy(fixes, policy))
+    ]
+
+
 async def read_segments(
-    session: AsyncSession, choice: TrackChoice, video: Mapping[str, Any]
+    session: AsyncSession, choice: TrackChoice, video: Mapping[str, Any], policy: str
 ) -> tuple[Alignment, list[Segment], int]:
     """The segments of every row of the choice on the video's timeline, the alignment they share, and
     the stride the points were read at."""
@@ -146,7 +162,8 @@ async def read_segments(
     alignments: list[Alignment] = []
     segments: list[Segment] = []
     for row in rows:
-        alignment, timed = media_times(by_track[row['track_key']], video['start_utc'])
+        points = _within(by_track[row['track_key']], policy)
+        alignment, timed = media_times(points, video['start_utc'])
         alignments.append(alignment)
         segments += split_segments(timed)
     return combine_alignment(alignments), segments, stride
@@ -158,7 +175,9 @@ def _empty(
     rows: Sequence[Mapping[str, Any]],
     alignment: Alignment = 'none',
 ) -> VideoTrack:
-    return _wire(image_id, state, rows, alignment, [], thinned=False, duration_s=None)
+    return _wire(
+        image_id, state, rows, alignment, [], thinned=False, duration_s=None, stored_in_full=False
+    )
 
 
 def _wire(
@@ -170,6 +189,7 @@ def _wire(
     *,
     thinned: bool,
     duration_s: float | None,
+    stored_in_full: bool,
 ) -> VideoTrack:
     first = rows[0] if rows else None
     kind = None if first is None else WIRE_SOURCE_KIND[first['source_kind']]
@@ -190,7 +210,7 @@ def _wire(
         source_label=_label(kind, named) if served else None,
         source_caption=_caption(kind, named) if served else None,
         gap_note=GAP_NOTE,
-        interpolate=served and all(r['policy_applied'] == 'store' for r in rows),
+        interpolate=served and stored_in_full and all(r['policy_applied'] == 'store' for r in rows),
         covered_from_s=None if span is None else span[0],
         covered_to_s=None if span is None else span[1],
         bbox=(
@@ -243,7 +263,7 @@ async def read_video_track(
     choice = await choose_track(session, project_id, video, policy)
     if choice.state is not None:
         return _empty(image_id, choice.state, choice.rows)
-    alignment, segments, stride = await read_segments(session, choice, video)
+    alignment, segments, stride = await read_segments(session, choice, video, policy)
     if alignment == 'none':
         return _empty(image_id, 'no_time', choice.rows)
     clipped = clip_to_video(segments, video['duration_s'])
@@ -258,6 +278,7 @@ async def read_video_track(
         bounded,
         thinned=was_thinned or stride > 1,
         duration_s=video['duration_s'],
+        stored_in_full=policy == 'store',
     )
 
 

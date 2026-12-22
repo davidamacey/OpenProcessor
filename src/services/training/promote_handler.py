@@ -30,13 +30,15 @@ REQUESTED_BY = 'job'
 
 
 def make_promote_handler(
-    native_converter: NativeConverter, engine_builder: EngineBuilder
+    native_converter: NativeConverter,
+    engine_builder_for: Callable[[JobContext], EngineBuilder],
 ) -> Callable[[JobContext], Awaitable[dict[str, Any]]]:
     """The ``promote`` handler that converts the checkpoint for the frame engine with
-    ``native_converter`` and builds the model's TensorRT engines with ``engine_builder``."""
+    ``native_converter`` and builds the model's TensorRT engines with the builder
+    ``engine_builder_for`` gives the job."""
 
     async def promote(ctx: JobContext) -> dict[str, Any]:
-        return await run_promote(ctx, native_converter, engine_builder)
+        return await run_promote(ctx, native_converter, engine_builder_for(ctx))
 
     return promote
 

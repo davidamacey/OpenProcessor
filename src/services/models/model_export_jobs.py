@@ -110,6 +110,8 @@ async def start_export(
     new_version: bool,
     requested_by: str = 'api',
     staged: StagedUpload | None = None,
+    purpose: str | None = None,
+    source_sha256: str | None = None,
 ) -> StartResult:
     """Queue one export: the job and, in its transaction, the ``models`` version it builds.
 
@@ -117,7 +119,8 @@ async def start_export(
     latest version. 409 ``job_busy`` while another export of the same name is active.
     ``staged`` (an upload) stays under its ``.upload-*`` name: the job places it as the stored
     weights after the conversion was verified, so a refused upload replaces nothing. The job
-    also supplies the class names, which the ``models`` row starts without.
+    also supplies the class names, which the ``models`` row starts without. An upload's row holds
+    ``purpose`` and ``source_sha256``; a re-export keeps the row it has.
     """
     params: dict[str, Any] = {
         'source_file': str(source_file),
@@ -142,6 +145,8 @@ async def start_export(
                     family=_FAMILY,
                     artifact_storage_key=make_key('models', 'pytorch_models', source_file.name),
                     created_by=requested_by,
+                    purpose=purpose,
+                    source_sha256=source_sha256,
                 )
 
         await session.run_sync(write)
@@ -206,6 +211,7 @@ def task_status(row: jobs_repo.JobRow) -> ExportTaskStatus:
         completed_at=row.finished_at,
         error=row.error_message,
         error_code=row.error_code,
+        task=result.get('task'),
         num_classes=result.get('num_classes'),
         class_names=result.get('class_names') or None,
         frame_engine_loaded=bool(result.get('frame_engine_loaded', False)),

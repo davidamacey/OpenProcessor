@@ -17,7 +17,7 @@ from src.db.models.photos import PhotoCapture
 from src.db.repos.photos import located_captures
 from src.db.session import async_session_factory, project_tx
 from src.domain.gps_track import TrackFix
-from src.domain.location_policy import COARSE_DECIMALS
+from src.domain.location_policy import COARSE_DECIMALS, capture_row_within
 from src.services.library.metadata import tracks as track_service
 from src.services.source_backfill import job, location_purge
 from src.tasks.runtime.context import JobResult
@@ -33,14 +33,19 @@ if TYPE_CHECKING:
 
 @pytest.fixture(autouse=True)
 def tracks_purged(monkeypatch: pytest.MonkeyPatch) -> list[tuple[Any, str]]:
-    """The offline walks have no database: the track purge of the end of a walk is recorded, not run."""
+    """The offline walks have no database: the track purge of the end of a walk is recorded, not run, and the
+    graph's centres are left alone."""
     calls: list[tuple[Any, str]] = []
 
     async def record(_session: Any, project_id: Any, policy: str) -> int:
         calls.append((project_id, policy))
         return 0
 
+    async def no_centres(*_args: Any) -> None:
+        return None
+
     monkeypatch.setattr(location_purge, 'purge_tracks', record)
+    monkeypatch.setattr(location_purge.graph_repo, 'limit_centres', no_centres)
     return calls
 
 
@@ -201,9 +206,19 @@ def test_a_purged_row_is_what_ingest_stores_under_the_policy() -> None:
     )
     stored = capture_row(meta, 'store', photo_key=1, analyser_id=5)
     for policy in ('drop', 'store_coarse'):
-        assert location_purge.within_policy(stored, policy) == capture_row(
+        assert capture_row_within(stored, policy) == capture_row(
             meta, policy, photo_key=1, analyser_id=5
         )
+
+
+def test_a_write_naming_only_some_columns_is_brought_within_the_policy() -> None:
+    row = {'photo_key': 1, 'lat': 38.722252, 'lon': -9.139337, 'exif_status': 'ok'}
+    coarse = {**row, 'lat': 38.72, 'lon': -9.14}
+    assert capture_row_within(row, 'store') == row
+    assert capture_row_within(row, 'store_coarse') == coarse
+    assert capture_row_within(row, 'drop') == {**row, 'lat': None, 'lon': None}
+    dated = {'photo_key': 1, 'taken_at': None, 'exif_status': 'ok'}
+    assert capture_row_within(dated, 'drop') == dated
 
 
 @pytest.mark.asyncio

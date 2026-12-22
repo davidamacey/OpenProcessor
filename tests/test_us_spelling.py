@@ -35,6 +35,16 @@ import check_us_spelling as scan  # reason: the script is not a package
             'Set `colour`, read [the analyse route](/analyse).',
             'Set `colour`, read [the analyze route](/analyse).',
         ),
+        (
+            'Localizable.xcstrings',
+            '{"Favourites": {"stringUnit": {"value": "No favourites yet"}}}',
+            '{"Favorites": {"stringUnit": {"value": "No favorites yet"}}}',
+        ),
+        (
+            'strings.xml',
+            '<string name="favourite_badge">Favourite</string><!-- favourite -->',
+            '<string name="favourite_badge">Favorite</string><!-- favourite -->',
+        ),
     ],
 )
 def test_prose_is_rewritten(path: str, before: str, after: str) -> None:
@@ -63,3 +73,9 @@ def test_identifiers_are_kept(path: str, text: str) -> None:
 
 def test_the_tree_has_no_uk_spelling_in_user_visible_text() -> None:
     assert scan.findings(scan.tracked_files()) == []
+
+
+def test_the_phone_apps_string_catalogs_are_scanned() -> None:
+    files = scan.tracked_files()
+    assert 'phone/ios/Cropwright/Localizable.xcstrings' in files
+    assert 'phone/android/app/src/main/res/values/strings.xml' in files

@@ -64,4 +64,20 @@ import Testing
     await rig.runWithoutUploading()
     #expect(refs(try rig.listed()) == [LibraryScanner.localRef(of: "B/L0/001")])
   }
+
+  /// 0.7.0 saved the bare token and did not list hidden photos and unpicked burst frames; the history says nothing of
+  /// them, because they were always there.
+  @Test func afterAnUpgradeTheWholeLibraryIsListedOnceSoWhatTheOldRulesLeftOutIsBackedUp() async throws {
+    let rig = try BackupRig([.still("A/L0/001")])
+    await rig.runWithoutUploading()
+    try rig.library.currentToken().write(to: rig.history.file)
+    rig.library.addUnlogged(.still("hidden/L0/001"))
+
+    await rig.runWithoutUploading()
+
+    #expect(refs(try rig.listed()).contains(LibraryScanner.localRef(of: "hidden/L0/001")))
+    #expect(rig.library.scopeReads == 2)
+    await rig.runWithoutUploading()
+    #expect(rig.library.scopeReads == 2, "once: the next pass reads only the changes")
+  }
 }

@@ -23,6 +23,7 @@ from src.config.frame_engine import frame_engine_url
 from src.db.repos import serving_reports
 from src.db.session import async_session_factory, deployment_tx
 from src.services.config_store.research_kinds import active_serving_profile
+from src.services.models import residency
 
 
 if TYPE_CHECKING:
@@ -66,6 +67,7 @@ async def open_routed_pool(
         max_concurrent=max_concurrent,
         verbose=verbose,
         router=await build_router(url),
+        make_room=residency.make_room,
     )
     await pool.initialize()
     return pool

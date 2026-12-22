@@ -1,6 +1,6 @@
 """Every wait of the model pool on the inference path is bounded: the slot wait of ``infer``
 (``asyncio.timeout``, https://docs.python.org/3/library/asyncio-task.html#asyncio.timeout) and the
-readiness and load calls (tritonclient ``client_timeout``: the longest the call may take)."""
+readiness call (tritonclient ``client_timeout``: the longest the call may take)."""
 
 from __future__ import annotations
 
@@ -12,6 +12,13 @@ import pytest
 from src.clients import model_residency
 from src.clients.model_pool import AsyncModelPool
 from src.utils.retry import RetryExhaustedError
+from tests._engine_fake import HoldsEveryModel
+
+
+@pytest.fixture(autouse=True)
+def _engine_holds_every_model(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The fake channels serve no model control: every model they are asked for is resident."""
+    monkeypatch.setattr('src.clients.engine_control.EngineControl', HoldsEveryModel)
 
 
 class _Channel:
@@ -28,9 +35,6 @@ class _Channel:
     async def is_model_ready(self, model: str, **kw: Any) -> bool:
         self.calls.append(('is_model_ready', kw))
         return self.ready
-
-    async def load_model(self, model: str, **kw: Any) -> None:
-        self.calls.append(('load_model', kw))
 
 
 def _pool(channel: _Channel, *, slots: int = 1) -> AsyncModelPool:
@@ -68,12 +72,10 @@ async def test_a_slot_that_frees_inside_the_timeout_is_taken() -> None:
 
 
 @pytest.mark.asyncio
-async def test_the_readiness_and_load_calls_carry_a_client_timeout() -> None:
+async def test_the_readiness_call_carries_a_client_timeout() -> None:
     channel = _Channel()
     pool = _pool(channel)
     await pool.is_model_ready('m')
-    await pool.load_model('m')
     assert channel.calls == [
         ('is_model_ready', {'client_timeout': model_residency.READY_TIMEOUT_S}),
-        ('load_model', {'client_timeout': model_residency.LOAD_TIMEOUT_S}),
     ]

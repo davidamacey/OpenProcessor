@@ -278,8 +278,13 @@ def engine_service(tmp_path: Any, *, status: str = 'ok', **service_kwargs: Any):
     async def load_model(model: str) -> None:
         model_server.loaded.append(model)
 
+    async def load_models(models: list[str], **_kept: object) -> None:
+        for model in models:
+            await model_server.load_model(model)
+
     model_server.is_model_ready = is_model_ready
     model_server.load_model = load_model
+    svc.load_models = load_models
     return svc, model_server, engine, sizes
 
 

@@ -37,6 +37,9 @@ class SendSelection:
     """Source video keys, ascending and unique: the videos whose kept stills the still phase sends. A video is
     never in ``photo_keys``: the page step copies photos only."""
     n_left_out_by_rules: int = 0
+    hidden_keys: tuple[int, ...] = ()
+    """The keys that were hidden when the send was asked for: named on purpose, so still sent. A key
+    hidden since is not."""
     keep: KeepPhotos | None = field(default=None, compare=False)
     """The keys of a page that may still leave the source, read again when the page is copied (the
     library's created clauses as the rules are then: INTERFACE section 7, audit L6); ``None`` keeps
@@ -55,6 +58,7 @@ class SendSelection:
             'existing_target': self.existing_target,
             'video_keys': list(self.video_keys),
             'n_left_out_by_rules': self.n_left_out_by_rules,
+            'hidden_keys': list(self.hidden_keys),
         }
 
     @classmethod
@@ -65,6 +69,7 @@ class SendSelection:
             existing_target=bool(raw['existing_target']),
             video_keys=tuple(int(k) for k in raw.get('video_keys') or ()),
             n_left_out_by_rules=int(raw.get('n_left_out_by_rules') or 0),
+            hidden_keys=tuple(int(k) for k in raw.get('hidden_keys') or ()),
         )
 
 

@@ -4,7 +4,8 @@
 #   phone/ios/scripts/test.sh [--probe] [--lint-only] [--dead-code-only] [--unit-only] [--skip-screens | --screens-only] [--ui-class <Name>]... [--only <state prefix>] [--device-udid <udid> --team <id>]
 #
 # Steps: SwiftLint and swift-format run over the app; the core and project are built; Periphery scans the
-# app for unused code; then the unit tests and the stub-mode UI tests run on a simulator named with $OP_SIM_PREFIX. Honours the variables of
+# app for unused code; the string catalog is checked to hold exactly the sentences of the code; then the unit tests
+# and the stub-mode UI tests run on a simulator named with $OP_SIM_PREFIX. Honours the variables of
 # mac_build.sh (OP_BUILD_ROOT, OP_DERIVED_DATA, OP_RESULTS_DIR, OP_SIM_PREFIX, CARGO_TARGET_DIR, TMPDIR).
 # Results: $OP_RESULTS_DIR/summary.txt (counts per group, and the name of every skipped test), one JSON summary per
 # group and, for every group of a simulator or a device run, <group>.tests.json (`xcrun xcresulttool get test-results
@@ -21,7 +22,7 @@
 # in full in $OP_RESULTS_DIR/<group>.log.
 #   --probe       print the tools and runtimes of the host and stop
 #   --lint-only   lint, no build
-#   --dead-code-only  lint, core and project build, the Periphery scan, and stop (no tests)
+#   --dead-code-only  lint, core and project build, the Periphery scan and the string catalog check, and stop (no tests)
 #   --unit-only   no UI tests
 #   --skip-screens  the unit tests and the UI tests except the screen-generating classes (every `*ScreenshotTests`)
 #   --screens-only  only the screen-generating UI test classes: no lint, Periphery scan or unit tests (the CI job that
@@ -113,6 +114,36 @@ dead_code() {
     echo "periphery: clean" | tee -a "$OP_RESULTS_DIR/summary.txt"
 }
 [[ $SCREENS_ONLY == 1 ]] || dead_code
+
+# The string catalog: every sentence the compiler finds in the app (SWIFT_EMIT_LOC_STRINGS writes them as .stringsdata
+# files during the build above) is a key of Localizable.xcstrings, and the catalog holds no other key. `xcrun
+# xcstringstool help sync` merges them into an empty catalog, which must bear the table's name (Localizable), so its
+# keys are exactly the sentences in the code.
+string_catalog() {
+    say "string catalog"
+    local file found=() code="$OP_RESULTS_DIR/strings_in_code/Localizable.xcstrings"
+    while IFS= read -r -d '' file; do found+=("$file"); done < <(find "$OP_DERIVED_DATA/Build/Intermediates.noindex/Cropwright.build" \
+        -path '*/Cropwright.build/*' -name '*.stringsdata' -print0)
+    [[ ${#found[@]} -gt 0 ]] || die "the build wrote no .stringsdata files" 8
+    mkdir -p "${code%/*}"
+    echo '{"sourceLanguage":"en","strings":{},"version":"1.0"}' > "$code"
+    xcrun xcstringstool sync "$code" --stringsdata "${found[@]}"
+    python3 - "$code" "$IOS_DIR/Cropwright/Localizable.xcstrings" << 'PY' || die "Localizable.xcstrings does not match the sentences in the code" 8
+import json
+import sys
+
+code, catalog = (set(json.load(open(path))["strings"]) for path in sys.argv[1:3])
+for key in sorted(catalog - code):
+    print(f"in the catalog, not in the code: {key!r}")
+for key in sorted(code - catalog):
+    print(f"missing from the catalog: {key!r}")
+if not code:
+    print("no sentence was read from the build")
+sys.exit(1 if code != catalog or not code else 0)
+PY
+    echo "string catalog: matches the code" | tee -a "$OP_RESULTS_DIR/summary.txt"
+}
+[[ $SCREENS_ONLY == 1 ]] || string_catalog
 [[ $DEAD_CODE_ONLY == 1 ]] && exit 0
 trap sims_remove EXIT
 SIM_DEVICE="iPhone 17"

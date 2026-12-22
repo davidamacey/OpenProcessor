@@ -107,10 +107,25 @@ class FakeEngine:
         return frame_engine.EngineAnswer(self.status, wire.GPU, branches, out)
 
 
+class HoldsEveryModel:
+    """The model control of the fake engine: every model a call asks for is resident."""
+
+    def __init__(self, *_args: object) -> None:
+        pass
+
+    async def is_ready(self, _name: str) -> bool:
+        return True
+
+    async def index(self) -> list[dict[str, str]]:
+        """It names no model: the tests that read the list use a real fake front."""
+        return []
+
+
 def install(monkeypatch: pytest.MonkeyPatch) -> FakeEngine:
     """Put a fake engine in place of the real one for this test."""
     fake = FakeEngine()
     monkeypatch.setattr(frame_engine, 'process', fake.process)
+    monkeypatch.setattr('src.clients.engine_control.EngineControl', HoldsEveryModel)
     monkeypatch.setattr('src.app.resources.get_frame_engine_pool', lambda: object())
 
     async def detector(

@@ -13,9 +13,14 @@ from __future__ import annotations
 import uuid
 from typing import TYPE_CHECKING
 
-from src.db.repos import library_memory_views as views, phone_hints as repo
+from src.db.repos import (
+    library_memory_views as views,
+    phone_hints as repo,
+    settings as settings_repo,
+)
 from src.db.session import async_session_factory, project_tx
 from src.domain import phone_words
+from src.domain.location_policy import facts_token, facts_token_revision
 from src.domain.wire_ids import parse_dashed
 from src.schemas.curation.library_create import MemoryPatch
 from src.schemas.curation.phone_titles import (
@@ -80,11 +85,14 @@ async def requests(
                 session, project, after, MAX_TITLE_REQUESTS + 1
             )
             page = found[:MAX_TITLE_REQUESTS]
-            facts = await title_facts.read(session, project, page, rules)
+            policy = await settings_repo.location_policy_in(session, project)
+            facts = await title_facts.read(session, project, page, rules, policy)
     return TitleRequests(
         items=[
             TitleRequest(
-                memory_id=str(m.entity_id), facts_revision=m.revision, facts=facts[m.entity_key]
+                memory_id=str(m.entity_id),
+                facts_revision=facts_token(m.revision, policy),
+                facts=facts[m.entity_key],
             )
             for m in page
         ],
@@ -101,19 +109,22 @@ def _uuid(memory_id: str) -> uuid.UUID | None:
 async def store(
     project: uuid.UUID, body: TitleDraftBatch, credential: uuid.UUID | None, phones: PhoneSection
 ) -> TitleDraftAnswer:
-    """Keep each draft whose memory is still at the revision the phone read; refuse the rest.
+    """Keep each draft whose memory is still at the revision the phone read, and whose facts were read under a
+    location policy no finer than today's; refuse the rest.
 
     Raises:
         RequestRejectedError: 409 ``title_drafts_off``; 404 ``device_not_found``.
     """
     _require_on(phones)
-    rows = {
-        wanted: {'memory_id': str(wanted), 'draft': i.draft, 'revision': i.facts_revision}
-        for i in body.items
-        if (wanted := _uuid(i.memory_id)) is not None
-    }
     async with async_session_factory()() as session, project_tx(session, project):
         device = await acks.device_key(session, project, body.device_id, credential)
+        policy = await settings_repo.location_policy_in(session, project)
+        rows = {
+            wanted: {'memory_id': str(wanted), 'draft': i.draft, 'revision': revision}
+            for i in body.items
+            if (wanted := _uuid(i.memory_id)) is not None
+            and (revision := facts_token_revision(i.facts_revision, policy)) is not None
+        }
         kept = await repo.store_drafts(session, project, device, list(rows.values()))
     refused = [
         TitleDraftRefusal(
@@ -134,7 +145,7 @@ async def _offered(project: uuid.UUID, memory_id: str) -> tuple[views.MemoryRow,
         if row is None:
             raise detail.not_found(memory_id)
         async with project_tx(session, project):
-            found = await repo.draft_of(session, row.entity_key)
+            found = await detail.readable_draft(session, project, row.entity_key)
     if found is None or found.state != 'offered':
         raise rejection(404, 'not_found', f'memory {memory_id} has no title draft on offer')
     return row, found

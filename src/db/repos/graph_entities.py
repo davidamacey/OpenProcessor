@@ -24,9 +24,11 @@ from sqlalchemy import ARRAY, BigInteger, bindparam, select, text
 from sqlalchemy.dialects.postgresql import UUID
 
 from src.db.models.library_graph import GroupDetail, HolidayDetail, PlaceDetail
+from src.db.repos import settings as settings_repo
 from src.db.repos.gallery_state import create_machine_entities
 from src.db.repos.upserts import upsert_distinct
 from src.domain.graph_places import FREQUENT, GAZETTEER_KINDS, HOME, WORK, PlaceFact, StoredPlace
+from src.domain.location_policy import COARSE_DECIMALS, position_within, serves_places, serves_towns
 from src.domain.place_keys import parse_place_key
 
 
@@ -109,6 +111,31 @@ FORGET_SQL = text(
 ).bindparams(bindparam('keys', type_=_KEYS))
 
 
+_DROP_CENTRES = text(
+    'UPDATE place_details SET centre_lat = NULL, centre_lon = NULL, radius_m = NULL '
+    'WHERE project_id = :p AND centre_lat IS NOT NULL'
+)
+_ROUND_CENTRES = text(
+    'UPDATE place_details SET centre_lat = round(centre_lat::numeric, :decimals)::float8, '
+    'centre_lon = round(centre_lon::numeric, :decimals)::float8 '
+    'WHERE project_id = :p AND centre_lat IS NOT NULL '
+    'AND (centre_lat, centre_lon) IS DISTINCT FROM '
+    '(round(centre_lat::numeric, :decimals)::float8, round(centre_lon::numeric, :decimals)::float8)'
+)
+
+
+async def limit_centres(session: AsyncSession, project: uuid.UUID, policy: str) -> None:
+    """The stored centres of the project's places as ``policy`` allows (the location purge; by the project
+    column of ``ix_place_details_kind``): none under ``drop``, rounded under ``store_coarse``, untouched under
+    ``store``. The next graph run works them out again from the positions the photos then have."""
+    if serves_towns(policy):
+        return
+    if serves_places(policy):
+        await session.execute(_ROUND_CENTRES, {'p': project, 'decimals': COARSE_DECIMALS})
+    else:
+        await session.execute(_DROP_CENTRES, {'p': project})
+
+
 async def place_entities(session: AsyncSession, project: uuid.UUID) -> dict[str, int]:
     """G17: the entity of every gazetteer place of the project, by place key."""
     rows = await session.execute(GAZETTEER_SQL, {'p': project, 'kinds': list(GAZETTEER_KINDS)})
@@ -167,15 +194,26 @@ async def create_places(
     return [ref.entity_key for ref in refs]
 
 
+def _centre_within(row: Mapping[str, Any], policy: str) -> dict[str, Any]:
+    if 'centre_lat' not in row:
+        return dict(row)
+    centre = position_within(row['centre_lat'], row.get('centre_lon'), policy)
+    if centre is None:
+        return {**row, 'centre_lat': None, 'centre_lon': None, 'radius_m': None}
+    return {**row, 'centre_lat': centre[0], 'centre_lon': centre[1]}
+
+
 async def write_place_details(
     session: AsyncSession, project: uuid.UUID, rows: Sequence[Mapping[str, Any]]
 ) -> int:
     """Upsert ``place_details`` rows (``entity_key``, ``analyser_id`` and the columns of the model); the rows
-    inserted or changed. A row that holds the same values writes nothing."""
+    inserted or changed. A row that holds the same values writes nothing. A centre is stored as the location
+    policy of this transaction allows, whatever the policy its build started under."""
+    policy = await settings_repo.location_policy_for_write(session, project)
     return await upsert_distinct(
         session,
         PlaceDetail,
-        [{'project_id': project, **row} for row in rows],
+        [{'project_id': project, **_centre_within(row, policy)} for row in rows],
         key=('entity_key',),
     )
 

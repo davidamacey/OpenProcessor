@@ -156,7 +156,7 @@ async def _viewed(
 
 
 async def _favourites(session: AsyncSession, project: uuid.UUID) -> Album:
-    scope = await query.library_scope(session, project, positions=False)
+    scope = await query.library_scope(session, project)
     spec = query.ListSpec(LibraryFilterSpec(visibility='favourites'))
     page = await query.page_keys(session, scope, spec, cursor=None, limit=1)
     cover = await pin_pictures(session, page.photo_keys)
@@ -369,6 +369,20 @@ def album_specs(
         case 'taken_asc':
             return query.ListSpec(members, 'taken_asc'), query.ListSpec(members)
     return query.ListSpec(members), query.ListSpec(members)
+
+
+async def neighbour_list(
+    session: AsyncSession, project: uuid.UUID, album_id: str
+) -> query.ListSpec:
+    """The list the album's page shows, for the viewer to walk in the same order.
+
+    Raises:
+        RequestRejectedError: no such album (404).
+    """
+    favourites = is_favourites(project, album_id)
+    async with project_tx(session, project):
+        row = None if favourites else await album_row(session, project, album_id)
+    return album_specs(album_id, row, favourites=favourites)[0]
 
 
 async def list_album_photos(

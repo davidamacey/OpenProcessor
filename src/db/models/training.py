@@ -11,6 +11,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 from src.db.base import Base
 from src.db.models.storage_common import fk_index, fk_index_on, project_column
 from src.db.types import EMPTY_ARRAY, NOW, UUIDV7, check, in_list
+from src.domain.model_families import PURPOSE_MAX_CHARS
 
 
 EXPORT_KINDS = ('yolo', 'single_class')
@@ -90,6 +91,7 @@ class Model(Base):
         check('version', 'version >= 1'),
         check('origin', in_list('origin', MODEL_ORIGINS)),
         check('sharing_revision', 'sharing_revision >= 1'),
+        check('purpose', f'char_length(purpose) <= {PURPOSE_MAX_CHARS}'),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, server_default=UUIDV7)
@@ -108,6 +110,9 @@ class Model(Base):
     artifact_storage_key: Mapped[str]
     created_at: Mapped[dt.datetime] = mapped_column(server_default=NOW)
     created_by: Mapped[str]
+    # What the person who uploaded it said it is for, and the uploaded file's digest; null otherwise.
+    purpose: Mapped[str | None]
+    source_sha256: Mapped[str | None]
     # The optimistic-concurrency token of the sharing PUT: +1 on every share and unshare, never
     # derived from the rows and never reset, so a stale writer cannot match it again (ABA).
     sharing_revision: Mapped[int] = mapped_column(Integer, server_default=text('1'))

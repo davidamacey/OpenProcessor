@@ -160,10 +160,9 @@ def test_model_upload_is_on_for_every_footprint(name: str) -> None:
     assert (row.available, row.reason) == (True, None)
 
 
-def test_a_model_an_idle_unload_left_counts_as_built_only_on_demand() -> None:
+def test_a_model_an_idle_unload_left_counts_as_built() -> None:
     states = {('a', 'ready'), ('b', 'unavailable'), ('c', 'loading'), ('d', 'unloading')}
-    assert built_models(states, on_demand=False) == {'a', 'c', 'd'}
-    assert built_models(states, on_demand=True) == {'a', 'b', 'c', 'd'}
+    assert built_models(states) == {'a', 'b', 'c', 'd'}
 
 
 def test_every_feature_has_a_label_to_show() -> None:

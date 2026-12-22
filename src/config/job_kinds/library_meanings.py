@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from typing import Final
 
-from src.config.job_kinds.kind import JobKind
+from src.config.job_kinds.kind import NIGHT_WAIT_S, JobKind
 from src.config.queue import TaskQueues
 
 
@@ -27,7 +27,7 @@ KINDS: tuple[JobKind, ...] = (
         project_scope='project',
         soft_limit_s=2 * 60 * 60,
         hard_limit_s=2 * 60 * 60 + 300,
-        max_queue_wait_s=3600,
+        max_queue_wait_s=NIGHT_WAIT_S,
         exclusive_group='library_meanings',
         auto_resume=True,
     ),

@@ -26,6 +26,7 @@ from src.domain.person_identity import AUTO_COSINE
 from src.routers.core_binding import bind_core
 from src.schemas.detection import ImageMetadata
 from src.services import core_face_search, engine_inference
+from src.utils.retry import RetryExhaustedError
 from src.utils.upstream_errors import UpstreamError
 
 
@@ -199,7 +200,12 @@ async def detect_faces(
 
     except HTTPException:
         raise
-    except (EngineUnavailableError, UpstreamError, RequestRejectedError):
+    except (
+        EngineUnavailableError,
+        RetryExhaustedError,
+        UpstreamError,
+        RequestRejectedError,
+    ):
         raise
     except Exception as e:
         logger.error(f'Face detection failed: {e}')
@@ -262,7 +268,12 @@ async def recognize_faces(
 
     except HTTPException:
         raise
-    except (EngineUnavailableError, UpstreamError, RequestRejectedError):
+    except (
+        EngineUnavailableError,
+        RetryExhaustedError,
+        UpstreamError,
+        RequestRejectedError,
+    ):
         raise
     except Exception as e:
         logger.error(f'Face recognition failed: {e}')
@@ -341,7 +352,12 @@ async def verify_faces(
 
     except HTTPException:
         raise
-    except (EngineUnavailableError, UpstreamError, RequestRejectedError):
+    except (
+        EngineUnavailableError,
+        RetryExhaustedError,
+        UpstreamError,
+        RequestRejectedError,
+    ):
         raise
     except Exception as e:
         logger.error(f'Face verification failed: {e}')
@@ -415,7 +431,12 @@ async def search_faces(
 
     except HTTPException:
         raise
-    except (EngineUnavailableError, UpstreamError, RequestRejectedError):
+    except (
+        EngineUnavailableError,
+        RetryExhaustedError,
+        UpstreamError,
+        RequestRejectedError,
+    ):
         raise
     except Exception as e:
         logger.error(f'Face search failed: {e}')
@@ -499,7 +520,12 @@ async def identify_faces(
 
     except HTTPException:
         raise
-    except (EngineUnavailableError, UpstreamError, RequestRejectedError):
+    except (
+        EngineUnavailableError,
+        RetryExhaustedError,
+        UpstreamError,
+        RequestRejectedError,
+    ):
         raise
     except Exception as e:
         logger.error(f'Face identification failed: {e}')

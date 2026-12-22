@@ -27,6 +27,7 @@ from src.db.repos.photos import load_photos
 from src.db.repos.state import store_states
 from src.domain.capture_metadata import PARSER_VERSION
 from src.domain.location_policy import apply_location_policy
+from src.services.record.person_capture import keep_person_set
 
 
 if TYPE_CHECKING:
@@ -198,11 +199,13 @@ def capture_writes(
 
 
 async def store_captures(
-    session: AsyncSession, project_id: uuid.UUID, writes: CaptureWrites
+    session: AsyncSession, project_id: uuid.UUID, writes: CaptureWrites, policy: str
 ) -> CaptureCounts:
-    """Store one page's capture rows (the ``located`` count moves with them) and its ledger."""
+    """Store one page's capture rows (the ``located`` count moves with them) and its ledger. A field a
+    person set on a project's photo stays (:func:`keep_person_set`)."""
     if writes.rows:
-        await store_states(session, project_id, capture=writes.rows)
+        rows = await keep_person_set(session, project_id, writes.rows, policy=policy)
+        await store_states(session, project_id, capture=rows)
     if writes.ledger:
         await record_ledger(session, project_id, writes.ledger)
     return writes.counts

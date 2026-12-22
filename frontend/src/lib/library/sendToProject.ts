@@ -105,6 +105,7 @@ function addResult(
   r: Partial<SendToProjectJobResult>,
 ): void {
   total.n_photos_copied += r.n_photos_copied ?? 0;
+  total.n_photos_failed += r.n_photos_failed ?? 0;
   total.n_items_copied += r.n_items_copied ?? 0;
   total.n_classes_copied = Math.max(total.n_classes_copied, r.n_classes_copied ?? 0);
   total.n_left_out_by_rules += r.n_left_out_by_rules ?? 0;
@@ -124,6 +125,7 @@ export async function sendParts(
   const slug = 'new' in target ? target.new.slug : target.slug;
   const total: SendToProjectJobResult = {
     n_photos_copied: 0,
+    n_photos_failed: 0,
     n_items_copied: 0,
     n_classes_copied: 0,
     n_left_out_by_rules: 0,

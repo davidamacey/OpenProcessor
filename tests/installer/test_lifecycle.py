@@ -215,6 +215,27 @@ def test_uninstall_targets_the_installs_own_project(shimmed: Shimmed, restore: R
     assert f'uninstalled project {PROJECT}' in result.stdout
 
 
+def test_uninstall_hands_the_model_cache_back_to_the_installing_user(
+    shimmed: Shimmed, restore: Restore
+) -> None:
+    """The `vlm` service writes its hub cache as root: without this a later delete needs sudo."""
+    restore('installed', shimmed)
+    reset_mutations(shimmed)
+    cache = shimmed.root / 'inst' / 'cache'
+    (cache / 'vllm').mkdir(parents=True, exist_ok=True)
+    result = shimmed.run(
+        ['--uninstall', '--purge-data', '--unattended', '--dir', 'inst'], OP_CONFIRM_PURGE=PROJECT
+    )
+    assert result.returncode == 0, result.stderr
+    calls = shimmed.mutating_docker_calls()
+    (handback,) = [ln for ln in calls if '--entrypoint chown' in ln]
+    assert handback.startswith(f'docker run --rm --user 0 -v {cache}:/d ')
+    assert f' -R {os.getuid()}:{os.getgid()} ' in handback
+    assert '/d/vllm' in handback
+    down = next(i for i, ln in enumerate(calls) if ' down ' in ln)
+    assert down < calls.index(handback)
+
+
 def test_uninstall_project_flag_must_match(shimmed: Shimmed, restore: Restore) -> None:
     restore('installed', shimmed)
     reset_mutations(shimmed)
@@ -604,6 +625,22 @@ def test_models_that_cannot_load_fail_the_install_with_the_repair_command(
     assert result.returncode == 8, result.stderr[-2000:]
     assert 'not in the model repository' in result.stdout + result.stderr
     assert 'a model cannot load' in result.stderr
+    assert './openprocessor models repair' in result.stderr
+    assert 'models install' not in result.stderr
+
+
+def test_an_engine_that_never_answers_fails_the_install_naming_its_log_not_a_load(
+    shimmed: Shimmed,
+) -> None:
+    shimmed.flag('api_not_ready')
+    shimmed.flag(
+        'ready_503_body', '{"status":"not_ready","services":{"frame_engine":{"ok":false}}}'
+    )
+    result = install(shimmed)
+    assert result.returncode == 8, result.stderr[-2000:]
+    assert 'the frame engine did not answer within the wait' in result.stderr
+    assert './openprocessor logs frame-engine' in result.stderr
+    assert 'it keeps loading' not in result.stderr
 
 
 def test_skip_models_is_not_a_failing_exit(shimmed: Shimmed) -> None:

@@ -104,14 +104,14 @@ def _pool(client: _Client) -> AsyncModelPool:
 
 @pytest.fixture(autouse=True)
 def _no_residency(monkeypatch: pytest.MonkeyPatch) -> None:
-    async def loaded(*_a: Any, **_k: Any) -> None:
-        return None
+    async def loaded(*_a: Any, **_k: Any) -> bool:
+        return True  # the engine holds every model
 
     async def no_wait(_s: float) -> None:
         return None
 
     monkeypatch.setattr(frame_engine, 'RETRY_SLEEP', no_wait)
-    monkeypatch.setattr(model_pool, 'ensure_loaded', loaded)
+    monkeypatch.setattr('src.clients.engine_control.EngineControl.is_ready', loaded)
     monkeypatch.setattr(model_pool.asyncio, 'sleep', no_wait)
 
 

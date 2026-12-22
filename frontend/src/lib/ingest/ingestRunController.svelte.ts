@@ -5,9 +5,10 @@
  * §A.4).
  *
  * States: `idle → enumerating → prefiltering → uploading ⇄ paused →
- * (done | cancelled | error)`. `enumerating` is owned by the caller
- * (file-picker/drop collection happens before `start()`); this
- * controller's own state starts at `prefiltering`.
+ * (done | cancelled | error)`, where `error` is a run that ended with
+ * files not sent. `enumerating` is owned by the caller (file-picker/drop
+ * collection happens before `start()`); this controller's own state
+ * starts at `prefiltering`.
  *
  * **Plan deviation (recorded per CLAUDE.md's "trust the code" rule):**
  * the plan's §A.4 table describes a nginx-style 413 as carrying an HTML
@@ -25,7 +26,10 @@
  * marks it, the backend's own 413 has none.
  */
 
-import { ApiError } from '$lib/api_errors';
+import { ApiError, apiErrorText } from '$lib/api_errors';
+import type { UploadProgress } from '$lib/api_xhr';
+import { formatBytes } from '$lib/format/bytes';
+import { plural } from '$lib/format/plural';
 import type { CurationBatchIngestResponse } from '$contracts/ts/curationWire';
 import type { StageSkips } from '$lib/processing/skipStages';
 import type {
@@ -49,6 +53,9 @@ export type IngestRunState =
 export interface IngestTotals {
   queued: number;
   skipped_known: number;
+  /** Bytes of the queued files. */
+  queued_bytes: number;
+  /** Bytes of the files the server has answered for, plus what has been sent of those in flight. */
   uploaded_bytes: number;
   successful: number;
   duplicates: number;
@@ -68,6 +75,8 @@ export interface IngestRunStartOpts {
   source: string;
   identifierPrefix: string;
   skipLookup: boolean;
+  /** A library upload: the toasts speak of photos. */
+  photoWords?: boolean;
 }
 
 export interface IngestRunDeps {
@@ -75,6 +84,7 @@ export interface IngestRunDeps {
   upload: (
     req: IngestUploadRequest,
     signal?: AbortSignal,
+    onProgress?: UploadProgress,
   ) => Promise<CurationBatchIngestResponse>;
   config: ResolvedIngestConfig;
   /** Default 2 — see §A.4: the browser allows 6 connections/origin and
@@ -89,7 +99,7 @@ export interface IngestRun {
   readonly results: IngestResults;
   /** Set while `state === 'paused'` from a served 503, else `null`. */
   readonly pauseReason: string | null;
-  /** Set once `state === 'error'` (the nginx-413 stop case). */
+  /** Set once `state === 'error'`: how many files were not sent, and why. */
   readonly errorReason: string | null;
   start(files: IngestFile[], opts: IngestRunStartOpts): Promise<void>;
   pause(): void;
@@ -100,10 +110,17 @@ export interface IngestRun {
 
 type Chunk = (IngestFile | OversizeFile)[];
 
+const PROXY_REFUSED =
+  'Upload rejected by the Cropwright proxy — request larger than ' +
+  'OP_CROPWRIGHT_INGEST_MAX_REQUEST_MB';
+
+const bytesOf = (chunk: Chunk): number => chunk.reduce((n, f) => n + f.size, 0);
+
 function emptyTotals(): IngestTotals {
   return {
     queued: 0,
     skipped_known: 0,
+    queued_bytes: 0,
     uploaded_bytes: 0,
     successful: 0,
     duplicates: 0,
@@ -135,6 +152,8 @@ export function createIngestRun(deps: IngestRunDeps): IngestRun {
   let pauseGate: Promise<void> | null = null;
   let releasePauseGate: (() => void) | null = null;
   let cancelRequested = false;
+  /** The proxy's 413: no later request can succeed, so the workers stop. */
+  let proxyRefused = false;
   let abortController = new AbortController();
   const halvedOnce = new WeakSet<object>();
 
@@ -179,7 +198,11 @@ export function createIngestRun(deps: IngestRunDeps): IngestRun {
     for (const f of files) {
       const id = identifierFor(f);
       if (known.has(id)) {
-        results.set(f.id, { identifier: id, kind: 'skipped', error: 'already indexed' });
+        results.set(f.id, {
+          identifier: id,
+          kind: 'skipped',
+          error: runOpts!.photoWords ? 'already in your library' : 'already indexed',
+        });
         totals.skipped_known++;
       } else {
         remaining.push(f);
@@ -200,7 +223,9 @@ export function createIngestRun(deps: IngestRunDeps): IngestRun {
         results.set(f.id, {
           identifier: identifierFor(f),
           kind: 'failed',
-          error: "larger than this deployment's upload limit",
+          error:
+            `${formatBytes(f.size)}, larger than this deployment's upload limit of ` +
+            formatBytes(deps.config.uploadMaxBytes),
         });
         totals.failed++;
         continue;
@@ -208,6 +233,13 @@ export function createIngestRun(deps: IngestRunDeps): IngestRun {
       chunks.push(chunk);
     }
     return chunks;
+  }
+
+  function enqueue(files: IngestFile[]): void {
+    queue = planUploadChunks(files);
+    cursor = 0;
+    totals.queued += queue.reduce((n, c) => n + c.length, 0);
+    totals.queued_bytes += queue.reduce((n, c) => n + bytesOf(c), 0);
   }
 
   function applyResponse(chunk: Chunk, res: CurationBatchIngestResponse): void {
@@ -303,7 +335,10 @@ export function createIngestRun(deps: IngestRunDeps): IngestRun {
   ): void {
     for (const f of chunk) {
       const id = identifierFor(f);
-      if (kind === 'failed') totals.failed++;
+      if (kind === 'failed') {
+        totals.failed++;
+        totals.uploaded_bytes += f.size;
+      }
       results.set(f.id, {
         identifier: id,
         kind,
@@ -320,10 +355,20 @@ export function createIngestRun(deps: IngestRunDeps): IngestRun {
       source: runOpts!.source,
       ...(runOpts!.stages ? { stages: runOpts!.stages } : {}),
     };
+    const bytes = bytesOf(chunk);
+    let inFlightBytes = 0;
+    const countSent = (n: number): void => {
+      totals.uploaded_bytes += n - inFlightBytes;
+      inFlightBytes = n;
+    };
     try {
-      const res = await deps.upload(req, abortController.signal);
+      const res = await deps.upload(req, abortController.signal, (fraction) =>
+        countSent(Math.round(bytes * Math.min(1, fraction))),
+      );
+      countSent(0);
       applyResponse(chunk, res);
     } catch (e) {
+      countSent(0);
       handleUploadError(chunk, e);
     }
   }
@@ -333,20 +378,18 @@ export function createIngestRun(deps: IngestRunDeps): IngestRun {
       handleTooLarge(chunk, e);
     } else if (e instanceof ApiError && e.status === 422) {
       markChunk(chunk, 'failed', e.detail ?? 'validation failed');
-    } else if (e instanceof ApiError && e.status === 503) {
+    } else if (e instanceof ApiError && e.status === 503 && !proxyRefused) {
       // Requeue this exact chunk so Resume retries it.
       queue.splice(cursor, 0, chunk);
-      if (state !== 'error') {
-        state = 'paused';
-        pauseReason = e.detail ?? 'backend unavailable';
-        armPauseGate();
-        toastStore.warn(`Upload paused — ${pauseReason}`);
-      }
+      state = 'paused';
+      pauseReason = e.detail ?? 'backend unavailable';
+      armPauseGate();
+      toastStore.warn(`Upload paused — ${pauseReason}`);
     } else {
-      // Network error (retries already exhausted by apiFetch) or an
-      // abort. Both are safe to leave as "not sent": a rerun resumes
-      // via server-side content dedup, per §A.4.
-      markChunk(chunk, 'not_sent');
+      // A network failure, any other refusal, or an abort: the files stay "not sent" and a
+      // retry resumes through server-side content dedup (§A.4). Only the person's own
+      // Cancel needs no reason.
+      markChunk(chunk, 'not_sent', cancelRequested ? null : apiErrorText(e));
     }
   }
 
@@ -359,13 +402,12 @@ export function createIngestRun(deps: IngestRunDeps): IngestRun {
     const isBackendStyle = e.body !== null && typeof e.body === 'object' && !proxyRefusal;
     if (!isBackendStyle) {
       // The proxy's 413. Stop the whole run; do not retry.
-      state = 'error';
-      errorReason =
-        `Upload rejected by the Cropwright proxy — request larger than ` +
-        `OP_CROPWRIGHT_INGEST_MAX_REQUEST_MB`;
-      cancelRequested = true;
-      toastStore.error(errorReason);
-      markChunk(chunk, 'not_sent');
+      proxyRefused = true;
+      for (const waiting of [chunk, ...queue.slice(cursor)]) {
+        markChunk(waiting, 'not_sent', PROXY_REFUSED);
+      }
+      queue = queue.slice(0, cursor);
+      releasePause();
     } else if (!halvedOnce.has(chunk) && chunk.length > 1) {
       halvedOnce.add(chunk);
       const mid = Math.ceil(chunk.length / 2);
@@ -381,9 +423,9 @@ export function createIngestRun(deps: IngestRunDeps): IngestRun {
 
   async function worker(): Promise<void> {
     for (;;) {
-      if (cancelRequested) return;
+      if (cancelRequested || proxyRefused) return;
       await waitIfPaused();
-      if (cancelRequested) return;
+      if (cancelRequested || proxyRefused) return;
       if (cursor >= queue.length) return;
       const chunk = queue[cursor]!;
       cursor++;
@@ -400,22 +442,52 @@ export function createIngestRun(deps: IngestRunDeps): IngestRun {
     const workers = Array.from({ length: concurrency }, () => worker());
     await Promise.all(workers);
 
-    // A worker only returns from its loop once the queue is fully
-    // drained or `cancelRequested` is set — never while merely paused
-    // (a paused worker blocks on `waitIfPaused()` until `resume()` or
-    // `cancel()` releases the gate), so there is no "still paused"
-    // branch to handle here.
-    // Read through a function so TS doesn't narrow `state` to the
-    // literal it was last assigned in this same function scope — a
-    // worker's runChunk() can reassign it (to 'error' on an nginx-style
-    // 413) from a different call frame in between.
-    const currentState = (): IngestRunState => state;
+    // A worker returns only once the queue is drained, on Cancel or on the proxy's refusal,
+    // never while merely paused (it blocks on `waitIfPaused()` until `resume()` or `cancel()`
+    // releases the gate), so there is no "still paused" branch here.
     if (cancelRequested) {
-      if (currentState() !== 'error') state = 'cancelled';
+      state = 'cancelled';
       toastStore.info('Upload run canceled');
-    } else if (currentState() !== 'error') {
+      return;
+    }
+    const reasons = results
+      .page('not_sent', 0, results.size)
+      .flatMap(([, r]) => (r.error ? [r.error] : []));
+    if (reasons.length === 0) {
       state = 'done';
       toastStore.success('Upload run complete');
+      return;
+    }
+    state = 'error';
+    errorReason =
+      `${plural(reasons.length, 'file')} ${reasons.length === 1 ? 'was' : 'were'} ` +
+      `not sent: ${reasons.filter((r, i) => reasons.indexOf(r) === i).join('; ')}`;
+    toastStore.error(errorReason);
+  }
+
+  /** What a new run and a retry both start from. */
+  function arm(): void {
+    cancelRequested = false;
+    proxyRefused = false;
+    pauseReason = null;
+    errorReason = null;
+    abortController = new AbortController();
+  }
+
+  function announceStart(photoWords: boolean): void {
+    const { queued, skipped_known, failed } = totals;
+    if (queued === 0 && skipped_known > 0 && failed === 0) {
+      // a re-upload of already-indexed files used to toast
+      // "Upload started (0 images queued)" and then show nothing.
+      const where = photoWords
+        ? 'already in your library (see the Already there tab)'
+        : 'already indexed (see the Skipped tab)';
+      toastStore.info(`Nothing to upload: ${skipped_known} ${where}`);
+    } else {
+      const what = photoWords
+        ? plural(queued, 'photo')
+        : `${plural(queued, 'image')} queued`;
+      toastStore.info(`Upload started (${what})`);
     }
   }
 
@@ -438,14 +510,11 @@ export function createIngestRun(deps: IngestRunDeps): IngestRun {
 
     async start(files, opts) {
       runOpts = opts;
-      cancelRequested = false;
-      pauseReason = null;
-      errorReason = null;
+      arm();
       Object.assign(totals, emptyTotals());
       results.clear();
       // eslint-disable-next-line svelte/prefer-svelte-reactivity -- see filesById declaration above
       filesById = new Map(files.map((f) => [f.id, f]));
-      abortController = new AbortController();
 
       state = 'prefiltering';
       const remaining = await runPrefilter(files);
@@ -453,18 +522,8 @@ export function createIngestRun(deps: IngestRunDeps): IngestRun {
         state = 'cancelled';
         return;
       }
-      queue = planUploadChunks(remaining);
-      cursor = 0;
-      totals.queued = queue.reduce((n, c) => n + c.length, 0);
-      if (totals.queued === 0 && totals.skipped_known > 0 && totals.failed === 0) {
-        // a re-upload of already-indexed files used to toast
-        // "Upload started (0 images queued)" and then show nothing.
-        toastStore.info(
-          `Nothing to upload: ${totals.skipped_known} already indexed (see the Skipped tab)`,
-        );
-      } else {
-        toastStore.info(`Upload started (${totals.queued} images queued)`);
-      }
+      enqueue(remaining);
+      announceStart(opts.photoWords ?? false);
       await dispatch();
     },
 
@@ -505,13 +564,17 @@ export function createIngestRun(deps: IngestRunDeps): IngestRun {
       }
       for (const [id, r] of retryable) {
         if (r.kind === 'failed') totals.failed--;
+        // Take back what `enqueue` adds again; an oversize file was never queued.
+        const size = filesById.get(id)?.size;
+        if (size !== undefined && size <= deps.config.uploadMaxBytes) {
+          totals.queued--;
+          totals.queued_bytes -= size;
+          if (r.kind === 'failed') totals.uploaded_bytes -= size;
+        }
         results.delete(id);
       }
-      cancelRequested = false;
-      abortController = new AbortController();
-      queue = planUploadChunks(files);
-      cursor = 0;
-      totals.queued += queue.reduce((n, c) => n + c.length, 0);
+      arm();
+      enqueue(files);
       await dispatch();
     },
   };

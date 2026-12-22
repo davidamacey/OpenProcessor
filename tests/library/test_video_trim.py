@@ -78,14 +78,14 @@ def test_a_trim_must_lie_inside_the_video_and_keep_a_second(
 
 
 def test_a_video_with_no_trim_claim_folds_to_no_trim() -> None:
-    assert fold_photo(None, [], VIDEO_FILE).trim is None
+    assert fold_photo(None, [], VIDEO_FILE, location_policy='store').trim is None
 
 
 def test_the_newest_live_trim_wins_and_carries_its_revision() -> None:
     log = Log()
     log.trim(3.0, 18.5)
     log.trim(5.0, 20.0)
-    assert fold_photo(None, log.claims, VIDEO_FILE).trim == {
+    assert fold_photo(None, log.claims, VIDEO_FILE, location_policy='store').trim == {
         'start_s': 5.0,
         'end_s': 20.0,
         'revision': 2,
@@ -99,7 +99,7 @@ def test_withdrawing_the_newest_trim_brings_the_older_span_back_and_the_revision
     log.trim(3.0, 18.5)
     second = log.trim(5.0, 20.0)
     log.withdraw(second)
-    assert fold_photo(None, log.claims, VIDEO_FILE).trim == {
+    assert fold_photo(None, log.claims, VIDEO_FILE, location_policy='store').trim == {
         'start_s': 3.0,
         'end_s': 18.5,
         'revision': 3,
@@ -109,7 +109,7 @@ def test_withdrawing_the_newest_trim_brings_the_older_span_back_and_the_revision
 def test_with_every_trim_withdrawn_there_is_no_trim_and_the_revision_is_zero() -> None:
     log = Log()
     log.withdraw(log.trim(3.0, 18.5))
-    assert fold_photo(None, log.claims, VIDEO_FILE).trim is None
+    assert fold_photo(None, log.claims, VIDEO_FILE, location_policy='store').trim is None
     assert trim_revision(log.claims) == 0
 
 

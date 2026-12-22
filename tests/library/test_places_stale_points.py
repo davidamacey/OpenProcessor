@@ -136,8 +136,11 @@ def job(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     async def bound(_ctx: Any) -> Any:
         yield uuid.uuid4()
 
-    async def policy(*, fresh: bool) -> tuple[str, int]:
-        return 'store', 1
+    async def policy(_session: Any, _project: Any) -> str:
+        return 'store'
+
+    async def lock(_session: Any, keys: list[int]) -> list[int]:
+        return keys
 
     async def dataset_version(_session: Any) -> str:
         return 'geonames-1'
@@ -153,7 +156,8 @@ def job(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
         return seen.todo[0] if seen.todo and after == 0 else []
 
     monkeypatch.setattr(places, 'bound_job_project', bound)
-    monkeypatch.setattr(places, 'read_location_policy', policy)
+    monkeypatch.setattr(places.settings_repo, 'location_policy_for_write', policy)
+    monkeypatch.setattr(places, 'lock_photos', lock)
     monkeypatch.setattr(places_repo, 'dataset_version', dataset_version)
     monkeypatch.setattr(places.points_repo, 'loaded_version', loaded_version)
     monkeypatch.setattr(places, 'geocoder_analyser', geocoder)

@@ -2,52 +2,94 @@
 import SwiftUI
 import UIKit
 
+/// What the Backup tab shows, from the access, the pass and whether the counts are held.
+enum BackupContent: Equatable {
+  case access
+  /// The counts have not been read yet, or the first listing is under way.
+  case loading
+  /// No counts are held, so there is no list to show: why, with a way to try again.
+  case unavailable(String?)
+  case empty
+  /// The counts, with the sentence of a pass that failed.
+  case list(failure: String?)
+
+  /// `refused`: the server refused this iPhone's key, which the status card above the list says, with the way out.
+  static func of(
+    canRead: Bool, phase: BackupController.Phase, status: BackupStatus?, statusRead: Bool, refused: Bool = false
+  ) -> BackupContent {
+    guard canRead else { return .access }
+    let failure: String? = if case .failed(let sentence) = phase { sentence } else { nil }
+    if let status, !(status.isEmpty && phase == .running) {
+      return status.isEmpty && failure == nil && !refused ? .empty : .list(failure: failure)
+    }
+    if let failure { return .unavailable(failure) }
+    return statusRead && phase != .running ? .unavailable(nil) : .loading
+  }
+}
+
 /// The Backup tab: what is backed up, waiting and failing (the core's counts and its failures with their
-/// served sentences), what to back up, and Back up now. Its four states: loading (the first pass has not
-/// told yet), empty (no access to the photos, or nothing to back up), failed (the pass's sentence) and
-/// full.
+/// served sentences), what to back up, and Back up now. Its states are `BackupContent`'s; a pass that
+/// failed keeps the counts and lists on screen under its sentence.
 struct BackupScreen: View {
   let controller: BackupController
+  @Environment(AppModel.self) private var model
+  @State private var statusRead = false
 
   var body: some View {
     content
       .navigationTitle("Backup")
-      .task { controller.refreshStatus() }
+      .task {
+        controller.refreshStatus()
+        statusRead = true
+      }
+  }
+
+  private var shown: BackupContent {
+    .of(
+      canRead: controller.access.canRead, phase: controller.phase, status: controller.status, statusRead: statusRead,
+      refused: model.refusesKey(of: controller))
   }
 
   @ViewBuilder private var content: some View {
-    if !controller.access.canRead {
+    switch shown {
+    case .access:
       AccessNeeded(controller: controller)
-    } else if case .failed(let sentence) = controller.phase {
+    case .loading:
+      ProgressView("Reading this iPhone's photos")
+        .accessibilityIdentifier("backup.loading")
+    case .unavailable(let sentence):
       ContentUnavailableView {
         Label("Backup stopped", systemImage: "exclamationmark.icloud")
       } description: {
-        Text(verbatim: sentence).accessibilityIdentifier("backup.error")
+        Text(verbatim: sentence ?? String(localized: "This iPhone's backup list could not be read."))
+          .accessibilityIdentifier("backup.error")
+      } actions: {
+        if sentence == nil {
+          Button("Try again") { controller.refreshStatus() }
+            .accessibilityIdentifier("backup.retry")
+        } else {
+          BackUpNowButton(controller: controller)
+        }
+      }
+    case .empty:
+      ContentUnavailableView {
+        Label("Nothing to back up yet", systemImage: "photo.on.rectangle")
+      } description: {
+        Text("New photos and videos on this iPhone are backed up as they arrive.")
+          .accessibilityIdentifier("backup.empty")
       } actions: {
         BackUpNowButton(controller: controller)
-      }
-    } else if let status = controller.status, !(status.isEmpty && controller.phase == .running) {
-      if status.isEmpty {
-        ContentUnavailableView {
-          Label("Nothing to back up yet", systemImage: "photo.on.rectangle")
-        } description: {
-          Text("New photos and videos on this iPhone are backed up as they arrive.")
-            .accessibilityIdentifier("backup.empty")
-        } actions: {
-          BackUpNowButton(controller: controller)
-          NavigationLink("Choose what to back up") { AlbumPicker(controller: controller) }
-            .accessibilityIdentifier("backup.scope")
-          if let sync = BackupCenter.shared.sync {
-            NavigationLink("Deleting") { DeleteSyncReview(controller: sync) }
-              .accessibilityIdentifier("deleting.link")
-          }
+        NavigationLink("Choose what to back up") { AlbumPicker(controller: controller) }
+          .accessibilityIdentifier("backup.scope")
+        if let sync = BackupCenter.shared.sync {
+          NavigationLink("Deleting") { DeleteSyncReview(controller: sync) }
+            .accessibilityIdentifier("deleting.link")
         }
-      } else {
-        BackupStatusList(controller: controller, status: status)
       }
-    } else {
-      ProgressView("Reading this iPhone's photos")
-        .accessibilityIdentifier("backup.loading")
+    case .list(let failure):
+      if let status = controller.status {
+        BackupStatusList(controller: controller, status: status, failure: failure)
+      }
     }
   }
 }
@@ -84,15 +126,28 @@ private struct AccessNeeded: View {
   }
 }
 
-/// The full state: the counts, the scope, the failures and Back up now.
+/// The full state: the counts, the scope, the failures and Back up now; a failed pass's sentence and Back up
+/// now sit above them.
 private struct BackupStatusList: View {
   let controller: BackupController
   let status: BackupStatus
+  let failure: String?
   private let center = BackupCenter.shared
 
   var body: some View {
     List {
-      StatusCard(controller: controller, space: center.space)
+      if let failure {
+        Section("Backup stopped") {
+          Label {
+            Text(verbatim: failure).accessibilityIdentifier("backup.error")
+          } icon: {
+            Image(systemName: "exclamationmark.icloud").accessibilityHidden(true)
+          }
+          .foregroundStyle(.red)
+          BackUpNowButton(controller: controller)
+        }
+      }
+      StatusCard(controller: controller, space: center.space, shownAbove: failure)
       Section {
         if let left = controller.left {
           Text(verbatim: BackupWords.left(count: left.count, bytes: left.bytes, unsized: left.unsizedCount))
@@ -127,7 +182,7 @@ private struct BackupStatusList: View {
       }
       if let space = center.space, let sync = center.sync { SpaceLinks(space: space, sync: sync) }
       Section {
-        BackUpNowButton(controller: controller)
+        if failure == nil { BackUpNowButton(controller: controller) }
         PauseBackupButton(controller: controller)
       } footer: {
         Text("iOS decides when backup runs in the background. Open the app or press Back up now to back up at once.")
@@ -168,6 +223,13 @@ enum FailureWords {
     default: return String(localized: "The server could not take the file. It is tried again later.")
     }
   }
+
+  /// When the file is tried again; nil when it is due now.
+  static func nextTry(of failure: BackupFailure, now: Date) -> String? {
+    let next = Date(timeIntervalSince1970: TimeInterval(failure.retryAt))
+    guard next > now else { return nil }
+    return String(localized: "Tries again at \(next.formatted(date: .abbreviated, time: .shortened))")
+  }
 }
 
 /// Starts a pass now; on iOS 26 and later it goes on with the system's progress when the app is left. A
@@ -181,7 +243,11 @@ private struct BackUpNowButton: View {
     Button {
       Task { await tapped() }
     } label: {
-      Label("Back up now", systemImage: "arrow.clockwise.icloud")
+      // Not a Label: in a list row its icon takes the accent colour, which is the button's own background.
+      HStack {
+        Image(systemName: "arrow.clockwise.icloud").accessibilityHidden(true)
+        Text("Back up now")
+      }
     }
     .buttonStyle(.borderedProminent)
     .disabled(controller.phase == .running || controller.isPaused)

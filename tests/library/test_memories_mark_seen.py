@@ -16,6 +16,7 @@ from src.db.repos.photo_reads import PictureRef
 from src.schemas.curation.library_create import MemoriesQuery
 from src.services.library.memories import detail
 from src.services.library.memories.eligibility import Eligibility
+from src.services.library.memories.shown_titles import ShownTitles
 from tests._fake_args import fake_session
 
 
@@ -77,6 +78,10 @@ def marked(monkeypatch: pytest.MonkeyPatch) -> list[list[int]]:
     async def picks(*_a: Any) -> list[Any]:
         return []
 
+    async def as_stored(*_a: Any) -> ShownTitles:
+        return ShownTitles(None)
+
+    monkeypatch.setattr(detail, 'shown_titles', as_stored)
     monkeypatch.setattr(detail, 'eligibility', eligibility)
     monkeypatch.setattr(detail, 'project_tx', lambda *_a: contextlib.nullcontext())
     monkeypatch.setattr(detail, 'project_api_base', lambda: '/api')

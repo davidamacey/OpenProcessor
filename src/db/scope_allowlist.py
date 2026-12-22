@@ -63,6 +63,7 @@ SYSTEM_ACTOR_MODULES: tuple[str, ...] = (
     'src.app.lifespan',  # startup work and the tasks the API starts belong to no person
     'src.tasks',  # the job runtime claims a job before it knows its person; ticks, reaper and liveness
     'src.services.periodic*',  # the beat tick bodies act on every project for no one person
+    'src.services.erasure.redrive',  # finishes a stopped erasure that no person started, whoever retried the job
     'src.services.library.region_chain',  # the hook after a pass ends starts the other pass of the group once the job's own scope is gone
     'src.routers.health',  # /ready has no caller: its core-library and face-data probes read as the system
     'src.core.auth',  # a service key (the detection worker's event publish) acts as the system: no person owns it

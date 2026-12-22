@@ -267,6 +267,7 @@ PG_SEED = Seed(
         'photo_capture',
         'photo_derivatives',
         'analysis_ledger',
+        'photo_state',
     ),
 )
 
@@ -349,7 +350,7 @@ def _seed(conn: Any, project: uuid.UUID, det: int) -> uuid.UUID:
 
 def _seed_results(conn: Any, project: uuid.UUID, det: int) -> None:
     """One row of each result table on the items whose key ends in 0, and of each photo table on the
-    photos whose key ends in 0."""
+    photos whose key ends in 0; the folded state of every photo."""
     where = 'FROM items WHERE project_id = %s AND item_key %% 10 = 0'
     conn.execute(
         'INSERT INTO detections (project_id, photo_key, item_key, analyser_id, bbox, class_name, '
@@ -383,6 +384,11 @@ def _seed_results(conn: Any, project: uuid.UUID, det: int) -> None:
         "INSERT INTO analysis_ledger (photo_key, project_id, kind, analyser_id, state) SELECT photo_key, project_id, 'detector', %s, 'done' ",
     ):
         conn.execute(statement + photos, (det, project))
+    conn.execute(  # a library folds one for each of its photos
+        'INSERT INTO photo_state (photo_key, project_id, revision, updated_at) '
+        'SELECT photo_key, project_id, 1, now() FROM photos WHERE project_id = %s',
+        (project,),
+    )
 
 
 def _leading(conn: Any, table: str, column: str) -> list[str]:
@@ -474,6 +480,7 @@ def test_r6_box_texts_are_read_by_a_key_led_by_box_key(big: Any) -> None:
         ('photo_capture', reads.capture_statement),
         ('photo_derivatives', reads.derivative_statement),
         ('analysis_ledger', reads.ledger_statement),
+        ('photo_state', reads.effective_statement),
     ],
 )
 def test_r7_and_r8_a_photos_rows_are_read_by_the_primary_key(

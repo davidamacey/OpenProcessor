@@ -28,6 +28,7 @@ from src.routers._suppression import REFUSED, head_refusal, settings_refusal
 from src.schemas.detection import BatchInferenceResult, InferenceResult
 from src.services import engine_inference
 from src.services.models import suppression as suppression_service
+from src.utils.retry import RetryExhaustedError
 from src.utils.upstream_errors import UpstreamError
 
 
@@ -131,7 +132,7 @@ async def detect_single(
         logger.warning(f'Invalid image {filename}: {e}')
         raise HTTPException(status_code=400, detail=str(e)) from e
 
-    except (EngineUnavailableError, UpstreamError):
+    except (EngineUnavailableError, RetryExhaustedError, UpstreamError):
         raise
     except Exception as e:
         logger.error(f'Detection failed for {filename}: {e}')
@@ -263,7 +264,7 @@ async def detect_batch(
 
     except HTTPException:
         raise
-    except (EngineUnavailableError, UpstreamError):
+    except (EngineUnavailableError, RetryExhaustedError, UpstreamError):
         raise
     except Exception as e:
         logger.error(f'Batch detection failed: {e}')

@@ -18,6 +18,7 @@ import pytest
 from _fake_project_registry import install_static_project_registry
 from _region_profile_fixture import register_profile
 
+from curation.crop_encoder_index import crop_encoder_index
 from curation.derived_boundary import patch_derived_boundary
 from curation.record_stand_in import RecordStandIn
 from curation.region_cascade_helpers import (
@@ -77,7 +78,7 @@ async def _drive(
         register_profile(dataclasses.replace(_profile(), **profile_overrides), default=True)
 
     pool = MagicMock(initialize=AsyncMock(), close=AsyncMock())
-    monkeypatch.setattr(runner_mod.model_residency, 'is_ready', AsyncMock(return_value=False))
+    monkeypatch.setattr(runner_mod, 'ModelControlService', crop_encoder_index())
     monkeypatch.setattr(runner_mod, 'open_routed_pool', AsyncMock(return_value=pool))
     monkeypatch.setattr(runner_mod, 'sync_router', AsyncMock())
     record.install(monkeypatch)

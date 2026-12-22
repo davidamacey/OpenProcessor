@@ -17,6 +17,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, cast
+from unittest.mock import AsyncMock
 
 import pytest
 from _route_helpers import api_routes
@@ -796,7 +797,9 @@ async def test_the_library_purge_job_carries_the_guard_and_the_deployment_purge_
 
     seen: list[Any] = []
 
-    async def erase(_job: Any, _project: Any, *, stop_if: Any = None) -> dict[str, Any]:
+    async def erase(
+        _job: Any, _project: Any, *, stop_if: Any = None, progress: Any = None
+    ) -> dict[str, Any]:
         seen.append(stop_if)
         return {}
 
@@ -805,7 +808,9 @@ async def test_the_library_purge_job_carries_the_guard_and_the_deployment_purge_
         {'subject': 'faces_all', 'while_faces_off': True},
         {'subject': 'faces_all'},
     ):
-        ctx = SimpleNamespace(project_id=PROJECT, job_id=uuid.UUID(int=2), params=params)
+        ctx = SimpleNamespace(
+            project_id=PROJECT, job_id=uuid.UUID(int=2), params=params, progress=AsyncMock()
+        )
         await runner.run(fake_job_context(ctx))
     assert seen == [purges.library_faces_on, None]
 

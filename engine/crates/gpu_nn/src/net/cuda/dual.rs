@@ -336,6 +336,8 @@ impl PrecisionSessions {
             Some(arena) => arena.clone(),
             None => runner.alloc_arena(shape.arena_bytes)?,
         };
+        // before the weights are leased: what is free already shows the arena
+        store.workspace_allocated(owner);
         let bounds = arenas
             .iter()
             .enumerate()

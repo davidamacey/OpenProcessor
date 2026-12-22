@@ -196,7 +196,7 @@ def test_templates_are_read_only_and_cloneable(client: TestClient) -> None:
     assert client.post(f'{PREFIX}/coco80/activate', json={}).status_code == 403
     cloned = client.post(f'{PREFIX}/coco80/clone', json={'new_name': 'mine'})
     assert cloned.status_code == 201, cloned.text
-    assert cloned.json()['body']['detectors'][0]['model'] == 'yolov11_small_trt_end2end'
+    assert cloned.json()['body']['detectors'][0]['model'] == 'yolo26_small_trt'
     assert client.post(f'{PREFIX}/mine/activate', json={}).status_code == 200
 
 

@@ -72,7 +72,7 @@ private struct InfoList: View {
         row("Size", ByteCountFormatter.string(fromByteCount: Int64(info.fileSizeBytes), countStyle: .file))
         row("Format", info.fileFormat)
         row("Dimensions", "\(info.width) × \(info.height)")
-        row("Colour", info.hdrLabel)
+        row("Color", info.hdrLabel)
         row("Panorama", info.panorama)
         row("Motion", info.motionNote)
       }
@@ -84,6 +84,7 @@ private struct InfoList: View {
       if let text = info.textOcr, !text.isEmpty {
         Section("Text in the photo") { Text(verbatim: text) }
       }
+      hintsSection
     }
     .accessibilityIdentifier("info.list")
   }
@@ -116,6 +117,18 @@ private struct InfoList: View {
     if !info.objects.isEmpty {
       Section("Found in the photo") {
         ForEach(info.objects, id: \.className) { Text(verbatim: $0.displayName) }
+      }
+    }
+  }
+
+  /// What phones read in the photo, after the server's own values and never merged into them.
+  @ViewBuilder private var hintsSection: some View {
+    if !info.phoneHints.isEmpty {
+      Section("Read on your phones") {
+        ForEach(Array(info.phoneHints.enumerated()), id: \.offset) { _, hint in
+          Text(verbatim: [hint.label, hint.device, hint.model].compactMap { $0 }.joined(separator: " · "))
+            .accessibilityIdentifier("info.hint")
+        }
       }
     }
   }

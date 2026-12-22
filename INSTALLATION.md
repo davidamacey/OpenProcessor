@@ -48,6 +48,9 @@ What it does, in order:
 
 State lives in `<dir>/.install/` (`state.json`, `install.log`, mode 600).
 
+Each installer run writes where its time went to `.install/timings-<utc>.tsv` (step, start, seconds, result)
+and prints the same table, slowest first, in its summary.
+
 ### Prerequisites
 
 - Linux with Docker Engine and Docker Compose v2.
@@ -59,7 +62,7 @@ State lives in `<dir>/.install/` (`state.json`, `install.log`, mode 600).
   The installer never installs packages or changes the Docker daemon config;
   it tells you what is missing and stops.
 - Disk for the tiers you pick, on both the install dir and Docker's data root
-  (tier sizes: [README](README.md#tiers)), plus 20 GB headroom.
+  (tier sizes: [installer tiers](docs-site/docs/getting-started/installer.mdx#tiers)), plus 20 GB headroom.
 - Solid-state storage for the PostgreSQL and Valkey data. Docker's data root is often a
   spinning array, where every database commit waits on the disk and ingest is several times slower.
   Pass `--data-dir /path/on/ssd` to the installer (or set `OP_DATA_DIR=/path/on/ssd` in `.env`); the installer and `./openprocessor status` warn about a
@@ -142,8 +145,8 @@ engine, and the VLM only when its tier is on); these are planned figures, not me
 names the library encoder and its license. The `OFF` line names what the plan leaves out and why, for example
 `OFF  curation (tier off), segmenter (tier off), vlm (tier off), trainer (tier off)`.
 The profile follows the free memory of the frame engine's card (`full` at 40 GB or more free, `standard` at 16 GB,
-`small` at 12 GB, else `minimal`; [GPU sizing](docs-site/docs/deployment/gpu-sizing.mdx)). A card under
-12 GB free gets `minimal`: the detector, the face models and OCR, with the library encoder you choose
+`small` at 11 GiB (11,264 MiB), else `minimal`; [GPU sizing](docs-site/docs/deployment/gpu-sizing.mdx)). A card under
+11 GiB free gets `minimal`: the detector, the face models and OCR, with the library encoder you choose
 (below). OCR is installed on every profile. PE-Core is installed with the `curation` tier or when it is the
 library encoder; plate text needs the `curation` tier.
 
@@ -181,8 +184,11 @@ followed by the exact list to pass for your install.
 the source weights) are large and the same for every install. Name one folder once with
 `--model-cache DIR` (or `OP_MODEL_CACHE_DIR` in `.env`) and every install that names the same folder shares
 one copy: the hub cache goes to `DIR/huggingface`, the vLLM cache to `DIR/vllm` and the weights to
-`DIR/pytorch_models`. With no setting `DIR` is `./cache`, so the weights are in `./cache/pytorch_models`; an upgrade from 0.7.0 moves the old `./pytorch_models` there once. The folder may be on a NAS; it must be writable by the user who runs the installer.
-What stays beside each install: the model files (`./models`, one `model.safetensors` and `model.json` per model) and the data (`./data`). Every downloaded model has a pinned revision (a
+`DIR/pytorch_models`. The engine builds keep their work there too: `DIR/tensorrt_timing` (TensorRT timing
+caches), `DIR/prepared` (the prepared ONNX graphs and their FP16 copies) and `DIR/engines` (the built engines, which a
+later repair or reinstall on the same card and toolchain checks and reuses instead of building). Nothing prunes
+`DIR/prepared` or `DIR/engines`: delete them while no engine build is running to get the disk back. With no setting `DIR` is `./cache`, so the weights are in `./cache/pytorch_models`; an upgrade from 0.7.0 moves the old `./pytorch_models` there once. The folder may be on a NAS; it must be writable by the user who runs the installer.
+What stays beside each install: the model files (`./models`, one `model.safetensors` and `model.json` per model, with the engines the install serves) and the data (`./data`). Every downloaded model has a pinned revision (a
 commit, never a branch; the VLM catalog column is `revision`), so two installs get the same bytes. When
 every pinned model is already in the cache, `--offline-models` (`HF_HUB_OFFLINE=1`) starts the stack with no
 call to the Hugging Face hub.
@@ -203,7 +209,7 @@ Every flag also has an environment variable (the flag wins).
 | `--tiers LIST` / `--all` | `OP_TIERS` | comma list of `core,curation,segmenter,vlm,trainer,cropwright,render,video`, or all of them (`render` is the slideshow render worker; `video` is the video analysis engine, see [Video analysis](#video-analysis); both imply `core`) |
 | `--accept-deepstream-licence` | `OP_ACCEPT_DEEPSTREAM_LICENCE=1` | your acceptance of NVIDIA's DeepStream license for the `video` tier, which builds its engine image on this machine; an unattended run without it leaves the tier off and says so |
 | `--gpu-plan K=V,...` | `OP_GPU_PLAN` | override GPU placement, e.g. `engine=1,segmenter=0,vlm=2,trainer=0,video=0` (the video engine defaults to the media card) |
-| `--profile NAME` | `GPU_PROFILE` | model profile: `minimal`, `small`, `standard` or `full` (picked automatically from the free VRAM of the frame engine's card) |
+| `--profile NAME` | `GPU_PROFILE` | model profile: `minimal`, `small`, `standard` or `full` (picked automatically from the free VRAM of the frame engine's card); a re-run keeps the installed one, also with `--gpu-plan`, unless the engine moves to a card too small to hold it |
 | `--footprint auto\|tiny\|small\|standard` | `OP_FOOTPRINT` | how much of the host the install uses (default `auto` on a fresh install; a re-run keeps the installed one); see [Footprint](#footprint-tiny-small-or-standard) |
 | `--layout auto\|home\|scale` | `OP_LAYOUT` | how the app's processes are packaged: `home` is one combined `api` container (8 containers in all), `scale` one container per queue (needs the `standard` footprint); default `auto`, which is `home` on a fresh install; a re-run keeps the installed one, and a 0.7.0 install keeps its shape; `./openprocessor layout set home\|scale` changes it later |
 | `--vlm-remote URL --vlm-model NAME` | `OP_VLM_URL`, `OP_VLM_MODEL` | use a remote OpenAI-compatible VLM instead of the local one |
@@ -219,7 +225,7 @@ Every flag also has an environment variable (the flag wins).
 | `--data-dir DIR` | `OP_DATA_DIR` | keep the database, queue and upload-store data under `DIR` (absolute path, ideally an SSD): written to `.env`, the folders created if missing with the store owned by uid 1000 |
 | `--source-root DIR` | `OP_SOURCE_ROOT_HOST` | the host folder your photos are read from, mounted read-only at `/data/source` (absolute path; default `./data`) |
 | `--extra-source-root ALIAS=DIR` | `OP_SOURCE_EXTRA_ROOTS` | one more photo folder (a second drive, a share), mounted read-only into every service that reads sources; repeat the flag for each folder, or list `alias=/host/folder,...` in the variable (see [More than one source root](#more-than-one-source-root-and-your-own-compose-overrides)) |
-| `--model-cache DIR` | `OP_MODEL_CACHE_DIR` | one host folder for the downloaded model files: the Hugging Face hub cache (`DIR/huggingface`), the vLLM cache (`DIR/vllm`) and the source weights (`DIR/pytorch_models`); installs that name the same folder share one copy (absolute, or relative to the install folder; default `./cache`, so `./cache/pytorch_models`). The built TensorRT engines (`./models`) and `./data` stay per install. Refused when it is a file or the folder is not writable by you |
+| `--model-cache DIR` | `OP_MODEL_CACHE_DIR` | one host folder for the downloaded model files: the Hugging Face hub cache (`DIR/huggingface`), the vLLM cache (`DIR/vllm`), the source weights (`DIR/pytorch_models`) and the engine build caches (`DIR/tensorrt_timing`, `DIR/prepared`, `DIR/engines`); installs that name the same folder share one copy (absolute, or relative to the install folder; default `./cache`, so `./cache/pytorch_models`). The engines an install serves (`./models`) and `./data` stay per install. Refused when it is a file or the folder is not writable by you |
 | `--offline-models` | `HF_HUB_OFFLINE` | the API, the segmenter and the VLM make no call to the Hugging Face hub and read the cache only; every pinned model revision must already be cached |
 | `--storage local\|bucket\|local-s3` | | where the product keeps its own files, chosen once (see [Where the product keeps its own files](#where-the-product-keeps-its-own-files)); default local folders |
 | `--storage-url s3://NAME` | `OP_STORAGE_URL` | the bucket, with `--storage bucket` (the name only, no path) |
@@ -261,7 +267,7 @@ Consent variables for unattended runs:
 Other variables: `OP_GH_REPO` (the GitHub `org/repo` to install from),
 `OP_IMAGE_NAMESPACE` (Docker Hub namespace, default `davidamacey`),
 `OP_ARTIFACT_BASE_URL` / `OP_RAW_BASE_URL` (https mirrors), `OP_DOCS_URL`,
-`OP_HEALTH_TIMEOUT` (cap in seconds on each health wait), `OP_READY_TIMEOUT` (seconds the installer and `./openprocessor start` wait for the models to load, default 3600). The header of
+`OP_HEALTH_TIMEOUT` (cap in seconds on each health wait), `OP_READY_TIMEOUT` (seconds the installer and `./openprocessor start` wait for the models to load, default 3600), `OP_READY_STALL_S` (the wait also ends when no model is loading and nothing has changed this many seconds, default 600; like `OP_READY_TIMEOUT` it is read from the shell, not from `.env`). The header of
 `setup-openprocessor.sh` lists them all.
 
 ### Where the product keeps its own files
@@ -605,11 +611,11 @@ log names the variable. Fix `.env`, then `./openprocessor restart api`.
 ### Footprint: tiny, small or standard
 
 The footprint is the host-wide size of the install: how many containers run, how much memory the database,
-the queue and the API may take, and which models the frame engine keeps loaded. It is `OP_FOOTPRINT` in `.env`.
+the queue and the API may take, and whether the frame engine unloads idle models. It is `OP_FOOTPRINT` in `.env`.
 
 | Footprint | For | Needs at least | Layout |
 |---|---|---|---|
-| `tiny` | a laptop or a small homelab | 7 GiB of RAM for Docker, 3.2 GiB free VRAM on the frame engine's card | home layout; models loaded on demand, staged ingest |
+| `tiny` | a laptop or a small homelab | 7 GiB of RAM for Docker, 3.2 GiB free VRAM on the frame engine's card | home layout; idle models unloaded after 300 s, staged ingest |
 | `small` | a homelab or a small cloud box | 14 GiB of RAM, 7 GiB free VRAM | home layout |
 | `standard` | a workstation or a large cloud box | 28 GiB of RAM, an 8 GiB card | the home or the scale layout (see [Layouts](#layouts-home-and-scale)) |
 
@@ -623,8 +629,9 @@ acceptance of Apple's license, as on any install. A re-run or an upgrade keeps t
 made before footprints existed stays `standard`. A `tiny` or `small` footprint cannot be combined with the Docker-socket GPU
 arbiter (`OP_GPU_ARBITER_CONTAINERS`): the installer refuses it with exit 4.
 
-The footprint's values (worker counts, PostgreSQL and Valkey memory, model preload list) are written into
-`.env`; one you edited yourself is kept. `./openprocessor footprint` shows the footprint, its layout and the
+The footprint's values (worker counts, PostgreSQL and Valkey memory, the idle unload time and, on a card with less
+than 11 GiB free, a start list of the text encoder alone) are written by the installer to `.install/managed.env`; a
+value you set in `.env` wins. `./openprocessor footprint` shows the footprint, its layout and the
 values in force, and `./openprocessor footprint set tiny|small|standard|auto` re-runs the installer with it,
 rewrites the values and restarts the services; it is refused while a training, probe or bake-off run holds the GPUs. In a checkout, `./scripts/setup.sh --footprint=tiny|small|standard`
 writes the same values into a new `.env`. The numbers are proposals until the measurement wave replaces them
@@ -731,7 +738,7 @@ directory created. Run `./openprocessor help` for the list.
 | `models install [--only GROUP]` / `models repair` | download each model from its publisher and convert it on your machine into the verified `model.safetensors` and `model.json` pair of the model groups (`preflight`, `base`, `yolo`, `mobileclip`, `faces`, `ocr`, `plate_detector`, `plate_text`, `pe`, `engines`; see [Plate model groups](#plate-model-groups)) into `models/`; skips the `faces` group when `OP_FACES_ENABLED=false` and groups that are up to date, and re-runs failed ones; `models repair` converts again what is missing or does not match its hash. Nothing is republished: each source file is the publisher's own, checked against a pinned SHA-256, kept in the model cache's `pytorch_models/` so a second run downloads nothing. Accepts `--yes` (never prompts; kept for scripted callers that pass it to every subcommand). With `--only GROUP` (and the executor `auto` or `tensorrt`) it builds that group's TensorRT engines after its weights, so the model is served at once; a full install builds them in the `engines` group. After the groups it runs `engines check`; a model whose engine is missing or stale fails the command and names the field |
 | `network status` / `network lan [--address IPV4] [--url https://HOST[:PORT]] [--tls-cert FILE --tls-key FILE]` / `network local` | show where the web app is published, or switch it between every network interface and this computer only; writes `OP_CROPWRIGHT_BIND_ADDRESS`, `OP_PUBLIC_URL` and the certificate, recreates `cropwright`, `api` and `api-py`, never touches `OP_BIND_ADDRESS` (see [Use it from other computers on your network](#use-it-from-other-computers-on-your-network)) |
 | `transcribe connect --url URL [--token-file PATH]` / `transcribe status` | connect your OpenTranscribe server: writes `OP_TRANSCRIBE_URL` (and `OP_TRANSCRIBE_TOKEN_FILE` with a token file, copied to `secrets/transcribe/token`, mode 600), recreates the services that read them; `status` shows the address and whether a token file is present, never the token (see [Transcripts from OpenTranscribe](docs/CURATION.md#transcripts-from-opentranscribe)) |
-| `faces purge [--dry-run] [--yes]` | report or delete every stored face record, person id and name, and the face FAISS files; `--yes` requires `OP_FACES_ENABLED=false` first (see [SECURITY.md](SECURITY.md#privacy-face-data)) |
+| `faces purge [--dry-run] [--yes]` | report or delete every stored face record, person id and name; `--yes` requires `OP_FACES_ENABLED=false` first (see [SECURITY.md](SECURITY.md#privacy-face-data)) |
 | `plate-text purge --project SLUG [--dry-run \| --yes]` | report or remove every stored reading of plate text of one project; `--yes` requires the library's own mode `off` and an active region profile that marks plate text; no deployment-wide setting is needed (see [SECURITY.md](SECURITY.md#privacy-plate-text)) |
 | `user list [--state STATE]` | list people: email, name, role, state and last sign-in (the install owner shows as `(install owner)` while it has no email); runs in the API image, so the stack must be up |
 | `user disable EMAIL` / `user enable EMAIL` | stop a person's way in (their sessions and keys end) or restore it; the whole email, any case; an unknown email exits 1 and says so; the install owner is refused |
@@ -776,7 +783,7 @@ Two groups serve plate reading (see [`docs/OCR.md`](docs/OCR.md)):
   every other model and checked against its source on two public photos. Until then the group is reported
   `unavailable` and nothing fails. Intended use: reading plates in your own photos, not surveillance and not
   owner lookup.
-- `plate_text`: the plate reader (the line reader of fast-plate-ocr, code MIT, weights license not stated by
+- `plate_reader`: the plate reader (the line reader of fast-plate-ocr, code MIT, weights license not stated by
   the publisher, see [ATTRIBUTION.md](ATTRIBUTION.md)); it reads each plate cut next to PP-OCR, and a reading
   both agree on is marked confident. Part of the default install; without it PP-OCR reads alone and the screens
   say so.

@@ -191,7 +191,7 @@ async def calendar_entries(session: AsyncSession, ctx: BuildContext) -> list[Can
                     start,
                     end,
                     n,
-                    span_facts(start, end, m.place_label)
+                    span_facts(start, end, m.place_label if ctx.names.event_labels else None)
                     | ({} if title is None else {'calendar_title': title}),
                     entity_key=m.event_entity_key,
                     away_from_home=m.away_from_home,

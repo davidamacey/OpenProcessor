@@ -9,6 +9,7 @@ from unittest.mock import AsyncMock, MagicMock
 from _fake_project_registry import install_static_project_registry
 
 import scripts.curation.worker.state as worker_state
+from curation.crop_encoder_index import crop_encoder_index
 from curation.derived_boundary import patch_derived_boundary
 from curation.region_cascade_helpers import (
     _capture_signal_handler,
@@ -118,7 +119,7 @@ async def _drive_text_hint_rescue(
     monkeypatch.setenv('OP_REGION_WORKER_METRICS_PORT', '0')
 
     pool = MagicMock(initialize=AsyncMock(), close=AsyncMock())
-    monkeypatch.setattr(runner_mod.model_residency, 'is_ready', AsyncMock(return_value=False))
+    monkeypatch.setattr(runner_mod, 'ModelControlService', crop_encoder_index())
     monkeypatch.setattr(runner_mod, 'open_routed_pool', AsyncMock(return_value=pool))
     monkeypatch.setattr(runner_mod, 'sync_router', AsyncMock())
     record.install(monkeypatch)

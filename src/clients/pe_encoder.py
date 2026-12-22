@@ -36,6 +36,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
+from src.clients.engine_control import SyncEngineControl
 from src.clients.pe_text_backends import (
     PE_TEXT_CHECKPOINT,
     PE_TEXT_CONTEXT_LENGTH,
@@ -55,6 +56,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
     from src.clients.model_pool import AsyncModelPool
+    from src.clients.model_residency import MakeRoomSync
 
 logger = get_logger(__name__)
 
@@ -121,8 +123,11 @@ class PEEncoder:
         *,
         text_served_model: str | None = None,
         model_client_factory: Any = None,
+        make_room: MakeRoomSync | None = None,
     ) -> None:
         self.model_pool = model_pool
+        #: Frees the card when the text tower does not fit (``ensure_loaded_sync``).
+        self._make_room = make_room
         self._text_served_model = text_served_model or ServedModels.PE_TEXT_MODEL
         self._model_client_factory = model_client_factory
 
@@ -142,9 +147,10 @@ class PEEncoder:
     # ------------------------------------------------------------------
 
     def warm_text_encoder(self) -> None:
-        """Bind the frame engine text backend and load the tokenizer (idempotent).
+        """Bind the frame engine text backend and load the tokenizer (idempotent). Loads no model: the first
+        query does.
 
-        Raises :class:`PETextModelNotReadyError` when the frame engine does not report the text model ready; the
+        Raises :class:`PETextModelNotReadyError` when the text model neither serves nor can be loaded; the
         tokenizer (and whatever it imports) is loaded only after that check passes.
         """
         if self._text_ready:
@@ -177,13 +183,13 @@ class PEEncoder:
         return True
 
     def prime_text_backend(self) -> None:
-        """Send one trivial query to the frame engine, bypassing the LRU.
+        """Send one trivial query to the loaded text model, bypassing the LRU.
 
         Opens the gRPC channel and the model instance so a worker's first real search does not
         pay for them. A backend error propagates (the lifespan logs it and carries on; the first
         real query then retries).
         """
-        if self._text_ready:
+        if self._text_ready and self._make_model_client().is_model_ready(self._text_served_model):
             self._encode_uncached(['warmup'])
 
     @property
@@ -226,7 +232,9 @@ class PEEncoder:
         try:
             client = self._make_model_client()
             ready = retry_sync(
-                client.is_model_ready, self._text_served_model, max_retries=UNAVAILABLE_RETRIES
+                SyncEngineControl(client).can_serve,
+                self._text_served_model,
+                max_retries=UNAVAILABLE_RETRIES,
             )
         except Exception as exc:
             raise PETextModelNotReadyError(
@@ -235,7 +243,9 @@ class PEEncoder:
             ) from exc
         if not ready:
             raise PETextModelNotReadyError(f'text model {self._text_served_model!r} is not ready')
-        return FrameEngineTextBackend(self._make_model_client, self._text_served_model)
+        return FrameEngineTextBackend(
+            self._make_model_client, self._text_served_model, make_room=self._make_room
+        )
 
     def _make_model_client(self) -> Any:
         if self._model_client_factory is not None:

@@ -458,8 +458,9 @@ impl EvictingGovernor {
         }
     }
 
-    /// The load of `model` is over (ready or failed): its workspace allocations are made, so the
-    /// device's free memory shows them and the device check stops counting them a second time.
+    /// The workspace `model` leased for its load is allocated, or its load is over (ready or
+    /// failed): the device's free memory shows what was allocated, so the device check stops
+    /// counting it a second time.
     pub fn settle(&self, model: &ModelId) {
         let mut ledger = lock(&self.ledger);
         let Ledger {

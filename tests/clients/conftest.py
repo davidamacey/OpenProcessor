@@ -24,7 +24,6 @@ def engine(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[Running]
     running = Running(Engine({YOLO: '', CLIP_TEXT: '', PE_IMAGE: '', PE_TEXT: ''}))
     monkeypatch.setenv('OP_FRAME_ENGINE_URL', running.url)
     monkeypatch.setenv('OP_MODEL_REPO', str(tmp_path))
-    monkeypatch.setenv('OP_MODEL_ON_DEMAND', 'true')
     monkeypatch.setenv('OP_MODEL_PRELOAD', 'unrelated_model')
     yield running
     running.stop()

@@ -407,6 +407,19 @@ async def pause_job(
     return ControlResult(moved, changed)
 
 
+async def withdraw_pause(
+    session: AsyncSession, job_id: uuid.UUID, project: uuid.UUID | None
+) -> bool:
+    """Take back a pause a running job has not obeyed yet; whether there was one."""
+    async with _transaction(session, project):
+        moved = await session.run_sync(lambda sync: repo.withdraw_pause(sync, job_id))
+        if moved is None:
+            return False
+        await session.run_sync(lambda sync: job_events.emit_state(sync, moved))
+    wake(project)
+    return True
+
+
 async def resume_job(
     session: AsyncSession, job_id: uuid.UUID, project: uuid.UUID | None
 ) -> ControlResult:

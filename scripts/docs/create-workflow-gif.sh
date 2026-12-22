@@ -4,15 +4,14 @@
 # Frames, in order, each with a caption bar naming what it shows:
 #   1. terminal API calls (detect, embed text, curation ingest status)
 #   2. Swagger UI: the endpoint groups, then one endpoint executed
-#   3. Served model status (GET /models/)
-#   4. Grafana dashboards with live data      (needs OP_DOCS_GRAFANA + login)
-#   5. Prometheus scrape targets              (OP_DOCS_PROMETHEUS)
-#   6. MLflow runs and a run comparison       (OP_DOCS_MLFLOW)
-#   7. Cropwright closing frames, from the committed screenshots in
+#   3. Grafana dashboards with live data      (needs OP_DOCS_GRAFANA + login)
+#   4. Prometheus scrape targets              (OP_DOCS_PROMETHEUS)
+#   5. MLflow runs and a run comparison       (OP_DOCS_MLFLOW)
+#   6. Cropwright closing frames, from the committed screenshots in
 #      docs-site/static/img/screenshots/ (captured from Cropwright, the
 #      labeling UI for this API)
 #
-# Frames 1-2 come from scripts/docs/capture_hero_frames.py, 3-6 from
+# Frames 1-2 come from scripts/docs/capture_hero_frames.py, 3-5 from
 # scripts/docs/capture_backend_screens.py. Both only ever read: point them
 # at a stack holding PUBLIC sample data only. They refuse ports 4600-4799.
 # Run `capture_backend_screens.py traffic` for a few minutes first so the
@@ -61,7 +60,6 @@ backend_args=(capture --api "$API" --out "$WORK/backend")
 declare -A DELAY=(
     [terminal]=170   # REST calls in a terminal, one frame per step
     [swagger]=400    # Swagger UI: groups, one endpoint, its response
-    [models]=400     # served model status (GET /models/)
     [grafana]=500    # each Grafana dashboard
     [prometheus]=400 # Prometheus scrape targets
     [mlflow]=450     # MLflow runs and the run comparison
@@ -91,18 +89,18 @@ done
 add_frame "$WORK/backend/swagger.png" 'Swagger UI: every endpoint group at /docs' swagger
 add_frame "$WORK/hero/"*-swagger-endpoint.png 'Swagger UI: try any endpoint in the browser' swagger
 add_frame "$WORK/hero/"*-swagger-response.png 'Swagger UI: the live response' swagger
-add_frame "$WORK/backend/models.png" 'Model status: every served model behind the API' models
 for f in "$WORK"/backend/grafana-*.png; do
     [[ "$f" == *-focus.png ]] && continue
     focus="${f%.png}-focus.png"
     [[ -f "$focus" ]] && f="$focus"
     case "$f" in
         *gpu-metrics*) caption='Grafana: per-GPU utilization, memory, power and temperature' ;;
-        *) caption='Grafana: live frame engine throughput and latency, per model' ;;
+        *engine-unified*) caption='Grafana: live engine throughput and latency, per model' ;;
+        *) caption='Grafana: the provisioned dashboards, live' ;;
     esac
     add_frame "$f" "$caption" grafana
 done
-add_frame "$WORK/backend/prometheus-targets.png" 'Prometheus: the frame engine, API, node, GPU and Loki targets' prometheus
+add_frame "$WORK/backend/prometheus-targets.png" 'Prometheus: frame engine, API, node, GPU and Loki targets' prometheus
 add_frame "$WORK/backend/mlflow-experiments.png" 'MLflow: training runs logged by the trainer' mlflow
 add_frame "$WORK/backend/mlflow-compare.png" 'MLflow: two runs compared, differences only' mlflow
 for name in clusters review; do

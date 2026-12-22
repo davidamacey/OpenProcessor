@@ -16,7 +16,7 @@ import uuid
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import ARRAY, BigInteger, bindparam, case, exists, null, select, text
+from sqlalchemy import ARRAY, BigInteger, Text, bindparam, case, exists, null, select, text
 from sqlalchemy.dialects.postgresql import UUID as PG_UUID, insert as pg_insert
 from sqlalchemy.orm import aliased
 
@@ -33,6 +33,7 @@ if TYPE_CHECKING:
     from sqlalchemy import Select
     from sqlalchemy.ext.asyncio import AsyncSession
 
+    from src.domain.claim_kinds import ClaimKind
     from src.domain.claims import Claim, ClaimDraft
 
 _COLUMN_LIST = ', '.join(CLAIM_COLUMNS)
@@ -142,6 +143,29 @@ _LIVE_OF_OPERATION = text(
 )
 
 
+# What a person decided on these photos after the operation's job was asked for, live claims only. A
+# decision made by another queued act counts from when that act was asked, not from when it was written.
+# An operation without a job was written as it was asked: no rows. ``ix_claims_photo`` serves the photos.
+_CHANGED_SINCE_ASKED = text(
+    f"""
+    WITH asked AS (
+      SELECT j.created_at AS asked_at FROM label_operations o JOIN jobs j ON j.id = o.job_id
+      WHERE o.id = :op
+    )
+    SELECT {_QUALIFIED}
+    FROM asked a
+    JOIN claims c ON c.photo_key = ANY(:photos) AND c.at > a.asked_at
+    LEFT JOIN label_operations o ON o.id = c.op_id
+    LEFT JOIN jobs j ON j.id = o.job_id
+    WHERE c.actor_kind = 'human' AND c.kind = ANY(:kinds) AND c.op_id IS DISTINCT FROM :op
+      AND COALESCE(j.created_at, o.created_at, c.at) > a.asked_at
+      AND NOT EXISTS (SELECT 1 FROM claims w WHERE w.withdraws_claim_id = c.claim_id)
+    """  # nosec B608  column names come from the CLAIM_COLUMNS constant, values are bound
+).bindparams(
+    bindparam('photos', type_=ARRAY(BigInteger())), bindparam('kinds', type_=ARRAY(Text()))
+)
+
+
 def combine_origin_claims_statement(photo_keys: Sequence[int]) -> Select[*tuple[Any, ...]]:
     """What the item wire says of a combined item's origin, by set: the combine claims of the
     photos (``ix_claims_photo``), each with whether a withdraw names it (``uq_claims_withdraws``).
@@ -194,6 +218,18 @@ async def append_claims(
         )
         inserted.extend(r.claim_id for r in result)
     return sorted(inserted)
+
+
+async def changed_since_asked(
+    session: AsyncSession, op_id: str, photo_keys: Sequence[int], kinds: Sequence[ClaimKind]
+) -> list[Claim]:
+    """The live human claims of ``kinds`` on the photos that are newer than the asking of operation
+    ``op_id``'s job: what a queued act must not overwrite (:mod:`src.domain.later_changes`)."""
+    rows = await session.execute(
+        _CHANGED_SINCE_ASKED,
+        {'op': uuid.UUID(op_id), 'photos': list(photo_keys), 'kinds': [k.value for k in kinds]},
+    )
+    return [claim_from_row(row) for row in rows]
 
 
 async def load_claims_for_items(

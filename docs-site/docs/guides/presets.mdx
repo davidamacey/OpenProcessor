@@ -23,13 +23,20 @@ list, get, put, delete, activate, the active read and the schema.
 
 `B` is `http://localhost:4603/curation/projects/<slug>`.
 
+The `curl` calls on this page send an API key (Cropwright, Account, API keys) with the **Read workspaces** and **Change workspaces** permissions.
+
 ```bash
-curl -s "$B/near_dup_profiles/active?axis=near_dup"
-curl -s -X PUT "$B/near_dup_profiles/strict" -H 'content-type: application/json' \
+export OP_API_KEY=...   # your key
+AUTH="Authorization: Bearer $OP_API_KEY"
+```
+
+```bash
+curl -s -H "$AUTH" "$B/near_dup_profiles/active?axis=near_dup"
+curl -s -H "$AUTH" -X PUT "$B/near_dup_profiles/strict" -H 'content-type: application/json' \
   -d '{"body":{"version":1,"item":{"dedup_cosine":0.97,"leak_cosine":0.93}},"description":"stricter items","expected_revision":null}'
-curl -s -X POST "$B/near_dup_profiles/strict/activate" -H 'content-type: application/json' \
+curl -s -H "$AUTH" -X POST "$B/near_dup_profiles/strict/activate" -H 'content-type: application/json' \
   -d '{"axis":"near_dup","revision":null,"expected_active":null}'
-curl -s -X DELETE "$B/near_dup_profiles/strict?expected_revision=1"
+curl -s -H "$AUTH" -X DELETE "$B/near_dup_profiles/strict?expected_revision=1"
 ```
 
 `GET <collection>/schema` (for example `$B/near_dup_profiles/schema`, or
@@ -41,7 +48,7 @@ axis serves); the serving profile has none. Cropwright's field help and axis cho
 route.
 
 ```bash
-curl -s "$B/cluster_profiles/schema" | jq '.axes, .json_schema.properties.backend'
+curl -s -H "$AUTH" "$B/cluster_profiles/schema" | jq '.axes, .json_schema.properties.backend'
 ```
 
 The serving profile is activated against the revision of the active-profile setting, not an
