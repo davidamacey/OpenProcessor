@@ -48,6 +48,9 @@ What it does, in order:
 
 State lives in `<dir>/.install/` (`state.json`, `install.log`, mode 600).
 
+Each installer run writes where its time went to `.install/timings-<utc>.tsv` (step, start, seconds, result)
+and prints the same table, slowest first, in its summary.
+
 ### Prerequisites
 
 - Linux with Docker Engine and Docker Compose v2.
