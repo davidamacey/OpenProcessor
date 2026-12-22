@@ -108,8 +108,8 @@ async def upload_model(
 
     The conversion runs in the model-export worker. Use /models/export/{task_id} to check status.
     Answers 503 when that worker service is not running and 409 while this model is being
-    converted or when the name belongs to a model no upload created. A ``purpose`` that is empty
-    or too long is 422 ``purpose_invalid``. The form has no field for the task: the job reads it
+    converted or when the name belongs to a model no upload created. A ``purpose`` that is empty,
+    too long or holds a NUL is 422 ``purpose_invalid``. The form has no field for the task: the job reads it
     from the model's head and refuses one this release does not serve (``task_not_served``).
 
     **File Requirements:**
@@ -130,7 +130,8 @@ async def upload_model(
     Returns task_id for status polling.
     """
     purpose = purpose.strip()
-    if not 0 < len(purpose) <= PURPOSE_MAX_CHARS:
+    # PostgreSQL text holds no NUL, so one is refused here and not by the database
+    if not 0 < len(purpose) <= PURPOSE_MAX_CHARS or '\x00' in purpose:
         raise api_error(
             422,
             'purpose_invalid',

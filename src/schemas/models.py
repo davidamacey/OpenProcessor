@@ -54,7 +54,8 @@ class ExportTaskStatus(BaseModel):
     error_code: str | None = Field(
         default=None,
         description='Stable code of a refused or failed export (`model_refused`, `task_not_served`, '
-        '`family_not_served`, `class_names_invalid`, ...): what a client acts on; `error` is the words',
+        '`family_not_served`, `class_names_invalid`, `gpu_busy`, ...): what a client acts on; '
+        '`error` is the words',
     )
     task: str | None = Field(
         default=None,

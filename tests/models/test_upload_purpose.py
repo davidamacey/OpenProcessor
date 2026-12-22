@@ -51,8 +51,8 @@ def gate(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.mark.parametrize(
     'purpose',
-    ['', '   ', 'x' * (model_families.PURPOSE_MAX_CHARS + 1)],
-    ids=['empty', 'blank', 'too-long'],
+    ['', '   ', 'x' * (model_families.PURPOSE_MAX_CHARS + 1), 'wheel\x00finder'],
+    ids=['empty', 'blank', 'too-long', 'nul'],
 )
 def test_a_purpose_that_says_nothing_or_too_much_is_refused(gate: None, purpose: str) -> None:
     response = _post({'purpose': purpose})
