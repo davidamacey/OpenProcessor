@@ -453,3 +453,27 @@ def test_two_pins_at_once_never_pass_the_limit(world: PeopleWorld) -> None:
     )[0][0]
     assert held == reads.PINNED_MAX
     assert sum(isinstance(o, RequestRejectedError) for o in outcomes) == 1
+
+
+@pytest.mark.asyncio
+async def test_typed_words_reach_every_read_of_the_list(monkeypatch: pytest.MonkeyPatch) -> None:
+    asked = _install(monkeypatch, pinned=[_row(7, pinned=True)], page=[_row(1)])
+    await listing.list_people(fake_session(object()), PROJECT, PeopleQuery(q=' An  sm '))
+    for read in (asked.total, asked.pinned, asked.page):
+        assert read['title_q'] == 'An:* & sm:*'
+    await listing.list_people(fake_session(object()), PROJECT, PeopleQuery(q=' - '))
+    assert asked.page['title_q'] is None, 'no word to search for is no filter'
+
+
+def test_a_search_keeps_the_people_whose_name_has_a_word_beginning_with_each_typed_word() -> None:
+    sort = reads.PEOPLE_SORTS['photos']
+    for statement in (
+        reads.people_total_statement(include_hidden=False, named=True, titled=True),
+        reads.pinned_people_statement(include_hidden=False, named=True, titled=True),
+        reads.people_page_statement(
+            sort, include_hidden=False, named=True, keyset_sql='', titled=True
+        ),
+    ):
+        assert "coalesce(e.name, '')) @@ to_tsquery('op_simple', :title_q)" in str(statement)
+    unsearched = reads.people_total_statement(include_hidden=False, named=True)
+    assert 'to_tsquery' not in str(unsearched)

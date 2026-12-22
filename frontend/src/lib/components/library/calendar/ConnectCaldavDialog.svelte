@@ -2,20 +2,21 @@
   /**
    * Connects a CalDAV calendar (iCloud, Nextcloud, Fastmail) by server address, user name and
    * password, or reconnects one: the same address and user name replace the stored password and
-   * keep the account's calendars and events. A refusal is the server's sentence, and the refused
-   * password is not kept in the box.
+   * keep the account's calendars and events, so a reconnect starts with the two the server holds.
+   * A refusal is the server's sentence, and the refused password is not kept in the box.
    */
+  import { onMount } from 'svelte';
   import Modal from '$components/Modal.svelte';
   import Button from '$components/ui/Button.svelte';
   import PasswordInput from '$components/ui/PasswordInput.svelte';
   import type { CalendarAccount } from '$contracts/ts/libraryWire';
   import { apiErrorText } from '$lib/api_errors';
-  import { connectCaldav } from '$lib/api_libraryCalendar';
+  import { connectCaldav, getCaldavConnection } from '$lib/api_libraryCalendar';
   import { toastStore } from '$stores/toast.svelte';
 
   interface Props {
     /** The account being reconnected; none for a new connection. */
-    account?: Pick<CalendarAccount, 'display_name'>;
+    account?: Pick<CalendarAccount, 'account_id' | 'display_name'>;
     onclose: () => void;
     onconnected: () => void;
   }
@@ -33,6 +34,22 @@
   const title = $derived(
     account ? `Reconnect ${account.display_name}` : 'Connect a CalDAV calendar',
   );
+
+  onMount(() => {
+    if (!account) return;
+    const ctrl = new AbortController();
+    getCaldavConnection(account.account_id, ctrl.signal).then(
+      (stored) => {
+        // what the person has typed meanwhile stays
+        server ||= stored.server_url;
+        username ||= stored.username;
+      },
+      (err) => {
+        if (!ctrl.signal.aborted) error = apiErrorText(err);
+      },
+    );
+    return () => ctrl.abort();
+  });
 
   async function connect(e: SubmitEvent): Promise<void> {
     e.preventDefault();

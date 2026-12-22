@@ -10297,6 +10297,32 @@
         "title": "ByContentResponse",
         "type": "object"
       },
+      "CaldavConnection": {
+        "additionalProperties": false,
+        "description": "``GET {L}/calendar/accounts/{account_id}/caldav``: where a CalDAV account connects and as whom,\nfor the reconnect form. It never carries the password.",
+        "examples": [
+          {
+            "server_url": "https://dav.example.org/",
+            "username": "anna"
+          }
+        ],
+        "properties": {
+          "server_url": {
+            "title": "Server Url",
+            "type": "string"
+          },
+          "username": {
+            "title": "Username",
+            "type": "string"
+          }
+        },
+        "required": [
+          "server_url",
+          "username"
+        ],
+        "title": "CaldavConnection",
+        "type": "object"
+      },
       "CaldavRequest": {
         "additionalProperties": false,
         "description": "``POST {L}/calendar/accounts/caldav``. The password is written once and never served.",
@@ -123428,6 +123454,59 @@
         ]
       }
     },
+    "/curation/projects/{project}/library/calendar/accounts/{account_id}/caldav": {
+      "get": {
+        "description": "The server address and user name a CalDAV account was connected with, to prefill its reconnect\nform; never the password. `404 not_found` for no CalDAV account of that id or one with no readable\nstored connection, `503 calendar_secrets_unavailable`.",
+        "operationId": "get_caldav_connection_curation_projects__project__library_calendar_accounts__account_id__caldav_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "account_id",
+            "required": true,
+            "schema": {
+              "title": "Account Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CaldavConnection"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Caldav Connection",
+        "tags": [
+          "Curation",
+          "Library calendar"
+        ]
+      }
+    },
     "/curation/projects/{project}/library/calendar/accounts/{account_id}/sources": {
       "get": {
         "description": "The account's calendars, each switched on or off. A new sign-in lists them all switched off.",
@@ -134023,7 +134102,7 @@
     },
     "/curation/projects/{project}/library/people": {
       "get": {
-        "description": "The people with at least one photo, most photos first (or by name, or most recently changed).\nA person whose faces were all moved away is not listed; its id still answers.",
+        "description": "The people with at least one photo, most photos first (or by name, or most recently changed);\n`q` keeps those whose name has a word beginning with each typed word, ignoring case and accents.\nA person whose faces were all moved away is not listed; its id still answers.",
         "operationId": "list_people_curation_projects__project__library_people_get",
         "parameters": [
           {
@@ -134063,6 +134142,25 @@
               "minimum": 1,
               "title": "Limit",
               "type": "integer"
+            }
+          },
+          {
+            "description": "Typed words: only the entries whose title has a word beginning with each of them, ignoring case and accents. Blank (after trimming) means no filter.",
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 80,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Typed words: only the entries whose title has a word beginning with each of them, ignoring case and accents. Blank (after trimming) means no filter.",
+              "title": "Q"
             }
           },
           {

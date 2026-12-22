@@ -39,6 +39,10 @@ def test_a_caldav_account_reconnects_in_its_own_dialog(stub, page, app_url, view
     _fits(page)
     page.get_by_test_id('reconnect-banner').get_by_role('button', name='Reconnect').click()
     expect(page.get_by_test_id('caldav-dialog')).to_be_visible()
+    # the served server and user name of the account; never a password
+    expect(page.get_by_test_id('caldav-server')).to_have_value('https://dav.example.org/')
+    expect(page.get_by_test_id('caldav-username')).to_have_value('anna')
+    expect(page.get_by_test_id('caldav-password')).to_have_value('')
     _fits(page)
 
 

@@ -8,6 +8,7 @@ vi.mock('$lib/api_libraryCalendar', () => ({
   getCalendarAccounts: vi.fn(() => new Promise(() => {})),
   syncAccount: vi.fn(),
   connectCaldav: vi.fn(),
+  getCaldavConnection: vi.fn(() => new Promise(() => {})),
   startGoogle: vi.fn(),
   getCalendarEvents: vi.fn(() => new Promise(() => {})),
   linkBirthdayPerson: vi.fn(),

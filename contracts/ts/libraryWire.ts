@@ -577,6 +577,11 @@ export interface ByContentResponse {
   present: boolean;
 }
 
+export interface CaldavConnection {
+  server_url: string;
+  username: string;
+}
+
 export interface CaldavRequest {
   server_url: string;
   username: string;
@@ -3176,6 +3181,7 @@ export interface PeopleMergeRequest {
 export interface PeopleQuery {
   cursor: string | null;
   limit: number;
+  q: string | null;
   include_hidden: boolean;
   named: boolean | null;
   sort: string;

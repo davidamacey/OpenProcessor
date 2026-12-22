@@ -6,7 +6,8 @@ server is then asked for the person's calendars in a thread, with no database se
 address rule); only a server that accepted the password and listed a calendar of entries stores anything. The
 calendars are listed switched off, as Google's are: the person picks which to sync (``sources.py``). Connecting
 again with the same server and user name replaces the sealed connection of that account (a new password after the
-old was refused), keeping its calendars, entries and sync tokens. Disconnect and purge are the account route's
+old was refused), keeping its calendars, entries and sync tokens. The server address and user name of an account
+read back for that form (:func:`connection`), never the password. Disconnect and purge are the account route's
 (``accounts.disconnect``): there is no grant to revoke, the secret is deleted. The answer never holds the password.
 """
 
@@ -19,8 +20,9 @@ from urllib.parse import urlsplit
 from src.core.logging import get_logger
 from src.db.repos import library_calendar as repo, library_calendar_caldav as caldav_repo
 from src.db.session import project_tx
+from src.schemas.curation.library_calendar import CaldavConnection
 from src.services.library.calendar import caldav as dav, client_keys as calendar_keys
-from src.services.library.calendar.accounts import to_wire
+from src.services.library.calendar.accounts import account_uuid, not_found, to_wire
 from src.services.library.calendar.ics_accounts import MAX_ACCOUNTS, NAME_LENGTH
 from src.services.rejections import rejection
 
@@ -53,6 +55,32 @@ def _name(creds: dav.Credentials) -> str:
 
 def _rejected(exc: dav.DavError) -> Exception:
     return rejection(_STATUS[exc.code], exc.code, str(exc))
+
+
+async def connection(
+    session: AsyncSession, project: uuid.UUID, account_id: str
+) -> CaldavConnection:
+    """The server address and user name a CalDAV account was connected with.
+
+    Raises:
+        RequestRejectedError: ``404 not_found`` for no CalDAV account of that id or one with no readable
+            stored connection; ``503 calendar_secrets_unavailable`` without the token key.
+    """
+    async with project_tx(session, project):
+        row = await repo.get_account(session, project, account_uuid(account_id))
+        if row is None or row.provider != 'caldav':
+            raise not_found(account_id)
+        ciphertext, _ = await repo.secret_of(session, project, row.account_key)
+    if ciphertext is None:
+        raise not_found(account_id)
+    try:
+        secret = await asyncio.to_thread(calendar_keys.unseal, ciphertext)
+        creds = dav.Credentials.from_secret(secret)
+    except calendar_keys.TokenKeyError as exc:
+        raise rejection(503, 'calendar_secrets_unavailable', str(exc)) from None
+    except (calendar_keys.UnreadableSecretError, ValueError):
+        raise not_found(account_id) from None
+    return CaldavConnection(server_url=creds.server_url, username=creds.username)
 
 
 async def connect(
