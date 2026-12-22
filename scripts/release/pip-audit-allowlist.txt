@@ -13,3 +13,4 @@ PYSEC-2026-4403 # orjson 3.13.0 (CVE-2026-111182, colliding object keys in loads
 PYSEC-2026-4404 # orjson 3.13.0 (CVE-2026-111186, heap overflow in dumps), same reason as PYSEC-2026-4403
 PYSEC-2026-4405 # orjson 3.13.0 (CVE-2026-111189, use after free in loads of a released memoryview), same reason as PYSEC-2026-4403
 PYSEC-2026-4406 # orjson 3.13.0 (CVE-2026-120506, heap overflow in dumps of nested arrays), same reason as PYSEC-2026-4403
+CVE-2026-137940 # pillow 13.0.0 (GHSA-rr9w-vmjp-9cg9, moderate: ImageMath divide or modulo by -1 can crash the process), no fixed release on PyPI (22 Dec 2026, 13.0.0 is the newest). No ImageMath use in this repo or its installed libraries (searched 22 Dec 2026). Accepted by the owner 22 Dec 2026 until the fix is released: upgrade Pillow in every manifest and drop this line then
