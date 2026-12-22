@@ -271,16 +271,17 @@ async def test_faces_off_holds_the_face_models_off(
 @pytest.mark.asyncio
 async def test_a_change_may_add_only_listed_models_nothing_runs(world: World) -> None:
     world.ingest = {'parts': frozenset({UPLOADED})}
-    world.settings = {'models': {'turned_off': ['gone_model']}}
+    stored = ['gone_model']
 
     with pytest.raises(model_switch.UnknownModelError) as unknown:
-        await model_switch.check_turn_off(['gone_model', 'no_such_model'])
+        await model_switch.check_turn_off(['gone_model', 'no_such_model'], stored=stored)
     assert unknown.value.names == ['no_such_model']
     with pytest.raises(model_switch.ModelKeptOnError) as kept:
-        await model_switch.check_turn_off(['gone_model', UPLOADED])
+        await model_switch.check_turn_off(['gone_model', UPLOADED], stored=stored)
     assert kept.value.model == UPLOADED
-    added = await model_switch.check_turn_off(['gone_model', TritonModelConfig.OCR_DET_MODEL])
-    assert added == [TritonModelConfig.OCR_DET_MODEL]
+    await model_switch.check_turn_off(
+        ['gone_model', TritonModelConfig.OCR_DET_MODEL], stored=stored
+    )
 
 
 @pytest.mark.asyncio

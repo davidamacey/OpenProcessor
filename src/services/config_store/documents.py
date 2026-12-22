@@ -317,7 +317,8 @@ async def activate(
     :class:`ActiveConflictError`. A ``revision`` of ``None`` names a built-in, file-registered or
     environment config: ``registered`` carries its body, stored first as a system revision so the
     activation points at a real document. ``ack_ref`` records an external-endpoint
-    acknowledgement in the same transaction. ``KeyError`` for an unknown name or revision.
+    acknowledgement in the same transaction. ``KeyError`` for an unknown name or revision; 409 ``model_disabled``
+    for a profile that runs a model that is off, read under the lock a change of those models takes.
     """
     project = project_id or await bound_project_id()
     kind = AXIS_KIND[axis]
@@ -345,6 +346,11 @@ async def activate(
                     raise KeyError(f'{name}@{revision}')
                 doc = found
             config_id, pinned = doc.id, doc.revision
+            from src.services.config_store.activation_models import (
+                refuse_models_off,
+            )  # reads this module
+
+            await refuse_models_off(session, axis, name, doc.body)
         if ack_ref is not None:
             await _record_ack(session, project, ack_ref)
         if (

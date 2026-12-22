@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, Any, Final, NamedTuple
 
 from sqlalchemy import text
 
+from src.config.advisory_locks import MODEL_CHOICE
 from src.db.repos.config_base import RevisionConflictError, actor_label
 from src.db.repos.deployment_counters import bump_counter, bump_counter_sync
 
@@ -42,6 +43,10 @@ UPDATE_SQL: Final = (
     'updated_at = now(), updated_by = :by '
     'WHERE key = :key AND revision = :expected RETURNING revision'
 )
+_LOCK_MODELS = text(f'SELECT pg_advisory_xact_lock({MODEL_CHOICE}, 0)')  # nosec B608  an int constant
+_LOCK_MODELS_SHARED = text(
+    f'SELECT pg_advisory_xact_lock_shared({MODEL_CHOICE}, 0)'  # nosec B608  an int constant
+)
 _READ = text(READ_SQL)
 _CREATE = text(CREATE_SQL)
 _UPDATE = text(UPDATE_SQL)
@@ -61,6 +66,12 @@ def _write_params(value: dict[str, Any], expected_revision: int, by: str | None)
     if expected_revision != NO_ROW:
         params['expected'] = expected_revision
     return params
+
+
+async def lock_model_choice(session: AsyncSession, *, shared: bool = False) -> None:
+    """Held to the end of the transaction: exclusive for a write of the models that are off, ``shared`` for the
+    activation of a profile that runs models. Take it before the read the write is decided on."""
+    await session.execute(_LOCK_MODELS_SHARED if shared else _LOCK_MODELS)
 
 
 async def read(session: AsyncSession) -> Stored | None:

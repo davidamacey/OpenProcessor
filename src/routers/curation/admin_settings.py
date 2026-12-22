@@ -60,8 +60,6 @@ async def patch_server_settings(
         await sign_in_guard.check_password_off(
             body.changes(), expected_revision=body.expected_revision
         )
-        turned_off = body.changes().get('models', {}).get('turned_off', ())
-        newly_off = await model_switch.check_turn_off(turned_off)
         saved = await service.save(
             body.changes(),
             expected_revision=body.expected_revision,
@@ -85,5 +83,6 @@ async def patch_server_settings(
             f'the server settings are at revision {exc.current_revision}',
             current_revision=exc.current_revision,
         ) from exc
-    await model_switch.unload(newly_off)
+    if 'models' in body.changes():
+        await model_switch.unload(saved.settings.models.turned_off)
     return service.answer(saved)

@@ -40,12 +40,13 @@ async def _pending_pack_profile(source: ProjectRecord) -> tuple[Any, Any]:
     """The source's activated pack / profile (decoded), which a clone that
     also copies ``activations`` makes the target's -- the VLM is paired with
     those, not with what the target runs before the clone."""
-    from src.services.config_store.activation_gate import _decode_pack, _decode_profile
+    from src.services.config_store.activation_gate import _decode_pack
+    from src.services.config_store.activation_models import decode_profile
 
     out: dict[str, Any] = {'prompt_pack': UNSET, 'detection_profile': UNSET}
     axes: tuple[tuple[ConfigAxis, Callable[[str, dict[str, Any]], Any]], ...] = (
         ('prompt_pack', _decode_pack),
-        ('detection_profile', _decode_profile),
+        ('detection_profile', decode_profile),
     )
     for axis, decode in axes:
         read = await read_activation(source.slug, axis)

@@ -27,8 +27,8 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from src.config import get_curation_config
+from src.services.config_store.activation_models import decode_profile, models_of
 from src.services.models import residency
-from src.services.models.model_unload_guard import profile_run_models
 
 
 if TYPE_CHECKING:
@@ -97,7 +97,7 @@ async def run_activation_gate(
 
     Raises a :class:`~src.core.exceptions.RequestRejectedError` (via ``rejection``) for:
     - 409 ``model_disabled`` -- an ingest or region profile that runs a model the server settings turned off
-      (``force`` does not bypass it);
+      (``force`` does not bypass it; the write checks it again under a lock, :mod:`.activation_models`);
     - 404 ``not_found`` -- unknown name/revision;
     - 403 ``read_only`` -- a template can't be activated directly;
     - 422 ``validation_failed`` -- blocking `for_activation` errors, i.e.
@@ -166,8 +166,8 @@ async def run_activation_gate(
             profile_body = body
         active_pack = active_prompt_pack() if pending_sibling is _UNSET else pending_sibling
         paired_pack = active_pack
-        paired_profile = _decode_profile(name, profile_body)
-        residency.refuse_off(profile_run_models([paired_profile]), await residency.turned_off())
+        paired_profile = decode_profile(name, profile_body)
+        residency.refuse_off(models_of(axis, name, profile_body), await residency.turned_off())
         report = await validate_profile(
             None,
             profile_body,
@@ -238,9 +238,7 @@ async def _run_ingest_profile_gate(
         if record.read_only and record.source == 'template':
             raise rejection(403, 'read_only', f'{name!r} is a template; clone it first')
         body = record.body
-    detectors = [d for d in body.get('detectors') or [] if isinstance(d, dict)]
-    named = [m for d in detectors if isinstance(m := d.get('model'), str)]
-    residency.refuse_off(named, await residency.turned_off())
+    residency.refuse_off(models_of('ingest_profile', name, body), await residency.turned_off())
     report = await validate_ingest_profile(
         name, body, for_activation=True, pool_provider=get_async_triton_pool
     )
@@ -301,15 +299,6 @@ def _decode_pack(name: str, body: dict[str, Any]) -> Any:
 
     try:
         return PromptPack.from_dict({**body, 'name': name})
-    except (TypeError, ValueError, KeyError):
-        return None
-
-
-def _decode_profile(name: str, body: dict[str, Any]) -> Any:
-    from src.services.detection.profile_registry import region_profile_from_dict
-
-    try:
-        return region_profile_from_dict({**body, 'name': name}, source='validate')
     except (TypeError, ValueError, KeyError):
         return None
 
